@@ -32,16 +32,6 @@ def symbols (j : Job) (m : Map) : List Symbol :=
   [⟨[],0,0,0,0,0⟩] ++ (j.imports.map fun i => Symbol.mk i.name (16+i.kind) 0 0 0 0) ++
     j.exports.map (definition j m)
 
-/-- A symbolic ELF64 Rela in a known contribution. The final address
-is assigned by the same pass that places its destination section. -/
-structure Rela where
-  label : String
-  offset : Nat
-  kind : Nat
-  sym : Nat
-  addend : Nat
-  deriving DecidableEq
-
 def ordinary (rels : List Rela) (m : Map) : List Chunk :=
   if rels.isEmpty then [] else
   let rows := rels.flatMap fun r => [addr m r.label+r.offset,r.sym*2^32+r.kind,r.addend]
@@ -83,7 +73,16 @@ def planWith (extra : List Rela) (j : Job) : Layout :=
   let l := layout (chunks j (layout (chunks j [] extra) tbssSize).spots extra) tbssSize
   { l with entry := (j.startup.map fun (x : Name × Nat) => addr l.spots ".text" + x.2).getD 0 }
 
-def plan := planWith []
+namespace Fixups
+
+/-- Reserve all the relocation rows before computing addends. -/
+def layout (x : Fixups) (j : Job) :=
+  if x.locals.isEmpty then planWith (x.relas []) j else
+    planWith (x.relas (planWith (x.relas []) j).spots) j
+
+end Fixups
+
+def plan (j : Job) := j.fixups.layout j
 
 def checkPath (path : Option Name) :=
   need (path.all fun p => !p.isEmpty && !p.contains 0) "invalid RUNPATH"
@@ -137,7 +136,7 @@ instance (j : Job) (o : Relr.Dynamic.Dso) (m extra) : Decidable (PublishesAt j o
   infer_instance
 
 def Publishes (j : Job) (o : Relr.Dynamic.Dso) :=
-  PublishesAt j o (plan j).spots []
+  PublishesAt j o (plan j).spots (j.fixups.requests (plan j).spots o)
 
 instance (j : Job) (o : Relr.Dynamic.Dso) : Decidable (Publishes j o) := by
   unfold Publishes
@@ -169,6 +168,7 @@ structure Certificate (j : Job) (b : ByteArray) where
   calls : Calls j (plan j).spots b
   eager : group.objects.all (bindNow group.objects)
   frames : Frames.check j.ranges b true
+  installed : j.fixups.Installed (plan j).spots b group.main
 
 def Certificate.obj {j b} (c : Certificate j b) := c.group.main
 
@@ -180,7 +180,10 @@ def audit (j : Job) (b : ByteArray) : Except String (Certificate j b) := do
       if spans : Covered j o then
         if calls : Calls j (plan j).spots b then
           if eager : g.objects.all (bindNow g.objects) then
-            if frames : Frames.check j.ranges b true then return ⟨g,pub,spans,ok,calls,eager,frames⟩
+            if frames : Frames.check j.ranges b true then
+              if fix : j.fixups.Installed (plan j).spots b o then
+                return ⟨g,pub,spans,ok,calls,eager,frames,fix⟩
+              throw "invalid GOT operand or dynamic pointer"
             throw "invalid unwind index"
           throw "unresolved eager binding"
         throw "invalid PLT or unreachable call"

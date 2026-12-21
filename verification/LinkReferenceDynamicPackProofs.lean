@@ -106,7 +106,7 @@ theorem loadedInput {j : Job} {b : ByteArray} (c : Certificate j b)
     ∃ f s, files[x.part.block.id/65536]? = some f ∧
       f.info.sections[x.part.block.id%65536]? = some s ∧
       ∀ i < x.part.size, (g.piece.label = ".text" →
-        ∀ r ∈ j.calls, x.addr+i < r.offset ∨ r.offset+4 ≤ x.addr+i) →
+        ∀ r ∈ displacements j (plan j).spots, x.addr+i < r.1 ∨ r.1+4 ≤ x.addr+i) →
       Relr.Mapping.loadedByte c.obj.dir.ss (bytes b) (base+i) =
         some (bytes f.data (s.start+i)) := by
   intro base

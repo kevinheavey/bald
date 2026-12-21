@@ -86,11 +86,11 @@ theorem loaded (c : Certificate j b) {p : Piece} (hp : p ∈ j.pieces)
   rw [← pos,h,byte]
   exact ⟨aligned,rfl⟩
 
-/-- Outside the four-byte call displacements these are the original
+/-- Outside the four-byte instruction displacements these are the original
 input bytes. In particular, this covers every byte of initialized data. -/
 theorem untouched (c : Certificate j b) {p : Piece} (hp : p ∈ j.pieces)
     {i x : Nat} (hx : p.content[i]? = some x)
-    (away : p.label = ".text" → ∀ r ∈ j.calls, i < r.offset ∨ r.offset+4 ≤ i) :
+    (away : p.label = ".text" → ∀ r ∈ displacements j (plan j).spots, i < r.1 ∨ r.1+4 ≤ i) :
     Relr.Mapping.loadedByte c.obj.dir.ss (Relr.Elf.bytes b)
       (addr (plan j).spots p.label+i) = some x := by
   suffices h : (materialize j (plan j).spots p)[i]? = some x from (loaded c hp h).2

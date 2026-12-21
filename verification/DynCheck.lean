@@ -130,6 +130,7 @@ import DynTlsLayout
 import DynFlowInput
 import LinkReferenceDynamicAgreement
 import LinkReferenceDynamicPackProofs
+import LinkReferenceDynamicGotProofs
 import LinkReferenceDynamicDataProofs
 import LinkReferenceDynamicVersionProofs
 import LinkReferenceDynamicLibcProofs
@@ -147,6 +148,8 @@ run_cmd do
     ``LinkReference.Dynamic.searchPath,
     ``LinkReference.Dynamic.Batch.packed, ``LinkReference.Dynamic.Batch.loadedInput,
     ``LinkReference.Dynamic.Batch.symbolOffset,
+    ``LinkReference.Dynamic.Fixups.sharing, ``LinkReference.Dynamic.gotRequest,
+    ``LinkReference.Dynamic.gotAccess,
     ``LinkReference.Dynamic.loaded, ``LinkReference.Dynamic.untouched,
     ``LinkReference.Dynamic.pointer, ``LinkReference.Dynamic.required,
     ``LinkReference.Dynamic.entry, ``LinkReference.Dynamic.dispatchAt,

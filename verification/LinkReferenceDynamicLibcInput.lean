@@ -1,4 +1,4 @@
-import LinkReferenceDynamicLibcRelocs
+import LinkReferenceDynamicExceptions
 import LinkReferenceTls
 
 /-! Linux x86-64 glibc startup. Pack one PIE object's code after a

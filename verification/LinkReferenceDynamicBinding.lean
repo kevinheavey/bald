@@ -58,7 +58,7 @@ theorem publishedRequest {o : Dso} {m : Map} {extra : List (Option Request)}
 
 theorem requestAt (c : Certificate j b) (row : j.jumps[i]? = some sym) :
     ∃ s, c.obj.symbols[sym]? = some s ∧
-      c.obj.rs[j.pointers.length+i]? = some ⟨slot (bases (plan j).spots) i,.jump s⟩ :=
+      c.obj.rs[j.pointers.length+(j.fixups.requests (plan j).spots c.obj).length+i]? = some ⟨slot (bases (plan j).spots) i,.jump s⟩ :=
   publishedRequest c.published row
 
 /-- Every JUMP_SLOT in the discovered group can bind immediately.

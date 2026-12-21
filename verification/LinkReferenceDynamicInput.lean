@@ -1,16 +1,9 @@
-import LinkReferenceDynamicVersions
-import LinkReferenceUnwind
+import LinkReferenceDynamicFixups
 
 /-! Dynamic links start at ELF snapshots. Keep the original symbol rows
 and input section offsets until the output addresses are known. -/
 namespace LinkReference.Dynamic
 open Relr.Elf Relr.Elf.Objects
-
-structure Piece where
-  label : String
-  sec : Section
-  align : Nat
-  content : List Nat
 
 structure Job where
   soname : Name
@@ -25,6 +18,7 @@ structure Job where
   ranges : List LinkObjects.Unwind.Span := []
   now : Bool := false
   runpath : Option Name := none
+  fixups : Fixups := ⟨[],[]⟩
 
 def Job.jumps (j : Job) := (j.calls.map Reference.sym).eraseDups
 

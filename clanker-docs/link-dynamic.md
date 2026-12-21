@@ -30,7 +30,8 @@ export LEAN_PATH=$(mktemp -d)
 (cd verification && python3 ../scripts/compile-lean.py --deps \
     --exe LinkReferenceDynamicMain LinkReferenceDynamicAgreement \
     LinkReferenceDynamicDataProofs LinkReferenceDynamicVersionProofs DynSearchVerify \
-    LinkReferenceDynamicLibcProofs LinkReferenceDynamicLibcScope LinkReferenceDynamicPackProofs)
+    LinkReferenceDynamicLibcProofs LinkReferenceDynamicLibcScope LinkReferenceDynamicPackProofs \
+    LinkReferenceDynamicGotProofs)
 ref="$LEAN_PATH/LinkReferenceDynamicMain"
 echo 'long count = 17;' | gcc -x c -fPIC -c -o count.o -
 "$ref" -o count.so -shared -soname count.so count.o
@@ -171,6 +172,7 @@ with both definitions in one library.
 "$ref" --check pair.so -shared -soname pair.so ptr.o count.o
 python3 -c 'import ctypes as c; print(c.POINTER(c.c_long).in_dll(c.CDLL("./pair.so"), "ptr")[0])'
 python3 verification/link_dynamic_objects.py "$ref" --bald target/debug/bald-elf
+python3 verification/link_dynamic_got.py "$ref" --bald target/debug/bald-elf
 ```
 
 The [reader](../verification/LinkReferenceDynamicObjects.lean) resolves
@@ -187,7 +189,7 @@ ordinal and section index together. It packs the .text, .rodata and
 .data families, including suffixed sections, at alignments up to 4096.
 The [proofs](../verification/LinkReferenceDynamicPackProofs.lean)
 establish input order, disjoint intervals, symbol offsets and loaded
-bytes outside the call fields. Each supported .eh_frame record goes into
+bytes outside the relocation fields. Each supported .eh_frame record goes into
 a common [search table](link-unwind.md#dynamic-images). The glibc and TLS
 profiles currently take one regular object.
 
@@ -259,10 +261,22 @@ calls both function versions.
 R_X86_64_64 data references become .rela.dyn records with their original addends.
 [PLT construction](../verification/LinkReferenceDynamicPlt.lean)
 recognizes direct x86-64 calls and tail jumps with R_X86_64_PLT32 and
-addend -4 to imported functions. Each distinct called symbol gets
+addend -4 to dynamic functions. Each distinct directly called symbol gets
 one lazy stub, GOT word and JUMP_SLOT. The PIE has PT_PHDR, PT_INTERP,
 DF_1_PIE and the relocated entry point. In this mode the caller supplies
-startup and exit code. General PIC data references are outside this mode.
+startup and exit code.
+
+The [GOT writer](../verification/LinkReferenceDynamicFixups.lean) also
+accepts RIP-relative 64-bit MOV loads and indirect CALL and JMP from
+`-fno-plt` code. It keeps GOTPCREL, GOTPCRELX and REX_GOTPCRELX operands
+indirect, with addend -4. All references to one dynamic symbol share
+one GLOB_DAT word. An ordinary PLT call to the same function uses its
+own JUMP_SLOT. The [proofs](../verification/LinkReferenceDynamicGotProofs.lean)
+locate the relocation row and show that at any load bias the instruction
+addresses the word containing the resolved value after any PLT history.
+The test checks the source symbol for each field and compares reads,
+writes, indirect calls and tail jumps with GNU ld and Bald, including
+versioned imports, regular definitions and preload interposition.
 
 ### Binding and proof scope
 

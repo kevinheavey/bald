@@ -41,7 +41,10 @@ def symbols (files : List ObjectFile) (gs : List Group) (version : Option Name)
     let (refs,defs) := rows.partition (·.sect == 0)
     need (defs.all (·.binding == 1)) "expected strong definitions"
     definitions := (← defs.mapM (rebase gs i)) :: definitions
-    requests := refs :: requests
+    let (anchor,other) := refs.partition (·.name == ascii "_GLOBAL_OFFSET_TABLE_")
+    need (anchor.all fun s => s.info == 16 && s.value == 0 && s.size == 0)
+      "invalid GOT declaration"
+    requests := other :: requests
   let defs := definitions.reverse.flatten
   need (!defs.isEmpty) "missing exports"
   let es ← exportsOf defs version
@@ -63,7 +66,7 @@ def symbols (files : List ObjectFile) (gs : List Group) (version : Option Name)
   return ⟨defs,es,imports,own ++ indices⟩
 
 def references (syms : Symbols) (f : ObjectFile) (x : Packing.Piece) :
-    Except String (List Reference) := do
+    Except String (List (Sum Reference Access)) := do
   let b := f.data
   let some target := f.info.sections[x.part.block.id%65536]? | throw "bad relocation target"
   (LinkObjects.rowOffsets f.info target).mapM fun p => do
@@ -74,6 +77,10 @@ def references (syms : Symbols) (f : ObjectFile) (x : Packing.Piece) :
     need (s.binding == 1) "expected global relocation"
     let some sym := syms.indices.lookup s.name | throw "missing dynamic symbol"
     let call := family x.part == ".text"
+    if call && gotKind (info%2^32) then
+      let operand ← gotOperand b target p
+      need (!operand.branch || syms.kind sym == some 2) "expected indirect function"
+      return .inr ⟨x.addr+off,sym,operand⟩
     if call then
       need (off > 0 && off+4 ≤ target.size && info%2^32 == 4 && addend == 2^64-4 &&
         [0xe8,0xe9].contains (bytes b (target.start+off-1))) "expected PLT32 call or jump"
@@ -81,7 +88,7 @@ def references (syms : Symbols) (f : ObjectFile) (x : Packing.Piece) :
     else
       need (family x.part == ".data" && off+8 ≤ target.size && info%2^32 == 1)
         "expected in-range R_X86_64_64 import"
-    return ⟨x.addr+off,sym,call,addend⟩
+    return .inl ⟨x.addr+off,sym,call,addend⟩
 
 def entry (interp : Option Name) (syms : Symbols) (gs : List Group) :
     Except String (Option (Name × Nat)) :=
@@ -116,15 +123,19 @@ def inputs (soname : Name) (version interp : Option Name) (objects libs runtime 
     for x in g.slots do
       let some f := files[x.part.block.id/65536]? | throw "missing owner"
       rows := (← references syms f x) :: rows
-  let refs := rows.reverse.flatten
-  need (syms.imports.indexed.all (fun (i,_) => refs.any (·.sym == i+1))) "unused undefined name"
+  let sites := rows.reverse.flatten
+  let indirect := sites.filterMap Sum.getRight?
+  let refs := sites.filterMap Sum.getLeft?
+  need (syms.imports.indexed.all (fun (i,_) =>
+    refs.any (·.sym == i+1) || indirect.any (·.sym == i+1))) "unused undefined name"
   let (calls,pointers) := refs.partition Reference.call
-  need (decide (calls.map Reference.offset).Nodup &&
-    calls.all fun r => calls.all fun s =>
-      r.offset == s.offset || r.offset+5 ≤ s.offset || s.offset+5 ≤ r.offset)
-    "overlapping PLT32 instructions"
+  let fixups : Fixups := ⟨indirect,[]⟩
+  let spans : List (Nat × Nat) := calls.map (fun r => (r.offset-1,r.offset+4)) ++
+    indirect.map (fun r => (r.offset-r.operand.opcode.length,r.offset+4))
+  need (decide (spans.Pairwise fun (a b : Nat × Nat) => a.2 ≤ b.1 ∨ b.2 ≤ a.1))
+    "overlapping dynamic instructions"
   let j : Job :=
-    {soname, pieces := gs.map Group.piece, exports := syms.exports,
+    {soname, pieces := gs.map Group.piece ++ fixups.got, exports := syms.exports, fixups,
      imports := syms.imports, calls, pointers, startup, libraries := sources,
      needed := providers.map (·.dir.soname)}
   return ⟨j,files,gs⟩
