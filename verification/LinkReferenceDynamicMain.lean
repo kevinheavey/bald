@@ -1,6 +1,6 @@
 import LinkReferenceDynamicSelection
 import LinkReferenceDynamicData
-import LinkReferenceDynamicCompareGot
+import LinkReferenceDynamicCompareCode
 import LinkReferenceDynamicTls
 import LinkReferenceDynamicTlsConsumer
 import LinkReferenceDynamicTlsLocal
@@ -9,9 +9,9 @@ import LinkReferenceDynamicLibcObjects
 /-! Only the command front end accesses files. -/
 open LinkReference.Dynamic
 
-private def usage := "usage: link-dynamic [--flavor ld.bfd|ld.lld] (-o|--check|--compare-plt|--compare-got|--compare-data) FILE " ++
+private def usage := "usage: link-dynamic [--flavor ld.bfd|ld.lld] (-o|--check|--compare-plt|--compare-got|--compare-data|--compare-code) FILE " ++
   "[-z lazy|-z now] [-rpath DIRS] [-Bsymbolic|-Bsymbolic-functions] [--as-needed] (-shared -soname NAME [--version NAME | --version-script FILE] | " ++
-  "-pie --dynamic-linker PATH [--glibc [--rust-std LIBSTD]]) OBJECT [OBJECT | LIBRARY | --as-needed | --no-as-needed ...] [--runtime LIBRARY ...]"
+  "-pie --dynamic-linker PATH [--glibc [--rust-std LIBSTD]]) OBJECT [OBJECT | LIBRARY | --as-needed | --no-as-needed ...] [--runtime LIBRARY ...] [--against LIBRARY ...]"
 
 private def bindingOption : String → Option LocalBinding
   | "-Bsymbolic" => some .all
@@ -84,6 +84,14 @@ def main (args : List String) : IO Unit := do
       unless libc do throw (IO.userError usage)
       pure (some (← IO.FS.readBinFile lib),tail)
     | _ => pure (none,files)
+  let (files,alternatives) ← match files.splitOn "--against" with
+    | [fs,lib::libs] => do
+      unless mode == "--compare-code" do throw (IO.userError usage)
+      pure (fs,← (lib::libs).mapM (fun (p : String) => IO.FS.readBinFile p))
+    | [fs] => do
+      if mode == "--compare-code" then throw (IO.userError usage)
+      pure (fs,[])
+    | _ => throw (IO.userError usage)
   let (direct,runtime) ← match files.splitOn "--runtime" with
     | [ds] => pure (ds,[])
     | [ds,r::rs] => pure (ds,r::rs)
@@ -144,6 +152,9 @@ def main (args : List String) : IO Unit := do
     pure ()
   | "--compare-got" =>
     let _ ← IO.ofExcept (Compare.compareWith j (← IO.FS.readBinFile path) Compare.observeGot)
+    pure ()
+  | "--compare-code" =>
+    let _ ← IO.ofExcept (Compare.Code.compare j (← IO.FS.readBinFile path) alternatives)
     pure ()
   | "--compare-data" =>
     let _ ← IO.ofExcept (Compare.compareWith j (← IO.FS.readBinFile path) Compare.observeData)

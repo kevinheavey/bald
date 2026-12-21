@@ -31,7 +31,7 @@ export LEAN_PATH=$(mktemp -d)
     --exe LinkReferenceDynamicMain LinkReferenceDynamicAgreement \
     LinkReferenceDynamicDataProofs LinkReferenceDynamicVersionProofs DynSearchVerify \
     LinkReferenceDynamicLibcProofs LinkReferenceDynamicLibcScope LinkReferenceDynamicPackProofs \
-    LinkReferenceDynamicGotProofs LinkReferenceDynamicCompareGotProofs \
+    LinkReferenceDynamicGotProofs LinkReferenceDynamicCompareGotProofs LinkReferenceDynamicCompareCodeProofs \
     LinkReferenceDynamicZeroProofs LinkReferenceDynamicLocalProofs \
     LinkReferenceDynamicFixedProofs LinkReferenceDynamicVisibilityProofs LinkReferenceDynamicWeakProofs LinkReferenceDynamicSymbolicProofs \
     LinkReferenceDynamicSelectionProofs LinkReferenceDynamicArrayProofs LinkReferenceDynamicVersionScriptProofs)
@@ -283,7 +283,7 @@ The [proofs](../verification/LinkReferenceDynamicSymbolicProofs.lean)
 show that affected exports remain public, with no runtime symbol
 relocation targeting those definitions. When DF_SYMBOLIC or DT_SYMBOLIC
 is present, the object's own matching definition has priority during
-ordinary lookup. All three comparison modes check this policy.
+ordinary lookup. The comparison modes check this policy.
 The [replay](../verification/link_dynamic_symbolic.py) combines a weak
 function, data and a dependency under version scripts and preloads.
 
@@ -554,3 +554,37 @@ compares a loaded word with the result of invoking a lazy stub, even
 when the files use different mechanisms. Each instruction reaches the
 same address after independent call histories. Redirecting the load
 to another valid import fails the check.
+
+
+### Independent library layouts
+
+`--compare-code FILE` takes a complete second set of libraries after
+`--against`. Each side gets its own [loader group](../verification/LinkReferenceDynamicIndependent.lean).
+Both groups must have the same reachable SONAMEs and ordered DT_NEEDED
+edges. The snapshot order, file offsets, dynamic symbol indices and
+modeled load biases may differ. To compare the answer example above
+with an executable and provider both linked by GNU ld, run
+
+```sh
+mkdir -p gnu
+echo 'ANSWER_1 { global: answer; };' > answer.map
+ld.bfd -shared -soname libanswer.so --version-script answer.map -o gnu/libanswer.so answer.o
+ld.bfd --enable-new-dtags -rpath '$ORIGIN' -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 -o gnu/app start.o gnu/libanswer.so
+"$ref" --compare-code gnu/app -rpath '$ORIGIN' -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 start.o libanswer.so --against gnu/libanswer.so
+python3 verification/link_dynamic_code.py "$ref" --bald target/debug/bald-elf
+```
+
+The [checker](../verification/LinkReferenceDynamicCompareCode.lean) follows
+all imported PLT and GOT operands of the caller to sized function
+definitions. It checks the winning provider, name, version, default
+status, visibility, binding and all bytes within the declared function
+extent. The [proof](../verification/LinkReferenceDynamicCompareCodeProofs.lean)
+recovers those bytes at each actual target minus its provider's bias
+after arbitrary caller and provider binding histories.
+
+This comparison requires executable, non-writable, relocation-free
+target bytes. It suits small leaf functions. Equal bytes alone give
+no guarantee about data read by those instructions or their result.
+The [replay](../verification/link_dynamic_code.py) separately executes
+the PIE and shared callers in lazy, eager and uncached modes and checks
+that every pair returns 42.
