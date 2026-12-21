@@ -41,8 +41,13 @@ linkers that keep lazy definitions for later backward references.
   With neither option nor script entry, the reference uses `_start`.
 * Each `-u NAME` or `--undefined=NAME` requires a definition. The entry
   and all required names participate in archive extraction and survive GC.
-* `-T FILE`, `--script FILE` or `--script=FILE` supplies one
-  [placement script](#script-placement) for the ordinary static profile.
+* `-T FILE`, `-TFILE`, `--script FILE` or `--script=FILE` supplies a
+  [placement script](#script-placement). Multiple files can contribute
+  `SECTIONS` blocks to a link.
+* `-L DIR` and `--library-path=DIR` add search directories for script
+  and library inputs. `-lname` searches for `libname.a`, and `-l:file`
+  uses the given filename. Only the explicit directories are searched
+  for libraries. The reference does not use the system library path.
 * Each `--defsym=NAME=VALUE` defines an absolute symbol. Values are unsigned
   ELF64 integers in decimal (no leading zeros) or hexadecimal with a `0x`
   prefix. Duplicate strong definitions fail.
@@ -510,6 +515,34 @@ SECTIONS {
   .zero : { *(.bss*) }
 }
 ```
+
+The [script reader](../verification/LinkReferenceScriptSource.lean)
+expands `INCLUDE` at its position in the script. It checks the current
+directory, then the explicit search directories and finally the including
+file's directory. A cyclic include, or nesting beyond 64 files, fails.
+`SEARCH_DIR` adds a search directory. `INPUT` adds files at the script's
+position among the command-line inputs. `GROUP` gives a list of archives
+a joint search, and one `STARTUP` file can go first. Target declarations
+`OUTPUT_ARCH`, `OUTPUT_FORMAT` and `TARGET` must agree with the actual
+machine. The reader accepts the little-endian ELF64 targets supported
+by the linker.
+
+[Composition](../verification/LinkReferenceScriptCombine.lean) joins
+multiple `SECTIONS` lists and keeps surrounding assignments in source
+order. For example, the included file can contain output descriptions
+and the archive can supply their input sections.
+
+```ld
+SEARCH_DIR("build")
+STARTUP(start.o)
+GROUP(-lplatform -lboard)
+SECTIONS {
+  INCLUDE layout.inc
+}
+```
+
+The [source tests](../verification/link_reference_sources.py) exercise
+full and stripped replay, changes to included files, and invalid targets.
 
 The static front end accepts [entry and archive directives](../verification/LinkReferenceScriptRoots.lean)
 alongside `SECTIONS`. For example, a startup routine can call into an

@@ -10,6 +10,7 @@ from link_reference_cursors import check_cursors
 from link_reference_empty_sections import check_empty
 from link_reference_forward import check_forward
 from link_reference_memory import check_memory
+from link_reference_sources import check_sources
 from link_reference_file_rules import check_file_rules
 from link_reference_patterns import check_patterns
 from link_reference_phdr import check_phdr, many_outputs
@@ -733,6 +734,7 @@ def check(ref, bald):
     extra = check_selectors(ref, gnu, files)
     extra += check_patterns(ref, linkers)
     extra += check_file_rules(ref, linkers, gnu)
+    extra += check_sources(ref, linkers, gnu)
     extra += check_symbols(ref, linkers, gnu)
     extra += check_provide(ref, linkers, gnu)
     extra += check_roots(ref, linkers, gnu)
