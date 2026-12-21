@@ -131,6 +131,22 @@ class Mutations(unittest.TestCase):
                 self.assertNotEqual(clean, project["project"](row))
                 self.assertNotEqual(row["clean"], row["mutant"])
 
+    def test_compression_coordinates_have_lean_counterexamples(self):
+        root = runner["ROOT"]
+        project = runpy.run_path(str(root / "scripts/extract-aeneas-wasm-compress.py"))
+        rows = project["catalog"]()
+        names = [row["case"] for row in rows]
+        self.assertEqual(names, [
+            "ByteZero", "ByteEdge", "ByteCast", "ByteBack", "ByteSkip",
+            "ByteBlank", "ByteGrow", "ByteAdd", "ByteSign",
+        ])
+        self.assertTrue(set(names).isdisjoint(runner["catalog"](root)))
+        clean = project["project"]()
+        for row in rows:
+            with self.subTest(case=row["case"]):
+                self.assertNotEqual(clean, project["project"](row))
+                self.assertNotEqual(row["clean"], row["mutant"])
+
     def test_wasm_lookup_edits_have_lean_counterexamples(self):
         root = runner["ROOT"]
         project = runpy.run_path(str(root / "scripts/extract-aeneas-wasm-lookups.py"))

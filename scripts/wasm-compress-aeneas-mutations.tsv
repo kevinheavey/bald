@@ -1,0 +1,10 @@
+case	before	after	clean	mutant
+ByteZero	addend < 0	addend <= 0	some (some 12)	some (some 10)
+ByteEdge	end <= addend	end < addend	some (some 14)	some (some 17)
+ByteCast	addend as usize	addend as u32 as usize	some (some 4294967314)	some (some 4294967310)
+ByteBack	checked_sub(1)	checked_sub(2)	some (some 14)	some (some 17)
+ByteSkip	removed[i].1	removed[i / 2].1	some (some 23)	some (some 19)
+ByteBlank	map_or(0,	map_or(1,	some (some 14)	some (some 13)
+ByteGrow	removed as i128	removed as u64 as i128	some (some 13)	some none
+ByteAdd	+ i128::from(addend)	- i128::from(addend)	some (some 0)	some (some 10)
+ByteSign	- removed as i128	+ removed as i128	some (some 14)	some (some 16)

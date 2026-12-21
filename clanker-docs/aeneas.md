@@ -123,6 +123,29 @@ specified wrong result and break a particular theorem.
   an unused `MaybeUninit` type declaration. The script checks that it has
   no uses and audits theorem dependencies in both overflow modes.
 
+### WebAssembly compression coordinates
+
+Run `scripts/check-wasm-compress-aeneas.sh /path/to/aeneas`.
+[ShiftPoint.mapped](../verification/aeneas/ShiftPoint.lean) proves
+the extracted `coordinate` for every u32 start and i64 addend on a
+64-bit host. Take the start plus the signed addend and subtract the
+sum of byte savings at original endpoints at or below that addend.
+Growth contributes negative savings. The result is returned exactly
+when it fits u64. Both i128 operations are
+[in range](../verification/aeneas/ShiftMath.lean) even on failure.
+
+The input is an ordered [table of cumulative savings](../verification/aeneas/ShiftEdits.lean)
+with an i64 total at each step. The endpoints may coincide.
+The [predecessor search](../verification/aeneas/ShiftSearch.lean)
+takes the last qualifying total and returns zero for an empty prefix.
+[Three i32 changes](../verification/aeneas/ShiftFixture.lean) always
+fit this model. The proof starts from the table, leaving construction
+from instruction encodings to the rewriter.
+[Nine Rust edits](../scripts/wasm-compress-aeneas-mutations.tsv) each
+require the predicted counterexample and a failure in the named proof
+in both overflow modes. Clean examples cover both u64 boundaries
+and duplicate endpoints.
+
 ### WebAssembly relocation overlaps and string addresses
 
 Run `scripts/check-wasm-lookups-aeneas.sh /path/to/aeneas`. The
