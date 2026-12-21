@@ -145,6 +145,7 @@ run_cmd do
     ``LinkReference.Dynamic.requestAt, ``LinkReference.Dynamic.bindingAt,
     ``LinkReference.Dynamic.bindingInGroup,
     ``LinkReference.Dynamic.importVersion, ``LinkReference.Dynamic.exportVersion,
+    ``LinkReference.Dynamic.Compare.fetchAfter,
     ``LinkReference.Dynamic.Compare.sameTarget, ``LinkReference.Dynamic.Compare.sameData,
     ``LinkReference.Dynamic.Tls.linked, ``LinkReference.Dynamic.Tls.exported,
     ``LinkReference.Dynamic.Tls.template_bytes,

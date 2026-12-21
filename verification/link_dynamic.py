@@ -238,10 +238,23 @@ _start:
         extern long seed;
         long *initial = &seed;
         int wrap(int x) { return twice(inc(x)); }""")
-    run(ref, "-o", "wrap.so", "-shared", "-soname", "wrap.so", "wrap.o", "libmath.so")
+    wrapper = ["-shared", "-soname", "wrap.so", "wrap.o", "libmath.so"]
+    run(ref, "-o", "wrap.so", *wrapper)
     for tool in ["ld.bfd"] + ([bald] if bald else []):
-        run(tool, "-o", "other-wrap.so", "-shared", "-soname", "wrap.so", "wrap.o", "libmath.so")
-        run(ref, "--compare-data", "other-wrap.so", "-shared", "-soname", "wrap.so", "wrap.o", "libmath.so")
+        run(tool, "-o", "other-wrap.so", *wrapper)
+        run(ref, "--compare-data", "other-wrap.so", *wrapper)
+        run(ref, "--compare-plt", "other-wrap.so", *wrapper)
+        damaged(ref, "other-wrap.so", wrapper, ".text", 0, "changed caller instructions", "--compare-plt")
+
+    # The code bytes and resolver still match, but the caller could now
+    # be written through the load segment.
+    image = bytearray(Path("wrap.so").read_bytes())
+    ph, = struct.unpack_from("<Q", image, 32)
+    count, = struct.unpack_from("<H", image, 56)
+    [rx] = [off for off in range(ph, ph+56*count, 56) if struct.unpack_from("<II", image, off) == (1, 5)]
+    image[rx+4] |= 2
+    Path("writable").write_bytes(image)
+    run(ref, "--compare-plt", "writable", *wrapper, failure="unmapped or writable code")
     observe("wrap.so", """initial = c.POINTER(c.c_long).in_dll(lib, 'initial')
 print(initial[0], lib.wrap(10), lib.wrap(16), initial[0])""", "8 30 42 8")
     bad = assemble("invalid", ".text\n.globl _start\n_start: call seed@PLT")
@@ -287,7 +300,13 @@ _start:
               if "(NEEDED)" in line]
     require(needed == [route, extra], needed)
     execute("chain", 42)
+    Path("route.map").write_text("ROUTE_1 { global: route; };\n")
     for tool in ["ld.bfd"] + ([bald] if bald else []):
+        # At -O2 the second call in route can be a tail jump.
+        run(tool, "-o", "alternate.so", "-shared", "-soname", route,
+            "--version-script=route.map", "route.o", leaf)
+        run(ref, "--compare-plt", "alternate.so", "-shared", "-soname", route,
+            "--version", "ROUTE_1", "route.o", leaf)
         run(tool, "-o", "external-chain", "-rpath-link", ".", *direct)
         run(ref, "--compare-plt", "external-chain", *args)
         execute("external-chain", 42)

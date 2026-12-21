@@ -1,6 +1,8 @@
 # Dynamic ELF output from Lean
 
-For shared libraries exporting thread-local variables, see [dynamic TLS providers](link-tls.md#dynamic-providers).
+See [dynamic TLS providers](link-tls.md#dynamic-providers) for libraries
+exporting thread-local variables and [glibc startup](link-tls.md#glibc-startup)
+for the separate `--glibc` mode that starts at a C main function.
 
 [LinkReference.Dynamic](../verification/LinkReferenceDynamic.lean) builds
 Linux x86-64 shared objects and dynamic position-independent executables
@@ -121,9 +123,9 @@ R_X86_64_64 data references become .rela.dyn records with their original addends
 recognizes direct x86-64 calls and tail jumps with R_X86_64_PLT32 and
 addend -4 to imported functions. Each distinct called symbol gets
 one lazy stub, GOT word and JUMP_SLOT. The PIE has PT_PHDR, PT_INTERP,
-DF_1_PIE and the relocated entry point. The caller supplies its own
-startup and exit code. There is no libc startup, search path synthesis
-or general PIC data reference support.
+DF_1_PIE and the relocated entry point. In this mode the caller supplies
+startup and exit code. It does not synthesize search paths or implement
+general PIC data references.
 
 The replay models a closed group, with a zero root bias and library
 biases spaced 4 GiB apart. Actual load addresses are chosen by glibc.
@@ -176,19 +178,22 @@ writes. The program can still modify its own data.
 The replay accepts changes to pointer bytes that RELA overwrites and
 rejects changes to addends and unrelocated data.
 
-`--compare-plt FILE` links a fresh reference PIE and compares its calls
-with the supplied PIE using the same library snapshots. It requires at
-least one call. [The reader](../verification/LinkReferenceDynamicCompare.lean)
-recovers each caller from the entry point and the input _start offset.
-It checks the interpreter, dependency order and caller bytes outside
-the displacements. For each call it follows the encoded branch to the
-indirect jump, checks the cold GOT word, the pushed relocation ordinal
-and the PLT0 resolver addresses, then looks up the decoded import.
+`--compare-plt FILE` compares calls in a PIE or shared object with a
+fresh Lean link using the same library snapshots. It requires at least
+one call. [The reader](../verification/LinkReferenceDynamicLocation.lean)
+recovers a PIE caller from the entry point and the input _start offset.
+For a shared object it uses one or more exported code symbols. It checks
+the interpreter or SONAME, dependency order and caller bytes outside
+the displacements. For each call it [follows the encoded branch](../verification/LinkReferenceDynamicCompare.lean)
+to the indirect jump, checks the cold GOT word, the pushed relocation
+ordinal and the PLT0 resolver addresses, then looks up the decoded import.
 
 [The agreement theorem](../verification/LinkReferenceDynamicAgreement.lean)
 gives a common target for each input call under any pair of prior
-histories. It allows different file offsets, PLT order and GOT addresses.
-The comparison covers traditional x86-64 lazy stubs, including images
+histories. The caller and PLT instructions are read from executable,
+non-writable mappings outside all loader writes. Their bytes stay
+unchanged throughout both histories. The files may differ in section
+offsets, PLT order and GOT addresses. The comparison covers traditional x86-64 lazy stubs, including images
 loaded with eager binding. It makes no equivalence claim for unrelated
 data, instructions in the libraries, or the process exit status.
 The replay checks actual exit codes separately and redirects one call
