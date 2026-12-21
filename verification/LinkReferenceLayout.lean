@@ -1,5 +1,4 @@
-import LinkObjects
-import LinkHistory
+import LinkReferencePacking
 
 /-!
 One page-aligned load per contribution. No adjacency,
@@ -8,16 +7,6 @@ The file cursor skips NOBITS while the virtual cursor reserves its pages.
 -/
 namespace LinkReference
 open LinkObjects LinkPlan
-
-def page := 4096
-def origin := 0x400000
-def up (n : Nat) := (n + 4095) / 4096 * 4096
-
-theorem up_spec (n : Nat) : n ≤ up n ∧ up n < n + page ∧ up n % page = 0 := by
-  unfold up page
-  omega
-
-def fileSize (p : Part) := if p.zeroFill then 0 else p.size
 
 theorem fileSize_le (p : Part) : fileSize p ≤ p.size := by
   unfold fileSize

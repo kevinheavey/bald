@@ -9,10 +9,6 @@ to build the directory. File offsets below are ELF64 structure offsets. -/
 namespace LinkReference
 open LinkPlan LinkObjects Relr.Elf Relr.Mapping
 
-def partPermissions (p : Part) : Nat :=
-  4 + (if p.flags &&& 4 == 4 then 1 else 0) +
-    (if p.flags &&& 1 == 1 then 2 else 0)
-
 def Slot.permissions (s : Slot) := partPermissions s.part
 
 def Slot.load (s : Slot) : Segment := ⟨1,s.file,s.base.address,fileSize s.part,s.part.size⟩
