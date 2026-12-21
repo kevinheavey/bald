@@ -623,6 +623,7 @@ pub fn write<'link>(
     let name = output.entry.map(|(name, _)| name).or_else(|| (!options.lld).then_some(b"start".as_slice()));
     let entry_id = name.and_then(|name| resolution.lookup_idx(name));
     let (mut plan, selected) = plan_relocatable(
+        par,
         storage,
         files,
         resolution,

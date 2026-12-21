@@ -304,6 +304,36 @@ In two no-fork pairs, median peak RSS fell from 4,301 to 3,485 MiB.
 Every measured output matched byte for byte. Six-target comparisons
 also covered ELF32, ELF64 and both byte orders.
 
+### Rewriting partial relocation runs (Ryzen 9 7950X3D, 2026-12-21)
+
+Before writing `vmlinux.o`, the linker rewrote 17,143,588 relocation
+records on one worker. For a large partial link with fixed record
+counts, assign each input section a disjoint slice of the output
+table. Workers fill those slices independently, with errors and
+tombstones collected in input order. The existing run sort still
+handles scripts that change section order. Use the serial writer
+for smaller links, deferred CREL, deletions, alignment records or
+record reuse.
+
+Same captures, four balanced pairs as above, `5a81b0820f` with and
+without the change. Foreground medians in ms on fresh ext4 files.
+
+| Link | Before (ms) | After (ms) | Change |
+|---|---:|---:|---:|
+| GNU, zlib | 2,271 | 1,722 | -24.4% |
+| GNU, zlib, two workers | 3,166 | 2,816 | -10.8% |
+| GNU, uncompressed | 1,637 | 1,071 | -34.5% |
+| LLD, zlib | 2,429 | 1,641 | -32.7% |
+
+In two separate profile pairs the GNU zlib write phase, which
+includes relocation planning, fell from 1,974 to 1,444 ms.
+Peak RSS in two no-fork pairs fell from 3,486–3,491 MiB to
+3,293–3,294 MiB. All four links cleared the 1% threshold on both
+clocks with Holm correction. Outputs matched byte for byte, including
+144 comparisons across six ELF targets, both emulations and one or
+four workers. Tests cover discarded COMDAT references and an earlier
+input whose error follows a long run of valid records.
+
 ### Other experiments
 
 | Candidate | Observation | Decision |

@@ -307,6 +307,70 @@ fn compressed_partial_link_preserves_shard_boundaries_and_an_aligned_raw_section
     }
 }
 
+#[test]
+fn parallel_partial_relocations_keep_input_order_and_comdat_targets() {
+    skip_unless!(available("llvm-mc"), "skip: llvm-mc unavailable");
+    let case = Case::new();
+    // The first input wins the group. GNU redirects discarded section
+    // references to it, while LLD writes tombstones. Each .text also
+    // contributes a different offset to the merged section symbol.
+    case.assemble(
+        "x86_64",
+        "group",
+        r#".text
+           .long 0
+           .section .text.pick,"axG",@progbits,pick,comdat
+           .globl pick
+           pick: .long 0
+           .section .debug_info,"",@progbits
+           .rept 4097
+           .quad .text.pick + 3
+           .quad .text + 1
+           .endr
+           .section .debug_ranges,"",@progbits
+           .quad .text.pick"#,
+    );
+    for linker in ["ld", "ld.lld"] {
+        let link = |workers: &str| {
+            uncached_in(case.dir.join(linker), &case.dir)
+                .args(["--no-fork", "-r", workers, "-o", "result.o"])
+                .args(["group.o"; 8])
+                .checked_output();
+            std::fs::read(case.dir.join("result.o")).unwrap()
+        };
+        assert!(link("--threads=1") == link("--threads=4"), "{linker}");
+    }
+}
+
+#[test]
+fn parallel_partial_relocations_report_the_first_input_error() {
+    skip_unless!(available("llvm-mc"), "skip: llvm-mc unavailable");
+    let case = Case::new();
+    // Both final .reloc directives name the end of their section. The
+    // first input has a much longer valid prefix before its bad record.
+    for (name, count) in [("first", 65536), ("last", 1)] {
+        case.assemble(
+            "x86_64",
+            name,
+            &format!(
+                ".text\n.long 0\n.section .debug_{name},\"\",@progbits\n\
+                 .rept {count}\n.quad .text\n.endr\n.reloc ., R_X86_64_64, .text\n"
+            ),
+        );
+    }
+    for linker in ["ld", "ld.lld"] {
+        for workers in ["--threads=1", "--threads=4"] {
+            let result = uncached_in(case.dir.join(linker), &case.dir)
+                .args(["--no-fork", "-r", workers, "first.o", "last.o", "-o", "result.o"])
+                .output()
+                .unwrap();
+            let error = String::from_utf8_lossy(&result.stderr);
+            assert!(!result.status.success());
+            assert!(error.contains("outside section .debug_first"), "{linker} {workers}: {error}");
+        }
+    }
+}
+
 /// GNU ld 2.42's built-in `-r` script (`ld --verbose -r`, the same on every ELF
 /// emulation) has two statements that rename inputs: `.text 0 : { *(.text
 /// .stub) ... }` and `.gnu_extab 0 : ONLY_IF_RO { *(.gnu_extab*) }`, so `.stub`

@@ -1,16 +1,17 @@
 use bald_elf_types::SHF_GROUP;
 use bald_input_types::{FileId, FileRef, InputSectionId, SectionId};
 use bald_layout_placement::{DROPPED, Placement};
+use bald_par::Once;
 use rustc_hash::FxHashMap;
 
 #[derive(Default)]
 pub struct Survivors<'link> {
-    twins: Option<crate::index::TwinIndex<'link>>,
-    names: Option<FxHashMap<&'link [u8], (u32, u64)>>,
+    twins: Once<crate::index::TwinIndex<'link>>,
+    names: Once<FxHashMap<&'link [u8], (u32, u64)>>,
 }
 impl<'link> Survivors<'link> {
     pub fn find(
-        &mut self,
+        &self,
         files: &[FileRef<'link>],
         placements: &[&mut [Placement]],
         fi: usize,
@@ -19,7 +20,7 @@ impl<'link> Survivors<'link> {
         let object = files[fi];
         let section = &object.sections[target.index()];
         if section.sh_flags & SHF_GROUP != 0 || object.section_name(section).starts_with(b".gnu.linkonce.") {
-            let twins = self.twins.get_or_insert_with(|| {
+            let twins = self.twins.get_or_init(|| {
                 crate::index::TwinIndex::new(files, false, |file, section| {
                     placements[file].get(section).is_none_or(|p| p.out_sec == DROPPED)
                 })
@@ -28,7 +29,7 @@ impl<'link> Survivors<'link> {
             let p = placements[twin.file().index()][twin.section().index()];
             return Some((p.out_sec.output_section()?.get(), p.offset));
         }
-        let names = self.names.get_or_insert_with(|| {
+        let names = self.names.get_or_init(|| {
             let mut names = FxHashMap::default();
             for (file, object) in files.iter().enumerate() {
                 for (section, p) in placements[file].iter().enumerate() {
