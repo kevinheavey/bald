@@ -123,8 +123,11 @@ native executions. The expression round trip proves token preservation.
 It does not establish equivalence to every Rust parser decision or
 diagnostic.
 
-The composed grammar reads an optional MEMORY block with literal
-origins and lengths followed by one SECTIONS block. Outputs may name
+The composed grammar reads an optional MEMORY block followed by one
+SECTIONS block. Origin and length expressions use GNU numeric rules and
+can query earlier regions. The [declaration proofs](../verification/DynScriptBankProofs.lean)
+account for the tokens of each bound, relate both values to the expression
+evaluator and establish distinct names and initial cursors at the origins. Outputs may name
 a region with `>name` or use the first matching attribute list.
 An output can specify `ALIGN(expr)` after the colon and any `AT(expr)`.
 The SECTIONS block accepts assignments, explicit

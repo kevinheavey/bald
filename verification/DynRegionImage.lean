@@ -1,6 +1,6 @@
 import IndexedList
 import DynRegionPhdr
-import DynRegionMemory
+import DynScriptBankExpressions
 import DynFlowInput
 
 /-! One script and one ET_REL input determine the program table, VMA,
@@ -15,7 +15,7 @@ def number64 (s : String) : Option Nat := do
   guard (n ≤ high)
   return n
 
-def memories := declarationsWith number64
+def memories (k : Nat) := Script.BankExpr.declarations k []
 
 def flag (key : String) (ts : Words) : Bool × Words :=
   if ts.head? == some key then (true,ts.tail) else (false,ts)

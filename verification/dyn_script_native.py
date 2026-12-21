@@ -80,6 +80,9 @@ _start:
   RAM (rw) : ORIGIN = {base + 0x4000:#x}, LENGTH = 16K
 }}
 """ if banked else ""
+                if banked and i % 3 == 1:
+                    memory = memory.replace(f"{base + 0x4000:#x}", "ORIGIN(ROM) + LENGTH(ROM) + 4K")
+                    memory = memory.replace("16K", "MIN(16K, 1 << 15)")
                 rom, ram = (" >ROM", " >RAM") if banked else ("", "")
                 if banked and i % 2:
                     ram += " AT>ROM"

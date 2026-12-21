@@ -766,7 +766,11 @@ exercise data and BSS, an alignment larger than a page, in-body queries,
 physical addresses and tampered ELF alignment fields.
 
 A `MEMORY` block can supply the addresses instead. Region origins and
-lengths accept integer literals with optional K, M or G suffixes.
+lengths accept integer literals with optional K, M or G suffixes, arithmetic,
+conditionals and queries on earlier banks. For instance, a RAM bank can
+start at `ORIGIN(ROM) + LENGTH(ROM)`. The [expression reader](../verification/DynScriptBankExpressions.lean)
+runs before section placement. A bound cannot depend on the location
+counter, a later bank, an output section or a script-assigned symbol.
 
 ```ld
 MEMORY {

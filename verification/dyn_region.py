@@ -66,6 +66,9 @@ OVERLAY : AT({base+8192}) {{ {parts} }} > RAM :ov
 /DISCARD/ : {{ *(.bss) *(.data) }}
 }}
 """
+        if i % 3 == 1:
+            script = script.replace(f"ORIGIN = {base+16384}", "ORIGIN = ORIGIN(ROM) + 4 * LENGTH(ROM)")
+            script = script.replace("LENGTH = 4096", "LENGTH = MIN(8K, 1 << 12)")
         desc = f"{i}.ld"
         (tmp / desc).write_text(script)
         for mode in ["ld.bfd", "ld.lld"]:

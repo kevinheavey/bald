@@ -61,8 +61,9 @@ banks, implicit region selection, overlays of two through five members,
 inherited tags, NOBITS, explicit flags, custom types and a FILEHDR LOAD.
 
 The combined comparison covers x86-64 ELF64, a 4 KiB page, one input,
-decimal constants, simple selectors, allocated data and code, distinct
-load banks, contiguous members and the checked PHDRS grammar. Bare tag
+[computed bank bounds](../verification/DynScriptBankExpressions.lean),
+decimal program header arguments, simple selectors, allocated data and
+code, distinct load banks, contiguous members and the checked PHDRS grammar. Bare tag
 history starts empty in these links and every nonempty region of the
 file has an explicit first tag. Full expression dependencies in MEMORY,
 arbitrary script ordering and discarded commands, anchored orphans,
