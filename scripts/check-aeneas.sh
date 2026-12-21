@@ -749,6 +749,7 @@ cli() {
     local -a rust=(CliScan ElfMode CliWords CliFlavor CliHead CliInputs CliErrors CliUnresolved CliTable CliCommon CliQuoting CliInitial CliTrie
         CliPrefix/{Types,FunsExternal,Funs} CliGnu/{Types,FunsExternal,Funs}
         CliArity/{TypesExternal,Types,FunsExternal,Funs} CliParser/{TypesExternal,Types,FunsExternal,Funs}
+        CliGuard/{TypesExternal,Types,FunsExternal,Funs} CliConflict
         CliTail/{TypesExternal,Types,FunsExternal,Funs} CliWorkers/{TypesExternal,Types,FunsExternal,Funs})
     local -a proofs=(CliScanRefines CliModeRefines CliInputsRefines CliText CliSlotRefines CliDeferredRefines
         CliDiagnostics CliSlotGrammar CliSwitchRefines
@@ -774,6 +775,7 @@ cli() {
         CliThreadHistory CliValidateCoff CliValidateNames CliValidatePe CliValidateFlags CliValidateGnu
         CliValidateRefines CliValidateRun CliValidateThread CliFlavorRefines
         CliPathRefines CliRoleRefines CliRoleRun
+        CliGuardNames CliGuardRefines CliGuardCoff CliGuardRun CliGuardPath
         CliSeparator CliSeparatorRun CliSeparatorRoute CliAudit)
     translate cli_scan driver-options --include bald_driver_option_bounds \
         --start-from crate::scan::wasm_selected --include bald_args_spelling::program::Flavor \
@@ -841,7 +843,7 @@ cli() {
     # and emulation classifier. Include both sorted name tables. Only
     # the larger per-driver trie arrays are supplied as table inputs.
     frontend --no-code-duplication --start-from crate::scan::operand_count \
-        --start-from crate::validate --start-from crate::Matched::pe_library \
+        --start-from crate::validate --start-from crate::Matched::pe_library --start-from crate::coff_question \
         --start-from crate::scan::pe_arity --opaque bald_args_spelling::scan::expanded_arity \
         --opaque crate::ELF --opaque crate::COFF --opaque crate::MACHO --opaque crate::MINGW --opaque crate::GNU \
         --opaque bald_args_spelling::scan::CommonOperand --dest-file "$out/cli_arity.llbc" \
@@ -851,6 +853,20 @@ cli() {
         -filter-trait-methods -strict-joins -namespace CliWidths -split-files -dest CliArity cli_arity.llbc
     cp "$src"/CliArity/{TypesExternal,FunsExternal}.lean CliArity/
     sed -i '/^namespace CliWidths$/a variable {σ : Type} [Tables σ]' CliArity/Funs.lean
+    # Share the extracted validation and Matched record with the operand
+    # scanner. The switch decision itself runs before the operand cursor.
+    frontend --no-code-duplication --start-from crate::switch::inspect \
+        --opaque bald_driver_options::Matched --opaque bald_driver_options::validate \
+        --dest-file "$out/cli_guard.llbc" -- --locked -p bald-args-pe-gnu --lib --no-default-features
+    mkdir CliGuard
+    "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
+        -strict-joins -namespace CliGuard -split-files -dest CliGuard cli_guard.llbc
+    cp "$src"/CliGuard/{TypesExternal,FunsExternal}.lean CliGuard/
+    sed -i '/^namespace CliGuard$/a variable {σ : Type} [CliWidths.Tables σ]' CliGuard/Funs.lean
+    frontend --no-code-duplication --start-from crate::misread_long_option \
+        --include bald_args_spelling::scan::before_equals --dest-file "$out/cli_conflict.llbc" \
+        -- --locked -p bald-args-gnu-clusters --lib --no-default-features
+    extract cli_conflict -namespace CliConflict
     translate cli_quoting args-spelling --no-code-duplication \
         --start-from crate::scan::ResponseQuoting::parse --start-from crate::scan::ResponseQuoting::update
     translate cli_initial response --no-code-duplication --start-from crate::Quoting::initial

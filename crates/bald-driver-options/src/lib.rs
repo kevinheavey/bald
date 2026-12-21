@@ -260,15 +260,19 @@ pub fn validate(driver: Driver, arg: &str) -> Option<Matched> {
 /// Case-insensitive COFF '?' prefixes name the same option as '-' or '/'.
 #[cold]
 pub fn normalize_coff(driver: Driver, arg: &str) -> Option<String> {
+    coff_question(driver, arg).map(|rest| format!("/{rest}"))
+}
+
+fn coff_question(driver: Driver, arg: &str) -> Option<&str> {
     if !matches!(driver, Driver::Native | Driver::Coff) {
         return None;
     }
-    let rest = arg.strip_prefix("/?").or_else(|| arg.strip_prefix("-?"))?;
+    let rest = arg.strip_prefix(['/', '-'])?.strip_prefix('?')?;
     // An unrecognized /?name can be a literal filename in automatic mode.
     if driver == Driver::Native && (rest.is_empty() || matched(Driver::Coff, arg).is_none()) {
         return None;
     }
-    Some(format!("/{rest}"))
+    Some(rest)
 }
 
 /// An empty report name supplies no explicit destination.

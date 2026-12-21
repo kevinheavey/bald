@@ -897,10 +897,24 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   option prefix. [The path proof](../verification/aeneas/CliPathRefines.lean)
   checks for another slash before the first colon, so `/out/file` is a
   path and `/out:/dir/file` remains a possible option.
-  [The combined proof](../verification/aeneas/CliRoleRun.lean) connects
-  that decision to validation and preparation for switches that reach
-  those calls unchanged. It takes the active mode and COFF-only state as
-  inputs. Native argument transport and path existence are outside it.
+  [The combined proof](../verification/aeneas/CliGuardPath.lean) takes
+  the active mode and COFF-only state as inputs. For a switch left by the
+  COFF error-limit handler, [normalization](../verification/aeneas/CliGuardCoff.lean)
+  checks both `/?` and `-?`. Native mode requires a nonempty suffix and
+  recognition by the COFF table. Formatting the slash and suffix, the
+  outcome of the error-limit handler, platform transport and path
+  existence remain outside the proof.
+* [Switch priority](../verification/aeneas/CliGuardRefines.lean) checks
+  late flavor selection, the removed personality option and retries of
+  bare gold and mold options before validation. The alias bit is an input.
+  Only a validated word can trigger the Mach-O warnings for `-y` and `-i`,
+  the MinGW exception for `-O`, or COFF summary reporting.
+  [The route proof](../verification/aeneas/CliGuardRun.lean) checks which
+  accepted words are omitted from relink arguments. It checks all six
+  single-dash GNU conflicts before PE library selection and preparation.
+  It distinguishes the decisions to warn, retry, ignore and reject.
+  Printing messages, recording relink arguments and consuming a retry
+  operand are separate operations.
 * [Validation](../verification/aeneas/CliValidateRefines.lean) checks
   rejection and the short joined option bit for every driver. It covers
   [Bald and driver extensions](../verification/aeneas/CliValidateNames.lean),

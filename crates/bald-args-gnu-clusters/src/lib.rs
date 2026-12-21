@@ -52,17 +52,12 @@ pub fn expand(arg: &str, silenced: bool) -> Result<Option<Cluster>> {
 /// link means these, so the GNU grammar refuses them; the result is the short
 /// option's letter.
 pub fn misread_long_option(arg: &str) -> Option<char> {
-    let rest = arg.strip_prefix('-').filter(|rest| !rest.starts_with('-'))?;
-    let name = rest.split('=').next().unwrap_or(rest);
-    matches!(
-        name,
-        "export-dynamic-symbol"
-            | "export-dynamic-symbol-list"
-            | "library"
-            | "library-path"
-            | "mri-script"
-            | "undefined-version"
-    )
-    .then(|| name.chars().next())
-    .flatten()
+    let name = bald_args_spelling::scan::before_equals(arg.strip_prefix('-')?);
+    match name {
+        "export-dynamic-symbol" | "export-dynamic-symbol-list" => Some('e'),
+        "library" | "library-path" => Some('l'),
+        "mri-script" => Some('m'),
+        "undefined-version" => Some('u'),
+        _ => None,
+    }
 }

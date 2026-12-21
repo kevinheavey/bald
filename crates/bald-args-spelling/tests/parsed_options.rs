@@ -55,6 +55,7 @@ fn scanned() -> String {
     ] {
         scan(&crates.join(name).join("src"), &mut names, &mut single, true);
     }
+    scan(&crates.join("bald-args-pe-gnu/src/switch.rs"), &mut names, &mut single, true);
     scan(&crates.join("bald-args-spelling/src/link_mode.rs"), &mut names, &mut single, true);
     scan(&crates.join("bald-args-state/src/information.rs"), &mut names, &mut single, true);
     scan(&crates.join("bald-args-state/src/operand.rs"), &mut names, &mut single, true);

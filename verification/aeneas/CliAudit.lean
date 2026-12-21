@@ -13,6 +13,7 @@ import CliThreadHistory
 import CliValidateThread
 import CliFlavorRefines
 import CliRoleRun
+import CliGuardPath
 import CliSeparatorRoute
 import CliPrefixRun
 import CliInfoRefines
@@ -94,6 +95,9 @@ run_cmd do
       ``CliLeading.consumes, ``CliLeading.isolated,
       ``CliText.stripByte, ``CliText.containsByte, ``CliSlot.delimiter, ``CliPath.absolute,
       ``CliPath.assistance, ``CliPath.raw, ``CliPath.classify, ``CliPath.inspect_eq,
+      ``CliGuard.relink, ``CliGuard.report, ``CliGuard.misread, ``CliGuard.validated_eq,
+      ``CliGuard.early, ``CliGuard.gate, ``CliGuard.accepted, ``CliGuard.route,
+      ``CliWidths.Check.rewriteQuestion, ``CliGuard.normalized_eq, ``CliGuard.fromWord,
       ``CliPath.dispatch, ``CliPath.workers,
       ``CliTail.literal, ``CliTail.untouched, ``CliTail.partition, ``CliTail.separator,
       ``CliTail.asOperand, ``CliTail.atHead, ``CliTail.handoff, ``CliTail.fromCursor,
