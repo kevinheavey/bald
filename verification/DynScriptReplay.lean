@@ -43,7 +43,7 @@ private def test (dir line : String) : IO (Nat × Nat × Nat) := do
   let hd := Elf.number b 40 8
   let mut edits := []
   for x in allocated u do
-    edits := (hd+x.idx*64+16)::(hd+x.idx*64+32)::edits
+    edits := (hd+x.idx*64+16)::(hd+x.idx*64+32)::(hd+x.idx*64+48)::edits
     if x.kind == 1 then edits := x.off::edits
   for sym in s.env.symbols do
     let some (i,_) := u.symbols.indexed.find? (fun x => x.2.name == Flow.Input.string sym.1 && x.2.bind == 1)

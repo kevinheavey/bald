@@ -35,7 +35,7 @@ def independent : Script.Tree → Bool
   | .atom s => s != "."
   | .unary _ a => independent a
   | .infixOp _ a b | .pair _ a b => independent a && independent b
-  | .call fn a => fn != "DEFINED" && fn != "ALIGN" && independent a
+  | .call fn a => fn != "DEFINED" && fn != "ALIGN" && fn != "BLOCK" && independent a
   | .branch t a b => independent t && independent a && independent b
 
 def constants (e : Script.Env) (cs : List Script.Command) (skip : List String)

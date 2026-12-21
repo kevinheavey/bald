@@ -535,6 +535,21 @@ pub fn image(
                 return Ok(());
             };
             let body = match init.action {
+                Initialization::Shared { flag } if opts.emit_relocs => {
+                    // --emit-relocs writes BSS into the data section, but as
+                    // in wasm-ld it is still zero-filled rather than copied
+                    // and dropped.
+                    let segments: Vec<_> = (output_segments.iter())
+                        .map(|s| {
+                            let bss = !s.runtime.tls && s.name.starts_with(".bss");
+                            bald_wasm_runtime::runtime::Segment {
+                                index: s.runtime.index.filter(|_| !bss),
+                                ..s.runtime.clone()
+                            }
+                        })
+                        .collect();
+                    bald_wasm_runtime::runtime::init_memory(&segments, flag, &tls, memory64, base)
+                }
                 Initialization::Shared { flag } => {
                     bald_wasm_runtime::runtime::init_memory(&segments, flag, &tls, memory64, base)
                 }

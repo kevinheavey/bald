@@ -415,6 +415,12 @@ as well as numeric diagnostics and information requests.
   `R_WASM_GLOBAL_INDEX_LEB` relocations name the data or function symbol,
   so the next link makes its own GOT entries either way. Only the bytes of
   the partial output differ.
+- **Segment flags in partial and `--emit-relocs` output.** wasm-ld 23
+  writes every output segment's `linking` flags as zero, dropping the
+  `STRINGS`, `TLS` and `RETAIN` flags of its inputs. Bald keeps them, so a
+  later link can still merge the strings. wasm-ld finds TLS by the `.tdata`
+  name, and keeps retained data by its symbol's `NO_STRIP`, so relinking
+  its own output loses only the string merging.
 - **`--wrap` of a referenced data symbol.** wasm-ld 23 moves the
   references to an undefined `__wrap_` function. A final link without PIC
   then crashes or fails. In PIC output it links, but each GOT reference to

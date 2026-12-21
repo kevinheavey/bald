@@ -198,3 +198,53 @@ fn emit_relocs_section_symbols_follow_section_order() {
     assert!(sections >= 5, "{:?}", linking_symbols(&reference));
     assert!(bald == reference);
 }
+
+/// `--emit-relocs` writes BSS into the data section, but wasm-ld 23 still
+/// zero-fills it in `__wasm_init_memory` rather than copying the passive
+/// segment and dropping it.
+#[test]
+fn emit_relocs_shared_memory_still_zero_fills_bss() {
+    let Some(temp) = wasm_setup() else { return };
+    let dir = temp.path();
+    let lib = wasm_compile_o2(
+        dir,
+        "lib",
+        "int zeros[100];\nstatic int more[50];\nint ones[4] = {1, 2, 3, 4};\n\
+         int *get(int i) { more[i]++; return zeros + ones[i] + more[i + 1]; }\n",
+        &["-matomics", "-mbulk-memory", "-fdata-sections"],
+    );
+    for merge in [&[][..], &["--no-merge-data-segments"]] {
+        let args =
+            [&["--emit-relocs", "--shared-memory", "--max-memory=131072", "--no-entry", "--export=get"][..], merge]
+                .concat();
+        let (reference, bald) = link_both(dir, &args, std::slice::from_ref(&lib));
+        assert!(reference.windows(3).any(|w| w == [0xfc, 11, 0]), "wasm-ld clears BSS with memory.fill");
+        assert!(reference == bald, "{args:?}");
+    }
+}
+
+/// wasm-ld 23 lists its indirect function table as visible under
+/// `--export-table`, but as hidden when only `--export-all` or `--export`
+/// exports it.
+#[test]
+fn emit_relocs_export_table_makes_the_table_symbol_visible() {
+    let Some(temp) = wasm_setup() else { return };
+    let dir = temp.path();
+    let lib = wasm_compile_o2(
+        dir,
+        "lib",
+        "int one(void) { return 1; }\nint (*volatile fp)(void) = one;\nint run(void) { return fp(); }\n",
+        &[],
+    );
+    for (option, flags) in [
+        ("--export-table", "5 0x0 __indirect_function_table"),
+        ("--export-all", "5 0x4 __indirect_function_table"),
+        ("--export=__indirect_function_table", "5 0x4 __indirect_function_table"),
+    ] {
+        let (reference, bald) =
+            link_both(dir, &["--emit-relocs", "--no-entry", "--export=run", option], std::slice::from_ref(&lib));
+        let expected = linking_symbols(&reference);
+        assert!(expected.iter().any(|s| s == flags), "{option}: {expected:?}");
+        assert_eq!(linking_symbols(&bald), expected, "{option}");
+    }
+}

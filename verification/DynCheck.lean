@@ -167,6 +167,7 @@ import LinkReferenceDynamicRttiPath
 import LinkReferenceDynamicActionProofs
 import LinkReferenceDynamicTlsStartupProofs
 import LinkReferenceDynamicTlsLanguageProofs
+import LinkReferenceDynamicTlsRtti
 import LinkReferenceDynamicTlsRuntimeProofs
 import LinkReferenceDynamicTlsLibraryProofs
 import LinkReferenceDynamicTlsPublicProofs
@@ -268,7 +269,10 @@ run_cmd do
     ``LinkReference.Dynamic.TlsStartup.startup, ``LinkReference.Dynamic.TlsUse.unchanged,
     ``LinkReference.Dynamic.TlsStartup.dispatch, ``LinkReference.Dynamic.TlsStartup.ordinaryWord,
     ``LinkReference.Dynamic.TlsStartup.exceptionTable, ``LinkReference.Dynamic.TlsStartup.handler,
-    ``LinkReference.Dynamic.TlsStartup.registration,
+    ``LinkReference.Dynamic.TlsStartup.registration, ``LinkReference.Dynamic.TlsStartup.rebased,
+    ``LinkReference.Dynamic.TlsStartup.loaded, ``LinkReference.Dynamic.TlsStartup.handlerPath,
+    ``LinkReference.Dynamic.Rtti.loaded, ``LinkReference.Dynamic.Rtti.Loaded.adjustment,
+    ``LinkReference.Dynamic.Rtti.Loaded.basePath,
     ``LinkReference.Dynamic.TlsStartup.localAddress, ``LinkReference.Dynamic.TlsStartup.initialAddress,
     ``LinkReference.Dynamic.patched_eq,
     ``LinkReference.Dynamic.Libc.indirectAccess, ``LinkReference.Dynamic.Libc.relocatedPointer,

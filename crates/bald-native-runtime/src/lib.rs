@@ -391,15 +391,10 @@ fn run(
     if matches!(input_format, InputFormat::Macho | InputFormat::Coff) {
         bald_elf_replace_spaced::rested(cache_file.as_deref());
     }
+    let count = parsed.common.inputs.len();
     // A long input list can hide large objects beyond the sampled size prefix.
     // Restore the arena before pool startup even when that sample looks small.
-    if one_shot
-        && (!elf_input
-            || elf_dense
-            || bitcode_input
-            || parsed.elf.linking.plugin.is_some()
-            || parsed.common.inputs.len() >= 64)
-    {
+    if one_shot && (!elf_input || elf_dense || bitcode_input || parsed.elf.linking.plugin.is_some() || count >= 64) {
         bald_memory_advice::process_heap::advise();
     }
     // A GNU-style ELF link that fails with options only ld.lld takes may
@@ -408,7 +403,7 @@ fn run(
     let rollback = failure_cleanup.rollback();
     let linked = (move || -> Result<Completion, CliFailure> {
         let pe_route = (cfg!(windows) && input_format == InputFormat::Coff)
-            .then(|| pool::pe_route(worker_environment, parsed.common.threads, parsed.common.inputs.len()))
+            .then(|| pool::pe_route(worker_environment, parsed.common.threads, count))
             .flatten();
         let defer_pool = defer_pool && pe_route.is_none();
         let layout_tuning = if elf_input {
@@ -417,32 +412,37 @@ fn run(
         } else {
             bald_layout_options::Tuning::default()
         };
+        let automatic = pool::allows_automatic_route(worker_environment, parsed.common.threads);
         // Fixed-width Mach-O pools need no sampled input stats.
         let fixed_macho_pool = input_format == InputFormat::Macho
-            && (!pool::allows_automatic_route(worker_environment, parsed.common.threads)
-                || pool::threads(worker_environment, parsed.common.threads) <= 4);
-        let allow_automatic_route =
-            elf_input && pool::allows_automatic_route(worker_environment, parsed.common.threads);
-        // Register before pricing. Otherwise the quicker census can
-        // miss a link that started alongside it and take the performance CPUs.
+            && (!automatic || pool::threads(worker_environment, parsed.common.threads) <= 4);
+        let workers = parsed.common.threads.or(worker_environment.threads());
+        let allow_automatic_route = elf_input && automatic;
+        // Register before pricing so overlapping links see each other before choosing CPUs.
         #[cfg(target_os = "linux")]
-        let hybrid_pool = allow_automatic_route
+        let hybrid_link = elf_input
             && one_shot
-            && parsed.common.inputs.len() >= 64
+            && workers.is_none_or(|n| n <= 8)
+            && count >= 64
             && parsed.elf.optimization.emulation.or(elf_arch) == Some(ElfArch::X86_64)
             && bald_pool_topology::linux_hybrid_host();
         #[cfg(target_os = "linux")]
+        let hybrid_pool = hybrid_link && allow_automatic_route;
+        #[cfg(target_os = "linux")]
         if hybrid_pool {
             bald_exiting::register_linking();
+        } else if hybrid_link
+            && let Some(n) = workers
+            && bald_env::jobserver_auth().is_none()
+        {
+            bald_pool_topology::TopologySnapshot::prefer_performance_cores_for_limit(n);
         }
-        let workers = parsed.common.threads.or(worker_environment.threads());
         let mut pricing =
             pool::StartupPricing::new(&parsed.common.inputs, workers.filter(|_| one_shot && elf_input && !defer_pool));
         let input_estimate =
             (!defer_pool && !fixed_macho_pool && pe_route.is_none()).then(|| pricing.estimate(allow_automatic_route));
         #[cfg(target_os = "linux")]
         let batch = hybrid_pool.then(bald_jobserver::HybridBatch::current).flatten();
-        let count = parsed.common.inputs.len();
         let compress = parsed.elf.layout.compress_debug != Default::default()
             && !(parsed.common.strip_debug || parsed.common.strip_all);
         let mut measured_bytes = None;
@@ -533,12 +533,12 @@ fn run(
             let builder = pool::sized_builder(
                 worker_environment,
                 sized_threads,
-                parsed.common.inputs.len(),
+                count,
                 estimate.bytes,
                 estimate.two_direct_files,
                 estimate.small_dynamic_link,
             );
-            let inputs = (parsed.common.inputs.len(), estimate.bytes);
+            let inputs = (count, estimate.bytes);
             // Only a link certain to be full: a re-placed rust-analyzer relink was
             // 2-5% slower with the wider pool.
             let builder = match elf_input && !parsed.elf.linking.incremental {
@@ -568,7 +568,7 @@ fn run(
                 let builder = if one_shot
                     && elf_input
                     && full_input_bytes.is_some_and(|bytes| (1 << 30..2 << 30).contains(&bytes))
-                    && (512..16384).contains(&parsed.common.inputs.len())
+                    && (512..16384).contains(&count)
                     && matches!(builder.get_num_threads(), 16 | 32)
                 {
                     arm_seeded_builder(builder, link_storage)

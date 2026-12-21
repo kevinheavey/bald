@@ -1,4 +1,5 @@
 import LinkReferenceScriptPhdr
+import LinkReferenceScriptFiles
 
 /-! Reuse the common region allocator with run boundaries chosen by
 PHDRS instead of the automatic file-gap heuristic. -/
@@ -49,11 +50,22 @@ theorem grouped (s : Spec) (prev : List String) (gs : List Group) :
       rw [add]
       split <;> exact congrArg (g :: ·) ih
 
-@[inline] def runsFor (s : Spec) (j : Job) := batchesFor s [] (design j).groups
 def start (s : Spec) := up (size s.decls)
 
+def allocatedFor (s : Spec) (gs : List Group) :=
+  allocateDeclared (origin+start s) (start s) (batchesFor s [] gs)
+
+/-- Bound synthetic file padding before materializing the image.
+Virtual gaps and the length of NOBITS tails do not consume file space. -/
+def affordable : Nat → List Packing.Region → Bool
+  | _,[] => true
+  | f,r::rs => ScriptLayout.fitsGap false f r.file && affordable (up r.fileStop) rs
+
+def endOf (s : Spec) (rs : List Packing.Region) :=
+  (rs.getLast?.map fun r => up r.fileStop).getD (start s)
+
 @[inline] def rows (s : Spec) (j : Job) :=
-  (allocate (origin+start s) (start s) (runsFor s j)).flatMap Packing.Region.outputs
+  (allocatedFor s (design j).groups).flatMap Packing.Region.outputs
 
 @[inline] def placed (s : Spec) (j : Job) := (rows s j).indexed.flatMap members
 
@@ -64,7 +76,7 @@ def start (s : Spec) := up (size s.decls)
   let syms := sectionLabels j (placed s j) ++ absolutes j ++ j.options.definitions.map (assignedLabel j)
   let locals := syms.filter fun x => x.info < 16
   let globals := (syms.filter fun x => x.info ≥ 16).eraseDups
-  let last := extent true (origin+start s) (start s) (runsFor s j)
+  let last := endOf s (allocatedFor s (design j).groups)
   ⟨(rows s j).map OutputSection.row,⟨[],0,0,0,0,0⟩ :: (locals ++ globals),locals.length+1,last⟩
 
 theorem output_order (s : Spec) (j : Job) :
@@ -75,7 +87,8 @@ theorem output_order (s : Spec) (j : Job) :
     exact arranged ..
   rw [rows,List.map_flatMap]
   simp only [eq]
-  have h := congrArg (List.flatMap Run.groups) (inventory (origin+start s) (start s) (runsFor s j))
+  have h := congrArg (List.flatMap Run.groups) (inventoryDeclared (origin+start s) (start s)
+    (batchesFor s [] (design j).groups))
   rw [List.flatMap_map] at h
   exact h.trans (grouped ..)
 

@@ -104,6 +104,7 @@ theorem allocated_inputs {objs : List ByteArray} {s t : State} {cs : List Comman
       obtain ⟨_,_,h⟩ := bind_ok.mp h
       obtain ⟨_,_,h⟩ := bind_ok.mp h
       obtain ⟨_,_,h⟩ := bind_ok.mp h
+      obtain ⟨_,_,h⟩ := bind_ok.mp h
       obtain ⟨_,hb,h⟩ := bind_ok.mp h
       obtain ⟨_,_,h⟩ := bind_ok.mp h
       split at h

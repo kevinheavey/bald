@@ -9,18 +9,6 @@ def loadSuffix : Words → Option String × Words
   | "AT"::">"::n::ts => (some n,ts)
   | ts => (none,ts)
 
-/-- Split off a trailing AT expression without confusing a colon in a
-conditional address with the delimiter of the output description. -/
-def loadPrefix (ts : Words) : Option (Words × Option Tree) := do
-  if let ":"::rev := ts.reverse then return (rev,none)
-  let i := ts.findIdx (· == "AT")
-  let p ← cut ts i
-  let ":"::rev := p.left.reverse | none
-  let "("::rest := p.right | none
-  let q ← argument rest
-  guard (p.op == "AT" && q.right.isEmpty)
-  return (rev,some (← expression q.left))
-
 namespace Load
 
 structure Target where

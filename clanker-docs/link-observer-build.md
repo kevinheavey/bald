@@ -173,6 +173,42 @@ at the Bald and fresh Lean placements. Negative controls change a
 comparison operand, forge a skipped section, drop a verdict, keep
 a ninth change on the bounded path or switch the cache layout flag.
 
+### From the Rust comparison to the published fields
+
+The [Aeneas reference job](../scripts/check-aeneas.sh) translates
+[`compare_output`](../crates/bald-input-patch-compare/src/lib.rs),
+the explicit and regular window counts, and
+[`equal_gap`](../verification/aeneas/LinkDecisionEqual.lean). The
+equality proof covers the eight-byte array path and the general
+slice path. The fork cannot translate both borrowed iterator loops
+as functions. [The control checker](../verification/aeneas/LinkDecisionControl.lean)
+follows their normal branches from successful slice lookup through
+each back edge and return. It checks both operands of equality, the
+cursor update, the sentinel, the accumulator and all three fields of
+each pushed gap. It recovers the comparison limit from Rust. Changing
+that constant to nine changes the recovered limit. Swapping a branch
+or using the gap end as the output start fails the check.
+
+[The scan proof](../verification/aeneas/LinkDecisionLoop.lean) handles
+early exits, the trailing slice and fallback from a full accumulator.
+[The dispatcher theorem](../verification/aeneas/LinkDecisionPolicy.lean)
+uses these checked scans with the translated functions. Given in-bounds
+equal-size, unrelaxed contributions and a sorted disjoint union of
+windows, it derives the answer and the full list of selected bytes.
+[The history theorem](../verification/aeneas/LinkDecisionHistory.lean)
+constructs typed calls for every recorded section when the output
+and window tables fit the host. They all read the same predecessor.
+Their decisions match the recorded tags and their stores match the
+validated writer in order, including the effects at physical fields.
+A captured input slice can stand for a section in a larger object.
+The proof does not recover unrelated fingerprint fields from the
+trace.
+
+The projection assumes the recorded window order, the ordinary
+semantics of iterator, slice and vector operations, and successful
+initial lookups. Relaxation, allocation failure, abnormal exits and
+the choice to enter this comparison path are outside the conclusion.
+
 ## Both relocation writers at each edit
 
 [Publication.operands](../verification/LinkHistoryOperands.lean) recovers

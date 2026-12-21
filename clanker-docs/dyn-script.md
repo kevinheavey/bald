@@ -77,12 +77,12 @@ that checks the final placement against its own definitions.
   `assertion` proves that an in-body ASSERT succeeds without changing the
   state exactly when its expression evaluates to a nonzero value. `binding`
   proves lookup and preservation of unrelated symbols. `ordered` establishes
-  pairwise disjoint virtual ranges within the 64-bit address space for a
+  aligned, pairwise disjoint virtual ranges within the 64-bit address space for a
   successful walk starting from an ordered state.
 * [DynScriptImage](../verification/DynScriptImage.lean) proves `verified`
   for every accepted image. The plan is ordered and matches the allocated
   section list in length and order. `payload` gives equality of each name,
-  address, size, type and file-backed byte sequence. `assigned` witnesses
+  address, size, type, alignment and file-backed byte sequence. `assigned` witnesses
   each script symbol in the ELF table with global binding, the predicted
   value and the actual owner section index or SHN_ABS.
 
@@ -107,7 +107,7 @@ The [replay](../verification/DynScriptReplay.lean) compares success or
 failure, numeric result and symbol owner. It then checks 48 native links
 using four input variants, three sets of selectors, two base offsets and
 both personalities. The matrix covers 240 sections and 768 assignments.
-It rejects 2,552 changes to input names, section addresses, sizes, bytes, symbol values,
+It rejects 2,792 changes to input names, section addresses, sizes, alignments, bytes, symbol values,
 owner indices, script text and GC mode. Sixteen links include dead sections
 and KEEP selectors under `--gc-sections`. Changing dead data preserves all
 sixteen accepted images. Eight also use MEMORY banks. Shortening a
@@ -126,6 +126,7 @@ diagnostic.
 The composed grammar reads an optional MEMORY block with literal
 origins and lengths followed by one SECTIONS block. Outputs may name
 a region with `>name` or use the first matching attribute list.
+An output can specify `ALIGN(expr)` after the colon and any `AT(expr)`.
 The SECTIONS block accepts assignments, explicit
 or implicit output addresses, exact names, general glob patterns, multiple
 patterns within a selector, object and archive-member patterns, EXCLUDE_FILE, KEEP, /DISCARD/,

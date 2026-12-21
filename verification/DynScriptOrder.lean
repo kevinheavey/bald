@@ -39,6 +39,7 @@ structure Command where
   bank : Option String := none
   load : Option Tree := none
   loadBank : Option String := none
+  minimum : Option Tree := none
   banks : List Region.Memory := []
   deriving Repr
 

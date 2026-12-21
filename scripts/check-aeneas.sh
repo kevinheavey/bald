@@ -600,7 +600,8 @@ target_check() (
         LinkGlobalMetadata LinkGlobalFast LinkGlobalTable LinkGlobalAssign LinkBatchRefines LinkBatchShards
         LinkBatchInputs LinkBatchRouting LinkBatchPhysical LinkBatchLld LinkBatchHistory
         LinkBatchKindRows LinkBatchDeclarations LinkBatchNormalize LinkBatchKindWriters
-        LinkBatchActive LinkBatchUsed LinkBatchMetadata LinkBatchCollected LinkBatchProofs)
+        LinkBatchActive LinkBatchUsed LinkBatchMetadata LinkBatchCollected
+        LinkBatchSpelling LinkBatchWidths LinkBatchGathered LinkBatchDisabled LinkBatchProofs)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' \
         "$out"/{SymbolInput,RelaInput}/{Types,FunsExternal,Funs}.lean "$out"/ResolveTarget/{Types,Funs}.lean \
         "$out"/Eligible/{Types,Funs}.lean "$out/RelrInput.lean" "${modules[@]/%/.lean}"; then
@@ -618,7 +619,7 @@ reference_model() (
     mkdir "$out/reference"
     cd "$v"
     PATH="$(dirname "$lean"):$PATH" LEAN_PATH="$out/reference" \
-        python3 "$root/scripts/compile-lean.py" --deps LinkReferenceProofs LinkHistoryOperands LinkHistorySections LinkPatchSchedule
+        python3 "$root/scripts/compile-lean.py" --deps LinkReferenceProofs LinkHistoryOperands LinkHistorySections LinkPatchEvidence
 )
 
 # Translate the complete validated field operation, including the
@@ -647,6 +648,47 @@ patch_fields() (
         grep -Fxq "'LinkPatch.Field.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" fields.log
     done
     echo "Translated field writes agree with the ordered patch program"
+)
+
+# Translate the dispatcher and equality routine, and check the two
+# borrowed scans with the fork's control and data projections.
+patch_comparisons() (
+    mkdir "$out/comparisons"
+    cd "$out/comparisons"
+    export LEAN_PATH="$PWD:$out/fields:$out/reference:$libs"
+    local cargo=(--locked -p bald-input-patch-compare --lib --no-default-features)
+    frontend --start-from crate::compare_output --opaque crate::matches_output --opaque crate::changed_gaps \
+        --include 'bald_input_patch_spans::union::RegularWindows' \
+        --include 'bald_input_patch_spans::union::_::len' --include 'bald_input_patch_spans::union::FOUR_BYTE' \
+        --dest-file "$PWD/patch_policy.llbc" -- "${cargo[@]}"
+    mkdir PatchPolicy
+    (cd PatchPolicy && extract ../patch_policy -split-files -impl-namespace -checks -namespace PatchPolicy \
+        -lean-external-class PatchPolicy.Scans)
+    cp "$src"/PatchPolicy/FunsExternal.lean PatchPolicy/
+    frontend --start-from crate::equal_gap --dest-file "$PWD/gap_equal.llbc" -- "${cargo[@]}"
+    extract gap_equal -impl-namespace -checks -namespace GapEqual
+    frontend --ullbc --start-from crate::compare_output \
+        --dest-file "$PWD/bald_input_patch_compare.ullbc" -- "${cargo[@]}"
+    "$aeneas" -backend lean -lean-control -dest . \
+        -control-function 'gaps=bald_input_patch_compare::changed_gaps' -control-data gaps \
+        -control-function 'matches=bald_input_patch_compare::matches_output' -control-data matches \
+        bald_input_patch_compare.ullbc
+    cp "$src"/LinkDecision*.lean .
+    local modules=(PatchPolicy/{Types,FunsExternal,Funs} GapEqual Control_bald_input_patch_compare
+        LinkDecisionOperands LinkDecisionControl LinkDecisionChecks LinkDecisionEqual LinkDecisionSlice
+        LinkDecisionLoop LinkDecisionVector LinkDecisionInputs LinkDecisionPolicy LinkDecisionSource
+        LinkDecisionHistory)
+    if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
+        echo "Unexpected declaration in the comparison proof" >&2
+        exit 1
+    fi
+    local thm
+    python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs "$jobs" \
+        --flag=-DwarningAsError=true "${modules[@]}" | tee comparisons.log
+    for thm in equal dispatch realize Trace.determined trace publication; do
+        grep -Fxq "'LinkPatch.Scan.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" comparisons.log
+    done
+    echo "Extracted Rust comparison decisions agree with publication replay"
 )
 
 # The iterator retains a borrow across its loop. Use the fork's typed
@@ -771,6 +813,7 @@ reference_check() (
     target_check
     patch_fields
     patch_windows
+    patch_comparisons
 )
 
 requirements() {

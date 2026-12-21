@@ -683,10 +683,20 @@ a generated pointer table and three memory banks in one executable.
 
 The location counter starts at zero. Leave space for the read-only
 header mapping at 0x400000 and separate permission changes by pages.
-Explicit output addresses must meet the strictest input alignment.
+The final output address must meet the strictest input alignment.
 Each output must have one storage type and permission class. Adjacent
 compatible outputs share a load. An intervening unused page starts a
 new load, so a large address gap costs no file space.
+
+A leading `.data ALIGN(256) :` aligns the start address. GNU `BLOCK`
+has the same effect in this position. Writing `.data : ALIGN(256)`
+also changes `ALIGNOF(.data)` and the section header. If an output
+has both attributes, put `AT(...)` before `ALIGN(...)`. GNU rounds
+a requested minimum up to a power of two. The [alignment proof](../verification/DynScriptAlignment.lean)
+shows this is the smallest suitable power. Each output still satisfies
+the strictest alignment of its inputs. The [tests](../verification/link_reference_output_alignment.py)
+exercise data and BSS, an alignment larger than a page, in-body queries,
+physical addresses and tampered ELF alignment fields.
 
 A `MEMORY` block can supply the addresses instead. Region origins and
 lengths accept integer literals with optional K, M or G suffixes.
@@ -1172,10 +1182,16 @@ fixes the header size before evaluating expressions. A bank selector
 can precede a load name, as in `>ROM :code`. Each nonempty output has
 one load, named explicitly or inherited. The first must name its load.
 The [packing pass](../verification/LinkReferenceScriptPhdrPacking.lean)
-groups consecutive outputs by that name and uses the ordinary region
-allocator. Two outputs in one load can leave up to 1 MiB of file-backed
-padding between them. Separate loads can skip whole virtual pages
-without allocating the intervening file bytes.
+groups consecutive outputs by that name. Each run uses the same region
+placement and page sharing rules as automatic loads. For declared loads
+the [file cursor](../verification/LinkReferenceScriptFiles.lean) also
+accounts for the greatest alignment of any member. For example, a
+load at `0x420010` with a later section aligned to `0x4000` needs
+`p_offset % 0x4000 == 0x10`. The [tests](../verification/link_reference_output_alignment.py)
+also check this rule when the whole load is NOBITS. Such a load has
+no file bytes. Each generated file gap, including the adjustment before
+a declared load, is limited to 1 MiB. Separate loads can skip whole
+virtual pages without allocating the intervening file bytes.
 
 Two declared loads may share a page when a second file mapping
 preserves the first one's data and permissions. For example, change
@@ -1917,6 +1933,22 @@ placements from the entry and relocation graph alone.
    derives both the labels and their common interpretation for a fresh
    link, an audited or stripped image, and sharded COMDAT selection.
 
+   [The selected-file result](../verification/aeneas/LinkBatchGathered.lean)
+   constructs that router and table. It uses the sixteen archive range
+   widths, name hashes, archive entries and retained keys. Each accepted
+   key must be in the range for the name's shard. [Name identity](../verification/aeneas/LinkBatchSpelling.lean)
+   requires distinct keyed spellings to have different keys and distinct
+   unkeyed spellings in one shard to differ in confirmation hash or
+   length. These conditions concern the selected objects. Under those
+   assumptions, [the table size](../verification/aeneas/LinkBatchWidths.lean)
+   is the number of distinct nonlocal spellings in those objects. That
+   count must fit in 32 bits. Both writers read the same allocated IDs
+   and emit the same contribution bytes. Ordinary names without GNU
+   unique definitions also support the LLD selector. For
+   [disabled key numbering](../verification/aeneas/LinkBatchDisabled.lean),
+   all sixteen ranges are empty. Neither retained rows nor table probes
+   can change any label in that case.
+
    [Reading an ID back](../verification/aeneas/LinkKeyInverse.lean)
    enumerates the original presence flags and first unkeyed occurrences.
    The [owner proof](../verification/aeneas/LinkBatchOwners.lean) recovers
@@ -1929,11 +1961,14 @@ placements from the entry and relocation graph alone.
 
    [The archive fixture](../verification/link_reference_partition.py)
    reaches the native GNU sharding thresholds with a dormant member.
-   The two selected objects read the same globals in different orders,
-   including weak references to strong definitions. It checks GNU ld
-   and both Bald driver modes against the selected inputs, compares
-   single- and multi-worker output, and corrupts both address and
-   size fields to check rejection.
+   Two objects read the same globals in different orders, including
+   weak references to strong definitions. A third supplies only a
+   zero-fill object. The test reads its address and size from both
+   files and runs the image to check the zero value. Lean audits one
+   image against the full archive and the rest against the selected
+   objects. The test covers GNU ld and both Bald driver modes, compares
+   output at one and four workers within each mode, and checks rejection
+   after changing address and size fields.
 
    [The replay](../verification/aeneas/LinkSlotInput.lean) passes
    the two slices returned by the local loop into the global loop.

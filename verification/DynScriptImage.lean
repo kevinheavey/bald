@@ -12,6 +12,7 @@ def allocated (u : Gc.UnitFile) := u.headers.filter (Gc.allocated u)
 def rowAt (b : ByteArray) (r : Row) (x : Shdr) :=
   x.name == Flow.Input.string r.name && x.addr == r.v && x.size == r.data.length &&
     x.kind == (if r.nobits then 8 else 1) &&
+    Elf.number b (Elf.number b 40 8+x.idx*64+48) 8 == r.align &&
     (r.nobits || Store.read (Elf.bytes b) x.off x.size == r.data)
 
 def index (ss : List Shdr) : Option String → Option Nat
@@ -51,9 +52,11 @@ theorem assigned {u : Gc.UnitFile} {table : Shdr} {sym : Symbol} (ok : symbolAt 
 theorem payload {b : ByteArray} {r : Row} {x : Shdr} (h : rowAt b r x) :
     x.name = Flow.Input.string r.name ∧ x.addr = r.v ∧ x.size = r.data.length ∧
       x.kind = (if r.nobits then 8 else 1) ∧
+      Elf.number b (Elf.number b 40 8+x.idx*64+48) 8 = r.align ∧
       (r.nobits = false → Store.read (Elf.bytes b) x.off x.size = r.data) := by
   simp only [rowAt,Bool.and_eq_true,beq_iff_eq,Bool.or_eq_true] at h
-  exact ⟨h.1.1.1.1,h.1.1.1.2,h.1.1.2,h.1.2,fun bad => h.2.resolve_left (by simp [bad])⟩
+  obtain ⟨⟨⟨⟨⟨name,addr⟩,size⟩,kind⟩,alignment⟩,bytes⟩ := h
+  exact ⟨name,addr,size,kind,alignment,fun bad => bytes.resolve_left (by simp [bad])⟩
 
 theorem prepared {paths : Origins} {lld : Bool} {objs : List ByteArray} {src : String} {s : State}
     (ok : plan lld objs src paths = some s) :
