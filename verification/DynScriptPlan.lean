@@ -25,16 +25,7 @@ def storeWidth : String → Option Nat
   | "QUAD" | "SQUAD" => some 8
   | _ => none
 
-def patterns : Words → Option (List (String × Bool))
-  | [] => some []
-  | ","::ts => patterns ts
-  | "*"::ts => do return ("",true)::(← patterns ts)
-  | n::"*"::ts => do
-    guard (n.toList.all ident)
-    return (n,true)::(← patterns ts)
-  | n::ts => do
-    guard (n.toList.all ident)
-    return (n,false)::(← patterns ts)
+def patterns (ts : Words) := (ts.filter (· != ",")).mapM pattern
 
 def selector : Nat → Words → Option Selector
   | 0,_ => none
@@ -55,8 +46,8 @@ def selector : Nat → Words → Option Selector
 
 def condition (ts : Words) : Option Tree := do
   let p ← cut ts (← (inspect ts).comma)
-  guard (p.op == "," && p.right.head? == some "\"" && p.right.getLast? == some "\"" &&
-    p.right.length ≥ 2)
+  let [msg] := p.right | none
+  guard (p.op == "," && quoted msg)
   expression p.left
 
 def items : Nat → Words → Option (List Action)
@@ -110,11 +101,12 @@ def commands : Nat → Words → Option (List Command)
     let body ← items (q.left.length+1) q.left
     guard (!nobits || !(body.any fun | .bytes .. => true | _ => false))
     let (bank,rest) := Region.suffixBank q.right
-    return {name := name,address := addr,body,nobits,bank} :: (← commands k rest)
+    guard (quoted name || name.toList.all ident)
+    return {name := unquote name,address := addr,body,nobits,bank} :: (← commands k rest)
   | _,_ => none
 
 def script (src : String) : Option (List Command) := do
-  let (banks,ts) ← preamble (← tokens src)
+  let (banks,ts) ← preamble (← layoutTokens src)
   let cs ← commands (ts.length+1) ts
   guard (cs.all fun c => c.bank.all fun name => banks.any (·.name == name))
   return cs.map fun c => {c with banks}

@@ -556,6 +556,13 @@ overflows and stale region assignments. GNU ld associates a top-level
 any allocation. The audit also accepts the absolute association used
 by Bald's default personality. `ABSOLUTE(ORIGIN(RAM))` forces the latter.
 
+Section patterns support `*` anywhere in the name, `?`, bracket
+lists and ranges, negation with `!` or `^`, and backslash escapes.
+For example, `KEEP(*(SORT_BY_NAME(.data.a?[1-3].end)))` keeps, sorts
+and consumes matching inputs. Quoted input and output names can include
+punctuation. [Tests](../verification/link_reference_patterns.py)
+compare addresses and GC results with GNU ld, LLD and both Bald modes.
+
 The [selector index](../verification/DynScriptIndex.lean) groups inputs
 by exact names in source order. It also indexes exact `KEEP` patterns
 before GC. The [placement proof](../verification/LinkReferenceScriptPool.lean)
@@ -565,7 +572,7 @@ share the index. A wildcard or combined selector partitions the remaining
 inputs in order, so a later exact name cannot recover an earlier match.
 
 The planner consumes live contributions in selector order, including
-exact names, trailing stars, sorting, overlapping selectors and orphan
+exact names, general wildcard patterns, sorting, overlapping selectors and orphan
 insertion. A selector-only body with no matches emits no header.
 Top-level assignments to `.` and output addresses can refer to earlier
 sections. `ASSERT` can appear between outputs or inside a body.

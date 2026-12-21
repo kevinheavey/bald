@@ -141,6 +141,7 @@ theorem wellformed {k : Nat} {ts : Words} {cs : List Command}
         obtain ⟨_,_,ok⟩ := bind_ok.mp ok
         obtain ⟨_,_,ok⟩ := bind_ok.mp ok
         obtain ⟨_,_,ok⟩ := bind_ok.mp ok
+        obtain ⟨_,_,ok⟩ := bind_ok.mp ok
         obtain ⟨_,h,ok⟩ := bind_ok.mp ok
         cases ok
         exact List.forall_mem_cons.mpr ⟨Or.inl rfl,ih h⟩
@@ -185,7 +186,7 @@ theorem expanded (lld : Bool) (src : String) (cs : List Command) (xs : List Merg
   have mem : orphan x ∈ expand lld cs xs :=
     p.mem_iff.mpr (List.mem_append_left _ (List.mem_map.mpr ⟨x,hu,rfl⟩))
   have bad := skipped (.select (exactName (spelling x))) (body_mem mem rfl (by simp [orphan]))
-  simp [accepts,acceptsName,exactName] at bad
+  simp [accepts,acceptsName,Pattern.test,exactName] at bad
 
 theorem covered (lld : Bool) (src : String) (cs : List Command) (xs : List Merge.Input)
     (ok : script src = some cs) : (distribution (selectors (expand lld cs xs)) xs).Perm xs := by

@@ -1,5 +1,6 @@
 import IndexedList
 import DynScriptEval
+import DynScriptPatterns
 import DynMergeImage
 
 namespace Relr.Dynamic.Script
@@ -12,12 +13,12 @@ inductive SortKey where
   deriving Repr
 
 structure Selector where
-  patterns : List (String × Bool)
+  patterns : List Pattern
   keys : List SortKey := []
   keep : Bool := false
   deriving Repr
 
-def exactName (n : String) : Selector := {patterns := [(n,false)]}
+def exactName (n : String) : Selector := {patterns := [.exact n]}
 
 inductive Action where
   | assign (name : String) (tree : Tree)
@@ -41,8 +42,7 @@ structure Command where
 def spelling (x : Merge.Input) := String.ofList (x.name.map Char.ofNat)
 
 def acceptsName (name : String) : Action → Bool
-  | .select sel => sel.patterns.any fun (n,pre) =>
-    if pre then name.startsWith n else name == n
+  | .select sel => sel.patterns.any (Pattern.test name)
   | _ => false
 
 def accepts (x : Merge.Input) := acceptsName (spelling x)

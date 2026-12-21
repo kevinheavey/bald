@@ -89,7 +89,7 @@ def walkFrom (ctx : Globals) (e : Script.Env) (ps : Pool) :
     | p::tail =>
       if compatible : ∀ q ∈ tail, alike p q then
         let name := c.name.toList.map Char.toNat
-        guard (!name.isEmpty && c.name.toList.all Script.ident && name.all (· < 256))
+        guard (!name.isEmpty && name.all (fun n => 32 ≤ n && n < 256))
         if clean : 0 ∉ name then
           let g : Group := ⟨p,tail,compatible,some name,by simpa using clean,none,[]⟩
           guard (!c.nobits || g.zero)
