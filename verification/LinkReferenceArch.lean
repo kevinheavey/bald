@@ -68,6 +68,9 @@ def readObject (arch : Backend) (rs : Packing.ScriptLayout.Rules) (idx : Nat) (b
   let mut frames := []
   for sec in f.sections do
     if sec.flags &&& 2 == 0 then continue
+    if sec.kind == 7 then
+      if let some (part,_) ← readPart idx b .reference f md sec then parts := part :: parts
+      continue
     let (rs,markers) ← readFixups arch idx b f sec
     if sec.size == 0 then continue
     let header := number b 40 8 + sec.index*64
@@ -118,6 +121,7 @@ structure InputPlan where
 def prepare (arch : Backend) (objects : List ByteArray) (gc : Bool) (opt : LinkOptions)
     (trial : Bool := false) :
     ResultOf InputPlan := do
+  let opt := {opt with riscvAttributes := arch.attributes}
   let rules := Packing.ScriptLayout.rules opt
   let inputs ← objects.indexed.mapM fun (idx,b) => readObject arch rules idx b
   let (i,parts,abs) ← assemble inputs.length opt .reference (inputs.map Prod.fst)
@@ -134,6 +138,7 @@ def prepare (arch : Backend) (objects : List ByteArray) (gc : Bool) (opt : LinkO
 def InputPlan.finish (plan : InputPlan) : ResultOf Job := do
   let ⟨arch,placed,live,_⟩ := plan
   let final ← arch.relocate placed live
+  need (decide (final.options.riscvAttributes = arch.attributes)) "relocation changed attributes"
   need (target (layout final) final.start % arch.ialign == 0) "unaligned entry point"
   if Supported final then return final
   throw "invalid executable entry or load limit"

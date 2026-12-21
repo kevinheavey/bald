@@ -1,5 +1,6 @@
 import LinkReferenceDynamicExceptions
 import LinkReferenceTls
+import LinkReferenceDynamicRuntimeLabels
 
 /-! Linux x86-64 glibc startup. Pack one PIE object's code after a
 synthetic entry point. Its local-exec fields and PC-relative references
@@ -119,6 +120,24 @@ structure Input where
   resolve : Resolve
   exceptions : Option Exceptions.Input
   fixups : Fixups
+  labels : List RuntimeLabel
+
+/-- Keep compact local-exec requests in the same form as the
+multi-object reader. Installed checks these against the original
+LinkPlan fields, including the lowered signed addend. -/
+def Input.localTls (x : Input) : Except String (List ExecTls.Use) := do
+  let mut uses := []
+  for r in x.internal do
+    let some d := r.key.bind x.resolve | continue
+    if d.kind != 6 then continue
+    let some text := x.groups.find? (·.piece.label == ".text") | throw "missing local-exec code"
+    let some src := text.slots.find? (·.part.block.id == r.owner) | throw "missing local-exec owner"
+    let some g := x.groups.find? (fun g => g.slots.any (·.part.block.id == d.sectionId))
+      | throw "missing local-exec TLS group"
+    let some target := g.slots.find? (·.part.block.id == d.sectionId) | throw "missing TLS target"
+    let anchor := Anchor.mk g.piece.label (target.addr+d.value)
+    uses := ExecTls.Use.direct ⟨".text",src.addr+r.offset,anchor,r.addend,r.kind == .abs64,.plain⟩ :: uses
+  return uses
 
 def read (loader : Name) (b : ByteArray) (now : Bool := false)
     (rust : Option RustStd.Library := none) (runpath : Option Name := none)
@@ -220,6 +239,7 @@ def read (loader : Name) (b : ByteArray) (now : Bool := false)
   let j ← match exceptions with
     | some x => Exceptions.attach fixups.layout [x] j placement
     | none => FrameIndex.attach plan j frames placement
-  return ⟨j,groups,entry,internal,resolve,exceptions,fixups⟩
+  let labels := runtimeLabels [f] (groups.map fun g => (g.piece.label,g.slots))
+  return ⟨j,groups,entry,internal,resolve,exceptions,fixups,labels⟩
 
 end LinkReference.Dynamic.Libc

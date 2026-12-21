@@ -61,7 +61,7 @@ private theorem programsAt (j : Job) :
     (literals (noteStart j) j.propertyBytes) (Nat.le_refl _)
 
 private theorem tablesAt (t : OutputTables) :
-    Interval t.symoff (t.shoff+(t.allocated.length+4)*64) t.cells := by
+    Interval t.start (t.shoff+(t.allocated.length+4)*64) t.cells := by
   have symbol (p s) : Interval p (p+24) (symbolCells t.names p s) := by
     simp [Interval,symbolCells,symbolRow,Cell.stop,Cell.follows,List.pairwise_cons]
   have sectionHeader (p : Nat) (s : SectionHeader) :
@@ -70,7 +70,8 @@ private theorem tablesAt (t : OutputTables) :
   have syms := table (symbolCells t.names) 24 symbol t.symbols t.symoff
   have rows := table (fun p (s : SectionHeader) => s.cells t.nameList p) 64 sectionHeader t.headers t.shoff
   rw [t.header_count] at rows
-  exact (((syms.append (literals t.str (pool t.names)) (Nat.le_refl _)).append
+  have content := (literals t.start t.attributes).append syms t.space
+  exact (((content.append (literals t.str (pool t.names)) (Nat.le_refl _)).append
     (literals t.shstr (pool t.nameList)) (Nat.le_refl _)).append rows t.table_space)
 
 /-- Containment comes from input decoding. The layout lookup is exact
@@ -80,7 +81,7 @@ theorem position {j : Job} (scope : Supported j) (placed : covered j.source (lay
   have left := programsAt j
   have right := tablesAt (outputTables j)
   have bound : headerEnd j ≤ (directory j).body := (up_spec _).1
-  have gap : (directory j).body ≤ (outputTables j).symoff := (Packing.monotone ..).2
+  have gap : (directory j).body ≤ (outputTables j).start := (Packing.monotone ..).2
   have whole : Interval 0 (directory j).size (directory j).cells :=
     left.append right (Nat.le_trans bound gap)
   refine ⟨⟨fun c m => Nat.le_trans (left.2.1 c m).2 bound,

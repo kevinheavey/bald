@@ -115,14 +115,16 @@ theorem input_section (ok : check s j machine flags b) (mem : z ∈ placed s j) 
   have stride : number b 58 2 = 64 := cell (c := ⟨58,2,64⟩) (by simp [elfHeader])
   have count : number b 60 2 = t.allocated.length+4 :=
     cell (c := ⟨60,2,t.allocated.length+4⟩) (by simp [elfHeader])
+  have limit := (List.getElem?_eq_some_iff.mp row).choose
   have lt : z.index < t.allocated.length := by
-    simpa only [t,tables,List.length_map] using (List.getElem?_eq_some_iff.mp row).choose
+    simp only [t,tables,List.length_append,List.length_map]
+    omega
   have slot : t.headers[z.index+1]? =
       some (OutputTables.allocatedHeader (Packing.linkedRow (rows s j) 0 z.output)) := by
     rw [OutputTables.headers,List.getElem?_append_left (by simp [lt])]
     simp only [List.getElem?_cons_succ,List.getElem?_map]
-    change Option.map _ ((rows s j).map (Packing.linkedRow (rows s j) 0))[z.index]? = _
-    rw [List.getElem?_map,row]
+    change Option.map _ ((rows s j).map (Packing.linkedRow (rows s j) 0) ++ _)[z.index]? = _
+    rw [List.getElem?_append_left (by simpa using limit),List.getElem?_map,row]
     rfl
   have cells : Present b t.cells := (Present.append disk.2).2
   obtain ⟨found,addr,alignment,_⟩ := OutputTables.row cells slot

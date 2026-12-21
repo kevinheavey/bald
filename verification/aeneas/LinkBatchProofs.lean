@@ -29,6 +29,11 @@ import LinkReadyImage
 import LinkReadyOrder
 import LinkReadyTable
 import LinkDefiningWinner
+import LinkDefiningReplay
+import LinkDefiningSize
+import LinkDefiningImage
+import LinkDefiningLocal
+import LinkDefiningOutputs
 import LinkStorageBlock
 import Lean
 
@@ -102,6 +107,25 @@ run_cmd do
       ``LinkReference.Defining.rejected, ``LinkReference.Defining.widen, ``LinkReference.Defining.identify,
       ``LinkReference.Defining.loaded, ``LinkReference.Defining.located,
       ``LinkReference.Defining.size_entry, ``LinkReference.Defining.Loaded.winner,
+      ``LinkReference.Interleaved.plain_update, ``LinkReference.Defining.ordinary, ``LinkReference.Defining.returned,
+      ``LinkReference.Defining.Returned.physical, ``LinkReference.Defining.Returned.missing,
+      ``LinkReference.Defining.strict, ``LinkReference.Defining.raw_strict,
+      ``LinkReference.Defining.replayed, ``LinkReference.Defining.Returned.common,
+      ``LinkReference.Defining.nonempty_slot, ``LinkReference.Defining.physical_symbol,
+      ``LinkReference.Defining.Selected.view, ``LinkReference.Defining.chosen,
+      ``LinkReference.Defining.View.size, ``LinkReference.Defining.Chosen.size,
+      ``LinkReference.Defining.map_slots, ``LinkReference.Defining.fits_host, ``LinkReference.Defining.resolved,
+      ``LinkReference.Defining.vector_fits, ``LinkReference.Defining.indexed, ``LinkReference.Defining.active_file,
+      ``LinkReference.Defining.Loaded.useSlot, ``LinkReference.Defining.Resolved.use, ``LinkReference.Defining.reader,
+      ``TargetImage.sizes, ``physical_sizes, ``lld_sizes, ``link_sizes,
+      ``LinkReference.Defining.at_section, ``LinkReference.Defining.plain_flags,
+      ``LinkReference.Defining.active_part, ``LinkReference.Defining.Loaded.atSection,
+      ``LinkReference.Defining.size_code, ``LinkReference.Defining.required_size,
+      ``LinkReference.Defining.own_entry, ``LinkReference.Defining.local_entry,
+      ``LinkReference.Defining.global_action, ``LinkReference.Defining.Reader.global_entry,
+      ``LinkReference.Defining.split_input, ``LinkReference.Defining.Reader.tables,
+      ``LinkReference.Defining.Reader.provides, ``LinkReference.Defining.Reader.writes,
+      ``SizeImage.shared, ``physical_sections, ``lld_sections, ``link_sections, ``audit_sections, ``stripped_sections,
       ``LinkReference.Keys.shard_count, ``LinkReference.Keys.local_check,
       ``LinkReference.Keys.prepared_counts, ``LinkReference.Keys.guard_counts,
       ``NameData.Faithful.permutation, ``GatheredImage.shard_size, ``GatheredImage.worker_checks,
@@ -202,6 +226,7 @@ run_cmd do
       ``Registered.agrees, ``Registered.file, ``scanned, ``link_scanned, ``audit_scanned,
       ``stripped_scanned, ``sharded_scanned,
       ``winner_query, ``missing_query, ``same_destination_iff, ``native_numbering, ``native_rows,
+      ``Writer.loaded, ``Written.normal, ``Written.supplied,
       ``step_ok, ``replay, ``LinkObjects.Rows.ordered, ``all_parts,
       ``link_agrees, ``audit_agrees, ``stripped_agrees] do
     for ax in ← Lean.collectAxioms thm do

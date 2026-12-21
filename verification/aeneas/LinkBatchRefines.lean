@@ -35,8 +35,8 @@ def Agrees (select : SelectorFn) (r : Request) (j : Job) (l : Layout) (out : Byt
             (∀ t xs total, FileNumbers t xs idx f total (Equivalent select j l) → ∃ s : Symbols,
               SameRows s (collect select j l g idx b f) ∧ s.owners.val.length = total ∧
               xs.mapM (Keys.publish t) = ok s.row.val ∧ xs.mapM (Keys.lookup t) = ok (s.row.val.map some) ∧
-              ∀ w : Writer, runRows (w.load s) l p.block.id (sec.flags &&& 4 != 0) idx b f size
-                (rowOffsets f sec) (table b sec fits) = ok (some dst)) ∧
+              Written j s l p.block.id (sec.flags &&& 4 != 0) idx b f size
+                (rowOffsets f sec) (table b sec fits) dst) ∧
             dst.val.length = p.size ∧
             (contents dst).map some = memory out (atId l p.block.id).address p.size
 
@@ -70,7 +70,7 @@ theorem all_parts {select : SelectorFn} (ready : prepare r = .ok j) (file : Impl
       archive src.1 src.2.1 (declarations parsed).partition (declarations parsed).count (by omega)
       g (sec.flags &&& 4 != 0) len rows.ordered live input count
     have length : dst.val.length = p.size := by simpa only [contents,List.length_map,count] using done.1
-    refine ⟨dst,result _ ⟨rfl,rfl⟩,?_,length,?_⟩
+    refine ⟨dst,(result _ ⟨rfl,rfl⟩).normal,?_,length,?_⟩
     · intro t xs total spec
       obtain ⟨s,same,capacity,ids,byName⟩ := native_rows spec g b
       exact ⟨s,same,capacity,ids,byName,result s same⟩

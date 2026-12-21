@@ -2,6 +2,7 @@ import LinkReferenceDynamicArchives
 import LinkReferenceDynamicGcOrdinary
 import LinkDeltaDynamicIO
 import LinkReferenceDynamicData
+import LinkReferenceDynamicProgram
 import LinkReferenceDynamicChainRun
 import LinkReferenceDynamicCopy
 import LinkReferenceDynamicResolverIO
@@ -11,11 +12,12 @@ import LinkReferenceDynamicTls
 import LinkReferenceDynamicTlsConsumer
 import LinkReferenceDynamicTlsCompare
 import LinkReferenceDynamicTlsStartup
+import LinkReferenceDynamicRuntimeTls
 
 /-! Only the command front end accesses files. -/
 open LinkReference.Dynamic
 
-private def usage := "usage: link-dynamic [--flavor ld.bfd|ld.lld] ([--repair PREVIOUS] -o|--check|--compare-plt|--compare-got|--compare-tls|--compare-unwind|--compare-data|--compare-pointers|--compare-code|--compare-scope) FILE | --compare-exit FILE STATUS [--max-steps N|--until-exit] | --check-resolvers FILE STEPS [--bind-site SITE ...] " ++
+private def usage := "usage: link-dynamic [--flavor ld.bfd|ld.lld] ([--repair PREVIOUS] -o|--check|--compare-plt|--compare-got|--compare-tls|--compare-startup|--compare-unwind|--compare-data|--compare-pointers|--compare-code|--compare-scope|--compare-publication) FILE | --compare-exit FILE STATUS [--max-steps N|--until-exit] | --check-resolvers FILE STEPS [--bind-site SITE ...] " ++
   "[--gc-sections] [-z defs|-z undefs|--no-undefined] [--host EXE] [--export-dynamic] [-z lazy|-z now] [-z relro|-z norelro] [-z pack-relative-relocs|-z nopack-relative-relocs] " ++
   "[--pack-dyn-relocs=relr|none] [--hash-style=sysv|gnu|both] [--enable-new-dtags|--disable-new-dtags] [-rpath DIRS] [-Bsymbolic|-Bsymbolic-functions] [--as-needed] (-shared -soname NAME [--version NAME | --version-script FILE] [--rust-std LIBSTD] | " ++
   "-pie --dynamic-linker PATH [--glibc [--rust-std LIBSTD]]) OBJECT [OBJECT | LIBRARY | --as-needed | --no-as-needed ...] [--runtime LIBRARY ...] [--against LIBRARY ...]"
@@ -90,9 +92,17 @@ private def publish (path : String) (b : ByteArray) (exe : Bool) : IO Unit := do
   if exe then
     IO.setAccessRights path {user := {read := true, write := true, execution := true}}
 
+private def compareRuntime (mode path : String) (x : RuntimeCompare.Subject) : IO Unit := do
+  let b ← IO.FS.readBinFile path
+  match mode with
+  | "--compare-startup" => discard <| IO.ofExcept (RuntimeCompare.pair x b)
+  | "--compare-tls" => discard <| IO.ofExcept (RuntimeCompare.compareTls x b)
+  | _ => throw (IO.userError usage)
+
 private def withStartup (prior : Option String) (mode path : String) (x : TlsStartup.Image) : IO Unit := do
   match mode with
   | "-o" => publish path (← LinkDelta.Dynamic.materialize prior (.tlsStartup x)) true
+  | "--compare-startup" | "--compare-tls" => compareRuntime mode path (.mixed x false)
   | "--check" =>
     let _ ← IO.ofExcept (TlsStartup.audit x (← IO.FS.readBinFile path))
     return ()
@@ -216,13 +226,13 @@ def main (args : List String) : IO Unit := do
       unless libc || interp.isNone do throw (IO.userError usage)
       pure (some (← IO.FS.readBinFile lib),tail)
     | _ => pure (none,files)
-  let independent := ["--compare-exit","--compare-code","--compare-scope","--compare-pointers","--compare-unwind"].contains mode
+  let independent := ["--compare-exit","--compare-code","--compare-scope","--compare-pointers","--compare-unwind","--compare-publication"].contains mode
   let (files,alternatives) ← match files.splitOn "--against" with
     | [fs,lib::libs] => do
       unless independent do throw (IO.userError usage)
       pure (fs,← (lib::libs).mapM (fun (p : String) => IO.FS.readBinFile p))
     | [fs] => do
-      if independent && !["--compare-pointers","--compare-unwind"].contains mode then throw (IO.userError usage)
+      if independent && !["--compare-pointers","--compare-unwind","--compare-publication"].contains mode then throw (IO.userError usage)
       pure (fs,[])
     | _ => throw (IO.userError usage)
   let (direct,runtime) ← match files.splitOn "--runtime" with
@@ -263,6 +273,8 @@ def main (args : List String) : IO Unit := do
         Libc.ordinary loader files.objects others extra now runpath output (← rust.mapM RustStd.read) live
       else Libc.prepareMany loader obj more now rust runpath others extra output)
     IO.ofExcept (Selection.check files (x.job.needed.filter fun n => !Libc.system x.rust n))
+    if ["--compare-startup","--compare-tls"].contains mode && !x.job.extended then
+      return ← compareRuntime mode path (.executable x)
     if x.job.extended then
       if !(x.tls.isEmpty && x.exceptions.isEmpty && x.rust.isNone && x.classes.isEmpty) then
         return ← withStartup prior mode path (← IO.ofExcept (TlsStartup.ordinary x))
@@ -312,7 +324,7 @@ def main (args : List String) : IO Unit := do
         extra.isEmpty) "expected unversioned leaf TLS module"
       Tls.prepare (ascii name) (obj::more) now output
     else prepareMany (ascii name) version interp (obj::more) others extra now runpath script binding output
-      (allowHost := interp.isNone && !defs))
+      (allowHost := interp.isNone && !defs) (exportDynamic := exportDynamic))
   IO.ofExcept (Selection.check files j.needed)
   if host.isSome || Host.requested j then return ← withPlugin run prior host mode path j
   if j.extended || mode == "--check-resolvers" then return ← withExtended run prior mode path j none
@@ -320,6 +332,10 @@ def main (args : List String) : IO Unit := do
   | "-o" =>
     let b ← build (if tls then .provider j else .ordinary j)
     publish path b interp.isSome
+  | "--compare-publication" =>
+    let libs := if alternatives.isEmpty then j.libraries.map (·.bytes) else alternatives
+    let _ ← IO.ofExcept (Publication.Program.check j (← IO.FS.readBinFile path) libs)
+    pure ()
   | "--compare-unwind" =>
     let libs := if alternatives.isEmpty then j.libraries.map (·.bytes) else alternatives
     let _ ← IO.ofExcept (Compare.Unwind.compare j (← IO.FS.readBinFile path) libs)

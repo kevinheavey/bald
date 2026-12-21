@@ -409,6 +409,14 @@ as well as numeric diagnostics and information requests.
 - **Trap stubs that only data refers to.** When the mismatched call itself is
   collected but data in the same object holds the function's address, both
   linkers store null. Bald also keeps the stub's body, which nothing calls.
+- **Module-relative references to a shared library's symbols.** When a
+  library on the command line supplies the symbol, wasm-ld 23 writes 0 for
+  code that takes a thread-local variable's offset in this module's own TLS
+  block (`-fPIC` code for a variable it also defines `inline`, with the
+  library first), so the access reads other data. Bald rejects the link. For a
+  function's `R_WASM_TABLE_INDEX_REL_*` relocation, which compilers emit only
+  for hidden symbols, wasm-ld writes a null address or reports an error; Bald
+  gives the imported function a slot in the module's own table.
 - **Order of imported tables and globals in final links.** wasm-ld 23 lists
   imported tables other than the indirect function table, and imported
   globals other than the loader's bases and the GOT, among the function and

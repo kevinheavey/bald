@@ -30,8 +30,9 @@ theorem property_written {j : Job} {entry dyn size} {b : ByteArray}
   have ph := programs_written file
   have off : 64 + 56 * (loads b).length = pos := by
     rw [ph]
-    simp [programs,propertyPrograms,nonempty,pos,noteStart,phCount,Job.propertyCount,region_count,section_note_count]
-    omega
+    cases h : j.options.riscvAttributes.isEmpty <;>
+      simp [programs,propertyPrograms,attributePrograms,h,nonempty,pos,noteStart,phCount,
+        Job.extraHeaders,Job.propertyCount,region_count,section_note_count] <;> omega
   unfold PropertyMapped
   rw [off,ph]
   refine ⟨List.mem_append_left _ (List.mem_append_right _ ?_),
@@ -40,11 +41,15 @@ theorem property_written {j : Job} {entry dyn size} {b : ByteArray}
   · simp [propertyPrograms,nonempty,pos]
   exact fun _ _ atByte => literal_read (Present.append (Present.append file.2).1).2 atByte
 
+def LookupParts (j : Job) :=
+  [".dynamic",".dynstr",".dynsym",".hash"].map LinkReserved.ascii ⊆ j.parts.map Part.name
+
 private theorem planned {j : Job} {relax pack : Bool} {plan : Plan} {fs : Manifest}
     (ok : piePlan j relax pack = .ok (plan,fs)) :
     ∃ out e d n, plan.dir = pieDirectory out e d n ∧ out.source = j.source ∧
-      out.options = j.options ∧ j.parts ⊆ out.parts := by
+      out.options = j.options ∧ j.parts ⊆ out.parts ∧ LookupParts out := by
   obtain ⟨_,_,more⟩ := bind_read ok
+  obtain ⟨_,_,more⟩ := bind_read more
   obtain ⟨_,_,more⟩ := bind_read more
   obtain ⟨_,_,more⟩ := bind_read more
   obtain ⟨_,_,last⟩ := bind_read more
@@ -57,8 +62,11 @@ private theorem planned {j : Job} {relax pack : Bool} {plan : Plan} {fs : Manife
     split
     · exact ⟨rfl,rfl,List.Subset.refl _⟩
     · exact ⟨rfl,rfl,fun _ m => List.mem_cons_of_mem _ m⟩
-  exact ⟨_,_,_,_,rfl,base.1,base.2.1,
-    fun _ m => List.mem_append_left _ (List.mem_append_left _ (base.2.2 m))⟩
+  refine ⟨_,_,_,_,rfl,base.1,base.2.1,
+    fun _ m => List.mem_append_left _ (List.mem_append_left _ (base.2.2 m)),?_⟩
+  unfold LookupParts
+  rw [List.map_append]
+  exact fun _ m => List.mem_append_right _ m
 
 private theorem input_options {r : Request} {j : Job} (ok : input r = .ok j) :
     j.options = r.options := by
@@ -72,10 +80,10 @@ private theorem input_options {r : Request} {j : Job} (ok : input r = .ok j) :
   cases last
   rfl
 
-private theorem linked_directory {opts : Options} {r : Request} {b : ByteArray}
+theorem linked_directory {opts : Options} {r : Request} {b : ByteArray}
     (ok : link opts r = .ok b) (pie : opts.pie = true) :
     ∃ j out e d n, input r = .ok j ∧ out.source = j.source ∧ out.options.script = none ∧
-      j.parts ⊆ out.parts ∧ (pieDirectory out e d n).Present b := by
+      j.parts ⊆ out.parts ∧ LookupParts out ∧ (pieDirectory out e d n).Present b := by
   obtain ⟨x,ready,_⟩ := bind_read ok
   have verified := link_correct ok
   simp only [check,ready,Bool.and_eq_true] at verified
@@ -85,10 +93,10 @@ private theorem linked_directory {opts : Options} {r : Request} {b : ByteArray}
   obtain ⟨⟨plan,fs⟩,p,done⟩ := bind_read made
   simp only [pure,Except.pure,Except.ok.injEq] at done
   subst x
-  obtain ⟨out,entry,dyn,n,dir,source,options,parts⟩ := planned p
+  obtain ⟨out,entry,dyn,n,dir,source,options,parts,lookup⟩ := planned p
   change plan.dir.Present b at valid
   rw [dir] at valid
-  refine ⟨j,out,entry,dyn,n,inputs,source,?_,parts,valid⟩
+  refine ⟨j,out,entry,dyn,n,inputs,source,?_,parts,lookup,valid⟩
   rw [options,input_options inputs]
   obtain ⟨_,scripts,_⟩ := bind_read ready
   simpa [pie] using checked scripts
@@ -96,7 +104,7 @@ private theorem linked_directory {opts : Options} {r : Request} {b : ByteArray}
 theorem link_property {opts : Options} {r : Request} {b : ByteArray}
     (ok : link opts r = .ok b) (pie : opts.pie = true) :
     ∃ j, input r = .ok j ∧ (j.propertyBytes.isEmpty = false → PropertyMapped j.propertyBytes b) := by
-  obtain ⟨j,out,_,_,_,inputs,source,_,_,valid⟩ := linked_directory ok pie
+  obtain ⟨j,out,_,_,_,inputs,source,_,_,_,valid⟩ := linked_directory ok pie
   refine ⟨j,inputs,?_⟩
   have same : out.propertyBytes = j.propertyBytes :=
     congrArg (fun s : LinkPlan.Source => LinkProperty.encode (LinkProperty.merged s.input)) source
@@ -111,7 +119,7 @@ theorem link_notes {opts : Options} {r : Request} {b : ByteArray}
       ∀ p ∈ j.parts, p.note = true →
         ∃ s ∈ slots out, s.part = p ∧ noteProgram s.output ∈ loads b ∧
           s.output.region.program ∈ loads b := by
-  obtain ⟨j,out,_,_,_,inputs,_,plain,parts,valid⟩ := linked_directory ok pie
+  obtain ⟨j,out,_,_,_,inputs,_,plain,parts,_,valid⟩ := linked_directory ok pie
   refine ⟨j,out,_,_,_,inputs,valid,?_⟩
   intro p m note
   obtain ⟨s,mem,rfl⟩ := slot_for (parts m)
@@ -124,6 +132,6 @@ theorem link_notes {opts : Options} {r : Request} {b : ByteArray}
     List.mem_map_of_mem (output_mem sectionMem).1
   rw [programs_written valid]
   simp only [programs,List.mem_append]
-  exact ⟨s,mem,rfl,.inl (.inr (.inr view)),.inl (.inl (.inl (.inr load)))⟩
+  exact ⟨s,mem,rfl,.inl (.inr (.inl (.inr view))),.inl (.inl (.inl (.inr load)))⟩
 
 end LinkReference.Pic

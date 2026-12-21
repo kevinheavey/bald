@@ -81,20 +81,23 @@ def strong (f : Batch.ObjectFile) :=
     let (name,v) ← (spelling s.name).toOption
     return (name,v.map (·.name))
 
+def demands (pie : Bool) (fs : Selection.Inputs) :=
+  if pie then Pie.demands fs.direct fs.runtime else .ok []
+
 /-- Retained dependencies can introduce new roots in the executable,
 which in turn can add live imports. Accept only a stable selection. -/
-structure Result (run : List Name → Except String Selection.Inputs) where
+structure Result (pie : Bool) (run : List Name → Except String Selection.Inputs) where
   selected : Selection.Inputs
   required : List Name
   picked : run required = .ok selected
-  stable : GcRuntime.demands selected = .ok required
+  stable : demands pie selected = .ok required
 
-def select (run : List Name → Except String Selection.Inputs) (bound : Nat) :
-    Except String (Result run) := do
+def select (pie : Bool) (run : List Name → Except String Selection.Inputs) (bound : Nat) :
+    Except String (Result pie run) := do
   let mut required := []
   for _ in [:bound+1] do
     let ⟨selected,picked⟩ ← Extended.witness (run required)
-    let ⟨more,ok⟩ ← Extended.witness (GcRuntime.demands selected)
+    let ⟨more,ok⟩ ← Extended.witness (demands pie selected)
     if h : more = required then return ⟨selected,required,picked,h ▸ ok⟩
     required := more
   throw "unstable ordinary roots"
@@ -109,13 +112,14 @@ def prepare (flavor : Selection.Order) (inputs : List (Bool × ByteArray))
   let p ← read objects version script interp.isSome publish
   let pick := fun names => Selection.prepare flavor inputs extra version [] script
     (some ((retained p names).flatMap strong))
-  let result ← select pick inputs.length
+  let result ← select interp.isSome pick inputs.length
   let fs := result.selected
   let kept := retained p result.required
   let live := kept.map GcData.names
   let boot : Batch.Startup := {allowHost, live := some live.flatten.eraseDups, liveByFile := some live}
   let x ← Batch.assemble soname version interp kept fs.direct fs.runtime boot script binding
-  let j := {x.job with now,runpath,output}
+  let j := Pie.select x.job publish result.required
+  let j := {j with now,runpath,output}
   let j ← FrameIndex.attach plan j (kept.flatMap Batch.ObjectFile.frames) x.bases
   return (fs,j)
 

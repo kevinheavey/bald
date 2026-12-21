@@ -29,7 +29,7 @@ open LinkObjects LinkPlan LinkResolve Relr.Elf Sharing
   let locals := labels.filter (·.info < 16)
   let globals := (labels.filter (·.info ≥ 16)).eraseDups
   ⟨allocatedRows c,
-    ⟨[],0,0,0,0,0⟩ :: (locals ++ globals),locals.length+1,fileEnd c⟩
+    ⟨[],0,0,0,0,0⟩ :: (locals ++ globals),locals.length+1,fileEnd c,c.options.riscvAttributes⟩
 
 @[inline] def image (j : Job) (xs : List Alias) : Runtime.Image :=
   let c := physical j xs
@@ -38,7 +38,7 @@ open LinkObjects LinkPlan LinkResolve Relr.Elf Sharing
   let count := t.allocated.length+4
   let hdr := elfHeader t.osabi (target l j.start) (programs c).length t.shoff count
   let ph := (programs c).indexed.flatMap fun (i,d) => programCells (64+i*56) d
-  ⟨c.source,l,⟨beginAt c,t.symoff,t.shoff,count,hdr ++ ph ++ literalCells (noteStart c) c.propertyBytes,t.cells⟩,[]⟩
+  ⟨c.source,l,⟨beginAt c,t.start,t.shoff,count,hdr ++ ph ++ literalCells (noteStart c) c.propertyBytes,t.cells⟩,[]⟩
 
 abbrev Occupies (a : Alias) (s : Slot) :=
   s.part.block.id = a.host.block.id ∧ compatible a.part s.part = true ∧
@@ -53,7 +53,7 @@ def Ready (j : Job) (xs : List Alias) : Prop :=
   let ps := programs c
   let size := (image j xs).dir.size
   Preserves j xs l ∧ Housed j l ps ∧ Positioned c l (64 + 56*ps.length) ∧
-  (∀ h ∈ ps, Static size h) ∧ ps.Pairwise NextLoad ∧
+  (∀ h ∈ ps, Static size h c.parts l) ∧ ps.Pairwise NextLoad ∧
   64 + 56*ps.length ≤ size ∧ 0 < ps.length ∧ 56*ps.length ≤ 65536 ∧
   size ≤ Relr.Mapping.limit ∧ Packing.PhysicalAt c ps (64 + 56*ps.length) ∧
   (tables j xs).allocated.length+4 < 0xff00 ∧

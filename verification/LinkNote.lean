@@ -29,7 +29,7 @@ def complete (b : ByteArray) (stop : Nat) : Nat → Nat → Bool
   | n+1, p => p == stop || (record b p stop && complete b stop n (next b p))
 
 def valid (b : ByteArray) (s : Section) :=
-  number b 18 2 == 62 && s.kind == 7 && s.flags == 2 && s.stride == 0 &&
+  number b 4 2 == 0x0102 && s.kind == 7 && s.flags == 2 && s.stride == 0 &&
     s.link == 0 && s.info == 0 && s.size > 0 && s.start+s.size ≤ b.size &&
     s.start%4 == 0 && number b (number b 40 8 + 64*s.index + 48) 8 == 4 &&
     complete b (s.start+s.size) (s.size/12) s.start

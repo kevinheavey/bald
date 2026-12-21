@@ -35,17 +35,20 @@ theorem planned {loader : Name} {src : ByteArray} {now : Bool} {output : OutputO
     {rust : Option ByteArray} {path : Option Name} {libs runtime : List ByteArray}
     (done : prepare loader src now rust path libs runtime output = .ok x) :
     ∃ std i, rust.mapM RustStd.read = .ok std ∧
-      read loader src now std path libs runtime output = .ok i ∧ Input.Planned i x := by
+      read loader src now std path libs runtime output = .ok i ∧
+      i.localTls = .ok x.tls ∧ x.labels = i.labels ∧ Input.Planned i x := by
   obtain ⟨std,library,done⟩ := LinkObjects.bind_read done
   obtain ⟨input,parsed,done⟩ := LinkObjects.bind_read done
   obtain ⟨_,_,done⟩ := LinkObjects.bind_read done
   obtain ⟨_,stable,done⟩ := LinkObjects.bind_read done
   obtain ⟨_,_,done⟩ := LinkObjects.bind_read done
+  obtain ⟨uses,tls,done⟩ := LinkObjects.bind_read done
   have eq := Bool.and_eq_true_iff.mp (LinkObjects.checked stable)
   have loc := beq_iff_eq.mp (Bool.and_eq_true_iff.mp eq.1).1
   have tp := beq_iff_eq.mp eq.2
   refine ⟨std,input,library,parsed,?_⟩
   rw [← Except.ok.inj done]
+  refine ⟨tls,rfl,?_⟩
   let l := input.fixups.layout input.initial
   exact ofStable (l := l) (extra := input.fixups.fields l.spots) rfl loc tp
 

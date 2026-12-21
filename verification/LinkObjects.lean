@@ -632,6 +632,8 @@ structure SectionMarker where
   bases : List (Nat × Nat)
 
 structure LinkOptions where
+  /-- Merged only after physical input selection. Kept outside PT_LOAD. -/
+  riscvAttributes : List Nat := []
   start : SymbolName := defaultEntry
   forced : List SymbolName := []
   definitions : List Assignment := []
@@ -693,6 +695,9 @@ structure Job where
 @[inline] def Job.propertyRows (j : Job) := LinkProperty.merged j.source.input
 @[inline] def Job.propertyBytes (j : Job) := LinkProperty.encode j.propertyRows
 @[inline] def Job.propertyCount (j : Job) := if j.propertyBytes.isEmpty then 0 else 2
+
+@[inline] def Job.extraHeaders (j : Job) :=
+  j.propertyCount + (if j.options.riscvAttributes.isEmpty then 0 else 1)
 
 /-- Merge declarations by spelling, independently of the winning definition.
 An explicit script or private callback boundary is hidden. Otherwise

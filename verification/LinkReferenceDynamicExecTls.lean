@@ -32,16 +32,19 @@ structure Direct where
   addend : Int
   wide : Bool
   form : Form
+  deriving DecidableEq
 
 structure Indirect where
   offset : Nat
   anchor : Anchor
   opcode : List Nat
+  deriving DecidableEq
 
 inductive Use where
   | direct (r : Direct)
   | indirect (r : Indirect)
   | moduleBase (field : Nat) (got : Bool)
+  deriving DecidableEq
 
 def Use.opcode : Use → List Nat
   | .direct r => r.form.opcode

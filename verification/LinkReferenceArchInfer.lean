@@ -83,6 +83,7 @@ private def rvLow (j : Job) (r low : Fixup) : Bool :=
     d.sectionId == r.owner && d.value == r.offset
 
 def rv (v : View) (j : Job) (rs : List Fixup) (r : Fixup) (pc : Nat) : Option Int := do
+  if r.code == RiscV.Far.code then return ↑(← v.read (pc + RiscV.Far.slot pc) 8)
   guard ([1,2,16,17,18,19,20,23,26,41,44,45,57,59].contains r.code)
   if r.width == 0 then
     let head ← v.read pc 2

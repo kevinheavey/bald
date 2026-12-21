@@ -41,11 +41,11 @@ def View.width (v : View) (e : RiscV.Edit) (pc : Nat) : Option Nat := do
 alignment may restore some or all of its input reservation. -/
 def choices (p : InputPlan) : List RiscV.Edit := Id.run do
   if p.arch.machine != 243 then return []
-  let rows := if p.arch.mayRelax then RiscV.GotRelax.rows p.job p.rows (fun _ => true) else p.rows
+  let rows := if p.arch.mayRelax then RiscV.GotRelax.rows p.job p.rows (fun _ => true) true else p.rows
   let ordered := rows.mergeSort fun a b => a.offset ≤ b.offset
   return ordered.filterMap fun r =>
     if r.code == 43 then some {site := r, kept := 0}
-    else if p.arch.mayRelax then RiscV.candidate p.job rows p.arch.mayUseGP r
+    else if p.arch.mayRelax then RiscV.opportunity p.job rows p.arch.mayUseGP r
     else none
 
 def View.kept (v : View) (e : RiscV.Edit) (base off : Nat) : Option Nat :=

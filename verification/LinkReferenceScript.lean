@@ -196,14 +196,15 @@ def validOrder (gs : List Group) : Bool :=
 
 def validMetadata (gs : List Group) := ScriptArrays.valid gs && validOrder gs
 
-def plan (src : String) (j : Job) (extra : Nat := 0) : Option (Plan j.parts) := do
+def plan (src : String) (j : Job) (extra : Nat := 0) (headers : Nat := j.propertyCount) :
+    Option (Plan j.parts) := do
   let ps := j.parts
   -- Only runtime reservations can replace the original frame inputs.
   guard (!ps.any fun p => p.block.unwind && (extra == 0 || !p.block.sites.isEmpty))
   let cs ← Script.script src
   guard (validInputs j cs)
   let cmds := placedCommands j cs
-  let p ← solve (globals j cs) src ps cmds (extra + j.propertyCount)
+  let p ← solve (globals j cs) src ps cmds (extra + headers)
   guard (validMetadata p.groups)
   return p
 
@@ -231,7 +232,7 @@ end ScriptLayout
 def proposed (j : Job) : Option (Plan j.parts) :=
   match j.options.script with
   | none => some ⟨ordinary j.parts,ordinary_perm _,[],[]⟩
-  | some src => ScriptLayout.plan src j
+  | some src => ScriptLayout.plan src j 0 j.extraHeaders
 
 /-- Total for the layout API. An invalid script fails input preparation. -/
 def design (j : Job) : Plan j.parts :=

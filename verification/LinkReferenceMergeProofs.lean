@@ -26,9 +26,9 @@ theorem separate_layout (j : Job) : placement j [] = layout j ∧ (image j []).d
     rw [plan]
     cases Packing.proposed j <;> rfl
   have bytes : (physical j []).propertyBytes = j.propertyBytes := by rw [plain]; rfl
-  have script : (physical j []).options.script = j.options.script := by rw [plain]
+  have attrs : (physical j []).options = j.options := by rw [plain]
   have start : noteStart (physical j []) = noteStart j := by
-    simp only [noteStart,phCount,noteCount,script,batches,groups,Job.propertyCount,bytes]
+    simp only [noteStart,phCount,noteCount,batches,groups,Job.extraHeaders,Job.propertyCount,bytes,attrs]
   have body : beginAt (physical j []) = beginAt j := by simp only [beginAt,headerEnd,start,bytes]
   have base : headerBase (physical j []) = headerBase j := by
     unfold headerBase
@@ -43,9 +43,9 @@ theorem separate_layout (j : Job) : placement j [] = layout j ∧ (image j []).d
     simp only [rows,labels,sectionLabels,slotsEq,List.filter_nil,List.flatMap_nil,List.append_nil]
   have table : tables j [] = outputTables j := by
     simp only [tables,syms,outputTables,globalRows,localRows,allocatedRows,outputs,regions,
-      base,body,batches,fileEnd,groups,start,bytes]
+      base,body,batches,fileEnd,groups,start,bytes,attrs]
   refine ⟨same,?_⟩
-  simp only [image,table,same,directory,programs,sectionNotes,script,outputs,regions,base,body,batches,groups,start,bytes]
+  simp only [image,table,same,directory,programs,sectionNotes,outputs,regions,fileEnd,base,body,batches,groups,start,bytes,attrs]
 
 /-- The external zero-entry exception does not change the producer.
 Every alias has a host with the same merge flags and entry width. -/

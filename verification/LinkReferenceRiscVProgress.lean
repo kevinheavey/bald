@@ -1,11 +1,12 @@
 import LinkReferenceRiscV
-import LinkReferenceTables
+import LinkReferenceRiscVBound
+import LinkReferenceRelaxSearchProofs
 
 /-! The decreasing measure counts only optional shortening. Every change
 to an outstanding choice strictly decreases that measure. On success,
 the final pass is a fixed point for the actual reflowed addresses. -/
 namespace LinkReference.RiscV
-open Arch LinkObjects LinkPlan Relr.Elf
+open Arch LinkObjects LinkPlan Relr.Elf RelaxSearch
 
 def Saves (choices : List Edit) := ∀ e ∈ choices, 0 < e.saving
 
@@ -14,6 +15,8 @@ theorem initial_savings (j : Job) (rs : List Fixup) (relax gp : Bool) :
   intro e mem
   split at mem
   · obtain ⟨_,_,picked⟩ := List.mem_filterMap.mp mem
+    unfold candidate at picked
+    split at picked <;> try contradiction
     exact of_decide_eq_true (Option.filter_eq_some_iff.mp picked).2
   cases mem
 
@@ -94,19 +97,6 @@ theorem progress (j placed : Job) (edits : List Edit) {choices : List Edit}
       · exact pos
       · exact tail x inTail
 
-theorem recovery {choices : List Edit} (pos : Saves choices) (site : Fixup) :
-    Saves (recoverPadding site choices) := by
-  intro f mem
-  obtain ⟨e,orig,kept⟩ := List.mem_filterMap.mp mem
-  split at kept
-  · cases kept
-    exact pos _ orig
-  split at kept
-  · rcases wider kept with rfl|lt
-    · exact pos _ orig
-    · exact lt.1
-  cases kept
-
 def Stable (align : Nat) (j : Job) (rs : List Fixup) (s : Solution) : Prop :=
   Saves s.choices ∧ ∃ placed,
     padding j rs s.choices = .ok s.edits ∧ resize s.edits j = .ok placed ∧
@@ -114,114 +104,130 @@ def Stable (align : Nat) (j : Job) (rs : List Fixup) (s : Solution) : Prop :=
     let moved := rs.map (moveFixup j s.edits)
     materialize placed moved (fun r => encode align placed moved r) = .ok s.output
 
-private theorem stable {align j rs choices out}
-    (ok : solve align j rs choices = .ok out) (pos : Saves choices) : Stable align j rs out := by
-  generalize h : saving choices = n
-  induction n using Nat.strongRecOn generalizing choices with
-  | ind n ih =>
-    rw [solve] at ok
-    obtain ⟨plan,scan,next⟩ := bind_read ok
-    cases plan with
-    | blocked site reason =>
-      dsimp only at next
-      split at next
-      · rename_i less
-        exact ih _ (h ▸ less) next (recovery pos site) rfl
-      cases next
-    | ready edits =>
-      have aligns : padding j rs choices = .ok edits := by
-        simp [padding,scan,Bind.bind,Except.bind,pure,Except.pure]
-      obtain ⟨placed,layout,done⟩ := bind_read next
-      obtain ⟨nextPos,changed⟩ := progress j placed edits pos
-      dsimp only at done
-      split at done
-      · rename_i less
-        exact ih _ (h ▸ less) done nextPos rfl
-      rename_i final
-      obtain ⟨_,encoded,more⟩ := bind_read done
-      obtain ⟨_,_,more⟩ := bind_read more
-      obtain ⟨_,_,last⟩ := bind_read more
-      cases last
-      exact ⟨pos,_,aligns,layout,changed.resolve_right final,encoded⟩
+theorem solve_result {align j rs choices s}
+    (ok : solve align j rs choices = .ok s) :
+    s.choices = choices ∧ s.edits = forecast (padRows rs) choices ∧
+    footprint s.output + saving s.edits = footprint j ∧ (Saves choices → Stable align j rs s) := by
+  obtain ⟨edits,pads,step⟩ := bind_read ok
+  obtain ⟨placed,place,step⟩ := bind_read step
+  obtain ⟨_,unchanged,step⟩ := bind_read step
+  obtain ⟨out,encoded,step⟩ := bind_read step
+  obtain ⟨_,_,step⟩ := bind_read step
+  obtain ⟨_,_,step⟩ := bind_read step
+  obtain ⟨_,bytes,last⟩ := bind_read step
+  cases last
+  simp only [need,beq_iff_eq] at unchanged bytes
+  split at unchanged <;> try contradiction
+  rename_i same
+  split at bytes <;> try contradiction
+  rename_i size
+  refine ⟨rfl,pad_result pads,size,fun pos => ⟨pos,placed,pads,place,?_,encoded⟩⟩
+  exact (progress j placed edits pos).2.resolve_right (Nat.not_lt_of_ge (Nat.le_of_eq same.symm))
 
-private theorem substitute_pos {choices e} (pos : Saves choices) (yes : 0 < e.saving) :
-    Saves (substitute choices e) := by
-  intro f mem
-  rcases List.mem_cons.mp mem with rfl|mem
-  · exact yes
-  exact pos f (List.mem_filter.mp mem).1
+private theorem feasible {align j rs choices s} :
+    (solve align j rs choices).toOption = some s ↔ solve align j rs choices = .ok s := by
+  cases solve align j rs choices <;> simp [Except.toOption]
 
-/-- A sweep never sacrifices padding-adjusted savings. The result is
-stable under widening and no eligible single-site trial succeeds. -/
-theorem optimized {align j rs current} (ok : Stable align j rs current)
-    (available : List Edit) :
-    let best := optimize (solve align j rs) available current
-    Stable align j rs best ∧ saving current.choices ≤ saving best.choices ∧
-    saving current.edits ≤ saving best.edits ∧ improvement (solve align j rs) available best = none := by
-  induction current using optimize.induct (solve align j rs) available with
-  | case1 s done =>
-    rw [optimize]
-    dsimp only
-    split
-    · exact ⟨ok,Nat.le_refl _,Nat.le_refl _,done⟩
-    · rename_i again
-      rw [done] at again
-      cases again
-  | case2 s next step ih =>
-    obtain ⟨more,_,keeps,e,_,positive,found⟩ := improves step
-    obtain ⟨final,choices,edits,no⟩ := ih (stable found (substitute_pos ok.1 positive))
-    rw [optimize]
-    dsimp only
-    split
-    · rename_i again
-      rw [step] at again
-      cases again
-    rename_i next' again
-    rw [step] at again
-    cases again
-    exact ⟨final,Nat.le_trans (Nat.le_of_lt more) choices,Nat.le_trans keeps edits,no⟩
+theorem widths_bounded (align j rs) :
+    (widths (solve align j rs) (padRows rs)).Bounded := by
+  intro rows acc limit bound result plan out linked
+  simp only [widths,decide_eq_true_eq] at bound
+  split at bound <;> try contradiction
+  rename_i order
+  cases bound
+  obtain ⟨same,edits,_⟩ := solve_result (feasible.mp linked)
+  obtain ⟨net,raw⟩ := forecast_bound order plan
+  change RelaxSearch.covers _ out.score = true
+  simp [RelaxSearch.covers,Solution.score,same,edits]
+  omega
 
-/-- No single change to an eligible shorter form can produce more
-optional savings after the resulting range corrections, within the
-original budget and without paying for it in additional padding. -/
-theorem locally_optimal {align j rs choices out}
+private theorem positive {e : Edit} {o : Option Edit} (mem : o ∈ e.alternatives)
+    (yes : 0 < e.saving) {xs} (acc : Saves xs) : Saves (add o xs) := by
+  have cons (a : Edit) (good : 0 < a.saving) : Saves (a::xs) := by
+    intro b mem
+    rcases List.mem_cons.mp mem with rfl|tail
+    · exact good
+    exact acc b tail
+  unfold Edit.alternatives at mem
+  split at mem
+  · rename_i h
+    simp at h mem
+    rcases mem with rfl|rfl|rfl
+    · exact cons _ yes
+    · exact cons _ (by simp [Edit.saving,h])
+    exact acc
+  split at mem
+  · rename_i h
+    simp at h mem
+    rcases mem with rfl|rfl|rfl
+    · exact cons _ yes
+    · exact cons _ (by simp [Edit.saving]; omega)
+    exact acc
+  simp at mem
+  rcases mem with rfl|rfl
+  · exact cons _ yes
+  exact acc
+
+theorem plan_saves {rows acc result} (plan : Plan Edit.alternatives rows acc result)
+    (pos : Saves rows) (initial : Saves acc) : Saves result := by
+  induction plan with
+  | leaf => exact initial
+  | step mem _ ih =>
+    exact ih (fun x h => pos x (List.mem_cons_of_mem _ h))
+      (positive mem (pos _ (by simp)) initial)
+
+def Allowed (available choices : List Edit) := Plan Edit.alternatives (ordered available) [] choices
+
+theorem exact_search (align j rs available) :
+    (widths (solve align j rs) (padRows rs)).Best
+      (fun s => ∃ choices, Allowed available choices ∧ solve align j rs choices = .ok s)
+      (optimizeFrom (solve align j rs) rs available).toOption := by
+  have spec := Problem.optimal _ (widths_bounded align j rs) (ordered available)
+  have valid (s) :
+      (widths (solve align j rs) (padRows rs)).Feasible (ordered available) [] s ↔
+      ∃ choices, Allowed available choices ∧ solve align j rs choices = .ok s := by
+    simp only [Problem.Feasible,widths,Allowed,feasible]
+  rw [show _ = _ from funext (fun s => propext (valid s))] at spec
+  unfold optimizeFrom
+  split <;> rename_i h <;> rw [h] at spec <;> exact spec
+
+/-- A feasible combination implies success even when neither the original
+nor the shortest layout works. -/
+theorem complete {align j rs available choices s}
+    (plan : Allowed available choices) (ok : solve align j rs choices = .ok s) :
+    ∃ out, settle align j rs available = .ok out := by
+  obtain ⟨best,chosen,_⟩ := (exact_search align j rs available).2 s ⟨choices,plan,ok⟩
+  cases h : optimizeFrom (solve align j rs) rs available with
+  | error => simp [h,Except.toOption] at chosen
+  | ok result => exact ⟨result.output,by simp [settle,h,Bind.bind,Except.bind,pure,Except.pure]⟩
+
+/-- Every checked assignment has at least as many bytes as the selected
+one. At equal size, the selected plan saves at least as many instruction
+bytes. The comparison includes every simultaneous choice of widths. -/
+theorem globally_optimal {align j rs choices out}
     (ok : settle align j rs choices = .ok out) (pos : Saves choices) :
-    ∃ s, s.output = out ∧ Stable align j rs s ∧
-      ∀ e ∈ alternatives choices, 0 < e.saving →
-        saving s.choices < saving (substitute s.choices e) →
-        ∀ other, solve align j rs (substitute s.choices e) = .ok other →
-          saving other.choices ≤ saving choices → saving s.edits ≤ saving other.edits →
-          saving other.choices ≤ saving s.choices := by
+    ∃ s, s.output = out ∧ Stable align j rs s ∧ Allowed choices s.choices ∧
+      footprint out + saving s.edits = footprint j ∧
+      ∀ other t, Allowed choices other → solve align j rs other = .ok t →
+        footprint out ≤ footprint t.output ∧
+        (footprint out = footprint t.output → saving other ≤ saving s.choices) := by
   obtain ⟨s,chosen,done⟩ := bind_read ok
   cases done
-  have cert : Stable align j rs s ∧ improvement (solve align j rs) choices s = none := by
-    unfold optimizeFrom at chosen
-    split at chosen
-    · rename_i best first
-      cases chosen
-      obtain ⟨stable,_,_,last⟩ := optimized (stable first pos) choices
-      exact ⟨stable,last⟩
-    split at chosen
-    · cases chosen
-    split at chosen
-    · rename_i original fallback
-      cases chosen
-      obtain ⟨stable,_,_,last⟩ := optimized (stable fallback (by simp [Saves])) choices
-      exact ⟨stable,last⟩
-    cases chosen
-  refine ⟨s,rfl,cert.1,?_⟩
-  intro e eligible positive smaller other found bound net
-  apply Nat.le_of_not_gt
-  intro gain
-  have yes : trial (solve align j rs) (saving choices) s e = some other := by
-    simp [trial,guard,positive,smaller,found,Except.toOption,gain,bound,net]
-  have stop := cert.2
-  unfold improvement at stop
-  split at stop
-  · omega
-  have no := List.findSome?_eq_none_iff.mp stop e eligible
-  rw [yes] at no
-  cases no
+  obtain ⟨sound,best⟩ := exact_search align j rs choices
+  rw [chosen] at sound best
+  obtain ⟨es,plan,linked⟩ := sound s rfl
+  obtain ⟨same,_,size,stable⟩ := solve_result linked
+  have good : Saves (ordered choices) := by
+    simpa [Saves,ordered] using pos
+  refine ⟨s,rfl,stable (plan_saves plan good (by simp [Saves])),same.symm ▸ plan,size,?_⟩
+  intro other t valid encoded
+  obtain ⟨w,eq,le⟩ := best t ⟨other,valid,encoded⟩
+  change some s = some w at eq
+  cases eq
+  obtain ⟨same',_,size',_⟩ := solve_result encoded
+  change RelaxSearch.covers s.score t.score = true at le
+  simp [RelaxSearch.covers,Solution.score,same'] at le
+  omega
 
 theorem fixed_point {align j rs choices out}
     (ok : settle align j rs choices = .ok out) (pos : Saves choices) :
@@ -230,7 +236,7 @@ theorem fixed_point {align j rs choices out}
       last.filterMap (widen j placed edits) = last ∧
       let moved := rs.map (moveFixup j edits)
       materialize placed moved (fun r => encode align placed moved r) = .ok out := by
-  obtain ⟨s,rfl,⟨_,placed,pads,moved,stable,encoded⟩,_⟩ := locally_optimal ok pos
+  obtain ⟨s,rfl,⟨_,placed,pads,moved,stable,encoded⟩,_⟩ := globally_optimal ok pos
   exact ⟨_,_,_,pads,moved,stable,encoded⟩
 
 theorem settled {flags relax gp j rs out}

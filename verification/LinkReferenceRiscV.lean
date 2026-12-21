@@ -1,11 +1,12 @@
-import LinkReferenceRiscVAttributes
+import LinkReferenceRiscVMetadata
+import LinkReferenceRiscVFar
 import LinkReferenceRiscVIsa
 import LinkReferenceRiscVOptimize
 import LinkReferenceRiscVGot
 import LinkReferenceRiscVData
 
-/-! RV64 ELF64 relocation and relaxation. Widen out-of-range choices,
-then reflow alignment padding and remap addresses before rechecking. -/
+/-! RV64 ELF64 relocation and relaxation. Check each proposed layout
+with its reflowed alignment, remapped addresses and final encodings. -/
 namespace LinkReference.RiscV
 open Arch LinkPlan LinkObjects LinkResolve
 open Relr.Elf (need)
@@ -67,6 +68,11 @@ def control (align : Nat) (j : Job) (r : Fixup) (l : Layout := layout j) : Resul
     return [put r.offset (← jal reg delta)]
   throw "unsupported RISC-V instruction"
 
+def localTransfer (r : Fixup) (l : Layout) : Fixup :=
+  {r with
+    code := r.code-localBase, operand := none,
+    addend := (↑(atId l r.owner).address : Int) + r.addend}
+
 def encode (align : Nat) (j : Job) (rs : List Fixup) (r : Fixup) (l : Layout := layout j) : ResultOf (List Site) := do
   if r.code == 18 || r.code == 19 then return ← call align j r l
   if r.code == 16 || r.code == 17 || r.code == 44 || r.code == 45 then
@@ -94,33 +100,29 @@ def encode (align : Nat) (j : Job) (rs : List Fixup) (r : Fixup) (l : Layout := 
     return halfword (← lui16 (r.original / 128 % 32) (LinkLayout.signed64 dest))
   if r.code == 46 then return halfword (← address j rs r l)
   if r.code == 20 || (23 ≤ r.code && r.code ≤ 28) then return [put r.offset (← address j rs r l)]
+  if r.code == Far.code then return ← Far.emit align j r l
+  if r.code ≥ localBase then
+    let row := localTransfer r l
+    if row.code == 18 || row.code == 19 then return ← call align j row l
+    return ← control align j row l
   throw "unsupported RISC-V instruction"
 
-/-- Only optional instruction edits enter the decreasing measure.
-ALIGN is recomputed from the original file at each placement, and its
-padding can grow or shrink in either direction. -/
+/-- Check one complete assignment without changing any requested width.
+Invalid choices leave the search free to revisit every other site. -/
 def solve (align : Nat) (j : Job) (rs : List Fixup) (choices : List Edit) : ResultOf Solution := do
-  match ← scanPadding j rs choices with
-  | .blocked r reason =>
-    let retry := recoverPadding r choices
-    if _less : saving retry < saving choices then
-      return ← solve align j rs retry
-    throw reason
-  | .ready edits =>
-    let placed ← resize edits j
-    let next := choices.filterMap (widen j placed edits)
-    if _less : saving next < saving choices then
-      return ← solve align j rs next
-    let moved := rs.map (moveFixup j edits)
-    let out ← materialize placed moved (fun r => encode align placed moved r)
-    need (target (layout out) out.start % align == 0) "unaligned entry point"
-    need (decide (Supported out)) "invalid executable entry or load limit"
-    return ⟨choices,edits,out⟩
-termination_by saving choices
-decreasing_by all_goals exact _less
+  let edits ← padding j rs choices
+  let placed ← resize edits j
+  let next := choices.filterMap (widen j placed edits)
+  need (saving next == saving choices) "invalid RISC-V shortening"
+  let moved := rs.map (moveFixup j edits)
+  let out ← materialize placed moved (fun r => encode align placed moved r)
+  need (target (layout out) out.start % align == 0) "unaligned entry point"
+  need (decide (Supported out)) "invalid executable entry or load limit"
+  need (footprint out + saving edits == footprint j) "inconsistent relaxation size"
+  return ⟨choices,edits,out⟩
 
 def settle (align : Nat) (j : Job) (rs : List Fixup) (choices : List Edit) : ResultOf Job := do
-  return (← optimizeFrom (solve align j rs) choices).output
+  return (← optimizeFrom (solve align j rs) rs choices).output
 
 /-- ELF64 permits all four floating-point ABIs. RVE is ELF32 only.
 RVC is accumulated across selected objects, while float ABI and TSO
@@ -159,6 +161,7 @@ def choose (objects : List ByteArray) (relax : Bool) (gp : Bool := false) : Resu
   Attributes.validate files
   let result := backend (flags.foldl (· ||| ·) 0) relax (gp && Attributes.allowsGP files)
   need (flags.all result.acceptsFlags) "incompatible RISC-V ABI flags"
-  return GotRelax.wrap result
+  let data ← Attributes.output files
+  return GotRelax.wrap {result with attributes := data}
 
 end LinkReference.RiscV

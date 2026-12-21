@@ -321,10 +321,12 @@ fn linker_option_size(option: &[String]) -> Result<u32> {
 // then undefined externals (including commons). Derive every range from
 // the same two splits, including when the adjacent partitions are empty.
 fn symbol_partitions(syms: &[Nlist64]) -> DysymtabCommand {
-    let (local, external) = syms.split_at(syms.iter().position(Nlist64::is_ext).unwrap_or(syms.len()));
+    // A malformed stab type may have N_EXT's bit set.
+    let is_external = |sym: &Nlist64| sym.is_ext() && !sym.is_stab();
+    let (local, external) = syms.split_at(syms.iter().position(is_external).unwrap_or(syms.len()));
     let undefined = |sym: &Nlist64| sym.n_type_field() == N_UNDF;
     let (defined, unresolved) = external.split_at(external.iter().position(undefined).unwrap_or(external.len()));
-    debug_assert!(external.iter().all(Nlist64::is_ext));
+    debug_assert!(external.iter().all(is_external));
     debug_assert!(unresolved.iter().all(undefined));
     DysymtabCommand {
         cmd: LC_DYSYMTAB,
@@ -740,6 +742,15 @@ mod tests {
             assert_eq!((cmd.nlocalsym, cmd.nextdefsym, cmd.nundefsym), counts);
             assert_eq!((cmd.ilocalsym, cmd.iextdefsym, cmd.iundefsym), (0, counts.0, counts.0 + counts.1));
         }
+    }
+
+    #[test]
+    fn a_stab_with_the_external_bit_stays_among_the_locals() {
+        let symbol = |n_type| Nlist64 { n_strx: 0, n_type, n_sect: 0, n_desc: 0, n_value: 0 };
+        let external = bald_macho_types::N_SECT | bald_macho_types::N_EXT;
+        let table = [0xf3, bald_macho_types::N_SECT, external, N_UNDF | bald_macho_types::N_EXT].map(symbol);
+        let command = symbol_partitions(&table);
+        assert_eq!((command.nlocalsym, command.nextdefsym, command.nundefsym), (2, 1, 1));
     }
 
     #[test]

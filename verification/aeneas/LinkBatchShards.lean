@@ -37,8 +37,8 @@ def WritesFrom (ws : List Keys.Work) (labels : Labels)
                 s.owners.val.length = total.val ∧ xs.mapM (Keys.publish t) = ok s.row.val ∧
                 xs.mapM (Keys.lookup t) = ok (s.row.val.map some) ∧
                 Reads (ws.map Keys.Work.shard) (labels idx) idx f select j l g s ∧
-                ∃ dst, (∀ w : Writer, runRows (w.load s) l p.block.id (sec.flags &&& 4 != 0) idx b f size
-                    (rowOffsets f sec) (table b sec fits) = ok (some dst)) ∧
+                ∃ dst, Written j s l p.block.id (sec.flags &&& 4 != 0) idx b f size
+                    (rowOffsets f sec) (table b sec fits) dst ∧
                   dst.val.length = p.size ∧
                   (contents dst).map some = memory out (atId l p.block.id).address p.size
 

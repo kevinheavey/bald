@@ -1,0 +1,146 @@
+"""Independent RV64 layout enumeration, coupled edits and GOT subsets."""
+
+from itertools import product
+from pathlib import Path
+import shutil
+
+from link_arch_audit import audit_damage, stripped
+from link_arch_got import got_section, got_target
+from link_arch_optimize import reversed_groups
+from link_arch_pairs import section_names
+from link_arch_riscv import b_delta, rv_object
+from link_arch_rvgot import PAIRS
+from link_arch_tools import execute, reference, word
+from link_reference_tools import at, require, run
+
+
+def run_layout(args, name, addr, obj, *other):
+    Path("exact.ld").write_text(f"""
+SECTIONS {{
+    . = {addr};
+    .text : {{ *(.text) }}
+    . = {addr + 8192};
+    .got : {{ *(.got) }}
+}}
+""")
+    inputs = ["-T", "exact.ld", obj, *other]
+    image, labels = reference(args.ref, name, 243, inputs)
+    Path("exact-stripped").write_bytes(stripped(image))
+    run(args.ref, "--audit-stripped", "exact-stripped", *inputs)
+    if qemu := shutil.which("qemu-riscv64"):
+        execute(qemu, name, 42)
+    return inputs, image, labels
+
+
+def global_choices(args):
+    base = 0x401000
+    # Neither of the first two changes alone preserves the pinned NOP.
+    # The last change alone works but prevents shortening both earlier
+    # calls. All three together overflow the fixed forward branch.
+    obj = rv_object(args, "together", """
+.p2align 3
+.globl a,b,c,stop,pin,_start,upper
+    .2byte 1
+a:  call stop
+b:  call stop
+    .reloc ., R_RISCV_ALIGN, 6
+    .2byte 1
+pin:
+    .2byte 1,1
+c:  call stop
+stop:
+    .reloc ., R_RISCV_BRANCH, upper
+    .word 0x63
+_start:
+    li a0,42
+    li a7,93
+    ecall
+""")
+    for i, file in enumerate([obj, reversed_groups(obj)]):
+        inputs, image, labels = run_layout(args, f"together-{i}", base, file,
+                                            f"--defsym=upper={base+32+4094-8}")
+        require([labels[k]-base for k in ["a", "b", "pin", "c", "stop"]] ==
+                [2, 6, 12, 16, 24], "missed coupled edits across ALIGN")
+        require(b_delta(word(image, labels["stop"])) == 4094, "wrong forward bound")
+        audit_damage(args.ref, inputs, image, [at(image, labels[k]) for k in ["a", "pin", "c"]])
+
+    # Each tail can occupy two, four or eight bytes. Two fixed branch
+    # displacements define an interval of feasible total savings. For
+    # narrow intervals neither endpoint of the search is a valid link.
+    tails = rv_object(args, "interval", """
+.globl t0_,t1_,t2_,t3_,upper,lower,stop,_start
+t0_: tail stop
+t1_: tail stop
+t2_: tail stop
+t3_: tail stop
+stop:
+    .reloc ., R_RISCV_BRANCH, upper
+    .word 0x63
+    .reloc ., R_RISCV_BRANCH, lower
+    .word 0x63
+_start:
+    li a0,42
+    li a7,93
+    ecall
+""")
+    for low, high in [(0, 1), (4, 4), (8, 10), (12, 15), (16, 16), (19, 21), (22, 24)]:
+        valid = [w for w in product((2, 4, 8), repeat=4) if low <= 32-sum(w) <= high]
+        for i, file in enumerate([tails, reversed_groups(tails)]):
+            inputs, image, labels = run_layout(
+                args, f"interval-{low}-{i}", base, file,
+                f"--defsym=upper={base+32+4094-(high & ~1)}",
+                f"--defsym=lower={base+36-4096-((low+1) & ~1)}")
+            points = [labels[f"t{n}_"] for n in range(4)] + [labels["stop"]]
+            sizes = tuple(b-a for a, b in zip(points, points[1:]))
+            require(sizes in valid and sum(sizes) == min(map(sum, valid)), (sizes, low, high))
+            if i == 0:
+                first = sizes
+            else:
+                require(sizes == first, "RELA order changed the selected plan")
+
+    # At this high PC a direct pair cannot reach either absolute symbol
+    # with AUIPC. Each direct load must also shrink. The branch permits
+    # one such edit, so one of the two GOT slots must remain.
+    high = 0x90000000
+    loads = rv_object(args, "subset", PAIRS + """
+.globl _start,second,stop,upper,one,two
+_start: pair 10,one
+second: pair 11,two
+stop:
+    .reloc ., R_RISCV_BRANCH, upper
+    .word 0x1063
+    add a0,a0,a1
+    li a7,93
+    ecall
+""")
+    for i, file in enumerate([loads, reversed_groups(loads)]):
+        inputs, image, labels = run_layout(args, f"subset-{i}", high, file,
+                                            f"--defsym=upper={high+16+4094-6}",
+                                            "--defsym=one=19", "--defsym=two=23")
+        slot, size = got_section(image)
+        require(labels["second"] == high+2 and labels["stop"] == high+10 and size == 8 and
+                got_target(image, 243, high+2) == slot, "missed minimum direct-load subset")
+        audit_damage(args.ref, inputs, image, [at(image, p) for p in [high, high+2, slot]])
+    # All loads use the same live, non-absolute address. They must
+    # never cause a traversal of all combinations of indirect loads.
+    obj = rv_object(args, "many-loads", PAIRS + """
+.globl _start,stop,target
+_start:
+    .rept 24
+    pair 10,target
+    .endr
+stop:
+    lw a0,0(a0)
+    li a7,93
+    ecall
+.data
+target: .word 42
+""")
+    image, labels = reference(args.ref, "many-loads", 243, [obj])
+    require(labels["stop"] == labels["_start"] + 24*8 and b".got" not in section_names(image),
+            "unexpected GOT or width for automatic addresses")
+    for off in range(0, 24*8, 8):
+        require(word(image, labels["_start"] + off + 4) & 0xfffff == 0x50513, "expected ADDI")
+    if qemu := shutil.which("qemu-riscv64"):
+        execute(qemu, "many-loads", 42)
+    print("RV64 simultaneous width changes, exhaustive boundary search and GOT subsets passed")

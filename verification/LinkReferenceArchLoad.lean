@@ -30,12 +30,12 @@ theorem loaded {arch} (ok : Audit.Accepts arch j l b) : Loaded arch j l b := by
     fun _ live => LinkReference.loaded contract scope live,
     fun _ part z _ inside => zero_loaded contract part z inside⟩
 
-/-- If an accepted static load extends beyond the physical file, it
-must be the empty, page-aligned form. Deleting it cannot affect
-translation of a field or the byte at any virtual address. -/
+/-- A load past EOF without an over-aligned BSS owner must be empty.
+Deleting it cannot affect translation of a field or the byte at any
+virtual address. Mapping.past_bss covers the other case. -/
 theorem empty_tail {arch pre post} {h : Program} (ok : Audit.Accepts arch j l b)
     (split : loads b = pre ++ h :: post) (load : h.segment.kind = 1)
-    (past : b.size < h.segment.offset + h.segment.filesz) :
+    (past : b.size < h.segment.offset + h.segment.filesz) (unowned : ¬ WideBss j.parts l h) :
     h.segment.offset = up b.size ∧ h.segment.vaddr % page = 0 ∧
     h.segment.filesz = 0 ∧ h.segment.memsz = 0 ∧
     ∀ a n, let rest := (pre ++ post).map Program.segment
@@ -43,9 +43,9 @@ theorem empty_tail {arch pre post} {h : Program} (ok : Audit.Accepts arch j l b)
       mapRange (segments b) b.size a n = mapRange rest b.size a n ∧
       loadedByte (segments b) (bytes b) a = loadedByte rest (bytes b) a := by
   have mem : h ∈ loads b := by rw [split]; simp
-  obtain ⟨extent,fit,_,aligned,_⟩ := (ok.2.1.2.2.1 h mem).2.2.2 load
-  obtain ⟨absent,off,_⟩ := extent.resolve_left (Nat.not_le.mpr past)
-  have empty : h.segment.filesz = 0 := by omega
+  obtain ⟨extent,_,_,aligned,_⟩ := (ok.2.1.2.2.1 h mem).2.2.2 load
+  obtain ⟨empty,forms,_⟩ := extent.resolve_left (Nat.not_le.mpr past)
+  obtain ⟨absent,off⟩ := forms.resolve_right unowned
   refine ⟨off,aligned.symm.trans ?_,empty,absent,?_⟩
   · rw [off]
     exact (up_spec _).2.2
@@ -113,6 +113,7 @@ theorem finished (ok : p.finish = .ok j) :
   cases p with
   | mk arch initial rows frames =>
     obtain ⟨final,relocated,more⟩ := bind_read ok
+    obtain ⟨_,_,more⟩ := bind_read more
     obtain ⟨_,align,done⟩ := bind_read more
     split at done
     · cases done

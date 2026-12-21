@@ -1,4 +1,4 @@
-import LinkDefiningId
+import LinkDefiningHeader
 
 /-! Project the translated symbol reader into the types used by
 the SIZE calculation. The files follow extraction order, skipping
@@ -14,7 +14,8 @@ def toSymbol (s : Locals.bald_elf_abi.Sym) : Direct.bald_elf_abi.Sym :=
 
 def projectFile (seed : ObjectFile) (b : ByteArray) (f : FileInfo) : ObjectFile :=
   let syms := (LocalValue.source b f).symbols
-  { seed with elf32 := false, first_global := Keys.hostIndex (firstNonlocal f)
+  { seed with elf32 := false, big_endian := false, sections := headers b f,
+              first_global := Keys.hostIndex (firstNonlocal f)
               symbols := .from (syms.val.map toSymbol) (by simp) }
 
 def inputFile (seed : ObjectFile) (r : Request) (file : Nat) : Result ObjectFile :=
@@ -40,7 +41,7 @@ structure Loaded (seed : ObjectFile) (r : Request) (j : Job) (fs : Slice ObjectF
     (r.regular ++ ms)[file]? = some b → readInfoAs 8 1 b = .ok f →
     fs.val[i]? = some (projectFile seed b f)
 
-private theorem map_slots {α β : Type} {xs : List α} {g : α → Result β}
+theorem map_slots {α β : Type} {xs : List α} {g : α → Result β}
     (valid : ∀ x ∈ xs, ∃ y, g x = ok y) :
     ∃ ys : List β, xs.mapM g = ok ys ∧ ys.length = xs.length ∧
       ∀ (i : Nat) x y, xs[i]? = some x → g x = ok y → ys[i]? = some y := by

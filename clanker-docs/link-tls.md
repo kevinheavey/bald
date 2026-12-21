@@ -493,6 +493,8 @@ echo 'static __thread volatile int x=40; int main(int argc, char **argv) { retur
 "$ref" -o app -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 --glibc main.o
 "$ref" --check app -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 --glibc main.o
 ./app argument || test "$?" = 42
+gcc -pie -o other main.o
+"$ref" --compare-startup other -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 --glibc main.o
 python3 verification/link_libc.py "$ref" --bald target/debug/bald-elf
 ```
 
@@ -503,6 +505,18 @@ to one page. The startup stub saves the interpreter's finalizer,
 passes argc, argv, the stack end and null init/fini, computes the
 address of main and calls `__libc_start_main@GLIBC_2.34` through
 the PLT. A return from main goes through libc's normal exit path.
+
+For an independent link, `--compare-startup` checks the interpreter
+path, the x86-64 entry sequence, the choice of `main` and the versioned
+glibc request. The [reader](../verification/LinkReferenceDynamicRuntimeEntry.lean)
+follows either a GOT call or the jump at the start of a PLT stub.
+A sized definition in the regular or dynamic symbol table identifies
+`main`. The [proofs](../verification/LinkReferenceDynamicRuntimeEntryProofs.lean)
+give the relocated addresses of `main` and the binding slot for any
+load bias and any history with the recorded destinations and widths.
+The loader supplies the actual glibc address. This comparison covers
+process entry through the glibc call. Code inside `main` is outside
+the startup observation.
 
 The supported glibc calls are `pthread_create`, `pthread_join`,
 `dlopen`, `dlclose`, `dlsym` and `dlerror` at GLIBC_2.34 and
@@ -687,6 +701,39 @@ arbitrary instructions between TLSLD and DTPOFF32.
 and Lean with GCC and Clang code on the initial thread and a pthread.
 It checks every relaxed field and tests mixed regular and imported
 references, including GOTPCREL and GOTPCRELX calls.
+
+### Comparing TLS in independently linked PIEs
+
+Run `--compare-tls` with the original `--glibc` inputs and the second
+executable. For example, with the [startup example](#glibc-startup),
+
+```sh
+"$ref" --compare-tls other -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 --glibc main.o
+python3 verification/link_libc_tls_compare.py "$ref" --bald target/debug/bald-elf
+```
+
+[The comparison](../verification/LinkReferenceDynamicRuntimeTls.lean)
+starts with the entry checks. It compares the file-backed prefix,
+zero-fill extent and alignment of PT_TLS. It locates each sized caller
+by symbol, or by a unique matching range from the loaded GNU unwind
+index. The code bytes outside the original relocation fields and TLS
+sequences must agree with the inputs. The check covers TLS operands.
+The other relocation targets have their own observations.
+
+[The decoder](../verification/LinkReferenceDynamicRuntimeRelax.lean)
+checks register selection, immediate fields, fixed GOT words and
+TPOFF64 requests for sized executable definitions. GNU ld can leave a
+loader-written word where Bald uses an immediate. For LD, one linker
+can subtract the aligned size when computing the module base while
+another applies the adjustment to every DTPOFF32 field.
+
+[The proofs](../verification/LinkReferenceDynamicRuntimeTlsProofs.lean)
+give equal TP-relative offsets in whichever placements the two readers
+accept. They cover compatible schedules with the physical widths and
+the executable TPOFF64 rule, including changes to unrelated PLT slots.
+The [replay](../verification/link_libc_tls_compare.py) runs all three
+executables with and without section headers, and changes the template,
+instruction bytes, symbol extent, and loader requests one at a time.
 
 ## TLS imports at process startup
 

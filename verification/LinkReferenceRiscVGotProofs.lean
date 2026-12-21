@@ -1,3 +1,4 @@
+import LinkReferenceRiscVSelection
 import LinkReferenceRiscVBaseProofs
 import LinkReferenceRiscVAddressProofs
 
@@ -43,6 +44,7 @@ theorem retained {j rs use k result r} (ok : direct j rs use = .ok (k,result))
   · cases ok
     exact row
   obtain ⟨_,_,next⟩ := bind_read ok
+  obtain ⟨_,_,next⟩ := bind_read next
   obtain ⟨_,_,done⟩ := bind_read next
   cases done
   unfold rows
@@ -53,32 +55,25 @@ theorem retained {j rs use k result r} (ok : direct j rs use = .ok (k,result))
 
 /-- Either use the original plan, or recompute the GOT and all
 addresses for the direct plan. Both go through the full solver. -/
-theorem selected {base initial rs j} (linked : (wrap base).relocate initial rs = .ok j) :
+theorem selected {base initial rs j} (law : Preserves base)
+    (linked : (wrap base).relocate initial rs = .ok j) :
     ∃ k result, ((k = initial ∧ result = rs) ∨
       (base.mayRelax = true ∧ ∃ use, direct initial rs use = .ok (k,result))) ∧
       base.relocate k result = .ok j := by
-  simp only [wrap] at linked
-  split at linked
-  · rename_i opt
-    simp only [Bool.and_eq_true] at opt
-    cases step : attempt base initial rs (fun _ => true) with
-    | ok out =>
-      rw [step] at linked
-      cases linked
-      obtain ⟨⟨k,result⟩,chosen,done⟩ := bind_read step
-      exact ⟨k,result,.inr ⟨opt.1,_,chosen⟩,done⟩
-    | error =>
-      rw [step] at linked
-      cases retry : attempt base initial rs (nearby initial) with
-      | ok out =>
-        simp only [retry] at linked
-        cases linked
-        obtain ⟨⟨k,result⟩,chosen,done⟩ := bind_read retry
-        exact ⟨k,result,.inr ⟨opt.1,_,chosen⟩,done⟩
-      | error =>
-        simp only [retry] at linked
-        exact ⟨_,_,.inl ⟨rfl,rfl⟩,linked⟩
-  exact ⟨_,_,.inl ⟨rfl,rfl⟩,linked⟩
+  obtain ⟨chosen,valid,step,_⟩ := selects law linked
+  obtain ⟨⟨k,result⟩,plan,done⟩ := bind_read step
+  refine ⟨k,result,?_,done⟩
+  unfold select at plan
+  split at plan
+  · cases plan
+    exact .inl ⟨rfl,rfl⟩
+  rename_i used
+  refine .inr ⟨?_,_,plan⟩
+  by_cases h : base.mayRelax
+  · exact h
+  simp [Subset,sites,h] at valid
+  cases valid
+  contradiction
 
 theorem call_image {flags relax gp initial rs out b r}
     (linked : (wrap (backend flags relax gp)).relocate initial rs = .ok out)
@@ -90,7 +85,7 @@ theorem call_image {flags relax gp initial rs out b r}
       padding k result last = .ok edits ∧ resize edits k = .ok placed ∧
       last.filterMap (widen k placed edits) = last ∧
       layout out = layout placed ∧ CallResult out b (moveFixup k edits r) := by
-  obtain ⟨k,result,plan,done⟩ := selected linked
+  obtain ⟨k,result,plan,done⟩ := selected (preserves _ _ _) linked
   have mem : r ∈ result := by
     rcases plan with ⟨_,rfl⟩ | ⟨_,_,chosen⟩
     · exact row

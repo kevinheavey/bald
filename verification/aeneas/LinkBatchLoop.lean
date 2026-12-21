@@ -28,6 +28,32 @@ noncomputable def runRows (w : Loaded) (l : Layout)
       | none => ok none
       | some buf => runRows w l id exec idx b f size tail buf
 
+/-- One output buffer for the repair writer and any fresh layout
+that supplies the live input rows of this file. -/
+def Written (j : Job) (s : Symbols) (l : Layout) (id : Nat) (exec : Bool)
+    (idx : Nat) (b : ByteArray) (f : FileInfo) (size : b.size ≤ Std.Usize.max)
+    (ps : List Nat) (src dst : Buffer) :=
+  ∀ w, LoadedFor j l idx f s w → runRows w l id exec idx b f size ps src = ok (some dst)
+
+section
+variable {j : Job} {s : Symbols} {l : Layout} {id idx : Nat} {exec : Bool}
+    {b : ByteArray} {f : FileInfo} {size : b.size ≤ Std.Usize.max} {ps : List Nat}
+    {src dst : Buffer}
+
+theorem Written.normal (h : Written j s l id exec idx b f size ps src dst) (w : Writer) :
+    runRows (w.load s) l id exec idx b f size ps src = ok (some dst) :=
+  h _ (w.loaded ..)
+
+theorem Written.supplied (h : Written j s l id exec idx b f size ps src dst)
+    {input : Direct.ApplyInput} (supports : Provides j l idx f s input)
+    (first : Bool) (obj : bald_output_apply_merge.bald_input_types.ObjectFile) (slots : Slots.Base) :
+    runRows (.fresh input (Slots.table slots s first obj)) l id exec idx b f size ps src =
+      ok (some dst) ∧
+    runRows (.repair s) l id exec idx b f size ps src = ok (some dst) :=
+  ⟨h _ (.fresh first obj input slots supports),h _ .repair⟩
+
+end
+
 /-- Select and load once, even when several records use the same symbol. -/
 noncomputable def run (select : SelectorFn) (w : Writer) (j : Job) (l : Layout) (g : Global)
     (id : Nat) (exec : Bool) (idx : Nat) (b : ByteArray) (f : FileInfo)
@@ -74,18 +100,18 @@ theorem replay (ready : prepare r = .ok j) (file : Implements j l out)
     (order : Records b f sec idx p.block.id ps rs)
     (live : ∀ a ∈ rs, a ∈ sites j.source (oracle j.source.input))
     (src : Buffer) (len : src.val.length = p.size) :
-    ∃ dst, (∀ s, SameRows s (collect select j l g idx b f) → ∀ w : Writer,
-      runRows (w.load s) l p.block.id exec idx b f size ps src = ok (some dst)) ∧
+    ∃ dst, (∀ s, SameRows s (collect select j l g idx b f) →
+      Written j s l p.block.id exec idx b f size ps src dst) ∧
       Replays out (atId l p.block.id).address rs (contents src) (contents dst) := by
   induction order generalizing src with
-  | nil => exact ⟨src,fun _ _ _ => rfl,Replays.empty ..⟩
+  | nil => exact ⟨src,fun _ _ _ _ => rfl,Replays.empty ..⟩
   | @marker pos tail rest valid skip _ ih =>
     obtain ⟨r,get,nop,_,within,_⟩ := noop_read (idx := idx) size valid skip
     have bounded : r.offset.val ≤ src.val.length := by omega
     obtain ⟨dst,written,same⟩ := ih live src len
     refine ⟨dst,?_,same⟩
-    intro s sameRows w
-    simp only [runRows,get,bind_ok,noop_ok _ _ _ src r nop bounded,written s sameRows w]
+    intro s sameRows w supplied
+    simp only [runRows,get,bind_ok,noop_ok _ _ _ src r nop bounded,written s sameRows w supplied]
   | @cons pos a tail rest row _ ih =>
     have boundary := partition (fun absent => no_rela read absent row.1)
     obtain ⟨x,get,den,indexed⟩ := decoded size read row.1
@@ -103,7 +129,7 @@ theorem replay (ready : prepare r = .ok j) (file : Implements j l out)
       simpa only [contents,List.length_map,len] using one.1
     obtain ⟨dst,runTail,more⟩ := ih (fun y m => live y (List.mem_cons_of_mem _ m)) buf length
     refine ⟨dst,?_,one.cons more⟩
-    intro s sameRows w
-    simp only [runRows,get,bind_ok,next s sameRows w,runTail s sameRows w]
+    intro s sameRows w supplied
+    simp only [runRows,get,bind_ok,next s sameRows w supplied,runTail s sameRows w supplied]
 
 end LinkReference.Batch

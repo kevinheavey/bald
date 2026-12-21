@@ -91,18 +91,24 @@ def check_wide_bss(ref, linkers, loads):
     [small, wide] = [load for load in loads(raw) if load[0] == 6]
     require(small[2:] == (b, 0, 68) and wide[2:] == (a, 0, d+4-a), (small, wide))
     require(len(list(named_sections(raw, ".bss.x"))) == 2, "split repeated BSS class")
+    strip_headers = "--strip-section-headers" in run("strip", "--help")
     for i, tool in enumerate([[ref], *linkers]):
         out = Path(f"wide-order-{i}")
         run(*tool, "-o", out, obj)
         execute(out, 0)
         run(ref, "--audit", out, obj)
         run(ref, "--audit-stripped", without_sections(out.read_bytes()), obj)
-    changes = 0
+        if strip_headers:
+            stripped = Path(f"wide-stripped-{i}")
+            run("strip", "--strip-section-headers", "-o", stripped, out)
+            run(ref, "--audit-stripped", stripped, obj)
+            execute(stripped, 0)
+    changes = check_zero_offset(ref, obj, raw, wide)
     for off, fmt, value, reason in [
         (4, "I", 4, "load permissions"),
         (40, "Q", d+3-a, "unmapped zero-fill contribution"),
         (32, "Q", 1, "unmapped zero-fill contribution"),
-        (8, "Q", (len(raw) + 4095) // 4096 * 4096, "expected static PT_LOAD layout"),
+        (8, "Q", (len(raw) + 4095) // 4096 * 4096, "load map"),
     ]:
         damaged = bytearray(raw)
         struct.pack_into("<"+fmt, damaged, wide[1]+off, value)
@@ -114,3 +120,42 @@ def check_wide_bss(ref, linkers, loads):
         require(fixed.read_bytes() == raw, ("BSS header repair", off))
         changes += 1
     return 3*len(linkers), changes
+
+
+def check_zero_offset(ref, obj, raw, wide):
+    # Reproduce a stripped LLD-style LOAD even when GNU strip cannot
+    # remove section headers. Extend only its anonymous prefix. Keep
+    # every live address and the end of the mapping fixed.
+    _, pos, addr, _, size = wide
+    start = addr - 16384
+    offset = start % 32768
+    require(len(raw) < offset, "expected a file shorter than the BSS offset")
+    good = bytearray(raw)
+    struct.pack_into("<6Q", good, pos+8, offset, start, start, 0, size+addr-start, 32768)
+    path = Path("wide-offset")
+    path.write_bytes(good)
+    path.chmod(0o755)
+    execute(path, 0)
+    run(ref, "--audit", path, obj)
+    run(ref, "--audit-stripped", without_sections(good), obj)
+
+    # A later congruent offset, unjustified alignment and a missing
+    # file byte fail independently. A second anonymous LOAD cannot use
+    # the same input as evidence for its own alignment.
+    stack = pos + 56
+    require(struct.unpack_from("<I", raw, stack)[0] == 0x6474e551, "expected final stack header")
+    broken = []
+    for field, value in [(8, offset+32768), (48, 65536), (32, 1)]:
+        data = good.copy()
+        struct.pack_into("<Q", data, pos+field, value)
+        broken.append(data)
+    unowned = good.copy()
+    other = start + 2*65536
+    struct.pack_into("<II6Q", unowned, stack, 1, 6, offset, other, other, 0, 32768, 32768)
+    broken.append(unowned)
+    for i, data in enumerate(broken):
+        path.write_bytes(data)
+        reason = "PT_LOAD layout" if i == 2 else "load map"
+        run(ref, "--audit", path, obj, failure=reason)
+        run(ref, "--audit-stripped", without_sections(data), obj, failure="load map")
+    return len(broken)

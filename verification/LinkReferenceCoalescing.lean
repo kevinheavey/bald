@@ -264,7 +264,7 @@ three payload loads. The ELF header mapping and GNU stack add two more
 program headers. The note segments account for the remaining headers. -/
 theorem program_bound {j : Job} {b : ByteArray} (ok : Supported j) (image : Executable j b)
     (plain : j.options.script = none) (small : ∀ p ∈ j.parts, p.alignment ≤ page) :
-    Relr.Elf.number b 56 2 ≤ 5 + j.propertyCount + noteCount j := by
+    Relr.Elf.number b 56 2 ≤ 5 + j.extraHeaders + noteCount j := by
   have bound := runs_bound small fun p m => (ok.2.2.2.1 p m).1
   have ph : Relr.Elf.number b 56 2 = (programs j).length :=
     headRead (c := ⟨56,2,(programs j).length⟩) image (by simp [elfHeader])
@@ -277,7 +277,7 @@ load per permission class can separate wide reservations from data. -/
 theorem zero_program_bound {j : Job} {b : ByteArray} (ok : Supported j) (image : Executable j b)
     (plain : j.options.script = none)
     (small : ∀ p ∈ j.parts, p.zeroFill = false → p.alignment ≤ page) :
-    Relr.Elf.number b 56 2 ≤ 8 + j.propertyCount + noteCount j := by
+    Relr.Elf.number b 56 2 ≤ 8 + j.extraHeaders + noteCount j := by
   have bound : (runs (ordinary j.parts)).length + 8 ≤ 14 := by
     apply count (fun r => r.first.loadRank) 8 14 (by decide) (load_order small)
     intro r m

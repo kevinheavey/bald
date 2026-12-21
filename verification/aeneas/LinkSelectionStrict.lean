@@ -34,9 +34,9 @@ private theorem clean (p : Inputs) (k : Nat) (ds : List Defn) :
   · unfold image
     split <;> rfl
 
-theorem policies_update (p : Inputs) (k : Nat) (ds : List Defn)
-    (d : Defn) (plain : d.binding ≠ 10) :
-    lldUpdate p (after p k ds) d = update p (after p k ds) d := by
+theorem plain_update (p : Inputs) (cur : Cursor) (d : Defn)
+    (fresh : cur.2.2.unique = 0#u8) (plain : d.binding ≠ 10) :
+    lldUpdate p cur d = update p cur d := by
   have ne : bindingByte d ≠ 10#u8 := by
     by_cases h : d.binding < 16
     · exact fun bad => plain ((binding_value h).symm.trans (congrArg UScalar.val bad))
@@ -46,7 +46,12 @@ theorem policies_update (p : Inputs) (k : Nat) (ds : List Defn)
   split
   · rfl
   · rename_i no
-    rw [update,ite_eq_right no,step,stepWith,stepWith,LinkBinding.Extracted.policies (clean p k ds) _ ne]
+    rw [update,ite_eq_right no,step,stepWith,stepWith,LinkBinding.Extracted.policies fresh _ ne]
+
+theorem policies_update (p : Inputs) (k : Nat) (ds : List Defn)
+    (d : Defn) (plain : d.binding ≠ 10) :
+    lldUpdate p (after p k ds) d = update p (after p k ds) d :=
+  plain_update p _ d (clean p k ds) plain
 
 theorem policies_replay (p : Inputs) (k : Nat) (before ds : List Defn)
     (fit : ∀ d ∈ Selector.rows (before ++ ds) k, Selector.Fits d)

@@ -93,9 +93,10 @@ theorem control_image {objects relax gp arch initial rs out b r}
       layout out = layout placed ∧ ControlResult out b (moveFixup k edits r) := by
   obtain ⟨_,_,next⟩ := bind_read picked
   obtain ⟨_,_,next⟩ := bind_read next
+  obtain ⟨_,_,next⟩ := bind_read next
   obtain ⟨_,_,chosen⟩ := bind_read next
   cases chosen
-  obtain ⟨k,result,plan,done⟩ := GotRelax.selected linked
+  obtain ⟨k,result,plan,done⟩ := GotRelax.selected (GotRelax.preserves _ _ _) linked
   have mem : r ∈ result := by
     rcases plan with ⟨_,rfl⟩ | ⟨_,_,direct⟩
     · exact row

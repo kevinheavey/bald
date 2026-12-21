@@ -1,12 +1,16 @@
+import LinkReferenceRelaxSearch
 import LinkReferenceRiscVRelax
 
-/-! Recover shortening opportunities exposed by a later widening.
-Try one site at a time in input address order. Every trial reflows
-alignment, widens any invalid choices and checks all the final fields.
-Require a strict improvement in optional savings and no loss after
-alignment, so mutually dependent range boundaries cannot oscillate. -/
+/-! Exact RV64 instruction selection. Search the product of all eligible
+widths, including the original instructions. Recompute mandatory alignment
+for each layout. A bound using the shortest remaining instructions lets
+a successful all-short plan rule out the entire rest of the tree. -/
 namespace LinkReference.RiscV
-open Arch LinkObjects LinkPlan
+open Arch LinkObjects LinkPlan RelaxSearch
+
+/-- Total bytes in live input contributions, including reserved GOT
+storage. Segment and inter-section gaps are a separate layout policy. -/
+def footprint (j : Job) := (j.parts.map Part.size).sum
 
 structure Solution where
   choices : List Edit
@@ -15,73 +19,45 @@ structure Solution where
 
 abbrev Solve := List Edit → ResultOf Solution
 
-def Edit.alternatives (e : Edit) : List Edit :=
-  if e.kept == 2 && e.site.width == 8 then [e,{e with kept := 4}]
-  else if e.kept == 0 && compressible e.site then [e,{e with kept := 2, lows := []}]
-  else [e]
+def Edit.alternatives (e : Edit) : List (Option Edit) :=
+  if e.kept == 2 && e.site.width == 8 then [some e,some {e with kept := 4},none]
+  else if e.kept == 0 && compressible e.site && e.site.width > 2 then
+    [some e,some {e with kept := 2, lows := []},none]
+  else [some e,none]
 
-def alternatives (available : List Edit) :=
-  let order := fun (a b : Edit) => a.site.owner < b.site.owner ||
-    (a.site.owner == b.site.owner && a.site.offset ≤ b.site.offset)
-  (available.mergeSort order).flatMap Edit.alternatives
+/-- The final list is accumulated in address order regardless of RELA order. -/
+def ordered (available : List Edit) :=
+  available.mergeSort fun a b => a.site.owner > b.site.owner ||
+    (a.site.owner == b.site.owner && a.site.offset ≥ b.site.offset)
 
-def substitute (choices : List Edit) (e : Edit) :=
-  e :: choices.filter fun f => e.site.owner != f.site.owner || e.site.offset != f.site.offset
+def separate (a b : Fixup) :=
+  a.owner ≠ b.owner ∨ a.offset + a.width ≤ b.offset
 
-/-- An edit can become possible after changing another site. Try both
-the shortest form and an intermediate form when the ISA permits it. -/
-def trial (solve : Solve) (budget : Nat) (current : Solution) (e : Edit) : Option Solution := do
-  let choices := substitute current.choices e
-  guard (0 < e.saving && saving current.choices < saving choices)
-  let other ← (solve choices).toOption
-  guard (saving current.choices < saving other.choices && saving other.choices ≤ budget &&
-    saving current.edits ≤ saving other.edits)
-  return other
+instance (a b : Fixup) : Decidable (separate a b) := by unfold separate; infer_instance
 
-def improvement (solve : Solve) (available : List Edit) (current : Solution) : Option Solution :=
-  if saving current.choices ≥ saving available then none
-  else (alternatives available).findSome? (trial solve (saving available) current)
+def forecast (rows : List Fixup) (es : List Edit) :=
+  rows.foldl (fun acc r => padEdit acc r :: acc) es
 
-theorem improves {solve available current next}
-    (ok : improvement solve available current = some next) :
-    saving current.choices < saving next.choices ∧ saving next.choices ≤ saving available ∧
-    saving current.edits ≤ saving next.edits ∧ ∃ e ∈ alternatives available, 0 < e.saving ∧
-      solve (substitute current.choices e) = .ok next := by
-  unfold improvement at ok
-  split at ok
-  · cases ok
-  obtain ⟨e,mem,step⟩ := List.exists_of_findSome?_eq_some ok
-  simp [trial,guard] at step
-  split at step <;> try contradiction
-  rename_i good
-  cases h : solve (substitute current.choices e) with
-  | error => simp [h,Except.toOption] at step
-  | ok result =>
-    simp [h,Except.toOption] at step
-    split at step <;> try contradiction
-    rename_i better
-    cases step
-    exact ⟨better.1.1,better.1.2,better.2,e,mem,good.1,h⟩
+def Solution.score (s : Solution) : Score := (saving s.edits, saving s.choices)
 
-def optimize (solve : Solve) (available : List Edit) (current : Solution) : Solution :=
-  match _h : improvement solve available current with
-  | none => current
-  | some next => optimize solve available next
-termination_by saving available - saving current.choices
-decreasing_by
-  obtain ⟨larger,bound,_⟩ := improves _h
-  omega
+def widths (solve : Solve) (rows : List Fixup) : Problem Edit Solution :=
+  let disjoint := decide (rows.Pairwise separate)
+  {options := Edit.alternatives
+   run := fun es => (solve es).toOption
+   score := Solution.score
+   limit := fun remaining acc =>
+     if disjoint then
+       let es := remaining ++ acc
+       some (saving (forecast rows es), saving es)
+     else none}
 
-/-- An unhinted branch or data relocation can invalidate an optimistic
-layout. In that case try the unshortened input before reporting failure.
-Mandatory alignment is still required in every plan. -/
-def optimizeFrom (solve : Solve) (available : List Edit) : ResultOf Solution :=
-  match solve available with
-  | .ok best => .ok (optimize solve available best)
-  | .error reason =>
-    if available.isEmpty then .error reason
-    else match solve [] with
-      | .ok original => .ok (optimize solve available original)
-      | .error _ => .error reason
+/-- If no layout works, report the encoder's diagnostic for the original
+instruction widths. This also covers an empty set of optional edits. -/
+def optimizeFrom (solve : Solve) (rs : List Fixup) (available : List Edit) : ResultOf Solution :=
+  match (widths solve (padRows rs)).maximize (ordered available) with
+  | some s => .ok s
+  | none => .error (match solve [] with
+    | .error reason => reason
+    | .ok _ => "no feasible RISC-V layout")
 
 end LinkReference.RiscV

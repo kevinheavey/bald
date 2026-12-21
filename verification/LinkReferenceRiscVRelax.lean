@@ -91,40 +91,52 @@ private def propose (j : Job) (rs : List Fixup) (gp : Bool) (r : Fixup) : Option
     | _ => none
   return {site := r, kept := size}
 
+/-- In the automatic executable layout a live input starts at or
+above 0x400000 and ends below 2^47. With no addend and no gp it
+cannot use x0 addressing or the signed six-bit C.LUI high part.
+External images can have a different base and still need auditing. -/
+def ordinaryAddress (j : Job) (r : Fixup) : Bool :=
+  j.options.script.isNone && !j.options.declaredFileHdr && r.addend == 0 &&
+    (lookup j.source.input gpKey).isNone &&
+    (r.winner j).any fun d => !j.absoluteIds.contains d.sectionId &&
+      j.parts.any fun p => p.block.id == d.sectionId && d.value ≤ p.size
+
+def fixedWidth (r : Fixup) : Bool :=
+  r.code != 43 && (!r.relax || r.code == 20 || (r.code == 24 && r.original % 128 == 3))
+
+def opportunity (j : Job) (rs : List Fixup) (gp : Bool) (r : Fixup) : Option Edit :=
+  (propose j rs gp r).filter fun e => 0 < e.saving
+
 /-- Only shortening edits enter the optional worklist. -/
 def candidate (j : Job) (rs : List Fixup) (gp : Bool) (r : Fixup) : Option Edit :=
-  (propose j rs gp r).filter fun e => 0 < e.saving
+  if fixedWidth r || ((r.code == 23 || r.code == 26) && ordinaryAddress j r) then none
+  else opportunity j rs gp r
 
 def needed (address align : Nat) := (align - address % align) % align
 
-inductive Padding where
-  | ready (edits : List Edit)
-  | blocked (site : Fixup) (reason : String)
+def padRows (rs : List Fixup) :=
+  (rs.filter (·.code == 43)).mergeSort fun a b => a.offset ≤ b.offset
+
+def padEdit (es : List Edit) (r : Fixup) : Edit :=
+  {site := r, kept := needed (shift es r.owner r.offset) (boundary r.width)}
 
 /-- Process padding in offset order. Each contribution begins at a
 multiple of its largest requested alignment, so earlier padding and
 instruction sizes in that contribution determine this reservation. -/
-def scanPadding (j : Job) (rs : List Fixup) (choices : List Edit) : ResultOf Padding := do
-  let rows := (rs.filter (·.code == 43)).mergeSort fun a b => a.offset ≤ b.offset
-  let mut edits := choices
-  for r in rows do
-    let k := boundary r.width
+def applyPads (j : Job) (rs : List Fixup) : List Fixup → List Edit → ResultOf (List Edit)
+  | [], es => pure es
+  | r :: rows, es => do
     let some p := j.parts.find? (·.block.id == r.owner) | throw "missing ALIGN section"
-    need (r.operand.isNone && partPermissions p == 5 && max 1 p.alignment % k == 0)
+    need (r.operand.isNone && partPermissions p == 5 && max 1 p.alignment % boundary r.width == 0)
       "invalid ALIGN section or symbol"
-    let off := shift edits r.owner r.offset
-    let keep := needed off k
+    let e := padEdit es r
     let unit := if r.flags % 2 == 1 then 2 else 4
-    if keep > r.width || keep % unit != 0 then return .blocked r "insufficient ALIGN padding"
-    if keep != r.width && pinned j rs r then return .blocked r "label inside ALIGN padding"
-    edits := {site := r, kept := keep} :: edits
-  return .ready edits
+    need (e.kept ≤ r.width && e.kept % unit == 0) "insufficient ALIGN padding"
+    need (e.kept == r.width || !pinned j rs r) "label inside ALIGN padding"
+    applyPads j rs rows (e :: es)
 
-/-- An audit must keep the widths it observed in the candidate. -/
-def padding (j : Job) (rs : List Fixup) (choices : List Edit) : ResultOf (List Edit) := do
-  match ← scanPadding j rs choices with
-  | .ready edits => return edits
-  | .blocked _ reason => throw reason
+def padding (j : Job) (rs : List Fixup) (choices : List Edit) : ResultOf (List Edit) :=
+  applyPads j rs (padRows rs) choices
 
 def nops (r : Fixup) (pc : Nat) : ResultOf (List Site) := do
   need ((pc + r.width) % boundary r.addend.toNat == 0) "misplaced ALIGN padding"
@@ -132,14 +144,20 @@ def nops (r : Fixup) (pc : Nat) : ResultOf (List Site) := do
   if r.width % 4 == 0 then return words
   return words ++ half r.owner (r.offset+r.width-2) 1
 
-def moveTerm (j : Job) (edits : List Edit) (t : Term) : Term := Id.run do
+def remapTerm (j : Job) (move : Nat → Nat → Nat) (t : Term) : Term := Id.run do
   -- GOT32_PCREL addends are offsets from a slot, never from input code.
   if t.code == 41 then return t
   let some d := t.winner j | return t
   let x := (d.value : Int) + t.addend
   if d.kind != 3 || x < 0 then return t
-  let move := shift edits d.sectionId
+  let move := move d.sectionId
   return {t with addend := (move x.toNat : Int) - move d.value}
+
+def moveTerm (j : Job) (edits : List Edit) := remapTerm j (shift edits)
+
+/-- Private branch rows to a guarded island in the same contribution.
+Like the site, the destination is expressed in input coordinates. -/
+def localBase := 0x20000
 
 def moveFixup (j : Job) (edits : List Edit) (r : Fixup) : Fixup :=
   let choice := edits.find? fun e => e.site.owner == r.owner && e.site.offset == r.offset
@@ -150,10 +168,12 @@ def moveFixup (j : Job) (edits : List Edit) (r : Fixup) : Fixup :=
     (moveTerm j edits ⟨e.site.code,e.site.operand,e.site.addend⟩, e.useGP)
   {r with
     relativeTo, offset := shift edits r.owner r.offset, width := (choice.map Edit.kept).getD r.width,
-    addend := term.addend, more := r.more.map (moveTerm j edits), relax := choice.isSome}
+    addend := if r.code ≥ localBase then ↑(shift edits r.owner r.addend.toNat) else term.addend,
+    more := r.more.map (moveTerm j edits), relax := choice.isSome}
 
-def resize (edits : List Edit) (j : Job) : ResultOf Job := do
-  let move := shift edits
+/-- Growth and relaxation use the same coordinate map for sections,
+symbol extents, file bytes and compacted frame references. -/
+def remap (move : Nat → Nat → Nat) (j : Job) : ResultOf Job := do
   let size := fun id v n => move id (v+n) - move id v
   let update := fun (o : Object) =>
     {o with defs := o.defs.map fun d =>
@@ -166,12 +186,14 @@ def resize (edits : List Edit) (j : Job) : ResultOf Job := do
       -- The compacted .eh_frame carries PC fields even after code GC.
       -- A section-symbol addend must follow edits before the function.
       if isUnwind p.name && s.key.isSome then
-        let term := moveTerm j edits ⟨57,s.key.map (fun k => ⟨k,false⟩),s.addend⟩
+        let term := remapTerm j move ⟨57,s.key.map (fun k => ⟨k,false⟩),s.addend⟩
         {s with offset := off, addend := term.addend}
       else {s with offset := off}
     let labels := p.labels.map fun s => {s with value := move id s.value, size := size id s.value s.size}
     {p with size := move id p.size, labels, block.object := update p.block.object, block.sites := sites}
   selectParts j.source.gc j.options .reference input parts j.absolute
+
+def resize (edits : List Edit) (j : Job) := remap (shift edits) j
 
 /-- Keep an unchanged edit intact. Once the high instruction reappears,
 its low users no longer need to be rebased. A full-width instruction
@@ -180,21 +202,6 @@ def Edit.widenTo (e : Edit) (n : Nat) : Option Edit :=
   if e.kept == n then some e
   else if e.kept < n && n < e.site.width then some {e with kept := n, lows := []}
   else none
-
-/-- A four-byte NOP reservation can be too small after a two-byte
-shortening. Restore the latest earlier edit with a halfword change
-in this contribution first. A C.J tail call can still use JAL. -/
-def recoveryOffset (site : Fixup) (choices : List Edit) : Option Nat :=
-  let earlier := choices.filter (before site.owner site.offset)
-  let odd := earlier.filter (fun e => e.saving % 4 != 0)
-  let group := if odd.isEmpty then earlier else odd
-  (group.map (·.site.offset)).max?
-
-def recoverPadding (site : Fixup) (choices : List Edit) : List Edit :=
-  let atOff := recoveryOffset site choices
-  choices.filterMap fun e =>
-    if e.site.owner != site.owner || some e.site.offset != atOff then some e
-    else if e.kept < 4 then e.widenTo 4 else none
 
 /-- Widths can only increase. A tail call can widen twice, from C.J
 to JAL and finally back to its original AUIPC/JALR pair. -/

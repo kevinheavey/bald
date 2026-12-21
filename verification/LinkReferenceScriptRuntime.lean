@@ -99,7 +99,7 @@ def tablesAt (j : Job) (os : List OutputSection) (off last : Nat) : OutputTables
   let locals := syms.filter fun s => s.info < 16
   let globals := (syms.filter fun s => s.info ≥ 16).eraseDups
   ⟨os.map (fun s => {row s with link := linkIndex os 0 s}) ++ propertySections j.propertyBytes off,
-    ⟨[],0,0,0,0,0⟩ :: (locals ++ globals),locals.length+1,last⟩
+    ⟨[],0,0,0,0,0⟩ :: (locals ++ globals),locals.length+1,last,[]⟩
 
 def tables (j : Job) (p : Plan j.parts) := tablesAt j (outputs j p) (size j p) (fileEnd j p)
 

@@ -6,7 +6,8 @@
 """Run bald's and ld64.lld's links of generated programs and compare what
 they do.
 
-Each seed generates a multi-TU C program (or, with --cpp, C++) that prints
+Each seed generates a multi-TU C program (C++ with --cpp; with --eh, C++
+that throws and catches) that prints
 what it computes, optionally with self-checking assembly units. It is
 compiled for arm64 or x86_64 macOS and linked by bald and by the pinned
 ld64.lld in several variants: default, -dead_strip, -no_fixup_chains, ICF,
@@ -18,7 +19,7 @@ variant must match the default link. Mach-O only needs clang's Apple
 targets: libSystem is a stub written into the work directory.
 
     uv run --script scripts/difftest-macho-runtime.py [--start N] [--count N]
-        [--jobs N] [--bald PATH] [--cpp] [--work DIR]
+        [--jobs N] [--bald PATH] [--cpp | --eh] [--work DIR]
 
 Results go to WORK/results.jsonl, one line per seed; a seed with a
 difference keeps its work directory. Where ld64.lld refuses a link, bald's
@@ -41,6 +42,7 @@ import macho_dyld_emulator  # noqa: E402
 import macho_runtime_asm  # noqa: E402
 import macho_runtime_c  # noqa: E402
 import macho_runtime_cpp  # noqa: E402
+import macho_runtime_eh  # noqa: E402
 from reference_lld import reference_lld  # noqa: E402
 
 os.environ["BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL"] = "0"
@@ -58,7 +60,8 @@ exports:
                _bzero, ___bzero, _strlen, _strcmp, _strcpy, _abs, _exit, _abort, _atexit, _write,
                ___chkstk_darwin, _dlopen, _dlsym, ___stack_chk_fail, ___stack_chk_guard, _ext_data_arr,
                ___cxa_atexit, __tlv_bootstrap, dyld_stub_binder, ___gxx_personality_v0, __Unwind_Resume,
-               ___cxa_begin_catch, ___cxa_end_catch, ___cxa_allocate_exception, ___cxa_throw, __ZTIi,
+               ___cxa_begin_catch, ___cxa_end_catch, ___cxa_allocate_exception, ___cxa_free_exception, ___cxa_throw, ___cxa_rethrow,
+               __ZSt9terminatev, __ZTIi, __ZTIPKc,
                _objc_msgSend, __objc_empty_cache, _OBJC_METACLASS_$_NSObject, __ZdlPv, __Znwm,
                __ZTVN10__cxxabiv117__class_type_infoE, __ZTVN10__cxxabiv120__si_class_type_infoE ]
     weak-symbols: [ ___cxa_pure_virtual ]
@@ -108,7 +111,7 @@ def without_zabs(result):
     return dict(result, out='\n'.join(x for x in result['out'].split('\n') if not x.startswith('zabs')))
 
 
-def one(seed, work, linkers, cpp):
+def one(seed, work, linkers, cpp, eh):
     r = random.Random(seed * 7919 + 1)
     bald, lld, sdk = [linkers.bald, '--no-fork'], [linkers.lld], linkers.sdk
     arch = r.choice(['arm64', 'x86_64'])
@@ -120,7 +123,7 @@ def one(seed, work, linkers, cpp):
     g = macho_runtime_c.Gen(seed, {'fcommon': fcommon})
     files = g.gen()
     if cpp:
-        files = macho_runtime_cpp.gen(seed)
+        files = (macho_runtime_eh if eh else macho_runtime_cpp).gen(seed)
     extra_order = []
     if not cpp:
         if r.random() < 0.8:
@@ -145,8 +148,10 @@ def one(seed, work, linkers, cpp):
         if r.random() < chance:
             cflags.append(flag)
     if cpp:
-        cflags += ['-std=c++17', '-fno-exceptions', '-fno-threadsafe-statics']
-        if r.random() < 0.5:
+        cflags += ['-std=c++17', '-fno-threadsafe-statics'] + ([] if eh else ['-fno-exceptions'])
+        if eh and '-fno-unwind-tables' in cflags:
+            cflags.remove('-fno-unwind-tables')
+        if not eh and r.random() < 0.5:
             cflags.append('-fno-rtti')
     objs = []
     main_obj = None
@@ -181,7 +186,9 @@ def one(seed, work, linkers, cpp):
                 with open(os.path.join(wd, 'order.txt'), 'w') as f:
                     f.write('_main\n')
             for option in r.sample(OPTION_POOL, r.randint(1, 4)):
-                extra += option
+                # It drops the table exceptions unwind through.
+                if not (eh and option == ['-no_compact_unwind']):
+                    extra += option
             if r.random() < 0.3:
                 plat = old_platform
         elif vname == 'icfsafe':
@@ -271,12 +278,13 @@ def one(seed, work, linkers, cpp):
             l = b
         # Where only ld64.lld refuses (a -no_pie GOT load beyond 4 GiB, say),
         # the comparison with the default link below still checks bald.
-        lld_refused = l and 'link_error' in l
+        # ld64.lld can also write two unwind entries for one address.
+        lld_refused = l and ('link_error' in l or l.get('error', '').startswith('unwind:'))
         if b != l and not lld_refused and not vname.startswith('ropt'):
             diffs.append(dict(variant=vname, extra=extra, plat=plat, bald=b, lld=l))
     # Every variant that keeps one image must behave like the default link.
     base = results['def'][0].get('lld')
-    if not base or 'out' not in base:
+    if not base or 'out' not in base or base.get('error', '').startswith('unwind:'):
         base = results['def'][0].get('bald')
     base = without_zabs(base)
     for vname, (res, extra) in results.items():
@@ -315,6 +323,7 @@ def main():
     parser.add_argument('--jobs', type=int, default=min(4, os.cpu_count() or 1))
     parser.add_argument('--bald', default=os.path.join(ROOT, 'target', 'release', 'bald'))
     parser.add_argument('--cpp', action='store_true', help='generate C++ programs instead of C')
+    parser.add_argument('--eh', action='store_true', help='generate C++ programs that throw exceptions')
     parser.add_argument('--work', help='work directory (default: a new temporary one)')
     args = parser.parse_args()
     if not os.path.exists(args.bald):
@@ -331,7 +340,7 @@ def main():
         with open(os.path.join(sdk, 'usr', 'lib', name), 'w') as f:
             f.write(LIBSYSTEM)
     linkers = Linkers(os.path.abspath(args.bald), reference_lld('ld64.lld'), sdk)
-    jobs = [(seed, work, linkers, args.cpp) for seed in range(args.start, args.start + args.count)]
+    jobs = [(seed, work, linkers, args.cpp or args.eh, args.eh) for seed in range(args.start, args.start + args.count)]
     counts = {}
     with open(os.path.join(work, 'results.jsonl'), 'a') as log, ProcessPoolExecutor(args.jobs) as pool:
         for status in pool.map(safe, jobs):

@@ -6,7 +6,9 @@ use bald_test_support_macho::image::{
     DylibCommand, LC_LOAD_DYLIB, LC_LOAD_WEAK_DYLIB, dylib_commands, load_commands, macho_sections, section,
     section_size, segments, symbol_table,
 };
-use bald_test_support_macho::macho::{ARM64, Md, Sdk, assert_success, can_execute_macho, exit_code, nm, run};
+use bald_test_support_macho::macho::{
+    ARM64, Md, Sdk, assert_success, can_execute_macho, exit_code, ld64, llvm_tool, nm, objdump, run, sym_addr,
+};
 use std::collections::HashMap;
 use std::{
     path::{Path, PathBuf},
@@ -137,6 +139,70 @@ fn forwarded_debug_maps_drop_dead_functions_whole() {
     for (index, stab) in stabs.iter().enumerate() {
         if *stab == (0x24, String::new()) {
             assert_eq!(stabs[index - 1], (0x24, "_main".to_owned()), "{stabs:?}");
+        }
+    }
+}
+
+/// `ld64 -r` relocates an FDE's CIE pointer as it does the other pointers:
+/// an extern pair whose field holds only an addend. Read as the distance it
+/// is not, pruning left the dead function's FDE in, describing address 0,
+/// with its exception table.
+#[test]
+fn dead_strip_reads_relocated_cie_pointers() {
+    let Some(t) = Md::with_tools() else { return };
+    let text = ".section __TEXT,__text,regular,pure_instructions\n";
+    for (arch, ret, call, got) in [
+        ("arm64", "ret", "bl _live", ".byte 30, 7, 0x9b\nLp: .long _personality@GOT-Lp\n"),
+        ("x86_64", "retq", "callq _live", ".byte 16, 7, 0x9b\n.long _personality@GOTPCREL+4\n"),
+    ] {
+        let function = |name: &str| format!(".globl {name}\n.p2align 2\n{name}: {ret}\n");
+        let fde = |name: &str| {
+            format!(
+                ".p2align 2\nfde{name}: .long 28\n.long fde{name} - _cie + 4\nLpc{name}: .quad {name} - Lpc{name}\n\
+                 .quad 1\n.byte 4\nLlsda{name}: .long lsda{name} - Llsda{name}\n.space 3\n"
+            )
+        };
+        let source = format!(
+            "{text}{}{}{}.globl _main\n.p2align 2\n_main: {call}\n{ret}\n\
+             .section __TEXT,__gcc_except_tab\n.p2align 2\nlsda_dead: .long 0x55667788\nlsda_live: .long 0x11223344\n\
+             .section __TEXT,__eh_frame,coalesced,no_toc+strip_static_syms+live_support\n.p2align 3\n\
+             _cie: .long 28\n.long 0\n.byte 1\n.asciz \"zPLR\"\n.byte 1, 0x78\n{got}.byte 0x1b, 0x10\n\
+             .space 7\n{}{}.subsections_via_symbols\n",
+            function("_personality"),
+            function("_dead"),
+            function("_live"),
+            fde("_dead"),
+            fde("_live"),
+        );
+        let target = format!("{arch}-apple-macos12");
+        let object = t.compile(&["clang", "-target", &target], &format!("{arch}.s"), &source, &[]);
+        // The premise: a pair at each FDE's CIE pointer, 4 bytes in.
+        let relocations = objdump(&["--macho", "-r"], &object);
+        for field in ["00000024", "00000044"] {
+            assert_eq!(relocations.lines().filter(|l| l.starts_with(field)).count(), 2, "{relocations}");
+        }
+        let options = ["-arch", arch, "-platform_version", "macos", "12.0", "12.0", "-dylib", "-dead_strip"];
+        let options = [&options[..], &["-exported_symbol", "_main"]].concat();
+        let bald = t.link_to_ok(&format!("{arch}.dylib"), &[&object], &options);
+        let lld = t.path(&format!("{arch}.lld.dylib"));
+        Command::new(ld64()).args(&options).arg(&object).arg("-o").arg(&lld).checked_as("ld64.lld");
+        for image in [&bald, &lld] {
+            let bytes = std::fs::read(image).unwrap();
+            let tables = section(&bytes, "__gcc_except_tab").expect("no exception table");
+            assert_eq!(tables.size, 4, "{}", image.display());
+            let at = tables.file_offset as usize;
+            assert_eq!(Le::get_at::<u32>(&bytes, at), 0x1122_3344, "{}", image.display());
+            let dump = llvm_tool("llvm-dwarfdump").arg("--eh-frame").arg(image).output().unwrap();
+            let dump = String::from_utf8_lossy(&dump.stdout);
+            let frames: Vec<&str> = dump.lines().filter(|l| l.contains("FDE")).collect();
+            let live = format!("pc={:08x}...", sym_addr(image, "_live"));
+            assert!(frames.len() == 1 && frames[0].contains(&live), "{}: {dump}", image.display());
+            let table = format!("LSDA Address: {:016x}", tables.address);
+            assert!(dump.contains(&table), "{}: {dump}", image.display());
+            // Pruning moved the frames from under their labels, so neither
+            // linker lists those.
+            let symbols = nm(image);
+            assert!(!symbols.contains("fde_") && !symbols.contains("_cie"), "{}: {symbols}", image.display());
         }
     }
 }

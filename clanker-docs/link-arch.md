@@ -78,12 +78,13 @@ publication requires the named audit.
 
 GNU strip can leave an empty RV64 load at the first page boundary
 after the end of the file when removing the section headers. The static
-[audit proof](../verification/LinkReferenceArchLoad.lean) shows that a
-load past the file must have both sizes zero and start at that boundary.
-Removing such a header preserves every file translation and loaded byte.
-The [tests](../verification/link_arch_empty.py) exercise both machines,
-including rejection of nonempty loads, BSS with an out-of-bounds file offset,
-wrong offsets, permissions and virtual addresses.
+[audit proof](../verification/LinkReferenceArchLoad.lean) shows that
+without an [over-aligned BSS input](link-reference.md#packed-layout)
+in that load, both sizes must be zero and the offset must equal that
+boundary. Removing such a header preserves every file translation and
+loaded byte. The [tests](../verification/link_arch_empty.py) exercise
+both machines, including rejection of missing file bytes, unclaimed
+BSS, wrong offsets, permissions and virtual addresses.
 
 The [audit](../verification/LinkReferenceArchAudit.lean) only tries
 shortened RISC-V instructions at eligible input sites. It accepts a
@@ -380,7 +381,27 @@ The [proofs](../verification/LinkReferenceRiscVAttributeProofs.lean)
 relate that choice to every selected file. The
 [tests](../verification/link_arch_attributes.py) also check archive
 extraction, optional and mandatory tags and malformed extents.
-The output omits the non-allocated attributes section.
+The [ISA parser](../verification/LinkReferenceRiscVExtensions.lean)
+requires an explicitly versioned RV64I base. It handles compact
+single-letter sequences and underscores, including extension names
+containing digits. The [merge](../verification/LinkReferenceRiscVMetadata.lean)
+takes the highest major/minor pair for each name and writes standard
+single letters, Z groups, supervisor extensions and vendor extensions
+in canonical order. It preserves explicit ABI tags, takes the union of
+unaligned access requirements and retains the newest recognized
+privileged specification. Unknown optional tags do not propagate.
+
+The writer places `.riscv.attributes` outside all LOADs, between file
+data and the aligned symbol table. Automatic layouts include a
+read-only PT_RISCV_ATTRIBUTES header. Explicit PHDRS retain the
+declared header count. The [proofs](../verification/LinkReferenceRiscVMetadataProofs.lean)
+connect selected objects to the decoded union and read the section,
+program header and bytes back from the executable. A named audit
+checks the required extensions and ABI values, allowing extra implied
+extensions and either common segment memory size. A stripped audit
+does not depend on the section directory. The
+[tests](../verification/link_arch_metadata.py) include mixed compiler
+ISAs, reordered records, archive extraction and metadata corruption.
 
 [Local ISA selection](../verification/LinkReferenceRiscVIsa.lean)
 uses the latest local `$xrv64…` mapping at the original offset. A
@@ -416,8 +437,11 @@ to the load. A relative address can use AUIPC/ADDI. A signed 12-bit
 absolute address or an unresolved weak reference can use ADDI from
 x0, or C.LI for a signed six-bit value when compression is permitted.
 A remaining indirect user or GOT32_PCREL word keeps its slot.
-If the direct plan fails, the linker retries with distant symbols
-left indirect, then with the original pairs.
+The linker considers each eligible pair independently. Each choice
+of direct loads gets its own table and its own instruction search.
+At equal total size, it prefers more direct loads. When both forms
+of every load have fixed width, the [size bound](../verification/LinkReferenceRiscVLoadBound.lean)
+rules out subsets that cannot improve on the current result.
 
 The [proofs](../verification/LinkReferenceRiscVGotProofs.lean)
 check pair eligibility, solver selection and the original calls
@@ -441,25 +465,35 @@ immediate fits and the destination is neither x0 nor sp. Each pass
 recomputes ALIGN padding in input offset order, section sizes, symbol
 values and sizes, section-relative addends, literal and relocation
 offsets and final placement from original coordinates. Labels or address
-references into an instruction prevent its deletion. The pass widens
-out-of-range instructions and rechecks the rest. The
-[progress proof](../verification/LinkReferenceRiscVProgress.lean)
-shows that changing any choice strictly decreases the total bytes
-removed by optional edits. At a successful link, another widening
-pass at the final addresses leaves every choice unchanged.
+references into an instruction prevent its deletion.
 
-A [second pass](../verification/LinkReferenceRiscVOptimize.lean)
-retries shorter encodings in input address order. This can recover
-a C.J or JAL that came into range when an earlier tail call widened.
-If the optimistic placement breaks a fixed branch or another field,
-the pass can start from the original widths with ALIGN applied.
-Every trial reruns range correction, alignment and relocation checks.
-It must increase the number of instruction bytes removed and cannot
-increase total contribution size after ALIGN. The proof shows that no
-single eligible substitution followed by these checks can improve the
-final result under those rules. It makes no claim of a global minimum.
-The [boundary tests](../verification/link_arch_optimize.py) also run
-with the input RELA groups in reverse order.
+The [instruction search](../verification/LinkReferenceRiscVOptimize.lean)
+considers every combination of eligible widths, including unmodified
+instructions and intermediate forms such as a four-byte JAL for a
+tail call. Each trial must encode every field and reach a
+[fixed point](../verification/LinkReferenceRiscVProgress.lean) at
+the resulting addresses. Neither the original widths nor the
+shortest widths need to give a valid link. At equal size, within one
+choice of GOT loads, it prefers removing more instruction bytes.
+
+The [optimality proof](../verification/LinkReferenceRiscVSelection.lean)
+compares the result with every feasible combination of load and width
+choices for the same input plan. The measure is the sum of the sizes
+of live contributions, including ALIGN padding and the rebuilt GOT.
+Section order, gaps between contributions, ELF tables and the search
+for script symbol values are outside this measure.
+
+The [search](../verification/LinkReferenceRelaxSearch.lean) keeps the
+best complete layout and skips branches that cannot beat it. The
+[alignment proof](../verification/LinkReferenceRiscVBound.lean)
+shows that using the shortest remaining instructions gives an upper
+bound on savings even when rounding requires more NOPs. The automatic
+layout starts at 0x400000, so a live section address without an addend
+cannot use x0 or C.LUI. Scripts and possible gp bases still require
+range checks. The worst case remains exponential. The
+[tests](../verification/link_arch_global.py) compare the results with
+independent enumeration, including simultaneous edits, mixed GOT
+references, fixed branches and reversed relocation groups.
 
 [Base relaxation](../verification/LinkReferenceRiscVBase.lean)
 can remove a hinted LUI or AUIPC when all its low users can use x0 and
@@ -535,6 +569,34 @@ The compiler fixture links a freestanding C caller and callee with a
 small assembly entry point on both architectures. An AArch64 script
 also puts writable data before code to exercise a negative ADRP page
 delta and nonzero low offsets.
+
+### Extending fixed RV64 control transfers
+
+Use `--extend-branches` for the producer and both audits. The default
+keeps the input ranges. The [planner](../verification/LinkReferenceRiscVRange.lean)
+first tries the normal link, including any permitted shortening.
+For a distant C.BEQZ or C.BNEZ it can use a full branch. Otherwise a
+conditional test can skip a transfer on the opposite condition. C.J
+can become JAL. Beyond JAL range the transfer uses AUIPC and JALR.
+Beyond that range it skips an aligned pointer, loads the address
+and ends with JALR. A call can use its own link register for the
+address. A jump without a link may introduce t1 only for a function
+entry with zero addend. The linker rejects transfers for which no
+safe form reaches.
+
+The [expansion](../verification/LinkReferenceRiscVExpand.lean)
+moves symbol boundaries, section-relative addends and frame fields
+with the code. It preserves alignment before rerunning relaxation.
+When an unrelocated PC-relative reference could cross the insertion,
+a [guarded island](../verification/LinkReferenceRiscVIsland.lean)
+at a section edge can keep the original instructions together. The
+caller and island offsets follow subsequent width changes. The
+[proofs](../verification/LinkReferenceRiscVRangeProofs.lean)
+cover test inversion, registers, continuation offsets, the guarded
+branch displacement and reading the far sequence from the final ELF.
+The [tests](../verification/link_arch_rv_range.py) exercise both
+directions, both outcomes, mixed relaxation, preserved raw branches,
+returning calls and damage to the instructions and pointer.
 
 ## Compiler frame records
 

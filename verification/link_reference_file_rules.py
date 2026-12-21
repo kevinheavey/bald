@@ -31,13 +31,15 @@ def check_file_rules(ref, linkers, gnu):
     unused = unit("never", "never", 77)
     script = Path("file-rules.ld")
     count = 0
+    case = 0
 
     def compare(source, files, layout, family, mode=()):
-        nonlocal count
+        nonlocal count, case
+        case += 1
         script.write_text(source)
         args = ["--gc-sections", "-T", script, *files]
         for i, linker in enumerate([[ref], *family]):
-            out = Path(f"file-rules-{count}-{i}")
+            out = Path(f"file-rules-{case}-{i}")
             run(*linker, "-o", out, *(mode if not i else ()), *args)
             execute(out, 42)
             table = symbols(out)

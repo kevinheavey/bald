@@ -47,23 +47,34 @@ theorem Placement.aligned {ps p base} (ok : Placement ps p base) :
   obtain ⟨_,_,_,_,_,_,align⟩ := ok
   exact align
 
-/-- A stripped image can retain a vacuous PT_LOAD at the next
-file page boundary. It must be empty in memory too. The usual virtual
-range, alignment, permission and ordering constraints still apply. -/
-def Static (size : Nat) (h : Program) : Prop :=
+/-- After stripping, the least file offset congruent to the VMA can
+exceed the image size. Require a live NOBITS input in this load with
+the same above-page alignment as the program header. -/
+def WideBss (ps : List Part) (l : Layout) (h : Program) : Prop :=
+  page < h.align ∧ h.segment.offset < h.align ∧ 0 < h.segment.memsz ∧
+  ∃ p ∈ ps, p.zeroFill = true ∧ 0 < p.size ∧ p.alignment = h.align ∧
+    Houses p (atId l p.block.id) h
+
+instance (ps l h) : Decidable (WideBss ps l h) := by unfold WideBss; infer_instance
+
+/-- A load beyond EOF has no file bytes. A vacuous load must be at
+the next file page boundary. A live one must explain its offset with
+an over-aligned reservation in the checked placement. -/
+def Static (size : Nat) (h : Program) (ps : List Part) (l : Layout) : Prop :=
   let seg := h.segment
   seg.kind ≠ 2 ∧ seg.kind ≠ 3 ∧
   (seg.kind = 0x6474e551 → h.flags = 6) ∧
   (seg.kind = 1 →
     (seg.offset + seg.filesz ≤ size ∨
-      (seg.memsz = 0 ∧ seg.offset = up size ∧ seg.offset < 2^64)) ∧
+      (seg.filesz = 0 ∧ ((seg.memsz = 0 ∧ seg.offset = up size) ∨ WideBss ps l h) ∧
+        seg.offset < 2^64)) ∧
     seg.filesz ≤ seg.memsz ∧
     seg.vaddr + seg.memsz < 2^47 ∧ seg.offset % page = seg.vaddr % page ∧
     (h.flags = 4 ∨ h.flags = 5 ∨ h.flags = 6) ∧
     h.align &&& (h.align-1) = 0 ∧
     seg.offset % max 1 h.align = seg.vaddr % max 1 h.align)
 
-instance (n : Nat) (h : Program) : Decidable (Static n h) := by
+instance (n : Nat) (h : Program) (ps l) : Decidable (Static n h ps l) := by
   unfold Static
   infer_instance
 
@@ -128,7 +139,7 @@ instance (j : Job) (l : Layout) (b : ByteArray) (machine : Nat) : Decidable (Hea
 
 def Mapping (j : Job) (l : Layout) (b : ByteArray) (machine : Nat := 62) : Prop :=
   Header j l b machine ∧ Positioned j l (Packing.ScriptLayout.tableSize b) ∧
-  (∀ h ∈ loads b, Static b.size h) ∧ (loads b).Pairwise (Follows b) ∧
+  (∀ h ∈ loads b, Static b.size h j.parts l) ∧ (loads b).Pairwise (Follows b) ∧
   ∀ p ∈ j.parts, Placement (loads b) p (atId l p.block.id)
 
 instance (j : Job) (l : Layout) (b : ByteArray) (machine : Nat) : Decidable (Mapping j l b machine) := by
@@ -160,15 +171,24 @@ theorem verifyAt_iff (j : Job) (l : Layout) (b : ByteArray) :
 private theorem after_header (j : Job) : headerBase j + beginAt j ≤ endAt j := (Packing.monotone ..).1
 
 private theorem fits (j : Job) : fileEnd j ≤ (directory j).size := by
-  simp only [Directory.size,directory,OutputTables.shoff,OutputTables.shstr,OutputTables.str,outputTables]
+  have room : fileEnd j ≤ (outputTables j).symoff := Nat.le_trans (Nat.le_add_right ..) (outputTables j).space
+  simp only [Directory.size,directory,OutputTables.shoff,OutputTables.shstr,OutputTables.str]
   omega
 
-private theorem note_programs (j : Job) (size : Nat) :
-    let aux := propertyPrograms j.propertyBytes (noteStart j) ++ sectionNotes j
-    aux.Pairwise NextLoad ∧ ∀ h ∈ aux, h.segment.kind ≠ 1 ∧ Static size h := by
+private theorem note_programs (j : Job) (size : Nat) (l : Layout) :
+    let aux := propertyPrograms j.propertyBytes (noteStart j) ++ sectionNotes j ++
+      attributePrograms j.options.riscvAttributes (fileEnd j)
+    aux.Pairwise NextLoad ∧ ∀ h ∈ aux, h.segment.kind ≠ 1 ∧ Static size h j.parts l := by
   intro aux
-  have valid : ∀ h ∈ aux, h.segment.kind ≠ 1 ∧ Static size h := by
+  have valid : ∀ h ∈ aux, h.segment.kind ≠ 1 ∧ Static size h j.parts l := by
     intro h mem
+    rcases List.mem_append.mp mem with mem | attr
+    case inr =>
+      unfold attributePrograms at attr
+      split at attr
+      · contradiction
+      obtain rfl := List.mem_singleton.mp attr
+      simp [Static]
     rcases List.mem_append.mp mem with prop | ordinary
     · unfold propertyPrograms at prop
       split at prop
@@ -183,7 +203,7 @@ private theorem note_programs (j : Job) (size : Nat) :
   exact ⟨List.pairwise_of_forall_mem_list fun a ha _ _ load => ((valid a ha).1 load).elim,valid⟩
 
 private theorem order (j : Job) : (programs j).Pairwise NextLoad := by
-  have props := note_programs j 0
+  have props := note_programs j 0 []
   rw [programs,List.pairwise_append]
   refine ⟨?_,props.1,fun _ _ h m _ load => (props.2 h m).1 load |>.elim⟩
   rw [List.pairwise_append,List.singleton_append,List.pairwise_cons,List.pairwise_map]
@@ -246,7 +266,7 @@ theorem implements {machine flags : Nat} (ok : Executable j b machine flags) (sc
     have firstPage : 0 % page = headerBase j % page := (headerBase_aligned j).symm
     rw [programs,List.mem_append] at mem
     rcases mem with mem | note
-    case inr => exact ((note_programs _ _).2 d note).2
+    case inr => exact ((note_programs _ _ (layout j)).2 d note).2
     rw [List.mem_append,List.singleton_append,List.mem_cons,List.mem_singleton] at mem
     rcases mem with (rfl | m) | rfl
     · refine ⟨by simp,by simp,by simp,fun _ =>

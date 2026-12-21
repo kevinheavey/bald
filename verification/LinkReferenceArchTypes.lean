@@ -93,6 +93,7 @@ def half (owner offset value : Nat) : List Site :=
 
 structure Backend where
   machine : Nat
+  attributes : List Nat := []
   flags : Nat := 0
   acceptsFlags : Nat → Bool := (· == flags)
   siteFlags : List Relr.Elf.Objects.Symbol → Nat → Nat → Nat := fun _ _ f => f

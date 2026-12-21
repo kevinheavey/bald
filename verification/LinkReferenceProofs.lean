@@ -6,7 +6,7 @@ import LinkReferenceScriptOriginProofs
 import LinkReferenceScriptSource
 import LinkPicDataProofs
 import LinkPicRepair
-import LinkPicPropertyProofs
+import LinkPicTableProofs
 import LinkPicOperandProofs
 import LinkPicOffsetProofs
 import LinkPicBootstrap
@@ -45,8 +45,9 @@ import LinkReferenceArchFrameProofs
 import LinkReferenceArchGotProofs
 import LinkReferenceArchOffsetProofs
 import LinkReferenceArchScriptProofs
-import LinkReferenceRiscVAttributeProofs
+import LinkReferenceRiscVMetadataProofs
 import LinkReferenceRiscVControlProofs
+import LinkReferenceRiscVRangeProofs
 import LinkReferenceIntervals
 import LinkReferenceSequenceProofs
 import LinkReferenceWholeProofs
@@ -83,7 +84,7 @@ open LinkReference
 run_cmd do
   for name in [``Arch.advance_exact, ``Arch.advance_physical, ``Arch.machine_read, ``Arch.word_read,
       ``Arch.Audit.check_iff, ``Arch.Audit.accepted, ``Arch.Audit.loaded, ``Arch.Audit.rebuilt,
-      ``Relr.Mapping.empty_load, ``Arch.empty_tail,
+      ``Relr.Mapping.empty_load, ``Arch.empty_tail, ``Mapping.past_bss,
       ``Arch.loaded, ``Arch.pc32_read, ``Arch.relative_read, ``Arch.slot_relative_read, ``Arch.audited,
       ``Arch.finished, ``Arch.acceptable, ``Arch.checked_image, ``Arch.linked,
       ``Arch.Frame.inventory, ``Arch.Frame.sequential_inventory, ``Arch.Frame.entry_iff, ``Arch.Frame.selected, ``Arch.Frame.extent,
@@ -95,15 +96,24 @@ run_cmd do
       ``Arch.Script.linked, ``Arch.Script.audited,
       ``Arch.Got.keys, ``Arch.Got.location, ``Arch.Got.read,
       ``Arch.byte_read, ``Arch.half_read, ``Arch.installed, ``Arch.materialized, ``Arch.literal64_read,
+      ``RiscV.Extensions.version_order, ``RiscV.Extensions.origin, ``RiscV.Extensions.includes,
+      ``RiscV.Attributes.roundTrip, ``RiscV.Attributes.selected, ``RiscV.Attributes.retained,
+      ``RiscV.Attributes.written, ``RiscV.Attributes.linked,
       ``RiscV.Attributes.agreement, ``RiscV.Attributes.permitted,
       ``RiscV.anchor_exact, ``RiscV.address_read, ``RiscV.address_image,
       ``RiscV.jal_read, ``RiscV.pair_read, ``RiscV.return_pc,
       ``RiscV.no_incoming, ``RiscV.rebased_read, ``RiscV.choice_exact, ``RiscV.relative_read, ``RiscV.relative_image,
       ``RiscV.immediate16_read, ``RiscV.GotRelax.matched, ``RiscV.GotRelax.selected,
+      ``RiscV.GotRelax.preserves, ``RiscV.GotRelax.loads_bounded,
+      ``RiscV.GotRelax.subset, ``RiscV.GotRelax.selects, ``RiscV.GotRelax.global_minimum,
       ``RiscV.GotRelax.retained, ``RiscV.control_read, ``RiscV.control_image,
       ``RiscV.GotRelax.call_image, ``RiscV.Isa.effective,
-      ``RiscV.initial_savings, ``RiscV.widening, ``RiscV.progress, ``RiscV.recovery, ``RiscV.fixed_point,
-      ``RiscV.improves, ``RiscV.optimized, ``RiscV.locally_optimal,
+      ``RiscV.initial_savings, ``RiscV.widening, ``RiscV.progress, ``RiscV.fixed_point,
+      ``RelaxSearch.Problem.optimal, ``RiscV.forecast_bound, ``RiscV.widths_bounded,
+      ``RiscV.exact_search, ``RiscV.complete, ``RiscV.globally_optimal,
+      ``RiscV.Far.aligned, ``RiscV.Far.sequence, ``RiscV.Far.emitted,
+      ``RiscV.Expand.full_test, ``RiscV.Expand.inverse_branch, ``RiscV.Expand.inverse_cb,
+      ``RiscV.Expand.continuation, ``RiscV.Expand.implicit_edge, ``RiscV.Expand.island_delta,
       ``RiscV.weak_target, ``RiscV.resolved_target,
       ``RiscV.needed_exact, ``RiscV.settled, ``RiscV.call_read, ``RiscV.call_image,
       ``RiscV.branch_read, ``RiscV.cj_read, ``RiscV.cb_read, ``RiscV.store_read,
@@ -246,7 +256,7 @@ run_cmd do
       ``common_unique, ``common_wins, ``common_part, ``common_requirement, ``common_storage,
       ``Mapping.extent, ``Placement.load, ``Placement.aligned,
       ``Pic.link_correct, ``Pic.link_fields, ``Pic.write_correct, ``Pic.check_iff, ``Pic.key_iff, ``Pic.slot_iff,
-      ``Pic.property_written, ``Pic.link_property,
+      ``Pic.inspected_inputs, ``Pic.property_written, ``Pic.link_property, ``Pic.link_notes, ``Pic.link_tables,
       ``Pic.Repair.pending_exact, ``Pic.Repair.equivalent, ``Pic.Repair.installed,
       ``Pic.Repair.no_stores, ``Pic.Repair.edits,
       ``Pic.Bootstrap.addresses, ``Pic.Bootstrap.walk_load, ``Pic.Bootstrap.window,

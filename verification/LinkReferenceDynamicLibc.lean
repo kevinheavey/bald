@@ -18,6 +18,7 @@ structure Image where
   tls : List ExecTls.Use
   classes : List Rtti.Entry
   handle : Option Nat
+  labels : List RuntimeLabel
 
 def Image.layout (x : Image) := x.fixups.layout x.job
 
@@ -64,7 +65,7 @@ def prepare (loader : Name) (b : ByteArray) (now : Bool := false)
   need (locations == x.groups.flatMap (Group.bases final.spots) &&
     x.fixups.fields l.spots == x.fixups.fields final.spots && threadPointer l == threadPointer final) "unstable PIE placement"
   let exceptions ← x.exceptions.toList.mapM (Exceptions.place · (addr final.spots ".eh_frame") locations)
-  return ⟨j,fields,base+x.entry,exceptions,x.fixups,std,[],[],none⟩
+  return ⟨j,fields,base+x.entry,exceptions,x.fixups,std,← x.localTls,[],none,x.labels⟩
 
 def Image.physical (x : Image) (b : ByteArray) : LinkLayout.Image :=
   ⟨b.size,x.fields,bytes b⟩

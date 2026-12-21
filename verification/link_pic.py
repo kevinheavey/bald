@@ -12,6 +12,7 @@ from link_reference import named_sections
 from link_reference_layout import loads
 from link_reference_script_symbols import symbol_offset
 from link_reference_tools import assemble, at, execute, require, run, symbols
+from link_pic_strip import check_stripping
 
 
 def section(data, name):
@@ -476,6 +477,7 @@ def static_pie(ref, others):
         name = "pie-relaxed" if relax else "pie"
         opts = ["-static-pie", *args, "--relax" if relax else "--no-relax"]
         data, syms = link(ref, name, opts, 42)
+        check_stripping(name)
         require(struct.unpack_from("<H", data, 16)[0] == 3, "expected ET_DYN")
         ph = run("readelf", "-lW", name)
         require("INTERP" not in ph and "DYNAMIC" in ph, "unexpected program headers")
@@ -503,6 +505,9 @@ def static_pie(ref, others):
         _start: mov $42,%edi; mov $60,%eax; syscall
     """)
     data, syms = link(ref, "simple", ["-static-pie", simple], 42)
+    check_stripping("simple")
+    shadow = assemble("shadow", '.section .hash,"a",@progbits; .long 1')
+    run(ref, "-o", "shadow", "-static-pie", simple, shadow, failure="reserved static PIE section .hash")
     require(not list(named_sections(data, ".relr.dyn")) and
             struct.unpack_from("<Q", data, 24)[0] == syms["_start"][0], "unneeded bootstrap")
     at_bias(data, 0x2000000000)

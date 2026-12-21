@@ -1,4 +1,5 @@
 import LinkReferenceArchInfer
+import LinkReferenceRiscVAttributeAudit
 
 /-! Audit static instruction relocations at a placement recovered from
 the file. The producer's section order and its relaxation choices are
@@ -299,8 +300,12 @@ def check (p : InputPlan) (l : Layout) (b : ByteArray) : ResultOf Job := do
 
 end Audit
 
+def auditAttributes (p : InputPlan) (b : ByteArray) (stripped : Bool) : ResultOf Unit :=
+  if !stripped && p.arch.machine == 243 then RiscV.Attributes.audit p.arch.attributes b else pure ()
+
 def audit (p : InputPlan) (b : ByteArray) (stripped : Bool) : ResultOf (Job × Layout) := do
   let (j,rs,l) ← Infer.locate p b stripped
+  auditAttributes p b stripped
   return (← Audit.check {p with job := j, rows := rs} l b,l)
 
 end LinkReference.Arch

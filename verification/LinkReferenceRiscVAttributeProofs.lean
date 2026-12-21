@@ -39,6 +39,7 @@ theorem permitted {objects relax gp arch}
         ∀ b ∈ objects, ∃ info, read b = .ok info ∧ info.x3 ≤ 1) := by
   obtain ⟨files,parsed,next⟩ := bind_read ok
   obtain ⟨res,valid,next⟩ := bind_read next
+  obtain ⟨_,_,next⟩ := bind_read next
   obtain ⟨_,_,done⟩ := bind_read next
   cases done
   cases res

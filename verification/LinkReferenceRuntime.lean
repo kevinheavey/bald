@@ -38,8 +38,8 @@ theorem Follows.translation {h k : Program} (ok : Follows b h k)
 
 /-- When permissions change, page-rounding the second mapping recovers
 exactly the first mapping's virtual and file page. -/
-theorem Follows.shared_page {h k : Program} (ok : Follows b h k)
-    (valid : Static b.size h) (left : h.segment.kind = 1) (right : k.segment.kind = 1)
+theorem Follows.shared_page {h k : Program} {ps l} (ok : Follows b h k)
+    (valid : Static b.size h ps l) (left : h.segment.kind = 1) (right : k.segment.kind = 1)
     (changeFlags : h.flags ≠ k.flags) (share : k.segment.vaddr < up (h.segment.vaddr+h.segment.memsz)) :
     HeaderPage b h k ∧
       k.segment.vaddr - k.segment.vaddr % page = h.segment.vaddr ∧
@@ -56,8 +56,8 @@ theorem Follows.shared_page {h k : Program} (ok : Follows b h k)
 /-- The entire ELF header and program table fit before text. After
 rounding the executable mapping down to the page boundary each header
 byte still refers to its original file offset, even across a gap. -/
-theorem Follows.header_padding {h k : Program} (ok : Follows b h k)
-    (valid : Static b.size h) (left : h.segment.kind = 1) (right : k.segment.kind = 1)
+theorem Follows.header_padding {h k : Program} {ps l} (ok : Follows b h k)
+    (valid : Static b.size h ps l) (left : h.segment.kind = 1) (right : k.segment.kind = 1)
     (changeFlags : h.flags ≠ k.flags) (share : k.segment.vaddr < up (h.segment.vaddr+h.segment.memsz)) :
     let n := Packing.ScriptLayout.tableSize b
     n ≤ k.segment.offset ∧ k.segment.offset < page ∧
@@ -100,6 +100,26 @@ theorem mapped {machine : Nat} (ok : Mapping j l b machine) : layoutOk (segments
           exact .inr ⟨.inr a,SeparateFiles.swap f⟩
       exact .inl load
   · simp [file]
+
+/-- A nonempty load past EOF can only reserve anonymous memory. Its
+offset is the least residue of the VMA, justified by a specific aligned
+input. The entire virtual range has value zero without a file offset. -/
+theorem Mapping.past_bss {machine : Nat} (ok : Mapping j l b machine) {h : Program}
+    (mem : h ∈ loads b) (load : h.segment.kind = 1)
+    (past : b.size < h.segment.offset + h.segment.filesz) (live : 0 < h.segment.memsz) :
+    h.segment.filesz = 0 ∧ h.segment.offset = h.segment.vaddr % h.align ∧
+    WideBss j.parts l h ∧
+    ∀ a, h.segment.vaddr ≤ a → a < h.segment.vaddr + h.segment.memsz →
+      offsetOf (segments b) a = none ∧ loadedByte (segments b) (bytes b) a = some 0 := by
+  obtain ⟨extent,_,_,_,_,_,congruent⟩ := (ok.2.2.1 h mem).2.2.2 load
+  obtain ⟨empty,forms,_⟩ := extent.resolve_left (Nat.not_le.mpr past)
+  have owner := forms.resolve_left (fun e => Nat.ne_of_gt live e.1)
+  have large := owner.1
+  rw [Nat.max_eq_right (show 1 ≤ h.align by omega),Nat.mod_eq_of_lt owner.2.1] at congruent
+  refine ⟨empty,congruent,owner,?_⟩
+  intro a lo hi
+  exact bss (mapped ok) (List.mem_map_of_mem (f := Program.segment) mem)
+    load (by simpa [empty] using lo) hi _
 
 def memory (b : ByteArray) (address len : Nat) : List (Option Nat) :=
   (List.range len).map fun i => loadedByte (segments b) (bytes b) (address+i)

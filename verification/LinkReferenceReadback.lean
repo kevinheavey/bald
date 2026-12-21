@@ -109,8 +109,9 @@ private theorem bounds (ok : prepare r = .ok j) (image : Executable j b) :
       t.allocated.length+4 < 0xff00 ∧ t.shstr ≤ t.shoff := by
   intro t
   have n : t.allocated.length+4 < 0xff00 := (supported ok).2.1.2.1
-  have top : 64 ≤ t.symoff := Nat.le_trans (by unfold headerEnd noteStart; omega : 64 ≤ headerEnd j)
+  have lower : 64 ≤ t.start := Nat.le_trans (by unfold headerEnd noteStart; omega : 64 ≤ headerEnd j)
     (Nat.le_trans (up_spec _).1 (Packing.monotone ..).2)
+  have top : 64 ≤ t.symoff := Nat.le_trans lower (Nat.le_trans (Nat.le_add_right ..) t.space)
   have a := t.table_space
   have endPos : b.size = t.shoff + (t.allocated.length+4)*64 := image.1.1
   unfold OutputTables.shstr OutputTables.str at *

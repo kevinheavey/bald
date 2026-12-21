@@ -26,7 +26,7 @@ def sectionNames (t : OutputTables) := t.shstrtab.sectionAt (t.allocated.length+
 def decoded (t : OutputTables) : FileInfo :=
   ⟨t.sections,t.allocated.length+1,(t.symbols.map Symbol.decoded).toArray⟩
 
-theorem row {i h} (ok : Present b t.cells) (pos : t.headers[i]? = some h) :
+theorem rowWith {i h hs} (ok : Present b (t.cellsWithHeaders hs)) (pos : hs[i]? = some h) :
     let p := t.shoff + i*64
     readSection b 8 i p = h.sectionAt i ∧ number b (p+16) 8 = h.addr ∧
       number b (p+48) 8 = h.alignment ∧ number b p 4 = nameOffset h.name t.nameList := by
@@ -40,6 +40,12 @@ theorem row {i h} (ok : Present b t.cells) (pos : t.headers[i]? = some h) :
   refine ⟨?_,addr,align,name⟩
   simp only [readSection,kind,flags,start,size,link,info,stride]
   rfl
+
+theorem row {i h} (ok : Present b t.cells) (pos : t.headers[i]? = some h) :
+    let p := t.shoff + i*64
+    readSection b 8 i p = h.sectionAt i ∧ number b (p+16) 8 = h.addr ∧
+      number b (p+48) 8 = h.alignment ∧ number b p 4 = nameOffset h.name t.nameList :=
+  rowWith ok pos
 
 theorem header_count (t : OutputTables) : t.headers.length = t.allocated.length+4 := by
   simp [headers]
@@ -80,12 +86,11 @@ theorem one_table (t : OutputTables) :
     rcases List.mem_cons.mp m with rfl | m
     · simp [nullHeader,SectionHeader.sectionAt]
     obtain ⟨x,_,rfl⟩ := List.mem_map.mp m
-    simp only [SectionHeader.sectionAt,allocatedHeader]
-    split
-    · decide
-    split
-    · decide
-    · simp [LinkArrays.ordinary_or_array]
+    cases tag : x.content with
+    | attributes => simp [SectionHeader.sectionAt,allocatedHeader,tag]
+    | input note =>
+      cases note <;> cases zero : x.zeroFill <;>
+        simp [SectionHeader.sectionAt,allocatedHeader,tag,zero,LinkArrays.ordinary_or_array]
   have seq : t.headers = basic ++ [t.symtab,t.strtab,t.shstrtab] := rfl
   rw [sections,seq,List.toList_toArray]
   have app : (basic ++ [t.symtab,t.strtab,t.shstrtab]).indexed =
@@ -105,7 +110,7 @@ theorem symbol_row {i : Nat} {s : Symbol} (ok : Present b t.cells) (space : t.sh
     number b (t.symoff+i*24+4) 1 = s.info ∧ number b (t.symoff+i*24+5) 1 = s.other := by
   have cell : Present b (symbolCells t.names (t.symoff+i*24) s) := by
     intro c m
-    exact ok.append.1.append.1.append.1 c (List.mem_flatMap.mpr
+    exact ok.append.1.append.1.append.1.append.2 c (List.mem_flatMap.mpr
       ⟨(i,s),List.mk_mem_indexed_iff_getElem?.mpr pos,m⟩)
   have length : t.str + (pool t.names).length ≤ b.size :=
     Nat.le_trans (Nat.le_add_right ..) (Nat.le_trans t.table_space space)

@@ -27,7 +27,7 @@ theorem solved {extra : Nat} {ctx : Globals} {src : String} {ps : List Part} {cm
 /-- Recover the exact size used in the script from e_ehsize,
 e_phentsize and e_phnum in the emitted image. -/
 theorem read_header_size {j : Job} {b : ByteArray} {machine flags : Nat} (image : Executable j b machine flags) :
-    headerSize ((runs (design j).groups).length + j.propertyCount + noteCount j) =
+    headerSize ((runs (design j).groups).length + j.extraHeaders + noteCount j) =
       Relr.Elf.number b 52 2 + Relr.Elf.number b 54 2 * Relr.Elf.number b 56 2 := by
   have eh : Relr.Elf.number b 52 2 = 64 :=
     headRead (c := ⟨52,2,64⟩) image (by simp [elfHeader])

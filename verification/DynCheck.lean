@@ -158,6 +158,7 @@ import LinkReferenceDynamicHashProofs
 import LinkReferenceDynamicPathProofs
 import LinkReferenceDynamicCompareLocalProofs
 import LinkReferenceDynamicDataProofs
+import LinkReferenceDynamicProgramProofs
 import LinkReferenceDynamicPublicationProofs
 import LinkReferenceDynamicVersionProofs
 import LinkReferenceDynamicVersionScriptProofs
@@ -177,6 +178,7 @@ import LinkReferenceDynamicVirtualPath
 import LinkReferenceDynamicVtableProofs
 import LinkReferenceDynamicSharedLanguageProofs
 import LinkReferenceDynamicGcRuntimeProofs
+import LinkReferenceDynamicPieExportProofs
 import LinkReferenceDynamicGcOrdinaryProofs
 import LinkReferenceDynamicArchivesProofs
 import LinkReferenceDynamicTlsRuntimeProofs
@@ -189,6 +191,7 @@ import LinkReferenceDynamicHandleProofs
 import LinkReferenceDynamicDtv
 import LinkReferenceDynamicTlsLocalRuntime
 import LinkReferenceDynamicTlsCompareProofs
+import LinkReferenceDynamicRuntimeTlsProofs
 
 open Relr
 
@@ -299,6 +302,8 @@ run_cmd do
     ``LinkReference.Dynamic.Archives.indexed, ``LinkReference.Dynamic.Archives.physical,
     ``LinkReference.Dynamic.Archives.drain_eq, ``LinkReference.Dynamic.Archives.extracted,
     ``LinkReference.Dynamic.GcData.collected,
+    ``LinkReference.Dynamic.Pie.reachable, ``LinkReference.Dynamic.Pie.unchanged,
+    ``LinkReference.Dynamic.Pie.kept, ``LinkReference.Dynamic.Pie.copyRows,
     ``LinkReference.Dynamic.GcOrdinary.exported, ``LinkReference.Dynamic.GcOrdinary.pin,
     ``LinkReference.Dynamic.GcOrdinary.edge, ``LinkReference.Dynamic.GcOrdinary.collected,
     ``LinkReference.Dynamic.GcOrdinary.strong_iff,
@@ -306,6 +311,20 @@ run_cmd do
     ``LinkReference.Dynamic.GcRuntime.cell, ``LinkReference.Dynamic.GcRuntime.reachable,
     ``LinkReference.Dynamic.GcTables.preserved, ``LinkReference.Dynamic.GcTables.placed,
     ``LinkReference.Dynamic.GcTables.compacted,
+    ``LinkReference.Dynamic.Publication.Program.published,
+    ``LinkReference.Dynamic.Publication.Program.accounted,
+    ``LinkReference.Dynamic.Publication.Program.searchable,
+    ``LinkReference.Dynamic.Publication.Program.distinct,
+    ``LinkReference.Dynamic.Publication.Program.versions,
+    ``LinkReference.Dynamic.Publication.Program.routed,
+    ``LinkReference.Dynamic.Publication.Program.origin,
+    ``LinkReference.Dynamic.Publication.Program.path,
+    ``LinkReference.Dynamic.Publication.Program.delivered,
+    ``LinkReference.Dynamic.Publication.Program.joint,
+    ``LinkReference.Dynamic.Publication.Program.literal,
+    ``LinkReference.Dynamic.Publication.Program.sameByte,
+    ``LinkReference.Dynamic.Publication.Program.protectedPages,
+    ``LinkReference.Dynamic.Publication.Program.placement,
     ``LinkReference.Dynamic.Publication.coverage, ``LinkReference.Dynamic.Publication.records,
     ``LinkReference.Dynamic.Publication.predicted, ``LinkReference.Dynamic.Publication.loaded,
     ``LinkReference.Dynamic.Publication.provenance, ``LinkReference.Dynamic.Publication.provider,
@@ -313,6 +332,10 @@ run_cmd do
     ``LinkReference.Dynamic.Tls.template_bytes, ``LinkReference.Dynamic.Tls.initialized,
     ``LinkReference.Dynamic.Tls.zero, ``LinkReference.Dynamic.Tls.symbol,
     ``LinkReference.Dynamic.Libc.linked, ``LinkReference.Dynamic.Libc.startup,
+    ``LinkReference.Dynamic.RuntimeCompare.source, ``LinkReference.Dynamic.RuntimeCompare.entry,
+    ``LinkReference.Dynamic.RuntimeCompare.invokes, ``LinkReference.Dynamic.RuntimeCompare.localDynamic,
+    ``LinkReference.Dynamic.RuntimeCompare.sameTemplate, ``LinkReference.Dynamic.RuntimeCompare.sameOffset,
+    ``LinkReference.Dynamic.RuntimeCompare.initialized,
     ``LinkReference.Dynamic.Libc.firstSlot, ``LinkReference.Dynamic.Libc.internal,
     ``LinkReference.Dynamic.Libc.planned, ``LinkReference.Dynamic.Libc.tlsHeader,
     ``LinkReference.Dynamic.Libc.localExec, ``LinkReference.Dynamic.Libc.executableByte,

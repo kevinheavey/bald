@@ -110,6 +110,29 @@ def inspect(ref, path, obj):
         run(ref, "--check", "damaged", *ARGS, obj, failure="uncaught exception")
 
 
+def compare_startup(ref, image, obj, mutate=False):
+    run(ref, "--compare-startup", image, *ARGS, obj)
+    if not mutate:
+        return
+    data = image.read_bytes()
+    sec = sections(data)
+    pc, = struct.unpack_from("<Q", data, 24)
+    start = at(data, pc)
+    if data[start:start+4] == bytes.fromhex("f30f1efa"):
+        start += 4
+    [index] = [i for i in range(1, sec[".dynsym"][1]//24)
+               if symbol_name(data, sec, i, True) == b"__libc_start_main"]
+    [row] = [r for name in [".rela.dyn", ".rela.plt"] if name in sec
+             for r in rela_entries(data, sec, name) if r[3] == index]
+    # Entry, prologue, main, libc call, loader path, resolver slot and version.
+    for offset in (24, start+6, start+23, start+30, sec[".interp"][0]+2,
+                   row[0], sec[".gnu.version"][0]+2*index):
+        damaged = bytearray(data)
+        damaged[offset] ^= 1
+        Path("bad-entry").write_bytes(damaged)
+        run(ref, "--compare-startup", "bad-entry", *ARGS, obj, failure="uncaught exception")
+
+
 def link(ref, bald, name, source, flags=(), stdout=b""):
     obj = name+".o"
     run("gcc", "-O2", "-fPIE", "-fasynchronous-unwind-tables",
@@ -124,10 +147,12 @@ def link(ref, bald, name, source, flags=(), stdout=b""):
     run(ref, "-o", eager, "-z", "now", *ARGS, obj)
     run(ref, "--check", eager, "-z", "now", *ARGS, obj)
     exercise(eager, stdout)
+    compare_startup(ref, out, obj, name == "threads")
     for linker, extra in [("gnu", ["-fuse-ld=bfd"])] + ([("bald", ["-B./bin/"])] if bald else []):
         other = Path(name+"-"+linker)
         run("gcc", *extra, "-pie", "-o", other, obj, "-pthread")
         exercise(other, stdout)
+        compare_startup(ref, other, obj, name == "threads")
     return out, obj
 
 

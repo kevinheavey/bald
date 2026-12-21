@@ -720,6 +720,18 @@ file ranges. [The regression](../verification/link_reference_bss_load.py)
 audits a COMMON allocation with both full and stripped outputs, then
 checks that supplying a file byte or overlapping memory is rejected.
 
+GNU `strip --strip-section-headers` can remove trailing file padding
+from an LLD image. For an over-aligned BSS load the least file offset
+congruent to the virtual address can then be past EOF. The
+[static audit](../verification/LinkReferenceSpec.lean) requires a live,
+nonempty NOBITS input inside that load with matching permissions and
+alignment. [`Mapping.past_bss`](../verification/LinkReferenceRuntime.lean)
+proves the offset is exactly `p_vaddr % p_align`, the file size is zero
+and every byte of the mapped range reads as zero. The
+[tests](../verification/link_reference_wide_bss.py) reject a later
+congruent offset, a false alignment, a missing file byte and an
+unrelated load claiming the same reservation.
+
 The default [section planner](../verification/LinkReferencePacking.lean)
 collects equal input names with matching permissions, storage type,
 link-order and large-section flags. Each group preserves input order
@@ -2438,6 +2450,72 @@ placements from the entry and relocation graph alone.
    have at most 2³² files. A [native test](../crates/bald-resolve-shards/tests/sparse_exclusions.rs)
    checks an ordinary winner and a zero-valued absolute in two different
    file orders, with a dormant candidate and a weaker definition.
+
+   The [binding replay](../verification/aeneas/LinkDefiningReplay.lean)
+   keeps the actual global returned by the Rust selectors for each name.
+   It preserves the original name pointer and length, rules out a
+   duplicate-strong report on a sound input and recovers the winning
+   rank and definition. [Ordinary rows](../verification/aeneas/LinkDefiningState.lean)
+   carry the selected input ID, COMMON carries the merged size and
+   alignment, and a missing name keeps the initial definition. The
+   [LLD replay](../verification/aeneas/LinkDefiningPolicies.lean)
+   agrees with GNU on this state when the name has no GNU unique rows,
+   including when the first COMMON retains a noncanonical type nibble.
+
+   The [static SIZE view](../verification/aeneas/LinkDefiningView.lean)
+   starts with the borrowed spelling and the translated undefined-global
+   constructor. It checks the binding result and copies the returned
+   fields into the SIZE reader's types. A synthetic assignment uses
+   [reserved symbol zero](../verification/aeneas/LinkDefiningSymbol.lean)
+   in the adapter and takes the zero-size linker-defined branch. This
+   represents its size only. A live file-backed winner always has a
+   nonzero index, even when its value is zero. When the input row selects
+   that global, [the translated size reader](../verification/aeneas/LinkDefiningSize.lean)
+   follows its file and symbol numbers, takes the COMMON payload or
+   returns zero for a missing name or assignment. This assumes no
+   deletions, defsym aliases or discarded dynamic sizes.
+
+   [One shared resolution](../verification/aeneas/LinkDefiningReader.lean)
+   uses the compact file table, the [published ID vectors](../verification/aeneas/LinkDefiningIds.lean)
+   and the [resolved name array](../verification/aeneas/LinkDefiningGlobals.lean).
+   For every active nonlocal input row it recovers the absolute symbol
+   number, subtracts the first-global boundary in that same object
+   and finds the selected definition by ID. For a name used at a live
+   site, Rust's SIZE lookup gives the winning size for **every** such
+   row, even in another object. The [fresh-link result](../verification/aeneas/LinkDefiningImage.lean)
+   ties this reader to the same IDs and borrowed names as both writer
+   views, for GNU and for LLD without GNU unique definitions.
+
+   The [section loop](../verification/aeneas/LinkBatchLoop.lean) now
+   accepts any fresh dispatch input that [supplies](../verification/aeneas/LinkBatchStep.lean)
+   the required tables at its live uses. Only SIZE32 and SIZE64
+   require size entries. The fresh run with such an input and the
+   repair run produce the same entire buffer, including bytes outside
+   the written fields. The original writer views are instances.
+
+   The [physical dispatch input](../verification/aeneas/LinkDefiningSite.lean)
+   selects an object from the shared file table and uses its actual
+   [ELF section index and flags](../verification/aeneas/LinkDefiningHeader.lean).
+   A SIZE relocation below the first-global boundary reads its
+   [own input row](../verification/aeneas/LinkDefiningLocal.lean).
+   The null entry has size zero. A nonzero local's slot is its
+   definition. The two SIZE codes require the byte count from
+   the reference field, independently of the symbol address.
+
+   The [fresh writer with physical SIZE tables](../verification/aeneas/LinkDefiningWriters.lean)
+   uses **one resolution for every section**. Its per-file ID slice
+   is exactly the one used to populate the eager address arrays.
+   A [nonlocal relocation](../verification/aeneas/LinkDefiningGlobal.lean)
+   selects a global by its input file, symbol index and first-global
+   boundary. The [dispatch proof](../verification/aeneas/LinkDefiningSupply.lean)
+   provides both local and global SIZE tables to the translated Rust
+   writer. The static profile permits arbitrary scan flags with
+   `GF_STATIC_SIZE` clear. That bit handles dropped dynamic providers.
+   This result still uses the eager address view and a normalized
+   repair target. The [complete section result](../verification/aeneas/LinkDefiningOutputs.lean)
+   covers a fresh reference link, a successful byte audit and a
+   stripped audit. The LLD variant changes the binding policy only,
+   keeping the static GNU dispatch profile and excluding GNU unique rows.
 
    [Whole-link numbering](../verification/aeneas/LinkBatchShards.lean)
    shares this allocation across every initialized contribution in a
