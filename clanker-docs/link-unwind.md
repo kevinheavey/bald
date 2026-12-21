@@ -659,6 +659,34 @@ python3 verification/link_libc_rust_objects.py "$LEAN_PATH/LinkReferenceDynamicM
 The executable uses a shared libstd. Static rlib selection, Rust
 language semantics and the panic implementation are outside the proof.
 
+### Indexed Rust libraries
+
+A glibc PIE can take indexed GNU archives, including rustc `.rlib`
+and `--crate-type=staticlib` output, in the regular input list.
+The [archive reader](../verification/LinkReferenceDynamicArchives.lean)
+checks the index against physical members, including the symbol tables
+in rustc's metadata objects. Only extracted ELF members contribute
+sections and frames. GNU mode searches at each archive position and
+rescans until demands close. LLD mode makes earlier members available
+to later requests. A weak undefined name alone cannot extract a member.
+The startup stub provides the initial demand for `main`.
+Extraction precedes COMDAT selection and section collection.
+
+A static library with an independent TLS accessor can link with just
+`--glibc`. To use shared Rust allocation and panic support, put
+`--rust-std LIBSTD` before the inputs. Its checked exports participate
+in selection, so matching runtime members bundled in a staticlib stay
+unselected. Use the same rustc for the archive, caller and standard
+library. This route still requires that shared library at run time.
+
+[The proofs](../verification/LinkReferenceDynamicArchivesProofs.lean)
+connect archive positions to ELF declarations and the exact extraction
+order. A set of satisfied definitions speeds up large staticlib searches.
+The indexed search agrees with the ordinary resolver on every step.
+`link_libc_rust_archives.py` exercises the bundled and shared cases,
+pthread isolation, C-unwind cleanup, lazy extraction, malformed indices
+and truncated members against GNU ld and Bald.
+
 ### Unwinding between Rust and C++
 
 With `--glibc --rust-std LIBSTD`, supply C++ and Rust regular objects

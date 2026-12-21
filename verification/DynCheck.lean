@@ -172,6 +172,7 @@ import LinkReferenceDynamicTlsLanguageProofs
 import LinkReferenceDynamicTlsRtti
 import LinkReferenceDynamicSharedLanguageProofs
 import LinkReferenceDynamicGcRuntimeProofs
+import LinkReferenceDynamicArchivesProofs
 import LinkReferenceDynamicTlsRuntimeProofs
 import LinkReferenceDynamicTlsLibraryProofs
 import LinkReferenceDynamicTlsPublicProofs
@@ -249,6 +250,8 @@ run_cmd do
     ``LinkReference.Dynamic.Compare.Code.loadedBody, ``LinkReference.Dynamic.Compare.Scope.equivalent,
     ``LinkReference.Dynamic.Compare.sameBinding,
     ``LinkReference.Dynamic.Compare.sameTarget, ``LinkReference.Dynamic.Compare.sameData,
+    ``LinkReference.Dynamic.Archives.indexed, ``LinkReference.Dynamic.Archives.physical,
+    ``LinkReference.Dynamic.Archives.drain_eq, ``LinkReference.Dynamic.Archives.extracted,
     ``LinkReference.Dynamic.GcData.collected,
     ``LinkReference.Dynamic.GcRuntime.retained, ``LinkReference.Dynamic.GcRuntime.exceptional,
     ``LinkReference.Dynamic.GcRuntime.cell, ``LinkReference.Dynamic.GcRuntime.reachable,

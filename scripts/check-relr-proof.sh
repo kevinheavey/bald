@@ -228,6 +228,7 @@ check_dynamic_images() {
     python3 verification/link_libc_types.py "$out/LinkReferenceDynamicMain" --bald "$linker"
     python3 verification/link_libc_rust.py "$out/LinkReferenceDynamicMain" --bald "$linker"
     python3 verification/link_libc_rust_objects.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
+    python3 verification/link_libc_rust_archives.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
     python3 verification/link_libc_interop.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
     python3 verification/link_dynamic_exceptions.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
     python3 verification/link_libc_gc.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"

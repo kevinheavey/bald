@@ -1,3 +1,4 @@
+import LinkReferenceDynamicArchives
 import LinkReferenceDynamicGcRuntime
 import LinkDeltaDynamicIO
 import LinkReferenceDynamicData
@@ -191,7 +192,7 @@ def main (args : List String) : IO Unit := do
     | [ds] => pure (ds,[])
     | [ds,r::rs] => pure (ds,r::rs)
     | _ => throw (IO.userError usage)
-  let inputs ← readInputs asNeeded direct
+  let inputs ← IO.ofExcept (Archives.expand order libc rust (← readInputs asNeeded direct))
   let runtime ← runtime.mapM fun (path : String) => IO.FS.readBinFile path
   let gcRuntime ← if gc && !libc && interp.isNone then IO.ofExcept (GcRuntime.requested inputs)
     else pure (gc && libc)
