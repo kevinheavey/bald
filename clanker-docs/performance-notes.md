@@ -2668,6 +2668,41 @@ still re-places, the over-budget chain takes a full link and both return
 the same status as fresh images. An instrumented replay also recovered
 the rust-analyzer caller through a broken parent chain.
 
+### Reading rebuilt archives once during bulk renames
+
+The streaming repair path hashes ordinary file bytes. It rejects a
+leading `!<` because archive digests need the mapped member boundaries.
+During bulk renames it still read every byte of same-size archives below
+64 MiB before that rejection. Share the repair check used by the other
+inspection paths. A recorded regular or thin ELF archive goes directly
+to the existing content checks. An unrecognized input still has the
+streaming magic check.
+
+Replayed 44 consecutive rust-analyzer edits and 24 Ruff edits on the
+7950X3D twice in opposite orders, starting each pass with a fresh cache.
+These are warm-input links with `--stats` and the normal fork. Disabled
+timing-based refusal spacing in both arms to keep placement decisions
+comparable. Timings exclude the initial build. Every pair had identical
+output bytes and each executable passed the corresponding full build's
+fixture. The timed prototype added the same archive guard to the bulk
+loop. The final implementation shares the repair helper.
+
+| Two passes | Input proof | Foreground | Through completion |
+|---|---:|---:|---:|
+| rust-analyzer | 1408 → 1195 ms | 12950 → 12606 ms | 17085 → 16714 ms |
+| Ruff | 256 → 263 ms | 1399 → 1401 ms | 2469 → 2448 ms |
+
+Rust-analyzer's 40 re-placements saved 16.6% in the proof and 2.7% in
+foreground time. Ruff was flat overall. These are descriptive totals
+over related edits. Individual steps can share the same rebuilt input.
+
+On the final code, separate syscall traces of edits 2, 7, 9, 17 and
+20 followed the 50 rebuilt same-size archives below the streaming
+ceiling. The 72 file mappings remained. The 3192 additional reads
+totalling 779 MiB disappeared. This counts bytes read through the
+page cache, without implying any disk traffic. The replay through
+edit 20 retained identical output and fixture results.
+
 ## ELF relinks with a large version script (i9-14900K, 2026-12-20)
 
 Even an unchanged Bevy link checks the 195 MiB export list. The existing
