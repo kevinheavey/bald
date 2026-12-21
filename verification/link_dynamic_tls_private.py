@@ -49,11 +49,13 @@ OPTIONS = ["-shared", "-soname", "mixed.so", "-z", "now", "-z", "relro", "-z", "
 THREADS = 4
 
 
-def observe(path):
+def observe(path, public=None, preload=False):
     data = path.read_bytes()
     sec = sections(data)
     lib = ct.CDLL(str(path), mode=os.RTLD_NOW | os.RTLD_NOLOAD)
     dep = ct.CDLL("tls.so", mode=os.RTLD_NOW | os.RTLD_NOLOAD)
+    front = ct.CDLL("override.so", mode=os.RTLD_NOW | os.RTLD_NOLOAD) if preload else None
+    initial = [91 if preload and public == "s5_x" else 42, 91 if preload and public == "s5_y" else 0]
     info = ct.CDLL(None).dlinfo
     info.argtypes = [ct.c_void_p, ct.c_int, ct.POINTER(ct.c_size_t)]
 
@@ -82,7 +84,7 @@ def observe(path):
                 cells.append(word(bias+site+8))
             if k == 36:
                 resolver = word(bias+site)
-    print(bias, query(lib, 9), query(dep, 9), resolver, helper)
+    print(bias, query(lib, 9), query(dep, 9), resolver, helper, *([query(front, 9)] if front else []))
     print(*cells)
     names = ["s5_tp", "private_init", "private_zero", "private_calls",
              "gd_x", "gd_y", "ie_x", "ie_y", "desc_x", "desc_y"]
@@ -99,15 +101,29 @@ def observe(path):
         tp, *addrs = [call() for call in calls]
         base, ext = query(lib, 10), query(dep, 10)
         require(addrs[3:] == addrs[3:5]*3 and addrs[1] % 64 == 0 and
-                [word(p) for p in addrs[:5]] == [17, 0, 0, 42, 0] and lib.read_tls() == 59,
+                [word(p) for p in addrs[:5]] == [17, 0, 0, *initial] and lib.read_tls() == 17+sum(initial),
                 ("wrong TLS initialization", addrs))
+        for i, name in enumerate(["s5_x", "s5_y"]):
+            target = (front or lib) if name == public else dep
+            require(ct.addressof(ct.c_long.in_dll(target, name)) == addrs[3+i], ("wrong provider", name))
+        if public:
+            own = ct.c_long.in_dll(lib, public)
+            external = ct.c_long.in_dll(dep, public)
+            require(ct.addressof(own) != ct.addressof(external), "coalesced TLS across modules")
         barrier.wait()
         lib.update(seed)
         barrier.wait()
-        require([word(p) for p in addrs[:5]] == [17+seed, seed, 1, 42, seed] and
-                lib.read_tls() == 60+3*seed and [call() for call in calls[1:]] == addrs,
+        require([word(p) for p in addrs[:5]] == [17+seed, seed, 1, initial[0], initial[1]+seed] and
+                lib.read_tls() == 18+sum(initial)+3*seed and [call() for call in calls[1:]] == addrs,
                 "wrong or shared TLS update")
-        return [tp, base, ext, *addrs]
+        if public:
+            # Write through the selected TLS address. Losing definitions
+            # in the same process must retain their own initial values.
+            ct.c_long.from_address(addrs[3 if public == "s5_x" else 4]).value = 100+seed
+            start = 42 if public == "s5_x" else 0
+            require(own.value == (start if front else 100+seed) and external.value == start,
+                    ("changed losing TLS definition", public))
+        return [tp, base, ext, *addrs, *([query(front, 10)] if front else [])]
 
     with ThreadPoolExecutor(max_workers=THREADS) as pool:
         rows = list(pool.map(worker, range(1, THREADS+1)))

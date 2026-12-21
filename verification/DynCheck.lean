@@ -166,6 +166,7 @@ import LinkReferenceDynamicRttiProofs
 import LinkReferenceDynamicActionProofs
 import LinkReferenceDynamicTlsStartupProofs
 import LinkReferenceDynamicTlsRuntimeProofs
+import LinkReferenceDynamicTlsPublicProofs
 import LinkReferenceDynamicLibcScope
 import LinkReferenceDynamicLibcAbiProofs
 import LinkReferenceDynamicRustStdProofs
@@ -252,6 +253,8 @@ run_cmd do
     ``LinkReference.Dynamic.Libc.localExec, ``LinkReference.Dynamic.Libc.executableByte,
     ``LinkReference.Dynamic.ExecTls.sharing, ``LinkReference.Dynamic.Libc.executableLocal,
     ``LinkReference.Dynamic.Libc.executableInitial,
+    ``LinkReference.Dynamic.TlsUse.Public.declared,
+    ``LinkReference.Dynamic.TlsUse.Runtime.resolution, ``LinkReference.Dynamic.TlsUse.Runtime.preempted,
     ``LinkReference.Dynamic.TlsUse.Runtime.delivered, ``LinkReference.Dynamic.TlsUse.Runtime.initialized,
     ``LinkReference.Dynamic.Selection.offeredTLS, ``LinkReference.Dynamic.Selection.publishedTLS,
     ``LinkReference.Dynamic.TlsUse.source, ``LinkReference.Dynamic.TlsStartup.linked,

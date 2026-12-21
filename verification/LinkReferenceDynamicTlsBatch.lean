@@ -1,7 +1,7 @@
 import LinkReferenceDynamic
 import DynTlsElf
 
-/-! Allocate imported TLS slots after ordinary GOT pointers. Both use
+/-! Allocate named TLS slots after ordinary GOT pointers. Both use
 one GOT, including under RELRO. The TLS relocations also participate
 in the layout pass that assigns RELATIVE addends and frame addresses. -/
 namespace LinkReference.Dynamic.TlsUse
@@ -34,7 +34,7 @@ def bindings (modules : List Module) : List Import :=
   service :: modules.flatMap fun m => m.defs.map fun d => ⟨d.name,6,m.name,none⟩
 
 /-- One private module tuple follows the ordinary slots and all
-imported TLS words. Its second word is never relocated. -/
+named TLS words. Its second word is never relocated. -/
 def moduleOffset (j : Job) (us : List Use) := first j + bytesFor (slots us)
 
 def moduleRows (j : Job) (us : List Use) (ls : List TlsLocal.Access) : List Rela :=
@@ -129,9 +129,13 @@ def prepare (soname : Name) (objects libs : List ByteArray)
   let x ← Batch.assemble soname none none files [] [] {functions := offers}
   let us := x.imported
   let ls := x.localSites
-  need (x.tls.isEmpty && x.job.exports.all (·.kind != 6)) "expected private local-dynamic TLS"
+  let defs := x.job.exports.filter (·.kind == 6)
+  need (x.tls.isEmpty && defs.all fun s =>
+    s.info == 0x16 && s.other == 0 && s.size > 0 && !s.name.contains 64)
+    "expected strong unversioned public TLS definitions"
   need ((ls.isEmpty || (ls.any (·.lookup) && ls.any (!·.lookup))) &&
-    (!us.isEmpty || !ls.isEmpty) && x.job.imports.all offers.contains) "expected TLS accesses"
+    (!us.isEmpty || !ls.isEmpty || !defs.isEmpty) && x.job.imports.all offers.contains)
+    "expected TLS accesses or definitions"
   let j := reserve {x.job with now, runpath, output, needed := needed ms x.job} us ls
   let j ← FrameIndex.attach (layout us ls) j (files.flatMap Batch.ObjectFile.frames) x.bases
   let m := (layout us ls j).spots

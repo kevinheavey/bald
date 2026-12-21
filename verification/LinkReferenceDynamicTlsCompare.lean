@@ -69,13 +69,13 @@ def other (helper : Nat) (_ : Record) := Action.data (word helper)
 
 structure Run (s : Scan x b) (cfg : Config) (helper : Nat) where
   cells : List Relr.Dynamic.Runtime.Cell
-  compiled : s.rows.mapM (TlsUse.Runtime.lower x s.obj cfg 0 (other helper)) = .ok cells
+  compiled : s.rows.mapM (TlsUse.Runtime.lower x.modules s.obj cfg 0 (other helper)) = .ok cells
   safe : valid cells
   widths : cells.map (fun c => (c.site,c.size)) = s.rows.map (fun r => (r.offset,TlsUse.width r))
   bound : 0 < helper ∧ helper < 2^64 ∧ 0 < cfg.descriptor ∧ cfg.descriptor < 2^64
 
 def run (s : Scan x b) (cfg : Config) (helper : Nat) : Except String (Run s cfg helper) := do
-  match h : s.rows.mapM (TlsUse.Runtime.lower x s.obj cfg 0 (other helper)) with
+  match h : s.rows.mapM (TlsUse.Runtime.lower x.modules s.obj cfg 0 (other helper)) with
   | .error e => throw e
   | .ok cells =>
     if safe : valid cells then
@@ -104,6 +104,7 @@ structure Agreement (x : TlsUse.Image) (b : ByteArray) where
   right : Scan x b
   leftRun : Run left witness 2
   rightRun : Run right witness 2
+  resolved : ∀ u ∈ x.sites, (Relr.Dynamic.Tls.lookup x.modules u.slot.name).isSome = true
   providers : (x.modules.map (·.id)).Nodup ∧ ∀ m ∈ x.modules, TlsUse.Runtime.Supplied m
 
 def compare (x : TlsUse.Image) (b : ByteArray) : Except String (Agreement x b) := do
@@ -112,11 +113,12 @@ def compare (x : TlsUse.Image) (b : ByteArray) : Except String (Agreement x b) :
   | .ok ref =>
     let l ← inspect x ref
     let r ← inspect x b
-    if hp : (x.modules.map (·.id)).Nodup ∧ ∀ m ∈ x.modules, TlsUse.Runtime.Supplied m then
+    if hp : (∀ u ∈ x.sites, (Relr.Dynamic.Tls.lookup x.modules u.slot.name).isSome = true) ∧
+        (x.modules.map (·.id)).Nodup ∧ ∀ m ∈ x.modules, TlsUse.Runtime.Supplied m then
       -- Exercise both schedules with one witness placement.
       let tl ← run l witness 2
       let tr ← run r witness 2
-      return ⟨ref,h,l,r,tl,tr,hp⟩
+      return ⟨ref,h,l,r,tl,tr,hp.1,hp.2⟩
     throw "invalid TLS module assignment"
 
 end LinkReference.Dynamic.TlsCompare

@@ -12,20 +12,21 @@ open Relr.Dynamic.Tls (Block Binding lookup dtpmod dtpoff tpoff)
 
 variable {x : TlsUse.Image} {b : ByteArray} {cfg : Config} {c : Certificate x b}
 
-variable {o : Relr.Dynamic.Mixed.Image} {rs : List Record}
+variable {ms : List Relr.Dynamic.Tls.Module} {o : Relr.Dynamic.Mixed.Image} {rs : List Record}
   {cs : List Relr.Dynamic.Runtime.Cell} {other : Record → Relr.Dynamic.Runtime.Action} {own : Nat}
 
-private theorem stored (compiled : rs.mapM (lower x o cfg own other) = .ok cs)
+private theorem stored (compiled : rs.mapM (lower ms o cfg own other) = .ok cs)
     (safe : Relr.Dynamic.Runtime.valid cs) (src : File) (history : List Relr.Dynamic.Runtime.Call)
     {r : Record} (hr : r ∈ rs) (kind : [16,17,18,36].contains r.kind)
-    (named : r.index ≠ 0) {name : Name} {w : Binding} (imp : o.raw[r.index]? = some ⟨name,0x16,0,0,0⟩)
-    (winner : lookup x.modules name = some w) :
+    (named : r.index ≠ 0) {name : Name} {w : Binding} {sect value : Nat}
+    (imp : o.raw[r.index]? = some ⟨name,0x16,0,sect,value⟩)
+    (winner : lookup ms name = some w) :
     let block : Block := ⟨0,w.id,w.delta,[]⟩
     let data := Relr.Dynamic.Runtime.Group.encoding cfg block r w.value
     read (Relr.Dynamic.Runtime.loaded src cs history) r.offset data.length = data := by
   intro block data
   obtain ⟨cell,hc,eq⟩ := LinkObjects.read_all compiled r hr
-  have h : lower x o cfg own other r = .ok ⟨r.offset,.data data⟩ := by
+  have h : lower ms o cfg own other r = .ok ⟨r.offset,.data data⟩ := by
     simp only [lower,kind,Bool.not_true,Bool.false_eq_true,ite_false,beq_eq_false_iff_ne.mpr named,
       Bool.false_and,imp,winner]
     rfl
@@ -48,11 +49,12 @@ private theorem descriptor {f : File} {p a d : Nat}
 
 /-- Read the installed words at the displacement destination. A descriptor
 is one 16-byte relocation. A GD sequence uses two different records. -/
-theorem wordsAt (compiled : rs.mapM (lower x o cfg own other) = .ok cs)
+theorem wordsAt (compiled : rs.mapM (lower ms o cfg own other) = .ok cs)
     (safe : Relr.Dynamic.Runtime.valid cs) (src : File) (history : List Relr.Dynamic.Runtime.Call)
-    {name : Name} {i p : Nat} (positive : i ≠ 0) (imp : o.raw[i]? = some ⟨name,0x16,0,0,0⟩)
+    {name : Name} {i p sect value : Nat} (positive : i ≠ 0)
+    (imp : o.raw[i]? = some ⟨name,0x16,0,sect,value⟩)
     {model : Model} {plt : Bool} (rows : RowsAt model p i plt rs) (bound : cfg.descriptor < 2^64)
-    {w : Binding} (winner : lookup x.modules name = some w) (bs : List Block) (tp : Nat) :
+    {w : Binding} (winner : lookup ms name = some w) (bs : List Block) (tp : Nat) :
     readAddress model (Relr.Dynamic.Runtime.loaded src cs history) p bs tp cfg.descriptor =
       address model bs tp cfg.descriptor w := by
   let z : Block := ⟨0,w.id,w.delta,[]⟩
@@ -86,16 +88,20 @@ theorem wordsAt (compiled : rs.mapM (lower x o cfg own other) = .ok cs)
 /-- Read the installed words at the displacement destination. A descriptor
 is one 16-byte relocation. A GD sequence uses two different records. -/
 theorem delivered (t : Trace c cfg) (history : List Relr.Dynamic.Runtime.Call)
-    {u : Use} (hu : u ∈ x.sites) {w : Binding} (winner : lookup x.modules u.slot.name = some w)
+    {u : Use} (hu : u ∈ x.sites) {w : Binding} (winner : lookup t.scope u.slot.name = some w)
     (bs : List Block) (tp : Nat) :
     let p := target x.layout.spots x.sites u.slot (first x.job)
     readAddress u.slot.model (t.mem history) p bs tp cfg.descriptor =
       address u.slot.model bs tp cfg.descriptor w := by
   intro p
-  obtain ⟨_,imp,_,rs,raw,rows⟩ := access c hu 0
+  obtain ⟨_,⟨⟨name,info,vis,sect,value⟩,imp,id,kind,visibility,_⟩,rs,raw,rows⟩ := access c hu 0
   rw [c.relocated] at raw
   cases raw
-  exact wordsAt t.compiled t.safe (initial c) history (by simp [indexOf]) imp rows t.bound.2 winner bs tp
+  change name = u.slot.name at id
+  change info = 0x16 at kind
+  change vis = 0 at visibility
+  subst name info vis
+  exact wordsAt t.compiled t.safe (initial c) history (by simp [symbolIndex]) imp rows t.bound.2 winner bs tp
 
 open Relr.Dynamic.PltX86 (rip)
 
@@ -109,8 +115,7 @@ def execute (u : Use) (mem : File) (m : Map) (bias : Nat)
 same memory. All three forms reach the selected provider byte for
 each thread, after any history of calls through lazy slots. -/
 theorem initialized (t : Trace c cfg) {u : Use} (hu : u ∈ x.sites) :
-    ∃ m ∈ x.modules, ∃ s ∈ m.defs, s.name = u.slot.name ∧
-      (Relr.Dynamic.Tls.provider m.file m.id m.delta).toOption = some m ∧
+    ∃ m ∈ t.scope, ∃ s ∈ m.defs, s.name = u.slot.name ∧ Origin c t.own t.delta m ∧
       ∀ (history : List Relr.Dynamic.Runtime.Call) (bias tp : Nat) (bs : List Block),
         Relr.Dynamic.Tls.layout bs → m.block tp ∈ bs →
         let p := (m.block tp).base+s.value
@@ -118,7 +123,7 @@ theorem initialized (t : Trace c cfg) {u : Use} (hu : u ∈ x.sites) :
         Libc.Isolated bs (m.block tp) p ∧
         ∀ f : File, Relr.Dynamic.Tls.initialMemory f bs p =
           if s.value < m.segment.filesz then Relr.Elf.bytes m.file (m.segment.offset+s.value) else 0 := by
-  obtain ⟨w,m,s,found,hm,hs,name,placed⟩ := providerAddress c hu
+  obtain ⟨w,m,s,found,hm,hs,name,placed⟩ := providerAddress (u := u) (t.verified.2.2 u hu).2
   obtain ⟨reopened,fit,defs⟩ := t.verified.2.1 m hm
   have inside := defs s hs
   refine ⟨m,hm,s,hs,name,reopened,?_⟩
@@ -129,7 +134,7 @@ theorem initialized (t : Trace c cfg) {u : Use} (hu : u ∈ x.sites) :
   refine ⟨?_,Libc.isolated_at layout live lt,?_⟩
   · have code : peek 4 (t.mem history) (field x.layout.spots u) =
         Relr.Elf.number b (field x.layout.spots u) 4 :=
-      congrArg Relr.value (unchanged c t.schedule history (t.verified.2.2 u hu))
+      congrArg Relr.value (unchanged c t.schedule history (t.verified.2.2 u hu).1)
     have off : dtpoff s.value 0 = s.value :=
       Nat.mod_eq_of_lt (Nat.lt_trans inside fit)
     have addr := placed bs tp cfg.descriptor layout live (by rw [off]; exact lt)

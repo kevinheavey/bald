@@ -24,10 +24,11 @@ theorem input_exact {f : FileInfo} {text : Section} {rs : List Record} {helper :
 /-- Every selected row contributes to one decoded TLS sequence, in
 input order. Every other row goes to ordinary resolution unchanged. -/
 theorem split_exact {f : FileInfo} {text : Section} {ps rest : List Nat}
-    {syms : List Import} {us : List Use} (tls : syms.any (·.kind == 6) = true)
-    (ok : separate b f text syms ps = .ok (us,rest)) :
-    rest = ps.filter (not ∘ selected b f syms) ∧
-    ∃ helper, (ps.filter (selected b f syms)).map (fun p => Relr.Dynamic.Runtime.record b p false) =
+    {syms : List Import} {defs : List Export} {us : List Use}
+    (tls : (syms.any (·.kind == 6) || defs.any (·.kind == 6)) = true)
+    (ok : separate b f text syms defs ps = .ok (us,rest)) :
+    rest = ps.filter (not ∘ selected b f syms defs) ∧
+    ∃ helper, (ps.filter (selected b f syms defs)).map (fun p => Relr.Dynamic.Runtime.record b p false) =
       us.flatMap (·.input helper) := by
   unfold separate at ok
   simp only [tls,Bool.not_true,Bool.false_eq_true,↓reduceIte,List.partition_eq_filter_filter] at ok
@@ -79,31 +80,31 @@ theorem linked (ok : link x = .ok b) :
   · contradiction
 
 /-- Connect each actual instruction to its writable GOT entry, the
-decoded dynamic relocation(s), the import row and the provider lookup. -/
+decoded dynamic relocations and the correct imported or defined symbol. -/
 theorem access (c : Certificate x b) (hu : u ∈ x.sites) (bias : Nat) :
     let m := x.layout.spots
     let p := target m x.sites u.slot (first x.job)
-    let i := indexOf x.job.imports u.slot.name
+    let i := symbolIndex x.job u.slot.name
     rip (bias+(field m u+4)) (number b (field m u) 4) = bias+p ∧
-    c.obj.raw[i]? = some ⟨u.slot.name,0x16,0,0,0⟩ ∧
-    (∃ winner, Relr.Dynamic.Tls.lookup x.modules u.slot.name = some winner) ∧
+    (∃ d ∈ c.obj.raw[i]?, d.name = u.slot.name ∧ d.info = 0x16 ∧ d.visibility = 0 ∧
+      ((d.shndx = 0 ∧ d.value = 0 ∧ (Relr.Dynamic.Tls.lookup x.modules u.slot.name).isSome = true) ∨
+       d ∈ Public.definitions c.obj)) ∧
     ∃ rs, records c.obj = .ok rs ∧ HasRows u.slot.model p i rs := by
   obtain ⟨reach,word,_⟩ := c.accesses u hu
   obtain ⟨_,_,_,_,_,_,_,_,_,_,imports,_⟩ := c.published
   have named : u.slot.name ∈ names x.sites := List.mem_eraseDups.mpr (List.mem_map_of_mem hu)
-  obtain ⟨found,imp⟩ := imports u.slot.name named
-  refine ⟨by rw [word]; exact displacement reach bias,imp,Option.isSome_iff_exists.mp found,
+  refine ⟨by rw [word]; exact displacement reach bias,imports u.slot.name named,
     requests x,c.relocated,?_⟩
-  have contains (r : Rela) (hr : r ∈ u.slot.relas x.sites x.job.imports (first x.job)) :
+  have contains (r : Rela) (hr : r ∈ u.slot.relas x.sites x.job (first x.job)) :
       row x.layout.spots r ∈ requests x :=
     List.mem_append_left _ (List.mem_append_right _ (List.mem_map_of_mem (List.mem_flatMap.mpr ⟨_,member hu,hr⟩)))
   cases h : u.slot.model <;> simp only [HasRows,RowsAt]
   · constructor
-    · exact contains ⟨".got",first x.job + offsetOf x.sites u.slot,16,_,0⟩ (by simp [Slot.relas,h,indexOf])
+    · exact contains ⟨".got",first x.job + offsetOf x.sites u.slot,16,_,0⟩ (by simp [Slot.relas,h,symbolIndex])
     · simp only [target,Nat.add_assoc]
-      exact contains ⟨".got",first x.job + offsetOf x.sites u.slot+8,17,_,0⟩ (by simp [Slot.relas,h,indexOf])
-  · exact contains ⟨".got",first x.job + offsetOf x.sites u.slot,18,_,0⟩ (by simp [Slot.relas,h,indexOf])
-  · exact contains ⟨".got",first x.job + offsetOf x.sites u.slot,36,_,0⟩ (by simp [Slot.relas,h,indexOf])
+      exact contains ⟨".got",first x.job + offsetOf x.sites u.slot+8,17,_,0⟩ (by simp [Slot.relas,h,symbolIndex])
+  · exact contains ⟨".got",first x.job + offsetOf x.sites u.slot,18,_,0⟩ (by simp [Slot.relas,h,symbolIndex])
+  · exact contains ⟨".got",first x.job + offsetOf x.sites u.slot,36,_,0⟩ (by simp [Slot.relas,h,symbolIndex])
 
 /-- In a mixed GOT, an ordinary relocation cannot overwrite either
 word of a TLS descriptor. This includes lazy jump slots. -/
@@ -199,15 +200,16 @@ def address (model : Model) (xs : List Block) (tp resolver : Nat) (w : Binding) 
   | .ie => some (ie tp (tpoff block w.value 0))
   | .desc => runDesc resolver tp (desc resolver block w.value 0)
 
-/-- The provider is picked in command order. For a valid loader
+/-- The provider is picked in runtime lookup order. For a valid loader
 placement, all three forms reach that definition in the calling thread. -/
-theorem providerAddress (c : Certificate x b) (hu : u ∈ x.sites) :
-    ∃ w m s, Relr.Dynamic.Tls.lookup x.modules u.slot.name = some w ∧
-      m ∈ x.modules ∧ s ∈ m.defs ∧ s.name = u.slot.name ∧
+theorem providerAddress {ms : List Relr.Dynamic.Tls.Module}
+    (found : (Relr.Dynamic.Tls.lookup ms u.slot.name).isSome = true) :
+    ∃ w m s, Relr.Dynamic.Tls.lookup ms u.slot.name = some w ∧
+      m ∈ ms ∧ s ∈ m.defs ∧ s.name = u.slot.name ∧
       ∀ xs tp resolver, Relr.Dynamic.Tls.layout xs → m.block tp ∈ xs →
         dtpoff s.value 0 < (m.block tp).init.length →
         address u.slot.model xs tp resolver w = some ((m.block tp).base + dtpoff s.value 0) := by
-  obtain ⟨w,found⟩ := (access c hu 0).2.2.1
+  obtain ⟨w,found⟩ := Option.isSome_iff_exists.mp found
   obtain ⟨m,hm,s,hs,name,id,delta,value⟩ := (Relr.Dynamic.Tls.selected found).2.2
   refine ⟨w,m,s,found,hm,hs,name,fun xs tp resolver ok mem live => ?_⟩
   obtain ⟨general,initial,descriptor⟩ := Relr.Dynamic.Tls.addresses ok mem resolver _ _ live

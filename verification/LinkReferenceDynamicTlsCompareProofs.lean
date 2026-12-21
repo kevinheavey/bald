@@ -85,7 +85,7 @@ private theorem stored (t : Run s cfg helper) (history : List Call)
     (kind : k = 6 ∨ k = 7) :
     peek 8 (t.mem history) p = helper := by
   obtain ⟨cell,hc,eq⟩ := LinkObjects.read_all t.compiled _ member
-  have rule : TlsUse.Runtime.lower x s.obj cfg 0 (other helper) ⟨p,k,i,0,plt⟩ =
+  have rule : TlsUse.Runtime.lower x.modules s.obj cfg 0 (other helper) ⟨p,k,i,0,plt⟩ =
       .ok ⟨p,.data (word helper)⟩ := by rcases kind with rfl | rfl <;> rfl
   rw [rule] at eq
   cases eq
@@ -159,8 +159,7 @@ theorem equivalent (pair : Agreement x b) (hu : u ∈ x.sites) :
           if d.value < m.segment.filesz then Relr.Elf.bytes m.file (m.segment.offset+d.value) else 0 := by
   obtain ⟨l,hl,_,left⟩ := caller pair.left hu
   obtain ⟨r,hr,_,right⟩ := caller pair.right hu
-  obtain ⟨_,c,_⟩ := TlsUse.linked pair.linked
-  obtain ⟨w,found⟩ := (TlsUse.access c hu 0).2.2.1
+  obtain ⟨w,found⟩ := Option.isSome_iff_exists.mp (pair.resolved u hu)
   obtain ⟨m,hm,d,hd,name,id,delta,value⟩ := (Relr.Dynamic.Tls.selected found).2.2
   obtain ⟨reopened,fit,defs⟩ := pair.providers.2 m hm
   refine ⟨l,r,hl,hr,w,m,d,found,hm,hd,name,reopened,?_⟩

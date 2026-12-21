@@ -135,7 +135,7 @@ def references (syms : Symbols) (gs : List Group) (pie : Bool) (binding : LocalB
   let (ld,rest) ← if !pie && syms.imports.contains TlsUse.service then
       TlsLocal.separate b f.info gs target (privateTls syms gs f (x.part.block.id/65536)) rows
     else pure ([],rows)
-  let (uses,ordinary) ← TlsUse.separate b f.info target syms.imports rest
+  let (uses,ordinary) ← TlsUse.separate b f.info target syms.imports (if pie then [] else syms.exports) rest
   let privateUses := ld.map fun u => Action.privateTls {u with field := x.addr+u.field} helper
   let imported := uses.map fun u => Action.imported {u with field := x.addr+u.field} helper
   let result ← ordinary.mapM fun p => do

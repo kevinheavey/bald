@@ -173,7 +173,8 @@ takes one or more PIC objects and direct leaf TLS libraries in command
 order. Supply unversioned, strong, default-visible TLS imports. Ordinary
 data, calls between objects, callbacks and [zR unwind records](link-unwind.md#dynamic-images)
 use the same packing and symbol resolution as other DSOs. The library
-can combine imports with [private TLS](#local-dynamic-access). The
+can combine imports with [public definitions](#public-tls-in-a-shared-library)
+and [private TLS](#local-dynamic-access). The
 builder preserves the input access models.
 
 ```sh
@@ -287,6 +288,40 @@ runs all three linkers' outputs in three threads, changes provider
 order, and rejects damaged code, wrong symbol bindings, version changes
 and overlapping writes.
 
+## Public TLS in a shared library
+
+A shared library can export strong, default-visible, unversioned TLS
+alongside ordinary functions. Code in the defining object or another
+object can take the address through GD, IE or TLSDESC. The linker
+emits a named relocation even for an access in the defining object.
+The loader may choose an earlier definition.
+
+```sh
+(cd verification && python3 ../scripts/compile-lean.py --deps --exe LinkReferenceDynamicMain --exe DynTlsLocalReplay LinkReferenceDynamicTlsPublicProofs)
+ref="$LEAN_PATH/LinkReferenceDynamicMain"
+echo '__thread int answer = 42; int *address(void) { return &answer; }' |
+  gcc -O2 -fPIC -x c -c -o own.o -
+"$ref" -o own.so -shared -soname own.so own.o
+"$ref" --check own.so -shared -soname own.so own.o
+python3 verification/link_dynamic_tls_public.py "$ref" --bald target/debug/bald-elf
+```
+
+[The checker](../verification/LinkReferenceDynamicTlsPublic.lean)
+reads the output PT_TLS, alignment, symbol indices, sizes and versions.
+It requires every public definition to fit the template. The
+[lookup proofs](../verification/LinkReferenceDynamicTlsPublicProofs.lean)
+show that a matching preload wins with a distinct module ID. Otherwise
+the DSO's own definition wins before any direct dependency. Private
+TLSLD still uses the defining module's ID in both cases.
+
+[The test](../verification/link_dynamic_tls_public.py) compares Lean,
+GNU ld and Bald with GCC and Clang code. It puts the same name in the
+consumer and its dependency and optionally preloads a third definition.
+Four threads check live addresses, writes and the unchanged values of
+the other definitions. Lean replays all three named models together
+with TLSLD, and rejects a missing preload in the recorded scope and
+conflicting module IDs.
+
 ## Local-dynamic access
 
 Local-dynamic code can share a library with imported GD, IE and
@@ -312,7 +347,7 @@ python3 verification/link_dynamic_tls_private.py "$ref" --bald target/debug/bald
 The [input reader](../verification/LinkReferenceDynamicTlsLocalInput.lean)
 pairs each TLSLD with a PLT32, GOTPCREL or GOTPCRELX call to
 `__tls_get_addr@GLIBC_2.3`. All pairs share one GOT entry after the
-imported TLS slots with a symbol-zero DTPMOD64 and a zero second word.
+named TLS slots with a symbol-zero DTPMOD64 and a zero second word.
 The helper returns the calling thread's module base. Each DTPOFF32
 field adds a module-relative displacement, including any signed
 addend that stays within the input contribution.

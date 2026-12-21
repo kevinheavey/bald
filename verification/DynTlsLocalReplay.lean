@@ -1,7 +1,7 @@
 import LinkReferenceDynamicTlsLocalRuntime
 
-/-! Rebuild a private and imported TLS consumer from its input files.
-Compare the two resolver entries and all TLS words with live glibc
+/-! Rebuild a consumer with private, imported and optionally exported
+TLS. Compare both resolver entries and all TLS words with live glibc
 memory before following the relocated instructions in each thread. -/
 open Relr Relr.Dynamic Relr.Dynamic.Tls LinkReference.Dynamic
 
@@ -12,12 +12,13 @@ private def parseLine (s : String) : IO (List Nat) := do
   let some ns := (s.splitOn " ").mapM String.toNat? | throw (IO.userError "invalid TLS trace")
   return ns
 
-private def blocks (self : List Nat) (own : Nat) (dep : Module) (row : List Nat) :
-    IO (List Block) := do
+private def blocks (self : List Nat) (own : Nat) (dep : Module) (early : List Module)
+    (delta : Nat) (row : List Nat) : IO (List Block) := do
   let tp :: base :: ext :: uses := row | throw (IO.userError "missing TP or TLS base")
-  ensure (uses.length == 9 && base < tp && base % 64 == 0 && ext == (dep.block tp).base &&
-    ext % dep.align == 0) "unexpected TLS placement"
-  return [⟨tp,own,tp-base,self⟩,dep.block tp]
+  ensure (uses.length == 9+early.length && base < tp && base % 64 == 0 && tp-base == delta &&
+    ext == (dep.block tp).base && ext % dep.align == 0 &&
+    uses.drop 9 == early.map (fun m => (m.block tp).base)) "unexpected TLS placement"
+  return ⟨tp,own,delta,self⟩ :: dep.block tp :: early.map (·.block tp)
 
 private def compare (x : TlsUse.Image) (mem : Store.File) (bs : List Block)
     (bias resolver : Nat) (row : List Nat) : IO Unit := do
@@ -51,10 +52,16 @@ private def compare (x : TlsUse.Image) (mem : Store.File) (bs : List Block)
 
 def main (args : List String) : IO Unit := do
   let file :: trace :: objects := args | throw (IO.userError "expected IMAGE TRACE OBJECTS")
-  let [bias,own,id,resolver,helper] :: cells :: rows ←
+  let (bias::own::id::resolver::helper::overrides) :: cells :: rows ←
     (← IO.FS.lines trace).toList.mapM parseLine | throw (IO.userError "missing TLS metadata")
-  let some (tp :: _ :: base :: _) := rows.head? | throw (IO.userError "no threads")
+  let some (tp :: ownBase :: base :: rest) := rows.head? | throw (IO.userError "no threads")
   let dep ← IO.ofExcept (Tls.provider (← IO.FS.readBinFile "tls.so") id (tp-base))
+  let early ← match overrides, rest.drop 9 with
+    | [], [] => pure []
+    | [i], [addr] => do
+      let m ← IO.ofExcept (Tls.provider (← IO.FS.readBinFile "override.so") i (tp-addr))
+      pure [m]
+    | _, _ => throw (IO.userError "invalid preloaded TLS trace")
   let inputs ← objects.mapM fun (path : String) => IO.FS.readBinFile path
   let prepared ← IO.ofExcept (TlsUse.prepare (ascii "mixed.so") inputs [dep.file] true none
     {relro := true, packRelative := true})
@@ -65,7 +72,7 @@ def main (args : List String) : IO Unit := do
   let service := TlsUse.indexOf x.job.imports TlsUse.resolverName
   let call := fun r : Runtime.Record => (r.kind == 6 || r.kind == 7) && r.index == service
   let other := fun r => Runtime.Action.data (Runtime.word (if call r then helper else 0))
-  let t ← IO.ofExcept (TlsUse.Runtime.trace c cfg other own)
+  let t ← IO.ofExcept (TlsUse.Runtime.trace c cfg other own (tp-ownBase) early)
   let mem := t.mem []
   let rs := (TlsUse.requests x).filter fun r => call r || [16,17,18,36].contains r.kind
   let loaded := rs.flatMap fun r =>
@@ -73,7 +80,7 @@ def main (args : List String) : IO Unit := do
       if r.kind == 36 || (r.kind == 16 && r.index == 0) then [Elf.peek 8 mem (r.offset+8)] else []
   ensure (helper > 0 && (rs.filter call).length == 2 && cells == loaded) "loaded TLS cells"
   let init := Tls.template b (TlsLocal.segment c.obj)
-  let bs := (← rows.mapM (blocks init own dep)).flatten
+  let bs := (← rows.mapM (blocks init own dep early (tp-ownBase))).flatten
   ensure (rows.length == 4 && Tls.layout bs) "overlapping thread blocks"
   for row in rows do compare x mem bs bias resolver row
-  IO.println "Verified private and imported TLS words and 36 addresses across eight live blocks"
+  IO.println s!"Verified TLS words and 36 addresses across {bs.length} live blocks"

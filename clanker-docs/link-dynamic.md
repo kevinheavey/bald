@@ -1,7 +1,8 @@
 # Dynamic ELF output from Lean
 
 For thread-local variables, see [dynamic TLS providers](link-tls.md#dynamic-providers),
-[TLS consumers](link-tls.md#dynamic-consumers) and
+[TLS consumers](link-tls.md#dynamic-consumers),
+[public definitions in code-bearing libraries](link-tls.md#public-tls-in-a-shared-library) and
 [local-dynamic access](link-tls.md#local-dynamic-access).
 
 [LinkReference.Dynamic](../verification/LinkReferenceDynamic.lean) builds
@@ -332,7 +333,9 @@ with those ordinary sections. Multiple [C++ objects](link-unwind.md#exceptions-a
 can share a personality routine and type references. [Rust programs](link-unwind.md#rust-panics-across-codegen-units)
 can also span multiple regular objects, with C frames between Rust
 cleanups. A [TLS provider](link-tls.md#dynamic-providers) can pack definitions
-from multiple regular objects. A [glibc executable](link-tls.md#tls-imports-at-process-startup)
+from multiple regular objects. The defining library can also
+[access its exports](link-tls.md#public-tls-in-a-shared-library) through
+interposable relocations. A [glibc executable](link-tls.md#tls-imports-at-process-startup)
 can use TLS from several of these providers alongside its own local definitions.
 
 Ordinary .bss occupies the zero-filled end of the writable PT_LOAD.
