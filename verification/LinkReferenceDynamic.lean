@@ -26,7 +26,8 @@ private def gnu (first : Nat) (names : List Name) : Chunk :=
 
 def definition (j : Job) (m : Map) (s : Objects.Symbol) : Symbol :=
   let label := ((j.pieces.find? (·.sec.index == s.sect)).map Piece.label).getD ""
-  ⟨s.name,s.info,index m label,addr m label + s.value,s.size⟩
+  let base := if s.kind == 6 then addr m label - tlsBase m else addr m label
+  ⟨s.name,s.info,index m label,base + s.value,s.size⟩
 
 def symbols (j : Job) (m : Map) : List Symbol :=
   [⟨[],0,0,0,0⟩] ++ (j.imports.map fun i => Symbol.mk i.name (16+i.kind) 0 0 0) ++
@@ -49,14 +50,16 @@ def chunks (j : Job) (m : Map) : List Chunk :=
     (6,addr m ".dynsym"),(11,24),(4,addr m ".hash"),(0x6ffffef5,addr m ".gnu.hash")] ++
     j.versions.tags m ++ rela ++ [(0,0)]
   let payload := j.pieces.map fun p =>
-    Chunk.mk p.label 1 p.sec.flags p.align 0 "" 0 (literalCells 0 p.content)
+    Chunk.mk p.label p.sec.kind p.sec.flags p.align 0 "" 0 (literalCells 0 p.content)
   [⟨".dynstr",3,2,1,0,"",0,literalCells 0 strtab⟩,
    ⟨".dynsym",11,2,8,24,".dynstr",1,symtab⟩,sysv (j.imports.length+names.length),
    gnu (j.imports.length+1) names] ++ j.versions.chunks j.soname strings ++
   ordinary j m ++ payload ++
   [⟨".dynamic",6,3,8,16,".dynstr",0,words 8 (tags.flatMap fun (k,v) => [k,v])⟩]
 
-def plan (j : Job) := layout (chunks j (layout (chunks j [])).spots)
+def plan (j : Job) :=
+  let tbssSize := ((j.pieces.find? (·.label == ".tbss")).map (·.sec.size)).getD 0
+  layout (chunks j (layout (chunks j []) tbssSize).spots) tbssSize
 
 def expected (j : Job) : List Relr.Dynamic.DynSym :=
   (symbols j (plan j).spots).map fun s => ⟨s.name,s.info,0,s.shndx,s.value⟩

@@ -1,5 +1,7 @@
 # Dynamic ELF output from Lean
 
+For shared libraries exporting thread-local variables, see [dynamic TLS providers](link-tls.md#dynamic-providers).
+
 [LinkReference.Dynamic](../verification/LinkReferenceDynamic.lean) builds
 Linux x86-64 shared objects from an ELF relocatable object. Supply a
 SONAME, optionally a default symbol version, and any direct shared

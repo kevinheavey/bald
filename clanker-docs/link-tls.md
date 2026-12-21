@@ -54,3 +54,32 @@ symbols, zero-only and initialized-only blocks, page alignment and GC.
 It checks TLS symbol values, both offset widths and signed addends.
 Negative controls change the emitted header, template, symbol and
 relocation bytes, and exercise invalid input types, offsets and overflow.
+
+## Dynamic providers
+
+[The shared-object front end](link-dynamic.md) also accepts an
+unversioned leaf object exporting strong default-visible TLS definitions.
+It supports one `.tdata` and one `.tbss` section, each optional and aligned
+up to one page. This profile rejects dependencies, ordinary data, code,
+groups and relocations. The same dynamic symbol, string and hash writers
+publish module-relative values. The zero tail consumes no file bytes,
+so `.dynamic` can start at the same address as `.tbss`.
+
+[The certificate](../verification/LinkReferenceDynamicTls.lean) uses
+[the TLS provider reader](../verification/DynTlsElf.lean) on the finished
+bytes. It supplies a witness module ID of one and a block size rounded to
+the requested alignment. The actual loader selects its own module ID
+and placement. [The proofs](../verification/LinkReferenceDynamicTlsProofs.lean)
+connect the decoded symbols to the export rows and the decoded template
+to every initialized and zero-filled byte.
+
+```sh
+(cd verification && python3 ../scripts/compile-lean.py --deps --exe LinkReferenceDynamicMain LinkReferenceDynamicProofs)
+python3 verification/link_dynamic_tls.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
+```
+
+[The replay](../verification/link_dynamic_tls.py) starts two workers
+before dlopen and checks distinct, simultaneously live addresses in
+all three threads. In the mixed case a GCC-built shared object reads
+both values through global-dynamic TLS. The Lean linker constructs the
+provider. The consumer and glibc's loader are external test inputs.

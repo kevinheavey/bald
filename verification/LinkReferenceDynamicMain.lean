@@ -1,4 +1,4 @@
-import LinkReferenceDynamic
+import LinkReferenceDynamicTls
 
 /-! Only the command front end accesses files. -/
 open LinkReference.Dynamic
@@ -12,12 +12,19 @@ def main (args : List String) : IO Unit := do
     | _ => (none,rest)
   let input::libs := files | throw (IO.userError usage)
   let others ← libs.mapM fun (path : String) => IO.FS.readBinFile path
-  let j ← IO.ofExcept (prepare (ascii name) version (← IO.FS.readBinFile input) others)
+  let obj ← IO.FS.readBinFile input
+  let f ← IO.ofExcept (Relr.Elf.Objects.readInfoAs 8 1 obj)
+  let tls := Tls.isProvider f
+  let j ← IO.ofExcept (if tls then do
+      Relr.Elf.need (version.isNone && others.isEmpty) "expected unversioned leaf TLS module"
+      Tls.prepare (ascii name) obj f
+    else prepare (ascii name) version obj others)
   match mode with
   | "-o" =>
-    let b ← IO.ofExcept (link j)
+    let b ← IO.ofExcept (if tls then Tls.link j else link j)
     IO.FS.withFile path .writeNew fun f => f.write b
   | "--check" =>
-    let _ ← IO.ofExcept (audit j (← IO.FS.readBinFile path))
-    pure ()
+    let image ← IO.FS.readBinFile path
+    IO.ofExcept (if tls then (Tls.audit j image).map (fun _ => ())
+      else (audit j image).map (fun _ => ()))
   | _ => throw (IO.userError usage)

@@ -1,3 +1,4 @@
+import DynTlsLayoutMir
 import LinkReferenceElf
 
 /-! File offsets are also virtual addresses before rebasing. The metadata,
@@ -51,16 +52,31 @@ structure Layout where
   spots : Map
   phdrs : List Program
   shoff : Nat
+  tbssSize : Nat
 
-def layout (chunks : List Chunk) : Layout :=
+/-- The TLS zero tail consumes no file bytes. The next writable
+contribution can start at the same position as .tbss. -/
+def tlsProgram (xs : Map) (tbssSize : Nat) : List Program :=
+  let sections := xs.map fun s =>
+    let zero := s.chunk.kind == 8
+    Relr.Dynamic.TlsLayout.Mir.Section.mk s.chunk.flags s.pos s.pos s.pos
+      (if zero then tbssSize else s.chunk.size) s.chunk.align zero true
+  (Relr.Dynamic.TlsLayout.Mir.layout false sections).toList.map fun h =>
+    ⟨⟨7,h.offset,h.vaddr,h.filesz,h.memsz⟩,4,h.align⟩
+
+def tlsBase (m : Map) := ((m.find? (·.chunk.flags == 0x403)).map Spot.pos).getD 0
+
+def layout (chunks : List Chunk) (tbssSize : Nat := 0) : Layout :=
   let code := chunks.filter (·.flags == 6)
-  let phnum := if code.isEmpty then 4 else 5
+  let tls := chunks.filter (·.flags == 0x403)
+  let phnum := (if code.isEmpty then 4 else 5) + (if tls.isEmpty then 0 else 1)
   let head := 64 + 56*phnum
   let ro := place head (chunks.filter (·.flags == 2))
   let rxStart := up (finish head ro)
   let rx := place rxStart code
   let rwStart := up (finish rxStart rx)
-  let rw := place rwStart (chunks.filter (·.flags == 3))
+  let rw := place rwStart (tls.filter (·.kind == 1) ++ tls.filter (·.kind == 8) ++
+    chunks.filter (·.flags == 3))
   let endLoad := finish rwStart rw
   let alloc := ro ++ rx ++ rw
   let names := (alloc.map (·.chunk.label)) ++ [".shstrtab"]
@@ -70,7 +86,8 @@ def layout (chunks : List Chunk) : Layout :=
     [segment 1 6 rwStart (endLoad-rwStart) page]
   let dyn := (rw.find? (·.chunk.label == ".dynamic")).toList.map fun s =>
     segment 2 6 s.pos s.chunk.size 8
-  ⟨alloc ++ [str],loads ++ dyn ++ [segment 0x6474e551 6 0 0 16],alignTo str.stop 8⟩
+  ⟨alloc ++ [str],loads ++ dyn ++ tlsProgram rw tbssSize ++
+    [segment 0x6474e551 6 0 0 16],alignTo str.stop 8,tbssSize⟩
 
 def Layout.size (l : Layout) := l.shoff + 64*(l.spots.length+1)
 
@@ -80,7 +97,7 @@ def Layout.cells (l : Layout) : List Cell :=
   let sh := l.spots.indexed.flatMap fun (i,s) =>
     let c := s.chunk
     sectionCells (l.shoff+64*(i+1)) (offset (names.getD i []) names)
-      c.kind c.flags (if c.flags == 0 then 0 else s.pos) s.pos c.size
+      c.kind c.flags (if c.flags == 0 then 0 else s.pos) s.pos (if c.kind == 8 then l.tbssSize else c.size)
       (index l.spots c.link) c.info c.align c.stride
   elfHeader 0 l.phdrs.length l.shoff (l.spots.length+1) 3 ++ ph ++
     l.spots.flatMap Spot.cells ++ sh
