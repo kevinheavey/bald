@@ -10,6 +10,7 @@ import tempfile
 
 from link_arch_aarch64 import immediates
 from link_arch_archive import archives
+from link_arch_attributes import attributes
 from link_arch_audit import audits
 from link_arch_base import bases
 from link_arch_frame_scripts import script_frames
@@ -353,6 +354,7 @@ def main():
         alignment(args)
         offsets(args)
         regions(args)
+        attributes(args)
         widths(args)
         bases(args)
         cascade(args)

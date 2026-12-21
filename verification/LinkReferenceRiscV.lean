@@ -1,3 +1,4 @@
+import LinkReferenceRiscVAttributes
 import LinkReferenceRiscVIsa
 import LinkReferenceRiscVOptimize
 import LinkReferenceRiscVGot
@@ -141,7 +142,9 @@ def decoder : Backend := {backend 0 true with acceptsFlags := validFlags}
 
 def choose (objects : List ByteArray) (relax : Bool) (gp : Bool := false) : ResultOf Backend := do
   let flags := objects.map fun b => Relr.Elf.number b 48 4
-  let result := backend (flags.foldl (· ||| ·) 0) relax gp
+  let files ← objects.mapM Attributes.read
+  Attributes.validate files
+  let result := backend (flags.foldl (· ||| ·) 0) relax (gp && Attributes.allowsGP files)
   need (flags.all result.acceptsFlags) "incompatible RISC-V ABI flags"
   return GotRelax.wrap result
 

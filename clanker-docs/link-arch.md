@@ -267,6 +267,20 @@ float ABI and TSO flag must agree across selected files. The output
 takes the union of their RVC bits. An unextracted archive member
 does not contribute flags. Instructions may start at halfword
 addresses in a compressed image.
+
+[File attributes](../verification/LinkReferenceRiscVAttributes.lean)
+are checked after archive selection. Stack alignment must agree
+(default 16 bytes). A6C and A7 atomics cannot be combined. A file
+with unknown x3 usage can mix with global-pointer or shadow-stack
+code. Other nonzero uses must match. Even with `--relax-gp`, every
+selected file must allow x3 as gp (usage 0 or 1) before either
+the producer or the auditor can use gp-relative instructions.
+The [proofs](../verification/LinkReferenceRiscVAttributeProofs.lean)
+relate that choice to every selected file. The
+[tests](../verification/link_arch_attributes.py) also check archive
+extraction, optional and mandatory tags and malformed extents.
+The output omits the non-allocated attributes section.
+
 [Local ISA selection](../verification/LinkReferenceRiscVIsa.lean)
 uses the latest local `$xrv64…` mapping at the original offset. A
 mapping without C or Zca disables compressed edits in that region.
