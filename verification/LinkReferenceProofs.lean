@@ -133,6 +133,8 @@ run_cmd do
       ``Relr.Dynamic.Script.Insert.moved, ``Relr.Dynamic.Script.Insert.conserved,
       ``Relr.Dynamic.Script.Index.compiled, ``Relr.Dynamic.Script.Index.roots_eq,
       ``Packing.ScriptLayout.Pool.take_eq,
+      ``ScriptPhdr.member_alignment, ``ScriptPhdr.allocated_congruent,
+      ``ScriptPhdr.residue, ``ScriptPhdr.adjusted_congruent, ``ScriptPhdr.inventoryDeclared,
       ``ScriptPhdr.grouped, ``ScriptPhdr.output_order,
       ``ScriptPhdr.covered_iff, ``ScriptPhdr.count, ``ScriptPhdr.named_load, ``ScriptPhdr.readback,
       ``ScriptPhdr.prepared, ``ScriptPhdr.link_checked, ``ScriptPhdr.implements,

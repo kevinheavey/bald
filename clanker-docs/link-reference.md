@@ -1182,10 +1182,16 @@ fixes the header size before evaluating expressions. A bank selector
 can precede a load name, as in `>ROM :code`. Each nonempty output has
 one load, named explicitly or inherited. The first must name its load.
 The [packing pass](../verification/LinkReferenceScriptPhdrPacking.lean)
-groups consecutive outputs by that name and uses the ordinary region
-allocator. Two outputs in one load can leave up to 1 MiB of file-backed
-padding between them. Separate loads can skip whole virtual pages
-without allocating the intervening file bytes.
+groups consecutive outputs by that name. Each run uses the same region
+placement and page sharing rules as automatic loads. For declared loads
+the [file cursor](../verification/LinkReferenceScriptFiles.lean) also
+accounts for the greatest alignment of any member. For example, a
+load at `0x420010` with a later section aligned to `0x4000` needs
+`p_offset % 0x4000 == 0x10`. The [tests](../verification/link_reference_output_alignment.py)
+also check this rule when the whole load is NOBITS. Such a load has
+no file bytes. Each generated file gap, including the adjustment before
+a declared load, is limited to 1 MiB. Separate loads can skip whole
+virtual pages without allocating the intervening file bytes.
 
 Two declared loads may share a page when a second file mapping
 preserves the first one's data and permissions. For example, change

@@ -51,7 +51,7 @@ def check_output_alignment(ref, linkers, gnu):
     args = ["-T", script, obj]
     count = 0
 
-    def compare(src, group, size, base, load=None):
+    def compare(src, group, size, base, load=None, start=None):
         nonlocal count
         script.write_text(src)
         for i, tool in enumerate([[ref], *group]):
@@ -59,6 +59,15 @@ def check_output_alignment(ref, linkers, gnu):
             run(*tool, "-o", out, *args)
             execute(out, 42)
             data = out.read_bytes()
+            if start is not None:
+                kind, flags, off, v, _, _, _, align = struct.unpack_from("<II6Q", data, 64+56)
+                require((kind, flags, v, align) == (1, 6, start, size) and off % size == v % size,
+                        (src, tool, hex(v), hex(off), align))
+                if not i:
+                    corrupt = bytearray(data)
+                    struct.pack_into("<Q", corrupt, 64+56+48, 4096)
+                    Path("bad-load-align").write_bytes(corrupt)
+                    run(ref, "--audit", "bad-load-align", *args, failure="uncaught exception")
             table = symbols(out)
             want = {"first": base, "second": base+8, "scratch": (base+24+127) & -128,
                     "width": size, "zero_width": 128}
@@ -87,6 +96,19 @@ def check_output_alignment(ref, linkers, gnu):
         size = max(n, 16)
         compare(SOURCE.replace("1 << 8", str(n)), tools, size, (0x420010+size-1) & -size)
     compare(SOURCE.replace(".data :", ".data : AT(0x510000)"), tools, 256, 0x420100, 0x510000)
+    declared = "PHDRS { code PT_LOAD FLAGS(5); ram PT_LOAD FLAGS(6); }" + SOURCE
+    declared = declared.replace("1 << 8", "16384").replace("*(.text*) }", "*(.text*) } :code")
+    declared = declared.replace("}\n  .bss", "} :ram\n  .bss")
+    declared = declared.replace("*(.bss*) }", "*(.bss*) } :ram")
+    compare(declared, tools, 16384, 0x424000, start=0x424000)
+    script.write_text(declared.replace("16384", "1 << 22"))
+    run(ref, "-o", "excessive-gap", *args, failure="invalid declared load map")
+    require(not Path("excessive-gap").exists(), "unbounded declared load padding")
+    lead = assemble("before", '.section .lead,"aw"\n.long 9\n')
+    args.append(lead)
+    compare(declared.replace(".data :", ".lead : { *(.lead) } :ram .data :"),
+            tools, 16384, 0x424000, start=0x420010)
+    args.pop()
     compare(SOURCE.replace("1 << 8", "36"), gnu, 64, 0x420040)
     compare(SOURCE.replace(".data :", ".data 0x420011 :"), gnu, 256, 0x420100)
     compare(SOURCE.replace(".data :", ".data BLOCK(256) :"), gnu, 256, 0x420100)
@@ -97,4 +119,35 @@ def check_output_alignment(ref, linkers, gnu):
         script.write_text(SOURCE.replace("ALIGN(1 << 8)", attr))
         run(ref, "-o", "reject-align", *args, failure="uncaught exception")
         require(not Path("reject-align").exists(), attr)
+    # An all-NOBITS LOAD has no file-backed member to supply its
+    # offset. The initial residue can still be larger than a page.
+    sparse = assemble("sparse-lead", '.section .lead,"aw",@nobits\n.zero 5')
+    args.append(sparse)
+    script.write_text("""
+PHDRS { code PT_LOAD FLAGS(5); data PT_LOAD FLAGS(6); heap PT_LOAD FLAGS(6); }
+SECTIONS {
+  .text 0x410000 : { *(.text*) } :code
+  .data 0x420000 : { *(.data*) } :data
+  .lead 0x432010 (NOLOAD) : { *(.lead) } :heap
+  .bss (NOLOAD) : ALIGN(16384) { *(.bss*) } :heap
+}
+""")
+    # GNU ld can use only the page residue for this empty file range.
+    for i, tool in enumerate([[ref], *[t for t in tools if t[0] != "ld.bfd"]]):
+        out = Path(f"sparse-aligned-{i}")
+        run(*tool, "-o", out, *args)
+        execute(out, 42)
+        data = out.read_bytes()
+        kind, flags, off, addr, _, n, mem, align = struct.unpack_from("<II6Q", data, 64+112)
+        require((kind, flags, addr, n, mem, align) == (1, 6, 0x432010, 0, 0x2003, 16384)
+                and off % align == addr % align, (tool, addr, n, mem, off, align))
+        run(ref, "--audit", out, *args)
+        if not i:
+            run(ref, "--check", out, *args)
+            broken = bytearray(data)
+            struct.pack_into("<Q", broken, 64+112+8, 16)
+            Path("bad-residue").write_bytes(broken)
+            run(ref, "--audit", "bad-residue", *args, failure="uncaught exception")
+        else:
+            count += 1
     return count
