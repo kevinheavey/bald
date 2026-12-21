@@ -25,6 +25,7 @@ import LinkReadyState
 import LinkReadyFinish
 import LinkGlobalUndefined
 import LinkReadyOriginal
+import LinkReadyImage
 import LinkStorageBlock
 import Lean
 
@@ -85,6 +86,9 @@ run_cmd do
       ``Globals.bald_resolve_types.Global.impl.undefined, ``Globals.bald_resolve_types.Global.impl.name,
       ``undefined_global, ``long_name, ``initialized_name, ``winner_name,
       ``borrowed, ``symbol_name, ``original_name, ``initial_name,
+      ``LinkReference.Keys.item_at, ``Directory.local_row, ``Directory.id_iff,
+      ``Directory.visit, ``Publications.visits, ``ShardVisits.covers, ``ShardVisits.same, ``ShardVisits.first,
+      ``ShardVisits.build, ``ShardVisits.name_at, ``Publications.initialized, ``GatheredImage.initialized, ``link_initialized,
       ``LinkReference.Keys.shard_count, ``LinkReference.Keys.local_check,
       ``LinkReference.Keys.prepared_counts, ``LinkReference.Keys.guard_counts,
       ``NameData.Faithful.permutation, ``GatheredImage.shard_size, ``GatheredImage.worker_checks,

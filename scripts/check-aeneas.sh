@@ -638,6 +638,7 @@ target_check() (
         LinkReadyRegion LinkReadyWalk LinkReadyFinish
         LinkGlobalUndefined
         LinkReadyBorrow LinkReadySpelling LinkReadyOriginal
+        LinkReadySource LinkReadyVisit LinkReadyVisits LinkReadyCover LinkReadyNames LinkReadyImage
         LinkBatchProofs)
     # Keep the staged proof sources and the checked module list in sync.
     # The translated crates and their adapters are already in place.

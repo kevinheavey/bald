@@ -2379,6 +2379,19 @@ checks the empty constant, range operands, returned slice and
 separate side-table lookup for wrapped names. Only original names
 enter the reconstruction proof.
 
+   [Initialization from selected files](../verification/aeneas/LinkReadyImage.lean)
+   discharges the coverage and consistency conditions of the region
+   proof for all 16 shards. [Inverting the directory](../verification/aeneas/LinkReadySource.lean)
+   finds a selected input row for each local number, even if no relocation
+   uses it. The [ordered visits](../verification/aeneas/LinkReadyVisits.lean)
+   use the actual key or local-number read from each published record.
+   The [first visit](../verification/aeneas/LinkReadyCover.lean)
+   determines the borrowed spelling. Later visits to that number have
+   identical bytes. The [final name region](../verification/aeneas/LinkReadyNames.lean)
+   has no holes, and each file slot points to its own spelling at the
+   rebased ID. This models the immutable name fields of the globals.
+   It does not replay changes to each definition during the walk.
+
    [Whole-link numbering](../verification/aeneas/LinkBatchShards.lean)
    shares this allocation across every initialized contribution in a
    fresh link. [The input proof](../verification/aeneas/LinkBatchInputs.lean)
