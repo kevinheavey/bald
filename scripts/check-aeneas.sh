@@ -583,7 +583,7 @@ target_check() (
         LinkSelectionState LinkSelectionTable LinkSelectionCommon LinkSelectionArchive
         LinkSelectionUpdate LinkSelectionReplay
         CommonPack LinkStorageStep LinkStorageLoop LinkStorageValues LinkStorageBlock LinkStorageAddress
-        LinkBatchRead LinkBatchRoutes LinkBatchLookup LinkBatchSymbols LinkBatchWeak
+        LinkBatchRead LinkBatchRoutes LinkBatchLookup LinkBatchSymbols LinkBatchWeak LinkBatchNames
         LinkBatchNumbering LinkBatchNative LinkBatchPartition
         LinkBatchOwners LinkBatchShared LinkBatchFields
         LinkBatchSizes LinkBatchStep

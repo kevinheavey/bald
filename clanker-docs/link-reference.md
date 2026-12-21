@@ -1510,6 +1510,12 @@ placements from the entry and relocation graph alone.
    the same local number only for the same key or unkeyed pair.
    The input still has to fit the native counts and host slices.
 
+   [The name scan](../verification/aeneas/LinkBatchNames.lean) starts
+   at the physical `sh_info` boundary and reads every nonlocal row with
+   the translated ELF symbol, binding and string readers. It recovers
+   the original name bytes and undefined-weak flag in file order, even
+   for unused slots. An absent symbol table yields an empty list.
+
    [Whole-link numbering](../verification/aeneas/LinkBatchShards.lean)
    shares this allocation across every initialized contribution in a
    fresh link. An input supplies the shard and key or unkeyed pair of

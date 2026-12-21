@@ -7,6 +7,7 @@ import LinkKeyMapped
 import LinkKeyRegions
 import LinkBatchShards
 import LinkBatchFields
+import LinkBatchNames
 import LinkStorageBlock
 import Lean
 
@@ -82,6 +83,7 @@ run_cmd do
       ``LinkReference.Slots.fill, ``LinkReference.Slots.complete, ``LinkReference.Slots.filled,
       ``LinkReference.Slots.fetched, ``LinkReference.Slots.Base.example,
       ``same_query, ``Numbering.ownership, ``Numbering.same, ``Numbering.capacity, ``Numbering.row,
+      ``names_length, ``name_slot, ``scan_names,
       ``winner_query, ``missing_query, ``same_destination_iff, ``native_numbering, ``native_rows,
       ``step_ok, ``replay, ``LinkObjects.Rows.ordered, ``all_parts,
       ``link_agrees, ``audit_agrees, ``stripped_agrees] do
