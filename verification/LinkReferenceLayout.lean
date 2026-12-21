@@ -16,13 +16,29 @@ open LinkObjects LinkPlan Packing
 @[inline] def noteStart (j : Job) := 64 + 56 * phCount j
 @[inline] def headerEnd (j : Job) := noteStart j + j.propertyBytes.length
 @[inline] def beginAt (j : Job) := up (headerEnd j)
-@[inline] def regions (j : Job) := allocate (origin + beginAt j) (beginAt j) (batches j)
-@[inline] def endAt (j : Job) := extent false (origin + beginAt j) (beginAt j) (batches j)
-@[inline] def fileEnd (j : Job) := extent true (origin + beginAt j) (beginAt j) (batches j)
+/-- Before the declared LOADs are built, symbol and branch resolution
+also run the automatic layout. With FILEHDR the first payload may lie
+on the image base page. Keep the provisional read-only mapping just
+below that page. The declared writer uses the script's actual mapping. -/
+def headerBase (j : Job) :=
+  if j.options.declaredFileHdr && j.propertyBytes.isEmpty then origin - beginAt j else origin
+
+theorem headerBase_aligned (j : Job) : headerBase j % page = 0 := by
+  have a : beginAt j % page = 0 := (up_spec _).2.2
+  unfold headerBase
+  split
+  · unfold page origin
+    unfold page at a
+    omega
+  decide
+
+@[inline] def regions (j : Job) := allocate (headerBase j + beginAt j) (beginAt j) (batches j)
+@[inline] def endAt (j : Job) := extent false (headerBase j + beginAt j) (beginAt j) (batches j)
+@[inline] def fileEnd (j : Job) := extent true (headerBase j + beginAt j) (beginAt j) (batches j)
 @[inline] def outputs (j : Job) := (regions j).flatMap Region.outputs
 
 theorem region_count (j : Job) : (regions j).length = (batches j).length := by
-  simpa [regions] using congrArg List.length (inventory (origin + beginAt j) (beginAt j) (batches j))
+  simpa [regions] using congrArg List.length (inventory (headerBase j + beginAt j) (beginAt j) (batches j))
 
 theorem output_mem {j : Job} {s : OutputSection} (m : s ∈ outputs j) :
     s.region ∈ regions j ∧ s.placed ∈ s.region.sections := by

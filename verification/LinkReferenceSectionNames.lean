@@ -88,13 +88,15 @@ def supply (r : Request) (ignored : List Edge) (xs : List Binding) : Request :=
 
 inductive View where
   | ordinary
+  | declared (programs : Job → List Program)
   | audit (b : ByteArray) (stripped : Bool)
 
 def View.physical : View → Job → Job
   | .ordinary, j => Sharing.physical j (Sharing.aliases j)
-  | .audit .., j => j
+  | .declared _, j | .audit .., j => j
 
 def View.loadMap : View → Job → List Program
+  | .declared programs, j => programs j
   | .audit b _, _ => loads b
   | .ordinary, j => Merge.loadMap j
 

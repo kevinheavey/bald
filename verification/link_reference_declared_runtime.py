@@ -22,7 +22,7 @@ PHDRS {
   stack PT_GNU_STACK FLAGS(6);
 }
 SECTIONS {
-  . = 0x410000 + SIZEOF_HEADERS;
+  . = 0x400000 + SIZEOF_HEADERS;
   .boot : { *(.text*) } :code
   .eh_frame_hdr 0x420000 : { *(.eh_frame_hdr) } :ro :idx
   .eh_frame 0x424008 : { KEEP(*(.eh_frame)) } :ro
@@ -70,13 +70,13 @@ def verify(path, combined):
     programs = list(struct.iter_unpack("<II6Q", data[64:end]))
     kinds = [6, 1, 1, 1, 1, 7, 0x6474e550, 0x6474e551] if combined else [6, 1, 1, 1, 7, 0x6474e551]
     require([p[0] for p in programs] == kinds, (path, programs))
-    require(struct.unpack_from("<Q", data, 24)[0] == 0x410000+end, "entry ignored PHDRS count")
+    require(struct.unpack_from("<Q", data, 24)[0] == 0x400000+end, "entry ignored PHDRS count")
     pos = at(data, 0x430000)
     require(struct.unpack_from("<II", data, pos) == (17, end), "wrong generated header size")
     [tls] = [p for p in programs if p[0] == 7]
     if combined:
         inspect(data, {"x": (42, 4), "y": (0, 32)}, reference=False)
-        verify_frames(path, ["test"])
+        verify_frames(path, ["test"], base=0x400000)
         [frame] = named_sections(data, ".eh_frame")
         size, = struct.unpack_from("<Q", data, frame+32)
         require(struct.unpack_from("<IQ", data, pos+8) == (size, 0x431004), "stale frame size")

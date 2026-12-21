@@ -32,7 +32,7 @@ def propertyPrograms (data : List Nat) (off : Nat) : List Program :=
     [Program.linear ⟨4,off,origin + off,n,n⟩ 4 8,Program.linear ⟨0x6474e553,off,origin + off,n,n⟩ 4 8]
 
 @[inline] def programs (j : Job) : List Program :=
-  [Program.linear ⟨1,0,origin,beginAt j,beginAt j⟩ 4 page] ++
+  [Program.linear ⟨1,0,headerBase j,beginAt j,beginAt j⟩ 4 page] ++
   (regions j).map (fun r => r.program) ++
   [Program.linear ⟨0x6474e551,0,0,0,0⟩ 6 16] ++ propertyPrograms j.propertyBytes (noteStart j)
 

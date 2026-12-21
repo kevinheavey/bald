@@ -11,12 +11,13 @@ from link_reference_tools import at, require, symbols
 def script_data(args):
     check_words(args, False)
     check_words(args, True)
+    check_words(args, True, front=True)
     check_words(args, False, relocated=True)
     check_words(args, True, relocated=True)
     print("AArch64 and RV64 script-defined references, data commands and PHDRS passed")
 
 
-def check_words(args, declared, relocated=False):
+def check_words(args, declared, relocated=False, front=False):
     script = Path("words.ld")
     source = """
     PHDRS {
@@ -48,6 +49,8 @@ def check_words(args, declared, relocated=False):
         source = source.replace(".payload :", ".payload : AT(0x581000)")
         source = source.replace("(NOLOAD) :", "(NOLOAD) : AT(0x600000)")
         source = source.replace("LONG(42)", "LONG(LOADADDR(.payload) - 0x581000 + 42)")
+    if front:
+        source = source.replace("0x480000", "0x400000 + SIZEOF_HEADERS")
     script.write_text(source)
     for target, flags, body in [
         ("aarch64", [], """
@@ -74,6 +77,8 @@ def check_words(args, declared, relocated=False):
         name = target + ("-phdr-words" if declared else "-words")
         if relocated:
             name += "-rom"
+        if front:
+            name += "-front"
         obj = assemble(args.clang, target, name, f".globl {entry}\n{entry}:" + body + """
             .data
             .globl sample
@@ -95,7 +100,7 @@ def check_words(args, declared, relocated=False):
             require(table["area"][0] == 0x500000 and len(data) < 1 << 20,
                     (target, tool, "sparse reservation"))
             addr = table["answer"][0]
-            require(addr == 0x481004, (target, addr))
+            require(addr == (0x401004 if front else 0x481004), (target, addr))
             require(struct.unpack_from("<IQHB", data, at(data, addr)) == (42, addr, 0x1234, 0x56),
                     (target, tool, "script words"))
             require(struct.unpack_from("<QI", data, at(data, addr+15)) == (0x500000, 1 << 20),
@@ -113,6 +118,8 @@ def check_words(args, declared, relocated=False):
                 run(args.ref, "--audit-stripped", "bad-physical", *inputs, failure="uncaught exception")
             if declared:
                 count = struct.unpack_from("<H", data, 56)[0]
+                if front:
+                    require(table[entry][0] == 0x400000+64+56*count, (target, tool, "header page"))
                 require(struct.unpack_from("<I", data, at(data, addr+27))[0] == 64+56*count,
                         (target, tool, "declared table size"))
                 if target == "riscv64" and count == 5:

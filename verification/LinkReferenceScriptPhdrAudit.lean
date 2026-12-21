@@ -57,11 +57,15 @@ def audit (s : Spec) (j : Job) (b : ByteArray) : ResultOf Unit := do
   need (decide (Valid s xs)) "invalid PHDRS membership"
   need ((table s xs).indexed.all fun (i,p) => matchesAt b extra i p) "declared program header mismatch"
 
-def ordinary (draft : Draft) (r : Request) (view : SectionBounds.View) : ResultOf Job := do
-  let spec ← describe draft r.options
-  let loadsFor := match view with
-    | .ordinary => fun j => table spec (packed spec j)
-    | _ => view.loadMap
-  SectionBounds.run r view ((·.job) <$> Boundaries.resolveWith r loadsFor) (fun p => pure p.job)
+/-- Assignments, generated data and final relocations must all
+observe the same mapping of the ELF header and section boundaries. -/
+def ordinary (draft : Option Draft) (r : Request) (view : SectionBounds.View) : ResultOf Job := do
+  let v ← match draft,view with
+    | some d,.ordinary => do
+      let spec ← describe d r.options
+      pure (SectionBounds.View.declared fun j => table spec (packed spec j))
+    | none,.ordinary => return ← Entities.resolve r
+    | _,_ => pure view
+  SectionBounds.run r v ((·.job) <$> Boundaries.resolveWith r v.loadMap) (fun p => pure p.job)
 
 end LinkReference.ScriptPhdr

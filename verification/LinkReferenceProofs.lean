@@ -135,6 +135,7 @@ run_cmd do
       ``Packing.ScriptLayout.Pool.take_eq,
       ``ScriptPhdr.member_alignment, ``ScriptPhdr.allocated_congruent,
       ``ScriptPhdr.residue, ``ScriptPhdr.adjusted_congruent, ``ScriptPhdr.inventoryDeclared,
+      ``ScriptPhdr.allocated_after, ``ScriptPhdr.after_headers,
       ``ScriptPhdr.grouped, ``ScriptPhdr.output_order,
       ``ScriptPhdr.Metadata.unbacked, ``ScriptPhdr.Metadata.prepared, ``ScriptPhdr.Metadata.readback,
       ``ScriptPhdr.Metadata.link_checked, ``ScriptPhdr.Metadata.published,

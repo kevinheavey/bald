@@ -681,8 +681,9 @@ uses GCC and Clang, an archive, a retained lookup table, hidden symbols,
 a generated pointer table and three memory banks in one executable.
 
 
-The location counter starts at zero. Leave space for the read-only
-header mapping at 0x400000 and separate permission changes by pages.
+The location counter starts at zero. Automatic loads reserve a read-only
+header mapping starting at 0x400000. Separate permission changes by pages.
+A declared load with `FILEHDR PHDRS` can share its first page with the headers.
 The final output address must meet the strictest input alignment.
 Each output must have one storage type and permission class. Adjacent
 compatible outputs share a load. An intervening unused page starts a
@@ -1214,8 +1215,21 @@ and reuses it for each output. A load can carry initialized data followed
 by a zero-fill tail.
 The first load may include `FILEHDR PHDRS` together. A leading
 `PT_PHDR PHDRS` requires that mapping. A trailing non-executable
-`PT_GNU_STACK` is optional. The minimum payload address and page
-compatibility requirements still apply.
+`PT_GNU_STACK` is optional. With a header mapping the first instruction
+can follow the program table directly, subject to input alignment.
+
+```ld
+PHDRS { code PT_LOAD FILEHDR PHDRS FLAGS(5); }
+SECTIONS { .text 0x400000 + SIZEOF_HEADERS : { *(.text) } :code }
+```
+
+Without `FILEHDR`, round the header reservation up to a page.
+[after_headers](../verification/LinkReferenceScriptPhdrPacking.lean)
+proves that every output file offset follows the complete table.
+When an input references `__ehdr_start`, the relocation, script assignments
+and [generated words](../verification/LinkReferenceScriptDataBounds.lean)
+all use the address from the declared load. The sectionless audit recovers
+it from the candidate's load map and checks that map against the script.
 
 For x86-64 local-exec TLS and compacted frames, a declared table can
 include one read-only `PT_TLS` and one read-only `PT_GNU_EH_FRAME`.

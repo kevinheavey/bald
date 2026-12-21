@@ -159,7 +159,7 @@ theorem verifyAt_iff (j : Job) (l : Layout) (b : ByteArray) :
     verifyAt j l b = true ↔ Implements j l b := by
   simp only [verifyAt,Implements,Bool.and_eq_true,decide_eq_true_eq,validateAt_iff]
 
-private theorem after_header (j : Job) : origin + beginAt j ≤ endAt j := (Packing.monotone ..).1
+private theorem after_header (j : Job) : headerBase j + beginAt j ≤ endAt j := (Packing.monotone ..).1
 
 private theorem fits (j : Job) : fileEnd j ≤ (directory j).size := by
   simp only [Directory.size,directory,OutputTables.shoff,OutputTables.shstr,OutputTables.str,outputTables]
@@ -183,10 +183,10 @@ private theorem order (j : Job) : (programs j).Pairwise NextLoad := by
     have a : beginAt j % page = 0 := (up_spec _).2.2
     intro _ _
     refine ⟨.inl ?_, .inl (by simpa using! disk)⟩
-    change up (origin + beginAt j) ≤ s.addr
-    unfold up origin
-    unfold page at a
-    unfold origin at h
+    change up (headerBase j + beginAt j) ≤ s.addr
+    have base := headerBase_aligned j
+    unfold up
+    unfold page at a base
     omega
   · refine List.Pairwise.imp ?_ (Packing.separate ..)
     intro a b bounds _ _
@@ -232,7 +232,7 @@ theorem implements {machine flags : Nat} (ok : Executable j b machine flags) (sc
   · intro d mem
     have top := scope.1
     have power : page &&& (page - 1) = 0 := by decide
-    have firstPage : 0 % page = origin % page := by decide
+    have firstPage : 0 % page = headerBase j % page := (headerBase_aligned j).symm
     rw [programs,List.mem_append] at mem
     rcases mem with mem | note
     case inr => exact ((note_programs _ _ _).2 d note).2
@@ -241,7 +241,7 @@ theorem implements {machine flags : Nat} (ok : Executable j b machine flags) (sc
     · refine ⟨by simp,by simp,by simp,fun _ =>
         ⟨.inl ?_,Nat.le_refl _,?_,firstPage,Or.inl rfl,power,firstPage⟩⟩
       · simpa using first
-      · change origin + beginAt j < 2^47
+      · change headerBase j + beginAt j < 2^47
         exact Nat.lt_of_le_of_lt (after_header j) top
     · obtain ⟨s,ms,rfl⟩ := List.mem_map.mp m
       have perms := (scope.2.2.2.1 _ (region_part ms)).1

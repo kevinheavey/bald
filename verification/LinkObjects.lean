@@ -499,6 +499,7 @@ structure LinkOptions where
   definitions : List Assignment := []
   archiveMode : ArchiveMode := .lazy
   script : Option String := none
+  declaredFileHdr : Bool := false
   markers : List SectionMarker := []
   hidden : List (List Nat) := []
   origins : Relr.Dynamic.Script.Origins := #[]

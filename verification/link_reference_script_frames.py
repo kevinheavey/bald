@@ -20,7 +20,7 @@ SECTIONS {
 """
 
 
-def verify(path, names, reserved=0, physical=0x420000, alignment=4):
+def verify(path, names, reserved=0, physical=0x420000, alignment=4, base=0x410000):
     """GNU ld can trim FDE padding. Check each pointer independent of record sizes."""
     data = path.read_bytes()
     [frame] = named_sections(data, ".eh_frame")
@@ -29,7 +29,7 @@ def verify(path, names, reserved=0, physical=0x420000, alignment=4):
     addr, pos, length = struct.unpack_from("<QQQ", data, header+16)
     n, = struct.unpack_from("<H", data, 56)
     entry, = struct.unpack_from("<Q", data, 24)
-    require(entry == 0x410000+64+56*(n+reserved), (path, "incorrect SIZEOF_HEADERS"))
+    require(entry == base+64+56*(n+reserved), (path, "incorrect SIZEOF_HEADERS"))
     require((va, addr) == (0x424008, 0x420000), (path, "scripted frame placement"))
     require(at(data, va) == off and at(data, addr) == pos, (path, "unmapped frames"))
     [ph] = [h for h in struct.iter_unpack("<II6Q", data[64:64+56*n]) if h[0] == 0x6474e550]

@@ -7,6 +7,7 @@ import LinkReferenceFrameAudit
 import LinkReferenceStripped
 import LinkReferenceSequence
 import LinkReferenceArchScript
+import LinkReferenceScriptDataBounds
 import LinkReferenceScriptProvide
 import LinkReferenceScriptPhdrRuntimeAudit
 import LinkReferenceScriptRoots
@@ -205,7 +206,7 @@ private def warnOrphans (j : Job) : IO Unit := do
     IO.eprintln s!"warning: orphan section {Relr.Dynamic.Script.spelling x} in input {x.file}"
 
 private def readRequest (a : Arguments) (src : ScriptSource.State) (roots : ScriptRoots.Roots)
-    (script : Option String) (target : Arch.Script.Target) : IO Input := do
+    (script : Option String) (target : Arch.Script.Target) (draft : Option ScriptPhdr.Draft) : IO Input := do
   let external := target.headers
   let opt := { a.options with
     script := script
@@ -252,13 +253,15 @@ private def readRequest (a : Arguments) (src : ScriptSource.State) (roots : Scri
   let profile := if runtime then ReadMode.runtime else .reference
   let opt ← IO.ofExcept (ScriptProvide.prepare symbol opt (ScriptProvide.ordinary stages a.gc profile))
   let runtimeView := Frames.Audit.Script.observe target.file
+  let observe := if runtime then runtimeView else
+    fun r => ScriptPhdr.ordinary draft r (match target.file with
+      | some b => .audit b target.stripped
+      | none => .ordinary)
   let lower := fun opt => do
     let r ← ScriptOrigins.ordinary opt a.gc paths stages profile
     if runtime then
       return ← ScriptData.materialize 62 0 r.options external r (ScriptData.append r) runtimeView
-    ScriptData.prepare r external
-  let observe := if runtime then runtimeView else
-    fun r => Boundaries.Plan.job <$> Boundaries.resolve r
+    ScriptData.prepare r external observe
   let r ← IO.ofExcept (ScriptSymbols.resolve opt external lower observe)
   if opt.orphanPolicy == some .warn then warnOrphans (← IO.ofExcept (observe r))
   return .inl (r,if runtime || Runtime.needsCompaction r then .runtime else .ordinary)
@@ -277,7 +280,7 @@ private def declaredStatic (draft : ScriptPhdr.Draft) (request : Request ⊕ Arc
         | some b => do
           let _ ← EmptyArrays.audit r b target.stripped
           pure (.audit b target.stripped)
-      return (← ScriptPhdr.ordinary draft r view,62,0)
+      return (← ScriptPhdr.ordinary (some draft) r view,62,0)
     | .inr p =>
       let j ← match target.file with
         | none => p.finish
@@ -327,7 +330,8 @@ def main (args : List String) : IO Unit := do
   let source := if source.isNone && a.options.orphanPolicy.any (· != .place) then
       some ScriptSource.standard else source
   let (script,draft) ← IO.ofExcept (ScriptPhdr.extract source candidate)
-  let request ← readRequest a src roots script target
+  let mapped := draft.any fun d => d.decls.any (·.fileHdr)
+  let request ← readRequest {a with options.declaredFileHdr := mapped} src roots script target draft
   if let some d := draft then return ← declared d request target (mode == "--check") name prior
   match mode with
   | "-o" =>

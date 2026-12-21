@@ -55,7 +55,9 @@ theorem grouped (s : Spec) (prev : List String) (gs : List Group) :
       rw [add]
       split <;> exact congrArg (g :: ·) ih
 
-def start (s : Spec) := up (size s.decls)
+/-- A FILEHDR load owns the page containing the program table. Its
+first contribution may start at the very next byte. -/
+def start (s : Spec) := if s.decls.any (·.fileHdr) then size s.decls else up (size s.decls)
 
 def allocatedFor (s : Spec) (gs : List Group) :=
   allocateDeclared (origin+start s) (start s) (batchesFor s [] gs)
@@ -83,6 +85,20 @@ def endOf (s : Spec) (rs : List Packing.Region) :=
   let globals := (syms.filter fun x => x.info ≥ 16).eraseDups
   let last := endOf s (allocatedFor s (design j).groups)
   ⟨(rows s j).map OutputSection.row,⟨[],0,0,0,0,0⟩ :: (locals ++ globals),locals.length+1,last⟩
+
+theorem after_headers {s : Spec} {gs : List Group} {x : OutputSection}
+    (mem : x ∈ (allocatedFor s gs).flatMap Packing.Region.outputs) :
+    size s.decls ≤ x.file := by
+  have room : size s.decls ≤ start s := by
+    unfold start
+    split
+    · exact Nat.le_refl _
+    exact (up_spec _).1
+  obtain ⟨r,allocated,row⟩ := List.mem_flatMap.mp mem
+  have lower := Nat.le_trans room (allocated_after allocated)
+  obtain ⟨t,_,rfl⟩ := List.mem_map.mp row
+  unfold OutputSection.file OutputSection.offset
+  split <;> exact Nat.le_trans lower (Nat.le_add_right ..)
 
 theorem output_order (s : Spec) (j : Job) :
     (rows s j).map (fun x => x.placed.group) = (design j).groups := by
