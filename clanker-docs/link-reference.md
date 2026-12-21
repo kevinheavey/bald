@@ -23,8 +23,8 @@ python3 verification/link_reference.py "$ref" --bald target/debug/bald-elf
 ```
 
 For a direct link, supply a new output filename. Options may appear
-among the input files. Use `--` to end option processing. Place GNU
-archives after all regular objects. The reference treats the trailing
+among the input files. Use `--` to end option processing. Place lazy
+GNU archives after all required objects. The reference treats the trailing
 archives as one group. You can use `--start-group` and `--end-group`
 around them explicitly. Repeated scans allow circular dependencies.
 For GNU ld, use the delimiters when comparing a link that needs a
@@ -37,6 +37,11 @@ different result.
 * Each `--defsym=NAME=VALUE` defines an absolute symbol. Values are unsigned
   ELF64 integers in decimal (no leading zeros) or hexadecimal with a `0x`
   prefix. Duplicate strong definitions fail.
+* `--whole-archive` loads every member of subsequent GNU archives at
+  that point in the object list. `--no-whole-archive` restores lazy
+  extraction. Put any required archives before the lazy group and
+  turn off whole-archive mode before `--start-group`. Regular objects
+  are unaffected by these switches. Section GC still applies.
 * `--fortran-common` lets later archive members override COMMON with
   strong definitions. `--archive-mode=gnu` considers earlier archive
   members too, and excludes function providers for these upgrades.
@@ -48,6 +53,7 @@ different result.
 ```sh
 "$ref" -o fresh start.o functions.o
 "$ref" -o cycle start.o --start-group left.a right.a --end-group
+"$ref" -o full start.o --whole-archive plugin.a --no-whole-archive helpers.a
 "$ref" -o custom -e boot -u hook --gc-sections --defsym=limit=0x80 start.o libhelpers.a
 "$ref" --check fresh start.o functions.o
 ld.bfd -static -o other start.o functions.o
@@ -563,12 +569,15 @@ Mergeable read-only constants keep their input layout.
 The reference accepts whole fixed-width units without relocations.
 String sequences must end in a zero code unit of width 1, 2, 4 or 8.
 The external audit requires these contributions to survive intact.
-Each archive uses the checked
-[GNU index reader](../verification/LinkAr.lean). By default a COMMON
-declaration supplies a name and does not request an archive upgrade.
-Each index must agree with its own members, even in an unused archive.
-Regular objects inside a group, multiple explicit groups and objects
-after archives are outside this profile.
+Every nonempty lazy archive needs a [GNU index](../verification/LinkAr.lean).
+A whole archive may omit the index. Each present index must agree with
+its own members, even in an unused archive. The [whole-archive proofs](../verification/LinkReferenceWholeProofs.lean)
+locate each mandatory member between its neighbors, follow physical
+headers through the end of the file, and identify the precise regular
+object slot and declarations assigned to that input. By default
+a COMMON declaration supplies a name and does not request an archive
+upgrade. Regular objects inside a group, multiple explicit groups and
+required inputs after lazy archives are outside this profile.
 
 The proofs use the little-endian integer reader, ABI relocation
 codes and decoding of GNU archive filenames. They check

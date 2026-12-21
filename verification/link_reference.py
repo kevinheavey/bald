@@ -954,7 +954,34 @@ def check(ref, producers):
     frames, dropped = cfi_cases()
     frame_links = frame_programs(ref, start)
 
+    # Weak winners depend on physical member order. The second member
+    # exports a name not required by any input, even after the archive.
+    spare = assemble("forced-extra-member-with-a-long-name", """
+        .section .rodata.spare,"a",@progbits
+        .globl mandatory_extra
+        mandatory_extra: .long 123
+    """)
+    run("ar", "rcs", "all.a", weak, spare, other)
+    run("ar", "rcS", "unindexed.a", other, spare, weak)
+    run("ar", "rcs", "single.a", strong)
+    whole = ["--whole-archive", "all.a", "--no-whole-archive"]
+    bare = ["--whole-archive", "unindexed.a", "--no-whole-archive"]
+    expanded = {
+        "whole-index": [start, weak, spare, other],
+        "whole-no-index": [other, spare, weak, start],
+        "whole-after": [start, weak, spare, other, strong],
+        "whole-gc": ["--gc-sections", start, weak, spare, other],
+        "whole-lazy": [start, weak, spare, other, "single.a"],
+        "whole-empty": [start, strong],
+    }
+    Path("empty-whole.a").write_bytes(b"!<arch>\n")
     cases = [
+        ("whole-index", 11, [start, *whole], []),
+        ("whole-no-index", 13, [*bare, start], []),
+        ("whole-after", 17, [start, *whole, strong], []),
+        ("whole-gc", 11, [start, *whole], ["--gc-sections"]),
+        ("whole-lazy", 11, [start, *whole, "--start-group", "single.a", "--end-group"], []),
+        ("whole-empty", 17, [start, "--whole-archive", "empty-whole.a", strong], []),
         ("common-superpage", 31, [tentative, common_large, superpage], ["--gc-sections"]),
         ("sparse-layout", 9, [start, sparse], []),
         ("common-large", 31, [tentative, common_large, aligned, garbage], []),
@@ -1048,6 +1075,10 @@ def check(ref, producers):
                               stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=10)
         require(lint.returncode == 0 and not lint.stderr, (case, lint.stderr))
         table = symbols(path)
+        if case in expanded:
+            run(ref, "--check", path, *expanded[case])
+            require(("mandatory_extra" in table) == (case not in {"whole-gc", "whole-empty"}),
+                    (case, "unexpected whole archive retention"))
         if case == "frames-dead":
             require(not list(named_sections(data, ".eh_frame")), "unwind data rooted dead code")
         if case == "frames":
@@ -1562,6 +1593,10 @@ def check(ref, producers):
         ([start, strong, "bad-sym64-slot.a"], "archive index mismatch"),
         ([start, "lib.a", "bad.a"], "archive index mismatch"),
         ([start, "--start-group", "lib.a", "bad.a", "--end-group"], "archive index mismatch"),
+        ([start, "--whole-archive", "bad.a"], "archive index mismatch"),
+        ([start, "--whole-archive", "single.a", strong], "duplicate definition"),
+        ([start, "lib.a", "--whole-archive", "single.a"], "expected archives"),
+        ([start, "--whole-archive", "--start-group", "lib.a", "--end-group"], "usage"),
         ([start, "lib.a", strong], "expected archives"),
         ([start, "--start-group", strong, "--end-group"], "expected regular objects"),
         ([start, "lib.a", "--start-group", "right.a", "--end-group"], "expected regular objects"),
