@@ -135,6 +135,7 @@ import LinkReferenceDynamicLocalProofs
 import LinkReferenceDynamicGotProofs
 import LinkReferenceDynamicFixedProofs
 import LinkReferenceDynamicVisibilityProofs
+import LinkReferenceDynamicSymbolicProofs
 import LinkReferenceDynamicWeakProofs
 import LinkReferenceDynamicSelectionProofs
 import LinkReferenceDynamicArrayProofs
@@ -166,6 +167,9 @@ run_cmd do
     ``LinkReference.Dynamic.Fixups.fixedSharing, ``LinkReference.Dynamic.Fixups.separateSlots,
     ``LinkReference.Dynamic.fixedAccess,
     ``LinkReference.Dynamic.exportBinding, ``LinkReference.Dynamic.protectedBinding,
+    ``LinkReference.Dynamic.LocalBinding.certified, ``LinkReference.Dynamic.LocalBinding.decoded,
+    ``LinkReference.Dynamic.LocalBinding.selfFirst, ``LinkReference.Dynamic.LocalBinding.publicLocal,
+    ``LinkReference.Dynamic.LocalBinding.samePriority,
     ``LinkReference.Dynamic.Batch.selected, ``LinkReference.Dynamic.Batch.mandatoryWins,
     ``LinkReference.Dynamic.importRow, ``LinkReference.Dynamic.importBinding,
     ``LinkReference.Dynamic.weakZero,

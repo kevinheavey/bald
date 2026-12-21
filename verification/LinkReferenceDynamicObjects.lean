@@ -98,7 +98,8 @@ def symbols (files : List ObjectFile) (gs : List Group) (version : Option Name)
   -- references are lowered locally before writing the dynamic tables.
   return ⟨defs,es.filter (visible ·.toSymbol),imports,own ++ indices,weakOnly imports mandatory⟩
 
-def references (syms : Symbols) (gs : List Group) (pie : Bool) (f : ObjectFile)
+def references (syms : Symbols) (gs : List Group) (pie : Bool) (binding : LocalBinding)
+    (f : ObjectFile)
     (x : Packing.Piece) : Except String (List Action) := do
   let b := f.data
   let some target := f.info.sections[x.part.block.id%65536]? | throw "bad relocation target"
@@ -128,7 +129,7 @@ def references (syms : Symbols) (gs : List Group) (pie : Bool) (f : ObjectFile)
     if sym > syms.imports.length then
       let some d := syms.defs[sym-syms.imports.length-1]? | throw "missing regular symbol"
       need (!array || d.kind == 2) "expected callback function"
-      if pie || d.other != 0 then
+      if pie || d.other != 0 || binding.includes d.kind then
         return ← localAction b target x (← regularSymbol gs d) p
     let call := family x.part == ".text"
     let function := syms.kind sym == some 2 ||
@@ -167,7 +168,9 @@ structure Input where
 def Input.bases (x : Input) (m : Map) := x.groups.flatMap (Group.bases m)
 
 def inputs (soname : Name) (version interp : Option Name) (objects libs runtime : List ByteArray)
-    (boot : Startup := {}) (script : VersionScript := {}) : Except String Input := do
+    (boot : Startup := {}) (script : VersionScript := {}) (binding : LocalBinding := .ordinary) :
+    Except String Input := do
+  need (binding == .ordinary || interp.isNone) "expected a shared object for symbolic binding"
   need (!script.active || (version.isNone && interp.isNone)) "expected a shared version script"
   need (version.all versionNameOk) "invalid version name"
   need (!soname.isEmpty && !soname.contains 0 && !soname.contains 47) "invalid SONAME"
@@ -186,7 +189,7 @@ def inputs (soname : Name) (version interp : Option Name) (objects libs runtime 
   for g in gs do
     for x in g.slots do
       let some f := files[x.part.block.id/65536]? | throw "missing owner"
-      rows := (← references syms gs interp.isSome f x) :: rows
+      rows := (← references syms gs interp.isSome binding f x) :: rows
   let sites := rows.reverse.flatten
   let indirect := sites.filterMap Action.access
   let refs := sites.filterMap Action.symbolic
@@ -202,7 +205,7 @@ def inputs (soname : Name) (version interp : Option Name) (objects libs runtime 
   -- Keep STT_TLS out of the ordinary dynamic resolution scope.
   let exports := if boot.tls then syms.exports.filter (·.kind != 6) else syms.exports
   let j : Job :=
-    {soname, nodes := script.nodes, pieces := gs.map Group.piece ++ fixups.got ++ ExecTls.reserve tls,
+    {soname, binding, nodes := script.nodes, pieces := gs.map Group.piece ++ fixups.got ++ ExecTls.reserve tls,
      exports, fixups, direct,
      imports := syms.imports, weakImports := syms.weak, calls, pointers, startup, libraries := sources,
      needed := providers.map (·.dir.soname)}

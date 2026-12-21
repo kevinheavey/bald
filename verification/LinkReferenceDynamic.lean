@@ -52,10 +52,12 @@ def chunks (j : Job) (m : Map) (extra : List Rela := []) : List Chunk :=
   let identity := if j.startup.isSome then [(21,0)] else [(14,offset j.soname strings)]
   -- DF_BIND_NOW and DF_1_NOW request eager resolution. Preserve DF_1_PIE.
   let pie := if j.startup.isSome then 0x8000000 else 0
-  -- DF_STATIC_TLS shares DT_FLAGS with DF_BIND_NOW.
+  -- DF_SYMBOLIC, DF_STATIC_TLS and DF_BIND_NOW share DT_FLAGS.
   let tls := if rels.any (·.kind == 18) then 16 else 0
-  let flags := if j.now then [(30,8+tls),(0x6ffffffb,pie+1)]
-    else (if tls == 0 then [] else [(30,tls)]) ++ (if pie == 0 then [] else [(0x6ffffffb,pie)])
+  let flags0 := tls + (if j.binding == .all then 2 else 0) + (if j.now then 8 else 0)
+  let flags1 := pie + (if j.now then 1 else 0)
+  let flags := (if flags0 == 0 then [] else [(30,flags0)]) ++
+    (if flags1 == 0 then [] else [(0x6ffffffb,flags1)])
   let search := j.runpath.toList.map fun p => (29,offset p strings)
   let tags := (j.needed.map fun n => (1,offset n strings)) ++ search ++
     identity ++ flags ++ [(5,addr m ".dynstr"),(10,strtab.length),
@@ -92,9 +94,10 @@ def checkPath (path : Option Name) :=
 
 def prepareMany (soname : Name) (version interp : Option Name) (objects libs : List ByteArray)
     (runtime : List ByteArray := []) (now : Bool := false)
-    (runpath : Option Name := none) (script : VersionScript := {}) : Except String Job := do
+    (runpath : Option Name := none) (script : VersionScript := {})
+    (binding : LocalBinding := .ordinary) : Except String Job := do
   checkPath runpath
-  let x ← Batch.inputs soname version interp objects libs runtime {} script
+  let x ← Batch.inputs soname version interp objects libs runtime {} script binding
   let j := {x.job with now,runpath}
   FrameIndex.attach plan j (x.files.flatMap Batch.ObjectFile.frames) x.bases
 
@@ -133,7 +136,7 @@ def PublishesAt (j : Job) (o : Relr.Dynamic.Dso) (m : Map)
     (extra ++ j.jumps.indexed.map (jumpRequest m o)) ∧
   Relr.Dynamic.publicIndices o.symbols = List.range' (j.imports.length+1) j.exports.length ∧
   Relr.Dynamic.Lazy.eager policy o.dir.ts = j.now ∧ SearchPath j o.src.bytes o.dir ∧
-  Callbacks.Published j m o ∧ j.versions.Agrees o
+  Callbacks.Published j m o ∧ j.versions.Agrees o ∧ j.binding.Matches o
 
 instance (j : Job) (o : Relr.Dynamic.Dso) (m extra) : Decidable (PublishesAt j o m extra) := by
   unfold PublishesAt

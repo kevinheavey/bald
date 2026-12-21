@@ -10,8 +10,14 @@ import LinkReferenceDynamicLibcObjects
 open LinkReference.Dynamic
 
 private def usage := "usage: link-dynamic [--flavor ld.bfd|ld.lld] (-o|--check|--compare-plt|--compare-got|--compare-data) FILE " ++
-  "[-z lazy|-z now] [-rpath DIRS] [--as-needed] (-shared -soname NAME [--version NAME | --version-script FILE] | " ++
+  "[-z lazy|-z now] [-rpath DIRS] [-Bsymbolic|-Bsymbolic-functions] [--as-needed] (-shared -soname NAME [--version NAME | --version-script FILE] | " ++
   "-pie --dynamic-linker PATH [--glibc [--rust-std LIBSTD]]) OBJECT [OBJECT | LIBRARY | --as-needed | --no-as-needed ...] [--runtime LIBRARY ...]"
+
+private def bindingOption : String → Option LocalBinding
+  | "-Bsymbolic" => some .all
+  | "-Bsymbolic-functions" => some .functions
+  | "-Bno-symbolic" => some .ordinary
+  | _ => none
 
 private def publish (path : String) (b : ByteArray) (exe : Bool) : IO Unit := do
   IO.FS.withFile path .writeNew fun f => f.write b
@@ -35,6 +41,8 @@ def main (args : List String) : IO Unit := do
     | "--flavor"::_ => throw (IO.userError usage)
     | _ => pure (Selection.Order.gnu,args)
   let mode::path::opts := args | throw (IO.userError usage)
+  let binding := (opts.filterMap bindingOption).getLast?.getD .ordinary
+  let opts := opts.filter (bindingOption · |>.isNone)
   let (now,opts) ← match opts with
     | "-z"::"now"::tail => pure (true,tail)
     | "-z"::"lazy"::tail => pure (false,tail)
@@ -66,6 +74,8 @@ def main (args : List String) : IO Unit := do
       unless version.isNone && interp.isNone do throw (IO.userError usage)
       let lld := match order with | .gnu => false | .lld => true
       IO.ofExcept (VersionScript.parse (← IO.FS.readFile file) lld)
+  if binding != .ordinary && interp.isSome then
+    throw (IO.userError "expected a shared object for symbolic binding")
   let (libc,files) := match files with
     | "--glibc"::tail => (true,tail)
     | _ => (false,files)
@@ -96,8 +106,8 @@ def main (args : List String) : IO Unit := do
       return ()
     | _ => throw (IO.userError usage)
   let f ← IO.ofExcept (Relr.Elf.Objects.readInfoAs 8 1 obj)
-  if script.active && (TlsUse.isConsumer f || TlsLocal.selected f || Tls.isProvider f) then
-    throw (IO.userError "version scripts require an ordinary shared object")
+  if (script.active || binding != .ordinary) && (TlsUse.isConsumer f || TlsLocal.selected f || Tls.isProvider f) then
+    throw (IO.userError "version scripts and symbolic binding require an ordinary shared object")
   if TlsUse.isConsumer f then
     if !more.isEmpty || interp.isSome || version.isSome || !extra.isEmpty then
       throw (IO.userError "expected an unversioned shared TLS consumer with direct dependencies")
@@ -123,7 +133,7 @@ def main (args : List String) : IO Unit := do
       Relr.Elf.need (more.isEmpty && interp.isNone && version.isNone && runpath.isNone && others.isEmpty &&
         extra.isEmpty) "expected unversioned leaf TLS module"
       Tls.prepare (ascii name) obj f now
-    else prepareMany (ascii name) version interp (obj::more) others extra now runpath script)
+    else prepareMany (ascii name) version interp (obj::more) others extra now runpath script binding)
   IO.ofExcept (Selection.check files j.needed)
   match mode with
   | "-o" =>

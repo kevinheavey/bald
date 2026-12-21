@@ -91,7 +91,7 @@ end Versions
 
 theorem versionMap {j : Job} {b : ByteArray} (c : Certificate j b) :
     j.versions.Agrees c.obj := by
-  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,versions⟩ := c.published
+  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,versions,_⟩ := c.published
   exact versions
 
 /-- The spelling name@ produces VERSYM 0x8001 when a version table

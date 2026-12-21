@@ -33,7 +33,7 @@ export LEAN_PATH=$(mktemp -d)
     LinkReferenceDynamicLibcProofs LinkReferenceDynamicLibcScope LinkReferenceDynamicPackProofs \
     LinkReferenceDynamicGotProofs LinkReferenceDynamicCompareGotProofs \
     LinkReferenceDynamicZeroProofs LinkReferenceDynamicLocalProofs \
-    LinkReferenceDynamicFixedProofs LinkReferenceDynamicVisibilityProofs LinkReferenceDynamicWeakProofs \
+    LinkReferenceDynamicFixedProofs LinkReferenceDynamicVisibilityProofs LinkReferenceDynamicWeakProofs LinkReferenceDynamicSymbolicProofs \
     LinkReferenceDynamicSelectionProofs LinkReferenceDynamicArrayProofs LinkReferenceDynamicVersionScriptProofs)
 ref="$LEAN_PATH/LinkReferenceDynamicMain"
 echo 'long count = 17;' | gcc -x c -fPIC -c -o count.o -
@@ -273,6 +273,24 @@ their own image. A non-default reference requires a regular definition.
 The [replay](../verification/link_dynamic_visibility.py) checks public
 lookup and preloaded replacements across all three linkers.
 
+In ordinary shared objects, `-Bsymbolic-functions` binds regular function
+definitions locally, including their addresses in saved pointers and
+GOT slots. Data still permits interposition. `-Bsymbolic` covers both
+classes and sets DF_SYMBOLIC. `-Bno-symbolic` restores the default.
+The last switch wins. Imported functions still use the runtime scope.
+
+The [proofs](../verification/LinkReferenceDynamicSymbolicProofs.lean)
+show that affected exports remain public, with no runtime symbol
+relocation targeting those definitions. When DF_SYMBOLIC or DT_SYMBOLIC
+is present, the object's own matching definition has priority during
+ordinary lookup. All three comparison modes check this policy.
+The [replay](../verification/link_dynamic_symbolic.py) combines a weak
+function, data and a dependency under version scripts and preloads.
+
+```sh
+python3 verification/link_dynamic_symbolic.py "$ref" --bald target/debug/bald-elf
+```
+
 Locally bound GOT operands use [relative slots](../verification/LinkReferenceDynamicFixedProofs.lean),
 one for each distinct output label and offset. These words follow the
 symbolic GLOB_DAT slots. The proof shows the two regions are disjoint
@@ -319,9 +337,10 @@ for a transitive dependency.
 
 `--flavor ld.bfd` (the default) considers regular inputs before each
 library. `--flavor ld.lld` considers all regular inputs. Put this option
-first, before `-o` or `--check`. It controls demand ordering only. For
-example, in the data example above, count.so can be omitted if the
-definition comes from count.o.
+first, before `-o` or `--check`. It controls demand ordering and
+[version script](#version-definitions-and-imports) behavior. In the
+data example above, count.so can be omitted if the definition comes
+from count.o.
 
 ```sh
 "$ref" --flavor ld.bfd -o local.so -shared -soname local.so ptr.o count.o --as-needed count.so

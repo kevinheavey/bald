@@ -1,4 +1,5 @@
 import LinkReferenceDynamicFixups
+import LinkReferenceDynamicSymbolic
 
 /-! Dynamic links start at ELF snapshots. Keep the original symbol rows
 and input section offsets until the output addresses are known. -/
@@ -30,6 +31,7 @@ structure Job where
   needed : List Name := []
   ranges : List LinkObjects.Unwind.Span := []
   now : Bool := false
+  binding : LocalBinding := .ordinary
   runpath : Option Name := none
   fixups : Fixups := ⟨[],[],[]⟩
   direct : List Direct := []
