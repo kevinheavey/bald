@@ -967,6 +967,13 @@ prefix and takes three bytes when replaced by a NOP.
     in `__mod_init_func` rather than becoming `__init_offsets`.
   - An x86_64h object is refused in a plain x86_64 image; plain x86_64
     objects may go into an x86_64h image.
+  - A library with allowable clients may be linked by its parent umbrella
+    (the install path's leaf, `.../System`) and its siblings
+    (`-umbrella System`), and, with no `-client_name`, by the client the
+    install path's leaf names (`.../libFoo_debug.A.dylib` gives `Foo`).
+    ld64.lld infers the client from the output's basename alone. As in
+    ld64.lld, a library naming only an umbrella stays linkable, where ld64
+    refuses a direct link from outside that umbrella.
   - Bitcode archive members for another architecture are skipped like
     native ones.
   - A name still only a common after undefined names are resolved loads

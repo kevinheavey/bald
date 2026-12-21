@@ -9,8 +9,8 @@ use bald_macho_fat::{fat_slice_for, is_fat};
 use bald_macho_read::{array_bounds, command_iter, filetype, read_at, validate_string_table};
 use bald_macho_types::{
     DyldInfoCommand, DylibCommand, LC_DYLD_EXPORTS_TRIE, LC_DYLD_INFO, LC_DYLD_INFO_ONLY, LC_ID_DYLIB,
-    LC_REEXPORT_DYLIB, LC_SUB_CLIENT, LC_SYMTAB, LinkeditDataCommand, MH_BUNDLE, MH_DYLIB, MH_DYLIB_STUB, MH_EXECUTE,
-    MachHeader64, SymtabCommand,
+    LC_REEXPORT_DYLIB, LC_SUB_CLIENT, LC_SUB_FRAMEWORK, LC_SYMTAB, LinkeditDataCommand, MH_BUNDLE, MH_DYLIB,
+    MH_DYLIB_STUB, MH_EXECUTE, MachHeader64, SymtabCommand,
 };
 /// A shared library on the link line: its install name (recorded as an
 /// `LC_LOAD_DYLIB` dependency) and the set of symbols it exports.
@@ -35,6 +35,8 @@ pub struct MachoDylib {
     pub inlined: Vec<Inlined>,
     /// Explicit clients permitted to link this library directly.
     pub allowable_clients: Vec<String>,
+    /// The umbrella it belongs to, whose framework and siblings may link it.
+    pub parent_umbrella: Option<String>,
     /// Exports taken from dependencies `-flat_namespace` loads, not re-exports.
     pub flat_inherited: Vec<Vec<u8>>,
 }
@@ -102,7 +104,7 @@ pub fn parse_loader_bytes(
 /// needs them, so they are read on that miss rather than with the exports.
 pub fn rpaths(whole: &[u8], cputype: i32, subtype: Option<i32>, arch: Option<&str>) -> Vec<Vec<u8>> {
     if tbd_v5::is_json_tbd(whole) {
-        return tbd_v5::rpaths(whole, arch).into_iter().map(String::into_bytes).collect();
+        return bald_macho_tbd_json_schema::rpaths(whole, arch).into_iter().map(String::into_bytes).collect();
     }
     bald_macho_tbd_policy::binary_rpaths(whole, cputype, subtype)
 }
@@ -130,6 +132,7 @@ fn parse_dylib_bytes_impl(name: &str, data: &[u8], cputype: i32) -> Result<Macho
     let mut install_name = None;
     let mut reexported = Vec::new();
     let mut allowable_clients = Vec::new();
+    let mut parent_umbrella = None;
     let mut compatibility_version = 0x1_0000u32;
     let mut current_version = 0x1_0000u32;
     let mut exports: Vec<Vec<u8>> = Vec::new();
@@ -141,11 +144,15 @@ fn parse_dylib_bytes_impl(name: &str, data: &[u8], cputype: i32) -> Result<Macho
     for (off, lc, command) in commands {
         let cmdsize = command.len();
         match lc.cmd {
-            LC_SUB_CLIENT => {
+            LC_SUB_CLIENT | LC_SUB_FRAMEWORK => {
                 let start = read_at::<u32>(command, 8, "LC_SUB_CLIENT")? as usize;
                 let rest = command.get(start..).filter(|_| start >= 12).context("invalid LC_SUB_CLIENT offset")?;
                 let end = memchr::memchr(0, rest).context("unterminated LC_SUB_CLIENT")?;
-                allowable_clients.push(std::str::from_utf8(&rest[..end])?.to_owned());
+                let text = std::str::from_utf8(&rest[..end])?.to_owned();
+                match lc.cmd {
+                    LC_SUB_CLIENT => allowable_clients.push(text),
+                    _ => parent_umbrella = Some(text),
+                }
             }
             LC_ID_DYLIB | LC_REEXPORT_DYLIB => {
                 let dc: DylibCommand = read_at(command, 0, "LC_ID_DYLIB")?;
@@ -264,6 +271,7 @@ fn parse_dylib_bytes_impl(name: &str, data: &[u8], cputype: i32) -> Result<Macho
         compatibility_version,
         current_version,
         allowable_clients,
+        parent_umbrella,
         ..MachoDylib::default()
     })
 }

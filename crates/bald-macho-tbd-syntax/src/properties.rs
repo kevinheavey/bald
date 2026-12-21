@@ -285,6 +285,9 @@ pub fn as_json_with_policy(
             }
         }
         library["flags"] = json!([{ "attributes": strings(node.get("flags"))? }]);
+        let umbrellas = node.get("parent-umbrella").and_then(|list| list.sequence().ok()).unwrap_or_default();
+        let umbrellas = umbrellas.iter().filter_map(|entry| entry.get("umbrella")?.scalar().ok());
+        library["parent_umbrellas"] = umbrellas.map(|umbrella| json!({ "umbrella": umbrella })).collect();
         let mut symbols = Vec::new();
         let mut clients = Vec::new();
         let mut client_policy = false;
