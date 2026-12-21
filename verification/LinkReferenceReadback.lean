@@ -79,18 +79,25 @@ theorem read_symbols (ok : prepare r = .ok j) (image : Executable j b) :
   intro t
   exact read_array _ _ fun _ _ pos => (output_symbol ok image pos).1
 
-private theorem identification (image : Executable j b) :
-    number b 0 4 = 0x464c457f ∧ number b 4 1 = 2 ∧ number b 5 2 = 0x101 := by
-  have magic : number b 0 8 = 0x00010102464c457f :=
-    headRead (c := ⟨0,8,0x00010102464c457f⟩) image (by simp [elfHeader])
+theorem identification (image : Executable j b) :
+    number b 0 4 = 0x464c457f ∧ number b 4 1 = 2 ∧ number b 5 2 = 0x101 ∧
+    bytes b 7 = (outputTables j).osabi := by
+  have magic : number b 0 8 = elfIdent (outputTables j).osabi :=
+    headRead (c := ⟨0,8,elfIdent (outputTables j).osabi⟩) image (by simp [elfHeader])
   have all := (Metadata.number_octets b 0 8).2.symm
   rw [magic] at all
   have parts : Relr.Store.read (bytes b) 0 8 =
       [bytes b 0,bytes b 1,bytes b 2,bytes b 3,bytes b 4,bytes b 5,bytes b 6,bytes b 7] := rfl
   rw [parts] at all
-  change _ = [127,69,76,70,2,1,1,0] at all
+  have ident : Relr.octets 8 (elfIdent (outputTables j).osabi) =
+      [127,69,76,70,2,1,1,(outputTables j).osabi] := by
+    unfold OutputTables.osabi
+    split <;> rfl
+  rw [ident] at all
   simp only [List.cons.injEq] at all
-  obtain ⟨a,c,d,e,f,g,h,_⟩ := all
+  obtain ⟨a,c,d,e,f,g,h,abi,_⟩ := all
+  rw [abi]
+  simp only [and_true]
   change Relr.value [bytes b 0,bytes b 1,bytes b 2,bytes b 3] = _ ∧
     Relr.value [bytes b 4] = 2 ∧ Relr.value [bytes b 5,bytes b 6] = _
   rw [a,c,d,e,f,g,h]
@@ -114,7 +121,7 @@ theorem readback (ok : prepare r = .ok j) (image : Executable j b) :
     readInfoAs 8 2 b = .ok (outputTables j).decoded := by
   let t := outputTables j
   have cells : Present b t.cells := (Present.append image.1.2).2
-  obtain ⟨magic,cls,version⟩ := identification image
+  obtain ⟨magic,cls,version,_⟩ := identification image
   have kind : number b 16 2 = 2 := headRead (c := ⟨16,2,2⟩) image (by simp [elfHeader])
   have machine : number b 18 2 = 62 := headRead (c := ⟨18,2,62⟩) image (by simp [elfHeader])
   have current : number b 20 4 = 1 := headRead (c := ⟨20,4,1⟩) image (by simp [elfHeader])

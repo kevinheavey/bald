@@ -141,7 +141,7 @@ def Layout.cells (l : Layout) : List Cell :=
     sectionCells (l.shoff+64*(i+1)) (offset (names.getD i []) names)
       c.kind c.flags (if c.flags == 0 then 0 else s.pos) s.pos size
       (index l.spots c.link) c.info c.align c.stride
-  elfHeader l.entry l.phdrs.length l.shoff (l.spots.length+1) 3 ++ ph ++
+  elfHeader 0 l.entry l.phdrs.length l.shoff (l.spots.length+1) 3 ++ ph ++
     l.spots.flatMap Spot.cells ++ sh
 
 def Layout.build (l : Layout) := Cell.pack l.size l.cells

@@ -73,7 +73,7 @@ structure Entry where
 
 def Entry.id (e : Entry) := if e.span.start == 0 then e.owner else e.serial
 def Entry.key (e : Entry) := e.serial * 257
-def Entry.defn (e : Entry) : Defn := ⟨e.key,e.id,0,false,0,3,none⟩
+def Entry.defn (e : Entry) : Defn := ⟨e.key,e.id,0,0,0,3,none⟩
 
 def entries (j : Job) : List Entry := Id.run do
   if j.options.script.isSome || !j.options.hints.isEmpty then return []

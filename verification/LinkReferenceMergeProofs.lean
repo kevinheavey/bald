@@ -51,7 +51,7 @@ theorem matching_host (ready : Ready j xs) {a : Alias} (m : a ∈ xs) :
 
 theorem programs_read (file : (image j xs).dir.Present b) :
     loads b = programs (physical j xs) :=
-  read_programs (machine := 62) (flags := 0) (entryPoint := target (placement j xs) j.start) (off := (tables j xs).shoff)
+  read_programs (osabi := (tables j xs).osabi) (machine := 62) (flags := 0) (entryPoint := target (placement j xs) j.start) (off := (tables j xs).shoff)
     (count := (tables j xs).allocated.length+4) fun c m => file.2 c (List.mem_append_left _ m)
 
 theorem verified (ready : Ready j xs) (file : (image j xs).dir.Present b)
@@ -64,10 +64,10 @@ theorem verified (ready : Ready j xs) (file : (image j xs).dir.Present b)
   let l := placement j xs
   let t := tables j xs
   have head {x : Cell}
-      (m : x ∈ elfHeader (target l j.start) (programs c).length t.shoff (t.allocated.length+4)) :=
+      (m : x ∈ elfHeader t.osabi (target l j.start) (programs c).length t.shoff (t.allocated.length+4)) :=
     file.2 x (List.mem_append_left _ (List.mem_append_left _ m))
-  have ident : number b 0 8 = 0x00010102464c457f :=
-    head (x := ⟨0,8,0x00010102464c457f⟩) (by simp [elfHeader])
+  have ident : number b 0 8 = elfIdent t.osabi :=
+    head (x := ⟨0,8,elfIdent t.osabi⟩) (by simp [elfHeader])
   have off : number b 32 8 = 64 := head (x := ⟨32,8,64⟩) (by simp [elfHeader])
   have count : number b 56 2 = (programs c).length :=
     head (x := ⟨56,2,(programs c).length⟩) (by simp [elfHeader])
@@ -77,7 +77,7 @@ theorem verified (ready : Ready j xs) (file : (image j xs).dir.Present b)
     rw [Packing.ScriptLayout.tableSize,headerSize,stride,count]
   unfold Mapping Header
   rw [ph,ident,off,count,file.1,size]
-  refine ⟨⟨by decide,head (x := ⟨16,2,2⟩) (by simp [elfHeader]),
+  refine ⟨⟨elfIdent_magic _,head (x := ⟨16,2,2⟩) (by simp [elfHeader]),
     head (x := ⟨18,2,62⟩) (by simp [elfHeader]),
     head (x := ⟨20,4,1⟩) (by simp [elfHeader]),
     head (x := ⟨24,8,target l j.start⟩) (by simp [elfHeader]),

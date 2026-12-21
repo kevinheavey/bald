@@ -154,21 +154,36 @@ must install FS before accessing TLS.
 
 ## Static visibility
 
-Hidden and protected globals still resolve by name across regular objects
-and selected archive members. Strong, weak and COMMON precedence is
-unchanged. For a given name, any hidden declaration takes priority over
-protected, then default. This includes undefined references and losing
-definitions, even when GC drops their sections. A local with the same
-name and a member left in the archive have no effect.
+Internal, hidden and protected globals resolve by name across regular
+objects and selected archive members. For each spelling, internal takes
+priority over hidden, then protected, then default. This includes
+undefined references and losing definitions, even when GC drops their
+sections. A local with the same name and a member left in the archive
+have no effect. Private callback boundaries and explicitly hidden script
+assignments stay hidden.
 
-The reference preserves the winning global or weak binding in
-`.symtab`. The [visibility proof](../verification/LinkReferenceVisibility.lean)
-relates its `st_other` byte to symbol slots in selected files.
-`--audit` also accepts a hidden symbol localized by the external linker
-if it retains hidden visibility. GNU script localization can also clear
-`st_other` for explicitly hidden names. The history certificate reader still
-requires default visibility. The [static cases](../verification/link_reference_static.py)
-include freestanding GCC and, when installed, Clang programs.
+The [visibility proof](../verification/LinkReferenceVisibility.lean)
+relates the emitted `st_other` byte to symbol slots in selected files.
+`--audit` accepts an internal or hidden symbol localized by the external
+linker if it retains that visibility. GNU script localization can also
+clear `st_other` for explicitly hidden names. The history certificate
+reader still requires default visibility.
+
+The reference preserves the winning ELF binding in `.symtab`. This
+includes `STB_GNU_UNIQUE` for object definitions in ordinary sections,
+as used by GCC for C++17 inline variables. COMDAT selection happens
+first. Surviving unique definitions follow the strong definition rules,
+including duplicate errors. Like GNU ld, the reference replaces an
+earlier weak object with a unique definition. LLD can retain the earlier
+weak definition in this case.
+
+The [ELF header proof](../verification/LinkReferenceReadback.lean)
+reads back the GNU OS ABI byte when the image publishes a unique symbol.
+An unused archive member or collected definition cannot set that byte.
+The [binding cases](../verification/link_reference_bindings.py) exercise
+archive extraction, visibility precedence and C++ COMDAT selection.
+The [static cases](../verification/link_reference_static.py) include
+freestanding GCC and Clang programs.
 
 ## Mergeable strings and constants
 
@@ -1174,7 +1189,7 @@ exception data.
   appears at the corresponding offset in memory.
 * [published_global](../verification/LinkReferencePublished.lean) proves
   the converse for the output table. Every global row identifies a
-  selected definition with the same value, size and weak binding.
+  selected definition with the same value, size, type and binding.
   For a live external use, looking up a definition succeeds exactly
   when the executable contains a global row with that name.
 * [global_unique](../verification/LinkReferenceUnique.lean) proves that
@@ -1943,7 +1958,8 @@ nonempty ordinary `.text`, `.rodata`, `.data` PROGBITS contributions,
 and [function pointer arrays](#constructor-and-destructor-arrays) on
 x86-64, [application-defined names and large data](#script-placement),
 local and section-symbol references,
-default, hidden and protected global and weak symbols, absolute definitions,
+default, internal, hidden and protected global and weak symbols, GNU unique
+object definitions, absolute definitions,
 nonempty global `STT_OBJECT` COMMON declarations,
 COMDAT, GNU section retention, optional section GC, the frame records
 described above and x86-64 RELA types 64, PC32, PLT32,

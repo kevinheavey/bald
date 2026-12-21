@@ -45,7 +45,7 @@ abbrev maxAlignment : Nat := 2^46
 
 def fromSymbol (file i : Nat) (sym : Symbol) : Defn :=
   let k := if sym.binding = 0 then localKey file i else key sym.name
-  ⟨k,file*65536+sym.sect,sym.value,sym.binding == 2,sym.size,sym.kind,
+  ⟨k,file*65536+sym.sect,sym.value,sym.binding,sym.size,sym.kind,
     if sym.sect == shnCommon then some sym.name else none⟩
 
 /-- A non-file SHN_ABS symbol retains a file-qualified identity for
@@ -117,6 +117,14 @@ theorem classify_exact (mode id off kind k addend weakUndef) :
       ⟨id, off, kind, some k, addend, mode == .reference && weakUndef⟩ := by
   cases mode <;> cases kind <;> rfl
 
+/-- GNU C++ inline variables commonly use a unique object binding in
+a COMDAT. The static linker keeps its binding in the output and applies
+strong definition rules after group selection. -/
+def externalBinding (mode : ReadMode) (sym : Symbol) :=
+  sym.binding == 1 || sym.binding == 2 ||
+    (mode == .reference && sym.binding == 10 && sym.kind == 1 &&
+      sym.sect > 0 && sym.sect < 0xff00)
+
 def rowKey (mode : ReadMode) (idx : Nat) (file : FileInfo) (index : Nat) (sym : Symbol) :
     ResultOf Nat :=
   if sym.binding == 0 && mode == .reference then do
@@ -125,7 +133,7 @@ def rowKey (mode : ReadMode) (idx : Nat) (file : FileInfo) (index : Nat) (sym : 
       "invalid local target"
     pure (localKey idx index)
   else do
-    need (sym.binding == 1 || sym.binding == 2) "expected external binding"
+    need (externalBinding mode sym) "expected external binding"
     pure (key sym.name)
 
 def weakZero (sym : Symbol) :=
@@ -243,8 +251,8 @@ def readDeclaration (idx : Nat) (mode : ReadMode) (f : FileInfo) (row : Nat × S
             "unsupported local symbol"
           return (some defn,none)
     return (none,none)
-  need ((sym.binding == 1 || sym.binding == 2) && !sym.name.isEmpty &&
-    (sym.other == 0 || (mode == .reference && (sym.other == 2 || sym.other == 3))) &&
+  need (externalBinding mode sym && !sym.name.isEmpty &&
+    (sym.other == 0 || (mode == .reference && (sym.other == 1 || (sym.other == 2 || sym.other == 3)))) &&
     sym.kind ≤ 2)
     "unsupported external symbol or visibility"
   let k := key sym.name
@@ -426,7 +434,7 @@ theorem Assignment.nonzero (a : Assignment) : a.index ≠ 0 := by
   · decide
 
 def Assignment.defn (a : Assignment) : Defn :=
-  ⟨key a.name.bytes,0,a.value,false,0,0,none⟩
+  ⟨key a.name.bytes,0,a.value,1,0,0,none⟩
 
 /-- The selected input sections associated with a linker-provided
 section boundary. The addresses are hints for external audits. -/
@@ -490,10 +498,13 @@ structure Job where
   absolute : List Absolute
 
 /-- Merge declarations by spelling, independently of the winning definition.
-STV_HIDDEN is more restrictive than STV_PROTECTED despite its lower code. -/
+An explicit script or private callback boundary is hidden. Otherwise
+INTERNAL precedes HIDDEN, then PROTECTED, then DEFAULT. -/
 def Job.visibility (j : Job) (name : List Nat) : Nat :=
   let requests := (select j.source.input).flatMap Object.visibility
-  if requests.contains (name,2) || j.options.concealed name then 2
+  if j.options.concealed name then 2
+  else if requests.contains (name,1) then 1
+  else if requests.contains (name,2) then 2
   else if requests.contains (name,3) || j.options.marked name then 3 else 0
 
 def Job.other (j : Job) (name : List Nat) (info : Nat) :=

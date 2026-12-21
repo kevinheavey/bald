@@ -28,9 +28,14 @@ def programCells (p : Nat) (d : Program) : List Cell :=
   [⟨p,4,s.kind⟩,⟨p+4,4,d.flags⟩,⟨p+8,8,s.offset⟩,⟨p+16,8,s.vaddr⟩,
    ⟨p+24,8,s.vaddr⟩,⟨p+32,8,s.filesz⟩,⟨p+40,8,s.memsz⟩,⟨p+48,8,d.align⟩]
 
-def elfHeader (entryPoint phnum shoff shnum : Nat) (kind : Nat := 2)
+def elfIdent (osabi : Nat) := 0x00010102464c457f + 2^56 * osabi
+
+theorem elfIdent_magic (osabi : Nat) : elfIdent osabi % 2^56 = 0x00010102464c457f := by
+  rw [elfIdent,Nat.add_mul_mod_self_left]
+
+def elfHeader (osabi entryPoint phnum shoff shnum : Nat) (kind : Nat := 2)
     (machine : Nat := 62) (flags : Nat := 0) : List Cell :=
-  [⟨0,8,0x00010102464c457f⟩,⟨8,8,0⟩,⟨16,2,kind⟩,⟨18,2,machine⟩,⟨20,4,1⟩,
+  [⟨0,8,elfIdent osabi⟩,⟨8,8,0⟩,⟨16,2,kind⟩,⟨18,2,machine⟩,⟨20,4,1⟩,
    ⟨24,8,entryPoint⟩,⟨32,8,64⟩,⟨40,8,shoff⟩,⟨48,4,flags⟩,⟨52,2,64⟩,
    ⟨54,2,56⟩,⟨56,2,phnum⟩,⟨58,2,64⟩,⟨60,2,shnum⟩,⟨62,2,shnum-1⟩]
 
@@ -150,6 +155,11 @@ def SectionHeader.cells (h : SectionHeader) (names : List Name) (p : Nat) :=
 
 namespace OutputTables
 
+/-- STB_GNU_UNIQUE is a GNU extension. Only published rows determine
+the OS ABI, so unselected archives and collected definitions cannot set it. -/
+def osabi (t : OutputTables) : Nat :=
+  if t.symbols.any (fun s => s.info / 16 == 10) then 3 else 0
+
 def names (t : OutputTables) := t.symbols.tail.map Symbol.name
 
 def str (t : OutputTables) := t.symoff + t.symbols.length * 24
@@ -196,7 +206,7 @@ end OutputTables
 @[inline] def directory (j : Job) (machine : Nat := 62) (flags : Nat := 0) : Directory :=
   let t := outputTables j
   let count := t.allocated.length+4
-  let hdr := elfHeader (target (layout j) j.start) (programs j).length t.shoff count 2 machine flags
+  let hdr := elfHeader t.osabi (target (layout j) j.start) (programs j).length t.shoff count 2 machine flags
   let ph := (programs j).indexed.flatMap fun (i,d) => programCells (64+i*56) d
   ⟨beginAt j,t.symoff,t.shoff,count,hdr ++ ph,t.cells⟩
 

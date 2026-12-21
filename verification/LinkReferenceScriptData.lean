@@ -39,7 +39,7 @@ def encoding (machine flags : Nat) (fs : List Field) : Encoding :=
   let table := pool entries
   let indices := NameIndex.lookup entries
   let off := roundTo 8 (names + table.length)
-  let hdr := (elfHeader 0 0 off (n+3) 1 machine flags).filter fun c => c.pos != 32 && c.pos != 54
+  let hdr := (elfHeader 0 0 0 off (n+3) 1 machine flags).filter fun c => c.pos != 32 && c.pos != 54
   let tail := (fs.indexed.flatMap (Field.header indices off)) ++
     sectionCells (off+64*(n+1)) (indices.find tab) 2 0 0 syms 24 (n+2) 1 8 24 ++
     sectionCells (off+64*(n+2)) (indices.find strings) 3 0 0 names table.length 0 0 1 0

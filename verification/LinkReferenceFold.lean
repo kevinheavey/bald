@@ -122,14 +122,14 @@ theorem effective (i : Input) (sound : Sound i) (k : Nat) :
       | cons y ys =>
         obtain ⟨_,hy⟩ := final y (by simp [eq])
         rw [eq] at unique
-        simp [strong,hx,hy,Summary.storage,Common.defn] at unique
+        simp [strong,hx,hy,Summary.storage,Common.defn,Defn.weak] at unique
         omega
     rw [only,hx,spec_step,Summary.effective,ite_eq_left yes]
     change _ = LinkResolve.bind (summary ds k).ordinary _
     have h := (Bool.and_eq_true _ _).mp yes |>.2
     change (summary ds k).ordinary.winner.all Defn.weak = true at h
     cases e : (summary ds k).ordinary.winner <;>
-      simp [LinkResolve.bind,e,Summary.storage,Common.defn] at h ⊢
+      simp [LinkResolve.bind,e,Summary.storage,Common.defn,Defn.weak] at h ⊢
     · exact ⟨rfl,rfl⟩
     rw [ite_eq_left h]
 

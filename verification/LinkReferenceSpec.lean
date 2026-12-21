@@ -124,8 +124,8 @@ theorem implements {machine flags : Nat} (ok : Executable j b machine flags) (sc
   have len : fileEnd j ≤ b.size := by rw [ok.1.1]; exact fits j
   have first : beginAt j ≤ b.size := Nat.le_trans (Packing.monotone ..).2 len
   have body : 64 + 56*((batches j).length+2) ≤ b.size := Nat.le_trans (up_spec _).1 first
-  have ident : number b 0 8 = 0x00010102464c457f :=
-    headRead (c := ⟨0,8,0x00010102464c457f⟩) ok (by simp [elfHeader])
+  have ident : number b 0 8 = elfIdent (outputTables j).osabi :=
+    headRead (c := ⟨0,8,elfIdent (outputTables j).osabi⟩) ok (by simp [elfHeader])
   have start : number b 32 8 = 64 :=
     headRead (c := ⟨32,8,64⟩) ok (by simp [elfHeader])
   have n : number b 56 2 = (programs j).length :=
@@ -133,7 +133,7 @@ theorem implements {machine flags : Nat} (ok : Executable j b machine flags) (sc
   refine ⟨?_,ok.2⟩
   unfold Mapping Header
   rw [programTable ok,ident,start,n,count]
-  refine ⟨⟨by decide,headRead (c := ⟨16,2,2⟩) ok (by simp [elfHeader]),
+  refine ⟨⟨elfIdent_magic _,headRead (c := ⟨16,2,2⟩) ok (by simp [elfHeader]),
     headRead (c := ⟨18,2,machine⟩) ok (by simp [elfHeader]),
     headRead (c := ⟨20,4,1⟩) ok (by simp [elfHeader]),entry ok,
     headRead (c := ⟨52,2,64⟩) ok (by simp [elfHeader]),

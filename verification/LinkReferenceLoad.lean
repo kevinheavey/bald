@@ -16,7 +16,7 @@ def loads (b : ByteArray) := (List.range (number b 56 2)).map (readProgram b)
 variable {j : Job} {b : ByteArray} {machine flags : Nat}
 
 theorem headRead (cert : Executable j b machine flags) {c : Cell}
-    (m : c ∈ elfHeader (target (layout j) j.start) (programs j).length
+    (m : c ∈ elfHeader (outputTables j).osabi (target (layout j) j.start) (programs j).length
       (directory j).shoff (directory j).shnum 2 machine flags) : number b c.pos c.width = c.val :=
   cert.1.2 c (List.mem_append_left _ (List.mem_append_left _ m))
 
@@ -25,11 +25,11 @@ theorem entry (cert : Executable j b machine flags) : number b 24 8 = target (la
 
 /-- Read the program table independently of the symbol and section
 directory. A shared constant can change those rows and the file size. -/
-theorem read_programs {ps : List Program} {entryPoint off count : Nat}
-    (cert : ∀ c ∈ elfHeader entryPoint ps.length off count 2 machine flags ++
+theorem read_programs {ps : List Program} {osabi entryPoint off count : Nat}
+    (cert : ∀ c ∈ elfHeader osabi entryPoint ps.length off count 2 machine flags ++
       ps.indexed.flatMap (fun (i,d) => programCells (64+i*56) d),
       number b c.pos c.width = c.val) : loads b = ps := by
-  have read {c : Cell} (mem : c ∈ elfHeader entryPoint ps.length off count 2 machine flags) :=
+  have read {c : Cell} (mem : c ∈ elfHeader osabi entryPoint ps.length off count 2 machine flags) :=
     cert c (List.mem_append_left _ mem)
   have size : number b 56 2 = ps.length :=
     read (c := ⟨56,2,ps.length⟩) (by simp [elfHeader])
@@ -56,7 +56,7 @@ theorem read_programs {ps : List Program} {entryPoint off count : Nat}
   rfl
 
 theorem programTable (cert : Executable j b machine flags) : loads b = programs j :=
-  read_programs (machine := machine) (flags := flags) (entryPoint := target (layout j) j.start) (off := (directory j).shoff)
+  read_programs (osabi := (outputTables j).osabi) (machine := machine) (flags := flags) (entryPoint := target (layout j) j.start) (off := (directory j).shoff)
     (count := (directory j).shnum) fun c m => cert.1.2 c (List.mem_append_left _ m)
 
 theorem image_load (cert : Executable j b machine flags) (s : Slot) (mem : s ∈ slots j) :
