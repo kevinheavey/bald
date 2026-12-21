@@ -24,7 +24,7 @@ def standard (d : Driver) (w : Str) : Std.Usize :=
   match d with
   | .Native => nativeWidth w
   | .Ld | .Gnu | .GnuPe =>
-    if 2 < (bytes w).length then gnuWidth d w else (Tables.gnu w).getD (exactWidth d w)
+    if 2 < (bytes w).length then gnuWidth d w else (CliGnu.arity w).getD (exactWidth d w)
   | _ => exactWidth d w
 
 def fallback (d : Driver) (w : Str) (next : Option Str) : Std.Usize :=
@@ -43,7 +43,7 @@ theorem order (d : Driver) (w : Str) (next : Option Str) :
     scan.remaining d w next = ok (fallback d w next) := by
   by_cases long : 2 < (Slice.val w).length <;> cases d <;> simp [scan.remaining, unix, fallback, standard, core.str.Str.len, Slice.len,
       bytes, UScalar.lt_equiv, long, Driver.Insts.CoreCmpPartialEqDriver.eq, Discriminant.read_discriminant,
-      Driver.read_discriminant, scan.pe_operands, native, gnu, bald_args_spelling.scan.gnu_operands,
+      Driver.read_discriminant, scan.pe_operands, native, gnu, bald_args_spelling.scan.gnu_operands, CliGnu.operands,
       exactEntry, Aeneas.Std.lift, unwrap]
   all_goals
     simp only [exactWidth, Option.getD, core.convert.num.FromUsizeBool.from, Bool.false_eq_true, ↓reduceIte]

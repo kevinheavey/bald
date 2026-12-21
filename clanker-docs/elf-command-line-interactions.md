@@ -843,6 +843,18 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   the ELF and MinGW mask bits, native extensions, GNU operand rules and
   which result wins when several tables claim a spelling. The startup
   and visible-mode proofs instantiate the iterator with this function.
+* [GNU operand lookup](../verification/aeneas/CliGnuRefines.lean)
+  uses the [GNU spelling and argument rows](../crates/bald-args-spelling/src/gnu-options.txt).
+  The generated proofs check all 228 names and the 68 requiring values.
+  [Collision detection](../verification/aeneas/CliGnuKnown.lean) removes
+  all leading dashes and the suffix starting at the first equals. The
+  operand scanner removes at most two dashes. It tries exact long names
+  subject to the one-dash exceptions, then a possible expanded name, then
+  a short letter or cluster. A joined value, even an empty one, rules out
+  another operand. For example, `--output` owns one more word, `-output`
+  supplies `utput` to `-o`, and `--output=` has already supplied its value.
+  An abbreviation search supplies a name or no result. The proof derives
+  the count even for that name.
 * [The selection loop](../verification/aeneas/CliChoiceRefines.lean)
   keeps two destination indices in an array. Given the next group and
   arity contracts, its result matches the first eligible offer in ELF
@@ -1086,8 +1098,8 @@ These proofs cover individual decisions and specified compositions.
 The check preserves the translated Rust bodies and parameterizes external
 types for paths, input kinds, native argv and errors. It takes the
 [table searches](../verification/aeneas/CliArity/FunsExternal.lean) as parameters. These supply five nonempty packed tables, native extensions,
-GNU name membership and operand counts, PE arity and the result of a PE
-spelling or abbreviation search.
+GNU abbreviation results, PE arity and the result of a PE spelling or
+abbreviation search.
 The combined proof explicitly
 supplies the small adapter that closes the two extracted callbacks over
 argv and connects the parser to the extracted selector. The adapter itself,

@@ -714,6 +714,7 @@ cli() {
     local -a base=(CliGroups CliInfo CliQuote CliMode CliPolicy CliArgs CliHistory CliDriver CliChoice CliOffers CliSource CliDeferred CliSlots CliResponse
         CliMultiple CliBracketState)
     local -a rust=(CliScan ElfMode CliWords CliHead CliInputs CliErrors CliUnresolved CliTable CliCommon CliQuoting CliInitial CliFinish CliTrie
+        CliGnu/{Types,FunsExternal,Funs}
         CliArity/{TypesExternal,Types,FunsExternal,Funs} CliParser/{TypesExternal,Types,FunsExternal,Funs}
         CliWorkers/{TypesExternal,Types,FunsExternal,Funs})
     local -a proofs=(CliScanRefines CliModeRefines CliInputsRefines CliText CliSlotRefines CliDeferredRefines
@@ -722,7 +723,8 @@ cli() {
         CliCursorRefines CliEmulationRefines CliByteBoundary CliNumericRefines CliCommonRefines
         CliPrefixRefines CliChoiceRefines CliReaderRefines CliGateRefines CliReservedRefines CliNamesRefines CliOfferRefines
         CliFilterRefines CliResolveRefines CliQuoteRefines
-        CliWordsRefines CliSpelling CliJoined CliLongRefines CliCanonical CliShortOperand CliNormalize CliPrepare
+        CliWordsRefines CliSpelling CliJoined CliLongRefines CliCanonical
+        CliGnuCatalogue CliGnuKnown CliShortOperand CliGnuRefines CliNormalize CliPrepare
         CliTrieEdge CliTrieExact CliTrieChoice CliTrieLookup CliTriePolicy CliSchema CliNativeExact
         CliArityTables CliArityOrder CliArityPrefix CliArityRefines
         CliDarwin CliDarwinHeads CliDarwinMarker CliDarwinRefines
@@ -766,6 +768,18 @@ cli() {
     cp "$src"/CliWorkers/{TypesExternal,FunsExternal}.lean CliWorkers/
     translate cli_trie driver-options-trie --start-from crate::transition \
         --start-from crate::exact --start-from crate::lookup
+    # Share GNU membership with the parser and the arity scan. An abbreviation
+    # lookup supplies a possible expanded name, never its operand count.
+    frontend --no-code-duplication \
+        --start-from crate::known_gnu_long_option --start-from crate::scan::gnu_operands \
+        --opaque crate::scan::gnu_expansion --opaque crate::scan::before_equals \
+        --opaque crate::short_with_one_dash --dest-file "$out/cli_gnu.llbc" \
+        -- --locked -p bald-args-spelling --lib --no-default-features
+    mkdir CliGnu
+    "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
+        -strict-joins -split-files -namespace CliGnu -dest CliGnu cli_gnu.llbc
+    cp "$src/CliGnu/FunsExternal.lean" CliGnu/
+    sed -i '/^namespace CliGnu$/a variable {σ : Type} [Expansion σ]' CliGnu/Funs.lean
     # Arity has many early returns. Translate it without duplicating code,
     # separately from the loops that call it. Reuse the shared vocabulary
     # and emulation classifier. Keep generated tables as inputs to the
@@ -883,7 +897,9 @@ class scan.Emulation (model : outParam Type) where\n  resolve : ProgramDriver �
     fi
     for name in "${base[@]}"; do cp "$v/$name.lean" .; done
     for name in "${proofs[@]}"; do
-        if [[ $name == CliLongRefines ]]; then
+        if [[ $name == CliGnuCatalogue ]]; then
+            python3 "$v/cli_catalogue.py" --gnu "$root/crates/bald-args-spelling/src/gnu-options.txt" >"$name.lean"
+        elif [[ $name == CliLongRefines ]]; then
             python3 "$v/cli_catalogue.py" "$root/crates/bald-args-spelling/src/parsed-options.txt" >"$name.lean"
         else
             cp "$src/$name.lean" .

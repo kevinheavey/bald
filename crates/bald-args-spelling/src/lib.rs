@@ -364,16 +364,7 @@ pub fn names_lld_link_or_ld64(program: &std::ffi::OsStr) -> bool {
 
 /// GNU-only exact long names remain valid when another port also knows them.
 pub fn known_gnu_long_option(arg: &str) -> bool {
-    exact_gnu_long_option(arg.trim_start_matches('-').split('=').next().unwrap_or(""))
-}
-
-/// getopt takes an exact long option name over any longer one it prefixes,
-/// in either of GNU ld's option tables.
-fn exact_gnu_long_option(name: &str) -> bool {
-    GNU_LONG_OPTIONS.iter().any(|&(start, len, _)| {
-        let start = usize::from(start);
-        &GNU_OPTION_NAMES[start..start + usize::from(len)] == name
-    })
+    exact_gnu_long_option(scan::before_equals(arg.trim_start_matches('-')))
 }
 
 /// Resolve only unknown GNU long names; ordinary exact options keep their fast path.
@@ -435,6 +426,17 @@ pub fn gnu_abbreviation_target<'a>(
     extras: impl Iterator<Item = &'a str> + Clone,
     emulation: EmulationOptions,
 ) -> Result<Option<String>, String> {
+    Ok(gnu_name(arg, extras, emulation)?.map(|full| match arg.split_once('=') {
+        Some((_, v)) => format!("--{full}={v}"),
+        None => format!("--{full}"),
+    }))
+}
+
+fn gnu_name<'a>(
+    arg: &str,
+    extras: impl Iterator<Item = &'a str> + Clone,
+    emulation: EmulationOptions,
+) -> Result<Option<&'a str>, String> {
     let Some(rest) = arg.strip_prefix("--").or_else(|| arg.strip_prefix('-')) else {
         return Ok(None);
     };
@@ -496,17 +498,12 @@ pub fn gnu_abbreviation_target<'a>(
         }
         Ok(Some(full))
     };
-    let first = resolve(false);
-    let full = match first {
-        Ok(Some(full)) => Some(full),
-        other if arg.starts_with("--") => match resolve(true) {
-            Ok(None) => other?,
-            result => result?,
+    match resolve(false) {
+        found @ Ok(Some(_)) => found,
+        first if arg.starts_with("--") => match resolve(true) {
+            Ok(None) => first,
+            result => result,
         },
-        other => other?,
-    };
-    Ok(full.map(|full| match value {
-        Some(v) => format!("--{full}={v}"),
-        None => format!("--{full}"),
-    }))
+        first => first,
+    }
 }

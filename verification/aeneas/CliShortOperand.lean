@@ -1,5 +1,6 @@
 import CliParserRefines
 import CliJoined
+import CliGnuKnown
 
 /-! The parser must preserve a valued GNU short letter followed by a
 PE-only long name. GNU long names and the shared base-file extension
@@ -38,7 +39,7 @@ def key (body : Str) : Str :=
 
 def keep (arg body : Str) : Bool :=
   decide (key body ≠ toStr "base-file") &&
-  (CliWidths.Tables.peExact (key body)).isSome && !CliWidths.Tables.known arg
+  (CliWidths.Tables.peExact (key body)).isSome && !CliGnu.known arg
 
 def protect (arg : Str) : Bool :=
   match undash arg with
@@ -64,7 +65,7 @@ theorem guarded (arg : Str) : elf_short_operand arg = ok (protect arg) := by
         core.cmp.impls.PartialEqShared.ne, core.option.Option.is_some,
         bald_args_pe_gnu.bald_driver_options.scan.pe_arity,
         bald_args_pe_gnu.bald_args_spelling.known_gnu_long_option,
-        CliWidths.bald_args_spelling.known_gnu_long_option]
+        CliWidths.bald_args_spelling.known_gnu_long_option, CliGnu.recognize]
       all_goals split_ifs <;> simp_all
 
 end CliNormalize
