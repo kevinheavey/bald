@@ -440,6 +440,35 @@ Treat the kernel zstd result as descriptive. In two further no-fork
 pairs, median peak RSS fell from 3,316 to 2,893 MiB on the full kernel
 and from 2,817 to 2,718 MiB on Mold with zlib and retained relocations.
 
+### Sharing the compressed section copy (Ryzen 9 7950X3D, 2026-12-21)
+
+The final copy of a compressed section could still leave one worker
+faulting in most of a fresh output. For sections of at least 512 KiB,
+split the list at a shard boundary and use the encoded lengths to
+divide the destination. Each worker writes its disjoint slice in
+stream order. Small lists and single parts keep the serial copy.
+
+Compared against `6167ddc7b8` with warm inputs, automatic workers and
+fresh ext4 outputs. Removed `--emit-relocs` from the final kernel
+command. Foreground medians in ms and geometric mean changes over
+four order-balanced pairs per cell.
+
+| Output | Cache disabled | Empty private cache |
+|---|---:|---:|
+| zlib | 887 → 823 (-7.7%) | 901 → 828 (-8.3%) |
+| zstd | 1,034 → 957 (-7.1%) | 1,049 → 954 (-9.1%) |
+
+Both zstd cells cleared 1% at return and through teardown after
+Holm correction across 13 comparisons per clock. With caching off
+the zlib point estimates were -3.4% at two workers and -8.3% on
+tmpfs. Existing output files, the original kernel command retaining
+relocations and the three Mold comparisons showed no clear change.
+In two separate no-fork pairs, write time fell from 137 to 57 ms
+for zlib and from 149 to 67 ms for zstd. Total CPU time rose by
+3.4% and 1.7% respectively. All outputs matched byte for byte,
+including separate GNU and LLD comparisons on six ELF targets.
+The kernel checks were structural.
+
 ### Copying large retained relocation tables (Ryzen 9 7950X3D, 2026-12-21)
 
 With `--emit-relocs`, one final copy still put a 359 MB relocation
