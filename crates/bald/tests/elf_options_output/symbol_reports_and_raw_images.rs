@@ -91,6 +91,29 @@ fn cref_repeated_objects_keep_each_drivers_reference_order() {
     }
 }
 
+#[test]
+fn cref_follows_the_map_once_in_each_destination() {
+    skip_unless!(have_llvm_mc());
+    let dir = &scratch_dir();
+    assemble(dir, "caller", ".data\n.quad target\n", &[]);
+    assemble(dir, "def", ".globl _start,target\n_start: ret\ntarget: ret\n", &[]);
+    for flavor in ["ld.lld", "ld.bfd"] {
+        let run = |options: &[&str]| {
+            let mut args = vec!["caller.o", "def.o", "--cache=0", "-o", "out"];
+            args.extend_from_slice(options);
+            link(dir, flavor, &args).stdout
+        };
+        let report = run(&["--cref"]);
+        assert_eq!(cref_rows(&String::from_utf8_lossy(&report), "target"), ["def.o", "caller.o"]);
+        let map = run(&["--print-map"]);
+        assert!(!map.is_empty());
+        let both = [map, report].concat();
+        assert_eq!(run(&["--print-map", "--cref"]), both);
+        assert!(run(&["-Map=app.map", "--cref"]).is_empty());
+        assert_eq!(std::fs::read(dir.join("app.map")).unwrap(), both);
+    }
+}
+
 /// A `--cref` table's rows for `symbol`: the definer first, then the
 /// referencing files.
 fn cref_rows(table: &str, symbol: &str) -> Vec<String> {

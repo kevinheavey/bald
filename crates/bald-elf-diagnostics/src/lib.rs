@@ -257,7 +257,6 @@ pub fn check<'link>(
     post_layout.map.write(par, output_transaction, &cross_reference, |lld, archive| {
         let mut out = archive.to_vec();
         render_map_in(Some(par), &mut out, files, resolution, layout.map, (lld, post_layout.symbol_uses.demangle));
-        out.extend_from_slice(&cross_reference);
         out
     })
 }

@@ -2509,6 +2509,35 @@ and CPU use. GNU Mold's mean peak RSS rose by 162 MiB and CPU time
 by 8%. For LLD Zed the increases were 553 MiB and 5%. LLD
 rustc-driver used 21 MiB less memory with little CPU change.
 
+### Keeping the cross-reference table separate until writing
+
+The link already owns both the map and its cross reference. Send
+both pieces to the map writer, or to stdout under the same lock,
+without first appending the second buffer to the first.
+
+Against the preceding batched demangling change. Four pairs except
+two for Zed. All programs and maps were byte-identical.
+
+| Map with `--cref` | Map MiB | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: | ---: |
+| rustc-driver, GNU | 340 | 987 → 800 | −19.0% | −18.5% |
+| rustc-driver | 265 | 556 → 542 | −2.2% | −1.8% |
+| Mold, GNU | 106 | 507 → 447 | −11.8% | −11.2% |
+| Mold | 112 | 466 → 412 | −11.3% | −11.1% |
+| Blender release, GNU | 192 | 966 → 855 | −12.5% | −11.9% |
+| Blender release | 248 | 776 → 637 | −18.4% | −18.0% |
+| Zed, GNU | 3167 | 11081 → 9226 | −16.7% | −16.7% |
+| Zed | 3093 | 8315 → 6645 | −20.1% | −20.0% |
+
+Mold and Blender with either driver and GNU rustc-driver cleared
+a 1% improvement on both clocks after Holm correction across these
+eight cases. The two-pair Zed results are descriptive. The smaller
+LLD rustc-driver table showed little change.
+In two no-fork diagnostic runs per version, mean peak RSS fell by
+1,229 MiB on LLD Zed, 109 MiB on GNU Mold and 34 MiB on LLD
+rustc-driver. CPU time fell by 7% on Zed and changed by less
+than 2% on the other two.
+
 ## ELF relinks with a large version script (i9-14900K, 2026-12-20)
 
 Even an unchanged Bevy link checks the 195 MiB export list. The existing
