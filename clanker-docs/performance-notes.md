@@ -2281,6 +2281,39 @@ incurred about 490,000 fewer minor faults with LLD formatting and
 670,000 fewer with GNU formatting. Whole-link CPU time fell by
 1% and 5% respectively.
 
+### Locating input contributions in LLD maps
+
+Give each placement a row number, using zero for inputs omitted from
+the map. Reuse that row's location for local values. Gather only
+folded sections for the additional address lookup. A reverse merge
+uses the last nonempty contribution with matching section and offset,
+preserving the old choice for equal addresses. Folded globals still
+appear under that row and the folded locals stay out of the map.
+
+Same protocol as above against `e589741414`, with the LLD driver for
+the partial link as well. Four pairs, two each for Chrome and Zed.
+All ELF and map bytes matched.
+
+| Map | Map MiB | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: | ---: |
+| rustc-driver | 233 | 859 → 843 | −1.9% | −1.9% |
+| rustc-driver, no demangling | 235 | 581 → 557 | −3.4% | −1.8% |
+| Mold | 68 | 520 → 518 | −0.8% | −0.9% |
+| Blender release | 152 | 946 → 958 | +1.1% | +1.4% |
+| Zed | 1837 | 7223 → 7014 | −2.9% | −2.9% |
+| Chrome release x86-64 | 732 | 4759 → 4654 | −2.2% | −2.4% |
+| kernel, partial, LLD | 23 | 662 → 643 | −2.7% | −2.4% |
+
+Only Zed's completion time cleared the 1% margin after Holm correction
+over the seven comparisons. Treat the whole-link estimates as
+descriptive.
+
+Two more no-fork runs with stats in opposite orders showed lower mean
+peak RSS for Zed (9,744 → 9,550 MiB) and Chrome (6,584 → 6,464 MiB).
+Total CPU changed by +1.4% and −1.8% respectively. Synthetic maps with
+up to 65,540 functions matched with and without folding and with
+one and eight workers.
+
 ## ELF relinks with a large version script (i9-14900K, 2026-12-20)
 
 Even an unchanged Bevy link checks the 195 MiB export list. The existing

@@ -2,7 +2,6 @@ use crate::{MapLayout, canonical_ifunc, contribution, extra_symbols, symbol_name
 use bald_elf_types::{STT_FILE, STT_SECTION, STT_TLS};
 use bald_input_types::{FileId, FileRef, GlobalId, InputSectionId};
 use bald_resolve_types::{Definition, Resolution};
-use rustc_hash::FxHashMap;
 use std::io::Write;
 
 struct Contribution {
@@ -10,6 +9,41 @@ struct Contribution {
     input: InputSectionId,
     offset: u64,
     size: u64,
+}
+
+impl Contribution {
+    fn address(&self) -> (usize, u64) {
+        (self.position, self.offset)
+    }
+}
+
+/// One slot per placement, with zero for sections missing from the map.
+struct RowIndex {
+    starts: Vec<usize>,
+    slots: Vec<usize>,
+}
+
+impl RowIndex {
+    fn new(layout: MapLayout<'_, '_>) -> Self {
+        let mut starts = Vec::with_capacity(layout.placements.len() + 1);
+        starts.push(0);
+        let mut total = 0;
+        for file in layout.placements {
+            total += file.len();
+            starts.push(total);
+        }
+        Self { starts, slots: vec![0; total] }
+    }
+
+    fn set(&mut self, id: InputSectionId, row: usize) {
+        self.slots[self.starts[id.file().index()] + id.section().index()] = row + 1;
+    }
+
+    fn get(&self, id: InputSectionId) -> Option<usize> {
+        let file = id.file().index();
+        let range = *self.starts.get(file)?..*self.starts.get(file + 1)?;
+        self.slots[range].get(id.section().index())?.checked_sub(1)
+    }
 }
 
 struct SymbolRow<'a> {
@@ -32,42 +66,30 @@ pub fn render(
         positions[section.index()] = position;
     }
     let mut rows = Vec::new();
+    let mut folded = Vec::new();
     for (file, placements) in layout.placements.iter().enumerate() {
-        for (section, _) in placements.iter().enumerate() {
+        for (section, placement) in placements.iter().enumerate() {
             let input = InputSectionId::from_usize_unchecked(file, section);
             if let Some((output, offset, size)) = contribution(files, layout, input)
                 && positions[output.index()] != usize::MAX
             {
-                rows.push(Contribution {
-                    position: positions[output.index()],
-                    input: InputSectionId::from_usize_unchecked(file, section),
-                    offset,
-                    size,
-                });
+                rows.push(Contribution { position: positions[output.index()], input, offset, size });
+            } else if let Some(output) = placement.out_sec.output_section()
+                && layout.full.is_some_and(|full| full.sections.icf_folded.contains(&input))
+            {
+                folded.push(((positions[output.index()], placement.offset), input));
             }
         }
     }
     rows.sort_unstable_by_key(|row| (row.position, row.offset, row.input));
-    let mut row_of: FxHashMap<_, _> = rows.iter().enumerate().map(|(index, row)| (row.input, index)).collect();
-    // Folded symbols belong under their representative's contribution.
-    let by_address: FxHashMap<_, _> = rows
-        .iter()
-        .enumerate()
-        .filter(|(_, row)| row.size != 0)
-        .map(|(index, row)| ((row.position, row.offset), index))
-        .collect();
-    for (fi, placements) in layout.placements.iter().enumerate() {
-        for (si, placement) in placements.iter().enumerate() {
-            let id = InputSectionId::from_usize_unchecked(fi, si);
-            if layout.full.is_some_and(|full| full.sections.icf_folded.contains(&id))
-                && let Some(output) = placement.out_sec.output_section()
-                && let Some(&index) = by_address.get(&(positions[output.index()], placement.offset))
-            {
-                row_of.insert(id, index);
-            }
-        }
+    let mut row_of = RowIndex::new(layout);
+    for (index, row) in rows.iter().enumerate() {
+        row_of.set(row.input, index);
     }
-    let mut symbols = symbols(files, resolution, layout, &row_of);
+    assign_folds(&mut row_of, &rows, &mut folded);
+    let mut symbols = symbols(files, resolution, layout, &row_of, &rows);
+    drop(row_of);
+    drop(folded);
     symbols.sort_by_key(|symbol| (symbol.row, symbol.value));
     let extras = extra_symbols::<true>(files, resolution, layout);
     let thunks = thunks(layout);
@@ -147,11 +169,28 @@ pub fn render(
     }
 }
 
+// Folded globals belong under the last nonempty contribution with
+// the same output section and offset. Walk the two lists backwards so
+// even large groups of aliases need just one lookup.
+fn assign_folds(index: &mut RowIndex, rows: &[Contribution], folded: &mut [((usize, u64), InputSectionId)]) {
+    folded.sort_unstable_by_key(|&(key, _)| key);
+    let mut candidates = rows.iter().enumerate().rev().filter(|(_, row)| row.size != 0).peekable();
+    for &(key, input) in folded.iter().rev() {
+        while candidates.next_if(|(_, row)| row.address() > key).is_some() {}
+        if let Some(&(i, row)) = candidates.peek()
+            && row.address() == key
+        {
+            index.set(input, i);
+        }
+    }
+}
+
 fn symbols<'a>(
     files: &[FileRef<'a>],
     resolution: &Resolution<'a>,
     layout: MapLayout<'_, '_>,
-    row_of: &FxHashMap<InputSectionId, usize>,
+    row_of: &RowIndex,
+    contributions: &[Contribution],
 ) -> Vec<SymbolRow<'a>> {
     let mut rows = Vec::with_capacity(resolution.globals.len());
     for (file, object) in files.iter().enumerate() {
@@ -162,8 +201,14 @@ fn symbols<'a>(
             }
             let Some(section) = object.sym_real_section(index) else { continue };
             let id = InputSectionId::new(FileId::from_usize_unchecked(file), section);
-            let Some(&row) = row_of.get(&id) else { continue };
-            let Some((output, offset, _)) = contribution(files, layout, id) else { continue };
+            let Some(row) = row_of.get(id) else { continue };
+            let owner = &contributions[row];
+            if owner.input != id {
+                // A folded section contributes globals only.
+                continue;
+            }
+            let output = layout.order[owner.position];
+            let offset = owner.offset;
             let value =
                 layout.deletions.map_or(symbol.st_value, |deletions| deletions.remap(id, symbol.st_value.into()).get());
             let mut value = if layout.placements[file][section.index()].out_sec == bald_layout_placement::MERGE_SEC {
@@ -194,7 +239,7 @@ fn symbols<'a>(
         let object = files[origin.file.index()];
         let Some(section) = object.sym_real_section(origin.sym.index()) else { continue };
         let id = InputSectionId::new(origin.file, section);
-        let Some(&row) = row_of.get(&id) else { continue };
+        let Some(row) = row_of.get(id) else { continue };
         let symbol = &object.symbols[origin.sym.index()];
         rows.push(SymbolRow {
             row,
@@ -275,7 +320,29 @@ fn prefix(out: &mut Vec<u8>, width: usize, value: u64, load: u64, size: u64, ali
 
 #[cfg(test)]
 mod tests {
-    use super::prefix;
+    use super::{Contribution, RowIndex, assign_folds, prefix};
+    use bald_input_types::InputSectionId;
+
+    #[test]
+    fn folds_use_the_last_nonempty_contribution_in_the_same_output() {
+        let id = InputSectionId::from_u32;
+        let mut index = RowIndex { starts: vec![0, 4, 9], slots: vec![0; 9] };
+        let rows = [
+            Contribution { position: 0, offset: 7, input: id(0, 0), size: 2 },
+            Contribution { position: 0, offset: 7, input: id(0, 1), size: 1 },
+            Contribution { position: 0, offset: 7, input: id(0, 2), size: 0 },
+            Contribution { position: 1, offset: 7, input: id(0, 3), size: 4 },
+        ];
+        let mut aliases =
+            [((1, 7), id(1, 0)), ((0, 8), id(1, 1)), ((0, 7), id(1, 2)), ((0, 6), id(1, 3)), ((0, 7), id(1, 4))];
+        assign_folds(&mut index, &rows, &mut aliases);
+        assert_eq!(
+            (0..5).map(|section| index.get(id(1, section))).collect::<Vec<_>>(),
+            [Some(3), None, Some(1), None, Some(1)]
+        );
+        assert_eq!(index.get(id(0, 4)), None);
+        assert_eq!(index.get(id(2, 0)), None);
+    }
 
     #[test]
     fn map_numeric_columns_match_standard_formatting_at_width_boundaries() {
