@@ -99,6 +99,26 @@ full write at the recovered addresses and encoding choices. Discovery
 can reject unfamiliar optimizations or ambiguous layouts. Validation
 is independent of how the candidate placement was found.
 
+## Script values after instruction layout
+
+[Script resolution](../verification/LinkReferenceArchScript.lean) reserves
+names before searching archives. A veneer can grow an output section,
+a RISC-V edit can shrink it, and direct addressing can eliminate the GOT.
+The linker replays the script on those sizes, including generated data
+commands. If an assignment changes, it rebuilds from the original inputs
+with the new values. It rejects a repeated state or a change in the
+selected inputs. An audit uses the observed instruction widths and ELF
+header sizes, so an unshortened external call can be valid even when
+the reference producer would shorten it.
+
+The [proofs](../verification/LinkReferenceArchScriptProofs.lean)
+connect a stable replay to the resolver, the actual ELF symbol rows
+and the private input containing each generated word. They also tie
+the replay used for an audit to the layout that passed its load checks.
+The [tests](../verification/link_arch_script_relax.py) cover the end of
+code, a moved input symbol, generated sizes, final-size assertions and
+a script whose result would alternately remove and restore an RV64 LUI.
+
 ## Static global offset table
 
 [The shared table](../verification/LinkReferenceArchGot.lean) allocates

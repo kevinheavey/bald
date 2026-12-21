@@ -4,7 +4,7 @@ import LinkReferenceEmptyAudit
 import LinkReferenceRuntimeImage
 import LinkReferenceStripped
 import LinkReferenceSequence
-import LinkReferenceScriptData
+import LinkReferenceArchScript
 
 /-! Small Linux front end. Only the IO boundary handles filenames.
 The checks read the same input snapshots as the producer. -/
@@ -181,7 +181,8 @@ private def needsRuntime (script : Bool) : Bundle → Bool
 private inductive Mode where
   | ordinary | runtime | merge
 
-private def readRequest (args : List String) (external : Option Nat) : IO ((Request × Mode) ⊕ Arch.InputPlan) := do
+private def readRequest (args : List String) (target : Arch.Script.Target) : IO ((Request × Mode) ⊕ Arch.InputPlan) := do
+  let external := target.headers
   let a ← IO.ofExcept (parse {} args)
   let script ← a.scriptPath.mapM IO.FS.readFile
   let needed := ((script.bind Relr.Dynamic.Script.script).map fun cs =>
@@ -204,16 +205,15 @@ private def readRequest (args : List String) (external : Option Nat) : IO ((Requ
     if let some arch := arch then
       if a.runtime then throw (IO.userError "--runtime requires x86-64")
       if a.mergeConstants then throw (IO.userError "--merge-constants requires x86-64")
-      let build := fun opt => do
+      let build := fun trial opt => do
         let objects ← Arch.lower arch opt [] stages
         let arch ← if arch.machine == 243 then
           RiscV.choose objects (a.relax.getD true) (a.gp.getD false)
         else if a.gp.isSome then throw "gp relaxation requires RISC-V"
         else pure arch
         let base ← Arch.prepare arch objects a.gc opt
-        ScriptData.materialize arch.machine arch.flags opt external base
-          (fun b => Arch.prepare arch (objects ++ [b]) a.gc opt) (fun p => pure p.job)
-      return .inr (← IO.ofExcept (ScriptSymbols.resolve opt external build (fun p => pure p.job)))
+        target.words trial base (fun b => Arch.prepare arch (objects ++ [b]) a.gc opt)
+      return .inr (← IO.ofExcept (target.resolve opt build))
   if a.relax.isSome || a.gp.isSome then throw (IO.userError "relaxation options require AArch64 or RISC-V")
   let runtime := a.runtime || inputs.any (needsRuntime script.isSome)
   let profile := if runtime then ReadMode.runtime else .reference
@@ -235,7 +235,7 @@ def main (args : List String) : IO Unit := do
   let mode :: name :: tail := args | throw (IO.userError usage)
   unless ["-o","--check","--audit","--audit-stripped"].contains mode do throw (IO.userError usage)
   let candidate ← if mode.startsWith "--audit" then some <$> IO.FS.readBinFile name else pure none
-  let request ← readRequest tail (candidate.map Packing.ScriptLayout.tableSize)
+  let request ← readRequest tail ⟨candidate,mode == "--audit-stripped"⟩
   match mode with
   | "-o" =>
     let b ← match request with

@@ -23,6 +23,7 @@ from link_arch_riscv import addresses, compiler, control, differences
 from link_arch_tables import tables
 from link_arch_veneers import veneers
 from link_arch_script import script_data
+from link_arch_script_relax import resized
 from link_arch_tools import (assemble, compare, damage, distant, execute, reference, reject,
                              signed, word, word_at)
 from link_reference_tools import at, require, run, symbol_table_header
@@ -358,6 +359,7 @@ def main():
         pairs(args)
         audits(args)
         script_data(args)
+        resized(args)
 
 
 if __name__ == "__main__":

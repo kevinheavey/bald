@@ -14,6 +14,7 @@ import LinkReferenceArchArchiveProofs
 import LinkReferenceArchFrameProofs
 import LinkReferenceArchGotProofs
 import LinkReferenceArchOffsetProofs
+import LinkReferenceArchScriptProofs
 import LinkReferenceRiscVBaseProofs
 import LinkReferenceRiscVAddressProofs
 import LinkReferenceIntervals
@@ -55,6 +56,8 @@ run_cmd do
       ``Arch.Frame.contained, ``Arch.Frame.cie_sites, ``Arch.Frame.header_sites,
       ``Arch.Frame.initial_pc, ``Arch.Frame.record_read,
       ``Arch.Infer.removal_bound, ``Arch.Infer.included, ``Arch.Infer.probe_bound,
+      ``Arch.Script.resolved, ``Arch.Script.published, ``Arch.Script.generated,
+      ``Arch.Script.linked, ``Arch.Script.audited,
       ``Arch.Got.keys, ``Arch.Got.location, ``Arch.Got.read,
       ``Arch.byte_read, ``Arch.half_read, ``Arch.installed, ``Arch.materialized, ``Arch.literal64_read,
       ``RiscV.anchor_exact, ``RiscV.address_read, ``RiscV.address_image,
