@@ -2703,6 +2703,36 @@ totalling 779 MiB disappeared. This counts bytes read through the
 page cache, without implying any disk traffic. The replay through
 edit 20 retained identical output and fixture results.
 
+### Reading Intel HEX and S-record data from the completed ELF
+
+Intel HEX, S-record and symbolsrec output can consume the same completed
+mapping as binary output. Read loadable bytes from it directly, drop the
+mapping and overwrite the populated file pages before trimming the ELF
+tail. Symbolsrec appends the data records to its symbol prelude. The
+path-based APIs remain available.
+
+On the 7950X3D, compared the binary-output change alone with the
+record conversion on fresh ext4 files, warm inputs, cache off and the
+normal fork. Foreground medians in ms for GNU `--oformat` follow. Four
+order-balanced pairs each, two for the dense 256 MiB image.
+
+| Input | Intel HEX | S-record |
+|---|---:|---:|
+| 1 MiB load | 11 → 9 | 12 → 9 |
+| 16 MiB load and 100 MiB address gap | 156 → 76 | 162 → 81 |
+| 24 MiB load and 256 MiB debug | 412 → 209 | 426 → 220 |
+| 256 MiB load | 2252 → 1278 | 2323 → 1362 |
+| Mold debug | 705 → 402 | 722 → 404 |
+| rustc-driver | 860 → 499 | 966 → 657 |
+
+Nine of twelve reductions clear the one-percent margin on both clocks
+after Holm correction. Treat the two-pair dense results and the smallest
+HEX case as descriptive. Each timed output matched byte for byte.
+Separate checks decoded records and checksums on six ELF targets,
+compared x86-64 fixtures with GNU ld and covered symbolsrec, standard
+output, aliases and incremental edits. Injected write and final truncate
+failures discarded the staged files, and retries reproduced the output.
+
 ## ELF relinks with a large version script (i9-14900K, 2026-12-20)
 
 Even an unchanged Bevy link checks the 195 MiB export list. The existing
