@@ -576,3 +576,16 @@ fn undefined_tables_of_different_limits_link() {
         }
     }
 }
+
+/// A command's export wrapper is named for the symbol the input defines, not
+/// for the `__real_` alias that `--wrap` gives it.
+#[test]
+fn wrapped_command_exports_keep_their_names() {
+    let Some(temp) = setup() else { return };
+    let dir = temp.path();
+    let source = "static int x;\n__attribute__((constructor)) static void init(void) { x = 1; }\n\
+                  __attribute__((export_name(\"out\"))) int f(void) { return x; }\n";
+    let inputs = [compile(dir, "command", source, &[])];
+    let (reference, bald) = link_both(dir, &["--no-entry", "--wrap=f"], &inputs);
+    assert!(bald == reference);
+}
