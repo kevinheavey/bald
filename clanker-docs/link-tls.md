@@ -416,6 +416,35 @@ example checks two caller PCs with backtrace. The replay damages the
 startup code, both offset widths, template, headers and dynamic tables
 and checks rejection.
 
+## Rust threads and TLS destruction
+
+The [Rust ABI reader](../verification/LinkReferenceDynamicRustStd.lean)
+derives object imports from the same shared libstd used for functions.
+An unversioned global STT_OBJECT needs a Rust name and a nonempty
+extent inside a LOAD. This supports the shared minimum stack size
+cached by generated thread-creation code. The PIE takes its address
+from a GLOB_DAT slot shared by the caller's RIP-relative loads.
+
+[`RustStd.object` and `Libc.rustData`](../verification/LinkReferenceDynamicRustStdProofs.lean)
+connect the object to its decoded library row, the undefined data
+symbol in the PIE and the word installed at the GOT entry after any
+sequence of lazy calls. Runtime interposition still depends on the
+loader's resolution scope.
+
+[The replay](../verification/link_libc_rust_thread.py) builds
+[a Rust main](../verification/link_libc_rust_thread.rs) with the pinned
+toolchain. It uses `thread::spawn` and `thread::scope`, with one ordinary
+return and one unwinding worker in each pair. After both joins the
+parent checks the typed panic payload and the count and final values
+of the worker TLS destructors. It also checks its own fresh initializer.
+GNU ld and Bald execute the same object under lazy and eager binding.
+Mutations cover the load, the slot relocation, the dynamic type,
+the initializer and invalid libstd object extents.
+
+```sh
+python3 verification/link_libc_rust_thread.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
+```
+
 ## C++ TLS initialization and destruction
 
 In a glibc PIE, a C++ function-local `thread_local` can use a guard and

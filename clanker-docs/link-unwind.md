@@ -417,8 +417,9 @@ python3 verification/link_libc_rust.py "$ref" --bald target/debug/bald-elf
 
 [The Rust reader](../verification/LinkReferenceDynamicRustStd.lean)
 reads the SONAME, hash tables, dynamic symbols and versions of the
-supplied libstd. It selects exported unversioned functions by their
-actual names, including `rust_eh_personality`. The system loader
+supplied libstd. It selects public unversioned Rust functions and
+[sized data objects](link-tls.md#rust-threads-and-tls-destruction)
+by their actual mangled names, plus `rust_eh_personality`. The system loader
 locates this library and its dependencies at execution time. rustc's
 LLVM zPLR encoding uses the same indirect personality and LSDA fields
 as GCC. The reader also checks LLVM's catch and negative filter actions.

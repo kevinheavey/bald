@@ -32,7 +32,7 @@ def ordinary (loader : Name) (objects libs runtime : List ByteArray)
   let cxx := !classes.isEmpty || exceptions.any (·.language == .cxx)
   let support := if cxx then Cxx.imports else Cxx.atExit :: (if rust.isSome then [Cxx.resume] else [])
   let boot := {cStartup with
-    functions := functions ++ support ++ rust.toList.flatMap RustStd.Library.functions,
+    functions := functions ++ support ++ rust.toList.flatMap RustStd.Library.exports,
     addresses := if cxx then Cxx.types else []}
   let x ← Batch.assemble (ascii "<main>") none (some loader) files libs runtime {boot with handle := true}
   let (base,offset) ← withStub loader x now runpath output

@@ -137,7 +137,7 @@ def read (loader : Name) (b : ByteArray) (now : Bool := false)
   let exported := {main with sect := text.piece.sec.index, value := entry}
   let undefs := globals.filter fun s => s.sect == 0 && s.name != ascii "_GLOBAL_OFFSET_TABLE_"
   let scope := match rust with
-    | some lib => functions ++ (Cxx.resume :: lib.functions)
+    | some lib => functions ++ (Cxx.resume :: lib.exports)
     | none => if exceptions.isSome then functions ++ Cxx.imports else functions
   let sources := snapshots libs runtime
   let providers ← (sources.take libs.length).mapM readLibrary
