@@ -1,4 +1,5 @@
 import LinkReferenceDynamicData
+import LinkReferenceDynamicCompareGot
 import LinkReferenceDynamicTls
 import LinkReferenceDynamicTlsConsumer
 import LinkReferenceDynamicTlsLocal
@@ -7,7 +8,7 @@ import LinkReferenceDynamicLibc
 /-! Only the command front end accesses files. -/
 open LinkReference.Dynamic
 
-private def usage := "usage: link-dynamic (-o|--check|--compare-plt|--compare-data) FILE " ++
+private def usage := "usage: link-dynamic (-o|--check|--compare-plt|--compare-got|--compare-data) FILE " ++
   "[-z lazy|-z now] [-rpath DIRS] (-shared -soname NAME [--version NAME] | " ++
   "-pie --dynamic-linker PATH [--glibc [--rust-std LIBSTD]]) OBJECT [OBJECT | LIBRARY ...] [--runtime LIBRARY ...]"
 
@@ -92,6 +93,9 @@ def main (args : List String) : IO Unit := do
     publish path b interp.isSome
   | "--compare-plt" =>
     let _ ← IO.ofExcept (Compare.compareWith j (← IO.FS.readBinFile path) Compare.observe)
+    pure ()
+  | "--compare-got" =>
+    let _ ← IO.ofExcept (Compare.compareWith j (← IO.FS.readBinFile path) Compare.observeGot)
     pure ()
   | "--compare-data" =>
     let _ ← IO.ofExcept (Compare.compareWith j (← IO.FS.readBinFile path) Compare.observeData)

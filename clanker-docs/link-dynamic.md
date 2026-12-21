@@ -31,7 +31,7 @@ export LEAN_PATH=$(mktemp -d)
     --exe LinkReferenceDynamicMain LinkReferenceDynamicAgreement \
     LinkReferenceDynamicDataProofs LinkReferenceDynamicVersionProofs DynSearchVerify \
     LinkReferenceDynamicLibcProofs LinkReferenceDynamicLibcScope LinkReferenceDynamicPackProofs \
-    LinkReferenceDynamicGotProofs)
+    LinkReferenceDynamicGotProofs LinkReferenceDynamicCompareGotProofs)
 ref="$LEAN_PATH/LinkReferenceDynamicMain"
 echo 'long count = 17;' | gcc -x c -fPIC -c -o count.o -
 "$ref" -o count.so -shared -soname count.so count.o
@@ -232,7 +232,7 @@ The [path replay](../verification/link_dynamic_path.py) checks the
 words in fresh namespaces. It also runs a PIE from outside its directory,
 checks LD_LIBRARY_PATH precedence and tests a missing indirect library.
 The `searchPath` theorem connects the requested path to the terminated
-string in the output read by the search model. Both comparison modes
+string in the output read by the search model. All comparison modes
 require the requested DT_RUNPATH, including absence by default, and
 reject the older DT_RPATH tag.
 
@@ -311,7 +311,7 @@ resolution to succeed in every reachable object. For each decoded
 JUMP_SLOT, including those in indirect dependencies, the model gives
 the same callee at every call and describes the GOT word before and
 after a demand.
-The byte preservation proof excludes the four patched bytes per call.
+The byte preservation proof excludes the four patched bytes per displacement.
 `--check` runs the same validation on an existing file. It checks the
 reference layout and ignores unused padding. The host loader and the
 semantics of the supplied machine code are tested experimentally.
@@ -358,3 +358,18 @@ x86-64 lazy stubs, including images loaded with eager binding. It makes no equiv
 data, instructions in the libraries, or the process exit status.
 The replay checks actual exit codes separately and redirects one call
 to a different valid stub as a negative control.
+
+`--compare-got FILE` covers the GOT operands **and** PLT calls in the
+same caller. It requires at least one indirect operand and imported
+targets. As with `--compare-plt`, the caller must have the same bytes
+and relative placement outside the checked fields. The
+[decoder](../verification/LinkReferenceDynamicCompareGot.lean) follows
+each displacement to the actual relocation site. A direct call may
+go through a traditional lazy stub or a short indirect jump using
+the function's GLOB_DAT slot. GNU ld uses the latter when the same
+function also has a GOT reference in the fixture.
+The [binding theorem](../verification/LinkReferenceDynamicCompareGotProofs.lean)
+compares a loaded word with the result of invoking a lazy stub, even
+when the files use different mechanisms. Each instruction reaches the
+same address after independent call histories. Redirecting the load
+to another valid import fails the check.

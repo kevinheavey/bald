@@ -162,6 +162,42 @@ def program(ref, tools):
     require(not Path("bad").exists(), "published a rejected GOT operand")
 
 
+def compare(ref, tools, cc):
+    # Follow both the lazy stub in Lean and Bald and GNU ld's shorter
+    # jump through the function's existing GLOB_DAT slot.
+    start = START.replace("mov %eax, %edi", "mov %rax,%rdi; call scale_value@PLT; mov %eax,%edi")
+    run("as", "--64", "-o", "mixed.o", "-", source=start)
+    run(cc, "-O2", "-fPIC", "-fno-plt", "-x", "c", "-c", "-o", "calls.o", "-", source=CONSUMER)
+    for name, tool in tools:
+        for binding in ["lazy", "now"]:
+            flags = ["-z", binding, "-rpath", "$ORIGIN"]
+            args = [*flags, "-pie", "--dynamic-linker", "/lib64/ld-linux-x86-64.so.2",
+                    "mixed.o", "base.so"]
+            out = Path(f"mixed-{name}-{binding}").resolve()
+            run(tool, "-o", out, *args)
+            run(ref, "--compare-got", out, *args)
+            rels = run("readelf", "-Wr", out)
+            require(("JUMP_SLOT" in rels) == (name != "gnu"), rels)
+            for mode in [{}, {"LD_BIND_NOW": "1"}, {"LD_BIND_NOT": "1"}]:
+                p = subprocess.run([out], cwd="/", env=mode, capture_output=True, timeout=10)
+                require((p.returncode, p.stdout, p.stderr) == (84, b"", b""), p)
+            # A different valid GOT word must fail even though both
+            # relocations and the complete dependency group still verify.
+            bad = bytearray(out.read_bytes())
+            code = sections(bad)[".text"][0]
+            old = code+7+struct.unpack_from("<i", bad, code+3)[0]
+            dest = code+20+struct.unpack_from("<i", bad, code+16)[0]
+            require(abs(old-dest) == 8, (old, dest))
+            struct.pack_into("<i", bad, code+3, dest-code-7)
+            Path("redirected").write_bytes(bad)
+            run(ref, "--compare-got", "redirected", *args, failure="GOT reference differs")
+            damaged(ref, out, args, ".text", 1, "changed caller instructions", "--compare-got")
+            dso = Path(f"shared-{name}-{binding}.so").resolve()
+            args = [*flags, "-shared", "-soname", "client.so", "calls.o", "base.so"]
+            run(tool, "-o", dso, *args)
+            run(ref, "--compare-got", dso, *args)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reference", type=Path)
@@ -180,7 +216,8 @@ def main():
                 link(ref, name+".so", ["-shared", "-soname", name+".so", "--version", "API", name+".o"])
             shared(ref, tools, cc)
             program(ref, tools)
-    print("Lean GOTPCREL, GOTPCRELX, REX_GOTPCRELX, slot sharing and mixed PLT calls passed")
+            compare(ref, tools, cc)
+    print("Lean GOTPCREL, GOTPCRELX, REX_GOTPCRELX, slot sharing and cross-layout bindings passed")
 
 
 if __name__ == "__main__":
