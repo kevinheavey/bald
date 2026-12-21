@@ -43,11 +43,11 @@ private def candidate (actual : Option Layout) (p q : Part) : Bool :=
   p.size ≤ q.size && compatible p q &&
     (match actual with
     | some l => shared l p q
-    | none => p.name == q.name && (max 1 q.alignment) % (max 1 p.alignment) == 0 &&
+    | none => (max 1 q.alignment) % (max 1 p.alignment) == 0 &&
         (q.size-p.size) % (max 1 p.alignment) == 0) &&
     p.block.sites.map Site.addend == (q.block.sites.drop (q.size-p.size)).map Site.addend
 
-/-- Prefer the largest available host, breaking ties by alignment,
+/-- Consider larger contributions first, breaking ties by alignment,
 then input order. A host cannot itself become an alias later.
 During audit, accept the producer's choice to leave a copy separate. -/
 def aliases (j : Job) (actual : Option Layout := none) : List Alias := Id.run do

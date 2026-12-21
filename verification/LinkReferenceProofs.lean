@@ -22,7 +22,7 @@ import LinkReferenceUnique
 import LinkReferenceCommands
 import LinkReferencePublished
 import LinkReferenceVisibility
-import LinkReferenceSharingProofs
+import LinkReferenceMergeSymbols
 import LinkReferenceExports
 import LinkReferenceWinnerRow
 import LinkReferenceAbsolute
@@ -70,6 +70,10 @@ run_cmd do
       ``LinkObjects.Declarations.group_rows, ``LinkObjects.Sources.group, ``discarded_group, ``constant_live,
       ``SectionOf.unique, ``labels_unique, ``global_unique,
       ``request_iff, ``visibility_byte,
+      ``read_programs, ``Boundaries.resolvedWith, ``Boundaries.winnerWith,
+      ``Merge.programs_read, ``Merge.verified, ``Merge.link_correct, ``Merge.checked_image,
+      ``Merge.boundary, ``Merge.symbol_row, ``Merge.boundary_row,
+      ``Merge.alias_base, ``Merge.alias_row,
       ``Boundaries.resolved, ``Boundaries.winner, ``Boundaries.published, ``Boundaries.relocated,
       ``Boundaries.linked, ``Boundaries.checked_image, ``Boundaries.accepted, ``Boundaries.audited,
       ``Sharing.verify_iff, ``Sharing.overlap, ``Sharing.physical_field, ``Sharing.loaded,

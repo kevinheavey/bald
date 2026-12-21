@@ -1,0 +1,77 @@
+import LinkReferenceMerge
+import LinkReferenceSharingProofs
+
+/-! The directory and loaders use the physical contributions. The
+field claims refer to the original input, including omitted copies. -/
+namespace LinkReference.Merge
+open LinkObjects LinkPlan LinkResolve Relr.Elf Sharing
+set_option maxRecDepth 4096
+set_option maxHeartbeats 500000
+
+variable {j : Job} {r : Request} {b : ByteArray} {xs : List Alias}
+
+theorem programs_read (file : (image j xs).dir.Present b) :
+    loads b = programs (physical j xs) :=
+  read_programs (entryPoint := target (placement j xs) j.start) (off := (tables j xs).shoff)
+    (count := (tables j xs).allocated.length+4) fun c m => file.2 c (List.mem_append_left _ m)
+
+theorem verified (ready : Ready j xs) (file : (image j xs).dir.Present b)
+    (valid : ValidAt (image j xs).source (image j xs).placement b) :
+    Verified j xs (placement j xs) b := by
+  obtain ⟨faithful,housed,placed,static,ordered,space,positive,limit,small,_⟩ := ready
+  have ph := programs_read file
+  refine ⟨faithful,by rw [ph];exact housed,?_,valid⟩
+  let c := physical j xs
+  let l := placement j xs
+  let t := tables j xs
+  have head {x : Cell}
+      (m : x ∈ elfHeader (target l j.start) (programs c).length t.shoff (t.allocated.length+4)) :=
+    file.2 x (List.mem_append_left _ (List.mem_append_left _ m))
+  have ident : number b 0 8 = 0x00010102464c457f :=
+    head (x := ⟨0,8,0x00010102464c457f⟩) (by simp [elfHeader])
+  have off : number b 32 8 = 64 := head (x := ⟨32,8,64⟩) (by simp [elfHeader])
+  have count : number b 56 2 = (programs c).length :=
+    head (x := ⟨56,2,(programs c).length⟩) (by simp [elfHeader])
+  have headerSize : number b 52 2 = 64 := head (x := ⟨52,2,64⟩) (by simp [elfHeader])
+  have stride : number b 54 2 = 56 := head (x := ⟨54,2,56⟩) (by simp [elfHeader])
+  have size : Packing.ScriptLayout.tableSize b = 64 + 56*(programs c).length := by
+    rw [Packing.ScriptLayout.tableSize,headerSize,stride,count]
+  unfold Mapping Header
+  rw [ph,ident,off,count,file.1,size]
+  refine ⟨⟨by decide,head (x := ⟨16,2,2⟩) (by simp [elfHeader]),
+    head (x := ⟨18,2,62⟩) (by simp [elfHeader]),
+    head (x := ⟨20,4,1⟩) (by simp [elfHeader]),
+    head (x := ⟨24,8,target l j.start⟩) (by simp [elfHeader]),
+    headerSize,stride,Nat.le_refl _,space,positive,limit,small⟩,
+    placed,static,ordered,?_⟩
+  exact fun p m => housed p (List.mem_filter.mp m).1
+
+theorem link_correct (ok : link r = .ok b) : check r b = true := by
+  obtain ⟨p,resolved,more⟩ := bind_read ok
+  obtain ⟨_,ready,more⟩ := bind_read more
+  split at more
+  · rename_i out encoded
+    cases more
+    simp only [check,resolved,checked ready,Runtime.Image.roundTrip encoded,Bool.and_self]
+  · contradiction
+
+theorem checked_image (ok : check r b) :
+    ∃ p, Boundaries.resolveWith r loadMap = .ok p ∧
+      Ready p.job (aliases p.job) ∧ (image p.job (aliases p.job)).dir.Present b ∧
+      Verified p.job (aliases p.job) (placement p.job (aliases p.job)) b := by
+  unfold check at ok
+  split at ok
+  · rename_i p found
+    simp only [Runtime.Image.check,Bool.and_eq_true,decide_eq_true_eq,validateAt_iff] at ok
+    exact ⟨p,found,ok.1,ok.2.1,verified ok.1 ok.2.1 ok.2.2⟩
+  · contradiction
+
+theorem boundary {p : Boundaries.Plan} (resolved : Boundaries.resolveWith r loadMap = .ok p)
+    (file : (image p.job (aliases p.job)).dir.Present b)
+    {s : Boundaries.Symbol} (mem : s ∈ p.supplied) :
+    Boundaries.Unresolved r p.job s ∧ lookup p.job.source.input (key s.name.bytes) =
+      some (Boundaries.assignment (loads b) s).defn := by
+  rw [programs_read file]
+  exact Boundaries.winnerWith resolved mem
+
+end LinkReference.Merge

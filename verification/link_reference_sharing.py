@@ -61,7 +61,7 @@ def reject_damage(ref, path, inputs):
             run(ref, mode, path, *inputs[:-1], "changed-constant.o", failure="observed bytes")
 
 
-def compiled_inputs(cc):
+def compiled_inputs(cc, *, split=True):
     # GCC qualifies the string section with the function name. The
     # two objects can reuse a temporary local name for the double.
     caller = """
@@ -79,20 +79,24 @@ def compiled_inputs(cc):
         }
     """
 
+    stem = f"{cc}-literal" if split else f"{cc}-ordinary"
+    flags = ["-fno-asynchronous-unwind-tables", "-fno-stack-protector", "-ffunction-sections",
+             "-fdata-sections"] if split else []
+
     def compile_c(name, source):
-        obj = f"{cc}-literal-{name}.o"
-        run(cc, "-x", "c", "-c", "-O2", "-ffreestanding", "-fno-pic", "-fno-pie",
-            "-fno-asynchronous-unwind-tables", "-fno-stack-protector", "-ffunction-sections",
-            "-fdata-sections", "-o", obj, "-", source=source)
+        obj = f"{stem}-{name}.o"
+        run(cc, "-x", "c", "-c", "-O2", "-ffreestanding", "-fno-pie", *flags,
+            "-o", obj, "-", source=source)
         return obj
 
-    archive = f"{cc}-literals.a"
+    archive = f"{stem}.a"
     objects = [compile_c(name, f"""
         __attribute__((visibility("protected"))) const char *{name}(void) {{ return "Lean"; }}
         double {name}_n(void) {{ return 13.25; }}
     """) for name in ["left", "right"]]
     run("ar", "rcsT", archive, *objects)
-    return ["--gc-sections", compile_c("start", caller), archive]
+    options = ["--gc-sections"] if split else []
+    return [*options, compile_c("start", caller), archive]
 
 
 def check_sharing(ref, producers):

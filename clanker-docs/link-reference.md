@@ -56,6 +56,9 @@ linkers that keep lazy definitions for later backward references.
   search, so circular dependencies may require an explicit group.
   `--no-fortran-common` restores ordinary lazy extraction, the default.
   The last extraction option takes effect.
+* `--merge-constants` enables [read-only pooling](#mergeable-strings-and-constants)
+  for ordinary static x86-64 links. `--no-merge-constants` restores the
+  default. Use the same option with `--check`.
 * `--gc-sections` enables collection. `--no-gc-sections` disables it.
   The last such option takes effect. The default retains all sections.
 
@@ -67,6 +70,8 @@ linkers that keep lazy definitions for later backward references.
 "$ref" -o full start.o --whole-archive plugin.a --no-whole-archive helpers.a
 "$ref" -o custom -e boot -u hook --gc-sections --defsym=limit=0x80 start.o libhelpers.a
 "$ref" --check fresh start.o functions.o
+"$ref" -o pooled --merge-constants --gc-sections start.o libhelpers.a
+"$ref" --check pooled --merge-constants --gc-sections start.o libhelpers.a
 ld.bfd -static -o other start.o functions.o
 "$ref" --audit other start.o functions.o
 strip --strip-all -o stripped other
@@ -142,13 +147,27 @@ include freestanding GCC and, when installed, Clang programs.
 
 ## Mergeable strings and constants
 
-Both audits accept producers that share identical read-only `SHF_MERGE`
-contributions or place a complete contribution at the end of a longer
-one. For example, `"lo\0"` can occupy the final three bytes of
-`"hello\0"`. The flags and entry sizes of the two input sections must
-agree. Both still need their own required alignment. External linkers
-can collect differently named `.rodata.*` inputs into `.rodata`. A script
-requesting specific placements keeps the ordinary disjoint layout.
+With `--merge-constants`, the [static producer](../verification/LinkReferenceMerge.lean)
+can share identical read-only `SHF_MERGE` contributions or place a complete
+contribution at the end of a longer one. For example, `"lo\0"` can occupy
+the final three bytes of `"hello\0"`. The flags and entry sizes must agree. Both still need their own required alignment. Differently named
+`.rodata.*` inputs can share storage. The reference uses the host section's
+name. A placement script keeps the ordinary disjoint layout. Runtime
+images, including TLS and compacted unwind data, cannot use this option.
+
+After archive extraction, COMDAT selection and GC, the producer considers
+longer contributions first, then stronger alignments. It packs the physical
+copies and computes each omitted copy's address and file offset inside
+its host. Linker-defined values come from the resulting load map. The
+[image proof](../verification/LinkReferenceMergeProofs.lean) connects
+successful construction and `--check` to that map. The
+[symbol proof](../verification/LinkReferenceMergeSymbols.lean) reads
+each retained alias label back from its host's output section, including
+its shifted value, size, binding and visibility. The
+[producer tests](../verification/link_reference_pooling.py) exercise
+wide strings, alignment, repeated constants and a page-sized change in
+`_end`. Both audits infer sharing from the candidate's placement, even
+when the producer keeps separate copies.
 
 Freestanding GCC and Clang programs can use the same local name for
 different constants. The full audit compares every retained local row,
@@ -996,10 +1015,10 @@ The linker requires a defined entry, resolved strong
 references, power-of-two alignments up to 2^46, an end address below
 2^47 and an ELF program table fitting in 65536 bytes. A zero section
 alignment is equivalent to one. COMMON requires a positive alignment.
-Mergeable read-only constants keep their input layout.
+Mergeable read-only constants keep their input layout by default.
 The reference accepts whole fixed-width units without relocations.
 String sequences must end in a zero code unit of width 1, 2, 4 or 8.
-The audits allow [shared storage](#mergeable-strings-and-constants)
+The producer and audits allow [shared storage](#mergeable-strings-and-constants)
 when each contribution still has a single base address. They do not
 support splitting or reordering the entries within a contribution.
 Every nonempty lazy archive needs a [GNU index](../verification/LinkAr.lean).

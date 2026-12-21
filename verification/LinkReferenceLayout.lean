@@ -150,7 +150,7 @@ theorem id_eq (l : Layout) (id : Nat) : (atId l id).id = id := by
     have hit := List.find?_some h
     exact eq_of_beq (show (v.id == id) = true from hit)
 
-private theorem lookup_base {l : Layout} (distinct : (l.map Base.id).Nodup)
+theorem lookup_base {l : Layout} (distinct : (l.map Base.id).Nodup)
     {b : Base} (mem : b ∈ l) : atId l b.id = b := by
   induction l with
   | nil => contradiction
@@ -161,25 +161,32 @@ private theorem lookup_base {l : Layout} (distinct : (l.map Base.id).Nodup)
     have neq : x.id ≠ b.id := fun h => distinct.1 (h.symm ▸ List.mem_map_of_mem (f := Base.id) tail)
     simpa [atId,List.find?_cons,neq] using ih distinct.2 tail
 
-theorem distinct_ids {j : Job} (placed : covered j.source (layout j)) :
+theorem distinct_slots {j : Job} (distinct : ((layout j).map Base.id).Nodup) :
     (((slots j).map fun s => s.part.block.id) ++ j.absoluteIds).Nodup := by
-  have distinct := of_decide_eq_true ((Bool.and_eq_true _ _).mp placed).1
-  change ((layout j).map Base.id).Nodup at distinct
   simp only [layout,List.map_append,List.map_map,Function.comp_def,id_eq,Job.absoluteBases] at distinct
   rw [show (fun x : Nat => x) = _root_.id from rfl,List.map_id] at distinct
   have h := (layout_exact j).map (fun p => p.block.id)
   rw [List.map_map] at h
   exact (h.append_right j.absoluteIds).nodup_iff.mpr distinct
 
-theorem address {j : Job} (placed : covered j.source (layout j)) {s : Slot} (m : s ∈ slots j) :
-    atId (layout j) s.part.block.id = s.base := by
-  have distinct := of_decide_eq_true ((Bool.and_eq_true _ _).mp placed).1
+theorem distinct_ids {j : Job} (placed : covered j.source (layout j)) :
+    (((slots j).map fun s => s.part.block.id) ++ j.absoluteIds).Nodup :=
+  distinct_slots (of_decide_eq_true ((Bool.and_eq_true _ _).mp placed).1)
+
+/-- Even when relocations also need alias bases, determining a physical
+slot's address requires only distinct ids in the packed layout. -/
+theorem address_of_nodup {j : Job} (distinct : ((layout j).map Base.id).Nodup)
+    {s : Slot} (m : s ∈ slots j) : atId (layout j) s.part.block.id = s.base := by
   have packed : (((slots j).map Slot.base).map Base.id).Nodup := by
     rw [List.map_map]
-    exact (List.nodup_append.mp (distinct_ids placed)).1
+    exact (List.nodup_append.mp (distinct_slots distinct)).1
   apply lookup_base (b := s.base) distinct
   apply List.mem_append_left
   exact List.mem_map.mpr ⟨s.part,slot_part m,lookup_base (b := s.base) packed (List.mem_map_of_mem m)⟩
+
+theorem address {j : Job} (placed : covered j.source (layout j)) {s : Slot} (m : s ∈ slots j) :
+    atId (layout j) s.part.block.id = s.base :=
+  address_of_nodup (of_decide_eq_true ((Bool.and_eq_true _ _).mp placed).1) m
 
 theorem layout_order (j : Job) (placed : covered j.source (layout j)) :
     layout j = j.parts.map (fun p => atId (layout j) p.block.id) ++ j.absoluteBases := by
