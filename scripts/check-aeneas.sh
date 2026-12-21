@@ -725,7 +725,9 @@ cli() {
         CliWordsRefines CliSpelling CliJoined CliLongRefines CliCanonical CliShortOperand CliNormalize CliPrepare
         CliTrieEdge CliTrieExact CliTrieChoice CliTrieLookup CliTriePolicy CliSchema CliNativeExact
         CliArityTables CliArityOrder CliArityPrefix CliArityRefines
-        CliDarwin CliDarwinHeads CliDarwinMarker CliDarwinRefines CliStartupRefines CliInfoRefines
+        CliDarwin CliDarwinHeads CliDarwinMarker CliDarwinRefines
+        CliWasmWords CliWasmSeek CliWasmPossible CliWasm CliWasmRefines CliWasmStartup
+        CliStartupRefines CliInfoRefines
         CliMultipleRefines CliBracketRefines CliGroupCount CliArchiveRefines CliFinishRefines CliVisibleModes
         CliHeadRefines CliOperandRefines CliRouteRefines CliDispatchRefines
         CliJoinedRoute
@@ -733,6 +735,8 @@ cli() {
         CliThreadRequest CliThreadJoined CliThreadPrepare CliThreadRoute CliThreadRun CliThreadError
         CliThreadHistory CliAudit)
     translate cli_scan driver-options --include bald_driver_option_bounds \
+        --start-from crate::scan::wasm_selected --include bald_args_spelling::program::Flavor \
+        --include bald_args_spelling::wasm::separate_value \
         --opaque crate::scan::operand_count --include bald_args_spelling::program::macho_option \
         --start-from '{impl core::iter::traits::iterator::Iterator for crate::scan::Options}::next' \
         --start-from crate::scan::Options::new --start-from crate::ProgramDriver::grammar \

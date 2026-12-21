@@ -917,6 +917,19 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   `ld.bfd -m gldi386pep -heap --rsp-quoting=windows`, the heap option
   owns the final word. The early response pass used to treat it as a
   quoting switch because it missed PE selection.
+* [WebAssembly selection](../verification/aeneas/CliWasmStartup.lean)
+  respects an explicit program flavor and the BFD exclusion before
+  consulting the arguments. The raw prefilter can skip grammar selection
+  entirely. Otherwise [the marker position](../verification/aeneas/CliWasm.lean)
+  must be visible in both the selected native grammar and the
+  [WebAssembly grammar](../verification/aeneas/CliWasmWords.lean).
+  A split `-m wasm32`, `-m wasm64` or `--flavor wasm` also requires the
+  native group to own the value. The same holds for `-flavor wasm`.
+  The [cursor proof](../verification/aeneas/CliWasmSeek.lean) uses all
+  18 names that allow one or two dashes and 27 exact spellings.
+  In `--features -mwasm64 -m wasm32` only the second selector counts.
+  [The scan](../verification/aeneas/CliWasmRefines.lean) can skip a
+  candidate and resume beyond it without losing the later selector.
 * [Recognition](../verification/aeneas/CliSwitchRefines.lean) checks all
   22 link-mode spellings after normalization and rejects every nonmember
   at this stage. It distinguishes the extra effects of `--dll` and `-Ur`.
@@ -1052,10 +1065,13 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   and all three possible quoting requests. The model supplies the loop,
   reverse search and other startup controls.
   [The startup proof](../verification/aeneas/CliStartupRefines.lean)
-  puts the target choice, Darwin scan and quoting scan on one argv. It supplies
-  the UTF-8 conversion and separator proof and uses the selected
-  grammar to skip operands. It covers the inference path for a given
-  program and fallback, with no Wasm override.
+  puts the target choice, Darwin and WebAssembly scans and quoting scan
+  on one argv. On the inference path it checks the WebAssembly override
+  when enabled and uses the resulting grammar to skip operands. For
+  example, `--features --rsp-quoting=windows` hides the request under
+  WebAssembly rules. Program metadata, fallback and eligibility for
+  inference are inputs. The proof supplies the UTF-8 conversion, separator
+  test and the closures over the same argument list.
 * [Response table verification](../verification/aeneas/CliTableRefines.lean) checks
   the initializer loop and lookup for every byte in both POSIX dialects.
   The native replay also compares all 512 entries. [Transition verification](../verification/aeneas/CliBytesRefines.lean)

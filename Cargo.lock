@@ -1851,6 +1851,9 @@ dependencies = [
 [[package]]
 name = "bald-driver-option-bounds"
 version = "1.0.0"
+dependencies = [
+ "bald-args-spelling",
+]
 
 [[package]]
 name = "bald-driver-options"

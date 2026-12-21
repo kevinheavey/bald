@@ -1,4 +1,6 @@
-//! Operand-range arithmetic for the driver options' word scanner.
+//! Operand boundaries for the driver options' word scanner.
+pub mod wasm;
+
 // The next group starts at a known word boundary. Limit the range before
 // adding its length, including when the final option is missing operands.
 pub fn value_range(head: usize, end: usize, arity: usize) -> std::ops::Range<usize> {
