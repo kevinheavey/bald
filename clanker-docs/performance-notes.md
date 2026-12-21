@@ -1738,6 +1738,52 @@ section. GDB itself read a type, initialized data and source location
 from twelve x86-64 links covering embedded and separate debug data,
 both drivers and both codecs plus uncompressed output.
 
+### Retaining allocated bytes during debug splitting (Ryzen 9 7950X3D, 2026-12-21)
+
+With `--separate-debug-file` a Zed trace showed a 1.41 GB read and
+a 1.03 GB program write on top of the original link and 870 MB debug
+file write. Stripping leaves allocated sections at their original
+offsets. For a regular working image of at least 8 MiB, read through
+a temporary mapping and skip that unchanged interval between the
+headers and the new non-allocated sections. Count it for offsets and
+alignment, then set the exact file length after writing the new tail.
+Index requests and a failed mapping still use the buffered rewriter.
+
+Compared with the code in `fb74af3457` on warm ext4, two pairs in
+opposite orders per workload. These are descriptive whole-link times.
+Automatic workers, fresh output and disabled caches unless indicated.
+Every program and debug file matched the original byte for byte.
+
+| With `--separate-debug-file` | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: |
+| Mold | 1276 → 1041 | −18.4% | −19.1% |
+| rustc-driver | 564 → 196 | −65.3% | −64.0% |
+| Zed | 4713 → 2447 | −48.1% | −47.6% |
+| Bevy | 6533 → 4273 | −34.6% | −34.5% |
+| Clang | 11342 → 8921 | −21.4% | −21.1% |
+| kernel, final | 2437 → 2102 | −13.7% | −15.7% |
+| kernel, partial | 2789 → 2140 | −23.3% | −23.1% |
+| Mold, private empty cache | 1376 → 1080 | −21.5% | −24.8% |
+| Zed, private empty cache | 4959 → 2604 | −47.5% | −47.1% |
+| Mold, replace prior output | 1363 → 1142 | −16.2% | −20.0% |
+| Zed, replace prior output | 5054 → 2572 | −49.1% | −47.0% |
+| Mold, zlib | 827 → 693 | −16.2% | −15.7% |
+| Mold, two workers | 1712 → 1439 | −15.9% | −17.4% |
+| Mold, also request a GDB index | 1380 → 1367 | −1.0% | +5.2% |
+
+In two separate no-fork diagnostic runs per build Zed's debug pass
+went from 3,979 to 1,738 ms. Peak RSS fell from 9,113 to 7,644 MiB and
+total CPU time from 15.97 to 14.78 seconds. Mold used 301 MiB less
+at peak and 8% less CPU time. The kernel partial link saved 281 MiB
+and 8% CPU time.
+
+A further 432 links covered six targets, GNU and LLD modes, both
+byte orders, both ELF classes and one and eight workers. They checked
+both files, diagnostics and the debuglink CRC against an independent
+calculation for raw, zlib and zstd output, including retained relocations,
+partial links and GDB indexes. GDB read a source line, type and value
+via the debuglink with both drivers and all three encodings.
+
 ## ELF relinks with a large version script (i9-14900K, 2026-12-20)
 
 Even an unchanged Bevy link checks the 195 MiB export list. The existing

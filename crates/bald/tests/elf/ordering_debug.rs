@@ -647,6 +647,24 @@ fn separate_debug_file_is_a_debuglink_gdb_can_follow() {
     }
 }
 
+#[test]
+fn large_separate_debug_file_matches_the_buffered_rewrite() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.compile("split.c", HELPER_START, DEBUG_FLAGS);
+    t.add_source("pad.s", ".section .rodata,\"a\"\n.fill 1048573,1,77\n.section .debug_pad,\"\"\n.fill 8388608,1,99\n");
+    // There is no .debug_names to merge, so this pass leaves the input to
+    // the buffered split unchanged. Both files should match byte for byte.
+    let exe = t.link_ok(&["--emit-relocs", "--separate-debug-file", "--debug-names"]);
+    let debug = exe.with_file_name("out.dbg");
+    let expected_exe = std::fs::read(&exe).unwrap();
+    let expected_debug = std::fs::read(&debug).unwrap();
+    assert!(expected_debug.len() > 8 << 20);
+    let exe = t.link_ok(&["--emit-relocs", "--separate-debug-file"]);
+    assert!(std::fs::read(&exe).unwrap() == expected_exe);
+    assert!(std::fs::read(debug).unwrap() == expected_debug);
+    assert_eq!(run(&exe).status.code(), Some(0));
+}
+
 /// An output of more than 0xff00 sections keeps its count in section 0
 /// (`e_shnum` is 0) and its name table's index there too (`e_shstrndx` is
 /// SHN_XINDEX); `--gdb-index` and `--separate-debug-file` read and write

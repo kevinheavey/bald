@@ -441,6 +441,20 @@ pub fn post_process_debug(
             tombstones,
         );
     }
+    if let Some(debug) = separate_debug_file
+        && !add_gdb_index
+        && !args.diagnostics.debug_names
+        && let Some((mut file, image)) = map_for_split(output)
+    {
+        let name = debug.file_name().map_or(&[][..], |n| n.as_encoded_bytes());
+        let split = debug_split::split_in_place(&image, name)?;
+        drop(image);
+        bald_output_io::write_artifact(par, debug, &split.debug, output_transaction)
+            .map_err(|e| context_error(e, format!("cannot write {}", debug.display())))?;
+        return split
+            .write_program(&mut file)
+            .map_err(|error| io_msg(error, format!("cannot rewrite {}", output.display())));
+    }
     let mut image = std::fs::read(output)
         .map_err(|error| io_msg(error, format!("cannot re-read {} to post-process it", output.display())))?;
     let mut rewritten = false;
@@ -498,4 +512,18 @@ pub fn post_process_debug(
         }
     }
     Ok(())
+}
+
+/// Borrow a large regular image from its working file. For a small image
+/// or when mapping fails, the ordinary fully buffered path still works.
+fn map_for_split(output: &std::path::Path) -> Option<(std::fs::File, memmap2::Mmap)> {
+    let file = std::fs::OpenOptions::new().read(true).write(true).open(output).ok()?;
+    let meta = file.metadata().ok()?;
+    if !meta.is_file() || meta.len() < 8 << 20 {
+        return None;
+    }
+    // SAFETY: the linker owns the working file. The mapping is read-only
+    // and dropped before either the side file or the program is written.
+    let map = unsafe { memmap2::Mmap::map(&file) }.ok()?;
+    Some((file, map))
 }
