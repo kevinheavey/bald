@@ -71,7 +71,7 @@ def symbols (files : List ObjectFile) (gs : List Group) (version : Option Name)
   let defs := if startup.space == 0 then regular else
     let (main,rest) := regular.partition (·.name == ascii startup.name)
     main ++ rest
-  need (!defs.isEmpty) "missing exports"
+  need (!defs.isEmpty || gs.any (fun g => LinkArrays.isArray g.piece.sec.kind)) "missing exports"
   let refs := requests.reverse.flatten
   let defs ← applyVisibility defs refs version
   let es ← exportsOf defs version
@@ -100,12 +100,24 @@ def references (syms : Symbols) (gs : List Group) (pie : Bool) (f : ObjectFile)
     (x : Packing.Piece) : Except String (List Action) := do
   let b := f.data
   let some target := f.info.sections[x.part.block.id%65536]? | throw "bad relocation target"
-  (LinkObjects.rowOffsets f.info target).mapM fun p => do
+  let rows := LinkObjects.rowOffsets f.info target
+  let array := LinkArrays.isArray target.kind
+  need (!array || rows.length*8 == target.size) "incomplete callback array"
+  rows.mapM fun p => do
     let off := number b p 8
     let info := number b (p+8) 8
     let some s := f.info.symbols[info / 2^32]? | throw "bad relocation symbol"
     let addend := number b (p+16) 8
     let k := info%2^32
+    if array then
+      need (k == 1 && off%8 == 0 && off+8 ≤ target.size && number b (target.start+off) 8 == 0)
+        "invalid callback relocation"
+      if s.binding == 0 then
+        let some code := f.info.sections[s.sect]? | throw "missing callback code"
+        need (code.flags &&& 7 == 6 && s.kind != 1 && s.value+addend < code.size &&
+          (s.kind == 3 || addend == 0)) "invalid local callback"
+      else
+        need (addend == 0) "invalid callback addend"
     if s.binding == 0 then
       let t ← localSymbol gs (x.part.block.id/65536) s
       return ← localAction b target x t p
@@ -113,6 +125,7 @@ def references (syms : Symbols) (gs : List Group) (pie : Bool) (f : ObjectFile)
     let some sym := syms.indices.lookup s.name | throw "missing dynamic symbol"
     if sym > syms.imports.length then
       let some d := syms.defs[sym-syms.imports.length-1]? | throw "missing regular symbol"
+      need (!array || d.kind == 2) "expected callback function"
       if pie || d.other != 0 then
         return ← localAction b target x (← regularSymbol gs d) p
     let call := family x.part == ".text"
@@ -126,9 +139,12 @@ def references (syms : Symbols) (gs : List Group) (pie : Bool) (f : ObjectFile)
       need (branchAt b target off k addend) "expected PLT32 call or jump"
       need function "expected function import"
     else
-      need (family x.part == ".data" && off+8 ≤ target.size && k == 1)
+      if array then
+        need (syms.kind sym == some 2 && !(syms.imports[sym-1]?).any syms.weak.contains)
+          "expected non-optional callback function"
+      need ((family x.part == ".data" || array) && off+8 ≤ target.size && k == 1)
         "expected in-range R_X86_64_64 import"
-    return .dynamic ⟨x.addr+off,sym,call,addend⟩
+    return .dynamic ⟨x.addr+off,sym,family x.part,addend⟩
 
 def entry (interp : Option Name) (syms : Symbols) (gs : List Group) (name : String) :
     Except String (Option (Name × Nat)) :=
@@ -152,7 +168,9 @@ def inputs (soname : Name) (version interp : Option Name) (objects libs runtime 
   need (version.all versionNameOk) "invalid version name"
   need (!soname.isEmpty && !soname.contains 0 && !soname.contains 47) "invalid SONAME"
   let files ← objects.indexed.mapM (fun (i,b) => read objects i b)
-  let parts := files.flatMap ObjectFile.parts
+  let parts := LinkObjects.prioritize (files.flatMap ObjectFile.parts)
+  need (interp.isSome || !parts.any (fun p => LinkArrays.family p.name == some .preinit))
+    "shared objects cannot have a preinit array"
   let gs ← (parts.map family).eraseDups.mapM fun n =>
     if n == ".bss" then packZero parts else pack files parts n (if n == ".text" then boot.space else 0)
   let sources := snapshots libs runtime

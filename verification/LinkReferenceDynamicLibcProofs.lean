@@ -90,7 +90,7 @@ theorem indirectAccess (c : Certificate x b) {r : Access} (mem : r ∈ x.fixups.
 the loader processes its RELATIVE request after the symbol requests. -/
 theorem relocatedPointer (c : Certificate x b) {p : LocalPointer} (mem : p ∈ x.fixups.locals)
     (bias : Nat) :
-    let site := addr x.layout.spots ".data" + p.offset
+    let site := addr x.layout.spots p.source + p.offset
     let value := p.value x.layout.spots
     Relr.Dynamic.Request.mk site (.relative value) ∈ c.obj.rs ∧
     ∀ scope, applies scope c.obj.mem c.obj.rs →

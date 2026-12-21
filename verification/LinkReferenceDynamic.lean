@@ -39,7 +39,7 @@ def ordinary (rels : List Rela) (m : Map) : List Chunk :=
   [⟨".rela.dyn",4,2,8,24,".dynsym",0,words 8 rows⟩]
 
 def chunks (j : Job) (m : Map) (extra : List Rela := []) : List Chunk :=
-  let rels := j.pointers.map (fun r => Rela.mk ".data" r.offset 1 r.sym r.addend) ++ extra
+  let rels := j.pointers.map (fun r => Rela.mk r.source r.offset 1 r.sym r.addend) ++ extra
   let names := j.exports.map (·.name)
   let strings := (j.soname :: j.needed ++ j.runpath.toList ++
     j.versions.names ++ j.imports.map Import.name ++ names).eraseDups
@@ -60,9 +60,9 @@ def chunks (j : Job) (m : Map) (extra : List Rela := []) : List Chunk :=
   let tags := (j.needed.map fun n => (1,offset n strings)) ++ search ++
     identity ++ flags ++ [(5,addr m ".dynstr"),(10,strtab.length),
     (6,addr m ".dynsym"),(11,24),(4,addr m ".hash"),(0x6ffffef5,addr m ".gnu.hash")] ++
-    j.versions.tags m ++ rela ++ pltTags j m ++ [(0,0)]
+    j.versions.tags m ++ Callbacks.tags j m ++ rela ++ pltTags j m ++ [(0,0)]
   let payload := j.pieces.map fun p =>
-    Chunk.mk p.label p.sec.kind p.sec.flags p.align 0 "" 0 (literalCells 0 (materialize j m p))
+    Chunk.mk p.label p.sec.kind p.sec.flags p.align (if LinkArrays.isArray p.sec.kind then 8 else 0) "" 0 (literalCells 0 (materialize j m p))
   interp ++ [⟨".dynstr",3,2,1,0,"",0,literalCells 0 strtab⟩,
    ⟨".dynsym",11,2,8,24,".dynstr",1,symtab⟩,sysv (j.imports.length+names.length),
    gnu (j.imports.length+1) names] ++ j.versions.chunks j.soname strings ++
@@ -107,7 +107,7 @@ def expected (j : Job) (m : Map := (plan j).spots) : List Relr.Dynamic.DynSym :=
   (symbols j m).map fun s => ⟨s.name,s.info,s.other,s.shndx,s.value⟩
 
 def absolute (m : Map) (o : Relr.Dynamic.Dso) (r : Reference) : Option Relr.Dynamic.Request := do
-  return ⟨addr m ".data"+r.offset,.absolute (← o.symbols[r.sym]?) r.addend⟩
+  return ⟨addr m r.source+r.offset,.absolute (← o.symbols[r.sym]?) r.addend⟩
 
 def policy : Relr.Dynamic.Lazy.Policy := {strict := true}
 
@@ -132,7 +132,8 @@ def PublishesAt (j : Job) (o : Relr.Dynamic.Dso) (m : Map)
   o.rs.map some = j.pointers.map (absolute m o) ++
     (extra ++ j.jumps.indexed.map (jumpRequest m o)) ∧
   Relr.Dynamic.publicIndices o.symbols = List.range' (j.imports.length+1) j.exports.length ∧
-  Relr.Dynamic.Lazy.eager policy o.dir.ts = j.now ∧ SearchPath j o.src.bytes o.dir
+  Relr.Dynamic.Lazy.eager policy o.dir.ts = j.now ∧ SearchPath j o.src.bytes o.dir ∧
+  Callbacks.Published j m o
 
 instance (j : Job) (o : Relr.Dynamic.Dso) (m extra) : Decidable (PublishesAt j o m extra) := by
   unfold PublishesAt

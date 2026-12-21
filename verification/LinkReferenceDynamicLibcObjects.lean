@@ -34,14 +34,15 @@ single-object profiles. Use ordinary packing when a C object needs
 GOT operands, zero-fill or dynamic pointers. -/
 def needsBatch (b : ByteArray) : Except String Bool := do
   let f ← readInfoAs 8 1 b
-  let md ← LinkObjects.metadata 0 b .runtime f
-  let mut ordinary := f.symbols.any (·.binding == 2)
+  let some strings := f.sections[number b 62 2]? | throw "missing section names"
+  need (strings.kind == 3) "expected section name table"
+  let mut ordinary := f.symbols.any (fun s => s.binding == 2 || s.other != 0)
   for s in f.sections do
     if s.flags &&& 2 == 0 || s.size == 0 then continue
-    let name ← nameAt b md.strings (number b (number b 40 8+64*s.index) 4)
+    let name ← nameAt b strings (number b (number b 40 8+64*s.index) 4)
     if LinkObjects.isTls s.flags || isExceptionTable name then return false
     let rows := LinkObjects.rowOffsets f s
-    if s.kind == 8 || (s.flags &&& 1 != 0 && !rows.isEmpty) ||
+    if LinkArrays.isArray s.kind || s.kind == 8 || (s.flags &&& 1 != 0 && !rows.isEmpty) ||
         rows.any (fun p => gotKind (number b (p+8) 4)) then
       ordinary := true
   return ordinary

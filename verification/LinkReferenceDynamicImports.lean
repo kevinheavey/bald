@@ -62,9 +62,11 @@ def resolveImport (scope : List Offer) (s : Objects.Symbol) : Except String Impo
 structure Reference where
   offset : Nat
   sym : Nat
-  call : Bool
+  source : String
   addend : Nat
   deriving DecidableEq
+
+def Reference.call (r : Reference) := r.source == ".text"
 
 /-- A bare spelling and an explicit request for its default version
 can select the same row. Other versions retain distinct slot numbers. -/

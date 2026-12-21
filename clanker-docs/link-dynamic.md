@@ -34,7 +34,7 @@ export LEAN_PATH=$(mktemp -d)
     LinkReferenceDynamicGotProofs LinkReferenceDynamicCompareGotProofs \
     LinkReferenceDynamicZeroProofs LinkReferenceDynamicLocalProofs \
     LinkReferenceDynamicFixedProofs LinkReferenceDynamicVisibilityProofs LinkReferenceDynamicWeakProofs \
-    LinkReferenceDynamicSelectionProofs)
+    LinkReferenceDynamicSelectionProofs LinkReferenceDynamicArrayProofs)
 ref="$LEAN_PATH/LinkReferenceDynamicMain"
 echo 'long count = 17;' | gcc -x c -fPIC -c -o count.o -
 "$ref" -o count.so -shared -soname count.so count.o
@@ -233,6 +233,32 @@ the signed PC-relative target at any bias from the bytes in memory after
 loader writes. Each RELATIVE row adjusts the pointer exactly once in
 every valid relocation order. A direct PC32 reference to an interposable
 definition in a shared library is rejected.
+
+## Startup and shutdown
+
+The ordinary DSO and PIE writers emit `.init_array` and `.fini_array`.
+PIEs also accept `.preinit_array`. The writer uses the same numeric
+priority order as the static linker and keeps input order for ties.
+Each slot takes one ELF64 absolute reference to code. A local target
+gets a RELATIVE relocation. A public interposable or imported function
+gets a symbol relocation, including its version when present.
+Optional imports cannot supply callbacks.
+
+The [callback proofs](../verification/LinkReferenceDynamicArrayProofs.lean)
+recover the arrays through PT_DYNAMIC and mapped bytes and connect every
+slot to a local address or a resolved definition after PLT calls. The
+[lifecycle model](../verification/DynLifecycle.lean) visits preinit and
+init in order and fini in reverse. A custom `_start` remains responsible
+for its own startup protocol. The glibc PIE uses `__libc_start_main`.
+
+The [replay](../verification/link_dynamic_arrays.py) records callback
+order in GCC and Clang programs linked with Lean, GNU ld and Bald. It
+checks preloading, a versioned initializer, repeated opens and final
+close, lazy and eager binding, and malformed inputs and images.
+
+```sh
+python3 verification/link_dynamic_arrays.py "$ref" --bald target/debug/bald-elf
+```
 
 ## Scope and guarantees
 

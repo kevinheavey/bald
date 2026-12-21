@@ -124,7 +124,7 @@ theorem applicationPointer (c : Certificate x b)
     {k : Nat} {r : Reference} (use : x.job.pointers[k]? = some r) (index : r.sym = i+1)
     (same : SameNameRows c scope imp.name) (ok : Lazy.ready policy scope c.obj)
     (calls : List Relr.Dynamic.Request) :
-    let site := addr x.layout.spots ".data"+r.offset
+    let site := addr x.layout.spots r.source+r.offset
     ∃ s w, c.obj.symbols[i+1]? = some s ∧ ApplicationTarget scope imp s w ∧
       c.obj.rs[k]? = some ⟨site,.absolute s r.addend⟩ ∧
       Relr.Elf.peek 8 (afterCalls c.obj scope calls).mem site = (w.addr+r.addend) % 2^64 := by

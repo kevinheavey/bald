@@ -51,7 +51,7 @@ theorem directAfter (c : Certificate j b) {r : Direct} (mem : r ∈ j.direct)
 
 theorem localPointer (c : Certificate j b) {p : LocalPointer} (mem : p ∈ j.fixups.locals)
     (calls : List Request) (bias : Nat) :
-    let site := addr (plan j).spots ".data"+p.offset
+    let site := addr (plan j).spots p.source+p.offset
     let value := p.value (plan j).spots
     Request.mk site (.relative value) ∈ c.obj.rs ∧
     peek 8 (c.group.after c.obj calls).mem site = value % 2^64 ∧

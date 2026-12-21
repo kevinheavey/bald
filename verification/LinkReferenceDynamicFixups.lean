@@ -81,6 +81,7 @@ def GotOperand.branch : GotOperand → Bool
   | .call | .jump => true
 
 structure LocalPointer where
+  source : String
   offset : Nat
   label : String
   addend : Nat
@@ -128,14 +129,14 @@ def fixedTarget (x : Fixups) (m : Map) (r : FixedAccess) :=
 
 def relas (x : Fixups) (m : Map) :=
   x.slots.indexed.map (fun (i,sym) => Rela.mk ".got" (8*i) 6 sym 0) ++
-    x.locals.map (fun p => Rela.mk ".data" p.offset 8 0 (p.value m)) ++
+    x.locals.map (fun p => Rela.mk p.source p.offset 8 0 (p.value m)) ++
     x.anchors.indexed.map fun (i,a) => Rela.mk ".got" (8*(x.slots.length+i)) 8 0 (a.address m)
 
 def requests (x : Fixups) (m : Map) (o : Relr.Dynamic.Dso) :
     List (Option Relr.Dynamic.Request) :=
   x.slots.indexed.map (fun (i,sym) =>
     o.symbols[sym]?.map fun s => ⟨addr m ".got"+8*i,.glob s⟩) ++
-    (x.locals.map (fun p => some ⟨addr m ".data"+p.offset,.relative (p.value m)⟩) ++
+    (x.locals.map (fun p => some ⟨addr m p.source+p.offset,.relative (p.value m)⟩) ++
       x.anchors.indexed.map fun (i,a) =>
         some ⟨addr m ".got"+8*(x.slots.length+i),.relative (a.address m)⟩)
 
@@ -163,7 +164,7 @@ def Installed (x : Fixups) (m : Map) (b : ByteArray) (o : Relr.Dynamic.Dso) :=
     fits dest (p+r.operand.width) ∧ number b p 4 = disp dest (p+r.operand.width) ∧
     ∃ s ∈ o.symbols[r.sym]?.toList, Relr.Dynamic.Request.mk dest (.glob s) ∈ o.rs) ∧
   (∀ p ∈ x.locals,
-    Relr.Dynamic.Request.mk (addr m ".data"+p.offset) (.relative (p.value m)) ∈ o.rs) ∧
+    Relr.Dynamic.Request.mk (addr m p.source+p.offset) (.relative (p.value m)) ∈ o.rs) ∧
   ∀ r ∈ x.fixed,
     let p := addr m ".text"+r.offset
     let dest := x.fixedTarget m r

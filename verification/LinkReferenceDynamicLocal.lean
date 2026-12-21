@@ -55,10 +55,10 @@ structure Span where
   hi : Nat
 
 def Action.span : Action → Span
-  | .dynamic r => if r.call then ⟨".text",r.offset-1,r.offset+4⟩ else ⟨".data",r.offset,r.offset+8⟩
+  | .dynamic r => if r.call then ⟨".text",r.offset-1,r.offset+4⟩ else ⟨r.source,r.offset,r.offset+8⟩
   | .got r => ⟨".text",r.offset-r.operand.opcode.length,r.offset+r.operand.width⟩
   | .bound r => ⟨".text",r.offset-r.operand.opcode.length,r.offset+r.operand.width⟩
-  | .relative p => ⟨".data",p.offset,p.offset+8⟩
+  | .relative p => ⟨p.source,p.offset,p.offset+8⟩
   | .direct r => ⟨r.source,if r.branch then r.offset-1 else r.offset,r.offset+4⟩
 
 def Span.apart (x y : Span) : Bool :=
@@ -79,10 +79,10 @@ def localAction (b : ByteArray) (s : Section) (x : Packing.Piece) (t : Local)
     need (!operand.branch || (t.label == ".text" && t.kind != 1)) "expected local function"
     return .bound ⟨x.addr+off,⟨t.label,t.value⟩,operand⟩
   let a := LinkLayout.signed64 raw
-  if source == ".data" then
+  if source == ".data" || LinkArrays.isArray s.kind then
     need (kind == 1 && off+8 ≤ s.size && (t.value : Int)+a ≥ 0)
       "invalid local R_X86_64_64 pointer"
-    return .relative ⟨x.addr+off,t.label,((t.value : Int)+a).toNat⟩
+    return .relative ⟨source,x.addr+off,t.label,((t.value : Int)+a).toNat⟩
   let branch := source == ".text" && branchAt b s off kind raw
   need ([".text",".rodata"].contains source && off+4 ≤ s.size &&
     (kind == 2 || (branch && t.label == ".text" && t.kind != 1)))

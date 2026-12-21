@@ -34,7 +34,7 @@ def prologue : List Nat :=
     0x50,0x54, 0x45,0x31,0xc0, 0x31,0xc9, 0x48,0x8d,0x3d]
 
 def mainPC := prologue.length + 4
-def call : Reference := ⟨mainPC+1,1,true,2^64-4⟩
+def call : Reference := ⟨mainPC+1,1,".text",2^64-4⟩
 
 def stub (entry : Nat) :=
   prologue ++ Relr.serialize 4 false [disp entry mainPC] ++ [0xe8,0,0,0,0,0xf4]
@@ -87,14 +87,14 @@ private def localPointer (groups : List Group) (x : Packing.Piece) (r : Site)
     !LinkObjects.isTls t.part.flags && delta ≥ 0 && delta.toNat < t.part.size &&
     (ascii ".data.rel.ro.").isPrefixOf x.part.name && x.part.alignment ≥ 8 &&
     offset%8 == 0) "invalid Rust local pointer"
-  return ⟨offset,g.piece.label,t.addr+delta.toNat⟩
+  return ⟨".data",offset,g.piece.label,t.addr+delta.toNat⟩
 
 private def indirect (text : Group) (keys : List Nat) (u : RustStd.Use) :
     Except String Reference := do
   let some x := text.slots.find? (·.part.block.id == u.owner) | throw "unplaced GOT call"
   let idx := keys.idxOf (key u.name)
   need (idx < keys.length) "missing GOT import"
-  return ⟨x.addr+u.offset,idx+2,false,0⟩
+  return ⟨x.addr+u.offset,idx+2,".text",0⟩
 
 structure Input where
   initial : Job
@@ -156,7 +156,7 @@ def read (loader : Name) (b : ByteArray) (now : Bool := false)
       | throw "unplaced exception reference"
     let idx := keys.idxOf (key slot.target)
     need (idx < keys.length) "missing exception runtime symbol"
-    refs := ⟨target.addr,idx+2,false,0⟩ :: refs
+    refs := ⟨target.addr,idx+2,".data",0⟩ :: refs
   let mut internal := []
   let mut locals := []
   for g in groups do
@@ -185,7 +185,7 @@ def read (loader : Name) (b : ByteArray) (now : Bool := false)
           let idx := keys.idxOf k
           need (resolved[idx]?.any (·.kind == 2) && r.kind == .plt32 && r.addend == -4 && r.offset > 0 &&
             [0xe8,0xe9].contains (text.piece.content.getD (offset-1) 0)) "expected libc PLT32 branch"
-          refs := ⟨offset,idx+2,true,2^64-4⟩ :: refs
+          refs := ⟨offset,idx+2,".text",2^64-4⟩ :: refs
   need (decide (locals.map LocalPointer.offset).Nodup) "duplicate Rust pointer"
   let uses := exceptions.toList.flatMap Exceptions.Input.uses
   let more ← uses.mapM (indirect text keys)

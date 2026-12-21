@@ -1,4 +1,4 @@
-import LinkReferenceDynamicInput
+import LinkReferenceDynamicArrays
 import LinkReferencePacking
 
 /-! Place multiple x86-64 ET_REL contributions in dynamic output sections.
@@ -14,6 +14,7 @@ structure ObjectFile where
   frames : List Frames.Record
 
 def family (p : LinkObjects.Part) :=
+  if let some k := LinkArrays.family p.name then Callbacks.label k else
   if p.zeroFill then ".bss" else
     if p.flags == 6 then ".text" else if p.flags == 3 then ".data" else ".rodata"
 
@@ -30,9 +31,10 @@ private def payload (idx : Nat) (b : ByteArray) (f : FileInfo) (md : LinkObjects
   let supported := (flags == 3 && named name ".data") ||
     (flags == 6 && named name ".text") || (flags == 2 && named name ".rodata")
   let zero := s.kind == 8 && flags == 3 && named name ".bss"
-  need (((s.kind == 1 && supported) || zero) && page % a == 0 &&
-    LinkObjects.flagsOk .reference b f s) "expected ordinary .text, .rodata, .data or .bss"
-  return ⟨⟨md.object,idx*65536+s.index,[],false,false,[]⟩,s.size,flags,zero,name,a,[],s.stride⟩
+  let array := LinkArrays.valid name s.kind s.flags s.size s.stride a
+  need (((s.kind == 1 && supported) || zero || array) && page % a == 0 &&
+    LinkObjects.flagsOk .reference b f s) "expected ordinary .text, .rodata, .data, .bss or callback array"
+  return ⟨⟨md.object,idx*65536+s.index,[],false,false,[]⟩,s.size,flags,zero,name,if array then 8 else a,[],s.stride⟩
 
 def read (files : List ByteArray) (idx : Nat) (b : ByteArray) : Except String ObjectFile := do
   let f ← readInfoAs 8 1 b
@@ -84,7 +86,8 @@ def pack (files : List ObjectFile) (parts : List LinkObjects.Part) (label : Stri
   let writes ← slots.mapM (copy files)
   need (slots.all fun x => a % max 1 x.part.alignment == 0) "incompatible section alignment"
   let data := Relr.Store.read (Relr.Store.queue (fun _ => 0) writes) 0 n
-  let sec : Section := ⟨first.block.id,1,first.flags,0,n,0,0,0⟩
+  let kind := LinkArrays.code (LinkArrays.family first.name)
+  let sec : Section := ⟨first.block.id,kind,first.flags,0,n,0,0,0⟩
   return ⟨⟨label,sec,a,data⟩,slots⟩
 
 def packZero (parts : List LinkObjects.Part) : Except String Group := do

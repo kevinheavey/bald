@@ -26,7 +26,7 @@ theorem searchPath (c : Certificate j b) (e : Search.Entry) (file : e.src.bytes 
     c.obj.dir.ts.lookup 15 = none ∧ Search.rawTag e c.obj.dir 29 = .ok j.runpath ∧
     ∀ p, j.runpath = some p → ∃ i, c.obj.dir.ts.lookup 29 = some i ∧
       Dir.StringAt b c.obj.dir.strs i p := by
-  obtain ⟨_,_,_,_,_,_,_,_,_,old,path⟩ := c.published
+  obtain ⟨_,_,_,_,_,_,_,_,_,⟨old,path⟩,_⟩ := c.published
   have src : c.obj.src.bytes = b := congrArg Source.bytes c.group.rootRead
   have tag : Search.rawTag e c.obj.dir 29 = .ok j.runpath := by
     have h : (Search.rawTag e c.obj.dir 29).toOption = some j.runpath := by
@@ -116,7 +116,7 @@ theorem inScope (c : Certificate j b) : c.obj ∈ c.group.objects := rootInScope
 theorem absoluteRequest {o : Dso} {m : Map} {extra : List (Option Request)}
     (pub : PublishesAt j o m extra) {i : Nat} {r : Reference}
     (row : j.pointers[i]? = some r) :
-    let site := addr m ".data" + r.offset
+    let site := addr m r.source + r.offset
     ∃ s, o.symbols[r.sym]? = some s ∧ o.rs[i]? = some ⟨site,.absolute s r.addend⟩ := by
   intro site
   obtain ⟨_,_,_,_,_,_,rows,_⟩ := pub
@@ -136,7 +136,7 @@ After any sequence of calls the loaded word still contains the selected
 address plus the input's two's-complement addend, modulo 2^64. -/
 theorem pointer (c : Certificate j b) {i : Nat} {r : Reference}
     (row : j.pointers[i]? = some r) (calls : List Request) :
-    let site := addr (plan j).spots ".data" + r.offset
+    let site := addr (plan j).spots r.source + r.offset
     ∃ s v, c.obj.symbols[r.sym]? = some s ∧
       c.obj.rs[i]? = some ⟨site,.absolute s r.addend⟩ ∧
       ResolvedWith false (scopeOf c.group.objects) s v ∧
