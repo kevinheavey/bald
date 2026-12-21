@@ -42,8 +42,7 @@ def placeRecord (base : Nat) (bases : LinkPlan.Layout) (r : Record) :
     let off := r.payload.length-4*t.index
     let value ← Frames.relative t.slot (lsda+off)
     return Relr.FileHistory.word 4 false off value
-  let bytes := Relr.Store.queue (fun i => r.payload.getD i 0) patches
-  let payload := Relr.Store.read bytes 0 r.payload.length
+  let payload := patched r.payload patches
   return Placed.mk ⟨body.span,base+r.off⟩ lsda payload body.instructions types
 
 def place (x : Input) (base : Nat) (bases : LinkPlan.Layout) (ordinal := 0) :

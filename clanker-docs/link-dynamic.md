@@ -363,6 +363,14 @@ python3 verification/link_dynamic_arrays.py "$ref" --bald target/debug/bald-elf
 
 ## Scope and guarantees
 
+The [section patcher](../verification/LinkReferenceDynamicPatch.lean)
+replays fixed-width writes in a single array for code, TLS, indirect
+operands and exception tables. The compiled implementation uses
+[`FileHistory.materialize`](../verification/RelrFileHistory.lean)
+when every write fits. `patched_eq` proves equality with the original
+byte-wise write queue for any input and write order, including
+overlapping fields. Out-of-range queues keep the original semantics.
+
 Each exported name and version has a unique dynamic row. Visibility
 on a declaration in another object also constrains the definition.
 Hidden definitions stay out of the dynamic symbol table.

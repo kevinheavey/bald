@@ -94,7 +94,7 @@ theorem untouched (c : Certificate j b) {p : Piece} (hp : p ∈ j.pieces)
     Relr.Mapping.loadedByte c.obj.dir.ss (Relr.Elf.bytes b)
       (addr (plan j).spots p.label+i) = some x := by
   suffices h : (materialize j (plan j).spots p)[i]? = some x from (loaded c hp h).2
-  simp only [materialize]
+  simp only [materialize,patched]
   split
   · exact hx
   · obtain ⟨lt,_⟩ := List.getElem?_eq_some_iff.mp hx

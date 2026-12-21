@@ -58,8 +58,7 @@ def prepare (loader : Name) (b : ByteArray) (now : Bool := false)
       if start ≤ f.file && f.file < start+p.content.length then
         some {f.write with offset := f.file-start} else none
     let ws := if p.label == ".text" then ⟨0,stub x.entry⟩ :: patches else patches
-    let data := Relr.Store.queue (fun i => p.content.getD i 0) ws
-    {p with content := Relr.Store.read data 0 p.content.length}
+    {p with content := patched p.content ws}
   let j := {x.initial with pieces := pieces}
   let final := x.fixups.layout j
   need (locations == x.groups.flatMap (Group.bases final.spots) &&

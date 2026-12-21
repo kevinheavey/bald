@@ -1,4 +1,5 @@
 import LinkReferenceDynamicRelr
+import LinkReferenceDynamicPatch
 import DynPltX86Image
 
 /-! Share one x86-64 PLT entry and JUMP_SLOT per called dynamic symbol.
@@ -54,7 +55,7 @@ def patches (j : Job) (m : Map) (label : String) :=
 def materialize (j : Job) (m : Map) (p : Piece) :=
   let ws := patches j m p.label
   if ws.isEmpty then p.content else
-  Store.read (Store.queue (fun i => p.content.getD i 0) ws) 0 p.content.length
+  patched p.content ws
 
 def Job.fields (j : Job) (m : Map) := j.direct.map (·.field m)
 
