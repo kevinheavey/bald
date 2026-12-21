@@ -23,16 +23,19 @@ theorem searchable (c : Certificate j b) {i : Nat} {s : Relr.Elf.Objects.Symbol}
     (row : j.exports[i]? = some s) :
     let o := c.obj
     let sym := definition j (plan j).spots s
-    o.raw[i+1]? = some ⟨s.name,s.info,0,sym.shndx,sym.value⟩ ∧
+    o.raw[j.imports.length+1+i]? = some ⟨s.name,s.info,0,sym.shndx,sym.value⟩ ∧
     ∃ tables, HashIndex.decode b o.dir.ss o.dir.ts = .ok (o.raw.length,tables) ∧
       tables ≠ [] ∧ ∀ t ∈ tables,
-        i+1 ∈ t.candidates (o.raw.map DynSym.name) (publicIndices o.symbols) s.name := by
+        j.imports.length+1+i ∈ t.candidates (o.raw.map DynSym.name) (publicIndices o.symbols) s.name := by
   intro o sym
-  obtain ⟨_,_,raw,_,pub⟩ := c.published
-  have found : o.raw[i+1]? = some (DynSym.mk s.name s.info 0 sym.shndx sym.value) := by
-    simp [o,raw,expected,symbols,row,sym,definition]
+  obtain ⟨_,_,raw,_,_,_,_,pub⟩ := c.published
+  have found : o.raw[j.imports.length+1+i]? = some (DynSym.mk s.name s.info 0 sym.shndx sym.value) := by
+    rw [show o.raw = _ from raw]
+    simp only [expected,symbols,List.getElem?_map]
+    rw [List.getElem?_append_right (by simp)]
+    simp [row,sym,definition]
   obtain ⟨ts,h,ne,each⟩ := (indexed o).lookup
-  have src : o.src.bytes = b := congrArg Source.bytes c.source
+  have src : o.src.bytes = b := congrArg Source.bytes c.group.rootRead
   rw [src] at h
   refine ⟨found,ts,h,ne,fun t ht => (each t ht _ _).mpr ⟨?_,?_⟩⟩
   · obtain ⟨lt,_⟩ := List.getElem?_eq_some_iff.mp row
@@ -60,5 +63,53 @@ theorem loaded (c : Certificate j b) {p : Piece} (hp : p ∈ j.pieces)
   dsimp only
   rw [← pos,h,byte]
   exact ⟨aligned,rfl⟩
+
+theorem inScope (c : Certificate j b) : c.obj ∈ c.group.objects := by
+  have h := (discover_sound c.group.discovery).rootFirst
+  refine List.mem_flatMap.mpr ⟨c.obj.node.soname,?_,?_⟩
+  · exact List.mem_of_mem_head? h
+  · exact List.mem_filter.mpr ⟨List.mem_cons_self,by simp⟩
+
+/-- Each input pointer has a physical RELA request at the same ordinal.
+After any sequence of calls the loaded word still contains the selected
+address plus the input's two's-complement addend, modulo 2^64. -/
+theorem pointer (c : Certificate j b) {i : Nat} {r : Reference}
+    (row : j.pointers[i]? = some r) (calls : List Request) :
+    let site := addr (plan j).spots ".data" + r.offset
+    ∃ s v, c.obj.symbols[r.sym]? = some s ∧
+      c.obj.rs[i]? = some ⟨site,.absolute s r.addend⟩ ∧
+      ResolvedWith false (scopeOf c.group.objects) s v ∧
+      Relr.Elf.peek 8 (c.group.after c.obj calls).mem site = (v+r.addend) % 2^64 := by
+  intro site
+  obtain ⟨_,_,_,_,_,_,rows,_⟩ := c.published
+  have eq := congrArg (fun xs => xs[i]?) rows
+  simp only [List.getElem?_map,row,Option.map_some] at eq
+  change c.obj.rs[i]?.map some = some (absolute (plan j).spots c.obj r) at eq
+  cases h : c.obj.symbols[r.sym]? with
+  | none => simp [absolute,h] at eq
+  | some s =>
+    have request : c.obj.rs[i]? = some ⟨site,.absolute s r.addend⟩ := by
+      simpa [absolute,h,site] using eq
+    have valid := (((Lazy.group_sound c.group).2.2 c.obj (inScope c)).2.2.2.2 calls).1
+    obtain ⟨v,selected,word⟩ := valid.rows _ (List.mem_iff_getElem?.mpr ⟨i,request⟩)
+    exact ⟨s,v,rfl,request,selected,word⟩
+
+/-- Each versioned import has a requirement on the selected SONAME,
+and discovery finds a real definition of that version in that file. -/
+theorem required (c : Certificate j b) {i : Import} (hi : i ∈ j.imports)
+    {v : Name} (version : i.version = some v) :
+    (i.provider,v) ∈ c.obj.vers.requirements ∧ i.provider ∈ j.needed ∧
+    ∃ d ∈ c.group.objects, d.dir.soname = i.provider ∧ v ∈ d.vers.definitions := by
+  obtain ⟨_,needed,_,_,_,reqs,_,_⟩ := c.published
+  have req : (i.provider,v) ∈ j.versions.required := by
+    apply List.mem_eraseDups.mpr
+    exact List.mem_filterMap.mpr ⟨i,hi,by simp [Import.requirement,version]⟩
+  have h : (i.provider,v) ∈ c.obj.vers.requirements := by
+    rw [show c.obj.vers.requirements = _ from reqs]
+    exact List.mem_flatMap.mpr ⟨i.provider,List.mem_eraseDups.mpr
+      (List.mem_map.mpr ⟨_,req,rfl⟩),List.mem_filter.mpr ⟨req,by simp⟩⟩
+  have met := ((Lazy.group_sound c.group).2.2 c.obj (inScope c)).2.2.2.1
+  obtain ⟨mem,d,hd,owner,defn⟩ := ((needs_exact ..).mp met).1 _ _ h
+  exact ⟨h,needed ▸ mem,d,hd,owner,defn.resolve_right (by simp [policy])⟩
 
 end LinkReference.Dynamic

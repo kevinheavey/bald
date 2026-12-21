@@ -29,19 +29,31 @@ def definition (j : Job) (m : Map) (s : Objects.Symbol) : Symbol :=
   ⟨s.name,s.info,index m label,addr m label + s.value,s.size⟩
 
 def symbols (j : Job) (m : Map) : List Symbol :=
-  [⟨[],0,0,0,0⟩] ++ j.exports.map (definition j m)
+  [⟨[],0,0,0,0⟩] ++ (j.imports.map fun i => Symbol.mk i.name (16+i.kind) 0 0 0) ++
+    j.exports.map (definition j m)
+
+def ordinary (j : Job) (m : Map) : List Chunk :=
+  if j.pointers.isEmpty then [] else
+  let rows := j.pointers.flatMap fun r => [addr m ".data"+r.offset,r.sym*2^32+1,r.addend]
+  [⟨".rela.dyn",4,2,8,24,".dynsym",0,words 8 rows⟩]
 
 def chunks (j : Job) (m : Map) : List Chunk :=
   let names := j.exports.map Objects.Symbol.name
-  let strings := j.soname :: names
+  let strings := (j.soname :: j.needed ++ j.versions.names ++ j.imports.map Import.name ++ names).eraseDups
   let strtab := pool strings
   let symtab := (symbols j m).indexed.flatMap fun (i,s) => symbolCells strings (24*i) s
-  let tags := [(14,offset j.soname strings),(5,addr m ".dynstr"),(10,strtab.length),
-    (6,addr m ".dynsym"),(11,24),(4,addr m ".hash"),(0x6ffffef5,addr m ".gnu.hash"),(0,0)]
+  let rela := if j.pointers.isEmpty then [] else
+    [(7,addr m ".rela.dyn"),(8,24*j.pointers.length),(9,24)]
+  let tags := (j.needed.map fun n => (1,offset n strings)) ++
+    [(14,offset j.soname strings),(5,addr m ".dynstr"),(10,strtab.length),
+    (6,addr m ".dynsym"),(11,24),(4,addr m ".hash"),(0x6ffffef5,addr m ".gnu.hash")] ++
+    j.versions.tags m ++ rela ++ [(0,0)]
   let payload := j.pieces.map fun p =>
     Chunk.mk p.label 1 p.sec.flags p.align 0 "" 0 (literalCells 0 p.content)
   [⟨".dynstr",3,2,1,0,"",0,literalCells 0 strtab⟩,
-   ⟨".dynsym",11,2,8,24,".dynstr",1,symtab⟩,sysv names.length,gnu 1 names] ++ payload ++
+   ⟨".dynsym",11,2,8,24,".dynstr",1,symtab⟩,sysv (j.imports.length+names.length),
+   gnu (j.imports.length+1) names] ++ j.versions.chunks j.soname strings ++
+  ordinary j m ++ payload ++
   [⟨".dynamic",6,3,8,16,".dynstr",0,words 8 (tags.flatMap fun (k,v) => [k,v])⟩]
 
 def plan (j : Job) := layout (chunks j (layout (chunks j [])).spots)
@@ -49,11 +61,18 @@ def plan (j : Job) := layout (chunks j (layout (chunks j [])).spots)
 def expected (j : Job) : List Relr.Dynamic.DynSym :=
   (symbols j (plan j).spots).map fun s => ⟨s.name,s.info,0,s.shndx,s.value⟩
 
+def absolute (m : Map) (o : Relr.Dynamic.Dso) (r : Reference) : Option Relr.Dynamic.Request := do
+  return ⟨addr m ".data"+r.offset,.absolute (← o.symbols[r.sym]?) r.addend⟩
+
 /-- Demand a physical lookup entry for each planned export. The dynamic
 reader recovers the directory and hash chains from PT_LOAD and PT_DYNAMIC. -/
 def Publishes (j : Job) (o : Relr.Dynamic.Dso) :=
-  o.dir.soname = j.soname ∧ o.dir.needed = [] ∧ o.raw = expected j ∧
-  o.rs = [] ∧ Relr.Dynamic.publicIndices o.symbols = List.range' 1 j.exports.length
+  o.dir.soname = j.soname ∧ o.dir.needed = j.needed ∧ o.raw = expected j ∧
+  o.vers.entries = j.versions.entries ∧ o.vers.definitions = j.version.toList ∧
+  o.vers.requirements = j.versions.providers.flatMap
+    (fun n => j.versions.required.filter (·.1 == n)) ∧
+  o.rs.map some = j.pointers.map (absolute (plan j).spots o) ∧
+  Relr.Dynamic.publicIndices o.symbols = List.range' (j.imports.length+1) j.exports.length
 
 instance (j : Job) (o : Relr.Dynamic.Dso) : Decidable (Publishes j o) := by
   unfold Publishes
@@ -69,18 +88,22 @@ instance (j : Job) (o : Relr.Dynamic.Dso) : Decidable (Covered j o) := by
   unfold Covered
   infer_instance
 
+def policy : Relr.Dynamic.Lazy.Policy := {strict := true}
+
 structure Certificate (j : Job) (b : ByteArray) where
-  obj : Relr.Dynamic.Dso
-  source : obj.src = ⟨b,0,none⟩
-  published : Publishes j obj
-  covered : Covered j obj
+  group : Relr.Dynamic.Lazy.Group ⟨b,0,none⟩ j.libraries policy []
+  published : Publishes j group.main
+  covered : Covered j group.main
   present : (plan j).Present b
 
+def Certificate.obj {j b} (c : Certificate j b) := c.group.main
+
 def audit (j : Job) (b : ByteArray) : Except String (Certificate j b) := do
-  let ⟨o,src⟩ ← Relr.Dynamic.readObject ⟨b,0,none⟩
+  let g ← Relr.Dynamic.Lazy.verify ⟨b,0,none⟩ j.libraries policy
+  let o := g.main
   if pub : Publishes j o then
     if ok : (plan j).Present b then
-      if spans : Covered j o then return ⟨o,src,pub,spans,ok⟩
+      if spans : Covered j o then return ⟨g,pub,spans,ok⟩
       throw "unmapped contribution"
     throw "changed ELF field or payload"
   throw "dynamic publication differs"

@@ -33,7 +33,7 @@ def damaged(ref, path, args, label, delta, reason):
 
 
 def observe(path, code, expected):
-    result = run(sys.executable, "-c", "import ctypes as c, sys\nlib=c.CDLL(sys.argv[1])\n" + code,
+    result = run("env", f"LD_LIBRARY_PATH={Path.cwd()}", sys.executable, "-c", "import ctypes as c, sys\nlib=c.CDLL(sys.argv[1])\n" + code,
                  str(Path(path).resolve()))
     require(result == expected + "\n", (path, result, expected))
 
@@ -79,6 +79,70 @@ print(c.c_long.in_dll(lib, 'quantity').value)""", "123456789 0\n123456790")
     require(not Path("bad.so").exists(), "published failed link")
 
 
+def dependencies(ref, bald):
+    provider = assemble("provider", """
+.data
+.globl value, bias
+.type value,@object
+.type bias,@object
+value: .quad 17, 91
+.size value,.-value
+bias: .quad 23
+.size bias,.-bias
+""")
+    other = assemble("other", """
+.data
+.globl value, delta
+.type value,@object
+.type delta,@object
+value: .quad 55, 68
+delta: .quad 38
+""")
+    run("gcc", "-c", "-x", "c", "-fPIC", "-o", "refs.o", "-",
+        source="""extern long value[], bias, delta;
+        long *refs[] = {value, value+1, &bias, &delta, value-1};""")
+    run(ref, "-o", "liba.so", "-shared", "-soname", "liba.so", "--version", "A_1", provider)
+    run(ref, "-o", "libb.so", "-shared", "-soname", "libb.so", "--version", "B_1", other)
+    read = """ptr = c.POINTER(c.c_long)
+a = (ptr*5).in_dll(lib, 'refs')
+print(a[0][0], a[1][0], a[2][0], a[3][0], a[4][1])"""
+    lookup = """
+dlvsym = c.CDLL(None).dlvsym
+dlvsym.argtypes = (c.c_void_p, c.c_char_p, c.c_char_p)
+dlvsym.restype = c.c_void_p
+print(dlvsym(lib._handle, b'refs', b'API_1') == c.addressof(a),
+      dlvsym(lib._handle, b'refs', b'API_2') is None)"""
+    flags = ["-shared", "-soname", "librefs.so", "--version", "API_1", "refs.o"]
+    libs = ["liba.so", "libb.so"]
+    for i, order in enumerate([libs, libs[::-1]]):
+        out = f"refs{i}.so"
+        run(ref, "-o", out, *flags, *order)
+        run(ref, "--check", out, *flags, *order)
+        expected = "17 91 23 38 17" if i == 0 else "55 68 23 38 55"
+        observe(out, read + lookup, expected + "\nTrue True")
+        for tool in ["ld.bfd"] + ([bald] if bald else []):
+            run(tool, "-o", "external.so", "-shared", "refs.o", *order)
+            observe("external.so", read, expected)
+
+    for label, delta, reason in [
+        (".gnu.version_d", 36, "Verdef hash"),
+        (".gnu.version_r", 16, "Vernaux hash"),
+        (".gnu.version", 2, "unsupported dynamic symbol"),
+        (".rela.dyn", 16, "dynamic publication"),
+    ]:
+        damaged(ref, "refs0.so", flags + libs, label, delta, reason)
+    run(ref, "-o", "missing.so", *flags, "liba.so", failure="unresolved import")
+    run(ref, "--check", "refs0.so", *flags, *libs[::-1], failure="dynamic publication")
+    run(ref, "-o", "wrong.so", "-shared", "-soname", "liba.so", "--version", "A_2", provider)
+    run(ref, "--check", "refs0.so", *flags, "wrong.so", "libb.so", failure="missing provider version")
+    Path("exports.map").write_text("A_1 { global: value; bias; };\n")
+    for i, tool in enumerate(["ld.bfd"] + ([bald] if bald else [])):
+        run(tool, "-shared", "-soname", "external.so", "-o", "external.so", "--version-script=exports.map", provider)
+        out = f"mixed{i}.so"
+        run(ref, "-o", out, *flags, "external.so", "libb.so")
+        observe(out, read, "17 91 23 38 17")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reference", type=Path)
@@ -88,7 +152,8 @@ def main():
     bald = args.bald.resolve() if args.bald else None
     with tempfile.TemporaryDirectory() as root, chdir(root):
         exports(ref, bald)
-    print("Dynamic reference ELF exports, dlopen and corruption checks passed")
+        dependencies(ref, bald)
+    print("Dynamic reference ELF exports, versioned imports, dlopen and corruption checks passed")
 
 
 if __name__ == "__main__":
