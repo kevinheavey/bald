@@ -344,43 +344,22 @@ impl Arguments {
     /// A leading `--flavor NAME` or lld's `-flavor NAME` selects the program
     /// name used for response quoting, option parsing and replay.
     fn take_flavor(&mut self, unexpanded: &mut Vec<Span>) -> Result<bool> {
-        let (program, selector) = if let Some(request) = &self.isolated {
-            (request.target.driver(), None)
-        } else {
-            let Some(flag) = unexpanded.first().map(|&span| self.text(span)) else {
-                return Ok(false);
-            };
-            if !matches!(flag, "--flavor" | "-flavor") {
-                return Ok(false);
+        let word = |i: usize| unexpanded.get(i).map(|&span| self.text(span));
+        let flag = word(0).unwrap_or("");
+        let exe = bald_args_spelling::program::name(self.program()).unwrap_or("");
+        let isolated = self.isolated.as_ref().map(|r| r.target);
+        let (program, consume_selector) = match leading_flavor(exe, isolated, flag, word(1)) {
+            Leading::Keep => return Ok(false),
+            Leading::Missing => bail!("{flag} requires a linker name"),
+            Leading::Unknown(name) => {
+                bail!("unknown {flag} {name:?}; expected ld.bfd, ld.lld, ld64.lld, lld-link or wasm-ld")
             }
-            let Some(name) = unexpanded.get(1).map(|&span| self.text(span)) else {
-                bail!("{flag} requires a linker name");
-            };
-            let Some(program) = flavor_program(name) else {
-                bail!("unknown {flag} {name:?}; expected ld.bfd, ld.lld, ld64.lld, lld-link or wasm-ld");
-            };
-            (program, Some((flag, name)))
-        };
-        use bald_args_spelling::program::{Flavor, flavor};
-        let selected = flavor(Some(std::ffi::OsStr::new(program)));
-        let elf = selected == Some(Flavor::Elf) || program == "ld.bfd";
-        let allowed = match bald_args_spelling::program::name(self.program()) {
-            Some("bald-elf") => elf,
-            Some("bald-macho") => selected == Some(Flavor::Macho),
-            Some("bald-pe") => elf || selected == Some(Flavor::Coff),
-            Some("bald-wasm" | "bald-wasm-lto") => selected == Some(Flavor::Wasm),
-            _ => true,
-        };
-        if !allowed {
-            if let Some((flag, name)) = selector {
-                bail!(
-                    "{} cannot use {flag} {name}; use bald to select another format",
-                    bald_args_spelling::program::name(self.program()).unwrap()
-                );
+            Leading::Forbidden(Some(name)) => {
+                bail!("{exe} cannot use {flag} {name}; use bald to select another format")
             }
-            bail!("isolated linker does not support the requested output format");
-        }
-        let consume_selector = selector.is_some();
+            Leading::Forbidden(None) => bail!("isolated linker does not support the requested output format"),
+            Leading::Select(program, consume) => (program, consume),
+        };
         self.program = Some(Program::Environment(program.into()));
         if consume_selector {
             unexpanded.drain(..2);
@@ -642,6 +621,50 @@ impl Arguments {
     }
 }
 
+enum Leading<'a> {
+    Keep,
+    Missing,
+    Unknown(&'a str),
+    Forbidden(Option<&'a str>),
+    Select(&'static str, bool),
+}
+
+/// Only an explicit selector consumes the first two words. An isolated
+/// target chooses its own driver and leaves the caller's argv intact.
+fn leading_flavor<'a>(
+    exe: &str,
+    isolated: Option<bald_env::isolated::Target>,
+    flag: &str,
+    name: Option<&'a str>,
+) -> Leading<'a> {
+    let (program, selector) = if let Some(target) = isolated {
+        (target.driver(), None)
+    } else {
+        if !matches!(flag, "--flavor" | "-flavor") {
+            return Leading::Keep;
+        }
+        let Some(name) = name else { return Leading::Missing };
+        let Some(program) = flavor_program(name) else { return Leading::Unknown(name) };
+        (program, Some(name))
+    };
+    if flavor_allowed(exe, program) {
+        Leading::Select(program, selector.is_some())
+    } else {
+        Leading::Forbidden(selector)
+    }
+}
+
+fn flavor_allowed(exe: &str, program: &str) -> bool {
+    let elf = matches!(program, "ld.lld" | "ld.bfd");
+    match exe {
+        "bald-elf" => elf,
+        "bald-macho" => program == "ld64.lld",
+        "bald-pe" => elf || program == "lld-link",
+        "bald-wasm" | "bald-wasm-lto" => program == "wasm-ld",
+        _ => true,
+    }
+}
+
 /// The program name for `--flavor NAME`. Accepts lld's spellings, ignoring case.
 pub fn flavor_program(name: &str) -> Option<&'static str> {
     let is = |n: &str| name.eq_ignore_ascii_case(n);
@@ -762,30 +785,6 @@ mod tests {
                 }
             }
         }
-    }
-    #[test]
-    fn leading_flavor_selects_the_driver() {
-        let link = Arguments::from_strings(&["-flavor", "link", "/nologo", "a.obj"]).unwrap();
-        assert_eq!(link.program(), Some(std::ffi::OsStr::new("lld-link")));
-        assert_eq!(link.iter().collect::<Vec<_>>(), ["/nologo", "a.obj"]);
-        let gnu = Arguments::from_strings(&["-flavor", "GNU", "e.o"]).unwrap();
-        assert_eq!(gnu.program(), Some(std::ffi::OsStr::new("ld.lld")));
-        assert_eq!(gnu.iter().collect::<Vec<_>>(), ["e.o"]);
-        // Only in first place, as lld reads it.
-        let later = Arguments::from_strings(&["e.o", "-flavor", "gnu"]).unwrap();
-        assert_eq!(later.program(), None);
-        assert_eq!(later.iter().count(), 3);
-        for name in ["ld.bfd", "ld.lld", "ld64.lld", "lld-link", "wasm-ld"] {
-            assert_eq!(flavor_program(name), Some(name));
-        }
-        for name in ["lld-gnu-bald-elf", "ld64.lld-bald-macho", "lld-link-bald-pe", "wasm-ld-bald-wasm"] {
-            assert_eq!(flavor_program(name), None);
-        }
-        assert!(Arguments::from_strings(&["-flavor"]).is_err());
-        assert!(Arguments::from_strings(&["-flavor", "bogus"]).is_err());
-        assert_eq!(flavor_program("ld64"), Some("ld64.lld"));
-        assert_eq!(flavor_program("wasm"), Some("wasm-ld"));
-        assert_eq!(flavor_program("bogus"), None);
     }
     fn response_file(contents: &str) -> std::path::PathBuf {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);

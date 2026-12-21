@@ -248,14 +248,61 @@ fn copy_spans(par: &bald_par::Par, out: &mut Image, copies: Vec<(std::ops::Range
             })
             .reduce(|| (0, 0), |(a, b), (c, d)| (a + c, b + d));
         out.account(total, written);
+    } else if let Some(writers) = bald_output_policy::output::PRODUCTION.partial_writers(rayon::current_num_threads()) {
+        copy_batches(par, jobs, writers);
     } else {
         par.into_iter(jobs).for_each_par(|par, (dst, src)| bald_output_build::copy_section_bytes(par, dst, src));
     }
 }
 
+// Balance bytes rather than the number of input sections. Each batch
+// is serial, including pieces of a section larger than an entire batch.
+fn copy_batches(par: &bald_par::Par, jobs: Vec<(&mut [u8], &[u8])>, writers: usize) {
+    use rayon::prelude::ParallelIterator as _;
+    let size = jobs.iter().map(|(_, data)| data.len()).sum::<usize>().div_ceil(writers);
+    let mut batches = Vec::with_capacity(writers);
+    let mut group = Vec::new();
+    let mut left = size;
+    for (mut dst, mut data) in jobs {
+        assert_eq!(dst.len(), data.len());
+        while !data.is_empty() {
+            let n = left.min(data.len());
+            group.push((dst.split_off_mut(..n).unwrap(), data.split_off(..n).unwrap()));
+            left -= n;
+            if left == 0 {
+                batches.push(std::mem::take(&mut group));
+                left = size;
+            }
+        }
+    }
+    if !group.is_empty() {
+        batches.push(group);
+    }
+    par.into_iter(batches).for_each(|jobs| {
+        for (dst, src) in jobs {
+            dst.copy_from_slice(src);
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::copy_spans;
+
+    #[test]
+    fn batches_can_split_a_section_and_cross_empty_contributions() {
+        bald_test_support_par::par(|par| {
+            for writers in [1, 2, 3, 5, 8, 24] {
+                let mut out = *b".....|..||............|.";
+                let src: [&[u8]; 5] = [b"start", b"ab", b"", b"0123456789ab", b"!"];
+                let jobs = out.split_mut(|&b| b == b'|').zip(src).collect();
+                super::copy_batches(par, jobs, writers);
+                assert_eq!(&out, b"start|ab||0123456789ab|!");
+                super::copy_batches(par, vec![(&mut out[..0], b"")], writers);
+                super::copy_batches(par, Vec::new(), writers);
+            }
+        });
+    }
 
     #[test]
     fn disjoint_copies_leave_gaps_and_overlaps_keep_input_order() {

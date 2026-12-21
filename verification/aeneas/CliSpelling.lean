@@ -64,17 +64,8 @@ theorem arity (s : Str) (one : Bool) : splits_joined_value s one = ok (takes s o
 def undash (s : Str) : Option Str :=
   if (bytes s).head? = some 45#u8 then some (Str.dropBytes s 1) else none
 
-theorem strip (s : Str) : core.str.Str.strip_prefix PatternChar s '-' = ok (undash s) := by
-  have dash : character '-' = [45#u8] := by decide +kernel
-  have width' (xs : List Std.U8) :
-      width [[45#u8]] xs = if xs.head? = some 45#u8 then some 1 else none := by
-    cases xs with
-    | nil => simp [width]
-    | cons a xs =>
-      by_cases h : a = 45#u8
-      · subst a; simp [width]
-      · simp [width, h, Ne.symm h]
-  simp [core.str.Str.strip_prefix, dash, width', undash, bytes]
+theorem strip (s : Str) : core.str.Str.strip_prefix PatternChar s '-' = ok (undash s) :=
+  stripByte s '-' 45#u8 (by decide +kernel)
 
 def accepts (head : Str) (lld : Bool) : Bool :=
   match undash head with

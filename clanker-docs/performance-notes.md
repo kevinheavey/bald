@@ -814,6 +814,57 @@ In two stats pairs on the first row, compression fell from 312 to
 link. Starting an extra pool just to compress on the original cores
 did little for the final link.
 
+### Sizing and writing compressed partial links (Ryzen 9 7950X3D, 2026-12-21)
+
+The kernel's 244,236-byte `vmlinux.a` names 612 MiB of external
+objects. Counting the last 256 members found only 65.7 MiB. That
+priced expansion adequately but put a compressed partial link on
+one L3. Walk back from the end through up to 4,096 headers (240 KiB)
+of one whole thin archive. Stop at the first non-member and still
+require 256 headers. This counts all 2,809 members in this case
+without opening any of them. Actual file lengths remain unchanged.
+
+On its own this cut zlib wall time by 14% and zstd by 21%, but two
+no-fork profile pairs showed 58% and 45% more CPU time. The wider
+pool helped expansion and compression. Having every worker fault
+in output pages at once was expensive. For Linux pools above twelve
+workers, limit bulk transfers into the partial output mapping to
+eight writers. Split the disjoint contributions by byte count.
+Keep whole contributions for comparisons against existing output.
+In a separate sweep, three or four writers slowed the link and
+six to twelve were close. An anonymous image for the uncompressed
+data showed no consistent advantage over limiting the writers.
+
+Both arms start at `a602a70c91` with the cache placement change above,
+before the independent GNU partial file alignment change. Same
+kernel replay, warm inputs, cache off, ext4, four balanced pairs.
+The second arm includes both changes.
+
+| Partial link | Before (ms) | After (ms) | Change |
+|---|---:|---:|---:|
+| GNU zlib | 638 | 540 | -15.4% |
+| GNU zstd | 879 | 687 | -21.9% |
+| LLD zlib | 667 | 596 | -11.0% |
+| GNU zlib over existing output | 609 | 467 | -23.4% |
+| GNU zstd over existing output | 858 | 616 | -28.0% |
+
+Across eight cases, both zstd rows and the existing-output zlib
+row cleared the 1% Holm screen on both clocks. LLD cleared it for
+foreground time alone. Uncompressed GNU, two-worker zlib and the
+1,024-object control were within 1.2% on foreground time. Two
+separate profile pairs showed fresh zlib expansion falling from 143
+to 100 ms and writing including compression from 483 to 438 ms.
+Two no-fork pairs showed 12% more CPU time for fresh GNU zlib and
+13% more for zstd. Uncompressed CPU time was level. Reusing the
+zlib output took 28% more CPU time in two further pairs. Against
+the larger sample alone, limiting writers changed fresh compressed
+link time by under 1% in both cases.
+
+All timed outputs matched byte for byte. Six targets in GNU and LLD
+modes also matched across 144 links with one and 24 workers. Each
+of GNU ld and Bald linked the before and after kernel objects to
+byte-identical final images.
+
 ### Other experiments
 
 | Candidate | Observation | Decision |

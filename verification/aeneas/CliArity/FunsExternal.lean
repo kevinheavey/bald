@@ -41,6 +41,8 @@ def bald_args_spelling.scan.joined_emulation :=
 
 def bald_args_spelling.known_gnu_long_option := CliGnu.known_gnu_long_option
 def bald_args_spelling.scan.gnu_operands := CliGnu.scan.gnu_operands
+def bald_args_spelling.scan.before_equals := CliGnu.scan.before_equals
+def bald_args_spelling.scan.gnu_expansion := CliGnu.scan.gnu_expansion
 def scan.native_operand (d : Driver) (s : Str) := ok (Tables.extension d s)
 def scan.pe_operands (d : Driver) (s : Str) (next : Option Str) := ok (Tables.pe d s next)
 

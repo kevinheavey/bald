@@ -855,6 +855,34 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   supplies `utput` to `-o`, and `--output=` has already supplied its value.
   An abbreviation search supplies a name or no result. The proof derives
   the count even for that name.
+* [File or switch](../verification/aeneas/CliRoleRefines.lean) checks
+  the parser’s decision on a decoded argument. The ELF LLD and MinGW
+  grammars or an active LLD mode skip empty words. The COFF driver and
+  native COFF-only mode can answer help and version requests immediately.
+  Only the native and COFF grammars treat a leading slash as a possible
+  option prefix. [The path proof](../verification/aeneas/CliPathRefines.lean)
+  checks for another slash before the first colon, so `/out/file` is a
+  path and `/out:/dir/file` remains a possible option.
+  [The combined proof](../verification/aeneas/CliRoleRun.lean) connects
+  that decision to validation and preparation for switches that reach
+  those calls unchanged. It takes the active mode and COFF-only state as
+  inputs. Native argument transport and path existence are outside it.
+* [Validation](../verification/aeneas/CliValidateRefines.lean) checks
+  rejection and the short joined option bit for every driver. It covers
+  [Bald and driver extensions](../verification/aeneas/CliValidateNames.lean),
+  the LLVM lookup and [COFF exceptions](../verification/aeneas/CliValidateCoff.lean).
+  The [GNU check](../verification/aeneas/CliValidateGnu.lean) separates
+  foreign spellings from short options, clusters and long options.
+  For example, GNU accepts `-wx` as two switches even though COFF
+  recognizes it as a single option. Validation can also let a word
+  through for a later handler to reject.
+  [PE decisions](../verification/aeneas/CliValidatePe.lean) distinguish
+  a MinGW `-T` script from a section address. GNU PE takes a nonempty
+  `-l` suffix as a library even when the short bit is clear. MinGW
+  requires that bit. [The composition](../verification/aeneas/CliValidateRun.lean)
+  uses the parser’s selected grammar for validation, library routing
+  and argument preparation. It assumes the word reaches those calls,
+  with the supplied spelling, retry status and expansion.
 * [The selection loop](../verification/aeneas/CliChoiceRefines.lean)
   keeps two destination indices in an array. Given the next group and
   arity contracts, its result matches the first eligible offer in ELF
@@ -885,9 +913,10 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   Aeneas’s string conversion.
 * [Worker dispatch](../verification/aeneas/CliThreadRoute.lean) follows the
   required LLVM count, optional GNU lookahead, bare switch, joined count
-  and `--no-threads`. [The joined proof](../verification/aeneas/CliThreadRun.lean)
-  starts with a validated ELF word and follows its original suffix through
-  normalization, routing and the worker update. [Unsigned conversion](../verification/aeneas/CliCountRefines.lean)
+  and `--no-threads`. [The joined proof](../verification/aeneas/CliValidateThread.lean)
+  derives acceptance of every ELF `--threads=` word independently of the
+  tables. It follows the entire suffix through normalization, routing and
+  the worker update, leaving the next word available. [Unsigned conversion](../verification/aeneas/CliCountRefines.lean)
   checks the complete digit sequence against an arbitrary-precision value
   and the u64 bound using the fork’s model of Rust’s `from_str_radix`.
   [The count proof](../verification/aeneas/CliThreadParse.lean) applies the
@@ -902,6 +931,16 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   errors in order. The proof takes the explicit-jobs answer, formatting and
   the sequence of delivered counts as inputs. Other handlers such as gold’s
   `--thread-count` and COFF’s `/threads` are outside this sequence.
+* [Leading flavor selection](../verification/aeneas/CliFlavorRefines.lean)
+  checks both exact flag spellings, all twelve case-insensitive values,
+  and the five restricted executable names. For example, `--flavor GNU`
+  selects `ld.lld`, while `--flavor ld.bfd` selects BFD. Only a permitted
+  explicit selection requests removal of the first two arguments. The
+  proof separates missing, unknown and incompatible values. An isolated
+  target takes priority without consuming those words. The executable
+  basename and first two raw words come from the loader. The
+  [process replay](../crates/bald-response/tests/replay.rs) also checks
+  the loader’s program replacement, argument removal and errors.
 * [The driver](../verification/aeneas/CliParserRefines.lean) separates PE
   selection from grammar, LLD semantics, ELF syntax, script lookup and
   GNU PE word size. Only an invocation as `ld` without a PE selection

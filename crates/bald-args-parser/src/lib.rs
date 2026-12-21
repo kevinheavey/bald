@@ -37,6 +37,37 @@ fn next_option<'arg, T>(
     Some((None, argv.next()?))
 }
 
+enum WordRole {
+    Skip,
+    Help,
+    Version,
+    File,
+    Switch,
+}
+
+#[inline]
+fn word_role(driver: Driver, arg: &str, skip_empty: bool, coff_only: bool) -> WordRole {
+    let info = driver == Driver::Coff || driver == Driver::Native && coff_only;
+    if skip_empty && arg.is_empty() {
+        WordRole::Skip // ld.lld skips an empty argument left by -Wl, while GNU ld opens it.
+    } else if info && slash::is_help(arg) {
+        WordRole::Help
+    } else if info && arg.eq_ignore_ascii_case("--version") {
+        WordRole::Version
+    } else {
+        file_or_switch(arg, matches!(driver, Driver::Native | Driver::Coff))
+    }
+}
+
+// A second slash before the colon identifies a nested absolute path.
+fn file_or_switch(arg: &str, pe: bool) -> WordRole {
+    match arg.as_bytes() {
+        [b'-', ..] => WordRole::Switch,
+        [b'/', ..] if pe && !slash::is_nested_absolute_path(arg) => WordRole::Switch,
+        _ => WordRole::File,
+    }
+}
+
 pub fn parse_options<'arg>(
     diagnostics: &Diagnostics,
     (chroot, mut pe_flags, selected): (Option<PathBuf>, slash::Flags, bald_args_pe_gnu::ParserDriver),
@@ -110,31 +141,16 @@ pub fn parse_options<'arg>(
                 continue;
             }
         }
-        if arg.is_empty() {
-            // ld.lld skips an empty argument (`-Wl,` leaves one); GNU ld
-            // looks for a file of that name.
-            if syntax || state.common.mode.lld() {
+        match word_role(driver, arg, syntax || state.common.mode.lld(), pe_flags.coff_options_only(&state)) {
+            WordRole::Skip => continue,
+            WordRole::Help => return reply(PrintRequest::Help, true),
+            WordRole::Version => return reply(PrintRequest::Version, true),
+            WordRole::File => {
+                empty_input |= arg.is_empty();
+                state.input.push_file(source);
                 continue;
             }
-            empty_input = true;
-        }
-        if driver == Driver::Coff || driver == Driver::Native && pe_flags.coff_options_only(&state) {
-            if slash::is_help(arg) {
-                return reply(PrintRequest::Help, true);
-            }
-            if arg.eq_ignore_ascii_case("--version") {
-                return reply(PrintRequest::Version, true);
-            }
-        }
-        // Relative files and nested absolute paths cannot be options. Avoid
-        // PE option dispatch and lowercasing for ordinary absolute inputs.
-        if !arg.starts_with(['-', '/']) || slash::is_nested_absolute_path(arg) {
-            state.input.push_file(source);
-            continue;
-        }
-        if arg.starts_with('/') && !matches!(driver, Driver::Native | Driver::Coff) {
-            state.input.push_file(source);
-            continue;
+            WordRole::Switch => {}
         }
         let second = arg.as_bytes().get(1);
         if matches!(second, Some(b'e' | b'E' | b'?'))

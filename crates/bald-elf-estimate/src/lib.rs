@@ -352,11 +352,12 @@ pub fn input_bytes_estimate_with_sizes(
     estimate_priced(inputs, allow_archive_rescue, |index| input_size_estimate(primed, &inputs[index]))
 }
 
-// GNU thin archives end with a run of 60-byte member headers. Price
-// at most one sample of external data. An index or a long name table
-// can make a tiny archive look large, so require a whole run of files.
+// GNU thin archives end with a run of 60-byte member headers. Require
+// at least 256 external members, then count up to 4,096. A long symbol
+// or name table by itself says nothing about the external data.
 const HEADER_BYTES: usize = 60;
 const THIN_SAMPLE: usize = 256 * HEADER_BYTES;
+const MAX_TAIL: usize = 4096 * HEADER_BYTES;
 
 fn thin_member_bytes(input: &Input<'_>) -> Option<u64> {
     use std::io::{Read as _, Seek as _, SeekFrom};
@@ -366,7 +367,8 @@ fn thin_member_bytes(input: &Input<'_>) -> Option<u64> {
         InputKind::ScriptFile(file) => file.path.as_path(),
         InputKind::Lib(_) | InputKind::Framework(_) => return None,
     };
-    if !path.is_file() {
+    let metadata = path.metadata().ok()?;
+    if !metadata.is_file() {
         return None;
     }
     let mut file = std::fs::File::open(path).ok()?;
@@ -375,18 +377,28 @@ fn thin_member_bytes(input: &Input<'_>) -> Option<u64> {
     if magic != bald_ar::THIN_MAGIC {
         return None;
     }
-    let mut tail = [0; THIN_SAMPLE];
-    file.seek(SeekFrom::End(-(THIN_SAMPLE as i64))).ok()?;
+    let available = metadata.len().checked_sub(magic.len() as u64)?;
+    let len = available.min(MAX_TAIL as u64) as usize;
+    if len < THIN_SAMPLE {
+        return None;
+    }
+    file.seek(SeekFrom::End(-(len as i64))).ok()?;
+    let mut tail = vec![0; len];
     file.read_exact(&mut tail).ok()?;
     let mut bytes = 0u64;
-    for raw in tail.as_chunks::<HEADER_BYTES>().0 {
-        let header = bald_ar::Header::at(raw, 0).ok()?;
+    let mut matched = 0;
+    // The inline tables before the members have arbitrary lengths. Work
+    // backwards so a partial table at the start cannot shift the headers.
+    for raw in tail.rchunks_exact(HEADER_BYTES) {
+        let Ok(header) = bald_ar::Header::at(raw, 0) else { break };
         if !matches!(header.name_field(), [b'/', b'0'..=b'9', ..]) {
-            return None;
+            break;
         }
-        bytes += bald_ar::decimal_field(header.size_field())? as u64;
+        let Some(size) = bald_ar::decimal_field(header.size_field()) else { break };
+        bytes += size as u64;
+        matched += HEADER_BYTES;
     }
-    Some(bytes)
+    (matched >= THIN_SAMPLE).then_some(bytes)
 }
 
 fn estimate_priced(
@@ -555,6 +567,32 @@ mod tests {
         data[..first].copy_from_slice(bald_ar::ARCHIVE_MAGIC);
         std::fs::write(&path, &data).unwrap();
         assert_eq!(estimate(&input, true), raw);
+    }
+
+    #[test]
+    fn thin_archive_size_counts_a_bounded_run_from_the_end() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("archive");
+        let mut input = missing_input("thin");
+        input.kind = InputKind::NativeFile(path.clone());
+        input.whole_archive = true;
+        let header = |name: &str, size: usize| format!("{name:<48}{size:<10}`\n");
+        let mut data = bald_ar::THIN_MAGIC.to_vec();
+        // Even a valid-looking header before the name table is not a member.
+        data.extend_from_slice(header("/9", 999999).as_bytes());
+        data.extend_from_slice(header("//", 6).as_bytes());
+        data.extend_from_slice(b"file/\n");
+        let start = data.len();
+        let limit = super::MAX_TAIL / super::HEADER_BYTES;
+        for i in 1..=limit + 1 {
+            data.extend_from_slice(header("/0", i).as_bytes());
+        }
+        for count in [255, 257, 2809, limit, limit + 1] {
+            let len = start + count * super::HEADER_BYTES;
+            std::fs::write(&path, &data[..len]).unwrap();
+            let expected = (count >= 256).then(|| (1..=count as u64).rev().take(limit).sum());
+            assert_eq!(super::thin_member_bytes(&input), expected);
+        }
     }
 
     #[test]

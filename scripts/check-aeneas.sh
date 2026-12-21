@@ -716,7 +716,7 @@ cli() {
     local name
     local -a base=(CliGroups CliInfo CliQuote CliMode CliPolicy CliArgs CliHistory CliDriver CliChoice CliOffers CliSource CliDeferred CliSlots CliResponse
         CliMultiple CliBracketState)
-    local -a rust=(CliScan ElfMode CliWords CliHead CliInputs CliErrors CliUnresolved CliTable CliCommon CliQuoting CliInitial CliTrie
+    local -a rust=(CliScan ElfMode CliWords CliFlavor CliHead CliInputs CliErrors CliUnresolved CliTable CliCommon CliQuoting CliInitial CliTrie
         CliGnu/{Types,FunsExternal,Funs}
         CliArity/{TypesExternal,Types,FunsExternal,Funs} CliParser/{TypesExternal,Types,FunsExternal,Funs}
         CliWorkers/{TypesExternal,Types,FunsExternal,Funs})
@@ -738,7 +738,9 @@ cli() {
         CliJoinedRoute
         CliCount CliCountRefines CliThreadCounts CliThreadsRefines CliThreadParse CliThreadState
         CliThreadRequest CliThreadJoined CliThreadPrepare CliThreadRoute CliThreadRun CliThreadError
-        CliThreadHistory CliAudit)
+        CliThreadHistory CliValidateCoff CliValidateNames CliValidatePe CliValidateFlags CliValidateGnu
+        CliValidateRefines CliValidateRun CliValidateThread CliFlavorRefines
+        CliPathRefines CliRoleRefines CliRoleRun CliAudit)
     translate cli_scan driver-options --include bald_driver_option_bounds \
         --start-from crate::scan::wasm_selected --include bald_args_spelling::program::Flavor \
         --include bald_args_spelling::wasm::separate_value \
@@ -783,11 +785,12 @@ cli() {
         -strict-joins -split-files -namespace CliGnu -dest CliGnu cli_gnu.llbc
     cp "$src/CliGnu/FunsExternal.lean" CliGnu/
     sed -i '/^namespace CliGnu$/a variable {σ : Type} [Expansion σ]' CliGnu/Funs.lean
-    # Arity has many early returns. Translate it without duplicating code,
+    # Arity and validation share tables. Translate them without duplicating code,
     # separately from the loops that call it. Reuse the shared vocabulary
     # and emulation classifier. Keep generated tables as inputs to the
     # same packed lookup code used by the executable.
     frontend --no-code-duplication --start-from crate::scan::operand_count \
+        --start-from crate::validate --start-from crate::Matched::pe_library \
         --opaque crate::scan::native_operand --opaque crate::scan::pe_operands \
         --opaque crate::ELF --opaque crate::COFF --opaque crate::MACHO --opaque crate::MINGW --opaque crate::GNU \
         --opaque bald_args_spelling::scan::CommonOperand --dest-file "$out/cli_arity.llbc" \
@@ -809,6 +812,8 @@ cli() {
         --start-from crate::ArgumentCursor::new --start-from crate::ArgumentCursor::next_if_map \
         --start-from crate::ArgumentCursor::split --start-from crate::ArgumentCursor::split_expanded \
         --start-from crate::canonical_parts --start-from crate::scan::parsed_long_alias
+    translate cli_flavor response --no-code-duplication --include bald_env::isolated \
+        --start-from crate::leading_flavor
     translate cli_head args-parser --no-code-duplication --start-from crate::next_option
     translate cli_inputs args-state --include bald_args_common \
         --start-from bald_args_common::finish_library_search \
@@ -824,6 +829,7 @@ cli() {
         --start-from crate::ShortVersion::select
     translate cli_errors args-parser --no-code-duplication \
         --include bald_args_pe_gnu --include bald_driver_options --include bald_args_last_wins \
+        --include bald_args_pe_options::slash --start-from crate::word_role \
         --start-from crate::last_wins_grammar --start-from bald_args_last_wins::Occurrence::reject \
         --start-from bald_args_last_wins::Deferred::begin --start-from bald_args_last_wins::Deferred::coff \
         --start-from bald_args_last_wins::Deferred::map_info_error --start-from bald_args_last_wins::Deferred::without_map \

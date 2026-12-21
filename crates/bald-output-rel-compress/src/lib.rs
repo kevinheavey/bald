@@ -140,7 +140,7 @@ pub fn compact_with_tables(
             .get_mut(at..)
             .and_then(|tail| tail.get_mut(..bytes.len()))
             .context("deferred relocation table is out of range")?;
-        bald_output_build::copy_section_bytes(par, dst, bytes);
+        bald_output_build::copy_partial_table(par, dst, bytes);
     }
     Ok(None)
 }
@@ -182,7 +182,7 @@ impl Plan<'_> {
                 }
                 Part::Table(bytes) => {
                     end = at + bytes.len();
-                    bald_output_build::copy_section_bytes(par, &mut image[at..end], bytes);
+                    bald_output_build::copy_partial_table(par, &mut image[at..end], bytes);
                 }
                 Part::Bytes(bytes) => {
                     end = at + bytes.len();

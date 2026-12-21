@@ -60,7 +60,7 @@ theorem translated_table (key : Str) : translated key = ok (find (bytes key) tra
   simp only [translated, core.str.traits.PartialEqStr.eq, bind_ok, decide_eq_true_eq, same,
     translations, find, distribute]
 
-private theorem eqFold (a b : Str) :
+theorem eqFold (a b : Str) :
     core.str.Str.eq_ignore_ascii_case a b = ok (decide (foldCase (bytes a) = foldCase (bytes b))) := by
   rfl
 
@@ -68,7 +68,7 @@ theorem coff_table (key : Str) : coff key = ok (folded (bytes key) coffNames) :=
   simp only [coff, eqFold, bind_ok, decide_eq_true_eq, PDB_PAGE_SIZE, coffNames, translations,
     List.map_cons, List.map_nil, List.cons_append, List.nil_append, folded, distribute]
 
-private theorem delimiter (w : Str) (c : Char) (b : Std.U8) (byte : character c = [b]) :
+theorem delimiter (w : Str) (c : Char) (b : Std.U8) (byte : character c = [b]) :
     ∃ t, before w c = ok t ∧ bytes t = (bytes w).takeWhile (· != b) := by
   obtain ⟨v, call, parts⟩ := CliText.split w c b byte
   unfold partition at parts
@@ -137,10 +137,10 @@ private theorem unixWord (arg : Str) (g : Grammar) (outside : g ≠ .Coff) :
   split_ifs <;> simp_all [-List.isPrefixOf_iff_prefix]
 
 
-private def introduced (arg : Key) : Prop :=
+def introduced (arg : Key) : Prop :=
   arg.head? = some 47#u8 ∨ arg.head? = some 45#u8
 
-private theorem introducer (arg : Str) :
+theorem introducer (arg : Str) :
     let read := core.str.Str.strip_prefix (PatternArrayChar 2#usize) arg
       (Array.make 2#usize ['/', '-'])
     (introduced (bytes arg) → ∃ v, read = ok (some v) ∧ bytes v = (bytes arg).tail) ∧
