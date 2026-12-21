@@ -176,7 +176,9 @@ addressing at any load bias. The mixed ELF reader decodes the dynamic
 symbols and writable relocation sites. For each instruction, `access`
 connects its slot to those rows and a successful provider lookup.
 `providerAddress` uses the existing DTV and static descriptor model
-under a valid thread-block placement. Actual loader allocation and
+under a valid thread-block placement. [The static TLS replay](dyn-tls.md#native-replay)
+checks the installed GOT words and live addresses against glibc.
+Actual loader allocation and
 the glibc resolver implementation remain external.
 
 The [replay](../verification/link_dynamic_tls_use.py) compares GNU ld,

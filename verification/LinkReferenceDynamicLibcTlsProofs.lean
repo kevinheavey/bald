@@ -98,7 +98,7 @@ def Isolated (xs : List Block) (w : Block) (p : Nat) :=
     Relr.Store.queue m (writes.map Change.write) p =
       Relr.Store.queue m ((writes.filter fun c => c.owner.key == w.key).map Change.write) p
 
-private theorem isolated_at {xs : List Block} {w : Block} (valid : Relr.Dynamic.Tls.layout xs)
+theorem isolated_at {xs : List Block} {w : Block} (valid : Relr.Dynamic.Tls.layout xs)
     (live : w ∈ xs) {off : Nat} (lt : off < w.init.length) : Isolated xs w (w.base+off) := by
   intro m writes ok
   have eq := congrArg (fun bs : List Nat => bs[off]?)

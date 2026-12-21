@@ -41,7 +41,7 @@ if [[ -n "${1:-}" ]]; then
         --exe DynVariantTlsReplay --exe DynVariantPltReplay
         --exe DynMirReplay --exe DynPlaceReplay --exe DynPlaceScriptReplay --exe DynMergeReplay
         --exe DynOrderReplay --exe DynWireReplay --exe DynHeadersReplay --exe DynBackendReplay
-        --exe DynRuntimeReplay --exe DynMachineReplay --exe DynGlibcReplay --exe DynDtvReplay
+        --exe DynRuntimeReplay --exe DynMachineReplay --exe DynGlibcReplay --exe DynDtvReplay --exe DynTlsReplay
         --exe DynCopyReplay --exe DynParityReplay --exe DynPortableReplay --exe DynDsoReplay
         --exe DynHashReplay --exe DynLifecycleReplay --exe DynFlowInputReplay --exe DynThinReplay
     )
@@ -225,6 +225,7 @@ check_dynamic_images() {
     python3 verification/dyn_lazy.py --linker "$linker"
     python3 verification/dyn_lifecycle.py --linker "$linker"
     python3 verification/dyn_tls.py --linker "$linker"
+    python3 verification/dyn_tls.py --reference "$out/LinkReferenceDynamicMain"
     python3 verification/dyn_ifunc.py --linker "$linker"
     python3 verification/dyn_copy.py --linker "$linker"
     python3 verification/dyn_mixed.py --linker "$linker"

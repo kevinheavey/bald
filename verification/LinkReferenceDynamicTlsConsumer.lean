@@ -37,6 +37,14 @@ instance (x : Image) (o : Relr.Dynamic.Mixed.Image) : Decidable (Publishes x o) 
   unfold Publishes Resolvers Bindings
   infer_instance
 
+def Safe (x : TlsUse.Image) (o : Relr.Dynamic.Mixed.Image) (n p w : Nat) :=
+  Relr.Mapping.mapRange o.dir.ss n p w = some p ∧
+    ∀ r ∈ TlsUse.requests x, r.offset+TlsUse.width r ≤ p ∨ p+w ≤ r.offset
+
+instance (x o n p w) : Decidable (Safe x o n p w) := by
+  unfold Safe
+  infer_instance
+
 def Accesses (x : Image) (b : ByteArray) :=
   let m := x.layout.spots
   ∀ u ∈ x.sites,

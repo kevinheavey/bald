@@ -45,20 +45,12 @@ def Image.fields (x : Image) :=
   let m := y.layout.spots
   y.job.fields m ++ y.job.fixups.fields m ++ ExecTls.fields x.tls m (Libc.threadPointer y.layout)
 
-def Safe (x : TlsUse.Image) (o : Relr.Dynamic.Mixed.Image) (n p w : Nat) :=
-  Relr.Mapping.mapRange o.dir.ss n p w = some p ∧
-    ∀ r ∈ TlsUse.requests x, r.offset+TlsUse.width r ≤ p ∨ p+w ≤ r.offset
-
-instance (x o n p w) : Decidable (Safe x o n p w) := by
-  unfold Safe
-  infer_instance
-
 def Installed (x : Image) (b : ByteArray) (o : Relr.Dynamic.Mixed.Image) :=
   let y := x.consumer
   let m := y.layout.spots
   Libc.EntryAt y.job m x.main b o.dir.needed o.raw o.ver ∧
   LinkLayout.Valid ⟨b.size,x.fields,bytes b⟩ ∧
-  ExecTls.Checked x.tls m (Libc.threadPointer y.layout) x.fields (Safe y o b.size) b
+  ExecTls.Checked x.tls m (Libc.threadPointer y.layout) x.fields (TlsUse.Safe y o b.size) b
 
 instance (x b o) : Decidable (Installed x b o) := by
   unfold Installed
