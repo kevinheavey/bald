@@ -107,10 +107,75 @@ pub fn try_explicit_frame_pointers(par: &bald_par::Par, objects: &mut [MachoObje
             return Ok(());
         };
         check_ordinals(object.sections.len())?;
-        let (added, _) = implicit_pairs(object, index);
-        object.sections[index].relocs.extend(added);
+        let mut implicit = implicit_pairs(object, index);
+        if implicit.relocated_cie && resolve_cie_pointers(object, index) {
+            implicit = implicit_pairs(object, index);
+        }
+        object.sections[index].relocs.extend(implicit.pairs);
         Ok(())
     })
+}
+
+/// Store the distance each relocated CIE pointer of section `index` stands
+/// for, as an assembler does, and drop its relocations.
+///
+/// `ld64 -r` writes every pointer of an FDE as a SUBTRACTOR/UNSIGNED pair,
+/// the one back to its CIE too, whose field then holds only an addend. Both
+/// ends lie in this section, so the distance is known here. Pruning and
+/// liveness read the field, and take an FDE's first relocation as its
+/// function's. Whether any was resolved; one that is not such a pair stays.
+#[cold]
+fn resolve_cie_pointers(object: &mut MachoObject, index: usize) -> bool {
+    let subtractor = subtractor(object.cputype);
+    let section = &object.sections[index];
+    let mut bytes = object.section_bytes(section).to_vec();
+    let fields: FxHashSet<usize> = bald_eh_frame_read::records(&bytes, Endian::Little)
+        .map_while(Result::ok)
+        .filter_map(|entry| match entry {
+            bald_eh_frame_read::Entry::Record(record) => Some(record.id_offset()),
+            bald_eh_frame_read::Entry::Terminator { .. } => None,
+        })
+        .collect();
+    // An extern end adds its symbol's address to the field; a section-based
+    // one's is in it already.
+    let end = |reloc: &RelocationInfo| -> Option<u64> {
+        if !reloc.is_extern() {
+            return (reloc.symbolnum() as usize == index + 1).then_some(0);
+        }
+        let symbol = object.symbols.get(reloc.symbolnum() as usize)?;
+        let here = symbol.is_defined_sect()
+            && object.sym_sect.get(reloc.symbolnum() as usize).is_some_and(|section| section.index() == index);
+        here.then_some(symbol.n_value)
+    };
+    let mut kept = Vec::with_capacity(section.relocs.len());
+    let mut rest = section.relocs.as_slice();
+    while let Some((&first, after)) = rest.split_first() {
+        if u32::from(first.r_type()) == subtractor
+            && let Some((&second, after)) = after.split_first()
+            && let Ok(at) = usize::try_from(first.r_address)
+            && fields.contains(&at)
+            && (second.r_address, u32::from(second.r_type())) == (first.r_address, UNSIGNED)
+            && (first.field_width(), second.field_width()) == (4, 4)
+            && let (Some(cie), Some(fde)) = (end(&first), end(&second))
+            && let Some(addend) = bald_binary_read::read_i32_le(&bytes, at)
+            && let distance = fde.wrapping_sub(cie).wrapping_add_signed(addend.into())
+            && (1..=at as u64).contains(&distance)
+            && let Ok(distance) = u32::try_from(distance)
+        {
+            bytes[at..at + 4].copy_from_slice(&distance.to_le_bytes());
+            rest = after;
+            continue;
+        }
+        kept.push(first);
+        rest = after;
+    }
+    if kept.len() == section.relocs.len() {
+        return false;
+    }
+    let section = &mut object.sections[index];
+    section.relocs = kept;
+    section.extras_mut().rewritten = Some(bytes);
+    true
 }
 
 /// Reject an `__eh_frame` FDE whose relocation-free `pc_begin` lands
@@ -122,7 +187,7 @@ pub fn validate_frame_targets(object: &MachoObject) -> anyhow::Result<()> {
         return Ok(());
     };
     check_ordinals(object.sections.len())?;
-    if let (_, Some((offset, target))) = implicit_pairs(object, index) {
+    if let Some((offset, target)) = implicit_pairs(object, index).outside {
         anyhow::bail!(
             "{}: __eh_frame FDE at offset {offset:#x} has pc_begin {target:#x}, which is outside every section",
             object.name
@@ -131,9 +196,19 @@ pub fn validate_frame_targets(object: &MachoObject) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The pairs `try_explicit_frame_pointers` adds to section `index`, and the
-/// first FDE (its offset and `pc_begin`) whose function lies in no section.
-fn implicit_pairs(object: &MachoObject, index: usize) -> (Vec<RelocationInfo>, Option<(usize, u64)>) {
+#[derive(Default)]
+struct Implicit {
+    /// The pairs `try_explicit_frame_pointers` adds.
+    pairs: Vec<RelocationInfo>,
+    /// The first FDE (its offset and `pc_begin`) whose function lies in no
+    /// section.
+    outside: Option<(usize, u64)>,
+    /// Some FDE's CIE pointer has relocations: see [`resolve_cie_pointers`].
+    relocated_cie: bool,
+}
+
+/// What the FDEs of section `index` leave implicit.
+fn implicit_pairs(object: &MachoObject, index: usize) -> Implicit {
     let section = &object.sections[index];
     let bytes = object.section_bytes(section);
     let subtractor = subtractor(object.cputype);
@@ -145,8 +220,9 @@ fn implicit_pairs(object: &MachoObject, index: usize) -> (Vec<RelocationInfo>, O
         .collect();
     ranges.sort_unstable();
     let Some(own) = Ordinal::section(index) else {
-        return (Vec::new(), None);
+        return Implicit::default();
     };
+    let mut relocated_cie = false;
     let mut pairs = Vec::new();
     // Returns the target when it lies in no section.
     let mut add = |at: usize, encoding: u8, limit: usize| -> Option<u64> {
@@ -190,6 +266,7 @@ fn implicit_pairs(object: &MachoObject, index: usize) -> (Vec<RelocationInfo>, O
             }
             _ => break,
         };
+        relocated_cie |= relocated.contains(&(record.id_offset() as i32));
         if record.is_cie() {
             if let Some(encodings) = bald_macho_unwind::cie_encodings(record.body()) {
                 cies.push((record.offset(), encodings));
@@ -231,7 +308,7 @@ fn implicit_pairs(object: &MachoObject, index: usize) -> (Vec<RelocationInfo>, O
             add(at, lsda, end);
         }
     }
-    (pairs, outside)
+    Implicit { pairs, outside, relocated_cie }
 }
 
 #[cfg(test)]
