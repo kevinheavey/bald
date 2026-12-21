@@ -10,12 +10,6 @@ open Relr.Dynamic.Mixed (Image)
 open Relr.Dynamic.Runtime (Record)
 open TlsCompare (initial)
 
-def fixedCode (x : Subject) :=
-  x.job.fixups.fixed.filter (fun r => r.anchor.label == ".text" &&
-    (r.operand.branch || match r.operand with | .load .. => true | _ => false))
-
-def extent (r : FixedAccess) := (r.offset-r.operand.opcode.length,r.offset+4)
-
 def Relaxed (o : Image) (p addr : Nat) : GotOperand → Prop
   | .call => read (initial o) (p-2) 2 = [0x67,0xe8] ∧ Target o p addr
   | .jump => peek 1 (initial o) (p-2) = 0xe9 ∧ Target o (p-1) addr ∧

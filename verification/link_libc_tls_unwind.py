@@ -8,6 +8,7 @@ import tempfile
 
 from link_dynamic import damaged, sections
 from link_dynamic_needed import needed
+from link_dynamic_tls_compare import evidence
 from link_dynamic_objects import link
 from link_dynamic_tls_indirect import build
 from link_libc import ARGS, INTERP
@@ -66,6 +67,18 @@ def corrupt(ref, out, args):
         run(ref, "--check", "changed", *args, failure="uncaught exception")
 
 
+def compare_types(ref, out, args):
+    run(ref, "--compare-tls", out, *args)
+    data = out.read_bytes()
+    syms, rows = evidence(data)
+    if (b"_ZTIi", 5) in rows:
+        # Leave the RTTI name and address intact but truncate the copy.
+        bad = bytearray(data)
+        struct.pack_into("<Q", bad, syms[b"_ZTIi"][1]+16, 8)
+        Path("short-type").write_bytes(bad)
+        run(ref, "--compare-tls", "short-type", *args, failure="uncaught exception")
+
+
 def mixed(ref, clang, drivers):
     rustc = Path(run("rustc", "--print", "sysroot").strip()) / "bin" / "rustc"
     libdir = Path(run("rustc", "--print", "target-libdir").strip())
@@ -90,10 +103,14 @@ def mixed(ref, clang, drivers):
             execute(out)
             inspect(ref, out, args, NAMES[::order])
             corrupt(ref, out, args)
+            if not i:
+                run(ref, "--compare-tls", out, *args)
             for driver in drivers:
                 run("g++", driver, "-pie", "-pthread", "-Wl,-rpath,"+search, "-o", "other",
                     *files, "state.so", std, "-lgcc_s")
                 execute(Path("other"))
+                if not i:
+                    compare_types(ref, Path("other"), args)
 
 
 def conditional(ref, drivers):
@@ -179,6 +196,7 @@ def classes(ref, clang, drivers):
     for driver in drivers:
         run("g++", driver, "-pie", "-Wl,-rpath,$ORIGIN", "-o", "other", *files)
         statuses(Path("other"), expected)
+        run(ref, "--compare-tls", "other", *opts)
 
 
 def main():

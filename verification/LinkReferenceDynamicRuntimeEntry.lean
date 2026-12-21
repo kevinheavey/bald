@@ -1,4 +1,4 @@
-import LinkReferenceDynamicRuntimeImage
+import LinkReferenceDynamicRuntimePositions
 
 /-! Follow the actual x86-64 glibc entry in both executables. A system
 startup object may call through the GOT while the reference calls a PLT

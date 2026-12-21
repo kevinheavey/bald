@@ -1,0 +1,43 @@
+import LinkReferenceDynamicRuntimeFixed
+
+/-! PC-relative references to RTTI supplied by libstdc++ can be an
+address of a COPY destination or a load from an imported GOT slot.
+Check the same symbol, version and destination register in both cases. -/
+namespace LinkReference.Dynamic.RuntimeCompare
+open Relr.Elf
+open Relr.Dynamic.Mixed (Image)
+open Relr.Dynamic.Runtime (Record permission)
+open Relr.Store (read)
+open TlsCompare (initial)
+
+/-- The supported external types have either the two-word header or
+that header followed by a single base pointer. -/
+def typeSize (name : Name) :=
+  if Cxx.scalars.contains name || name == ascii "_ZTISt9exception" then 16 else 24
+
+def Copy (o : Image) (rs : List Record) (name : Name) (addr : Nat) :=
+  let i := o.raw.findIdx (·.name == name)
+  Cxx.imported name = true ∧ Cxx.stdlib ∈ o.dir.needed ∧ 0 < i ∧
+  i ∉ o.ver.locals ∧ o.ver.entries[i]? = some (some ⟨Cxx.typeVersion name,false,some Cxx.stdlib⟩) ∧
+  o.size i = typeSize name ∧ permission o addr (typeSize name) 1 = true ∧
+  (∃ d ∈ o.raw[i]?, d.name = name ∧ (d.info = 0x11 ∨ d.info = 0x21) ∧ d.visibility = 0 ∧
+    0 < d.shndx ∧ d.shndx < 0xff00 ∧ d.value = addr) ∧
+  Record.mk addr 5 i 0 false ∈ rs
+
+instance (o rs name addr) : Decidable (Copy o rs name addr) := by unfold Copy; infer_instance
+
+def TypeUse.Installed (u : TypeUse) (o : Image) (rs : List Record) (p : Position) :=
+  let field := p.pc u.offset
+  let bytes := read (initial o) (field-3) 3
+  let addr := dest o field
+  let i := o.raw.findIdx (·.name == u.name)
+  u.offset ≥ 3 ∧ 3 ≤ field ∧ Code o rs (field-3) 7 ∧ Target o field addr ∧
+  ((bytes = [u.rex,0x8b,u.modrm] ∧ Imported o i (typeImport u.name) ∧
+     Record.mk addr 6 i 0 false ∈ rs) ∨
+   (bytes = [u.rex,0x8d,u.modrm] ∧ Copy o rs u.name addr))
+
+instance TypeUse.decideInstalled (u : TypeUse) (o rs p) : Decidable (u.Installed o rs p) := by
+  unfold TypeUse.Installed
+  infer_instance
+
+end LinkReference.Dynamic.RuntimeCompare

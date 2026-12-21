@@ -715,10 +715,11 @@ python3 verification/link_libc_tls_compare.py "$ref" --bald target/debug/bald-el
 [The comparison](../verification/LinkReferenceDynamicRuntimeLoad.lean)
 starts with the entry checks. It compares the file-backed prefix,
 zero-fill extent and alignment of PT_TLS. It locates each sized caller
-by symbol, or by a unique matching range from the loaded GNU unwind
-index. The code bytes outside the original relocation fields and TLS
-sequences must agree with the inputs. The check covers TLS operands.
-The other relocation targets have their own observations.
+by symbol or through the loaded GNU unwind index. When ranges have
+equal sizes, the [matcher](../verification/LinkReferenceDynamicRuntimePositions.lean)
+checks the fixed instruction bytes and requires a unique result. The
+code outside the original relocation fields and supported rewrites must
+agree with the inputs. Other relocation targets have their own checks.
 
 [The decoder](../verification/LinkReferenceDynamicRuntimeRelax.lean)
 checks register selection, immediate fields, fixed GOT words and
@@ -808,6 +809,13 @@ For Rust or a [mixed program](link-unwind.md#unwinding-between-rust-and-c),
 add `--rust-std LIBSTD` and make that shared library available at run time.
 Place the TLS providers after the regular objects. They must be direct
 dependencies. The language runtimes keep their usual ABI requirements.
+
+In these callers `--compare-tls` recognizes both a load of a versioned
+C++ type address from the GOT and a direct LEA of a COPY destination.
+The [operand check](../verification/LinkReferenceDynamicRuntimeAbi.lean)
+requires the same register, the ABI type and its full copy width.
+[The proof](../verification/LinkReferenceDynamicRuntimeAbiProofs.lean)
+relates the loaded instruction to the address supplied by the binder.
 
 The [reader](../verification/LinkReferenceDynamicTlsLanguage.lean)
 checks the exception records, type descriptors and destructor handle
