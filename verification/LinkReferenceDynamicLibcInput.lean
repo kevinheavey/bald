@@ -53,8 +53,8 @@ def pack (b : ByteArray) (f : FileInfo) (parts : List Part) (label : String) :
   let first :: _ := ps | throw "empty startup section"
   let a := ps.foldl (fun n p => max n p.alignment) 1
   let off := if label == ".text" then (stub 0).length else 0
-  let slots := Packing.place off ps
-  let size := Packing.finish off ps
+  let slots := Packing.place off ps []
+  let size := Packing.finish off ps []
   let some s := f.sections[first.block.id]? | throw "missing startup section"
   let sec := {s with flags := s.flags &&& 0x407, size := size}
   let mut data := []
