@@ -2649,6 +2649,7 @@ dependencies = [
 name = "bald-elf-estimate"
 version = "6.0.0"
 dependencies = [
+ "bald-ar",
  "bald-args-common",
  "bald-execution",
  "bald-input-name",
@@ -2657,6 +2658,7 @@ dependencies = [
  "bald-performance-policy",
  "bald-pool-policy",
  "bald-thread-reservoir",
+ "tempfile",
 ]
 
 [[package]]

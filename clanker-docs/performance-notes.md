@@ -459,6 +459,44 @@ change. The before and after linkers produced identical bytes on
 the replay and in 24 large GNU and LLD comparisons across six ELF
 targets. Rewriting poisoned copies also restored those bytes.
 
+### Sizing whole thin archives before expansion (Ryzen 9 7950X3D, 2026-12-21)
+
+The kernel's 244,236-byte `vmlinux.a` names 2,809 external objects.
+A four-worker pool opened and decompressed them before the usual
+refinement to 12 workers. For an otherwise small automatic ELF link,
+check one substantial `--whole-archive` file. In a thin archive, add
+the recorded sizes of the last 256 external members to the estimate.
+This bounds the header read at 15 KiB plus the magic. Leave the actual
+file lengths used by input loading alone. Unreadable files, short
+directories and unrecognized headers retain ordinary pricing and
+diagnostics. Recorded sizes can be stale and only affect scheduling.
+
+Same kernel replay, four balanced pairs as above, cache disabled.
+Synthetic controls use GNU and LLVM thin archives containing repeated
+uncompressed objects. Foreground medians in ms on ext4.
+
+| Link | Before (ms) | After (ms) | Change |
+|---|---:|---:|---:|
+| Kernel, GNU, uncompressed | 528 | 401 | -24.2% |
+| Kernel, GNU, uncompressed, two workers | 1,130 | 1,135 | +0.9% |
+| Kernel, GNU, zlib | 873 | 728 | -16.5% |
+| Kernel, LLD, zlib | 867 | 745 | -14.0% |
+| Kernel, GNU, uncompressed, existing output | 487 | 356 | -27.0% |
+| Kernel, GNU, zlib, existing output | 1,210 | 1,091 | -9.8% |
+| GNU ar, 1,024 objects, 128 MiB output | 48 | 41 | -15.3% |
+| llvm-ar, 512 objects, 96 MiB output | 43 | 30 | -30.0% |
+
+All automatic rows above cleared the 1% Holm screen for foreground
+time across nine cases. The LLD kernel and large GNU ar control missed
+it on completion. The explicit two-worker run and a ninth control
+with 256 tiny objects (3.44 to 3.69 ms) were inconclusive. In two
+separate profile pairs, uncompressed kernel expansion fell from
+272 to 137 ms. All output bytes matched, including 27 additional
+links across automatic, CLI and environment thread settings.
+This traded CPU time for latency. Two no-fork perf stat pairs
+recorded 11% more CPU time on the uncompressed kernel link and 7%
+more with zlib.
+
 ### Other experiments
 
 | Candidate | Observation | Decision |
