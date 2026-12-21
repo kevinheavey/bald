@@ -45,6 +45,9 @@ bald-layout-script-output.workspace = true
 bald-layout-script-state.workspace = true
 bald-sframe.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+nix = { workspace = true, features = ["fs"] }
+
 [lints]
 workspace = true
 

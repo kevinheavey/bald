@@ -15328,6 +15328,7 @@ dependencies = [
  "bald-test-support-par",
  "bytemuck",
  "memmap2",
+ "nix",
 ]
 
 [[package]]

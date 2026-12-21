@@ -748,6 +748,49 @@ six ELF targets and after changing or poisoning existing files.
 GNU ld and Bald each linked the resulting kernel object into
 the same final image they produced with the earlier object.
 
+### Comparing the finished compressed partial link (Ryzen 9 7950X3D, 2026-12-21)
+
+Reusing an ext4 file for a compressed `-r` link used to put the raw
+sections into the old compressed layout before rewriting them at their
+final offsets. Even on an identical relink this dirtied much of the file.
+For a large eligible section, stage the raw layout in anonymous memory.
+Compare the uncompressed parts first, drop that mapping, then compare the
+compressed shards and deferred relocation tables at their final offsets.
+The gap checks also handle arbitrary previous bytes.
+
+The initial version kept the raw mapping throughout, adding 448 MiB of
+peak RSS on the kernel zlib relink. Releasing it earlier brought peak RSS
+back to 2,446 MiB against 2,451 MiB at baseline. With zstd the peaks were
+2,747 and 2,745 MiB. These are medians over two no-fork pairs. Other
+section mixes can use more memory. Limit the mapping to 2 GiB and the
+bytes outside deferred tables to 512 MiB. Keep the existing writer for
+scripts, build IDs, byte swaps and failed allocations.
+
+Compared the revised prototype with `b46c047fdc` using warm inputs,
+four order-balanced pairs, cache disabled and the preceding output
+retained at the same inode. Medians in ms and paired geometric changes.
+
+| Kernel partial link | Before | After | Change |
+|---|---:|---:|---:|
+| GNU zlib | 469 | 428 | -8.8% |
+| GNU zstd | 615 | 570 | -7.7% |
+| LLD zlib | 539 | 494 | -9.1% |
+| GNU zlib, two workers | 1,993 | 1,922 | -4.3% |
+
+With Holm correction in both directions across nine comparisons per
+clock, GNU zstd and LLD zlib cleared 1% at return and through teardown.
+The two fresh outputs and the raw relink changed by less than 1%.
+The zlib and zstd tmpfs relinks (+1.6%, -0.9%) were inconclusive, so
+keep the new path on ext4. Two separate no-fork pairs showed 7.4% less
+CPU time with zlib and 5.9% less with zstd.
+
+After adding the filesystem and memory limits, repeated the three
+automatic ext4 relinks against `bca3bf570d`. GNU zlib fell from 486 to
+427 ms (-11.9%), GNU zstd from 621 to 582 ms (-6.5%) and LLD zlib
+from 540 to 492 ms (-8.9%). All three cleared the same screen on both
+clocks. The output bytes also matched fresh links after changes to
+the inputs, build ID, length and contents of the old file.
+
 ### Reading independent zstd frames in ELF inputs (Ryzen 9 7950X3D, 2026-12-21)
 
 Bald writes one zstd frame per 256 KiB. For large eagerly decoded
