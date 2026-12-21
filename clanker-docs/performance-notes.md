@@ -525,6 +525,51 @@ comparisons. The fresh uncompressed control was flat (414 ms in
 both builds). All replays kept their inode and matched the clean
 output, including 15 checks with changes in contents, sizes and
 build IDs. Poisoned outputs also matched on six ELF targets.
+Two separate no-fork profile pairs showed that the parallel
+comparisons used about 16% more CPU time on the uncompressed GNU
+relink and 7% more with zlib.
+
+### Merging scripted ELF sections in input order (Ryzen 9 7950X3D, 2026-12-21)
+
+The kernel's 123 MB `.debug_str` contains nearly nine million
+strings. Sharding on six high hash bits left just one variable
+bit in the hash table's seven-bit tag. Choose shards from the
+middle bits and limit their count by input size and worker count.
+Within each large string segment remember one recent copy per
+slot. Reuse its temporary number only after comparing the bytes
+and checking that the new copy requires no stronger alignment.
+
+A bit per first occurrence and a prefix count per word recover
+GNU insertion order without sorting the distinct entries. Skip
+the pass adding zero to every fragment when the block starts at
+the beginning of its output section.
+
+GNU final links on the same host, four balanced pairs, warm inputs,
+fresh ext4 output and cache off. Foreground medians in ms. The
+synthetic scripts collect one merge section with a reference into it.
+
+| Link | Before (ms) | After (ms) | Change |
+|---|---:|---:|---:|
+| Kernel, zlib | 1,214 | 1,137 | -6.5% |
+| Kernel, zlib, two workers | 2,727 | 2,450 | -9.9% |
+| Kernel, uncompressed | 980 | 922 | -7.0% |
+| 4,194,304 strings, 10,000 distinct | 49 | 31 | -37.2% |
+| 1,048,576 unique strings | 173 | 135 | -21.8% |
+| 2,097,152 eight-byte records | 29 | 22 | -23.0% |
+
+All three synthetic cases and the two-worker kernel cleared 1% on
+both clocks after Holm correction across these six comparisons.
+The automatic zlib link cleared it in the foreground. In two separate
+stats pairs, kernel layout took 402 to 339 ms. In no-fork measurements
+the duplicate-heavy synthetic case used 32 MiB less peak RSS and
+the all-distinct case used 25 MiB more. Keeping a separate array
+of local representatives had also increased kernel RSS. Reusing the
+entry numbers avoided that increase in two pairs.
+
+All outputs matched, including 144 comparisons across six ELF
+targets with byte strings, two-byte strings, fixed records, and
+references into all three. A serial reference checks first copies,
+alignments and the ID of every input entry across segment boundaries.
 
 ### Other experiments
 

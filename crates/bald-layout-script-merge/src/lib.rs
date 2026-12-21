@@ -406,11 +406,13 @@ pub fn finish<'link>(
         let start = merge.len();
         let shift = u32::try_from(base).internal_context("internal error: merged block offset overflows")?;
         for (section, frags) in block.members {
-            for f in frags.iter_mut() {
-                f.out_off = f
-                    .out_off
-                    .checked_add(shift)
-                    .internal_context("internal error: merged fragment offset overflows")?;
+            if shift != 0 {
+                for f in frags.iter_mut() {
+                    f.out_off = f
+                        .out_off
+                        .checked_add(shift)
+                        .internal_context("internal error: merged fragment offset overflows")?;
+                }
             }
             merge.push_script(section, storage, block.out_sec, frags);
         }

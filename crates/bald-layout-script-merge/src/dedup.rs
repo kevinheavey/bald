@@ -9,8 +9,6 @@ use std::hash::Hasher as _;
 
 /// Bytes per segment: big enough that a segment's bookkeeping is noise.
 const SEGMENT: usize = 1 << 20;
-const SHARD_BITS: u32 = 6;
-const SHARDS: usize = 1 << SHARD_BITS;
 
 /// One distinct entry: its first copy, and the largest alignment any copy
 /// had.
@@ -30,7 +28,6 @@ pub struct Segment<'link> {
     start: usize,
     end: usize,
     pub copies: Vec<(u32, u32)>,
-    hashes: Vec<u64>,
     pub entries: Vec<u32>,
 }
 
@@ -53,20 +50,16 @@ pub fn find<'link>(
         let mut start = 0;
         while start < data.len() {
             let end = next_boundary(data, start + SEGMENT, entsize, strings);
-            segments.push(Segment {
-                input,
-                base: 0,
-                data,
-                start,
-                end,
-                copies: Vec::new(),
-                hashes: Vec::new(),
-                entries: Vec::new(),
-            });
+            segments.push(Segment { input, base: 0, data, start, end, copies: Vec::new(), entries: Vec::new() });
             start = end;
         }
     }
-    let by_shard: Vec<Vec<Vec<u32>>> = par.iter_mut(&mut segments).map(|s| hash_segment(s, entsize, strings)).collect();
+    // A shard visits every segment. Avoid setting up dozens of small
+    // queues when there are few workers or very little input.
+    let bytes = inputs.iter().fold(0usize, |total, data| total.saturating_add(data.len()));
+    let shard_count = rayon::current_num_threads().min(bytes.div_ceil(64 << 10)).clamp(1, 64).next_power_of_two();
+    let by_shard: Vec<_> =
+        par.iter_mut(&mut segments).map(|s| hash_segment(s, entsize, strings, align, shard_count)).collect();
     let mut total = 0;
     for segment in &mut segments {
         segment.base = total;
@@ -77,17 +70,16 @@ pub fn find<'link>(
     // its list.
     let (segments_ref, by_shard_ref) = (&segments, &by_shard);
     let shards: Vec<(Vec<Distinct<'link>>, Vec<Vec<u32>>)> = par
-        .into_iter(0..SHARDS)
+        .into_iter(0..shard_count)
         .map(|shard| {
             let mut table: HashTable<(u64, u32)> = HashTable::new();
             let mut distinct: Vec<Distinct<'link>> = Vec::new();
             let mut numbered = Vec::with_capacity(segments_ref.len());
             for (segment, lists) in segments_ref.iter().zip(by_shard_ref) {
                 let mut locals = Vec::with_capacity(lists[shard].len());
-                for &i in &lists[shard] {
+                for &(hash, i) in &lists[shard] {
                     let i = i as usize;
                     let (at, len) = segment.copies[i];
-                    let hash = segment.hashes[i];
                     let bytes = &segment.data[at as usize..(at + len) as usize];
                     // An entry is aligned as its offset in the input was,
                     // up to the input's alignment.
@@ -113,33 +105,41 @@ pub fn find<'link>(
             (distinct, numbered)
         })
         .collect();
-    // Number the entries in insertion order.
-    let mut order: Vec<(usize, u32, u32)> = shards
+    drop(by_shard);
+    // A bit for each first copy lets us number it by its rank in the
+    // original input. The sorted order is independent of the shard count.
+    let mut firsts = vec![0u64; total.div_ceil(64)];
+    for (distinct, _) in &shards {
+        for entry in distinct {
+            firsts[entry.first / 64] |= 1 << (entry.first % 64);
+        }
+    }
+    let mut count = 0usize;
+    let starts: Vec<_> = firsts
         .iter()
-        .enumerate()
-        .flat_map(|(shard, (distinct, _))| {
-            distinct.iter().enumerate().map(move |(local, d)| (d.first, shard as u32, local as u32))
+        .map(|word| {
+            let start = count;
+            count += word.count_ones() as usize;
+            start
         })
         .collect();
-    order.sort_unstable();
-    let mut renumber: Vec<Vec<u32>> = shards.iter().map(|(d, _)| vec![0; d.len()]).collect();
-    for (global, &(_, shard, local)) in order.iter().enumerate() {
-        renumber[shard as usize][local as usize] = global as u32;
-    }
-    let (renumber_ref, shards_ref) = (&renumber, &shards);
-    par.iter_mut(&mut segments).zip(by_shard).enumerate().for_each(|(index, (segment, lists))| {
-        let mut entries = vec![0u32; segment.copies.len()];
-        for (shard, list) in lists.iter().enumerate() {
-            let locals = &shards_ref[shard].1[index];
-            for (&i, &local) in list.iter().zip(locals) {
-                entries[i as usize] = renumber_ref[shard][local as usize];
-            }
+    let rank = |i: usize| {
+        let earlier = firsts[i / 64] & ((1u64 << (i % 64)) - 1);
+        (starts[i / 64] + earlier.count_ones() as usize) as u32
+    };
+    let renumber: Vec<Vec<u32>> = shards.iter().map(|(d, _)| d.iter().map(|row| rank(row.first)).collect()).collect();
+    let shift = shard_count.trailing_zeros();
+    par.iter_mut(&mut segments).enumerate().for_each(|(index, segment)| {
+        let tables: Vec<_> =
+            shards.iter().zip(&renumber).map(|((_, numbered), remap)| (&numbered[index], remap)).collect();
+        for entry in &mut segment.entries {
+            let code = *entry as usize;
+            let (locals, remap) = tables[code & (shard_count - 1)];
+            *entry = remap[locals[code >> shift] as usize];
         }
-        segment.entries = entries;
-        segment.hashes = Vec::new();
     });
     let mut slots: Vec<Option<Distinct<'link>>> = Vec::new();
-    slots.resize_with(order.len(), || None);
+    slots.resize_with(count, || None);
     for (shard, (distinct, _)) in shards.into_iter().enumerate() {
         for (local, d) in distinct.into_iter().enumerate() {
             slots[renumber[shard][local] as usize] = Some(d);
@@ -163,28 +163,66 @@ fn next_boundary(data: &[u8], at: usize, entsize: u64, strings: bool) -> usize {
     }
 }
 
-/// Find and hash a segment's copies; returns their indices by shard.
-fn hash_segment(segment: &mut Segment<'_>, entsize: u64, strings: bool) -> Vec<Vec<u32>> {
+/// Return each shard's (hash, copy index) pairs in input order.
+/// Repeated copies may share a pair and its temporary entry number.
+fn hash_segment(
+    segment: &mut Segment<'_>,
+    entsize: u64,
+    strings: bool,
+    align: u64,
+    shards: usize,
+) -> Vec<Vec<(u64, u32)>> {
     let data = segment.data;
     let width = if strings { 16 } else { entsize as usize };
     let guess = (segment.end - segment.start) / width;
-    let mut copies = Vec::with_capacity(guess);
-    let mut hashes = Vec::with_capacity(guess);
-    let mut by_shard: Vec<Vec<u32>> = (0..SHARDS).map(|_| Vec::with_capacity(guess / SHARDS)).collect();
+    let mut copies: Vec<(u32, u32)> = Vec::with_capacity(guess);
+    let mut entries = Vec::with_capacity(guess);
+    let mut by_shard: Vec<Vec<(u64, u32)>> = (0..shards).map(|_| Vec::with_capacity(guess / shards)).collect();
+    const SLOTS: usize = 1 << 16;
+    // A partially linked .debug_str may repeat the same strings millions
+    // of times. Check one recent copy before queueing work for a shard.
+    let mut recent =
+        if strings && segment.end - segment.start >= 256 << 10 { vec![u32::MAX; SLOTS] } else { Vec::new() };
     let mut at = segment.start;
     while at < segment.end {
         let len = if strings { string_end(data, at, entsize as usize) - at } else { entsize as usize };
         let mut hasher = rustc_hash::FxHasher::default();
         hasher.write(&data[at..at + len]);
-        // FxHash's high bits pick the shard; mix them with the low ones.
         let hash = hasher.finish().wrapping_mul(0x9E37_79B9_7F4A_7C15);
-        by_shard[(hash >> (64 - SHARD_BITS)) as usize].push(copies.len() as u32);
+        let id = copies.len() as u32;
+        let mut leader = id;
+        if !recent.is_empty() {
+            let slot = &mut recent[hash as usize & (SLOTS - 1)];
+            if *slot != u32::MAX {
+                let (old, size) = copies[*slot as usize];
+                // A more strongly aligned copy must reach the global
+                // table so it can raise the alignment of the first one.
+                if size as usize == len
+                    && (align == 1 || old.trailing_zeros() >= (at as u32).trailing_zeros())
+                    && data[old as usize..(old + size) as usize] == data[at..at + len]
+                {
+                    leader = *slot;
+                }
+            }
+            *slot = leader;
+        }
+        let code = if leader == id {
+            // Leave the high bits available for the hash table's tag.
+            let shard = (hash >> 32) as usize & (shards - 1);
+            // At most SEGMENT entries and 64 shards. Pack the shard
+            // and its local slot into a single temporary entry number.
+            let code = by_shard[shard].len() * shards + shard;
+            by_shard[shard].push((hash, id));
+            code as u32
+        } else {
+            entries[leader as usize]
+        };
+        entries.push(code);
         copies.push((at as u32, len as u32));
-        hashes.push(hash);
         at += len;
     }
     segment.copies = copies;
-    segment.hashes = hashes;
+    segment.entries = entries;
     by_shard
 }
 
@@ -195,4 +233,66 @@ fn string_end(data: &[u8], at: usize, unit: usize) -> usize {
         return memchr::memchr(0, &data[at..]).map_or(data.len(), |n| at + n + 1);
     }
     data[at..].chunks_exact(unit).position(|c| c.iter().all(|&b| b == 0)).map_or(data.len(), |n| at + (n + 1) * unit)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    // Compare every distinct entry and every reference to it with a
+    // serial insertion-order merge, including across segment boundaries.
+    fn check(inputs: &[&[u8]], width: usize, strings: bool) {
+        let mut ids = BTreeMap::new();
+        let mut entries: Vec<(&[u8], usize, usize)> = Vec::new();
+        let mut expected = Vec::new();
+        for (input, &data) in inputs.iter().enumerate() {
+            let mut start = 0usize;
+            for (index, unit) in data.chunks_exact(width).enumerate() {
+                if strings && unit.iter().any(|&b| b != 0) {
+                    continue;
+                }
+                let end = (index + 1) * width;
+                let bytes = &data[start..end];
+                let id = *ids.entry(bytes).or_insert_with(|| {
+                    entries.push((bytes, expected.len(), 1));
+                    entries.len() - 1
+                });
+                entries[id].2 = entries[id].2.max(1 << start.trailing_zeros().min(4));
+                expected.push((input, start, end - start, id));
+                start = end;
+            }
+        }
+        for workers in [1, 4] {
+            let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
+            let found =
+                bald_test_support_par::install(&pool, |par| super::find(par, inputs, width as u64, 16, strings));
+            assert_eq!(found.entries.len(), entries.len());
+            for (entry, &expected) in found.entries.iter().zip(&entries) {
+                assert_eq!((entry.bytes, entry.first, entry.align as usize), expected);
+            }
+            let mut seen = 0;
+            for segment in found.segments {
+                assert_eq!(segment.base, seen);
+                assert_eq!(segment.copies.len(), segment.entries.len());
+                for ((offset, len), id) in segment.copies.into_iter().zip(segment.entries) {
+                    assert_eq!((segment.input, offset as usize, len as usize, id as usize), expected[seen]);
+                    seen += 1;
+                }
+            }
+            assert_eq!(seen, expected.len());
+        }
+    }
+
+    #[test]
+    fn first_copy_and_strongest_alignment_are_independent_of_sharding() {
+        let mut strings = b"a\0abc\0\0".to_vec();
+        for i in 0..100_000 {
+            strings.extend_from_slice(format!("name-{:05}\0", i % 997).as_bytes());
+        }
+        check(&[&strings, b"", b"abc\0a\0\0"], 1, true);
+        let wide: Vec<_> = strings.iter().flat_map(|&b| [b, 0]).collect();
+        check(&[&wide, b"a\0\0\0"], 2, true);
+        let fixed: Vec<_> = (0..70_000u128).flat_map(|i| (i % 65_539).to_le_bytes()).collect();
+        check(&[&fixed, &fixed[..256]], 16, false);
+    }
 }
