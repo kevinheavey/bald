@@ -85,8 +85,9 @@ def resolveWith (r : Request) (loadMap : Job → List Program) : ResultOf Plan :
   | .ok j => return ⟨j,[]⟩
   | .error reason =>
     let ms ← r.members
-    Sequence.inspectAll (Packing.ScriptLayout.rules r.options) (r.regular ++ ms)
+    Sequence.inspectAll (Packing.ScriptLayout.rules r.options) r.regular
     let (i,parts,_) ← decodeWith r.regular ms r.options .reference
+    Sequence.inspectAll (Packing.ScriptLayout.rules r.options) (selectedMembers r.regular.length ms i)
     let xs := missing r i parts
     if xs.isEmpty then throw reason
     let trial ← prepare (supply r xs [])

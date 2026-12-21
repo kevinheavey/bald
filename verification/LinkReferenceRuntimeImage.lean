@@ -102,8 +102,9 @@ def input (r : Request) : ResultOf (Job × List ByteArray) := do
   let ms ← archiveGroup r.regular.length r.archives .runtime
   let files := r.regular ++ ms
   let rules := Packing.ScriptLayout.rules r.options
-  for b in files do inspect b rules
+  Sequence.inspectAll rules r.regular
   let j ← parseWith r.regular ms r.gc r.options .runtime
+  Sequence.inspectAll rules (selectedMembers r.regular.length ms j.source.input)
   checkTypes files j.source.input
   need (j.parts.any fun p => p.block.id == j.start.sectionId && partPermissions p == 5 &&
     j.start.value < p.size) "invalid executable entry"

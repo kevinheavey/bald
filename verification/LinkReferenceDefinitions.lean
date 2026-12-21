@@ -130,9 +130,40 @@ private theorem row_exact {file f i sym d}
       refine ⟨?_,.inr ⟨binding,allowed⟩,fun _ => ⟨ordinary.1.2,bound,.inr (.inl ⟨sec,member,fit⟩)⟩⟩
       simp [declaration,defines,demands,global,idx,nonabs,last.symm]
 
+/-- A catalogue contains the exact symbol names and binding strengths,
+even for TLS and IFUNC entries. Ordinary type bounds only apply to
+records usable by the static linker. -/
+private theorem indexed_row {file f i sym d}
+    (ok : indexDeclaration file f (i,sym) = .ok d) :
+    declaration file f (i,sym) = d ∧ (ordinaryKind sym → Bounds f sym) := by
+  dsimp only [indexDeclaration] at ok
+  split at ok
+  · obtain ⟨a,b⟩ := row_exact ok
+    exact ⟨a,fun _ => b⟩
+  rename_i other
+  refine ⟨?_,fun h => (other h).elim⟩
+  obtain ⟨_,_,more⟩ := bind_read ok
+  split at more
+  · rename_i undef
+    obtain ⟨_,test,eq⟩ := bind_read more
+    cases eq
+    have global := (Bool.and_eq_true ..).mp (checked test) |>.1
+    simp [declaration,defines,demands,beq_iff_eq.mp undef,global,shnAbs]
+  rename_i nonzero
+  split at more <;> try contradiction
+  rename_i sec found
+  obtain ⟨_,test,eq⟩ := bind_read more
+  cases eq
+  have allocated := ((Bool.and_eq_true ..).mp ((Bool.and_eq_true ..).mp (checked test)).1).1
+  have ne : sym.sect ≠ 0 := by simpa using nonzero
+  have nonfile : sym.kind ≠ 4 := by
+    intro h
+    simp [ordinaryKind,h] at other
+  simp [declaration,defines,demands,ne,found,allocated,nonfile]
+
 private theorem read_declarations {file f rows} {xs : List (Nat × Symbol)}
-    (ok : xs.mapM (readDeclaration file .reference f) = .ok rows) :
-    rows = xs.map (declaration file f) ∧ ∀ row ∈ xs, Bounds f row.2 := by
+    (ok : xs.mapM (indexDeclaration file f) = .ok rows) :
+    rows = xs.map (declaration file f) ∧ ∀ row ∈ xs, ordinaryKind row.2 → Bounds f row.2 := by
   induction xs generalizing rows with
   | nil => simp [pure,Except.pure] at ok; simp [ok]
   | cons x xs ih =>
@@ -142,7 +173,7 @@ private theorem read_declarations {file f rows} {xs : List (Nat × Symbol)}
     obtain ⟨ys,tail,h⟩ := bind_read rest
     change Except.ok (ε := String) (d :: ys) = _ at h
     cases h
-    obtain ⟨entry,valid⟩ := row_exact hd
+    obtain ⟨entry,valid⟩ := indexed_row hd
     obtain ⟨eq,checked⟩ := ih tail
     exact ⟨by simp [entry,eq],List.forall_mem_cons.mpr ⟨valid,checked⟩⟩
 
@@ -178,7 +209,7 @@ theorem firstNonlocal_input {b f} (read : readInfoAs 8 1 b = .ok f) :
   obtain ⟨_,_,_,_,_,_,_,info,_⟩ := sectionAt f.table st get
   simp [firstNonlocal,get,info]
 
-structure Declarations (file : Nat) (b : ByteArray) (f : FileInfo) (o : Object) : Prop where
+structure IndexedDeclarations (file : Nat) (b : ByteArray) (f : FileInfo) (o : Object) : Prop where
   definitions : o.defs = (declarationRows file f).filterMap Prod.fst
   references : o.refs = (declarationRows file f).filterMap Prod.snd
   fileSlot : o.fileSlot = some file
@@ -186,16 +217,16 @@ structure Declarations (file : Nat) (b : ByteArray) (f : FileInfo) (o : Object) 
   count : f.symbols.size ≤ 2^32
   zero : (f.table = 0 ∧ f.symbols.size = 0 ∧ f.sections.toList.all symbolIndependent) ∨
     ∃ sym, f.symbols[0]? = some sym ∧ nullEntry b f sym
-  bounds : ∀ (i : Nat) sym, f.symbols[i]? = some sym → Bounds f sym
+  ordinaryBounds : ∀ (i : Nat) sym, f.symbols[i]? = some sym → ordinaryKind sym → Bounds f sym
   partition : f.table ≠ 0 → Partitioned f
   properties : ∃ strings, f.sections[number b 62 2]? = some strings ∧
     LinkProperty.read b f strings = .ok o.properties
   groups : (groupHeaders b f true).mapM (readGroup file b f) = .ok o.groups
   ordinary : (groupHeaders b f false).mapM (readGroupAs 0 file b f) = .ok o.ordinaryGroups
 
-theorem declarations {file b f md} (ok : metadata file b .reference f = .ok md) :
-    Declarations file b f md.object := by
-  unfold metadata at ok
+theorem indexed_declarations {file b f md} (ok : catalogue file b .reference f = .ok md) :
+    IndexedDeclarations file b f md.object := by
+  unfold catalogue declarationTable at ok
   split at ok <;> try contradiction
   rename_i strings entry
   obtain ⟨_,_,more⟩ := bind_read ok
@@ -223,6 +254,25 @@ theorem declarations {file b f md} (ok : metadata file b .reference f = .ok md) 
     exact z
   intro i sym found
   exact valid (i,sym) (List.mk_mem_indexed_iff_getElem?.mpr (by simpa using found))
+
+/-- The full decoder excludes catalogue-only rows in any selected file. -/
+structure Declarations (file : Nat) (b : ByteArray) (f : FileInfo) (o : Object) : Prop
+    extends IndexedDeclarations file b f o where
+  bounds : ∀ (i : Nat) sym, f.symbols[i]? = some sym → Bounds f sym
+
+theorem declarations {file b f md} (ok : metadata file b .reference f = .ok md) :
+    Declarations file b f md.object := by
+  obtain ⟨m,read,more⟩ := bind_read ok
+  obtain ⟨_,test,more⟩ := bind_read more
+  obtain ⟨_,_,eq⟩ := bind_read more
+  cases eq
+  have rows := indexed_declarations read
+  refine ⟨rows,?_⟩
+  intro i sym found
+  have all : f.symbols.toList.all ordinaryKind := by
+    simpa [show (ReadMode.reference != .reference) = false by rfl] using checked test
+  exact rows.ordinaryBounds i sym found (List.all_eq_true.mp all sym
+    (List.mem_of_getElem? (i := i) (by simpa using found)))
 
 variable {file : Nat} {b : ByteArray} {f : FileInfo} {o : Object}
 

@@ -23,7 +23,7 @@ theorem Sources.position {reg arc opt i} (h : Sources reg arc opt i)
   rw [List.getElem?_append_right le] at atRow
   obtain ⟨bound,_⟩ := List.getElem?_eq_some_iff.mp atRow
   rw [len] at bound
-  obtain ⟨obj,_,yes,_,_,decl⟩ := rows _ _ (List.getElem?_eq_getElem bound)
+  obtain ⟨obj,_,yes,_,_,decl,_⟩ := rows _ _ (List.getElem?_eq_getElem bound)
   rw [atRow] at yes
   cases yes
   exact .inr ⟨le,decl.fileSlot⟩

@@ -14,13 +14,6 @@ section
 variable {reg files out : List ByteArray} {libs : List Archive} {opt : LinkOptions}
   {base : Nat} {o : Object} {b : ByteArray} {i : Input}
 
-theorem inspectAll_exact {rs : Packing.ScriptLayout.Rules} :
-    inspectAll rs files = .ok () ↔ ∀ f ∈ files, inspect f rs = .ok () := by
-  induction files with
-  | nil => simp [inspectAll,pure,Except.pure]
-  | cons f fs ih =>
-    cases h : inspect f rs <;> simp [inspectAll,h,Bind.bind,Except.bind,ih]
-
 def Backed (base : Nat) (files : List α) (o : Object) (b : α) :=
   ∃ n, o.fileSlot = some (base+n) ∧ files[n]? = some b
 
@@ -155,7 +148,7 @@ theorem materialized {os : List Object} (src : Sources reg files opt i)
 def Search (opt : LinkOptions) (reg : List ByteArray) (libs : List Archive) (out : List ByteArray) : Prop :=
   ∃ files i parts absolute picked added,
     archiveGroup reg.length libs = .ok files ∧
-    (∀ f ∈ files, inspect f (Packing.ScriptLayout.rules opt) = .ok ()) ∧
+    (∀ f ∈ selectedMembers reg.length files i, inspect f (Packing.ScriptLayout.rules opt) = .ok ()) ∧
     decodeWith reg files opt .reference = .ok (i,parts,absolute) ∧
     i.extraction (i.regular ++ picked) ∧ Copies reg.length files picked added ∧
     out = reg ++ added
@@ -164,8 +157,8 @@ theorem advance_exact : advance opt reg libs = .ok out ↔ Search opt reg libs o
   constructor
   · intro ok
     obtain ⟨files,read,more⟩ := bind_read ok
-    obtain ⟨_,inspected,more⟩ := bind_read more
-    obtain ⟨⟨i,parts,absolute⟩,decoded,next⟩ := bind_read more
+    obtain ⟨⟨i,parts,absolute⟩,decoded,more⟩ := bind_read more
+    obtain ⟨_,inspected,next⟩ := bind_read more
     obtain ⟨added,bytes,done⟩ := bind_read next
     simp only [pure,Except.pure,Except.ok.injEq] at done
     obtain ⟨picked,e,_⟩ := suffix ((select_exact i _).mp rfl)
@@ -173,12 +166,12 @@ theorem advance_exact : advance opt reg libs = .ok out ↔ Search opt reg libs o
       (select_exact _ _).mp e,copies_exact.mp ?_,done.symm⟩
     simpa [e] using bytes
   · rintro ⟨files,i,parts,absolute,picked,added,read,inspected,decoded,trace,bytes,rfl⟩
-    simp [advance,search,read,inspectAll_exact.mpr inspected,decoded,(select_exact _ _).mpr trace,
-      copies_exact.mpr bytes,Bind.bind,Except.bind,pure,Except.pure]
+    simp only [advance,search,read,decoded,inspectAll_exact.mpr inspected,(select_exact _ _).mpr trace,
+      List.drop_left,copies_exact.mpr bytes,Bind.bind,Except.bind,pure,Except.pure]
 
 theorem advance_success {parts absolute}
     (read : archiveGroup reg.length libs = .ok files)
-    (inspected : ∀ f ∈ files, inspect f (Packing.ScriptLayout.rules opt) = .ok ())
+    (inspected : ∀ f ∈ selectedMembers reg.length files i, inspect f (Packing.ScriptLayout.rules opt) = .ok ())
     (decoded : decodeWith reg files opt .reference = .ok (i,parts,absolute)) :
     ∃ out, advance opt reg libs = .ok out := by
   have trace := (select_exact i _).mp rfl

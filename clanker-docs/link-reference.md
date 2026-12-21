@@ -163,6 +163,40 @@ file slot uses the full reader. An unselected slot contributes no parts.
 [Origin](../verification/LinkReferenceOrigin.lean) follows each selected
 slot back to its input bytes.
 
+The [archive scan](../verification/LinkReferenceSequence.lean) uses
+declarations to decide which files participate in GOT, TLS and unwind detection.
+A dormant member containing TLS, a GNU IFUNC definition or an executable
+stack request cannot change the profile of the executable. Its symbols
+still have to match the archive index. A selected TLS file activates
+the existing runtime reader. A selected resolver or executable stack
+request still fails the static checks.
+
+[`indexed_selection`](../verification/LinkReferenceLoading.lean) relates
+the preliminary declaration list to the selected files.
+[`inspected_inputs`](../verification/LinkReferenceInput.lean) covers every
+regular object and selected member. [The tests](../verification/link_reference_catalogue.py)
+exercise mixed archives in both ordinary and thin form. A separate
+freestanding check linked `getpid` from the system glibc `libc.a` and used
+`--eh-frame-hdr` to audit the resulting frame records with and without
+symbols. That example supplies its own entry point and exit syscall.
+
+The [archive scan](../verification/LinkReferenceSequence.lean) uses
+declarations to decide which files participate in GOT, TLS and unwind detection.
+A dormant member containing TLS, a GNU IFUNC definition or an executable
+stack request cannot change the profile of the executable. Its symbols
+still have to match the archive index. A selected TLS file activates
+the existing runtime reader. A selected resolver or executable stack
+request still fails the static checks.
+
+[`indexed_selection`](../verification/LinkReferenceLoading.lean) relates
+the preliminary declaration list to the selected files.
+[`inspected_inputs`](../verification/LinkReferenceInput.lean) covers every
+regular object and selected member. [The tests](../verification/link_reference_catalogue.py)
+exercise mixed archives in both ordinary and thin form. A separate
+freestanding check linked `getpid` from the system glibc `libc.a` and used
+`--eh-frame-hdr` to audit the resulting frame records with and without
+symbols. That example supplies its own entry point and exit syscall.
+
 A freestanding Rust `.rlib` can contain ELF metadata objects alongside
 the compiled code. The metadata objects occupy physical slots even when
 they export no symbols. [The Rust cases](../verification/link_reference_rust_archive.py)
