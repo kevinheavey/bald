@@ -1,4 +1,5 @@
 import LinkReferenceArchOutput
+import LinkReferenceRiscVProgress
 import LinkReferenceRiscVProofs
 import LinkReferenceRiscVFieldProofs
 
@@ -6,23 +7,6 @@ import LinkReferenceRiscVFieldProofs
 register and signed displacement in the final image, after all edits. -/
 namespace LinkReference.RiscV
 open LinkObjects LinkPlan Arch Relr.Elf
-
-theorem settled {align j rs choices out} (ok : settle align j rs choices = .ok out) :
-    ∃ last edits placed,
-      padding j rs last = .ok edits ∧ resize edits j = .ok placed ∧
-      let moved := rs.map (moveFixup j edits)
-      materialize placed moved (fun r => encode align placed moved r) = .ok out := by
-  generalize h : saving choices = n
-  induction n using Nat.strongRecOn generalizing choices with
-  | ind n ih =>
-    rw [settle] at ok
-    obtain ⟨edits,aligns,next⟩ := bind_read ok
-    obtain ⟨placed,layout,done⟩ := bind_read next
-    dsimp only at done
-    split at done
-    · rename_i less
-      exact ih _ (h ▸ less) done rfl
-    exact ⟨_,_,_,aligns,layout,done⟩
 
 def CallResult (j : Job) (b : ByteArray) (r : Fixup) : Prop :=
   let delta := r.destination j - r.place j
@@ -74,17 +58,18 @@ theorem call_read {arch j b align r ws} (ok : (image arch j).encode = some b)
     word_read ok (live _ (by simp)) fitB]
   exact pair_read br
 
-theorem call_image {flags relax initial rs out b r}
-    (linked : (backend flags relax).relocate initial rs = .ok out)
-    (file : (image (backend flags relax) out).encode = some b)
+theorem call_image {flags relax gp initial rs out b r}
+    (linked : (backend flags relax gp).relocate initial rs = .ok out)
+    (file : (image (backend flags relax gp) out).encode = some b)
     (row : r ∈ rs) (kind : r.code = 18 ∨ r.code = 19) :
     ∃ last edits placed,
       padding initial rs last = .ok edits ∧ resize edits initial = .ok placed ∧
+      last.filterMap (widen initial placed edits) = last ∧
       layout out = layout placed ∧ CallResult out b (moveFixup initial edits r) := by
-  obtain ⟨last,edits,placed,pads,resized,done⟩ := settled linked
+  obtain ⟨last,edits,placed,pads,resized,stable,done⟩ := settled linked
   obtain ⟨input,placement,encoded⟩ := materialized done
   obtain ⟨ws,enc,live⟩ := encoded _ (List.mem_map_of_mem (f := moveFixup initial edits) row)
-  refine ⟨_,_,_,pads,resized,placement,?_⟩
+  refine ⟨_,_,_,pads,resized,stable,placement,?_⟩
   apply call_read (align := if flags % 2 == 1 then 2 else 4) file _ live
   have test : ((moveFixup initial edits r).code == 18 ||
       (moveFixup initial edits r).code == 19) = true := by

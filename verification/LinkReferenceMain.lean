@@ -1,6 +1,6 @@
 import LinkReferenceArchArchive
 import LinkReferenceArchAudit
-import LinkReferenceMerge
+import LinkReferenceEntityLink
 import LinkReferenceRuntimeImage
 import LinkReferenceStripped
 import LinkReferenceSequence
@@ -11,7 +11,7 @@ open LinkReference LinkObjects
 
 private def usage :=
   "usage: link-reference (-o|--check|--audit|--audit-stripped) FILE [-e NAME] [-u NAME] " ++
-  "[-T SCRIPT] [--relax|--no-relax] [--runtime] [--eh-frame-hdr] [--gc-sections] " ++
+  "[-T SCRIPT] [--relax|--no-relax] [--relax-gp|--no-relax-gp] [--runtime] [--eh-frame-hdr] [--gc-sections] " ++
   "[--merge-constants|--no-merge-constants] [--defsym=NAME=VALUE] " ++
   "[--whole-archive|--no-whole-archive] " ++
   "[--fortran-common|--no-fortran-common|--archive-mode=gnu] (OBJ | ARCHIVE | --start-group ARCHIVE... --end-group)..."
@@ -49,6 +49,7 @@ private structure Arguments where
   runtime : Bool := false
   mergeConstants : Bool := false
   relax : Option Bool := none
+  gp : Option Bool := none
   scriptPath : Option String := none
   whole : Bool := false
   files : List Argument := []
@@ -86,6 +87,8 @@ private def parse (a : Arguments) : List String → ResultOf Arguments
     | "--no-fortran-common" => parse { a with options.archiveMode := .lazy } rest
     | "--archive-mode=gnu" => parse { a with options.archiveMode := .gnu } rest
     | "--runtime" | "--eh-frame-hdr" => parse { a with runtime := true } rest
+    | "--relax-gp" => parse { a with gp := some true } rest
+    | "--no-relax-gp" => parse { a with gp := some false } rest
     | "--relax" => parse { a with relax := some true } rest
     | "--no-relax" => parse { a with relax := some false } rest
     | "--merge-constants" => parse { a with mergeConstants := true } rest
@@ -180,7 +183,7 @@ private def readRequest (args : List String) : IO ((Request × Mode) ⊕ Arch.In
   if let some first := Arch.firstObject stages then
     let arch := if first.size < 20 then none else
       match Relr.Elf.number first 18 2 with
-      | 183 => some AArch64.backend
+      | 183 => some (if a.relax.getD true then AArch64.Relax.backend else AArch64.backend)
       | 243 => some RiscV.decoder
       | _ => none
     if let some arch := arch then
@@ -188,11 +191,11 @@ private def readRequest (args : List String) : IO ((Request × Mode) ⊕ Arch.In
       if a.mergeConstants then throw (IO.userError "--merge-constants requires x86-64")
       let objects ← IO.ofExcept (Arch.lower arch opt [] stages)
       let arch ← if arch.machine == 243 then
-        IO.ofExcept (RiscV.choose objects (a.relax.getD true))
-      else if a.relax.isSome then throw (IO.userError "relaxation options require RISC-V")
+        IO.ofExcept (RiscV.choose objects (a.relax.getD true) (a.gp.getD false))
+      else if a.gp.isSome then throw (IO.userError "gp relaxation requires RISC-V")
       else pure arch
       return .inr (← IO.ofExcept (Arch.prepare arch objects a.gc opt))
-  if a.relax.isSome then throw (IO.userError "relaxation options require RISC-V")
+  if a.relax.isSome || a.gp.isSome then throw (IO.userError "relaxation options require AArch64 or RISC-V")
   let runtime := a.runtime || inputs.any needsRuntime
   let profile := if runtime then ReadMode.runtime else .reference
   let r ← IO.ofExcept (Sequence.lower opt a.gc [] stages profile)
@@ -209,18 +212,16 @@ def main (args : List String) : IO Unit := do
   | "-o" =>
     let b ← match request with
       | .inl (r,.runtime) => IO.ofExcept (Runtime.link r)
-      | .inl (r,.merge) => IO.ofExcept (Merge.link r)
-      | .inl (r,.ordinary) => IO.ofExcept (Boundaries.link r)
-      | .inr x => do
-        let some b := (← IO.ofExcept x.image).encode | throw (IO.userError "unrepresentable layout or relocation")
-        pure b
+      | .inl (r,.merge) => IO.ofExcept (Entities.link r)
+      | .inl (r,.ordinary) => IO.ofExcept (SectionBounds.link r false)
+      | .inr x => IO.ofExcept x.link
     IO.FS.withFile name .writeNew fun f => f.write b
     IO.setAccessRights name {user := {read := true, write := true, execution := true}}
   | "--check" =>
     let verify ← match request with
       | .inl (r,.runtime) => pure (Runtime.check r)
-      | .inl (r,.merge) => pure (Merge.check r)
-      | .inl (r,.ordinary) => pure (Boundaries.check r)
+      | .inl (r,.merge) => pure (Entities.check r)
+      | .inl (r,.ordinary) => pure (SectionBounds.check r false)
       | .inr x => do pure (← IO.ofExcept x.image).check
     unless verify (← IO.FS.readBinFile name) do
       throw (IO.userError "image does not satisfy the reference layout")
@@ -229,7 +230,7 @@ def main (args : List String) : IO Unit := do
     match request with
     | .inl (r,profile) =>
       if let .runtime := profile then throw (IO.userError "runtime images require --check")
-      let _ ← IO.ofExcept (Sharing.audit r (← IO.FS.readBinFile name) stripped)
+      let _ ← IO.ofExcept (Entities.audit r (← IO.FS.readBinFile name) stripped)
       pure ()
     | .inr p =>
       let _ ← IO.ofExcept (Arch.audit p (← IO.FS.readBinFile name) stripped)

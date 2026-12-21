@@ -70,8 +70,8 @@ instance (j : Job) (l : Layout) (b : ByteArray) (machine : Nat) : Decidable (Map
   unfold Mapping
   infer_instance
 
-def Implements (j : Job) (l : Layout) (b : ByteArray) :=
-  Mapping j l b ∧ ValidAt j.source l b
+def Implements (j : Job) (l : Layout) (b : ByteArray) (machine : Nat := 62) :=
+  Mapping j l b machine ∧ ValidAt j.source l b
 
 /-- Given a placement witness, this decision procedure is exact. An
 untrusted external witness can be validated just like a recovered one. -/
@@ -119,7 +119,8 @@ private theorem order (j : Job) : (programs j).Pairwise NextLoad := by
 
 variable {j : Job} {b : ByteArray}
 
-theorem implements (ok : Executable j b) (scope : Supported j) : Implements j (layout j) b := by
+theorem implements {machine flags : Nat} (ok : Executable j b machine flags) (scope : Supported j) :
+    Implements j (layout j) b machine := by
   have len : fileEnd j ≤ b.size := by rw [ok.1.1]; exact fits j
   have first : beginAt j ≤ b.size := Nat.le_trans (Packing.monotone ..).2 len
   have body : 64 + 56*((batches j).length+2) ≤ b.size := Nat.le_trans (up_spec _).1 first
@@ -133,7 +134,7 @@ theorem implements (ok : Executable j b) (scope : Supported j) : Implements j (l
   unfold Mapping Header
   rw [programTable ok,ident,start,n,count]
   refine ⟨⟨by decide,headRead (c := ⟨16,2,2⟩) ok (by simp [elfHeader]),
-    headRead (c := ⟨18,2,62⟩) ok (by simp [elfHeader]),
+    headRead (c := ⟨18,2,machine⟩) ok (by simp [elfHeader]),
     headRead (c := ⟨20,4,1⟩) ok (by simp [elfHeader]),entry ok,
     headRead (c := ⟨52,2,64⟩) ok (by simp [elfHeader]),
     headRead (c := ⟨54,2,56⟩) ok (by simp [elfHeader]),Nat.le_refl _,body,by omega,scope.2.1.1,
@@ -176,7 +177,7 @@ theorem linked {r : Request} (ok : link r = .ok b) :
   obtain ⟨job,h,cert⟩ := link_correct ok
   exact ⟨job,h,implements cert (supported h)⟩
 
-theorem executable_entry {l : Layout} (ok : Implements j l b) (scope : Supported j) :
+theorem executable_entry {l : Layout} {machine : Nat} (ok : Implements j l b machine) (scope : Supported j) :
     ∃ h ∈ loads b, h.segment.kind = 1 ∧ h.flags = 5 ∧
       h.segment.vaddr ≤ number b 24 8 ∧ number b 24 8 < h.segment.vaddr + h.segment.filesz := by
   obtain ⟨p,m,id,exec,file,inside⟩ := scope.2.2.1

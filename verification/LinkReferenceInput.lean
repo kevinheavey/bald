@@ -14,10 +14,18 @@ structure Request where
   gc : Bool := false
   options : LinkOptions := {}
 
-private def ordinary (rs : Packing.ScriptLayout.Rules) (n : List Nat) (flags kind : Nat) (riscv : Bool) : Bool :=
+/-- Only ASCII C identifiers admit automatic section bounds. -/
+def identifier : List Nat → Bool
+  | [] => false
+  | c :: cs =>
+    let alpha := fun n : Nat => n == 95 || (65 ≤ n && n ≤ 90) || (97 ≤ n && n ≤ 122)
+    alpha c && cs.all fun n => alpha n || (48 ≤ n && n ≤ 57)
+
+private def ordinary (rs : Packing.ScriptLayout.Rules) (n : List Nat) (flags kind : Nat) (machine : Nat) : Bool :=
+  let riscv := machine == 243
   let name := String.ofList (n.map Char.ofNat)
   let family := fun (base : String) => name == base || name.startsWith (base ++ ".")
-  let custom := !n.isEmpty && Packing.ScriptLayout.named rs name
+  let custom := (machine == 62 && identifier n) || (!n.isEmpty && Packing.ScriptLayout.named rs name)
   match flags &&& 0x407, kind with
   | 0x403, 1 => family ".tdata"
   | 0x403, 8 => family ".tbss"
@@ -55,7 +63,7 @@ def inspectSections (b : ByteArray) (f : FileInfo) (rs : Packing.ScriptLayout.Ru
         members := id :: members
     if s.flags &&& 2 != 0 && s.size > 0 then
       let a := number b (atHeader+48) 8
-      need (ordinary rs name s.flags s.kind (number b 18 2 == 243) ||
+      need (ordinary rs name s.flags s.kind (number b 18 2) ||
         (exceptions && s.flags == 2 && s.kind == 1 && isExceptionTable name))
         "expected ordinary code, data, .eh_frame, TLS or a compatible script-selected input"
       need (a == 0 || maxAlignment % a == 0) "invalid section alignment"

@@ -3,8 +3,45 @@
 from pathlib import Path
 import shutil
 
-from link_arch_tools import assemble, compare, damage, reference, reject
+from link_arch_audit import stripped
+from link_arch_tools import assemble, compare, damage, execute, reference, reject
 from link_reference_tools import require, run
+
+
+def scripted_archive(args, qemu, target, machine, start, custom):
+    script = Path("code.ld")
+    source = """SECTIONS {
+      . = 0x440000;
+      .code : { *(.text) . = ALIGN(64); *(.routine.*) }
+    }"""
+    script.write_text(source)
+    inputs = ["--gc-sections", "-T", script, start, custom]
+    name = target + "-scripted"
+    _, sym = reference(args.ref, name, machine, inputs)
+    require(sym["relay"] == 0x440040, "custom archive input lost its position")
+    images = [name]
+    for tool, suffix in [(args.bald, ".bald"), (args.lld, ".lld")]:
+        if tool:
+            run(tool, "-static", "-o", name + suffix, *inputs)
+            images.append(name + suffix)
+
+    checks = []
+    for image in images:
+        if qemu:
+            execute(qemu, image, 42)
+        bare = Path(image + ".stripped")
+        bare.write_bytes(stripped(Path(image).read_bytes()))
+        checks.extend([("--audit", image), ("--audit-stripped", bare)])
+    for flag, image in checks:
+        run(args.ref, flag, image, *inputs)
+
+    # Keep every image intact. The first change moves only the archive
+    # member, so validating the entry point alone would miss it.
+    for changed in [source.replace("ALIGN(64)", "ALIGN(128)"),
+                    source.replace("0x440000", "0x450000")]:
+        script.write_text(changed)
+        for flag, image in checks:
+            run(args.ref, flag, image, *inputs, failure="load map")
 
 
 def archives(args):
@@ -46,15 +83,7 @@ def archives(args):
         routine = obj("custom", '.section .routine.fast,"ax"\n.globl relay\nrelay: ' + answer + "\nret")
         custom = target + "-custom.a"
         run("ar", "rcs", custom, routine)
-        Path("code.ld").write_text("""SECTIONS {
-          . = 0x440000;
-          .code : { *(.text) . = ALIGN(64); *(.routine.*) }
-        }""")
-        args_ld = ["--gc-sections", "-T", "code.ld", start, custom]
-        path = target + "-scripted"
-        _, sym = reference(args.ref, path, machine, args_ld)
-        require(sym["relay"] == 0x440040, "custom archive input lost its position")
-        compare(args, qemu, path, args_ld, 42)
+        scripted_archive(args, qemu, target, machine, start, custom)
 
         reject(args.ref, "unresolved", "--archive-mode=gnu", start, left, right)
         reference(args.ref, target + "-gnu", machine,

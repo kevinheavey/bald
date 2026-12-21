@@ -1,5 +1,5 @@
 import LinkReferenceArchDecode
-import LinkReferenceAArch64
+import LinkReferenceAArch64Relax
 import LinkReferenceRiscV
 import LinkReferenceStripped
 
@@ -23,8 +23,14 @@ def View.pc (v : View) (r : Fixup) : Option Nat := do
 
 /-- Recognize an IP0 absolute or PC-relative branch island. Permission
 and target checks are separate from this address hint. -/
-def View.veneer (v : View) (pc : Nat) : Option (Nat × Nat) := do
+def View.veneer (v : View) (pc : Nat) (short : Bool := false) : Option (Nat × Nat) := do
   let a ← v.read pc 4
+  -- A one-instruction B island is indistinguishable from a function
+  -- that tail-calls another. Only try it during final validation.
+  if short && a / 2^26 == 5 then
+    let addr := ↑pc + AArch64.branchDelta a
+    guard (decide (0 ≤ addr ∧ addr < 2^64))
+    return (addr.toNat,4)
   let b ← v.read (pc+4) 4
   if a == 0x58000050 && b == 0xd61f0200 then return (← v.read (pc+8) 8,16)
   guard (a &&& 0x9f00001f == 0x90000010 && b &&& 0xffc003ff == 0x91000210)
@@ -52,6 +58,8 @@ def arm (v : View) (rs : List Fixup) (r : Fixup) (pc : Nat) : Option Int := do
   | 273 | 280 | 309 => return ↑pc + AArch64.scaledDelta w 19
   | 274 => return ↑pc + AArch64.pageDelta w
   | 275 | 276 | 311 =>
+    if r.code == 275 && w == 0xd503201f then
+      return ↑(pc+4) + AArch64.pageDelta (← v.read (pc+4) 4)
     let lo ← rs.find? (armLow r)
     let next ← v.pc lo
     let inst ← v.read next 4
@@ -68,6 +76,14 @@ private def rvLow (j : Job) (r low : Fixup) : Bool :=
 
 def rv (v : View) (j : Job) (rs : List Fixup) (r : Fixup) (pc : Nat) : Option Int := do
   guard ([1,2,16,17,18,19,20,23,26,44,45,57].contains r.code)
+  if r.width == 0 then
+    let low ← v.read pc 4
+    let source := low/32768%32
+    let base ← if source == 0 then pure 0 else do
+      guard (source == 3)
+      RiscV.gpAddress j (v.known.map fun (id,a) => ⟨id,a,0⟩)
+    let i := if low%128 == 0x23 then (low/2^25*32+low/128%32)*2^20 else low
+    return ↑base + RiscV.pairDelta 0 i
   let w ← v.read pc r.width
   match r.code with
   | 1 | 2 => return w
@@ -132,22 +148,34 @@ def observedEdits (v : View) (p : InputPlan) : List RiscV.Edit := Id.run do
     let some base := v.known.lookup r.owner | continue
     let offset := RiscV.shift seen r.owner r.offset
     if r.code == 43 then
-      seen := ⟨r,RiscV.needed offset (RiscV.boundary r.width)⟩ :: seen
+      seen := {site := r, kept := RiscV.needed offset (RiscV.boundary r.width)} :: seen
       continue
-    let some e := RiscV.candidate p.job p.rows r | continue
+    let some e := RiscV.candidate p.job p.rows p.arch.mayUseGP r | continue
     let some w := v.read (base+offset) 2 | continue
     let op := if r.code == 26 then 0x6001 else 0xa001
-    let size := if e.kept == 2 && w &&& 0xe003 == op then 2
+    let narrow := e.kept == 2 || RiscV.compressible r
+    let size := if narrow && w &&& 0xe003 == op then 2
+      else if e.kept == 0 && [3,0x13,0x1b,0x23].contains (w%128) then 0
       else if r.width == 8 && w%128 == 0x6f then 4 else r.width
     if size < r.width then
-      seen := ⟨r,size⟩ :: seen
-      choices := RiscV.Edit.mk r size :: choices
+      seen := {e with kept := size} :: seen
+      choices := {e with kept := size} :: choices
   return choices
+
+/-- Use the form of the second instruction to propose switching away
+from the GOT. The decoder of the first instruction distinguishes ADRP
+from NOP. Both instructions and the target are checked at final placement. -/
+def directPair (v : View) (hi : Fixup) : Bool := Id.run do
+  let some pc := v.pc hi | return false
+  let some lo := v.read (pc+4) 4 | return false
+  return lo &&& 0xffc00000 == 0x91000000 || lo &&& 0x9f000000 == 0x10000000
 
 def shape (v : View) (p : InputPlan) : ResultOf InputPlan := do
   if p.arch.machine == 183 then
     AArch64.checkBranches p.job p.rows
-    return order v p
+    if !p.arch.mayRelax then return order v p
+    let (j,rows) ← AArch64.Relax.direct p.job p.rows (directPair v)
+    return order v ⟨p.arch,j,rows⟩
   need (p.arch.machine == 243) "unsupported audit machine"
   let edits ← RiscV.padding p.job p.rows (observedEdits v p)
   let placed ← RiscV.resize edits p.job

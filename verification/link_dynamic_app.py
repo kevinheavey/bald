@@ -94,6 +94,30 @@ def client(ref, bald, name, runtime=None):
         exercise("other", cleanup)
 
 
+def interposition(ref):
+    # An unrelated definition leaves the answer unchanged. Replacing the
+    # direct import returns 33. Replacing step gives current(x) = 2*33.
+    for symbol, version, answer in [("unrelated", "APP_2", 42), ("op", "APP_2", 33),
+                                     ("step", "STEP_1", 66)]:
+        preload = Path(symbol + ".so").resolve()
+        run("gcc", "-O2", "-fPIC", "-x", "c", "-c", "-o", "extra.o", "-",
+            source=f"int {symbol}(int x) {{ return 33; }}")
+        run(ref, "-o", preload, "-shared", "-soname", preload.name, "--version", version, "extra.o")
+        for name in ["c", "cxx", "rust"]:
+            args, output = ([], f"answer={answer}\n") if name == "c" else (["throw"], "")
+            for mode in ["lazy", "now"]:
+                path = Path(f"{name}-{mode}").resolve()
+                env = {"LD_PRELOAD": str(preload), "LD_DEBUG": "bindings"}
+                result = subprocess.run([path, *args], cwd="lib", env=env, capture_output=True,
+                                        text=True, timeout=10)
+                require((result.returncode, result.stdout) == (answer, output),
+                        (path, symbol, result.returncode, result.stdout))
+                rows = [line for line in result.stderr.splitlines()
+                        if "binding file" in line and f"[{version}]" in line]
+                target = LIBRARY if symbol == "unrelated" else str(preload)
+                require(len(rows) == 1 and target in rows[0], (path, symbol, rows))
+
+
 def invalid(ref):
     args = ["-rpath", "$ORIGIN/lib", *ARGS, "c.o"]
     run(ref, "-o", "bad", *args, LIBRARY, failure="dependency")
@@ -137,8 +161,9 @@ def main():
             "-Crelocation-model=pie", "-Cforce-unwind-tables=n", "--emit=obj", "--crate-name",
             "test_app", "-", "-o", "rust.o", source=rust)
         client(ref, bald, "rust", runtime)
+        interposition(ref)
         invalid(ref)
-    print("Lean glibc PIEs called versioned application DSOs from C and during C++ and Rust cleanup")
+    print("Lean glibc PIEs passed versioned calls, interposition and C++ and Rust cleanup checks")
 
 
 if __name__ == "__main__":

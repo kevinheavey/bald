@@ -156,6 +156,16 @@ theorem scripted {r : Request} {j : Job} {src : String}
   obtain ⟨_,_,cs,parsed,_,_,run⟩ := pass
   exact ⟨cs,parsed,planned (solved run)⟩
 
+/-- Sharing the archive and COMDAT selection preserves the exact root
+list in input order, including repeated matches in different objects. -/
+theorem keep_roots {opt : LinkOptions} {src cs} (source : opt.script = some src)
+    (read : Script.script src = some cs) (s : LinkPlan.Source) (ps : List Part) :
+    opt.scriptRoots s ps =
+      (ps.filter fun p => LinkPlan.belongs s p.block && Script.kept cs p.scriptInput).map
+        (fun p => p.block.id) := by
+  rw [LinkOptions.scriptRoots,source,Option.bind_some,read]
+  simp only [LinkPlan.selectBy_eq,List.filter_filter,Function.comp_def,Bool.and_comm]
+
 /-- A selected input matched by KEEP is a GC root and actually survives
 in the plan, even when it has no incoming address-bearing references. -/
 theorem keep_root {reg arc gc opt j ps p src cs}
@@ -167,7 +177,7 @@ theorem keep_root {reg arc gc opt j ps p src cs}
     p.block.id ∈ j.source.roots ∧ p ∈ j.parts := by
   obtain ⟨roots,active⟩ := (parsed_plan parsed).roots decoded
   have root : p.block.id ∈ j.source.roots := by
-    rw [roots,LinkOptions.scriptRoots,source,Option.bind_some,read]
+    rw [roots,keep_roots source read]
     apply List.mem_append_right
     apply List.mem_append_right
     exact List.mem_map_of_mem (List.mem_filter.mpr ⟨m,by simp [chosen,keep]⟩)

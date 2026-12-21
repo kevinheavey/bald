@@ -128,12 +128,74 @@ theorem exceptionTable (c : Certificate x b) {e : Exceptions.Expected}
     Relr.Store.read (bytes b) r.lsda r.payload.length = r.payload ∧
     Relr.Store.read (bytes b) (r.row.fde+21) r.instructions.length = r.instructions := by
   obtain ⟨nonempty,_,_,_,rows⟩ := c.exceptions e (by simp [has])
-  obtain ⟨inFile,fit,field,data,code⟩ := rows r member
+  obtain ⟨inFile,fit,field,data,code,_⟩ := rows r member
   obtain ⟨t,read,ok,_⟩ := FrameIndex.lookup c.frames nonempty
   rw [field]
   refine ⟨⟨t,read,(ok.index_exact _ _).mpr ⟨?_,?_⟩⟩,displacement fit bias,data,code⟩
   · simpa [Exceptions.physical,read,Except.toOption] using inFile
   · simp only [Contains] at inside ⊢
     omega
+
+/-- A positive type filter counts backwards in four-byte units from
+the LSDA end. Follow the physical signed displacement to the RTTI
+slot. Under any valid relocation schedule this slot receives the
+selected object address from the supplied symbol scope. -/
+theorem catchType (c : Certificate x b) {e : Exceptions.Expected}
+    (has : x.exceptions = some e) {r : Exceptions.Placed} (member : r ∈ e.records)
+    {t : Exceptions.TypeEntry} (typed : t ∈ r.types) (bias : Nat) :
+    let p := r.typeField t
+    0 < t.index ∧ r.lsda ≤ p ∧ p+4*t.index = r.lsda+r.payload.length ∧
+    number b p 4 ≠ 0 ∧ rip (bias+p) (number b p 4) = bias+t.slot ∧
+    Cxx.stdlib ∈ c.obj.dir.needed ∧
+    ∃ (i : Nat) (s : Relr.Dynamic.Symbol), c.obj.raw[i]? = some ⟨t.name,0x11,0,0,0⟩ ∧
+      c.obj.vers.entries[i]? = some (some ⟨Cxx.typeVersion,false,some Cxx.stdlib⟩) ∧
+      c.obj.symbols[i]? = some s ∧ Relr.Dynamic.Request.mk t.slot (.absolute s 0) ∈ c.obj.rs ∧
+      ∀ scope, applies scope c.obj.mem c.obj.rs →
+        ∀ schedule, List.Perm schedule (c.obj.rs.map Relr.Dynamic.Request.lower) →
+          ∃ v, ResolvedWith false scope s v ∧
+            peek 8 (relocate scope c.obj.mem c.obj.rs bias schedule) t.slot = v % 2^64 := by
+  obtain ⟨_,_,_,_,rows⟩ := c.exceptions e (by simp [has])
+  obtain ⟨_,_,_,_,_,types⟩ := rows r member
+  obtain ⟨pos,fit,reach,field,nz,lib,i,_,raw,ver,s,ref,req⟩ := types t typed
+  refine ⟨pos,?_,?_,nz,?_,lib,i,s,raw,ver,by simpa using ref,req,?_⟩
+  · exact Nat.le_add_right _ _
+  · unfold Exceptions.Placed.typeField
+    omega
+  · rw [field]
+    exact displacement reach bias
+  · intro scope ok schedule pm
+    exact ((apply_sound ok bias pm).1 _ req).2
+
+/-- Follow GNU's one-based call-site action offset. Each nonterminal
+pair advances to the next positive filter by the single-byte SLEB -3,
+relative to the displacement byte. The last filter ends the search.
+The entire chain is disjoint from the type array. -/
+theorem filters {start last action n : Nat}
+    (ok : Exceptions.chain b start last action = .ok n) :
+    let pc := fun i => start+2*(n-1-i)
+    0 < n ∧ start+action-1 = pc 0 ∧ start+2*n ≤ last-4*n ∧
+    ∀ i, i < n → bytes b (pc i) = i+1 ∧
+      if i+1 < n then bytes b (pc i+1) = 0x7d ∧ pc i+1 = pc (i+1)+3
+      else bytes b (pc i+1) = 0 := by
+  unfold Exceptions.chain at ok
+  obtain ⟨_,size,ok⟩ := LinkObjects.bind_read ok
+  obtain ⟨_,chain,ok⟩ := LinkObjects.bind_read ok
+  obtain ⟨_,_,ok⟩ := LinkObjects.bind_read ok
+  have span := LinkObjects.checked size
+  have rows := LinkObjects.checked chain
+  simp only [Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq,List.all_eq_true,
+    List.mem_range] at span rows
+  have eq : (action+1)/2 = n := by cases ok; rfl
+  rw [eq] at span rows
+  dsimp only
+  refine ⟨span.1.1.1.1,by omega,by omega,?_⟩
+  intro i hi
+  obtain ⟨index,step⟩ := rows (n-1-i) (by omega)
+  rw [index,step]
+  refine ⟨by omega,?_⟩
+  by_cases more : i+1 < n
+  · rw [ite_eq_left more,ite_eq_right (by omega)]
+    exact ⟨rfl,by omega⟩
+  · rw [ite_eq_right more,ite_eq_left (by omega)]
 
 end LinkReference.Dynamic.Libc

@@ -1,4 +1,5 @@
 import LinkReferenceDynamicData
+import LinkReferenceDynamicCompareGot
 import LinkReferenceDynamicTls
 import LinkReferenceDynamicTlsConsumer
 import LinkReferenceDynamicTlsLocal
@@ -7,9 +8,9 @@ import LinkReferenceDynamicLibc
 /-! Only the command front end accesses files. -/
 open LinkReference.Dynamic
 
-private def usage := "usage: link-dynamic (-o|--check|--compare-plt|--compare-data) FILE " ++
+private def usage := "usage: link-dynamic (-o|--check|--compare-plt|--compare-got|--compare-data) FILE " ++
   "[-z lazy|-z now] [-rpath DIRS] (-shared -soname NAME [--version NAME] | " ++
-  "-pie --dynamic-linker PATH [--glibc [--rust-std LIBSTD]]) OBJECT [LIBRARY ...] [--runtime LIBRARY ...]"
+  "-pie --dynamic-linker PATH [--glibc [--rust-std LIBSTD]]) OBJECT [OBJECT | LIBRARY ...] [--runtime LIBRARY ...]"
 
 private def publish (path : String) (b : ByteArray) (exe : Bool) : IO Unit := do
   IO.FS.withFile path .writeNew fun f => f.write b
@@ -45,10 +46,12 @@ def main (args : List String) : IO Unit := do
     | [ds] => pure (ds,[])
     | [ds,r::rs] => pure (ds,r::rs)
     | _ => throw (IO.userError usage)
-  let others ← direct.mapM fun (path : String) => IO.FS.readBinFile path
+  let inputs ← direct.mapM fun (path : String) => IO.FS.readBinFile path
+  let (more,others) := inputs.partition (fun b => Relr.Elf.number b 16 2 == 1)
   let extra ← runtime.mapM fun (path : String) => IO.FS.readBinFile path
   let obj ← IO.FS.readBinFile input
   if libc then
+    unless more.isEmpty do throw (IO.userError "expected a single glibc input")
     let some loader := interp | throw (IO.userError usage)
     let x ← IO.ofExcept (Libc.prepare loader obj now rust runpath others extra)
     match mode with
@@ -59,7 +62,7 @@ def main (args : List String) : IO Unit := do
     | _ => throw (IO.userError usage)
   let f ← IO.ofExcept (Relr.Elf.Objects.readInfoAs 8 1 obj)
   if TlsUse.isConsumer f then
-    if interp.isSome || version.isSome || !extra.isEmpty then
+    if !more.isEmpty || interp.isSome || version.isSome || !extra.isEmpty then
       throw (IO.userError "expected an unversioned shared TLS consumer with direct dependencies")
     let x ← IO.ofExcept (TlsUse.prepare (ascii name) obj f others now runpath)
     match mode with
@@ -69,7 +72,7 @@ def main (args : List String) : IO Unit := do
       return ()
     | _ => throw (IO.userError usage)
   if TlsLocal.selected f then
-    if interp.isSome || version.isSome || !others.isEmpty || !extra.isEmpty then
+    if !more.isEmpty || interp.isSome || version.isSome || !others.isEmpty || !extra.isEmpty then
       throw (IO.userError "expected a local-dynamic library without explicit dependencies")
     let x ← IO.ofExcept (TlsLocal.prepare (ascii name) obj f now runpath)
     match mode with
@@ -80,16 +83,19 @@ def main (args : List String) : IO Unit := do
     | _ => throw (IO.userError usage)
   let tls := Tls.isProvider f
   let j ← IO.ofExcept (if tls then do
-      Relr.Elf.need (interp.isNone && version.isNone && runpath.isNone && others.isEmpty &&
+      Relr.Elf.need (more.isEmpty && interp.isNone && version.isNone && runpath.isNone && others.isEmpty &&
         extra.isEmpty) "expected unversioned leaf TLS module"
       Tls.prepare (ascii name) obj f now
-    else prepare (ascii name) version interp obj others extra now runpath)
+    else prepareMany (ascii name) version interp (obj::more) others extra now runpath)
   match mode with
   | "-o" =>
     let b ← IO.ofExcept (if tls then Tls.link j else link j)
     publish path b interp.isSome
   | "--compare-plt" =>
     let _ ← IO.ofExcept (Compare.compareWith j (← IO.FS.readBinFile path) Compare.observe)
+    pure ()
+  | "--compare-got" =>
+    let _ ← IO.ofExcept (Compare.compareWith j (← IO.FS.readBinFile path) Compare.observeGot)
     pure ()
   | "--compare-data" =>
     let _ ← IO.ofExcept (Compare.compareWith j (← IO.FS.readBinFile path) Compare.observeData)

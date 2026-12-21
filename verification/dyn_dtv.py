@@ -20,17 +20,22 @@ ROUNDS = 3
 PAD = 8192
 
 
-def build(linker, work):
+def build(linker, work, reference=False):
     def link(source, name, deps=()):
         obj = work / (name + ".o")
         subprocess.run(["as", "--64", "-o", obj], input=source, check=True, text=True)
-        subprocess.run([linker, "-shared", "-z", "now", "--hash-style=both", "-soname", name,
-                        "-o", work / name, obj, *deps], check=True)
+        options = [] if reference else ["--hash-style=both"]
+        args = ["-z", "now", *options, "-shared", "-soname", name, obj, *deps]
+        subprocess.run([linker, "-o", work / name, *args], check=True)
+        if reference:
+            subprocess.run([linker, "--check", work / name, *args], check=True)
 
     # Avoid DF_STATIC_TLS. Exhaust glibc's optional static TLS surplus so that
     # the loader has to install a dynamic descriptor, even under BIND_NOW.
     access = ACCESS.split(".globl ie_")[0] + ".globl desc_" + ACCESS.split(".globl desc_")[1]
     root = ".text\n.globl tls_tp\ntls_tp:\nmov %fs:0,%rax\nret\n"
+    root += "".join(f".type {name},@function\n" for name in
+                    ("tls_tp", "gd_init", "gd_zero", "desc_init", "desc_zero"))
     for i in range(ROUNDS):
         lib = f"dtv{i}.so"
         source = PROVIDER.format(first="init", second="zero", marker=101+i, value=53+i)
@@ -108,10 +113,34 @@ def observe(work):
                 raise RuntimeError(f"module still resident: {p}")
 
 
+def reference_controls(root):
+    # Redirect each first RIP-relative operand to the other slot for
+    # the same TLS symbol. Leave both dynamic relocation groups intact.
+    sec = sections(root)
+    text, start = sec[".text"]
+    got, _ = sec[".got"]
+    raw = root.read_bytes()
+    for name, opcode, source, dest in [("gd-code", b"\x66\x48\x8d\x3d", 0, 16),
+                                       ("desc-code", b"\x48\x8d\x05", 16, 0)]:
+        field = raw.index(opcode, start) + len(opcode)
+        value, = struct.unpack_from("<i", raw, field)
+        pc = text + field - start + 4
+        if pc + value != got + source:
+            raise RuntimeError("expected first GD and TLSDESC pair")
+        changed = bytearray(raw)
+        struct.pack_into("<i", changed, field, got + dest - pc)
+        (root.parent / name).write_bytes(changed)
+    changed = bytearray(raw)
+    index, = struct.unpack_from("<I", raw, sec[".rela.plt"][1]+12)
+    struct.pack_into("<H", changed, sec[".gnu.version"][1]+2*index, 1)
+    (root.parent / "version").write_bytes(changed)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--linker", type=Path)
+    mode.add_argument("--reference", type=Path, help="build and check both DSOs with LinkReferenceDynamicMain")
     mode.add_argument("--observe", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.observe:
@@ -119,7 +148,7 @@ def main():
         return
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
-        build(args.linker, work)
+        build(args.reference or args.linker, work, args.reference is not None)
         with (work / "trace").open("w") as out:
             subprocess.run([sys.executable, __file__, "--observe", tmp], check=True, stdout=out,
                            env={**os.environ, "LD_LIBRARY_PATH": tmp, "GLIBC_TUNABLES":
@@ -130,7 +159,10 @@ def main():
             raw = bytearray(root.read_bytes())
             raw[rela + offset] ^= 1
             (work / name).write_bytes(raw)
-        subprocess.run([*lean_command("DynDtvReplay"), tmp], check=True)
+        if args.reference:
+            reference_controls(root)
+        flags = ["--reference"] if args.reference else []
+        subprocess.run([*lean_command("DynDtvReplay"), *flags, tmp], check=True)
 
 
 if __name__ == "__main__":

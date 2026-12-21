@@ -17,7 +17,11 @@ private def localized (other : Nat) (s : Symbol) :=
   other == 2 && s.binding == 0 && s.other == 2
 
 private def temporary (p : Part) (s : Symbol) :=
-  p.flags &&& 16 != 0 && s.info == 0 && s.size == 0 && s.other == 0 &&
+  -- GCC uses untyped labels. Clang can describe the same string
+  -- with a sized local STT_OBJECT when compiling RIP-relative uses.
+  let label := s.info == 0 && s.size == 0
+  let string := p.flags &&& 32 != 0 && s.info == 1 && s.size > 0 && s.value+s.size ≤ p.size
+  p.flags &&& 16 != 0 && s.other == 0 && (label || string) &&
     (LinkReserved.ascii ".L").isPrefixOf s.name
 
 /-- Local constant labels may coincide after merging. Check all their
@@ -98,8 +102,10 @@ private def locateParts (j : Job) (b : ByteArray) (out : FileInfo) (ps : List Se
   let mut seeds := []
   let mut complete := true
   let mut frame := 0
+  let marked := j.options.hints
   for p in j.parts do
-    let hint ← if p.block.unwind then some <$> frameBase b out frame else pure none
+    let hint ← if p.block.unwind then some <$> frameBase b out frame
+      else pure (marked.lookup p.block.id)
     if p.block.unwind then frame := frame+1
     match ← labelBase j p out hint with
     | some addr => seeds := (p.block.id,addr) :: seeds

@@ -78,8 +78,9 @@ value: .long 21
 .section .data.spare,"aw",%progbits
 spare: .long 0
 """)
+        opts = ["--no-relax"] if machine == 183 else []
         for gc in [False, True]:
-            inputs = (["--gc-sections"] if gc else []) + [start, use, data]
+            inputs = opts + (["--gc-sections"] if gc else []) + [start, use, data]
             path = f"{target}-got-{gc}"
             image, sym = reference(args.ref, path, machine, inputs)
             got, size = got_section(image)
@@ -101,7 +102,7 @@ spare: .long 0
                     check = path
                     if name != "ref":
                         check = path + "-plain." + name
-                        run(tool, "-static", "--no-relax", "-o", check, *inputs)
+                        run(tool, "-static", "-o", check, "--no-relax", *inputs[len(opts):])
                     run(args.ref, "--audit", check, *inputs)
                     raw = Path(check).read_bytes()
                     Path("pic-stripped").write_bytes(stripped(raw))
@@ -122,7 +123,7 @@ SECTIONS {
   .data : { *(.data*) }
 }
 """)
-        inputs = ["--gc-sections", "-T", "got.ld", start, use, data]
+        inputs = opts + ["--gc-sections", "-T", "got.ld", start, use, data]
         path = target + "-got-pages"
         image, sym = reference(args.ref, path, machine, inputs)
         require(got_section(image) == (0x410ff8, 16) and
@@ -139,12 +140,21 @@ SECTIONS {
                 int use(void) { return value + 21; }
             """)
         path = target + "-compiler-pic"
-        inputs = ["--gc-sections", start, "pic.o", data]
+        inputs = opts + ["--gc-sections", start, "pic.o", data]
         image, sym = reference(args.ref, path, machine, inputs)
         got, size = got_section(image)
         require(size == 8 and struct.unpack_from("<Q", image, at(image, got))[0] == sym["value"],
                 "compiler GOT")
         compare(args, qemu, path, inputs, 42)
+        if machine == 183:
+            path = target + "-compiler-direct"
+            inputs = ["--gc-sections", start, "pic.o", data]
+            image, sym = reference(args.ref, path, machine, inputs)
+            require(word(image, sym["use"]) == 0xd503201f, "compiler GOT relaxation")
+            compare(args, qemu, path, inputs, 42)
+            for tool, suffix in [(args.bald, ".bald"), (args.lld, ".lld")]:
+                if qemu and tool:
+                    run(args.ref, "--audit", path+suffix, *inputs)
 
     literals = assemble(args.clang, "aarch64", "got-literal", """
 .globl _start, value

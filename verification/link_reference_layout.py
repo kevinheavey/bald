@@ -215,6 +215,67 @@ def check_keep(ref, linkers, files):
     run(ref, "--check", "retained-0", *args, failure="image does not satisfy")
 
 
+def check_kept_table(ref, linkers):
+    # The entry calls only the function. KEEP roots the pointer table,
+    # whose relocations are the sole reason its targets remain live.
+    start = assemble("invoke", """
+        .globl _start
+        _start: call result
+                mov %eax,%edi
+                mov $60,%eax
+                syscall
+    """)
+    count = 32
+    body = [".globl result\nresult: mov $42,%eax\nret\n"]
+    for i in reversed(range(count)):
+        body.append(f"""
+            .section .rodata.ptr.{i:02d},"a"
+            .globl ptr_{i}
+            ptr_{i}: .quad item_{i}
+        """)
+        kind = '.bss,"aw",@nobits' if i % 2 else '.data,"aw",@progbits'
+        value = ".skip 8" if i % 2 else f".quad {i+1}"
+        body.append(f"""
+            .section {kind},unique,{i+1}
+            .globl item_{i}
+            item_{i}: {value}
+        """)
+    member = assemble("table", "".join(body))
+    run("ar", "rcs", "table.a", member)
+    script = Path("table.ld")
+    source = """SECTIONS {
+        . = 0x440000;
+        .code : { *(.text) }
+        . = ALIGN(4096);
+        .table : { KEEP(*(SORT_BY_NAME(.rodata.ptr.*))) }
+        . = ALIGN(4096);
+        .items : { *(.data) }
+        .zero : { *(.bss) }
+    }"""
+    script.write_text(source)
+    args = ["--gc-sections", "-T", script, start, "table.a"]
+    for k, linker in enumerate([[ref], *linkers]):
+        image = Path(f"table-{k}")
+        run(*linker, "-o", image, *args)
+        execute(image, 42)
+        data = image.read_bytes()
+        table = symbols(image)
+        for i in range(count):
+            slot = table[f"ptr_{i}"][0]
+            addr = table[f"item_{i}"][0]
+            require(slot == 0x441000+8*i, "wrong KEEP sort order")
+            # The two target sections keep their reverse input order.
+            base = 0x442000 + (8*(count//2) if i % 2 else 0)
+            index = (count-1-i)//2
+            require(addr == base+8*index, ("misplaced table target", i, addr))
+            require(struct.unpack_from("<Q", data, at(data, slot))[0] == addr, "lost table edge")
+        run(ref, "--audit", image, *args)
+    run(ref, "--check", "table-0", *args)
+    script.write_text(source.replace("KEEP(*(SORT_BY_NAME(.rodata.ptr.*)))", "*(SORT_BY_NAME(.rodata.ptr.*))"))
+    run(ref, "-o", "table-dead", *args)
+    require(not any(n.startswith(("ptr_", "item_")) for n in symbols("table-dead")), "stale table")
+
+
 def check_selectors(ref, linkers, files):
     # The adapter uses the GNU interpretation of REVERSE. In particular,
     # equal names retain input order even when sorted in descending order.
@@ -619,6 +680,7 @@ def check(ref, bald):
     files = objects()
     check_custom(ref, linkers)
     check_keep(ref, linkers, files)
+    check_kept_table(ref, linkers)
     extra = check_selectors(ref, gnu, files)
     check_counter(ref, linkers, files)
     check_headers(ref, linkers, gnu, files)
@@ -674,7 +736,7 @@ def check(ref, bald):
         script.write_text(bad)
         run(ref, "-o", "refused", *args, failure="unsupported script")
         require(not Path("refused").exists(), "refusal wrote an output")
-    print(f"Packed layout: default, scripted, custom, GC and many-input links, {5*len(linkers)+extra} external links, "
+    print(f"Packed layout: default, scripted, custom, GC and many-input links, {6*len(linkers)+extra} external links, "
           "22 image mutations, padding, sparse BSS and script controls passed")
 
 

@@ -15,6 +15,7 @@ use bald_input_types::{FileId, FileRef, GlobalId, InputSectionId, InputSymbolId,
 use bald_layout_assign_state::PreparedLayout;
 use bald_layout_assign_symbols::prep::GlobalPrep;
 use bald_layout_assign_symbols::section_sym_value;
+use bald_layout_local_value::eager;
 use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, MERGE_SEC, Placement, symbol_section};
 use bald_parallel_write::{prefetch_ahead, prefetch_read};
 use bald_resolve_types::Resolution;
@@ -307,11 +308,6 @@ fn visit_local<'a, 'link, const CURSOR: bool, const IFUNCS: bool, const WIDE: bo
         object.sym_real_section(index).and_then(|section_index| {
             placements[file_index].get(section_index.index()).map(|placement| (section_index, placement))
         });
-    let flags =
-        (u8::from(symbol_type == STT_SECTION && placed.is_some_and(|(_, placement)| placement.out_sec == MERGE_SEC))
-            * MERGE)
-            | (u8::from(placed.is_some_and(|(_, placement)| placement.out_sec == DROPPED)) * DISCARDED)
-            | (u8::from(symbol_type == STT_TLS && !undefined) * TLS);
     // A label in a rebuilt `.eh_frame` (crtend's `__FRAME_END__`) keeps its
     // place there, as GNU ld and lld list it; one in a dropped record goes.
     let eh_label =
@@ -401,7 +397,8 @@ fn visit_local<'a, 'link, const CURSOR: bool, const IFUNCS: bool, const WIDE: bo
             || value_slot.resolved_value()
                 == bald_layout_local_value::value(context.local_layout(), file_index, object, index)
     );
-    merge_slot.write(flags | (u8::from(WIDE && value_slot.resolved_value() >= SMALL_ADDRESS_LIMIT) * WIDE_ADDRESS));
+    *merge_slot =
+        eager::flags::<WIDE>(symbol_type, undefined, placed.map(|(_, placement)| placement.out_sec), value_slot);
     // A dropped local stays only in a non-alloc section LLD's --strip-debug removed.
     let stripped_debug = |(section, placement): (bald_input_types::SectionId, &Placement)| {
         placement.out_sec == DROPPED
@@ -735,18 +732,18 @@ fn build_object_symbols_inner<
         // The ELF symbol table is already partitioned at first_global.
         // Keep locals and globals in separate hot loops.
         (0..LOCAL_AHEAD).for_each(prefetch);
-        for index in 0..local_capacity {
+        let visit = |index, value: &mut SymbolValue, flag: &mut MaybeUninit<u8>| {
             prefetch(index + LOCAL_AHEAD);
             let Some(record) = visit_local::<CURSOR, IFUNCS, WIDE>(
                 context,
                 file_index,
                 (object, value_mask),
                 index,
-                (&mut values[index], &mut symbol_flags[index]),
+                (value, flag),
                 &mut ordinary_section,
                 &anchors,
             ) else {
-                continue;
+                return;
             };
             if local_count == local_symbols.len() {
                 // This is needed only once: the exact remaining-name upper
@@ -787,7 +784,8 @@ fn build_object_symbols_inner<
                 local_indices[local_count] = index as u32;
             }
             local_count += 1;
-        }
+        };
+        eager::assign(local_capacity, values, symbol_flags, visit);
     }
     // Overlap scattered resolution reads by fetching a few globals ahead.
     const AHEAD: usize = 16;

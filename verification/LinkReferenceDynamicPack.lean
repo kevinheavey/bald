@@ -1,0 +1,101 @@
+import LinkReferenceDynamicInput
+import LinkReferencePacking
+
+/-! Place multiple x86-64 ET_REL contributions in dynamic output sections.
+The section number in one input never identifies a section in another.
+Keep the original identities through frame indexing and relocation. -/
+namespace LinkReference.Dynamic.Batch
+open Relr.Elf Relr.Elf.Objects
+
+structure ObjectFile where
+  data : ByteArray
+  info : FileInfo
+  parts : List LinkObjects.Part
+  frames : List Frames.Record
+
+def family (p : LinkObjects.Part) :=
+  if p.flags == 6 then ".text" else if p.flags == 3 then ".data" else ".rodata"
+
+private def named (name : Name) (base : String) :=
+  name == ascii base || (ascii (base ++ ".")).isPrefixOf name
+
+/-- Read the allocation attributes independently of the dynamic relocation
+kinds. Uniform fixed-width or terminated string pools can be kept whole. -/
+private def payload (idx : Nat) (b : ByteArray) (f : FileInfo) (md : LinkObjects.Metadata)
+    (s : Section) (name : Name) : Except String LinkObjects.Part := do
+  let off := number b 40 8 + 64*s.index
+  let a := max 1 (number b (off+48) 8)
+  let flags := s.flags &&& 7
+  let supported := (flags == 3 && named name ".data") ||
+    (flags == 6 && named name ".text") || (flags == 2 && named name ".rodata")
+  need (s.kind == 1 && supported && page % a == 0 &&
+    LinkObjects.flagsOk .reference b f s) "expected ordinary .text, .rodata or .data"
+  return ⟨⟨md.object,idx*65536+s.index,[],false,false,[]⟩,s.size,flags,false,name,a,[],s.stride⟩
+
+def read (files : List ByteArray) (idx : Nat) (b : ByteArray) : Except String ObjectFile := do
+  let f ← readInfoAs 8 1 b
+  let md ← LinkObjects.metadata idx b .reference f
+  let mut parts := []
+  let mut frames := []
+  for s in f.sections do
+    need (![9,17].contains s.kind) "unsupported relocation or group"
+    if s.kind == 4 then
+      need (s.stride == 24 && s.size%24 == 0 && s.link == f.table &&
+        f.sections[s.info]?.any fun t => t.flags &&& 2 != 0 && (t.size > 0 || s.size == 0))
+        "expected allocated RELA target"
+    if s.size == 0 || s.flags &&& 2 == 0 then continue
+    let name ← nameAt b md.strings (number b (number b 40 8+64*s.index) 4)
+    if LinkObjects.isUnwind name then
+      let some (part,_) ← LinkObjects.readPart idx b .runtime f md s | throw "empty unwind section"
+      frames := (← Frames.read files part) :: frames
+    else
+      parts := (← payload idx b f md s name) :: parts
+  return ⟨b,f,parts.reverse,frames.reverse.flatten⟩
+
+structure Group where
+  piece : Piece
+  slots : List Packing.Piece
+
+def Group.bases (m : Map) (g : Group) : LinkPlan.Layout :=
+  g.slots.map fun s =>
+    let p := addr m g.piece.label + s.addr
+    ⟨s.part.block.id,p,p⟩
+
+def source (files : List ObjectFile) (part : LinkObjects.Part) : Except String (List Nat) := do
+  let id := part.block.id
+  let some f := files[id / 65536]? | throw "missing input file"
+  let some s := f.info.sections[id % 65536]? | throw "missing input section"
+  need (s.size == part.size) "inconsistent input extent"
+  return Relr.Store.read (bytes f.data) s.start s.size
+
+def copy (files : List ObjectFile) (x : Packing.Piece) : Except String Relr.Store.Write := do
+  return ⟨x.addr,← source files x.part⟩
+
+def pack (files : List ObjectFile) (parts : List LinkObjects.Part) (label : String)
+    (start : Nat := 0) : Except String Group := do
+  let ps := parts.filter (fun p => family p == label)
+  let first :: _ := ps | throw "empty dynamic section"
+  let slots := Packing.place start ps []
+  let n := Packing.finish start ps []
+  let a := ps.foldl (fun m p => max m p.alignment) 1
+  let writes ← slots.mapM (copy files)
+  need (slots.all fun x => a % max 1 x.part.alignment == 0) "incompatible section alignment"
+  let data := Relr.Store.read (Relr.Store.queue (fun _ => 0) writes) 0 n
+  let sec : Section := ⟨first.block.id,1,first.flags,0,n,0,0,0⟩
+  return ⟨⟨label,sec,a,data⟩,slots⟩
+
+def locate (gs : List Group) (id : Nat) : Except String (Piece × Packing.Piece) := do
+  for g in gs do
+    if let some x := g.slots.find? (·.part.block.id == id) then return (g.piece,x)
+  throw "missing dynamic contribution"
+
+/-- Retain the output section identity and add the aligned input offset.
+One record per definition is handed to the hash and version writers. -/
+def rebase (gs : List Group) (file : Nat) (s : Objects.Symbol) : Except String Objects.Symbol := do
+  let (p,x) ← locate gs (file*65536+s.sect)
+  need (s.value < x.part.size && s.value+s.size ≤ x.part.size &&
+    (s.kind == 0 || s.kind == (if p.label == ".text" then 2 else 1)))
+    "unsupported dynamic definition"
+  return {s with sect := p.sec.index, value := x.addr+s.value}
+
+end LinkReference.Dynamic.Batch

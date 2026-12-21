@@ -48,11 +48,15 @@ def prepare (loader : Name) (b : ByteArray) (now : Bool := false)
   need (decide (LinkLayout.Allowed l.size fields) &&
     decide ((fields ++ branches x.initial base ++ x.fixups.opcodes base).Pairwise Field.apart))
     "overlapping or out-of-range PIE fields"
-  let patches := fields.map fun f => {f.write with offset := f.file-base}
   let pieces := x.initial.pieces.map fun p =>
-    if p.label != ".text" then p else
-    let code := Relr.Store.queue (fun i => p.content.getD i 0) (⟨0,stub x.entry⟩::patches)
-    {p with content := Relr.Store.read code 0 p.content.length}
+    if p.label != ".text" && p.label != ".gcc_except_table" then p else
+    let start := addr l.spots p.label
+    let patches := fields.filterMap fun f =>
+      if start ≤ f.file && f.file < start+p.content.length then
+        some {f.write with offset := f.file-start} else none
+    let ws := if p.label == ".text" then ⟨0,stub x.entry⟩ :: patches else patches
+    let data := Relr.Store.queue (fun i => p.content.getD i 0) ws
+    {p with content := Relr.Store.read data 0 p.content.length}
   let j := {x.initial with pieces := pieces}
   let final := x.fixups.layout j
   need (locations == x.groups.flatMap (Group.bases final.spots) &&

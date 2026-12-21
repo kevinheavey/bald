@@ -56,36 +56,55 @@ def instruction (r : Fixup) (pc addr : Nat) : ResultOf Nat := do
     low inst (2^size) addr
   | _ => throw "unsupported AArch64 instruction"
 
-/-- Reserve a stub beside its caller only when the displacement overflows.
-Growing one section can move another branch out of range. Each retry adds
-at least one previously direct site, so the number of sites bounds retries. -/
+/-- One entry per branch that needs a stub. B and BL sites in the same
+contribution can share a body for the same symbol and addend. -/
 structure Veneer where
   owner : Nat
   fromOffset : Nat
   offset : Nat
+  key : Option Nat
+  addend : Int
 
 def stub (vs : List Veneer) (r : Fixup) :=
   vs.find? fun v => v.owner == r.owner && v.fromOffset == r.offset
 
-private def reserve (state : Job × List Veneer) (r : Fixup) : ResultOf (Job × List Veneer) := do
-  let (j,vs) := state
+def body (vs : List Veneer) (r : Fixup) :=
+  vs.find? fun v => v.owner == r.owner && v.key == r.key && v.addend == r.addend
+
+def allocate (j : Job) (vs : List Veneer) (r : Fixup) : ResultOf (Job × Nat) := do
   let some p := j.parts.find? (·.block.id == r.owner) | throw "missing caller"
   need (partPermissions p == 5) "veneer requires executable code"
-  if let some d := r.winner j then
-    need (d.kind == 2 || d.sectionId != r.owner) "cannot clobber IP0 for local branch"
+  need ((r.winner j).all fun d => d.kind == 2 || d.sectionId != r.owner)
+    "cannot clobber IP0 for local branch"
+  if let some v := body vs r then
+    return (j,v.offset)
   let off := (p.size + 7) / 8 * 8
-  let parts := j.parts.map fun q => if q.block.id == r.owner then {q with size := off+16, alignment := max 8 q.alignment} else q
-  return ({j with parts},⟨r.owner,r.offset,off⟩ :: vs)
+  let parts := j.parts.map fun q => if q.block.id == r.owner then
+    {q with size := off+16, alignment := max 8 q.alignment} else q
+  return ({j with parts},off)
 
-private def settle (rs : List Fixup) (j : Job) (vs : List Veneer) :
-    Nat → ResultOf (Job × List Veneer)
-  | 0 => throw "branch placement did not converge"
-  | fuel+1 => do
-    let distant := rs.filter fun r => (r.code == 282 || r.code == 283) &&
-      !(r.operand.any Ref.weak && (r.winner j).isNone) && (stub vs r).isNone && !inRange (r.destination j - r.place j)
-    if distant.isEmpty then return (j,vs)
-    let (next,more) ← distant.foldlM reserve (j,vs)
-    settle rs next more fuel
+def reserve (state : Job × List Veneer) (r : Fixup) : ResultOf (Job × List Veneer) := do
+  let (j,vs) := state
+  let (next,off) ← allocate j vs r
+  return (next,⟨r.owner,r.offset,off,r.key,r.addend⟩ :: vs)
+
+def distant (j : Job) (r : Fixup) :=
+  (r.code == 282 || r.code == 283) && !(r.operand.any Ref.weak && (r.winner j).isNone) &&
+    !inRange (r.destination j - r.place j)
+
+/-- Once a branch gets a veneer, remove the site from the worklist.
+Recheck all remaining sites at the new placement after each batch. -/
+def settle (rs : List Fixup) (j : Job) (vs : List Veneer) : ResultOf (Job × List Veneer) := do
+  let work := rs.partition (distant j)
+  if _done : work.1.isEmpty then return (j,vs)
+  let (next,more) ← work.1.foldlM reserve (j,vs)
+  settle work.2 next more
+termination_by rs.length
+decreasing_by
+  simp only [work,List.partition_eq_filter_filter] at _done ⊢
+  obtain ⟨r,h⟩ := List.exists_mem_of_ne_nil _ (mt List.isEmpty_iff.mpr _done)
+  obtain ⟨member,far⟩ := List.mem_filter.mp h
+  exact List.length_filter_lt_length_iff_exists.mpr ⟨r,member,by simp [far]⟩
 
 def opcode (r : Fixup) : Nat := if r.code == 283 then 37 else 5
 
@@ -157,7 +176,7 @@ def backend : Backend where
     -- AAELF64 specifies the next instruction for an unresolved weak
     -- CALL26. There is no corresponding fallthrough rule for a jump.
     checkBranches j rs
-    let (placed,vs) ← settle rs j [] (rs.length+1)
-    materialize placed rs (fun r => encode placed vs r)
+    let (placed,vs) ← settle rs j []
+    materialize placed rs (fun r => encode placed vs r) (!vs.isEmpty)
 
 end LinkReference.AArch64

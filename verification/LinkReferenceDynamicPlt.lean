@@ -33,10 +33,16 @@ def dest (j : Job) (m : Map) (r : Reference) :=
 
 def nextPC (m : Map) (r : Reference) := addr m ".text" + r.offset + 4
 
+/-- The list of displacement words is independent of patch order.
+An indirect branch and a MOV may share a destination. -/
+def displacements (j : Job) (m : Map) : List (Nat × Nat) :=
+  j.calls.map (fun r => (r.offset,disp (dest j m r) (nextPC m r))) ++
+    j.fixups.indirect.map (fun r =>
+      (r.offset,disp (j.fixups.target m r) (addr m ".text"+r.offset+4)))
+
 def materialize (j : Job) (m : Map) (p : Piece) :=
-  if p.label != ".text" || j.calls.isEmpty then p.content else
-  let patches := j.calls.map fun r =>
-    FileHistory.word 4 false r.offset (disp (dest j m r) (nextPC m r))
+  if p.label != ".text" || (displacements j m).isEmpty then p.content else
+  let patches := (displacements j m).map fun (off,d) => FileHistory.word 4 false off d
   Store.read (Store.queue (fun i => p.content.getD i 0) patches) 0 p.content.length
 
 def jumpRequest (m : Map) (o : Relr.Dynamic.Dso) (x : Nat × Nat) :

@@ -10,7 +10,8 @@ from link_reference import assemble, at, execute, named_sections, require, run, 
 
 
 # Walk the kernel's auxiliary vector. Copy only p_filesz to each fresh
-# zeroed block, install the variant-II TP, and run the same function twice.
+# zeroed block at the same residue modulo p_align as p_vaddr. The TP
+# follows the aligned end of that block, including any leading padding.
 # A third call with the first TP checks that the two writes did not alias.
 START = """
 .globl _start
@@ -44,7 +45,7 @@ tls:
     mov %rsi,%r12
     call test
     mov %eax,%r13d
-    lea area+16384(%rip),%rdi
+    lea area+32768(%rip),%rdi
     call install
     call test
     cmp %r13d,%eax
@@ -61,10 +62,15 @@ tls:
 install:
     mov %rdi,%r8
     mov 16(%rbx),%rsi
+    mov 48(%rbx),%r9
+    dec %r9
+    and %rsi,%r9
+    add %r9,%rdi
     mov 32(%rbx),%rcx
     rep movsb
     mov 48(%rbx),%rcx
     mov 40(%rbx),%rsi
+    add %r9,%rsi
     lea -1(%rcx,%rsi),%rsi
     neg %rcx
     and %rcx,%rsi
@@ -80,8 +86,8 @@ set_fs:
 fail:
     ud2
 .bss
-.balign 4096
-area: .skip 32768
+.balign 8192
+area: .skip 65536
 """
 
 
@@ -92,14 +98,17 @@ def compile_c(name, source):
     return path
 
 
-def tls_header(data):
+def tls_header(data, *, reference=True):
     offset = struct.unpack_from("<Q", data, 32)[0]
     count = struct.unpack_from("<H", data, 56)[0]
     headers = [offset + i*56 for i in range(count)]
     [pos] = [p for p in headers if struct.unpack_from("<I", data, p)[0] == 7]
     flags, start, va, pa, size, length, align = struct.unpack_from("<I6Q", data, pos+4)
-    require(flags == 4 and va == pa and size <= length and va % align == 0, "bad PT_TLS")
+    require(flags == 4 and va == pa and size <= length and align, "bad PT_TLS")
+    if reference:
+        require(va % align == start % align == 0, "unaligned reference TLS block")
     if size:
+        require(va % align == start % align, "incongruent TLS image")
         require(at(data, va) == start and at(data, va+size-1) == start+size-1, "TLS mapping")
     return pos, start, size, length, align
 
@@ -112,18 +121,24 @@ def rows(data):
         yield data[start:data.index(0, start)].decode(), info % 16, section, value, size, p
 
 
-def inspect(data, expected):
-    pos, start, size, length, align = tls_header(data)
+def inspect(data, expected, *, reference=True):
+    pos, start, size, length, align = tls_header(data, reference=reference)
     tls = {name: (section, value, count, p) for name, kind, section, value, count, p in rows(data)
            if kind == 6}
     require(set(tls) == set(expected), (tls, expected))
     shoff = struct.unpack_from("<Q", data, 40)[0]
     base = struct.unpack_from("<Q", data, pos+16)[0]
+    if reference:
+        ph, = struct.unpack_from("<Q", data, 32)
+        count, = struct.unpack_from("<H", data, 56)
+        loads = struct.iter_unpack("<II6Q", data[ph:ph+56*count])
+        require((1, 6, start, base, base, size, length, max(align, 4096)) in loads,
+                "incorrect TLS load")
     for name, (initial, alignment) in expected.items():
         section, value, count, _ = tls[name]
         typ, flags, address, file, extent = struct.unpack_from("<I4Q", data, shoff+section*64+4)
         require(flags & 0x403 == 0x403 and address <= base+value < address+extent, name)
-        require(count == 4 and value % alignment == 0 and value+count <= length, name)
+        require(count == 4 and (base+value) % alignment == 0 and value+count <= length, name)
         if initial:
             require(typ == 1 and value+4 <= size and file == start+address-base, name)
             require(struct.unpack_from("<I", data, start+value)[0] == initial, name)
@@ -157,7 +172,7 @@ def trial(ref, bald, name, args, expected, result):
         other = out.with_suffix("." + Path(linker).name)
         run(linker, "-static", "-o", other, *args)
         execute(other, result)
-        inspect(other.read_bytes(), expected)
+        inspect(other.read_bytes(), expected, reference=False)
 
 
 def local_fields(ref, bald, start):
@@ -222,6 +237,30 @@ def reject(ref, start, first, init):
         require(not Path("bad").exists(), "malformed relocation published a file")
 
 
+def sparse(ref, bald):
+    # An alignment larger than the image base must not reserve file
+    # padding for a module that consists entirely of NOBITS.
+    obj = assemble("sparse", """
+        .text
+        .globl _start
+        _start:
+          mov $x@tpoff, %rax
+          xor %edi, %edi
+          cmp $-8388608, %rax
+          setne %dil
+          mov $60, %eax
+          syscall
+        .section .tbss,"awT",@nobits
+        .p2align 23
+        .globl x
+        .type x,@tls_object
+        x: .skip 4
+        .size x,4
+    """)
+    trial(ref, bald, "sparse", [obj], {"x": (0, 2**23)}, 0)
+    require(Path("sparse").stat().st_size < 32768, "NOBITS alignment consumed file space")
+
+
 def fixtures(ref, bald):
     start = assemble("start", START)
     init = compile_c("init", "__thread int x = 42;")
@@ -241,7 +280,12 @@ def fixtures(ref, bald):
     large = compile_c("large", "__thread int z __attribute__((aligned(4096))) = 9;")
     multi = compile_c("multi", "extern __thread int x,y,z; int test(void) { return x + y++ + z; }")
     trial(ref, bald, "multi", [start, multi, init, zero, large], x | y | {"z": (9, 4096)}, 51)
+    wide = compile_c("wide", "__thread int x __attribute__((aligned(8192))) = 42;")
+    tail = compile_c("tail", "__thread int y __attribute__((aligned(8192)));")
+    trial(ref, bald, "wide", [start, first, wide], {"x": (42, 8192)}, 42)
+    trial(ref, bald, "tail", [start, both, init, tail], x | {"y": (0, 8192)}, 42)
     trial(ref, bald, "gc", ["--gc-sections", start, first, zero, init], x, 42)
+    sparse(ref, bald)
     local_fields(ref, bald, start)
     reject(ref, start, first, init)
 

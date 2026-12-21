@@ -1,13 +1,63 @@
-import LinkReferenceDynamicExceptions
+import LinkReferenceDynamicVersions
+import LinkReferenceUnwind
+import DynPltX86Image
 
-/-! Additional x86-64 PIE relocations needed by Rust std. The GOT
-contains one GLOB_DAT per imported function used by indirect calls.
-Local addresses in read-only-after-relocation input data need the load
-bias, so publish a RELATIVE request for each pointer. -/
-namespace LinkReference.Dynamic.Libc
+/-! Shared x86-64 GOT and RELATIVE fixups for ordinary dynamic objects
+and language runtime startup. Distinct operand forms can refer to the
+same dynamic symbol, so allocate by dynamic symbol index. -/
+namespace LinkReference.Dynamic
 open Relr.Elf
 open Relr.Dynamic.PltX86 (disp fits)
 open LinkLayout (Field)
+
+structure Piece where
+  label : String
+  sec : Objects.Section
+  align : Nat
+  content : List Nat
+
+/-- A symbolic ELF64 Rela in a known contribution. The final address
+is assigned by the same pass that places its destination section. -/
+structure Rela where
+  label : String
+  offset : Nat
+  kind : Nat
+  sym : Nat
+  addend : Nat
+  deriving DecidableEq
+
+inductive GotOperand where
+  | call
+  | jump
+  | load (rex modrm : Nat)
+
+def GotOperand.opcode : GotOperand → List Nat
+  | .call => [0xff,0x15]
+  | .jump => [0xff,0x25]
+  | .load rex modrm => [rex,0x8b,modrm]
+
+def gotKind (k : Nat) := k == 9 || k == 41 || k == 42
+
+/-- Keep the register encoded by MOV. Indirect CALL and JMP use the
+same slot as MOV but have distinct group-five ModR/M extensions.
+GOTPCRELX permits relaxation. The dynamic writer retains indirection. -/
+def gotOperand (b : ByteArray) (s : Objects.Section) (row : Nat) : Except String GotOperand := do
+  let k := number b (row+8) 4
+  let off := number b row 8
+  let p := s.start+off
+  need (gotKind k && off ≥ 2 && off+4 ≤ s.size && number b (row+16) 8 == 2^64-4 &&
+    number b p 4 == 0) "invalid GOTPCREL field"
+  if k != 42 && number b (p-2) 2 == 0x15ff then return .call
+  if k != 42 && number b (p-2) 2 == 0x25ff then return .jump
+  let rex := bytes b (p-3)
+  let modrm := bytes b (p-1)
+  need (k != 41 && off ≥ 3 && [0x48,0x4c].contains rex && bytes b (p-2) == 0x8b &&
+    modrm &&& 0xc7 == 5) "invalid GOTPCREL instruction"
+  return .load rex modrm
+
+def GotOperand.branch : GotOperand → Bool
+  | .load .. => false
+  | .call | .jump => true
 
 structure LocalPointer where
   offset : Nat
@@ -19,7 +69,7 @@ def LocalPointer.value (p : LocalPointer) (m : Map) := addr m p.label + p.addend
 structure Access where
   offset : Nat
   sym : Nat
-  operand : RustStd.Operand
+  operand : GotOperand
 
 structure Fixups where
   indirect : List Access
@@ -40,11 +90,6 @@ def target (x : Fixups) (m : Map) (r : Access) :=
 def relas (x : Fixups) (m : Map) :=
   x.slots.indexed.map (fun (i,sym) => Rela.mk ".got" (8*i) 6 sym 0) ++
     x.locals.map fun p => Rela.mk ".data" p.offset 8 0 (p.value m)
-
-/-- Reserve all the relocation rows before computing addends. -/
-def layout (x : Fixups) (j : Job) :=
-  if x.locals.isEmpty then planWith (x.relas []) j else
-    planWith (x.relas (planWith (x.relas []) j).spots) j
 
 def requests (x : Fixups) (m : Map) (o : Relr.Dynamic.Dso) :
     List (Option Relr.Dynamic.Request) :=
@@ -79,4 +124,4 @@ instance (x : Fixups) (m : Map) (b : ByteArray) (o : Relr.Dynamic.Dso) :
   infer_instance
 
 end Fixups
-end LinkReference.Dynamic.Libc
+end LinkReference.Dynamic

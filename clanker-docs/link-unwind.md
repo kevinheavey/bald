@@ -137,33 +137,49 @@ the exact return addresses of two nested calls in a PIE.
 ## C++ exceptions in a PIE
 
 The x86-64 [glibc frontend](link-tls.md#glibc-startup) also links a
-single GCC object with a GNU as zPLR CIE. The object can contain both
-a cleanup and a catch-all handler. No host executable has to catch the
-exception on its behalf.
+single GCC object with a GNU as zPLR CIE. Cleanups, typed handlers
+and a final catch-all can all execute inside the PIE.
 
 ```sh
 python3 verification/link_libc_cxx.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
+python3 verification/link_libc_types.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
 ```
 
 The [reader](../verification/LinkReferenceDynamicExceptionInput.lean) checks
 the indirect CIE personality reference, its weak hidden COMDAT pointer
 and the PC32 relocations for each function and its language-specific
-data area (LSDA). Each LSDA in `.gcc_except_table` uses the function
-start as its base and a ULEB128 call-site table. Calls must be ordered
-and disjoint, with landing pads inside the same function. An action
-can select the single null catch-all type. Typed catches, RTTI
-relocations, chained actions and mixed CIE encodings are unsupported.
+data area (LSDA). [Each LSDA](../verification/LinkReferenceDynamicLsda.lean)
+in `.gcc_except_table` uses the function start as its base and a ULEB128
+call-site table. Calls must be ordered and disjoint, with landing pads
+inside the same function. An action of zero can designate a cleanup.
+Nonzero actions in a function must select the same GCC handler chain.
+The supported chain has one-byte positive filters, a signed displacement
+of -3 to each successive filter and zero to terminate it.
+
+The [ABI reader](../verification/LinkReferenceDynamicExceptionAbi.lean)
+counts type fields backwards from the end of the LSDA. Only the final
+handler can have a null catch-all type. Each typed field must have a
+PC32 relocation to a weak hidden pointer in a COMDAT group and that
+pointer must have one absolute relocation to its RTTI object. This
+profile supports `std::out_of_range`, `std::bad_alloc` and `std::exception`
+from libstdc++ at GLIBCXX_3.4. User-defined types, other action encodings
+and multiple CIE groups in C++ are outside the profile.
 
 The [writer](../verification/LinkReferenceDynamicExceptions.lean) packs the
-read-only tables, rewrites both kinds of signed PC-relative pointer
-and emits an absolute relocation to `__gxx_personality_v0@CXXABI_1.3`
-in writable data. The ABI also includes begin/end catch, libstdc++'s
+read-only tables and rewrites the signed displacements to the functions,
+LSDAs and indirection slots. It emits absolute relocations in writable
+data to `__gxx_personality_v0@CXXABI_1.3` and each distinct RTTI object.
+The ABI also includes begin/end catch, libstdc++'s
 out-of-range and bad-allocation throw helpers and libgcc_s's
 `_Unwind_Resume@GCC_3.0`. All dependencies carry version requirements.
 [Libc.personality and Libc.exceptionTable](../verification/LinkReferenceDynamicLibcProofs.lean)
-connect a rebased lookup to the physical frame, its original CFA and
-LSDA bytes, and the indirect personality relocation. The system
-loader, CFA interpreter and exception handling algorithm are external.
+connect a rebased lookup to the physical frame, the original CFA program,
+the relocated LSDA and the indirect personality relocation. `Libc.filters`
+checks traversal of the input chain. `Libc.catchType` connects a positive
+filter to the versioned RTTI reference and the address installed in the
+slot under any valid relocation schedule, given a resolving scope.
+The system loader, CFA interpreter and exception handling algorithm are
+external.
 
 The [replay](../verification/link_libc_cxx.py) compares Lean, GNU ld
 and Bald on normal returns and exceptions, including function sections
@@ -171,7 +187,11 @@ and both lazy and eager binding. A destructor increments thread-local
 state during unwinding. The handler sees exactly one increment after
 a failed vector access or an allocation exception. Input and output
 mutations exercise the frame edges, type entry, call sites, personality
-slot and dynamic symbol version.
+slot and dynamic symbol version. The [typed replay](../verification/link_libc_types.py)
+distinguishes two different exceptions by exit status, including a
+base-class catch and a fallback handler. It also follows the physical
+type fields to the dynamic relocations and damages the action chain,
+RTTI pointers, symbol versions and input relocations.
 
 ## Rust panics in a PIE
 
@@ -207,10 +227,10 @@ locates this library and its dependencies at execution time. rustc's
 LLVM zPLR encoding uses the same indirect personality and LSDA fields
 as GCC. The reader also checks LLVM's catch and negative filter actions.
 
-[PIE relocations](../verification/LinkReferenceDynamicLibcRelocs.lean)
+[PIE relocations](../verification/LinkReferenceDynamicFixups.lean)
 allocate a GLOB_DAT slot for each distinct function used by GOTPCREL
-indirect calls or RIP-relative pointer loads. The latter preserve the
-output register, including the REX.R bit. Vtables and panic source
+indirect calls, tail jumps or RIP-relative pointer loads. Pointer loads
+preserve the output register, including the REX.R bit. Vtables and panic source
 locations use RELATIVE pointers to local code and data.
 `Libc.indirectAccess` and `Libc.relocatedPointer`
 connect the instruction and dynamic requests to the words installed
