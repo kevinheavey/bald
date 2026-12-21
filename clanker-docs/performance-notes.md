@@ -2049,6 +2049,80 @@ the side file's reservation to fail with `ENOSPC` or `EOPNOTSUPP`,
 and separately failing the third mapping with `ENOMEM` after the first
 128 MiB of a section, all yielded both original files byte for byte.
 
+### Rejected candidates in ELF identical code folding (Ryzen 9 7950X3D, 2026-12-21)
+
+A section can pass the initial filter and then fail the exact candidate
+builder. For example, LLD mode excludes functions with language-specific
+exception data. Their IDs must stay distinct so relocations in callers
+can still identify them. The old code gave every rejection the same
+seed. Partitioning had to walk one collision chain, comparing every
+pair on one worker. On Zed, 259,085 out of 1,660,060 candidates were
+rejected. That gives about 33.6 billion comparisons. A sample during
+the stall found all 795 user-mode cycle samples in partitioning and the
+candidate equality closure.
+
+Use the rejected section's index as the input to the existing hash
+mixer. It spreads indices across shards. Eligible sections keep their
+seeds. Hashes only select candidates for the exact comparison. Neither
+the eligibility rules nor the final class IDs change.
+
+Whole-link times against `7ff77f3728`, two opposite-order pairs on warm
+ext4, fresh outputs, automatic workers and caching off. Both Chrome
+captures request ICF. The other rows add `--icf=all` to the given link.
+Counts come from separate diagnostic runs.
+
+| Link | Rejected | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: | ---: |
+| Zed | 259,085 | 94367 → 1219 | −98.7% | −98.7% |
+| ClickHouse release | 153,781 | 33815 → 805 | −97.6% | −97.5% |
+| Bevy | 87,340 | 11915 → 1246 | −89.5% | −89.2% |
+| rustc-driver | 26,548 | 1145 → 122 | −89.3% | −88.0% |
+| Blender release | 18,125 | 613 → 196 | −68.1% | −65.8% |
+| PyTorch release | 18,913 | 672 → 153 | −77.3% | −74.2% |
+| Mold debug | 103 | 174 → 165 | −5.3% | −2.7% |
+| Godot release | 583 | 111 → 115 | +3.6% | +1.9% |
+| Clang release | 0 | 125 → 124 | −0.7% | −0.8% |
+| Firefox release | 17 | 229 → 229 | −0.1% | +0.4% |
+| Chrome x86-64 | 413 | 1022 → 988 | −3.3% | −3.4% |
+| Chrome AArch64 | 394 | 1233 → 1229 | −0.4% | −0.4% |
+
+| Additional links | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: |
+| rustc-driver, ICF all, private empty cache | 1156 → 122 | −89.4% | −88.1% |
+| rustc-driver, ICF all, four workers | 1162 → 187 | −83.9% | −82.6% |
+| rustc-driver, ICF safe | 103 → 104 | +0.7% | +0.1% |
+| rustc-driver, original command | 93 → 94 | +1.0% | +1.6% |
+| Blender release, ICF all, private empty cache | 612 → 201 | −67.1% | −65.6% |
+| Blender release, ICF all, four workers | 702 → 309 | −56.0% | −54.6% |
+| Blender release, ICF safe | 184 → 181 | −2.0% | −1.9% |
+| Blender release, original command | 168 → 170 | +1.6% | +1.1% |
+| Zed, original command | 753 → 758 | +0.7% | +0.8% |
+
+All output bytes matched. These are short measurements of a scaling
+problem. Of 21 comparisons, ClickHouse, the three `--icf=all` cases on
+rustc-driver and four-worker Blender cleared a 1% margin on both clocks
+after Holm correction. Zed's individual pairs were 94.37 → 1.16 s and
+94.37 → 1.28 s. Its original command does not select this mode.
+
+An x86-64 input with one identical function per section and an LSDA
+on every function reproduced the growth in the LLD driver. Mean ICF
+phase in ms for two runs in opposite order with eight workers, stats
+and no fork. Every excluded function kept a distinct address.
+
+| Functions | Before | After |
+| ---: | ---: | ---: |
+| 4,096 | 22.8 | 1.0 |
+| 8,192 | 87.2 | 1.5 |
+| 16,384 | 322.2 | 1.8 |
+| 32,768 | 1282.1 | 3.3 |
+| 65,540 | 5937.0 | 7.7 |
+
+Another 108 checks compared exact bytes and diagnostics across GNU
+and LLD modes, safe and all ICF, one and eight workers and six ELF
+targets. The large x86-64 cases exercised both partition algorithms.
+Callers of different rejected functions stayed distinct. Callers with
+the same target could still fold.
+
 ## ELF relinks with a large version script (i9-14900K, 2026-12-20)
 
 Even an unchanged Bevy link checks the 195 MiB export list. The existing

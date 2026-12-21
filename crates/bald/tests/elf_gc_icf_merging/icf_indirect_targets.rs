@@ -199,3 +199,35 @@ probes: .quad f,g,h
         }
     }
 }
+
+#[test]
+fn rejected_unwind_targets_still_distinguish_their_callers() {
+    skip_unless!(elf_x86_64_host());
+    let mut t = TestDir::new();
+    // In LLD mode an LSDA in the CIE augmentation excludes the function
+    // from folding. Even identical code and unwind data must stay distinct.
+    let mut source = String::from(
+        ".text\n.globl _start\n_start: ret\n.section .gcc_except_table,\"a\",@progbits\n.Ltable: .long 0\n",
+    );
+    for name in ["first", "second"] {
+        source.push_str(&format!(
+            ".section .text.{name},\"ax\",@progbits\n.globl {name}\n{name}:\n\
+             .cfi_startproc\n.cfi_personality 0x3, _start\n.cfi_lsda 0x3, .Ltable\n\
+             mov $41, %eax\nret\n.cfi_endproc\n"
+        ));
+    }
+    for (name, target) in [("f", "first"), ("g", "second"), ("twin", "first")] {
+        source.push_str(&format!(".section .text.{name},\"ax\",@progbits\n.globl {name}\n{name}: jmp {target}\n"));
+    }
+    source.push_str(
+        ".data\n.globl probes\nprobes: .quad first,second,f,g,twin\n.section .note.GNU-stack,\"\",@progbits\n",
+    );
+    let object = t.object("unwind.s", &source);
+    let image = t.path("folded");
+    bald_ld().args(["-flavor", "ld.lld", "--icf=all", "--threads=4", "-o"]).arg(&image).arg(object).checked_output();
+    let bytes = read_at_va(&image, sym_addr(&image, "probes"), 40);
+    let pointers: Vec<_> = bytes.as_chunks::<8>().0.iter().map(|b| u64::from_le_bytes(*b)).collect();
+    assert_ne!(pointers[0], pointers[1]);
+    assert_ne!(pointers[2], pointers[3]);
+    assert_eq!(pointers[2], pointers[4]);
+}
