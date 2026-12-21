@@ -12,6 +12,7 @@ import LinkBatchFields
 import LinkBatchLld
 import LinkBatchKindWriters
 import LinkBatchDisabled
+import LinkBatchFileIds
 import LinkStorageBlock
 import Lean
 
@@ -115,6 +116,9 @@ run_cmd do
       ``NameData.Faithful.key_value, ``NameData.Faithful.separates, ``NameData.Faithful.count,
       ``NameTable.home, ``NameTable.homes, ``NameTable.unique_count, ``NameTable.partition,
       ``NameTable.registered, ``gathered_image, ``link_gathered, ``audit_gathered, ``stripped_gathered,
+      ``LinkReference.Keys.idFor_at, ``LinkReference.Keys.Allocated.direct, ``LinkReference.Keys.Allocated.file,
+      ``active_slot, ``Directory.file, ``Directory.row, ``Directory.alias_iff, ``Directory.inverse,
+      ``Directory.writer, ``GatheredImage.directory,
       ``ScannedImage.gathered, ``lld_gathered, ``disabled_route, ``disabled_labels, ``NameTable.disabled,
       ``NameData.read_row, ``NameData.row_index, ``NameData.resolves,
       ``scan_occurrences, ``collected_input, ``completion,

@@ -1959,6 +1959,15 @@ placements from the entry and relocation graph alone.
    the eager address, the weak or section definition in both contexts
    and the defining symbol's size for every ID used by a file.
 
+   [All selected files](../verification/aeneas/LinkBatchDirectory.lean)
+   get a complete ID vector, including symbols without relocations and
+   files that supply only zero-fill storage. The proof [indexes the
+   enumeration](../verification/aeneas/LinkKeyDirectory.lean) to recover
+   the ID returned by publication and lookup. Two selected file slots
+   have the same ID exactly when their name bytes are equal, and every
+   allocated ID comes from such a slot. [The writer proof](../verification/aeneas/LinkBatchFileIds.lean)
+   identifies the whole vector with the array used by both writers.
+
    [The archive fixture](../verification/link_reference_partition.py)
    reaches the native GNU sharding thresholds with a dormant member.
    Two objects read the same globals in different orders, including
