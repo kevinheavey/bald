@@ -201,6 +201,37 @@ fn lld_archive_only_link_takes_the_members_target() {
     }
 }
 
+#[test]
+fn partial_links_share_section_names_with_their_relocation_tables() {
+    skip_unless!(available("llvm-mc") && available("llvm-readelf"), "skip: llvm-mc or llvm-readelf unavailable");
+    let case = Case::new();
+    for (triple, emulation, prefix) in [("i386", "elf_i386", ".rel"), ("x86_64", "elf_x86_64", ".rela")] {
+        case.assemble(triple, "plain", ".text\n.globl _start\n_start: ret\n.section .refs,\"aw\"\n.long _start\n");
+        case.assemble(
+            triple,
+            "group",
+            ".section .grouped,\"aG\",@progbits,key,comdat\n.long _start\n.section .note.GNU-stack,\"\"\n",
+        );
+        for linker in ["ld.bfd", "ld.lld"] {
+            case.link(linker, &["-m", emulation, "-r", "plain.o", "-o", "first.o"]);
+            case.link(linker, &["-m", emulation, "-r", "first.o", "group.o", "-o", "second.o"]);
+            for (file, grouped) in [("first.o", false), ("second.o", true)] {
+                let headers = case.readelf("-SW", file);
+                let (_, names) = case.section_bytes(file, ".shstrtab");
+                let has_string = |s: &str| names.split(|&b| b == 0).any(|n| n == s.as_bytes());
+                assert_eq!(has_string(".group"), grouped, "{headers}");
+                assert_eq!(has_string(".note.GNU-stack"), grouped || linker == "ld.lld", "{headers}");
+                for name in [".refs", ".grouped"].into_iter().take(1 + usize::from(grouped)) {
+                    let relocation = format!("{prefix}{name}");
+                    assert!(headers.split_whitespace().any(|s| s == name), "{headers}");
+                    assert!(headers.split_whitespace().any(|s| s == relocation), "{headers}");
+                    assert!(has_string(&relocation) && !has_string(name), "{headers}");
+                }
+            }
+        }
+    }
+}
+
 /// LLD 23 copies the relocations of a `-r` link in the encoding of the input
 /// relocation section: CREL inputs (`.crel.text`, `SHT_CREL`) give `.crel.*`
 /// output tables (an output section whose relocations all come from RELA inputs
@@ -223,6 +254,8 @@ fn lld_partial_link_keeps_crel_relocation_tables() {
     case.link("ld.lld", &["-r", "c.o", "ordinary.o", "-o", "mixed.o"]);
     let headers = case.readelf("-SW", "mixed.o");
     assert!(headers.contains(".crel.text"), "{headers}");
+    let (_, names) = case.section_bytes("mixed.o", ".shstrtab");
+    assert!(!names.split(|&b| b == 0).any(|s| s == b".text" || s == b".other"));
     assert!(
         headers.lines().any(|line| {
             let mut fields = line.split_whitespace().skip_while(|&field| field != ".rela.other");
@@ -355,6 +388,16 @@ fn compressed_partial_links_write_relocations_at_their_final_offsets() {
                 assert!(actual == expected, "{linker} {flag} {name}");
             }
         }
+        // Partial links hash the uncompressed image, including both tables
+        // at their original offsets. Reuse packed.o to exercise stale bytes.
+        let note = |flag, file| {
+            case.link(linker, &["-r", "--build-id=sha1", flag, "data.o", "debug.o", "-o", file]);
+            case.section_bytes(file, ".note.gnu.build-id").1
+        };
+        let plain = note("--compress-debug-sections=none", "plain.o");
+        assert!(plain[16..].iter().any(|&byte| byte != 0));
+        assert_eq!(note("--compress-debug-sections=zlib", "packed.o"), plain);
+        assert_eq!(note("--compress-debug-sections=zstd", "packed.o"), plain);
     }
 }
 

@@ -54,8 +54,6 @@ theorem splitInput (d : ParserDriver) (i : I) (lld : Bool) (arg src : Str) (retr
   | ordinary => exact fresh it _ _ _ read
   | retry => exact fromOriginal it _ _ _
 
-variable {σ : Type} [CliWidths.Tables σ]
-
 theorem decision (d : ParserDriver) (i : I) (lld : Bool) (arg src : Str) (retry short : Bool)
     {v : Option Str} {j : I} (read : it.next i = ok (v,j)) :
     let (head,next) := expected i lld (model d).1 arg src retry short v j

@@ -8,7 +8,7 @@ if (( $# != 1 )) && [[ $# != 2 || ( ${2-} != --cli && ${2-} != --reference ) ]];
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=cc93e57c37abb7220c71e1c9993ee16174cc2146
+pin=bf40d941aa7d848c8e456a24a67352eabc154579
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -357,26 +357,27 @@ target_lookup() {
     # escape test. Joining the borrowed callback here is unsupported.
     "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
         -impl-namespace -split-files -dest ResolveTarget resolve_target.llbc
-    cp "$src/ResolveTarget/FunsExternal.lean" ResolveTarget/
     local m
-    for m in ResolveTarget/{Types,FunsExternal,Funs}; do compile "$m.lean"; done
+    for m in ResolveTarget/{Types,Funs}; do compile "$m.lean"; done
 }
 
 # Also run in the focused reference job. The local imports below include
 # both translated x86-64 writers.
 target_check() (
     cd "$out/fresh"
+    cp "$src"/LinkBindingCommon.lean "$src"/LinkCommon*.lean .
     export LEAN_PATH="$PWD:$out:$out/reference:$libs"
-    cp "$src"/LinkTarget*.lean "$src"/LinkBatch*.lean "$src"/LinkBindingCommon.lean "$src"/LinkCommon*.lean .
+    cp "$src"/LinkTarget*.lean "$src"/LinkBatch*.lean .
     local modules=(LinkTarget LinkTargetLookup LinkTargetWeak LinkTargetImports LinkTargetSource
         LinkTargetReserved LinkTargetBounds LinkTargetWrite LinkTargetRefines LinkTargetRead LinkTargetInput
         LinkTargetRow LinkTargetPhysical LinkTargetLocal LinkTargetExports
         LinkTargetEligible LinkTargetImage LinkTargetIndexed LinkTargetSearch LinkTargetScan LinkTargetZero
         LinkTargetRela LinkTargetRecord LinkTargetPatch LinkTargetApplied LinkTargetProofs
-        LinkBatchRead LinkBatchLookup LinkBatchStep LinkBatchLoop LinkBatchRefines LinkBatchProofs
-        LinkBindingCommon LinkCommonFold LinkCommonTarget LinkCommonRefines LinkCommonBatch LinkCommonProofs)
+        LinkBindingCommon LinkCommonFold LinkCommonTarget LinkCommonRefines LinkCommonBatch LinkCommonProofs
+        LinkBatchRead LinkBatchLookup LinkBatchSymbols LinkBatchSizes LinkBatchStep
+        LinkBatchLoop LinkBatchRefines LinkBatchProofs)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' \
-        "$out"/{SymbolInput,RelaInput,ResolveTarget}/{Types,FunsExternal,Funs}.lean \
+        "$out"/{SymbolInput,RelaInput}/{Types,FunsExternal,Funs}.lean "$out"/ResolveTarget/{Types,Funs}.lean \
         "$out"/Eligible/{Types,Funs}.lean "$out/RelrInput.lean" "${modules[@]/%/.lean}"; then
         echo "Unexpected declaration in the replacement resolver refinement" >&2
         exit 1
@@ -412,6 +413,14 @@ fresh_check() (
         --include bald_resolve_types::Global --include 'bald_output_apply_types::_::applied_symbolic_word' \
         --include 'bald_output_apply_types::_::symbolic_rela_word' \
         --opaque 'bald_output_apply_types::_::applied_symbolic_word::_::call_once' \
+        --include bald_output_apply_types::_::size_in_place --include bald_elf_abi::Sym \
+        --include bald_reloc_scan::GF_DYNAMIC --include bald_reloc_scan::GF_BASE_REL \
+        --include bald_reloc_scan::GF_STATIC_SIZE --include bald_resolve_types::_::visibility \
+        --include bald_reloc::size_in_place --include bald_reloc::symbol_size \
+        --include bald_resolve_types::_::is_defsym_alias \
+        --include bald_layout_placement::Deletions --include bald_layout_placement::_::is_empty \
+        --opaque 'bald_output_apply_types::_::size_in_place::_::call_once' \
+        --opaque 'bald_reloc::symbol_size::_::_::_::call_once' --opaque 'bald_input_types::_::sym_real_section' \
         --opaque crate::got::apply --opaque crate::tls::apply \
         --dest-file "$PWD/apply_x86.llbc" \
         -- --locked -p bald-output-apply-x86-64 --lib --no-default-features
@@ -428,9 +437,24 @@ fresh_check() (
         --include bald_elf_types --dest-file "$PWD/fresh_store.llbc" \
         -- --locked -p bald-output-apply-util --lib --no-default-features
     extract fresh_store
+
+    # Read symbols by the index decoded from r_info, in both orders
+    # used by the production loop before dispatch.
+    frontend --start-from crate::symbol_value \
+        --include bald_input_types::SymbolValue --include 'bald_input_types::_::get' \
+        --include bald_input_types::symbol_flags --include bald_input_types::SymbolId \
+        --include 'bald_input_types::_::index' --include bald_input_types::ObjectFile \
+        --include 'bald_input_types::_::ZERO' --dest-file "$PWD/site_value.llbc" \
+        -- --locked -p bald-output-apply-merge --lib --no-default-features
+    mkdir SiteValue
+    "$aeneas" -backend lean -all-computable -sequential -no-progress-bar -abort-on-error \
+        -split-files -impl-namespace -checks -strict-joins -dest SiteValue site_value.llbc
+    cp "$src"/SiteValue/{TypesExternal,FunsExternal}.lean SiteValue/
     cp "$src"/LinkFresh*.lean "$src"/LinkDispatch*.lean .
     local modules=(FreshStore LinkFreshStore LinkFreshInstall LinkFreshOperation
-        ApplyX86/{TypesExternal,Types,FunsExternal,Funs} LinkDispatchAux LinkDispatchRoute
+        SiteValue/{TypesExternal,Types,FunsExternal,Funs} LinkDispatchValues LinkDispatchValueInput
+        ApplyX86/{TypesExternal,Types,FunsExternal,Funs} LinkDispatchSize LinkDispatchLookup
+        LinkDispatchExample LinkDispatchAux LinkDispatchRoute
         LinkDispatchResult LinkDispatchAbsolute LinkDispatchSigned LinkDispatchRelative
         LinkDispatchRefines LinkDispatchWrite LinkDispatchInput LinkDispatchProofs LinkFreshRefines)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
@@ -467,9 +491,8 @@ requirements() {
     mkdir ElfReplaceDynsym
     "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
         -checks -strict-joins -split-files -dest ElfReplaceDynsym elf_replace_dynsym.llbc
-    cp "$src/ElfReplaceDynsym/TypesExternal.lean" ElfReplaceDynsym/
     cp "$v"/Dyn{Writer,Encode}Mir.lean "$src"/{DynBytes,DynEncodeRefines}.lean .
-    local modules=(ElfReplaceDynsym/{TypesExternal,Types,Funs} DynWriterMir DynEncodeMir DynBytes DynEncodeRefines)
+    local modules=(ElfReplaceDynsym/{Types,Funs} DynWriterMir DynEncodeMir DynBytes DynEncodeRefines)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
         echo "Unexpected declaration in version encoder proof" >&2
         exit 1
@@ -728,9 +751,10 @@ cli() {
     local -a base=(CliGroups CliInfo CliQuote CliMode CliPolicy CliArgs CliHistory CliDriver CliChoice CliOffers CliSource CliDeferred CliSlots CliResponse
         CliMultiple CliBracketState)
     local -a rust=(CliScan ElfMode CliWords CliFlavor CliHead CliInputs CliErrors CliUnresolved CliTable CliCommon CliQuoting CliInitial CliTrie
-        CliGnu/{Types,FunsExternal,Funs}
+        CliPrefix/{Types,FunsExternal,Funs} CliGnu/{Types,FunsExternal,Funs}
         CliArity/{TypesExternal,Types,FunsExternal,Funs} CliParser/{TypesExternal,Types,FunsExternal,Funs}
-        CliWorkers/{TypesExternal,Types,FunsExternal,Funs})
+        CliGuard/{TypesExternal,Types,FunsExternal,Funs} CliConflict
+        CliTail/{TypesExternal,Types,FunsExternal,Funs} CliWorkers/{TypesExternal,Types,FunsExternal,Funs})
     local -a proofs=(CliScanRefines CliModeRefines CliInputsRefines CliText CliSlotRefines CliDeferredRefines
         CliDiagnostics CliSlotGrammar CliSwitchRefines
         CliParserRefines CliPolicyRefines CliTableRefines CliBytesRefines CliWriterRefines
@@ -738,9 +762,12 @@ cli() {
         CliPrefixRefines CliChoiceRefines CliReaderRefines CliGateRefines CliReservedRefines CliNamesRefines CliOfferRefines
         CliFilterRefines CliResolveRefines CliQuoteRefines
         CliWordsRefines CliSpelling CliJoined CliLongRefines CliCanonical
-        CliGnuCatalogue CliGnuKnown CliShortOperand CliGnuRefines CliNormalize CliPrepare
+        CliSorted CliSortedFind CliSortedLookup CliSortedNames CliSortedTables CliSortedExact
+        CliGnuCatalogue CliGnuKnown CliIdentities CliSingle
+        CliPrefixNames CliPrefixChoice CliPrefixScan CliPrefixTable CliPrefixGuard CliPrefixInput CliPrefixRun
+        CliShortOperand CliGnuRefines CliNormalize CliPrepare
         CliTrieEdge CliTrieExact CliTrieChoice CliTrieLookup CliTriePolicy CliSchema CliNativeExact
-        CliArityTables CliArityOrder CliArityPrefix CliArityRefines
+        CliExtensions CliPePrefix CliPeWidths CliArityTables CliArityOrder CliArityPrefix CliArityRefines
         CliDarwin CliDarwinHeads CliDarwinMarker CliDarwinRefines
         CliWasmWords CliWasmSeek CliWasmPossible CliWasm CliWasmRefines CliWasmStartup
         CliStartupRefines CliInfoRefines
@@ -751,7 +778,9 @@ cli() {
         CliThreadRequest CliThreadJoined CliThreadPrepare CliThreadRoute CliThreadRun CliThreadError
         CliThreadHistory CliValidateCoff CliValidateNames CliValidatePe CliValidateFlags CliValidateGnu
         CliValidateRefines CliValidateRun CliValidateThread CliFlavorRefines
-        CliPathRefines CliRoleRefines CliRoleRun CliAudit)
+        CliPathRefines CliRoleRefines CliRoleRun
+        CliGuardNames CliGuardRefines CliGuardCoff CliGuardRun CliGuardPath
+        CliSeparator CliSeparatorRun CliSeparatorRoute CliAudit)
     translate cli_scan driver-options --include bald_driver_option_bounds \
         --start-from crate::scan::wasm_selected --include bald_args_spelling::program::Flavor \
         --include bald_args_spelling::wasm::separate_value \
@@ -769,6 +798,15 @@ cli() {
         --include bald_args_spelling::short_with_one_dash
     translate cli_common args-spelling --no-code-duplication \
         --start-from crate::scan::CommonOperand::parse --start-from crate::scan::CommonOperand::count
+    # Reuse the group state and both group queries from CliInputs.
+    frontend --start-from crate::joined::separator --include bald_args_state \
+        --include bald_args_common::InputKind --dest-file "$out/cli_tail.llbc" \
+        -- --locked -p bald-args-parse-c --lib --no-default-features
+    mkdir CliTail
+    "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
+        -strict-joins -namespace CliTail -split-files -dest CliTail cli_tail.llbc
+    cp "$src"/CliTail/{TypesExternal,FunsExternal}.lean CliTail/
+    sed -i '/^namespace CliTail$/a variable {σ : Type} [Platform σ]' CliTail/{Types,Funs}.lean
     # Reuse the already translated cursor and numeric lookahead with the worker handler.
     frontend --no-code-duplication \
         --start-from crate::Grammar::select --start-from crate::Threads::parse \
@@ -783,34 +821,56 @@ cli() {
         -strict-joins -split-files -dest CliWorkers cli_workers.llbc
     cp "$src"/CliWorkers/{TypesExternal,FunsExternal}.lean CliWorkers/
     translate cli_trie driver-options-trie --start-from crate::transition \
-        --start-from crate::exact --start-from crate::lookup
-    # Share GNU membership with the parser and the arity scan. An abbreviation
-    # lookup supplies a possible expanded name, never its operand count.
+        --start-from crate::exact --start-from crate::lookup --start-from crate::sorted::find
+    # Keep the compiled table, alias passes and emulation choices in the
+    # same translation as the operand scanner's empty extra vocabulary.
+    frontend --start-from crate::scan::gnu_expansion --start-from crate::scan::expanded_arity \
+        --opaque crate::short_with_one_dash --opaque crate::parsed_long_option --opaque crate::scan::before_equals \
+        --dest-file "$out/cli_prefix.llbc" -- --locked -p bald-args-spelling --lib --no-default-features
+    mkdir CliPrefix
+    "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
+        -filter-trait-methods -strict-joins -split-files -namespace CliPrefix -dest CliPrefix cli_prefix.llbc
+    cp "$src/CliPrefix/FunsExternal.lean" CliPrefix/
+    # Both the parser and the arity scan reuse this exact-name lookup.
     frontend --no-code-duplication \
         --start-from crate::known_gnu_long_option --start-from crate::scan::gnu_operands \
         --opaque crate::scan::gnu_expansion --opaque crate::scan::before_equals \
-        --opaque crate::short_with_one_dash --dest-file "$out/cli_gnu.llbc" \
+        --opaque crate::short_with_one_dash --opaque crate::exact_gnu_long_option --opaque crate::gnu_required_option \
+        --dest-file "$out/cli_gnu.llbc" \
         -- --locked -p bald-args-spelling --lib --no-default-features
     mkdir CliGnu
     "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
         -strict-joins -split-files -namespace CliGnu -dest CliGnu cli_gnu.llbc
     cp "$src/CliGnu/FunsExternal.lean" CliGnu/
-    sed -i '/^namespace CliGnu$/a variable {σ : Type} [Expansion σ]' CliGnu/Funs.lean
     # Arity and validation share tables. Translate them without duplicating code,
     # separately from the loops that call it. Reuse the shared vocabulary
-    # and emulation classifier. Keep generated tables as inputs to the
-    # same packed lookup code used by the executable.
+    # and emulation classifier. Include both sorted name tables. Only
+    # the larger per-driver trie arrays are supplied as table inputs.
     frontend --no-code-duplication --start-from crate::scan::operand_count \
-        --start-from crate::validate --start-from crate::Matched::pe_library \
-        --opaque crate::scan::native_operand --opaque crate::scan::pe_operands \
+        --start-from crate::validate --start-from crate::Matched::pe_library --start-from crate::coff_question \
+        --start-from crate::scan::pe_arity --opaque bald_args_spelling::scan::expanded_arity \
         --opaque crate::ELF --opaque crate::COFF --opaque crate::MACHO --opaque crate::MINGW --opaque crate::GNU \
         --opaque bald_args_spelling::scan::CommonOperand --dest-file "$out/cli_arity.llbc" \
         -- --locked -p bald-driver-options --lib --no-default-features
     mkdir CliArity
     "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
-        -strict-joins -namespace CliWidths -split-files -dest CliArity cli_arity.llbc
+        -filter-trait-methods -strict-joins -namespace CliWidths -split-files -dest CliArity cli_arity.llbc
     cp "$src"/CliArity/{TypesExternal,FunsExternal}.lean CliArity/
     sed -i '/^namespace CliWidths$/a variable {σ : Type} [Tables σ]' CliArity/Funs.lean
+    # Share the extracted validation and Matched record with the operand
+    # scanner. The switch decision itself runs before the operand cursor.
+    frontend --no-code-duplication --start-from crate::switch::inspect \
+        --opaque bald_driver_options::Matched --opaque bald_driver_options::validate \
+        --dest-file "$out/cli_guard.llbc" -- --locked -p bald-args-pe-gnu --lib --no-default-features
+    mkdir CliGuard
+    "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
+        -strict-joins -namespace CliGuard -split-files -dest CliGuard cli_guard.llbc
+    cp "$src"/CliGuard/{TypesExternal,FunsExternal}.lean CliGuard/
+    sed -i '/^namespace CliGuard$/a variable {σ : Type} [CliWidths.Tables σ]' CliGuard/Funs.lean
+    frontend --no-code-duplication --start-from crate::misread_long_option \
+        --include bald_args_spelling::scan::before_equals --dest-file "$out/cli_conflict.llbc" \
+        -- --locked -p bald-args-gnu-clusters --lib --no-default-features
+    extract cli_conflict -namespace CliConflict
     translate cli_quoting args-spelling --no-code-duplication \
         --start-from crate::scan::ResponseQuoting::parse --start-from crate::scan::ResponseQuoting::update
     translate cli_initial response --no-code-duplication --start-from crate::Quoting::initial
@@ -828,7 +888,7 @@ cli() {
     translate cli_head args-parser --no-code-duplication --start-from crate::next_option
     translate cli_inputs args-state --include bald_args_common \
         --start-from bald_args_common::finish_library_search \
-        --opaque bald_args_common::InputKind --include bald_args_brackets --include 'core::option::*::or' \
+        --opaque bald_args_common::InputKind --include bald_args_brackets \
         --start-from bald_args_common::MultipleDefinitions::set_long_option \
         --start-from bald_args_common::MultipleDefinitions::allow_from_z \
         --start-from bald_args_common::MultipleDefinitions::allowed \
@@ -858,7 +918,7 @@ cli() {
     "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
         -strict-joins -split-files -dest CliParser cli_parser.llbc
     cp "$src"/CliParser/{TypesExternal,FunsExternal}.lean CliParser/
-    sed -i '/^namespace bald_args_pe_gnu$/a variable {σ : Type} [Resolve σ] {τ : Type} [CliWidths.Tables τ]' CliParser/Funs.lean
+    sed -i '/^namespace bald_args_pe_gnu$/a variable {σ : Type} [Resolve σ]' CliParser/Funs.lean
     # ResolvedPolicy is a newtype with a libraries method and a field of the same name.
     frontend --no-code-duplication --include bald_args_elf \
         --start-from crate::DiagnosticPolicy::action --start-from crate::DiagnosticPolicy::retain_output \
@@ -908,8 +968,14 @@ class scan.Emulation (model : outParam Type) where\n  resolve : ProgramDriver �
     fi
     for name in "${base[@]}"; do cp "$v/$name.lean" .; done
     for name in "${proofs[@]}"; do
-        if [[ $name == CliGnuCatalogue ]]; then
+        if [[ $name == CliSortedNames ]]; then
+            python3 "$v/cli_catalogue.py" --packed "$root/crates/bald-driver-options/src" >"$name.lean"
+        elif [[ $name == CliGnuCatalogue ]]; then
             python3 "$v/cli_catalogue.py" --gnu "$root/crates/bald-args-spelling/src/gnu-options.txt" >"$name.lean"
+        elif [[ $name == CliIdentities ]]; then
+            python3 "$v/cli_catalogue.py" --identities "$root/crates/bald-args-spelling/src/gnu-options.txt" >"$name.lean"
+        elif [[ $name == CliSingle ]]; then
+            python3 "$v/cli_catalogue.py" --single "$root/crates/bald-args-spelling/src/parsed-options.txt" >"$name.lean"
         elif [[ $name == CliLongRefines ]]; then
             python3 "$v/cli_catalogue.py" "$root/crates/bald-args-spelling/src/parsed-options.txt" >"$name.lean"
         else

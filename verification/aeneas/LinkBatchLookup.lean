@@ -61,7 +61,7 @@ theorem scalar64 {n : Nat} (small : n < 2^64) : (scalar n : Std.U64).val = n :=
   (BitVec.toNat_ofNat ..).trans (Nat.mod_eq_of_lt small)
 
 def Addressed (t : Destination) (kind : Kind) (value : Nat) :=
-  (t.weak_undefined → t.address.val = 0) ∧ t.import = none ∧ (operandValue kind t).val = value
+  (t.weak_undefined → t.address.val = 0 ∧ t.size = 0#u64) ∧ t.import = none ∧ (operandValue kind t).val = value
 
 theorem actual (file : Implements j l out) (small : (catalog j).length ≤ 2^64)
     (live : a ∈ sites j.source (oracle j.source.input)) {k : Nat} (named : a.key = some k)
@@ -81,29 +81,27 @@ theorem actual (file : Implements j l out) (small : (catalog j).length ≤ 2^64)
   cases h : a.kind.isSize <;> simp only [targetFor,h,ite_false,ite_true,translated,operandValue,
     Bool.false_eq_true] at room ⊢ <;> exact scalar64 room
 
-abbrev SelectorFn := Job → Layout → Global → Use → Action → Result (Resolution Destination)
+/-- A symbol decision is independent of relocation offsets, kinds
+and intermediate output buffers. -/
+abbrev SelectorFn := Job → Layout → Global → Option Nat → Bool → Result (Resolution Destination)
 
 def correct (select : SelectorFn) (j : Job) (l : Layout) :=
-  ∀ {a x}, a ∈ sites j.source (oracle j.source.input) → Action.denotes x a →
-    ∀ g id exec buf,
-      let u := buildUse j l id exec buf x
-      ∃ t, select j l g u x = ok (.resolved t) ∧
-        Addressed t x.kind (place l (oracle j.source.input) a).target
+  ∀ {a}, a ∈ sites j.source (oracle j.source.input) → ∀ g,
+    ∃ t, select j l g a.key a.weakUndef = ok (.resolved t) ∧
+      Addressed t a.kind (place l (oracle j.source.input) a).target
 
-def resolve : SelectorFn := fun j _ g u x =>
-  match x.symbol with
+def resolve : SelectorFn := fun j l g sym weak =>
+  match sym with
   | none => ok (.resolved nullTarget)
-  | some k => resolveTarget (seed g (catalog j)) (candidates j.source.input k) u x.weak
+  | some k => resolveWith (seed g (catalog j)) (candidates j.source.input k)
+      (lookupAt l (catalog j)) weak
 
 theorem resolves (file : Implements j l out) (small : (catalog j).length ≤ 2^64) :
     correct resolve j l := by
-  intro a x live den g id exec buf u
-  have kind := den.1
-  have sym := den.2.2.2.2.2.1
-  have weak := den.2.2.2.2.2.2
+  intro a live g
   cases h : a.key with
   | none =>
-    exact ⟨nullTarget,by simp [resolve,sym,h],
+    exact ⟨nullTarget,by simp [resolve],
       by simp [Addressed,operandValue,nullTarget,place,h]⟩
   | some k =>
     let ds := candidates j.source.input k
@@ -112,19 +110,18 @@ theorem resolves (file : Implements j l out) (small : (catalog j).length ≤ 2^6
       have count := file.2.resolved.1 k
       simp only [ds,spec,decide_eq_false_iff_not]
       omega
-    rw [resolve,sym,h]
-    change ∃ t, resolveTarget p ds u x.weak = _ ∧ _
-    rw [resolveTarget,fold_refines]
+    rw [resolve]
+    change ∃ t, resolveWith p ds (lookupAt l (catalog j)) a.weakUndef = _ ∧ _
+    rw [resolveWith,fold_refines]
     cases winner : (spec ds).winner with
     | some d =>
-      refine ⟨u.target (p.symbol d),?_,?_⟩
+      refine ⟨lookupAt l (catalog j) (p.symbol d),?_,?_⟩
       · cases alt : d.weak <;> simp [image,clean,winner,alt]
-      rw [kind]
       exact actual file small live h winner
     | none =>
       have miss : oracle j.source.input k = none := winner
       have isWeak := (live_binding file.2 live h).2 miss
-      exact ⟨weakTarget,by simp [image,clean,winner,start,weak,isWeak],
+      exact ⟨weakTarget,by simp [image,clean,winner,start,isWeak],
         by simp [Addressed,operandValue,weakTarget,place,h,miss]⟩
 
 end LinkReference.Batch

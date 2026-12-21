@@ -161,3 +161,95 @@ jobs:
         run: scripts/check-wasm-width-aeneas.sh "$RUNNER_TEMP/aeneas"
       - name: Verify WebAssembly memory limits and diagnostic order in both overflow modes
         run: scripts/check-wasm-limits-aeneas.sh "$RUNNER_TEMP/aeneas"
+      - name: Verify WebAssembly build-ID options and section headers in both overflow modes
+        run: scripts/check-wasm-identifier-aeneas.sh "$RUNNER_TEMP/aeneas"
+
+  wasm-output:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    container:
+      image: ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea
+      options: --init -v /tmp:/tmp --ulimit core=0
+    defaults:
+      run:
+        shell: bash
+    env:
+      CHARON_TOOLCHAIN_IS_IN_PATH: '1'
+      OPAMJOBS: 3
+      LEAN_NUM_THREADS: 3
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/pinned-ubuntu
+        with:
+          rust-toolchain: 'false'
+          disable-host-core-handler: 'false'
+          packages: opam elan libgmp-dev m4 rsync zstd
+      - uses: ./.github/actions/aeneas
+        with:
+          check-script: scripts/check-relr-aeneas.sh
+      - name: Verify WebAssembly output modes, interfaces and diagnostics in both overflow modes
+        run: scripts/check-wasm-kind-aeneas.sh "$RUNNER_TEMP/aeneas"
+      - name: Verify WebAssembly unresolved symbols and missing exports in both overflow modes
+        run: scripts/check-wasm-unresolved-aeneas.sh "$RUNNER_TEMP/aeneas"
+      - name: Verify WebAssembly runtime options and backend readers in both overflow modes
+        run: scripts/check-wasm-runtime-aeneas.sh "$RUNNER_TEMP/aeneas"
+
+  wasm-marks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    container:
+      image: ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea
+      options: --init -v /tmp:/tmp --ulimit core=0
+    defaults:
+      run:
+        shell: bash
+    env:
+      CHARON_TOOLCHAIN_IS_IN_PATH: '1'
+      OPAMJOBS: 3
+      LEAN_NUM_THREADS: 3
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/pinned-ubuntu
+        with:
+          rust-toolchain: 'false'
+          disable-host-core-handler: 'false'
+          packages: opam elan libgmp-dev m4 rsync zstd
+      - uses: ./.github/actions/aeneas
+        with:
+          check-script: scripts/check-relr-aeneas.sh
+      - name: Verify WebAssembly worker bitmaps and materialization in both overflow modes
+        run: scripts/check-wasm-marks-aeneas.sh "$RUNNER_TEMP/aeneas"
+      - name: Verify WebAssembly relocation overlaps and string addresses in both overflow modes
+        run: scripts/check-wasm-lookups-aeneas.sh "$RUNNER_TEMP/aeneas"
+
+  wasm-code:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    container:
+      image: ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea
+      options: --init -v /tmp:/tmp --ulimit core=0
+    defaults:
+      run:
+        shell: bash
+    env:
+      CHARON_TOOLCHAIN_IS_IN_PATH: '1'
+      OPAMJOBS: 3
+      LEAN_NUM_THREADS: 3
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/pinned-ubuntu
+        with:
+          rust-toolchain: 'false'
+          disable-host-core-handler: 'false'
+          packages: opam elan libgmp-dev m4 rsync zstd
+      - uses: ./.github/actions/aeneas
+        with:
+          check-script: scripts/check-relr-aeneas.sh
+      - name: Verify WebAssembly compression coordinates in both overflow modes
+        run: scripts/check-wasm-compress-aeneas.sh "$RUNNER_TEMP/aeneas"

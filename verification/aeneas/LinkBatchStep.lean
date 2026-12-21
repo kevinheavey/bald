@@ -1,4 +1,4 @@
-import LinkBatchLookup
+import LinkBatchSizes
 
 /-! A batch consists of two runs over the same records. Each run
 starts with the physical input section. A later call consumes the
@@ -13,42 +13,83 @@ set_option maxHeartbeats 2000000
 open bald_resolve_binding.bald_input_types bald_resolve_binding.bald_resolve_types
 
 inductive Writer where
-  | fresh (site : Action → Dispatch.Environment)
+  | fresh (first : Bool) (file : bald_output_apply_merge.bald_input_types.ObjectFile)
+      (ambient : Direct.ApplyInput)
   | repair
 
-def Writer.write (w : Writer) (x : Action) (buf : Buffer) (base : Std.U64)
-    (exec : Bool) (t : Destination) : Result (Option Buffer) := do
+inductive Loaded where
+  | fresh (layout : Direct.ApplyInput) (symbols : Dispatch.Values.Table)
+  | repair (symbols : Symbols)
+
+def Writer.load (w : Writer) (s : Symbols) : Loaded :=
   match w with
-  | .fresh site =>
+  | .fresh first file ambient => .fresh (s.configure ambient) (s.table first file)
+  | .repair => .repair s
+
+def step (w : Loaded) (base : Std.U64) (exec : Bool) (buf : Buffer)
+    (x : Action) : Result (Option Buffer) := do
+  match w with
+  | .fresh layout symbols =>
     let offset ← core.convert.num.ptr_try_from_impls.TryFromUsizeU64.try_from x.row.offset
     match offset with
     | .Err _ => ok none
-    | .Ok i => Dispatch.invoke (site x) x.row.sym x.row.kind buf i base x.row.offset t x.row.addend
-  | .repair =>
-    let reply ← bald_elf_replace_reloc.apply buf base exec
-      (x.row.kind,x.row.offset,x.row.addend) t staticMode
-    match reply with
-    | (.Ok none,dst) => ok (some dst)
+    | .Ok i =>
+      Dispatch.atSite layout symbols x.row.sym x.row.kind buf i base x.row.offset x.row.addend
+  | .repair s =>
+    match s.rows[x.row.sym.val]? with
+    | some (some t) =>
+      let reply ← bald_elf_replace_reloc.apply buf base exec
+        (x.row.kind,x.row.offset,x.row.addend) t staticMode
+      match reply with
+      | (.Ok none,dst) => ok (some dst)
+      | _ => ok none
     | _ => ok none
 
-def step (selector : SelectorFn) (w : Writer) (j : Job) (l : Layout) (g : Global) (id : Nat) (exec : Bool)
-    (buf : Buffer) (x : Action) : Result (Option Buffer) := do
-  let u := buildUse j l id exec buf x
-  let found ← selector j l g u x
-  match found with
-  | .resolved t => w.write x buf u.base exec t
-  | _ => ok none
+/-- The repair writer handles a NONE entry before inspecting the target. -/
+theorem repair_none (src : Buffer) (base : Std.U64) (exec : Bool) (r : Raw)
+    (target : Destination) (tag : r.kind.val = 0) (inRange : r.offset.val ≤ src.val.length) :
+    bald_elf_replace_reloc.apply src base exec (r.kind,r.offset,r.addend)
+      target staticMode = ok (.Ok none,src) := by
+  obtain ⟨i,cast,_⟩ := castPos r.offset (inRange.trans src.property)
+  have code : r.kind = 0#u32 := UScalar.eq_of_val_eq tag
+  unfold bald_elf_replace_reloc.apply
+  dsimp only [Aeneas.Std.uncurry]
+  simp only [cast,core.result.Result.map_err,core.result.Result.Insts.CoreOpsTry.branch,
+    lift,bind_ok,code]
+  rfl
+
+/-- A fresh link checks the offset and skips the special symbol-free
+row before dispatch. A repair passes the row to the Rust writer. -/
+def Loaded.noop (w : Loaded) (base : Std.U64) (exec : Bool) (src : Buffer) (r : Raw) :
+    Result (Option Buffer) := do
+  if r.offset.val ≤ src.val.length then
+    match w with
+    | .fresh _ _ => ok (some src)
+    | .repair _ =>
+      let reply ← bald_elf_replace_reloc.apply src base exec (r.kind,r.offset,r.addend)
+        nullTarget staticMode
+      match reply with
+      | (.Ok none,dst) => ok (some dst)
+      | _ => ok none
+  else ok none
+
+theorem noop_ok (w : Loaded) (base : Std.U64) (exec : Bool) (src : Buffer) (r : Raw)
+    (tag : r.kind.val = 0) (inRange : r.offset.val ≤ src.val.length) :
+    w.noop base exec src r = ok (some src) := by
+  cases w <;> simp [Loaded.noop,inRange,repair_none src base exec r nullTarget tag inRange]
 
 variable {r : Request} {j : Job} {l : Layout} {out : ByteArray} {x : Action} {a : Site}
 
 theorem step_ok (ready : prepare r = .ok j) (file : Implements j l out)
     {selector : SelectorFn} (pick : correct selector j l) (live : a ∈ sites j.source (oracle j.source.input))
-    (den : x.denotes a) {p : Part} (mem : p ∈ j.parts) (owner : a.owner = p.block.id)
+    {idx : Nat} {obj : FileInfo} (den : x.denotes a) (indexed : x.indexed idx obj)
+    {p : Part} (mem : p ∈ j.parts) (owner : a.owner = p.block.id)
     (g : Global) (exec : Bool) (buf : Buffer)
     (len : buf.val.length = p.size) (host : p.size + 8 ≤ Std.Usize.max) :
     let field := place l (oracle j.source.input) a
     a.offset + field.write.bytes.length ≤ p.size ∧
-    ∃ dst : Buffer, (∀ w, step selector w j l g p.block.id exec buf x = ok (some dst)) ∧
+    ∃ dst : Buffer, (∀ w : Writer, step (w.load (collect selector j l g idx obj)) (scalar (atId l p.block.id).address)
+        exec buf x = ok (some dst)) ∧
       dst.val.map UScalar.val = (buf.val.take a.offset).map UScalar.val ++ field.write.bytes ++
         (buf.val.drop (a.offset + field.write.bytes.length)).map UScalar.val := by
   intro f
@@ -59,8 +100,11 @@ theorem step_ok (ready : prepare r = .ok j) (file : Implements j l out)
   have within : a.offset + f.write.bytes.length ≤ p.size := by rw [Field.length]; exact fit
   have wordEq : (scalar (atId l p.block.id).address : Std.U64).val = (atId l p.block.id).address :=
     scalar64 (by have bound := base_fits file mem; omega)
-  obtain ⟨t,found,weak,plain,val⟩ := pick live den g p.block.id exec buf
-  obtain ⟨kind,ord,tag,offset,add,_⟩ := den
+  obtain ⟨t,found,weak,plain,val⟩ := pick live g
+  obtain ⟨kind,ord,tag,offset,add,sym,unbound⟩ := den
+  rw [← sym,← unbound] at found
+  rw [← kind] at val
+  have hit := collected indexed found
   have exactField : u.operand.field (operandValue x.kind t).val = f := by
     rw [Operand.field,val]
     simp only [u,Use.operand,buildUse,wordEq,f,place,owner,offset,add,kind]
@@ -74,19 +118,18 @@ theorem step_ok (ready : prepare r = .ok j) (file : Implements j l out)
       decide_eq_true inBounds⟩
   obtain ⟨i,cast,idx⟩ := castPos x.row.offset (by omega)
   obtain ⟨dst,repair,fresh,frame⟩ :=
-    Fresh.write_target t weak plain u ord rfl (fun _ => rfl) i idx (by change buf.val.length + 8 ≤ _; omega) enc
+    Fresh.write_target t (fun h => (weak h).1) plain u ord rfl (fun _ => rfl) i idx (by change buf.val.length + 8 ≤ _; omega) enc
   rw [idx,offset] at frame
   refine ⟨within,dst,?_,frame⟩
   intro w
-  rw [step,found,bind_ok]
-  change w.write x buf u.base exec t = ok (some dst)
   cases w with
-  | fresh site =>
-    rw [Writer.write,cast,bind_ok,tag]
-    exact fresh (site x) x.row.sym
+  | fresh first object ambient =>
+    rw [Writer.load,step,cast,bind_ok,tag]
+    exact fresh x.row.sym (Symbols.prepared ambient (code x.kind) hit fun h => (weak h).2)
+      (Symbols.input first object hit)
   | repair =>
-    change bald_elf_replace_reloc.apply buf _ exec (code x.kind,x.row.offset,x.row.addend)
+    change bald_elf_replace_reloc.apply buf (scalar (atId l p.block.id).address) exec (code x.kind,x.row.offset,x.row.addend)
       t staticMode = _ at repair
-    rw [Writer.write,tag,repair,bind_ok]
+    simp only [Writer.load,step,hit,tag,repair,bind_ok]
 
 end LinkReference.Batch

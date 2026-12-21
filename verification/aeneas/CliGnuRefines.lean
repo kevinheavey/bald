@@ -1,4 +1,5 @@
 import CliShortOperand
+import CliPrefixRun
 
 /-! Decide ownership in the GNU fallback. Exact long names take
 priority except for the one-dash short forms. A unique abbreviation
@@ -49,14 +50,10 @@ def shortArity (rest : Str) : Option Std.Usize :=
 def longArity (rest key : Str) :=
   some (one (decide (61#u8 ∉ bytes rest) && required key))
 
-def double (s : Str) := (bytes (toStr "--")).isPrefixOf (bytes s)
-
-variable {σ : Type} [Expansion σ]
-
 def afterDash (s rest : Str) : Option Std.Usize :=
   let key := before rest
   let exact := listedName key && (double s || !short key)
-  match (if exact then some key else Expansion.expand s) with
+  match (if exact then some key else CliAbbrev.expand s) with
   | some full => longArity rest full
   | none => if double s then none else shortArity rest
 
@@ -76,7 +73,7 @@ private theorem fromLong (rest key : Str) :
       ok (some n)) = ok (longArity rest key) := by
   rw [hasEquals, bind_ok]
   by_cases h : 61#u8 ∈ bytes rest <;>
-    simp [h, Required.classify, Aeneas.Std.lift, longArity, required, fromBool]
+    simp [h, gnu_required_option, Required.classify, Aeneas.Std.lift, longArity, required, fromBool]
 
 private theorem fromShort (rest : Str) :
     (do
@@ -114,13 +111,15 @@ theorem operands (s : Str) : scan.gnu_operands s = ok (arity s) := by
     have bound (o : Option Str) : lift (core.option.Option.unwrap_or o v) = ok (o.getD v) := by
       cases o <;> rfl
     have test (x : Str) : exact_gnu_long_option x = ok (listedName x) := Names.classify x
+    have cut (x : Str) : scan.before_equals x = ok (before x) := first_equals x
+    have single (x : Str) : short_with_one_dash x = ok (short x) := one_dash x
     have prefixed : core.str.Str.starts_with core.str.pattern.PatternStr s (toStr "--") =
         ok (double s) := starts _ _
-    simp only [core.option.Try.branch, bind_ok, CliSpelling.strip, bound, scan.before_equals, first_equals,
-      test, prefixed, short_with_one_dash, one_dash, scan.gnu_expansion, afterDash]
+    simp only [core.option.Try.branch, bind_ok, CliSpelling.strip, bound, cut,
+      test, prefixed, single, scan.gnu_expansion, CliAbbrev.expansion, afterDash]
     generalize (CliSpelling.undash v).getD v = rest
     cases listedName (before rest) <;> cases double s <;> cases short (before rest) <;>
-      cases Expansion.expand s <;> simp [fromLong]
+      cases CliAbbrev.expand s <;> simp [fromLong]
     all_goals exact fromShort rest
 
 end CliGnu

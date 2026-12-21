@@ -38,6 +38,8 @@ pub struct PreparedLink<'link> {
     /// fallback stays in the outer object, outside its object-only payload.
     pub unclaimed_ir: Option<Box<Vec<usize>>>,
     pub files: Vec<input::FileRef<'link>>,
+    /// Mandatory decodes retained before archive selection and section edits.
+    pub debug_inputs: &'link [(input::FileRef<'link>, u32)],
     pub file_indices: Vec<usize>,
     pub dsos: Vec<bald_dynamic::SharedObject<'link>>,
     pub dso_indices: Vec<usize>,
@@ -96,6 +98,7 @@ impl<'link> PreparedLink<'link> {
             excluded_lto_symbols: Default::default(),
             layout_prepopulate: None,
             write_workers: None,
+            debug_inputs: &[],
             lazy_target: None,
         }
     }

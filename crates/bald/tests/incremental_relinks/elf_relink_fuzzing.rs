@@ -2,6 +2,7 @@
 use crate::support::{gcc, write};
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_incremental::read_output;
 use std::path::Path;
 
 fn gnu_dir(lld: bool) -> tempfile::TempDir {
@@ -206,7 +207,9 @@ value: .long {data}
                     previous == Some(current),
                     "{previous:?} -> {current}: {stats}"
                 );
-                assert!(std::fs::read(dir.join("app")).unwrap() == *cold, "{previous:?} -> {current}: {stats}");
+                // Other tests fork concurrently. Keep the output descriptor
+                // out of their children so the next patch can take its lease.
+                assert!(read_output(dir.join("app")).unwrap() == *cold, "{previous:?} -> {current}: {stats}");
                 previous = Some(current);
             }
         }

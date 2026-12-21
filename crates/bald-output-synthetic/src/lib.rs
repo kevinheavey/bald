@@ -230,7 +230,7 @@ pub fn write(
     notes: bald_output_notes::NoteLayout<'_>,
     linker_contents: &[(OutputSectionId, u64, u64)],
 ) -> anyhow::Result<()> {
-    write_debug_blobs(out, outsecs, debug_blobs);
+    write_debug_blobs(par, out, outsecs, debug_blobs);
     if let Some(iplt) = iplt {
         let (stubs, slots) = (iplt.outsecs[iplt.sections.iplt].addr, iplt.outsecs[iplt.sections.igot].addr);
         // An RV64 stub's auipc pair reaches ±2 GiB, which a script can exceed.
@@ -261,14 +261,26 @@ pub fn write(
     Ok(())
 }
 
-fn write_debug_blobs(out: &mut [u8], outsecs: &[OutputSection], debug_blobs: &[DebugBlob]) {
+fn write_debug_blobs(par: &bald_par::Par, out: &mut [u8], outsecs: &[OutputSection], debug_blobs: &[DebugBlob]) {
     // No copy jobs target compressed sections. Join the header and
     // compressed shards directly in the output, in stream order.
     for blob in debug_blobs {
-        let mut off = outsecs[blob.section].offset.get() as usize;
-        for part in &blob.parts {
-            copy_bytes(&mut out[off..off + part.len()], part);
-            off += part.len();
+        let off = outsecs[blob.section].offset.get() as usize;
+        let dst = &mut out[off..off + blob.size() as usize];
+        copy_parts(par, dst, &blob.parts);
+    }
+}
+
+fn copy_parts(par: &bald_par::Par, mut dst: &mut [u8], parts: &[Vec<u8>]) {
+    // Split only at shard boundaries. Parts have different encoded
+    // lengths, so size the two disjoint destinations in bytes.
+    if dst.len() >= 512 << 10 && parts.len() > 1 {
+        let (left, right) = parts.split_at(parts.len() / 2);
+        let (a, b) = dst.split_at_mut(left.iter().map(Vec::len).sum());
+        par.join(|par| copy_parts(par, a, left), |par| copy_parts(par, b, right));
+    } else {
+        for part in parts {
+            copy_bytes(dst.split_off_mut(..part.len()).unwrap(), part);
         }
     }
 }
@@ -797,6 +809,36 @@ mod tests {
     use super::*;
     use bald_address_domains::FileOffset;
     use bald_elf_arm::branch::ThunkStyle;
+
+    #[test]
+    fn debug_shards_keep_stream_order_and_leave_neighbouring_bytes_untouched() {
+        let parts = vec![
+            vec![0x11; 24],
+            vec![0x22; 262_149],
+            Vec::new(),
+            vec![0x33; 262_121],
+            vec![0x44; 17],
+            vec![0x55; 524_289],
+            vec![0x66; 131_079],
+            vec![0x77; 7],
+        ];
+        let stream = parts.concat();
+        let section = |offset, size| OutputSection {
+            offset: FileOffset::new(offset),
+            ..bald_test_support_output_section::section(b".debug_info", 0, bald_elf_types::SHT_PROGBITS, size, 8, 0)
+        };
+        let sections = [section(8, stream.len() as u64), section(0, 3)];
+        let blobs = [
+            DebugBlob { section: OutputSectionId::from_u32(0), parts },
+            DebugBlob { section: OutputSectionId::from_u32(1), parts: vec![vec![1, 2, 3]] },
+        ];
+        let mut bytes = vec![0xa5; stream.len() + 16];
+        bald_test_support_par::par(|par| write_debug_blobs(par, &mut bytes, &sections, &blobs));
+        assert_eq!(bytes[..3], [1, 2, 3]);
+        assert_eq!(bytes[3..8], [0xa5; 5]);
+        assert!(bytes[8..8 + stream.len()] == stream);
+        assert_eq!(bytes[8 + stream.len()..], [0xa5; 8]);
+    }
 
     #[test]
     fn veneers_ignore_debug_ranges_and_write_the_entire_stub() {

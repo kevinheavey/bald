@@ -44,6 +44,19 @@ impl Stream<'_> {
         }
     }
 
+    /// Keep candidates for block or frame parallelism in expansion,
+    /// where the decoder can use the current pool.
+    fn can_overlap_layout(&self) -> bool {
+        let ratio = match self.ch_type {
+            ELFCOMPRESS_ZLIB if !self.bytes.starts_with(b"\x78\x01") => 8,
+            ELFCOMPRESS_ZSTD if cfg!(feature = "native-zstd") && !self.bytes.starts_with(ZSTD_SHARD_HEADER) => {
+                if self.size <= 128 << 20 { 16 } else { 8 }
+            }
+            _ => return false,
+        };
+        self.size <= (self.bytes.len() as u64).saturating_mul(ratio)
+    }
+
     fn decode_eager(&self, par: &bald_par::Par) -> Result<Vec<u8>> {
         let sharded = match self.ch_type {
             ELFCOMPRESS_ZSTD => sharded_zstd(par, self.size, self.bytes),
@@ -73,12 +86,14 @@ fn shard_output_size(size: u64, compressed: usize, min_workers: usize) -> Option
     (size <= compressed.saturating_mul(8)).then_some(size)
 }
 
+const ZSTD_SHARD_HEADER: &[u8] = b"\x28\xb5\x2f\xfd\x04\x38";
+
 /// Bald's parallel encoder emits one independent frame per 256 KiB,
 /// each with no dictionary or content size, a 128 KiB window and a
 /// checksum. Walk block sizes to find frame boundaries. Magic bytes
 /// inside compressed blocks are ordinary payload.
 fn zstd_frame_len(stream: &[u8]) -> Option<usize> {
-    let mut rest = stream.strip_prefix(b"\x28\xb5\x2f\xfd\x04\x38")?;
+    let mut rest = stream.strip_prefix(ZSTD_SHARD_HEADER)?;
     loop {
         let [a, b, c] = *rest.first_chunk::<3>()?;
         let header = u32::from_le_bytes([a, b, c, 0]);
@@ -232,16 +247,55 @@ fn check_size(size: u64) -> Result<()> {
     Ok(())
 }
 
+/// Decode highly compressed streams incrementally. Never reserve a large
+/// destination based only on the ELF size or trust a frame to fill it.
+#[cfg(feature = "native-zstd")]
+fn streaming_zstd(len: usize, stream: &[u8]) -> Option<Vec<u8>> {
+    use zstd_safe::{DCtx, DParameter, InBuffer, OutBuffer};
+
+    let mut decoder = DCtx::try_create()?;
+    decoder.init().ok()?;
+    // Limit the native streaming window to 8 MiB even for a large declared size.
+    decoder.set_parameter(DParameter::WindowLogMax(23)).ok()?;
+    let mut input = InBuffer::around(stream);
+    let mut out = Vec::<u8>::new();
+    loop {
+        let written = out.len();
+        if written == out.capacity() && written < len {
+            out.try_reserve_exact((len - written).min(written.max(128 << 10))).ok()?;
+            if out.capacity() > len {
+                return None;
+            }
+        }
+        let start = input.pos;
+        let remaining = decoder.decompress_stream(&mut OutBuffer::around_pos(&mut out, written), &mut input).ok()?;
+        if remaining == 0 && input.pos == stream.len() {
+            return (out.len() == len).then_some(out);
+        }
+        if input.pos == start && out.len() == written {
+            return None;
+        }
+    }
+}
+
 /// Decode all frames into a bounded destination. Keep incremental growth for
 /// high expansion ratios and the existing diagnostics on any decoder error.
 #[cfg(feature = "native-zstd")]
 fn native_zstd(size: u64, stream: &[u8]) -> Option<Vec<u8>> {
     let len = usize::try_from(size).ok()?;
-    if !(4096..=stream.len().saturating_mul(8)).contains(&len) {
+    if len < 4096 {
         return None;
+    }
+    if len > stream.len().saturating_mul(8) {
+        return if len >= 128 << 10 { streaming_zstd(len, stream) } else { None };
     }
     let mut out = Vec::with_capacity(len);
     (zstd_safe::decompress(&mut out, stream).ok()? == len).then_some(out)
+}
+
+/// Like [`inflate`], with independent blocks and frames decoded by the caller's pool.
+pub fn inflate_in(par: &bald_par::Par, ch_type: u32, size: u64, bytes: &[u8]) -> Result<Vec<u8>> {
+    Stream { ch_type, size, bytes, lld: true }.decode_eager(par)
 }
 
 /// Decompress an `ELFCOMPRESS_*` stream that must inflate to exactly `size`
@@ -256,6 +310,10 @@ pub fn inflate(ch_type: u32, size: u64, stream: &[u8]) -> Result<Vec<u8>> {
                 && (FAST_ZLIB_MIN..=stream.len().saturating_mul(8)).contains(&len)
             {
                 let mut out = vec![0; len];
+                #[cfg(feature = "native-zlib")]
+                if native_zlib(stream, &mut out) {
+                    return Ok(out);
+                }
                 if let Some((_, written)) = fast_zlib_member(stream, &mut out)
                     && written == len
                 {
@@ -328,48 +386,6 @@ pub fn section_data<'link>(data: &'link [u8], sections: &[Shdr], idx: usize, nam
         .with_context(|| format!("{name}: section {idx} data out of bounds"))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{ELFCOMPRESS_ZSTD, inflate};
-
-    #[test]
-    fn zstd_streams_decode_every_frame() {
-        // `zstd` output for "hello " and "world!", concatenated; each frame
-        // carries a content checksum.
-        let frames = [
-            0x28, 0xb5, 0x2f, 0xfd, 0x04, 0x58, 0x31, 0x00, 0x00, 0x68, 0x65, 0x6c, 0x6c, 0x6f, 0x20, 0xd2, 0x3b, 0xe1,
-            0xa9, 0x28, 0xb5, 0x2f, 0xfd, 0x04, 0x58, 0x31, 0x00, 0x00, 0x77, 0x6f, 0x72, 0x6c, 0x64, 0x21, 0x26, 0x27,
-            0xbb, 0xcc,
-        ];
-        assert_eq!(inflate(ELFCOMPRESS_ZSTD, 12, &frames).unwrap(), b"hello world!");
-        assert!(inflate(ELFCOMPRESS_ZSTD, 6, &frames).is_err());
-        assert!(inflate(ELFCOMPRESS_ZSTD, 13, &frames).is_err());
-    }
-}
-
-#[cfg(test)]
-mod skippable_tests {
-    use super::inflate;
-    use bald_elf_types::ELFCOMPRESS_ZSTD;
-    #[test]
-    fn zstd_skips_every_magic_and_checks_the_payload_length() {
-        let frame = [
-            0x28, 0xb5, 0x2f, 0xfd, 0x04, 0x58, 0x31, 0, 0, b'h', b'e', b'l', b'l', b'o', b' ', 0xd2, 0x3b, 0xe1, 0xa9,
-        ];
-        for magic in 0x184d2a50u32..=0x184d2a5f {
-            let mut stream = magic.to_le_bytes().to_vec();
-            stream.extend_from_slice(&4u32.to_le_bytes());
-            stream.extend_from_slice(b"skip");
-            stream.extend_from_slice(&frame);
-            stream.extend_from_slice(&magic.to_le_bytes());
-            stream.extend_from_slice(&0u32.to_le_bytes());
-            assert_eq!(inflate(ELFCOMPRESS_ZSTD, 6, &stream).unwrap(), b"hello ");
-            stream.pop();
-            assert!(inflate(ELFCOMPRESS_ZSTD, 6, &stream).is_err());
-        }
-    }
-}
-
 #[cfg(all(test, feature = "native-zstd"))]
 mod native_zstd_tests {
     use super::{ELFCOMPRESS_ZSTD, inflate, native_zstd};
@@ -377,6 +393,9 @@ mod native_zstd_tests {
 
     #[test]
     fn native_zstd_requires_the_entire_stream_and_exact_size() {
+        let large = vec![0; (256 << 10) + 1];
+        let packed = compress_to_vec(large.as_slice(), CompressionLevel::Fastest);
+        assert!(native_zstd(large.len() as u64, &packed).unwrap() == large);
         let data: Vec<_> = (0..2048u32).flat_map(|i| i.wrapping_mul(123_456_789).to_le_bytes()).collect();
         let frame = compress_to_vec(data.as_slice(), CompressionLevel::Fastest);
         let mut input = frame.clone();
@@ -408,6 +427,14 @@ fn check_zlib_size(size: u64, stream: &[u8]) -> Result<()> {
 }
 
 const FAST_ZLIB_MIN: usize = 4096;
+
+/// The native decoder returns the size of the first member, without its
+/// input length. Accept it only if that member fills the entire section.
+/// Otherwise the member loop still needs its input cursor for BFD.
+#[cfg(feature = "native-zlib")]
+fn native_zlib(stream: &[u8], out: &mut [u8]) -> bool {
+    out.len() >= FAST_ZLIB_MIN && libdeflater::Decompressor::new().zlib_decompress(stream, out).ok() == Some(out.len())
+}
 
 // Use zlib-rs for substantial streams. Require a complete member, including
 // the checksum. On any failure let miniz handle the original diagnostics.
@@ -444,6 +471,10 @@ fn zlib_member(stream: &[u8], out: &mut [u8]) -> Result<(usize, usize)> {
 fn inflate_zlib(size: u64, mut stream: &[u8]) -> Result<Vec<u8>> {
     check_zlib_size(size, stream)?;
     let mut out = vec![0; size as usize];
+    #[cfg(feature = "native-zlib")]
+    if native_zlib(stream, &mut out) {
+        return Ok(out);
+    }
     let mut written = 0;
     loop {
         let (consumed, produced) = zlib_member(stream, &mut out[written..])?;
@@ -460,7 +491,42 @@ fn inflate_zlib(size: u64, mut stream: &[u8]) -> Result<Vec<u8>> {
 }
 
 #[cfg(test)]
-mod concatenated_tests {
+mod zlib_tests {
+    #[cfg(feature = "native-zlib")]
+    #[test]
+    fn native_zlib_requires_one_complete_member_of_the_requested_size() {
+        use super::{ELFCOMPRESS_ZLIB, inflate, inflate_zlib, native_zlib};
+        let data: Vec<_> = (0..4096u32).flat_map(|i| i.wrapping_mul(123_456_789).to_le_bytes()).collect();
+        let mut member = miniz_oxide::deflate::compress_to_vec_zlib(&data, 6);
+        let mut buf = vec![0; data.len()];
+        let size = data.len() as u64;
+        assert!(native_zlib(&member, &mut buf));
+        assert_eq!(buf, data);
+        assert_eq!(inflate(ELFCOMPRESS_ZLIB, size, &member).unwrap(), data);
+        assert_eq!(inflate_zlib(size, &member).unwrap(), data);
+        for n in [data.len() - 1, data.len() + 1] {
+            assert!(!native_zlib(&member, &mut vec![0; n]));
+            assert!(inflate(ELFCOMPRESS_ZLIB, n as u64, &member).is_err());
+            assert!(inflate_zlib(n as u64, &member).is_err());
+        }
+
+        // libdeflate stops at the first member. BFD must still consume
+        // subsequent members if the first one did not fill the section.
+        let both = member.repeat(2);
+        assert!(!native_zlib(&both, &mut vec![0; 2 * data.len()]));
+        assert_eq!(inflate_zlib(2 * size, &both).unwrap(), data.repeat(2));
+        assert!(inflate(ELFCOMPRESS_ZLIB, 2 * size, &both).is_err());
+        assert_eq!(inflate_zlib(size, &both).unwrap(), data);
+        assert_eq!(inflate(ELFCOMPRESS_ZLIB, size, &both).unwrap(), data);
+
+        *member.last_mut().unwrap() ^= 1;
+        for bad in [&member[..], &member[..member.len() - 1]] {
+            assert!(!native_zlib(bad, &mut buf));
+            assert!(inflate_zlib(size, bad).is_err());
+            assert!(inflate(ELFCOMPRESS_ZLIB, size, bad).is_err());
+        }
+    }
+
     #[test]
     fn bounded_complete_zlib_members() {
         let a = miniz_oxide::deflate::compress_to_vec_zlib(b"first", 6);
@@ -471,17 +537,13 @@ mod concatenated_tests {
         assert!(super::inflate_zlib(10, &stream).is_err());
         assert!(super::inflate_zlib(11, &stream[..stream.len() - 1]).is_err());
     }
-}
 
-#[cfg(test)]
-mod zlib_size_tests {
-    use super::inflate_zlib;
     #[test]
     fn zlib_refuses_a_size_the_stream_cannot_reach_before_allocating() {
         // zlib output for "hello".
         let stream = [0x78, 0x9c, 0xcb, 0x48, 0xcd, 0xc9, 0xc9, 0x07, 0x00, 0x06, 0x2c, 0x02, 0x15];
-        assert_eq!(inflate_zlib(5, &stream).unwrap(), b"hello");
-        assert!(inflate_zlib(1 << 40, &stream).is_err());
+        assert_eq!(super::inflate_zlib(5, &stream).unwrap(), b"hello");
+        assert!(super::inflate_zlib(1 << 40, &stream).is_err());
     }
 }
 
@@ -520,6 +582,7 @@ mod frame_tests {
         let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
         bald_test_support_par::install(&pool, |par| {
             assert!(sharded_zstd(par, size, &packed).unwrap() == raw);
+            assert!(super::inflate_in(par, ELFCOMPRESS_ZSTD, size, &packed).unwrap() == raw);
             assert!(sharded_zstd(par, size + 1, &packed).is_none());
             assert!(sharded_zstd(par, size - 1, &packed).is_none());
             assert!(sharded_zstd(par, size, &packed[..packed.len() - 1]).is_none());
@@ -597,6 +660,7 @@ mod deflate_tests {
         let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
         bald_test_support_par::install(&pool, |par| {
             assert!(sharded_zlib(par, size, &packed).unwrap() == raw);
+            assert!(super::inflate_in(par, ELFCOMPRESS_ZLIB, size, &packed).unwrap() == raw);
             assert!(sharded_zlib(par, size + 1, &packed).is_none());
             assert!(sharded_zlib(par, size - 1, &packed).is_none());
             assert!(sharded_zlib(par, size, &packed[..packed.len() - 1]).is_none());

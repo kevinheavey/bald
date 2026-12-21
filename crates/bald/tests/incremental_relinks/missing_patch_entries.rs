@@ -21,8 +21,8 @@ fn local_only_inputs_keep_null_reuse_and_rebuild_resized_bodies() {
         std::thread::sleep(std::time::Duration::from_millis(50));
         link(false);
         if bytes == 64 {
-            // No parse/patch record is retained for this local-only input, but
-            // its known digest must still permit a same-content timestamp repair.
+            // Even without incremental recording the digest of this local-only
+            // input must permit a same-content timestamp repair.
             std::fs::copy(dir.join("base.o"), dir.join("input.o")).unwrap();
             let log = link(false);
             assert!(log.contains("null-link"), "{log}");
@@ -33,5 +33,48 @@ fn local_only_inputs_keep_null_reuse_and_rebuild_resized_bodies() {
         let incremental = linked_output(dir);
         link(true);
         assert_eq!(incremental, linked_output(dir));
+    }
+}
+
+#[test]
+fn same_size_edits_in_a_local_only_object_patch_and_recheck_its_symbols() {
+    use bald_test_support_incremental::{fixture, fresh_equal, link, null_link, x86_64_asm};
+
+    for local in ["", ".local payload\npayload: .quad payload\n"] {
+        let temp = fixture();
+        let dir = temp.path();
+        x86_64_asm(dir, "entry", ".text\n.globl entry\nentry: ret\n");
+        let args = [
+            "--incremental",
+            "--stats",
+            "--no-fork",
+            "--threads=4",
+            "--build-id=sha1",
+            "-e",
+            "entry",
+            "entry.o",
+            "input.o",
+        ];
+        let stage = |label: &str, value: u8| {
+            x86_64_asm(dir, "input", &format!(".data\n{label}.fill 64,1,{value}\n"));
+        };
+
+        stage(local, 3);
+        link(dir, &args, false);
+        let original = linked_output(dir);
+        null_link(dir, &args);
+        stage(local, 5);
+        let log = link(dir, &args, false);
+        assert!(log.contains("patch-link:"), "{log}");
+        assert_ne!(original, linked_output(dir));
+        fresh_equal(dir, &args);
+        null_link(dir, &args);
+
+        // A newly visible definition changes the symbol table even when
+        // all the data and the local relocation have stayed the same.
+        stage(&format!(".global exported\nexported:\n{local}"), 5);
+        let log = link(dir, &args, false);
+        assert!(!log.contains("null-link:") && !log.contains("patch-link:"), "{log}");
+        fresh_equal(dir, &args);
     }
 }

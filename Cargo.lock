@@ -42,6 +42,7 @@ dependencies = [
  "bald-coff",
  "bald-coff-archive",
  "bald-coff-types",
+ "bald-debug-compress",
  "bald-elf-lib",
  "bald-elf-replace-elf",
  "bald-elf-replace-image",
@@ -1805,7 +1806,7 @@ dependencies = [
 
 [[package]]
 name = "bald-debug-compress"
-version = "10.0.0"
+version = "10.1.0"
 dependencies = [
  "adler2",
  "bald-binary-read",
@@ -1820,6 +1821,7 @@ dependencies = [
  "miniz_oxide",
  "ruzstd",
  "tempfile",
+ "zstd-safe",
 ]
 
 [[package]]
@@ -2174,6 +2176,7 @@ version = "1.1.0"
 dependencies = [
  "bald-build-runtime",
  "bald-bumpalloc",
+ "bald-debug-compress",
  "bald-elf-frontend",
  "bald-input-decompress",
  "bald-lto",
@@ -6187,7 +6190,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-decompress"
-version = "8.1.0"
+version = "8.2.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -6198,6 +6201,7 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "bald-test-support-par",
+ "libdeflater",
  "memchr",
  "miniz_oxide",
  "rustc-hash",
@@ -15319,6 +15323,7 @@ dependencies = [
  "bald-output-rel-copy",
  "bald-output-rel-metadata",
  "bald-output-rel-plan",
+ "bald-output-rel-policy",
  "bald-output-rel-tables",
  "bald-par",
  "bald-relink-reuse",
@@ -15328,6 +15333,7 @@ dependencies = [
  "bald-test-support-par",
  "bytemuck",
  "memmap2",
+ "nix",
 ]
 
 [[package]]
@@ -25984,6 +25990,7 @@ dependencies = [
  "bald-par",
  "bald-ragged-table",
  "bald-rayon",
+ "bald-test-support-alloc",
  "bald-test-support-par",
  "bald-wasm-binary",
  "hashbrown 0.15.5",
@@ -26382,6 +26389,24 @@ name = "libc"
 version = "0.2.189"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3eaf3ede3fee6db1a4c2ee091bf8a8b4dccdc6d17f656fb07896ee72867612f2"
+
+[[package]]
+name = "libdeflate-sys"
+version = "1.27.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1be553e65dd566bc924b53a099b6ada959e724965b3599d4414f8e472ef393a0"
+dependencies = [
+ "cc",
+]
+
+[[package]]
+name = "libdeflater"
+version = "1.27.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5820a4ffd7233da18345b0e2e3566baaf126e05ca6a373036dd21299427ef6c9"
+dependencies = [
+ "libdeflate-sys",
+]
 
 [[package]]
 name = "linux-raw-sys"

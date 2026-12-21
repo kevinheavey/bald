@@ -16,10 +16,16 @@ def cpuNames : List Str :=
    toStr "-mips32", toStr "-mips32r2", toStr "-mips32r3", toStr "-mips32r5", toStr "-mips32r6",
    toStr "-mips64", toStr "-mips64r2", toStr "-mips64r3", toStr "-mips64r5", toStr "-mips64r6"]
 
+private theorem nextGroup {p : Prop} [Decidable p]
+    (x y : Result Bool) (f : Bool → Result Bool) :
+    Aeneas.Std.bind (if p then x else y) f = (if p then Aeneas.Std.bind x f else Aeneas.Std.bind y f) := by
+  split <;> rfl
+
 theorem cpu (w : Str) : scan.gnu_cpu_hint w = ok (decide (w ∈ cpuNames)) := by
   rw [← lookup]
   simp only [scan.gnu_cpu_hint, bald_driver_options.bald_args_spelling.scan.gnu_cpu_hint,
-    core.str.traits.PartialEqStr.eq, bind_ok, decide_eq_true_eq, cpuNames, listed, distribute]
+    core.str.traits.PartialEqStr.eq, bind_ok, decide_eq_true_eq, cpuNames, listed, distribute,
+    nextGroup, Bool.false_eq_true, ↓reduceIte]
 
 def names : Names Str where
   separate := toStr "-m"

@@ -88,6 +88,14 @@ def rowOffsets (file : FileInfo) (sec : Section) :=
   (tablesFor file sec).flatMap fun t =>
     (List.range (t.size / 24)).map fun j => t.start + j * 24
 
+/-- NONE occupies no bytes and may be at the end of the section.
+We read its symbol dependency separately from the write sites. -/
+def skipRow (b : ByteArray) (sec : Section) (p : Nat) : Bool :=
+  number b (p+8) 4 == 0 && number b p 8 ≤ sec.size
+
+def activeRows (b : ByteArray) (sec : Section) (ps : List Nat) :=
+  ps.filter fun p => !skipRow b sec p
+
 abbrev RelocRow := Sum Site SizeSite
 
 def SizeSite.site (s : SizeSite) : Site :=
@@ -119,6 +127,21 @@ def rowKey (mode : ReadMode) (idx : Nat) (file : FileInfo) (index : Nat) (sym : 
 
 def weakZero (sym : Symbol) :=
   sym.binding == 2 && sym.sect == 0 && LinkReserved.ordinary sym.name
+
+def markerPositions (b : ByteArray) (f : FileInfo) (sec : Section) :=
+  (rowOffsets f sec).filter fun p => skipRow b sec p && number b (p+12) 4 != 0
+
+def readMarker (idx : Nat) (b : ByteArray) (f : FileInfo) (p : Nat) : ResultOf Ref := do
+  let i := number b (p+12) 4
+  let some sym := f.symbols[i]? | throw "bad marker symbol index"
+  let k ← rowKey .reference idx f i sym
+  return ⟨k,weakZero sym⟩
+
+def readMarkers (mode : ReadMode) (idx : Nat) (b : ByteArray) (f : FileInfo)
+    (sec : Section) : ResultOf (List Ref) :=
+  match mode with
+  | .certificate => .ok []
+  | .reference => (markerPositions b f sec).mapM (readMarker idx b f)
 
 /-- Symbol table slot zero is reserved. Also check st_name itself,
 since a nonzero string offset can still decode to an empty name. -/
@@ -162,7 +185,11 @@ def sitesOf (mode : ReadMode) (idx : Nat) (b : ByteArray) (file : FileInfo) (sec
     return ([],[])
   need (tables.all fun t => t.kind == 4 && t.stride == 24 &&
     t.size % 24 == 0 && t.link == file.table) "expected RELA"
-  let rows ← (rowOffsets file sec).mapM (readRow mode idx b file sec id)
+  let ps := rowOffsets file sec
+  let positions := match mode with
+    | .reference => activeRows b sec ps
+    | .certificate => ps
+  let rows ← positions.mapM (readRow mode idx b file sec id)
   let rs := rows.filterMap Sum.getLeft?
   let sizes := rows.filterMap Sum.getRight?
   return (completeSites b sec id rs sizes, sizes)
@@ -256,8 +283,9 @@ def readPart (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
     "unsupported allocated section type, flags or unwind record"
   let id := idx * 65536 + sec.index
   let (sites,extra) ← sitesOf mode idx b f sec id
+  let markers ← readMarkers mode idx b f sec
   let labels := f.symbols.toList.filter fun sym => sym.sect == sec.index && !sym.name.isEmpty
-  return some (⟨⟨md.object,id,sites,retainedFlag sec,isUnwind name⟩,sec.size,sec.flags,sec.kind == 8,name,number b (off+48) 8,labels⟩,extra)
+  return some (⟨⟨md.object,id,sites,retainedFlag sec,isUnwind name,markers⟩,sec.size,sec.flags,sec.kind == 8,name,number b (off+48) 8,labels⟩,extra)
 
 def readUnit (idx : Nat) (b : ByteArray) (mode : ReadMode := .certificate) :
     ResultOf (UnitFile × List SizeSite) := do
@@ -319,7 +347,7 @@ storage for each winning tentative definition. The reserved section
 index keeps these IDs distinct from input sections and absolute bases. -/
 def commonPart (opt : LinkOptions) (c : Common) : Part :=
   let label : Symbol := ⟨c.name,shnCommon,17,0,0,c.size⟩
-  ⟨⟨opt.command,c.defn.sectionId,[],false,false⟩,c.size,3,true,
+  ⟨⟨opt.command,c.defn.sectionId,[],false,false,[]⟩,c.size,3,true,
     ".bss".toList.map Char.toNat,c.alignment,[label]⟩
 
 structure Job where
@@ -370,13 +398,15 @@ def parseWith (reg arc : List ByteArray) (gc : Bool) (opt : LinkOptions)
   let ids := (kept s (lookup i)).map Block.id
   let placed := fun id => id == 0 || ids.contains id || absolute.any (fun sym => sym.defn.sectionId == id)
   let active := (parts.filter (belongs s ∘ Part.block)).filter (reachable s (lookup i) ∘ Part.block)
+  let targetPlaced := fun k weak =>
+    match lookup i k with
+    | some t => placed t.sectionId
+    | none => mode == .reference && weak
   need (ids.contains d.sectionId && !active.isEmpty && s.roots.all placed &&
-    active.all (fun p => p.block.sites.all fun a =>
-      match a.key with
-      | none => true
-      | some k => match lookup i k with
-        | some t => placed t.sectionId
-        | none => mode == .reference && a.weakUndef)) "missing live target"
+    active.all (fun p =>
+      p.block.markers.all (fun m => targetPlaced m.key m.weak) &&
+      p.block.sites.all (fun a => a.key.all (fun k => targetPlaced k a.weakUndef))))
+    "missing live target"
   return ⟨s,active,d,opt,absolute⟩
 
 def parseInputs (reg arc : List ByteArray) (gc : Bool) (setting : Option Nat)

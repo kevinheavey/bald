@@ -131,6 +131,121 @@ class Mutations(unittest.TestCase):
                 self.assertNotEqual(clean, project["project"](row))
                 self.assertNotEqual(row["clean"], row["mutant"])
 
+    def test_compression_coordinates_have_lean_counterexamples(self):
+        root = runner["ROOT"]
+        project = runpy.run_path(str(root / "scripts/extract-aeneas-wasm-compress.py"))
+        rows = project["catalog"]()
+        names = [row["case"] for row in rows]
+        self.assertEqual(names, [
+            "ByteZero", "ByteEdge", "ByteCast", "ByteBack", "ByteSkip",
+            "ByteBlank", "ByteGrow", "ByteAdd", "ByteSign",
+        ])
+        self.assertTrue(set(names).isdisjoint(runner["catalog"](root)))
+        clean = project["project"]()
+        for row in rows:
+            with self.subTest(case=row["case"]):
+                self.assertNotEqual(clean, project["project"](row))
+                self.assertNotEqual(row["clean"], row["mutant"])
+
+    def test_wasm_lookup_edits_have_lean_counterexamples(self):
+        root = runner["ROOT"]
+        project = runpy.run_path(str(root / "scripts/extract-aeneas-wasm-lookups.py"))
+        rows = project["catalog"]()
+        names = [row["case"] for row in rows]
+        self.assertEqual(names, [
+            "MapThreshold", "MapDuplicates", "MapWindow", "MapTouch", "MapEnd", "MapGap",
+            "PieceEdge", "PieceKey", "PiecePrev", "PieceDelta", "PiecePool", "PieceTarget",
+            "PieceSlot", "PieceMissing",
+        ])
+        self.assertTrue(set(names).isdisjoint(runner["catalog"](root)))
+        for row in rows:
+            with self.subTest(case=row["case"]):
+                module = row["module"]
+                self.assertNotEqual(project["project"](module), project["project"](module, row))
+                self.assertNotEqual(row["clean"], row["mutant"])
+
+    def test_worker_bitmap_edits_have_lean_counterexamples(self):
+        root = runner["ROOT"]
+        project = runpy.run_path(str(root / "scripts/extract-aeneas-wasm-marks.py"))
+        rows = project["catalog"]()
+        names = [row["case"] for row in rows]
+        self.assertEqual(names, [
+            "BitWeight", "BitIndex", "BitMask", "BitUpdate", "BitCount", "BitDuplicate", "BitQuery", "BitEnd",
+            "BitRow", "BitStart", "BitRange", "BitVisit", "BitSparse", "BitPeel", "BitFull", "BitBudget",
+        ])
+        self.assertTrue(set(names).isdisjoint(runner["catalog"](root)))
+        clean = project["project"]()
+        for row in rows:
+            with self.subTest(case=row["case"]):
+                self.assertNotEqual(clean, project["project"](row))
+                self.assertNotEqual(row["clean"], row["mutant"])
+
+    def test_runtime_options_edits_moved_to_lean(self):
+        root = runner["ROOT"]
+        project = runpy.run_path(str(root / "scripts/extract-aeneas-wasm-runtime.py"))
+        rows = project["catalog"]()
+        names = [row["case"] for row in rows]
+        self.assertEqual(names, [
+            "RtShared", "RtGc", "RtMerge", "RtDynamic", "RtMode", "RtReport", "RtLlvm", "RtDebug", "RtKeep",
+            "RtEntry", "RtOptional", "RtExplicit", "RtBulk", "RtStartup", "RtGlobal", "RtIndex", "RtBit", "RtName",
+            "RtPic", "RtThreads",
+        ])
+        self.assertTrue(set(names).isdisjoint(runner["catalog"](root)))
+        clean = project["project"]()
+        for row in rows:
+            with self.subTest(case=row["case"]):
+                self.assertNotEqual(clean, project["project"](row))
+                self.assertNotEqual(row["clean"], row["mutant"])
+
+    def test_unresolved_export_edits_moved_to_lean(self):
+        root = runner["ROOT"]
+        project = runpy.run_path(str(root / "scripts/extract-aeneas-wasm-unresolved.py"))
+        rows = project["catalog"]()
+        names = [row["case"] for row in rows]
+        self.assertEqual(names, [
+            "FlagReplace", "FlagWarn", "FlagHidden", "FlagAllow", "FlagImport", "FlagBad", "FlagDynamic",
+            "ExportReport", "ExportHard", "ExportCap", "ExportZero", "ExportQuiet", "ExportFatal", "ExportSink",
+        ])
+        self.assertTrue(set(names).isdisjoint(runner["catalog"](root)))
+        clean = project["project"]()
+        for row in rows:
+            with self.subTest(case=row["case"]):
+                self.assertNotEqual(clean, project["project"](row))
+                self.assertNotEqual(row["clean"], row["mutant"])
+
+    def test_output_kind_edits_moved_to_lean(self):
+        root = runner["ROOT"]
+        project = runpy.run_path(str(root / "scripts/extract-aeneas-wasm-kind.py"))
+        rows = project["catalog"]()
+        names = [row["case"] for row in rows]
+        self.assertEqual(names, [
+            "OutPie", "OutBoth", "OutEntry", "OutFull", "OutSlot", "OutTable", "OutMaximum",
+            "OutMemory", "OutComma", "OutCopy", "OutThread", "OutOrder", "OutLimit", "OutRead",
+            "OutStop", "OutStrip", "OutGc", "OutEmpty", "OutDebug", "OutRule", "OutWorker",
+        ])
+        self.assertTrue(set(names).isdisjoint(runner["catalog"](root)))
+        clean = project["project"]()
+        for row in rows:
+            with self.subTest(case=row["case"]):
+                self.assertNotEqual(clean, project["project"](row))
+                self.assertNotEqual(row["clean"], row["mutant"])
+
+    def test_build_id_edits_moved_to_lean(self):
+        root = runner["ROOT"]
+        project = runpy.run_path(str(root / "scripts/extract-aeneas-wasm-identifier.py"))
+        rows = project["catalog"]()
+        names = [row["case"] for row in rows]
+        self.assertEqual(names, [
+            "IdBare", "IdAlias", "IdError", "IdDigit", "IdSingle", "IdPair", "IdSlice",
+            "IdLength", "IdMarker", "IdName", "IdPayload", "IdTail",
+        ])
+        self.assertTrue(set(names).isdisjoint(runner["catalog"](root)))
+        clean = project["project"]()
+        for row in rows:
+            with self.subTest(case=row["case"]):
+                self.assertNotEqual(clean, project["project"](row))
+                self.assertNotEqual(row["clean"], row["mutant"])
+
     def test_memory_limits_edits_moved_to_lean(self):
         root = runner["ROOT"]
         project = runpy.run_path(str(root / "scripts/extract-aeneas-wasm-limits.py"))
@@ -139,6 +254,9 @@ class Mutations(unittest.TestCase):
         self.assertEqual(names, [
             "LimitCursor", "LimitRequest", "LimitCeiling", "LimitLower", "LimitZero",
             "LimitPic", "LimitPages", "LimitLast", "LimitList", "LimitFormat",
+            "ArgSet", "ArgFixed", "ArgPlus", "ArgSigned", "ArgBad",
+            "ArgPage", "ArgZero", "ArgConflict", "ArgOrder", "ArgSecondary",
+            "ArgEcho",
         ])
         self.assertTrue(set(names).isdisjoint(runner["catalog"](root)))
         clean = project["project"]()

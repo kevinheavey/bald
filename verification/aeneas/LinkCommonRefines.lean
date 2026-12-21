@@ -16,10 +16,10 @@ def Agrees (j : Job) (l : Layout) (b : ByteArray) : Prop :=
       ∀ (p : Inputs) (slot : Std.Usize) (s : Sections) (u : Use),
         u.operand = operand l part.size a → u.context.pie = false →
         (u.kind = .size32 → u.context.lld = false) →
-        u.buffer.val.length + 8 ≤ Std.Usize.max → Table p u l ds k →
+        u.buffer.val.length + 8 ≤ Std.Usize.max → Table p u.target u.kind l ds k →
         ∃ (i : Std.Usize) (bytes : List Nat) (t : Target) (out : Buffer),
           i.val = a.offset ∧
-          pick p slot s (rows ds k) u a.weakUndef (storageBase l k) = ok (.resolved t) ∧
+          pick p slot s (rows ds k) u.target a.weakUndef (storageBase l k) = ok (.resolved t) ∧
           bald_elf_replace_reloc.apply u.buffer u.base u.exec (code u.kind,u.offset,u.addend)
             t u.context = ok (.Ok none,out) ∧
           Dispatch.Applied u.kind u.buffer i u.base u.offset t u.addend out ∧
@@ -44,14 +44,14 @@ theorem image_agrees {r : Request} {j : Job} {l : Layout} {b : ByteArray}
     rw [args]
     exact Nat.le_trans (Nat.le_add_right ..) fit
   obtain ⟨i,_,idx⟩ := castPos u.offset host
-  obtain ⟨t,run,weak,plain,value⟩ := picked ready file live named p slot s u table
+  obtain ⟨t,run,weak,plain,value⟩ := picked ready file live named p slot s u.target u.kind table
   have field := Binding.encode store
   rw [← ordered_eq (i := j.source.input) trace,← args,← kind] at field
   have encoded : u.operand.encode (operandValue u.kind t).val = some w := by
     rw [value]
     exact field
   obtain ⟨out,repair,fresh,frame⟩ :=
-    Fresh.write_target t weak plain u (by rw [kind]; exact ordinary) fixed mode i idx small encoded
+    Fresh.write_target t (fun h => (weak h).1) plain u (by rw [kind]; exact ordinary) fixed mode i idx small encoded
   rw [idx,off] at frame
   exact ⟨i,w.bytes,t,out,idx.trans off,run,repair,fresh,width,read,frame⟩
 

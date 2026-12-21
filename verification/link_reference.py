@@ -411,6 +411,67 @@ def check(ref, producers):
           .quad answer - .
           .long choose
     """)
+    # Include duplicate zero-width rows at the end of the section, a
+    # marker over a live field, and a data section with no actual fixup.
+    marked_code = """
+        .global choose
+        .type choose,@function
+        choose:
+        .reloc ., R_X86_64_NONE
+          mov answer(%rip),%eax
+        .reloc choose+2, R_X86_64_NONE, 23
+          ret
+        .reloc ., R_X86_64_NONE
+        .reloc ., R_X86_64_NONE
+        .size choose,.-choose
+        .section .rodata.none,"a",@progbits
+        .global answer
+        answer:
+        .reloc ., R_X86_64_NONE
+          .long 73
+    """
+    marked = assemble("marked", marked_code)
+    unmarked = assemble("unmarked", "\n".join(
+        line for line in marked_code.splitlines() if ".reloc" not in line))
+    run("ar", "rcs", "marked.a", marked)
+    # A NONE has no field, but its symbol still contributes to extraction
+    # and the GC graph. Exercise signed addends, repeats, section symbols
+    # and a missing weak target.
+    marker_code = """
+        .globl choose
+        .type choose,@function
+        choose: mov $73,%eax
+          ret
+        .size choose,.-choose
+        .reloc choose, R_X86_64_NONE, marker_target+23
+        .reloc ., R_X86_64_NONE, marker_target
+        .weak optional_marker
+        .reloc choose, R_X86_64_NONE, optional_marker
+    """
+    marker_data = """
+        .section .rodata.marked,"a",@progbits
+        .globl marker_target
+        .type marker_target,@object
+        .Lsection_target:
+        marker_target: .long 12345
+        .size marker_target,.-marker_target
+        .section .rodata.orphan,"a",@progbits
+        .globl marker_orphan
+        marker_orphan: .long 42
+    """
+    named = assemble("named", marker_code)
+    marker_def = assemble("marker-def", marker_data)
+    run("ar", "rcs", "marked-data.a", marker_def)
+    marker_local = assemble("marker-local",
+                            marker_code.replace("marker_target+23", ".Lsection_target-5")
+                            .replace(", marker_target\n", ", .Lsection_target\n") + marker_data)
+    # A marker with no reachable source never roots its target.
+    unused_marker = assemble("unused-marker", """
+        .section .text.unused,"ax",@progbits
+        .globl unused_marker
+        unused_marker: ret
+        .reloc ., R_X86_64_NONE, marker_target
+    """ + marker_data)
     dead = assemble("dead", ".global unused\nunused: ud2")
     run("ar", "rcs", "lib.a", dead, fields)
     caller = assemble("caller", ".global choose\nchoose: jmp leaf")
@@ -668,6 +729,9 @@ def check(ref, producers):
         """)
 
     quotation = absolute("quote", ".global", 87, 13)
+    # Reuse a single global index for 32, 64, PC32 and both SIZE reads.
+    # Its address is zero even when GC leaves its definition live.
+    zero_quote = absolute("zero_quote", ".global", 0, 23)
     estimate = absolute("estimate", ".weak", 59, 27)
     rejected_quote = absolute("rejected_quote", ".global", 99, 7)
     run("ar", "rcs", "quotes.a", quotation, rejected_quote)
@@ -954,7 +1018,34 @@ def check(ref, producers):
     frames, dropped = cfi_cases()
     frame_links = frame_programs(ref, start)
 
+    # Weak winners depend on physical member order. The second member
+    # exports a name not required by any input, even after the archive.
+    spare = assemble("forced-extra-member-with-a-long-name", """
+        .section .rodata.spare,"a",@progbits
+        .globl mandatory_extra
+        mandatory_extra: .long 123
+    """)
+    run("ar", "rcs", "all.a", weak, spare, other)
+    run("ar", "rcS", "unindexed.a", other, spare, weak)
+    run("ar", "rcs", "single.a", strong)
+    whole = ["--whole-archive", "all.a", "--no-whole-archive"]
+    bare = ["--whole-archive", "unindexed.a", "--no-whole-archive"]
+    expanded = {
+        "whole-index": [start, weak, spare, other],
+        "whole-no-index": [other, spare, weak, start],
+        "whole-after": [start, weak, spare, other, strong],
+        "whole-gc": ["--gc-sections", start, weak, spare, other],
+        "whole-lazy": [start, weak, spare, other, "single.a"],
+        "whole-empty": [start, strong],
+    }
+    Path("empty-whole.a").write_bytes(b"!<arch>\n")
     cases = [
+        ("whole-index", 11, [start, *whole], []),
+        ("whole-no-index", 13, [*bare, start], []),
+        ("whole-after", 17, [start, *whole, strong], []),
+        ("whole-gc", 11, [start, *whole], ["--gc-sections"]),
+        ("whole-lazy", 11, [start, *whole, "--start-group", "single.a", "--end-group"], []),
+        ("whole-empty", 17, [start, "--whole-archive", "empty-whole.a", strong], []),
         ("common-superpage", 31, [tentative, common_large, superpage], ["--gc-sections"]),
         ("sparse-layout", 9, [start, sparse], []),
         ("common-large", 31, [tentative, common_large, aligned, garbage], []),
@@ -988,6 +1079,8 @@ def check(ref, producers):
         ("defined-marker", 29, [start, marker, supplied], ["--gc-sections"]),
         ("absolute", 87, [start, prices, quotation], []),
         ("absolute-weak", 59, [start, prices, estimate], []),
+        ("absolute-zero", 0, [start, prices, zero_quote], []),
+        ("absolute-zero-gc", 0, [start, prices, estimate, zero_quote], ["--gc-sections"]),
         ("absolute-override", 87, [start, prices, estimate, quotation], []),
         ("absolute-archive", 87, [start, prices, "quotes.a"], ["--gc-sections"]),
         ("absolute-lazy", 59, [start, prices, estimate, "quotes.a"], []),
@@ -1015,6 +1108,12 @@ def check(ref, producers):
         ("local-archive", 47, [start, "locals.a"], ["--gc-sections"]),
         ("state", 53, [start, "state.o"], ["--gc-sections"]),
         ("fields", 42, [start, fields], []),
+        ("markers", 73, [start, marked], []),
+        ("none-global", 73, [start, named, marker_def], ["--gc-sections"]),
+        ("none-archive", 73, [start, named, "marked-data.a"], ["--gc-sections"]),
+        ("none-local", 73, [start, marker_local], ["--gc-sections"]),
+        ("none-dead", 73, [start, unmarked, unused_marker], ["--gc-sections"]),
+        ("markers-archive", 73, [start, "marked.a"], ["--gc-sections"]),
         ("weak", 11, [start, weak, other], []),
         ("reverse", 13, [start, other, weak], []),
         ("override", 17, [start, weak, strong], []),
@@ -1033,6 +1132,11 @@ def check(ref, producers):
         ("frames-compiler", 33, [start, "frames.o"], []),
         ("frames-dead", 17, [start, strong, dropped], ["--gc-sections"]),
     ]
+    def check_markers(case, table):
+        if case.startswith("none-"):
+            require(("marker_target" in table) == (case != "none-dead"), (case, "NONE target"))
+            require("marker_orphan" not in table and "unused_marker" not in table, (case, "NONE roots"))
+
     rejected = 0
     for case, code, objs, flags in cases:
         path = Path(case)
@@ -1048,6 +1152,15 @@ def check(ref, producers):
                               stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=10)
         require(lint.returncode == 0 and not lint.stderr, (case, lint.stderr))
         table = symbols(path)
+        if case in expanded:
+            run(ref, "--check", path, *expanded[case])
+            require(("mandatory_extra" in table) == (case not in {"whole-gc", "whole-empty"}),
+                    (case, "unexpected whole archive retention"))
+        check_markers(case, table)
+        if case == "markers":
+            run(ref, "--check", path, start, unmarked)
+            run(ref, "-o", "without-markers", start, unmarked)
+            require(data == Path("without-markers").read_bytes(), "NONE changed the ELF image")
         if case == "frames-dead":
             require(not list(named_sections(data, ".eh_frame")), "unwind data rooted dead code")
         if case == "frames":
@@ -1149,7 +1262,8 @@ def check(ref, producers):
             require(("adjustment_quote" in table) == (quotation in inputs or case == "absolute-archive"),
                     "missing or unselected local absolute")
             require(("adjustment_estimate" in table) == (estimate in inputs), "wrong local absolute symbols")
-            length = 13 if code == 87 else 27
+            require(("adjustment_zero_quote" in table) == (zero_quote in inputs), "wrong zero definition")
+            length = {0: 23, 87: 13, 59: 27}[code]
             site = table["absolute_fields"][0]
             offset = at(data, site)
             expected = struct.pack("<QiIQ", code+2, code-(site+8), length+6, length+7)
@@ -1304,6 +1418,7 @@ def check(ref, producers):
             run(linker, *mode, "-static", "--build-id=none", "-o", alt, *inputs)
             execute(alt, code)
             run(ref, "--audit", alt, *inputs)
+            check_markers(case, symbols(alt))
             rejected += stripped_checks(ref, case, alt, inputs, code)
             if case.startswith("common-"):
                 check_common(alt, case)
@@ -1414,6 +1529,14 @@ def check(ref, producers):
     Path("overlap.o").write_bytes(obj)
     struct.pack_into("<Q", obj, pos+24, 12)
     Path("past.o").write_bytes(obj)
+    obj = bytearray(Path(marked).read_bytes())
+    [rela] = named_sections(obj, ".rela.text")
+    pos = struct.unpack_from("<Q", obj, rela+24)[0]
+    require(struct.unpack_from("<Q", obj, pos+8)[0] == 0, "expected a symbol-free marker")
+    for field, value, name in [("Q", 8, "outside"), ("I", 0xffffffff, "symbol")]:
+        mutant = obj.copy()
+        struct.pack_into("<" + field, mutant, pos if name == "outside" else pos+12, value)
+        Path("marker-" + name + ".o").write_bytes(mutant)
     broken = bytearray(Path(blue).read_bytes())
     shoff = struct.unpack_from("<Q", broken, 40)[0]
     first_group = next(shoff+64*i for i in range(struct.unpack_from("<H", broken, 60)[0])
@@ -1538,6 +1661,9 @@ def check(ref, producers):
         ([start, "duplicate-section.o"], "invalid group membership"),
         ([start, "overlap.o"], "unrepresentable"),
         ([start, "past.o"], "out-of-section relocation"),
+        ([start, "marker-outside.o"], "unsupported x86-64 relocation"),
+        ([start, "marker-symbol.o"], "bad marker symbol index"),
+        ([start, named], "unresolved symbol"),
         ([start, strong, writable_code], "expected ordinary"),
         ([start, strong, tls], "expected ordinary"),
         ([start], "unresolved symbol"),
@@ -1562,6 +1688,10 @@ def check(ref, producers):
         ([start, strong, "bad-sym64-slot.a"], "archive index mismatch"),
         ([start, "lib.a", "bad.a"], "archive index mismatch"),
         ([start, "--start-group", "lib.a", "bad.a", "--end-group"], "archive index mismatch"),
+        ([start, "--whole-archive", "bad.a"], "archive index mismatch"),
+        ([start, "--whole-archive", "single.a", strong], "duplicate definition"),
+        ([start, "lib.a", "--whole-archive", "single.a"], "expected archives"),
+        ([start, "--whole-archive", "--start-group", "lib.a", "--end-group"], "usage"),
         ([start, "lib.a", strong], "expected archives"),
         ([start, "--start-group", strong, "--end-group"], "expected regular objects"),
         ([start, "lib.a", "--start-group", "right.a", "--end-group"], "expected regular objects"),

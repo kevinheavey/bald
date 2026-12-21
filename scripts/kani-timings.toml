@@ -10,7 +10,6 @@
 # Use 20 seconds by default. Update individual proof estimates where
 # both runs differed in the same direction by at least 40 seconds and
 # 15%, rounding the mean up to the next five seconds.
-bald-wasm-binary = 85
 
 # X106–X125. Rounded local Kani 0.68 estimates under concurrent load.
 # Include earlier harnesses when updating multi-proof suites.
@@ -88,7 +87,6 @@ bald-elf-replace-eh = 150
 # (median of three runs, 198 seconds against a 343-second baseline).
 bald-args-threads = 60
 bald-args-diagnostics = 125
-bald-wasm-options = 152
 bald-elf-replace-population = 80
 bald-pe-write-headers = 140
 bald-pe-incr-gaps = 127
@@ -193,7 +191,6 @@ bald-pe-write-types = 8
 bald-performance-policy = 8
 bald-resolve-binding = 8
 bald-riscv-encoding = 8
-bald-wasm-select = 8
 bald-x86-got-relax = 8
 
 bald-timing = 20

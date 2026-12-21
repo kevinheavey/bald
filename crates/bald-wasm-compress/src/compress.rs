@@ -174,6 +174,3 @@ mod tests {
         assert!(body(&bytes, &[reloc(0, 6)]).is_err());
     }
 }
-
-#[cfg(kani)]
-mod proofs;

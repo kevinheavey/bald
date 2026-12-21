@@ -1,7 +1,27 @@
 use bald_elf_abi::Shdr;
 use bald_elf_types::{ELFCOMPRESS_ZLIB, ELFCOMPRESS_ZSTD, SHF_COMPRESSED, SHT_NOBITS};
-use bald_input_decompress::{decompress_section, inflate};
+use bald_input_decompress::{decompress_section, inflate, inflate_in};
 use bald_input_storage::LinkStorage;
+
+#[test]
+fn parallel_inflate_keeps_the_single_stream_fallback_and_errors() {
+    let first = miniz_oxide::deflate::compress_to_vec_zlib(b"first", 6);
+    let second = miniz_oxide::deflate::compress_to_vec_zlib(b"second", 6);
+    let both = [first, second].concat();
+    bald_test_support_par::par(|par| {
+        let check = |kind, size, stream: &[u8]| {
+            let expected = inflate(kind, size, stream).map_err(|error| error.to_string());
+            let actual = inflate_in(par, kind, size, stream).map_err(|error| error.to_string());
+            assert_eq!(actual, expected);
+        };
+        check(ELFCOMPRESS_ZLIB, 5, &both);
+        check(ELFCOMPRESS_ZLIB, 11, &both);
+        check(ELFCOMPRESS_ZLIB, 1 << 33, &both);
+        check(ELFCOMPRESS_ZSTD, 5, &[]);
+        check(ELFCOMPRESS_ZSTD, 5, &both);
+        check(99, 5, &both);
+    });
+}
 
 fn raw(size: u64, align: u64, reserved: u32) -> Vec<u8> {
     let mut raw = Vec::new();
@@ -139,4 +159,136 @@ fn large_zstd_frames_require_exact_output_and_a_complete_stream() {
     let actual = decode(size + 4, &stream).unwrap();
     assert!(actual[..bytes.len()] == bytes);
     assert_eq!(&actual[bytes.len()..], b"tail");
+}
+
+#[test]
+fn an_eager_error_cannot_hide_a_bad_stream_queued_for_layout() {
+    use bald_input_decompress::sections::{Inputs, parse_for_link};
+
+    let mut bytes = vec![0; 128 << 20];
+    // Two streams with plausible headers but shorter than their declared sizes.
+    let large = raw(8 << 20, 1, 0);
+    let small = raw(100, 1, 0);
+    bytes[..large.len()].copy_from_slice(&large);
+    let end = 24 + (1 << 20);
+    bytes[end..end + small.len()].copy_from_slice(&small);
+    let headers = [
+        Shdr { sh_size: end as u64, ..section() },
+        Shdr { sh_name: 12, sh_offset: end as u64, sh_size: small.len() as u64, ..section() },
+    ];
+    let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
+    bald_test_support_par::install(&pool, |par| {
+        let storage = LinkStorage::new();
+        storage.set_overlap_debug(true);
+        let parse = |count, expansion| {
+            let inputs = Inputs {
+                data: &bytes,
+                headers: &headers[..count],
+                names: b".debug_info\0.debug_line\0",
+                elf32: false,
+                lld: false,
+                has_rewrites: true,
+            };
+            parse_for_link(par, &storage, "bad.o", inputs, expansion)
+        };
+        let pending = parse(1, true).unwrap().unwrap();
+        assert_eq!(pending.deferred_sections(), [0]);
+        assert!(pending.bytes(0).unwrap().is_err());
+        for (count, expansion) in [(1, false), (2, false), (2, true)] {
+            let error = parse(count, expansion).unwrap_err();
+            assert_eq!(error.to_string(), "bad.o: cannot decompress section .debug_info");
+        }
+    });
+}
+
+#[test]
+fn zstd_streams_decode_every_frame() {
+    // `zstd` output for "hello " and "world!", concatenated; each frame
+    // carries a content checksum.
+    let frames = [
+        0x28, 0xb5, 0x2f, 0xfd, 0x04, 0x58, 0x31, 0x00, 0x00, 0x68, 0x65, 0x6c, 0x6c, 0x6f, 0x20, 0xd2, 0x3b, 0xe1,
+        0xa9, 0x28, 0xb5, 0x2f, 0xfd, 0x04, 0x58, 0x31, 0x00, 0x00, 0x77, 0x6f, 0x72, 0x6c, 0x64, 0x21, 0x26, 0x27,
+        0xbb, 0xcc,
+    ];
+    assert_eq!(inflate(ELFCOMPRESS_ZSTD, 12, &frames).unwrap(), b"hello world!");
+    assert!(inflate(ELFCOMPRESS_ZSTD, 6, &frames).is_err());
+    assert!(inflate(ELFCOMPRESS_ZSTD, 13, &frames).is_err());
+}
+
+#[test]
+fn zstd_skips_every_magic_and_checks_the_payload_length() {
+    let frame =
+        [0x28, 0xb5, 0x2f, 0xfd, 0x04, 0x58, 0x31, 0, 0, b'h', b'e', b'l', b'l', b'o', b' ', 0xd2, 0x3b, 0xe1, 0xa9];
+    for magic in 0x184d2a50u32..=0x184d2a5f {
+        let mut stream = magic.to_le_bytes().to_vec();
+        stream.extend_from_slice(&4u32.to_le_bytes());
+        stream.extend_from_slice(b"skip");
+        stream.extend_from_slice(&frame);
+        stream.extend_from_slice(&magic.to_le_bytes());
+        stream.extend_from_slice(&0u32.to_le_bytes());
+        assert_eq!(inflate(ELFCOMPRESS_ZSTD, 6, &stream).unwrap(), b"hello ");
+        stream.pop();
+        assert!(inflate(ELFCOMPRESS_ZSTD, 6, &stream).is_err());
+    }
+}
+
+#[cfg(feature = "native-zstd")]
+#[test]
+fn high_ratio_zstd_requires_every_frame_and_the_exact_size() {
+    let data = vec![b'x'; (128 << 10) + 1];
+    let mut frame = Vec::with_capacity(4096);
+    zstd_safe::compress(&mut frame, &data, 1).unwrap();
+    let size = (2 * data.len()) as u64;
+    let mut input = frame.repeat(2);
+    input.extend_from_slice(&[0x5a, 0x2a, 0x4d, 0x18, 1, 0, 0, 0, 42]);
+    assert!(inflate(ELFCOMPRESS_ZSTD, size, &input).unwrap() == data.repeat(2));
+    for wrong in [size - 1, size + 1, 1 << 32] {
+        assert!(inflate(ELFCOMPRESS_ZSTD, wrong, &input).is_err());
+    }
+    input.pop();
+    assert!(inflate(ELFCOMPRESS_ZSTD, size, &input).is_err());
+}
+
+#[test]
+fn layout_takes_single_zstd_streams_and_leaves_possible_shards_in_expansion() {
+    use bald_input_decompress::sections::{Inputs, parse_for_link};
+
+    let mut bytes = vec![0; 128 << 20];
+    bytes[..4].copy_from_slice(&ELFCOMPRESS_ZSTD.to_le_bytes());
+    bytes[8..16].copy_from_slice(&(8u64 << 20).to_le_bytes());
+    bytes[16..24].copy_from_slice(&1u64.to_le_bytes());
+    let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
+    // Incomplete frames suffice to check which path reports the error.
+    let single = b"\x28\xb5\x2f\xfd\x00\x38";
+    let sharded = b"\x28\xb5\x2f\xfd\x04\x38";
+    for (header, compressed, deferred) in [
+        (single, 1 << 20, true),
+        (single, 512 << 10, true),
+        (single, (512 << 10) - 1, false),
+        (sharded, 1 << 20, false),
+    ] {
+        let headers = [Shdr { sh_size: 24 + compressed, ..section() }];
+        bytes[24..30].copy_from_slice(header);
+        bytes[30] = 7; // Reserved block type.
+        bald_test_support_par::install(&pool, |par| {
+            let storage = LinkStorage::new();
+            storage.set_overlap_debug(true);
+            let inputs = Inputs {
+                data: &bytes,
+                headers: &headers,
+                names: b".debug_info\0",
+                elf32: false,
+                lld: false,
+                has_rewrites: true,
+            };
+            let parsed = parse_for_link(par, &storage, "bad.o", inputs, true);
+            if deferred && cfg!(feature = "native-zstd") {
+                let pending = parsed.unwrap().unwrap();
+                assert_eq!(pending.deferred_sections(), [0]);
+                assert!(pending.bytes(0).unwrap().is_err());
+            } else {
+                assert_eq!(parsed.unwrap_err().to_string(), "bad.o: cannot decompress section .debug_info");
+            }
+        });
+    }
 }

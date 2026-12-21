@@ -7,7 +7,7 @@ use bald_args_common::InputKind;
 use bald_args_diagnostics::{ColorMode, Diagnostics};
 use bald_args_parse_macho::dylib_versions::Target;
 use bald_args_pe_compat::MingwAction;
-use bald_args_pe_gnu::ScriptSearch;
+use bald_args_pe_gnu::{ScriptSearch, switch::Action};
 use bald_args_pe_options::slash;
 use bald_args_spelling::scan::joined_emulation;
 use bald_args_state::{ParseAction, ParseState, PrintRequest};
@@ -161,55 +161,54 @@ pub fn parse_options<'arg>(
         }
         let normalized = if second == Some(&b'?') { bald_driver_options::normalize_coff(driver, arg) } else { None };
         let arg = normalized.as_deref().unwrap_or(arg);
-        if matches!(arg, "--flavor" | "-flavor") {
-            bail!("{arg} must be the first option and may only be specified once");
-        }
-        if arg == "--personality" || arg.starts_with("--personality=") {
-            bail!("--personality was removed; start with --flavor ld.bfd or --flavor ld.lld");
-        }
-        if state.common.gold_or_mold && matches!(arg, "--icf" | "--spare-program-headers") {
-            let value = bald_args_values::required_value(argv, arg)?;
-            retry = Some((Some(format!("{arg}={value}")), source));
-            continue;
-        }
-        let Some(option) = bald_driver_options::validate(driver, arg) else {
-            let native_name = state.input.native_argv.separate_path_value(source).map_err(anyhow::Error::msg)?;
-            if driver == Driver::Coff {
-                if bald_args_pe_lld::unmatched_coff_input(native_name.as_deref().unwrap_or(source), diagnostics)? {
-                    state.input.push_file(source);
+        let (option, probe_gnu) =
+            match bald_args_pe_gnu::switch::inspect(driver, arg, state.common.gold_or_mold, syntax) {
+                Action::LateFlavor => bail!("{arg} must be the first option and may only be specified once"),
+                Action::RemovedPersonality => {
+                    bail!("--personality was removed; start with --flavor ld.bfd or --flavor ld.lld");
                 }
-                continue;
-            }
-            let arg = native_name.as_deref().unwrap_or(arg);
-            bail!("unknown argument: {arg}");
-        };
-        // ld64 -ySYMBOL and MinGW -OLEVEL use joined operands. A bare
-        // spelling leaves the following word available to the driver.
-        if driver == Driver::Macho && arg == "-y" {
-            diagnostics.warn(format_args!("option -y is obsolete; ignored"));
-            continue;
-        }
-        if driver == Driver::Mingw && arg == "-O" {
-            continue;
-        }
-        if driver == Driver::Macho && arg == "-i" {
-            diagnostics.warn(format_args!("-i is undocumented and ignored"));
-            continue;
-        }
-        if driver == Driver::Coff && arg[1..].eq_ignore_ascii_case("summary") {
-            state.common.args.stats = true;
-            continue;
-        }
-        // Record token identity after operands/`--`: text alone cannot classify a switch.
-        if matches!(arg, "--stats" | "-stats" | "-print_statistics" | "--no-fork")
-            || arg.starts_with("-plugin-opt=-fresolution=")
-        {
-            state.relink_ignored_args.push(source);
-        }
-        if !syntax
-            && !matches!(driver, Driver::Macho | Driver::Coff)
-            && let Some(short) = bald_args_gnu_clusters::misread_long_option(arg)
-        {
+                Action::JoinNext => {
+                    let value = bald_args_values::required_value(argv, arg)?;
+                    retry = Some((Some(format!("{arg}={value}")), source));
+                    continue;
+                }
+                Action::Unknown => {
+                    let native_name =
+                        state.input.native_argv.separate_path_value(source).map_err(anyhow::Error::msg)?;
+                    if driver == Driver::Coff {
+                        if bald_args_pe_lld::unmatched_coff_input(
+                            native_name.as_deref().unwrap_or(source),
+                            diagnostics,
+                        )? {
+                            state.input.push_file(source);
+                        }
+                        continue;
+                    }
+                    let arg = native_name.as_deref().unwrap_or(arg);
+                    bail!("unknown argument: {arg}");
+                }
+                Action::ObsoleteY => {
+                    diagnostics.warn(format_args!("option -y is obsolete; ignored"));
+                    continue;
+                }
+                Action::UndocumentedI => {
+                    diagnostics.warn(format_args!("-i is undocumented and ignored"));
+                    continue;
+                }
+                Action::IgnoreO => continue,
+                Action::Summary => {
+                    state.common.args.stats = true;
+                    continue;
+                }
+                Action::Accepted { option, ignore_in_relink, probe_gnu } => {
+                    // Use token identity here. The same text can be an operand or a file.
+                    if ignore_in_relink {
+                        state.relink_ignored_args.push(source);
+                    }
+                    (option, probe_gnu)
+                }
+            };
+        if probe_gnu && let Some(short) = bald_args_gnu_clusters::misread_long_option(arg) {
             bail!("{arg}: GNU ld reads this as -{short} {}; spell the long option with two dashes (-{arg})", &arg[2..]);
         }
         if let Some(name) = option.pe_library(driver, arg) {

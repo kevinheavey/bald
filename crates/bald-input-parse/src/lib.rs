@@ -468,9 +468,7 @@ fn lookup_cache<'link>(
     // Validated name/COMDAT hashes skip c_str_hash2; both paths record teardown refresh tables.
     let mut tables = None;
     let mut probe = 0u64;
-    if let Some(key) = cache_key
-        && symbols.symbols.len() > symbols.first_global
-    {
+    if let Some(key) = cache_key {
         // Pin every symtab st_name and the section-name table, covering cached
         // name lengths by content rather than just mtime.
         probe = probe_hash(bytemuck::cast_slice(symbols.symbols)) ^ probe_hash(headers.shstrtab).rotate_left(1);
@@ -751,7 +749,7 @@ fn object_parse_impl<'link>(
     }?;
     scan.section_features.note_ordered_relocations(allocated_ordered);
     let decompressed = if scan.has_rewrites {
-        bald_input_decompress::sections::parse(
+        bald_input_decompress::sections::parse_for_link(
             par,
             storage,
             name,
@@ -763,11 +761,19 @@ fn object_parse_impl<'link>(
                 lld: options.lld,
                 has_rewrites: scan.has_rewrites,
             },
+            options.lto == LtoPolicy::Probe,
         )?
     } else {
         None
     };
-    let lookup = lookup_cache(options.cache.read(), headers, symbols, options.cache_key);
+    // A file with only local symbols has no global names to cache, but
+    // an incremental link still needs its placement and patch proof.
+    let cache = options.cache.read();
+    let cache_key = options.cache_key.filter(|_| {
+        symbols.symbols.len() > symbols.first_global
+            || (!symbols.symbols.is_empty() && bald_input_cache_state::incremental_enabled(cache))
+    });
+    let lookup = lookup_cache(cache, headers, symbols, cache_key);
     let cached = options.cache.is_enabled().then_some((headers, scan.names.lengths()));
     let gsym_meta =
         global_symbol_metadata(par, storage, name_hash_keys, symbols, lookup, cached, options.prehashed_globals);
@@ -825,9 +831,7 @@ fn object_parse_impl<'link>(
     }
     let sec_class: &'link [SectionClass] = sec_class;
     let comdat_bytes = bald_input_groups::comdat_group_bytes(storage, headers.sections, sec_class, comdats.groups);
-    let cache_record = if let Some(key) = options.cache_key
-        && symbols.symbols.len() > symbols.first_global
-    {
+    let cache_record = if let Some(key) = cache_key {
         record(
             options.cache,
             &ParsedFileRecord {

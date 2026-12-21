@@ -67,6 +67,3 @@ impl<'a> Requests<'a> {
         })
     }
 }
-
-#[cfg(kani)]
-mod proofs;

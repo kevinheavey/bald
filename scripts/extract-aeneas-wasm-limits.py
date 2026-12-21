@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Translate the memory policy with its two reporting paths and all five public accessors."""
+"""Translate the WebAssembly memory policy from argument edits through descriptor accessors."""
 
 import argparse
 import csv
@@ -11,6 +11,9 @@ CATALOG = ROOT / "scripts/wasm-limits-aeneas-mutations.tsv"
 CASES = [
     "LimitCursor", "LimitRequest", "LimitCeiling", "LimitLower", "LimitZero",
     "LimitPic", "LimitPages", "LimitLast", "LimitList", "LimitFormat",
+    "ArgSet", "ArgFixed", "ArgPlus", "ArgSigned", "ArgBad",
+    "ArgPage", "ArgZero", "ArgConflict", "ArgOrder", "ArgSecondary",
+    "ArgEcho",
 ]
 
 
@@ -33,14 +36,48 @@ def replace(text, old, new):
     return text.replace(old, new)
 
 
+def operands():
+    # Follow the real public request methods without the Display impl or
+    # its flag spellings. Keep the iterator and all borrowed input strings.
+    text = SOURCE.with_name("args.rs").read_text()
+    text = replace(text, "use std::{fmt, num::NonZeroU64};", "use std::num::NonZeroU64;")
+    first = text.index("impl Operand {")
+    last = text.index("#[derive(Debug, Default)]", first)
+    text = text[:first] + text[last:]
+    first = text.index("impl fmt::Display for Error")
+    last = text.index("impl<'a> Requests", first)
+    text = text[:first] + text[last:]
+    text = text[:text.index("#[cfg(test)]")]
+    return "pub mod args {\n" + text + """
+}
+
+pub fn fresh() -> args::Requests<'static> {
+    args::Requests::default()
+}
+
+pub fn event<'a>(req: &mut args::Requests<'a>, key: args::Operand, text: &'a str, lock: bool) {
+    req.set(key, text);
+    if lock { req.fix_maximum(); }
+}
+
+pub fn query<'a>(req: &args::Requests<'a>) -> Result<MemoryConfig, Vec<args::Error<'a>>> {
+    match req.resolve() {
+        Ok(config) => Ok(config),
+        Err(errors) => Err(errors.diagnostics().collect()),
+    }
+}
+"""
+
+
 def project(edit=None):
-    # Exclude argument parsing and the text rendering of typed diagnostics.
+    # Exclude text rendering of typed diagnostics.
     # All checks, both reporters and the retry after a rejection are unchanged.
     text = replace(SOURCE.read_text(), "pub mod args;", "")
     text = replace(text, "use std::fmt;", "")
     start = text.index("impl fmt::Display for LimitError {")
     end = text.index("impl std::error::Error for LimitError {}", start)
     text = text[:start] + text[text.index("\n", end):]
+    text += "\n" + operands()
     if edit is not None:
         text = replace(text, edit["before"], edit["after"])
     return text + """

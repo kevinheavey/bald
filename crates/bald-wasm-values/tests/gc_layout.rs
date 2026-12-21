@@ -1,83 +1,60 @@
-#![cfg(kani)]
-#![feature(allocator_api)]
-
+use bald_test_support_alloc::Requests;
+use bald_wasm_binary::Ref;
 use bald_wasm_values::reachable::Reachable;
-use std::alloc::{AllocError, Global, Layout};
-use std::ptr::NonNull;
+use std::collections::BTreeSet;
 
-// Materialization reserves space for every live position before writing.
-// This trap makes any attempted allocator growth a failed proof obligation.
-#[allow(dead_code, reason = "called through kani::stub")]
-fn unexpected_growth(_: &Global, _: NonNull<u8>, _: Layout, _: Layout) -> Result<NonNull<[u8]>, AllocError> {
-    panic!("materializing this bitmap required a larger allocation")
-}
+#[global_allocator]
+static ALLOCATOR: Requests<true> = Requests::new();
 
-fn check_layout<const COUNT: usize>() {
-    let width = 65 + usize::from(kani::any::<u8>() & 63);
-    let low = usize::from(kani::any::<u8>() & 63);
-    let high = 64 + usize::from(kani::any::<u8>() & 63);
-    kani::assume(high < width);
-    let has_low: bool = kani::any();
-    let has_high: bool = kani::any();
-    let late = usize::from(kani::any::<u8>());
-    kani::assume(late < width);
-    let duplicate = (has_low && late == low) || (has_high && late == high);
-    kani::assume(usize::from(has_low) + usize::from(has_high) + usize::from(!duplicate) == COUNT);
-    let mut live =
-        Reachable::from_bits(vec![(0, width)], vec![u64::from(has_low) << low, u64::from(has_high) << (high - 64)]);
-    assert_eq!(live.insert((0, late)), !duplicate);
-    assert!(!live.insert((0, late)));
-    let query = kani::any::<usize>();
-    let reported = live.contains(&(0, query));
-    assert_eq!(reported, query == late || (has_low && query == low) || (has_high && query == high));
-
-    // Prove the constructor and inserts computed this case's count. Giving
-    // the allocator that proven constant keeps its backing array concrete.
-    let Reachable::Bits { rows, words, count } = live else { unreachable!() };
-    assert_eq!(count, COUNT);
-    let positions = Reachable::Bits { rows, words, count: COUNT }.into_sorted_positions();
-    assert_eq!(positions.len(), COUNT);
-    // Each live function's rank is the number of distinct live functions
-    // with smaller indices. This oracle never enumerates bitmap words.
-    let rank = |column| {
-        usize::from(has_low && low < column)
-            + usize::from(has_high && high < column)
-            + usize::from(!duplicate && late < column)
-    };
-    assert_eq!(positions[rank(late)], (0, late));
-    if has_low {
-        assert_eq!(positions[rank(low)], (0, low));
+fn check(lengths: &[usize], initial: &[Ref], late: &[Ref]) {
+    let mut words = Vec::new();
+    let mut rows = Vec::new();
+    for &len in lengths {
+        rows.push((words.len(), len));
+        words.resize(words.len() + len.div_ceil(64), 0u64);
     }
-    if has_high {
-        assert_eq!(positions[rank(high)], (0, high));
+    let mut expected = BTreeSet::new();
+    for &(row, column) in initial {
+        assert!(column < lengths[row]);
+        words[rows[row].0 + column / 64] |= 1 << (column % 64);
+        expected.insert((row, column));
     }
-    assert_eq!(reported, positions.get(rank(query)) == Some(&(0, query)));
-    let witness = match COUNT {
-        1 => !has_low && !has_high && late == 64 && reported,
-        2 => has_low && low == 63 && has_high && high == 64 && duplicate && width == 65,
-        3 => width == 66 && has_high && high == 65 && late == 64 && has_low,
-        _ => unreachable!(),
-    };
-    kani::cover!(witness);
+    let mut live = Reachable::from_bits(rows, words);
+    for &position in late {
+        assert_eq!(live.insert(position), expected.insert(position));
+        assert!(!live.insert(position));
+    }
+    for (row, len) in lengths.iter().copied().enumerate() {
+        for column in (0..=len).chain([usize::MAX]) {
+            assert_eq!(live.contains(&(row, column)), expected.contains(&(row, column)));
+        }
+    }
+    assert!(!live.contains(&(usize::MAX, 0)));
+    let Reachable::Bits { count, .. } = &live else { unreachable!() };
+    assert_eq!(*count, expected.len());
+    let (positions, calls) = ALLOCATOR.count(|| live.into_sorted_positions());
+    assert_eq!(calls.reallocations, 0);
+    assert_eq!(calls.allocations, usize::from(!expected.is_empty()));
+    assert_eq!(calls.bytes, expected.len() * size_of::<Ref>());
+    assert_eq!(positions.capacity(), expected.len());
+    assert!(positions.into_iter().eq(expected));
 }
 
-#[kani::proof]
-#[kani::stub(<std::alloc::Global as std::alloc::Allocator>::grow, unexpected_growth)]
-#[kani::unwind(3)]
-fn multiword_layout_with_one_live_function() {
-    check_layout::<1>();
-}
-
-#[kani::proof]
-#[kani::stub(<std::alloc::Global as std::alloc::Allocator>::grow, unexpected_growth)]
-#[kani::unwind(3)]
-fn multiword_layout_with_two_live_functions() {
-    check_layout::<2>();
-}
-
-#[kani::proof]
-#[kani::stub(<std::alloc::Global as std::alloc::Allocator>::grow, unexpected_growth)]
-#[kani::unwind(3)]
-fn multiword_layout_with_three_live_functions() {
-    check_layout::<3>();
+#[test]
+fn partial_words_and_late_roots_never_grow_the_result() {
+    check(&[], &[], &[]);
+    check(&[0, 1, 0, 64, 65], &[], &[]);
+    for tail in 1..=64 {
+        check(&[tail], &[(0, tail - 1)], &[]);
+        check(&[64 + tail], &[], &[(0, 64)]);
+        check(&[64 + tail], &[(0, 63), (0, 64)], &[(0, 64)]);
+        if tail > 1 {
+            check(&[64 + tail], &[(0, 63), (0, 63 + tail)], &[(0, 64)]);
+        }
+        let lengths = [64 + tail, 0, 4, 128 + tail];
+        let all: Vec<_> = lengths.iter().enumerate().flat_map(|(row, &len)| (0..len).map(move |i| (row, i))).collect();
+        check(&lengths, &all, &[(3, 128), (0, 0)]);
+        check(&lengths, &[], &all);
+        check(&lengths, &[(0, 1), (2, 3), (3, 65)], &[(2, 0), (0, 64), (3, 127 + tail), (0, 1)]);
+    }
 }

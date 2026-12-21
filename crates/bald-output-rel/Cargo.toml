@@ -39,11 +39,15 @@ bald-input-storage.workspace = true
 bald-layout-bin-types.workspace = true
 bald-layout-merge-types.workspace = true
 bald-output-rel-plan.workspace = true
+bald-output-rel-policy.workspace = true
 bald-output-rel-addends.workspace = true
 bald-output-io.workspace = true
 bald-layout-script-output.workspace = true
 bald-layout-script-state.workspace = true
 bald-sframe.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+nix = { workspace = true, features = ["fs"] }
 
 [lints]
 workspace = true

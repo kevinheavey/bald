@@ -723,7 +723,7 @@ fn write_inner(
         layout.sections.order.len() as u64 + if symbol_tables { 4 } else { 2 } + u64::from(headers.has_symtab_shndx())
     };
     let total_size = if no_shdrs { symtab_off } else { shoff + shnum * shdr_size(layout.target.arch) };
-    let compare_reused = bald_output_compare_policy::enabled(total_size as usize, reused);
+    let compare_reused = bald_output_compare_policy::for_output(total_size as usize, reused, Some(&file));
     bald_output_content_tables::input_hash::prepare(cache, files, &jobs, !compare_reused && !streaming_write);
     let unwind = bald_output_record_copy::coverage::unwind_plan(layout, compare_reused)?;
     let preserved_unwind = unwind.is_some();

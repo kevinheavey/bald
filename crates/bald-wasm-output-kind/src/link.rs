@@ -105,9 +105,10 @@ impl<'a> LinkOptions<'a> {
         let invalid_base = output.prefer_shared_libraries() && (self.global_base || self.table_base);
         match (kind, sections, table) {
             (Ok(kind), Some(sections), Ok(table)) if !(self.missing_output || invalid_partial || invalid_base) => {
-                let entry = match self.entry {
-                    Some(name) => (!name.is_empty()).then(|| Cow::Owned(name.to_owned())),
-                    None => kind.default_entry().map(Cow::Borrowed),
+                let entry = match (self.entry, kind.default_entry()) {
+                    (Some(""), _) | (None, None) => None,
+                    (Some(name), _) => Some(Cow::Owned(name.to_owned())),
+                    (None, Some(name)) => Some(Cow::Borrowed(name)),
                 };
                 Ok(Validated { kind, sections, table, entry, gc })
             }
@@ -152,6 +153,3 @@ impl Errors<'_> {
         rules.next().and_then(message).into_iter().chain(workers).chain(rules.filter_map(message))
     }
 }
-
-#[cfg(kani)]
-mod proofs;

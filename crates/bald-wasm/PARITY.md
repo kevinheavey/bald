@@ -64,15 +64,14 @@ conflict first, then the relocatable conflict, subject to the error limit.
 For example, `-r --shared --pie --no-pie` produces a relocatable PIC object
 with both the `linking` and `dylink.0` custom sections.
 
-Kani checks the empty request and every possible next flag from every request
-state. This establishes the selection rule for any finite sequence of those
-four flags. The link-policy harness checks both PIE conflicts alongside the
-other output restrictions. The executable comparison exercises the argument
+Lean verifies the empty request, each transition and arbitrary histories of
+the four flags against Aeneas translations of the Rust code. The link-policy
+proof checks both PIE conflicts alongside the other output restrictions. The executable comparison exercises the argument
 spellings, scans the linked files' custom sections, imports and exports, and
 checks the diagnostics on rejection.
 
 ```sh
-cargo kani --tests -p bald-wasm-output-kind
+scripts/check-wasm-kind-aeneas.sh /path/to/aeneas
 cargo build --no-default-features -p bald-wasm --bin bald-wasm
 python3 scripts/verify-wasm-output-kinds.py --linker target/debug/bald-wasm
 ```
@@ -109,9 +108,8 @@ disable the entry. Without either option, executables and PIE use `_start`,
 shared libraries use `__wasm_call_ctors`, and relocatable outputs have no
 entry. A nonempty explicit name on a relocatable link is an error.
 
-Kani checks the selected name and the presence of the relocatable-entry
-diagnostic across output modes, PIE overrides and every valid UTF-8 operand
-up to four bytes. Parser tests exercise the ordering of raw argument pairs,
+Lean checks the selected name and the relocatable-entry diagnostic for
+arbitrary output-mode changes and every valid UTF-8 operand. Parser tests exercise the ordering of raw argument pairs,
 including when a separate operand looks like an option. The LLVM comparison
 above checks the exports and diagnostics of wasm32 and wasm64 links, including
 a hidden entry defined only in an archive member.
@@ -136,7 +134,7 @@ reject an explicit request to collect. When collection is disabled,
 unchanged incremental link can reuse its output. An active report is emitted on
 each invocation.
 
-Kani checks collection, reporting and link acceptance for every output-mode and
+Lean and Kani check collection, reporting and link acceptance for every output-mode and
 GC-request combination. Bitmap proofs check that adding a late root across three
 objects changes only the requested function and that adding it again keeps the
 count unchanged. For an object with one live function among up to 64, the
@@ -176,7 +174,7 @@ by the truncation message. These checks run after the `--version` early exit.
 
 The output resolver also checks the output path, explicit table import and
 export, entry point, garbage collection, forced undefined symbols, shared
-memory and explicit bases against the requested output kind. Kani checks
+memory and explicit bases against the requested output kind. Lean checks
 acceptance and all applicable output conflicts for every combination of the
 mode and request flags. For successful resolutions it checks the kind, table
 and stripping policy passed to the linker. A separate proof checks the two
@@ -211,7 +209,7 @@ option matrix covers `-r --shared` with and without an indirect call. The
 address-taken cross-link fixture uses ordinary `-r` because LLVM 23 crashes
 when producing its `-r --shared` variant.
 
-The output-kind Kani suite checks table policy, error ordering and slot
+The output-kind Lean suite checks table policy, error ordering and slot
 coordinates using wider arithmetic for every base, slot count and offset in
 both table widths. Linked fixtures exercise the mapping from functions to slots.
 
@@ -230,11 +228,12 @@ numeric errors first, then table, memory export and threading conflicts.
 One `--error-limit` covers this sequence. Zero prints every error, and a
 positive limit prints a truncation message only if another error exists.
 
-Kani checks threading selection, table visibility and configuration conflict
+Lean checks threading selection, table visibility and configuration conflict
 order for every combination of the corresponding request bits and every error
 limit. A separate proof checks the numeric error sequence for all combinations
 of malformed fields, invalid page size and conflicting fixed maximum. The
-combined budget proof allows zero to five diagnostics from each phase.
+combined budget proof takes a numeric prefix of any length that fits with
+the interface errors in a machine-sized buffer.
 The differential runners compare the combined diagnostics and the emitted
 table and memory descriptors on wasm32 and wasm64.
 [LLVM Wasm configuration](https://github.com/llvm/llvm-project/blob/0a5579eb649d3634a9c30ac873300cc2944fa070/lld/wasm/Driver.cpp#L634-L770)
@@ -254,12 +253,11 @@ export, including with `--version`. A help request bypasses this check.
 When table and memory requests conflict, wasm-ld reports table errors first
 and applies one error limit across both.
 
-Kani checks one import or export flag from every prior request state, so the
-precedence rule holds for any number of flags. Separate harnesses check every
-combination of output flags and the order and limit of configuration errors.
-For all strings of up to four bytes made of commas and `x`, Kani also checks
-where the module and field split and whether the owned options preserve the
-original bytes. The output-kind runner compares the linked memory imports and exports in both
+Lean checks arbitrary import and export flag histories, all output kinds,
+and the order and limit of configuration errors. It checks the split at
+the first comma and the preservation of the module and field bytes when
+the options become owned. Native tests also check allocation identity.
+The output-kind runner compares the linked memory imports and exports in both
 address widths and all five output kinds, including empty names, Unicode names
 and re-exports. A Node test supplies the imported memory and checks that the
 re-export refers to that same object.
@@ -277,22 +275,19 @@ and earns a heap-size diagnostic. `-0` is accepted as zero.
 [LLVM integer option reader](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/lld/Common/Args.cpp)
 and [Wasm configuration](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/lld/wasm/Driver.cpp#L634-L644).
 
-The memory-policy proofs exercise option replacement and signed numeric boundaries.
-A separate oracle computes the required page counts in 128-bit arithmetic for
-every 64-bit heap base, heap size, initial size and maximum. It checks admission
-and both resulting limits for wasm32 and memory64, one-byte and 64 KiB pages,
-shared memory and PIC. Bald retains its format check that a wasm32 one-byte-page
-count fits in a `u32`. One encoder harness records the values the descriptor writer passes to its
-unsigned LEB128 writer, including the optional page exponent. A second harness
-checks the real LEB128 writer for every `u64`. A third runs both together on
-the longest legal descriptor. These checks start
-from the layout's heap base. Object placement has its own tests.
+Lean relates the winning memory options to page counts computed over
+natural numbers for every 64-bit heap base, heap size, initial size and
+maximum. Both address widths, both page sizes, shared memory and PIC are
+covered. A wasm32 one-byte-page count must fit in a `u32`. The descriptor
+proof checks the flags, optional page exponent and each variable-length
+integer on the actual writer. It includes the longest valid descriptor.
+The proof starts at the layout's heap base. Object placement has separate tests.
 
 Run the proofs and compare the linked memory descriptors from the repository root.
 
 ```sh
-cargo kani --tests -p bald-wasm-memory-policy
-cargo kani -Z stubbing --tests -p bald-wasm-binary --harness memory_type_
+scripts/check-wasm-limits-aeneas.sh /path/to/aeneas
+scripts/check-wasm-aeneas.sh /path/to/aeneas
 cargo build --no-default-features -p bald-wasm --bin bald-wasm
 python3 scripts/verify-wasm-memory-options.py --linker target/debug/bald-wasm
 ```

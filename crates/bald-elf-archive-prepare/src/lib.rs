@@ -519,6 +519,7 @@ where
         archive_members,
         unclaimed_ir: None,
         write_workers: None,
+        debug_inputs: &[],
         undefined,
         archive_counts,
         excluded_lto_symbols,

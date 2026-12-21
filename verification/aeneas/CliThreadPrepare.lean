@@ -26,7 +26,7 @@ theorem unchanged (arg v : Str) (h : attached arg v) (lld : Bool) :
   have keep : toStr "threads" ∉ CliCanonical.attached := by decide +kernel
   simp [CliCanonical.plan, undash, dash, twice, parts', keep]
 
-theorem normalized {σ : Type} [CliWidths.Tables σ] {I : Type} (it : Iterator I Str)
+theorem normalized {I : Type} (it : Iterator I Str)
     (i : I) (bfd : Bool) (arg v : Str) (h : attached arg v) :
     bald_args_pe_gnu.ParserDriver.prepare_argument it (.Elf bfd) ⟨i, none, true⟩ arg arg false false =
       ok ((arg, none), ⟨i, none, true⟩) := by

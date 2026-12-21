@@ -132,8 +132,28 @@ pub fn compact_with_tables(
     lld: bool,
     tables: &[(usize, &[u8])],
 ) -> Result<Option<Compressed>> {
-    if let Some(plan) = plan(par, image, scheme, cache, lld, tables)? {
-        return plan.install(par, image).map(Some);
+    compact_mapped(par, image, scheme, cache, lld, tables, None)
+}
+
+/// With an existing file, the raw layout resides in a separate buffer.
+/// The returned in-place length then refers to the existing file.
+pub fn compact_mapped<I: std::ops::DerefMut<Target = [u8]>>(
+    par: &bald_par::Par,
+    mut image: I,
+    scheme: &Scheme<'_>,
+    cache: (bald_input_cache_state::CacheRead<'_>, bool, bool),
+    lld: bool,
+    tables: &[(usize, &[u8])],
+    target: Option<I>,
+) -> Result<Option<Compressed>> {
+    if let Some(dst) = &target {
+        anyhow::ensure!(dst.len() == image.len(), "mismatched raw and mapped image sizes");
+    }
+    if let Some(plan) = plan(par, &image, scheme, cache, lld, tables)? {
+        if let Some(mut dst) = target {
+            return plan.replace(par, image, &mut dst).map(Some);
+        }
+        return plan.install(par, &mut image).map(Some);
     }
     for &(at, bytes) in tables {
         let dst = image
@@ -141,6 +161,9 @@ pub fn compact_with_tables(
             .and_then(|tail| tail.get_mut(..bytes.len()))
             .context("deferred relocation table is out of range")?;
         bald_output_build::copy_partial_table(par, dst, bytes);
+    }
+    if let Some(mut dst) = target {
+        bald_output_build::copy_partial_table(par, &mut dst, &image);
     }
     Ok(None)
 }
@@ -158,6 +181,56 @@ struct Plan<'a> {
 }
 
 impl Plan<'_> {
+    fn replace(
+        self,
+        par: &bald_par::Par,
+        image: impl std::ops::Deref<Target = [u8]>,
+        out: &mut [u8],
+    ) -> Result<Compressed> {
+        if self.len > out.len() {
+            return Ok(Compressed::Owned(self.assemble(&image)?));
+        }
+        // A relocation table can cover hundreds of MiB. Share comparisons
+        // of those tables and keep each short compressed shard whole.
+        const CHUNK: usize = 1 << 20;
+        let mut jobs = Vec::with_capacity(self.parts.len() + self.len / CHUNK);
+        let mut raw = Vec::new();
+        let mut tail = &mut out[..self.len];
+        let mut end = 0;
+        for (at, part) in &self.parts {
+            let size = match part {
+                Part::Bytes(bytes) => bytes.len(),
+                Part::Table(bytes) => bytes.len(),
+                Part::Original(range) => range.len(),
+            };
+            let len = at.checked_sub(end).context("overlapping compressed sections")?;
+            let gap = tail.split_off_mut(..len).context("invalid compressed section offset")?;
+            if gap.iter().any(|&b| b != 0) {
+                gap.fill(0);
+            }
+            let dst = tail.split_off_mut(..size).context("invalid compressed section size")?;
+            end = at + size;
+            let chunks = dst.chunks_mut(CHUNK);
+            match part {
+                Part::Original(range) => raw.extend(chunks.zip(image[range.clone()].chunks(CHUNK))),
+                Part::Table(bytes) => jobs.extend(chunks.zip(bytes.chunks(CHUNK))),
+                Part::Bytes(bytes) => jobs.extend(chunks.zip(bytes.chunks(CHUNK))),
+            }
+        }
+        debug_assert_eq!(end, self.len);
+        let compare = |(dst, src): (&mut [u8], &[u8])| {
+            if dst != src {
+                dst.copy_from_slice(src);
+            }
+        };
+        // Release the raw mapping before faulting in the relocation tables
+        // and compressed sections from the previous output.
+        par.into_iter(raw).for_each(compare);
+        drop(image);
+        par.into_iter(jobs).for_each(compare);
+        Ok(Compressed::InPlace(end))
+    }
+
     fn install(self, par: &bald_par::Par, image: &mut [u8]) -> Result<Compressed> {
         // For each raw part, all earlier writes must end at or below its
         // source. The part's own move can overlap. Empty sections (e.g.
@@ -415,6 +488,41 @@ mod tests {
     }
 
     #[test]
+    fn separate_mapping_uses_final_offsets_and_clears_old_gaps() {
+        let table = vec![0x4a; (2 << 20) + 35];
+        let end = 32 + table.len();
+        let image: Vec<_> = (0..96).collect();
+        let plan = || Plan {
+            parts: vec![
+                (0, Part::Bytes(vec![99; 5])),
+                (5, Part::Original(0..0)),
+                (8, Part::Original(1..9)),
+                (19, Part::Original(55..65)),
+                (32, Part::Table(&table)),
+                (end + 4, Part::Bytes(vec![88; 2])),
+            ],
+            len: end + 6,
+        };
+        let expected = plan().assemble(&image).unwrap();
+        let mut mapped = vec![0xaa; expected.len() + 128];
+        // One changed byte in each of two chunks, one chunk unchanged.
+        mapped[32..end].copy_from_slice(&table);
+        mapped[32 + (1 << 20)] ^= 1;
+        mapped[end - 1] ^= 1;
+        let result = bald_test_support_par::par(|par| plan().replace(par, &image[..], &mut mapped)).unwrap();
+        let Compressed::InPlace(len) = result else { panic!("unexpected allocation") };
+        assert_eq!(len, expected.len());
+        assert_eq!(mapped[..len], expected);
+        assert!(mapped[len..].iter().all(|&b| b == 0xaa));
+
+        let mut short = [0xef; 80];
+        let result = bald_test_support_par::par(|par| plan().replace(par, &image[..], &mut short)).unwrap();
+        let Compressed::Owned(bytes) = result else { panic!("truncated result") };
+        assert_eq!(bytes, expected);
+        assert_eq!(short, [0xef; 80]);
+    }
+
+    #[test]
     fn rightward_moves_and_growth_preserve_the_source() {
         let original: Vec<u8> = (0..64).collect();
         for (start, len) in [(6, 32), (12, 72)] {
@@ -487,6 +595,26 @@ mod tests {
                     assert!(
                         bald_test_support_par::par(|par| cached(par, &image, &scheme, cache, false)).unwrap().is_none()
                     );
+                    // With no smaller layout, the whole raw image must
+                    // reach the old file, including deferred tables.
+                    let mut raw = image.clone();
+                    raw.extend_from_slice(&[0; 7]);
+                    let mut existing = vec![0x77; raw.len()];
+                    let result = bald_test_support_par::par(|par| {
+                        compact_mapped(
+                            par,
+                            raw.as_mut_slice(),
+                            &scheme,
+                            cache,
+                            false,
+                            &[(image.len(), b"records")],
+                            Some(existing.as_mut_slice()),
+                        )
+                    })
+                    .unwrap();
+                    assert!(result.is_none());
+                    assert_eq!(&existing[..image.len()], &image);
+                    assert_eq!(&existing[image.len()..], b"records");
                     image.pop();
                     assert_eq!(
                         bald_test_support_par::par(|par| cached(par, &image, &scheme, cache, false))

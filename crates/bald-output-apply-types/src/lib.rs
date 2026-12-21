@@ -577,11 +577,8 @@ impl<'a, 'link> RelocationLayout<'a, 'link> {
         let alloc = obj.sections[section.index()].sh_flags & bald_elf_types::SHF_ALLOC != 0;
         if alloc
             && self.arch.is_x86_family()
-            && let Some(global) = symbol
-                .sym
-                .index()
-                .checked_sub(obj.first_global)
-                .and_then(|i| resolution.file_globals[symbol.file.index()].get(i))
+            && let Some(i) = symbol.sym.index().checked_sub(obj.first_global)
+            && let Some(global) = resolution.file_globals[symbol.file.index()].get(i)
         {
             let flags = self.global_flags[global.index()];
             if self.arch.is_x86_64()

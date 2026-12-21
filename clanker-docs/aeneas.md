@@ -123,6 +123,205 @@ specified wrong result and break a particular theorem.
   an unused `MaybeUninit` type declaration. The script checks that it has
   no uses and audits theorem dependencies in both overflow modes.
 
+### WebAssembly compression coordinates
+
+Run `scripts/check-wasm-compress-aeneas.sh /path/to/aeneas`.
+[ShiftPoint.mapped](../verification/aeneas/ShiftPoint.lean) proves
+the extracted `coordinate` for every u32 start and i64 addend on a
+64-bit host. Take the start plus the signed addend and subtract the
+sum of byte savings at original endpoints at or below that addend.
+Growth contributes negative savings. The result is returned exactly
+when it fits u64. Both i128 operations are
+[in range](../verification/aeneas/ShiftMath.lean) even on failure.
+
+The input is an ordered [table of cumulative savings](../verification/aeneas/ShiftEdits.lean)
+with an i64 total at each step. The endpoints may coincide.
+The [predecessor search](../verification/aeneas/ShiftSearch.lean)
+takes the last qualifying total and returns zero for an empty prefix.
+[Three i32 changes](../verification/aeneas/ShiftFixture.lean) always
+fit this model. The proof starts from the table, leaving construction
+from instruction encodings to the rewriter.
+[Nine Rust edits](../scripts/wasm-compress-aeneas-mutations.tsv) each
+require the predicted counterexample and a failure in the named proof
+in both overflow modes. Clean examples cover both u64 boundaries
+and duplicate endpoints.
+
+### WebAssembly relocation overlaps and string addresses
+
+Run `scripts/check-wasm-lookups-aeneas.sh /path/to/aeneas`. The
+[projection](../scripts/extract-aeneas-wasm-lookups.py) extracts two
+read paths. Each of the [14 Rust mutations](../scripts/wasm-lookups-aeneas-mutations.tsv)
+must produce its predicted result and invalidate the named theorem
+with overflow checks both on and off.
+
+[FieldScan.indexed](../verification/aeneas/FieldScan.lean) proves that
+`indexed_overlap` agrees with a linear scan over any list of fields
+with widths 1 through 10 and representable ends. A pure lookup must
+agree with the field map in the probed window. The window starts at
+the saturating subtraction of nine bytes, so an operand at most five
+bytes wide needs [at most 14 probes](../verification/aeneas/FieldWindow.lean).
+[FieldDispatch.dispatch](../verification/aeneas/FieldDispatch.lean)
+uses the extracted index policy. The index applies only above 128
+rows with distinct starts. The fallback is modeled as the scan.
+
+[PieceAddress.selected](../verification/aeneas/PieceAddress.lean)
+proves `Strings::address` on any sorted piece table. It selects the
+last start at or below the requested offset and preserves the
+displacement, including [one past the end](../verification/aeneas/PieceLayout.lean).
+Shared targets are allowed. Unknown keys, missing bases, empty
+tables and offsets past the end yield no address. As in the former
+Kani harness, a single-key lookup stands in for the dense and sparse
+indices. The key, index and both vectors are arbitrary. A hit requires
+valid vector indices and room for each relocated address through
+the end of the section.
+
+### WebAssembly GC bitmaps
+
+Run `scripts/check-wasm-marks-aeneas.sh /path/to/aeneas`. The
+[projection](../scripts/extract-aeneas-wasm-marks.py) takes
+`Reachable::from_bits` and the `Bits` arms of `insert`, `contains` and
+`into_sorted_positions` from
+[the worker bitmap implementation](../crates/bald-wasm-values/src/reachable.rs).
+The other two representations fail in this projection. It retains both
+the full-word range and sparse trailing-zero loops. Debug assertions
+are disabled in both overflow modes.
+
+[MarkEnd.layout](../verification/aeneas/MarkEnd.lean) composes those
+operations for any number of objects and late roots. The joined rows
+[cover](../verification/aeneas/MarkGeometry.lean) the words consecutively
+from zero, unused high bits are clear, total logical width fits `usize`
+and insertions are in bounds. Empty rows are allowed. The constructor
+counts the set bits. Each [reply](../verification/aeneas/MarkReplies.lean)
+is true exactly when the position was initially clear and has not appeared
+earlier. Every lookup, even outside the rows, agrees with that union.
+The resulting vector is strictly ordered by object and column. Each
+live position occurs once, at the [rank](../verification/aeneas/MarkRank.lean)
+given by the number of smaller live positions.
+
+The Lean vector model erases capacity. A second extraction of the
+same loop keeps the actual reserve expression and checks the room for
+each push and complete batch before writing.
+[MarkPublish.publish](../verification/aeneas/MarkPublish.lean) proves both
+runs produce the same vector and exhaust the requested count.
+[Mapped ranges](../verification/aeneas/MarkRange.lean) have an exact
+size hint. As elsewhere, the proofs assume successful allocations and
+representable byte sizes. The [native test](../crates/bald-wasm-values/tests/gc_layout.rs)
+also measures allocation requests and checks zero reallocations across
+all partial widths. The [16 Rust mutations](../scripts/wasm-marks-aeneas-mutations.tsv)
+each have to produce the predicted wrong result and invalidate a named
+proof in both modes.
+
+### WebAssembly runtime options and backend readers
+
+Run `scripts/check-wasm-runtime-aeneas.sh /path/to/aeneas`. The
+[projector](../scripts/extract-aeneas-wasm-runtime.py) shares the output
+policy extraction. It selects the backend fields, their readers and the
+assignments that install a successful configuration in the argument
+parser. It checks assignment order and carries the shared-memory flag
+into link validation. The [phase proof](../verification/aeneas/RuntimeFinish.lean)
+distinguishes an interface conflict, a link rejection and success. It
+varies the output-mode history, threading, collection, reporting, stripping,
+compression and merge and dynamic-export overrides. Memory and table
+requests and the other link settings start at their defaults. The
+projection assumes the unrelated backend checks succeed.
+
+The [combined theorem](../verification/aeneas/RuntimeHistory.lean) tracks
+accepted requests into the readers for collection, reporting, default
+command dispatch, custom sections, metadata, startup TLS and all six ABI
+slots. The [command proof](../verification/aeneas/RuntimeCommand.lean)
+also covers explicit entries with a successful borrowed view. It searches
+required and optional lists of arbitrary length. The
+[metadata theorem](../verification/aeneas/RuntimeMetadata.lean) uses the
+extensional set model for consistent, pure hashing, equality and borrowed
+lookup. Stored strings must fit the native size.
+
+The [argument tests](../crates/bald-wasm-args/tests/wasm_arguments/runtime.rs)
+use the real parser and standard collections. Each of the
+[20 edits](../scripts/wasm-runtime-aeneas-mutations.tsv) must exhibit
+the predicted behavior change and then break its named proof in both
+overflow modes.
+
+### WebAssembly unresolved symbols and missing exports
+
+Run `scripts/check-wasm-unresolved-aeneas.sh /path/to/aeneas`. The
+[policy history](../verification/aeneas/UnresolvedHistory.lean) starts
+from the production default. It tracks the winning operand and severity
+independently of the two sticky permissions. The [resolver](../verification/aeneas/UnresolvedResolve.lean)
+accepts exactly `report-all`, `ignore-all` and `import-dynamic`. An
+invalid winner survives even under `--allow-undefined`. A later valid
+operand restores the applicable reporting mode. Native tests check
+pointer identity for equal spellings from distinct allocations.
+
+The [export proof](../verification/aeneas/UnresolvedExports.lean)
+continues with any ordered sequence of missing names and any earlier
+error queue. A hard error or a promoted warning uses the inclusive
+cutoff, retaining one extra entry at a positive limit. Zero means no
+cutoff. The only space premise is that the retained queue fits in a
+Rust vector. Quiet mode prevents promotion. The handler still calls the
+warning sink, which then suppresses the message.
+
+The [projector](../scripts/extract-aeneas-wasm-unresolved.py) keeps the
+policy, the option readers and the body of `missing_export`. It supplies
+only the fields these readers need. The two relaxed loads return their
+observed bits, fixed across the run. The warning sink records at most
+one call per name. Matching the exact format strings exposes the literal
+and the name without modeling terminal I/O. Native tests check formatting
+and suppression with real diagnostics. Each of the [14 edits](../scripts/wasm-unresolved-aeneas-mutations.tsv)
+must first exhibit the predicted wrong answer, then break a specified
+proof in both overflow modes.
+
+### WebAssembly output modes, interfaces and diagnostics
+
+Run `scripts/check-wasm-kind-aeneas.sh /path/to/aeneas`. The
+[output flags](../verification/aeneas/KindFlags.lean) record whether
+relocatable and shared output have been requested. The last PIE switch
+wins. The [entry proof](../verification/aeneas/KindDefaults.lean) starts
+with real defaults and covers any sequence of switches and any valid UTF-8
+entry. The [interface check](../verification/aeneas/KindInterface.lean)
+returns the selected memory, table and threading settings or the precise
+ordered errors. The [name proof](../verification/aeneas/KindMemory.lean)
+checks bytes before and after conversion to owned options. Native tests
+check pointer identity. The [slot proof](../verification/aeneas/KindAddress.lean)
+compares table coordinates and overflow decisions with natural numbers.
+
+The [link validator](../verification/aeneas/KindJudgment.lean) checks all
+thirteen conflicts and the successful output fields. Worker errors arrive
+[between compression and the remaining rules](../verification/aeneas/KindChain.lean).
+For a finite producer, [delivery](../verification/aeneas/KindPrefix.lean)
+is unlimited at zero. A positive budget permits one extra read to decide
+whether to emit the truncation notice. The [range probe](../verification/aeneas/KindHint.lean)
+checks both size bounds, the actual line and the producer call count at
+any index, including after exhaustion. The probe has its own extraction
+roots to keep unrelated iterator overrides out of the translation.
+
+The [projector](../scripts/extract-aeneas-wasm-kind.py) takes the four
+production modules and adds concrete callers. In both overflow modes,
+each of the [21 edits](../scripts/wasm-kind-aeneas-mutations.tsv) must
+produce its specified wrong answer and invalidate the designated theorem.
+
+### WebAssembly build-ID switches and headers
+
+Run `scripts/check-wasm-identifier-aeneas.sh /path/to/aeneas`. The
+[switch history](../verification/aeneas/IdentHistory.lean) distinguishes
+absence, a bare switch and an explicit style. The last occurrence wins.
+An unknown style or [malformed literal](../verification/aeneas/IdentLiteral.lean)
+leaves the previous selection intact. Hexadecimal bytes pair from the left.
+A final unpaired digit is its own byte. The
+[digit theorem](../verification/aeneas/IdentGrammar.lean) recovers the
+value at every input position. The first invalid pair can even cut
+through a multibyte character. Native tests check its address as well.
+
+The [section writer](../verification/aeneas/IdentSection.lean) appends
+the identifier after a header of at most 20 bytes. It covers every payload
+length and output prefix with space for the successful write. Both
+[unsigned lengths](../verification/aeneas/IdentBytes.lean) use minimal
+base-128 encoding. If the payload exceeds the u32 limit the prefix is
+unchanged. The [extraction](../scripts/extract-aeneas-wasm-identifier.py)
+covers style selection, literal parsing and section framing. The writer
+accepts arbitrary identifier bytes. Computing those bytes is outside the
+proof. Each of the [12 edits](../scripts/wasm-identifier-aeneas-mutations.tsv)
+must exhibit its predicted wrong result and break the designated proof.
+
 ### WebAssembly memory limits and diagnostics
 
 Run `scripts/check-wasm-limits-aeneas.sh /path/to/aeneas`. The
@@ -151,11 +350,25 @@ after any prefix with enough capacity. The [longest descriptor](../verification/
 attains the 22-byte bound with two maximum u64 page counts. Both encodings
 have nine continuation bytes and one final byte.
 
-The [extraction](../scripts/extract-aeneas-wasm-limits.py) excludes
-argument parsing and text formatting. It keeps the actual typed errors
-and their byte counts. [Ten Rust edits](../scripts/wasm-limits-aeneas-mutations.tsv)
-must produce their stated wrong outputs and break the corresponding
-proofs with overflow checks both enabled and disabled.
+The [operand history](../verification/aeneas/OperandHistory.lean) covers
+arbitrary edits to all four numeric fields and the sticky fixed-maximum
+switch. Only the last spelling of each number is parsed. The
+[decimal grammar](../verification/aeneas/OperandDecimal.lean) excludes a
+leading plus, checks the signed 64-bit range and converts to unsigned bytes
+modulo 2⁶⁴. A bad spelling marks its own field and supplies zero to the
+remaining checks. [At most five](../verification/aeneas/OperandMessages.lean)
+of the six possible messages occur. A malformed maximum cannot also
+conflict with fixed growth.
+
+[Resolution](../verification/aeneas/OperandDelivery.lean) follows the
+diagnostic iterator and preserves each offending spelling. The
+[combined result](../verification/aeneas/OperandLayout.lean) distinguishes
+operand errors, layout errors and a valid descriptor. The
+[extraction](../scripts/extract-aeneas-wasm-limits.py) begins with classified
+arguments and ends before formatting the typed errors. Each of the
+[21 Rust edits](../scripts/wasm-limits-aeneas-mutations.tsv) must produce
+its stated wrong output and break the corresponding proof with overflow
+checks both enabled and disabled.
 
 ### WebAssembly memory claims and patch recovery
 

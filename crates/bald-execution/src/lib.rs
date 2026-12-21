@@ -65,13 +65,16 @@ impl Drop for HelperSlot {
     }
 }
 
-/// How many threads a link's own fan-out (scoped threads outside Rayon)
-/// should use: its cap or current build capacity when it has one, otherwise
-/// every allowed CPU.
+/// Width for scoped threads outside Rayon. Explicit worker limits also
+/// apply to work such as cache recording after the link's pool exits.
 pub fn parallelism() -> usize {
-    match POOL_CAP.load(Ordering::Relaxed) {
+    let available = match POOL_CAP.load(Ordering::Relaxed) {
         0 => CAPACITY.get().map_or_else(allowed_cpus, |capacity| capacity().max(1)),
         cap => cap,
+    };
+    match EXPLICIT_WORKERS.load(Ordering::Relaxed) {
+        0 => available,
+        workers => available.min(workers),
     }
 }
 
@@ -557,17 +560,21 @@ mod priority_tests {
 #[cfg(test)]
 mod helper_tests {
     #[test]
-    fn explicit_workers_bound_helpers() {
+    fn explicit_workers_bound_helpers_and_scoped_work() {
         super::set_explicit_workers(None);
         // Windows bounds them to a quarter of the allowed CPUs.
         let unbounded = if cfg!(windows) { 16.min((super::allowed_cpus() / 4).max(1)) } else { 16 };
         assert_eq!(super::helpers(16), unbounded);
+        super::set_explicit_workers(Some(1));
+        assert_eq!(super::parallelism(), 1);
         super::set_explicit_workers(Some(4));
         assert_eq!(super::helpers(16), 1);
+        assert_eq!(super::parallelism(), super::allowed_cpus().min(4));
         super::set_explicit_workers(Some(3));
         assert_eq!(super::helpers(16), 0);
         super::set_explicit_workers(Some(96));
         assert_eq!(super::helpers(16), 16);
         super::set_explicit_workers(None);
+        assert_eq!(super::parallelism(), super::allowed_cpus());
     }
 }

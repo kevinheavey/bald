@@ -832,6 +832,25 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   another dash prepended. The tables are inputs. The separate native
   [equivalence test](../crates/bald-driver-options/tests/table_equivalence.rs)
   checks their generated contents against the source option rows.
+* [Native and GNU PE names](../verification/aeneas/CliSortedTables.lean)
+  come from two smaller tables. Lean checks their byte boundaries, strict
+  order, names and bits against [native.txt](../crates/bald-driver-options/src/native.txt)
+  and [gnu-pe.txt](../crates/bald-driver-options/src/gnu-pe.txt).
+  [Binary search](../verification/aeneas/CliSortedLookup.lean) returns
+  the matching bit or the first larger row, including the end position.
+  The [native bit](../verification/aeneas/CliExtensions.lean) permits a
+  single dash. A long alias can also qualify. In native mode the COFF
+  vocabulary can veto either single-dash case. The
+  [GNU PE bit](../verification/aeneas/CliPeWidths.lean) gives the exact
+  operand count. After a miss only GNU PE can try an abbreviation, and
+  the next name must begin with that prefix.
+  [The prefix proof](../verification/aeneas/CliPePrefix.lean) checks that
+  both copies of the extra vocabulary visit the 71 PE rows in the same
+  order. A PE declaration sets the width of a successful expansion.
+  If the alias pass selects a GNU name such as `--format` for `--for`,
+  the GNU value requirement supplies the width. Neither step inspects
+  the next argument. The parser uses the same exact names to protect PE
+  spellings from GNU short-option splitting.
 * [The operand count proof](../verification/aeneas/CliArityRefines.lean) connects
   the translated `scan::operand_count` to the iterator for all eight
   drivers. [Prefix rules](../verification/aeneas/CliArityPrefix.lean)
@@ -853,8 +872,23 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   a short letter or cluster. A joined value, even an empty one, rules out
   another operand. For example, `--output` owns one more word, `-output`
   supplies `utput` to `-o`, and `--output=` has already supplied its value.
-  An abbreviation search supplies a name or no result. The proof derives
-  the count even for that name.
+* [GNU abbreviation eligibility](../verification/aeneas/CliPrefixGuard.lean)
+  checks exact names, the 322 single-dash and 479 long spellings, the
+  one-byte rule, foreign collisions and extra driver names.
+  [The catalogue proof](../verification/aeneas/CliPrefixTable.lean)
+  checks every offset, length, spelling and option identity in the Rust
+  table against the text rows, including the order of aliases.
+  [The selector](../verification/aeneas/CliPrefixScan.lean) filters the
+  candidates for each emulation. The first pass accepts a unique spelling.
+  With two dashes a missing or ambiguous first pass permits a second
+  pass that groups aliases by identity. For example, `-for` is ambiguous
+  while `--for` selects `--format`.
+  [The combined proof](../verification/aeneas/CliPrefixRun.lean) covers
+  any finite sequence of extra names whose clones read the same sequence.
+  The ordinary GNU width and validation paths supply no extra names.
+  Both these paths and the PE scanner use unknown emulation. Ambiguity
+  contributes no expanded name.
+  Attaching the original value and formatting errors are outside this proof.
 * [File or switch](../verification/aeneas/CliRoleRefines.lean) checks
   the parser’s decision on a decoded argument. The ELF LLD and MinGW
   grammars or an active LLD mode skip empty words. The COFF driver and
@@ -863,10 +897,24 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   option prefix. [The path proof](../verification/aeneas/CliPathRefines.lean)
   checks for another slash before the first colon, so `/out/file` is a
   path and `/out:/dir/file` remains a possible option.
-  [The combined proof](../verification/aeneas/CliRoleRun.lean) connects
-  that decision to validation and preparation for switches that reach
-  those calls unchanged. It takes the active mode and COFF-only state as
-  inputs. Native argument transport and path existence are outside it.
+  [The combined proof](../verification/aeneas/CliGuardPath.lean) takes
+  the active mode and COFF-only state as inputs. For a switch left by the
+  COFF error-limit handler, [normalization](../verification/aeneas/CliGuardCoff.lean)
+  checks both `/?` and `-?`. Native mode requires a nonempty suffix and
+  recognition by the COFF table. Formatting the slash and suffix, the
+  outcome of the error-limit handler, platform transport and path
+  existence remain outside the proof.
+* [Switch priority](../verification/aeneas/CliGuardRefines.lean) checks
+  late flavor selection, the removed personality option and retries of
+  bare gold and mold options before validation. The alias bit is an input.
+  Only a validated word can trigger the Mach-O warnings for `-y` and `-i`,
+  the MinGW exception for `-O`, or COFF summary reporting.
+  [The route proof](../verification/aeneas/CliGuardRun.lean) checks which
+  accepted words are omitted from relink arguments. It checks all six
+  single-dash GNU conflicts before PE library selection and preparation.
+  It distinguishes the decisions to warn, retry, ignore and reject.
+  Printing messages, recording relink arguments and consuming a retry
+  operand are separate operations.
 * [Validation](../verification/aeneas/CliValidateRefines.lean) checks
   rejection and the short joined option bit for every driver. It covers
   [Bald and driver extensions](../verification/aeneas/CliValidateNames.lean),
@@ -1043,6 +1091,17 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   requests conflicting modes. This result assumes intervening operand
   instructions succeed. It excludes preprocessing, other handlers and
   effects such as validating a thread count or opening a path.
+* [The separator](../verification/aeneas/CliSeparatorRoute.lean) distinguishes
+  `--` at a head from `--` taken as a mandatory operand. At a head it
+  passes through the mode and operand handler without consuming lookahead.
+  Once the [tail handler](../crates/bald-args-parse-c/src/joined.rs) runs,
+  [the loop](../verification/aeneas/CliSeparatorRun.lean) consumes through
+  the first end of stream or decoding error. Both modes claim native path
+  slots. Native mode appends every decoded word as a direct file in order,
+  with the flags and group at the separator. The discard mode leaves
+  the input list untouched. Transport decoding is a parameter, including
+  its state on error. The ordinary path assumes inactive transport and
+  needs room for the files only when keeping them.
 * [Input state](../verification/aeneas/CliInputsRefines.lean) checks the
   saved fields, successful and empty pops, and the record actually built
   for each input, including group and lazy flags. Pushing requires room
@@ -1132,10 +1191,9 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
 
 These proofs cover individual decisions and specified compositions.
 The check preserves the translated Rust bodies and parameterizes external
-types for paths, input kinds, native argv and errors. It takes the
-[table searches](../verification/aeneas/CliArity/FunsExternal.lean) as parameters. These supply five nonempty packed tables, native extensions,
-GNU abbreviation results, PE arity and the result of a PE spelling or
-abbreviation search.
+types for paths, input kinds, native argv and errors. The remaining
+[lookup inputs](../verification/aeneas/CliArity/FunsExternal.lean) are
+five nonempty packed tries.
 The combined proof explicitly
 supplies the small adapter that closes the two extracted callbacks over
 argv and connects the parser to the extracted selector. The adapter itself,

@@ -7,7 +7,7 @@ itself supplies the size. A successful link supplies the BSS placement. -/
 open Aeneas Aeneas.Std Result LinkLayout LinkPlan LinkObjects LinkResolve
 open LinkRepair.Extracted LinkBinding.Common bald_elf_replace_reloc
 namespace LinkReference.Stream
-open Extracted Selector
+open Extracted Selector bald_resolve_binding.bald_input_types
 set_option maxRecDepth 8192
 set_option maxHeartbeats 4000000
 
@@ -15,23 +15,23 @@ def allocated (base size : Std.U64) : Target :=
   ⟨base,size,false,none,none,false,false,false,false,none⟩
 
 def pick (p : Inputs) (i : Std.Usize) (s : Sections) (ds : List Defn)
-    (u : Use) (weak : Bool) (base : Std.U64) : Result (Resolution Target) := do
+    (lookup : InputSymbolId → Target) (weak : Bool) (base : Std.U64) : Result (Resolution Target) := do
   let ((collision,g),_) ← scan p i s ds
   if collision then ok .duplicate
   else if g.rank.val = 0 then
     if weak then ok (.resolved weakTarget) else ok .missing
   else match g.def with
-    | .Section id => ok (.resolved (u.target id))
+    | .Section id => ok (.resolved (lookup id))
     | .Common size _ => ok (.resolved (allocated base size))
     | _ => ok .missing
 
 def Addressed (t : Target) (kind : Kind) (value : Nat) :=
-  (t.weak_undefined → t.address.val = 0) ∧ t.import = none ∧ (operandValue kind t).val = value
+  (t.weak_undefined → t.address.val = 0 ∧ t.size = 0#u64) ∧ t.import = none ∧ (operandValue kind t).val = value
 
-def Table (p : Inputs) (u : Use) (l : Layout) (ds : List Defn) (k : Nat) :=
+def Table (p : Inputs) (lookup : InputSymbolId → Target) (kind : Kind) (l : Layout) (ds : List Defn) (k : Nat) :=
   ∀ d ∈ rows (ordinaryDefs ds) k, ((summary ds k).effective k).winner = some d →
-    let t := u.target (p.symbol d)
-    t.weak_undefined = false ∧ t.import = none ∧ (operandValue u.kind t).val = targetFor l u.kind d
+    let t := lookup (p.symbol d)
+    t.weak_undefined = false ∧ t.import = none ∧ (operandValue kind t).val = targetFor l kind d
 
 def storageBase (l : Layout) (k : Nat) : Std.U64 :=
   word (atId l (k * 65536 + 0xfff2)).address
@@ -50,11 +50,12 @@ theorem reserved_address (ready : prepare r = .ok j) (file : Implements j l b)
 
 theorem picked (ready : prepare r = .ok j) (file : Implements j l b)
     (live : a ∈ sites j.source (oracle j.source.input)) (named : a.key = some k)
-    (p : Inputs) (i : Std.Usize) (s : Sections) (u : Use)
-    (table : Table p u l (unmasked j.source.input) k) :
-    ∃ t, pick p i s (rows (unmasked j.source.input) k) u a.weakUndef (storageBase l k) =
+    (p : Inputs) (i : Std.Usize) (s : Sections)
+    (lookup : InputSymbolId → Target) (kind : Kind)
+    (table : Table p lookup kind l (unmasked j.source.input) k) :
+    ∃ t, pick p i s (rows (unmasked j.source.input) k) lookup a.weakUndef (storageBase l k) =
       ok (.resolved t) ∧
-      Addressed t u.kind (((oracle j.source.input k).map (targetFor l u.kind)).getD 0) := by
+      Addressed t kind (((oracle j.source.input k).map (targetFor l kind)).getD 0) := by
   let ds := unmasked j.source.input
   let x := summary ds k
   let took := installed ds k
@@ -76,7 +77,7 @@ theorem picked (ready : prepare r = .ok j) (file : Implements j l b)
         show (summary ds k).ordinary.collision = false from clean]
     have addr := reserved_address ready file live named yes
     have size : (word x.size).val = x.size := value (fits (inputs (k := k) ready)).1
-    cases h : u.kind.isSize <;>
+    cases h : kind.isSize <;>
       simp only [Addressed,Summary.effective,yes,ite_true,Summary.storage,Common.defn,operandValue,
         allocated,Bool.false_eq_true,false_implies,true_and,Option.map_some,Option.getD_some,
         targetFor,h,ite_false,LinkPlan.target,Nat.add_zero] <;> first | exact addr | exact size
@@ -94,7 +95,7 @@ theorem picked (ready : prepare r = .ok j) (file : Implements j l b)
         by simp [Addressed,weakTarget,operandValue]⟩
     | some d =>
       obtain ⟨defined,plain,val⟩ := table d (selected_member win) (by rw [normal,win])
-      refine ⟨u.target (p.symbol d),?_,?_⟩
+      refine ⟨lookup (p.symbol d),?_,?_⟩
       · cases weak : d.weak <;> cases took <;> simp [image,win,clean,weak,flags]
       simpa [Addressed,defined,plain] using val
 

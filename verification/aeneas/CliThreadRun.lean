@@ -30,7 +30,7 @@ theorem selectedCount (h : List Kind) (lld llvm : Bool) (cap : Std.Usize)
       ok (update old (setting cap (grammar lld llvm) req)) := by
   simp [applyCount, mode, CliRoute.semantics, choose, apply_eq _ _ _ _ edges]
 
-theorem fromWord {σ : Type} [CliWidths.Tables σ] {I : Type} (it : Iterator I Str)
+theorem fromWord {I : Type} (it : Iterator I Str)
     (i : I) (bfd : Bool) (h : List Kind) (cap : Std.Usize) (old : Selection)
     (arg v : Str) (input : attached arg v) (edges : CliNumeric.AsciiEdges arg) :
     (do

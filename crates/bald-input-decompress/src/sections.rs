@@ -43,6 +43,19 @@ impl<'link> Overrides<'link> {
         Some((size, (*align).max(1)))
     }
 
+    /// Keep diagnostic order independent of the hash map and worker scheduling.
+    pub fn deferred_sections(&self) -> Vec<u32> {
+        let mut sections: Vec<_> = self
+            .0
+            .iter()
+            .filter_map(|(&k, (c, _))| {
+                matches!(c, Contents::Deferred(data) if !data.decoded.get().is_some_and(Result::is_ok)).then_some(k)
+            })
+            .collect();
+        sections.sort_unstable();
+        sections
+    }
+
     pub fn bytes(&self, index: u32) -> Option<Result<&[u8]>> {
         let (contents, _) = self.0.get(&index)?;
         Some(match contents {
@@ -71,10 +84,29 @@ pub fn parse<'link>(
     name: &str,
     inputs: Inputs<'link>,
 ) -> Result<Option<&'link Overrides<'link>>> {
+    parse_for_link(par, storage, name, inputs, false)
+}
+
+/// Eager objects reach the driver's validation barrier. Lazy members
+/// and objects introduced afterwards must finish decoding here.
+pub fn parse_for_link<'link>(
+    par: &bald_par::Par,
+    storage: &'link LinkStorage,
+    name: &str,
+    inputs: Inputs<'link>,
+    expansion: bool,
+) -> Result<Option<&'link Overrides<'link>>> {
     if !inputs.has_rewrites {
         return Ok(None);
     }
     let defer_debug = storage.defer_debug();
+    let overlap =
+        expansion && inputs.data.len() >= 128 << 20 && storage.overlap_debug() && rayon::current_num_threads() >= 4;
+    let context = |index: usize| {
+        let tail = inputs.names.get(inputs.headers[index].sh_name as usize..).unwrap_or_default();
+        let section = tail.split(|byte| *byte == 0).next().unwrap_or_default();
+        format!("{name}: cannot decompress section {}", String::from_utf8_lossy(section))
+    };
     let rewrite = |par: &bald_par::Par, index: usize| -> Result<Option<_>> {
         let header = &inputs.headers[index];
         let tail = inputs.names.get(header.sh_name as usize..).unwrap_or_default();
@@ -101,9 +133,15 @@ pub fn parse<'link>(
         let (contents, alignment) = if compressed {
             let decode = || -> Result<_> {
                 let (stream, align) = crate::compressed_stream(raw, header, legacy, inputs.elf32, inputs.lld)?;
-                // Stripping drops these sections before placement. A diagnostic
-                // can still need their source locations, so keep a lazy view.
-                let contents = if defer_debug
+                // Stripped data is needed only for diagnostics. Large single
+                // streams in retained debug can run beside layout, which must
+                // validate them even when a script discards their sections.
+                let pending = overlap
+                    && stream.can_overlap_layout()
+                    && (8 << 20..=512 << 20).contains(&stream.size)
+                    && header.sh_flags & SHF_COMPRESSED != 0
+                    && tail.starts_with(b".debug_");
+                let contents = if (defer_debug || pending)
                     && header.sh_type == SHT_PROGBITS
                     && header.sh_flags & SHF_ALLOC == 0
                     && (tail.starts_with(b".debug") || tail.starts_with(b".zdebug_"))
@@ -115,12 +153,7 @@ pub fn parse<'link>(
                 };
                 Ok((contents, align))
             };
-            decode().with_context(|| {
-                format!(
-                    "{name}: cannot decompress section {}",
-                    String::from_utf8_lossy(tail.split(|byte| *byte == 0).next().unwrap_or_default())
-                )
-            })?
+            decode().with_context(|| context(index))?
         } else {
             (Contents::Ready(raw), stabs_alignment.unwrap_or(1))
         };
@@ -131,8 +164,22 @@ pub fn parse<'link>(
     } else {
         Vec::new()
     };
-    let sections: FxHashMap<_, _> = if groups.is_empty() {
-        (0..inputs.headers.len()).filter_map(|index| rewrite(par, index).transpose()).collect::<Result<_>>()?
+    let mut sections = Overrides::default();
+    let accept = |result: Result<_>| -> Result<()> {
+        // A later eager failure must not mask a malformed earlier stream.
+        if overlap && result.is_err() {
+            for index in sections.deferred_sections() {
+                if let Some(bytes) = sections.bytes(index) {
+                    bytes.with_context(|| context(index as usize))?;
+                }
+            }
+        }
+        let (index, value) = result?;
+        sections.0.insert(index, value);
+        Ok(())
+    };
+    if groups.is_empty() {
+        (0..inputs.headers.len()).filter_map(|index| rewrite(par, index).transpose()).try_for_each(accept)?;
     } else {
         // Keep the first error in section order, as in the serial path.
         let results: Vec<_> = par
@@ -141,11 +188,10 @@ pub fn parse<'link>(
             .flat_map_iter(std::convert::identity)
             .filter_map_par(|par, index| rewrite(par, index).transpose())
             .collect();
-        results.into_iter().collect::<Result<_>>()?
-    };
+        results.into_iter().try_for_each(accept)?;
+    }
     // SAFETY: metadata teardown never reads the borrowed input data.
-    Ok((!sections.is_empty())
-        .then(|| storage.with_arena(|arena| &*unsafe { arena.boxed_borrowed(Overrides(sections)) })))
+    Ok((!sections.0.is_empty()).then(|| storage.with_arena(|arena| &*unsafe { arena.boxed_borrowed(sections) })))
 }
 
 // A partial link can put all the large compressed sections next to one

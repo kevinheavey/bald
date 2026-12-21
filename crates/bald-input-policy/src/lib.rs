@@ -16,6 +16,8 @@ pub struct ParsePolicy {
     pub gc_names: AtomicBool,
     /// Validate compressed debug headers now, decode stripped payloads only on demand.
     pub defer_debug: AtomicBool,
+    /// May overlap large debug streams from expansion with final ELF layout.
+    pub overlap_debug: AtomicBool,
     pub dependent_libraries: AtomicBool,
     /// Some input defines a global `STT_GNU_IFUNC` symbol.
     pub ifunc_definitions: AtomicBool,

@@ -74,7 +74,7 @@ theorem attached {I : Type} (it : Iterator I Str) (i : I) (lld llvm syntaxLld : 
 /-- Start before the parser's split and rewrite decisions. After validation
 these ELF options, including empty values, reach the handler and leave the
 remaining raw words untouched under either semantic personality. -/
-theorem parserAttached {σ : Type} [CliWidths.Tables σ] {I : Type} (it : Iterator I Str)
+theorem parserAttached {I : Type} (it : Iterator I Str)
     (i : I) (bfd : Bool) (h : List Kind) (f : JoinedField) (arg value : Str)
     (input : bytes arg = bytes f.key ++ 61#u8 :: bytes value) :
     (do

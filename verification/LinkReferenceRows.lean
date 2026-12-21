@@ -1,7 +1,8 @@
 import LinkReferenceOrigin
 
 /-! Each decoded symbolic site has a particular ELF64 RELA row. Require
-a one-to-one correspondence in table order, including repeated rows. -/
+a one-to-one correspondence in table order, including repeats, after
+skipping only zero-width NONE records. -/
 namespace LinkObjects
 open LinkPlan LinkLayout Relr.Elf Relr.Elf.Objects
 set_option maxRecDepth 4096
@@ -33,10 +34,17 @@ theorem Record.owner {idx b f id pos a} (row : Record idx b f id pos a) : a.owne
   rcases row with ⟨_,eq,_⟩ | ⟨_,_,_,eq,_⟩ <;> exact eq
 
 def Rows (idx : Nat) (b : ByteArray) (f : FileInfo) (s : Section) (id : Nat) (rs : List Site) :=
-  let ps := rowOffsets f s
-  (∀ pos, pos ∈ ps ↔ Rela b f s pos) ∧
+  let ps := activeRows b s (rowOffsets f s)
+  (∀ pos, pos ∈ rowOffsets f s ↔ Rela b f s pos) ∧
   rs.length = ps.length ∧
   ∀ (i pos : Nat), ps[i]? = some pos → ∃ a, rs[i]? = some a ∧ Record idx b f id pos a
+
+theorem row_key {idx f index sym k} (name : rowKey .reference idx f index sym = .ok k) :
+    k = if sym.binding = 0 then localKey idx index else key sym.name := by
+  unfold rowKey at name
+  split at name <;> rename_i h <;> obtain ⟨_,_,same⟩ := bind_read name <;>
+    simp [pure,Except.pure,show (ReadMode.reference == .reference) = true by rfl] at same h <;>
+      simp [h,same]
 
 theorem row_fields {idx b f s id pos a}
     (ok : readRow .reference idx b f s id pos = .ok (.inl a)) :
@@ -59,10 +67,7 @@ theorem row_fields {idx b f s id pos a}
   simp only [mode,Bool.true_and,beq_iff_eq] at nonzero
   refine .inr ⟨nonzero,?_⟩
   obtain ⟨k,name,same⟩ := bind_read branch
-  have keyEq : k = if sym.binding = 0 then localKey idx (number b (pos+12) 4) else key sym.name := by
-    unfold rowKey at name
-    split at name <;> rename_i h <;> obtain ⟨_,_,same⟩ := bind_read name <;>
-      simp [pure,Except.pure,show (ReadMode.reference == .reference) = true by rfl] at same h <;> simp [h,same]
+  have keyEq := row_key name
   change Except.ok (α := RelocRow) (ε := String) (.inl
     ⟨id,number b pos 8,kind,some k,signed64 (number b (pos+16) 8),
       weakZero sym⟩) = .ok (.inl a) at same
@@ -134,9 +139,74 @@ theorem Rows.record {idx b f s id rs} (rows : Rows idx b f s id rs)
     {a : Site} (mem : a ∈ rs) :
     ∃ pos, Rela b f s pos ∧ Record idx b f id pos a := by
   obtain ⟨i,hi,rfl⟩ := List.getElem_of_mem mem
-  have h : i < (rowOffsets f s).length := rows.2.1 ▸ hi
+  have h : i < (activeRows b s (rowOffsets f s)).length := rows.2.1 ▸ hi
   obtain ⟨x,eq,known⟩ := rows.2.2 i _ (List.getElem?_eq_getElem h)
   have same := Option.some.inj ((List.getElem?_eq_getElem hi).symm.trans eq)
-  exact ⟨_,(rows.1 _).mp (List.getElem_mem h),same.symm ▸ known⟩
+  exact ⟨_,(rows.1 _).mp (List.mem_filter.mp (List.getElem_mem h)).1,same.symm ▸ known⟩
+
+variable {b : ByteArray} {f : FileInfo} {sec : Section} {idx id : Nat}
+
+/-- The sequence of decoded RELA entries retains all physical positions.
+Exactly the marker entries have no corresponding field in the image. -/
+inductive Records (b : ByteArray) (f : FileInfo) (sec : Section) (idx id : Nat) :
+    List Nat → List Site → Prop
+  | nil : Records b f sec idx id [] []
+  | marker {pos ps rs} : Rela b f sec pos → skipRow b sec pos = true →
+      Records b f sec idx id ps rs → Records b f sec idx id (pos :: ps) rs
+  | cons {pos a ps rs} : (Rela b f sec pos ∧ Record idx b f id pos a) →
+      Records b f sec idx id ps rs → Records b f sec idx id (pos :: ps) (a :: rs)
+
+private theorem records {ps : List Nat} {rs : List Site}
+    (physical : ∀ pos ∈ ps, Rela b f sec pos)
+    (len : rs.length = (activeRows b sec ps).length)
+    (each : ∀ (i pos : Nat), (activeRows b sec ps)[i]? = some pos →
+      ∃ a, rs[i]? = some a ∧ Record idx b f id pos a) :
+    Records b f sec idx id ps rs := by
+  induction ps generalizing rs with
+  | nil =>
+    have e : rs = [] := List.eq_nil_of_length_eq_zero len
+    subst rs
+    exact .nil
+  | cons pos ps ih =>
+    have more : ∀ n ∈ ps, Rela b f sec n := fun n m => physical n (List.mem_cons_of_mem _ m)
+    have valid := physical pos List.mem_cons_self
+    cases ignore : skipRow b sec pos with
+    | true =>
+      have eq : activeRows b sec (pos :: ps) = activeRows b sec ps := by simp [activeRows,ignore]
+      rw [eq] at len each
+      exact .marker valid ignore (ih more len each)
+    | false =>
+      have eq : activeRows b sec (pos :: ps) = pos :: activeRows b sec ps := by simp [activeRows,ignore]
+      rw [eq] at len each
+      cases rs with
+      | nil => simp at len
+      | cons a rest =>
+        obtain ⟨x,h,row⟩ := each 0 pos rfl
+        have same : a = x := Option.some.inj h
+        subst x
+        exact .cons ⟨valid,row⟩ (ih more (Nat.succ.inj len) (fun i p atPos => by
+          simpa using each (i+1) p (by simpa using atPos)))
+
+theorem Rows.ordered {rs : List Site} (rows : Rows idx b f sec id rs) :
+    Records b f sec idx id (rowOffsets f sec) rs :=
+  records (fun pos m => (rows.1 pos).mp m) rows.2.1 rows.2.2
+
+theorem Record.active {pos a} (row : Record idx b f id pos a) :
+    skipRow b sec pos = false := by
+  have k : kindOf (number b (pos+8) 4) = .ok a.kind := by
+    rcases row with ⟨_,_,_,h,_⟩ | ⟨_,_,_,_,_,h,_⟩ <;> exact h
+  have ne : number b (pos+8) 4 ≠ 0 := by
+    intro z
+    rw [z] at k
+    contradiction
+  simp [skipRow,ne]
+
+theorem Records.count {ps : List Nat} {rs : List Site}
+    (h : Records b f sec idx id ps rs) :
+    rs.length + (ps.filter (skipRow b sec)).length = ps.length := by
+  induction h with
+  | nil => rfl
+  | marker _ nop _ ih => simp [nop]; omega
+  | cons row _ ih => simp [row.2.active (sec := sec)]; omega
 
 end LinkObjects

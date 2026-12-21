@@ -1,6 +1,8 @@
 //! The byte trie the linker option tables are walked with: one node per
 //! prefix, a mask per vocabulary of names that end, join or take '=' there.
 
+pub mod sorted;
+
 // Parent slot + 1, child base, exact mask, joined mask, Separate '=' mask, operands.
 pub type Node = (u16, u16, u8, u8, u8, u8);
 

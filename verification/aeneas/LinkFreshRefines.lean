@@ -72,7 +72,7 @@ theorem same_buffer (p : Inputs) (ds : List Defn) (u : Use) (value : Defn → Na
   | resolved sym =>
     obtain ⟨t,repair,fresh,frame⟩ :=
       write_target sym correct.1 correct.2.1 u ordinary fixed mode i idx small correct.2.2
-    exact ⟨t,by intro env n; simp [execute,action,fresh env n],
+    exact ⟨t,by intro env n; simp [execute,action,fresh.invoke_at env n],
       by simp [Extracted.execute,action,repair],frame⟩
 
 open LinkObjects LinkPlan

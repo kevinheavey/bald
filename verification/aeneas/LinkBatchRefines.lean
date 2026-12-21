@@ -54,7 +54,7 @@ theorem all_parts {select : SelectorFn} (ready : prepare r = .ok j) (file : Impl
     refine .inr ⟨idx,b,f,sec,src,rfl,kind,size,fits,?_⟩
     intro g
     obtain ⟨dst,result,done⟩ := replay (size := size) ready file pick mem src.2.1 (by omega)
-      g (sec.flags &&& 4 != 0) (ordered rows) live input count
+      g (sec.flags &&& 4 != 0) len rows.ordered live input count
     have length : dst.val.length = p.size := by simpa only [contents,List.length_map,count] using done.1
     refine ⟨dst,result,length,?_⟩
     rw [len]

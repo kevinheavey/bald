@@ -15,14 +15,11 @@ variable {r : Request} {j : Job} {l : Layout} {out : ByteArray}
 def Retained (j : Job) (id : Nat) :=
   id = 0 ∨ (∃ p ∈ j.parts, p.block.id = id) ∨ (∃ c ∈ j.absolute, c.defn.sectionId = id)
 
-theorem retains_target (ok : prepare r = .ok j)
-    (live : a ∈ sites j.source (oracle j.source.input)) (named : a.key = some k)
+private theorem retains_use (ok : prepare r = .ok j) {p : Part} (mem : p ∈ j.parts)
+    (used : (∃ a ∈ p.block.sites, a.key = some k) ∨ ∃ m ∈ p.block.markers, m.key = k)
     (win : lookup j.source.input k = some d) : Retained j d.sectionId := by
   obtain ⟨ms,_,input⟩ := prepared_inputs ok
   have parts := (parse_origin input).1
-  rw [sites,← parts] at live
-  obtain ⟨block,member,slot⟩ := List.mem_flatMap.mp live
-  obtain ⟨p,mem,rfl⟩ := List.mem_map.mp member
   obtain ⟨⟨i,ps,abs⟩,_,rest⟩ := bind_read input
   dsimp only at rest
   split at rest <;> try contradiction
@@ -32,16 +29,37 @@ theorem retains_target (ok : prepare r = .ok j)
   subst j
   dsimp only at parts mem win ⊢
   have test := (Bool.and_eq_true _ _).mp (checked checkedTargets)
-  have fields := List.all_eq_true.mp test.2 p mem
-  have hit := List.all_eq_true.mp fields a slot
-  rw [named] at hit
-  simp only [win, Bool.or_eq_true, beq_iff_eq, List.contains_iff_mem,
-    List.any_eq_true,lookup_oracle,← parts,List.mem_map] at hit
-  rcases hit with (zero|⟨id,atPart,same⟩)|constant
-  · exact .inl zero
-  · obtain ⟨t,atT,rfl⟩ := atPart
-    exact .inr (.inl ⟨t,by rwa [lookup_oracle],same⟩)
-  · exact .inr (.inr constant)
+  obtain ⟨markers,fields⟩ := (Bool.and_eq_true _ _).mp (List.all_eq_true.mp test.2 p mem)
+  rcases used with ⟨a,slot,named⟩ | ⟨m,slot,named⟩
+  case' inl =>
+    have hit := List.all_eq_true.mp fields a slot
+    simp only [named,Option.all] at hit
+  case' inr =>
+    have hit := List.all_eq_true.mp markers m slot
+    rw [named] at hit
+  all_goals
+    simp only [win,Bool.or_eq_true,beq_iff_eq,List.contains_iff_mem,
+      List.any_eq_true,lookup_oracle,← parts,List.mem_map] at hit
+    rcases hit with (zero|⟨id,atPart,same⟩)|constant
+    · exact .inl zero
+    · obtain ⟨t,atT,rfl⟩ := atPart
+      exact .inr (.inl ⟨t,by rwa [lookup_oracle],same⟩)
+    · exact .inr (.inr constant)
+
+theorem retains_target (ok : prepare r = .ok j)
+    (live : a ∈ sites j.source (oracle j.source.input)) (named : a.key = some k)
+    (win : lookup j.source.input k = some d) : Retained j d.sectionId := by
+  obtain ⟨ms,_,input⟩ := prepared_inputs ok
+  have parts := (parse_origin input).1
+  rw [sites,← parts] at live
+  obtain ⟨block,member,slot⟩ := List.mem_flatMap.mp live
+  obtain ⟨p,mem,rfl⟩ := List.mem_map.mp member
+  exact retains_use ok mem (.inl ⟨a,slot,named⟩) win
+
+theorem retains_marker (ok : prepare r = .ok j) {p : Part} (active : p ∈ j.parts)
+    {m : Ref} (row : m ∈ p.block.markers) (win : lookup j.source.input m.key = some d) :
+    Retained j d.sectionId :=
+  retains_use ok active (.inr ⟨m,row,rfl⟩) win
 
 theorem local_winner (ok : prepare r = .ok j) {ms : List ByteArray} {idx i : Nat} {b : ByteArray} {f : FileInfo} {sym : Objects.Symbol}
     (archive : r.members = .ok ms) (member : (r.regular ++ ms)[idx]? = some b)

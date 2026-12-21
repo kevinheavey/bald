@@ -13,8 +13,12 @@ pkg-fmt = "tgz"
 bin-dir = "package/bin/{ bin }{ binary-ext }"
 
 [features]
-default = ["lto", "native-zstd"]
-native-zstd = ["dep:bald-input-decompress"]
+default = ["lto", "native-zstd", "native-zlib"]
+native-zstd = [
+    "dep:bald-input-decompress", "bald-input-decompress/native-zstd",
+    "dep:bald-debug-compress", "bald-debug-compress/native-zstd",
+]
+native-zlib = ["dep:bald-input-decompress", "bald-input-decompress/native-zlib"]
 lto = ["bald-lto/lto"]
 
 [dependencies]
@@ -25,7 +29,8 @@ bald-native-process.workspace = true
 bald-bumpalloc.workspace = true
 
 [target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
-bald-input-decompress = { workspace = true, optional = true, features = ["native-zstd"] }
+bald-input-decompress = { workspace = true, optional = true }
+bald-debug-compress = { workspace = true, optional = true }
 
 [lints]
 workspace = true

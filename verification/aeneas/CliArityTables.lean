@@ -1,4 +1,5 @@
-import CliNativeExact
+import CliExtensions
+import CliPeWidths
 import CliGnuRefines
 
 /-! Resolve competing declarations. The packed GNU table combines ELF
@@ -18,32 +19,23 @@ def nativeWidth (w : Str) : Std.Usize :=
   if w = toStr "-thread_count" then 1#usize else
   match Tables.native true w with
   | some (n, _) => n
-  | none => if Tables.extension .Native w then 1#usize else (CliGnu.arity w).getD 0#usize
+  | none => if nativeAliasOwns .Native w then 1#usize else (CliGnu.arity w).getD 0#usize
 
 theorem native (w : Str) : scan.native_count w = ok (nativeWidth w) := by
   by_cases named : w = toStr "-thread_count"
   · simp [scan.native_count, nativeWidth, named]
-  · simp [scan.native_count, nativeWidth, named, nativeEntry, scan.native_operand,
+  · simp [scan.native_count, nativeWidth, named, nativeEntry, nativeOperand,
       bald_args_spelling.scan.gnu_operands, CliGnu.operands]
     cases Tables.native true w with
     | some pair => cases pair; rfl
-    | none => cases Tables.extension .Native w <;> cases CliGnu.arity w <;> rfl
-
-def mingw : Driver → Bool
-  | .GnuPe => true
-  | _ => false
-
-theorem pe (d : Driver) :
-    Driver.Insts.CoreCmpPartialEqDriver.eq d .GnuPe = ok (mingw d) := by
-  cases d <;> simp [Driver.Insts.CoreCmpPartialEqDriver.eq, Discriminant.read_discriminant,
-    Driver.read_discriminant, mingw]
+    | none => cases nativeAliasOwns .Native w <;> cases CliGnu.arity w <;> rfl
 
 def declaration (w : Str) : Option (Std.Usize × Std.U8) :=
   (Tables.native false w).filter (fun (_, mask) => mask &&& 5#u8 != 0#u8)
 
 def gnuWidth (d : Driver) (w : Str) : Std.Usize :=
   match declaration w with
-  | none => if Tables.extension d w then 1#usize else (CliGnu.arity w).getD 0#usize
+  | none => if nativeAliasOwns d w then 1#usize else (CliGnu.arity w).getD 0#usize
   | some (n, mask) =>
     if (mingw d && mask &&& 4#u8 != 0#u8) ||
         (n != 0#usize && !CliGnu.known w && CliCanonical.aliasLong w) then n
@@ -55,7 +47,7 @@ theorem unwrap {T : Type} (x : Option T) (n : T) :
 theorem gnu (d : Driver) (w : Str) :
     scan.gnu_long d w = ok (gnuWidth d w) := by
   have flags : 1#u8 ||| 4#u8 = 5#u8 := by decide +kernel
-  simp only [scan.gnu_long, nativeEntry, scan.native_operand,
+  simp only [scan.gnu_long, nativeEntry, nativeOperand,
     bald_args_spelling.known_gnu_long_option, CliGnu.recognize, CliCanonical.aliasLookup,
     bald_args_spelling.scan.gnu_operands, CliGnu.operands, gnuWidth, declaration, pe, bind_ok, Aeneas.Std.lift, flags]
   cases Tables.native false w with

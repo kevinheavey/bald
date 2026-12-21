@@ -1,0 +1,15 @@
+case	file	before	after	clean	mutant
+FlagReplace	policy	self.symbols = Some(value)	self.symbols = self.symbols.or(Some(value))	some .fail	some (.bad [63])
+FlagWarn	policy	Flag::Error => self.warn = false	Flag::Error => self.warn = true	some .fail	some .warn
+FlagHidden	policy	self.symbols = Some(value)	{ self.symbols = Some(value); self.warn = false; }	some .warn	some .fail
+FlagAllow	policy	import_undefined: self.import || self.allow	import_undefined: self.import	some true	some false
+FlagImport	policy	import_undefined: self.import || self.allow	import_undefined: self.allow	some true	some false
+FlagBad	policy	Some(value) => return Err(value)	Some(_value) => Action::Ignore	some (.bad [63])	some .ignore
+FlagDynamic	policy	Some("import-dynamic") => Action::ImportDynamic	Some("import-dynamic") => Action::Ignore	some .dynamic	some .ignore
+ExportReport	options	matches!(self.unresolved.action, Action::Warn | Action::Error)	matches!(self.unresolved.action, Action::Error)	some true	some false
+ExportHard	options	self.unresolved.action == Action::Error	self.unresolved.action == Action::Warn	some (3,false)	some (2,false)
+ExportCap	select	errors.len() <= opts.diagnostics.error_limit	errors.len() < opts.diagnostics.error_limit	some (3,false)	some (2,false)
+ExportZero	select	opts.diagnostics.error_limit == 0	opts.diagnostics.error_limit == 1	some (3,false)	some (2,false)
+ExportQuiet	select	&& !diagnostics.silenced()	&& diagnostics.silenced()	some (2,true)	some (3,false)
+ExportFatal	diagnostics	self.fatal.load(Ordering::Relaxed)	self.quiet.load(Ordering::Relaxed)	some (3,false)	some (2,true)
+ExportSink	select	} else if opts.warns_unresolved() {	} else if opts.warns_unresolved() && !diagnostics.silenced() {	some (2,true)	some (2,false)
