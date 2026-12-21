@@ -162,6 +162,26 @@ does not infer those arguments from the executable. The same job also
 checks the translated writer property for every successful ordinary
 Lean repair, independently of observation.
 
+## Validated field writes
+
+The same Aeneas job translates
+[`apply_validated_write`](../crates/bald-output-patch/src/lib.rs) and its
+range and payload getters as functions. [The field theorem](../verification/aeneas/LinkFieldWrite.lean)
+covers the range subtraction, mutable slice selection, access to the
+eight-byte source array, copy and write-back. [The byte theorem](../verification/aeneas/LinkFieldBytes.lean)
+proves that every address outside the destination keeps its value.
+
+[LinkPatch.Field.publication](../verification/aeneas/LinkFieldProgram.lean)
+applies to any accepted in-place patch of an addressable file. Its
+ordered replay uses the translated operation for every store up to
+eight bytes, including relocation fixups after a resize. For each such
+store there is a valid Rust argument, and every possible choice of the
+unused source bytes yields the same next slice. Larger copies use the
+byte-store semantics. This accounts for short copies by their effects
+even when Rust uses a bulk copy primitive. The proof permits overlap
+between successive operations. It starts at the validated plan and
+does not prove plan selection or file-system behavior.
+
 ## Extracted copy loop
 
 The [Aeneas reference job](../scripts/check-aeneas.sh) translates the

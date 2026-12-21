@@ -609,6 +609,34 @@ reference_model() (
         python3 "$root/scripts/compile-lean.py" --deps LinkReferenceProofs LinkHistoryOperands
 )
 
+# Translate the complete validated field operation, including the
+# range getters, slice bounds, byte copy and mutable borrow write-back.
+patch_fields() (
+    mkdir "$out/fields"
+    cd "$out/fields"
+    export LEAN_PATH="$PWD:$out/reference:$libs"
+    frontend --start-from crate::apply_validated_write \
+        --include 'bald_output_patch_validate::ValidatedWrite' \
+        --include 'bald_output_patch_validate::ValidatedRange' \
+        --include 'bald_output_patch_validate::_::output' --include 'bald_output_patch_validate::_::as_range' \
+        --include 'bald_output_patch_validate::_::bytes' --include 'bald_output_patch_validate::_::len' \
+        --dest-file "$PWD/validated_field.llbc" \
+        -- --locked -p bald-output-patch --lib --no-default-features
+    extract validated_field -impl-namespace -checks -namespace ValidatedField
+    cp "$src"/LinkField{Write,Bytes,Program}.lean .
+    local modules=(ValidatedField LinkFieldWrite LinkFieldBytes LinkFieldProgram)
+    if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
+        echo "Unexpected declaration in the validated field proof" >&2
+        exit 1
+    fi
+    local m thm
+    for m in "${modules[@]}"; do compile "$m.lean"; done | tee fields.log
+    for thm in store exact_write Steps.effect publication; do
+        grep -Fxq "'LinkPatch.Field.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" fields.log
+    done
+    echo "Translated field writes agree with the ordered patch program"
+)
+
 # The iterator retains a borrow across its loop. Use the fork's typed
 # control projection here and check the operand and branch semantics
 # against the static history proof built by reference_model.
@@ -727,6 +755,7 @@ reference_check() (
     done
     fresh_check
     target_check
+    patch_fields
     patch_windows
 )
 
