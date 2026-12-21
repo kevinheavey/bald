@@ -691,6 +691,30 @@ list operations, including the order of weak definitions.
 pthread isolation, C-unwind cleanup, lazy extraction, malformed indices
 and truncated members against GNU ld and Bald.
 
+### Rust panic support from a staticlib
+
+For rustc's bundled runtime, compile the library with `-Cpanic=unwind`
+and link the C caller followed by its archive with
+`--gc-sections -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 --glibc`.
+Omit `--rust-std`. The linker extracts std, alloc, core, compiler builtins
+and the panic runtime on demand. It checks the headers of non-allocated
+debug relocation sections and excludes their contents from the image.
+The executable supplies a private handle even when std references
+`__dso_handle` weakly.
+
+The personality lives in executable memory. `Libc.staticDispatch` follows
+a frame search and the CIE indirection to its relative relocation and
+proves the rebased target for all valid loader schedules. This path
+still uses glibc and the system unwinder in `libgcc_s.so.1`. Their
+imports use explicit symbol versions. The profile covers the checked
+compiler and runtime inputs, with the reachable libc and unwinder APIs
+listed in `LinkReferenceDynamicLibcInput`.
+
+`link_libc_rust_static.py` exercises both normal return and a boxed
+panic through a destructor on two pthreads, and checks the caught payload.
+It checks the function, the dynamic dependencies, the frame index
+and the relative addend in explicit and packed relocation formats.
+
 ### Unwinding between Rust and C++
 
 With `--glibc --rust-std LIBSTD`, supply C++ and Rust regular objects

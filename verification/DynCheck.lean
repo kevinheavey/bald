@@ -317,7 +317,7 @@ run_cmd do
     ``LinkReference.Dynamic.Exceptions.handlerSlot,
     ``LinkReference.Dynamic.Exceptions.localSlot, ``LinkReference.Dynamic.Exceptions.retained,
     ``LinkReference.Dynamic.Libc.personality, ``LinkReference.Dynamic.Libc.exceptionTable,
-    ``LinkReference.Dynamic.Libc.dispatch,
+    ``LinkReference.Dynamic.Libc.dispatch, ``LinkReference.Dynamic.Libc.staticDispatch,
     ``LinkReference.Dynamic.Exceptions.terminal, ``LinkReference.Dynamic.Libc.filters,
     ``LinkReference.Dynamic.Libc.dormant,
     ``LinkReference.Dynamic.Libc.rustFilters, ``LinkReference.Dynamic.Libc.catchType,

@@ -42,7 +42,7 @@ def contribution (runtime : Language) (files : List ByteArray) (i : Nat) (b : By
   let table ← hasTable b f
   if !table && !f.sections.any (·.kind == 17) then return ⟨← Batch.read files i b true,[],[],[],[]⟩
   if !table then inspectSections b f
-  for s in f.sections do Batch.validateTable f s
+  for s in f.sections do Batch.validateTable b f s
   let original ← metadata 0 b .runtime f
   let ds ← Rtti.read b f original
   let groups ← CodeGroups.read b f original i
@@ -128,6 +128,7 @@ def order (j : Job) (es : List Input) : Except String Job := do
   let mut rest := j.pointers
   let mut head := []
   for e in es do
+    if e.language == .staticRust then continue
     let (matchesLang,others) := rest.partition fun r =>
       j.imports[r.sym-1]?.any (·.name == e.language.personality)
     let [r] := matchesLang | throw "expected one personality reference"

@@ -52,13 +52,17 @@ def payload (idx : Nat) (b : ByteArray) (f : FileInfo) (md : LinkObjects.Metadat
     LinkObjects.flagsOk .reference b f s) "expected ordinary .text, .rodata, .data, .bss or callback array"
   return ⟨⟨md.object,idx*65536+s.index,[],false,false,[],none⟩,s.size,flags,zero,name,if array then 8 else a,[],s.stride,[]⟩
 
-def validateTable (f : FileInfo) (s : Section) : Except String Unit := do
+def validateTable (b : ByteArray) (f : FileInfo) (s : Section) : Except String Unit := do
   need (s.kind != 9) "unsupported REL table"
   if s.kind == 4 then
+    let some t := f.sections[s.info]? | throw "missing RELA target"
     need (s.stride == 24 && s.size%24 == 0 && s.link == f.table &&
-      f.sections[s.info]?.any fun t => t.flags &&& 2 != 0 &&
-        ((t.kind != 8 && t.size > 0) || s.size == 0))
-      "expected allocated RELA target"
+      ((t.kind != 8 && t.size > 0) || s.size == 0)) "expected allocated RELA target"
+    if t.flags &&& 2 == 0 then
+      let some strings := f.sections[number b 62 2]? | throw "missing debug section name"
+      let name ← nameAt b strings (number b (number b 40 8+t.index*64) 4)
+      need (t.flags == 0 && t.kind == 1 && s.flags &&& 2 == 0 &&
+        (ascii ".debug_").isPrefixOf name) "expected allocated RELA target"
 
 def read (files : List ByteArray) (idx : Nat) (b : ByteArray) (tls : Bool := false)
     (checkedGroups : Nat := 0) : Except String ObjectFile := do
@@ -68,7 +72,7 @@ def read (files : List ByteArray) (idx : Nat) (b : ByteArray) (tls : Bool := fal
   let mut parts := []
   let mut frames := []
   for s in f.sections do
-    validateTable f s
+    validateTable b f s
     let name ← nameAt b md.strings (number b (number b 40 8+64*s.index) 4)
     if name == ascii ".note.GNU-stack" then
       need (s.flags == 0 && s.size == 0) "unsupported stack request"

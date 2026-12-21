@@ -76,6 +76,10 @@ inductive Language where
   | rust (soname : Name)
   deriving DecidableEq
 
+/-- Empty SONAME denotes a definition selected from regular inputs.
+The dynamic reader always requires a nonempty libstd SONAME. -/
+def Language.staticRust := Language.rust []
+
 def Language.rustStd : Language → Bool
   | .cxx => false
   | .rust _ => true
@@ -126,7 +130,10 @@ def readSlot (b : ByteArray) (f : FileInfo) (u : UnitFile) (sym : Objects.Symbol
     number b (r.start+16) 8 == 0 &&
     f.symbols[number b (r.start+12) 4]?.any (fun s => s.name == target &&
       ((s.sect == 0 && s.binding == 1 && (target == Cxx.personality ||
-        target == RustStd.personality || Cxx.imported target)) || Rtti.localType s)) &&
+        target == RustStd.personality || Cxx.imported target)) ||
+        (target == RustStd.personality && s.info == 0x12 && s.sect != 0 && s.size > 0 &&
+          f.sections[s.sect]?.any (fun code => code.flags == 6 && s.value+s.size ≤ code.size)) ||
+        Rtti.localType s)) &&
     u.object.groups.contains ⟨key ref,[sym.sect,r.index]⟩) "invalid exception reference"
   return ⟨sym.sect,ref,target,0⟩
 
