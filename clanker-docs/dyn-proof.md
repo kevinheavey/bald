@@ -120,6 +120,86 @@ public data export to locate the payload, unique dynamic symbol names,
 a physical version table and at least one live relocation. It covers
 direct versioned imports and local relative pointers in writable data.
 
+## Checking a graph of code and data publications
+
+The [graph checker](../verification/LinkReferenceDynamicCaptureGraph.lean)
+starts with two empty library inventories. Give it a JSON array of Bald
+commands, providers first. Each command supplies `argv` without the
+program name and `files` with the names of its objects, archives, external
+thin members and version script. The output and all the snapshots are
+files in the manifest directory. Earlier shared object outputs are
+available automatically. An optional `reference` filename requests an
+exact comparison with a standalone Lean link.
+
+```json
+[
+  {
+    "argv": ["--flavor", "ld.bfd", "--eh-frame-hdr", "-o", "libanswer.so",
+             "--gc-sections", "--as-needed", "--hash-style=both",
+             "-z", "lazy", "-z", "relro", "-rpath", "$ORIGIN",
+             "-shared", "-soname", "libanswer.so", "answer.o"],
+    "files": ["answer.o"]
+  },
+  {
+    "argv": ["--flavor", "ld.bfd", "--eh-frame-hdr", "-o", "app",
+             "--gc-sections", "--as-needed", "--hash-style=both",
+             "-z", "lazy", "-z", "relro", "-rpath", "$ORIGIN",
+             "-pie", "--dynamic-linker", "/lib64/ld-linux-x86-64.so.2",
+             "start.o", "libanswer.so", "-rpath-link", "."],
+    "files": ["start.o"]
+  }
+]
+```
+
+The [driver](../verification/LinkReferenceDynamicCapture.lean) accepts
+this order with either flavor, either GC and retention policy, all three
+hash styles, eager or lazy binding and either RELRO setting. An optional
+`-z pack-relative-relocs` precedes `-rpath`. A shared object can specify
+`--version-script=FILE` after the SONAME. Give regular objects first,
+then archives or groups, then earlier shared objects. Preserve the flat
+filenames and the bytes from link time. The check assumes faithful
+capture. Every output name is fresh and each shared object is checked
+before use. Cyclic builds and libraries supplied outside this graph are
+outside this interface.
+
+Both inventories must select the same input bytes, imports, retention
+decisions and ordered DT_NEEDED names. With LLD, references at the same
+arrival time usually use file order. A versioned member name disables
+Bald's one-pass selection, so the replay uses extraction order in that
+case. The [retention proof](../verification/LinkReferenceDynamicProgramRetention.lean)
+computes occurrence use bits from the ordered selection rules, including
+demand from earlier libraries. The translated Rust loop must give the
+names in both output directories.
+
+The [proofs](../verification/LinkReferenceDynamicCaptureProofs.lean)
+connect every [jointly checked use](link-dynamic.md#joint-publication-of-code-and-data)
+and every physical site in either output to an original archive or
+root occurrence. They recover the extraction trace, input ordinal, group
+rank, section and SHT_RELA entry. With GC the section is reachable.
+Replaying the [individual row](../verification/LinkReferenceDynamicCaptureRows.lean)
+at its packed address must yield that same use. One GOT word may serve
+many uses. Each use still has a corresponding site and binding result
+in both images. The checker covers ordinary x86-64 links subject to the
+placement and instruction limits of `--compare-publication`.
+
+```sh
+export LEAN_PATH=$(mktemp -d)
+(cd verification && python3 ../scripts/compile-lean.py --deps \
+    --exe LinkReferenceDynamicMain --exe LinkReferenceDynamicCaptureReplay \
+    LinkReferenceDynamicCaptureProofs)
+export BALD_LEAN_BIN="$LEAN_PATH"
+python3 verification/link_dynamic_publication_graph.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
+python3 verification/link_dynamic_publication_graph.py --commands path/to/commands.json
+```
+
+The first replay checks 16 graphs, 80 publications and 296 input uses.
+It runs both sets of images with glibc, including a PIE with two direct
+libraries sharing a versioned provider. A discarded call selects an
+additional library only under GNU retention. A regular member extracts
+a versioned member from an earlier thin archive. The negative controls
+change the command, provider inventory, map, external member, addend,
+instruction, standalone output and retention MIR.
+
 ## Replay
 
 Run from the repository root with the modules on LEAN_PATH.

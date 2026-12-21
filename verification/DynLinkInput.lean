@@ -94,12 +94,16 @@ def schedule (c : Cmd) (x : Input) :=
 def earlier (a b : Nat × Archive.File) :=
   a.1 < b.1 || (a.1 == b.1 && a.2.id ≤ b.2.id)
 
-/-- One-pass equal-time claims use physical position as the tie breaker.
-Requesting causes forces the ordered engine, which uses extraction order. -/
+/-- Versioned archive names disable Bald's one-pass selector. As with
+extraction reports the ordered engine uses extraction order for ties. -/
+def ordered (c : Cmd) (x : Input) :=
+  c.report || x.candidates.any fun f => !f.eager && f.syms.any (·.1.contains 64)
+
+/-- One-pass equal-time claims use physical position as the tie breaker. -/
 def population (c : Cmd) (x : Input) :=
   if c.lld then
     let seq := schedule c x
-    (if c.report then seq else seq.mergeSort earlier).map Prod.snd
+    (if ordered c x then seq else seq.mergeSort earlier).map Prod.snd
   else (extract c x).chosen
 
 def agreement (c : Cmd) (x : Input) :=

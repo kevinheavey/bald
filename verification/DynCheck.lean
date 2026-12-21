@@ -159,6 +159,7 @@ import LinkReferenceDynamicPathProofs
 import LinkReferenceDynamicCompareLocalProofs
 import LinkReferenceDynamicDataProofs
 import LinkReferenceDynamicProgramProofs
+import LinkReferenceDynamicCaptureProofs
 import LinkReferenceDynamicPublicationProofs
 import LinkReferenceDynamicVersionProofs
 import LinkReferenceDynamicVersionScriptProofs
@@ -326,6 +327,21 @@ run_cmd do
     ``LinkReference.Dynamic.Publication.Program.sameByte,
     ``LinkReference.Dynamic.Publication.Program.protectedPages,
     ``LinkReference.Dynamic.Publication.Program.placement,
+    ``LinkReference.Dynamic.Publication.Retention.numbered,
+    ``LinkReference.Dynamic.Publication.Retention.prediction,
+    ``LinkReference.Dynamic.Publication.Retention.executed,
+    ``LinkReference.Dynamic.Publication.Capture.occurrence,
+    ``LinkReference.Dynamic.Publication.Capture.inputFiles,
+    ``LinkReference.Dynamic.Publication.Capture.live,
+    ``LinkReference.Dynamic.Publication.Capture.ordinal,
+    ``LinkReference.Dynamic.Publication.Capture.origin,
+    ``LinkReference.Dynamic.Publication.Capture.selection,
+    ``LinkReference.Dynamic.Publication.Capture.actual,
+    ``LinkReference.Dynamic.Publication.Capture.retained,
+    ``LinkReference.Dynamic.Publication.Capture.joint,
+    ``LinkReference.Dynamic.Publication.Capture.complete,
+    ``LinkReference.Dynamic.Publication.Capture.Graph.outputs,
+    ``LinkReference.Dynamic.Publication.Capture.Graph.member,
     ``LinkReference.Dynamic.Publication.coverage, ``LinkReference.Dynamic.Publication.records,
     ``LinkReference.Dynamic.Publication.predicted, ``LinkReference.Dynamic.Publication.loaded,
     ``LinkReference.Dynamic.Publication.provenance, ``LinkReference.Dynamic.Publication.provider,

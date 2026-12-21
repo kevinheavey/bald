@@ -65,21 +65,28 @@ private def operand (fs : Files) (s : Scan) (name : String) : Except String Scan
   | 3 => return {s with libraries := b :: s.libraries}
   | _ => throw "unsupported ELF type"
 
+/-- The data and code drivers share the same snapshot, root, archive
+group and ordered library grammar. Both have already parsed the mode,
+retention policy and output options at this point. -/
+def collect (fs : Files) (mode policy out soname : String) (args : List String) :
+    Except String Command := do
+  let paths := fs.map Prod.fst
+  need (leaf out && out == soname && !paths.contains out && paths.all leaf &&
+    decide paths.Nodup) "ambiguous snapshot or output"
+  let s ← args.foldlM (operand fs) {}
+  need (!s.roots.isEmpty && s.collecting.isNone && (!s.report ||
+    (out != "why" && !paths.contains "why"))) "invalid inputs or open group"
+  let cmd : Link.Cmd := { lld := mode == "ld.lld", start := s.start, report := s.report }
+  return ⟨out,⟨⟨cmd,true,[],policy == "--as-needed"⟩,s.roots.reverse,s.groups.reverse,
+    s.libraries.reverse⟩⟩
+
 def parse (r : Request) : Except String Command := do
   let "--flavor" :: mode :: "--gc-sections" :: policy :: rest := r.argv | throw "bad command"
   need (mode == "ld.lld" || mode == "ld.bfd") "unsupported driver"
   need (policy == "--as-needed" || policy == "--no-as-needed") "expected retention policy"
   let out :: "-o" :: soname :: "-soname" :: "--hash-style=both" :: "-shared" :: rev :=
     rest.reverse | throw "missing output options"
-  let paths := r.files.map Prod.fst
-  need (leaf out && out == soname && !paths.contains out && paths.all leaf &&
-    decide paths.Nodup) "ambiguous snapshot or output"
-  let s ← rev.reverse.foldlM (operand r.files) {}
-  need (!s.roots.isEmpty && s.collecting.isNone && (!s.report ||
-    (out != "why" && !paths.contains "why"))) "invalid inputs or open group"
-  let cmd : Link.Cmd := { lld := mode == "ld.lld", start := s.start, report := s.report }
-  return ⟨out,⟨⟨cmd,true,[],policy == "--as-needed"⟩,s.roots.reverse,s.groups.reverse,
-    s.libraries.reverse⟩⟩
+  collect r.files mode policy out soname rev.reverse
 
 structure Prediction where
   plan : Link.Plan

@@ -1058,6 +1058,12 @@ a PIC C callee, and executes the results with glibc. It changes a version
 at a call, redirects a GOT load and swaps pointer targets while keeping
 the set of runtime lookups intact. All three changes fail publication.
 
+For a provider-first list of Bald commands, the
+[captured graph check](dyn-proof.md#checking-a-graph-of-code-and-data-publications)
+also verifies the input archive selections and the translated retention
+loop. Each physical site is traced back to an original SHT_RELA entry
+in a selected object or archive member.
+
 ### Pointer tables across layouts
 
 Use `--compare-pointers` for shared objects whose corresponding pointers
