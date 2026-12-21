@@ -226,7 +226,6 @@ const LOAD_CONFIG: &str = "extern void *__guard_fids_table; extern unsigned long
 #[test]
 fn an_i386_load_configuration_finds_the_decorated_guard_symbols() {
     let Some(t) = tools().then(P::new) else { return };
-    let object = t.cc_flags(TARGET, "lc.c", LOAD_CONFIG, &[]);
     let fields = |image: &Path| {
         readobj(&["--coff-load-config"], image)
             .lines()
@@ -234,15 +233,23 @@ fn an_i386_load_configuration_finds_the_decorated_guard_symbols() {
             .map(str::to_owned)
             .collect::<Vec<_>>()
     };
-    for flags in [&["/entry:entry"][..], &["/entry:entry", "/guard:cf"]] {
-        let ours = bald_link(&t, "ours.exe", flags, &[&object]);
+    // Bitcode names them too: LTO must know them as linker-defined.
+    let objects = [
+        t.cc_flags(TARGET, "lc.c", LOAD_CONFIG, &[]),
+        t.cc_flags(TARGET, "lc_lto.c", LOAD_CONFIG, &["-flto"]),
+        t.cc_flags(TARGET, "lc_thin.c", LOAD_CONFIG, &["-flto=thin"]),
+    ];
+    for (object, flags) in
+        objects.iter().flat_map(|object| [&["/entry:entry"][..], &["/entry:entry", "/guard:cf"]].map(|f| (object, f)))
+    {
+        let ours = bald_link(&t, "ours.exe", flags, &[object]);
         let theirs = t.path("theirs.exe");
         run(reference_lld(Flavor::LldLink)
             .args(["/subsystem:console", "/nodefaultlib"])
             .args(flags)
             .path_arg("/out", &theirs)
-            .arg(&object));
-        assert_eq!(fields(&ours), fields(&theirs), "{flags:?}");
+            .arg(object));
+        assert_eq!(fields(&ours), fields(&theirs), "{} {flags:?}", object.display());
     }
 }
 
