@@ -31,11 +31,11 @@ private theorem ofStable {l : Layout} {extra : List Field}
 
 /-- The locations and TP used in lowering agree with the final
 layout, even when other startup fields or GOT slots are present. -/
-theorem planned {loader : Name} {src : ByteArray} {now : Bool}
+theorem planned {loader : Name} {src : ByteArray} {now : Bool} {output : OutputOptions}
     {rust : Option ByteArray} {path : Option Name} {libs runtime : List ByteArray}
-    (done : prepare loader src now rust path libs runtime = .ok x) :
+    (done : prepare loader src now rust path libs runtime output = .ok x) :
     ∃ std i, rust.mapM RustStd.read = .ok std ∧
-      read loader src now std path libs runtime = .ok i ∧ Input.Planned i x := by
+      read loader src now std path libs runtime output = .ok i ∧ Input.Planned i x := by
   obtain ⟨std,library,done⟩ := LinkObjects.bind_read done
   obtain ⟨input,parsed,done⟩ := LinkObjects.bind_read done
   obtain ⟨_,_,done⟩ := LinkObjects.bind_read done

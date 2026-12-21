@@ -38,7 +38,8 @@ def providers (libs : List ByteArray) : Except String (List Module) := do
   return result.reverse
 
 def prepare (soname : Name) (b : ByteArray) (f : FileInfo) (libs : List ByteArray)
-    (now : Bool := false) (runpath : Option Name := none) : Except String Image := do
+    (now : Bool := false) (runpath : Option Name := none)
+    (output : OutputOptions := {}) : Except String Image := do
   checkPath runpath
   inspectSections b f
   let md ← LinkObjects.metadata 0 b .runtime f
@@ -74,7 +75,7 @@ def prepare (soname : Name) (b : ByteArray) (f : FileInfo) (libs : List ByteArra
   let got : Piece := ⟨".got",⟨0,1,3,0,size,0,0,0⟩,8,List.replicate size 0⟩
   let j : Job :=
     {soname, pieces := [code,got], exports := defs.map (⟨·,none,false⟩),
-     imports, calls := calls us, needed := deps, now, runpath}
+     imports, calls := calls us, needed := deps, now, runpath, output}
   let layout := planWith (relocations us)
   let j ← FrameIndex.attach layout j frames fun m => [⟨code.sec.index,addr m ".text",addr m ".text"⟩]
   let m := (layout j).spots
@@ -128,6 +129,7 @@ structure Certificate (x : Image) (b : ByteArray) where
   decoded : Relr.Dynamic.Mixed.image (x.job.root b) = .ok obj
   published : Publishes x obj
   present : x.layout.Present b
+  protection : Protection.Matches x.job x.layout.spots b
   relocated : records obj = .ok (requests x)
   accesses : Accesses x b
   calls : Calls x.job x.layout.spots b
@@ -139,6 +141,7 @@ def audit (x : Image) (b : ByteArray) : Except String (Certificate x b) := do
   | .ok o =>
     if pub : Publishes x o then
       if ok : x.layout.Present b then
+        let prot ← Protection.check x.job x.layout.spots b
         match rs : records o with
         | .error e => throw e
         | .ok actual =>
@@ -146,7 +149,7 @@ def audit (x : Image) (b : ByteArray) : Except String (Certificate x b) := do
             if sites : Accesses x b then
               if plt : Calls x.job x.layout.spots b then
                 if frames : Frames.check x.job.ranges b true then
-                  return ⟨o,h,pub,ok,by rw [rs,same],sites,plt,frames⟩
+                  return ⟨o,h,pub,ok,prot.down,by rw [rs,same],sites,plt,frames⟩
                 throw "invalid TLS consumer unwind table"
               throw "invalid TLS resolver PLT"
             throw "invalid TLS instruction field"

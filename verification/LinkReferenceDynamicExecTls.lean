@@ -40,7 +40,7 @@ def read (b : ByteArray) (s : Objects.Section) (x : Packing.Piece) (t : Anchor)
   let off := number b p 8
   let a := signed64 (number b (p+16) 8)
   let source := Batch.family x.part
-  need ([".text",".rodata",".data"].contains source && off+(if k == 18 then 8 else 4) ≤ s.size)
+  need ([".text",".rodata",".data",".data.rel.ro"].contains source && off+(if k == 18 then 8 else 4) ≤ s.size)
     "out-of-section executable TLS use"
   if k == 22 then
     -- A compiler can combine loading the thread offset with adding it

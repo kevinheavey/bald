@@ -57,6 +57,7 @@ structure Certificate (x : Image) (b : ByteArray) where
   decoded : Relr.Dynamic.Mixed.image (x.job.root b) = .ok obj
   published : Published x obj segment
   present : x.placed.Present b
+  protection : Protection.Matches x.job x.placed.spots b
   relocated : records obj = .ok (requests x.placed.spots)
   installed : Installed x b segment
   calls : Calls x.job x.placed.spots b
@@ -69,6 +70,7 @@ def audit (x : Image) (b : ByteArray) : Except String (Certificate x b) := do
     let [h] := o.dir.ss.filter (·.kind == 7) | throw "expected one local PT_TLS"
     if pub : Published x o h then
       if ok : x.placed.Present b then
+        let prot ← Protection.check x.job x.placed.spots b
         match rs : records o with
         | .error e => throw e
         | .ok actual =>
@@ -76,7 +78,7 @@ def audit (x : Image) (b : ByteArray) : Except String (Certificate x b) := do
             if valid : Installed x b h then
               if plt : Calls x.job x.placed.spots b then
                 if frames : Frames.check x.job.ranges b true then
-                  return ⟨o,h,hd,pub,ok,by rw [rs,eq],valid,plt,frames⟩
+                  return ⟨o,h,hd,pub,ok,prot.down,by rw [rs,eq],valid,plt,frames⟩
                 throw "invalid local TLS unwind index"
               throw "invalid local TLS PLT"
             throw "invalid local TLS instruction or initializer"

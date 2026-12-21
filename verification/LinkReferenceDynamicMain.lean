@@ -11,14 +11,33 @@ import LinkReferenceDynamicLibcObjects
 open LinkReference.Dynamic
 
 private def usage := "usage: link-dynamic [--flavor ld.bfd|ld.lld] (-o|--check|--compare-plt|--compare-got|--compare-data|--compare-code|--compare-scope) FILE | --compare-exit FILE STATUS " ++
-  "[-z lazy|-z now] [-rpath DIRS] [-Bsymbolic|-Bsymbolic-functions] [--as-needed] (-shared -soname NAME [--version NAME | --version-script FILE] | " ++
+  "[-z lazy|-z now] [-z relro|-z norelro] [-rpath DIRS] [-Bsymbolic|-Bsymbolic-functions] [--as-needed] (-shared -soname NAME [--version NAME | --version-script FILE] | " ++
   "-pie --dynamic-linker PATH [--glibc [--rust-std LIBSTD]]) OBJECT [OBJECT | LIBRARY | --as-needed | --no-as-needed ...] [--runtime LIBRARY ...] [--against LIBRARY ...]"
 
-private def bindingOption : String → Option LocalBinding
-  | "-Bsymbolic" => some .all
-  | "-Bsymbolic-functions" => some .functions
-  | "-Bno-symbolic" => some .ordinary
-  | _ => none
+private structure Flags where
+  now : Bool := false
+  binding : LocalBinding := .ordinary
+  output : OutputOptions := {}
+
+/-- Binding and protection are independent. Honor the last setting
+of each and keep option arguments intact even if they look like flags. -/
+private def flags : List String → Flags → Except String (Flags × List String)
+  | [], f => pure (f,[])
+  | "-z"::"now"::xs, f => flags xs {f with now := true}
+  | "-z"::"lazy"::xs, f => flags xs {f with now := false}
+  | "-z"::"relro"::xs, f => flags xs {f with output.relro := true}
+  | "-z"::"norelro"::xs, f => flags xs {f with output.relro := false}
+  | "-z"::_, _ => throw usage
+  | "-Bsymbolic"::xs, f => flags xs {f with binding := .all}
+  | "-Bsymbolic-functions"::xs, f => flags xs {f with binding := .functions}
+  | "-Bno-symbolic"::xs, f => flags xs {f with binding := .ordinary}
+  | x::xs, f => do
+    if ["-rpath","-soname","--version","--version-script","--dynamic-linker","--rust-std"].contains x then
+      let arg::tail := xs | throw usage
+      let (f,rest) ← flags tail f
+      return (f,x::arg::rest)
+    let (f,rest) ← flags xs f
+    return (f,x::rest)
 
 private def publish (path : String) (b : ByteArray) (exe : Bool) : IO Unit := do
   IO.FS.withFile path .writeNew fun f => f.write b
@@ -48,13 +67,7 @@ def main (args : List String) : IO Unit := do
       unless n < 256 do throw (IO.userError "exit status must fit in one byte")
       pure (n,tail)
     else pure (0,opts)
-  let binding := (opts.filterMap bindingOption).getLast?.getD .ordinary
-  let opts := opts.filter (bindingOption · |>.isNone)
-  let (now,opts) ← match opts with
-    | "-z"::"now"::tail => pure (true,tail)
-    | "-z"::"lazy"::tail => pure (false,tail)
-    | "-z"::_ => throw (IO.userError usage)
-    | _ => pure (false,opts)
+  let (⟨now,binding,output⟩,opts) ← IO.ofExcept (flags opts {})
   let (runpath,opts) := match opts with
     | "-rpath"::dirs::tail => (some (ascii dirs),tail)
     | _ => (none,opts)
@@ -113,7 +126,7 @@ def main (args : List String) : IO Unit := do
   let extra := files.runtime
   if libc then
     let some loader := interp | throw (IO.userError usage)
-    let x ← IO.ofExcept (Libc.prepareMany loader obj more now rust runpath others extra)
+    let x ← IO.ofExcept (Libc.prepareMany loader obj more now rust runpath others extra output)
     IO.ofExcept (Selection.check files (x.job.needed.filter fun n => !Libc.system x.rust n))
     match mode with
     | "-o" => return ← publish path (← IO.ofExcept (Libc.link x)) true
@@ -127,7 +140,7 @@ def main (args : List String) : IO Unit := do
   if TlsUse.isConsumer f then
     if !more.isEmpty || interp.isSome || version.isSome || !extra.isEmpty then
       throw (IO.userError "expected an unversioned shared TLS consumer with direct dependencies")
-    let x ← IO.ofExcept (TlsUse.prepare (ascii name) obj f others now runpath)
+    let x ← IO.ofExcept (TlsUse.prepare (ascii name) obj f others now runpath output)
     match mode with
     | "-o" => return ← publish path (← IO.ofExcept (TlsUse.link x)) false
     | "--check" =>
@@ -137,7 +150,7 @@ def main (args : List String) : IO Unit := do
   if TlsLocal.selected f then
     if !more.isEmpty || interp.isSome || version.isSome || !others.isEmpty || !extra.isEmpty then
       throw (IO.userError "expected a local-dynamic library without explicit dependencies")
-    let x ← IO.ofExcept (TlsLocal.prepare (ascii name) obj f now runpath)
+    let x ← IO.ofExcept (TlsLocal.prepare (ascii name) obj f now runpath output)
     match mode with
     | "-o" => return ← publish path (← IO.ofExcept (TlsLocal.link x)) false
     | "--check" =>
@@ -148,8 +161,8 @@ def main (args : List String) : IO Unit := do
   let j ← IO.ofExcept (if tls then do
       Relr.Elf.need (more.isEmpty && interp.isNone && version.isNone && runpath.isNone && others.isEmpty &&
         extra.isEmpty) "expected unversioned leaf TLS module"
-      Tls.prepare (ascii name) obj f now
-    else prepareMany (ascii name) version interp (obj::more) others extra now runpath script binding)
+      Tls.prepare (ascii name) obj f now output
+    else prepareMany (ascii name) version interp (obj::more) others extra now runpath script binding output)
   IO.ofExcept (Selection.check files j.needed)
   match mode with
   | "-o" =>

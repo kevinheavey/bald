@@ -19,7 +19,7 @@ def family (p : LinkObjects.Part) :=
   if isExceptionTable p.name then ".gcc_except_table" else
   if LinkObjects.isTls p.flags then (if p.zeroFill then ".tbss" else ".tdata") else
   if p.zeroFill then ".bss" else
-    if p.flags == 6 then ".text" else if p.flags == 3 then ".data" else ".rodata"
+    if p.flags == 6 then ".text" else if p.flags == 3 then dataLabel p.name else ".rodata"
 
 private def named (name : Name) (base : String) :=
   name == ascii base || (ascii (base ++ ".")).isPrefixOf name

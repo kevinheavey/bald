@@ -32,7 +32,7 @@ export LEAN_PATH=$(mktemp -d)
     LinkReferenceDynamicDataProofs LinkReferenceDynamicVersionProofs DynSearchVerify \
     LinkReferenceDynamicLibcProofs LinkReferenceDynamicLibcScope LinkReferenceDynamicPackProofs \
     LinkReferenceDynamicGotProofs LinkReferenceDynamicCompareGotProofs LinkReferenceDynamicExitProofs LinkReferenceDynamicCompareScopeProofs \
-    LinkReferenceDynamicZeroProofs LinkReferenceDynamicLocalProofs \
+    LinkReferenceDynamicZeroProofs LinkReferenceDynamicLocalProofs LinkReferenceDynamicProtectionProofs \
     LinkReferenceDynamicFixedProofs LinkReferenceDynamicVisibilityProofs LinkReferenceDynamicWeakProofs LinkReferenceDynamicSymbolicProofs \
     LinkReferenceDynamicSelectionProofs LinkReferenceDynamicArrayProofs LinkReferenceDynamicVersionScriptProofs)
 ref="$LEAN_PATH/LinkReferenceDynamicMain"
@@ -206,8 +206,8 @@ and data sections, reverses input order, checks binding against GNU ld
 and Bald and preloads a replacement definition.
 
 [Placement](../verification/LinkReferenceDynamicPack.lean) uses the file
-ordinal and section index together. It packs the .text, .rodata, .data
-and .bss families, including suffixed sections, at alignments up to 4096.
+ordinal and section index together. It packs the .text, .rodata, .data,
+.data.rel.ro and .bss families, including suffixed sections, at alignments up to 4096.
 The [proofs](../verification/LinkReferenceDynamicPackProofs.lean)
 establish input order, disjoint intervals, symbol offsets and loaded
 bytes outside the relocation fields. Each supported .eh_frame record goes into
@@ -229,7 +229,7 @@ then mutates its last element through an initialized pointer.
 PC32 fields in code and read-only data, including relative jump tables.
 References to local labels use the defining file's section index. Within
 a PIE the writer can also bind calls to regular definitions directly.
-Absolute pointers in .data to those definitions become RELATIVE rows
+Absolute pointers in .data and .data.rel.ro to those definitions become RELATIVE rows
 whose addends include the target contribution's offset. The
 [proofs](../verification/LinkReferenceDynamicLocalProofs.lean) recover
 the signed PC-relative target at any bias from the bytes in memory after
@@ -460,9 +460,35 @@ The test checks the source symbol for each field and compares reads,
 writes, indirect calls and tail jumps with GNU ld and Bald, including
 versioned imports, regular definitions and preload interposition.
 
+### Read-only pages after relocation
+
+Use `-z relro` to protect the dynamic table, .got, .data.rel.ro,
+the initialized TLS template and the startup and shutdown arrays.
+Ordinary .data and .bss remain writable. With `-z lazy`, the reserved
+three words of .got.plt end at the page boundary and the first deferred
+slot begins on the next page. With `-z now`, the entire .got.plt
+is protected. The last setting for each option wins independently.
+The default is `-z norelro`.
+
+```sh
+"$ref" -o sealed -z relro -z now -rpath '$ORIGIN' -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 start.o libanswer.so
+readelf -Wl sealed
+python3 verification/link_dynamic_relro.py "$ref" --bald target/debug/bald-elf
+```
+
+The [checker](../verification/LinkReferenceDynamicProtection.lean)
+locates the page-aligned PT_GNU_RELRO range inside a writable PT_LOAD
+using the emitted program headers. The [proofs](../verification/LinkReferenceDynamicProtectionProofs.lean)
+relate planned PLT slots to decoded JUMP_SLOT requests and show that
+the protected bytes in the [loader model](dyn-lazy.md) are stable after
+initial relocation. The [native test](../verification/link_dynamic_relro.py)
+checks the actual glibc mappings and observes which slots change on the
+first call. It also exercises a protected pointer array spanning two
+pages, mutable data, callbacks and dynamic TLS access.
+
 ### Binding and proof scope
 
-Place `-z now` before `-shared` or `-pie` to request eager binding.
+Use `-z now` to request eager binding.
 The writer sets DF_BIND_NOW and DF_1_NOW and preserves DF_1_PIE on
 executables. The default, `-z lazy`, leaves those two binding flags
 clear. Glibc can still force eager resolution with `LD_BIND_NOW`.

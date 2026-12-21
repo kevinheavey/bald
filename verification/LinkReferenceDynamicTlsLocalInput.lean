@@ -75,7 +75,8 @@ def Access.bits (u : Access) (m : Map) :=
   else u.offset m
 
 def prepare (soname : Name) (b : ByteArray) (f : FileInfo) (now : Bool := false)
-    (runpath : Option Name := none) : Except String Image := do
+    (runpath : Option Name := none)
+    (output : OutputOptions := {}) : Except String Image := do
   checkPath runpath
   need (!soname.isEmpty && !soname.contains 0 && !soname.contains 47 && soname != loader)
     "invalid local TLS SONAME"
@@ -101,7 +102,7 @@ def prepare (soname : Name) (b : ByteArray) (f : FileInfo) (now : Bool := false)
   let calls := (us.filter (·.lookup)).map Access.call
   let j : Job :=
     {soname, pieces := parts ++ [got], exports := defs.map (⟨·,none,false⟩),
-     imports := [service], needed := [loader], calls, now, runpath}
+     imports := [service], needed := [loader], calls, now, runpath, output}
   let j ← FrameIndex.attach layout j frames fun m =>
     [⟨text.sec.index,addr m ".text",addr m ".text"⟩]
   let m := (layout j).spots

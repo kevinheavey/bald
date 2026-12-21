@@ -150,7 +150,7 @@ def references (syms : Symbols) (gs : List Group) (pie : Bool) (binding : LocalB
       if array then
         need (syms.kind sym == some 2 && !(syms.imports[sym-1]?).any syms.weak.contains)
           "expected non-optional callback function"
-      need ((family x.part == ".data" || array) && off+8 ≤ target.size && k == 1)
+      need (([".data",".data.rel.ro"].contains (family x.part) || array) && off+8 ≤ target.size && k == 1)
         "expected in-range R_X86_64_64 import"
     return .dynamic ⟨x.addr+off,sym,family x.part,addend⟩
 

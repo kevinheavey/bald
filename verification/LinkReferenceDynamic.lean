@@ -1,5 +1,5 @@
 import LinkReferenceDynamicObjects
-import LinkReferenceDynamicPlt
+import LinkReferenceDynamicProtection
 import LinkReferenceDynamicFrames
 
 /-! Construct both lookup tables from the same ordered dynamic symbols.
@@ -74,8 +74,8 @@ def chunks (j : Job) (m : Map) (extra : List Rela := []) : List Chunk :=
 def planWith (extra : List Rela) (j : Job) : Layout :=
   let tbssSize := ((j.pieces.find? (·.label == ".tbss")).map (·.sec.size)).getD 0
   let bssSize := ((j.pieces.find? (·.label == ".bss")).map (·.sec.size)).getD 0
-  let prior := layout (chunks j [] extra) tbssSize bssSize
-  let l := layout (chunks j prior.spots extra) tbssSize bssSize
+  let prior := layout (chunks j [] extra) tbssSize bssSize j.output.relro j.now
+  let l := layout (chunks j prior.spots extra) tbssSize bssSize j.output.relro j.now
   { l with entry := (j.startup.map fun (x : Name × Nat) => addr l.spots ".text" + x.2).getD 0 }
 
 namespace Fixups
@@ -95,16 +95,16 @@ def checkPath (path : Option Name) :=
 def prepareMany (soname : Name) (version interp : Option Name) (objects libs : List ByteArray)
     (runtime : List ByteArray := []) (now : Bool := false)
     (runpath : Option Name := none) (script : VersionScript := {})
-    (binding : LocalBinding := .ordinary) : Except String Job := do
+    (binding : LocalBinding := .ordinary) (output : OutputOptions := {}) : Except String Job := do
   checkPath runpath
   let x ← Batch.inputs soname version interp objects libs runtime {} script binding
-  let j := {x.job with now,runpath}
+  let j := {x.job with now,runpath,output}
   FrameIndex.attach plan j (x.files.flatMap Batch.ObjectFile.frames) x.bases
 
 def prepare (soname : Name) (version interp : Option Name) (b : ByteArray)
     (libs : List ByteArray) (runtime : List ByteArray := []) (now : Bool := false)
-    (runpath : Option Name := none) : Except String Job :=
-  prepareMany soname version interp [b] libs runtime now runpath
+    (runpath : Option Name := none) (output : OutputOptions := {}) : Except String Job :=
+  prepareMany soname version interp [b] libs runtime now runpath (output := output)
 
 def expected (j : Job) (m : Map := (plan j).spots) : List Relr.Dynamic.DynSym :=
   (symbols j m).map fun s => ⟨s.name,s.info,s.other,s.shndx,s.value⟩
@@ -184,6 +184,7 @@ structure Certificate (j : Job) (b : ByteArray) where
   published : Publishes j group.main
   covered : Covered j group.main
   present : (plan j).Present b
+  protection : Protection.Matches j (plan j).spots b
   calls : Calls j (plan j).spots b
   eager : group.objects.all (bindNow group.objects)
   frames : Frames.check j.ranges b true
@@ -197,13 +198,14 @@ def audit (j : Job) (b : ByteArray) : Except String (Certificate j b) := do
   let o := g.main
   if pub : Publishes j o then
     if ok : (plan j).Present b then
+      let prot ← Protection.check j (plan j).spots b
       if spans : Covered j o then
         if calls : Calls j (plan j).spots b then
           if eager : g.objects.all (bindNow g.objects) then
             if frames : Frames.check j.ranges b true then
               if fix : j.fixups.Installed (plan j).spots b o then
                 if fields : LocalFields j (plan j).spots b o then
-                  return ⟨g,pub,spans,ok,calls,eager,frames,fix,fields⟩
+                  return ⟨g,pub,spans,ok,prot.down,calls,eager,frames,fix,fields⟩
                 throw "invalid local displacement"
               throw "invalid GOT operand or dynamic pointer"
             throw "invalid unwind index"

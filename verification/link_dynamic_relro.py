@@ -1,0 +1,222 @@
+"""Check real page permissions and PLT updates in RELRO and ordinary images."""
+
+import argparse
+from contextlib import chdir
+import ctypes as ct
+import os
+from pathlib import Path
+import struct
+import sys
+import tempfile
+
+from dyn_lazy import writable
+from dyn_native import loaded, sections
+from link_dynamic_code import build, execute
+from link_dynamic_got import relocations
+from link_dynamic_objects import compile_c, link
+from link_dynamic_tls_use import MIXED, PROBE
+from link_libc import ARGS, INTERP
+from link_reference_tools import assemble, require, run
+
+
+ROOT = """
+.text
+.globl total
+.type total,@function
+total:
+    mov value@GOTPCREL(%rip),%rax
+    mov (%rax),%edi
+    jmp plus@PLT
+.size total,.-total
+init:
+    incq local(%rip)
+    ret
+fini:
+    decq local(%rip)
+    ret
+.data
+.balign 8
+.globl changes
+.type changes,@object
+changes: .quad 6
+.size changes,8
+.bss
+.balign 8
+local: .zero 8
+.section .data.rel.ro,"aw",@progbits
+.balign 8
+.globl saved
+.type saved,@object
+saved: .quad value
+.size saved,8
+.section .data.rel.ro.local,"aw",@progbits
+.balign 8
+.globl count
+.type count,@object
+count: .quad local
+.size count,8
+.section .init_array,"aw",@init_array
+.quad init
+.section .fini_array,"aw",@fini_array
+.quad fini
+"""
+
+START = """
+.text
+.globl _start
+_start:
+    call total@PLT
+    mov %eax,%edi
+    mov $60,%eax
+    syscall
+"""
+
+
+def observe(path, protected, eager):
+    dl = ct.CDLL(None)
+    dl.dlopen.argtypes = [ct.c_char_p, ct.c_int]
+    dl.dlopen.restype = ct.c_void_p
+    handle = dl.dlopen(os.fsencode(path), os.RTLD_LAZY)
+    require(handle, path)
+    lib = ct.CDLL(None, handle=handle)
+    base = next(loaded(lib))[1]
+    sec = sections(path)
+    for name in [".dynamic", ".init_array", ".fini_array", ".data.rel.ro", ".got", ".data", ".bss"]:
+        write = not protected or name in {".data", ".bss"}
+        require(writable(base+sec[name][0]) == write, (path, name, write))
+    [(slot, _, _)] = relocations(path.read_bytes(), ".rela.plt")
+    require(writable(base+slot) == (not protected or not eager), (path, "slot", slot))
+    value = ct.c_long.in_dll(lib, "value")
+    ptr = ct.POINTER(ct.c_long).in_dll(lib, "saved")
+    count = ct.POINTER(ct.c_long).in_dll(lib, "count")
+    changes = ct.c_long.in_dll(lib, "changes")
+    require(ct.addressof(ptr.contents) == ct.addressof(value) and ptr[0] == 40, "relocated pointer")
+    require(count[0] == 1 and changes.value == 6, "initializer")
+    changes.value += 1
+    count[0] += 1
+    before = ct.c_uint64.from_address(base+slot).value
+    require(lib.total() == 42, "first call")
+    after = ct.c_uint64.from_address(base+slot).value
+    require((before == after) == eager, (path, "unexpected slot update"))
+    ptr[0] += 1
+    require(lib.total() == 43 and ct.c_uint64.from_address(base+slot).value == after, "hot call")
+    require(count[0] == 2 and changes.value == 7, "mutable fields")
+    require(dl.dlclose(ct.c_void_p(handle)) == 0, "finalizer")
+
+
+def inspect(ref, out, args, protected, eager):
+    data = out.read_bytes()
+    phoff, = struct.unpack_from("<Q", data, 32)
+    count, = struct.unpack_from("<H", data, 56)
+    headers = [p for p in range(phoff, phoff+count*56, 56)
+               if struct.unpack_from("<I", data, p)[0] == 0x6474e552]
+    require(len(headers) == int(protected), (out, headers))
+    if not protected:
+        return
+    [p] = headers
+    size, mem = struct.unpack_from("<QQ", data, p+32)
+    start, = struct.unpack_from("<Q", data, p+16)
+    require(size == mem and size > 0 and start % 4096 == size % 4096 == 0, (out, start, size))
+    got = sections(out)[".got.plt"][0]
+    require(start <= got and got+24 <= start+size, (out, "reserved GOT"))
+    [(slot, _, _)] = relocations(data, ".rela.plt")
+    require(slot+8 <= start+size if eager else slot == start+size, (out, slot))
+    for delta in [0, 4, 16, 32, 40]:
+        modified = bytearray(data)
+        modified[p+delta] ^= 1
+        Path("bad").write_bytes(modified)
+        run(ref, "--check", "bad", *args, failure="changed ELF field")
+    if not eager:
+        modified = bytearray(data)
+        struct.pack_into("<Q", modified, p+40, size+4096)
+        Path("bad").write_bytes(modified)
+        run(ref, "--check", "bad", *args, failure="lazy jump slot overlaps GNU_RELRO")
+
+
+def applications(ref, mode, lib):
+    flags = ["-z", mode, "-z", "relro", "-rpath", "$ORIGIN"]
+    for kind, startup in [("free", ["-pie", "--dynamic-linker", INTERP]), ("libc", ARGS)]:
+        out = Path(kind+"-"+mode)
+        args = [*flags, *startup, kind+".o", lib, "--runtime", "dep.so"]
+        link(ref, out, args)
+        require("GNU_RELRO" in run("readelf", "-Wl", out), out)
+        execute(out, False)
+
+
+def templates(ref):
+    run("gcc", "-fPIC", "-x", "c", "-c", "-o", "tls.o", "-",
+        source="__thread int x = 37; __thread int y __attribute__((aligned(64)));")
+    link(ref, "tls.so", ["-shared", "-soname", "tls.so", "-z", "relro", "tls.o"])
+    obj = assemble("mixed", MIXED)
+    for mode in ["now", "lazy"]:
+        path = Path("tls-"+mode+".so")
+        args = ["-z", mode, "-z", "relro", "-rpath", "$ORIGIN", "-shared", "-soname", "use.so"]
+        link(ref, path, [*args, obj, "tls.so"])
+        run(sys.executable, "-c", PROBE, path.resolve(), "37", "1")
+
+
+def test(ref, tools):
+    compile_c("gcc", "dep.o", "long value = 40; int plus(int x) {return x+2;}")
+    link(ref, "dep.so", ["-z", "relro", "-shared", "-soname", "dep.so", "dep.o"])
+    assemble("wrap", ROOT)
+    assemble("free", START)
+    compile_c("gcc", "libc.o", "extern int total(void); int main(void) {return total();}")
+    for name, tool in tools:
+        for protection in ["relro", "norelro"]:
+            for mode in ["now", "lazy"]:
+                protected = protection == "relro"
+                soname = f"{name}-{mode}-{protection}.so"
+                out = Path(soname)
+                args = ["-z", protection, "-z", mode, "-rpath", "$ORIGIN",
+                        "-shared", "-soname", soname, "wrap.o", "dep.so"]
+                build(tool, ref, out, args)
+                run("env", "-u", "LD_BIND_NOW", "-u", "LD_BIND_NOT", sys.executable, __file__,
+                    "--observe", out.resolve(), protection, mode)
+                run(ref, "--compare-scope", out, *args, "--against", "dep.so")
+                if tool == ref:
+                    inspect(ref, out, args, protected, mode == "now")
+                    run(ref, "--check", out, "-z", "norelro", "-z", "lazy", *args)
+                    if protected:
+                        applications(ref, mode, out)
+    # The protected payload itself spans multiple pages. End padding
+    # must be mapped even when the DSO has no mutable data.
+    obj = assemble("large", """
+.section .data.rel.ro,"aw",@progbits
+.balign 4096
+.globl many
+.type many,@object
+many: .quad value
+      .zero 4096
+.size many,.-many
+""")
+    args = ["-z", "relro", "-rpath", "$ORIGIN", "-shared", "-soname", "large.so", obj, "dep.so"]
+    link(ref, "large.so", args)
+    lib = ct.CDLL(str(Path("large.so").resolve()))
+    base = next(loaded(lib))[1]
+    many = ct.c_void_p.in_dll(lib, "many")
+    require(ct.c_long.from_address(many.value).value == 40, "bad protected pointer")
+    for site in [ct.addressof(many), ct.addressof(many)+4096, base+sections("large.so")[".dynamic"][0]]:
+        require(not writable(site), site)
+    run(ref, "-o", "bad-option", "-z", "unknown", *args, failure="usage:")
+    templates(ref)
+
+
+def main():
+    if len(sys.argv) == 5 and sys.argv[1] == "--observe":
+        observe(Path(sys.argv[2]), sys.argv[3] == "relro", sys.argv[4] == "now")
+        return
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("reference", type=Path)
+    parser.add_argument("--bald", type=Path)
+    args = parser.parse_args()
+    ref = args.reference.resolve()
+    tools = [("lean", ref), ("bfd", "ld.bfd"), ("lld", "ld.lld")]
+    if args.bald:
+        tools.append(("bald", args.bald.resolve()))
+    with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
+        test(ref, tools)
+    print("Lean RELRO matched glibc page permissions, slot updates, relocated data and callback arrays")
+
+
+if __name__ == "__main__":
+    main()

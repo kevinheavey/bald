@@ -37,9 +37,9 @@ def branches (j : Job) (base : Nat) : List Field :=
 
 def prepare (loader : Name) (b : ByteArray) (now : Bool := false)
     (rust : Option ByteArray := none) (runpath : Option Name := none)
-    (libs runtime : List ByteArray := []) : Except String Image := do
+    (libs runtime : List ByteArray := []) (output : OutputOptions := {}) : Except String Image := do
   let std ← rust.mapM RustStd.read
-  let x ← read loader b now std runpath libs runtime
+  let x ← read loader b now std runpath libs runtime output
   let l := x.fixups.layout x.initial
   let base := addr l.spots ".text"
   let locations := x.groups.flatMap (Group.bases l.spots)
@@ -93,6 +93,7 @@ structure Certificate (x : Image) (b : ByteArray) where
   published : x.Published obj
   covered : CoveredAt x.job obj x.layout.spots
   present : x.layout.Present b
+  protection : Protection.Matches x.job x.layout.spots b
   calls : Calls x.job x.layout.spots b
   entry : Entry x b obj
   tls : ExecTls.Installed x.tls x.layout.spots (threadPointer x.layout) x.fields obj b
@@ -107,6 +108,7 @@ def audit (x : Image) (b : ByteArray) : Except String (Certificate x b) := do
   let app ← checkApplication x.rust j o
   if pub : x.Published o then
     if ok : x.layout.Present b then
+      let prot ← Protection.check x.job x.layout.spots b
       if spans : CoveredAt j o x.layout.spots then
         if calls : Calls j x.layout.spots b then
           if entry : Entry x b o then
@@ -115,7 +117,7 @@ def audit (x : Image) (b : ByteArray) : Except String (Certificate x b) := do
                 if exc : ∀ e ∈ x.exceptions.toList, x.job.ranges ≠ [] ∧ Exceptions.Installed e b o then
                   if fix : x.fixups.Installed x.layout.spots b o then
                     if tls : ExecTls.Installed x.tls x.layout.spots (threadPointer x.layout) x.fields o b then
-                      return ⟨o,src,app,pub,spans,ok,calls,entry,tls,valid,frames,fix,exc⟩
+                      return ⟨o,src,app,pub,spans,ok,prot.down,calls,entry,tls,valid,frames,fix,exc⟩
                     throw "invalid executable TLS fields"
                   throw "invalid PIE pointer or indirect call"
                 throw "invalid exception frame edges"

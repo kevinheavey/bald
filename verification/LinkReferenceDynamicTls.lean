@@ -19,8 +19,8 @@ def piece (b : ByteArray) (strings : Section) (s : Section) : Except String Piec
   let data := if s.kind == 8 then [] else Relr.Store.read (bytes b) s.start s.size
   return ⟨label,s,a,data⟩
 
-def prepare (soname : Name) (b : ByteArray) (f : FileInfo) (now : Bool := false) :
-    Except String Job := do
+def prepare (soname : Name) (b : ByteArray) (f : FileInfo) (now : Bool := false)
+    (output : OutputOptions := {}) : Except String Job := do
   need (!soname.isEmpty && !soname.contains 0 && !soname.contains 47) "invalid SONAME"
   let md ← LinkObjects.metadata 0 b .runtime f
   let sections := f.sections.toList
@@ -32,7 +32,7 @@ def prepare (soname : Name) (b : ByteArray) (f : FileInfo) (now : Bool := false)
   for s in defs do
     need (s.info == 0x16 && parts.any (fun p => p.sec.index == s.sect && s.value < p.sec.size))
       "expected strong TLS definition"
-  return {soname, pieces := parts, exports := defs.map (⟨·,none,false⟩), now}
+  return {soname, pieces := parts, exports := defs.map (⟨·,none,false⟩), now, output}
 
 def Published (j : Job) (m : Module) :=
   m.name = j.soname ∧ m.defs = (expected j).drop 1 ∧
@@ -69,6 +69,7 @@ structure Certificate (j : Job) (b : ByteArray) where
   published : Published j mod
   covered : Covered j mod
   present : (plan j).Present b
+  protection : Protection.Matches j (plan j).spots b
 
 def audit (j : Job) (b : ByteArray) : Except String (Certificate j b) := do
   match h : provider b 1 (delta j) with
@@ -76,7 +77,8 @@ def audit (j : Job) (b : ByteArray) : Except String (Certificate j b) := do
   | .ok m =>
     if pub : Published j m then
       if ok : (plan j).Present b then
-        if cov : Covered j m then return ⟨m,h,pub,cov,ok⟩
+        let prot ← Protection.check j (plan j).spots b
+        if cov : Covered j m then return ⟨m,h,pub,cov,ok,prot.down⟩
         throw "invalid TLS template"
       throw "changed TLS field or payload"
     throw "TLS publication differs"

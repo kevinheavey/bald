@@ -94,7 +94,7 @@ def localAction (b : ByteArray) (s : Section) (x : Packing.Piece) (t : Local)
     need (!operand.branch || (t.label == ".text" && t.kind != 1)) "expected local function"
     return .bound ⟨x.addr+off,⟨t.label,t.value⟩,operand⟩
   let a := LinkLayout.signed64 raw
-  if source == ".data" || LinkArrays.isArray s.kind then
+  if [".data",".data.rel.ro"].contains source || LinkArrays.isArray s.kind then
     need (kind == 1 && off+8 ≤ s.size && (t.value : Int)+a ≥ 0)
       "invalid local R_X86_64_64 pointer"
     return .relative ⟨source,x.addr+off,t.label,((t.value : Int)+a).toNat⟩

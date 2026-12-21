@@ -10,7 +10,7 @@ def cStartup : Batch.Startup :=
   { name := "main", space := (stub 0).length, fixed := [start], functions, tls := true }
 
 def ordinary (loader : Name) (objects libs runtime : List ByteArray)
-    (now : Bool) (runpath : Option Name) : Except String Image := do
+    (now : Bool) (runpath : Option Name) (output : OutputOptions := {}) : Except String Image := do
   checkPath runpath
   let (files,exceptions) ← Exceptions.collect objects
   let boot := if exceptions.isNone then cStartup else
@@ -26,7 +26,7 @@ def ordinary (loader : Name) (objects libs runtime : List ByteArray)
     else p
   let external := (x.job.imports.map Import.provider).filter (system none)
   let j := {x.job with
-    pieces, now, runpath, startup := some (loader,0),
+    pieces, now, runpath, output, startup := some (loader,0),
     calls := call :: x.job.calls, needed := external.eraseDups ++ x.job.needed}
   let j ← match exceptions with
     | some e => Exceptions.attach plan e (← Exceptions.order j e) x.bases
@@ -58,12 +58,12 @@ def needsBatch (b : ByteArray) : Except String Bool := do
   return ordinary
 
 def prepareMany (loader : Name) (b : ByteArray) (more : List ByteArray) (now : Bool)
-    (rust : Option ByteArray) (runpath : Option Name) (libs runtime : List ByteArray) :
-    Except String Image := do
+    (rust : Option ByteArray) (runpath : Option Name) (libs runtime : List ByteArray)
+    (output : OutputOptions := {}) : Except String Image := do
   if rust.isSome then
     need more.isEmpty "expected a single Rust startup object"
   else if !more.isEmpty || (← needsBatch b) then
-    return ← ordinary loader (b::more) libs runtime now runpath
-  prepare loader b now rust runpath libs runtime
+    return ← ordinary loader (b::more) libs runtime now runpath output
+  prepare loader b now rust runpath libs runtime output
 
 end LinkReference.Dynamic.Libc

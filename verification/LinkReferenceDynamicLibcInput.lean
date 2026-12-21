@@ -42,7 +42,7 @@ def stub (entry : Nat) :=
 def family (p : Part) :=
   if LinkObjects.isTls p.flags then (if p.zeroFill then ".tbss" else ".tdata")
   else if p.flags &&& 4 != 0 then ".text"
-  else if p.flags &&& 1 != 0 then ".data"
+  else if p.flags &&& 1 != 0 then dataLabel p.name
   else if isExceptionTable p.name then ".gcc_except_table"
   else ".rodata"
 
@@ -87,7 +87,7 @@ private def localPointer (groups : List Group) (x : Packing.Piece) (r : Site)
     !LinkObjects.isTls t.part.flags && delta ≥ 0 && delta.toNat < t.part.size &&
     (ascii ".data.rel.ro.").isPrefixOf x.part.name && x.part.alignment ≥ 8 &&
     offset%8 == 0) "invalid Rust local pointer"
-  return ⟨".data",offset,g.piece.label,t.addr+delta.toNat⟩
+  return ⟨family x.part,offset,g.piece.label,t.addr+delta.toNat⟩
 
 private def indirect (text : Group) (keys : List Nat) (u : RustStd.Use) :
     Except String Reference := do
@@ -107,7 +107,7 @@ structure Input where
 
 def read (loader : Name) (b : ByteArray) (now : Bool := false)
     (rust : Option RustStd.Library := none) (runpath : Option Name := none)
-    (libs runtime : List ByteArray := []) : Except String Input := do
+    (libs runtime : List ByteArray := []) (output : OutputOptions := {}) : Except String Input := do
   checkPath runpath
   need (loader.head? == some 47 && !loader.contains 0 && loader.length < 4096) "invalid interpreter"
   let f ← readInfoAs 8 1 b
@@ -170,7 +170,7 @@ def read (loader : Name) (b : ByteArray) (now : Bool := false)
             "expected RTTI displacement"
           internal := r :: internal
           continue
-        if rust.isSome && g.piece.label == ".data" then
+        if rust.isSome && g.piece.label == ".data.rel.ro" then
           let some d := resolve k | throw "missing local Rust pointer target"
           locals := (← localPointer groups x r d) :: locals
           continue
@@ -200,7 +200,7 @@ def read (loader : Name) (b : ByteArray) (now : Bool := false)
     {soname := ascii "<main>", pieces := groups.map Group.piece ++ fixups.got,
      exports := [⟨exported,none,false⟩], imports, calls, pointers, startup := some (loader,0),
      libraries := sources, needed := external.eraseDups ++ providers.map (·.dir.soname),
-     now, runpath}
+     now, runpath, output}
   let placement := fun m => groups.flatMap (Group.bases m)
   let j ← match exceptions with
     | some x => Exceptions.attach fixups.layout x j placement

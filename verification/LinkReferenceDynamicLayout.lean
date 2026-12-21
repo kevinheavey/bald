@@ -68,20 +68,41 @@ def tlsProgram (xs : Map) (tbssSize : Nat) : List Program :=
 
 def tlsBase (m : Map) := ((m.find? (·.chunk.flags == 0x403)).map Spot.pos).getD 0
 
-def layout (chunks : List Chunk) (tbssSize bssSize : Nat := 0) : Layout :=
+structure OutputOptions where
+  relro : Bool := false
+
+def Chunk.protect (c : Chunk) (now : Bool) :=
+  c.flags == 0x403 || [".dynamic",".got",".data.rel.ro",".preinit_array",".init_array",
+    ".fini_array"].contains c.label || (now && c.label == ".got.plt")
+
+/-- Put the reserved words of a lazy GOT just before a page boundary.
+The first deferred slot starts on the first page that remains writable.
+When all slots bind at startup the entire GOT precedes the boundary. -/
+private def writable (start : Nat) (cs : List Chunk) (relro now : Bool) : Map × Nat :=
+  if !relro then (place start cs,0) else
+  let (before,after) := cs.partition (·.protect now)
+  let (got,data) := after.partition (·.label == ".got.plt")
+  let fixed := place start before
+  let reserved := if got.isEmpty then 0 else 24
+  let stop := up (finish start fixed + reserved)
+  (fixed ++ place (stop-reserved) (got ++ data),stop-start)
+
+def layout (chunks : List Chunk) (tbssSize bssSize : Nat := 0)
+    (relro now : Bool := false) : Layout :=
   let code := chunks.filter (·.flags == 6)
   let tls := chunks.filter (·.flags == 0x403)
   let pie := chunks.any (·.label == ".interp")
   let phnum := (if code.isEmpty then 4 else 5) + (if tls.isEmpty then 0 else 1) +
-    (if pie then 2 else 0) + (if chunks.any (·.label == ".eh_frame_hdr") then 1 else 0)
+    (if pie then 2 else 0) + (if chunks.any (·.label == ".eh_frame_hdr") then 1 else 0) +
+    (if relro then 1 else 0)
   let head := 64 + 56*phnum
   let ro := place head (chunks.filter (·.flags == 2))
   let rxStart := up (finish head ro)
   let rx := place rxStart code
   let rwStart := up (finish rxStart rx)
-  let rw := place rwStart (tls.filter (·.kind == 1) ++ tls.filter (·.kind == 8) ++
-    chunks.filter (fun c => c.flags == 3 && c.kind != 8))
-  let endLoad := finish rwStart rw
+  let (rw,protectedSize) := writable rwStart (tls.filter (·.kind == 1) ++ tls.filter (·.kind == 8) ++
+    chunks.filter (fun c => c.flags == 3 && c.kind != 8)) relro now
+  let endLoad := max (finish rwStart rw) (rwStart+protectedSize)
   -- Ordinary NOBITS occupies the end of the writable mapping. Keep
   -- alignment padding and all its bytes outside the file-backed range.
   let zero := place endLoad (chunks.filter (fun c => c.flags == 3 && c.kind == 8))
@@ -98,7 +119,8 @@ def layout (chunks : List Chunk) (tbssSize bssSize : Nat := 0) : Layout :=
     segment 2 6 s.pos s.chunk.size 8
   let eh := (ro.find? (·.chunk.label == ".eh_frame_hdr")).toList.map fun s =>
     segment 0x6474e550 4 s.pos s.chunk.size 4
-  ⟨alloc ++ [str],startup ++ loads ++ dyn ++ tlsProgram rw tbssSize ++ eh ++
+  let protection := if relro then [segment 0x6474e552 4 rwStart protectedSize 1] else []
+  ⟨alloc ++ [str],startup ++ loads ++ dyn ++ tlsProgram rw tbssSize ++ eh ++ protection ++
     [segment 0x6474e551 6 0 0 16],alignTo str.stop 8,tbssSize,bssSize,0⟩
 
 def Layout.size (l : Layout) := l.shoff + 64*(l.spots.length+1)

@@ -31,6 +31,7 @@ structure Job where
   needed : List Name := []
   ranges : List LinkObjects.Unwind.Span := []
   now : Bool := false
+  output : OutputOptions := {}
   binding : LocalBinding := .ordinary
   runpath : Option Name := none
   fixups : Fixups := ⟨[],[],[]⟩
@@ -46,6 +47,10 @@ def Job.versions (j : Job) : Versions :=
   let globals := j.exports.indexed.filterMap fun (i,e) =>
     if e.hiddenGlobal then some (j.imports.length+1+i) else none
   ⟨j.imports,j.exports.map Export.version,j.nodes,globals⟩
+
+def dataLabel (name : Name) : String :=
+  if name == ascii ".data.rel.ro" || (ascii ".data.rel.ro.").isPrefixOf name then ".data.rel.ro"
+  else ".data"
 
 def sectionLabel (s : Section) := if s.flags == 6 then ".text" else ".data"
 
