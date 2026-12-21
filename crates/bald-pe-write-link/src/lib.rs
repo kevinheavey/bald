@@ -387,7 +387,7 @@ where
             image.define(objects, &prepared, symbols)?;
         }
         let thunks =
-            (arm64ec.as_ref().filter(|_| opts.guard_cf)).map(|image| image.guard_rvas(&prepared)).unwrap_or_default();
+            (arm64ec.as_ref().filter(|_| opts.guard_cf)).map(|image| image.guard_thunks(&prepared)).unwrap_or_default();
         security.resolve(par, objects, &prepared, symbols, &import_addresses, &thunks)
     })?;
     let mut warnings = std::mem::take(&mut prepared.warnings);

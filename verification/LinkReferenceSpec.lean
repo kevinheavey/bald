@@ -80,23 +80,22 @@ instance (h k : Program) : Decidable (SharedPage h k) := by unfold SharedPage; i
 def NextLoad (h k : Program) : Prop :=
   h.segment.kind = 1 → k.segment.kind = 1 →
     (up (h.segment.vaddr + h.segment.memsz) ≤ k.segment.vaddr ∨ SharedPage h k) ∧
-      (h.segment.offset + h.segment.filesz ≤ k.segment.offset ∨
-        k.segment.offset + k.segment.filesz ≤ h.segment.offset)
+      SeparateFiles h.segment k.segment
 
 instance (h k : Program) : Decidable (NextLoad h k) := by
   unfold NextLoad
   infer_instance
 
 /-- GNU-style SIZEOF_HEADERS can put the read-only ELF headers and
-the start of text on one page. Both mmaps must translate that page
-to the same file page. Neither a writable load nor a zero-fill tail
-may occupy the prefix. -/
+the start of aligned text on one page. Both mmaps must translate
+that page to the same file page. The prefix must contain exactly
+the complete headers. Alignment padding can precede the first instruction. -/
 def HeaderPage (b : ByteArray) (h k : Program) : Prop :=
   h.segment.kind = 1 ∧ k.segment.kind = 1 ∧ h.flags = 4 ∧ k.flags = 5 ∧
   number b 32 8 = 64 ∧ h.segment.offset = 0 ∧
   h.segment.filesz = Packing.ScriptLayout.tableSize b ∧
-  h.segment.filesz < page ∧ h.segment.memsz = h.segment.filesz ∧
-  k.segment.offset = h.segment.filesz ∧ k.segment.vaddr = h.segment.vaddr + k.segment.offset ∧
+  k.segment.offset < page ∧ h.segment.memsz = h.segment.filesz ∧
+  h.segment.filesz ≤ k.segment.offset ∧ k.segment.vaddr = h.segment.vaddr + k.segment.offset ∧
   0 < k.segment.filesz
 
 def Follows (b : ByteArray) (h k : Program) := NextLoad h k ∨ HeaderPage b h k
@@ -108,12 +107,11 @@ instance (b : ByteArray) (h k : Program) : Decidable (Follows b h k) := by
 theorem Follows.disjoint {b : ByteArray} {h k : Program} (ok : Follows b h k)
     (left : h.segment.kind = 1) (right : k.segment.kind = 1) :
     h.segment.vaddr + h.segment.memsz ≤ k.segment.vaddr ∧
-      (h.segment.offset + h.segment.filesz ≤ k.segment.offset ∨
-        k.segment.offset + k.segment.filesz ≤ h.segment.offset) := by
+      SeparateFiles h.segment k.segment := by
   rcases ok with before | ⟨_,_,_,_,_,zero,_,_,size,offset,addr,_⟩
   · obtain ⟨sep,disk⟩ := before left right
     exact ⟨sep.elim (Nat.le_trans (up_spec _).1) (·.2.1),disk⟩
-  exact ⟨by omega,.inl (by omega)⟩
+  exact ⟨by omega,.inl (.inl (by omega))⟩
 
 def Header (j : Job) (l : Layout) (b : ByteArray) (machine : Nat := 62) : Prop :=
   number b 0 8 % 2^56 = 0x00010102464c457f ∧
@@ -165,14 +163,27 @@ private theorem fits (j : Job) : fileEnd j ≤ (directory j).size := by
   simp only [Directory.size,directory,OutputTables.shoff,OutputTables.shstr,OutputTables.str,outputTables]
   omega
 
-private theorem note_programs (data : List Nat) (off size : Nat) :
-    (propertyPrograms data off).Pairwise NextLoad ∧
-    ∀ h ∈ propertyPrograms data off, h.segment.kind ≠ 1 ∧ Static size h := by
-  unfold propertyPrograms
-  split <;> simp [NextLoad,Static]
+private theorem note_programs (j : Job) (size : Nat) :
+    let aux := propertyPrograms j.propertyBytes (noteStart j) ++ sectionNotes j
+    aux.Pairwise NextLoad ∧ ∀ h ∈ aux, h.segment.kind ≠ 1 ∧ Static size h := by
+  intro aux
+  have valid : ∀ h ∈ aux, h.segment.kind ≠ 1 ∧ Static size h := by
+    intro h mem
+    rcases List.mem_append.mp mem with prop | ordinary
+    · unfold propertyPrograms at prop
+      split at prop
+      · contradiction
+      simp only [List.mem_cons,List.not_mem_nil,or_false] at prop
+      rcases prop with rfl | rfl <;> simp [Static]
+    · unfold sectionNotes at ordinary
+      split at ordinary
+      · contradiction
+      obtain ⟨s,_,rfl⟩ := List.mem_map.mp ordinary
+      simp [noteProgram,Static]
+  exact ⟨List.pairwise_of_forall_mem_list fun a ha _ _ load => ((valid a ha).1 load).elim,valid⟩
 
 private theorem order (j : Job) : (programs j).Pairwise NextLoad := by
-  have props := note_programs j.propertyBytes (noteStart j) 0
+  have props := note_programs j 0
   rw [programs,List.pairwise_append]
   refine ⟨?_,props.1,fun _ _ h m _ load => (props.2 h m).1 load |>.elim⟩
   rw [List.pairwise_append,List.singleton_append,List.pairwise_cons,List.pairwise_map]
@@ -182,7 +193,7 @@ private theorem order (j : Job) : (programs j).Pairwise NextLoad := by
     obtain ⟨h,disk,_,_⟩ := Packing.bounds mem
     have a : beginAt j % page = 0 := (up_spec _).2.2
     intro _ _
-    refine ⟨.inl ?_, .inl (by simpa using! disk)⟩
+    refine ⟨.inl ?_, .inl (.inl (by simpa using! disk))⟩
     change up (headerBase j + beginAt j) ≤ s.addr
     have base := headerBase_aligned j
     unfold up
@@ -191,7 +202,7 @@ private theorem order (j : Job) : (programs j).Pairwise NextLoad := by
   · refine List.Pairwise.imp ?_ (Packing.separate ..)
     intro a b bounds _ _
     obtain ⟨h,disk,sep⟩ := bounds
-    refine ⟨?_,.inl disk⟩
+    refine ⟨?_,.inl (.inl disk)⟩
     have endA := Nat.add_sub_of_le (Nat.le_trans a.extents.2.1 a.extents.2.2)
     simp only [Packing.Region.program,Packing.Region.load,SharedPage,endA]
     rcases sep with far | share
@@ -235,7 +246,7 @@ theorem implements {machine flags : Nat} (ok : Executable j b machine flags) (sc
     have firstPage : 0 % page = headerBase j % page := (headerBase_aligned j).symm
     rw [programs,List.mem_append] at mem
     rcases mem with mem | note
-    case inr => exact ((note_programs _ _ _).2 d note).2
+    case inr => exact ((note_programs _ _).2 d note).2
     rw [List.mem_append,List.singleton_append,List.mem_cons,List.mem_singleton] at mem
     rcases mem with (rfl | m) | rfl
     · refine ⟨by simp,by simp,by simp,fun _ =>

@@ -168,7 +168,7 @@ def render (machine id : Nat) (obj : Object) (stop : Nat)
   -- compacted output has ordinary references to that code. Retain it
   -- during relayout so scripts can place it as a read-only input.
   let block : Block := ⟨obj,id,header ++ body ++ [word id stop 0],true,false,[],none⟩
-  ⟨block,stop+4,2,false,LinkReserved.ascii ".eh_frame",8,[],0⟩
+  ⟨block,stop+4,2,false,LinkReserved.ascii ".eh_frame",8,[],0,[],false⟩
 
 def part (machine id : Nat) (obj : Object) (records : List Record) : Part :=
   render machine id obj (endOffset records) (entries records)

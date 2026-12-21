@@ -56,8 +56,8 @@ fn implicit_table_with_real_maps() {
             for count in 0..=2 {
                 let objects = inputs(legacy);
                 let refs = references(imported, count);
-                let layout =
-                    super::Tables::layout(&objects, refs, &[vec![], vec![]], None, Some((false, table(0)))).unwrap();
+                let indirect = Some((false, table(0)));
+                let layout = super::Tables::layout(&objects, refs, &[vec![], vec![]], None, indirect, false).unwrap();
                 assert_eq!(layout.values.len(), refs.len());
                 let pinned = legacy && !imported;
                 let implicit = if pinned { 0 } else { count + usize::from(imported) };

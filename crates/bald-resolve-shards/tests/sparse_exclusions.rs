@@ -333,3 +333,51 @@ fn unkeyed_shards_follow_file_then_symbol_order() {
         }
     });
 }
+
+#[test]
+fn winners_use_selected_files_and_absolute_symbol_numbers() {
+    // A caller followed by four candidates in physical archive order.
+    // The resolver receives the live files in their extraction order.
+    let storage = LinkStorage::new();
+    let inputs = [
+        ("caller.o", ".data\n.quad packet, packet@SIZE, token, token@SIZE\n"),
+        ("dormant.o", ".data\n.globl packet\npacket: .byte 0\n.size packet, 71\n"),
+        (
+            "body.o",
+            ".data\n.local pad_a, pad_b\npad_a: .byte 0\npad_b: .byte 0\n.globl other, packet\nother: .byte 1\npacket: .zero 37\n.size packet, .-packet\n",
+        ),
+        ("weak.o", ".data\n.weak packet\npacket: .byte 9\n.size packet, 1\n"),
+        ("absolute.o", ".file \"constants.s\"\n.globl token\n.set token, 0\n.size token, 23\n"),
+    ];
+    let bytes: Vec<_> = inputs.iter().map(|(_, source)| object(source)).collect();
+    let all: Vec<FileRef<'_>> = inputs
+        .iter()
+        .zip(&bytes)
+        .map(|((name, _), data)| &*bald_test_support_par::par(|par| parse_object(par, &storage, name, data)).unwrap())
+        .collect();
+    for (order, body, absolute) in [([0, 3, 4, 2], 3, 2), ([0, 4, 2, 3], 2, 1)] {
+        let files = order.map(|i| all[i]);
+        for lld_duplicates in [false, true] {
+            let policy = ResolvePolicy { lld_duplicates, ..POLICY };
+            let mid = resolve_keyed(&storage, &files, &[None, None, None, None], policy);
+            assert!(mid.errors.is_empty() && mid.shard_out.iter().all(|s| s.errors.is_empty()));
+            assert_eq!(mid.file_globals[0].len(), 2);
+            for (name, owner, size) in [(b"packet".as_slice(), body, 37), (b"token".as_slice(), absolute, 23)] {
+                let Definition::Section(id) = mid.lookup_def(name).unwrap() else {
+                    panic!("missing definition for {name:?}");
+                };
+                assert_eq!(id.file.index(), owner);
+                let file = files[owner];
+                let sym = &file.symbols[id.sym.index()];
+                assert_eq!(file.sym_name(sym), name);
+                let observed_size = sym.st_size;
+                assert_eq!(observed_size, size);
+                assert!(id.sym.index() >= file.first_global && file.first_global >= 2);
+                let slot = id.sym.index() - file.first_global;
+                let global = mid.file_globals[owner][slot];
+                assert!(mid.file_globals[0].contains(&global));
+                assert_eq!(mid.globals[global.index()].name(), name);
+            }
+        }
+    }
+}

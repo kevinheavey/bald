@@ -174,15 +174,22 @@ def segment (lld : Bool) (page word : Nat) (d : Decl) (os : List Output) : Heade
 def tableHeader (base count : Nat) (d : Decl) : Header :=
   ⟨d.kind,d.flags,64,base+64,base+64,56*count,56*count,8⟩
 
-def headers (lld : Bool) (initial : List String) (ds : List Decl) (os : List Output) : List Header :=
-  let bundle := ds.indexed.map (fun (i,d) => (d,members lld ds i d initial os))
-  let hs := bundle.map (fun e => segment lld 4096 8 e.1 e.2)
+def bundles (lld : Bool) (initial : List String) (ds : List Decl) (os : List Output) :=
+  ds.indexed.map (fun (i,d) => (d,members lld ds i d initial os))
+
+/-- Resolve PT_PHDR after the writer has placed every LOAD, including
+a load reserved exclusively for the file and program headers. -/
+def withTable (count : Nat) (bundle : List (Decl × List Output)) (hs : List Header) :=
   let base := (hs.find? (fun h => h.kind == 1 && h.f == 0)).map (·.v)
   bundle.zipWith (fun e h => if e.1.kind == 6 && e.1.table && e.2.isEmpty then
-    tableHeader (base.getD 0) ds.length e.1 else h) hs
+    tableHeader (base.getD 0) count e.1 else h) hs
+
+def headers (lld : Bool) (initial : List String) (ds : List Decl) (os : List Output) : List Header :=
+  let bundle := bundles lld initial ds os
+  withTable ds.length bundle (bundle.map fun e => segment lld 4096 8 e.1 e.2)
 
 theorem count_headers (lld : Bool) (initial : List String) (ds : List Decl) (os : List Output) :
-    (headers lld initial ds os).length = ds.length := by simp [headers]
+    (headers lld initial ds os).length = ds.length := by simp [headers,withTable,bundles]
 
 theorem tableRoom (lld : Bool) (initial : List String) (ds : List Decl)
     (os : List Output) (i : Nat) (h : i < ds.length) :

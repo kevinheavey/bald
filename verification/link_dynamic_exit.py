@@ -68,6 +68,7 @@ before: ret
         link(ref, tag, args)
         compare(ref, tag, args, first, n=1 if tag == "unused" else 42,
                 failure="expected an executed imported call" if tag == "unused"
+                else "unknown address operand" if tag == "volatile"
                 else "unsupported or incomplete execution")
 
 

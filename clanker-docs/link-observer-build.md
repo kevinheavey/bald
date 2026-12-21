@@ -143,6 +143,42 @@ publication intact. These are implications of successful replay of
 the observations. Capture fidelity, the choice of operations by Rust
 and the native commit itself still require separate justification.
 
+## Runtime recovery
+
+[The runtime guard](../verification/LinkGuardRuntime.lean) uses the same
+producer and checks as the replay up to the final snapshot comparison.
+It takes an invocation and an optional proposal. A proposal contains the
+input report, observed calls and units, a plan, dependencies, cache and
+replacement state. A full link may supply an executable. On a fast route
+the only source of previous bytes is the last successful publication.
+The guard builds the candidate and validates it before deciding what
+to install. It does not need a reported post-link file.
+
+[For every edit](../verification/LinkGuardRuntimeHistory.lean), starting
+with arbitrary bytes and metadata, the result satisfies
+[one of three cases](../verification/LinkGuardRuntimeAgreement.lean).
+
+* A native result has the full publication evidence above, including
+  both unwind indexes and any retained jump. Only the checked cache
+  and replacement state accompany the executable.
+* Missing or inconsistent evidence triggers sparse runtime linking on
+  the original command and predecessor. A success has the exact fresh
+  bytes, a proof of the stores that produced them, and no native metadata.
+* A refusal has the fresh diagnostic. It changes neither the executable
+  nor the cache files. Refusals may separate any two successful edits.
+
+[The test](../verification/link_runtime_guard.py) withholds the post-link
+snapshot on every fast proposal and compares the result and both cache
+files after the guard returns. It then appends a valid one-byte store
+to a replacement queue. Only the first unwind search key changes. It
+also truncates a captured object, removes the end of the call log,
+damages both kinds of cache state and omits dependencies. Two real
+proposals subsequently encounter a superseded predecessor or metadata.
+Each of the eight recoveries must match an independent Lean file. Two
+must clear the metadata without an executable byte store. The state
+transition models atomic publication. The executable test writes each
+result into a separate directory.
+
 ## Choosing what to copy
 
 The ordinary cache can compare a section with the preceding output.
@@ -264,6 +300,10 @@ each side in 26 publications and checks a duplicate-definition refusal.
 The main history still uses the per-operand and unwind checks for
 forwarding jumps and folded frames.
 
+The same command snapshots also exercise [verified fallback](link-history.md#recovering-from-an-untrusted-native-plan).
+This replay withholds fast-path outputs and supplies incorrect proposals
+to test recovery and reuse of the last successful file.
+
 ## Validated field writes
 
 The same Aeneas job translates
@@ -349,15 +389,21 @@ Use the toolchain and executable temporary filesystem described in
 With compiled Lean modules on `LEAN_PATH` and the default [history manifest](link-history.md#reproduction), run
 
 ```sh
+export BALD_LEAN_BIN="$LEAN_PATH"
+(cd verification && python3 ../scripts/compile-lean.py --deps \
+    LinkGuardRuntimeProofs LinkHistoryNativeProofs LinkAdoption LinkAllocation LinkFold \
+    LinkDiscovery LinkByteScan RelrObjects --exe LinkClosureReplay --exe LinkGuardReplay \
+    --exe LinkGuardRuntimeReplay --exe LinkReplay --exe LinkObservedReplay \
+    --exe LinkReferenceMain --exe LinkHistoryArchReplay)
 TMPDIR=/dev/shm python3 verification/link_observed.py --linker target/debug/bald-elf --baseline "$work/links"
 ```
 
 The image suite also runs the parallel history. To include it here,
-build the two native Lean executables and add `--parallel` to the command
+build the additional replay and add `--parallel` to the command
 above.
 
 ```sh
-(cd verification && python3 ../scripts/compile-lean.py --deps LinkPatchProofs --exe LinkParallelReplay --exe LinkReferenceMain)
+(cd verification && python3 ../scripts/compile-lean.py --deps LinkPatchProofs --exe LinkParallelReplay)
 ```
 
 These observations concern this test build. The inserted I/O, extra

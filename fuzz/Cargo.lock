@@ -3107,8 +3107,11 @@ name = "bald-layout-records"
 version = "8.0.0"
 dependencies = [
  "bald-address-domains",
+ "bald-elf-abi",
  "bald-elf-types",
  "bald-layout-merge-types",
+ "bytemuck",
+ "memmap2",
 ]
 
 [[package]]
@@ -5955,9 +5958,11 @@ dependencies = [
  "anyhow",
  "bald-input-archive",
  "bald-wasm-definitions",
+ "bald-wasm-got-module",
  "bald-wasm-object",
  "bald-wasm-options",
  "bald-wasm-resolution",
+ "bald-wasm-value-types",
  "bald-wasm-wrap",
  "hashbrown 0.15.5",
 ]

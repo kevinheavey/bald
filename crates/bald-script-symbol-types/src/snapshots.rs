@@ -9,13 +9,15 @@ pub struct SectionSnapshot {
     pub address: u64,
     pub load_address: u64,
     pub size: u64,
+    /// This or an earlier pass gave the section bytes.
+    pub allocated: bool,
 }
 impl SectionSnapshot {
     pub const fn new(address: u64, load_address: u64, size: u64) -> Self {
-        Self { address, load_address, size }
+        Self { address, load_address, size, allocated: size != 0 }
     }
 }
-const _: [(); 24] = [(); std::mem::size_of::<SectionSnapshot>()];
+const _: [(); 32] = [(); std::mem::size_of::<SectionSnapshot>()];
 
 /// The always-made sections of `arch` (GNU ld 2.42's x86 backends).
 #[expect(clippy::wildcard_enum_match_arm)]

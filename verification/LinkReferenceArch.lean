@@ -83,7 +83,7 @@ def readObject (arch : Backend) (rs : Packing.ScriptLayout.Rules) (idx : Nat) (b
         !rs.any (fun r => decide (r.offset ≤ i ∧ i < r.offset + r.width))).map (literal b sec id)
     let block : Block := ⟨md.object,id,literals,retainedFlag sec,false,markers ++ (rs.flatMap Fixup.terms).filterMap Term.operand,none⟩
     let labels := f.symbols.toList.filter fun sym => sym.sect == sec.index && !sym.name.isEmpty
-    parts := Part.mk block sec.size sec.flags (sec.kind == 8) name (number b (header+48) 8) labels sec.stride :: parts
+    parts := Part.mk block sec.size sec.flags (sec.kind == 8) name (number b (header+48) 8) labels sec.stride [] false :: parts
     fixups := (rs.map fun r => {r with flags := arch.siteFlags labels r.offset r.flags}) :: fixups
   return (⟨md.object,parts.reverse,constants idx f⟩,fixups.reverse.flatten,frames.reverse.flatten)
 

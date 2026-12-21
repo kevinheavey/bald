@@ -335,16 +335,24 @@ with the least reach remaining. A guarded B takes eight bytes. A guarded
 literal veneer takes 24. Both leave an aligned boundary for the next body.
 
 Moving the entire contribution by a multiple of its alignment preserves
-internal distances, including those encoded without relocations. If
-neither end is reachable the link fails safely. The linker never splits
-a contribution between instructions.
+internal distances, including those encoded without relocations. If a
+test reaches neither end, the [dispatcher](../verification/LinkReferenceAArch64Dispatch.lean)
+uses a B from the original site to a copy of the test in the leading
+reservation. A taken test reaches a private guarded island. The B after
+the test returns to the next original instruction. Neither B writes LR,
+changes flags or needs a scratch register. The original contribution
+stays contiguous. Both B instructions must fit their signed 26-bit
+word displacements.
 
 The [proofs](../verification/LinkReferenceAArch64PrefixProofs.lean)
 cover the retry candidates, preservation of all relocation rows during
 sorting, body extents, original offsets and bytes, and the entry guard
 in the ELF. The [long input tests](../verification/link_arch_leading.py)
 exercise fallthrough from a preceding contribution, sharing, the last
-reachable slot, failure when neither end fits, and both audit modes.
+reachable slot, and both outcomes of tests beyond the reach of either
+end. The [dispatch proofs](../verification/LinkReferenceAArch64DispatchProofs.lean)
+show that the original condition, registers and target survive the move
+and read both additional branch destinations from the ELF.
 
 The [proofs](../verification/LinkReferenceAArch64Conditional.lean) read
 the preserved fields, taken path and guard displacement from the ELF
@@ -389,6 +397,17 @@ PCREL_HI20 site. Each user takes its low bits from the displacement
 of that AUIPC, even when intervening calls have changed size. A RELAX
 hint must immediately follow a supported relocation at the same offset
 with zero symbol and addend. Calls without a hint keep AUIPC/JALR.
+
+For a missing weak function, a call or direct branch uses the place
+plus the addend, as in LLD. A pointer to that function still uses
+zero plus the addend. The [proofs](../verification/LinkReferenceRiscVOutput.lean)
+separate these two results and show that a definition restores the
+usual symbol address. The audit also checks GNU ld’s absolute jump
+and its AUIPC followed by JALR through x0, including the original
+registers and signed low addend. A program must guard the call if it
+expects to continue when the function is absent. The
+[tests](../verification/link_arch_weak.py) run such a guard compiled
+from C, with and without a definition and with both relaxation modes.
 
 [GOT load relaxation](../verification/LinkReferenceRiscVGot.lean)
 recognizes an adjacent AUIPC/LD pair with both RELAX hints, one

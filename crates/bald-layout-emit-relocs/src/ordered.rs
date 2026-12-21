@@ -1,5 +1,6 @@
 use anyhow::{Context, Result};
 use bald_elf_abi::Rela;
+use bald_layout_records::relocations::Relocations;
 use bald_layout_types::{OutputRelocationPlan, OutputRelocationSection};
 use bald_par::{Par, ParIteratorExt};
 use rayon::prelude::*;
@@ -64,9 +65,13 @@ pub fn tables(
     par.chunks_mut(&mut counts, width).enumerate().try_for_each(|(i, row)| count(i, row))?;
     let mut tables = Vec::with_capacity(width);
     for slot in 0..width {
-        let total = counts.iter().skip(slot).step_by(width).copied().try_fold(0, usize::checked_add);
-        let total = total.context("too many retained relocation records")?;
-        tables.push(zeroed_table(par, total).context("cannot allocate retained relocation table")?);
+        let (total, largest) = counts
+            .iter()
+            .skip(slot)
+            .step_by(width)
+            .try_fold((0usize, 0usize), |(sum, largest), &n| Some((sum.checked_add(n)?, largest.max(n))))
+            .context("too many retained relocation records")?;
+        tables.push(zeroed_table(par, total, largest).context("cannot allocate retained relocation table")?);
     }
     let mut rows: Vec<_> = (0..counts.len()).map(|_| Records(&mut [])).collect();
     for (i, table) in tables.iter_mut().enumerate() {
@@ -89,27 +94,29 @@ pub fn tables(
         .collect())
 }
 
-/// Keep the final table initialized before splitting it between writers.
-/// The Linux binary's 64-bit mimalloc can clear a whole 12 MiB table on
-/// the caller. Above its 16 MiB large-object limit, fresh mappings can
-/// supply zero pages. Small tables do not justify a separate parallel pass.
-fn zeroed_table(par: &Par, total: usize) -> Option<Vec<Rela>> {
+/// Small tables do not justify another pass or a mapping. At 16 MiB
+/// the Linux binary's allocator can supply fresh zero pages directly.
+fn zeroed_table(par: &Par, total: usize, largest: usize) -> Option<Relocations> {
     use bytemuck::Zeroable;
 
-    const PARALLEL_BYTES: Range<usize> = (256 << 10)..(16 << 20);
     let bytes = std::alloc::Layout::array::<Rela>(total).ok()?.size();
-    if !cfg!(all(target_os = "linux", target_env = "gnu", target_pointer_width = "64"))
-        || !PARALLEL_BYTES.contains(&bytes)
-        || rayon::current_num_threads() == 1
+    if cfg!(all(target_os = "linux", target_env = "gnu", target_pointer_width = "64"))
+        && (256 << 10..16 << 20).contains(&bytes)
     {
-        return bytemuck::allocation::try_zeroed_vec(total).ok();
+        // When one file owns most of the table, one worker may take
+        // most of the page faults. Spread them out before it starts.
+        if largest > total / 2 && rayon::current_num_threads() > 1 {
+            let mut table = Vec::new();
+            table.try_reserve_exact(total).ok()?;
+            par.into_iter(0..total).with_min_len(4096).map(|_| Rela::zeroed()).collect_into_vec(&mut table);
+            return Some(table.into());
+        }
+        // Otherwise let each writer first touch its own pages.
+        if let Some(table) = Relocations::try_mapped(total) {
+            return Some(table);
+        }
     }
-
-    // Reserve fallibly first. The indexed iterator fills this same allocation.
-    let mut table = Vec::new();
-    table.try_reserve_exact(total).ok()?;
-    par.into_iter(0..total).with_min_len(4096).map(|_| Rela::zeroed()).collect_into_vec(&mut table);
-    Some(table)
+    bytemuck::allocation::try_zeroed_vec(total).ok().map(Relocations::from)
 }
 
 #[cfg(test)]
@@ -185,6 +192,22 @@ mod tests {
             // The record count fits usize, but the byte length does not.
             assert_eq!(check(1), "cannot allocate retained relocation table");
         });
+    }
+
+    #[test]
+    fn intermediate_tables_start_zeroed_even_with_one_dominant_file() {
+        for workers in [1, 4] {
+            let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
+            #[expect(clippy::disallowed_methods, reason = "root of the test pool")]
+            Par::install(&pool, |par| {
+                for (total, largest) in [(0, 0), (16_384, 256), (16_385, 16_384)] {
+                    let entries = super::zeroed_table(par, total, largest).unwrap();
+                    assert_eq!(entries.len(), total);
+                    assert!(entries.iter().all(|r| r.r_offset == 0 && r.r_info == 0 && r.r_addend == 0));
+                }
+                assert!(super::zeroed_table(par, usize::MAX, usize::MAX).is_none());
+            });
+        }
     }
 
     #[test]

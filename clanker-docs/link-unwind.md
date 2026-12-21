@@ -166,8 +166,25 @@ in column 16. The [row interpreter](../verification/LinkReferenceCfaRows.lean)
 tracks changes of location, CFA register and offset, saved, restored and
 copied registers, signed factored offsets, and the remember/restore
 stack. It consumes GNU argument sizes without using them to compute
-the caller PC. Operations requiring a DWARF expression or `set_loc`
-are outside this subset.
+the caller PC. A register-only CFA change after an expression needs
+a fresh definition of the frame base. Relocatable `set_loc` is outside
+this subset.
+
+The [expression decoder](../verification/LinkReferenceDwarf.lean) reads
+the exact length of each `DW_CFA_def_cfa_expression`, `DW_CFA_expression`
+and `DW_CFA_val_expression` block. It checks both branch successors,
+stack heights at joins, and instruction boundaries. The
+[evaluator](../verification/LinkReferenceDwarfEval.lean) supports
+register-relative operands, constants, stack operations, full and
+narrow dereferences, arithmetic, comparisons, shifts, and conditional
+and unconditional branches. The register rules start with the CFA
+on the stack. The address rule reads the resulting location and the
+value rule uses the result directly. A CFA definition starts empty.
+Unavailable inputs, division by zero, invalid shifts, stacks deeper
+than 64 words and runs longer than 64 steps per instruction in the
+block fail closed. The [proofs](../verification/LinkReferenceDwarfProofs.lean)
+relate the result to a finite sequence of instruction fetches and
+transitions and prove agreement on stack effects and successors.
 
 The [row proofs](../verification/LinkReferenceCfaProofs.lean) decode the
 initial instructions of both supported CIEs, select the latest row at
@@ -184,7 +201,12 @@ restores earlier rules and returns. It repeats with signed offsets and
 a longer location advance. The [replay](../verification/LinkCfaReplay.lean)
 uses sectionless images from Lean, GNU ld, Bald and LLD when available.
 It withholds the stack copy of RIP while the register rule is active.
-Changing a saved register, a rule or an advance invalidates the replay.
+Two more variants use all three expression rules and a branch selected
+by reading the saved frame pointer. Changing a saved register, a rule,
+a branch or an advance invalidates the replay. A
+[C++ replay](../verification/link_libc_cfa.py) throws through an assembly
+frame with all three rules and checks TLS destructor effects in both
+ordinary and collected PIEs.
 
 ```sh
 python3 verification/link_reference_cfa.py "$LEAN_PATH/LinkReferenceMain" --bald target/debug/bald-elf
@@ -224,6 +246,36 @@ personality routines or language-specific exception tables. The glibc
 replay separately omits frame pointers and uses backtrace to recover
 the exact return addresses of two nested calls in a PIE.
 
+### Collecting a glibc PIE or runtime library
+
+Use `--gc-sections` with `--glibc` or an unversioned, self-contained
+code or TLS library. `LinkReferenceDynamicGcRuntime` resolves COMDAT
+and regular definitions before marking sections. Process entry, shared
+exports, requested executable exports, retained sections, callback
+arrays and definitions used by reachable DSOs are roots. Section
+references and link-order dependencies extend the graph. As-needed
+selection precedes collection for GNU order. LLD order uses live
+requests when retaining libraries.
+
+Each FDE follows its code section. A live exception record reaches its
+own personality and catch types. When several records share a section,
+`LinkReferenceDynamicGcTables` packs just the live LSDAs and places
+their PC-relative type fields again. An LLVM array of private RTTI
+pointers may drop individual relocations when every cell belongs to
+a verified handler and ordinary code and data cannot reference the array.
+Other data is collected at section granularity. The reader validates
+all input records before collection.
+
+`LinkReferenceDynamicGcRuntimeProofs` relates ordinary FDEs, exceptional
+FDEs and retained sections to graph reachability. It proves that the
+rebuilt records preserve payloads and order, fit the table, and have
+disjoint ranges and aligned typed fields. The usual frame audit checks
+the final search table and exception edges. `link_libc_gc.py` exercises
+live and dead catches in both orders within one section, TLS templates,
+callbacks through direct and indirect dependencies, exports, and
+corrupted outputs. `link_libc_interop.py` also runs both personalities
+through collection in both object orders.
+
 ### Comparing dynamic unwind tables
 
 Use `--compare-unwind FILE` with the inputs for an ordinary PIE or DSO.
@@ -244,7 +296,11 @@ The text must preserve internal offsets. The frame and index positions,
 FDE order, load biases, stub addresses and provider layouts can differ.
 Every input frame must have an interpretable zR program. A GNU-style
 extra PLT frame is accepted only with its exact CFA expression and a
-complete matching PLT0 and stub sequence.
+complete matching PLT0 and stub sequence. The
+[PLT proof](../verification/LinkReferenceDynamicPltCfa.lean) decodes
+the loaded frame and executes the expression. In a lazy stub it
+recovers the caller at RSP+8 before the push completes and RSP+16
+from byte 11 onward, with RIP read from the word below that address.
 
 The [proofs](../verification/LinkReferenceDynamicCompareUnwindProofs.lean)
 account for all hits and give the common rule at each offset of every
@@ -451,12 +507,13 @@ and the unwinder executes the cleanup code.
 
 The [Itanium ABI reader](../verification/LinkReferenceDynamicRtti.lean)
 checks weak class descriptors and their mangled name groups for simple
-and namespace-qualified class names. A class can have no base, a single
-public base at offset zero, or several public, non-virtual bases.
+and namespace-qualified class names. A class can have no base, one
+public base at offset zero, or a VMI descriptor for public bases
+including virtual bases.
 All copies must agree on the ordered bases and their offsets. The first
 complete copy wins, including when the throwing file has no handlers.
 The reader checks every branch of the hierarchy and rejects cycles
-and repeated ancestors.
+and ambiguous repeated non-virtual bases.
 
 The [physical check](../verification/LinkReferenceDynamicRttiImage.lean)
 requires one definition for each descriptor and name. A class vptr
@@ -476,11 +533,12 @@ group.
 
 ### Multiple inheritance
 
-A `__vmi_class_type_info` descriptor has a zero flags word, a direct
-base count and one pair per base in this profile. Each pair contains a
-descriptor pointer followed by the byte offset shifted left eight bits
-and the public flag. Offsets must start at zero, fit the nonnegative
-signed field and be nondecreasing. The linker checks the descriptor and
+A `__vmi_class_type_info` descriptor has a hierarchy flags word, a direct
+base count and one pair per base. The second word of each pair combines
+a signed displacement with the public and virtual bits. An ordinary
+base uses a nonnegative offset within its enclosing subobject. A
+virtual base uses a negative, pointer-aligned offset from the vtable
+address point to a signed displacement. The linker checks the descriptor and
 name sizes in the physical symbol table, the selected vtable, each base
 pointer and the words that must remain unchanged during relocation.
 
@@ -488,10 +546,31 @@ pointer and the words that must remain unchanged during relocation.
 reads the installed pointers and offset fields at any load bias and
 after any valid relocation order. For a path ending at the type named
 by a handler, the pointers lead to that handler's type descriptor and
-the adjustment equals the sum of the offsets along the path. The
-personality routine chooses the path. Virtual and repeated bases,
-nonpublic edges, template names and user classes whose RTTI comes
-from another DSO remain outside this profile.
+the adjustment equals the sum of the fixed offsets along an ordinary
+path. The personality routine chooses the path. Nonpublic edges,
+ambiguous repeated bases, template names and external user-defined
+RTTI imports remain outside this profile.
+
+The [vtable reader](../verification/LinkReferenceDynamicVtables.lean)
+checks GCC's grouped complete, construction and VTT objects and Clang's
+separate groups. Every VTT pointer must select an address point just
+past an RTTI field. Secondary vptrs use the offset to top to locate the
+enclosing subobject. Construction displacements are checked against
+its position in the complete object, including negative adjustments.
+The [layout proof](../verification/LinkReferenceDynamicVtableProofs.lean)
+shows that every pair of paths to a shared base gives the same byte
+position. Repeated virtual targets require the diamond bit. Clang can
+also mark a repeated ordinary ancestor within that shared base.
+
+The [virtual path proof](../verification/LinkReferenceDynamicVirtualPath.lean)
+uses the relocated descriptor and handler words, the thrown object's
+vptr and the signed contents of each selected slot. It checks the
+result at every step for an ordinary or TLS-backed executable given
+those runtime memory observations. The [native replay](../verification/link_libc_virtual.py)
+mixes GCC and Clang, exercises two virtual levels, secondary bases,
+`dynamic_cast`, virtual dispatch and TLS cleanup, and compares GNU ld
+and Bald. It corrupts input and output pointers, flags, vtable slots,
+construction offsets and VTT targets.
 
 The same path proof covers [executables importing TLS](link-tls.md#exceptions-with-imported-tls).
 [`TlsStartup.handlerPath`](../verification/LinkReferenceDynamicTlsRtti.lean)
@@ -511,6 +590,44 @@ The same cases run with packed relative relocations.
 ```sh
 python3 verification/link_libc_vmi.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf --clang clang
 ```
+
+## Exceptions in shared libraries
+
+The [shared linker](../verification/LinkReferenceDynamicSharedLanguage.lean)
+accepts PIC objects with C++ exception groups. It derives the needed
+libstdc++ and libgcc_s versions from the imports. For Rust code built
+with `-Cprefer-dynamic`, put `--rust-std PATH` after the SONAME. Both
+languages can unwind through the same shared object.
+
+```sh
+echo 'extern "C" int answer() { try { throw 42; } catch (int n) { return n; } }' |
+    g++ -O2 -fPIC -c -x c++ - -o answer.o
+"$ref" -o answer.so -shared -soname answer.so answer.o
+echo 'extern int answer(void); int main(void) {return answer();}' |
+    gcc -O2 -fPIE -c -x c - -o main.o
+"$ref" -o client -rpath '$ORIGIN' -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 --glibc main.o answer.so
+./client || test "$?" = 42
+```
+
+The binary has no interpreter or entry stub. Its `DW.ref` objects stay
+private. Default-visible weak class descriptors use symbolic references
+so that a definition in the caller can win. With `-Bsymbolic`, local
+references use relative relocations. The [proofs](../verification/LinkReferenceDynamicSharedLanguageProofs.lean)
+recover the selected pointer after loader writes and PLT calls. The
+descriptor graph proof assumes local winners. The [mixed loader](../verification/LinkReferenceDynamicTlsScope.lean)
+checks a dependency's system ABI imports against their names, types,
+versions and providers before delegating them to the interpreter.
+
+[The replay](../verification/link_dynamic_exceptions.py) propagates C++
+exceptions in both directions across the library boundary, checks
+destructor counts and catches a second base subobject. A worker retries
+a failed TLS constructor and destroys the object at thread exit in a
+library with both public and private TLS. A Lean-linked PIE also runs
+Rust and C++ personalities in a PIC library on two threads. Supply the
+same `--rust-std PATH` when linking that client so its checks cover
+the DSO's imports. Only the library needs a direct libstd dependency.
+GNU ld and Bald supply independent clients and control libraries. Input changes exercise
+the reopened dependency, version, CIE, LSDA, personality and RTTI checks.
 
 ## Rust panics in a PIE
 
@@ -594,6 +711,62 @@ python3 verification/link_libc_rust_objects.py "$LEAN_PATH/LinkReferenceDynamicM
 
 The executable uses a shared libstd. Static rlib selection, Rust
 language semantics and the panic implementation are outside the proof.
+
+### Indexed Rust libraries
+
+A glibc PIE can take indexed GNU archives, including rustc `.rlib`
+and `--crate-type=staticlib` output, in the regular input list.
+The [archive reader](../verification/LinkReferenceDynamicArchives.lean)
+checks the index against physical members, including the symbol tables
+in rustc's metadata objects. Only extracted ELF members contribute
+sections and frames. GNU mode searches at each archive position and
+rescans until demands close. LLD mode makes earlier members available
+to later requests. A weak undefined name alone cannot extract a member.
+The startup stub provides the initial demand for `main`.
+Extraction precedes COMDAT selection and section collection.
+
+A static library with an independent TLS accessor can link with just
+`--glibc`. To use shared Rust allocation and panic support, put
+`--rust-std LIBSTD` before the inputs. Its checked exports participate
+in selection, so matching runtime members bundled in a staticlib stay
+unselected. Use the same rustc for the archive, caller and standard
+library. This route still requires that shared library at run time.
+
+[The proofs](../verification/LinkReferenceDynamicArchivesProofs.lean)
+connect archive positions to ELF declarations and the exact extraction
+order. A set of satisfied definitions speeds up large staticlib searches.
+The indexed search agrees with the ordinary resolver on every step.
+After extraction the linker shares name buckets and GOT slot orders
+between accesses. It copies packed sections using the array implementation
+of the write queue. Lean checks these replacements against the original
+list operations, including the order of weak definitions.
+`link_libc_rust_archives.py` exercises the bundled and shared cases,
+pthread isolation, C-unwind cleanup, lazy extraction, malformed indices
+and truncated members against GNU ld and Bald.
+
+### Rust panic support from a staticlib
+
+For rustc's bundled runtime, compile the library with `-Cpanic=unwind`
+and link the C caller followed by its archive with
+`--gc-sections -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 --glibc`.
+Omit `--rust-std`. The linker extracts std, alloc, core, compiler builtins
+and the panic runtime on demand. It checks the headers of non-allocated
+debug relocation sections and excludes their contents from the image.
+The executable supplies a private handle even when std references
+`__dso_handle` weakly.
+
+The personality lives in executable memory. `Libc.staticDispatch` follows
+a frame search and the CIE indirection to its relative relocation and
+proves the rebased target for all valid loader schedules. This path
+still uses glibc and the system unwinder in `libgcc_s.so.1`. Their
+imports use explicit symbol versions. The profile covers the checked
+compiler and runtime inputs, with the reachable libc and unwinder APIs
+listed in `LinkReferenceDynamicLibcInput`.
+
+`link_libc_rust_static.py` exercises both normal return and a boxed
+panic through a destructor on two pthreads, and checks the caught payload.
+It checks the function, the dynamic dependencies, the frame index
+and the relative addend in explicit and packed relocation formats.
 
 ### Unwinding between Rust and C++
 

@@ -17,6 +17,7 @@ bald-folded-sections.workspace = true
 bald-layout-script-types.workspace = true
 bald-layout-placement.workspace = true
 anyhow.workspace = true
+bald-layout-records.workspace = true
 bytemuck = { workspace = true, features = ["extern_crate_alloc"] }
 rustc-hash.workspace = true
 bald-elf-types.workspace = true

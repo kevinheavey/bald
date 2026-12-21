@@ -9,17 +9,20 @@ open Relr.Elf Relr.Dynamic
 structure Entry where
   name : Name
   parents : List Base
+  flags : Nat
   address : Nat
   text : Nat
 
 def place (bases : LinkPlan.Layout) (d : Node) : Except String Entry := do
   let some a := bases.find? (·.id == d.id) | throw "unplaced class descriptor"
   let some t := bases.find? (·.id == d.text) | throw "unplaced class name"
-  return ⟨d.name,d.parents,a.address,t.address⟩
+  return ⟨d.name,d.parents,d.flags,a.address,t.address⟩
 
-def Entry.vtable (d : Entry) := table d.parents.length
+def Entry.form (d : Entry) := shape d.parents
 
-def Entry.slot (d : Entry) (i : Nat) := d.address + pointer d.parents.length i
+def Entry.vtable (d : Entry) := table d.form
+
+def Entry.slot (d : Entry) (i : Nat) := d.address + pointer d.form i
 
 def Constant (o : Dso) (p value : Nat) :=
   peek 8 o.mem p = value ∧ ∀ r ∈ o.rs, p+8 ≤ r.site ∨ r.site+8 ≤ p
@@ -37,16 +40,15 @@ def ordinary (o : Dso) : Pointers where
   constant := Constant o
 
 def Entry.Bases (d : Entry) (ds : List Entry) (ps : Pointers) :=
-  (2 ≤ d.parents.length → ps.constant (d.address+16) (d.parents.length*2^32)) ∧
+  (2 ≤ d.form → ps.constant (d.address+16) (d.parents.length*2^32 + d.flags) ∧
+    (d.flags = 0 ∨ d.flags = 2 ∨ d.flags = 3)) ∧
   ∀ e ∈ d.parents.indexed,
     (∃ base ∈ ds, base.name = e.2.name ∧ ps.relative (d.slot e.1) base.address) ∧
-    if d.parents.length == 1 then e.2.offset = 0
-    else ps.constant (d.slot e.1+8) (e.2.offset*256+2) ∧ e.2.offset < 2^55
+    if d.form == 1 then e.2.offset = 0 ∧ e.2.isVirtual = false
+    else ps.constant (d.slot e.1+8) e.2.word ∧ e.2.valid
 
-def Entry.extent (d : Entry) := match d.parents.length with
-  | 0 => 16
-  | 1 => 24
-  | n+2 => 24 + 16*(n+2)
+def Entry.extent (d : Entry) :=
+  if d.form == 0 then 16 else if d.form == 1 then 24 else 24+16*d.parents.length
 
 def Entry.Sized (d : Entry) (o : Mixed.Image) :=
   ∀ p ∈ o.raw.indexed,

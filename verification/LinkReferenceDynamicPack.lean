@@ -1,4 +1,5 @@
 import LinkReferenceDynamicArrays
+import LinkReferenceDynamicPatch
 import LinkReferencePacking
 
 /-! Place multiple x86-64 ET_REL contributions in dynamic output sections.
@@ -13,6 +14,12 @@ structure ObjectFile where
   parts : List LinkObjects.Part
   frames : List Frames.Record
   discarded : List Nat := []
+  -- Only verified, unreferenced LLVM type cells may lose a relocation
+  -- while the containing section remains allocated.
+  omitted : List Nat := []
+
+def ObjectFile.rows (f : ObjectFile) (s : Section) :=
+  (LinkObjects.rowOffsets f.info s).filter fun row => !f.omitted.contains row
 
 def family (p : LinkObjects.Part) :=
   if let some k := LinkArrays.family p.name then Callbacks.label k else
@@ -32,10 +39,10 @@ def payload (idx : Nat) (b : ByteArray) (f : FileInfo) (md : LinkObjects.Metadat
   let a := max 1 (number b (off+48) 8)
   if LinkObjects.isTls s.flags then
     let zero := s.kind == 8
-    need (s.flags == 0x403 && page % a == 0 &&
+    need ((s.flags == 0x403 || s.flags == 0x200403) && page % a == 0 &&
       ((zero && named name ".tbss") || (s.kind == 1 && named name ".tdata")) &&
       (LinkObjects.rowOffsets f s).isEmpty) "unsupported TLS contribution"
-    return ⟨⟨md.object,idx*65536+s.index,[],false,false,[],none⟩,s.size,s.flags,zero,name,a,[],s.stride⟩
+    return ⟨⟨md.object,idx*65536+s.index,[],false,false,[],none⟩,s.size,0x403,zero,name,a,[],s.stride,[],false⟩
   let flags := s.flags &&& 7
   let supported := (flags == 3 && named name ".data") ||
     (flags == 6 && named name ".text") || (flags == 2 && named name ".rodata")
@@ -43,15 +50,19 @@ def payload (idx : Nat) (b : ByteArray) (f : FileInfo) (md : LinkObjects.Metadat
   let array := LinkArrays.valid name s.kind s.flags s.size s.stride a
   need (((s.kind == 1 && supported) || zero || array) && page % a == 0 &&
     LinkObjects.flagsOk .reference b f s) "expected ordinary .text, .rodata, .data, .bss or callback array"
-  return ⟨⟨md.object,idx*65536+s.index,[],false,false,[],none⟩,s.size,flags,zero,name,if array then 8 else a,[],s.stride⟩
+  return ⟨⟨md.object,idx*65536+s.index,[],false,false,[],none⟩,s.size,flags,zero,name,if array then 8 else a,[],s.stride,[],false⟩
 
-def validateTable (f : FileInfo) (s : Section) : Except String Unit := do
+def validateTable (b : ByteArray) (f : FileInfo) (s : Section) : Except String Unit := do
   need (s.kind != 9) "unsupported REL table"
   if s.kind == 4 then
+    let some t := f.sections[s.info]? | throw "missing RELA target"
     need (s.stride == 24 && s.size%24 == 0 && s.link == f.table &&
-      f.sections[s.info]?.any fun t => t.flags &&& 2 != 0 &&
-        ((t.kind != 8 && t.size > 0) || s.size == 0))
-      "expected allocated RELA target"
+      ((t.kind != 8 && t.size > 0) || s.size == 0)) "expected allocated RELA target"
+    if t.flags &&& 2 == 0 then
+      let some strings := f.sections[number b 62 2]? | throw "missing debug section name"
+      let name ← nameAt b strings (number b (number b 40 8+t.index*64) 4)
+      need (t.flags == 0 && t.kind == 1 && s.flags &&& 2 == 0 &&
+        (ascii ".debug_").isPrefixOf name) "expected allocated RELA target"
 
 def read (files : List ByteArray) (idx : Nat) (b : ByteArray) (tls : Bool := false)
     (checkedGroups : Nat := 0) : Except String ObjectFile := do
@@ -61,7 +72,7 @@ def read (files : List ByteArray) (idx : Nat) (b : ByteArray) (tls : Bool := fal
   let mut parts := []
   let mut frames := []
   for s in f.sections do
-    validateTable f s
+    validateTable b f s
     let name ← nameAt b md.strings (number b (number b 40 8+64*s.index) 4)
     if name == ascii ".note.GNU-stack" then
       need (s.flags == 0 && s.size == 0) "unsupported stack request"
@@ -72,7 +83,7 @@ def read (files : List ByteArray) (idx : Nat) (b : ByteArray) (tls : Bool := fal
       frames := (← Frames.read files part) :: frames
     else
       parts := (← payload idx b f md s name) :: parts
-  return ⟨b,f,parts.reverse,frames.reverse.flatten,[]⟩
+  return ⟨b,f,parts.reverse,frames.reverse.flatten,[],[]⟩
 
 structure Group where
   piece : Piece
@@ -93,6 +104,20 @@ def source (files : List ObjectFile) (part : LinkObjects.Part) : Except String (
 def copy (files : List ObjectFile) (x : Packing.Piece) : Except String Relr.Store.Write := do
   return ⟨x.addr,← source files x.part⟩
 
+open Relr.Store Relr.FileHistory in
+def filled (n : Nat) (writes : List Write) := Relr.Store.read (queue (fun _ => 0) writes) 0 n
+
+open Relr.Store Relr.FileHistory in
+def filledArray (n : Nat) (ws : List Write) := patched (List.replicate n 0) ws
+
+@[csimp] theorem filled_eq : filled = filledArray := by
+  funext n ws
+  simp only [filled,filledArray,patched,List.length_replicate]
+  have eq : (fun i => (List.replicate n 0).getD i 0) = fun _ => (0 : Nat) := by
+    funext i
+    by_cases hi : i < n <;> simp [List.getD,hi]
+  rw [eq]
+
 def pack (files : List ObjectFile) (parts : List LinkObjects.Part) (label : String)
     (start : Nat := 0) : Except String Group := do
   let ps := parts.filter (fun p => family p == label)
@@ -102,7 +127,7 @@ def pack (files : List ObjectFile) (parts : List LinkObjects.Part) (label : Stri
   let a := ps.foldl (fun m p => max m p.alignment) 1
   let writes ← slots.mapM (copy files)
   need (slots.all fun x => a % max 1 x.part.alignment == 0) "incompatible section alignment"
-  let data := Relr.Store.read (Relr.Store.queue (fun _ => 0) writes) 0 n
+  let data := filled n writes
   let kind := LinkArrays.code (LinkArrays.family first.name)
   let sec : Section := ⟨first.block.id,kind,first.flags,0,n,0,0,0⟩
   return ⟨⟨label,sec,a,data⟩,slots⟩

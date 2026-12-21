@@ -95,6 +95,16 @@ pub fn plan<'view, 'a>(
             legacy_table_after = Some(usize::MAX);
         }
         for (si, s) in object.symbols.iter().enumerate() {
+            // A reference that became a mismatch stub names its definition
+            // first: in wasm-ld that takes over the reference's slot.
+            if let Some(name) = s.name.strip_prefix("signature_mismatch:").filter(|_| s.kind == 0 && s.local())
+                && let Some(d) = resolution.canonical.get(name).map(|&d| resolve(d))
+                && !objects[d.0].symbols[d.1].local()
+                && seen.insert(d)
+            {
+                refs.push(d);
+                globals_seen += 1;
+            }
             let r = resolve((oi, si));
             let other = &objects[r.0].symbols[r.1];
             if objects[r.0].discarded(other) {
@@ -122,10 +132,6 @@ pub fn plan<'view, 'a>(
                     let ty = &object.table_types[s.index as usize];
                     let selected = &objects[r.0].table_types[other.index as usize];
                     ty.compatible(selected, s.name, &object.type_info, &objects[r.0].type_info)
-                        && (s.name == bald_wasm_types::table_type::INDIRECT
-                            || !s.undefined()
-                            || !other.undefined()
-                            || (ty.minimum == selected.minimum && ty.maximum == selected.maximum))
                 }
                 _ => true,
             };
@@ -222,6 +228,7 @@ pub fn plan<'view, 'a>(
             true,
             bald_wasm_types::table_type::TableType { element: 0x70, wide: table64.0, minimum: 0, maximum: None },
         )),
+        false,
     )?;
     // When a modern input already supplies the table symbol, preserve
     // the implicit calls of any legacy inputs on that same symbol.

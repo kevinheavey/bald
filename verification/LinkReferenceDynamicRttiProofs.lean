@@ -1,6 +1,6 @@
 import LinkReferenceDynamicLibcProofs
 
-/-! Descriptor selection, finite inheritance trees, and the addresses
+/-! Descriptor selection, finite inheritance graphs, and the addresses
 that the loader installs in the class graph and handler type table. -/
 namespace LinkReference.Dynamic
 namespace Rtti
@@ -24,11 +24,12 @@ theorem unique (h : d ∈ retained ds) (h' : e ∈ retained ds) (same : d.name =
   exact Option.some.inj (x.symm.trans y)
 
 /-- Every base contributes a whole subtree, in the original declaration
-order. No ancestor occurs twice, even through different branches. -/
+order. Only the set of reachable names is deduplicated. Two paths
+to a shared ancestor still have both of their derivations. -/
 def Tree (ds : List Node) : Nat → Name → List Name → Prop
   | 0, _, _ => False
   | n+1, name, ns =>
-    ns.Nodup ∧ ∃ (d : Node) (children : List (List Name)), find ds name = some d ∧ ns = name :: children.flatten ∧
+    ns.Nodup ∧ ∃ (d : Node) (children : List (List Name)), find ds name = some d ∧ ns = name :: children.flatten.eraseDups ∧
       children.length = d.parents.length ∧
       ∀ (i : Nat) (a : Base), d.parents[i]? = some a → ∃ rest, children[i]? = some rest ∧ Tree ds n a.name rest
 
@@ -73,7 +74,9 @@ The full tree is bounded by the number of retained types. -/
 theorem accepted (ok : validate ds = .ok keep) :
     keep = retained ds ∧
     (∀ x ∈ ds, ∃ y ∈ keep, y.name = x.name ∧ y.parents = x.parents) ∧
-    (∀ x ∈ keep, ∃ ns, Tree keep keep.length x.name ns) := by
+    (∀ x ∈ ds, ∃ ns, Tree keep keep.length x.name ns ∧
+      (hierarchy keep ns = some x.flags ∨
+        x.flags = 3 ∧ hierarchy keep ns = some 2 ∧ conservative keep ns = true)) := by
   unfold validate at ok
   obtain ⟨_,check,ok⟩ := bind_read ok
   obtain ⟨_,ends,ok⟩ := bind_read ok
@@ -90,8 +93,27 @@ theorem accepted (ok : validate ds = .ok keep) :
       exact ⟨y,List.mem_filter.mpr ⟨List.mem_of_find?_eq_some he,by rw [found,he]; simp⟩,
         found,by simpa [he] using h⟩
   · intro x mem
-    obtain ⟨ns,h⟩ := Option.isSome_iff_exists.mp (List.all_eq_true.mp (checked ends) x mem)
-    exact ⟨ns,finite h⟩
+    have h := List.all_eq_true.mp (checked ends) x mem
+    cases he : ancestry (retained ds) (retained ds).length x.name with
+    | none => simp [verified,he] at h
+    | some ns => exact ⟨ns,finite he,by simpa [verified,compatible,he,and_assoc] using h⟩
+
+/-- The ABI diamond bit exactly records repetition among the virtual
+targets. No direct base may be repeated, even as a virtual target. -/
+theorem diamond {ns flags} (ok : hierarchy ds ns = some flags) :
+    let edges := (ns.filterMap (find ds)).flatMap (·.parents)
+    let (virt,direct) := edges.partition (·.isVirtual)
+    let shared := virt.map Base.name
+    ((direct.map Base.name) ++ shared.eraseDups).Nodup ∧
+    (flags = 2 ↔ ¬shared.Nodup) ∧ (flags = 0 ↔ shared.Nodup) := by
+  unfold hierarchy at ok
+  obtain ⟨_,test,ok⟩ := Option.bind_eq_some_iff.mp ok
+  unfold guard at test
+  split at test
+  · cases ok
+    refine ⟨by assumption,?_⟩
+    split <;> simp_all
+  · contradiction
 
 end Rtti
 
@@ -138,7 +160,8 @@ its base agree on the very same object after arbitrary relocation. -/
 theorem baseHandler (c : Certificate x b) {e : Exceptions.Expected}
     (has : e ∈ x.exceptions) {r : Exceptions.Placed} (member : r ∈ e.records)
     {t : Exceptions.TypeEntry} (typed : t ∈ r.types) (user : Cxx.imported t.name = false)
-    (derived : d ∈ x.classes) {i offset : Nat} (edge : (i,Rtti.Base.mk t.name offset) ∈ d.parents.indexed)
+    (derived : d ∈ x.classes) {i offset : Nat} {virt : Bool}
+    (edge : (i,Rtti.Base.mk t.name offset virt) ∈ d.parents.indexed)
     (bias : Nat) {scope} (ok : applies scope c.obj.mem c.obj.rs)
     {schedule} (pm : List.Perm schedule (c.obj.rs.map Relr.Dynamic.Request.lower)) :
     let m := relocate scope c.obj.mem c.obj.rs bias schedule

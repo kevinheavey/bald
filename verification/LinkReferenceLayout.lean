@@ -12,7 +12,9 @@ namespace LinkReference
 open LinkObjects LinkPlan Packing
 
 @[inline] def batches (j : Job) := runs (design j).groups
-@[inline] def phCount (j : Job) := (batches j).length + j.propertyCount + 2
+@[inline] def noteCount (j : Job) :=
+  if j.options.script.isSome then 0 else ((design j).groups.filter (·.first.note)).length
+@[inline] def phCount (j : Job) := (batches j).length + j.propertyCount + noteCount j + 2
 @[inline] def noteStart (j : Job) := 64 + 56 * phCount j
 @[inline] def headerEnd (j : Job) := noteStart j + j.propertyBytes.length
 @[inline] def beginAt (j : Job) := up (headerEnd j)
@@ -40,11 +42,14 @@ theorem headerBase_aligned (j : Job) : headerBase j % page = 0 := by
 theorem region_count (j : Job) : (regions j).length = (batches j).length := by
   simpa [regions] using congrArg List.length (inventory (headerBase j + beginAt j) (beginAt j) (batches j))
 
-theorem output_mem {j : Job} {s : OutputSection} (m : s ∈ outputs j) :
-    s.region ∈ regions j ∧ s.placed ∈ s.region.sections := by
+theorem region_section {rs : List Region} {s : OutputSection} (m : s ∈ rs.flatMap Region.outputs) :
+    s.region ∈ rs ∧ s.placed ∈ s.region.sections := by
   obtain ⟨r,mem,inside⟩ := List.mem_flatMap.mp m
   obtain ⟨p,h,rfl⟩ := List.mem_map.mp inside
   exact ⟨mem,h⟩
+
+theorem output_mem {j : Job} {s : OutputSection} (m : s ∈ outputs j) :
+    s.region ∈ regions j ∧ s.placed ∈ s.region.sections := region_section m
 
 theorem Packing.allocated_groups (n f : Nat) (gs : List Group) :
     ((allocate n f (runs gs)).flatMap Region.outputs).map (fun s => s.placed.group) = gs := by
@@ -85,25 +90,32 @@ def Slot.fileStop (s : Slot) := s.file + fileSize s.part
 def members (x : Nat × OutputSection) := x.2.placed.pieces.map (Slot.mk x.1 x.2)
 @[inline] def slots (j : Job) := (outputs j).indexed.flatMap members
 
-theorem slot_section {j : Job} {s : Slot} (m : s ∈ slots j) :
-    (outputs j)[s.index]? = some s.output ∧ s.piece ∈ s.output.placed.pieces := by
+theorem member_section {os : List OutputSection} {s : Slot} (m : s ∈ os.indexed.flatMap members) :
+    os[s.index]? = some s.output ∧ s.piece ∈ s.output.placed.pieces := by
   obtain ⟨⟨i,t⟩,atRow,inside⟩ := List.mem_flatMap.mp m
   obtain ⟨p,h,rfl⟩ := List.mem_map.mp inside
   exact ⟨List.mk_mem_indexed_iff_getElem?.mp atRow,h⟩
 
-theorem layout_exact (j : Job) : ((slots j).map Slot.part).Perm j.parts := by
+theorem slot_section {j : Job} {s : Slot} (m : s ∈ slots j) :
+    (outputs j)[s.index]? = some s.output ∧ s.piece ∈ s.output.placed.pieces := member_section m
+
+/-- The automatic and declared allocators share this exact enumeration,
+including repeated names, empty inputs and inter-contribution gaps. -/
+theorem member_parts (os : List OutputSection) :
+    (os.indexed.flatMap members).map Slot.part = (os.map (·.placed.group)).flatMap Group.parts := by
   have eq (x : Nat × OutputSection) :
       (members x).map Slot.part = x.2.placed.group.parts := by
     rw [members,List.map_map]
     exact preserved ..
-  have h := congrArg (List.flatMap Group.parts) (output_groups j)
-  rw [List.flatMap_map] at h
   have pairs := congrArg (List.flatMap (fun s : OutputSection => s.placed.group.parts))
-    (List.indexed_map_snd (outputs j))
+    (List.indexed_map_snd os)
   rw [List.flatMap_map] at pairs
-  rw [slots,List.map_flatMap]
+  rw [List.map_flatMap,List.flatMap_map]
   simp only [eq]
-  rw [pairs,h]
+  exact pairs
+
+theorem layout_exact (j : Job) : ((slots j).map Slot.part).Perm j.parts := by
+  rw [slots,member_parts,output_groups]
   exact (design j).perm
 
 theorem slot_for {j : Job} {p : Part} (m : p ∈ j.parts) :

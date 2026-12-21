@@ -8,8 +8,19 @@ register and signed displacement in the final image, after all edits. -/
 namespace LinkReference.RiscV
 open LinkObjects LinkPlan Arch Relr.Elf
 
+theorem weak_target {j r} (l : Layout) (weak : unresolvedWeak j r = true) :
+    branchTarget j r l - r.place j l = r.addend ∧ r.destination j l = r.addend := by
+  have missing := (Bool.and_eq_true _ _ |>.mp weak).2
+  simp only [Option.isNone_iff_eq_none] at missing
+  simp [branchTarget,weak,Fixup.destination,missing]
+  omega
+
+theorem resolved_target {j r d} (l : Layout) (found : Fixup.winner r j = some d) :
+    branchTarget j r l = ↑(target l d) + r.addend := by
+  simp [branchTarget,unresolvedWeak,Fixup.destination,found]
+
 def CallResult (j : Job) (b : ByteArray) (r : Fixup) : Prop :=
-  let delta := r.destination j - r.place j
+  let delta := branchTarget j r - r.place j
   let rd := r.original / 2^32 / 128 % 32
   let w := number b (r.file j) 4
   let h := number b (r.file j) 2
@@ -76,6 +87,7 @@ theorem call_image {flags relax gp initial rs out b r}
     change (r.code == 18 || r.code == 19) = true
     simp [kind]
   rw [encode,ite_eq_left test] at enc
-  simpa only [call,targetOK,Fixup.destination,Fixup.winner,Fixup.place,input,placement] using! enc
+  simpa only [call,targetOK,branchTarget,unresolvedWeak,Fixup.destination,
+    Fixup.winner,Fixup.place,input,placement] using! enc
 
 end LinkReference.RiscV

@@ -15,12 +15,20 @@ structure Startup where
   space : Nat := 0
   fixed : List Import := []
   functions : List Import := []
+  -- A mixed link interleaves ordinary and TLS providers in the retained order.
+  offers : Option (List Offer) := none
+  -- Only direct inputs can supply executable copies, including a DSO
+  -- with its own TLS template and ordinary object exports.
+  copySources : Option (List Relr.Dynamic.Mixed.Image) := none
   addresses : List Import := []
   tls : Bool := false
   handle : Bool := false
   allowHost : Bool := false
   -- A collected link supplies its live names in relocation order.
   live : Option (List Name) := none
+  -- A dead strong declaration in another file cannot strengthen a
+  -- surviving weak reference with the same spelling.
+  liveByFile : Option (List (List Name)) := none
 
 def Symbols.kind (syms : Symbols) (i : Nat) : Option Nat :=
   if i ≤ syms.imports.length then syms.imports[i-1]?.map Import.kind
@@ -70,7 +78,8 @@ def symbols (files : List ObjectFile) (gs : List Group) (version : Option Name)
     let (anchor,other) := refs.partition (·.name == ascii "_GLOBAL_OFFSET_TABLE_")
     need (anchor.all fun s => s.info == 16 && s.other == 0 && s.value == 0 && s.size == 0)
       "invalid GOT declaration"
-    requests := other :: requests
+    let live := startup.liveByFile.bind (·[i]?)
+    requests := other.filter (fun s => live.all (·.contains s.name)) :: requests
   let regular ← regularDefinitions (definitions.reverse.flatten ++ synthetic)
   let defs := if startup.space == 0 then regular else
     let (main,rest) := regular.partition (·.name == ascii startup.name)
@@ -93,7 +102,7 @@ def symbols (files : List ObjectFile) (gs : List Group) (version : Option Name)
       aliases := (s.name,Sum.inr k) :: aliases
     else
       if s.kind == 6 then
-        need (startup.functions.any fun i => i.kind == 6 && i.name == s.name)
+        need (scope.any fun i => i.kind == 6 && i.name == s.name)
           "missing executable TLS definition"
       let imp ← resolveWithHost startup.allowHost scope s
       need ((s.kind == 6) == (imp.kind == 6)) "TLS import kind mismatch"
@@ -134,7 +143,7 @@ def references (syms : Symbols) (gs : List Group) (pie : Bool) (binding : LocalB
     (x : Packing.Piece) : Except String (List Action) := do
   let b := f.data
   let some target := f.info.sections[x.part.block.id%65536]? | throw "bad relocation target"
-  let rows := LinkObjects.rowOffsets f.info target
+  let rows := f.rows target
   let array := LinkArrays.isArray target.kind
   need (!array || rows.length*8 == target.size) "incomplete callback array"
   let helper := TlsUse.indexOf syms.imports TlsUse.resolverName
@@ -238,11 +247,14 @@ def assemble (soname : Name) (version interp : Option Name) (files : List Object
   let sources := snapshots libs runtime
   let ds ← sources.mapM Provider.read
   let providers := (ds.take libs.length).map Provider.Library.file
-  let scope := boot.functions.map (fun i => Offer.mk i false) ++ providers.flatMap Provider.offersOf
+  let scope := boot.functions.map (fun i => Offer.mk i false) ++
+    boot.offers.getD (providers.flatMap Provider.offersOf)
   let syms ← symbols files gs version scope boot script (storage.toList.map Handle.definition)
   let startup ← entry interp syms gs boot.name
+  let privateNames := (syms.defs.filter fun d => !visible d || (boot.tls && d.kind == 6)).map
+    fun d => d.name.takeWhile (· != 64)
   let (gs,syms,copies) ← if interp.isSome then
-      Copies.install gs syms files providers boot.addresses
+      Copies.install gs syms files (boot.copySources.getD providers) boot.addresses
     else pure (gs,syms,[])
   let mut rows := []
   for g in gs do
@@ -270,7 +282,7 @@ def assemble (soname : Name) (version interp : Option Name) (files : List Object
   let pieces := pieces.map (ExecTls.rewrite tls)
   let resolved := Indirect.install pieces fixups (sites.filterMap Action.resolution)
   let j : Job :=
-    {soname, binding, copies, nodes := script.nodes, pieces := resolved.pieces ++ ExecTls.reserve tls,
+    {soname, binding, copies, privateNames, nodes := script.nodes, pieces := resolved.pieces ++ ExecTls.reserve tls,
      exports, fixups, direct := direct ++ resolved.direct, resolvers := resolved.resolvers,
      indirectDependencies := ds.any (·.indirect),
      imports := syms.imports, weakImports := syms.weak, calls, pointers, startup, libraries := sources,

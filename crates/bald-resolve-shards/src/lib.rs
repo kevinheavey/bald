@@ -10,7 +10,7 @@ use bald_parallel_write::{SharedMut, prefetch_ahead};
 use bald_resolve_binding::Displaced;
 use bald_resolve_occ::{FileOccurrences, KEYED, Occ, OccName, WrappedOccurrence};
 use bald_resolve_shard_state::undefined::{Declaration, UndefinedTypes};
-use bald_resolve_shard_state::{LOCAL_MASK, ShardGlobalId, ShardOut, UnrebasedPositionalHistory};
+use bald_resolve_shard_state::{InitializedGlobals, LOCAL_MASK, ShardGlobalId, ShardOut, UnrebasedPositionalHistory};
 use bald_resolve_types::{
     Definition, Global, NSHARDS, RANK_STRONG, RANK_UNDEF, Shard, ShardEntry, StrongReference, TLS_PLAIN_REFERENCE,
     TLS_REFERENCE, merge_visibility, name_confirm, name_hash, shard_of_hash,
@@ -101,10 +101,12 @@ pub fn resolve_phase1<'link>(
         if obj.gsym_meta_all().len() != global_count {
             bail!("{}: global-symbol metadata count is inconsistent", obj.name);
         }
+        if !bald_resolve_occ::original_lengths_fit(obj.strtab.len(), obj.gsym_meta_all()) {
+            bail!("{}: global symbol name exceeds the packed occurrence limit", obj.name);
+        }
         occurrences += global_count;
     }
-    // Reuse archive keys from extraction. Rows without keys probe
-    // the same table per file in parallel.
+    // Reuse archive keys. Rows without keys probe the same table in parallel.
     let table = bald_resolve_name_keys::table(storage);
     let key_bound = table.map_or(0, bald_resolve_lazy_table::LazyTable::name_key_bound);
     let file_keys = bald_resolve_name_keys::rows(
@@ -114,11 +116,9 @@ pub fn resolve_phase1<'link>(
     .filter(|&(bound, _)| bound == key_bound)
     .map_or_else(Vec::new, |(_, keys)| keys);
     let file_keys = &file_keys;
-    // Only a partitioned table's names are numbered by key: each resolution
-    // shard owns whole ranges of them. Names added past the partition
-    // (version aliases) and all names of small links go unkeyed, and so do
-    // all names when keys do not pay (measured; numbering by first
-    // occurrence costs the same, and the restructured walk wins either way):
+    // Shards own whole key ranges. Small links and version aliases beyond
+    // the partition go unkeyed. The following cases also use first
+    // occurrence order, which measured as fast as numbering by key.
     // - the caller asks (`keyed_numbering`: shared outputs look up their
     //   exports by name, slower through the larger table);
     // - the table filters definitions: it holds an unqueried one when the
@@ -165,6 +165,9 @@ pub fn resolve_phase1<'link>(
             let n = obj.symbols.len() - fg;
             let metas = obj.gsym_meta_all();
             let slots = arena.slice_zeroed::<u32>(n);
+            // The arena supplies zeroed storage. An unwritten slot would
+            // look like a record for symbol zero, so every cursor still
+            // needs to reach the next shard's offset.
             if wrap_rename.is_empty() {
                 let (sorted, offsets, unkeyed) =
                     original_rows!(metas, sketches, fg, slots, key_of, keys, arena.slice_sparse_prefault::<Occ>(n));
@@ -200,6 +203,8 @@ pub fn resolve_phase1<'link>(
             let offsets = shard_offsets(&counts);
             let mut cursor = offsets;
             let sorted = arena.slice_sparse_prefault::<Occ>(n);
+            // Replay renames in symbol order so each row reaches the
+            // shard counted for its final name, even if wrapping moved it.
             let mut next_wrapped = wrapped.iter().enumerate().peekable();
             let mut unkeyed = 0u16;
             for (i, m) in metas.iter().enumerate() {
@@ -543,8 +548,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
             entry.rebase(base);
         }
         // Which globals the walk has initialized, at first occurrence.
-        let mut ready = vec![0u64; region.len().div_ceil(64)];
-        let mut initialized = 0usize;
+        let mut ready = InitializedGlobals::new(region.len());
         let region_len = region.len();
         let mut errors: Vec<bald_args_diagnostics::ResolveError> = Vec::new();
         let mut unique_sources = None;
@@ -583,14 +587,12 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                     // SAFETY: in bounds (parse validated the symbol index) and
                     // disjoint: this (file, symbol)'s name belongs to this shard alone.
                     unsafe { slots.write(idx, gidx.rebase(base).get()) };
-                    let (word, bit) = (gidx.index() / 64, 1u64 << (gidx.index() % 64));
                     assert!(gidx.index() < region_len);
                     let slot = &mut region[gidx.index()];
-                    let g = if ready[word] & bit == 0 {
+                    let g = if ready.missing(gidx) {
                         let (name, _) = name_of(file_idx, obj, occ);
                         let global = slot.write(Global::undefined(name));
-                        ready[word] |= bit;
-                        initialized += 1;
+                        ready.mark(gidx);
                         global
                     } else {
                         // SAFETY: only this shard accesses the region. A set bit records a
@@ -770,6 +772,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                 }
             }
         }
+        let initialized = ready.count();
         debug_assert_eq!(initialized, region_len);
         // SAFETY: the walk initialized every global of the region.
         let globals = unsafe { region[..initialized].assume_init_mut() };

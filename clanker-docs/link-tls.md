@@ -141,8 +141,13 @@ unversioned leaf library exporting strong default-visible TLS definitions.
 Pass one or more regular objects. The linker packs the `.tdata` and
 `.tbss` families separately, including suffixed sections from
 `-fdata-sections`. Each family is optional. Individual alignments can
-reach one page. This profile rejects dependencies, ordinary data, code,
-groups and relocations. The same dynamic symbol, string and hash writers
+reach one page. This leaf profile rejects dependencies, ordinary data,
+code, groups and relocations. Supplying a direct TLS dependency selects
+the [consumer path](#dynamic-consumers). A regular object can still
+supply its own TLS definitions there. The [provider test](../verification/link_dynamic_tls.py)
+checks that glibc allocates distinct storage for equal names in both
+modules, including the aligned zero tail of the local template.
+The same dynamic symbol, string and hash writers
 publish module-relative values. The zero tail consumes no file bytes,
 so `.dynamic` can start at the same address as `.tbss`.
 
@@ -332,12 +337,14 @@ conflicting module IDs.
 A second shared library or a [glibc PIE](#tls-imports-at-process-startup)
 can import a library's TLS and call functions from the same library.
 The direct providers can mix [TLS-only libraries](#dynamic-providers)
-and libraries exporting both TLS and functions. The latter profile
-accepts strong, sized, default-visible definitions without symbol
-versions. A provider can access its own exports through GD, IE or
-TLSDESC. Its only permitted dependency is the versioned GD resolver
-in the interpreter. Keep callbacks, other imports and ordinary data
-exports in the client.
+and libraries with ordinary data or functions alongside public or private TLS.
+The latter profile uses sized default-visible definitions without
+symbol versions. A provider can access its own exports through GD,
+IE or TLSDESC and use a private module tuple. Its ordinary imports
+must resolve in the application scope or match the supplied system
+ABI, including the versioned GD resolver in the interpreter. A TLS
+provider can therefore call a versioned function in a separate
+ordinary DSO passed via `--runtime`. Keep callback arrays in the client.
 
 Using `own.so` from the [example above](#public-tls-in-a-shared-library),
 
@@ -356,10 +363,14 @@ program headers. It checks the GD pair even when other rows separate
 the two entries, and accepts descriptors in DT_RELA or DT_JMPREL.
 [The proofs](../verification/LinkReferenceDynamicTlsLibraryProofs.lean)
 recover the physical value and size of each definition. Function
-addresses must point to file-backed executable code. Every byte of
+addresses must point to file-backed executable code. The entire extent
+of each ordinary object must fit a load segment. Every byte of
 a TLS object fits the template and starts with the corresponding
 initializer or zero in a new thread. Loader writes leave all bytes
-copied from the template intact.
+copied from the template intact. For a private module tuple the
+second word is bounded by the module size and protected from all
+other relocation writes. The [scope proofs](../verification/LinkReferenceDynamicTlsScopeProofs.lean)
+cover ordinary requests from both the consumer and its dependencies.
 
 [The replay](../verification/link_dynamic_tls_library.py) builds the
 provider with Lean, GNU ld and Bald and links clients against each.
@@ -367,6 +378,36 @@ It checks both dependency orders, retention through a function alone,
 a zero-only provider, callbacks, a pthread, and access from the main
 thread. Negative cases change the helper version, symbol sizes,
 permissions, slot destinations, addends and GD pairing.
+
+### Ordinary dependencies alongside TLS
+
+[The inventory](../verification/LinkReferenceDynamicTlsBatch.lean)
+preserves the retained SONAMEs in order. Only a real PT_TLS contributes
+a module number and static storage. Ordinary libraries can supply
+versioned data and functions before or after a TLS provider. A caller
+can also reach TLS just by calling an exported function. For indirect
+ordinary dependencies supply any missing files after `--runtime`.
+The mixed path requires direct TLS providers and ordinary dependencies
+without indirect functions.
+
+[The reader](../verification/LinkReferenceDynamicTlsScope.lean)
+reopens the whole application scope. It follows DT_NEEDED, checks
+symbol lookup in hash order, and lowers ordinary application requests.
+A PC-relative import of data can require a COPY into the executable.
+The source can be an ordinary library or the very same library that
+supplies TLS. The copy occupies its full dynamic size. Ordinary
+libraries can also supply copies to programs with only local TLS or
+C++ exceptions. Startup still checks the TLS fields and exception metadata.
+[The proofs](../verification/LinkReferenceDynamicTlsScopeProofs.lean)
+connect the selected names and versions to the physical tables and
+recover the copied bytes after compatible writes and PLT calls.
+
+[The mixed replay](../verification/link_dynamic_tls_mixed.py) exercises
+GCC and Clang clients with all three linkers. It changes the order of
+competing providers and checks versioned symbols, 20-byte copies, a
+missing runtime dependency and a function-only caller. Another client
+retains a TLS provider solely for its array. The DSO and the executable
+must agree on the address and updated value of its last element.
 
 ## Local-dynamic access
 
@@ -391,19 +432,26 @@ python3 verification/link_dynamic_tls_private.py "$ref" --bald target/debug/bald
 ```
 
 The [input reader](../verification/LinkReferenceDynamicTlsLocalInput.lean)
-pairs each TLSLD with a PLT32, GOTPCREL or GOTPCRELX call to
-`__tls_get_addr@GLIBC_2.3`. All pairs share one GOT entry after the
-named TLS slots with a symbol-zero DTPMOD64 and a zero second word.
+pairs each TLSLD or private TLSGD with a PLT32, GOTPCREL or GOTPCRELX call to
+`__tls_get_addr@GLIBC_2.3`. Local-dynamic pairs share one GOT entry
+after the named TLS slots with a symbol-zero DTPMOD64 and a zero
+second word.
 The helper returns the calling thread's module base. Each DTPOFF32
 field adds a module-relative displacement, including any signed
 addend that stays within the input contribution.
+
+For a local or hidden global-dynamic target, the linker reserves one
+tuple per distinct TLS position. The first word has the same symbol-zero
+module relocation. The second word already holds the offset of that
+variable, so the resolver returns its address directly. Interposable
+global-dynamic targets continue to use named dynamic relocations.
 
 The [checker](../verification/LinkReferenceDynamicTlsLocal.lean)
 reopens the emitted library. The [proofs](../verification/LinkReferenceDynamicTlsLocalProofs.lean)
 relate the RIP-relative fields to the module index and versioned PLT
 or GOT entry at any load bias. The [runtime proof](../verification/LinkReferenceDynamicTlsLocalRuntime.lean)
 uses a distinct module ID for the consumer. After any history of PLT
-updates, the code reads that ID and the zero second word. The selected
+updates, the code reads that ID and the fixed second word. The selected
 thread's address holds the input byte or a zero in the uninitialized
 tail on installation. Other threads' writes preserve that byte.
 
@@ -417,7 +465,9 @@ The [mixed replay](../verification/link_dynamic_tls_private.py) preloads
 a four-object DSO and a leaf provider. [Lean](../verification/DynTlsLocalReplay.lean)
 rebuilds the plan from the original objects, reads the produced image,
 checks both live resolver entries and all TLS words, and follows the
-instruction fields to 36 addresses in four threads. The replay rejects
+instruction fields to 36 addresses in four threads. GCC at `-O0` supplies
+private GD calls through both PLT and GOT. One case mixes those calls
+with a separate local-dynamic lookup in another file. The replay rejects
 swapped private addresses, duplicate module IDs, a preemptible target
 and an addend crossing an input boundary. Glibc supplies the module IDs,
 thread placements and resolver addresses. The replay leaves unrelated
@@ -601,6 +651,16 @@ accesses. An assembly case checks both immediate widths, signed addends
 and the exact displacement to the offset slot. GNU ld and Bald run the
 same objects. Input and output mutations exercise both readers.
 
+### Collecting TLS inputs
+
+`--gc-sections` follows regular and dynamic TLS references from live
+code. Unreferenced per-variable `.tdata.*` and `.tbss.*` contributions
+disappear before layout, relaxation and computation of the thread
+pointer. `SHF_GNU_RETAIN` and constructor arrays provide independent
+roots. A dead imported access needs neither a TLS slot nor a resolver
+call. See [runtime collection](link-unwind.md#collecting-a-glibc-pie-or-runtime-library)
+for the library selection rules and the GCC and Clang replay.
+
 ### Relaxing PIC sequences in a glibc PIE
 
 For a regular definition, [the linker](../verification/LinkReferenceDynamicTlsRelax.lean)
@@ -648,7 +708,7 @@ echo 'extern __thread int shared; int main(void) { return shared+5; }' |
 python3 verification/link_libc_tls_imports.py "$ref" --bald target/debug/bald-elf
 ```
 
-Startup accepts libc calls, direct TLS dependencies and the loader's
+Startup accepts libc calls, direct TLS and ordinary dependencies and the loader's
 GD helper. The [proofs](../verification/LinkReferenceDynamicTlsStartupProofs.lean)
 connect the physical entry to main and the versioned libc call. They also
 check that any relocation schedule matching the decoded locations and

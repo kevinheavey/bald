@@ -9,6 +9,7 @@ use bald_test_support_macho::macho::{
     ARM64, Md, Sdk, can_execute_macho, exit_code, have_arm64_clang, have_tools, ld64, nm, nm_has, objdump, objdump_d,
     run, sym_addr,
 };
+use bald_test_support_macho_decode::chained::{self, Pointer};
 use std::{path::PathBuf, process::Command};
 
 /// A local relocation's `r_symbolnum` is a one-based section ordinal, not a
@@ -1007,61 +1008,29 @@ fn authenticated_weak_pointers_coalesce_and_keep_their_signing_scheme() {
                 assert_ne!(Le::get_at::<u32>(&image, 24) & 0x10000, 0, "MH_BINDS_TO_WEAK");
                 let symbols = symbol_table(&image);
                 let address = |name: &str| symbols.iter().find(|symbol| symbol.name == name).unwrap().n_value;
-                let command =
-                    load_commands(&image).into_iter().find(|command| command.cmd == LC_DYLD_CHAINED_FIXUPS).unwrap();
-                let blob_at = Le::get_at::<u32>(&image, command.offset + 8) as usize;
-                let blob = &image[blob_at..blob_at + Le::get_at::<u32>(&image, command.offset + 12) as usize];
-                let record_size = match Le::get_at::<u32>(blob, 20) {
-                    1 => 4,
-                    2 => 8,
-                    3 => 16,
-                    value => panic!("import format {value}"),
-                };
-                let imports_at = Le::get_at::<u32>(blob, 8) as usize;
-                let names_at = Le::get_at::<u32>(blob, 12) as usize;
-                for (name, bind, ordinal) in
-                    [("_weakptr", true, -3i64), ("_strongptr", false, 0), ("_importptr", true, -2)]
-                {
-                    let bytes = read_at_vmaddr(&image, address(name), 8).unwrap();
-                    let word = Le::get_at::<u64>(&bytes, 0);
-                    assert_ne!(word >> 63, 0, "{name}: auth bit");
-                    assert_eq!(word >> 62 & 1, u64::from(bind), "{name}: bind bit");
-                    assert_eq!(word & (0x7ffff << 32), scheme, "{name}: signing scheme");
-                    if bind {
-                        let record = imports_at + (word as u32 & 0x00ff_ffff) as usize * record_size;
-                        let (library, name_at, record_addend) = if record_size == 16 {
-                            (
-                                i64::from(Le::get_at::<u64>(blob, record) as u16 as i16),
-                                (Le::get_at::<u64>(blob, record) >> 32) as usize,
-                                Le::get_at::<u64>(blob, record + 8) as i64,
-                            )
-                        } else {
-                            let packed = Le::get_at::<u32>(blob, record);
-                            (
-                                i64::from(packed as u8 as i8),
-                                (packed >> 9) as usize,
-                                if record_size == 8 {
-                                    i64::from(Le::get_at::<u32>(blob, record + 4) as i32)
-                                } else {
-                                    0
-                                },
-                            )
-                        };
-                        assert_eq!(library, ordinal, "{name}: lookup policy");
-                        let from = names_at + name_at;
-                        let end = from + blob[from..].iter().position(|&byte| byte == 0).unwrap();
-                        assert_eq!(
-                            &blob[from..end],
-                            if name == "_weakptr" { &b"_weak"[..] } else { &b"_imported"[..] }
-                        );
-                        assert_eq!(record_addend, i64::from(addend), "{name}: signed addend");
+                let fixups = chained::fixups(&image).unwrap();
+                let auth = Some(chained::Auth { key: key as u8, diversity: 0xbeef, address_diversity: addr_div });
+                for (name, ordinal) in [("_weakptr", -3), ("_strongptr", 0), ("_importptr", -2)] {
+                    let pointer = fixups.pointers.iter().find(|(at, _)| *at == address(name)).map(|(_, p)| p);
+                    // A dylib's __TEXT starts at 0, so a rebase offset is the address.
+                    let expected = if ordinal == 0 {
+                        Pointer::Rebase {
+                            target: address("_strong").wrapping_add_signed(i64::from(addend)) & 0xffff_ffff,
+                            high8: 0,
+                            auth,
+                        }
                     } else {
-                        assert_eq!(
-                            word as u32 as u64,
-                            address("_strong").wrapping_add_signed(i64::from(addend)),
-                            "strong rebase target"
-                        );
-                    }
+                        let import = fixups
+                            .imports
+                            .iter()
+                            .position(|import| import.name == if name == "_weakptr" { "_weak" } else { "_imported" })
+                            .unwrap();
+                        let record = &fixups.imports[import];
+                        assert_eq!(record.ordinal, ordinal, "{name}: lookup policy");
+                        assert_eq!(record.addend, i64::from(addend), "{name}: signed addend");
+                        Pointer::Bind { import: import as u32, addend: 0, auth }
+                    };
+                    assert_eq!(pointer, Some(&expected), "{name}");
                 }
             }
         }
@@ -1339,8 +1308,40 @@ fn chained_pointer_format_follows_each_platforms_2021_release() {
         );
         let flags = ["-dylib", "-fixup_chains", "-platform_version", platform, version, version];
         let image = t.link_to_ok(&format!("{platform}{version}.dylib"), &[&object], &flags);
-        let fixups = objdump(&["--macho", "--chained-fixups"], &image);
-        let expected = format!("pointer_format = {format} ");
-        assert!(fixups.contains(&expected), "{platform} {version}: {fixups}");
+        let fixups = chained::fixups(&std::fs::read(&image).unwrap()).unwrap();
+        assert!(fixups.formats.contains(&Some(format)), "{platform} {version}: {fixups:?}");
+        // The pointer to itself rebases to its own address, whichever way
+        // the format stores it (a dylib's __TEXT starts at 0).
+        let [(address, Pointer::Rebase { target, .. })] = fixups.pointers.as_slice() else {
+            panic!("{platform} {version}: {fixups:?}");
+        };
+        assert_eq!(target, address, "{platform} {version}");
+    }
+}
+
+/// A bind's addend, whether the pointer or its import carries it: a large
+/// one needs an addend import format, and `-undefined dynamic_lookup` binds
+/// by flat lookup.
+#[test]
+fn chained_binds_carry_their_addends() {
+    skip_unless!(have_tools(), "skipping: arm64 cross toolchain unavailable");
+    let t = Md::new();
+    for addend in [0i64, 8, 0x1_0000_0000] {
+        let object = t.cc_for(
+            "arm64-apple-macos12.0",
+            &format!("addend{addend}.S"),
+            &format!(".data\n.p2align 3\n_p: .quad _ext+{addend}\n"),
+        );
+        let flags = ["-dylib", "-fixup_chains", "-platform_version", "macos", "12.0", "12.0"];
+        let flags = [&flags[..], &["-undefined", "dynamic_lookup"]].concat();
+        let image = t.link_to_ok(&format!("addend{addend}.dylib"), &[&object], &flags);
+        let fixups = chained::fixups(&std::fs::read(&image).unwrap()).unwrap();
+        let [(_, Pointer::Bind { import, addend: inline, auth: None })] = fixups.pointers.as_slice() else {
+            panic!("{addend}: {fixups:?}");
+        };
+        let import = &fixups.imports[*import as usize];
+        assert_eq!((import.name.as_str(), import.ordinal), ("_ext", -2), "{addend}: {fixups:?}");
+        assert_eq!(import.addend + inline, addend, "{addend}: {fixups:?}");
+        assert_eq!(fixups.import_format == 3, addend > i64::from(i32::MAX), "{addend}: {fixups:?}");
     }
 }

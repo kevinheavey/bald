@@ -29,7 +29,7 @@ structure Rela where
 inductive GotOperand where
   | call
   | jump
-  | compareZero
+  | compareImm (byte : Nat)
   | compare (rex modrm : Nat)
   | load (rex modrm : Nat)
   deriving DecidableEq
@@ -37,14 +37,14 @@ inductive GotOperand where
 def GotOperand.opcode : GotOperand → List Nat
   | .call => [0xff,0x15]
   | .jump => [0xff,0x25]
-  | .compareZero => [0x48,0x83,0x3d]
+  | .compareImm _ => [0x48,0x83,0x3d]
   | .compare rex modrm => [rex,0x3b,modrm]
   | .load rex modrm => [rex,0x8b,modrm]
 
 /-- CMPQ has a trailing imm8. Its RIP base and ELF addend must
 include that byte, even though the linker only patches disp32. -/
 def GotOperand.trailing : GotOperand → List Nat
-  | .compareZero => [0]
+  | .compareImm byte => [byte]
   | _ => []
 
 def GotOperand.width (op : GotOperand) := 4+op.trailing.length
@@ -68,8 +68,10 @@ def gotOperand (b : ByteArray) (s : Objects.Section) (row : Nat) : Except String
   let p := s.start+off
   need (gotKind k && off ≥ 2 && off+4 ≤ s.size && number b p 4 == 0) "invalid GOTPCREL field"
   let addend := number b (row+16) 8
-  if k == 9 && off ≥ 3 && off+5 ≤ s.size && addend == 2^64-5 &&
-      decide (GotOperand.compareZero.Intact b p) then return .compareZero
+  if k == 9 && off ≥ 3 && off+5 ≤ s.size && addend == 2^64-5 then
+    let op := GotOperand.compareImm (bytes b (p+4))
+    need (decide (op.Intact b p)) "invalid GOTPCREL compare"
+    return op
   need (addend == 2^64-4) "invalid GOTPCREL addend"
   if k != 42 && number b (p-2) 2 == 0x15ff then return .call
   if k != 42 && number b (p-2) 2 == 0x25ff then return .jump
@@ -81,7 +83,7 @@ def gotOperand (b : ByteArray) (s : Objects.Section) (row : Nat) : Except String
   return if opcode == 0x3b then .compare rex modrm else .load rex modrm
 
 def GotOperand.branch : GotOperand → Bool
-  | .load .. | .compare .. | .compareZero => false
+  | .load .. | .compare .. | .compareImm _ => false
   | .call | .jump => true
 
 structure LocalPointer where
@@ -135,6 +137,12 @@ def got (x : Fixups) (extra : Nat := 0) : List Piece :=
     let n := 8*(x.slots.length+x.anchors.length+extra)
     [⟨".got",⟨0,1,3,0,n,0,0,0⟩,8,List.replicate n 0⟩]
 
+def indirectAt (m : Map) (slots : List Nat) (r : Access) :=
+  addr m ".got" + 8*slots.idxOf r.sym
+
+def fixedAt (m : Map) (n : Nat) (anchors : List Anchor) (r : FixedAccess) :=
+  addr m ".got" + 8*(n+anchors.idxOf r.anchor)
+
 def target (x : Fixups) (m : Map) (r : Access) :=
   addr m ".got" + 8*x.slots.idxOf r.sym
 
@@ -142,8 +150,9 @@ def fixedTarget (x : Fixups) (m : Map) (r : FixedAccess) :=
   addr m ".got" + 8*(x.slots.length+x.anchors.idxOf r.anchor)
 
 def pointers (x : Fixups) : List LocalPointer :=
+  let count := x.slots.length
   x.locals ++ x.anchors.indexed.map fun (i,a) =>
-    ⟨".got",8*(x.slots.length+i),a.label,a.offset⟩
+    ⟨".got",8*(count+i),a.label,a.offset⟩
 
 def explicit (x : Fixups) (m : Map) (pack : Bool) :=
   x.pointers.filter fun p => !packedAt pack (p.site m)
@@ -166,6 +175,18 @@ def fields (x : Fixups) (m : Map) : List Field :=
     let p := addr m ".text"+r.offset
     ⟨.pc32,p,p,x.fixedTarget m r,-(r.operand.width : Int)⟩
 
+def cachedFields (x : Fixups) (m : Map) : List Field :=
+  let slots := x.slots
+  let anchors := x.anchors
+  x.indirect.map (fun r =>
+    let p := addr m ".text"+r.offset
+    Field.mk .pc32 p p (indirectAt m slots r) (-(r.operand.width : Int))) ++
+  x.fixed.map fun r =>
+    let p := addr m ".text"+r.offset
+    ⟨.pc32,p,p,fixedAt m slots.length anchors r,-(r.operand.width : Int)⟩
+
+@[csimp] theorem fields_eq : fields = cachedFields := rfl
+
 def opcodes (x : Fixups) (base : Nat) : List Field :=
   let ops := x.indirect.map (fun r => (r.offset,r.operand)) ++ x.fixed.map (fun r => (r.offset,r.operand))
   ops.flatMap fun (off,op) =>
@@ -174,10 +195,11 @@ def opcodes (x : Fixups) (base : Nat) : List Field :=
       List.range' (p+4) op.trailing.length
     positions.map fun q => ⟨.literal,q,q,0,0⟩
 
-def Installed (x : Fixups) (m : Map) (b : ByteArray) (o : Relr.Dynamic.Dso) :=
+def Checked (indirectSite : Access → Nat) (fixedSite : FixedAccess → Nat)
+    (x : Fixups) (m : Map) (b : ByteArray) (o : Relr.Dynamic.Dso) :=
   (∀ r ∈ x.indirect,
     let p := addr m ".text"+r.offset
-    let dest := x.target m r
+    let dest := indirectSite r
     r.operand.Intact b p ∧
     fits dest (p+r.operand.width) ∧ number b p 4 = disp dest (p+r.operand.width) ∧
     ∃ s ∈ o.symbols[r.sym]?.toList, Relr.Dynamic.Request.mk dest (.glob s) ∈ o.rs) ∧
@@ -185,15 +207,22 @@ def Installed (x : Fixups) (m : Map) (b : ByteArray) (o : Relr.Dynamic.Dso) :=
     rebaseRequest o (p.site m) (p.value m) ∈ o.rs) ∧
   ∀ r ∈ x.fixed,
     let p := addr m ".text"+r.offset
-    let dest := x.fixedTarget m r
+    let dest := fixedSite r
     r.operand.Intact b p ∧
     fits dest (p+r.operand.width) ∧ number b p 4 = disp dest (p+r.operand.width) ∧
     rebaseRequest o dest (r.anchor.address m) ∈ o.rs
 
+instance (u v x m b o) : Decidable (Checked u v x m b o) := by
+  unfold Checked fits
+  infer_instance
+
+def Installed (x : Fixups) (m : Map) (b : ByteArray) (o : Relr.Dynamic.Dso) :=
+  Checked (x.target m) (x.fixedTarget m) x m b o
+
 instance (x : Fixups) (m : Map) (b : ByteArray) (o : Relr.Dynamic.Dso) :
     Decidable (x.Installed m b o) := by
-  unfold Installed fits
-  infer_instance
+  exact inferInstanceAs (Decidable
+    (Checked (indirectAt m x.slots) (fixedAt m x.slots.length x.anchors) x m b o))
 
 end Fixups
 end LinkReference.Dynamic

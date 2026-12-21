@@ -18,6 +18,7 @@ mod import_guid;
 mod index_moves;
 mod interior_addresses;
 mod kept_comdat_children;
+mod large_contributions;
 mod lld_link_bss_gains_initializer;
 mod mixed_nonsection_import;
 mod moved_globals;

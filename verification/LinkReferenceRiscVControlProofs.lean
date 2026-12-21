@@ -6,7 +6,7 @@ namespace LinkReference.RiscV
 open Arch LinkObjects LinkPlan Relr.Elf
 
 def ControlResult (j : Job) (b : ByteArray) (r : Fixup) : Prop :=
-  let delta := r.destination j - r.place j
+  let delta := branchTarget j r - r.place j
   let rd := r.original / 128 % 32
   let w := number b (r.file j) 4
   let h := number b (r.file j) 2
@@ -114,6 +114,7 @@ theorem control_image {objects relax gp arch initial rs out b r}
     change ¬ (r.code == 18 || r.code == 19) = true
     rcases kind with h|h|h|h <;> simp [h]
   rw [encode,ite_eq_right skip,ite_eq_left branch] at enc
-  simpa only [control,targetOK,Fixup.destination,Fixup.winner,Fixup.place,input,placement] using! enc
+  simpa only [control,targetOK,branchTarget,unresolvedWeak,Fixup.destination,
+    Fixup.winner,Fixup.place,input,placement] using! enc
 
 end LinkReference.RiscV

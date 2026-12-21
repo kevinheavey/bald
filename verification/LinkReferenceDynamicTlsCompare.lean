@@ -21,7 +21,7 @@ def Allowed (x : TlsUse.Image) (o : Image) (r : Record) :=
 def Typed (x : TlsUse.Image) (o : Image) (rs : List Record) :=
   x.job.now = true ∧ x.localSites.isEmpty = true ∧ x.sites ≠ [] ∧
   o.src.elfType = 3 ∧ o.dir.soname = x.job.soname ∧ o.dir.needed = x.job.needed ∧
-  o.dir.needed = TlsUse.needed x.modules x.job ∧
+  o.dir.needed = TlsUse.needed x.direct x.job ∧
   Relr.Dynamic.Lazy.eager policy o.dir.ts = true ∧ Relr.Dynamic.validTags 62 false o.dir.ts true = true ∧
   o.ver.locals.all (· == 0) = true ∧ o.ver.hiddenGlobals = [] ∧
   (o.raw.map (·.name)).Nodup ∧ (∀ r ∈ rs, Allowed x o r) ∧

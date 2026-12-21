@@ -1,3 +1,4 @@
+import LinkReferenceDynamicResolverExecution
 import DynRuntimeEffects
 import LinkReferenceDynamicResolverStability
 import LinkReferenceDynamicCopyProofs
@@ -33,13 +34,12 @@ theorem definition (c : Extended.Checked j main b) {i : Nat} {e : Export}
     List.mem_iff_getElem?.mpr ⟨i,by simp [List.indexed,List.getElem?_indexedFrom,row]⟩
   simpa [Defined] using c.resolvers.2.1 (i,e) ix ty
 
-def memoryAfter (g : Extended.Group j main root answer) (h : List Runtime.Call) :=
-  loaded (mapped (root::g.libs)) g.batches.flatten h
+variable {ctx : Extended.Context}
 
-theorem physical (g : Extended.Group j main root answer) (ho : o ∈ root::g.libs)
-    (row : r ∈ Records o) (app : Extended.application j main o r) :
+theorem physical (g : Extended.Group j main root answer ctx) (ho : o ∈ root::g.libs)
+    (row : r ∈ Records o) (app : Extended.application j main o r ctx) :
     PhysicalRecord o r ∧ ∃ cell ∈ g.batches.flatten, cell.site = o.src.bias+r.offset ∧
-      lower (Extended.config answer) (root::g.libs) [] o r = .ok cell.action := by
+      lower (Extended.config answer) (ctx.hosts ++ root::g.libs) [] o r = .ok cell.action := by
   obtain ⟨i,hi⟩ := List.mem_iff_getElem?.mp ho
   obtain ⟨cs,hcs,hb⟩ := (Dir.mapped g.lowered).2 _ _ hi
   unfold Extended.batch at hb
@@ -49,7 +49,9 @@ theorem physical (g : Extended.Group j main root answer) (ho : o ∈ root::g.lib
   obtain ⟨_,_,done⟩ := Dir.bound last
   cases done
   have hr : r ∈ rs := by simpa [Records,read,Except.toOption] using row
-  obtain ⟨k,hk⟩ := List.mem_iff_getElem?.mp (List.mem_filter.mpr ⟨hr,app⟩)
+  have live : r ∈ rs.filter (fun t => Extended.application j main o t ctx) :=
+    List.mem_filter.mpr ⟨hr,app⟩
+  obtain ⟨k,hk⟩ := List.mem_iff_getElem?.mp live
   obtain ⟨cell,hc,h⟩ := (Dir.mapped hl).2 _ _ hk
   unfold lowerCell at h
   obtain ⟨a,ha,h⟩ := Dir.bound h
@@ -59,7 +61,7 @@ theorem physical (g : Extended.Group j main root answer) (ho : o ∈ root::g.lib
 
 /-- IRELATIVE always invokes bias plus the encoded addend. The
 resolver's result occupies the destination even after later calls. -/
-theorem irelative (g : Extended.Group j main root answer) (ho : o ∈ root::g.libs)
+theorem irelative (g : Extended.Group j main root answer ctx) (ho : o ∈ root::g.libs)
     (row : r ∈ Records o) (kind : r.kind = 37) (idx : r.index = 0) :
     let site := o.src.bias+r.offset
     PhysicalRecord o r ∧ ∀ h, Relr.Store.read (memoryAfter g h) site 8 =
@@ -70,7 +72,7 @@ theorem irelative (g : Extended.Group j main root answer) (ho : o ∈ root::g.li
     intro h
     subst r
     contradiction
-  have app : Extended.application j main o r := by simp [Extended.application,Extended.external,idx,pad]
+  have app : Extended.application j main o r ctx := by simp [Extended.application,Extended.external,idx,pad]
   obtain ⟨raw,c,hc,site,act⟩ := physical g ho row app
   unfold lower at act
   obtain ⟨p,plan,result⟩ := Dir.bound act
@@ -83,9 +85,9 @@ theorem irelative (g : Extended.Group j main root answer) (ho : o ∈ root::g.li
     exact (Except.ok.inj result).symm
   refine ⟨raw,fun h => ?_⟩
   simpa only [memoryAfter,Runtime.Cell.size,content,eq,site,width] using
-    effect g.safe (mapped (root::g.libs)) h _ hc
+    effect g.safe (mapped (ctx.hosts ++ root::g.libs)) h _ hc
 
-theorem slot (c : Extended.Checked j main b) (g : Extended.Group j main c.root answer)
+theorem slot (c : Extended.Checked j main b) (g : Extended.Group j main c.root answer ctx)
     {x : ResolverSlot} (mem : x ∈ j.resolvers.slots) :
     let m := (plan j).spots
     PhysicalRecord c.root ⟨x.site m,37,0,x.pc m,false⟩ ∧
@@ -97,20 +99,20 @@ theorem slot (c : Extended.Checked j main b) (g : Extended.Group j main c.root a
   simpa only [c.resolvers.1,Nat.zero_add,Nat.mod_eq_of_lt fit] using
     irelative g (List.mem_cons_self ..) row rfl rfl
 
-theorem named (g : Extended.Group j main root answer) (ho : o ∈ root::g.libs)
-    (row : r ∈ Records o) (app : Extended.application j main o r)
+theorem named (g : Extended.Group j main root answer ctx) (ho : o ∈ root::g.libs)
+    (row : r ∈ Records o) (app : Extended.application j main o r ctx)
     {ref x : Entry} (kind : r.kind = 1 ∨ r.kind = 6 ∨ r.kind = 7)
     (index : atIndex o r.index = some ref) (global : ref.sym.bindLocal = false)
     (vis : ref.sym.visibility = 0)
-    (found : choose false (entries (root::g.libs)) ref.sym = .ok (some x)) :
-    PhysicalRecord o r ∧ x ∈ entries (root::g.libs) ∧
-    Selected ((entries (root::g.libs)).map Entry.sym) ref.sym x.sym ∧
+    (found : choose false (entries (ctx.hosts ++ root::g.libs)) ref.sym = .ok (some x)) :
+    PhysicalRecord o r ∧ x ∈ entries (ctx.hosts ++ root::g.libs) ∧
+    Selected ((entries (ctx.hosts ++ root::g.libs)).map Entry.sym) ref.sym x.sym ∧
     ∀ h, Relr.Store.read (memoryAfter g h) (o.src.bias+r.offset) 8 =
       word (Runtime.result (Extended.config answer) o r x h) := by
   obtain ⟨raw,c,hc,site,act⟩ := physical g ho row app
   have ha := symbol_lower (cfg := Extended.config answer) kind index global vis found act
   refine ⟨raw,(chosen found).1,(chosen found).2,fun h => ?_⟩
-  have stored := effect g.safe (mapped (root::g.libs)) h _ hc
+  have stored := effect g.safe (mapped (ctx.hosts ++ root::g.libs)) h _ hc
   cases lazy : delay (Extended.config answer) o r
   · simpa only [memoryAfter,Runtime.result,lazy,site,ha,content,Runtime.Cell.size,
       Bool.false_eq_true,ite_false,width] using stored
@@ -139,7 +141,7 @@ theorem indirectResult (f : Ifunc.Returns) (o : Mixed.Image) (r : Runtime.Record
       simp [Runtime.result,lazy,route,ty,Ifunc.Plan.value,hit,
         show ((Extended.config f).policy == Mixed.Policy.noCache) = false by rfl,jump] at *
 
-theorem address (c : Extended.Checked j main b) (g : Extended.Group j main c.root answer)
+theorem address (c : Extended.Checked j main b) (g : Extended.Group j main c.root answer ctx)
     {a : ResolverAccess} (mem : a ∈ j.resolvers.accesses) :
     let m := (plan j).spots
     let p := addr m ".text"+a.field
@@ -150,7 +152,7 @@ theorem address (c : Extended.Checked j main b) (g : Extended.Group j main c.roo
   obtain ⟨hs,_,op,fit,bits⟩ := c.resolvers.2.2.2.1 a mem
   exact ⟨op,fun bias => bits.symm ▸ displacement fit bias,(slot c g hs).2⟩
 
-theorem branch (c : Extended.Checked j main b) (g : Extended.Group j main c.root answer)
+theorem branch (c : Extended.Checked j main b) (g : Extended.Group j main c.root answer ctx)
     {p q : Nat} (mem : (p,q) ∈ j.resolvers.calls) :
     let m := (plan j).spots
     let t := addr m ".text"

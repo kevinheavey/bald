@@ -1,4 +1,5 @@
 import LinkReferenceDynamicTlsPublic
+import LinkReferenceDynamicTlsScope
 
 /-! Reopen the consumer's physical symbol and relocation tables. Check
 ordinary fields, TLS instruction bytes and resolver call targets
@@ -31,7 +32,7 @@ def Publishes (x : Image) (o : Relr.Dynamic.Mixed.Image) :=
   o.dir.soname = j.soname ∧ o.dir.needed = j.needed ∧
   o.raw = expected j m ∧ o.ver.entries = j.versions.entries ∧
   Relr.Dynamic.Lazy.eager policy o.dir.ts = j.now ∧
-  j.needed = needed x.modules j ∧ SearchPath j o.src.bytes o.dir ∧
+  j.needed = needed x.direct j ∧ SearchPath j o.src.bytes o.dir ∧
   j.output.hashStyle.Matches m o.dir.ts ∧
   (∀ p ∈ j.pieces, p.content ≠ [] → Relr.Mapping.mapRange o.dir.ss o.src.bytes.size
     (addr m p.label) p.content.length = some (addr m p.label)) ∧
@@ -68,7 +69,7 @@ def Ordinary (x : Image) (b : ByteArray) :=
       number b p 4 = disp dest (p+r.operand.width)) ∧
   (∀ r ∈ j.fixups.fixed, r.operand.Intact b (addr m ".text"+r.offset)) ∧
   (requests x).Pairwise fun a d =>
-    a.offset + width a ≤ d.offset ∨ d.offset + width d ≤ a.offset
+    a.offset + x.width a ≤ d.offset ∨ d.offset + x.width d ≤ a.offset
 
 instance (x b) : Decidable (Ordinary x b) := by
   unfold Ordinary fits
@@ -87,6 +88,7 @@ structure Certificate (x : Image) (b : ByteArray) where
   publicTls : Public.Installed x b obj
   calls : Calls x.job x.layout.spots b
   frames : Frames.check x.job.ranges b true
+  scope : Dependencies.Scope x obj
 
 def audit (x : Image) (b : ByteArray) : Except String (Certificate x b) := do
   match h : Relr.Dynamic.Mixed.image (x.job.root b) with
@@ -104,7 +106,9 @@ def audit (x : Image) (b : ByteArray) : Except String (Certificate x b) := do
                 if ld : TlsLocal.Installed x b o ∧ Public.Installed x b o then
                   if plt : Calls x.job x.layout.spots b then
                     if frames : Frames.check x.job.ranges b true then
-                      return ⟨o,h,pub,ok,prot.down,by rw [rs,same],sites,ordinary,ld.1,ld.2,plt,frames⟩
+                      let scope ← Dependencies.check x o
+                      return ⟨o,h,pub,ok,prot.down,by rw [rs,same],sites,ordinary,ld.1,ld.2,plt,
+                        frames,scope⟩
                     throw "invalid TLS consumer unwind table"
                   throw "invalid TLS resolver PLT"
                 throw "invalid local TLS instruction, export or initializer"

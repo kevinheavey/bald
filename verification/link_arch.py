@@ -22,7 +22,7 @@ from link_arch_got import static_got
 from link_arch_gotoff import got_offsets
 from link_arch_isa import regions
 from link_arch_islands import islands
-from link_arch_leading import aligned_fallthrough, leading
+from link_arch_leading import aligned_fallthrough, detours, leading
 from link_arch_offsets import offsets
 from link_arch_optimize import optimize
 from link_arch_pairs import pairs
@@ -33,6 +33,8 @@ from link_arch_riscv import addresses, compiler, control, differences
 from link_arch_rvgot import rv_got_pairs
 from link_arch_tables import tables
 from link_arch_veneers import veneers
+from link_arch_packing import packed_archives
+from link_arch_weak import weak_calls
 from link_arch_script import script_data
 from link_arch_script_relax import resized
 from link_arch_tools import (assemble, compare, damage, distant, execute, reference, reject,
@@ -353,9 +355,11 @@ def main():
         continuations(args)
         islands(args)
         leading(args)
+        detours(args)
         aligned_fallthrough(args)
         immediates(args)
         riscv(args)
+        weak_calls(args)
         control(args)
         addresses(args)
         differences(args)
@@ -381,6 +385,7 @@ def main():
         pairs(args)
         audits(args)
         empty_loads(args)
+        packed_archives(args)
         script_data(args)
         resized(args)
 

@@ -69,6 +69,9 @@ pub fn finish(par: &bald_par::Par, input: Finish<'_, '_>) -> Result<Linked> {
         ("__wasm_start", function_layout.start_id),
         ("__wasm_init_tls", function_layout.tls_id),
     ];
+    let wrapper_name = |r: (usize, usize)| {
+        format!("{}.command_export", bald_wasm_wrap::wrap::output_name(opts, objects[r.0].symbols[r.1].name))
+    };
     if !opts.relocatable() && !opts.trace_symbols.is_empty() {
         for name in [Some("__wasm_call_ctors"), (!opts.pic()).then(|| opts.stack_pointer_name())].into_iter().flatten()
         {
@@ -174,7 +177,7 @@ pub fn finish(par: &bald_par::Par, input: Finish<'_, '_>) -> Result<Linked> {
                 }
             }
             for (&r, &index) in &wrapper_ids {
-                names[index as usize] = Some(format!("{}.command_export", objects[r.0].symbols[r.1].name).into());
+                names[index as usize] = Some(wrapper_name(r).into());
             }
             for (name, &index) in &synthetic_wrapper_ids {
                 names[index as usize] = Some(format!("{}.command_export", name.name()).into());
@@ -336,7 +339,7 @@ pub fn finish(par: &bald_par::Par, input: Finish<'_, '_>) -> Result<Linked> {
             internal(name, function_layout.weak_start + i as u32);
         }
         for (&r, &index) in &wrapper_ids {
-            internal(format!("{}.command_export", objects[r.0].symbols[r.1].name), index);
+            internal(wrapper_name(r), index);
         }
         for (name, &index) in &synthetic_wrapper_ids {
             internal(format!("{}.command_export", name.name()), index);

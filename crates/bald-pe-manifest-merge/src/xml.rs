@@ -39,7 +39,8 @@ pub fn parse(bytes: &[u8]) -> Option<Element> {
         // Only UTF-8 documents are read here.
         if let Some(at) = declaration.find("encoding") {
             let value = declaration[at + "encoding".len()..].trim_start().strip_prefix('=')?.trim_start();
-            let quote = value.chars().next()?;
+            // XML quotes with either ASCII mark, so the value starts a byte on.
+            let quote = value.chars().next().filter(|&quote| quote == '"' || quote == '\'')?;
             let value = value[1..].split(quote).next()?;
             if !value.eq_ignore_ascii_case("utf-8") {
                 return None;

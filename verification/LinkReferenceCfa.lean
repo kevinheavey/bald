@@ -1,4 +1,4 @@
-import LinkCfi
+import LinkReferenceDwarfEval
 
 /-! Decode the x86-64 call-frame instructions following a zR or zPLR
 augmentation. Both supported CIEs have code alignment 1, data alignment
@@ -12,12 +12,15 @@ inductive Rule where
   | slot (offset : Int)
   | value (offset : Int)
   | register (source : Nat)
+  | expression (code : Dwarf.Code)
+  | valueExpression (code : Dwarf.Code)
 deriving DecidableEq, Repr
 
 inductive Op where
   | nop
   | advance (delta : Nat)
   | define (base : Nat) (offset : Int)
+  | defExpression (code : Dwarf.Code)
   | base (reg : Nat)
   | adjust (offset : Int)
   | save (reg : Nat) (rule : Rule)
@@ -27,22 +30,8 @@ inductive Op where
   | args (size : Nat)
 deriving DecidableEq, Repr
 
-private def leb (signed : Bool) : Nat → List Nat → Option (Int × List Nat)
-  | 0, _ | _, [] => none
-  | n+1, b :: bs => do
-    if b < 128 then
-      return (if signed && b ≥ 64 then (b : Int)-128 else b, bs)
-    let (hi,tail) ← leb signed n bs
-    return ((b : Int)-128+128*hi,tail)
-
-private def unsigned (bs : List Nat) : Option (Nat × List Nat) := do
-  let (n,tail) ← leb false 10 bs
-  guard (n < 2^64)
-  return (n.toNat,tail)
-
 private def factored (bs : List Nat) : Option (Int × List Nat) := do
-  let (n,tail) ← leb true 10 bs
-  guard (-(2^63) ≤ n ∧ n < 2^63)
+  let (n,tail) ← signed bs
   return (-8*n,tail)
 
 private def column (bs : List Nat) (f : Nat → Op) : Option (Op × List Nat) := do
@@ -74,6 +63,17 @@ private def next : List Nat → Option (Op × List Nat)
     column more (fun n => .define r n)
   | 13 :: bs => column bs .base
   | 14 :: bs => column bs (fun n => .adjust n)
+  | 15 :: bs => do
+    let (code,tail) ← Dwarf.block false bs
+    return (.defExpression code,tail)
+  | 16 :: bs => do
+    let (r,more) ← unsigned bs
+    let (code,tail) ← Dwarf.block true more
+    return (.save r (.expression code),tail)
+  | 22 :: bs => do
+    let (r,more) ← unsigned bs
+    let (code,tail) ← Dwarf.block true more
+    return (.save r (.valueExpression code),tail)
   | 18 :: bs => do
     let (r,more) ← unsigned bs
     let (n,tail) ← factored more
@@ -98,7 +98,7 @@ private def parse : Nat → List Nat → List Op → Option (List Op)
     parse fuel rest (if op = .nop then ops else op :: ops)
 
 /-- Decode through the end of the record, including instructions beyond
-the PC being queried. No relocatable set_loc or DWARF expressions. -/
+the PC being queried. A relocatable set_loc still needs image context. -/
 def decode (bytes : List Nat) : Option (List Op) := do
   guard (bytes.all (· < 256))
   parse bytes.length bytes []

@@ -299,12 +299,14 @@ as well as numeric diagnostics and information requests.
 
 ## Known differences
 
-- **Local `NO_STRIP`.** Bald retains local functions marked `NO_STRIP` under
+- **Local `NO_STRIP`.** Bald retains local symbols marked `NO_STRIP` under
   garbage collection, including stripped output and partial-to-final links.
   wasm-ld drops them.
-- **Compressed memory64 with retained relocations.** Both reference linkers
-  emit unreadable relocations here, so the case is checked against bald's
-  reader and runtime results.
+- **Compressed code with retained relocations.** With
+  `--compress-relocations --emit-relocs`, both reference linkers emit
+  unreadable relocations, in wasm32 and memory64 output alike ("relocations
+  not in offset order"), so the case is checked against bald's reader and
+  runtime results. Bald's relocations follow the compressed instructions.
 - **Discarded-function debug relocations.** Retained relocations omit the
   tombstoned debug records of discarded functions.
 - **Debug information of replaced definitions.** wasm-ld 23 relocates an
@@ -385,6 +387,12 @@ as well as numeric diagnostics and information requests.
   reproduce: Bald orders them by calling object. In `-r` output Bald
   places them after the calling object's functions, where wasm-ld places
   them first.
+- **Data addresses of a trap stub in PIC output.** A stub has no table slot,
+  so a function pointer in data that binds to one is null, as wasm-ld 23
+  writes it outside PIC and in a stub's GOT entry. In PIC data wasm-ld 23's
+  `__wasm_apply_data_relocs` stores `__table_base` plus 0 instead, the first
+  slot of the module, so a call through the pointer runs an unrelated
+  function. Bald stores null there too.
 - **Names of imports that calls bypass under `ignore-all`.** In PIC output
   with `--unresolved-symbols=ignore-all`, wasm-ld 23 imports a missing
   function and sends direct calls to `undefined_stub`, as Bald does, but its
@@ -393,13 +401,32 @@ as well as numeric diagnostics and information requests.
   wasm-ld 23 also writes such a symbol as an undefined function with no
   import, which readers reject ("invalid function symbol index"); Bald
   writes the stub's symbol.
+- **Addresses of missing functions under `ignore-all`.** In an executable
+  linked with `--unresolved-symbols=ignore-all`, wasm-ld 23 gives a missing
+  function a table slot holding its trapping stub if a relocation takes the
+  function's address before any call to it is scanned, and a null address
+  otherwise. Bald's is always null; a call through either traps.
+- **Trap stubs that only data refers to.** When the mismatched call itself is
+  collected but data in the same object holds the function's address, both
+  linkers store null. Bald also keeps the stub's body, which nothing calls.
 - **Order of imported tables and globals in final links.** wasm-ld 23 lists
   imported tables other than the indirect function table, and imported
   globals other than the loader's bases and the GOT, among the function and
   tag imports in symbol-table order. Bald lists such tables after the memory
-  and such globals after the functions and tags. Only hand-written assembly
-  imports them, and each kind keeps its own indices, so only the bytes of
-  the import section differ. Partial links follow wasm-ld's order.
+  and such globals after the functions and tags, and the imports of a shared
+  library's weak globals after its other imported globals. Only hand-written
+  assembly imports them, and each kind keeps its own indices, so only the
+  bytes of the import section differ. Partial links follow wasm-ld's order.
+- **Weak globals, tags and tables of a shared library.** As wasm-ld 23
+  does, Bald imports a shared library's live public weak globals, tags and
+  tables as well as defining and exporting them, for the loader to
+  override, while code uses the definitions. wasm-ld's name section names a global's definition twice,
+  under the definition's index, and leaves its import unnamed, so LLVM's
+  tools reject the module; Bald names each at its own index. With
+  `-r --shared`, wasm-ld 23 also imports weak functions, globals and tags,
+  and points the relocated calls at the function's import while its symbol
+  table gives the definition's index; Bald's partial output imports none of
+  them, which a final shared link adds.
 - **GOT entries from debug relocations under `--no-gc-sections`.** Without
   garbage collection, wasm-ld 23 scans the relocations of custom sections
   such as `.debug_info` for GOT entries, so a shared library imports a
@@ -420,6 +447,11 @@ as well as numeric diagnostics and information requests.
   later link can still merge the strings. wasm-ld finds TLS by the `.tdata`
   name, and keeps retained data by its symbol's `NO_STRIP`, so relinking
   its own output loses only the string merging.
+- **Undefined thread-local symbols in partial output.** wasm-ld 23 rejects
+  `-r` when code accesses a thread-local variable that another object
+  defines ("relocation R_WASM_MEMORY_ADDR_TLS_SLEB cannot be used against
+  an undefined symbol"), as it does in a final link. Bald keeps the
+  relocation for the final link, where both linkers resolve it.
 - **`--wrap` of a referenced data symbol.** wasm-ld 23 moves the
   references to an undefined `__wrap_` function. A final link without PIC
   then crashes or fails. In PIC output it links, but each GOT reference to
@@ -437,7 +469,7 @@ as well as numeric diagnostics and information requests.
   keeps, so it links without the error or the unused import, as wasm-ld
   does under `--gc-sections`.
 - **Discarded COMDAT copies without garbage collection.** Under
-  `--no-gc-sections`, wasm-ld 23 still writes the data segments and function
+  `--no-gc-sections`, and in `-r` output, wasm-ld 23 still writes the data segments and function
   bodies of COMDAT copies it discarded, such as a template static member or
   an inline function defined in several objects. Nothing addresses or calls
   them. Bald leaves them out,

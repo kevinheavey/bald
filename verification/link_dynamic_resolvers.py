@@ -1,0 +1,189 @@
+"""Compare the checked resolver history with glibc's installed words."""
+
+import ctypes as ct
+import json
+import os
+from pathlib import Path
+import sys
+
+from dyn_ifunc import bias
+from link_dynamic import sections
+from link_dynamic_code import build
+from link_dynamic_objects import link
+from link_reference_tools import assemble, rela_entries, require, run, symbol_name
+
+
+PROVIDER = """
+.data
+.balign 8
+.globl counter
+.type counter,@object
+counter:
+.Lcount: .quad 0
+.size counter,8
+.text
+.globl odd, even
+.type odd,@function
+.type even,@function
+odd:
+.Lodd: mov $41,%eax
+       ret
+.size odd,.-odd
+even:
+.Leven: mov $42,%eax
+        ret
+.size even,.-even
+.globl alpha, beta
+.type alpha,@gnu_indirect_function
+.type beta,@gnu_indirect_function
+alpha:
+beta:
+    mov .Lcount(%rip),%rax
+    add $1,%rax
+    mov %rax,.Lcount(%rip)
+    test $1,%al
+    lea .Lodd(%rip),%rax
+    lea .Leven(%rip),%rdx
+    cmove %rdx,%rax
+    ret
+.size alpha,.-alpha
+.size beta,.-beta
+"""
+CALLER = """
+.data
+.balign 8
+.globl pointer
+pointer: .quad alpha+7
+.text
+.globl use_alpha, use_beta
+.type use_alpha,@function
+.type use_beta,@function
+use_alpha: jmp alpha@PLT
+.size use_alpha,.-use_alpha
+use_beta: jmp beta@PLT
+.size use_beta,.-use_beta
+"""
+
+
+def trace(ref, path, args, *, sites=(), fuel=32, failure=None):
+    flags = [v for p in sites for v in ("--bind-site", str(p))]
+    text = run(ref, "--check-resolvers", path, str(fuel), *flags, *args, failure=failure)
+    if failure:
+        require(not text, "unexpected partial history")
+        return []
+    return [(kind, *map(int, row)) for kind, *row in (line.split() for line in text.splitlines())]
+
+
+def slots(path):
+    data = path.read_bytes()
+    sec = sections(data)
+    return {(kind, symbol_name(data, sec, i, True).decode()): site
+            for name in (".rela.dyn", ".rela.plt") if name in sec
+            for _, site, kind, i, _ in rela_entries(data, sec, name)}
+
+
+def observe(directory, sequence):
+    # A fresh namespace for every schedule. Only the real glibc loader
+    # writes slots in this process. Normalize each pointer by its owner.
+    provider = ct.CDLL(str(directory/"resolver.so"), mode=os.RTLD_NOW)
+    path = directory/"calls.so"
+    client = ct.CDLL(str(path), mode=os.RTLD_LAZY)
+    table = slots(path)
+    count = ct.c_uint64.in_dll(provider, "counter")
+    for name in sequence:
+        require(getattr(client, "use_"+name)() in (41, 42), name)
+    result = {str(p): ct.c_uint64.from_address(bias(client)+p).value-bias(provider)
+              for p in table.values()}
+    print(json.dumps([count.value, result]))
+
+
+def resolver_rows(ref, tools):
+    obj = assemble("resolution", PROVIDER)
+    caller = assemble("delayed", CALLER)
+    Path("dispatch.map").write_text("VER_1 { global: alpha; beta; counter; odd; even; };")
+    for name, tool in tools:
+        directory = Path("resolver-"+name)
+        directory.mkdir()
+        provider = directory/"resolver.so"
+        build(tool, ref, provider, ["-shared", "-soname", provider.name, "--version-script=dispatch.map", obj])
+        raw = provider.read_bytes()
+        sec = sections(raw)
+        off, size = sec[".dynsym"]
+        syms = {symbol_name(raw, sec, i, True).decode():
+                int.from_bytes(raw[off+i*24+8:off+i*24+16], "little") for i in range(size//24)}
+        origin = 1 << 32
+        resolver = origin+syms["alpha"]
+        require(resolver == origin+syms["beta"], "resolver aliases lost")
+        path = directory/"calls.so"
+        for mode in ("now", "lazy"):
+            args = ["-shared", "-soname", path.name, "-rpath", "$ORIGIN", "-z", mode, caller, provider]
+            link(ref, path, args)
+            table = slots(path)
+            pointer = table[1, "alpha"]
+            for order in (["beta", "alpha", "alpha", "beta"], ["alpha", "beta", "alpha"]):
+                requests = [table[7, x] for x in order] if mode == "lazy" else []
+                rows = trace(ref, path, args, sites=requests)
+                count, words = json.loads(run(sys.executable, __file__, directory.resolve(), *order))
+                require(count == len(table) and len(rows) == (1+len(order) if requests else count), rows)
+                seen = set()
+                for kind, site, pc, v, published in rows:
+                    expected = "eager" if site == pointer or not requests else "cached" if site in seen else "lazy"
+                    require((kind, pc, published) == (expected, resolver, words[str(site)]+origin), (rows, words))
+                    require(v in (origin+syms["even"], origin+syms["odd"]), rows)
+                    require(v+(7 if site == pointer else 0) == published, rows)
+                    seen.add(site)
+                require(seen == set(table.values()), rows)
+                if requests:
+                    require([r[1] for r in rows[1:]] == requests, rows)
+            # Prepending one more DSO changes both the requesting sites
+            # and provider addresses. Demand the same group transitively.
+            outer = directory/("outer-"+mode+".so")
+            obj2 = assemble("outer", ".text\n.globl outer\nouter: jmp use_alpha@PLT")
+            opts = ["-shared", "-soname", outer.name, obj2, path, "--runtime", provider]
+            link(ref, outer, opts)
+            expected = [(k, s+origin, a+origin, v+origin, w+origin)
+                        for k, s, a, v, w in trace(ref, path, args)]
+            require(trace(ref, outer, opts) == expected, "transitive resolver history changed")
+            trace(ref, path, args, sites=[pointer], failure="expected a delayed IFUNC site")
+            trace(ref, path, args, fuel=1, failure="incomplete eager resolver execution")
+            path.unlink()
+
+
+def invalid_returns(ref):
+    # Only the reference interpreter runs these instructions. The
+    # structural checker alone admits bodies outside its execution model.
+    base = """
+.data
+.balign 8
+.Lptr: .quad .Lcell
+.Lcell: .quad 0
+.text
+.globl chosen
+.type chosen,@gnu_indirect_function
+chosen:
+    BODY
+    ret
+.size chosen,.-chosen
+"""
+    client = assemble("resolve", ".text\n.globl run\nrun: jmp chosen@PLT")
+    for index, body in enumerate(("ud2", "nop", "jmp .", "lea .Lcell(%rip),%rax",
+                                  "lea chosen_impl(%rip),%rax; mov %rax,.Lptr(%rip)")):
+        d = Path(f"reject-{index}")
+        d.mkdir()
+        lib = d/"bad.so"
+        data = base.replace("BODY", body)+"\nchosen_impl: ret\n"
+        link(ref, lib, ["-shared", "-soname", lib.name, assemble("bad-resolver", data)])
+        for mode in ("now", "lazy"):
+            out = d/mode
+            args = ["-z", mode, "-shared", "-soname", "check.so", client, lib]
+            link(ref, out, args)
+            error = "invalid eager resolver target" if index == 3 and mode == "now" else "incomplete"
+            trace(ref, out, args, failure=error)
+    trace(ref, out, args, fuel=0, failure="incomplete lazy resolver execution")
+    trace(ref, out, args, sites=["bad"], failure="expected a decimal IFUNC site")
+    trace(ref, out, args, sites=[0], failure="expected a delayed IFUNC site")
+    trace(ref, lib, ["-shared", "-soname", lib.name, "bad-resolver.o"], failure="expected a resolver invocation")
+
+
+if __name__ == "__main__":
+    observe(Path(sys.argv[1]), sys.argv[2:])

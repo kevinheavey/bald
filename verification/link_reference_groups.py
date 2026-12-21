@@ -5,7 +5,7 @@ import struct
 
 from link_reference_sections import stripped
 from link_reference_static import images
-from link_reference_tools import assemble, at, named_sections, require, run, symbols
+from link_reference_tools import assemble, at, named_sections, require, run, symbol_table, symbols
 
 
 def group(name, comdat=False):
@@ -56,6 +56,46 @@ def malformed(ref, start, obj):
     require(not Path("bad-group").exists(), "invalid group left an executable")
 
 
+def section_signatures(ref, producers):
+    # GAS represents a section serving as its own signature by an
+    # STT_SECTION with st_name == 0. Different such rows still have names.
+    def record(label, section, symbol, value):
+        return assemble(label, f"""
+            .section {section},"aG",@progbits,{section},comdat
+            .global {symbol}
+            .type {symbol},@object
+            {symbol}: .long {value}
+        """)
+
+    first = record("base-a", ".stapsdt.base", "choice", 40)
+    other = record("base-b", ".stapsdt.base", "choice", 11)
+    extra = record("base-c", ".rodata.more", "more", 2)
+    start = assemble("select-base", """
+        .global _start
+        _start: mov choice(%rip),%edi; add more(%rip),%edi; mov $60,%eax; syscall
+    """)
+    run("ar", "rcs", "section-keys.a", first, other, extra)
+    for label, inputs, code in [
+        ("first", [start, first, other, extra], 42),
+        ("second", ["--gc-sections", start, other, extra, first], 13),
+        ("lazy", [start, "section-keys.a"], 42),
+        ("whole", [start, "--whole-archive", "section-keys.a", "--no-whole-archive"], 42),
+    ]:
+        for _, out in images(ref, producers, "signature-"+label, inputs, code):
+            stripped(ref, out, inputs)
+
+    data = bytearray(Path(first).read_bytes())
+    group_header, = named_sections(data, ".group")
+    ordinal, = struct.unpack_from("<I", data, group_header+44)
+    sym = symbol_table(data)[0] + ordinal*24
+    require(struct.unpack_from("<IB", data, sym) == (0, 3), "missing section signature")
+    for field, value in [(sym+4, 0), (sym+6, 0), (sym+8, 1), (sym+16, 1)]:
+        broken = data.copy()
+        broken[field] = value
+        Path("bad-key.o").write_bytes(broken)
+        run(ref, "-o", "bad-group", start, "bad-key.o", extra, failure="signature")
+
+
 def check_groups(ref, producers):
     a, b, dead = (group(name) for name in ("a", "b", "dead"))
     c = group("c", comdat=True)
@@ -95,4 +135,5 @@ def check_groups(ref, producers):
                 bad.write_bytes(data)
                 run(ref, "--audit", bad, *inputs, failure="observed bytes")
     malformed(ref, single, a)
+    section_signatures(ref, producers)
     print("Ordinary section group selection, GC and COMDAT isolation passed")

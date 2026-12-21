@@ -57,7 +57,7 @@ def chain(tool, ref, d, variant, *, data=False, now=False, answer="answer.o", ex
         deps.append(d/DATA)
     # A caller passing an object pointer must import the data itself.
     # The other cases load the address in the leaf instead.
-    direct = variant == "forward"
+    direct = variant.startswith("forward")
     leaf_deps = [] if direct else deps
     build(tool, ref, d/LEAF, flags+library(LEAF, answer, *leaf_deps))
     deps = [d/LEAF, *deps]
@@ -97,6 +97,38 @@ def forwarded(ref, tools, clang):
             check(ref, args, d, files, error)
 
 
+def long_runs(ref, tools):
+    # Four instructions in the entry, four in the wrapper, and
+    # 3+2*count in the leaf, including its final return.
+    def loop(name, count, result=42):
+        body = f"mov ${count},%ecx; 1: sub $1,%rcx; jne 1b; mov ${result},%eax"
+        return assemble(name, ANSWER.replace("mov $42,%eax", body))
+
+    n = 2500
+    args, _ = chain(ref, ref, Path("ref-loop"), "plt", answer=loop("longer", n))
+    for tag, tool in tools:
+        alt = Path(tag+"-loop")
+        _, files = chain(tool, ref, alt, "plt", now=True, answer=loop("shorter", 800))
+        params = [*args, "--against", *files]
+        cmd = [ref, "--compare-exit", alt/"app", "42"]
+        run(*cmd, *params, failure="instruction budget exhausted")
+        run(*cmd, "--max-steps", str(2*n+10), *params, failure="instruction budget exhausted")
+        run(*cmd, "--max-steps", str(2*n+11), *params)
+        run(*cmd, "--until-exit", *params)
+    run(ref, "--compare-exit", "unused", "42", "--max-steps", "bad", failure="expected an instruction limit")
+    wrong = Path("bad-loop")
+    _, files = chain(ref, ref, wrong, "plt", answer=loop("changed-loop", 3200, 298))
+    run(ref, "--compare-exit", wrong/"app", "42", "--until-exit", *args,
+        "--against", *files, failure="selected functions differ")
+    # The right run has an unsupported instruction while the left one
+    # still needs more steps. Only a budget failure can trigger a retry.
+    obj = assemble("unsupported", ANSWER.replace("mov $42,%eax", "ud2"))
+    broken = wrong/"broken"
+    build(ref, ref, broken, library(LEAF, obj))
+    run(ref, "--compare-exit", wrong/"app", "42", "--until-exit", *args,
+        "--against", wrong/WRAPPER, broken, failure="unsupported or incomplete execution")
+
+
 def test(ref, tools, clang):
     Path(LEAF+".map").write_text("V1 { global: answer; };")
     Path(WRAPPER+".map").write_text("V2 { global: wrapper; };")
@@ -109,6 +141,7 @@ def test(ref, tools, clang):
     assemble("got", WRAP.replace("answer@PLT", "*answer@GOTPCREL(%rip)"))
     compile_c("gcc", "tail.o", "extern int answer(void); int wrapper(void){return answer();}")
     forwarded(ref, tools, clang)
+    long_runs(ref, tools)
     for variant, ty in [("plt", None), ("got", "long"), ("tail", "int")]:
         data = ty is not None
         if data:
@@ -146,7 +179,7 @@ def main():
         tools.append(("bald", args.bald.resolve()))
     with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
         test(ref, tools, args.clang)
-    print("Lean checked versioned PLT, GOT and tail calls, forwarded pointers, nested returns and imported scalar reads")
+    print("Lean checked versioned PLT, GOT and tail calls, forwarded pointers, nested returns, long runs and imported scalar reads")
 
 
 if __name__ == "__main__":

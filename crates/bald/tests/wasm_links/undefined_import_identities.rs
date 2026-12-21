@@ -48,11 +48,21 @@ fn undefined_imports_without_explicit_names_take_the_explicit_field() {
 fn unresolved_table_imports_of_one_symbol_must_agree_on_type() {
     let Some(t) = Scratch::new(&[], false) else { return };
     let a = t.object("table-a", &Object { imports: &[("same", 5, "env", "host", b"\x70\0\x01")], ..Object::default() });
-    for ty in [&b"\x6f\0\x01"[..], b"\x70\0\x02", b"\x70\x01\x01\x02"] {
+    // As in wasm-ld, only element types must agree: the first limits stand.
+    let host = "{env:{host:new WebAssembly.Table({initial:1,element:'anyfunc'})}}";
+    for (ty, links) in [(&b"\x6f\0\x01"[..], false), (b"\x70\0\x02", true), (b"\x70\x01\x01\x02", true)] {
         let b = t.object("table-b", &Object { imports: &[("same", 5, "env", "host", ty)], ..Object::default() });
         for flags in [&["--allow-undefined", "--no-gc-sections"][..], &["-r"]] {
-            let error = t.link_error(&[a.clone(), b.clone()], flags);
-            assert!(error.contains("type mismatch"), "{ty:x?} {flags:?}: {error}");
+            let inputs = [a.clone(), b.clone()];
+            if !links {
+                let error = t.link_error(&inputs, flags);
+                assert!(error.contains("type mismatch"), "{ty:x?} {flags:?}: {error}");
+                continue;
+            }
+            let out = t.link(&inputs, flags, "limits.wasm");
+            if flags[0] != "-r" {
+                assert_eq!(import_names(&out, host).len(), 1);
+            }
         }
     }
     let b = t

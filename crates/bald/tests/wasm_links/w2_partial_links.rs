@@ -426,6 +426,26 @@ fn partial_signature_mismatch_stubs_are_local_not_hidden() {
     assert_eq!(flags[0], "Flags:           [ BINDING_LOCAL ]");
 }
 
+/// As in wasm-ld, a partial link lists a definition that a mismatched call
+/// met first where that call named it: wasm-ld's definition takes over the
+/// symbol table slot of the reference it turned into a trap stub.
+#[test]
+fn partial_mismatched_definition_takes_the_slot_of_its_stubbed_call() {
+    let Some(t) = W::new() else { return };
+    let caller = t.cc("slot_caller", "long long f(long long); long long g(void){return f(3);} int h(void){return 1;}");
+    let definition = t.cc("slot_definition", "int f(int x){return x+1;}");
+    let names = [BALD, LLD].map(|linker| {
+        let out = t.path(&format!("slot_{linker:?}.o"));
+        t.run_ok(linker, &["-r", p(&caller), p(&definition), "-o", p(&out)]);
+        let yaml = tool("obj2yaml", &[p(&out)]).stdout;
+        let table = &yaml[yaml.find("SymbolTable:").expect(&yaml)..];
+        let table = &table[..table.find("- Type:").unwrap_or(table.len())];
+        yaml_values(table, "Name").into_iter().map(String::from).collect::<Vec<_>>()
+    });
+    assert_eq!(names[1][..3], ["g", "f", "h"], "{:?}", names[1]);
+    assert_eq!(names[0], names[1]);
+}
+
 /// As in wasm-ld, a partial link imports the indirect function table before
 /// the other imports, and names it in the symbol table where reading the
 /// first legacy input (one with no table symbol) created it, even when a

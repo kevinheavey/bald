@@ -66,13 +66,26 @@ Student intervals on paired log ratios. Every output matched.
 | Same, binary paths exchanged | 64 | +24.63% [+22.42%, +26.87%] |
 | Parallel initialization prototype | 32 | +0.49% [−1.93%, +2.97%] |
 
-Keep one typed allocation. On 64-bit Linux with glibc and multiple
-workers, reserve it fallibly and initialize in parallel from 256 KiB
-up to the 16 MiB large-object limit. The prototype ran the parallel
-pass below 32 MiB. The final limit avoids that work for larger tables.
-Small tables do not justify another parallel pass. The complete revised
-change in the standalone ELF linker on `948d3e4394` measured +0.86%
-[−1.38%, +3.14%] over 48 blocks on the same input.
+A separate parallel pass still cost 6.74% on 64 objects with
+unrestricted CPU affinity. For tables from 256 KiB up to 16 MiB on
+64-bit GNU/Linux, use the per-file counts already needed to split
+the output slices. If one file contributes over half the records
+and multiple workers are available, initialize a reserved vector in
+parallel to distribute page faults. Otherwise let the writers fault in
+their own zeroed pages from an anonymous mapping. Fall back to the
+allocator if mapping fails.
+For other platforms and sizes request a zeroed allocation directly.
+Every path checks the byte count and supplies initialized records.
+
+Compared the complete revision against `bc49d94d48` with 48 blocks
+per case, four workers and the same output checks. Placement matters,
+especially when one input owns the table.
+
+| Inputs | CPUs 2–5 | Unrestricted affinity |
+| --- | ---: | ---: |
+| 64 objects | −1.84% [−3.87%, +0.23%] | +0.53% [−0.38%, +1.44%] |
+| 128 Clang debug objects | +0.33% [−0.77%, +1.44%] | −0.64% [−1.65%, +0.38%] |
+| One object | −6.34% [−7.59%, −5.06%] | +2.47% [+1.20%, +3.75%] |
 
 ### Retaining relocations from many ELF objects (i9-14900K, 2026-12-21)
 
@@ -94,7 +107,7 @@ slices of the final tables in file order. The original implementation
 checked each slice before assuming initialization. Zeroing these buffers
 first cost 35 ms on Mold debug and 26 ms on Clang release in a separate
 experiment. The initialized writer above keeps the short-write checks
-and parallelizes initialization for intermediate sizes.
+and distributes page faults for intermediate sizes.
 
 These were warm-input links on Linux ext4 with a fresh output and an
 empty private cache. Both plain release binaries used `cc4c9c4ec1`.

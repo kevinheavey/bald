@@ -67,9 +67,9 @@ theorem sequence_length (start : Nat) (ss : List Shard) :
     rw [sequence,List.length_append,List.length_map,Shard.items_length,ih]
     simp [capacity]
 
-theorem item {ss : List Shard} {i : Nat} {s : Shard} {x : Name}
-    (hit : ss[i]? = some s) (occ : s.Occurs x) (start : Nat) :
-    (sequence start ss)[startOf ss i + s.ordinal x]? = some ⟨start+i,x⟩ := by
+theorem item_at {ss : List Shard} {i : Nat} {s : Shard} {x : Name}
+    {k : Nat} (hit : ss[i]? = some s) (atK : s.items[k]? = some x) (start : Nat) :
+    (sequence start ss)[startOf ss i + k]? = some ⟨start+i,x⟩ := by
   induction ss generalizing i start with
   | nil => simp at hit
   | cons a ss ih =>
@@ -79,8 +79,8 @@ theorem item {ss : List Shard} {i : Nat} {s : Shard} {x : Name}
       subst a
       have zero : startOf (s :: ss) 0 = 0 := by simp [startOf,capacity]
       rw [sequence,zero,Nat.zero_add,List.getElem?_append_left
-        (by rw [List.length_map,Shard.items_length]; exact Shard.bound occ),
-        List.getElem?_map,Shard.at_ordinal occ]
+        (by rw [List.length_map]; exact (List.getElem?_eq_some_iff.mp atK).1),
+        List.getElem?_map,atK]
       rfl
     | succ i =>
       have next : startOf (a :: ss) (i+1) = a.size + startOf ss i := by
@@ -89,6 +89,11 @@ theorem item {ss : List Shard} {i : Nat} {s : Shard} {x : Name}
         (by rw [List.length_map,Shard.items_length]; omega),
         List.length_map,Shard.items_length,Nat.add_sub_cancel_left,ih hit]
       rw [show start + 1 + i = start + (i + 1) by omega]
+
+theorem item {ss : List Shard} {i : Nat} {s : Shard} {x : Name}
+    (hit : ss[i]? = some s) (occ : s.Occurs x) (start : Nat) :
+    (sequence start ss)[startOf ss i + s.ordinal x]? = some ⟨start+i,x⟩ := by
+  exact item_at hit (Shard.at_ordinal occ) start
 
 theorem Allocated.read_label {ss : List Shard} {total : Std.U32} {bs : Bases} {t : Table}
     (h : Allocated ss total bs t) {q : Label} {x : Occurrence} {id : Std.U32}

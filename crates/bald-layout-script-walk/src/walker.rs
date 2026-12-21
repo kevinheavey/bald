@@ -391,11 +391,11 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
                 }
                 if let Some(group) = output.overlay.filter(|&g| !inputs.lld || self.overlay.group == Some(g)) {
                     let last = &mut self.loads.last[region_slot(region)];
-                    if load.is_none() && self.overlay.group != Some(group) {
-                        self.loads.last_end[region_slot(region)] = Some(body_dot);
+                    let leads = self.overlay.group != Some(group);
+                    self.dot = pass::absent_overlay_member(&mut self.overlay, last, group, (body_dot, load));
+                    if leads {
+                        self.loads.last_end[region_slot(region)] = Some(self.overlay.lma);
                     }
-                    let member = (body_dot, load);
-                    self.dot = pass::absent_overlay_member(&mut self.overlay, last, group, member);
                     return Ok(());
                 }
                 (self.dot, self.ignored_dot) = bald_layout_script_empty::absent_dot(

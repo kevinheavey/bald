@@ -7,13 +7,6 @@ import LinkSnapshot
 open LinkObjects LinkObjects.Observed
 open System (FilePath)
 
-private def load (dir : FilePath) (route : String) : IO Observed.Record := do
-  let text ← IO.FS.readFile (dir / "observed")
-  unless text.endsWith "\n" do throw (IO.userError "truncated observation")
-  let count := ((← dir.readDir).toList.filter (·.fileName.startsWith "obs-unit-")).length
-  let raw ← (List.range count).mapM fun n => IO.FS.readBinFile (dir / s!"obs-unit-{n}")
-  return ⟨route,(text.splitOn "\n").dropLast,raw⟩
-
 private def negative (r : Observed.Record) (v : Invocation) (report : LinkInputs.Report)
     (i : LinkResolve.Input) : IO Unit := do
   if let .ok _ := identify r v report i then
@@ -53,7 +46,7 @@ def main (opts : List String) : IO Unit := do
     let cmd ← IO.ofExcept (LinkConfig.parse args)
     let src ← IO.ofExcept (v.inputs cmd)
     let report : LinkInputs.Report := ⟨cmd.regular,cmd.archive,cmd.script,src⟩
-    let r ← load dir route
+    let r ← LinkHistoryNative.readRecord dir route
     let file ← IO.FS.readBinFile path
     let step ← LinkHistoryNative.sample dir v report r file reference
     if decisions then

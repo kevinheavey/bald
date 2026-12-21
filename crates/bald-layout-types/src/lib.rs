@@ -1,4 +1,4 @@
-use bald_elf_abi::{Phdr, Rela, Sym, layout::ElfClass};
+use bald_elf_abi::{Phdr, Sym, layout::ElfClass};
 use bald_elf_types::Arch;
 use bald_got_types::{GotOffset, GotTable};
 use bald_input_types::{DynamicSymbolId, GlobalId, InputSectionId, InputSymbolId, SectionRelocationId, SymbolValue};
@@ -645,7 +645,7 @@ const _: [(); std::mem::size_of::<(u32, u32, usize)>()] = [(); std::mem::size_of
 pub struct OutputRelocationSection {
     pub section: OutputSectionId,
     pub target: OutputSectionId,
-    pub entries: Vec<Rela>,
+    pub entries: bald_layout_records::relocations::Relocations,
 }
 
 pub struct TargetLayout {

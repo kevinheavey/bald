@@ -340,6 +340,9 @@ pub struct GcInputs<'a, 'link> {
     pub script: Option<&'a bald_script_sections::Sections>,
 }
 
+/// A failed sweep identifies the live SHF_LINK_ORDER record whose owner was collected.
+type MarkResult = Result<(Option<Box<GcParents>>, Vec<u64>), InputSectionId>;
+
 /// Run the compact GC engine after symbol resolution for links whose options
 /// can change definitions during `resolve_finish` (`--defsym`, aliases, and
 /// `--just-symbols`). Ordinary links use [`gc_early`] to overlap the same
@@ -350,7 +353,7 @@ pub fn collect_after_resolve<'link>(
     pre: GcPre<'link>,
     inputs: GcInputs<'_, 'link>,
     (lld, record): (bool, bool),
-) -> (Option<Box<GcParents>>, Vec<u64>) {
+) -> MarkResult {
     if lld && !inputs.resolution.rejected_symbols.is_empty() {
         collect_resolved::<true>(par, storage, pre, inputs, (lld, record))
     } else {
@@ -364,7 +367,7 @@ fn collect_resolved<'link, const CONDITIONAL: bool>(
     pre: GcPre<'link>,
     inputs: GcInputs<'_, 'link>,
     (lld, record): (bool, bool),
-) -> (Option<Box<GcParents>>, Vec<u64>) {
+) -> MarkResult {
     let files = inputs.files;
     let resolution = inputs.resolution;
     let keys = resolution.globals.len();
@@ -417,11 +420,7 @@ fn collect_resolved<'link, const CONDITIONAL: bool>(
 /// application converge to the same fixpoint — and sweep dead sections
 /// into the discard masks. Returns the mark's parents (when recorded) and
 /// the swept globals' bits (see `dead_globals`).
-pub fn gc_finish<'link>(
-    par: &bald_par::Par,
-    early: GcEarly<'link>,
-    inputs: GcInputs<'_, 'link>,
-) -> (Option<Box<GcParents>>, Vec<u64>) {
+pub fn gc_finish<'link>(par: &bald_par::Par, early: GcEarly<'link>, inputs: GcInputs<'_, 'link>) -> MarkResult {
     let GcInputs {
         lld,
         relocatable,
@@ -608,8 +607,16 @@ pub fn gc_finish<'link>(
     } else {
         Vec::new()
     };
-    bald_gc_state::sweep_link_order(par, files, discarded);
-    (live.into_parents().map(Box::new), dead)
+    let mut lost = bald_gc_state::sweep_link_order(par, files, discarded, &live);
+    if let Some(&first) = lost.first() {
+        if lld {
+            return Err(first);
+        }
+        if let Some(target) = bald_gc_state::referenced_link_order(files, resolution, discarded, &mut lost) {
+            return Err(target);
+        }
+    }
+    Ok((live.into_parents().map(Box::new), dead))
 }
 
 /// `dead_globals` for every global, from the walk's note of each section

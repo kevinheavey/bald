@@ -335,6 +335,15 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   references from kept sections (GNU ld 2.44 also warns for collected ones).
 - `-Bsymbolic-functions` and `-Bsymbolic-non-weak-functions` bind only
   STT_FUNC, as in lld: an IFUNC stays interposable (GNU ld binds it).
+- In LLD mode a `-Bsymbolic` library binds GNU-unique data locally, as lld
+  does, but a GNU-unique thread-local that only general-dynamic code reaches
+  is named in both words of its GOT pair, so the loader's unique table gives
+  every module one C++ `inline thread_local` instance. LLD 23 names it in the
+  module record only and keeps the offset local: right when the table picks
+  this library, a read of another module's block at this library's offset
+  when it picks another. Descriptor (the AArch64 default) and initial-exec
+  slots stay local, as in lld. GNU ld names unique thread-locals in every
+  model.
 - Under a dynamic list a library binds unlisted exports directly, including
   IFUNCs and thread-locals (GNU ld leaves those interposable), as lld does.
 - `.symtab` writes hidden, internal and version-script-localized definitions
@@ -458,6 +467,15 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   segment's code or RELRO data, so those images crash or read zeros. The
   PT_GNU_RELRO likewise starts at the first page holding no writable data,
   so the loader never makes such data read-only.
+- In LLD mode a `PHDRS` LOAD whose sections are all empty stays in the table
+  (ld.lld drops it, LLD #94668). Its offset matches its address modulo the
+  page size, since glibc refuses a library otherwise. One that would share a
+  page with another LOAD names the next page boundary: loaders map the whole
+  page of an address inside one, over the neighbour's contents.
+- In GNU mode an `OVERLAY` member always loads after the previous one unless
+  the overlay has an `AT`. When any later section, even an empty one, sits
+  above the member, GNU ld loads it at its run address instead, on top of the
+  first member, and then refuses the overlap.
 - Under a `-z now` script's `.got` the GOT's own slots precede `.got.plt` (ld
   puts `.got.plt` first).
 - Without a script, strings are not tail-merged, in both modes.
@@ -1067,6 +1085,11 @@ prefix and takes three bytes when replaced by a NOP.
   beside `/PROFILE`, `/ORDER`, or an explicit REF or ICF. Unlike lld, and as
   link.exe does, the REF that is the default without `/DEBUG` does not turn
   it off.
+- Incremental layout gives a contribution of 16 MiB or more a quarter more
+  room in place, not the slot ladder, and no share of the tail reserve. An
+  edit that outgrows that room links in full. Before this rule, the slot plus
+  the reserve made a 100 MiB array 400 MiB of image. A 1 GiB array also
+  failed `/DEBUG` links as too large for a PE.
 
 - **Imports.** Without `/OPT:REF` lld-link also makes jump thunks for
   `dllimport`-only imports; bald deliberately does not (nothing can reach

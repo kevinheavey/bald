@@ -8,6 +8,7 @@ tables, and section headers. No other linker, output file or placement
 witness participates in construction.
 
 For static AArch64 and RV64 objects, see [instruction relocations and audits](link-arch.md).
+For GOTPCREL, relaxation and static PIE, see [x86-64 PIC](link-pic.md).
 For shared objects, see [dynamic ELF output](link-dynamic.md).
 For a PIE with a C main and pthread TLS, see [glibc startup](link-tls.md#glibc-startup).
 
@@ -25,11 +26,12 @@ python3 verification/link_reference.py "$ref"
 cargo build --locked -p bald-elf --no-default-features
 python3 verification/link_reference.py "$ref" --bald target/debug/bald-elf
 python3 verification/link_reference_layout.py "$ref" --bald target/debug/bald-elf
+python3 verification/link_pic.py "$ref" --bald target/debug/bald-elf
 ```
 
 For a direct link, supply a new output filename. Options may appear
 among the input files. Use `--` to end option processing. You may mix
-objects, regular and thin GNU archives, and explicit groups. By default a consecutive
+objects, regular and thin GNU archives, [BSD archives](#bsd-archives) and explicit groups. By default a consecutive
 run of lazy archives forms one search group. Use `--start-group` and
 `--end-group` to set boundaries explicitly. A group can rescan earlier
 members to satisfy dependencies introduced by later members of that
@@ -51,7 +53,7 @@ linkers that keep lazy definitions for later backward references.
 * Each `--defsym=NAME=VALUE` defines an absolute symbol. Values are unsigned
   ELF64 integers in decimal (no leading zeros) or hexadecimal with a `0x`
   prefix. Duplicate strong definitions fail.
-* `--whole-archive` loads every member of subsequent GNU archives at
+* `--whole-archive` loads every member of subsequent archives at
   that point in the object list. `--no-whole-archive` restores lazy
   extraction. Turn off whole-archive mode before `--start-group`.
   Regular objects are unaffected by these switches. Section GC still applies.
@@ -144,7 +146,7 @@ objects, GNU archives and thin archives.
 ## Lazy archive payloads
 
 The x86-64 static linker reads the ELF headers and symbol declarations
-of every member of an ordinary or thin archive. It checks the entire GNU
+of every member of an ordinary or thin archive. It checks the entire
 index, including entries for members that no input requests. It then
 decodes sections and relocations for regular objects and extracted
 members. A whole archive selects every member.
@@ -160,6 +162,69 @@ selection sees the same objects before and after decoding. Every selected
 file slot uses the full reader. An unselected slot contributes no parts.
 [Origin](../verification/LinkReferenceOrigin.lean) follows each selected
 slot back to its input bytes.
+
+The [archive scan](../verification/LinkReferenceSequence.lean) uses
+declarations to decide which files participate in GOT, TLS and unwind detection.
+A dormant member containing TLS, a GNU IFUNC definition or an executable
+stack request cannot change the profile of the executable. Its symbols
+still have to match the archive index. A selected TLS file activates
+the existing runtime reader. A selected resolver or executable stack
+request still fails the static checks.
+
+[`indexed_selection`](../verification/LinkReferenceLoading.lean) relates
+the preliminary declaration list to the selected files.
+[`inspected_inputs`](../verification/LinkReferenceInput.lean) covers every
+regular object and selected member. [The tests](../verification/link_reference_catalogue.py)
+exercise mixed archives in both ordinary and thin form. A separate
+freestanding check linked `getpid` from the system glibc `libc.a` and used
+`--eh-frame-hdr` to audit the resulting frame records with and without
+symbols. That example supplies its own entry point and exit syscall.
+
+The [archive scan](../verification/LinkReferenceSequence.lean) uses
+declarations to decide which files participate in GOT, TLS and unwind detection.
+A dormant member containing TLS, a GNU IFUNC definition or an executable
+stack request cannot change the profile of the executable. Its symbols
+still have to match the archive index. A selected TLS file activates
+the existing runtime reader. A selected resolver or executable stack
+request still fails the static checks.
+
+[`indexed_selection`](../verification/LinkReferenceLoading.lean) relates
+the preliminary declaration list to the selected files.
+[`inspected_inputs`](../verification/LinkReferenceInput.lean) covers every
+regular object and selected member. [The tests](../verification/link_reference_catalogue.py)
+exercise mixed archives in both ordinary and thin form. A separate
+freestanding check linked `getpid` from the system glibc `libc.a` and used
+`--eh-frame-hdr` to audit the resulting frame records with and without
+symbols. That example supplies its own entry point and exit syscall.
+
+A freestanding Rust `.rlib` can contain ELF metadata objects alongside
+the compiled code. The metadata objects occupy physical slots even when
+they export no symbols. [The Rust cases](../verification/link_reference_rust_archive.py)
+link an actual `no_std` library both lazily and as a whole archive, check
+the result with and without symbols and verify that excluded metadata
+and embedded LLVM bitcode stay out of the image. GNU ld 2.42 treats
+the missing `.note.GNU-stack` in the metadata members as a request for
+an executable stack when every member is included. That GNU whole-archive
+fixture requests `-z noexecstack`. Both audits reject a copy with the
+execute bit set on `PT_GNU_STACK`.
+
+## BSD archives
+
+The [reader](../verification/LinkReferenceBsd.lean) recognizes the
+`#1/` extended names emitted by `llvm-ar --format=bsd` and
+`--format=darwin`. Each member's size includes its inline name and any
+name padding. The reader accepts little-endian `__.SYMDEF` and
+`__.SYMDEF_64` maps in member order. It checks the symbol string
+offsets, byte counts, padding and every member offset against the
+physical archive, including unused members. A whole archive can omit
+the map. Short BSD headers and sorted maps are outside this profile.
+
+[The proofs](../verification/LinkReferenceBsdProofs.lean) follow the
+headers to the end of the archive, recover ranlib pairs from the raw
+map and locate each selected object after its name. [Tests](../verification/link_reference_bsd.py)
+exercise both index widths, names containing spaces, whole archives,
+group rescans and corrupt inputs. GNU ld expects a GNU symbol index
+for ELF inputs, so the BSD comparisons use Bald in LLD mode.
 
 ## Thin archives
 
@@ -240,6 +305,10 @@ prevent linking. A live weak reference can resolve to zero only when
 all selected declarations of that name are weak. Dormant archive members
 cannot change this decision. [Tests](../verification/link_reference_live.py)
 cover archive demand, discarded references and forced roots.
+For [history replay](link-history.md), a live use with no definition is
+a resolution failure. An otherwise resolved use whose storage was
+discarded has a separate diagnostic. It cannot justify accepting a
+rejected edit as an unresolved symbol.
 
 ## Excluded sections
 
@@ -259,6 +328,13 @@ flags zero or `GRP_COMDAT`. Reaching one member of a surviving group
 keeps the other selected members during section GC. Relocations from
 those members can in turn keep other sections alive.
 
+An unnamed local `STT_SECTION` signature takes the name of the
+section it identifies. The section must exist and have a nonempty
+name. This handles the `.stapsdt.base` groups in the system
+`libsupc++.a` and `libstdc++.a` archives. A freestanding probe used
+both atomic helpers from these libraries. Lean, GNU ld and Bald
+produced executables that returned 42 and passed both audits.
+
 Only COMDAT groups compete by signature. Two ordinary groups with the
 same signature survive independently, even alongside a COMDAT with that
 name. The [reader and proofs](../verification/LinkReferenceGroups.lean)
@@ -267,10 +343,35 @@ out-of-file members, duplicate membership and missing `SHF_GROUP` bits
 are errors. [Tests](../verification/link_reference_groups.py) exercise
 both orders, GNU and thin archives, GC and a relocation from a sibling.
 
+## Allocated ELF notes
+
+On x86-64 a regular object or extracted archive member can supply
+read-only, four-byte-aligned `SHT_NOTE` sections named `.note` or
+`.note.*`, including `.note.ABI-tag`. [The reader](../verification/LinkNote.lean)
+checks the record lengths, owner terminators and padding extents.
+[The proofs](../verification/LinkReferenceNoteProofs.lean) follow the
+records through selection and section GC to a packed `SHT_NOTE` section,
+a `PT_NOTE` view and its load segment. A valid `.note.gnu.build-id` from
+a partial link identifies that earlier file and is dropped. GNU property
+notes use the separate merge rules below.
+
+[The audit](../verification/LinkReferenceNoteAudit.lean) accepts a
+`PT_NOTE` spanning several sections. It locates each payload only at a
+record boundary, checks the read-only mapping and prevents two groups
+from claiming the same bytes. With a directory it checks the named
+sections too. [Tests](../verification/link_reference_notes.py) include
+coalescing, lazy selection, mixed property and ABI notes, a partial
+link, corrupted records and images with the section directory removed.
+Ordinary notes with relocations or script-controlled placement are
+outside this profile.
+
 ## GNU x86 properties
 
-The [reader](../verification/LinkProperty.lean) accepts an allocated
-`.note.gnu.property` with sorted, unique x86 word descriptors. The
+The [reader](../verification/LinkProperty.lean) accepts a
+`.note.gnu.property` with sorted, unique x86 word descriptors.
+The section can have `SHF_ALLOC` or zero flags. Rust archive metadata
+members such as `lib.rmeta` can carry the latter form. Both forms must
+pass the same descriptor and alignment checks. The
 linker merges the notes of regular objects and extracted archive
 members before section GC. A file whose code is collected still counts.
 Linker-defined symbols and generated script data cannot change the result.
@@ -440,10 +541,10 @@ does not supply these symbols.
 | Names | Value in the final load map |
 | --- | --- |
 | `__ehdr_start`, `__executable_start` | Address of the mapped ELF header |
-| `etext`, `_etext`, `__etext` | Highest end of an executable load |
+| `etext`, `_etext`, `__etext` | Highest end of a nonempty executable load |
 | `edata`, `_edata` | Highest end of a load's nonempty file-backed range |
 | `__bss_start` | Start of the first writable zero-fill tail, or the initialized end if none exists |
-| `end`, `_end` | Highest end of a load in memory |
+| `end`, `_end` | Highest end of a nonempty load in memory |
 
 Ends are exclusive. They include any padding inside a load. A trial
 link establishes the layout. The final pass publishes absolute symbols
@@ -611,6 +712,14 @@ compilers, archive extraction, scripts, GC and corrupt associations.
 
 ## Packed layout
 
+A `PT_LOAD` with zero file size contributes no file bytes. GNU ld
+can place the offset of such a BSS segment inside the ELF header.
+[The mapping proof](../verification/RelrMapping.lean) still requires
+disjoint virtual ranges including zero-fill tails and disjoint nonempty
+file ranges. [The regression](../verification/link_reference_bss_load.py)
+audits a COMMON allocation with both full and stripped outputs, then
+checks that supplying a file byte or overlapping memory is rejected.
+
 The default [section planner](../verification/LinkReferencePacking.lean)
 collects equal input names with matching permissions, storage type,
 link-order and large-section flags. Each group preserves input order
@@ -618,8 +727,10 @@ except for the numeric priorities of
 [function pointer arrays](#constructor-and-destructor-arrays) and the
 owner order of [link-order metadata](#link-order-metadata).
 Other dotted names stay distinct. Frame records keep individual headers
-for the audit. Alignments above a page also start a separate section
-to avoid materializing large gaps.
+for the audit. File-backed inputs aligned above a page start separate
+sections to avoid materializing large gaps. Over-aligned NOBITS inputs
+with the same name and attributes form one group. They leave any
+ordinary inputs of that name together in their own group.
 Each section starts at its strictest alignment and each contribution
 still gets its own aligned address and relocation base.
 
@@ -633,7 +744,8 @@ sections, where every unrelocated byte is a separate literal. Sorting
 the ranges leaves the writes in their original order.
 
 The [compiled planner](../verification/LinkReferenceBuckets.lean)
-indexes eligible inputs by their output name, flags and storage class,
+indexes eligible inputs by output name, flags, storage type, note status
+and whether alignment exceeds a page,
 then walks the [ordered inputs](../verification/LinkArrayOrder.lean) to
 consume each group at its first occurrence. The map's iteration order
 cannot affect the file. The
@@ -644,17 +756,31 @@ enables the compiler to substitute the indexed implementation.
 permissions, putting initialized data before NOBITS. A load ends its file
 image at the last initialized byte. Alignment gaps before BSS and all
 subsequent zero storage use only virtual memory. The next load after
-a zero-fill tail begins on a fresh page. The [TLS profile](link-tls.md) uses the same packing for
-ordinary sections after its separate template.
+a zero-fill tail begins on a fresh page. Within each permission class,
+over-aligned BSS follows ordinary BSS in a separate load. The planner
+skips the gap before that load. [`zero_load`](../verification/LinkReferencePadding.lean)
+proves that the emitted load has zero file size and every byte in its
+memory range reads as zero, including gaps between sections.
+The [TLS profile](link-tls.md) uses the same packing for ordinary
+sections after its separate template.
+
+In GNU mode, Bald's [default placement](../crates/bald-layout-builtin-reuse/src/gaps.rs)
+keeps the empty data cursor for `_edata` and starts a load containing only
+over-aligned BSS at its first reservation. With `_edata` at `0x402000`
+and BSS aligned to 32 KiB at `0x408000`, the load can use file offset
+zero even if the executable is smaller than 8 KiB.
 
 The [coalescing proofs](../verification/LinkReferenceCoalescing.lean)
 show that each eligible class appears in exactly one output section,
 with all occurrences in the order above. In a default layout with alignments
 up to one page, the payload loads have strictly increasing permission
 values. The planner needs at most three of them (R, RX, RW), regardless of
-the number of inputs or output sections. `program_bound` reads at most
-five program headers, including the read-only header mapping and GNU
-stack, plus two when [GNU x86 properties](#gnu-x86-properties) survive.
+the number of inputs or output sections. Including the read-only
+header mapping and GNU stack, `program_bound` allows five headers.
+When only the file-backed inputs obey that alignment bound,
+`load_order` and `zero_program_bound` allow at most eight headers.
+Both bounds add one per output note section and two when
+[GNU x86 properties](#gnu-x86-properties) survive.
 For scripts with generated headers,
 `maximal` proves that every load boundary separates a pair of sections that cannot share
 a load under the ordering and gap rules.
@@ -1229,6 +1355,10 @@ Two stress cases pack 1,172 BSS contributions into one
 output section or 1,172 distinct sections. Both share one writable load
 and run under Linux's 64 KiB program header table limit. The second
 checks each NOBITS row and reads the final zero-fill byte at runtime.
+The [over-aligned cases](../verification/link_reference_wide_bss.py)
+repeat both tests at 8 KiB alignment. A mixed case checks the ordinary
+and over-aligned groups with both image audits and repairs four
+mutations to the permissions, extent, file size and offset.
 A [scripted case](../verification/link_reference_phdr.py) places all
 1,172 names in even then odd order, repeats one selector and checks
 every output name, address and size under an inherited writable load.
@@ -1287,10 +1417,13 @@ the resulting remap even without a section directory.
 
 The [writer](../verification/LinkReferenceScriptPrograms.lean) uses the
 [region interpreter](dyn-region.md) to derive the table. Each declared
-load must contain live storage and have the exact permissions of all its
-members. The checker resolves inherited membership once per declaration
-and reuses it for each output. A load can carry initialized data followed
-by a zero-fill tail.
+load must have the exact permissions of all its members. The checker
+resolves inherited membership once per declaration and reuses it for
+each output. Even a description that matches no input can set the tag
+for a later section. The interpreter carries the tag through empty
+descriptions in placement order. A load can carry initialized data
+followed by a zero-fill tail.
+
 The first load may include `FILEHDR PHDRS` together. A leading
 `PT_PHDR PHDRS` requires that mapping. A trailing non-executable
 `PT_GNU_STACK` is optional. With a header mapping the first instruction
@@ -1300,6 +1433,29 @@ can follow the program table directly, subject to input alignment.
 PHDRS { code PT_LOAD FILEHDR PHDRS FLAGS(5); }
 SECTIONS { .text 0x400000 + SIZEOF_HEADERS : { *(.text) } :code }
 ```
+
+A separate read-only load can hold just the ELF header and program
+table. Its base is the last page boundary that leaves enough space
+before the first payload. For example, with five program headers the
+table ends at file offset 344. Starting text at
+`0x400000 + ALIGN(SIZEOF_HEADERS, 64)` leaves 40 bytes of padding.
+The two mappings must translate that page to the same file page.
+The first load must end exactly at the table, so a second mapping
+cannot make additional read-only data executable.
+
+The [writer](../verification/LinkReferenceScriptVacant.lean) places a load with neither headers nor members at a page boundary
+after the previous load, respecting the address of its first explicitly
+tagged empty output as a lower bound. It keeps the output's load address
+for `p_paddr` unless the declaration supplies an `AT` override. Both
+lengths are zero, so the load contributes nothing to `_end` or `_etext`.
+
+The [proofs](../verification/LinkReferenceScriptVacantProofs.lean)
+show that such a load covers no byte and must start beyond the last
+page of every preceding live load. The [tests](../verification/link_reference_vacant.py)
+read the ELF magic through `__ehdr_start`, exercise repair and reject
+a remap of a data page even after stripping. The audit still requires a
+row for every declaration. An image that omits an empty load or changes
+its mapping cannot satisfy that script.
 
 Without `FILEHDR`, round the header reservation up to a page.
 [after_headers](../verification/LinkReferenceScriptPhdrPacking.lean)
@@ -1374,7 +1530,10 @@ its file extent and the RISC-V vendor and file record headers, and
 includes it in `SIZEOF_HEADERS`. The
 [tests](../verification/link_reference_phdr.py) compare GNU ld,
 LLD and both Bald modes and reject changed mappings and stale headers.
-
+A [freestanding C test](../verification/link_arch_packing.py) links two
+archive members into ROM and RAM on x86-64, AArch64 and RV64. It checks
+GC, a shared data load with an 8 KiB-aligned BSS contribution and a
+header-only load. Both audits reject a missing row from the mapped table.
 
 ## Frame records
 
@@ -1444,9 +1603,10 @@ exception data.
   file and virtual address in the same load with appropriate permissions
   and alignment. Permission changes start a new page in the constructor.
   An external image can also map just the ELF and program headers read-only
-  and start executable text immediately afterwards on the same page.
-  [Follows.shared_page](../verification/LinkReferenceRuntime.lean) proves
-  the page-rounded header and text mappings have the same virtual and file page. Contributions
+  and start aligned executable text on the same page.
+  [Follows.shared_page and Follows.header_padding](../verification/LinkReferenceRuntime.lean)
+  prove that both mappings have the same page base and that every
+  header byte retains its original file offset. Contributions
   occupy distinct memory ranges, including uninitialized objects. The entry lies
   inside executable file bytes. The canonical layout has a read-only
   header load, packed loads and a non-executable stack.
@@ -1462,6 +1622,20 @@ exception data.
   contribution to the actual containing program header. The virtual and
   file cursors advance independently. An 8 MiB-aligned BSS and a boundary
   case at 2^46 each keep the file below 32 KiB.
+* [packed_storage](../verification/LinkReferencePackedStorage.lean)
+  follows each selected input through its actual ELF section and load.
+  For every byte of initialized storage the loader uses the contribution's
+  own file offset plus the byte index. Every NOBITS byte reads as zero
+  with no file offset. `input_stored` gives the same byte result for any
+  validated mapping, including the ones recovered by an audit.
+* [placed_exact and packed_input](../verification/LinkReferenceScriptPhdrInputs.lean)
+  prove the corresponding result with explicit `PHDRS`. The declared
+  allocator preserves the complete multiset of input contributions.
+  The script's requested address, indexed ELF row, inherited load name,
+  table slot and relocation base agree on the position, permission class,
+  alignment and storage of each input. The [integration test](../verification/link_reference_packed_inputs.py)
+  reverses two code owners and checks their metadata, aligned data and
+  zero tail in fresh, repaired and stripped images.
 * [zero_tail and zero_gap](../verification/LinkReferencePadding.lean)
   cover gaps within and between sections. In a constructed file, every
   address in a packed load outside the initialized inputs reads as zero.
@@ -1469,6 +1643,18 @@ exception data.
   and reads as zero even for a checked file. A Linux fixture reads four
   such gaps. Modifying physical bytes past `p_filesz` leaves the result
   unchanged. Modifying file-backed padding changes it.
+* [ScriptPhdr.zero_gap and zero_load_gap](../verification/LinkReferenceScriptPadding.lean)
+  extend the padding guarantee to declared loads. Given the checked
+  input-field bounds (`Contained`), no literal or relocation can write
+  to a gap. Every file-backed byte inside a placed output lies between
+  the header reservation and the symbol table. The same zero guarantee
+  covers gaps between outputs in that payload and the virtual tail.
+  For supported jobs `zero_prefix` also covers the file padding after
+  the header reservation and before all initialized outputs, even when
+  the gap lies outside the declared load extents.
+  The [Linux test](../verification/link_reference_layout.py) exercises
+  both header policies, then repairs a file with stale padding and
+  compares every byte with the original image.
 * [checked_file](../verification/LinkReferenceCanonical.lean) characterizes
   all files accepted by `--check` for a successful link. They have the
   constructed file's length and agree byte for byte on the directory,
@@ -1808,6 +1994,15 @@ placements from the entry and relocation graph alone.
    the link. Its [external model](../verification/aeneas/GlobalFast/FunsExternal.lean)
    checks the length and assumes the unsafe borrow is valid.
 
+   The [translated constructor](../verification/aeneas/LinkGlobalUndefined.lean)
+   starts a global with a weak undefined definition, undefined rank,
+   no strong reference and cleared flags. Splitting a name into its
+   pointer and 32-bit length preserves the original slice on readback,
+   including empty and non-UTF-8 names. A length that cannot fit in
+   32 bits fails the pointer adapter's conversion. The [native test](../crates/bald-resolve-types/tests/undefined_name.rs)
+   checks the initial state and that moving the globals preserves
+   the borrowed slices.
+
    [Coalesced COMMON definitions](../verification/aeneas/LinkStorageAddress.lean)
    use the translated block-relative address calculation in both modes.
    Every retained COMMON winner has a packed output row on the reference
@@ -2074,6 +2269,43 @@ placements from the entry and relocation graph alone.
    boundaries. The check reverses branch successors and mutates
    operands, including the destination index and slice length.
 
+   Rust's [occurrence constructors](../verification/aeneas/LinkOccIdentity.lean)
+   keep the key flag separate from a 31-bit length. All ones in the
+   length field select a wrapped name. Before scattering, the
+   [translated length check](../verification/aeneas/LinkOccCheck.lean)
+   rejects any original name at or above that sentinel. A short
+   string table needs no scan because each name ends before its NUL.
+   Larger tables remain valid when their individual names fit. A read
+   before numbering returns the original length and confirmation
+   hash. [Local numbering](../verification/aeneas/LinkOccStore.lean)
+   puts the ID in the high half of the word, clearing the low half
+   for an original name and preserving a wrapped name's side index.
+   The [atomic adapter](../verification/aeneas/OccData/FunsExternal.lean)
+   exposes the store argument to an arbitrary observer. The proof
+   identifies it uniquely and checks the next read assuming that
+   the shard owns the write and the next phase sees the stored word.
+
+   The [input bound](../verification/aeneas/LinkBatchLengths.lean)
+   follows the symbol table's `sh_link` and uses the checked NUL of
+   each physical name. [Across the selected files](../verification/aeneas/LinkBatchChecked.lean)
+   the length checks succeed exactly when every nonlocal name fits.
+   The [stored index](../verification/aeneas/LinkBatchAbsolute.lean)
+   adds the first-global boundary at byte 44 of the symbol table
+   header to the suffix index. The host addition and 32-bit cast
+   preserve the absolute row used by both name and binding readers.
+
+   The [occurrence builder](../verification/aeneas/LinkBatchPack.lean)
+   uses the key lookup, absolute row and translated constructor.
+   [Each record](../verification/aeneas/LinkBatchRecords.lean) carries
+   the physical symbol index and key flag. After [scatter](../verification/aeneas/LinkBatchPackedFile.lean),
+   the worker reads comparisons from the records between its offsets,
+   using only the payload to skip keyed entries and recover the
+   confirmation hash and length. [In file order](../verification/aeneas/LinkBatchPackedRanges.lean)
+   these reads supply every unkeyed input of the numbering pass.
+   [Both writers](../verification/aeneas/LinkBatchPacked.lean) use the
+   resulting table. A shard exceeding the local ID limit still
+   reaches the same rejection before the global prefix sum.
+
    An [unkeyed mask](../verification/aeneas/LinkScatterMask.lean)
    starts at zero in each file. A zero key sets the bit for its shard.
    A nonzero key preserves every bit. [Testing a bit](../verification/aeneas/LinkScatterSkip.lean)
@@ -2090,6 +2322,122 @@ placements from the entry and relocation graph alone.
    and checks both slice bounds, the keyed skip, the hash table call,
    the local number store and the final per-shard limit. Reversed
    branches and changes to those operands must fail the check.
+
+   The [compiled resolution walk](../verification/aeneas/control/ShardSlots.lean)
+   checks that map entries and file IDs share the shard base. It
+   follows both range offsets, the empty-file skip and the optional
+   lookahead. Only the keyed branch reads a pointer at the suffix
+   index. The other branch loads the occurrence's local number.
+   Both rebase and write through the same file handle and index.
+   The check rejects six branch reversals and 34 operand mutations.
+
+   [Counting one shard](../verification/aeneas/LinkKeyCensus.lean)
+   in the permutation of distinct spellings gives the actual sum of
+   keyed and unkeyed counts, even for an uneven partition. The
+   [host-width additions](../verification/aeneas/LinkKeyLimit.lean)
+   fit on both host widths under the global 32-bit bound. The
+   [worker checks](../verification/aeneas/LinkBatchLimit.lean) use
+   Rust's translated `LOCAL_MASK`. Exactly 2²⁸ distinct names in a
+   shard are allowed. [Guarded numbering](../verification/aeneas/LinkBatchGuarded.lean)
+   passes the same counts to the global prefix sum when every shard
+   fits and reaches a panic in the replay if any shard is too large.
+   Every local number in an accepted shard then fits in 28 bits.
+
+   During [file-slot publication](../verification/aeneas/LinkBatchCarry.lean)
+   subtracting the file's first-global boundary from the stored symbol
+   number recovers the original suffix position. Only the keyed path
+   reads the temporary word there. The [other path](../verification/aeneas/LinkBatchLocal.lean)
+   reads the ID stored in the occurrence from the [worker's entry](../verification/aeneas/LinkBatchPackedWorkers.lean).
+   [Resolution](../verification/aeneas/LinkBatchPackedWalk.lean) visits
+   the full ranges, including keyed rows skipped during comparison.
+   [Both paths](../verification/aeneas/LinkBatchPublish.lean) recover
+   the exact index in the shard's region. Rebasing it gives the ID
+   returned by the [name index](../verification/aeneas/LinkBatchPublication.lean)
+   and used by [both writers](../verification/aeneas/LinkBatchPublished.lean).
+   This replay assumes visibility of the completed worker stores
+   across the phase boundary.
+
+   Rust's [initialized-slot tracker](../crates/bald-resolve-shard-state/src/lib.rs)
+   allocates one word per 64 slots, rounding up for a partial final
+   word. The [translated indexing](../verification/aeneas/LinkReadyBit.lean)
+   uses the zero-based local ID. A [bit update](../verification/aeneas/LinkReadyWord.lean)
+   preserves every other position including padding. When each first
+   visit marks its slot, the [initialized count](../verification/aeneas/LinkReadyState.lean)
+   is exactly the number of distinct visits. The count reaches the
+   region length if and only if every slot has been visited.
+
+   The [region proof](../verification/aeneas/LinkReadyRegion.lean)
+   models an unwritten slot by `none` and an initialized payload by
+   `some`. It runs the translated tracker at every visit. The first
+   visit writes an empty slot before marking it ready. A repeat reads
+   an initialized slot without invoking the constructor. The [walk](../verification/aeneas/LinkReadyWalk.lean)
+   records that distinction for every row in order. Given coverage of
+   all local IDs and consistent payloads for repeated IDs, the [final
+   prefix](../verification/aeneas/LinkReadyFinish.lean) is the whole
+   region, in local ID order. The [compiled caller](../verification/aeneas/control/ShardInit.lean)
+   checks the region bounds, constructor, write, mark, later borrow
+   and length supplied to the unsafe prefix conversion.
+
+   For an original occurrence, the [name reconstruction](../verification/aeneas/LinkReadyOriginal.lean)
+   uses the stored length and absolute symbol number after publication.
+   The [translated ELF reader](../verification/aeneas/LinkReadySpelling.lean)
+   recovers the string offset. A terminator inside the linked string
+   table proves that [adding the length and borrowing the range](../verification/aeneas/LinkReadyBorrow.lean)
+   are safe. The empty case takes no slice of the string table. Reading
+   the initialized global returns exactly the bytes of the selected
+   input row even when the local number has replaced the confirmation hash.
+   The [compiled closure](../verification/aeneas/control/ShardSpelling.lean)
+   checks the empty constant and the separate side-table lookup for
+   wrapped names. For an original nonempty name, both ends of the
+   checked slice use the same `st_name`. The end adds the recorded length.
+   The check follows the returned slice and its metadata through both
+   reborrows. Only original names enter the reconstruction proof.
+
+   [Initialization from selected files](../verification/aeneas/LinkReadyImage.lean)
+   discharges the coverage and consistency conditions of the region
+   proof for all 16 shards. [Inverting the directory](../verification/aeneas/LinkReadySource.lean)
+   finds a selected input row for each local number, even if no relocation
+   uses it. The [ordered visits](../verification/aeneas/LinkReadyVisits.lean)
+   use the actual key or local-number read from each published record.
+   The [first visit](../verification/aeneas/LinkReadyCover.lean)
+   determines the borrowed spelling. Later visits to that number have
+   identical bytes. The [final name region](../verification/aeneas/LinkReadyNames.lean)
+   has no holes, and each file slot points to its own spelling at the
+   rebased ID. This models the immutable name fields of the globals.
+   It does not replay changes to each definition during the walk.
+
+   [Joining the exposed regions](../verification/aeneas/LinkReadyJoin.lean)
+   gives one array of borrowed names, with the global count as its length.
+   [Reading by ID](../verification/aeneas/LinkReadyGlobal.lean)
+   recovers the bytes of every selected row. Conversely, every valid
+   ID has such a row. The [order proof](../verification/aeneas/LinkReadyOrder.lean)
+   recovers the native sequence of labels from those bytes and shows that
+   the array contains each distinct selected spelling exactly once.
+
+   [One fresh target table](../verification/aeneas/LinkReadyTable.lean)
+   runs the selector once per ID with the [initial fields](../verification/aeneas/LinkReadySeed.lean)
+   of that name's translated constructor. The two translations use
+   different pointer representations. The proof allows any opaque
+   address for each immutable name. The [query](../verification/aeneas/LinkReadyQuery.lean)
+   takes its key from the borrowed bytes. Only a missing definition
+   uses the weak bit, taken from the first matching writer input.
+   [The result](../verification/aeneas/LinkReadyFields.lean)
+   supplies the eager address and SIZE observations at every ID either
+   writer can inspect, for GNU selection and ordinary LLD selection.
+   The simulated defining slots in those writer contexts are still
+   per-file representatives. The table records an unresolved target as
+   `none`, with no requirement that unused rows resolve.
+
+   The [defining file table](../verification/aeneas/LinkDefiningRows.lean)
+   uses selected inputs in extraction order. Its compact file numbers
+   can differ from physical archive positions. A [file-backed winner](../verification/aeneas/LinkDefiningWinner.lean)
+   at a live site has a selected file, an absolute symbol index and an
+   entry whose size is the decoded ELF size. The [translated ID constructor](../verification/aeneas/LinkDefiningId.lean)
+   checks both conversions for every pair of 32-bit inputs. Its extracted
+   assertions fail on larger inputs. The table must fit the host and
+   have at most 2³² files. A [native test](../crates/bald-resolve-shards/tests/sparse_exclusions.rs)
+   checks an ordinary winner and a zero-valued absolute in two different
+   file orders, with a dormant candidate and a weaker definition.
 
    [Whole-link numbering](../verification/aeneas/LinkBatchShards.lean)
    shares this allocation across every initialized contribution in a
@@ -2622,7 +2970,7 @@ object definitions, absolute definitions,
 global `STT_OBJECT` and `STT_COMMON` tentative definitions,
 [ordinary and COMDAT groups](#elf-section-groups), GNU section retention,
 [excluded sections](#excluded-sections), [link-order metadata](#link-order-metadata),
-[GNU x86 properties](#gnu-x86-properties),
+[allocated notes](#allocated-elf-notes), [GNU x86 properties](#gnu-x86-properties),
 optional section GC, the frame records
 described above and x86-64 RELA types 64, PC32, PLT32,
 PC64, 32, 32S, SIZE32 and SIZE64. It accepts NONE in ordinary
@@ -2641,7 +2989,8 @@ fixed-width units without relocations.
 String sequences must end in a zero code unit of width 1, 2, 4 or 8.
 The producer and audits allow [shared storage](#mergeable-strings-and-constants)
 for whole contributions and for [individually referenced entries](#independent-merge-entries).
-Every nonempty lazy archive needs a [GNU index](../verification/LinkAr.lean).
+Every nonempty lazy archive needs a [GNU index](../verification/LinkAr.lean)
+or a [BSD ranlib map](#bsd-archives).
 A whole archive may omit the index. Each present index must agree with
 its own members, even in an unused archive. The [whole-archive proofs](../verification/LinkReferenceWholeProofs.lean)
 locate each mandatory member between its neighbors, follow physical

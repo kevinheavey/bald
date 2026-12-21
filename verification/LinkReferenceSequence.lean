@@ -10,12 +10,6 @@ inductive Stage where
   | required (files : List Whole.Input)
   | group (archives : List Archive)
 
-def inspectAll (rs : Packing.ScriptLayout.Rules) : List ByteArray → ResultOf Unit
-  | [] => pure ()
-  | b :: tail => do
-    inspect b rs
-    inspectAll rs tail
-
 /-- Recover a physical member by its input slot. An object can occur
 more than once or have no externally visible declarations. -/
 def member (base : Nat) (files : List α) (o : Object) : ResultOf α := do
@@ -29,8 +23,8 @@ abbrev Pick (α : Type) := List ByteArray → List Object → ResultOf α
 def search (opt : LinkOptions) (reg : List ByteArray) (archives : List Archive)
     (mode : ReadMode) (pick : Pick α) : ResultOf α := do
   let files ← archiveGroup reg.length archives mode
-  inspectAll (Packing.ScriptLayout.rules opt) files
   let (i,_,_) ← decodeWith reg files opt mode
+  inspectAll (Packing.ScriptLayout.rules opt) (selectedMembers reg.length files i)
   pick files ((select i).drop i.regular.length)
 
 def advance (opt : LinkOptions) (reg : List ByteArray) (archives : List Archive)
@@ -49,5 +43,21 @@ def lower (opt : LinkOptions) (gc : Bool) (reg : List ByteArray) : List Stage �
   | .group libs :: next :: rest, mode => do
     let pulled ← advance opt reg libs mode
     lower opt gc pulled (next :: rest) mode
+
+/-- Select from declarations before deciding which input needs TLS or
+unwind support. Duplicate occurrences are kept in physical slot order
+within each library and materialized in extraction order. -/
+def profileFiles (opt : LinkOptions) (reg : List ByteArray) : List Stage →
+    ResultOf (List ByteArray)
+  | [] => return reg
+  | .required xs :: rest => do
+    let more ← Whole.expand reg.length xs .runtime indexUnit
+    profileFiles opt (reg ++ more) rest
+  | .group libs :: rest => do
+    let files ← archiveGroup reg.length libs .runtime
+    let rows ← (reg ++ files).indexed.mapM fun (n,b) => indexUnit n b .runtime
+    let i := unitInput reg.length opt .runtime rows
+    let added ← ((select i).drop i.regular.length).mapM (member reg.length files)
+    profileFiles opt (reg ++ added) rest
 
 end LinkReference.Sequence

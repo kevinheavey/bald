@@ -42,10 +42,11 @@ def contribution (runtime : Language) (files : List ByteArray) (i : Nat) (b : By
   let table ← hasTable b f
   if !table && !f.sections.any (·.kind == 17) then return ⟨← Batch.read files i b true,[],[],[],[]⟩
   if !table then inspectSections b f
-  for s in f.sections do Batch.validateTable f s
+  for s in f.sections do Batch.validateTable b f s
   let original ← metadata 0 b .runtime f
   let ds ← Rtti.read b f original
-  let groups ← CodeGroups.read b f original i
+  let ts ← Vtables.validate b f original ds
+  let groups ← CodeGroups.read b f original i ts
   need (!lang.rustStd || ds.isEmpty) "unexpected class in Rust object"
   let classes := ds.map (Rtti.Node.inFile i)
   let checked := 2*ds.length+groups.length
@@ -58,7 +59,7 @@ def contribution (runtime : Language) (files : List ByteArray) (i : Nat) (b : By
     s.sect != slot.id || s.name == slot.reference) "unexpected exception pointer alias"
   let ps := u.parts.map fun p =>
     {p with block := ⟨md.object,i*65536+p.block.id,[],false,false,[],none⟩, flags := p.flags &&& 0x407}
-  let file : Batch.ObjectFile := ⟨b,f,ps,e.plain.map (codeIn i),[]⟩
+  let file : Batch.ObjectFile := ⟨b,f,ps,e.plain.map (codeIn i),[],[]⟩
   return ⟨file,e.slots.map (Slot.inFile i),e.records.map (Record.inFile i),classes,groups⟩
 
 def winner (slots : List Slot) (s : Slot) :=
@@ -128,6 +129,7 @@ def order (j : Job) (es : List Input) : Except String Job := do
   let mut rest := j.pointers
   let mut head := []
   for e in es do
+    if e.language == .staticRust then continue
     let (matchesLang,others) := rest.partition fun r =>
       j.imports[r.sym-1]?.any (·.name == e.language.personality)
     let [r] := matchesLang | throw "expected one personality reference"

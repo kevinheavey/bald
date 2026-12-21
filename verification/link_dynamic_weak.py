@@ -90,9 +90,21 @@ def optional(ref, tools, cc):
             exercise(out, result)
 
     code, _ = sections(src)[".text"]
-    for delta in [-1, 4]:
+    # Both cmpq $0 and cmpq $1 are legal weak-address tests. A
+    # different immediate must change the exact caller certificate.
+    changed = bytearray(src)
+    changed[code+fields[0]+4] ^= 1
+    Path("immediate.o").write_bytes(changed)
+    args = ["-rpath", "$ORIGIN", "-shared", "-soname", "use.so", "immediate.o"]
+    run(ref, "--check", "optional-lean-0.so", *args, failure="uncaught exception")
+    link(ref, "immediate.so", args)
+    image = Path("immediate.so").read_bytes()
+    require(image[sections(image)[".text"][0]+fields[0]+4] == changed[code+fields[0]+4],
+            "lost CMPQ immediate")
+    j = next(i for i, (off, _, _) in enumerate(relocations(src, ".rela.text")) if off == fields[0])
+    for position in [code+fields[0]-1, sections(src)[".rela.text"][0]+24*j+16]:
         bad = bytearray(src)
-        bad[code+fields[0]+delta] ^= 1
+        bad[position] ^= 1
         Path("invalid.o").write_bytes(bad)
         run(ref, "-o", "bad", "-shared", "-soname", "use.so", "invalid.o", failure="GOTPCREL")
 

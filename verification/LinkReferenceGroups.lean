@@ -1,6 +1,6 @@
 import LinkReferenceWinners
 
-/-! Each COMDAT signature is an actual symbol name. A discarded id names
+/-! Each COMDAT signature uses symbol or section name bytes. A discarded id names
 a section of the contributing file. It can never mask an absolute definition. -/
 namespace LinkObjects
 open LinkResolve Relr.Elf Relr.Elf.Objects
@@ -10,7 +10,8 @@ set_option maxHeartbeats 800000
 def GroupRow (flags file : Nat) (b : ByteArray) (f : FileInfo) (s : Section) (g : Group) : Prop :=
   s.kind = 17 ∧ s.link = f.table ∧ s.size ≥ 8 ∧ s.size % 4 = 0 ∧
   s.start+s.size ≤ b.size ∧ number b s.start 4 = flags ∧
-  (∃ sym, f.symbols[s.info]? = some sym ∧ sym.name ≠ [] ∧ g.signature = key sym.name) ∧
+  (∃ sym name, f.symbols[s.info]? = some sym ∧ groupName b f sym = .ok name ∧
+    name ≠ [] ∧ g.signature = key name) ∧
   g.sections.length = s.size/4 - 1 ∧
   ∀ n id, g.sections[n]? = some id →
     let p := s.start+4+n*4
@@ -19,12 +20,42 @@ def GroupRow (flags file : Nat) (b : ByteArray) (f : FileInfo) (s : Section) (g 
 
 variable {file : Nat} {b : ByteArray} {f : FileInfo} {o : Object}
 
+theorem groupName_source {sym : Symbol} {name} (ok : groupName b f sym = .ok name) :
+    (sym.name ≠ [] ∧ sym.name = name) ∨
+    (sym.name = [] ∧ sym.info = 3 ∧ ∃ sec strings,
+      f.sections[sym.sect]? = some sec ∧ f.sections[number b 62 2]? = some strings ∧
+      StringBytes b (strings.start + number b (number b 40 8 + 64*sec.index) 4)
+        (strings.start+strings.size) name) := by
+  unfold groupName at ok
+  split at ok
+  · rename_i nonempty
+    exact .inl ⟨by simpa using nonempty,Except.ok.inj ok⟩
+  rename_i empty
+  obtain ⟨_,flag,more⟩ := bind_read ok
+  split at more <;> try contradiction
+  rename_i sec index
+  split at more <;> try contradiction
+  rename_i strings table
+  obtain ⟨_,_,read⟩ := bind_read more
+  have fields := checked flag
+  simp at fields
+  exact .inr ⟨by simpa using empty,fields.1.1.1.1,sec,strings,index,table,string_iff.mp read⟩
+
+theorem groupName_small {sym : Symbol} {i : Nat} {name : List Nat} (table : Tables b f)
+    (row : f.symbols[i]? = some sym) (ok : groupName b f sym = .ok name) :
+    ∀ c ∈ name, c < 256 := by
+  rcases groupName_source ok with ⟨_,rfl⟩ | ⟨_,_,_,_,_,_,bytes⟩
+  · obtain ⟨_,_,_,_,_,_,_,_,small⟩ := table.symbol row
+    exact small
+  exact bytes.small
+
 private theorem group_row {flags : Nat} (ok : readInfoAs 8 1 b = .ok f) {s : Section} {g : Group}
     (m : s ∈ f.sections.toList) (kind : s.kind = 17) (read : readGroupAs flags file b f s = .ok g) :
     GroupRow flags file b f s g := by
   obtain ⟨_,valid,more⟩ := bind_read read
   split at more <;> try contradiction
   rename_i sym found
+  obtain ⟨name,signature,more⟩ := bind_read more
   obtain ⟨_,checkedMembers,h⟩ := bind_read more
   simp only [pure,Except.pure,Except.ok.injEq] at h
   subst g
@@ -34,7 +65,7 @@ private theorem group_row {flags : Nat} (ok : readInfoAs 8 1 b = .ok f) {s : Sec
   simp only [Bool.and_eq_true,List.all_eq_true,
     decide_eq_true_eq] at test
   refine ⟨kind,head.1.1.1,head.1.1.2,head.1.2,extent ok m (.inr (.inr kind)),head.2,
-    ⟨sym,found,by simpa using test.1,rfl⟩,by simp,?_⟩
+    ⟨sym,name,found,signature,by simpa using test.1,rfl⟩,by simp,?_⟩
   intro n id atRow
   have limit := (List.getElem?_eq_some_iff.mp atRow).choose
   simp at limit
@@ -94,7 +125,7 @@ def Signature (files : List ByteArray) (g : Group) (name : List Nat) : Prop :=
   ∃ (idx : Nat) (b : ByteArray) (f : FileInfo) (sec : Section) (sym : Objects.Symbol),
     files[idx]? = some b ∧ readInfoAs 8 1 b = .ok f ∧ Tables b f ∧
     f.sections[sec.index]? = some sec ∧ GroupRow 1 idx b f sec g ∧
-    f.symbols[sec.info]? = some sym ∧ sym.name = name
+    f.symbols[sec.info]? = some sym ∧ groupName b f sym = .ok name
 
 /-- Every mask entry has an earlier COMDAT with the same nonempty
 signature bytes, in extraction order. The member is a physical,
@@ -114,15 +145,16 @@ theorem discarded_group (ok : prepare r = .ok j) {sid : Nat} (discard : sid ∈ 
   have second : g ∈ (select j.source.input).flatMap Object.groups := by simp [seq]
   obtain ⟨idx,b,f,sec,pos,read,table,atSec,row⟩ := inputs.group trace second
   obtain ⟨n,src,d,s,prev,raw,t,atS,other⟩ := inputs.group trace first
-  obtain ⟨_,_,_,_,_,_,⟨sym,slot,nm,keyed⟩,_,members⟩ := id row
-  obtain ⟨_,_,_,_,_,_,⟨sig,slot',_,keyed'⟩,_⟩ := id other
+  obtain ⟨_,_,_,_,_,_,⟨sym,name,slot,signature,nm,keyed⟩,_,members⟩ := id row
+  obtain ⟨_,_,_,_,_,_,⟨sig,_,slot',priorName,_,keyed'⟩,_⟩ := id other
   obtain ⟨i,hit⟩ := List.mem_iff_getElem?.mp m
   obtain ⟨_,value,positive,limit⟩ := members i sid hit
   have bound := Nat.lt_trans limit table.2.1
-  have eq := (same_name raw read slot' slot).mp (keyed'.symm.trans (same.trans keyed))
-  refine ⟨by omega,by omega,ms,before,g,after,earlier,sym.name,archive,seq,member,m,nm,?_,?_⟩
-  · exact ⟨idx,b,f,sec,sym,pos,read,table,atSec,row,slot,rfl⟩
-  · exact ⟨n,src,d,s,sig,prev,raw,t,atS,other,slot',eq⟩
+  have eq := key_unique (groupName_small t slot' priorName) (groupName_small table slot signature)
+    (keyed'.symm.trans (same.trans keyed))
+  refine ⟨by omega,by omega,ms,before,g,after,earlier,name,archive,seq,member,m,nm,?_,?_⟩
+  · exact ⟨idx,b,f,sec,sym,pos,read,table,atSec,row,slot,signature⟩
+  · exact ⟨n,src,d,s,sig,prev,raw,t,atS,other,slot',by rwa [eq] at priorName⟩
 
 theorem constant_live (ok : prepare r = .ok j) (idx : Nat) :
     0 ∉ discarded j.source.input ∧ idx*65536+shnAbs ∉ discarded j.source.input := by

@@ -35,6 +35,9 @@ def archiveNames (path : String) : Archive → ResultOf (List String)
   | .regular b => do
     let (names,start) ← Ar.memberStart b (← Thin.firstMember b)
     regular b names ((b.size-start)/60) start
+  | .bsd b => do
+    let d ← Bsd.directory b true
+    (← Bsd.rows b d).mapM fun h => label h.label
   | .thin b fs => do
     let d ← Thin.directory b true
     (← Thin.positions b d).mapM fun pos => do

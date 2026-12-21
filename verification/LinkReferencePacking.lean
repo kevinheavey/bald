@@ -96,7 +96,7 @@ theorem disjoint (n : Nat) (ps : List Part) (ds : List Nat) :
 /-- An output description is nonempty. A script can rename it and
 request an address. No permission union or NOBITS conversion is allowed. -/
 def alike (p q : Part) : Bool :=
-  p.flags &&& outputMask == q.flags &&& outputMask && p.zeroFill == q.zeroFill
+  p.flags &&& outputMask == q.flags &&& outputMask && (p.zeroFill == q.zeroFill && p.note == q.note)
 
 structure Group where
   first : Part
@@ -154,25 +154,36 @@ theorem Group.alignment {g : Group} {p : Part} (mem : p ∈ g.parts) :
     · exact Nat.le_max_left ..
     · exact Nat.le_trans (ih tail) (Nat.le_max_right ..)
 
+theorem Group.note_eq {g : Group} {p : Part} (m : p ∈ g.parts) : g.first.note = p.note := by
+  rcases List.mem_cons.mp m with rfl | tail
+  · rfl
+  have h := g.compatible p tail
+  simp only [alike,Bool.and_eq_true,beq_iff_eq] at h
+  exact h.2.2
+
 theorem Group.attributes {g : Group} {p : Part} (m : p ∈ g.parts) :
     g.first.flags &&& outputMask = p.flags &&& outputMask ∧ g.zero = p.zeroFill ∧ g.perm = partPermissions p := by
   rcases List.mem_cons.mp m with rfl | tail
   · exact ⟨rfl,rfl,rfl⟩
   have h := g.compatible p tail
   simp only [alike,Bool.and_eq_true,beq_iff_eq] at h
-  refine ⟨h.1,h.2,?_⟩
+  refine ⟨h.1,h.2.1,?_⟩
   have eq (k : Nat) (hk : outputMask &&& k = k) : g.first.flags &&& k = p.flags &&& k := by
     simpa only [Nat.and_assoc,hk] using congrArg (· &&& k) h.1
   unfold Group.perm partPermissions
   rw [eq 4 (by decide),eq 1 (by decide)]
 
-/-- Frame headers serve as individual audit anchors. Keep very widely
-aligned inputs separate to avoid materializing huge gaps. -/
-def packable (p : Part) := !p.block.unwind && p.alignment ≤ page
+/-- Frame headers serve as individual audit anchors. Wide file-backed
+alignment can require a large hole on disk. NOBITS needs no such hole. -/
+def packable (p : Part) := !p.block.unwind && (p.zeroFill || p.alignment ≤ page)
+
+/-- Leave ordinary siblings together even if a very wide NOBITS
+contribution with the same name occurs between them. -/
+def abovePage (p : Part) := decide (page < p.alignment)
 
 def joins (p q : Part) :=
   alike p q && LinkArrays.canonical p.name == LinkArrays.canonical q.name &&
-    packable p && packable q
+    packable p && (packable q && abovePage p == abovePage q)
 
 def gather : List Part → List Group
   | [] => []
@@ -198,7 +209,12 @@ theorem gathered (ps : List Part) : ((gather ps).flatMap Group.parts).Perm ps :=
 termination_by ps.length
 decreasing_by exact Nat.lt_succ_of_le (List.length_filter_le ..)
 
-def rank (g : Group) := 2*g.perm + g.zero.toNat
+/-- Keep one sparse boundary before the over-aligned zero tail of
+each permission class. Both sorts use this order, including the one
+that determines owner order for SHF_LINK_ORDER. -/
+def Group.wideZero (g : Group) := g.zero && decide (page < g.align)
+def Group.loadRank (g : Group) := 2*g.perm + g.wideZero.toNat
+def rank (g : Group) := 2*g.loadRank + g.zero.toNat
 
 def isOrderedPart (p : Part) := p.flags &&& 0x80 != 0
 

@@ -7,10 +7,11 @@ of output sections independently of the map's iteration order. -/
 namespace LinkReference.Packing.Buckets
 open LinkObjects Std
 
-abbrev Key := List Nat × Nat × Bool
+abbrev Key := List Nat × Nat × Bool × Bool × Bool
 abbrev Table := HashMap Key (List Part)
 
-def key (p : Part) : Key := (LinkArrays.canonical p.name,p.flags &&& outputMask,p.zeroFill)
+def key (p : Part) : Key :=
+  (LinkArrays.canonical p.name,p.flags &&& outputMask,p.zeroFill,p.note,abovePage p)
 
 private theorem matches_key (p q : Part) :
     joins p q = (packable p && packable q && key p == key q) := by
@@ -104,7 +105,7 @@ private theorem takes {p q : Part} (h : joins p q) : alike p q := by
   exact h.1.1.1
 
 /-- The first encounter consumes the entire bucket. Subsequent encounters
-skip it. Frame records and over-aligned parts always stand alone. -/
+skip it. Frame records and over-aligned file data stand alone. -/
 def drain : (ps : List Part) → (t : Table) → Valid ps t →
     { gs : List Group // gs = gather (ps.filter (live t)) }
   | [], _, _ => ⟨[],by simp [gather]⟩

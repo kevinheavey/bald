@@ -19,6 +19,12 @@ structure Draft where
 structure Spec where
   decls : List Region.Decl
   named : List (String × Script.Words)
+  anchors : List (String × Script.Section) := []
+  extra : Bool := false
+
+def carry (s : Spec) (prev : List String) (name : String) :=
+  let next := (s.named.lookup name).getD []
+  if next.isEmpty then prev else next
 
 def size (ds : List Region.Decl) := Headers.reserve false ds.length
 
@@ -120,6 +126,6 @@ def describe (draft : Draft) (opt : LinkOptions) (runtime : Bool := false) : Res
     need (tags.isEmpty || ((namesOf 1).length == 1 && tags.length ≤ 2 &&
       tags.length == 1 + (namesOf 7).length + (namesOf indexKind).length))
       "invalid output segment name"
-  return ⟨draft.decls,names.zip draft.suffixes⟩
+  return {decls := draft.decls, named := names.zip draft.suffixes}
 
 end LinkReference.ScriptPhdr

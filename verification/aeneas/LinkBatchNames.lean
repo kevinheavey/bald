@@ -65,7 +65,7 @@ private theorem declared_length (read : readInfoAs 8 1 b = .ok f)
   simp only [count,names,List.length_map,List.length_drop,Array.length_toList]
   omega
 
-private theorem declared_slot (read : readInfoAs 8 1 b = .ok f)
+theorem declared_slot (read : readInfoAs 8 1 b = .ok f)
     (decl : Declarations idx b f o) (size : b.size ≤ Std.Usize.max)
     {i : Nat} {x : Spelling} (atName : (names f)[i]? = some x) :
     readName b f (firstNonlocal f + i) = ok x ∧ symbolAt idx f (firstNonlocal f + i) = x.query := by

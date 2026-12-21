@@ -49,8 +49,28 @@ theorem Follows.shared_page {h k : Program} (ok : Follows b h k)
   obtain ⟨_,_,_,_,_,zero,_,small,_,offset,addr,_⟩ := prefixOnly
   obtain ⟨_,_,_,congruent,_⟩ := valid.2.2.2 left
   rw [zero,Nat.zero_mod] at congruent
-  have hmod := Nat.mod_eq_of_lt (offset ▸ small : k.segment.offset < page)
+  have hmod := Nat.mod_eq_of_lt small
   rw [addr,Nat.add_mod,← congruent,hmod,Nat.zero_add,hmod,zero]
+  omega
+
+/-- The entire ELF header and program table fit before text. After
+rounding the executable mapping down to the page boundary each header
+byte still refers to its original file offset, even across a gap. -/
+theorem Follows.header_padding {h k : Program} (ok : Follows b h k)
+    (valid : Static b.size h) (left : h.segment.kind = 1) (right : k.segment.kind = 1)
+    (changeFlags : h.flags ≠ k.flags) (share : k.segment.vaddr < up (h.segment.vaddr+h.segment.memsz)) :
+    let n := Packing.ScriptLayout.tableSize b
+    n ≤ k.segment.offset ∧ k.segment.offset < page ∧
+      k.segment.vaddr - (h.segment.vaddr+h.segment.memsz) = k.segment.offset - n ∧
+      ∀ i < n, h.segment.vaddr+i < k.segment.vaddr ∧
+        k.segment.offset - k.segment.offset % page +
+          (h.segment.vaddr+i - (k.segment.vaddr - k.segment.vaddr % page)) = i := by
+  obtain ⟨prefixOnly,base,file⟩ := ok.shared_page valid left right changeFlags share
+  obtain ⟨_,_,_,_,_,zero,extent,small,same,offset,addr,_⟩ := prefixOnly
+  dsimp only
+  refine ⟨by omega,small,by omega,?_⟩
+  intro i inside
+  rw [base,file,zero]
   omega
 
 theorem mapped {machine : Nat} (ok : Mapping j l b machine) : layoutOk (segments b) b.size := by
@@ -77,7 +97,7 @@ theorem mapped {machine : Nat} (ok : Mapping j l b machine) : layoutOk (segments
         · obtain ⟨a,f⟩ := ab.disjoint file load
           exact .inr ⟨.inl a,f⟩
         · obtain ⟨a,f⟩ := ba.disjoint load file
-          exact .inr ⟨.inr a,f.symm⟩
+          exact .inr ⟨.inr a,SeparateFiles.swap f⟩
       exact .inl load
   · simp [file]
 

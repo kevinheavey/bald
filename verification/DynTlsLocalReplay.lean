@@ -24,23 +24,30 @@ private def compare (x : TlsUse.Image) (mem : Store.File) (bs : List Block)
     (bias resolver : Nat) (row : List Nat) : IO Unit := do
   let tp :: base :: _ :: uses := row | throw (IO.userError "missing TLS addresses")
   let (lookups,offsets) := x.localSites.partition (·.lookup)
+  let (globals,locals) := lookups.partition (·.gd)
   let m := x.layout.spots
   ensure (lookups.any (·.callKind == 4) && lookups.any (fun u => TlsUse.viaGot u.callKind))
     "missing direct or indirect module lookup"
   let names := ["private_init","private_zero","private_calls"]
   for (i,n) in names.indexed do
     let [f] := x.job.exports.filter (·.name == ascii n) | throw (IO.userError "missing accessor")
-    let [off] := offsets.filter fun a => f.value ≤ a.field && a.field+4 ≤ f.value+f.size
+    let [off] := (globals ++ offsets).filter fun a => f.value ≤ a.field && a.field+4 ≤ f.value+f.size
       | throw (IO.userError "missing accessor displacement")
     ensure (uses[i]? == some (base+off.offset m)) "wrong private TLS address"
-  for ld in lookups do
-    let actual ← offsets.mapM fun off => do
+  let mut privateAddrs := []
+  for u in globals do
+    let some p := TlsLocal.executeGD u m mem bias bs tp | throw (IO.userError "private TLS lookup")
+    ensure (p == base+u.offset m && Tls.initialMemory (fun _ => 255) bs p == u.initial)
+      "private TLS initializer"
+    privateAddrs := p :: privateAddrs
+  for ld in locals do
+    for off in offsets do
       let some p := TlsLocal.execute ld off m mem bias bs tp | throw (IO.userError "module lookup")
-      ensure (p ≥ base && Tls.initialMemory (fun _ => 255) bs p == off.initial)
+      ensure (p == base+off.offset m && Tls.initialMemory (fun _ => 255) bs p == off.initial)
         "private TLS initializer"
-      return p
-    ensure (actual.eraseDups.length == 3 && (uses.take 3).all actual.contains &&
-      (uses.take 3).eraseDups.length == 3) "private TLS address"
+      privateAddrs := p :: privateAddrs
+  ensure (privateAddrs.eraseDups.length == 3 && (uses.take 3).all privateAddrs.contains &&
+    (uses.take 3).eraseDups.length == 3) "private TLS address"
   let mut seen := []
   for u in x.sites do
     let i := match u.slot.model with | .gd => 0 | .ie => 2 | .desc => 4

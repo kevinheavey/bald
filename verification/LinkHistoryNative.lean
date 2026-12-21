@@ -53,9 +53,12 @@ private theorem file_eq {v : Invocation} {b : ByteArray} {a : Driver.Approval v}
   cases rest
   rfl
 
-private def publish (last : Option ByteArray) (v : Invocation) (r : LinkInputs.Report)
-    (record : Observed.Record) (p : Plan) (notes : List String) (cache side file : ByteArray) :
-    ResultOf {k : Kind // Verified last ⟨v,r,record,.published p notes cache side file⟩ k} := do
+/-- Execute the observed producer and validate the result before publication.
+Only an expanding plan can contain a candidate executable. -/
+def propose (last : Option ByteArray) (v : Invocation) (r : LinkInputs.Report)
+    (record : Observed.Record) (p : Plan) (notes : List String) (cache side : ByteArray) :
+    ResultOf {out : Kind × ByteArray //
+      Verified last ⟨v,r,record,.published p notes cache side out.2⟩ out.1} := do
   match read : r.source.read with
   | .error e => throw e
   | .ok j =>
@@ -71,15 +74,20 @@ private def publish (last : Option ByteArray) (v : Invocation) (r : LinkInputs.R
           match cmp : comparePublication v (r.source.regular ++ r.source.archive) c.job with
           | .error e => throw e
           | .ok _ =>
-            if same : a.file.data = file.data then
-              return ⟨k,by
-                have job : c.job = j := Except.ok.inj (c.read.symm.trans read)
-                have actual : a.file = file := congrArg ByteArray.mk same
-                rw [← actual]
-                exact .publication c (by rw [job]; exact matched) ok
-                  (by rw [file_eq allow]; exact Observed.produced made) cmp⟩
-            throw "published bytes differ from repair plan"
+            return ⟨(k,a.file),by
+              have job : c.job = j := Except.ok.inj (c.read.symm.trans read)
+              exact .publication c (by rw [job]; exact matched) ok
+                (by rw [file_eq allow]; exact Observed.produced made) cmp⟩
     throw "failed trace cannot publish"
+
+private def publish (last : Option ByteArray) (v : Invocation) (r : LinkInputs.Report)
+    (record : Observed.Record) (p : Plan) (notes : List String) (cache side file : ByteArray) :
+    ResultOf {k : Kind // Verified last ⟨v,r,record,.published p notes cache side file⟩ k} := do
+  let ⟨(k,b),ok⟩ ← propose last v r record p notes cache side
+  if same : b.data = file.data then
+    have actual : b = file := congrArg ByteArray.mk same
+    return ⟨k,by subst file; exact ok⟩
+  throw "published bytes differ from repair plan"
 
 private def reject (last : Option ByteArray) (v : Invocation) (r : LinkInputs.Report)
     (record : Observed.Record) (before after : ByteArray) :

@@ -102,7 +102,8 @@ private theorem part_origin {idx b f md s p}
   simp only [pure,Except.pure,Except.ok.injEq,Option.some.injEq,Prod.mk.injEq] at h
   obtain ⟨rfl,rfl⟩ := h
   have ht := checked types
-  simp [show (ReadMode.reference == .runtime) = false by rfl,LinkArrays.valid,LinkArrays.isArray] at ht
+  simp [show (ReadMode.reference == .runtime) = false by rfl,
+    show (ReadMode.reference == .pic) = false by rfl,LinkArrays.valid,LinkArrays.isArray] at ht
   refine ⟨rfl,rfl,rfl,?_,⟨md,parsed,original⟩,read⟩
   simp [LinkArrays.initialized]
   omega
@@ -110,12 +111,12 @@ private theorem part_origin {idx b f md s p}
 private theorem part_present {idx b f md s x}
     (ok : readPart idx b .reference f md s = .ok x)
     (nonempty : 0 < s.size) (allocated : s.flags &&& 2 ≠ 0)
-    (included : excluded s = false) (payload : s.kind ≠ 7 ∨ s.flags ≠ 2) :
+    (included : excluded s = false) (payload : s.kind ≠ 7 ∨ s.flags ≠ 2 ∨ specialNote b f s = false) :
     ∃ p, x = some p := by
   unfold readPart at ok
   split at ok
   · rename_i h
-    rcases payload with kind | flags <;> simp_all [Nat.ne_of_gt nonempty]
+    rcases payload with kind | flags | ordinary <;> simp_all [Nat.ne_of_gt nonempty]
   obtain ⟨_,_,next⟩ := bind_read ok
   split at next
   · rename_i wrong
@@ -131,7 +132,7 @@ theorem unit_parts {idx b u} (ok : unitFile idx b .reference = .ok u) :
       (∀ p ∈ u.parts, ∃ s ∈ f.sections.toList,
         readPart idx b .reference f md s = .ok (some (p,[]))) ∧
       ∀ s ∈ f.sections.toList, 0 < s.size → s.flags &&& 2 ≠ 0 → excluded s = false →
-        (s.kind ≠ 7 ∨ s.flags ≠ 2) →
+        (s.kind ≠ 7 ∨ s.flags ≠ 2 ∨ specialNote b f s = false) →
         ∃ p ∈ u.parts, readPart idx b .reference f md s = .ok (some (p,[])) := by
   obtain ⟨⟨unit,sizes⟩,read,rest⟩ := bind_read ok
   obtain ⟨_,only,h⟩ := bind_read rest
@@ -166,7 +167,7 @@ def Accounted (inputs : List ByteArray) (j : Job) :=
     ∃ f, readInfoAs 8 1 b = .ok f ∧
       (some idx ∈ (select j.source.input).map Object.fileSlot →
       ∀ s ∈ f.sections.toList, 0 < s.size → s.flags &&& 2 ≠ 0 → excluded s = false →
-        (s.kind ≠ 7 ∨ s.flags ≠ 2) →
+        (s.kind ≠ 7 ∨ s.flags ≠ 2 ∨ specialNote b f s = false) →
         ∃ p, Origin inputs p idx b f s ∧ p.block ∈ j.source.blocks ∧
           (p ∈ j.parts ↔ p.block ∈ kept j.source (oracle j.source.input)))
 
