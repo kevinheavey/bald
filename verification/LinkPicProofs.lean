@@ -37,7 +37,8 @@ private theorem follow {i : Image} {x y : Field}
   exact ⟨call_ok valid pc (.inl kind) addend,pointer_ok valid ptr wide zero⟩
 
 /-- Follow the next-RIP displacement, then read eight bytes at that
-slot. Two -4 uses with equal keys reach the same address. -/
+slot. The image may also contain startup code and dynamic metadata.
+In particular two -4 uses with equal keys reach the same address. -/
 theorem shared_slot (valid : Valid image) (included : fields j l got relax ⊆ image.fields)
     (live : p ∈ j.parts) (site : a ∈ p.block.sites)
     (kept : Use.mk a [] ∈ uses j relax p) (addend : a.addend = -4) :
@@ -93,5 +94,33 @@ theorem biased_destination {i : Image} {f : Field} (valid : Valid i) (mem : f �
   have h := call_ok valid mem (.inl pc) addend
   unfold destination at h
   rw [Int.add_assoc (bias : Int) (f.place : Int) 4, Int.add_assoc, ← Int.add_emod_emod, h]
+
+/-- The independent ELF reader sees exactly the planned loaded values
+for every bias, even if the runtime applies the actions in a different
+order. Fixed words (including absent weak symbols) receive no visits. -/
+theorem relative_correct {fs : Manifest} (verified : verifyRelative fs b)
+    {e : Parsed} (parsed : Relr.Elf.parse b = .ok e)
+    (bias : Nat) (schedule : List Relr.Mixed.Action) (perm : schedule.Perm e.ops) :
+    Relr.Mixed.Exact 8 bias (field b e) fs schedule := by
+  simp only [verifyRelative,parsed,Bool.and_eq_true,beq_iff_eq] at verified
+  obtain ⟨width,cert⟩ := verified
+  have h := (Bool.and_eq_true _ _ |>.mp cert).2
+  rw [width] at h
+  simp [normalize] at h
+  exact Relr.Mixed.exact 8 (by decide) _ fs _ h bias schedule perm
+
+/-- A successful link with a relative manifest always has a readable
+ELF directory. The loader theorem therefore applies without assuming
+the producer supplied a separately validated output. -/
+theorem link_loaded {r : Request} {opts : Options} {plan : Plan} {fs : Manifest}
+    (input : prepare opts r = .ok ⟨plan,some fs⟩) (ok : link opts r = .ok b) :
+    plan.ValidFile b ∧ ∃ e, Relr.Elf.parse b = .ok e ∧
+      ∀ bias schedule, schedule.Perm e.ops → Relr.Mixed.Exact 8 bias (field b e) fs schedule := by
+  have checked := link_correct ok
+  simp only [check,input,Bool.and_eq_true,Output.verified,Option.all_some] at checked
+  refine ⟨(check_iff ..).mp checked.1,?_⟩
+  cases parsed : Relr.Elf.parse b with
+  | error => simp [verifyRelative,parsed] at checked
+  | ok e => exact ⟨e,rfl,relative_correct checked.2 parsed⟩
 
 end LinkReference.Pic

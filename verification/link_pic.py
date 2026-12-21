@@ -8,6 +8,7 @@ import struct
 import tempfile
 
 from link_reference import named_sections
+from link_reference_script_symbols import symbol_offset
 from link_reference_tools import assemble, at, execute, require, run, symbols
 
 
@@ -155,6 +156,192 @@ def bindings(ref, others):
     targets = struct.unpack_from("<QQ", data, pos)
     require(size == 16 and [data[at(data, x)] for x in targets] == [10, 32], "aliased local keys")
 
+    # A live GNU unique definition determines the OS ABI even when
+    # the image uses its own entry point and dynamic directory.
+    entry = assemble("unique-start", """
+        .globl _start
+        _start: mov answer@GOTPCREL(%rip),%rax
+                mov (%rax),%edi
+                mov $60,%eax
+                syscall
+    """)
+    definition = assemble("unique-data", """
+        .data
+        .globl answer
+        .type answer,@gnu_unique_object
+        answer: .long 42
+    """)
+    args = ["-static-pie", "--no-relax", entry, definition]
+    data, _ = link(ref, "unique-pie", args, 42)
+    info = symbol_offset(data, "answer") + 4
+    require(data[7] == 3 and data[info] == 0xa1, "lost GNU unique binding or ABI")
+    require(decode_relr(data) == [section(data, ".got")[0]], "missing unique slot")
+    damage(ref, args, data, 7, info)
+    at_bias(data, 0x40000000)
+
+
+def at_bias(data, bias):
+    # Force a particular bias even on hosts without ASLR. Only the
+    # kernel-facing headers change. All code, pointers and RELR words
+    # retain their original link-time contents.
+    image = bytearray(data)
+    struct.pack_into("<H", image, 16, 2)
+    entry, phoff = struct.unpack_from("<QQ", data, 24)
+    struct.pack_into("<Q", image, 24, entry + bias)
+    count, = struct.unpack_from("<H", data, 56)
+    for i in range(count):
+        off = phoff + 56*i
+        if struct.unpack_from("<I", data, off)[0] in (1, 2):
+            addr, = struct.unpack_from("<Q", data, off+16)
+            struct.pack_into("<QQ", image, off+16, addr+bias, addr+bias)
+    path = Path("biased")
+    path.write_bytes(image)
+    path.chmod(0o700)
+    execute(path, 42)
+
+
+def decode_relr(data):
+    va, pos, size = section(data, ".relr.dyn")
+    require(at(data, va) == pos and size % 8 == 0, "bad RELR placement")
+    sites = []
+    cursor = None
+    for word, in struct.iter_unpack("<Q", data[pos:pos+size]):
+        if word & 1:
+            require(cursor is not None, "bitmap before address")
+            sites.extend(cursor+8*i for i in range(63) if word & (2 << i))
+            cursor += 504
+        else:
+            sites.append(word)
+            cursor = word + 8
+    return sites
+
+
+def external_pie(linker, args):
+    # These producers leave relocation to a runtime. Apply their own
+    # independently decoded RELR streams before entering the same code.
+    path = Path("pie-" + Path(linker).name)
+    run(linker, "-static", "-pie", "--no-dynamic-linker", "-z", "pack-relative-relocs",
+        "-o", path, *args)
+    data = path.read_bytes()
+    syms = symbols(path)
+    ptr = syms["pointers"][0]
+    value = syms["value"][0]
+    got, pos, size = section(data, ".got")
+    [slot] = [got+i for i in range(0, size, 8) if struct.unpack_from("<Q", data, pos+i)[0] == value]
+    sites = decode_relr(data)
+    require(sites == sorted([slot, *(ptr+8*i for i in [*range(65), 67])]), "external RELR sites")
+    for bias in (0x40000000, 0x2000000000):
+        loaded = bytearray(data)
+        for addr in sites:
+            pos = at(data, addr)
+            initial, = struct.unpack_from("<Q", data, pos)
+            require(initial == value - (8 if addr == ptr+67*8 else 0), "external implicit addend")
+            struct.pack_into("<Q", loaded, pos, initial+bias)
+        at_bias(loaded, bias)
+
+
+def static_pie(ref, others):
+    # Span more than one bitmap. A fixed word and an absent weak symbol
+    # must survive between relative pointers, including a negative addend.
+    start = assemble("pie-start", """
+        .weak absent
+        .globl _start
+        _start:
+            cmpq $1,(%rsp)
+            jne failed
+            lea value(%rip),%rdi
+            mov value@GOTPCREL(%rip),%r10
+            cmp %rdi,%r10
+            jne failed
+            mov absent@GOTPCREL(%rip),%rax
+            test %rax,%rax
+            jne failed
+            lea pointers(%rip),%rsi
+            mov $65,%ecx
+        again:
+            lodsq
+            cmp %rdi,%rax
+            jne failed
+            loop again
+            lodsq
+            cmp $17,%rax
+            jne failed
+            lodsq
+            test %rax,%rax
+            jne failed
+            lodsq
+            add $8,%rax
+            cmp %rdi,%rax
+            jne failed
+            mov (%r10),%edi
+            mov $60,%eax
+            syscall
+        failed: ud2
+        .data
+        .balign 8
+        .globl pointers
+        pointers:
+            .rept 65
+            .quad value
+            .endr
+            .quad constant,absent,value-8
+    """)
+    value = assemble("pie-value", ".data; .globl value; value: .long 42")
+    args = ["--no-relax", "--defsym=constant=17", start, value]
+    for linker in others:
+        output = Path("control-" + Path(linker).name)
+        run(linker, "-static", "-o", output, *args)
+        execute(output, 42)
+        external_pie(linker, args)
+    for relax in (False, True):
+        name = "pie-relaxed" if relax else "pie"
+        opts = ["-static-pie", *args, "--relax" if relax else "--no-relax"]
+        data, syms = link(ref, name, opts, 42)
+        require(struct.unpack_from("<H", data, 16)[0] == 3, "expected ET_DYN")
+        ph = run("readelf", "-lW", name)
+        require("INTERP" not in ph and "DYNAMIC" in ph, "unexpected program headers")
+        dynamic = run("readelf", "-dW", name)
+        require("(RELR)" in dynamic and "(RELRSZ)" in dynamic and "(RELRENT)" in dynamic
+                and "(NEEDED)" not in dynamic, "bad dynamic directory")
+        got, goff, size = section(data, ".got")
+        require(size == (8 if relax else 16), "unexpected weak slot")
+        require(struct.unpack_from("<Q", data, goff+size-8)[0] == 0, "weak GOT contents")
+        ptr = syms["pointers"][0]
+        expected = [ptr+8*i for i in [*range(65), 67]]
+        if not relax:
+            expected.append(got)
+        require(decode_relr(data) == sorted(expected), "incorrect relative sites")
+        _, relr, n = section(data, ".relr.dyn")
+        require(n < 8*len(expected), "RELR was not compressed")
+        _, dyn, _ = section(data, ".dynamic")
+        entry, = struct.unpack_from("<Q", data, 24)
+        damage(ref, opts, data, 16, 24, at(data, entry), relr, relr+n-1,
+               dyn+8, dyn+24, at(data, ptr), at(data, ptr+65*8), goff)
+        for bias in (-0x200000, 0, 0x40000000, 0x2000000000):
+            at_bias(data, bias)
+    simple = assemble("simple", """
+        .globl _start
+        _start: mov $42,%edi; mov $60,%eax; syscall
+    """)
+    data, syms = link(ref, "simple", ["-static-pie", simple], 42)
+    require(not list(named_sections(data, ".relr.dyn")) and
+            struct.unpack_from("<Q", data, 24)[0] == syms["_start"][0], "unneeded bootstrap")
+    at_bias(data, 0x2000000000)
+    run(ref, "--audit", "simple", "-static-pie", simple, failure="require --check")
+    run(ref, "-o", "failed", "--runtime", "-static-pie", simple, failure="combined runtime")
+    Path("script.ld").write_text("SECTIONS { .text : { *(.text) } }")
+    run(ref, "-o", "failed", "-T", "script.ld", "-static-pie", simple, failure="PIE with scripts")
+    for source, reason in [
+        (".long value", "absolute 32-bit"),
+        (".quad value", "even writable"),
+        (".data; .byte 0; .quad value", "even writable"),
+        (".long fixed - .", "PC-relative use"),
+        (".data; .balign 8192; .byte 1", "page alignment"),
+    ]:
+        bad = assemble("bad", ".globl _start; _start: nop; " + source)
+        run(ref, "-o", "failed", "-static-pie", "--defsym=fixed=1", bad, value, failure=reason)
+        require(not Path("failed").exists(), "rejected PIE left an image")
+
 
 def compiler(ref, others, cc):
     # Use compiler-selected operands and let a later thin archive supply
@@ -183,6 +370,9 @@ def compiler(ref, others, cc):
     name = cc + "-static"
     link(ref, name, args, 42, others)
     require("PROTECTED" in run("readelf", "-sW", name), "lost visibility")
+    data, _ = link(ref, cc + "-pie", ["-static-pie", "--no-relax", *args], 42)
+    require(len(decode_relr(data)) == 2, "missing compiler pointer")
+    at_bias(data, 0x100000000)
 
 
 def scripted(ref, others):
@@ -329,13 +519,14 @@ def main():
     with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
         shared(ref, others)
         bindings(ref, others)
+        static_pie(ref, others)
         compiler(ref, others, "gcc")
         if shutil.which("clang"):
             compiler(ref, others, "clang")
         scripted(ref, others)
         prefixed(ref, others)
         boundaries(ref)
-    print("x86-64 PIC links, GOT readback, relaxation and damage checks passed")
+    print("x86-64 PIC links, GOT readback, relaxation, static PIE and damage checks passed")
 
 
 if __name__ == "__main__":

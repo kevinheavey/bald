@@ -23,7 +23,7 @@ open LinkReference.ScriptSource (Argument Item)
 private def usage :=
   "usage: link-reference ([--repair PREVIOUS] -o|--check|--audit|--audit-stripped) FILE [-e NAME] [-u NAME] " ++
   "[-T SCRIPT] [-L DIR] [-l LIBRARY] [--relax|--no-relax] [--relax-gp|--no-relax-gp] [--extend-branches] " ++
-  "[--runtime] [--eh-frame-hdr] [--gc-sections] [--defsym=NAME=VALUE] " ++
+  "[--runtime|--eh-frame-hdr|-static-pie] [--gc-sections] [--defsym=NAME=VALUE] " ++
   "[--orphan-handling=place|warn|error|discard] " ++
   "[--whole-archive|--no-whole-archive] " ++
   "[--fortran-common|--no-fortran-common|--archive-mode=gnu] (OBJ | ARCHIVE | --start-group ARCHIVE... --end-group)..."
@@ -58,6 +58,7 @@ private structure Arguments where
   runtime : Bool := false
   relax : Option Bool := none
   extend : Bool := false
+  pie : Bool := false
   gp : Option Bool := none
   dirs : List String := []
   whole : Bool := false
@@ -106,6 +107,7 @@ private def parse (a : Arguments) : List String → ResultOf Arguments
     | "--fortran-common" => parse { a with options.archiveMode := .fortran } rest
     | "--no-fortran-common" => parse { a with options.archiveMode := .lazy } rest
     | "--archive-mode=gnu" => parse { a with options.archiveMode := .gnu } rest
+    | "-static-pie" | "--static-pie" => parse { a with pie := true } rest
     | "--runtime" | "--eh-frame-hdr" => parse { a with runtime := true } rest
     | "--extend-branches" => parse { a with extend := true } rest
     | "--relax-gp" => parse { a with gp := some true } rest
@@ -234,6 +236,7 @@ private def readRequest (a : Arguments) (src : ScriptSource.State) (roots : Scri
     if let some arch := arch then
       if a.extend && arch.machine != 183 then throw (IO.userError "--extend-branches requires AArch64")
       let arch := if a.extend then {arch with extend := AArch64.control} else arch
+      if a.pie then throw (IO.userError "-static-pie requires x86-64")
       if a.runtime then throw (IO.userError "--runtime requires x86-64")
       let opt ← IO.ofExcept (ScriptProvide.prepare symbol opt (ScriptProvide.architecture arch stages))
       let build := fun trial opt => do
@@ -253,7 +256,7 @@ private def readRequest (a : Arguments) (src : ScriptSource.State) (roots : Scri
   if a.extend then throw (IO.userError "--extend-branches requires AArch64")
   if a.gp.isSome then throw (IO.userError "gp relaxation requires RISC-V")
   let runtime := a.runtime || inputs.any (needs .runtime (needsRuntimeObject script.isSome))
-  let pic := inputs.any (needs .pic Pic.usesGot)
+  let pic := a.pie || inputs.any (needs .pic Pic.usesGot)
   if runtime && pic then throw (IO.userError "combined runtime and PIC links are unsupported")
   let profile := if runtime then ReadMode.runtime else if pic then .pic else .reference
   let opt ← IO.ofExcept (ScriptProvide.prepare symbol opt (ScriptProvide.ordinary stages a.gc profile))
@@ -271,7 +274,7 @@ private def readRequest (a : Arguments) (src : ScriptSource.State) (roots : Scri
   let r ← IO.ofExcept (if pic then lower opt else ScriptSymbols.resolve opt external lower observe)
   if opt.orphanPolicy == some .warn then
     warnOrphans (← IO.ofExcept (if pic then Pic.input r else observe r))
-  if pic then return .inl (r,.pic { relax := a.relax.getD true })
+  if pic then return .inl (r,.pic { pie := a.pie, relax := a.relax.getD true })
   return .inl (r,if runtime || Runtime.needsCompaction r then .runtime else .ordinary)
 
 private def writeImage (name : String) (b : ByteArray) : IO Unit := do

@@ -232,15 +232,17 @@ def headers (t : OutputTables) : List SectionHeader :=
 
 def shoff (t : OutputTables) := (t.shstr + (pool t.nameList).length + 7) / 8 * 8
 
-def cells (t : OutputTables) :=
+def cellsWithHeaders (t : OutputTables) (headers : List SectionHeader) :=
   let strings := t.names
   let sections := t.nameList
   let symName := NameIndex.lookup strings
   let secName := NameIndex.lookup sections
   let start := t.shoff
   let syms := t.symbols.indexed.flatMap fun (i,s) => symbolRow (symName.find s.name) (t.symoff+i*24) s
-  let rows := t.headers.indexed.flatMap fun (i,s) => s.row (secName.find s.name) (start+i*64)
+  let rows := headers.indexed.flatMap fun (i,s) => s.row (secName.find s.name) (start+i*64)
   syms ++ literalCells t.str (pool strings) ++ literalCells t.shstr (pool sections) ++ rows
+
+def cells (t : OutputTables) := t.cellsWithHeaders t.headers
 
 end OutputTables
 
