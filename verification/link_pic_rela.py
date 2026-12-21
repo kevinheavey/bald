@@ -71,7 +71,6 @@ def mixed(ref, others):
               .byte 0x55
         odd:  .quad value-8
               .byte 0x33
-        .balign 8
         last: .quad value+4
         value: .long 11,42
     """)
@@ -80,6 +79,7 @@ def mixed(ref, others):
         args = ["-static-pie", "-z", other, "-z", pack, obj]
         data, syms = link(ref, pack, args, 42)
         values = expected(syms)
+        require(syms["last"][0] % 8 == 2, "expected an even unaligned pointer")
         compressed = pack == "pack-relative-relocs"
         implicit = sorted(a for a in values if compressed and a % 2 == 0)
         if compressed:
@@ -106,6 +106,62 @@ def mixed(ref, others):
             control(ref, linker, obj, pack)
 
 
+def wrapped(ref, others):
+    # An offset below the image base encodes a negative addend in RELA.
+    # Two missing weak references straddle zero but must stay fixed.
+    obj = assemble("wrapped", """
+        .globl _start,value,negative,minus_one,plus_eight
+        .weak absent
+        _start:
+            lea value(%rip),%rax
+            sub $0x800000,%rax
+            cmp %rax,negative(%rip)
+            jne failed
+            cmpq $-1,minus_one(%rip)
+            jne failed
+            cmpq $8,plus_eight(%rip)
+            jne failed
+            mov value(%rip),%edi
+            mov $60,%eax
+            syscall
+        failed: ud2
+        .data
+        .balign 8
+        negative: .quad value-0x800000
+        minus_one: .quad absent-1
+        plus_eight: .quad absent+8
+        value: .long 42
+    """)
+    for pack in ("pack-relative-relocs", "nopack-relative-relocs"):
+        args = ["-static-pie", "-z", pack, obj]
+        data, _ = link(ref, "wrapped-" + pack, args, 42)
+        for bias in (-0x200000, 0x2000000000):
+            at_bias(data, bias)
+        for linker in others:
+            path = Path("wrapped-" + Path(linker).name + "-" + pack)
+            run(linker, "-static", "-pie", "--no-dynamic-linker", "-z", pack, "-o", path, obj)
+            run(ref, "--audit", path, *args)
+            data = path.read_bytes()
+            syms = symbols(path)
+            site, target = syms["negative"][0], syms["value"][0] - 0x800000
+            pos = at(data, site)
+            require(target < 0 and struct.unpack_from("<qqq", data, pos) == (target, -1, 8),
+                    "negative addend or weak value")
+            if pack == "pack-relative-relocs":
+                require(decode_relr(data) == [site], "expected one relative word")
+            else:
+                require(records(data) == [(site, 8, target % 2**64)], "wrong signed addend")
+                _, start, _ = section(data, ".rela.dyn")
+                bad = bytearray(data)
+                bad[start+16] ^= 1
+                Path("bad-addend").write_bytes(bad)
+                run(ref, "--audit", "bad-addend", *args, failure="inconsistent static PIE")
+            loaded = bytearray(data)
+            bias = 0x2000000000
+            struct.pack_into("<Q", loaded, pos, target + bias)
+            at_bias(loaded, bias)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("ref", type=Path)
@@ -115,7 +171,8 @@ def main():
     others = ["ld.bfd"] + ([args.bald.resolve()] if args.bald else [])
     with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
         mixed(ref, others)
-    print("Static PIE RELA and mixed RELR/RELA checks passed")
+        wrapped(ref, others)
+    print("Static PIE RELA, mixed tables and signed addends passed")
 
 
 if __name__ == "__main__":

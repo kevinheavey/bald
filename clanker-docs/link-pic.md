@@ -168,6 +168,13 @@ in both GOTs, the loaders agree on the number of writes and the symbol
 offset within the winning contribution. The comparison removes the
 respective section bases and any load biases from the observed pointers.
 
+[Pic.link_data and Pic.data_agrees](../verification/LinkPicDataProofs.lean)
+cover the ordinary R_X86_64_64 sites in every live input contribution.
+After loading, the value is the winner plus the site's signed addend,
+plus a bias only for a moving definition. This includes offsets into
+a symbol and arithmetic that wraps modulo 2^64. The linked and audited
+files can use different relocation formats for the same site.
+
 This is a check of the image after relative loading. It does not show
 that an external file supplies its own loader. The reference PIE's
 startup code, when required, changes the ELF entry. Use `--check` for
@@ -229,10 +236,14 @@ sites, checks their symbol-relative values and applies the load bias
 before execution. These files rely on a runtime for relocation. The
 Lean-linked PIE performs those writes itself.
 
-The [mixed-table cases](../verification/link_pic_rela.py) also replace
-the file contents of explicit targets with a sentinel before loading.
+The [mixed-table cases](../verification/link_pic_rela.py) exercise an
+even pointer site two bytes past an eight-byte boundary next to an odd
+site. They also replace the file contents of explicit targets with a
+sentinel before loading.
 The program checks the relocated values and neighboring bytes. This
 catches a bootstrap that adds the bias to the old word at a RELA site.
+Another case puts a negative addend beside two missing weak references.
+It checks the signed RELA record and rejects a change to just its addend.
 
 The [C++ and Rust fixtures](../verification/link_pic_languages.py)
 use G++ and rustc without a language runtime. The C++ object contains

@@ -4,7 +4,7 @@ import DynScriptBankAliasProofs
 import LinkReferenceScriptDiscardProofs
 import LinkReferenceScriptOriginProofs
 import LinkReferenceScriptSource
-import LinkPicAgreement
+import LinkPicDataProofs
 import LinkPicAuditProofs
 import LinkPicStartupProofs
 import LinkReferenceEmptyProofs
@@ -235,6 +235,7 @@ run_cmd do
       ``Mapping.extent, ``Placement.load, ``Placement.aligned,
       ``Pic.link_correct, ``Pic.link_fields, ``Pic.write_correct, ``Pic.check_iff, ``Pic.key_iff, ``Pic.slot_iff,
       ``Pic.Bootstrap.addresses, ``Pic.Bootstrap.walk_load, ``Pic.Bootstrap.window,
+      ``Pic.link_data, ``Pic.Audit.pie_data, ``Pic.data_agrees, ``Pic.body_member,
       ``Pic.agrees, ``Pic.observed_offset,
       ``Pic.Audit.pie_loaded, ``Pic.Audit.pie_slot, ``Pic.loaded_pointer,
       ``Pic.Audit.audited, ``Pic.Audit.resident_slot, ``Pic.Audit.follows,
