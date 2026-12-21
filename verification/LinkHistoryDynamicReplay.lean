@@ -16,22 +16,7 @@ def main : IO Unit := do
     if line.isEmpty then break
     let tag :: route :: root :: keys := line.trimAscii.toString.splitOn " "
       | throw (IO.userError "incomplete dynamic invocation")
-    let role ← match tag with
-      | "consumer" => pure Role.consumer
-      | "provider" => pure Role.provider
-      | "relay" => pure Role.relay
-      | "scalars" => pure Role.scalars
-      | "pointers" => pure Role.pointers
-      | "scope" => pure Role.scope
-      | _ => do
-        let [label,value] := tag.splitOn "-" | throw (IO.userError "unknown dynamic role")
-        let some n := value.toNat? | throw (IO.userError "invalid exit status")
-        unless n < 256 do throw (IO.userError "invalid exit status")
-        match label with
-        | "exit" => pure (.entry n)
-        | "nested" => pure (.nested n)
-        | "read" => pure (.reading n)
-        | _ => throw (IO.userError "unknown dynamic role")
+    let role ← readRole tag
     let some runtime := keys.mapM String.toNat? | throw (IO.userError "invalid runtime key")
     let dir := FilePath.mk root
     let record ← readRecord dir role route runtime

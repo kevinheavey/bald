@@ -5,27 +5,15 @@ import LinkSnapshot
 /-! Replay untrusted, well-framed proposals without an output oracle.
 A fast command does not open the post-link or fresh executable. -/
 open LinkObjects LinkGuard
-open LinkObjects.Observed (Kind)
 open System (FilePath)
-
-private def kind : String → IO Kind
-  | "full" => pure .cold
-  | "retry" => pure .retry
-  | "null" => pure .nullHit
-  | "patch" => pure .patch
-  | "replace" => pure .replace
-  | "rejected" => pure .reject
-  | _ => throw (IO.userError "unknown route")
 
 private def read (line : String) : IO Edit := do
   let route :: path :: _ :: root :: args := line.trimAscii.toString.splitOn " "
     | throw (IO.userError "incomplete invocation")
   let dir := FilePath.mk root
   let r ← IO.ofExcept (LinkHistoryReference.request (← snapshot dir args))
-  let k ← kind route
-  let expanded ← if k == .cold || k == .retry then IO.FS.readBinFile path else pure ByteArray.empty
-  let p ← Observed.readPlan dir route expanded
-  return ⟨{request := r},k,p.getD .unchanged⟩
+  let (k,p) ← Observed.readProposal dir route path
+  return ⟨{request := r},k,p⟩
 
 def main (opts : List String) : IO Unit := do
   let (dir,prior) ← match opts with
