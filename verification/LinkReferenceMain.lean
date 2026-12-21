@@ -1,4 +1,5 @@
 import LinkReferenceArchArchive
+import LinkDeltaFrontendIO
 import LinkReferenceArchAudit
 import LinkReferenceAArch64Prefix
 import LinkReferenceEmptyAudit
@@ -18,7 +19,7 @@ open LinkReference LinkObjects
 open LinkReference.ScriptSource (Argument Item)
 
 private def usage :=
-  "usage: link-reference (-o|--check|--audit|--audit-stripped) FILE [-e NAME] [-u NAME] " ++
+  "usage: link-reference ([--repair PREVIOUS] -o|--check|--audit|--audit-stripped) FILE [-e NAME] [-u NAME] " ++
   "[-T SCRIPT] [-L DIR] [-l LIBRARY] [--relax|--no-relax] [--relax-gp|--no-relax-gp] [--extend-branches] " ++
   "[--runtime] [--eh-frame-hdr] [--gc-sections] [--defsym=NAME=VALUE] " ++
   "[--whole-archive|--no-whole-archive] " ++
@@ -186,8 +187,7 @@ private def needsRuntime (script : Bool) : Bundle → Bool
     | .archive b => runtimeArchive script b
   | .lazyRun libs | .group libs => libs.any (runtimeArchive script)
 
-private inductive Mode where
-  | ordinary | runtime
+open LinkDelta.Frontend (Mode)
 
 private abbrev Input := (Request × Mode) ⊕ Arch.InputPlan
 
@@ -252,7 +252,7 @@ private def writeImage (name : String) (b : ByteArray) : IO Unit := do
   IO.setAccessRights name {user := {read := true, write := true, execution := true}}
 
 private def declared (draft : ScriptPhdr.Draft) (request : Input) (target : Arch.Script.Target)
-    (checking : Bool) (name : String) : IO Unit := do
+    (checking : Bool) (name : String) (prior : Option String) : IO Unit := do
   let (j,machine,flags) ← IO.ofExcept (show ResultOf (Job × Nat × Nat) from do
     match request with
     | .inl (r,.ordinary) =>
@@ -274,11 +274,15 @@ private def declared (draft : ScriptPhdr.Draft) (request : Input) (target : Arch
     unless ScriptPhdr.check spec j machine flags (← IO.FS.readBinFile name) do
       throw (IO.userError "image does not satisfy the declared layout")
     return
-  let b ← IO.ofExcept (ScriptPhdr.link spec j machine flags)
+  let b ← LinkDelta.Frontend.materialize prior (.declared spec j machine flags)
   writeImage name b
 
 def main (args : List String) : IO Unit := do
+  let (prior,args) := match args with
+    | "--repair"::previous::xs => (some previous,xs)
+    | _ => (none,args)
   let mode :: name :: tail := args | throw (IO.userError usage)
+  if prior.isSome && mode != "-o" then throw (IO.userError usage)
   unless ["-o","--check","--audit","--audit-stripped"].contains mode do throw (IO.userError usage)
   let candidate ← if mode.startsWith "--audit" then some <$> IO.FS.readBinFile name else pure none
   let target : Arch.Script.Target := ⟨candidate,mode == "--audit-stripped"⟩
@@ -289,13 +293,10 @@ def main (args : List String) : IO Unit := do
   let a := {a with options.inserts := inserts}
   let (script,draft) ← IO.ofExcept (ScriptPhdr.extract source candidate)
   let request ← readRequest a src roots script target
-  if let some d := draft then return ← declared d request target (mode == "--check") name
+  if let some d := draft then return ← declared d request target (mode == "--check") name prior
   match mode with
   | "-o" =>
-    let b ← match request with
-      | .inl (r,.runtime) => IO.ofExcept (Runtime.link r)
-      | .inl (r,.ordinary) => IO.ofExcept (Entities.link r)
-      | .inr x => IO.ofExcept x.link
+    let b ← LinkDelta.Frontend.materialize prior (LinkDelta.Frontend.ofInput request)
     writeImage name b
   | "--check" =>
     let verify ← match request with

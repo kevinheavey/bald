@@ -102,6 +102,16 @@ hypothesis. [The transaction](../verification/LinkDeltaHistory.lean) carries
 a proof that the actual patch ran on the preceding bytes. Any number of
 failures leaves both the cache and file intact.
 
+[Frontend.edits](../verification/LinkDeltaFrontend.lean) extends the
+history result to the static CLI after input preparation. It uses
+the same section ranges, automatic constant pooling, runtime profile,
+architecture plans and declared program headers as a fresh command.
+A command can switch architectures, change its linker script or start
+from a damaged predecessor. [The installation proof](../verification/LinkDeltaFrontendProofs.lean)
+also derives the selected image check, reuse conditions for every
+updated cache row and an empty queue on a retry. File reads, argument
+handling and writing a new executable remain outside the theorem.
+
 [Command replay](../verification/LinkHistoryDelta.lean) specializes this
 result to the captured invocations. The executable runs both paths, checks
 byte equality, and emits the incrementally written file for execution.

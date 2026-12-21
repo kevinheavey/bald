@@ -79,6 +79,21 @@ strip --strip-all -o stripped other
 "$ref" --audit-stripped stripped start.o functions.o
 ```
 
+After editing the inputs, use `--repair PREVIOUS -o NEW` to run
+[the incremental writer](link-history.md#incremental-elf-writes-in-lean).
+For example, the following commands update the first file above.
+
+```sh
+"$ref" --repair fresh -o updated --gc-sections start.o functions.o
+"$ref" --check updated --gc-sections start.o functions.o
+python3 verification/link_static_repair.py "$ref"
+```
+
+The CLI reads the previous file and executes a sparse queue in memory.
+It counts stores before writing the complete result to a new path.
+A failed link leaves the previous file alone. The same option works
+with the runtime profile, AArch64, RISC-V and explicit program headers.
+
 Ordinary static x86-64 links automatically [pool eligible strings and
 constants](#mergeable-strings-and-constants) marked `SHF_MERGE`.
 `--check` derives the same layout from the inputs and checks the reference
