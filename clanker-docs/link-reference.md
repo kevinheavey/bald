@@ -530,6 +530,14 @@ overflows and stale region assignments. GNU ld associates a top-level
 any allocation. The audit also accepts the absolute association used
 by Bald's default personality. `ABSOLUTE(ORIGIN(RAM))` forces the latter.
 
+The [selector index](../verification/DynScriptIndex.lean) groups inputs
+by exact names in source order. It also indexes exact `KEEP` patterns
+before GC. The [placement proof](../verification/LinkReferenceScriptPool.lean)
+shows that each match takes exactly the same inputs and leaves the same
+remainder as filtering the original list. Consecutive exact selectors
+share the index. A wildcard or combined selector partitions the remaining
+inputs in order, so a later exact name cannot recover an earlier match.
+
 The planner consumes live contributions in selector order, including
 exact names, trailing stars, sorting, overlapping selectors and orphan
 insertion. A selector-only body with no matches emits no header.
@@ -807,6 +815,9 @@ Two stress cases pack 1,172 BSS contributions into one
 output section or 1,172 distinct sections. Both share one writable load
 and run under Linux's 64 KiB program header table limit. The second
 checks each NOBITS row and reads the final zero-fill byte at runtime.
+A [scripted case](../verification/link_reference_phdr.py) places all
+1,172 names in even then odd order, repeats one selector and checks
+every output name, address and size under an inherited writable load.
 
 ### Explicit program headers
 

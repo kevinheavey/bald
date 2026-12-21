@@ -102,6 +102,8 @@ run_cmd do
       ``ScriptData.loaded_reservation, ``Packing.ScriptLayout.reservation,
       ``ScriptRoots.override, ``ScriptRoots.requests, ``ScriptRoots.retained,
       ``ScriptRoots.winner, ``ScriptRoots.kept,
+      ``Relr.Dynamic.Script.Index.compiled, ``Relr.Dynamic.Script.Index.roots_eq,
+      ``Packing.ScriptLayout.Pool.take_eq,
       ``ScriptPhdr.grouped, ``ScriptPhdr.output_order,
       ``ScriptPhdr.covered_iff, ``ScriptPhdr.count, ``ScriptPhdr.named_load, ``ScriptPhdr.readback,
       ``ScriptPhdr.prepared, ``ScriptPhdr.link_checked, ``ScriptPhdr.implements,

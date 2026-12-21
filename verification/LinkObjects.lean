@@ -529,7 +529,8 @@ def LinkOptions.scriptRoots (opt : LinkOptions) (s : Source) (ps : List Part) : 
   match opt.script.bind Relr.Dynamic.Script.script with
   | none => []
   | some cs =>
-    let matches' := ps.filter fun p => Relr.Dynamic.Script.kept cs p.scriptInput
+    let keep := Relr.Dynamic.Script.Index.roots cs
+    let matches' := ps.filter fun p => Relr.Dynamic.Script.Index.matchesInput keep p.scriptInput
     (selectBy s Part.block matches').map (fun p => p.block.id) ++
       ScriptKeep.targets s (matches'.map Part.block)
 

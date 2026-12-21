@@ -10,7 +10,7 @@ from link_reference_cursors import check_cursors
 from link_reference_empty_sections import check_empty
 from link_reference_forward import check_forward
 from link_reference_memory import check_memory
-from link_reference_phdr import check_phdr
+from link_reference_phdr import check_phdr, many_outputs
 from link_reference_provide import check_provide
 from link_reference_reservations import check_reservations
 from link_reference_roots import check_roots
@@ -335,6 +335,10 @@ def check_selectors(ref, linkers, files):
         (orphans, (0, 64, 72, 68)),
         (SCRIPT.replace(base, "*(SORT_BY_NAME(SORT_BY_ALIGNMENT(.data*)))"), (4, 0, 8, 12)),
         (SCRIPT.replace(base, "*(REVERSE(.data*))"), (8, 64, 4, 0)),
+        # Rebuild the exact-name index after a wildcard. It must not
+        # resurrect .data.z, or lose either occurrence of .data.
+        (SCRIPT.replace(base, "*(.data.z) *(.data.a*) *(.data.z) *(.data) *(.data*)"), (8, 64, 4, 0)),
+        (SCRIPT.replace(base, "KEEP(*(SORT_BY_ALIGNMENT(.data))) *(.data.a*) *(.data) *(.data.z)"), (4, 0, 8, 12)),
     ]
     for i, (source, offsets) in enumerate(cases):
         script.write_text(source)
@@ -707,6 +711,7 @@ def many_inputs(ref):
         values = struct.unpack_from("<I4Q", data, shoff+64*(3+i)+4)
         require(values == (8, 3, base+4+i, disk+4, 1), ("NOBITS row", i, values))
     require(section(data, f".bss.s{count-1}")[1][-3] == base+3+count, "last NOBITS address")
+    many_outputs(ref, loads, count, extra)
 
 
 def check(ref, bald):
