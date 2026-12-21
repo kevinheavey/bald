@@ -27,4 +27,5 @@ libc.workspace = true
 loom = "0.7.3"
 
 [target.'cfg(target_os = "linux")'.dependencies]
+bald-output-policy.workspace = true
 nix = { workspace = true, features = ["fs"] }
