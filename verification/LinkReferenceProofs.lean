@@ -86,7 +86,7 @@ run_cmd do
       ``AArch64.Relax.branch_image, ``AArch64.Relax.compact_read, ``AArch64.Relax.pair_image,
       ``AArch64.branch_exact, ``AArch64.branch_read, ``AArch64.adrp_read, ``AArch64.low_read,
       ``AArch64.adr_read, ``AArch64.scaled_read, ``AArch64.branch_image,
-      ``link_correct, ``link_complete, ``check_iff, ``roundTrip,
+      ``ordinary_permissions, ``link_correct, ``link_complete, ``check_iff, ``roundTrip,
       ``Canonical.checked_file, ``Canonical.padding, ``Canonical.position, ``Canonical.reproducible,
       ``Canonical.generated, ``Canonical.same_domain,
       ``Packing.zero_tail, ``Packing.zero_gap,

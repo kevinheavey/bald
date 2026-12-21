@@ -681,11 +681,26 @@ field corruption and producers with different header counts.
 [AArch64 and RV64](../verification/link_arch_script.py) also load a word
 through a script-defined label.
 
+With no script, the [static x86-64 reader](../verification/LinkReferenceOrdinary.lean)
+also accepts application-defined section names such as `.early.boot`
+and `.parameters-2`. The default layout keeps the names and groups inputs
+by type and flags. Only C identifier names request automatic
+`__start_` and `__stop_` symbols. Reserved names such as `.eh_frame`
+and `.init_array` still require their own formats.
+
+GCC's medium code model can mark read-only data, initialized data and
+BSS with `SHF_X86_64_LARGE`. The reference keeps that bit in the
+[output section header](../verification/LinkReferencePackedProofs.lean)
+and keeps large and ordinary inputs in separate sections. The flag
+does not change load permissions or relax relocation range checks.
+[Compiler tests](../verification/link_reference_ordinary.py) exercise
+both forms with GNU ld and Bald.
+
 Scripts can select custom input names. For instance, `.tables : { *(.lookup*) }`
 can collect read-only lookup tables from a regular object and a library.
 The [input check](../verification/LinkReferenceScriptInputs.lean) uses
-the original selectors before inserting orphans. Custom
-names outside the ordinary input profile must match a selector,
+the original selectors before inserting orphans. With a script, custom
+names outside the standard families and C identifiers must match a selector,
 including names in archive members that stay dormant.
 The same type and permission checks apply. PROGBITS can be read-only,
 executable or writable, and NOBITS must be writable. Writable executable
@@ -1872,7 +1887,7 @@ The input profile covers regular ELF64 little-endian relocatables,
 nonempty ordinary `.text`, `.rodata`, `.data` PROGBITS contributions,
 `.bss` NOBITS and dotted subsections, [C identifier names](#named-section-ranges)
 and [function pointer arrays](#constructor-and-destructor-arrays) on
-x86-64, [script-selected custom names](#script-placement),
+x86-64, [application-defined names and large data](#script-placement),
 local and section-symbol references,
 default, hidden and protected global and weak symbols, absolute definitions,
 nonempty global `STT_OBJECT` COMMON declarations,

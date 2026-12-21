@@ -24,7 +24,7 @@ theorem packed_section (ok : prepare r = .ok j) (image : Executable j b)
     let base := atId (layout j) s.part.block.id
     readHeader b (outputTables j).decoded i = .ok (h.name,h.sectionAt i,h.addr,h.alignment) ∧
     h.kind = (if s.part.zeroFill then 8 else LinkArrays.code s.output.row.array) ∧
-    h.flags = s.part.flags &&& 7 ∧
+    h.flags = s.part.flags &&& outputMask ∧
     max 1 s.part.alignment ≤ h.alignment ∧ h.addr % h.alignment = 0 ∧
     h.addr ≤ base.address ∧ base.address + s.part.size ≤ h.addr + h.size ∧
     base.file = (if s.part.zeroFill then h.start else h.start + (base.address - h.addr)) := by

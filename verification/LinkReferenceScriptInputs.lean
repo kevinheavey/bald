@@ -6,13 +6,16 @@ Use the rules before orphan expansion, including for archive members. -/
 namespace LinkReference.Packing.ScriptLayout
 open LinkObjects Relr.Dynamic
 
-abbrev Rules := List Script.Action
+/-- A script with no input selectors still constrains custom sections.
+Only a link without a script places them by their own names and flags. -/
+abbrev Rules := Option (List Script.Action)
 
 def rules (opt : LinkOptions) : Rules :=
-  ((opt.script.bind Script.script).map (Script.selectors ∘ ScriptWords.commands)).getD []
+  opt.script.map fun src =>
+    ((Script.script src).map (Script.selectors ∘ ScriptWords.commands)).getD []
 
 def named (rs : Rules) (name : String) : Bool :=
-  rs.any (Script.acceptsName name)
+  rs.any (·.any (Script.acceptsName name))
 
 /-- Apply the same parser and matcher that will select live parts.
 An orphan synthesized later cannot admit a custom input. -/

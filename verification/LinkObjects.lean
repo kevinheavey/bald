@@ -324,6 +324,16 @@ def isUnwind (name : List Nat) := name == ".eh_frame".toList.map Char.toNat
 def retainedFlag (sec : Section) :=
   sec.flags &&& 0x200000 != 0 || LinkArrays.isArray sec.kind
 
+/-- Preserve SHF_X86_64_LARGE in the ELF directory. It is a code model
+attribute, never a load permission. -/
+abbrev outputMask : Nat := 0x10000007
+
+private def inputMask (mode : ReadMode) (b : ByteArray) (sec : Section) : Nat :=
+  let base := if mode == .runtime then 0x200637 else 0x200237
+  if number b 18 2 == 62 && (sec.kind == 1 || sec.kind == 8) && sec.flags &&& 0x404 == 0 then
+    base ||| 0x10000000
+  else base
+
 /-- A final static link may keep mergeable input contributions intact.
 Accept only whole fixed-width units and terminated string sequences. -/
 def flagsOk (mode : ReadMode) (b : ByteArray) (f : FileInfo) (sec : Section) : Bool :=
@@ -332,7 +342,7 @@ def flagsOk (mode : ReadMode) (b : ByteArray) (f : FileInfo) (sec : Section) : B
   | .reference | .runtime =>
     let merge := sec.flags &&& 16 != 0
     let strings := sec.flags &&& 32 != 0
-    (sec.flags &&& (if mode == .runtime then 0x200637 else 0x200237)) == sec.flags &&
+    (sec.flags &&& inputMask mode b sec) == sec.flags &&
       (!strings || merge) &&
       (!merge || (sec.flags &&& 7 == 2 && sec.kind == 1 && sec.stride > 0 &&
         sec.size % sec.stride == 0 && (tablesFor f sec).isEmpty &&

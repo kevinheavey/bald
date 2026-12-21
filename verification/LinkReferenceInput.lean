@@ -1,5 +1,5 @@
 import LinkReferenceLoad
-import LinkReferenceScriptInputs
+import LinkReferenceOrdinary
 import LinkReferenceThin
 import LinkReferenceOrigin
 
@@ -19,32 +19,9 @@ structure Request where
   options : LinkOptions := {}
   arrayAnchor : ArrayAnchor := .code
 
-/-- Only ASCII C identifiers admit automatic section bounds. -/
-def identifier : List Nat → Bool
-  | [] => false
-  | c :: cs =>
-    let alpha := fun n : Nat => n == 95 || (65 ≤ n && n ≤ 90) || (97 ≤ n && n ≤ 122)
-    alpha c && cs.all fun n => alpha n || (48 ≤ n && n ≤ 57)
-
-private def ordinary (rs : Packing.ScriptLayout.Rules) (n : List Nat) (flags kind : Nat) (machine : Nat) : Bool :=
-  let riscv := machine == 243
-  let name := String.ofList (n.map Char.ofNat)
-  let family := fun (base : String) => name == base || name.startsWith (base ++ ".")
-  let custom := (machine == 62 && identifier n) || (!n.isEmpty && Packing.ScriptLayout.named rs name)
-  match flags &&& 0x407, kind with
-  | 0x403, 1 => family ".tdata"
-  | 0x403, 8 => family ".tbss"
-  | 6, 1 => family ".text" || custom
-  | 2, 1 => family ".rodata" || (riscv && family ".srodata") || isUnwind n || custom
-  | 2, 0x70000001 => isUnwind n
-  | 3, 1 => family ".data" || (riscv && family ".sdata") || custom
-  | 3, 14 | 3, 15 | 3, 16 => machine == 62 && (LinkArrays.family n).any (·.kind == kind)
-  | 3, 8 => family ".bss" || (riscv && family ".sbss") || custom
-  | _, _ => false
-
 /-- Reject unsupported allocated sections and executable stack requests
 even in archive members which a particular link does not extract. -/
-def inspectSections (b : ByteArray) (f : FileInfo) (rs : Packing.ScriptLayout.Rules := [])
+def inspectSections (b : ByteArray) (f : FileInfo) (rs : Packing.ScriptLayout.Rules := some [])
     (exceptions := false) : ResultOf Unit := do
   need (f.symbols.toList.all fun sym => sym.sect != shnCommon || sym.binding == 1)
     "expected global COMMON declaration"
@@ -65,7 +42,7 @@ def inspectSections (b : ByteArray) (f : FileInfo) (rs : Packing.ScriptLayout.Ru
         members := id :: members
     if s.flags &&& 2 != 0 && s.size > 0 then
       let a := number b (atHeader+48) 8
-      need (ordinary rs name s.flags s.kind (number b 18 2) ||
+      need (ordinarySection rs name s.flags s.kind (number b 18 2) ||
         (exceptions && (s.flags == 2 || s.flags == 0x202) && s.kind == 1 && isExceptionTable name))
         "expected ordinary code, data, .eh_frame, TLS or a compatible script-selected input"
       need (a == 0 || maxAlignment % a == 0) "invalid section alignment"
@@ -75,7 +52,7 @@ def inspectSections (b : ByteArray) (f : FileInfo) (rs : Packing.ScriptLayout.Ru
   need (f.sections.toList.all fun s => s.flags &&& 0x200 == 0 || members.contains s.index)
     "section without group"
 
-def inspect (b : ByteArray) (rs : Packing.ScriptLayout.Rules := []) : ResultOf Unit := do
+def inspect (b : ByteArray) (rs : Packing.ScriptLayout.Rules := none) : ResultOf Unit := do
   inspectSections b (← readInfoAs 8 1 b) rs
 
 def Contained (j : Job) :=

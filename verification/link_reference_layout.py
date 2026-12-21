@@ -477,7 +477,10 @@ def check_custom(ref, linkers):
         run(ref, "--audit", image, *args)
     run(ref, "--check", "custom-0", *args)
     run(ref, "--audit-stripped", "custom-0", *args)
-    run(ref, "-o", "no-script", *files, failure="expected ordinary")
+    run(ref, "-o", "no-script", *files)
+    execute(Path("no-script"), 42)
+    for check in ("--check", "--audit", "--audit-stripped"):
+        run(ref, check, "no-script", *files)
     # The archive is checked during the earlier group search. An orphan
     # inserted by the planner must not widen the input profile.
     script.write_text(source.replace("*(.routine.*)", ""))

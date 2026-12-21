@@ -96,7 +96,7 @@ theorem disjoint (n : Nat) (ps : List Part) (ds : List Nat) :
 /-- An output description is nonempty. A script can rename it and
 request an address. No permission union or NOBITS conversion is allowed. -/
 def alike (p q : Part) : Bool :=
-  p.flags &&& 7 == q.flags &&& 7 && p.zeroFill == q.zeroFill
+  p.flags &&& outputMask == q.flags &&& outputMask && p.zeroFill == q.zeroFill
 
 structure Group where
   first : Part
@@ -134,13 +134,13 @@ theorem Group.alignment {g : Group} {p : Part} (mem : p ∈ g.parts) :
     · exact Nat.le_trans (ih tail) (Nat.le_max_right ..)
 
 theorem Group.attributes {g : Group} {p : Part} (m : p ∈ g.parts) :
-    g.first.flags &&& 7 = p.flags &&& 7 ∧ g.zero = p.zeroFill ∧ g.perm = partPermissions p := by
+    g.first.flags &&& outputMask = p.flags &&& outputMask ∧ g.zero = p.zeroFill ∧ g.perm = partPermissions p := by
   rcases List.mem_cons.mp m with rfl | tail
   · exact ⟨rfl,rfl,rfl⟩
   have h := g.compatible p tail
   simp only [alike,Bool.and_eq_true,beq_iff_eq] at h
   refine ⟨h.1,h.2,?_⟩
-  have eq (k : Nat) (hk : 7 &&& k = k) : g.first.flags &&& k = p.flags &&& k := by
+  have eq (k : Nat) (hk : outputMask &&& k = k) : g.first.flags &&& k = p.flags &&& k := by
     simpa only [Nat.and_assoc,hk] using congrArg (· &&& k) h.1
   unfold Group.perm partPermissions
   rw [eq 4 (by decide),eq 1 (by decide)]

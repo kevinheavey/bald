@@ -24,7 +24,7 @@ theorem selected (ok : prepare r = .ok j) {ms} (archive : r.members = .ok ms)
 theorem source (src : Origin inputs p idx b f s)
     (evidence : LinkArrays.isArray s.kind ∨ (LinkArrays.family p.name).isSome) :
     ∃ k, LinkArrays.family p.name = some k ∧ k.kind = s.kind ∧
-      p.size % 8 = 0 ∧ p.alignment = 8 ∧ p.flags &&& 7 = 3 ∧ p.zeroFill = false := by
+      p.size % 8 = 0 ∧ p.alignment = 8 ∧ p.flags &&& outputMask = 3 ∧ p.zeroFill = false := by
   obtain ⟨_,_,read⟩ := src.2.2.2.2.2.2.2.1
   unfold readPart at read
   split at read

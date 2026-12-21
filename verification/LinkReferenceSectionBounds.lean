@@ -28,7 +28,7 @@ def published (b : ByteArray) (s : Edge) (h : Packing.OutputSection) : ResultOf 
   let base := number b (header row.index + 16) 8
   let alignment := max 1 (number b (header row.index + 48) 8)
   let expected := OutputTables.allocatedHeader h.row
-  need (row.kind == expected.kind && row.flags &&& 7 == h.row.flags &&
+  need (row.kind == expected.kind && row.flags &&& outputMask == h.row.flags &&
     row.size == h.row.size && maxAlignment % alignment == 0 && base % alignment == 0 &&
     alignment % max 1 h.row.alignment == 0 && (h.row.zeroFill ||
       Relr.Mapping.mapRange (segments b) b.size base row.size == some row.start))

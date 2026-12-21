@@ -10,7 +10,7 @@ open LinkObjects Std
 abbrev Key := List Nat × Nat × Bool
 abbrev Table := HashMap Key (List Part)
 
-def key (p : Part) : Key := (LinkArrays.canonical p.name,p.flags &&& 7,p.zeroFill)
+def key (p : Part) : Key := (LinkArrays.canonical p.name,p.flags &&& outputMask,p.zeroFill)
 
 private theorem matches_key (p q : Part) :
     joins p q = (packable p && packable q && key p == key q) := by
