@@ -286,6 +286,13 @@ pub fn resolve_phase1<'link>(
 /// A file's phase-1 products beside its occurrences: wrapped names, the
 /// shards holding unkeyed names, and its global slots.
 type FileRest<'w, 'link> = (Vec<WrappedOccurrence<'w>>, u16, &'link mut [u32]);
+/// Tentative definitions accumulate two independent maxima. The first
+/// definition starts from (0, 0), before ELF alignment normalization.
+#[inline(always)]
+fn merge_common(previous: (u64, u64), size: u64, alignment: u64) -> (u64, u64) {
+    (previous.0.max(size), previous.1.max(Pow2Alignment::round_up_saturating(alignment).get()))
+}
+
 /// Prefix sums of per-shard counts: shard `s` owns `offsets[s]..offsets[s + 1]`.
 #[inline]
 fn shard_offsets(counts: &[u32; NSHARDS]) -> [u32; NSHARDS + 1] {
@@ -752,18 +759,15 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                         RANK_COMMON => {
                             // Merge tentative definitions: largest size, strictest alignment.
                             if let Definition::Common { size, align } = &mut g.def {
-                                *size = (*size).max(sym.st_size);
-                                *align = (*align).max(Pow2Alignment::round_up_saturating(sym.st_value).get());
+                                (*size, *align) = merge_common((*size, *align), sym.st_size, sym.st_value);
                             }
                         }
                         _ => {
                             if let Some(event) = Displaced::previous(g) {
                                 record_displaced(&mut positional_history, event, gidx);
                             }
-                            g.def = Definition::Common {
-                                size: sym.st_size,
-                                align: Pow2Alignment::round_up_saturating(sym.st_value).get(),
-                            };
+                            let (size, align) = merge_common((0, 0), sym.st_size, sym.st_value);
+                            g.def = Definition::Common { size, align };
                             if let Some(slot) = sections.get_mut(gidx.index()) {
                                 *slot = 0;
                             }
@@ -949,4 +953,25 @@ fn just_section(file: FileRef<'_>, symbol: usize) -> bool {
         .checked_sub(file.first_global)
         .and_then(|global| file.gsym_meta_all().get(global))
         .is_some_and(|meta| meta.flags & bald_input_types::GsymMeta::JUST_SYMBOLS_SECTION != 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::merge_common;
+
+    #[test]
+    fn common_keeps_both_maxima_in_either_order() {
+        let large = merge_common((0, 0), 55, 0);
+        let aligned = merge_common((0, 0), 3, 9);
+        assert_eq!(large, (55, 1));
+        assert_eq!(aligned, (3, 16));
+        assert_eq!(merge_common(large, 3, 9), (55, 16));
+        assert_eq!(merge_common(aligned, 55, 0), (55, 16));
+        assert_eq!(merge_common((55, 16), 1, 8), (55, 16));
+    }
+
+    #[test]
+    fn common_saturates_the_alignment_only() {
+        assert_eq!(merge_common((0, 0), u64::MAX, u64::MAX), (u64::MAX, 1 << 63));
+    }
 }

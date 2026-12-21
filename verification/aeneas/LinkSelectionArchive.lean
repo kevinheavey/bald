@@ -1,9 +1,10 @@
 import LinkSelectionTable
+import LinkSelectionCommon
 
 /-! Sequential replay of reference archive probes. The worklist's
 translated test reads a shared table. Only the selected member's
 definitions are published before the next probe, including on rescans. -/
-open Aeneas Aeneas.Std Result LinkResolve
+open Aeneas Aeneas.Std Result LinkResolve LinkObjects
 namespace LinkReference.Selection
 set_option maxHeartbeats 2000000
 
@@ -85,10 +86,11 @@ and COMMON allocation, retaining the input order for weak ties. -/
 def catalog (i : Input) : Result (List Defn) := do
   let os ← load i
   let mask := losers [] (os.flatMap Object.groups)
-  ok (normalizeDefs ((os.flatMap Object.defs).filter fun d => !(mask.contains d.sectionId)))
+  normalize ((os.flatMap Object.defs).filter fun d => !(mask.contains d.sectionId))
 
-theorem catalog_ok (i : Input) : catalog i = ok (surviving i) := by
+theorem catalog_ok {r : Request} {j : Job} (ready : prepare r = .ok j) :
+    catalog j.source.input = ok (surviving j.source.input) := by
   rw [catalog,load_ok,bind_ok]
-  rfl
+  exact normalize_ok ready
 
 end LinkReference.Selection

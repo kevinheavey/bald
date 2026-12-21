@@ -401,6 +401,13 @@ slot_assignment() {
     cp "$src"/GlobalSlot/{TypesExternal,FunsExternal}.lean GlobalSlot/
 }
 
+common_selection() {
+    frontend --start-from crate::merge_common --include bald_arithmetic::Pow2Alignment \
+        --include 'bald_arithmetic::_::round_up_saturating' --include 'bald_arithmetic::_::get' \
+        --dest-file "$PWD/common_merge.llbc" -- --locked --lib --no-default-features -p bald-resolve-shards
+    extract common_merge -impl-namespace -checks -namespace CommonMerge
+}
+
 contribution_placement() {
     # Serial inputs and parallel chunks share the same checked cursor step.
     frontend --start-from crate::place --include bald_arithmetic::Pow2Alignment \
@@ -502,6 +509,7 @@ target_check() (
     export LEAN_PATH="$PWD:$out:$out/reference:$libs"
     slot_assignment
     contribution_placement
+    common_selection
     local_assignment
     global_assignment
     cp "$src"/LinkTarget*.lean "$src"/LinkSlot*.lean "$src"/LinkNative*.lean \
@@ -519,7 +527,7 @@ target_check() (
         LinkTargetRow LinkTargetPhysical LinkTargetLocal LinkTargetExports
         LinkTargetEligible LinkTargetImage LinkTargetIndexed LinkTargetSearch LinkTargetScan LinkTargetZero
         LinkTargetRela LinkTargetRecord LinkTargetPatch LinkTargetApplied LinkTargetProofs
-        LinkSelectionState LinkSelectionTable LinkSelectionArchive
+        CommonMerge LinkSelectionState LinkSelectionTable LinkSelectionCommon LinkSelectionArchive
         LinkBatchRead LinkBatchRoutes LinkBatchLookup LinkBatchSymbols LinkBatchSizes LinkBatchStep
         LinkBatchLoop LinkGlobalRow LinkGlobalAbsolute LinkGlobalGeneral LinkGlobalSection
         LinkGlobalMetadata LinkGlobalFast LinkGlobalTable LinkGlobalAssign LinkBatchRefines LinkBatchProofs)

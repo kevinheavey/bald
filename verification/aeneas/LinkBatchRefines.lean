@@ -83,7 +83,7 @@ theorem resolves (mode : GlobalValue.Mode) (ready : prepare r = .ok j) (file : I
     have := host ms archive b member
     omega
   intro a live
-  exact resolvesWith file small (GlobalValue.assigned mode ready file fits) live
+  exact resolvesWith ready file small (GlobalValue.assigned mode ready file fits) live
 
 variable (mode : GlobalValue.Mode)
 

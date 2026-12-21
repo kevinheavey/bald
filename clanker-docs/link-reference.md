@@ -1233,12 +1233,11 @@ puts three inputs in `.data` and two in `.bss`. Its middle contribution
 contains pointers to a local, a global in the next input and a zero-fill
 symbol. All three addresses are checked in Lean, GNU ld and Bald images.
 
-The replay uses the reference's normalized COMMON allocations, group
-membership, input order, sizes, script requests, padding and permission
-runs. It does
-not verify parallel chunk formation, script evaluation, incremental
-reservations, construction of the native file-to-global maps or parallel
-assignment of the resolution values. The catalog can contain at most
+The replay uses the reference's group membership, input order, section
+sizes, script requests, padding and permission runs. Parallel chunk
+formation, script evaluation, incremental reservations, construction
+of the native file-to-global maps and parallel assignment of resolution
+values remain outside the proof. The catalog can contain at most
 2^64 entries and each file length plus eight must fit in the host's
 `usize`.
 
@@ -1262,6 +1261,16 @@ and termination, in lazy, Fortran COMMON and GNU modes. The replay uses
 that list for COMDAT elimination and COMMON allocation before feeding
 the surviving declarations to the translated binding selector.
 
+[COMMON coalescing](../verification/aeneas/LinkSelectionCommon.lean)
+runs the [translated shard update](../crates/bald-resolve-shards/src/lib.rs)
+on every surviving tentative declaration of each allocated name.
+Starting at zero, it keeps the largest size and strictest alignment
+independently. The decoded input bounds imply that the sizes fit in
+64 bits and Rust's saturating alignment rounding preserves each admitted
+alignment. The resulting allocation list agrees with the reference,
+including the alignment needed for zero-fill storage. Lean selects which
+names need storage after ordinary strong definitions take precedence.
+
 Lean supplies the decoded declarations, name identity, probe order and
 candidate tests, including the GNU function exclusion and the restriction
 to later members for Fortran COMMON. This is a single-writer model.
@@ -1272,7 +1281,10 @@ The [archive-symbols fixture](../verification/link_reference_selection.py)
 forces two rescans. A pull replaces a weak definition while satisfying a
 different name. A weak provider then settles another demand and prevents
 a later strong definition from being pulled. The unused member also
-defines a name referenced only weakly.
+defines a name referenced only weakly. The same test module exercises a
+member that increases one COMMON size and tightens a different COMMON
+alignment. A larger unselected member must affect neither symbol. Both
+SIZE32 and SIZE64 fields are checked against the selected definitions.
 
 ### Reading and resolving a replacement target
 

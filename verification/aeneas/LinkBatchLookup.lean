@@ -116,7 +116,8 @@ def usingAssignment (assign : AssignFn) : SelectorFn := fun j l g sym weak =>
     let ds ← Selection.catalog j.source.input
     resolveM (seed g ds) (ds.filter (fun d => d.key == k)) (assignAt assign l ds) weak
 
-theorem resolvesWith {assign : AssignFn} (file : Implements j l out) (small : (catalog j).length ≤ 2^64)
+theorem resolvesWith {r : Request} {assign : AssignFn} (ready : prepare r = .ok j)
+    (file : Implements j l out) (small : (catalog j).length ≤ 2^64)
     (assigned : resolvesTo assign j l) : correct (usingAssignment assign) j l := by
   intro a live g
   cases h : a.key with
@@ -130,7 +131,7 @@ theorem resolvesWith {assign : AssignFn} (file : Implements j l out) (small : (c
       have count := file.2.resolved.1 k
       simp only [ds,spec,decide_eq_false_iff_not]
       omega
-    rw [usingAssignment,Selection.catalog_ok,bind_ok]
+    rw [usingAssignment,Selection.catalog_ok ready,bind_ok]
     change ∃ t, resolveM p ds (assignAt assign l (catalog j)) a.weakUndef = _ ∧ _
     rw [resolveM,fold_refines]
     cases winner : (spec ds).winner with
