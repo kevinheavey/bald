@@ -29,6 +29,7 @@ import LinkReadyImage
 import LinkReadyOrder
 import LinkReadyTable
 import LinkDefiningWinner
+import LinkDefiningReplay
 import LinkStorageBlock
 import Lean
 
@@ -102,6 +103,10 @@ run_cmd do
       ``LinkReference.Defining.rejected, ``LinkReference.Defining.widen, ``LinkReference.Defining.identify,
       ``LinkReference.Defining.loaded, ``LinkReference.Defining.located,
       ``LinkReference.Defining.size_entry, ``LinkReference.Defining.Loaded.winner,
+      ``LinkReference.Interleaved.plain_update, ``LinkReference.Defining.ordinary, ``LinkReference.Defining.returned,
+      ``LinkReference.Defining.Returned.physical, ``LinkReference.Defining.Returned.missing,
+      ``LinkReference.Defining.strict, ``LinkReference.Defining.raw_strict,
+      ``LinkReference.Defining.replayed, ``LinkReference.Defining.Returned.common,
       ``LinkReference.Keys.shard_count, ``LinkReference.Keys.local_check,
       ``LinkReference.Keys.prepared_counts, ``LinkReference.Keys.guard_counts,
       ``NameData.Faithful.permutation, ``GatheredImage.shard_size, ``GatheredImage.worker_checks,

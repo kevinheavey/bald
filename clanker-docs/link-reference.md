@@ -2432,6 +2432,17 @@ enter the reconstruction proof.
    checks an ordinary winner and a zero-valued absolute in two different
    file orders, with a dormant candidate and a weaker definition.
 
+   The [binding replay](../verification/aeneas/LinkDefiningReplay.lean)
+   keeps the actual global returned by the Rust selectors for each name.
+   It preserves the original name pointer and length, rules out a
+   duplicate-strong report on a sound input and recovers the winning
+   rank and definition. [Ordinary rows](../verification/aeneas/LinkDefiningState.lean)
+   carry the selected input ID, COMMON carries the merged size and
+   alignment, and a missing name keeps the initial definition. The
+   [LLD replay](../verification/aeneas/LinkDefiningPolicies.lean)
+   agrees with GNU on this state when the name has no GNU unique rows,
+   including when the first COMMON retains a noncanonical type nibble.
+
    [Whole-link numbering](../verification/aeneas/LinkBatchShards.lean)
    shares this allocation across every initialized contribution in a
    fresh link. [The input proof](../verification/aeneas/LinkBatchInputs.lean)
