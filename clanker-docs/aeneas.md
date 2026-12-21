@@ -123,6 +123,33 @@ specified wrong result and break a particular theorem.
   an unused `MaybeUninit` type declaration. The script checks that it has
   no uses and audits theorem dependencies in both overflow modes.
 
+### Atomic WebAssembly element binding
+
+Run `scripts/check-wasm-bind-aeneas.sh /path/to/aeneas`.
+[Bind.atomic](../verification/aeneas/BindPublic.lean) follows
+`Expression::bind_with` on every decoded reference list. It reports
+the first missing symbol or out-of-range type and returns the original
+expression, including any earlier symbols. For a successful binding,
+[Bind.publication](../verification/aeneas/BindOrder.lean) preserves
+literal bytes, spans, operand kinds and type indices. Reading the
+non-type operands back gives exactly the new symbol vector, in order
+and with repetitions. The proofs also cover direct function indices.
+
+The [scan](../verification/aeneas/BindScan.lean) resolves private
+bindings. A [second pass](../verification/aeneas/BindWrite.lean) consumes
+one per function or global, with a proof that the next symbol exists.
+The callback models any fixed partial map that returns normally.
+The proofs assume successful allocations. The parser and instruction
+encoder are tested separately. A [native retry](../crates/bald-wasm-const-expr/tests/pipeline.rs)
+exercises two failures before a successful bind and emit, including
+the address of the old symbol buffer on both failures.
+
+Charon retains an unused `MaybeUninit` type for the singleton vector.
+The runner checks that it appears only in its declaration and audits
+the dependencies of each theorem. [Fourteen Rust edits](../scripts/wasm-bind-aeneas-mutations.tsv)
+each need both their predicted counterexample and a failure in the
+targeted proof in each overflow mode.
+
 ### WebAssembly archive wrap resolution
 
 Run `scripts/check-wasm-wrap-aeneas.sh /path/to/aeneas`.

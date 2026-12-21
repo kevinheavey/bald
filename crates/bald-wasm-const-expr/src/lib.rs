@@ -222,6 +222,3 @@ impl Element {
         Ok(())
     }
 }
-
-#[cfg(kani)]
-mod proofs;
