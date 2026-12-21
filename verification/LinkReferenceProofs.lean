@@ -1,6 +1,7 @@
 import LinkReferenceUnwindProofs
 import LinkReferenceTlsProofs
 import LinkReferencePadding
+import LinkReferenceCoalescing
 import LinkReferenceScriptProofs
 import LinkReferenceAArch64Output
 import LinkReferenceArchArchiveProofs
@@ -48,6 +49,8 @@ run_cmd do
       ``Canonical.generated, ``Canonical.same_domain,
       ``Packing.zero_tail, ``Packing.zero_gap,
       ``Packing.slot_start, ``Packing.aligned, ``Packing.disjoint, ``Packing.Group.alignment,
+      ``Packing.coalesced, ``Packing.maximal, ``Packing.ascending,
+      ``Packing.runs_bound, ``Packing.program_bound,
       ``Packing.ordinary_perm, ``Packing.grouped, ``Packing.limits, ``Packing.Region.spans,
       ``Packing.congruent, ``Packing.separate, ``Packing.Region.outputs_ordered,
       ``output_groups, ``slot_section, ``layout_exact, ``separated, ``slot_span, ``file_exact,

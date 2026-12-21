@@ -143,9 +143,10 @@ theorem Group.attributes {g : Group} {p : Part} (m : p ∈ g.parts) :
 
 /-- Frame headers serve as individual audit anchors. Keep very widely
 aligned inputs separate to avoid materializing huge gaps. -/
+def packable (p : Part) := !p.block.unwind && p.alignment ≤ page
+
 def joins (p q : Part) :=
-  alike p q && p.name == q.name && !p.block.unwind &&
-    (p.alignment ≤ page && q.alignment ≤ page)
+  alike p q && p.name == q.name && packable p && packable q
 
 def gather : List Part → List Group
   | [] => []

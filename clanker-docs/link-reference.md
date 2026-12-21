@@ -207,6 +207,17 @@ subsequent zero storage use only virtual memory. The next load begins on
 a fresh page. The [TLS profile](link-tls.md) uses the same packing for
 ordinary sections after its separate template.
 
+The [coalescing proofs](../verification/LinkReferenceCoalescing.lean)
+show that each eligible class appears in exactly one output section,
+with all occurrences in input order. In a default layout with alignments
+up to one page, the payload loads have strictly increasing permission
+values. The planner needs at most three of them (R, RX, RW), regardless of
+the number of inputs or output sections. `program_bound` reads a count of
+at most five program headers from the ELF file, including the read-only
+header mapping and GNU stack. For scripted layouts, `maximal` proves
+that every load boundary separates a pair of sections that cannot share
+a load under the ordering and gap rules.
+
 ## Script placement
 
 The [script adapter](../verification/LinkReferenceScript.lean) uses the
