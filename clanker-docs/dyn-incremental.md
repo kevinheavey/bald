@@ -64,6 +64,47 @@ the 34 live pointers from the 18 loads against the complete modeled
 relocation traces, including the version names, and compares the
 normalized warm and cold observations at every revision.
 
+## Fresh Lean shared objects
+
+[The differential driver](../verification/link_dynamic_history.py) runs two
+histories against the [Lean shared-object linker](link-dynamic.md). Each
+revision gets a new Lean image and a new glibc process for each side.
+The Bald output, cache and placement records persist across edits.
+At each step `--compare-data` locates the exported data in both images
+and compares its bytes after applying relocations.
+
+* Six export revisions include a null hit and four patches to initialized
+  data and code, ending with a reversion. The loader checks the returned
+  value, data alignment, initial value and a write through the export.
+  [Exports.shared](../verification/DynIncrementalExports.lean) relates
+  every compared row to a public symbol, its size in the mapped dynamic
+  symbol table and every loaded byte of its body. This comparison permits
+  different addresses and row orders. It covers nonempty file-backed
+  exports in images without dependencies or relocations.
+* Eleven import revisions exercise seven replacements, two null hits and
+  two full links. They add, remove, reorder and restore versioned imports
+  from a shared provider. The Lean link takes the same pointer object
+  and provider as Bald. Bald also gets one unchanged local function with
+  unwind data so its replacement path is eligible. It exports no symbol.
+  The replay checks the version update from the previous warm image and
+  compares all live pointer observations at each step. At least one
+  revision must differ in raw version indices.
+
+Controls change code, data, symbol size, a hash chain, a version hash
+and a version index. A self-consistent older publication is also checked
+against the reverted input. The controls run only through the offline checker.
+
+Run on x86-64 Linux with the pinned Lean toolchain and executable tmpfs.
+
+```sh
+cargo build --locked -p bald-elf --no-default-features
+export LEAN_PATH=$(mktemp -d)
+(cd verification && python3 ../scripts/compile-lean.py --deps \
+  DynLoaded DynIncrementalExports DynIncrementalBare --exe LinkReferenceDynamicMain)
+TMPDIR=/dev/shm python3 verification/link_dynamic_history.py \
+  "$LEAN_PATH/LinkReferenceDynamicMain" --linker target/debug/bald-elf
+```
+
 ## Standalone requirements
 
 A loader feature such as GLIBC_ABI_DT_RELR can have a version

@@ -5,7 +5,7 @@ import DynLoaded
 import DynLookup
 import DynContract
 import DynSearchVerify
-import DynIncrementalPhysical
+import DynIncrementalExports
 import DynWriter
 import DynLayout
 import DynLayoutWriter
@@ -1335,6 +1335,7 @@ run_cmd do
     ``Dynamic.LayoutWriter.readback,
     ``Dynamic.LayoutWriter.imported,
     ``Dynamic.LayoutWriter.bare,
+    ``Dynamic.Incremental.Exports.shared,
     ``Dynamic.Incremental.Bare.classified,
     ``Dynamic.Incremental.Bare.keep_exact,
     ``Dynamic.Incremental.Bare.weaken_exact,
