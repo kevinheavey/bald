@@ -5,6 +5,14 @@ Every edit is expressed in the original section's coordinates. -/
 namespace LinkReference.RiscV
 open Arch LinkObjects LinkResolve LinkPlan Relr.Elf
 
+def unresolvedWeak (j : Job) (r : Fixup) : Bool :=
+  r.operand.any Ref.weak && (r.winner j).isNone
+
+/-- For control transfers only, use P as the base of an unresolved
+weak reference. Address-taking references still use S = 0. -/
+def branchTarget (j : Job) (r : Fixup) (l : Layout := layout j) : Int :=
+  if unresolvedWeak j r then ↑(r.place j l) + r.addend else r.destination j l
+
 structure Edit where
   site : Fixup
   kept : Nat
@@ -200,7 +208,7 @@ def widen (j placed : Job) (edits : List Edit) (e : Edit) : Option Edit := do
     if e.kept == 0 && (baseChoice e.useGP placed (layout placed) dest).isSome then return e
     guard (compressible r && canLui (LinkLayout.signed64 dest))
     return ← e.widenTo 2
-  let delta := r.destination placed - r.place placed
+  let delta := branchTarget placed r - r.place placed
   if e.kept == 2 && near delta then return e
   guard (e.site.width == 8 && reachable delta)
   e.widenTo 4

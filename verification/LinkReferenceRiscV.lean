@@ -18,14 +18,14 @@ private def width : Nat → ResultOf Nat
   | _ => throw "unsupported RISC-V relocation"
 
 def targetOK (align : Nat) (j : Job) (r : Fixup) (l : Layout := layout j) : Bool :=
-  let dest := r.destination j l
-  (r.operand.isNone || (r.winner j).isSome) && dest % ↑align == 0 &&
+  let dest := branchTarget j r l
+  (r.operand.isNone || (r.winner j).isSome || unresolvedWeak j r) && dest % ↑align == 0 &&
     decide (0 ≤ dest ∧ dest < 2^64)
 
 def call (align : Nat) (j : Job) (r : Fixup) (l : Layout := layout j) : ResultOf (List Site) := do
   need (r.place j l % align == 0 && targetOK align j r l &&
     (r.width != 2 || r.flags % 2 == 1)) "invalid RV64 call address"
-  let delta := r.destination j l - r.place j l
+  let delta := branchTarget j r l - r.place j l
   let put := Arch.word r.owner
   let halfword := Arch.half r.owner r.offset
   let upper := r.original % 2^32
@@ -45,7 +45,7 @@ def call (align : Nat) (j : Job) (r : Fixup) (l : Layout := layout j) : ResultOf
 and any tested registers. A narrowed JAL must discard the link. -/
 def control (align : Nat) (j : Job) (r : Fixup) (l : Layout := layout j) : ResultOf (List Site) := do
   let pc := r.place j l
-  let dest := r.destination j l
+  let dest := branchTarget j r l
   let put := Arch.word r.owner
   let halfword := Arch.half r.owner r.offset
   need (pc % align == 0) "unaligned RISC-V instruction"

@@ -34,6 +34,7 @@ from link_arch_rvgot import rv_got_pairs
 from link_arch_tables import tables
 from link_arch_veneers import veneers
 from link_arch_packing import packed_archives
+from link_arch_weak import weak_calls
 from link_arch_script import script_data
 from link_arch_script_relax import resized
 from link_arch_tools import (assemble, compare, damage, distant, execute, reference, reject,
@@ -357,6 +358,7 @@ def main():
         aligned_fallthrough(args)
         immediates(args)
         riscv(args)
+        weak_calls(args)
         control(args)
         addresses(args)
         differences(args)

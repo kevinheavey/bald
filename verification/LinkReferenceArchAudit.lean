@@ -260,10 +260,30 @@ def nops (p : InputPlan) (l : Layout) (b : ByteArray) (r : Fixup) : ResultOf (Li
   need (i == r.width) "truncated relocated ALIGN padding"
   return writes
 
+/-- GNU ld can use JALR through x0 for an absent weak function.
+Validate the original AUIPC/JALR first, then reconstruct both complete
+words. A direct jump to S+A must also pass the ordinary field checks. -/
+private def riscv (p : InputPlan) (l : Layout) (b : ByteArray) (r : Fixup) :
+    ResultOf (List Site) := do
+  let encodeAt := fun row => RiscV.encode p.arch.ialign p.job p.rows row l
+  if RiscV.unresolvedWeak p.job r && [16,17,18,19,44,45].contains r.code then
+    if r.width == 8 then
+      let lo := number b ((atId l r.owner).file+r.offset+4) 4
+      if lo / 32768 % 32 == 0 then
+        let _ ← encodeAt r
+        need (RiscV.near r.addend) "weak JALR addend out of range"
+        return [word r.owner r.offset (r.original % 4096),
+          word r.owner (r.offset+4) (r.original / 2^32 % 32768 + (r.addend % 4096).toNat * 2^20)]
+    else
+      let v := Infer.View.mk b (segments b) [] []
+      if Infer.rv v p.job p.rows r (r.place p.job l) == some r.addend then
+        return ← encodeAt (r.withBase 0)
+  encodeAt r
+
 def encode (p : InputPlan) (l : Layout) (b : ByteArray) (r : Fixup) : ResultOf (List Site) :=
   if p.arch.machine == 183 then arm p l b r
   else if r.code == 43 then nops p l b r
-  else RiscV.encode p.arch.ialign p.job p.rows r l
+  else riscv p l b r
 
 def Accepts (arch : Backend) (j : Job) (l : Layout) (b : ByteArray) :=
   Supported j ∧ Mapping j l b arch.machine ∧

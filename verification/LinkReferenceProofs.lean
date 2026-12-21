@@ -103,6 +103,7 @@ run_cmd do
       ``RiscV.GotRelax.call_image, ``RiscV.Isa.effective,
       ``RiscV.initial_savings, ``RiscV.widening, ``RiscV.progress, ``RiscV.recovery, ``RiscV.fixed_point,
       ``RiscV.improves, ``RiscV.optimized, ``RiscV.locally_optimal,
+      ``RiscV.weak_target, ``RiscV.resolved_target,
       ``RiscV.needed_exact, ``RiscV.settled, ``RiscV.call_read, ``RiscV.call_image,
       ``RiscV.branch_read, ``RiscV.cj_read, ``RiscV.cb_read, ``RiscV.store_read,
       ``AArch64.address_read, ``AArch64.address_image, ``AArch64.Relax.address_image,

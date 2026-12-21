@@ -390,6 +390,17 @@ of that AUIPC, even when intervening calls have changed size. A RELAX
 hint must immediately follow a supported relocation at the same offset
 with zero symbol and addend. Calls without a hint keep AUIPC/JALR.
 
+For a missing weak function, a call or direct branch uses the place
+plus the addend, as in LLD. A pointer to that function still uses
+zero plus the addend. The [proofs](../verification/LinkReferenceRiscVOutput.lean)
+separate these two results and show that a definition restores the
+usual symbol address. The audit also checks GNU ld’s absolute jump
+and its AUIPC followed by JALR through x0, including the original
+registers and signed low addend. A program must guard the call if it
+expects to continue when the function is absent. The
+[tests](../verification/link_arch_weak.py) run such a guard compiled
+from C, with and without a definition and with both relaxation modes.
+
 [GOT load relaxation](../verification/LinkReferenceRiscVGot.lean)
 recognizes an adjacent AUIPC/LD pair with both RELAX hints, one
 anchored user, the same register throughout and no alternate entry
