@@ -23,10 +23,100 @@ pub fn render_map(
     layout: MapLayout<'_, '_>,
     (lld, demangle): (bool, bool),
 ) -> Vec<u8> {
+    let mut out = Vec::new();
+    render_map_into(&mut out, files, resolution, layout, (lld, demangle));
+    out
+}
+
+/// Append the memory map after any archive member diagnostics.
+pub fn render_map_into(
+    out: &mut Vec<u8>,
+    files: &[input::FileRef],
+    resolution: &Resolution,
+    layout: MapLayout<'_, '_>,
+    (lld, demangle): (bool, bool),
+) {
+    render_map_in(None, out, files, resolution, layout, (lld, demangle));
+}
+
+/// Render into the destination, sharing large maps across the link's workers.
+pub fn render_map_in(
+    par: Option<&bald_par::Par>,
+    out: &mut Vec<u8>,
+    files: &[input::FileRef],
+    resolution: &Resolution,
+    layout: MapLayout<'_, '_>,
+    (lld, demangle): (bool, bool),
+) {
+    let par = par.filter(|_| rayon::current_num_threads() > 1);
     if lld {
-        lld::render(files, resolution, layout, demangle)
+        lld::render((par, None), out, files, resolution, layout, demangle)
     } else {
-        gnu::render(files, resolution, layout, demangle)
+        gnu::render((par, None), out, files, resolution, layout, demangle)
+    }
+}
+
+/// Keep large parallel batches in their original buffers until the write.
+pub fn render_map_parts(
+    par: &bald_par::Par,
+    prefix: &[u8],
+    files: &[input::FileRef],
+    resolution: &Resolution,
+    layout: MapLayout<'_, '_>,
+    (lld, demangle): (bool, bool),
+) -> Vec<Vec<u8>> {
+    let mut parts = Vec::new();
+    let mut out = prefix.to_vec();
+    let par = (rayon::current_num_threads() > 1).then_some(par);
+    let target = (par, Some(&mut parts));
+    if lld {
+        lld::render(target, &mut out, files, resolution, layout, demangle)
+    } else {
+        gnu::render(target, &mut out, files, resolution, layout, demangle)
+    }
+    if !out.is_empty() {
+        parts.push(out);
+    }
+    parts
+}
+
+type Destination<'a> = (Option<&'a bald_par::Par>, Option<&'a mut Vec<Vec<u8>>>);
+
+/// Keep each input with its symbols. Bound the number of inputs in
+/// flight and collect in input order regardless of worker scheduling.
+fn append_rows<T: Sync>(
+    (par, mut parts): Destination<'_>,
+    out: &mut Vec<u8>,
+    rows: &[T],
+    render: impl Fn(&mut Vec<u8>, usize, &[T]) + Sync,
+) {
+    use rayon::iter::{IndexedParallelIterator, ParallelIterator};
+    const CHUNK: usize = 1024;
+    const BATCH: usize = 64 * CHUNK;
+    let Some(par) = par.filter(|_| rows.len() >= 2 * CHUNK) else {
+        render(out, 0, rows);
+        return;
+    };
+    for (batch, part) in rows.chunks(BATCH).enumerate() {
+        let chunks: Vec<_> = par
+            .chunks(part, CHUNK)
+            .enumerate()
+            .map(|(i, rows)| {
+                let mut chunk = Vec::with_capacity(rows.len() * 256);
+                render(&mut chunk, batch * BATCH + i * CHUNK, rows);
+                chunk
+            })
+            .collect();
+        if let Some(parts) = parts.as_deref_mut() {
+            if !out.is_empty() {
+                parts.push(std::mem::take(out));
+            }
+            parts.extend(chunks);
+        } else {
+            for chunk in chunks {
+                out.extend_from_slice(&chunk);
+            }
+        }
     }
 }
 

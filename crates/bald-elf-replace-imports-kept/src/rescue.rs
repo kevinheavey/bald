@@ -46,19 +46,23 @@ struct Frontier<'a> {
     remaining: u16,
 }
 
+/// An unavailable object or a search limit leaves liveness undecided.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Incomplete;
+
 impl<'a> Frontier<'a> {
     fn new(start: Section<'a>) -> Self {
         Self { pending: vec![start], remaining: 256 }
     }
 
-    fn next(&mut self, first: &mut impl FnMut(u32, usize) -> bool) -> Option<Section<'a>> {
+    fn next(&mut self, first: &mut impl FnMut(u32, usize) -> bool) -> Result<Option<Section<'a>>, Incomplete> {
         while let Some(section @ (_, owner, at)) = self.pending.pop() {
             if first(owner, at) {
-                self.remaining = self.remaining.checked_sub(1)?;
-                return Some(section);
+                self.remaining = self.remaining.checked_sub(1).ok_or(Incomplete)?;
+                return Ok(Some(section));
             }
         }
-        None
+        Ok(None)
     }
 
     fn follow(&mut self, caller: Section<'a>, holds: &impl Fn(u32, usize) -> bool) -> bool {
@@ -79,16 +83,16 @@ pub(super) fn walk<'a>(
     recorded: impl Fn(&str) -> u32,
     holds: impl Fn(u32, usize) -> bool,
     mut first: impl FnMut(u32, usize) -> bool,
-) -> bool {
+) -> Result<bool, Incomplete> {
     let mut frontier = Frontier::new(start);
-    while let Some((key, owner, at)) = frontier.next(&mut first) {
-        let Some((defined, local)) = inputs.local(key, at) else { return false };
+    while let Some((key, owner, at)) = frontier.next(&mut first)? {
+        let (defined, local) = inputs.local(key, at).ok_or(Incomplete)?;
         if defined.iter().any(|name| used(name)) {
-            return true;
+            return Ok(true);
         }
         for &from in local {
             if frontier.follow((key, owner, from), &holds) {
-                return true;
+                return Ok(true);
             }
         }
         // A name many objects use is asked of in a few, each user's chain first.
@@ -98,16 +102,16 @@ pub(super) fn walk<'a>(
                 if other_owner == u32::MAX || other == key {
                     continue;
                 }
-                let Some(users) = inputs.callers(other, name) else { return false };
+                let users = inputs.callers(other, name).ok_or(Incomplete)?;
                 for &from in users {
                     if frontier.follow((other, other_owner, from), &holds) {
-                        return true;
+                        return Ok(true);
                     }
                 }
             }
         }
     }
-    false
+    Ok(false)
 }
 
 #[cfg(test)]

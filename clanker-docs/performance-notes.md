@@ -2199,6 +2199,540 @@ past the 64 MiB limit of the first probe. Its 48 relinks took
 Treat these totals as descriptive. They exclude the starting link and
 include recording the cache on the first relink.
 
+### Computing the ELF debuglink CRC (Ryzen 9 7950X3D, 2026-12-21)
+
+With `--separate-debug-file`, compute the CRC of large borrowed pieces
+using the link's workers. Each right branch starts from an empty CRC.
+Combining with the left prefix in order includes all earlier pieces
+exactly once. Keep the serial path for pieces up to 1 MiB, a single
+worker and the standalone split API.
+
+Whole links against `58cbe83fcb`, warm ext4, caching off, automatic
+workers unless shown. Four pairs, two each for Clang and two-worker
+controls. Both output files matched byte for byte.
+
+| Split file | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: |
+| Mold | 460 → 417 | −10.0% | −9.5% |
+| rustc-driver | 159 → 154 | −2.9% | −3.0% |
+| Bevy | 2127 → 2043 | −4.5% | −3.7% |
+| Zed | 1530 → 1475 | −3.3% | −3.9% |
+| Clang | 4189 → 3984 | −4.9% | −4.8% |
+| kernel, final | 1209 → 1183 | −1.9% | −3.9% |
+| kernel, partial | 971 → 1004 | +1.0% | +1.4% |
+| Mold, two workers | 934 → 920 | −1.6% | −1.7% |
+| Zed, two workers | 3749 → 3689 | −1.6% | −1.6% |
+| kernel, partial, two workers | 2684 → 2658 | −1.0% | −0.9% |
+
+Only Mold with automatic workers cleared a 1% margin on both clocks
+after Holm correction across these ten comparisons. The paired change
+uses the geometric mean of the per-pair ratios.
+
+In two additional runs per arm with stats and no fork, mean split
+time fell from 303 to 265 ms for Mold, 826 to 731 ms for Zed and
+1990 to 1809 ms for Clang. Total CPU changed by +4%, −2% and +3%
+respectively. The partial kernel was a poor case, with split time
+406 → 445 ms and 11% more CPU in those runs. Peak RSS stayed within
+11 MiB in all four cases.
+
+Limiting each piece to eight readers in a separate experiment gave
+Mold a 6.9% gain, Zed 1.6% and Clang 4.4%. This lowered the extra CPU
+in the partial kernel diagnostic to 4% but raised Clang's to 7%. Leave
+the split depth up to the size of the piece and the existing worker
+pool. The eight-writer limit on the subsequent file copy is unchanged.
+
+## ELF linker maps on a Ryzen 9 7950X3D (2026-12-21)
+
+### Rendering directly after the archive report
+
+For a final or partial link, append the map to the buffer containing
+the archive member report. Append any cross-reference table last.
+The old concatenation copied the entire map even when neither of the
+other two reports was present.
+
+Whole-link times against `d9f23e8ba0` with `-Map`, warm ext4, caching
+off and automatic workers. The map and ELF file were byte-identical
+in each comparison. Four order-balanced pairs, two each for Chrome
+and Zed. The applications use the LLD map format unless marked GNU.
+
+| Map | Map MiB | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: | ---: |
+| rustc-driver | 233 | 900 → 852 | −5.0% | −4.9% |
+| rustc-driver, no demangling | 235 | 639 → 575 | −10.0% | −8.8% |
+| rustc-driver, GNU | 212 | 1089 → 991 | −9.1% | −8.9% |
+| Mold | 68 | 549 → 518 | −5.7% | −5.6% |
+| Mold with `--cref` | 112 | 848 → 857 | +0.8% | +0.6% |
+| Mold, GNU | 59 | 560 → 507 | −9.6% | −9.3% |
+| Blender release | 152 | 1028 → 954 | −7.3% | −7.4% |
+| Zed | 1837 | 7999 → 7316 | −8.5% | −8.4% |
+| Zed, GNU | 1714 | 10045 → 8793 | −12.5% | −12.4% |
+| Chrome release x86-64 | 732 | 5122 → 4710 | −8.0% | −7.8% |
+| kernel, partial, GNU | 13 | 615 → 583 | −5.1% | −4.7% |
+
+Blender, Mold without other flags, rustc-driver without demangling,
+GNU rustc-driver and GNU Zed cleared a 1% improvement on both clocks
+after Holm correction across the 11 comparisons. The other results
+are descriptive.
+
+Two more links per arm with stats and no fork put mean peak RSS at
+10,201 → 9,744 MiB on Zed, 11,481 → 10,622 MiB on GNU Zed and
+6,673 → 6,569 MiB on Chrome. Zed's phase containing the report
+incurred about 490,000 fewer minor faults with LLD formatting and
+670,000 fewer with GNU formatting. Whole-link CPU time fell by
+1% and 5% respectively.
+
+### Locating input contributions in LLD maps
+
+Give each placement a row number, using zero for inputs omitted from
+the map. Reuse that row's location for local values. Gather only
+folded sections for the additional address lookup. A reverse merge
+uses the last nonempty contribution with matching section and offset,
+preserving the old choice for equal addresses. Folded globals still
+appear under that row and the folded locals stay out of the map.
+
+Same protocol as above against `e589741414`, with the LLD driver for
+the partial link as well. Four pairs, two each for Chrome and Zed.
+All ELF and map bytes matched.
+
+| Map | Map MiB | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: | ---: |
+| rustc-driver | 233 | 859 → 843 | −1.9% | −1.9% |
+| rustc-driver, no demangling | 235 | 581 → 557 | −3.4% | −1.8% |
+| Mold | 68 | 520 → 518 | −0.8% | −0.9% |
+| Blender release | 152 | 946 → 958 | +1.1% | +1.4% |
+| Zed | 1837 | 7223 → 7014 | −2.9% | −2.9% |
+| Chrome release x86-64 | 732 | 4759 → 4654 | −2.2% | −2.4% |
+| kernel, partial, LLD | 23 | 662 → 643 | −2.7% | −2.4% |
+
+Only Zed's completion time cleared the 1% margin after Holm correction
+over the seven comparisons. Treat the whole-link estimates as
+descriptive.
+
+Two more no-fork runs with stats in opposite orders showed lower mean
+peak RSS for Zed (9,744 → 9,550 MiB) and Chrome (6,584 → 6,464 MiB).
+Total CPU changed by +1.4% and −1.8% respectively. Synthetic maps with
+up to 65,540 functions matched with and without folding and with
+one and eight workers.
+
+### Sorting and formatting large LLD maps with the existing pool
+
+Sort the contribution and symbol lists in parallel from 16,384
+entries, keeping equal-valued symbol rows stable. For an output
+section containing at least 2,048 input contributions, format groups
+of 1,024 at a time. Each group locates its own symbol range. Assemble
+the chunks in order every 65,536 inputs to limit temporary storage.
+Keep headers, synthetic symbols, thunks and script assignments in
+their original positions.
+
+Compare against `615f06eb62` with the previous seven cases and the same
+pair counts. All map and ELF bytes matched.
+
+| Map | Map MiB | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: | ---: |
+| rustc-driver | 233 | 836 → 538 | −35.1% | −35.4% |
+| rustc-driver, no demangling | 235 | 555 → 505 | −9.4% | −11.6% |
+| Mold | 68 | 515 → 335 | −34.9% | −33.7% |
+| Blender release | 152 | 947 → 521 | −45.1% | −44.0% |
+| Zed | 1837 | 7047 → 4296 | −39.0% | −38.8% |
+| Chrome release x86-64 | 732 | 4729 → 2748 | −41.9% | −41.5% |
+| kernel, partial, LLD | 23 | 656 → 618 | −5.5% | −4.7% |
+
+Both rustc-driver cases, Mold, Blender and Zed cleared a 1% improvement
+on both clocks after Holm correction across these seven cases.
+
+The extra work is visible in two more runs per arm with stats and no
+fork. Whole-link CPU time rose by 15% for rustc-driver, 7% for Mold,
+12% for Zed and 11% for Chrome. Mean peak RSS changed by +93, −6,
++177 and +171 MiB respectively. Parallel work only runs when a map is
+requested and the link has multiple workers.
+
+### Formatting GNU maps in parallel
+
+Reuse the LLD formatter's ordered batching for large output sections
+in GNU maps. Each chunk starts at the first matching input in that
+output's sorted symbol list. Unplaced symbols still follow the
+contributions. Sort large lists in the worker pool as well.
+
+Against `75cccc600d`, otherwise the same setup, four pairs except two
+for Zed. The ELF and the map matched in all cases.
+
+| Map | Map MiB | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: | ---: |
+| rustc-driver, GNU | 212 | 984 → 617 | −37.4% | −36.7% |
+| Mold, GNU | 59 | 511 → 348 | −31.8% | −30.3% |
+| Blender release, GNU | 82 | 877 → 611 | −30.3% | −29.5% |
+| Zed, GNU | 1714 | 9069 → 5410 | −40.3% | −40.3% |
+| kernel, partial, GNU | 13 | 609 → 602 | −3.0% | −3.0% |
+| kernel, final, GNU | 6 | 830 → 818 | −0.0% | +0.0% |
+
+The rustc-driver, Mold and Blender links cleared a 1% improvement on both
+clocks after Holm correction across these six cases. Zed's two pairs
+are descriptive. The two small kernel maps showed no clear change.
+
+Two more no-fork runs with stats in opposite orders showed the cost
+of the extra workers. Mean peak RSS rose by 88 MiB for rustc-driver,
+79 MiB for Mold and 156 MiB for Zed. Whole-link CPU time rose by
+11%, 7% and 9% respectively.
+
+### Writing large maps on ext4
+
+Use the separate debug file writer for link maps. A fresh staging file
+on ext4, at least 16 MiB of data and at least two workers qualify for
+parallel copying into 128 MiB windows. Keep the same sequential writer
+for smaller maps, stdout, other filesystems and failed preallocation
+or mapping.
+
+Compared to the preceding GNU map change on the same host, four
+pairs except two each for Zed and Chrome. All programs and maps were
+byte-identical across versions.
+
+| Map | Map MiB | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: | ---: |
+| rustc-driver | 233 | 526 → 455 | −14.0% | −13.2% |
+| rustc-driver, GNU | 212 | 626 → 538 | −13.8% | −9.4% |
+| Mold | 68 | 335 → 307 | −8.0% | −7.5% |
+| Mold with `--cref` | 112 | 664 → 625 | −6.1% | −6.0% |
+| Mold, GNU | 59 | 351 → 333 | −5.9% | −5.5% |
+| Blender release | 152 | 509 → 458 | −11.1% | −10.8% |
+| Zed | 1837 | 4244 → 3703 | −12.7% | −12.7% |
+| Zed, GNU | 1714 | 5444 → 4938 | −9.3% | −9.2% |
+| Chrome release x86-64 | 732 | 2753 → 2535 | −7.9% | −7.5% |
+| kernel, partial, GNU | 13 | 598 → 598 | +0.3% | +0.3% |
+
+Both rustc-driver links and the LLD Mold link without `--cref` cleared
+a 1% improvement on both clocks after Holm correction across these
+ten cases. The partial kernel map stayed on the sequential path.
+In two no-fork diagnostic runs per version, mean CPU time rose by 7%
+for rustc-driver, 2% for Mold, 10% for Zed and 3% for Chrome. Mean
+peak RSS rose by 134 and 75 MiB on the first two links and changed
+by less than 20 MiB on the other two.
+
+An injected failure mapping the second window of a 143,425,985-byte
+map still produced the complete original bytes via the sequential
+fallback. Checked failed preallocation, tmpfs, one worker and the
+equivalent mid-write fallback on a separate debug file as well.
+
+### Listing ELF cross references in LLD order
+
+With `--cref`, the LLD formatter used to walk the list of previous
+mentions again for each object naming a symbol. Build one row per
+symbol in first-mention order, choose the definition while collecting
+the row, then record the latest row number by displayed filename.
+This preserves the original winner and first-use order even if
+multiple paths have the same displayed spelling. Tracing no longer
+builds an extra GNU table for an LLD report.
+
+Compared with the preceding map writer using `-Map` and `--cref`.
+The object counts below are a separate x86-64 scaling test. Each
+input path is a hard link to one object with 64 undefined symbols,
+followed by a single object defining all 64. Four pairs through
+1,024 objects and for rustc-driver, Mold and Blender. Two pairs for
+the larger cases. Programs and reports matched byte for byte.
+
+| Map with `--cref` | Map MiB | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: | ---: |
+| rustc-driver | 265 | 624 → 570 | −8.0% | −7.6% |
+| Mold | 112 | 623 → 615 | −4.0% | −4.0% |
+| Blender release | 248 | 1110 → 980 | −12.0% | −11.8% |
+| Zed | 3093 | 12516 → 10576 | −15.5% | −15.5% |
+| 1,024 objects | 4 | 89 → 13 | −85.4% | −77.1% |
+| 2,048 objects | 8 | 314 → 23 | −92.8% | −90.2% |
+| 4,096 objects | 15 | 1191 → 41 | −96.5% | −95.8% |
+| 8,192 objects | 31 | 4632 → 81 | −98.3% | −98.1% |
+
+The 1,024-, 4,096- and 8,192-object cases, rustc-driver and Blender
+cleared a 1% improvement on both clocks after Holm correction across
+the eight cases. Mold and Zed are inconclusive. The 4,096-object
+no-fork diagnostic runs used 135 ms of CPU time on average, down
+from 1,210 ms.
+In the same two-run check for Zed, peak RSS fell by 968 MiB
+and CPU time by 7%.
+
+### Collecting ELF cross references in GNU order
+
+For GNU `--cref`, use the same file IDs as in LLD mode, retaining the
+GNU rule to collapse only adjacent duplicates on each side of the
+definition/reference split. Borrow the original names except for
+synthesized aliases, record the winner with its uses and sort the
+finished table by raw symbol bytes before demangling.
+
+The same workloads with GNU maps, against the LLD-only change. Four
+pairs for rustc-driver, Mold, Blender and 1,024 objects. Two pairs for
+the other three. All programs and maps were byte-identical.
+
+| Map with `--cref` | Map MiB | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: | ---: |
+| rustc-driver, GNU | 340 | 1341 → 1189 | −11.0% | −11.3% |
+| Mold, GNU | 106 | 673 → 649 | −4.0% | −4.0% |
+| Blender release, GNU | 192 | 1367 → 1189 | −13.3% | −13.1% |
+| Zed, GNU | 3167 | 15446 → 13753 | −11.0% | −11.2% |
+| 1,024 objects, GNU | 4 | 17 → 13 | −21.0% | −14.5% |
+| 2,048 objects, GNU | 8 | 30 → 22 | −23.8% | −17.6% |
+| 4,096 objects, GNU | 15 | 55 → 42 | −24.4% | −20.9% |
+
+The 1,024-object, Blender and rustc-driver links cleared a 1%
+improvement on both clocks after Holm correction across seven cases.
+The other changes are descriptive.
+In two no-fork diagnostic runs per version, Zed's mean peak RSS
+fell from 15,158 to 13,369 MiB while CPU time fell by 1%. Mold
+used 25 MiB less memory with 1% more CPU time.
+
+### Preparing cross-reference names in batches
+
+Formatting the names for `--cref` was still largely serial. With at
+least 2,048 rows, demangling enabled and multiple workers, prepare
+the labels of up to 16,384 rows at a time in the link pool. Keep
+the driver-specific order in the final pass. LLD still filters out
+local names and looks up missing definitions before demangling.
+
+Same setup as the GNU table change. Four pairs except two for each
+Zed case. Programs and maps matched byte for byte.
+
+| Map with `--cref` | Map MiB | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: | ---: |
+| rustc-driver, GNU | 340 | 1187 → 979 | −17.4% | −17.1% |
+| rustc-driver | 265 | 569 → 556 | −2.1% | −2.1% |
+| Mold, GNU | 106 | 636 → 502 | −21.4% | −20.7% |
+| Mold | 112 | 599 → 471 | −21.3% | −20.6% |
+| Blender release, GNU | 192 | 1171 → 961 | −18.7% | −18.4% |
+| Blender release | 248 | 975 → 769 | −21.0% | −20.6% |
+| Zed, GNU | 3167 | 13700 → 10945 | −20.1% | −20.0% |
+| Zed | 3093 | 10590 → 8169 | −22.9% | −22.7% |
+| 4,096 objects | 15 | 42 → 41 | −2.9% | −1.8% |
+
+Both Mold and Blender drivers and GNU rustc-driver cleared a 1%
+improvement on both clocks after Holm correction across these nine
+cases. The Zed results are descriptive. Neither the 4,096-object case
+with simple names nor LLD rustc-driver showed a clear change.
+Two additional no-fork diagnostic runs showed increased memory
+and CPU use. GNU Mold's mean peak RSS rose by 162 MiB and CPU time
+by 8%. For LLD Zed the increases were 553 MiB and 5%. LLD
+rustc-driver used 21 MiB less memory with little CPU change.
+
+### Keeping the cross-reference table separate until writing
+
+The link already owns both the map and its cross reference. Send
+both pieces to the map writer, or to stdout under the same lock,
+without first appending the second buffer to the first.
+
+Against the preceding batched demangling change. Four pairs except
+two for Zed. All programs and maps were byte-identical.
+
+| Map with `--cref` | Map MiB | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: | ---: |
+| rustc-driver, GNU | 340 | 987 → 800 | −19.0% | −18.5% |
+| rustc-driver | 265 | 556 → 542 | −2.2% | −1.8% |
+| Mold, GNU | 106 | 507 → 447 | −11.8% | −11.2% |
+| Mold | 112 | 466 → 412 | −11.3% | −11.1% |
+| Blender release, GNU | 192 | 966 → 855 | −12.5% | −11.9% |
+| Blender release | 248 | 776 → 637 | −18.4% | −18.0% |
+| Zed, GNU | 3167 | 11081 → 9226 | −16.7% | −16.7% |
+| Zed | 3093 | 8315 → 6645 | −20.1% | −20.0% |
+
+Mold and Blender with either driver and GNU rustc-driver cleared
+a 1% improvement on both clocks after Holm correction across these
+eight cases. The two-pair Zed results are descriptive. The smaller
+LLD rustc-driver table showed little change.
+In two no-fork diagnostic runs per version, mean peak RSS fell by
+1,229 MiB on LLD Zed, 109 MiB on GNU Mold and 34 MiB on LLD
+rustc-driver. CPU time fell by 7% on Zed and changed by less
+than 2% on the other two.
+
+### Keeping parallel map batches until the write
+
+A parallel map had all its rows formatted in order, then one worker
+copied every batch into a contiguous vector. Keep those buffers and
+the serial pieces between them in order. Append the cross reference
+by borrowing it. The public single-buffer rendering and dispatch paths
+are still available. A failed file write still stops before stdout.
+
+For the ext4 staging path, split the byte stream into 128 MiB windows
+independent of fragment boundaries. Look up the first piece per worker
+by cumulative offset and copy the requested range across subsequent
+pieces. This keeps at most eight writers per window even with thousands
+of short pieces. Sequential destinations walk the same list. This
+also affects the separate debug file writer.
+
+Compared with the preceding cross reference change on this Ryzen,
+four order-balanced pairs except two each for Chrome and Zed. The
+program and map bytes matched for every timed link.
+
+| Map | Map MiB | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: | ---: |
+| rustc-driver | 233 | 435 → 238 | −45.2% | −43.6% |
+| rustc-driver, GNU | 212 | 529 → 305 | −42.5% | −42.2% |
+| Mold | 68 | 304 → 253 | −16.7% | −15.8% |
+| Mold with `--cref` | 112 | 415 → 370 | −8.9% | −8.7% |
+| Mold, GNU | 59 | 333 → 269 | −19.4% | −18.4% |
+| Blender release | 152 | 447 → 357 | −20.3% | −19.9% |
+| Zed | 1837 | 3743 → 2141 | −42.8% | −41.7% |
+| Zed, GNU | 1714 | 5005 → 3476 | −30.5% | −29.6% |
+| Chrome release x86-64 | 732 | 2563 → 2073 | −19.1% | −19.4% |
+| kernel, partial, GNU | 13 | 588 → 588 | −0.1% | −0.1% |
+
+Both clocks cleared the 1% threshold after Holm correction for both
+rustc-driver and both plain Mold maps and for Blender. Treat the other
+rows as descriptive. In the separate two-order `--no-fork --stats`
+runs for LLD maps, peak RSS fell by 235 MiB on rustc-driver and
+1,079 MiB on Zed. CPU time fell by 7% and 4% respectively. The 13 MiB
+partial-link map did not change detectably.
+
+Forced allocation failures and a failed second mmap after a complete
+128 MiB window reproduced the original map and debug file bytes with
+sequential writes. Also compared tmpfs, single-thread links, both ELF
+drivers and map sinks, duplicate symbols and cross references.
+
+Two-order separate debug file controls with the same diagnostics
+showed little change in elapsed time for Mold (424 → 425 ms),
+Zed (1,547 → 1,550 ms), the final kernel (1,222 → 1,219 ms)
+or partial kernel (990 → 1,013 ms). Using full windows can raise
+peak RSS, by 106 MiB in that final kernel control.
+
+### Packing raw binary output in the completed ELF
+
+With `--oformat=binary`, the linker used to read the entire finished
+ELF back from the staging file (debug data included), assemble a second
+buffer, truncate the file and write the image back. Hand the mapping
+and file to the conversion after the last ELF edit and build ID. If
+the sorted load ranges are disjoint, move only left and fit inside
+the ELF, validate them all before copying within the mapping and
+zeroing gaps. Each destination then ends before every later source.
+Otherwise keep the same sorted copy order into a zeroed buffer. In
+both cases unmap before resizing. For the buffered path write over the
+populated file pages before trimming the tail. Preserve the public
+path-based writer and the diagnostic for unrepresentable LMA spans.
+
+Fresh cache-disabled links on this Ryzen, four order-balanced pairs
+except two for Zed, Bevy, Blender and Clang. Each application and
+kernel replay added `--oformat=binary` as a conversion workload.
+The four synthetic fixtures in the first rows have a 128 KiB + 1 byte
+data section after the listed payload and a distinct virtual address
+for that section. The 24 MiB fixture also has a 4,199-byte gap.
+All raw images were byte-identical across versions.
+
+| Binary output | Raw MiB | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: | ---: |
+| 1 MiB text, 4 KiB gap | 1.1 | 6.5 → 4.4 | −34.3% | −15.2% |
+| 24 MiB loaded, 256 MiB debug | 24.1 | 266 → 121 | −54.1% | −54.9% |
+| 256 MiB loaded | 256.1 | 730 → 72 | −90.2% | −89.2% |
+| 16 MiB loaded, 100 MiB gap | 116.1 | 247 → 107 | −56.4% | −52.5% |
+| rustc-driver | 85.3 | 335 → 105 | −68.4% | −67.1% |
+| kernel, final | 36.7 | 1195 → 911 | −23.9% | −23.9% |
+| kernel, no retained relocations or compression | 36.7 | 794 → 619 | −21.8% | −21.5% |
+| Mold | 23.0 | 566 → 286 | −49.2% | −47.8% |
+| Zed | 485.3 | 2409 → 932 | −61.3% | −60.6% |
+| Blender | 264.3 | 3255 → 1668 | −48.8% | −47.5% |
+| Clang | 347.1 | 5525 → 2953 | −46.6% | −45.4% |
+| Bevy | 235.1 | 2524 → 1247 | −50.6% | −49.7% |
+| kernel, stripped | 36.7 | 230 → 131 | −42.8% | −42.6% |
+
+Nine rows cleared the 1% Holm-adjusted threshold on both clocks.
+Treat the 1 MiB fixture, Blender, Clang and Bevy as descriptive.
+The 256 MiB dense image took about one tenth of the previous link
+time. In separate two-order `--no-fork --stats` diagnostics, CPU time
+fell from 960 to 475 ms and peak RSS from 784 to 528 MiB. Tracing
+confirmed no readback and no second write for that case, the kernel,
+rustc-driver, Mold and Zed. The large gap and debug fixtures used
+one buffered write. The dense and gap cases also matched on tmpfs.
+
+The four scripted fixtures matched GNU ld and explicit expectations
+for the loaded bytes and zero fill. Also checked overlap and reversed
+load order, empty and changing output, build IDs, retained links and
+I/O failures. Both drivers agreed with the respective previous bytes
+at one and eight workers across six ELF targets.
+
+### ELF re-placement and renamed Rust callers
+
+Replaying rust-analyzer through edit 9 (`91f2c17c5`) exposed two
+different outputs from the same linker. Depending on the first parent
+recorded by parallel section GC, the incremental link could replace all
+111 bytes of `TypeLocation::complete_dyn` with traps and leave a call
+pointing to the gap. A full link kept the function. The usual parse and
+highlight checks passed for both images. Comparing output bytes caught
+the problem.
+
+The call was in an unchanged member of a rebuilt rlib. Rebuilding had
+changed the seven-character rustc session component. When the old
+parent chain crossed an edited object, looking up callers by exact
+member name failed. The reverse search reported no live caller and a
+placement retry dropped the definition. Recover the bytes by the same
+codegen unit identity used to compare members, requiring a unique match.
+A missing object, ambiguous match or exhausted search now makes the
+linker decline re-placement before dropping names. The bounded search
+still permits 256 distinct sections.
+
+Two x86-64 executable tests in `elf_replace_gc_survivors.rs` exercise
+the surviving call. On both `c26580ad43` and `a1d4bfb670` the renamed
+member and the over-budget chain hit SIGTRAP. With the fix the rename
+still re-places, the over-budget chain takes a full link and both return
+the same status as fresh images. An instrumented replay also recovered
+the rust-analyzer caller through a broken parent chain.
+
+### Reading rebuilt archives once during bulk renames
+
+The streaming repair path hashes ordinary file bytes. It rejects a
+leading `!<` because archive digests need the mapped member boundaries.
+During bulk renames it still read every byte of same-size archives below
+64 MiB before that rejection. Share the repair check used by the other
+inspection paths. A recorded regular or thin ELF archive goes directly
+to the existing content checks. An unrecognized input still has the
+streaming magic check.
+
+Replayed 44 consecutive rust-analyzer edits and 24 Ruff edits on the
+7950X3D twice in opposite orders, starting each pass with a fresh cache.
+These are warm-input links with `--stats` and the normal fork. Disabled
+timing-based refusal spacing in both arms to keep placement decisions
+comparable. Timings exclude the initial build. Every pair had identical
+output bytes and each executable passed the corresponding full build's
+fixture. The timed prototype added the same archive guard to the bulk
+loop. The final implementation shares the repair helper.
+
+| Two passes | Input proof | Foreground | Through completion |
+|---|---:|---:|---:|
+| rust-analyzer | 1408 → 1195 ms | 12950 → 12606 ms | 17085 → 16714 ms |
+| Ruff | 256 → 263 ms | 1399 → 1401 ms | 2469 → 2448 ms |
+
+Rust-analyzer's 40 re-placements saved 16.6% in the proof and 2.7% in
+foreground time. Ruff was flat overall. These are descriptive totals
+over related edits. Individual steps can share the same rebuilt input.
+
+On the final code, separate syscall traces of edits 2, 7, 9, 17 and
+20 followed the 50 rebuilt same-size archives below the streaming
+ceiling. The 72 file mappings remained. The 3192 additional reads
+totalling 779 MiB disappeared. This counts bytes read through the
+page cache, without implying any disk traffic. The replay through
+edit 20 retained identical output and fixture results.
+
+### Reading Intel HEX and S-record data from the completed ELF
+
+Intel HEX, S-record and symbolsrec output can consume the same completed
+mapping as binary output. Read loadable bytes from it directly, drop the
+mapping and overwrite the populated file pages before trimming the ELF
+tail. Symbolsrec appends the data records to its symbol prelude. The
+path-based APIs remain available.
+
+On the 7950X3D, compared the binary-output change alone with the
+record conversion on fresh ext4 files, warm inputs, cache off and the
+normal fork. Foreground medians in ms for GNU `--oformat` follow. Four
+order-balanced pairs each, two for the dense 256 MiB image.
+
+| Input | Intel HEX | S-record |
+|---|---:|---:|
+| 1 MiB load | 11 → 9 | 12 → 9 |
+| 16 MiB load and 100 MiB address gap | 156 → 76 | 162 → 81 |
+| 24 MiB load and 256 MiB debug | 412 → 209 | 426 → 220 |
+| 256 MiB load | 2252 → 1278 | 2323 → 1362 |
+| Mold debug | 705 → 402 | 722 → 404 |
+| rustc-driver | 860 → 499 | 966 → 657 |
+
+Nine of twelve reductions clear the one-percent margin on both clocks
+after Holm correction. Treat the two-pair dense results and the smallest
+HEX case as descriptive. Each timed output matched byte for byte.
+Separate checks decoded records and checksums on six ELF targets,
+compared x86-64 fixtures with GNU ld and covered symbolsrec, standard
+output, aliases and incremental edits. Injected write and final truncate
+failures discarded the staged files, and retries reproduced the output.
+
 ## ELF relinks with a large version script (i9-14900K, 2026-12-20)
 
 Even an unchanged Bevy link checks the 195 MiB export list. The existing
