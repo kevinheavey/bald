@@ -5,6 +5,7 @@ import LinkReferenceScriptDiscardProofs
 import LinkReferenceScriptOriginProofs
 import LinkReferenceScriptSource
 import LinkPicDataProofs
+import LinkPicOperandProofs
 import LinkPicAuditProofs
 import LinkPicStartupProofs
 import LinkReferenceEmptyProofs
@@ -237,6 +238,7 @@ run_cmd do
       ``Pic.Bootstrap.addresses, ``Pic.Bootstrap.walk_load, ``Pic.Bootstrap.window,
       ``Pic.link_data, ``Pic.Audit.pie_data, ``Pic.data_agrees, ``Pic.body_member,
       ``Pic.agrees, ``Pic.observed_offset,
+      ``Pic.keeps_iff, ``Pic.eliminated, ``Pic.operand_offset, ``Pic.operand_agrees,
       ``Pic.Audit.pie_loaded, ``Pic.Audit.pie_slot, ``Pic.loaded_pointer,
       ``Pic.Audit.audited, ``Pic.Audit.resident_slot, ``Pic.Audit.follows,
       ``Pic.from_base, ``Pic.slot_offset, ``Pic.manifest_slot, ``Pic.rebased, ``Pic.link_rebased,

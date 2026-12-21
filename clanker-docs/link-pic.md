@@ -183,6 +183,14 @@ plus a bias only for a moving definition. This includes offsets into
 a symbol and arithmetic that wraps modulo 2^64. The linked and audited
 files can use different relocation formats for the same site.
 
+[Pic.operand_agrees](../verification/LinkPicOperandProofs.lean) compares
+a next-RIP use even if only one file keeps its slot. It reads the signed
+displacement at the original field and follows a slot only on an indirect
+path. A direct use requires a moving definition and a recognized edit.
+After removing the load bias and the winning contribution's base, the
+two observations agree. This result concerns the displacement and GOT
+word. It assumes the usual flat address space and addend of -4.
+
 This is a check of the image after relative loading. It does not show
 that an external file supplies its own loader. The reference PIE's
 startup code, when required, changes the ELF entry. Use `--check` for

@@ -10,7 +10,7 @@ open LinkObjects LinkObjects.Hints LinkPlan LinkLayout Relr.Elf Relr.Mapping
 
 private def hint (j : Job) (b : ByteArray) (ps : List Segment) (known : Addresses)
     (us : List Use) (a : Site) : Option (Nat × Nat) := do
-  if !us.any (fun u => u.site.offset == a.offset && u.edits.isEmpty) then
+  if !keeps us a then
     return ← Hints.follow j b ps known a
   let d ← a.key.bind (LinkResolve.lookup j.source.input)
   guard (known.lookup d.sectionId).isNone

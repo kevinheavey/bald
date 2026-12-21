@@ -225,6 +225,18 @@ def shared(ref, others):
     run(ref, "--check", "relaxed", *indirect, failure="does not satisfy")
     run(ref, "--check", "shared", *args, failure="does not satisfy")
 
+    # Both external PIE controls retained two slots. The reference
+    # can remove all four indirections and enter the program directly.
+    opts = ["-static-pie", "--relax", *args]
+    pie, labels = link(ref, "all-direct", opts, 42)
+    for tab in (".got", ".relr.dyn", ".rela.dyn", ".pic.start"):
+        require(not list(named_sections(pie, tab)), "unexpected " + tab)
+    require(struct.unpack_from("<Q", pie, 24)[0] == labels["_start"][0], "unexpected bootstrap")
+    run(ref, "--audit", "all-direct", *opts)
+    no_labels(ref, pie, opts, [at(pie, labels["invoke"][0])+2])
+    for bias in (-0x200000, 0x2000000000):
+        at_bias(pie, bias)
+
     # A live input part without an incoming edge needs a label.
     orphan = assemble("orphan", ".section .rodata; .globl extra; extra: .long 13")
     with_extra = ["--no-relax", start, "library.a", orphan]

@@ -81,6 +81,17 @@ def uses (j : Job) (relax : Bool) (p : Part) : List Use :=
     let edits := if relax && moving j a.key then relaxAt p a code else []
     return ⟨a,edits⟩
 
+/-- Select by the original site, including its key and addend. -/
+def keeps (us : List Use) (a : Site) :=
+  us.any (fun u => decide (u.site = a) && u.edits.isEmpty)
+
+theorem keeps_iff (us : List Use) (a : Site) : keeps us a ↔ Use.mk a [] ∈ us := by
+  simp only [keeps,List.any_eq_true,Bool.and_eq_true,decide_eq_true_eq,List.isEmpty_iff]
+  constructor
+  · rintro ⟨⟨s,es⟩,mem,rfl,rfl⟩
+    exact mem
+  · exact fun mem => ⟨⟨a,[]⟩,mem,rfl,rfl⟩
+
 def keysOf (us : List Use) : List Key :=
   ((us.filter (·.edits.isEmpty)).map (·.site.key)).eraseDups
 
@@ -97,11 +108,13 @@ def anchor (j : Job) (keys : List Key) : List Key :=
 or branch to a later instruction moves as a consequence of relaxation. -/
 def lowerSite (j : Job) (l : Layout) (got : Base) (keys : List Key)
     (p : Part) (us : List Use) (a : Site) : Field :=
-  if us.any (fun u => u.site.offset == a.offset && u.edits.isEmpty) then
+  if keeps us a then
     indirect l got keys a
   else
     let f := place l (lookup j.source.input) a
-    match (us.flatMap Use.edits).find? (fun e => e.offset == a.offset) with
+    let edit := if a.kind == .literal then
+      (us.flatMap Use.edits).find? (fun e => e.offset == a.offset) else none
+    match edit with
     | none => viaBase got ((p.got.lookup a.offset).getD 0) f
     | some e => { f with addend := e.value }
 

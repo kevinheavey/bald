@@ -35,8 +35,8 @@ theorem follows {j : Job} {b : ByteArray} {x : Placement} {relax stripped : Bool
     apply List.mem_append_left
     apply List.mem_flatMap.mpr
     refine ⟨p,live,List.mem_map.mpr ⟨a,site,?_⟩⟩
-    have yes : (uses j relax p).any (fun u => u.site.offset == a.offset && u.edits.isEmpty) :=
-      List.any_eq_true.mpr ⟨⟨a,[]⟩,kept,by simp⟩
+    have yes : keeps (uses j relax p) a :=
+      (keeps_iff ..).mpr kept
     simp only [lowerSite,yes,ite_true]
   refine ⟨mapped _ member,?_,resident_slot ok member⟩
   rw [call_ok valid operand (.inl pc) addend]

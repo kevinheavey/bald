@@ -43,8 +43,8 @@ private theorem indirect_mem (live : p ∈ j.parts) (site : a ∈ p.block.sites)
   apply List.mem_append_left
   apply List.mem_flatMap.mpr
   refine ⟨p,live,List.mem_map.mpr ⟨a,site,?_⟩⟩
-  have yes : (uses j relax p).any (fun u => u.site.offset == a.offset && u.edits.isEmpty) :=
-    List.any_eq_true.mpr ⟨⟨a,[]⟩,kept,by simp⟩
+  have yes : keeps (uses j relax p) a :=
+    (keeps_iff ..).mpr kept
   simp only [lowerSite,yes,ite_true]
 
 /-- Follow the next-RIP displacement, then read eight bytes at that
@@ -77,8 +77,7 @@ theorem direct (valid : Valid image) (included : fields j l got relax ⊆ image.
     (live : p ∈ j.parts) (site : a ∈ p.block.sites) (pc : a.kind = .pc32)
     (addend : a.addend = -4)
     (base : needsBase ((p.got.lookup a.offset).getD 0) = false)
-    (direct : (uses j relax p).any (fun u => u.site.offset == a.offset && u.edits.isEmpty) = false)
-    (unchanged : ((uses j relax p).flatMap Use.edits).find? (fun e => e.offset == a.offset) = none) :
+    (direct : keeps (uses j relax p) a = false) :
     destination image (place l (LinkResolve.lookup j.source.input) a) = symbolValue j l a.key := by
   have mem : place l (LinkResolve.lookup j.source.input) a ∈ image.fields := by
     apply included
@@ -87,7 +86,8 @@ theorem direct (valid : Valid image) (included : fields j l got relax ⊆ image.
     apply List.mem_flatMap.mpr
     refine ⟨p,live,List.mem_map.mpr ⟨a,site,?_⟩⟩
     simp only [needsBase,Bool.or_eq_false_iff] at base
-    simp only [lowerSite,direct,unchanged,viaBase,base.1,base.2,Bool.false_eq_true,ite_false]
+    simp only [lowerSite,direct,pc,show (Kind.pc32 == .literal) = false by rfl,
+      viaBase,base.1,base.2,Bool.false_eq_true,ite_false]
   have h := call_ok valid mem (.inl pc) addend
   rw [h]
   simp only [place,symbolValue,targetFor,pc,Kind.isSize,Bool.false_eq_true,ite_false]
