@@ -65,6 +65,18 @@ def takeInputs (a : Action) (xs : List Merge.Input) := sortedInputs a (xs.filter
 
 def skipInputs (a : Action) (xs : List Merge.Input) := xs.filter (fun x => !accepts x a)
 
+def selectors : List Command → List Action
+  | [] => []
+  | c::cs => match c.assignment with
+    | some _ => selectors cs
+    | none => c.body ++ selectors cs
+
+/-- KEEP contributes additional roots to the ordinary input graph. -/
+def kept (cs : List Command) (x : Merge.Input) :=
+  (selectors cs).any fun a => match a with
+    | .select sel => sel.keep && accepts x a
+    | _ => false
+
 def claims (cmd : Command) (x : Merge.Input) := cmd.body.any (accepts x)
 
 def unclaimed (cmds : List Command) (xs : List Merge.Input) :=

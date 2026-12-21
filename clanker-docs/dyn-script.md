@@ -8,6 +8,10 @@ symbol values. For links with section garbage collection, `gcVerify`
 also takes a GC policy containing the linker personality, exports,
 named roots and marker settings.
 
+The [static reference linker](link-reference.md#script-placement) uses
+the same parser, expressions, selectors, KEEP matches and GNU orphan
+ordering to place live inputs and emit an executable.
+
 ## What the Lean proofs establish
 
 * [DynScriptParse](../verification/DynScriptParse.lean) partitions source

@@ -39,12 +39,6 @@ theorem sequence (as bs : List Action) (xs : List Merge.Input) :
   | nil => rfl
   | cons a as ih => rw [List.cons_append,leftover,leftover,ih]
 
-def selectors : List Command → List Action
-  | [] => []
-  | c::cs => match c.assignment with
-    | some _ => selectors cs
-    | none => c.body ++ selectors cs
-
 theorem consume_left {objs : List ByteArray} {w w' : Work} {xs : List Merge.Input}
     (ok : xs.foldlM (consume objs) w = some w') : w'.left = w.left := by
   induction xs generalizing w with
@@ -190,12 +184,6 @@ theorem exhausted {lld : Bool} {objs : List ByteArray} {src : String} {cs : List
     {xs : List Merge.Input} {t : State} (ok : script src = some cs)
     (run : walk objs ⟨{lld := lld},xs,[]⟩ (expand lld cs xs) = some t) :
     t.left = [] := (allocated_inputs run).trans (expanded lld src cs xs ok)
-
-/-- KEEP contributes additional roots to the ordinary input graph. -/
-def kept (cs : List Command) (x : Merge.Input) :=
-  (selectors cs).any fun a => match a with
-    | .select sel => sel.keep && accepts x a
-    | _ => false
 
 def nodeId (x : Merge.Input) := Gc.node x.file x.index
 

@@ -169,8 +169,71 @@ def check_layout(ref, image, inputs, script):
     return table
 
 
+def check_keep(ref, linkers, files):
+    roots = assemble("roots", """
+        .section .data.keep,"awG",@progbits,anchor,comdat
+        .globl anchor
+        anchor: .quad target
+        .section .data.target,"aw"
+        .globl target
+        target: .long 19
+        .section .data.dead,"aw"
+        .globl unused
+        unused: .long 20
+    """)
+    loser = assemble("discarded", """
+        .section .data.keep,"awG",@progbits,anchor,comdat
+        .globl anchor
+        anchor: .quad unused
+    """)
+    dormant = assemble("lazy", """
+        .section .data.keep,"aw"
+        .globl unrequested
+        unrequested: .long 21
+    """)
+    run("ar", "rcs", "lazy.a", dormant)
+    script = Path("keep.ld")
+    script.write_text(SCRIPT.replace("*(.data)", "KEEP(*(.data.keep)) *(.data)"))
+    args = ["--gc-sections", "-T", script, *files, roots, "lazy.a"]
+    for i, linker in enumerate([ref, *linkers]):
+        image = Path(f"retained-{i}")
+        opts = [] if linker == ref else ["-static", "-e", "_start", "--build-id=none"]
+        run(linker, "-o", image, *opts, *args)
+        execute(image, 47)
+        table = symbols(image)
+        require("unused" not in table and "unrequested" not in table, "too many roots")
+        data = image.read_bytes()
+        field = at(data, table["anchor"][0])
+        require(struct.unpack_from("<Q", data, field)[0] == table["target"][0], "lost KEEP edge")
+        run(ref, "--audit", image, *args)
+    # Selection precedes GC in Lean. A losing copy cannot add an outgoing edge.
+    run(ref, "-o", "winner", *args, loser)
+    chosen = symbols("winner")
+    require("unused" not in chosen and "target" in chosen, "discarded KEEP edge")
+    run(ref, "--audit", "winner", *args, loser)
+    script.write_text(SCRIPT)
+    run(ref, "-o", "collected", *args)
+    require(not {"anchor", "target"} & symbols("collected").keys(), "stale KEEP roots")
+    run(ref, "--check", "retained-0", *args, failure="image does not satisfy")
+
+
+def many_inputs(ref):
+    # One program header per input would exceed Linux's 64 KiB PHDR limit.
+    count = 1172
+    obj = assemble("many", ".global _start\n_start: mov $60,%eax; xor %edi,%edi; syscall\n" +
+                   "".join(f'.section .bss,"aw",@nobits,unique,{i+1}\n.skip 1\n' for i in range(count)))
+    image = Path("many")
+    run(ref, "-o", image, obj)
+    execute(image, 0)
+    data = image.read_bytes()
+    require(len(list(loads(data))) == 3, "contribution count leaked into load count")
+    require(section(data, ".bss")[1][-1] == count, "missing input occurrence")
+
+
 def check(ref, linkers):
     files = objects()
+    check_keep(ref, linkers, files)
+    many_inputs(ref)
     script = Path("placement.ld")
     script.write_text(SCRIPT)
     check_layout(ref, Path("packed"), files, False)
@@ -221,7 +284,7 @@ def check(ref, linkers):
         script.write_text(bad)
         run(ref, "-o", "refused", *args, failure="unsupported script")
         require(not Path("refused").exists(), "refusal wrote an output")
-    print(f"Packed layout: default and scripted links, {len(linkers)} external links, "
+    print(f"Packed layout: default, scripted, GC and many-input links, {2*len(linkers)} external links, "
           "20 damaged-image checks, sparse BSS and script controls passed")
 
 

@@ -1,4 +1,5 @@
 import IndexedList
+import DynScriptPlan
 import LinkPlan
 import LinkCfi
 import LinkReserved
@@ -465,6 +466,19 @@ def decode (reg arc : List ByteArray) (setting : Option Nat) (mode : ReadMode :=
 def LinkOptions.roots (opt : LinkOptions) (i : Input) (d : Defn) :=
   d.sectionId :: opt.forced.filterMap fun n => (lookup i (key n.bytes)).map Defn.sectionId
 
+def Part.scriptInput (p : Part) : Relr.Dynamic.Merge.Input :=
+  {file := p.block.id / 65536, index := p.block.id % 65536, name := p.name,
+   flags := p.flags, kind := if p.zeroFill then 8 else 1, align := max 1 p.alignment, size := p.size}
+
+/-- Only selected objects and winning COMDAT groups participate.
+A KEEP selector never extracts an otherwise unused archive member. -/
+def LinkOptions.scriptRoots (opt : LinkOptions) (s : Source) (ps : List Part) : List Nat :=
+  match opt.script.bind Relr.Dynamic.Script.script with
+  | none => []
+  | some cs =>
+    (ps.filter (fun p => belongs s p.block &&
+      Relr.Dynamic.Script.kept cs p.scriptInput)).map (fun p => p.block.id)
+
 def retainedRoots (s : Source) :=
   ((selected s).filter Block.retain).map Block.id
 
@@ -473,7 +487,7 @@ def selectParts (gc : Bool) (opt : LinkOptions) (mode : ReadMode) (i : Input)
   let some d := lookup i (key opt.start.bytes) | throw "entry missing"
   need (valid i) "unresolved symbol or duplicate definition"
   let base : Source := ⟨i, parts.map Part.block, opt.roots i d, gc⟩
-  let s := { base with roots := base.roots ++ retainedRoots base }
+  let s := { base with roots := base.roots ++ (retainedRoots base ++ opt.scriptRoots base parts) }
   let ids := (kept s (lookup i)).map Block.id
   let placed := fun id => id == 0 || ids.contains id || absolute.any (fun sym => sym.defn.sectionId == id)
   let active := (parts.filter (belongs s ∘ Part.block)).filter (reachable s (lookup i) ∘ Part.block)

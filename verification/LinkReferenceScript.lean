@@ -13,23 +13,20 @@ structure Plan (ps : List Part) where
 
 namespace ScriptLayout
 
-def input (p : Part) : Merge.Input :=
-  {file := p.block.id / 65536, index := p.block.id % 65536, name := p.name,
-   flags := p.flags, kind := if p.zeroFill then 8 else 1, align := max 1 p.alignment, size := p.size}
+abbrev input := Part.scriptInput
 
 structure Selection (ps : List Part) where
   picked : List Part
   left : List Part
   perm : (picked ++ left).Perm ps
 
-def select (gc : Bool) (ps : List Part) : List Script.Action → Option (Selection ps)
+def select (ps : List Part) : List Script.Action → Option (Selection ps)
   | [] => some ⟨[],ps,.refl _⟩
   | .select sel :: acts => do
-    guard (!gc || !sel.keep)
     let matchesPart := fun p => Script.accepts (input p) (.select sel)
     let keep := ps.filter matchesPart
     let skip := ps.filter fun p => !matchesPart p
-    let rest ← select gc skip acts
+    let rest ← select skip acts
     let sorted := if sel.keys.isEmpty then keep else
       keep.mergeSort (fun a b => Script.earlier (input a) (input b) sel.keys)
     have sort : sorted.Perm keep := by
@@ -42,17 +39,17 @@ def select (gc : Bool) (ps : List Part) : List Script.Action → Option (Selecti
       exact (sort.append rest.perm).trans (List.filter_append_perm ..)⟩
   | _ => none
 
-def walk (gc : Bool) (e : Script.Env) (ps : List Part) :
+def walk (e : Script.Env) (ps : List Part) :
     List Script.Command → Option (Plan ps)
   | [] => if h : ps = [] then some ⟨[],by rw [h]; exact .refl _⟩ else none
   | c::cs => do
     if let some t := c.assignment then
       guard (c.name == ".")
-      return ← walk gc (← Script.assign e c.name t) ps cs
-    let selected ← select gc ps c.body
+      return ← walk (← Script.assign e c.name t) ps cs
+    let selected ← select ps c.body
     match selected with
     | ⟨[],left,consumed⟩ =>
-      let rest ← walk gc e left cs
+      let rest ← walk e left cs
       return ⟨rest.groups,rest.perm.trans consumed⟩
     | ⟨p::tail,left,consumed⟩ =>
       if compatible : ∀ q ∈ tail, alike p q then
@@ -65,7 +62,7 @@ def walk (gc : Bool) (e : Script.Env) (ps : List Part) :
           guard (e.dot ≤ addr && addr % g.align == 0 && stop < 2^47)
           let sec : Script.Section := ⟨addr,addr,stop-addr,g.align⟩
           let next := {e with dot := stop, sections := (c.name,sec)::e.sections}
-          let rest ← walk gc next left cs
+          let rest ← walk next left cs
           return ⟨{g with requested := some addr} :: rest.groups,by
             exact (rest.perm.append_left (p::tail)).trans consumed⟩
         else none
@@ -76,20 +73,20 @@ solve the dependence of SIZEOF_HEADERS on the resulting load count. -/
 def supportedExpr (t : Script.Tree) :=
   !t.render.any (fun x => x == "SIZEOF_HEADERS" || x == "DEFINED")
 
-def plan (gc : Bool) (src : String) (ps : List Part) : Option (Plan ps) := do
+def plan (src : String) (ps : List Part) : Option (Plan ps) := do
   -- The frame audit needs individual .eh_frame headers in input order.
   guard (!ps.any (·.block.unwind))
   let cs ← Script.script src
   guard (cs.all fun c => c.assignment.all supportedExpr && c.address.all supportedExpr)
   let cmds := Script.expand false cs (ps.map input)
-  walk gc {lld := false} ps cmds
+  walk {lld := false} ps cmds
 
 end ScriptLayout
 
 def proposed (j : Job) : Option (Plan j.parts) :=
   match j.options.script with
   | none => some ⟨ordinary j.parts,ordinary_perm _⟩
-  | some src => ScriptLayout.plan j.source.gc src j.parts
+  | some src => ScriptLayout.plan src j.parts
 
 /-- Total for the layout API. An invalid script fails input preparation. -/
 def design (j : Job) : Plan j.parts :=

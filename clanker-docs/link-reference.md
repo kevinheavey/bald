@@ -171,7 +171,7 @@ SECTIONS {
   . = ALIGN(4096);
   .constants : { *(.rodata*) }
   . = ALIGN(4096);
-  .rw : { *(.data*) }
+  .rw : { KEEP(*(.data.keep)) *(.data*) }
   .zero : { *(.bss*) }
 }
 ```
@@ -194,13 +194,25 @@ reads each requested address, name, alignment and size from the ELF
 directory. Both alternate-layout audits require the requested contribution
 addresses while permitting different file offsets and segment boundaries.
 
+With `--gc-sections`, `KEEP` adds roots after archive and COMDAT
+selection. [keep_root](../verification/LinkReferenceScriptProofs.lean)
+proves that a matching selected input survives collection. Its references
+can keep other sections alive. Matching a section in an unused archive
+member or a discarded group does not revive it. In the layout suite,
+two COMDAT copies of `.data.keep` point to different targets. Lean keeps
+only the winner's target. GNU ld and Bald also kept the loser's target
+when both copies matched `KEEP`. The differential test uses one copy,
+and the Lean selection test adds the second.
+
 This subset excludes TLS, frame records, symbol definitions in scripts,
 `SIZEOF_HEADERS`, `DEFINED`, assignments inside output sections, assertions
-and data commands. KEEP with section GC is unsupported. COMMON allocations
-appear as synthetic `.bss` inputs. The
-[layout suite](../verification/link_reference_layout.py) runs the script
-with Lean, GNU ld and Bald, compares symbol values, and checks sparse BSS,
-changed scripts, invalid permissions and corrupted directory rows.
+and data commands. COMMON allocations appear as synthetic `.bss` inputs.
+
+The [layout suite](../verification/link_reference_layout.py) runs scripts
+with Lean, GNU ld and Bald, compares symbol values, and checks retention,
+sparse BSS, changed scripts, invalid permissions and corrupted directory
+rows. A stress case packs 1,172 input BSS sections into one output section
+and runs under Linux's 64 KiB program header table limit.
 
 ## Frame records
 

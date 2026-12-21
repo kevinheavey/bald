@@ -7,8 +7,8 @@ occurrences, order, sort keys, and first-match behavior. -/
 namespace LinkReference.Packing.ScriptLayout
 open LinkObjects Relr.Dynamic
 
-theorem selected {gc : Bool} {ps : List Part} {acts : List Script.Action}
-    {s : Selection ps} (ok : select gc ps acts = some s) :
+theorem selected {ps : List Part} {acts : List Script.Action}
+    {s : Selection ps} (ok : select ps acts = some s) :
     s.picked.map input = Script.distribution acts (ps.map input) ∧
     s.left.map input = Script.leftover acts (ps.map input) := by
   induction acts generalizing ps with
@@ -17,7 +17,6 @@ theorem selected {gc : Bool} {ps : List Part} {acts : List Script.Action}
     cases a <;> try contradiction
     rename_i sel
     rw [select] at ok
-    obtain ⟨_,_,ok⟩ := Script.bind_ok.mp ok
     obtain ⟨tail,pass,ok⟩ := Script.bind_ok.mp ok
     cases ok
     obtain ⟨dist,left⟩ := ih pass
@@ -36,8 +35,8 @@ theorem entire_body (as bs : List Script.Action) (xs : List Merge.Input) :
   | nil => simp [Script.distribution,Script.leftover]
   | cons a as ih => simp [Script.distribution,Script.leftover,ih,List.append_assoc]
 
-theorem planned {gc : Bool} {ps : List Part} {cmds : List Script.Command}
-    {e : Script.Env} {out : Plan ps} (ok : walk gc e ps cmds = some out) :
+theorem planned {ps : List Part} {cmds : List Script.Command}
+    {e : Script.Env} {out : Plan ps} (ok : walk e ps cmds = some out) :
     (out.groups.flatMap Group.parts).map input =
       Script.distribution (Script.selectors cmds) (ps.map input) ∧
     ∀ g ∈ out.groups, g.requested.isSome := by
@@ -96,5 +95,27 @@ theorem scripted {r : Request} {j : Job} {src : String}
   simp only [plan,Script.bind_ok] at pass
   obtain ⟨_,_,cs,parsed,_,_,run⟩ := pass
   exact ⟨cs,parsed,planned run⟩
+
+/-- A selected input matched by KEEP is a GC root and actually survives
+in the plan, even when it has no incoming address-bearing references. -/
+theorem keep_root {reg arc gc opt j ps p src cs}
+    (parsed : parseWith reg arc gc opt .reference = .ok j)
+    (decoded : decodeWith reg arc opt .reference = .ok (j.source.input,ps,j.absolute))
+    (m : p ∈ ps) (chosen : LinkPlan.belongs j.source p.block)
+    (source : opt.script = some src) (read : Script.script src = some cs)
+    (keep : Script.kept cs p.scriptInput) :
+    p.block.id ∈ j.source.roots ∧ p ∈ j.parts := by
+  obtain ⟨roots,active⟩ := (parsed_plan parsed).roots decoded
+  have root : p.block.id ∈ j.source.roots := by
+    rw [roots,LinkOptions.scriptRoots,source,Option.bind_some,read]
+    apply List.mem_append_right
+    apply List.mem_append_right
+    exact List.mem_map_of_mem (List.mem_filter.mpr ⟨m,by simp [chosen,keep]⟩)
+  refine ⟨root,?_⟩
+  rw [active]
+  refine List.mem_filter.mpr ⟨List.mem_filter.mpr ⟨m,chosen⟩,?_⟩
+  simp only [Function.comp_apply,LinkPlan.reachable,Bool.or_eq_true,List.contains_iff_mem,
+    LinkResolve.live_exact]
+  exact .inr (.root root)
 
 end LinkReference.Packing.ScriptLayout
