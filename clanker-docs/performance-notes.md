@@ -6,6 +6,59 @@ numbers are historical; measurement rules are in
 
 ## Relocation and output copying
 
+### Retaining relocations from many ELF objects (i9-14900K, 2026-12-21)
+
+Clang debug with `--emit-relocs` kept 210,308,981 records. In four
+instrumented pairs on an earlier build, planning took 909 ms and
+copying the per-file buffers into the final tables took 1,785 ms.
+Parallel copies reduced the latter to 234 ms but still moved 4.70 GiB
+an extra time.
+
+Count over contiguous file ranges. Check results in input order to
+preserve the first lazy CREL error. Bound parallel mark arrays to 1 MiB.
+LLD keeps sections with inputs even when empty, so without a script
+skip marking a file's local references if all possible targets already
+stay. For rebuilt unwind records check the previous record and its
+successor before repeating a binary search. Offsets may go backwards.
+
+Count surviving records per file after placement, then fill disjoint
+slices of the final tables in file order. Check every slice is filled
+before assuming initialization. Zeroing these buffers first cost 35 ms
+on Mold debug and 26 ms on Clang release in a separate experiment.
+
+These were warm-input links on Linux ext4 with a fresh output and an
+empty private cache. Both plain release binaries used `cc4c9c4ec1`.
+The baseline already reserves room for trailing records. Direct
+placement replaces those temporary buffers. Both builds distribute
+large output copies and preserve parallel runs inside independent
+x86-64 input tables.
+
+Each cell shows median return times in milliseconds and the geometric
+mean change over 14 balanced pairs. Every link retained relocations.
+The second column keeps the capture's debug settings and the third
+adds `--strip-debug`.
+
+| Capture | As captured | Strip debug |
+|---|---:|---:|
+| Clang release | 182 → 115 (-36.9%) | — |
+| Mold debug | 245 → 176 (-28.4%) | — |
+| Godot debug | 1,269 → 701 (-44.8%) | — |
+| Blender debug | 2,896 → 1,553 (-46.2%) | 830 → 512 (-37.7%) |
+| Clang debug | 5,497 → 2,662 (-51.3%) | 921 → 452 (-50.7%) |
+| PyTorch debug | 3,030 → 1,459 (-51.8%) | 951 → 472 (-50.3%) |
+| Firefox debug | 3,304 → 1,411 (-57.4%) | 1,697 → 766 (-54.7%) |
+| ClickHouse debug | 3,435 → 2,028 (-40.8%) | 1,262 → 793 (-36.2%) |
+
+To check the case dominated by one input, combine 2,582 Firefox objects
+with `ld.lld -r`, then add an object with 812 more `.debug_info`
+relocations. This final link went from 4.63 to 2.88 seconds over 14 pairs.
+A similar test combining 697 Mold objects took 9.9% less time.
+
+Over eight separate pairs on unstripped Clang debug, total CPU time
+fell 8.1% and sampled peak RSS fell 13.9% (5.5 GiB). Output hashes
+matched. REL and RELA checks covered both linker modes on 15 targets
+at one, four and twelve workers. Ordinary final links skip both passes.
+
 ### Linux kernel debug records (2026-12-20)
 
 The x86-64 kernel build runs a partial link before its final links. This

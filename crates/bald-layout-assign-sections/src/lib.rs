@@ -241,7 +241,8 @@ pub fn prepare<'link>(
         opts.script,
     );
     bald_layout_script_input_order::own::script_hosts(&mut outsecs, &mut script_plans);
-    let (emit_reloc_secs, mut named) = bald_layout_emit_relocs::plan_sections(
+    let (emit_reloc_secs, mut named) = bald_layout_emit_relocs::plan_sections_with_pool(
+        Some(par),
         (opts.emit_relocs, opts.lld),
         arch,
         files,
@@ -249,6 +250,9 @@ pub fn prepare<'link>(
         &mut outsecs,
         (deletions, folded, (eh_sec, &eh)),
         &script_plans,
+        // Without a script these inputs stay in their hosts. LLD keeps
+        // every hosted section, including an empty one (drop_empty_sections).
+        |section| opts.lld && opts.script.is_none() && section.inputs.any(),
     )?;
     user_placement::validate(
         opts.image.control,

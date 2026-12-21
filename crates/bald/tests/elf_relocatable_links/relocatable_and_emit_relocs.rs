@@ -100,3 +100,49 @@ fn gnu_partial_script_keeps_group_patch_records_apart_from_ordinary_ones() {
         );
     }
 }
+
+/// The same local name occurs in every file, with a distinct value after
+/// placement. Keep the records in file order even for a table large enough
+/// to distribute among workers. A second table names an empty section.
+#[cfg(target_arch = "x86_64")]
+#[test]
+fn retained_records_preserve_file_order_and_empty_targets() {
+    bald_test_support_host_tools::skip_unless!(
+        available("cc") && available("readelf"),
+        "skipping: needs cc and readelf"
+    );
+    let dir = &scratch_dir();
+    let source = write(
+        dir,
+        "input.s",
+        ".text\nlocal: ret\n.data\n.rept 1024\n.quad local\n.endr\n\
+         .section .empty,\"a\"\nanchor:\n.section .refs,\"a\"\n.quad anchor\n",
+    );
+    let object = dir.join("input.o");
+    run_ok(Command::new("cc").arg("-c").arg(&source).arg("-o").arg(&object), "assemble");
+    let ld = bald_as(dir, "ld");
+    let link = |threads: &str| {
+        let out = dir.join(threads);
+        run_ok(
+            Command::new(&ld)
+                .args(["--emit-relocs", threads, "-e", "0"])
+                .args(std::iter::repeat_n(&object, 24))
+                .arg("-o")
+                .arg(&out),
+            "retain relocation records",
+        );
+        out
+    };
+    let serial = link("--threads=1");
+    let parallel = link("--threads=4");
+    assert!(std::fs::read(&serial).unwrap() == std::fs::read(&parallel).unwrap());
+    let data = section_words(&parallel, ".rela.data");
+    assert_eq!(data.len(), 24 * 1024 * 3);
+    for (i, record) in data.as_chunks::<3>().0.iter().enumerate() {
+        assert_eq!(record[0], data[0] + 8 * i as u64);
+        assert_eq!(record[2], (i / 1024) as u64);
+    }
+    assert_eq!(section_words(&parallel, ".rela.refs").len(), 24 * 3);
+    let headers = run_ok(Command::new("readelf").arg("-SW").arg(&parallel), "readelf -S");
+    assert!(headers.split_whitespace().any(|field| field == ".empty"));
+}

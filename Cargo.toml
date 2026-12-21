@@ -595,7 +595,7 @@ bald-layout-dyn-version-nodes = { path = "crates/bald-layout-dyn-version-nodes",
 bald-layout-dyn-weak = { path = "crates/bald-layout-dyn-weak", version = "8.0.0" }
 bald-layout-dynamic-discard = { path = "crates/bald-layout-dynamic-discard", version = "16.0.0" }
 bald-layout-dynamic-inputs = { path = "crates/bald-layout-dynamic-inputs", version = "16.0.0" }
-bald-layout-emit-relocs = { path = "crates/bald-layout-emit-relocs", version = "15.0.0" }
+bald-layout-emit-relocs = { path = "crates/bald-layout-emit-relocs", version = "15.1.0" }
 bald-layout-errata = { path = "crates/bald-layout-errata", version = "2.0.0" }
 bald-layout-file-overlap = { path = "crates/bald-layout-file-overlap", version = "10.0.0" }
 bald-layout-gnu-got-exports = { path = "crates/bald-layout-gnu-got-exports", version = "13.0.0" }
@@ -643,7 +643,7 @@ bald-layout-script-replay = { path = "crates/bald-layout-script-replay", version
 bald-layout-script-relro = { path = "crates/bald-layout-script-relro", version = "4.0.0" }
 bald-layout-script-segments = { path = "crates/bald-layout-script-segments", version = "4.0.0" }
 bald-layout-script-state = { path = "crates/bald-layout-script-state", version = "8.0.0" }
-bald-layout-script-types = { path = "crates/bald-layout-script-types", version = "16.0.0" }
+bald-layout-script-types = { path = "crates/bald-layout-script-types", version = "16.1.0" }
 bald-layout-script-walk = { path = "crates/bald-layout-script-walk", version = "2.0.0" }
 bald-layout-section-init = { path = "crates/bald-layout-section-init", version = "17.0.0" }
 bald-layout-segments = { path = "crates/bald-layout-segments", version = "8.0.0" }
