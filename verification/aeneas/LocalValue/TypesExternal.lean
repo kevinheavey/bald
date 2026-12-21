@@ -2,9 +2,11 @@ module
 public import Aeneas
 @[expose] public section
 
-/-! Types that the ordinary local value path only carries through. -/
+/-! Only the size of the deletion map is queried on the ordinary path.
+The other external types below pass through unchanged. -/
 namespace Locals
 
+structure std.collections.hash.map.HashMap (K : Type) (V : Type) (S : Type) (A : Type) where size : Aeneas.Std.Usize
 structure alloc.rcs.arc.Arc (T : Type) where token : Nat
 structure anyhow.Error where token : Nat
 structure bald_address_domains.Lma where token : Nat
@@ -24,7 +26,7 @@ structure bald_section_class.SectionClass where token : Nat
 structure bald_section_class.features.NameFlags where token : Nat
 structure bald_section_class.features.SectionFeatures where token : Nat
 structure bald_performance_policy.merge.MergePolicy where token : Nat
-structure bald_layout_placement.Deletions where token : Nat
+structure bald_layout_placement.SectionDels where token : Nat
 structure bald_layout_merge_types.MergeMapId where token : Nat
 structure bald_parallel_write.SeededOnce (S : Type) (T : Type) where token : Nat
 structure bald_merge_radix.PreparedOffsetMap where token : Nat

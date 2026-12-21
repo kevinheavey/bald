@@ -421,6 +421,10 @@ local_assignment() {
         --include bald_layout_merge_types::FragMap \
         --include bald_layout_merge_types::Fragment \
         --include bald_elf_abi::Shdr \
+        --include bald_layout_placement::InputOffset --include bald_layout_placement::RelaxedOffset \
+        --include bald_layout_placement::Deletions --include 'bald_layout_placement::_::from' \
+        --include 'bald_layout_placement::_::get' --include 'bald_layout_placement::_::remap_symbol' \
+        --include 'bald_layout_placement::_::moves_symbols' \
         --dest-file "$PWD/local_value.llbc" \
         -- --locked -p bald-layout-local-value --lib --no-default-features
     mkdir LocalValue
@@ -430,6 +434,43 @@ local_assignment() {
     cp "$src"/LocalValue/{TypesExternal,FunsExternal}.lean LocalValue/
 }
 
+# One ordinary global result including the updated assignment, size
+# and name. The proof excludes entry into the general fallback.
+global_assignment() {
+    frontend --start-from 'crate::_::resolve_fast' --opaque 'crate::_::resolve_general' \
+        --include crate::GlobalResolveContext --include crate::FastGlobalOut --include crate::GlobalOut \
+        --include bald_resolve_types::Global --include bald_resolve_types::Definition \
+        --include 'bald_resolve_types::_::visibility' --include 'bald_resolve_types::_::defined_info' \
+        --include bald_resolve_types::RANK_WEAK --include bald_resolve_types::RANK_STRONG \
+        --include bald_input_types::ObjectFile --include bald_input_types::InputSymbolId \
+        --include bald_input_types::FileId --include bald_input_types::SectionId --include bald_input_types::SymbolId \
+        --include bald_input_types::InputSectionId --include 'bald_input_types::_::index' \
+        --include 'bald_input_types::_::new' --include 'bald_layout_placement::_::MERGE' \
+        --include 'bald_resolve_types::_::name' \
+        --include bald_input_types::SymbolValue --include 'bald_input_types::_::resolved' \
+        --include 'bald_input_types::_::from_usize_unchecked' \
+        --include bald_layout_assign_state::PreparedLayout --include bald_layout_types::SectionLayout \
+        --include bald_layout_assign_symbols::prep::GlobalPrep \
+        --include bald_elf_abi::Sym --include 'bald_elf_abi::_::sym_type' \
+        --include bald_elf_types::SHN_UNDEF --include bald_elf_types::SHN_LORESERVE \
+        --include bald_elf_types::SHN_ABS --include bald_elf_types::SHN_XINDEX \
+        --include bald_elf_types::STT_TLS --include bald_elf_types::STT_GNU_IFUNC \
+        --include bald_elf_types::STB_WEAK --include bald_elf_types::STB_GLOBAL \
+        --include bald_elf_types::STB_GNU_UNIQUE --include bald_elf_types::plain_binding \
+        --include bald_layout_placement::Placement --include bald_layout_placement::PlacementTarget \
+        --include 'bald_layout_placement::_::output_section' --include 'bald_layout_placement::_::output_index' \
+        --include bald_layout_placement::symbol_section \
+        --include bald_layout_merge_types::OutputSection --include bald_layout_merge_types::OutputSectionId \
+        --include 'bald_layout_merge_types::_::from_u32' \
+        --dest-file "$PWD/global_fast.llbc" \
+        -- --locked -p bald-layout-assign-values --lib --no-default-features
+    mkdir GlobalFast
+    OCAMLRUNPARAM=o=25 "$aeneas" -backend lean -all-computable -sequential -no-progress-bar \
+        -abort-on-error -split-files -impl-namespace -checks -namespace Globals -no-name-hints \
+        -max-heartbeats 12000000 -max-recdepth 16384 -dest GlobalFast global_fast.llbc
+    cp "$src"/GlobalFast/{TypesExternal,FunsExternal}.lean GlobalFast/
+}
+
 # Also run in the focused reference job. The local imports below include
 # both translated x86-64 writers.
 target_check() (
@@ -437,9 +478,11 @@ target_check() (
     export LEAN_PATH="$PWD:$out:$out/reference:$libs"
     slot_assignment
     local_assignment
-    cp "$src"/LinkTarget*.lean "$src"/LinkSlot*.lean "$src"/LinkLocal*.lean "$src"/LinkBatch*.lean .
+    global_assignment
+    cp "$src"/LinkTarget*.lean "$src"/LinkSlot*.lean "$src"/LinkLocal*.lean "$src"/LinkGlobal*.lean "$src"/LinkBatch*.lean .
     local modules=(GlobalSlot/{TypesExternal,Types,FunsExternal,Funs}
         LocalValue/{TypesExternal,Types,FunsExternal,Funs}
+        GlobalFast/{TypesExternal,Types,FunsExternal,Funs}
         LinkLocalLookup LinkLocalAbsolute LinkLocalRead LinkLocalPhysical LinkLocalTable LinkLocalFind
         LinkSlotLookup LinkSlotMask LinkSlotRefines LinkSlotContext LinkSlotBase LinkSlotInput
         LinkTarget LinkTargetLookup LinkTargetWeak LinkTargetImports LinkTargetSource
@@ -448,7 +491,8 @@ target_check() (
         LinkTargetEligible LinkTargetImage LinkTargetIndexed LinkTargetSearch LinkTargetScan LinkTargetZero
         LinkTargetRela LinkTargetRecord LinkTargetPatch LinkTargetApplied LinkTargetProofs
         LinkBatchRead LinkBatchLookup LinkBatchSymbols LinkBatchSizes LinkBatchStep
-        LinkBatchLoop LinkBatchRefines LinkBatchProofs)
+        LinkBatchLoop LinkGlobalRow LinkGlobalAbsolute LinkGlobalGeneral LinkGlobalSection
+        LinkGlobalMetadata LinkGlobalFast LinkGlobalTable LinkGlobalAssign LinkBatchRefines LinkBatchProofs)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' \
         "$out"/{SymbolInput,RelaInput}/{Types,FunsExternal,Funs}.lean "$out"/ResolveTarget/{Types,Funs}.lean \
         "$out"/Eligible/{Types,Funs}.lean "$out/RelrInput.lean" "${modules[@]/%/.lean}"; then

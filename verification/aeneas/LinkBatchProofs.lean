@@ -2,12 +2,14 @@ import LinkBatchRefines
 import Lean
 
 /-! Check the full dependency closure, including both Rust writers. -/
-open LinkReference.Batch
+open LinkReference.Batch LinkReference.GlobalValue
 run_cmd do
   for thm in [``LinkReference.Binding.row_values, ``decoded, ``noop_read, ``marker_read, ``repair_none,
       ``noop_ok, ``lookupAt_numberOf,
       ``LinkReference.LocalValue.loaded, ``LinkReference.LocalValue.placed, ``LinkReference.LocalValue.found,
-      ``actual, ``resolves, ``boundary, ``collected, ``Symbols.prepared,
+      ``actual, ``resolvesWith, ``resolves,
+      ``recovered, ``fixed, ``unmoved, ``general, ``sectionValue_ok, ``fast,
+      ``fastPath, ``Base.example, ``ordinaryValue, ``assigned, ``boundary, ``collected, ``Symbols.prepared,
       ``_root_.Slots.global_slot, ``LinkReference.Slots.mask, ``LinkReference.Slots.discarded,
       ``LinkReference.Slots.placement, ``LinkReference.Slots.routed,
       ``LinkReference.Slots.assign, ``LinkReference.Slots.assigned, ``LinkReference.Slots.filled,

@@ -987,7 +987,10 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
                 }));
             }
         }
-        self.resolve_general(global_index, (global, assigned))
-            .map(|record| record.map(|record| FastGlobalOut { symbol: record.symbol, name: record.name }))
+        fn compact(record: Option<GlobalOut<'_>>) -> Option<FastGlobalOut<'_>> {
+            let record = record?;
+            Some(FastGlobalOut { symbol: record.symbol, name: record.name })
+        }
+        Ok(compact(self.resolve_general(global_index, (global, assigned))?))
     }
 }

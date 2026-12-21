@@ -437,6 +437,34 @@ placements from the entry and relocation graph alone.
    used to read the address and size. The proof constructs the table
    from the input and placement. It needs no assumption about a
    caller-supplied target or a lookup result.
+
+   [Value assignment](../verification/aeneas/LinkGlobalAssign.lean)
+   recovers the selected [input row](../verification/aeneas/LinkGlobalRow.lean)
+   and runs the translated ELF reader. A missing slot or a failed
+   assignment aborts the replay. Both modes read absolute values through
+   [section_sym_value](../verification/aeneas/LinkGlobalAbsolute.lean).
+   For an ordinary definition, the general mode calls that same routine,
+   including [deletion handling](../verification/aeneas/LinkGlobalGeneral.lean)
+   with no symbol movement. The [placement proof](../verification/aeneas/LinkGlobalSection.lean)
+   gives the exact address and rules out wraparound.
+
+   The fast mode uses [resolve_fast](../crates/bald-layout-assign-values/src/lib.rs)
+   on ordinary definitions whose name lengths fit in 32 bits. Other
+   cases use the general mode above. [The fast proof](../verification/aeneas/LinkGlobalFast.lean)
+   covers arbitrary valid file and symbol indices, output addresses
+   and placement offsets. It checks the mutated value and the value,
+   size and name returned in the symbol record. The [whole-section
+   instance](../verification/aeneas/LinkGlobalTable.lean) projects
+   the winning file to slot zero and uses the reference placements.
+   The name pointer denotes the borrowed bytes for the duration of
+   the link. Its [external model](../verification/aeneas/GlobalFast/FunsExternal.lean)
+   checks the length and assumes the unsafe borrow is valid.
+
+   Command-line assignments and coalesced COMMON allocations take
+   their addresses and sizes from the plan. The replay chooses the
+   mode explicitly. The production caller's choice and the remaining
+   branches of `resolve_general` are outside this proof.
+
 3. [Collect](../verification/aeneas/LinkBatchSymbols.lean) runs that
    lookup once per symbol slot, including slot zero. Every active
    decoded row indexes the same decision as the reference. Resolution
