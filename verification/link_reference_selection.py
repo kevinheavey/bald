@@ -64,6 +64,7 @@ def common_members():
         .globl _start
         _start:
             call pull
+            add reserved(%rip), %edi
             add first(%rip), %edi
             add counts(%rip), %edi
             add counts+20(%rip), %edi
@@ -76,6 +77,11 @@ def common_members():
             .quad first@SIZE-3, first
             .long second@SIZE
             .quad second@SIZE-3, second
+            .quad reserved
+        .bss
+        .balign 32
+        .globl reserved
+        reserved: .zero 17
     """)
     base = assemble("merge-base", """
         .comm first,31,8
@@ -104,17 +110,29 @@ def check_common_members(ref, path, inputs):
     table = symbols(path)
     data = path.read_bytes()
     offset = at(data, table["counts"][0])
+
+    def stale(pos, fmt, value):
+        damaged = bytearray(data)
+        struct.pack_into(fmt, damaged, pos, value)
+        bad = Path("bad-merge")
+        bad.write_bytes(damaged)
+        run(ref, "--audit", bad, *inputs, failure="observed bytes")
+
     for name, size, alignment, smaller in [("first", 31, 64, 16), ("second", 43, 128, 7)]:
         address, kind = table[name]
         require(kind == "B" and address % alignment == 0, (path, name, kind, address))
         require(struct.unpack_from("<IQQ", data, offset) == (size, size-3, address),
                 (path, name, "incorrect COMMON address or size"))
         # Retain the losing size in just one relocation at a time.
-        for delta, fmt, value in [(0, "<I", smaller), (4, "<Q", smaller-3)]:
-            damaged = bytearray(data)
-            struct.pack_into(fmt, damaged, offset + delta, value)
-            bad = Path("bad-merge")
-            bad.write_bytes(damaged)
-            run(ref, "--audit", bad, *inputs, failure="observed bytes")
+        stale(offset, "<I", smaller)
+        stale(offset + 4, "<Q", smaller-3)
         offset += 20
-    return 4
+    # The regular BSS input can precede or follow the COMMON block.
+    # Check both its pointer and the disjoint ranges in either layout.
+    base, kind = table["reserved"]
+    require(kind == "B" and base % 32 == 0 and struct.unpack_from("<Q", data, offset)[0] == base,
+            (path, "incorrect ordinary BSS placement"))
+    spans = sorted([(base, 17), (table["first"][0], 31), (table["second"][0], 43)])
+    require(all(a + n <= b for (a, n), (b, _) in zip(spans, spans[1:])), (path, "overlapping BSS", spans))
+    stale(offset, "<Q", table["first"][0])
+    return 5

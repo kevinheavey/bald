@@ -406,6 +406,12 @@ common_selection() {
         --include 'bald_arithmetic::_::round_up_saturating' --include 'bald_arithmetic::_::get' \
         --dest-file "$PWD/common_merge.llbc" -- --locked --lib --no-default-features -p bald-resolve-shards
     extract common_merge -impl-namespace -checks -namespace CommonMerge
+    frontend --start-from crate::pack_checked --include bald_input_types::GlobalId \
+        --include bald_arithmetic::Pow2Alignment --include 'bald_arithmetic::_::checked_align_up' \
+        --include 'bald_arithmetic::_::align_down' --include 'bald_arithmetic::_::new' \
+        --include bald_arithmetic::checked_align_up_pow2 \
+        --dest-file "$PWD/common_pack.llbc" -- --locked --lib --no-default-features -p bald-layout-common-storage
+    extract common_pack -impl-namespace -checks -namespace CommonPack
 }
 
 contribution_placement() {
@@ -513,7 +519,7 @@ target_check() (
     local_assignment
     global_assignment
     cp "$src"/LinkTarget*.lean "$src"/LinkSlot*.lean "$src"/LinkNative*.lean \
-        "$src"/LinkLocal*.lean "$src"/LinkGlobal*.lean "$src"/LinkSelection*.lean "$src"/LinkBatch*.lean .
+        "$src"/LinkLocal*.lean "$src"/LinkGlobal*.lean "$src"/LinkStorage*.lean "$src"/LinkSelection*.lean "$src"/LinkBatch*.lean .
     local modules=(GlobalSlot/{TypesExternal,Types,FunsExternal,Funs}
         LocalValue/{TypesExternal,Types,FunsExternal,Funs}
         GlobalFast/{TypesExternal,Types,FunsExternal,Funs}
@@ -528,6 +534,7 @@ target_check() (
         LinkTargetEligible LinkTargetImage LinkTargetIndexed LinkTargetSearch LinkTargetScan LinkTargetZero
         LinkTargetRela LinkTargetRecord LinkTargetPatch LinkTargetApplied LinkTargetProofs
         CommonMerge LinkSelectionState LinkSelectionTable LinkSelectionCommon LinkSelectionArchive
+        CommonPack LinkStorageStep LinkStorageLoop
         LinkBatchRead LinkBatchRoutes LinkBatchLookup LinkBatchSymbols LinkBatchSizes LinkBatchStep
         LinkBatchLoop LinkGlobalRow LinkGlobalAbsolute LinkGlobalGeneral LinkGlobalSection
         LinkGlobalMetadata LinkGlobalFast LinkGlobalTable LinkGlobalAssign LinkBatchRefines LinkBatchProofs)

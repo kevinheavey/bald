@@ -1,5 +1,6 @@
 import LinkBatchRefines
 import LinkSlotSingle
+import LinkStorageLoop
 import Lean
 
 /-! Check the full dependency closure, including both Rust writers. -/
@@ -22,6 +23,7 @@ run_cmd do
       ``LinkReference.Selection.load_ok, ``LinkReference.Selection.trace, ``CommonMerge.merge_common,
       ``LinkReference.Selection.merge_ok, ``LinkReference.Selection.maxima, ``LinkReference.Selection.totals,
       ``LinkReference.Selection.allocate_ok, ``LinkReference.Selection.normalize_ok, ``LinkReference.Selection.catalog_ok,
+      ``CommonPack.pack_checked, ``LinkReference.Storage.step, ``LinkReference.Storage.packed,
       ``actual, ``resolvesWith, ``resolves,
       ``recovered, ``fixed, ``unmoved, ``general, ``sectionValue_ok, ``fast,
       ``fastPath, ``Base.example, ``ordinaryValue, ``assigned, ``boundary, ``route, ``coalesce, ``repeated,

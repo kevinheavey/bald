@@ -1280,6 +1280,16 @@ alignment. The resulting allocation list agrees with the reference,
 including the alignment needed for zero-fill storage. Lean selects which
 names need storage after ordinary strong definitions take precedence.
 
+The [native block packer](../crates/bald-layout-common-storage/src/lib.rs)
+takes a list of retained allocations, their global IDs and a starting
+offset in the output section. [The loop proof](../verification/aeneas/LinkStorageLoop.lean)
+matches each appended offset to the reference zero-fill contribution
+and checks the final cursor and maximum alignment. The caller supplies
+the block order and a section base aligned for every request. Earlier
+offsets are preserved. If alignment or size addition overflows,
+[the failing iteration](../verification/aeneas/LinkStorageStep.lean)
+returns an error before publishing its offset.
+
 Lean supplies the decoded declarations, name identity, probe order and
 candidate tests, including the GNU function exclusion and the restriction
 to later members for Fortran COMMON. This is a single-writer model.
