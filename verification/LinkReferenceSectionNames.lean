@@ -88,17 +88,15 @@ def supply (r : Request) (ignored : List Edge) (xs : List Binding) : Request :=
 
 inductive View where
   | ordinary
-  | pooled
   | audit (b : ByteArray) (stripped : Bool)
 
 def View.physical : View → Job → Job
-  | .pooled, j => Sharing.physical j (Sharing.aliases j)
-  | _, j => j
+  | .ordinary, j => Sharing.physical j (Sharing.aliases j)
+  | .audit .., j => j
 
 def View.loadMap : View → Job → List Program
   | .audit b _, _ => loads b
-  | .pooled, j => Merge.loadMap j
-  | .ordinary, j => programs j
+  | .ordinary, j => Merge.loadMap j
 
 /-- Use the packed section's actual span, including alignment gaps.
 Reject split, renamed or mixed output sections. In particular no

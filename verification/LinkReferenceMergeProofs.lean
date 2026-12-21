@@ -10,6 +10,35 @@ set_option maxHeartbeats 500000
 
 variable {j : Job} {r : Request} {b : ByteArray} {xs : List Alias}
 
+/-- With no aliases the writer uses the core layout and directory,
+including all section indices and symbol rows. This also covers scripts. -/
+theorem separate_layout (j : Job) : placement j [] = layout j ∧ (image j []).dir = directory j := by
+  let k : Job := {j with source := {j.source with blocks := j.parts.map Part.block, gc := false}}
+  have plain : physical j [] = k := by
+    have all : j.parts.filter (fun _ => true) = j.parts := List.filter_eq_self.mpr fun _ _ => rfl
+    simp [k,Sharing.physical,all]
+  have plan : Packing.proposed k = Packing.proposed j := by
+    cases h : j.options.script <;> simp only [k,Packing.proposed,h]
+    rfl
+  have groups : (Packing.design (physical j [])).groups = (Packing.design j).groups := by
+    rw [plain]
+    unfold Packing.design
+    rw [plan]
+    cases Packing.proposed j <;> rfl
+  have slotsEq : slots (physical j []) = slots j := by
+    simp only [slots,outputs,regions,beginAt,batches,groups]
+  have same : placement j [] = layout j := by
+    simp only [placement,List.map_nil,List.append_nil,layout,slotsEq]
+    rw [plain]
+    rfl
+  have syms : rows j [] = labels j := by
+    simp only [rows,labels,sectionLabels,slotsEq,List.filter_nil,List.flatMap_nil,List.append_nil]
+  have table : tables j [] = outputTables j := by
+    simp only [tables,syms,outputTables,globalRows,localRows,outputs,regions,
+      beginAt,batches,fileEnd,groups]
+  refine ⟨same,?_⟩
+  simp only [image,table,same,directory,programs,regions,beginAt,batches,groups]
+
 /-- The external zero-entry exception does not change the producer.
 Every alias has a host with the same merge flags and entry width. -/
 theorem matching_host (ready : Ready j xs) {a : Alias} (m : a ∈ xs) :
@@ -64,20 +93,12 @@ theorem write_correct (ok : write j = .ok b) : validateJob j b = true := by
     simp only [validateJob,checked ready,Runtime.Image.roundTrip encoded,Bool.and_self]
   · contradiction
 
-theorem link_correct (ok : link r = .ok b) : check r b = true := by
-  obtain ⟨p,resolved,done⟩ := bind_read ok
-  simp only [check,resolved,write_correct done]
-
-theorem checked_image (ok : check r b) :
-    ∃ p, Boundaries.resolveWith r loadMap = .ok p ∧
-      Ready p.job (aliases p.job) ∧ (image p.job (aliases p.job)).dir.Present b ∧
-      Verified p.job (aliases p.job) (placement p.job (aliases p.job)) b := by
-  unfold check at ok
-  split at ok
-  · rename_i p found
-    simp only [validateJob,Runtime.Image.check,Bool.and_eq_true,decide_eq_true_eq,validateAt_iff] at ok
-    exact ⟨p,found,ok.1,ok.2.1,verified ok.1 ok.2.1 ok.2.2⟩
-  · contradiction
+theorem checked_image (ok : validateJob j b = true) :
+    let xs := aliases j
+    Ready j xs ∧ (image j xs).dir.Present b ∧ loads b = loadMap j ∧
+      Verified j xs (placement j xs) b := by
+  simp only [validateJob,Runtime.Image.check,Bool.and_eq_true,decide_eq_true_eq,validateAt_iff] at ok
+  exact ⟨ok.1,ok.2.1,programs_read ok.2.1,verified ok.1 ok.2.1 ok.2.2⟩
 
 theorem boundary {p : Boundaries.Plan} (resolved : Boundaries.resolveWith r loadMap = .ok p)
     (file : (image p.job (aliases p.job)).dir.Present b)

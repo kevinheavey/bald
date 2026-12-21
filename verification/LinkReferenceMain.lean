@@ -16,8 +16,7 @@ open LinkReference LinkObjects
 private def usage :=
   "usage: link-reference (-o|--check|--audit|--audit-stripped) FILE [-e NAME] [-u NAME] " ++
   "[-T SCRIPT] [--relax|--no-relax] [--relax-gp|--no-relax-gp] [--runtime] [--eh-frame-hdr] [--gc-sections] " ++
-  "[--merge-constants|--no-merge-constants] [--defsym=NAME=VALUE] " ++
-  "[--whole-archive|--no-whole-archive] " ++
+  "[--defsym=NAME=VALUE] [--whole-archive|--no-whole-archive] " ++
   "[--fortran-common|--no-fortran-common|--archive-mode=gnu] (OBJ | ARCHIVE | --start-group ARCHIVE... --end-group)..."
 
 private def symbol (raw : String) : ResultOf SymbolName := do
@@ -52,7 +51,6 @@ private structure Arguments where
   explicitEntry : Bool := false
   gc : Bool := false
   runtime : Bool := false
-  mergeConstants : Bool := false
   relax : Option Bool := none
   gp : Option Bool := none
   scriptPath : Option String := none
@@ -96,8 +94,6 @@ private def parse (a : Arguments) : List String → ResultOf Arguments
     | "--no-relax-gp" => parse { a with gp := some false } rest
     | "--relax" => parse { a with relax := some true } rest
     | "--no-relax" => parse { a with relax := some false } rest
-    | "--merge-constants" => parse { a with mergeConstants := true } rest
-    | "--no-merge-constants" => parse { a with mergeConstants := false } rest
     | "--gc-sections" => parse { a with gc := true } rest
     | "--no-gc-sections" => parse { a with gc := false } rest
     | _ =>
@@ -183,7 +179,7 @@ private def needsRuntime (script : Bool) : Bundle → Bool
   | .lazyRun libs | .group libs => libs.any (runtimeArchive script)
 
 private inductive Mode where
-  | ordinary | runtime | merge
+  | ordinary | runtime
 
 private abbrev Input := (Request × Mode) ⊕ Arch.InputPlan
 
@@ -207,7 +203,6 @@ private def readRequest (a : Arguments) (roots : ScriptRoots.Roots)
       | _ => none
     if let some arch := arch then
       if a.runtime then throw (IO.userError "--runtime requires x86-64")
-      if a.mergeConstants then throw (IO.userError "--merge-constants requires x86-64")
       let opt ← IO.ofExcept (ScriptProvide.prepare symbol opt (ScriptProvide.architecture arch stages))
       let build := fun trial opt => do
         let objects ← Arch.lower arch opt [] stages
@@ -231,10 +226,7 @@ private def readRequest (a : Arguments) (roots : ScriptRoots.Roots)
   let observe := if runtime then Runtime.observe else
     fun r => Boundaries.Plan.job <$> Boundaries.resolve r
   let r ← IO.ofExcept (ScriptSymbols.resolve opt external lower observe)
-  if runtime || Runtime.needsCompaction r then
-    if a.mergeConstants then throw (IO.userError "--merge-constants requires ordinary static inputs")
-    return .inl (r,.runtime)
-  return .inl (r,if a.mergeConstants then .merge else .ordinary)
+  return .inl (r,if runtime || Runtime.needsCompaction r then .runtime else .ordinary)
 
 private def writeImage (name : String) (b : ByteArray) : IO Unit := do
   IO.FS.withFile name .writeNew fun f => f.write b
@@ -281,15 +273,13 @@ def main (args : List String) : IO Unit := do
   | "-o" =>
     let b ← match request with
       | .inl (r,.runtime) => IO.ofExcept (Runtime.link r)
-      | .inl (r,.merge) => IO.ofExcept (Entities.link r)
-      | .inl (r,.ordinary) => IO.ofExcept (SectionBounds.link r false)
+      | .inl (r,.ordinary) => IO.ofExcept (Entities.link r)
       | .inr x => IO.ofExcept x.link
     writeImage name b
   | "--check" =>
     let verify ← match request with
       | .inl (r,.runtime) => pure (Runtime.check r)
-      | .inl (r,.merge) => pure (Entities.check r)
-      | .inl (r,.ordinary) => pure (SectionBounds.check r false)
+      | .inl (r,.ordinary) => pure (Entities.check r)
       | .inr x => do pure (← IO.ofExcept x.image).check
     unless verify (← IO.FS.readBinFile name) do
       throw (IO.userError "image does not satisfy the reference layout")

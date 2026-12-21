@@ -1,6 +1,6 @@
 # An executable static linker in Lean
 
-[Boundaries.link](../verification/LinkReferenceBoundaries.lean) takes ordered
+[Entities.link](../verification/LinkReferenceEntityLink.lean) takes ordered
 object bytes, a list of archive files and link options. It returns bytes of a
 Linux x86-64 ELF executable or an error. It constructs the file from
 scratch, including the entry point, program headers, symbol and string
@@ -57,9 +57,6 @@ linkers that keep lazy definitions for later backward references.
   search, so circular dependencies may require an explicit group.
   `--no-fortran-common` restores ordinary lazy extraction, the default.
   The last extraction option takes effect.
-* `--merge-constants` enables [read-only pooling](#mergeable-strings-and-constants)
-  for ordinary static x86-64 links. `--no-merge-constants` restores the
-  default. Use the same option with `--check`.
 * `--gc-sections` enables collection. `--no-gc-sections` disables it.
   The last such option takes effect. The default retains all sections.
 
@@ -71,16 +68,18 @@ linkers that keep lazy definitions for later backward references.
 "$ref" -o full start.o --whole-archive plugin.a --no-whole-archive helpers.a
 "$ref" -o custom -e boot -u hook --gc-sections --defsym=limit=0x80 start.o libhelpers.a
 "$ref" --check fresh start.o functions.o
-"$ref" -o pooled --merge-constants --gc-sections start.o libhelpers.a
-"$ref" --check pooled --merge-constants --gc-sections start.o libhelpers.a
 ld.bfd -static -o other start.o functions.o
 "$ref" --audit other start.o functions.o
 strip --strip-all -o stripped other
 "$ref" --audit-stripped stripped start.o functions.o
 ```
 
-`--check` checks the reference directory and live bytes. It does not
-compare unused padding. `--audit` recovers addresses from an unstripped
+Ordinary static x86-64 links automatically [pool eligible strings and
+constants](#mergeable-strings-and-constants) marked `SHF_MERGE`.
+`--check` derives the same layout from the inputs and checks the reference
+directory and live bytes. It ignores unused padding.
+
+`--audit` recovers addresses from an unstripped
 executable, then checks the actual load map, entry point, relocations
 and ordinary bytes. A surviving label can anchor several
 contributions. The audit follows address-bearing relocations from
@@ -151,15 +150,24 @@ include freestanding GCC and, when installed, Clang programs.
 
 ## Mergeable strings and constants
 
-With `--merge-constants`, the [static producer](../verification/LinkReferenceMerge.lean)
-can share identical read-only `SHF_MERGE` contributions or place a
-complete contribution inside a longer one. For example, `"lo\0"` fits
-inside `"hello\0Lean\0"`. The inputs must agree on flags and entry
-sizes. The shared address must respect both the entry width and the
-input's alignment. Differently named `.rodata.*` inputs can share storage.
-The reference uses the host section's name. A placement script keeps the
-ordinary disjoint layout. Runtime images, including TLS and compacted
-unwind data, cannot use this option.
+The [static x86-64 producer](../verification/LinkReferenceMerge.lean)
+automatically pools eligible read-only contributions marked `SHF_MERGE`.
+The [`unmarked_apart` proof](../verification/LinkReferenceEntityImage.lean)
+shows that unmarked inputs keep distinct storage, even when their
+bytes match. If no input is marked, `unmarked_layout` proves the entry
+pass preserves the whole job. The [layout proof](../verification/LinkReferenceMergeProofs.lean)
+then gives the same layout and ELF directory as the core writer,
+including section indices and symbol rows.
+
+A complete contribution can also fit inside a longer one. For example,
+`"lo\0"` fits inside `"hello\0Lean\0"`. The inputs must agree on flags
+and entry sizes. The shared address must respect both the entry width
+and the input's alignment. Differently named `.rodata.*` inputs can
+share storage. The reference uses the host section's name.
+
+A placement script controls the position of each contribution.
+Scripted links and runtime images, including TLS and compacted unwind
+data, keep separate copies.
 
 Bald sometimes gives an empty string and a zero constant the same
 address. Both audits accept this when the only differing flag is
@@ -181,15 +189,18 @@ After archive extraction, COMDAT selection and GC, the producer considers
 longer contributions first, then stronger alignments. It packs the physical
 copies and computes each omitted copy's address and file offset inside
 its host. Linker-defined values come from the resulting load map. The
-[image proof](../verification/LinkReferenceMergeProofs.lean) connects
-successful construction and `--check` to that map. The
+[image proofs](../verification/LinkReferenceEntityImage.lean) connect
+successful construction and `--check` to that map, including when the
+linker supplies named section boundaries. The
 [symbol proof](../verification/LinkReferenceMergeSymbols.lean) reads
 each retained alias label back from its host's output section, including
 its shifted value, size, binding and visibility. The
 [producer tests](../verification/link_reference_pooling.py) exercise
-wide strings, alignment, repeated constants and a page-sized change in
-`_end`. Both audits infer sharing from the candidate's placement, even
-when the producer keeps separate copies.
+wide strings, alignment and repeated constants. Clearing just
+`SHF_MERGE` on one input moves `_end` by a page in the boundary test.
+Each layout passes `--check` only with its own inputs. Both audits infer
+sharing from the candidate's placement and accept a producer that keeps
+separate copies of mergeable inputs.
 
 Freestanding GCC and Clang programs can use the same local name for
 different constants. The full audit compares every retained local row,
@@ -204,6 +215,10 @@ The [sharing check](../verification/LinkReferenceSharing.lean) removes
 redundant literal writes from a physical plan, leaving symbol resolution
 and relocation operands intact. Each original field must appear in that
 plan, with the same width, address, file offset, target and addend.
+The check looks up each contribution's address once before comparing
+ranges. It indexes physical writes by file offset. `containsFields_iff`
+proves that querying the index compares the complete fields and gives
+the same result as looking up each field in the list of writes.
 The [proofs](../verification/LinkReferenceSharingProofs.lean) recover
 each original input byte from loaded memory and show agreement with
 an unshared link. The [tests](../verification/link_reference_sharing.py)
@@ -213,11 +228,11 @@ executables and altered inputs that would require separate storage.
 ### Independent merge entries
 
 Two files can both contain `"shared"` between different neighbors.
-With `--merge-constants`, the [entry pass](../verification/LinkReferenceEntities.lean)
-can give each string or fixed-width constant its own address and store
-the common string once. Pass the same option to `--check`. Both audits
-try the original contributions first, then recover individual entry
-addresses if needed. This allows other linkers to reorder the entries.
+The [entry pass](../verification/LinkReferenceEntities.lean) can give
+each string or fixed-width constant its own address and store the
+common string once. Both audits try the original contributions first,
+then recover individual entry addresses if needed. This allows other
+linkers to reorder the entries.
 
 The pass runs after GC. Each entry needs a live address reference.
 All labels must be local and fit within one entry. A string ends at a
@@ -306,8 +321,8 @@ address-bearing use of an endpoint or member. A size field or a
 The [selection proofs](../verification/LinkReferenceSectionProofs.lean)
 connect requested names, archive selection, GC roots and packed extents.
 The [image proofs](../verification/LinkReferenceSectionImage.lean)
-read the emitted symbol and relocated bytes for ordinary and pooled
-links. The [tests](../verification/link_reference_sections.py) compare
+read the emitted symbol and relocated bytes even when unrelated
+constants share storage. The [tests](../verification/link_reference_sections.py) compare
 GCC and Clang programs under Lean, GNU ld and Bald and reject altered
 section headers, symbol values, table data and references.
 
@@ -1769,8 +1784,8 @@ The linker requires a defined entry, resolved strong
 references, power-of-two alignments up to 2^46, an end address below
 2^47 and an ELF program table fitting in 65536 bytes. A zero section
 alignment is equivalent to one. COMMON requires a positive alignment.
-Mergeable read-only constants keep their input layout by default.
-The reference accepts whole fixed-width units without relocations.
+For mergeable read-only constants, the reference accepts whole
+fixed-width units without relocations.
 String sequences must end in a zero code unit of width 1, 2, 4 or 8.
 The producer and audits allow [shared storage](#mergeable-strings-and-constants)
 for whole contributions and for [individually referenced entries](#independent-merge-entries).

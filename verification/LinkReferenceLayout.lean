@@ -200,14 +200,27 @@ theorem layout_order (j : Job) (placed : covered j.source (layout j)) :
     _ = atId (layout j) (atId ((slots j).map Slot.base) p.block.id).id) |>.trans
     (by rw [id_eq])
 
+/-- Look up each contribution's base once before checking pairs.
+Scanning the layout for both ends of every pair would take cubic time. -/
+def withBase (l : Layout) (p : Part) := (p,atId l p.block.id)
+
+def ApartAt (p q : Part × Base) : Prop :=
+  p.2.address + p.1.size ≤ q.2.address ∨ q.2.address + q.1.size ≤ p.2.address
+
+instance (p q : Part × Base) : Decidable (ApartAt p q) := by
+  unfold ApartAt
+  infer_instance
+
 def Apart (l : Layout) (p q : Part) : Prop :=
-  let a := (atId l p.block.id).address
-  let b := (atId l q.block.id).address
-  a + p.size ≤ b ∨ b + q.size ≤ a
+  ApartAt (withBase l p) (withBase l q)
 
 instance (l : Layout) (p q : Part) : Decidable (Apart l p q) := by
   unfold Apart
   infer_instance
+
+theorem placed_apart (l : Layout) (ps : List Part) :
+    (ps.map (withBase l)).Pairwise ApartAt ↔ ps.Pairwise (Apart l) :=
+  List.pairwise_map
 
 /-- Recover script positions using the size of the candidate's own
 headers. A different segment partition can change SIZEOF_HEADERS. -/
@@ -230,6 +243,7 @@ def Positioned (j : Job) (l : Layout) (size : Nat) : Prop :=
 
 instance (j : Job) (l : Layout) (size : Nat) : Decidable (Positioned j l size) := by
   unfold Positioned
+  rw [← placed_apart]
   infer_instance
 
 theorem positioned {j : Job} {size : Nat} (placed : covered j.source (layout j))
@@ -247,7 +261,7 @@ theorem positioned {j : Job} {size : Nat} (placed : covered j.source (layout j))
       List.pairwise_map]
     apply List.Pairwise.imp_of_mem _ (separated j)
     intro s t es et h
-    simp only [Apart,address placed es,address placed et,Slot.base]
+    simp only [Apart,ApartAt,withBase,address placed es,address placed et,Slot.base]
     exact .inl h
 
 end LinkReference

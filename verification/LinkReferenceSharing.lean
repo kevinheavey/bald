@@ -1,4 +1,5 @@
 import LinkReferenceBoundaries
+import Std.Data.HashSet.Lemmas
 
 /-! A physical copy can satisfy several read-only mergeable inputs.
 Keep the original symbol keys, definition offsets and relocation bases.
@@ -35,25 +36,28 @@ instance (p : Part) : Decidable (ZeroEntry p) := by
 /-- Bald can intern an empty string and a zero constant together.
 Allow the SHF_STRINGS bit alone to differ, only for a single whole
 zero unit at exactly the same virtual address and file offset. -/
-def SameZero (l : Layout) (p q : Part) : Prop :=
+def SameZeroAt (p q : Part) (a b : Base) : Prop :=
   p.flags ^^^ q.flags = 32 ∧ p.size = q.size ∧
-  (atId l p.block.id).address = (atId l q.block.id).address ∧
-  (atId l p.block.id).file = (atId l q.block.id).file ∧
-  ZeroEntry p ∧ ZeroEntry q
+  a.address = b.address ∧ a.file = b.file ∧ ZeroEntry p ∧ ZeroEntry q
 
-instance (l : Layout) (p q : Part) : Decidable (SameZero l p q) := by
-  unfold SameZero
+instance (p q : Part) (a b : Base) : Decidable (SameZeroAt p q a b) := by
+  unfold SameZeroAt
   infer_instance
+
+abbrev SameZero (l : Layout) (p q : Part) :=
+  SameZeroAt p q (atId l p.block.id) (atId l q.block.id)
 
 /-- Two smaller inputs can overlap inside a larger host without
 one containing the other. They must overlap at the same entity
 boundary and at the same relative offset in both coordinates. -/
-def shared (l : Layout) (p q : Part) :=
-  let a := atId l p.block.id
-  let b := atId l q.block.id
-  related p q && (p.flags == q.flags || decide (SameZero l p q)) &&
+def sharedAt (x y : Part × Base) :=
+  let (p,a) := x
+  let (q,b) := y
+  related p q && (p.flags == q.flags || decide (SameZeroAt p q a b)) &&
     a.address < b.address + q.size && b.address < a.address + p.size &&
     a.address + b.file == b.address + a.file && a.address % p.stride == b.address % q.stride
+
+def shared (l : Layout) (p q : Part) := sharedAt (withBase l p) (withBase l q)
 
 structure Alias where
   part : Part
@@ -128,8 +132,25 @@ def Preserves (j : Job) (xs : List Alias) (l : Layout) :=
   ∀ f ∈ plan j.source l (oracle j.source.input),
     f ∈ plan (physical j xs).source l (oracle j.source.input)
 
+/-- Index the physical writes once. File offsets select buckets, and
+membership compares the full field including its relocation operands. -/
+def containsFields (required actual : List Field) :=
+  let _ : Hashable Field := ⟨fun f => hash f.file⟩
+  let index := Std.HashSet.ofList actual
+  required.all index.contains
+
+theorem containsFields_iff {required actual : List Field} :
+    containsFields required actual = true ↔ ∀ f ∈ required, f ∈ actual := by
+  simp [containsFields]
+
+theorem placed_sharing (l : Layout) (ps : List Part) :
+    (ps.map (withBase l)).Pairwise (fun p q => ApartAt p q ∨ sharedAt p q = true) ↔
+      ps.Pairwise (fun p q => Apart l p q ∨ shared l p q = true) :=
+  List.pairwise_map
+
 instance (j : Job) (xs : List Alias) (l : Layout) : Decidable (Preserves j xs l) := by
   unfold Preserves
+  rw [← placed_sharing,← containsFields_iff]
   infer_instance
 
 def Housed (j : Job) (l : Layout) (ps : List Program) :=

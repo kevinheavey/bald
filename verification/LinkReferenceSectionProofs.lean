@@ -156,13 +156,14 @@ theorem extent (ok : provide r v = .ok (some p)) (m : x ∈ p.supplied) :
     simp only [Bool.and_eq_true,List.isPerm_iff,decide_eq_true_eq] at facts
     exact ⟨found,facts⟩
 
-theorem constructed (ok : provide r v = .ok (some p)) (m : x ∈ p.supplied)
-    (canonical : v = .ordinary ∨ v = .pooled) :
-    ∃ h, Extent v p.job x.edge h ∧
+theorem constructed (ok : provide r .ordinary = .ok (some p)) (m : x ∈ p.supplied) :
+    ∃ h, Extent .ordinary p.job x.edge h ∧
       x.target.value = h.row.addr + (if x.edge.stop then h.row.size else 0) := by
   obtain ⟨h,base,valid,read,eq⟩ := extent ok m
   refine ⟨h,valid,?_⟩
-  rcases canonical with rfl | rfl <;> cases read <;> rw [eq] <;> rfl
+  cases read
+  rw [eq]
+  rfl
 
 /-- Each selected member, including anonymous sections, becomes a GC
 root. A generated end symbol retains the same inputs as a start. -/
