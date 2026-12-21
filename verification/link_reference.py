@@ -199,6 +199,29 @@ def archive_policies(ref, producers, start, initialized, weak_data, larger):
     return built, external, rejected
 
 
+def check_gaps(data, case):
+    """Locate bytes between tables and contributions using only ELF offsets."""
+    phoff, shoff = struct.unpack_from("<QQ", data, 32)
+    phentsize, phnum, shentsize, shnum = struct.unpack_from("<HHHH", data, 54)
+    occupied = [(0, 64), (phoff, phoff+phentsize*phnum), (shoff, shoff+shentsize*shnum)]
+    for row in range(1, shnum):
+        header = shoff + shentsize*row
+        kind, = struct.unpack_from("<I", data, header+4)
+        start, length = struct.unpack_from("<QQ", data, header+24)
+        if kind != 8 and length:
+            occupied.append((start, start+length))
+    cursor = 0
+    gaps = []
+    for start, end in sorted(occupied):
+        require(cursor <= start <= end <= len(data), (case, "overlapping file regions"))
+        if start > cursor:
+            require(not any(data[cursor:start]), (case, "nonzero padding", cursor, start))
+            gaps.append((cursor, start))
+        cursor = end
+    require(cursor == len(data), (case, "unexpected trailer"))
+    return gaps
+
+
 def named_sections(data, name):
     shoff = struct.unpack_from("<Q", data, 40)[0]
     count, strings = struct.unpack_from("<HH", data, 60)
@@ -1191,6 +1214,7 @@ def check(ref, producers):
         run(ref, "-o", repeat, *inputs)
         data = path.read_bytes()
         require(data == repeat.read_bytes(), f"unstable link in {case}")
+        gaps = check_gaps(data, case)
         lint = subprocess.run(["readelf", "--wide", "--all", "--lint", path],
                               stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=10)
         require(lint.returncode == 0 and not lint.stderr, (case, lint.stderr))
@@ -1246,6 +1270,18 @@ def check(ref, producers):
                 require(table["zeros"][1] == "B", "retained BSS missing")
         if case == "chain":
             require(set(table) == {"_start"}, "unexpected seed label")
+            # The checker observes all defined bytes and the file size.
+            # Only the constructor promises zero-filled gaps.
+            require(len(gaps) >= 2, "expected header and segment padding")
+            alternate = bytearray(data)
+            for begin, end in gaps:
+                alternate[begin:end] = b"\xa5" * (end-begin)
+            Path("padded").write_bytes(alternate)
+            run(ref, "--check", "padded", *inputs)
+            run(ref, "--audit", "padded", *inputs)
+            Path("long").write_bytes(data + b"\0")
+            run(ref, "--check", "long", *inputs, failure="image does not satisfy")
+            rejected += 1
             start_pc = table["_start"][0]
             # Follow the first two edges independently to the anonymous bytes.
             first = start_pc+7 + struct.unpack_from("<i", data, at(data, start_pc+3))[0]

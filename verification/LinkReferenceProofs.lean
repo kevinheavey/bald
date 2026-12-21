@@ -1,3 +1,4 @@
+import LinkReferenceIntervals
 import LinkReferenceSequenceProofs
 import LinkReferenceWholeProofs
 import LinkReferenceReplay
@@ -27,6 +28,8 @@ the agreement proofs for the replacement writer and the real ELF reader. -/
 open LinkReference
 run_cmd do
   for name in [``link_correct, ``link_complete, ``check_iff, ``roundTrip,
+      ``Canonical.checked_file, ``Canonical.padding, ``Canonical.position, ``Canonical.reproducible,
+      ``Canonical.generated, ``Canonical.same_domain,
       ``slot_start, ``aligned, ``programTable, ``LinkReference.entry, ``image_load, ``refinement,
       ``link_directory, ``checked_directory, ``readback, ``global_boundary, ``read_header,
       ``pool_read, ``output_symbol, ``OutputTables.read_sections,

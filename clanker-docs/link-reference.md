@@ -135,6 +135,15 @@ support personality routines and language-specific exception data.
   multiple. The virtual cursor includes the image base before rounding.
   The file cursor advances in pages independently. An 8 MiB-aligned BSS
   and a boundary case at 2^46 each keep the file below 32 KiB.
+* [checked_file](../verification/LinkReferenceCanonical.lean) characterizes
+  all files accepted by `--check` for a successful link. They have the
+  constructed file's length and agree byte for byte on the directory,
+  input literals and relocation fields. The constructor fills every
+  remaining byte with zero. [generated](../verification/LinkReferenceIntervals.lean)
+  also proves the converse without assuming a successful link. An
+  accepted file witnesses that the linker can build an image. It is the
+  exact image if and only if its gaps are zero. The gap test changes a
+  byte between ELF regions and checks that validation still succeeds.
 * [link_directory](../verification/LinkReferenceOutput.lean) reads
   the resulting image back with the shared ELF decoder. Every section
   and symbol is in its specified slot. The proof reads section names,
