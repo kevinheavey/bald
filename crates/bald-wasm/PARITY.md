@@ -459,7 +459,7 @@ as well as numeric diagnostics and information requests.
   keeps, so it links without the error or the unused import, as wasm-ld
   does under `--gc-sections`.
 - **Discarded COMDAT copies without garbage collection.** Under
-  `--no-gc-sections`, wasm-ld 23 still writes the data segments and function
+  `--no-gc-sections`, and in `-r` output, wasm-ld 23 still writes the data segments and function
   bodies of COMDAT copies it discarded, such as a template static member or
   an inline function defined in several objects. Nothing addresses or calls
   them. Bald leaves them out,
