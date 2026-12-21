@@ -3,6 +3,7 @@ import LinkTargetZero
 
 /-! Decode a complete relocation request using Rust's RELA, symbol
 and string readers. The caller supplies an offset into an object.
+The decoder returns the unmodified Rust row for a no-op.
 Slot zero is handled before local keys are allocated. -/
 open Aeneas Aeneas.Std Result Relr.Extracted.Reader
 open LinkRepair.Extracted LinkReference.Extracted Relr.Elf Relr.Elf.Objects
@@ -27,17 +28,19 @@ def object (b : ByteArray) (h : b.size ≤ Std.Usize.max) : Bytes :=
   table b ⟨0,0,0,0,b.size,0,0,0⟩ h
 
 noncomputable def decode (idx : Nat) (b : ByteArray) (f : FileInfo)
-    (size : b.size ≤ Std.Usize.max) (pos : Nat) : Result (Option Action) := do
+    (size : b.size ≤ Std.Usize.max) (pos : Nat) : Result (Option (Raw ⊕ Action)) := do
   if fits : pos ≤ Std.Usize.max then
     let raw ← bald_elf_replace_elf.Rela.impl.read (object b size)
       (Std.Usize.ofNatCore pos (by scalar_tac))
     match raw with
     | none => ok none
     | some r =>
-      match kindOf r.kind.val with
+      if r.kind.val = 0 then
+        if r.sym.val = 0 then ok (some (.inl r)) else ok none
+      else match kindOf r.kind.val with
       | .error _ => ok none
       | .ok k =>
-        if r.sym.val = 0 then ok (some ⟨r,k,none,false⟩)
+        if r.sym.val = 0 then ok (some (.inr ⟨r,k,none,false⟩))
         else
           let sym ← rowAt b f r.sym.val
           match sym with
@@ -46,7 +49,7 @@ noncomputable def decode (idx : Nat) (b : ByteArray) (f : FileInfo)
             let nm := spelling.val.map UScalar.val
             let id := if (bindOf s).val = 0 then localKey idx r.sym.val else key nm
             let weak := (bindOf s).val == 2 && s.shndx.val == 0 && LinkReserved.ordinary nm
-            ok (some ⟨r,k,some id,weak⟩)
+            ok (some (.inr ⟨r,k,some id,weak⟩))
   else fail .maximumSizeExceeded
 
 private theorem ordinary {n : Nat} {k : Kind} (decoded : kindOf n = .ok k) :
@@ -54,13 +57,14 @@ private theorem ordinary {n : Nat} {k : Kind} (decoded : kindOf n = .ok k) :
   unfold kindOf at decoded
   split at decoded <;> cases decoded <;> decide
 
-theorem decoded {idx b f sec id pos a} (size : b.size ≤ Std.Usize.max)
-    (file : readInfoAs 8 1 b = .ok f) (valid : Rela b f sec pos)
-    (entry : Record idx b f id pos a) :
-    ∃ x, decode idx b f size pos = ok (some x) ∧ x.denotes a := by
+private theorem rawFields {b f sec pos} (size : b.size ≤ Std.Usize.max)
+    (valid : Rela b f sec pos) (fits : pos ≤ Std.Usize.max) :
+    ∃ r : Raw, bald_elf_replace_elf.Rela.impl.read (object b size)
+      (Std.Usize.ofNatCore pos (by scalar_tac)) = ok (some r) ∧
+      r.sym.val = number b (pos+12) 4 ∧ r.kind = scalar (number b (pos+8) 4) ∧
+      r.offset.val = number b pos 8 ∧ r.addend.val = signed64 (number b (pos+16) 8) := by
   let t : Section := ⟨0,0,0,0,b.size,0,0,0⟩
   have room := valid.1
-  have fits : pos ≤ Std.Usize.max := by omega
   let off := Std.Usize.ofNatCore pos (by scalar_tac)
   have atPos : off.val = pos := by simp [off]
   obtain ⟨run,sym,ty,offset,add⟩ :=
@@ -68,12 +72,24 @@ theorem decoded {idx b f sec id pos a} (size : b.size ≤ Std.Usize.max)
   simp only [show t.start = 0 from rfl,Nat.zero_add,atPos] at sym ty offset add
   let r := rowValues (object b size) off.val
   change bald_elf_replace_elf.Rela.impl.read (object b size) off = ok (some r) at run
+  exact ⟨r,run,sym,ty,offset,add⟩
+
+theorem decoded {idx b f sec id pos a} (size : b.size ≤ Std.Usize.max)
+    (file : readInfoAs 8 1 b = .ok f) (valid : Rela b f sec pos)
+    (entry : Record idx b f id pos a) :
+    ∃ x, decode idx b f size pos = ok (some (.inr x)) ∧ x.denotes a := by
+  have fits : pos ≤ Std.Usize.max := by have room := valid.1; omega
+  obtain ⟨r,run,sym,ty,offset,add⟩ := rawFields size valid fits
   have kind : kindOf (number b (pos+8) 4) = .ok a.kind := by
     rcases entry with ⟨_,_,_,h,_⟩ | ⟨_,_,_,_,_,h,_⟩ <;> exact h
   have tag : r.kind = code a.kind := ty.trans (decode_code kind).symm
   obtain ⟨get,real⟩ := ordinary kind
   rw [decode,dite_eq_left fits,run,bind_ok]
-  simp only [tag,get]
+  have nz : (code a.kind).val ≠ 0 := by
+    intro z
+    rw [z] at get
+    contradiction
+  simp only [tag,nz,ite_false,get]
   rcases entry with ⟨nil,_,loc,_,nm,v,w⟩ | ⟨nonzero,y,slot,_,loc,_,nm,v,w⟩
   · have z : r.sym.val = 0 := sym.trans nil
     exact ⟨⟨r,a.kind,none,false⟩,by simp [z],rfl,real,tag,offset.trans loc.symm,add.trans v.symm,nm.symm,w.symm⟩
@@ -81,5 +97,20 @@ theorem decoded {idx b f sec id pos a} (size : b.size ≤ Std.Usize.max)
     obtain ⟨s,spelling,read,same⟩ := read_row size (tables file) slot
     refine ⟨⟨r,a.kind,a.key,a.weakUndef⟩,?_,rfl,real,tag,offset.trans loc.symm,add.trans v.symm,rfl,rfl⟩
     simp only [eq,ite_eq_right nonzero,read.rowAt_ok,bind_ok,same.spelling,same.header.1,same.sect,nm,w,weakZero]
+
+theorem noop_read {idx b f sec pos} (size : b.size ≤ Std.Usize.max)
+    (valid : Rela b f sec pos) (ignored : skipRow b sec pos = true) :
+    ∃ r, decode idx b f size pos = ok (some (.inl r)) ∧ r.kind.val = 0 ∧
+      r.sym.val = 0 ∧ r.offset.val ≤ sec.size ∧ r.addend.val = signed64 (number b (pos+16) 8) := by
+  have fits : pos ≤ Std.Usize.max := by have room := valid.1; omega
+  obtain ⟨r,run,sym,ty,offset,add⟩ := rawFields size valid fits
+  simp only [skipRow,Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq] at ignored
+  obtain ⟨⟨tag,slot⟩,limit⟩ := ignored
+  have zero : r.sym.val = 0 := sym.trans slot
+  rw [tag] at ty
+  have nop : r.kind.val = 0 := congrArg UScalar.val ty
+  refine ⟨r,?_,nop,zero,offset.trans_le limit,add⟩
+  rw [decode,dite_eq_left fits,run,bind_ok]
+  simp [nop,zero]
 
 end LinkReference.Batch

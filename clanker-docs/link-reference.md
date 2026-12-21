@@ -157,8 +157,12 @@ support personality routines and language-specific exception data.
   allocated section enters the plan before archive, COMDAT and GC
   selection. [Rows](../verification/LinkReferenceRows.lean) relates
   symbolic fields in order to 24-byte RELA records in that input file.
-  It recovers offsets, symbol slots, types and signed addends. The
-  loader reads the encoded byte inside a relocation, the input byte
+  It recovers offsets, symbol slots, types and signed addends.
+  `Rows.ordered` follows the physical order even through repeated
+  R_X86_64_NONE entries. `Records.count` accounts for each row as a
+  field or a symbol-free marker. A marker occupies no bytes and can
+  coincide with a field or point just past the last byte.
+  The loader reads the encoded byte inside a relocation, the input byte
   in each gap, and zero in BSS. A mixed, unaligned data fixture
   changes every byte separately and checks overlapping and out-of-bounds
   relocation requests.
@@ -387,6 +391,10 @@ placements from the entry and relocation graph alone.
    offsets in table order, using the generated RELA, symbol and string
    readers. It uses the file and symbol indices for local references,
    the entire name for external references, and zero for slot zero.
+   For a symbol-free NONE row the Rust RELA reader still runs.
+   [The fresh path](../verification/aeneas/LinkBatchStep.lean) models
+   skipping the row after the offset check. The translated repair
+   writer returns its entire input unchanged for every target.
 2. [Lookup](../verification/aeneas/LinkBatchLookup.lean) indexes the
    surviving declarations using the two 32-bit halves of an input
    symbol ID. Each successful translated selection returns the ID
@@ -561,7 +569,10 @@ default-visible global and weak references, absolute definitions,
 nonempty global `STT_OBJECT` COMMON declarations,
 COMDAT, GNU section retention, optional section GC, the frame records
 described above and x86-64 RELA types 64, PC32, PLT32,
-PC64, 32, 32S, SIZE32 and SIZE64. It requires a defined entry, resolved strong
+PC64, 32, 32S, SIZE32 and SIZE64. It accepts NONE in ordinary
+initialized sections for symbol table slot zero. A NONE with a
+named target may require symbol resolution and is outside this profile.
+The linker requires a defined entry, resolved strong
 references, power-of-two alignments up to 2^46, an end address below
 2^47 and an ELF program table fitting in 65536 bytes. A zero section
 alignment is equivalent to one. COMMON requires a positive alignment.

@@ -20,32 +20,15 @@ noncomputable def run (select : SelectorFn) (w : Writer) (j : Job) (l : Layout) 
     let a ← decode idx b f size pos
     match a with
     | none => ok none
-    | some x =>
-      let next ← step select w j l g id exec src x
+    | some item =>
+      let next ← match item with
+        | .inl r => w.noop (scalar (atId l id).address) exec src r
+        | .inr x => step select w j l g id exec src x
       match next with
       | none => ok none
       | some buf => run select w j l g id exec idx b f size tail buf
 
 def contents (buf : Buffer) : List Nat := buf.val.map UScalar.val
-
-private theorem pair {ps : List Nat} {rs : List Site} {P : Nat → Site → Prop}
-    (len : rs.length = ps.length)
-    (each : ∀ (i pos : Nat), ps[i]? = some pos → ∃ a, rs[i]? = some a ∧ P pos a) :
-    List.Forall₂ P ps rs := by
-  induction ps generalizing rs with
-  | nil =>
-    have e : rs = [] := List.eq_nil_of_length_eq_zero len
-    subst rs
-    exact .nil
-  | cons pos tail ih =>
-    cases rs with
-    | nil => simp at len
-    | cons a rest =>
-      obtain ⟨x,h,row⟩ := each 0 pos rfl
-      have eq : a = x := Option.some.inj h
-      subst x
-      exact .cons row (ih (Nat.succ.inj len) (fun i p atPos => by
-        simpa using each (i+1) p (by simpa using atPos)))
 
 variable {r : Request} {j : Job} {l : Layout} {out : ByteArray}
 variable {idx : Nat} {b : ByteArray} {f : FileInfo} {sec : Section} {p : Part}
@@ -55,13 +38,21 @@ theorem replay (ready : prepare r = .ok j) (file : Implements j l out)
     (pick : correct select j l) (mem : p ∈ j.parts) (read : readInfoAs 8 1 b = .ok f)
     (host : p.size + 8 ≤ Std.Usize.max)
     (g : Global) (exec : Bool) {ps : List Nat} {rs : List Site}
-    (order : List.Forall₂ (fun pos a => Rela b f sec pos ∧ Record idx b f p.block.id pos a) ps rs)
+    (count : p.size = sec.size)
+    (order : Records b f sec idx p.block.id ps rs)
     (live : ∀ a ∈ rs, a ∈ sites j.source (oracle j.source.input))
     (src : Buffer) (len : src.val.length = p.size) :
     ∃ dst, (∀ w, run select w j l g p.block.id exec idx b f size ps src = ok (some dst)) ∧
       Replays out (atId l p.block.id).address rs (contents src) (contents dst) := by
   induction order generalizing src with
   | nil => exact ⟨src,fun _ => rfl,Replays.empty ..⟩
+  | @marker pos tail rest valid skip _ ih =>
+    obtain ⟨r,get,nop,_,within,_⟩ := noop_read (idx := idx) size valid skip
+    have bounded : r.offset.val ≤ src.val.length := by omega
+    obtain ⟨dst,written,same⟩ := ih live src len
+    refine ⟨dst,?_,same⟩
+    intro w
+    simp only [run,get,bind_ok,noop_ok w _ _ src r nop bounded,written]
   | @cons pos a tail rest row _ ih =>
     obtain ⟨x,get,den⟩ := decoded size read row.1 row.2
     have active := live a List.mem_cons_self
@@ -78,12 +69,5 @@ theorem replay (ready : prepare r = .ok j) (file : Implements j l out)
     refine ⟨dst,?_,one.cons more⟩
     intro w
     simp only [run,get,bind_ok,next,runTail]
-
-theorem ordered {rs : List Site} (rows : Rows idx b f sec p.block.id rs) :
-    List.Forall₂ (fun pos a => Rela b f sec pos ∧ Record idx b f p.block.id pos a)
-      (rowOffsets f sec) rs :=
-  pair rows.2.1 fun i pos atPos => by
-    obtain ⟨a,m,h⟩ := rows.2.2 i pos atPos
-    exact ⟨a,m,(rows.1 pos).mp (List.mem_iff_getElem?.mpr ⟨i,atPos⟩),h⟩
 
 end LinkReference.Batch

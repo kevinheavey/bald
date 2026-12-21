@@ -4,8 +4,9 @@ import Lean
 /-! Check the full dependency closure, including both Rust writers. -/
 open LinkReference.Batch
 run_cmd do
-  for thm in [``LinkReference.Binding.row_values, ``decoded, ``lookupAt_numberOf,
-      ``actual, ``resolves, ``step_ok, ``replay, ``ordered, ``all_parts,
+  for thm in [``LinkReference.Binding.row_values, ``decoded, ``noop_read, ``repair_none,
+      ``noop_ok, ``lookupAt_numberOf,
+      ``actual, ``resolves, ``step_ok, ``replay, ``LinkObjects.Rows.ordered, ``all_parts,
       ``link_agrees, ``audit_agrees, ``stripped_agrees] do
     for ax in ← Lean.collectAxioms thm do
       unless [``propext,``Classical.choice,``Quot.sound].contains ax do

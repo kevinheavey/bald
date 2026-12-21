@@ -104,7 +104,9 @@ theorem points_to (ok : prepare r = .ok j) (file : Implements j l out)
     rw [← plan]
     exact List.mem_map_of_mem mem
   obtain ⟨_,_,rs,rows,active,_⟩ := initialized file (supported ok) live src init
-  obtain ⟨i,atRow⟩ := List.mem_iff_getElem?.mp slot
+  have applies : p ∈ activeRows b s (rowOffsets f s) :=
+    List.mem_filter.mpr ⟨slot,by simp [skipRow,code]⟩
+  obtain ⟨i,atRow⟩ := List.mem_iff_getElem?.mp applies
   obtain ⟨a,loc,raw⟩ := rows.2.2 i p atRow
   have site := active a (List.mem_iff_getElem?.mpr ⟨i,loc⟩)
   rcases raw with zero | ⟨_,actual⟩

@@ -411,6 +411,29 @@ def check(ref, producers):
           .quad answer - .
           .long choose
     """)
+    # Include duplicate zero-width rows at the end of the section, a
+    # marker over a live field, and a data section with no actual fixup.
+    marked_code = """
+        .global choose
+        .type choose,@function
+        choose:
+        .reloc ., R_X86_64_NONE
+          mov answer(%rip),%eax
+        .reloc choose+2, R_X86_64_NONE, 23
+          ret
+        .reloc ., R_X86_64_NONE
+        .reloc ., R_X86_64_NONE
+        .size choose,.-choose
+        .section .rodata.none,"a",@progbits
+        .global answer
+        answer:
+        .reloc ., R_X86_64_NONE
+          .long 73
+    """
+    marked = assemble("marked", marked_code)
+    unmarked = assemble("unmarked", "\n".join(
+        line for line in marked_code.splitlines() if ".reloc" not in line))
+    run("ar", "rcs", "marked.a", marked)
     dead = assemble("dead", ".global unused\nunused: ud2")
     run("ar", "rcs", "lib.a", dead, fields)
     caller = assemble("caller", ".global choose\nchoose: jmp leaf")
@@ -1042,6 +1065,8 @@ def check(ref, producers):
         ("local-archive", 47, [start, "locals.a"], ["--gc-sections"]),
         ("state", 53, [start, "state.o"], ["--gc-sections"]),
         ("fields", 42, [start, fields], []),
+        ("markers", 73, [start, marked], []),
+        ("markers-archive", 73, [start, "marked.a"], ["--gc-sections"]),
         ("weak", 11, [start, weak, other], []),
         ("reverse", 13, [start, other, weak], []),
         ("override", 17, [start, weak, strong], []),
@@ -1079,6 +1104,10 @@ def check(ref, producers):
             run(ref, "--check", path, *expanded[case])
             require(("mandatory_extra" in table) == (case not in {"whole-gc", "whole-empty"}),
                     (case, "unexpected whole archive retention"))
+        if case == "markers":
+            run(ref, "--check", path, start, unmarked)
+            run(ref, "-o", "without-markers", start, unmarked)
+            require(data == Path("without-markers").read_bytes(), "NONE changed the ELF image")
         if case == "frames-dead":
             require(not list(named_sections(data, ".eh_frame")), "unwind data rooted dead code")
         if case == "frames":
@@ -1445,6 +1474,14 @@ def check(ref, producers):
     Path("overlap.o").write_bytes(obj)
     struct.pack_into("<Q", obj, pos+24, 12)
     Path("past.o").write_bytes(obj)
+    obj = bytearray(Path(marked).read_bytes())
+    [rela] = named_sections(obj, ".rela.text")
+    pos = struct.unpack_from("<Q", obj, rela+24)[0]
+    require(struct.unpack_from("<Q", obj, pos+8)[0] == 0, "expected a symbol-free marker")
+    for field, value, name in [("Q", 8, "outside"), ("I", 1, "symbol")]:
+        mutant = obj.copy()
+        struct.pack_into("<" + field, mutant, pos if name == "outside" else pos+12, value)
+        Path("marker-" + name + ".o").write_bytes(mutant)
     broken = bytearray(Path(blue).read_bytes())
     shoff = struct.unpack_from("<Q", broken, 40)[0]
     first_group = next(shoff+64*i for i in range(struct.unpack_from("<H", broken, 60)[0])
@@ -1569,6 +1606,8 @@ def check(ref, producers):
         ([start, "duplicate-section.o"], "invalid group membership"),
         ([start, "overlap.o"], "unrepresentable"),
         ([start, "past.o"], "out-of-section relocation"),
+        ([start, "marker-outside.o"], "unsupported x86-64 relocation"),
+        ([start, "marker-symbol.o"], "unsupported x86-64 relocation"),
         ([start, strong, writable_code], "expected ordinary"),
         ([start, strong, tls], "expected ordinary"),
         ([start], "unresolved symbol"),

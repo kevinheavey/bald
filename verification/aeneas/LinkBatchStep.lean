@@ -31,6 +31,39 @@ def Writer.write (w : Writer) (x : Action) (buf : Buffer) (base : Std.U64)
     | (.Ok none,dst) => ok (some dst)
     | _ => ok none
 
+/-- The repair writer handles a NONE entry before inspecting the target. -/
+theorem repair_none (src : Buffer) (base : Std.U64) (exec : Bool) (r : Raw)
+    (target : Destination) (tag : r.kind.val = 0) (inRange : r.offset.val ≤ src.val.length) :
+    bald_elf_replace_reloc.apply src base exec (r.kind,r.offset,r.addend)
+      target staticMode = ok (.Ok none,src) := by
+  obtain ⟨i,cast,_⟩ := castPos r.offset (inRange.trans src.property)
+  have code : r.kind = 0#u32 := UScalar.eq_of_val_eq tag
+  unfold bald_elf_replace_reloc.apply
+  dsimp only [Aeneas.Std.uncurry]
+  simp only [cast,core.result.Result.map_err,core.result.Result.Insts.CoreOpsTry.branch,
+    lift,bind_ok,code]
+  rfl
+
+/-- A fresh link checks the offset and skips the special symbol-free
+row before dispatch. A repair passes the row to the Rust writer. -/
+def Writer.noop (w : Writer) (base : Std.U64) (exec : Bool) (src : Buffer) (r : Raw) :
+    Result (Option Buffer) := do
+  if r.offset.val ≤ src.val.length then
+    match w with
+    | .fresh _ => ok (some src)
+    | .repair =>
+      let reply ← bald_elf_replace_reloc.apply src base exec (r.kind,r.offset,r.addend)
+        nullTarget staticMode
+      match reply with
+      | (.Ok none,dst) => ok (some dst)
+      | _ => ok none
+  else ok none
+
+theorem noop_ok (w : Writer) (base : Std.U64) (exec : Bool) (src : Buffer) (r : Raw)
+    (tag : r.kind.val = 0) (inRange : r.offset.val ≤ src.val.length) :
+    w.noop base exec src r = ok (some src) := by
+  cases w <;> simp [Writer.noop,inRange,repair_none src base exec r nullTarget tag inRange]
+
 def step (selector : SelectorFn) (w : Writer) (j : Job) (l : Layout) (g : Global) (id : Nat) (exec : Bool)
     (buf : Buffer) (x : Action) : Result (Option Buffer) := do
   let u := buildUse j l id exec buf x
