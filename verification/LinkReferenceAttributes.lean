@@ -80,7 +80,7 @@ theorem merge_bytes (ok : prepare r = .ok j) {out l} (file : Implements j l out)
   have live := List.mem_map_of_mem (f := Part.block) mem
   rw [parts] at live
   obtain ⟨_,_,rs,rows,_,data⟩ := initialized file (supported ok) live src init
-  have no : rs = [] := List.length_eq_zero_iff.mp (by simpa [rowOffsets,empty] using rows.2.1)
+  have no : rs = [] := List.length_eq_zero_iff.mp (by simpa [activeRows,rowOffsets,empty] using rows.2.1)
   intro i lt
   obtain ⟨v,loaded,byte⟩ := data i (by rwa [src.2.2.2.2.1])
   simp [no] at byte

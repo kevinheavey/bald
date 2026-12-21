@@ -32,6 +32,22 @@ impl Image {
     pub fn new(map: MmapMut, sparse: bool) -> Self {
         Self { map, sparse, retained: 0, written: 0, cleared: 0 }
     }
+
+    /// Return the original mapping for the compressed result and leave
+    /// zeroed, demand-paged storage for the raw layout. Deferred tables
+    /// reserve address space but do not require a second physical copy.
+    #[cfg(target_os = "linux")]
+    pub fn stage_compression(&mut self, deferred: usize) -> Option<Self> {
+        // Limit the mapping to 2 GiB and the raw data we write to 512 MiB.
+        // On allocation failure keep the normal in-place writer.
+        if !self.sparse || self.len() > 2 << 30 || self.len().checked_sub(deferred)? > 512 << 20 {
+            return None;
+        }
+        let map = MmapMut::map_anon(self.len()).ok()?;
+        let _ = map.advise(memmap2::Advice::HugePage);
+        Some(std::mem::replace(self, Self::new(map, false)))
+    }
+
     /// Source contributions are compared as units; encoded tables use small
     /// records so a single changed symbol does not dirty the whole table.
     #[inline]
@@ -151,6 +167,22 @@ impl DerefMut for Image {
 mod tests {
     use super::Image;
     use memmap2::MmapMut;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn staging_preserves_old_bytes_and_provides_zeroed_scratch() {
+        let mut image = Image::new(MmapMut::map_anon(8192).unwrap(), true);
+        image.fill(0x61);
+        assert!(image.stage_compression(image.len() + 1).is_none());
+        let old = image.stage_compression(0).unwrap();
+        assert!(old.sparse);
+        assert!(!image.sparse);
+        assert_eq!(old.len(), image.len());
+        assert!(image.iter().all(|&b| b == 0));
+        image.fill(0x39);
+        assert!(old.iter().all(|&b| b == 0x61));
+        assert!(image.stage_compression(0).is_none());
+    }
 
     #[test]
     fn sparse_tables_only_write_changed_records() {

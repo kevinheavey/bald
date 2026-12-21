@@ -161,3 +161,5 @@ jobs:
         run: scripts/check-wasm-width-aeneas.sh "$RUNNER_TEMP/aeneas"
       - name: Verify WebAssembly memory limits and diagnostic order in both overflow modes
         run: scripts/check-wasm-limits-aeneas.sh "$RUNNER_TEMP/aeneas"
+      - name: Verify WebAssembly build-ID options and section headers in both overflow modes
+        run: scripts/check-wasm-identifier-aeneas.sh "$RUNNER_TEMP/aeneas"

@@ -4,9 +4,13 @@ include.workspace = true
 license.workspace = true
 repository.workspace = true
 description.workspace = true
-version = "8.0.0"
+version = "8.2.0"
 edition.workspace = true
 rust-version.workspace = true
+
+[features]
+native-zstd = ["dep:zstd-safe"]
+native-zlib = ["dep:libdeflater"]
 
 [dependencies]
 bald-error.workspace = true
@@ -16,7 +20,9 @@ bald-binary-read.workspace = true
 memchr.workspace = true
 miniz_oxide = { workspace = true, features = ["block-boundary"] }
 zlib-rs.workspace = true
+libdeflater = { version = "1.27.1", optional = true }
 ruzstd.workspace = true
+zstd-safe = { version = "8.0.0", optional = true, default-features = false, features = ["std"] }
 bald-elf-types.workspace = true
 bald-elf-abi.workspace = true
 bald-input-storage.workspace = true

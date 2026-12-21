@@ -1,8 +1,7 @@
 import LinkFreshStore
 
-/-! Interpret the stores of the static portion of basic::apply with the
-generated Rust functions. A failed guard has no successful write.
-Diagnostic formatting and inspection mode are outside this projection. -/
+/-! Compose the translated store operations. LinkDispatch proves that
+the generated dispatcher uses them with these arguments and guards. -/
 open Aeneas Aeneas.Std Result bald_output_apply_util
 open LinkLayout LinkRepair.Extracted
 open Relr.Store (Write)

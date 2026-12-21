@@ -26,7 +26,7 @@ use bald_output_rel_copy::bounds::{add, output_range};
 use bald_output_rel_copy::image::Image;
 use bald_output_rel_copy::tombstones::write as write_tombstones;
 use bald_output_rel_plan::{RelPlan, plan as plan_relocatable};
-use bald_output_rel_tables::{Encoding, SectionNames, build_section_names};
+use bald_output_rel_tables::{Encoding, OptionalSections, SectionNames, build_section_names};
 use bald_resolve_types::Resolution;
 use bytemuck::Zeroable;
 use std::path::Path;
@@ -170,7 +170,9 @@ fn layout_output(
     crel: Vec<Vec<u8>>,
 ) -> Result<OutputLayout> {
     let needs_extended_indices = plan.sym_xindex.is_some();
-    let names = build_section_names(outsecs, &plan.out_relas, arch, needs_extended_indices, &crel)?;
+    let optional =
+        OptionalSections { stack_note, groups: !plan.groups.is_empty(), extended_indices: needs_extended_indices };
+    let names = build_section_names(outsecs, &plan.out_relas, arch, optional, &crel)?;
     let payload = layout_payload(outsecs, plan, arch, lld, stack_note, &crel)?;
 
     let symbol_offset = align_up(payload.end, 8, "symbol table")?;
@@ -299,6 +301,8 @@ fn create_output(
     Ok((file, Image::new(map, sparse)))
 }
 
+const DEFER_REL_COUNT: usize = 65_536;
+
 fn write_payload_tables<'a>(
     par: &bald_par::Par,
     plan: &'a RelPlan,
@@ -316,7 +320,7 @@ fn write_payload_tables<'a>(
             .context("relocation table layout is missing an output section")?;
         match layout.encoding(section_index, &outsecs[section_index]) {
             Encoding::Crel(bytes) => copy_output(out, offset, bytes, "CREL relocation table")?,
-            Encoding::Fixed(RelocFormat::Rela64) if defer && relocations.len() >= 65_536 => {
+            Encoding::Fixed(RelocFormat::Rela64) if defer && relocations.len() >= DEFER_REL_COUNT => {
                 let bytes: &[u8] = bytemuck::cast_slice(relocations);
                 let range = output_range(out.len(), offset, bytes.len(), "relocation table")?;
                 pending.push((range.start, bytes));
@@ -435,7 +439,7 @@ fn primary_section_headers(lld: bool, plan: &RelPlan, bin: &Bin<'_>, layout: &Ou
         if plan.n_hidden != 0 && plan.shndx_of[index] == 0 {
             continue;
         }
-        let name = *layout.names.contents.get(index).context("section-name layout is missing an output section")?;
+        let name = layout.names.offsets.get(index).context("section-name layout is missing an output section")?.content;
         let offset = *layout.payload.sections.get(index).context("payload layout is missing an output section")?;
         let address = if lld { 0 } else { section.addr };
         let strings = if !lld && section.name.as_ref() == b".stab" {
@@ -483,7 +487,7 @@ fn append_relocation_headers(
             continue;
         }
         let name =
-            *layout.names.relocations.get(index).context("relocation-name layout is missing an output section")?;
+            layout.names.offsets.get(index).context("relocation-name layout is missing an output section")?.relocation;
         let output_section = outsecs.get(index).context("relocation plan references a missing output section")?;
         let target_index = *plan.shndx_of.get(index).context("relocation plan is missing a target section index")?;
         let encoding = layout.encoding(index, output_section);
@@ -725,6 +729,40 @@ pub fn write<'link>(
     let (data, compress, note_offsets) = (output.script_data, output.compress, output.note_offsets);
     let cached = output.compression_reuse && compress.is_none() && output.cache.read().loaded().is_some();
     let (mut file, mut output) = create_output(&output, layout.tables.total, !bin.script_plans.is_empty(), cached)?;
+    // With no build ID to hash and no byte swap, large native RELA
+    // tables can go straight to their final offsets after compression.
+    let defer = compress.is_some() && bin.metadata.build_id.is_none() && !arch.big_endian();
+    // Before compression, the bytes and file offsets of a large debug
+    // section bear little relation to those already on disk. Compare the
+    // finished parts with the existing file once, at their final offsets.
+    #[cfg(not(target_os = "linux"))]
+    let existing = None;
+    #[cfg(target_os = "linux")]
+    let existing = if output.sparse
+        && defer
+        && let Some(scheme) = compress
+        && bin.outsecs.secs.iter().any(|s| {
+            s.size >= 64 << 20
+                && s.sh_type == SHT_PROGBITS
+                && s.flags & (bald_elf_types::SHF_COMPRESSED | bald_elf_types::SHF_ALLOC) == 0
+                && scheme(&s.name).is_some()
+        })
+        && nix::sys::statfs::fstatfs(&file).is_ok_and(|fs| fs.filesystem_type() == nix::sys::statfs::EXT4_SUPER_MAGIC)
+    {
+        let deferred = plan
+            .out_relas
+            .iter()
+            .enumerate()
+            .filter(|(i, records)| {
+                records.len() >= DEFER_REL_COUNT
+                    && matches!(layout.encoding(*i, &bin.outsecs.secs[*i]), Encoding::Fixed(RelocFormat::Rela64))
+            })
+            .map(|(_, records)| std::mem::size_of_val(records.as_slice()))
+            .sum();
+        output.stage_compression(deferred)
+    } else {
+        None
+    };
     clear_alignment_gaps(&mut output, bin, &plan, &layout)?;
     bald_output_rel_copy::copy(
         par,
@@ -775,9 +813,6 @@ pub fn write<'link>(
         });
     }
     bald_output_rel_metadata::write(bin, &layout.payload.sections, note_offsets, arch, options.lld, &mut output)?;
-    // With no build ID to hash and no byte swap, large native RELA
-    // tables can go straight to their final offsets after compression.
-    let defer = compress.is_some() && bin.metadata.build_id.is_none() && !arch.big_endian();
     let pending = write_payload_tables(par, &plan, &layout, &bin.outsecs.secs, &mut output, defer)?;
     let osabi = if !options.lld
         && osabi == 0
@@ -804,20 +839,20 @@ pub fn write<'link>(
     }
     if let Some(image) = compress
         .map(|scheme| {
-            bald_output_rel_compress::compact_with_tables(
+            bald_output_rel_compress::compact_mapped(
                 par,
-                &mut output,
+                output,
                 scheme,
                 compression_cache,
                 options.lld,
                 &pending,
+                existing,
             )
         })
         .transpose()?
         .flatten()
     {
         use bald_output_rel_compress::Compressed;
-        drop(output);
         match image {
             Compressed::InPlace(size) => file.set_len(size as u64)?,
             Compressed::Owned(bytes) => {

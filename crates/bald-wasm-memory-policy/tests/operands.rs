@@ -1,22 +1,21 @@
-#![cfg(kani)]
-
 use bald_wasm_memory_policy::args::{Error, Operand, Requests};
 use bald_wasm_memory_policy::{Maximum, PageSize};
 
-#[kani::proof]
-#[kani::unwind(8)]
+#[test]
 fn replacing_memory_operands() {
+    for kind in [Operand::InitialHeap, Operand::InitialMemory, Operand::MaxMemory, Operand::PageSize] {
+        for malformed_last in [false, true] {
+            for fixed in [false, true] {
+                for zero in [false, true] {
+                    check_repair(kind, malformed_last, fixed, zero);
+                }
+            }
+        }
+    }
+}
+
+fn check_repair(kind: Operand, malformed_last: bool, fixed: bool, zero: bool) {
     let mut requests = Requests::default();
-    // A valid repair must apply only to its own operand, in either order.
-    let kind = match kani::any::<(bool, bool)>() {
-        (false, false) => Operand::InitialHeap,
-        (false, true) => Operand::InitialMemory,
-        (true, false) => Operand::MaxMemory,
-        (true, true) => Operand::PageSize,
-    };
-    let malformed_last = kani::any();
-    let fixed = kani::any();
-    let zero = kani::any();
     let repaired = if zero { "0" } else { "1" };
     if fixed {
         requests.fix_maximum();
@@ -51,17 +50,21 @@ fn replacing_memory_operands() {
                 assert!(!fixed && kind == Operand::MaxMemory && !zero && n.get() == 1);
             }
         }
-        kani::cover!(zero && fixed && kind == Operand::MaxMemory, "zero maximum repairs the conflict");
     }
 }
 
 // LLVM lld/Common/Args.cpp getInteger reads a signed decimal int64. The Wasm
 // driver assigns it to unsigned byte counts and validates layout afterwards.
-#[kani::proof]
-#[kani::unwind(5)]
+#[test]
 fn signed_memory_decimal() {
-    let digit: u8 = kani::any_where(|n| *n <= 9);
-    let prefix: u8 = kani::any_where(|n| *n < 3);
+    for digit in 0..=9 {
+        for prefix in 0..3 {
+            check_digit(digit, prefix);
+        }
+    }
+}
+
+fn check_digit(digit: u8, prefix: u8) {
     let bytes = [if prefix == 1 { b'-' } else { b'+' }, b'0' + digit];
     let word = std::str::from_utf8(if prefix == 0 { &bytes[1..] } else { &bytes }).unwrap();
     let mut requests = Requests::default();
@@ -72,21 +75,22 @@ fn signed_memory_decimal() {
     } else {
         let value = if prefix == 1 { -i64::from(digit) } else { i64::from(digit) };
         assert_eq!(result.map(|c| c.heap), Ok(value as u64));
-        kani::cover!(prefix == 1 && digit == 0, "signed zero is an explicit zero heap");
     }
 }
 
-#[kani::proof]
-#[kani::unwind(22)]
+#[test]
 fn signed_memory_decimal_limits() {
-    // Keep the actual parser and both sides of each range boundary. Using
-    // literals here also keeps heap allocation out of the proof.
     fn check(word: &str, expected: Option<i64>) {
         let mut requests = Requests::default();
         requests.set(Operand::InitialHeap, word);
         let result = requests.resolve();
         assert_eq!(result.ok().map(|config| config.heap), expected.map(|n| n as u64));
     }
+    for text in ["", "+", "-", " 1", "1 ", "−1", "+4", "４", "1_0", "0x10", "1\0"] {
+        check(text, None);
+    }
+    check("-000", Some(0));
+    check("000000000000000000000001", Some(1));
     check("-9223372036854775809", None);
     check("-9223372036854775808", Some(i64::MIN));
     check("9223372036854775807", Some(i64::MAX));
@@ -95,13 +99,15 @@ fn signed_memory_decimal_limits() {
 
 // Independently select malformed operands, an invalid numeric page size and a
 // fixed maximum. Check every reported error, its operand and its position.
-#[kani::proof]
-#[kani::unwind(8)]
+#[test]
 fn memory_configuration_reports_all_operand_errors() {
-    let bad: [bool; 4] = kani::any();
-    let fixed = kani::any();
-    let invalid_page = kani::any();
-    let nonzero_max = kani::any();
+    for mask in 0_u8..128 {
+        let bits = |i: usize| mask & (1 << i) != 0;
+        check_errors(std::array::from_fn(bits), bits(4), bits(5), bits(6));
+    }
+}
+
+fn check_errors(bad: [bool; 4], fixed: bool, invalid_page: bool, nonzero_max: bool) {
     let fields = [Operand::InitialHeap, Operand::InitialMemory, Operand::MaxMemory, Operand::PageSize];
     let values = ["1", "1", if nonzero_max { "1" } else { "0" }, if invalid_page { "2" } else { "1" }];
     let mut requests = Requests::default();
@@ -128,6 +134,6 @@ fn memory_configuration_reports_all_operand_errors() {
             assert_eq!(actual.next(), Some(Error::ConflictingMaximum));
         }
         assert!(actual.next().is_none());
-        kani::cover!(bad[0] && bad[1] && bad[3] && maximum_conflict, "five numeric errors together");
+        assert!(actual.next().is_none());
     }
 }

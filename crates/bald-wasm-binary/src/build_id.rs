@@ -47,13 +47,18 @@ impl fmt::Display for StyleError<'_> {
 
 impl std::error::Error for StyleError<'_> {}
 
+fn hex_pair(pair: &[u8]) -> Option<u8> {
+    let digit = |ch: u8| char::from(ch).to_digit(16).map(|d| d as u8);
+    let first = digit(pair[0])?;
+    Some(if pair.len() == 2 { (first << 4) | digit(pair[1])? } else { first })
+}
+
 fn parse_hex(digits: &[u8]) -> Result<Vec<u8>, StyleError<'_>> {
     let mut bytes = Vec::with_capacity(digits.len().div_ceil(2));
     for pair in digits.chunks(2) {
         // lld pairs digits from the left. An odd last digit is its own byte.
-        let digit = |ch: u8| char::from(ch).to_digit(16).map(|d| d as u8).ok_or(StyleError::InvalidHex(pair));
-        let first = digit(pair[0])?;
-        bytes.push(if pair.len() == 2 { (first << 4) | digit(pair[1])? } else { first });
+        let Some(byte) = hex_pair(pair) else { return Err(StyleError::InvalidHex(pair)) };
+        bytes.push(byte);
     }
     Ok(bytes)
 }
@@ -139,7 +144,7 @@ fn uuid<const VERSION: u8>(mut bytes: Vec<u8>) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
-    use super::BuildId;
+    use super::{BuildId, Request, StyleError};
 
     #[test]
     fn hex_digits_pair_from_the_left_like_lld() {
@@ -154,7 +159,37 @@ mod tests {
             assert_eq!(BuildId::parse(text).unwrap_err().to_string(), format!("not a hexadecimal value: {pair}"));
         }
     }
-}
 
-#[cfg(kani)]
-mod proofs;
+    #[test]
+    fn first_bad_pair_borrows_the_exact_input_and_keeps_the_previous_target() {
+        for (word, at, length) in [("0x20XXxx", 4, 2), ("0x01X", 4, 1), ("0xaéé", 2, 2), ("0xABé", 4, 2)] {
+            let mut request = Request::default();
+            request.select(Some("none"));
+            request.select(Some(word));
+            let mut target = Some(BuildId::Hex(vec![3, 4]));
+            let StyleError::InvalidHex(pair) = request.apply_to(&mut target).unwrap_err() else {
+                panic!("expected invalid hex");
+            };
+            assert!(std::ptr::eq(pair, &word.as_bytes()[at..at + length]));
+            assert!(matches!(target, Some(BuildId::Hex(bytes)) if bytes == [3, 4]));
+        }
+    }
+
+    #[test]
+    fn absent_bare_and_explicit_switches_are_distinct() {
+        let mut request = Request::default();
+        let mut target = Some(BuildId::Uuid);
+        request.apply_to(&mut target).unwrap();
+        assert!(matches!(target, Some(BuildId::Uuid)));
+        request.select(Some("invalid"));
+        request.select(None);
+        request.apply_to(&mut target).unwrap();
+        assert!(matches!(target, Some(BuildId::Fast)));
+        request.select(Some("none"));
+        request.apply_to(&mut target).unwrap();
+        assert!(target.is_none());
+        request.select(Some("0x"));
+        request.apply_to(&mut target).unwrap();
+        assert!(matches!(target, Some(BuildId::Hex(bytes)) if bytes.is_empty()));
+    }
+}

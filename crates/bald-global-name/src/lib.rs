@@ -3,23 +3,23 @@
 use std::marker::PhantomData;
 use std::ptr::NonNull;
 
-/// A global symbol's name, with the length stored separately.
-pub type NamePtr<'link> = BytePtr<'link>;
+/// Reuse the symbol name representation for arbitrary borrowed byte strings.
+pub type BytePtr<'link> = NamePtr<'link>;
 
-/// The start of a byte slice borrowed for `'link`.
+/// The start of a global symbol's name, with its length stored separately.
 #[derive(Clone, Copy)]
-pub struct BytePtr<'link> {
+pub struct NamePtr<'link> {
     start: NonNull<u8>,
     life: PhantomData<&'link [u8]>,
 }
 
-// SAFETY: a BytePtr only ever reads the immutable bytes of a `&'link [u8]`,
+// SAFETY: a NamePtr only ever reads the immutable bytes of a `&'link [u8]`,
 // which are themselves Send and Sync.
-unsafe impl Send for BytePtr<'_> {}
+unsafe impl Send for NamePtr<'_> {}
 // SAFETY: as above.
-unsafe impl Sync for BytePtr<'_> {}
+unsafe impl Sync for NamePtr<'_> {}
 
-impl<'link> BytePtr<'link> {
+impl<'link> NamePtr<'link> {
     /// Split a byte slice into a pointer and a 32-bit length.
     #[inline]
     pub fn try_new(bytes: &'link [u8]) -> Option<(Self, u32)> {

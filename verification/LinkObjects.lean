@@ -88,6 +88,14 @@ def rowOffsets (file : FileInfo) (sec : Section) :=
   (tablesFor file sec).flatMap fun t =>
     (List.range (t.size / 24)).map fun j => t.start + j * 24
 
+/-- A symbol-free R_X86_64_NONE names no dependency and occupies no
+bytes. The zero-width offset may be at the end of its section. -/
+def skipRow (b : ByteArray) (sec : Section) (p : Nat) : Bool :=
+  number b (p+8) 4 == 0 && number b (p+12) 4 == 0 && number b p 8 ≤ sec.size
+
+def activeRows (b : ByteArray) (sec : Section) (ps : List Nat) :=
+  ps.filter fun p => !skipRow b sec p
+
 abbrev RelocRow := Sum Site SizeSite
 
 def SizeSite.site (s : SizeSite) : Site :=
@@ -162,7 +170,11 @@ def sitesOf (mode : ReadMode) (idx : Nat) (b : ByteArray) (file : FileInfo) (sec
     return ([],[])
   need (tables.all fun t => t.kind == 4 && t.stride == 24 &&
     t.size % 24 == 0 && t.link == file.table) "expected RELA"
-  let rows ← (rowOffsets file sec).mapM (readRow mode idx b file sec id)
+  let ps := rowOffsets file sec
+  let positions := match mode with
+    | .reference => activeRows b sec ps
+    | .certificate => ps
+  let rows ← positions.mapM (readRow mode idx b file sec id)
   let rs := rows.filterMap Sum.getLeft?
   let sizes := rows.filterMap Sum.getRight?
   return (completeSites b sec id rs sizes, sizes)

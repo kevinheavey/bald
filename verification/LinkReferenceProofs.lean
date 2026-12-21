@@ -1,3 +1,4 @@
+import LinkReferenceWholeProofs
 import LinkReferenceReplay
 import LinkReferenceFold
 import LinkReferenceUpgrade
@@ -58,9 +59,11 @@ run_cmd do
       ``LinkObjects.string_iff, ``LinkObjects.StringBytes.small, ``LinkObjects.external_key, ``LinkObjects.local_key,
       ``LinkObjects.key_unique, ``LinkObjects.local_unique, ``LinkObjects.separate_names,
       ``positioned, ``mapped, ``loaded, ``zero_loaded, ``link_loaded, ``size_bytes, ``same_size_bytes,
-      ``prepared, ``LinkObjects.classify_exact, ``LinkObjects.exact_rows, ``LinkObjects.Rows.record, ``link_payload, ``audit_payload,
+      ``prepared, ``LinkObjects.classify_exact, ``LinkObjects.exact_rows, ``LinkObjects.Rows.record,
+      ``LinkObjects.Rows.ordered, ``LinkObjects.Records.count, ``link_payload, ``audit_payload,
       ``LinkPlan.kept_sibling, ``LinkPlan.path_iff,
       ``Operand.writer, ``selected_member, ``relocation,
+      ``Whole.physical, ``Whole.expand_iff, ``Whole.interval, ``Whole.prepared_slot,
       ``linked, ``executable_entry, ``verifyAt_iff, ``auditImage_iff, ``audited_link,
       ``audit_agrees, ``revision_agrees, ``LinkReference.compare, ``LinkPlan.Correct.targets, ``LinkObjects.archive_exact] do
     for ax in ← Lean.collectAxioms name do

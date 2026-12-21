@@ -12,22 +12,57 @@ set_option maxRecDepth 8192
 set_option maxHeartbeats 2000000
 open bald_resolve_binding.bald_input_types bald_resolve_binding.bald_resolve_types
 
-inductive Writer where | fresh | repair
+inductive Writer where
+  | fresh (site : Action → Dispatch.Environment)
+  | repair
 
 def Writer.write (w : Writer) (x : Action) (buf : Buffer) (base : Std.U64)
     (exec : Bool) (t : Destination) : Result (Option Buffer) := do
   match w with
-  | .fresh =>
+  | .fresh site =>
     let offset ← core.convert.num.ptr_try_from_impls.TryFromUsizeU64.try_from x.row.offset
     match offset with
     | .Err _ => ok none
-    | .Ok i => Fresh.project x.kind buf i base x.row.offset t x.row.addend
+    | .Ok i => Dispatch.invoke (site x) x.row.sym x.row.kind buf i base x.row.offset t x.row.addend
   | .repair =>
     let reply ← bald_elf_replace_reloc.apply buf base exec
       (x.row.kind,x.row.offset,x.row.addend) t staticMode
     match reply with
     | (.Ok none,dst) => ok (some dst)
     | _ => ok none
+
+/-- The repair writer handles a NONE entry before inspecting the target. -/
+theorem repair_none (src : Buffer) (base : Std.U64) (exec : Bool) (r : Raw)
+    (target : Destination) (tag : r.kind.val = 0) (inRange : r.offset.val ≤ src.val.length) :
+    bald_elf_replace_reloc.apply src base exec (r.kind,r.offset,r.addend)
+      target staticMode = ok (.Ok none,src) := by
+  obtain ⟨i,cast,_⟩ := castPos r.offset (inRange.trans src.property)
+  have code : r.kind = 0#u32 := UScalar.eq_of_val_eq tag
+  unfold bald_elf_replace_reloc.apply
+  dsimp only [Aeneas.Std.uncurry]
+  simp only [cast,core.result.Result.map_err,core.result.Result.Insts.CoreOpsTry.branch,
+    lift,bind_ok,code]
+  rfl
+
+/-- A fresh link checks the offset and skips the special symbol-free
+row before dispatch. A repair passes the row to the Rust writer. -/
+def Writer.noop (w : Writer) (base : Std.U64) (exec : Bool) (src : Buffer) (r : Raw) :
+    Result (Option Buffer) := do
+  if r.offset.val ≤ src.val.length then
+    match w with
+    | .fresh _ => ok (some src)
+    | .repair =>
+      let reply ← bald_elf_replace_reloc.apply src base exec (r.kind,r.offset,r.addend)
+        nullTarget staticMode
+      match reply with
+      | (.Ok none,dst) => ok (some dst)
+      | _ => ok none
+  else ok none
+
+theorem noop_ok (w : Writer) (base : Std.U64) (exec : Bool) (src : Buffer) (r : Raw)
+    (tag : r.kind.val = 0) (inRange : r.offset.val ≤ src.val.length) :
+    w.noop base exec src r = ok (some src) := by
+  cases w <;> simp [Writer.noop,inRange,repair_none src base exec r nullTarget tag inRange]
 
 def step (selector : SelectorFn) (w : Writer) (j : Job) (l : Layout) (g : Global) (id : Nat) (exec : Bool)
     (buf : Buffer) (x : Action) : Result (Option Buffer) := do
@@ -79,7 +114,9 @@ theorem step_ok (ready : prepare r = .ok j) (file : Implements j l out)
   rw [step,found,bind_ok]
   change w.write x buf u.base exec t = ok (some dst)
   cases w with
-  | fresh => rw [Writer.write,cast,bind_ok]; exact fresh
+  | fresh site =>
+    rw [Writer.write,cast,bind_ok,tag]
+    exact fresh (site x) x.row.sym
   | repair =>
     change bald_elf_replace_reloc.apply buf _ exec (code x.kind,x.row.offset,x.row.addend)
       t staticMode = _ at repair

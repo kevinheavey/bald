@@ -1,4 +1,5 @@
 import LinkReferenceStripped
+import LinkReferenceWhole
 
 /-! Small Linux front end. Only the IO boundary handles filenames.
 The checks read the same input snapshots as the producer. -/
@@ -7,6 +8,7 @@ open LinkReference LinkObjects
 private def usage :=
   "usage: link-reference (-o|--check|--audit|--audit-stripped) FILE [-e NAME] [-u NAME] " ++
   "[--gc-sections] [--defsym=NAME=VALUE] " ++
+  "[--whole-archive|--no-whole-archive] " ++
   "[--fortran-common|--no-fortran-common|--archive-mode=gnu] OBJ... [ARCHIVE... | --start-group ARCHIVE... --end-group]"
 
 private def symbol (raw : String) : ResultOf SymbolName := do
@@ -35,7 +37,8 @@ private def definition (raw : String) : ResultOf Assignment := do
 private structure Arguments where
   options : LinkOptions := {}
   gc : Bool := false
-  files : List String := []
+  whole : Bool := false
+  files : List (String × Bool) := []
   group : List String := []
 
 private def option (a : Arguments) (flag arg : String) : ResultOf Arguments := do
@@ -50,8 +53,11 @@ private def option (a : Arguments) (flag arg : String) : ResultOf Arguments := d
 
 private def parse (a : Arguments) : List String → ResultOf Arguments
   | [] => return a
-  | "--" :: files => return { a with files := files.reverse ++ a.files }
+  | "--" :: files => return { a with files := (files.reverse.map (·,a.whole)) ++ a.files }
+  | "--whole-archive" :: rest => parse { a with whole := true } rest
+  | "--no-whole-archive" :: rest => parse { a with whole := false } rest
   | "--start-group" :: rest => do
+    if a.whole then throw usage
     let "--end-group" :: names := rest.reverse | throw usage
     if names.isEmpty || names.any (fun n => n.startsWith "-") then throw usage
     return { a with group := names.reverse }
@@ -68,25 +74,30 @@ private def parse (a : Arguments) : List String → ResultOf Arguments
       let some flag := ["--entry","--undefined","--defsym"].find? (fun f => arg.startsWith (f ++ "="))
         | throw usage
       parse (← option a flag (arg.drop (flag.length + 1)).toString) rest
-    else parse { a with files := arg :: a.files } rest
+    else parse { a with files := (arg,a.whole) :: a.files } rest
 
 private def readRequest (args : List String) : IO Request := do
   let a ← IO.ofExcept (parse {} args)
   let opt := { a.options with
     forced := a.options.forced.reverse
     definitions := a.options.definitions.reverse }
-  let files ← a.files.reverse.mapM fun (name : String) => IO.FS.readBinFile name
-  let isArchive := fun (b : ByteArray) => (b.extract 0 8).data == "!<arch>\n".toUTF8.data
+  if a.files.isEmpty && a.group.isEmpty then throw (IO.userError usage)
+  let files ← a.files.reverse.mapM fun (name,whole) => do
+    let b ← IO.FS.readBinFile name
+    return (b,whole)
+  let lazyArchive := fun (b,whole) => isArchive b && !whole
+  let early := files.takeWhile fun x => !lazyArchive x
+  let trailing := files.drop early.length
+  let required := early.map fun (b,_) =>
+    if isArchive b then Whole.Input.archive b else Whole.Input.object b
+  let objects ← IO.ofExcept (Whole.expand 0 required)
   if !a.group.isEmpty then
     let archives ← a.group.mapM fun (name : String) => IO.FS.readBinFile name
-    if files.any isArchive || !archives.all isArchive then
+    if !trailing.isEmpty || !archives.all isArchive then
       throw (IO.userError "expected regular objects followed by a group of archives")
-    return ⟨files,archives,a.gc,opt⟩
-  if files.isEmpty then throw (IO.userError usage)
-  let objects := files.takeWhile fun b => !isArchive b
-  let archives := files.drop objects.length
-  if !archives.all isArchive then throw (IO.userError "expected archives after all regular objects")
-  return ⟨objects,archives,a.gc,opt⟩
+    return ⟨objects,archives,a.gc,opt⟩
+  if !trailing.all lazyArchive then throw (IO.userError "expected archives after all regular objects")
+  return ⟨objects,trailing.map Prod.fst,a.gc,opt⟩
 
 def main (args : List String) : IO Unit := do
   let mode :: name :: tail := args | throw (IO.userError usage)

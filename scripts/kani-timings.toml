@@ -10,7 +10,6 @@
 # Use 20 seconds by default. Update individual proof estimates where
 # both runs differed in the same direction by at least 40 seconds and
 # 15%, rounding the mean up to the next five seconds.
-bald-wasm-binary = 85
 
 # X106–X125. Rounded local Kani 0.68 estimates under concurrent load.
 # Include earlier harnesses when updating multi-proof suites.

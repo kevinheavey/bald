@@ -23,8 +23,8 @@ python3 verification/link_reference.py "$ref" --bald target/debug/bald-elf
 ```
 
 For a direct link, supply a new output filename. Options may appear
-among the input files. Use `--` to end option processing. Place GNU
-archives after all regular objects. The reference treats the trailing
+among the input files. Use `--` to end option processing. Place lazy
+GNU archives after all required objects. The reference treats the trailing
 archives as one group. You can use `--start-group` and `--end-group`
 around them explicitly. Repeated scans allow circular dependencies.
 For GNU ld, use the delimiters when comparing a link that needs a
@@ -37,6 +37,11 @@ different result.
 * Each `--defsym=NAME=VALUE` defines an absolute symbol. Values are unsigned
   ELF64 integers in decimal (no leading zeros) or hexadecimal with a `0x`
   prefix. Duplicate strong definitions fail.
+* `--whole-archive` loads every member of subsequent GNU archives at
+  that point in the object list. `--no-whole-archive` restores lazy
+  extraction. Put any required archives before the lazy group and
+  turn off whole-archive mode before `--start-group`. Regular objects
+  are unaffected by these switches. Section GC still applies.
 * `--fortran-common` lets later archive members override COMMON with
   strong definitions. `--archive-mode=gnu` considers earlier archive
   members too, and excludes function providers for these upgrades.
@@ -48,6 +53,7 @@ different result.
 ```sh
 "$ref" -o fresh start.o functions.o
 "$ref" -o cycle start.o --start-group left.a right.a --end-group
+"$ref" -o full start.o --whole-archive plugin.a --no-whole-archive helpers.a
 "$ref" -o custom -e boot -u hook --gc-sections --defsym=limit=0x80 start.o libhelpers.a
 "$ref" --check fresh start.o functions.o
 ld.bfd -static -o other start.o functions.o
@@ -151,8 +157,12 @@ support personality routines and language-specific exception data.
   allocated section enters the plan before archive, COMDAT and GC
   selection. [Rows](../verification/LinkReferenceRows.lean) relates
   symbolic fields in order to 24-byte RELA records in that input file.
-  It recovers offsets, symbol slots, types and signed addends. The
-  loader reads the encoded byte inside a relocation, the input byte
+  It recovers offsets, symbol slots, types and signed addends.
+  `Rows.ordered` follows the physical order even through repeated
+  R_X86_64_NONE entries. `Records.count` accounts for each row as a
+  field or a symbol-free marker. A marker occupies no bytes and can
+  coincide with a field or point just past the last byte.
+  The loader reads the encoded byte inside a relocation, the input byte
   in each gap, and zero in BSS. A mixed, unaligned data fixture
   changes every byte separately and checks overlapping and out-of-bounds
   relocation requests.
@@ -374,11 +384,17 @@ member. They return the same complete buffer. Its length is the input
 section size and every byte equals the byte read at the corresponding
 virtual address in the constructed or audited image. NOBITS and
 synthesized COMMON storage instead have the zero-fill guarantee.
+The same module proves `stripped_agrees` when the audit recovers all
+placements from the entry and relocation graph alone.
 
 1. [Decode](../verification/aeneas/LinkBatchRead.lean) reads the physical
    offsets in table order, using the generated RELA, symbol and string
    readers. It uses the file and symbol indices for local references,
    the entire name for external references, and zero for slot zero.
+   For a symbol-free NONE row the Rust RELA reader still runs.
+   [The fresh path](../verification/aeneas/LinkBatchStep.lean) models
+   skipping the row after the offset check. The translated repair
+   writer returns its entire input unchanged for every target.
 2. [Lookup](../verification/aeneas/LinkBatchLookup.lean) indexes the
    surviving declarations using the two 32-bit halves of an input
    symbol ID. Each successful translated selection returns the ID
@@ -393,10 +409,11 @@ synthesized COMMON storage instead have the zero-fill guarantee.
 This composition uses the reference's extraction, normalized COMMON
 allocations and layout. Lean supplies the iteration and the temporary
 symbol IDs. The catalog can contain at most 2^64 entries and each file
-length plus eight must fit in the host's `usize`. The fresh path uses
-the control projection described below. The repair path runs the
-translated store on the selected target, even in cases where the
-production replacement resolver would decline the operation.
+length plus eight must fit in the host's `usize`. The [fresh run](../verification/aeneas/LinkBatchStep.lean)
+passes each decoded RELA row to the translated x86-64 dispatcher. The
+repair run passes the selected target to the translated replacement
+writer, including cases where the production replacement resolver
+would decline the operation.
 
 ### Reading and resolving a replacement target
 
@@ -404,7 +421,7 @@ production replacement resolver would decline the operation.
 take another route to the same loaded bytes. The generated
 [Bindings::target](../crates/bald-elf-replace-resolve/src/lib.rs) computes
 the actual target passed into the translated replacement writer and
-the fresh projection. [write_both](../verification/aeneas/LinkTargetWrite.lean)
+the fresh dispatcher. [write_both](../verification/aeneas/LinkTargetWrite.lean)
 proves agreement on the entire returned section, including the unchanged
 bytes on either side of the field.
 
@@ -424,7 +441,7 @@ bytes on either side of the field.
 * [zero_fallback and zero_fresh](../verification/aeneas/LinkTargetZero.lean)
   handle relocations using slot zero. The generated replacement resolver
   reports a dropped section when the address array has no base for
-  section zero. No replacement store occurs. The full-link projection
+  section zero. No replacement store occurs. The fresh dispatcher
   with address and size zero writes the bytes observed through the loader.
 * [local_bytes](../verification/aeneas/LinkTargetLocal.lean) starts from
   the local relocation's symbol slot. It needs the corresponding
@@ -508,33 +525,40 @@ proves that the two paths return **the same entire slice** when started
 with the same section bytes. The `link_agrees` and `audit_agrees`
 theorems in that module also identify the bytes at the loaded address.
 
-* The [control proof](../verification/aeneas/LinkFreshControl.lean)
-  follows the typed operands and normal edges extracted from
-  [apply](../crates/bald-output-apply-x86-64/src/lib.rs) and
-  [basic::apply](../crates/bald-output-apply-x86-64/src/basic.rs).
-  It checks the relocation code, the arguments to each operation,
-  the store and the successful return flag. Lean's kernel evaluates
-  the paths for all eight codes with zero and nonzero symbol values.
-  For SIZE, this includes the file, section and symbol arguments to
-  `size_in_place` and both generated addition closures. The lookup is
-  assumed to return the winning definition's size or zero for a missing
-  weak declaration.
-* [LinkFreshStore](../verification/aeneas/LinkFreshStore.lean) proves
-  the functional translations of the width table, bounds check, signed
-  range checks, PC-relative calculation and 32- and 64-bit writes.
-  [LinkFreshInstall](../verification/aeneas/LinkFreshInstall.lean)
-  composes them with the casts and unsigned comparison in the graph.
-  [Negative controls](../verification/aeneas/LinkFreshMutations.lean)
-  change 18 operands and reverse five branches in memory.
+The Aeneas job translates [apply](../crates/bald-output-apply-x86-64/src/lib.rs)
+and [basic::apply](../crates/bald-output-apply-x86-64/src/basic.rs)
+as Lean functions. The proof uses the returned success flag, error
+and complete mutated buffer.
 
-Nested borrows in the full dispatcher prevent a direct functional
-translation. The projection interprets its successful static paths.
-It assumes ordinary words, shared and LLD modes off, successful file
-table lookups, no dynamic layout, no alternative PLT address and no
-branch redirection. The section length plus eight must fit in `usize`,
-as it does for a Rust byte slice. A failed bounds or range check yields
-no projected store. The result makes no claim about diagnostic
-formatting, inspection mode or the side effects of external lookups.
+* [Dispatch.writer](../verification/aeneas/LinkDispatchWrite.lean)
+  covers all eight relocation codes. An out-of-bounds field returns
+  a bounds error, even when its value is out of range. A value that
+  fails its range check returns a range error. In both cases the entire
+  input slice is preserved.
+* [Dispatch.Static](../verification/aeneas/LinkDispatchRefines.lean)
+  spells out the assumptions on the input. This is an ordinary link
+  with PIE, shared and LLD modes off, no dynamic layout, no unapplied
+  places and no branch redirection. The file's entry in the globals
+  table exists. The [routing proof](../verification/aeneas/LinkDispatchAux.lean)
+  shows that PLT32 leaves the target alone even at address zero.
+* [LinkFreshStore](../verification/aeneas/LinkFreshStore.lean) and
+  [LinkFreshInstall](../verification/aeneas/LinkFreshInstall.lean)
+  establish the width, bounds and range checks, PC-relative arithmetic
+  and 32- and 64-bit writes. [LinkFreshOperation](../verification/aeneas/LinkFreshOperation.lean)
+  groups those results by relocation code.
+* For SIZE, the [lookup](../verification/aeneas/ApplyX86/FunsExternal.lean)
+  is an external function. The proof checks the file, section and symbol
+  arguments and assumes it returns the selected size. The
+  [adapter](../verification/aeneas/LinkDispatchInput.lean) uses the
+  size from resolution, including zero for a missing weak declaration.
+  It also constructs a one-file input to show that the file lookup
+  premise is satisfiable.
+
+Diagnostic constructors distinguish bounds and range failures. Formatting,
+inspection mode and side effects of the size lookup are outside the proof.
+Handlers for unsupported routes fail in the model if reached. The
+[dependency check](../verification/aeneas/LinkDispatchProofs.lean)
+covers both generated functions and the proofs of agreement.
 
 ## Scope
 
@@ -545,7 +569,10 @@ default-visible global and weak references, absolute definitions,
 nonempty global `STT_OBJECT` COMMON declarations,
 COMDAT, GNU section retention, optional section GC, the frame records
 described above and x86-64 RELA types 64, PC32, PLT32,
-PC64, 32, 32S, SIZE32 and SIZE64. It requires a defined entry, resolved strong
+PC64, 32, 32S, SIZE32 and SIZE64. It accepts NONE in ordinary
+initialized sections for symbol table slot zero. A NONE with a
+named target may require symbol resolution and is outside this profile.
+The linker requires a defined entry, resolved strong
 references, power-of-two alignments up to 2^46, an end address below
 2^47 and an ELF program table fitting in 65536 bytes. A zero section
 alignment is equivalent to one. COMMON requires a positive alignment.
@@ -553,12 +580,15 @@ Mergeable read-only constants keep their input layout.
 The reference accepts whole fixed-width units without relocations.
 String sequences must end in a zero code unit of width 1, 2, 4 or 8.
 The external audit requires these contributions to survive intact.
-Each archive uses the checked
-[GNU index reader](../verification/LinkAr.lean). By default a COMMON
-declaration supplies a name and does not request an archive upgrade.
-Each index must agree with its own members, even in an unused archive.
-Regular objects inside a group, multiple explicit groups and objects
-after archives are outside this profile.
+Every nonempty lazy archive needs a [GNU index](../verification/LinkAr.lean).
+A whole archive may omit the index. Each present index must agree with
+its own members, even in an unused archive. The [whole-archive proofs](../verification/LinkReferenceWholeProofs.lean)
+locate each mandatory member between its neighbors, follow physical
+headers through the end of the file, and identify the precise regular
+object slot and declarations assigned to that input. By default
+a COMMON declaration supplies a name and does not request an archive
+upgrade. Regular objects inside a group, multiple explicit groups and
+required inputs after lazy archives are outside this profile.
 
 The proofs use the little-endian integer reader, ABI relocation
 codes and decoding of GNU archive filenames. They check

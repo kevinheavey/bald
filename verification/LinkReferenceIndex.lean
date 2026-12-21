@@ -80,14 +80,9 @@ theorem raw_map {b es names pos} (ok : directory b = .ok (es,names,pos)) :
     exact .inl ⟨beq_iff_eq.mp h,rfl,rfl,rfl⟩
   obtain ⟨⟨index,next⟩,read,more⟩ := bind_read more
   right
-  dsimp only at more
-  split at more
-  · obtain ⟨⟨_,_,_⟩,_,more⟩ := bind_read more
-    obtain ⟨_,_,more⟩ := bind_read more
-    cases more
-    exact at_start read
-  · cases more
-    exact at_start read
+  obtain ⟨⟨_,_⟩,_,last⟩ := bind_read more
+  cases last
+  exact at_start read
 
 /-- The actual map entries, including their multiplicity, agree with
 the symbols of the decoded members in physical order. -/

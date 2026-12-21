@@ -123,6 +123,29 @@ specified wrong result and break a particular theorem.
   an unused `MaybeUninit` type declaration. The script checks that it has
   no uses and audits theorem dependencies in both overflow modes.
 
+### WebAssembly build-ID switches and headers
+
+Run `scripts/check-wasm-identifier-aeneas.sh /path/to/aeneas`. The
+[switch history](../verification/aeneas/IdentHistory.lean) distinguishes
+absence, a bare switch and an explicit style. The last occurrence wins.
+An unknown style or [malformed literal](../verification/aeneas/IdentLiteral.lean)
+leaves the previous selection intact. Hexadecimal bytes pair from the left.
+A final unpaired digit is its own byte. The
+[digit theorem](../verification/aeneas/IdentGrammar.lean) recovers the
+value at every input position. The first invalid pair can even cut
+through a multibyte character. Native tests check its address as well.
+
+The [section writer](../verification/aeneas/IdentSection.lean) appends
+the identifier after a header of at most 20 bytes. It covers every payload
+length and output prefix with space for the successful write. Both
+[unsigned lengths](../verification/aeneas/IdentBytes.lean) use minimal
+base-128 encoding. If the payload exceeds the u32 limit the prefix is
+unchanged. The [extraction](../scripts/extract-aeneas-wasm-identifier.py)
+covers style selection, literal parsing and section framing. The writer
+accepts arbitrary identifier bytes. Computing those bytes is outside the
+proof. Each of the [12 edits](../scripts/wasm-identifier-aeneas-mutations.tsv)
+must exhibit its predicted wrong result and break the designated proof.
+
 ### WebAssembly memory limits and diagnostics
 
 Run `scripts/check-wasm-limits-aeneas.sh /path/to/aeneas`. The
@@ -151,11 +174,25 @@ after any prefix with enough capacity. The [longest descriptor](../verification/
 attains the 22-byte bound with two maximum u64 page counts. Both encodings
 have nine continuation bytes and one final byte.
 
-The [extraction](../scripts/extract-aeneas-wasm-limits.py) excludes
-argument parsing and text formatting. It keeps the actual typed errors
-and their byte counts. [Ten Rust edits](../scripts/wasm-limits-aeneas-mutations.tsv)
-must produce their stated wrong outputs and break the corresponding
-proofs with overflow checks both enabled and disabled.
+The [operand history](../verification/aeneas/OperandHistory.lean) covers
+arbitrary edits to all four numeric fields and the sticky fixed-maximum
+switch. Only the last spelling of each number is parsed. The
+[decimal grammar](../verification/aeneas/OperandDecimal.lean) excludes a
+leading plus, checks the signed 64-bit range and converts to unsigned bytes
+modulo 2⁶⁴. A bad spelling marks its own field and supplies zero to the
+remaining checks. [At most five](../verification/aeneas/OperandMessages.lean)
+of the six possible messages occur. A malformed maximum cannot also
+conflict with fixed growth.
+
+[Resolution](../verification/aeneas/OperandDelivery.lean) follows the
+diagnostic iterator and preserves each offending spelling. The
+[combined result](../verification/aeneas/OperandLayout.lean) distinguishes
+operand errors, layout errors and a valid descriptor. The
+[extraction](../scripts/extract-aeneas-wasm-limits.py) begins with classified
+arguments and ends before formatting the typed errors. Each of the
+[21 Rust edits](../scripts/wasm-limits-aeneas-mutations.tsv) must produce
+its stated wrong output and break the corresponding proof with overflow
+checks both enabled and disabled.
 
 ### WebAssembly memory claims and patch recovery
 

@@ -63,8 +63,15 @@ cargo binstall --git https://github.com/kevinheavey/bald bald
 cargo install --locked --git https://github.com/kevinheavey/bald bald
 ```
 
- The full `bald` build needs a
-shared LLVM development SDK and a compatible C++17 compiler (if you don't want LTO you can install with --no-default-features).
+The full `bald` build needs a shared LLVM development SDK and a
+compatible C++17 compiler for LTO.
+
+On GNU/Linux the default `bald` and `bald-elf` builds also use a C
+compiler to build the bundled zstd and zlib decoders for compressed
+ELF inputs. Use `--no-default-features` for Rust decoders without LTO,
+or `--no-default-features --features native-zstd,native-zlib` to keep
+both native decoders without LLVM. Each decoder can also be enabled
+independently.
 
 | Platform | LLVM setup |
 | --- | --- |

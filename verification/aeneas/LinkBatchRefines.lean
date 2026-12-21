@@ -1,4 +1,5 @@
 import LinkBatchLoop
+import LinkReferenceStrippedProofs
 
 /-! Starting with physical ELF input sections, both writers produce
 the complete memory image of every initialized contribution. -/
@@ -53,7 +54,7 @@ theorem all_parts {select : SelectorFn} (ready : prepare r = .ok j) (file : Impl
     refine .inr ⟨idx,b,f,sec,src,rfl,kind,size,fits,?_⟩
     intro g
     obtain ⟨dst,result,done⟩ := replay (size := size) ready file pick mem src.2.1 (by omega)
-      g (sec.flags &&& 4 != 0) (ordered rows) live input count
+      g (sec.flags &&& 4 != 0) len rows.ordered live input count
     have length : dst.val.length = p.size := by simpa only [contents,List.length_map,count] using done.1
     refine ⟨dst,result,length,?_⟩
     rw [len]
@@ -76,5 +77,17 @@ theorem audit_agrees (ready : prepare r = .ok j) (ok : auditImage j out = .ok l)
     (host : InCore r) (small : (catalog j).length ≤ 2^64) : Agrees resolve r j l out :=
   let file := ((auditImage_iff ..).mp ok).2
   all_parts ready file host (resolves file small)
+
+/-- Stripping the output symbols and section directory leaves the
+correspondence with the two Rust writers intact. No reachability
+premise is needed once the byte audit has succeeded. -/
+theorem stripped_agrees (ready : prepare r = .ok j) (ok : Stripped.audit j out = .ok l)
+    (host : InCore r) (small : (catalog j).length ≤ 2^64) :
+    Extracted.Agrees j l out ∧ Fresh.Agrees j l out ∧ Binding.Agrees j l out ∧
+    Agrees resolve r j l out := by
+  have file := ((Stripped.audit_iff ..).mp ok).2
+  have scope := supported ready
+  exact ⟨Extracted.image_agrees file scope, Fresh.image_agrees file scope,
+    Binding.image_agrees file scope, all_parts ready file host (resolves file small)⟩
 
 end LinkReference.Batch

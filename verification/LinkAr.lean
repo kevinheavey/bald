@@ -146,15 +146,21 @@ def scan (b : ByteArray) (mode : ReadMode) (names : LongNames) :
     let more ← scan b mode names fuel (idx+1) nextPos
     return ⟨pos,data,obj,label⟩ :: more
 
+/-- The optional long name table precedes the physical members, whether
+or not the archive has a symbol index. -/
+def memberStart (b : ByteArray) (start : Nat) : ResultOf (LongNames × Nat) := do
+  if bytes b start == 47 && bytes b (start+1) == 47 then
+    let (data, pos, _) ← headerAt b start .table
+    let names ← longNames data
+    return (names,pos)
+  return ([],start)
+
 def directory (b : ByteArray) : ResultOf (List Entry × LongNames × Nat) := do
   need ((b.extract 0 8).data == "!<arch>\n".toUTF8.data) "bad archive magic"
   if b.size == 8 then return ([],[],8)
   let (index, start) ← indexAtStart b
-  if bytes b start == 47 && bytes b (start+1) == 47 then
-    let (data, pos, _) ← headerAt b start .table
-    let names ← longNames data
-    return (index,names,pos)
-  return (index,[],start)
+  let (names,pos) ← memberStart b start
+  return (index,names,pos)
 
 def read (b : ByteArray) (base : Nat) (mode : ReadMode := .certificate) : ResultOf (List Entry × List Member) := do
   let (index,names,start) ← directory b
