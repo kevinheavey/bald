@@ -522,15 +522,18 @@ graph once for all contributions in that pass. The `keptBy_shared` and
 [keep_roots](../verification/LinkReferenceScriptProofs.lean) proofs
 preserve the order and multiplicity of the live inputs and roots.
 
-With `--gc-sections`, `KEEP` adds roots after archive and COMDAT
-selection. [keep_root](../verification/LinkReferenceScriptProofs.lean)
-proves that a matching selected input survives collection. Its references
-can keep other sections alive. Matching a section in an unused archive
-member or a discarded group does not revive it. In the layout suite,
-two COMDAT copies of `.data.keep` point to different targets. Lean keeps
-only the winner's target. GNU ld and Bald also kept the loser's target
-when both copies matched `KEEP`. The differential test uses one copy,
-and the Lean selection test adds the second.
+With `--gc-sections`, `KEEP` adds roots after archive extraction.
+[keep_root](../verification/LinkReferenceScriptProofs.lean) proves that
+a matching selected input survives collection. A match in a dormant
+archive member has no effect. For a discarded COMDAT copy, GNU ld and
+Bald scan references from every member of the matched group.
+[ScriptKeep](../verification/LinkScriptKeep.lean) collects only targets
+that survived input selection. The `keep_discarded` proof shows that
+the target is live and the losing contribution stays out of the plan.
+The [layout tests](../verification/link_reference_layout.py) match
+both copies, then only a sibling in the discarded group. They check the
+winner's pointer, transitive references and the absence of dormant
+archive members in all three producers.
 
 This subset excludes TLS, frame records, forward references in expressions,
 input symbols in expressions, `DEFINED`, data commands and bodies that move the

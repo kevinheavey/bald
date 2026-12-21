@@ -1,6 +1,6 @@
 import IndexedList
 import DynScriptPlan
-import LinkPlan
+import LinkScriptKeep
 import LinkCfi
 import LinkArrays
 
@@ -515,14 +515,15 @@ def Part.scriptInput (p : Part) : Relr.Dynamic.Merge.Input :=
   {file := p.block.id / 65536, index := p.block.id % 65536, name := p.name,
    flags := p.flags, kind := if p.zeroFill then 8 else 1, align := max 1 p.alignment, size := p.size}
 
-/-- Only selected objects and winning COMDAT groups participate.
-A KEEP selector never extracts an otherwise unused archive member. -/
+/-- KEEP roots winning sections and the selected targets of references
+from matched, discarded COMDAT groups. It never searches an archive. -/
 def LinkOptions.scriptRoots (opt : LinkOptions) (s : Source) (ps : List Part) : List Nat :=
   match opt.script.bind Relr.Dynamic.Script.script with
   | none => []
   | some cs =>
-    ((selectBy s Part.block ps).filter fun p =>
-      Relr.Dynamic.Script.kept cs p.scriptInput).map fun p => p.block.id
+    let matches' := ps.filter fun p => Relr.Dynamic.Script.kept cs p.scriptInput
+    (selectBy s Part.block matches').map (fun p => p.block.id) ++
+      ScriptKeep.targets s (matches'.map Part.block)
 
 def retainedRoots (s : Source) :=
   ((selected s).filter Block.retain).map Block.id

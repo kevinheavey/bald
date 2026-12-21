@@ -160,9 +160,11 @@ theorem keep_roots {opt : LinkOptions} {src cs} (source : opt.script = some src)
     (read : Script.script src = some cs) (s : LinkPlan.Source) (ps : List Part) :
     opt.scriptRoots s ps =
       (ps.filter fun p => LinkPlan.belongs s p.block && Script.kept cs p.scriptInput).map
-        (fun p => p.block.id) := by
+        (fun p => p.block.id) ++
+      LinkPlan.ScriptKeep.targets s
+        ((ps.filter fun p => Script.kept cs p.scriptInput).map Part.block) := by
   rw [LinkOptions.scriptRoots,source,Option.bind_some,read]
-  simp only [LinkPlan.selectBy_eq,List.filter_filter,Function.comp_def,Bool.and_comm]
+  simp only [LinkPlan.selectBy_eq,List.filter_filter,Function.comp_def]
 
 /-- A selected input matched by KEEP is a GC root and actually survives
 in the plan, even when it has no incoming address-bearing references. -/
@@ -178,6 +180,7 @@ theorem keep_root {reg arc gc opt j ps p src cs}
     rw [roots,keep_roots source read]
     apply List.mem_append_right
     apply List.mem_append_right
+    apply List.mem_append_left
     exact List.mem_map_of_mem (List.mem_filter.mpr ⟨m,by simp [chosen,keep]⟩)
   refine ⟨root,?_⟩
   rw [active]
@@ -185,5 +188,40 @@ theorem keep_root {reg arc gc opt j ps p src cs}
   simp only [Function.comp_apply,LinkPlan.reachable,Bool.or_eq_true,List.contains_iff_mem,
     LinkResolve.live_exact]
   exact .inr (.root root)
+
+/-- Scanning a losing group makes a selected target live. No member of
+the discarded group can reappear in the surviving part list. -/
+theorem keep_discarded {reg arc gc opt j ps src cs} {p q : Part}
+    (parsed : parseWith reg arc gc opt .reference = .ok j)
+    (decoded : decodeWith reg arc opt .reference = .ok (j.source.input,ps,j.absolute))
+    (source : opt.script = some src) (read : Script.script src = some cs)
+    (m : p ∈ ps) (keep : Script.kept cs p.scriptInput)
+    (lost : p.block.id ∈ LinkResolve.discarded j.source.input)
+    (obj : p.block.object ∈ LinkResolve.select j.source.input)
+    {g} (group : g ∈ p.block.object.groups) (inside : p.block.id ∈ g.sections)
+    {b} (sibling : b ∈ j.source.blocks) (part : b.id ∈ g.sections)
+    {k d} (edge : k ∈ LinkPlan.ScriptKeep.outgoing b)
+    (win : LinkResolve.lookup j.source.input k = some d)
+    (toPart : d.sectionId = q.block.id) (target : q ∈ ps)
+    (live : q.block ∈ LinkPlan.selected j.source) :
+    q.block.id ∈ j.source.roots ∧ q ∈ j.parts ∧ p ∉ j.parts := by
+  obtain ⟨roots,active⟩ := (parsed_plan parsed).roots decoded
+  have root : q.block.id ∈ j.source.roots := by
+    rw [roots,keep_roots source read]
+    apply List.mem_append_right
+    apply List.mem_append_right
+    apply List.mem_append_right
+    refine LinkPlan.ScriptKeep.target.mpr
+      ⟨⟨b,sibling,?_,k,edge,d,win,toPart⟩,List.mem_map_of_mem live⟩
+    exact LinkPlan.ScriptKeep.member.mpr ⟨p.block,List.mem_map_of_mem (List.mem_filter.mpr
+      ⟨m,keep⟩),lost,obj,g,group,inside,part⟩
+  rw [active]
+  refine ⟨root,List.mem_filter.mpr ⟨List.mem_filter.mpr ⟨target,(List.mem_filter.mp live).2⟩,?_⟩,?_⟩
+  · simp only [Function.comp_apply,LinkPlan.reachable,Bool.or_eq_true,List.contains_iff_mem,
+      LinkResolve.live_exact]
+    exact .inr (.root root)
+  · intro present
+    have chosen := (List.mem_filter.mp (List.mem_filter.mp present).1).2
+    exact (of_decide_eq_true chosen).2 lost
 
 end LinkReference.Packing.ScriptLayout

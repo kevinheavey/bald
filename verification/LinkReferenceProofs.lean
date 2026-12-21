@@ -87,6 +87,7 @@ run_cmd do
       ``Packing.ScriptLayout.solved, ``Packing.ScriptLayout.read_header_size,
       ``Packing.ScriptLayout.audited_placement,
       ``Packing.ScriptLayout.scheduled, ``Packing.ScriptLayout.keep_roots, ``Packing.ScriptLayout.keep_root,
+      ``LinkPlan.ScriptKeep.member, ``LinkPlan.ScriptKeep.target, ``Packing.ScriptLayout.keep_discarded,
       ``packed_section, ``script_placement, ``programTable, ``LinkReference.entry, ``image_load, ``refinement,
       ``link_directory, ``checked_directory, ``readback, ``global_boundary, ``read_header,
       ``pool_read, ``output_symbol, ``OutputTables.read_sections,

@@ -181,16 +181,28 @@ def check_keep(ref, linkers, files):
         .section .data.dead,"aw"
         .globl unused
         unused: .long 20
+        .section .data.sibling_target,"aw"
+        .globl sibling_target
+        sibling_target: .quad chain
+        .section .data.chain,"aw"
+        .globl chain
+        chain: .long 22
+        .section .data.unselected_target,"aw"
+        .globl unselected_target
+        unselected_target: .long 23
     """)
     loser = assemble("discarded", """
         .section .data.keep,"awG",@progbits,anchor,comdat
         .globl anchor
         anchor: .quad unused
+        .section .data.sibling,"awG",@progbits,anchor,comdat
+        .globl discarded_sibling
+        discarded_sibling: .quad sibling_target
     """)
     dormant = assemble("lazy", """
         .section .data.keep,"aw"
         .globl unrequested
-        unrequested: .long 21
+        unrequested: .quad unselected_target
     """)
     run("ar", "rcs", "lazy.a", dormant)
     script = Path("keep.ld")
@@ -206,14 +218,30 @@ def check_keep(ref, linkers, files):
         field = at(data, table["anchor"][0])
         require(struct.unpack_from("<Q", data, field)[0] == table["target"][0], "lost KEEP edge")
         run(ref, "--audit", image, *args)
-    # Selection precedes GC in Lean. A losing copy cannot add an outgoing edge.
-    run(ref, "-o", "winner", *args, loser)
-    chosen = symbols("winner")
-    require("unused" not in chosen and "target" in chosen, "discarded KEEP edge")
-    run(ref, "--audit", "winner", *args, loser)
+    # GNU ld scans every member of the matched group, even in a
+    # discarded copy. Only targets participate in subsequent placement.
+    for k, pattern in enumerate([".data.keep", ".data.sibling"]):
+        script.write_text(SCRIPT.replace("*(.data)", f"KEEP(*({pattern})) *(.data)"))
+        for i, linker in enumerate([[ref], *linkers]):
+            image = Path(f"losing-group-{k}-{i}")
+            run(*linker, "-o", image, *args, loser)
+            execute(image, 47)
+            chosen = symbols(image)
+            require({"unused", "sibling_target", "chain"} <= chosen.keys(), "lost COMDAT edges")
+            require(not {"discarded_sibling", "unrequested", "unselected_target"} & chosen.keys(),
+                    "revived discarded bytes or dormant member")
+            require(("anchor" in chosen) == ("target" in chosen) == (k == 0), "wrong KEEP winner")
+            data = image.read_bytes()
+            if k == 0:
+                field = at(data, chosen["anchor"][0])
+                require(struct.unpack_from("<Q", data, field)[0] == chosen["target"][0], "loser won")
+            run(ref, "--audit", image, *args, loser)
+            run(ref, "--audit-stripped", image, *args, loser)
+        run(ref, "--check", f"losing-group-{k}-0", *args, loser)
+    run(ref, "--check", "losing-group-0-0", *args, loser, failure="image does not satisfy")
     script.write_text(SCRIPT)
-    run(ref, "-o", "collected", *args)
-    require(not {"anchor", "target"} & symbols("collected").keys(), "stale KEEP roots")
+    run(ref, "-o", "collected", *args, loser)
+    require(not {"anchor", "target", "sibling_target", "chain", "unused"} & symbols("collected").keys(), "stale KEEP roots")
     run(ref, "--check", "retained-0", *args, failure="image does not satisfy")
 
 
@@ -740,7 +768,7 @@ def check(ref, bald):
         script.write_text(bad)
         run(ref, "-o", "refused", *args, failure="unsupported script")
         require(not Path("refused").exists(), "refusal wrote an output")
-    print(f"Packed layout: default, scripted, custom, GC and many-input links, {7*len(linkers)+extra} external links, "
+    print(f"Packed layout: default, scripted, custom, GC and many-input links, {9*len(linkers)+extra} external links, "
           f"{26 + cursor_mutations} image mutations, padding, sparse BSS, separate cursors and script controls passed")
 
 
