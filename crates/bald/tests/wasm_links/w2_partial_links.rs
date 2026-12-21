@@ -388,3 +388,22 @@ fn partial_links_without_data_match_lld() {
     let lld = l.partial(&[l.cc("no_data", source)], &[], LLD);
     assert_eq!(std::fs::read(bald).unwrap(), std::fs::read(lld).unwrap());
 }
+
+/// A partial link that meets calls of an undefined function with two
+/// signatures fails as wasm-ld does, naming the call it met first, then the
+/// other.
+#[test]
+fn partial_signature_mismatches_name_both_calls() {
+    let Some(t) = W::new() else { return };
+    let caller = t.cc("mismatch_caller", "long long f(long long); long long g(void){return f(1);}");
+    let other = t.cc("mismatch_other", "long long f(int); long long h(void){return f(2);}");
+    let messages = [BALD, LLD].map(|linker| {
+        let out = t.path(&format!("mismatch_{linker:?}.o"));
+        let result = t.run(linker, &["-r", p(&caller), p(&other), "-o", p(&out)]);
+        assert!(result.failed(), "{linker:?}");
+        let start = result.stderr.find("function signature mismatch").expect(&result.stderr);
+        result.stderr[start..].trim_end().to_owned()
+    });
+    assert_eq!(messages[0], messages[1]);
+    assert!(messages[0].contains("(i64) -> i64 in") && messages[0].contains("(i32) -> i64 in"), "{}", messages[0]);
+}
