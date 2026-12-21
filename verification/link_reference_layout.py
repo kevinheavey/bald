@@ -217,6 +217,63 @@ def check_keep(ref, linkers, files):
     run(ref, "--check", "retained-0", *args, failure="image does not satisfy")
 
 
+def check_padding(ref):
+    # Read the gap inside .data, the gaps before .data.x and .bss,
+    # and the gap between two inputs to .bss.
+    entry = assemble("read_gaps", """
+        .global _start
+        _start:
+            mov inner-1(%rip),%dil
+            or outer-1(%rip),%dil
+            or zero-1(%rip),%dil
+            or last-1(%rip),%dil
+            mov $60,%eax
+            syscall
+        .data
+        .byte 1
+        .section .data.x,"aw"
+        .balign 64
+        .global outer
+        outer: .byte 2
+        .bss
+        .balign 64
+        .global zero
+        zero: .skip 1
+    """)
+    extra = assemble("gap_inputs", """
+        .data
+        .balign 64
+        .global inner
+        inner: .byte 3
+        .bss
+        .balign 64
+        .global last
+        last: .skip 1
+    """)
+    image = Path("gaps")
+    run(ref, "-o", image, entry, extra)
+    execute(image, 0)
+    data = bytearray(image.read_bytes())
+    table = symbols(image)
+    addresses = [table[key][0] for key in ("inner", "outer", "zero", "last")]
+    [(_, row, start, filesz, memsz)] = [p for p in loads(data) if p[0] == 6]
+    require(addresses == [start + 64*i for i in range(1, 5)], "gap addresses")
+    require((filesz, memsz) == (129, 257), "zero tail extent")
+    off = struct.unpack_from("<Q", data, row+8)[0]
+    # Bytes past p_filesz on the same page must be zero in memory even
+    # if the physical file has nonzero data at those offsets.
+    data[off+191] = data[off+255] = 0x40
+    image.write_bytes(data)
+    run(ref, "--check", image, entry, extra)
+    execute(image, 0)
+    # The constructor initializes file-backed padding.
+    # Validation leaves such padding unconstrained.
+    data[off+63], data[off+127] = 1, 2
+    image.write_bytes(data)
+    run(ref, "--check", image, entry, extra)
+    execute(image, 3)
+
+
 def many_inputs(ref):
     # One program header per input would exceed Linux's 64 KiB PHDR limit.
     count = 1172
@@ -234,6 +291,7 @@ def check(ref, linkers):
     files = objects()
     check_keep(ref, linkers, files)
     many_inputs(ref)
+    check_padding(ref)
     script = Path("placement.ld")
     script.write_text(SCRIPT)
     check_layout(ref, Path("packed"), files, False)
@@ -285,7 +343,7 @@ def check(ref, linkers):
         run(ref, "-o", "refused", *args, failure="unsupported script")
         require(not Path("refused").exists(), "refusal wrote an output")
     print(f"Packed layout: default, scripted, GC and many-input links, {2*len(linkers)} external links, "
-          "20 damaged-image checks, sparse BSS and script controls passed")
+          "20 damaged-image checks, padding, sparse BSS and script controls passed")
 
 
 def main():

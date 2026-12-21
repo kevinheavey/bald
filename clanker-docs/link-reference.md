@@ -272,6 +272,13 @@ exception data.
   contribution to the actual containing program header. The virtual and
   file cursors advance independently. An 8 MiB-aligned BSS and a boundary
   case at 2^46 each keep the file below 32 KiB.
+* [zero_tail and zero_gap](../verification/LinkReferencePadding.lean)
+  cover gaps within and between sections. In a constructed file, every
+  address in a packed load outside the initialized inputs reads as zero.
+  The entire tail starting at `p_vaddr + p_filesz` has no file offset
+  and reads as zero even for a checked file. A Linux fixture reads four
+  such gaps. Modifying physical bytes past `p_filesz` leaves the result
+  unchanged. Modifying file-backed padding changes it.
 * [checked_file](../verification/LinkReferenceCanonical.lean) characterizes
   all files accepted by `--check` for a successful link. They have the
   constructed file's length and agree byte for byte on the directory,

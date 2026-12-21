@@ -1,5 +1,6 @@
 import LinkReferenceUnwindProofs
 import LinkReferenceTlsProofs
+import LinkReferencePadding
 import LinkReferenceScriptProofs
 import LinkReferenceArchProofs
 import LinkReferenceRiscVProofs
@@ -39,6 +40,7 @@ run_cmd do
       ``link_correct, ``link_complete, ``check_iff, ``roundTrip,
       ``Canonical.checked_file, ``Canonical.padding, ``Canonical.position, ``Canonical.reproducible,
       ``Canonical.generated, ``Canonical.same_domain,
+      ``Packing.zero_tail, ``Packing.zero_gap,
       ``Packing.slot_start, ``Packing.aligned, ``Packing.disjoint, ``Packing.Group.alignment,
       ``Packing.ordinary_perm, ``Packing.grouped, ``Packing.limits, ``Packing.Region.spans,
       ``Packing.congruent, ``Packing.separate, ``Packing.Region.outputs_ordered,
