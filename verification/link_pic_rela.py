@@ -7,6 +7,7 @@ import struct
 import tempfile
 
 from link_pic import at_bias, damage, decode_relr, link, named_sections, no_labels, section
+from link_pic_strip import check_stripping
 from link_reference_tools import assemble, at, require, run, symbols
 
 
@@ -80,6 +81,7 @@ def mixed(ref, others):
                         ("nopack-relative-relocs", "pack-relative-relocs")]:
         args = ["-static-pie", "-z", other, "-z", pack, obj]
         data, syms = link(ref, pack, args, 42)
+        check_stripping(pack)
         values = expected(syms)
         require(syms["last"][0] % 8 == 2, "expected an even unaligned pointer")
         compressed = pack == "pack-relative-relocs"
@@ -95,7 +97,9 @@ def mixed(ref, others):
         require(all("(" + key + ")" in tags for key in ["RELA", "RELASZ", "RELAENT", "RELACOUNT"])
                 and ("(RELR)" in tags) == compressed, "bad explicit tags")
         _, pos, _ = section(data, ".rela.dyn")
-        damage(ref, args, data, pos, pos+8, pos+16)
+        damage(ref, args, data, pos, pos+8, pos+16, section(data, ".dynstr")[1],
+               section(data, ".dynsym")[1], section(data, ".hash")[1],
+               next(named_sections(data, ".rela.dyn")) + 40)
         run(ref, "--check", pack, "-static-pie", "-z", other, obj, failure="does not satisfy")
         # RELA must overwrite the target, even if its initial word is
         # different. An add-to-memory implementation fails this test.

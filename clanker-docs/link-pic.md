@@ -127,6 +127,16 @@ and 63-bit windows, then installs the explicit addends with the
 same bias. It omits loops for empty tables and jumps to the requested
 entry with the original stack and %rdx.
 
+The dynamic directory links to a read-only `.dynstr` containing just
+the empty string. The `.dynsym` table has only the null symbol, and
+its SysV `.hash` has an empty bucket. Static PIE reserves the `.hash`
+name for this table.
+[Pic.link_tables](../verification/LinkPicTableProofs.lean) reads the
+section headers back from the file. The dynamic directory and symbol
+table link to the allocated strings. The hash table and all RELA
+sections link to the dynamic symbols. These links survive removal of
+the ordinary `.symtab` and `.strtab` sections.
+
 ## Large code model
 
 Let `G` denote the address of `_GLOBAL_OFFSET_TABLE_`, `O` the byte
@@ -375,6 +385,10 @@ The program checks the relocated values and neighboring bytes. This
 catches a bootstrap that adds the bias to the old word at a RELA site.
 Another case puts a negative addend beside two missing weak references.
 It checks the signed RELA record and rejects a change to just its addend.
+The [stripping tests](../verification/link_pic_strip.py) check the
+dynamic tables before and after removing static symbols with GNU and
+LLVM tools. When LLVM objcopy is available, they also remove the
+section directory and execute the result.
 
 The [C++ and Rust fixtures](../verification/link_pic_languages.py)
 use G++ and rustc without a language runtime. The C++ object contains

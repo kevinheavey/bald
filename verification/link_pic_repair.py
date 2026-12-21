@@ -56,7 +56,8 @@ def replay(h):
 
     # Repair several stale cells without relying on the old directory.
     damaged = bytearray(data)
-    for name in [".pic.start", ".relr.dyn", ".rela.dyn", ".got", ".dynamic", ".text"]:
+    for name in [".pic.start", ".relr.dyn", ".rela.dyn", ".got", ".dynamic", ".text",
+                 ".dynstr", ".dynsym", ".hash"]:
         damaged[section(data, name)[1]] ^= 1
     damaged[0] = 0
     h.prior.write_bytes(damaged)

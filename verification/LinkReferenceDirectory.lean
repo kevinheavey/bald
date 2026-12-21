@@ -26,7 +26,7 @@ def sectionNames (t : OutputTables) := t.shstrtab.sectionAt (t.allocated.length+
 def decoded (t : OutputTables) : FileInfo :=
   ⟨t.sections,t.allocated.length+1,(t.symbols.map Symbol.decoded).toArray⟩
 
-theorem row {i h} (ok : Present b t.cells) (pos : t.headers[i]? = some h) :
+theorem rowWith {i h hs} (ok : Present b (t.cellsWithHeaders hs)) (pos : hs[i]? = some h) :
     let p := t.shoff + i*64
     readSection b 8 i p = h.sectionAt i ∧ number b (p+16) 8 = h.addr ∧
       number b (p+48) 8 = h.alignment ∧ number b p 4 = nameOffset h.name t.nameList := by
@@ -40,6 +40,12 @@ theorem row {i h} (ok : Present b t.cells) (pos : t.headers[i]? = some h) :
   refine ⟨?_,addr,align,name⟩
   simp only [readSection,kind,flags,start,size,link,info,stride]
   rfl
+
+theorem row {i h} (ok : Present b t.cells) (pos : t.headers[i]? = some h) :
+    let p := t.shoff + i*64
+    readSection b 8 i p = h.sectionAt i ∧ number b (p+16) 8 = h.addr ∧
+      number b (p+48) 8 = h.alignment ∧ number b p 4 = nameOffset h.name t.nameList :=
+  rowWith ok pos
 
 theorem header_count (t : OutputTables) : t.headers.length = t.allocated.length+4 := by
   simp [headers]
