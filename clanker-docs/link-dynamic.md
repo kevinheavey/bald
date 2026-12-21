@@ -31,7 +31,7 @@ export LEAN_PATH=$(mktemp -d)
     --exe LinkReferenceDynamicMain LinkReferenceDynamicAgreement \
     LinkReferenceDynamicDataProofs LinkReferenceDynamicVersionProofs DynSearchVerify \
     LinkReferenceDynamicLibcProofs LinkReferenceDynamicLibcScope LinkReferenceDynamicPackProofs \
-    LinkReferenceDynamicGotProofs LinkReferenceDynamicCompareGotProofs LinkReferenceDynamicCompareCodeProofs \
+    LinkReferenceDynamicGotProofs LinkReferenceDynamicCompareGotProofs LinkReferenceDynamicCompareCodeProofs LinkReferenceDynamicCompareScopeProofs \
     LinkReferenceDynamicZeroProofs LinkReferenceDynamicLocalProofs \
     LinkReferenceDynamicFixedProofs LinkReferenceDynamicVisibilityProofs LinkReferenceDynamicWeakProofs LinkReferenceDynamicSymbolicProofs \
     LinkReferenceDynamicSelectionProofs LinkReferenceDynamicArrayProofs LinkReferenceDynamicVersionScriptProofs)
@@ -588,3 +588,31 @@ no guarantee about data read by those instructions or their result.
 The [replay](../verification/link_dynamic_code.py) separately executes
 the PIE and shared callers in lazy, eager and uncached modes and checks
 that every pair returns 42.
+
+### Transitive symbol bindings
+
+`--compare-scope FILE` uses the same `--against` syntax and checks each
+symbol relocation throughout the reachable graph. The [comparison](../verification/LinkReferenceDynamicCompareScope.lean)
+includes the requesting SONAME, the reference and selected definition
+with their names, versions, binding and visibility, and any absolute
+pointer addend. An unresolved weak request has a distinct outcome.
+Multiple identical lookups can share one slot, and GLOB_DAT and
+JUMP_SLOT may implement the same lookup in different layouts.
+
+The [theorem](../verification/LinkReferenceDynamicCompareScopeProofs.lean)
+gives a matching site in each direction. For any prior call history,
+the word in memory or the result of PLT dispatch is the corresponding
+layout's selected address plus the addend modulo 2^64. A missing weak
+symbol contributes zero. Relative relocations have no symbol lookup.
+This comparison alone makes no claim about implementation bytes.
+
+```sh
+"$ref" --compare-scope gnu/app -rpath '$ORIGIN' -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 start.o libanswer.so --against gnu/libanswer.so
+python3 verification/link_dynamic_scope.py "$ref" --bald target/debug/bald-elf
+```
+
+The [diamond replay](../verification/link_dynamic_scope.py) rebuilds
+the executable, both wrappers and their common versioned library with
+each linker. It changes an internal lookup or pointer addend while
+keeping the same root and ordered dependency graph. Four of the five
+rejected alternatives still return 42 in all three glibc binding modes.

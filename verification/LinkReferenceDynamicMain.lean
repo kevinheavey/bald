@@ -1,6 +1,7 @@
 import LinkReferenceDynamicSelection
 import LinkReferenceDynamicData
 import LinkReferenceDynamicCompareCode
+import LinkReferenceDynamicCompareScope
 import LinkReferenceDynamicTls
 import LinkReferenceDynamicTlsConsumer
 import LinkReferenceDynamicTlsLocal
@@ -9,7 +10,7 @@ import LinkReferenceDynamicLibcObjects
 /-! Only the command front end accesses files. -/
 open LinkReference.Dynamic
 
-private def usage := "usage: link-dynamic [--flavor ld.bfd|ld.lld] (-o|--check|--compare-plt|--compare-got|--compare-data|--compare-code) FILE " ++
+private def usage := "usage: link-dynamic [--flavor ld.bfd|ld.lld] (-o|--check|--compare-plt|--compare-got|--compare-data|--compare-code|--compare-scope) FILE " ++
   "[-z lazy|-z now] [-rpath DIRS] [-Bsymbolic|-Bsymbolic-functions] [--as-needed] (-shared -soname NAME [--version NAME | --version-script FILE] | " ++
   "-pie --dynamic-linker PATH [--glibc [--rust-std LIBSTD]]) OBJECT [OBJECT | LIBRARY | --as-needed | --no-as-needed ...] [--runtime LIBRARY ...] [--against LIBRARY ...]"
 
@@ -84,12 +85,13 @@ def main (args : List String) : IO Unit := do
       unless libc do throw (IO.userError usage)
       pure (some (← IO.FS.readBinFile lib),tail)
     | _ => pure (none,files)
+  let independent := mode == "--compare-code" || mode == "--compare-scope"
   let (files,alternatives) ← match files.splitOn "--against" with
     | [fs,lib::libs] => do
-      unless mode == "--compare-code" do throw (IO.userError usage)
+      unless independent do throw (IO.userError usage)
       pure (fs,← (lib::libs).mapM (fun (p : String) => IO.FS.readBinFile p))
     | [fs] => do
-      if mode == "--compare-code" then throw (IO.userError usage)
+      if independent then throw (IO.userError usage)
       pure (fs,[])
     | _ => throw (IO.userError usage)
   let (direct,runtime) ← match files.splitOn "--runtime" with
@@ -152,6 +154,9 @@ def main (args : List String) : IO Unit := do
     pure ()
   | "--compare-got" =>
     let _ ← IO.ofExcept (Compare.compareWith j (← IO.FS.readBinFile path) Compare.observeGot)
+    pure ()
+  | "--compare-scope" =>
+    let _ ← IO.ofExcept (Compare.Scope.compare j (← IO.FS.readBinFile path) alternatives)
     pure ()
   | "--compare-code" =>
     let _ ← IO.ofExcept (Compare.Code.compare j (← IO.FS.readBinFile path) alternatives)

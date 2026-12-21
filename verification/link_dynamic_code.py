@@ -137,6 +137,7 @@ def test(ref, tools):
                 build(tool, ref, out, ["-z", mode, *flags, other/API, other/LAST])
                 # Both SONAMEs move to other model biases as well as other file positions.
                 run(ref, "--compare-code", out, *args, "--against", other/LAST, other/API)
+                run(ref, "--compare-scope", out, *args, "--against", other/LAST, other/API)
                 execute(out, kind == "shared")
                 if i == 0 and kind == "pie" and mode == "lazy":
                     negative(ref, out, args, other)
