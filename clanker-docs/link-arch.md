@@ -141,6 +141,11 @@ to the second instruction. Use `--no-relax` to keep the original pairs.
 The [pair proofs](../verification/LinkReferenceAArch64RelaxProofs.lean)
 recover the destination register and address of each shortened pair
 and check branch targets even when the GOT changes the layout.
+The [full pair proofs](../verification/LinkReferenceAArch64AddressProofs.lean)
+read the ADRP and its ADD or scaled load/store from the final file.
+For a checked high and a low using the same symbol and addend, they
+recover the full byte address and the unchanged register fields. They
+also cover full direct pairs left after the GOT optimization.
 
 The [branch theorem](../verification/LinkReferenceAArch64Output.lean)
 starts with successful backend relocation and image construction.
@@ -250,7 +255,11 @@ widths and does not retry with different instructions.
 [The call image proof](../verification/LinkReferenceRiscVOutput.lean)
 relates every selected CALL or CALL_PLT to the final remapped site.
 It reads the C.J, JAL or AUIPC/JALR fields from the actual file and
-proves that they encode the destination and preserve the link register.
+proves that they encode the destination and preserve the link register. The
+[address pair proofs](../verification/LinkReferenceRiscVAddressProofs.lean)
+identify the live AUIPC named by each unrebased PC-relative low. They
+decode both final instruction words to recover the address of the
+symbol or GOT slot, including the split store immediate.
 [The field proofs](../verification/LinkReferenceRiscVFieldProofs.lean)
 recover the discontiguous branch, compressed branch, compressed jump
 and store immediates. [The call proofs](../verification/LinkReferenceRiscVProofs.lean)

@@ -4,12 +4,13 @@ import LinkReferenceTlsProofs
 import LinkReferencePadding
 import LinkReferenceCoalescing
 import LinkReferenceScriptLoads
-import LinkReferenceAArch64RelaxProofs
+import LinkReferenceAArch64AddressProofs
 import LinkReferenceAArch64Veneers
 import LinkReferenceArchArchiveProofs
 import LinkReferenceArchFrameProofs
 import LinkReferenceArchGotProofs
 import LinkReferenceRiscVBaseProofs
+import LinkReferenceRiscVAddressProofs
 import LinkReferenceIntervals
 import LinkReferenceSequenceProofs
 import LinkReferenceWholeProofs
@@ -49,12 +50,14 @@ run_cmd do
       ``Arch.Frame.initial_pc, ``Arch.Frame.record_read,
       ``Arch.Got.keys, ``Arch.Got.location, ``Arch.Got.read,
       ``Arch.byte_read, ``Arch.half_read, ``Arch.installed, ``Arch.materialized, ``Arch.literal64_read,
+      ``RiscV.anchor_exact, ``RiscV.address_read, ``RiscV.address_image,
       ``RiscV.jal_read, ``RiscV.pair_read, ``RiscV.return_pc,
       ``RiscV.rebased_read, ``RiscV.choice_exact, ``RiscV.relative_read, ``RiscV.relative_image,
       ``RiscV.Isa.effective,
       ``RiscV.initial_savings, ``RiscV.widening, ``RiscV.progress, ``RiscV.recovery, ``RiscV.fixed_point,
       ``RiscV.needed_exact, ``RiscV.settled, ``RiscV.call_read, ``RiscV.call_image,
       ``RiscV.branch_read, ``RiscV.cj_read, ``RiscV.cb_read, ``RiscV.store_read,
+      ``AArch64.address_read, ``AArch64.address_image, ``AArch64.Relax.address_image,
       ``AArch64.reused, ``AArch64.covered,
       ``AArch64.Relax.branch_image, ``AArch64.Relax.compact_read, ``AArch64.Relax.pair_image,
       ``AArch64.branch_exact, ``AArch64.branch_read, ``AArch64.adrp_read, ``AArch64.low_read,
