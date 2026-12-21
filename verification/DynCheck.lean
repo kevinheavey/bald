@@ -144,6 +144,7 @@ import LinkReferenceDynamicArrayProofs
 import LinkReferenceDynamicCompareGotProofs
 import LinkReferenceDynamicExitProofs
 import LinkReferenceDynamicChainProofs
+import LinkReferenceDynamicCopyProofs
 import LinkReferenceDynamicCompareScopeProofs
 import LinkReferenceDynamicComparePointersProofs
 import LinkReferenceDynamicProtectionProofs
@@ -215,6 +216,9 @@ run_cmd do
     ``LinkReference.Dynamic.Compare.Independent.sameOrder, ``LinkReference.Dynamic.Compare.Code.sameFunction,
     ``LinkReference.Dynamic.Compare.Exit.sameExit, ``LinkReference.Dynamic.Compare.Chain.sameExit,
     ``LinkReference.Dynamic.Compare.Chain.loadedView,
+    ``LinkReference.Dynamic.Copies.linked, ``LinkReference.Dynamic.Copies.direct,
+    ``LinkReference.Dynamic.Copies.binding, ``LinkReference.Dynamic.Copies.loaded,
+    ``LinkReference.Dynamic.Copies.pointer, ``LinkReference.Dynamic.Copies.pc32,
     ``LinkReference.Dynamic.Compare.Local.pointer, ``LinkReference.Dynamic.Compare.Local.displacement,
     ``LinkReference.Dynamic.Protection.physical, ``LinkReference.Dynamic.Protection.slot,
     ``LinkReference.Dynamic.Protection.stable,

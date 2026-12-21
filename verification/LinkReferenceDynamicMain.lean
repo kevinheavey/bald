@@ -2,6 +2,7 @@ import LinkReferenceDynamicSelection
 import LinkDeltaDynamicIO
 import LinkReferenceDynamicData
 import LinkReferenceDynamicChainRun
+import LinkReferenceDynamicCopy
 import LinkReferenceDynamicComparePointers
 import LinkReferenceDynamicTls
 import LinkReferenceDynamicTlsConsumer
@@ -73,6 +74,14 @@ private def publish (path : String) (b : ByteArray) (exe : Bool) : IO Unit := do
   IO.FS.withFile path .writeNew fun f => f.write b
   if exe then
     IO.setAccessRights path {user := {read := true, write := true, execution := true}}
+
+private def withCopies (prior : Option String) (mode path : String) (j : Job) (main : Option Nat) : IO Unit := do
+  match mode with
+  | "-o" => publish path (← LinkDelta.Dynamic.materialize prior (.extended j main)) true
+  | "--check" =>
+    let _ ← IO.ofExcept (Copies.audit j main (← IO.FS.readBinFile path))
+    pure ()
+  | _ => throw (IO.userError "expected -o or --check for COPY relocations")
 
 private def readInputs (initial : Bool) (args : List String) : IO (List (Bool × ByteArray)) := do
   let mut asNeeded := initial
@@ -180,6 +189,10 @@ def main (args : List String) : IO Unit := do
       | _ => throw (IO.userError usage)
     let x ← IO.ofExcept (Libc.prepareMany loader obj more now rust runpath others extra output)
     IO.ofExcept (Selection.check files (x.job.needed.filter fun n => !Libc.system x.rust n))
+    if !x.job.copies.isEmpty then
+      unless x.tls.isEmpty && x.exceptions.isNone && x.rust.isNone && x.classes.isEmpty do
+        throw (IO.userError "expected ordinary C startup with COPY relocations")
+      return ← withCopies prior mode path x.job (some x.main)
     match mode with
     | "-o" => return ← publish path (← build (.startup x)) true
     | "--check" =>
@@ -212,6 +225,7 @@ def main (args : List String) : IO Unit := do
       Tls.prepare (ascii name) (obj::more) now output
     else prepareMany (ascii name) version interp (obj::more) others extra now runpath script binding output)
   IO.ofExcept (Selection.check files j.needed)
+  if !j.copies.isEmpty then return ← withCopies prior mode path j none
   match mode with
   | "-o" =>
     let b ← build (if tls then .provider j else .ordinary j)

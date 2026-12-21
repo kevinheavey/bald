@@ -18,6 +18,13 @@ def Direct.field (r : Direct) (m : Map) : LinkLayout.Field :=
   let p := addr m r.source+r.offset
   ⟨if r.branch then .plt32 else .pc32,p,p,addr m r.label+r.value,r.addend⟩
 
+structure CopySlot where
+  source : Import
+  offset : Nat
+  size : Nat
+  align : Nat
+  info : Nat
+
 structure Job where
   soname : Name
   pieces : List Piece
@@ -38,6 +45,13 @@ structure Job where
   fixups : Fixups := ⟨[],[],[]⟩
   direct : List Direct := []
   nodes : List VersionNode := []
+  copies : List CopySlot := []
+
+def Job.copyIndex (j : Job) (i : Nat) :=
+  j.imports.length+1+(j.exports.length-j.copies.length)+i
+
+def Job.copyRows (j : Job) : List Rela := j.copies.indexed.map fun (i,x) =>
+  ⟨".bss",x.offset,5,j.copyIndex i,0⟩
 
 def Job.searchTag (j : Job) := if j.output.newDtags then 29 else 15
 def Job.otherTag (j : Job) := if j.output.newDtags then 15 else 29
@@ -54,7 +68,8 @@ def Job.versions (j : Job) : Versions :=
   let libc := ascii "libc.so.6"
   let bare := if j.output.packRelative && j.needed.contains libc then
     [(libc,ascii "GLIBC_ABI_DT_RELR")] else []
-  ⟨j.imports,j.exports.map Export.version,j.nodes,globals,bare⟩
+  ⟨j.imports,j.exports.map Export.version,j.nodes,globals,
+    bare ++ j.copies.filterMap (·.source.requirement)⟩
 
 def dataLabel (name : Name) : String :=
   if name == ascii ".data.rel.ro" || (ascii ".data.rel.ro.").isPrefixOf name then ".data.rel.ro"

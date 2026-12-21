@@ -61,7 +61,8 @@ theorem exportVersion (c : Certificate j b) {s : Export} (row : j.exports[i]? = 
     rw [show c.obj.vers.definitions = _ from defs]
     apply List.mem_eraseDups.mpr
     apply List.mem_append_right
+    have own := c.definitions s (List.mem_of_getElem? row) v (by simp [hv])
     exact List.mem_filterMap.mpr ⟨s.version,List.mem_map.mpr
-      ⟨s,List.mem_iff_getElem?.mpr ⟨i,row⟩,rfl⟩,by simp [hv]⟩
+      ⟨s,List.mem_of_getElem? row,rfl⟩,by simp [hv,own]⟩
 
 end LinkReference.Dynamic

@@ -28,7 +28,7 @@ def relrChunk (j : Job) (m : Map) : List Chunk :=
   if ws.isEmpty then [] else [⟨".relr.dyn",19,2,8,8,"",0,words 8 ws⟩]
 
 def chunks (j : Job) (m : Map) (extra : List Rela := []) : List Chunk :=
-  let rels := j.pointers.map (fun r => Rela.mk r.source r.offset 1 r.sym r.addend) ++ extra
+  let rels := j.pointers.map (fun r => Rela.mk r.source r.offset 1 r.sym r.addend) ++ extra ++ j.copyRows
   let names := j.exports.map (·.name)
   let strings := (j.soname :: j.needed ++ j.runpath.toList ++
     j.versions.names ++ j.imports.map Import.name ++ names).eraseDups
@@ -181,6 +181,7 @@ structure Certificate (j : Job) (b : ByteArray) where
   frames : Frames.check j.ranges b true
   installed : j.fixups.Installed (plan j).spots b group.main
   fields : LocalFields j (plan j).spots b group.main
+  definitions : ∀ e ∈ j.exports, ∀ v ∈ e.version.toList, v.provider = none
 
 def Certificate.obj {j b} (c : Certificate j b) := c.group.main
 
@@ -196,7 +197,9 @@ def audit (j : Job) (b : ByteArray) : Except String (Certificate j b) := do
             if frames : Frames.check j.ranges b true then
               if fix : j.fixups.Installed (plan j).spots b o then
                 if fields : LocalFields j (plan j).spots b o then
-                  return ⟨g,pub,spans,ok,prot.down,calls,eager,frames,fix,fields⟩
+                  if defs : ∀ e ∈ j.exports, ∀ v ∈ e.version.toList, v.provider = none then
+                    return ⟨g,pub,spans,ok,prot.down,calls,eager,frames,fix,fields,defs⟩
+                  throw "unexpected copy version"
                 throw "invalid local displacement"
               throw "invalid GOT operand or dynamic pointer"
             throw "invalid unwind index"

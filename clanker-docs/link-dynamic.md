@@ -31,6 +31,7 @@ export LEAN_PATH=$(mktemp -d)
     LinkReferenceDynamicDataProofs LinkReferenceDynamicVersionProofs LinkReferenceDynamicPathProofs DynSearchVerify \
     LinkReferenceDynamicLibcProofs LinkReferenceDynamicLibcScope LinkReferenceDynamicPackProofs \
     LinkReferenceDynamicGotProofs LinkReferenceDynamicCompareGotProofs LinkReferenceDynamicCompareLocalProofs \
+    LinkReferenceDynamicChainProofs LinkReferenceDynamicCopyProofs \
     LinkReferenceDynamicExitProofs LinkReferenceDynamicCompareScopeProofs LinkReferenceDynamicComparePointersProofs \
     LinkReferenceDynamicZeroProofs LinkReferenceDynamicLocalProofs LinkReferenceDynamicProtectionProofs LinkReferenceDynamicHashProofs \
     LinkReferenceDynamicFixedProofs LinkReferenceDynamicVisibilityProofs LinkReferenceDynamicWeakProofs LinkReferenceDynamicSymbolicProofs \
@@ -144,10 +145,11 @@ Both modes support `-o` and `--check`.
 For ordinary [C startup](../verification/LinkReferenceDynamicLibcObjects.lean),
 the input defining `main` can appear anywhere among the objects. The
 entry stub precedes the packed code. Its import takes the first PLT
-entry even if a different file supplies the first call. Compile code
-accessing imported data with `-fPIC` to request GOT indirection. The
-reference handles `-fno-plt`, initialized pointers and versioned data
-without COPY relocations. The [C replay](../verification/link_dynamic_c.py)
+entry even if a different file supplies the first call. Compiling with
+`-fPIC` requests GOT indirection for imported data. Compiling with
+`-fPIE` can instead produce direct PC32 accesses that need
+[COPY relocations](#copy-relocations-in-a-pie). The reference also
+handles `-fno-plt`, initialized pointers and versioned data. The [C replay](../verification/link_dynamic_c.py)
 uses an initialized pointer into an imported array, updates one element,
 then calls through a versioned dependency and prints the result. It
 checks both input orders against GNU ld and Bald, with and without
@@ -184,6 +186,39 @@ glibc bindings and compares output and exit status with GNU ld and Bald.
 In each language, preloading an unrelated definition keeps the answer
 at 42. Overriding `op@APP_2` changes it to 33 and overriding the indirect
 dependency `step@STEP_1` changes it to 66.
+
+### COPY relocations in a PIE
+
+An ordinary C or freestanding PIE can refer directly to data in a
+supplied library. For example, after building the `count` library,
+compile a reader with GCC on x86-64.
+
+```sh
+echo 'extern long count; int main(void) {return count;}' | gcc -O2 -fPIE -x c -c -o reader.o -
+"$ref" -o reader -rpath '$ORIGIN' -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 --glibc reader.o libcount.so
+readelf -Wr reader
+python3 verification/link_dynamic_copy.py "$ref" --bald target/debug/bald-elf
+```
+
+The [input pass](../verification/LinkReferenceDynamicCopyInput.lean)
+allocates one aligned BSS reservation per resolved import with a text
+PC32 use. All regular uses, including GOT references from other files,
+then share its address. The new public definition keeps the source's
+size and binding. A versioned copy takes its version from Verneed.
+Protected, empty, ambiguous or unmapped sources fail the check.
+
+The [mixed reader](../verification/LinkReferenceDynamicExtended.lean)
+checks variable-sized storage alongside RELA, RELR and lazy PLT slots.
+It uses the same external glibc startup contract for ordinary C.
+The [proofs](../verification/LinkReferenceDynamicCopyProofs.lean)
+establish the rebased displacement, physical COPY record, source
+lookup excluding the executable and reverse lookup including it.
+The entire copy contains the provider's relocated bytes after any
+modeled call history. The [replay](../verification/link_dynamic_copy.py)
+checks two copies, a self-pointer, writes visible inside the provider,
+existing BSS, repair, eager and lazy calls, and damaged files. This path
+covers application data in supplied DSOs and excludes dynamic TLS,
+Rust startup and exception tables in the executable.
 
 ### Other runtime checks
 

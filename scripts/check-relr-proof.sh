@@ -185,6 +185,7 @@ check_dynamic_images() {
     python3 verification/link_dynamic_publication.py "$out/LinkReferenceDynamicMain" --bald "$linker"
     python3 verification/link_dynamic_exit.py "$out/LinkReferenceDynamicMain" --bald "$linker"
     python3 verification/link_dynamic_chain.py "$out/LinkReferenceDynamicMain" --bald "$linker"
+    python3 verification/link_dynamic_copy.py "$out/LinkReferenceDynamicMain" --bald "$linker"
     python3 verification/link_dynamic_relro.py "$out/LinkReferenceDynamicMain" --bald "$linker"
     python3 verification/link_dynamic_relr.py "$out/LinkReferenceDynamicMain" --bald "$linker"
     python3 verification/link_dynamic_hash.py "$out/LinkReferenceDynamicMain" --bald "$linker"

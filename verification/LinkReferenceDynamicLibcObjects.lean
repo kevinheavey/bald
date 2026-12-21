@@ -65,7 +65,8 @@ def needsBatch (b : ByteArray) : Except String Bool := do
     if LinkObjects.isTls s.flags then continue
     let rows := LinkObjects.rowOffsets f s
     if LinkArrays.isArray s.kind || s.kind == 8 || (s.flags &&& 1 != 0 && !rows.isEmpty) ||
-        rows.any (fun p => gotKind (number b (p+8) 4) || number b (p+8) 4 == 22) then
+        rows.any (fun p => gotKind (number b (p+8) 4) || number b (p+8) 4 == 22 ||
+          (number b (p+8) 4 == 2 && f.symbols[number b (p+12) 4]?.any (·.sect == 0))) then
       ordinary := true
   return ordinary
 
