@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 
 from link_reference_selection import archive_symbols
-from link_reference_slots import check_packed_symbols, eager_symbols, packed_symbols
+from link_reference_slots import check_eager_symbols, check_packed_symbols, eager_symbols, packed_symbols
 from link_reference_static import check_static
 from link_reference_boundaries import check_boundaries
 from link_reference_sharing import check_sharing
@@ -1171,6 +1171,8 @@ def check(ref, producers):
             require(("mandatory_extra" in table) == (case not in {"whole-gc", "whole-empty"}),
                     (case, "unexpected whole archive retention"))
         check_markers(case, table)
+        if case == "eager-symbols":
+            rejected += check_eager_symbols(ref, path, inputs)
         if case == "packed-symbols":
             rejected += check_packed_symbols(ref, path, inputs)
         if case == "markers":
@@ -1448,6 +1450,8 @@ def check(ref, producers):
             execute(alt, code)
             run(ref, "--audit", alt, *inputs)
             check_markers(case, symbols(alt))
+            if case == "eager-symbols":
+                rejected += check_eager_symbols(ref, alt, inputs)
             if case == "packed-symbols":
                 rejected += check_packed_symbols(ref, alt, inputs)
             rejected += stripped_checks(ref, case, alt, inputs, code)

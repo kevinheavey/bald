@@ -32,6 +32,8 @@ def eager_symbols():
             mov 56(%rcx), %rax
             sub 64(%rcx), %rax
             add %eax, %edi
+            add 72(%rcx), %edi
+            add 80(%rcx), %edi
             mov $60, %eax
             syscall
         .section .rodata
@@ -40,6 +42,10 @@ def eager_symbols():
             .quad local_byte, slot_last, slot_missing, slot_head, slot_zero
             .reloc ., R_X86_64_SIZE64, slot_zero
             .quad 0, slot_copy, slot_high, slot_low
+            .reloc ., R_X86_64_SIZE64, slot_copy
+            .quad 0
+            .reloc ., R_X86_64_SIZE32, slot_head
+            .long 0
         local_byte: .byte 3
     """))
     # Keep two distinct ELF indices that route to the same global ID.
@@ -51,6 +57,7 @@ def eager_symbols():
         .data
         .global slot_head, slot_zero, slot_last
         slot_head: .long 11
+        .size slot_head, .-slot_head
         .set slot_zero, 0
         .size slot_zero, 7
         slot_last: .long 19
@@ -58,7 +65,25 @@ def eager_symbols():
         .set slot_high, 0x7f000000
         .set slot_low, 0x7effffff
     """)
-    return "eager-symbols", 2 * (3 + 19) + 11 + 7 + 11 + 1, [caller, provider], []
+    return "eager-symbols", 2 * (3 + 19) + 11 + 7 + 11 + 1 + 4 + 4, [caller, provider], []
+
+
+def check_eager_symbols(ref, path, inputs):
+    table = symbols(path)
+    head, last = table["slot_head"][0], table["slot_last"][0]
+    data = Path(path).read_bytes()
+    # Two different ELF symbols resolve to the same definition. Check
+    # both address fields and the two size widths, including the high bytes.
+    group = struct.pack("<QQQQQQQI", head, 0, 7, head, 0x7F000000, 0x7EFFFFFF, 4, 4)
+    require(data.count(group) == 1, (path, "missing repeated addresses or sizes", head))
+    start = data.index(group)
+    for offset, fmt, value in ((24, "<Q", last), (48, "<Q", 2**32 + 4), (56, "<I", 0)):
+        damaged = bytearray(data)
+        struct.pack_into(fmt, damaged, start + offset, value)
+        broken = Path("bad-repeated")
+        broken.write_bytes(damaged)
+        run(ref, "--audit", broken, *inputs, failure="observed bytes")
+    return 3
 
 
 def packed_symbols():

@@ -70,8 +70,8 @@ theorem normalized (b : Base) {s : Symbols} (valid : Shape s) :
   have hit := List.getElem?_eq_getElem lt
   have lower : s.firstGlobal.val ≤ n.val := by simpa [source,index] using gl
   obtain ⟨a,read,plain,slot⟩ := assigned b hit lower
-  have mapping : s.row.val[(index n).val - (source b s).first_global.val]? = some n := by
+  have mapping : s.row.val[(index n).val - (source b s).first_global.val]? = some (s.redirect n) := by
     simpa [source,index] using Symbols.globalId hit lower
-  exact ⟨a,n,read,mapping,plain,by simpa [index] using slot⟩
+  exact ⟨a,s.redirect n,read,mapping,plain,by simpa [index] using slot⟩
 
 end LinkReference.Slots

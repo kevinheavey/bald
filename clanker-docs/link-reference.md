@@ -876,9 +876,12 @@ placements from the entry and relocation graph alone.
    partition, including the null symbol. [A proof](../verification/LinkReferenceDefinitions.lean)
    shows that a row precedes this boundary exactly when its binding
    is local. Both writers and [the size view](../verification/aeneas/LinkBatchSizes.lean)
-   use this same boundary. Each global reference gets an ID equal to
-   its input slot. The Rust query follows the
-   file map and that ID to a symbol in a normalized defining file.
+   use this same boundary. [The file map](../verification/aeneas/LinkBatchRoutes.lean)
+   assigns the first global slot with the same symbol key and weak
+   binding as the representative. Repeated queries get a single ID.
+   Both Rust lookups use this ID to reach the representative in a
+   normalized defining file. The input index still selects where to
+   write the value and which symbol to inspect for an undefined weak.
    Weak misses carry no defining symbol. The address, flags, sizes and
    definitions are fixed before either writer starts. The same zero-valued
    symbol can supply an address of zero and a size of 23 at several sites.
@@ -946,7 +949,7 @@ placements from the entry and relocation graph alone.
    straddles that boundary and gives two input indices the same name.
 
    The replay uses the computed local values, a normalized file with
-   one ID per global reference, an empty sweep mask and ordinary
+   a shared ID for repeated queries, an empty sweep mask and ordinary
    non-section global symbols. Prefetch is a no-op. Lazy assignment,
    the single-global shortcut, mixed TLS, arena allocation and the
    postprocessing of merged sections are outside this result.
@@ -957,7 +960,10 @@ placements from the entry and relocation graph alone.
 
 The [eager-symbols fixture](../verification/link_reference_slots.py)
 uses two different ELF indices for one name, a local section reference,
-a weak miss and an absolute zero with a nonzero size. It runs the Lean,
+a weak miss and an absolute zero with a nonzero size. The two indices
+request the same address and both widths of the symbol size. The audit
+rejects changing the second address or either size, including damage
+confined to the upper half of the 64-bit field. It runs the Lean,
 Bald and GNU ld images and audits the loaded bytes before and after
 stripping.
 
