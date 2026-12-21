@@ -46,6 +46,16 @@ impl Case {
             .collect()
     }
 
+    fn section_bytes(&self, file: &str, name: &str) -> (usize, Vec<u8>) {
+        let headers = self.readelf("-SW", file);
+        let line = headers.lines().find(|line| line.split_whitespace().any(|s| s == name)).unwrap();
+        let mut fields = line.split_whitespace().skip_while(|s| *s != name);
+        let start = usize::from_str_radix(fields.nth(3).unwrap(), 16).unwrap();
+        let len = usize::from_str_radix(fields.next().unwrap(), 16).unwrap();
+        let data = std::fs::read(self.dir.join(file)).unwrap();
+        (start, data[start..start + len].to_vec())
+    }
+
     /// `sh_size` of the section `name` in `file`.
     fn section_size(&self, file: &str, name: &str) -> u64 {
         let text = self.readelf("-SW", file);
@@ -284,25 +294,61 @@ fn compressed_partial_link_preserves_shard_boundaries_and_an_aligned_raw_section
            .p2align 12
            .byte 9,8,7"#,
     );
-    let section = |file: &str, name: &str| {
-        let headers = case.readelf("-SW", file);
-        let line = headers.lines().find(|line| line.split_whitespace().any(|s| s == name)).unwrap();
-        let mut fields = line.split_whitespace().skip_while(|s| *s != name);
-        let start = usize::from_str_radix(fields.nth(3).unwrap(), 16).unwrap();
-        let len = usize::from_str_radix(fields.next().unwrap(), 16).unwrap();
-        let data = std::fs::read(case.dir.join(file)).unwrap();
-        (start, data[start..start + len].to_vec())
-    };
-    let expected = section("d.o", ".debug_bulk").1;
+    let expected = case.section_bytes("d.o", ".debug_bulk").1;
     for linker in ["ld", "ld.lld"] {
         for flag in ["--compress-debug-sections=zlib", "--compress-debug-sections=zstd"] {
             case.link(linker, &["-r", flag, "d.o", "-o", "packed.o"]);
             assert!(case.section_size("packed.o", ".debug_bulk") < expected.len() as u64);
-            let (at, tiny) = section("packed.o", ".debug_tiny");
+            let (at, tiny) = case.section_bytes("packed.o", ".debug_tiny");
             assert_eq!(at % 4096, 0);
             assert_eq!(tiny, [9, 8, 7]);
             case.link(linker, &["-r", "--compress-debug-sections=none", "packed.o", "-o", "raw.o"]);
-            assert!(section("raw.o", ".debug_bulk").1 == expected, "{linker} {flag}");
+            assert!(case.section_bytes("raw.o", ".debug_bulk").1 == expected, "{linker} {flag}");
+        }
+    }
+}
+
+#[test]
+fn compressed_partial_links_write_relocations_at_their_final_offsets() {
+    skip_unless!(available("llvm-mc") && available("llvm-readelf"), "skip: llvm-mc or llvm-readelf unavailable");
+    let case = Case::new();
+    case.assemble(
+        "x86_64",
+        "data",
+        r#".text
+           .globl target
+           target: ret
+           .data
+           .rept 65537
+           .quad target+7
+           .endr
+           .section .debug_tiny,"",@progbits
+           .byte 1"#,
+    );
+    case.assemble(
+        "x86_64",
+        "debug",
+        r#".section .debug_bulk,"",@progbits
+           .rept 65539
+           .quad target-4
+           .endr"#,
+    );
+    for linker in ["ld", "ld.lld"] {
+        // With only a tiny debug section the encoder discards its stream.
+        // The large table must still be written at the original offset.
+        case.link(linker, &["-r", "--compress-debug-sections=none", "data.o", "-o", "plain.o"]);
+        case.link(linker, &["-r", "--compress-debug-sections=zlib", "data.o", "-o", "packed.o"]);
+        assert!(std::fs::read(case.dir.join("plain.o")).unwrap() == std::fs::read(case.dir.join("packed.o")).unwrap());
+        case.link(linker, &["-r", "--compress-debug-sections=none", "data.o", "debug.o", "-o", "plain.o"]);
+        for flag in ["--compress-debug-sections=zlib", "--compress-debug-sections=zstd"] {
+            case.link(linker, &["-r", flag, "data.o", "debug.o", "-o", "packed.o"]);
+            for (name, count) in [(".rela.data", 65537), (".rela.debug_bulk", 65539)] {
+                let (original, expected) = case.section_bytes("plain.o", name);
+                let (at, actual) = case.section_bytes("packed.o", name);
+                assert!(at < original);
+                assert_eq!(actual.len(), count * 24);
+                assert!(actual == expected, "{linker} {flag} {name}");
+            }
         }
     }
 }

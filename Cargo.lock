@@ -15344,6 +15344,7 @@ dependencies = [
  "bald-debug-compress",
  "bald-elf-types",
  "bald-input-cache-state",
+ "bald-output-build",
  "bald-par",
  "bald-rayon",
  "bald-relink-reuse",

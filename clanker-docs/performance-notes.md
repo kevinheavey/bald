@@ -571,6 +571,42 @@ targets with byte strings, two-byte strings, fixed records, and
 references into all three. A serial reference checks first copies,
 alignments and the ID of every input entry across segment boundaries.
 
+### Writing compressed partial links' relocation tables once (Ryzen 9 7950X3D, 2026-12-21)
+
+A partial link can write hundreds of MB of relocation records
+into the uncompressed image, then shift the same bytes when the
+debug sections shrink. Keep large ELF64 RELA tables in the plan
+until their final offsets are known. Check their original file
+offsets and lengths when matching them with section headers.
+If compression saves no space, write them at the original offsets.
+Keep the early write when a build ID needs the full image or the
+target needs byte swapping.
+
+Same kernel partial links, with the parallel output comparisons in
+both builds. Four balanced pairs per row with the cache disabled.
+Foreground medians in ms, fresh ext4 output unless marked.
+
+| Link | Before (ms) | After (ms) | Change |
+|---|---:|---:|---:|
+| GNU, zlib | 746 | 648 | -12.6% |
+| GNU, zlib, two workers | 2,273 | 2,117 | -7.0% |
+| GNU, zlib, existing output | 708 | 608 | -14.9% |
+| GNU, zlib, tmpfs | 654 | 583 | -10.2% |
+| LLD, zlib | 731 | 667 | -7.9% |
+| GNU, zstd | 978 | 896 | -4.9% |
+| GNU, uncompressed | 412 | 412 | -1.2% |
+
+The GNU zlib gains all cleared 1% in the Holm foreground screen
+across these seven rows. The two-worker and existing-output gains
+also cleared it through completion. In two separate no-fork pairs,
+peak RSS for fresh GNU zlib fell from 2,663 to 2,449 MiB. Two
+separate stats pairs put writing at 591 to 485 ms.
+
+Outputs matched byte for byte in the replays, in 144 links across
+six ELF targets and after changing or poisoning existing files.
+GNU ld and Bald each linked the resulting kernel object into
+the same final image they produced with the earlier object.
+
 ### Other experiments
 
 | Candidate | Observation | Decision |
