@@ -206,6 +206,17 @@ archive extraction, visibility precedence and C++ COMDAT selection.
 The [static cases](../verification/link_reference_static.py) include
 freestanding GCC and Clang programs.
 
+## Excluded sections
+
+`SHF_EXCLUDE` removes a section from the static image before GC. It takes
+precedence over `SHF_GNU_RETAIN`. An excluded section cannot create a
+live relocation or supply storage for a reference from another section.
+The linker still reads its symbol declarations and validates archive
+indices. [The proof](../verification/LinkReferenceAttributes.lean)
+excludes these sections from the origins of retained contributions.
+[Tests](../verification/link_reference_excluded.py) cover code, data,
+BSS and ordinary and thin archives.
+
 ## ELF section groups
 
 A regular object or an archive member can contain an `SHT_GROUP` with
@@ -1277,8 +1288,8 @@ exception data.
   with the request's input files, including physical archive members.
   [Origin](../verification/LinkReferenceOrigin.lean) relates each retained
   part to an input section or a synthesized COMMON allocation. In the
-  other direction, every nonempty allocated payload section enters
-  the plan before archive, COMDAT and GC selection. The linker handles
+  other direction, every nonempty allocated payload section outside
+  `SHF_EXCLUDE` enters the plan before archive, COMDAT and GC selection. The linker handles
   [GNU property notes](#gnu-x86-properties) separately. [Rows](../verification/LinkReferenceRows.lean) relates
   symbolic fields in order to 24-byte RELA records in that input file.
   It recovers offsets, symbol slots, types and signed addends.
@@ -1390,7 +1401,8 @@ exception data.
   signature bytes in extraction order. A group can never discard a
   command-line assignment or absolute definition.
 * [retained_input](../verification/LinkReferenceAttributes.lean) proves
-  that a nonempty allocated section marked `SHF_GNU_RETAIN` survives GC
+  that a nonempty allocated section marked `SHF_GNU_RETAIN` and free
+  of `SHF_EXCLUDE` survives GC
   exactly when its object is selected and its group survives. Marking a
   section does not extract a dormant archive member. In the same module,
   `merge_bytes` proves that every byte of a live mergeable contribution
@@ -2253,6 +2265,7 @@ default, internal, hidden and protected global and weak symbols, GNU unique
 object definitions, absolute definitions,
 global `STT_OBJECT` and `STT_COMMON` tentative definitions,
 [ordinary and COMDAT groups](#elf-section-groups), GNU section retention,
+[excluded sections](#excluded-sections),
 [GNU x86 properties](#gnu-x86-properties),
 optional section GC, the frame records
 described above and x86-64 RELA types 64, PC32, PLT32,

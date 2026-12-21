@@ -404,9 +404,14 @@ def emptyAnchor (b : ByteArray) (strings : Section) (f : FileInfo) (sec : Sectio
       (number b 18 2 == 62 &&
         (nameAt b strings (number b (number b 40 8 + sec.index*64) 4)).toOption.any sectionIdentifier))
 
+/-- SHF_EXCLUDE suppresses the contribution even without section GC.
+Keep symbol and archive metadata available for resolution diagnostics. -/
+def excluded (sec : Section) := sec.flags &&& 0x80000000 != 0
+
 def readPart (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
     (md : Metadata) (sec : Section) : ResultOf (Option (Part × List SizeSite)) := do
-  if sec.flags &&& 2 == 0 || (mode != .certificate && sec.kind == 7 && sec.flags == 2) || (sec.size == 0 &&
+  if sec.flags &&& 2 == 0 || (mode != .certificate && (excluded sec || (sec.kind == 7 && sec.flags == 2))) ||
+      (sec.size == 0 &&
       !(mode == .reference && emptyAnchor b md.strings f sec)) then return none
   let off := number b 40 8 + sec.index*64
   let name ← nameAt b md.strings (number b off 4)

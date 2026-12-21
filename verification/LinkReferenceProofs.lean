@@ -214,7 +214,7 @@ run_cmd do
       ``Tls.Audit.local_exec, ``Tls.Audit.delivered,
       ``Frame.chain, ``Frame.Chain.member, ``Frame.entry, ``Frame.points_to,
       ``Frame.kept_with_code, ``Frame.preserved,
-      ``attributes, ``retained_input, ``merge_bytes,
+      ``attributes, ``excluded_absent, ``retained_input, ``merge_bytes,
       ``anonymous, ``zero_slot, ``zero_origin, ``zero_bytes, ``zero_store,
       ``live_binding, ``site_origin, ``missing_weak,
       ``absolute_target, ``absolute_bytes, ``absolute_directory, ``LinkObjects.parse_constants,
