@@ -26,7 +26,7 @@ def Base.example : Base := by
 private def sym (r : Locals.bald_elf_abi.Sym) : Sym :=
   ⟨r.st_name,r.st_info,r.st_other,r.st_shndx,r.st_value,r.st_size⟩
 
-private def piece (p : Locals.bald_layout_placement.Placement) : Placement :=
+private def piece (p : Locals.bald_layout_placement.Placement) : Globals.bald_layout_placement.Placement :=
   ⟨p.out_sec,p.offset⟩
 
 private def output (b : Base) (o : Locals.bald_layout_merge_types.OutputSection) : OutputSection :=
