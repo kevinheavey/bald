@@ -1961,11 +1961,14 @@ placements from the entry and relocation graph alone.
 
    [The archive fixture](../verification/link_reference_partition.py)
    reaches the native GNU sharding thresholds with a dormant member.
-   The two selected objects read the same globals in different orders,
-   including weak references to strong definitions. It checks GNU ld
-   and both Bald driver modes against the selected inputs, compares
-   single- and multi-worker output, and corrupts both address and
-   size fields to check rejection.
+   Two objects read the same globals in different orders, including
+   weak references to strong definitions. A third supplies only a
+   zero-fill object. The test reads its address and size from both
+   files and runs the image to check the zero value. Lean audits one
+   image against the full archive and the rest against the selected
+   objects. The test covers GNU ld and both Bald driver modes, compares
+   output at one and four workers within each mode, and checks rejection
+   after changing address and size fields.
 
    [The replay](../verification/aeneas/LinkSlotInput.lean) passes
    the two slices returned by the local loop into the global loop.
