@@ -28,8 +28,8 @@ def Unresolved (r : Request) (j : Job) (s : Edge) :=
   ∃ ms i ps abs, r.members = .ok ms ∧
     decodeWith r.regular ms r.options .reference = .ok (i,ps,abs) ∧
     (select j.source.input).map Object.fileSlot = (select i).map Object.fileSlot ∧
-    identifier s.secName = true ∧ s.name.bytes = spelling s.secName s.stop ∧
-    s.ids = ((surviving i ps).filter (·.name == s.secName)).map (·.block.id) ∧
+    named s.secName = true ∧ s.name.bytes = spelling s.secName s.stop ∧
+    s.ids = ((surviving i ps).filter (fun p => LinkArrays.canonical p.name == s.secName)).map (·.block.id) ∧
     lookup i (key s.name.bytes) = none ∧
     ∃ ref ∈ (select i).flatMap Object.refs, ref.key = key s.name.bytes
 

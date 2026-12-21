@@ -33,6 +33,7 @@ private def ordinary (rs : Packing.ScriptLayout.Rules) (n : List Nat) (flags kin
   | 2, 1 => family ".rodata" || (riscv && family ".srodata") || isUnwind n || custom
   | 2, 0x70000001 => isUnwind n
   | 3, 1 => family ".data" || (riscv && family ".sdata") || custom
+  | 3, 14 | 3, 15 | 3, 16 => machine == 62 && (LinkArrays.family n).any (·.kind == kind)
   | 3, 8 => family ".bss" || (riscv && family ".sbss") || custom
   | _, _ => false
 

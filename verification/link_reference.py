@@ -17,6 +17,7 @@ from link_reference_pooling import check_pooling
 from link_reference_subranges import check_subranges
 from link_reference_sections import check_sections
 from link_reference_entities import check_entities
+from link_reference_arrays import check_arrays
 from link_reference_tools import (
     assemble, at, execute, require, run, symbol_table, symbol_table_header, symbols, sym64,
 )
@@ -1792,6 +1793,7 @@ def main():
             check_subranges(ref, producers)
             check_sections(ref, producers)
             check_entities(ref, producers)
+            check_arrays(ref, producers)
 
 
 if __name__ == "__main__":

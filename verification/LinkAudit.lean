@@ -1,4 +1,4 @@
-import LinkHints
+import LinkArrayAudit
 
 namespace LinkObjects
 open LinkPlan LinkResolve LinkLayout Relr.Elf Relr.Elf.Objects Relr.Mapping
@@ -102,7 +102,7 @@ private def locateParts (j : Job) (b : ByteArray) (out : FileInfo) (ps : List Se
   let mut seeds := []
   let mut complete := true
   let mut frame := 0
-  let marked := j.options.hints
+  let marked ← ArrayAudit.hints j b out ps
   for p in j.parts do
     let hint ← if p.block.unwind then some <$> frameBase b out frame
       else pure (marked.lookup p.block.id)
@@ -136,11 +136,13 @@ def placeParts (j : Job) (b : ByteArray)
     if provided.contains defn.name.bytes then
       let header := defn.name.bytes == "__ehdr_start".toList.map Char.toNat
       let localizedHeader := header || defn.name.bytes == "__executable_start".toList.map Char.toNat
+      let array := j.options.privateMarker defn.name.bytes
       let matchesBoundary := f.symbols.toList.filter fun s => s.name == defn.name.bytes &&
-        (s.binding != 0 || localized other s || (localizedHeader && (header || s.other == 2)))
+        (s.binding != 0 || localized other s || array || (localizedHeader && (header || s.other == 2)))
       let [a] := matchesBoundary | throw "missing or ambiguous linker-defined symbol"
       need (a.kind == 0 && a.binding ≤ 1 &&
-        (a.other == other || (localizedHeader && a.binding == 0 && a.other == 2 && other == 0)) &&
+        (a.other == other || (array && a.binding == 0 && a.other == 0) ||
+          (localizedHeader && a.binding == 0 && a.other == 2 && other == 0)) &&
         (a.sect == shnAbs || (a.sect > 0 && a.sect < f.sections.size)) &&
         a.value == defn.value && a.size == 0) "stale linker-defined symbol"
       continue

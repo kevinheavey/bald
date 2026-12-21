@@ -81,7 +81,9 @@ theorem one_table (t : OutputTables) :
     · simp [nullHeader,SectionHeader.sectionAt]
     obtain ⟨x,_,rfl⟩ := List.mem_map.mp m
     simp only [SectionHeader.sectionAt,allocatedHeader]
-    split <;> decide
+    split
+    · decide
+    · simp [LinkArrays.ordinary_or_array]
   have seq : t.headers = basic ++ [t.symtab,t.strtab,t.shstrtab] := rfl
   rw [sections,seq,List.toList_toArray]
   have app : (basic ++ [t.symtab,t.strtab,t.shstrtab]).indexed =

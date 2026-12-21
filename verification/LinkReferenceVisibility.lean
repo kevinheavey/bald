@@ -40,13 +40,13 @@ theorem request_iff (ok : prepare r = .ok j) (name : Name) {v : Nat} (nz : v ≠
 
 /-- Read st_other from the emitted ELF64 row. Hidden dominates protected
 independently of extraction order and of the winner's own st_other.
-A generated section marker requests protected visibility. -/
+Array boundaries are hidden. Other section markers request protected visibility. -/
 theorem visibility_byte (ok : prepare r = .ok j) (file : Executable j out)
     {i : Nat} {sym : Objects.Symbol} (slot : (outputTables j).decoded.symbols[i]? = some sym)
     (global : (outputTables j).firstGlobal ≤ i) :
     let value := number out ((outputTables j).st.start + i*24 + 5) 1
-    (value = 2 ↔ Requests r j sym.name 2) ∧
-    (value = 3 ↔ ¬ Requests r j sym.name 2 ∧
+    (value = 2 ↔ Requests r j sym.name 2 ∨ j.options.privateMarker sym.name) ∧
+    (value = 3 ↔ ¬ Requests r j sym.name 2 ∧ j.options.privateMarker sym.name = false ∧
       (Requests r j sym.name 3 ∨ j.options.marked sym.name)) ∧
     (value = 0 ↔ ¬ Requests r j sym.name 2 ∧ ¬ Requests r j sym.name 3 ∧
       j.options.marked sym.name = false) := by
@@ -60,10 +60,11 @@ theorem visibility_byte (ok : prepare r = .ok j) (file : Executable j out)
   dsimp only
   rw [raw,binding.1,Job.other,ite_eq_right ne,Job.visibility,
     ← request_iff ok _ (by decide : 2 ≠ 0),← request_iff ok _ (by decide : 3 ≠ 0)]
-  simp only [List.contains_iff_mem]
+  simp only [Bool.or_eq_true,List.contains_iff_mem]
   by_cases h : (sym.name,2) ∈ (select j.source.input).flatMap Object.visibility
   · simp [h]
   by_cases p : (sym.name,3) ∈ (select j.source.input).flatMap Object.visibility <;>
-    cases j.options.marked sym.name <;> simp [h,p]
+    cases e : j.options.marked sym.name <;> cases q : LinkArrays.boundary sym.name <;>
+    simp [h,p,LinkOptions.privateMarker,e,q]
 
 end LinkReference

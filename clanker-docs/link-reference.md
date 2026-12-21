@@ -298,20 +298,65 @@ links. The [tests](../verification/link_reference_sections.py) compare
 GCC and Clang programs under Lean, GNU ld and Bald and reject altered
 section headers, symbol values, table data and references.
 
+### Constructor and destructor arrays
+
+An ordinary static x86-64 link can collect three types of ELF function
+pointer arrays. A freestanding entry point can call the pointers between
+the start and exclusive end addresses. The program controls when the
+callbacks run. No C startup objects are required.
+
+| Section | First pointer | Past the last pointer | Usual traversal |
+| --- | --- | --- | --- |
+| `.preinit_array` | `__preinit_array_start` | `__preinit_array_end` | Forward |
+| `.init_array` | `__init_array_start` | `__init_array_end` | Forward |
+| `.fini_array` | `__fini_array_start` | `__fini_array_end` | Backward |
+
+The [reader](../verification/LinkArrays.lean) requires the matching ELF
+section type, writable allocated data, a whole number of eight-byte
+pointers, alignment at most eight and an entry size of zero or eight.
+It accepts decimal priorities from 0 through 65535 with up to five
+digits for constructors and destructors. For example, `.init_array.102`
+and `.init_array.00102` have the same priority. The linker puts numbered
+entries in ascending priority order followed by unnumbered entries.
+Equal priorities preserve input order. The output uses eight-byte
+alignment and entry size.
+
+Each selected array survives `--gc-sections` and retains its callbacks
+even without a reference to either endpoint. An array alone does not
+extract an archive member. The linker supplies hidden absolute endpoints
+on demand for nonempty arrays after ordinary symbol resolution.
+The [full audit](../verification/LinkArrayAudit.lean) also accepts the
+local symbols emitted by GNU ld and Bald. It checks the typed array
+header and uses it to locate anonymous pointers. Stripped audits need a
+reachable address as for other section ranges. Script placement and
+the runtime profile do not support these arrays.
+
+The [input and ordering proofs](../verification/LinkReferenceArrayProofs.lean)
+cover retention, numeric priorities, ties and emitted ELF section types.
+The [image proofs](../verification/LinkReferenceArrayImage.lean) show
+that the pointer arrays have no padding and recover eight-byte pointers
+from their input relocation and symbol slots. The
+[tests](../verification/link_reference_arrays.py) run GCC and Clang
+programs with callbacks in a thin archive and reject exchanged pointers,
+incorrect endpoints and malformed headers.
+
 ## Packed layout
 
 The default [section planner](../verification/LinkReferencePacking.lean)
 collects equal input names with the same low three flag bits and storage
-type, preserving input order within a section. Dotted names stay distinct.
-Frame records keep individual headers for the audit. Alignments above a
-page also start a separate section to avoid materializing large gaps.
+type. Each group preserves input order except for the numeric priorities
+of [function pointer arrays](#constructor-and-destructor-arrays).
+Other dotted names stay distinct. Frame records keep individual headers
+for the audit. Alignments above a page also start a separate section
+to avoid materializing large gaps.
 Each section starts at its strictest alignment and each contribution
 still gets its own aligned address and relocation base.
 
 The [compiled planner](../verification/LinkReferenceBuckets.lean)
-indexes eligible inputs by their full name, flags and storage class,
-then walks the original sequence to consume each group at its first
-occurrence. The map's iteration order cannot affect the file. The
+indexes eligible inputs by their output name, flags and storage class,
+then walks the [ordered inputs](../verification/LinkArrayOrder.lean) to
+consume each group at its first occurrence. The map's iteration order
+cannot affect the file. The
 `compiled` theorem proves equality with the filter-based planner and
 enables the compiler to substitute the indexed implementation.
 
@@ -324,7 +369,7 @@ ordinary sections after its separate template.
 
 The [coalescing proofs](../verification/LinkReferenceCoalescing.lean)
 show that each eligible class appears in exactly one output section,
-with all occurrences in input order. In a default layout with alignments
+with all occurrences in the order above. In a default layout with alignments
 up to one page, the payload loads have strictly increasing permission
 values. The planner needs at most three of them (R, RX, RW), regardless of
 the number of inputs or output sections. `program_bound` reads a count of
@@ -1215,7 +1260,8 @@ covers both generated functions and the proofs of agreement.
 The input profile covers regular ELF64 little-endian relocatables,
 nonempty ordinary `.text`, `.rodata`, `.data` PROGBITS contributions,
 `.bss` NOBITS and dotted subsections, [C identifier names](#named-section-ranges)
-on x86-64, [script-selected custom names](#script-placement),
+and [function pointer arrays](#constructor-and-destructor-arrays) on
+x86-64, [script-selected custom names](#script-placement),
 local and section-symbol references,
 default, hidden and protected global and weak symbols, absolute definitions,
 nonempty global `STT_OBJECT` COMMON declarations,

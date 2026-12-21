@@ -114,7 +114,7 @@ def supportedAction : Script.Action → Bool
 
 def plan (src : String) (ps : List Part) : Option (Plan ps) := do
   -- The frame audit needs individual .eh_frame headers in input order.
-  guard (!ps.any (·.block.unwind))
+  guard (!ps.any fun p => p.block.unwind || (LinkArrays.family p.name).isSome)
   let cs ← Script.script src
   guard (cs.all fun c => c.assignment.all supportedExpr && c.address.all supportedExpr &&
     c.body.all supportedAction)

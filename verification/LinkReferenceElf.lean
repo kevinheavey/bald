@@ -105,10 +105,11 @@ structure AllocSection where
   file : Nat
   size : Nat
   alignment : Nat
+  array : Option LinkArrays.Family
 
 def Packing.OutputSection.row (s : Packing.OutputSection) : AllocSection :=
   let g := s.placed.group
-  ⟨g.name,g.zero,g.first.flags &&& 7,s.placed.addr,s.file,s.placed.stop-s.placed.addr,g.align⟩
+  ⟨g.name,g.zero,g.first.flags &&& 7,s.placed.addr,s.file,s.placed.stop-s.placed.addr,g.align,LinkArrays.family g.first.name⟩
 
 /-- Shape of the non-loaded ELF directory. Index zero in each
 directory is a reserved null row. -/
@@ -158,7 +159,8 @@ def shstr (t : OutputTables) := t.str + (pool t.names).length
 def nullHeader : SectionHeader := ⟨[],0,0,0,0,0,0,0,0,0⟩
 
 def allocatedHeader (s : AllocSection) : SectionHeader :=
-  ⟨s.name,if s.zeroFill then 8 else 1,s.flags,s.addr,s.file,s.size,0,0,s.alignment,0⟩
+  ⟨s.name,if s.zeroFill then 8 else LinkArrays.code s.array,s.flags,s.addr,s.file,s.size,
+    0,0,s.alignment,if s.array.isSome then 8 else 0⟩
 
 def nameList (t : OutputTables) :=
   t.allocated.map AllocSection.name ++

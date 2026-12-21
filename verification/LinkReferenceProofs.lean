@@ -1,3 +1,4 @@
+import LinkReferenceArrayImage
 import LinkReferenceUnwindProofs
 import LinkReferenceTlsProofs
 import LinkReferencePadding
@@ -66,6 +67,8 @@ run_cmd do
       ``LinkPlan.selectBy_eq, ``LinkPlan.selected_shared, ``LinkPlan.keptBy_shared, ``LinkPlan.kept_shared,
       ``NameIndex.compiled,
       ``Packing.Buckets.equivalent, ``Packing.Buckets.compiled,
+      ``LinkObjects.input_order, ``LinkObjects.priority_plan,
+      ``Arrays.selected, ``Arrays.source, ``Arrays.ordered, ``Arrays.header, ``Arrays.dense, ``Arrays.callback,
       ``Packing.coalesced, ``Packing.maximal, ``Packing.ascending,
       ``Packing.runs_bound, ``Packing.program_bound,
       ``Packing.ordinary_perm, ``Packing.grouped, ``Packing.limits, ``Packing.Region.spans,

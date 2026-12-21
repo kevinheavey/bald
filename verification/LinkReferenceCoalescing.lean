@@ -56,12 +56,13 @@ termination_by ps.length
 decreasing_by exact Nat.lt_succ_of_le (List.length_filter_le ..)
 
 /-- All packable occurrences with matching name, permissions and storage
-class occur in one section, exactly in their original order. -/
+class occur in one section, in stable priority order. -/
 theorem coalesced {p : Part} {ps : List Part} (m : p ∈ ps) (ok : packable p) :
-    ((ordinary ps).filter fun g => joins p g.first).map Group.parts = [ps.filter (joins p)] := by
-  have member : p ∈ ps.filter (joins p) := List.mem_filter.mpr ⟨m,by simp [joins,alike,ok]⟩
-  have h := gathered_class p ps
-  have nonempty : (ps.filter (joins p)).isEmpty = false := by
+    ((ordinary ps).filter fun g => joins p g.first).map Group.parts = [(prioritize ps).filter (joins p)] := by
+  have member : p ∈ (prioritize ps).filter (joins p) :=
+    List.mem_filter.mpr ⟨(List.mergeSort_perm _ _).mem_iff.mpr m,by simp [joins,alike,ok]⟩
+  have h := gathered_class p (prioritize ps)
+  have nonempty : ((prioritize ps).filter (joins p)).isEmpty = false := by
     apply List.isEmpty_eq_false_iff.mpr
     intro he
     rw [he] at member
@@ -177,7 +178,7 @@ theorem ascending {ps : List Part} (small : ∀ p ∈ ps, p.alignment ≤ page) 
   have total : ∀ a b : Group, (decide (rank a ≤ rank b) || decide (rank b ≤ rank a)) :=
     by simp; omega
   simpa [ordinary] using List.pairwise_mergeSort (le := fun a b => decide (rank a ≤ rank b))
-    trans total (gather ps)
+    trans total (gather (prioritize ps))
 
 private theorem count {rs : List Run} (lo : Nat) (bound : lo ≤ 7)
     (order : rs.Pairwise (fun r t => r.first.perm < t.first.perm))
