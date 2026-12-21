@@ -11,8 +11,14 @@ def eligible (p : Part) :=
   p.stride > 0 && p.size > 0 && p.size % p.stride == 0 &&
   p.block.sites.all fun a => a.kind == .literal && a.key.isNone
 
+/-- GCC can qualify a read-only string section with its function
+name. External linkers can collect these in the same .rodata. -/
+def family (p : Part) :=
+  if (LinkReserved.ascii ".rodata.").isPrefixOf p.name then LinkReserved.ascii ".rodata"
+  else p.name
+
 def compatible (p q : Part) :=
-  eligible p && eligible q && p.name == q.name && p.flags == q.flags && p.stride == q.stride
+  eligible p && eligible q && family p == family q && p.flags == q.flags && p.stride == q.stride
 
 /-- The two ranges have the same end in memory and in the file.
 This also permits a sequence of whole constants at the end of a
@@ -37,7 +43,7 @@ private def candidate (actual : Option Layout) (p q : Part) : Bool :=
   p.size ≤ q.size && compatible p q &&
     (match actual with
     | some l => shared l p q
-    | none => (max 1 q.alignment) % (max 1 p.alignment) == 0 &&
+    | none => p.name == q.name && (max 1 q.alignment) % (max 1 p.alignment) == 0 &&
         (q.size-p.size) % (max 1 p.alignment) == 0) &&
     p.block.sites.map Site.addend == (q.block.sites.drop (q.size-p.size)).map Site.addend
 

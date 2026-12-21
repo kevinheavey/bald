@@ -145,9 +145,17 @@ include freestanding GCC and, when installed, Clang programs.
 Both audits accept producers that share identical read-only `SHF_MERGE`
 contributions or place a complete contribution at the end of a longer
 one. For example, `"lo\0"` can occupy the final three bytes of
-`"hello\0"`. The names, flags and entry sizes of the two input sections
-must agree. Both still need their own required alignment. A script
+`"hello\0"`. The flags and entry sizes of the two input sections must
+agree. Both still need their own required alignment. External linkers
+can collect differently named `.rodata.*` inputs into `.rodata`. A script
 requesting specific placements keeps the ordinary disjoint layout.
+
+Freestanding GCC and Clang programs can use the same local name for
+different constants. The full audit compares every retained local row,
+including the number of copies with the same name and address. A linker
+can omit a temporary `.L*` name on a mergeable section if it is local,
+untyped and has zero size. The audit still has to recover the section's
+address and verify all its bytes and references.
 
 The [sharing check](../verification/LinkReferenceSharing.lean) removes
 redundant literal writes from a physical plan, leaving symbol resolution

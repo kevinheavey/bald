@@ -16,11 +16,34 @@ localize it. A default-visible local is never a substitute. -/
 private def localized (other : Nat) (s : Symbol) :=
   other == 2 && s.binding == 0 && s.other == 2
 
+private def temporary (p : Part) (s : Symbol) :=
+  p.flags &&& 16 != 0 && s.info == 0 && s.size == 0 && s.other == 0 &&
+    (LinkReserved.ascii ".L").isPrefixOf s.name
+
+/-- Local constant labels may coincide after merging. Check all their
+rows at once so that one surviving row cannot stand in for two.
+GNU ld and Bald can discard a temporary name altogether. Its address
+must still be recovered from other labels or incoming references. -/
+private def mergeLabels (j : Job) (out : FileInfo) (l : Layout) : ResultOf Unit := do
+  let names := (j.parts.flatMap fun p =>
+    if p.flags &&& 16 == 0 then []
+    else p.labels.filterMap fun s => if s.binding == 0 then some s.name else none).eraseDups
+  for name in names do
+    let rows := out.symbols.toList.filter fun s => s.name == name
+    let expected := j.parts.flatMap fun p => p.labels.filterMap fun s =>
+      if s.binding != 0 || s.name != name || (rows.isEmpty && temporary p s) then none
+      else some ((atId l p.block.id).address+s.value,s.info,s.other,s.size)
+    let actual := rows.filterMap fun s =>
+      if s.binding == 0 && s.sect > 0 && s.sect < out.sections.size then
+        some (s.value,s.info,s.other,s.size)
+      else none
+    need (expected.isPerm actual) "missing or misplaced mergeable local symbol"
+
 private def labelBase (j : Job) (p : Part) (out : FileInfo) (hint : Option Nat) :
     ResultOf (Option Nat) := do
   let mut addr := hint
   -- Local names may repeat in other files. Recover the base from
-  -- unambiguous labels first, then require one match at each offset.
+  -- unambiguous labels first, then check the remaining rows.
   let mut deferred : List (Symbol × List Symbol) := []
   for sym in p.labels do
     if !labelMatches j p sym then continue
@@ -28,7 +51,9 @@ private def labelBase (j : Job) (p : Part) (out : FileInfo) (hint : Option Nat) 
     let matchesName := out.symbols.toList.filter (fun s =>
       s.name == sym.name && ((s.binding == 0) == (sym.binding == 0) || localized other s) &&
       s.sect > 0 && s.sect < out.sections.size)
+    if matchesName.isEmpty && temporary p sym then continue
     if sym.binding == 0 && matchesName.length > 1 then
+      if p.flags &&& 16 != 0 then continue  -- checked together by mergeLabels
       deferred := (sym,matchesName) :: deferred
       continue
     let [found] := matchesName
@@ -147,6 +172,7 @@ private def placeParts (j : Job) (b : ByteArray)
     need (flags &&& 4 == 4 && (flags &&& 1 == 1) == (p.flags &&& 4 == 4) &&
       (flags &&& 2 == 2) == (p.flags &&& 1 == 1)) "load permissions"
     layout := Base.mk p.block.id a off :: layout
+  mergeLabels j f layout
   need (number b 24 8 == target layout j.start) "wrong entry point"
   return layout
 

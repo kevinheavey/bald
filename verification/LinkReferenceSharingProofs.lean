@@ -16,7 +16,7 @@ theorem verify_iff : verify j xs l b = true ↔ Verified j xs l b := by
 theorem overlap (ok : Preserves j xs l) :
     j.parts.Pairwise fun p q => ¬Apart l p q →
       p.flags &&& 16 ≠ 0 ∧ q.flags &&& 16 ≠ 0 ∧ p.flags = q.flags ∧
-      p.stride = q.stride ∧ p.name = q.name ∧ p.zeroFill = false ∧ q.zeroFill = false ∧
+      p.stride = q.stride ∧ family p = family q ∧ p.zeroFill = false ∧ q.zeroFill = false ∧
       (atId l p.block.id).address + p.size = (atId l q.block.id).address + q.size ∧
       (atId l p.block.id).file + p.size = (atId l q.block.id).file + q.size := by
   apply List.Pairwise.imp _ ok.2.1
