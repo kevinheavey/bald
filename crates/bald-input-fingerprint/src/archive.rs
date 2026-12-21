@@ -137,18 +137,25 @@ pub fn members(bytes: &[u8], hash: u64) -> Option<Arc<[Member]>> {
     })
 }
 
+/// Look up physical members of this whole archive by exact byte range.
+/// A sliced or converted member still needs its own digest.
+pub fn recorded(bytes: &[u8], hash: u64) -> Option<impl Fn(&[u8]) -> Option<u64> + Sync + '_> {
+    let noted = members(bytes, hash)?;
+    let start = bytes.as_ptr() as usize;
+    Some(move |member: &[u8]| {
+        let at = (member.as_ptr() as usize).checked_sub(start)?;
+        if at.checked_add(member.len())? > bytes.len() {
+            return None;
+        }
+        let index = noted.binary_search_by_key(&at, |&(at, ..)| at).ok()?;
+        let (_, size, hash) = noted[index];
+        (size == member.len()).then_some(hash)
+    })
+}
+
 /// The [`probe_hash`] of a member of the archive `bytes`, whose hash is
 /// `hash`: the one noted when the archive was hashed, if it was, else made.
 pub fn member_hash(bytes: &[u8], hash: u64) -> impl Fn(&[u8]) -> u64 + Sync {
-    let noted = members(bytes, hash);
-    let start = bytes.as_ptr() as usize;
-    move |member: &[u8]| {
-        let at = (member.as_ptr() as usize).wrapping_sub(start);
-        let noted = noted.as_deref().and_then(|noted| {
-            let index = noted.binary_search_by_key(&at, |&(at, ..)| at).ok()?;
-            let (_, size, hash) = noted[index];
-            (size == member.len()).then_some(hash)
-        });
-        noted.unwrap_or_else(|| probe_hash(member))
-    }
+    let noted = recorded(bytes, hash);
+    move |member: &[u8]| noted.as_ref().and_then(|lookup| lookup(member)).unwrap_or_else(|| probe_hash(member))
 }

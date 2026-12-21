@@ -763,12 +763,21 @@ fn try_persist(
     // What each archive member the link read hashes to, for the first
     // patch to tell a rebuilt archive's unchanged members by. Off the
     // caller's path, or where there is little to hash.
-    let members: Vec<(&Record<'_>, Option<u64>, u32)> = (records.iter().zip(&blobs).zip(&member_hashes).zip(&checks))
-        .filter(|(((r, blob), _), _)| blob.is_some() && member(r))
-        .map(|(((r, _), &hash), &check)| (r, hash, check))
-        .collect();
+    let mut members: Vec<(&Record<'_>, Option<u64>, u32)> =
+        (records.iter().zip(&blobs).zip(&member_hashes).zip(&checks))
+            .filter(|(((r, blob), _), _)| blob.is_some() && member(r))
+            .map(|(((r, _), &hash), &check)| (r, hash, check))
+            .collect();
     let bytes = members.iter().fold(0usize, |bytes, (r, _, _)| bytes.saturating_add(r.data.len()));
     if incremental && out_stat.is_some() && !members.is_empty() && (!foreground || bytes <= FOREGROUND_MEMBER_BYTES) {
+        if whole && members.iter().any(|(_, hash, _)| hash.is_none()) {
+            let recorded = bald_elf_archive_patch::member_digests(hashed_notes.clone());
+            for (record, hash, _) in &mut members {
+                if hash.is_none() {
+                    *hash = recorded(record.data);
+                }
+            }
+        }
         let weight = |&(r, hash, _): &(&Record<'_>, Option<u64>, u32)| if hash.is_some() { 0 } else { r.data.len() };
         let hashes =
             parallel_map(threads, &members, weight, |(r, hash, _)| hash.unwrap_or_else(|| probe_hash(r.data)))?;
