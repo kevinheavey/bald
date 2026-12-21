@@ -2204,6 +2204,14 @@ placements from the entry and relocation graph alone.
    the local number store and the final per-shard limit. Reversed
    branches and changes to those operands must fail the check.
 
+   The [compiled resolution walk](../verification/aeneas/control/ShardSlots.lean)
+   checks that map entries and file IDs share the shard base. It
+   follows both range offsets, the empty-file skip and the optional
+   lookahead. Only the keyed branch reads a pointer at the suffix
+   index. The other branch loads the occurrence's local number.
+   Both rebase and write through the same file handle and index.
+   The check rejects six branch reversals and 34 operand mutations.
+
    [Counting one shard](../verification/aeneas/LinkKeyCensus.lean)
    in the permutation of distinct spellings gives the actual sum of
    keyed and unkeyed counts, even for an uneven partition. The
