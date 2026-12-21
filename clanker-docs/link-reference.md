@@ -195,6 +195,38 @@ an unshared link. The [tests](../verification/link_reference_sharing.py)
 cover GNU ld's suffix sharing, Bald's repeated constants, stripped
 executables and altered inputs that would require separate storage.
 
+### Independent merge entries
+
+Two files can both contain `"shared"` between different neighbors.
+With `--merge-constants`, the [entry pass](../verification/LinkReferenceEntities.lean)
+can give each string or fixed-width constant its own address and store
+the common string once. Pass the same option to `--check`. Both audits
+try the original contributions first, then recover individual entry
+addresses if needed. This allows other linkers to reorder the entries.
+
+The pass runs after GC. Each entry needs a live address reference.
+All labels must be local and fit within one entry. A string ends at a
+whole zero code unit, so a zero byte inside a wide character does not
+split the string. An entry's alignment is the greatest common divisor of
+the section alignment and the entry's original offset.
+Public arrays, labels spanning entries and sections with ambiguous
+references keep their original internal layout. Script placement and
+generated named section ranges also keep contributions intact.
+
+For an absolute 64-, 32- or signed 32-bit relocation to a section symbol,
+the addend selects a byte in the original section. For a local label,
+the addend applies to the moved label, including for PC-relative uses.
+PC-relative references to a section symbol keep the section together.
+The [entry checks](../verification/LinkReferenceEntityLink.lean) verify
+the boundaries, symbol resolution and transformed fields. The
+[byte proofs](../verification/LinkReferenceEntityProofs.lean) recover
+each input byte and the relocated references from loaded memory. The
+[symbol proofs](../verification/LinkReferenceEntityRows.lean) read back
+shifted local labels and generated load boundaries. The
+[tests](../verification/link_reference_entities.py) include GCC and Clang
+objects in thin archives, repeated constants, empty and wide strings,
+interior pointers and damaged symbol rows.
+
 ## Linker-defined symbols
 
 The ordinary static CLI tries [the core linker](../verification/LinkReferenceInput.lean)
@@ -1178,8 +1210,7 @@ Mergeable read-only constants keep their input layout by default.
 The reference accepts whole fixed-width units without relocations.
 String sequences must end in a zero code unit of width 1, 2, 4 or 8.
 The producer and audits allow [shared storage](#mergeable-strings-and-constants)
-when each contribution still has a single base address. They do not
-support splitting or reordering the entries within a contribution.
+for whole contributions and for [individually referenced entries](#independent-merge-entries).
 Every nonempty lazy archive needs a [GNU index](../verification/LinkAr.lean).
 A whole archive may omit the index. Each present index must agree with
 its own members, even in an unused archive. The [whole-archive proofs](../verification/LinkReferenceWholeProofs.lean)

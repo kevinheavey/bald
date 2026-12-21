@@ -24,7 +24,7 @@ import LinkReferenceUnique
 import LinkReferenceCommands
 import LinkReferencePublished
 import LinkReferenceVisibility
-import LinkReferenceSectionImage
+import LinkReferenceEntityRows
 import LinkReferenceExports
 import LinkReferenceWinnerRow
 import LinkReferenceAbsolute
@@ -85,6 +85,10 @@ run_cmd do
       ``read_programs, ``Boundaries.resolvedWith, ``Boundaries.winnerWith,
       ``Merge.programs_read, ``Merge.verified, ``Merge.write_correct, ``Merge.link_correct, ``Merge.checked_image,
       ``Merge.boundary, ``Merge.symbol_row, ``Merge.boundary_row,
+      ``Entities.alias_input, ``Entities.label_row, ``Entities.local_row, ``Entities.boundary_row,
+      ``Entities.expanded, ``Entities.same_files, ``Entities.winner, ``Entities.selected, ``Entities.moved, ``Entities.read,
+      ``Entities.literal_byte, ``Entities.original, ``Entities.target_entry, ``Entities.relocated,
+      ``Entities.unchanged, ``Entities.packed_cases, ``Entities.link_correct, ``Entities.checked_image, ``Entities.audited,
       ``SectionBounds.provided, ``SectionBounds.unused, ``SectionBounds.winner,
       ``SectionBounds.extent, ``SectionBounds.constructed, ``SectionBounds.rooted,
       ``SectionBounds.write_correct, ``SectionBounds.check_iff, ``SectionBounds.link_correct,
