@@ -1019,6 +1019,15 @@ prefix and takes three bytes when replaced by a NOP.
   the section below its inputs' own alignment (ld64.lld then misaligns them).
 - `-upward_library`, `-upward-l`, `-upward_framework` write
   LC_LOAD_UPWARD_DYLIB in dylibs (ld64.lld ignores them).
+- `-sectcreate` into a zero-fill section (`__bss`, `__common`,
+  `__thread_bss`) is refused: its bytes would never reach the file.
+  ld64.lld grows the section and drops them.
+- A pointer that needs a rebase or bind in a data segment `-segprot` maps
+  read-only, other than an `SG_READ_ONLY` one dyld unprotects, is refused
+  as a text relocation is: dyld could not write it. ld64.lld links it.
+- An `ARM64_RELOC_AUTHENTICATED_POINTER` in a plain arm64 image becomes an
+  unsigned pointer, as ld64 strips it when the output cannot authenticate
+  (ld64 also warns). ld64.lld refuses it.
 - Deduplication of identical functions runs only at `-O1` and above or with
   `-deduplicate`, not by default as in ld64.
 - Not done: `-static -pie` (ld64 slides a static PIE through local

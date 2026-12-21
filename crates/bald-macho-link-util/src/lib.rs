@@ -27,15 +27,15 @@ fn relocation_field(bytes: &[u8], offset: usize) -> Result<FixedRecord<'_, 8>> {
     })
 }
 
-/// The data segment holding `address`, and that segment's base.
+/// The data segment holding `address`, and that segment.
 fn data_segment(
     data_segments: &[SegOut],
     text_segment_index: OutputSegmentId,
     address: u64,
-) -> Option<(OutputSegmentId, u64)> {
+) -> Option<(OutputSegmentId, &SegOut)> {
     let (k, segment) =
         (data_segments.iter().enumerate()).find(|(_, sg)| address >= sg.vmaddr && address < sg.vmaddr + sg.vmsize)?;
-    Some((OutputSegmentId::from_usize_unchecked(text_segment_index.index() + 1 + k), segment.vmaddr))
+    Some((OutputSegmentId::from_usize_unchecked(text_segment_index.index() + 1 + k), segment))
 }
 
 /// Where placed section `si` of object `oi` lands, when dyld fixes up
@@ -278,9 +278,24 @@ pub fn collect_pointers(par: &bald_par::Par, input: &PointerInputs<'_>) -> Resul
                             sec.sectname
                         );
                     }
-                    let Some((seg, seg_base)) = data_segment(data_segments, text_segment_index, field_addr) else {
+                    let Some((seg, segment)) = data_segment(data_segments, text_segment_index, field_addr) else {
                         continue;
                     };
+                    // dyld makes only SG_READ_ONLY segments writable while it
+                    // applies fixups; `-segprot` may map another read-only.
+                    if segment.initprot & bald_macho_types::VM_PROT_WRITE == 0
+                        && segment.flags & bald_macho_types::SG_READ_ONLY == 0
+                    {
+                        bail!(
+                            "{}: pointer at {field_addr:#x} in {},{} needs a {fixup}, but segment {} is \
+                                 not writable",
+                            obj.name,
+                            sec.segname,
+                            sec.sectname,
+                            segment.name
+                        );
+                    }
+                    let seg_base = segment.vmaddr;
                     if let Some((name, ord)) = bound {
                         // dyld overwrites the field, so the bind carries its implicit addend.
                         direct_binds.push(NamedBind {
