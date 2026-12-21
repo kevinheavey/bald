@@ -1,4 +1,4 @@
-//! Write an ordered sequence of pieces into a new side artifact.
+//! Write an ordered sequence of pieces into a staged output.
 use bald_error::implementation::io_context_message as io_msg;
 use bald_output_io::OutputTransaction;
 use std::path::Path;
@@ -8,7 +8,7 @@ use std::path::Path;
 pub fn write(par: &bald_par::Par, path: &Path, parts: &[&[u8]], transaction: &OutputTransaction) -> anyhow::Result<()> {
     let mut file = bald_output_io::create_artifact(par, path, transaction)?;
     #[cfg(target_os = "linux")]
-    if transaction.resolve(path).as_ref() != path && write_mapped(par, &file, parts).is_some() {
+    if transaction.resolve(path).as_ref() != path && write_mapped(par, &file, parts, false).is_some() {
         return Ok(());
     }
     parts
@@ -17,21 +17,44 @@ pub fn write(par: &bald_par::Par, path: &Path, parts: &[&[u8]], transaction: &Ou
         .map_err(|e| io_msg(e, format!("cannot write output artifact {}", path.display())))
 }
 
-/// Only the transaction's fresh staging file can be mapped here. Reserve
+/// Overwrite a completed ELF on the transaction's private staging file.
+/// The caller has dropped the ELF mapping and will set the final length.
+pub fn replace(
+    par: &bald_par::Par,
+    file: &std::fs::File,
+    parts: &[&[u8]],
+    path: &Path,
+    transaction: &OutputTransaction,
+) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        transaction.resolve(path).as_ref() != path && write_mapped(par, file, parts, true).is_some()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (par, file, parts, path, transaction);
+        false
+    }
+}
+
+/// Only the transaction's private staging file can be mapped here. Reserve
 /// the entire extent before the first write. Neither fallocate nor mmap
 /// advances the file cursor, so a failed mapping, even after earlier
 /// windows, leaves the sequential fallback ready to rewrite from byte zero.
 #[cfg(target_os = "linux")]
-fn write_mapped(par: &bald_par::Par, file: &std::fs::File, parts: &[&[u8]]) -> Option<()> {
+fn write_mapped(par: &bald_par::Par, file: &std::fs::File, parts: &[&[u8]], replace: bool) -> Option<()> {
     use nix::fcntl::{FallocateFlags, fallocate};
     use nix::sys::statfs::{EXT4_SUPER_MAGIC, fstatfs};
     use rayon::prelude::*;
     let len = parts.iter().try_fold(0usize, |sum, bytes| sum.checked_add(bytes.len()))?;
-    if len < 16 << 20 || rayon::current_num_threads() < 2 || fstatfs(file).ok()?.filesystem_type() != EXT4_SUPER_MAGIC {
+    // Replacing an ELF can reuse populated pages even with one writer.
+    // Extra mapping work pays off at a larger size than a new side file.
+    let minimum = if replace { 96 << 20 } else { 16 << 20 };
+    if len < minimum || rayon::current_num_threads() < 2 || fstatfs(file).ok()?.filesystem_type() != EXT4_SUPER_MAGIC {
         return None;
     }
     let metadata = file.metadata().ok()?;
-    if !metadata.is_file() || metadata.len() != 0 {
+    if !metadata.is_file() || (!replace && metadata.len() != 0) {
         return None;
     }
     fallocate(file, FallocateFlags::empty(), 0, len.try_into().ok()?).ok()?;
@@ -48,7 +71,7 @@ fn write_mapped(par: &bald_par::Par, file: &std::fs::File, parts: &[&[u8]]) -> O
     const WINDOW: usize = 128 << 20;
     for offset in (0..len).step_by(WINDOW) {
         let count = (len - offset).min(WINDOW);
-        // SAFETY: fresh transaction-owned regular file with space reserved for
+        // SAFETY: private transaction-owned regular file with space reserved for
         // the whole image. Each worker receives disjoint output bytes.
         let mut map = unsafe { memmap2::MmapOptions::new().offset(offset as u64).len(count).map_mut(file) }.ok()?;
         // Schedule by byte range even when the pieces are small or uneven.

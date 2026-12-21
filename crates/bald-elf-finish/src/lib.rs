@@ -849,7 +849,15 @@ pub fn finish_link_expanded<'link>(
         };
         match data {
             Image::Prefix(len) => image.truncate(len),
-            Image::Buffer(bytes) => image.replace(&bytes),
+            Image::Buffer(bytes) => image.replace_with(&bytes, |file| {
+                bald_output_prepopulate::artifact::replace(
+                    par,
+                    file,
+                    &[&bytes],
+                    &args.common.output,
+                    output_transaction,
+                )
+            }),
         }
         .with_context(|| format!("writing {}", staged.display()))?;
     }

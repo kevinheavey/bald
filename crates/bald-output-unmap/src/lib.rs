@@ -32,11 +32,19 @@ impl FinishedImage {
     }
 
     /// Overwrite the populated file pages before trimming the ELF tail.
-    pub fn replace(mut self, bytes: &[u8]) -> std::io::Result<()> {
+    pub fn replace(self, bytes: &[u8]) -> std::io::Result<()> {
+        self.replace_with(bytes, |_| false)
+    }
+
+    /// Drop the ELF mapping before trying a mapped replacement. A declined
+    /// or partial write is retried in full from the beginning of the file.
+    pub fn replace_with(mut self, bytes: &[u8], mapped: impl FnOnce(&std::fs::File) -> bool) -> std::io::Result<()> {
         use std::io::{Seek, Write};
         drop(self.map);
-        self.file.rewind()?;
-        self.file.write_all(bytes)?;
+        if !mapped(&self.file) {
+            self.file.rewind()?;
+            self.file.write_all(bytes)?;
+        }
         self.file.set_len(bytes.len() as u64)
     }
 }
@@ -325,6 +333,20 @@ mod tests {
             *byte = (index % MODULUS) as u8;
         }
         (dir, file, map)
+    }
+
+    #[test]
+    fn a_partial_replacement_restarts_at_zero_and_trims_the_elf() {
+        use std::io::Write;
+        let (dir, file, map) = mapped_pattern::<13>("bald-partial-replacement", 1024);
+        let image = super::FinishedImage { file, map, len: 1024 };
+        let rewritten = |mut file: &std::fs::File| {
+            file.write_all(b"partial write").unwrap();
+            false
+        };
+        image.replace_with(b"recovered", rewritten).unwrap();
+        assert_eq!(std::fs::read(dir.join("out")).unwrap(), b"recovered");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

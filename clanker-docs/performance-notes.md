@@ -2733,6 +2733,42 @@ compared x86-64 fixtures with GNU ld and covered symbolsrec, standard
 output, aliases and incremental edits. Injected write and final truncate
 failures discarded the staged files, and retries reproduced the output.
 
+### Parallel writes of large raw images
+
+A raw conversion that builds a replacement buffer can use the side
+artifact writer on a staged ext4 file after the ELF mapping is dropped.
+Reserve the whole extent before writing any mapped window. On failure,
+rewind and write the complete buffer. Set the exact length on either
+path. This also handles the binary packer's buffered fallback. An image
+already packed in place only needs its existing final truncate.
+
+Measured on the 7950X3D against conversion from the completed mapping,
+warm inputs and fresh ext4 files, cache off. The prototype used the
+side artifact threshold of 16 MiB. The replacements between 45 and
+73 MiB saved little, so keep those on the simple path and start at
+96 MiB. The 16 MiB threshold for new side artifacts is unchanged.
+
+| Input and format | Output | Foreground ms | Through completion |
+|---|---:|---:|---:|
+| rustc-driver Intel HEX | 243 MiB | 509 → 469 | −7.6% |
+| rustc-driver S-record | 260 MiB | 671 → 604 | −5.7% |
+| 256 MiB load, Intel HEX | 720 MiB | 1370 → 1214 | −11.3% |
+| 256 MiB load, S-record | 768 MiB | 1461 → 1317 | −9.8% |
+| 100 MiB address gap, binary | 116 MiB | 105 → 82 | −13.3% |
+
+Four balanced pairs per case, two for the dense load. All outputs were
+byte-identical. Only the two rustc-driver cases cleared the one-percent
+margin on both clocks after Holm correction across the 14 comparisons.
+
+Two reversed `--no-fork --stats` diagnostics with the final cutoff showed
+the cost of these writes. CPU rose 10–12% on rustc-driver and 25–26% on
+the dense input. For the buffered binary with a gap, mean CPU rose from
+155 to 220 ms and peak RSS from 196 to 280 MiB. Output on tmpfs and
+with one worker used sequential writes. Forced reservation failures and
+a failed fourth mapping after three 128 MiB windows all recovered the
+original bytes for Intel HEX, S-record and symbolsrec. Forced final
+truncate and sequential write failures rolled back and a retry succeeded.
+
 ## ELF relinks with a large version script (i9-14900K, 2026-12-20)
 
 Even an unchanged Bevy link checks the 195 MiB export list. The existing
