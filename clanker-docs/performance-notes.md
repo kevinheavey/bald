@@ -366,6 +366,36 @@ All outputs matched, including six poisoned-file relinks on ext4 and
 tmpfs and 144 cross-target checks. GNU ld and Bald each linked the
 old and new objects into identical final images for that linker.
 
+### Copying large partial relocation tables (Ryzen 9 7950X3D, 2026-12-21)
+
+Even after parallel planning the writer still copied the resulting
+tables into the output mapping serially. Use the same chunk policy
+as for retained relocations in a final link. This also covers narrow
+records after encoding. A sparse incremental update still compares
+small groups of records so it can leave unchanged pages alone.
+
+Same kernel replay, four balanced pairs as above, with in-place
+compaction in both builds. Fresh ext4 outputs unless marked,
+foreground medians in ms.
+
+| Link | Before (ms) | After (ms) | Change |
+|---|---:|---:|---:|
+| GNU, uncompressed | 1,114 | 854 | -23.5% |
+| GNU, uncompressed, two workers | 1,455 | 1,297 | -10.6% |
+| GNU, uncompressed, tmpfs | 869 | 685 | -21.3% |
+| GNU, zlib | 1,445 | 1,181 | -18.2% |
+| LLD, zlib | 1,338 | 1,069 | -19.8% |
+
+In two separate profile pairs the GNU uncompressed write phase
+fell from 801 to 558 ms.
+Two no-fork counter pairs showed the cost of more concurrent write
+faults on this ext4 host. CPU time rose from 2.50 to 2.86 seconds
+and major faults from 28 to about 100. All five elapsed-time changes
+cleared the 1% threshold on both clocks with Holm correction.
+Outputs matched exactly, including 144 cross-target links with
+524,311 relocations in one input section and six poisoned-file
+relinks on ext4 and tmpfs.
+
 ### Other experiments
 
 | Candidate | Observation | Decision |

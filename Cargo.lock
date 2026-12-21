@@ -15312,6 +15312,7 @@ dependencies = [
  "bald-resolve-types",
  "bald-section-class",
  "bald-sframe",
+ "bald-test-support-par",
  "bytemuck",
  "memmap2",
 ]
@@ -15453,7 +15454,9 @@ dependencies = [
  "bald-elf-types",
  "bald-error",
  "bald-layout-merge-types",
+ "bald-output-build",
  "bald-output-rel-copy",
+ "bald-par",
  "bytemuck",
 ]
 

@@ -42,7 +42,13 @@ impl<'a> Encoding<'a> {
     }
 }
 
-pub fn write_relocations(out: &mut Image, offset: u64, records: &[Rela], format: RelocFormat) -> Result<()> {
+pub fn write_relocations(
+    par: &bald_par::Par,
+    out: &mut Image,
+    offset: u64,
+    records: &[Rela],
+    format: RelocFormat,
+) -> Result<()> {
     let mut encoded;
     let bytes: &[u8] = match format {
         RelocFormat::Rela64 => bytemuck::cast_slice(records),
@@ -64,7 +70,12 @@ pub fn write_relocations(out: &mut Image, offset: u64, records: &[Rela], format:
         }
     };
     let range = output_range(out.len(), offset, bytes.len(), "relocation table")?;
-    out.copy::<true>(range, bytes);
+    if out.sparse {
+        // Sparse updates compare small records to preserve unchanged pages.
+        out.copy::<true>(range, bytes);
+    } else {
+        bald_output_build::copy_section_bytes(par, &mut out[range], bytes);
+    }
     Ok(())
 }
 

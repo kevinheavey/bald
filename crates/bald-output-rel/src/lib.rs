@@ -267,6 +267,7 @@ fn create_output(output: &RelocatableOutput<'_, '_>, size: u64) -> Result<(std::
 }
 
 fn write_payload_tables(
+    par: &bald_par::Par,
     plan: &RelPlan,
     layout: &OutputLayout,
     outsecs: &[OutputSection],
@@ -280,7 +281,9 @@ fn write_payload_tables(
             .context("relocation table layout is missing an output section")?;
         match layout.encoding(section_index, &outsecs[section_index]) {
             Encoding::Crel(bytes) => copy_output(out, offset, bytes, "CREL relocation table")?,
-            Encoding::Fixed(format) => bald_output_rel_tables::write_relocations(out, offset, relocations, format)?,
+            Encoding::Fixed(format) => {
+                bald_output_rel_tables::write_relocations(par, out, offset, relocations, format)?
+            }
         }
     }
     for (group, &group_offset) in plan.groups.iter().zip(&layout.payload.group_offsets) {
@@ -730,7 +733,7 @@ pub fn write<'link>(
         });
     }
     bald_output_rel_metadata::write(bin, &layout.payload.sections, note_offsets, arch, options.lld, &mut output)?;
-    write_payload_tables(&plan, &layout, &bin.outsecs.secs, &mut output)?;
+    write_payload_tables(par, &plan, &layout, &bin.outsecs.secs, &mut output)?;
     let osabi = if !options.lld
         && osabi == 0
         && (plan.syms.iter().any(|sym| {
@@ -859,12 +862,20 @@ mod tests {
             let Encoding::Fixed(format) = Encoding::for_section(&[], 0, arch, section) else { panic!() };
             let expected: Vec<u8> = words.iter().copied().flat_map(u32::to_le_bytes).collect();
             assert_eq!(format as usize, expected.len());
-            let mut image = Image::new(memmap2::MmapMut::map_anon(2 * expected.len() + 2).unwrap(), false);
-            image.fill(0xaa);
-            bald_output_rel_tables::write_relocations(&mut image, 1, &[record; 2], format).unwrap();
-            assert_eq!(image[0], 0xaa);
-            assert_eq!(image[1..image.len() - 1], expected.repeat(2));
-            assert_eq!(image[image.len() - 1], 0xaa);
+            // The chunk boundary need not fall between records. Include
+            // an unaligned file offset and a short last chunk.
+            for (count, sparse) in [(2, false), ((4 << 20) / expected.len() + 3, false), (17, true)] {
+                let records = vec![record; count];
+                let mut image = Image::new(memmap2::MmapMut::map_anon(count * expected.len() + 2).unwrap(), sparse);
+                image.fill(0xaa);
+                bald_test_support_par::par(|par| {
+                    bald_output_rel_tables::write_relocations(par, &mut image, 1, &records, format)
+                })
+                .unwrap();
+                assert_eq!(image[0], 0xaa);
+                assert!(image[1..image.len() - 1].chunks_exact(expected.len()).all(|bytes| bytes == expected));
+                assert_eq!(image[image.len() - 1], 0xaa);
+            }
         }
     }
 
