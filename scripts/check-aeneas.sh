@@ -592,7 +592,8 @@ target_check() (
         LinkBatchSizes LinkBatchStep
         LinkBatchLoop LinkGlobalRow LinkGlobalAbsolute LinkGlobalGeneral LinkGlobalSection
         LinkGlobalMetadata LinkGlobalFast LinkGlobalTable LinkGlobalAssign LinkBatchRefines LinkBatchShards
-        LinkBatchInputs LinkBatchRouting LinkBatchPhysical LinkBatchLld LinkBatchHistory LinkBatchProofs)
+        LinkBatchInputs LinkBatchRouting LinkBatchPhysical LinkBatchLld LinkBatchHistory
+        LinkBatchKindRows LinkBatchDeclarations LinkBatchNormalize LinkBatchKindWriters LinkBatchProofs)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' \
         "$out"/{SymbolInput,RelaInput}/{Types,FunsExternal,Funs}.lean "$out"/ResolveTarget/{Types,Funs}.lean \
         "$out"/Eligible/{Types,Funs}.lean "$out/RelrInput.lean" "${modules[@]/%/.lean}"; then

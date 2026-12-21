@@ -1914,6 +1914,21 @@ The [cache and target proof](../verification/aeneas/LinkCommonKinds.lean)
 shows that normalizing the type leaves the cache clear, duplicate
 diagnostic, destination and size unchanged. This does not require
 identical type metadata in emitted symbol tables.
+
+[The row reader](../verification/aeneas/LinkBatchKindRows.lean)
+takes the binding and type from the same physical ELF byte. Both
+translated accessors run before the declaration filter. In
+[extraction order](../verification/aeneas/LinkBatchDeclarations.lean)
+the scan skips dormant members, keeps command-line assignments,
+preserves duplicates and applies the per-file COMDAT masks.
+[Allocation](../verification/aeneas/LinkBatchNormalize.lean) gives
+the same catalog while the selector still sees the original rows.
+[Both writers](../verification/aeneas/LinkBatchKindWriters.lean)
+then agree on every initialized section with either source of the
+COMMON size, the allocation table or the cached Rust definition.
+The reader uses the reference file headers, symbol count and
+declaration predicate. The translated Rust supplies the row contents,
+name bytes, binding and type.
 [Target construction](../verification/aeneas/LinkCommonTarget.lean)
 uses the selected symbol ID for an ordinary winner, zero for an absent
 weak symbol and the size from the final Rust binding for a COMMON
