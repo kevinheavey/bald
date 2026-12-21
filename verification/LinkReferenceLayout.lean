@@ -1,139 +1,149 @@
-import LinkReferencePacking
+import LinkReferenceRegions
 
-/-!
-One page-aligned load per contribution. No adjacency,
-symbol value, previous layout or gap supplied by a producer is needed.
-The file cursor skips NOBITS while the virtual cursor reserves its pages.
--/
+/-! Index packed sections for the ELF directory. The placement witness
+stays in input order, independently of the order of sections in memory. -/
 namespace LinkReference
-open LinkObjects LinkPlan
+open LinkObjects LinkPlan Packing
 
-theorem fileSize_le (p : Part) : fileSize p ≤ p.size := by
-  unfold fileSize
-  split <;> simp
+def batches (j : Job) := runs (ordinary j.parts)
+def beginAt (j : Job) := up (64 + 56*((batches j).length+2))
+def regions (j : Job) := allocate (origin + beginAt j) (beginAt j) (batches j)
+def endAt (j : Job) := extent false (origin + beginAt j) (beginAt j) (batches j)
+def fileEnd (j : Job) := extent true (origin + beginAt j) (beginAt j) (batches j)
+def outputs (j : Job) := (regions j).flatMap Region.outputs
+
+theorem region_count (j : Job) : (regions j).length = (batches j).length := by
+  simpa [regions] using congrArg List.length (inventory (origin + beginAt j) (beginAt j) (batches j))
+
+theorem output_mem {j : Job} {s : OutputSection} (m : s ∈ outputs j) :
+    s.region ∈ regions j ∧ s.placed ∈ s.region.sections := by
+  obtain ⟨r,mem,inside⟩ := List.mem_flatMap.mp m
+  obtain ⟨p,h,rfl⟩ := List.mem_map.mp inside
+  exact ⟨mem,h⟩
+
+theorem output_groups (j : Job) :
+    (outputs j).map (fun s => s.placed.group) = (ordinary j.parts) := by
+  have eq (r : Region) :
+      r.outputs.map (fun s => s.placed.group) = r.run.groups := by
+    rw [Region.outputs,List.map_map]
+    exact arranged ..
+  rw [outputs,List.map_flatMap]
+  simp only [eq]
+  have h := congrArg (List.flatMap Run.groups) (inventory (origin + beginAt j) (beginAt j) (batches j))
+  rw [List.flatMap_map] at h
+  exact h.trans (grouped _)
+
+theorem region_part {j : Job} {r : Region} (m : r ∈ regions j) : r.run.first.first ∈ j.parts := by
+  rw [← (ordinary_perm j.parts).mem_iff,← output_groups,List.flatMap_map]
+  refine List.mem_flatMap.mpr ⟨⟨r,locate r.cursor r.run.first⟩,
+    List.mem_flatMap.mpr ⟨r,m,List.mem_map_of_mem r.first⟩,List.mem_cons_self⟩
 
 structure Slot where
-  part : Part
-  pos : Nat
-  file : Nat
+  index : Nat
+  output : OutputSection
+  piece : Piece
 
-def Slot.base (s : Slot) : Base := ⟨s.part.block.id, origin + s.pos, s.file⟩
-def Slot.stop (s : Slot) := s.pos + s.part.size
-def Slot.next (s : Slot) := up s.stop
+def Slot.part (s : Slot) := s.piece.part
+def Slot.file (s : Slot) := s.output.region.offset s.part.zeroFill s.piece.addr
+def Slot.base (s : Slot) : Base := ⟨s.part.block.id,s.piece.addr,s.file⟩
 def Slot.fileStop (s : Slot) := s.file + fileSize s.part
-def Slot.fileNext (s : Slot) := up s.fileStop
 
-/-- Align the virtual address itself, even if the requested alignment
-exceeds the load origin. No corresponding file padding is necessary:
-each load has page alignment, and section alignment applies to sh_addr. -/
-def slotStart (p : Part) (pos : Nat) :=
-  let a := Nat.lcm page (max 1 p.alignment)
-  a * ((origin + pos + a - 1) / a) - origin
+def members (x : Nat × OutputSection) := x.2.placed.pieces.map (Slot.mk x.1 x.2)
+def slots (j : Job) := (outputs j).indexed.flatMap members
 
-theorem slot_start (p : Part) (pos : Nat) :
-    pos ≤ slotStart p pos ∧ (slotStart p pos) % page = 0 ∧
-      (origin + slotStart p pos) % max 1 p.alignment = 0 ∧
-      slotStart p pos < pos + Nat.lcm page (max 1 p.alignment) := by
-  let a := Nat.lcm page (max 1 p.alignment)
-  have ha : 0 < a := Nat.lcm_pos (by decide) (by omega)
-  let n := origin + pos + a - 1
-  have qr := Nat.div_add_mod n a
-  have rem := Nat.mod_lt n ha
-  have eq : n = origin + pos + a - 1 := rfl
-  have lo : origin + pos ≤ a * (n / a) := by omega
-  have hit : origin + slotStart p pos = a * (n / a) := Nat.add_sub_of_le (Nat.le_trans (Nat.le_add_right origin pos) lo)
-  have dvd : a ∣ origin + slotStart p pos := ⟨_,hit⟩
-  refine ⟨by omega,?_,Nat.mod_eq_zero_of_dvd (Nat.dvd_trans (Nat.dvd_lcm_right ..) dvd),?_⟩
-  · have h := Nat.mod_eq_zero_of_dvd (Nat.dvd_trans (Nat.dvd_lcm_left ..) dvd)
-    unfold page origin at h
-    unfold page
-    omega
-  · change slotStart p pos < pos + a
-    omega
+theorem slot_section {j : Job} {s : Slot} (m : s ∈ slots j) :
+    (outputs j)[s.index]? = some s.output ∧ s.piece ∈ s.output.placed.pieces := by
+  obtain ⟨⟨i,t⟩,atRow,inside⟩ := List.mem_flatMap.mp m
+  obtain ⟨p,h,rfl⟩ := List.mem_map.mp inside
+  exact ⟨List.mk_mem_indexed_iff_getElem?.mp atRow,h⟩
 
-def assign : Nat → Nat → List Part → List Slot
-  | _, _, [] => []
-  | pos, file, p :: ps =>
-    ⟨p,slotStart p pos,file⟩ :: assign (up (slotStart p pos + p.size)) (up (file+fileSize p)) ps
+theorem layout_exact (j : Job) : ((slots j).map Slot.part).Perm j.parts := by
+  have eq (x : Nat × OutputSection) :
+      (members x).map Slot.part = x.2.placed.group.parts := by
+    rw [members,List.map_map]
+    exact preserved ..
+  have h := congrArg (List.flatMap Group.parts) (output_groups j)
+  rw [List.flatMap_map] at h
+  have pairs := congrArg (List.flatMap (fun s : OutputSection => s.placed.group.parts))
+    (List.indexed_map_snd (outputs j))
+  rw [List.flatMap_map] at pairs
+  rw [slots,List.map_flatMap]
+  simp only [eq]
+  rw [pairs,h]
+  exact ordinary_perm j.parts
 
-def extent (memory : Bool) : Nat → List Part → Nat
-  | pos, [] => pos
-  | pos, p :: ps =>
-    let next := if memory then slotStart p pos + p.size else pos + fileSize p
-    extent memory (up next) ps
+theorem slot_for {j : Job} {p : Part} (m : p ∈ j.parts) :
+    ∃ s ∈ slots j, s.part = p := List.mem_map.mp ((layout_exact j).mem_iff.mpr m)
 
-theorem preserved (pos file : Nat) (ps : List Part) : (assign pos file ps).map Slot.part = ps := by
-  induction ps generalizing pos file with
-  | nil => rfl
-  | cons p ps ih => simp [assign,ih]
+theorem slot_part {j : Job} {s : Slot} (m : s ∈ slots j) : s.part ∈ j.parts :=
+  (layout_exact j).mem_iff.mp (List.mem_map_of_mem m)
 
-private theorem advances (pos n : Nat) : pos ≤ up (pos+n) :=
-  Nat.le_trans (Nat.le_add_right ..) (up_spec _).1
+theorem slot_member {j : Job} {s : Slot} (m : s ∈ slots j) : s.part ∈ s.output.placed.group.parts := by
+  rw [← preserved s.output.placed.addr s.output.placed.group.parts]
+  exact List.mem_map_of_mem (slot_section m).2
 
-theorem monotone (memory : Bool) (pos : Nat) (ps : List Part) : pos ≤ extent memory pos ps := by
-  induction ps generalizing pos with
-  | nil => exact Nat.le_refl _
-  | cons p ps ih =>
-    rw [extent]
-    apply Nat.le_trans _ (ih _)
-    split
-    · exact Nat.le_trans (slot_start ..).1 (advances ..)
-    · exact advances ..
+theorem slot_bounds {j : Job} {s : Slot} (m : s ∈ slots j) :
+    s.output.placed.addr ≤ s.piece.addr ∧ s.piece.stop ≤ s.output.placed.stop ∧
+    s.base.address % max 1 s.part.alignment = 0 := aligned (slot_section m).2
 
-theorem within {pos file : Nat} {ps : List Part} {s : Slot} (mem : s ∈ assign pos file ps) :
-    (pos ≤ s.pos ∧ s.next ≤ extent true pos ps) ∧
-    (file ≤ s.file ∧ s.fileNext ≤ extent false file ps) := by
-  induction ps generalizing pos file with
-  | nil => contradiction
-  | cons p ps ih =>
-    rw [assign,List.mem_cons] at mem
-    simp only [extent,ite_true,Bool.false_eq_true,ite_false]
-    rcases mem with rfl | tail
-    · exact ⟨⟨(slot_start ..).1,monotone ..⟩,Nat.le_refl _,monotone ..⟩
-    obtain ⟨⟨a,b⟩,c,d⟩ := ih tail
-    exact ⟨⟨Nat.le_trans (slot_start ..).1 (Nat.le_trans (advances ..) a),b⟩,
-      Nat.le_trans (advances ..) c,d⟩
+theorem separated (j : Job) :
+    (slots j).Pairwise (fun s t => s.piece.stop ≤ t.piece.addr) := by
+  have sec := Region.outputs_ordered (regions j) (separate ..)
+  have pairs : (outputs j).indexed.Pairwise (fun a b => a.2.placed.stop ≤ b.2.placed.addr) := by
+    have h : (outputs j).Pairwise (fun a b => a.placed.stop ≤ b.placed.addr) := sec
+    rw [← List.indexed_map_snd (outputs j),List.pairwise_map] at h
+    exact h
+  rw [slots,List.pairwise_flatMap]
+  constructor
+  · intro x _
+    rw [members,List.pairwise_map]
+    exact disjoint ..
+  apply List.Pairwise.imp _ pairs
+  intro a b h s ms t mt
+  obtain ⟨x,mx,rfl⟩ := List.mem_map.mp ms
+  obtain ⟨y,my,rfl⟩ := List.mem_map.mp mt
+  exact Nat.le_trans (aligned mx).2.1 (Nat.le_trans h (aligned my).1)
 
-theorem aligned {pos file : Nat} (b : file % page = 0) (ps : List Part) :
-    ∀ s ∈ assign pos file ps, s.pos % page = 0 ∧ s.file % page = 0 ∧
-      s.base.address % max 1 s.part.alignment = 0 := by
-  induction ps generalizing pos file with
-  | nil => simp [assign]
-  | cons p ps ih =>
-    rw [assign,List.forall_mem_cons]
-    exact ⟨⟨(slot_start ..).2.1,b,(slot_start ..).2.2.1⟩,ih (up_spec _).2.2⟩
+theorem slot_span {j : Job} {s : Slot} (m : s ∈ slots j) :
+    let r := s.output.region
+    r ∈ regions j ∧ r.perm = partPermissions s.part ∧
+    r.addr ≤ s.piece.addr ∧ s.piece.stop ≤ r.stop ∧
+    (if s.part.zeroFill then r.backed ≤ s.piece.addr ∧ s.file = r.fileStop
+     else s.piece.stop ≤ r.backed ∧ s.file = r.file + (s.piece.addr - r.addr)) := by
+  obtain ⟨region,output⟩ := output_mem (List.mem_of_getElem? (slot_section m).1)
+  obtain ⟨lo,hi,span⟩ := Region.spans output
+  obtain ⟨a,b,_⟩ := slot_bounds m
+  obtain ⟨_,z,perm⟩ := Group.attributes (slot_member m)
+  refine ⟨region,(Region.permissions output).trans perm,Nat.le_trans lo a,Nat.le_trans b hi,?_⟩
+  rw [z] at span
+  cases h : s.part.zeroFill <;> simp only [h,Bool.false_eq_true,ite_true,ite_false] at span ⊢
+  · exact ⟨Nat.le_trans b span,by simp [Slot.file,Region.offset,h]⟩
+  · exact ⟨Nat.le_trans span a,by simp [Slot.file,Region.offset,h]⟩
 
-theorem separated (pos file : Nat) (ps : List Part) :
-    (assign pos file ps).Pairwise (fun s t => s.next ≤ t.pos ∧ s.fileNext ≤ t.file) := by
-  induction ps generalizing pos file with
-  | nil => exact .nil
-  | cons p ps ih =>
-    rw [assign,List.pairwise_cons]
-    exact ⟨fun _ m => ⟨(within m).1.1,(within m).2.1⟩,ih _ _⟩
+theorem file_exact {j : Job} {s : Slot} (m : s ∈ slots j) :
+    beginAt j ≤ s.file ∧ s.fileStop ≤ fileEnd j := by
+  obtain ⟨mem,_,a,_,span⟩ := slot_span m
+  obtain ⟨_,lo,_,hi⟩ := bounds mem
+  change _ ≤ fileEnd j at hi
+  unfold Slot.fileStop fileSize
+  unfold Piece.stop at span
+  change _ ≤ _ ∧ s.file + (if s.piece.part.zeroFill then 0 else s.piece.part.size) ≤ _
+  unfold Slot.part at span
+  unfold Region.fileStop at hi span
+  cases h : s.piece.part.zeroFill <;> simp only [h,Bool.false_eq_true,ite_true,ite_false] at span ⊢
+  all_goals omega
 
-/-- Include a read-only image of the ELF and program headers and a
-non-executable stack declaration. Section zero can denote an absolute. -/
-def beginAt (j : Job) := up (64 + 56*(j.parts.length+2))
-def slots (j : Job) := assign (beginAt j) (beginAt j) j.parts
-def endAt (j : Job) := extent true (beginAt j) j.parts
-def fileEnd (j : Job) := extent false (beginAt j) j.parts
 def layout (j : Job) : Layout :=
-  (slots j).map Slot.base ++ j.absoluteBases
+  let packed := (slots j).map Slot.base
+  j.parts.map (fun p => atId packed p.block.id) ++ j.absoluteBases
 
-theorem layout_exact (j : Job) :
-    (slots j).map Slot.part = j.parts ∧
-    (slots j).Pairwise (fun s t => s.next ≤ t.pos ∧ s.fileNext ≤ t.file) ∧
-    ∀ s ∈ slots j, 64 + 56*(j.parts.length+2) ≤ s.pos ∧
-      s.pos % page = 0 ∧ s.stop ≤ endAt j := by
-  refine ⟨preserved ..,separated ..,fun s mem => ?_⟩
-  obtain ⟨lo,hi⟩ := (within mem).1
-  exact ⟨Nat.le_trans (up_spec _).1 lo,(aligned (up_spec _).2.2 _ s mem).1,
-    Nat.le_trans (up_spec _).1 hi⟩
-
-theorem file_exact {j : Job} {s : Slot} (mem : s ∈ slots j) :
-    beginAt j ≤ s.file ∧ s.file % page = 0 ∧ s.fileStop ≤ fileEnd j :=
-  ⟨(within mem).2.1,(aligned (up_spec _).2.2 _ s mem).2.1,
-    Nat.le_trans (up_spec _).1 (within mem).2.2⟩
+theorem id_eq (l : Layout) (id : Nat) : (atId l id).id = id := by
+  unfold atId
+  cases h : l.find? (fun b => b.id == id) with
+  | none => rfl
+  | some v =>
+    have hit := List.find?_some h
+    exact eq_of_beq (show (v.id == id) = true from hit)
 
 private theorem lookup_base {l : Layout} (distinct : (l.map Base.id).Nodup)
     {b : Base} (mem : b ∈ l) : atId l b.id = b := by
@@ -146,10 +156,33 @@ private theorem lookup_base {l : Layout} (distinct : (l.map Base.id).Nodup)
     have neq : x.id ≠ b.id := fun h => distinct.1 (h.symm ▸ List.mem_map_of_mem (f := Base.id) tail)
     simpa [atId,List.find?_cons,neq] using ih distinct.2 tail
 
+theorem distinct_ids {j : Job} (placed : covered j.source (layout j)) :
+    (((slots j).map fun s => s.part.block.id) ++ j.absoluteIds).Nodup := by
+  have distinct := of_decide_eq_true ((Bool.and_eq_true _ _).mp placed).1
+  change ((layout j).map Base.id).Nodup at distinct
+  simp only [layout,List.map_append,List.map_map,Function.comp_def,id_eq,Job.absoluteBases] at distinct
+  rw [show (fun x : Nat => x) = _root_.id from rfl,List.map_id] at distinct
+  have h := (layout_exact j).map (fun p => p.block.id)
+  rw [List.map_map] at h
+  exact (h.append_right j.absoluteIds).nodup_iff.mpr distinct
+
 theorem address {j : Job} (placed : covered j.source (layout j)) {s : Slot} (m : s ∈ slots j) :
     atId (layout j) s.part.block.id = s.base := by
   have distinct := of_decide_eq_true ((Bool.and_eq_true _ _).mp placed).1
-  exact lookup_base distinct (List.mem_append_left _ (List.mem_map_of_mem (f := Slot.base) m))
+  have packed : (((slots j).map Slot.base).map Base.id).Nodup := by
+    rw [List.map_map]
+    exact (List.nodup_append.mp (distinct_ids placed)).1
+  apply lookup_base (b := s.base) distinct
+  apply List.mem_append_left
+  exact List.mem_map.mpr ⟨s.part,slot_part m,lookup_base (b := s.base) packed (List.mem_map_of_mem m)⟩
+
+theorem layout_order (j : Job) (placed : covered j.source (layout j)) :
+    layout j = j.parts.map (fun p => atId (layout j) p.block.id) ++ j.absoluteBases := by
+  have distinct := of_decide_eq_true ((Bool.and_eq_true _ _).mp placed).1
+  refine congrArg (· ++ j.absoluteBases) (List.map_congr_left fun p m => ?_)
+  exact (lookup_base distinct (List.mem_append_left _ (List.mem_map_of_mem m)) |>.symm :
+    _ = atId (layout j) (atId ((slots j).map Slot.base) p.block.id).id) |>.trans
+    (by rw [id_eq])
 
 def Apart (l : Layout) (p q : Part) : Prop :=
   let a := (atId l p.block.id).address
@@ -178,15 +211,14 @@ theorem positioned {j : Job} (placed : covered j.source (layout j)) :
     apply lookup_base (b := ⟨id,0,0⟩) distinct
     exact List.mem_append_right _ (List.mem_map_of_mem abs)
   · intro p part
-    rw [← (layout_exact j).1] at part
-    obtain ⟨s,m,rfl⟩ := List.mem_map.mp part
-    rw [address placed m]
-    exact List.mem_append_left _ (List.mem_map_of_mem m)
-  · rw [← (layout_exact j).1,List.pairwise_map]
-    apply List.Pairwise.imp_of_mem _ (layout_exact j).2.1
+    have h := List.mem_append_left j.absoluteBases
+      (List.mem_map_of_mem (f := fun q => atId (layout j) q.block.id) part)
+    rwa [← layout_order j placed] at h
+  · rw [← (layout_exact j).pairwise_iff (R := Apart (layout j)) (fun h => Or.symm h),
+      List.pairwise_map]
+    apply List.Pairwise.imp_of_mem _ (separated j)
     intro s t es et h
     simp only [Apart,address placed es,address placed et,Slot.base]
-    have cap : s.pos + s.part.size ≤ t.pos := Nat.le_trans (up_spec _).1 h.1
-    exact .inl (by omega)
+    exact .inl h
 
 end LinkReference

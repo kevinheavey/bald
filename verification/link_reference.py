@@ -1187,7 +1187,9 @@ def check(ref, producers):
                 wrong = bytearray(data)
                 redirect_symbol(wrong, "total", table["total"][0]+1)
                 Path("bad").write_bytes(wrong)
-                run(ref, "--audit", "bad", *inputs, failure="unmapped zero-fill")
+                # A later packed COMMON can keep the shifted range inside the load.
+                reason = "load map" if case == "common-large" else "unmapped zero-fill"
+                run(ref, "--audit", "bad", *inputs, failure=reason)
                 rejected += 1
         if case == "null-symbol":
             check_null(path)
@@ -1217,8 +1219,8 @@ def check(ref, producers):
             first = start_pc+7 + struct.unpack_from("<i", data, at(data, start_pc+3))[0]
             second = struct.unpack_from("<Q", data, at(data, first))[0] - 1
             require(data[at(data, second)] == 88, "wrong inferred base or addend")
-            for addr, reason in [(first, "missing load segment"), (second, "observed bytes"),
-                                 (second+1, "observed bytes"), (second+2, "unmapped contribution")]:
+            for addr, reason in [(first, "unmapped contribution"), (second, "observed bytes"),
+                                 (second+1, "observed bytes"), (second+2, "missing load segment")]:
                 changed = bytearray(data)
                 changed[at(data, addr)] ^= 1
                 Path("stale").write_bytes(changed)
@@ -1379,8 +1381,7 @@ def check(ref, producers):
                 struct.pack_into("<Q", damaged, pos, value)
                 Path("bad").write_bytes(damaged)
                 run(ref, "--check", "bad", *inputs, failure="image does not satisfy")
-                reason = "static PT_LOAD" if pos == row+32 else "unmapped zero-fill"
-                run(ref, "--audit", "bad", *inputs, failure=reason)
+                run(ref, "--audit", "bad", *inputs, failure="unmapped zero-fill")
                 rejected += 2
         if case == "fields":
             require(table["answer"][0] % 64 == 0, "unaligned rodata")

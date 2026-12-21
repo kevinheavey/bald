@@ -1,11 +1,22 @@
 import LinkReferenceElf
 import DynTlsLayoutMir
 
-/-! Pack live TLS contributions separately from the page-per-section
-layout. The template is one linear file range followed by a zero tail.
+/-! Pack live TLS contributions separately from ordinary loads.
+The template is one linear file range followed by a zero tail.
 Use the same section walk and variant-II rounding as the ELF backend. -/
 namespace LinkReference.Tls
 open LinkObjects LinkPlan LinkLayout LinkResolve Relr.Dynamic.TlsLayout
+
+structure Slot where
+  part : Part
+  pos : Nat
+  file : Nat
+
+def Slot.base (s : Slot) : Base := ⟨s.part.block.id,origin+s.pos,s.file⟩
+def Slot.stop (s : Slot) := s.pos + s.part.size
+def Slot.row (s : Slot) : AllocSection :=
+  ⟨s.part.name,s.part.zeroFill,s.part.flags &&& 0x407,s.base.address,
+    s.file,s.part.size,max 1 s.part.alignment⟩
 
 def align (x a : Nat) := a * ((x+a-1)/a)
 

@@ -52,14 +52,12 @@ theorem winner_label (ok : prepare r = .ok j) (file : Executable j out)
     have name := (common_name ok live).1
     change c.key = k at id
     have mem := common_part ok model live retained
-    rw [← (layout_exact j).1] at mem
-    obtain ⟨t,slot,same⟩ := List.mem_map.mp mem
-    obtain ⟨n,atSlot⟩ := List.mem_iff_getElem?.mp slot
+    obtain ⟨t,slot,same⟩ := slot_for mem
     let sym : Objects.Symbol := ⟨c.name,shnCommon,17,0,0,c.size⟩
     have label : sym ∈ t.part.labels := by rw [same]; exact List.mem_singleton_self _
-    refine ⟨LinkReference.label j c.name 17 (n+1) (t.base.address+0) c.size,
+    refine ⟨LinkReference.label j c.name 17 (t.index+1) (t.base.address+0) c.size,
       List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.mpr
-        ⟨(n,t),List.mk_mem_indexed_iff_getElem?.mpr atSlot,List.mem_filterMap.mpr ⟨sym,label,?_⟩⟩)),
+        ⟨t,slot,List.mem_filterMap.mpr ⟨sym,label,?_⟩⟩)),
       name.trans id,by change (17:Nat) / 16 ≠ 0; decide,by change (17:Nat) % 16 ≤ 2; decide,?_,rfl⟩
     · have test : labelMatches j t.part sym := by
         unfold labelMatches
@@ -96,17 +94,15 @@ theorem winner_label (ok : prepare r = .ok j) (file : Executable j out)
   simp only [defines,beq_iff_eq,ite_eq_right ordinarySec,Bool.and_eq_true,bne_iff_ne] at yes
   obtain ⟨_,p,mem,src,part,_⟩ := section_target ok model archive pos read atSec
     (Nat.pos_of_ne_zero yes.1) range retained
-  rw [← (layout_exact j).1] at mem
-  obtain ⟨t,slot,rfl⟩ := List.mem_map.mp mem
-  obtain ⟨n,atSlot⟩ := List.mem_iff_getElem?.mp slot
+  obtain ⟨t,slot,rfl⟩ := slot_for mem
   obtain ⟨_,_,parsed⟩ := src.2.2.2.2.2.2.2.1
   have label : sym ∈ t.part.labels := by
     rw [(part_labels raw parsed).2]
     exact List.mem_filter.mpr ⟨List.mem_iff_getElem?.mpr ⟨i,by simpa using row⟩,
       by simp [name,sectionRow.2.1]⟩
-  refine ⟨LinkReference.label j sym.name sym.info (n+1) (t.base.address+sym.value) sym.size,
+  refine ⟨LinkReference.label j sym.name sym.info (t.index+1) (t.base.address+sym.value) sym.size,
     List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.mpr
-      ⟨(n,t),List.mk_mem_indexed_iff_getElem?.mpr atSlot,List.mem_filterMap.mpr ⟨sym,label,?_⟩⟩)),
+      ⟨t,slot,List.mem_filterMap.mpr ⟨sym,label,?_⟩⟩)),
     id,global,ordinary.2,?_,rfl⟩
   · simp [labelMatches,id,win,part,fromSymbol]
   · change t.base.address + sym.value = (atId (layout j) (idx*65536+sym.sect)).address+sym.value

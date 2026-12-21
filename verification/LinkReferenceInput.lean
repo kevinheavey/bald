@@ -67,8 +67,8 @@ instance (j : Job) : Decidable (Contained j) := by
 
 /-- A condition on the decoded source, checked before allocating an image. -/
 def Supported (j : Job) :=
-  origin + endAt j < 2^47 ∧
-  56 * (j.parts.length + 2) ≤ 65536 ∧
+  endAt j < 2^47 ∧
+  (56 * ((batches j).length + 2) ≤ 65536 ∧ (outputs j).length + 4 < 0xff00) ∧
   (∃ p ∈ j.parts, p.block.id = j.start.sectionId ∧
     partPermissions p = 5 ∧ p.zeroFill = false ∧ j.start.value < p.size) ∧
   (∀ p ∈ j.parts, (partPermissions p = 4 ∨ partPermissions p = 5 ∨ partPermissions p = 6) ∧

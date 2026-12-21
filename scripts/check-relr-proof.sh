@@ -424,6 +424,7 @@ check_static_images() (
     lean -DwarningAsError=true --run verification/LinkResolveNative.lean |
         python3 verification/link_resolve_cases.py --linker "$linker"
     python3 verification/link_reference.py "$out/LinkReferenceMain" --bald "$linker"
+    python3 verification/link_reference_layout.py "$out/LinkReferenceMain"
     python3 verification/link_reference_tls.py "$out/LinkReferenceMain" --bald "$linker"
     python3 verification/link_history.py --linker "$linker" --lean --manifest "$out/links"
     # Both consumers read the completed history and work in private directories.

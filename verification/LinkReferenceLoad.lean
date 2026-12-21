@@ -49,12 +49,30 @@ theorem programTable (cert : Executable j b) : loads b = programs j := by
   rfl
 
 theorem image_load (cert : Executable j b) (s : Slot) (mem : s ∈ slots j) :
-    (⟨s.load,s.permissions,page⟩ : Program) ∈ loads b ∧
-    (atId (layout j) s.part.block.id = s.base) ∧ s.pos % page = 0 ∧
-    64 + 56*(j.parts.length+2) ≤ s.pos ∧ s.stop ≤ endAt j := by
-  obtain ⟨a,c,d⟩ := (layout_exact j).2.2 s mem
-  refine ⟨?_,address cert.2.placed mem,c,a,d⟩
-  rw [programTable cert]
-  exact List.mem_append_left _ (List.mem_append_right _ (List.mem_map_of_mem mem))
+    let r := s.output.region
+    (⟨r.load,r.perm,page⟩ : Program) ∈ loads b ∧
+    atId (layout j) s.part.block.id = s.base ∧
+    r.perm = partPermissions s.part ∧ r.addr ≤ s.base.address ∧
+    (if s.part.zeroFill then
+       r.addr + r.load.filesz ≤ s.base.address ∧ s.base.address + s.part.size ≤ r.addr + r.load.memsz ∧
+       s.file = r.file + r.load.filesz
+     else s.base.address + s.part.size ≤ r.addr + r.load.filesz ∧
+       s.file = r.file + (s.base.address - r.addr)) ∧
+    s.base.address % max 1 s.part.alignment = 0 := by
+  intro r
+  obtain ⟨m,perm,lo,hi,span⟩ := slot_span mem
+  refine ⟨?_,address cert.2.placed mem,perm,lo,?_,(slot_bounds mem).2.2⟩
+  · rw [programTable cert]
+    exact List.mem_append_left _ (List.mem_append_right _ (List.mem_map_of_mem m))
+  have backed := r.extents.2.1
+  have stop := Nat.le_trans backed r.extents.2.2
+  simp only [Packing.Region.load,Nat.add_sub_of_le backed,Nat.add_sub_of_le stop]
+  split at span
+  · rename_i z
+    rw [ite_eq_left z]
+    exact ⟨span.1,hi,span.2⟩
+  · rename_i z
+    rw [ite_eq_right z]
+    exact span
 
 end LinkReference

@@ -45,34 +45,39 @@ def checkTypes (files : List ByteArray) (i : Input) : ResultOf Unit := do
         let tls := (lookup i (key s.name)).any fun d => d.kind == 6
         need (tls == (s.kind == 6)) "unresolved or inconsistent TLS symbol"
 
-def tables (j : Job) (xs : List Slot) (base symoff : Nat) : OutputTables :=
-  let syms := ((sectionLabels j xs).map (Tls.publish base)) ++
+def tables (j : Job) (ts : List Tls.Slot) (os : List Packing.OutputSection)
+    (xs : List Slot) (base symoff : Nat) : OutputTables :=
+  let tls := ts.indexed.flatMap fun (i,s) => partLabels j s.part i s.base.address
+  let syms := tls.map (Tls.publish base) ++ sectionLabels j xs ++
     absolutes j ++ j.options.definitions.map (assignedLabel j)
   let locals := syms.filter fun s => s.info < 16
   let globals := (syms.filter fun s => s.info ≥ 16).eraseDups
-  ⟨xs,⟨[],0,0,0,0,0⟩ :: (locals ++ globals),locals.length+1,symoff⟩
+  ⟨ts.map Tls.Slot.row ++ os.map Packing.OutputSection.row,
+    ⟨[],0,0,0,0,0⟩ :: (locals ++ globals),locals.length+1,symoff⟩
 
 def place (j : Job) : ResultOf Image := do
-  let body := up (64 + 56*(j.parts.length+4))
   let (tls,ordinary) := j.parts.partition (fun p => isTls p.flags)
+  let groups := Packing.runs (Packing.ordinary ordinary)
+  let body := up (64 + 56*(groups.length + if tls.isEmpty then 2 else 4))
   let ts := Tls.template body tls
   let h := Tls.header ts
-  let pos := (h.map fun t => up (t.vaddr+t.memsz-origin)).getD body
+  let pos := (h.map fun t => up (t.vaddr+t.memsz)).getD (origin+body)
   let file := (h.map fun t => up (t.offset+t.filesz)).getD body
-  let normal := assign pos file ordinary
-  let xs := ts ++ normal
-  let l := xs.map Slot.base ++ j.absoluteBases
+  let normal := Packing.allocate pos file groups
+  let os := normal.flatMap Packing.Region.outputs
+  let xs := (os.indexedFrom ts.length).flatMap members
+  let l := ts.map Tls.Slot.base ++ xs.map Slot.base ++ j.absoluteBases
   let tp := (h.map threadPointer).getD 0
   let src := { j.source with blocks := j.source.blocks.map (Tls.lowerBlock (lookup j.source.input) tp) }
-  let t := tables j xs ((h.map Header.vaddr).getD 0) (extent false file ordinary)
-  let count := xs.length+4
+  let t := tables j ts os xs ((h.map Header.vaddr).getD 0) (Packing.extent true pos file groups)
+  let count := t.allocated.length+4
   let ph : List Program := [⟨⟨1,0,origin,body,body⟩,4,page⟩] ++
-    h.toList.flatMap Tls.programs ++ normal.map (fun s => ⟨s.load,s.permissions,page⟩) ++
+    h.toList.flatMap Tls.programs ++ normal.map (fun s => ⟨s.load,s.perm,page⟩) ++
     [⟨⟨0x6474e551,0,0,0,0⟩,6,16⟩]
   let hdr := elfHeader (target l j.start) ph.length t.shoff count
   let cells := ph.indexed.flatMap fun (i,d) => programCells (64+i*56) d
   let dir : Directory := ⟨body,t.symoff,t.shoff,count,hdr ++ cells,t.cells⟩
-  need (origin + extent true pos ordinary < 2^47 && 56*ph.length ≤ 65536 &&
+  need (Packing.extent false pos file groups < 2^47 && 56*ph.length ≤ 65536 && count < 0xff00 &&
     dir.size ≤ Relr.Mapping.limit) "runtime image too large"
   return ⟨src,l,dir⟩
 

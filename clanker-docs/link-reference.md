@@ -22,6 +22,7 @@ python3 verification/link_reference.py "$ref"
 # Include production Bald when built.
 cargo build --locked -p bald-elf --no-default-features
 python3 verification/link_reference.py "$ref" --bald target/debug/bald-elf
+python3 verification/link_reference_layout.py "$ref"
 ```
 
 For a direct link, supply a new output filename. Options may appear
@@ -135,10 +136,27 @@ if it retains hidden visibility. The history certificate reader still
 requires default visibility. The [static cases](../verification/link_reference_static.py)
 include freestanding GCC and, when installed, Clang programs.
 
+## Packed layout
+
+The default [section planner](../verification/LinkReferencePacking.lean)
+collects equal input names with the same low three flag bits and storage
+type, preserving input order within a section. Dotted names stay distinct.
+Frame records keep individual headers for the audit. Alignments above a
+page also start a separate section to avoid materializing large gaps.
+Each section starts at its strictest alignment and each contribution
+still gets its own aligned address and relocation base.
+
+[Runs](../verification/LinkReferenceRuns.lean) group sections by load
+permissions, putting initialized data before NOBITS. A load ends its file
+image at the last initialized byte. Alignment gaps before BSS and all
+subsequent zero storage use only virtual memory. The next load begins on
+a fresh page. The [TLS profile](link-tls.md) uses the same packing for
+ordinary sections after its separate template.
+
 ## Frame records
 
 The linker can copy GNU assembler `.eh_frame` contributions into separate
-read-only loads. The [reader](../verification/LinkCfi.lean) accepts one
+sections within a read-only load. The [reader](../verification/LinkCfi.lean) accepts one
 24-byte `zR` common information entry (CIE) followed by contiguous,
 four-byte-aligned frame description entries (FDEs). Each FDE has a
 single PC32 relocation on its initial PC, in record order, with a local
@@ -176,13 +194,18 @@ support personality routines and language-specific exception data.
   and alignment. Loads are separated at page boundaries. Contributions
   occupy distinct memory ranges, including uninitialized objects. The entry lies
   inside executable file bytes. The canonical layout has a read-only
-  header load, one load per contribution and a non-executable stack.
-* [slot_start](../verification/LinkReferenceLayout.lean) proves the next
-  contribution starts at an address divisible by both the page size and
-  its required alignment. The gap is smaller than their least common
-  multiple. The virtual cursor includes the image base before rounding.
-  The file cursor advances in pages independently. An 8 MiB-aligned BSS
-  and a boundary case at 2^46 each keep the file below 32 KiB.
+  header load, packed loads and a non-executable stack.
+* [layout_exact](../verification/LinkReferenceLayout.lean) proves that
+  the packed slots are a permutation of the live inputs. The placement
+  witness stays in input order. [slot_start](../verification/LinkReferencePacking.lean)
+  proves each gap inside a section is smaller than the next alignment.
+  [packed_section](../verification/LinkReferencePackedProofs.lean)
+  reads back the ELF header at each contribution's shared section index
+  and establishes its flags, type, alignment, extent and file translation.
+  [image_load](../verification/LinkReferenceLoad.lean) connects each
+  contribution to the actual containing program header. The virtual and
+  file cursors advance independently. An 8 MiB-aligned BSS and a boundary
+  case at 2^46 each keep the file below 32 KiB.
 * [checked_file](../verification/LinkReferenceCanonical.lean) characterizes
   all files accepted by `--check` for a successful link. They have the
   constructed file's length and agree byte for byte on the directory,

@@ -21,18 +21,21 @@ decreasing_by exact Nat.lt_succ_of_le (List.length_filter_le ..)
 
 theorem SectionOf.unique {id i k : Nat} (file : Executable j out)
     (left : SectionOf j id i) (right : SectionOf j id k) : i = k := by
-  have h := of_decide_eq_true ((Bool.and_eq_true _ _).mp file.2.placed).1
-  change ((layout j).map Base.id).Nodup at h
-  rw [layout,List.map_append,List.map_map,Job.absoluteBases,List.map_map] at h
-  change (((slots j).map fun s => s.part.block.id) ++ j.absoluteIds.map (fun n => n)).Nodup at h
-  rw [show (fun n : Nat => n) = _root_.id from rfl,List.map_id] at h
-  obtain ⟨slots,_,separate⟩ := List.nodup_append.mp h
-  rcases left with ⟨m,rfl⟩ | ⟨a,x,rfl⟩ <;> rcases right with ⟨n,rfl⟩ | ⟨b,y,rfl⟩
+  obtain ⟨slots,_,separate⟩ := List.nodup_append.mp (distinct_ids file.2.placed)
+  rcases left with ⟨m,rfl⟩ | ⟨a,ma,x,rfl⟩ <;> rcases right with ⟨n,rfl⟩ | ⟨b,mb,y,rfl⟩
   · rfl
-  · exact False.elim (separate _ (List.mem_of_getElem? y) _ m rfl)
-  · exact False.elim (separate _ (List.mem_of_getElem? x) _ n rfl)
-  · exact congrArg Nat.succ ((List.Nodup.getElem?_inj (List.getElem?_eq_some_iff.mp x).choose
-      slots).mp (x.trans y.symm))
+  · exact False.elim (separate _ (List.mem_map_of_mem mb) _ m y)
+  · exact False.elim (separate _ (List.mem_map_of_mem ma) _ n x)
+  · obtain ⟨i,hi,rfl⟩ := List.getElem_of_mem ma
+    obtain ⟨k,hk,rfl⟩ := List.getElem_of_mem mb
+    rw [List.Nodup, List.pairwise_map,List.pairwise_iff_getElem] at slots
+    have eq : i = k := by
+      rcases Nat.lt_trichotomy i k with lt | eq | gt
+      · exact False.elim (slots i k hi hk lt (x.trans y.symm))
+      · exact eq
+      exact False.elim (slots k i hk hi gt (y.trans x.symm))
+    subst k
+    rfl
 
 private theorem info {a b : Objects.Symbol} {d : Defn}
     (left : Details j d a) (right : Details j d b) : a.info = b.info := by
