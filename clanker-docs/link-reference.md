@@ -324,8 +324,10 @@ sparse BSS, changed scripts, invalid permissions and corrupted directory
 rows. It compares GNU orphan insertion, nested sort keys and `REVERSE`
 with GNU ld and Bald's `--flavor ld.bfd`. For example, reverse name order
 preserves input order for equal names. Bald's default mode can use
-different rules. A stress case packs 1,172 input BSS sections into one
-output section and runs under Linux's 64 KiB program header table limit.
+different rules. Two stress cases pack 1,172 BSS contributions into one
+output section or 1,172 distinct sections. Both share one writable load
+and run under Linux's 64 KiB program header table limit. The second
+checks each NOBITS row and reads the final zero-fill byte at runtime.
 
 ## Frame records
 

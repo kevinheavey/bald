@@ -17,7 +17,7 @@ structure Program where
   flags : Nat
   align : Nat
 
-def programs (j : Job) : List Program :=
+@[inline] def programs (j : Job) : List Program :=
   [⟨⟨1,0,origin,beginAt j,beginAt j⟩,4,page⟩] ++
   (regions j).map (fun r => ⟨r.load,r.perm,page⟩) ++
   [⟨⟨0x6474e551,0,0,0,0⟩,6,16⟩]
@@ -74,7 +74,7 @@ def partLabels (j : Job) (p : Part) (index addr : Nat) : List Symbol :=
       some (label j sym.name sym.info (index+1) (addr+sym.value) sym.size)
     else none
 
-def sectionLabels (j : Job) (placed : List Slot := slots j) : List Symbol :=
+@[inline] def sectionLabels (j : Job) (placed : List Slot := slots j) : List Symbol :=
   placed.flatMap fun s => partLabels j s.part s.index s.base.address
 
 def absolutes (j : Job) : List Symbol :=
@@ -85,7 +85,7 @@ def absolutes (j : Job) : List Symbol :=
 def assignedLabel (j : Job) (a : Assignment) : Symbol :=
   label j a.name.bytes 16 shnAbs a.value 0
 
-def labels (j : Job) : List Symbol :=
+@[inline] def labels (j : Job) : List Symbol :=
   sectionLabels j ++ absolutes j ++ j.options.definitions.map (assignedLabel j)
 
 /-- Only cells before the first load contribution or after the last
@@ -124,13 +124,13 @@ structure OutputTables where
   firstGlobal : Nat
   symoff : Nat
 
-def localRows (j : Job) := (labels j).filter (fun s => s.info < 16)
+@[inline] def localRows (j : Job) := (labels j).filter (fun s => s.info < 16)
 
 /-- Preserve local multiplicity. Two weak slots can describe the exact
 same winner, in which case only one global row should reach the map. -/
-def globalRows (j : Job) := ((labels j).filter (fun s => s.info ≥ 16)).eraseDups
+@[inline] def globalRows (j : Job) := ((labels j).filter (fun s => s.info ≥ 16)).eraseDups
 
-def outputTables (j : Job) : OutputTables :=
+@[inline] def outputTables (j : Job) : OutputTables :=
   let locals := localRows j
   let ordered := locals ++ globalRows j
   ⟨(outputs j).map Packing.OutputSection.row,⟨[],0,0,0,0,0⟩ :: ordered,locals.length+1,fileEnd j⟩
@@ -184,13 +184,16 @@ def headers (t : OutputTables) : List SectionHeader :=
 def shoff (t : OutputTables) := (t.shstr + (pool t.nameList).length + 7) / 8 * 8
 
 def cells (t : OutputTables) :=
-  let syms := t.symbols.indexed.flatMap fun (i,s) => symbolCells t.names (t.symoff+i*24) s
-  let rows := t.headers.indexed.flatMap fun (i,s) => s.cells t.nameList (t.shoff+i*64)
-  syms ++ literalCells t.str (pool t.names) ++ literalCells t.shstr (pool t.nameList) ++ rows
+  let strings := t.names
+  let sections := t.nameList
+  let start := t.shoff
+  let syms := t.symbols.indexed.flatMap fun (i,s) => symbolCells strings (t.symoff+i*24) s
+  let rows := t.headers.indexed.flatMap fun (i,s) => s.cells sections (start+i*64)
+  syms ++ literalCells t.str (pool strings) ++ literalCells t.shstr (pool sections) ++ rows
 
 end OutputTables
 
-def directory (j : Job) (machine : Nat := 62) (flags : Nat := 0) : Directory :=
+@[inline] def directory (j : Job) (machine : Nat := 62) (flags : Nat := 0) : Directory :=
   let t := outputTables j
   let count := t.allocated.length+4
   let hdr := elfHeader (target (layout j) j.start) (programs j).length t.shoff count 2 machine flags

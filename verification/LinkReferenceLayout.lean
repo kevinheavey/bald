@@ -2,16 +2,20 @@ import LinkReferenceRegions
 import LinkReferenceScript
 
 /-! Index packed sections for the ELF directory. The placement witness
-stays in input order, independently of the order of sections in memory. -/
+stays in input order, independently of the order of sections in memory.
+
+Inline the layout projections here and in LinkReferenceElf so the native
+compiler shares the plan between the header, directory and slot calculations.
+Each independent call to `design` would repeat grouping or script execution. -/
 namespace LinkReference
 open LinkObjects LinkPlan Packing
 
-def batches (j : Job) := runs (design j).groups
-def beginAt (j : Job) := up (64 + 56*((batches j).length+2))
-def regions (j : Job) := allocate (origin + beginAt j) (beginAt j) (batches j)
-def endAt (j : Job) := extent false (origin + beginAt j) (beginAt j) (batches j)
-def fileEnd (j : Job) := extent true (origin + beginAt j) (beginAt j) (batches j)
-def outputs (j : Job) := (regions j).flatMap Region.outputs
+@[inline] def batches (j : Job) := runs (design j).groups
+@[inline] def beginAt (j : Job) := up (64 + 56*((batches j).length+2))
+@[inline] def regions (j : Job) := allocate (origin + beginAt j) (beginAt j) (batches j)
+@[inline] def endAt (j : Job) := extent false (origin + beginAt j) (beginAt j) (batches j)
+@[inline] def fileEnd (j : Job) := extent true (origin + beginAt j) (beginAt j) (batches j)
+@[inline] def outputs (j : Job) := (regions j).flatMap Region.outputs
 
 theorem region_count (j : Job) : (regions j).length = (batches j).length := by
   simpa [regions] using congrArg List.length (inventory (origin + beginAt j) (beginAt j) (batches j))
@@ -36,7 +40,7 @@ theorem output_groups (j : Job) :
 
 theorem region_part {j : Job} {r : Region} (m : r ∈ regions j) : r.run.first.first ∈ j.parts := by
   rw [← (design j).perm.mem_iff,← output_groups,List.flatMap_map]
-  refine List.mem_flatMap.mpr ⟨⟨r,locate r.cursor r.run.first⟩,
+  refine List.mem_flatMap.mpr ⟨⟨r,locate r.cursor r.run.first,r.fileStop,rfl⟩,
     List.mem_flatMap.mpr ⟨r,m,List.mem_map_of_mem r.first⟩,List.mem_cons_self⟩
 
 structure Slot where
@@ -45,12 +49,12 @@ structure Slot where
   piece : Piece
 
 def Slot.part (s : Slot) := s.piece.part
-def Slot.file (s : Slot) := s.output.region.offset s.part.zeroFill s.piece.addr
+def Slot.file (s : Slot) := s.output.offset s.part.zeroFill s.piece.addr
 def Slot.base (s : Slot) : Base := ⟨s.part.block.id,s.piece.addr,s.file⟩
 def Slot.fileStop (s : Slot) := s.file + fileSize s.part
 
 def members (x : Nat × OutputSection) := x.2.placed.pieces.map (Slot.mk x.1 x.2)
-def slots (j : Job) := (outputs j).indexed.flatMap members
+@[inline] def slots (j : Job) := (outputs j).indexed.flatMap members
 
 theorem slot_section {j : Job} {s : Slot} (m : s ∈ slots j) :
     (outputs j)[s.index]? = some s.output ∧ s.piece ∈ s.output.placed.pieces := by
@@ -118,8 +122,8 @@ theorem slot_span {j : Job} {s : Slot} (m : s ∈ slots j) :
   refine ⟨region,(Region.permissions output).trans perm,Nat.le_trans lo a,Nat.le_trans b hi,?_⟩
   rw [z] at span
   cases h : s.part.zeroFill <;> simp only [h,Bool.false_eq_true,ite_true,ite_false] at span ⊢
-  · exact ⟨Nat.le_trans b span,by simp [Slot.file,Region.offset,h]⟩
-  · exact ⟨Nat.le_trans span a,by simp [Slot.file,Region.offset,h]⟩
+  · exact ⟨Nat.le_trans b span,by simp [Slot.file,OutputSection.offset,h]⟩
+  · exact ⟨Nat.le_trans span a,by simp [Slot.file,OutputSection.offset,h,s.output.diskEnd_eq]⟩
 
 theorem file_exact {j : Job} {s : Slot} (m : s ∈ slots j) :
     beginAt j ≤ s.file ∧ s.fileStop ≤ fileEnd j := by
@@ -134,7 +138,7 @@ theorem file_exact {j : Job} {s : Slot} (m : s ∈ slots j) :
   cases h : s.piece.part.zeroFill <;> simp only [h,Bool.false_eq_true,ite_true,ite_false] at span ⊢
   all_goals omega
 
-def layout (j : Job) : Layout :=
+@[inline] def layout (j : Job) : Layout :=
   let packed := (slots j).map Slot.base
   j.parts.map (fun p => atId packed p.block.id) ++ j.absoluteBases
 

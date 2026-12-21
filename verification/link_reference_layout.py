@@ -521,6 +521,34 @@ def many_inputs(ref):
     require(len(list(loads(data))) == 3, "contribution count leaked into load count")
     require(section(data, ".bss")[1][-1] == count, "missing input occurrence")
 
+    # Distinct names require all their headers, yet only one writable
+    # load. Even the last zero-filled byte is read by the executable.
+    extra = assemble("distinct", """
+        .globl _start
+        _start:
+            movzbl final_byte(%rip),%edi
+            mov $60,%eax
+            syscall
+        .data
+        .long 1
+    """ + "".join(f'.section .bss.s{i},"aw",@nobits\n.skip 1\n' for i in range(count-1))
+        + f'.section .bss.s{count-1},"aw",@nobits\nfinal_byte: .skip 1\n')
+    image = Path("separate")
+    run(ref, "-o", image, extra)
+    execute(image, 0)
+    data = image.read_bytes()
+    ph = list(loads(data))
+    require([p[0] for p in ph] == [4, 5, 6], "section count leaked into load count")
+    _, phdr, base, size, mem = ph[-1]
+    require(size == 4 and mem == count+4, ("distinct section extent", size, mem))
+    disk = struct.unpack_from("<Q", data, phdr+8)[0]
+    shoff = struct.unpack_from("<Q", data, 40)[0]
+    require(struct.unpack_from("<H", data, 60)[0] == count+6, "missing distinct sections")
+    for i in range(count):
+        values = struct.unpack_from("<I4Q", data, shoff+64*(3+i)+4)
+        require(values == (8, 3, base+4+i, disk+4, 1), ("NOBITS row", i, values))
+    require(section(data, f".bss.s{count-1}")[1][-3] == base+3+count, "last NOBITS address")
+
 
 def check(ref, bald):
     common = ["-static", "-e", "_start", "--build-id=none"]
