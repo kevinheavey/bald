@@ -1,80 +1,65 @@
-#![cfg(kani)]
-
 use bald_args_diagnostics::Diagnostics;
 use bald_wasm_options::Options;
 use bald_wasm_select::select::missing_export;
 use bald_wasm_unresolved::{Flag, Requests};
-use std::mem::ManuallyDrop;
-use std::sync::atomic::{AtomicBool, Ordering};
 
-// This policy never reads the hash tables initialized by Options.
-struct FixtureKeys<T>(std::marker::PhantomData<T>);
-#[allow(dead_code, reason = "called through Kani stubbing")]
-impl<T: 'static> FixtureKeys<T> {
-    fn read<F: FnOnce(&T) -> R, R>(_: &'static std::thread::LocalKey<T>, read: F) -> R {
-        let seed = std::cell::Cell::new((0u64, 0u64));
-        read((&seed as &dyn std::any::Any).downcast_ref::<T>().unwrap())
+fn options(flags: &[Flag<'_>], limit: usize) -> Options {
+    let mut q = Requests::default();
+    for &flag in flags {
+        q.apply(flag);
     }
+    let mut options = Options { unresolved: q.resolve().unwrap(), ..Options::default() };
+    options.diagnostics.error_limit = limit;
+    options
 }
 
-static WARNING: AtomicBool = AtomicBool::new(false);
-#[allow(dead_code, reason = "observes the warning sink without terminal I/O")]
-fn warning(_: &Diagnostics, _: std::fmt::Arguments<'_>) {
-    assert!(!WARNING.swap(true, Ordering::Relaxed));
+#[test]
+fn promoted_exports_share_the_error_queue_and_leave_one_extra_report() {
+    let opts = options(&[Flag::Warn, Flag::Symbols("report-all"), Flag::ImportUndefined], 2);
+    let diagnostics = Diagnostics::default();
+    diagnostics.retain_warnings();
+    diagnostics.report_warnings_as_errors();
+    let mut errors = vec![String::from("earlier")];
+    for name in ["føø", "second", "over-budget"] {
+        missing_export(&opts, &diagnostics, name, &mut errors);
+    }
+    assert_eq!(
+        errors,
+        ["earlier", "symbol exported via --export not found: føø", "symbol exported via --export not found: second"]
+    );
+    assert_eq!(diagnostics.warnings(), 0);
+    assert!(diagnostics.take_retained_warnings().is_empty());
 }
 
-#[allow(dead_code, reason = "diagnostic bytes are checked in the executable survey")]
-fn formatted(_: std::fmt::Arguments<'_>) -> String {
-    String::new()
+#[test]
+fn warning_text_and_silencing_reach_the_actual_sink() {
+    let opts = options(&[Flag::Warn], 1);
+    let diagnostics = Diagnostics::default();
+    diagnostics.retain_warnings();
+    let mut errors = vec![String::from("one"), String::from("extra")];
+    missing_export(&opts, &diagnostics, "λίστα", &mut errors);
+    diagnostics.silence();
+    diagnostics.report_warnings_as_errors();
+    missing_export(&opts, &diagnostics, "quiet", &mut errors);
+    assert_eq!(errors, ["one", "extra"]);
+    assert_eq!(diagnostics.warnings(), 1);
+    assert_eq!(diagnostics.take_retained_warnings(), ["symbol exported via --export not found: λίστα"]);
 }
 
-#[kani::proof]
-#[kani::unwind(17)]
-#[kani::stub(std::thread::LocalKey::<std::cell::Cell<(u64, u64)>>::with, FixtureKeys::<std::cell::Cell<(u64, u64)>>::read)]
-#[kani::stub(bald_args_diagnostics::Diagnostics::warn, warning)]
-#[kani::stub(std::fmt::format, formatted)]
-fn unresolved_requests_route_a_missing_export_to_the_right_budget() {
-    let (warn, allow, import, fatal, quiet): (bool, bool, bool, bool, bool) = kani::any();
-    let mode = kani::any::<u8>();
-    let mut requests = Requests::default();
-    if warn {
-        requests.apply(Flag::Warn);
+#[test]
+fn hard_errors_survive_quiet_and_an_unlimited_budget() {
+    let diagnostics = Diagnostics::default();
+    diagnostics.silence();
+    let opts = options(&[Flag::Warn, Flag::Error], 0);
+    let mut errors = vec![String::from("earlier")];
+    missing_export(&opts, &diagnostics, "", &mut errors);
+    missing_export(&opts, &diagnostics, "later", &mut errors);
+    for flag in [Flag::Symbols("ignore-all"), Flag::Symbols("import-dynamic"), Flag::AllowUndefined] {
+        missing_export(&options(&[flag], 0), &diagnostics, "ignored", &mut errors);
     }
-    if allow {
-        requests.apply(Flag::AllowUndefined);
-    }
-    if import {
-        requests.apply(Flag::ImportUndefined);
-    }
-    match mode {
-        0 => requests.apply(Flag::Symbols("ignore-all")),
-        1 => requests.apply(Flag::Symbols("import-dynamic")),
-        2 => requests.apply(Flag::Symbols("report-all")),
-        _ => (),
-    }
-    let mut opts = ManuallyDrop::new(Options::default());
-    opts.unresolved = requests.resolve().unwrap();
-    opts.diagnostics.error_limit = kani::any();
-    let diagnostics = ManuallyDrop::new(Diagnostics::default());
-    if fatal {
-        diagnostics.report_warnings_as_errors();
-    }
-    if quiet {
-        diagnostics.silence();
-    }
-    // Keep allocation and capacity fixed while exercising both budget boundaries.
-    const BEFORE: usize = 2;
-    let mut errors = ManuallyDrop::new(Vec::with_capacity(BEFORE + 1));
-    errors.push(String::new());
-    errors.push(String::new());
-    missing_export(&opts, &diagnostics, "symbol", &mut errors);
-    let reports = !allow && mode >= 2;
-    let hard = reports && (!warn || (fatal && !quiet));
-    let append = hard && (opts.diagnostics.error_limit == 0 || BEFORE <= opts.diagnostics.error_limit);
-    assert_eq!(errors.len(), BEFORE + usize::from(append));
-    assert_eq!(WARNING.load(Ordering::Relaxed), reports && warn && !(fatal && !quiet));
-    kani::cover!(warn && fatal && !quiet && append && BEFORE == opts.diagnostics.error_limit);
-    kani::cover!(hard && !append);
-    kani::cover!(allow && warn && fatal && !append);
-    kani::cover!(quiet && !warn && append);
+    assert_eq!(
+        errors,
+        ["earlier", "symbol exported via --export not found: ", "symbol exported via --export not found: later"]
+    );
+    assert_eq!(diagnostics.warnings(), 0);
 }

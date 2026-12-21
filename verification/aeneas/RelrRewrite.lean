@@ -74,7 +74,7 @@ theorem rewriteFile {G : Type} (gn : GoneFn G) (g : G) (gone : Std.U64 → Bool)
     cases yes : needsTable asked s k <;>
       simp [core.result.Result.Insts.CoreOpsTry.branch, withoutTable, yes,
         core.option.Option.ok_or, core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-        err, copied, report, describe, Edit.forecast, same, required]
+        toStrChunks_eq, err, copied, report, describe, Edit.forecast, same, required]
   · obtain ⟨⟨res, v⟩, edit, exactPlan⟩ := returned (act t rfl)
     have places : (values t.places).map (scalar (ty := .U64)) = t.places.val := by
       simp [values, List.map_map, Function.comp_def, asScalar]

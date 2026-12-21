@@ -192,7 +192,6 @@ bald-pe-write-types = 8
 bald-performance-policy = 8
 bald-resolve-binding = 8
 bald-riscv-encoding = 8
-bald-wasm-select = 8
 bald-x86-got-relax = 8
 
 bald-timing = 20

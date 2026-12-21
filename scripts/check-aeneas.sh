@@ -8,7 +8,7 @@ if (( $# != 1 )) && [[ $# != 2 || ( ${2-} != --cli && ${2-} != --reference ) ]];
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=d0ece76797255f09129c924300481eb91c34f45a
+pin=bafcd3819fda7ac8b43a44fe03f3e029c9e8992b
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -826,7 +826,7 @@ cli() {
     translate cli_head args-parser --no-code-duplication --start-from crate::next_option
     translate cli_inputs args-state --include bald_args_common \
         --start-from bald_args_common::finish_library_search \
-        --opaque bald_args_common::InputKind --include bald_args_brackets --include 'core::option::*::or' \
+        --opaque bald_args_common::InputKind --include bald_args_brackets \
         --start-from bald_args_common::MultipleDefinitions::set_long_option \
         --start-from bald_args_common::MultipleDefinitions::allow_from_z \
         --start-from bald_args_common::MultipleDefinitions::allowed \

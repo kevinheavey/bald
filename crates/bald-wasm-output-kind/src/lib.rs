@@ -40,7 +40,6 @@ impl OutputKind {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(kani, derive(kani::Arbitrary))]
 pub enum Flag {
     Relocatable,
     Shared,
@@ -49,7 +48,6 @@ pub enum Flag {
 }
 
 #[derive(Clone, Copy, Debug, Default)]
-#[cfg_attr(kani, derive(kani::Arbitrary))]
 pub struct Requests {
     relocatable: bool,
     shared: bool,
@@ -173,6 +171,3 @@ pub fn limit_errors<T: From<&'static str>>(messages: impl Iterator<Item = T>, li
         .take(limit.saturating_add(1))
         .map(move |(i, message)| if i == limit { ERROR_LIMIT_REACHED.into() } else { message })
 }
-
-#[cfg(kani)]
-mod proofs;

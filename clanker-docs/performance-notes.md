@@ -440,6 +440,35 @@ Treat the kernel zstd result as descriptive. In two further no-fork
 pairs, median peak RSS fell from 3,316 to 2,893 MiB on the full kernel
 and from 2,817 to 2,718 MiB on Mold with zlib and retained relocations.
 
+### Sharing the compressed section copy (Ryzen 9 7950X3D, 2026-12-21)
+
+The final copy of a compressed section could still leave one worker
+faulting in most of a fresh output. For sections of at least 512 KiB,
+split the list at a shard boundary and use the encoded lengths to
+divide the destination. Each worker writes its disjoint slice in
+stream order. Small lists and single parts keep the serial copy.
+
+Compared against `6167ddc7b8` with warm inputs, automatic workers and
+fresh ext4 outputs. Removed `--emit-relocs` from the final kernel
+command. Foreground medians in ms and geometric mean changes over
+four order-balanced pairs per cell.
+
+| Output | Cache disabled | Empty private cache |
+|---|---:|---:|
+| zlib | 887 → 823 (-7.7%) | 901 → 828 (-8.3%) |
+| zstd | 1,034 → 957 (-7.1%) | 1,049 → 954 (-9.1%) |
+
+Both zstd cells cleared 1% at return and through teardown after
+Holm correction across 13 comparisons per clock. With caching off
+the zlib point estimates were -3.4% at two workers and -8.3% on
+tmpfs. Existing output files, the original kernel command retaining
+relocations and the three Mold comparisons showed no clear change.
+In two separate no-fork pairs, write time fell from 137 to 57 ms
+for zlib and from 149 to 67 ms for zstd. Total CPU time rose by
+3.4% and 1.7% respectively. All outputs matched byte for byte,
+including separate GNU and LLD comparisons on six ELF targets.
+The kernel checks were structural.
+
 ### Copying large retained relocation tables (Ryzen 9 7950X3D, 2026-12-21)
 
 With `--emit-relocs`, one final copy still put a 359 MB relocation
@@ -531,6 +560,54 @@ clocks with Holm correction. Outputs matched byte for byte, including
 144 comparisons across six ELF targets, both emulations and one or
 four workers. Tests cover discarded COMDAT references and an earlier
 input whose error follows a long run of valid records.
+
+### Limiting the partial link's relocation cache (Ryzen 9 7950X3D, 2026-12-21)
+
+The per-record cache gets a fully mapped offset and symbol. A hit
+saves the last addition and construction of a 24-byte record. Each
+keyed result takes 72 bytes in the store, and the linker kept probing
+and trying to insert after filling its 128 MiB budget. A session also
+kept the rewrite on one worker.
+
+Count input relocations without decoding CREL. At 1,024 records across
+the link, skip opening this store. The main cache, unchanged-output
+check, copy records and compression reuse remain independent. Existing
+rules still determine when the rewrite can run in parallel.
+
+Replayed the kernel's `-r` with automatic workers, warm inputs, fresh
+ext4 outputs and an empty private cache. Compared two release builds
+on `bca3bf570d` with the native zlib decoder in both. The prototype
+first bypassed the store at 65,536 records. All these inputs exceed
+both cutoffs. Foreground medians in ms and geometric mean changes are
+from order-balanced pairs.
+
+| Kernel partial link | Pairs | Before | After | Change |
+|---|---:|---:|---:|---:|
+| GNU zlib | 4 | 6,541 | 546 | -91.7% |
+| GNU uncompressed | 2 | 5,426 | 397 | -92.7% |
+| LLD zlib | 2 | 6,943 | 595 | -91.4% |
+| GNU uncompressed, explicit `--incremental` | 2 | 5,355 | 390 | -92.7% |
+
+The GNU zlib cache shrank from 132.55 to 4.55 MiB. Separate no-fork
+profiles put the write phase at 6,493 → 426 ms. With production
+defaults, both builds reused unchanged zlib and uncompressed outputs
+in 10–11 ms. The two cache-disabled controls were level.
+
+The lower cutoff also helps one-worker incremental links. On two
+x86-64 objects with equal counts of data and debug relocations, a
+first link at 1,024 records took 3.31 → 2.84 ms. Changing the size of
+the first object left half the records reusable, yet the edit took
+3.58 → 2.93 ms. At 16,384 records, these times fell from 8.65 to
+3.71 ms and from 14.44 to 3.70 ms. These are medians over four
+pairs. At 512 records the original path was unchanged.
+
+Output hashes matched throughout. Separate comparisons against fresh
+links covered both drivers, six targets, CREL, both byte orders,
+changing sizes and addends, missing outputs and damaged bytes. With
+the final cutoff on `e9a599c1b8`, two more balanced GNU zlib pairs
+gave 6,606 → 553 ms (-91.6%). A kernel link with a changing extra
+object matched fresh output after edits and on return to the first
+input, then took the unchanged-output route.
 
 ### Compacting compressed partial links in place (Ryzen 9 7950X3D, 2026-12-21)
 
@@ -1012,6 +1089,59 @@ The three zlib and uncompressed controls were inconclusive. The output
 matched byte for byte in all cases. Mold passed its version check.
 Kernel checks were structural.
 
+### Encoding ELF debug sections with native zstd (Ryzen 9 7950X3D, 2026-12-21)
+
+The GNU/Linux CLIs already build libzstd for input. Their `native-zstd`
+feature now also uses its single-threaded level 1 encoder for shards
+of at least 128 KiB. Parallelism stays at the same fixed 256 KiB
+boundaries. Request the same window, checksum and absence of content
+size that the parallel decoder recognizes. Short tails still use
+ruzstd because libzstd can shrink the window there. Rust-only builds
+keep the old encoder. Switching encoders changes compressed bytes and
+content-based build IDs. Worker count does not. Reuse stores already
+include the running executable's identity.
+
+Four order-balanced pairs per cell on warm inputs, fresh ext4 output
+and automatic placement unless noted. This isolates encoding on
+`bca3bf570d` with the native zlib decoder in both arms. Values are
+median parent milliseconds and paired geometric changes. All 12
+comparisons cleared a 1% reduction after Holm correction at 5% on
+both parent and completion times.
+
+| zstd output | Cache off | Empty private cache | Two workers, cache off |
+| --- | ---: | ---: | ---: |
+| GNU kernel partial | 690 → 477 (−30.1%) | — | 3,030 → 1,470 (−51.4%) |
+| GNU kernel final | 1,090 → 935 (−14.7%) | 1,100 → 932 (−15.4%) | 3,117 → 1,678 (−46.2%) |
+| Mold debug | 531 → 301 (−43.3%) | 515 → 303 (−41.5%) | 2,690 → 822 (−69.4%) |
+| Mold with `--emit-relocs` | 513 → 300 (−41.4%) | 518 → 294 (−43.1%) | 2,829 → 972 (−65.6%) |
+
+The partial link rewriting an existing output with caching off went
+from 595 to 392 ms (−34.0%). Two separate no-fork diagnostic pairs
+put CPU time down 48% on the partial link, 42% on the kernel final
+and 50% on Mold with retained relocations. The compressed sections
+in those three links shrank 21%, 21% and 27% respectively.
+
+The traces matched on inputs. The program headers, uncompressed section
+contents and metadata matched after verifying each content-based build ID
+against its own image. The comparison allowed changed compressed sizes,
+consequent file offsets and zero padding. GNU ld 2.42 and Bald
+with either decoder produced identical kernel images per consumer
+from the two partial objects. LLD 23 also produced identical uncompressed
+partial links. Separate GNU and LLD comparisons covered x86-64, x32,
+i386, AArch64, RV64 and big-endian PPC64 at one, four and 24 workers
+with over 524,000 relocations, checking exact bytes across worker counts
+and decoding all compressed sections.
+
+The stripped release binary grew by 529 KiB with no new shared library.
+Switching between these builds while editing debug shards in the same
+incremental cache matched 44 one-worker clean links, including partial
+links and both drivers. Twenty links reused compression groups.
+
+With the partial relocation cache cutoff in `d494cd4c6e`, two further
+order-balanced pairs with fresh default caches went from 672 to 484 ms
+on the kernel partial link, 1,089 to 912 ms on the kernel final and
+528 to 304 ms on Mold debug. Treat these checks as descriptive.
+
 ### Cache placement during debug compression (Ryzen 9 7950X3D, 2026-12-21)
 
 On this host a medium automatic link can run on just the cores
@@ -1183,6 +1313,47 @@ output. The percentages use paired log ratios and 95% intervals.
 
 Six favored the most merge-heavy workload; the others were flat. Retuning
 needs more than one workload.
+
+## Recording a large ELF relink cache (Ryzen 9 7950X3D, 2026-12-21)
+
+With automatic Linux scheduling outside an inherited jobserver, the
+capacity query returned one after releasing the load gate. That left
+one CPU to fingerprint all inputs and write a cache of 697 MiB on Zed
+and 603 MiB on Bevy. Sample current spare capacity after release.
+Keep one worker if the machine is full or the reading fails. The cache
+writer already caps itself at 16 threads and adds at most one helper
+per 4 MiB. Build jobserver tokens still go back at the same point.
+
+Warm inputs and ext4. Each pair started from separate empty default
+caches, linked once, timed the second link that records the cache, then
+required a null link without changing the image. Outputs matched across
+arms at each stage. Order-balanced pairs against the new native zstd
+build, two each for Zed and Bevy and four for Mold and rustc-driver.
+Values are medians in milliseconds. Completion includes draining the
+child that records the cache.
+
+| Second link | Forked parent | Forked completion | `--no-fork` |
+| --- | ---: | ---: | ---: |
+| Zed debug | 884 → 892 | 3,273 → 1,406 | 3,223 → 1,323 |
+| Bevy dylib | 1,088 → 1,100 | 2,842 → 1,532 | 2,901 → 1,483 |
+| Mold debug | 175 → 174 | 424 → 261 | 431 → 261 |
+| rustc-driver | 99 → 98 | 275 → 148 | 280 → 144 |
+
+These gains belong to cache completion, which a subsequent link can
+wait on. The forked parent still returns at about the same time. In
+separate edit histories, updates to a retained global continued to
+patch in roughly 10 ms in Zed, while an unrecorded local-only input
+forced a full link. All four programs matched across seven states
+each for both types of edit, including reverting to the original data.
+
+The table uses the initial 16-worker ceiling. Two no-fork diagnostic
+pairs found 15%, 12% and 33% higher CPU time on Zed, Bevy and Mold
+respectively. In an explicit incremental link with the same automatic
+pool, a separate sweep of cache widths 4, 8, 12 and 16 found that eight
+cut total CPU time by 11% on Zed, 10% on Bevy, 14% on Mold and 13%
+on rustc-driver relative to 16. Wall time changed by +2%, +1%, +3%
+and −2% respectively. Four cost 14–21% on the large Rust links.
+Use eight as the new ceiling when sampling load after release.
 
 ## ELF relinks with a large version script (i9-14900K, 2026-12-20)
 

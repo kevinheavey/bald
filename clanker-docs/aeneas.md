@@ -123,6 +123,64 @@ specified wrong result and break a particular theorem.
   an unused `MaybeUninit` type declaration. The script checks that it has
   no uses and audits theorem dependencies in both overflow modes.
 
+### WebAssembly unresolved symbols and missing exports
+
+Run `scripts/check-wasm-unresolved-aeneas.sh /path/to/aeneas`. The
+[policy history](../verification/aeneas/UnresolvedHistory.lean) starts
+from the production default. It tracks the winning operand and severity
+independently of the two sticky permissions. The [resolver](../verification/aeneas/UnresolvedResolve.lean)
+accepts exactly `report-all`, `ignore-all` and `import-dynamic`. An
+invalid winner survives even under `--allow-undefined`. A later valid
+operand restores the applicable reporting mode. Native tests check
+pointer identity for equal spellings from distinct allocations.
+
+The [export proof](../verification/aeneas/UnresolvedExports.lean)
+continues with any ordered sequence of missing names and any earlier
+error queue. A hard error or a promoted warning uses the inclusive
+cutoff, retaining one extra entry at a positive limit. Zero means no
+cutoff. The only space premise is that the retained queue fits in a
+Rust vector. Quiet mode prevents promotion. The handler still calls the
+warning sink, which then suppresses the message.
+
+The [projector](../scripts/extract-aeneas-wasm-unresolved.py) keeps the
+policy, the option readers and the body of `missing_export`. It supplies
+only the fields these readers need. The two relaxed loads return their
+observed bits, fixed across the run. The warning sink records at most
+one call per name. Matching the exact format strings exposes the literal
+and the name without modeling terminal I/O. Native tests check formatting
+and suppression with real diagnostics. Each of the [14 edits](../scripts/wasm-unresolved-aeneas-mutations.tsv)
+must first exhibit the predicted wrong answer, then break a specified
+proof in both overflow modes.
+
+### WebAssembly output modes, interfaces and diagnostics
+
+Run `scripts/check-wasm-kind-aeneas.sh /path/to/aeneas`. The
+[output flags](../verification/aeneas/KindFlags.lean) record whether
+relocatable and shared output have been requested. The last PIE switch
+wins. The [entry proof](../verification/aeneas/KindDefaults.lean) starts
+with real defaults and covers any sequence of switches and any valid UTF-8
+entry. The [interface check](../verification/aeneas/KindInterface.lean)
+returns the selected memory, table and threading settings or the precise
+ordered errors. The [name proof](../verification/aeneas/KindMemory.lean)
+checks bytes before and after conversion to owned options. Native tests
+check pointer identity. The [slot proof](../verification/aeneas/KindAddress.lean)
+compares table coordinates and overflow decisions with natural numbers.
+
+The [link validator](../verification/aeneas/KindJudgment.lean) checks all
+thirteen conflicts and the successful output fields. Worker errors arrive
+[between compression and the remaining rules](../verification/aeneas/KindChain.lean).
+For a finite producer, [delivery](../verification/aeneas/KindPrefix.lean)
+is unlimited at zero. A positive budget permits one extra read to decide
+whether to emit the truncation notice. The [range probe](../verification/aeneas/KindHint.lean)
+checks both size bounds, the actual line and the producer call count at
+any index, including after exhaustion. The probe has its own extraction
+roots to keep unrelated iterator overrides out of the translation.
+
+The [projector](../scripts/extract-aeneas-wasm-kind.py) takes the four
+production modules and adds concrete callers. In both overflow modes,
+each of the [21 edits](../scripts/wasm-kind-aeneas-mutations.tsv) must
+produce its specified wrong answer and invalidate the designated theorem.
+
 ### WebAssembly build-ID switches and headers
 
 Run `scripts/check-wasm-identifier-aeneas.sh /path/to/aeneas`. The

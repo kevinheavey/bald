@@ -658,8 +658,12 @@ pub fn write<'link>(
     arch: Arch,
     e_flags: u32,
 ) -> Result<()> {
-    let reuse =
-        bald_relink_reuse::Session::open_derived(output.cache.read(), bald_relink_reuse::ReuseStore::ElfPartial);
+    let cache = output.cache.read();
+    let reuse = if cache.replan_allowed() && bald_output_rel_policy::cache_relocation_records(files) {
+        bald_relink_reuse::Session::open_derived(cache, bald_relink_reuse::ReuseStore::ElfPartial)
+    } else {
+        None
+    };
     let abi_version = output.abi_version;
     let (stats, output_machine, osabi) = (output.stats, output.output_machine, output.osabi);
     let compression_cache = (output.cache.read(), output.stats, output.compression_reuse);

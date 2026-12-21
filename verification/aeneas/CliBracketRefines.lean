@@ -38,7 +38,7 @@ theorem step (s : Scan) (e : Edge) :
   cases e <;> cases g <;> cases l <;> cases a <;> cases b <;>
     simp [brackets, LldBrackets.advance, position, event, core.option.Option.is_none, Scan.step,
       violation, move, Edge.library, Edge.opens, Position.grouped, Position.lazy,
-      bald_args_state.core.option.Option.or, uncurry, diagnostic]
+      core.option.Option.or, diagnostic]
 
 theorem history (s : Scan) (es : List Edge) :
     es.foldlM (fun r e => LldBrackets.advance r (event e)) (brackets s) =
