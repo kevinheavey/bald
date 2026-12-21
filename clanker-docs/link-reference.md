@@ -234,6 +234,13 @@ support personality routines and language-specific exception data.
   archive member, or a command-line assignment. The input order and
   extraction order may differ. `size_origin` relates the loaded SIZE
   field to the actual eight-byte `st_size` of that winner.
+* [Winning.found](../verification/LinkReferenceWinnerRow.lean)
+  proves that an executable search for a live physical winner recovers
+  its file and a matching symbol index that fits in 32 bits. Equal
+  declarations can share the first matching index. For absolute symbols
+  the target is the row's value. For section definitions the end of
+  the symbol fits below the 47-bit address limit. Command-line
+  assignments and allocated COMMON symbols have separate origins.
 * [common_resolution and common_storage](../verification/LinkReferenceCommon.lean)
   cover tentative definitions. A real strong definition wins, otherwise
   COMMON takes precedence over weak definitions. After archive and COMDAT

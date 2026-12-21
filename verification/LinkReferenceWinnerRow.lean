@@ -1,0 +1,100 @@
+import LinkReferenceLocal
+
+/-! Recover the physical file and symbol number of a selected definition.
+Equal rows may occur more than once. The first matching row has the same
+value, size, section and type, the fields needed for address assignment. -/
+namespace LinkReference
+open LinkObjects LinkLayout LinkPlan LinkResolve Relr.Elf Relr.Elf.Objects
+set_option maxRecDepth 4096
+set_option maxHeartbeats 1200000
+
+namespace Winning
+
+structure Row where
+  file : Nat
+  bytes : ByteArray
+  obj : FileInfo
+  index : Nat
+
+/-- Script assignments and allocated COMMON storage have no single
+ordinary defining symbol. A file-qualified SHN_ABS row is physical. -/
+def physical (d : Defn) : Bool :=
+  d.sectionId != 0 && d.sectionId % 65536 != shnCommon
+
+private def matchesRow (f : FileInfo) (d : Defn) (i : Nat) :=
+  f.symbols[i]?.any fun s =>
+    decide (s.sect = d.sectionId % 65536 ∧ fromSymbol (d.sectionId / 65536) i s = d)
+
+private def slot (f : FileInfo) (d : Defn) :=
+  (List.range (min f.symbols.size (2^32))).find? (matchesRow f d)
+
+def locate (r : Request) (d : Defn) : Option Row := do
+  let ms ← r.members.toOption
+  let idx := d.sectionId / 65536
+  let b ← (r.regular ++ ms)[idx]?
+  let f ← (readInfoAs 8 1 b).toOption
+  let i ← slot f d
+  return ⟨idx,b,f,i⟩
+
+private theorem finds {f : FileInfo} {d : Defn} {n : Nat} {s : Objects.Symbol}
+    (row : f.symbols[n]? = some s) (small : n < 2^32)
+    (sect : s.sect = d.sectionId % 65536)
+    (same : fromSymbol (d.sectionId / 65536) n s = d) :
+    ∃ i t, slot f d = some i ∧ f.symbols[i]? = some t ∧ i < 2^32 ∧
+      t.sect = s.sect ∧ fromSymbol (d.sectionId / 65536) i t = d := by
+  unfold slot
+  cases h : List.find? _ _ with
+  | none =>
+    have mem := List.mem_range.mpr (Nat.lt_min.mpr ⟨(Array.getElem?_eq_some_iff.mp row).choose,small⟩)
+    exact (List.find?_eq_none.mp h n mem (by simp [matchesRow,row,sect,same])).elim
+  | some i =>
+    have test := List.find?_some h
+    have bound := (Nat.lt_min.mp (List.mem_range.mp (List.mem_of_find?_eq_some h))).2
+    unfold matchesRow at test
+    cases atRow : f.symbols[i]? with
+    | none => simp [atRow] at test
+    | some t =>
+      simp only [atRow,Option.any_some,decide_eq_true_eq] at test
+      exact ⟨i,t,rfl,atRow,bound,test.1.trans sect.symm,test.2⟩
+
+/-- Recover a physical row for any live, file-backed winner. The bounds
+are on the address of the definition, even for a size-only use. -/
+theorem found {r : Request} {j : Job} {l : Layout} {out : ByteArray} {a : Site} {k : Nat} {d : Defn}
+    (ok : prepare r = .ok j) (file : Implements j l out)
+    (live : a ∈ sites j.source (oracle j.source.input)) (named : a.key = some k)
+    (win : lookup j.source.input k = some d) (raw : physical d) :
+    ∃ ms idx b f i t, r.members = .ok ms ∧ (r.regular ++ ms)[idx]? = some b ∧
+      readInfoAs 8 1 b = .ok f ∧ locate r d = some ⟨idx,b,f,i⟩ ∧
+      f.symbols[i]? = some t ∧ i < 2^32 ∧ fromSymbol idx i t = d ∧ t.kind ≤ 3 ∧
+      ((t.sect = shnAbs ∧ target l d = t.value) ∨
+       (0 < t.sect ∧ t.sect < f.sections.size ∧ target l d + t.size < 2^47)) := by
+  obtain ⟨rfl,origin⟩ := winner_origin ok win
+  rcases origin with ⟨x,_,rfl⟩ | ⟨ms,archive,idx,b,f,n,s,member,read,_,row,small,defn,bounds,allocated,rfl⟩ |
+      ⟨c,_,rfl⟩
+  · simp [physical,Assignment.defn] at raw
+  · have kind := (bounds.2 defn).2.1
+    have limits := symbol_address ok file archive member read row defn kind
+      (allocated.imp_right fun ⟨sec,h,_,size⟩ => ⟨sec,h,size⟩) live named win
+    have inside : s.sect < 65536 := by
+      have lt := (tables read).2.1
+      rcases limits with ⟨abs,_⟩ | ⟨_,sec,_⟩
+      · unfold shnAbs at abs; omega
+      · omega
+    let d := fromSymbol idx n s
+    have part : s.sect = d.sectionId % 65536 := by simp only [d,fromSymbol]; omega
+    have index : d.sectionId / 65536 = idx := by simp only [d,fromSymbol]; omega
+    obtain ⟨i,t,hit,slot,fit,sect,same⟩ := finds row small part (by rw [index])
+    rw [index] at same
+    have value : t.value = s.value := congrArg Defn.value same
+    have size : t.size = s.size := congrArg Defn.size same
+    have ty : t.kind = s.kind := congrArg Defn.kind same
+    refine ⟨ms,idx,b,f,i,t,archive,member,read,?_,slot,fit,same,ty ▸ kind,?_⟩
+    · change locate r d = _
+      simp [locate,Except.toOption,archive,index,member,read,hit]
+    · rw [sect,value,size]
+      exact limits
+  · simp only [physical,Common.defn,Bool.and_eq_true,bne_iff_ne,shnCommon] at raw
+    omega
+
+end Winning
+end LinkReference
