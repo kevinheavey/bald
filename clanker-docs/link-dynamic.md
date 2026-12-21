@@ -19,7 +19,7 @@ Use the pinned Lean toolchain on Linux x86-64 with GNU binutils and GCC.
 
 ```sh
 export LEAN_PATH=$(mktemp -d)
-(cd verification && python3 ../scripts/compile-lean.py --deps --exe LinkReferenceDynamicMain LinkReferenceDynamicBinding)
+(cd verification && python3 ../scripts/compile-lean.py --deps --exe LinkReferenceDynamicMain LinkReferenceDynamicAgreement)
 ref="$LEAN_PATH/LinkReferenceDynamicMain"
 echo 'long count = 17;' | gcc -x c -fPIC -c -o count.o -
 "$ref" -o count.so -shared -soname count.so count.o
@@ -48,6 +48,8 @@ _start:
 EOF
 "$ref" -o app -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 start.o libanswer.so
 LD_LIBRARY_PATH=. ./app || test "$?" = 42
+ld.bfd -o other -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 start.o libanswer.so
+"$ref" --compare-plt other -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 start.o libanswer.so
 ```
 
 The [replay](../verification/link_dynamic.py) can also run without
@@ -117,3 +119,23 @@ The byte preservation proof excludes the four patched bytes per call.
 `--check` runs the same validation on an existing file. It checks the
 reference layout and ignores unused padding. The host loader and the
 semantics of the supplied machine code are tested experimentally.
+
+## Compare bindings across layouts
+
+`--compare-plt FILE` links a fresh reference PIE and compares its calls
+with the supplied PIE using the same library snapshots. It requires at
+least one call. [The reader](../verification/LinkReferenceDynamicCompare.lean)
+recovers each caller from the entry point and the input _start offset.
+It checks the interpreter, dependency order and caller bytes outside
+the displacements. For each call it follows the encoded branch to the
+indirect jump, checks the cold GOT word, the pushed relocation ordinal
+and the PLT0 resolver addresses, then looks up the decoded import.
+
+[The agreement theorem](../verification/LinkReferenceDynamicAgreement.lean)
+gives a common target for each input call under any pair of prior
+histories. It allows different file offsets, PLT order and GOT addresses.
+The comparison covers traditional x86-64 lazy stubs, including images
+loaded with eager binding. It makes no equivalence claim for unrelated
+data, instructions in the libraries, or the process exit status.
+The replay checks actual exit codes separately and redirects one call
+to a different valid stub as a negative control.

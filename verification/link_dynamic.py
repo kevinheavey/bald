@@ -24,13 +24,13 @@ def sections(image):
     return result
 
 
-def damaged(ref, path, args, label, delta, reason):
+def damaged(ref, path, args, label, delta, reason, mode="--check"):
     image = bytearray(Path(path).read_bytes())
     off, size = sections(image)[label]
     require(0 <= delta < size, (label, delta, size))
     image[off + delta] ^= 1
     Path("damaged").write_bytes(image)
-    run(ref, "--check", "damaged", *args, failure=reason)
+    run(ref, mode, "damaged", *args, failure=reason)
 
 
 def observe(path, code, expected):
@@ -198,6 +198,27 @@ _start:
     for tool in ["ld.bfd"] + ([bald] if bald else []):
         run(tool, "-o", "external", *args)
         execute("external", 31)
+        run(ref, "--compare-plt", "external", *args)
+        for label, delta, reason in [
+            (".text", 1, "changed caller instructions"),
+            (".plt", 2, "PLT resolver path differs"),
+            (".plt", 23, "PLT resolver path differs"),
+            (".got.plt", 24, "PLT resolver path differs"),
+        ]:
+            damaged(ref, "external", args, label, delta, reason, "--compare-plt")
+        for style in ["sysv", "gnu"]:
+            run(tool, "-o", "now", "-z", "now", f"--hash-style={style}", *args)
+            run(ref, "--compare-plt", "now", *args)
+            execute("now", 31)
+
+    # Change a call to point at a different, entirely valid PLT entry.
+    # The resolver and version tables still agree with each other.
+    image = bytearray(Path("app").read_bytes())
+    text = table[".text"][0]
+    disp, = struct.unpack_from("<i", image, text+14)
+    struct.pack_into("<i", image, text+7, disp+7)
+    Path("wrong-call").write_bytes(image)
+    run(ref, "--compare-plt", "wrong-call", *args, failure="PLT reference differs")
 
     # A compiler-generated caller loaded as a DSO exercises rebasing of
     # both its own PLT and the provider under dlopen.

@@ -1,9 +1,10 @@
+import LinkReferenceDynamicCompare
 import LinkReferenceDynamicTls
 
 /-! Only the command front end accesses files. -/
 open LinkReference.Dynamic
 
-private def usage := "usage: link-dynamic (-o|--check) FILE " ++
+private def usage := "usage: link-dynamic (-o|--check|--compare-plt) FILE " ++
   "(-shared -soname NAME [--version NAME] | -pie --dynamic-linker PATH) OBJECT [LIBRARY ...]"
 
 def main (args : List String) : IO Unit := do
@@ -29,6 +30,9 @@ def main (args : List String) : IO Unit := do
     IO.FS.withFile path .writeNew fun f => f.write b
     if interp.isSome then
       IO.setAccessRights path {user := {read := true, write := true, execution := true}}
+  | "--compare-plt" =>
+    let _ ← IO.ofExcept (Compare.comparePlt j (← IO.FS.readBinFile path))
+    pure ()
   | "--check" =>
     let image ← IO.FS.readBinFile path
     IO.ofExcept (if tls then (Tls.audit j image).map (fun _ => ())
