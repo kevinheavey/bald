@@ -561,6 +561,54 @@ clocks with Holm correction. Outputs matched byte for byte, including
 four workers. Tests cover discarded COMDAT references and an earlier
 input whose error follows a long run of valid records.
 
+### Limiting the partial link's relocation cache (Ryzen 9 7950X3D, 2026-12-21)
+
+The per-record cache gets a fully mapped offset and symbol. A hit
+saves the last addition and construction of a 24-byte record. Each
+keyed result takes 72 bytes in the store, and the linker kept probing
+and trying to insert after filling its 128 MiB budget. A session also
+kept the rewrite on one worker.
+
+Count input relocations without decoding CREL. At 1,024 records across
+the link, skip opening this store. The main cache, unchanged-output
+check, copy records and compression reuse remain independent. Existing
+rules still determine when the rewrite can run in parallel.
+
+Replayed the kernel's `-r` with automatic workers, warm inputs, fresh
+ext4 outputs and an empty private cache. Compared two release builds
+on `bca3bf570d` with the native zlib decoder in both. The prototype
+first bypassed the store at 65,536 records. All these inputs exceed
+both cutoffs. Foreground medians in ms and geometric mean changes are
+from order-balanced pairs.
+
+| Kernel partial link | Pairs | Before | After | Change |
+|---|---:|---:|---:|---:|
+| GNU zlib | 4 | 6,541 | 546 | -91.7% |
+| GNU uncompressed | 2 | 5,426 | 397 | -92.7% |
+| LLD zlib | 2 | 6,943 | 595 | -91.4% |
+| GNU uncompressed, explicit `--incremental` | 2 | 5,355 | 390 | -92.7% |
+
+The GNU zlib cache shrank from 132.55 to 4.55 MiB. Separate no-fork
+profiles put the write phase at 6,493 → 426 ms. With production
+defaults, both builds reused unchanged zlib and uncompressed outputs
+in 10–11 ms. The two cache-disabled controls were level.
+
+The lower cutoff also helps one-worker incremental links. On two
+x86-64 objects with equal counts of data and debug relocations, a
+first link at 1,024 records took 3.31 → 2.84 ms. Changing the size of
+the first object left half the records reusable, yet the edit took
+3.58 → 2.93 ms. At 16,384 records, these times fell from 8.65 to
+3.71 ms and from 14.44 to 3.70 ms. These are medians over four
+pairs. At 512 records the original path was unchanged.
+
+Output hashes matched throughout. Separate comparisons against fresh
+links covered both drivers, six targets, CREL, both byte orders,
+changing sizes and addends, missing outputs and damaged bytes. With
+the final cutoff on `e9a599c1b8`, two more balanced GNU zlib pairs
+gave 6,606 → 553 ms (-91.6%). A kernel link with a changing extra
+object matched fresh output after edits and on return to the first
+input, then took the unchanged-output route.
+
 ### Compacting compressed partial links in place (Ryzen 9 7950X3D, 2026-12-21)
 
 The relocation rewrite still left the full image in a file mapping,

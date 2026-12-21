@@ -52,6 +52,36 @@ fn elf_partial_records_ignore_rebased_input_offsets() {
     coordinate_proof("x86_64-linux-gnu", false, false);
 }
 #[test]
+fn large_elf_partial_rewrites_track_edits_and_still_allow_null_links() {
+    let dir = bald_test_support_incremental::fixture();
+    let dir = dir.path();
+    let target = "x86_64-linux-gnu";
+    // Cross the aggregate cutoff in both directions. Each object alone
+    // stays below it. Moving a section also rebases its symbol and addend.
+    for (count, prefix, addend) in [(7, 8, 0), (512, 8, 0), (512, 32, 0), (513, 32, 7), (7, 8, 0)] {
+        compile(
+            dir,
+            target,
+            "prefix",
+            &format!(".data\n.globl target\ntarget: .long 1\n.space {prefix}\n.rept {count}\n.quad target\n.endr\n"),
+        );
+        compile(
+            dir,
+            target,
+            "fixed",
+            &format!(".data\n.Lvalue: .long 2\n.rept {count}\n.quad .Lvalue+{addend}\n.endr\n"),
+        );
+        let log = link(dir, false, false, false);
+        if count >= 512 {
+            assert_eq!(relocated(&log), 0, "{log}");
+        }
+        link(dir, false, false, true);
+        bald_test_support_incremental::assert_scratch(dir);
+        assert!(link(dir, false, false, false).contains("null-link:"));
+    }
+}
+
+#[test]
 fn elf_big_endian_partial_records_ignore_rebased_input_offsets() {
     coordinate_proof("aarch64_be-linux-gnu", false, true);
 }

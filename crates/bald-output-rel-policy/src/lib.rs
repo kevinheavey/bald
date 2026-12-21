@@ -176,6 +176,25 @@ pub struct Relocations {
     pub tombstones: Vec<Tombstone>,
 }
 
+const RECORD_CACHE_LIMIT: usize = 1024;
+
+/// Check the total across all inputs before opening the per-record store.
+/// A hit saves just the final arithmetic after remapping. Even one worker
+/// spends more on the cache than it saves at 1,024 records. The store also
+/// serializes large independent rewrites. Counting requires no CREL decode.
+pub fn cache_relocation_records(files: &[FileRef<'_>]) -> bool {
+    let counts = files.iter().flat_map(|file| (0..file.sections.len()).map(|i| file.relocation_count(i)));
+    small_tables(counts)
+}
+
+fn small_tables(mut counts: impl Iterator<Item = usize>) -> bool {
+    let mut left = RECORD_CACHE_LIMIT;
+    counts.all(|count| {
+        left = left.saturating_sub(count);
+        left != 0
+    })
+}
+
 /// Each input section contributes one run. When its count is already known,
 /// give the writer a disjoint slice at the run's final position. Keep the
 /// input order of errors and tombstones regardless of the finish order.
@@ -287,4 +306,20 @@ pub fn rewrite(
     }
     order(&mut tables, &runs, !alignment_padding.is_empty());
     Ok(Relocations { records: tables, tombstones })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{RECORD_CACHE_LIMIT, small_tables};
+
+    #[test]
+    fn record_cache_limits_the_sum_and_stops_at_the_cutoff() {
+        let limit = RECORD_CACHE_LIMIT;
+        assert!(small_tables(std::iter::empty()));
+        assert!(small_tables([0, limit - 2, 1, 0].into_iter()));
+        assert!(!small_tables([limit].into_iter()));
+        assert!(!small_tables([1, usize::MAX].into_iter()));
+        let later = std::iter::from_fn(|| panic!("counted past the cutoff"));
+        assert!(!small_tables([1, limit - 1].into_iter().chain(later)));
+    }
 }

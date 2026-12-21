@@ -15320,6 +15320,7 @@ dependencies = [
  "bald-output-rel-copy",
  "bald-output-rel-metadata",
  "bald-output-rel-plan",
+ "bald-output-rel-policy",
  "bald-output-rel-tables",
  "bald-par",
  "bald-relink-reuse",
