@@ -469,6 +469,18 @@ impl Rela {
         })
     }
 
+    /// All complete ELF64 RELA rows, including unaligned tables. As for
+    /// a section's records, a partial trailing row is ignored.
+    pub fn records(par: Option<&Par>, table: &[u8]) -> Option<Vec<Self>> {
+        use rayon::iter::ParallelIterator as _;
+        let rows = bald_reloc_records::rela_records(table.as_chunks::<RELA_SIZE>().0.as_flattened())?;
+        // A position-independent image has millions of dynamic relocations.
+        let Some(par) = par.filter(|_| rows.len() >= 1 << 16) else {
+            return Some(rows.iter().copied().map(Rela::from_le).collect());
+        };
+        Some(par.iter(rows).copied().map(Rela::from_le).collect())
+    }
+
     /// Visit every ELF64 RELA row, declining an incomplete final record.
     pub fn visit(table: &[u8], mut visit: impl FnMut(Self) -> Option<()>) -> Option<()> {
         for &row in bald_reloc_records::rela_records(table)? {
@@ -688,13 +700,7 @@ impl<'a> Elf<'a> {
         if self.sections.get(index)?.kind == bald_elf_types::SHT_CREL {
             return Some(bald_elf_crel::decode(table).ok()?.into_iter().map(Rela::from).collect());
         }
-        use rayon::iter::ParallelIterator as _;
-        let rows = bald_reloc_records::rela_records(table.as_chunks::<RELA_SIZE>().0.as_flattened())?;
-        // A position-independent image has millions of dynamic relocations.
-        if rows.len() < 1 << 16 {
-            return Some(rows.iter().copied().map(Rela::from_le).collect());
-        }
-        Some(par.iter(rows).copied().map(Rela::from_le).collect())
+        Rela::records(Some(par), table)
     }
 
     /// The records of `SHT_RELA` section `index` whose type is `kind`, in

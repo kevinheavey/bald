@@ -710,15 +710,15 @@ impl<'a> Image<'a> {
 
     /// The `.rela.dyn` records `DT_RELA` names, as the loader reads them.
     pub fn rela_dyn(&self) -> Option<(u64, Vec<Rela>)> {
+        self.rela_dyn_in(None)
+    }
+    pub fn rela_dyn_in(&self, par: Option<&Par>) -> Option<(u64, Vec<Rela>)> {
         let dynamic = self.dynamic.as_ref()?;
         let (_, address) = dynamic.get(DT_RELA as u64)?;
         let (_, size) = dynamic.get(DT_RELASZ as u64)?;
         let offset = self.elf.offset_of(address)?;
         let bytes = bald_elf_replace_elf::span(self.elf.data, offset, size)?;
-        let records = (0..bytes.len() / bald_elf_replace_elf::RELA_SIZE)
-            .map(|i| Rela::read(bytes, i * bald_elf_replace_elf::RELA_SIZE))
-            .collect::<Option<Vec<_>>>()?;
-        Some((address, records))
+        Some((address, Rela::records(par, bytes)?))
     }
 
     pub fn relative_count(&self) -> Option<u64> {

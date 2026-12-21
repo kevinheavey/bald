@@ -175,7 +175,7 @@ fn rela_dyn(
     }
     writes.bytes.truncate(made);
     let renumbered = exports.map(|e| e.index.as_slice());
-    let Some((_, current)) = image.rela_dyn() else {
+    let Some((_, current)) = image.rela_dyn_in(Some(par)) else {
         if new.is_empty() {
             return Ok((None, relr));
         }
@@ -210,7 +210,7 @@ fn rela_dyn(
         record.sym = bald_elf_replace_dynsym::renumbered(renumbered.unwrap_or_default(), record.sym)?;
     }
     let ordered = Ordered::new(&mut records, kinds.relative);
-    let bytes: Vec<u8> = ordered.records.iter().flat_map(|r| r.encode()).collect();
+    let bytes = encode(par, ordered.records);
     let size = bytes.len() as u64;
     state.rela_dyn = state.rela_dyn.with_used(size).ok_or("the moved .rela.dyn is full")?;
     writes.put(state.rela_dyn.offset(), bytes);
@@ -220,6 +220,20 @@ fn rela_dyn(
         set(writes, DT_RELACOUNT, ordered.prefix().len() as u64)?;
     }
     Ok((Some(LoadedTable::from_area(state.rela_dyn, size)), relr))
+}
+
+// A shared object can have a million nonrelative bindings. Encode the
+// ordered records directly into their final positions in the write.
+fn encode(par: &bald_par::Par, records: &[Rela]) -> Vec<u8> {
+    use bald_elf_replace_elf::RELA_SIZE;
+    if records.len() < 1 << 16 {
+        return records.iter().flat_map(|r| r.encode()).collect();
+    }
+    let mut bytes = vec![0; records.len() * RELA_SIZE];
+    par.chunks_mut(&mut bytes, RELA_SIZE)
+        .zip(par.iter(records))
+        .for_each(|(at, row)| at.copy_from_slice(&row.encode()));
+    bytes
 }
 
 macro_rules! table_extent {

@@ -2890,6 +2890,44 @@ present, the cross-target call cases, the large shared library and the
 hidden visibility cases gave another 284 byte comparisons against the
 previous build. All matched, including the 224 re-placements.
 
+### Reading and emitting the dynamic relocation table on re-placement
+
+Bevy's shared library has 1,384,743 dynamic relocations with the small
+function edit. Only 362,398 are relative. The in-place writer handles
+tables with at most 4,096 nonrelative records, so this edit takes the
+full table rebuild. A diagnostic spent 18 ms decoding records and
+14 ms encoding them. Use the section decoder for the complete rows at
+the loaded address, including unaligned tables. Starting at 65,536
+records the workers decode in order and write the rebuilt table into
+disjoint slices. The ordering algorithm and the sparse path are
+unchanged.
+
+On the same Ryzen, four balanced pairs per edit gave these medians
+for Bevy. The second fixture adds a pointer to the edited function.
+That changes one relocation on each edit. Planning CPU time is the
+mean from `--stats`.
+
+| Changed input | Foreground | Through completion | Planning CPU |
+|---|---:|---:|---:|
+| Code only | 212 → 201 ms | 239 → 229 ms | 209 → 235 ms |
+| Code and pointer | 208 → 189 ms | 231 → 207 ms | 201 → 239 ms |
+
+This trades CPU for latency. Both fixtures also ran on Zed, Mold and
+rustc-driver. The foreground estimates there ranged from 0.1% to
+4.8% faster, though a diagnostic showed Zed using the existing sparse
+path. No case cleared a Holm correction on both clocks over the eight
+comparisons. All outputs matched and unchanged retries took the null
+path.
+
+An additional 72 x86-64 shared-library checks changed both relative and
+symbolic relocations with 66,000 external bindings, GNU and LLD modes,
+one and eight workers and three hash styles, including packed relatives
+in the dual-hash case. The two builds agreed byte for byte and returned
+the same values as fresh links. Forty cases re-placed. The native
+RELR and RELA probes still matched their Lean contracts and rejected
+all 87 mutations. The Rust test checks the new codec on either side of
+the cutoff, including a partial final record.
+
 ### Reading Intel HEX and S-record data from the completed ELF
 
 Intel HEX, S-record and symbolsrec output can consume the same completed

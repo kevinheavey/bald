@@ -482,3 +482,29 @@ fn rejected_symbol_index_does_not_publish_the_packed_prefix() {
         assert_eq!(file[576..584], [0x5a; 8]);
     });
 }
+
+#[test]
+#[expect(clippy::disallowed_methods, reason = "test entry point for dynamic relocation tables")]
+fn dynamic_records_match_unaligned_scalar_rows_across_the_parallel_cutoff() {
+    let count = (1usize << 16) + 1;
+    let records: Vec<_> = (0..count)
+        .map(|i| Rela {
+            offset: u64::MAX - i as u64,
+            sym: u32::MAX - i as u32,
+            kind: (i * 13) as u32,
+            addend: i64::MIN + i as i64,
+        })
+        .collect();
+    let mut bytes = vec![0xa5];
+    bytes.extend(records.iter().flat_map(|r| r.encode()));
+    Par::enter(|par| {
+        for len in [count - 2, count - 1, count] {
+            let at = 1 + len * bald_elf_replace_elf::RELA_SIZE;
+            let table = &bytes[1..bytes.len().min(at + 17)];
+            let decoded = Rela::records(Some(par), table).unwrap();
+            assert_eq!(decoded, records[..len]);
+            assert_eq!(decoded, Rela::records(None, table).unwrap());
+            assert_eq!(super::encode(par, &decoded), bytes[1..at]);
+        }
+    });
+}
