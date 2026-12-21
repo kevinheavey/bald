@@ -136,6 +136,7 @@ import LinkReferenceDynamicGotProofs
 import LinkReferenceDynamicFixedProofs
 import LinkReferenceDynamicVisibilityProofs
 import LinkReferenceDynamicWeakProofs
+import LinkReferenceDynamicSelectionProofs
 import LinkReferenceDynamicCompareGotProofs
 import LinkReferenceDynamicDataProofs
 import LinkReferenceDynamicVersionProofs
@@ -166,6 +167,8 @@ run_cmd do
     ``LinkReference.Dynamic.Batch.selected, ``LinkReference.Dynamic.Batch.mandatoryWins,
     ``LinkReference.Dynamic.importRow, ``LinkReference.Dynamic.importBinding,
     ``LinkReference.Dynamic.weakZero,
+    ``LinkReference.Dynamic.Selection.admitted, ``LinkReference.Dynamic.Selection.first,
+    ``LinkReference.Dynamic.Selection.published,
     ``LinkReference.Dynamic.loaded, ``LinkReference.Dynamic.untouched,
     ``LinkReference.Dynamic.pointer, ``LinkReference.Dynamic.required,
     ``LinkReference.Dynamic.entry, ``LinkReference.Dynamic.dispatchAt,

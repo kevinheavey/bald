@@ -21,7 +21,7 @@ separate pages. The stack is non-executable.
 ## Run it
 
 Use the pinned Lean and Rust toolchains on Linux x86-64 with GNU
-binutils, GCC and G++.
+binutils, LLD, GCC and G++.
 The example includes the optional comparison with Bald. Build it first
 with `cargo build --locked -p bald-elf` or omit each `--bald PATH` pair.
 
@@ -33,7 +33,8 @@ export LEAN_PATH=$(mktemp -d)
     LinkReferenceDynamicLibcProofs LinkReferenceDynamicLibcScope LinkReferenceDynamicPackProofs \
     LinkReferenceDynamicGotProofs LinkReferenceDynamicCompareGotProofs \
     LinkReferenceDynamicZeroProofs LinkReferenceDynamicLocalProofs \
-    LinkReferenceDynamicFixedProofs LinkReferenceDynamicVisibilityProofs LinkReferenceDynamicWeakProofs)
+    LinkReferenceDynamicFixedProofs LinkReferenceDynamicVisibilityProofs LinkReferenceDynamicWeakProofs \
+    LinkReferenceDynamicSelectionProofs)
 ref="$LEAN_PATH/LinkReferenceDynamicMain"
 echo 'long count = 17;' | gcc -x c -fPIC -c -o count.o -
 "$ref" -o count.so -shared -soname count.so count.o
@@ -192,6 +193,7 @@ python3 verification/link_dynamic_got.py "$ref" --bald target/debug/bald-elf
 python3 verification/link_dynamic_local.py "$ref" --bald target/debug/bald-elf
 python3 verification/link_dynamic_visibility.py "$ref" --bald target/debug/bald-elf
 python3 verification/link_dynamic_weak.py "$ref" --bald target/debug/bald-elf
+python3 verification/link_dynamic_needed.py "$ref" --bald target/debug/bald-elf
 ```
 
 The [reader](../verification/LinkReferenceDynamicObjects.lean) resolves
@@ -251,7 +253,7 @@ and gives the value in each local word at any bias and relocation order.
 The ordinary reader rejects groups, relocations
 into .bss and unsupported allocated sections.
 
-[Import selection](../verification/LinkReferenceDynamicImports.lean)
+By default [import selection](../verification/LinkReferenceDynamicImports.lean)
 retains every direct library as a DT_NEEDED entry in command order.
 Strong imports remaining after regular resolution must be referenced
 and match a public definition in those direct inputs. A bare name selects a default
@@ -276,6 +278,38 @@ the executable's DT_NEEDED list. Only reachable libraries enter the
 loader's breadth-first lookup scope. The reader rejects missing
 dependencies and duplicate SONAMEs. A runtime snapshot alone cannot
 satisfy a direct import from start.o.
+
+### Selecting direct dependencies
+
+In ordinary links and C startup, put `--as-needed` before a library to
+retain it only when it supplies an outstanding strong regular reference.
+Switch back with `--no-as-needed`. Both switches persist across inputs.
+The writer distinguishes base names, explicit versions and non-default
+exports. A weak reference can bind to a retained library without causing
+its retention. A discarded file may still supply a runtime snapshot
+for a transitive dependency.
+
+`--flavor ld.bfd` (the default) considers regular inputs before each
+library. `--flavor ld.lld` considers all regular inputs. Put this option
+first, before `-o` or `--check`. It controls demand ordering only. For
+example, in the data example above, count.so can be omitted if the
+definition comes from count.o.
+
+```sh
+"$ref" --flavor ld.bfd -o local.so -shared -soname local.so ptr.o count.o --as-needed count.so
+readelf -Wd local.so
+```
+
+The [selector](../verification/LinkReferenceDynamicSelection.lean)
+retains the first needed occurrence of each SONAME. The
+[proofs](../verification/LinkReferenceDynamicSelectionProofs.lean)
+characterize the demand at each decision and connect the unique,
+ordered names to the decoded dependency list. The
+[replay](../verification/link_dynamic_needed.py) compares with GNU ld,
+LLD and the corresponding Bald modes, including cases where the two
+orders select different providers. This covers regular references and
+explicit libraries. A DSO's indirect dependencies still come from its
+own DT_NEEDED entries.
 
 ### Finding libraries at runtime
 

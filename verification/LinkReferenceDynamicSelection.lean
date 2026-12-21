@@ -1,0 +1,106 @@
+import LinkReferenceDynamic
+
+/-! In GNU mode each DSO sees preceding regular demands. In LLD mode
+it sees the entire regular batch. In both modes, a later occurrence
+of a discarded SONAME can still be retained. -/
+namespace LinkReference.Dynamic.Selection
+open Relr.Elf Relr.Elf.Objects
+
+abbrev Key := Name × Option Name
+
+def keys (name : Name) (version : Option Name) (nondefault : Bool) : List Key :=
+  if nondefault || version.isNone then [(name,version)] else [(name,none),(name,version)]
+
+def provided (i : Import) (nondefault : Bool := false) := keys i.name i.version nondefault
+
+structure Regular where
+  definitions : List Key := []
+  requests : List Key := []
+
+def Regular.add (r : Regular) (b : ByteArray) (fallback : Option Name) :
+    Except String Regular := do
+  let f ← readInfoAs 8 1 b
+  let mut state := r
+  for s in f.symbols do
+    if s.binding == 0 then continue
+    let (name,v) ← spelling s.name
+    if s.sect != 0 then
+      let names := keys name ((v.map (·.name)).or fallback) (v.any (·.hidden))
+      state := {state with definitions := names ++ state.definitions}
+    else if Batch.strong s && name != ascii "_GLOBAL_OFFSET_TABLE_" then
+      state := {state with requests := (name,v.map (·.name)) :: state.requests}
+  return state
+
+structure Library where
+  file : ByteArray
+  soname : Name
+  provides : List Key
+  prior : Regular
+  asNeeded : Bool
+
+def Cause (kept : List Library) (d : Library) :=
+  d.asNeeded = false ∨ ∃ k ∈ d.prior.requests, k ∈ d.provides ∧
+    k ∉ d.prior.definitions ∧ ∀ p ∈ kept, k ∉ p.provides
+
+instance (kept d) : Decidable (Cause kept d) := by
+  unfold Cause
+  infer_instance
+
+def keep (kept : List Library) (d : Library) :=
+  if d.soname ∉ kept.map Library.soname ∧ Cause kept d then kept ++ [d] else kept
+
+def selected (ds : List Library) := ds.foldl keep []
+
+inductive Order where
+  | gnu
+  | lld
+
+def candidates (order : Order) (inputs : List (Bool × ByteArray)) (fallback : Option Name) (abi : List Import) :
+    Except String (List Library) := do
+  let mut prior : Regular := { definitions := abi.flatMap fun i => provided i }
+  let mut ds := []
+  for (asNeeded,b) in inputs do
+    if number b 16 2 == 1 then
+      prior ← prior.add b fallback
+    else
+      let o ← readLibrary ⟨b,0,none⟩
+      let exports := (offers o).flatMap fun d => provided d.toImport d.hidden
+      ds := Library.mk b o.dir.soname exports prior asNeeded :: ds
+  return match order with
+    | .gnu => ds.reverse
+    | .lld => ds.reverse.map fun d => {d with prior}
+
+structure Inputs where
+  objects : List ByteArray
+  direct : List ByteArray
+  runtime : List ByteArray
+  selection : Option (List Library)
+
+/-- Retained files alone may satisfy a direct import. A discarded file
+can still supply a snapshot for another library's DT_NEEDED edge. -/
+def prepare (order : Order) (inputs : List (Bool × ByteArray)) (runtime : List ByteArray)
+    (fallback : Option Name) (abi : List Import) : Except String Inputs := do
+  let (regular,libs) := inputs.partition fun (_,b) => number b 16 2 == 1
+  let objects := regular.map Prod.snd
+  if !libs.any Prod.fst then return ⟨objects,libs.map Prod.snd,runtime,none⟩
+  let ds ← candidates order inputs fallback abi
+  let active := selected ds
+  let names := active.map Library.soname
+  let mut extra := []
+  for d in ds do
+    if !names.contains d.soname && !runtime.contains d.file &&
+        !extra.any (fun p : Library => p.soname == d.soname) then
+      extra := d :: extra
+  return ⟨objects,active.map Library.file,runtime ++ extra.reverse.map Library.file,some ds⟩
+
+def Matches (x : Inputs) (names : List Name) :=
+  ∀ ds ∈ x.selection.toList, names = (selected ds).map Library.soname
+
+instance (x names) : Decidable (Matches x names) := by
+  unfold Matches
+  infer_instance
+
+def check (x : Inputs) (names : List Name) :=
+  need (decide (Matches x names)) "retained dependencies differ"
+
+end LinkReference.Dynamic.Selection

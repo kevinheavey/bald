@@ -1,3 +1,4 @@
+import LinkReferenceDynamicSelection
 import LinkReferenceDynamicData
 import LinkReferenceDynamicCompareGot
 import LinkReferenceDynamicTls
@@ -8,16 +9,31 @@ import LinkReferenceDynamicLibcObjects
 /-! Only the command front end accesses files. -/
 open LinkReference.Dynamic
 
-private def usage := "usage: link-dynamic (-o|--check|--compare-plt|--compare-got|--compare-data) FILE " ++
-  "[-z lazy|-z now] [-rpath DIRS] (-shared -soname NAME [--version NAME] | " ++
-  "-pie --dynamic-linker PATH [--glibc [--rust-std LIBSTD]]) OBJECT [OBJECT | LIBRARY ...] [--runtime LIBRARY ...]"
+private def usage := "usage: link-dynamic [--flavor ld.bfd|ld.lld] (-o|--check|--compare-plt|--compare-got|--compare-data) FILE " ++
+  "[-z lazy|-z now] [-rpath DIRS] [--as-needed] (-shared -soname NAME [--version NAME] | " ++
+  "-pie --dynamic-linker PATH [--glibc [--rust-std LIBSTD]]) OBJECT [OBJECT | LIBRARY | --as-needed | --no-as-needed ...] [--runtime LIBRARY ...]"
 
 private def publish (path : String) (b : ByteArray) (exe : Bool) : IO Unit := do
   IO.FS.withFile path .writeNew fun f => f.write b
   if exe then
     IO.setAccessRights path {user := {read := true, write := true, execution := true}}
 
+private def readInputs (initial : Bool) (args : List String) : IO (List (Bool × ByteArray)) := do
+  let mut asNeeded := initial
+  let mut inputs := []
+  for arg in args do
+    match arg with
+    | "--as-needed" => asNeeded := true
+    | "--no-as-needed" => asNeeded := false
+    | file => inputs := (asNeeded,← IO.FS.readBinFile file) :: inputs
+  return inputs.reverse
+
 def main (args : List String) : IO Unit := do
+  let (order,args) ← match args with
+    | "--flavor"::"ld.bfd"::tail => pure (Selection.Order.gnu,tail)
+    | "--flavor"::"ld.lld"::tail => pure (Selection.Order.lld,tail)
+    | "--flavor"::_ => throw (IO.userError usage)
+    | _ => pure (Selection.Order.gnu,args)
   let mode::path::opts := args | throw (IO.userError usage)
   let (now,opts) ← match opts with
     | "-z"::"now"::tail => pure (true,tail)
@@ -27,6 +43,10 @@ def main (args : List String) : IO Unit := do
   let (runpath,opts) := match opts with
     | "-rpath"::dirs::tail => (some (ascii dirs),tail)
     | _ => (none,opts)
+  let (asNeeded,opts) := match opts with
+    | "--as-needed"::tail => (true,tail)
+    | "--no-as-needed"::tail => (false,tail)
+    | _ => (false,opts)
   let (name,version,interp,files) ← match opts with
     | "-shared"::"-soname"::name::"--version"::v::tail =>
       pure (name,some (ascii v),none,tail)
@@ -41,18 +61,21 @@ def main (args : List String) : IO Unit := do
       unless libc do throw (IO.userError usage)
       pure (some (← IO.FS.readBinFile lib),tail)
     | _ => pure (none,files)
-  let input::libs := files | throw (IO.userError usage)
-  let (direct,runtime) ← match libs.splitOn "--runtime" with
+  let (direct,runtime) ← match files.splitOn "--runtime" with
     | [ds] => pure (ds,[])
     | [ds,r::rs] => pure (ds,r::rs)
     | _ => throw (IO.userError usage)
-  let inputs ← direct.mapM fun (path : String) => IO.FS.readBinFile path
-  let (more,others) := inputs.partition (fun b => Relr.Elf.number b 16 2 == 1)
-  let extra ← runtime.mapM fun (path : String) => IO.FS.readBinFile path
-  let obj ← IO.FS.readBinFile input
+  let inputs ← readInputs asNeeded direct
+  let runtime ← runtime.mapM fun (path : String) => IO.FS.readBinFile path
+  let abi := if libc then Libc.start::Libc.functions else []
+  let files ← IO.ofExcept (Selection.prepare order inputs runtime version abi)
+  let obj::more := files.objects | throw (IO.userError usage)
+  let others := files.direct
+  let extra := files.runtime
   if libc then
     let some loader := interp | throw (IO.userError usage)
     let x ← IO.ofExcept (Libc.prepareMany loader obj more now rust runpath others extra)
+    IO.ofExcept (Selection.check files (x.job.needed.filter fun n => !Libc.system x.rust n))
     match mode with
     | "-o" => return ← publish path (← IO.ofExcept (Libc.link x)) true
     | "--check" =>
@@ -86,6 +109,7 @@ def main (args : List String) : IO Unit := do
         extra.isEmpty) "expected unversioned leaf TLS module"
       Tls.prepare (ascii name) obj f now
     else prepareMany (ascii name) version interp (obj::more) others extra now runpath)
+  IO.ofExcept (Selection.check files j.needed)
   match mode with
   | "-o" =>
     let b ← IO.ofExcept (if tls then Tls.link j else link j)
