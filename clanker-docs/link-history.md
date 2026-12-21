@@ -72,6 +72,22 @@ placements. The [unwind theorem](../verification/LinkHistoryProofs.lean)
 shows that searching for the same instruction offset in a live input
 returns that input's range on both sides, even after movement.
 
+## Thin archive edits
+
+[The thin archive history](../verification/link_thin_history.py) keeps the
+index file unchanged while rebuilding external GNU archive members. It
+edits the winner, edits a dormant member, grows a member beyond its
+recorded size, reverses the member order, switches on GC and reverts.
+Three same-size edits must patch the old output. Each time the Lean
+auditor first rejects the previous executable against the changed member.
+After an edit to a dormant member that same check must still succeed.
+
+Each of the eleven revisions runs the repaired Bald image, a cold Bald
+image and a fresh Lean image. The checker reads the PLT32, PC32 and
+absolute fields in all three files. Lean also audits both Bald files
+using the thin archive's external snapshots. These inputs have no frame
+records and use the ordinary static audit separately from command replay.
+
 ## Replay in Lean
 
 [LinkLayoutReplay](../verification/LinkLayoutReplay.lean) reads pairs of actual
@@ -143,6 +159,14 @@ python3 verification/link_history.py --linker target/debug/bald-elf \
   --work-dir "$work" --lean --manifest "$work/links"
 # Optional offline replay without executing any images
 "$work/LinkReplay" < "$work/links"
+```
+
+For the separate thin archive walk, build the reference executable too.
+
+```sh
+(cd verification && python3 ../scripts/compile-lean.py --deps LinkReference --exe LinkReferenceMain)
+TMPDIR=/dev/shm python3 verification/link_thin_history.py \
+  "$LEAN_PATH/LinkReferenceMain" --linker target/debug/bald-elf
 ```
 
 These histories test the production driver, cache and machine execution for
