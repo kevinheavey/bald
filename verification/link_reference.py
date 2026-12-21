@@ -1731,11 +1731,11 @@ def check(ref, producers):
             .data
             .quad {spelling}
         """)
-        run(ref, "-o", "rejected", start, reserved, failure="missing live target")
+        run(ref, "-o", "rejected", start, reserved, failure="unresolved symbol or duplicate definition")
         require(not Path("rejected").exists(), "a reserved name left an image")
         rejected += 1
     for args, reason in [
-        ([start, marker, supplied], "missing live target"),
+        ([start, marker, supplied], "unresolved symbol or duplicate definition"),
         ([start, prices, quotation, rejected_quote], "duplicate definition"),
         ([start, optional, missing], "unresolved symbol"),
         ([start, ask, "no-terminator.o"], "unterminated symbol name"),

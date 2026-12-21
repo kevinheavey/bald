@@ -70,7 +70,7 @@ def check_live(ref, producers):
         require(not symbol_positions(path.read_bytes(), "dangling"), path)
         stripped(ref, path, inputs)
     script.write_text("SECTIONS { .text 0x401000 : { *(.text*) } }")
-    run(ref, "-o", "invalid-binding", *inputs, failure="unresolved symbol")
+    run(ref, "-o", "invalid-binding", *inputs, failure="unresolved symbol or duplicate definition")
     require(not Path("invalid-binding").exists(), "a restored reference must resolve")
 
     weak = assemble("weak-site", """

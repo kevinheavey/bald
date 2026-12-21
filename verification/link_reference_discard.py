@@ -64,8 +64,8 @@ def check_discard(ref, linkers, gnu):
     for flags in [(), ("--gc-sections",)]:
         out, args = compare(f"{text} {data} {catch}", linkers, flags)
         script.write_text(f"SECTIONS {{ {text} {catch} {data} }}")
-        run(ref, "--audit", out, *args, failure="missing live target")
-        run(ref, "--audit-stripped", "omit-bare", *args, failure="missing live target")
+        run(ref, "--audit", out, *args, failure="missing live target for discarded section")
+        run(ref, "--audit-stripped", "omit-bare", *args, failure="missing live target for discarded section")
 
     # Drop just one of two equal names before a broader selector sees it.
     first = "/DISCARD/ : { *omit-extra.o(.data.slot) *(.data.mark) }"

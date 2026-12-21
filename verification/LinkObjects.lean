@@ -690,17 +690,22 @@ def selectParts (gc : Bool) (opt : LinkOptions) (mode : ReadMode) (i : Input)
   let ids := (kept s (lookup i)).map Block.id
   let placed := fun id => id == 0 || ids.contains id || absolute.any (fun sym => sym.defn.sectionId == id)
   let active := keptBy s (lookup i) Part.block parts
-  let targetPlaced := fun k weak =>
-    match lookup i k with
-    | some t => placed t.sectionId
-    | none => mode != .certificate && weak && weakOnly i k
-  need (ids.contains d.sectionId && !active.isEmpty && s.roots.all placed &&
-    active.all (fun p =>
-      p.block.linkOrder.all ids.contains && p.block.markers.all (fun m => targetPlaced m.key m.weak) &&
+  let targets (available owner : Nat → Bool) :=
+    let targetPlaced := fun k weak =>
+      match lookup i k with
+      | some t => available t.sectionId
+      | none => mode != .certificate && weak && weakOnly i k
+    active.all fun p =>
+      p.block.linkOrder.all owner && p.block.markers.all (fun m => targetPlaced m.key m.weak) &&
       -- Runtime links compact a mixed frame section after code GC.
       ((mode == .runtime && p.block.unwind) ||
-        p.block.sites.all (fun a => a.key.all (fun k => targetPlaced k a.weakUndef)))))
-    "missing live target for unresolved symbol or discarded section"
+        p.block.sites.all (fun a => a.key.all (fun k => targetPlaced k a.weakUndef)))
+  let ready := ids.contains d.sectionId && !active.isEmpty && s.roots.all placed && targets placed ids.contains
+  -- Only on failure, distinguish a live unbound reference from an
+  -- existing definition whose storage was discarded. History replay
+  -- accepts the former as a resolution failure.
+  need ready (if ready || targets (fun _ => true) (fun _ => true) then
+    "missing live target for discarded section" else "unresolved symbol or duplicate definition")
   let extra := if opt.orphanPolicy == some .error then opt.orphans i active else []
   need extra.isEmpty ("orphan section " ++ (extra.head?.map Relr.Dynamic.Script.spelling).getD "")
   return ⟨s,active,d,opt,absolute⟩

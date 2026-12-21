@@ -240,6 +240,10 @@ prevent linking. A live weak reference can resolve to zero only when
 all selected declarations of that name are weak. Dormant archive members
 cannot change this decision. [Tests](../verification/link_reference_live.py)
 cover archive demand, discarded references and forced roots.
+For [history replay](link-history.md), a live use with no definition is
+a resolution failure. An otherwise resolved use whose storage was
+discarded has a separate diagnostic. It cannot justify accepting a
+rejected edit as an unresolved symbol.
 
 ## Excluded sections
 
