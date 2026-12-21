@@ -12,7 +12,7 @@ inductive LocalBinding where
 namespace LocalBinding
 
 def includes (mode : LocalBinding) (kind : Nat) :=
-  mode == .all || (mode == .functions && kind == 2)
+  mode == .all || (mode == .functions && [2,10].contains kind)
 
 def flag (d : Relr.Dynamic.DynDir) :=
   (d.ts.lookup 16).isSome || ((d.ts.lookup 30).getD 0).testBit 1

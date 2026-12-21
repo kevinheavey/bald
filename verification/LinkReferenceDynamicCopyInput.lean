@@ -1,4 +1,5 @@
 import LinkReferenceDynamicHandle
+import LinkReferenceDynamicProvider
 
 /-! Reserve executable storage for data referenced directly by PC32.
 Allocate once per resolved import, then redirect *all* spellings and
@@ -33,15 +34,14 @@ def requested (syms : Symbols) (files : List ObjectFile) (addresses : List Impor
         if imp.kind == 1 && !addresses.contains imp then result := imp :: result
   return result.reverse.eraseDups
 
-def reserve (providers : List Relr.Dynamic.Dso) (base : Nat) (imp : Import) :
+def reserve (providers : List Relr.Dynamic.Mixed.Image) (base : Nat) (imp : Import) :
     Except String CopySlot := do
   let some d := providers.find? (·.dir.soname == imp.provider) | throw "missing COPY provider"
-  let [(i,s)] := d.symbols.indexed.filter fun (_,s) =>
+  let [(i,s)] := (Relr.Dynamic.symbolsOf d.src d.dir d.ver d.raw).indexed.filter fun (_,s) =>
     Relr.Dynamic.publicRow s && s.name == imp.name && s.versionName == imp.version
     | throw "missing or ambiguous COPY source"
   let some row := d.raw[i]? | throw "missing COPY definition"
-  let some table := d.dir.ts.lookup 6 | throw "missing COPY symbol table"
-  let size := peek 8 d.mem (table+24*i+16)
+  let size := d.size i
   need (row.info%16 == 1 && s.visibility == 0 && row.shndx < 0xff00 &&
     size > 0 && d.dir.ss.any fun h => h.kind == 1 && h.vaddr ≤ row.value &&
       row.value+size ≤ h.vaddr+h.memsz) "expected a sized, preemptible COPY source"
@@ -53,7 +53,7 @@ def reserve (providers : List Relr.Dynamic.Dso) (base : Nat) (imp : Import) :
   return ⟨imp,off,size,a,row.info⟩
 
 def install (gs : List Group) (syms : Symbols) (files : List ObjectFile)
-    (providers : List Relr.Dynamic.Dso) (addresses : List Import) :
+    (providers : List Relr.Dynamic.Mixed.Image) (addresses : List Import) :
     Except String (List Group × Symbols × List CopySlot) := do
   let copies := requested syms files addresses
   if copies.isEmpty then return (gs,syms,[])

@@ -66,9 +66,10 @@ def tlsKeys (m : Relr.Dynamic.Tls.Module) : List Key :=
 /-- TLS values are module-relative offsets bounded by PT_TLS. -/
 def candidate (prior : Regular) (b : ByteArray) (asNeeded : Bool) :
     Except String Library := do
-  match readLibrary ⟨b,0,none⟩ with
-  | .ok o =>
-    let exports := (offers o).flatMap fun d => provided d.toImport d.hidden
+  match Provider.read ⟨b,0,none⟩ with
+  | .ok lib =>
+    let o := lib.file
+    let exports := (Provider.offersOf o).flatMap fun d => provided d.toImport d.hidden
     return ⟨b,o.dir.soname,exports,prior,asNeeded,false⟩
   | .error e =>
     let .ok [m] := TlsUse.providers [b] | throw e

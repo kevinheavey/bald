@@ -28,7 +28,7 @@ def relrChunk (j : Job) (m : Map) : List Chunk :=
   if ws.isEmpty then [] else [⟨".relr.dyn",19,2,8,8,"",0,words 8 ws⟩]
 
 def chunks (j : Job) (m : Map) (extra : List Rela := []) : List Chunk :=
-  let rels := j.pointers.map (fun r => Rela.mk r.source r.offset 1 r.sym r.addend) ++ extra ++ j.copyRows
+  let rels := j.dynamicRows m extra
   let names := j.exports.map (·.name)
   let strings := (j.soname :: j.needed ++ j.runpath.toList ++
     j.versions.names ++ j.imports.map Import.name ++ names).eraseDups
@@ -70,7 +70,10 @@ def planBy (extra : Map → List Rela) (j : Job) : Layout :=
   let prior := step []
   let positioned := if j.output.packRelative then step prior.spots else prior
   let l := step positioned.spots
-  { l with entry := (j.startup.map fun (x : Name × Nat) => addr l.spots ".text" + x.2).getD 0 }
+  let gnu := !j.resolvers.slots.isEmpty || j.exports.any (·.kind == 10)
+  {l with
+    osabi := if gnu then 3 else 0,
+    entry := (j.startup.map fun (x : Name × Nat) => addr l.spots ".text" + x.2).getD 0 }
 
 def planWith (extra : List Rela) (j : Job) := planBy (fun _ => extra) j
 

@@ -313,7 +313,20 @@ def visibilityRequests (f : FileInfo) :=
   f.symbols.toList.filterMap fun s =>
     if s.binding != 0 && s.other != 0 then some (s.name,s.other) else none
 
-def metadata (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo) : ResultOf Metadata := do
+/-- Only the dynamic writer has a lowering for GNU indirect functions.
+An IFUNC definition names the resolver, which must lie inside code. -/
+def resolverDeclaration (idx : Nat) (f : FileInfo) (next : Nat × Symbol → ResultOf Declaration)
+    (row : Nat × Symbol) : ResultOf Declaration := do
+  let (i,s) := row
+  if s.kind != 10 then return ← next row
+  need (i > 0 && s.sect != 0 && s.binding ≤ 2 && (s.binding == 0 || !s.name.isEmpty) &&
+    (s.other == 0 || (s.binding != 0 && [2,3].contains s.other)) &&
+    f.sections[s.sect]?.any (fun sec => sec.kind == 1 && sec.flags &&& 7 == 6 &&
+      s.value < sec.size && s.value+s.size ≤ sec.size)) "invalid GNU IFUNC resolver"
+  return (some (fromSymbol idx i s),none)
+
+def metadata (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
+    (allowIfunc : Bool := false) : ResultOf Metadata := do
   let some strings := f.sections[number b 62 2]? | throw "missing section names"
   need (strings.kind == 3) "expected section name table"
   let groups ← (f.sections.toList.filter fun s => s.kind == 17).mapM (readGroup idx b f)
@@ -324,7 +337,8 @@ def metadata (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo) : Resu
   let declaration := match mode with
     | .runtime => runtimeDeclaration idx f
     | _ => readDeclaration idx mode f
-  let rows ← f.symbols.toList.indexed.mapM declaration
+  let read := if allowIfunc then resolverDeclaration idx f declaration else declaration
+  let rows ← f.symbols.toList.indexed.mapM read
   need (mode == .certificate || f.table == 0 || orderedBindings f) "invalid symbol table sh_info"
   let obj : Object := ⟨groups,rows.filterMap Prod.fst,rows.filterMap Prod.snd,some idx,visibilityRequests f⟩
   return ⟨obj,strings⟩

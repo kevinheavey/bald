@@ -65,7 +65,7 @@ theorem tlsHeader (c : Certificate x b) {h : Program} (found : HasTLS x h) :
   have selected := List.find?_some found
   have kind : h.segment.kind = 7 := beq_iff_eq.mp selected
   obtain ⟨k,lt,atK⟩ := List.mem_iff_getElem.mp (List.mem_of_find?_eq_some found)
-  have hdr : ∀ a ∈ elfHeader 0 x.layout.entry x.layout.phdrs.length x.layout.shoff
+  have hdr : ∀ a ∈ elfHeader x.layout.osabi x.layout.entry x.layout.phdrs.length x.layout.shoff
       (x.layout.spots.length+1) 3, number b a.pos a.width = a.val := by
     intro a ha
     apply c.present.2 a
