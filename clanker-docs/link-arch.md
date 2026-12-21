@@ -39,28 +39,41 @@ bytes outside the relocation spans become literals. The backend computes
 the instruction fields at final addresses. The common writer checks
 bounds and disjointness, then emits the directory, literals and fields.
 
-[The proofs](../verification/LinkReferenceArchProofs.lean) show that a
-successful construction passes the checker, preserves the ELF machine
-and flags, and writes each live 32-bit instruction word that fits.
-The instruction lemmas apply to the encoded operands. They do not prove
-the selection of each encoding from arbitrary raw input or model CPU
-execution.
+[The field proofs](../verification/LinkReferenceArchProofs.lean)
+show that successful construction preserves the ELF machine and flags
+and writes each live byte, halfword and 32-bit instruction that fits.
+[Materialization](../verification/LinkReferenceArchOutput.lean) checks
+that installing the encodings preserves placement and carries every
+requested write into the live plan.
 
 ## AArch64
 
-[The backend](../verification/LinkReferenceAArch64.lean) handles CALL26,
-JUMP26, ADR_PREL_PG_HI21, ADD_ABS_LO12_NC, unsigned-offset integer
-LDST8/16/32/64_ABS_LO12_NC, ABS64 and PREL32. It checks opcodes, alignment
-and signed ranges. ADRP uses the page of the symbol **after** adding the
-addend. The proofs recover the signed branch displacement, page delta,
-destination register and scaled low offset.
+[The backend](../verification/LinkReferenceAArch64.lean) handles
+CALL26, JUMP26, ADR_PREL_LO21, both ADR_PREL_PG_HI21 variants,
+ADD_ABS_LO12_NC and unsigned-offset LDST8/16/32/64/128_ABS_LO12_NC.
+It checks the integer or SIMD transfer size. ADRP takes the page of
+the symbol **after** adding the addend.
+[Additional fields](../verification/LinkReferenceAArch64Extra.lean)
+include literal loads, TSTBR14, CONDBR19, MOVW_UABS, MOVW_SABS,
+MOVW_PREL and 16-, 32- and 64-bit ABS and PREL data. The checked
+signed move forms choose MOVN for negative values.
+
+The [branch theorem](../verification/LinkReferenceAArch64Output.lean)
+starts with successful backend relocation and image construction.
+It reads the output opcode and displacement at each input CALL26 or
+JUMP26 and proves that the destination is correct, including the
+instructions and 64-bit target of any veneer. It also covers the
+unresolved weak CALL26 fallthrough case. Its scope starts with the
+selected relocations and ends with the loaded instruction fields.
+It makes no assumption about the CPU executing them.
 
 An out-of-range BL or B gets an eight-byte-aligned veneer at the end of
 its caller's contribution. The veneer loads the absolute target into x16
 and branches through it, preserving LR. Placement repeats when growth
 puts another branch out of range. A caller unable to reach its own
-veneer fails. Unresolved weak branches and same-section veneers to
-non-function symbols are unsupported. The forward and backward tests
+veneer fails. Unresolved weak jumps and same-section veneers to
+non-function symbols are unsupported. Short conditional branches
+must reach their targets without a veneer. The forward and backward tests
 request 256 MiB alignment on a code contribution to force veneers
 without creating large files.
 

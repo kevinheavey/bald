@@ -28,10 +28,10 @@ def pair (upper lower : Nat) (delta : Int) : ResultOf (Nat × Nat) := do
 
 private def encode (j : Job) (r : Fixup) : ResultOf (List Site) := do
   if r.code == 2 then
-    return [⟨r.owner,r.offset,.abs64,some r.operand.key,r.addend,r.operand.weak⟩]
+    return [r.field .abs64]
   let dest := r.destination j
   let pc := r.place j
-  need ((lookup j.source.input r.operand.key).isSome && pc % 4 == 0 &&
+  need ((r.winner j).isSome && pc % 4 == 0 &&
     dest % 4 == 0 && decide (0 ≤ dest ∧ dest < 2^64)) "invalid RV64I call address"
   let delta := dest - pc
   let put := Arch.word r.owner
@@ -56,7 +56,7 @@ private def eligible (j : Job) (rs : List Fixup) (r : Fixup) : Bool :=
     j.parts.any (fun p => p.block.id == r.owner && partPermissions p == 5) &&
     !j.source.input.regular.any (fun o => o.defs.any fun d =>
       d.sectionId == r.owner && (inside d.value || inside (d.value+d.size))) &&
-    !rs.any fun a => a.addend != 0 && (lookup j.source.input a.operand.key).any
+    !rs.any fun a => a.addend != 0 && (a.winner j).any
       (fun d => d.sectionId == r.owner)
 
 def shift (cuts : List Fixup) (owner x : Nat) :=
@@ -84,10 +84,9 @@ private def settle (j : Job) (rs cuts : List Fixup) : Nat → ResultOf Job
     let keep := cuts.filter fun r =>
       reachable (r.destination placed - (move r).place placed)
     if keep.length != cuts.length then return ← settle j rs keep fuel
-    let writes ← rs.mapM fun r =>
+    materialize placed rs fun r =>
       let short := cuts.any fun c => c.owner == r.owner && c.offset == r.offset
       encode placed {(move r) with relax := short}
-    return install placed writes.flatten
 
 def backend : Backend where
   machine := 243

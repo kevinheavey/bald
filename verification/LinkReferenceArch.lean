@@ -10,14 +10,21 @@ structure Fixup where
   owner : Nat
   offset : Nat
   code : Nat
-  operand : Ref
+  operand : Option Ref
   addend : Int
   original : Nat
   width : Nat
   relax : Bool := false
 
+def Fixup.key (r : Fixup) := r.operand.map Ref.key
+
+def Fixup.winner (r : Fixup) (j : Job) := r.key.bind (lookup j.source.input)
+
+def Fixup.field (r : Fixup) (kind : LinkLayout.Kind) : Site :=
+  ⟨r.owner,r.offset,kind,r.key,r.addend,r.operand.any Ref.weak⟩
+
 def Fixup.destination (r : Fixup) (j : Job) : Int :=
-  let winner := lookup j.source.input r.operand.key
+  let winner := r.winner j
   ((winner.map (target (layout j))).getD 0 : Int) + r.addend
 
 def Fixup.place (r : Fixup) (j : Job) :=
@@ -27,6 +34,12 @@ def Fixup.place (r : Fixup) (j : Job) :=
 word writes. The common writer still owns serialization and file bounds. -/
 def word (owner offset value : Nat) : Site :=
   ⟨owner,offset,.abs32,none,value,false⟩
+
+/-- The shared writer has byte, word and doubleword fields. A halfword
+is exactly two checked byte writes, in ELF little-endian order. -/
+def half (owner offset value : Nat) : List Site :=
+  [⟨owner,offset,.literal,none,value % 256,false⟩,
+   ⟨owner,offset+1,.literal,none,value / 256,false⟩]
 
 structure Backend where
   machine : Nat
@@ -55,7 +68,8 @@ private def readFixups (arch : Backend) (idx : Nat) (b : ByteArray) (f : FileInf
       need (off + width ≤ sec.size) "out-of-section relocation"
       need (rows.all fun r => decide (off + width ≤ r.offset ∨ r.offset + r.width ≤ off))
         "overlapping input relocations"
-      let ref ← readMarker idx b f p
+      let ref ← if number b (p+12) 4 == 0 then pure none
+        else some <$> readMarker idx b f p
       let a := LinkLayout.signed64 (number b (p+16) 8)
       -- A relaxation hint belongs only to the immediately preceding
       -- relocation in the same table. Never consume a symbol-bearing row.
@@ -87,7 +101,7 @@ def readObject (arch : Backend) (idx : Nat) (b : ByteArray) :
     let literals := if sec.kind == 8 then [] else
       ((List.range sec.size).filter fun i =>
         !rs.any (fun r => decide (r.offset ≤ i ∧ i < r.offset + r.width))).map (literal b sec id)
-    let block : Block := ⟨md.object,id,literals,retainedFlag sec,false,markers ++ rs.map Fixup.operand⟩
+    let block : Block := ⟨md.object,id,literals,retainedFlag sec,false,markers ++ rs.filterMap Fixup.operand⟩
     let labels := f.symbols.toList.filter fun sym => sym.sect == sec.index && !sym.name.isEmpty
     parts := Part.mk block sec.size sec.flags (sec.kind == 8) name (number b (header+48) 8) labels :: parts
     fixups := rs :: fixups
@@ -95,11 +109,19 @@ def readObject (arch : Backend) (idx : Nat) (b : ByteArray) :
 
 /-- After selection, keep the markers and replace the payload of each
 live block. Section sizes must already account for any change of layout. -/
-def install (j : Job) (writes : List Site) : Job :=
+def install (j : Job) (writes : List Site) : ResultOf Job := do
   let parts := j.parts.map fun p =>
     let fields := writes.filter fun s => s.owner == p.block.id
     {p with block.sites := p.block.sites ++ fields}
-  {j with parts, source.blocks := parts.map Part.block}
+  let out := {j with parts, source.blocks := parts.map Part.block}
+  let live := sites out.source (oracle out.source.input)
+  need (decide (layout out = layout j)) "relocation changed placement"
+  need (writes.all fun s => decide (s ∈ live)) "lost relocation after placement"
+  return out
+
+def materialize (j : Job) (rs : List Fixup)
+    (emit : Fixup → ResultOf (List Site)) : ResultOf Job := do
+  install j (← rs.mapM emit).flatten
 
 def prepare (arch : Backend) (objects : List ByteArray) (gc : Bool) (opt : LinkOptions) :
     ResultOf Job := do

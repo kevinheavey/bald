@@ -8,6 +8,7 @@ import shutil
 import struct
 import tempfile
 
+from link_arch_aarch64 import immediates
 from link_arch_archive import archives
 from link_arch_tools import (assemble, compare, damage, distant, execute, reference, reject,
                              signed, word, word_at)
@@ -132,7 +133,7 @@ _start: bl relay
 .reloc _start, R_AARCH64_CALL26, relay
 """)
     reject(ref, "overlapping input relocations", overlap, "--defsym=relay=0x402000")
-    weak = obj("weak", ".globl _start\n.weak absent\n_start: bl absent")
+    weak = obj("weak", ".globl _start\n.weak absent\n_start: b absent")
     reject(ref, "unresolved weak branch", weak)
     reject(ref, "unresolved", start)
     reject(ref, "unaligned", start, "--defsym=relay=0x401001")
@@ -140,8 +141,8 @@ _start: bl relay
     reject(ref, "unaligned scaled", start, relay, answer, "--defsym=value=1")
     wrong = obj("wrong", ".globl _start\n_start: .word 0\n.reloc _start, R_AARCH64_CALL26, _start")
     reject(ref, "expected B or BL", wrong)
-    bad = obj("bad", ".globl _start\n_start: adr x0, relay")
-    reject(ref, "unsupported AArch64 relocation", bad, relay, answer, data)
+    bad = obj("bad", ".globl _start\n_start: nop\n.reloc _start, R_AARCH64_ADR_PREL_LO21, _start")
+    reject(ref, "expected ADR", bad)
     x86 = assemble(args.clang, "x86_64", "x86", ".globl other\nother: ret")
     reject(ref, "unexpected ELF format or machine", start, x86)
     print("AArch64 instruction, GC, veneer and rejection checks passed", "with QEMU" if qemu else "(no QEMU)")
@@ -322,6 +323,7 @@ def main():
         args.bald = args.bald.resolve()
     with tempfile.TemporaryDirectory() as directory, chdir(directory):
         aarch64(args)
+        immediates(args)
         riscv(args)
         freestanding(args)
         archives(args)
