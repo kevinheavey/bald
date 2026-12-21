@@ -80,3 +80,40 @@ fn weak_reference_defined_by_a_shared_library_input_has_no_weak_import_info() {
         );
     }
 }
+
+/// wasm-ld 23 writes the import-info rows in its symbol table's insertion
+/// order, where each name first appears among the inputs, not by name and
+/// not by import index (GOT.mem entries follow every function import).
+#[test]
+fn weak_import_info_follows_symbol_insertion_order() {
+    let Some(dir) = wasm_setup() else { return };
+    let dir = dir.path();
+    let pic = ["-fPIC", "-fvisibility=default"];
+    let a = wasm_compile_o1(
+        dir,
+        "a",
+        "__attribute__((weak)) int zz(int);\n__attribute__((weak)) extern int zd;\n\
+         __attribute__((weak)) int aa(int);\n__attribute__((weak)) extern int ad;\n\
+         __attribute__((weak)) int mm(int);\n\
+         int run(void) { return (zz ? zz(1) : 0) + (aa ? aa(2) : 0) + zd + ad + (mm ? mm(3) : 0); }\n",
+        &pic,
+    );
+    let b = wasm_compile_o1(
+        dir,
+        "b",
+        "__attribute__((weak)) int bb(int);\n__attribute__((weak)) int aa(int);\n\
+         int run2(void) { return (bb ? bb(1) : 0) + (aa ? aa(1) : 0); }\n",
+        &pic,
+    );
+    for (inputs, first) in [([&a, &b], "env.zz 0x11"), ([&b, &a], "env.bb 0x11")] {
+        let mut args: Vec<&OsStr> = ["-shared", "--experimental-pic"].into_iter().map(OsStr::new).collect();
+        args.extend(inputs.iter().map(|input| input.as_os_str()));
+        let reference = dir.join("ref.wasm");
+        let bald = dir.join("bald.wasm");
+        wasm_link_output(true, &args, &reference);
+        wasm_link_output(false, &args, &bald);
+        let expected = dylink_import_info(&reference);
+        assert_eq!(expected.first().map(String::as_str), Some(first), "{expected:?}");
+        assert_eq!(dylink_import_info(&bald), expected);
+    }
+}

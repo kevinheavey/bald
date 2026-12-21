@@ -155,17 +155,32 @@ pub fn emit(input: Prefix<'_, '_>) -> Result<(Vec<u8>, Vec<u8>)> {
             // A non-PIC link stubs weak undefined functions instead.
             if sym.kind == 0 && opts.pic() {
                 let import = &objects[r.0].imports[sym.index as usize];
-                weak.insert((import.module, import.name), sym.flags);
+                weak.insert((import.module, import.name), (sym.flags, sym.name));
             }
             if sym.kind == 1 {
                 // The loader resolves GOT entries by symbol name in env.
-                weak.insert(("env", sym.name), sym.flags);
+                weak.insert(("env", sym.name), (sym.flags, sym.name));
             }
         }
         if !weak.is_empty() {
+            // wasm-ld lists them in its symbol table's insertion order: where
+            // the name first appears among the inputs.
+            let mut weak: Vec<_> = weak.into_iter().collect();
+            if weak.len() > 1 {
+                let mut ranks: std::collections::HashMap<&str, (usize, usize)> =
+                    weak.iter().map(|(_, (_, symbol))| (*symbol, (usize::MAX, 0))).collect();
+                for (oi, object) in objects.iter().enumerate().filter(|(oi, _)| active[*oi]) {
+                    for (si, symbol) in object.symbols.iter().enumerate().filter(|(_, s)| !s.local()) {
+                        if let Some(rank) = ranks.get_mut(symbol.name) {
+                            *rank = (*rank).min(object.symbol_rank(oi, si));
+                        }
+                    }
+                }
+                weak.sort_by_key(|(_, (_, symbol))| ranks[symbol]);
+            }
             info.clear();
             uint(&mut info, weak.len() as u32);
-            for ((module, field), flags) in weak {
+            for ((module, field), (flags, _)) in weak {
                 name(&mut info, module);
                 name(&mut info, field);
                 uint(&mut info, flags);
