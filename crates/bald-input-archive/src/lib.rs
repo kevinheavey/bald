@@ -359,12 +359,7 @@ fn parse_archive_impl<'link, const UNIQUE_NAMES: bool, M: Expansion>(
             if context.storage().lld_input_validation() {
                 let (body, wide) =
                     (member_body(data, body_start, size, archive_name)?, name_field.starts_with(b"/SYM64/"));
-                context.storage().note_archive_index(
-                    archive_name,
-                    body,
-                    wide,
-                    bald_input_archive_index::insertion::gnu,
-                );
+                context.archive_indexes.note_gnu(archive_name, body, wide);
             }
             pos = next_inline_member(data, body_start, size, archive_name)?;
             continue;
@@ -383,7 +378,7 @@ fn parse_archive_impl<'link, const UNIQUE_NAMES: bool, M: Expansion>(
                     if let Some(names) =
                         bald_input_archive_index::insertion::bsd(body.get(bsd_name_len..).unwrap_or(&[]))
                     {
-                        context.storage().note_archive_symbols(archive_name, names);
+                        context.archive_indexes.note_bsd(archive_name, names);
                     }
                 }
                 pos = next_inline_member(data, body_start, size, archive_name)?;

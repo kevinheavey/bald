@@ -239,8 +239,9 @@ fn resolved_reference_uses_its_default_version_global() {
         let file = bald_test_support_par::par(|par| parse_object(par, &storage, "reference.o", &bytes)).unwrap();
         let mut globals = vec![versioned, external];
         resolution.file_globals.push(&mut globals);
-        let insertions =
-            { bald_symbol_insertion_names::names(par, &storage, &[bald_input_types::RawInput::Object(file)]) };
+        let insertions = {
+            bald_symbol_insertion_names::names(par, &Default::default(), &[bald_input_types::RawInput::Object(file)])
+        };
         let ranks = bald_symbol_insertion::plan(
             par,
             &resolution,
@@ -359,7 +360,7 @@ fn direct_object_keys_match_bulk_with_wrapping_versions_and_partial_metadata() {
                 // retained general source builder and bulk key fill/replay.
                 for copies in [1, 8193] {
                     let raw = vec![bald_input_types::RawInput::Object(file); copies];
-                    let insertions = bald_symbol_insertion_names::names(par, &storage, &raw);
+                    let insertions = bald_symbol_insertion_names::names(par, &Default::default(), &raw);
                     let ranks = bald_symbol_insertion::plan(
                         par,
                         &resolution,
@@ -412,7 +413,7 @@ fn a_late_member_and_empty_objects_keep_the_original_insertion_order() {
             ],
         ] {
             let mixed = raw.len() == 3;
-            let insertions = bald_symbol_insertion_names::names(par, &storage, &raw);
+            let insertions = bald_symbol_insertion_names::names(par, &Default::default(), &raw);
             let ranks = bald_symbol_insertion::plan(
                 par,
                 &resolution,

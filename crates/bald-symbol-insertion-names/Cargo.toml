@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 [dependencies]
 bald-par.workspace = true
+bald-parallel-write.workspace = true
 bald-resolve-types.workspace = true
 bald-elf-types.workspace = true
 bald-dynamic.workspace = true
@@ -16,6 +17,7 @@ rustc-hash.workspace = true
 rayon.workspace = true
 bald-input-types.workspace = true
 bald-input-storage.workspace = true
+bald-input-archive-index.workspace = true
 [dev-dependencies]
 bald-test-support-par.workspace = true
 

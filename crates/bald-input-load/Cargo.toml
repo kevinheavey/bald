@@ -42,6 +42,7 @@ bald-input-cache-state.workspace = true
 bald-input-name.workspace = true
 bald-performance-policy.workspace = true
 bald-input-storage.workspace = true
+bald-input-archive-index.workspace = true
 bald-input-fingerprint.workspace = true
 
 [dev-dependencies]
