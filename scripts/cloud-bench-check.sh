@@ -27,6 +27,7 @@ rust)
     rustfmt --version
     cargo-clippy --version
     "$(rustc --print sysroot)/lib/rustlib/$(rustc -vV | sed -n 's/^host: //p')/bin/llvm-objdump" --version >/dev/null
+    if [[ ${2:-} == --validation ]]; then exit 0; fi
     # Historical benchmark campaigns also need this older toolchain.
     [[ $(rustup run 1.98.0 rustc --version) == "rustc 1.98.0 "* ]]
     rustup run 1.98.0 cargo --version

@@ -43,17 +43,15 @@ private theorem table {α : Type} (emit : Nat → α → List Cell) (w : Nat)
     exact (piece (base+n*w) x).append (ih (n+1)) (by simp [Nat.add_mul,Nat.add_assoc])
 
 private theorem programsAt (j : Job) :
-    Interval 0 (64 + 56*(j.parts.length+2)) (directory j).head := by
-  have count : (programs j).length = j.parts.length+2 := by
-    have same := congrArg List.length (layout_exact j).1
-    simp only [List.length_map] at same
-    simp [programs,same]
+    Interval 0 (64 + 56*((batches j).length+2)) (directory j).head := by
+  have count : (programs j).length = (batches j).length+2 := by
+    simp [programs,region_count]
   have header (a b c d) : Interval 0 64 (elfHeader a b c d) := by
     simp [Interval,elfHeader,Cell.follows,Cell.stop]
   have ph (p d) : Interval p (p+56) (programCells p d) := by
     simp [Interval,programCells,Cell.follows,Cell.stop, List.pairwise_cons]
   have rows := table programCells 56 ph (programs j) 64
-  rw [count,Nat.mul_comm (j.parts.length+2)] at rows
+  rw [count,Nat.mul_comm ((batches j).length+2)] at rows
   exact (header _ _ _ _).append rows (by decide)
 
 private theorem literals (p : Nat) (xs : List Nat) :
@@ -64,12 +62,12 @@ private theorem literals (p : Nat) (xs : List Nat) :
   simpa [literalCells,List.map_eq_flatMap] using ok
 
 private theorem tablesAt (t : OutputTables) :
-    Interval t.symoff (t.shoff+(t.slots.length+4)*64) t.cells := by
+    Interval t.symoff (t.shoff+(t.allocated.length+4)*64) t.cells := by
   have symbol (p s) : Interval p (p+24) (symbolCells t.names p s) := by
-    simp [Interval,symbolCells,Cell.stop,Cell.follows,List.pairwise_cons]
+    simp [Interval,symbolCells,symbolRow,Cell.stop,Cell.follows,List.pairwise_cons]
   have sectionHeader (p : Nat) (s : SectionHeader) :
       Interval p (p+64) (s.cells t.nameList p) := by
-    simp [Interval,SectionHeader.cells,sectionCells,Cell.stop,Cell.follows,List.pairwise_cons]
+    simp [Interval,SectionHeader.cells,SectionHeader.row,sectionCells,Cell.stop,Cell.follows,List.pairwise_cons]
   have syms := table (symbolCells t.names) 24 symbol t.symbols t.symoff
   have rows := table (fun p (s : SectionHeader) => s.cells t.nameList p) 64 sectionHeader t.headers t.shoff
   rw [t.header_count] at rows
@@ -82,8 +80,8 @@ theorem position {j : Job} (scope : Supported j) (placed : covered j.source (lay
     Separated j := by
   have left := programsAt j
   have right := tablesAt (outputTables j)
-  have bound : 64 + 56*(j.parts.length+2) ≤ (directory j).body := (up_spec _).1
-  have gap : (directory j).body ≤ (outputTables j).symoff := monotone ..
+  have bound : 64 + 56*((batches j).length+2) ≤ (directory j).body := (up_spec _).1
+  have gap : (directory j).body ≤ (outputTables j).symoff := (Packing.monotone ..).2
   have whole : Interval 0 (directory j).size (directory j).cells :=
     left.append right (Nat.le_trans bound gap)
   refine ⟨⟨fun c m => Nat.le_trans (left.2.1 c m).2 bound,
@@ -91,9 +89,8 @@ theorem position {j : Job} (scope : Supported j) (placed : covered j.source (lay
   intro f mem
   obtain ⟨a,live,rfl⟩ := List.mem_map.mp mem
   obtain ⟨p,hp,owner,initialized,fits⟩ := scope.2.2.2.2.2 a live
-  rw [← (layout_exact j).1] at hp
-  obtain ⟨s,hs,rfl⟩ := List.mem_map.mp hp
-  obtain ⟨lo,_,hi⟩ := file_exact hs
+  obtain ⟨s,hs,rfl⟩ := slot_for hp
+  obtain ⟨lo,hi⟩ := file_exact hs
   rw [Slot.fileStop,fileSize,initialized] at hi
   change beginAt j ≤ (atId (layout j) a.owner).file + a.offset ∧
     (atId (layout j) a.owner).file + a.offset + a.kind.form.width ≤ fileEnd j

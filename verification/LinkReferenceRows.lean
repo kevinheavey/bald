@@ -107,13 +107,16 @@ private theorem ordinary_rows {idx b f s id} {ps : List Nat} {rows : List RelocR
 
 theorem exact_rows {inputs p idx b f s}
     (src : Origin inputs p idx b f s) (init : p.zeroFill = false) :
-    s.kind = 1 ∧ s.start + s.size ≤ b.size ∧
+    LinkArrays.initialized s.kind ∧ s.start + s.size ≤ b.size ∧
     ∃ rs, p.block.sites = completeSites b s p.block.id rs [] ∧ Rows idx b f s p.block.id rs := by
   obtain ⟨_,file,sec,_,_,_,ty,_,ok⟩ := src
   simp [init] at ty
-  refine ⟨ty,extent file sec (.inl ty),?_⟩
+  have kind := ty
+  unfold LinkArrays.initialized at kind
+  have span := (input_extent file sec (by omega)).2
+  refine ⟨ty,by omega,?_⟩
   dsimp only [sitesOf] at ok
-  simp only [ty,show ((1 : Nat) == 8) = false by decide,Bool.false_eq_true,ite_false] at ok
+  simp only [show (s.kind == 8) = false by simp; omega,Bool.false_eq_true,ite_false] at ok
   obtain ⟨_,checks,more⟩ := bind_read ok
   obtain ⟨rows,read,result⟩ := bind_read more
   simp only [pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at result

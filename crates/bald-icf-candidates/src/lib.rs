@@ -209,6 +209,8 @@ impl<'link> CandidateLocations<'link> {
         &self.counts
     }
 
+    /// Both modes track bare exception tables. Only GNU folding builds
+    /// the index of tables named after individual functions.
     pub fn lsda_indexes(&self) -> &[LsdaIndex<'link>] {
         &self.lsda_indexes
     }
@@ -270,7 +272,10 @@ pub fn collect_candidates<'link>(
                 }
                 let name = obj.section_name(s);
                 if let Some(suffix) = name.strip_prefix(b".gcc_except_table.") {
-                    scan.lsda.0.insert(suffix, SectionId::from_usize_unchecked(si));
+                    // Only GNU folding matches exception tables by function name.
+                    if !lld {
+                        scan.lsda.0.insert(suffix, SectionId::from_usize_unchecked(si));
+                    }
                     continue;
                 } else if name == b".gcc_except_table" {
                     scan.lsda.1 = true;
@@ -829,19 +834,11 @@ pub fn build_candidate(
     let section_header = &obj.sections[input.index()];
     let name = obj.section_name(section_header);
     let (lsdas, has_bare_lsda) = &context.lsda_indexes[file.index()];
-    let lsda = match name.strip_prefix(b".text.") {
-        Some(suffix) => lsdas.get(suffix).copied(),
-        None if name == b".text" && *has_bare_lsda => return None,
-        None => None,
-    };
+    if *has_bare_lsda && name == b".text" {
+        return None;
+    }
     let (frames, fde_index, records) = CandidateFrames::lookup(context.fde_indexes, section)?;
-    let mut seed = h(0xB0_1D, 0);
-    // LLD keeps distinct input flags, including GNU_RETAIN, in separate classes.
-    seed = h(seed, section_header.sh_flags & !(bald_elf_types::SHF_GROUP | bald_elf_types::SHF_INFO_LINK));
-    let mut targets = TargetBuilder::with_capacity(obj.relocation_count(input.index()), relocations.target_context);
-    hash_relocation_stream(relocations, file, obj, input, fingerprint, &mut seed, &mut targets)?;
-    let find_lsda = !lsdas.is_empty() || *has_bare_lsda;
-    let lsda = if relocations.binding.lld {
+    let (lsda, find_lsda) = if relocations.binding.lld {
         // LLD excludes an FDE whose CIE advertises an LSDA, regardless of
         // the exception section's spelling.
         for fde in records {
@@ -856,10 +853,17 @@ pub fn build_candidate(
         // differently (a cold part in another frame of its hot part), which
         // breaks unwinding through the survivor (gold PR 23482). The FDEs
         // must match, as under GNU rules; with no LSDA they name none.
-        hash_cfi(relocations, section, None, false, (fde_index, records), &mut seed, &mut targets)?
+        (None, false)
     } else {
-        hash_cfi(relocations, section, lsda, find_lsda, (fde_index, records), &mut seed, &mut targets)?
+        let named = name.strip_prefix(b".text.").and_then(|suffix| lsdas.get(suffix)).copied();
+        (named, !lsdas.is_empty() || *has_bare_lsda)
     };
+    let mut seed = h(0xB0_1D, 0);
+    // LLD keeps distinct input flags, including GNU_RETAIN, in separate classes.
+    seed = h(seed, section_header.sh_flags & !(bald_elf_types::SHF_GROUP | bald_elf_types::SHF_INFO_LINK));
+    let mut targets = TargetBuilder::with_capacity(obj.relocation_count(input.index()), relocations.target_context);
+    hash_relocation_stream(relocations, file, obj, input, fingerprint, &mut seed, &mut targets)?;
+    let lsda = hash_cfi(relocations, section, lsda, find_lsda, (fde_index, records), &mut seed, &mut targets)?;
     if let Some(lsda) = lsda {
         hash_relocation_stream(relocations, file, obj, lsda, 0, &mut seed, &mut targets)?;
     }

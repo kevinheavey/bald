@@ -109,6 +109,54 @@ fn gnu_warns_when_a_definition_changes_the_size_of_a_common() {
     assert_fails(&dir, "ld", &["s.o", "c2.o", "d8.o", "--fatal-warnings", "-o", "out"]);
 }
 
+/// GCC's g++.dg/lto/odr-6 links a zero-sized C common with a sized C++
+/// definition. GNU ld 2.42 and 2.47 treat zero as unknown in either order.
+#[test]
+fn gnu_common_size_warning_needs_two_known_sizes_and_a_prior_common() {
+    let dir = scratch_dir();
+    assemble(&dir, "s", START_STACK);
+    assemble(&dir, "c0", ".comm x,0,1\n");
+    assemble(&dir, "c1", ".comm x,1,1\n");
+    assemble(&dir, "c4", ".comm x,4,1\n");
+    assemble(&dir, "d", ".globl x\n.data\n.type x,@object\nx: .long 1\n.size x,4\n");
+    assert!(link(&dir, "ld", &["d.o", "-shared", "-o", "lib.so"]).status.success());
+    for definition in ["d.o", "lib.so"] {
+        for (first, second) in [("c0.o", definition), (definition, "c0.o"), (definition, "c1.o")] {
+            assert_links(&dir, "ld", &["s.o", first, second, "--fatal-warnings", "-o", "out"]);
+        }
+        assert_fails(&dir, "ld", &["s.o", "c1.o", definition, "--fatal-warnings", "-o", "out"]);
+        // Only the largest common before the definition supplies the old size.
+        for (a, b) in [("c1.o", "c4.o"), ("c4.o", "c1.o")] {
+            assert_links(&dir, "ld", &["s.o", a, b, definition, "--fatal-warnings", "-o", "out"]);
+        }
+    }
+}
+
+/// Zero size leaves the independent alignment check in force. GNU ld uses
+/// the actual address in an already linked DSO and the guaranteed alignment
+/// for an ordinary relocatable input.
+#[test]
+fn gnu_common_alignment_uses_the_shared_symbols_address() {
+    let dir = scratch_dir();
+    assemble(&dir, "s", START_STACK);
+    assemble(&dir, "c", ".comm x,0,8\n");
+    assemble(&dir, "d", ".globl x\n.data\n.type x,@object\nx: .byte 1\n.size x,1\n");
+    assemble(&dir, "u", ".globl x\n.data\n.byte 0\n.type x,@object\nx: .byte 1\n.size x,1\n");
+    for name in ["d", "u"] {
+        assert!(link(&dir, "ld", &[&format!("{name}.o"), "-shared", "-o", &format!("{name}.so")]).status.success());
+    }
+    for definition in ["d.o", "d.so", "u.so"] {
+        for (first, second) in [("c.o", definition), (definition, "c.o")] {
+            let args = ["s.o", first, second, "--fatal-warnings", "-o", "out"];
+            if definition == "d.so" {
+                assert_links(&dir, "ld", &args);
+            } else {
+                assert_fails(&dir, "ld", &args);
+            }
+        }
+    }
+}
+
 /// A sized, strong `.bss` definition in a shared object is a dynamic
 /// common to GNU ld 2.44 (`newdyncommon` in `_bfd_elf_merge_symbol`): it
 /// merges with an object's common with no size or alignment warning, while

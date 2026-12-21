@@ -48,10 +48,10 @@ def provider(work):
                    cwd=work, check=True)
 
 
-def link(work, warm, args):
+def link(work, warm, args, *, flags=("-shared", "-soname", "app.so", "-z", "now")):
     env = dict(os.environ, BALD_CACHE=str(work / "cache") if warm else "0",
                BALD_INTERNAL_REPLACE_SPACING="0", DEBUGINFOD_URLS="")
-    command = ["./ld.lld", "-shared", "-soname", "app.so", "-z", "now", "--eh-frame-hdr",
+    command = ["./ld.lld", *flags, "--eh-frame-hdr",
                "--hash-style=gnu", "--no-fork", "--threads=1", "--stats", "--build-id=none",
                "--incremental" if warm else "--no-incremental",
                "-o", "warm" if warm else "cold", "main.o", *args]

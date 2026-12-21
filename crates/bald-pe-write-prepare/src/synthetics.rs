@@ -322,10 +322,14 @@ fn reserve_arm64_range_thunks(
             0,
         )
     });
-    let mut thunks = bald_pe_range_thunks::place(objects, sections, index, sites, thunk_base, imports)?;
     // An ARM64EC image's islands must not move a code range off its page.
-    if objects.iter().any(|object| bald_coff_types::is_arm64ec(object.header.machine)) {
-        bald_pe_arm64ec_order::realign(objects, &mut sections.placements, &mut sections.outsecs, &mut thunks);
+    let leads = objects
+        .iter()
+        .any(|object| bald_coff_types::is_arm64ec(object.header.machine))
+        .then(|| bald_pe_arm64ec_order::range_leads(objects, &sections.placements, &sections.outsecs));
+    let mut thunks = bald_pe_range_thunks::place(objects, sections, index, sites, thunk_base, imports)?;
+    if let Some(leads) = &leads {
+        bald_pe_arm64ec_order::realign(objects, &mut sections.placements, &mut sections.outsecs, &mut thunks, leads);
     }
     let output = &mut sections.outsecs[index.index()];
     output.align = output.align.max(4);

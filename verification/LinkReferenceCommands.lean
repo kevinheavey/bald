@@ -28,13 +28,15 @@ theorem command_root (ok : prepare r = .ok j) {n : SymbolName}
   | none => exact False.elim (plan.sound.2 _ member rfl ((lookup_missing ..).mp win))
   | some d =>
     have root : d.sectionId ∈ j.source.roots := by
-      rw [plan.roots,LinkOptions.roots]
+      obtain ⟨_,decoded⟩ := plan.inputs
+      have roots := (plan.roots decoded).1
+      rw [roots,LinkOptions.roots]
       apply List.mem_append_left
       rcases List.mem_cons.mp req with rfl | forced
       · rw [plan.entry] at win
         cases win
         exact List.mem_cons_self
-      exact List.mem_cons_of_mem _ (List.mem_filterMap.mpr ⟨n,forced,by simp [win]⟩)
+      exact List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_filterMap.mpr ⟨n,forced,by simp [win]⟩))
     refine ⟨d,rfl,root,?_⟩
     rcases plan.placed _ root with zero | kept | constant
     · exact .inl zero
@@ -63,7 +65,7 @@ private theorem entry_section (ok : prepare r = .ok j) :
   obtain ⟨_,_,_,_,parts⟩ := prepared ok
   rcases parts p m with ⟨_,_,rfl⟩ | ⟨idx,b,f,s,_,raw,atSec,slot,_,_,kind,_⟩
   · contradiction
-  simp only [init,Bool.false_eq_true,ite_false] at kind
+  simp only [init,Bool.false_eq_true,ite_false,LinkArrays.initialized] at kind
   have positive := (input_extent raw atSec (by omega)).1
   obtain ⟨i,pos⟩ := List.mem_iff_getElem?.mp atSec
   rw [Array.getElem?_toList] at pos

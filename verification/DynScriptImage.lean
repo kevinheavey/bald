@@ -59,7 +59,7 @@ theorem prepared {lld : Bool} {objs : List ByteArray} {src : String} {s : State}
     (ok : plan lld objs src = some s) :
     s.left = [] ∧ Ordered 0 s.rows s.env.dot ∧
     ∃ cs xs, script src = some cs ∧ (Merge.inputs objs).toOption = some xs ∧
-      walk objs ⟨{lld := lld},xs,[]⟩ (expand lld cs xs) = some s ∧
+      walk objs ⟨initial lld (configured cs),xs,[]⟩ (expand lld cs xs) = some s ∧
       (cs.map (describe xs)).Sublist (expand lld cs xs) ∧
       (expand lld cs xs).Perm ((unclaimed cs xs).map orphan ++ cs.map (describe xs)) := by
   unfold plan at ok
@@ -68,7 +68,7 @@ theorem prepared {lld : Bool} {objs : List ByteArray} {src : String} {s : State}
   obtain ⟨t,walked,ok⟩ := bind_ok.mp ok
   obtain ⟨_,empty,ok⟩ := bind_ok.mp ok
   cases ok
-  exact ⟨by simpa using guard_ok empty,ordered (by simp [Ordered,Place.bound]) walked,
+  exact ⟨by simpa using guard_ok empty,ordered (by simp [initial,Ordered,Place.bound]) walked,
     cs,xs,hc,hx,walked,inventory ..⟩
 
 theorem verified {lld : Bool} {objs : List ByteArray} {src : String} {b : ByteArray}

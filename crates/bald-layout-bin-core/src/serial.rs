@@ -1,5 +1,5 @@
 use crate::BinOptions;
-use anyhow::{Context, Result, bail};
+use anyhow::{Result, bail};
 use bald_arithmetic::Pow2Alignment;
 use bald_elf_types::{
     SHF_EXCLUDE, SHF_EXECINSTR, SHF_LINK_ORDER, SHF_MERGE, SHT_GROUP, SHT_LLVM_ADDRSIG, SHT_NOBITS, SHT_PROGBITS,
@@ -314,14 +314,14 @@ fn bin_impl<'link, const COMMON: bool, const ROUTING: bool>(
                 bail!("{}: section alignment {} is not a power of two", obj.name, align);
             };
             osec.align = osec.align.max(align.get());
-            osec.size = align.checked_align_up(osec.size).context("output section alignment overflows u64")?;
-            file_placements[shndx] = Placement { out_sec: idx.into(), offset: osec.size };
             let advance = if opts.incremental && incremental_pad_eligible(shdr.sh_type, shdr.sh_flags, &osec.name) {
                 incremental_slot(sec_size)
             } else {
                 sec_size
             };
-            osec.size = osec.size.checked_add(advance).context("output section size overflows u64")?;
+            let (offset, end) = crate::place(osec.size, align, advance).map_err(anyhow::Error::msg)?;
+            file_placements[shndx] = Placement { out_sec: idx.into(), offset };
+            osec.size = end;
             if script.is_some() {
                 contribs.push(Contrib {
                     out_sec: idx,

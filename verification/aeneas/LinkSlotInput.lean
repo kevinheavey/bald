@@ -1,9 +1,8 @@
-import LinkSlotContext
+import LinkSlotRows
+import LinkSlotVisitor
 
-/-! Assign each global slot once. Local addresses are still supplied by
-the reference layout. The fresh path reads both arrays at the original
-symbol number, including when a single winner is used for different
-widths or for both address and size relocations. -/
+/-! Feed the arrays returned by both eager loops to the fresh
+writer at the original ELF symbol number. -/
 open Aeneas Aeneas.Std Result
 open Slots Slots.bald_input_types
 open LinkReference.Batch LinkReference.Dispatch.Values
@@ -11,50 +10,58 @@ namespace LinkReference.Slots
 set_option maxHeartbeats 5000000
 set_option maxRecDepth 16384
 
-private def blocked : SymbolValue × Std.U8 := (0#u64,symbol_flags.DEFERRED)
-
-private def assignOne (c : FileSymbolContext) (o : ObjectFile) (s : Symbols) (n : Std.U32) : SymbolValue × Std.U8 :=
-  if n.val < s.firstGlobal.val then
-    match s.rows[n.val]? with
-    | some (some t) => (t.address, Symbols.flag t)
-    | _ => blocked
-  else
-    match (lookup c o n).match with
-    | .ok pair => pair
-    | _ => blocked
-
-def values (b : Base) (s : Symbols) : List (SymbolValue × Std.U8) :=
-  s.ids.map (assignOne (context b s) (source b s) s)
+/-- Prefetching is a read-only performance hint. -/
+def populate (b : Base) (s : Symbols) : Result (Slice SymbolValue × Slice (Option Std.U8)) := do
+  let (values,bytes) ← localsFor b.wide s
+  assign_globals b.wide false (BuiltinFn _ _) (context b s) (0#usize,source b s)
+    s.firstGlobal values bytes (fun _ => ok ())
 
 variable {s : Symbols} {t : Destination} {n : Std.U32}
 
-theorem filled (b : Base) (hit : s.rows[n.val]? = some (some t))
-    (weak : t.weak_undefined → t.address.val = 0) :
-    (values b s)[n.val]? = some (t.address,Symbols.flag t) := by
-  simp only [values,List.getElem?_map,Symbols.idAt hit,Option.map_some,assignOne]
-  split
-  · rw [hit]
-  · rename_i gl
-    simp [assigned b hit (Nat.le_of_not_lt gl) weak]
+/-- Every byte must be initialized, including rows with no active use. -/
+theorem complete (b : Base) (valid : Shape s) :
+    ∃ vs fs, populate b s = ok (vs,fs) ∧
+      vs.val.length = s.rows.length ∧ fs.val.length = s.rows.length ∧
+      ∀ i, i < s.rows.length →
+        vs.val[i]? = some (expected b.wide s i).1 ∧ fs.val[i]? = some (some (expected b.wide s i).2) := by
+  obtain ⟨vs,fs,run,values,bytes⟩ := fill (normalized b valid)
+    (by rw [source_length]; exact valid.boundary)
+    (addresses s) (flags b.wide s) (by simp) (by simp)
+  rw [populate,seeded b.wide valid,bind_ok]
+  exact ⟨vs,fs,run,initialized values bytes⟩
 
+/-- Model exposing the initialized flag slice. The diagnostic sentinel
+and empty arrays cannot be reached on the inputs covered by complete. -/
 def table (b : Base) (s : Symbols) (first : Bool)
     (file : bald_output_apply_merge.bald_input_types.ObjectFile) : Table :=
-  let slots := values b s
-  ⟨first,file,
-    .from (slots.map Prod.fst) (by simpa [slots,values,Symbols.ids] using s.fits),
-    .from (slots.map Prod.snd) (by simpa [slots,values,Symbols.ids] using s.fits)⟩
+  match (populate b s).match with
+  | .ok (vs,fs) => ⟨first,file,vs,
+      .from (fs.val.map fun flag => flag.getD symbol_flags.DEFERRED) (by simp)⟩
+  | _ => ⟨first,file,.new _,.new _⟩
+
+theorem filled (b : Base) (first : Bool) (file : bald_output_apply_merge.bald_input_types.ObjectFile)
+    (valid : Shape s) (hit : s.rows[n.val]? = some (some t))
+    (weak : t.weak_undefined → t.address.val = 0) :
+    let result := table b s first file
+    result.values.val[n.val]? = some t.address ∧
+      result.flags.val[n.val]? = some (wideFlag b.wide t.address
+        (if n.val < s.firstGlobal.val then 0#u8 else Symbols.flag t)) := by
+  obtain ⟨vs,fs,run,_,_,all⟩ := complete b valid
+  obtain ⟨v,f⟩ := all n.val (List.getElem?_eq_some_iff.mp hit).choose
+  rw [expected_hit b.wide hit weak] at v f
+  simp [table,run,v,f]
 
 def input (b : Base) (first : Bool) (file : bald_output_apply_merge.bald_input_types.ObjectFile)
-    (hit : s.rows[n.val]? = some (some t)) (weak : t.weak_undefined → t.address.val = 0) :
+    (valid : Shape s) (hit : s.rows[n.val]? = some (some t)) (weak : t.weak_undefined → t.address.val = 0) :
     Input n t.address := by
-  refine ⟨table b s first file,?_,Symbols.flag t,?_,?_⟩
-  · simp [table,filled b hit weak]
-  · simp [table,filled b hit weak]
-  cases isWeak : t.weak_undefined <;> simp only [Symbols.flag,isWeak] <;> decide
+  obtain ⟨v,f⟩ := filled b first file valid hit weak
+  refine ⟨table b s first file,v,_,f,?_⟩
+  unfold wideFlag Symbols.flag
+  split_ifs <;> decide
 
 theorem fetched (b : Base) (first : Bool) (file : bald_output_apply_merge.bald_input_types.ObjectFile)
-    (hit : s.rows[n.val]? = some (some t)) (weak : t.weak_undefined → t.address.val = 0) :
+    (valid : Shape s) (hit : s.rows[n.val]? = some (some t)) (weak : t.weak_undefined → t.address.val = 0) :
     fetch (table b s first file) n = ok (some t.address) :=
-  fetch_eq (input b first file hit weak)
+  fetch_eq (input b first file valid hit weak)
 
 end LinkReference.Slots

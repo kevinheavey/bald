@@ -254,6 +254,9 @@ pub const N_OSO: u8 = 0x66;
 /// Swift AST file named by -add_ast_path.
 pub const N_AST: u8 = 0x32;
 
+/// Forward limit (exclusive) for a direct arm64 branch.
+pub const ARM64_BRANCH_SPAN: u64 = 1 << 27;
+
 pub const ARM64_RELOC_SUBTRACTOR: u8 = 1;
 pub const ARM64_RELOC_BRANCH26: u8 = 2;
 pub const ARM64_RELOC_PAGE21: u8 = 3;

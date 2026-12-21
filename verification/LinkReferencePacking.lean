@@ -1,0 +1,189 @@
+import LinkArrayOrder
+import LinkHistory
+
+/-! Contributions retain their identities inside an output section.
+All rounding works on virtual addresses, including above the image base. -/
+namespace LinkReference
+open LinkObjects
+
+def page := 4096
+def origin := 0x400000
+def up (n : Nat) := (n + 4095) / 4096 * 4096
+
+theorem up_spec (n : Nat) : n ≤ up n ∧ up n < n + page ∧ up n % page = 0 := by
+  unfold up page
+  omega
+
+def isExceptionTable (name : List Nat) :=
+  name == ".gcc_except_table".toList.map Char.toNat ||
+    (".gcc_except_table.".toList.map Char.toNat).isPrefixOf name
+
+def partPermissions (p : Part) : Nat :=
+  4 + (if p.flags &&& 4 == 4 then 1 else 0) +
+    (if p.flags &&& 1 == 1 then 2 else 0)
+
+def fileSize (p : Part) := if p.zeroFill then 0 else p.size
+
+namespace Packing
+
+def roundTo (a n : Nat) := a * ((n + a - 1) / a)
+
+theorem rounded {a : Nat} (positive : 0 < a) (n : Nat) :
+    n ≤ roundTo a n ∧ roundTo a n % a = 0 ∧ roundTo a n < n + a := by
+  have qr := Nat.div_add_mod (n+a-1) a
+  have rem := Nat.mod_lt (n+a-1) positive
+  unfold roundTo
+  exact ⟨by omega,Nat.mod_eq_zero_of_dvd ⟨_,rfl⟩,by omega⟩
+
+structure Piece where
+  part : Part
+  addr : Nat
+
+def Piece.stop (x : Piece) := x.addr + x.part.size
+
+def start (p : Part) (n : Nat) := roundTo (max 1 p.alignment) n
+
+theorem slot_start (p : Part) (n : Nat) :
+    n ≤ start p n ∧ start p n % max 1 p.alignment = 0 ∧
+    start p n < n + max 1 p.alignment := rounded (by omega) _
+
+/-- Each script advance precedes the corresponding input's alignment.
+A final advance extends the section past its last contribution.
+Ordinary placement has no advances. -/
+def place : Nat → List Part → List Nat → List Piece
+  | _, [], _ => []
+  | n, p::ps, ds =>
+    let a := start p (n + ds.headD 0)
+    ⟨p,a⟩ :: place (a+p.size) ps ds.tail
+
+def finish : Nat → List Part → List Nat → Nat
+  | n, [], ds => n + ds.headD 0
+  | n, p::ps, ds => finish (start p (n + ds.headD 0)+p.size) ps ds.tail
+
+theorem preserved (n : Nat) (ps : List Part) (ds : List Nat) :
+    (place n ps ds).map Piece.part = ps := by
+  induction ps generalizing n ds with
+  | nil => rfl
+  | cons p ps ih => simp [place,ih]
+
+theorem advances (n : Nat) (ps : List Part) (ds : List Nat) : n ≤ finish n ps ds := by
+  induction ps generalizing n ds with
+  | nil => exact Nat.le_add_right ..
+  | cons p ps ih =>
+    exact Nat.le_trans (Nat.le_add_right ..)
+      (Nat.le_trans (slot_start p _).1 (Nat.le_trans (Nat.le_add_right ..) (ih _ _)))
+
+theorem aligned {n : Nat} {ps : List Part} {ds : List Nat} {x : Piece} (m : x ∈ place n ps ds) :
+    n ≤ x.addr ∧ x.stop ≤ finish n ps ds ∧ x.addr % max 1 x.part.alignment = 0 := by
+  induction ps generalizing n ds with
+  | nil => contradiction
+  | cons p ps ih =>
+    rw [place,List.mem_cons] at m
+    have le := Nat.le_trans (Nat.le_add_right n (ds.headD 0)) (slot_start p _).1
+    rcases m with rfl | tail
+    · exact ⟨le,advances ..,(slot_start ..).2.1⟩
+    obtain ⟨lo,hi,a⟩ := ih tail
+    exact ⟨Nat.le_trans le (Nat.le_trans (Nat.le_add_right ..) lo),hi,a⟩
+
+theorem disjoint (n : Nat) (ps : List Part) (ds : List Nat) :
+    (place n ps ds).Pairwise (fun x y => x.stop ≤ y.addr) := by
+  induction ps generalizing n ds with
+  | nil => exact .nil
+  | cons p ps ih =>
+    rw [place,List.pairwise_cons]
+    exact ⟨fun _ m => (aligned m).1,ih _ _⟩
+
+/-- An output description is nonempty. A script can rename it and
+request an address. No permission union or NOBITS conversion is allowed. -/
+def alike (p q : Part) : Bool :=
+  p.flags &&& 7 == q.flags &&& 7 && p.zeroFill == q.zeroFill
+
+structure Group where
+  first : Part
+  rest : List Part
+  compatible : ∀ p ∈ rest, alike first p
+  rename : Option (List Nat) := none
+  clean : ∀ n ∈ rename, 0 ∉ n := by simp
+  requested : Option Nat := none
+  padding : List Nat := []
+
+def Group.parts (g : Group) := g.first :: g.rest
+def Group.name (g : Group) := g.rename.getD g.first.name
+def Group.zero (g : Group) := g.first.zeroFill
+def Group.perm (g : Group) := partPermissions g.first
+def Group.align (g : Group) := g.parts.foldr (fun p a => max p.alignment a) 1
+
+theorem Group.positive (g : Group) : 0 < g.align := by
+  unfold Group.align
+  induction g.parts with
+  | nil => decide
+  | cons p ps ih => rw [List.foldr_cons]; omega
+
+theorem Group.alignment {g : Group} {p : Part} (mem : p ∈ g.parts) :
+    max 1 p.alignment ≤ g.align := by
+  have pos := g.positive
+  suffices p.alignment ≤ g.align by omega
+  unfold Group.align
+  generalize g.parts = xs at mem ⊢
+  induction xs with
+  | nil => contradiction
+  | cons q qs ih =>
+    rw [List.foldr_cons]
+    rcases List.mem_cons.mp mem with rfl | tail
+    · exact Nat.le_max_left ..
+    · exact Nat.le_trans (ih tail) (Nat.le_max_right ..)
+
+theorem Group.attributes {g : Group} {p : Part} (m : p ∈ g.parts) :
+    g.first.flags &&& 7 = p.flags &&& 7 ∧ g.zero = p.zeroFill ∧ g.perm = partPermissions p := by
+  rcases List.mem_cons.mp m with rfl | tail
+  · exact ⟨rfl,rfl,rfl⟩
+  have h := g.compatible p tail
+  simp only [alike,Bool.and_eq_true,beq_iff_eq] at h
+  refine ⟨h.1,h.2,?_⟩
+  have eq (k : Nat) (hk : 7 &&& k = k) : g.first.flags &&& k = p.flags &&& k := by
+    simpa only [Nat.and_assoc,hk] using congrArg (· &&& k) h.1
+  unfold Group.perm partPermissions
+  rw [eq 4 (by decide),eq 1 (by decide)]
+
+/-- Frame headers serve as individual audit anchors. Keep very widely
+aligned inputs separate to avoid materializing huge gaps. -/
+def packable (p : Part) := !p.block.unwind && p.alignment ≤ page
+
+def joins (p q : Part) :=
+  alike p q && LinkArrays.canonical p.name == LinkArrays.canonical q.name &&
+    packable p && packable q
+
+def gather : List Part → List Group
+  | [] => []
+  | p::ps =>
+    { first := p, rest := ps.filter (joins p), rename := LinkArrays.rename p.name,
+      clean := LinkArrays.clean p.name, compatible := by
+        intro q m
+        have h := (List.mem_filter.mp m).2
+        simp only [joins,Bool.and_eq_true] at h
+        exact h.1.1.1 } :: gather (ps.filter fun q => !joins p q)
+termination_by ps => ps.length
+decreasing_by
+  simp_wf
+  apply Nat.lt_succ_of_le
+  exact Nat.le_trans (List.length_filter_le ..) (by simp)
+
+theorem gathered (ps : List Part) : ((gather ps).flatMap Group.parts).Perm ps := by
+  match ps with
+  | [] => rw [gather]; exact .refl _
+  | p::ps =>
+    rw [gather,List.flatMap_cons,Group.parts,List.cons_append]
+    exact .cons p (((gathered _).append_left _).trans (List.filter_append_perm (joins p) ps))
+termination_by ps.length
+decreasing_by exact Nat.lt_succ_of_le (List.length_filter_le ..)
+
+def rank (g : Group) := 2*g.perm + g.zero.toNat
+
+def ordinary (ps : List Part) := (gather (prioritize ps)).mergeSort (fun a b => rank a ≤ rank b)
+
+theorem ordinary_perm (ps : List Part) : ((ordinary ps).flatMap Group.parts).Perm ps :=
+  ((List.mergeSort_perm _ _).flatMap_right Group.parts).trans
+    ((gathered (prioritize ps)).trans (List.mergeSort_perm _ _))
+
+end Packing
+end LinkReference

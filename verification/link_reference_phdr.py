@@ -1,0 +1,142 @@
+"""Explicit PT_LOAD boundaries, inherited names and sectionless audits."""
+
+from pathlib import Path
+import shutil
+import struct
+
+from link_reference_tools import assemble, execute, require, run, symbols
+
+
+SOURCE = """
+PHDRS {
+  table PT_PHDR PHDRS FLAGS(4);
+  code PT_LOAD FILEHDR PHDRS FLAGS(5);
+  cold PT_LOAD FLAGS(5);
+  heap PT_LOAD FLAGS(6);
+  stack PT_GNU_STACK FLAGS(6);
+}
+SECTIONS {
+  .text 0x401000 : { *(.text) } :code
+  .cold 0x402000 : { *(.text.cold) } :cold
+  .data 0x403000 : { *(.data*) } :heap
+  .bss : { *(.bss*) }
+  table_size = SIZEOF_HEADERS;
+}
+"""
+
+
+def check_phdr(ref, linkers, loads):
+    obj = assemble("segments", """
+        .globl _start
+        _start:
+            call cold_fn
+            add value(%rip),%edi
+            add spare(%rip),%edi
+            mov $60,%eax
+            syscall
+        .section .text.cold,"ax"
+        .globl cold_fn
+        cold_fn: mov $2,%edi
+            ret
+        .section .data.input,"aw"
+        .globl value
+        value: .long 40
+        .section .bss.input,"aw",@nobits
+        .globl spare
+        spare: .zero 32
+    """)
+    script = Path("segments.ld")
+    inputs = ["-T", script, obj]
+    external = 0
+    family = [*linkers]
+    if lld := shutil.which("ld.lld"):
+        family.append([lld, "--build-id=none", "-e", "_start", "-static"])
+    combined = SOURCE.replace("  cold PT_LOAD FLAGS(5);", "").replace(" :cold", "")
+    short = SOURCE.replace("  table PT_PHDR PHDRS FLAGS(4);", "").replace(" FILEHDR PHDRS", "")
+    short = short.replace("  stack PT_GNU_STACK FLAGS(6);", "")
+    # Keeping the shared tag while moving the second output across unused
+    # pages requires a linear file extent with a gap. An explicit split
+    # instead leaves the gap unmapped and takes space only for live pages.
+    wide = combined.replace("0x402000", "0x410000").replace("0x403000", "0x411000")
+    split = SOURCE.replace("0x402000", "0x410000").replace("0x403000", "0x411000")
+    banks = """
+    MEMORY {
+      ROM (rx) : ORIGIN = 0x401000, LENGTH = 8K
+      RAM (rw) : ORIGIN = 0x403000, LENGTH = 4K
+    }
+    """ + SOURCE.replace(".text 0x401000", ".text").replace(".data 0x403000", ".data")
+    banks = banks.replace("} :code", "} >ROM :code").replace("} :cold", "} >ROM :cold")
+    banks = banks.replace("} :heap", "} >RAM :heap").replace("*(.bss*) }", "*(.bss*) } >RAM")
+    for n, (source, flags, kinds) in enumerate([
+        (SOURCE, [5, 5, 6], [6, 1, 1, 1, 0x6474e551]),
+        (combined, [5, 6], [6, 1, 1, 0x6474e551]),
+        (short, [5, 5, 6], [1, 1, 1]),
+        (wide, [5, 6], [6, 1, 1, 0x6474e551]),
+        (split, [5, 5, 6], [6, 1, 1, 1, 0x6474e551]),
+        (banks, [5, 5, 6], [6, 1, 1, 1, 0x6474e551]),
+    ]):
+        script.write_text(source)
+        for i, linker in enumerate([[ref], *family]):
+            path = Path(f"declared-{n}-{i}")
+            run(*linker, "-o", path, *inputs)
+            execute(path, 42)
+            data = path.read_bytes()
+            actual = list(loads(data))
+            require([p[0] for p in actual] == flags, (linker, n, actual))
+            require([struct.unpack_from("<I", data, 64+56*k)[0] for k in range(len(kinds))] == kinds,
+                    (linker, n, "program order"))
+            require(symbols(path)["table_size"][0] == 64 + 56 * len(kinds), "SIZEOF_HEADERS")
+            base = 0x411000 if n in (3, 4) else 0x403000
+            require(actual[-1][2:] == (base, 4, 36), (linker, n, "inherited BSS", actual))
+            if n == 3:
+                require(actual[0][3] > 0x10000 and data[0x3000:0xf000] == bytes(0xc000),
+                        (linker, "linear file gap"))
+            if n == 4:
+                require(len(data) < 0x8000, (linker, "unmapped gap costs file space"))
+            if n != 2:
+                require(actual[0][2] == 0x400000, (linker, n, "header coverage"))
+            if i == 0:
+                run(ref, "--check", path, *inputs)
+            else:
+                external += 1
+            run(ref, "--audit", path, *inputs)
+            # Omit the entire section directory. Recover all extents from the script.
+            no_sections = bytearray(data)
+            no_sections[40:48] = bytes(8)
+            no_sections[58:64] = bytes(6)
+            Path("no-sections").write_bytes(no_sections)
+            run(ref, "--audit-stripped", "no-sections", *inputs)
+
+    script.write_text(SOURCE)
+    good = Path("declared-0-0").read_bytes()
+    changes = [
+        (56, "H", 4, "PHDRS count"),
+        (64+4, "I", 5, "header mismatch"),
+        (64+24, "Q", 0x400048, "header mismatch"),
+        (64+32, "Q", 56*4, "header mismatch"),
+        (64+56+24, "Q", 0x401000, "header mismatch"),
+        (64+2*56+40, "Q", 16, "header mismatch"),
+        (64+4*56+48, "Q", 128, "header mismatch"),
+    ]
+    for pos, fmt, value, reason in changes:
+        changed = bytearray(good)
+        struct.pack_into("<"+fmt, changed, pos, value)
+        require(changed != good, ("inactive mutation", pos))
+        Path("bad-segment").write_bytes(changed)
+        run(ref, "--check", "bad-segment", *inputs, failure="declared layout")
+        for option in ["--audit", "--audit-stripped"]:
+            run(ref, option, "bad-segment", *inputs, failure=reason)
+    for before, after, reason in [
+        (":cold", ":missing", "segment name"),
+        (":cold", ":code :cold", "segment name"),
+        ("heap PT_LOAD FLAGS(6)", "heap PT_LOAD FLAGS(7)", "unsupported PHDRS"),
+        ("FLAGS(5)", "FLAGS(4294967301)", "unsupported PHDRS"),
+        ("heap PT_LOAD FLAGS(6)", "heap PT_LOAD FLAGS(4)", "PHDRS assignment"),
+        (":heap", ":code", "PHDRS assignment"),
+        ("cold PT_LOAD", "code PT_LOAD", "unsupported PHDRS"),
+        ("0x402000", "0x401080", "declared load map"),
+    ]:
+        script.write_text(SOURCE.replace(before, after))
+        run(ref, "-o", "bad-plan", *inputs, failure=reason)
+        require(not Path("bad-plan").exists(), (before, after))
+    return external, len(changes)

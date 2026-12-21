@@ -160,3 +160,18 @@ fn short_thin_raw_paths_and_distinct_raw_labels_are_lossless() {
     assert_ne!(archive.names[0], archive.names[1]);
     assert!(archive.names.iter().all(|n| !n.is_empty()));
 }
+
+/// llvm-lib writes an ARM64EC archive's EC symbol index between the linker
+/// members and the long-name table; the stored name still reads past it.
+#[test]
+fn stored_name_skips_the_ec_symbol_index() {
+    let name = "a_bitcode_member_name_longer_than_sixteen.obj";
+    let mut bytes = b"!<arch>\n".to_vec();
+    archive_member(&mut bytes, "/", &[0; 4]);
+    archive_member(&mut bytes, "/", &[0; 8]);
+    archive_member(&mut bytes, "/<ECSYMBOLS>/", &[0, 0, 0, 0, 1]);
+    archive_member(&mut bytes, "//", format!("{name}\0").as_bytes());
+    let position = bytes.len() as u64;
+    archive_member(&mut bytes, "/0", b"payload");
+    assert_eq!(stored_member_name(&bytes, position).unwrap(), name.as_bytes());
+}

@@ -27,12 +27,22 @@ private def byte (pc : Nat) (field state discr cast : String) : List Definition 
   [(pc,state,.use (.copy field .other)),(pc,discr,.other ("@discriminant(" ++ state ++ ")")),
    (pc,cast,.cast .u8 (.move discr .u8))]
 
-def conditional (t : Table) := writes t (
-  byte 1 "_2" "_8" "_9" "_7" ++ byte 2 "_2" "_14" "_15" "_13" ++ [
-    (0,"_4",.other "&(*_1)"), (0,"_5",relaxed),
-    (0,"_3",atomic "load" [.move "_4" .other,.move "_5" .other]),
-    (1,"_10",.use (.copy "_3" .u8)),(1,"_6",.binary .gt (.move "_7" .u8) (.move "_10" .u8)),
-    (2,"_12",.other "&(*_1)"),(2,"_16",relaxed),(2,"_11",write "store" "_12" "_13" "_16")])
+private def definition (op : String) (args : List Arg) :=
+  Rhs.call ("bald_resolve_lazy_table::{bald_resolve_lazy_table::Definition}::" ++ op) args
+
+def promotion (t : Table) := writes t (byte 0 "_1" "_4" "_5" "_3" ++ [
+  (0,"_7",.use (.copy "_3" .u8)),(0,"_8",.use (.copy "_2" .u8)),
+  (0,"_6",.binary .gt (.move "_7" .u8) (.move "_8" .u8)),(0,"_9",.use (.copy "_3" .u8)),
+  (0,"_0",.call "core::bool::{bool}::then_some" [.move "_6" .bool,.move "_9" .u8])])
+
+def conditional (t : Table) := writes t [
+  (0,"_4",.other "&(*_1)"),(0,"_5",relaxed),
+  (0,"_3",atomic "load" [.move "_4" .other,.move "_5" .other]),
+  (1,"_7",.use (.copy "_2" .other)),(1,"_8",.use (.copy "_3" .u8)),
+  (1,"_6",definition "promotion" [.move "_7" .other,.move "_8" .u8]),
+  (3,"_9",.use (.copy "(_6 as variant core::option::Option::Some)._0" .u8)),
+  (3,"_11",.other "&(*_1)"),(3,"_12",.use (.copy "_9" .u8)),
+  (3,"_13",relaxed),(3,"_10",write "store" "_11" "_12" "_13")]
 
 def shared (t : Table) := writes t (
   byte 1 "_3" "_10" "_11" "_9" ++ byte 7 "_3" "_27" "_28" "_26" ++ [
@@ -50,7 +60,10 @@ def selected (t : Table) := writes t [
   (25,"_43",.use (.copy "_29" .other)),(27,"_47",.use (.copy "_29" .other))]
 
 theorem typed :
-    conditional data_fn_raiseState && shared data_fn_shared &&
+    writes data_fn_load [(0,"_3",.other "&(*_1)"),(0,"_4",relaxed),
+      (0,"_2",atomic "load" [.move "_3" .other,.move "_4" .other]),
+      (1,"_0",definition "decode" [.move "_2" .u8])] &&
+    promotion data_fn_promotion && conditional data_fn_raiseState && shared data_fn_shared &&
     seed Control_bald_resolve_extract_seed_inputs.data_fn_seed &&
     selected Control_bald_resolve_extract_symbols.data_fn_raise &&
     writes data_fn_worker [(1,"_0",.call "bald_resolve_extract_symbols::raise_shared_definitions"
@@ -94,21 +107,23 @@ def worker : IO Unit := do
     {entry := 20,stop := [29]} [20,24]
 
 def publication : IO Unit := do
-  require fn_load [(0,"::Relaxed"),(0,"::load")]
-  let kinds : List (Site Nat) := [(2,"::None",0),(3,"::Weak",1),(4,"::Common",2),(5,"::Real",3)]
+  check "decode loaded state" fn_load [[0,1]] [(0,"::load",0),(1,"::decode",1)]
+  let kinds : List (Site Nat) := [(1,"::None",0),(2,"::Weak",1),(3,"::Common",2),(4,"::Real",3)]
   for n in [:4] do
-    check "load definition" fn_load [[n]] kinds [] {choices := [[(1,if n == 3 then "*" else s!"{n}u8")]]}
-  rejectExchange fn_load 1 "0u8" "2u8" [[0]] kinds {entry := 1,choices := [[(1,"0u8")]]}
+    check "load definition" fn_decode [[n]] kinds [] {choices := [[(0,if n == 3 then "*" else s!"{n}u8")]]}
+  rejectExchange fn_decode 0 "0u8" "2u8" [[0]] kinds {entry := 0,choices := [[(0,"0u8")]]}
   sequences "store greater definition" fn_raiseState 1
-    (fun b => [(1,bit (b 0))]) (fun b => if b 0 then ["load","store"] else ["load"])
-    [(0,"::load","load"),(2,"::store","store")] {} [1]
+    (fun b => [(2,arm (b 0) "Some" "*")])
+    (fun b => if b 0 then ["load","promote","store"] else ["load","promote"])
+    [(0,"::load","load"),(1,"::promotion","promote"),(3,"::store","store")] {} [2]
   for (p,call) in [(fn_localRaise,"::raise_definition_state"),(fn_shared,"::fetch_max")] do
     sequences "optional plain alias" p 1
       (fun b => [(4,arm (b 0) "Some" "*")]) (fun b => if b 0 then ["name","alias"] else ["name"])
       [(1,call,"name"),(7,call,"alias")] {} [4]
+  rejectChanges data_fn_promotion promotion [
+    (0,"_6",.binary .lt (.move "_7" .u8) (.move "_8" .u8)),(0,"_9",.use (.copy "_2" .u8))]
   rejectChanges data_fn_raiseState conditional [
-    (1,"_6",.binary .lt (.move "_7" .u8) (.move "_10" .u8)),
-    (2,"_11",write "store" "_12" "_3" "_16")]
+    (1,"_8",.use (.copy "_7" .u8)),(3,"_10",write "store" "_11" "_3" "_13")]
   rejectChanges data_fn_shared shared [
     (1,"_4",write "store" "_5" "_9" "_12"), (7,"_20",write "store" "_21" "_26" "_29")]
   rejectChanges Control_bald_resolve_extract_seed_inputs.data_fn_seed seed [

@@ -24,6 +24,12 @@ fn setting(arg: &str, coff: bool, lld_link: bool) -> Option<Setting<'_>> {
     })
 }
 
+/// A COFF information request validates only the last visible limit.
+/// Apply the same numeric rules as the parser without changing live diagnostics.
+pub fn pending_for_reply(last: Option<&str>) -> Option<CoffLimit<&str>> {
+    setting(last?, true, false)?.pending
+}
+
 pub fn handle(arg: &str, coff: bool, state: &mut ParseState<'_>, diagnostics: &Diagnostics) -> bool {
     let Some(update) = setting(arg, coff, state.pe.lld_link) else { return false };
     state.coff_limit_error = update.pending.map(CoffLimit::into_owned);

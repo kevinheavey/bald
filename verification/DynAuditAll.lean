@@ -6,7 +6,8 @@ so adding a new proof without naming it there cannot evade the axiom check. -/
 open Lean
 
 private def included (n : Name) : Bool :=
-  n.toString.startsWith "Dyn" || n.toString.startsWith "RelrDynamic"
+  n.toString.startsWith "Dyn" || n.toString.startsWith "RelrDynamic" ||
+    n.toString.startsWith "LinkReferenceDynamic"
 
 run_cmd do
   let env ← Lean.getEnv

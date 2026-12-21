@@ -356,3 +356,54 @@ fn a_partial_link_of_wasm64_objects_needs_mwasm64() {
         t.run_ok(linker, &["-r", "-mwasm64", p(&object), "-o", p(&out)]);
     }
 }
+
+#[test]
+fn partial_export_names_yield_to_the_global_body() {
+    let Some(t) = W::new() else { return };
+    // Both bodies ask for `ex_f`, as when LLVM copies a function's
+    // `export_name` onto the local `.L<f>_bitcast*` wrapper it makes for a
+    // call with another signature. A final link exports the global body.
+    let obj = t.cc(
+        "shared_export_name",
+        "__attribute__((export_name(\"ex_f\"),used)) static int g(int x){return x+100;} \
+         __attribute__((export_name(\"ex_f\"))) int f(int x){return x+1;}",
+    );
+    let direct = t.link(&[&obj], &[], BALD);
+    assert_eq!(execute(&direct, "e.ex_f(1)"), json!(2));
+    // wasm-ld 23 drops `export_name` exports from partial output, so only
+    // Bald's partial link is checked.
+    let partial = t.partial(&[&obj], &[], BALD);
+    let out = t.link(&[&partial], &[], BALD);
+    assert_eq!(execute(&out, "e.ex_f(1)"), json!(2));
+}
+
+#[test]
+fn partial_links_without_data_match_lld() {
+    // wasm-ld writes no segment-info subsection when there are no data
+    // segments; an empty one makes the output differ. Each linker gets its
+    // own directory, since the name section holds the output's file name.
+    let source = "int f(int x){return x+1;} int g(int x){return f(x)*2;}";
+    let (Some(b), Some(l)) = (W::new(), W::new()) else { return };
+    let bald = b.partial(&[b.cc("no_data", source)], &[], BALD);
+    let lld = l.partial(&[l.cc("no_data", source)], &[], LLD);
+    assert_eq!(std::fs::read(bald).unwrap(), std::fs::read(lld).unwrap());
+}
+
+/// A partial link that meets calls of an undefined function with two
+/// signatures fails as wasm-ld does, naming the call it met first, then the
+/// other.
+#[test]
+fn partial_signature_mismatches_name_both_calls() {
+    let Some(t) = W::new() else { return };
+    let caller = t.cc("mismatch_caller", "long long f(long long); long long g(void){return f(1);}");
+    let other = t.cc("mismatch_other", "long long f(int); long long h(void){return f(2);}");
+    let messages = [BALD, LLD].map(|linker| {
+        let out = t.path(&format!("mismatch_{linker:?}.o"));
+        let result = t.run(linker, &["-r", p(&caller), p(&other), "-o", p(&out)]);
+        assert!(result.failed(), "{linker:?}");
+        let start = result.stderr.find("function signature mismatch").expect(&result.stderr);
+        result.stderr[start..].trim_end().to_owned()
+    });
+    assert_eq!(messages[0], messages[1]);
+    assert!(messages[0].contains("(i64) -> i64 in") && messages[0].contains("(i32) -> i64 in"), "{}", messages[0]);
+}

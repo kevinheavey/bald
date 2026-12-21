@@ -574,6 +574,22 @@ fn distinct_core_mask(
     Some(selected)
 }
 
+/// Number of logical performance CPUs if the caller can use the whole set.
+/// A machine-wide link count cannot tell which links share a smaller mask.
+#[cfg(target_os = "linux")]
+pub fn unrestricted_performance_cpus() -> Option<NonZeroUsize> {
+    performance_capacity(&CpuMask::current()?, &performance_cpu_mask()?, cpu_budget())
+}
+
+#[cfg(target_os = "linux")]
+fn performance_capacity(current: &CpuMask, preferred: &CpuMask, quota: NonZeroUsize) -> Option<NonZeroUsize> {
+    let cores = preferred.count();
+    if cores > quota.get() || !preferred.is_subset_of(current) {
+        return None;
+    }
+    NonZeroUsize::new(cores)
+}
+
 #[cfg(target_os = "linux")]
 fn performance_cpu_mask() -> Option<CpuMask> {
     if !linux_hybrid_host() {
@@ -890,6 +906,19 @@ mod tests {
             assert_eq!(shape, Some(expected));
         }
     }
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn performance_capacity_requires_all_the_performance_cpus() {
+        let preferred = mask(&[0, 1, 2, 3]);
+        let capacity = |allowed, quota| performance_capacity(&mask(allowed), &preferred, count(quota));
+        assert_eq!(capacity(&[0, 1, 2, 3, 4, 5], 8), Some(count(4)));
+        assert_eq!(capacity(&[0, 1, 2, 3], 4), Some(count(4)));
+        assert_eq!(capacity(&[0, 1, 2, 3], 2), None);
+        assert_eq!(capacity(&[1, 2, 4, 5], 8), None);
+        assert_eq!(capacity(&[1, 2], 8), None);
+        assert_eq!(capacity(&[4, 5], 8), None);
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn fixed_pool_must_fit_the_allowed_performance_cpus() {

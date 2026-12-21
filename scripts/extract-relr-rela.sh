@@ -70,14 +70,44 @@ sed -n '/^impl Rela {/,/^}/ { /^    fn from_le(/,/^    }/p; /^    pub fn read(/,
     sed -E 's/bald_elf_abi::Rela/RawRela/g;s/bald_binary_read::pod/pod/'
 echo '}'
 sed -n -E '/^pub const (DT_RELA|DT_RELASZ|DT_RELACOUNT):/p' "$types"
+# The bulk reader casts just the complete prefix to packed rows. The ABI
+# checked above has alignment one. Both iterators copy the rows in index
+# order and use the same conversion as the unaligned single-row reader.
+# Check these cuts before projecting each copy to a checked read at i * 24.
+diff -u <(cat <<'RS'
+pub fn rela_records(bytes: &[u8]) -> Option<&[Rela]> {
+    bytemuck::try_cast_slice(bytes).ok()
+}
+RS
+) <(sed -n '/^pub fn rela_records(/,/^}/p' "$root/crates/bald-reloc-records/src/lib.rs") >&2
+diff -u <(cat <<'RS'
+    pub fn records(par: Option<&Par>, table: &[u8]) -> Option<Vec<Self>> {
+        use rayon::iter::ParallelIterator as _;
+        let rows = bald_reloc_records::rela_records(table.as_chunks::<RELA_SIZE>().0.as_flattened())?;
+        let Some(par) = par.filter(|_| rows.len() >= 1 << 16) else {
+            return Some(rows.iter().copied().map(Rela::from_le).collect());
+        };
+        Some(par.iter(rows).copied().map(Rela::from_le).collect())
+    }
+RS
+) <(sed -n '/^    pub fn records(par:/,/^    }$/ { /^[[:space:]]*\/\//d; p; }' "$elf") >&2
+grep -Fxq '        bald_binary_read::pod(data, at).map(Self::from_le)' "$elf"
+grep -Fxq '        Some((address, Rela::records(par, bytes)?))' "$img"
 echo "impl Image<'_> {"
-sed -n '/^    pub fn rela_dyn(/,/^    }/p' "$img" | sed 's/bald_elf_replace_elf:://g'
+sed -n '/^    pub fn rela_dyn_in(/,/^    }$/p' "$img" | sed '
+    s/rela_dyn_in(&self, par: Option<&Par>)/rela_dyn(\&self)/
+    s/bald_elf_replace_elf:://g
+    /^        Some((address, Rela::records(par, bytes)?))$/c\
+        let records = (0..bytes.len() / RELA_SIZE)\
+            .map(|i| Rela::read(bytes, i * RELA_SIZE))\
+            .collect::<Option<Vec<_>>>()?;\
+        Some((address, records))'
 echo '}'
 # Observe the fallback just before the rebuild. A missing table with no
 # residual entries returns success and preserves the existing RELR work.
 echo "fn current(image: &Image<'_>, new: &[Rela]) -> Result<Option<Vec<Rela>>, &'static str> {"
-sed -n '/^    let Some((_, current)) = image.rela_dyn() else {/,/^    };/p' "$tables" |
-    sed 's/Ok((None, relr))/Ok(None)/;s/\.into()//'
+sed -n '/^    let Some((_, current)) = image\.rela_dyn_in(Some(par)) else {/,/^    };/p' "$tables" |
+    sed 's/rela_dyn_in(Some(par))/rela_dyn()/;s/Ok((None, relr))/Ok(None)/;s/\.into()//'
 echo '    Ok(Some(current)) }'
 
 # Lift the local tag setter, preserving its lookup, address arithmetic
@@ -101,14 +131,14 @@ echo '    Ok(()) }'
 # Keep the entire publication, including the capacity refusal before the
 # first write. The moved state field is a local returned by value.
 echo "fn publish_whole(image: &Image<'_>, writes: &mut Writes, mut area: Area, ordered: &Ordered<'_>) -> Result<Area, &'static str> {"
-sed -n '/^    let Some((_, current)) = image.rela_dyn() else {/,/^    Ok((Some(LoadedTable/ {
+sed -n '/^    let Some((_, current)) = image\.rela_dyn_in(Some(par)) else {/,/^    Ok((Some(LoadedTable/ {
     /^    let dynamic = image.dynamic.as_ref()/p
-    /^    let bytes: Vec<u8> = ordered.records./,/^    Ok((Some(LoadedTable/ {
+    /^    let bytes = encode(par, ordered\.records);$/,/^    Ok((Some(LoadedTable/ {
         /^    Ok((Some(LoadedTable/d
         p
     }
 }' "$tables" | sed 's/set(writes, /set_tag(image, writes, /;s/state.rela_dyn/area/g;
-    s/ordered\.records\.iter().*\.collect();/serialize_rows(ordered.records);/'
+    s/encode(par, ordered\.records)/serialize_rows(ordered.records)/'
 echo '    Ok(area) }'
 echo 'fn put_sparse(writes: &mut Writes, area: Area, at: usize, record: &Rela) {'
 sed -n 's/^        |at: usize, record: &Rela| \(writes.put(.*)\),$/    \1;/p' "$sparse"
@@ -142,9 +172,25 @@ sed -n '/^    let record = /p; /^    let kept = /p' "$sparse"
 grep -Fxq '    others.splice(0..0, kept);' "$sparse"
 echo '    kept.collect() }'
 
-# The two writers use the same iterator on a slice and on a Vec.
-# Keep a single definition and check that both expressions agree.
-whole=$(sed -n 's/^    let bytes: Vec<u8> = ordered\.records\.\(.*\);$/\1/p' "$tables")
+# Check the indexed parallel writer before using its sequential branch.
+# Chunk i receives exactly the encoding of record i. The sparse tail must
+# still use the same iterator as this branch of the whole-table writer.
+grep -Fxq '    let bytes = encode(par, ordered.records);' "$tables"
+diff -u <(cat <<'RS'
+fn encode(par: &bald_par::Par, records: &[Rela]) -> Vec<u8> {
+    use bald_elf_replace_elf::RELA_SIZE;
+    if records.len() < 1 << 16 {
+        return records.iter().flat_map(|r| r.encode()).collect();
+    }
+    let mut bytes = vec![0; records.len() * RELA_SIZE];
+    par.chunks_mut(&mut bytes, RELA_SIZE)
+        .zip(par.iter(records))
+        .for_each(|(at, row)| at.copy_from_slice(&row.encode()));
+    bytes
+}
+RS
+) <(sed -n '/^fn encode(par:/,/^}$/p' "$tables") >&2
+whole=$(sed -n 's/^        return records\.\(.*\);$/\1/p' "$tables")
 tail=$(sed -n 's/^    let bytes: Vec<u8> = others\.\(.*\);$/\1/p' "$sparse" | sed 's/\brecord\b/r/g')
 [[ -n "$whole" && "$whole" = "$tail" ]] || { echo 'RELA serialization changed' >&2; exit 1; }
 echo "fn serialize_rows(records: &[Rela]) -> Vec<u8> { records.$whole }"

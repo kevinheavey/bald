@@ -26,7 +26,9 @@ private theorem header_names (ok : prepare r = .ok j) (h : SectionHeader)
   rcases m with (rfl | row) | rfl | rfl | rfl
   · exact ⟨.inr rfl,by simp [OutputTables.nullHeader]⟩
   · obtain ⟨s,mem,rfl⟩ := List.mem_map.mp row
-    exact ⟨.inl (List.mem_append_left _ (List.mem_map_of_mem mem)),(slot_names ok mem).1⟩
+    obtain ⟨out,inside,rfl⟩ := List.mem_map.mp mem
+    exact ⟨.inl (List.mem_append_left _ (List.mem_map_of_mem (List.mem_map_of_mem inside))),
+      output_name ok inside⟩
   all_goals
     refine ⟨.inl (List.mem_append_right _ ?_),?_⟩
     all_goals simp only [OutputTables.symtab,OutputTables.strtab,OutputTables.shstrtab] <;> decide
@@ -40,7 +42,7 @@ theorem read_header (ok : prepare r = .ok j) (image : Executable j b)
   obtain ⟨mem,valid⟩ := header_names ok h (List.mem_of_getElem? slot)
   have text := OutputTables.section_name cells space slot mem valid
   obtain ⟨_,addr,alignment,_⟩ := OutputTables.row cells slot
-  have index : number b 62 2 = t.slots.length + 3 :=
+  have index : number b 62 2 = t.allocated.length + 3 :=
     headRead (c := ⟨62,2,(directory j).shnum-1⟩) image (by simp [elfHeader])
   have start : number b 40 8 = t.shoff :=
     headRead (c := ⟨40,8,(directory j).shoff⟩) image (by simp [elfHeader])
@@ -58,7 +60,7 @@ def DirectoryCorrect (j : Job) (b : ByteArray) :=
   (∀ s, s ∈ t.symbols.tail ↔ s ∈ labels j) ∧
   (∀ i s, t.symbols[i]? = some s →
     t.decoded.symbols[i]? = some s.decoded ∧
-    number b (t.st.start + i*24 + 4) 1 = s.info ∧ number b (t.st.start + i*24 + 5) 1 = 0 ∧
+    number b (t.st.start + i*24 + 4) 1 = s.info ∧ number b (t.st.start + i*24 + 5) 1 = s.other ∧
     (i < t.st.info ↔ s.decoded.binding = 0)) ∧
   ∀ i h, t.headers[i]? = some h →
     readHeader b t.decoded i = .ok (h.name,h.sectionAt i,h.addr,h.alignment)
@@ -68,7 +70,7 @@ theorem directory_correct (ok : prepare r = .ok j) (image : Executable j b) :
   let t := outputTables j
   refine ⟨readback ok image,?_,t.strtab_slot,fun _ => output_labels j,?_,fun _ _ m => read_header ok image m⟩
   · apply OutputTables.section_slot
-    change t.headers[t.slots.length+1]? = some t.symtab
+    change t.headers[t.allocated.length+1]? = some t.symtab
     simp [OutputTables.headers]
   intro i s pos
   obtain ⟨_,info,other⟩ := output_symbol ok image pos

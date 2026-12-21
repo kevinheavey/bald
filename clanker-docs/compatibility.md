@@ -761,6 +761,22 @@ wrapper beside the plugin. It ignores collect2's `lto-wrapper`,
 ld.lld's own LTO options (`--lto-O`, `-plugin-opt=mcpu=`, `-mllvm`, ...)
 configure LLVM only: GCC IR is compiled without them.
 
+GCC can compile an OpenMP or OpenACC region for a device while emitting
+native host code, even without `-flto`. Its plugin records each selected
+object with a `.gnu.offload_lto_.opts` section. It can decline ownership
+of the host symbols and still need `all_symbols_read` to run `mkoffload`
+and supply the registration objects. Bald uses the native definitions
+to select archive members and keeps them alongside the generated code.
+The host compiler cache check cannot account for all the accelerator
+tools, so these links rerun the plugin.
+
+GCC 13 on Ubuntu 24.04 puts absolute pointers in the read-only
+`crtoffloadtable.o`. For PIE this triggers Bald's usual text relocation
+diagnostic. The non-PIE and explicit `-z notext` PIE checks produced
+the same embedded AMDGCN and NVPTX images as GNU ld for direct objects,
+archives and combined host and device LTO. These checks exercised host
+fallback on a CPU.
+
 LLVM reads bitcode only from its own release or older, so bald checks the
 found plugin's LLVM against the newest bitcode in the link and, if it is
 older, takes LLVMgold.so from the nearest installed LLVM at least as new
@@ -987,8 +1003,9 @@ prefix and takes three bytes when replaced by a NOP.
   `<major>.<minor>` of a macOS target (`0.0` on other platforms).
 - Under `-flat_namespace` a stub's slot is bound at load time rather than
   lazily.
-- arm64 branches in images of 128 MiB or more go through thunks (with no
-  symbols, unlike ld64).
+- Out-of-range arm64 branches go through thunks without symbols. Incremental
+  links keep each caller's thunks in its own slot so edits can rebuild them.
+  If a changed caller lacks room for a required thunk, Bald links in full.
 - LTO: see [LLVM LTO (Mach-O and PE)](#llvm-lto-mach-o-and-pe).
 
 ## PE/COFF

@@ -154,10 +154,59 @@ private def frame (b : ByteArray) (t : Table) (off : Nat) : ResultOf Row := do
   let addr ← relative b (p+8) (t.address+off+8)
   return ⟨⟨addr, number b (p+12) 4⟩,t.address+off⟩
 
+private def historyFrames (b : ByteArray) (t : Table) : ResultOf (List Row) := do
+  need (t.size % 24 == 4 && number b (t.offset+t.size-4) 4 == 0) "invalid unwind extent"
+  let mut frames := []
+  for i in [:t.size/24] do
+    let off := i*24
+    if isCie b (t.offset+off) then continue
+    let r ← frame b t off
+    if r.span.size > 0 then frames := r :: frames
+  return frames.reverse
+
+/-- The fresh runtime writer can emit a group of ordinary zR frames
+followed by a group of zPLR exception frames. Check each backlink
+against its own CIE while walking the physical stream. -/
+private def compactFrames (b : ByteArray) (t : Table) (dynamic : Bool) : ResultOf (List Row) := do
+  let mut off := 0
+  let mut origin := 0
+  let mut aug := 0
+  let mut empty := true
+  let mut frames := []
+  for _ in [:t.size/20+1] do
+    let p := t.offset+off
+    if off+4 == t.size then
+      need (!empty && number b p 4 == 0) "empty frame group or missing unwind terminator"
+      return frames.reverse
+    let size := number b p 4 + 4
+    need (20 ≤ size && size%4 == 0 && off+size+4 ≤ t.size) "invalid compact frame size"
+    let link := number b (p+4) 4
+    if link == 0 then
+      if off == 0 && size == 24 && isCie b p then
+        aug := 0
+      else
+        need (dynamic && aug == 0 && (off == 0 || !empty) && size == 32 &&
+          Relr.Store.read (bytes b) p 32 ==
+            Cfi.exceptionCie (Relr.Store.read (bytes b) (p+19) 4)) "invalid exception CIE"
+        aug := 4
+      origin := off
+      off := off+size
+      empty := true
+      continue
+    need (off > 0 && 20+aug ≤ size && link == off+4-origin && number b (p+16) 1 == aug)
+      "invalid compact FDE"
+    empty := false
+    let pc ← relative b (p+8) (t.address+off+8)
+    let len := number b (p+12) 4
+    need (0 < len && len < 2^31) "invalid compact range"
+    frames := Row.mk ⟨pc,len⟩ (t.address+off) :: frames
+    off := off+size
+  throw "invalid unwind extent"
+
 /-- Scan all physical records, including FDEs absent from the index.
 Decode each index row separately, following its data-relative pointer. -/
-def output (b : ByteArray) : ResultOf Tables := do
-  let f ← readInfoAs 8 2 b
+def output (b : ByteArray) (compact := false) (dynamic := false) : ResultOf Tables := do
+  let f ← if dynamic then readInfoFor 8 3 62 b 11 else readInfoAs 8 2 b
   let start := number b 32 8
   let n := number b 56 2
   need (start ≥ 64 && number b 54 2 == 56 && start+n*56 ≤ b.size) "unwind PHDR extent"
@@ -169,14 +218,8 @@ def output (b : ByteArray) : ResultOf Tables := do
   let g := header b 8 (start+idx*56)
   need (g.offset == h.offset && g.vaddr == h.address && g.filesz == h.size &&
     g.memsz == h.size && number b (start+idx*56+4) 4 == 4) "invalid PT_GNU_EH_FRAME"
-  need ((h.offset+h.size ≤ t.offset || t.offset+t.size ≤ h.offset) &&
-    t.size % 24 == 4 && number b (t.offset+t.size-4) 4 == 0) "invalid unwind extent"
-  let mut frames := []
-  for i in [:t.size/24] do
-    let off := i*24
-    if isCie b (t.offset+off) then continue
-    let r ← frame b t off
-    if r.span.size > 0 then frames := r :: frames
+  need (h.offset+h.size ≤ t.offset || t.offset+t.size ≤ h.offset) "overlapping unwind sections"
+  let frames ← if compact then compactFrames b t dynamic else historyFrames b t
   let count := number b (h.offset+8) 4
   need (h.size == 12 + count*8 && number b h.offset 4 == 0x3b031b01 &&
     (← relative b (h.offset+4) (h.address+4)) == t.address) "invalid unwind header"
@@ -185,12 +228,16 @@ def output (b : ByteArray) : ResultOf Tables := do
     let p := h.offset + 12 + i*8
     let pc ← relative b p h.address
     let ptr ← relative b (p+4) h.address
-    need (t.address ≤ ptr && ptr+24 ≤ t.address+t.size-4 && (ptr-t.address) % 24 == 0)
-      "invalid FDE pointer"
-    let r ← frame b t (ptr-t.address)
+    let r ← if compact then do
+        let some row := frames.find? (·.fde == ptr) | throw "invalid FDE pointer"
+        pure row
+      else do
+        need (t.address ≤ ptr && ptr+24 ≤ t.address+t.size-4 && (ptr-t.address) % 24 == 0)
+          "invalid FDE pointer"
+        frame b t (ptr-t.address)
     need (r.span.start == pc && r.span.size > 0) "invalid unwind search key"
     index := r :: index
-  return ⟨frames.reverse,index.reverse⟩
+  return ⟨frames,index.reverse⟩
 
 def Before (x y : Row) := x.span.start + x.span.size ≤ y.span.start
 
@@ -203,21 +250,23 @@ instance (wanted : List Span) (t : Tables) : Decidable (Consistent wanted t) := 
   unfold Consistent
   infer_instance
 
-def audit (objects : List ByteArray) (j : Job) (l : Layout) (b : ByteArray) : ResultOf Unit := do
+def audit (objects : List ByteArray) (j : Job) (l : Layout) (b : ByteArray)
+    (compact := false) : ResultOf Unit := do
   let wanted ← expected objects j l
-  let tables ← output b
+  let tables ← output b compact
   need (decide (Consistent wanted tables)) "unwind coverage mismatch"
 
-def Certified (objects : List ByteArray) (j : Job) (l : Layout) (b : ByteArray) : Prop :=
-  ∃ wanted t, expected objects j l = .ok wanted ∧ output b = .ok t ∧ Consistent wanted t
+def Certified (objects : List ByteArray) (j : Job) (l : Layout) (b : ByteArray)
+    (compact := false) : Prop :=
+  ∃ wanted t, expected objects j l = .ok wanted ∧ output b compact = .ok t ∧ Consistent wanted t
 
-theorem audit_sound {objects j l b u} (h : audit objects j l b = .ok u) :
-    Certified objects j l b := by
+theorem audit_sound {objects j l b compact u} (h : audit objects j l b compact = .ok u) :
+    Certified objects j l b compact := by
   unfold audit at h
   cases src : expected objects j l with
   | error e => simp [src, Bind.bind, Except.bind] at h
   | ok wanted =>
-    cases read : output b with
+    cases read : output b compact with
     | error e => simp [src, read, Bind.bind, Except.bind] at h
     | ok t =>
       refine ⟨wanted,t,src,read,?_⟩
@@ -279,8 +328,8 @@ theorem Consistent.coverage {wanted t} (ok : Consistent wanted t) (pc : Nat) (s 
   · rintro ⟨⟨r,mem,rfl⟩,hc⟩
     exact ⟨r,(search_exact ok.2.2 pc r).mpr ⟨mem,hc⟩,rfl⟩
 
-theorem Certified.lookup {objects j l b} (cert : Certified objects j l b) :
-    ∃ t, output b = .ok t ∧ ∀ pc s,
+theorem Certified.lookup {objects j l b compact} (cert : Certified objects j l b compact) :
+    ∃ t, output b compact = .ok t ∧ ∀ pc s,
       (∃ r, search t.index pc = some r ∧ r.span = s) ↔ Live objects j l s ∧ Contains s pc := by
   obtain ⟨wanted,t,src,parsed,ok⟩ := cert
   exact ⟨t,parsed,fun pc s => (ok.coverage pc s).trans (and_congr_left' (expected_exact src s))⟩
