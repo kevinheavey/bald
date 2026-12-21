@@ -27,20 +27,21 @@ private def named (b : ByteArray) (f : FileInfo) (p : Part) : Option Nat := do
     | none
   return a
 
-private def seeds (p : InputPlan) (b : ByteArray) (stripped : Bool) : ResultOf Addresses := do
-  let mut known := Stripped.seed p.job b
+private def seeds (p : InputPlan) (v : View) (stripped : Bool) : ResultOf Addresses := do
+  let b := v.file
+  let start := p.job.start
+  let mut known := []
+  if let some a := v.baseFor p start.sectionId start.value (number b 24 8) then
+    known := [(start.sectionId,a)]
   if stripped then return known
   let f ← readInfoFor 8 2 p.arch.machine b
   for part in p.job.parts do
     for s in part.labels do
       if temporary s || !labelMatches p.job part s then continue
-      -- A label beyond an optional edit may move. Its final address
-      -- and size are checked after reconstructing the edits.
-      if p.arch.machine == 243 && p.rows.any (fun r =>
-          r.owner == part.block.id && r.offset < s.value && (r.relax || r.code == 43)) then continue
       let [t] := f.symbols.toList.filter (fun y => y.name == s.name && y.sect > 0 &&
-        y.sect < f.sections.size && y.value ≥ s.value) | continue
-      known := (part.block.id,t.value - s.value) :: known
+        y.sect < f.sections.size) | continue
+      let some a := v.baseFor p part.block.id s.value t.value | continue
+      known := (part.block.id,a) :: known
       break
     if (known.lookup part.block.id).isNone && part.block.id != Got.owner p.job &&
         (p.job.parts.filter (·.name == part.name)).length == 1 then
@@ -64,7 +65,7 @@ private def withVeneers (arch : Backend) (j : Job) (rs : List Fixup) (l : Layout
     (b : ByteArray) : Job := Id.run do
   if arch.machine != 183 || j.options.script.isNone ||
       decide (ScriptAt j l (Packing.ScriptLayout.tableSize b)) then return j
-  let v := View.mk b (segments b) []
+  let v := View.mk b (segments b) [] []
   let parts := j.parts.map fun p => Id.run do
     if partPermissions p != 5 then return p
     let base := (atId l p.block.id).address
@@ -105,7 +106,8 @@ private def frameOrder (v : View) (p : InputPlan) : InputPlan := Id.run do
 
 def locate (p : InputPlan) (b : ByteArray) (stripped : Bool) : ResultOf (Job × List Fixup × Layout) := do
   need (Stripped.bounded b) "program table outside file"
-  let v := View.mk b (segments b) (← seeds p b stripped)
+  let initial := View.mk b (segments b) [] (choices p)
+  let v := {initial with known := ← seeds p initial stripped}
   let (shape,known) ← recover (frameOrder v p) v (p.job.parts.length+1)
   let j := gotFlags shape.job b known
   -- A data command has no physical input label or incoming relocation.
@@ -141,7 +143,7 @@ def arm (p : InputPlan) (l : Layout) (b : ByteArray) (r : Fixup) : ResultOf (Lis
       number b ((atId l hi.owner).file+hi.offset) 4 == 0xd503201f
     return ← AArch64.Relax.encodeAt j p.rows l [] compact r
   let pc := r.place j l
-  let v := Infer.View.mk b (segments b) []
+  let v := Infer.View.mk b (segments b) [] []
   let some w := v.read pc 4 | throw "unmapped branch"
   -- Growth in an earlier contribution can bring an already extended
   -- branch back into direct range. Follow the path actually in the file.

@@ -1,0 +1,89 @@
+import LinkReferenceRiscV
+import LinkReferenceStripped
+
+/-! Recover the base of a contribution from a label or incoming
+reference whose offset can change during RISC-V relaxation. -/
+namespace LinkReference.Arch.Infer
+open LinkObjects LinkPlan LinkObjects.Hints Relr.Elf Relr.Mapping
+
+structure View where
+  file : ByteArray
+  loads : List Segment
+  known : Addresses
+  candidates : List RiscV.Edit
+
+def View.read (v : View) (pc width : Nat) : Option Nat := do
+  let off ← mapRange v.loads v.file.size pc width
+  return number v.file off width
+
+def View.pc (v : View) (r : Fixup) : Option Nat := do
+  return (← v.known.lookup r.owner) + r.offset
+
+/-- Inspect only eligible instructions. A full-width upper keeps its
+opcode and register. The audit independently re-encodes every word. -/
+def View.width (v : View) (e : RiscV.Edit) (pc : Nat) : Option Nat := do
+  let w ← v.read pc 2
+  let r := e.site
+  let op := if r.code == 26 then 0x6001 else 0xa001
+  if (e.kept == 2 || RiscV.compressible r) && w &&& 0xe003 == op then return 2
+  if e.kept == 0 && [3,0x13,0x1b,0x23].contains (w%128) then return 0
+  if r.width == 8 && w%128 == 0x6f then return 4
+  guard (w%4096 == r.original%4096)
+  return r.width
+
+/-- A candidate contains the maximum possible saving. Mandatory
+alignment may restore some or all of its input reservation. -/
+def choices (p : InputPlan) : List RiscV.Edit := Id.run do
+  if p.arch.machine != 243 then return []
+  let ordered := p.rows.mergeSort fun a b => a.offset ≤ b.offset
+  return ordered.filterMap fun r =>
+    if r.code == 43 then some {site := r, kept := 0}
+    else if p.arch.mayRelax then RiscV.candidate p.job p.rows p.arch.mayUseGP r
+    else none
+
+def View.kept (v : View) (e : RiscV.Edit) (base off : Nat) : Option Nat :=
+  if e.site.code == 43 then some (RiscV.needed off (RiscV.boundary e.site.width))
+  else v.width e (base+off)
+
+def View.removed (v : View) (base : Nat) : List RiscV.Edit → Nat → Option Nat
+  | [], n => some n
+  | e :: es, n => do
+    let kept ← v.kept e base (e.site.offset - n)
+    guard (e.kept ≤ kept && kept ≤ e.site.width)
+    v.removed base es (n + (e.site.width - kept))
+
+def firstIndex (off addr k : Nat) := (addr - off + (k - 1)) / k
+def endIndex (off addr k gain : Nat) := (addr - (off - gain)) / k + 1
+
+/-- Try only aligned bases between the full and maximally shortened
+offset. The number of probes is bounded by the possible savings in
+the input, independently of the candidate ELF's virtual addresses. -/
+def View.baseFor (v : View) (p : InputPlan) (owner off addr : Nat) : Option Nat := do
+  if p.arch.machine != 243 || off == 0 then return addr - off
+  let es := v.candidates.filter (RiscV.before owner off)
+  if es.isEmpty then return addr - off
+  let part ← p.job.parts.find? (·.block.id == owner)
+  let k := max 1 part.alignment
+  for i in [firstIndex off addr k : endIndex off addr k (RiscV.saving es)] do
+    let base := i*k
+    if let some saved := v.removed base es 0 then
+      if base + (off-saved) == addr then return base
+  none
+
+/-- Revisit optional widths as soon as the owner becomes known.
+Recompute mandatory padding again during validation. -/
+def observedEdits (v : View) (p : InputPlan) : List RiscV.Edit := Id.run do
+  if !p.arch.mayRelax then return []
+  let mut seen : List RiscV.Edit := []
+  let mut edits := []
+  for e in v.candidates do
+    let r := e.site
+    let some base := v.known.lookup r.owner | continue
+    let off := RiscV.shift seen r.owner r.offset
+    let some kept := v.kept e base off | continue
+    if kept < r.width then
+      seen := {e with kept} :: seen
+      if r.code != 43 then edits := {e with kept} :: edits
+  return edits
+
+end LinkReference.Arch.Infer

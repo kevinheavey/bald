@@ -1,25 +1,12 @@
 import LinkReferenceArchDecode
 import LinkReferenceAArch64Relax
-import LinkReferenceRiscV
-import LinkReferenceStripped
+import LinkReferenceArchOffsets
 
 /-! Recover candidate addresses and instruction sizes from an external
 static ELF. None of these hints substitutes for re-encoding and validating
 the complete live image at the resulting placement. -/
 namespace LinkReference.Arch.Infer
 open LinkObjects LinkPlan LinkObjects.Hints Relr.Elf Relr.Elf.Objects Relr.Mapping
-
-structure View where
-  file : ByteArray
-  loads : List Segment
-  known : Addresses
-
-def View.read (v : View) (pc width : Nat) : Option Nat := do
-  let off ← mapRange v.loads v.file.size pc width
-  return number v.file off width
-
-def View.pc (v : View) (r : Fixup) : Option Nat := do
-  return (← v.known.lookup r.owner) + r.offset
 
 /-- Recognize an IP0 absolute or PC-relative branch island. Permission
 and target checks are separate from this address hint. -/
@@ -125,41 +112,34 @@ def order (v : View) (p : InputPlan) : InputPlan := Id.run do
   let parts := j.parts.map fun part => if part.block.id == id then Got.part j ordered else part
   return {p with job := {j with parts, source.blocks := parts.map Part.block}}
 
-def follow (v : View) (p : InputPlan) (r : Fixup) : Option (Nat × Nat) := do
-  let (id,off) ← if p.arch.got r.code then do
-      let offset ← (r.slot p.job []).toOption
-      pure (Got.owner p.job, (offset : Int))
-    else do
-      let d ← r.winner p.job
-      pure (d.sectionId, (d.value : Int) + r.addend)
-  guard ((v.known.lookup id).isNone && p.job.parts.any (·.block.id == id))
-  let address ← address v p r
-  return (id,((address - off) % 2^64).toNat)
+/-- Decode the final site, then undo the target's displacement in the
+original input. A section-symbol addend names an input byte. An ordinary
+addend is an offset to subtract from the observed address. -/
+def follow (v : View) (p q : InputPlan) (src r : Fixup) : Option (Nat × Nat) := do
+  let addr ← address v q r
+  if q.arch.got r.code then
+    let id := Got.owner q.job
+    guard ((v.known.lookup id).isNone)
+    let offset ← (r.slot q.job []).toOption
+    return (id,((addr - offset) % 2^64).toNat)
+  let d ← src.winner p.job
+  let id := d.sectionId
+  guard ((v.known.lookup id).isNone && q.job.parts.any (·.block.id == id))
+  let x : Int := ↑d.value + src.addend
+  if p.arch.machine == 243 && d.kind == 3 && 0 ≤ x then
+    return (id,← v.baseFor p id x.toNat (addr % 2^64).toNat)
+  return (id,← v.baseFor p id d.value ((addr-src.addend) % 2^64).toNat)
 
-/-- Read potential shortened forms only at sites eligible under the
-original RELAX, register, RVC and label rules. A wrong guess will fail
-the final address, symbol, opcode or data checks. -/
-def observedEdits (v : View) (p : InputPlan) : List RiscV.Edit := Id.run do
-  if !p.arch.mayRelax then return []
-  let mut seen : List RiscV.Edit := []
-  let mut choices := []
-  for r in p.rows.mergeSort (fun a b => a.offset ≤ b.offset) do
-    let some base := v.known.lookup r.owner | continue
-    let offset := RiscV.shift seen r.owner r.offset
-    if r.code == 43 then
-      seen := {site := r, kept := RiscV.needed offset (RiscV.boundary r.width)} :: seen
-      continue
-    let some e := RiscV.candidate p.job p.rows p.arch.mayUseGP r | continue
-    let some w := v.read (base+offset) 2 | continue
-    let op := if r.code == 26 then 0x6001 else 0xa001
-    let narrow := e.kept == 2 || RiscV.compressible r
-    let size := if narrow && w &&& 0xe003 == op then 2
-      else if e.kept == 0 && [3,0x13,0x1b,0x23].contains (w%128) then 0
-      else if r.width == 8 && w%128 == 0x6f then 4 else r.width
-    if size < r.width then
-      seen := {e with kept := size} :: seen
-      choices := {e with kept := size} :: choices
-  return choices
+/-- Static GOT entries can expose an otherwise unnamed function after
+a shortened prefix in its contribution. -/
+def pointer (v : View) (p q : InputPlan) (s : Site) : Option (Nat × Nat) := do
+  let (id,base) ← Hints.follow q.job v.file v.loads v.known s
+  if p.arch.machine != 243 then return (id,base)
+  let k ← s.key
+  let before ← LinkResolve.lookup p.job.source.input k
+  let after ← LinkResolve.lookup q.job.source.input k
+  let addr := (base + after.value) % 2^64
+  return (id,← v.baseFor p id before.value addr)
 
 /-- Use the form of the second instruction to propose switching away
 from the GOT. The decoder of the first instruction distinguishes ADRP
@@ -187,8 +167,10 @@ def recover (p : InputPlan) (v : View) : Nat → ResultOf (InputPlan × Addresse
   | 0 => return (← shape v p,v.known)
   | fuel+1 => do
     let q ← shape v p
-    let extra := (q.rows.filterMap (follow v q) ++
-      Hints.inferred q.job v.file v.loads v.known).eraseDups
+    let pairs := p.rows.zip q.rows
+    let fields := sites q.job.source (oracle q.job.source.input)
+    let extra := (pairs.filterMap (fun (src,r) => follow v p q src r) ++
+      fields.filterMap (pointer v p q)).eraseDups
     if extra.isEmpty then return (q,v.known)
     recover p {v with known := extra ++ v.known} fuel
 

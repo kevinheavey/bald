@@ -276,6 +276,18 @@ regain JAL before reverting to AUIPC/JALR. This retry must decrease
 the same measure as a range correction. An audit checks the observed
 widths and does not retry with different instructions.
 
+The [offset search](../verification/LinkReferenceArchOffsets.lean)
+recovers a contribution even when its first visible label moves. It
+uses the observed widths and mandatory padding before the entry, a
+symbol or a target reached by a branch or GOT pointer. The
+[search proofs](../verification/LinkReferenceArchOffsetProofs.lean)
+show that every aligned base consistent with those widths is in the
+search range. The maximum number of bytes that can be removed before
+the label, plus one, bounds the number of probes. This does not imply
+uniqueness. The [tests](../verification/link_arch_offsets.py) place
+both the entry and a callee after ALIGN and relaxable calls, and
+check named and stripped images.
+
 [The call image proof](../verification/LinkReferenceRiscVOutput.lean)
 relates every selected CALL or CALL_PLT to the final remapped site.
 It reads the C.J, JAL or AUIPC/JALR fields from the actual file and
