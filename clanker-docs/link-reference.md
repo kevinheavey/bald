@@ -217,11 +217,36 @@ new load, so a large address gap costs no file space.
 
 The planner consumes live contributions in selector order, including
 exact names, trailing stars, sorting, overlapping selectors and orphan
-insertion. Empty matches emit no header. Top-level assignments to
-`.` and output addresses can refer to earlier sections. The
-[selection proof](../verification/LinkReferenceScriptProofs.lean)
+insertion. A selector-only body with no matches emits no header.
+Top-level assignments to `.` and output addresses can refer to earlier sections.
+
+Inside a nonempty output section, assignments to `.` can reserve space
+before, between and after inputs. Each contribution is still rounded to
+its own alignment after a move. Assertions test the location counter
+at their position in the body. For example, an output aligned at a page
+boundary can reserve its first eight bytes and check the position of
+the next group of inputs.
+
+```ld
+.rw : {
+  . = . + 8;
+  *(.data)
+  . = ALIGN(256);
+  ASSERT(. == ADDR(.rw) + 256, "alignment");
+  *(SORT_BY_NAME(.data.*))
+  . = . + 16;
+}
+```
+
+The [spacing pass](../verification/LinkReferenceSpacing.lean) records
+only distances. A gap in initialized output, including alignment, is
+limited to 1 MiB. NOBITS gaps can be larger and require no file bytes.
+The [execution proof](../verification/LinkReferenceScriptProofs.lean)
 projects the entire sequence onto the standalone interpreter's input
-distribution. [script_placement](../verification/LinkReferencePackedProofs.lean)
+distribution. It replays the commands in order and uses
+[scheduled](../verification/LinkReferenceSpacingProofs.lean) to recover
+the same piece addresses and final counter by executing each body
+directly. [script_placement](../verification/LinkReferencePackedProofs.lean)
 reads each requested address, name, alignment and size from the ELF
 directory. Both alternate-layout audits require the requested contribution
 addresses while permitting different file offsets and segment boundaries.
@@ -237,8 +262,9 @@ when both copies matched `KEEP`. The differential test uses one copy,
 and the Lean selection test adds the second.
 
 This subset excludes TLS, frame records, symbol definitions in scripts,
-`SIZEOF_HEADERS`, `DEFINED`, assignments inside output sections, assertions
-and data commands. COMMON allocations appear as synthetic `.bss` inputs.
+`SIZEOF_HEADERS`, `DEFINED`, data commands and bodies that move the
+counter or test assertions without selecting any live input. COMMON
+allocations appear as synthetic `.bss` inputs.
 
 The [layout suite](../verification/link_reference_layout.py) runs scripts
 with Lean, GNU ld and Bald, compares symbol values, and checks retention,
@@ -296,7 +322,8 @@ exception data.
 * [layout_exact](../verification/LinkReferenceLayout.lean) proves that
   the packed slots are a permutation of the live inputs. The placement
   witness stays in input order. [slot_start](../verification/LinkReferencePacking.lean)
-  proves each gap inside a section is smaller than the next alignment.
+  bounds the extra rounding after each explicit location-counter move
+  by the next input's alignment.
   [packed_section](../verification/LinkReferencePackedProofs.lean)
   reads back the ELF header at each contribution's shared section index
   and establishes its flags, type, alignment, extent and file translation.

@@ -43,43 +43,51 @@ theorem slot_start (p : Part) (n : Nat) :
     n ≤ start p n ∧ start p n % max 1 p.alignment = 0 ∧
     start p n < n + max 1 p.alignment := rounded (by omega) _
 
-def place : Nat → List Part → List Piece
-  | _, [] => []
-  | n, p::ps => ⟨p,start p n⟩ :: place (start p n+p.size) ps
+/-- Each script advance precedes the corresponding input's alignment.
+A final advance extends the section past its last contribution.
+Ordinary placement has no advances. -/
+def place : Nat → List Part → List Nat → List Piece
+  | _, [], _ => []
+  | n, p::ps, ds =>
+    let a := start p (n + ds.headD 0)
+    ⟨p,a⟩ :: place (a+p.size) ps ds.tail
 
-def finish : Nat → List Part → Nat
-  | n, [] => n
-  | n, p::ps => finish (start p n+p.size) ps
+def finish : Nat → List Part → List Nat → Nat
+  | n, [], ds => n + ds.headD 0
+  | n, p::ps, ds => finish (start p (n + ds.headD 0)+p.size) ps ds.tail
 
-theorem preserved (n : Nat) (ps : List Part) : (place n ps).map Piece.part = ps := by
-  induction ps generalizing n with
+theorem preserved (n : Nat) (ps : List Part) (ds : List Nat) :
+    (place n ps ds).map Piece.part = ps := by
+  induction ps generalizing n ds with
   | nil => rfl
   | cons p ps ih => simp [place,ih]
 
-theorem advances (n : Nat) (ps : List Part) : n ≤ finish n ps := by
-  induction ps generalizing n with
-  | nil => exact Nat.le_refl _
+theorem advances (n : Nat) (ps : List Part) (ds : List Nat) : n ≤ finish n ps ds := by
+  induction ps generalizing n ds with
+  | nil => exact Nat.le_add_right ..
   | cons p ps ih =>
-    exact Nat.le_trans (slot_start p n).1 (Nat.le_trans (Nat.le_add_right ..) (ih _))
+    exact Nat.le_trans (Nat.le_add_right ..)
+      (Nat.le_trans (slot_start p _).1 (Nat.le_trans (Nat.le_add_right ..) (ih _ _)))
 
-theorem aligned {n : Nat} {ps : List Part} {x : Piece} (m : x ∈ place n ps) :
-    n ≤ x.addr ∧ x.stop ≤ finish n ps ∧ x.addr % max 1 x.part.alignment = 0 := by
-  induction ps generalizing n with
+theorem aligned {n : Nat} {ps : List Part} {ds : List Nat} {x : Piece} (m : x ∈ place n ps ds) :
+    n ≤ x.addr ∧ x.stop ≤ finish n ps ds ∧ x.addr % max 1 x.part.alignment = 0 := by
+  induction ps generalizing n ds with
   | nil => contradiction
   | cons p ps ih =>
     rw [place,List.mem_cons] at m
+    have le := Nat.le_trans (Nat.le_add_right n (ds.headD 0)) (slot_start p _).1
     rcases m with rfl | tail
-    · exact ⟨(slot_start ..).1,advances ..,(slot_start ..).2.1⟩
+    · exact ⟨le,advances ..,(slot_start ..).2.1⟩
     obtain ⟨lo,hi,a⟩ := ih tail
-    exact ⟨Nat.le_trans (slot_start ..).1 (Nat.le_trans (Nat.le_add_right ..) lo),hi,a⟩
+    exact ⟨Nat.le_trans le (Nat.le_trans (Nat.le_add_right ..) lo),hi,a⟩
 
-theorem disjoint (n : Nat) (ps : List Part) :
-    (place n ps).Pairwise (fun x y => x.stop ≤ y.addr) := by
-  induction ps generalizing n with
+theorem disjoint (n : Nat) (ps : List Part) (ds : List Nat) :
+    (place n ps ds).Pairwise (fun x y => x.stop ≤ y.addr) := by
+  induction ps generalizing n ds with
   | nil => exact .nil
   | cons p ps ih =>
     rw [place,List.pairwise_cons]
-    exact ⟨fun _ m => (aligned m).1,ih _⟩
+    exact ⟨fun _ m => (aligned m).1,ih _ _⟩
 
 /-- An output description is nonempty. A script can rename it and
 request an address. No permission union or NOBITS conversion is allowed. -/
@@ -93,6 +101,7 @@ structure Group where
   rename : Option (List Nat) := none
   clean : ∀ n ∈ rename, 0 ∉ n := by simp
   requested : Option Nat := none
+  padding : List Nat := []
 
 def Group.parts (g : Group) := g.first :: g.rest
 def Group.name (g : Group) := g.rename.getD g.first.name

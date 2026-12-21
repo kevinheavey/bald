@@ -1,4 +1,5 @@
 import LinkReferencePackedProofs
+import LinkReferenceSpacingProofs
 import DynScriptClaims
 
 /-! Relate selectors on live parts to the standalone script interpreter.
@@ -9,24 +10,43 @@ open LinkObjects Relr.Dynamic
 
 theorem selected {ps : List Part} {acts : List Script.Action}
     {s : Selection ps} (ok : select ps acts = some s) :
-    s.picked.map input = Script.distribution acts (ps.map input) ∧
+    (inputs s.events).map input = Script.distribution acts (ps.map input) ∧
     s.left.map input = Script.leftover acts (ps.map input) := by
   induction acts generalizing ps with
   | nil => cases ok; exact ⟨rfl,rfl⟩
   | cons a acts ih =>
-    cases a <;> try contradiction
-    rename_i sel
-    rw [select] at ok
-    obtain ⟨tail,pass,ok⟩ := Script.bind_ok.mp ok
-    cases ok
-    obtain ⟨dist,left⟩ := ih pass
-    rw [Script.distribution,Script.leftover,Script.skipInputs,List.filter_map]
-    refine ⟨?_,left⟩
-    rw [List.map_append,dist,Script.takeInputs,Script.sortedInputs,List.filter_map]
-    congr 1
-    split
-    · rfl
-    · exact List.map_mergeSort fun _ _ _ _ => rfl
+    have noMatches : (ps.map input).filter (fun _ => false) = [] := by simp
+    have allLeft : (ps.map input).filter (fun _ => true) = ps.map input := List.filter_eq_self.mpr (by simp)
+    cases a with
+    | bytes => contradiction
+    | assign n t =>
+      rw [select] at ok
+      obtain ⟨_,_,ok⟩ := Script.bind_ok.mp ok
+      obtain ⟨tail,pass,ok⟩ := Script.bind_ok.mp ok
+      cases ok
+      simpa [inputs,List.filterMap_cons,Event.part,Script.distribution,Script.leftover,
+        Script.skipInputs,Script.takeInputs,Script.sortedInputs,Script.accepts,noMatches,allLeft] using ih pass
+    | check t =>
+      rw [select] at ok
+      obtain ⟨tail,pass,ok⟩ := Script.bind_ok.mp ok
+      cases ok
+      simpa [inputs,List.filterMap_cons,Event.part,Script.distribution,Script.leftover,
+        Script.skipInputs,Script.takeInputs,Script.sortedInputs,Script.accepts,noMatches,allLeft] using ih pass
+    | select sel =>
+      rw [select] at ok
+      obtain ⟨tail,pass,ok⟩ := Script.bind_ok.mp ok
+      cases ok
+      obtain ⟨dist,left⟩ := ih pass
+      rw [Script.distribution,Script.leftover,Script.skipInputs,List.filter_map]
+      refine ⟨?_,left⟩
+      simp only [inputs,List.filterMap_append,List.filterMap_map,Function.comp_def,Event.part,
+        List.filterMap_some,List.map_append]
+      unfold inputs at dist
+      rw [dist,Script.takeInputs,Script.sortedInputs,List.filter_map]
+      congr 1
+      split
+      · rfl
+      · exact List.map_mergeSort fun _ _ _ _ => rfl
 
 theorem entire_body (as bs : List Script.Action) (xs : List Merge.Input) :
     Script.distribution (as ++ bs) xs =
@@ -35,48 +55,85 @@ theorem entire_body (as bs : List Script.Action) (xs : List Merge.Input) :
   | nil => simp [Script.distribution,Script.leftover]
   | cons a as ih => simp [Script.distribution,Script.leftover,ih,List.append_assoc]
 
+/-- Replay the commands without any padding list as input. Each emitted
+row uses the address from the preceding environment and the piece
+addresses and final counter from direct body execution. -/
+inductive Execution : Script.Env → List Part → List Script.Command → List Group → Prop where
+  | done {e} : Execution e [] [] []
+  | assign {e f ps t cs gs} {c : Script.Command} (dot : c.name = ".") (cmd : c.assignment = some t)
+      (value : Script.assign e c.name t = some f) (rest : Execution f ps cs gs) :
+      Execution e ps (c::cs) gs
+  | skip {e ps cs gs} {c : Script.Command} {s : Selection ps} (out : c.assignment = none)
+      (selected : select ps c.body = some s) (empty : s.events = [])
+      (rest : Execution e s.left cs gs) : Execution e ps (c::cs) gs
+  | output {e ps cs gs} {c : Script.Command} {s : Selection ps} {g : Group} {a : Nat}
+      (out : c.assignment = none) (selected : select ps c.body = some s)
+      (parts : inputs s.events = g.parts) (name : g.name = c.name.toList.map Char.toNat)
+      (addr : Script.position e c g.align = some a) (request : g.requested = some a)
+      (body : interpret {e with
+          dot := a, body := some c.name
+          sections := (c.name,⟨a,a,0,g.align⟩)::e.sections} s.events =
+        some (place a g.parts g.padding,finish a g.parts g.padding))
+      (rest : let stop := finish a g.parts g.padding
+              Execution {e with
+                dot := stop
+                sections := (c.name,⟨a,a,stop-a,g.align⟩)::e.sections} s.left cs gs) :
+      Execution e ps (c::cs) (g::gs)
+
 theorem planned {ps : List Part} {cmds : List Script.Command}
     {e : Script.Env} {out : Plan ps} (ok : walk e ps cmds = some out) :
     (out.groups.flatMap Group.parts).map input =
       Script.distribution (Script.selectors cmds) (ps.map input) ∧
-    ∀ g ∈ out.groups, g.requested.isSome := by
+    (∀ g ∈ out.groups, g.requested.isSome) ∧ Execution e ps cmds out.groups := by
   induction cmds generalizing ps e with
   | nil =>
     rw [walk] at ok
     split at ok <;> try contradiction
     cases ok
-    simp [Script.selectors,Script.distribution]
+    subst ps
+    exact ⟨rfl,by simp,.done⟩
   | cons c cs ih =>
     rw [walk] at ok
     split at ok
     · rename_i h
-      obtain ⟨_,_,ok⟩ := Script.bind_ok.mp ok
-      obtain ⟨_,_,ok⟩ := Script.bind_ok.mp ok
-      simpa only [Script.selectors,h] using ih ok
+      obtain ⟨_,dot,ok⟩ := Script.bind_ok.mp ok
+      obtain ⟨_,value,ok⟩ := Script.bind_ok.mp ok
+      obtain ⟨dist,fixed,steps⟩ := ih ok
+      rw [Script.selectors,h]
+      exact ⟨dist,fixed,.assign (eq_of_beq (Script.guard_ok dot)) h value steps⟩
     · rename_i h
-      obtain ⟨⟨picked,left,perm⟩,run,ok⟩ := Script.bind_ok.mp ok
+      obtain ⟨sel,run,ok⟩ := Script.bind_ok.mp ok
       obtain ⟨dist,skip⟩ := selected run
       have absent : c.assignment = none := by cases eq : c.assignment with
         | none => rfl
         | some t => exact (h _ eq).elim
       rw [Script.selectors,absent,entire_body,← dist,← skip]
-      cases picked with
-      | nil =>
+      split at ok
+      · rename_i empty
+        obtain ⟨_,skip,ok⟩ := Script.bind_ok.mp ok
         obtain ⟨rest,pass,ok⟩ := Script.bind_ok.mp ok
         cases ok
-        exact ih pass
-      | cons p tail =>
-        dsimp only at ok
+        obtain ⟨seq,fixed,steps⟩ := ih pass
+        exact ⟨by simpa only [empty,List.map_nil,List.nil_append] using seq,
+          fixed,.skip absent run (by simpa using Script.guard_ok skip) steps⟩
+      · rename_i p tail picked
         split at ok <;> try contradiction
         obtain ⟨_,_,ok⟩ := Script.bind_ok.mp ok
         split at ok <;> try contradiction
-        obtain ⟨_,_,ok⟩ := Script.bind_ok.mp ok
+        obtain ⟨addr,position,ok⟩ := Script.bind_ok.mp ok
+        obtain ⟨_,valid,ok⟩ := Script.bind_ok.mp ok
+        obtain ⟨ds,moves,ok⟩ := Script.bind_ok.mp ok
         obtain ⟨_,_,ok⟩ := Script.bind_ok.mp ok
         obtain ⟨rest,pass,ok⟩ := Script.bind_ok.mp ok
         cases ok
-        obtain ⟨seq,fixed⟩ := ih pass
-        simp only [List.flatMap_cons,List.map_append,seq,List.forall_mem_cons]
-        exact ⟨rfl,rfl,fixed⟩
+        obtain ⟨seq,fixed,steps⟩ := ih pass
+        refine ⟨by simp only [List.flatMap_cons,List.map_append,seq,picked]; rfl,
+          List.forall_mem_cons.mpr ⟨rfl,fixed⟩,.output absent run picked rfl position rfl ?_ steps⟩
+        have bound := of_decide_eq_true ((Bool.and_eq_true _ _).mp (Script.guard_ok valid)).2
+        have body := scheduled (Nat.le_refl addr)
+          (Nat.lt_trans bound (by decide : 2^47 < Relr.Dynamic.Place.bound)) moves
+        rw [picked] at body
+        exact body
 
 /-- For a successful scripted link every row has a requested address
 and the projection onto the dynamic script model is exactly its ordered
@@ -87,7 +144,9 @@ theorem scripted {r : Request} {j : Job} {src : String}
       (let xs := j.parts.map input
        ((design j).groups.flatMap Group.parts).map input =
          Script.distribution (Script.selectors (Script.expand false commands xs)) xs) ∧
-      ∀ g ∈ (design j).groups, g.requested.isSome := by
+      (∀ g ∈ (design j).groups, g.requested.isSome) ∧
+      Execution {lld := false} j.parts (Script.expand false commands (j.parts.map input))
+        (design j).groups := by
   obtain ⟨p,pass⟩ := Option.isSome_iff_exists.mp (supported ok).2.1.2.2.1
   have same : design j = p := by simp [design,pass]
   rw [same]

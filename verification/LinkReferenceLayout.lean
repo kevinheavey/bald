@@ -80,7 +80,7 @@ theorem slot_part {j : Job} {s : Slot} (m : s ∈ slots j) : s.part ∈ j.parts 
   (layout_exact j).mem_iff.mp (List.mem_map_of_mem m)
 
 theorem slot_member {j : Job} {s : Slot} (m : s ∈ slots j) : s.part ∈ s.output.placed.group.parts := by
-  rw [← preserved s.output.placed.addr s.output.placed.group.parts]
+  rw [← preserved s.output.placed.addr s.output.placed.group.parts s.output.placed.group.padding]
   exact List.mem_map_of_mem (slot_section m).2
 
 theorem slot_bounds {j : Job} {s : Slot} (m : s ∈ slots j) :

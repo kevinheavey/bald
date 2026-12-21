@@ -1,5 +1,5 @@
 import DynScriptPlan
-import LinkReferencePacking
+import LinkReferenceSpacing
 
 /-! Interpret the placement subset of SECTIONS on live contributions.
 A selector operates on the parts themselves. Section names and even
@@ -16,9 +16,9 @@ namespace ScriptLayout
 abbrev input := Part.scriptInput
 
 structure Selection (ps : List Part) where
-  picked : List Part
+  events : List Event
   left : List Part
-  perm : (picked ++ left).Perm ps
+  perm : (inputs events ++ left).Perm ps
 
 def select (ps : List Part) : List Script.Action → Option (Selection ps)
   | [] => some ⟨[],ps,.refl _⟩
@@ -34,10 +34,18 @@ def select (ps : List Part) : List Script.Action → Option (Selection ps)
       split
       · exact .refl _
       exact List.mergeSort_perm _ _
-    return ⟨sorted ++ rest.picked,rest.left,by
-      rw [List.append_assoc]
+    return ⟨sorted.map Event.emit ++ rest.events,rest.left,by
+      simp only [inputs,List.filterMap_append,List.filterMap_map,Function.comp_def,Event.part,
+        List.filterMap_some,List.append_assoc]
       exact (sort.append rest.perm).trans (List.filter_append_perm ..)⟩
-  | _ => none
+  | .assign n t :: acts => do
+    guard (n == ".")
+    let rest ← select ps acts
+    return ⟨.move t :: rest.events,rest.left,rest.perm⟩
+  | .check t :: acts => do
+    let rest ← select ps acts
+    return ⟨.check t :: rest.events,rest.left,rest.perm⟩
+  | .bytes .. :: _ => none
 
 def walk (e : Script.Env) (ps : List Part) :
     List Script.Command → Option (Plan ps)
@@ -47,24 +55,28 @@ def walk (e : Script.Env) (ps : List Part) :
       guard (c.name == ".")
       return ← walk (← Script.assign e c.name t) ps cs
     let selected ← select ps c.body
-    match selected with
-    | ⟨[],left,consumed⟩ =>
-      let rest ← walk e left cs
-      return ⟨rest.groups,rest.perm.trans consumed⟩
-    | ⟨p::tail,left,consumed⟩ =>
+    match h : inputs selected.events with
+    | [] =>
+      guard selected.events.isEmpty
+      let rest ← walk e selected.left cs
+      return ⟨rest.groups,rest.perm.trans (by simpa [h] using selected.perm)⟩
+    | p::tail =>
       if compatible : ∀ q ∈ tail, alike p q then
         let name := c.name.toList.map Char.toNat
         guard (!name.isEmpty && c.name.toList.all Script.ident && name.all (· < 256))
         if clean : 0 ∉ name then
-          let g : Group := ⟨p,tail,compatible,some name,by simpa using clean,none⟩
+          let g : Group := ⟨p,tail,compatible,some name,by simpa using clean,none,[]⟩
           let addr ← Script.position e c g.align
-          let stop := finish addr g.parts
-          guard (e.dot ≤ addr && addr % g.align == 0 && stop < 2^47)
-          let sec : Script.Section := ⟨addr,addr,stop-addr,g.align⟩
-          let next := {e with dot := stop, sections := (c.name,sec)::e.sections}
-          let rest ← walk next left cs
-          return ⟨{g with requested := some addr} :: rest.groups,by
-            exact (rest.perm.append_left (p::tail)).trans consumed⟩
+          guard (e.dot ≤ addr && addr % g.align == 0 && addr < 2^47)
+          let sec : Script.Section := ⟨addr,addr,0,g.align⟩
+          let body := {e with dot := addr, body := some c.name, sections := (c.name,sec)::e.sections}
+          let ds ← schedule g.zero body addr selected.events
+          let stop := finish addr g.parts ds
+          guard (stop < 2^47)
+          let next := {e with dot := stop, sections := (c.name,{sec with size := stop-addr})::e.sections}
+          let rest ← walk next selected.left cs
+          return ⟨{g with requested := some addr,padding := ds} :: rest.groups,by
+            exact (rest.perm.append_left (p::tail)).trans (by rw [← h]; exact selected.perm)⟩
         else none
       else none
 
@@ -73,11 +85,17 @@ solve the dependence of SIZEOF_HEADERS on the resulting load count. -/
 def supportedExpr (t : Script.Tree) :=
   !t.render.any (fun x => x == "SIZEOF_HEADERS" || x == "DEFINED")
 
+def supportedAction : Script.Action → Bool
+  | .assign _ t | .check t => supportedExpr t
+  | .bytes .. => false
+  | .select .. => true
+
 def plan (src : String) (ps : List Part) : Option (Plan ps) := do
   -- The frame audit needs individual .eh_frame headers in input order.
   guard (!ps.any (·.block.unwind))
   let cs ← Script.script src
-  guard (cs.all fun c => c.assignment.all supportedExpr && c.address.all supportedExpr)
+  guard (cs.all fun c => c.assignment.all supportedExpr && c.address.all supportedExpr &&
+    c.body.all supportedAction)
   let cmds := Script.expand false cs (ps.map input)
   walk {lld := false} ps cmds
 

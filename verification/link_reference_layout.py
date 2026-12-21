@@ -217,6 +217,67 @@ def check_keep(ref, linkers, files):
     run(ref, "--check", "retained-0", *args, failure="image does not satisfy")
 
 
+def check_counter(ref, linkers, files):
+    script = Path("counter.ld")
+    source = SCRIPT.replace("*(.data) *(SORT_BY_NAME(.data.*)) *(.data*)", """
+    . = . + 8;
+    *(.data)
+    . = ALIGN(256);
+    ASSERT(. == ADDR(.rw) + 256, "alignment");
+    *(SORT_BY_NAME(.data.*))
+    *(.data*)
+    . = . + 16;
+    """).replace("*(.bss*)", "*(.bss) . = ALIGN(512); *(.bss*) . = . + 48;")
+    script.write_text(source)
+    args = ["--script", script, *files]
+    for i, linker in enumerate([ref, *linkers]):
+        image = Path(f"counter-{i}")
+        opts = [] if linker == ref else ["-static", "-e", "_start", "--build-id=none"]
+        run(linker, "-o", image, *opts, *args)
+        execute(image, 47)
+        table = symbols(image)
+        for name, delta in [("left", 8), ("right", 64), ("aux", 256), ("tail", 260),
+                            ("first", 384), ("second", 512), ("last", 512+65536)]:
+            require(table[name][0] == 0x412000+delta, (linker, name, table[name]))
+        data = image.read_bytes()
+        require(section(data, ".rw")[1][-1] == 280, "trailing initialized gap")
+        require(section(data, ".zero")[1][-1] == 128+65536+4+48, "trailing BSS gap")
+        run(ref, "--audit", image, *args)
+    run(ref, "--check", "counter-0", *args)
+    run(ref, "--audit-stripped", "counter-0", *args)
+
+    script.write_text(source.replace(". = ALIGN(512)", ". = . + 64M"))
+    image = Path("virtual-gap")
+    run(ref, "-o", image, *args)
+    execute(image, 47)
+    require(image.stat().st_size < 24576, "a virtual gap occupied disk space")
+    table = symbols(image)
+    require(table["last"][0] == table["second"][0]+65536+(64 << 20), "virtual gap")
+    run(ref, "--check", image, *args)
+
+    for bad in [
+        source.replace("== ADDR", "!= ADDR"),
+        source.replace(". = . + 8", ". = . - 1"),
+        SCRIPT.replace("*(.data)", ". = . + 64M; *(.data)"),
+        source.replace(". = . + 16", ". = . + 64M"),
+        source.replace(". = . + 8", "here = ."),
+        source.replace("*(.text.*)", "*(.text.*) ASSERT(DEFINED(get), \"defined\");"),
+        source.replace(".boot :", ".empty : { . = . + 1; } .boot :"),
+    ]:
+        script.write_text(bad)
+        run(ref, "-o", "refused", *args, failure="unsupported script")
+        require(not Path("refused").exists(), "refused counter wrote an image")
+
+    # Alignment alone could otherwise request the same huge file gap.
+    raw = bytearray(Path(files[1]).read_bytes())
+    [row] = named_sections(raw, ".data")
+    struct.pack_into("<Q", raw, row+48, 1 << 30)
+    Path("wide.o").write_bytes(raw)
+    script.write_text(SCRIPT)
+    run(ref, "-o", "refused", "-T", script, files[0], "wide.o", failure="unsupported script")
+    require(not Path("refused").exists(), "oversized initialized gap wrote an image")
+
+
 def check_padding(ref):
     # Read the gap inside .data, the gaps before .data.x and .bss,
     # and the gap between two inputs to .bss.
@@ -290,6 +351,7 @@ def many_inputs(ref):
 def check(ref, linkers):
     files = objects()
     check_keep(ref, linkers, files)
+    check_counter(ref, linkers, files)
     many_inputs(ref)
     check_padding(ref)
     script = Path("placement.ld")
@@ -342,7 +404,7 @@ def check(ref, linkers):
         script.write_text(bad)
         run(ref, "-o", "refused", *args, failure="unsupported script")
         require(not Path("refused").exists(), "refusal wrote an output")
-    print(f"Packed layout: default, scripted, GC and many-input links, {2*len(linkers)} external links, "
+    print(f"Packed layout: default, scripted, GC and many-input links, {3*len(linkers)} external links, "
           "20 damaged-image checks, padding, sparse BSS and script controls passed")
 
 

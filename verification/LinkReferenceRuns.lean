@@ -21,7 +21,7 @@ def Run.groups (r : Run) := r.first :: r.rest
 /-- A script can deliberately leave an unmapped page between outputs. -/
 def nearby (g h : Group) :=
   match g.requested, h.requested with
-  | some a, some b => decide (b < up (finish a g.parts) + page)
+  | some a, some b => decide (b < up (finish a g.parts g.padding) + page)
   | _, _ => decide (h.align ≤ page)
 
 instance (g h : Group) : Decidable (Before g h) := by unfold Before; infer_instance
@@ -56,8 +56,8 @@ structure Placed where
   group : Group
   addr : Nat
 
-def Placed.pieces (s : Placed) := place s.addr s.group.parts
-def Placed.stop (s : Placed) := finish s.addr s.group.parts
+def Placed.pieces (s : Placed) := place s.addr s.group.parts s.group.padding
+def Placed.stop (s : Placed) := finish s.addr s.group.parts s.group.padding
 
 def locate (n : Nat) (g : Group) : Placed :=
   ⟨g,roundTo g.align (max n (g.requested.getD 0))⟩
