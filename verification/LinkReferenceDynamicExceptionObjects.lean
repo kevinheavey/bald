@@ -1,6 +1,6 @@
 import LinkReferenceDynamicLibc
 
-/-! Bind C++ exception metadata across regular objects. Check every
+/-! Bind C++ or Rust exception metadata across regular objects. Check every
 pointer group in its original file before selecting the first copy.
 Each retained LSDA names the same winning pointer as its PC32 field. -/
 namespace LinkReference.Dynamic.Exceptions
@@ -30,17 +30,18 @@ def hasTable (b : ByteArray) (f : FileInfo) : Except String Bool := do
     if isExceptionTable name then return true
   return false
 
-def contribution (files : List ByteArray) (i : Nat) (b : ByteArray) :
+def contribution (lang : Language) (files : List ByteArray) (i : Nat) (b : ByteArray) :
     Except String Contribution := do
   let f ← readInfoAs 8 1 b
   let table ← hasTable b f
   if !table && !f.sections.any (·.kind == 17) then return ⟨← Batch.read files i b true,[],[],[]⟩
   for s in f.sections do Batch.validateTable f s
   let ds ← Rtti.read b f (← metadata 0 b .runtime f)
+  need (!lang.rustStd || ds.isEmpty) "unexpected class in Rust object"
   let classes := ds.map (Rtti.Node.inFile i)
   let checked := 2*ds.length
   if !table then return ⟨← Batch.read files i b true checked,[],[],classes⟩
-  let (u,some e) ← read .cxx b f true checked | throw "missing exception input"
+  let (u,some e) ← read lang b f true checked | throw "missing exception input"
   let md ← metadata i b .runtime f
   need (u.parts.all fun p => page % max 1 p.alignment == 0 && p.block.markers.isEmpty)
     "unsupported exception alignment or marker"
@@ -75,9 +76,9 @@ def select (slots : List Slot) (classes : List Rtti.Node) (i : Nat) (c : Contrib
   let ps := c.file.parts.filter fun p => !lost.contains p.block.id
   return {c.file with parts := ps, discarded := lost.map (· % 65536)}
 
-def collect (objects : List ByteArray) :
+def collect (lang : Language) (objects : List ByteArray) :
     Except String (List Batch.ObjectFile × Option Input × List Rtti.Node) := do
-  let cs ← objects.indexed.mapM fun (i,b) => contribution objects i b
+  let cs ← objects.indexed.mapM fun (i,b) => contribution lang objects i b
   let slots := cs.flatMap Contribution.slots
   let classes ← Rtti.validate (cs.flatMap Contribution.classes)
   if slots.isEmpty && classes.isEmpty then return (cs.map Contribution.file,none,[])
@@ -87,7 +88,7 @@ def collect (objects : List ByteArray) :
     slots.all (fun s => (winner slots s).target == s.target)) "inconsistent exception references"
   let plain := files.flatMap Batch.ObjectFile.frames
   let records := (cs.flatMap Contribution.records).map (bindTypes slots)
-  return (files,some (grouped .cxx [] (chosen slots) plain records),classes)
+  return (files,some (grouped lang [] (chosen slots) plain records),classes)
 
 /-- The absolute personality relocation leads the ordinary requests
 in both single and multi-object images, regardless of input order. -/

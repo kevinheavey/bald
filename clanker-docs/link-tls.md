@@ -261,8 +261,9 @@ The [C++ exception profile](link-unwind.md#c-exceptions-in-a-pie)
 adds weak hidden COMDAT pointers to the personality routine and
 supported RTTI objects, their dynamic relocations and runtime imports.
 C++ objects use the same multi-object packing as C and can include
-ordinary BSS and global constructors. The single-object Rust path
-supports hidden function definitions, indirect calls, function loads
+ordinary BSS and global constructors. Rust objects use the same placement,
+including TLS from separate crates. They support hidden function
+definitions, indirect calls, function loads
 and local pointers in `.data.rel.ro.*`.
 Use `-rpath DIRS` before `-pie` to supply a RUNPATH for these programs.
 

@@ -39,19 +39,21 @@ def lsda (lang : Language) (b : ByteArray) (start limit len : Nat) : ResultOf (L
     let (pad,d) ← uleb b c stop
     let (action,next) ← uleb b d stop
     need (prev ≤ pc && range > 0 && pc+range ≤ len && pad < len &&
-      (action == 0 || (pad > 0 && handler && (!lang.rustStd || action == 1 || action == 3))))
+      (action == 0 || (pad > 0 && handler)))
       "invalid exception call site"
     prev := pc+range
     pos := next
     if action != 0 then roots := action :: roots
   need (pos == stop && (!lang.rustStd || (!roots.isEmpty) == handler)) "inconsistent exception actions"
   let last := if handler then p+dist else stop
-  if handler && lang.rustStd then
-    need (stop+8 ≤ last && last ≤ stop+11 && last < limit &&
-      number b stop 4 == 0x1007f && number b (stop+4) (last-stop-3) == 0)
-      "expected Rust catch and filter actions"
-    return (Relr.Store.read (bytes b) start (last-start+1),[])
   need (last ≤ limit) "exception table overrun"
+  if handler && lang.rustStd then
+    let a ← actions b stop last roots true
+    -- The signed filter -1 names an empty exception specification
+    -- whose terminator follows the type array at TType itself.
+    let endPos := last + (if a.negative then 1 else 0)
+    need (endPos ≤ limit) "truncated Rust exception specification"
+    return (Relr.Store.read (bytes b) start (endPos-start),[])
   let terminal ← if handler then do
     let a ← actions b stop last roots
     pure ((List.range' 1 a.types).map (a.terminal b stop))

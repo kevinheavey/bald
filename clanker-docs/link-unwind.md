@@ -345,7 +345,31 @@ body with an explicit C ABI entry point and just the zPLR group.
 It checks register loads and calls against their original input slots,
 and rejects an FDE targeting the other group's valid CIE.
 
-The current profile takes one ELF object and a shared libstd. It
-excludes static rlib selection, general GOT loads and RELRO sealing.
-Runtime symbol interposition, panic implementation and Rust's language
-semantics are outside the proof.
+### Rust panics across codegen units
+
+Pass the regular objects in order after `--rust-std LIBSTD`. The
+[object pass](../verification/LinkReferenceDynamicExceptionObjects.lean)
+coalesces the weak hidden personality references and keeps each
+LSDA with its own function. The [action reader](../verification/LinkReferenceDynamicActions.lean)
+follows LLVM chains with cleanups, a catch-all and the signed filter
+-1 for an empty exception specification. `Libc.rustFilters` proves
+that every accepted root terminates, each byte represents one of
+these filters and the exception list ends at the type base.
+
+The [replay](../verification/link_libc_rust_objects.py) compiles
+[the same source](../verification/link_libc_rust_objects.rs) twice.
+A Rust main built with one or four codegen units calls a C relay
+compiled by GCC or Clang. A second crate exports the callee through
+`extern "C-unwind"`. The program checks a normal result, a boxed
+`u32` from `resume_unwind` and a string from `panic!`. Two separate
+thread-local counters record the two cleanups. The replay follows
+relative GOT pointers and the common personality, damages filters
+and the discarded pointer, and compares executions with GNU ld
+and Bald, including lazy and immediate binding.
+
+```sh
+python3 verification/link_libc_rust_objects.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf --clang clang
+```
+
+The executable uses a shared libstd. Static rlib selection, Rust
+language semantics and the panic implementation are outside the proof.

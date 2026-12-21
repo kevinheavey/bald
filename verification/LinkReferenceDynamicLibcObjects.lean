@@ -10,11 +10,15 @@ def cStartup : Batch.Startup :=
   { name := "main", space := (stub 0).length, fixed := [start], functions, tls := true }
 
 def ordinary (loader : Name) (objects libs runtime : List ByteArray)
-    (now : Bool) (runpath : Option Name) (output : OutputOptions := {}) : Except String Image := do
+    (now : Bool) (runpath : Option Name) (output : OutputOptions := {})
+    (rust : Option RustStd.Library := none) : Except String Image := do
   checkPath runpath
-  let (files,exceptions,classes) ← Exceptions.collect objects
-  let boot := if exceptions.isNone && classes.isEmpty then cStartup else
-    {cStartup with functions := functions ++ Cxx.imports, addresses := Cxx.types}
+  let lang := (rust.map fun lib => Exceptions.Language.rust lib.soname).getD .cxx
+  let (files,exceptions,classes) ← Exceptions.collect lang objects
+  let boot := match rust with
+    | some lib => {cStartup with functions := functions ++ (Cxx.resume :: lib.functions)}
+    | none => if exceptions.isNone && classes.isEmpty then cStartup else
+        {cStartup with functions := functions ++ Cxx.imports, addresses := Cxx.types}
   let x ← Batch.assemble (ascii "<main>") none (some loader) files libs runtime boot
   need (x.files.all fun f => (Batch.globals f).all fun s =>
     s.name != ascii "_start" && s.name != start.name) "reserved startup definition"
@@ -24,7 +28,7 @@ def ordinary (loader : Name) (objects libs runtime : List ByteArray)
   let pieces := x.job.pieces.map fun p =>
     if p.label == ".text" then {p with content := stub offset ++ p.content.drop cStartup.space}
     else p
-  let external := (x.job.imports.map Import.provider).filter (system none)
+  let external := (x.job.imports.map Import.provider).filter (system rust)
   let j := {x.job with
     pieces, now, runpath, output, startup := some (loader,0),
     calls := call :: x.job.calls, needed := external.eraseDups ++ x.job.needed}
@@ -38,7 +42,7 @@ def ordinary (loader : Name) (objects libs runtime : List ByteArray)
   let final := if tls.isEmpty then j else {j with pieces := j.pieces.map (ExecTls.patch m tls)}
   let expected ← exceptions.mapM (Exceptions.place · (addr m ".eh_frame") (x.bases m))
   let descriptors ← classes.mapM (Rtti.place (x.bases m))
-  return ⟨final,fields,addr m ".text"+offset,expected,final.fixups,none,x.tls,descriptors⟩
+  return ⟨final,fields,addr m ".text"+offset,expected,final.fixups,rust,x.tls,descriptors⟩
 
 /-- Use ordinary packing for C++ exception groups and when a C
 object needs GOT operands, zero-fill or dynamic pointers. -/
@@ -61,10 +65,8 @@ def needsBatch (b : ByteArray) : Except String Bool := do
 def prepareMany (loader : Name) (b : ByteArray) (more : List ByteArray) (now : Bool)
     (rust : Option ByteArray) (runpath : Option Name) (libs runtime : List ByteArray)
     (output : OutputOptions := {}) : Except String Image := do
-  if rust.isSome then
-    need more.isEmpty "expected a single Rust startup object"
-  else if !more.isEmpty || (← needsBatch b) then
-    return ← ordinary loader (b::more) libs runtime now runpath output
+  if rust.isSome || !more.isEmpty || (← needsBatch b) then
+    return ← ordinary loader (b::more) libs runtime now runpath output (← rust.mapM RustStd.read)
   prepare loader b now rust runpath libs runtime output
 
 end LinkReference.Dynamic.Libc
