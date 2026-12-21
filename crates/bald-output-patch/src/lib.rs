@@ -694,10 +694,26 @@ impl RetainedBuildId {
     }
 }
 
+/// SHA-256 needs the complete image. Shorter content IDs accept pieces.
+pub fn supports_build_id_parts(len: usize) -> bool {
+    len <= bald_layout_types::BUILD_ID_LEN
+}
+
+/// Hash the image including pending tables in file order. Zero the descriptor first.
+pub fn build_id_replacing(par: &bald_par::Par, data: &[u8], len: usize, tables: &[(usize, &[u8])]) -> Result<Vec<u8>> {
+    if tables.is_empty() {
+        return Ok(build_id_bytes(par, data, len));
+    }
+    anyhow::ensure!(supports_build_id_parts(len), "unsupported split build ID");
+    let digest =
+        bald_output_digest::digest_replacing(par, data, tables).context("invalid deferred relocation table range")?;
+    Ok(digest[..len].to_vec())
+}
+
 /// The `len`-byte build ID of `data`, whose descriptor is zero: bald's own
 /// digest, or for `--build-id=sha256`'s 32 bytes a real SHA-256.
 pub fn build_id_bytes(par: &bald_par::Par, data: &[u8], len: usize) -> Vec<u8> {
-    if len > bald_layout_types::BUILD_ID_LEN {
+    if !supports_build_id_parts(len) {
         bald_sha256::sha256(data)[..len].to_vec()
     } else {
         build_id_digest(par, data)[..len].to_vec()

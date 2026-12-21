@@ -219,6 +219,15 @@ pub fn write(
     Ok(())
 }
 
+/// Only an ID that requires a contiguous image forces all tables to be
+/// copied to their pre-compression positions.
+pub fn may_defer_tables(bin: &Bin<'_>) -> bool {
+    bin.metadata
+        .build_id
+        .as_ref()
+        .is_none_or(|m| m.value.verbatim().is_some() || bald_output_patch::supports_build_id_parts(m.value.len()))
+}
+
 /// Hash only after the headers, target byte order and script bytes are final.
 pub fn finish_build_id(
     par: &bald_par::Par,
@@ -227,12 +236,25 @@ pub fn finish_build_id(
     own: &[(OutputSectionId, u64, u64)],
     out: &mut [u8],
 ) -> Result<()> {
+    finish_build_id_with_tables(par, bin, offsets, own, out, &[])
+}
+
+/// Compute the ID of the uncompressed image, including pending relocation
+/// tables in their original file order.
+pub fn finish_build_id_with_tables(
+    par: &bald_par::Par,
+    bin: &Bin<'_>,
+    offsets: &[u64],
+    own: &[(OutputSectionId, u64, u64)],
+    out: &mut [u8],
+    tables: &[(usize, &[u8])],
+) -> Result<()> {
     if let Some(metadata) = &bin.metadata.build_id
         && metadata.value.verbatim().is_none()
         && !suppressed(bin, metadata.section)
     {
         let at = build_id_descriptor(bin, offsets, own, metadata.section, metadata.value.len())?;
-        let digest = bald_output_patch::build_id_bytes(par, out, metadata.value.len());
+        let digest = bald_output_patch::build_id_replacing(par, out, metadata.value.len(), tables)?;
         copy(out, at, &digest)?;
     }
     Ok(())
