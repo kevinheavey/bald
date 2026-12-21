@@ -1,11 +1,11 @@
-import LinkReferenceSpec
+import LinkReferenceStripped
 
 /-! Small Linux front end. Only the IO boundary handles filenames.
-Both checks read the same input snapshots as the producer. -/
+The checks read the same input snapshots as the producer. -/
 open LinkReference LinkObjects
 
 private def usage :=
-  "usage: link-reference (-o|--check|--audit) FILE [-e NAME] [-u NAME] " ++
+  "usage: link-reference (-o|--check|--audit|--audit-stripped) FILE [-e NAME] [-u NAME] " ++
   "[--gc-sections] [--defsym=NAME=VALUE] " ++
   "[--fortran-common|--no-fortran-common|--archive-mode=gnu] OBJ... [ARCHIVE... | --start-group ARCHIVE... --end-group]"
 
@@ -90,7 +90,7 @@ private def readRequest (args : List String) : IO Request := do
 
 def main (args : List String) : IO Unit := do
   let mode :: name :: tail := args | throw (IO.userError usage)
-  unless ["-o","--check","--audit"].contains mode do throw (IO.userError usage)
+  unless ["-o","--check","--audit","--audit-stripped"].contains mode do throw (IO.userError usage)
   let r ← readRequest tail
   match mode with
   | "-o" =>
@@ -102,5 +102,6 @@ def main (args : List String) : IO Unit := do
       throw (IO.userError "image does not satisfy the reference layout")
   | _ =>
     let j ← IO.ofExcept (prepare r)
-    let _ ← IO.ofExcept (auditImage j (← IO.FS.readBinFile name))
+    let audit := if mode == "--audit-stripped" then Stripped.audit else auditImage
+    let _ ← IO.ofExcept (audit j (← IO.FS.readBinFile name))
     pure ()

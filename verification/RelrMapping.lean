@@ -157,6 +157,11 @@ private theorem select_unique (ok : layoutOk segments fileSize)
     have tm := List.mem_of_find?_eq_some h
     exact congrArg some (unique ok tm sm (inside t tm (List.find?_some h)) (inside s sm hs))
 
+/-- A virtual address has a unique containing load, including BSS. -/
+theorem resident_selected (ok : layoutOk segments fileSize)
+    (sm : s ∈ segments) (hs : resident p s) : segments.find? (resident p) = some s :=
+  select_unique ok (fun _ _ h => h) sm hs
+
 private theorem selected (ok : layoutOk segments fileSize)
     (sm : s ∈ segments) (hs : hit p s) : segments.find? (hit p) = some s :=
   select_unique ok (fun _ => hit_resident ok) sm hs

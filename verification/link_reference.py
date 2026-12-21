@@ -317,6 +317,57 @@ def frame_checks(ref, start, two, inputs):
     return rejected+1
 
 
+def stripped_checks(ref, case, path, inputs, expected):
+    # The chain traverses PC32, absolute, signed, PC64 and PLT32 fields
+    # before reaching BSS. The COMMON case also checks both SIZE widths.
+    if case not in {"chain", "zero-fill", "common-aligned", "unaligned",
+                    "state", "collect", "rescan", "boot-archive"}:
+        return 0
+    out = Path("stripped")
+    run("strip", "--strip-all", "-o", out, path)
+    execute(out, expected)
+    run(ref, "--audit-stripped", out, *inputs)
+    run(ref, "--audit", out, *inputs, failure="expected one symbol table")
+
+    # Remove even the section directory and names. Leave only the ELF
+    # header, program headers and the file extents of the load segments.
+    data = bytearray(out.read_bytes())
+    entry, phoff = struct.unpack_from("<QQ", data, 24)
+    count = struct.unpack_from("<H", data, 56)[0]
+    end = phoff + count*56
+    entry_flags = None
+    for p in range(phoff, end, 56):
+        kind, _, off, addr, _, size = struct.unpack_from("<IIQQQQ", data, p)
+        if kind == 1:
+            end = max(end, off + size)
+            if addr <= entry < addr + size:
+                entry_flags = p+4
+    require(entry_flags is not None, "entry outside file-backed loads")
+    struct.pack_into("<Q", data, 40, 0)
+    struct.pack_into("<HHH", data, 58, 0, 0, 0)
+    del data[end:]
+    out.write_bytes(data)
+    execute(out, expected)
+    run(ref, "--audit-stripped", out, *inputs)
+    for i in [at(data, entry), entry_flags]:
+        damaged = data.copy()
+        damaged[i] ^= 1
+        out.write_bytes(damaged)
+        run(ref, "--audit-stripped", out, *inputs, failure="observed bytes")
+    rejected = 3
+    if case == "chain":
+        # The seed must subtract the nonzero input symbol offset. Without
+        # the entry point no label or section name is available to help.
+        require(data[at(data, entry-1)] == 0x90, "missing pre-entry code")
+        for offset, fmt, value in [(24, "Q", 0), (32, "Q", len(data)), (56, "H", 65535)]:
+            damaged = data.copy()
+            struct.pack_into("<" + fmt, damaged, offset, value)
+            out.write_bytes(damaged)
+            run(ref, "--audit-stripped", out, *inputs, failure="cannot locate")
+            rejected += 1
+    return rejected
+
+
 def check(ref, producers):
     start = assemble("start", """
         .global _start
@@ -717,6 +768,7 @@ def check(ref, producers):
     definitions = ["--defsym=base=0x1e", "--defsym=increment=22", "--defsym=ceiling=0xffffffffffffffff"]
     chain = assemble("chain", """
         .globl _start
+        nop
         _start: mov .Lfirst(%rip),%rax
                 movzbl (%rax),%edi
                 mov $60,%eax
@@ -1013,6 +1065,7 @@ def check(ref, producers):
             run(ref, "--check", path, *[x for x in inputs if x not in {"--start-group", "--end-group"}])
         require("unused" not in table, "archive extraction or GC retained a dead definition")
         run(ref, "--audit", path, *inputs)
+        rejected += stripped_checks(ref, case, path, inputs, code)
         entry_name = entry_names.get(case, "_start")
         require(struct.unpack_from("<Q", data, 24)[0] == table[entry_name][0], "wrong entry point")
         if case.startswith("common-"):
@@ -1251,6 +1304,7 @@ def check(ref, producers):
             run(linker, *mode, "-static", "--build-id=none", "-o", alt, *inputs)
             execute(alt, code)
             run(ref, "--audit", alt, *inputs)
+            rejected += stripped_checks(ref, case, alt, inputs, code)
             if case.startswith("common-"):
                 check_common(alt, case)
             if case == "null-symbol":
@@ -1285,7 +1339,8 @@ def check(ref, producers):
         run(ref, "-o", tag, obj)
         run(ref, "--check", tag, obj)
         run(ref, "--audit", tag, obj, failure="no unambiguous section label")
-        rejected += 1
+        run(ref, "--audit-stripped", tag, obj, failure="cannot locate every contribution")
+        rejected += 2
     # No definition, reference or group distinguishes these files. Only
     # the regular object's four bytes belong in the result. There are no
     # labels from which --audit could reconstruct their placement.

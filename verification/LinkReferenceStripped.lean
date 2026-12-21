@@ -1,0 +1,42 @@
+import LinkHints
+import LinkReferenceRuntime
+
+/-! Recover a placement from the entry address and address-bearing
+fields alone. No section directory, symbol table or reference layout
+is used. As with the label-based audit, a proposed placement must still
+pass the independent loader and byte checks. -/
+namespace LinkReference.Stripped
+open LinkPlan LinkObjects LinkObjects.Hints Relr.Elf Relr.Mapping
+
+def seed (j : Job) (b : ByteArray) : Addresses :=
+  [(j.start.sectionId,number b 24 8 - j.start.value)]
+
+def known (j : Job) (b : ByteArray) :=
+  propagate j b (segments b) j.parts.length (seed j b)
+
+/-- For a NOBITS part the file coordinate denotes the end of the
+containing segment's initialized bytes, as in the label-based audit. -/
+def base (ps : List Segment) (xs : Addresses) (p : Part) : Option Base := do
+  let a ← xs.lookup p.block.id
+  let seg ← ps.find? (resident a)
+  let pos := if p.zeroFill then seg.offset + seg.filesz else translate seg a
+  return ⟨p.block.id,a,pos⟩
+
+/-- Check the program table extent before traversing it. -/
+def bounded (b : ByteArray) : Bool :=
+  decide (64 ≤ b.size ∧ number b 54 2 = 56 ∧ 64 ≤ number b 32 8 ∧
+    number b 32 8 + 56 * number b 56 2 ≤ b.size ∧
+    0 < number b 56 2 ∧ 56 * number b 56 2 ≤ 65536)
+
+def placements (j : Job) (b : ByteArray) : Option Layout :=
+  if bounded b then do
+    let bases ← j.parts.mapM (base (segments b) (known j b))
+    return bases ++ j.absoluteBases
+  else none
+
+def audit (j : Job) (b : ByteArray) : ResultOf Layout := do
+  let some l := placements j b | throw "cannot locate every contribution from the entry point"
+  if verifyAt j l b then return l
+  else throw "observed bytes or load map do not implement current source"
+
+end LinkReference.Stripped

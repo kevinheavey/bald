@@ -73,8 +73,9 @@ theorem small (t : LayoutOf N) (c : Policy) (a : Std.Array Std.U8 N)
   simp only [keyCall,
     records.closure.Insts.CoreOpsFunctionFnTupleShared6ArrayU8NTupleCategoryU64U64.call,
     width,bind_ok,h0,h1,ite_true,shift,lift,core.slice.Slice.get,
-    core.slice.index.Usize.get,Slice.getElem?_Usize_eq,idx,
-    classify,fields,Mir.parts,Mir.category,UScalar.eq_equiv,narrow,high,v1]
+    core.slice.index.Usize.get,Slice.getElem?_Usize_eq,
+    classify,fields,Mir.parts,Mir.category,UScalar.eq_equiv]
+  simp [-UScalar.val_and, -UScalar.cast_val_eq, idx, narrow, high, v1]
   change off.val = word a 0 4 at v0
   split_ifs <;> simp_all [observe,Category.read_discriminant]
 
@@ -99,8 +100,9 @@ theorem wide (t : LayoutOf N) (c : Policy) (a : Std.Array Std.U8 N)
   simp only [keyCall,
     records.closure.Insts.CoreOpsFunctionFnTupleShared6ArrayU8NTupleCategoryU64U64.call,
     width,bind_ok,h0,h1,shift,lift,core.slice.Slice.get,
-    core.slice.index.Usize.get,Slice.getElem?_Usize_eq,idx,
-    classify,fields,Mir.parts,Mir.category,UScalar.eq_equiv,high,v1]
+    core.slice.index.Usize.get,Slice.getElem?_Usize_eq,
+    classify,fields,Mir.parts,Mir.category,UScalar.eq_equiv]
+  simp [-UScalar.cast_val_eq, idx, high, v1]
   simp only [UScalar.cast_val_eq]
   change off.val = word a 0 8 at v0
   split_ifs <;> simp_all [observe,Category.read_discriminant]

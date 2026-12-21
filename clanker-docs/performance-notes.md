@@ -77,6 +77,41 @@ fell 8.1% and sampled peak RSS fell 13.9% (5.5 GiB). Output hashes
 matched. REL and RELA checks covered both linker modes on 15 targets
 at one, four and twelve workers. Ordinary final links skip both passes.
 
+### Retaining relocations on a second host (Ryzen 9 7950X3D, 2026-12-21)
+
+Replayed the retained-relocation change `e402fbff13` on Linux 6.8.
+Compared `3633c55522` with `a602a70c91`, including unrelated proof
+and Windows changes. Plain release, automatic workers, warm inputs,
+fresh ext4 outputs, cache disabled. Each cell gives foreground medians
+in ms and the geometric mean change for four order-balanced pairs.
+This is a transfer check. The i9 measurements above used an empty
+private cache and a different base.
+
+| Capture with `--emit-relocs` | As captured | Strip debug |
+|---|---:|---:|
+| Clang release | 192 → 133 (-30.5%) | — |
+| Mold debug | 285 → 213 (-25.2%) | — |
+| Blender debug | 3,266 → 2,048 (-37.5%) | 823 → 577 (-29.6%) |
+| Clang debug | 6,645 → 3,768 (-43.3%) | 937 → 574 (-38.9%) |
+| PyTorch debug | 3,485 → 2,097 (-39.3%) | 1,005 → 628 (-37.3%) |
+| Firefox debug | 3,401 → 1,899 (-44.2%) | 1,583 → 877 (-44.4%) |
+| ClickHouse debug | 4,344 → 2,967 (-31.2%) | 1,350 → 967 (-28.1%) |
+| Bevy dylib | 2,427 → 1,587 (-34.0%) | — |
+| Zed debug | 1,589 → 1,047 (-33.9%) | — |
+
+All 14 cells cleared the 1% Holm screen on both foreground and
+completion time across 20 cases. With compressed output on both arms,
+the change saved 15.8% on Mold with zlib and 8.2% with zstd. The
+zstd case cleared only on foreground time. The kernel's final links already drew most
+records from one partial object. Changes there ranged from -2.4%
+to -4.3% and were inconclusive. All timed outputs matched byte
+for byte. Firefox, PyTorch and kernel checks were structural only.
+
+On Clang debug, two separate stats pairs showed layout dropping
+from 4,516 to 1,207 ms. Two no-fork pairs showed 8.3% less CPU
+time. Median peak RSS in two further no-fork pairs dropped from
+39.3 to 33.6 GiB, saving 5.65 GiB.
+
 ### Linux kernel debug records (2026-12-20)
 
 The x86-64 kernel build runs a partial link before its final links. This
