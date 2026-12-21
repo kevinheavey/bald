@@ -799,7 +799,15 @@ pub fn prepare(
             return fail(format!("{}, which other objects use, would move", global.name));
         }
         let ranges = now_placed.get_or_insert_with(|| {
-            let mut ranges: Vec<_> = placed.iter().map(|(_, _, atom)| (atom.addr, atom.addr + atom.size)).collect();
+            // An arm64 branch island can occupy the tail of the new
+            // caller's slot. A public entry jump cannot share those bytes.
+            let mut ranges: Vec<_> = placed
+                .iter()
+                .map(|(_, _, atom)| {
+                    let occupied = if arch == bald_macho_core::Arch::Arm64 { atom.slot } else { atom.size };
+                    (atom.addr, atom.addr + occupied)
+                })
+                .collect();
             ranges.sort_unstable();
             ranges
         });
