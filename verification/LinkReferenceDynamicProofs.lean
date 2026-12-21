@@ -39,7 +39,7 @@ theorem searchPath (c : Certificate j b) (e : Search.Entry) (file : e.src.bytes 
   rw [requested] at tag
   simpa only [file] using Search.rawTag_sound tag
 
-/-- Both hash formats must find the planned row under its input spelling,
+/-- All emitted hash tables must find the planned row under its input spelling,
 including when several names visit the same bucket. -/
 theorem searchable (c : Certificate j b) {i : Nat} {s : Export}
     (row : j.exports[i]? = some s) :

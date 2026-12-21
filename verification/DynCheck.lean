@@ -143,6 +143,7 @@ import LinkReferenceDynamicCompareGotProofs
 import LinkReferenceDynamicExitProofs
 import LinkReferenceDynamicCompareScopeProofs
 import LinkReferenceDynamicProtectionProofs
+import LinkReferenceDynamicHashProofs
 import LinkReferenceDynamicCompareLocalProofs
 import LinkReferenceDynamicDataProofs
 import LinkReferenceDynamicVersionProofs
@@ -200,6 +201,7 @@ run_cmd do
     ``LinkReference.Dynamic.Compare.Local.pointer, ``LinkReference.Dynamic.Compare.Local.displacement,
     ``LinkReference.Dynamic.Protection.physical, ``LinkReference.Dynamic.Protection.slot,
     ``LinkReference.Dynamic.Protection.stable,
+    ``LinkReference.Dynamic.HashStyle.published,
     ``LinkReference.Dynamic.Compare.Code.loadedBody, ``LinkReference.Dynamic.Compare.Scope.equivalent,
     ``LinkReference.Dynamic.Compare.sameBinding,
     ``LinkReference.Dynamic.Compare.sameTarget, ``LinkReference.Dynamic.Compare.sameData,

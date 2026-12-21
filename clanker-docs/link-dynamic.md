@@ -12,8 +12,7 @@ For a PIE, supply an interpreter and define _start in .text or select
 [glibc startup](link-tls.md#glibc-startup) for a C main,
 [C++ exception handling](link-unwind.md#c-exceptions-in-a-pie) or
 [Rust panic handling](link-unwind.md#rust-panics-in-a-pie).
-The producer writes ELF headers, load segments, payloads, both hash
-formats, dynamic symbols and strings, the dynamic directory and the
+The producer writes ELF headers, load segments, payloads, hash tables, dynamic symbols and strings, the dynamic directory and the
 section table. File offsets double as addresses before rebasing.
 The read-only tables, executable code and writable data start on
 separate pages. The stack is non-executable.
@@ -33,7 +32,7 @@ export LEAN_PATH=$(mktemp -d)
     LinkReferenceDynamicLibcProofs LinkReferenceDynamicLibcScope LinkReferenceDynamicPackProofs \
     LinkReferenceDynamicGotProofs LinkReferenceDynamicCompareGotProofs LinkReferenceDynamicCompareLocalProofs \
     LinkReferenceDynamicExitProofs LinkReferenceDynamicCompareScopeProofs \
-    LinkReferenceDynamicZeroProofs LinkReferenceDynamicLocalProofs LinkReferenceDynamicProtectionProofs \
+    LinkReferenceDynamicZeroProofs LinkReferenceDynamicLocalProofs LinkReferenceDynamicProtectionProofs LinkReferenceDynamicHashProofs \
     LinkReferenceDynamicFixedProofs LinkReferenceDynamicVisibilityProofs LinkReferenceDynamicWeakProofs LinkReferenceDynamicSymbolicProofs \
     LinkReferenceDynamicSelectionProofs LinkReferenceDynamicArrayProofs LinkReferenceDynamicVersionScriptProofs)
 ref="$LEAN_PATH/LinkReferenceDynamicMain"
@@ -270,7 +269,7 @@ Each exported name and version has a unique dynamic row. Visibility
 on a declaration in another object also constrains the definition.
 Hidden definitions stay out of the dynamic symbol table.
 [Protected exports](../verification/LinkReferenceDynamicVisibilityProofs.lean)
-remain discoverable through both hash tables and bind locally inside
+remain discoverable through all emitted hash tables and bind locally inside
 their own image. A non-default reference requires a regular definition.
 The [replay](../verification/link_dynamic_visibility.py) checks public
 lookup and preloaded replacements across all three linkers.
@@ -381,6 +380,27 @@ The `searchPath` theorem connects the requested path to the terminated
 string in the output read by the search model. All comparison modes
 require the requested DT_RUNPATH, including absence by default, and
 reject the older DT_RPATH tag.
+
+### Dynamic lookup tables
+
+The default `--hash-style=both` emits DT_HASH and DT_GNU_HASH.
+Choose `--hash-style=sysv` or `--hash-style=gnu` to emit just one.
+The [writer](../verification/LinkReferenceDynamicHash.lean) uses
+one bucket per table. The GNU table indexes the exported suffix of
+.dynsym. Its bucket is zero when all non-null rows are imports.
+
+The [proof](../verification/LinkReferenceDynamicHashProofs.lean)
+recovers exactly the requested tables from the dynamic tags, with the
+GNU table preferred when present. For every name the candidates in
+each table are precisely the exported rows with that name. The
+[replay](../verification/link_dynamic_hash.py) links a caller and its
+versioned provider with different styles, checks glibc lookups and
+exits, and damages each table independently.
+
+```sh
+"$ref" -o gnu-count.so --hash-style=gnu -shared -soname gnu-count.so count.o
+python3 verification/link_dynamic_hash.py "$ref" --bald target/debug/bald-elf
+```
 
 ### Version definitions and imports
 

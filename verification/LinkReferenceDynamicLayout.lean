@@ -68,7 +68,12 @@ def tlsProgram (xs : Map) (tbssSize : Nat) : List Program :=
 
 def tlsBase (m : Map) := ((m.find? (·.chunk.flags == 0x403)).map Spot.pos).getD 0
 
+inductive HashStyle where
+  | sysv | gnu | both
+  deriving DecidableEq
+
 structure OutputOptions where
+  hashStyle : HashStyle := .both
   relro : Bool := false
 
 def Chunk.protect (c : Chunk) (now : Bool) :=

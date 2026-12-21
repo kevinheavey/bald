@@ -9,7 +9,7 @@ open Relr.Dynamic
 variable {j : Job} {b : ByteArray} {mode : LocalBinding} {o : Dso}
 
 theorem certified (c : Certificate j b) : j.binding.Matches c.obj := by
-  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,choice⟩ := c.published
+  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,choice,_⟩ := c.published
   exact choice
 
 theorem decoded (ok : mode.Matches o) {s : Relr.Dynamic.Symbol} (mem : s ∈ o.symbols) :

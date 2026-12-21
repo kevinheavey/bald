@@ -11,13 +11,21 @@ import LinkReferenceDynamicLibcObjects
 open LinkReference.Dynamic
 
 private def usage := "usage: link-dynamic [--flavor ld.bfd|ld.lld] (-o|--check|--compare-plt|--compare-got|--compare-data|--compare-code|--compare-scope) FILE | --compare-exit FILE STATUS " ++
-  "[-z lazy|-z now] [-z relro|-z norelro] [-rpath DIRS] [-Bsymbolic|-Bsymbolic-functions] [--as-needed] (-shared -soname NAME [--version NAME | --version-script FILE] | " ++
+  "[-z lazy|-z now] [-z relro|-z norelro] [--hash-style=sysv|gnu|both] [-rpath DIRS] [-Bsymbolic|-Bsymbolic-functions] [--as-needed] (-shared -soname NAME [--version NAME | --version-script FILE] | " ++
   "-pie --dynamic-linker PATH [--glibc [--rust-std LIBSTD]]) OBJECT [OBJECT | LIBRARY | --as-needed | --no-as-needed ...] [--runtime LIBRARY ...] [--against LIBRARY ...]"
 
 private structure Flags where
   now : Bool := false
   binding : LocalBinding := .ordinary
   output : OutputOptions := {}
+
+private def chooseHash (f : Flags) (arg : String) : Except String Flags := do
+  let style ← match arg with
+    | "sysv" => pure HashStyle.sysv
+    | "gnu" => pure HashStyle.gnu
+    | "both" => pure HashStyle.both
+    | _ => throw "expected sysv, gnu or both for --hash-style"
+  return {f with output.hashStyle := style}
 
 /-- Binding and protection are independent. Honor the last setting
 of each and keep option arguments intact even if they look like flags. -/
@@ -28,10 +36,14 @@ private def flags : List String → Flags → Except String (Flags × List Strin
   | "-z"::"relro"::xs, f => flags xs {f with output.relro := true}
   | "-z"::"norelro"::xs, f => flags xs {f with output.relro := false}
   | "-z"::_, _ => throw usage
+  | "--hash-style"::arg::xs, f => do flags xs (← chooseHash f arg)
+  | ["--hash-style"], _ => throw usage
   | "-Bsymbolic"::xs, f => flags xs {f with binding := .all}
   | "-Bsymbolic-functions"::xs, f => flags xs {f with binding := .functions}
   | "-Bno-symbolic"::xs, f => flags xs {f with binding := .ordinary}
   | x::xs, f => do
+    if x.startsWith "--hash-style=" then
+      return ← flags xs (← chooseHash f (x.drop "--hash-style=".length).toString)
     if ["-rpath","-soname","--version","--version-script","--dynamic-linker","--rust-std"].contains x then
       let arg::tail := xs | throw usage
       let (f,rest) ← flags tail f

@@ -1,27 +1,12 @@
 import LinkReferenceDynamicObjects
 import LinkReferenceDynamicProtection
 import LinkReferenceDynamicFrames
+import LinkReferenceDynamicHash
 
-/-! Construct both lookup tables from the same ordered dynamic symbols.
-One bucket suffices for the small reference images. The GNU bloom filter
-and fingerprints still depend on every exported name. -/
+/-! Emit the dynamic sections and fill their cross-references using the
+planned addresses. Reopen the finished image before publication. -/
 namespace LinkReference.Dynamic
 open Relr.Elf
-open Relr.Dynamic.HashIndex (gnuHash)
-
-private def sysv (count : Nat) : Chunk :=
-  let chain := (List.range count).map fun i => if i+1 == count then 0 else i+2
-  ⟨".hash",5,2,4,4,".dynsym",0,words 4 ([1,count+1,if count == 0 then 0 else 1,0] ++ chain)⟩
-
-private def gnu (first : Nat) (names : List Name) : Chunk :=
-  let hashes := names.map gnuHash
-  let bits := hashes.foldl (fun b h => b ||| (1 <<< (h%64)) ||| (1 <<< ((h >>> 6)%64))) 0
-  let chains := hashes.indexed.map fun (i,h) =>
-    2*(h/2) + if i+1 == hashes.length then 1 else 0
-  let bucket := if hashes.isEmpty then 0 else first
-  ⟨".gnu.hash",0x6ffffff6,2,8,0,".dynsym",0,
-    words 4 [1,first,1,6] ++ [⟨16,8,bits⟩,⟨24,4,bucket⟩] ++
-    (words 4 chains).map fun c => {c with pos := c.pos+28}⟩
 
 def definition (j : Job) (m : Map) (s : Export) : Symbol :=
   let label := ((j.pieces.find? (·.sec.index == s.sect)).map Piece.label).getD ""
@@ -61,13 +46,13 @@ def chunks (j : Job) (m : Map) (extra : List Rela := []) : List Chunk :=
   let search := j.runpath.toList.map fun p => (29,offset p strings)
   let tags := (j.needed.map fun n => (1,offset n strings)) ++ search ++
     identity ++ flags ++ [(5,addr m ".dynstr"),(10,strtab.length),
-    (6,addr m ".dynsym"),(11,24),(4,addr m ".hash"),(0x6ffffef5,addr m ".gnu.hash")] ++
+    (6,addr m ".dynsym"),(11,24)] ++ j.output.hashStyle.tags m ++
     j.versions.tags m ++ Callbacks.tags j m ++ rela ++ pltTags j m ++ [(0,0)]
   let payload := j.pieces.map fun p =>
     Chunk.mk p.label p.sec.kind p.sec.flags p.align (if LinkArrays.isArray p.sec.kind then 8 else 0) "" 0 (literalCells 0 (materialize j m p))
   interp ++ [⟨".dynstr",3,2,1,0,"",0,literalCells 0 strtab⟩,
-   ⟨".dynsym",11,2,8,24,".dynstr",1,symtab⟩,sysv (j.imports.length+names.length),
-   gnu (j.imports.length+1) names] ++ j.versions.chunks j.soname strings ++
+   ⟨".dynsym",11,2,8,24,".dynstr",1,symtab⟩] ++
+   j.output.hashStyle.chunks j.imports.length names ++ j.versions.chunks j.soname strings ++
   ordinary rels m ++ payload ++ pltChunks j m ++
   [⟨".dynamic",6,3,8,16,".dynstr",0,words 8 (tags.flatMap fun (k,v) => [k,v])⟩]
 
@@ -136,7 +121,8 @@ def PublishesAt (j : Job) (o : Relr.Dynamic.Dso) (m : Map)
     (extra ++ j.jumps.indexed.map (jumpRequest m o)) ∧
   Relr.Dynamic.publicIndices o.symbols = List.range' (j.imports.length+1) j.exports.length ∧
   Relr.Dynamic.Lazy.eager policy o.dir.ts = j.now ∧ SearchPath j o.src.bytes o.dir ∧
-  Callbacks.Published j m o ∧ j.versions.Agrees o ∧ j.binding.Matches o
+  Callbacks.Published j m o ∧ j.versions.Agrees o ∧ j.binding.Matches o ∧
+  j.output.hashStyle.Matches m o.dir.ts
 
 instance (j : Job) (o : Relr.Dynamic.Dso) (m extra) : Decidable (PublishesAt j o m extra) := by
   unfold PublishesAt
