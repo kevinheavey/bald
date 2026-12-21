@@ -5,6 +5,7 @@ import LinkReferenceScriptDiscardProofs
 import LinkReferenceScriptOriginProofs
 import LinkReferenceScriptSource
 import LinkPicImageProofs
+import LinkPicStartupProofs
 import LinkReferenceEmptyProofs
 import LinkReferenceArrayImage
 import LinkReferenceOrderProofs
@@ -232,6 +233,7 @@ run_cmd do
       ``common_unique, ``common_wins, ``common_part, ``common_requirement, ``common_storage,
       ``Mapping.extent, ``Placement.load, ``Placement.aligned,
       ``Pic.link_correct, ``Pic.link_fields, ``Pic.write_correct, ``Pic.check_iff, ``Pic.key_iff, ``Pic.slot_iff,
+      ``Pic.Bootstrap.addresses, ``Pic.Bootstrap.walk_load, ``Pic.Bootstrap.window,
       ``Pic.from_base, ``Pic.slot_offset,
       ``Pic.shared_slot, ``Pic.direct, ``Pic.link_loaded, ``Pic.biased_destination, ``Pic.relative_correct,
       ``Frames.retained, ``Frames.indexed, ``Frames.relative_exact, ``Frames.lookup,

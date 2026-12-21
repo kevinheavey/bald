@@ -7,6 +7,7 @@ open LinkObjects Relr.Elf
 structure Options where
   relax : Bool := true
   pie : Bool := false
+  pack : Bool := true
 
 def usesGot (b : ByteArray) : Bool :=
   match Objects.readInfoAs 8 1 b with
@@ -23,7 +24,7 @@ def Output.verified (x : Output) (b : ByteArray) : Bool :=
 
 def produce (j : Job) (opts : Options) : ResultOf Output := do
   if opts.pie then
-    let (p,fs) ← piePlan j opts.relax
+    let (p,fs) ← piePlan j opts.relax opts.pack
     return ⟨p,some fs⟩
   return ⟨← staticPlan j opts.relax,none⟩
 

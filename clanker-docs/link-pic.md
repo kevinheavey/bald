@@ -34,7 +34,7 @@ echo "$?"  # 42
 Both loads use one eight-byte slot. Omit `--no-relax` to let the linker
 turn eligible loads into LEAs. If there are no moving pointers left,
 the ELF entry is the requested function and there is no bootstrap or
-RELR table. Omit `-static-pie` for an ordinary fixed-address executable.
+relocation table. Omit `-static-pie` for an ordinary fixed-address executable.
 Use the same inputs and options with `--check`. External layout audits
 do not yet reconstruct GOT use or relaxation decisions.
 
@@ -69,21 +69,30 @@ plus the RELA addend minus the address of the field.
   Absolute symbols, command assignments, absent weak values and
   symbol sizes stay fixed. Direct PC fields can only target moving
   definitions. Narrow absolute addresses of moving definitions,
-  relative pointers at odd addresses or in read-only loads, and
+  relative pointers in read-only loads, and
   alignments above one page are rejected. Static PIE uses the default
   layout. It rejects linker scripts. GOT and PIE links do not yet
   support explicit PHDRS, constant pooling, local-exec TLS, frame compaction,
   `--eh-frame-hdr` or synthetic load boundary symbols.
 
-The linker measures compressed RELR space on the ordinary packed
-layout. It adds the startup code, read-only table and writable
-dynamic directory, then encodes the final addresses and checks the
-size. A single writable run can move as a unit without changing bitmap
-distances. The output has no interpreter or dependencies. The
+## Relative relocations
+
+By default, even pointer sites use RELR. The low bit of a RELR word
+distinguishes a bitmap from an address. An odd site goes in an
+`R_X86_64_RELATIVE` record in `.rela.dyn` instead. This can happen in
+packed C structs. Pass `-z nopack-relative-relocs` to use explicit
+addends for every moving pointer. The last packing flag wins, so
+`-z pack-relative-relocs` restores the default.
+
+The linker measures both tables on the ordinary packed layout. It adds
+the startup code, read-only tables and writable dynamic directory, then
+encodes the final addresses and checks the sizes. A single writable run
+can move as a unit without changing bitmap distances. The output has no interpreter or dependencies. The
 [entry routine](../verification/LinkPicStartup.lean) subtracts a
 link-time RIP from the corresponding runtime RIP, walks direct words
-and 63-bit windows, then jumps to the requested entry with the
-original stack and %rdx.
+and 63-bit windows, then installs the explicit addends with the
+same bias. It omits loops for empty tables and jumps to the requested
+entry with the original stack and %rdx.
 
 ## Large code model
 
@@ -123,14 +132,18 @@ For a successful link with a relative manifest, `Pic.link_loaded`
 uses the [independent program-header reader](../verification/RelrElf.lean)
 and [relative loader theorem](relr-proof.md) to establish the expected
 word values and visit counts for every bias and permutation of actions.
-This is a proof about the loader model. The kernel and execution of
-the x86 instruction stream are tested separately.
+[Bootstrap.addresses](../verification/LinkPicStartupProofs.lean)
+connects the carry, shift and cursor steps of the RELR loop to the
+actual table via the program headers. It allows every initial value
+of the cursor register. These proofs cover the loader and loop models.
+The kernel and execution of the x86 instruction stream are tested separately.
 
 From the repository root run
 
 ```sh
 python3 verification/link_pic.py "$ref" --bald target/debug/bald-elf
 python3 verification/link_pic_large.py "$ref" --bald target/debug/bald-elf
+python3 verification/link_pic_rela.py "$ref" --bald target/debug/bald-elf
 ```
 
 The [fixtures](../verification/link_pic.py) run assembly and PIC code
@@ -147,3 +160,8 @@ For these two controls the fixture independently decodes the RELR
 sites, checks their symbol-relative values and applies the load bias
 before execution. These files rely on a runtime for relocation. The
 Lean-linked PIE performs those writes itself.
+
+The [mixed-table cases](../verification/link_pic_rela.py) also replace
+the file contents of explicit targets with a sentinel before loading.
+The program checks the relocated values and neighboring bytes. This
+catches a bootstrap that adds the bias to the old word at a RELA site.

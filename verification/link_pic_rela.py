@@ -1,0 +1,121 @@
+"""Exercise the explicit and implicit relocation loops of a freestanding PIE."""
+
+import argparse
+from contextlib import chdir
+from pathlib import Path
+import struct
+import tempfile
+
+from link_pic import at_bias, damage, decode_relr, link, named_sections, section
+from link_reference_tools import assemble, at, require, run, symbols
+
+
+def records(data):
+    _, pos, size = section(data, ".rela.dyn")
+    return list(struct.iter_unpack("<QQQ", data[pos:pos+size]))
+
+
+def expected(syms):
+    value = syms["value"][0]
+    return {syms["even"][0]: value, syms["odd"][0]: value-8, syms["last"][0]: value+4}
+
+
+def control(linker, obj, pack):
+    # A producer may leave additional even sites in RELA.
+    image = Path(Path(linker).name + "-" + pack)
+    run(linker, "-static", "-pie", "--no-dynamic-linker", "-z", pack, "-o", image, obj)
+    data = image.read_bytes()
+    values = expected(symbols(image))
+    sites = decode_relr(data) if list(named_sections(data, ".relr.dyn")) else []
+    rest = records(data)
+    require(len(rest) + len(sites) == len(values), "external visit count")
+    loaded = bytearray(data)
+    for site in sites:
+        pos = at(data, site)
+        require(site % 2 == 0 and struct.unpack_from("<Q", data, pos)[0] == values.pop(site),
+                "external RELR addend")
+    for site, code, addend in rest:
+        require(code == 8 and values.pop(site) == addend, "external RELA record")
+    require(not values, "missing external pointer")
+    bias = 0x2000000000
+    for site, value in expected(symbols(image)).items():
+        struct.pack_into("<Q", loaded, at(data, site), value + bias)
+    at_bias(loaded, bias)
+
+
+def mixed(ref, others):
+    obj = assemble("mixed", """
+        .globl _start,value,even,odd,last
+        _start:
+            lea value(%rip),%rax
+            cmp %rax,even(%rip)
+            jne failed
+            sub $8,%rax
+            cmp %rax,odd(%rip)
+            jne failed
+            add $12,%rax
+            cmp %rax,last(%rip)
+            jne failed
+            cmpb $0x55,odd-1(%rip)
+            jne failed
+            cmpb $0x33,odd+8(%rip)
+            jne failed
+            mov (%rax),%edi
+            mov $60,%eax
+            syscall
+        failed: ud2
+        .data
+        .balign 8
+        even: .quad value
+              .byte 0x55
+        odd:  .quad value-8
+              .byte 0x33
+        .balign 8
+        last: .quad value+4
+        value: .long 11,42
+    """)
+    for pack, other in [("pack-relative-relocs", "nopack-relative-relocs"),
+                        ("nopack-relative-relocs", "pack-relative-relocs")]:
+        args = ["-static-pie", "-z", other, "-z", pack, obj]
+        data, syms = link(ref, pack, args, 42)
+        values = expected(syms)
+        compressed = pack == "pack-relative-relocs"
+        implicit = sorted(a for a in values if compressed and a % 2 == 0)
+        if compressed:
+            require(decode_relr(data) == implicit, "wrong mixed RELR set")
+        else:
+            require(not list(named_sections(data, ".relr.dyn")), "unwanted RELR table")
+        rows = records(data)
+        require(rows == sorted((a, 8, v) for a, v in values.items() if a not in implicit),
+                "wrong explicit addend or site")
+        tags = run("readelf", "-dW", pack)
+        require(all("(" + key + ")" in tags for key in ["RELA", "RELASZ", "RELAENT", "RELACOUNT"])
+                and ("(RELR)" in tags) == compressed, "bad explicit tags")
+        _, pos, _ = section(data, ".rela.dyn")
+        damage(ref, args, data, pos, pos+8, pos+16)
+        run(ref, "--check", pack, "-static-pie", "-z", other, obj, failure="does not satisfy")
+        # RELA must overwrite the target, even if its initial word is
+        # different. An add-to-memory implementation fails this test.
+        damaged = bytearray(data)
+        for site, _, _ in rows:
+            struct.pack_into("<Q", damaged, at(data, site), 0xeeeeeeeeeeeeeeee)
+        for bias in (-0x200000, 0, 0x40000000, 0x2000000000):
+            at_bias(damaged, bias)
+        for linker in others:
+            control(linker, obj, pack)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("ref", type=Path)
+    parser.add_argument("--bald", type=Path)
+    args = parser.parse_args()
+    ref = args.ref.resolve()
+    others = ["ld.bfd"] + ([args.bald.resolve()] if args.bald else [])
+    with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
+        mixed(ref, others)
+    print("Static PIE RELA and mixed RELR/RELA checks passed")
+
+
+if __name__ == "__main__":
+    main()

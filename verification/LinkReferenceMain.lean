@@ -24,6 +24,7 @@ private def usage :=
   "usage: link-reference ([--repair PREVIOUS] -o|--check|--audit|--audit-stripped) FILE [-e NAME] [-u NAME] " ++
   "[-T SCRIPT] [-L DIR] [-l LIBRARY] [--relax|--no-relax] [--relax-gp|--no-relax-gp] [--extend-branches] " ++
   "[--runtime|--eh-frame-hdr|-static-pie] [--gc-sections] [--defsym=NAME=VALUE] " ++
+  "[-z pack-relative-relocs|nopack-relative-relocs] " ++
   "[--orphan-handling=place|warn|error|discard] " ++
   "[--whole-archive|--no-whole-archive] " ++
   "[--fortran-common|--no-fortran-common|--archive-mode=gnu] (OBJ | ARCHIVE | --start-group ARCHIVE... --end-group)..."
@@ -59,6 +60,7 @@ private structure Arguments where
   relax : Option Bool := none
   extend : Bool := false
   pie : Bool := false
+  pack : Bool := true
   gp : Option Bool := none
   dirs : List String := []
   whole : Bool := false
@@ -85,6 +87,11 @@ private def option (a : Arguments) (flag arg : String) : ResultOf Arguments := d
   | "-L" | "--library-path" => return {a with dirs := arg :: a.dirs}
   | "-l" | "--library" =>
     return {a with items := .input (.file ("-l" ++ arg) a.whole) :: a.items}
+  | "-z" =>
+    match arg with
+    | "pack-relative-relocs" => return { a with pack := true }
+    | "nopack-relative-relocs" => return { a with pack := false }
+    | _ => throw usage
   | "--defsym" =>
     return { a with options.definitions := (← definition arg) :: a.options.definitions }
   | _ => throw usage
@@ -117,7 +124,7 @@ private def parse (a : Arguments) : List String → ResultOf Arguments
     | "--gc-sections" => parse { a with gc := true } rest
     | "--no-gc-sections" => parse { a with gc := false } rest
     | _ =>
-      if ["-L","-l","--library-path","--library","-T","-e","--entry","-u","--undefined","--defsym","--script","--orphan-handling"].contains arg then
+      if ["-z","-L","-l","--library-path","--library","-T","-e","--entry","-u","--undefined","--defsym","--script","--orphan-handling"].contains arg then
         let value :: tail := rest | throw usage
         parse (← option a arg value) tail
       else if ["-T","-L","-l"].any (arg.startsWith ·) then
@@ -274,7 +281,7 @@ private def readRequest (a : Arguments) (src : ScriptSource.State) (roots : Scri
   let r ← IO.ofExcept (if pic then lower opt else ScriptSymbols.resolve opt external lower observe)
   if opt.orphanPolicy == some .warn then
     warnOrphans (← IO.ofExcept (if pic then Pic.input r else observe r))
-  if pic then return .inl (r,.pic { pie := a.pie, relax := a.relax.getD true })
+  if pic then return .inl (r,.pic { pie := a.pie, relax := a.relax.getD true, pack := a.pack })
   return .inl (r,if runtime || Runtime.needsCompaction r then .runtime else .ordinary)
 
 private def writeImage (name : String) (b : ByteArray) : IO Unit := do

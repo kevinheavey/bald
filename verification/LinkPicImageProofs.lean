@@ -14,8 +14,8 @@ private theorem static_fields {j : Job} {relax : Bool} {plan : Plan}
   subst plan
   exact ⟨_,List.Subset.refl _⟩
 
-private theorem pie_fields {j : Job} {relax : Bool} {plan : Plan} {fs : Manifest}
-    (ok : piePlan j relax = .ok (plan,fs)) :
+private theorem pie_fields {j : Job} {relax pack : Bool} {plan : Plan} {fs : Manifest}
+    (ok : piePlan j relax pack = .ok (plan,fs)) :
     ∃ l, fields j l (atId l (freshId j)) relax ⊆ plan.fields := by
   obtain ⟨_,_,more⟩ := bind_read ok
   obtain ⟨_,_,more⟩ := bind_read more

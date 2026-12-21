@@ -333,8 +333,7 @@ def static_pie(ref, others):
     run(ref, "-o", "failed", "-T", "script.ld", "-static-pie", simple, failure="PIE with scripts")
     for source, reason in [
         (".long value", "absolute 32-bit"),
-        (".quad value", "even writable"),
-        (".data; .byte 0; .quad value", "even writable"),
+        (".quad value", "writable pointer"),
         (".long fixed - .", "PC-relative use"),
         (".data; .balign 8192; .byte 1", "page alignment"),
     ]:
