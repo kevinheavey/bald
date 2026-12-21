@@ -1,6 +1,5 @@
 import LinkReferenceArchArchive
-import LinkReferenceAArch64
-import LinkReferenceRiscV
+import LinkReferenceArchAudit
 import LinkReferenceMerge
 import LinkReferenceRuntimeImage
 import LinkReferenceStripped
@@ -226,7 +225,12 @@ def main (args : List String) : IO Unit := do
     unless verify (← IO.FS.readBinFile name) do
       throw (IO.userError "image does not satisfy the reference layout")
   | _ =>
-    let .inl (r,profile) := request | throw (IO.userError "alternate layout audits require x86-64")
-    if let .runtime := profile then throw (IO.userError "runtime images require --check")
-    let _ ← IO.ofExcept (Sharing.audit r (← IO.FS.readBinFile name) (mode == "--audit-stripped"))
-    pure ()
+    let stripped := mode == "--audit-stripped"
+    match request with
+    | .inl (r,profile) =>
+      if let .runtime := profile then throw (IO.userError "runtime images require --check")
+      let _ ← IO.ofExcept (Sharing.audit r (← IO.FS.readBinFile name) stripped)
+      pure ()
+    | .inr p =>
+      let _ ← IO.ofExcept (Arch.audit p (← IO.FS.readBinFile name) stripped)
+      pure ()

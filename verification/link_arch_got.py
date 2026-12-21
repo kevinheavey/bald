@@ -4,8 +4,9 @@ from pathlib import Path
 import shutil
 import struct
 
+from link_arch_audit import audit_damage, stripped
 from link_arch_tools import assemble, compare, damage, execute, reference, reject, signed, word
-from link_reference_tools import at, require, run, symbol_table_header
+from link_reference_tools import at, require, run, symbols, symbol_table_header
 
 
 def got_section(image):
@@ -93,6 +94,21 @@ spare: .long 0
                         "third GOT entry")
             damage(args.ref, inputs, image, sym["use"], sym["use"]+4, got, got+8)
             compare(args, qemu, path, inputs, 42)
+            if gc:
+                for name, tool in [("ref", args.ref), ("bald", args.bald), ("lld", args.lld)]:
+                    if not tool:
+                        continue
+                    check = path
+                    if name != "ref":
+                        check = path + "-plain." + name
+                        run(tool, "-static", "--no-relax", "-o", check, *inputs)
+                    run(args.ref, "--audit", check, *inputs)
+                    raw = Path(check).read_bytes()
+                    Path("pic-stripped").write_bytes(stripped(raw))
+                    run(args.ref, "--audit-stripped", "pic-stripped", *inputs)
+                    use_pc = symbols(check)["use"][0]
+                    slots = [got_target(raw, machine, use_pc+i) for i in [0, 16]]
+                    audit_damage(args.ref, inputs, raw, [at(raw, slot) for slot in slots])
 
         # Adjacent slots straddle a page, both before the code. Each
         # pair must address the page of its own slot.

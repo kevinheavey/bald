@@ -6,7 +6,9 @@ member of an archive. It accepts little-endian ELF64 objects and GNU
 regular and thin archives. The output uses the [static
 linker's](link-reference.md) packed layout with 4 KiB
 pages. Use `-o` for a new file and `--check` to validate its directory and
-live fields against the inputs. Alternate-layout audits and unwind sections are outside this profile.
+live fields against the inputs. Use `--audit` or `--audit-stripped` to
+validate another linker's placement. Unwind sections are outside this
+profile.
 
 ## Run the checks
 
@@ -19,9 +21,11 @@ python3 verification/link_arch.py "$LEAN_PATH/LinkReferenceMain" --bald target/d
 
 Clang's integrated assembler supplies the objects. Set `CLANG` to a
 cross-capable Clang if needed. The tests decode instruction words from
-the actual loads and damage individual fields. With `qemu-aarch64` on
-PATH they also execute the results, including Bald and LLD when supplied
-or installed. Each linker chooses its own layout.
+the actual loads and damage individual fields. The
+[audit tests](../verification/link_arch_audit.py) check independent Bald
+and LLD links when supplied or installed. With `qemu-aarch64` and
+`qemu-riscv64` on PATH the suite executes the corresponding images.
+Each linker chooses its own layout.
 
 ## Shared construction
 
@@ -45,6 +49,37 @@ and writes each live byte, halfword and 32-bit instruction that fits.
 [Materialization](../verification/LinkReferenceArchOutput.lean) checks
 that installing the encodings preserves placement and carries every
 requested write into the live plan.
+
+## Checking independent placements
+
+[Placement recovery](../verification/LinkReferenceArchInfer.lean)
+starts with the entry address. In a named audit it can also use symbols
+and unambiguous section headers. It follows address-bearing fields,
+including page pairs, calls, branches and absolute pointers. A stripped
+audit reads no section directory or symbols. It can fail if a contribution
+has no recoverable address, for example when GC is disabled and a section
+is never referenced. A stripped audit checks loaded code and data. Symbol
+publication requires the named audit.
+
+The [audit](../verification/LinkReferenceArchAudit.lean) only tries
+shortened RISC-V instructions at eligible input sites. It accepts a
+longer encoding even if a shorter one would fit, and allows different
+orders of complete NOPs in ALIGN padding. For distant AArch64 branches
+it recognizes executable x16 literal-load and ADRP/ADD veneers. At an
+unresolved weak CALL26 it accepts both BL to the next instruction and
+a NOP. The latter preserves LR. This is an ABI fallthrough check, with
+no claim that the two forms produce identical register state.
+The external static GOT may be read-only or writable and use a
+different slot order. The checker reconstructs the slots from the
+references and validates all pointers.
+
+The [audit proof](../verification/LinkReferenceArchAuditProofs.lean)
+requires the ELF machine, ABI flags, entry alignment and static mapping
+contract. It relates every re-encoded write to bytes read from the
+candidate's PT_LOAD segments. It also proves agreement with a fresh
+full write at the recovered addresses and encoding choices. Discovery
+can reject unfamiliar optimizations or ambiguous layouts. Validation
+is independent of how the candidate placement was found.
 
 ## Static global offset table
 
