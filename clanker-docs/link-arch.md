@@ -78,12 +78,13 @@ publication requires the named audit.
 
 GNU strip can leave an empty RV64 load at the first page boundary
 after the end of the file when removing the section headers. The static
-[audit proof](../verification/LinkReferenceArchLoad.lean) shows that a
-load past the file must have both sizes zero and start at that boundary.
-Removing such a header preserves every file translation and loaded byte.
-The [tests](../verification/link_arch_empty.py) exercise both machines,
-including rejection of nonempty loads, BSS with an out-of-bounds file offset,
-wrong offsets, permissions and virtual addresses.
+[audit proof](../verification/LinkReferenceArchLoad.lean) shows that
+without an [over-aligned BSS input](link-reference.md#packed-layout)
+in that load, both sizes must be zero and the offset must equal that
+boundary. Removing such a header preserves every file translation and
+loaded byte. The [tests](../verification/link_arch_empty.py) exercise
+both machines, including rejection of missing file bytes, unclaimed
+BSS, wrong offsets, permissions and virtual addresses.
 
 The [audit](../verification/LinkReferenceArchAudit.lean) only tries
 shortened RISC-V instructions at eligible input sites. It accepts a

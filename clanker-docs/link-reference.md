@@ -709,6 +709,18 @@ file ranges. [The regression](../verification/link_reference_bss_load.py)
 audits a COMMON allocation with both full and stripped outputs, then
 checks that supplying a file byte or overlapping memory is rejected.
 
+GNU `strip --strip-section-headers` can remove trailing file padding
+from an LLD image. For an over-aligned BSS load the least file offset
+congruent to the virtual address can then be past EOF. The
+[static audit](../verification/LinkReferenceSpec.lean) requires a live,
+nonempty NOBITS input inside that load with matching permissions and
+alignment. [`Mapping.past_bss`](../verification/LinkReferenceRuntime.lean)
+proves the offset is exactly `p_vaddr % p_align`, the file size is zero
+and every byte of the mapped range reads as zero. The
+[tests](../verification/link_reference_wide_bss.py) reject a later
+congruent offset, a false alignment, a missing file byte and an
+unrelated load claiming the same reservation.
+
 The default [section planner](../verification/LinkReferencePacking.lean)
 collects equal input names with matching permissions, storage type,
 link-order and large-section flags. Each group preserves input order
