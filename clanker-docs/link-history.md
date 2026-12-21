@@ -72,6 +72,20 @@ placements. The [unwind theorem](../verification/LinkHistoryProofs.lean)
 shows that searching for the same instruction offset in a live input
 returns that input's range on both sides, even after movement.
 
+## Incremental ELF writes in Lean
+
+[LinkDelta](../verification/LinkDelta.lean) computes a physical write queue from
+the previous file and the new plan. It resizes the file, skips matching
+fields at their new offsets and clears nonzero bytes in newly exposed
+gaps. A sorted pass finds the gaps even when the fields arrive out of order.
+`patch_exact` proves that, for any old file and any disjoint, in-bounds
+plan of byte writes, executing the queue produces the entire file that
+a fresh writer would build from zero. `patch_null` proves the queue is empty
+exactly when resizing alone suffices. [The cell adapter](../verification/LinkDeltaCells.lean)
+also proves equality on malformed layouts, including overlapping entries
+and out-of-range writes. These proofs concern the Lean writer. Bald can use
+different placements, padding and store boundaries.
+
 ## Thin archive edits
 
 [The thin archive history](../verification/link_thin_history.py) keeps the
