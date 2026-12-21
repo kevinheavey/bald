@@ -120,12 +120,13 @@ def read (loader : Name) (b : ByteArray) (now : Bool := false)
   need (parts.all fun p => p.block.markers.isEmpty &&
     page % max 1 p.alignment == 0 && (!p.zeroFill || LinkObjects.isTls p.flags))
     "unsupported marker, alignment or ordinary BSS"
+  let slots := exceptions.toList.flatMap Exceptions.Input.slots
   let globals := f.symbols.toList.filter fun s => s.binding != 0
   need (decide (globals.map Objects.Symbol.name).Nodup && globals.all fun s =>
     (s.binding == 1 && s.name != ascii "_start" && s.name != start.name &&
       (s.other == 0 || (lang.rustStd && s.other == 2 && s.kind == 2 && s.name != ascii "main" &&
         parts.any (fun p => p.block.id == s.sect && p.flags == 6 && s.value < p.size)))) ||
-      (exceptions.isSome && s.name == lang.reference))
+      slots.any (·.reference == s.name))
     "expected unique strong names without startup definitions"
   let some main := globals.find? (·.name == ascii "main") | throw "missing main"
   let groups ← (parts.map family).eraseDups.mapM (pack b f parts)
@@ -137,15 +138,25 @@ def read (loader : Name) (b : ByteArray) (now : Bool := false)
   let undefs := globals.filter fun s => s.sect == 0 && s.name != ascii "_GLOBAL_OFFSET_TABLE_"
   let scope := match rust with
     | some lib => functions ++ (Cxx.resume :: lib.functions)
-    | none => if exceptions.isSome then functions ++ Cxx.functions else functions
+    | none => if exceptions.isSome then functions ++ Cxx.imports else functions
   let sources := snapshots libs runtime
   let providers ← (sources.take libs.length).mapM readLibrary
   let available := (scope.map fun i => Offer.mk i false) ++ providers.flatMap offers
   let resolved ← undefs.mapM (resolveImport available)
-  need (resolved.all (·.kind == 2)) "expected function import"
+  need (resolved.all fun i => i.kind == 2 ||
+    (Cxx.types.contains i && slots.any (·.target == i.name))) "expected function or checked RTTI"
   let keys := undefs.map fun s => key s.name
   let resolve : Resolve := fun k => u.object.defs.find? (·.key == k)
+  -- Keep the personality first in .rela.dyn. A type pointer can
+  -- serve several separate handlers or functions.
   let mut refs := [call]
+  for slot in slots do
+    let some data := groups.find? (·.piece.label == ".data") | throw "missing exception data"
+    let some target := data.slots.find? (·.part.block.id == slot.id)
+      | throw "unplaced exception reference"
+    let idx := keys.idxOf (key slot.target)
+    need (idx < keys.length) "missing exception runtime symbol"
+    refs := ⟨target.addr,idx+2,false,0⟩ :: refs
   let mut internal := []
   let mut locals := []
   for g in groups do
@@ -153,11 +164,11 @@ def read (loader : Name) (b : ByteArray) (now : Bool := false)
       for r in x.part.block.sites do
         if r.kind == .literal then continue
         let some k := r.key | throw "missing PIE target"
-        if exceptions.any (·.slot == x.part.block.id) then
-          let idx := keys.idxOf k
-          need (k == key lang.personality && idx < keys.length && r.kind == .abs64 &&
-            r.offset == 0 && r.addend == 0) "invalid exception personality pointer"
-          refs := ⟨x.addr,idx+2,false,0⟩ :: refs
+        if slots.any (·.id == x.part.block.id) then continue
+        if g.piece.label == ".gcc_except_table" then
+          need (r.kind == .pc32 && r.addend == 0 && slots.any (fun s => key s.reference == k))
+            "expected RTTI displacement"
+          internal := r :: internal
           continue
         if rust.isSome && g.piece.label == ".data" then
           let some d := resolve k | throw "missing local Rust pointer target"
@@ -172,7 +183,7 @@ def read (loader : Name) (b : ByteArray) (now : Bool := false)
         else
           let offset := x.addr+r.offset
           let idx := keys.idxOf k
-          need (idx < keys.length && r.kind == .plt32 && r.addend == -4 && r.offset > 0 &&
+          need (resolved[idx]?.any (·.kind == 2) && r.kind == .plt32 && r.addend == -4 && r.offset > 0 &&
             [0xe8,0xe9].contains (text.piece.content.getD (offset-1) 0)) "expected libc PLT32 branch"
           refs := ⟨offset,idx+2,true,2^64-4⟩ :: refs
   need (decide (locals.map LocalPointer.offset).Nodup) "duplicate Rust pointer"

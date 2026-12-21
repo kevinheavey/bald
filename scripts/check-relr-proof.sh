@@ -182,6 +182,7 @@ check_dynamic_images() {
     python3 verification/link_dynamic_tls_local.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
     python3 verification/link_libc.py "$out/LinkReferenceDynamicMain" --bald "$linker"
     python3 verification/link_libc_cxx.py "$out/LinkReferenceDynamicMain" --bald "$linker"
+    python3 verification/link_libc_types.py "$out/LinkReferenceDynamicMain" --bald "$linker"
     python3 verification/link_libc_rust.py "$out/LinkReferenceDynamicMain" --bald "$linker"
     python3 verification/link_dynamic_app.py "$out/LinkReferenceDynamicMain" --bald "$linker"
     python3 verification/link_reference_unwind.py "$out/LinkReferenceDynamicMain" --shared --bald "$linker"

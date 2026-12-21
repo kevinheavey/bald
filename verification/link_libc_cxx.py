@@ -115,9 +115,9 @@ def invalid(ref, obj):
         Path("bad.o").write_bytes(changed)
         run(ref, "-o", "bad", *ARGS, "bad.o", failure="uncaught exception")
         require(not Path("bad").exists(), "published invalid C++ image")
-    typed = SOURCE.replace("catch (...)", "catch (const std::out_of_range&)")
+    typed = SOURCE.replace("catch (...)", "catch (const std::length_error&)")
     run("g++", *FLAGS, "-O1", "-c", "-x", "c++", "-", "-o", "typed.o", source=typed)
-    run(ref, "-o", "bad", *ARGS, "typed.o", failure="unsupported LSDA relocation")
+    run(ref, "-o", "bad", *ARGS, "typed.o", failure="unsupported C++ type")
 
 
 def replay(ref, bald, name, flags, source, call):

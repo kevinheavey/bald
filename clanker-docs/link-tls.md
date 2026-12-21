@@ -186,7 +186,8 @@ For Linux x86-64 with glibc 2.34 or later, `--glibc` links a single
 PIE object that defines `main`. The linker supplies the entry point and
 a dependency on `libc.so.6`. The C and C++ paths need no CRT object or
 host library at link time. [Rust panic handling](link-unwind.md#rust-panics-in-a-pie)
-takes a shared Rust standard library from the same toolchain as the object. The interpreter receives control from the kernel, assigns FS
+takes a shared Rust standard library from the same toolchain as the
+object. The interpreter receives control from the kernel, assigns FS
 and initializes TLS for the main thread and for pthreads.
 
 ```sh
@@ -216,8 +217,8 @@ at GLIBC_2.34 and `puts`, `printf`, `getenv`, `getpid`, `backtrace`,
 The object can use local-exec TLS and PC-relative addressing in code. Simple GNU and LLVM
 zR [unwind records](link-unwind.md#dynamic-images) are indexed automatically.
 The [C++ exception profile](link-unwind.md#c-exceptions-in-a-pie)
-adds a specific weak hidden personality pointer in a COMDAT group,
-its dynamic relocation and the required language runtime imports.
+adds weak hidden COMDAT pointers to the personality routine and
+supported RTTI objects, their dynamic relocations and runtime imports.
 Other globals must be strong and default-visible, except for hidden
 Rust function definitions used internally. Ordinary BSS, other groups
 and global constructors remain outside this profile. The Rust path also
