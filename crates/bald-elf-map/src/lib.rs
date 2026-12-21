@@ -36,10 +36,54 @@ pub fn render_map_into(
     layout: MapLayout<'_, '_>,
     (lld, demangle): (bool, bool),
 ) {
+    render_map_in(None, out, files, resolution, layout, (lld, demangle));
+}
+
+/// Render into the destination, sharing large maps across the link's workers.
+pub fn render_map_in(
+    par: Option<&bald_par::Par>,
+    out: &mut Vec<u8>,
+    files: &[input::FileRef],
+    resolution: &Resolution,
+    layout: MapLayout<'_, '_>,
+    (lld, demangle): (bool, bool),
+) {
+    let par = par.filter(|_| rayon::current_num_threads() > 1);
     if lld {
-        lld::render(out, files, resolution, layout, demangle)
+        lld::render(par, out, files, resolution, layout, demangle)
     } else {
         gnu::render(out, files, resolution, layout, demangle)
+    }
+}
+
+/// Keep each input with its symbols. Bound the number of inputs in
+/// flight and collect in input order regardless of worker scheduling.
+fn append_rows<T: Sync>(
+    par: Option<&bald_par::Par>,
+    out: &mut Vec<u8>,
+    rows: &[T],
+    render: impl Fn(&mut Vec<u8>, usize, &[T]) + Sync,
+) {
+    use rayon::iter::{IndexedParallelIterator, ParallelIterator};
+    const CHUNK: usize = 1024;
+    const BATCH: usize = 64 * CHUNK;
+    let Some(par) = par.filter(|_| rows.len() >= 2 * CHUNK) else {
+        render(out, 0, rows);
+        return;
+    };
+    for (batch, part) in rows.chunks(BATCH).enumerate() {
+        let chunks: Vec<_> = par
+            .chunks(part, CHUNK)
+            .enumerate()
+            .map(|(i, rows)| {
+                let mut chunk = Vec::with_capacity(rows.len() * 256);
+                render(&mut chunk, batch * BATCH + i * CHUNK, rows);
+                chunk
+            })
+            .collect();
+        for chunk in chunks {
+            out.extend_from_slice(&chunk);
+        }
     }
 }
 

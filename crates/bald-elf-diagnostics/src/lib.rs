@@ -5,7 +5,7 @@ use bald_address_domains::FileOffset;
 use bald_args_diagnostics::{Diagnostics, WarningDependency};
 use bald_dynamic::SharedObject;
 use bald_elf_driver_inputs::check_shlib_undefined_with_action;
-use bald_elf_map::{MapLayout, render_map_into};
+use bald_elf_map::{MapLayout, render_map_in};
 use bald_input_types::FileRef;
 use bald_layout_dyn_common::needed::{NeededLibraries, closure};
 use bald_layout_merge_types::OutputSection;
@@ -256,7 +256,7 @@ pub fn check<'link>(
     )?;
     post_layout.map.write(par, output_transaction, &cross_reference, |lld, archive| {
         let mut out = archive.to_vec();
-        render_map_into(&mut out, files, resolution, layout.map, (lld, post_layout.symbol_uses.demangle));
+        render_map_in(Some(par), &mut out, files, resolution, layout.map, (lld, post_layout.symbol_uses.demangle));
         out.extend_from_slice(&cross_reference);
         out
     })

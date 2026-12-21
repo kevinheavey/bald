@@ -41,6 +41,27 @@ fn messages(out: &Output) -> Vec<String> {
         .collect()
 }
 
+#[test]
+fn parallel_maps_keep_equal_address_aliases_in_order() {
+    use std::fmt::Write;
+
+    skip_unless!(have_llvm_mc());
+    let dir = &scratch_dir();
+    let mut source = String::from(".globl _start\n.text\n_start: ret\n");
+    for i in 0..6001 {
+        writeln!(source, ".section .text.f{i},\"ax\",@progbits\n.globl z{i}, a{i}, b{i}\nz{i}:\na{i}:\nb{i}: ret")
+            .unwrap();
+    }
+    assemble(dir, "many", &source, &[]);
+    for flavor in ["ld.lld", "ld.bfd"] {
+        let map =
+            |workers: &str| link(dir, flavor, &["many.o", "--cache=0", "--print-map", workers, "-o", "out"]).stdout;
+        let serial = map("--threads=1");
+        assert!(String::from_utf8_lossy(&serial).lines().any(|line| line.ends_with(" z6000")));
+        assert!(serial == map("--threads=4"), "{flavor} changed the map with four workers");
+    }
+}
+
 /// A `--cref` table's rows for `symbol`: the definer first, then the
 /// referencing files.
 fn cref_rows(table: &str, symbol: &str) -> Vec<String> {

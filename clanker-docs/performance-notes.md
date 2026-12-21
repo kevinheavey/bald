@@ -2314,6 +2314,38 @@ Total CPU changed by +1.4% and −1.8% respectively. Synthetic maps with
 up to 65,540 functions matched with and without folding and with
 one and eight workers.
 
+### Sorting and formatting large LLD maps with the existing pool
+
+Sort the contribution and symbol lists in parallel from 16,384
+entries, keeping equal-valued symbol rows stable. For an output
+section containing at least 2,048 input contributions, format groups
+of 1,024 at a time. Each group locates its own symbol range. Assemble
+the chunks in order every 65,536 inputs to limit temporary storage.
+Keep headers, synthetic symbols, thunks and script assignments in
+their original positions.
+
+Compare against `615f06eb62` with the previous seven cases and the same
+pair counts. All map and ELF bytes matched.
+
+| Map | Map MiB | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: | ---: |
+| rustc-driver | 233 | 836 → 538 | −35.1% | −35.4% |
+| rustc-driver, no demangling | 235 | 555 → 505 | −9.4% | −11.6% |
+| Mold | 68 | 515 → 335 | −34.9% | −33.7% |
+| Blender release | 152 | 947 → 521 | −45.1% | −44.0% |
+| Zed | 1837 | 7047 → 4296 | −39.0% | −38.8% |
+| Chrome release x86-64 | 732 | 4729 → 2748 | −41.9% | −41.5% |
+| kernel, partial, LLD | 23 | 656 → 618 | −5.5% | −4.7% |
+
+Both rustc-driver cases, Mold, Blender and Zed cleared a 1% improvement
+on both clocks after Holm correction across these seven cases.
+
+The extra work is visible in two more runs per arm with stats and no
+fork. Whole-link CPU time rose by 15% for rustc-driver, 7% for Mold,
+12% for Zed and 11% for Chrome. Mean peak RSS changed by +93, −6,
++177 and +171 MiB respectively. Parallel work only runs when a map is
+requested and the link has multiple workers.
+
 ## ELF relinks with a large version script (i9-14900K, 2026-12-20)
 
 Even an unchanged Bevy link checks the 195 MiB export list. The existing

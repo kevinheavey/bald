@@ -219,7 +219,8 @@ pub fn finish<'link>(
         let order: Vec<_> =
             (0..bin.outsecs.secs.len()).map(bald_layout_merge_types::OutputSectionId::from_usize_unchecked).collect();
         let mut map = archive.to_vec();
-        bald_elf_map::render_map_into(
+        bald_elf_map::render_map_in(
+            Some(par),
             &mut map,
             files,
             &*resolution,

@@ -54,6 +54,7 @@ struct SymbolRow<'a> {
 }
 
 pub fn render(
+    par: Option<&bald_par::Par>,
     out: &mut Vec<u8>,
     files: &[FileRef],
     resolution: &Resolution,
@@ -81,7 +82,12 @@ pub fn render(
             }
         }
     }
-    rows.sort_unstable_by_key(|row| (row.position, row.offset, row.input));
+    let order = |row: &Contribution| (row.position, row.offset, row.input);
+    if let Some(par) = par.filter(|_| rows.len() >= 16384) {
+        par.sort_unstable_by_key(&mut rows, order);
+    } else {
+        rows.sort_unstable_by_key(order);
+    }
     let mut row_of = RowIndex::new(layout);
     for (index, row) in rows.iter().enumerate() {
         row_of.set(row.input, index);
@@ -90,13 +96,18 @@ pub fn render(
     let mut symbols = symbols(files, resolution, layout, &row_of, &rows);
     drop(row_of);
     drop(folded);
-    symbols.sort_by_key(|symbol| (symbol.row, symbol.value));
+    // Keep the original local-then-global order for equal-valued aliases.
+    let key = |symbol: &SymbolRow<'_>| (symbol.row, symbol.value);
+    if let Some(par) = par.filter(|_| symbols.len() >= 16384) {
+        par.sort_by_key(&mut symbols, key);
+    } else {
+        symbols.sort_by_key(key);
+    }
     let extras = extra_symbols::<true>(files, resolution, layout);
     let thunks = thunks(layout);
     out.reserve(128 * (rows.len() + symbols.len() + layout.order.len() + 1));
     let _ = writeln!(out, "{:>width$} {:>width$} {:>8} {:>5} Out     In      Symbol", "VMA", "LMA", "Size", "Align");
     let mut row_index = 0;
-    let mut symbol_index = 0;
     for (position, &section) in layout.order.iter().enumerate() {
         let output = &layout.outsecs[section];
         prefix(out, width, output.addr, output.lma.get(), output.size, output.align);
@@ -111,30 +122,46 @@ pub fn render(
             out.extend_from_slice(&output.name);
             out.extend_from_slice(b")\n");
         }
-        while let Some(row) = rows.get(row_index).filter(|row| row.position == position) {
-            let object = files[row.input.file().index()];
-            let section = row.input.section().index();
-            let header = &object.sections[section];
-            let size = row.size;
-            let address = output.addr + row.offset;
-            let load = output.lma.get() + row.offset;
-            prefix(out, width, address, load, size, header.sh_addralign.max(1));
-            out.extend_from_slice(b"        ");
-            out.extend_from_slice(&object.origin.source(object.name).display_bytes());
-            out.extend_from_slice(b":(");
-            out.extend_from_slice(object.section_name(header));
-            if layout.placements[row.input.file().index()][section].out_sec == bald_layout_placement::EH_FRAME_SEC {
-                let _ = write!(out, "+0x{:x}", row.offset);
-            }
-            out.extend_from_slice(b")\n");
-            while let Some(symbol) = symbols.get(symbol_index).filter(|symbol| symbol.row == row_index) {
-                prefix(out, width, symbol.value, load.wrapping_add(symbol.value.wrapping_sub(address)), symbol.size, 1);
-                out.extend_from_slice(b"                ");
-                out.extend_from_slice(&symbol_name::<true>(symbol.name, demangle));
-                out.push(b'\n');
-                symbol_index += 1;
-            }
-            row_index += 1;
+        let end = row_index + rows[row_index..].partition_point(|row| row.position == position);
+        if end != row_index {
+            crate::append_rows(par, out, &rows[row_index..end], |out, offset, chunk| {
+                let first = row_index + offset;
+                let mut symbol_index = symbols.partition_point(|symbol| symbol.row < first);
+                for (row_index, row) in (first..).zip(chunk) {
+                    let object = files[row.input.file().index()];
+                    let section = row.input.section().index();
+                    let header = &object.sections[section];
+                    let size = row.size;
+                    let address = output.addr + row.offset;
+                    let load = output.lma.get() + row.offset;
+                    prefix(out, width, address, load, size, header.sh_addralign.max(1));
+                    out.extend_from_slice(b"        ");
+                    out.extend_from_slice(&object.origin.source(object.name).display_bytes());
+                    out.extend_from_slice(b":(");
+                    out.extend_from_slice(object.section_name(header));
+                    if layout.placements[row.input.file().index()][section].out_sec
+                        == bald_layout_placement::EH_FRAME_SEC
+                    {
+                        let _ = write!(out, "+0x{:x}", row.offset);
+                    }
+                    out.extend_from_slice(b")\n");
+                    while let Some(symbol) = symbols.get(symbol_index).filter(|symbol| symbol.row == row_index) {
+                        prefix(
+                            out,
+                            width,
+                            symbol.value,
+                            load.wrapping_add(symbol.value.wrapping_sub(address)),
+                            symbol.size,
+                            1,
+                        );
+                        out.extend_from_slice(b"                ");
+                        out.extend_from_slice(&symbol_name::<true>(symbol.name, demangle));
+                        out.push(b'\n');
+                        symbol_index += 1;
+                    }
+                }
+            });
+            row_index = end;
         }
         for &(_, address, size) in thunks.iter().filter(|(owner, _, _)| *owner == section) {
             prefix(out, width, address, output.lma.get() + address - output.addr, size, 4);
