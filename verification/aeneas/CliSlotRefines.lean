@@ -68,7 +68,7 @@ theorem coff_table (key : Str) : coff key = ok (folded (bytes key) coffNames) :=
   simp only [coff, eqFold, bind_ok, decide_eq_true_eq, PDB_PAGE_SIZE, coffNames, translations,
     List.map_cons, List.map_nil, List.cons_append, List.nil_append, folded, distribute]
 
-private theorem delimiter (w : Str) (c : Char) (b : Std.U8) (byte : character c = [b]) :
+theorem delimiter (w : Str) (c : Char) (b : Std.U8) (byte : character c = [b]) :
     ∃ t, before w c = ok t ∧ bytes t = (bytes w).takeWhile (· != b) := by
   obtain ⟨v, call, parts⟩ := CliText.split w c b byte
   unfold partition at parts

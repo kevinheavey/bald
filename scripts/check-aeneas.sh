@@ -736,7 +736,8 @@ cli() {
         CliCount CliCountRefines CliThreadCounts CliThreadsRefines CliThreadParse CliThreadState
         CliThreadRequest CliThreadJoined CliThreadPrepare CliThreadRoute CliThreadRun CliThreadError
         CliThreadHistory CliValidateCoff CliValidateNames CliValidatePe CliValidateFlags CliValidateGnu
-        CliValidateRefines CliValidateRun CliValidateThread CliFlavorRefines CliAudit)
+        CliValidateRefines CliValidateRun CliValidateThread CliFlavorRefines
+        CliPathRefines CliRoleRefines CliRoleRun CliAudit)
     translate cli_scan driver-options --include bald_driver_option_bounds \
         --start-from crate::scan::wasm_selected --include bald_args_spelling::program::Flavor \
         --include bald_args_spelling::wasm::separate_value \
@@ -825,6 +826,7 @@ cli() {
         --start-from crate::ShortVersion::select
     translate cli_errors args-parser --no-code-duplication \
         --include bald_args_pe_gnu --include bald_driver_options --include bald_args_last_wins \
+        --include bald_args_pe_options::slash --start-from crate::word_role \
         --start-from crate::last_wins_grammar --start-from bald_args_last_wins::Occurrence::reject \
         --start-from bald_args_last_wins::Deferred::begin --start-from bald_args_last_wins::Deferred::coff \
         --start-from bald_args_last_wins::Deferred::map_info_error --start-from bald_args_last_wins::Deferred::without_map \

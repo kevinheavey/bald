@@ -855,6 +855,18 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   supplies `utput` to `-o`, and `--output=` has already supplied its value.
   An abbreviation search supplies a name or no result. The proof derives
   the count even for that name.
+* [File or switch](../verification/aeneas/CliRoleRefines.lean) checks
+  the parser’s decision on a decoded argument. The ELF LLD and MinGW
+  grammars or an active LLD mode skip empty words. The COFF driver and
+  native COFF-only mode can answer help and version requests immediately.
+  Only the native and COFF grammars treat a leading slash as a possible
+  option prefix. [The path proof](../verification/aeneas/CliPathRefines.lean)
+  checks for another slash before the first colon, so `/out/file` is a
+  path and `/out:/dir/file` remains a possible option.
+  [The combined proof](../verification/aeneas/CliRoleRun.lean) connects
+  that decision to validation and preparation for switches that reach
+  those calls unchanged. It takes the active mode and COFF-only state as
+  inputs. Native argument transport and path existence are outside it.
 * [Validation](../verification/aeneas/CliValidateRefines.lean) checks
   rejection and the short joined option bit for every driver. It covers
   [Bald and driver extensions](../verification/aeneas/CliValidateNames.lean),

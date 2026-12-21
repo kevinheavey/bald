@@ -49,3 +49,25 @@ fn slashes_in_option_values_do_not_turn_options_into_inputs() {
         .is_err()
     );
 }
+
+#[test]
+fn explicit_elf_treats_even_coff_help_and_output_names_as_files() {
+    let words = ["/?", "/HeLp", "/out:/δοκιμή.exe", "/tmp/f:obj", "//server/lib.a"];
+    for program in ["ld.bfd", "ld.lld"] {
+        let ControlFlow::Continue(args) = crate::support::driver(program, words).unwrap() else {
+            panic!("{program} interpreted a path as a print request");
+        };
+        let paths: Vec<&str> = args
+            .common
+            .inputs
+            .iter()
+            .map(|input| match &input.kind {
+                InputKind::File(path) => path.as_ref(),
+                InputKind::NativeFile(_) | InputKind::ScriptFile(_) | InputKind::Lib(_) | InputKind::Framework(_) => {
+                    panic!("expected a file")
+                }
+            })
+            .collect();
+        assert_eq!(paths, words);
+    }
+}
