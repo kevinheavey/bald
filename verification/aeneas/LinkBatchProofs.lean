@@ -216,6 +216,7 @@ run_cmd do
       ``Registered.agrees, ``Registered.file, ``scanned, ``link_scanned, ``audit_scanned,
       ``stripped_scanned, ``sharded_scanned,
       ``winner_query, ``missing_query, ``same_destination_iff, ``native_numbering, ``native_rows,
+      ``Writer.loaded, ``Written.normal, ``Written.supplied,
       ``step_ok, ``replay, ``LinkObjects.Rows.ordered, ``all_parts,
       ``link_agrees, ``audit_agrees, ``stripped_agrees] do
     for ax in ← Lean.collectAxioms thm do

@@ -2468,6 +2468,13 @@ enter the reconstruction proof.
    views, for GNU and for LLD without GNU unique definitions. It
    still leaves the writer views' normalized tables in place.
 
+   The [section loop](../verification/aeneas/LinkBatchLoop.lean) now
+   accepts any fresh dispatch input that [supplies](../verification/aeneas/LinkBatchStep.lean)
+   the required tables at its live uses. Only SIZE32 and SIZE64
+   require size entries. The fresh run with such an input and the
+   repair run produce the same entire buffer, including bytes outside
+   the written fields. The original writer views are instances.
+
    [Whole-link numbering](../verification/aeneas/LinkBatchShards.lean)
    shares this allocation across every initialized contribution in a
    fresh link. [The input proof](../verification/aeneas/LinkBatchInputs.lean)
