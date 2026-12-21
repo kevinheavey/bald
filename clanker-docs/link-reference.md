@@ -1789,8 +1789,15 @@ placements from the entry and relocation graph alone.
    follows the ID back to its owner. No condition is imposed on the
    order of IDs or how many times a global is used.
 
-   Rust builds that bitmap from one zero-or-one byte per key. The
-   [byte proof](../verification/aeneas/LinkKeyByte.lean) checks the
+   Rust [borrows the finished array](../verification/aeneas/LinkKeyWords.lean)
+   in groups of eight bytes, then eight groups per word. For an aligned
+   partition both borrows leave empty remainders. [Each flag](../verification/aeneas/LinkKeyChunks.lean)
+   still identifies its original occurrence byte. The translated
+   [range operation](../verification/aeneas/LinkKeyWindow.lean) selects
+   a shard's words from that shared view and runs the numbering loop.
+   This includes empty shards and ranges starting after the first word.
+
+   The [byte proof](../verification/aeneas/LinkKeyByte.lean) checks the
    little-endian load, wrapping multiply and shift on all 256 inputs.
    [The word loop](../verification/aeneas/LinkKeyWord.lean) preserves
    the order of all 64 flags. [Numbering](../verification/aeneas/LinkKeyNumbering.lean)
@@ -1799,9 +1806,8 @@ placements from the entry and relocation graph alone.
    [resulting ID](../verification/aeneas/LinkKeyRange.lean) counts
    earlier presence bytes, including any previous range of that shard.
    This assumes word-aligned disjoint slices installed at the original
-   offsets, valid counts and matching name entries. Hash table probing,
-   concurrent marking and publication of the slices remain outside the
-   proof. [A native test](../crates/bald-resolve-shards/tests/sparse_exclusions.rs)
+   offsets, valid counts and matching name entries. Hash table probing
+   and publication of the slices remain outside the proof. [A native test](../crates/bald-resolve-shards/tests/sparse_exclusions.rs)
    compares the file slots and lookups with independent shard and key
    order on a partitioned table of 16,384 names.
 

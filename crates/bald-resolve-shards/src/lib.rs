@@ -427,7 +427,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
     // SAFETY: phase 1's writers are done; AtomicU8 has u8's layout.
     let seen: &[u8] =
         keyed.as_ref().map_or(&[], |keyed| unsafe { &*(std::ptr::from_ref(&*keyed.seen) as *const [u8]) });
-    let seen = seen.as_chunks::<8>().0.as_chunks::<8>().0;
+    let seen = bald_resolve_names::key_words(seen);
     // A name's identity without reading its symbol: confirm hash and length.
     let identity_of = |file_idx: usize, occ: &Occ| -> (u64, u32) {
         match occ.name() {
@@ -463,8 +463,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
     let number_shard = |(s, owned): (usize, KeyWords<'_>)| -> (u32, u32, Shard) {
         let mut keyed_count = 0u32;
         for (first_word, bases, bits) in owned {
-            let words = &seen[first_word..first_word + bases.len()];
-            keyed_count = bald_resolve_names::number_keys(words, bases, bits, keyed_count);
+            keyed_count = bald_resolve_names::number_range(seen, first_word, bases, bits, keyed_count);
         }
         let reserve = distinct.map_or(0, |distinct| distinct[s]);
         let mut extra: Shard = Shard::with_capacity_in(reserve, ArenaAlloc::new(storage));
