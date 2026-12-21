@@ -218,7 +218,20 @@ new load, so a large address gap costs no file space.
 The planner consumes live contributions in selector order, including
 exact names, trailing stars, sorting, overlapping selectors and orphan
 insertion. A selector-only body with no matches emits no header.
-Top-level assignments to `.` and output addresses can refer to earlier sections.
+Top-level assignments to `.` and output addresses can refer to earlier
+sections.
+
+`SIZEOF_HEADERS` is the ELF header size plus the program header table
+size. Its value can affect whether two outputs share a load. The
+[planner](../verification/LinkReferenceScript.lean) tries feasible load
+counts in ascending order and takes the first whose placement reproduces
+that count. It rejects a script that alternates between two counts with
+no fixed point. The [replay proof](../verification/LinkReferenceScriptAudit.lean)
+recovers the size from the ELF header and shows that the script produces
+the same plan with this size. Both alternate-layout audits use the
+candidate's own header fields. If a producer reserved more rows than it
+emitted, a position based on that estimate can fail the script audit
+even when the ordinary load and relocation checks pass.
 
 Inside a nonempty output section, assignments to `.` can reserve space
 before, between and after inputs. Each contribution is still rounded to
@@ -262,7 +275,7 @@ when both copies matched `KEEP`. The differential test uses one copy,
 and the Lean selection test adds the second.
 
 This subset excludes TLS, frame records, symbol definitions in scripts,
-`SIZEOF_HEADERS`, `DEFINED`, data commands and bodies that move the
+`DEFINED`, data commands and bodies that move the
 counter or test assertions without selecting any live input. COMMON
 allocations appear as synthetic `.bss` inputs.
 

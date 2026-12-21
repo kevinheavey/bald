@@ -145,7 +145,8 @@ theorem scripted {r : Request} {j : Job} {src : String}
        ((design j).groups.flatMap Group.parts).map input =
          Script.distribution (Script.selectors (Script.expand false commands xs)) xs) ∧
       (∀ g ∈ (design j).groups, g.requested.isSome) ∧
-      Execution {lld := false} j.parts (Script.expand false commands (j.parts.map input))
+      Execution (initial src (headerSize (runs (design j).groups).length)) j.parts
+        (Script.expand false commands (j.parts.map input))
         (design j).groups := by
   obtain ⟨p,pass⟩ := Option.isSome_iff_exists.mp (supported ok).2.1.2.2.1
   have same : design j = p := by simp [design,pass]
@@ -153,7 +154,7 @@ theorem scripted {r : Request} {j : Job} {src : String}
   rw [proposed,source] at pass
   simp only [plan,Script.bind_ok] at pass
   obtain ⟨_,_,cs,parsed,_,_,run⟩ := pass
-  exact ⟨cs,parsed,planned run⟩
+  exact ⟨cs,parsed,planned (solved run)⟩
 
 /-- A selected input matched by KEEP is a GC root and actually survives
 in the plan, even when it has no incoming address-bearing references. -/

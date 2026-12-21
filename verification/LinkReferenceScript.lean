@@ -1,4 +1,5 @@
 import DynScriptPlan
+import LinkReferenceRegions
 import LinkReferenceSpacing
 
 /-! Interpret the placement subset of SECTIONS on live contributions.
@@ -80,10 +81,30 @@ def walk (e : Script.Env) (ps : List Part) :
         else none
       else none
 
-/-- The static front end has no script symbol table and does not yet
-solve the dependence of SIZEOF_HEADERS on the resulting load count. -/
-def supportedExpr (t : Script.Tree) :=
-  !t.render.any (fun x => x == "SIZEOF_HEADERS" || x == "DEFINED")
+/-- The ELF header, one program header per packed run, the read-only
+header mapping and the non-executable stack record. -/
+def headerSize (n : Nat) := 64 + 56 * (n + 2)
+
+def trial (ps : List Part) (cmds : List Script.Command) (n : Nat) : Option (Plan ps) := do
+  let p ← walk {lld := false, headers := headerSize n} ps cmds
+  let rs := runs p.groups
+  guard (rs.length == n)
+  let base := up (headerSize n)
+  guard ((allocate (origin+base) base rs).all fun r =>
+    r.sections.all fun s => s.group.requested.all (· == s.addr))
+  return p
+
+/-- SIZEOF_HEADERS can affect which neighboring outputs share a load.
+Try counts in order. A run needs at least one input and one output
+command. Linux also bounds the program table at 64 KiB. -/
+def solve (src : String) (ps : List Part) (cmds : List Script.Command) : Option (Plan ps) :=
+  if src.contains "SIZEOF_HEADERS" then
+    let maxRuns := min (65536/56-2) (min ps.length cmds.length)
+    (List.range' 1 maxRuns).findSome? (trial ps cmds)
+  else walk {lld := false} ps cmds
+
+/-- The static front end does not maintain script-defined symbols. -/
+def supportedExpr (t : Script.Tree) := !(t.render.contains "DEFINED")
 
 def supportedAction : Script.Action → Bool
   | .assign _ t | .check t => supportedExpr t
@@ -97,7 +118,15 @@ def plan (src : String) (ps : List Part) : Option (Plan ps) := do
   guard (cs.all fun c => c.assignment.all supportedExpr && c.address.all supportedExpr &&
     c.body.all supportedAction)
   let cmds := Script.expand false cs (ps.map input)
-  walk {lld := false} ps cmds
+  solve src ps cmds
+
+def initial (src : String) (size : Nat) : Script.Env :=
+  {lld := false, headers := if src.contains "SIZEOF_HEADERS" then size else 0}
+
+/-- An external producer can have a different program header count. -/
+def replay (src : String) (ps : List Part) (size : Nat) : Option (Plan ps) := do
+  let cs ← Script.script src
+  walk (initial src size) ps (Script.expand false cs (ps.map input))
 
 end ScriptLayout
 

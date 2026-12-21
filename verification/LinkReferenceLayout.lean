@@ -194,20 +194,32 @@ instance (l : Layout) (p q : Part) : Decidable (Apart l p q) := by
   unfold Apart
   infer_instance
 
+/-- Recover script positions using the size of the candidate's own
+headers. A different segment partition can change SIZEOF_HEADERS. -/
+def ScriptAt (j : Job) (l : Layout) (size : Nat) : Prop :=
+  ∀ src ∈ j.options.script,
+    let result := ScriptLayout.replay src j.parts size
+    result.isSome = true ∧ ∀ p ∈ result, ∀ g ∈ p.groups, ∀ a ∈ g.requested,
+      ∀ x ∈ place a g.parts g.padding, (atId l x.part.block.id).address = x.addr
+
+instance (j : Job) (l : Layout) (size : Nat) : Decidable (ScriptAt j l size) := by
+  unfold ScriptAt
+  infer_instance
+
 /-- Distinct zero-initialized objects must keep distinct identities, even
 when they contain no file-backed sites. Absolute symbols use base zero. -/
-def Positioned (j : Job) (l : Layout) :=
+def Positioned (j : Job) (l : Layout) (size : Nat) : Prop :=
   (∀ id ∈ j.absoluteIds, atId l id = ⟨id,0,0⟩) ∧
   (∀ p ∈ j.parts, atId l p.block.id ∈ l) ∧ j.parts.Pairwise (Apart l) ∧
-  (j.options.script.isSome → ∀ s ∈ slots j, (atId l s.part.block.id).address = s.base.address)
+  ScriptAt j l size
 
-instance (j : Job) (l : Layout) : Decidable (Positioned j l) := by
+instance (j : Job) (l : Layout) (size : Nat) : Decidable (Positioned j l size) := by
   unfold Positioned
   infer_instance
 
-theorem positioned {j : Job} (placed : covered j.source (layout j)) :
-    Positioned j (layout j) := by
-  refine ⟨?_,?_,?_,fun _ _ m => congrArg Base.address (address placed m)⟩
+theorem positioned {j : Job} {size : Nat} (placed : covered j.source (layout j))
+    (script : ScriptAt j (layout j) size) : Positioned j (layout j) size := by
+  refine ⟨?_,?_,?_,script⟩
   · intro id abs
     have distinct := of_decide_eq_true ((Bool.and_eq_true _ _).mp placed).1
     apply lookup_base (b := ⟨id,0,0⟩) distinct

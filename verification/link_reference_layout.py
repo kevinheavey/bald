@@ -217,6 +217,61 @@ def check_keep(ref, linkers, files):
     run(ref, "--check", "retained-0", *args, failure="image does not satisfy")
 
 
+def check_headers(ref, linkers, files):
+    # The leading gap is exactly the header byte count, with no
+    # rounding before the first (byte-aligned) input.
+    script = Path("headers.ld")
+    source = SCRIPT.replace("*(.data)", ". = SIZEOF_HEADERS; *(.data)")
+    script.write_text(source)
+    args = ["-T", script, *files]
+    for i, linker in enumerate([ref, *linkers]):
+        image = Path(f"sized-{i}")
+        opts = [] if linker == ref else ["-static", "-e", "_start", "--build-id=none"]
+        run(linker, "-o", image, *opts, *args)
+        execute(image, 47)
+        size, stride, count = struct.unpack_from("<3H", image.read_bytes(), 52)
+        gap = symbols(image)["left"][0] - 0x412000
+        actual = size + count*stride
+        if linker == ref:
+            require(count == 5 and gap == actual, "incorrect SIZEOF_HEADERS")
+            run(ref, "--check", image, *args)
+        # An external producer can reserve more headers than it emits.
+        # Such an image runs but fails a script using the final size.
+        run(ref, "--audit", image, *files)
+        run(ref, "--audit", image, *args, failure=None if gap == actual else "load map")
+
+    # Give a different producer an extra PT_NULL. A gap computed with
+    # six headers must be accepted only while that sixth row is present.
+    script.write_text(source.replace("SIZEOF_HEADERS", "400"))
+    other = Path("extra-header")
+    run(ref, "-o", other, *args)
+    script.write_text(source)
+    for mode in ["--audit", "--audit-stripped"]:
+        run(ref, mode, other, *args, failure="load map")
+    data = bytearray(other.read_bytes())
+    require(not any(data[344:400]), "no room for an extra PT_NULL")
+    struct.pack_into("<H", data, 56, 6)
+    other.write_bytes(data)
+    execute(other, 47)
+    for mode in ["--audit", "--audit-stripped"]:
+        run(ref, mode, other, *args)
+    run(ref, "--check", other, *args, failure="image does not satisfy")
+
+    # With five headers the calls require a new load. With six the
+    # calls join the first load. Only the second script has a solution.
+    choose = SCRIPT.replace(".calls :", ".calls (SIZEOF_HEADERS == 344 ? 0x420000 : 0x410100) :")
+    script.write_text(choose)
+    run(ref, "-o", "unstable", *args, failure="unsupported script")
+    require(not Path("unstable").exists(), "unstable count wrote an image")
+    script.write_text(choose.replace("== 344", ">= 344"))
+    far = Path("far-calls")
+    run(ref, "-o", far, *args)
+    execute(far, 47)
+    run(ref, "--check", far, *args)
+    require(struct.unpack_from("<H", far.read_bytes(), 56)[0] == 6, "wrong fixed point")
+    require(symbols(far)["leaf"][0] == 0x420000, "stale script pass")
+
+
 def check_counter(ref, linkers, files):
     script = Path("counter.ld")
     source = SCRIPT.replace("*(.data) *(SORT_BY_NAME(.data.*)) *(.data*)", """
@@ -352,6 +407,7 @@ def check(ref, linkers):
     files = objects()
     check_keep(ref, linkers, files)
     check_counter(ref, linkers, files)
+    check_headers(ref, linkers, files)
     many_inputs(ref)
     check_padding(ref)
     script = Path("placement.ld")
@@ -392,7 +448,6 @@ def check(ref, linkers):
 
     for bad in [
         "SECTIONS {",
-        SCRIPT.replace("0x410040", "0x410040 + SIZEOF_HEADERS"),
         SCRIPT.replace("0x410040", "0x410040 + DEFINED(get)"),
         SCRIPT.replace("0x410040", "0x400000"),
         SCRIPT.replace("0x410040", "0x410041").replace(".boot :", ".boot 0x410041 :"),
@@ -404,7 +459,7 @@ def check(ref, linkers):
         script.write_text(bad)
         run(ref, "-o", "refused", *args, failure="unsupported script")
         require(not Path("refused").exists(), "refusal wrote an output")
-    print(f"Packed layout: default, scripted, GC and many-input links, {3*len(linkers)} external links, "
+    print(f"Packed layout: default, scripted, GC and many-input links, {4*len(linkers)} external links, "
           "20 damaged-image checks, padding, sparse BSS and script controls passed")
 
 
