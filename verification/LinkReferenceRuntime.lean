@@ -60,6 +60,30 @@ theorem memory_range {address len file : Nat} (ok : Mapping j l b)
   intro i inside
   exact (loaded_range (mapped ok) range (bytes b) i (List.mem_range.mp inside)).2
 
+/-- A field in a housed contribution maps to its computed file position.
+The physical load map can also serve several shared input ranges. -/
+theorem housed_field {k : LinkObjects.Job} (ok : Mapping k l b)
+    (houses : ∀ p ∈ j.parts, ∃ h ∈ loads b, Houses p (atId l p.block.id) h)
+    (scope : Supported j) {a : Site} (site : a ∈ sites j.source (oracle j.source.input))
+    (content : Holds (bytes b) (place l (oracle j.source.input) a)) :
+    let f := place l (oracle j.source.input) a
+    mapRange (segments b) b.size f.place f.width = some f.file ∧
+    memory b f.place f.width = f.write.bytes.map some := by
+  intro f
+  obtain ⟨p,m,id,file,fit⟩ := scope.2.2.2.2.2 a site
+  obtain ⟨h,mem,kind,_,lo,span,_⟩ := houses p m
+  simp only [file,Bool.false_eq_true,ite_false] at span
+  obtain ⟨hi,off⟩ := span
+  rw [id] at lo hi off
+  have pos : 0 < a.kind.form.width := by cases a.kind.form <;> decide
+  have range : mapRange (segments b) b.size f.place f.width = some f.file := by
+    apply (certified_iff (mapped ok)).mpr
+    refine ⟨h.segment,List.mem_map_of_mem mem,kind,?_,?_,?_,?_⟩
+    all_goals simp only [f,place,Field.width,translate]
+    all_goals omega
+  change Relr.Store.read (bytes b) f.file f.width = f.write.bytes at content
+  exact ⟨range,by rw [memory_range ok range,content]⟩
+
 /-- No assumption that the bytes appear at the intended virtual address.
 Read them back from the image using the first resident PT_LOAD. -/
 theorem loaded (ok : Implements j l b) (scope : Supported j)
@@ -67,22 +91,7 @@ theorem loaded (ok : Implements j l b) (scope : Supported j)
     let f := place l (oracle j.source.input) a
     mapRange (segments b) b.size f.place f.width = some f.file ∧
     memory b f.place f.width = f.write.bytes.map some := by
-  intro f
-  obtain ⟨p,m,id,file,fit⟩ := scope.2.2.2.2.2 a site
-  obtain ⟨_,_,_,_,houses⟩ := ok.1
-  obtain ⟨h,mem,kind,_,lo,span,_⟩ := houses p m
-  simp only [file,Bool.false_eq_true,ite_false] at span
-  obtain ⟨hi,off⟩ := span
-  rw [id] at lo hi off
-  have pos : 0 < a.kind.form.width := by cases a.kind.form <;> decide
-  have range : mapRange (segments b) b.size f.place f.width = some f.file := by
-    apply (certified_iff (mapped ok.1)).mpr
-    refine ⟨h.segment,List.mem_map_of_mem mem,kind,?_,?_,?_,?_⟩
-    all_goals simp only [f,place,Field.width,translate]
-    all_goals omega
-  have content : Relr.Store.read (bytes b) f.file f.width = f.write.bytes :=
-    ok.2.valid.2 _ (ok.2.field site)
-  exact ⟨range,by rw [memory_range ok.1 range,content]⟩
+  exact housed_field ok.1 ok.1.2.2.2.2 scope site (ok.2.valid.2 _ (ok.2.field site))
 
 /-- A NOBITS contribution reserves virtual memory without file bytes.
 This rules out an image that supplies nonzero initialized data there. -/

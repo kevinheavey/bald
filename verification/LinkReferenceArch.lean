@@ -103,7 +103,7 @@ def readObject (arch : Backend) (idx : Nat) (b : ByteArray) :
         !rs.any (fun r => decide (r.offset ≤ i ∧ i < r.offset + r.width))).map (literal b sec id)
     let block : Block := ⟨md.object,id,literals,retainedFlag sec,false,markers ++ rs.filterMap Fixup.operand⟩
     let labels := f.symbols.toList.filter fun sym => sym.sect == sec.index && !sym.name.isEmpty
-    parts := Part.mk block sec.size sec.flags (sec.kind == 8) name (number b (header+48) 8) labels :: parts
+    parts := Part.mk block sec.size sec.flags (sec.kind == 8) name (number b (header+48) 8) labels sec.stride :: parts
     fixups := rs :: fixups
   return (⟨md.object,parts.reverse,constants idx f⟩,fixups.reverse.flatten)
 

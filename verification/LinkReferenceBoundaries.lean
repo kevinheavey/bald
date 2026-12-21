@@ -93,14 +93,24 @@ def check (r : Request) (b : ByteArray) :=
   | .ok p => validate p.job b
   | .error _ => false
 
-def audit (r : Request) (b : ByteArray) (stripped : Bool) : ResultOf LinkPlan.Layout := do
+private def locate (p : Plan) (b : ByteArray) (stripped : Bool) : ResultOf LinkPlan.Layout :=
+  if stripped then
+    match Stripped.placements p.job b with
+    | some l => pure l
+    | none => throw "cannot locate every contribution from the entry point"
+  else placementsProvided p.job b (p.supplied.map (·.name.bytes))
+
+/-- Recover addresses before choosing the byte and layout contract.
+Both paths check the program header extent before traversing it. -/
+def auditWith (accept : Job → LinkPlan.Layout → ByteArray → Bool)
+    (r : Request) (b : ByteArray) (stripped : Bool) : ResultOf LinkPlan.Layout := do
   need (Stripped.bounded b) (if stripped then "cannot locate contributions with invalid PHDR extent"
                              else "PHDR extent")
   let p ← resolve r (some (loads b))
-  if stripped then Stripped.audit p.job b
-  else
-    let l ← placementsProvided p.job b (p.supplied.map (·.name.bytes))
-    need (verifyAt p.job l b) "observed bytes or load map do not implement current source"
-    return l
+  let l ← locate p b stripped
+  need (accept p.job l b) "observed bytes or load map do not implement current source"
+  return l
+
+def audit := auditWith verifyAt
 
 end LinkReference.Boundaries

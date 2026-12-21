@@ -1,0 +1,79 @@
+import LinkReferenceSharing
+import LinkReferenceAttributes
+import LinkReferenceBoundaryProofs
+
+/-! Establish the contract on the original ELF contributions. The
+physical plan has fewer writes. The resolver, symbol identities and
+the caller's view of every original field are unchanged. -/
+namespace LinkReference.Sharing
+open LinkObjects LinkPlan LinkLayout LinkResolve Relr.Elf Relr.Mapping
+
+variable {j : Job} {l : Layout} {b : ByteArray} {xs : List Alias}
+
+theorem verify_iff : verify j xs l b = true ↔ Verified j xs l b := by
+  simp only [verify,Verified,Bool.and_eq_true,decide_eq_true_eq,verifyAt_iff,and_assoc]
+
+theorem overlap (ok : Preserves j xs l) :
+    j.parts.Pairwise fun p q => ¬Apart l p q →
+      p.flags &&& 16 ≠ 0 ∧ q.flags &&& 16 ≠ 0 ∧ p.flags = q.flags ∧
+      p.stride = q.stride ∧ p.name = q.name ∧ p.zeroFill = false ∧ q.zeroFill = false ∧
+      (atId l p.block.id).address + p.size = (atId l q.block.id).address + q.size ∧
+      (atId l p.block.id).file + p.size = (atId l q.block.id).file + q.size := by
+  apply List.Pairwise.imp _ ok.2.1
+  intro p q same touches
+  have cond := same.resolve_left touches
+  simp only [shared,compatible,Bool.and_eq_true,beq_iff_eq] at cond
+  obtain ⟨⟨⟨⟨⟨⟨left,right⟩,name⟩,flags⟩,stride⟩,addr⟩,file⟩ := cond
+  simp only [eligible,Bool.and_eq_true,Bool.not_eq_true',bne_iff_ne] at left right
+  exact ⟨left.1.1.1.1.1.1.1,right.1.1.1.1.1.1.1,flags,stride,name,
+    left.1.1.1.1.1.2,right.1.1.1.1.1.2,addr,file⟩
+
+theorem physical_field (ok : Preserves j xs l)
+    {a : Site} (m : a ∈ sites j.source (oracle j.source.input)) :
+    place l (oracle j.source.input) a ∈ (observed (physical j xs).source l b).image.fields :=
+  ok.2.2 _ (List.mem_map_of_mem m)
+
+/-- All original sites, even the literals on omitted copies, still
+describe bytes at their intended virtual and physical addresses. -/
+theorem loaded (ok : Verified j xs l b) (scope : Supported j)
+    {a : Site} (m : a ∈ sites j.source (oracle j.source.input)) :
+    let f := place l (oracle j.source.input) a
+    mapRange (segments b) b.size f.place f.width = some f.file ∧
+    memory b f.place f.width = f.write.bytes.map some :=
+  housed_field ok.2.2.1 ok.2.1 scope m (ok.2.2.2.valid.2 _ (physical_field ok.1 m))
+
+theorem merged_bytes {r : Request} (ok : prepare r = .ok j) (file : Verified j xs l b)
+    {inputs p idx input f s} (src : Origin inputs p idx input f s) (mem : p ∈ j.parts)
+    (merge : s.flags &&& 16 ≠ 0) :
+    0 < s.stride ∧ s.size % s.stride = 0 ∧
+    (s.flags &&& 32 ≠ 0 → number input (s.start+s.size-s.stride) s.stride = 0) ∧
+    ∀ i < s.size, loadedByte (segments b) (bytes b) ((atId l p.block.id).address+i) =
+      some (bytes input (s.start+i)) :=
+  merge_bytes_of_load ok (fun _ m => (loaded file (supported ok) m).2) src mem merge
+
+/-- Compare the expanded list in original input order. An executable
+that shares constants has exactly the unpooled observations. -/
+theorem normalized (ok : Verified j xs l b) :
+    observations (observed j.source l b) = expected j.source := by
+  simp only [LinkPlan.observations,observed,plan,List.map_map,expected]
+  apply List.map_congr_left
+  intro a m
+  have measured := observe_ok ok.2.2.2.valid (physical_field ok.1 m)
+  exact measured
+
+theorem agrees {other : ByteArray} {m : Layout} (ok : Verified j xs l b)
+    (plain : Implements j m other) :
+    observations (observed j.source l b) = observations (observed j.source m other) :=
+  (normalized ok).trans plain.2.observations_eq.symm
+
+theorem audited {r : Request} {stripped : Bool} (ok : audit r b stripped = .ok l) :
+    ∃ p, Boundaries.resolve r (some (loads b)) = .ok p ∧
+      (Implements p.job l b ∨ Verified p.job (aliases p.job (some l)) l b) := by
+  obtain ⟨p,ready,valid⟩ := Boundaries.accepted ok
+  refine ⟨p,ready,?_⟩
+  simp only [accept] at valid
+  split at valid
+  · exact .inl ((verifyAt_iff ..).mp valid)
+  · exact .inr (verify_iff.mp valid)
+
+end LinkReference.Sharing

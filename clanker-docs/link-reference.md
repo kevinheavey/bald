@@ -140,6 +140,25 @@ if it retains hidden visibility. The history certificate reader still
 requires default visibility. The [static cases](../verification/link_reference_static.py)
 include freestanding GCC and, when installed, Clang programs.
 
+## Mergeable strings and constants
+
+Both audits accept producers that share identical read-only `SHF_MERGE`
+contributions or place a complete contribution at the end of a longer
+one. For example, `"lo\0"` can occupy the final three bytes of
+`"hello\0"`. The names, flags and entry sizes of the two input sections
+must agree. Both still need their own required alignment. A script
+requesting specific placements keeps the ordinary disjoint layout.
+
+The [sharing check](../verification/LinkReferenceSharing.lean) removes
+redundant literal writes from a physical plan, leaving symbol resolution
+and relocation operands intact. Each original field must appear in that
+plan, with the same width, address, file offset, target and addend.
+The [proofs](../verification/LinkReferenceSharingProofs.lean) recover
+each original input byte from loaded memory and show agreement with
+an unshared link. The [tests](../verification/link_reference_sharing.py)
+cover GNU ld's suffix sharing, Bald's repeated constants, stripped
+executables and altered inputs that would require separate storage.
+
 ## Linker-defined symbols
 
 The ordinary static CLI tries [the core linker](../verification/LinkReferenceInput.lean)
@@ -939,7 +958,9 @@ alignment is equivalent to one. COMMON requires a positive alignment.
 Mergeable read-only constants keep their input layout.
 The reference accepts whole fixed-width units without relocations.
 String sequences must end in a zero code unit of width 1, 2, 4 or 8.
-The external audit requires these contributions to survive intact.
+The audits allow [shared storage](#mergeable-strings-and-constants)
+when each contribution still has a single base address. They do not
+support splitting or reordering the entries within a contribution.
 Every nonempty lazy archive needs a [GNU index](../verification/LinkAr.lean).
 A whole archive may omit the index. Each present index must agree with
 its own members, even in an unused archive. The [whole-archive proofs](../verification/LinkReferenceWholeProofs.lean)

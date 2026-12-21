@@ -1,7 +1,7 @@
 import LinkReferenceArchArchive
 import LinkReferenceAArch64
 import LinkReferenceRiscV
-import LinkReferenceBoundaries
+import LinkReferenceSharing
 import LinkReferenceRuntimeImage
 import LinkReferenceStripped
 import LinkReferenceSequence
@@ -205,5 +205,5 @@ def main (args : List String) : IO Unit := do
   | _ =>
     let .inl (r,runtime) := request | throw (IO.userError "alternate layout audits require x86-64")
     if runtime then throw (IO.userError "runtime images require --check")
-    let _ ← IO.ofExcept (Boundaries.audit r (← IO.FS.readBinFile name) (mode == "--audit-stripped"))
+    let _ ← IO.ofExcept (Sharing.audit r (← IO.FS.readBinFile name) (mode == "--audit-stripped"))
     pure ()
