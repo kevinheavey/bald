@@ -24,9 +24,9 @@ pub struct PatchSource<'link> {
     pub incremental: Option<IncrementalSource<'link>>,
 }
 
-/// The rest of a finished incremental link: its names, definitions, output
-/// sections and import slots.
+/// Additional layout and symbol state for an incremental link.
 pub struct IncrementalSource<'link> {
+    pub island_growth: FxHashMap<AtomId, u64>,
     pub lto_facts: bald_macho_core::LtoFacts,
     pub weak_dylib_imports: FxHashSet<bald_macho_names::NameId>,
     pub has_weak_exports: bool,

@@ -687,6 +687,11 @@ pub struct OutSec {
 }
 
 impl OutSec {
+    pub fn is_pure_text(&self) -> bool {
+        self.segname == "__TEXT"
+            && self.sectname == "__text"
+            && self.flags & bald_macho_types::S_ATTR_PURE_INSTRUCTIONS != 0
+    }
     /// Whether the section is in `segment`, by its segment name.
     #[inline]
     pub fn in_segment(&self, segment: bald_macho_types::Segment) -> bool {

@@ -987,8 +987,9 @@ prefix and takes three bytes when replaced by a NOP.
   `<major>.<minor>` of a macOS target (`0.0` on other platforms).
 - Under `-flat_namespace` a stub's slot is bound at load time rather than
   lazily.
-- arm64 branches in images of 128 MiB or more go through thunks (with no
-  symbols, unlike ld64).
+- Out-of-range arm64 branches go through thunks without symbols. Incremental
+  links keep each caller's thunks in its own slot so edits can rebuild them.
+  If a changed caller lacks room for a required thunk, Bald links in full.
 - LTO: see [LLVM LTO (Mach-O and PE)](#llvm-lto-mach-o-and-pe).
 
 ## PE/COFF
