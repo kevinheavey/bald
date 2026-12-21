@@ -102,6 +102,9 @@ pub fn rewrite_symbols(
             out.bytes[i] = Some(new_extended);
         }
         out.info[table] = Some(locals);
+        // The symbol pass retains the original order, so equal counts
+        // imply an identity map even if section indices changed.
+        let identity = new_symbols.len() / symbol_size == count;
         out.bytes[table] = Some(new_symbols);
         // The groups that name their signature by symbol index and their
         // members by section index; a dropped member leaves its group.
@@ -145,9 +148,21 @@ pub fn rewrite_symbols(
             if r.sh_link as usize != table || r.sh_entsize != entry || r.sh_flags & SHF_ALLOC != 0 {
                 continue;
             }
-            let mut bytes = slice_u64(data, r.sh_offset, r.sh_size)
-                .context("ELF relocation section is outside the image")?
-                .to_vec();
+            let original =
+                slice_u64(data, r.sh_offset, r.sh_size).context("ELF relocation section is outside the image")?;
+            // With unchanged numbering a valid relocation table can be
+            // copied verbatim. Out-of-range references still become zero.
+            if identity
+                && format.is64
+                && r.sh_type == SHT_RELA
+                && original.as_chunks::<24>().0.iter().all(|reloc| {
+                    let at = if endian == bald_binary_read::endian::Endian::Little { 12 } else { 8 };
+                    endian.read32(reloc, at).is_some_and(|symbol| (symbol as usize) < count)
+                })
+            {
+                continue;
+            }
+            let mut bytes = original.to_vec();
             for reloc in bytes.chunks_exact_mut(entry as usize) {
                 let at = format.word_size();
                 let info = format.word(reloc, at).context("truncated ELF relocation")?;

@@ -1865,6 +1865,36 @@ In the kernel final link 343 MiB of the input belonged to a single
 `.rela.debug_info` table. It still went through symbol renumbering,
 so the borrowed slices skipped much less of this file.
 
+### Unchanged relocation tables in a debug file (Ryzen 9 7950X3D, 2026-12-21)
+
+Splitting still allocated a new copy of each non-allocated RELA table
+and rewrote every record, even when the symbol indices did not change.
+Symbols stay in order as sections are stripped. If the count is equal,
+the index map is the identity. Check ELF64 RELA symbol bounds directly
+in the input and keep a valid table as a slice. Invalid indices still
+take the full pass that substitutes symbol zero. This also applies to
+the debug file, which retains nearly all sections and symbols.
+
+Two balanced pairs per workload with `--separate-debug-file` against
+the preceding split implementation, fresh warm ext4 links without
+caching. The estimates are descriptive. All programs and side files
+matched byte for byte.
+
+| With `--separate-debug-file` | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: |
+| kernel, final | 1978 → 1325 | −33.0% | −34.1% |
+| kernel, final with raw DWARF | 1913 → 1305 | −31.8% | −29.7% |
+| kernel, partial | 1584 → 1139 | −28.1% | −27.8% |
+| Mold, retain relocations | 906 → 786 | −13.2% | −13.0% |
+| Mold, retain relocations and compress | 783 → 631 | −19.4% | −19.0% |
+| Mold, default | 609 → 613 | +0.8% | +0.7% |
+| kernel, final with two workers | 3276 → 2616 | −20.2% | −20.5% |
+
+Two no-fork diagnostic runs per build put the kernel's final debug pass
+at 1,226 → 563 ms. Peak RSS fell from 3,965 to 2,726 MiB and whole-link
+CPU time from 9.06 to 8.42 seconds. On the partial link the same phase
+went from 1,087 to 626 ms and peak RSS from 2,966 to 2,365 MiB.
+
 ## ELF relinks with a large version script (i9-14900K, 2026-12-20)
 
 Even an unchanged Bevy link checks the 195 MiB export list. The existing

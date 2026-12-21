@@ -149,3 +149,29 @@ fn truncated_and_modified_images_fail_without_panicking() {
         }
     }
 }
+
+#[test]
+fn unchanged_symbol_indices_preserve_only_valid_elf64_rela_bodies() {
+    for endian in [Endian::Big, Endian::Little] {
+        let mut input = fixture(true, endian, true, 8192, 1);
+        let image = parse(&input).unwrap();
+        let format = image.format;
+        // The last valid symbol and the first out-of-bounds index. Keep
+        // the nonzero relocation type even when the symbol becomes zero.
+        let at = 4096 * 24 + 8;
+        let field = image.shdrs[5].sh_offset as usize + at;
+        for symbol in [512u64, 513] {
+            let info = (symbol << 32) | 0x8765_4321;
+            input[field..field + 8].copy_from_slice(&endian.bytes64(info));
+            let original = bytes(&input, b".rela.text").unwrap();
+            let (side, _) = split_in_place(&input, b"prog.dbg").unwrap();
+            let borrowed = side.parts().any(|part| std::ptr::eq(part, original));
+            assert_eq!(borrowed, symbol == 512);
+            let debug = side.parts().collect::<Vec<_>>().concat();
+            let relocs = bytes(&debug, b".rela.text").unwrap();
+            assert_eq!(format.word(relocs, at).unwrap(), if symbol == 512 { info } else { 0x8765_4321 });
+            assert!(relocs[..at] == original[..at]);
+            assert!(relocs[at + 8..] == original[at + 8..]);
+        }
+    }
+}
