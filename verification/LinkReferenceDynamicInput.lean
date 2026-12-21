@@ -5,6 +5,18 @@ and input section offsets until the output addresses are known. -/
 namespace LinkReference.Dynamic
 open Relr.Elf Relr.Elf.Objects
 
+structure Direct where
+  source : String
+  offset : Nat
+  label : String
+  value : Nat
+  addend : Int
+  branch : Bool
+
+def Direct.field (r : Direct) (m : Map) : LinkLayout.Field :=
+  let p := addr m r.source+r.offset
+  ⟨if r.branch then .plt32 else .pc32,p,p,addr m r.label+r.value,r.addend⟩
+
 structure Job where
   soname : Name
   pieces : List Piece
@@ -19,6 +31,7 @@ structure Job where
   now : Bool := false
   runpath : Option Name := none
   fixups : Fixups := ⟨[],[]⟩
+  direct : List Direct := []
 
 def Job.jumps (j : Job) := (j.calls.map Reference.sym).eraseDups
 

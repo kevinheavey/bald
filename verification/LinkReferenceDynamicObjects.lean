@@ -1,4 +1,4 @@
-import LinkReferenceDynamicPack
+import LinkReferenceDynamicLocal
 
 /-! Resolve regular definitions before searching supplied DSOs. Calls and
 pointers to a default-visible definition in a DSO still use the dynamic
@@ -65,8 +65,8 @@ def symbols (files : List ObjectFile) (gs : List Group) (version : Option Name)
   let own := defs.indexed.map fun (i,d) => (d.name,imports.length+1+i)
   return ⟨defs,es,imports,own ++ indices⟩
 
-def references (syms : Symbols) (f : ObjectFile) (x : Packing.Piece) :
-    Except String (List (Sum Reference Access)) := do
+def references (syms : Symbols) (gs : List Group) (pie : Bool) (f : ObjectFile)
+    (x : Packing.Piece) : Except String (List Action) := do
   let b := f.data
   let some target := f.info.sections[x.part.block.id%65536]? | throw "bad relocation target"
   (LinkObjects.rowOffsets f.info target).mapM fun p => do
@@ -74,21 +74,27 @@ def references (syms : Symbols) (f : ObjectFile) (x : Packing.Piece) :
     let info := number b (p+8) 8
     let some s := f.info.symbols[info / 2^32]? | throw "bad relocation symbol"
     let addend := number b (p+16) 8
+    let k := info%2^32
+    if s.binding == 0 then
+      let t ← localSymbol gs (x.part.block.id/65536) s
+      return ← localAction b target x t off k addend
     need (s.binding == 1) "expected global relocation"
     let some sym := syms.indices.lookup s.name | throw "missing dynamic symbol"
     let call := family x.part == ".text"
-    if call && gotKind (info%2^32) then
+    if call && gotKind k then
       let operand ← gotOperand b target p
       need (!operand.branch || syms.kind sym == some 2) "expected indirect function"
-      return .inr ⟨x.addr+off,sym,operand⟩
+      return .got ⟨x.addr+off,sym,operand⟩
+    if pie && sym > syms.imports.length then
+      let some d := syms.defs[sym-syms.imports.length-1]? | throw "missing PIE symbol"
+      return ← localAction b target x (← regularSymbol gs d) off k addend
     if call then
-      need (off > 0 && off+4 ≤ target.size && info%2^32 == 4 && addend == 2^64-4 &&
-        [0xe8,0xe9].contains (bytes b (target.start+off-1))) "expected PLT32 call or jump"
+      need (branchAt b target off k addend) "expected PLT32 call or jump"
       need (syms.kind sym == some 2) "expected function import"
     else
-      need (family x.part == ".data" && off+8 ≤ target.size && info%2^32 == 1)
+      need (family x.part == ".data" && off+8 ≤ target.size && k == 1)
         "expected in-range R_X86_64_64 import"
-    return .inl ⟨x.addr+off,sym,call,addend⟩
+    return .dynamic ⟨x.addr+off,sym,call,addend⟩
 
 def entry (interp : Option Name) (syms : Symbols) (gs : List Group) :
     Except String (Option (Name × Nat)) :=
@@ -123,20 +129,19 @@ def inputs (soname : Name) (version interp : Option Name) (objects libs runtime 
   for g in gs do
     for x in g.slots do
       let some f := files[x.part.block.id/65536]? | throw "missing owner"
-      rows := (← references syms f x) :: rows
+      rows := (← references syms gs interp.isSome f x) :: rows
   let sites := rows.reverse.flatten
-  let indirect := sites.filterMap Sum.getRight?
-  let refs := sites.filterMap Sum.getLeft?
+  let indirect := sites.filterMap Action.access
+  let refs := sites.filterMap Action.symbolic
   need (syms.imports.indexed.all (fun (i,_) =>
     refs.any (·.sym == i+1) || indirect.any (·.sym == i+1))) "unused undefined name"
   let (calls,pointers) := refs.partition Reference.call
-  let fixups : Fixups := ⟨indirect,[]⟩
-  let spans : List (Nat × Nat) := calls.map (fun r => (r.offset-1,r.offset+4)) ++
-    indirect.map (fun r => (r.offset-r.operand.opcode.length,r.offset+4))
-  need (decide (spans.Pairwise fun (a b : Nat × Nat) => a.2 ≤ b.1 ∨ b.2 ≤ a.1))
-    "overlapping dynamic instructions"
+  let fixups : Fixups := ⟨indirect,sites.filterMap Action.pointer⟩
+  let direct := sites.filterMap Action.field
+  need (decide ((sites.map Action.span).Pairwise fun a b => a.apart b))
+    "overlapping dynamic instructions or pointers"
   let j : Job :=
-    {soname, pieces := gs.map Group.piece ++ fixups.got, exports := syms.exports, fixups,
+    {soname, pieces := gs.map Group.piece ++ fixups.got, exports := syms.exports, fixups, direct,
      imports := syms.imports, calls, pointers, startup, libraries := sources,
      needed := providers.map (·.dir.soname)}
   return ⟨j,files,gs⟩

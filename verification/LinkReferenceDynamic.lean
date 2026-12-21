@@ -183,6 +183,7 @@ structure Certificate (j : Job) (b : ByteArray) where
   eager : group.objects.all (bindNow group.objects)
   frames : Frames.check j.ranges b true
   installed : j.fixups.Installed (plan j).spots b group.main
+  fields : LocalFields j (plan j).spots b group.main
 
 def Certificate.obj {j b} (c : Certificate j b) := c.group.main
 
@@ -196,7 +197,9 @@ def audit (j : Job) (b : ByteArray) : Except String (Certificate j b) := do
           if eager : g.objects.all (bindNow g.objects) then
             if frames : Frames.check j.ranges b true then
               if fix : j.fixups.Installed (plan j).spots b o then
-                return ⟨g,pub,spans,ok,calls,eager,frames,fix⟩
+                if fields : LocalFields j (plan j).spots b o then
+                  return ⟨g,pub,spans,ok,calls,eager,frames,fix,fields⟩
+                throw "invalid local displacement"
               throw "invalid GOT operand or dynamic pointer"
             throw "invalid unwind index"
           throw "unresolved eager binding"

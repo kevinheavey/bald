@@ -31,7 +31,8 @@ export LEAN_PATH=$(mktemp -d)
     --exe LinkReferenceDynamicMain LinkReferenceDynamicAgreement \
     LinkReferenceDynamicDataProofs LinkReferenceDynamicVersionProofs DynSearchVerify \
     LinkReferenceDynamicLibcProofs LinkReferenceDynamicLibcScope LinkReferenceDynamicPackProofs \
-    LinkReferenceDynamicGotProofs LinkReferenceDynamicCompareGotProofs LinkReferenceDynamicZeroProofs)
+    LinkReferenceDynamicGotProofs LinkReferenceDynamicCompareGotProofs \
+    LinkReferenceDynamicZeroProofs LinkReferenceDynamicLocalProofs)
 ref="$LEAN_PATH/LinkReferenceDynamicMain"
 echo 'long count = 17;' | gcc -x c -fPIC -c -o count.o -
 "$ref" -o count.so -shared -soname count.so count.o
@@ -173,6 +174,7 @@ with both definitions in one library.
 python3 -c 'import ctypes as c; print(c.POINTER(c.c_long).in_dll(c.CDLL("./pair.so"), "ptr")[0])'
 python3 verification/link_dynamic_objects.py "$ref" --bald target/debug/bald-elf
 python3 verification/link_dynamic_got.py "$ref" --bald target/debug/bald-elf
+python3 verification/link_dynamic_local.py "$ref" --bald target/debug/bald-elf
 ```
 
 The [reader](../verification/LinkReferenceDynamicObjects.lean) resolves
@@ -200,6 +202,18 @@ locate each aligned input, show that none of its bytes has a file offset
 and establish zero values after any modeled binding history, before
 program writes. The replay loads a 16 MiB array in a file under 64 KiB,
 then mutates its last element through an initialized pointer.
+
+[Local binding](../verification/LinkReferenceDynamicLocal.lean) handles
+PC32 fields in code and read-only data, including relative jump tables.
+References to local labels use the defining file's section index. Within
+a PIE the writer can also bind calls to regular definitions directly.
+Absolute pointers in .data to those definitions become RELATIVE rows
+whose addends include the target contribution's offset. The
+[proofs](../verification/LinkReferenceDynamicLocalProofs.lean) recover
+the signed PC-relative target at any bias from the bytes in memory after
+loader writes. Each RELATIVE row adjusts the pointer exactly once in
+every valid relocation order. A direct PC32 reference to an interposable
+definition in a shared library is rejected.
 
 ## Scope and guarantees
 
@@ -266,7 +280,8 @@ normal C startup and the system C library. GNU ld and Bald link that
 client against the Lean-built library. It reads both data versions and
 calls both function versions.
 
-R_X86_64_64 data references become .rela.dyn records with their original addends.
+R_X86_64_64 references to interposable symbols become .rela.dyn records
+with their original addends.
 [PLT construction](../verification/LinkReferenceDynamicPlt.lean)
 recognizes direct x86-64 calls and tail jumps with R_X86_64_PLT32 and
 addend -4 to dynamic functions. Each distinct directly called symbol gets

@@ -86,26 +86,24 @@ theorem loaded (c : Certificate j b) {p : Piece} (hp : p ∈ j.pieces)
   rw [← pos,h,byte]
   exact ⟨aligned,rfl⟩
 
-/-- Outside the four-byte instruction displacements these are the original
-input bytes. In particular, this covers every byte of initialized data. -/
+/-- Outside the four-byte displacement fields these are the original
+input bytes. -/
 theorem untouched (c : Certificate j b) {p : Piece} (hp : p ∈ j.pieces)
     {i x : Nat} (hx : p.content[i]? = some x)
-    (away : p.label = ".text" → ∀ r ∈ displacements j (plan j).spots, i < r.1 ∨ r.1+4 ≤ i) :
+    (away : ∀ r ∈ displacements j (plan j).spots p.label, i < r.1 ∨ r.1+4 ≤ i) :
     Relr.Mapping.loadedByte c.obj.dir.ss (Relr.Elf.bytes b)
       (addr (plan j).spots p.label+i) = some x := by
   suffices h : (materialize j (plan j).spots p)[i]? = some x from (loaded c hp h).2
   unfold materialize
   split
   · exact hx
-  · rename_i patched
-    have text : p.label = ".text" := by simp at patched; exact patched.1
-    obtain ⟨lt,_⟩ := List.getElem?_eq_some_iff.mp hx
+  · obtain ⟨lt,_⟩ := List.getElem?_eq_some_iff.mp hx
     refine List.getElem?_eq_some_iff.mpr ⟨by simpa using lt,?_⟩
     rw [Relr.Store.read_at,Nat.zero_add,Relr.Store.frame]
     · simp [List.getD,hx]
     intro w hw
     obtain ⟨r,hr,rfl⟩ := List.mem_map.mp hw
-    simpa [Relr.FileHistory.word] using away text r hr
+    simpa [Relr.FileHistory.word] using away r hr
 
 theorem rootInScope {src libs} (g : Lazy.Group src libs policy []) : g.main ∈ g.objects := by
   have h := (discover_sound g.discovery).rootFirst
