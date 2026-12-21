@@ -1262,6 +1262,9 @@ dependencies = [
 [[package]]
 name = "bald-driver-option-bounds"
 version = "1.0.0"
+dependencies = [
+ "bald-args-spelling",
+]
 
 [[package]]
 name = "bald-driver-options"
@@ -1527,6 +1530,7 @@ dependencies = [
 name = "bald-elf-estimate"
 version = "6.0.0"
 dependencies = [
+ "bald-ar",
  "bald-args-common",
  "bald-execution",
  "bald-input-name",
