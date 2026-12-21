@@ -2216,6 +2216,20 @@ placements from the entry and relocation graph alone.
    fits and reaches a panic in the replay if any shard is too large.
    Every local number in an accepted shard then fits in 28 bits.
 
+   During [file-slot publication](../verification/aeneas/LinkBatchCarry.lean)
+   subtracting the file's first-global boundary from the stored symbol
+   number recovers the original suffix position. Only the keyed path
+   reads the temporary word there. The [other path](../verification/aeneas/LinkBatchLocal.lean)
+   reads the ID stored in the occurrence from the [worker's entry](../verification/aeneas/LinkBatchPackedWorkers.lean).
+   [Resolution](../verification/aeneas/LinkBatchPackedWalk.lean) visits
+   the full ranges, including keyed rows skipped during comparison.
+   [Both paths](../verification/aeneas/LinkBatchPublish.lean) recover
+   the exact index in the shard's region. Rebasing it gives the ID
+   returned by the [name index](../verification/aeneas/LinkBatchPublication.lean)
+   and used by [both writers](../verification/aeneas/LinkBatchPublished.lean).
+   This replay assumes visibility of the completed worker stores
+   across the phase boundary.
+
    [Whole-link numbering](../verification/aeneas/LinkBatchShards.lean)
    shares this allocation across every initialized contribution in a
    fresh link. [The input proof](../verification/aeneas/LinkBatchInputs.lean)
