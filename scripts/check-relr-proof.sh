@@ -34,6 +34,7 @@ export LEAN_PATH="$out"
 dynamic_replays=()
 if [[ -n "${1:-}" ]]; then
     dynamic_replays=(
+        --exe LinkReferenceDynamicMain
         --exe DynLinkReplay --exe DynDemandReplay --exe DynInvocationReplay --exe DynProofReplay
         --exe DynPublishReplay --exe DynRootsReplay --exe DynShardReplay --exe DynTlsUseReplay
         --exe DynGcReplay --exe DynGcComdatReplay --exe DynArchiveReplay --exe DynScriptReplay
@@ -87,7 +88,7 @@ compile_modules() {
         DynScanMir DynScan DynScanInput DynScanSynthetic DynScanFlow DynScanImage \
         DynVariantTls DynVariantImage DynVariantPlt \
         DynShardMir DynShard DynShardPool DynProbe DynFastProbe DynProbeBits DynPhysicalProbe DynDsoPolicy \
-        DynCheck DynAuditAll
+        DynCheck DynAuditAll LinkReferenceDynamicProofs
 }
 
 # The writer probes need this linker build anyway. Collect MIR while
@@ -173,6 +174,7 @@ check_dynamic_images() {
     runtime=$!
     check_dynamic_threads "$linker" &
     threads=$!
+    python3 verification/link_dynamic.py "$out/LinkReferenceDynamicMain" --bald "$linker"
     python3 verification/dyn_native.py --linker "$linker"
     python3 verification/relr_dynamic.py --linker "$linker"
     python3 verification/dyn_hash_native.py --linker "$linker"

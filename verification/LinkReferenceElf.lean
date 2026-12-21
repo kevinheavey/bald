@@ -32,8 +32,8 @@ def programCells (p : Nat) (d : Program) : List Cell :=
   [⟨p,4,s.kind⟩,⟨p+4,4,d.flags⟩,⟨p+8,8,s.offset⟩,⟨p+16,8,s.vaddr⟩,
    ⟨p+24,8,s.vaddr⟩,⟨p+32,8,s.filesz⟩,⟨p+40,8,s.memsz⟩,⟨p+48,8,d.align⟩]
 
-def elfHeader (entryPoint phnum shoff shnum : Nat) : List Cell :=
-  [⟨0,8,0x00010102464c457f⟩,⟨8,8,0⟩,⟨16,2,2⟩,⟨18,2,62⟩,⟨20,4,1⟩,
+def elfHeader (entryPoint phnum shoff shnum : Nat) (kind : Nat := 2) : List Cell :=
+  [⟨0,8,0x00010102464c457f⟩,⟨8,8,0⟩,⟨16,2,kind⟩,⟨18,2,62⟩,⟨20,4,1⟩,
    ⟨24,8,entryPoint⟩,⟨32,8,64⟩,⟨40,8,shoff⟩,⟨48,4,0⟩,⟨52,2,64⟩,
    ⟨54,2,56⟩,⟨56,2,phnum⟩,⟨58,2,64⟩,⟨60,2,shnum⟩,⟨62,2,shnum-1⟩]
 

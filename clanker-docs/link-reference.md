@@ -7,6 +7,8 @@ scratch, including the entry point, program headers, symbol and string
 tables, and section headers. No other linker, output file or placement
 witness participates in construction.
 
+For shared objects, see [dynamic ELF output](link-dynamic.md).
+
 ## Run it
 
 With Lean 4.36.0, Python 3.11+, GNU binutils and GCC on Linux x86-64,
