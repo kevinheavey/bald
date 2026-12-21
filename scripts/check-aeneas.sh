@@ -8,7 +8,7 @@ if (( $# != 1 )) && [[ $# != 2 || ( ${2-} != --cli && ${2-} != --reference ) ]];
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=3c2b5b16c7f19227c104dd7b8be0ba97211ad9f4
+pin=9bf834a0b699096d524c2bff869a24666147779a
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -908,9 +908,10 @@ cli() {
         CliSeparator CliSeparatorRun CliSeparatorRoute
         CliIndexCheck CliIndexArray CliIndexPath CliIndexNames CliIndexLongest
         CliElfTable CliMachoTable CliCoffTable CliMingwTable CliGnuTable
-        CliShipped CliShippedRun CliAudit)
-    translate cli_scan driver-options --include bald_driver_option_bounds \
-        --start-from crate::scan::wasm_selected --include bald_args_spelling::program::Flavor \
+        CliShipped CliShippedRun
+        CliControlHeads CliControlCursor CliControlCut CliControlRun CliControlShipped CliAudit)
+    frontend --include bald_driver_option_bounds \
+        --start-from crate::scan::wasm_selected --start-from crate::scan::controls --include bald_args_spelling::program::Flavor \
         --include bald_args_spelling::wasm::separate_value \
         --opaque crate::scan::operand_count --include bald_args_spelling::program::macho_option \
         --start-from '{impl core::iter::traits::iterator::Iterator for crate::scan::Options}::next' \
@@ -923,7 +924,9 @@ cli() {
         --include bald_args_spelling::scan::joined_emulation \
         --include bald_args_spelling::scan::reserved_m_option --include bald_args_spelling::scan::before_equals \
         --include bald_args_spelling::m_single_or_prefix --include bald_args_spelling::m_long \
-        --include bald_args_spelling::short_with_one_dash
+        --include bald_args_spelling::short_with_one_dash --dest-file "$out/cli_scan.llbc" \
+        -- --locked -p bald-driver-options --lib --no-default-features
+    extract cli_scan -filter-trait-methods
     # Extract the five promoted arrays separately so the generic lookup
     # proofs need not unfold thousands of constant rows.
     frontend --start-from crate::ELF --start-from crate::MACHO --start-from crate::COFF \
@@ -1111,6 +1114,11 @@ class Payload (model : outParam Type) where\n  error : Type\nvariable {σ : Type
         /^axiom scan\.operand_count /c\
 class scan.Arity (model : outParam Type) where\n  count : Driver → Str → Option Str → Result Std.Usize\nvariable {σ : Type} [scan.Arity σ]\ndef scan.operand_count : Driver → Str → Option Str → Result Std.Usize := scan.Arity.count
 ' CliScan.lean
+    # The iterator dictionary now calls next through the arity parameter.
+    # Bind it explicitly because impl_def creates its own declaration.
+    local iter=scan.Options.Insts.CoreIterTraitsIteratorIteratorPairSharedArgStrSharedASliceSharedArgStr
+    grep -Fxq "impl_def $iter :" CliScan.lean
+    sed -i "/^impl_def $iter :$/s/ :$/ {M : Type} [scan.Arity M] :/" CliScan.lean
     grep -Fxq 'axiom scan.visible_override : ProgramDriver → Slice Str → Bool → Result (Option Str)' CliScan.lean
     sed -i '
         /^axiom scan\.visible_override /c\

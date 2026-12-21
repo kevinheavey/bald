@@ -931,6 +931,18 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   finds the last claimed switch for any sequence supplied to this handler.
   Other handlers, diagnostic output, the early information-only scan and
   allocation of a rejected spelling remain separate.
+* [The control scan](../verification/aeneas/CliControlRun.lean) finds
+  candidates for early decisions such as help, version and diagnostic
+  limits. A reverse search cuts the slice after the last raw candidate.
+  The driver is needed exactly when a candidate occurs after the first
+  word. [Truncation](../verification/aeneas/CliControlHeads.lean) is
+  sound even for optional operands. A head that loses its lookahead has
+  no later candidates. On the forward pass only heads can reach the
+  filter, so owned flags and words after an unclaimed `--` cannot affect
+  its output. [All eight grammars](../verification/aeneas/CliControlShipped.lean)
+  use the shipped tables. The proof assumes the predicate gives a
+  consistent answer for each input word and the selector supplies the
+  chosen driver when called.
 * [Switch priority](../verification/aeneas/CliGuardRefines.lean) checks
   late flavor selection, the removed personality option and retries of
   bare gold and mold options before validation. The alias bit is an input.
