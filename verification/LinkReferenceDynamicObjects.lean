@@ -173,16 +173,19 @@ def references (syms : Symbols) (gs : List Group) (pie : Bool) (binding : LocalB
       let operand ← gotOperand b target p
       need (!operand.branch || function) "expected indirect function"
       return .got ⟨x.addr+off,sym,operand⟩
+    let ref : Reference := ⟨x.addr+off,sym,family x.part,addend⟩
     if call then
-      need (branchAt b target off k addend) "expected PLT32 call or jump"
+      let conditional := pie && conditionalAt b target off k addend
+      need (conditional || branchAt b target off k addend) "expected PLT32 call or jump"
       need function "expected function import"
+      return .dynamic ref (if conditional then 2 else 1)
     else
       if array then
         need ((syms.kind sym).any ([2,10].contains ·) && !(syms.imports[sym-1]?).any syms.weak.contains)
           "expected non-optional callback function"
       need (([".data",".data.rel.ro"].contains (family x.part) || array) && off+8 ≤ target.size && k == 1)
         "expected in-range R_X86_64_64 import"
-    return .dynamic ⟨x.addr+off,sym,family x.part,addend⟩
+    return .dynamic ref 0
   return privateUses ++ imported ++ result
 
 def entry (interp : Option Name) (syms : Symbols) (gs : List Group) (name : String) :

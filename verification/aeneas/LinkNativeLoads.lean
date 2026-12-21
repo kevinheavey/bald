@@ -1,6 +1,6 @@
 import LinkNativeRun
 
-/-! Replay all the separate loads. The input is a list of permission
+/-! Replay the loads, including shared pages. The input is a list of permission
 runs, before the reference assigns any output addresses or offsets. -/
 open Aeneas Aeneas.Std Result LinkObjects LinkReference.Packing
 namespace LinkReference.Native
@@ -10,12 +10,12 @@ def loadsFrom : Nat → Nat → Nat → List Run → Result (List Section)
   | _, _, _, [] => ok []
   | k, n, f, r :: rs => do
     let ss ← emit k n r.groups
-    let next ← advanceLoad f ss
+    let next ← advanceLoad r.first.perm f ss rs
     let rest ← loadsFrom (k + ss.length) next.1 next.2 rs
     ok (ss ++ rest)
 
 private theorem loadsFrom_ok {j : Job} (scope : Supported j) (k n f : Nat) (runs : List Run)
-    (aligned : f % page = 0) (pre : f ≤ n) (inside : ∀ r ∈ allocate n f runs, r ∈ regions j) :
+    (pre : f ≤ n) (inside : ∀ r ∈ allocate n f runs, r ∈ regions j) :
     loadsFrom k n f runs =
       ok ((((allocate n f runs).flatMap Region.sections).indexedFrom k).map describeSection) := by
   induction runs generalizing k n f with
@@ -24,8 +24,8 @@ private theorem loadsFrom_ok {j : Job} (scope : Supported j) (k n f : Nat) (runs
     let r : Region := ⟨a,n,f⟩
     rw [allocate] at inside ⊢
     have hit : r ∈ regions j := inside _ List.mem_cons_self
-    obtain ⟨step,mono⟩ := advanceLoad_ok scope hit k aligned pre
-    have more := ih (k + r.sections.length) _ _ (up_spec r.fileStop).2.2 mono
+    obtain ⟨step,mono⟩ := advanceLoad_ok scope hit k rs pre
+    have more := ih (k + r.sections.length) _ _ mono
       (fun _ mem => inside _ (List.mem_cons_of_mem _ mem))
     have len : ((r.sections.indexedFrom k).map describeSection).length = r.sections.length := by
       simp [List.indexedFrom]
@@ -50,7 +50,7 @@ theorem sectionsFor_ok {j : Job} (scope : Supported j) :
   have same : (outputs j).map OutputSection.placed = (regions j).flatMap Region.sections := by
     simp [outputs,Region.outputs,List.map_flatMap,Function.comp_def]
   have walk := loadsFrom_ok scope 0 (origin+beginAt j) (beginAt j) (batches j)
-    (up_spec _).2.2 (Nat.le_add_left ..) (fun _ h => h)
+    (Nat.le_add_left ..) (fun _ h => h)
   change loadsFrom _ _ _ _ = ok (((regions j).flatMap Region.sections).indexed.map describeSection) at walk
   rw [← same] at walk
   unfold beginAt headerEnd noteStart phCount at fits

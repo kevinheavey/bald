@@ -20,15 +20,20 @@ private def closeQuote : List Char → Option Nat
   | _::xs => (closeQuote xs).map Nat.succ
   | [] => none
 
+def assignmentToken (s : String) :=
+  ["=","+=","-=","*=","/=","&=","|=","^=","<<=",">>="].contains s
+
 def width (c : Char) (xs : List Char) : Option (Bool × Nat) := do
   if c == '"' then return (true,← closeQuote xs)
   if c.isWhitespace then return (false,(xs.takeWhile Char.isWhitespace).length)
   if c == '#' then return (false,(xs.takeWhile (· != '\n')).length)
   if c == '/' && xs.head? == some '*' then return (false,1+(← closeComment xs.tail))
   if ident c then return (true,(xs.takeWhile ident).length)
+  if c == '<' || c == '>' then
+    if xs.take 2 == [c,'='] then return (true,2)
   if let x::_ := xs then
     let duo := String.ofList [c,x]
-    if (operator duo).isSome || ["+=","-=","*=","/=","&=","|="].contains duo then
+    if (operator duo).isSome || assignmentToken duo then
       return (true,1)
   return (true,0)
 

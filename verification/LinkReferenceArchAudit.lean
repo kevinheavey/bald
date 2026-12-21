@@ -77,7 +77,7 @@ Include guards in the checked fields, even without a script. A guarded
 island must start at the next available offset outside the input. -/
 private def withVeneers (arch : Backend) (j : Job) (rs : List Fixup) (l : Layout)
     (b : ByteArray) : Job := Id.run do
-  if arch.machine != 183 || (j.options.script.isNone && !rs.any (·.relax)) then return j
+  if arch.machine != 183 || !rs.any (fun r => AArch64.control r.code) then return j
   let v := View.mk b (segments b) [] []
   let sized := j.parts.map fun p => Id.run do
     if partPermissions p != 5 then return (p,false)
@@ -112,7 +112,10 @@ private def withVeneers (arch : Backend) (j : Job) (rs : List Fixup) (l : Layout
                          block.sites := part.block.sites ++ a.guards p.block.id}
     return (part,raised)
   let ids := (sized.filter Prod.snd).map (fun x => x.1.block.id)
-  return AArch64.fill {j with parts := sized.map Prod.fst} l ids
+  let placed := {j with parts := sized.map Prod.fst}
+  let paths := AArch64.Returns.original j rs
+  let gaps := AArch64.Returns.gaps placed (ids ++ paths.map Prod.fst)
+  return AArch64.fill placed l ids gaps
 
 /-- The offset of the second CIE distinguishes grouped and interleaved
 FDEs. Build the alternative solely from the selected input records,

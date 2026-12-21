@@ -6,6 +6,7 @@ from pathlib import Path
 import struct
 import tempfile
 
+from link_reference_assignments import check_assignments
 from link_reference_cursors import check_cursors
 from link_reference_empty_sections import check_empty
 from link_reference_forward import check_forward
@@ -751,6 +752,7 @@ def check(ref, bald):
     extra += check_forward(ref, linkers)
     extra += check_memory(ref, linkers, gnu, loads)
     extra += check_load_addresses(ref, linkers, gnu, loads)
+    extra += check_assignments(ref, linkers)
     extra += check_reservations(ref, linkers, gnu, loads)
     extra += check_globals(ref, linkers)
     extra += check_data(ref, linkers, gnu)

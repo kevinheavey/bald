@@ -608,6 +608,12 @@ The replay compares GNU ld and Bald with Lean, switches the input order,
 and rejects crossed backlinks, personality pointers and symbol indices.
 It leaves catching a foreign exception outside the supported behavior.
 
+[The imported TLS replay](link-tls.md#exceptions-with-imported-tls)
+also runs this unwinding sequence with a Lean-linked provider. The
+cleanup code updates thread-local state in both the executable and
+the library. `TlsStartup.dispatch` and `TlsStartup.exceptionTable`
+cover the frame references in the presence of the extra loader writes.
+
 ```sh
 python3 verification/link_libc_interop.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf --clang clang
 ```

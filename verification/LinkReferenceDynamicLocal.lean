@@ -26,7 +26,7 @@ def regularSymbol (gs : List Group) (s : Objects.Symbol) : Except String Local :
   return ⟨g.piece.label,s.value,s.kind⟩
 
 inductive Action where
-  | dynamic (ref : Reference)
+  | dynamic (ref : Reference) (opcodeSize : Nat)
   | got (access : Access)
   | lea (access : Access)
   | bound (access : FixedAccess)
@@ -50,7 +50,7 @@ def Action.thread : Action → Option ExecTls.Use
   | _ => none
 
 def Action.symbolic : Action → Option Reference
-  | .dynamic r => some r
+  | .dynamic r _ => some r
   | .privateTls u i => if u.lookup && !TlsUse.viaGot u.callKind then some (u.call i) else none
   | .imported u i => if u.slot.model == .gd && !TlsUse.viaGot u.callKind then some (u.call i) else none
   | _ => none
@@ -90,7 +90,8 @@ structure Span where
 def Action.span : Action → Span
   | .tls u => ⟨u.source,u.start,u.stop⟩
   | .imported u _ | .privateTls u _ => ⟨".text",u.start,u.stop⟩
-  | .dynamic r => if r.call then ⟨".text",r.offset-1,r.offset+4⟩ else ⟨r.source,r.offset,r.offset+8⟩
+  | .dynamic r n =>
+    if r.call then ⟨".text",r.offset-n,r.offset+4⟩ else ⟨r.source,r.offset,r.offset+8⟩
   | .got r | .lea r => ⟨".text",r.offset-r.operand.opcode.length,r.offset+r.operand.width⟩
   | .bound r => ⟨".text",r.offset-r.operand.opcode.length,r.offset+r.operand.width⟩
   | .relative p => ⟨p.source,p.offset,p.offset+8⟩
@@ -105,6 +106,12 @@ def Span.apart (x y : Span) : Bool :=
 def branchAt (b : ByteArray) (s : Section) (off kind addend : Nat) : Bool :=
   off > 0 && off+4 ≤ s.size && kind == 4 && addend == 2^64-4 &&
     [0xe8,0xe9].contains (bytes b (s.start+off-1))
+
+/-- Clang can tail-call a runtime function with a near conditional
+jump. Both opcode bytes must lie inside the contribution. -/
+def conditionalAt (b : ByteArray) (s : Section) (off kind addend : Nat) : Bool :=
+  off ≥ 2 && off+4 ≤ s.size && kind == 4 && addend == 2^64-4 &&
+    bytes b (s.start+off-2) == 0x0f && bytes b (s.start+off-1) / 16 == 8
 
 def localAction (b : ByteArray) (s : Section) (x : Packing.Piece) (t : Local)
     (row : Nat) : Except String Action := do

@@ -13,6 +13,7 @@ from link_arch_archive import archives
 from link_arch_attributes import attributes
 from link_arch_audit import audits
 from link_arch_base import bases
+from link_arch_continuations import continuations
 from link_arch_empty import empty_loads
 from link_arch_frame_scripts import script_frames
 from link_arch_frames import frames
@@ -349,6 +350,7 @@ def main():
         aarch64(args)
         veneers(args)
         returns(args)
+        continuations(args)
         islands(args)
         leading(args)
         aligned_fallthrough(args)

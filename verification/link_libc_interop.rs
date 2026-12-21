@@ -11,8 +11,17 @@ struct Guard;
 
 impl Drop for Guard {
     fn drop(&mut self) {
+        #[cfg(shared_tls)]
+        unsafe {
+            tick_rust();
+        }
         DROPS.set(DROPS.get() + 1);
     }
+}
+
+#[cfg(shared_tls)]
+unsafe extern "C" {
+    fn tick_rust();
 }
 
 unsafe extern "C-unwind" {

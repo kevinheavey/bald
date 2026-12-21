@@ -53,16 +53,20 @@ def selects (n : Nat) (r : Direct) :=
 /-- A private runtime handle has no dynamic symbol. For every text
 reference ending at the displacement, also check its address and
 that no loader write can overlap that displacement. -/
-def Installed (opt : Option Nat) (j : Job) (m : Map) (b : ByteArray) (o : Relr.Dynamic.Dso) :=
+def Checked (opt : Option Nat) (j : Job) (m : Map) (b : ByteArray)
+    (raw : List Relr.Dynamic.DynSym) (relative safe : Nat → Nat → Prop) :=
   ∀ n ∈ opt.toList,
     let dest := address m n
-    (∀ s ∈ o.raw, s.name ≠ name) ∧ dest % 8 = 0 ∧ rebaseRequest o dest dest ∈ o.rs ∧
+    (∀ s ∈ raw, s.name ≠ name) ∧ dest % 8 = 0 ∧ relative dest dest ∧
     ∀ r ∈ j.direct, selects n r = true →
       let p := addr m ".text"+r.offset
-      fits dest (p+4) ∧ number b p 4 = disp dest (p+4) ∧ ExecTls.Protected o b.size p 4
+      fits dest (p+4) ∧ number b p 4 = disp dest (p+4) ∧ safe p 4
+
+def Installed (opt : Option Nat) (j : Job) (m : Map) (b : ByteArray) (o : Relr.Dynamic.Dso) :=
+  Checked opt j m b o.raw (fun p v => rebaseRequest o p v ∈ o.rs) (ExecTls.Protected o b.size)
 
 instance (opt j m b o) : Decidable (Installed opt j m b o) := by
-  unfold Installed fits
+  unfold Installed Checked fits
   infer_instance
 
 end Handle

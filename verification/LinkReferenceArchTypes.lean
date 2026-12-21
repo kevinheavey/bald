@@ -19,6 +19,12 @@ def Term.winner (t : Term) (j : Job) :=
 def Term.destination (t : Term) (j : Job) (l : Layout := layout j) : Int :=
   (((t.winner j).map (target l)).getD 0 : Int) + t.addend
 
+/-- Original sequential edges must survive a leading AArch64
+reservation as well as growth at the other end of the input. -/
+structure Leading where
+  stop : Nat
+  edges : List (Nat × Nat)
+
 structure Fixup where
   owner : Nat
   offset : Nat
@@ -31,8 +37,9 @@ structure Fixup where
   flags : Nat := 0
   more : List Term := []
   relativeTo : Option (Term × Bool) := none
-  /-- End of the space reserved before this AArch64 contribution. -/
-  leadingEnd : Option Nat := none
+  leading : Option Leading := none
+
+def Fixup.leadingEnd (r : Fixup) := r.leading.map Leading.stop
 
 def Fixup.terms (r : Fixup) : List Term := ⟨r.code,r.operand,r.addend⟩ :: r.more
 

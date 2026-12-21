@@ -852,6 +852,15 @@ reference all three names below, including the one-past-the-end label.
 count = (limit - begin) / 4;
 ```
 
+A compound assignment can change either a symbol or the location
+counter. For example, `. += 3 * 4;` reserves twelve bytes. The
+[same rule](../verification/DynScriptAssign.lean) handles `-=`,
+`*=`, `/=`, `<<=`, `>>=`, `&=`, `|=` and `^=`. The `compound` proof
+evaluates the right operand as a whole and uses the binding in scope
+before the assignment. The [test](../verification/link_reference_assignments.py)
+checks that a reference in machine code and a generated word both
+use the final value.
+
 Assignments run in order. A later assignment replaces an earlier
 binding. A single assignment can also supply a forward reference.
 Body labels carry the output section index in `.symtab`.
@@ -1865,6 +1874,25 @@ placements from the entry and relocation graph alone.
    the original name bytes and undefined-weak flag in file order, even
    for unused slots. An absent symbol table yields an empty list.
 
+   [Scanning the selected files](../verification/aeneas/LinkBatchActive.lean)
+   first runs the archive worklist. Each selected object contributes
+   its nonlocal rows once in the order of that list, even when the
+   object supplies no initialized bytes. A row keeps its physical file
+   index and its zero-based global slot. Command assignments add no
+   rows. [Every initialized contribution](../verification/aeneas/LinkBatchUsed.lean)
+   comes from a selected file and refers back to the same slots,
+   regardless of how many sections it contributes.
+
+   The translated [shard calculation](../verification/aeneas/LinkKeyRoute.lean)
+   selects the low four bits of the route hash on both host widths.
+   [Per-file metadata](../verification/aeneas/LinkBatchMetadata.lean)
+   supplies the retained row using that file's global index. The proof
+   assumes the name length fits in 32 bits, the archive key fits under
+   the tag bit and any retained nonzero key agrees with a fresh probe.
+   Empty names and empty partitions bypass the key checks. With hash
+   values and probe answers supplied per spelling, [the full scan](../verification/aeneas/LinkBatchCollected.lean)
+   gives the same labels for every worker completion order.
+
    [Whole-link numbering](../verification/aeneas/LinkBatchShards.lean)
    shares this allocation across every initialized contribution in a
    fresh link. [The input proof](../verification/aeneas/LinkBatchInputs.lean)
@@ -1983,10 +2011,15 @@ includes any final padding requested by the script.
 counting file bytes at the first NOBITS output. It keeps advancing the
 virtual address through all zero-fill inputs. The translated
 [congruence and segment functions](../verification/aeneas/LinkNativeCursor.lean)
-place the file image at the same page offset as its virtual address
-and round both cursors independently for the next load. The replay
-uses `SeparateCode::Loadable` and 4096-byte pages. It proves that all
-the resulting section addresses and offsets equal the reference's.
+place the file image at the same page offset as its virtual address.
+For separate pages, `SeparateCode::Loadable` rounds the two cursors
+independently to 4096-byte boundaries. A script can request the next
+load inside the last page. The replay keeps both cursors unrounded
+only when the first load is fully file-backed, the next has file
+bytes, and both agree on permissions and address translation.
+[The load-address fixture](../verification/link_reference_load_addresses.py)
+covers this case with different physical addresses. The proof checks
+the resulting section addresses and offsets against the reference.
 
 [The cursor fixture](../verification/link_reference_cursors.py) puts
 13 bytes of script padding before an aligned BSS. The writable load

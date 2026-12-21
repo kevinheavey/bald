@@ -143,6 +143,13 @@ versions named with `.symver`. The [Rust profile](link-unwind.md#rust-panics-in-
 also accepts indirect GOT calls with `--glibc --rust-std LIBSTD`.
 Both modes support `-o` and `--check`.
 
+An imported PLT32 branch in a PIE can also be a near conditional jump
+(`0f 80` through `0f 8f`). Clang 18 uses this form for a tail call to
+`abort` from a thread-local destructor. The reader requires the usual
+−4 addend and keeps both opcode bytes clear of neighboring relocations.
+[The replay](../verification/link_libc_tls_unwind.py) exercises taken
+and fallthrough paths with and without a TLS dependency.
+
 For ordinary [C startup](../verification/LinkReferenceDynamicLibcObjects.lean),
 the input defining `main` can appear anywhere among the objects. The
 entry stub precedes the packed code. Its import takes the first PLT
@@ -336,7 +343,8 @@ cleanups. A [TLS provider](link-tls.md#dynamic-providers) can pack definitions
 from multiple regular objects. The defining library can also
 [access its exports](link-tls.md#public-tls-in-a-shared-library) through
 interposable relocations. A [glibc executable](link-tls.md#tls-imports-at-process-startup)
-can use TLS from several of these providers alongside its own local definitions.
+can use TLS from several of these providers alongside its own local definitions,
+including [during C++ and Rust unwinding](link-tls.md#exceptions-with-imported-tls).
 
 Ordinary .bss occupies the zero-filled end of the writable PT_LOAD.
 Its alignment padding and contents contribute to the memory size only.

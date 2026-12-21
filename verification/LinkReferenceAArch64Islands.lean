@@ -118,27 +118,31 @@ def fillGap (l : Layout) (owners : List Nat) (padding : List (Nat × Nat)) (p : 
     {p with size := p.size + 4, block.sites := word p.block.id p.size 0xd503201f :: p.block.sites}
   else Returns.bridge padding p
 
-def fill (j : Job) (l : Layout) (owners : List Nat) : Job :=
-  let parts := if owners.isEmpty then j.parts else j.parts.map (fillGap l owners (Returns.gaps j owners))
+def fill (j : Job) (l : Layout) (owners : List Nat) (padding : List (Nat × Nat)) : Job :=
+  let parts := j.parts.map (fillGap l owners padding)
   {j with parts, source.blocks := parts.map Part.block}
 
 def raised (vs : List Veneer) :=
   (vs.filter (·.guarded)).map Veneer.owner
 
-def complete (j : Job) (vs : List Veneer) : ResultOf (Job × List Veneer) := do
+def complete (paths : List (Nat × Nat)) (j : Job) (vs : List Veneer) :
+    ResultOf (Job × List Veneer) := do
+  if vs.isEmpty then return (j,vs)
   let ids := raised vs
-  if ids.isEmpty then return (j,vs)
-  let out := fill j (layout j) ids
+  let gaps := Returns.gaps j (ids ++ paths.map Prod.fst)
+  need (paths.all (Returns.reachable (Returns.neighbours j) gaps)) "unreachable AArch64 continuation"
+  let out := fill j (layout j) ids gaps
   need (decide (layout out = layout j)) "guard padding moved a contribution"
   return (out,vs)
 
 /-- Once a branch gets a veneer, remove the site from the worklist.
 Recheck all remaining sites at the new placement after each batch. -/
-def settle (short rs : List Fixup) (j : Job) (vs : List Veneer) : ResultOf (Job × List Veneer) := do
+def settle (paths : List (Nat × Nat)) (short rs : List Fixup) (j : Job) (vs : List Veneer) :
+    ResultOf (Job × List Veneer) := do
   let work := rs.partition (distant j)
-  if _done : work.1.isEmpty then return ← complete j vs
+  if _done : work.1.isEmpty then return ← complete paths j vs
   let (next,more) ← work.1.foldlM (reserve short) (j,vs)
-  settle short work.2 next more
+  settle paths short work.2 next more
 termination_by rs.length
 decreasing_by
   simp only [work,List.partition_eq_filter_filter] at _done ⊢
@@ -155,7 +159,7 @@ contribution grows. Restart from unmodified inputs, allowing only
 the remaining destinations to use B. A shared body is promoted once
 for all its users. The IP0 restriction still applies at allocation. -/
 def extend (rs : List Fixup) (j : Job) (short : List Fixup) : ResultOf (Job × List Veneer) := do
-  let (placed,vs) ← settle short rs j []
+  let (placed,vs) ← settle (Returns.original j rs) short rs j []
   let far := rs.filter (displaced placed vs)
   if far.isEmpty then return (placed,vs)
   let rest := short.filter fun r => !far.any (sameTarget r)

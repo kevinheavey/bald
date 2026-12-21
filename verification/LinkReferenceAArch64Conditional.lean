@@ -43,8 +43,8 @@ private theorem batch_shape {short rs : List Fixup} {j vs next more}
       exact ⟨_,rfl⟩
     exact old v mem
 
-private theorem settled_shape {short rs j vs out last}
-    (ok : settle short rs j vs = .ok (out,last)) (old : Shaped vs) : Shaped last := by
+private theorem settled_shape {paths short rs j vs out last}
+    (ok : settle paths short rs j vs = .ok (out,last)) (old : Shaped vs) : Shaped last := by
   induction rs,j,vs using settle.induct with
   | case1 rs j vs work done =>
     rw [settle,dite_eq_left done] at ok

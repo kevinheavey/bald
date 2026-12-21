@@ -19,11 +19,21 @@ def terminal (rs : List Fixup) (p : Part) :=
 
 def adjacent (rs : List Fixup) (pair : Slot × Slot) :=
   let (a,b) := pair
-  partPermissions a.part == 5 && partPermissions b.part == 5 &&
+  partPermissions a.part == 5 && partPermissions b.part == 5 && !a.part.zeroFill && !b.part.zeroFill &&
     a.piece.addr + a.part.size == b.piece.addr && !terminal rs a.part
 
+/-- Capture sequential edges in the unextended packing. Even code
+without a branch can move when an earlier caller grows. -/
+def edges (j : Job) (rs : List Fixup) : List (Nat × Nat) :=
+  ((neighbours j).filter (adjacent rs)).map fun (a,b) => (a.part.block.id,b.part.block.id)
+
+def original (j : Job) (rs : List Fixup) :=
+  match rs.findSome? Fixup.leading with
+  | some s => s.edges
+  | none => edges j rs
+
 def owners (j : Job) (rs : List Fixup) :=
-  ((neighbours j).filter (adjacent rs)).flatMap fun (a,b) => [a.part.block.id,b.part.block.id]
+  (edges j rs).flatMap fun (a,b) => [a,b]
 
 /-- The first contribution needs a guard at its end. Raising the
 alignment of the second one can also introduce a four-byte gap. -/
@@ -33,17 +43,29 @@ def protect (j : Job) (rs : List Fixup) : List Fixup :=
     rs.map fun r => if ordinary r && ids.contains r.owner then {r with relax := true} else r
   else rs
 
-/-- A guard can end in alignment padding before the following code.
-Only bridge the space due to that alignment, within one executable load. -/
+/-- A new output section aligns to the maximum of its inputs. -/
+def alignment (a b : Slot) :=
+  if a.index == b.index then max 1 b.part.alignment else b.output.placed.group.align
+
+/-- Only bridge natural alignment padding between file-backed code
+in the same executable load. -/
 def gaps (j : Job) (ids : List Nat) : List (Nat × Nat) :=
   (neighbours j).filterMap fun (a,b) =>
     let pos := a.piece.addr + a.part.size
     let gap := b.piece.addr - pos
     if ids.contains a.part.block.id && a.output.region.addr == b.output.region.addr &&
-        partPermissions a.part == 5 && Packing.roundTo (max 1 b.part.alignment) pos == b.piece.addr &&
+        partPermissions a.part == 5 && partPermissions b.part == 5 && !a.part.zeroFill &&
+        !b.part.zeroFill && Packing.roundTo (alignment a b) pos == b.piece.addr &&
         pos % 4 == 0 && gap % 4 == 0 && gap > 0 && gap < 134217728 then
       some (a.part.block.id,gap)
     else none
+
+/-- Reject an unbridgeable separation, including a gap that would
+need a long transfer clobbering a register on the sequential path. -/
+def reachable (pairs : List (Slot × Slot)) (padding : List (Nat × Nat)) (path : Nat × Nat) :=
+  pairs.any fun (a,b) =>
+    a.part.block.id == path.1 && b.part.block.id == path.2 &&
+    a.piece.addr + a.part.size + (padding.lookup path.1).getD 0 == b.piece.addr
 
 def bridge (padding : List (Nat × Nat)) (p : Part) : Part := Id.run do
   let some gap := padding.lookup p.block.id | return p

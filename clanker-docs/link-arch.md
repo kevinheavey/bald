@@ -278,6 +278,19 @@ aligned continuations and separate executable output sections. They check
 that the audit also accepts a linker placing its veneer after the continuation,
 and rejects a veneer entered directly at the return address.
 
+Even an input without branches can move when an earlier caller grows.
+The planner saves the original fallthrough pairs before reserving space
+at either end. It checks each pair after the last retry. The two inputs
+must still touch or have a bridge across the new alignment gap. A new
+output section uses the maximum alignment of its inputs. The bridge
+must stay within one executable load and fit the signed B range. To
+preserve live registers, the linker rejects a longer transfer here.
+
+The [continuation tests](../verification/link_arch_continuations.py)
+exercise a displaced input after a BL, a tail jump and a leading
+test-bit island. They also check that a damaged bridge fails both
+audits and an unreachable continuation prevents publication.
+
 ### Conditional range extension
 
 By default TSTBR14 and CONDBR19 must reach their targets directly.
