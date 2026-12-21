@@ -48,7 +48,7 @@ also builds a new executable for every successful revision. It reads the
 captured command, ordered objects, original archive, GC switch and setting
 assignment (including the one-statement script). The [reference linker](link-reference.md)
 chooses its own winning definitions and layout without access to either
-Bald output or any cache. The driver runs each generated file in a separate
+Bald output or any cache. The driver runs each byte-identical incremental Lean file in a separate
 process and requires the same exit status and output words as both Bald runs.
 Duplicate definitions and undefined symbols must fail at resolution in Lean too.
 The `rejected` theorem connects that failure to preservation of the previous
@@ -85,6 +85,32 @@ exactly when resizing alone suffices. [The cell adapter](../verification/LinkDel
 also proves equality on malformed layouts, including overlapping entries
 and out-of-range writes. These proofs concern the Lean writer. Bald can use
 different placements, padding and store boundaries.
+
+[The static planner](../verification/LinkDeltaImage.lean) uses the current
+reference placement, the [lifted COMDAT and binding rules](link-comdat.md)
+and the [Rust writer contract](link-repair-mir.md) to plan the update.
+Its inputs are the previous file, arbitrary binding cache rows and the
+new source, placement and directory. It recomputes input selection and
+placement on every edit. No serialized reference file supplies the stores.
+
+[Static.edits](../verification/LinkDeltaStatic.lean) quantifies over all finite
+sequences of ordinary `LinkReference.link` and `Runtime.link` requests, with
+arbitrary initial bytes and speculative rows at each step. It proves
+equality of the entire ordered list of results, including exact diagnostics,
+and the file visible after each prefix. There is no successful-validation
+hypothesis. [The transaction](../verification/LinkDeltaHistory.lean) carries
+a proof that the actual patch ran on the preceding bytes. Any number of
+failures leaves both the cache and file intact.
+
+[Command replay](../verification/LinkHistoryDelta.lean) specializes this
+result to the captured invocations. The executable runs both paths, checks
+byte equality, and emits the incrementally written file for execution.
+The controls start again from the exact last good file, a truncated file
+and a longer damaged file. They require two subsequent resolution errors
+to preserve the repaired file and a retry to issue zero stores. To choose
+an arbitrary initial file for the Lean writer, use `LinkReplay --baseline FILE`.
+Bald's different-layout comparison still uses recovered physical fields.
+Its `publication` proof derives agreement from the two independent audits.
 
 ## Thin archive edits
 

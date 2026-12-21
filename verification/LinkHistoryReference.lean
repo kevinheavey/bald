@@ -20,11 +20,10 @@ def request (v : Invocation) : ResultOf Request := do
 def fresh (v : Invocation) : ResultOf ByteArray := do
   Runtime.link (← request v)
 
-def comparePublication (v : Invocation) (objects : List ByteArray) (j : Job)
-    (out : Output) : ResultOf ByteArray := do
+def comparePublication (v : Invocation) (objects : List ByteArray) (j : Job) :
+    ResultOf ByteArray := do
   let b ← fresh v
   let ref ← audit j [] b
-  need (observations out == observations ref) "publication differs from fresh Lean link"
   Unwind.audit objects j ref.layout b true
   return b
 
@@ -68,7 +67,7 @@ theorem publication {record : Record} {a : Attempt} {c next : Cache} {j : Job}
     {out : Output} {b : ByteArray}
     (decoded : record.decode = .ok a)
     (accepted : accept c a = .ok (next,some (j,out)))
-    (pass : comparePublication record.invocation (a.source.regular ++ a.source.archive) j out = .ok b) :
+    (pass : comparePublication record.invocation (a.source.regular ++ a.source.archive) j = .ok b) :
     ∃ cmd r ref, cmd.argv = record.invocation.args ∧
       record.invocation.inputs cmd = .ok a.source ∧ a.source.read = .ok j ∧
       request record.invocation = .ok r ∧ Runtime.link r = .ok b ∧ Runtime.check r b ∧
@@ -82,7 +81,6 @@ theorem publication {record : Record} {a : Attempt} {c next : Cache} {j : Job}
   subst a
   obtain ⟨file,built,rest⟩ := bind_read pass
   obtain ⟨ref,checkedFile,rest⟩ := bind_read rest
-  obtain ⟨_,_,rest⟩ := bind_read rest
   obtain ⟨_,frames,eq⟩ := bind_read rest
   change Except.ok (ε := String) file = .ok b at eq
   cases eq

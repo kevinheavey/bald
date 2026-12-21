@@ -1,5 +1,4 @@
-import LinkComdat
-import LinkHistoryReference
+import LinkHistoryDelta
 import LinkPlacement
 import LinkSnapshot
 import LinkDependencies
@@ -15,7 +14,8 @@ private def check (path : String) (j : Job) (objects : List ByteArray) : IO Outp
     return o
   | .error e => throw (IO.userError s!"{path}: {e}")
 
-def auditHistory (emitDir : Option System.FilePath := none) : IO Unit := do
+def auditHistory (emitDir : Option System.FilePath := none)
+    (baseline : Option ByteArray := none) : IO Unit := do
   let stdin ← IO.getStdin
   let mut st : State := ⟨⟨[],⟨0,[],fun _ => 0⟩⟩,[]⟩
   let mut count := 0
@@ -24,6 +24,9 @@ def auditHistory (emitDir : Option System.FilePath := none) : IO Unit := do
   let mut total := 0
   let mut cold := []
   let mut last := none
+  let mut lean : LinkDelta.State Cache := ⟨baseline,[]⟩
+  let mut stores := 0
+  let mut unchanged := 0
   repeat
     let line ← stdin.getLine
     if line.isEmpty then break
@@ -52,8 +55,12 @@ def auditHistory (emitDir : Option System.FilePath := none) : IO Unit := do
           forwarded := forwarded + 1
           pure pair
         | .error err => throw (IO.userError s!"{out}: {e}, {err}")
+    let edit := LinkHistoryReference.repair lean ⟨invocation,cold⟩
     let some (job,result) := observed | do
       IO.ofExcept (LinkHistoryReference.refusal invocation)
+      let .error "unresolved symbol or duplicate definition" := edit
+        | throw (IO.userError s!"{dir}: unexpected incremental Lean result")
+      lean := LinkDelta.commit edit
       refused := refused + 1
       continue
     let notes := (← IO.FS.readFile (System.FilePath.mk dir / "dependencies")).splitOn " "
@@ -65,9 +72,20 @@ def auditHistory (emitDir : Option System.FilePath := none) : IO Unit := do
       (← IO.FS.readBinFile (System.FilePath.mk dir / "cache"))
       (← IO.FS.readBinFile (System.FilePath.mk dir / "replace")))
     let reference ← check freshPath job objects
-    let leanImage ← match LinkHistoryReference.comparePublication invocation objects job result with
+    let leanImage ← match LinkHistoryReference.comparePublication invocation objects job with
       | .ok file => pure file
       | .error e => throw (IO.userError s!"{dir}: fresh Lean comparison: {e}")
+    -- The repair planner received the previous Lean file, before the fresh
+    -- link. Exercise both implementations and check the generated queue.
+    let updated ← IO.ofExcept edit
+    unless updated.file.data == leanImage.data do
+      throw (IO.userError s!"{dir}: incremental Lean output differs")
+    let noWrites := updated.patch.writes.isEmpty
+    unless noWrites == ((LinkDelta.resize lean.input leanImage.size).data == leanImage.data) do
+      throw (IO.userError s!"{dir}: incorrect null edit")
+    if noWrites then unchanged := unchanged + 1
+    stores := stores + updated.patch.writes.length
+    lean := LinkDelta.commit edit
     let rev : Revision := ⟨job.source, proposal, result.image.size, reference.layout,
       reference.image.size, route != "full", cold⟩
     let (choice,next) := LinkComdat.stepMir st rev
@@ -93,8 +111,9 @@ def auditHistory (emitDir : Option System.FilePath := none) : IO Unit := do
     -- is a logical direct reconstruction. Repair needs no old field list.
     st := ⟨⟨result.layout,⟨b.size,[],Relr.Elf.bytes b⟩⟩,newCache⟩
     if let some dir := emitDir then
-      IO.FS.withFile (dir / toString count) .writeNew fun f => f.write leanImage
+      IO.FS.withFile (dir / toString count) .writeNew fun f => f.write updated.file
     count := count + 1
     total := total + result.image.fields.length
   unless count > 0 do throw (IO.userError "empty trace")
+  IO.println s!"Incremental Lean ELF writer issued {stores} stores, {unchanged} edits needed none."
   IO.println s!"Reconstructed {count} pairs and fresh Lean links from ET_REL ({forwarded} forwarded), {total} live fields including literal bytes, {refused} verified rejections."

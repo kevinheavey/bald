@@ -335,7 +335,23 @@ def lean_history(trace, directory):
         run = subprocess.run([image], capture_output=True, timeout=5)
         require(run.returncode == 0 and run.stdout == expected,
                 f"Lean revision {i}: expected {expected!r}, got {run}")
-    print(f"Executed {count} fresh Lean links matching both Bald runs.", flush=True)
+    print(f"Executed {count} incremental Lean links identical to fresh links and matching both Bald runs.",
+          flush=True)
+    # Use the same last good request on either side of two consecutive
+    # failures. A complete baseline needs no work. A short or damaged one
+    # must be repaired exactly once, then survive both failures.
+    first = next(i for i, line in enumerate(trace.links) if line.startswith("rejected "))
+    last = trace.links[first - 1]
+    require(trace.links[first + 1].startswith("rejected "), "missing consecutive refusals")
+    history = "\n".join([last, *trace.links[first:first + 2], last]) + "\n"
+    image = (directory / str(first - 1)).read_bytes()
+    for seed, nulls in [(image, 2), (image[:32], 1), (bytes(x ^ 0xff for x in image) + b"old", 1)]:
+        path = directory.parent / "baseline"
+        path.write_bytes(seed)
+        run = subprocess.run([*lean_command("LinkReplay"), "--baseline", path], check=True,
+                             text=True, input=history, stdout=subprocess.PIPE)
+        require(f", {nulls} edits needed none." in run.stdout, f"wrong null edit count: {run.stdout}")
+    print("Lean repaired stale baselines and retained the file across consecutive errors.", flush=True)
 
 
 def thunk_controls(trace, replay):

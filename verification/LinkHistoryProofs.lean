@@ -1,6 +1,5 @@
 import Lean
-import LinkHistoryReference
-import LinkDeltaCells
+import LinkHistoryDelta
 
 namespace LinkHistoryReference
 open LinkObjects LinkPlan
@@ -49,6 +48,9 @@ end LinkDelta
 which uses Record for an input relocation. -/
 run_cmd do
   for name in [``LinkDelta.patch_exact, ``LinkDelta.patch_null, ``LinkDelta.cells_exact,
+      ``LinkDelta.Static.published, ``LinkDelta.Static.edits, ``LinkDelta.history, ``LinkDelta.append,
+      ``LinkDelta.success, ``LinkDelta.refusal, ``LinkDelta.failures,
+      ``LinkHistoryReference.commands, ``LinkHistoryReference.retry,
       ``LinkHistoryReference.rejected, ``LinkHistoryReference.publication,
       ``LinkHistoryReference.reaches, ``LinkHistoryReference.promotion, ``LinkHistoryReference.unwind] do
     for ax in ← Lean.collectAxioms name do
