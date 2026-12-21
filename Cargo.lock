@@ -24948,6 +24948,7 @@ dependencies = [
  "bald-wasm-binary",
  "bald-wasm-compress",
  "bald-wasm-dso",
+ "bald-wasm-image-sections",
  "bald-wasm-import-names",
  "bald-wasm-incr-fingerprint",
  "bald-wasm-memory-types",
@@ -24960,6 +24961,7 @@ dependencies = [
  "bald-wasm-tables",
  "bald-wasm-types",
  "bald-wasm-values",
+ "bald-wasm-wrap",
  "hashbrown 0.15.5",
 ]
 

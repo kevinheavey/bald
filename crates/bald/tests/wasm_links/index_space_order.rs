@@ -258,6 +258,26 @@ fn command_export_wrapper_types_follow_input_function_types() {
     assert_eq!(section(&bald, 1, ""), expected, "type section");
 }
 
+/// wasm-ld 23 makes command export wrappers in its symbol table's order, as
+/// it lists the exports, not in the order of their export names.
+#[test]
+fn command_export_wrappers_follow_symbol_order() {
+    let Some(temp) = setup() else { return };
+    let dir = temp.path();
+    let object = compile(
+        dir,
+        "wrappers",
+        "static volatile int base; __attribute__((constructor)) static void init(void) { base = 10; } \
+         __attribute__((export_name(\"zz\"))) int zz(int x) { return base + x; } \
+         __attribute__((export_name(\"aa\"))) int aa(int x) { return base * x; }",
+        &["-O1"],
+    );
+    let (reference, bald) = link_both(dir, &["--no-entry"], &[object]);
+    let wrappers: Vec<_> = names(&reference, 1).into_iter().filter(|n| n.ends_with(".command_export")).collect();
+    assert_eq!(wrappers, ["zz.command_export", "aa.command_export"]);
+    assert_eq!(bald, reference);
+}
+
 /// For an object without table symbols (Clang 18 and older) that takes a
 /// function's address, wasm-ld 23 adds `__indirect_function_table` to its
 /// symbol table while reading that object, so in `--emit-relocs` output the
