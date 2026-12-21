@@ -1,0 +1,17 @@
+case	file	before	after	clean	mutant
+BitWeight	from_bits	word.count_ones()	(*word & 1).count_ones()	some 4	some 2
+BitIndex	insert	base + position.1 / 64	base + position.1 / 65	some true	some false
+BitMask	insert	position.1 % 64	position.1 % 63	some true	some false
+BitUpdate	insert	*word |= bit;	*word = bit;	some true	some false
+BitCount	insert	*count += 1;	*count += 2;	some 1	some 2
+BitDuplicate	insert	return false;	return true;	some false	some true
+BitQuery	contains	column % 64	column % 63	some true	some false
+BitEnd	contains	column < len	column <= len	some false	some true
+BitRow	contains	base + column / 64	(base / 2) + column / 64	some true	some false
+BitStart	materialize_bits	index * 64	index * 63	some [(2,64)]	some [(2,63)]
+BitRange	materialize_bits	start..start + width	start..start + (width - 1)	some [(2,64),(2,65)]	some [(2,64)]
+BitVisit	materialize_bits	base + len.div_ceil(64)	base + len / 64	some [(2,65)]	some []
+BitSparse	materialize_bits	pending.trailing_zeros()	(pending.trailing_zeros() + 1)	some [(2,2)]	some [(2,3)]
+BitPeel	materialize_bits	pending &= pending - 1;	pending &= pending - pending;	some [(2,0),(2,2)]	some [(2,0)]
+BitFull	materialize_bits	if word == u64::MAX	if word != u64::MAX	some [(2,65)]	some [(2,64),(2,65)]
+BitBudget	materialize_bits	Vec::with_capacity(count)	Vec::with_capacity(count / 2)	true	false

@@ -25990,6 +25990,7 @@ dependencies = [
  "bald-par",
  "bald-ragged-table",
  "bald-rayon",
+ "bald-test-support-alloc",
  "bald-test-support-par",
  "bald-wasm-binary",
  "hashbrown 0.15.5",

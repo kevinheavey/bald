@@ -123,6 +123,42 @@ specified wrong result and break a particular theorem.
   an unused `MaybeUninit` type declaration. The script checks that it has
   no uses and audits theorem dependencies in both overflow modes.
 
+### WebAssembly GC bitmaps
+
+Run `scripts/check-wasm-marks-aeneas.sh /path/to/aeneas`. The
+[projection](../scripts/extract-aeneas-wasm-marks.py) takes
+`Reachable::from_bits` and the `Bits` arms of `insert`, `contains` and
+`into_sorted_positions` from
+[the worker bitmap implementation](../crates/bald-wasm-values/src/reachable.rs).
+The other two representations fail in this projection. It retains both
+the full-word range and sparse trailing-zero loops. Debug assertions
+are disabled in both overflow modes.
+
+[MarkEnd.layout](../verification/aeneas/MarkEnd.lean) composes those
+operations for any number of objects and late roots. The joined rows
+[cover](../verification/aeneas/MarkGeometry.lean) the words consecutively
+from zero, unused high bits are clear, total logical width fits `usize`
+and insertions are in bounds. Empty rows are allowed. The constructor
+counts the set bits. Each [reply](../verification/aeneas/MarkReplies.lean)
+is true exactly when the position was initially clear and has not appeared
+earlier. Every lookup, even outside the rows, agrees with that union.
+The resulting vector is strictly ordered by object and column. Each
+live position occurs once, at the [rank](../verification/aeneas/MarkRank.lean)
+given by the number of smaller live positions.
+
+The Lean vector model erases capacity. A second extraction of the
+same loop keeps the actual reserve expression and checks the room for
+each push and complete batch before writing.
+[MarkPublish.publish](../verification/aeneas/MarkPublish.lean) proves both
+runs produce the same vector and exhaust the requested count.
+[Mapped ranges](../verification/aeneas/MarkRange.lean) have an exact
+size hint. As elsewhere, the proofs assume successful allocations and
+representable byte sizes. The [native test](../crates/bald-wasm-values/tests/gc_layout.rs)
+also measures allocation requests and checks zero reallocations across
+all partial widths. The [16 Rust mutations](../scripts/wasm-marks-aeneas-mutations.tsv)
+each have to produce the predicted wrong result and invalidate a named
+proof in both modes.
+
 ### WebAssembly runtime options and backend readers
 
 Run `scripts/check-wasm-runtime-aeneas.sh /path/to/aeneas`. The
