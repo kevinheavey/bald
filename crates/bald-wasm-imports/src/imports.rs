@@ -947,7 +947,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
     if imports.len() > 1
         && (imports.len() != imports_before_weak || objects.iter().any(|object| !object.symbol_ranks.is_empty()))
         && let Some(map) =
-            bald_wasm_import_names::function_order::reorder(opts, objects, active, &import_names, &mut imports)
+            bald_wasm_import_names::function_order::reorder(opts, objects, active, &import_names, &mut imports, &symbols)
     {
         for &r in &symbols {
             if objects[r.0].symbols[r.1].kind == 0

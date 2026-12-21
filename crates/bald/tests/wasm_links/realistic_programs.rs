@@ -166,3 +166,46 @@ fn archive_member_symbols_take_their_position_when_the_archive_is_read() {
     assert_eq!(functions, ["c1", "d1", "b1", "b2", "c2", "d2"], "{expected:?}");
     assert_eq!(export_names(&bald), expected);
 }
+
+/// wasm-ld 23 imports a function at the place of its live symbol in the
+/// symbol table. A Rust program shows why that matters: the `wasi` crate's
+/// `extern` block and wasi-libc declare `environ_get` and the like under
+/// different symbol names, and the crate's declarations are read first but
+/// usually collected. A dead symbol that shares the import does not move
+/// it; without GC that symbol is live and does.
+#[test]
+fn a_collected_symbol_sharing_an_import_does_not_order_it() {
+    let Some(temp) = setup_with_ar() else { return };
+    let dir = temp.path();
+    let early = compile(
+        dir,
+        "early",
+        "__attribute__((import_module(\"host\"), import_name(\"late\"))) void early_late(void);\n\
+         void unused(void) { early_late(); }\n",
+        &["-O1"],
+    );
+    let main = compile(
+        dir,
+        "main",
+        "__attribute__((import_module(\"host\"), import_name(\"first\"))) void first(void);\n\
+         void use_late(void);\n\
+         __attribute__((export_name(\"run\"))) void run(void) { first(); use_late(); }\n",
+        &["-O1"],
+    );
+    let late = compile(
+        dir,
+        "late",
+        "__attribute__((import_module(\"host\"), import_name(\"late\"))) void late_late(void);\n\
+         void use_late(void) { late_late(); }\n",
+        &["-O1"],
+    );
+    let library = archive(dir, "liblate.a", &[late]);
+    for (gc, order) in [("--gc-sections", ["host.first", "host.late"]), ("--no-gc-sections", ["host.late", "host.first"])]
+    {
+        let (reference, bald) =
+            link_both(dir, &["--no-entry", gc], &[early.clone(), main.clone(), library.clone()]);
+        assert_eq!(imports(&reference), order, "{gc}");
+        assert_eq!(imports(&bald), order, "{gc}");
+        assert!(reference == bald, "output differs with {gc}");
+    }
+}
