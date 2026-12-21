@@ -1,0 +1,15 @@
+case	module	before	after	clean	mutant
+MapThreshold	overlap	rows > 128	rows >= 128	some false	some true
+MapDuplicates	overlap	keys == rows	keys <= rows	some false	some true
+MapWindow	overlap	start.saturating_sub(9)	start.saturating_sub(8)	some true	some false
+MapTouch	overlap	start < offset + n	start <= offset + n	some false	some true
+MapEnd	overlap	..end).any	..end.saturating_sub(1)).any	some true	some false
+MapGap	overlap	offset + n	start + n	some false	some true
+PieceEdge	pieces	offset > *size	offset >= *size	some (some 121)	some none
+PieceKey	pieces	*start <= offset	*start < offset	some (some 118)	some (some 113)
+PiecePrev	pieces	checked_sub(1)	checked_sub(2)	some (some 119)	some (some 114)
+PieceDelta	pieces	(offset - start)	(offset - (start / 2))	some (some 108)	some (some 110)
+PiecePool	pieces	self.pools[*pool]	self.pools[*pool / 2]	some (some 108)	some (some 1008)
+PieceTarget	pieces	base? + target	base? + (target - 1)	some (some 108)	some (some 107)
+PieceSlot	pieces	self.pieces[self.index.get(key)?]	self.pieces[self.index.get(key)? / 2]	some (some 108)	some (some 1004)
+PieceMissing	pieces	base? + target	base.unwrap_or(0) + target	some none	some (some 8)

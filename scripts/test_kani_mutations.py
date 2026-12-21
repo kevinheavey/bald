@@ -131,6 +131,23 @@ class Mutations(unittest.TestCase):
                 self.assertNotEqual(clean, project["project"](row))
                 self.assertNotEqual(row["clean"], row["mutant"])
 
+    def test_wasm_lookup_edits_have_lean_counterexamples(self):
+        root = runner["ROOT"]
+        project = runpy.run_path(str(root / "scripts/extract-aeneas-wasm-lookups.py"))
+        rows = project["catalog"]()
+        names = [row["case"] for row in rows]
+        self.assertEqual(names, [
+            "MapThreshold", "MapDuplicates", "MapWindow", "MapTouch", "MapEnd", "MapGap",
+            "PieceEdge", "PieceKey", "PiecePrev", "PieceDelta", "PiecePool", "PieceTarget",
+            "PieceSlot", "PieceMissing",
+        ])
+        self.assertTrue(set(names).isdisjoint(runner["catalog"](root)))
+        for row in rows:
+            with self.subTest(case=row["case"]):
+                module = row["module"]
+                self.assertNotEqual(project["project"](module), project["project"](module, row))
+                self.assertNotEqual(row["clean"], row["mutant"])
+
     def test_worker_bitmap_edits_have_lean_counterexamples(self):
         root = runner["ROOT"]
         project = runpy.run_path(str(root / "scripts/extract-aeneas-wasm-marks.py"))

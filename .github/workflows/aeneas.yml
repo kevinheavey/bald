@@ -223,3 +223,5 @@ jobs:
           check-script: scripts/check-relr-aeneas.sh
       - name: Verify WebAssembly worker bitmaps and materialization in both overflow modes
         run: scripts/check-wasm-marks-aeneas.sh "$RUNNER_TEMP/aeneas"
+      - name: Verify WebAssembly relocation overlaps and string addresses in both overflow modes
+        run: scripts/check-wasm-lookups-aeneas.sh "$RUNNER_TEMP/aeneas"

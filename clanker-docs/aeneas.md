@@ -123,6 +123,35 @@ specified wrong result and break a particular theorem.
   an unused `MaybeUninit` type declaration. The script checks that it has
   no uses and audits theorem dependencies in both overflow modes.
 
+### WebAssembly relocation overlaps and string addresses
+
+Run `scripts/check-wasm-lookups-aeneas.sh /path/to/aeneas`. The
+[projection](../scripts/extract-aeneas-wasm-lookups.py) extracts two
+read paths. Each of the [14 Rust mutations](../scripts/wasm-lookups-aeneas-mutations.tsv)
+must produce its predicted result and invalidate the named theorem
+with overflow checks both on and off.
+
+[FieldScan.indexed](../verification/aeneas/FieldScan.lean) proves that
+`indexed_overlap` agrees with a linear scan over any list of fields
+with widths 1 through 10 and representable ends. A pure lookup must
+agree with the field map in the probed window. The window starts at
+the saturating subtraction of nine bytes, so an operand at most five
+bytes wide needs [at most 14 probes](../verification/aeneas/FieldWindow.lean).
+[FieldDispatch.dispatch](../verification/aeneas/FieldDispatch.lean)
+uses the extracted index policy. The index applies only above 128
+rows with distinct starts. The fallback is modeled as the scan.
+
+[PieceAddress.selected](../verification/aeneas/PieceAddress.lean)
+proves `Strings::address` on any sorted piece table. It selects the
+last start at or below the requested offset and preserves the
+displacement, including [one past the end](../verification/aeneas/PieceLayout.lean).
+Shared targets are allowed. Unknown keys, missing bases, empty
+tables and offsets past the end yield no address. As in the former
+Kani harness, a single-key lookup stands in for the dense and sparse
+indices. The key, index and both vectors are arbitrary. A hit requires
+valid vector indices and room for each relocated address through
+the end of the section.
+
 ### WebAssembly GC bitmaps
 
 Run `scripts/check-wasm-marks-aeneas.sh /path/to/aeneas`. The

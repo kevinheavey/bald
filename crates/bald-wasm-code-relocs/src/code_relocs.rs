@@ -104,6 +104,3 @@ fn indexed_overlap(start: usize, end: usize, width: impl Fn(usize) -> Option<usi
 
 #[cfg(test)]
 mod tests;
-
-#[cfg(kani)]
-mod proofs;
