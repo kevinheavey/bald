@@ -211,6 +211,7 @@ refines() {
 
 binding() {
     frontend --no-code-duplication --start-from crate::select --start-from crate::select_common \
+        --start-from crate::select_common_with_sections \
         --include bald_resolve_types --include bald_input_types --include bald_elf_types \
         --include bald_arithmetic::Pow2Alignment --include 'bald_arithmetic::_::round_up_saturating' \
         --include 'bald_arithmetic::_::get' \
@@ -560,6 +561,7 @@ target_check() (
         "$src"/Mark{Hot,Mask}.lean "$src"/LinkKey*.lean \
         "$src"/LinkTarget*.lean "$src"/LinkSlot*.lean "$src"/LinkNative*.lean \
         "$src"/LinkLocal*.lean "$src"/LinkGlobal*.lean "$src"/LinkStorage*.lean "$src"/LinkSelection*.lean "$src"/LinkBatch*.lean .
+    cp "$src"/LinkBindingCommon.lean "$src"/LinkCommon*.lean .
     local modules=(GlobalSlot/{TypesExternal,Types,FunsExternal,Funs}
         LocalValue/{TypesExternal,Types,FunsExternal,Funs}
         GlobalFast/{TypesExternal,Types,FunsExternal,Funs}
@@ -582,6 +584,7 @@ target_check() (
         LinkComdat LinkComdatOwners LinkComdatShards LinkComdatWriters
         LinkSelectionState LinkSelectionTable LinkSelectionCommon LinkSelectionArchive
         LinkSelectionUpdate LinkSelectionReplay
+        LinkBindingCommon LinkCommonFold LinkCommonTarget LinkCommonRefines LinkCommonBatch LinkCommonProofs
         CommonPack LinkStorageStep LinkStorageLoop LinkStorageValues LinkStorageBlock LinkStorageAddress
         LinkBatchRead LinkBatchRoutes LinkBatchLookup LinkBatchSymbols LinkBatchWeak LinkBatchNames
         LinkBatchNumbering LinkBatchNative LinkBatchPartition

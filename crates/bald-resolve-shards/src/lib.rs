@@ -714,12 +714,15 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                 }
                 if sym.is_common() {
                     saw_common = true;
-                    if bald_resolve_binding::select_common(g, sym.st_size, sym.st_value, sym.sym_type(), |old| {
-                        record_displaced(&mut positional_history, old, gidx)
-                    }) && let Some(slot) = sections.get_mut(gidx.index())
-                    {
-                        *slot = 0;
-                    }
+                    bald_resolve_binding::select_common_with_sections(
+                        g,
+                        sym.st_size,
+                        sym.st_value,
+                        sym.sym_type(),
+                        sections,
+                        gidx.index(),
+                        |old| record_displaced(&mut positional_history, old, gidx),
+                    );
                     continue;
                 }
 

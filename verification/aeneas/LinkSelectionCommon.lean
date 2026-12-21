@@ -28,7 +28,7 @@ private theorem maximum (x y : Std.U64) :
   unfold core.cmp.impls.OrdU64.max
   split <;> scalar_tac
 
-private theorem round (x : Std.U64) (dvd : x.val ∣ maxAlignment) :
+theorem round (x : Std.U64) (dvd : x.val ∣ maxAlignment) :
     bald_resolve_binding.bald_arithmetic.Pow2Alignment.round_up_saturating x = ok x := by
   have checked : core.num.U64.checked_next_power_of_two x = some x := by
     have fit : UScalar.check_bounds .U64 x.val :=

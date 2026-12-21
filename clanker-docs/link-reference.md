@@ -1745,6 +1745,25 @@ It uses strict ordinary binding, keeps earlier weak ties and supplies a
 successful displacement callback. Callback side effects, GNU-unique
 binding and the caller's section cache writes are outside this proof.
 
+[The cached selector](../verification/aeneas/LinkBindingCommon.lean)
+also checks the actual slot update. A new tentative winner clears an
+available section slot. A missing slot is harmless. Later tentative
+definitions merge size and alignment without clearing another slot.
+The proof checks which displacement is reported, including propagation
+of callback failures, and protects a previously selected GNU unique
+definition. GNU unique is outside the reference input profile.
+
+[The cache replay](../verification/aeneas/LinkCommonFold.lean)
+follows the same interleaved updates with a successful callback and
+an arbitrary initial cache. Only COMMON clears are modeled. Ordinary
+section writes and the shard's positional history remain outside it.
+[Target construction](../verification/aeneas/LinkCommonTarget.lean)
+uses the selected symbol ID for an ordinary winner, zero for an absent
+weak symbol and the size from the final Rust binding for a COMMON
+allocation at its BSS address. [The field proof](../verification/aeneas/LinkCommonRefines.lean)
+and [whole-section checks](../verification/aeneas/LinkCommonBatch.lean)
+cover both writers for this route.
+
 [COMMON coalescing](../verification/aeneas/LinkSelectionCommon.lean)
 uses the same translated maximum and alignment calculation
 on every surviving tentative declaration of each allocated name.
