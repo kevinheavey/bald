@@ -1,0 +1,132 @@
+"""Exercise AArch64 test-bit branches at both ends of a long contribution."""
+
+from pathlib import Path
+import shutil
+import struct
+
+from link_arch_audit import audit_damage, stripped
+from link_arch_islands import via
+from link_arch_tools import assemble, damage, execute, reference, reject
+from link_arch_veneers import target
+from link_reference_tools import at, require, run
+
+
+def leading(args):
+    def obj(name, insns):
+        return assemble(args.clang, "aarch64", "leading-" + name, insns)
+
+    # No terminator before the long caller. Sequential execution must
+    # skip the whole leading reservation and still enter the original code.
+    fall = obj("fall", """
+.globl _start
+_start:
+    mov w16,#42
+    adr x9,site
+    .rept 6
+    nop
+    .endr
+""")
+    large = obj("large", """
+.text
+.p2align 5
+.globl site,second,stop,late
+.type site,%function
+site:
+    mov w0,w16
+    tbz w0,#1,finish
+second:
+    tbnz w0,#1,finish
+    brk #0
+stop:
+.size site,.-site
+    .space 32768
+late:
+    tbz w0,#1,finish
+""")
+    dest = obj("finish", """
+.section .finish,"ax",%progbits
+.globl finish
+.type finish,%function
+finish:
+    mov w8,#93
+    svc #0
+""")
+    def script(address):
+        Path("leading.ld").write_text(f"""
+SECTIONS {{
+    . = 0x410000;
+    .text : {{ *(.text) }}
+    span = SIZEOF(.text);
+    . = {address};
+    .finish : {{ *(.finish) }}
+}}
+""")
+
+    for far in [False, True]:
+        name = f"leading-{far}"
+        address = 0x10000000 if far else 0x800000
+        script(address)
+        files = ["-T", "leading.ld", "--gc-sections", fall, large, dest]
+        inputs = ["--extend-branches", *files]
+        reject(args.ref, "distant AArch64", *files)
+        raw, labels = reference(args.ref, name, 183, inputs)
+        Path("leading-stripped").write_bytes(stripped(raw))
+        run(args.ref, "--audit-stripped", "leading-stripped", *inputs)
+        pc, late = labels["site"], labels["late"]
+        require(pc == labels["_start"]+64 and pc % 32 == 0 and labels["second"] == pc+8 and
+                labels["stop"] == pc+16 and late == pc+32784, "moved code or labels")
+        require(labels["finish"] == address and target(raw, pc-32) == pc, "leading guard")
+        first, last = via(raw, pc+4, 14), via(raw, late, 14)
+        require(via(raw, pc+8, 14) == first and first < pc and last > late, "island sharing")
+        if far:
+            for loc in [first, last]:
+                require(struct.unpack_from("<IIQ", raw, at(raw, loc)) ==
+                        (0x58000050, 0xd61f0200, address), "wrong IP0 body")
+        else:
+            require(target(raw, first) == target(raw, last) == address, "wrong B body")
+        require(labels["span"] == last + (16 if far else 4) - labels["_start"], "script extent")
+        if qemu := shutil.which("qemu-aarch64"):
+            execute(qemu, name, 42)
+        addresses = [pc-32, pc-24, first, pc+4, pc+8, pc+1234, late, last]
+        damage(args.ref, inputs, raw, *addresses)
+        audit_damage(args.ref, inputs, raw, [at(raw, a) for a in addresses])
+    # The first body just fits. The next one would start 32768
+    # bytes after the last test-bit branch, one instruction too far.
+    tight = obj("tight", """
+.globl _start
+_start:
+    mov w0,#42
+    cbz w0,trap
+    tbz w0,#1,trap
+    tbnz w0,#1,finish
+    .space 32752
+""")
+    trap = obj("trap", """
+.section .finish,"ax",%progbits
+.globl trap
+trap:
+    brk #0
+""")
+    script(0x800000)
+    options = ["--extend-branches", "--no-relax", "-T", "leading.ld"]
+    inputs = [*options, tight, trap, dest]
+    raw, labels = reference(args.ref, "leading-tight", 183, inputs)
+    pc = labels["_start"]
+    require(via(raw, pc+4, 19) == via(raw, pc+8, 14) == pc+32772, "missed last reachable slot")
+    require(target(raw, pc+32772) == labels["trap"], "wrong shared tail")
+    first = via(raw, pc+12, 14)
+    require(first < pc and target(raw, first) == labels["finish"], "wrong leading destination")
+    Path("leading-stripped").write_bytes(stripped(raw))
+    run(args.ref, "--audit-stripped", "leading-stripped", *inputs)
+    if qemu := shutil.which("qemu-aarch64"):
+        execute(qemu, "leading-tight", 42)
+
+    middle = obj("middle", """
+    .space 32768
+.globl _start
+_start:
+    tbz w0,#1,finish
+    .space 32768
+""")
+    reject(args.ref, "distant AArch64", *options, middle, dest)
+    print("AArch64 shared leading and trailing islands, fallthrough and long input bytes passed")

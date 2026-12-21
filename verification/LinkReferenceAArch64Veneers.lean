@@ -13,7 +13,7 @@ theorem reused {short j vs r v next a} (old : body vs r = some v)
          ⟨v.owner,a.offset+8,.abs64,v.key,v.addend,false⟩] := by
   have same := List.find?_some old
   simp only [Bool.and_eq_true,beq_iff_eq] at same
-  obtain ⟨⟨⟨⟨owner,key⟩,add⟩,_⟩,_⟩ := same
+  obtain ⟨⟨⟨⟨⟨owner,key⟩,add⟩,_⟩,_⟩,_⟩ := same
   unfold allocate at ok
   split at ok
   case h_2 => cases ok

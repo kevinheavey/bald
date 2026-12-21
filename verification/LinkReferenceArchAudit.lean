@@ -75,7 +75,14 @@ private def withVeneers (arch : Backend) (j : Job) (rs : List Fixup) (l : Layout
       let (dest,n) ← v.veneer a.toNat r.relax
       guard ((n == 16 || (r.relax && n == 4)) && (dest : Int) == r.destination j l)
       return (a.toNat-base,r.relax,n == 4)
-    let mut part := p
+    let front := rs.flatMap fun r => Id.run do
+      if r.owner != p.block.id then return []
+      let some start := r.leadingIsland | return []
+      let some w := v.read (base+r.offset) 4 | return []
+      let via := armTarget r (base+r.offset) w
+      let a := AArch64.island start true (via == ↑(base+start+4))
+      return a.guards p.block.id
+    let mut part := {p with block.sites := p.block.sites ++ front.eraseDups}
     for (off,guarded,jump) in bodies.eraseDups.mergeSort (fun x y => x.1 ≤ y.1) do
       let a := AArch64.island part.size guarded jump
       if off != a.offset then break
@@ -195,6 +202,8 @@ def arm (p : InputPlan) (l : Layout) (b : ByteArray) (r : Fixup) : ResultOf (Lis
       via+n ≤ h.segment.vaddr+h.segment.filesz) "invalid AArch64 veneer"
   if r.relax then
     let base := (atId l r.owner).address
+    if let some start := r.leadingIsland then
+      need (via == base+(AArch64.island start true (n == 4)).offset) "misplaced leading island"
     need ((n == 4 || n == 16) && base ≤ via && guarded caller (via-base) (n == 4))
       "missing AArch64 island guard"
   else if n == 4 then

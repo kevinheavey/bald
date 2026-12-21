@@ -35,6 +35,10 @@ private theorem batch_shape {short rs : List Fixup} {j vs next more}
         cases next
         exact old _ (List.mem_of_find?_eq_some found)
       obtain ⟨_,_,last⟩ := bind_read next
+      split at last
+      · obtain ⟨_,_,done⟩ := bind_read last
+        cases done
+        exact ⟨_,rfl⟩
       cases last
       exact ⟨_,rfl⟩
     exact old v mem
