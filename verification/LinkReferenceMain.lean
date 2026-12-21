@@ -379,13 +379,12 @@ def main (args : List String) : IO Unit := do
     let stripped := mode == "--audit-stripped"
     match request with
     | .inl (r,.pic opts) =>
-      if stripped then throw (IO.userError "stripped GOT images require --check")
       let j ← IO.ofExcept (Pic.input r)
       if opts.pie then
-        let _ ← IO.ofExcept (Pic.Audit.pie j b opts.relax opts.pack)
+        let _ ← IO.ofExcept (Pic.Audit.pie j b opts.relax opts.pack stripped)
         pure ()
       else
-        let _ ← IO.ofExcept (Pic.Audit.audit j b opts.relax)
+        let _ ← IO.ofExcept (Pic.Audit.audit j b opts.relax stripped)
         pure ()
     | .inl (r,profile) =>
       if let .runtime := profile then

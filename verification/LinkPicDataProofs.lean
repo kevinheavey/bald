@@ -110,8 +110,8 @@ theorem link_data {opts : Options} {r : Request} {b : ByteArray} (pie : opts.pie
   rw [List.mem_mergeSort]
   exact List.mem_append_left _ m
 
-theorem Audit.pie_data {b : ByteArray} {x : Audit.Placement} {relax : Bool}
-    (ok : Audit.pie j b relax pack = .ok x) {e : Parsed} (parsed : Relr.Elf.parse b = .ok e)
+theorem Audit.pie_data {b : ByteArray} {x : Audit.Placement} {relax stripped : Bool}
+    (ok : Audit.pie j b relax pack stripped = .ok x) {e : Parsed} (parsed : Relr.Elf.parse b = .ok e)
     (bias : Nat) (ops : List Relr.Mixed.Action) (order : ops.Perm e.ops) :
     DataLoaded j x.layout b e bias ops := by
   obtain ⟨_,fs,observed,spec,same,exactLoad⟩ := Audit.pie_loaded ok
@@ -142,9 +142,9 @@ private theorem observed_data {k : Key} {b : ByteArray} {e : Parsed} {addend : I
 relocation can denote the same interior pointer. Observe the symbol
 offset plus the addend after removing each file's own bases. -/
 theorem data_agrees {r : Request} {opts : Options} {b other : ByteArray}
-    {x : Audit.Placement} {relax : Bool}
+    {x : Audit.Placement} {relax stripped : Bool}
     (kind : opts.pie) (made : link opts r = .ok b) (source : input r = .ok j)
-    (audited : Audit.pie j other relax pack = .ok x) :
+    (audited : Audit.pie j other relax pack stripped = .ok x) :
     ∃ l e g, Relr.Elf.parse b = .ok e ∧ Relr.Elf.parse other = .ok g ∧
       ∀ q ∈ j.parts, ∀ s ∈ q.block.sites, q.got.lookup s.offset = none → s.kind = .abs64 →
       ∀ a c (left right : List Relr.Mixed.Action), left.Perm e.ops → right.Perm g.ops →

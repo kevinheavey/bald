@@ -6,7 +6,7 @@ from pathlib import Path
 import struct
 import tempfile
 
-from link_pic import at_bias, damage, decode_relr, link, named_sections, section
+from link_pic import at_bias, damage, decode_relr, link, named_sections, no_labels, section
 from link_reference_tools import assemble, at, require, run, symbols
 
 
@@ -29,6 +29,8 @@ def control(ref, linker, obj, pack):
     values = expected(symbols(image))
     sites = decode_relr(data) if list(named_sections(data, ".relr.dyn")) else []
     rest = records(data)
+    _, pos, _ = section(data, ".rela.dyn")
+    no_labels(ref, data, ["-static-pie", "-z", pack, obj], [pos, pos+16])
     require(len(rest) + len(sites) == len(values), "external visit count")
     loaded = bytearray(data)
     for site in sites:

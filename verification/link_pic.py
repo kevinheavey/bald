@@ -48,6 +48,35 @@ def rip(data, addr, opcode):
     return addr + len(opcode) + 4 + disp
 
 
+def without_tables(data):
+    # Keep only the program headers and their loads. Erase all links
+    # to the section table, then truncate the appended tables.
+    phoff, = struct.unpack_from("<Q", data, 32)
+    count, = struct.unpack_from("<H", data, 56)
+    end = phoff + 56*count
+    last = end
+    for at_header in range(phoff, end, 56):
+        kind, _, pos, _, _, size = struct.unpack_from("<IIQQQQ", data, at_header)
+        if kind == 1:
+            last = max(last, pos + size)
+    buf = bytearray(data[:last])
+    struct.pack_into("<Q", buf, 40, 0)
+    struct.pack_into("<HHH", buf, 58, 0, 0, 0)
+    return buf
+
+
+def no_labels(ref, data, args, damage):
+    buf = without_tables(data)
+    Path("stripped").write_bytes(buf)
+    run(ref, "--audit-stripped", "stripped", *args)
+    run(ref, "--audit", "stripped", *args, failure="uncaught exception")
+    for pos in damage:
+        buf[pos] ^= 1
+        Path("fault").write_bytes(buf)
+        run(ref, "--audit-stripped", "fault", *args, failure="uncaught exception")
+        buf[pos] ^= 1
+
+
 def audit_shared(ref, others, args):
     # Check what real producers emitted, without fixing a particular
     # order or address for the table. Both uses of each key must agree.
@@ -59,8 +88,10 @@ def audit_shared(ref, others, args):
         b = rip(data, syms["invoke"][0], b"\xff\x15")
         require(a == rip(data, syms["fetch"][0], b"\x48\x8b\x05"), "external data slot")
         require(b == rip(data, syms["relay"][0], b"\xff\x25"), "external call slot")
-        for pos in (at(data, a), at(data, b), at(data, syms["invoke"][0])+2,
-                    at(data, syms["fetch"][0])+3):
+        faults = [at(data, a), at(data, b), at(data, syms["invoke"][0])+2,
+                  at(data, syms["fetch"][0])+3]
+        no_labels(ref, data, args, faults)
+        for pos in faults:
             broken = bytearray(data)
             broken[pos] ^= 1
             Path("broken").write_bytes(broken)
@@ -85,7 +116,7 @@ def audit_shared(ref, others, args):
     execute(path, 42)
     run(ref, "--audit", path, *args)
     run(ref, "--check", path, *args, failure="does not satisfy")
-    run(ref, "--audit-stripped", path, *args, failure="require --check")
+    run(ref, "--audit-stripped", path, *args)
 
 
 def audit_got_pie(ref, linker, args):
@@ -122,6 +153,7 @@ def audit_got_pie(ref, linker, args):
         run(ref, "--audit", "interpreter", "-static-pie", *opts, failure="expected static PT_LOAD")
         syms = symbols(path)
         field = at(data, syms["fetch"][0]) + 3
+        no_labels(ref, data, ["-static-pie", *opts], [pos, 24, field, dynamic])
         for offset, msg in [(pos, "inconsistent static PIE relocation table"),
                             (24, "wrong entry point"), (field, "invalid static PIE program map")]:
             broken = bytearray(data)
@@ -182,6 +214,7 @@ def shared(ref, others):
     audit_shared(ref, others, indirect)
     data, syms = link(ref, "relaxed", args, 42, others)
     run(ref, "--audit", "relaxed", *args)
+    no_labels(ref, data, args, [at(data, syms["invoke"][0])+2])
     require(not list(named_sections(data, ".got")), "unused GOT after relaxation")
     require(rip(data, syms["_start"][0], b"\x4c\x8d\x15") ==
             rip(data, syms["fetch"][0], b"\x48\x8d\x05") == syms["value"][0], "LEA target")
@@ -191,6 +224,13 @@ def shared(ref, others):
            at(data, syms["relay"][0])+1)
     run(ref, "--check", "relaxed", *indirect, failure="does not satisfy")
     run(ref, "--check", "shared", *args, failure="does not satisfy")
+
+    # A live input part without an incoming edge needs a label.
+    orphan = assemble("orphan", ".section .rodata; .globl extra; extra: .long 13")
+    with_extra = ["--no-relax", start, "library.a", orphan]
+    run(ref, "-o", "extra", *with_extra)
+    run(ref, "--audit", "extra", *with_extra)
+    run(ref, "--audit-stripped", "extra", *with_extra, failure="cannot locate every PIC")
 
     # Plain GOTPCREL has no relaxation promise. Its two uses still share one slot.
     run("as", "--64", "-mrelax-relocations=no", "-o", "plain.o", source="""
@@ -417,7 +457,7 @@ def static_pie(ref, others):
             struct.unpack_from("<Q", data, 24)[0] == syms["_start"][0], "unneeded bootstrap")
     at_bias(data, 0x2000000000)
     run(ref, "--audit", "simple", "-static-pie", simple)
-    run(ref, "--audit-stripped", "simple", "-static-pie", simple, failure="require --check")
+    no_labels(ref, data, ["-static-pie", simple], [16, 24])
     run(ref, "-o", "failed", "--runtime", "-static-pie", simple, failure="combined runtime")
     Path("script.ld").write_text("SECTIONS { .text : { *(.text) } }")
     run(ref, "-o", "failed", "-T", "script.ld", "-static-pie", simple, failure="PIE with scripts")
@@ -543,6 +583,8 @@ def prefixed(ref, others):
     """)
     link(ref, "segmented-control", ["--no-relax", obj], 42, others)
     data, syms = link(ref, "segmented", ["--relax", obj], 42)
+    pie, _ = link(ref, "segmented-pie", ["-static-pie", "--relax", obj], 42)
+    at_bias(pie, 0x2000000000)
     va, _, size = section(data, ".got")
     require(size == 8, "prefixed instructions should keep one shared slot")
     for label, op in [("move", b"\x64\x4c\x8b\x05"), ("invoke", b"\x64\xff\x15"),

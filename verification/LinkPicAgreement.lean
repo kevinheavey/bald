@@ -32,9 +32,9 @@ slot for a given key, the two loaders agree on its visit count and
 the symbol offset read through it. Each loader can use its own action
 order and choice of explicit or implicit addends. -/
 theorem agrees {r : Request} {opts : Options} {b other : ByteArray} {j : Job}
-    {x : Audit.Placement} {relax pack : Bool}
+    {x : Audit.Placement} {relax pack stripped : Bool}
     (kind : opts.pie) (made : link opts r = .ok b) (source : input r = .ok j)
-    (audited : Audit.pie j other relax pack = .ok x) :
+    (audited : Audit.pie j other relax pack stripped = .ok x) :
     ∃ l actual, ∃ e g : Parsed, (actual = opts.relax ∨ actual = false) ∧
       Relr.Elf.parse b = .ok e ∧ Relr.Elf.parse other = .ok g ∧
       ∀ k ∈ gotKeys j actual, k ∈ gotKeys j relax →

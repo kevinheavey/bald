@@ -6,8 +6,8 @@ next-RIP operands for one key reach the same checked pointer. -/
 namespace LinkReference.Pic.Audit
 open LinkObjects LinkPlan LinkLayout Relr.Elf Relr.Mapping
 
-theorem resident_slot {j : Job} {b : ByteArray} {x : Placement} {relax : Bool} {k : Key}
-    (ok : audit j b relax = .ok x) (member : k ∈ gotKeys j relax) :
+theorem resident_slot {j : Job} {b : ByteArray} {x : Placement} {relax stripped : Bool} {k : Key}
+    (ok : audit j b relax stripped = .ok x) (member : k ∈ gotKeys j relax) :
     word b 8 (segments b) (x.slot k).address = some (symbolValue j x.layout k) := by
   obtain ⟨layout,housing,valid⟩ := audited ok
   obtain ⟨h,mem,kind,_,lo,span,_⟩ := housing k member
@@ -21,8 +21,8 @@ theorem resident_slot {j : Job} {b : ByteArray} {x : Placement} {relax : Bool} {
   simp only [word,range,Option.map_some,Option.some.injEq]
   simpa only [number,pointer,List.idxOf_nil,Nat.mul_zero,Nat.add_zero,image] using read
 
-theorem follows {j : Job} {b : ByteArray} {x : Placement} {relax : Bool} {p : Part} {a : Site}
-    (ok : audit j b relax = .ok x)
+theorem follows {j : Job} {b : ByteArray} {x : Placement} {relax stripped : Bool} {p : Part} {a : Site}
+    (ok : audit j b relax stripped = .ok x)
     (live : p ∈ j.parts) (site : a ∈ p.block.sites)
     (kept : Use.mk a [] ∈ uses j relax p) (pc : a.kind = .pc32) (addend : a.addend = -4) :
     let s := x.slot a.key

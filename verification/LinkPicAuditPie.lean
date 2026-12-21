@@ -31,11 +31,11 @@ def relativeWords (j : Job) (x : Placement) (relax pack : Bool) : ResultOf Manif
   let slots := (gotKeys j relax).map (slotWord j x pack)
   return (body ++ slots).mergeSort fun a b => decide (a.site ≤ b.site)
 
-def pie (j : Job) (b : ByteArray) (relax pack : Bool) : ResultOf Placement := do
+def pie (j : Job) (b : ByteArray) (relax pack : Bool) (stripped := false) : ResultOf Placement := do
   need (Stripped.bounded b) "PHDR extent"
   need (j.options.script.isNone && pcOnly j && decide (Supported j))
     "expected a static PIE with ordinary layout and PC-relative GOT uses"
-  let l ← placementsPie j b
+  let l ← (if stripped then fromEntry j b relax else placementsPie j b)
   let x := locate j b l relax
   need (decide (PieMapping j b x relax)) "invalid static PIE program map or contents"
   let fs ← relativeWords j x relax pack

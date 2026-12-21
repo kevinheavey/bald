@@ -1,5 +1,4 @@
-import LinkPicGot
-import LinkReferenceStripped
+import LinkPicHints
 
 /-! Check static GOTPCREL accesses in a different producer's file.
 Recover one address per key, without assuming a table order, section
@@ -54,16 +53,16 @@ def pcOnly (j : Job) :=
   j.parts.all fun p => p.got.all fun r =>
     !needsBase r.2 && ((gotKind r.2).any (fun k => k == .pc32 || k == .pc64))
 
-def audit (j : Job) (b : ByteArray) (relax : Bool) : ResultOf Placement := do
+def audit (j : Job) (b : ByteArray) (relax : Bool) (stripped := false) : ResultOf Placement := do
   need (Stripped.bounded b) "PHDR extent"
   need (pcOnly j) "GOT audit requires PC-relative uses"
-  let l ← placementsWith baseOf j b
+  let l ← (if stripped then fromEntry j b relax else placementsWith baseOf j b)
   let x := locate j b l relax
   if Verified j b x relax then return x
   else throw "observed bytes or load map do not implement GOT references"
 
-theorem audited {j : Job} {b : ByteArray} {relax : Bool} {x : Placement}
-    (ok : audit j b relax = .ok x) : Verified j b x relax := by
+theorem audited {j : Job} {b : ByteArray} {relax stripped : Bool} {x : Placement}
+    (ok : audit j b relax stripped = .ok x) : Verified j b x relax := by
   obtain ⟨_,_,more⟩ := bind_read ok
   obtain ⟨_,_,more⟩ := bind_read more
   obtain ⟨l,_,rest⟩ := bind_read more

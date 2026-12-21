@@ -6,9 +6,9 @@ individually recovered slot in another producer's placement. -/
 namespace LinkReference.Pic.Audit
 open LinkObjects LinkLayout Relr.Elf
 
-variable {j : Job} {b : ByteArray} {x : Placement} {relax pack : Bool}
+variable {j : Job} {b : ByteArray} {x : Placement} {relax pack stripped : Bool}
 
-theorem pie_loaded (ok : pie j b relax pack = .ok x) :
+theorem pie_loaded (ok : pie j b relax pack stripped = .ok x) :
     PieMapping j b x relax ∧
       ∃ fs e, relativeWords j x relax pack = .ok fs ∧ Relr.Elf.parse b = .ok e ∧
         ∀ bias ops, ops.Perm e.ops → Relr.Mixed.Exact 8 bias (field b e) fs ops := by
@@ -26,7 +26,7 @@ theorem pie_loaded (ok : pie j b relax pack = .ok x) :
   | error => simp [verifyRelative,parsed] at valid
   | ok e => exact ⟨fs,e,spec,rfl,relative_correct valid parsed⟩
 
-theorem pie_slot (ok : pie j b relax pack = .ok x) {k : Key}
+theorem pie_slot (ok : pie j b relax pack stripped = .ok x) {k : Key}
     (member : k ∈ gotKeys j relax) {e : Parsed} (parsed : Relr.Elf.parse b = .ok e)
     (bias : Nat) (ops : List Relr.Mixed.Action) (order : ops.Perm e.ops) :
     LoadedPointer b e bias ops (x.slot k).address (symbolValue j x.layout k) (moving j k) := by

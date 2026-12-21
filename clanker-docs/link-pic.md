@@ -137,11 +137,19 @@ The slots can be reordered. They need no special section name.
 [Audit.follows](../verification/LinkPicAuditProofs.lean) connects each
 next-RIP operand to the word read through the actual load map.
 
-This check needs unambiguous labels and a supported instruction
+The named audit needs unambiguous labels and a supported instruction
 sequence. `--no-relax` keeps the external linker from using other
 rewrites such as an absolute immediate load. The audit covers
-GOTPCREL-style uses. Table-base and slot-offset fields and stripped
-GOT images still require the reference layout and `--check`.
+GOTPCREL-style uses. Table-base and slot-offset fields
+still require the reference layout and `--check`.
+
+For an executable with no section directory, pass `--audit-stripped`.
+The [placement search](../verification/LinkPicHints.lean) starts at the
+entry point. Direct displacements locate definitions. For an indirect
+use, it first recovers a slot, then reads the address in that slot.
+The same load map and field checks apply to every proposed placement.
+An unreachable contribution requires the named audit. This search
+also works for an external PIE when its entry names the user function.
 
 ## Audit an external PIE
 
