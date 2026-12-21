@@ -31,25 +31,38 @@ def symbols (j : Job) (m : Map) : List Symbol :=
   [⟨[],0,0,0,0,0⟩] ++ (j.imports.map fun i => Symbol.mk i.name (16+i.kind) 0 0 0 0) ++
     j.exports.map (definition j m)
 
-def ordinary (j : Job) (m : Map) : List Chunk :=
-  if j.pointers.isEmpty then [] else
-  let rows := j.pointers.flatMap fun r => [addr m ".data"+r.offset,r.sym*2^32+1,r.addend]
+/-- A symbolic ELF64 Rela in a known contribution. The final address
+is assigned by the same pass that places its destination section. -/
+structure Rela where
+  label : String
+  offset : Nat
+  kind : Nat
+  sym : Nat
+  addend : Nat
+  deriving DecidableEq
+
+def ordinary (rels : List Rela) (m : Map) : List Chunk :=
+  if rels.isEmpty then [] else
+  let rows := rels.flatMap fun r => [addr m r.label+r.offset,r.sym*2^32+r.kind,r.addend]
   [⟨".rela.dyn",4,2,8,24,".dynsym",0,words 8 rows⟩]
 
-def chunks (j : Job) (m : Map) : List Chunk :=
+def chunks (j : Job) (m : Map) (extra : List Rela := []) : List Chunk :=
+  let rels := j.pointers.map (fun r => Rela.mk ".data" r.offset 1 r.sym r.addend) ++ extra
   let names := j.exports.map (·.name)
   let strings := (j.soname :: j.needed ++ j.versions.names ++ j.imports.map Import.name ++ names).eraseDups
   let strtab := pool strings
   let symtab := (symbols j m).indexed.flatMap fun (i,s) => symbolCells strings (24*i) s
-  let rela := if j.pointers.isEmpty then [] else
-    [(7,addr m ".rela.dyn"),(8,24*j.pointers.length),(9,24)]
+  let rela := if rels.isEmpty then [] else
+    [(7,addr m ".rela.dyn"),(8,24*rels.length),(9,24)]
   let interp := j.startup.toList.map fun (path,_) =>
     Chunk.mk ".interp" 1 2 1 0 "" 0 (literalCells 0 (path ++ [0]))
   let identity := if j.startup.isSome then [(21,0)] else [(14,offset j.soname strings)]
   -- DF_BIND_NOW and DF_1_NOW request eager resolution. Preserve DF_1_PIE.
   let pie := if j.startup.isSome then 0x8000000 else 0
-  let flags := if j.now then [(30,8),(0x6ffffffb,pie+1)]
-    else if j.startup.isSome then [(0x6ffffffb,pie)] else []
+  -- DF_STATIC_TLS shares DT_FLAGS with DF_BIND_NOW.
+  let tls := if rels.any (·.kind == 18) then 16 else 0
+  let flags := if j.now then [(30,8+tls),(0x6ffffffb,pie+1)]
+    else (if tls == 0 then [] else [(30,tls)]) ++ (if pie == 0 then [] else [(0x6ffffffb,pie)])
   let tags := (j.needed.map fun n => (1,offset n strings)) ++
     identity ++ flags ++ [(5,addr m ".dynstr"),(10,strtab.length),
     (6,addr m ".dynsym"),(11,24),(4,addr m ".hash"),(0x6ffffef5,addr m ".gnu.hash")] ++
@@ -59,13 +72,15 @@ def chunks (j : Job) (m : Map) : List Chunk :=
   interp ++ [⟨".dynstr",3,2,1,0,"",0,literalCells 0 strtab⟩,
    ⟨".dynsym",11,2,8,24,".dynstr",1,symtab⟩,sysv (j.imports.length+names.length),
    gnu (j.imports.length+1) names] ++ j.versions.chunks j.soname strings ++
-  ordinary j m ++ payload ++ pltChunks j m ++
+  ordinary rels m ++ payload ++ pltChunks j m ++
   [⟨".dynamic",6,3,8,16,".dynstr",0,words 8 (tags.flatMap fun (k,v) => [k,v])⟩]
 
-def plan (j : Job) :=
+def planWith (extra : List Rela) (j : Job) : Layout :=
   let tbssSize := ((j.pieces.find? (·.label == ".tbss")).map (·.sec.size)).getD 0
-  let l := layout (chunks j (layout (chunks j []) tbssSize).spots) tbssSize
+  let l := layout (chunks j (layout (chunks j [] extra) tbssSize).spots extra) tbssSize
   { l with entry := (j.startup.map fun (x : Name × Nat) => addr l.spots ".text" + x.2).getD 0 }
+
+def plan := planWith []
 
 def prepare (soname : Name) (version interp : Option Name) (b : ByteArray)
     (libs : List ByteArray) (runtime : List ByteArray := []) (now : Bool := false) :

@@ -1,8 +1,7 @@
 # Dynamic ELF output from Lean
 
-See [dynamic TLS providers](link-tls.md#dynamic-providers) for libraries
-exporting thread-local variables and [glibc startup](link-tls.md#glibc-startup)
-for the separate `--glibc` mode that starts at a C main function.
+For thread-local variables, see [dynamic TLS providers](link-tls.md#dynamic-providers)
+and [TLS consumers](link-tls.md#dynamic-consumers).
 
 [LinkReference.Dynamic](../verification/LinkReferenceDynamic.lean) builds
 Linux x86-64 shared objects and dynamic position-independent executables

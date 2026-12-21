@@ -1,5 +1,6 @@
 import LinkReferenceDynamicData
 import LinkReferenceDynamicTls
+import LinkReferenceDynamicTlsConsumer
 import LinkReferenceDynamicLibc
 
 /-! Only the command front end accesses files. -/
@@ -45,6 +46,16 @@ def main (args : List String) : IO Unit := do
   let extra ← runtime.mapM fun (path : String) => IO.FS.readBinFile path
   let obj ← IO.FS.readBinFile input
   let f ← IO.ofExcept (Relr.Elf.Objects.readInfoAs 8 1 obj)
+  if TlsUse.isConsumer f then
+    if interp.isSome || version.isSome || !extra.isEmpty then
+      throw (IO.userError "expected an unversioned shared TLS consumer with direct dependencies")
+    let x ← IO.ofExcept (TlsUse.prepare (ascii name) obj f others now)
+    match mode with
+    | "-o" => return ← publish path (← IO.ofExcept (TlsUse.link x)) false
+    | "--check" =>
+      let _ ← IO.ofExcept (TlsUse.audit x (← IO.FS.readBinFile path))
+      return ()
+    | _ => throw (IO.userError usage)
   let tls := Tls.isProvider f
   let j ← IO.ofExcept (if tls then do
       Relr.Elf.need (interp.isNone && version.isNone && others.isEmpty && extra.isEmpty) "expected unversioned leaf TLS module"

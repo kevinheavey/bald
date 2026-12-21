@@ -84,6 +84,60 @@ all three threads. In the mixed case a GCC-built shared object reads
 both values through global-dynamic TLS. The Lean linker constructs the
 provider. The consumer and glibc's loader are external test inputs.
 
+## Dynamic consumers
+
+When a shared input imports STT_TLS, the [consumer builder](../verification/LinkReferenceDynamicTlsConsumer.lean)
+takes a single PIC object and direct leaf TLS libraries in command order.
+Supply unversioned, default-visible global imports and function exports.
+The code can include [zR unwind records](link-unwind.md#dynamic-images).
+This profile accepts one code section and its TLS references. Other
+allocated data, local definitions of TLS, arbitrary calls and relaxation
+are outside it.
+
+```sh
+export LEAN_PATH=$(mktemp -d)
+(cd verification && python3 ../scripts/compile-lean.py --deps --exe LinkReferenceDynamicMain LinkReferenceDynamicTlsConsumerProofs)
+ref="$LEAN_PATH/LinkReferenceDynamicMain"
+echo '__thread int x = 42;' | gcc -O2 -fPIC -x c -c -o vars.o -
+echo 'extern __thread int x; int read_x(void) { return x; }' | gcc -O2 -fPIC -x c -c -o read.o -
+"$ref" -o vars.so -shared -soname vars.so vars.o
+"$ref" -o read.so -shared -soname read.so read.o vars.so
+"$ref" --check read.so -shared -soname read.so read.o vars.so
+LD_LIBRARY_PATH=. python3 -c 'import ctypes; print(ctypes.CDLL("./read.so").read_x())'
+python3 verification/link_dynamic_tls_use.py "$ref" --bald target/debug/bald-elf
+```
+
+The [instruction decoder](../verification/LinkReferenceDynamicTlsUse.lean)
+checks each opcode, symbol, addend and paired call before allocating a
+GOT entry per distinct name and access model.
+
+| Model | Input | Runtime words |
+| --- | --- | --- |
+| Global-dynamic | TLSGD followed by PLT32 | DTPMOD64 and DTPOFF64 |
+| Initial-exec | GOTTPOFF | TPOFF64 |
+| Descriptor | GOTPC32_TLSDESC followed immediately by TLSDESC_CALL | TLSDESC pair |
+
+GD calls share a PLT slot for `__tls_get_addr@GLIBC_2.3` in the
+x86-64 glibc interpreter. IE requests set DF_STATIC_TLS and require
+available static TLS space. The loader resolves the descriptors from
+.rela.dyn. The output contains no predetermined module IDs or TP offsets.
+
+The [proofs](../verification/LinkReferenceDynamicTlsConsumerProofs.lean)
+cover input pairing, sharing, disjoint slot extents and RIP-relative
+addressing at any load bias. The mixed ELF reader decodes the dynamic
+symbols and writable relocation sites. For each instruction, `access`
+connects its slot to those rows and a successful provider lookup.
+`providerAddress` uses the existing DTV and static descriptor model
+under a valid thread-block placement. Actual loader allocation and
+the glibc resolver implementation remain external.
+
+The [replay](../verification/link_dynamic_tls_use.py) compares GNU ld,
+Lean and optionally Bald with GCC-generated code and a mixed assembly
+object. It checks both dependency orders, repeated and mixed uses,
+late loading into a multithreaded process, distinct addresses and
+writes, and rejection of damaged input sequences and output records.
+The Lean consumer also runs against GNU ld and Bald providers.
+
 ## Glibc startup
 
 For Linux x86-64 with glibc 2.34 or later, `--glibc` links a single
