@@ -67,7 +67,11 @@ ordinary data relocation. It checks the exit code against GNU ld
 and Bald and counts actual glibc bindings with lazy, eager and
 uncached resolution. It also tests a GCC caller in a second shared
 object and rejects altered code, resolver words and relocation indices.
-Both image modes of `scripts/check-relr-proof.sh` include the replay.
+A versioned diamond links two wrappers that share one provider and
+checks the executable's direct dependencies. The negative controls
+include a replacement provider with the expected version but a missing
+function. Both image modes of `scripts/check-relr-proof.sh` include
+the replay. The dynamic axiom audit covers the reference linker proofs.
 
 ## Scope and guarantees
 
@@ -79,9 +83,19 @@ and other allocated sections. Use `-fno-asynchronous-unwind-tables`
 for simple C functions without unwind information.
 
 [Import selection](../verification/LinkReferenceDynamicImports.lean)
-retains every supplied library as a DT_NEEDED entry in command order.
+retains every direct library as a DT_NEEDED entry in command order.
 Each strong undefined symbol must be referenced and match a public
-default definition. R_X86_64_64 data references become .rela.dyn
+default definition in those direct inputs.
+
+Append `--runtime FILE ...` to supply additional library snapshots for
+the loader. For example, if libwrap.so needs libcount.so, supply
+`start.o libwrap.so --runtime libcount.so`. Only libwrap.so enters
+the executable's DT_NEEDED list. Only reachable libraries enter the
+loader's breadth-first lookup scope. The reader rejects missing
+dependencies and duplicate SONAMEs. A runtime snapshot alone cannot
+satisfy a direct import from start.o.
+
+R_X86_64_64 data references become .rela.dyn
 records with their original addends. [Version tables](../verification/LinkReferenceDynamicVersions.lean)
 assign fresh indices to the output version and each distinct pair of
 provider SONAME and version name. `--version NAME` applies to all exports.
@@ -113,8 +127,10 @@ modulo 2^64 after every call history.
 connect each displacement to its PLT entry at arbitrary bias, decode
 the cold and hot paths in the output bytes and associate the physical
 JUMP_SLOT with its symbol. The strict group check also requires eager
-resolution to succeed for the root. The model gives the same callee at
-every call and describes the GOT word before and after a demand.
+resolution to succeed in every reachable object. For each decoded
+JUMP_SLOT, including those in indirect dependencies, the model gives
+the same callee at every call and describes the GOT word before and
+after a demand.
 The byte preservation proof excludes the four patched bytes per call.
 `--check` runs the same validation on an existing file. It checks the
 reference layout and ignores unused padding. The host loader and the

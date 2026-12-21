@@ -251,6 +251,56 @@ print(initial[0], lib.wrap(10), lib.wrap(16), initial[0])""", "8 30 42 8")
     run(ref, "-o", "bad", *flags, bad, "libmath.so", failure="expected PLT32")
 
 
+def diamond(ref, bald):
+    # The two direct dependencies both call the same versioned leaf.
+    # Its snapshot is available to the loader, outside link-time selection.
+    def library(name, source, *dependencies, soname=None):
+        run("gcc", "-O2", "-x", "c", "-c", "-fPIC", "-fno-asynchronous-unwind-tables",
+            "-o", name + ".o", "-", source=source)
+        identity = soname or name
+        path = f"lib{name}.so"
+        run(ref, "-o", path, "-shared", "-soname", f"lib{identity}.so",
+            "--version", identity.upper() + "_1", name + ".o", *dependencies)
+        return path
+
+    leaf = library("step", "int step(int x) { return x+5; }")
+    route = library("route", "extern int step(int); int route(int x) { return step(step(x)); }", leaf)
+    extra = library("extra", "extern int step(int); int extra(int x) { return 2*step(x); }", leaf)
+    start = assemble("chain", """
+.text
+.globl _start
+_start:
+    mov $6,%edi
+    call route@PLT
+    mov %eax,%edi
+    call extra@PLT
+    mov %eax,%edi
+    mov $60,%eax
+    syscall
+""")
+    flags = ["-pie", "--dynamic-linker", "/lib64/ld-linux-x86-64.so.2"]
+    direct = flags + [start, route, extra]
+    args = direct + ["--runtime", leaf]
+    run(ref, "-o", "chain", *args)
+    run(ref, "--check", "chain", *args)
+    needed = [line.split("[")[1].split("]")[0] for line in run("readelf", "-dW", "chain").splitlines()
+              if "(NEEDED)" in line]
+    require(needed == [route, extra], needed)
+    execute("chain", 42)
+    for tool in ["ld.bfd"] + ([bald] if bald else []):
+        run(tool, "-o", "external-chain", "-rpath-link", ".", *direct)
+        run(ref, "--compare-plt", "external-chain", *args)
+        execute("external-chain", 42)
+
+    run(ref, "-o", "incomplete", *direct, failure="dependency")
+    run(ref, "--check", "chain", *args, leaf, failure="ambiguous dependency name")
+    # The SONAME and version still match, but neither wrapper can bind step.
+    stale = library("stale", "int other(int x) { return x; }", soname="step")
+    run(ref, "--check", "chain", *direct, "--runtime", stale, failure="unresolved eager binding")
+    wrong = assemble("indirect", ".text\n.globl _start\n_start: call step@PLT")
+    run(ref, "-o", "bad", *flags, wrong, route, "--runtime", leaf, failure="unresolved import")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reference", type=Path)
@@ -262,7 +312,8 @@ def main():
         exports(ref, bald)
         dependencies(ref, bald)
         calls(ref, bald)
-    print("Dynamic reference ELF exports, versioned imports, dlopen, PLT calls and corruption checks passed")
+        diamond(ref, bald)
+    print("Dynamic reference ELF exports, versioned imports, dlopen, PLT calls, dependency diamond and corruption checks passed")
 
 
 if __name__ == "__main__":

@@ -43,7 +43,7 @@ private def piece (b : ByteArray) (strings : Section) (s : Section) : Except Str
   return ⟨sectionLabel s,s,a,Relr.Store.read (bytes b) s.start s.size⟩
 
 def prepare (soname : Name) (version interp : Option Name) (b : ByteArray)
-    (libs : List ByteArray) : Except String Job := do
+    (libs : List ByteArray) (runtime : List ByteArray := []) : Except String Job := do
   need (version.all fun n => !n.isEmpty && !n.contains 0 && Relr.Dynamic.VersionTable.hash n != 0)
     "invalid version name"
   need (!soname.isEmpty && !soname.contains 0 && !soname.contains 47) "invalid SONAME"
@@ -68,8 +68,10 @@ def prepare (soname : Name) (version interp : Option Name) (b : ByteArray)
     let some start := defs.find? (·.name == ascii "_start") | throw "missing _start"
     need (parts.any fun p => p.label == ".text" && p.sec.index == start.sect) "non-code _start"
     pure (path,start.value)
-  let sources := libs.indexed.map fun (i,lib) => Relr.Dynamic.Source.mk lib ((i+1)*2^32) none
-  let providers ← sources.mapM readLibrary
+  -- Runtime snapshots participate only when reached by DT_NEEDED.
+  -- The regular object's undefined symbols see direct inputs alone.
+  let sources := (libs ++ runtime).indexed.map fun (i,lib) => Relr.Dynamic.Source.mk lib ((i+1)*2^32) none
+  let providers ← (sources.take libs.length).mapM readLibrary
   let scope := providers.flatMap offers
   let imports ← undefs.mapM (resolveImport scope)
   let tables := sections.filter (·.kind == 4)

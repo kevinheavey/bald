@@ -105,7 +105,7 @@ structure Certificate (j : Job) (b : ByteArray) where
   covered : Covered j group.main
   present : (plan j).Present b
   calls : Calls j (plan j).spots b
-  eager : bindNow group.objects group.main
+  eager : group.objects.all (bindNow group.objects)
 
 def Certificate.obj {j b} (c : Certificate j b) := c.group.main
 
@@ -116,7 +116,7 @@ def audit (j : Job) (b : ByteArray) : Except String (Certificate j b) := do
     if ok : (plan j).Present b then
       if spans : Covered j o then
         if calls : Calls j (plan j).spots b then
-          if eager : bindNow g.objects o then return ⟨g,pub,spans,ok,calls,eager⟩
+          if eager : g.objects.all (bindNow g.objects) then return ⟨g,pub,spans,ok,calls,eager⟩
           throw "unresolved eager binding"
         throw "invalid PLT or unreachable call"
       throw "unmapped contribution"

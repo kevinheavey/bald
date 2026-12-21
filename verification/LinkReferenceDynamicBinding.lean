@@ -55,6 +55,32 @@ theorem requestAt (c : Certificate j b) (row : j.jumps[i]? = some sym) :
   | none => simp [jumpRequest,h] at eq
   | some s => exact ⟨s,rfl,by simpa [jumpRequest,h] using eq⟩
 
+/-- Every JUMP_SLOT in the discovered group can bind immediately.
+The same resolution determines the call result and the word cached
+after demand, including in libraries reached only through other DSOs. -/
+theorem bindingInGroup (c : Certificate j b) (o : Dso) (ho : o ∈ c.group.objects)
+    {site : Nat} {s : Relr.Dynamic.Symbol} (mem : Request.mk site (.jump s) ∈ o.rs)
+    (calls : List Request) :
+    let scope := scopeOf c.group.objects
+    let state := c.group.after o calls
+    ∃ v, Resolved scope s v ∧
+      (Lazy.invoke policy scope o state ⟨site,.jump s⟩).1 = some (v % 2^64) ∧
+      peek 8 state.mem site =
+        if Lazy.eager policy o.dir.ts = false ∧ Request.mk site (.jump s) ∉ calls
+        then (o.src.bias + peek 8 o.mem site) % 2^64 else v % 2^64 := by
+  intro scope state
+  have ok := List.all_eq_true.mp c.eager o ho
+  have eager := (apply_sound ok o.src.bias (List.Perm.refl _)).1 _ mem
+  obtain ⟨v,win,_⟩ := eager.2
+  have resolved : resolveWith policy.dynamicWeak (scopeOf c.group.objects) s = some v :=
+    (resolveWith_iff ..).mpr win
+  have live := (((Lazy.group_sound c.group).2.2 o ho).2.2.2.2 calls).2 _ _ mem
+  have word := Lazy.slot_word c.group o ho site s mem calls
+  rw [resolved] at live word
+  refine ⟨v,win,?_,?_⟩
+  · simpa using live
+  · simpa using word
+
 theorem bindingAt (c : Certificate j b) (row : j.jumps[i]? = some sym)
     (calls : List Request) :
     let site := slot (bases (plan j).spots) i
@@ -68,14 +94,7 @@ theorem bindingAt (c : Certificate j b) (row : j.jumps[i]? = some sym)
   intro site scope state
   obtain ⟨s,hs,hr⟩ := requestAt c row
   have mem : Request.mk site (.jump s) ∈ c.obj.rs := List.mem_iff_getElem?.mpr ⟨_,hr⟩
-  have eager := (apply_sound c.eager c.obj.src.bias (List.Perm.refl _)).1 _ mem
-  obtain ⟨v,win,_⟩ := eager.2
-  have resolved : resolveWith policy.dynamicWeak (scopeOf c.group.objects) s = some v := (resolveWith_iff ..).mpr win
-  have live := (((Lazy.group_sound c.group).2.2 c.obj (inScope c)).2.2.2.2 calls).2 _ _ mem
-  have word := Lazy.slot_word c.group c.obj (inScope c) site s mem calls
-  rw [resolved] at live word
-  refine ⟨s,v,hs,win,?_,?_⟩
-  · simpa using live
-  · simpa using word
+  obtain ⟨v,hit⟩ := bindingInGroup c c.obj (inScope c) mem calls
+  exact ⟨s,v,hs,hit⟩
 
 end LinkReference.Dynamic

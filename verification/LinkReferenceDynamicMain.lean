@@ -5,7 +5,8 @@ import LinkReferenceDynamicTls
 open LinkReference.Dynamic
 
 private def usage := "usage: link-dynamic (-o|--check|--compare-plt|--compare-data) FILE " ++
-  "(-shared -soname NAME [--version NAME] | -pie --dynamic-linker PATH) OBJECT [LIBRARY ...]"
+  "(-shared -soname NAME [--version NAME] | -pie --dynamic-linker PATH) OBJECT [LIBRARY ...] " ++
+  "[--runtime LIBRARY ...]"
 
 def main (args : List String) : IO Unit := do
   let mode::path::opts := args | throw (IO.userError usage)
@@ -16,14 +17,19 @@ def main (args : List String) : IO Unit := do
     | "-pie"::"--dynamic-linker"::loader::tail => pure ("<main>",none,some (ascii loader),tail)
     | _ => throw (IO.userError usage)
   let input::libs := files | throw (IO.userError usage)
-  let others ← libs.mapM fun (path : String) => IO.FS.readBinFile path
+  let (direct,runtime) ← match libs.splitOn "--runtime" with
+    | [ds] => pure (ds,[])
+    | [ds,r::rs] => pure (ds,r::rs)
+    | _ => throw (IO.userError usage)
+  let others ← direct.mapM fun (path : String) => IO.FS.readBinFile path
+  let extra ← runtime.mapM fun (path : String) => IO.FS.readBinFile path
   let obj ← IO.FS.readBinFile input
   let f ← IO.ofExcept (Relr.Elf.Objects.readInfoAs 8 1 obj)
   let tls := Tls.isProvider f
   let j ← IO.ofExcept (if tls then do
-      Relr.Elf.need (interp.isNone && version.isNone && others.isEmpty) "expected unversioned leaf TLS module"
+      Relr.Elf.need (interp.isNone && version.isNone && others.isEmpty && extra.isEmpty) "expected unversioned leaf TLS module"
       Tls.prepare (ascii name) obj f
-    else prepare (ascii name) version interp obj others)
+    else prepare (ascii name) version interp obj others extra)
   match mode with
   | "-o" =>
     let b ← IO.ofExcept (if tls then Tls.link j else link j)
