@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 
 from link_reference_static import check_static
+from link_reference_boundaries import check_boundaries
 from link_reference_tools import (
     assemble, at, execute, require, run, symbol_table, symbol_table_header, symbols, sym64,
 )
@@ -609,8 +610,8 @@ def check(ref, producers):
         choose: mov __dso_handle(%rip),%eax
                 ret
         .section .data.dead,"aw",@progbits
-        .weak _end
-        .quad _end
+        .weak __init_array_end
+        .quad __init_array_end
     """)
     supplied = assemble("supplied", """
         .data
@@ -1665,7 +1666,7 @@ def check(ref, producers):
         run(ref, "--check", "local-names", *inputs, failure="image does not satisfy")
         rejected += 2
     # A weak reference can still denote a nonzero, linker-provided value.
-    for spelling in ["_end", "__ehdr_start", "etext", "_DYNAMIC", "__init_array_end",
+    for spelling in ["_DYNAMIC", "__init_array_end",
                      "__GNU_EH_FRAME_HDR", "__start_payload", "__stop_payload"]:
         reserved = assemble("reserved", f"""
             .weak {spelling}
@@ -1763,6 +1764,7 @@ def main():
                 os.environ["BALD_CACHE"] = "0"
             check(ref, producers)
             check_static(ref, producers)
+            check_boundaries(ref, producers)
 
 
 if __name__ == "__main__":

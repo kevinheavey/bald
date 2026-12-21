@@ -19,6 +19,7 @@ import LinkReferenceUnique
 import LinkReferenceCommands
 import LinkReferencePublished
 import LinkReferenceVisibility
+import LinkReferenceBoundaryProofs
 import LinkReferenceExports
 import LinkReferenceWinnerRow
 import LinkReferenceAbsolute
@@ -56,6 +57,8 @@ run_cmd do
       ``LinkObjects.Declarations.group_rows, ``LinkObjects.Sources.group, ``discarded_group, ``constant_live,
       ``SectionOf.unique, ``labels_unique, ``global_unique,
       ``request_iff, ``visibility_byte,
+      ``Boundaries.resolved, ``Boundaries.winner, ``Boundaries.published, ``Boundaries.relocated,
+      ``Boundaries.linked, ``Boundaries.checked_image, ``Boundaries.audited,
       ``row_binding, ``lookup_image, ``assignment_wins, ``published_label, ``published_global, ``external_origin, ``winner_label, ``winner_row, ``part_unique,
       ``Winning.found, ``symbol_address, ``local_address, ``local_origin, ``local_winner, ``section_target, ``retains_target,
       ``Stripped.audit_iff, ``Stripped.agrees, ``Stripped.addresses, ``Stripped.recovered_base,

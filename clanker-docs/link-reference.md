@@ -1,6 +1,6 @@
 # An executable static linker in Lean
 
-[LinkReference.link](../verification/LinkReferenceInput.lean) takes ordered
+[Boundaries.link](../verification/LinkReferenceBoundaries.lean) takes ordered
 object bytes, a list of archive files and link options. It returns bytes of a
 Linux x86-64 ELF executable or an error. It constructs the file from
 scratch, including the entry point, program headers, symbol and string
@@ -138,6 +138,37 @@ relates its `st_other` byte to symbol slots in selected files.
 if it retains hidden visibility. The history certificate reader still
 requires default visibility. The [static cases](../verification/link_reference_static.py)
 include freestanding GCC and, when installed, Clang programs.
+
+## Linker-defined symbols
+
+The ordinary static CLI tries [the core linker](../verification/LinkReferenceInput.lean)
+first. If it needs a missing boundary, it uses definitions from regular
+files, selected archive members and `--defsym` before supplying any names
+itself. Both strong and weak references can request a boundary. A weak
+reference alone cannot extract an archive member. The runtime TLS path
+does not supply these symbols.
+
+| Names | Value in the final load map |
+| --- | --- |
+| `__ehdr_start`, `__executable_start` | Address of the mapped ELF header |
+| `etext`, `_etext`, `__etext` | Highest end of an executable load |
+| `edata`, `_edata` | Highest end of a load's nonempty file-backed range |
+| `__bss_start` | Start of the first writable zero-fill tail, or the initialized end if none exists |
+| `end`, `_end` | Highest end of a load in memory |
+
+Ends are exclusive. They include any padding inside a load. A trial
+link establishes the layout. The final pass publishes absolute symbols
+and checks that boundary values and the selected input slots are stable.
+The [proofs](../verification/LinkReferenceBoundaryProofs.lean) recover
+the original unresolved names, the generated rows in the output table
+and the bytes of each live use, including PC-relative and size fields.
+
+The audits use the candidate's program headers. The regular audit also
+checks the published values, accepting section-relative labels and the
+local header aliases used by GNU ld and Bald. A script can give these
+names other meanings. For example, GNU ld can round `_end` up to the next
+page after a text-only image. [The boundary tests](../verification/link_reference_boundaries.py)
+check that such a mismatch fails the audit.
 
 ## Packed layout
 
@@ -464,9 +495,9 @@ exception data.
   zero, with the usual addend and PC-relative arithmetic. Weak uses
   alone never pull a provider out of an archive. The fallback excludes
   [reserved names](../verification/LinkReserved.lean), the frame header
-  and section boundaries. For instance, an unresolved live weak use of
-  `_end` is rejected because the linker can supply a nonzero address.
-  An explicit winner or a discarded use needs no fallback.
+  and section boundaries. The CLI [supplies load boundaries](#linker-defined-symbols)
+  such as `_end`. Other unresolved reserved names such as `_DYNAMIC` still
+  fail on live uses. An explicit winner or a discarded use needs no fallback.
 * [kept_sibling](../verification/LinkPlan.lean) proves that reaching
   one member of a surviving COMDAT group retains all its selected
   siblings. [path_iff](../verification/LinkResolveTargets.lean) characterizes

@@ -1,5 +1,6 @@
 import LinkReferenceAArch64
 import LinkReferenceRiscV
+import LinkReferenceBoundaries
 import LinkReferenceRuntimeImage
 import LinkReferenceStripped
 import LinkReferenceSequence
@@ -189,7 +190,7 @@ def main (args : List String) : IO Unit := do
   match mode with
   | "-o" =>
     let b ← match request with
-      | .inl (r,runtime) => IO.ofExcept (if runtime then Runtime.link r else link r)
+      | .inl (r,runtime) => IO.ofExcept (if runtime then Runtime.link r else Boundaries.link r)
       | .inr x => do
         let some b := x.encode | throw (IO.userError "unrepresentable layout or relocation")
         pure b
@@ -197,14 +198,12 @@ def main (args : List String) : IO Unit := do
     IO.setAccessRights name {user := {read := true, write := true, execution := true}}
   | "--check" =>
     let verify := match request with
-      | .inl (r,runtime) => if runtime then Runtime.check r else check r
+      | .inl (r,runtime) => if runtime then Runtime.check r else Boundaries.check r
       | .inr x => x.check
     unless verify (← IO.FS.readBinFile name) do
       throw (IO.userError "image does not satisfy the reference layout")
   | _ =>
     let .inl (r,runtime) := request | throw (IO.userError "alternate layout audits require x86-64")
     if runtime then throw (IO.userError "runtime images require --check")
-    let j ← IO.ofExcept (prepare r)
-    let audit := if mode == "--audit-stripped" then Stripped.audit else auditImage
-    let _ ← IO.ofExcept (audit j (← IO.FS.readBinFile name))
+    let _ ← IO.ofExcept (Boundaries.audit r (← IO.FS.readBinFile name) (mode == "--audit-stripped"))
     pure ()

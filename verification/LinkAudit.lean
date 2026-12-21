@@ -88,7 +88,8 @@ private def locateParts (j : Job) (b : ByteArray) (out : FileInfo) (ps : List Se
     return addr
 
 private def placeParts (j : Job) (b : ByteArray)
-    (resolve : FileInfo → List Segment → ResultOf (Part → ResultOf Nat)) : ResultOf Layout := do
+    (resolve : FileInfo → List Segment → ResultOf (Part → ResultOf Nat))
+    (provided : List (List Nat) := []) : ResultOf Layout := do
   let f ← readInfoAs 8 2 b
   let start := number b 32 8
   let n := number b 56 2
@@ -99,6 +100,19 @@ private def placeParts (j : Job) (b : ByteArray)
   let mut layout := j.absoluteBases
   for defn in j.options.definitions do
     let other := j.visibility defn.name.bytes
+    -- External linkers can associate a load boundary with a section.
+    -- Only synthesized names admit this alternative to SHN_ABS.
+    if provided.contains defn.name.bytes then
+      let header := defn.name.bytes == "__ehdr_start".toList.map Char.toNat
+      let localizedHeader := header || defn.name.bytes == "__executable_start".toList.map Char.toNat
+      let matchesBoundary := f.symbols.toList.filter fun s => s.name == defn.name.bytes &&
+        (s.binding != 0 || localized other s || (localizedHeader && (header || s.other == 2)))
+      let [a] := matchesBoundary | throw "missing or ambiguous linker-defined symbol"
+      need (a.kind == 0 && a.binding ≤ 1 &&
+        (a.other == other || (localizedHeader && a.binding == 0 && a.other == 2 && other == 0)) &&
+        (a.sect == shnAbs || (a.sect > 0 && a.sect < f.sections.size)) &&
+        a.value == defn.value && a.size == 0) "stale linker-defined symbol"
+      continue
     let [a] := f.symbols.toList.filter (fun s =>
       s.name == defn.name.bytes && (s.binding != 0 || localized other s))
       | throw "missing absolute assignment"
@@ -139,7 +153,10 @@ private def placeParts (j : Job) (b : ByteArray)
 def placementsWith (locate : Job → Part → FileInfo → ResultOf Nat) (j : Job) (b : ByteArray) :=
   placeParts j b fun f _ => pure fun p => locate j p f
 
-def placements (j : Job) (b : ByteArray) := placeParts j b (locateParts j b)
+def placementsProvided (j : Job) (b : ByteArray) (names : List (List Nat)) :=
+  placeParts j b (locateParts j b) names
+
+def placements (j : Job) (b : ByteArray) := placementsProvided j b []
 
 /-- No expected addresses or fields are supplied by the test driver. -/
 def audit (j : Job) (c : Cache) (b : ByteArray) : ResultOf Output := do
