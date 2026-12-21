@@ -600,6 +600,18 @@ and complete mutated buffer.
   also allow arbitrary per-site environments. A [concrete input](../verification/aeneas/LinkDispatchExample.lean)
   demonstrates the global lookup for every symbol number and size.
 
+[LinkFastScalar](../verification/aeneas/LinkFastScalar.lean) checks
+the PC32 and PLT32 shortcut in the outer relocation loop. At a site
+eligible for scalar writes it uses the translated
+[kind test and store](../crates/bald-output-apply/src/scalar.rs).
+PC32 qualifies unconditionally. PLT32 requires a nonzero target and
+no branch routes. `scalarChecked` establishes that a short field
+takes precedence over a displacement error. Both failures preserve
+the buffer. `scalar_agrees` shows that choosing between these helpers
+and the full dispatcher gives the same result as the dispatcher on
+every supported static site. The section-level eligibility test
+remains outside the translation.
+
 Formatting, inspection mode and dynamic size bookkeeping are outside the proof.
 Handlers for unsupported routes fail in the model if reached. The
 [dependency check](../verification/aeneas/LinkDispatchProofs.lean)

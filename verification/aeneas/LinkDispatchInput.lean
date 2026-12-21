@@ -1,6 +1,6 @@
 import LinkDispatchValueInput
 import LinkDispatchExample
-import LinkDispatchWrite
+import LinkFastScalar
 
 /-! Feed the decoded Rust RELA row and the selected definition into
 the full translated x86-64 writer. The ambient object, job and layout
@@ -87,7 +87,7 @@ def atSite (x : Direct.ApplyInput) (symbols : Values.Table)
   match value with
   | none => ok none
   | some addr => do
-    let reply ← @Direct.apply queries false buf (args x n tag i base off addr a)
+    let reply ← @scalarOrApply queries buf (args x n tag i base off addr a)
     match reply with
     | (.Ok false,dst) => ok (some dst)
     | _ => ok none
@@ -109,7 +109,7 @@ theorem atSite_writes {k : Kind} {buf : Buffer} {i : Std.Usize} {base off : Std.
     simp only [show (args ctx.input n (code k) i base off t.address a).off = i from rfl,
       show (args ctx.input n (code k) i base off t.address a).addend = a from rfl,
       okWrite, respond,bind_ok,reply]
-  simp [atSite,Values.fetch_eq syms,write]
+  simp [atSite,Values.fetch_eq syms,scalar_agrees h ord buf small,write]
 
 def invoke (env : Environment) (n tag : Std.U32) (buf : Buffer)
     (i : Std.Usize) (base off : Std.U64) (t : bald_elf_replace_reloc.Target) (a : Std.I64) :
