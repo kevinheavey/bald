@@ -18,7 +18,7 @@ import LinkReferenceScriptPriority
 import LinkReferenceAArch64AddressProofs
 import LinkReferenceScriptSymbolProofs
 import LinkReferenceScriptProvideProofs
-import LinkReferenceScriptPhdrProofs
+import LinkReferenceScriptPhdrRuntimeProofs
 import LinkReferenceScriptRootProofs
 import LinkReferenceScriptDataProofs
 import LinkReferenceAArch64Conditional
@@ -136,7 +136,9 @@ run_cmd do
       ``ScriptPhdr.member_alignment, ``ScriptPhdr.allocated_congruent,
       ``ScriptPhdr.residue, ``ScriptPhdr.adjusted_congruent, ``ScriptPhdr.inventoryDeclared,
       ``ScriptPhdr.grouped, ``ScriptPhdr.output_order,
-      ``ScriptPhdr.covered_iff, ``ScriptPhdr.count, ``ScriptPhdr.named_load, ``ScriptPhdr.readback,
+      ``ScriptPhdr.Metadata.unbacked, ``ScriptPhdr.Metadata.prepared, ``ScriptPhdr.Metadata.readback,
+      ``ScriptPhdr.Metadata.link_checked, ``ScriptPhdr.Metadata.published,
+      ``ScriptPhdr.Metadata.audited, ``ScriptPhdr.covered_iff, ``ScriptPhdr.count, ``ScriptPhdr.named_load, ``ScriptPhdr.readback,
       ``ScriptPhdr.prepared, ``ScriptPhdr.link_checked, ``ScriptPhdr.implements,
       ``ScriptPhdr.physical_address, ``ScriptPhdr.published, ``ScriptPhdr.loaded_output,
       ``ScriptProvide.active_iff, ``ScriptProvide.surveyed, ``ScriptProvide.settled,

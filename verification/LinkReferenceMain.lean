@@ -8,7 +8,7 @@ import LinkReferenceStripped
 import LinkReferenceSequence
 import LinkReferenceArchScript
 import LinkReferenceScriptProvide
-import LinkReferenceScriptPhdrAudit
+import LinkReferenceScriptPhdrRuntimeAudit
 import LinkReferenceScriptRoots
 import LinkReferenceScriptOrigins
 import LinkReferenceScriptSource
@@ -267,18 +267,17 @@ private def writeImage (name : String) (b : ByteArray) : IO Unit := do
   IO.FS.withFile name .writeNew fun f => f.write b
   IO.setAccessRights name {user := {read := true, write := true, execution := true}}
 
-private def declared (draft : ScriptPhdr.Draft) (request : Input) (target : Arch.Script.Target)
+private def declaredStatic (draft : ScriptPhdr.Draft) (request : Request ⊕ Arch.InputPlan) (target : Arch.Script.Target)
     (checking : Bool) (name : String) (prior : Option String) : IO Unit := do
   let (j,machine,flags) ← IO.ofExcept (show ResultOf (Job × Nat × Nat) from do
     match request with
-    | .inl (r,.ordinary) =>
+    | .inl r =>
       let view ← match target.file with
         | none => pure SectionBounds.View.ordinary
         | some b => do
           let _ ← EmptyArrays.audit r b target.stripped
           pure (.audit b target.stripped)
       return (← ScriptPhdr.ordinary draft r view,62,0)
-    | .inl _ => throw "explicit PHDRS require ordinary static inputs"
     | .inr p =>
       let j ← match target.file with
         | none => p.finish
@@ -292,6 +291,24 @@ private def declared (draft : ScriptPhdr.Draft) (request : Input) (target : Arch
     return
   let b ← LinkDelta.Frontend.materialize prior (.declared spec j machine flags)
   writeImage name b
+
+private def declared (draft : ScriptPhdr.Draft) (request : Input) (target : Arch.Script.Target)
+    (checking : Bool) (name : String) (prior : Option String) : IO Unit := do
+  match request with
+  | .inr p => declaredStatic draft (.inr p) target checking name prior
+  | .inl (r,.ordinary) => declaredStatic draft (.inl r) target checking name prior
+  | .inl (r,.runtime) =>
+    let spec ← IO.ofExcept (ScriptPhdr.describe draft r.options true)
+    if let some b := target.file then
+      return ← IO.ofExcept (ScriptPhdr.Metadata.audit spec r b target.stripped)
+    let (j,files) ← IO.ofExcept (Runtime.input r)
+    let x ← IO.ofExcept (Runtime.ScriptFrames.reserve j files)
+    if checking then
+      unless ScriptPhdr.Metadata.check spec x (← IO.FS.readBinFile name) do
+        throw (IO.userError "image does not satisfy the declared runtime layout")
+      return
+    let b ← LinkDelta.Frontend.materialize prior (.declaredRuntime spec x)
+    writeImage name b
 
 def main (args : List String) : IO Unit := do
   let (prior,args) := match args with

@@ -12,20 +12,27 @@ structure Span where
   output : Region.Output
   perm : Nat
   requested : Option Nat
+  tls : Bool
+  index : Bool
 
 def span (s : Spec) (g : Packing.Group) (addr file stop : Nat) : Span :=
   ⟨{name := name g,tags := tags s g,pos := ⟨addr,file,g.load.getD addr⟩,
-    size := stop-addr,align := g.align,nobits := g.zero},g.perm,g.load⟩
+    size := stop-addr,align := g.align,nobits := g.zero},g.perm,g.load,
+    isTls g.first.flags,Packing.ScriptLayout.frameIndex g.first⟩
 
-def packed (s : Spec) (j : Job) := (rows s j).map fun x =>
+def spans (s : Spec) (os : List Packing.OutputSection) := os.map fun x =>
   span s x.placed.group x.placed.addr x.file x.placed.stop
+
+def packed (s : Spec) (j : Job) := spans s (rows s j)
 
 def headers (s : Spec) (xs : List Span) :=
   Region.headers false [] s.decls (xs.map Span.output)
 
 def program (h : Region.Header) : Program :=
   if h.kind == stackKind then Program.linear ⟨stackKind,0,0,0,0⟩ h.flags 8
-  else ⟨⟨h.kind,h.f,h.v,h.bytes,h.mem⟩,h.flags,h.align,h.p⟩
+  else
+    let f := if h.kind == 7 && h.bytes == 0 then h.v % h.align else h.f
+    ⟨⟨h.kind,f,h.v,h.bytes,h.mem⟩,h.flags,h.align,h.p⟩
 
 def table (s : Spec) (xs : List Span) := (headers s xs).map program
 

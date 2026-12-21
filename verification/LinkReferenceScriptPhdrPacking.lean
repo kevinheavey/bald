@@ -28,11 +28,16 @@ def add (g : Group) (join : Bool) : List Run → List Run
         exact ok.2.trans ((List.pairwise_cons.mp r.order).1 _ tail)⟩ :: rs
     else ⟨g,[],by simp⟩ :: r::rs
 
+/-- Joining a TLS template or the frame index to an ordinary LOAD does
+not create a new load boundary. Keep every tag for membership checks. -/
+def loadTags (s : Spec) (ns : List String) :=
+  ns.filter fun n => s.decls.any fun d => d.kind == 1 && d.name == n
+
 def batchesFor (s : Spec) : List String → List Group → List Run
   | _,[] => []
   | prev,g::gs =>
     let cur := inheritTags s g prev
-    let join := gs.head?.any fun h => inheritTags s h cur == cur &&
+    let join := gs.head?.any fun h => loadTags s (inheritTags s h cur) == loadTags s cur &&
       ScriptLayout.fitsGap h.zero (finish (g.requested.getD 0) g.parts g.padding) (h.requested.getD 0)
     add g join (batchesFor s cur gs)
 

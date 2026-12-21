@@ -186,6 +186,8 @@ def main():
             mixed(ref)
             from link_reference_script_frames import check_script_frames
             check_script_frames(ref, bald)
+            from link_reference_declared_runtime import check_declared_runtime
+            check_declared_runtime(ref, bald)
         languages(ref, bald, args.shared)
     profile = "shared libraries" if args.shared else "static frame GC"
     print(f"Lean {profile}, search tables, C++ exceptions and Rust panics passed")

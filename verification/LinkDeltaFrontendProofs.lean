@@ -2,7 +2,7 @@ import Lean
 import LinkDeltaFrontend
 import LinkReferenceArchLoad
 import LinkReferenceEntityImage
-import LinkReferenceScriptPhdrProofs
+import LinkReferenceScriptPhdrRuntimeProofs
 
 namespace LinkDelta.Frontend
 open LinkReference LinkObjects LinkPlan Relr.Elf
@@ -35,6 +35,7 @@ def Accepted : Command → ByteArray → Prop
   | .arch x, b => ∃ j, x.finish = .ok j ∧ (Arch.image x.arch j).check b ∧
       Arch.Loaded x.arch j (layout j) b
   | .declared spec j machine flags, b => ScriptPhdr.check spec j machine flags b
+  | .declaredRuntime spec x, b => ScriptPhdr.Metadata.check spec x b
 
 theorem accepted (ok : repair s extra cmd = .ok u) : Accepted cmd u.file := by
   have done := (installed ok).1
@@ -45,6 +46,7 @@ theorem accepted (ok : repair s extra cmd = .ok u) : Accepted cmd u.file := by
     obtain ⟨j,finish,_,_,check,loaded⟩ := Arch.linked (p := x) done
     exact ⟨j,finish,check,loaded⟩
   | .declared .. => exact ScriptPhdr.link_checked done
+  | .declaredRuntime .. => exact ScriptPhdr.Metadata.link_checked done
 
 theorem resume (same : s.file = some u.file) (ok : repair s extra cmd = .ok u) :
     u.patch.writes = [] := by

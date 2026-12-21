@@ -8,6 +8,9 @@ namespace LinkReference.ScriptPhdr
 open LinkObjects Relr.Dynamic Relr.Elf
 
 def stackKind := 0x6474e551
+def indexKind := 0x6474e550
+
+def auxiliaryKind (k : Nat) := k == 7 || k == indexKind
 
 structure Draft where
   decls : List Region.Decl
@@ -19,8 +22,8 @@ structure Spec where
 
 def size (ds : List Region.Decl) := Headers.reserve false ds.length
 
-/-- Each output belongs to one LOAD. A script can add table and stack
-declarations. A named LOAD may contain many consecutive outputs. -/
+/-- Each output belongs to one LOAD. A script can add table, stack,
+TLS and unwind declarations. A named LOAD may contain many consecutive outputs. -/
 def supported (ds : List Region.Decl) (i : Nat) (d : Region.Decl) :=
   (d.addr.isNone || d.kind == 1) && d.name != "NONE" && d.name.toList.all Script.ident &&
   if d.kind == 1 then
@@ -28,6 +31,8 @@ def supported (ds : List Region.Decl) (i : Nat) (d : Region.Decl) :=
       (!d.fileHdr || !(ds.take i).any (·.kind == 1))
   else if d.kind == 6 then
     d.flags == 4 && d.table && !d.fileHdr && i == 0 && ds.any (·.fileHdr)
+  else if auxiliaryKind d.kind then
+    d.flags == 4 && !d.fileHdr && !d.table && !(ds.take i).any (·.kind == d.kind)
   else d.kind == stackKind && d.flags == 6 && !d.table && !d.fileHdr && i+1 == ds.length
 
 def valid (ds : List Region.Decl) :=
@@ -71,7 +76,12 @@ def normalize : Script.Words → Option Script.Words
     guard (n < 2^32)
     return "FLAGS"::"("::toString n::")"::(← normalize ts)
   | t::ts => do
-    return (if t == "PT_GNU_STACK" then toString stackKind else t)::(← normalize ts)
+    let kind := match t with
+      | "PT_GNU_STACK" => toString stackKind
+      | "PT_GNU_EH_FRAME" => toString indexKind
+      | "PT_TLS" => "7"
+      | _ => t
+    return kind::(← normalize ts)
 
 def parse (candidate : Option ByteArray) (ts : Script.Words) : Option (String × Draft) := do
   let prefixTokens ← Script.splitOn ts "PHDRS"
@@ -98,13 +108,17 @@ def extract (script : Option String) (candidate : Option ByteArray) : ResultOf (
 
 /-- Collect names after conditional assignments have been resolved.
 Keep suffixes indexed by output name across orphan insertion. -/
-def describe (draft : Draft) (opt : LinkOptions) : ResultOf Spec := do
+def describe (draft : Draft) (opt : LinkOptions) (runtime : Bool := false) : ResultOf Spec := do
+  need (runtime || !draft.decls.any fun d => auxiliaryKind d.kind)
+    "runtime program headers require TLS or unwind input"
   let some cs := opt.script.bind Script.script | throw "missing PHDRS script"
   let names := (cs.filter (·.assignment.isNone)).map (·.name)
   need (names.length == draft.suffixes.length && names.eraseDups.length == names.length)
     "ambiguous PHDRS outputs"
   for tags in draft.suffixes do
-    need (tags.length ≤ 1 && tags.all fun n => draft.decls.any (fun d => d.kind == 1 && d.name == n))
+    let namesOf := fun k => tags.filter fun n => draft.decls.any fun d => d.kind == k && d.name == n
+    need (tags.isEmpty || ((namesOf 1).length == 1 && tags.length ≤ 2 &&
+      tags.length == 1 + (namesOf 7).length + (namesOf indexKind).length))
       "invalid output segment name"
   return ⟨draft.decls,names.zip draft.suffixes⟩
 

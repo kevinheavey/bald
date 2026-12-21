@@ -1215,8 +1215,44 @@ by a zero-fill tail.
 The first load may include `FILEHDR PHDRS` together. A leading
 `PT_PHDR PHDRS` requires that mapping. A trailing non-executable
 `PT_GNU_STACK` is optional. The minimum payload address and page
-compatibility requirements still apply. Runtime TLS and unwind headers use the
-generated table.
+compatibility requirements still apply.
+
+For x86-64 local-exec TLS and compacted frames, a declared table can
+include one read-only `PT_TLS` and one read-only `PT_GNU_EH_FRAME`.
+Name the additional view alongside the load. The tags go on every
+member of that view, explicitly or by inheritance. Reset them on
+the next ordinary output. For example, these declarations and
+placements describe a writable template and a read-only search index.
+
+```ld
+PHDRS {
+  code PT_LOAD FILEHDR PHDRS FLAGS(5);
+  ro PT_LOAD FLAGS(4);
+  ram PT_LOAD FLAGS(6);
+  tls PT_TLS FLAGS(4);
+  idx PT_GNU_EH_FRAME FLAGS(4);
+}
+SECTIONS {
+  .text 0x410000 : { *(.text*) } :code
+  .eh_frame_hdr 0x420000 : { *(.eh_frame_hdr) } :ro :idx
+  .eh_frame : { KEEP(*(.eh_frame)) } :ro
+  .data 0x430000 : { *(.data*) } :ram
+  .tdata : { *(.tdata*) } :ram :tls
+  .tbss : { *(.tbss*) } :ram :tls
+  .bss 0x440000 : { *(.bss*) } :ram
+}
+```
+
+[Runtime placement](../verification/LinkReferenceScriptPhdrRuntime.lean)
+checks the declared members against the live template and index.
+The [proofs](../verification/LinkReferenceScriptPhdrRuntimeProofs.lean)
+read the table from the emitted image and recover the views used for
+TLS relocations and unwind encoding. [External audits](../verification/LinkReferenceScriptPhdrRuntimeAudit.lean)
+also accept GNU's shorter load when `.tbss` occupies only thread-local
+memory. With a zero-only template, LLD can pad the load's file image
+up to the first TLS address. The extra bytes cannot cover a zero-fill
+output. [Tests](../verification/link_reference_declared_runtime.py)
+check both layouts, measured frame lengths, stripped images and repairs.
 
 `heap PT_LOAD AT(0x812000) FLAGS(6);` gives this segment a physical
 base independent of its virtual address. The reference follows LLD's

@@ -13,8 +13,13 @@ def recover (s : Spec) (j : Job) (b : ByteArray) : ResultOf (List Span) := do
   let ps := segments b
   plan.groups.mapM fun g => do
     let some a := g.requested | throw "unplaced PHDRS output"
-    let some load := ps.find? (resident a) | throw "unmapped PHDRS output"
-    return span s g a (translate load a) (Packing.finish a g.parts g.padding)
+    let file ← match ps.find? (resident a) with
+      | some load => pure (translate load a)
+      | none =>
+        -- A GNU TLS zero tail contributes to PT_TLS only.
+        need (g.zero && isTls g.first.flags) "unmapped PHDRS output"
+        pure 0
+    return span s g a file (Packing.finish a g.parts g.padding)
 
 def attributes (b : ByteArray) (i : Nat) :=
   let a := readProgram b i
@@ -40,7 +45,7 @@ def matchesAt (b : ByteArray) (extra : Bool) (i : Nat) (p : Program) :=
     else a.align == p.align
   let extension := if extra && y.kind == 6 then 56 else 0
   x.kind == y.kind && a.flags == p.flags && aligned && x.vaddr == y.vaddr &&
-  a.physical == p.physical && (x.offset == y.offset || (y.kind == 1 && y.filesz == 0)) &&
+  a.physical == p.physical && (x.offset == y.offset || ((y.kind == 1 || y.kind == 7) && y.filesz == 0)) &&
   x.filesz == y.filesz+extension && x.memsz == y.memsz+extension
 
 def audit (s : Spec) (j : Job) (b : ByteArray) : ResultOf Unit := do

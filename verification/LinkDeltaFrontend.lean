@@ -1,7 +1,7 @@
 import LinkDeltaStatic
 import LinkReferenceEntityLink
 import LinkReferenceArch
-import LinkReferenceScriptPrograms
+import LinkReferenceScriptPhdrRuntime
 
 /-! Actual static command targets after argument, script and archive
 processing. Resolve section boundaries and mergeable contributions
@@ -17,6 +17,7 @@ inductive Command where
   | regular (r : Request) (mode : Mode)
   | arch (x : Arch.InputPlan)
   | declared (spec : ScriptPhdr.Spec) (j : Job) (machine flags : Nat)
+  | declaredRuntime (spec : ScriptPhdr.Spec) (x : Runtime.ScriptFrames.Input)
 
 def ofInput : (Request × Mode) ⊕ Arch.InputPlan → Command
   | .inl (r,m) => .regular r m
@@ -27,6 +28,7 @@ def fresh : Command → ResultOf ByteArray
   | .regular r .ordinary => Entities.link r
   | .arch x => x.link
   | .declared spec j machine flags => ScriptPhdr.link spec j machine flags
+  | .declaredRuntime spec x => ScriptPhdr.Metadata.link spec x
 
 variable (s : LinkDelta.State Cache) (extra : Cache)
 
@@ -53,6 +55,10 @@ def repair : Command → Answer s
     let x ← ScriptPhdr.prepare spec j machine flags
     image s extra x "unrepresentable declared load or relocation" fun b =>
       need (decide (Mapping j (ScriptPhdr.placement spec j) b machine)) "invalid declared load map"
+  | .declaredRuntime spec x => do
+    let im ← ScriptPhdr.Metadata.prepare spec x
+    image s extra im "unrepresentable declared runtime layout or relocation" fun b =>
+      need (ScriptPhdr.Metadata.matchesImage x.job im b) "invalid declared runtime load map or unwind table"
 
 private theorem result_bind {α} (x : ResultOf α) (f : α → Answer s) :
     result (x >>= f) = (x >>= fun a => result (f a)) := by
@@ -81,6 +87,9 @@ theorem equivalent (cmd : Command) : result (repair s extra cmd) = fresh cmd := 
     rfl
   | .declared spec j machine flags =>
     simp only [repair,fresh,ScriptPhdr.link,result_bind,image_exact]
+    rfl
+  | .declaredRuntime spec x =>
+    simp only [repair,fresh,ScriptPhdr.Metadata.link,result_bind,image_exact]
     rfl
 
 def write : Repair Cache (Command × Cache) := fun state e => repair state e.2 e.1
@@ -114,7 +123,7 @@ theorem planned {cmd : Command} (ok : repair s extra cmd = .ok u) : Planned extr
   | .regular r .ordinary =>
     obtain ⟨_,_,done⟩ := bind_read ok
     exact merge_plan done
-  | .arch _ | .declared .. =>
+  | .arch _ | .declared .. | .declaredRuntime .. =>
     rw [repair] at ok
     obtain ⟨_,_,done⟩ := bind_read ok
     exact image_plan done
