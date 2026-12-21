@@ -1441,6 +1441,53 @@ the cache on a second no-fork link found 16%, 8% and 4% fewer
 instructions on Zed, Bevy and Mold. Total CPU time fell by 4% on Zed
 and changed little on Bevy and Mold.
 
+### Reused ELF outputs on one cache domain (Ryzen 9 7950X3D, 2026-12-21)
+
+The process inherits all 32 CPUs, but this linker's cache placement
+can narrow a worker to 16 logical CPUs with two threads per core.
+The comparison policy accepted 16 workers on the full SMT mask and
+declined them after placement. Zed consequently prepared the output
+for comparisons, then wrote the entire image. Use the existing bounded
+comparison writer for 12 or 16 workers on the narrower mask too.
+Check the inherited mask and the file length. A first incremental
+recording can grow the output and move almost every contribution.
+
+Warm ext4, cache off, relinking over the existing file. Same executable
+or shared object bytes in each arm. Against the section-name change,
+four order-balanced pairs per application in the first table with a
+128 MiB lower cutoff. Milliseconds are medians, percentages are from
+the paired ratios.
+
+| Reused output | Parent | Parent change | Completion change |
+| --- | ---: | ---: | ---: |
+| Zed debug | 767 → 678 | −11.4% | −10.7% |
+| Mold debug | 135 → 128 | −4.6% | −2.7% |
+| Clang release | 96 → 86 | −9.5% | −9.2% |
+| rustc-driver | 92 → 94 | +2.2% | −4.6% |
+
+Two pairs each on Blender, Clang, Firefox and ClickHouse debug with
+`--strip-debug` gave 7%, 7%, 3% and 8% lower foreground times.
+Bevy dylib above 2 GiB and the kernel with 24 workers were controls.
+Only Zed cleared the 5% Holm test for a gain above 1% on both clocks
+across these ten cases. In two separate no-fork diagnostic pairs,
+Zed's write phase fell from 321 to 246 ms and its write faults from
+415,244 to 99,236. Total CPU time fell by 1% on Zed and rose by 2%
+on Mold.
+
+Keep the new route to 192 MiB through just under 2 GiB. The smaller
+rustc-driver showed no foreground gain. Trying all worker counts
+made the one-worker Mold link slower and offered little at two or
+four. A second default link recording the cache grew the output on
+Mold and Zed. The size check keeps the ordinary writer in those cases.
+
+Two confirmation pairs at the final cutoff gave 767 → 702 ms for Zed,
+129 → 123 ms for Mold and 93 → 85 ms for Clang release. Blender and
+Clang with stripped debug were 8% and 6% quicker. These short checks
+have wide intervals. Across 41 links on ext4 and tmpfs the output
+matched a fresh control byte for byte, including changed relocations,
+growth and shrinkage, and replacing every byte of the previous image
+with a nonzero pattern before rebuilding on the same inode.
+
 ## ELF relinks with a large version script (i9-14900K, 2026-12-20)
 
 Even an unchanged Bevy link checks the 195 MiB export list. The existing
