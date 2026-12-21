@@ -42,16 +42,18 @@ def imports (cs : List Script.Command) (required : Bool) :=
 structure Globals where
   winners : List (String × Defn)
   absolute : List Nat
+  banks : List Relr.Dynamic.Region.Memory
   surveying : Bool := false
 
 def globals (j : Job) (cs : List Script.Command) : Globals :=
   ⟨(imports cs false).filterMap fun s =>
-     (lookup j.source.input (key (s.toList.map Char.toNat))).map (s,·),j.absoluteIds,false⟩
+     (lookup j.source.input (key (s.toList.map Char.toNat))).map (s,·),j.absoluteIds,Script.configured cs,false⟩
 
 def Globals.start (ctx : Globals) (size : Nat) : Script.Env :=
   let fixed := ctx.winners.filter fun x => ctx.absolute.contains x.2.sectionId
-  {lld := false, headers := size, later := some {}, declared := ctx.winners.map Prod.fst,
-   symbols := fixed.map fun (s,d) => (s,d.value,none)}
+  {Script.initial false ctx.banks with
+    headers := size, later := some {}, declared := ctx.winners.map Prod.fst,
+    symbols := fixed.map fun (s,d) => (s,d.value,none)}
 
 def Globals.insert (ctx : Globals) (e : Script.Env) (p : Part) (addr : Nat) : Script.Env :=
   let here := ctx.winners.filter fun x => x.2.sectionId == p.block.id

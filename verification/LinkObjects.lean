@@ -392,6 +392,8 @@ structure AssignmentOwner where
   addr : Nat
   /-- Some linkers retain the original zero-size section header. -/
   empty : Option (List Nat × Nat) := none
+  /-- LLD treats ORIGIN expressions as absolute. -/
+  region : Bool := false
   deriving DecidableEq
 
 structure Assignment where

@@ -89,18 +89,19 @@ inductive Execution (ctx : Globals) : Script.Env → List Part → List Script.C
       (selected : select ps c.body = some s) (absent : inputs s.events = [])
       (executed : empty ctx e c s.events = some f)
       (rest : Execution ctx f s.left cs gs syms) : Execution ctx e ps (c::cs) gs syms
-  | output {e ps cs gs current syms} {c : Script.Command} {s : Selection ps} {g : Group} {a : Nat}
+  | output {e ps cs gs current syms banks} {c : Script.Command} {s : Selection ps} {g : Group} {a : Nat}
       (out : c.assignment = none) (selected : select ps c.body = some s)
       (parts : inputs s.events = g.parts) (name : g.name = c.name.toList.map Char.toNat)
       (storage : c.nobits → ∀ p ∈ g.parts, p.zeroFill)
-      (addr : Script.position e c g.align = some a) (request : g.requested = some a)
+      (addr : Script.position e (attributes c g) g.align = some a) (request : g.requested = some a)
       (body : interpret ctx {e with
           dot := a, body := some c.name
           sections := (c.name,⟨a,a,0,g.align⟩)::e.sections} s.events =
         some (place a g.parts g.padding,finish a g.parts g.padding,current))
+      (used : Script.spend e (attributes c g) a (finish a g.parts g.padding) = some banks)
       (rest : let stop := finish a g.parts g.padding
               Execution ctx {e with
-                dot := stop, symbols := current
+                dot := stop, banks, symbols := current
                 sections := (c.name,⟨a,a,stop-a,g.align⟩)::e.sections} s.left cs gs syms) :
       Execution ctx e ps (c::cs) (g::gs) syms
 
@@ -148,11 +149,12 @@ theorem planned {ctx : Globals} {ps : List Part} {cmds : List Script.Command}
         obtain ⟨_,valid,ok⟩ := Script.bind_ok.mp ok
         obtain ⟨ds,moves,ok⟩ := Script.bind_ok.mp ok
         obtain ⟨_,_,ok⟩ := Script.bind_ok.mp ok
+        obtain ⟨banks,used,ok⟩ := Script.bind_ok.mp ok
         obtain ⟨rest,pass,ok⟩ := Script.bind_ok.mp ok
         cases ok
         obtain ⟨seq,fixed,steps⟩ := ih pass
         refine ⟨by simp only [List.flatMap_cons,List.map_append,seq,picked]; rfl,
-          List.forall_mem_cons.mpr ⟨rfl,fixed⟩,.output absent run picked rfl ?_ position rfl ?_ steps⟩
+          List.forall_mem_cons.mpr ⟨rfl,fixed⟩,.output absent run picked rfl ?_ position rfl ?_ used steps⟩
         · intro required q m
           rw [← (Group.attributes m).2.1]
           simpa [required,Group.zero] using Script.guard_ok storage

@@ -72,9 +72,19 @@ _start:
                 extra = ["", "*(.custom) ", "KEEP(*(.custom .more)) "][group]
                 holds = f"{extra}KEEP(*({choices[2 * i + bump]}))"
                 script = f"{i}-{group}-{bump}.ld"
-                address = f"0x{0x400000 + i * 0x10000:x}"
+                base = 0x400000 + i * 0x10000
+                banked = gc and bump
+                memory = f"""MEMORY {{
+  ROM (rx) : ORIGIN = {base:#x}, LENGTH = 12K
+  RAM (rw) : ORIGIN = {base + 0x4000:#x}, LENGTH = 16K
+}}
+""" if banked else ""
+                rom, ram = (" >ROM", " >RAM") if banked else ("", "")
+                address = "ORIGIN(ROM)" if banked else hex(base)
+                data_at = "ORIGIN(RAM)" if banked else "."
+                value = "LENGTH(RAM)" if banked else "0x1030407090"
                 (work / script).write_text(f"""/* Generated test input */
-SECTIONS {{
+{memory}SECTIONS {{
   .text {address} + {bump} * 4096 : {{
     start = .; KEEP(*(.text)) end = .;
     ASSERT(end > start, "missing text");
@@ -82,23 +92,23 @@ SECTIONS {{
     shifted = . + 6 * 8;
     stored = ABSOLUTE(.); endabs = ABSOLUTE(end);
     more = end + 11; eq = 5 > 3;
-  }}
+  }}{rom}
   outside = ADDR(.text) + 1;
   length = SIZEOF(.text);
   .rodata ALIGN(64) : {{
     {holds}
     BYTE(0xcd) SHORT(0x23ab)
     rpos = ABSOLUTE(.);
-  }}
-  .data ALIGN(. + (SIZEOF(.text) > 9 ? 7 : 2), 64) : {{
+  }}{rom}
+  .data ALIGN({data_at} + (SIZEOF(.text) > 9 ? 7 : 2), 64) : {{
     KEEP(*(.data))
     . = . + {3+i};
-    LONG(0x98abcd) QUAD(0x1030407090)
+    LONG(0x98abcd) QUAD({value})
     cross = ADDR(.text) + 8;
     crossdelta = . - start;
     again = ADDR(.data) + 1; absval = ABSOLUTE(9);
-  }}
-  .bss ALIGN(8) : {{ KEEP(*(.bss)) }}
+  }}{ram}
+  .bss ALIGN(8) : {{ KEEP(*(.bss)) }}{ram}
 }}
 """)
                 failed = (work / script).read_text().replace("end > start", "end < start")

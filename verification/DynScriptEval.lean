@@ -1,4 +1,4 @@
-import DynScriptParse
+import DynRegionMemory
 
 namespace Relr.Dynamic.Script
 open Place (bound)
@@ -71,6 +71,7 @@ structure Env where
   declared : List String := []
   later : Option Later := none
   fieldOf : Option String := none
+  banks : List Region.Memory := []
   deriving Repr
 
 /-- Data directives evaluate in absolute coordinates. Retain the
@@ -162,7 +163,7 @@ theorem addition (e : Env) (k : String) (a b : Nat) :
       if e.lld || e.body.isSome then some ⟨(a+b)%bound,.relative k⟩
       else some ⟨((a+e.vma k)%bound+b)%bound,.absolute⟩ := by
   cases e with
-  | mk l _ b _ _ _ _ _ _ _ _ _ => cases l <;> cases b <;> rfl
+  | mk l _ b _ _ _ _ _ _ _ _ _ _ => cases l <;> cases b <;> rfl
 
 theorem subtract (e : Env) (k : String) (a b : Nat) :
     binary e 1 ⟨a,.relative k⟩ ⟨b,.relative k⟩ =
@@ -175,7 +176,7 @@ theorem subtract (e : Env) (k : String) (a b : Nat) :
 theorem lld_reject (e : Env) (h : e.lld) (k j : String) (a b : Nat) :
     binary e 0 ⟨a,.relative k⟩ ⟨b,.relative j⟩ = none := by
   cases e with
-  | mk l _ _ _ _ _ _ _ _ _ _ _ => cases l <;> first | contradiction | rfl
+  | mk l _ _ _ _ _ _ _ _ _ _ _ _ => cases l <;> first | contradiction | rfl
 
 def atom (e : Env) (s : String) : Option Val := do
   if s == "." then return dotValue e e.dot

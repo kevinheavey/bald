@@ -454,6 +454,40 @@ Each output must have one storage type and permission class. Adjacent
 compatible outputs share a load. An intervening unused page starts a
 new load, so a large address gap costs no file space.
 
+A `MEMORY` block can supply the addresses instead. Region origins and
+lengths accept integer literals with optional K, M or G suffixes.
+
+```ld
+MEMORY {
+  ROM (rx) : ORIGIN = 0x410000, LENGTH = 32K
+  RAM (rw) : ORIGIN = 0x430000, LENGTH = 16K
+}
+SECTIONS {
+  .boot : { *(.text*) } >ROM
+  .payload : { *(.data*) LONG(LENGTH(RAM)) } >RAM
+  .arena (NOLOAD) : { . = ALIGN(64); . = . + 8K; } >RAM
+  limit = ORIGIN(RAM) + LENGTH(RAM);
+}
+```
+
+An explicit `>ROM` selects the named bank. Without a name the
+[first matching attribute list](../verification/DynRegionMemory.lean)
+wins, using the actual selected inputs. Each bank advances independently.
+A section with an explicit address must fit the same bounds. The packer
+requires increasing, nonoverlapping output ranges, including across
+region switches. VMA and load address coincide. This path uses the
+ordinary generated program headers.
+
+The [bank proof](../verification/LinkReferenceScriptBanks.lean)
+connects the script execution to the [translated cursor check](dyn-region.md).
+Each accepted output, including padding, and every packed input inside
+it fits a declared bank. The [memory tests](../verification/link_reference_memory.py)
+exercise explicit and implicit choices, an exact fit, one-byte
+overflows and stale region assignments. GNU ld associates a top-level
+`ORIGIN` value with the preceding output or the first output before
+any allocation. The audit also accepts the absolute association used
+by Bald's default personality. `ABSOLUTE(ORIGIN(RAM))` forces the latter.
+
 The planner consumes live contributions in selector order, including
 exact names, trailing stars, sorting, overlapping selectors and orphan
 insertion. A selector-only body with no matches emits no header.

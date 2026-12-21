@@ -107,6 +107,7 @@ theorem allocated_inputs {objs : List ByteArray} {s t : State} {cs : List Comman
       obtain ⟨_,_,h⟩ := bind_ok.mp h
       obtain ⟨_,hb,h⟩ := bind_ok.mp h
       obtain ⟨_,_,h⟩ := bind_ok.mp h
+      obtain ⟨_,_,h⟩ := bind_ok.mp h
       cases h
       simp [selectors,he,sequence,body_left hb]
 
@@ -161,9 +162,13 @@ theorem expanded (lld : Bool) (src : String) (cs : List Command) (xs : List Merg
   have wf : ∀ c ∈ cs, c.assignment = none ∨ c.body = [] := by
     unfold script at ok
     obtain ⟨_,_,ok⟩ := bind_ok.mp ok
-    split at ok
-    · exact wellformed ok
-    · contradiction
+    obtain ⟨⟨_,_⟩,_,ok⟩ := bind_ok.mp ok
+    obtain ⟨_,parsed,ok⟩ := bind_ok.mp ok
+    obtain ⟨_,_,ok⟩ := bind_ok.mp ok
+    cases ok
+    intro c hc
+    obtain ⟨d,m,rfl⟩ := List.mem_map.mp hc
+    exact wellformed parsed d m
   obtain ⟨_,p⟩ := inventory lld (cs.map (describe xs)) ((unclaimed cs xs).map orphan)
   apply List.eq_nil_iff_forall_not_mem.mpr
   intro x h
@@ -188,7 +193,7 @@ theorem covered (lld : Bool) (src : String) (cs : List Command) (xs : List Merge
 
 theorem exhausted {lld : Bool} {objs : List ByteArray} {src : String} {cs : List Command}
     {xs : List Merge.Input} {t : State} (ok : script src = some cs)
-    (run : walk objs ⟨{lld := lld},xs,[]⟩ (expand lld cs xs) = some t) :
+    (run : walk objs ⟨initial lld (configured cs),xs,[]⟩ (expand lld cs xs) = some t) :
     t.left = [] := (allocated_inputs run).trans (expanded lld src cs xs ok)
 
 def nodeId (x : Merge.Input) := Gc.node x.file x.index
@@ -219,7 +224,7 @@ def gcPlan (p : Gc.Policy) (objs : List ByteArray) (src : String) : Option State
   let cs ← script src
   let xs ← (Merge.inputs objs).toOption
   let live := collect (← graph objs p) cs xs
-  walk objs ⟨{lld := p.lld},live,[]⟩ (expand p.lld cs live)
+  walk objs ⟨initial p.lld (configured cs),live,[]⟩ (expand p.lld cs live)
 
 def gcVerify (p : Gc.Policy) (objs : List ByteArray) (src : String) (b : ByteArray) :
     Option (State × Gc.UnitFile × Shdr) := do
@@ -242,7 +247,7 @@ theorem gcVerified {p : Gc.Policy} {objs : List ByteArray} {src : String} {b : B
       let live := collect g cs xs
       (distribution (selectors (expand p.lld cs live)) live).Perm live ∧
       (∀ x, x ∈ live ↔ x ∈ xs ∧ Gc.Reach (withRoots g cs xs) (nodeId x)) ∧
-      walk objs ⟨{lld := p.lld},live,[]⟩ (expand p.lld cs live) = some s := by
+      walk objs ⟨initial p.lld (configured cs),live,[]⟩ (expand p.lld cs live) = some s := by
   unfold gcVerify at ok
   obtain ⟨_,hp,ok⟩ := bind_ok.mp ok
   obtain ⟨_,hu,ok⟩ := bind_ok.mp ok
@@ -255,7 +260,7 @@ theorem gcVerified {p : Gc.Policy} {objs : List ByteArray} {src : String} {b : B
   obtain ⟨cs,hc,hp⟩ := bind_ok.mp hp
   obtain ⟨xs,hx,hp⟩ := bind_ok.mp hp
   obtain ⟨g,hg,hp⟩ := bind_ok.mp hp
-  exact ⟨exhausted hc hp,ordered (by simp [Ordered,Place.bound]) hp,hu,ht,facts.1.1,facts.1.2,
+  exact ⟨exhausted hc hp,ordered (by simp [initial,Ordered,Place.bound]) hp,hu,ht,facts.1.1,facts.1.2,
     facts.2,cs,xs,g,hc,hx,hg,covered _ _ _ _ hc,retained g cs xs,hp⟩
 
 end Relr.Dynamic.Script

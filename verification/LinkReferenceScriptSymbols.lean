@@ -11,6 +11,7 @@ structure Declaration where
   spelling : String
   name : SymbolName
   dot : Bool
+  region : Bool
 
 /-- An assignment to the same name replaces the earlier value. -/
 def declarations (opt : LinkOptions) : ResultOf (List Declaration) := do
@@ -27,7 +28,7 @@ def declarations (opt : LinkOptions) : ResultOf (List Declaration) := do
       let dot := match t with
         | .atom "." => true
         | _ => false
-      ds := Declaration.mk s ⟨xs,h.1,h.2.1,h.2.2⟩ dot :: ds
+      ds := Declaration.mk s ⟨xs,h.1,h.2.1,h.2.2⟩ dot (ScriptWords.fromRegion t) :: ds
       seen := s :: seen
     else throw "invalid script symbol name"
   return ds
@@ -40,7 +41,7 @@ def owners (gs : List Packing.Group) (name : Option String) (v : Nat) : List Ass
     match name with
     | some n => guard (g.name == n.toList.map Char.toNat)
     | none => guard (a ≤ v && v ≤ finish a g.parts g.padding)
-    return ⟨i,g.name,a,none⟩
+    return ⟨i,g.name,a,none,false⟩
 
 /-- A body-relative value identifies its output directly. For a plain
 top-level capture of dot, prefer the output starting at that address. -/
@@ -48,14 +49,23 @@ def owner (gs : List Packing.Group) (syms : ScriptLayout.Bindings) (d : Declarat
     ResultOf (Option AssignmentOwner) := do
   if let some n := name then
     let choices := owners gs name v
-    if let [o] := choices then return some o
+    if let [o] := choices then return some {o with region := d.region}
     need choices.isEmpty "ambiguous script symbol section"
     let some (a,_) := syms.lookup (ScriptLayout.emptyName n) | throw "missing script symbol section"
     -- GNU ld omits zero-size outputs. Use the next allocated section
     -- or, at the end of the script, the final preceding one.
     let rows := gs.indexed.filterMap fun (i,g) =>
-      g.requested.map fun addr => AssignmentOwner.mk i g.name addr (some (n.toList.map Char.toNat,a))
+      g.requested.map fun addr => AssignmentOwner.mk i g.name addr (some (n.toList.map Char.toNat,a)) d.region
     return (rows.find? (·.addr ≥ a)).orElse fun _ => rows.getLast?
+  if d.region then
+    let some (site,_) := syms.lookup (ScriptWords.location d.spelling)
+      | throw "missing region assignment site"
+    let rows := gs.indexed.filterMap fun (i,g) => do
+      let a ← g.requested
+      return (finish a g.parts g.padding, AssignmentOwner.mk i g.name a none true)
+    -- Before the first output GNU uses the first allocated row.
+    let prior := (rows.filter (·.1 ≤ site)).getLast?
+    return (prior.orElse fun _ => rows.head?).map Prod.snd
   if !d.dot then return none
   let candidates := owners gs none v
   return (candidates.find? (·.addr == v)).orElse fun _ => candidates.head?

@@ -6,6 +6,7 @@ import LinkReferenceScriptFrameProofs
 import LinkReferencePadding
 import LinkReferenceCoalescing
 import LinkReferenceScriptLoads
+import LinkReferenceScriptBanks
 import LinkReferenceScriptPriority
 import LinkReferenceAArch64AddressProofs
 import LinkReferenceScriptSymbolProofs
@@ -94,6 +95,8 @@ run_cmd do
       ``ScriptData.loaded_reservation, ``Packing.ScriptLayout.reservation,
       ``ScriptSymbols.declared, ``ScriptSymbols.object_value,
       ``ScriptSymbols.resolved, ``ScriptSymbols.evaluated, ``ScriptSymbols.published, ``ScriptSymbols.relocated,
+      ``Packing.ScriptLayout.contained, ``Packing.ScriptLayout.memory_outputs,
+      ``Relr.Dynamic.Region.chosen, ``Relr.Dynamic.Script.spent,
       ``Relr.Dynamic.Script.top_assert, ``Packing.ScriptLayout.empty_body,
       ``Packing.ScriptLayout.priority_order,
       ``Packing.ScriptLayout.strict_execution, ``Packing.ScriptLayout.defined_in_order,

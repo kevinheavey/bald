@@ -123,6 +123,7 @@ candidate is free to insert unrelated section directory rows. -/
 def assignmentSection (b : ByteArray) (f : FileInfo) (a : Symbol) (d : Assignment) :
     ResultOf Unit := do
   let some owner := d.owner | return ← need (a.sect == shnAbs) "stale absolute assignment"
+  if owner.region && a.sect == shnAbs then return ()
   let some row := f.sections[a.sect]? | throw "missing script symbol section"
   let some names := f.sections[number b 62 2]? | throw "missing section names"
   need (names.kind == 3 && names.start + names.size ≤ b.size) "invalid section names"

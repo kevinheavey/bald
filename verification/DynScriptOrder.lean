@@ -34,6 +34,8 @@ structure Command where
   flags : Nat := 0
   nobits : Bool := false
   orphan : Bool := false
+  bank : Option String := none
+  banks : List Region.Memory := []
   deriving Repr
 
 def spelling (x : Merge.Input) := String.ofList (x.name.map Char.ofNat)

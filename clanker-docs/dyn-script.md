@@ -45,6 +45,11 @@ that checks the final placement against its own definitions.
   `closest` proves the LLD search attains the maximum proximity among its
   candidates. `sorted_perm` proves that sorting a selector's matches
   preserves all occurrences, including with nested sort keys.
+* [DynScriptMemory](../verification/DynScriptMemory.lean) selects
+  a declared bank, suggests an aligned start and advances its cursor.
+  `spent` gives the accepted [region operation](dyn-region.md) and
+  the bounds for the complete output. Explicit VMA placement also pays
+  for the gap from the old cursor.
 * [DynScriptClaims](../verification/DynScriptClaims.lean) proves
   `first_match` and `covered`. Every successfully parsed script, in either
   mode, selects a permutation of the input occurrences after orphan
@@ -92,10 +97,12 @@ The [replay](../verification/DynScriptReplay.lean) compares success or
 failure, numeric result and symbol owner. It then checks 48 native links
 using four input variants, three sets of selectors, two base offsets and
 both personalities. The matrix covers 240 sections and 768 assignments.
-It rejects 2,480 changes to section addresses, sizes, bytes, symbol values,
+It rejects 2,504 changes to section addresses, sizes, bytes, symbol values,
 owner indices, script text and GC mode. Sixteen links include dead sections
 and KEEP selectors under `--gc-sections`. Changing dead data preserves all
-sixteen accepted images. Another 48 native invocations check that a false
+sixteen accepted images. Eight also use MEMORY banks. Shortening a
+bank or redirecting a section to a missing one fails replay.
+Another 48 native invocations check that a false
 in-body ASSERT fails with the specified message.
 
 ## Scope
@@ -106,16 +113,19 @@ native executions. The expression round trip proves token preservation.
 It does not establish equivalence to every Rust parser decision or
 diagnostic.
 
-The composed grammar reads one SECTIONS block with assignments, explicit
+The composed grammar reads an optional MEMORY block with literal
+origins and lengths followed by one SECTIONS block. Outputs may name
+a region with `>name` or use the first matching attribute list.
+The SECTIONS block accepts assignments, explicit
 or implicit output addresses, exact and trailing-star patterns, multiple
 patterns within a selector, KEEP, top-level and in-body ASSERT with a simple quoted
 message, data commands and `(NOLOAD)` sections. NOLOAD allows NOBITS
 inputs and reserves space with the location counter. It rejects
 initialized inputs and data commands. Sort keys include SORT, SORT_BY_NAME,
 SORT_BY_ALIGNMENT, SORT_BY_INIT_PRIORITY, REVERSE and SORT_NONE. Names use letters, digits,
-dots, underscores and dollar signs. Evaluation uses the current environment in source order. The
-expression API accepts region and header values, while the standalone
-planner starts with empty regions, zero header size and equal load and
+dots, underscores and dollar signs. Evaluation uses the current
+environment in source order. `ORIGIN` and `LENGTH` query the declared
+banks. The standalone planner uses zero header size and equal load and
 virtual addresses. The planner uses [Merge.inputs](../verification/DynMergeImage.lean)
 for nonempty allocated PROGBITS and NOBITS inputs with neither SHF_MERGE
 nor SHF_EXCLUDE. It copies raw input bytes, assumes ordinary zero padding,
@@ -123,8 +133,8 @@ and limits each in-body location-counter gap to 1 MiB.
 
 Further work for the standalone interpreter includes file-qualified
 and general glob rules, PROVIDE, INCLUDE, INSERT, forward references, quoted names,
-special orphan policies, empty-section removal and integrating memory
-regions, overlays and program headers with this source interpreter.
+special orphan policies, empty-section removal, separate load regions,
+overlays and declared program headers.
 The image predicate here covers section data and script-assigned symbols.
 Relocation, relaxation, generated sections, segment permissions, file
 offset policy, and exclusion of extra ELF symbols need their own checks.

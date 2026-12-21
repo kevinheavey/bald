@@ -65,6 +65,11 @@ def empty (ctx : Globals) (e : Script.Env) (c : Script.Command) (es : List Event
   guard (ds.padding == [0])
   return {e with dot := a,sections,symbols := ds.symbols}
 
+/-- Match a MEMORY attribute against the actual first claim. An earlier
+selector may have consumed other inputs matching the same pattern. -/
+def attributes (c : Script.Command) (g : Group) : Script.Command :=
+  {c with flags := g.first.flags, nobits := g.zero}
+
 def walk (ctx : Globals) (e : Script.Env) (ps : List Part) :
     List Script.Command → Option (Plan ps)
   | [] => if h : ps = [] then some ⟨[],by rw [h]; exact .refl _,e.symbols,e.sections⟩ else none
@@ -84,14 +89,15 @@ def walk (ctx : Globals) (e : Script.Env) (ps : List Part) :
         if clean : 0 ∉ name then
           let g : Group := ⟨p,tail,compatible,some name,by simpa using clean,none,[]⟩
           guard (!c.nobits || g.zero)
-          let addr ← Script.position e c g.align
+          let addr ← Script.position e (attributes c g) g.align
           guard (e.dot ≤ addr && addr % g.align == 0 && addr < 2^47)
           let sec : Script.Section := ⟨addr,addr,0,g.align⟩
           let body := {e with dot := addr, body := some c.name, sections := (c.name,sec)::e.sections}
           let ds ← schedule ctx g.zero body addr selected.events
           let stop := finish addr g.parts ds.padding
           guard (stop < 2^47)
-          let next := {e with dot := stop, symbols := ds.symbols, sections := (c.name,{sec with size := stop-addr})::e.sections}
+          let banks ← Script.spend e (attributes c g) addr stop
+          let next := {e with dot := stop, banks, symbols := ds.symbols, sections := (c.name,{sec with size := stop-addr})::e.sections}
           let rest ← walk ctx next selected.left cs
           return ⟨{g with requested := some addr,padding := ds.padding} :: rest.groups,by
             exact (rest.perm.append_left (p::tail)).trans (by rw [← h]; exact selected.perm),rest.symbols,rest.sections⟩

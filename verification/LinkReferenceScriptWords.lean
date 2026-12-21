@@ -34,13 +34,28 @@ def storage := tag ++ "bss."
 
 def blank (i : Nat) := storage ++ toString i
 
+/-- GNU associates a top-level ORIGIN expression with the output
+at its definition site. ABSOLUTE explicitly cancels the association. -/
+def fromRegion : Script.Tree → Bool
+  | .call "ORIGIN" _ => true
+  | .call "" a => fromRegion a
+  | .infixOp "+" a b | .infixOp "-" a b => fromRegion a || fromRegion b
+  | _ => false
+
+def location (n : String) := tag ++ "at." ++ n
+
+def remember (c : Script.Command) : List Script.Command :=
+  if !c.name.isEmpty && c.name != "." && c.assignment.any fromRegion then
+    [{name := location c.name,assignment := some (.atom ".")}]
+  else []
+
 /-- A body with no real inputs can reserve storage through dot. Its
 private NOBITS input covers the interval already measured by the body.
 No such input is generated if a selector matched a real contribution. -/
 def commands (cs : List Script.Command) :=
-  cs.indexed.map fun (i,c) =>
+  cs.indexed.flatMap fun (i,c) =>
     let tail : List Script.Action := if reserve c then [.select (Script.exactName (blank i))] else []
-    {c with body := c.body.indexed.flatMap (lower i) ++ tail}
+    remember c ++ [{c with body := c.body.indexed.flatMap (lower i) ++ tail}]
 
 /-- A wildcard must not take a generated input before its directive.
 Reject collisions and missing, duplicated, or mis-sized contributions. -/
