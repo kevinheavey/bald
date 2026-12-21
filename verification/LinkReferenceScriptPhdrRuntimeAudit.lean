@@ -39,7 +39,7 @@ def audit (s : Spec) (r : Request) (b : ByteArray) (stripped : Bool) : ResultOf 
   let j := Frames.Audit.Script.measured accepted.input.reserved accepted.verified.regions
   need (j.propertyRows.isEmpty && number b 32 8 == 64 && number b 56 2 == s.decls.length)
     "unexpected runtime PHDRS count or offset"
-  let xs ← recover s j b
+  let (s,xs) ← recover s j b
   need (decide (Assigned s xs)) "invalid runtime PHDRS membership"
   need (matchesTable s xs b || matchesTable s (xs.map omitTbss) b)
     "declared runtime program header mismatch"

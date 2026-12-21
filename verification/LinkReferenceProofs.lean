@@ -23,6 +23,7 @@ import LinkReferenceScriptSymbolProofs
 import LinkReferenceScriptProvideProofs
 import LinkReferenceScriptPhdrRuntimeProofs
 import LinkReferenceScriptPhdrInputs
+import LinkReferenceScriptVacantProofs
 import LinkReferenceScriptRootProofs
 import LinkReferenceScriptDataProofs
 import LinkReferenceAArch64Conditional
@@ -146,6 +147,9 @@ run_cmd do
       ``ScriptPhdr.member_alignment, ``ScriptPhdr.allocated_congruent,
       ``ScriptPhdr.residue, ``ScriptPhdr.adjusted_congruent, ``ScriptPhdr.inventoryDeclared,
       ``ScriptPhdr.allocated_after, ``ScriptPhdr.after_headers,
+      ``ScriptPhdr.labels_at, ``ScriptPhdr.segments_count, ``ScriptPhdr.declared_count, ``ScriptPhdr.live_segment,
+      ``ScriptPhdr.header_room, ``ScriptPhdr.only_headers, ``ScriptPhdr.vacant_after,
+      ``ScriptPhdr.recovered, ``ScriptPhdr.audited, ``ScriptPhdr.vacant_readback, ``ScriptPhdr.separate_empty,
       ``ScriptPhdr.grouped, ``ScriptPhdr.output_order,
       ``ScriptPhdr.placed_exact, ``ScriptPhdr.within_output, ``ScriptPhdr.Within.houses,
       ``ScriptPhdr.input_section, ``ScriptPhdr.packed_input,

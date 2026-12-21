@@ -28,9 +28,10 @@ def names := [
   named "end" .memoryEnd, named "_end" .memoryEnd]
 
 /-- Use unrounded virtual ends, never the file cursor or the next page.
-NOBITS-only loads do not advance the initialized end. -/
+NOBITS-only loads do not advance the initialized end. A vacant LOAD
+has no resident bytes and contributes to neither memory nor text end. -/
 def value (ps : List Program) (k : Kind) : Nat :=
-  let loads := ps.filter fun p => p.segment.kind == 1
+  let loads := ps.filter fun p => p.segment.kind == 1 && p.segment.memsz != 0
   let initialized := loads.foldl (fun n p => if p.segment.filesz == 0 then n
     else max n (p.segment.vaddr+p.segment.filesz)) 0
   match k with

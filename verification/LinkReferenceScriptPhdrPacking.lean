@@ -13,8 +13,7 @@ def tags (s : Spec) (g : Group) := (s.named.lookup (name g)).getD []
 /-- Carry a tag through an orphan or an output without an explicit
 suffix. An empty tag list before the first LOAD fails membership. -/
 def inheritTags (s : Spec) (g : Group) (prev : List String) :=
-  let next := tags s g
-  if next.isEmpty then prev else next
+  carry s prev (name g)
 
 def add (g : Group) (join : Bool) : List Run → List Run
   | [] => [⟨g,[],by simp⟩]

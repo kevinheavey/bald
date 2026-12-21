@@ -454,10 +454,10 @@ does not supply these symbols.
 | Names | Value in the final load map |
 | --- | --- |
 | `__ehdr_start`, `__executable_start` | Address of the mapped ELF header |
-| `etext`, `_etext`, `__etext` | Highest end of an executable load |
+| `etext`, `_etext`, `__etext` | Highest end of a nonempty executable load |
 | `edata`, `_edata` | Highest end of a load's nonempty file-backed range |
 | `__bss_start` | Start of the first writable zero-fill tail, or the initialized end if none exists |
-| `end`, `_end` | Highest end of a load in memory |
+| `end`, `_end` | Highest end of a nonempty load in memory |
 
 Ends are exclusive. They include any padding inside a load. A trial
 link establishes the layout. The final pass publishes absolute symbols
@@ -1301,10 +1301,13 @@ the resulting remap even without a section directory.
 
 The [writer](../verification/LinkReferenceScriptPrograms.lean) uses the
 [region interpreter](dyn-region.md) to derive the table. Each declared
-load must contain live storage and have the exact permissions of all its
-members. The checker resolves inherited membership once per declaration
-and reuses it for each output. A load can carry initialized data followed
-by a zero-fill tail.
+load must have the exact permissions of all its members. The checker
+resolves inherited membership once per declaration and reuses it for
+each output. Even a description that matches no input can set the tag
+for a later section. The interpreter carries the tag through empty
+descriptions in placement order. A load can carry initialized data
+followed by a zero-fill tail.
+
 The first load may include `FILEHDR PHDRS` together. A leading
 `PT_PHDR PHDRS` requires that mapping. A trailing non-executable
 `PT_GNU_STACK` is optional. With a header mapping the first instruction
@@ -1314,6 +1317,23 @@ can follow the program table directly, subject to input alignment.
 PHDRS { code PT_LOAD FILEHDR PHDRS FLAGS(5); }
 SECTIONS { .text 0x400000 + SIZEOF_HEADERS : { *(.text) } :code }
 ```
+
+A separate read-only load can hold just the ELF header and program
+table. Its base is the last page boundary that leaves enough space
+before the first payload. The [writer](../verification/LinkReferenceScriptVacant.lean)
+places a load with neither headers nor members at a page boundary
+after the previous load, respecting the address of its first explicitly
+tagged empty output as a lower bound. It keeps the output's load address
+for `p_paddr` unless the declaration supplies an `AT` override. Both
+lengths are zero, so the load contributes nothing to `_end` or `_etext`.
+
+The [proofs](../verification/LinkReferenceScriptVacantProofs.lean)
+show that such a load covers no byte and must start beyond the last
+page of every preceding live load. The [tests](../verification/link_reference_vacant.py)
+read the ELF magic through `__ehdr_start`, exercise repair and reject
+a remap of a data page even after stripping. The audit still requires a
+row for every declaration. An image that omits an empty load or changes
+its mapping cannot satisfy that script.
 
 Without `FILEHDR`, round the header reservation up to a page.
 [after_headers](../verification/LinkReferenceScriptPhdrPacking.lean)

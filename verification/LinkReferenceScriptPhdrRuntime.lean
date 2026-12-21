@@ -50,6 +50,7 @@ def prepare (s : Spec) (x : ScriptFrames.Input) : ResultOf Image := do
   let some src := j.options.script | throw "missing PHDRS script"
   let some p := Packing.ScriptLayout.plan src j (Packing.ScriptLayout.auxiliary j.parts)
     | throw "unsupported runtime script"
+  let s := s.locate p
   let os := outputs s p.groups
   need (affordable (start s) (allocatedFor s p.groups) && decide (Views s j os))
     "invalid runtime program header assignment"

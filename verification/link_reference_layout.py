@@ -21,6 +21,7 @@ from link_reference_file_rules import check_file_rules
 from link_reference_patterns import check_patterns
 from link_reference_packed_inputs import check_packed_inputs
 from link_reference_phdr import check_phdr, many_outputs
+from link_reference_vacant import check_vacant
 from link_reference_provide import check_provide
 from link_reference_reservations import check_reservations
 from link_reference_roots import check_roots
@@ -750,8 +751,9 @@ def check(ref, bald):
     extra += check_roots(ref, linkers, gnu)
     segments, segment_mutations = check_phdr(ref, linkers, loads)
     packed, packed_mutations = check_packed_inputs(ref, linkers)
-    extra += segments + packed
-    segment_mutations += packed_mutations
+    vacant, vacant_mutations = check_vacant(ref, linkers, gnu)
+    extra += segments + packed + vacant
+    segment_mutations += packed_mutations + vacant_mutations
     extra += check_empty(ref, linkers)
     extra += check_forward(ref, linkers)
     extra += check_memory(ref, linkers, gnu, loads)

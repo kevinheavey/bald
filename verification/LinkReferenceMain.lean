@@ -288,6 +288,7 @@ private def declaredStatic (draft : ScriptPhdr.Draft) (request : Request ⊕ Arc
       return (j,p.arch.machine,p.arch.flags))
   let spec ← IO.ofExcept (ScriptPhdr.describe draft j.options)
   if let some b := target.file then return ← IO.ofExcept (ScriptPhdr.audit spec j b)
+  let spec := spec.locate (Packing.design j)
   if checking then
     unless ScriptPhdr.check spec j machine flags (← IO.FS.readBinFile name) do
       throw (IO.userError "image does not satisfy the declared layout")
