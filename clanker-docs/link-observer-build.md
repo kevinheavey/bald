@@ -264,6 +264,10 @@ each side in 26 publications and checks a duplicate-definition refusal.
 The main history still uses the per-operand and unwind checks for
 forwarding jumps and folded frames.
 
+The same command snapshots also exercise [verified fallback](link-history.md#recovering-from-an-untrusted-native-plan).
+This replay withholds fast-path outputs and supplies incorrect proposals
+to test recovery and reuse of the last successful file.
+
 ## Validated field writes
 
 The same Aeneas job translates

@@ -19,7 +19,9 @@ from link_reference_output_alignment import check_output_alignment
 from link_reference_sources import check_sources
 from link_reference_file_rules import check_file_rules
 from link_reference_patterns import check_patterns
-from link_reference_phdr import check_phdr, many_outputs
+from link_reference_packed_inputs import check_packed_inputs
+from link_reference_phdr import check_phdr, many_outputs, without_sections
+from link_reference_vacant import check_vacant
 from link_reference_provide import check_provide
 from link_reference_reservations import check_reservations
 from link_reference_roots import check_roots
@@ -573,14 +575,17 @@ def check_padding(ref):
     entry = assemble("read_gaps", """
         .global _start
         _start:
-            mov inner-1(%rip),%dil
+            mov first(%rip),%dil
+            xor $1,%dil
+            or inner-1(%rip),%dil
             or outer-1(%rip),%dil
             or zero-1(%rip),%dil
             or last-1(%rip),%dil
             mov $60,%eax
             syscall
         .data
-        .byte 1
+        .global first
+        first: .byte 1
         .section .data.x,"aw"
         .balign 64
         .global outer
@@ -600,28 +605,58 @@ def check_padding(ref):
         .global last
         last: .skip 1
     """)
-    image = Path("gaps")
-    run(ref, "-o", image, entry, extra)
+    padding_case(ref, "gaps", [entry, extra])
+    script = Path("padding.ld")
+    script.write_text("""
+        PHDRS {
+          code PT_LOAD FILEHDR PHDRS FLAGS(5);
+          data PT_LOAD FLAGS(6);
+          stack PT_GNU_STACK FLAGS(6);
+        }
+        SECTIONS {
+          .text 0x400000 + SIZEOF_HEADERS : { *(.text) } :code
+          .data 0x402000 : { *(.data) } :data
+          .more 0x402080 : { *(.data.x) }
+          .zero 0x4020c0 (NOLOAD) : { *(.bss) }
+        }
+    """)
+    padding_case(ref, "declared-gaps", ["-T", script, entry, extra])
+
+
+def padding_case(ref, name, args):
+    image = Path(name)
+    run(ref, "-o", image, *args)
     execute(image, 0)
-    data = bytearray(image.read_bytes())
+    original = image.read_bytes()
+    data = bytearray(original)
+    run(ref, "--check", image, *args)
+    run(ref, "--audit", image, *args)
+    run(ref, "--audit-stripped", without_sections(data), *args)
     table = symbols(image)
     addresses = [table[key][0] for key in ("inner", "outer", "zero", "last")]
     [(_, row, start, filesz, memsz)] = [p for p in loads(data) if p[0] == 6]
     require(addresses == [start + 64*i for i in range(1, 5)], "gap addresses")
     require((filesz, memsz) == (129, 257), "zero tail extent")
     off = struct.unpack_from("<Q", data, row+8)[0]
+    require(data[off+1:off+64] == data[off+65:off+128] == bytes(63), (name, "initialized padding"))
     # Bytes past p_filesz on the same page must be zero in memory even
     # if the physical file has nonzero data at those offsets.
     data[off+191] = data[off+255] = 0x40
     image.write_bytes(data)
-    run(ref, "--check", image, entry, extra)
+    run(ref, "--check", image, *args)
     execute(image, 0)
     # The constructor initializes file-backed padding.
     # Validation leaves such padding unconstrained.
     data[off+63], data[off+127] = 1, 2
     image.write_bytes(data)
-    run(ref, "--check", image, entry, extra)
+    run(ref, "--check", image, *args)
     execute(image, 3)
+    # A repair must restore every gap, including the intentionally
+    # corrupted padding that the field validator leaves unconstrained.
+    repaired = Path(name + "-repaired")
+    run(ref, "--repair", image, "-o", repaired, *args)
+    require(repaired.read_bytes() == original, (name, "repair retained stale padding"))
+    execute(repaired, 0)
 
 
 def check_mixed_alignment(ref):
@@ -748,7 +783,10 @@ def check(ref, bald):
     extra += check_provide(ref, linkers, gnu)
     extra += check_roots(ref, linkers, gnu)
     segments, segment_mutations = check_phdr(ref, linkers, loads)
-    extra += segments
+    packed, packed_mutations = check_packed_inputs(ref, linkers)
+    vacant, vacant_mutations = check_vacant(ref, linkers, gnu)
+    extra += segments + packed + vacant
+    segment_mutations += packed_mutations + vacant_mutations
     extra += check_empty(ref, linkers)
     extra += check_forward(ref, linkers)
     extra += check_memory(ref, linkers, gnu, loads)
@@ -815,7 +853,7 @@ def check(ref, bald):
         run(ref, "-o", "refused", *args, failure="unsupported script")
         require(not Path("refused").exists(), "refusal wrote an output")
     print(f"Packed layout: default, scripted, custom, GC and many-input links, {9*len(linkers)+extra} external links, "
-          f"{37 + cursor_mutations + segment_mutations} image mutations, padding, sparse BSS, separate cursors and script controls passed")
+          f"{39 + cursor_mutations + segment_mutations} image mutations, padding, sparse BSS, separate cursors and script controls passed")
 
 
 def main():

@@ -1,6 +1,8 @@
 import LinkComdatWriters
 import LinkSlotSingle
 import LinkKeyRows
+import LinkOccCheck
+import LinkOccStore
 import LinkScatterOffsets
 import LinkKeyAccept
 import LinkKeyGathered
@@ -15,7 +17,9 @@ import LinkBatchKindWriters
 import LinkBatchDisabled
 import LinkBatchFileIds
 import LinkBatchEncounter
-import LinkBatchSkips
+import LinkBatchGuarded
+import LinkBatchAbsolute
+import LinkBatchPacked
 import LinkStorageBlock
 import Lean
 
@@ -47,6 +51,20 @@ run_cmd do
       ``LinkReference.Scatter.tested, ``LinkReference.Scatter.noted, ``LinkReference.Scatter.masked,
       ``LinkReference.Scatter.MaskOf.skip, ``labels_from_rows, ``extras_of_bucket,
       ``make_mask, ``file_extras, ``Masked.file, ``SortedFiles.masked, ``GatheredImage.masked,
+      ``OccData.Occ.impl.original, ``OccData.Occ.impl.wrapped, ``OccData.Occ.impl.set_local, ``OccData.Occ.impl.local,
+      ``OccData.original_lengths_fit, ``LinkReference.Occurrence.checked, ``LinkReference.Occurrence.accepted,
+      ``LinkReference.Occurrence.make, ``LinkReference.Occurrence.clear, ``LinkReference.Occurrence.tagged,
+      ``LinkReference.Occurrence.original, ``LinkReference.Occurrence.reserved, ``LinkReference.Occurrence.side_table,
+      ``LinkReference.Occurrence.parts, ``LinkReference.Occurrence.number, ``LinkReference.Occurrence.Stores.unique,
+      ``LinkReference.Occurrence.store_original, ``LinkReference.Occurrence.store_side,
+      ``terminated_names, ``lengths_iff, ``header_read, ``checked_iff, ``absolute_slot,
+      ``encoded_length, ``make_row, ``unpack_row, ``stamp_row, ``record_row, ``record_rows,
+      ``recorded_bucket, ``recorded_read, ``pack_file, ``Packed.file, ``packed_files, ``PackedFiles.read,
+      ``PackedFiles.divide, ``PackedFiles.ranges, ``GatheredImage.packed, ``GatheredImage.packed_overflow,
+      ``LinkReference.Keys.shard_count, ``LinkReference.Keys.local_check,
+      ``LinkReference.Keys.prepared_counts, ``LinkReference.Keys.guard_counts,
+      ``NameData.Faithful.permutation, ``GatheredImage.shard_size, ``GatheredImage.worker_checks,
+      ``FitsShards.of_total, ``GatheredImage.local_fits, ``GatheredImage.guarded, ``GatheredImage.overflow,
       ``KeyNumbers.occurrence_key, ``LinkReference.Keys.saved_value, ``LinkReference.Keys.choice,
       ``LinkReference.Keys.retained, ``LinkReference.Keys.reprobe, ``LinkReference.Keys.same_cell,
       ``LinkReference.Keys.cell_key, ``LinkReference.Keys.chosen,

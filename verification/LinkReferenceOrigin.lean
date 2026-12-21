@@ -102,7 +102,8 @@ private theorem part_origin {idx b f md s p}
   simp only [pure,Except.pure,Except.ok.injEq,Option.some.injEq,Prod.mk.injEq] at h
   obtain ⟨rfl,rfl⟩ := h
   have ht := checked types
-  simp [show (ReadMode.reference == .runtime) = false by rfl,LinkArrays.valid,LinkArrays.isArray] at ht
+  simp [show (ReadMode.reference == .runtime) = false by rfl,
+    show (ReadMode.reference == .pic) = false by rfl,LinkArrays.valid,LinkArrays.isArray] at ht
   refine ⟨rfl,rfl,rfl,?_,⟨md,parsed,original⟩,read⟩
   simp [LinkArrays.initialized]
   omega

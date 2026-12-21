@@ -55,6 +55,7 @@ theorem source (src : Origin inputs p idx b f s)
   have file : s.kind ≠ 8 := by omega
   have ok := checked types
   simp [LinkArrays.valid,array,other,file,show (ReadMode.reference == .runtime) = false by rfl,
+    show (ReadMode.reference == .pic) = false by rfl,
     show (ReadMode.reference == .certificate) = false by rfl,Option.any_eq_true] at ok
   simp [file]
   grind

@@ -4,6 +4,12 @@ import DynScriptBankAliasProofs
 import LinkReferenceScriptDiscardProofs
 import LinkReferenceScriptOriginProofs
 import LinkReferenceScriptSource
+import LinkPicDataProofs
+import LinkPicRepair
+import LinkPicPropertyProofs
+import LinkPicOperandProofs
+import LinkPicOffsetProofs
+import LinkPicBootstrap
 import LinkReferenceEmptyProofs
 import LinkReferenceArrayImage
 import LinkReferenceOrderProofs
@@ -22,6 +28,9 @@ import LinkReferenceAArch64AddressProofs
 import LinkReferenceScriptSymbolProofs
 import LinkReferenceScriptProvideProofs
 import LinkReferenceScriptPhdrRuntimeProofs
+import LinkReferenceScriptPhdrInputs
+import LinkReferenceScriptPadding
+import LinkReferenceScriptVacantProofs
 import LinkReferenceScriptRootProofs
 import LinkReferenceScriptDataProofs
 import LinkReferenceAArch64Conditional
@@ -127,6 +136,7 @@ run_cmd do
       ``Packing.ordinary_perm, ``Packing.grouped, ``Packing.limits, ``Packing.Region.spans,
       ``Packing.Region.Separated.trans, ``Packing.Region.step,
       ``Packing.congruent, ``Packing.separate, ``Packing.Region.outputs_ordered,
+      ``member_section, ``member_parts, ``region_section,
       ``output_groups, ``slot_section, ``layout_exact, ``separated, ``slot_span, ``file_exact,
       ``ScriptData.capture, ``ScriptData.encoded, ``ScriptData.materialized, ``ScriptData.loaded_word,
       ``ScriptData.loaded_reservation, ``Packing.ScriptLayout.reservation,
@@ -144,7 +154,16 @@ run_cmd do
       ``ScriptPhdr.member_alignment, ``ScriptPhdr.allocated_congruent,
       ``ScriptPhdr.residue, ``ScriptPhdr.adjusted_congruent, ``ScriptPhdr.inventoryDeclared,
       ``ScriptPhdr.allocated_after, ``ScriptPhdr.after_headers,
+      ``ScriptPhdr.labels_at, ``ScriptPhdr.segments_count, ``ScriptPhdr.declared_count, ``ScriptPhdr.live_segment,
+      ``ScriptPhdr.header_room, ``ScriptPhdr.only_headers, ``ScriptPhdr.vacant_after,
+      ``ScriptPhdr.recovered, ``ScriptPhdr.audited, ``ScriptPhdr.vacant_readback, ``ScriptPhdr.separate_empty,
       ``ScriptPhdr.grouped, ``ScriptPhdr.output_order,
+      ``ScriptPhdr.placed_exact, ``ScriptPhdr.within_output, ``ScriptPhdr.Within.houses,
+      ``Runtime.Image.unwritten, ``ScriptPhdr.outside_fields, ``ScriptPhdr.encoded,
+      ``ScriptPhdr.padding_byte, ``ScriptPhdr.zero_load_gap, ``ScriptPhdr.allocated_before,
+      ``ScriptPhdr.payload_bounds, ``ScriptPhdr.zero_gap,
+      ``ScriptPhdr.input_section, ``ScriptPhdr.packed_input,
+      ``Houses.stored, ``input_stored, ``packed_storage,
       ``ScriptPhdr.Metadata.unbacked, ``ScriptPhdr.Metadata.prepared, ``ScriptPhdr.Metadata.readback,
       ``ScriptPhdr.Metadata.link_checked, ``ScriptPhdr.Metadata.published,
       ``ScriptPhdr.Metadata.audited, ``ScriptPhdr.covered_iff, ``ScriptPhdr.count, ``ScriptPhdr.named_load, ``ScriptPhdr.readback,
@@ -173,6 +192,7 @@ run_cmd do
       ``link_directory, ``checked_directory, ``readback, ``global_boundary, ``read_header,
       ``pool_read, ``output_symbol, ``OutputTables.read_sections,
       ``LinkObjects.Ar.index_iff, ``LinkObjects.Ar.raw_map, ``LinkObjects.Ar.providers,
+      ``Bsd.header_span, ``Bsd.raw_map, ``Bsd.directory_index, ``Bsd.chain, ``Bsd.indexed, ``Bsd.occurrence,
       ``Thin.raw_map, ``Thin.providers, ``Thin.external_file, ``Thin.occurrence,
       ``archive_slot, ``physical_member, ``LinkObjects.Ar.indexed, ``LinkObjects.Ar.Chain.member,
       ``LinkObjects.Declarations.group_rows, ``LinkObjects.Declarations.ordinary_rows,
@@ -217,6 +237,21 @@ run_cmd do
       ``LinkObjects.Sources.request, ``common_origin, ``common_selected, ``common_resolution,
       ``common_unique, ``common_wins, ``common_part, ``common_requirement, ``common_storage,
       ``Mapping.extent, ``Placement.load, ``Placement.aligned,
+      ``Pic.link_correct, ``Pic.link_fields, ``Pic.write_correct, ``Pic.check_iff, ``Pic.key_iff, ``Pic.slot_iff,
+      ``Pic.property_written, ``Pic.link_property,
+      ``Pic.Repair.pending_exact, ``Pic.Repair.equivalent, ``Pic.Repair.installed,
+      ``Pic.Repair.no_stores, ``Pic.Repair.edits,
+      ``Pic.Bootstrap.addresses, ``Pic.Bootstrap.walk_load, ``Pic.Bootstrap.window,
+      ``Pic.Bootstrap.schedule, ``Pic.Bootstrap.result, ``Pic.Bootstrap.linked,
+      ``Pic.link_data, ``Pic.Audit.pie_data, ``Pic.data_agrees, ``Pic.body_member,
+      ``Pic.agrees, ``Pic.observed_offset,
+      ``Pic.keeps_iff, ``Pic.eliminated, ``Pic.operand_offset, ``Pic.operand_agrees,
+      ``Pic.Audit.pie_loaded, ``Pic.Audit.pie_slot, ``Pic.loaded_pointer,
+      ``Pic.Audit.offset_read, ``Pic.Audit.pie_offset,
+      ``Pic.Audit.audited, ``Pic.Audit.resident_slot, ``Pic.Audit.follows,
+      ``Pic.from_base, ``Pic.slot_offset, ``Pic.manifest_slot, ``Pic.rebased, ``Pic.link_rebased,
+      ``Pic.shared_slot, ``Pic.shared_after_load,
+      ``Pic.direct, ``Pic.link_loaded, ``Pic.biased_destination, ``Pic.relative_correct,
       ``Frames.retained, ``Frames.indexed, ``Frames.relative_exact, ``Frames.lookup,
       ``Frames.Cfa.initial_program, ``Frames.Cfa.exception_program, ``Frames.Cfa.initialized,
       ``Frames.Cfa.selected, ``Frames.Cfa.return_slot,

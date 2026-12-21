@@ -31,6 +31,7 @@ theorem physical {decode} {a : Archive} {base rows i data}
     (read : members a base .reference decode = .ok rows) (slot : rows[i]? = some data) :
     a.Physical true i data := by
   cases a with
+  | bsd b => exact (Bsd.occurrence read slot).1
   | thin b fs => exact (Thin.occurrence read slot).1
   | regular b =>
     obtain ⟨names,start,ms,layout,same,dir⟩ := regular_physical read

@@ -12,6 +12,7 @@ rust-version.workspace = true
 bald-par.workspace = true
 bald-coff-types.workspace = true
 bald-coff.workspace = true
+bald-incremental-slots.workspace = true
 bald-pe-write-plan.workspace = true
 bald-pe-write-prepare.workspace = true
 rustc-hash.workspace = true

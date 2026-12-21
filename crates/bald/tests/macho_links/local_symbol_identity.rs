@@ -6,6 +6,7 @@
 use crate::dylib_link_fixture::{ARCHES, DylibLinks};
 use bald_test_support_macho::lld_pairs::Image;
 use bald_test_support_macho::macho::objdump;
+use bald_test_support_macho_decode::unwind;
 
 fn got(image: &Image) -> (u64, u64) {
     let got = image.section("__DATA_CONST", "__got").unwrap();
@@ -189,10 +190,15 @@ fn compact_unwind_lsda_defined_in_another_object_is_kept() {
         let table = t.cc(arch, ".section __TEXT,__gcc_except_tab\n.globl _table\n_table: .long 0xff, 0\n");
         let flags = ["-undefined", "dynamic_lookup"];
         for reference in [true, false] {
-            let image = t.link(arch, &[&function, &table], &flags, reference, false);
-            let unwind = objdump(&["--macho", "--unwind-info"], &image);
-            let lsda = unwind.split("LSDA descriptors:").nth(1).unwrap_or_default();
-            assert!(lsda.contains("[0]: function offset="), "{arch} reference={reference}: {unwind}");
+            let path = t.link(arch, &[&function, &table], &flags, reference, false);
+            let image = Image::read(&path);
+            let (function, table) = (image.value("_f") as u32, image.value("_table") as u32);
+            let entries = unwind::entries(&std::fs::read(&path).unwrap()).unwrap();
+            let entry = entries.iter().find(|entry| entry.function == function).unwrap();
+            assert_eq!(entry.lsda, Some(table), "{arch} reference={reference}: {entries:?}");
+            assert!(entry.personality.is_some(), "{arch} reference={reference}: {entries:?}");
+            // ld64.lld writes the descriptor but keeps the input's encoding.
+            assert!(reference || entry.has_lsda(), "{arch}: {entries:?}");
         }
     }
 }

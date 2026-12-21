@@ -64,7 +64,8 @@ pub fn reserve(
                     let header = &object.sections[section];
                     let out = placement.out.index();
                     if header.characteristics & bald_coff_types::IMAGE_SCN_CNT_UNINITIALIZED_DATA == 0 {
-                        if slotted {
+                        // A large contribution grows in place only.
+                        if slotted && u64::from(header.size_of_raw_data) < bald_incremental_slots::LARGE_PE_SLOT {
                             hot[out] += bald_pe_write_plan::incremental_slot(object, section);
                         }
                     } else {

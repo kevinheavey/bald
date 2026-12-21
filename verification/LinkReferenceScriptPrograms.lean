@@ -1,4 +1,5 @@
 import LinkReferenceScriptPhdrPacking
+import LinkReferenceScriptVacant
 import LinkReferenceRuntimeImage
 import LinkReferenceScriptLoads
 
@@ -26,7 +27,7 @@ def spans (s : Spec) (os : List Packing.OutputSection) := os.map fun x =>
 def packed (s : Spec) (j : Job) := spans s (rows s j)
 
 def headers (s : Spec) (xs : List Span) :=
-  Region.headers false [] s.decls (xs.map Span.output)
+  declaredHeaders s (xs.map Span.output)
 
 def program (h : Region.Header) : Program :=
   if h.kind == stackKind then Program.linear ⟨stackKind,0,0,0,0⟩ h.flags 8
@@ -71,11 +72,19 @@ theorem covered_iff (s : Spec) (xs : List Span) : covered s xs ↔ Named s xs :=
 instance (s : Spec) (xs : List Span) : Decidable (Named s xs) :=
   decidable_of_iff (covered s xs) (covered_iff s xs)
 
+/-- A vacant LOAD cannot carry storage, a live output or the header
+table. Require a page boundary even when both lengths are zero. -/
+def Vacant (s : Spec) (xs : List Span) (i : Nat) (d : Region.Decl) (h : Region.Header) :=
+  d.fileHdr = false ∧ d.table = false ∧ h.mem = 0 ∧ h.bytes = 0 ∧ h.f = 0 ∧ h.v % page = 0 ∧
+    Region.members false s.decls i d [] (xs.map Span.output) = []
+
+instance (s xs i d h) : Decidable (Vacant s xs i d h) := by unfold Vacant; infer_instance
+
 def Valid (s : Spec) (xs : List Span) : Prop :=
   Named s xs ∧
   ∀ slot ∈ slots s xs, let d := slot.2.1; let h := slot.2.2
     d.kind = h.kind ∧ d.flags = h.flags ∧
-    (d.kind = 1 → 0 < h.mem ∧ (∀ p ∈ d.addr, h.p = p) ∧
+    (d.kind = 1 → (0 < h.mem ∨ Vacant s xs slot.1 d h) ∧ (∀ p ∈ d.addr, h.p = p) ∧
       (d.fileHdr → h.f = 0 ∧ size s.decls ≤ h.bytes))
 
 instance (s : Spec) (xs : List Span) : Decidable (Valid s xs) := by

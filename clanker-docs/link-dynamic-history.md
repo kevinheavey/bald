@@ -127,6 +127,51 @@ export LEAN_PATH=$(mktemp -d)
     LinkDeltaDynamicProofs LinkHistoryDynamicProofs LinkHistoryTlsProofs)
 ```
 
+## Recovering a mixed project
+
+[The dynamic guard](../verification/LinkGuardDynamic.lean) answers a
+different question from the independent two-tree comparison. A single
+project may contain a mix of Bald and Lean publications. At each command
+both the proposed update and a fresh Lean link see exactly the libraries
+installed in that project. A successful fast proposal must reconstruct
+the file from its predecessor and pass the selected observation,
+including the current dependencies. Even a null hit repeats this check.
+A failed proposal triggers sparse repair from the same predecessor.
+An actual link error preserves every file.
+
+[The step theorem](../verification/LinkGuardDynamicAgreement.lean)
+requires no accepted trace or trusted route. For arbitrary starting files,
+ordinary DSO and PIE requests, TLS providers and consumers, and arbitrary
+plans it gives one of three results.
+
+* A native publication carries the binding and role evidence above, or
+  the TLS comparison for the current modules.
+* A sparse recovery supplies the exact bytes of a fresh link, a
+  successful loader audit and a proof that the recorded sparse writes
+  applied to the previous file produced those bytes.
+* A refusal has the same diagnostic as a fresh link.
+
+[At every edit](../verification/LinkGuardDynamicHistory.lean) the
+previous file for each path is its latest successful publication.
+A recovered library therefore affects all later links that use it,
+including commands separated by failed edits and writes to other paths.
+The theorem compares each edit with a fresh link on those same inputs.
+It does not claim that every alternative provider layout is equivalent
+for every future program. The chosen observation still sets the scope
+of a native success.
+
+[The recovery test](../verification/link_guard_dynamic.py) gives
+[the replay](../verification/LinkGuardDynamicReplay.lean) no saved
+provider DSOs or post-link files on fast paths. It checks 151 ordinary,
+scalar and TLS commands, then repeats 31 steps with selected writes
+suppressed. The stale edits change a caller, a transitive function,
+a high byte whose value is invisible in the exit status and a TLS
+initializer. Two subsequent real plans reference superseded files.
+All six cases must recover. A separate Lean process links again with
+the actual mixed library tree and must reproduce each recovered byte.
+Unchanged consumers then run against that tree, including the three
+binding modes and the multithreaded TLS test.
+
 ## Replay real commands
 
 [The driver](../verification/link_dynamic_project.py) builds a private
@@ -146,10 +191,12 @@ linker's file leases.
 ```sh
 cargo build --locked -p bald-elf --no-default-features
 (cd verification && python3 ../scripts/compile-lean.py --deps \
-    --exe LinkReferenceDynamicMain --exe LinkHistoryDynamicReplay --exe LinkHistoryTlsReplay)
+    --exe LinkReferenceDynamicMain --exe LinkHistoryDynamicReplay \
+    --exe LinkHistoryTlsReplay --exe LinkGuardDynamicReplay)
 python3 verification/link_dynamic_project.py "$LEAN_PATH/LinkReferenceDynamicMain" \
     --linker target/debug/bald-elf --replay "$LEAN_PATH/LinkHistoryDynamicReplay" \
-    --tls-replay "$LEAN_PATH/LinkHistoryTlsReplay"
+    --tls-replay "$LEAN_PATH/LinkHistoryTlsReplay" \
+    --guard-replay "$LEAN_PATH/LinkGuardDynamicReplay"
 ```
 
 This is also part of `scripts/check-relr-proof.sh --images` and

@@ -75,6 +75,10 @@ def replay(ref, bald, clang, rustc, libdir, runtime):
             link(ref, out, args)
             execute(out)
             inspect(ref, out, args, NAMES[::order])
+            gc = Path(str(out) + "-gc")
+            link(ref, gc, ["--gc-sections", *args])
+            execute(gc)
+            inspect(ref, gc, ["--gc-sections", *args], NAMES[::order])
             for option in ["-fuse-ld=bfd"] + (["-B./bin/"] if bald else []):
                 run("g++", option, "-pie", "-pthread", "-Wl,-rpath,"+str(libdir), "-o", "other",
                     *files, runtime, "-lgcc_s")

@@ -35,9 +35,17 @@ pub fn reorder_tags<'a>(
     let mut references = Vec::new();
     for &r in symbols {
         let symbol = &objects[r.0].symbols[r.1];
+        // A shared library's weak definition also has an import (see
+        // `weak_definitions`), placed by the definition.
+        let weak_import = || {
+            (!symbol.undefined() && symbol.weak())
+                .then(|| tags.iter().position(|(i, _)| i.module == "env" && i.name == symbol.name))
+                .flatten()
+        };
         if symbol.kind == 4
-            && let Some(index) =
-                value(r).and_then(|value| usize::try_from(value).ok()).filter(|&index| index < tags.len())
+            && let Some(index) = (value(r).and_then(|value| usize::try_from(value).ok()))
+                .filter(|&index| index < tags.len())
+                .or_else(weak_import)
         {
             names.insert((4, symbol.name), objects[r.0].symbol_rank(r.0, r.1));
             references.push((r, index));

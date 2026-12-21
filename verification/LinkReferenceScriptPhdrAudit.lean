@@ -7,11 +7,12 @@ candidate file coordinate, later checked against every member. -/
 namespace LinkReference.ScriptPhdr
 open LinkObjects LinkPlan Relr.Elf Relr.Mapping
 
-def recover (s : Spec) (j : Job) (b : ByteArray) : ResultOf (List Span) := do
+def recover (s : Spec) (j : Job) (b : ByteArray) : ResultOf (Spec × List Span) := do
   let some src := j.options.script | throw "missing PHDRS script"
   let some plan := Packing.ScriptLayout.replay src j (tableSize s.decls (some b)) | throw "invalid PHDRS replay"
+  let s := s.locate plan (hasAttributes s.decls b)
   let ps := segments b
-  plan.groups.mapM fun g => do
+  let xs ← plan.groups.mapM fun g => do
     let some a := g.requested | throw "unplaced PHDRS output"
     let file ← match ps.find? (resident a) with
       | some load => pure (translate load a)
@@ -20,6 +21,7 @@ def recover (s : Spec) (j : Job) (b : ByteArray) : ResultOf (List Span) := do
         need (g.zero && isTls g.first.flags) "unmapped PHDRS output"
         pure 0
     return span s g a file (Packing.finish a g.parts g.padding)
+  return (s,xs)
 
 def attributes (b : ByteArray) (i : Nat) :=
   let a := readProgram b i
@@ -52,8 +54,8 @@ def audit (s : Spec) (j : Job) (b : ByteArray) : ResultOf Unit := do
   let extra := hasAttributes s.decls b
   need (Stripped.bounded b && number b 32 8 == 64 && number b 56 2 == s.decls.length+extra.toNat)
     "unexpected PHDRS count or offset"
-  if extra then need (attributes b s.decls.length) "invalid RISC-V attributes segment"
-  let xs ← recover s j b
+  need (!extra || attributes b s.decls.length) "invalid RISC-V attributes segment"
+  let (s,xs) ← recover s j b
   need (decide (Valid s xs)) "invalid PHDRS membership"
   need ((table s xs).indexed.all fun (i,p) => matchesAt b extra i p) "declared program header mismatch"
 
@@ -63,7 +65,9 @@ def ordinary (draft : Option Draft) (r : Request) (view : SectionBounds.View) : 
   let v ← match draft,view with
     | some d,.ordinary => do
       let spec ← describe d r.options
-      pure (SectionBounds.View.declared fun j => table spec (packed spec j))
+      pure (SectionBounds.View.declared fun j =>
+        let s := spec.locate (Packing.design j)
+        table s (packed s j))
     | none,.ordinary => return ← Entities.resolve r
     | _,_ => pure view
   SectionBounds.run r v ((·.job) <$> Boundaries.resolveWith r v.loadMap) (fun p => pure p.job)

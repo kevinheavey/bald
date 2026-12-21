@@ -114,10 +114,19 @@ def declared(h):
     args = ["-T", script, entry]
     combined = PHDRS.replace("  cold PT_LOAD FLAGS(5);", "").replace(" :cold", "")
     wide = combined.replace("0x402000", "0x410000").replace("0x403000", "0x411000")
-    for source in (PHDRS, wide, PHDRS):
+    # Move the first instruction onto the header page, then drop a
+    # program header. The entry follows the new end of the table.
+    packed = PHDRS.replace("0x401000", "0x400000 + SIZEOF_HEADERS")
+    fewer = combined.replace("0x401000", "0x400000 + SIZEOF_HEADERS")
+    for source in (PHDRS, wide, packed, fewer, PHDRS):
         script.write_text(source)
         execute(h.edit(args), 42)
         run(h.ref, "--audit", h.prior, *args)
+        table = symbols(h.prior)
+        size = 64 + 56 * source.count(" PT_")
+        require(table["table_size"][0] == size, "stale program header count")
+        address = 0x400000 + size if source in (packed, fewer) else 0x401000
+        require(table["_start"][0] == address, "stale FILEHDR entry")
     script.write_text(PHDRS.replace("cold PT_LOAD FLAGS(5)", "cold PT_LOAD FLAGS(6)"))
     h.reject(args, "invalid PHDRS assignment")
     script.write_text(PHDRS)

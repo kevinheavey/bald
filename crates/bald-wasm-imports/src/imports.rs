@@ -718,25 +718,22 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
             dynamic_got.insert(r, index);
             got_order.push(index);
         }
+        let weak = opts.shared() && {
+            let (globals, tags) = (&mut global_imports, &mut tag_imports);
+            bald_wasm_import_names::weak_definitions(opts, objects, &symbols, type_maps, globals, tags)?
+        };
         // Undefined data entries were discovered with symbols, before the
-        // relocation walk. Place all GOT imports in first-reference order.
-        if !got_order.is_empty() {
+        // relocation walk. Place all GOT imports in first-reference order,
+        // after the others.
+        if !got_order.is_empty() || weak {
             let mut order: Vec<_> = (0..global_imports.len() as u32)
                 .filter(|&i| GotModule::of(global_imports[i as usize].module).is_none())
                 .collect();
             let mut seen = vec![false; global_imports.len()];
-            for i in &order {
-                seen[*i as usize] = true;
-            }
-            for i in got_order {
-                if !seen[i as usize] {
-                    seen[i as usize] = true;
+            order.iter().for_each(|&i| seen[i as usize] = true);
+            for i in got_order.into_iter().chain(0..global_imports.len() as u32) {
+                if !std::mem::replace(&mut seen[i as usize], true) {
                     order.push(i);
-                }
-            }
-            for (i, present) in seen.iter().enumerate() {
-                if !present {
-                    order.push(i as u32);
                 }
             }
             if !order.iter().enumerate().all(|(i, &old)| i == old as usize) {

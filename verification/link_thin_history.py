@@ -5,6 +5,7 @@ from contextlib import chdir
 from pathlib import Path
 import tempfile
 
+from link_anonymous_history import anonymous
 from link_history import FULL, NULL, PATCH, History, assemble, audit
 from link_reference_tools import require, run
 
@@ -81,6 +82,7 @@ def main():
         h = History(Path(root).resolve() / "thin", args.linker.resolve(strict=True), None)
         with chdir(h.work):
             history(h, ref)
+        anonymous(Path(root).resolve() / "anonymous", args.linker.resolve(strict=True), ref)
 
 
 if __name__ == "__main__":

@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 
 from lean_replay import lean_command
+from link_guard_history import guarded
 from link_history import Elf, History, Trace, caller, config, provider, require, section, selection
 
 
@@ -43,6 +44,7 @@ def sections(root, linker, observed, compare, folded):
     exercise(observed)
     links = observed.trace.links
     compare(links, baseline)
+    guarded(root, links)
     promoted = Path(links[3].split()[1]).read_bytes()
     frame = section(Elf(promoted), ".eh_frame")
     off = frame["offset"]

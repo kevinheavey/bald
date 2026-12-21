@@ -1,4 +1,4 @@
-import LinkReferenceDynamicExceptionObjects
+import LinkReferenceDynamicGcTables
 
 /-! A glibc process can use the ordinary multi-object linker. Add the
 entry stub before any input code, reserve its import, and give the
@@ -30,17 +30,26 @@ structure Program where
   exceptions : List Exceptions.Input
   classes : List Rtti.Node
   startup : Batch.Startup
+  table : Option Batch.Group
 
 def program (objects : List ByteArray) (rust : Option RustStd.Library) :
     Except String Program := do
   let lang := (rust.map fun lib => Exceptions.Language.rust lib.soname).getD .cxx
   let (files,exceptions,classes) ← Exceptions.collect lang objects
-  let cxx := !classes.isEmpty || exceptions.any (·.language == .cxx)
+  let cxx := !classes.isEmpty || exceptions.any (·.language == .cxx) ||
+    files.any fun f => (Batch.globals f).any fun s =>
+      s.sect == 0 && Cxx.imports.any (·.name == s.name)
   let support := if cxx then Cxx.imports else Cxx.atExit :: (if rust.isSome then [Cxx.resume] else [])
   let boot := {cStartup with
     functions := functions ++ support ++ rust.toList.flatMap RustStd.Library.exports,
     addresses := if cxx then Cxx.types else []}
-  return ⟨files,exceptions,classes,{boot with handle := true}⟩
+  return ⟨files,exceptions,classes,{boot with handle := true},none⟩
+
+def Program.assemble (p : Program) (name : Name) (version interp : Option Name)
+    (libs runtime : List ByteArray) (boot : Batch.Startup) (script : VersionScript := {})
+    (binding : LocalBinding := .ordinary) : Except String Batch.Input := do
+  let x ← Batch.assemble name version interp p.files libs runtime boot script binding
+  GcTables.install x p.table p.exceptions
 
 def Program.frames (p : Program) (layout : Job → Layout) (x : Batch.Input) (j : Job) :
     Except String Job := do
@@ -57,10 +66,10 @@ def Program.place (p : Program) (x : Batch.Input) (m : Map) :
 
 def ordinary (loader : Name) (objects libs runtime : List ByteArray)
     (now : Bool) (runpath : Option Name) (output : OutputOptions := {})
-    (rust : Option RustStd.Library := none) : Except String Image := do
+    (rust : Option RustStd.Library := none) (live : Option Program := none) : Except String Image := do
   checkPath runpath
-  let p ← program objects rust
-  let x ← Batch.assemble (ascii "<main>") none (some loader) p.files libs runtime p.startup
+  let p ← match live with | some p => pure p | none => program objects rust
+  let x ← p.assemble (ascii "<main>") none (some loader) libs runtime p.startup
   let (base,offset) ← withStub loader x now runpath output
   let external := (x.job.imports.map Import.provider).filter (system rust)
   let j := {base with needed := external.eraseDups ++ x.job.needed}

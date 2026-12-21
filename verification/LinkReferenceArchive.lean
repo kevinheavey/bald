@@ -1,4 +1,5 @@
 import LinkReferenceThinProofs
+import LinkReferenceBsdProofs
 import LinkReferenceInput
 import LinkReferenceWinners
 
@@ -115,12 +116,14 @@ def Archive.Physical (a : Archive) (whole : Bool) (i : Nat) (data : ByteArray) :
       ((∃ index, Ar.directory b = Except.ok (index,names,start)) ∨
         (whole ∧ isArchive b ∧ memberStart b 8 = Except.ok (names,start))) ∧
       start ≤ pos ∧ Span b pos (.member names) data next label
+  | .bsd b => Bsd.Physical b whole i data
   | .thin b fs => Thin.Physical b fs whole i data
 
 theorem Archive.occurrence {decode} {a : Archive} {base rows i data}
     (read : a.lazyMembers base .reference decode = .ok rows) (slot : rows[i]? = some data) :
     a.Physical false i data ∧ ∃ u, decode (base+i) data .reference = .ok u := by
   cases a with
+  | bsd b => exact Bsd.occurrence read slot
   | thin b fs => exact Thin.occurrence read slot
   | regular b =>
     obtain ⟨index,names,start,ms,head,layout,same,_⟩ := Ar.indexed read

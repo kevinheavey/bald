@@ -121,7 +121,7 @@ fn check(lld: bool, prefix: &str, kind: u32, gap: u64, tail_gap: u64, text_align
 }
 
 #[test]
-fn removed_empty_loads_do_not_align_file_placement() {
+fn empty_loads_align_file_placement_and_loose_empty_sections_do_not() {
     for tag in ["a", "NONE", "b"] {
         let script = bald_script_parse::parse_linking_for(
             &format!(
@@ -170,7 +170,7 @@ fn removed_empty_loads_do_not_align_file_placement() {
             },
         )
         .unwrap();
-        let expected = if tag == "b" { [0x200, 0x1100] } else { [176, 0x100] };
+        let expected = if tag == "NONE" { [176, 0x100] } else { [0x200, 0x1100] };
         assert_eq!([outputs[0].offset.get(), outputs[1].offset.get()], expected, "{tag}");
     }
 }

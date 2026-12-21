@@ -61,24 +61,35 @@ impl ExportThunks {
         Self(export::thunks(objects, prepared, entry))
     }
 
-    /// How many thunks `/guard:cf` lists, as lld-link does: the entry
-    /// point's and the exports'.
+    /// The most `/guard:cf` entries the thunks add: each thunk the link
+    /// makes, and the function it enters, and each of an object's own the
+    /// entry point or an export lists.
     pub fn guarded(&self) -> usize {
-        self.0.iter().filter(|thunk| guarded(thunk)).count()
+        self.0.iter().map(|thunk| if thunk.custom.is_none() { 2 } else { usize::from(listed(thunk)) }).sum()
     }
 }
 
-/// An export thunk `/guard:cf` lists: the entry point's or an export's.
-fn guarded(thunk: &export::Thunk) -> bool {
+/// An export thunk `/guard:cf` lists whatever else takes its address: the
+/// entry point's or an export's.
+fn listed(thunk: &export::Thunk) -> bool {
     thunk.entry || !thunk.exports.is_empty()
 }
 
 impl Image {
-    /// The RVAs of the thunks `ExportThunks::guarded` counts.
-    pub fn guard_rvas(&self, prepared: &Prepared<'_>) -> Vec<u64> {
+    /// The thunks `/guard:cf` may list (`ExportThunks::guarded`). An
+    /// object's own lists only itself, a function of its own, as lld-link's.
+    pub fn guard_thunks(&self, prepared: &Prepared<'_>) -> Vec<bald_pe_security::GuardThunk> {
         (self.export_thunks.iter().enumerate())
-            .filter(|(_, thunk)| guarded(thunk))
-            .map(|(at, _)| self.thunk_rva(prepared, at))
+            .filter(|(_, thunk)| thunk.custom.is_none() || listed(thunk))
+            .map(|(at, thunk)| bald_pe_security::GuardThunk {
+                rva: self.thunk_rva(prepared, at),
+                target: thunk.custom.is_none().then(|| {
+                    let (section, value) = thunk.target;
+                    let (out, offset) = position(prepared, section);
+                    prepared.outsecs[out.index()].rva + offset + u64::from(value)
+                }),
+                listed: listed(thunk),
+            })
             .collect()
     }
 
@@ -144,7 +155,10 @@ impl Image {
             prepared.reserves.push((0, 0));
         }
         // Counted with the redirection section, a data section, in the order, as the writer counts.
-        let entries = runs(&items(objects, prepared, hexpthk, imports.as_ref())).count();
+        // As the writer will count them, after the deferred merges (a
+        // `/MERGE:.rdata=.text` brings data into the code it splits).
+        let merges = Merges::pending(prepared);
+        let entries = runs(&items(objects, prepared, &merges, hexpthk, imports.as_ref())).count();
         let size = u64::try_from(entries).context("ARM64EC code map size overflows")? * CODE_MAP_ENTRY
             + thunk_count * CODE_RANGE_ENTRY;
         // Unaligned, as lld-link's code map chunks are.
@@ -269,7 +283,7 @@ impl Image {
     /// Write the code map and the redirection terminator, sort each half of
     /// `.pdata`, and return the exception directory: the x64 records.
     pub fn write(&self, file: &mut [u8], objects: &[CoffObject<'_>], prepared: &Prepared<'_>) -> Result<[u64; 2]> {
-        let items = items(objects, prepared, self.hexpthk, self.imports.as_ref());
+        let items = items(objects, prepared, &Merges::applied(prepared), self.hexpthk, self.imports.as_ref());
         let rva = |&(position, offset, ..): &Item| prepared.outsecs[prepared.order[position].index()].rva + offset;
         let mut table = Vec::with_capacity(self.entries * 8);
         for (first, last) in runs(&items) {
@@ -352,24 +366,86 @@ fn sort_records<const N: usize>(
     Ok(())
 }
 
+/// Where each output section lands for the code map: its position in the
+/// image order, or the section a merge moves it into, at an offset; and
+/// whether it starts with a data marker (a data section with contents).
+struct Merges {
+    position: Vec<Option<usize>>,
+    into: Vec<Option<(OutputSectionId, u64)>>,
+    marked: Vec<bool>,
+}
+
+impl Merges {
+    /// The layout once the deferred merges have moved their sections.
+    fn applied(prepared: &Prepared<'_>) -> Self {
+        let into = (0..prepared.outsecs.len())
+            .map(|out| prepared.merged.get(out).copied().flatten().map(|merged| (merged.target, merged.offset)))
+            .collect();
+        let marked = prepared.outsecs.iter().map(|out| out.size != 0 && !is_code_section(out.chars)).collect();
+        Self { position: positions(prepared, &prepared.order), into, marked }
+    }
+
+    /// The layout the deferred merges will make: each source after all its
+    /// destination holds, in rule order, and gone from the order. A
+    /// destination taking code becomes code.
+    fn pending(prepared: &Prepared<'_>) -> Self {
+        let outsecs = &prepared.outsecs;
+        let mut into = vec![None; outsecs.len()];
+        let mut code: Vec<bool> = outsecs.iter().map(|out| is_code_section(out.chars)).collect();
+        let mut filled: Vec<bool> = outsecs.iter().map(|out| out.size != 0).collect();
+        for (rule, &(from, to)) in prepared.deferred_merges.iter().enumerate() {
+            let named = |name: &[u8]| {
+                prepared.out_index.get(name).copied().or_else(|| {
+                    outsecs.iter().position(|out| out.name == name).map(OutputSectionId::from_usize_unchecked)
+                })
+            };
+            let (Some(source), Some(target)) = (named(from), named(to)) else { continue };
+            if source == target || into[source.index()].is_some() {
+                continue;
+            }
+            into[source.index()] = Some((target, (rule as u64 + 1) << 40));
+            code[target.index()] |= code[source.index()];
+            filled[target.index()] |= filled[source.index()];
+        }
+        let order: Vec<OutputSectionId> =
+            prepared.order.iter().copied().filter(|out| into[out.index()].is_none()).collect();
+        let marked = code.iter().zip(&filled).map(|(&code, &filled)| filled && !code).collect();
+        Self { position: positions(prepared, &order), into, marked }
+    }
+
+    /// Output `out`'s position in the order, and where in that section it lies.
+    fn locate(&self, mut out: OutputSectionId) -> Option<(usize, u64)> {
+        let mut base = 0;
+        for _ in 0..=self.into.len() {
+            match self.into[out.index()] {
+                Some((target, offset)) => (out, base) = (target, base + offset),
+                None => return Some((self.position[out.index()]?, base)),
+            }
+        }
+        None
+    }
+}
+
+fn positions(prepared: &Prepared<'_>, order: &[OutputSectionId]) -> Vec<Option<usize>> {
+    let mut position = vec![None; prepared.outsecs.len()];
+    for (at, out) in order.iter().enumerate() {
+        position[out.index()] = Some(at);
+    }
+    position
+}
+
 /// The image's non-empty contributions, and a data marker at the start of
 /// each data section, in image order.
 fn items(
     objects: &[CoffObject<'_>],
     prepared: &Prepared<'_>,
+    merges: &Merges,
     hexpthk: Option<OutputSectionId>,
     imports: Option<&bald_pe_arm64ec_import_layout::Imports>,
 ) -> Vec<Item> {
-    let mut position = vec![None; prepared.outsecs.len()];
-    for (at, out) in prepared.order.iter().enumerate() {
-        position[out.index()] = Some(at);
-    }
-    let mut items: Vec<Item> = (prepared.order.iter().enumerate())
-        .filter(|(_, out)| {
-            let out = &prepared.outsecs[out.index()];
-            out.size != 0 && !is_code_section(out.chars)
-        })
-        .map(|(at, _)| (at, 0, 0, Range::Data))
+    let mut items: Vec<Item> = (merges.position.iter().zip(&merges.marked))
+        .filter_map(|(&at, &marked)| at.filter(|_| marked))
+        .map(|at| (at, 0, 0, Range::Data))
         .collect();
     for (object, placements) in objects.iter().zip(&prepared.placements) {
         for (section, placement) in placements.iter().enumerate() {
@@ -378,27 +454,25 @@ fn items(
             }
             let header = &object.sections[section];
             let size = u64::from(header.contribution_size());
-            let merged = prepared.merged.get(placement.out.index()).copied().flatten();
-            let (out, base) = merged.map_or((placement.out, 0), |merged| (merged.target, merged.offset));
-            if let Some(at) = position[out.index()].filter(|_| size != 0) {
+            if let Some((at, base)) = merges.locate(placement.out).filter(|_| size != 0) {
                 items.push((at, base + placement.off, size, Range::of_section(object, section)));
             }
         }
     }
     if let Some(out) = hexpthk
-        && let Some(at) = position[out.index()]
+        && let Some((at, base)) = merges.locate(out)
     {
-        items.push((at, 0, prepared.outsecs[out.index()].size, Range::Amd64));
+        items.push((at, base, prepared.outsecs[out.index()].size, Range::Amd64));
     }
     for (out, offset, size, range) in imports.into_iter().flat_map(bald_pe_arm64ec_import_layout::Imports::items) {
-        if let Some(at) = position[out.index()] {
-            items.push((at, offset, size, range));
+        if let Some((at, base)) = merges.locate(out) {
+            items.push((at, base + offset, size, range));
         }
     }
     items.sort_unstable_by_key(|&(at, offset, size, range)| (at, offset, size != 0, range));
     // A range-extension thunk island is code of the range it follows.
     let mut islands: Vec<(usize, u64)> = (prepared.arm64_range_thunks.values())
-        .filter_map(|thunk| Some((position[thunk.out.index()]?, thunk.off)))
+        .filter_map(|thunk| merges.locate(thunk.out).map(|(at, base)| (at, base + thunk.off)))
         .collect();
     if islands.is_empty() {
         return items;

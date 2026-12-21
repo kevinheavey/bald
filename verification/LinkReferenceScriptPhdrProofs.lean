@@ -9,7 +9,22 @@ set_option maxRecDepth 4096
 variable {s : Spec} {xs : List Span} {j : Job} {machine flags : Nat} {b : ByteArray}
 
 theorem count (s : Spec) (xs : List Span) : (table s xs).length = s.decls.length := by
-  simp [table,headers,Region.count_headers]
+  simp [table,headers,declared_count]
+
+/-- Recovering coordinates can only attach the anchor addresses and
+inherited tags of this very script. It preserves every declaration. -/
+theorem recovered {u : Spec} (ok : recover s j b = .ok (u,xs)) :
+    u.decls = s.decls ∧ ∃ src p, j.options.script = some src ∧
+      Packing.ScriptLayout.replay src j (tableSize s.decls (some b)) = some p ∧
+      u = s.locate p (hasAttributes s.decls b) := by
+  unfold recover at ok
+  split at ok <;> try contradiction
+  rename_i src source
+  split at ok <;> try contradiction
+  rename_i p plan
+  obtain ⟨_,_,done⟩ := bind_read ok
+  cases done
+  exact ⟨rfl,src,p,source,plan,rfl⟩
 
 theorem named_load (ok : Valid s xs) {x : Span} (mem : x ∈ xs) :
     ∃ (i : Nat) (d : Region.Decl) (h : Region.Header) (tags : List String), s.decls[i]? = some d ∧ (table s xs)[i]? = some (program h) ∧

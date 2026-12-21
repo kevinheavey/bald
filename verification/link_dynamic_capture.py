@@ -103,6 +103,7 @@ class Project:
         self.records = []
         self.routes = Counter()
         self.actions = {}
+        self.commands = {}
         self.destinations = {}
 
     def directory(self, key, tree):
@@ -142,6 +143,7 @@ class Project:
         command = [self.ref, "--flavor", "ld.lld", "-o", "new", *flags, *args]
         if runtime:
             command.extend(["--runtime", *map(soname, runtime)])
+        self.commands[snap] = command
         with chdir(self.reference):
             if reject:
                 run(*command, failure="uncaught exception")

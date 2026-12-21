@@ -25,11 +25,11 @@ theorem entry (cert : Executable j b machine flags) : number b 24 8 = target (la
 
 /-- Read the program table independently of the symbol and section
 directory. A shared constant can change those rows and the file size. -/
-theorem read_programs {ps : List Program} {osabi entryPoint off count : Nat}
-    (cert : ∀ c ∈ elfHeader osabi entryPoint ps.length off count 2 machine flags ++
+theorem read_programs_as {kind : Nat} {ps : List Program} {osabi entryPoint off count : Nat}
+    (cert : ∀ c ∈ elfHeader osabi entryPoint ps.length off count kind machine flags ++
       ps.indexed.flatMap (fun (i,d) => programCells (64+i*56) d),
       number b c.pos c.width = c.val) : loads b = ps := by
-  have read {c : Cell} (mem : c ∈ elfHeader osabi entryPoint ps.length off count 2 machine flags) :=
+  have read {c : Cell} (mem : c ∈ elfHeader osabi entryPoint ps.length off count kind machine flags) :=
     cert c (List.mem_append_left _ mem)
   have size : number b 56 2 = ps.length :=
     read (c := ⟨56,2,ps.length⟩) (by simp [elfHeader])
@@ -54,6 +54,12 @@ theorem read_programs {ps : List Program} {osabi entryPoint off count : Nat}
   simp only [List.getElem_map,List.getElem_range,readProgram,start,stride,header,
     show 3*8 = 24 from rfl,kind,flags,off,va,pa,fs,ms,al]
   rfl
+
+theorem read_programs {ps : List Program} {osabi entryPoint off count : Nat}
+    (cert : ∀ c ∈ elfHeader osabi entryPoint ps.length off count 2 machine flags ++
+      ps.indexed.flatMap (fun (i,d) => programCells (64+i*56) d),
+      number b c.pos c.width = c.val) : loads b = ps :=
+  read_programs_as (kind := 2) cert
 
 theorem programTable (cert : Executable j b machine flags) : loads b = programs j :=
   read_programs (osabi := (outputTables j).osabi) (machine := machine) (flags := flags) (entryPoint := target (layout j) j.start) (off := (directory j).shoff)

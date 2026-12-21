@@ -224,6 +224,36 @@ personality routines or language-specific exception tables. The glibc
 replay separately omits frame pointers and uses backtrace to recover
 the exact return addresses of two nested calls in a PIE.
 
+### Collecting a glibc PIE or runtime library
+
+Use `--gc-sections` with `--glibc` or an unversioned, self-contained
+code or TLS library. `LinkReferenceDynamicGcRuntime` resolves COMDAT
+and regular definitions before marking sections. Process entry, shared
+exports, requested executable exports, retained sections, callback
+arrays and definitions used by reachable DSOs are roots. Section
+references and link-order dependencies extend the graph. As-needed
+selection precedes collection for GNU order. LLD order uses live
+requests when retaining libraries.
+
+Each FDE follows its code section. A live exception record reaches its
+own personality and catch types. When several records share a section,
+`LinkReferenceDynamicGcTables` packs just the live LSDAs and places
+their PC-relative type fields again. An LLVM array of private RTTI
+pointers may drop individual relocations when every cell belongs to
+a verified handler and ordinary code and data cannot reference the array.
+Other data is collected at section granularity. The reader validates
+all input records before collection.
+
+`LinkReferenceDynamicGcRuntimeProofs` relates ordinary FDEs, exceptional
+FDEs and retained sections to graph reachability. It proves that the
+rebuilt records preserve payloads and order, fit the table, and have
+disjoint ranges and aligned typed fields. The usual frame audit checks
+the final search table and exception edges. `link_libc_gc.py` exercises
+live and dead catches in both orders within one section, TLS templates,
+callbacks through direct and indirect dependencies, exports, and
+corrupted outputs. `link_libc_interop.py` also runs both personalities
+through collection in both object orders.
+
 ### Comparing dynamic unwind tables
 
 Use `--compare-unwind FILE` with the inputs for an ordinary PIE or DSO.
@@ -512,6 +542,40 @@ The same cases run with packed relative relocations.
 python3 verification/link_libc_vmi.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf --clang clang
 ```
 
+## Exceptions in shared libraries
+
+The [shared linker](../verification/LinkReferenceDynamicSharedLanguage.lean)
+accepts PIC objects with C++ exception groups. It derives the needed
+libstdc++ and libgcc_s versions from the imports. For Rust code built
+with `-Cprefer-dynamic`, put `--rust-std PATH` after the SONAME. Both
+languages can unwind through the same shared object.
+
+```sh
+echo 'extern "C" int answer() { try { throw 42; } catch (int n) { return n; } }' |
+    g++ -O2 -fPIC -c -x c++ - -o answer.o
+"$ref" -o answer.so -shared -soname answer.so answer.o
+echo 'extern int answer(void); int main(void) {return answer();}' |
+    gcc -O2 -fPIE -c -x c - -o main.o
+"$ref" -o client -rpath '$ORIGIN' -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 --glibc main.o answer.so
+./client || test "$?" = 42
+```
+
+The binary has no interpreter or entry stub. Its `DW.ref` objects stay
+private. Default-visible weak class descriptors use symbolic references
+so that a definition in the caller can win. With `-Bsymbolic`, local
+references use relative relocations. The [proofs](../verification/LinkReferenceDynamicSharedLanguageProofs.lean)
+recover the selected pointer after loader writes and PLT calls. The
+descriptor graph proof assumes local winners. The [mixed loader](../verification/LinkReferenceDynamicTlsScope.lean)
+checks a dependency's system ABI imports against their names, types,
+versions and providers before delegating them to the interpreter.
+
+[The replay](../verification/link_dynamic_exceptions.py) propagates C++
+exceptions in both directions across the library boundary, checks
+destructor counts and catches a second base subobject. It also runs Rust
+and C++ personalities in a PIC library on two threads. GNU ld and Bald
+supply independent clients and control libraries. Input changes exercise
+the reopened dependency, version, CIE, LSDA, personality and RTTI checks.
+
 ## Rust panics in a PIE
 
 On x86-64 Linux with glibc 2.34 or later, the
@@ -594,6 +658,34 @@ python3 verification/link_libc_rust_objects.py "$LEAN_PATH/LinkReferenceDynamicM
 
 The executable uses a shared libstd. Static rlib selection, Rust
 language semantics and the panic implementation are outside the proof.
+
+### Indexed Rust libraries
+
+A glibc PIE can take indexed GNU archives, including rustc `.rlib`
+and `--crate-type=staticlib` output, in the regular input list.
+The [archive reader](../verification/LinkReferenceDynamicArchives.lean)
+checks the index against physical members, including the symbol tables
+in rustc's metadata objects. Only extracted ELF members contribute
+sections and frames. GNU mode searches at each archive position and
+rescans until demands close. LLD mode makes earlier members available
+to later requests. A weak undefined name alone cannot extract a member.
+The startup stub provides the initial demand for `main`.
+Extraction precedes COMDAT selection and section collection.
+
+A static library with an independent TLS accessor can link with just
+`--glibc`. To use shared Rust allocation and panic support, put
+`--rust-std LIBSTD` before the inputs. Its checked exports participate
+in selection, so matching runtime members bundled in a staticlib stay
+unselected. Use the same rustc for the archive, caller and standard
+library. This route still requires that shared library at run time.
+
+[The proofs](../verification/LinkReferenceDynamicArchivesProofs.lean)
+connect archive positions to ELF declarations and the exact extraction
+order. A set of satisfied definitions speeds up large staticlib searches.
+The indexed search agrees with the ordinary resolver on every step.
+`link_libc_rust_archives.py` exercises the bundled and shared cases,
+pthread isolation, C-unwind cleanup, lazy extraction, malformed indices
+and truncated members against GNU ld and Bald.
 
 ### Unwinding between Rust and C++
 
