@@ -160,15 +160,24 @@ theorem verifyAt_iff (j : Job) (l : Layout) (b : ByteArray) :
 private theorem after_header (j : Job) : headerBase j + beginAt j ≤ endAt j := (Packing.monotone ..).1
 
 private theorem fits (j : Job) : fileEnd j ≤ (directory j).size := by
-  simp only [Directory.size,directory,OutputTables.shoff,OutputTables.shstr,OutputTables.str,outputTables]
+  have room : fileEnd j ≤ (outputTables j).symoff := Nat.le_trans (Nat.le_add_right ..) (outputTables j).space
+  simp only [Directory.size,directory,OutputTables.shoff,OutputTables.shstr,OutputTables.str]
   omega
 
 private theorem note_programs (j : Job) (size : Nat) :
-    let aux := propertyPrograms j.propertyBytes (noteStart j) ++ sectionNotes j
+    let aux := propertyPrograms j.propertyBytes (noteStart j) ++ sectionNotes j ++
+      attributePrograms j.options.riscvAttributes (fileEnd j)
     aux.Pairwise NextLoad ∧ ∀ h ∈ aux, h.segment.kind ≠ 1 ∧ Static size h := by
   intro aux
   have valid : ∀ h ∈ aux, h.segment.kind ≠ 1 ∧ Static size h := by
     intro h mem
+    rcases List.mem_append.mp mem with mem | attr
+    case inr =>
+      unfold attributePrograms at attr
+      split at attr
+      · contradiction
+      obtain rfl := List.mem_singleton.mp attr
+      simp [Static]
     rcases List.mem_append.mp mem with prop | ordinary
     · unfold propertyPrograms at prop
       split at prop

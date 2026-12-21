@@ -45,7 +45,7 @@ import LinkReferenceArchFrameProofs
 import LinkReferenceArchGotProofs
 import LinkReferenceArchOffsetProofs
 import LinkReferenceArchScriptProofs
-import LinkReferenceRiscVAttributeProofs
+import LinkReferenceRiscVMetadataProofs
 import LinkReferenceRiscVControlProofs
 import LinkReferenceIntervals
 import LinkReferenceSequenceProofs
@@ -95,6 +95,9 @@ run_cmd do
       ``Arch.Script.linked, ``Arch.Script.audited,
       ``Arch.Got.keys, ``Arch.Got.location, ``Arch.Got.read,
       ``Arch.byte_read, ``Arch.half_read, ``Arch.installed, ``Arch.materialized, ``Arch.literal64_read,
+      ``RiscV.Extensions.version_order, ``RiscV.Extensions.origin, ``RiscV.Extensions.includes,
+      ``RiscV.Attributes.roundTrip, ``RiscV.Attributes.selected, ``RiscV.Attributes.retained,
+      ``RiscV.Attributes.written, ``RiscV.Attributes.linked,
       ``RiscV.Attributes.agreement, ``RiscV.Attributes.permitted,
       ``RiscV.anchor_exact, ``RiscV.address_read, ``RiscV.address_image,
       ``RiscV.jal_read, ``RiscV.pair_read, ``RiscV.return_pc,

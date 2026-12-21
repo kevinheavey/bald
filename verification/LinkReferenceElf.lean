@@ -50,14 +50,24 @@ theorem section_note_count (j : Job) : (sectionNotes j).length = noteCount j := 
   rw [← output_groups j,List.filter_map]
   simp [notePrograms,Function.comp_def]
 
+/-- The attributes describe the required ISA. They do not contribute
+bytes to the memory image. -/
+def attributePrograms (data : List Nat) (off : Nat) : List Program :=
+  if data.isEmpty then [] else
+    [Program.linear ⟨0x70000003,off,0,data.length,data.length⟩ 4 1]
+
 @[inline] def programs (j : Job) (noteOff : Nat := noteStart j) : List Program :=
   [Program.linear ⟨1,0,headerBase j,beginAt j,beginAt j⟩ 4 page] ++
   (regions j).map (fun r => r.program) ++
-  [Program.linear ⟨0x6474e551,0,0,0,0⟩ 6 16] ++ (propertyPrograms j.propertyBytes noteOff ++ sectionNotes j)
+  [Program.linear ⟨0x6474e551,0,0,0,0⟩ 6 16] ++
+  (propertyPrograms j.propertyBytes noteOff ++ sectionNotes j ++
+   attributePrograms j.options.riscvAttributes (fileEnd j))
 
 theorem program_count (j : Job) : (programs j).length = phCount j := by
   cases h : j.propertyBytes.isEmpty <;>
-    simp [programs,propertyPrograms,section_note_count,region_count,phCount,Job.propertyCount,h] <;> omega
+    cases a : j.options.riscvAttributes.isEmpty <;>
+    simp [programs,propertyPrograms,attributePrograms,section_note_count,region_count,phCount,Job.extraHeaders,
+      Job.propertyCount,h,a] <;> omega
 
 def programCells (p : Nat) (d : Program) : List Cell :=
   let s := d.segment
@@ -136,8 +146,12 @@ structure Directory where
 def Directory.cells (d : Directory) := d.head ++ d.tail
 def Directory.size (d : Directory) := d.shoff + d.shnum*64
 
-/-- The common directory representation for ordinary sections and
-separately placed TLS template sections. -/
+inductive SectionContent where
+  | input (note : Bool)
+  | attributes
+
+/-- The common directory representation for input sections, TLS
+templates and file metadata. The symbol table has a separate row. -/
 structure AllocSection where
   name : Name
   zeroFill : Bool
@@ -147,12 +161,12 @@ structure AllocSection where
   size : Nat
   alignment : Nat
   array : Option LinkArrays.Family
-  note : Bool
+  content : SectionContent
   link : Nat
 
 def Packing.OutputSection.row (s : Packing.OutputSection) : AllocSection :=
   let g := s.placed.group
-  ⟨g.name,g.zero,g.first.flags &&& outputMask,s.placed.addr,s.file,s.placed.stop-s.placed.addr,g.align,LinkArrays.family g.first.name,g.first.note,0⟩
+  ⟨g.name,g.zero,g.first.flags &&& outputMask,s.placed.addr,s.file,s.placed.stop-s.placed.addr,g.align,LinkArrays.family g.first.name,.input g.first.note,0⟩
 
 /-- sh_link is a one-based output index. A runtime image can have
 TLS rows before the ordinary sections. When several records share an
@@ -170,11 +184,18 @@ def Packing.linkedRow (os : List Packing.OutputSection) (skip : Nat) (s : Packin
 
 def propertySections (data : List Nat) (off : Nat) : List AllocSection :=
   if data.isEmpty then [] else
-    [⟨LinkProperty.name,false,2,origin + off,off,data.length,8,none,true,0⟩]
+    [⟨LinkProperty.name,false,2,origin + off,off,data.length,8,none,.input true,0⟩]
+
+def attributeSection (data : List Nat) (off : Nat) : AllocSection :=
+  ⟨LinkReserved.ascii ".riscv.attributes",false,0,0,off,data.length,1,none,.attributes,0⟩
+
+def attributeSections (data : List Nat) (off : Nat) : List AllocSection :=
+  if data.isEmpty then [] else [attributeSection data off]
 
 /-- Keep section indices of payload symbols stable. -/
 @[inline] def allocatedRows (j : Job) (noteOff : Nat := noteStart j) :=
-  (outputs j).map (Packing.linkedRow (outputs j) 0) ++ propertySections j.propertyBytes noteOff
+  (outputs j).map (Packing.linkedRow (outputs j) 0) ++
+  (propertySections j.propertyBytes noteOff ++ attributeSections j.options.riscvAttributes (fileEnd j))
 
 /-- Shape of the non-loaded ELF directory. Index zero in each
 directory is a reserved null row. -/
@@ -182,7 +203,18 @@ structure OutputTables where
   allocated : List AllocSection
   symbols : List Symbol
   firstGlobal : Nat
-  symoff : Nat
+  start : Nat
+  attributes : List Nat
+
+def OutputTables.symoff (t : OutputTables) : Nat :=
+  if t.attributes.isEmpty then t.start else (t.start+t.attributes.length+7)/8*8
+
+theorem OutputTables.space (t : OutputTables) : t.start + t.attributes.length ≤ t.symoff := by
+  unfold symoff
+  split
+  · rename_i e
+    simp [List.isEmpty_iff.mp e]
+  omega
 
 @[inline] def localRows (j : Job) := (labels j).filter (fun s => s.info < 16)
 
@@ -193,7 +225,7 @@ same winner, in which case only one global row should reach the map. -/
 @[inline] def outputTables (j : Job) (noteOff : Nat := noteStart j) : OutputTables :=
   let locals := localRows j
   let ordered := locals ++ globalRows j
-  ⟨allocatedRows j noteOff,⟨[],0,0,0,0,0⟩ :: ordered,locals.length+1,fileEnd j⟩
+  ⟨allocatedRows j noteOff,⟨[],0,0,0,0,0⟩ :: ordered,locals.length+1,fileEnd j,j.options.riscvAttributes⟩
 
 structure SectionHeader where
   name : Name
@@ -229,7 +261,10 @@ def shstr (t : OutputTables) := t.str + (pool t.names).length
 def nullHeader : SectionHeader := ⟨[],0,0,0,0,0,0,0,0,0⟩
 
 def allocatedHeader (s : AllocSection) : SectionHeader :=
-  ⟨s.name,if s.note then 7 else if s.zeroFill then 8 else LinkArrays.code s.array,s.flags,s.addr,s.file,s.size,
+  let kind := match s.content with
+    | .input note => if note then 7 else if s.zeroFill then 8 else LinkArrays.code s.array
+    | .attributes => 0x70000003
+  ⟨s.name,kind,s.flags,s.addr,s.file,s.size,
     s.link,0,s.alignment,if s.array.isSome then 8 else 0⟩
 
 def nameList (t : OutputTables) :=
@@ -259,7 +294,7 @@ def cellsWithHeaders (t : OutputTables) (headers : List SectionHeader) :=
   let start := t.shoff
   let syms := t.symbols.indexed.flatMap fun (i,s) => symbolRow (symName.find s.name) (t.symoff+i*24) s
   let rows := headers.indexed.flatMap fun (i,s) => s.row (secName.find s.name) (start+i*64)
-  syms ++ literalCells t.str (pool strings) ++ literalCells t.shstr (pool sections) ++ rows
+  literalCells t.start t.attributes ++ syms ++ literalCells t.str (pool strings) ++ literalCells t.shstr (pool sections) ++ rows
 
 def cells (t : OutputTables) := t.cellsWithHeaders t.headers
 
@@ -270,6 +305,6 @@ end OutputTables
   let count := t.allocated.length+4
   let hdr := elfHeader t.osabi (target (layout j) j.start) (programs j).length t.shoff count 2 machine flags
   let ph := (programs j).indexed.flatMap fun (i,d) => programCells (64+i*56) d
-  ⟨beginAt j,t.symoff,t.shoff,count,hdr ++ ph ++ literalCells (noteStart j) j.propertyBytes,t.cells⟩
+  ⟨beginAt j,t.start,t.shoff,count,hdr ++ ph ++ literalCells (noteStart j) j.propertyBytes,t.cells⟩
 
 end LinkReference

@@ -104,8 +104,8 @@ def writeGroups (base file : Nat) (groups : List Group) : ResultOf Contribution 
   let p := file+start
   let count := enc.table
   let total := start+count
-  let sections := [AllocSection.mk (".eh_frame".toList.map Char.toNat) false 2 base file start 8 none false 0,
-    ⟨".eh_frame_hdr".toList.map Char.toNat,false,2,hdr,p,count,4,none,false,0⟩]
+  let sections := [AllocSection.mk (".eh_frame".toList.map Char.toNat) false 2 base file start 8 none (.input false) 0,
+    ⟨".eh_frame_hdr".toList.map Char.toNat,false,2,hdr,p,count,4,none,.input false,0⟩]
   let ph := [Program.linear ⟨1,file,base,total,total⟩ 4 page,
     Program.linear ⟨0x6474e550,p,hdr,count,count⟩ 4 4]
   return ⟨sections,ph,enc.cells,total⟩

@@ -1,4 +1,4 @@
-import LinkReferenceRiscVAttributes
+import LinkReferenceRiscVMetadata
 import LinkReferenceRiscVIsa
 import LinkReferenceRiscVOptimize
 import LinkReferenceRiscVGot
@@ -159,6 +159,7 @@ def choose (objects : List ByteArray) (relax : Bool) (gp : Bool := false) : Resu
   Attributes.validate files
   let result := backend (flags.foldl (· ||| ·) 0) relax (gp && Attributes.allowsGP files)
   need (flags.all result.acceptsFlags) "incompatible RISC-V ABI flags"
-  return GotRelax.wrap result
+  let data ← Attributes.output files
+  return GotRelax.wrap {result with attributes := data}
 
 end LinkReference.RiscV

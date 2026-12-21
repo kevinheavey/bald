@@ -30,8 +30,9 @@ theorem property_written {j : Job} {entry dyn size} {b : ByteArray}
   have ph := programs_written file
   have off : 64 + 56 * (loads b).length = pos := by
     rw [ph]
-    simp [programs,propertyPrograms,nonempty,pos,noteStart,phCount,Job.propertyCount,region_count,section_note_count]
-    omega
+    cases h : j.options.riscvAttributes.isEmpty <;>
+      simp [programs,propertyPrograms,attributePrograms,h,nonempty,pos,noteStart,phCount,
+        Job.extraHeaders,Job.propertyCount,region_count,section_note_count] <;> omega
   unfold PropertyMapped
   rw [off,ph]
   refine ⟨List.mem_append_left _ (List.mem_append_right _ ?_),
@@ -124,6 +125,6 @@ theorem link_notes {opts : Options} {r : Request} {b : ByteArray}
     List.mem_map_of_mem (output_mem sectionMem).1
   rw [programs_written valid]
   simp only [programs,List.mem_append]
-  exact ⟨s,mem,rfl,.inl (.inr (.inr view)),.inl (.inl (.inl (.inr load)))⟩
+  exact ⟨s,mem,rfl,.inl (.inr (.inl (.inr view))),.inl (.inl (.inl (.inr load)))⟩
 
 end LinkReference.Pic

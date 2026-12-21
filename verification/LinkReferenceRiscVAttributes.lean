@@ -1,4 +1,5 @@
 import LinkReferenceArchTypes
+import LinkReferenceRiscVExtensions
 
 /-! Read the psABI file attributes of the selected RV64 objects.
 A platform can reserve x3 even when the link defines __global_pointer$. -/
@@ -9,6 +10,15 @@ structure ABI where
   stack : Nat := 16
   atomics : Nat := 0
   x3 : Nat := 0
+  unaligned : Nat := 0
+  privilege : Nat × Nat × Nat := (0,0,0)
+  isa : List Extensions.Extension := []
+  present : Bool := false
+  hasStack : Bool := false
+  hasUnaligned : Bool := false
+  hasAtomics : Bool := false
+  hasX3 : Bool := false
+  deriving DecidableEq, Repr
 
 private def integer (b : ByteArray) (start stop : Nat) : ResultOf (Nat × Nat) := do
   let mut value := 0
@@ -23,7 +33,7 @@ private def integer (b : ByteArray) (start stop : Nat) : ResultOf (Nat × Nat) :
 
 private def tags (b : ByteArray) (start stop : Nat) : ResultOf ABI := do
   let mut pos := start
-  let mut info : ABI := {}
+  let mut info : ABI := {present := true}
   let mut seen : List Nat := []
   for _ in [:stop-start] do
     if pos == stop then break
@@ -35,7 +45,8 @@ private def tags (b : ByteArray) (start stop : Nat) : ResultOf ABI := do
     if tag%2 == 1 then
       let some last := terminator b next (stop-next) | throw "unterminated RISC-V attribute"
       if tag == 5 then
-        need (next+4 ≤ last && number b next 4 == 0x34367672) "expected RV64 ISA attribute"
+        let text ← stringAt b next (last+1)
+        info := {info with isa := ← Extensions.parse text}
       pos := last+1
     else
       let (value,endPos) ← integer b next stop
@@ -43,21 +54,26 @@ private def tags (b : ByteArray) (start stop : Nat) : ResultOf ABI := do
       match tag with
       | 4 =>
         need (0 < value && value &&& (value-1) == 0) "invalid RISC-V stack alignment"
-        info := {info with stack := value}
-      | 6 => need (value ≤ 1) "invalid RISC-V unaligned access attribute"
+        info := {info with stack := value, hasStack := true}
+      | 6 =>
+        need (value ≤ 1) "invalid RISC-V unaligned access attribute"
+        info := {info with unaligned := value, hasUnaligned := true}
+      | 8 => info := {info with privilege := (value,info.privilege.2)}
+      | 10 => info := {info with privilege := (info.privilege.1,value,info.privilege.2.2)}
+      | 12 => info := {info with privilege := (info.privilege.1,info.privilege.2.1,value)}
       | 14 =>
         need (value ≤ 3) "unknown RISC-V atomics ABI"
-        info := {info with atomics := value}
+        info := {info with atomics := value, hasAtomics := true}
       | 16 =>
         need (value ≤ 3 || (1024 ≤ value && value ≤ 2047)) "unknown RISC-V x3 usage"
-        info := {info with x3 := value}
+        info := {info with x3 := value, hasX3 := true}
       | _ => pure ()
   need (pos == stop) "invalid RISC-V attribute extent"
   return info
 
 /-- Each length includes its own header. Skip nonstandard vendors by
 their declared extent, without interpreting their attribute numbers. -/
-private def sectionABI (b : ByteArray) (s : Section) : ResultOf ABI := do
+def sectionABI (b : ByteArray) (s : Section) : ResultOf ABI := do
   let stop := s.start+s.size
   need (s.flags == 0 && s.size > 0 && stop ≤ b.size && bytes b s.start == 65)
     "invalid RISC-V attribute section"

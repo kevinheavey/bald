@@ -84,7 +84,7 @@ def pieDirectory (j : Job) (entry : Nat) (dyn : Base) (size : Nat) : Directory :
   let rows := ph.indexed.flatMap fun (i,d) => programCells (64+i*56) d
   let hs := OutputTables.nullHeader :: t.allocated.map (pieHeader (t.allocated.length+2)) ++
     [t.symtab,t.strtab,t.shstrtab]
-  ⟨beginAt j,t.symoff,t.shoff,count,hdr ++ rows ++ literalCells off j.propertyBytes,
+  ⟨beginAt j,t.start,t.shoff,count,hdr ++ rows ++ literalCells off j.propertyBytes,
     t.cellsWithHeaders hs⟩
 
 /-- Size both tables before adding them and the startup code.

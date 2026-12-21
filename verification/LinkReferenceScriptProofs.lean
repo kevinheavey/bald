@@ -205,7 +205,7 @@ theorem scripted {r : Request} {j : Job} {src : String}
       (∀ g ∈ (design j).groups, g.requested.isSome) ∧
       (let ctx := globals j commands
        let cmds := placedCommands j commands
-       let start := initial ctx src (headerSize ((runs (design j).groups).length + j.propertyCount))
+       let start := initial ctx src (headerSize ((runs (design j).groups).length + j.extraHeaders))
        Execution ctx (checkedEnv ctx start j.parts cmds (design j)) (orderedInputs j.parts cmds) cmds
          (design j).groups (design j).symbols) := by
   obtain ⟨p,pass⟩ := Option.isSome_iff_exists.mp (supported ok).2.1.2.2.1

@@ -81,7 +81,7 @@ theorem published (ok : prepare r = .ok j) (image : Executable j out)
   obtain ⟨read,code,_⟩ := packed_section ok image m
   refine ⟨read,by simpa only [note,ite_true] using code,?_,(image_load image slot m).1⟩
   rw [programTable image]
-  refine List.mem_append_right _ (List.mem_append_right _ ?_)
+  refine List.mem_append_right _ (List.mem_append_left _ (List.mem_append_right _ ?_))
   simp only [sectionNotes,plain,Option.isSome_none,Bool.false_eq_true,ite_false,notePrograms]
   exact List.mem_map_of_mem (List.mem_filter.mpr
     ⟨List.mem_of_getElem? (slot_section m).1,(Group.note_eq (slot_member m)).trans note⟩)

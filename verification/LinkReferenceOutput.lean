@@ -30,6 +30,14 @@ private theorem header_names (ok : prepare r = .ok j) (h : SectionHeader)
     rcases List.mem_append.mp mem with payload | metadata
     · obtain ⟨out,inside,rfl⟩ := List.mem_map.mp payload
       exact output_name ok inside
+    rcases List.mem_append.mp metadata with metadata | attributes
+    case inr =>
+      unfold attributeSections at attributes
+      split at attributes
+      · contradiction
+      obtain rfl := List.mem_singleton.mp attributes
+      change 0 ∉ LinkReserved.ascii ".riscv.attributes"
+      decide
     unfold propertySections at metadata
     split at metadata
     · contradiction

@@ -113,6 +113,7 @@ theorem finished (ok : p.finish = .ok j) :
   cases p with
   | mk arch initial rows frames =>
     obtain ⟨final,relocated,more⟩ := bind_read ok
+    obtain ⟨_,_,more⟩ := bind_read more
     obtain ⟨_,align,done⟩ := bind_read more
     split at done
     · cases done

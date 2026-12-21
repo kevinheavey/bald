@@ -80,12 +80,11 @@ theorem one_table (t : OutputTables) :
     rcases List.mem_cons.mp m with rfl | m
     · simp [nullHeader,SectionHeader.sectionAt]
     obtain ⟨x,_,rfl⟩ := List.mem_map.mp m
-    simp only [SectionHeader.sectionAt,allocatedHeader]
-    split
-    · decide
-    split
-    · decide
-    · simp [LinkArrays.ordinary_or_array]
+    cases tag : x.content with
+    | attributes => simp [SectionHeader.sectionAt,allocatedHeader,tag]
+    | input note =>
+      cases note <;> cases zero : x.zeroFill <;>
+        simp [SectionHeader.sectionAt,allocatedHeader,tag,zero,LinkArrays.ordinary_or_array]
   have seq : t.headers = basic ++ [t.symtab,t.strtab,t.shstrtab] := rfl
   rw [sections,seq,List.toList_toArray]
   have app : (basic ++ [t.symtab,t.strtab,t.shstrtab]).indexed =
@@ -105,7 +104,7 @@ theorem symbol_row {i : Nat} {s : Symbol} (ok : Present b t.cells) (space : t.sh
     number b (t.symoff+i*24+4) 1 = s.info ∧ number b (t.symoff+i*24+5) 1 = s.other := by
   have cell : Present b (symbolCells t.names (t.symoff+i*24) s) := by
     intro c m
-    exact ok.append.1.append.1.append.1 c (List.mem_flatMap.mpr
+    exact ok.append.1.append.1.append.1.append.2 c (List.mem_flatMap.mpr
       ⟨(i,s),List.mk_mem_indexed_iff_getElem?.mpr pos,m⟩)
   have length : t.str + (pool t.names).length ≤ b.size :=
     Nat.le_trans (Nat.le_add_right ..) (Nat.le_trans t.table_space space)

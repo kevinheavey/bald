@@ -70,7 +70,7 @@ theorem encoded (ok : link s j machine flags = .ok b) :
 
 theorem padding_byte (scope : Contained j) (ok : link s j machine flags = .ok b)
     (hole : Gap s j a) (off : offsetOf (segments b) a = some f)
-    (lo : start s ≤ f) (hi : f < (tables s j).symoff) : bytes b f = 0 := by
+    (lo : start s ≤ f) (hi : f < (tables s j).start) : bytes b f = 0 := by
   exact Runtime.Image.unwritten (encoded ok) lo hi
     (outside_fields scope (implements (link_checked ok)).1.1 hole off)
 
@@ -80,7 +80,7 @@ headers themselves are never mistaken for padding. -/
 theorem zero_load_gap (scope : Contained j) (ok : link s j machine flags = .ok b)
     {h : Program} (mem : h ∈ loads b) (live : resident a h.segment)
     (hole : Gap s j a) (payload : ∀ p, offsetOf (segments b) a = some p →
-      start s ≤ p ∧ p < (tables s j).symoff) :
+      start s ≤ p ∧ p < (tables s j).start) :
     loadedByte (segments b) (bytes b) a = some 0 := by
   have safe := mapped (implements (link_checked ok)).1.1
   have seg : h.segment ∈ segments b := List.mem_map_of_mem mem
@@ -125,14 +125,14 @@ theorem allocated_before (s : Spec) {n f : Nat} {rs : List Run} {r : Region}
 
 theorem payload_bounds {o : OutputSection} (mem : o ∈ rows s j)
     {k : Nat} (inside : k < o.placed.stop-o.placed.addr) (disk : ¬o.placed.group.zero) :
-    start s ≤ o.file+k ∧ o.file+k < (tables s j).symoff := by
+    start s ≤ o.file+k ∧ o.file+k < (tables s j).start := by
   obtain ⟨r,allocated,row⟩ := List.mem_flatMap.mp mem
   obtain ⟨t,live,rfl⟩ := List.mem_map.mp row
   obtain ⟨low,_,high⟩ := Region.spans live
   change ¬t.group.zero at disk
   rw [ite_eq_right disk] at high
   have lo : start s ≤ r.file := allocated_after allocated
-  have hi : r.fileStop ≤ (tables s j).symoff := allocated_before s allocated
+  have hi : r.fileStop ≤ (tables s j).start := allocated_before s allocated
   change k < t.stop-t.addr at inside
   simp only [OutputSection.file,OutputSection.offset,ite_eq_right disk]
   unfold Region.fileStop at hi
@@ -146,7 +146,7 @@ theorem zero_prefix (scope : Supported j) (ok : link s j machine flags = .ok b)
     (before : ∀ o ∈ rows s j, o.placed.group.zero = false → f < o.file) :
     bytes b f = 0 := by
   have checked := link_checked ok
-  have hi : f < (tables s j).symoff := by
+  have hi : f < (tables s j).start := by
     obtain ⟨p,part,_,_,init,entry⟩ := scope.2.2.1
     obtain ⟨z,_,_,row,_,_,_,within,_⟩ := packed_input checked part
     have active := List.mem_of_getElem? row

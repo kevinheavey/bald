@@ -83,7 +83,8 @@ def endOf (s : Spec) (rs : List Packing.Region) :=
   let locals := syms.filter fun x => x.info < 16
   let globals := (syms.filter fun x => x.info ≥ 16).eraseDups
   let last := endOf s (allocatedFor s (design j).groups)
-  ⟨(rows s j).map (linkedRow (rows s j) 0),⟨[],0,0,0,0,0⟩ :: (locals ++ globals),locals.length+1,last⟩
+  ⟨(rows s j).map (linkedRow (rows s j) 0) ++ attributeSections j.options.riscvAttributes last,
+    ⟨[],0,0,0,0,0⟩ :: (locals ++ globals),locals.length+1,last,j.options.riscvAttributes⟩
 
 theorem after_headers {s : Spec} {gs : List Group} {x : OutputSection}
     (mem : x ∈ (allocatedFor s gs).flatMap Packing.Region.outputs) :

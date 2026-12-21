@@ -380,7 +380,27 @@ The [proofs](../verification/LinkReferenceRiscVAttributeProofs.lean)
 relate that choice to every selected file. The
 [tests](../verification/link_arch_attributes.py) also check archive
 extraction, optional and mandatory tags and malformed extents.
-The output omits the non-allocated attributes section.
+The [ISA parser](../verification/LinkReferenceRiscVExtensions.lean)
+requires an explicitly versioned RV64I base. It handles compact
+single-letter sequences and underscores, including extension names
+containing digits. The [merge](../verification/LinkReferenceRiscVMetadata.lean)
+takes the highest major/minor pair for each name and writes standard
+single letters, Z groups, supervisor extensions and vendor extensions
+in canonical order. It preserves explicit ABI tags, takes the union of
+unaligned access requirements and retains the newest recognized
+privileged specification. Unknown optional tags do not propagate.
+
+The writer places `.riscv.attributes` outside all LOADs, between file
+data and the aligned symbol table. Automatic layouts include a
+read-only PT_RISCV_ATTRIBUTES header. Explicit PHDRS retain the
+declared header count. The [proofs](../verification/LinkReferenceRiscVMetadataProofs.lean)
+connect selected objects to the decoded union and read the section,
+program header and bytes back from the executable. A named audit
+checks the required extensions and ABI values, allowing extra implied
+extensions and either common segment memory size. A stripped audit
+does not depend on the section directory. The
+[tests](../verification/link_arch_metadata.py) include mixed compiler
+ISAs, reordered records, archive extraction and metadata corruption.
 
 [Local ISA selection](../verification/LinkReferenceRiscVIsa.lean)
 uses the latest local `$xrv64…` mapping at the original offset. A
