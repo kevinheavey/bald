@@ -61,7 +61,7 @@ impl Image {
     pub fn copy_relocations(&mut self, par: &bald_par::Par, range: Range<usize>, source: &[u8]) {
         assert_eq!(range.len(), source.len());
         if !self.sparse {
-            bald_output_build::copy_section_bytes(par, &mut self.map[range], source);
+            bald_output_build::copy_partial_table(par, &mut self.map[range], source);
             return;
         }
         let Some(chunk) =

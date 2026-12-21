@@ -21,6 +21,17 @@ use std::num::{NonZeroU32, NonZeroU64};
 /// A partial link can leave hundreds of MiB in a single relocation table.
 #[inline]
 pub fn copy_section_bytes(par: &Par, destination: &mut [u8], source: &[u8]) {
+    copy_section(par, destination, source, None);
+}
+
+/// Copy a relocation table directly to a partial link's output mapping.
+pub fn copy_partial_table(par: &Par, destination: &mut [u8], source: &[u8]) {
+    let limit = bald_output_policy::output::PRODUCTION.partial_writers(rayon::current_num_threads());
+    copy_section(par, destination, source, limit);
+}
+
+#[inline]
+fn copy_section(par: &Par, destination: &mut [u8], source: &[u8], limit: Option<usize>) {
     assert_eq!(destination.len(), source.len());
     let Some(chunk) =
         bald_output_policy::output::PRODUCTION.large_section_copy_chunk(source.len(), rayon::current_num_threads)
@@ -28,6 +39,7 @@ pub fn copy_section_bytes(par: &Par, destination: &mut [u8], source: &[u8]) {
         destination.copy_from_slice(source);
         return;
     };
+    let chunk = limit.map_or(chunk, |n| chunk.max(source.len().div_ceil(n)));
     par.chunks(source, chunk)
         .zip(par.chunks_mut(destination, chunk))
         .for_each(|(source, destination)| destination.copy_from_slice(source));

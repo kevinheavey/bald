@@ -162,6 +162,13 @@ impl OutputPolicy {
         Some(bytes.div_ceil(chunks).max(self.large_section_copy_min_chunk_bytes))
     }
 
+    /// Large partial links write directly to the file mapping. With a wide
+    /// pool, limit concurrent faults on that mapping during bulk copies.
+    /// Keep smaller pools free to balance uneven transfers as before.
+    pub fn partial_writers(self, workers: usize) -> Option<usize> {
+        (cfg!(target_os = "linux") && workers > 12).then_some(8)
+    }
+
     /// The most jobs one piece of an ordered (streaming) write takes,
     /// whatever their bytes. Without a cap, a run of tiny sections becomes
     /// one piece and the write's tail (ClickHouse's 100k-job `.rodata`
@@ -235,5 +242,7 @@ mod tests {
         assert_eq!(PRODUCTION.large_section_copy_chunk(4 << 20, || 1), None);
         assert_eq!(PRODUCTION.large_section_copy_chunk(64 << 20, || 8), Some(1 << 20));
         assert_eq!(PRODUCTION.large_section_copy_chunk(256 << 20, || 8), Some(4 << 20));
+        assert_eq!(PRODUCTION.partial_writers(12), None);
+        assert_eq!(PRODUCTION.partial_writers(13), cfg!(target_os = "linux").then_some(8));
     }
 }
