@@ -123,6 +123,29 @@ specified wrong result and break a particular theorem.
   an unused `MaybeUninit` type declaration. The script checks that it has
   no uses and audits theorem dependencies in both overflow modes.
 
+### WebAssembly archive wrap resolution
+
+Run `scripts/check-wasm-wrap-aeneas.sh /path/to/aeneas`.
+[Wrap.history](../verification/aeneas/WrapHistory.lean) starts with the
+ordered vector in `WrapNames` and follows `resolve`, every call to `next`
+and `names`, exhaustion and `finish`. Availability can change on every
+turn. The [step theorem](../verification/aeneas/WrapRequest.lean) passes
+the unmodified request to the callback, even when an earlier selection
+already supplies its alias. A missing symbol is selected exactly when
+it names the real or wrapper alias of a prior selection.
+
+The [parser](../verification/aeneas/WrapTarget.lean) removes one complete
+`__real_` or `__wrap_` prefix and preserves every following byte.
+The [search](../verification/aeneas/WrapSearch.lean) compares the full
+suffix against previous selections. The model assumes strings fit
+`usize` and successful allocation. Deduplication, archive extraction and
+LLVM lie outside this boundary. A [native check](../crates/bald-wasm-names/tests/resolution.rs)
+also compares callback addresses for 2,048 availability histories.
+[Eleven Rust edits](../scripts/wasm-wrap-aeneas-mutations.tsv) exercise
+wrong queries, prefix changes, ordering, exhaustion and publication.
+Each has a predicted counterexample and must break its named theorem
+in each overflow mode.
+
 ### Stable WebAssembly segment ranks
 
 Run `scripts/check-wasm-order-aeneas.sh /path/to/aeneas`.

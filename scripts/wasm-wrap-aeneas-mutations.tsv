@@ -1,0 +1,12 @@
+case	before	after	clean	mutant
+WrapReal	"__real_"	"__read_"	some (true,["x","__real_x"])	some (true,["x"])
+WrapAlias	"__wrap_"	"__warp_"	some (true,["x","__wrap_x"])	some (true,["x"])
+WrapUnder	"__real_"	"__real"	some (true,["x","__real_x"])	some (true,["x"])
+WrapMatch	earlier == n	earlier != n	some (true,["x","__wrap_x"])	some (true,["x"])
+WrapPresent	if present(name)	if !present(name)	some (true,["x"])	some (true,[])
+WrapQuery	present(name)	present(original.unwrap_or(name))	some (true,[])	some (true,["__real_x"])
+WrapEither	present(name) ||	present(name) &&	some (true,["x","__wrap_x"])	some (true,["x"])
+WrapAppend	push(name.clone())	push("other".to_owned())	some (true,["x"])	some (true,["other"])
+WrapPast	return false	return true	some (false,["x"])	some (true,["x"])
+WrapStep	        true	        false	some (true,["x"])	some (false,["x"])
+WrapFinish	        self.selected	        ResolvedWraps(Vec::new())	some (true,["x"])	some (true,[])
