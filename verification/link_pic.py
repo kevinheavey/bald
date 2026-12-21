@@ -3,6 +3,7 @@
 import argparse
 from contextlib import chdir
 from pathlib import Path
+import re
 import shutil
 import struct
 import tempfile
@@ -388,8 +389,8 @@ def compiler(ref, others, cc):
         .globl _start
         _start: call calculate; mov %eax,%edi; mov $60,%eax; syscall
     """)
-    run(cc, "-O2", "-c", "-ffreestanding", "-fPIC", "-fno-plt", "-fcf-protection=none",
-        "-fno-stack-protector", "-fno-asynchronous-unwind-tables", "-o", "calculate.o",
+    run(cc, "-O2", "-c", "-fPIC", "-fno-plt", "-fcf-protection=none",
+        "-fno-stack-protector", "-fasynchronous-unwind-tables", "-o", "calculate.o",
         "-x", "c", "-", source="""
         extern int value;
         extern int add(int);
@@ -408,8 +409,13 @@ def compiler(ref, others, cc):
     name = cc + "-static"
     link(ref, name, args, 42, others)
     require("PROTECTED" in run("readelf", "-sW", name), "lost visibility")
-    data, _ = link(ref, cc + "-pie", ["-static-pie", "--no-relax", *args], 42)
+    data, syms = link(ref, cc + "-pie", ["-static-pie", "--no-relax", *args], 42)
+    frames = run("readelf", "-wf", cc + "-pie")
+    ranges = re.findall(r"FDE.*pc=([0-9a-f]+)\.\.([0-9a-f]+)", frames)
+    require(any(int(lo, 16) == syms["calculate"][0] < int(hi, 16) for lo, hi in ranges),
+            "relocated frame does not cover calculate")
     require(len(decode_relr(data)) == 2, "missing compiler pointer")
+    run(ref, "-o", "failed", "--eh-frame-hdr", "-static-pie", *args, failure="combined runtime")
     at_bias(data, 0x100000000)
 
 

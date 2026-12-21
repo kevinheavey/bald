@@ -71,7 +71,9 @@ plus the RELA addend minus the address of the field.
   definitions. Narrow absolute addresses of moving definitions,
   relative pointers in read-only loads, and
   alignments above one page are rejected. Static PIE uses the default
-  layout. It rejects linker scripts. GOT and PIE links do not yet
+  layout. It rejects linker scripts.
+* PIC links retain ordinary GCC and Clang `.eh_frame` contributions
+  intact, including Clang's SHT_X86_64_UNWIND sections. They do not
   support explicit PHDRS, constant pooling, local-exec TLS, frame compaction,
   `--eh-frame-hdr` or synthetic load boundary symbols.
 
@@ -87,7 +89,8 @@ addends for every moving pointer. The last packing flag wins, so
 The linker measures both tables on the ordinary packed layout. It adds
 the startup code, read-only tables and writable dynamic directory, then
 encodes the final addresses and checks the sizes. A single writable run
-can move as a unit without changing bitmap distances. The output has no interpreter or dependencies. The
+can move as a unit without changing bitmap distances. The output has
+no interpreter or dependencies. The
 [entry routine](../verification/LinkPicStartup.lean) subtracts a
 link-time RIP from the corresponding runtime RIP, walks direct words
 and 63-bit windows, then installs the explicit addends with the
@@ -169,6 +172,7 @@ From the repository root run
 python3 verification/link_pic.py "$ref" --bald target/debug/bald-elf
 python3 verification/link_pic_large.py "$ref" --bald target/debug/bald-elf
 python3 verification/link_pic_rela.py "$ref" --bald target/debug/bald-elf
+python3 verification/link_pic_languages.py "$ref" --bald target/debug/bald-elf
 ```
 
 The [fixtures](../verification/link_pic.py) run assembly and PIC code
@@ -190,3 +194,11 @@ The [mixed-table cases](../verification/link_pic_rela.py) also replace
 the file contents of explicit targets with a sentinel before loading.
 The program checks the relocated values and neighboring bytes. This
 catches a bootstrap that adds the bias to the old word at a RELA site.
+
+The [C++ and Rust fixtures](../verification/link_pic_languages.py)
+use G++ and rustc without a language runtime. The C++ object contains
+a pointer to the address point inside a virtual table. Its first
+method slot points to the implementation in a COMDAT group. The
+Rust `no_std` object reads a function pointer from a static. The
+tests check the initial addresses, the complete RELR site set and
+the observed calls with relaxation both enabled and disabled.

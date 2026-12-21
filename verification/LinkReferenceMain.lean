@@ -188,12 +188,12 @@ private def scriptedFrames (b : ByteArray) (f : Relr.Elf.Objects.FileInfo) : Boo
       if isUnwind n then return true
   return false
 
-private def needsRuntimeObject (script : Bool) (b : ByteArray) : Bool :=
+private def needsRuntimeObject (script compact : Bool) (b : ByteArray) : Bool :=
   match Relr.Elf.Objects.readInfoAs 8 1 b with
   | .error _ => false
   | .ok f =>
-    (script && scriptedFrames b f) || f.symbols.any (fun s => s.kind == 6) || f.sections.any fun s =>
-      isTls s.flags || s.kind == Cfi.x86Unwind
+    (compact && script && scriptedFrames b f) || f.symbols.any (fun s => s.kind == 6) || f.sections.any fun s =>
+      isTls s.flags || (compact && s.kind == Cfi.x86Unwind)
 
 /-- Choose the input profile before the first lazy search. Even an
 earlier archive may supply a definition with no TLS in the caller. -/
@@ -263,8 +263,10 @@ private def readRequest (a : Arguments) (src : ScriptSource.State) (roots : Scri
       return .inr p
   if a.extend then throw (IO.userError "--extend-branches requires AArch64")
   if a.gp.isSome then throw (IO.userError "gp relaxation requires RISC-V")
-  let runtime := a.runtime || inputs.any (needs .runtime (needsRuntimeObject script.isSome))
   let pic := a.pie || inputs.any (needs .pic Pic.usesGot)
+  -- A PIC link can keep an intact LLVM frame contribution. Explicit
+  -- requests for compaction still belong to the runtime profile.
+  let runtime := a.runtime || inputs.any (needs .runtime (needsRuntimeObject script.isSome !pic))
   if runtime && pic then throw (IO.userError "combined runtime and PIC links are unsupported")
   let profile := if runtime then ReadMode.runtime else if pic then .pic else .reference
   let opt ← IO.ofExcept (ScriptProvide.prepare symbol opt (ScriptProvide.ordinary stages a.gc profile))
