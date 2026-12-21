@@ -13,6 +13,12 @@ structure ObjectFile where
   parts : List LinkObjects.Part
   frames : List Frames.Record
   discarded : List Nat := []
+  -- Only verified, unreferenced LLVM type cells may lose a relocation
+  -- while the containing section remains allocated.
+  omitted : List Nat := []
+
+def ObjectFile.rows (f : ObjectFile) (s : Section) :=
+  (LinkObjects.rowOffsets f.info s).filter fun row => !f.omitted.contains row
 
 def family (p : LinkObjects.Part) :=
   if let some k := LinkArrays.family p.name then Callbacks.label k else
@@ -32,10 +38,10 @@ def payload (idx : Nat) (b : ByteArray) (f : FileInfo) (md : LinkObjects.Metadat
   let a := max 1 (number b (off+48) 8)
   if LinkObjects.isTls s.flags then
     let zero := s.kind == 8
-    need (s.flags == 0x403 && page % a == 0 &&
+    need ((s.flags == 0x403 || s.flags == 0x200403) && page % a == 0 &&
       ((zero && named name ".tbss") || (s.kind == 1 && named name ".tdata")) &&
       (LinkObjects.rowOffsets f s).isEmpty) "unsupported TLS contribution"
-    return ⟨⟨md.object,idx*65536+s.index,[],false,false,[],none⟩,s.size,s.flags,zero,name,a,[],s.stride⟩
+    return ⟨⟨md.object,idx*65536+s.index,[],false,false,[],none⟩,s.size,0x403,zero,name,a,[],s.stride⟩
   let flags := s.flags &&& 7
   let supported := (flags == 3 && named name ".data") ||
     (flags == 6 && named name ".text") || (flags == 2 && named name ".rodata")
@@ -72,7 +78,7 @@ def read (files : List ByteArray) (idx : Nat) (b : ByteArray) (tls : Bool := fal
       frames := (← Frames.read files part) :: frames
     else
       parts := (← payload idx b f md s name) :: parts
-  return ⟨b,f,parts.reverse,frames.reverse.flatten,[]⟩
+  return ⟨b,f,parts.reverse,frames.reverse.flatten,[],[]⟩
 
 structure Group where
   piece : Piece

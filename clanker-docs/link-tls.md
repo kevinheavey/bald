@@ -626,6 +626,16 @@ accesses. An assembly case checks both immediate widths, signed addends
 and the exact displacement to the offset slot. GNU ld and Bald run the
 same objects. Input and output mutations exercise both readers.
 
+### Collecting TLS inputs
+
+`--gc-sections` follows regular and dynamic TLS references from live
+code. Unreferenced per-variable `.tdata.*` and `.tbss.*` contributions
+disappear before layout, relaxation and computation of the thread
+pointer. `SHF_GNU_RETAIN` and constructor arrays provide independent
+roots. A dead imported access needs neither a TLS slot nor a resolver
+call. See [runtime collection](link-unwind.md#collecting-a-glibc-pie-or-runtime-library)
+for the library selection rules and the GCC and Clang replay.
+
 ### Relaxing PIC sequences in a glibc PIE
 
 For a regular definition, [the linker](../verification/LinkReferenceDynamicTlsRelax.lean)

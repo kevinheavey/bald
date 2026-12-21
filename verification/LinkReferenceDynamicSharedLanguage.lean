@@ -14,18 +14,19 @@ def requested (files : List FileInfo) : Bool :=
 def prepare (name : Name) (objects libs runtime : List ByteArray) (now : Bool)
     (runpath : Option Name) (output : OutputOptions) (rust : Option ByteArray)
     (version : Option Name := none) (script : VersionScript := {})
-    (binding : LocalBinding := .ordinary) : Except String TlsStartup.Image := do
+    (binding : LocalBinding := .ordinary) (live : Option Libc.Program := none) :
+    Except String TlsStartup.Image := do
   checkPath runpath
   let std ← rust.mapM RustStd.read
   let ds ← TlsUse.inventory name libs
   need (!Libc.system std name && ds.direct.all fun n => !Libc.system std n)
     "reserved language runtime SONAME"
-  let p ← Libc.program objects std
+  let p ← match live with | some p => pure p | none => Libc.program objects std
   let abi := TlsStartup.runtimeImports std
   let boot : Batch.Startup :=
-    {functions := TlsUse.service :: abi, handle := true,
-     offers := some ds.offers}
-  let x ← Batch.assemble name version none p.files ds.ordinary runtime boot script binding
+    {functions := TlsUse.service :: abi, handle := p.startup.handle,
+     offers := some ds.offers, live := p.startup.live}
+  let x ← p.assemble name version none ds.ordinary runtime boot script binding
   let j := x.job
   need (x.tls.isEmpty && !j.extended && j.imports.all (fun i => abi.contains i || ds.accepts i))
     "unsupported shared language import or executable relocation"

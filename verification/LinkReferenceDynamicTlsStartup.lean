@@ -30,16 +30,16 @@ structure Image where
 def prepare (loader : Name) (objects libs : List ByteArray)
     (now : Bool := false) (runpath : Option Name := none)
     (output : OutputOptions := {}) (rust : Option ByteArray := none)
-    (runtime : List ByteArray := []) : Except String Image := do
+    (runtime : List ByteArray := []) (live : Option Libc.Program := none) : Except String Image := do
   checkPath runpath
   let std ← rust.mapM RustStd.read
   let name := ascii "<main>"
   let ds ← TlsUse.inventory name libs
   need (ds.direct.all fun n => !Libc.system std n) "reserved TLS dependency"
-  let p ← Libc.program objects std
+  let p ← match live with | some p => pure p | none => Libc.program objects std
   let boot := {p.startup with
     functions := p.startup.functions ++ [TlsUse.service], offers := some ds.offers}
-  let x ← Batch.assemble name none (some loader) p.files ds.ordinary runtime boot
+  let x ← p.assemble name none (some loader) ds.ordinary runtime boot
   need (!x.job.indirectDependencies && x.job.resolvers.slots.isEmpty &&
     !x.job.exports.any (·.kind == 10)) "unsupported indirect TLS dependency"
   let us := x.imported

@@ -224,6 +224,36 @@ personality routines or language-specific exception tables. The glibc
 replay separately omits frame pointers and uses backtrace to recover
 the exact return addresses of two nested calls in a PIE.
 
+### Collecting a glibc PIE or runtime library
+
+Use `--gc-sections` with `--glibc` or an unversioned, self-contained
+code or TLS library. `LinkReferenceDynamicGcRuntime` resolves COMDAT
+and regular definitions before marking sections. Process entry, shared
+exports, requested executable exports, retained sections, callback
+arrays and definitions used by reachable DSOs are roots. Section
+references and link-order dependencies extend the graph. As-needed
+selection precedes collection for GNU order. LLD order uses live
+requests when retaining libraries.
+
+Each FDE follows its code section. A live exception record reaches its
+own personality and catch types. When several records share a section,
+`LinkReferenceDynamicGcTables` packs just the live LSDAs and places
+their PC-relative type fields again. An LLVM array of private RTTI
+pointers may drop individual relocations when every cell belongs to
+a verified handler and ordinary code and data cannot reference the array.
+Other data is collected at section granularity. The reader validates
+all input records before collection.
+
+`LinkReferenceDynamicGcRuntimeProofs` relates ordinary FDEs, exceptional
+FDEs and retained sections to graph reachability. It proves that the
+rebuilt records preserve payloads and order, fit the table, and have
+disjoint ranges and aligned typed fields. The usual frame audit checks
+the final search table and exception edges. `link_libc_gc.py` exercises
+live and dead catches in both orders within one section, TLS templates,
+callbacks through direct and indirect dependencies, exports, and
+corrupted outputs. `link_libc_interop.py` also runs both personalities
+through collection in both object orders.
+
 ### Comparing dynamic unwind tables
 
 Use `--compare-unwind FILE` with the inputs for an ordinary PIE or DSO.

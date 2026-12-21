@@ -25,7 +25,7 @@ def requested (syms : Symbols) (files : List ObjectFile) (addresses : List Impor
     for part in f.parts do
       if family part != ".text" then continue
       let some s := f.info.sections[part.block.id%65536]? | continue
-      for row in LinkObjects.rowOffsets f.info s do
+      for row in f.rows s do
         if number f.data (row+8) 4 != 2 then continue
         let some ref := f.info.symbols[number f.data (row+12) 4]? | continue
         if ref.sect != 0 || ref.binding == 0 then continue

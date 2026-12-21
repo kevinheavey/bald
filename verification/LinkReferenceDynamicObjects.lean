@@ -136,7 +136,7 @@ def references (syms : Symbols) (gs : List Group) (pie : Bool) (binding : LocalB
     (x : Packing.Piece) : Except String (List Action) := do
   let b := f.data
   let some target := f.info.sections[x.part.block.id%65536]? | throw "bad relocation target"
-  let rows := LinkObjects.rowOffsets f.info target
+  let rows := f.rows target
   let array := LinkArrays.isArray target.kind
   need (!array || rows.length*8 == target.size) "incomplete callback array"
   let helper := TlsUse.indexOf syms.imports TlsUse.resolverName
