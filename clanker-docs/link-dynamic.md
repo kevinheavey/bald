@@ -31,6 +31,7 @@ export LEAN_PATH=$(mktemp -d)
     LinkReferenceDynamicDataProofs LinkReferenceDynamicVersionProofs LinkReferenceDynamicPathProofs DynSearchVerify \
     LinkReferenceDynamicLibcProofs LinkReferenceDynamicLibcScope LinkReferenceDynamicPackProofs \
     LinkReferenceDynamicGotProofs LinkReferenceDynamicCompareGotProofs LinkReferenceDynamicCompareLocalProofs \
+    LinkReferenceDynamicChainProofs LinkReferenceDynamicCopyProofs LinkReferenceDynamicHostProofs \
     LinkReferenceDynamicExitProofs LinkReferenceDynamicCompareScopeProofs LinkReferenceDynamicComparePointersProofs \
     LinkReferenceDynamicZeroProofs LinkReferenceDynamicLocalProofs LinkReferenceDynamicProtectionProofs LinkReferenceDynamicHashProofs \
     LinkReferenceDynamicFixedProofs LinkReferenceDynamicVisibilityProofs LinkReferenceDynamicWeakProofs LinkReferenceDynamicSymbolicProofs \
@@ -144,10 +145,11 @@ Both modes support `-o` and `--check`.
 For ordinary [C startup](../verification/LinkReferenceDynamicLibcObjects.lean),
 the input defining `main` can appear anywhere among the objects. The
 entry stub precedes the packed code. Its import takes the first PLT
-entry even if a different file supplies the first call. Compile code
-accessing imported data with `-fPIC` to request GOT indirection. The
-reference handles `-fno-plt`, initialized pointers and versioned data
-without COPY relocations. The [C replay](../verification/link_dynamic_c.py)
+entry even if a different file supplies the first call. Compiling with
+`-fPIC` requests GOT indirection for imported data. Compiling with
+`-fPIE` can instead produce direct PC32 accesses that need
+[COPY relocations](#copy-relocations-in-a-pie). The reference also
+handles `-fno-plt`, initialized pointers and versioned data. The [C replay](../verification/link_dynamic_c.py)
 uses an initialized pointer into an imported array, updates one element,
 then calls through a versioned dependency and prints the result. It
 checks both input orders against GNU ld and Bald, with and without
@@ -184,6 +186,39 @@ glibc bindings and compares output and exit status with GNU ld and Bald.
 In each language, preloading an unrelated definition keeps the answer
 at 42. Overriding `op@APP_2` changes it to 33 and overriding the indirect
 dependency `step@STEP_1` changes it to 66.
+
+### COPY relocations in a PIE
+
+An ordinary C or freestanding PIE can refer directly to data in a
+supplied library. For example, after building the `count` library,
+compile a reader with GCC on x86-64.
+
+```sh
+echo 'extern long count; int main(void) {return count;}' | gcc -O2 -fPIE -x c -c -o reader.o -
+"$ref" -o reader -rpath '$ORIGIN' -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 --glibc reader.o libcount.so
+readelf -Wr reader
+python3 verification/link_dynamic_copy.py "$ref" --bald target/debug/bald-elf
+```
+
+The [input pass](../verification/LinkReferenceDynamicCopyInput.lean)
+allocates one aligned BSS reservation per resolved import with a text
+PC32 use. All regular uses, including GOT references from other files,
+then share its address. The new public definition keeps the source's
+size and binding. A versioned copy takes its version from Verneed.
+Protected, empty, ambiguous or unmapped sources fail the check.
+
+The [mixed reader](../verification/LinkReferenceDynamicExtended.lean)
+checks variable-sized storage alongside RELA, RELR and lazy PLT slots.
+It uses the same external glibc startup contract for ordinary C.
+The [proofs](../verification/LinkReferenceDynamicCopyProofs.lean)
+establish the rebased displacement, physical COPY record, source
+lookup excluding the executable and reverse lookup including it.
+The entire copy contains the provider's relocated bytes after any
+modeled call history. The [replay](../verification/link_dynamic_copy.py)
+checks two copies, a self-pointer, writes visible inside the provider,
+existing BSS, repair, eager and lazy calls, and damaged files. This path
+covers application data in supplied DSOs and excludes dynamic TLS,
+Rust startup and exception tables in the executable.
 
 ### Other runtime checks
 
@@ -328,6 +363,14 @@ python3 verification/link_dynamic_arrays.py "$ref" --bald target/debug/bald-elf
 
 ## Scope and guarantees
 
+The [section patcher](../verification/LinkReferenceDynamicPatch.lean)
+replays fixed-width writes in a single array for code, TLS, indirect
+operands and exception tables. The compiled implementation uses
+[`FileHistory.materialize`](../verification/RelrFileHistory.lean)
+when every write fits. `patched_eq` proves equality with the original
+byte-wise write queue for any input and write order, including
+overlapping fields. Out-of-range queues keep the original semantics.
+
 Each exported name and version has a unique dynamic row. Visibility
 on a declaration in another object also constrains the definition.
 Hidden definitions stay out of the dynamic symbol table.
@@ -365,10 +408,11 @@ into .bss and unsupported allocated sections.
 
 By default [import selection](../verification/LinkReferenceDynamicImports.lean)
 retains every direct library as a DT_NEEDED entry in command order.
-Strong imports remaining after regular resolution must be referenced
-and match a public definition in those direct inputs. A bare name selects a default
-definition. An explicit `name@VERSION` request selects that version
-even when it is non-default.
+Each remaining strong import must have a use. In an executable or a
+strict shared link it must also match a public definition in a direct
+input. A bare name selects a default definition. An explicit
+`name@VERSION` request always requires that version from a link-time
+provider, even when it is non-default.
 
 For each spelling, the [regular resolver](../verification/LinkReferenceDynamicWeak.lean)
 prefers a strong definition and otherwise keeps the first weak definition.
@@ -388,6 +432,41 @@ the executable's DT_NEEDED list. Only reachable libraries enter the
 loader's breadth-first lookup scope. The reader rejects missing
 dependencies and duplicate SONAMEs. A runtime snapshot alone cannot
 satisfy a direct import from start.o.
+
+### Host-provided definitions in plugins
+
+For ordinary shared objects the command defaults to `-z undefs`.
+An unversioned reference with default visibility can stay undefined
+until `dlopen`. Use `-z defs` or `--no-undefined` to require resolution at
+link time. The last setting wins. A strong import keeps its global
+binding. The writer emits neither a dummy definition nor a DT_NEEDED
+entry for the executable. The library API still defaults to closed
+links unless its caller requests `allowHost`.
+
+The [plugin reader](../verification/LinkReferenceDynamicHost.lean) checks
+each outstanding request and all other relocations. Pass `--host FILE`
+to `-o` or `--check` to require compatible exports in that executable.
+The host must supply every outstanding strong import itself. Its
+exports precede the plugin and the plugin's breadth-first dependencies
+in the model. The model assumes an already running host without other
+interposing objects. It assigns PIE hosts bias 2^45 and checks for
+overlaps. The [proofs](../verification/LinkReferenceDynamicHostProofs.lean)
+recover the selected host definition and the actual pointer, GOT word
+or PLT result after any supported history. Without a host the proof
+identifies the remaining obligations.
+
+Use `-E` or `--export-dynamic` for a C host to publish its default-visible
+definitions even with one input. The glibc profile includes `dlopen`,
+`dlsym`, `dlerror` and `dlclose` at GLIBC_2.34. The
+[replay](../verification/link_dynamic_host.py) crosses four host and
+plugin linkers, tests shared state and callbacks in multiple binding
+modes and rejects missing, hidden and wrong-type host definitions.
+Supplying the host changes validation only. A repaired image undergoes
+the same check even when the output bytes stay unchanged.
+
+```sh
+python3 verification/link_dynamic_host.py "$ref" --bald target/debug/bald-elf
+```
 
 ### Selecting direct dependencies
 
@@ -593,7 +672,7 @@ clear. Glibc can still force eager resolution with `LD_BIND_NOW`.
 The reader checks the requested mode in `--check`. The PLT comparison
 allows different modes when the target addresses agree.
 
-The replay models a closed group, with a zero root bias and library
+The ordinary closed-group replay uses a zero root bias and library
 biases spaced 4 GiB apart. Actual load addresses are chosen by glibc.
 
 [The proofs](../verification/LinkReferenceDynamicProofs.lean) distinguish

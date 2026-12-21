@@ -15,9 +15,11 @@ namespace LinkHistoryDynamic
 
 run_cmd do
   for name in [``Agreement.bindings,``Agreement.advertised,``Agreement.functions,``Agreement.exits,
+      ``Agreement.scalars,``Agreement.reading,``Read.Observation.each,``fast_read,
+      ``Agreement.nested,``Relay.Routes.atOperand,``Relay.Path.reaches,``Relay.Path.wrappers,``Relay.Agreement.samePath,
       ``Agreement.pointers,``LinkReference.Dynamic.Compare.Pointers.samePointers,
       ``Publication.dispatch,``Publication.repaired,``Publication.both,``providers,
-      ``every_edit,``Captured.input,``every_record,``fast_exit] do
+      ``every_edit,``Captured.input,``every_record,``fast_publication,``fast_exit,``fast_nested] do
     for ax in ← Lean.collectAxioms name do
       unless [``propext,``Classical.choice,``Quot.sound].contains ax do
         throwError "unexpected axiom {ax} in {name}"

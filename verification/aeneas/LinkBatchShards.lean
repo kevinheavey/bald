@@ -19,9 +19,10 @@ structure Partition (ws : List Keys.Work) (old : Keys.Bases) : Prop where
 
 abbrev Labels := Nat → List Keys.Label
 
-def Describes (ss : List Keys.Shard) (labels : Labels) (r : Request) (j : Job) :=
+def Describes (ss : List Keys.Shard) (labels : Labels) (r : Request) (j : Job)
+    (same : Query → Query → Prop) :=
   ∀ ms, r.members = .ok ms → ∀ p ∈ j.parts, p.zeroFill = false →
-    ∀ idx b f sec, Origin (r.regular ++ ms) p idx b f sec → FileNames ss (labels idx) idx f
+    ∀ idx b f sec, Origin (r.regular ++ ms) p idx b f sec → FileNames ss (labels idx) idx f same
 
 def NumberedImage (ws : List Keys.Work) (old : Keys.Bases) (labels : Labels)
     (select : SelectorFn) (r : Request) (j : Job) (l : Layout) (out : ByteArray) :=
@@ -45,7 +46,7 @@ variable {r : Request} {j : Job} {l : Layout} {out : ByteArray} {select : Select
     {ws : List Keys.Work} {old : Keys.Bases} {labels : Labels}
 
 theorem Agrees.numbered (agree : Agrees select r j l out) (partition : Partition ws old)
-    (names : Describes (ws.map Keys.Work.shard) labels r j) :
+    (names : Describes (ws.map Keys.Work.shard) labels r j (Equivalent select j l)) :
     NumberedImage ws old labels select r j l out := by
   obtain ⟨total,bs,t,run,alloc⟩ := Keys.allocate old partition.length partition.valid
     partition.words partition.space partition.capacity
@@ -66,7 +67,7 @@ theorem Agrees.numbered (agree : Agrees select r j l out) (partition : Partition
 theorem link_numbered (mode : GlobalValue.Mode) (ok : link r = .ok out) (host : InCore r)
     (partition : Partition ws old) (labels : Labels) :
     ∃ j, prepare r = .ok j ∧ ((catalog j).length ≤ 2^64 →
-      Describes (ws.map Keys.Work.shard) labels r j →
+      Describes (ws.map Keys.Work.shard) labels r j (Equivalent (resolve mode r) j (layout j)) →
       NumberedImage ws old labels (resolve mode r) r j (layout j) out) := by
   obtain ⟨j,ready,agree⟩ := link_agrees mode ok host
   exact ⟨j,ready,fun small names => (agree small).numbered partition names⟩

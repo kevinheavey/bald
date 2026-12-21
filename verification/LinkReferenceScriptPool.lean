@@ -68,7 +68,7 @@ theorem byName_eq (n : String) (xs : Pool) :
 
 def take (xs : Pool) (s : Script.Selector) : List Part × Pool :=
   match s.patterns with
-  | [(n,false)] => xs.byName n
+  | [.exact n] => xs.byName n
   | _ =>
     let (keep,skip) := xs.parts.partition fun p => Script.accepts p.scriptInput (.select s)
     (keep,.fresh skip)
@@ -79,7 +79,7 @@ theorem take_eq (xs : Pool) (s : Script.Selector) :
   unfold take
   split
   · rename_i n eq
-    simpa [Script.accepts,Script.acceptsName,eq,spelling,bne] using byName_eq n xs
+    simpa [Script.accepts,Script.acceptsName,Script.Pattern.test,eq,spelling,bne] using byName_eq n xs
   · rw [List.partition_eq_filter_filter]
     exact ⟨rfl,rfl⟩
 

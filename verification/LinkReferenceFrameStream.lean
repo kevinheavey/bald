@@ -100,9 +100,16 @@ def read (b : ByteArray) (count : Nat) : ResultOf Tables := do
     return r
   return ⟨rows,keys⟩
 
+/-- GNU ld may remove four trailing NOPs from a leaf whose entire
+program consists of NOPs. Keep the augmentation byte and the first
+three NOPs. Never strip a zero operand from a nontrivial program. -/
+def required (xs : List Nat) :=
+  if xs = List.replicate 8 0 then List.replicate 4 0 else xs
+
 /-- The augmentation size byte and the entire CFA program are preserved.
 Some linkers pad a record from four- to eight-byte alignment with nops. -/
-def Matches (b : ByteArray) (xs : List Nat) (r : Unwind.Row) :=
+def Matches (b : ByteArray) (input : List Nat) (r : Unwind.Row) :=
+  let xs := required input
   memory b (r.fde+16) xs.length = xs.map some ∧
   ∃ padding ∈ [0,4], memory b r.fde 4 = (Relr.octets 4 (12+xs.length+padding)).map some ∧
     memory b (r.fde+16+xs.length) padding = List.replicate padding (some 0)

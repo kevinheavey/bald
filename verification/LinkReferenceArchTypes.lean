@@ -31,6 +31,7 @@ structure Fixup where
   flags : Nat := 0
   more : List Term := []
   relativeTo : Option (Term × Bool) := none
+  leadingIsland : Option Nat := none
 
 def Fixup.terms (r : Fixup) : List Term := ⟨r.code,r.operand,r.addend⟩ :: r.more
 

@@ -7,13 +7,15 @@ import LinkKeyMapped
 import LinkKeyRegions
 import LinkBatchShards
 import LinkBatchFields
+import LinkBatchNames
 import LinkStorageBlock
 import Lean
 
 /-! Check the full dependency closure, including both Rust writers. -/
 open LinkReference.Batch LinkReference.GlobalValue
 run_cmd do
-  for thm in [``LinkReference.Binding.row_values, ``decoded, ``noop_read, ``marker_read, ``repair_none,
+  for thm in [``LinkReference.Binding.row_values, ``decoded, ``anonymous_section, ``FileNames.anonymous,
+      ``noop_read, ``marker_read, ``repair_none,
       ``noop_ok, ``lookupAt_numberOf,
       ``Contribution.place, ``LinkReference.Native.place_checked, ``LinkReference.Native.advance_ok,
       ``LinkReference.Native.alignStart_ok, ``LinkReference.Native.separate_ok,
@@ -81,7 +83,8 @@ run_cmd do
       ``LinkReference.Slots.fill, ``LinkReference.Slots.complete, ``LinkReference.Slots.filled,
       ``LinkReference.Slots.fetched, ``LinkReference.Slots.Base.example,
       ``same_query, ``Numbering.ownership, ``Numbering.same, ``Numbering.capacity, ``Numbering.row,
-      ``native_numbering, ``native_rows,
+      ``names_length, ``name_slot, ``scan_names,
+      ``winner_query, ``missing_query, ``same_destination_iff, ``native_numbering, ``native_rows,
       ``step_ok, ``replay, ``LinkObjects.Rows.ordered, ``all_parts,
       ``link_agrees, ``audit_agrees, ``stripped_agrees] do
     for ax in ← Lean.collectAxioms thm do

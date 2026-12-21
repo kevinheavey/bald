@@ -87,7 +87,7 @@ def parse (candidate : Option ByteArray) (ts : Script.Words) : Option (String ×
 def extract (script : Option String) (candidate : Option ByteArray) : ResultOf (Option String × Option Draft) := do
   let some src := script | return (none,none)
   if !src.contains "PHDRS" then return (script,none)
-  let some ts := Script.tokens src | throw "invalid script"
+  let some ts := Script.layoutTokens src | throw "invalid script"
   if !((ts.takeWhile (· != "SECTIONS")).contains "PHDRS") then return (script,none)
   let some (src,draft) := parse candidate ts | throw "unsupported PHDRS declarations"
   return (some src,some draft)

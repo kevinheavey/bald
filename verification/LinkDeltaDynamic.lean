@@ -2,6 +2,8 @@ import LinkDeltaHistory
 import LinkReferenceDynamicTls
 import LinkReferenceDynamicTlsConsumer
 import LinkReferenceDynamicLibc
+import LinkReferenceDynamicCopy
+import LinkReferenceDynamicHost
 import LinkReferenceDynamicTlsStartup
 
 /-! One output path may change profiles, layouts, dependencies and
@@ -13,6 +15,8 @@ open LinkReference.Dynamic
 
 inductive Target where
   | ordinary (j : Job)
+  | plugin (j : Job) (exe : Option ByteArray)
+  | extended (j : Job) (main : Option Nat)
   | provider (j : Job)
   | consumer (x : TlsUse.Image)
   | startup (x : Libc.Image)
@@ -20,6 +24,8 @@ inductive Target where
 
 def Target.fresh : Target → Except String ByteArray
   | .ordinary j => link j
+  | .plugin j exe => Host.link j exe
+  | .extended j main => Copies.link j main
   | .provider j => Tls.link j
   | .consumer x => TlsUse.link x
   | .startup x => Libc.link x
@@ -27,6 +33,8 @@ def Target.fresh : Target → Except String ByteArray
 
 def Target.layout : Target → Layout
   | .ordinary j => plan j
+  | .plugin j _ => plan j
+  | .extended j _ => plan j
   | .provider j => plan j
   | .consumer x => x.layout
   | .startup x => x.layout
@@ -34,6 +42,8 @@ def Target.layout : Target → Layout
 
 def Target.diagnostic : Target → String
   | .ordinary _ => "invalid dynamic layout"
+  | .plugin _ _ => "invalid dynamic layout"
+  | .extended _ _ => "invalid dynamic layout"
   | .provider _ => "invalid TLS layout"
   | .consumer _ => "invalid TLS consumer layout"
   | .startup _ => "invalid startup layout"
@@ -42,6 +52,8 @@ def Target.diagnostic : Target → String
 def Target.Evidence (t : Target) (b : ByteArray) : Type :=
   match t with
   | .ordinary j => Certificate j b
+  | .plugin j exe => Host.Certificate j b exe
+  | .extended j main => Copies.Certificate j main b (fun _ _ => 0)
   | .provider j => Tls.Certificate j b
   | .consumer x => TlsUse.Certificate x b
   | .startup x => Libc.Certificate x b
@@ -50,6 +62,8 @@ def Target.Evidence (t : Target) (b : ByteArray) : Type :=
 def Target.check (t : Target) (b : ByteArray) : Except String (t.Evidence b) :=
   match t with
   | .ordinary j => audit j b
+  | .plugin j exe => Host.audit j b exe
+  | .extended j main => Copies.audit j main b
   | .provider j => Tls.audit j b
   | .consumer x => TlsUse.audit x b
   | .startup x => Libc.audit x b

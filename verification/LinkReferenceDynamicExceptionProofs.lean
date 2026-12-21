@@ -36,15 +36,15 @@ private theorem mapAt {α β : Type} {f : α → Except String β} {xs : List α
       exact ih more atK
 
 /-- The physical position of an exception record depends only on
-the ordinary group size and the preceding exception record lengths.
+the preceding groups' extent and earlier records of this language.
 Its references still identify the original code and table. -/
 theorem groupedRecord {lang : Language} {uses : List RustStd.Use} {slots : List Slot}
-    {plain : List Frames.Record} {base : Nat} {e : Expected}
-    (ok : place (grouped lang uses slots plain rs) base bases = .ok e)
+    {plain : List Frames.Record} {start base ordinal : Nat} {e : Expected}
+    (ok : place (grouped lang uses slots plain rs start) base bases ordinal = .ok e)
     (input : rs[k]? = some r) :
     ∃ out code data, e.records[k]? = some out ∧ Frames.retain bases r.frame = some code ∧
       bases.find? (·.id == r.table) = some data ∧
-      out.row = ⟨code.span,base+(ordinarySize plain+32+((rs.take k).map recordBytes).sum)⟩ ∧
+      out.row = ⟨code.span,base+(start+ordinarySize plain+32+((rs.take k).map recordBytes).sum)⟩ ∧
       out.lsda = data.address+r.addend ∧ out.instructions = code.instructions := by
   unfold place grouped at ok
   simp only at ok

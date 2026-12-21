@@ -2,6 +2,7 @@ import LinkReferenceDynamicSelection
 import LinkDeltaDynamicIO
 import LinkReferenceDynamicData
 import LinkReferenceDynamicChainRun
+import LinkReferenceDynamicCopy
 import LinkReferenceDynamicComparePointers
 import LinkReferenceDynamicTls
 import LinkReferenceDynamicTlsConsumer
@@ -12,7 +13,7 @@ import LinkReferenceDynamicTlsStartup
 open LinkReference.Dynamic
 
 private def usage := "usage: link-dynamic [--flavor ld.bfd|ld.lld] ([--repair PREVIOUS] -o|--check|--compare-plt|--compare-got|--compare-tls|--compare-data|--compare-pointers|--compare-code|--compare-scope) FILE | --compare-exit FILE STATUS " ++
-  "[-z lazy|-z now] [-z relro|-z norelro] [-z pack-relative-relocs|-z nopack-relative-relocs] " ++
+  "[-z defs|-z undefs|--no-undefined] [--host EXE] [--export-dynamic] [-z lazy|-z now] [-z relro|-z norelro] [-z pack-relative-relocs|-z nopack-relative-relocs] " ++
   "[--pack-dyn-relocs=relr|none] [--hash-style=sysv|gnu|both] [--enable-new-dtags|--disable-new-dtags] [-rpath DIRS] [-Bsymbolic|-Bsymbolic-functions] [--as-needed] (-shared -soname NAME [--version NAME | --version-script FILE] | " ++
   "-pie --dynamic-linker PATH [--glibc [--rust-std LIBSTD]]) OBJECT [OBJECT | LIBRARY | --as-needed | --no-as-needed ...] [--runtime LIBRARY ...] [--against LIBRARY ...]"
 
@@ -22,6 +23,9 @@ private structure Flags where
   output : OutputOptions := {}
   paths : List String := []
   dynRelr : Bool := false
+  defs : Bool := false
+  host : Option String := none
+  exportDynamic : Bool := false
 
 private def chooseHash (f : Flags) (arg : String) : Except String Flags := do
   let style ← match arg with
@@ -35,6 +39,12 @@ private def chooseHash (f : Flags) (arg : String) : Except String Flags := do
 of each and keep option arguments intact even if they look like flags. -/
 private def flags : List String → Flags → Except String (Flags × List String)
   | [], f => pure (f,[])
+  | "-z"::"defs"::xs, f | "--no-undefined"::xs, f => flags xs {f with defs := true}
+  | "-z"::"undefs"::xs, f => flags xs {f with defs := false}
+  | "--host"::path::xs, f => flags xs {f with host := some path}
+  | ["--host"], _ => throw usage
+  | "-E"::xs, f | "--export-dynamic"::xs, f => flags xs {f with exportDynamic := true}
+  | "--no-export-dynamic"::xs, f => flags xs {f with exportDynamic := false}
   | "-z"::"now"::xs, f => flags xs {f with now := true}
   | "-z"::"lazy"::xs, f => flags xs {f with now := false}
   | "-z"::"relro"::xs, f => flags xs {f with output.relro := true}
@@ -74,6 +84,14 @@ private def publish (path : String) (b : ByteArray) (exe : Bool) : IO Unit := do
   if exe then
     IO.setAccessRights path {user := {read := true, write := true, execution := true}}
 
+private def withCopies (prior : Option String) (mode path : String) (j : Job) (main : Option Nat) : IO Unit := do
+  match mode with
+  | "-o" => publish path (← LinkDelta.Dynamic.materialize prior (.extended j main)) true
+  | "--check" =>
+    let _ ← IO.ofExcept (Copies.audit j main (← IO.FS.readBinFile path))
+    pure ()
+  | _ => throw (IO.userError "expected -o or --check for COPY relocations")
+
 private def readInputs (initial : Bool) (args : List String) : IO (List (Bool × ByteArray)) := do
   let mut asNeeded := initial
   let mut inputs := []
@@ -102,7 +120,7 @@ def main (args : List String) : IO Unit := do
       unless n < 256 do throw (IO.userError "exit status must fit in one byte")
       pure (n,tail)
     else pure (0,opts)
-  let (⟨now,binding,output,paths,dynRelr⟩,opts) ← IO.ofExcept (flags opts {})
+  let (⟨now,binding,output,paths,dynRelr,defs,host,exportDynamic⟩,opts) ← IO.ofExcept (flags opts {})
   let paths := match order with
     | .gnu => paths.reverse.eraseDups
     | .lld => paths.reverse
@@ -117,6 +135,8 @@ def main (args : List String) : IO Unit := do
     | "-shared"::"-soname"::name::tail => pure (name,none,none,tail)
     | "-pie"::"--dynamic-linker"::loader::tail => pure ("<main>",none,some (ascii loader),tail)
     | _ => throw (IO.userError usage)
+  if host.isSome && (interp.isSome || defs || !["-o","--check"].contains mode) then
+    throw (IO.userError "expected --host with an open shared link")
   let (script,files) := match files with
     | "--version-script"::file::rest => (some file,rest)
     | opt::rest =>
@@ -178,8 +198,15 @@ def main (args : List String) : IO Unit := do
         let _ ← IO.ofExcept (TlsStartup.audit x (← IO.FS.readBinFile path))
         return ()
       | _ => throw (IO.userError usage)
-    let x ← IO.ofExcept (Libc.prepareMany loader obj more now rust runpath others extra output)
+    -- The compact C startup path only publishes main.
+    let x ← IO.ofExcept (if exportDynamic && rust.isNone then
+        Libc.ordinary loader files.objects others extra now runpath output
+      else Libc.prepareMany loader obj more now rust runpath others extra output)
     IO.ofExcept (Selection.check files (x.job.needed.filter fun n => !Libc.system x.rust n))
+    if !x.job.copies.isEmpty then
+      unless x.tls.isEmpty && x.exceptions.isEmpty && x.rust.isNone && x.classes.isEmpty do
+        throw (IO.userError "expected ordinary C startup with COPY relocations")
+      return ← withCopies prior mode path x.job (some x.main)
     match mode with
     | "-o" => return ← publish path (← build (.startup x)) true
     | "--check" =>
@@ -190,6 +217,8 @@ def main (args : List String) : IO Unit := do
   let tls := infos.any Tls.isProvider
   let consumer := infos.any TlsUse.isConsumer ||
     (tls && infos.any fun f => f.sections.any fun s => s.flags &&& 7 == 6 && s.size > 0)
+  if host.isSome && (consumer || tls) then
+    throw (IO.userError "expected an ordinary plugin")
   if (script.active || binding != .ordinary) && (consumer || tls) then
     throw (IO.userError "version scripts and symbolic binding require an ordinary shared object")
   if consumer then
@@ -210,8 +239,18 @@ def main (args : List String) : IO Unit := do
       Relr.Elf.need (interp.isNone && version.isNone && runpath.isNone && others.isEmpty &&
         extra.isEmpty) "expected unversioned leaf TLS module"
       Tls.prepare (ascii name) (obj::more) now output
-    else prepareMany (ascii name) version interp (obj::more) others extra now runpath script binding output)
+    else prepareMany (ascii name) version interp (obj::more) others extra now runpath script binding output
+      (allowHost := interp.isNone && !defs))
   IO.ofExcept (Selection.check files j.needed)
+  if host.isSome || Host.requested j then
+    let exe ← host.mapM fun file => IO.FS.readBinFile file
+    match mode with
+    | "-o" => return ← publish path (← build (.plugin j exe)) false
+    | "--check" =>
+      let _ ← IO.ofExcept (Host.audit j (← IO.FS.readBinFile path) exe)
+      return ()
+    | _ => throw (IO.userError "expected -o or --check for a plugin")
+  if !j.copies.isEmpty then return ← withCopies prior mode path j none
   match mode with
   | "-o" =>
     let b ← build (if tls then .provider j else .ordinary j)

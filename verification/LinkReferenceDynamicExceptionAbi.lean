@@ -74,6 +74,7 @@ open LinkObjects Relr.Elf Relr.Elf.Objects
 inductive Language where
   | cxx
   | rust (soname : Name)
+  deriving DecidableEq
 
 def Language.rustStd : Language → Bool
   | .cxx => false

@@ -1,4 +1,5 @@
 import LinkHistoryNative
+import LinkHistoryPlanIO
 import LinkSnapshot
 
 namespace LinkHistoryNative
@@ -6,30 +7,10 @@ open LinkObjects
 open LinkObjects.Observed (Plan Kind)
 open System (FilePath)
 
-private def evidence (dir : FilePath) (stem : String) (suffix : String) :
-    IO (Option (ByteArray × ByteArray)) := do
-  let before := dir / s!"obs-{stem}-before"
-  let data := dir / s!"obs-{stem}-{suffix}"
-  unless (← before.pathExists) == (← data.pathExists) do
-    throw (IO.userError s!"{dir}: incomplete {stem} evidence")
-  if ← before.pathExists then
-    return some (← IO.FS.readBinFile before,← IO.FS.readBinFile data)
-  return none
-
 def sample (dir : FilePath) (v : Invocation) (r : LinkInputs.Report) (record : Observed.Record)
     (file : ByteArray) (reference : FilePath) : IO Sample := do
-  let patch ← evidence dir "patch" "plan"
-  let stores ← evidence dir "stores" "queue"
-  if record.route == "rejected" then
-    unless patch.isNone && stores.isNone do
-      throw (IO.userError s!"{dir}: unexpected stores on rejection")
-    return ⟨v,r,record,.rejected file (← IO.FS.readBinFile reference)⟩
-  let p ← match patch,stores with
-    | some (before,data),none => pure (Plan.patch before data)
-    | none,some (before,data) => pure (Plan.replace before data)
-    | none,none =>
-      pure (if record.route == "null" then Plan.unchanged else .expanded file)
-    | some _,some _ => throw (IO.userError s!"{dir}: two producers")
+  let some p ← Observed.readPlan dir record.route file
+    | return ⟨v,r,record,.rejected file (← IO.FS.readBinFile reference)⟩
   let notes := (← IO.FS.readFile (dir / "dependencies")).splitOn " "
   let cache ← IO.FS.readBinFile (dir / "cache")
   let side ← IO.FS.readBinFile (dir / "replace")

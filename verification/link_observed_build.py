@@ -50,12 +50,12 @@ def graph(events, changed):
     return order
 
 
-def build(root, instrument):
+def build(root, instrument, crates=OBSERVED):
     from link_rooms import instrument as rooms
     from link_rounds import instrument as rounds
 
     sources = {}
-    for crate in OBSERVED:
+    for crate in crates:
         src = shutil.copytree(ROOT / "crates" / crate / "src", root / crate)
         sources[crate] = src
         file = src / "lib.rs"

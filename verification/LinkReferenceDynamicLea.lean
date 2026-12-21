@@ -1,3 +1,4 @@
+import LinkReferenceDynamicPatch
 import LinkReferenceDynamicFixups
 
 /-! GCC -fPIE can materialize the address of an imported type with
@@ -23,7 +24,6 @@ and ModR/M bytes too. Ordinary GOT fixups supply the displacement. -/
 def patch (loads : List Access) (p : Piece) :=
   if p.label != ".text" || loads.isEmpty then p else
     let ws := loads.map fun a => Relr.FileHistory.word 1 false (a.offset-2) 0x8b
-    let data := Relr.Store.queue (fun i => p.content.getD i 0) ws
-    {p with content := Relr.Store.read data 0 p.content.length}
+    {p with content := patched p.content ws}
 
 end LinkReference.Dynamic.Lea

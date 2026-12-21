@@ -8,6 +8,7 @@ namespace Exceptions
 open LinkObjects Relr.Elf Relr.Elf.Objects
 
 structure Record where
+  language : Language
   off : Nat
   frame : Frames.Record
   table : Nat
@@ -29,8 +30,8 @@ private def pcTarget (b : ByteArray) (f : FileInfo) (p off : Nat) : ResultOf Obj
   let some s := f.symbols[number b (p+12) 4]? | throw "bad exception frame symbol"
   return s
 
-/-- Canonical output places all zR records first, then the one
-personality group. The offsets refer to the newly placed FDEs. -/
+/-- Canonical output places all zR records first, then one group per
+personality. The offsets refer to the newly placed FDEs. -/
 def recordBytes (r : Record) := 21+r.frame.instructions.length
 
 def position : Nat → List Record → List Record
@@ -41,8 +42,8 @@ def ordinarySize (plain : List Frames.Record) :=
   if plain.isEmpty then 0 else 24+(plain.map fun r => 16+r.instructions.length).sum
 
 def grouped (lang : Language) (uses : List RustStd.Use) (slots : List Slot)
-    (plain : List Frames.Record) (rs : List Record) : Input :=
-  let origin := ordinarySize plain
+    (plain : List Frames.Record) (rs : List Record) (start := 0) : Input :=
+  let origin := start+ordinarySize plain
   ⟨lang,uses,slots,origin+32+(rs.map recordBytes).sum,plain,origin,position (origin+32) rs⟩
 
 private def exceptionRecord (lang : Language) (b : ByteArray) (f : FileInfo) (u : UnitFile)
@@ -62,7 +63,7 @@ private def exceptionRecord (lang : Language) (b : ByteArray) (f : FileInfo) (u 
   let types ← handlers b f u t (addend+payload.length) terminal
   let codeBytes := Relr.Store.read (bytes b) (q+21) (next-off-21)
   let frame : Frames.Record := ⟨code.sect,number b (p+16) 8,len,codeBytes⟩
-  return ⟨off,frame,table.sect,addend,payload,types⟩
+  return ⟨lang,off,frame,table.sect,addend,payload,types⟩
 
 /-- A GNU FDE can refer past another CIE to a previously emitted
 group. Select the encoding by its actual backlink, not by adjacency.

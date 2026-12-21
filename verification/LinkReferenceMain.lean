@@ -1,5 +1,6 @@
 import LinkReferenceArchArchive
 import LinkReferenceArchAudit
+import LinkReferenceAArch64Prefix
 import LinkReferenceEmptyAudit
 import LinkReferenceFrameAudit
 import LinkReferenceStripped
@@ -215,8 +216,11 @@ private def readRequest (a : Arguments) (roots : ScriptRoots.Roots)
           RiscV.choose objects (a.relax.getD true) (a.gp.getD false)
         else if a.gp.isSome then throw "gp relaxation requires RISC-V"
         else pure arch
-        let base ← Arch.prepare arch objects a.gc opt
-        target.words trial base (fun b => Arch.prepare arch (objects ++ [b]) a.gc opt)
+        let prepare := fun files => do
+          let plan ← Arch.prepare arch files a.gc opt
+          if a.extend then AArch64.Prefix.prepare plan else pure plan
+        let base ← prepare objects
+        target.words trial base (fun b => prepare (objects ++ [b]))
       return .inr (← IO.ofExcept (target.resolve opt build))
   if a.extend then throw (IO.userError "--extend-branches requires AArch64")
   if a.relax.isSome || a.gp.isSome then throw (IO.userError "relaxation options require AArch64 or RISC-V")

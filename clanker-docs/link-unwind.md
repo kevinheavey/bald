@@ -119,8 +119,8 @@ selects code and retains the FDEs for those sections. Ordinary bytes and
 relocation fields pass the static load checks at the candidate's actual
 placements. Each retained FDE must fit a file-backed executable range.
 For stripped files the entry point and relocated references must locate
-every live contribution. The audit currently takes unscripted inputs
-without TLS.
+every live contribution. Unscripted inputs can also include
+[local-exec TLS](link-tls.md#auditing-a-different-tls-layout).
 
 The [stream reader](../verification/LinkReferenceFrameStream.lean)
 starts at the unique PT_GNU_EH_FRAME and needs no section directory.
@@ -129,7 +129,8 @@ records, and checks the separate data-relative search table. The stream
 can end with a zero word or exactly at the end of the file-backed LOAD.
 With no live FDEs, the loader may see an empty index or no index. A
 retained record must have the input CFA bytes in loaded memory, with at
-most four extra zero bytes for alignment.
+most four extra zero bytes for alignment. For a leaf whose entire
+program is padding, GNU ld can also remove four NOPs.
 
 The [proofs](../verification/LinkReferenceFrameAuditProofs.lean) give
 the file mapping of the whole code range and characterize lookup at
@@ -297,8 +298,8 @@ personality or RTTI reference supplies the pointer for all its users.
 establish that selection rule and preserve the handler index and type
 when redirecting each LSDA reference. All code, TLS, arrays and exception
 data then go through the regular multi-object placement and resolution
-passes. The exception CIE and its absolute personality relocation each
-occur once. Both `-fno-plt` and direct calls are supported.
+passes. Each personality contributes one exception CIE and one
+absolute relocation. Both `-fno-plt` and direct calls are supported.
 
 [The multi-object replay](../verification/link_libc_cxx_objects.py)
 runs a C++ throw through a C frame compiled with `-fexceptions`.
@@ -469,3 +470,37 @@ python3 verification/link_libc_rust_objects.py "$LEAN_PATH/LinkReferenceDynamicM
 
 The executable uses a shared libstd. Static rlib selection, Rust
 language semantics and the panic implementation are outside the proof.
+
+### Unwinding between Rust and C++
+
+With `--glibc --rust-std LIBSTD`, supply C++ and Rust regular objects
+in either order. The [reader](../verification/LinkReferenceDynamicExceptionObjects.lean)
+checks each object's personality reference and its relocation before
+applying the corresponding LSDA rules. Each object can name one
+personality. After discarding duplicate code, the writer emits a shared
+zR group if needed and a separate zPLR group for each live personality.
+One PC-sorted search index covers the entire stream.
+
+[`groupedLanguages`](../verification/LinkReferenceDynamicExceptionObjectProofs.lean)
+establishes one group per language and preserves its record order.
+[`Libc.dispatch`](../verification/LinkReferenceDynamicLibcProofs.lean)
+follows a rebased PC through the index, FDE backlink and CIE pointer to
+the selected runtime symbol and its version. Given a resolving scope,
+every valid relocation schedule puts that function in the slot.
+The C++ personality is versioned against libstdc++. The Rust personality
+comes from the supplied shared libstd.
+
+The [interop replay](../verification/link_libc_interop.py) links
+[a Rust crate](../verification/link_libc_interop.rs) and
+[a C++ caller](../verification/link_libc_interop.cc) compiled with GCC
+or Clang. A C++ exception crosses a Rust `Drop` before a typed C++ catch.
+A boxed Rust panic crosses a C++ destructor before `catch_unwind`.
+The calls use `extern "C-unwind"` at the Rust boundary. Each thread
+checks both TLS counters after every normal and exceptional return.
+The replay compares GNU ld and Bald with Lean, switches the input order,
+and rejects crossed backlinks, personality pointers and symbol indices.
+It leaves catching a foreign exception outside the supported behavior.
+
+```sh
+python3 verification/link_libc_interop.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf --clang clang
+```

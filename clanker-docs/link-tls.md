@@ -7,8 +7,9 @@ when an object or archive contains SHF_TLS or STT_TLS. Use `--runtime`
 to request that builder explicitly. It uses the same archive ordering,
 symbol resolution, section GC and byte writer as the ordinary reference
 link. Use `--check` with the same inputs to validate its directory and
-live fields. The [frame audits](link-unwind.md#auditing-static-runtime-images)
-currently apply to static runtime images without TLS.
+live fields. For unscripted links use `--audit` or `--audit-stripped`
+to check independently linked executables, including their
+[frame indexes](link-unwind.md#auditing-static-runtime-images).
 
 Without a script, [the TLS planner](../verification/LinkReferenceTls.lean) places live
 `.tdata` contributions before `.tbss`, preserving input order within
@@ -65,10 +66,43 @@ and field contract. `Runtime.link_correct` proves that a successful
 runtime link passes the checker. These results do not prove the runtime
 input decoder, the kernel or the machine code that installs FS.
 
+## Auditing a different TLS layout
+
+The [static audit](../verification/LinkReferenceTlsAudit.lean) reads
+PT_TLS and derives the candidate TP from the aligned end of its memory
+extent. Each selected contribution must fit at its own alignment.
+The file range ends with the last initializer, the memory range ends
+with the last contribution, and no two TLS contributions overlap.
+The whole initializer maps to the indicated bytes through PT_LOAD.
+A zero-only block has no file bytes to check. Ordinary data can occupy
+the same virtual range as `.tbss`, which lives in the per-thread copy.
+
+The named audit rebases STT_TLS offsets and checks symbol sizes,
+binding, visibility and the section's storage type and bounds. The
+stripped audit starts at the entry point, follows TP-relative fields
+and can follow a relocated pointer inside an initializer back to
+ordinary data. Every placement still has to satisfy the byte checks.
+As for ordinary code, unreachable anonymous storage can prevent recovery.
+
+Given a selected site and its TLS winner, the [proofs](../verification/LinkReferenceTlsAuditProofs.lean)
+relate the mapped field to the candidate TP. For a literal or zero-filled
+byte, `Tls.Audit.delivered` reads the original value at the resulting
+address in any valid collection of initialized thread blocks. Two images
+can use different orders and different TPOFFs while delivering that value.
+
+```sh
+ld.bfd -static --eh-frame-hdr -o app start.o access.o vars.o
+"$LEAN_PATH/LinkReferenceMain" --audit app --eh-frame-hdr start.o access.o vars.o
+"$LEAN_PATH/LinkReferenceMain" --audit-stripped app --eh-frame-hdr start.o access.o vars.o
+```
+
 ## Reproduction
 
 Use the toolchain and build commands in [link-reference](link-reference.md).
-Run from the repository root, omitting `--bald` for a GNU ld comparison alone.
+Run from the repository root. The replay uses GNU ld, LLD when available
+and optionally Bald. It audits full and sectionless images, including
+reordered initializers, then checks mutations against the corresponding
+contracts.
 
 ```sh
 python3 verification/link_reference_tls.py "$LEAN_PATH/LinkReferenceMain" --bald target/debug/bald-elf
@@ -349,7 +383,9 @@ C++ objects use the same multi-object packing as C and can include
 ordinary BSS and global constructors. Rust objects use the same placement,
 including TLS from separate crates. They support hidden function
 definitions, indirect calls, function loads
-and local pointers in `.data.rel.ro.*`.
+and local pointers in `.data.rel.ro.*`. A
+[mixed Rust and C++ program](link-unwind.md#unwinding-between-rust-and-c)
+can run both languages' cleanups while unwinding on each pthread.
 Use `-rpath DIRS` before `-pie` to supply a RUNPATH for these programs.
 
 [The checker](../verification/LinkReferenceDynamicLibc.lean) decodes

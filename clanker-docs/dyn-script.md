@@ -39,6 +39,11 @@ that checks the final placement against its own definitions.
   `subtract`, `lld_reject`, `forced` and `choose` cover arithmetic, address
   ownership, ABSOLUTE and conditional selection. `computed` connects a
   successful source evaluation to the parsed tree and its published value.
+* [DynScriptGlob](../verification/DynScriptGlob.lean) proves that a
+  wildcard match accepts precisely the strings described by its atoms.
+  A star matches any sequence, including none. Other atoms consume one
+  character. The [parser](../verification/DynScriptPatterns.lean) keeps
+  word boundaries for these patterns and quoted section names.
 * [DynScriptOrder](../verification/DynScriptOrder.lean) discovers unclaimed
   inputs, places them by GNU section class or LLD rank proximity and preserves
   the original command order and exact command multiplicities (`inventory`).
@@ -117,7 +122,7 @@ The composed grammar reads an optional MEMORY block with literal
 origins and lengths followed by one SECTIONS block. Outputs may name
 a region with `>name` or use the first matching attribute list.
 The SECTIONS block accepts assignments, explicit
-or implicit output addresses, exact and trailing-star patterns, multiple
+or implicit output addresses, exact names, general glob patterns, multiple
 patterns within a selector, KEEP, top-level and in-body ASSERT with a simple quoted
 message, data commands and `(NOLOAD)` sections. NOLOAD allows NOBITS
 inputs and reserves space with the location counter. It rejects
@@ -131,8 +136,7 @@ for nonempty allocated PROGBITS and NOBITS inputs with neither SHF_MERGE
 nor SHF_EXCLUDE. It copies raw input bytes, assumes ordinary zero padding,
 and limits each in-body location-counter gap to 1 MiB.
 
-Further work for the standalone interpreter includes file-qualified
-and general glob rules, PROVIDE, INCLUDE, INSERT, forward references, quoted names,
+Further work for the standalone interpreter includes file-qualified rules, PROVIDE, INCLUDE, INSERT, forward references,
 special orphan policies, empty-section removal, separate load regions,
 overlays and declared program headers.
 The image predicate here covers section data and script-assigned symbols.

@@ -12,7 +12,7 @@ structure Image where
   job : Job
   fields : List Field
   main : Nat
-  exceptions : Option Exceptions.Expected
+  exceptions : List Exceptions.Expected
   fixups : Fixups
   rust : Option RustStd.Library
   tls : List ExecTls.Use
@@ -58,13 +58,12 @@ def prepare (loader : Name) (b : ByteArray) (now : Bool := false)
       if start ≤ f.file && f.file < start+p.content.length then
         some {f.write with offset := f.file-start} else none
     let ws := if p.label == ".text" then ⟨0,stub x.entry⟩ :: patches else patches
-    let data := Relr.Store.queue (fun i => p.content.getD i 0) ws
-    {p with content := Relr.Store.read data 0 p.content.length}
+    {p with content := patched p.content ws}
   let j := {x.initial with pieces := pieces}
   let final := x.fixups.layout j
   need (locations == x.groups.flatMap (Group.bases final.spots) &&
     x.fixups.fields l.spots == x.fixups.fields final.spots && threadPointer l == threadPointer final) "unstable PIE placement"
-  let exceptions ← x.exceptions.mapM (Exceptions.place · (addr final.spots ".eh_frame") locations)
+  let exceptions ← x.exceptions.toList.mapM (Exceptions.place · (addr final.spots ".eh_frame") locations)
   return ⟨j,fields,base+x.entry,exceptions,x.fixups,std,[],[],none⟩
 
 def Image.physical (x : Image) (b : ByteArray) : LinkLayout.Image :=
@@ -110,7 +109,7 @@ structure Certificate (x : Image) (b : ByteArray) where
   valid : LinkLayout.Valid (x.physical b)
   frames : Frames.check x.job.ranges b true
   installed : x.fixups.Installed x.layout.spots b obj
-  exceptions : ∀ e ∈ x.exceptions.toList, x.job.ranges ≠ [] ∧ Exceptions.Installed e b obj x.classes
+  exceptions : ∀ e ∈ x.exceptions, x.job.ranges ≠ [] ∧ Exceptions.Installed e b obj x.classes
   classes : ∀ d ∈ x.classes, d.Installed x.classes x.layout.spots b obj
   handle : Batch.Handle.Installed x.handle x.job x.layout.spots b obj
 
@@ -126,7 +125,7 @@ def audit (x : Image) (b : ByteArray) : Except String (Certificate x b) := do
           if entry : Entry x b o then
             if valid : LinkLayout.Valid (x.physical b) then
               if frames : Frames.check x.job.ranges b true then
-                if exc : ∀ e ∈ x.exceptions.toList, x.job.ranges ≠ [] ∧ Exceptions.Installed e b o x.classes then
+                if exc : ∀ e ∈ x.exceptions, x.job.ranges ≠ [] ∧ Exceptions.Installed e b o x.classes then
                   if fix : x.fixups.Installed x.layout.spots b o then
                     if tls : ExecTls.Installed x.tls x.layout.spots (threadPointer x.layout) x.fields o b then
                       if classes : ∀ d ∈ x.classes, d.Installed x.classes x.layout.spots b o then

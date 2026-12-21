@@ -1,3 +1,4 @@
+import DynScriptPatterns
 import DynRegionMemory
 
 namespace Relr.Dynamic.Script
@@ -254,6 +255,7 @@ def evaluate (e : Env) : Tree → Option Val
   | .call fn a => do
     if ["DEFINED","CONSTANT","ADDR","LOADADDR","SIZEOF","ALIGNOF","ORIGIN","LENGTH"].contains fn then
       let .atom k := a | none
+      let k := unquote k
       if e.lld && fn == "SIZEOF" && (e.findSection k).isNone then return plain e 0
       read e fn k
     else

@@ -56,7 +56,7 @@ def scan (symbol : Reader) : Nat → Script.Words → ResultOf (Roots × Script.
 def parse (symbol : Reader) (src : Option String) : ResultOf (Roots × Option String) := do
   let some s := src | return ({},none)
   if !s.contains "ENTRY" && !s.contains "EXTERN" then return ({},src)
-  let some tokens := Script.tokens s | throw "invalid script"
+  let some tokens := Script.layoutTokens s | throw "invalid script"
   let (roots,words) ← scan symbol (tokens.length+1) tokens
   return (roots,some (String.intercalate " " words))
 

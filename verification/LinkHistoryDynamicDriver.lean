@@ -51,7 +51,7 @@ private def files (v : Invocation) (r : Request) : List String :=
     let flag := match x with | .object _ => false | .library _ a => a
     s!"input {path} {flag.toNat}"
 
-private def expansion (v : Invocation) (r : Request) : List String :=
+private def expansion (v : Invocation) (r : Request) (system : List String) : List String :=
   let inputs := (filenames v).zip r.inputs
   let units := inputs.map fun (path,x) => match x with
     | .object _ => s!"object {path}"
@@ -62,11 +62,15 @@ private def expansion (v : Invocation) (r : Request) : List String :=
   let dsos := r.inputs.filterMap fun x => match x with
     | .library i _ => some s!"prepared {name i}"
     | _ => none
-  units ++ ["prepare ok"] ++ objects ++ dsos
+  units ++ system.map (fun path => s!"dso {path} 0") ++ ["prepare ok"] ++ objects ++ dsos ++
+    system.map (fun path => s!"prepared {path}")
 
-def driver (v : Invocation) (r : Request) (k : Kind) : List String :=
+/-- A TLS command can supply the glibc loader after the user inputs.
+It has the same name on disk and in its SONAME and is never as-needed. -/
+def driver (v : Invocation) (r : Request) (k : Kind) (system : List String := []) : List String :=
   ["argv " ++ String.intercalate " " v.args,configuration r] ++ files v r ++
+    system.map (fun path => s!"input {path} 0") ++
     (if k.warm then events k else
-      k.probe ++ expansion v r ++ (events k).drop (k.probe.length+1))
+      k.probe ++ expansion v r system ++ (events k).drop (k.probe.length+1))
 
 end LinkHistoryDynamic

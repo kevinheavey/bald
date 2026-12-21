@@ -148,7 +148,9 @@ and file system access happen at the CLI boundary.
 The [runtime image builder](link-tls.md) supports x86-64 local-exec
 TLS, including zero-filled storage and cross-object definitions. The
 front end selects it for TLS inputs or with `--runtime`. Use `--check`
-for these images. The executable must install FS before accessing TLS.
+for the generated layout. Both [TLS audits](link-tls.md#auditing-a-different-tls-layout)
+also accept different layouts for unscripted executables. The executable
+must install FS before accessing TLS.
 
 ## Static visibility
 
@@ -442,6 +444,10 @@ The [overlap check](../verification/LinkReferenceSeparation.lean)
 sorts a copy of the address ranges and checks consecutive neighbors.
 For equal starts, shorter ranges come first. The proof covers empty
 ranges too and establishes the same pairwise condition in input order.
+[File field validation](../verification/LinkLayout.lean) uses the same
+algorithm on file offsets and widths. This matters for large instruction
+sections, where every unrelocated byte is a separate literal. Sorting
+the ranges leaves the writes in their original order.
 
 The [compiled planner](../verification/LinkReferenceBuckets.lean)
 indexes eligible inputs by their output name, flags and storage class,
@@ -550,6 +556,13 @@ overflows and stale region assignments. GNU ld associates a top-level
 any allocation. The audit also accepts the absolute association used
 by Bald's default personality. `ABSOLUTE(ORIGIN(RAM))` forces the latter.
 
+Section patterns support `*` anywhere in the name, `?`, bracket
+lists and ranges, negation with `!` or `^`, and backslash escapes.
+For example, `KEEP(*(SORT_BY_NAME(.data.a?[1-3].end)))` keeps, sorts
+and consumes matching inputs. Quoted input and output names can include
+punctuation. [Tests](../verification/link_reference_patterns.py)
+compare addresses and GC results with GNU ld, LLD and both Bald modes.
+
 The [selector index](../verification/DynScriptIndex.lean) groups inputs
 by exact names in source order. It also indexes exact `KEEP` patterns
 before GC. The [placement proof](../verification/LinkReferenceScriptPool.lean)
@@ -559,7 +572,7 @@ share the index. A wildcard or combined selector partitions the remaining
 inputs in order, so a later exact name cannot recover an earlier match.
 
 The planner consumes live contributions in selector order, including
-exact names, trailing stars, sorting, overlapping selectors and orphan
+exact names, general wildcard patterns, sorting, overlapping selectors and orphan
 insertion. A selector-only body with no matches emits no header.
 Top-level assignments to `.` and output addresses can refer to earlier
 sections. `ASSERT` can appear between outputs or inside a body.
@@ -955,7 +968,7 @@ also describes discarded code, the runtime builder keeps just its live
 records. Use `--eh-frame-hdr` to request the [compact representation and
 search index](link-unwind.md#fresh-links) even without GC. LLVM
 SHT_X86_64_UNWIND inputs also select the runtime builder. Use `--check`
-for the generated layout. For unscripted inputs without TLS, both
+for the generated layout. For unscripted inputs, both
 [alternate-layout audits](link-unwind.md#auditing-static-runtime-images)
 recover compact frame records and the search index from PT_GNU_EH_FRAME.
 
@@ -1349,7 +1362,10 @@ placements from the entry and relocation graph alone.
    branches of `resolve_general` are outside this proof.
 
 3. [Collect](../verification/aeneas/LinkBatchSymbols.lean) runs that
-   lookup once per symbol slot, including slot zero. Every active
+   lookup once per physical symbol slot, including the null entry
+   of a present table. [A symbol-free input](../verification/aeneas/LinkBatchLoop.lean)
+   has zero slots, accepts an empty name list and passes its initialized
+   sections through either writer unchanged. Every active
    decoded row indexes the same decision as the reference. Resolution
    does not depend on the relocation kind, offset or intermediate
    buffer. Unused symbols may stay unresolved.
@@ -1494,13 +1510,23 @@ placements from the entry and relocation graph alone.
    the same local number only for the same key or unkeyed pair.
    The input still has to fit the native counts and host slices.
 
+   [The name scan](../verification/aeneas/LinkBatchNames.lean) starts
+   at the physical `sh_info` boundary and reads every nonlocal row with
+   the translated ELF symbol, binding and string readers. It recovers
+   the original name bytes and undefined-weak flag in file order, even
+   for unused slots. An absent symbol table yields an empty list.
+
    [Whole-link numbering](../verification/aeneas/LinkBatchShards.lean)
    shares this allocation across every initialized contribution in a
    fresh link. An input supplies the shard and key or unkeyed pair of
    each nonlocal slot in file order. Repeated labels in a file must
-   have identical symbol queries. The [identity proof](../verification/aeneas/LinkKeyIdentity.lean)
+   resolve to the same destination. For two references to the same
+   name, [this holds exactly when](../verification/aeneas/LinkBatchWeak.lean)
+   the undefined-weak flags match or resolution selects a definition.
+   A missing strong name has no destination. A missing weak name has
+   the weak zero target. The [identity proof](../verification/aeneas/LinkKeyIdentity.lean)
    and the [file proof](../verification/aeneas/LinkBatchPartition.lean)
-   then derive the ID bounds and equal-query condition for both writers.
+   then derive the ID bounds and agreement for both writers.
    The same result applies to audited images and sharded COMDAT selection
    through `Agrees.numbered`. Routing names to the right shards and
    relating their labels to the input symbol table are still assumptions.
@@ -1509,12 +1535,20 @@ placements from the entry and relocation graph alone.
    enumerates the original presence flags and first unkeyed occurrences.
    The [owner proof](../verification/aeneas/LinkBatchOwners.lean) recovers
    the corresponding label and destination for each published file slot.
-   If different files give those labels the same reference queries,
+   If different files give those labels equivalent reference queries,
    they read [the same destinations](../verification/aeneas/LinkBatchShared.lean)
    in global ID order. Their normalized representative slots can differ.
    [The field proof](../verification/aeneas/LinkBatchFields.lean) checks
    the eager address, the weak or section definition in both contexts
    and the defining symbol's size for every ID used by a file.
+
+   [The archive fixture](../verification/link_reference_partition.py)
+   reaches the native GNU sharding thresholds with a dormant member.
+   The two selected objects read the same globals in different orders,
+   including weak references to strong definitions. It checks GNU ld
+   and both Bald driver modes against the selected inputs, compares
+   single- and multi-worker output, and corrupts both address and
+   size fields to check rejection.
 
    [The replay](../verification/aeneas/LinkSlotInput.lean) passes
    the two slices returned by the local loop into the global loop.

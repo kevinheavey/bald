@@ -120,13 +120,13 @@ open LinkObjects.Unwind
 /-- The indirect CIE pointer reaches the location of the expected
 personality relocation for every load bias. -/
 theorem personality (c : Certificate x b) {e : Exceptions.Expected}
-    (has : x.exceptions = some e) (bias : Nat) :
+    (has : e ∈ x.exceptions) (bias : Nat) :
     rip (bias+(e.cie+19)) (number b (e.cie+19) 4) = bias+e.slot ∧
     e.language.library ∈ c.obj.dir.needed ∧
     ∃ (i : Nat) (s : Relr.Dynamic.Symbol), c.obj.raw[i]? = some ⟨e.language.personality,0x12,0,0,0⟩ ∧
       c.obj.vers.entries[i]? = some e.language.version ∧
-      c.obj.symbols[i]? = some s ∧ Exceptions.firstRela c.obj = some ⟨e.slot,.absolute s 0⟩ := by
-  obtain ⟨_,fit,field,⟨lib,i,_,sym,ver,present,req⟩,_⟩ := c.exceptions e (by simp [has])
+      c.obj.symbols[i]? = some s ∧ (Exceptions.relas c.obj)[e.ordinal]? = some ⟨e.slot,.absolute s 0⟩ := by
+  obtain ⟨_,fit,field,⟨lib,i,_,sym,ver,present,req⟩,_⟩ := c.exceptions e has
   obtain ⟨s,eq⟩ := Option.isSome_iff_exists.mp present
   rw [field]
   exact ⟨displacement fit bias,lib,i,s,sym,ver,eq,by simpa [eq] using req⟩
@@ -135,13 +135,13 @@ theorem personality (c : Certificate x b) {e : Exceptions.Expected}
 whose LSDA field leads to the original call-site and action bytes.
 The CFA program following that field is also unchanged. -/
 theorem exceptionTable (c : Certificate x b) {e : Exceptions.Expected}
-    (has : x.exceptions = some e) {r : Exceptions.Placed} (member : r ∈ e.records)
+    (has : e ∈ x.exceptions) {r : Exceptions.Placed} (member : r ∈ e.records)
     (bias pc : Nat) (inside : Contains ⟨bias+r.row.span.start,r.row.span.size⟩ pc) :
     (∃ t, output b true true = .ok t ∧ search t.index (pc-bias) = some r.row) ∧
     rip (bias+(r.row.fde+17)) (number b (r.row.fde+17) 4) = bias+r.lsda ∧
     Relr.Store.read (bytes b) r.lsda r.payload.length = r.payload ∧
     Relr.Store.read (bytes b) (r.row.fde+21) r.instructions.length = r.instructions := by
-  obtain ⟨nonempty,_,_,_,rows⟩ := c.exceptions e (by simp [has])
+  obtain ⟨nonempty,_,_,_,rows⟩ := c.exceptions e has
   obtain ⟨inFile,fit,field,data,code,_⟩ := rows r member
   obtain ⟨t,read,ok,_⟩ := FrameIndex.lookup c.frames nonempty
   rw [field]
@@ -150,12 +150,38 @@ theorem exceptionTable (c : Certificate x b) {e : Exceptions.Expected}
   · simp only [Contains] at inside ⊢
     omega
 
+/-- Follow the PC search, physical FDE backlink, CIE indirection and
+the matching absolute relocation, even when several languages have
+identically encoded CIEs. Every valid schedule installs this handler. -/
+theorem dispatch (c : Certificate x b) {e : Exceptions.Expected}
+    (has : e ∈ x.exceptions) {r : Exceptions.Placed} (member : r ∈ e.records)
+    (bias pc : Nat) (inside : Contains ⟨bias+r.row.span.start,r.row.span.size⟩ pc) :
+    (∃ t, output b true true = .ok t ∧ search t.index (pc-bias) = some r.row) ∧
+    bias+r.row.fde+4 - number b (r.row.fde+4) 4 = bias+e.cie ∧
+    rip (bias+(e.cie+19)) (number b (e.cie+19) 4) = bias+e.slot ∧
+    e.language.library ∈ c.obj.dir.needed ∧
+    ∃ (i : Nat) (s : Relr.Dynamic.Symbol), c.obj.raw[i]? = some ⟨e.language.personality,0x12,0,0,0⟩ ∧
+      c.obj.vers.entries[i]? = some e.language.version ∧ c.obj.symbols[i]? = some s ∧
+      Relr.Dynamic.Request.mk e.slot (.absolute s 0) ∈ c.obj.rs ∧
+      ∀ scope, applies scope c.obj.mem c.obj.rs →
+        ∀ schedule, List.Perm schedule (c.obj.rs.map Relr.Dynamic.Request.lower) →
+          ∃ v, ResolvedWith false scope s v ∧
+            peek 8 (relocate scope c.obj.mem c.obj.rs bias schedule) e.slot = v % 2^64 := by
+  obtain ⟨hit,_⟩ := exceptionTable c has member bias pc inside
+  obtain ⟨_,_,_,_,rows⟩ := c.exceptions e has
+  obtain ⟨_,_,_,_,_,_,back,_⟩ := rows r member
+  obtain ⟨ptr,lib,i,s,sym,ver,slot,rel⟩ := personality c has bias
+  have req := (List.mem_filter.mp (List.mem_of_getElem? rel)).1
+  refine ⟨hit,by omega,ptr,lib,i,s,sym,ver,slot,req,?_⟩
+  intro scope ok schedule pm
+  exact ((apply_sound ok bias pm).1 _ req).2
+
 /-- A positive type filter counts backwards in four-byte units from
 the LSDA end. Follow the physical signed displacement to the RTTI
 slot. Under any valid relocation schedule this slot receives the
 selected object address from the supplied symbol scope. -/
 theorem catchType (c : Certificate x b) {e : Exceptions.Expected}
-    (has : x.exceptions = some e) {r : Exceptions.Placed} (member : r ∈ e.records)
+    (has : e ∈ x.exceptions) {r : Exceptions.Placed} (member : r ∈ e.records)
     {t : Exceptions.TypeEntry} (typed : t ∈ r.types) (ext : Cxx.imported t.name) (bias : Nat) :
     let p := r.typeField t
     0 < t.index ∧ r.lsda ≤ p ∧ p+4*t.index = r.lsda+r.payload.length ∧
@@ -169,8 +195,8 @@ theorem catchType (c : Certificate x b) {e : Exceptions.Expected}
         ∀ schedule, List.Perm schedule (c.obj.rs.map Relr.Dynamic.Request.lower) →
           ∃ v, ResolvedWith false scope s v ∧
             peek 8 (relocate scope c.obj.mem c.obj.rs bias schedule) t.slot = v % 2^64 := by
-  obtain ⟨_,_,_,_,rows⟩ := c.exceptions e (by simp [has])
-  obtain ⟨_,_,_,_,_,types⟩ := rows r member
+  obtain ⟨_,_,_,_,rows⟩ := c.exceptions e has
+  obtain ⟨_,_,_,_,_,types,_⟩ := rows r member
   obtain ⟨pos,fit,reach,field,nz,installed⟩ := types t typed
   rw [ite_eq_left ext] at installed
   obtain ⟨lib,i,_,idx,raw,ver,s,ref,req⟩ := installed
@@ -187,7 +213,7 @@ theorem catchType (c : Certificate x b) {e : Exceptions.Expected}
 handler, both indirections receive the very same RTTI pointer. The
 loader can process their GLOB_DAT and absolute requests in either order. -/
 theorem typeAgreement (c : Certificate x b) {e : Exceptions.Expected}
-    (has : x.exceptions = some e) {r : Exceptions.Placed} (member : r ∈ e.records)
+    (has : e ∈ x.exceptions) {r : Exceptions.Placed} (member : r ∈ e.records)
     {t : Exceptions.TypeEntry} (typed : t ∈ r.types) (ext : Cxx.imported t.name)
     {a : Access} (mem : a ∈ x.fixups.indirect)
     (same : a.sym = (c.obj.raw.map DynSym.name).idxOf t.name)

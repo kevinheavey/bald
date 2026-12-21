@@ -3,6 +3,7 @@ import LinkReferenceArrayImage
 import LinkReferenceUnwindProofs
 import LinkReferenceFrameAuditProofs
 import LinkReferenceTlsProofs
+import LinkReferenceTlsAuditProofs
 import LinkReferenceScriptFrameProofs
 import LinkReferencePadding
 import LinkReferenceCoalescing
@@ -16,6 +17,7 @@ import LinkReferenceScriptPhdrProofs
 import LinkReferenceScriptRootProofs
 import LinkReferenceScriptDataProofs
 import LinkReferenceAArch64Conditional
+import LinkReferenceAArch64PrefixProofs
 import LinkReferenceAArch64GotProofs
 import LinkReferenceArchArchiveProofs
 import LinkReferenceArchFrameProofs
@@ -83,6 +85,8 @@ run_cmd do
       ``AArch64.address_read, ``AArch64.address_image, ``AArch64.Relax.address_image,
       ``AArch64.reused, ``AArch64.covered, ``AArch64.extended, ``AArch64.guard_read,
       ``AArch64.gotLoad_read, ``AArch64.gotLoad_image, ``AArch64.gotRelative_read,
+      ``AArch64.Prefix.planned, ``AArch64.Prefix.distance,
+      ``AArch64.Prefix.contents, ``AArch64.Prefix.guard_image,
       ``AArch64.conditional_image, ``AArch64.Relax.conditional_image,
       ``AArch64.Relax.branch_image, ``AArch64.Relax.compact_read, ``AArch64.Relax.pair_image,
       ``AArch64.branch_exact, ``AArch64.branch_read, ``AArch64.adrp_read, ``AArch64.low_read,
@@ -107,6 +111,7 @@ run_cmd do
       ``ScriptData.loaded_reservation, ``Packing.ScriptLayout.reservation,
       ``ScriptRoots.override, ``ScriptRoots.requests, ``ScriptRoots.retained,
       ``ScriptRoots.winner, ``ScriptRoots.kept,
+      ``Relr.Dynamic.Script.Glob.accept_iff,
       ``Relr.Dynamic.Script.Index.compiled, ``Relr.Dynamic.Script.Index.roots_eq,
       ``Packing.ScriptLayout.Pool.take_eq,
       ``ScriptPhdr.grouped, ``ScriptPhdr.output_order,
@@ -155,7 +160,7 @@ run_cmd do
       ``Merge.alias_base, ``Merge.alias_row,
       ``Boundaries.resolved, ``Boundaries.winner, ``Boundaries.published, ``Boundaries.relocated,
       ``Boundaries.linked, ``Boundaries.checked_image, ``Boundaries.accepted, ``Boundaries.audited,
-      ``placed_apart, ``Intervals.separated, ``apart_exact,
+      ``placed_apart, ``Intervals.separated, ``apart_exact, ``LinkLayout.checkFields_iff, ``LinkLayout.sorted_decision,
       ``Sharing.placed_sharing, ``Sharing.containsFields_iff,
       ``Sharing.verify_iff, ``Sharing.overlap, ``Sharing.zero_bytes, ``Sharing.physical_field, ``Sharing.loaded,
       ``Sharing.merged_bytes, ``Sharing.normalized, ``Sharing.agrees, ``Sharing.audited,
@@ -181,6 +186,8 @@ run_cmd do
       ``Runtime.Scripted.resident, ``Runtime.Scripted.template_bytes,
       ``Runtime.link_correct, ``Runtime.Image.correct, ``Runtime.Image.roundTrip, ``Tls.packed, ``Tls.ordered,
       ``Tls.header_alignment, ``Tls.template_bytes, ``Tls.local_exec,
+      ``Tls.Audit.envelope, ``Tls.Audit.template_byte, ``Tls.Audit.source_byte,
+      ``Tls.Audit.local_exec, ``Tls.Audit.delivered,
       ``Frame.chain, ``Frame.Chain.member, ``Frame.entry, ``Frame.points_to,
       ``Frame.kept_with_code, ``Frame.preserved,
       ``attributes, ``retained_input, ``merge_bytes,

@@ -238,7 +238,7 @@ of `--relax`. Supply the same option to the checker and auditor.
 
 The [planner](../verification/LinkReferenceAArch64Islands.lean) keeps
 the original condition and registers and can redirect several branches
-to one B instruction after the caller. This path preserves all registers
+to one B instruction near the caller. This path preserves all registers
 and flags. Beyond B range, the extension permits the literal IP0 sequence
 only for a function symbol with zero addend. Use the option only where
 such transfers can clobber x16. The short instruction must reach the
@@ -252,6 +252,22 @@ switch together. Each retry removes at least one possible B destination.
 Other branches can still use a register-preserving B. The
 [placement proof](../verification/LinkReferenceAArch64Veneers.lean)
 checks each remaining B at the final addresses.
+
+If the short instruction cannot reach its assigned body after the
+caller, the [planner](../verification/LinkReferenceAArch64Prefix.lean)
+reserves space before that contribution and retries. The guard at the
+start of this space jumps to the original first instruction. Several
+branches can share a body at either end. The two ends may have separate
+bodies for the same target. Moving the entire contribution by a multiple
+of its alignment preserves internal distances, including those encoded
+without relocations. If neither end is reachable the link fails safely.
+The linker never splits a contribution between instructions.
+
+The [proofs](../verification/LinkReferenceAArch64PrefixProofs.lean)
+cover the retry candidates, original offsets and bytes, and the entry
+guard in the ELF. The [long input tests](../verification/link_arch_leading.py)
+exercise fallthrough from a preceding contribution, sharing, the last
+reachable slot, failure when neither end fits, and both audit modes.
 
 The [proofs](../verification/LinkReferenceAArch64Conditional.lean) read
 the preserved fields, taken path and guard displacement from the ELF

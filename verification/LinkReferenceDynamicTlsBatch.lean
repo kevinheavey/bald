@@ -58,8 +58,7 @@ def reserve (j : Job) (us : List Use) (ls : List TlsLocal.Access) : Job :=
 def patchLocal (m : Map) (ls : List TlsLocal.Access) (p : Piece) : Piece :=
   if p.label != ".text" || ls.isEmpty then p else
   let ws := (ls.filter (!·.lookup)).map fun u => Relr.FileHistory.word 4 false u.field (u.offset m)
-  let data := Relr.Store.queue (fun i => p.content.getD i 0) ws
-  {p with content := Relr.Store.read data 0 p.content.length}
+  {p with content := patched p.content ws}
 
 def row (m : Map) (r : Rela) : Record := ⟨addr m r.label+r.offset,r.kind,r.sym,r.addend,false⟩
 

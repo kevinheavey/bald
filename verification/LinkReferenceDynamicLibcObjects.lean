@@ -29,24 +29,25 @@ def ordinary (loader : Name) (objects libs runtime : List ByteArray)
   checkPath runpath
   let lang := (rust.map fun lib => Exceptions.Language.rust lib.soname).getD .cxx
   let (files,exceptions,classes) ← Exceptions.collect lang objects
-  let boot := match rust with
-    | some lib => {cStartup with functions := functions ++ (Cxx.resume :: lib.functions)}
-    | none => if exceptions.isNone && classes.isEmpty then
-        {cStartup with functions := Cxx.atExit :: functions}
-      else {cStartup with functions := functions ++ Cxx.imports, addresses := Cxx.types}
+  let cxx := !classes.isEmpty || exceptions.any (·.language == .cxx)
+  let support := if cxx then Cxx.imports else Cxx.atExit :: (if rust.isSome then [Cxx.resume] else [])
+  let boot := {cStartup with
+    functions := functions ++ support ++ rust.toList.flatMap RustStd.Library.functions,
+    addresses := if cxx then Cxx.types else []}
   let x ← Batch.assemble (ascii "<main>") none (some loader) files libs runtime {boot with handle := true}
   let (base,offset) ← withStub loader x now runpath output
   let external := (x.job.imports.map Import.provider).filter (system rust)
   let j := {base with needed := external.eraseDups ++ x.job.needed}
-  let j ← match exceptions with
-    | some e => Exceptions.attach plan e (← Exceptions.order j e) x.bases
-    | none => FrameIndex.attach plan j (x.files.flatMap Batch.ObjectFile.frames) x.bases
+  let j ← if exceptions.isEmpty then
+      FrameIndex.attach plan j (x.files.flatMap Batch.ObjectFile.frames) x.bases
+    else Exceptions.attach plan exceptions (← Exceptions.order j exceptions) x.bases
   let l := plan j
   let m := l.spots
   let tls := ExecTls.fields x.tls m (threadPointer l)
   let fields := j.fields m ++ j.fixups.fields m ++ tls
   let final := if tls.isEmpty then j else {j with pieces := j.pieces.map (ExecTls.patch m tls)}
-  let expected ← exceptions.mapM (Exceptions.place · (addr m ".eh_frame") (x.bases m))
+  let expected ← exceptions.indexed.mapM fun (i,e) =>
+    Exceptions.place e (addr m ".eh_frame") (x.bases m) i
   let descriptors ← classes.mapM (Rtti.place (x.bases m))
   return ⟨final,fields,addr m ".text"+offset,expected,final.fixups,rust,x.tls,descriptors,x.handle⟩
 
@@ -65,7 +66,8 @@ def needsBatch (b : ByteArray) : Except String Bool := do
     if LinkObjects.isTls s.flags then continue
     let rows := LinkObjects.rowOffsets f s
     if LinkArrays.isArray s.kind || s.kind == 8 || (s.flags &&& 1 != 0 && !rows.isEmpty) ||
-        rows.any (fun p => gotKind (number b (p+8) 4) || number b (p+8) 4 == 22) then
+        rows.any (fun p => gotKind (number b (p+8) 4) || number b (p+8) 4 == 22 ||
+          (number b (p+8) 4 == 2 && f.symbols[number b (p+12) 4]?.any (·.sect == 0))) then
       ordinary := true
   return ordinary
 

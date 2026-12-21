@@ -1,4 +1,6 @@
 import LinkHistoryDynamicExports
+import LinkHistoryRelayAgreement
+import LinkHistoryRead
 import LinkReferenceDynamicExitProofs
 import LinkReferenceDynamicComparePointersProofs
 import LinkReferenceDynamicCompareScopeProofs
@@ -13,6 +15,10 @@ inductive Role where
   | scope
   | consumer
   | entry (status : Nat)
+  | relay
+  | nested (status : Nat)
+  | scalars
+  | reading (status : Nat)
   | pointers
   | provider
   deriving DecidableEq
@@ -65,6 +71,10 @@ def Extra (a : Scope.Agreement j b libs) : Role → Type
   | .scope => Unit
   | .consumer => Calls a
   | .entry n => Execution a n
+  | .relay => Relay.Routes a
+  | .nested n => Relay.Agreement a n
+  | .scalars => Read.Scalars a
+  | .reading n => Read.Observation a n
   | .pointers => PLift (Data a)
   | .provider => ExportAgreement a.left a.right
 
@@ -93,6 +103,10 @@ def compare (j : Job) (b : ByteArray) (libs : List ByteArray) (role : Role) :
     | .scope => pure ()
     | .consumer => checkCalls a
     | .entry n => checkExit a n
+    | .relay => Relay.compareRoutes a
+    | .nested n => Relay.compare a n
+    | .scalars => Read.scalars a
+    | .reading n => Read.check a n
     | .pointers => checkData a
     | .provider => compareExports a.left a.right : Except String (Extra a role))
   if ok : Settings j a.left.main ∧ Settings j a.right.main ∧
@@ -122,6 +136,25 @@ theorem Agreement.exits {status} (a : Agreement j b libs (.entry status)) :
     ⟨a.toIndependent,e.calls.values,e.calls.left,e.calls.right⟩
   let run : Exit.Agreement j b libs status := ⟨code,e.trace,e.invoked,e.first,e.second⟩
   exact ⟨e.trace,Exit.sameExit run⟩
+
+theorem Agreement.scalars (a : Agreement j b libs .scalars) :
+    ∃ xs, xs ≠ [] ∧ Payload a.left xs ∧ Payload a.right xs := by
+  have h : Read.Scalars a.toAgreement := a.extra
+  exact ⟨h.data,h.used,h.loaded⟩
+
+theorem Agreement.reading {n} (a : Agreement j b libs (.reading n)) :
+    ∃ trace, (∃ r p o w x, Chain.Event.load r p o w x ∈ trace) ∧
+      trace.any Chain.Event.called ∧ Chain.Exits a.left trace n ∧ Chain.Exits a.right trace n ∧
+      ∀ e ∈ trace, Read.Seen a.left e ∧ Read.Seen a.right e := by
+  have h : Read.Observation a.toAgreement n := a.extra
+  obtain ⟨loads,calls,l,r⟩ := h.exits
+  exact ⟨h.trace,loads,calls,l,r,fun _ mem => h.each mem⟩
+
+theorem Agreement.nested {status} (a : Agreement j b libs (.nested status)) :
+    ∃ fs, Relay.Nested fs ∧ Relay.Exits a.left fs status ∧ Relay.Exits a.right fs status ∧
+      ∀ r ∈ fs, Relay.Reached a.left r ∧ Relay.Reached a.right r := by
+  have e : Relay.Agreement a.toAgreement status := a.extra
+  exact ⟨e.trace,e.used,e.left,e.right,fun _ mem => e.samePath mem⟩
 
 theorem Agreement.functions (a : Agreement j b libs .consumer) {op : Operand} {i : Nat}
     (row : (operands j)[i]? = some op) :

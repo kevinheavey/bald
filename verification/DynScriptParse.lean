@@ -14,7 +14,14 @@ private def closeComment : List Char → Option Nat
   | _::xs => (closeComment xs).map Nat.succ
   | [] => none
 
+private def closeQuote : List Char → Option Nat
+  | '"'::_ => some 1
+  | '\\'::_::xs => (closeQuote xs).map (·+2)
+  | _::xs => (closeQuote xs).map Nat.succ
+  | [] => none
+
 def width (c : Char) (xs : List Char) : Option (Bool × Nat) := do
+  if c == '"' then return (true,← closeQuote xs)
   if c.isWhitespace then return (false,(xs.takeWhile Char.isWhitespace).length)
   if c == '#' then return (false,(xs.takeWhile (· != '\n')).length)
   if c == '/' && xs.head? == some '*' then return (false,1+(← closeComment xs.tail))
@@ -163,7 +170,7 @@ def step (run : Words → Option Tree) (ts : Words) : Option Tree := do
     | none,none =>
       match ts with
       | [x] => do
-        guard (x.toList.all ident && !x.isEmpty)
+        guard (!x.isEmpty && (x.toList.all ident || (x.startsWith "\"" && x.endsWith "\"")))
         return .atom x
       | "("::tail => return .call "" (← run (← inner tail))
       | op::rest =>

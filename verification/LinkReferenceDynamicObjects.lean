@@ -1,5 +1,5 @@
 import LinkReferenceDynamicWeak
-import LinkReferenceDynamicHandle
+import LinkReferenceDynamicCopyInput
 
 /-! Resolve regular definitions before searching supplied DSOs. Calls and
 pointers to a default-visible definition in a DSO still use the dynamic
@@ -17,13 +17,7 @@ structure Startup where
   addresses : List Import := []
   tls : Bool := false
   handle : Bool := false
-
-structure Symbols where
-  defs : List Objects.Symbol
-  exports : List Export
-  imports : List Import
-  indices : List (Name × Nat)
-  weak : List Import
+  allowHost : Bool := false
 
 def Symbols.kind (syms : Symbols) (i : Nat) : Option Nat :=
   if i ≤ syms.imports.length then syms.imports[i-1]?.map Import.kind
@@ -91,7 +85,7 @@ def symbols (files : List ObjectFile) (gs : List Group) (version : Option Name)
       if s.kind == 6 then
         need (startup.functions.any fun i => i.kind == 6 && i.name == s.name)
           "missing executable TLS definition"
-      let imp ← resolveImport scope s
+      let imp ← resolveWithHost startup.allowHost scope s
       need ((s.kind == 6) == (imp.kind == 6)) "TLS import kind mismatch"
       aliases := (s.name,Sum.inl imp) :: aliases
       choices := imp :: choices
@@ -210,6 +204,7 @@ def assemble (soname : Name) (version interp : Option Name) (files : List Object
     (libs runtime : List ByteArray)
     (boot : Startup := {}) (script : VersionScript := {}) (binding : LocalBinding := .ordinary) :
     Except String Input := do
+  need (!boot.allowHost || interp.isNone) "host imports require a shared object"
   need (binding == .ordinary || interp.isNone) "expected a shared object for symbolic binding"
   need (!script.active || (version.isNone && interp.isNone)) "expected a shared version script"
   need (version.all versionNameOk) "invalid version name"
@@ -225,6 +220,9 @@ def assemble (soname : Name) (version interp : Option Name) (files : List Object
   let scope := boot.functions.map (fun i => Offer.mk i false) ++ providers.flatMap offers
   let syms ← symbols files gs version scope boot script (storage.toList.map Handle.definition)
   let startup ← entry interp syms gs boot.name
+  let (gs,syms,copies) ← if interp.isSome then
+      Copies.install gs syms files providers boot.addresses
+    else pure (gs,syms,[])
   let mut rows := []
   for g in gs do
     for x in g.slots do
@@ -249,7 +247,7 @@ def assemble (soname : Name) (version interp : Option Name) (files : List Object
   let exports := if boot.tls then syms.exports.filter (·.kind != 6) else syms.exports
   let pieces := (gs.map Group.piece).map (Lea.patch (sites.filterMap Action.load))
   let j : Job :=
-    {soname, binding, nodes := script.nodes, pieces := pieces ++ fixups.got ++ ExecTls.reserve tls,
+    {soname, binding, copies, nodes := script.nodes, pieces := pieces ++ fixups.got ++ ExecTls.reserve tls,
      exports, fixups, direct,
      imports := syms.imports, weakImports := syms.weak, calls, pointers, startup, libraries := sources,
      needed := providers.map (·.dir.soname)}

@@ -2,7 +2,7 @@
 
 The input to instrument is the production lib.rs. Require every insertion
 point exactly once. Leave every production token and call operand in place.
-The line protocol is for the static fixture's whitespace-free arguments.
+The static and dynamic protocols use whitespace-free arguments.
 """
 
 import link_patch_capture
@@ -98,7 +98,7 @@ def inspect(name):
             f'.inspect_err(|_| eprintln!("BALD_OBS {name} err"))')
 
 
-def instrument(crate: str, source: str) -> str:
+def instrument(crate: str, source: str, *, driver=(CONFIG, UNITS, SELECTED)) -> str:
     insertions = []
 
     def insert(anchor, code, *, before=False):
@@ -108,13 +108,14 @@ def instrument(crate: str, source: str) -> str:
         insertions.append((offset, code))
 
     if crate == "bald-elf-driver":
-        insert("let check = |par: &bald_par::Par| cached_elf_relink", CONFIG, before=True)
+        config, units, selected = driver
+        insert("let check = |par: &bald_par::Par| cached_elf_relink", config, before=True)
         insert("    complete_fast_relink(\n", "    let observed_fast = ", before=True)
         insert("        driver.diagnostics,\n        args.common.stats,\n        timer,\n    )",
                ";\n    " + option("fast", "observed_fast") + "\n    observed_fast")
-        insert("let mut prepared = prepare_link_expanded(", UNITS, before=True)
+        insert("let mut prepared = prepare_link_expanded(", units, before=True)
         insert("            inputs,\n            layout_prepopulate,\n        )", inspect("prepare"))
-        insert("prepared.write_workers = write_workers;", SELECTED, before=True)
+        insert("prepared.write_workers = write_workers;", selected, before=True)
         insert("            driver.execution.layout_tuning,\n            prepared,\n        )", inspect("finish"))
     elif crate == "bald-elf-archive-prepare":
         insert("    } = selection;", """

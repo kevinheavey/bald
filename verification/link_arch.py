@@ -20,6 +20,7 @@ from link_arch_got import static_got
 from link_arch_gotoff import got_offsets
 from link_arch_isa import regions
 from link_arch_islands import islands
+from link_arch_leading import leading
 from link_arch_offsets import offsets
 from link_arch_optimize import optimize
 from link_arch_pairs import pairs
@@ -203,7 +204,7 @@ second:
     for name, inputs, short in [
         ("relaxed", [start, target], True),
         ("negative", [target, start], True),
-        ("fixed", [fixed, target], False),
+        ("rv-call-fixed", [fixed, target], False),
         ("distant", [start, distant(target, 1 << 21)], False),
         ("mixed", [obj("mixed", caller.replace("resumed:", "resumed:\n.option norelax")), target], True),
     ]:
@@ -345,6 +346,7 @@ def main():
         aarch64(args)
         veneers(args)
         islands(args)
+        leading(args)
         immediates(args)
         riscv(args)
         control(args)

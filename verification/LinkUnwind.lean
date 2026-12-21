@@ -165,7 +165,7 @@ private def historyFrames (b : ByteArray) (t : Table) : ResultOf (List Row) := d
   return frames.reverse
 
 /-- The fresh runtime writer can emit a group of ordinary zR frames
-followed by a group of zPLR exception frames. Check each backlink
+followed by zPLR groups for each personality. Check each backlink
 against its own CIE while walking the physical stream. -/
 private def compactFrames (b : ByteArray) (t : Table) (dynamic : Bool) : ResultOf (List Row) := do
   let mut off := 0
@@ -185,7 +185,7 @@ private def compactFrames (b : ByteArray) (t : Table) (dynamic : Bool) : ResultO
       if off == 0 && size == 24 && isCie b p then
         aug := 0
       else
-        need (dynamic && aug == 0 && (off == 0 || !empty) && size == 32 &&
+        need (dynamic && (off == 0 || !empty) && size == 32 &&
           Relr.Store.read (bytes b) p 32 ==
             Cfi.exceptionCie (Relr.Store.read (bytes b) (p+19) 4)) "invalid exception CIE"
         aug := 4
