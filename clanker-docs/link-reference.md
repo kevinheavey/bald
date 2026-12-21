@@ -1883,6 +1883,16 @@ placements from the entry and relocation graph alone.
    comes from a selected file and refers back to the same slots,
    regardless of how many sections it contributes.
 
+   The translated [shard calculation](../verification/aeneas/LinkKeyRoute.lean)
+   selects the low four bits of the route hash on both host widths.
+   [Per-file metadata](../verification/aeneas/LinkBatchMetadata.lean)
+   supplies the retained row using that file's global index. The proof
+   assumes the name length fits in 32 bits, the archive key fits under
+   the tag bit and any retained nonzero key agrees with a fresh probe.
+   Empty names and empty partitions bypass the key checks. With hash
+   values and probe answers supplied per spelling, [the full scan](../verification/aeneas/LinkBatchCollected.lean)
+   gives the same labels for every worker completion order.
+
    [Whole-link numbering](../verification/aeneas/LinkBatchShards.lean)
    shares this allocation across every initialized contribution in a
    fresh link. [The input proof](../verification/aeneas/LinkBatchInputs.lean)
