@@ -67,6 +67,45 @@ private def innerSites : List (Site Event) :=
    (180, "::install", .singleStage), (185, "::call_mut", .singleStage),
    (187, "::scope", .singleStage)] ++ residuals [105, 143]
 
+private def routeSites : List (Site Overlap.Step) :=
+  [(35, "::call_once", .run), (39, "::in_place_scope", .scoped),
+   (42, "::validate_debug", .validate), (47, "::from_residual", .overrideError),
+   (65, "_0 = move _62", .propagate)]
+
+private def routeArms : List (Arms Overlap.Step) :=
+  [yesNo 34 .empty .nonempty, yesNo 41 .err .ok, branch 44 .ok .err]
+
+private def overlap : IO Unit := do
+  require fn_expanded [(2, "::overlap_debug"), (5, "const false"),
+    (15, "::map"), (27, "::is_empty"), (33, "::is_empty"),
+    (35, "::link_expanded::{closure#2}"), (39, "::link_expanded::{closure#3}"),
+    (40, "&_62"), (40, "::is_err"), (42, "_37"), (47, "_0 ← ")]
+  check "debug collection gate" fn_expanded Overlap.start
+    [(5, "::set_overlap_debug", .clear), (8, "::next", .next), (27, "::is_empty", .endInputs)]
+    [yesNo 3 .enabled .disabled] {stop := [8, 27]}
+  check "debug input" fn_expanded Overlap.input
+    [(8, "::next", .next), (16, "::extend", .collect), (27, "::is_empty", .endInputs)]
+    [(11, [("Object", .obj), ("*", .other)]), (12, [("Some", .compressed), ("*", .plain)])]
+    {entry := 8, stop := [27], iteration := true}
+  require fn_expanded [(13, "::deferred_sections")]
+  check "debug allocation" fn_expanded Overlap.allocate
+    [(31, "::with_arena", .arena), (33, "::is_empty", .inspect)]
+    [yesNo 28 .empty .nonempty] {entry := 27, stop := [33]}
+  check "debug validation" fn_expanded Overlap.route routeSites routeArms {entry := 33}
+  require fn_expandedScope [(1, "::link_expanded::{closure#2}")]
+  check "debug scope" fn_expandedScope Overlap.scope
+    [(0, "::spawn", .spawn), (1, "::call_once", .run)]
+  require fn_expandedSpawn [(1, "const 1")]
+  check "debug worker" fn_expandedSpawn Overlap.worker
+    [(0, "::iter", .iter), (1, "::with_max_len", .limit), (2, "::for_each", .forEach)]
+  check "debug decode" fn_expandedDecode Overlap.decode [(0, "::section_bytes", .decode)]
+  require fn_expandedRun [(5, "_4.debug_inputs = move _18"), (5, "_4.write_workers = move _19")]
+  check "expanded" fn_expandedRun Mir.expanded
+    [(0, "::prepare_link_expanded", .prepare), (5, "::finish_link_expanded", .finish),
+     (12, "::from_residual", .failure)] [branch 2 .ok .err]
+  if let some ws := words (← swapped fn_expanded 41) {entry := 33} routeSites routeArms then
+    if same ws Overlap.route then throw (IO.userError "missed reversed debug validation")
+
 def main : IO Unit := do
   mode
   complete
@@ -81,9 +120,7 @@ def main : IO Unit := do
   check "fast" fn_fast Mir.fast
     [(1, "::call", .cached), (3, "::install", .cached), (7, "::complete", .complete)]
   check "inner" fn_inner Mir.inner innerSites [someNone 41]
-  check "expanded" fn_expanded Mir.expanded
-    [(0, "::prepare_link_expanded", .prepare), (5, "::finish_link_expanded", .finish),
-     (13, "::from_residual", .failure)] [branch 2 .ok .err]
+  overlap
   check "full" fn_full Mir.full
     ([(25, "::expand_inputs", .expand), (54, "::apply_expanded_scripts", .scripts),
       (64, "::append_implied_inputs", .implied), (77, "::install", .expanded),
@@ -95,4 +132,4 @@ def main : IO Unit := do
   staged false false Mir.completed
   if let some ws := words (← swapped fn_inner 41) {} innerSites [someNone 41] then
     if same ws Mir.inner then throw (IO.userError "missed reversed fast result")
-  IO.println "Checked 12 dispatch tables against Aeneas."
+  IO.println "Checked 19 dispatch tables against Aeneas."

@@ -92,4 +92,40 @@ def publish : List Trace :=
   [[.publish, .mapDirty]]
 
 end Mir
+
+namespace Overlap
+
+/-- How the ELF driver schedules deferred debug decompression relative
+to the ordinary prepare/finish path. The worker may run concurrently. -/
+inductive Step where
+  | enabled | disabled | clear | next | obj | other | compressed | plain
+  | collect | endInputs | empty | nonempty | arena | inspect
+  | run | scoped | spawn | iter | limit | forEach | decode
+  | ok | err | validate | overrideError | propagate
+  deriving DecidableEq, Repr
+
+abbrev Row := List Step
+
+def start : List Row :=
+  [[.enabled, .clear, .next], [.disabled, .endInputs]]
+
+def input : List Row :=
+  [[.next, .endInputs], [.next, .other], [.next, .obj, .plain],
+   [.next, .obj, .compressed, .collect]]
+
+def allocate : List Row :=
+  [[.empty, .inspect], [.nonempty, .arena, .inspect]]
+
+def route : List Row :=
+  [[.empty, .run],
+   [.nonempty, .scoped, .ok, .propagate],
+   [.nonempty, .scoped, .err, .validate, .ok, .propagate],
+   [.nonempty, .scoped, .err, .validate, .err, .overrideError]]
+
+def scope : List Row := [[.spawn, .run]]
+def worker : List Row := [[.iter, .limit, .forEach]]
+def decode : List Row := [[.decode]]
+
+end Overlap
+
 end LinkDispatch

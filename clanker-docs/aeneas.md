@@ -578,7 +578,7 @@ both overflow modes.
   exactly the normal return traces under that view. The executable checks
   compare the resulting sets in both directions against the tables used
   by the proofs. The independent rustc text reader also replays all
-  12 dispatch and 21 transaction tables.
+  19 dispatch and 21 transaction tables.
 
 In a [manifest](../verification/aeneas/control/headers.txt), prefix
 a function alias with `+` for typed writes or `?` for both writes and
