@@ -35,14 +35,12 @@ def matchesAt (b : ByteArray) (extra : Bool) (i : Nat) (p : Program) :=
   let a := readProgram b i
   let x := a.segment
   let y := p.segment
-  -- The table encodes p_paddr separately. The script has no AT clauses.
-  let physical := number b (64+i*56+24) 8
   let aligned := if y.kind == stackKind then [0,1,8,16].contains a.align
     else if y.kind == 1 then decide (p.align ≤ a.align)
     else a.align == p.align
   let extension := if extra && y.kind == 6 then 56 else 0
   x.kind == y.kind && a.flags == p.flags && aligned && x.vaddr == y.vaddr &&
-  physical == y.vaddr && (x.offset == y.offset || (y.kind == 1 && y.filesz == 0)) &&
+  a.physical == p.physical && (x.offset == y.offset || (y.kind == 1 && y.filesz == 0)) &&
   x.filesz == y.filesz+extension && x.memsz == y.memsz+extension
 
 def audit (s : Spec) (j : Job) (b : ByteArray) : ResultOf Unit := do

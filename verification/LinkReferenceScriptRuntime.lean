@@ -75,13 +75,13 @@ instance (j : Job) (p : Plan j.parts) : Decidable (Valid j p) := by
   infer_instance
 
 def tlsProgram (h : Mir.Header) : Program :=
-  ⟨⟨7,h.offset,h.vaddr,h.filesz,h.memsz⟩,4,h.align⟩
+  Program.linear ⟨7,h.offset,h.vaddr,h.filesz,h.memsz⟩ 4 h.align
 
 def programs (j : Job) (p : Plan j.parts) : List Program :=
-  [⟨⟨1,0,origin,body j p,body j p⟩,4,page⟩] ++
-  (regions j p).map (fun s => ⟨s.load,s.perm,page⟩) ++
+  [Program.linear ⟨1,0,origin,body j p,body j p⟩ 4 page] ++
+  (regions j p).map (fun s => Program.linear s.load s.perm page) ++
   (template j p).toList.map tlsProgram ++
-  (ScriptFrames.index (outputs j p)).toList.map ScriptFrames.program ++ [⟨⟨0x6474e551,0,0,0,0⟩,6,16⟩] ++
+  (ScriptFrames.index (outputs j p)).toList.map ScriptFrames.program ++ [Program.linear ⟨0x6474e551,0,0,0,0⟩ 6 16] ++
   propertyPrograms j.propertyBytes (size j p)
 
 def tables (j : Job) (p : Plan j.parts) : OutputTables :=

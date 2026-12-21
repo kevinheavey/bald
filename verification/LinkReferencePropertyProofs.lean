@@ -79,8 +79,8 @@ theorem selected {r : Request} {j : Job} (ok : prepare r = .ok j) {o : Object}
 theorem written {j : Job} {b : ByteArray} (file : Executable j b) (nonempty : j.propertyBytes.isEmpty = false) :
     let pos := noteStart j
     let n := j.propertyBytes.length
-    (⟨⟨4,pos,origin+pos,n,n⟩,4,8⟩ : Program) ∈ loads b ∧
-    (⟨⟨0x6474e553,pos,origin+pos,n,n⟩,4,8⟩ : Program) ∈ loads b ∧
+    (Program.linear ⟨4,pos,origin+pos,n,n⟩ 4 8 : Program) ∈ loads b ∧
+    (Program.linear ⟨0x6474e553,pos,origin+pos,n,n⟩ 4 8 : Program) ∈ loads b ∧
     (⟨LinkProperty.name,false,2,origin+pos,pos,n,8,none,true⟩ : AllocSection) ∈ (outputTables j).allocated ∧
     ∀ i x, j.propertyBytes[i]? = some x → bytes b (pos+i) = x := by
   intro pos n

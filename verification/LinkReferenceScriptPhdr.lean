@@ -22,7 +22,7 @@ def size (ds : List Region.Decl) := Headers.reserve false ds.length
 /-- Each output belongs to one LOAD. A script can add table and stack
 declarations. A named LOAD may contain many consecutive outputs. -/
 def supported (ds : List Region.Decl) (i : Nat) (d : Region.Decl) :=
-  d.addr.isNone && d.name != "NONE" && d.name.toList.all Script.ident &&
+  (d.addr.isNone || d.kind == 1) && d.name != "NONE" && d.name.toList.all Script.ident &&
   if d.kind == 1 then
     [4,5,6].contains d.flags && d.fileHdr == d.table &&
       (!d.fileHdr || !(ds.take i).any (·.kind == 1))
@@ -62,6 +62,9 @@ def tableSize (ds : List Region.Decl) (candidate : Option ByteArray) :=
 which otherwise truncates its numeric argument to the field width. -/
 def normalize : Script.Words → Option Script.Words
   | [] => some []
+  | "AT"::"("::arg::")"::ts => do
+    let n ← Script.literal false arg
+    return "AT"::"("::toString n::")"::(← normalize ts)
   | "FLAGS"::"("::arg::")"::ts => do
     let n ← Script.literal false arg
     guard (n < 2^32)

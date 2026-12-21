@@ -17,17 +17,21 @@ structure Program where
   segment : Segment
   flags : Nat
   align : Nat
+  physical : Nat
+
+/-- A non-scripted row has equal virtual and physical addresses. -/
+@[simp] def Program.linear (s : Segment) (flags align : Nat) : Program := ⟨s,flags,align,s.vaddr⟩
 
 /-- Both views describe the same aligned bytes in the read-only header LOAD. -/
 def propertyPrograms (data : List Nat) (off : Nat) : List Program :=
   if data.isEmpty then [] else
     let n := data.length
-    [⟨⟨4,off,origin + off,n,n⟩,4,8⟩,⟨⟨0x6474e553,off,origin + off,n,n⟩,4,8⟩]
+    [Program.linear ⟨4,off,origin + off,n,n⟩ 4 8,Program.linear ⟨0x6474e553,off,origin + off,n,n⟩ 4 8]
 
 @[inline] def programs (j : Job) : List Program :=
-  [⟨⟨1,0,origin,beginAt j,beginAt j⟩,4,page⟩] ++
-  (regions j).map (fun r => ⟨r.load,r.perm,page⟩) ++
-  [⟨⟨0x6474e551,0,0,0,0⟩,6,16⟩] ++ propertyPrograms j.propertyBytes (noteStart j)
+  [Program.linear ⟨1,0,origin,beginAt j,beginAt j⟩ 4 page] ++
+  (regions j).map (fun r => Program.linear r.load r.perm page) ++
+  [Program.linear ⟨0x6474e551,0,0,0,0⟩ 6 16] ++ propertyPrograms j.propertyBytes (noteStart j)
 
 theorem program_count (j : Job) : (programs j).length = phCount j := by
   cases h : j.propertyBytes.isEmpty <;>
@@ -36,7 +40,7 @@ theorem program_count (j : Job) : (programs j).length = phCount j := by
 def programCells (p : Nat) (d : Program) : List Cell :=
   let s := d.segment
   [⟨p,4,s.kind⟩,⟨p+4,4,d.flags⟩,⟨p+8,8,s.offset⟩,⟨p+16,8,s.vaddr⟩,
-   ⟨p+24,8,s.vaddr⟩,⟨p+32,8,s.filesz⟩,⟨p+40,8,s.memsz⟩,⟨p+48,8,d.align⟩]
+   ⟨p+24,8,d.physical⟩,⟨p+32,8,s.filesz⟩,⟨p+40,8,s.memsz⟩,⟨p+48,8,d.align⟩]
 
 def elfIdent (osabi : Nat) := 0x00010102464c457f + 2^56 * osabi
 

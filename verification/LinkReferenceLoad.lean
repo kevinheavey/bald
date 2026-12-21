@@ -9,7 +9,7 @@ open LinkObjects LinkPlan Relr.Elf Relr.Mapping
 
 def readProgram (b : ByteArray) (i : Nat) : Program :=
   let p := number b 32 8 + i * number b 54 2
-  ⟨header b 8 p,number b (p+4) 4,number b (p+48) 8⟩
+  ⟨header b 8 p,number b (p+4) 4,number b (p+48) 8,number b (p+24) 8⟩
 
 def loads (b : ByteArray) := (List.range (number b 56 2)).map (readProgram b)
 
@@ -50,9 +50,9 @@ theorem read_programs {ps : List Program} {osabi entryPoint off count : Nat}
     refine cert c (List.mem_append_right _ ?_)
     exact List.mem_flatMap.mpr ⟨(i,d),enum,m⟩
   simp only [programCells,List.forall_mem_cons] at vals
-  obtain ⟨kind,flags,off,va,_,fs,ms,al,_⟩ := vals
+  obtain ⟨kind,flags,off,va,pa,fs,ms,al,_⟩ := vals
   simp only [List.getElem_map,List.getElem_range,readProgram,start,stride,header,
-    show 3*8 = 24 from rfl,kind,flags,off,va,fs,ms,al]
+    show 3*8 = 24 from rfl,kind,flags,off,va,pa,fs,ms,al]
   rfl
 
 theorem programTable (cert : Executable j b machine flags) : loads b = programs j :=
@@ -61,7 +61,7 @@ theorem programTable (cert : Executable j b machine flags) : loads b = programs 
 
 theorem image_load (cert : Executable j b machine flags) (s : Slot) (mem : s ∈ slots j) :
     let r := s.output.region
-    (⟨r.load,r.perm,page⟩ : Program) ∈ loads b ∧
+    (Program.linear r.load r.perm page : Program) ∈ loads b ∧
     atId (layout j) s.part.block.id = s.base ∧
     r.perm = partPermissions s.part ∧ r.addr ≤ s.base.address ∧
     (if s.part.zeroFill then

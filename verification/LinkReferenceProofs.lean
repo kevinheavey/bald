@@ -133,7 +133,7 @@ run_cmd do
       ``ScriptPhdr.grouped, ``ScriptPhdr.output_order,
       ``ScriptPhdr.covered_iff, ``ScriptPhdr.count, ``ScriptPhdr.named_load, ``ScriptPhdr.readback,
       ``ScriptPhdr.prepared, ``ScriptPhdr.link_checked, ``ScriptPhdr.implements,
-      ``ScriptPhdr.published, ``ScriptPhdr.loaded_output,
+      ``ScriptPhdr.physical_address, ``ScriptPhdr.published, ``ScriptPhdr.loaded_output,
       ``ScriptProvide.active_iff, ``ScriptProvide.surveyed, ``ScriptProvide.settled,
       ``ScriptSymbols.declared, ``ScriptSymbols.object_value,
       ``ScriptSymbols.resolved, ``ScriptSymbols.evaluated, ``ScriptSymbols.published, ``ScriptSymbols.relocated,

@@ -106,7 +106,7 @@ theorem resident (encoded : (image j p frames).encode = some b) (mem : s ∈ slo
     exact ⟨m,h⟩
   let r := s.output.region
   rw [headers encoded,base encoded mem]
-  refine ⟨⟨r.load,r.perm,page⟩,List.mem_append_left _ (List.mem_append_left _
+  refine ⟨Program.linear r.load r.perm page,List.mem_append_left _ (List.mem_append_left _
     (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ (List.mem_map_of_mem loc.1))))),?_⟩
   obtain ⟨lo,hi,span⟩ := Region.spans loc.2
   obtain ⟨a,z,align⟩ := aligned inside
@@ -114,7 +114,7 @@ theorem resident (encoded : (image j p frames).encode = some b) (mem : s ∈ slo
   obtain ⟨_,left,right⟩ := r.extents
   refine ⟨rfl,(Region.permissions loc.2).trans perm,Nat.le_trans lo a,?_,align⟩
   rw [same] at span
-  simp only [Region.load,Nat.add_sub_of_le left,Nat.add_sub_of_le (Nat.le_trans left right)]
+  simp only [Program.linear,Region.load,Nat.add_sub_of_le left,Nat.add_sub_of_le (Nat.le_trans left right)]
   cases h : s.part.zeroFill <;> simp only [h,Bool.false_eq_true,ite_true,ite_false] at span ⊢
   · exact ⟨Nat.le_trans z span,by simp [Slot.file,OutputSection.offset,h,Slot.base,r]⟩
   · exact ⟨Nat.le_trans span a,Nat.le_trans z hi⟩

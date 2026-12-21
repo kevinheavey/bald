@@ -76,6 +76,23 @@ theorem published (ok : check s j machine flags b) {x : Span} (mem : x ∈ packe
   exact named_load valid mem
 
 
+/-- A segment AT override is recovered from the encoded ELF
+program header, including when the section directory is absent.
+It leaves virtual addresses and file translations unchanged. -/
+theorem physical_address (ok : check s j machine flags b) {i d h}
+    (member : (i,d,h) ∈ slots s (packed s j)) (load : d.kind = 1) :
+    ∃ p, (loads b)[i]? = some p ∧ p.physical = d.addr.getD h.v ∧
+      p.segment.vaddr = h.v ∧ p.segment.offset = h.f := by
+  obtain ⟨_,rows,valid⟩ := implements ok
+  obtain ⟨kind,_,placed⟩ := valid.2 _ member
+  have typ : h.kind = 1 := kind.symm.trans load
+  obtain ⟨bound,pair⟩ := List.mem_indexed member
+  rw [List.getElem_zip] at pair
+  have e : (headers s (packed s j))[i]? = some h :=
+    List.getElem?_eq_some_iff.mpr ⟨_,(Prod.mk.inj pair).2.symm⟩
+  refine ⟨program h,by simp [rows,table,e],?_⟩
+  simpa [program,typ,stackKind] using (placed load).2.1
+
 /-- Read every byte of a declared output through PT_LOAD, even when
 the address lies between two inputs or after the last one. -/
 theorem loaded_output (ok : check s j machine flags b) {x : Span} (mem : x ∈ packed s j)

@@ -44,8 +44,8 @@ def view (s : Slot) : Mir.Section :=
 def header (xs : List Slot) := Mir.layout false (xs.map view)
 
 def programs (h : Mir.Header) : List Program :=
-  [⟨⟨1,h.offset,h.vaddr,h.filesz,h.memsz⟩,6,max page h.align⟩,
-   ⟨⟨7,h.offset,h.vaddr,h.filesz,h.memsz⟩,4,h.align⟩]
+  [Program.linear ⟨1,h.offset,h.vaddr,h.filesz,h.memsz⟩ 6 (max page h.align),
+   Program.linear ⟨7,h.offset,h.vaddr,h.filesz,h.memsz⟩ 4 h.align]
 
 /-- STT_TLS values in the executable are offsets from the start of
 the module's block, not addresses of the template in the file image. -/

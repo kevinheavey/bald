@@ -145,7 +145,42 @@ def check_phdr(ref, linkers, loads):
         run(ref, "-o", "bad-plan", *inputs, failure=reason)
         require(not Path("bad-plan").exists(), (before, after))
     external += check_bss_load(ref, family, loads)
-    return external, len(changes)
+    external += check_physical(ref, family, script, obj)
+    return external, len(changes) + 1
+
+
+def check_physical(ref, family, script, obj):
+    """A PT_LOAD AT clause sets p_paddr independently of virtual placement."""
+    base = SOURCE.replace("heap PT_LOAD", "heap PT_LOAD AT(0x812000)")
+    inputs = ["-T", script, obj]
+    script.write_text(base)
+    # GNU BFD can expand a segment to cover the VMA/LMA difference
+    # for a segment-only AT clause. LLD uses the linear extent here.
+    linear = [link for link in family if "ld.bfd" not in link]
+    field = 64 + 3*56 + 24
+    for i, tool in enumerate([[ref], *linear]):
+        out = Path(f"physical-{i}")
+        run(*tool, "-o", out, *inputs)
+        execute(out, 42)
+        raw = out.read_bytes()
+        require(struct.unpack_from("<QQ", raw, field-8) == (0x403000, 0x812000), tool)
+        require(symbols(out)["value"][0] == 0x403000, tool)
+        if i == 0:
+            run(ref, "--check", out, *inputs)
+        run(ref, "--audit", out, *inputs)
+        run(ref, "--audit-stripped", without_sections(raw), *inputs)
+    wrong = bytearray(Path("physical-0").read_bytes())
+    struct.pack_into("<Q", wrong, field, 0x403000)
+    Path("physical-bad").write_bytes(wrong)
+    run(ref, "--check", "physical-bad", *inputs, failure="declared layout")
+    run(ref, "--audit", "physical-bad", *inputs, failure="header mismatch")
+    run(ref, "--audit-stripped", without_sections(wrong), *inputs, failure="header mismatch")
+    for invalid in ["0xfffffffffffffff0", "18446744073709551616"]:
+        script.write_text(base.replace("0x812000", invalid))
+        run(ref, "-o", "physical-fails", *inputs, failure="uncaught exception")
+    script.write_text(SOURCE.replace("PT_PHDR PHDRS", "PT_PHDR PHDRS AT(16)"))
+    run(ref, "-o", "physical-fails", *inputs, failure="unsupported PHDRS")
+    return len(linear)
 
 
 def check_bss_load(ref, family, loads):

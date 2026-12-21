@@ -23,14 +23,14 @@ def headers (s : Spec) (xs : List Span) :=
   Region.headers false [] s.decls (xs.map Span.output)
 
 def program (h : Region.Header) : Program :=
-  if h.kind == stackKind then ⟨⟨stackKind,0,0,0,0⟩,h.flags,8⟩
-  else ⟨⟨h.kind,h.f,h.v,h.bytes,h.mem⟩,h.flags,h.align⟩
+  if h.kind == stackKind then Program.linear ⟨stackKind,0,0,0,0⟩ h.flags 8
+  else ⟨⟨h.kind,h.f,h.v,h.bytes,h.mem⟩,h.flags,h.align,h.p⟩
 
 def table (s : Spec) (xs : List Span) := (headers s xs).map program
 
 def Covers (h : Region.Header) (x : Span) : Prop :=
   let o := x.output
-  h.kind = 1 ∧ h.flags = x.perm ∧ h.v = h.p ∧ h.v ≤ o.pos.v ∧
+  h.kind = 1 ∧ h.flags = x.perm ∧ h.p + h.mem ≤ 2^64 ∧ h.v ≤ o.pos.v ∧
     o.pos.v + o.size ≤ h.v + h.mem ∧
     if o.nobits then h.v + h.bytes ≤ o.pos.v
     else o.pos.v + o.size ≤ h.v + h.bytes ∧ o.pos.f = h.f + (o.pos.v - h.v)
@@ -66,7 +66,8 @@ def Valid (s : Spec) (xs : List Span) : Prop :=
   Named s xs ∧
   ∀ slot ∈ slots s xs, let d := slot.2.1; let h := slot.2.2
     d.kind = h.kind ∧ d.flags = h.flags ∧
-    (d.kind = 1 → 0 < h.mem ∧ (d.fileHdr → h.f = 0 ∧ size s.decls ≤ h.bytes))
+    (d.kind = 1 → 0 < h.mem ∧ h.p = d.addr.getD h.v ∧
+      (d.fileHdr → h.f = 0 ∧ size s.decls ≤ h.bytes))
 
 instance (s : Spec) (xs : List Span) : Decidable (Valid s xs) := by
   unfold Valid

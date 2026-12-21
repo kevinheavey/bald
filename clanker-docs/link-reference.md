@@ -1136,9 +1136,18 @@ and reuses it for each output. A load can carry initialized data followed
 by a zero-fill tail.
 The first load may include `FILEHDR PHDRS` together. A leading
 `PT_PHDR PHDRS` requires that mapping. A trailing non-executable
-`PT_GNU_STACK` is optional. The ordinary minimum payload address,
-page separation and equal virtual and physical addresses still apply.
-Runtime TLS and unwind headers use the generated table.
+`PT_GNU_STACK` is optional. The minimum payload address and page
+separation still apply. Runtime TLS and unwind headers use the
+generated table.
+
+`heap PT_LOAD AT(0x812000) FLAGS(6);` gives this segment a physical
+base independent of its virtual address. The reference follows LLD's
+linear file extent for a segment-only override. GNU ld can enlarge
+the extent when the two bases differ. A segment override leaves
+the virtual addresses of the symbols and the section `LOADADDR`
+expressions unchanged. `physical_address` proves recovery of `p_paddr`
+from the written program table. Both audits check that field even
+if the section directory is missing.
 
 For a load containing only BSS, place `.data : { *(.data) } :heap`
 before the BSS rule and put `:heap` on the BSS rule too. The assembler
