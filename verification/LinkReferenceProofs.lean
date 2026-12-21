@@ -7,7 +7,7 @@ import LinkReferenceScriptSource
 import LinkPicDataProofs
 import LinkPicOperandProofs
 import LinkPicAuditProofs
-import LinkPicStartupProofs
+import LinkPicBootstrap
 import LinkReferenceEmptyProofs
 import LinkReferenceArrayImage
 import LinkReferenceOrderProofs
@@ -236,6 +236,7 @@ run_cmd do
       ``Mapping.extent, ``Placement.load, ``Placement.aligned,
       ``Pic.link_correct, ``Pic.link_fields, ``Pic.write_correct, ``Pic.check_iff, ``Pic.key_iff, ``Pic.slot_iff,
       ``Pic.Bootstrap.addresses, ``Pic.Bootstrap.walk_load, ``Pic.Bootstrap.window,
+      ``Pic.Bootstrap.schedule, ``Pic.Bootstrap.result, ``Pic.Bootstrap.linked,
       ``Pic.link_data, ``Pic.Audit.pie_data, ``Pic.data_agrees, ``Pic.body_member,
       ``Pic.agrees, ``Pic.observed_offset,
       ``Pic.keeps_iff, ``Pic.eliminated, ``Pic.operand_offset, ``Pic.operand_agrees,

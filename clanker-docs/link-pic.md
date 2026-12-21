@@ -230,8 +230,19 @@ its next-RIP uses with addend -4 reach the same loaded slot.
 [Bootstrap.addresses](../verification/LinkPicStartupProofs.lean)
 connects the carry, shift and cursor steps of the RELR loop to the
 actual table via the program headers. It allows every initial value
-of the cursor register. These proofs cover the loader and loop models.
+of the cursor register.
+
+[Bootstrap.linked](../verification/LinkPicBootstrap.lean) models both
+loops in runtime coordinates. It uses the RELR walk and reads the
+offset and addend of each 24-byte RELA record from the mapped table.
+At every bias and for any initial cursor, the stores reach exactly
+the rebased sites and leave the intended words there. The proof uses
+the loader's word-indexed memory and wraps addresses modulo 2^64.
 The kernel and execution of the x86 instruction stream are tested separately.
+For all three table combinations, an assembly test sets %rdx to the
+initial stack pointer and %r8 to an invalid cursor, then jumps to the
+original bootstrap. The user entry checks %rdx, the stack argument count
+and the relocated pointers at both a negative and a positive bias.
 
 From the repository root run
 

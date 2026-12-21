@@ -164,6 +164,57 @@ def wrapped(ref, others):
             at_bias(loaded, bias)
 
 
+def entry_state(ref):
+    # Enter the unmodified bootstrap with a nonzero %rdx equal to the
+    # original stack pointer and an unusable initial bitmap cursor.
+    for case, gap, packing in [("implicit", "", "pack-relative-relocs"),
+                               ("mixed", ".byte 1", "pack-relative-relocs"),
+                               ("explicit", ".byte 1", "nopack-relative-relocs")]:
+        obj = assemble("seed-" + case, f"""
+            .globl _start,probe,branch
+            probe:
+                mov %rsp,%rdx
+                mov $-1,%r8
+                .byte 0xe9
+            branch: .long 0
+            _start:
+                cmp %rdx,%rsp
+                jne failed
+                cmpq $1,(%rsp)
+                jne failed
+                lea answer(%rip),%rax
+                cmp %rax,first(%rip)
+                jne failed
+                cmp %rax,second(%rip)
+                jne failed
+                mov (%rax),%edi
+                mov $60,%eax
+                syscall
+            failed: ud2
+            .data
+            .balign 8
+            first: .quad answer
+            {gap}
+            second: .quad answer
+            answer: .long 42
+        """)
+        path = Path("entry-" + case)
+        args = ["-static-pie", "-z", packing, obj]
+        run(ref, "-o", path, *args)
+        run(ref, "--check", path, *args)
+        data = bytearray(path.read_bytes())
+        syms = symbols(path)
+        entry, = struct.unpack_from("<Q", data, 24)
+        require(entry != syms["_start"][0], "missing startup code")
+        # Only the test shim and the ELF entry change. The branch
+        # reaches the same first startup instruction at every bias.
+        field = syms["branch"][0]
+        struct.pack_into("<i", data, at(data, field), entry - (field + 4))
+        struct.pack_into("<Q", data, 24, syms["probe"][0])
+        for bias in (-0x200000, 0x2000000000):
+            at_bias(data, bias)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("ref", type=Path)
@@ -172,6 +223,7 @@ def main():
     ref = args.ref.resolve()
     others = ["ld.bfd"] + ([args.bald.resolve()] if args.bald else [])
     with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
+        entry_state(ref)
         mixed(ref, others)
         wrapped(ref, others)
     print("Static PIE RELA, mixed tables and signed addends passed")
