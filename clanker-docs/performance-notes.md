@@ -334,6 +334,38 @@ clocks with Holm correction. Outputs matched byte for byte, including
 four workers. Tests cover discarded COMDAT references and an earlier
 input whose error follows a long run of valid records.
 
+### Compacting compressed partial links in place (Ryzen 9 7950X3D, 2026-12-21)
+
+The relocation rewrite still left the full image in a file mapping,
+then copied its contents into a new buffer and wrote them back. Keep
+the headers and compressed shards separately. Walk the new layout
+in destination order, zeroing gaps and moving raw bytes in place.
+This is safe if every nonempty raw section stays put or moves to a
+lower offset. If a section moves right or the file grows, assemble a
+separate image as before.
+
+Same kernel capture and four balanced pairs as above, with the
+parallel relocation writer in both builds. Fresh ext4 outputs
+except for the last row. Foreground medians in ms.
+
+| Link | Before (ms) | After (ms) | Change |
+|---|---:|---:|---:|
+| GNU, zlib | 1,777 | 1,425 | -19.8% |
+| GNU, zstd | 2,027 | 1,688 | -16.6% |
+| LLD, zlib | 1,664 | 1,353 | -18.9% |
+| GNU, zlib, reused file | 2,542 | 2,230 | -12.6% |
+
+All four comparisons cleared the 1% threshold on both clocks with
+Holm correction. In two separate no-fork pairs, peak RSS for GNU
+zlib fell from 3,294–3,298 MiB to 2,675–2,678 MiB, saving about
+one final image. A prototype that streamed the result from anonymous
+memory was faster still (1,321 ms versus 1,703 ms for its baseline)
+but required an anonymous allocation for the full uncompressed file.
+
+All outputs matched, including six poisoned-file relinks on ext4 and
+tmpfs and 144 cross-target checks. GNU ld and Bald each linked the
+old and new objects into identical final images for that linker.
+
 ### Other experiments
 
 | Candidate | Observation | Decision |

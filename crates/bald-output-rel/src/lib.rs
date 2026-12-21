@@ -755,15 +755,21 @@ pub fn write<'link>(
         output.report();
     }
     if let Some(image) = compress
-        .map(|scheme| bald_output_rel_compress::cached(par, &output, scheme, compression_cache, options.lld))
+        .map(|scheme| bald_output_rel_compress::compact(par, &mut output, scheme, compression_cache, options.lld))
         .transpose()?
         .flatten()
     {
-        use std::io::{Seek, Write};
+        use bald_output_rel_compress::Compressed;
         drop(output);
-        file.set_len(image.len() as u64)?;
-        file.seek(std::io::SeekFrom::Start(0))?;
-        file.write_all(&image)?;
+        match image {
+            Compressed::InPlace(size) => file.set_len(size as u64)?,
+            Compressed::Owned(bytes) => {
+                use std::io::{Seek, Write};
+                file.set_len(bytes.len() as u64)?;
+                file.seek(std::io::SeekFrom::Start(0))?;
+                file.write_all(&bytes)?;
+            }
+        }
     }
     if let Some(reuse) = reuse {
         reuse.save();

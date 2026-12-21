@@ -92,22 +92,98 @@ pub fn cached(
     cache: (bald_input_cache_state::CacheRead<'_>, bool, bool),
     lld: bool,
 ) -> Result<Option<Vec<u8>>> {
+    plan(par, image, scheme, cache, lld)?.map(|plan| plan.assemble(image)).transpose()
+}
+
+pub enum Compressed {
+    InPlace(usize),
+    Owned(Vec<u8>),
+}
+
+/// Rewrite the mapped output in place when the layout allows. Increasing
+/// the alignment of a section can push a later section to the right, in
+/// which case we keep the source intact and build a separate image.
+pub fn compact(
+    par: &bald_par::Par,
+    image: &mut [u8],
+    scheme: &Scheme<'_>,
+    cache: (bald_input_cache_state::CacheRead<'_>, bool, bool),
+    lld: bool,
+) -> Result<Option<Compressed>> {
+    plan(par, image, scheme, cache, lld)?.map(|plan| plan.install(image)).transpose()
+}
+
+enum Part {
+    Original(std::ops::Range<usize>),
+    Bytes(Vec<u8>),
+}
+
+/// Parts in destination order, including both headers. The gaps are zero.
+struct Plan {
+    parts: Vec<(usize, Part)>,
+    len: usize,
+}
+
+impl Plan {
+    fn install(self, image: &mut [u8]) -> Result<Compressed> {
+        // For each raw part, all earlier writes must end at or below its
+        // source. The part's own move can overlap. Empty sections (e.g.
+        // .note.GNU-stack at offset zero) have no bytes to protect.
+        let fits = self.len <= image.len()
+            && self.parts.iter().all(|(at, part)| match part {
+                Part::Original(range) => range.is_empty() || *at <= range.start,
+                Part::Bytes(_) => true,
+            });
+        if !fits {
+            return Ok(Compressed::Owned(self.assemble(image)?));
+        }
+        let mut end = 0;
+        for (at, part) in self.parts {
+            image[end..at].fill(0);
+            match part {
+                Part::Original(range) => {
+                    end = at + range.len();
+                    if range.start != at && !range.is_empty() {
+                        image.copy_within(range, at);
+                    }
+                }
+                Part::Bytes(bytes) => {
+                    end = at + bytes.len();
+                    image[at..end].copy_from_slice(&bytes);
+                }
+            }
+        }
+        debug_assert_eq!(end, self.len);
+        Ok(Compressed::InPlace(end))
+    }
+
+    fn assemble(self, image: &[u8]) -> Result<Vec<u8>> {
+        let mut out = Vec::new();
+        out.try_reserve_exact(self.len).context("cannot allocate compressed relocatable image")?;
+        for (at, part) in self.parts {
+            out.resize(at, 0);
+            out.extend_from_slice(match &part {
+                Part::Bytes(bytes) => bytes,
+                Part::Original(range) => &image[range.clone()],
+            });
+        }
+        Ok(out)
+    }
+}
+
+fn plan(
+    par: &bald_par::Par,
+    image: &[u8],
+    scheme: &Scheme<'_>,
+    cache: (bald_input_cache_state::CacheRead<'_>, bool, bool),
+    lld: bool,
+) -> Result<Option<Plan>> {
     let compression = bald_debug_compress::reuse::Cache::new(
         cache.0,
         cache.1,
         bald_relink_reuse::ReuseStore::ElfPartialCompression,
         cache.2,
     );
-    compress_impl(par, image, scheme, &compression, lld)
-}
-
-fn compress_impl(
-    par: &bald_par::Par,
-    image: &[u8],
-    scheme: &Scheme<'_>,
-    compression: &bald_debug_compress::reuse::Cache<'_>,
-    lld: bool,
-) -> Result<Option<Vec<u8>>> {
     if image.len() < 0x34 || image[..4] != *b"\x7fELF" {
         bail!("relocatable output is not an ELF file");
     }
@@ -160,7 +236,7 @@ fn compress_impl(
         return Ok(None);
     }
     // Each section's replacement bytes, compressed in parallel.
-    let compressed = {
+    let mut compressed = {
         par.iter(&sections)
             .enumerate()
             .map_par(|par, (index, section)| -> Result<_> {
@@ -216,44 +292,96 @@ fn compress_impl(
         end = offsets[index].checked_add(size).context("section extent overflows")?;
     }
     let new_shoff = end.checked_next_multiple_of(word).context("section header offset overflows")?;
-    let headers = image.get(shoff..shoff + count * entsize).context("section headers are out of range")?;
+    let mut headers = image.get(shoff..shoff + count * entsize).context("section headers are out of range")?.to_vec();
     let len = new_shoff.checked_add(headers.len()).context("relocatable image size overflows")?;
-    let mut out = Vec::new();
-    out.try_reserve_exact(len).context("cannot allocate compressed relocatable image")?;
-    out.extend_from_slice(&image[..ehdr]);
-    for index in order {
-        out.resize(offsets[index], 0);
-        match &compressed[index] {
-            Some(replacement) => {
-                for part in &replacement.parts {
-                    out.extend_from_slice(part);
-                }
-            }
-            None => out.extend_from_slice(contents(&sections[index])?),
-        }
-    }
-    out.resize(new_shoff, 0);
-    out.extend_from_slice(headers);
-    format.write(&mut out, shoff_at, word, new_shoff as u64);
+    let mut header = image[..ehdr].to_vec();
+    format.write(&mut header, shoff_at, word, new_shoff as u64);
     for (index, section) in sections.iter().enumerate().skip(1) {
-        let at = new_shoff + index * entsize;
+        let at = index * entsize;
         if section.kind != SHT_NOBITS {
-            format.write(&mut out, at + fields[3], word, offsets[index] as u64);
+            format.write(&mut headers, at + fields[3], word, offsets[index] as u64);
         }
         if let Some(replacement) = &compressed[index] {
-            format.write(&mut out, at + fields[2], word, section.flags | SHF_COMPRESSED);
-            format.write(&mut out, at + fields[4], word, replacement.size as u64);
+            format.write(&mut headers, at + fields[2], word, section.flags | SHF_COMPRESSED);
+            format.write(&mut headers, at + fields[4], word, replacement.size as u64);
             if !lld {
-                format.write(&mut out, at + fields[6], word, word as u64);
+                format.write(&mut headers, at + fields[6], word, word as u64);
             }
         }
     }
-    Ok(Some(out))
+    let mut parts = vec![(0, Part::Bytes(header))];
+    for index in order {
+        let mut at = offsets[index];
+        if let Some(replacement) = compressed[index].take() {
+            for bytes in replacement.parts {
+                let size = bytes.len();
+                parts.push((at, Part::Bytes(bytes)));
+                at += size;
+            }
+        } else {
+            let section = &sections[index];
+            let start = section.offset as usize;
+            parts.push((at, Part::Original(start..start + section.size as usize)));
+        }
+    }
+    parts.push((new_shoff, Part::Bytes(headers)));
+    Ok(Some(Plan { parts, len }))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn in_place_moves_may_overlap_and_clear_alignment_gaps() {
+        let mut image: Vec<u8> = (0..64).collect();
+        let original = image.clone();
+        let plan = Plan {
+            parts: vec![
+                (0, Part::Bytes(vec![99; 5])),
+                (5, Part::Original(0..0)),
+                (8, Part::Original(8..11)),
+                (12, Part::Original(14..34)),
+                (32, Part::Bytes(vec![66; 7])),
+                (40, Part::Original(45..54)),
+                (56, Part::Bytes(vec![55; 4])),
+            ],
+            len: 60,
+        };
+        let Compressed::InPlace(len) = plan.install(&mut image).unwrap() else { panic!("unexpected allocation") };
+        assert_eq!(len, 60);
+        let mut expected = vec![0; len];
+        expected[..5].fill(99);
+        expected[8..11].copy_from_slice(&original[8..11]);
+        expected[12..32].copy_from_slice(&original[14..34]);
+        expected[32..39].fill(66);
+        expected[40..49].copy_from_slice(&original[45..54]);
+        expected[56..].fill(55);
+        assert_eq!(&image[..len], expected);
+    }
+
+    #[test]
+    fn rightward_moves_and_growth_preserve_the_source() {
+        let original: Vec<u8> = (0..64).collect();
+        for (start, len) in [(6, 32), (12, 72)] {
+            let mut image = original.clone();
+            let plan = Plan {
+                parts: vec![
+                    (0, Part::Bytes(vec![99; 8])),
+                    (8, Part::Original(start..start + 12)),
+                    (len - 1, Part::Bytes(vec![55])),
+                ],
+                len,
+            };
+            let Compressed::Owned(bytes) = plan.install(&mut image).unwrap() else { panic!("unsafe in-place move") };
+            assert_eq!(image, original);
+            assert_eq!(bytes.len(), len);
+            assert_eq!(&bytes[..8], &[99; 8]);
+            assert_eq!(&bytes[8..20], &original[start..start + 12]);
+            assert!(bytes[20..len - 1].iter().all(|&b| b == 0));
+            assert_eq!(bytes[len - 1], 55);
+        }
+    }
 
     #[test]
     fn ineligible_sections_keep_name_validation_and_never_call_the_scheme() {
