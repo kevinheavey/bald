@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-ar.workspace = true
 bald-execution.workspace = true
 bald-par.workspace = true
 bald-thread-reservoir.workspace = true
@@ -22,3 +23,6 @@ bald-input-name.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

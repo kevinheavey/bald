@@ -17,16 +17,10 @@ fn main() {
     let option_file = Path::new("src/gnu-options.txt");
     println!("cargo:rerun-if-changed={}", option_file.display());
     let options = std::fs::read_to_string(option_file).unwrap();
-    let required = options
-        .lines()
-        .filter_map(|line| {
-            let (name, identity) = line.split_once(' ')?;
-            identity.contains("@required_argument:").then(|| format!("{name:?}"))
-        })
-        .collect::<Vec<_>>()
-        .join(" | ");
+    let mut exact = BTreeSet::new();
+    let mut required = BTreeSet::new();
     let single_patterns = single.iter().map(|name| format!("{name:?}")).collect::<Vec<_>>().join(" | ");
-    let parsed = by_length(&names);
+    let parsed = by_length("parsed_long_option", &names);
     // Integer slices into one blob avoid hundreds of PIE loader relocations.
     let mut option_names = String::new();
     let mut identities = BTreeMap::new();
@@ -37,6 +31,10 @@ fn main() {
         .filter(|line| !line.starts_with('#'))
         .filter_map(|line| line.split_once(' '))
         .map(|(name, identity)| {
+            exact.insert(name.to_owned());
+            if identity.contains("@required_argument:") {
+                required.insert(name.to_owned());
+            }
             // A GNU long-only abbreviation can take precedence over joined -mNAME.
             if name.starts_with('m') && identity.starts_with("regular@") {
                 m_spellings.extend((2..=name.len()).map(|end| &name[..end]));
@@ -51,6 +49,8 @@ fn main() {
         })
         .collect::<Vec<_>>()
         .join(",");
+    let exact = by_length("exact_gnu_long_option", &exact);
+    let required = by_length("gnu_required_option", &required);
     let m_spellings = m_spellings.iter().map(|name| format!("{name:?}")).collect::<Vec<_>>().join(" | ");
     let m_long = names
         .iter()
@@ -61,7 +61,7 @@ fn main() {
     let output = Path::new(&std::env::var_os("OUT_DIR").unwrap()).to_path_buf();
     std::fs::write(
         output.join("long_options.rs"),
-        format!("{parsed}\nfn gnu_required_option(name: &str) -> bool {{ matches!(name, {required}) }}\nfn m_single_or_prefix(name: &str) -> bool {{ matches!(name, {m_spellings}) }}\nfn m_long(name: &str) -> bool {{ matches!(name, {m_long}) }}\n"),
+        format!("{parsed}\n{exact}\n{required}\nfn m_single_or_prefix(name: &str) -> bool {{ matches!(name, {m_spellings}) }}\nfn m_long(name: &str) -> bool {{ matches!(name, {m_long}) }}\n"),
     )
     .unwrap();
     std::fs::write(output.join("driver_options.rs"),
@@ -70,12 +70,12 @@ fn main() {
 
 // Every lookup compares only names of the right byte length. Keep
 // individual match expressions small enough to translate independently.
-fn by_length(names: &BTreeSet<String>) -> String {
+fn by_length(function: &str, names: &BTreeSet<String>) -> String {
     let mut groups = BTreeMap::<usize, Vec<String>>::new();
     for name in names {
         groups.entry(name.len()).or_default().push(format!("{name:?}"));
     }
-    let mut out = String::from("fn parsed_long_option(name: &str) -> bool {\n");
+    let mut out = format!("fn {function}(name: &str) -> bool {{\n");
     for (len, group) in &groups {
         let patterns = group.join(" | ");
         out.push_str(&format!("fn len_{len}(name: &str) -> bool {{ matches!(name, {patterns}) }}\n"));

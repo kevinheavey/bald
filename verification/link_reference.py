@@ -78,6 +78,23 @@ def redirect_symbol(data, name, address):
     raise AssertionError(f"missing {name}")
 
 
+def sym64(path):
+    """Widen a real GNU archive index and shift each member header by the growth."""
+    src = Path(path).read_bytes()
+    require(src[8:24] == b"/".ljust(16), "expected a 32-bit GNU archive map")
+    size = int(src[56:66])
+    count, = struct.unpack_from(">I", src, 68)
+    delta = 4*(count+1)
+    out = bytearray(src[:68])
+    out[8:24] = b"/SYM64/".ljust(16)
+    out[56:66] = str(size+delta).encode().ljust(10)
+    out.extend(struct.pack(">Q", count))
+    for offset, in struct.iter_unpack(">I", src[72:68+delta]):
+        out.extend(struct.pack(">Q", offset+delta))
+    out.extend(src[68+delta:])
+    return out
+
+
 def archive_policies(ref, producers, start, initialized, weak_data, larger):
     """Use the same objects and change only the policy for tentative names."""
     regular = assemble("common-use", """
@@ -157,6 +174,147 @@ def archive_policies(ref, producers, start, initialized, weak_data, larger):
         require(not Path("rejected").exists(), "an archive collision left an image")
         rejected += 1
     return built, external, rejected
+
+
+def named_sections(data, name):
+    shoff = struct.unpack_from("<Q", data, 40)[0]
+    count, strings = struct.unpack_from("<HH", data, 60)
+    names = struct.unpack_from("<Q", data, shoff+64*strings+24)[0]
+    for i in range(count):
+        header = shoff + 64*i
+        start = names + struct.unpack_from("<I", data, header)[0]
+        if data[start:data.index(0, start)] == name.encode():
+            yield header
+
+
+def frame_object(path, opt, source):
+    run("gcc", opt, "-c", "-fasynchronous-unwind-tables", "-fcf-protection=none",
+        "-fno-stack-protector", "-x", "c", "-", "-o", path, source=source)
+
+
+def cfi_cases():
+    two = assemble("two", """
+        .section .text.caller,"ax",@progbits
+        .global choose
+        choose:
+          .cfi_startproc
+          jmp cfi_leaf
+          .cfi_endproc
+        .section .text.leaf,"ax",@progbits
+        .global cfi_leaf
+        cfi_leaf:
+          .cfi_startproc
+          mov $41,%eax
+          ret
+          .cfi_endproc
+    """)
+    discarded = assemble("discarded-frame", """
+        .global unused
+        unused:
+          .cfi_startproc
+          ret
+          .cfi_endproc
+    """)
+    run("ar", "rcs", "unwind.a", two)
+    frame_object("frames.o", "-O2", "int cfi_other(void){return 11;} int choose(void){return 33;}")
+    return two, discarded
+
+
+def frame_programs(ref, start):
+    """Exercise longer CFA programs in separate sections in both file orders."""
+    frame_object("caller-cfi.o", "-O0", """
+        extern int cfi_helper(int);
+        int choose(void) {
+            volatile int n = 5;
+            return cfi_helper(n) + 3;
+        }
+    """)
+    frame_object("callee-cfi.o", "-O0", "int cfi_helper(int n) { return 2*n; }")
+    pair = [("caller-cfi.o", "choose"), ("callee-cfi.o", "cfi_helper")]
+    for index, objects in enumerate([pair, pair[::-1]]):
+        inputs = ["--gc-sections", start, *(path for path, _ in objects)]
+        path = Path(f"unwind-{index}")
+        run(ref, "-o", path, *inputs)
+        run(ref, "--check", path, *inputs)
+        run(ref, "--audit", path, *inputs)
+        execute(path, 13)
+        repeat = path.with_suffix(".repeat")
+        run(ref, "-o", repeat, *inputs)
+        data = path.read_bytes()
+        require(data == repeat.read_bytes(), "unstable frame layout")
+        names = symbols(path)
+        for (obj, name), h in zip(objects, named_sections(data, ".eh_frame"), strict=True):
+            raw = Path(obj).read_bytes()
+            [section] = named_sections(raw, ".eh_frame")
+            src, count = struct.unpack_from("<QQ", raw, section+24)
+            base, off, size = struct.unpack_from("<QQQ", data, h+16)
+            require(size == count and at(data, base) == off, "wrong unwind mapping")
+            field = off+32
+            pc = base+32 + struct.unpack_from("<i", data, field)[0]
+            require(pc == names[name][0], (name, "wrong frame start"))
+            require(data[off:field] == raw[src:src+32] and
+                    data[field+4:off+size] == raw[src+36:src+size], "CFI program changed")
+    return 2
+
+
+def frame_checks(ref, start, two, inputs):
+    # Vary both the record format and the correspondence to relocation rows.
+    original = Path(two).read_bytes()
+    [frame] = named_sections(original, ".eh_frame")
+    [rela] = named_sections(original, ".rela.eh_frame")
+    f = struct.unpack_from("<Q", original, frame+24)[0]
+    r = struct.unpack_from("<Q", original, rela+24)[0]
+    rejected = 0
+    for pos, fmt, val in [
+        (f+16, "B", 0x13), (f+24, "I", 12), (f+24, "I", 0xffffffff),
+        (f+28, "I", 32), (f+32, "I", 1), (f+36, "I", 0),
+        (f+36, "I", 0x7fffffff), (f+40, "B", 1), (f+48, "I", 28),
+        (r, "Q", 31), (r+8, "I", 4), (r+12, "I", 0),
+        (r+16, "Q", 1), (r+16, "Q", (1 << 64)-1), (r+24, "Q", 32),
+    ]:
+        bad = bytearray(original)
+        struct.pack_into("<"+fmt, bad, pos, val)
+        require(bad != original, "unchanged unwind control")
+        Path("broken.o").write_bytes(bad)
+        run(ref, "-o", "rejected", start, "broken.o", failure="unwind record")
+        require(not Path("rejected").exists(), "bad frame left an image")
+        rejected += 1
+
+    data = Path("frames").read_bytes()
+    [section] = named_sections(data, ".eh_frame")
+    base, off, size = struct.unpack_from("<QQQ", data, section+16)
+    require(at(data, base) == off and size == 64, "wrong frame extent")
+    names = symbols("frames")
+    for addr, name in [(32, "choose"), (52, "cfi_leaf")]:
+        pc = base + addr + struct.unpack_from("<i", data, off+addr)[0]
+        require(pc == names[name][0], "wrong FDE initial PC")
+    for i in [0, 16, 24, 28, 32, 36, 40, 48, 52, 56, 63]:
+        damaged = bytearray(data)
+        damaged[off+i] ^= 1
+        Path("broken").write_bytes(damaged)
+        run(ref, "--check", "broken", *inputs, failure="image does not satisfy")
+        run(ref, "--audit", "broken", *inputs, failure="observed bytes")
+        rejected += 1
+
+    # Only one of two code sections survives. A complete FDE table
+    # would dangle, so this profile refuses to emit it.
+    mixed = assemble("mixed-frame", """
+        .section .text.choose,"ax",@progbits
+        .global choose
+        choose:
+          .cfi_startproc
+          ret
+          .cfi_endproc
+        .section .text.dropped,"ax",@progbits
+        .global dropped
+        dropped:
+          .cfi_startproc
+          ret
+          .cfi_endproc
+    """)
+    run(ref, "-o", "rejected", "--gc-sections", start, mixed, failure="missing live target")
+    require(not Path("rejected").exists(), "dangling FDE left an image")
+    return rejected+1
 
 
 def check(ref, producers):
@@ -425,6 +583,8 @@ def check(ref, producers):
     run("ar", "rcs", "right.a", middle, stop)
     require(Path("left.a").read_bytes()[72:76] == Path("right.a").read_bytes()[72:76],
             "expected equal member offsets in separate archives")
+    for path in ["left.a", "long-members.a", "locals-only.a"]:
+        Path("sym64-"+path).write_bytes(sym64(path))
     pair = ["left.a", "right.a"]
     pool = ["empty.a", "locals-only.a", *pair, "left.a", "long-members.a"]
     prices = assemble("prices", """
@@ -739,6 +899,9 @@ def check(ref, producers):
                 (case, "incorrect address or size of COMMON"))
 
     entry_names = {"boot-archive": "boot", "custom-entry": "jump_in", "accented-entry": "début"}
+    frames, dropped = cfi_cases()
+    frame_links = frame_programs(ref, start)
+
     cases = [
         ("common-superpage", 31, [tentative, common_large, superpage], ["--gc-sections"]),
         ("sparse-layout", 9, [start, sparse], []),
@@ -777,6 +940,9 @@ def check(ref, producers):
         ("absolute-archive", 87, [start, prices, "quotes.a"], ["--gc-sections"]),
         ("absolute-lazy", 59, [start, prices, estimate, "quotes.a"], []),
         ("extended", 29, [start, "long-members.a"], []),
+        ("sym64", 29, [start, "sym64-long-members.a"], ["--gc-sections"]),
+        ("sym64-empty", 17, [start, strong, "sym64-locals-only.a"], []),
+        ("sym64-mixed", 29, [start, "--start-group", "sym64-left.a", "right.a", "--end-group"], []),
         ("no-members", 17, [start, strong, "empty.a"], []),
         ("no-exports", 17, [start, strong, "locals-only.a"], []),
         ("optional-missing", 17, [start, optional], []),
@@ -810,6 +976,10 @@ def check(ref, producers):
         ("dormant-later", 17, [start, strong, "--start-group", *pool, "--end-group"], []),
         ("setting", 37, [start, assign], ["--defsym=setting=37"]),
         ("compiler", 31, [start, "unit.o"], []),
+        ("frames", 41, [start, frames], ["--gc-sections"]),
+        ("frames-archive", 41, [start, "unwind.a"], []),
+        ("frames-compiler", 33, [start, "frames.o"], []),
+        ("frames-dead", 17, [start, strong, dropped], ["--gc-sections"]),
     ]
     rejected = 0
     for case, code, objs, flags in cases:
@@ -826,6 +996,10 @@ def check(ref, producers):
                               stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=10)
         require(lint.returncode == 0 and not lint.stderr, (case, lint.stderr))
         table = symbols(path)
+        if case == "frames-dead":
+            require(not list(named_sections(data, ".eh_frame")), "unwind data rooted dead code")
+        if case == "frames":
+            rejected += frame_checks(ref, start, frames, inputs)
         if case == "sparse-layout":
             require(table["big"][0] % 8192 == table["spare"][0] % 8388608 == 0,
                     "sh_addralign lost at a page boundary")
@@ -1149,6 +1323,12 @@ def check(ref, producers):
         broken = archive.copy()
         broken[pos:pos+len(contents)] = contents
         Path(file).write_bytes(broken)
+    wide = Path("sym64-long-members.a").read_bytes()
+    # The high half must not disappear in either the count or a header address.
+    for name, pos in [("count", 68), ("offset", 76), ("label", 15), ("slot", 83)]:
+        mutated = bytearray(wide)
+        mutated[pos] ^= 1
+        Path("bad-sym64-" + name + ".a").write_bytes(mutated)
     malformed = bytearray(Path("lib.a").read_bytes())
     malformed[72] ^= 1
     Path("bad.a").write_bytes(malformed)
@@ -1321,6 +1501,10 @@ def check(ref, producers):
         ([archived, "-e"], "usage"),
         ([strong], "entry missing"),
         ([start, "bad.a"], "archive index mismatch"),
+        ([start, "bad-sym64-count.a"], "truncated or overflowing armap offset table"),
+        ([start, "bad-sym64-offset.a"], "archive index mismatch"),
+        ([start, "bad-sym64-label.a"], "expected GNU index"),
+        ([start, strong, "bad-sym64-slot.a"], "archive index mismatch"),
         ([start, "lib.a", "bad.a"], "archive index mismatch"),
         ([start, "--start-group", "lib.a", "bad.a", "--end-group"], "archive index mismatch"),
         ([start, "lib.a", strong], "expected archives"),
@@ -1340,7 +1524,7 @@ def check(ref, producers):
         rejected += 1
     modes, alternates, controls = archive_policies(
         ref, producers, start, initialized, weak_data, dormant)
-    print(f"Lean reference: {len(cases)+2+modes} deterministic links, "
+    print(f"Lean reference: {len(cases)+2+modes+frame_links} deterministic links, "
           f"{len(producers)*(len(cases)+1)+alternates} external links, "
           f"{rejected+controls} rejected controls")
 

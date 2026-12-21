@@ -39,10 +39,12 @@ pub fn decimal_version(text: &str) -> Option<u16> {
 /// recognizes LLVM's radix prefixes, while base ten is decimal only.
 pub fn llvm_unsigned(text: &str, radix: u32) -> Option<u64> {
     let (radix, digits) = if radix == 0 { crate::auto_radix_digits(text) } else { (radix, text) };
-    if !digits.starts_with(|c: char| c.is_digit(radix)) {
+    if digits.is_empty() {
         return None;
     }
-    u64::from_str_radix(digits, radix).ok()
+    // Rust accepts a single leading '+', including after a radix prefix.
+    let value = u64::from_str_radix(digits, radix).ok()?;
+    (!digits.starts_with('+')).then_some(value)
 }
 
 /// The signed LLVM reader accepts a minus sign, including i64::MIN.

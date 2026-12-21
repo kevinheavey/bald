@@ -8,6 +8,45 @@ pub enum Grammar {
     ElfLld,
 }
 
+impl Grammar {
+    pub fn select(lld: bool, llvm: bool) -> Self {
+        if lld {
+            Self::ElfLld
+        } else if llvm {
+            Self::Decimal
+        } else {
+            Self::BaseZero
+        }
+    }
+}
+
+/// A thread setting after the driver has classified the spelling.
+pub enum Request<'a> {
+    Automatic,
+    Single,
+    Count(&'a str),
+}
+
+impl<'a> Request<'a> {
+    /// LLVM's required separate count has already been handled by the
+    /// operand parser. GNU accepts a bare switch or a numeric lookahead,
+    /// including with gold or GNU ld syntax and LLD ELF semantics.
+    #[inline]
+    pub fn remaining<'arg: 'a, I: Iterator<Item = &'arg str>>(
+        arg: &'a str,
+        argv: &mut bald_args_spelling::ArgumentCursor<'arg, I>,
+    ) -> Option<Self> {
+        Some(match arg {
+            "--no-threads" => Self::Single,
+            "--threads" => match argv.next_if_map(bald_args_spelling::scan::thread_count_operand) {
+                Some(word) => Self::Count(word),
+                None => Self::Automatic,
+            },
+            _ => Self::Count(arg.strip_prefix("--threads=")?),
+        })
+    }
+}
+
 #[derive(Default)]
 pub struct Threads(Selection);
 
@@ -38,6 +77,17 @@ impl Threads {
             return Some(Self(Selection::InvalidFallback { workers, spelling: value.into() }));
         }
         Some(Self::count(workers))
+    }
+
+    /// Commit a setting only after validation. For diagnostics return
+    /// the original, unmodified count on failure.
+    pub fn apply<'a, const MAX: usize>(&mut self, request: Request<'a>, grammar: Grammar) -> Result<(), &'a str> {
+        *self = match request {
+            Request::Automatic => Self::default(),
+            Request::Single => Self::count(1),
+            Request::Count(value) => Self::parse::<MAX>(value, grammar).ok_or(value)?,
+        };
+        Ok(())
     }
 
     pub fn workers(&self) -> Option<usize> {

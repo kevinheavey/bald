@@ -16,8 +16,11 @@ def Survives (s : Source) (os : List Object) (b : Block) : Prop :=
 inductive Path (s : Source) (os : List Object) : Nat → Prop
   | root {x} : x ∈ s.roots → Path s os x
   | edge {b a k d} : Path s os (Site.owner a) →
-      Survives s os b → a ∈ b.sites → a.key = some k →
+      Survives s os b → b.unwind = false → a ∈ b.sites → a.key = some k →
       Chosen (ordered os k) d → Path s os d.sectionId
+  | frame {b a k d} : Path s os (Defn.sectionId d) →
+      Survives s os b → b.unwind = true → a ∈ b.sites → a.key = some k →
+      Chosen (ordered os k) d → Path s os a.owner
   | sibling {b : Block} {g : Group} {y} : Path s os b.id → Survives s os b →
       g ∈ b.object.groups → b.id ∈ g.sections → y ∈ g.sections → Path s os y
 
@@ -34,11 +37,10 @@ theorem survives_iff (t : s.input.extraction os) (b : Block) :
 theorem reference_edge_iff (t : s.input.extraction os) (x y : Nat) :
     (x, y) ∈ referenceEdges s (lookup s.input) ↔
     ∃ b a k d, Survives s os b ∧ a ∈ b.sites ∧ a.key = some k ∧
-      Chosen (ordered os k) d ∧ a.owner = x ∧ d.sectionId = y := by
-  rw [referenceEdges, List.mem_filterMap]
+      Chosen (ordered os k) d ∧ b.edge a d = (x,y) := by
+  simp only [referenceEdges, List.mem_flatMap, List.mem_filterMap]
   constructor
-  · rintro ⟨a, m, e⟩
-    obtain ⟨b, mb, ma⟩ := List.mem_flatMap.mp m
+  · rintro ⟨b, mb, a, ma, e⟩
     cases key : a.key with
     | none => simp [key] at e
     | some k =>
@@ -48,9 +50,9 @@ theorem reference_edge_iff (t : s.input.extraction os) (x y : Nat) :
         refine ⟨b, a, k, d, (survives_iff t b).mp mb, ma, key,
           (lookup_ordered (i := s.input) t k d).mp win, ?_⟩
         simpa [key, win] using e
-  · rintro ⟨b, a, k, d, hb, ha, key, chosen, rfl, rfl⟩
+  · rintro ⟨b, a, k, d, hb, ha, key, chosen, pair⟩
     have win := (lookup_ordered (i := s.input) t k d).mpr chosen
-    exact ⟨a, List.mem_flatMap.mpr ⟨b, (survives_iff t b).mpr hb, ha⟩, by simp [key, win]⟩
+    exact ⟨b, (survives_iff t b).mpr hb, a, ha, by simp [key, win, pair]⟩
 
 theorem path_iff (t : s.input.extraction os) (x : Nat) :
     Reach s.roots (edges s (lookup s.input)) x ↔ Path s os x := by
@@ -60,16 +62,18 @@ theorem path_iff (t : s.input.extraction os) (x : Nat) :
     | root m => exact .root m
     | step _ e ih =>
       rcases List.mem_append.mp e with ref | peer
-      · obtain ⟨b,a,k,d,hb,ha,key,win,rfl,rfl⟩ := (reference_edge_iff t _ _).mp ref
-        exact .edge ih hb ha key win
+      · obtain ⟨b,a,k,d,hb,ha,key,win,pair⟩ := (reference_edge_iff t _ _).mp ref
+        cases u : b.unwind <;> simp [Block.edge,u] at pair <;> obtain ⟨rfl,rfl⟩ := pair
+        · exact .edge ih hb u ha key win
+        · exact .frame ih hb u ha key win
       · obtain ⟨b,m,g,hg,member,rfl,sibling⟩ := group_edge.mp peer
         exact .sibling ih ((survives_iff t b).mp m) hg member sibling
   · intro h
     induction h with
     | root m => exact .root m
-    | @edge b a k d _ hb ha key win ih =>
+    | @edge b a k d _ hb u ha key win ih | @frame b a k d _ hb u ha key win ih =>
       exact .step ih (List.mem_append_left _ ((reference_edge_iff t _ _).mpr
-        ⟨b,a,k,d,hb,ha,key,win,rfl,rfl⟩))
+        ⟨b,a,k,d,hb,ha,key,win,by simp [Block.edge,u]⟩))
     | @sibling b g y _ hb hg member sibling ih =>
       exact .step ih (List.mem_append_right _ (group_edge.mpr
         ⟨b,(survives_iff t b).mpr hb,g,hg,member,rfl,sibling⟩))

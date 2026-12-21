@@ -42,18 +42,4 @@ theorem early (d : Driver) (w : Str) (edges : AsciiEdges w) :
     joined w edges, core.option.Option.is_some, amount, Aeneas.Std.lift]
   all_goals split_ifs <;> simp_all [identical]
 
-open core.str.pattern in
-theorem hasEquals (w : Str) :
-    core.str.Str.contains PatternChar w '=' = ok (decide (61#u8 ∈ bytes w)) := by
-  have delimiter : character '=' = [61#u8] := by decide +kernel
-  obtain ⟨v, found, spec⟩ := CliText.split w '=' 61#u8 delimiter
-  have map := congrArg (fun p => Option.isSome p) spec
-  simp only [core.str.Str.split_once, Result.ok.injEq] at found
-  subst v
-  simp only [Option.isSome_map] at map
-  unfold core.str.Str.contains
-  rw [map]
-  unfold partition
-  split <;> simp_all
-
 end CliWidths

@@ -9,6 +9,7 @@ import CliModeRefines
 import CliVisibleModes
 import CliDispatchRefines
 import CliJoinedRoute
+import CliThreadHistory
 import CliInfoRefines
 import CliInputsRefines
 import CliPolicyRefines
@@ -70,12 +71,24 @@ run_cmd do
       ``CliTrie.compute, ``CliTrie.recognize, ``CliTrie.exactWins, ``CliTrie.anyBit, ``CliTrie.prepend,
       ``CliWidths.Catalogue.find, ``CliWidths.Catalogue.dashed, ``CliWidths.Catalogue.flags,
       ``CliWidths.matchSchema, ``CliWidths.exactEntry, ``CliWidths.nativeEntry,
+      ``CliCount.wide_eq, ``CliCount.narrow_eq, ``CliCount.bounded, ``CliCount.base, ``CliCount.unsigned,
+      ``CliThreads.choose, ``CliThreads.accepted, ``CliThreads.interval, ``CliThreads.jobs, ``CliThreads.parse_eq,
+      ``CliThreads.apply_eq, ``CliThreads.accepted_eq, ``CliThreads.observe, ``CliThreads.effective,
+      ``CliThreads.single, ``CliThreads.bare, ``CliThreads.peek, ``CliThreads.other, ``CliThreads.owned,
+      ``CliThreads.attached_eq, ``CliThreads.attachedSlot, ``CliThreads.unchanged, ``CliThreads.normalized,
+      ``CliThreads.afterRoute, ``CliThreads.llvm, ``CliThreads.gnu, ``CliThreads.last, ``CliThreads.disable,
+      ``CliThreads.joinedRoute, ``CliThreads.suffix, ``CliThreads.selectedCount, ``CliThreads.fromWord,
+      ``CliThreads.destinationOf, ``CliThreads.one, ``CliThreads.validate, ``CliThreads.history, ``CliThreads.finish,
       ``CliNumeric.threads, ``CliNumeric.small, ``CliWidths.native, ``CliWidths.pe,
       ``CliWidths.unwrap, ``CliWidths.gnu, ``CliWidths.order, ``CliWidths.amount,
-      ``CliWidths.early, ``CliWidths.hasEquals, ``CliWidths.look, ``CliWidths.dispatch,
+      ``CliWidths.early, ``CliText.hasEquals, ``CliWidths.look, ``CliWidths.dispatch,
       ``CliWidths.realizes, ``CliStartup.realizes, ``CliStartup.separate, ``CliVisibleModes.production,
       ``CliDarwin.atCut, ``CliDarwin.visible, ``CliDarwin.silent, ``CliDarwin.spelling,
       ``CliDarwin.walk, ``CliDarwin.classify, ``CliStartup.detected, ``CliStartup.detected_iff,
+      ``CliWasm.takes, ``CliWasm.spelling, ``CliWasm.sameStep, ``CliWasm.seek, ``CliWasm.reach,
+      ``CliWasm.possible, ``CliWasm.visible, ``CliWasm.absent, ``CliWasm.walk, ``CliWasm.classify,
+      ``CliWasm.explicit, ``CliWasm.bfd, ``CliWasm.noMarker, ``CliStartup.wasmOptions, ``CliStartup.wasm_iff,
+      ``CliStartup.invocation, ``CliStartup.responseOwns, ``CliStartup.override,
       ``CliStartup.represents, ``CliStartup.separator, ``CliStartup.edges, ``CliStartup.decide,
       ``CliNumeric.identical, ``CliNumeric.ascii_edges, ``CliNumeric.splitDigits, ``CliNumeric.lookahead,
       ``CliCommon.Extracted.classify, ``CliCommon.Extracted.count, ``CliCommon.Extracted.owned,
@@ -90,6 +103,9 @@ run_cmd do
       ``CliSpelling.treatment, ``CliSpelling.separated, ``CliSpelling.single, ``CliSpelling.arity,
       ``CliSpelling.strip, ``CliSpelling.eligible, ``CliSpelling.parts_eq, ``CliSpelling.normal,
       ``CliSpelling.undefined, ``CliSpelling.fromOriginal, ``CliSpelling.next_value,
+      ``CliGnu.Names.classify, ``CliGnu.Names.rightLength, ``CliGnu.Names.recognized,
+      ``CliGnu.Required.classify, ``CliGnu.Required.rightLength, ``CliGnu.Required.recognized,
+      ``CliGnu.recognize, ``CliGnu.member, ``CliGnu.letter, ``CliGnu.cluster, ``CliGnu.operands,
       ``CliLong.classify, ``CliLong.rightLength, ``CliLong.recognized,
       ``CliCanonical.attached_single, ``CliCanonical.force_double, ``CliCanonical.to_single,
       ``CliCanonical.classify, ``CliCanonical.aliasLookup, ``CliNormalize.contains, ``CliNormalize.takesValue,

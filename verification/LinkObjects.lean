@@ -1,6 +1,6 @@
 import IndexedList
 import LinkPlan
-import RelrObjects
+import LinkCfi
 import LinkReserved
 
 /-! Static ELF64. Names are length-sensitive base-257 numbers, with no
@@ -224,6 +224,8 @@ def metadata (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo) : Resu
   let obj : Object := ⟨groups,rows.filterMap Prod.fst,rows.filterMap Prod.snd,some idx⟩
   return ⟨obj,strings⟩
 
+def isUnwind (name : List Nat) := name == ".eh_frame".toList.map Char.toNat
+
 def retainedFlag (sec : Section) := sec.flags &&& 0x200000 != 0
 
 /-- A final static link may keep mergeable input contributions intact.
@@ -246,15 +248,16 @@ def readPart (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
   if sec.size == 0 || sec.flags &&& 2 == 0 then return none
   let off := number b 40 8 + sec.index*64
   let name ← nameAt b md.strings (number b off 4)
-  if name == ".eh_frame".toList.map Char.toNat then
-    need (mode == .certificate && sec.flags == 2 && sec.kind == 1) "invalid unwind section"
+  if isUnwind name && mode == .certificate then
+    need (sec.flags == 2 && sec.kind == 1) "invalid unwind section"
     return none
-  need ((sec.kind == 1 || (mode == .reference && sec.kind == 8)) && flagsOk mode b f sec)
-    "unsupported allocated section type or flags"
+  need ((sec.kind == 1 || (mode == .reference && sec.kind == 8)) &&
+    flagsOk mode b f sec && (!isUnwind name || Cfi.valid b f sec (rowOffsets f sec)))
+    "unsupported allocated section type, flags or unwind record"
   let id := idx * 65536 + sec.index
   let (sites,extra) ← sitesOf mode idx b f sec id
   let labels := f.symbols.toList.filter fun sym => sym.sect == sec.index && !sym.name.isEmpty
-  return some (⟨⟨md.object,id,sites,retainedFlag sec⟩,sec.size,sec.flags,sec.kind == 8,name,number b (off+48) 8,labels⟩,extra)
+  return some (⟨⟨md.object,id,sites,retainedFlag sec,isUnwind name⟩,sec.size,sec.flags,sec.kind == 8,name,number b (off+48) 8,labels⟩,extra)
 
 def readUnit (idx : Nat) (b : ByteArray) (mode : ReadMode := .certificate) :
     ResultOf (UnitFile × List SizeSite) := do
@@ -316,7 +319,7 @@ storage for each winning tentative definition. The reserved section
 index keeps these IDs distinct from input sections and absolute bases. -/
 def commonPart (opt : LinkOptions) (c : Common) : Part :=
   let label : Symbol := ⟨c.name,shnCommon,17,0,0,c.size⟩
-  ⟨⟨opt.command,c.defn.sectionId,[],false⟩,c.size,3,true,
+  ⟨⟨opt.command,c.defn.sectionId,[],false,false⟩,c.size,3,true,
     ".bss".toList.map Char.toNat,c.alignment,[label]⟩
 
 structure Job where

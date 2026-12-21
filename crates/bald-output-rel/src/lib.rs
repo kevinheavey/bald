@@ -252,11 +252,40 @@ pub struct RelocatableOutput<'a, 'cache> {
     pub stack_note: bool,
 }
 
-fn create_output(output: &RelocatableOutput<'_, '_>, size: u64) -> Result<(std::fs::File, Image)> {
+// Truncating a large output discards all its pages just before we need
+// them again. Compare if there is substantial storage to reuse and it
+// covers at least half the new size. Logical size alone counts holes.
+#[cfg(target_os = "linux")]
+fn substantial_reuse(size: u64, old_size: u64, blocks: u64) -> bool {
+    const LARGE: u64 = 128 << 20;
+    let stored = blocks.saturating_mul(512).min(old_size);
+    size >= LARGE && stored >= LARGE && stored >= size.div_ceil(2)
+}
+
+fn compare_existing(file: &std::fs::File, size: u64, scripted: bool) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        // A script can leave large holes to clear in the new output.
+        !scripted && file.metadata().is_ok_and(|old| substantial_reuse(size, old.len(), old.blocks()))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (file, size, scripted);
+        false
+    }
+}
+
+fn create_output(
+    output: &RelocatableOutput<'_, '_>,
+    size: u64,
+    scripted: bool,
+    cached: bool,
+) -> Result<(std::fs::File, Image)> {
     let (file, reused) = bald_output_io::open_regular_output(output.path, output.transaction)?;
-    // Zero alignment gaps so reused outputs cannot leak their earlier bytes.
-    let sparse =
-        reused && output.compression_reuse && output.compress.is_none() && output.cache.read().loaded().is_some();
+    // The sparse writer compares each contribution and clears gaps. It
+    // needs no cache and makes no assumptions about the previous bytes.
+    let sparse = reused && (cached || compare_existing(&file, size, scripted));
     if reused && !sparse {
         file.set_len(0)?;
     }
@@ -267,6 +296,7 @@ fn create_output(output: &RelocatableOutput<'_, '_>, size: u64) -> Result<(std::
 }
 
 fn write_payload_tables(
+    par: &bald_par::Par,
     plan: &RelPlan,
     layout: &OutputLayout,
     outsecs: &[OutputSection],
@@ -280,7 +310,9 @@ fn write_payload_tables(
             .context("relocation table layout is missing an output section")?;
         match layout.encoding(section_index, &outsecs[section_index]) {
             Encoding::Crel(bytes) => copy_output(out, offset, bytes, "CREL relocation table")?,
-            Encoding::Fixed(format) => bald_output_rel_tables::write_relocations(out, offset, relocations, format)?,
+            Encoding::Fixed(format) => {
+                bald_output_rel_tables::write_relocations(par, out, offset, relocations, format)?
+            }
         }
     }
     for (group, &group_offset) in plan.groups.iter().zip(&layout.payload.group_offsets) {
@@ -623,6 +655,7 @@ pub fn write<'link>(
     let name = output.entry.map(|(name, _)| name).or_else(|| (!options.lld).then_some(b"start".as_slice()));
     let entry_id = name.and_then(|name| resolution.lookup_idx(name));
     let (mut plan, selected) = plan_relocatable(
+        par,
         storage,
         files,
         resolution,
@@ -679,9 +712,11 @@ pub fn write<'link>(
     let layout = layout_output(&bin.outsecs.secs, &mut plan, arch, output.stack_note, crel)?;
     let recorder = output.compress.is_none().then_some(output.cache);
     let (data, compress, note_offsets) = (output.script_data, output.compress, output.note_offsets);
-    let (mut file, mut output) = create_output(&output, layout.tables.total)?;
+    let cached = output.compression_reuse && compress.is_none() && output.cache.read().loaded().is_some();
+    let (mut file, mut output) = create_output(&output, layout.tables.total, !bin.script_plans.is_empty(), cached)?;
     clear_alignment_gaps(&mut output, bin, &plan, &layout)?;
     bald_output_rel_copy::copy(
+        par,
         files,
         bin,
         &layout.payload.sections,
@@ -729,7 +764,7 @@ pub fn write<'link>(
         });
     }
     bald_output_rel_metadata::write(bin, &layout.payload.sections, note_offsets, arch, options.lld, &mut output)?;
-    write_payload_tables(&plan, &layout, &bin.outsecs.secs, &mut output)?;
+    write_payload_tables(par, &plan, &layout, &bin.outsecs.secs, &mut output)?;
     let osabi = if !options.lld
         && osabi == 0
         && (plan.syms.iter().any(|sym| {
@@ -750,19 +785,25 @@ pub fn write<'link>(
     if let Some(recorder) = recorder {
         bald_output_rel_metadata::record_build_id(recorder, bin, &layout.payload.sections, note_offsets)?;
     }
-    if stats {
+    if stats && cached {
         output.report();
     }
     if let Some(image) = compress
-        .map(|scheme| bald_output_rel_compress::cached(par, &output, scheme, compression_cache, options.lld))
+        .map(|scheme| bald_output_rel_compress::compact(par, &mut output, scheme, compression_cache, options.lld))
         .transpose()?
         .flatten()
     {
-        use std::io::{Seek, Write};
+        use bald_output_rel_compress::Compressed;
         drop(output);
-        file.set_len(image.len() as u64)?;
-        file.seek(std::io::SeekFrom::Start(0))?;
-        file.write_all(&image)?;
+        match image {
+            Compressed::InPlace(size) => file.set_len(size as u64)?,
+            Compressed::Owned(bytes) => {
+                use std::io::{Seek, Write};
+                file.set_len(bytes.len() as u64)?;
+                file.seek(std::io::SeekFrom::Start(0))?;
+                file.write_all(&bytes)?;
+            }
+        }
     }
     if let Some(reuse) = reuse {
         reuse.save();
@@ -840,6 +881,20 @@ fn swap_tables(
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn large_partial_reuse_counts_stored_bytes() {
+        let large = 128 << 20;
+        let blocks = large / 512;
+        assert!(substantial_reuse(large, large, blocks));
+        assert!(substantial_reuse(2 * large, large, blocks));
+        assert!(!substantial_reuse(2 * large + 1, large, blocks));
+        assert!(!substantial_reuse(large - 1, large, blocks));
+        assert!(!substantial_reuse(large, large - 1, blocks));
+        assert!(!substantial_reuse(large, 2 * large, blocks - 1));
+        assert!(!substantial_reuse(large, 2 * large, 0));
+    }
+
     #[test]
     fn fixed_relocations_fill_exactly_the_planned_records() {
         let record = Rela { r_offset: 0x1234, r_info: (3 << 32) | 7, r_addend: -2 };
@@ -852,12 +907,20 @@ mod tests {
             let Encoding::Fixed(format) = Encoding::for_section(&[], 0, arch, section) else { panic!() };
             let expected: Vec<u8> = words.iter().copied().flat_map(u32::to_le_bytes).collect();
             assert_eq!(format as usize, expected.len());
-            let mut image = Image::new(memmap2::MmapMut::map_anon(2 * expected.len() + 2).unwrap(), false);
-            image.fill(0xaa);
-            bald_output_rel_tables::write_relocations(&mut image, 1, &[record; 2], format).unwrap();
-            assert_eq!(image[0], 0xaa);
-            assert_eq!(image[1..image.len() - 1], expected.repeat(2));
-            assert_eq!(image[image.len() - 1], 0xaa);
+            // The chunk boundary need not fall between records. Include
+            // an unaligned file offset and a short last chunk.
+            for (count, sparse) in [(2, false), ((4 << 20) / expected.len() + 3, false), (17, true)] {
+                let records = vec![record; count];
+                let mut image = Image::new(memmap2::MmapMut::map_anon(count * expected.len() + 2).unwrap(), sparse);
+                image.fill(0xaa);
+                bald_test_support_par::par(|par| {
+                    bald_output_rel_tables::write_relocations(par, &mut image, 1, &records, format)
+                })
+                .unwrap();
+                assert_eq!(image[0], 0xaa);
+                assert!(image[1..image.len() - 1].chunks_exact(expected.len()).all(|bytes| bytes == expected));
+                assert_eq!(image[image.len() - 1], 0xaa);
+            }
         }
     }
 

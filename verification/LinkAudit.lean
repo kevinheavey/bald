@@ -43,6 +43,21 @@ def baseOf (j : Job) (p : Part) (out : FileInfo) : ResultOf Nat := do
   let some a ← labelBase j p out none | throw "no unambiguous section label"
   return a
 
+/-- The reference preserves separate frame contributions. Use the
+corresponding output header as a hint for this usually anonymous section.
+The subsequent load and byte checks still have to validate the address. -/
+private def frameBase (b : ByteArray) (out : FileInfo) (index : Nat) : ResultOf Nat := do
+  let some names := out.sections[number b 62 2]? | throw "missing section names"
+  need (names.kind == 3 && names.start + names.size ≤ b.size) "invalid section names"
+  let mut i := 0
+  for sec in out.sections do
+    if sec.kind != 1 || sec.flags != 2 || sec.size == 0 then continue
+    let atHeader := number b 40 8 + sec.index*64
+    if isUnwind (← nameAt b names (number b atHeader 4)) then
+      if i == index then return number b (atHeader+16) 8
+      i := i+1
+  throw "missing unwind contribution"
+
 /-- An incoming relocation can locate a section without a named label,
 or disambiguate repeated locals. Check every deferred label at the
 recovered address. -/
@@ -50,8 +65,11 @@ private def locateParts (j : Job) (b : ByteArray) (out : FileInfo) (ps : List Se
     ResultOf (Part → ResultOf Nat) := do
   let mut seeds := []
   let mut complete := true
+  let mut frame := 0
   for p in j.parts do
-    match ← labelBase j p out none with
+    let hint ← if p.block.unwind then some <$> frameBase b out frame else pure none
+    if p.block.unwind then frame := frame+1
+    match ← labelBase j p out hint with
     | some addr => seeds := (p.block.id,addr) :: seeds
     | none => complete := false
   if complete then return fun p => do

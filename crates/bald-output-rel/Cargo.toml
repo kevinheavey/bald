@@ -47,3 +47,6 @@ bald-sframe.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+bald-test-support-par.workspace = true

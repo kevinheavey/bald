@@ -10,12 +10,13 @@ set_option maxRecDepth 4096
 variable {r : Request} {j : Job} {p : Part} {idx : Nat} {b : ByteArray} {f : FileInfo} {s : Section}
 
 theorem attributes {inputs} (src : Origin inputs p idx b f s) :
-    p.block.retain = retainedFlag s ∧ flagsOk .reference b f s := by
+    p.block.retain = retainedFlag s ∧ flagsOk .reference b f s ∧
+      p.block.unwind = isUnwind p.name ∧ (p.block.unwind → Cfi.valid b f s (rowOffsets f s)) := by
   obtain ⟨_,_,read⟩ := src.2.2.2.2.2.2.2.1
   unfold readPart at read
   split at read
   · simp [pure,Except.pure] at read
-  obtain ⟨_,_,next⟩ := bind_read read
+  obtain ⟨name,_,next⟩ := bind_read read
   split at next
   · obtain ⟨_,_,bad⟩ := bind_read next
     simp [pure,Except.pure] at bad
@@ -23,7 +24,11 @@ theorem attributes {inputs} (src : Origin inputs p idx b f s) :
   obtain ⟨⟨_,_⟩,_,h⟩ := bind_read more
   simp only [pure,Except.pure,Except.ok.injEq,Option.some.injEq,Prod.mk.injEq] at h
   obtain ⟨rfl,rfl⟩ := h
-  exact ⟨rfl,((Bool.and_eq_true _ _).mp (checked types)).2⟩
+  obtain ⟨first,last⟩ := (Bool.and_eq_true _ _).mp (checked types)
+  refine ⟨rfl,((Bool.and_eq_true _ _).mp first).2,rfl,?_⟩
+  intro frame
+  change isUnwind name = true at frame
+  simpa only [frame,Bool.not_true,Bool.false_or] using last
 
 theorem retained_input (ok : prepare r = .ok j) {ms} (archive : r.members = .ok ms)
     (slot : (r.regular ++ ms)[idx]? = some b) (read : readInfoAs 8 1 b = .ok f)
@@ -61,7 +66,7 @@ theorem merge_bytes (ok : prepare r = .ok j) {out l} (file : Implements j l out)
     (s.flags &&& 32 ≠ 0 → number b (s.start+s.size-s.stride) s.stride = 0) ∧
     ∀ i < s.size, loadedByte (segments out) (bytes out) ((atId l p.block.id).address+i) =
       some (bytes b (s.start+i)) := by
-  have allowed := (attributes src).2
+  have allowed := (attributes src).2.1
   simp only [flagsOk,bne_iff_ne.mpr merge,Bool.not_true,Bool.false_or,Bool.and_eq_true,
     Bool.or_eq_true,Bool.not_eq_true',beq_iff_eq,List.isEmpty_iff,decide_eq_true_eq] at allowed
   obtain ⟨_,⟨⟨⟨⟨⟨_,kind⟩,stride⟩,width⟩,empty⟩,last⟩⟩ := allowed

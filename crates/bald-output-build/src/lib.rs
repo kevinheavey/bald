@@ -16,6 +16,23 @@ use bald_par::Par;
 use bald_parallel_write::UninitVec;
 use rayon::prelude::*;
 use std::num::{NonZeroU32, NonZeroU64};
+
+/// Copy one complete section, sharing large transfers between workers.
+/// A partial link can leave hundreds of MiB in a single relocation table.
+#[inline]
+pub fn copy_section_bytes(par: &Par, destination: &mut [u8], source: &[u8]) {
+    assert_eq!(destination.len(), source.len());
+    let Some(chunk) =
+        bald_output_policy::output::PRODUCTION.large_section_copy_chunk(source.len(), rayon::current_num_threads)
+    else {
+        destination.copy_from_slice(source);
+        return;
+    };
+    par.chunks(source, chunk)
+        .zip(par.chunks_mut(destination, chunk))
+        .for_each(|(source, destination)| destination.copy_from_slice(source));
+}
+
 /// Compressed contents and the output section that owns them.
 pub struct DebugBlob {
     pub section: OutputSectionId,

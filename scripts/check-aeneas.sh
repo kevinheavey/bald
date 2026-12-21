@@ -8,7 +8,7 @@ if (( $# != 1 )) && [[ $# != 2 || ( ${2-} != --cli && ${2-} != --reference ) ]];
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=4d90eaabc88dd2a14a4bd115a326ed89b6862600
+pin=6a57d151df70a935aedc3f9ce35df1f48880ed0c
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -714,21 +714,31 @@ cli() {
     local -a base=(CliGroups CliInfo CliQuote CliMode CliPolicy CliArgs CliHistory CliDriver CliChoice CliOffers CliSource CliDeferred CliSlots CliResponse
         CliMultiple CliBracketState)
     local -a rust=(CliScan ElfMode CliWords CliHead CliInputs CliErrors CliUnresolved CliTable CliCommon CliQuoting CliInitial CliFinish CliTrie
-        CliArity/{TypesExternal,Types,FunsExternal,Funs} CliParser/{TypesExternal,Types,FunsExternal,Funs})
+        CliGnu/{Types,FunsExternal,Funs}
+        CliArity/{TypesExternal,Types,FunsExternal,Funs} CliParser/{TypesExternal,Types,FunsExternal,Funs}
+        CliWorkers/{TypesExternal,Types,FunsExternal,Funs})
     local -a proofs=(CliScanRefines CliModeRefines CliInputsRefines CliText CliSlotRefines CliDeferredRefines
         CliDiagnostics CliSlotGrammar CliSwitchRefines
         CliParserRefines CliPolicyRefines CliTableRefines CliBytesRefines CliWriterRefines
         CliCursorRefines CliEmulationRefines CliByteBoundary CliNumericRefines CliCommonRefines
         CliPrefixRefines CliChoiceRefines CliReaderRefines CliGateRefines CliReservedRefines CliNamesRefines CliOfferRefines
         CliFilterRefines CliResolveRefines CliQuoteRefines
-        CliWordsRefines CliSpelling CliJoined CliLongRefines CliCanonical CliShortOperand CliNormalize CliPrepare
+        CliWordsRefines CliSpelling CliJoined CliLongRefines CliCanonical
+        CliGnuCatalogue CliGnuKnown CliShortOperand CliGnuRefines CliNormalize CliPrepare
         CliTrieEdge CliTrieExact CliTrieChoice CliTrieLookup CliTriePolicy CliSchema CliNativeExact
         CliArityTables CliArityOrder CliArityPrefix CliArityRefines
-        CliDarwin CliDarwinHeads CliDarwinMarker CliDarwinRefines CliStartupRefines CliInfoRefines
+        CliDarwin CliDarwinHeads CliDarwinMarker CliDarwinRefines
+        CliWasmWords CliWasmSeek CliWasmPossible CliWasm CliWasmRefines CliWasmStartup
+        CliStartupRefines CliInfoRefines
         CliMultipleRefines CliBracketRefines CliGroupCount CliArchiveRefines CliFinishRefines CliVisibleModes
         CliHeadRefines CliOperandRefines CliRouteRefines CliDispatchRefines
-        CliJoinedRoute CliAudit)
+        CliJoinedRoute
+        CliCount CliCountRefines CliThreadCounts CliThreadsRefines CliThreadParse CliThreadState
+        CliThreadRequest CliThreadJoined CliThreadPrepare CliThreadRoute CliThreadRun CliThreadError
+        CliThreadHistory CliAudit)
     translate cli_scan driver-options --include bald_driver_option_bounds \
+        --start-from crate::scan::wasm_selected --include bald_args_spelling::program::Flavor \
+        --include bald_args_spelling::wasm::separate_value \
         --opaque crate::scan::operand_count --include bald_args_spelling::program::macho_option \
         --start-from '{impl core::iter::traits::iterator::Iterator for crate::scan::Options}::next' \
         --start-from crate::scan::Options::new --start-from crate::ProgramDriver::grammar \
@@ -743,8 +753,33 @@ cli() {
         --include bald_args_spelling::short_with_one_dash
     translate cli_common args-spelling --no-code-duplication \
         --start-from crate::scan::CommonOperand::parse --start-from crate::scan::CommonOperand::count
+    # Reuse the already translated cursor and numeric lookahead with the worker handler.
+    frontend --no-code-duplication \
+        --start-from crate::Grammar::select --start-from crate::Threads::parse \
+        --start-from crate::Threads::workers --start-from crate::Threads::thinlto_error \
+        --include bald_args_spelling::numbers::llvm_unsigned \
+        --include bald_args_spelling::auto_radix_digits \
+        --start-from crate::Request::remaining --start-from crate::Threads::apply \
+        --opaque bald_args_spelling::ArgumentCursor --opaque bald_args_spelling::scan::thread_count_operand \
+        --dest-file "$out/cli_workers.llbc" -- --locked -p bald-args-threads --lib --no-default-features
+    mkdir CliWorkers
+    "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
+        -strict-joins -split-files -dest CliWorkers cli_workers.llbc
+    cp "$src"/CliWorkers/{TypesExternal,FunsExternal}.lean CliWorkers/
     translate cli_trie driver-options-trie --start-from crate::transition \
         --start-from crate::exact --start-from crate::lookup
+    # Share GNU membership with the parser and the arity scan. An abbreviation
+    # lookup supplies a possible expanded name, never its operand count.
+    frontend --no-code-duplication \
+        --start-from crate::known_gnu_long_option --start-from crate::scan::gnu_operands \
+        --opaque crate::scan::gnu_expansion --opaque crate::scan::before_equals \
+        --opaque crate::short_with_one_dash --dest-file "$out/cli_gnu.llbc" \
+        -- --locked -p bald-args-spelling --lib --no-default-features
+    mkdir CliGnu
+    "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
+        -strict-joins -split-files -namespace CliGnu -dest CliGnu cli_gnu.llbc
+    cp "$src/CliGnu/FunsExternal.lean" CliGnu/
+    sed -i '/^namespace CliGnu$/a variable {σ : Type} [Expansion σ]' CliGnu/Funs.lean
     # Arity has many early returns. Translate it without duplicating code,
     # separately from the loops that call it. Reuse the shared vocabulary
     # and emulation classifier. Keep generated tables as inputs to the
@@ -862,7 +897,9 @@ class scan.Emulation (model : outParam Type) where\n  resolve : ProgramDriver �
     fi
     for name in "${base[@]}"; do cp "$v/$name.lean" .; done
     for name in "${proofs[@]}"; do
-        if [[ $name == CliLongRefines ]]; then
+        if [[ $name == CliGnuCatalogue ]]; then
+            python3 "$v/cli_catalogue.py" --gnu "$root/crates/bald-args-spelling/src/gnu-options.txt" >"$name.lean"
+        elif [[ $name == CliLongRefines ]]; then
             python3 "$v/cli_catalogue.py" "$root/crates/bald-args-spelling/src/parsed-options.txt" >"$name.lean"
         else
             cp "$src/$name.lean" .

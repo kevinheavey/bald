@@ -132,6 +132,23 @@ fn info_waits_for_the_selected_emulation_and_uses_recognisable_versions() {
     let script = verbose.split("==================================================\n").nth(1).unwrap();
     bald_script::parse(script).unwrap();
 }
+
+#[test]
+fn gnu_version_probes_agree_on_the_binutils_version() {
+    for program in ["ld.bfd", "x86_64-pc-linux-gnu-ld.bfd"] {
+        for flag in ["-v", "-V", "--version"] {
+            let banner = printed(program, &[flag]);
+            let line = banner.lines().next().unwrap();
+            // Gentoo's glibc ebuild extracts the first number. Linux reads the last word.
+            let first = line.trim_start_matches(|c: char| !c.is_ascii_digit());
+            let first = first.split(|c: char| !c.is_ascii_digit() && c != '.').next().unwrap();
+            assert_eq!(first, "2.44", "{program} {flag}: {line}");
+            assert_eq!(line.split_ascii_whitespace().next_back(), Some(first), "{line}");
+            assert!(line.starts_with("GNU ld ") && line.contains("bald-"), "{line}");
+        }
+    }
+}
+
 #[test]
 fn gnu_emulation_diagnostics_use_the_last_visible_selector_before_information_requests() {
     let version = printed("ld.bfd", &["--version"]);

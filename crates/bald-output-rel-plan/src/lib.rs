@@ -2,8 +2,8 @@ use anyhow::{Context, Result, bail};
 use bald_elf_abi::labels::assembler_local;
 use bald_elf_abi::{Rela, Sym};
 use bald_elf_types::{
-    EM_LOONGARCH, EM_PPC, EM_RISCV, EM_SH, R_X86_64_NONE, SHF_ALLOC, SHF_GROUP, SHN_ABS, SHN_LORESERVE, SHN_UNDEF,
-    SHN_XINDEX, SHT_GROUP, STB_GLOBAL, STB_WEAK, STT_FILE, STT_OBJECT, STT_SECTION,
+    EM_LOONGARCH, EM_RISCV, EM_SH, R_X86_64_NONE, SHF_ALLOC, SHF_GROUP, SHN_ABS, SHN_LORESERVE, SHN_UNDEF, SHN_XINDEX,
+    SHT_GROUP, STB_GLOBAL, STB_WEAK, STT_FILE, STT_OBJECT, STT_SECTION,
 };
 use bald_error::implementation::integer_context as integer;
 use bald_input_storage::LinkStorage;
@@ -41,7 +41,9 @@ impl RelPlan {
 }
 #[cfg(target_pointer_width = "64")]
 const _: [(); 192] = [(); std::mem::size_of::<RelPlan>()];
+#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub fn plan<'link>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     files: &[FileRef<'link>],
     resolution: &Resolution<'link>,
@@ -51,12 +53,14 @@ pub fn plan<'link>(
     reuse: Option<&bald_relink_reuse::Session>,
 ) -> Result<(RelPlan, Option<(u64, u8)>)> {
     if settings.0.lld {
-        plan_for::<true>(storage, files, resolution, bin, symbols, settings, reuse)
+        plan_for::<true>(par, storage, files, resolution, bin, symbols, settings, reuse)
     } else {
-        plan_for::<false>(storage, files, resolution, bin, symbols, settings, reuse)
+        plan_for::<false>(par, storage, files, resolution, bin, symbols, settings, reuse)
     }
 }
+#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 fn plan_for<'link, const LLD: bool>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     files: &[FileRef<'link>],
     resolution: &Resolution<'link>,
@@ -174,7 +178,7 @@ fn plan_for<'link, const LLD: bool>(
         });
     }
     let retained_names = options.retain.map(|names| names.iter().map(Vec::as_slice).collect::<FxHashSet<_>>());
-    let mut survivors = bald_comdat_twins::placed::Survivors::default();
+    let survivors = bald_comdat_twins::placed::Survivors::default();
     let mut local_map: Vec<Vec<u32>> = Vec::with_capacity(files.len());
     let mut name_counts: FxHashMap<&[u8], u32> = FxHashMap::default();
     for (fi, obj) in files.iter().enumerate() {
@@ -737,41 +741,15 @@ fn plan_for<'link, const LLD: bool>(
     // `.debug_macro` import would land in the first file's main unit. Other
     // sections (legacy linkonce) carry their key in their name.
     // Built on the first miss only, since most links discard nothing.
-    let mut out_relas: Vec<Vec<Rela>> = vec![Vec::new(); n_content];
-    for padding in alignment_padding {
-        let placement = bin.placements[padding.input.file().index()][padding.input.section().index()];
-        out_relas[placement.out_sec.output_index()].push(Rela {
-            r_offset: placement
-                .offset
-                .checked_sub(padding.bytes)
-                .context("partial alignment padding precedes section")?,
-            r_info: u64::from(padding.relocation),
-            r_addend: i64::try_from(padding.bytes)?,
-        });
-    }
-    let noload: FxHashSet<_> = bin.script_plans.iter().filter(|p| p.noload()).map(|p| p.out_sec).collect();
-    let (mut tombstones, mut runs) = (Vec::new(), Vec::new());
-    for (fi, obj) in files.iter().enumerate() {
-        // A `.got2`-relative addend (`bald_elf_ppc32::got2_relative`) is r30's
-        // offset into the object's `.got2`, which moves to where that `.got2`
-        // lands in the output's.
-        let got2 = (obj.e_machine == EM_PPC)
-            .then(|| {
-                obj.sections
-                    .iter()
-                    .position(|section| obj.section_name(section) == b".got2")
-                    .and_then(|index| placements[fi].get(index))
-                    .filter(|placement| placement.out_sec != DROPPED)
-                    .map(|placement| placement.offset)
-            })
-            .flatten()
-            .unwrap_or(0);
-        for (shndx, p) in placements[fi].iter().enumerate() {
-            if matches!(p.out_sec, DROPPED | MERGE_SEC)
-                || p.out_sec.output_section().is_some_and(|s| noload.contains(&s))
-            {
-                continue;
-            }
+    let tables = bald_output_rel_policy::rewrite(
+        par,
+        files,
+        bin,
+        alignment_padding,
+        deletions.is_empty() && reuse.is_none(),
+        |fi, shndx, got2, records, tombstones| {
+            let obj = files[fi];
+            let p = &placements[fi][shndx];
             // The placement table was checked to match the section table.
             let input_section = &obj.sections[shndx];
             // Offsets in a compressed section are into its decompressed
@@ -780,7 +758,6 @@ fn plan_for<'link, const LLD: bool>(
             let input_id = InputSectionId::from_usize_unchecked(fi, shndx);
             let output = &outsecs[p.out_sec.output_index()];
             let legacy = bald_layout_placement::legacy::Array::for_section(obj, input_id.section(), output, LLD)?;
-            runs.push((p.out_sec.output_index(), p.offset, out_relas[p.out_sec.output_index()].len()));
             for rela in obj.relas_for(shndx)? {
                 if deletions.section(input_id).is_some_and(|ranges| ranges.erased(rela.r_offset)) {
                     continue;
@@ -942,10 +919,11 @@ fn plan_for<'link, const LLD: bool>(
                     (rela, target)
                 };
                 let relocation = bald_elf_partial_reuse::rewrite(source, r_offset, rewritten_target, got2, reuse)?;
-                out_relas[p.out_sec.output_index()].push(relocation);
+                records.push(relocation);
             }
-        }
-    }
+            Ok(())
+        },
+    )?;
     let sym_xindex = needs_xindex.then(|| {
         sym_sec
             .iter()
@@ -955,7 +933,6 @@ fn plan_for<'link, const LLD: bool>(
             })
             .collect()
     });
-    bald_output_rel_policy::order(&mut out_relas, &runs, !alignment_padding.is_empty());
     let plan = RelPlan {
         n_groups,
         n_content,
@@ -965,9 +942,9 @@ fn plan_for<'link, const LLD: bool>(
         strtab,
         first_global,
         groups,
-        out_relas,
+        out_relas: tables.records,
         sym_xindex,
-        tombstones,
+        tombstones: tables.tombstones,
     };
     Ok((plan, entry_value))
 }

@@ -352,6 +352,43 @@ pub fn input_bytes_estimate_with_sizes(
     estimate_priced(inputs, allow_archive_rescue, |index| input_size_estimate(primed, &inputs[index]))
 }
 
+// GNU thin archives end with a run of 60-byte member headers. Price
+// at most one sample of external data. An index or a long name table
+// can make a tiny archive look large, so require a whole run of files.
+const HEADER_BYTES: usize = 60;
+const THIN_SAMPLE: usize = 256 * HEADER_BYTES;
+
+fn thin_member_bytes(input: &Input<'_>) -> Option<u64> {
+    use std::io::{Read as _, Seek as _, SeekFrom};
+    let path = match &input.kind {
+        InputKind::File(path) => std::path::Path::new(path.as_ref()),
+        InputKind::NativeFile(path) => path.as_path(),
+        InputKind::ScriptFile(file) => file.path.as_path(),
+        InputKind::Lib(_) | InputKind::Framework(_) => return None,
+    };
+    if !path.is_file() {
+        return None;
+    }
+    let mut file = std::fs::File::open(path).ok()?;
+    let mut magic = [0; bald_ar::THIN_MAGIC.len()];
+    file.read_exact(&mut magic).ok()?;
+    if magic != bald_ar::THIN_MAGIC {
+        return None;
+    }
+    let mut tail = [0; THIN_SAMPLE];
+    file.seek(SeekFrom::End(-(THIN_SAMPLE as i64))).ok()?;
+    file.read_exact(&mut tail).ok()?;
+    let mut bytes = 0u64;
+    for raw in tail.as_chunks::<HEADER_BYTES>().0 {
+        let header = bald_ar::Header::at(raw, 0).ok()?;
+        if !matches!(header.name_field(), [b'/', b'0'..=b'9', ..]) {
+            return None;
+        }
+        bytes += bald_ar::decimal_field(header.size_field())? as u64;
+    }
+    Some(bytes)
+}
+
 fn estimate_priced(
     inputs: &[Input],
     allow_archive_rescue: bool,
@@ -375,8 +412,17 @@ fn estimate_priced(
     let mut total = 0u64;
     let mut head_bytes = 0u64;
     let mut priced = 0usize;
+    let mut whole = None;
     for (index, input) in inputs.iter().enumerate() {
         let bytes = price_at(index);
+        if input.whole_archive
+            && !input.binary
+            && bytes >= (THIN_SAMPLE + bald_ar::THIN_MAGIC.len()) as u64
+            && whole.is_none()
+            && matches!(input.kind, InputKind::File(_) | InputKind::NativeFile(_) | InputKind::ScriptFile(_))
+        {
+            whole = Some(input);
+        }
         if small_dynamic_link && object_file(input) {
             direct_file_bytes = direct_file_bytes.saturating_add(bytes);
             if !ESTIMATE_POLICY.small_dynamic_direct_bytes(direct_file_bytes) {
@@ -421,6 +467,15 @@ fn estimate_priced(
     {
         total = endpoint_bytes;
     }
+    // A whole thin archive opens and decodes its members during
+    // expansion, before the pool can normally grow to handle them.
+    // Leave primed lengths unchanged and all diagnostics to the loader.
+    if allow_archive_rescue
+        && POOL_POLICY.is_small_link(total)
+        && let Some(bytes) = whole.and_then(thin_member_bytes)
+    {
+        total = total.saturating_add(bytes);
+    }
     InputEstimate {
         bytes: Some(total),
         prefer_known_len,
@@ -448,6 +503,58 @@ mod tests {
             link_static: false,
             group: 0,
         }
+    }
+
+    #[test]
+    fn only_a_large_whole_thin_archive_lifts_the_automatic_pool_estimate() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("archive");
+        let mut input = missing_input("thin");
+        input.kind = InputKind::NativeFile(path.clone());
+        input.whole_archive = true;
+        let estimate = |input: &Input<'_>, automatic| {
+            let inputs = [input.clone()];
+            let (mut sizes, raw) = super::PrimedSizes::prefix::<1, { u64::MAX }>(&inputs);
+            let estimate = sizes.estimate(automatic);
+            assert_eq!(sizes.priced(&inputs, 0), Some(raw));
+            assert_eq!(sizes.price_all(), raw);
+            estimate.bytes.unwrap()
+        };
+        const COUNT: usize = super::THIN_SAMPLE / super::HEADER_BYTES;
+        let mut data = bald_ar::THIN_MAGIC.to_vec();
+        let mut external = 0u64;
+        for i in 0..COUNT {
+            let size = (128 << 10) + i;
+            let header = format!("{:<48}{size:<10}`\n", format!("/{i}"));
+            assert_eq!(header.len(), super::HEADER_BYTES);
+            data.extend_from_slice(header.as_bytes());
+            external += size as u64;
+        }
+        let raw = data.len() as u64;
+        std::fs::write(&path, &data).unwrap();
+        assert_eq!(estimate(&input, true), raw + external);
+        assert_eq!(estimate(&input, false), raw);
+        input.whole_archive = false;
+        assert_eq!(estimate(&input, true), raw);
+        input.whole_archive = true;
+        input.kind = InputKind::File(path.to_str().unwrap().to_owned().into());
+        assert_eq!(estimate(&input, true), raw + external);
+        input.binary = true;
+        assert_eq!(estimate(&input, true), raw);
+        input.binary = false;
+        std::fs::write(&path, &data[..data.len() - 1]).unwrap();
+        assert_eq!(estimate(&input, true), raw - 1);
+        // Reject malformed size fields, inline tables and regular archives.
+        let first = bald_ar::THIN_MAGIC.len();
+        for (at, byte) in [(first + 48, b'x'), (first + 1, b'/')] {
+            let mut changed = data.clone();
+            changed[at] = byte;
+            std::fs::write(&path, &changed).unwrap();
+            assert_eq!(estimate(&input, true), raw);
+        }
+        data[..first].copy_from_slice(bald_ar::ARCHIVE_MAGIC);
+        std::fs::write(&path, &data).unwrap();
+        assert_eq!(estimate(&input, true), raw);
     }
 
     #[test]

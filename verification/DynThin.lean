@@ -1,3 +1,4 @@
+import DynArchiveInput
 import DynThinIndex
 
 /-! GNU regular and thin member preparation, including external paths,

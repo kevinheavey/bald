@@ -66,6 +66,33 @@ may still lack an anchor. The constructor can link such inputs. The lower
 level [verifyAt](../verification/LinkReferenceSpec.lean) accepts an
 explicit placement witness, independently of symbol table recovery.
 
+## Frame records
+
+The linker can copy GNU assembler `.eh_frame` contributions into separate
+read-only loads. The [reader](../verification/LinkCfi.lean) accepts one
+24-byte `zR` common information entry (CIE) followed by contiguous,
+four-byte-aligned frame description entries (FDEs). Each FDE has a
+single PC32 relocation on its initial PC, in record order, with a local
+section symbol and a nonnegative offset. The covered range must fit
+in the executable section. The FDE can contain a variable-length
+instruction sequence, including an ordinary GCC frame pointer prologue.
+
+With section GC, a live code section retains its frame data. A frame
+record does not itself keep code alive. If one frame contribution refers
+to both live and discarded code, the linker rejects the missing target.
+The [frame proofs](../verification/LinkReferenceCfi.lean) establish
+record coverage, retention, the decoded PC and range in the loaded code,
+and preservation of every byte outside the PC fields.
+
+For `--audit`, the corresponding output `.eh_frame` section supplies
+a placement hint. Each contribution still has to pass the load and byte
+checks. Linkers that share CIEs or even trim padding in the last FDE
+can produce a different representation. The
+[history checker](../verification/LinkUnwind.lean) separately checks
+CIE sharing and the search table in `.eh_frame_hdr`. The reference
+linker does not generate that index, interpret the instructions or
+support personality routines and language-specific exception data.
+
 ## The claims
 
 * [link_complete](../verification/LinkReferenceInput.lean) characterizes
@@ -118,6 +145,15 @@ explicit placement witness, independently of symbol table recovery.
   in each gap, and zero in BSS. A mixed, unaligned data fixture
   changes every byte separately and checks overlapping and out-of-bounds
   relocation requests.
+* [index_iff and providers](../verification/LinkReferenceIndex.lean)
+  relate a GNU archive's map to its actual member definitions, including
+  order and multiplicity. Both `/` and `/SYM64/` use big-endian words
+  for the count and every header offset. The width is four or eight
+  bytes, respectively. The [shared decoder](../verification/DynThinIndex.lean)
+  pairs consecutive words with consecutive, bounded, NUL-terminated names.
+  The static reader requires nonempty names and permits only a single
+  alignment NUL after them. A file containing only the archive magic
+  represents an empty archive.
 * [physical_member](../verification/LinkReferenceArchive.lean) traces
   each archive input back to its file number in the group, local
   member index, physical header and bounded byte slice. The input ID
@@ -486,7 +522,8 @@ nonempty ordinary `.text`, `.rodata`, `.data` PROGBITS contributions,
 `.bss` NOBITS and dotted subsections, local and section-symbol references,
 default-visible global and weak references, absolute definitions,
 nonempty global `STT_OBJECT` COMMON declarations,
-COMDAT, GNU section retention, optional section GC, and x86-64 RELA types 64, PC32, PLT32,
+COMDAT, GNU section retention, optional section GC, the frame records
+described above and x86-64 RELA types 64, PC32, PLT32,
 PC64, 32, 32S, SIZE32 and SIZE64. It requires a defined entry, resolved strong
 references, power-of-two alignments up to 2^46, an end address below
 2^47 and an ELF program table fitting in 65536 bytes. A zero section
@@ -503,13 +540,13 @@ Regular objects inside a group, multiple explicit groups and objects
 after archives are outside this profile.
 
 The proofs use the little-endian integer reader, ABI relocation
-codes and decoding of GNU index numbers and filenames. They check
+codes and decoding of GNU archive filenames. They check
 the decoded ELF64 directory and symbol slots against the input bytes.
 Conformance with the entire ELF ABI, the Linux kernel's execution of
 the linked program and correctness of every native link remain outside
 the proof. Program execution, comparisons with Bald and GNU ld, and
 damage controls test those boundaries. Dynamic linking, scripts,
-unwind processing, TLS and architecture-specific relaxations have
+unwind indexing, TLS and architecture-specific relaxations have
 separate contracts. The [history checker](link-certificate.md) still covers behaviors such
 as retained entries and publication that a fresh link cannot exercise.
 
