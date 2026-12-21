@@ -68,10 +68,10 @@ def regular(ref, bald, cc):
                     execute(out)
                 else:
                     observe(out, "assert lib.alias() == lib.work(); print(lib.alias())", "42")
+                symbols = run("readelf", "-W", "--dyn-syms", out)
+                require(("alias" in symbols) != pie and "missing" not in symbols, symbols)
                 if tool == ref:
                     require(frames(out) == 1, "dead function's FDE survived")
-                    symbols = run("readelf", "-W", "--dyn-syms", out)
-                    require("alias" in symbols and "missing" not in symbols, symbols)
                     if flavor == "ld.bfd":
                         for sec in [".text", ".eh_frame_hdr", ".rela.plt", ".rela.dyn"]:
                             damaged(ref, out, args, sec, 0, "uncaught exception")
@@ -157,6 +157,62 @@ def roots(ref, cc):
     require(Path("again").read_bytes() == Path("use.so").read_bytes(), "collected plugin repair")
 
 
+def exports(ref, bald):
+    # 'extra' shares a live section with three required public names.
+    # _start is live independently and neither needs a dynamic row.
+    assemble("pie", """
+.section .text.entry,"ax"
+.globl _start
+_start: call calc@PLT; mov %eax,%edi; mov $60,%eax; syscall
+.section .text.other,"ax"
+.globl override, required, optional, extra, hidden
+.type override,@function
+.type required,@function
+.type optional,@function
+.hidden hidden
+override: mov $42,%eax; ret
+required: ret
+optional: ret
+extra: ret
+hidden: ret
+""")
+    obj = assemble("library", """
+.text
+.globl calc, override
+.type calc,@function
+.type override,@function
+.weak optional
+calc: jmp override@PLT
+override: mov $1,%eax; ret
+.data
+.quad required,optional
+""")
+    link(ref, "interpose.so", ["-shared", "-soname", "interpose.so", obj])
+    for flavor in ["ld.bfd", "ld.lld"]:
+        for i, tool in enumerate([ref, flavor]+([bald] if bald else [])):
+            for sweep in ["--gc-sections", "--no-gc-sections"]:
+                for publish in [False, True]:
+                    out = Path(f"exports-{flavor}-{i}-{sweep}-{publish}")
+                    flags = ["-E"] if publish else ["-E", "--no-export-dynamic"]
+                    args = [*flags, sweep, "-rpath", "$ORIGIN", *PIE, "pie.o", "interpose.so"]
+                    invoke(tool, flavor, ref, out, args)
+                    execute(out)
+                    names = {row.split()[-1] for row in run("readelf", "-W", "--dyn-syms", out).splitlines()
+                             if "GLOBAL" in row}
+                    require({"override", "required", "optional"} <= names and "hidden" not in names, names)
+                    require(("_start" in names) == publish and ("extra" in names) == publish, names)
+    # An unused snapshot must not make its own request live.
+    obj = assemble("unused", ".data\n.globl anchor\nanchor: .quad extra")
+    link(ref, "unused.so", ["-shared", "-soname", "unused.so", obj])
+    args = [*GC, *PIE, "pie.o", "interpose.so", "--runtime", "unused.so"]
+    link(ref, "private", args)
+    require("extra" not in run("readelf", "-W", "--dyn-syms", "private"), "inactive export")
+    run(ref, "--repair", "private", "-o", "public", "-E", *args)
+    require("extra" in run("readelf", "-W", "--dyn-syms", "public"), "missing public export")
+    run(ref, "--repair", "public", "-o", "again-private", *args)
+    require(Path("private").read_bytes() == Path("again-private").read_bytes(), "export policy repair")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reference", type=Path)
@@ -165,6 +221,8 @@ def main():
     args = parser.parse_args()
     ref = args.reference.resolve()
     bald = args.bald.resolve() if args.bald else None
+    with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
+        exports(ref, bald)
     for cc in ["gcc", args.clang]:
         with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
             regular(ref, bald, cc)

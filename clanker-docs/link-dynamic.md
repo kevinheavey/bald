@@ -640,6 +640,16 @@ orders select different providers. The replay also checks DSO-only
 imports across three libraries, discarded providers, weak imports and
 the difference between a new direct edge and a runtime-only snapshot.
 
+In a freestanding PIE, [export selection](../verification/LinkReferenceDynamicPieExports.lean)
+uses the reachable startup libraries. A definition can satisfy a strong
+or weak import or override a library definition. The entry point and
+other symbols sharing a live section stay private unless needed.
+`-E` or `--export-dynamic` publishes all visible definitions.
+`--no-export-dynamic` restores the default. The
+[proof](../verification/LinkReferenceDynamicPieExportProofs.lean)
+relates these names to dependency reachability and shows that filtering
+the regular definitions preserves each COPY relocation's symbol.
+
 For ordinary DSOs, plugins and freestanding PIEs, `--gc-sections` uses
 the [reachability graph](../verification/LinkReferenceDynamicGcOrdinary.lean)
 to discard unreferenced contributions before packing. Roots include
