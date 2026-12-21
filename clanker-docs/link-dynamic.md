@@ -31,7 +31,7 @@ export LEAN_PATH=$(mktemp -d)
     LinkReferenceDynamicDataProofs LinkReferenceDynamicVersionProofs LinkReferenceDynamicPathProofs DynSearchVerify \
     LinkReferenceDynamicLibcProofs LinkReferenceDynamicLibcScope LinkReferenceDynamicPackProofs \
     LinkReferenceDynamicGotProofs LinkReferenceDynamicCompareGotProofs LinkReferenceDynamicCompareLocalProofs \
-    LinkReferenceDynamicExitProofs LinkReferenceDynamicCompareScopeProofs \
+    LinkReferenceDynamicExitProofs LinkReferenceDynamicCompareScopeProofs LinkReferenceDynamicComparePointersProofs \
     LinkReferenceDynamicZeroProofs LinkReferenceDynamicLocalProofs LinkReferenceDynamicProtectionProofs LinkReferenceDynamicHashProofs \
     LinkReferenceDynamicFixedProofs LinkReferenceDynamicVisibilityProofs LinkReferenceDynamicWeakProofs LinkReferenceDynamicSymbolicProofs \
     LinkReferenceDynamicSelectionProofs LinkReferenceDynamicArrayProofs LinkReferenceDynamicVersionScriptProofs)
@@ -682,6 +682,44 @@ no guarantee about data read by those instructions or their result.
 The [replay](../verification/link_dynamic_code.py) separately executes
 the PIE and shared callers in lazy, eager and uncached modes and checks
 that every pair returns 42.
+
+### Pointer tables across layouts
+
+Use `--compare-pointers` for shared objects whose corresponding pointers
+can have different numeric values. To try this with the count library
+and pointer object above, build the second provider in a new directory.
+
+```sh
+mkdir -p ptr-alt
+echo 'COUNT_1 { global: count; };' > ptr-alt/count.map
+ld.bfd -shared -soname libcount.so --version-script ptr-alt/count.map -o ptr-alt/libcount.so count.o
+ld.bfd -shared -soname libptr.so -o ptr-alt/libptr.so ptr.o ptr-alt/libcount.so
+"$ref" --compare-pointers ptr-alt/libptr.so -shared -soname libptr.so ptr.o libcount.so --against ptr-alt/libcount.so
+python3 verification/link_dynamic_pointers.py "$ref" --bald target/debug/bald-elf
+```
+
+The [reader](../verification/LinkReferenceDynamicComparePointers.lean)
+checks the graph and bindings as in `--compare-scope`. Supply each
+alternative dependency after `--against`. Omit that list when the
+library has no dependencies. At least one pointer must appear in .data
+or .data.rel.ro. Every such contribution and each target contribution
+of a local pointer must have an export that fixes its placement.
+Local addends must fall inside the target contribution.
+
+The [proof](../verification/LinkReferenceDynamicComparePointersProofs.lean)
+identifies each RELA or RELR pointer by its target contribution and
+offset. Each symbolic pointer must select the same provider and version
+with the same addend at the same field. An unresolved weak symbol
+contributes zero. All remaining bytes in the compared contributions
+match and remain outside loader writes. These guarantees hold after
+independent histories of lazy binding, before program writes. They
+cover the pointers themselves and do not establish equality of the
+objects or functions reached through them.
+
+The [replay](../verification/link_dynamic_pointers.py) checks all four
+linkers. It exchanges two versions of the same symbol without changing
+the set of lookups. It also substitutes an integer that equals a pointer
+at bias zero. Both changes fail the comparison.
 
 ### Exit status from bound calls
 

@@ -180,6 +180,7 @@ check_dynamic_images() {
     python3 verification/link_dynamic_got.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
     python3 verification/link_dynamic_code.py "$out/LinkReferenceDynamicMain" --bald "$linker"
     python3 verification/link_dynamic_scope.py "$out/LinkReferenceDynamicMain" --bald "$linker"
+    python3 verification/link_dynamic_pointers.py "$out/LinkReferenceDynamicMain" --bald "$linker"
     python3 verification/link_dynamic_exit.py "$out/LinkReferenceDynamicMain" --bald "$linker"
     python3 verification/link_dynamic_relro.py "$out/LinkReferenceDynamicMain" --bald "$linker"
     python3 verification/link_dynamic_relr.py "$out/LinkReferenceDynamicMain" --bald "$linker"

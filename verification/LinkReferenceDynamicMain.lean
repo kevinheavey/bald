@@ -1,7 +1,7 @@
 import LinkReferenceDynamicSelection
 import LinkReferenceDynamicData
 import LinkReferenceDynamicExit
-import LinkReferenceDynamicCompareScope
+import LinkReferenceDynamicComparePointers
 import LinkReferenceDynamicTls
 import LinkReferenceDynamicTlsConsumer
 import LinkReferenceDynamicTlsLocal
@@ -10,7 +10,7 @@ import LinkReferenceDynamicLibcObjects
 /-! Only the command front end accesses files. -/
 open LinkReference.Dynamic
 
-private def usage := "usage: link-dynamic [--flavor ld.bfd|ld.lld] (-o|--check|--compare-plt|--compare-got|--compare-data|--compare-code|--compare-scope) FILE | --compare-exit FILE STATUS " ++
+private def usage := "usage: link-dynamic [--flavor ld.bfd|ld.lld] (-o|--check|--compare-plt|--compare-got|--compare-data|--compare-pointers|--compare-code|--compare-scope) FILE | --compare-exit FILE STATUS " ++
   "[-z lazy|-z now] [-z relro|-z norelro] [-z pack-relative-relocs|-z nopack-relative-relocs] " ++
   "[--pack-dyn-relocs=relr|none] [--hash-style=sysv|gnu|both] [--enable-new-dtags|--disable-new-dtags] [-rpath DIRS] [-Bsymbolic|-Bsymbolic-functions] [--as-needed] (-shared -soname NAME [--version NAME | --version-script FILE] | " ++
   "-pie --dynamic-linker PATH [--glibc [--rust-std LIBSTD]]) OBJECT [OBJECT | LIBRARY | --as-needed | --no-as-needed ...] [--runtime LIBRARY ...] [--against LIBRARY ...]"
@@ -139,13 +139,13 @@ def main (args : List String) : IO Unit := do
       unless libc do throw (IO.userError usage)
       pure (some (← IO.FS.readBinFile lib),tail)
     | _ => pure (none,files)
-  let independent := mode == "--compare-exit" || mode == "--compare-code" || mode == "--compare-scope"
+  let independent := ["--compare-exit","--compare-code","--compare-scope","--compare-pointers"].contains mode
   let (files,alternatives) ← match files.splitOn "--against" with
     | [fs,lib::libs] => do
       unless independent do throw (IO.userError usage)
       pure (fs,← (lib::libs).mapM (fun (p : String) => IO.FS.readBinFile p))
     | [fs] => do
-      if independent then throw (IO.userError usage)
+      if independent && mode != "--compare-pointers" then throw (IO.userError usage)
       pure (fs,[])
     | _ => throw (IO.userError usage)
   let (direct,runtime) ← match files.splitOn "--runtime" with
@@ -211,6 +211,9 @@ def main (args : List String) : IO Unit := do
     pure ()
   | "--compare-got" =>
     let _ ← IO.ofExcept (Compare.compareWith j (← IO.FS.readBinFile path) Compare.observeGot)
+    pure ()
+  | "--compare-pointers" =>
+    let _ ← IO.ofExcept (Compare.Pointers.compare j (← IO.FS.readBinFile path) alternatives)
     pure ()
   | "--compare-scope" =>
     let _ ← IO.ofExcept (Compare.Scope.compare j (← IO.FS.readBinFile path) alternatives)

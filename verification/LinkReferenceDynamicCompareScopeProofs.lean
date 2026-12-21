@@ -14,7 +14,7 @@ def Chosen (scope : List Relr.Dynamic.Symbol) (s : Relr.Dynamic.Symbol)
     ((∃ w ∈ scope, Selected scope s w ∧ provider = some (key w) ∧ v = w.addr) ∨
       (s.weak = true ∧ provider = none ∧ v = 0 ∧ ∀ w, ¬ Selected scope s w)))
 
-private theorem chosen {scope : List Relr.Dynamic.Symbol} {s : Relr.Dynamic.Symbol} {v : Nat}
+theorem chosen {scope : List Relr.Dynamic.Symbol} {s : Relr.Dynamic.Symbol} {v : Nat}
     (res : Resolved scope s v) : Chosen scope s (winner scope s) v := by
   rcases res with ⟨localUse,defn,_,value⟩ | ⟨globalUse,vis,selected⟩
   · exact .inl ⟨localUse,defn,by simp [winner,localUse],value⟩
