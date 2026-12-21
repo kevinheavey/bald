@@ -124,7 +124,10 @@ connect each decoded version entry to its assigned dynamic symbol row.
 `dlvsym` for functions and data, calls both versions from one executable
 and checks that a bare reference shares its PLT slot with an explicit
 request for the default version. It rejects exchanged version indices
-even when both symbols have the same name.
+even when both symbols have the same name. A second client uses GCC,
+normal C startup and the system C library. GNU ld and Bald link that
+client against the Lean-built library. It reads both data versions and
+calls both function versions.
 
 R_X86_64_64 data references become .rela.dyn records with their original addends.
 [PLT construction](../verification/LinkReferenceDynamicPlt.lean)

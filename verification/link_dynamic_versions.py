@@ -3,6 +3,7 @@
 import argparse
 from contextlib import chdir
 from pathlib import Path
+import shutil
 import tempfile
 
 from link_dynamic import execute, observe, sections
@@ -84,6 +85,25 @@ def swapped(path):
     return "swapped"
 
 
+def host(tool):
+    # The system C startup and versioned data access exercise a full
+    # compiler-driver link against the Lean-built shared object.
+    with tempfile.TemporaryDirectory() as directory:
+        (Path(directory) / "ld").symlink_to(shutil.which(tool))
+        run("gcc", f"-B{directory}/", "-fPIC", "-pie", "-O2", "-x", "c", "-", "-L.", "-lapi",
+            "-o", "client", source="""
+extern int previous(int), op(int);
+extern long first, offset;
+__asm__(".symver previous,op@API_1");
+__asm__(".symver first,offset@API_1");
+int main(void) {
+    if (first != 1 || offset != 7 || &first == &offset) return 1;
+    return op(op(previous(17)));
+}
+""")
+        execute("client", 42)
+
+
 def check(ref, tools):
     provider = assemble("provider", PROVIDER)
     start = assemble("start", CALLER)
@@ -110,6 +130,7 @@ def check(ref, tools):
         if producer == ref:
             run(ref, "--check", library, *shared)
             for tool in tools:
+                host(tool)
                 run(tool, "-o", "external", *pie)
                 run(ref, "--compare-plt", "external", *pie)
                 execute("external", 42)
