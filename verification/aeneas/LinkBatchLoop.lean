@@ -40,10 +40,34 @@ variable {r : Request} {j : Job} {l : Layout} {out : ByteArray}
 variable {idx : Nat} {b : ByteArray} {f : FileInfo} {sec : Section} {p : Part}
 variable {size : b.size ≤ Std.Usize.max} {select : SelectorFn}
 
+private theorem no_rela (read : readInfoAs 8 1 b = .ok f) (absent : f.table = 0)
+    {pos : Nat} (real : Rela b f sec pos) : False := by
+  obtain ⟨_,t,mem,kind,_⟩ := real
+  have clean := List.all_eq_true.mp (anonymous_table read absent).2.2 t mem
+  simp [symbolIndependent,kind] at clean
+
+/-- A symbol-free input has neither relocation tables nor synthetic
+slots. Even an arbitrary loaded writer returns the original buffer. -/
+theorem anonymous_section (read : readInfoAs 8 1 b = .ok f) (absent : f.table = 0)
+    (sec : Section) (w : Loaded) (l : Layout) (id : Nat) (exec : Bool)
+    (idx : Nat) (size : b.size ≤ Std.Usize.max) (src : Buffer) :
+    count f = 0 ∧ rowOffsets f sec = [] ∧
+      runRows w l id exec idx b f size (rowOffsets f sec) src = ok (some src) := by
+  obtain ⟨empty,_,free⟩ := anonymous_table read absent
+  have none : tablesFor f sec = [] := by
+    apply List.filter_eq_nil_iff.mpr
+    intro t mem
+    have clean := List.all_eq_true.mp free t mem
+    simp [symbolIndependent] at clean
+    obtain ⟨_,_,rela,rel,_⟩ := clean
+    simp [rela,rel]
+  simp [count,empty,rowOffsets,none,runRows]
+
 theorem replay (ready : prepare r = .ok j) (file : Implements j l out)
     (pick : correct select j l) (mem : p ∈ j.parts) {ms : List ByteArray}
     (archive : r.members = .ok ms) (member : (r.regular ++ ms)[idx]? = some b)
-    (read : readInfoAs 8 1 b = .ok f) (partition : Partitioned f) (symbols : f.symbols.size ≤ 2^32)
+    (read : readInfoAs 8 1 b = .ok f) (partition : f.table ≠ 0 → Partitioned f)
+    (symbols : f.symbols.size ≤ 2^32)
     (host : p.size + 8 ≤ Std.Usize.max)
     (g : Global) (exec : Bool) {ps : List Nat} {rs : List Site}
     (count : p.size = sec.size)
@@ -63,11 +87,13 @@ theorem replay (ready : prepare r = .ok j) (file : Implements j l out)
     intro s sameRows w
     simp only [runRows,get,bind_ok,noop_ok _ _ _ src r nop bounded,written s sameRows w]
   | @cons pos a tail rest row _ ih =>
-    obtain ⟨x,get,den,indexed⟩ := decoded size read row.1 row.2
+    have boundary := partition (fun absent => no_rela read absent row.1)
+    obtain ⟨x,get,den,indexed⟩ := decoded size read row.1
+      (Nat.lt_of_lt_of_le boundary.nonempty boundary.bound) row.2
     have active := live a List.mem_cons_self
     have owner := row.2.owner
     obtain ⟨room,buf,next,frame⟩ :=
-      step_ok ready file pick active den indexed archive member read size partition symbols mem owner g exec src len host
+      step_ok ready file pick active den indexed archive member read size boundary symbols mem owner g exec src len host
     have one : Replays out (atId l p.block.id).address [a] (contents src) (contents buf) := by
       rw [← owner]
       apply Replays.store file (supported ready) active

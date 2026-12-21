@@ -13,7 +13,8 @@ import Lean
 /-! Check the full dependency closure, including both Rust writers. -/
 open LinkReference.Batch LinkReference.GlobalValue
 run_cmd do
-  for thm in [``LinkReference.Binding.row_values, ``decoded, ``noop_read, ``marker_read, ``repair_none,
+  for thm in [``LinkReference.Binding.row_values, ``decoded, ``anonymous_section, ``FileNames.anonymous,
+      ``noop_read, ``marker_read, ``repair_none,
       ``noop_ok, ``lookupAt_numberOf,
       ``Contribution.place, ``LinkReference.Native.place_checked, ``LinkReference.Native.advance_ok,
       ``LinkReference.Native.alignStart_ok, ``LinkReference.Native.separate_ok,

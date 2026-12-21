@@ -1355,7 +1355,10 @@ placements from the entry and relocation graph alone.
    branches of `resolve_general` are outside this proof.
 
 3. [Collect](../verification/aeneas/LinkBatchSymbols.lean) runs that
-   lookup once per symbol slot, including slot zero. Every active
+   lookup once per physical symbol slot, including the null entry
+   of a present table. [A symbol-free input](../verification/aeneas/LinkBatchLoop.lean)
+   has zero slots, accepts an empty name list and passes its initialized
+   sections through either writer unchanged. Every active
    decoded row indexes the same decision as the reference. Resolution
    does not depend on the relocation kind, offset or intermediate
    buffer. Unused symbols may stay unresolved.

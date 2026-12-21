@@ -46,7 +46,7 @@ def SymbolRow (b : ByteArray) (st strings : Section) (i : Nat) (sym : Symbol) : 
 symbol rows. The zero section then supplies both empty extents. -/
 def TableFormat (f : FileInfo) (st strings : Section) : Prop :=
   (st.kind = 2 ∧ st.stride = 24 ∧ strings.kind = 3) ∨
-    (f.table = 0 ∧ f.symbols.size = 0 ∧ f.sections.toList.all symbolIndependent)
+    (f.table = 0 ∧ f.symbols.size = 0 ∧ f.sections.toList.all symbolIndependent ∧ st.info = 0)
 
 def Tables (b : ByteArray) (f : FileInfo) : Prop :=
   f.sections.size = number b 60 2 ∧ f.sections.size < 0xff00 ∧
@@ -84,17 +84,19 @@ private theorem section_rows {b : ByteArray}
 private theorem no_symbols {b : ByteArray} (nonempty : 0 < number b 60 2 ∧ number b 60 2 < 0xff00)
     (fits : number b 40 8 + 64 * number b 60 2 ≤ b.size)
     (free : (directory b).toList.all symbolIndependent)
-    (empty : number b (number b 40 8+24) 8 = 0 ∧ number b (number b 40 8+32) 8 = 0) :
+    (empty : (number b (number b 40 8+24) 8 = 0 ∧ number b (number b 40 8+32) 8 = 0) ∧
+      number b (number b 40 8+44) 4 = 0) :
     Tables b ⟨directory b,0,#[]⟩ := by
   have rows := section_rows fits
   have pos : 0 < (directory b).size := by simpa [directory] using nonempty.1
   let s := (directory b)[0]
   have get : (directory b)[0]? = some s := Array.getElem?_eq_getElem pos
-  obtain ⟨_,idx,_,_,start,size,_,_,_⟩ := rows _ _ get
+  obtain ⟨_,idx,_,_,start,size,_,info,_⟩ := rows _ _ get
   have ok := List.all_eq_true.mp free s (List.mem_iff_getElem?.mpr ⟨0,by simpa using get⟩)
   have link : s.link = 0 := by simp [symbolIndependent] at ok; grind
   have bound : s.start+s.size ≤ b.size := by simp [start,size,empty]
-  refine ⟨by simp [directory],?_,rows,s,s,get,idx,.inr ⟨rfl,rfl,free⟩,bound,?_,
+  have first : s.info = 0 := by simp [info,empty]
+  refine ⟨by simp [directory],?_,rows,s,s,get,idx,.inr ⟨rfl,rfl,free,first⟩,bound,?_,
     idx.trans link.symm,bound,?_,?_⟩
   · simp [directory]
     omega
@@ -121,7 +123,7 @@ theorem tables {b f kind} (ok : readInfoAs 8 kind b = .ok f) : Tables b f := by
       subst f
       have empty := checked null
       simp at empty
-      exact no_symbols lim.1.1 lim.2 ((Bool.and_eq_true ..).mp condition).2 empty.1
+      exact no_symbols lim.1.1 lim.2 ((Bool.and_eq_true ..).mp condition).2 empty
     split at more <;> try contradiction
     rename_i st header
     split at more <;> try contradiction

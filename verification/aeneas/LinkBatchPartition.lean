@@ -15,6 +15,12 @@ structure FileNames (ss : List Shard) (qs : List Label) (idx : Nat) (f : FileInf
   consistent : ∀ (i j : Nat) q, qs[i]? = some q → qs[j]? = some q →
     symbolAt idx f (firstNonlocal f + i) = symbolAt idx f (firstNonlocal f + j)
 
+/-- With no symbol table even an empty shard list suffices. -/
+theorem FileNames.anonymous {b f} (read : readInfoAs 8 1 b = .ok f) (absent : f.table = 0)
+    (ss : List Shard) (idx : Nat) : FileNames ss [] idx f := by
+  obtain ⟨empty,first,_⟩ := anonymous_table read absent
+  exact ⟨by simp [first,count,empty],by simp,by simp⟩
+
 structure Routes (ss : List Shard) (bs : Bases) (qs : List Label) (xs : List Occurrence) : Prop where
   length : xs.length = qs.length
   atSlot : ∀ (i : Nat) x, xs[i]? = some x → ∃ q, qs[i]? = some q ∧ Routed ss bs q x
