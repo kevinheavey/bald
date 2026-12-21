@@ -421,6 +421,9 @@ key_numbers() {
         --include 'bald_input_types::_::get' --include bald_input_types::GlobalId \
         --dest-file "$PWD/key_numbers.llbc" -- --locked -p bald-resolve-shards --lib --no-default-features
     extract key_numbers -impl-namespace -checks -namespace KeyNumbers
+    frontend --start-from crate::number_keys --start-from crate::rebase_keys \
+        --dest-file "$PWD/key_bitmap.llbc" -- --locked -p bald-resolve-names --lib --no-default-features
+    extract key_bitmap -impl-namespace -checks -namespace KeyBitmap
 }
 
 comdat_mask() {
@@ -560,6 +563,7 @@ target_check() (
         LinkSlotLookup LinkSlotMask LinkSlotRefines LinkSlotContext LinkSlotBase LinkSlotWrites LinkSlotArrays
         LinkSlotPrefix LinkSlotVisitor LinkSlotIter LinkSlotLoop LinkSlotRows LinkSlotSingle LinkSlotInput
         MarkHot MarkMask KeyNumbers LinkKeyRank LinkKeyLookup LinkKeyRebase LinkKeyRows
+        KeyBitmap LinkKeyByte LinkKeyWord LinkKeyCount LinkKeyNumbering LinkKeyTable LinkKeyRange
         LinkTarget LinkTargetLookup LinkTargetWeak LinkTargetImports LinkTargetSource
         LinkTargetReserved LinkTargetBounds LinkTargetWrite LinkTargetRefines LinkTargetRead LinkTargetInput
         LinkTargetRow LinkTargetPhysical LinkTargetLocal LinkTargetExports

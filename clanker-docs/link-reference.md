@@ -1372,10 +1372,24 @@ placements from the entry and relocation graph alone.
    and name index give the same ID after rebasing. The proof also
    covers an unkeyed occurrence with a matching shard entry. Installing
    these IDs runs the eager loop with the live or discarded globals
-   above. This step assumes the bitmap, word bases, in-range numbering
-   and matching name entries. It models publication in file order and
-   leaves parallel writes and hash table probing outside the proof.
-   The whole-link replay still uses the representative IDs in step 4.
+   above. The whole-link replay still uses the representative IDs in
+   step 4.
+
+   Rust builds that bitmap from one zero-or-one byte per key. The
+   [byte proof](../verification/aeneas/LinkKeyByte.lean) checks the
+   little-endian load, wrapping multiply and shift on all 256 inputs.
+   [The word loop](../verification/aeneas/LinkKeyWord.lean) preserves
+   the order of all 64 flags. [Numbering](../verification/aeneas/LinkKeyNumbering.lean)
+   and [rebasing](../verification/aeneas/LinkKeyTable.lean) fill both
+   slices from arbitrary old contents. For each covered key the
+   [resulting ID](../verification/aeneas/LinkKeyRange.lean) counts
+   earlier presence bytes, including any previous range of that shard.
+   This assumes word-aligned disjoint slices installed at the original
+   offsets, valid counts and matching name entries. Hash table probing,
+   concurrent marking and publication of the slices remain outside the
+   proof. [A native test](../crates/bald-resolve-shards/tests/sparse_exclusions.rs)
+   compares the file slots and lookups with independent shard and key
+   order on a partitioned table of 16,384 names.
 
    [The replay](../verification/aeneas/LinkSlotInput.lean) passes
    the two slices returned by the local loop into the global loop.

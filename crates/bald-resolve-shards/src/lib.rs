@@ -435,6 +435,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
     // SAFETY: phase 1's writers are done; AtomicU8 has u8's layout.
     let seen: &[u8] =
         keyed.as_ref().map_or(&[], |keyed| unsafe { &*(std::ptr::from_ref(&*keyed.seen) as *const [u8]) });
+    let seen = seen.as_chunks::<8>().0.as_chunks::<8>().0;
     // A name's identity without reading its symbol: confirm hash and length.
     let identity_of = |file_idx: usize, occ: &Occ| -> (u64, u32) {
         match occ.name() {
@@ -470,20 +471,8 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
     let number_shard = |(s, owned): (usize, KeyWords<'_>)| -> (u32, u32, Shard) {
         let mut keyed_count = 0u32;
         for (first_word, bases, bits) in owned {
-            for (word, (base, bit)) in bases.iter_mut().zip(bits.iter_mut()).enumerate() {
-                let at = (first_word + word) * bald_resolve_lazy_table::KEY_WORD;
-                let mut packed = 0u64;
-                for (byte, chunk) in
-                    seen[at..at + bald_resolve_lazy_table::KEY_WORD].as_chunks::<8>().0.iter().enumerate()
-                {
-                    // Eight 0/1 bytes to eight bits, the first lowest.
-                    let x = u64::from_le_bytes(*chunk);
-                    packed |= (x.wrapping_mul(0x0102_0408_1020_4080) >> 56) << (byte * 8);
-                }
-                *base = keyed_count;
-                *bit = packed;
-                keyed_count += packed.count_ones();
-            }
+            let words = &seen[first_word..first_word + bases.len()];
+            keyed_count = bald_resolve_names::number_keys(words, bases, bits, keyed_count);
         }
         let reserve = distinct.map_or(0, |distinct| distinct[s]);
         let mut extra: Shard = Shard::with_capacity_in(reserve, ArenaAlloc::new(storage));
@@ -532,31 +521,21 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
     } else {
         par.into_iter(owned).enumerate().map(number_shard).collect()
     };
-    // Each word's base becomes the global of its first occurring key.
+    // Both the name index and file slots use these shard bases.
+    let mut bases = [0u32; NSHARDS];
+    let mut total = 0u32;
+    for (shard, (keyed_count, unkeyed_count, _)) in numbered.iter().enumerate() {
+        bases[shard] = total;
+        total = total.checked_add(keyed_count + unkeyed_count).expect("global-symbol count exceeds u32");
+    }
+    let total = total as usize;
     if let Some(keyed) = &keyed {
-        let mut shard_base = [0u32; NSHARDS];
-        let mut sum = 0u32;
-        for (shard, (keyed_count, unkeyed_count, _)) in numbered.iter().enumerate() {
-            shard_base[shard] = sum;
-            sum += keyed_count + unkeyed_count;
-        }
         for (table_shard, range) in keyed.ranges.windows(2).enumerate() {
             let words = range[0] / bald_resolve_lazy_table::KEY_WORD..range[1] / bald_resolve_lazy_table::KEY_WORD;
-            for base in &mut word_bases[words] {
-                *base += shard_base[table_shard % NSHARDS];
-            }
+            bald_resolve_names::rebase_keys(&mut word_bases[words], bases[table_shard % NSHARDS]);
         }
     }
     let (word_bases, word_bits) = (&word_bases, &word_bits);
-    let mut bases = [0u32; NSHARDS];
-    let mut total = 0usize;
-    {
-        for (shard, (keyed_count, unkeyed_count, _)) in numbered.iter().enumerate() {
-            bases[shard] = u32::try_from(total).expect("global-symbol count exceeds u32");
-            total += (keyed_count + unkeyed_count) as usize;
-        }
-        u32::try_from(total).expect("global-symbol count exceeds u32");
-    };
     // Room for the linker's own names, which resolution appends later.
     let mut globals: Vec<Global<'link>> = Vec::with_capacity(total + total / 64 + 4096);
     let mut regions: Vec<&mut [std::mem::MaybeUninit<Global<'link>>]> = Vec::with_capacity(NSHARDS);
