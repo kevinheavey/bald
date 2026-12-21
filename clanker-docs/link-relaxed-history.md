@@ -68,6 +68,34 @@ current input byte. As with the [static observer](link-observer-build.md),
 the capture sites, transport and classification of the actual native
 commands remain trusted.
 
+## Extracted copy coordinates
+
+The pinned Aeneas fork rejects the direct functional translation of
+[the gap planner](../crates/bald-input-patch-spans/src/lib.rs) because
+of the nested loop's outer continuation. The reference check uses
+the fork's normal control and typed data projections of that same
+function. [Symbolic execution](../verification/aeneas/LinkCutOperands.lean)
+recovers the three fields actually passed to the vector push.
+[The control check](../verification/aeneas/LinkCutControl.lean) follows
+both back edges, the sentinel, the checked subtraction and addition,
+and the normal rejection and return paths. It checks the two running
+counters and the previous deletion end separately.
+
+[The theorem](../verification/aeneas/LinkCutHistory.lean) uses these
+coordinates for the gap spans at each accepted patch. It connects the
+zero-store comparison and the validated queue to both loaded files.
+[Controls](../verification/aeneas/LinkCutChecks.lean) substitute the
+original input offset for the destination, lose a deletion count and
+reverse the branch at a window boundary. The first change produces a
+different decoded destination. The others fail the control check.
+
+The projection assumes normal iterator order, slice lookup, successful
+allocation, space for the window count plus sentinel and a 64-bit host.
+It uses the meaning of the recognized Rust operations in the cursor
+model. The RV64 comparison verdict and the producer's recorded plan
+are checked independently. The proof does not establish a functional
+translation of the whole Rust cache or relaxation pass.
+
 ## Regression tests
 
 [The test](../verification/link_relax_history.py) runs as part of
