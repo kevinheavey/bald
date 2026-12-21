@@ -1528,7 +1528,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-estimate"
-version = "6.0.0"
+version = "6.1.0"
 dependencies = [
  "bald-ar",
  "bald-args-common",
@@ -2120,6 +2120,7 @@ dependencies = [
 name = "bald-input-cache-index"
 version = "2.1.0"
 dependencies = [
+ "bald-execution",
  "hashbrown 0.15.5",
  "rustc-hash",
 ]
@@ -2408,6 +2409,7 @@ dependencies = [
  "bald-elf-crel",
  "bald-elf-types",
  "bald-elf64-view",
+ "bald-execution",
  "bald-input-fingerprint-branches",
  "bald-input-patch-spans",
  "bald-input-types",
@@ -2953,7 +2955,7 @@ dependencies = [
 
 [[package]]
 name = "bald-jobserver"
-version = "3.0.1"
+version = "3.1.0"
 dependencies = [
  "bald-alloc-pages",
  "bald-cache-placement",
@@ -4323,7 +4325,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pool-topology"
-version = "6.2.0"
+version = "6.3.0"
 dependencies = [
  "bald-cache-domain",
  "bald-execution",

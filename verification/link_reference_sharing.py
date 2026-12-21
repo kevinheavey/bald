@@ -1,9 +1,10 @@
 """Sharing of read-only mergeable ELF strings and fixed-width constants."""
 
 from pathlib import Path
+import shutil
 import struct
 
-from link_reference_static import symbol_position
+from link_reference_static import images, symbol_position, symbol_positions
 from link_reference_tools import assemble, at, execute, require, run, symbols
 
 
@@ -11,6 +12,7 @@ def literal_input(index, word):
     return assemble(f"literal-{index}", f"""
         .section .rodata.str1.1,"aMS",@progbits,1
         .global word{index}
+        local_word:
         word{index}: .asciz "{word}"
         .section .rodata.cst4,"aM",@progbits,4
         .balign 4
@@ -28,6 +30,17 @@ def section_row(data, name):
 def reject_damage(ref, path, inputs):
     names = symbols(path)
     blob = bytearray(path.read_bytes())
+    # Every input has the same local name. Two have the same address.
+    # Displacing one of those two must still be detected.
+    locals_ = symbol_positions(blob, "local_word")
+    require(len(locals_) == 3, (path, locals_))
+    same = [p for p in locals_ if struct.unpack_from("<Q", blob, p+8)[0] == names["word1"][0]]
+    require(len(same) == 2, (path, same))
+    for field in [8, 16]:
+        broken = blob.copy()
+        broken[same[0]+field] ^= 1
+        Path("bad-local").write_bytes(broken)
+        run(ref, "--audit", "bad-local", *inputs, failure="misplaced mergeable local")
     for name in ["word1", "word2", "value1", "_start"]:
         broken = blob.copy()
         broken[at(blob, names[name][0])] ^= 1
@@ -46,6 +59,44 @@ def reject_damage(ref, path, inputs):
         Path("changed-constant.o").write_bytes(bad)
         for mode in ["--audit", "--audit-stripped"]:
             run(ref, mode, path, *inputs[:-1], "changed-constant.o", failure="observed bytes")
+
+
+def compiled_inputs(cc, *, split=True):
+    # GCC qualifies the string section with the function name. The
+    # two objects can reuse a temporary local name for the double.
+    caller = """
+        extern const char *left(void) __attribute__((visibility("hidden")));
+        extern const char *right(void);
+        extern double left_n(void), right_n(void);
+        extern const unsigned char __ehdr_start[];
+        __attribute__((noreturn,force_align_arg_pointer))
+        void _start(void) {
+            const char *a = left(), *b = right();
+            long status = __ehdr_start[1] == 'E' && a[0] == 'L' && b[3] == 'n'
+                          && left_n() == right_n() ? 42 : 1;
+            __asm__ volatile ("syscall" : : "a"(60L), "D"(status) : "rcx", "r11", "memory");
+            __builtin_unreachable();
+        }
+    """
+
+    stem = f"{cc}-literal" if split else f"{cc}-ordinary"
+    flags = ["-fno-asynchronous-unwind-tables", "-fno-stack-protector", "-ffunction-sections",
+             "-fdata-sections"] if split else []
+
+    def compile_c(name, source):
+        obj = f"{stem}-{name}.o"
+        run(cc, "-x", "c", "-c", "-O2", "-ffreestanding", "-fno-pie", *flags,
+            "-o", obj, "-", source=source)
+        return obj
+
+    archive = f"{stem}.a"
+    objects = [compile_c(name, f"""
+        __attribute__((visibility("protected"))) const char *{name}(void) {{ return "Lean"; }}
+        double {name}_n(void) {{ return 13.25; }}
+    """) for name in ["left", "right"]]
+    run("ar", "rcsT", archive, *objects)
+    options = ["--gc-sections"] if split else []
+    return [*options, compile_c("start", caller), archive]
 
 
 def check_sharing(ref, producers):
@@ -80,4 +131,14 @@ def check_sharing(ref, producers):
             names = symbols("disjoint")
             require(names["value1"] != names["value2"], "expected separate copies at -O0")
             run(ref, "--audit", "disjoint", *inputs)
-    print("Lean static ELF: pooled constants, duplicate strings and suffix audits passed")
+    for cc in ["gcc", "clang"]:
+        if cc == "clang" and not shutil.which(cc):
+            continue
+        inputs = compiled_inputs(cc)
+        for tool, path in images(ref, producers, f"{cc}-literals", inputs, 42):
+            run("strip", "--strip-all", "-o", "cc-stripped", path)
+            run(ref, "--audit-stripped", "cc-stripped", *inputs)
+            data = path.read_bytes()
+            require(data[symbol_position(data, "left")+5] == 2, (tool, "left"))
+            require(data[symbol_position(data, "right")+5] == 3, (tool, "right"))
+    print("Lean static ELF: pooled constants, GCC and Clang literals and suffix audits passed")

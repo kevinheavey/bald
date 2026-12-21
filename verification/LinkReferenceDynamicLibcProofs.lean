@@ -6,7 +6,7 @@ open Relr.Dynamic Relr.Dynamic.PltX86 Relr.Elf
 variable {x : Image} {b : ByteArray}
 
 theorem linked (ok : link x = .ok b) :
-    (plan x.job).Present b ∧ ∃ c, audit x b = .ok c ∧ Entry x b c.obj := by
+    x.layout.Present b ∧ ∃ c, audit x b = .ok c ∧ Entry x b c.obj := by
   unfold link at ok
   split at ok
   · rename_i image made
@@ -20,7 +20,7 @@ RIP-relative LEA names the published main, and the call reaches the
 first PLT entry. Row one is the versioned undefined function. -/
 theorem startup (c : Certificate x b) (bias : Nat) :
     let pc := number b 24 8
-    let m := (plan x.job).spots
+    let m := x.layout.spots
     rip (bias+(pc+mainPC)) (number b (pc+prologue.length) 4) = bias+x.main ∧
     c.obj.raw[x.job.imports.length+1]? = some ⟨ascii "main",0x12,0,index m ".text",x.main⟩ ∧
     rip (bias+(pc+call.offset+4)) (number b (pc+call.offset) 4) =
@@ -47,7 +47,7 @@ theorem startup (c : Certificate x b) (bias : Nat) :
 passes the image cookie and ordinal zero to the resolver. In the hot
 state this same entry jumps to the address cached by the loader. -/
 theorem firstSlot (c : Certificate x b) (bias : Nat) (mem : Nat → Nat) (stack : List Nat) :
-    let v := bases (plan x.job).spots
+    let v := bases x.layout.spots
     let target := mem (bias+slot v 0)
     Relr.Store.read (bytes b) v.rel 24 = Relr.serialize 8 false [slot v 0,2^32+7,0] ∧
     dispatch (atFile v (bytes b) 0 false) bias (bias+entryPC v 0 false) false mem stack =
@@ -64,26 +64,64 @@ theorem internal (c : Certificate x b) {f : LinkLayout.Field} (mem : f ∈ x.fie
     LinkLayout.loaded (x.physical b) f = (↑f.target + f.addend) % LinkLayout.modulus :=
   LinkLayout.loaded_ok c.valid mem
 
+/-- The indirect instruction in the PIE reaches the slot of its
+GLOB_DAT request. In every valid relocation order the slot contains
+the address selected in the supplied runtime scope. -/
+theorem indirectAccess (c : Certificate x b) {r : Access} (mem : r ∈ x.fixups.indirect)
+    (bias : Nat) :
+    let p := addr x.layout.spots ".text" + r.offset
+    let dest := x.fixups.target x.layout.spots r
+    let op := r.operand.opcode
+    Relr.Store.read (bytes b) (p-op.length) op.length = op ∧
+    rip (bias+(p+4)) (number b p 4) = bias+dest ∧
+    ∃ s, c.obj.symbols[r.sym]? = some s ∧ Relr.Dynamic.Request.mk dest (.glob s) ∈ c.obj.rs ∧
+      ∀ scope, applies scope c.obj.mem c.obj.rs →
+        ∀ schedule, List.Perm schedule (c.obj.rs.map Relr.Dynamic.Request.lower) →
+          ∃ v, ResolvedWith false scope s v ∧
+            peek 8 (relocate scope c.obj.mem c.obj.rs bias schedule) dest = v % 2^64 := by
+  intro p dest op
+  obtain ⟨code,fit,field,s,h,req⟩ := c.installed.1 r mem
+  refine ⟨code,?_,s,by simpa using h,req,?_⟩
+  · rw [show number b p 4 = _ from field]
+    exact displacement fit bias
+  · intro scope ok schedule pm
+    exact ((apply_sound ok bias pm).1 _ req).2
+
+/-- The vtable or source location is rebased exactly once, even if
+the loader processes its RELATIVE request after the symbol requests. -/
+theorem relocatedPointer (c : Certificate x b) {p : LocalPointer} (mem : p ∈ x.fixups.locals)
+    (bias : Nat) :
+    let site := addr x.layout.spots ".data" + p.offset
+    let value := p.value x.layout.spots
+    Relr.Dynamic.Request.mk site (.relative value) ∈ c.obj.rs ∧
+    ∀ scope, applies scope c.obj.mem c.obj.rs →
+      ∀ schedule, List.Perm schedule (c.obj.rs.map Relr.Dynamic.Request.lower) →
+        (schedule.map Op.site).count site = 1 ∧
+        peek 8 (relocate scope c.obj.mem c.obj.rs bias schedule) site = (bias+value) % 2^64 := by
+  have req := c.installed.2 p mem
+  exact ⟨req,fun _ ok _ pm => (apply_sound ok bias pm).1 _ req⟩
+
 open LinkObjects.Unwind
 
-/-- The indirect CIE pointer reaches the location of the versioned
+/-- The indirect CIE pointer reaches the location of the expected
 personality relocation for every load bias. -/
-theorem personality (c : Certificate x b) {e : Cxx.Expected}
+theorem personality (c : Certificate x b) {e : Exceptions.Expected}
     (has : x.exceptions = some e) (bias : Nat) :
     rip (bias+(e.cie+19)) (number b (e.cie+19) 4) = bias+e.slot ∧
-    ∃ (i : Nat) (s : Relr.Dynamic.Symbol), c.obj.raw[i]? = some ⟨Cxx.personality,0x12,0,0,0⟩ ∧
-      c.obj.vers.entries[i]? = some (some ⟨Cxx.abi,false,some Cxx.stdlib⟩) ∧
+    e.language.library ∈ c.obj.dir.needed ∧
+    ∃ (i : Nat) (s : Relr.Dynamic.Symbol), c.obj.raw[i]? = some ⟨e.language.personality,0x12,0,0,0⟩ ∧
+      c.obj.vers.entries[i]? = some e.language.version ∧
       c.obj.symbols[i]? = some s ∧ c.obj.rs.head? = some ⟨e.slot,.absolute s 0⟩ := by
-  obtain ⟨_,fit,field,⟨i,_,sym,ver,present,req⟩,_⟩ := c.exceptions e (by simp [has])
+  obtain ⟨_,fit,field,⟨lib,i,_,sym,ver,present,req⟩,_⟩ := c.exceptions e (by simp [has])
   obtain ⟨s,eq⟩ := Option.isSome_iff_exists.mp present
   rw [field]
-  exact ⟨displacement fit bias,i,s,sym,ver,eq,by simpa [eq] using req⟩
+  exact ⟨displacement fit bias,lib,i,s,sym,ver,eq,by simpa [eq] using req⟩
 
 /-- A lookup anywhere inside the rebased function finds the same FDE
 whose LSDA field leads to the original call-site and action bytes.
 The CFA program following that field is also unchanged. -/
-theorem exceptionTable (c : Certificate x b) {e : Cxx.Expected}
-    (has : x.exceptions = some e) {r : Cxx.Placed} (member : r ∈ e.records)
+theorem exceptionTable (c : Certificate x b) {e : Exceptions.Expected}
+    (has : x.exceptions = some e) {r : Exceptions.Placed} (member : r ∈ e.records)
     (bias pc : Nat) (inside : Contains ⟨bias+r.row.span.start,r.row.span.size⟩ pc) :
     (∃ t, output b true true = .ok t ∧ search t.index (pc-bias) = some r.row) ∧
     rip (bias+(r.row.fde+17)) (number b (r.row.fde+17) 4) = bias+r.lsda ∧
@@ -94,7 +132,7 @@ theorem exceptionTable (c : Certificate x b) {e : Cxx.Expected}
   obtain ⟨t,read,ok,_⟩ := FrameIndex.lookup c.frames nonempty
   rw [field]
   refine ⟨⟨t,read,(ok.index_exact _ _).mpr ⟨?_,?_⟩⟩,displacement fit bias,data,code⟩
-  · simpa [Cxx.physical,read,Except.toOption] using inFile
+  · simpa [Exceptions.physical,read,Except.toOption] using inFile
   · simp only [Contains] at inside ⊢
     omega
 

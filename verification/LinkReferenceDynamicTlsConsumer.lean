@@ -38,8 +38,8 @@ def providers (libs : List ByteArray) : Except String (List Module) := do
   return result.reverse
 
 def prepare (soname : Name) (b : ByteArray) (f : FileInfo) (libs : List ByteArray)
-    (now : Bool := false) :
-    Except String Image := do
+    (now : Bool := false) (runpath : Option Name := none) : Except String Image := do
+  checkPath runpath
   inspectSections b f
   let md ← LinkObjects.metadata 0 b .runtime f
   let (parts,frames,tables) ← contributions b f md
@@ -74,7 +74,7 @@ def prepare (soname : Name) (b : ByteArray) (f : FileInfo) (libs : List ByteArra
   let got : Piece := ⟨".got",⟨0,1,3,0,size,0,0,0⟩,8,List.replicate size 0⟩
   let j : Job :=
     {soname, pieces := [code,got], exports := defs.map (⟨·,none⟩),
-     imports, calls := calls us, needed := deps, now}
+     imports, calls := calls us, needed := deps, now, runpath}
   let layout := planWith (relocations us)
   let j ← FrameIndex.attach layout j frames fun m => [⟨code.sec.index,addr m ".text",addr m ".text"⟩]
   let m := (layout j).spots
@@ -104,6 +104,7 @@ def Publishes (x : Image) (o : Relr.Dynamic.Mixed.Image) :=
     o.raw[(names x.sites).length+1]? = some ⟨resolverName,0x12,0,0,0⟩ ∧
     o.ver.entries[(names x.sites).length+1]? =
       some (some ⟨ascii "GLIBC_2.3",false,some loader⟩)) ∧
+  SearchPath j o.src.bytes o.dir ∧
   (∀ p ∈ j.pieces, Relr.Mapping.mapRange o.dir.ss o.src.bytes.size
     (addr m p.label) p.content.length = some (addr m p.label)) ∧
   ∀ n ∈ names x.sites, (Relr.Dynamic.Tls.lookup x.modules n).isSome = true ∧

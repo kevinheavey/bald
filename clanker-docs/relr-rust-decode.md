@@ -324,10 +324,13 @@ request. A failed Rust call can still have writes in its temporary queue.
   The comparison stops before applying residual RELA records.
 * [lookupEq](../verification/aeneas/RelrRelaTags.lean) finds the first
   address, size and optional count tags. The sparse path uses the
-  reservation's file offset. Only a whole-table retry calls
-  [Image::rela_dyn](../verification/aeneas/RelrRelaDestination.lean).
+  reservation's file offset. The whole-table rebuild calls
+  [Image::rela_dyn_in](../verification/aeneas/RelrRelaDestination.lean).
   It uses the first matching load mapping and reads complete 24-byte
-  rows from the checked span. A missing tag, unmapped address or bad
+  rows from the checked span. Extraction checks that both branches of
+  `Rela::records` apply `from_le` to the same packed prefix in index
+  order. It models each copy by `Rela::read` at the corresponding
+  offset. A missing tag, unmapped address or bad
   span leaves no usable table. [fallbackEq](../verification/aeneas/RelrRelaDestination.lean)
   checks the resulting branch. With no residual rows the caller commits
   the packed work alone and preserves the RELA reservation. Otherwise
@@ -515,7 +518,9 @@ request. A failed Rust call can still have writes in its temporary queue.
   ELF64 encoding. Extraction specializes the generic little-endian stores
   to unsigned and signed 64-bit words.
   [serializeEq](../verification/aeneas/RelrRelaEncode.lean) checks the
-  shared `flat_map` and collection used by both writers.
+  shared `flat_map` and collection used by the sparse tail and the
+  sequential branch of `encode`. Extraction checks that the parallel
+  branch zips one 24-byte destination per input row in the same order.
 * [residualWrites](../verification/aeneas/RelrResidual.lean) combines
   Rust's stable ordering, serialization, capacity check and publication.
   If the rebuilt table exceeds capacity the writer refuses before appending
@@ -552,7 +557,11 @@ symbol edit, writing symbol and string sections, and deriving these
 inputs from the full planner remain separate work. Lean composes
 the extracted functions and models iteration over the whole-table filters,
 TLS requests and PLT search. The byte-copy, standard library and ordered
-parallel collection contracts above remain trusted.
+parallel collection contracts above remain trusted. The separate
+`retained_table` optimization that copies surviving byte ranges is
+outside the replay theorem. The Rust tests compare it with a full
+stable partition and check decoding and encoding on both sides of
+the parallel cutoff, including unaligned input with a partial row.
 
 [Executable histories](../verification/aeneas/RelrRelaTests.lean) cover
 invalid images, rejected plans, retries and packed-only publication.

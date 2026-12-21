@@ -1,0 +1,145 @@
+import LinkReferenceArchInfer
+
+/-! Audit static instruction relocations at a placement recovered from
+the file. The producer's section order and its relaxation choices are
+irrelevant to validation. -/
+namespace LinkReference.Arch
+open LinkObjects LinkPlan LinkObjects.Hints Relr.Elf Relr.Elf.Objects Relr.Mapping
+
+namespace Infer
+
+/-- Ignore disposable assembler anchors and mapping symbols. They still
+participate in relocation and any instruction edits. -/
+private def temporary (s : Objects.Symbol) :=
+  s.binding == 0 && s.size == 0 &&
+    (s.name.head? == some 36 || (LinkReserved.ascii ".L").isPrefixOf s.name)
+
+/-- A unique output section of the same name and size can locate an
+anonymous contribution that has no incoming references. -/
+private def named (b : ByteArray) (f : FileInfo) (p : Part) : Option Nat := do
+  let names ← f.sections[number b 62 2]?
+  guard (names.kind == 3 && names.start + names.size ≤ b.size)
+  let [a] := f.sections.toList.filterMap fun s => do
+    guard (s.size == p.size && s.flags &&& 2 != 0)
+    let h := number b 40 8 + s.index*64
+    guard ((← (nameAt b names (number b h 4)).toOption) == p.name)
+    return number b (h+16) 8
+    | none
+  return a
+
+private def seeds (p : InputPlan) (b : ByteArray) (stripped : Bool) : ResultOf Addresses := do
+  let mut known := Stripped.seed p.job b
+  if stripped then return known
+  let f ← readInfoFor 8 2 p.arch.machine b
+  for part in p.job.parts do
+    for s in part.labels do
+      if temporary s || !labelMatches p.job part s then continue
+      -- A label beyond an optional edit may move. Its final address
+      -- and size are checked after reconstructing the edits.
+      if p.arch.machine == 243 && p.rows.any (fun r =>
+          r.owner == part.block.id && r.offset < s.value && (r.relax || r.code == 43)) then continue
+      let [t] := f.symbols.toList.filter (fun y => y.name == s.name && y.sect > 0 &&
+        y.sect < f.sections.size && y.value ≥ s.value) | continue
+      known := (part.block.id,t.value - s.value) :: known
+      break
+    if (known.lookup part.block.id).isNone && part.block.id != Got.owner p.job &&
+        (p.job.parts.filter (·.name == part.name)).length == 1 then
+      if let some a := named b f part then known := (part.block.id,a) :: known
+  return known
+
+/-- The synthetic static table can be read-only or writable. Only this
+part is allowed to differ in permissions from the input plan. -/
+private def gotFlags (j : Job) (b : ByteArray) (known : Addresses) : Job := Id.run do
+  let id := Got.owner j
+  let some addr := known.lookup id | return j
+  let some load := (loads b).find? (fun h => resident addr h.segment) | return j
+  if load.flags != 6 then return j
+  return {j with parts := j.parts.map fun p => if p.block.id == id then {p with flags := 3} else p}
+
+def locate (p : InputPlan) (b : ByteArray) (stripped : Bool) : ResultOf (Job × List Fixup × Layout) := do
+  need (Stripped.bounded b) "program table outside file"
+  let v := View.mk b (segments b) (← seeds p b stripped)
+  let (shape,known) ← recover p v (p.job.parts.length+1)
+  let j := gotFlags shape.job b known
+  if stripped then
+    let some bases := j.parts.mapM (Stripped.base v.loads known)
+      | throw "cannot recover all contributions from entry point"
+    return (j,shape.rows,bases ++ j.absoluteBases)
+  let locate := fun (out : FileInfo) (_ : List Segment) => pure fun (part : Part) => do
+    let visible := {part with labels := part.labels.filter (!temporary ·)}
+    let some a ← labelBase j visible out (known.lookup part.block.id)
+      | throw "no unambiguous contribution address"
+    return a
+  return (j,shape.rows,← placeParts j b locate [] p.arch.machine)
+
+end Infer
+
+namespace Audit
+
+/-- A range extension must be in an executable file-backed load. Validate
+both the incoming branch and the IP0 sequence, including its final target. -/
+def arm (j : Job) (l : Layout) (b : ByteArray) (r : Fixup) : ResultOf (List Site) := do
+  let delta := r.destination j l - r.place j l
+  -- AAELF64 permits fallthrough at an unresolved weak call. Some
+  -- linkers use a NOP, which leaves LR intact, instead of BL .+4.
+  if AArch64.fallthrough r j && r.original / 2^26 == AArch64.opcode r &&
+      r.place j l % 4 == 0 && number b ((atId l r.owner).file+r.offset) 4 == 0xd503201f then
+    return [word r.owner r.offset 0xd503201f]
+  if (r.code != 282 && r.code != 283) || AArch64.inRange delta || AArch64.fallthrough r j then
+    return ← AArch64.encode j [] r l
+  let pc := r.place j l
+  let v := Infer.View.mk b (segments b) []
+  let some w := v.read pc 4 | throw "unmapped branch"
+  let via := (↑pc + AArch64.branchDelta w).toNat
+  let some (dest,n) := v.veneer via | throw "missing AArch64 veneer"
+  let some caller := j.parts.find? (·.block.id == r.owner) | throw "missing caller"
+  need (partPermissions caller == 5 && dest % 4 == 0 && (dest : Int) == r.destination j l &&
+    (loads b).any fun h => h.flags == 5 && h.segment.kind == 1 && h.segment.vaddr ≤ via &&
+      via+n ≤ h.segment.vaddr+h.segment.filesz) "invalid AArch64 veneer"
+  if let some d := r.winner j then
+    need (d.kind == 2 || d.sectionId != r.owner) "cannot clobber IP0 for local branch"
+  AArch64.transferPlan j none {r with operand := none, addend := via} l
+
+/-- ALIGN reserves complete NOPs. A producer may put a compressed NOP
+at either end of the range or between two ordinary NOPs. -/
+def nops (p : InputPlan) (l : Layout) (b : ByteArray) (r : Fixup) : ResultOf (List Site) := do
+  let pc := r.place p.job l
+  need ((pc+r.width) % RiscV.boundary r.addend.toNat == 0) "misplaced ALIGN padding"
+  let file := (atId l r.owner).file + r.offset
+  let mut i := 0
+  let mut writes := []
+  for _ in [:r.width/2] do
+    if i == r.width then break
+    if r.flags % 2 == 1 && number b (file+i) 2 == 1 then
+      writes := half r.owner (r.offset+i) 1 ++ writes
+      i := i+2
+    else
+      need (i+4 ≤ r.width && number b (file+i) 4 == 0x13) "invalid relocated ALIGN padding"
+      writes := word r.owner (r.offset+i) 0x13 :: writes
+      i := i+4
+  need (i == r.width) "truncated relocated ALIGN padding"
+  return writes
+
+def encode (p : InputPlan) (l : Layout) (b : ByteArray) (r : Fixup) : ResultOf (List Site) :=
+  if p.arch.machine == 183 then arm p.job l b r
+  else if r.code == 43 then nops p l b r
+  else RiscV.encode p.arch.ialign p.job p.rows r l
+
+def Accepts (arch : Backend) (j : Job) (l : Layout) (b : ByteArray) :=
+  Supported j ∧ Mapping j l b arch.machine ∧
+  number b 48 4 = arch.flags ∧ number b 24 8 % arch.ialign = 0 ∧ ValidAt j.source l b
+
+def check (p : InputPlan) (l : Layout) (b : ByteArray) : ResultOf Job := do
+  let j ← materialize p.job p.rows (encode p l b)
+  if decide (Supported j) && decide (Mapping j l b p.arch.machine) &&
+      number b 48 4 == p.arch.flags && number b 24 8 % p.arch.ialign == 0 &&
+      validateAt j.source l b then return j
+  throw "observed bytes or load map do not implement target relocations"
+
+end Audit
+
+def audit (p : InputPlan) (b : ByteArray) (stripped : Bool) : ResultOf (Job × Layout) := do
+  let (j,rs,l) ← Infer.locate p b stripped
+  return (← Audit.check ⟨p.arch,j,rs⟩ l b,l)
+
+end LinkReference.Arch

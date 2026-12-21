@@ -24,6 +24,7 @@ structure Job where
   needed : List Name := []
   ranges : List LinkObjects.Unwind.Span := []
   now : Bool := false
+  runpath : Option Name := none
 
 def Job.jumps (j : Job) := (j.calls.map Reference.sym).eraseDups
 
@@ -34,7 +35,7 @@ def Job.versions (j : Job) : Versions := ⟨j.imports,j.exports.map Export.versi
 
 def sectionLabel (s : Section) := if s.flags == 6 then ".text" else ".data"
 
-private def piece (b : ByteArray) (strings : Section) (s : Section) : Except String Piece := do
+def ordinaryPiece (b : ByteArray) (strings : Section) (s : Section) : Except String Piece := do
   let p := number b 40 8 + 64*s.index
   let a := max 1 (number b (p+48) 8)
   let name ← nameAt b strings (number b p 4)
@@ -45,7 +46,8 @@ private def piece (b : ByteArray) (strings : Section) (s : Section) : Except Str
   return ⟨sectionLabel s,s,a,Relr.Store.read (bytes b) s.start s.size⟩
 
 /-- Remove only the relocation tables consumed by the checked frame reader. -/
-def contributions (b : ByteArray) (f : FileInfo) (md : LinkObjects.Metadata) :
+def contributions (b : ByteArray) (f : FileInfo) (md : LinkObjects.Metadata)
+    (readPiece : Section → Except String Piece := ordinaryPiece b md.strings) :
     Except String (List Piece × List Frames.Record × List Section) := do
   let sections := f.sections.toList
   need (sections.all fun s => ![9,17].contains s.kind) "unsupported relocation or group"
@@ -58,11 +60,14 @@ def contributions (b : ByteArray) (f : FileInfo) (md : LinkObjects.Metadata) :
       let some (part,_) ← LinkObjects.readPart 0 b .runtime f md s | throw "empty unwind section"
       frames := (s.index,← Frames.read [b] part) :: frames
     else
-      contributions := (← piece b md.strings s) :: contributions
+      contributions := (← readPiece s) :: contributions
   let parts := contributions.reverse
   need (decide (parts.map Piece.label).Nodup) "duplicate contribution"
   let tables := sections.filter fun t => t.kind == 4 && !frames.any (·.1 == t.info)
   return (parts,frames.reverse.flatMap Prod.snd,tables)
+
+def snapshots (libs runtime : List ByteArray) :=
+  (libs ++ runtime).indexed.map fun (i,lib) => Relr.Dynamic.Source.mk lib ((i+1)*2^32) none
 
 def inputs (soname : Name) (version interp : Option Name) (b : ByteArray)
     (libs : List ByteArray) (runtime : List ByteArray := []) : Except String (Job × List Frames.Record) := do
@@ -90,7 +95,7 @@ def inputs (soname : Name) (version interp : Option Name) (b : ByteArray)
     pure (path,start.value)
   -- Runtime snapshots participate only when reached by DT_NEEDED.
   -- The regular object's undefined symbols see direct inputs alone.
-  let sources := (libs ++ runtime).indexed.map fun (i,lib) => Relr.Dynamic.Source.mk lib ((i+1)*2^32) none
+  let sources := snapshots libs runtime
   let providers ← (sources.take libs.length).mapM readLibrary
   let scope := providers.flatMap offers
   let resolved ← undefs.mapM (resolveImport scope)

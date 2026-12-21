@@ -7,6 +7,9 @@ open Aeneas Aeneas.Std Result
 
 namespace Slots
 
+def core.mem.maybe_uninit.MaybeUninit.impl.new {T : Type} (x : T) :
+    Result (core.mem.maybe_uninit.MaybeUninit T) := ok (some x)
+
 def bald_input_types.GlobalId.Insts.CoreCmpPartialEqGlobalId.eq
     (_ : bald_input_types.GlobalId) (_ : bald_input_types.GlobalId) :
     Result Bool := fail .panic

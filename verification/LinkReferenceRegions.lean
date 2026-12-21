@@ -73,17 +73,23 @@ theorem separate (n f : Nat) (as : List Run) :
     rw [allocate,List.pairwise_cons]
     exact ⟨fun _ m => ⟨(bounds m).1,Nat.le_trans (up_spec _).1 (bounds m).2.1⟩,ih _ _⟩
 
+/-- The unbacked tail has a single file offset, independent of the
+number of NOBITS sections. Compute it once for the whole load. -/
 structure OutputSection where
   region : Region
   placed : Placed
+  diskEnd : Nat
+  diskEnd_eq : diskEnd = region.fileStop
 
-def Region.outputs (r : Region) := r.sections.map (OutputSection.mk r)
+def Region.outputs (r : Region) :=
+  let endPos := r.fileStop
+  r.sections.map fun s => (⟨r,s,endPos,rfl⟩ : OutputSection)
 
-def Region.offset (r : Region) (zero : Bool) (addr : Nat) :=
-  if zero then r.fileStop else r.file + (addr - r.addr)
+def OutputSection.offset (s : OutputSection) (zero : Bool) (addr : Nat) :=
+  if zero then s.diskEnd else s.region.file + (addr - s.region.addr)
 
 def OutputSection.file (s : OutputSection) :=
-  s.region.offset s.placed.group.zero s.placed.addr
+  s.offset s.placed.group.zero s.placed.addr
 
 theorem Region.outputs_ordered (rs : List Region)
     (h : rs.Pairwise (fun r t => up r.stop ≤ t.addr ∧ r.fileStop ≤ t.file)) :

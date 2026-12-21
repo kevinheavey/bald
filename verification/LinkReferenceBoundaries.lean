@@ -64,7 +64,7 @@ structure Plan where
 /-- The first pass needs values only to establish that targets exist.
 The second rechecks the selected file slots and computed boundaries.
 An external audit instead uses the candidate's actual program headers. -/
-def resolve (r : Request) (external : Option (List Program) := none) : ResultOf Plan := do
+def resolveWith (r : Request) (loadMap : Job → List Program) : ResultOf Plan := do
   match prepare r with
   | .ok j => return ⟨j,[]⟩
   | .error reason =>
@@ -74,14 +74,17 @@ def resolve (r : Request) (external : Option (List Program) := none) : ResultOf 
     let xs := missing i
     if xs.isEmpty then throw reason
     let trial ← prepare (supply r xs [])
-    let ps := external.getD (programs trial)
+    let ps := loadMap trial
     need (xs.all (defined ps)) "ELF header is not mapped"
     let j ← prepare (supply r xs ps)
     need (decide ((select j.source.input).map Object.fileSlot = (select i).map Object.fileSlot))
       "linker-defined symbols changed archive selection"
-    need (xs.all fun s => value ps s.kind == value (external.getD (programs j)) s.kind)
+    need (xs.all fun s => value ps s.kind == value (loadMap j) s.kind)
       "unstable linker-defined symbol"
     return ⟨j,xs⟩
+
+def resolve (r : Request) (external : Option (List Program) := none) :=
+  resolveWith r fun j => external.getD (programs j)
 
 def link (r : Request) : ResultOf ByteArray := do
   let p ← resolve r

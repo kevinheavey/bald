@@ -164,25 +164,38 @@ private def historyFrames (b : ByteArray) (t : Table) : ResultOf (List Row) := d
     if r.span.size > 0 then frames := r :: frames
   return frames.reverse
 
-/-- The fresh runtime writer emits a single shared CIE, arbitrary
-four-byte-aligned FDE instructions and a final zero length. Reconstruct
-the record boundaries before following pointers from the search table. -/
+/-- The fresh runtime writer can emit a group of ordinary zR frames
+followed by a group of zPLR exception frames. Check each backlink
+against its own CIE while walking the physical stream. -/
 private def compactFrames (b : ByteArray) (t : Table) (dynamic : Bool) : ResultOf (List Row) := do
-  let personality := dynamic && t.size ≥ 36 &&
-    Relr.Store.read (bytes b) t.offset 32 ==
-      Cfi.exceptionCie (Relr.Store.read (bytes b) (t.offset+19) 4)
-  need (personality || (t.size ≥ 28 && isCie b t.offset)) "missing shared CIE"
-  let aug := if personality then 4 else 0
-  let mut off := if personality then 32 else 24
+  let mut off := 0
+  let mut origin := 0
+  let mut aug := 0
+  let mut empty := true
   let mut frames := []
   for _ in [:t.size/20+1] do
-    if off+4 == t.size then
-      need (number b (t.offset+off) 4 == 0) "missing unwind terminator"
-      return frames.reverse
     let p := t.offset+off
+    if off+4 == t.size then
+      need (!empty && number b p 4 == 0) "empty frame group or missing unwind terminator"
+      return frames.reverse
     let size := number b p 4 + 4
-    need (20+aug ≤ size && size % 4 == 0 && off+size+4 ≤ t.size &&
-      number b (p+4) 4 == off+4 && number b (p+16) 1 == aug) "invalid compact FDE"
+    need (20 ≤ size && size%4 == 0 && off+size+4 ≤ t.size) "invalid compact frame size"
+    let link := number b (p+4) 4
+    if link == 0 then
+      if off == 0 && size == 24 && isCie b p then
+        aug := 0
+      else
+        need (dynamic && aug == 0 && (off == 0 || !empty) && size == 32 &&
+          Relr.Store.read (bytes b) p 32 ==
+            Cfi.exceptionCie (Relr.Store.read (bytes b) (p+19) 4)) "invalid exception CIE"
+        aug := 4
+      origin := off
+      off := off+size
+      empty := true
+      continue
+    need (off > 0 && 20+aug ≤ size && link == off+4-origin && number b (p+16) 1 == aug)
+      "invalid compact FDE"
+    empty := false
     let pc ← relative b (p+8) (t.address+off+8)
     let len := number b (p+12) 4
     need (0 < len && len < 2^31) "invalid compact range"

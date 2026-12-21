@@ -7,7 +7,7 @@ scratch, including the entry point, program headers, symbol and string
 tables, and section headers. No other linker, output file or placement
 witness participates in construction.
 
-For static AArch64 and RV64I objects, see [instruction relocations](link-arch.md).
+For static AArch64 and RV64 objects, see [instruction relocations and audits](link-arch.md).
 For shared objects, see [dynamic ELF output](link-dynamic.md).
 For a PIE with a C main and pthread TLS, see [glibc startup](link-tls.md#glibc-startup).
 
@@ -56,6 +56,9 @@ linkers that keep lazy definitions for later backward references.
   search, so circular dependencies may require an explicit group.
   `--no-fortran-common` restores ordinary lazy extraction, the default.
   The last extraction option takes effect.
+* `--merge-constants` enables [read-only pooling](#mergeable-strings-and-constants)
+  for ordinary static x86-64 links. `--no-merge-constants` restores the
+  default. Use the same option with `--check`.
 * `--gc-sections` enables collection. `--no-gc-sections` disables it.
   The last such option takes effect. The default retains all sections.
 
@@ -67,6 +70,8 @@ linkers that keep lazy definitions for later backward references.
 "$ref" -o full start.o --whole-archive plugin.a --no-whole-archive helpers.a
 "$ref" -o custom -e boot -u hook --gc-sections --defsym=limit=0x80 start.o libhelpers.a
 "$ref" --check fresh start.o functions.o
+"$ref" -o pooled --merge-constants --gc-sections start.o libhelpers.a
+"$ref" --check pooled --merge-constants --gc-sections start.o libhelpers.a
 ld.bfd -static -o other start.o functions.o
 "$ref" --audit other start.o functions.o
 strip --strip-all -o stripped other
@@ -142,12 +147,43 @@ include freestanding GCC and, when installed, Clang programs.
 
 ## Mergeable strings and constants
 
-Both audits accept producers that share identical read-only `SHF_MERGE`
-contributions or place a complete contribution at the end of a longer
-one. For example, `"lo\0"` can occupy the final three bytes of
-`"hello\0"`. The names, flags and entry sizes of the two input sections
-must agree. Both still need their own required alignment. A script
-requesting specific placements keeps the ordinary disjoint layout.
+With `--merge-constants`, the [static producer](../verification/LinkReferenceMerge.lean)
+can share identical read-only `SHF_MERGE` contributions or place a
+complete contribution inside a longer one. For example, `"lo\0"` fits
+inside `"hello\0Lean\0"`. The inputs must agree on flags and entry
+sizes. The shared address must respect both the entry width and the
+input's alignment. Differently named `.rodata.*` inputs can share storage.
+The reference uses the host section's name. A placement script keeps the
+ordinary disjoint layout. Runtime images, including TLS and compacted
+unwind data, cannot use this option.
+
+Two ranges may overlap within one physical copy. The arrays `[3, 42]`
+and `[42, 6]` can use the first and last two entries of `[3, 42, 6]`.
+Their relative displacement must be the same in the file and memory.
+The [overlap tests](../verification/link_reference_subranges.py) check
+both linkers and reject a matching byte sequence beginning partway
+through a four-byte entry.
+
+After archive extraction, COMDAT selection and GC, the producer considers
+longer contributions first, then stronger alignments. It packs the physical
+copies and computes each omitted copy's address and file offset inside
+its host. Linker-defined values come from the resulting load map. The
+[image proof](../verification/LinkReferenceMergeProofs.lean) connects
+successful construction and `--check` to that map. The
+[symbol proof](../verification/LinkReferenceMergeSymbols.lean) reads
+each retained alias label back from its host's output section, including
+its shifted value, size, binding and visibility. The
+[producer tests](../verification/link_reference_pooling.py) exercise
+wide strings, alignment, repeated constants and a page-sized change in
+`_end`. Both audits infer sharing from the candidate's placement, even
+when the producer keeps separate copies.
+
+Freestanding GCC and Clang programs can use the same local name for
+different constants. The full audit compares every retained local row,
+including the number of copies with the same name and address. A linker
+can omit a temporary `.L*` name on a mergeable section if it is local,
+untyped and has zero size. The audit still has to recover the section's
+address and verify all its bytes and references.
 
 The [sharing check](../verification/LinkReferenceSharing.lean) removes
 redundant literal writes from a physical plan, leaving symbol resolution
@@ -200,12 +236,30 @@ page also start a separate section to avoid materializing large gaps.
 Each section starts at its strictest alignment and each contribution
 still gets its own aligned address and relocation base.
 
+The [compiled planner](../verification/LinkReferenceBuckets.lean)
+indexes eligible inputs by their full name, flags and storage class,
+then walks the original sequence to consume each group at its first
+occurrence. The map's iteration order cannot affect the file. The
+`compiled` theorem proves equality with the filter-based planner and
+enables the compiler to substitute the indexed implementation.
+
 [Runs](../verification/LinkReferenceRuns.lean) group sections by load
 permissions, putting initialized data before NOBITS. A load ends its file
 image at the last initialized byte. Alignment gaps before BSS and all
 subsequent zero storage use only virtual memory. The next load begins on
 a fresh page. The [TLS profile](link-tls.md) uses the same packing for
 ordinary sections after its separate template.
+
+The [coalescing proofs](../verification/LinkReferenceCoalescing.lean)
+show that each eligible class appears in exactly one output section,
+with all occurrences in input order. In a default layout with alignments
+up to one page, the payload loads have strictly increasing permission
+values. The planner needs at most three of them (R, RX, RW), regardless of
+the number of inputs or output sections. `program_bound` reads a count of
+at most five program headers from the ELF file, including the read-only
+header mapping and GNU stack. For scripted layouts, `maximal` proves
+that every load boundary separates a pair of sections that cannot share
+a load under the ordering and gap rules.
 
 ## Script placement
 
@@ -313,8 +367,10 @@ sparse BSS, changed scripts, invalid permissions and corrupted directory
 rows. It compares GNU orphan insertion, nested sort keys and `REVERSE`
 with GNU ld and Bald's `--flavor ld.bfd`. For example, reverse name order
 preserves input order for equal names. Bald's default mode can use
-different rules. A stress case packs 1,172 input BSS sections into one
-output section and runs under Linux's 64 KiB program header table limit.
+different rules. Two stress cases pack 1,172 BSS contributions into one
+output section or 1,172 distinct sections. Both share one writable load
+and run under Linux's 64 KiB program header table limit. The second
+checks each NOBITS row and reads the final zero-fill byte at runtime.
 
 ## Frame records
 
@@ -395,8 +451,12 @@ exception data.
   the resulting image back with the shared ELF decoder. Every section
   and symbol is in its specified slot. The proof reads section names,
   virtual addresses, alignment, string offsets and symbol information
-  from the file. The symbol rows after the null entry cover the
-  surviving labels. All local occurrences remain, while identical
+  from the file. The [string table index](../verification/LinkReferenceNameIndex.lean)
+  computes each first occurrence once. The compiler rewrite proves that
+  empty and repeated names keep the same offsets as the sequential scan.
+  Changing a name's index to a second copy of the same spelling passes
+  `--audit` and fails `--check`. The symbol rows after the null entry cover
+  the surviving labels. All local occurrences remain, while identical
   global rows coalesce. The index in `sh_info` separates locals from
   globals. `checked_directory` gives the same result for a file accepted
   by `--check`. The differential suite also runs GNU readelf's lint checks.
@@ -750,29 +810,52 @@ placements from the entry and relocation graph alone.
    dispatch, merge maps or frame-label remapping. The proof covers the
    planner function, including its call into `section_sym_value` for
    absolutes. The eager local-assignment loop remains outside it.
-6. [Global assignment](../verification/aeneas/LinkSlotInput.lean) fills
-   each address and flag pair with the translated
-   [global_slot](../crates/bald-layout-assign-locals/src/lib.rs).
-   [Routing](../verification/aeneas/LinkSlotContext.lean) works for
-   arbitrary file numbers and global IDs. It subtracts the local prefix
-   before indexing the file map. [The mask](../verification/aeneas/LinkSlotMask.lean)
+6. [Eager global assignment](../verification/aeneas/LinkSlotLoop.lean)
+   runs the translated [assign_globals](../crates/bald-layout-assign-locals/src/lib.rs)
+   and `fill_globals` functions. Rust selects the file's ID map and
+   enumerates the suffix starting at `sh_info`. The callback indexes
+   the map by the relative offset and calls `global_slot`. The loop
+   writes both arrays at the absolute ELF symbol index.
+   [The proof](../verification/aeneas/LinkSlotWrites.lean)
+   preserves both lengths and the complete local prefix. The
+   [per-row contract](../verification/aeneas/LinkSlotRows.lean) allows
+   repeated and unordered global IDs. The [mask](../verification/aeneas/LinkSlotMask.lean)
    checks the sweep bitmap. For a zero-valued section definition the
    [discard test](../verification/aeneas/LinkSlotRefines.lean) follows
    its defining file's placement. Zero by itself does not mean discarded.
-   The whole-section proof uses a normalized file with an empty sweep
-   mask and one entry per input global. It uses the computed local values for
-   the local prefix.
+
+   [The replay](../verification/aeneas/LinkSlotInput.lean) starts the
+   global suffix with zero addresses and uninitialized flags. The
+   [library model](../verification/aeneas/GlobalSlot/FunsExternal.lean)
+   represents `MaybeUninit::new` by a present value. The proof shows
+   that the loop succeeds and initializes every flag, even for unused
+   rows. The fresh writer reads the returned arrays. Both x86-64
+   wide-address modes are covered. With marking enabled, addresses
+   from `0x7f000000` up set bit 5. The [differential case](../verification/link_reference_slots.py)
+   straddles that boundary and gives two input indices the same name.
+
+   The replay uses the computed local values, a normalized file with
+   one ID per global reference, an empty sweep mask and ordinary
+   non-section global symbols. Prefetch is a no-op. Lazy assignment,
+   the single-global shortcut, mixed TLS, arena allocation and the
+   postprocessing of merged sections are outside this result.
 7. [The loop](../verification/aeneas/LinkBatchLoop.lean) threads each
    returned slice into the next call in that run. The
    [invariant](../verification/LinkReferenceReplay.lean) tracks every
    touched and untouched byte, including prefixes, gaps and suffixes.
 
 The proof uses the reference's extraction, normalized COMMON allocations
-and layout. Lean constructs the tables and drives the loop. The temporary
-IDs and normalized file are a representation for these lookups. The proof
-does not establish that Bald constructs the same tables during a native
-link. The catalog can contain at most 2^64 entries and each file length
-plus eight must fit in the host's `usize`.
+and layout. Lean supplies the resolution context and drives the relocation
+loop. Construction of the native file-to-global maps and the parallel
+assignment of the resolution values remain outside the proof. The catalog
+can contain at most 2^64 entries and each file length plus eight must fit
+in the host's `usize`.
+
+The [eager-symbols fixture](../verification/link_reference_slots.py)
+uses two different ELF indices for one name, a local section reference,
+a weak miss and an absolute zero with a nonzero size. It runs the Lean,
+Bald and GNU ld images and audits the loaded bytes before and after
+stripping.
 
 The [fresh run](../verification/aeneas/LinkBatchStep.lean) reads the
 symbol value and flags and calls the translated x86-64 dispatcher for
@@ -906,8 +989,9 @@ and complete mutated buffer.
   and DEFERRED clear. [Values.sample](../verification/aeneas/LinkDispatchValueInput.lean)
   constructs matching tables for any ELF index on a 64-bit host.
   The batch proof constructs both arrays from the selection table.
-  Native population, merge fragment caching and deferred symbol
-  diagnostics remain outside this comparison.
+  The [eager loop proof](../verification/aeneas/LinkSlotLoop.lean)
+  covers the ordinary global suffix. Merge fragment caching and deferred
+  symbol diagnostics remain outside this comparison.
 * [Dispatch.writer](../verification/aeneas/LinkDispatchWrite.lean)
   covers all eight relocation codes. An out-of-bounds field returns
   a bounds error, even when its value is out of range. A value that
@@ -968,10 +1052,10 @@ The linker requires a defined entry, resolved strong
 references, power-of-two alignments up to 2^46, an end address below
 2^47 and an ELF program table fitting in 65536 bytes. A zero section
 alignment is equivalent to one. COMMON requires a positive alignment.
-Mergeable read-only constants keep their input layout.
+Mergeable read-only constants keep their input layout by default.
 The reference accepts whole fixed-width units without relocations.
 String sequences must end in a zero code unit of width 1, 2, 4 or 8.
-The audits allow [shared storage](#mergeable-strings-and-constants)
+The producer and audits allow [shared storage](#mergeable-strings-and-constants)
 when each contribution still has a single base address. They do not
 support splitting or reordering the entries within a contribution.
 Every nonempty lazy archive needs a [GNU index](../verification/LinkAr.lean).

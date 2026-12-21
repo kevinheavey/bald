@@ -3041,6 +3041,128 @@ the archive identities. The remaining 12 re-placements and four
 in-place patches gave identical outputs. All 34 unchanged retries
 took the null path.
 
+### Checking the next edit during short pauses after large changes
+
+An inspection refused because the changed inputs exceed a size or
+count budget can be cheap. Its successors on Typst were much smaller.
+After three such refusals the next four links still kept the incremental
+records. After the fourth refusal the next eight did too. Four edits
+in this second pause could have used the records.
+
+If an input budget refusal starts one of those pauses and the check
+takes less than the existing costly-attempt threshold, mark the high
+bit of the remaining countdown. An older reader rejects a tagged count
+as out of range and tries earlier. A new reader checks the remaining
+count against the same bounds. This only changes whether to attempt
+the normal proof for a new edit. The proof, budgets and size limits
+stay in place. A further cheap refusal counts down the pause as usual.
+An expensive check ends the extra probes. Preserve the previous
+behavior for active re-placements, command churn, forced eager spacing
+and the longer pauses that stop keeping the records.
+
+Two passes in opposite orders over the 20 linked Typst edits on the
+same Ryzen used the normal adaptive policy and `--stats`. The two
+builds used the same placement rules, with the new short-pause check
+enabled in one. Totals exclude the initial commands.
+
+| Edits | Foreground | Through completion |
+|---|---:|---:|
+| All 40 | 11.49 → 9.68 s | 17.41 → 14.51 s |
+| The eight that switched to re-placement | 2.68 → 0.87 s | 4.01 → 1.17 s |
+
+Both passes switched edits 17 through 20. Each new executable matched
+the corresponding forced-attempt run above. The other 32 edits
+matched the baseline byte for byte. All compiled the fixture correctly.
+
+A first version that only rechecked broad inspections also ran over
+44 rust-analyzer and 24 Ruff edits. Every route and byte matched.
+Ruff stayed within 0.2% on both clocks. A slow baseline rebuild on
+rust-analyzer accounted for the apparent gain. The final version
+also checks a small edit after a quick refusal. A regression test
+compares that link with a fresh one. Alternating the size of a
+72 MiB input over 24 one-worker links gave the same outputs, return
+values and countdowns as the previous build. Both entered the
+longer pause after the fifth counted refusal.
+
+### Keep the worker budget while placing ELF edits before the first full link pool
+
+A successful re-placement can run before the CLI creates its regular
+pool. The replacement path used one worker per MiB of the old image,
+switching to the default Rayon pool at the CPU count. On the 7950X3D a
+40 MiB data contribution was enough to start all 32 threads even with
+`--threads=1`. Substituting the requested width for the CPU count in
+that comparison made *smaller* patches start all 32 as well. Limit
+the worker count first, then compare it with Rayon's configured
+default without starting the global pool. The default may exceed the
+CPU count. Pinned to one CPU with `RAYON_NUM_THREADS=8`, this edit
+started eight threads before the change and one afterwards. Reuse an
+active pool and build a smaller one through the normal execution policy.
+
+A GNU-style x86-64 PIE had an entry point reading a changing word
+from an object whose data alternated between 100,000 and 104,000
+padding bytes. A third object supplied the unchanged data below.
+After a full link and two edits, four pairs per case alternated the
+order on ext4 with `--incremental --stats --no-fork`. Both versions
+re-placed every edit, ran with the expected changed status, matched
+bytes and left the image untouched on an unchanged retry.
+
+| Fixed data | Workers | Median foreground ms before → after | Paired change (95% interval) |
+| --- | ---: | ---: | ---: |
+| 40 MiB | 1 | 5.79 → 3.86 | −34.2% (−39.0 to −28.9) |
+| 40 MiB | 4 | 5.59 → 4.33 | −23.5% (−28.7 to −18.0) |
+| 14 MiB | 1 | 4.96 → 3.89 | −23.0% (−30.3 to −15.0) |
+| 14 MiB | 4 | 5.07 → 4.12 | −18.9% (−20.7 to −17.1) |
+
+All four rows cleared the 1% test on both clocks with Holm correction
+over eight comparisons. Neither automatic setting, nor the one-worker
+zero and 3 MiB controls, cleared it. For 40 MiB, the scan, plan and
+write timers together averaged 20.4 → 1.0 CPU ms at one worker and
+23.0 → 2.5 at four. In separate traces the first edit at one worker
+went from 32 thread starts to one. These counts do not bound auxiliary
+tasks elsewhere in the link.
+
+In two-pair code-growth controls on rustc-driver, Mold, Bevy and Zed,
+all eight foreground intervals included no change. At one and four
+workers all estimates were within 3% except Zed at four workers,
+116 → 125 ms (−7.9% to +24.2%). Both arms already ran its scan on
+about four CPUs. All images and unchanged retries matched.
+
+### Keep independent ELF input and cache batches within the requested width
+
+Pricing long input lists, hashing large inputs outside the main pool
+and indexing large relink caches each sized a separate team from the
+host CPU count. On Linux the one-shot linker could also start 16
+threads ahead of the pool even when the caller asked for one. Bound
+those batches and let the caller do a share. Embedded calls keep
+the independent work inline. Hashing through an active link pool
+still uses that pool where the caller can yield to other link work.
+
+On the 7950X3D, Linux clone traces during GNU-style x86-64 PIE links
+gave these thread starts across each invocation. The first three
+cases used `--incremental` with normal fork behavior. The long
+command used `--no-fork` and 16,503 separately named inputs beside
+the entry object. Its retry was the first unchanged link.
+
+| Workload | One worker before → after | Four workers before → after |
+| --- | ---: | ---: |
+| 80 MiB direct object | 24 → 2 | 19 → 11 |
+| Archive with 72 one-MiB members | 18 → 2 | 13 → 13 |
+| Archive with one 80 MiB member | 26 → 2 | 31 → 15 |
+| Long command, first link | 34 → 2 | 45 → 16 |
+| Long command, unchanged retry | 46 → 0 | 49 → 12 |
+
+These are thread starts over time, including separate stages and
+background tasks. The limit applies per batch. A smaller requested
+width can increase elapsed time. The executable bytes, exit statuses
+and unchanged retry outcomes matched at one, four and automatic
+widths, including tiny and mixed archive controls.
+
+With the cache changes alone, 51 paired links from Typst, rust-analyzer
+and Ruff matched at the same three widths. The 27 full links reproduced
+14,154 cache notes byte for byte and 107,982 member digests and patch
+checksums after ignoring per-run cache identities. The remaining links
+included 18 re-placements and six in-place patches.
+
 ### Reading Intel HEX and S-record data from the completed ELF
 
 Intel HEX, S-record and symbolsrec output can consume the same completed
@@ -3247,6 +3369,91 @@ so its bytes can differ from the next full link's within either build.
 - A pure bump allocator reduced allocation instructions but lost reuse and
   touched more cold pages; the magazine allocator combines bump allocation
   with size-class free lists. Compare end-to-end links when changing it.
+
+### Concurrent ELF links on a hybrid CPU (i9-14900K, 2026-12-21)
+
+At 32 jobs, 227 of 497 Firedancer links each requested 16 workers
+during input pricing. At `b46c047fdc`, a trace showed that only 669 of
+those 3,632 workers took any work. Several links sampling load at
+startup can each count the same idle CPUs.
+
+On a Linux hybrid host, a one-shot x86-64 ELF link with automatic
+worker selection registers before pricing if it has at least 64 inputs.
+With four or more other links registered, it skips speculative thread
+starts during full pricing. The pool can still create workers as needed.
+
+In that situation a short link can also limit its worker count when
+the entire performance CPU set fits the affinity mask and CPU quota.
+Skip this limit with an attached jobserver, cache confinement or over
+512 inputs. A full price of 256 MiB or more rules it out too. Price
+the remaining inputs if the startup sample left the total unknown.
+
+Take the largest of one, logical performance CPUs divided by active
+links (rounded down), one worker per 24 MiB of total estimated input
+and one per 4 MiB of estimated file input (both rounded up). A library
+search counts for 2 MiB in the total only. Any tighter limits still
+apply. A full-capacity thread count already selects automatic sizing.
+Explicit smaller counts keep their existing behavior.
+
+Plain releases at `75cccc600d`, matching manifests, warm inputs,
+fresh ext4 outputs with default caches. Medians and geometric mean
+changes over 16 paired rounds, 12 with the GNU Make 4.3 jobserver.
+Times cover the batch and its driver, excluding compilation. Wall time
+in ms ends at the final rename. CPU seconds include teardown. The Rust
+workload replays 37 Cargo test links with varied code generation and
+debug settings. A 1% margin and Holm correction cover both directions
+and all three clocks across 45 combinations of build, options, placement
+and job count.
+
+| Batch | Jobs | Wall ms | CPU seconds |
+|---|---:|---:|---:|
+| Firedancer | 8 | 1,131 → 1,011 (-10.5%) | 17.92 → 15.25 (-14.6%) |
+| Firedancer | 32 | 712 → 671 (-5.9%) | 12.66 → 11.59 (-8.4%) |
+| Firedancer, GNU Make | 8 | 1,013 → 978 (-3.8%) | 8.63 → 8.12 (-5.8%) |
+| Firedancer, GNU Make | 32 | 633 → 627 (inconclusive) | 11.20 → 10.71 (-4.1%) |
+| Rust | 8 | 490 → 476 (inconclusive) | 7.60 → 7.35 (inconclusive) |
+| Rust | 32 | 438 → 434 (inconclusive) | 6.81 → 6.69 (inconclusive) |
+
+At eight jobs with `--no-fork`, which already skips thread preparation,
+Firedancer took 1,116 → 995 ms (-10.9%). Restricted to efficiency cores,
+where the new cap cannot apply, 16 jobs took 956 → 730 ms (-23.8%).
+All replays checked output hashes. Both releases used the same local
+GCC 13 `crtbeginS.o` and `crtendS.o`, which differ from the capture.
+
+Of the 45 comparisons, 20 showed faster builds and 25 showed lower
+CPU use. None showed a slowdown after correction. Sampling
+the build separately at 32 jobs found a median peak of 537 live
+threads before and 260 after, including the driver and teardown.
+
+A repeat at `6a5f21c4ed` gave similar results. Firedancer finished
+10.1% sooner at eight jobs, 6.8% sooner at 32 and 22.6% sooner with
+16 jobs on the efficiency cores. All 36 pairs favored the change.
+
+The savings depend on how many links overlap. Rebuilding 90 Rust test
+executables with Cargo at 8 and 32 jobs included recompilation of
+the test roots. Both fresh and warm linker caches gave changes within
+1% in elapsed time across 12 pairs per setting, all inconclusive. Each
+linker kept its own output and cache directories in the warm trials.
+
+Dividing a CPU partition by the system-wide count of links slowed
+four simultaneous ripgrep links by 18% when they were split
+between two disjoint groups of eight CPUs, and 30% with four groups of
+four. A separate prototype also halved an already narrowed mask a
+second time. That cost four concurrent W10 links 13%.
+
+A prefix can miss the most expensive archives. Wild priced at 5.8 MiB
+in the sample and 657.8 MiB in full. Using the sample slowed a group
+of four programs by 9.5%. That group here took 141.7 → 141.6 (-0.3%) ms.
+
+An uneven build can end with a long job still running on two workers.
+Equal division slowed firedancer-dev alongside seven test_aes links
+by 23%. Here the same group took 32.3 → 29.8 (-8.0%) ms in 48 pairs.
+The limit on file count matters too. A 2,048-object link with seven
+256-object neighbors took 17% longer with just the total price rule.
+Here the group took 8.4 → 7.8 (-5.9%) ms over 128 pairs. Spreading
+about a million relocations across 256 objects with the same neighbors
+exposed a 41% loss with that rule. Allowing for the file bytes as well,
+the group took 12.7 → 12.5 (-0.1%) ms in 72 pairs.
 
 ### CPU placement and worker count on an i9-14900K (2026-12-20)
 

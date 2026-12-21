@@ -75,7 +75,7 @@ theorem access (c : Certificate x b) (hu : u ∈ x.sites) (bias : Nat) :
     (∃ winner, Relr.Dynamic.Tls.lookup x.modules u.slot.name = some winner) ∧
     ∃ rs, records c.obj = .ok rs ∧ HasRows u.slot.model p i rs := by
   obtain ⟨reach,word⟩ := c.accesses u hu
-  obtain ⟨_,_,_,_,_,_,_,_,_,imports⟩ := c.published
+  obtain ⟨_,_,_,_,_,_,_,_,_,_,imports⟩ := c.published
   have named : u.slot.name ∈ names x.sites := List.mem_eraseDups.mpr (List.mem_map_of_mem hu)
   obtain ⟨found,imp⟩ := imports u.slot.name named
   refine ⟨by rw [word]; exact displacement reach bias,imp,Option.isSome_iff_exists.mp found,

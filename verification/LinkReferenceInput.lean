@@ -14,7 +14,7 @@ structure Request where
   gc : Bool := false
   options : LinkOptions := {}
 
-private def ordinary (rs : Packing.ScriptLayout.Rules) (n : List Nat) (flags kind : Nat) : Bool :=
+private def ordinary (rs : Packing.ScriptLayout.Rules) (n : List Nat) (flags kind : Nat) (riscv : Bool) : Bool :=
   let name := String.ofList (n.map Char.ofNat)
   let family := fun (base : String) => name == base || name.startsWith (base ++ ".")
   let custom := !n.isEmpty && Packing.ScriptLayout.named rs name
@@ -22,10 +22,10 @@ private def ordinary (rs : Packing.ScriptLayout.Rules) (n : List Nat) (flags kin
   | 0x403, 1 => family ".tdata"
   | 0x403, 8 => family ".tbss"
   | 6, 1 => family ".text" || custom
-  | 2, 1 => family ".rodata" || isUnwind n || custom
+  | 2, 1 => family ".rodata" || (riscv && family ".srodata") || isUnwind n || custom
   | 2, 0x70000001 => isUnwind n
-  | 3, 1 => family ".data" || custom
-  | 3, 8 => family ".bss" || custom
+  | 3, 1 => family ".data" || (riscv && family ".sdata") || custom
+  | 3, 8 => family ".bss" || (riscv && family ".sbss") || custom
   | _, _ => false
 
 def isExceptionTable (name : List Nat) :=
@@ -55,7 +55,7 @@ def inspectSections (b : ByteArray) (f : FileInfo) (rs : Packing.ScriptLayout.Ru
         members := id :: members
     if s.flags &&& 2 != 0 && s.size > 0 then
       let a := number b (atHeader+48) 8
-      need (ordinary rs name s.flags s.kind ||
+      need (ordinary rs name s.flags s.kind (number b 18 2 == 243) ||
         (exceptions && s.flags == 2 && s.kind == 1 && isExceptionTable name))
         "expected ordinary code, data, .eh_frame, TLS or a compatible script-selected input"
       need (a == 0 || maxAlignment % a == 0) "invalid section alignment"

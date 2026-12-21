@@ -7,7 +7,7 @@ import struct
 import sys
 import tempfile
 
-from link_dynamic import compile_input, sections
+from link_dynamic import sections
 from link_reference import require, run
 from link_reference_tls import tls_header
 
@@ -60,7 +60,7 @@ with futures.ThreadPoolExecutor(max_workers=2) as pool:
 
 def verify(ref, bald, case, declarations, expected):
     obj = case+".o"
-    compile_input(obj, declarations)
+    run("gcc", "-fPIC", "-c", "-x", "c", "-o", obj, "-", source=declarations)
     args = ["-shared", "-soname", "vars.so", obj]
     for linker in [ref, "ld.bfd"] + ([bald] if bald else []):
         out = Path(case+"-"+Path(linker).name+".so")

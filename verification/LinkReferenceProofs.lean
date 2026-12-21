@@ -1,10 +1,13 @@
 import LinkReferenceUnwindProofs
 import LinkReferenceTlsProofs
 import LinkReferencePadding
+import LinkReferenceCoalescing
 import LinkReferenceScriptProofs
 import LinkReferenceAArch64Output
 import LinkReferenceArchArchiveProofs
-import LinkReferenceRiscVProofs
+import LinkReferenceArchAuditProofs
+import LinkReferenceArchGotProofs
+import LinkReferenceRiscVOutput
 import LinkReferenceIntervals
 import LinkReferenceSequenceProofs
 import LinkReferenceWholeProofs
@@ -20,7 +23,7 @@ import LinkReferenceUnique
 import LinkReferenceCommands
 import LinkReferencePublished
 import LinkReferenceVisibility
-import LinkReferenceSharingProofs
+import LinkReferenceMergeSymbols
 import LinkReferenceExports
 import LinkReferenceWinnerRow
 import LinkReferenceAbsolute
@@ -37,8 +40,12 @@ the agreement proofs for the replacement writer and the real ELF reader. -/
 open LinkReference
 run_cmd do
   for name in [``Arch.advance_exact, ``Arch.advance_physical, ``Arch.machine_read, ``Arch.word_read,
+      ``Arch.Audit.check_iff, ``Arch.Audit.accepted, ``Arch.Audit.loaded, ``Arch.Audit.rebuilt,
+      ``Arch.Got.keys, ``Arch.Got.location, ``Arch.Got.read,
       ``Arch.byte_read, ``Arch.half_read, ``Arch.installed, ``Arch.materialized, ``Arch.literal64_read,
       ``RiscV.jal_read, ``RiscV.pair_read, ``RiscV.return_pc,
+      ``RiscV.needed_exact, ``RiscV.settled, ``RiscV.call_read, ``RiscV.call_image,
+      ``RiscV.branch_read, ``RiscV.cj_read, ``RiscV.cb_read, ``RiscV.store_read,
       ``AArch64.branch_exact, ``AArch64.branch_read, ``AArch64.adrp_read, ``AArch64.low_read,
       ``AArch64.adr_read, ``AArch64.scaled_read, ``AArch64.branch_image,
       ``link_correct, ``link_complete, ``check_iff, ``roundTrip,
@@ -46,6 +53,10 @@ run_cmd do
       ``Canonical.generated, ``Canonical.same_domain,
       ``Packing.zero_tail, ``Packing.zero_gap,
       ``Packing.slot_start, ``Packing.aligned, ``Packing.disjoint, ``Packing.Group.alignment,
+      ``NameIndex.compiled,
+      ``Packing.Buckets.equivalent, ``Packing.Buckets.compiled,
+      ``Packing.coalesced, ``Packing.maximal, ``Packing.ascending,
+      ``Packing.runs_bound, ``Packing.program_bound,
       ``Packing.ordinary_perm, ``Packing.grouped, ``Packing.limits, ``Packing.Region.spans,
       ``Packing.congruent, ``Packing.separate, ``Packing.Region.outputs_ordered,
       ``output_groups, ``slot_section, ``layout_exact, ``separated, ``slot_span, ``file_exact,
@@ -62,6 +73,10 @@ run_cmd do
       ``LinkObjects.Declarations.group_rows, ``LinkObjects.Sources.group, ``discarded_group, ``constant_live,
       ``SectionOf.unique, ``labels_unique, ``global_unique,
       ``request_iff, ``visibility_byte,
+      ``read_programs, ``Boundaries.resolvedWith, ``Boundaries.winnerWith,
+      ``Merge.programs_read, ``Merge.verified, ``Merge.link_correct, ``Merge.checked_image,
+      ``Merge.boundary, ``Merge.symbol_row, ``Merge.boundary_row,
+      ``Merge.alias_base, ``Merge.alias_row,
       ``Boundaries.resolved, ``Boundaries.winner, ``Boundaries.published, ``Boundaries.relocated,
       ``Boundaries.linked, ``Boundaries.checked_image, ``Boundaries.accepted, ``Boundaries.audited,
       ``Sharing.verify_iff, ``Sharing.overlap, ``Sharing.physical_field, ``Sharing.loaded,

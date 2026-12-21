@@ -88,7 +88,7 @@ theorem step_ok (ready : prepare r = .ok j) (file : Implements j l out)
     {idx : Nat} {obj : FileInfo} (den : x.denotes a) (indexed : x.indexed idx obj)
     {ms : List ByteArray} {b : ByteArray} (archive : r.members = .ok ms)
     (member : (r.regular ++ ms)[idx]? = some b) (read : readInfoAs 8 1 b = .ok obj)
-    (size : b.size ≤ Std.Usize.max) (partition : Partitioned obj)
+    (size : b.size ≤ Std.Usize.max) (partition : Partitioned obj) (symbols : obj.symbols.size ≤ 2^32)
     {p : Part} (mem : p ∈ j.parts) (owner : a.owner = p.block.id)
     (g : Global) (exec : Bool) (buf : Buffer)
     (len : buf.val.length = p.size) (host : p.size + 8 ≤ Std.Usize.max) :
@@ -133,7 +133,7 @@ theorem step_ok (ready : prepare r = .ok j) (file : Implements j l out)
   | fresh first object ambient slots =>
     rw [Writer.load,step,cast,bind_ok,tag]
     exact fresh x.row.sym (Symbols.prepared ambient (code x.kind) hit fun h => (weak h).2)
-      (Slots.input slots first object hit fun h => (weak h).1)
+      (Slots.input slots first object (Slots.shape partition symbols) hit fun h => (weak h).1)
   | repair =>
     change bald_elf_replace_reloc.apply buf (scalar (atId l p.block.id).address) exec
       (code x.kind,x.row.offset,x.row.addend) t staticMode = _ at repair
