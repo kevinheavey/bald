@@ -2392,6 +2392,14 @@ enter the reconstruction proof.
    rebased ID. This models the immutable name fields of the globals.
    It does not replay changes to each definition during the walk.
 
+   [Joining the exposed regions](../verification/aeneas/LinkReadyJoin.lean)
+   gives one array of borrowed names, with the global count as its length.
+   [Reading by ID](../verification/aeneas/LinkReadyGlobal.lean)
+   recovers the bytes of every selected row. Conversely, every valid
+   ID has such a row. The [order proof](../verification/aeneas/LinkReadyOrder.lean)
+   recovers the native sequence of labels from those bytes and shows that
+   the array contains each distinct selected spelling exactly once.
+
    [Whole-link numbering](../verification/aeneas/LinkBatchShards.lean)
    shares this allocation across every initialized contribution in a
    fresh link. [The input proof](../verification/aeneas/LinkBatchInputs.lean)

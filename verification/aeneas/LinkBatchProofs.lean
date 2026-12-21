@@ -26,6 +26,7 @@ import LinkReadyFinish
 import LinkGlobalUndefined
 import LinkReadyOriginal
 import LinkReadyImage
+import LinkReadyOrder
 import LinkStorageBlock
 import Lean
 
@@ -89,6 +90,8 @@ run_cmd do
       ``LinkReference.Keys.item_at, ``Directory.local_row, ``Directory.id_iff,
       ``Directory.visit, ``Publications.visits, ``ShardVisits.covers, ``ShardVisits.same, ``ShardVisits.first,
       ``ShardVisits.build, ``ShardVisits.name_at, ``Publications.initialized, ``GatheredImage.initialized, ``link_initialized,
+      ``Initialized.parts, ``joined_length, ``joined_at, ``NameParts.read,
+      ``NameParts.row, ``NameParts.inverse, ``NameParts.order, ``NameParts.exact_names,
       ``LinkReference.Keys.shard_count, ``LinkReference.Keys.local_check,
       ``LinkReference.Keys.prepared_counts, ``LinkReference.Keys.guard_counts,
       ``NameData.Faithful.permutation, ``GatheredImage.shard_size, ``GatheredImage.worker_checks,
