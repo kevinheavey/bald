@@ -91,6 +91,11 @@ _start:
                 value = "LENGTH(RAM)" if banked else "0x1030407090"
                 if banked and i % 2:
                     value = "LOADADDR(.data)"
+                if banked and i % 3 == 2:
+                    memory += 'REGION_ALIAS("FLASH", ROM); REGION_ALIAS("WORK", RAM);\n'
+                    ram = ram.replace(">RAM", ">WORK").replace("AT>ROM", "AT>FLASH")
+                    data_at = "ORIGIN(WORK)"
+                    value = value.replace("LENGTH(RAM)", "LENGTH(WORK)")
                 (work / script).write_text(f"""/* Generated test input */
 {memory}SECTIONS {{
   .text {address} + {bump} * 4096 : {{

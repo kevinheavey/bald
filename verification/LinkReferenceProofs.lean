@@ -1,5 +1,6 @@
 import DynScriptInsertProofs
 import DynScriptBankProofs
+import DynScriptBankAliasProofs
 import LinkReferenceScriptDiscardProofs
 import LinkReferenceScriptOriginProofs
 import LinkReferenceScriptSource
@@ -134,6 +135,8 @@ run_cmd do
       ``Relr.Dynamic.Script.Glob.accept_iff, ``Relr.Dynamic.Script.FileFilter.test_iff,
       ``Relr.Dynamic.Script.BankExpr.partition, ``Relr.Dynamic.Script.BankExpr.computed,
       ``Relr.Dynamic.Script.BankExpr.declared, ``Relr.Dynamic.Script.BankExpr.initialized,
+      ``Relr.Dynamic.Script.Banks.added, ``Relr.Dynamic.Script.Banks.parsed,
+      ``Relr.Dynamic.Script.Banks.idempotent, ``Relr.Dynamic.Script.Banks.shared,
       ``Relr.Dynamic.Script.orphan_slot, ``Relr.Dynamic.Script.Insert.locked,
       ``Relr.Dynamic.Script.Insert.moved, ``Relr.Dynamic.Script.Insert.conserved,
       ``Relr.Dynamic.Script.Index.compiled, ``Relr.Dynamic.Script.Index.roots_eq,

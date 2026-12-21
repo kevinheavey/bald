@@ -1,16 +1,17 @@
 import DynScriptOrder
-import DynScriptBankExpressions
+import DynScriptBankAliases
 
 /-! A bank has its own cursor. An explicit address overrides the
 suggested start but still has to fit, including trailing padding. -/
 namespace Relr.Dynamic.Script
 
-def preamble : Words → Option (List Region.Memory × Words)
-  | "SECTIONS"::"{"::ts => some ([],ts)
+def preamble : Words → Option (Banks × Words)
+  | "SECTIONS"::"{"::ts => some (⟨[],[]⟩,ts)
   | "MEMORY"::"{"::ts => do
-    let (banks,"SECTIONS"::"{"::rest) ← BankExpr.declarations ts.length [] ts | none
+    let (banks,ts) ← BankExpr.declarations ts.length [] ts
     guard (!banks.isEmpty)
-    return (banks,rest)
+    let (names,"SECTIONS"::"{"::rest) ← Banks.read ts.length ⟨banks,[]⟩ ts | none
+    return (names,rest)
   | _ => none
 
 def configured (cs : List Command) : List Region.Memory :=

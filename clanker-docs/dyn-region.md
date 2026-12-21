@@ -59,6 +59,8 @@ sections. It rejects 4,464 field changes and checks 16 production errors
 for unknown tags or exhausted banks. It includes separate VMA and load
 banks, implicit region selection, overlays of two through five members,
 inherited tags, NOBITS, explicit flags, custom types and a FILEHDR LOAD.
+Some scripts use `REGION_ALIAS` before or after `PHDRS` and mix direct
+and aliased references to the same ROM and RAM cursors.
 
 The combined comparison covers x86-64 ELF64, a 4 KiB page, one input,
 [computed bank bounds](../verification/DynScriptBankExpressions.lean),

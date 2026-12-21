@@ -91,6 +91,10 @@ def collect : Nat → Script.Words → Parts → Option Parts
       guard (t == "MEMORY" || t == "PHDRS")
       let hs := s.headers ++ #[t,"{"] ++ p.left.toArray ++ #["}"]
       collect k p.right {s with headers := hs}
+  | k+1,"REGION_ALIAS"::"("::ts,s => do
+    let p ← Script.argument ts
+    let headers := s.headers ++ #["REGION_ALIAS","("] ++ p.left.toArray ++ #[")"]
+    collect k p.right {s with headers}
   | k+1,"ASSERT"::"("::ts,s => do
     let p ← Script.argument ts
     let body := s.body ++ #["ASSERT","("] ++ p.left.toArray ++ #[")"]

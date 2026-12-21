@@ -126,6 +126,15 @@ def check_load_addresses(ref, linkers, gnu, loads):
     compare(EXPLICIT.replace("LOADADDR(.text) + SIZEOF(.text)", "ADDR(.x) - 0xfffe0"), gnu)
     compare(EXPLICIT.replace("LOADADDR(.text) + SIZEOF(.text)", "0x410018 + SIZEOF(.x)"), gnu)
     compare(script_headers(ROM), family)
+    # Both the initial VMA and the copy address share a single cursor
+    # with subsequent outputs using the original bank names.
+    for original in (ROM, script_headers(ROM)):
+        aliases = original.replace("SECTIONS", """
+        REGION_ALIAS("FLASH", ROM);
+        REGION_ALIAS("LOAD", FLASH);
+        REGION_ALIAS("WORK", RAM);
+        SECTIONS""").replace(">RAM AT>ROM", ">WORK AT>LOAD", 1)
+        compare(aliases, family)
     # NOLOAD consumes no space in the ROM in GNU mode. The GNU cursor
     # can be inherited by following outputs in the same virtual region.
     compare(ROM.replace("LENGTH = 80", "LENGTH = 48"), gnu)

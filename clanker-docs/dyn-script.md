@@ -129,6 +129,9 @@ can query earlier regions. The [declaration proofs](../verification/DynScriptBan
 account for the tokens of each bound, relate both values to the expression
 evaluator and establish distinct names and initial cursors at the origins. Outputs may name
 a region with `>name` or use the first matching attribute list.
+[REGION_ALIAS](../verification/DynScriptBankAliases.lean) resolves before
+placement. Only bank operands in the parsed commands and expressions
+use the aliases, so a symbol with the same spelling keeps its value.
 An output can specify `ALIGN(expr)` after the colon and any `AT(expr)`.
 The SECTIONS block accepts assignments, explicit
 or implicit output addresses, exact names, general glob patterns, multiple

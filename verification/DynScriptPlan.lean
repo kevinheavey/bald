@@ -86,8 +86,8 @@ def script (src : String) : Option (List Command) := do
   let (banks,ts) ← preamble (← layoutTokens src)
   let cs ← commands (ts.length+1) ts
   guard (cs.all fun c => !(c.load.isSome && c.loadBank.isSome) &&
-    [c.bank,c.loadBank].all fun k => k.all fun name => banks.any (·.name == name))
-  return cs.map fun c => {c with banks}
+    [c.bank,c.loadBank].all fun k => k.all fun name => banks.real (banks.bank name))
+  return cs.map banks.apply
 
 def resolve (e : Env) (t : Tree) := (eval e t).map (publish e)
 

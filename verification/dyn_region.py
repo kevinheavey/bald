@@ -69,6 +69,10 @@ OVERLAY : AT({base+8192}) {{ {parts} }} > RAM :ov
         if i % 3 == 1:
             script = script.replace(f"ORIGIN = {base+16384}", "ORIGIN = ORIGIN(ROM) + 4 * LENGTH(ROM)")
             script = script.replace("LENGTH = 4096", "LENGTH = MIN(8K, 1 << 12)")
+        if i % 3 == 2:
+            script = script.replace("PHDRS {", 'REGION_ALIAS("FLASH", ROM);\nPHDRS {', 1)
+            script = script.replace("SECTIONS {", 'REGION_ALIAS("WORK", RAM);\nSECTIONS {')
+            script = script.replace("> RAM AT> ROM", "> WORK AT> FLASH", 1)
         desc = f"{i}.ld"
         (tmp / desc).write_text(script)
         for mode in ["ld.bfd", "ld.lld"]:

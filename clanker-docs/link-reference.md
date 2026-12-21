@@ -793,6 +793,14 @@ requires increasing, nonoverlapping output ranges, including across
 region switches. The script can use the default headers or
 [declare its own](#explicit-program-headers).
 
+A `REGION_ALIAS("FLASH", ROM);` declaration between `MEMORY` and
+`SECTIONS` makes `>FLASH` and `AT>FLASH` refer to the same cursor as
+`>ROM` and `AT>ROM`. Use either name with `ORIGIN` and `LENGTH`.
+Aliases may refer to earlier aliases. Duplicate names, shadowing and
+unknown targets are rejected. The [alias proofs](../verification/DynScriptBankAliasProofs.lean)
+show that declarations preserve the bank list and that cursor updates
+are visible through every name for a bank.
+
 The [bank proof](../verification/LinkReferenceScriptBanks.lean)
 connects the script execution to the [translated cursor check](dyn-region.md).
 Each accepted output, including padding, and every packed input inside
