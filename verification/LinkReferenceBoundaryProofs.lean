@@ -1,6 +1,5 @@
 import LinkReferenceBoundaries
 import LinkReferenceCommands
-import LinkReferenceStrippedProofs
 
 /-! Recover the ordinary resolution before synthesis and read each
 generated value back from the linked file's actual program headers. -/
@@ -17,14 +16,14 @@ def Unresolved (r : Request) (j : Job) (s : Symbol) :=
   ∃ ms i parts absolute, r.members = .ok ms ∧
     decodeWith r.regular ms r.options .reference = .ok (i,parts,absolute) ∧
     (select j.source.input).map Object.fileSlot = (select i).map Object.fileSlot ∧
-    s ∈ names ∧ lookup i (key s.name.bytes) = none ∧
+    s ∈ available r i parts ∧ lookup i (key s.name.bytes) = none ∧
     ∃ ref ∈ (select i).flatMap Object.refs, ref.key = key s.name.bytes
 
-theorem resolved (ok : resolve r external = .ok p) :
+theorem resolvedWith {loadMap} (ok : resolveWith r loadMap = .ok p) :
     ∃ ps, prepare (supply r p.supplied ps) = .ok p.job ∧
       ∀ s ∈ p.supplied, Unresolved r p.job s ∧
-        value ps s.kind = value (external.getD (programs p.job)) s.kind := by
-  unfold resolve at ok
+        value ps s.kind = value (loadMap p.job) s.kind := by
+  unfold resolveWith at ok
   split at ok
   · rename_i j parsed
     cases ok
@@ -48,16 +47,25 @@ theorem resolved (ok : resolve r external = .ok p) :
     (List.mem_filter.mp mem).1,request.2,request.1⟩,
     beq_iff_eq.mp (List.all_eq_true.mp (checked stable) s mem)⟩
 
-theorem winner (ok : resolve r external = .ok p) {s : Symbol} (mem : s ∈ p.supplied) :
+theorem winnerWith {loadMap} (ok : resolveWith r loadMap = .ok p) {s : Symbol} (mem : s ∈ p.supplied) :
     Unresolved r p.job s ∧ lookup p.job.source.input (key s.name.bytes) =
-      some (assignment (external.getD (programs p.job)) s).defn := by
-  obtain ⟨ps,parsed,claims⟩ := resolved ok
+      some (assignment (loadMap p.job) s).defn := by
+  obtain ⟨ps,parsed,claims⟩ := resolvedWith ok
   obtain ⟨missing,same⟩ := claims s mem
   have assigned : assignment ps s ∈ (supply r p.supplied ps).options.definitions :=
     List.mem_append_right _ (List.mem_map_of_mem mem)
   have win := assignment_wins parsed assigned
   refine ⟨missing,?_⟩
   simpa only [assignment,same] using win
+
+theorem resolved (ok : resolve r external = .ok p) :
+    ∃ ps, prepare (supply r p.supplied ps) = .ok p.job ∧
+      ∀ s ∈ p.supplied, Unresolved r p.job s ∧
+        value ps s.kind = value (external.getD (programs p.job)) s.kind := resolvedWith ok
+
+theorem winner (ok : resolve r external = .ok p) {s : Symbol} (mem : s ∈ p.supplied) :
+    Unresolved r p.job s ∧ lookup p.job.source.input (key s.name.bytes) =
+      some (assignment (external.getD (programs p.job)) s).defn := winnerWith ok mem
 
 theorem published (ok : resolve r none = .ok p) (file : Executable p.job out)
     {s : Symbol} (mem : s ∈ p.supplied) :
@@ -125,19 +133,18 @@ theorem checked_image (ok : check r out) :
   split at ok <;> try contradiction
   exact ⟨_,by assumption,(validate_iff ..).mp ok⟩
 
-theorem audited {l stripped} (ok : audit r out stripped = .ok l) :
-    ∃ p, resolve r (some (loads out)) = .ok p ∧ Implements p.job l out := by
-  unfold audit at ok
+theorem accepted {l stripped accept} (ok : auditWith accept r out stripped = .ok l) :
+    ∃ p, resolve r (some (loads out)) = .ok p ∧ accept p.job l out = true := by
   obtain ⟨_,_,more⟩ := bind_read ok
   obtain ⟨plan,parsed,more⟩ := bind_read more
-  refine ⟨plan,parsed,?_⟩
-  cases stripped
-  · simp only [Bool.false_eq_true,↓reduceIte] at more
-    obtain ⟨found,_,last⟩ := bind_read more
-    obtain ⟨_,valid,done⟩ := bind_read last
-    cases done
-    exact (verifyAt_iff ..).mp (checked valid)
-  · simp only [↓reduceIte] at more
-    exact ((Stripped.audit_iff plan.job out l).mp more).2
+  obtain ⟨_,_,last⟩ := bind_read more
+  obtain ⟨_,valid,done⟩ := bind_read last
+  cases done
+  exact ⟨plan,parsed,checked valid⟩
+
+theorem audited {l stripped} (ok : audit r out stripped = .ok l) :
+    ∃ p, resolve r (some (loads out)) = .ok p ∧ Implements p.job l out := by
+  obtain ⟨plan,parsed,valid⟩ := accepted ok
+  exact ⟨plan,parsed,(verifyAt_iff ..).mp valid⟩
 
 end LinkReference.Boundaries

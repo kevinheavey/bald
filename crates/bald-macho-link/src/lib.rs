@@ -535,7 +535,7 @@ pub fn link<'link>(
             *sizes = out_secs.iter().map(|s| s.extent).collect();
         }
     };
-    let thunks = islands.finish();
+    let mut thunks = islands.finish();
     // __PAGEZERO and __TEXT, then the data segments, for segment$ bounds.
     let mut segments: Vec<(&str, u64, u64)> = vec![("__TEXT", base, layout.text_vmsize)];
     if !dylib && base > 0 {
@@ -619,9 +619,10 @@ pub fn link<'link>(
     // Converted tables retain a plain-byte snapshot: unchanged initializer
     // inputs do not prevent patching an ordinary function body. Their input
     // and output shapes differ, so the general placer must not replay them.
-    // The placer moves atoms, and cannot replan the islands between them.
-    let incremental = (record_patch && thunks.is_empty() && opts.header.incremental && init_offsets.is_empty())
-        .then(|| (PatchSource::sections(&image.out_secs), image.imports.clone()));
+    // Incremental islands belong to their callers. Include their space
+    // in the slots recorded for the placer, even for the last atom.
+    let incremental = (record_patch && opts.header.incremental && init_offsets.is_empty())
+        .then(|| (PatchSource::sections(&image.out_secs), image.imports.clone(), std::mem::take(&mut thunks.growth)));
     let emitted = finish(
         par,
         FinishInput {
@@ -690,8 +691,9 @@ pub fn link<'link>(
             thunks,
         },
     )?;
-    let (incremental, object_names) = if let Some((sections, imports)) = incremental {
+    let (incremental, object_names) = if let Some((sections, imports, island_growth)) = incremental {
         let source = IncrementalSource {
+            island_growth,
             lto_facts: opts.lto_facts.clone(),
             has_weak_exports: emitted.weak_exports,
             weak_dylib_imports: imported_weak_defs,

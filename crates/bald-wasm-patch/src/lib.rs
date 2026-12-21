@@ -292,14 +292,19 @@ impl<'ctx, 'a> Patcher<'ctx, 'a> {
                 r.write_value(field, r.encoding().truncate(value))?;
                 continue;
             }
+            // A data symbol defined here but reached through its GOT entry.
+            let mut preemptible_data = false;
             if opts.pic() && !debug && matches!(r.kind, 2 | 5 | 16 | 19) {
                 ensure!(data_index.is_some(), "absolute dynamic relocation outside data; compile with -fPIC");
                 // __wasm_apply_data_relocs stores the address. As in wasm-ld,
                 // the word holds it relative to the module's bases first, or
-                // 0 for an imported symbol.
+                // 0 for an imported symbol or a function reached through
+                // its GOT entry. A data symbol defined here keeps its own.
                 let target = resolve((oi, r.index()));
                 let symbol = &objects[target.0].symbols[target.1];
-                if dynamic_got.contains_key(&target)
+                preemptible_data =
+                    matches!(r.kind, 5 | 16) && !symbol.undefined() && dynamic_got.contains_key(&target);
+                if (dynamic_got.contains_key(&target) && !preemptible_data)
                     || symbol.undefined()
                     || symbol.flags & 0x100 != 0
                     || (matches!(r.kind, 2 | 19)
@@ -334,6 +339,7 @@ impl<'ctx, 'a> Patcher<'ctx, 'a> {
                     // address at load time, from __wasm_apply_data_relocs.
                     if !dynamic_got.is_empty()
                         && !debug
+                        && !preemptible_data
                         && data_index.is_some()
                         && matches!(r.kind, 2 | 5 | 16 | 19)
                         && dynamic_got.contains_key(&target)
@@ -430,6 +436,7 @@ impl<'ctx, 'a> Patcher<'ctx, 'a> {
             };
             ensure!(
                 debug
+                    || preemptible_data
                     || !target.is_some_and(|r| dynamic_got.contains_key(&r))
                     || matches!(r.kind, 0 | 7 | 13 | 20)
                     || (matches!(r.kind, 11 | 12 | 17 | 21 | 23 | 24 | 25)

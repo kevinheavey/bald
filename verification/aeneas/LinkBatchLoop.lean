@@ -43,31 +43,31 @@ variable {size : b.size ≤ Std.Usize.max} {select : SelectorFn}
 theorem replay (ready : prepare r = .ok j) (file : Implements j l out)
     (pick : correct select j l) (mem : p ∈ j.parts) {ms : List ByteArray}
     (archive : r.members = .ok ms) (member : (r.regular ++ ms)[idx]? = some b)
-    (read : readInfoAs 8 1 b = .ok f) (partition : Partitioned f)
+    (read : readInfoAs 8 1 b = .ok f) (partition : Partitioned f) (symbols : f.symbols.size ≤ 2^32)
     (host : p.size + 8 ≤ Std.Usize.max)
     (g : Global) (exec : Bool) {ps : List Nat} {rs : List Site}
     (count : p.size = sec.size)
     (order : Records b f sec idx p.block.id ps rs)
     (live : ∀ a ∈ rs, a ∈ sites j.source (oracle j.source.input))
     (src : Buffer) (len : src.val.length = p.size) :
-    ∃ dst, (∀ w, run select w j l g p.block.id exec idx b f size ps src = ok (some dst)) ∧
+    ∃ dst, (∀ s, SameRows s (collect select j l g idx b f) → ∀ w : Writer,
+      runRows (w.load s) l p.block.id exec idx b f size ps src = ok (some dst)) ∧
       Replays out (atId l p.block.id).address rs (contents src) (contents dst) := by
-  unfold run
   induction order generalizing src with
-  | nil => exact ⟨src,fun _ => rfl,Replays.empty ..⟩
+  | nil => exact ⟨src,fun _ _ _ => rfl,Replays.empty ..⟩
   | @marker pos tail rest valid skip _ ih =>
     obtain ⟨r,get,nop,_,within,_⟩ := noop_read (idx := idx) size valid skip
     have bounded : r.offset.val ≤ src.val.length := by omega
     obtain ⟨dst,written,same⟩ := ih live src len
     refine ⟨dst,?_,same⟩
-    intro w
-    simp only [runRows,get,bind_ok,noop_ok _ _ _ src r nop bounded,written]
+    intro s sameRows w
+    simp only [runRows,get,bind_ok,noop_ok _ _ _ src r nop bounded,written s sameRows w]
   | @cons pos a tail rest row _ ih =>
     obtain ⟨x,get,den,indexed⟩ := decoded size read row.1 row.2
     have active := live a List.mem_cons_self
     have owner := row.2.owner
     obtain ⟨room,buf,next,frame⟩ :=
-      step_ok ready file pick active den indexed archive member read size partition mem owner g exec src len host
+      step_ok ready file pick active den indexed archive member read size partition symbols mem owner g exec src len host
     have one : Replays out (atId l p.block.id).address [a] (contents src) (contents buf) := by
       rw [← owner]
       apply Replays.store file (supported ready) active
@@ -77,7 +77,7 @@ theorem replay (ready : prepare r = .ok j) (file : Implements j l out)
       simpa only [contents,List.length_map,len] using one.1
     obtain ⟨dst,runTail,more⟩ := ih (fun y m => live y (List.mem_cons_of_mem _ m)) buf length
     refine ⟨dst,?_,one.cons more⟩
-    intro w
-    simp only [runRows,get,bind_ok,next,runTail]
+    intro s sameRows w
+    simp only [runRows,get,bind_ok,next s sameRows w,runTail s sameRows w]
 
 end LinkReference.Batch

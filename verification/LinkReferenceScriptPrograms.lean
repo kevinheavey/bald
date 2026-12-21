@@ -1,0 +1,104 @@
+import LinkReferenceScriptPhdrPacking
+import LinkReferenceRuntimeImage
+import LinkReferenceScriptLoads
+
+/-! Build declared PT_LOADs from the same packed outputs that supply
+relocation bases and section rows. A tag can split a run at a page
+boundary. It cannot authorize weaker permissions or turn BSS into data. -/
+namespace LinkReference.ScriptPhdr
+open LinkObjects LinkPlan LinkResolve Relr.Dynamic Relr.Elf Relr.Mapping
+
+structure Span where
+  output : Region.Output
+  perm : Nat
+
+def span (s : Spec) (g : Packing.Group) (addr file stop : Nat) : Span :=
+  ⟨{name := name g,tags := tags s g,pos := ⟨addr,file,addr⟩,
+    size := stop-addr,align := g.align,nobits := g.zero},g.perm⟩
+
+def packed (s : Spec) (j : Job) := (rows s j).map fun x =>
+  span s x.placed.group x.placed.addr x.file x.placed.stop
+
+def headers (s : Spec) (xs : List Span) :=
+  Region.headers false [] s.decls (xs.map Span.output)
+
+def program (h : Region.Header) : Program :=
+  if h.kind == stackKind then ⟨⟨stackKind,0,0,0,0⟩,h.flags,8⟩
+  else ⟨⟨h.kind,h.f,h.v,h.bytes,h.mem⟩,h.flags,h.align⟩
+
+def table (s : Spec) (xs : List Span) := (headers s xs).map program
+
+def Covers (h : Region.Header) (x : Span) : Prop :=
+  let o := x.output
+  h.kind = 1 ∧ h.flags = x.perm ∧ h.v = h.p ∧ h.v ≤ o.pos.v ∧
+    o.pos.v + o.size ≤ h.v + h.mem ∧
+    if o.nobits then h.v + h.bytes ≤ o.pos.v
+    else o.pos.v + o.size ≤ h.v + h.bytes ∧ o.pos.f = h.f + (o.pos.v - h.v)
+
+instance (h : Region.Header) (x : Span) : Decidable (Covers h x) := by
+  unfold Covers
+  infer_instance
+
+def slots (s : Spec) (xs : List Span) := (s.decls.zip (headers s xs)).indexed
+
+/-- Use the region interpreter's inherited names and membership test.
+Check the whole output, including leading, interior and final padding. -/
+def Named (s : Spec) (xs : List Span) : Prop :=
+  ∀ x ∈ xs, ∃ slot ∈ slots s xs,
+    x.output ∈ Region.members false s.decls slot.1 slot.2.1 [] (xs.map Span.output) ∧
+    Covers slot.2.2 x
+
+/-- Resolve inheritance once per declaration and share its member
+list across all output checks. -/
+def covered (s : Spec) (xs : List Span) :=
+  let outputs := xs.map Span.output
+  let groups := (slots s xs).map fun slot =>
+    (Region.members false s.decls slot.1 slot.2.1 [] outputs,slot.2.2)
+  xs.all fun x => groups.any fun g => decide (x.output ∈ g.1 ∧ Covers g.2 x)
+
+theorem covered_iff (s : Spec) (xs : List Span) : covered s xs ↔ Named s xs := by
+  simp [covered,Named,List.all_eq_true,List.any_eq_true]
+
+instance (s : Spec) (xs : List Span) : Decidable (Named s xs) :=
+  decidable_of_iff (covered s xs) (covered_iff s xs)
+
+def Valid (s : Spec) (xs : List Span) : Prop :=
+  Named s xs ∧
+  ∀ slot ∈ slots s xs, let d := slot.2.1; let h := slot.2.2
+    d.kind = h.kind ∧ d.flags = h.flags ∧
+    (d.kind = 1 → 0 < h.mem ∧ (d.fileHdr → h.f = 0 ∧ size s.decls ≤ h.bytes))
+
+instance (s : Spec) (xs : List Span) : Decidable (Valid s xs) := by
+  unfold Valid
+  infer_instance
+
+/-- Use the declared runs for the directory and every relocation base.
+The program table is constructed directly before encoding, without
+rewriting a previously linked ELF. -/
+def image (s : Spec) (j : Job) (ps : List Program) (machine flags : Nat) : Runtime.Image :=
+  let t := tables s j
+  let count := t.allocated.length+4
+  let hdr := elfHeader (target (placement s j) j.start) ps.length t.shoff count 2 machine flags
+  let ph := ps.indexed.flatMap fun (i,d) => programCells (64+i*56) d
+  let dir := Directory.mk (start s) t.symoff t.shoff count (hdr ++ ph) t.cells
+  ⟨j.source,placement s j,dir,[]⟩
+
+def prepare (s : Spec) (j : Job) (machine flags : Nat) : ResultOf Runtime.Image := do
+  let xs := packed s j
+  need ((rows s j).all fun r => r.placed.group.requested == some r.placed.addr)
+    "invalid declared load map"
+  need (decide (Valid s xs)) "invalid PHDRS assignment or output permissions"
+  return image s j (table s xs) machine flags
+
+def check (s : Spec) (j : Job) (machine flags : Nat) (b : ByteArray) : Bool :=
+  match prepare s j machine flags with
+  | .error _ => false
+  | .ok x => x.check b && decide (Mapping j (placement s j) b machine)
+
+def link (s : Spec) (j : Job) (machine flags : Nat) : ResultOf ByteArray := do
+  let x ← prepare s j machine flags
+  let some b := x.encode | throw "unrepresentable declared load or relocation"
+  need (decide (Mapping j (placement s j) b machine)) "invalid declared load map"
+  return b
+
+end LinkReference.ScriptPhdr

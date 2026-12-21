@@ -103,14 +103,21 @@ pub fn emit(input: Prefix<'_, '_>) -> Result<(Vec<u8>, Vec<u8>)> {
             p.push(5);
             blob(&mut p, &info);
         }
-        let tls_exports: Vec<_> =
+        let mut tls_exports: Vec<_> =
             exports.iter().filter(|(_, r)| objects[r.0].symbols[r.1].flags & 0x100 != 0).collect();
         if !tls_exports.is_empty() {
+            // As in wasm-ld: in export order, with the symbol's own flags.
+            if tls_exports.len() > 1 {
+                let order = bald_wasm_image_sections::export_order::ExportOrder::new(opts, objects, active, true);
+                tls_exports.sort_by_cached_key(|(_, r)| {
+                    order.rank(bald_wasm_wrap::wrap::output_name(opts, objects[r.0].symbols[r.1].name))
+                });
+            }
             info.clear();
             uint(&mut info, tls_exports.len() as u32);
             for (field, r) in tls_exports {
                 name(&mut info, field);
-                uint(&mut info, objects[r.0].symbols[r.1].flags & (0x100 | 3 | 4));
+                uint(&mut info, objects[r.0].symbols[r.1].flags);
             }
             p.push(3);
             blob(&mut p, &info);

@@ -1,9 +1,13 @@
-import LinkReferenceAArch64
-import LinkReferenceRiscV
-import LinkReferenceBoundaries
-import LinkReferenceRuntimeImage
+import LinkReferenceArchArchive
+import LinkReferenceArchAudit
+import LinkReferenceEmptyAudit
+import LinkReferenceFrameAudit
 import LinkReferenceStripped
 import LinkReferenceSequence
+import LinkReferenceArchScript
+import LinkReferenceScriptProvide
+import LinkReferenceScriptPhdrAudit
+import LinkReferenceScriptRoots
 
 /-! Small Linux front end. Only the IO boundary handles filenames.
 The checks read the same input snapshots as the producer. -/
@@ -11,7 +15,8 @@ open LinkReference LinkObjects
 
 private def usage :=
   "usage: link-reference (-o|--check|--audit|--audit-stripped) FILE [-e NAME] [-u NAME] " ++
-  "[-T SCRIPT] [--runtime] [--eh-frame-hdr] [--gc-sections] [--defsym=NAME=VALUE] " ++
+  "[-T SCRIPT] [--relax|--no-relax] [--relax-gp|--no-relax-gp] [--extend-branches] " ++
+  "[--runtime] [--eh-frame-hdr] [--gc-sections] [--defsym=NAME=VALUE] " ++
   "[--whole-archive|--no-whole-archive] " ++
   "[--fortran-common|--no-fortran-common|--archive-mode=gnu] (OBJ | ARCHIVE | --start-group ARCHIVE... --end-group)..."
 
@@ -36,7 +41,7 @@ private def numberArg (s : String) : ResultOf Nat := do
 
 private def definition (raw : String) : ResultOf Assignment := do
   let [name,value] := raw.splitOn "=" | throw usage
-  return ⟨← symbol name,← numberArg value⟩
+  return ⟨← symbol name,← numberArg value,none⟩
 
 private inductive Argument where
   | file (path : String) (whole : Bool)
@@ -44,8 +49,12 @@ private inductive Argument where
 
 private structure Arguments where
   options : LinkOptions := {}
+  explicitEntry : Bool := false
   gc : Bool := false
   runtime : Bool := false
+  relax : Option Bool := none
+  extend : Bool := false
+  gp : Option Bool := none
   scriptPath : Option String := none
   whole : Bool := false
   files : List Argument := []
@@ -54,7 +63,7 @@ private structure Arguments where
 private def option (a : Arguments) (flag arg : String) : ResultOf Arguments := do
   match flag with
   | "-e" | "--entry" =>
-    return { a with options.start := ← symbol arg }
+    return { a with options.start := ← symbol arg, explicitEntry := true }
   | "-u" | "--undefined" =>
     return { a with options.forced := (← symbol arg) :: a.options.forced }
   | "-T" | "--script" =>
@@ -83,6 +92,11 @@ private def parse (a : Arguments) : List String → ResultOf Arguments
     | "--no-fortran-common" => parse { a with options.archiveMode := .lazy } rest
     | "--archive-mode=gnu" => parse { a with options.archiveMode := .gnu } rest
     | "--runtime" | "--eh-frame-hdr" => parse { a with runtime := true } rest
+    | "--extend-branches" => parse { a with extend := true } rest
+    | "--relax-gp" => parse { a with gp := some true } rest
+    | "--no-relax-gp" => parse { a with gp := some false } rest
+    | "--relax" => parse { a with relax := some true } rest
+    | "--no-relax" => parse { a with relax := some false } rest
     | "--gc-sections" => parse { a with gc := true } rest
     | "--no-gc-sections" => parse { a with gc := false } rest
     | _ =>
@@ -136,74 +150,155 @@ private def stage : Bundle → Sequence.Stage
   | .required xs => .required xs
   | .lazyRun libs | .group libs => .group libs
 
-private def needsRuntimeObject (b : ByteArray) : Bool :=
+/-- GNU assemblers commonly mark .eh_frame as plain PROGBITS.
+Scripted links must reserve the compacted outputs before placement. -/
+private def scriptedFrames (b : ByteArray) (f : Relr.Elf.Objects.FileInfo) : Bool := Id.run do
+  let some names := f.sections[Relr.Elf.number b 62 2]? | return false
+  for s in f.sections do
+    if s.kind != 1 || s.size == 0 || s.flags &&& 2 == 0 then continue
+    let name := Relr.Elf.number b (Relr.Elf.number b 40 8 + 64*s.index) 4
+    if let .ok n := Relr.Elf.Objects.nameAt b names name then
+      if isUnwind n then return true
+  return false
+
+private def needsRuntimeObject (script : Bool) (b : ByteArray) : Bool :=
   match Relr.Elf.Objects.readInfoAs 8 1 b with
   | .error _ => false
   | .ok f =>
-    f.symbols.any (fun s => s.kind == 6) || f.sections.any fun s =>
+    (script && scriptedFrames b f) || f.symbols.any (fun s => s.kind == 6) || f.sections.any fun s =>
       isTls s.flags || s.kind == Cfi.x86Unwind
 
 /-- Choose the input profile before the first lazy search. Even an
 earlier archive may supply a definition with no TLS in the caller. -/
-private def runtimeArchive (b : Archive) : Bool :=
+private def runtimeArchive (script : Bool) (b : Archive) : Bool :=
   match Whole.members b 0 .runtime with
   | .error _ => false
-  | .ok ms => ms.any needsRuntimeObject
+  | .ok ms => ms.any (needsRuntimeObject script)
 
-private def needsRuntime : Bundle → Bool
+private def needsRuntime (script : Bool) : Bundle → Bool
   | .required xs => xs.any fun
-    | .object b => needsRuntimeObject b
-    | .archive b => runtimeArchive b
-  | .lazyRun libs | .group libs => libs.any runtimeArchive
+    | .object b => needsRuntimeObject script b
+    | .archive b => runtimeArchive script b
+  | .lazyRun libs | .group libs => libs.any (runtimeArchive script)
 
-private def readRequest (args : List String) : IO ((Request × Bool) ⊕ Runtime.Image) := do
-  let a ← IO.ofExcept (parse {} args)
-  let script ← a.scriptPath.mapM IO.FS.readFile
+private inductive Mode where
+  | ordinary | runtime
+
+private abbrev Input := (Request × Mode) ⊕ Arch.InputPlan
+
+private def readRequest (a : Arguments) (roots : ScriptRoots.Roots)
+    (script : Option String) (target : Arch.Script.Target) : IO Input := do
+  let external := target.headers
   let opt := { a.options with
     script := script
     forced := a.options.forced.reverse
     definitions := a.options.definitions.reverse }
+  let opt := ScriptRoots.applyRoots opt a.explicitEntry roots
   if a.files.isEmpty then throw (IO.userError usage)
   let inputs ← a.files.reverse.mapM readBundle
-  if let .required [.object first] :: _ := inputs then
+  let groups := inputs.foldr (bundle (opt.archiveMode == .gnu)) []
+  let stages := groups.map stage
+  if let some first := Arch.firstObject stages then
     let arch := if first.size < 20 then none else
       match Relr.Elf.number first 18 2 with
-      | 183 => some AArch64.backend
-      | 243 => some RiscV.backend
+      | 183 => some (if a.relax.getD true then AArch64.Relax.backend else AArch64.backend)
+      | 243 => some RiscV.decoder
       | _ => none
     if let some arch := arch then
+      if a.extend && arch.machine != 183 then throw (IO.userError "--extend-branches requires AArch64")
+      let arch := if a.extend then {arch with extend := AArch64.control} else arch
       if a.runtime then throw (IO.userError "--runtime requires x86-64")
-      let objects ← inputs.mapM fun
-        | .required [.object b] => pure b
-        | _ => throw (IO.userError "expected regular objects")
-      return .inr (Arch.image arch (← IO.ofExcept (Arch.prepare arch objects a.gc opt)))
-  let groups := inputs.foldr (bundle (opt.archiveMode == .gnu)) []
-  let runtime := a.runtime || inputs.any needsRuntime
+      let opt ← IO.ofExcept (ScriptProvide.prepare symbol opt (ScriptProvide.architecture arch stages))
+      let build := fun trial opt => do
+        let objects ← Arch.lower arch opt [] stages
+        let arch ← if arch.machine == 243 then
+          RiscV.choose objects (a.relax.getD true) (a.gp.getD false)
+        else if a.gp.isSome then throw "gp relaxation requires RISC-V"
+        else pure arch
+        let base ← Arch.prepare arch objects a.gc opt
+        target.words trial base (fun b => Arch.prepare arch (objects ++ [b]) a.gc opt)
+      return .inr (← IO.ofExcept (target.resolve opt build))
+  if a.extend then throw (IO.userError "--extend-branches requires AArch64")
+  if a.relax.isSome || a.gp.isSome then throw (IO.userError "relaxation options require AArch64 or RISC-V")
+  let runtime := a.runtime || inputs.any (needsRuntime script.isSome)
   let profile := if runtime then ReadMode.runtime else .reference
-  let r ← IO.ofExcept (Sequence.lower opt a.gc [] (groups.map stage) profile)
-  return .inl (r,runtime || Runtime.needsCompaction r)
+  let opt ← IO.ofExcept (ScriptProvide.prepare symbol opt (ScriptProvide.ordinary stages a.gc profile))
+  let lower := fun opt => do
+    let r ← Sequence.lower opt a.gc [] stages profile
+    if runtime then
+      return ← ScriptData.materialize 62 0 opt external r
+        (fun b => pure {r with regular := r.regular ++ [b]}) Runtime.observe
+    ScriptData.prepare r external
+  let observe := if runtime then Runtime.observe else
+    fun r => Boundaries.Plan.job <$> Boundaries.resolve r
+  let r ← IO.ofExcept (ScriptSymbols.resolve opt external lower observe)
+  return .inl (r,if runtime || Runtime.needsCompaction r then .runtime else .ordinary)
+
+private def writeImage (name : String) (b : ByteArray) : IO Unit := do
+  IO.FS.withFile name .writeNew fun f => f.write b
+  IO.setAccessRights name {user := {read := true, write := true, execution := true}}
+
+private def declared (draft : ScriptPhdr.Draft) (request : Input) (target : Arch.Script.Target)
+    (checking : Bool) (name : String) : IO Unit := do
+  let (j,machine,flags) ← IO.ofExcept (show ResultOf (Job × Nat × Nat) from do
+    match request with
+    | .inl (r,.ordinary) =>
+      let view ← match target.file with
+        | none => pure SectionBounds.View.ordinary
+        | some b => do
+          let _ ← EmptyArrays.audit r b target.stripped
+          pure (.audit b target.stripped)
+      return (← ScriptPhdr.ordinary draft r view,62,0)
+    | .inl _ => throw "explicit PHDRS require ordinary static inputs"
+    | .inr p =>
+      let j ← match target.file with
+        | none => p.finish
+        | some b => Prod.fst <$> Arch.audit p b target.stripped
+      return (j,p.arch.machine,p.arch.flags))
+  let spec ← IO.ofExcept (ScriptPhdr.describe draft j.options)
+  if let some b := target.file then return ← IO.ofExcept (ScriptPhdr.audit spec j b)
+  if checking then
+    unless ScriptPhdr.check spec j machine flags (← IO.FS.readBinFile name) do
+      throw (IO.userError "image does not satisfy the declared layout")
+    return
+  let b ← IO.ofExcept (ScriptPhdr.link spec j machine flags)
+  writeImage name b
 
 def main (args : List String) : IO Unit := do
   let mode :: name :: tail := args | throw (IO.userError usage)
   unless ["-o","--check","--audit","--audit-stripped"].contains mode do throw (IO.userError usage)
-  let request ← readRequest tail
+  let candidate ← if mode.startsWith "--audit" then some <$> IO.FS.readBinFile name else pure none
+  let target : Arch.Script.Target := ⟨candidate,mode == "--audit-stripped"⟩
+  let a ← IO.ofExcept (parse {} tail)
+  let source ← a.scriptPath.mapM IO.FS.readFile
+  let (roots,source) ← IO.ofExcept (ScriptRoots.parse symbol source)
+  let (script,draft) ← IO.ofExcept (ScriptPhdr.extract source candidate)
+  let request ← readRequest a roots script target
+  if let some d := draft then return ← declared d request target (mode == "--check") name
   match mode with
   | "-o" =>
     let b ← match request with
-      | .inl (r,runtime) => IO.ofExcept (if runtime then Runtime.link r else Boundaries.link r)
-      | .inr x => do
-        let some b := x.encode | throw (IO.userError "unrepresentable layout or relocation")
-        pure b
-    IO.FS.withFile name .writeNew fun f => f.write b
-    IO.setAccessRights name {user := {read := true, write := true, execution := true}}
+      | .inl (r,.runtime) => IO.ofExcept (Runtime.link r)
+      | .inl (r,.ordinary) => IO.ofExcept (Entities.link r)
+      | .inr x => IO.ofExcept x.link
+    writeImage name b
   | "--check" =>
-    let verify := match request with
-      | .inl (r,runtime) => if runtime then Runtime.check r else Boundaries.check r
-      | .inr x => x.check
+    let verify ← match request with
+      | .inl (r,.runtime) => pure (Runtime.check r)
+      | .inl (r,.ordinary) => pure (Entities.check r)
+      | .inr x => do pure (← IO.ofExcept x.image).check
     unless verify (← IO.FS.readBinFile name) do
       throw (IO.userError "image does not satisfy the reference layout")
   | _ =>
-    let .inl (r,runtime) := request | throw (IO.userError "alternate layout audits require x86-64")
-    if runtime then throw (IO.userError "runtime images require --check")
-    let _ ← IO.ofExcept (Boundaries.audit r (← IO.FS.readBinFile name) (mode == "--audit-stripped"))
-    pure ()
+    let some b := candidate | throw (IO.userError usage)
+    let stripped := mode == "--audit-stripped"
+    match request with
+    | .inl (r,profile) =>
+      if let .runtime := profile then
+        let _ ← IO.ofExcept (Frames.Audit.audit r b stripped)
+        return ()
+      let _ ← IO.ofExcept (EmptyArrays.audit r b stripped)
+      pure ()
+    | .inr p =>
+      let _ ← IO.ofExcept (Arch.audit p b stripped)
+      pure ()

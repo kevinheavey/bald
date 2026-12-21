@@ -11,6 +11,11 @@ def require(ok, reason):
 
 
 def run(*args, source=None, failure=None):
+    # Distribution GCC defaults can add an allocatable .note.gnu.property
+    # or imports such as __stack_chk_fail and __printf_chk outside the
+    # reference ABI. Only set defaults for test objects. Explicit flags win.
+    if source is not None and args[0] in ("gcc", "g++") and "-c" in args:
+        args = (args[0], "-fcf-protection=none", "-fno-stack-protector", "-U_FORTIFY_SOURCE", *args[1:])
     p = subprocess.run(args, input=source, text=True, capture_output=True, timeout=60)
     if failure is not None:
         require(p.returncode > 0 and failure in p.stderr, (args, p.returncode, p.stdout, p.stderr))
@@ -51,6 +56,20 @@ def at(data, addr):
         if struct.unpack_from("<I", data, p)[0] == 1 and base <= addr < base + unpack(p+32):
             return unpack(p+8) + addr - base
     raise AssertionError(f"address {addr:#x} has no load")
+
+
+def rela_entries(image, sec, name):
+    off, size = sec[name]
+    require(size % 24 == 0, "bad relocation extent")
+    for p in range(off, off+size, 24):
+        site, kind, idx, addend = struct.unpack_from("<QIIq", image, p)
+        yield p, site, kind, idx, addend
+
+
+def symbol_name(image, sec, idx, dynamic):
+    syms, names = (".dynsym", ".dynstr") if dynamic else (".symtab", ".strtab")
+    off, = struct.unpack_from("<I", image, sec[syms][0]+24*idx)
+    return image[sec[names][0]+off:].split(b"\0", 1)[0]
 
 
 def symbol_table_header(data):

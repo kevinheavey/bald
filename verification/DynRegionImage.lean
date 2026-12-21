@@ -1,6 +1,6 @@
 import IndexedList
 import DynRegionPhdr
-import DynScriptParse
+import DynRegionMemory
 import DynFlowInput
 
 /-! One script and one ET_REL input determine the program table, VMA,
@@ -10,26 +10,12 @@ open Elf Flow.Input
 open Script (Words)
 set_option maxRecDepth 3000
 
-structure Memory where
-  name : String
-  attrs : String
-  bank : Bank
-  cur : Nat
-
 def number64 (s : String) : Option Nat := do
   let n ← s.toNat?
   guard (n ≤ high)
   return n
 
-def memories : Nat → Words → Option (List Memory × Words)
-  | _,"}"::ts => some ([],ts)
-  | k+1, name::"("::attrs::")"::":"::"ORIGIN"::"="::a::","::"LENGTH"::"="::b::ts => do
-    let start ← number64 a
-    let len ← number64 b
-    let (ms,rest) ← memories k ts
-    guard (!(ms.any (·.name == name)))
-    return (⟨name,attrs,⟨start,len⟩,start⟩::ms,rest)
-  | _,_ => none
+def memories := declarationsWith number64
 
 def flag (key : String) (ts : Words) : Bool × Words :=
   if ts.head? == some key then (true,ts.tail) else (false,ts)
@@ -76,11 +62,6 @@ structure Group where
   bank : Option String
   load : Option String
   ph : Words
-
-def suffixBank (ts : Words) : Option String × Words :=
-  match ts with
-  | ">"::n::rest => (some n,rest)
-  | _ => (none,ts)
 
 def group : Words → Option (Group × Words)
   | name::ts => do
@@ -144,16 +125,11 @@ structure Running where
   f : Nat
   os : List Output
 
-def assign (ms : List Memory) (name : String) (cur : Nat) :=
-  ms.map fun m => if m.name == name then {m with cur := cur} else m
-
 def step (lld : Bool) (b : ByteArray) (ss : List Section) (ds : List Decl)
     (state : Running) (g : Group) : Option Running := do
   let ps ← g.names.mapM (piece b ss)
   let some first := ps.head? | none
-  let mem ← state.ms.find? fun m => match g.bank with
-    | some n => m.name == n
-    | none => accepts first.attr lld m.attrs == some true
+  let mem ← choose state.ms g.bank first.attr lld
   let sizes := ps.map Piece.n
   let a := first.align
   let v ← match g.vma with

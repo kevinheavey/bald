@@ -376,6 +376,43 @@ as well as numeric diagnostics and information requests.
   such calls happen to balance the stack. Bald warns "function signature
   mismatch" and sends the call to a typed trap stub, as it does when the
   definition comes first (`calls_that_extract_a_mismatched_definition_trap`).
+- **One signature-mismatch stub per calling object.** When several objects
+  call a function with the same mismatched signature, wasm-ld 23 makes one
+  `signature_mismatch:` stub for that signature; Bald makes one in each
+  calling object. Every stub traps, so only function indices and size differ.
+  wasm-ld 23 also makes its stubs in the iteration order of a hash map keyed
+  by symbol name (`SymbolTable::handleSymbolVariants`), which Bald does not
+  reproduce: Bald orders them by calling object. In a `-r` or
+  `--emit-relocs` symbol table Bald marks the local stub symbols hidden too,
+  and in `-r` output it places them after the calling object's functions,
+  where wasm-ld places them first.
+- **Names of imports that calls bypass under `ignore-all`.** In PIC output
+  with `--unresolved-symbols=ignore-all`, wasm-ld 23 imports a missing
+  function and sends direct calls to `undefined_stub`, as Bald does, but its
+  name section lists the import under the stub's index, out of order. Bald
+  names the import at its own index. With `--emit-relocs` in an executable,
+  wasm-ld 23 also writes such a symbol as an undefined function with no
+  import, which readers reject ("invalid function symbol index"); Bald
+  writes the stub's symbol.
+- **Order of imported tables and globals in final links.** wasm-ld 23 lists
+  imported tables other than the indirect function table, and imported
+  globals other than the loader's bases and the GOT, among the function and
+  tag imports in symbol-table order. Bald lists such tables after the memory
+  and such globals after the functions and tags. Only hand-written assembly
+  imports them, and each kind keeps its own indices, so only the bytes of
+  the import section differ. Partial links follow wasm-ld's order.
+- **GOT entries from debug relocations under `--no-gc-sections`.** Without
+  garbage collection, wasm-ld 23 scans the relocations of custom sections
+  such as `.debug_info` for GOT entries, so a shared library imports a
+  `GOT.mem` global for each preemptible data symbol that only debug
+  information addresses, even under `--strip-debug`. It skips them under
+  garbage collection, as Bald always does. The extra imports go unused.
+- **Section-offset relocations under `--emit-relocs --gc-sections`.**
+  wasm-ld 23 leaves out retained `R_WASM_SECTION_OFFSET_I32` relocations
+  (debug sections referring to `.debug_str`, `.debug_line` and the like) when
+  garbage collection runs, though it keeps them without it. Bald keeps them,
+  with values that match the written bytes, and its symbol table lists those
+  section symbols in another order.
 - **GOT import of an unextracted weak data symbol.** When a weak data
   reference addressed through the GOT (`-fPIC` code, imported with
   `--unresolved-symbols=import-dynamic` or in PIC output) names a definition

@@ -10,6 +10,7 @@ import tempfile
 from link_dynamic import sections
 from link_reference import require, run
 from link_reference_tls import tls_header
+from link_reference_tools import symbol_name
 
 
 # The workers exist before dlopen. All thread blocks must be live at
@@ -93,14 +94,76 @@ def verify(ref, bald, case, declarations, expected):
             run(ref, "--check", "bad.so", *args, failure="uncaught exception")
 
 
+def packed(ref, bald, clang):
+    sources = [
+        ("a", "gcc", """
+            __thread int first = 11;
+            __thread int other = 13;
+            __thread int spare __attribute__((aligned(64)));
+        """),
+        ("b", clang, """
+            __thread int wide __attribute__((aligned(128))) = 31;
+            __thread int scratch;
+            __thread int last __attribute__((aligned(256)));
+        """),
+        ("c", "gcc", "__thread int gap __attribute__((aligned(16)));"),
+    ]
+    expected = ["first,11,4", "other,13,4", "spare,0,64", "wide,31,128",
+                "scratch,0,4", "last,0,256", "gap,0,16"]
+    for name, cc, body in sources:
+        run(cc, "-c", "-fPIC", "-fdata-sections", "-x", "c", "-o", name+".o", "-", source=body)
+    for k, order in enumerate([["a.o", "b.o", "c.o"], ["c.o", "b.o", "a.o"]]):
+        style = "gnu" if k else "sysv"
+        args = ["-z", "relro", "--hash-style="+style, "-shared", "-soname", "many.so", *order]
+        for linker in [ref, "ld.bfd"] + ([bald] if bald else []):
+            out = Path(f"many-{k}-{Path(linker).name}.so")
+            run(linker, "-o", out, *args)
+            run(sys.executable, "-c", PROBE, out.resolve(), *expected)
+            if linker != ref:
+                continue
+            run(ref, "--check", out, *args)
+            data = out.read_bytes()
+            sec = sections(data)
+            ph, start, size, length, align = tls_header(data)
+            require((size, length, align) == [(132, 532, 256), (12, 580, 256)][k],
+                    ("wrong packed extent", size, length, align))
+            syms, n = sec[".dynsym"]
+            require(n == (1+len(expected))*24, "wrong export count")
+            image = bytearray(data[start:start+size])+bytearray(length-size)
+            offsets = {}
+            for i in range(1, n//24):
+                info, vis, idx, value, width = struct.unpack_from("<BBHQQ", data, syms+24*i+4)
+                require((info, vis, width) == (0x16, 0, 4) and idx, "invalid TLS definition")
+                offsets[symbol_name(data, sec, i, True).decode()] = value
+            for spec in expected:
+                name, value, alignment = spec.split(",")
+                pos = offsets[name]
+                require(pos%int(alignment) == 0 and struct.unpack_from("<I", image, pos)[0] == int(value),
+                        "wrong packed value or alignment")
+                struct.pack_into("<I", image, pos, 0)
+            require(not any(image) and len(set(offsets.values())) == len(expected),
+                    "nonzero padding or aliased definitions")
+            for pos in [ph+40, syms+32, syms+n-16, start+size-1, start+8]:
+                broken = bytearray(data)
+                broken[pos] ^= 1
+                Path("bad.so").write_bytes(broken)
+                run(ref, "--check", "bad.so", *args, failure="uncaught exception")
+            run(ref, "--check", out, *args[:-3], *reversed(order), failure="uncaught exception")
+    run(ref, "-o", "duplicate.so", "-shared", "-soname", "bad.so", "a.o", "b.o", "a.o",
+        failure="duplicate TLS exports")
+    require(not Path("duplicate.so").exists(), "published duplicate TLS definitions")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("ref", type=Path)
     parser.add_argument("--bald", type=Path)
+    parser.add_argument("--clang", default="clang")
     args = parser.parse_args()
     ref = args.ref.resolve()
     bald = args.bald.resolve() if args.bald else None
     with tempfile.TemporaryDirectory() as root, chdir(root):
+        packed(ref, bald, args.clang)
         x = "__thread int x = 42;"
         y = "__thread int y __attribute__((aligned(64)));"
         verify(ref, bald, "init", x, ["x,42,4"])

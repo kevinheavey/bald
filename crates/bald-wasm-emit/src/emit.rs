@@ -299,9 +299,12 @@ impl<'a> Final<'a, '_> {
         // As in wasm-ld, the linker's own symbols are listed when an input
         // refers to them.
         #[derive(Clone, Copy)]
-        enum SymbolSource {
+        enum SymbolSource<'n> {
             Input(Ref),
             IndirectTable(u32),
+            // A weak function stub that an input lists again among its
+            // locals, standing for the global symbol `Ref`.
+            WeakStubCopy(Ref, Ref, &'n str, u64),
         }
         let mut globals: Vec<SymbolSource> = (symbols.iter())
             .filter(|r| !objects[r.0].symbols[r.1].local())
@@ -326,14 +329,56 @@ impl<'a> Final<'a, '_> {
         // Ranking resolves input names; compute it once per retained global.
         globals.sort_by_cached_key(|r| match r {
             SymbolSource::Input(r) => rank(r),
-            SymbolSource::IndirectTable(_) => table_rank,
+            SymbolSource::IndirectTable(_) | SymbolSource::WeakStubCopy(..) => table_rank,
         });
-        let ordered = globals
-            .into_iter()
-            .chain((symbols.iter()).filter(|r| objects[r.0].symbols[r.1].local()).map(|&r| SymbolSource::Input(r)));
+        // wasm-ld turns a missing weak function into a local stub symbol,
+        // which every input that names it lists again among its locals; its
+        // relocations take the last of those entries (Writer::assignSymtab).
+        let stub_value = |r: &Ref| {
+            let s = &objects[r.0].symbols[r.1];
+            (s.kind == 0 && s.undefined() && s.weak() && !s.local())
+                .then(|| retained.get(r).copied())
+                .flatten()
+                .filter(|&value| value >= self.imported[0] as u64)
+        };
+        let weak_stubs: HashMap<&str, (Ref, u64)> = (globals.iter())
+            .filter_map(|source| match *source {
+                SymbolSource::Input(r) => stub_value(&r).map(|value| (objects[r.0].symbols[r.1].name, (r, value))),
+                SymbolSource::IndirectTable(_) | SymbolSource::WeakStubCopy(..) => None,
+            })
+            .collect();
+        let mut locals: Vec<(Ref, SymbolSource<'_>)> = (symbols.iter())
+            .filter(|r| objects[r.0].symbols[r.1].local())
+            .map(|&r| (r, SymbolSource::Input(r)))
+            .collect();
+        if !weak_stubs.is_empty() {
+            for (oi, object) in objects.iter().enumerate().filter(|&(oi, _)| self.inputs.active()[oi] && !linker(oi)) {
+                for (si, s) in object.symbols.iter().enumerate() {
+                    if s.kind == 0
+                        && s.undefined()
+                        && !s.local()
+                        && let Some(&(target, value)) = weak_stubs.get(s.name)
+                    {
+                        locals.push(((oi, si), SymbolSource::WeakStubCopy((oi, si), target, s.name, value)));
+                    }
+                }
+            }
+            locals.sort_by_key(|&(r, _)| r);
+        }
+        let mut stub_copies = Vec::new();
+        let ordered = globals.into_iter().chain(locals.into_iter().map(|(_, source)| source));
         for r in ordered {
             let r = match r {
                 SymbolSource::Input(r) => r,
+                SymbolSource::WeakStubCopy(copy, target, name, value) => {
+                    stub_copies.push((copy, target, count));
+                    count += 1;
+                    symtab.push(0);
+                    uint(&mut symtab, 6);
+                    uint(&mut symtab, value.try_into()?);
+                    bald_wasm_binary::binary::name(&mut symtab, &format!("undefined_weak:{name}"));
+                    continue;
+                }
                 SymbolSource::IndirectTable(index) => {
                     count += 1;
                     symtab.push(5);
@@ -430,6 +475,12 @@ impl<'a> Final<'a, '_> {
                 }
                 _ => bail!("unsupported retained symbol kind {}", s.kind),
             }
+        }
+        // Every reference to a weak stub takes its last entry.
+        let last_copies: HashMap<Ref, usize> = stub_copies.iter().map(|&(_, target, id)| (target, id)).collect();
+        for (copy, target, _) in stub_copies {
+            symbol_ids.insert(copy, last_copies[&target]);
+            symbol_ids.insert(target, last_copies[&target]);
         }
         // A function taken only by address has no index; its GOT relocations
         // name the GOT.func import, an undefined global under its name.

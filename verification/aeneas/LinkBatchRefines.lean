@@ -1,4 +1,5 @@
 import LinkBatchLoop
+import LinkBatchNative
 import LinkGlobalAssign
 import LinkReferenceStrippedProofs
 
@@ -22,10 +23,15 @@ def Agrees (select : SelectorFn) (r : Request) (j : Job) (l : Layout) (out : Byt
   ∃ ms, r.members = .ok ms ∧
     ∀ p ∈ j.parts, (p.zeroFill ∧ ZeroStorage l out p) ∨
       ∃ idx b f sec, Origin (r.regular ++ ms) p idx b f sec ∧
-        p.zeroFill = false ∧ sec.kind = 1 ∧
+        p.zeroFill = false ∧ LinkArrays.initialized sec.kind ∧
         ∃ (size : b.size ≤ Std.Usize.max) (fits : sec.size ≤ Std.Usize.max),
           ∀ g, ∃ dst, (∀ w, run select w j l g p.block.id (sec.flags &&& 4 != 0) idx b f size
               (rowOffsets f sec) (table b sec fits) = ok (some dst)) ∧
+            (∀ t xs total, FileNumbers t xs idx f total → ∃ s : Symbols,
+              SameRows s (collect select j l g idx b f) ∧ s.owners.val.length = total ∧
+              xs.mapM (Keys.publish t) = ok s.row.val ∧ xs.mapM (Keys.lookup t) = ok (s.row.val.map some) ∧
+              ∀ w : Writer, runRows (w.load s) l p.block.id (sec.flags &&& 4 != 0) idx b f size
+                (rowOffsets f sec) (table b sec fits) = ok (some dst)) ∧
             dst.val.length = p.size ∧
             (contents dst).map some = memory out (atId l p.block.id).address p.size
 
@@ -56,10 +62,13 @@ theorem all_parts {select : SelectorFn} (ready : prepare r = .ok j) (file : Impl
     intro g
     obtain ⟨md,parsed,_⟩ := src.2.2.2.2.2.2.2.1
     obtain ⟨dst,result,done⟩ := replay (size := size) ready file pick mem
-      archive src.1 src.2.1 (declarations parsed).partition (by omega)
+      archive src.1 src.2.1 (declarations parsed).partition (declarations parsed).count (by omega)
       g (sec.flags &&& 4 != 0) len rows.ordered live input count
     have length : dst.val.length = p.size := by simpa only [contents,List.length_map,count] using done.1
-    refine ⟨dst,result,length,?_⟩
+    refine ⟨dst,result _ ⟨rfl,rfl⟩,?_,length,?_⟩
+    · intro t xs total spec
+      obtain ⟨s,same,capacity,ids,byName⟩ := native_rows spec select j l g b
+      exact ⟨s,same,capacity,ids,byName,result s same⟩
     rw [len]
     refine Replays.complete (b := b) bytesIn ?_ ?_ done
     · intro i hi
@@ -73,17 +82,27 @@ theorem all_parts {select : SelectorFn} (ready : prepare r = .ok j) (file : Impl
 
 /-- Choose a translated layout assignment for physical definitions.
 The remaining slot and relocation processing is common to both paths. -/
-def resolve (mode : GlobalValue.Mode) (r : Request) : SelectorFn :=
-  usingAssignment (GlobalValue.assign mode r)
+def withMasks (mode : GlobalValue.Mode) (r : Request) (keep : Selection.Eliminate) : SelectorFn :=
+  fun j => usingAssignment keep (GlobalValue.assign mode r j) j
 
-theorem resolves (mode : GlobalValue.Mode) (ready : prepare r = .ok j) (file : Implements j l out)
-    (host : InCore r) (small : (catalog j).length ≤ 2^64) : correct (resolve mode r) j l := by
+theorem resolvesUsing (mode : GlobalValue.Mode) (ready : prepare r = .ok j)
+    (file : Implements j l out) (host : InCore r) (small : (catalog j).length ≤ 2^64)
+    {keep : Selection.Eliminate}
+    (masked : InMemory r → keep (select j.source.input) = ok (unmasked j.source.input)) :
+    correct (withMasks mode r keep) j l := by
   have fits : InMemory r := by
     intro ms archive b member
     have := host ms archive b member
     omega
   intro a live
-  exact resolvesWith file small (GlobalValue.assigned mode ready file fits) live
+  exact resolvesWith ready file small (masked fits) (GlobalValue.assigned mode ready file fits) live
+
+def resolve (mode : GlobalValue.Mode) (r : Request) : SelectorFn :=
+  withMasks mode r (Comdat.surviving r)
+
+theorem resolves (mode : GlobalValue.Mode) (ready : prepare r = .ok j) (file : Implements j l out)
+    (host : InCore r) (small : (catalog j).length ≤ 2^64) : correct (resolve mode r) j l :=
+  resolvesUsing mode ready file host small (Comdat.surviving_ok ready)
 
 variable (mode : GlobalValue.Mode)
 

@@ -41,7 +41,7 @@ fn main() {
         h
     } else {
         let p = if mode == "mixed64" {
-            plan_mixed(&needed, 0x100, 0x1000000, 0x2000000, 8).unwrap()
+            plan_mixed(&needed, 0x100, 0x1000000, 0x2000000, 8, false).unwrap()
         } else {
             plan(&needed, if mode == "normal32" { 4 } else { 8 }).unwrap()
         };
@@ -53,7 +53,7 @@ fn main() {
         if mode.starts_with("delay") {
             black_box(delay::plan_with_guard(input, mode == "delayarm64", mode == "delayi386", false).unwrap());
         } else if mode == "mixed64" {
-            black_box(plan_mixed(input, 0x100, 0x1000000, 0x2000000, 8).unwrap());
+            black_box(plan_mixed(input, 0x100, 0x1000000, 0x2000000, 8, false).unwrap());
         } else {
             black_box(plan(input, if mode == "normal32" { 4 } else { 8 }).unwrap());
         }

@@ -6,80 +6,33 @@ import os
 from pathlib import Path
 import shutil
 import struct
-import subprocess
 import tempfile
 
-from link_reference_tools import at, require, run, symbol_table_header, symbols
-
-
-def assemble(clang, target, name, source, *flags):
-    path = name + ".o"
-    run(clang, "--target=" + target + "-linux-gnu", *flags, "-c", "-x", "assembler",
-        "-o", path, "-", source=source + "\n")
-    return path
-
-
-def distant(obj, alignment):
-    """Force a separate, distant RX load without creating a large input file."""
-    data = bytearray(Path(obj).read_bytes())
-    _, rows = symbol_table_header(data)
-    [text] = [p for p in rows
-              if struct.unpack_from("<Q", data, p + 8)[0] == 6 and
-              struct.unpack_from("<Q", data, p + 32)[0]]
-    struct.pack_into("<Q", data, text + 48, alignment)
-    name = "far-" + obj
-    Path(name).write_bytes(data)
-    return name
-
-
-def execute(qemu, path, expected):
-    result = subprocess.run([qemu, path], capture_output=True, timeout=10)
-    require((result.returncode, result.stdout, result.stderr) == (expected, b"", b""), (path, result))
-
-
-def reference(ref, name, machine, inputs):
-    run(ref, "-o", name, *inputs)
-    run(ref, "--check", name, *inputs)
-    image = Path(name).read_bytes()
-    require(struct.unpack_from("<HH", image, 16) == (2, machine), name)
-    addresses = {k: v[0] for k, v in symbols(name).items()}
-    require(struct.unpack_from("<Q", image, 24)[0] == addresses["_start"], name)
-    return image, addresses
-
-
-def damage(ref, inputs, image, *addresses):
-    for address in addresses:
-        bad = bytearray(image)
-        bad[at(image, address)] ^= 1
-        Path("changed").write_bytes(bad)
-        run(ref, "--check", "changed", *inputs, failure="does not satisfy")
-
-
-def reject(ref, reason, *inputs):
-    run(ref, "-o", "failed", *inputs, failure=reason)
-    require(not Path("failed").exists(), "published failed link")
-
-
-def compare(args, qemu, name, inputs, expected):
-    if not qemu:
-        return
-    execute(qemu, name, expected)
-    for tool, suffix in [(args.bald, ".bald"), (args.lld, ".lld")]:
-        if tool:
-            run(tool, "-static", "-o", name + suffix, *inputs)
-            execute(qemu, name + suffix, expected)
-
-
-def word_at(image, offset):
-    return struct.unpack_from("<I", image, offset)[0]
-
-
-def word(image, pc):
-    return word_at(image, at(image, pc))
-
-
-def signed(x, bits):
-    return x - (1 << bits) if x & (1 << (bits - 1)) else x
+from link_arch_aarch64 import immediates
+from link_arch_archive import archives
+from link_arch_attributes import attributes
+from link_arch_audit import audits
+from link_arch_base import bases
+from link_arch_frame_scripts import script_frames
+from link_arch_frames import frames
+from link_arch_gnu import gnu_frames
+from link_arch_got import static_got
+from link_arch_gotoff import got_offsets
+from link_arch_isa import regions
+from link_arch_islands import islands
+from link_arch_offsets import offsets
+from link_arch_optimize import optimize
+from link_arch_pairs import pairs
+from link_arch_relax import alignment, cascade, widths
+from link_arch_riscv import addresses, compiler, control, differences
+from link_arch_rvgot import rv_got_pairs
+from link_arch_tables import tables
+from link_arch_veneers import veneers
+from link_arch_script import script_data
+from link_arch_script_relax import resized
+from link_arch_tools import (assemble, compare, damage, distant, execute, reference, reject,
+                             signed, word, word_at)
+from link_reference_tools import at, require, run, symbol_table_header
 
 
 def aarch64(args):
@@ -200,7 +153,7 @@ _start: bl relay
 .reloc _start, R_AARCH64_CALL26, relay
 """)
     reject(ref, "overlapping input relocations", overlap, "--defsym=relay=0x402000")
-    weak = obj("weak", ".globl _start\n.weak absent\n_start: bl absent")
+    weak = obj("weak", ".globl _start\n.weak absent\n_start: b absent")
     reject(ref, "unresolved weak branch", weak)
     reject(ref, "unresolved", start)
     reject(ref, "unaligned", start, "--defsym=relay=0x401001")
@@ -208,8 +161,8 @@ _start: bl relay
     reject(ref, "unaligned scaled", start, relay, answer, "--defsym=value=1")
     wrong = obj("wrong", ".globl _start\n_start: .word 0\n.reloc _start, R_AARCH64_CALL26, _start")
     reject(ref, "expected B or BL", wrong)
-    bad = obj("bad", ".globl _start\n_start: adr x0, relay")
-    reject(ref, "unsupported AArch64 relocation", bad, relay, answer, data)
+    bad = obj("bad", ".globl _start\n_start: nop\n.reloc _start, R_AARCH64_ADR_PREL_LO21, _start")
+    reject(ref, "expected ADR", bad)
     x86 = assemble(args.clang, "x86_64", "x86", ".globl other\nother: ret")
     reject(ref, "unexpected ELF format or machine", start, x86)
     print("AArch64 instruction, GC, veneer and rejection checks passed", "with QEMU" if qemu else "(no QEMU)")
@@ -324,7 +277,7 @@ ecall
     pc = sym["_start"]
     require(word(image, pc) == 0x1097 and word(image, pc+4) == 0x800080e7, "AUIPC carry")
     reject(ref, "AUIPC out of range", single, "--defsym=first=0x80400800")
-    reject(ref, "invalid RV64I call", single, "--defsym=first=0x401002")
+    reject(ref, "invalid RV64 call", single, "--defsym=first=0x401002")
     wrong = obj("bad-pair", """.globl _start
 _start: auipc ra,0
         jalr ra,t1,0
@@ -390,8 +343,35 @@ def main():
         args.bald = args.bald.resolve()
     with tempfile.TemporaryDirectory() as directory, chdir(directory):
         aarch64(args)
+        veneers(args)
+        islands(args)
+        immediates(args)
         riscv(args)
+        control(args)
+        addresses(args)
+        differences(args)
+        compiler(args)
+        alignment(args)
+        offsets(args)
+        regions(args)
+        attributes(args)
+        widths(args)
+        bases(args)
+        cascade(args)
+        optimize(args)
         freestanding(args)
+        frames(args)
+        script_frames(args)
+        gnu_frames(args)
+        archives(args)
+        static_got(args)
+        rv_got_pairs(args)
+        got_offsets(args)
+        tables(args)
+        pairs(args)
+        audits(args)
+        script_data(args)
+        resized(args)
 
 
 if __name__ == "__main__":

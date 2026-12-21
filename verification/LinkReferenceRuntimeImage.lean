@@ -1,18 +1,10 @@
-import LinkReferenceUnwind
-import LinkReferenceInput
-import LinkReferenceTls
+import LinkReferenceScriptRuntime
 
 /-! Static runtime images use the ordinary archive, binding, GC and
 field contracts, with a packed TLS template before the ordinary loads. -/
 namespace LinkReference.Runtime
 open LinkObjects LinkPlan LinkResolve Relr.Elf
 open Relr.Dynamic.TlsLayout.Mir (Header threadPointer)
-
-structure Image where
-  source : Source
-  placement : Layout
-  dir : Directory
-  ranges : List Unwind.Span
 
 def Image.encode (x : Image) : Option ByteArray := do
   let d := x.dir
@@ -66,7 +58,7 @@ def place (j : Job) (files : List ByteArray) : ResultOf Image := do
   let ts := Tls.template body tls
   let h := Tls.header ts
   let pos := (h.map fun t => up (t.vaddr+t.memsz)).getD (origin+body)
-  let file := (h.map fun t => up (t.offset+t.filesz)).getD body
+  let file := (h.map fun t => max body (up (t.offset+t.filesz))).getD body
   let normal := Packing.allocate pos file groups
   let os := normal.flatMap Packing.Region.outputs
   let xs := (os.indexedFrom ts.length).flatMap members
@@ -104,16 +96,27 @@ def needsCompaction (r : Request) : Bool := Id.run do
   return j.parts.any fun p => p.block.unwind && p.block.sites.any fun a =>
     (a.key.bind (lookup j.source.input)).any fun d => !ids.contains d.sectionId
 
-def prepare (r : Request) : ResultOf Image := do
-  need r.options.script.isNone "scripts with runtime images are unsupported"
+def input (r : Request) : ResultOf (Job × List ByteArray) := do
   need (r.options.definitions.all fun a => a.value < 2^64) "assignment outside ELF64"
   let ms ← archiveGroup r.regular.length r.archives .runtime
   let files := r.regular ++ ms
-  for b in files do inspect b
+  let rules := Packing.ScriptLayout.rules r.options
+  for b in files do inspect b rules
   let j ← parseWith r.regular ms r.gc r.options .runtime
   checkTypes files j.source.input
   need (j.parts.any fun p => p.block.id == j.start.sectionId && partPermissions p == 5 &&
     j.start.value < p.size) "invalid executable entry"
+  return (j,files)
+
+def observe (r : Request) : ResultOf Job := do
+  let (j,files) ← input r
+  return (← ScriptFrames.reserve j files).job
+
+def prepare (r : Request) : ResultOf Image := do
+  let (j,files) ← input r
+  if let some src := r.options.script then
+    let data ← ScriptFrames.reserve j files
+    return ← Scripted.place data.job src data.records
   place j files
 
 def link (r : Request) : ResultOf ByteArray := do

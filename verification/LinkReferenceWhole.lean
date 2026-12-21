@@ -10,17 +10,19 @@ namespace Whole
 
 /-- A whole archive need not have an index. If present, the index
 must agree with the actual members, just as in a lazy archive. -/
-def regularMembers (b : ByteArray) (base : Nat) (mode : ReadMode := .reference) : ResultOf (List ByteArray) := do
-  if hasIndex b then return ← archiveMembers b base mode
+def regularMembers (b : ByteArray) (base : Nat) (mode : ReadMode := .reference)
+    (decode : Ar.Reader := @unitFile) : ResultOf (List ByteArray) := do
+  if hasIndex b then return ← archiveMembers b base mode decode
   need (isArchive b) "bad archive magic"
   let (names,pos) ← Ar.memberStart b 8
-  let ms ← Ar.scan b mode names ((b.size-pos)/60) base pos
+  let ms ← Ar.scan b mode names ((b.size-pos)/60) base pos decode
   return ms.map Ar.Member.data
 
-def members (a : Archive) (base : Nat) (mode : ReadMode := .reference) : ResultOf (List ByteArray) :=
+def members (a : Archive) (base : Nat) (mode : ReadMode := .reference)
+    (decode : Ar.Reader := @unitFile) : ResultOf (List ByteArray) :=
   match a with
-  | .regular b => regularMembers b base mode
-  | .thin b fs => Thin.members b fs base true mode
+  | .regular b => regularMembers b base mode decode
+  | .thin b fs => Thin.members b fs base true mode decode
 
 inductive Input where
   | object (b : ByteArray)
@@ -28,12 +30,13 @@ inductive Input where
 
 /-- Preserve command-line order. Section GC and COMDAT selection
 subsequently operate on these members like any other regular input. -/
-def expand (base : Nat) : List Input → optParam ReadMode .reference → ResultOf (List ByteArray)
-  | [], _ => pure []
-  | .object b :: xs, mode => do return b :: (← expand (base+1) xs mode)
-  | .archive b :: xs, mode => do
-    let ms ← members b base mode
-    return ms ++ (← expand (base+ms.length) xs mode)
+def expand (base : Nat) : List Input → optParam ReadMode .reference →
+    optParam Ar.Reader (@unitFile) → ResultOf (List ByteArray)
+  | [], _, _ => pure []
+  | .object b :: xs, mode, decode => do return b :: (← expand (base+1) xs mode decode)
+  | .archive b :: xs, mode, decode => do
+    let ms ← members b base mode decode
+    return ms ++ (← expand (base+ms.length) xs mode decode)
 
 end Whole
 end LinkReference

@@ -7,13 +7,18 @@ import struct
 from link_reference_tools import assemble, execute, require, run, symbol_table, sym64
 
 
-def symbol_position(data, name):
+def symbol_positions(data, name):
     offset, length, strings = symbol_table(data)
     positions = []
     for pos in range(offset, offset+length, 24):
         start = strings + struct.unpack_from("<I", data, pos)[0]
         if data[start:data.index(0, start)] == name.encode():
             positions.append(pos)
+    return positions
+
+
+def symbol_position(data, name):
+    positions = symbol_positions(data, name)
     require(len(positions) == 1, (name, positions))
     return positions[0]
 

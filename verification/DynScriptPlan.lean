@@ -1,5 +1,6 @@
 import IndexedList
-import DynScriptOrder
+import DynScriptMemory
+import DynScriptIndex
 
 namespace Relr.Dynamic.Script
 open Place (bound)
@@ -42,6 +43,7 @@ def selector : Nat → Words → Option Selector
     let keys ← match fn with
       | "SORT" | "SORT_BY_NAME" => some [SortKey.name]
       | "SORT_BY_ALIGNMENT" => some [.alignment]
+      | "SORT_BY_INIT_PRIORITY" => some [.priority]
       | "REVERSE" => some [.reverse]
       | "SORT_NONE" => some []
       | _ => none
@@ -81,10 +83,21 @@ def items : Nat → Words → Option (List Action)
     return .bytes n (← expression p.left) :: (← items k p.right)
   | _,_ => none
 
+def outputAddress (rev : Words) : Option (Bool × Option Tree) := do
+  let (nobits,rev) := match rev with
+    | ")"::"NOLOAD"::"("::rest => (true,rest)
+    | _ => (false,rev)
+  let addr ← if rev.isEmpty then some none else some <$> expression rev.reverse
+  return (nobits,addr)
+
 def commands : Nat → Words → Option (List Command)
   | 0, _ => none
   | _+1, ["}"] => some []
   | k+1, ";"::ts => commands k ts
+  | k+1, "ASSERT"::"("::ts => do
+    let p ← argument ts
+    let x ← condition p.left
+    return {name := "",assignment := some x} :: (← commands k p.right)
   | k+1, name::"="::ts => do
     let p ← splitOn ts ";"
     let x ← expression p.left
@@ -92,15 +105,19 @@ def commands : Nat → Words → Option (List Command)
   | k+1, name::ts => do
     let p ← splitOn ts "{"
     let ":"::rev := p.left.reverse | none
-    let addr ← if rev.isEmpty then some none else some <$> expression rev.reverse
+    let (nobits,addr) ← outputAddress rev
     let q ← splitOn p.right "}"
     let body ← items (q.left.length+1) q.left
-    return {name := name,address := addr,body := body} :: (← commands k q.right)
+    guard (!nobits || !(body.any fun | .bytes .. => true | _ => false))
+    let (bank,rest) := Region.suffixBank q.right
+    return {name := name,address := addr,body,nobits,bank} :: (← commands k rest)
   | _,_ => none
 
 def script (src : String) : Option (List Command) := do
-  let "SECTIONS"::"{"::ts ← tokens src | none
-  commands (ts.length+1) ts
+  let (banks,ts) ← preamble (← tokens src)
+  let cs ← commands (ts.length+1) ts
+  guard (cs.all fun c => c.bank.all fun name => banks.any (·.name == name))
+  return cs.map fun c => {c with banks}
 
 def resolve (e : Env) (t : Tree) := (eval e t).map (publish e)
 
@@ -110,6 +127,21 @@ def assign (e : Env) (name : String) (t : Tree) : Option Env := do
     guard (e.dot ≤ v.1 && v.1 < bound)
     return {e with dot := v.1}
   else return {e with symbols := (name,v)::e.symbols}
+
+/-- A top-level ASSERT occupies an assignment position without
+introducing a name. Input identifiers are always nonempty. -/
+def top (e : Env) (name : String) (t : Tree) : Option Env := do
+  if name.isEmpty then
+    let v ← eval e t
+    guard (v.n != 0)
+    return e
+  assign e name t
+
+theorem top_assert (e : Env) (t : Tree) (f : Env) :
+    top e "" t = some f ↔ e = f ∧ ∃ v, eval e t = some v ∧ v.n ≠ 0 := by
+  cases hit : eval e t with
+  | none => simp [top,hit]
+  | some v => by_cases ok : v.n = 0 <;> simp [top,hit,ok,guard,and_comm,failure]
 
 theorem binding {e f : Env} {n : String} (ne : n ≠ ".") {t : Tree}
     (ok : assign e n t = some f) :
@@ -152,7 +184,7 @@ def act (objs : List ByteArray) (w : Work) : Action → Option Work
     guard (count ≤ 2^20)
     return {w with env := e,bytes := w.bytes ++ List.replicate count 0}
   | .bytes n t => do
-    let val ← resolve {w.env with body := none} t
+    let val ← resolve w.env.forData t
     return push w (octets n val.1)
   | .check t => do
     let v ← eval w.env t
@@ -183,23 +215,26 @@ structure State where
 def position (e : Env) (c : Command) (al : Nat) : Option Nat :=
   match c.address with
   | some t => (resolve e t).map Prod.fst
-  | none => some (Place.Script.Mir.align e.dot al)
+  | none => suggested e c al
 
 def execute (objs : List ByteArray) (s : State) (c : Command) : Option State := do
   match c.assignment with
-  | some t => return {s with env := ← assign s.env c.name t}
+  | some t => return {s with env := ← top s.env c.name t}
   | none =>
     let members := s.left.filter (claims c)
     let al := members.foldl (fun n x => max n x.align) 1
-    let pos ← position s.env c al
-    guard (s.env.dot ≤ pos && pos < bound && pos % al == 0)
+    let actual := describe s.left c
+    let pos ← position s.env actual al
+    guard (s.env.dot ≤ pos && pos < bound &&
+      (pos % al == 0 && (!c.nobits || members.all (·.kind == 8))))
     let sec : Section := ⟨pos,pos,0,al⟩
     let env := {s.env with dot := pos,body := some c.name,sections := (c.name,sec)::s.env.sections}
     let w ← c.body.foldlM (act objs) (Work.mk env s.left [])
     guard (pos+w.bytes.length == w.env.dot && w.env.dot < bound)
+    let banks ← spend s.env actual pos w.env.dot
     let sections := (c.name,{sec with size := w.bytes.length}) :: s.env.sections
     let row : Row := ⟨c.name,pos,w.bytes,c.nobits⟩
-    return ⟨{w.env with body := none,sections := sections},w.left,s.rows ++ [row]⟩
+    return ⟨{w.env with body := none,sections,banks},w.left,s.rows ++ [row]⟩
 
 def Ordered (before : Nat) (rows : List Row) (stop : Nat) : Prop :=
   before ≤ stop ∧ stop < bound ∧
@@ -225,9 +260,17 @@ theorem ordered_step {objs : List ByteArray} {s t : State} {c : Command} {b : Na
   obtain ⟨lower,fit,ends,pairwise⟩ := h
   unfold execute at ok
   split at ok
-  · obtain ⟨_,ha,ok⟩ := bind_ok.mp ok
+  · obtain ⟨after,ha,ok⟩ := bind_ok.mp ok
     cases ok
-    obtain ⟨le,fit⟩ := moved ha fit
+    have step : s.env.dot ≤ after.dot ∧ after.dot < bound := by
+      unfold top at ha
+      split at ha
+      · obtain ⟨_,_,ha⟩ := bind_ok.mp ha
+        obtain ⟨_,_,ha⟩ := bind_ok.mp ha
+        cases ha
+        exact ⟨Nat.le_refl _,fit⟩
+      exact moved ha fit
+    obtain ⟨le,fit⟩ := step
     exact ⟨Nat.le_trans lower le,fit,
       fun x hx => ⟨(ends x hx).1,Nat.le_trans (ends x hx).2 le⟩,pairwise⟩
   · dsimp only at ok
@@ -235,6 +278,7 @@ theorem ordered_step {objs : List ByteArray} {s t : State} {c : Command} {b : Na
     obtain ⟨_,align,ok⟩ := bind_ok.mp ok
     obtain ⟨w,_,ok⟩ := bind_ok.mp ok
     obtain ⟨_,finish,ok⟩ := bind_ok.mp ok
+    obtain ⟨_,_,ok⟩ := bind_ok.mp ok
     cases ok
     have start := guard_ok align
     simp only [Bool.and_eq_true,decide_eq_true_eq,beq_iff_eq] at start
@@ -270,7 +314,7 @@ theorem ordered {objs : List ByteArray} {s t : State} {cs : List Command} {b : N
 def plan (lld : Bool) (objs : List ByteArray) (src : String) : Option State := do
   let cs ← script src
   let xs ← (Merge.inputs objs).toOption
-  let t ← walk objs ⟨{lld := lld},xs,[]⟩ (expand lld cs xs)
+  let t ← walk objs ⟨initial lld (configured cs),xs,[]⟩ (expand lld cs xs)
   guard t.left.isEmpty
   return t
 

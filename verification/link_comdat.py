@@ -66,7 +66,7 @@ def controls(directory, flags, lib):
     lib = directory / "libbald_resolve_comdat.rlib"
     baseline = (SRC / "lib.rs").read_text()
     for before, after in [
-        ("mask[m] = true;", "mask[m] = false;"),
+        ("mask[index] = true;", "mask[index] = false;"),
         ("if !g.comdat {", "if g.comdat {"),
         ("elen == len", "elen != len"),
     ]:

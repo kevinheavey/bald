@@ -1,100 +1,164 @@
-import LinkReferenceArch
+import LinkReferenceRiscVAttributes
+import LinkReferenceRiscVIsa
+import LinkReferenceRiscVOptimize
+import LinkReferenceRiscVGot
+import LinkReferenceRiscVData
 
-/-! RV64I static CALL/CALL_PLT relaxation. Try all eligible pairs short,
-then restore any whose final JAL displacement does not fit. Always derive
-new offsets from the original object coordinates. -/
+/-! RV64 ELF64 relocation and relaxation. Widen out-of-range choices,
+then reflow alignment padding and remap addresses before rechecking. -/
 namespace LinkReference.RiscV
 open Arch LinkPlan LinkObjects LinkResolve
 open Relr.Elf (need)
 
 private def width : Nat → ResultOf Nat
-  | 2 | 18 | 19 => pure 8 -- R_RISCV_64, CALL, CALL_PLT
-  | 17 => pure 4 -- JAL
+  | 2 | 18 | 19 | 36 | 40 => pure 8 -- R_RISCV_64, CALL, CALL_PLT
+  | 1 | 16 | 17 | 20 | 23 | 24 | 25 | 26 | 27 | 28 | 35 | 39 | 41 | 56 | 57 | 59 => pure 4
+  | 34 | 38 | 44 | 45 | 46 | 55 => pure 2
+  | 33 | 37 | 52 | 53 | 54 => pure 1
   | _ => throw "unsupported RISC-V relocation"
 
-def reachable (delta : Int) := decide (-1048576 ≤ delta ∧ delta < 1048576)
+def targetOK (align : Nat) (j : Job) (r : Fixup) (l : Layout := layout j) : Bool :=
+  let dest := r.destination j l
+  (r.operand.isNone || (r.winner j).isSome) && dest % ↑align == 0 &&
+    decide (0 ≤ dest ∧ dest < 2^64)
 
-def jal (rd : Nat) (delta : Int) : ResultOf Nat := do
-  need (delta % 4 == 0 && reachable delta) "unaligned or distant JAL"
-  let imm := (delta % 2097152).toNat
-  return 0x6f + rd * 128 + imm / 4096 % 256 * 4096 + imm / 2048 % 2 * 2^20 +
-    imm / 2 % 1024 * 2^21 + imm / 1048576 * 2^31
-
-def pair (upper lower : Nat) (delta : Int) : ResultOf (Nat × Nat) := do
-  let hi := (delta + 2048) / 4096
-  need (decide (-524288 ≤ hi ∧ hi < 524288)) "AUIPC out of range"
-  return (upper % 4096 + (hi % 1048576).toNat * 4096,
-    lower % 1048576 + (delta % 4096).toNat * 1048576)
-
-private def encode (j : Job) (r : Fixup) : ResultOf (List Site) := do
-  if r.code == 2 then
-    return [⟨r.owner,r.offset,.abs64,some r.operand.key,r.addend,r.operand.weak⟩]
-  let dest := r.destination j
-  let pc := r.place j
-  need ((lookup j.source.input r.operand.key).isSome && pc % 4 == 0 &&
-    dest % 4 == 0 && decide (0 ≤ dest ∧ dest < 2^64)) "invalid RV64I call address"
-  let delta := dest - pc
+def call (align : Nat) (j : Job) (r : Fixup) (l : Layout := layout j) : ResultOf (List Site) := do
+  need (r.place j l % align == 0 && targetOK align j r l &&
+    (r.width != 2 || r.flags % 2 == 1)) "invalid RV64 call address"
+  let delta := r.destination j l - r.place j l
   let put := Arch.word r.owner
+  let halfword := Arch.half r.owner r.offset
+  let upper := r.original % 2^32
+  let reg := upper / 128 % 32
+  let lower := r.original / 2^32
+  need (upper % 128 == 0x17 && reg != 0 && lower &&& 0x707f == 0x67 &&
+    lower / 32768 % 32 == reg) "expected AUIPC/JALR pair"
+  if r.width == 2 then
+    need (lower / 128 % 32 == 0) "C.J cannot write a return address"
+    return halfword (← cj delta)
+  if r.width == 4 then return [put r.offset (← jal (lower / 128 % 32) delta)]
+  need (r.width == 8) "invalid RISC-V call width"
+  let (a,b) ← pair upper lower delta
+  return [put r.offset a,put (r.offset+4) b]
+
+/-- Branch, JAL and their compressed forms all preserve the target
+and any tested registers. A narrowed JAL must discard the link. -/
+def control (align : Nat) (j : Job) (r : Fixup) (l : Layout := layout j) : ResultOf (List Site) := do
+  let pc := r.place j l
+  let dest := r.destination j l
+  let put := Arch.word r.owner
+  let halfword := Arch.half r.owner r.offset
+  need (pc % align == 0) "unaligned RISC-V instruction"
+  need (r.width != 2 || r.flags % 2 == 1) "RVC relocation requires compressed code"
+  need (targetOK align j r l) "invalid RV64 branch address"
+  let delta := dest - pc
+  if r.code == 16 then return [put r.offset (← branch r.original delta)]
+  if r.code == 44 then return halfword (← cb r.original delta)
+  if r.code == 45 then
+    need (r.original &&& 0xe003 == 0xa001) "expected C.J"
+    return halfword (← cj delta)
   let upper := r.original % 2^32
   let reg := upper / 128 % 32
   if r.code == 17 then
     need (upper % 128 == 0x6f) "expected JAL"
+    if r.width == 2 then
+      need (reg == 0) "C.J cannot write a return address"
+      return halfword (← cj delta)
     return [put r.offset (← jal reg delta)]
-  let lower := r.original / 2^32
-  need (upper % 128 == 0x17 && reg != 0 && lower &&& 0x707f == 0x67 &&
-    lower / 32768 % 32 == reg) "expected AUIPC/JALR pair"
-  if r.relax then
-    return [put r.offset (← jal (lower / 128 % 32) delta)]
-  let (a,b) ← pair upper lower delta
-  return [put r.offset a,put (r.offset+4) b]
+  throw "unsupported RISC-V instruction"
 
-/-- No symbol may point into the removed instruction. Preserve nonzero
-addends into a contribution by keeping that contribution unshortened. -/
-private def eligible (j : Job) (rs : List Fixup) (r : Fixup) : Bool :=
-  let inside := fun x => decide (r.offset < x ∧ x < r.offset+8)
-  r.relax && (r.code == 18 || r.code == 19) &&
-    j.parts.any (fun p => p.block.id == r.owner && partPermissions p == 5) &&
-    !j.source.input.regular.any (fun o => o.defs.any fun d =>
-      d.sectionId == r.owner && (inside d.value || inside (d.value+d.size))) &&
-    !rs.any fun a => a.addend != 0 && (lookup j.source.input a.operand.key).any
-      (fun d => d.sectionId == r.owner)
+def encode (align : Nat) (j : Job) (rs : List Fixup) (r : Fixup) (l : Layout := layout j) : ResultOf (List Site) := do
+  if r.code == 18 || r.code == 19 then return ← call align j r l
+  if r.code == 16 || r.code == 17 || r.code == 44 || r.code == 45 then
+    return ← control align j r l
+  let dest := r.destination j l
+  let pc := r.place j l
+  let put := Arch.word r.owner
+  let halfword := Arch.half r.owner r.offset
+  if r.code == 43 then return ← nops r pc
+  if r.code == 2 then return [r.field .abs64]
+  if r.code == 1 then
+    need (decide (-2147483648 ≤ dest ∧ dest < 4294967296)) "R_RISCV_32 out of range"
+    return [put r.offset (dest % 4294967296).toNat]
+  if r.code == 57 || r.code == 59 then return ← r.relative32 j l
+  if r.code == 41 then return ← r.slotRelative j l
+  if arithmetic r.code || r.code == 60 || r.code == 61 then return ← data j r l
+  need (pc % align == 0) "unaligned RISC-V instruction"
+  if (r.code == 23 || r.code == 26) && r.width == 0 then return []
+  if let some (t,gp) := r.relativeTo then
+    if r.width == 2 then return halfword (← immediate16 r (LinkLayout.signed64 (t.destination j l)))
+    return [put r.offset (← relative j l r t gp)]
+  if r.width == 2 then need (r.flags % 2 == 1) "RVC relocation requires compressed code"
+  if r.code == 26 && r.width == 2 then
+    need (r.original % 128 == 0x37) "expected LUI"
+    return halfword (← lui16 (r.original / 128 % 32) (LinkLayout.signed64 dest))
+  if r.code == 46 then return halfword (← address j rs r l)
+  if r.code == 20 || (23 ≤ r.code && r.code ≤ 28) then return [put r.offset (← address j rs r l)]
+  throw "unsupported RISC-V instruction"
 
-def shift (cuts : List Fixup) (owner x : Nat) :=
-  x - 4 * (cuts.filter fun r => r.owner == owner && r.offset+8 ≤ x).length
+/-- Only optional instruction edits enter the decreasing measure.
+ALIGN is recomputed from the original file at each placement, and its
+padding can grow or shrink in either direction. -/
+def solve (align : Nat) (j : Job) (rs : List Fixup) (choices : List Edit) : ResultOf Solution := do
+  match ← scanPadding j rs choices with
+  | .blocked r reason =>
+    let retry := recoverPadding r choices
+    if _less : saving retry < saving choices then
+      return ← solve align j rs retry
+    throw reason
+  | .ready edits =>
+    let placed ← resize edits j
+    let next := choices.filterMap (widen j placed edits)
+    if _less : saving next < saving choices then
+      return ← solve align j rs next
+    let moved := rs.map (moveFixup j edits)
+    let out ← materialize placed moved (fun r => encode align placed moved r)
+    need (target (layout out) out.start % align == 0) "unaligned entry point"
+    need (decide (Supported out)) "invalid executable entry or load limit"
+    return ⟨choices,edits,out⟩
+termination_by saving choices
+decreasing_by all_goals exact _less
 
-private def resize (cuts : List Fixup) (j : Job) : ResultOf Job := do
-  let move := shift cuts
-  let size := fun id v n => move id (v+n) - move id v
-  let update := fun (o : Object) =>
-    {o with defs := o.defs.map fun d =>
-      {d with value := move d.sectionId d.value, size := size d.sectionId d.value d.size}}
-  let input := {j.source.input with regular := j.source.input.regular.map update}
-  let parts := j.parts.map fun p =>
-    let id := p.block.id
-    let sites := p.block.sites.map fun s => {s with offset := move id s.offset}
-    let labels := p.labels.map fun s => {s with value := move id s.value, size := size id s.value s.size}
-    {p with size := move id p.size, labels, block.object := update p.block.object, block.sites := sites}
-  selectParts j.source.gc j.options .reference input parts j.absolute
+def settle (align : Nat) (j : Job) (rs : List Fixup) (choices : List Edit) : ResultOf Job := do
+  return (← optimizeFrom (solve align j rs) choices).output
 
-private def settle (j : Job) (rs cuts : List Fixup) : Nat → ResultOf Job
-  | 0 => throw "call relaxation did not converge"
-  | fuel+1 => do
-    let placed ← resize cuts j
-    let move := fun (r : Fixup) => {r with offset := shift cuts r.owner r.offset}
-    let keep := cuts.filter fun r =>
-      reachable (r.destination placed - (move r).place placed)
-    if keep.length != cuts.length then return ← settle j rs keep fuel
-    let writes ← rs.mapM fun r =>
-      let short := cuts.any fun c => c.owner == r.owner && c.offset == r.offset
-      encode placed {(move r) with relax := short}
-    return install placed writes.flatten
+/-- ELF64 permits all four floating-point ABIs. RVE is ELF32 only.
+RVC is accumulated across selected objects, while float ABI and TSO
+must agree. -/
+def validFlags (f : Nat) := f < 8 || (16 ≤ f && f < 24)
 
-def backend : Backend where
+def backend (flags : Nat) (relax : Bool) (gp : Bool := false) : Backend where
   machine := 243
+  siteFlags := Isa.flags
+  mayRelax := relax
+  mayUseGP := gp
+  got := fun c => c == 20 || c == 41
+  gotAddend := (· == 41)
+  flags := flags
+  acceptsFlags f := validFlags f && f / 2 == flags / 2 && (f % 2 == 0 || flags % 2 == 1)
+  ialign := if flags % 2 == 1 then 2 else 4
   width := width
-  relaxHint := fun code hint => (code == 17 || code == 18 || code == 19) && hint == 51
+  compose := compose
+  span code a b start room :=
+    if code == 43 then alignmentWidth a b start room
+    else if code == 60 || code == 61 then ulebWidth b start room
+    else width code
+  original code b start n := if code == 43 then 0 else Relr.Elf.number b start n
+  relaxHint := fun code hint => [17,18,19,20,23,24,25,26,27,28].contains code && hint == 51
   relocate j rs := do
-    let cuts := rs.filter (eligible j rs)
-    settle j rs cuts (cuts.length+1)
+    let choices := if relax then rs.filterMap (candidate j rs gp) else []
+    settle (if flags % 2 == 1 then 2 else 4) j rs choices
+
+/-- Lazy members are decoded before selection. Only extracted files
+participate in the output ABI. -/
+def decoder : Backend := {backend 0 true with acceptsFlags := validFlags}
+
+def choose (objects : List ByteArray) (relax : Bool) (gp : Bool := false) : ResultOf Backend := do
+  let flags := objects.map fun b => Relr.Elf.number b 48 4
+  let files ← objects.mapM Attributes.read
+  Attributes.validate files
+  let result := backend (flags.foldl (· ||| ·) 0) relax (gp && Attributes.allowsGP files)
+  need (flags.all result.acceptsFlags) "incompatible RISC-V ABI flags"
+  return GotRelax.wrap result
 
 end LinkReference.RiscV

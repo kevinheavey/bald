@@ -35,7 +35,7 @@ theorem row {i h} (ok : Present b t.cells) (pos : t.headers[i]? = some h) :
     intro c m
     exact ok.append.2 c (List.mem_flatMap.mpr
       ⟨(i,h),List.mk_mem_indexed_iff_getElem?.mpr pos,m⟩)
-  simp only [Present,SectionHeader.cells,sectionCells,List.forall_mem_cons] at cell
+  simp only [Present,SectionHeader.cells,SectionHeader.row,sectionCells,List.forall_mem_cons] at cell
   obtain ⟨name,kind,flags,addr,start,size,link,info,align,stride,_⟩ := cell
   refine ⟨?_,addr,align,name⟩
   simp only [readSection,kind,flags,start,size,link,info,stride]
@@ -81,7 +81,9 @@ theorem one_table (t : OutputTables) :
     · simp [nullHeader,SectionHeader.sectionAt]
     obtain ⟨x,_,rfl⟩ := List.mem_map.mp m
     simp only [SectionHeader.sectionAt,allocatedHeader]
-    split <;> decide
+    split
+    · decide
+    · simp [LinkArrays.ordinary_or_array]
   have seq : t.headers = basic ++ [t.symtab,t.strtab,t.shstrtab] := rfl
   rw [sections,seq,List.toList_toArray]
   have app : (basic ++ [t.symtab,t.strtab,t.shstrtab]).indexed =
@@ -107,7 +109,7 @@ theorem symbol_row {i : Nat} {s : Symbol} (ok : Present b t.cells) (space : t.sh
     Nat.le_trans (Nat.le_add_right ..) (Nat.le_trans t.table_space space)
   have text : nameAt b t.strings (nameOffset s.name t.names) = .ok s.name :=
     pool_read ok.append.1.append.1.append.2 length mem valid
-  simp only [Present,symbolCells,List.forall_mem_cons] at cell
+  simp only [Present,symbolCells,symbolRow,List.forall_mem_cons] at cell
   obtain ⟨name,info,other,shndx,addr,size,_⟩ := cell
   refine ⟨?_,info,other⟩
   change (do

@@ -1,4 +1,4 @@
-import LinkReferenceDynamicInput
+import LinkReferenceDynamicRelr
 import DynPltX86Image
 
 /-! Share one x86-64 PLT entry and JUMP_SLOT per called dynamic symbol.
@@ -33,11 +33,39 @@ def dest (j : Job) (m : Map) (r : Reference) :=
 
 def nextPC (m : Map) (r : Reference) := addr m ".text" + r.offset + 4
 
+/-- The list of displacement words is independent of patch order.
+An indirect branch and a MOV may share a destination. -/
+def dynamicDisplacements (j : Job) (m : Map) : List (Nat × Nat) :=
+  j.calls.map (fun r => (r.offset,disp (dest j m r) (nextPC m r))) ++
+    j.fixups.indirect.map (fun r =>
+      (r.offset,disp (j.fixups.target m r) (addr m ".text"+r.offset+r.operand.width))) ++
+    j.fixups.fixed.map (fun r =>
+      (r.offset,disp (j.fixups.fixedTarget m r) (addr m ".text"+r.offset+r.operand.width)))
+
+def displacements (j : Job) (m : Map) (label : String) : List (Nat × Nat) :=
+  (if label == ".text" then dynamicDisplacements j m else []) ++ j.direct.filterMap fun r =>
+    let f := r.field m
+    if r.source == label then some (r.offset,f.kind.form.bits f.expression) else none
+
+def patches (j : Job) (m : Map) (label : String) :=
+  ((displacements j m label).map fun (off,d) => FileHistory.word 4 false off d) ++
+    j.implicitWrites m label
+
 def materialize (j : Job) (m : Map) (p : Piece) :=
-  if p.label != ".text" || j.calls.isEmpty then p.content else
-  let patches := j.calls.map fun r =>
-    FileHistory.word 4 false r.offset (disp (dest j m r) (nextPC m r))
-  Store.read (Store.queue (fun i => p.content.getD i 0) patches) 0 p.content.length
+  let ws := patches j m p.label
+  if ws.isEmpty then p.content else
+  Store.read (Store.queue (fun i => p.content.getD i 0) ws) 0 p.content.length
+
+def Job.fields (j : Job) (m : Map) := j.direct.map (·.field m)
+
+def LocalFields (j : Job) (m : Map) (b : ByteArray) (o : Relr.Dynamic.Dso) :=
+  LinkLayout.Valid ⟨b.size,j.fields m,Elf.bytes b⟩ ∧
+  ∀ f ∈ j.fields m, Mapping.mapRange o.dir.ss b.size f.file f.width = some f.file ∧
+    ∀ r ∈ o.rs, r.site+8 ≤ f.file ∨ f.file+f.width ≤ r.site
+
+instance (j m b o) : Decidable (LocalFields j m b o) := by
+  unfold LocalFields
+  infer_instance
 
 def jumpRequest (m : Map) (o : Relr.Dynamic.Dso) (x : Nat × Nat) :
     Option Relr.Dynamic.Request := do

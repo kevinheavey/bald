@@ -10,7 +10,7 @@
 use crate::probe_hash;
 use bald_par::Mutex;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 /// The least archive hashed so: a smaller one's hash is its bytes'.
 pub const LEAST: usize = 4 << 20;
@@ -48,17 +48,22 @@ fn bsd_name(header: &[u8]) -> Option<usize> {
     name.trim_end().parse().ok()
 }
 
+pub type Lookup<'a> = dyn Fn(&[u8]) -> Option<u64> + Sync + 'a;
+
 /// The hash of an archive's `bytes`, of which the caller takes both lanes;
 /// none for bytes that are not members one after another.
-pub(crate) fn hash(par: Option<&bald_par::Par>, bytes: &[u8]) -> Option<u128> {
+pub(crate) fn hash(par: Option<&bald_par::Par>, bytes: &[u8], known: &Lookup<'_>) -> Option<u128> {
     let mut members = extents(bytes)?;
     let member = |par: Option<&bald_par::Par>, &(start, size, _): &Member| {
         let member = &bytes[start..start + size];
+        if let Some(hash) = known(member) {
+            return hash;
+        }
         // A Mach-O member is hashed without its debug sections past its
         // BSD inline name, which `probe_hash` cannot tell from the object.
         let named = crate::macho_sans_debug().then(|| bsd_name(&bytes[start - 60..start])).flatten();
         let sans_debug = named.and_then(|name| bald_macho_sans_debug::hash_named(member, name));
-        sans_debug.map_or_else(|| crate::hash(par, member), crate::fold_hash)
+        sans_debug.map_or_else(|| crate::hash(par, member, &|_| None), crate::fold_hash)
     };
     if let Some(par) = par {
         use bald_par::ParIteratorExt as _;
@@ -86,36 +91,31 @@ pub(crate) fn hash(par: Option<&bald_par::Par>, bytes: &[u8]) -> Option<u128> {
 /// A caller without permission to run other link work can still give
 /// members to independent scoped threads.
 fn hash_members(members: &mut [Member], len: usize, hash: impl Fn(&Member) -> u64 + Sync) {
-    let cores = std::thread::available_parallelism().map_or(1, usize::from);
-    // A thread for each 40 MiB of a very large archive, past the 16 of any
-    // other.
     let most = (len / (40 << 20)).max(16);
-    let threads = cores.min(most).min(members.len()).min(len / LEAST);
-    if threads < 2 {
+    let work = most.min(members.len()).min(len / LEAST);
+    let threads = if work < 2 { 1 } else { bald_execution::threads::width().min(work) };
+    if threads == 1 {
         for entry in members {
             entry.2 = hash(entry);
         }
-    } else {
-        // Each thread takes the next member: one may be most of the archive.
-        let next = AtomicUsize::new(0);
-        let made: Vec<Vec<(usize, u64)>> = std::thread::scope(|scope| {
-            let workers: Vec<_> = (0..threads)
-                .map(|_| {
-                    scope.spawn(|| {
-                        let mut made = Vec::new();
-                        loop {
-                            let k = next.fetch_add(1, Ordering::Relaxed);
-                            let Some(extent) = members.get(k) else { break };
-                            made.push((k, hash(extent)));
-                        }
-                        made
-                    })
-                })
-                .collect();
-            workers.into_iter().map(|worker| worker.join().unwrap_or_default()).collect()
-        });
-        made.into_iter().flatten().for_each(|(k, hash)| members[k].2 = hash);
+        return;
     }
+    // One member may dominate the archive. Claim the next index as
+    // each worker finishes. Joining publishes every result before use.
+    let next = AtomicUsize::new(0);
+    let results: Vec<_> = (0..members.len()).map(|_| AtomicU64::new(0)).collect();
+    let worker = || loop {
+        let i = next.fetch_add(1, Ordering::Relaxed);
+        let Some(entry) = members.get(i) else { break };
+        results[i].store(hash(entry), Ordering::Relaxed);
+    };
+    bald_execution::threads::scope(|scope| {
+        for _ in 1..threads {
+            scope.spawn(worker);
+        }
+        worker();
+    });
+    members.iter_mut().zip(results).for_each(|(entry, hash)| entry.2 = hash.into_inner());
 }
 
 /// Remember proved members for this exact view; no input bytes are read.
@@ -144,9 +144,7 @@ pub fn recorded(bytes: &[u8], hash: u64) -> Option<impl Fn(&[u8]) -> Option<u64>
     let start = bytes.as_ptr() as usize;
     Some(move |member: &[u8]| {
         let at = (member.as_ptr() as usize).checked_sub(start)?;
-        if at.checked_add(member.len())? > bytes.len() {
-            return None;
-        }
+        bytes.get(at..at.checked_add(member.len())?)?;
         let index = noted.binary_search_by_key(&at, |&(at, ..)| at).ok()?;
         let (_, size, hash) = noted[index];
         (size == member.len()).then_some(hash)

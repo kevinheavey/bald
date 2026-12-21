@@ -1,6 +1,7 @@
 //! Bind one ordinary ELF symbol occurrence: record an undefined reference or
 //! select an object-file definition. The shard handles diagnostic policy and
 //! formatting after a collision, while retaining the original winner.
+use bald_arithmetic::Pow2Alignment;
 use bald_elf_types::{STB_WEAK, STT_NOTYPE, STT_TLS};
 use bald_input_types::{FileId, InputSymbolId};
 use bald_resolve_shard_state::ShardGlobalId;
@@ -32,6 +33,45 @@ impl Displaced {
             RANK_WEAK => g.def.section().map(|symbol| Self::WeakDefinition(symbol.file)),
             RANK_COMMON => Some(Self::CommonDefinition),
             _ => None,
+        }
+    }
+}
+
+/// Tentative definitions accumulate two independent maxima. The first
+/// definition starts from (0, 0), before ELF alignment normalization.
+#[inline(always)]
+fn merge_common(previous: (u64, u64), size: u64, alignment: u64) -> (u64, u64) {
+    (previous.0.max(size), previous.1.max(Pow2Alignment::round_up_saturating(alignment).get()))
+}
+
+/// Update one tentative definition. Return true only on installation,
+/// when the shard must clear a cached section from an earlier winner.
+#[inline(always)]
+pub fn select_common(
+    g: &mut Global<'_>,
+    size: u64,
+    alignment: u64,
+    kind: u8,
+    displaced: impl FnOnce(Displaced),
+) -> bool {
+    match g.rank {
+        RANK_STRONG => false,
+        RANK_WEAK if g.unique == UniqueState::SELECTED => false,
+        RANK_COMMON => {
+            if let Definition::Common { size: old_size, align: old_align } = &mut g.def {
+                (*old_size, *old_align) = merge_common((*old_size, *old_align), size, alignment);
+            }
+            false
+        }
+        _ => {
+            if let Some(event) = Displaced::previous(g) {
+                displaced(event);
+            }
+            let (size, align) = merge_common((0, 0), size, alignment);
+            g.def = Definition::Common { size, align };
+            g.set_unresolved_type(kind);
+            g.rank = RANK_COMMON;
+            true
         }
     }
 }
@@ -166,4 +206,63 @@ fn positional_history_carries_the_displaced_file() {
     winner.rank = RANK_COMMON;
     winner.def = Definition::Common { size: 8, align: 8 };
     assert_eq!(Displaced::previous(&winner), Some(Displaced::CommonDefinition));
+}
+
+#[cfg(test)]
+mod common_tests {
+    use super::{DefinitionPolicy, Displaced, merge_common, select, select_common};
+    use bald_elf_types::{STB_GLOBAL, STB_GNU_UNIQUE, STB_WEAK, STT_OBJECT};
+    use bald_input_types::InputSymbolId;
+    use bald_resolve_types::{Definition, Global, RANK_COMMON, RANK_STRONG, StrongReference};
+
+    const STRICT: DefinitionPolicy = DefinitionPolicy { lld_duplicates: true, allow_multiple_def: false };
+
+    #[test]
+    fn common_displaces_weak_once_and_loses_to_strong() {
+        let weak = InputSymbolId::from_usize_unchecked(1, 3);
+        let strong = InputSymbolId::from_usize_unchecked(2, 4);
+        let mut g = Global::undefined(b"storage");
+        g.undef_type = 0xa0;
+        assert!(select(&mut g, weak, STB_WEAK, STRICT, false, |_| false, |_| unreachable!()).is_none());
+        let mut events = Vec::new();
+        assert!(select_common(&mut g, 31, 8, STT_OBJECT, |d| events.push(d)));
+        assert_eq!((g.rank, g.undef_type), (RANK_COMMON, 0xa1));
+        assert!(!select_common(&mut g, 7, 64, STT_OBJECT, |d| events.push(d)));
+        assert!(select(&mut g, weak, STB_WEAK, STRICT, false, |_| false, |d| events.push(d)).is_none());
+        assert!(matches!(g.def, Definition::Common { size: 31, align: 64 }));
+        assert!(select(&mut g, strong, STB_GLOBAL, STRICT, false, |_| false, |d| events.push(d)).is_none());
+        assert!(!select_common(&mut g, 47, 128, STT_OBJECT, |d| events.push(d)));
+        assert_eq!(events, [Displaced::WeakDefinition(weak.file), Displaced::CommonDefinition]);
+        assert_eq!((g.rank, g.def.section()), (RANK_STRONG, Some(strong)));
+    }
+
+    #[test]
+    fn common_discharges_a_demand_but_preserves_selected_unique() {
+        let sym = InputSymbolId::from_usize_unchecked(3, 2);
+        let mut g = Global::undefined(b"storage");
+        g.set_strong_ref(Some(StrongReference::File(sym.file)));
+        let mut event = None;
+        assert!(select_common(&mut g, 7, 1, STT_OBJECT, |d| event = Some(d)));
+        assert_eq!(event, Some(Displaced::Demand(sym.file)));
+        let mut unique = Global::undefined(b"unique");
+        assert!(select(&mut unique, sym, STB_GNU_UNIQUE, STRICT, false, |_| false, |_| unreachable!()).is_none());
+        assert!(!select_common(&mut unique, 19, 16, STT_OBJECT, |_| unreachable!()));
+        assert_eq!(unique.def.section(), Some(sym));
+    }
+
+    #[test]
+    fn common_keeps_both_maxima_in_either_order() {
+        let large = merge_common((0, 0), 55, 0);
+        let aligned = merge_common((0, 0), 3, 9);
+        assert_eq!(large, (55, 1));
+        assert_eq!(aligned, (3, 16));
+        assert_eq!(merge_common(large, 3, 9), (55, 16));
+        assert_eq!(merge_common(aligned, 55, 0), (55, 16));
+        assert_eq!(merge_common((55, 16), 1, 8), (55, 16));
+    }
+
+    #[test]
+    fn common_saturates_the_alignment_only() {
+        assert_eq!(merge_common((0, 0), u64::MAX, u64::MAX), (u64::MAX, 1 << 63));
+    }
 }

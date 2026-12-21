@@ -1,4 +1,4 @@
-import LinkObjects
+import LinkArrayOrder
 import LinkHistory
 
 /-! Contributions retain their identities inside an output section.
@@ -13,6 +13,10 @@ def up (n : Nat) := (n + 4095) / 4096 * 4096
 theorem up_spec (n : Nat) : n ≤ up n ∧ up n < n + page ∧ up n % page = 0 := by
   unfold up page
   omega
+
+def isExceptionTable (name : List Nat) :=
+  name == ".gcc_except_table".toList.map Char.toNat ||
+    (".gcc_except_table.".toList.map Char.toNat).isPrefixOf name
 
 def partPermissions (p : Part) : Nat :=
   4 + (if p.flags &&& 4 == 4 then 1 else 0) +
@@ -92,7 +96,7 @@ theorem disjoint (n : Nat) (ps : List Part) (ds : List Nat) :
 /-- An output description is nonempty. A script can rename it and
 request an address. No permission union or NOBITS conversion is allowed. -/
 def alike (p q : Part) : Bool :=
-  p.flags &&& 7 == q.flags &&& 7 && p.zeroFill == q.zeroFill
+  p.flags &&& outputMask == q.flags &&& outputMask && p.zeroFill == q.zeroFill
 
 structure Group where
   first : Part
@@ -130,27 +134,30 @@ theorem Group.alignment {g : Group} {p : Part} (mem : p ∈ g.parts) :
     · exact Nat.le_trans (ih tail) (Nat.le_max_right ..)
 
 theorem Group.attributes {g : Group} {p : Part} (m : p ∈ g.parts) :
-    g.first.flags &&& 7 = p.flags &&& 7 ∧ g.zero = p.zeroFill ∧ g.perm = partPermissions p := by
+    g.first.flags &&& outputMask = p.flags &&& outputMask ∧ g.zero = p.zeroFill ∧ g.perm = partPermissions p := by
   rcases List.mem_cons.mp m with rfl | tail
   · exact ⟨rfl,rfl,rfl⟩
   have h := g.compatible p tail
   simp only [alike,Bool.and_eq_true,beq_iff_eq] at h
   refine ⟨h.1,h.2,?_⟩
-  have eq (k : Nat) (hk : 7 &&& k = k) : g.first.flags &&& k = p.flags &&& k := by
+  have eq (k : Nat) (hk : outputMask &&& k = k) : g.first.flags &&& k = p.flags &&& k := by
     simpa only [Nat.and_assoc,hk] using congrArg (· &&& k) h.1
   unfold Group.perm partPermissions
   rw [eq 4 (by decide),eq 1 (by decide)]
 
 /-- Frame headers serve as individual audit anchors. Keep very widely
 aligned inputs separate to avoid materializing huge gaps. -/
+def packable (p : Part) := !p.block.unwind && p.alignment ≤ page
+
 def joins (p q : Part) :=
-  alike p q && p.name == q.name && !p.block.unwind &&
-    (p.alignment ≤ page && q.alignment ≤ page)
+  alike p q && LinkArrays.canonical p.name == LinkArrays.canonical q.name &&
+    packable p && packable q
 
 def gather : List Part → List Group
   | [] => []
   | p::ps =>
-    { first := p, rest := ps.filter (joins p), compatible := by
+    { first := p, rest := ps.filter (joins p), rename := LinkArrays.rename p.name,
+      clean := LinkArrays.clean p.name, compatible := by
         intro q m
         have h := (List.mem_filter.mp m).2
         simp only [joins,Bool.and_eq_true] at h
@@ -172,10 +179,11 @@ decreasing_by exact Nat.lt_succ_of_le (List.length_filter_le ..)
 
 def rank (g : Group) := 2*g.perm + g.zero.toNat
 
-def ordinary (ps : List Part) := (gather ps).mergeSort (fun a b => rank a ≤ rank b)
+def ordinary (ps : List Part) := (gather (prioritize ps)).mergeSort (fun a b => rank a ≤ rank b)
 
 theorem ordinary_perm (ps : List Part) : ((ordinary ps).flatMap Group.parts).Perm ps :=
-  ((List.mergeSort_perm _ _).flatMap_right Group.parts).trans (gathered ps)
+  ((List.mergeSort_perm _ _).flatMap_right Group.parts).trans
+    ((gathered (prioritize ps)).trans (List.mergeSort_perm _ _))
 
 end Packing
 end LinkReference

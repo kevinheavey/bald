@@ -8,9 +8,24 @@ import struct
 import subprocess
 import tempfile
 
-from link_reference_slots import eager_symbols
+from link_reference_selection import (
+    archive_symbols, check_common_members, check_grouped_member, check_interleaved,
+    common_members, grouped_member, interleaved_symbols,
+)
+from link_reference_slots import (
+    check_eager_symbols, check_packed_symbols, check_single_globals,
+    eager_symbols, packed_symbols, single_globals,
+)
 from link_reference_static import check_static
+from link_reference_anonymous import check_anonymous
 from link_reference_boundaries import check_boundaries
+from link_reference_sharing import check_sharing
+from link_reference_pooling import check_pooling
+from link_reference_subranges import check_subranges
+from link_reference_sections import check_sections
+from link_reference_entities import check_entities
+from link_reference_arrays import check_arrays
+from link_reference_ordinary import check_ordinary
 from link_reference_tools import (
     assemble, at, execute, require, run, symbol_table, symbol_table_header, symbols, sym64,
 )
@@ -299,7 +314,8 @@ def stripped_checks(ref, case, path, inputs, expected):
     # The chain traverses PC32, absolute, signed, PC64 and PLT32 fields
     # before reaching BSS. The COMMON case also checks both SIZE widths.
     if case not in {"chain", "zero-fill", "common-aligned", "unaligned", "eager-symbols",
-                    "state", "collect", "rescan", "boot-archive"}:
+                    "packed-symbols", "single-globals", "archive-symbols", "merged-archive", "interleaved",
+                    "group-member", "state", "collect", "rescan", "boot-archive"}:
         return 0
     out = Path("stripped")
     run("strip", "--strip-all", "-o", out, path)
@@ -611,8 +627,8 @@ def check(ref, producers):
         choose: mov __dso_handle(%rip),%eax
                 ret
         .section .data.dead,"aw",@progbits
-        .weak __init_array_end
-        .quad __init_array_end
+        .weak __rela_iplt_end
+        .quad __rela_iplt_end
     """)
     supplied = assemble("supplied", """
         .data
@@ -1030,8 +1046,15 @@ def check(ref, producers):
         "early-group": [start, front, middle, leaf, spare],
         "early-undefined": ["-u", "choose", strong, start],
     }
+    archive_case, selected = archive_symbols()
     cases = [
+        archive_case,
+        common_members(),
+        interleaved_symbols(),
+        grouped_member(),
         eager_symbols(),
+        single_globals(),
+        packed_symbols(),
         ("lazy-before-object", 42, [start, "lib.a", spare], []),
         ("lazy-before-whole", 17, [start, "single.a", *whole], []),
         ("multiple-groups", 29, [start, *left, *right, *left], []),
@@ -1152,6 +1175,9 @@ def check(ref, producers):
                               stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=10)
         require(lint.returncode == 0 and not lint.stderr, (case, lint.stderr))
         table = symbols(path)
+        if case == "archive-symbols":
+            run(ref, "--check", path, *selected)
+            require(table["leaf"][1] == "W", "strong provider displaced an already selected weak leaf")
         if case in staged:
             run(ref, "--check", path, *staged[case])
         if case in expanded:
@@ -1159,6 +1185,18 @@ def check(ref, producers):
             require(("mandatory_extra" in table) == (case not in {"whole-gc", "whole-empty"}),
                     (case, "unexpected whole archive retention"))
         check_markers(case, table)
+        if case == "eager-symbols":
+            rejected += check_eager_symbols(ref, path, inputs)
+        if case == "single-globals":
+            rejected += check_single_globals(ref, path, inputs)
+        if case == "packed-symbols":
+            rejected += check_packed_symbols(ref, path, inputs)
+        if case == "merged-archive":
+            rejected += check_common_members(ref, path, inputs)
+        if case == "interleaved":
+            rejected += check_interleaved(ref, path, inputs)
+        if case == "group-member":
+            rejected += check_grouped_member(ref, path, inputs)
         if case == "markers":
             run(ref, "--check", path, start, unmarked)
             run(ref, "-o", "without-markers", start, unmarked)
@@ -1434,6 +1472,24 @@ def check(ref, producers):
             execute(alt, code)
             run(ref, "--audit", alt, *inputs)
             check_markers(case, symbols(alt))
+            if case == "eager-symbols":
+                rejected += check_eager_symbols(ref, alt, inputs)
+            if case == "single-globals":
+                rejected += check_single_globals(ref, alt, inputs)
+                # Dropping the FILE record at link time uses a different
+                # allocation path from stripping the resulting image.
+                bare = Path("single-stripped")
+                run(linker, *mode, "-static", "--build-id=none", "--strip-all", "-o", bare, *inputs)
+                execute(bare, code)
+                run(ref, "--audit-stripped", bare, *inputs)
+            if case == "packed-symbols":
+                rejected += check_packed_symbols(ref, alt, inputs)
+            if case == "merged-archive":
+                rejected += check_common_members(ref, alt, inputs)
+            if case == "interleaved":
+                rejected += check_interleaved(ref, alt, inputs)
+            if case == "group-member":
+                rejected += check_grouped_member(ref, alt, inputs)
             rejected += stripped_checks(ref, case, alt, inputs, code)
             if case.startswith("common-"):
                 check_common(alt, case)
@@ -1668,7 +1724,7 @@ def check(ref, producers):
         run(ref, "--check", "local-names", *inputs, failure="image does not satisfy")
         rejected += 2
     # A weak reference can still denote a nonzero, linker-provided value.
-    for spelling in ["_DYNAMIC", "__init_array_end",
+    for spelling in ["_DYNAMIC", "__rela_iplt_end",
                      "__GNU_EH_FRAME_HDR", "__start_payload", "__stop_payload"]:
         reserved = assemble("reserved", f"""
             .weak {spelling}
@@ -1700,6 +1756,8 @@ def check(ref, producers):
         ([start, strong, strong], "duplicate definition"),
         (["-e", "absent", archived], "entry missing"),
         (["--entry=", archived], "invalid symbol name"),
+        (["--merge-constants", archived], "usage"),
+        (["--no-merge-constants", archived], "usage"),
         (["--defsym==9", archived], "invalid symbol name"),
         (["--defsym=ceiling=0xfffffffffffffffff", archived], "assignment outside ELF64"),
         (["--defsym=increment=0x", archived], "usage"),
@@ -1745,7 +1803,7 @@ def check(ref, producers):
     modes, alternates, controls = archive_policies(
         ref, producers, start, initialized, weak_data, dormant)
     print(f"Lean reference: {len(cases)+2+modes+frame_links} deterministic links, "
-          f"{len(producers)*(len(cases)+1)+alternates} external links, "
+          f"{len(producers)*(len(cases)+2)+alternates} external links, "
           f"{rejected+controls} rejected controls")
 
 
@@ -1766,7 +1824,15 @@ def main():
                 os.environ["BALD_CACHE"] = "0"
             check(ref, producers)
             check_static(ref, producers)
+            check_anonymous(ref, producers)
             check_boundaries(ref, producers)
+            check_sharing(ref, producers)
+            check_pooling(ref)
+            check_subranges(ref, producers)
+            check_sections(ref, producers)
+            check_entities(ref, producers)
+            check_arrays(ref, producers)
+            check_ordinary(ref, producers)
 
 
 if __name__ == "__main__":

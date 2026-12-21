@@ -51,14 +51,13 @@ fn ptr(out: &mut Vec<u8>, value: u64, memory64: bool) -> Checked<()> {
     Pointer::checked(value, memory64)?.instruction(out);
     Ok(())
 }
-/// Push `offset`, relative to the `memory_base` global when there is one.
+/// Push `offset`, relative to the `memory_base` global when there is one:
+/// as in wasm-ld, the offset, then the base.
 fn address(out: &mut Vec<u8>, memory_base: Option<u32>, offset: u64, memory64: bool) -> Checked<()> {
+    ptr(out, offset, memory64)?;
     if let Some(base) = memory_base {
         out.push(0x23);
         uint(out, base);
-    }
-    ptr(out, offset, memory64)?;
-    if memory_base.is_some() {
         out.push(if memory64 { 0x7c } else { 0x6a });
     }
     Ok(())
@@ -82,17 +81,53 @@ pub fn init_memory(
     memory_base: Option<u32>,
 ) -> Checked<Vec<u8>> {
     let address = |body: &mut Vec<u8>, offset| address(body, memory_base, offset, memory64);
-    let mut body = vec![0]; // no locals
+    let has_tls = segments.iter().any(|s| s.tls);
+    // As in wasm-ld, PIC output keeps the flag's address in local 0, and the
+    // TLS block's in local 1 while it sets __tls_base.
+    let mut body = match memory_base {
+        Some(base) => {
+            let mut body = vec![1, 1 + u8::from(has_tls), if memory64 { 0x7e } else { 0x7f }];
+            body.push(0x23);
+            uint(&mut body, base);
+            ptr(&mut body, flag, memory64)?;
+            body.extend([if memory64 { 0x7c } else { 0x6a }, 0x21, 0]);
+            body
+        }
+        None => vec![0],
+    };
+    let flag_address = |body: &mut Vec<u8>| -> Checked<()> {
+        if memory_base.is_some() {
+            body.extend([0x20, 0]);
+            Ok(())
+        } else {
+            ptr(body, flag, memory64)
+        }
+    };
     // Match the structured atomic-once form recognized by Emscripten's passive
     // segment metadata reader. States are 0 (unclaimed), 1 (busy), 2 (complete).
     body.extend([0x02, 0x40, 0x02, 0x40, 0x02, 0x40]); // done, wait, initialize
-    address(&mut body, flag)?;
+    flag_address(&mut body)?;
     i32(&mut body, 0);
     i32(&mut body, 1);
     atomic::<0x48>(&mut body); // i32.atomic.rmw.cmpxchg
     body.extend([0x0e, 2, 0, 1, 2, 0x0b]); // dispatch old state; close initialize
+    let mut tls_set = false;
     for segment in segments {
         address(&mut body, segment.address)?;
+        // As in wasm-ld, initializing the TLS block also points __tls_base
+        // at it, for the main thread.
+        if segment.tls && segment.address == tls.base && !tls_set {
+            tls_set = true;
+            if memory_base.is_some() {
+                body.extend([0x22, 1, 0x24]);
+                uint(&mut body, tls.global);
+                body.extend([0x20, 1]);
+            } else {
+                ptr(&mut body, tls.base, memory64)?;
+                body.push(0x24);
+                uint(&mut body, tls.global);
+            }
+        }
         if let Some(index) = segment.index {
             copy(&mut body, index, segment.size);
         } else {
@@ -101,20 +136,22 @@ pub fn init_memory(
             body.extend([0xfc, 11, 0]);
         }
     }
-    if segments.iter().any(|s| s.tls) {
-        address(&mut body, tls.base)?;
-        body.push(0x24);
-        uint(&mut body, tls.global);
+    if has_tls {
+        if !tls_set {
+            address(&mut body, tls.base)?;
+            body.push(0x24);
+            uint(&mut body, tls.global);
+        }
         tls.update_got(&mut body, memory64)?;
     }
-    address(&mut body, flag)?;
+    flag_address(&mut body)?;
     i32(&mut body, 2);
     atomic::<0x17>(&mut body); // i32.atomic.store publishes initialized bytes
-    address(&mut body, flag)?;
+    flag_address(&mut body)?;
     i32(&mut body, u32::MAX);
     atomic::<0>(&mut body); // memory.atomic.notify all waiters
     body.extend([0x1a, 0x0c, 1, 0x0b]); // drop notify count, skip wait; close wait
-    address(&mut body, flag)?;
+    flag_address(&mut body)?;
     i32(&mut body, 1);
     body.extend([0x42, 0x7f]); // i64.const -1: infinite timeout
     atomic::<1>(&mut body); // wait, or return immediately if already complete
@@ -172,9 +209,8 @@ pub fn init_tls(segments: &[Segment], tls: &Tls<'_>, memory64: bool) -> Checked<
         for segment in segments.iter().filter(|s| s.tls) {
             let Some(index) = segment.index else { continue };
             body.extend([0x20, 0]);
-            // Cooperative threading copies the first template as wasm-ld
-            // does, to the TLS base itself.
-            if tls.set.is_none() || segment.address != tls.base {
+            // As in wasm-ld, the first template goes to the TLS base itself.
+            if segment.address != tls.base {
                 ptr(&mut body, segment.address - tls.base, memory64)?;
                 body.push(if memory64 { 0x7c } else { 0x6a });
             }

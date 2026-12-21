@@ -15,6 +15,36 @@ pub fn patch_slack(size: u64) -> IncrementalSlack {
     IncrementalSlack { frames: bald_macho_core::eh_frame_slack(size), code: bald_incremental_slots::CodeLevel::Ladder }
 }
 
+/// Size a fresh placement without resizing an existing slot. For a large
+/// arm64 text section allow 50% extra on ordinary functions, room for
+/// one thunk even on short bodies and a sixteenth more on very large ones.
+pub fn patch_slot(atom: &MachoSection, section: &OutSec, cputype: i32) -> u64 {
+    let allocated = section.extent.allocated();
+    if allocated >= bald_macho_types::ARM64_BRANCH_SPAN
+        && cputype == bald_macho_types::CPU_TYPE_ARM64
+        && section.is_pure_text()
+        && atom.flags & bald_macho_types::S_ATTR_PURE_INSTRUCTIONS != 0
+        && atom.size != 0
+    {
+        return large_text_slot(atom.size);
+    }
+    slot(atom, patch_slack(allocated))
+}
+
+fn large_text_slot(size: u64) -> u64 {
+    let extra = (size / 2).clamp(12, 4096).max(size / 16);
+    size.checked_add(extra).and_then(|n| n.checked_next_multiple_of(16)).unwrap_or(size)
+}
+
+#[test]
+fn large_text_slots_allow_a_thunk_and_limit_large_allocations() {
+    assert_eq!(large_text_slot(4), 16);
+    assert_eq!(large_text_slot(1024), 1536);
+    assert_eq!(large_text_slot(16 << 10), 20 << 10);
+    assert_eq!(large_text_slot(1 << 20), 1088 << 10);
+    assert_eq!(large_text_slot(u64::MAX), u64::MAX);
+}
+
 pub fn defines_external(object: &MachoObject, symbols: &[usize]) -> bool {
     symbols.iter().any(|&index| object.symbols[index].is_ext())
 }
@@ -69,7 +99,7 @@ pub fn extend_tails(
                 &mut cursors[out],
                 section.addr,
                 allocated,
-                || slot(atom, patch_slack(allocated)),
+                || patch_slot(atom, section, object.cputype),
                 |boundary| {
                     (0..state.object_count())
                         .any(|index| state.atoms(index).any(|other| other.out_sec == out_sec && other.addr >= boundary))

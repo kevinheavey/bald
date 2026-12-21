@@ -1,0 +1,32 @@
+import LinkObjects
+import LinkReferenceScriptWords
+
+/-! A static script can explicitly claim application-defined input names.
+Use the rules before orphan expansion, including for archive members. -/
+namespace LinkReference.Packing.ScriptLayout
+open LinkObjects Relr.Dynamic
+
+/-- A script with no input selectors still constrains custom sections.
+Only a link without a script places them by their own names and flags. -/
+abbrev Rules := Option (List Script.Action)
+
+def rules (opt : LinkOptions) : Rules :=
+  opt.script.map fun src =>
+    ((Script.script src).map (Script.selectors ∘ ScriptWords.commands)).getD []
+
+def named (rs : Rules) (name : String) : Bool :=
+  rs.any (·.any (Script.acceptsName name))
+
+/-- Apply the same parser and matcher that will select live parts.
+An orphan synthesized later cannot admit a custom input. -/
+theorem named_iff (opt : LinkOptions) (p : Part) :
+    named (rules opt) (String.ofList (p.name.map Char.ofNat)) ↔
+      ∃ src cs, opt.script = some src ∧ Script.script src = some cs ∧
+        ∃ a ∈ Script.selectors (ScriptWords.commands cs), Script.accepts p.scriptInput a := by
+  cases h : opt.script with
+  | none => simp [named,rules,h]
+  | some src =>
+    cases r : Script.script src <;>
+      simp [named,rules,h,r,Script.accepts,Script.spelling,Part.scriptInput]
+
+end LinkReference.Packing.ScriptLayout

@@ -1,4 +1,6 @@
 import LinkBatchRead
+import LinkSelectionArchive
+import LinkSelectionReplay
 
 /-! Give each surviving declaration an index and recover the target
 from the identifier returned by the translated selector. The index
@@ -108,14 +110,23 @@ def resolvesTo (assign : AssignFn) (j : Job) (l : Layout) :=
   ∀ {a k d}, a ∈ sites j.source (oracle j.source.input) → a.key = some k →
     lookup j.source.input k = some d → assign l d = ok (translated l d)
 
-def usingAssignment (assign : AssignFn) : SelectorFn := fun j l g sym weak =>
+def usingAssignment (keep : Selection.Eliminate) (assign : AssignFn) : SelectorFn := fun j l g sym weak =>
   match sym with
   | none => ok (.resolved nullTarget)
-  | some k => resolveM (seed g (catalog j)) (candidates j.source.input k)
-      (assignAt assign l (catalog j)) weak
+  | some k => do
+    let cs ← Selection.catalog keep j.source.input
+    let chosen ← Interleaved.select (seed g cs.2) k cs.1
+    match chosen with
+    | .duplicate => ok .duplicate
+    | .missing => if weak then ok (.resolved weakTarget) else ok .missing
+    | .resolved id => do
+      let t ← assignAt assign l cs.2 id
+      ok (.resolved t)
 
-theorem resolvesWith {assign : AssignFn} (file : Implements j l out) (small : (catalog j).length ≤ 2^64)
-    (assigned : resolvesTo assign j l) : correct (usingAssignment assign) j l := by
+theorem resolvesWith {r : Request} {assign : AssignFn} (ready : prepare r = .ok j)
+    (file : Implements j l out) (small : (catalog j).length ≤ 2^64)
+    {keep : Selection.Eliminate} (masked : keep (select j.source.input) = ok (unmasked j.source.input))
+    (assigned : resolvesTo assign j l) : correct (usingAssignment keep assign) j l := by
   intro a live g
   cases h : a.key with
   | none =>
@@ -128,9 +139,10 @@ theorem resolvesWith {assign : AssignFn} (file : Implements j l out) (small : (c
       have count := file.2.resolved.1 k
       simp only [ds,spec,decide_eq_false_iff_not]
       omega
-    rw [usingAssignment]
-    change ∃ t, resolveM p ds (assignAt assign l (catalog j)) a.weakUndef = _ ∧ _
-    rw [resolveM,fold_refines]
+    rw [usingAssignment,Selection.catalog_ok ready masked,bind_ok]
+    simp only [Interleaved.selected ready file.2.resolved,bind_ok]
+    rw [show candidates j.source.input k = ds from rfl,
+      show surviving j.source.input = catalog j from rfl,show seed g (catalog j) = p from rfl]
     cases winner : (spec ds).winner with
     | some d =>
       have mem : d ∈ catalog j := (List.mem_filter.mp (selected_member winner)).1
@@ -139,14 +151,14 @@ theorem resolvesWith {assign : AssignFn} (file : Implements j l out) (small : (c
         rw [assignAt,catalog_entry small mem]
         exact assigned live h (by rw [lookup_oracle]; exact winner)
       refine ⟨translated l d,?_,?_⟩
-      · cases alt : d.weak <;> simp [image,clean,winner,alt,run]
+      · simp [Interleaved.expected,clean,winner,run]
       have value := actual file small live h winner
       rw [lookupAt_numberOf small mem] at value
       exact value
     | none =>
       have miss : oracle j.source.input k = none := winner
       have isWeak := (live_binding file.2 live h).2 miss
-      exact ⟨weakTarget,by simp [image,clean,winner,start,isWeak],
+      exact ⟨weakTarget,by simp [Interleaved.expected,clean,winner,isWeak],
         by simp [Addressed,operandValue,weakTarget,place,h,miss]⟩
 
 end LinkReference.Batch

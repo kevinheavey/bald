@@ -142,3 +142,126 @@ fn colliding_routes_keep_the_first_strong_definition_and_report_the_second() {
         }
     });
 }
+
+#[test]
+fn partitioned_archive_keys_and_file_slots_agree() {
+    use bald_input_types::{GsymMeta, LazySym, LoadedFile, MemberSymbols, MemberUnit};
+    use bald_resolve_lazy_table::build_lazy_table;
+    use bald_resolve_name_keys::{publish_rows, publish_table};
+    use bald_resolve_types::{name_confirm, name_hash, shard_of_hash};
+    use std::fmt::Write;
+
+    // Reach the production table partition threshold. Keep full, empty
+    // and sparse words, including both edges of a word, in the same link.
+    let storage = LinkStorage::new();
+    let keys = storage.name_hash().keys();
+    let names: Vec<_> = (0..1 << 14).map(|i| format!("archive_{i}")).collect();
+    let symbols: Vec<_> = names.iter().map(|name| LazySym::StrongDef(name.as_bytes())).collect();
+    let meta: Vec<_> = names
+        .iter()
+        .map(|name| GsymMeta {
+            h: name_hash(name.as_bytes()),
+            c: name_confirm(keys, name.as_bytes()),
+            len: name.len() as u32,
+            flags: 0,
+        })
+        .collect();
+    let member = MemberUnit {
+        grouped: false.into(),
+        has_deplibs: false,
+        name: "lib.a(member.o)",
+        archive_name_len: 5,
+        rank: 0,
+        read_until: 0.into(),
+        data: &[],
+        symbols: MemberSymbols::checked(&symbols, &meta),
+    };
+    let table = bald_test_support_par::par(|par| {
+        build_lazy_table(par, keys, &[LoadedFile::Lazy(&member)], &[(&meta, meta.len())])
+    });
+    let table = publish_table(&storage, table);
+    let present = |key: usize| match (key - 1) / 64 % 4 {
+        0 => true,
+        1 => false,
+        _ => matches!((key - 1) % 64, 0 | 2 | 63),
+    };
+    // Force several unkeyed names into one shard. Their order is
+    // different in the two inputs and independent of the archive keys.
+    let shard = shard_of_hash(name_hash(b"direct"));
+    let direct: Vec<_> = (0..8192)
+        .map(|i| format!("direct_{i}"))
+        .filter(|name| shard_of_hash(name_hash(name.as_bytes())) == shard)
+        .take(8)
+        .collect();
+    assert_eq!(direct.len(), 8);
+    let mut defs = String::from(".data\n");
+    let mut refs = String::from(".data\n");
+    for name in direct.iter().rev() {
+        writeln!(defs, ".globl {name}\n{name}: .quad 1").unwrap();
+    }
+    for name in &direct {
+        writeln!(refs, ".quad {name}").unwrap();
+    }
+    let mut expected = Vec::new();
+    for name in names.iter().rev() {
+        let entry = table.entry_by_name(keys, name.as_bytes()).unwrap();
+        if present(entry.key()) {
+            writeln!(defs, ".globl {name}\n{name}: .quad 2").unwrap();
+            if expected.len().is_multiple_of(16) {
+                writeln!(refs, ".quad {name}").unwrap();
+            }
+            expected.push((shard_of_hash(name_hash(name.as_bytes())), entry.key(), name.as_bytes()));
+        }
+    }
+    let data = [object(&defs), object(&refs)];
+    let files: [FileRef<'_>; 2] = [0, 1].map(|i| {
+        &*bald_test_support_par::par(|par| parse_object(par, &storage, ["defs.o", "refs.o"][i], &data[i])).unwrap()
+    });
+    // Reuse extraction handles in the larger input. The smaller one
+    // probes the table and must reach exactly the same numbers.
+    let rows = files[0].gsym_meta;
+    let entries = rows.iter().map(|m| table.entry(m.h, m.c, m.len as usize)).collect();
+    publish_rows(&storage, table.name_key_bound(), entries, &[(rows.as_ptr() as usize, 0, rows.len())]);
+    let mid = resolve_keyed(&storage, &files, &[None, None], POLICY);
+    let index = mid.keyed.as_ref().expect("expected partitioned numbering");
+    assert!(mid.errors.is_empty() && mid.shard_out.iter().all(|s| s.errors.is_empty()));
+    // All keys precede unkeyed names in the same shard. For the
+    // latter, take first occurrence order from the assembled symbol table.
+    for (i, sym) in files[0].symbols[files[0].first_global..].iter().enumerate() {
+        let name = files[0].sym_name(sym);
+        if name.starts_with(b"direct_") {
+            expected.push((shard, table.name_key_bound() + i, name));
+        }
+    }
+    expected.sort_unstable();
+    assert_eq!(mid.globals.len(), expected.len());
+    for (global, (_, _, name)) in mid.globals.iter().zip(expected) {
+        assert_eq!(global.name(), name);
+    }
+    assert_eq!(index.global_of_key(0), None);
+    assert_eq!(index.global_of_key(usize::MAX), None);
+    for name in &names {
+        let key = table.entry_by_name(keys, name.as_bytes()).unwrap().key();
+        let id = index.global_of_key(key);
+        assert_eq!(id.is_some(), present(key));
+        if let Some(id) = id {
+            assert_eq!(mid.globals[id as usize].name(), name.as_bytes());
+        }
+    }
+    // The referring input is much smaller than the global table.
+    // Its global IDs cannot be used as its own symbol numbers.
+    assert!(mid.file_globals[1].iter().any(|id| id.index() >= files[1].symbols.len()));
+    for (file, row) in files.iter().zip(&mid.file_globals) {
+        assert_eq!(row.len(), file.gsym_meta.len());
+        for (i, id) in row.iter().enumerate() {
+            let name = file.sym_name(&file.symbols[file.first_global + i]);
+            assert_eq!(mid.globals[id.index()].name(), name);
+            assert!(std::ptr::eq(mid.lookup_global(name).unwrap(), &mid.globals[id.index()]));
+            let Definition::Section(def) = mid.globals[id.index()].def else {
+                panic!("missing section definition for {name:?}");
+            };
+            assert_eq!(def.file.index(), 0);
+            assert_eq!(files[0].sym_name(&files[0].symbols[def.sym.index()]), name);
+        }
+    }
+}

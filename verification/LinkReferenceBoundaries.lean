@@ -1,5 +1,5 @@
 import LinkReferenceStripped
-import LinkReferenceSequence
+import LinkReferenceEmpty
 
 /-! Static linker-defined names. Search ordinary inputs first. Only
 unresolved names can become assignments, and their values are taken
@@ -9,6 +9,7 @@ open LinkObjects LinkResolve Relr.Elf
 
 inductive Kind where
   | header | textEnd | dataEnd | bssStart | memoryEnd
+  | empty (spec : EmptyArrays.Spec)
 
 structure Symbol where
   name : SymbolName
@@ -37,6 +38,7 @@ def value (ps : List Program) (k : Kind) : Nat :=
   | .textEnd => loads.foldl (fun n p => if p.flags &&& 1 == 0 then n
       else max n (p.segment.vaddr+p.segment.memsz)) 0
   | .dataEnd => initialized
+  | .empty z => EmptyArrays.value ps z
   | .bssStart => ((loads.find? (fun p => p.flags &&& 2 != 0 && p.segment.filesz < p.segment.memsz)).map
       (fun p => p.segment.vaddr+p.segment.filesz)).getD initialized
   | .memoryEnd => loads.foldl (fun n p => max n (p.segment.vaddr+p.segment.memsz)) 0
@@ -46,16 +48,28 @@ def defined (ps : List Program) (s : Symbol) :=
   | .header => ps.any fun p => p.segment.kind == 1 && p.segment.offset == 0 && p.segment.filesz ≥ 64
   | _ => true
 
-def missing (i : Input) :=
+def emptySymbol (z : EmptyArrays.Spec) : Symbol := ⟨z.name,.empty z⟩
+
+def marker? (s : Symbol) : Option SectionMarker :=
+  match s.kind with
+  | .empty _ => some ⟨s.name,[]⟩
+  | _ => none
+
+def available (r : Request) (i : Input) (parts : List Part) :=
+  names ++ (EmptyArrays.candidates r i parts).map emptySymbol
+
+def missing (r : Request) (i : Input) (parts : List Part) :=
   let refs := (select i).flatMap Object.refs
-  names.filter fun s =>
+  (available r i parts).filter fun s =>
     let k := key s.name.bytes
     refs.any (fun r => r.key == k) && (lookup i k).isNone
 
-def assignment (ps : List Program) (s : Symbol) : Assignment := ⟨s.name,value ps s.kind⟩
+def assignment (ps : List Program) (s : Symbol) : Assignment := ⟨s.name,value ps s.kind,none⟩
 
 def supply (r : Request) (xs : List Symbol) (ps : List Program) : Request :=
-  { r with options.definitions := r.options.definitions ++ xs.map (assignment ps) }
+  { r with options := { r.options with
+    definitions := r.options.definitions ++ xs.map (assignment ps)
+    markers := xs.filterMap marker? ++ r.options.markers } }
 
 structure Plan where
   job : Job
@@ -64,24 +78,27 @@ structure Plan where
 /-- The first pass needs values only to establish that targets exist.
 The second rechecks the selected file slots and computed boundaries.
 An external audit instead uses the candidate's actual program headers. -/
-def resolve (r : Request) (external : Option (List Program) := none) : ResultOf Plan := do
+def resolveWith (r : Request) (loadMap : Job → List Program) : ResultOf Plan := do
   match prepare r with
   | .ok j => return ⟨j,[]⟩
   | .error reason =>
     let ms ← r.members
-    Sequence.inspectAll (r.regular ++ ms)
-    let (i,_,_) ← decodeWith r.regular ms r.options .reference
-    let xs := missing i
+    Sequence.inspectAll (Packing.ScriptLayout.rules r.options) (r.regular ++ ms)
+    let (i,parts,_) ← decodeWith r.regular ms r.options .reference
+    let xs := missing r i parts
     if xs.isEmpty then throw reason
     let trial ← prepare (supply r xs [])
-    let ps := external.getD (programs trial)
+    let ps := loadMap trial
     need (xs.all (defined ps)) "ELF header is not mapped"
     let j ← prepare (supply r xs ps)
     need (decide ((select j.source.input).map Object.fileSlot = (select i).map Object.fileSlot))
       "linker-defined symbols changed archive selection"
-    need (xs.all fun s => value ps s.kind == value (external.getD (programs j)) s.kind)
+    need (xs.all fun s => value ps s.kind == value (loadMap j) s.kind)
       "unstable linker-defined symbol"
     return ⟨j,xs⟩
+
+def resolve (r : Request) (external : Option (List Program) := none) :=
+  resolveWith r fun j => external.getD (programs j)
 
 def link (r : Request) : ResultOf ByteArray := do
   let p ← resolve r
@@ -93,14 +110,25 @@ def check (r : Request) (b : ByteArray) :=
   | .ok p => validate p.job b
   | .error _ => false
 
-def audit (r : Request) (b : ByteArray) (stripped : Bool) : ResultOf LinkPlan.Layout := do
+def locate (p : Plan) (b : ByteArray) (stripped : Bool) : ResultOf LinkPlan.Layout :=
+  if stripped then
+    match Stripped.anchored p.job b with
+    | some l => pure l
+    | none => throw "cannot locate every contribution from the entry point"
+  else placementsProvided p.job b
+    (p.supplied.map (·.name.bytes) ++ p.job.options.markers.map (·.name.bytes)) (Stripped.scripted p.job b)
+
+/-- Recover addresses before choosing the byte and layout contract.
+Both paths check the program header extent before traversing it. -/
+def auditWith (accept : Job → LinkPlan.Layout → ByteArray → Bool)
+    (r : Request) (b : ByteArray) (stripped : Bool) : ResultOf LinkPlan.Layout := do
   need (Stripped.bounded b) (if stripped then "cannot locate contributions with invalid PHDR extent"
                              else "PHDR extent")
   let p ← resolve r (some (loads b))
-  if stripped then Stripped.audit p.job b
-  else
-    let l ← placementsProvided p.job b (p.supplied.map (·.name.bytes))
-    need (verifyAt p.job l b) "observed bytes or load map do not implement current source"
-    return l
+  let l ← locate p b stripped
+  need (accept p.job l b) "observed bytes or load map do not implement current source"
+  return l
+
+def audit := auditWith verifyAt
 
 end LinkReference.Boundaries

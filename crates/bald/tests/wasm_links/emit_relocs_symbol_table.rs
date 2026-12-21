@@ -101,3 +101,29 @@ fn emit_relocs_export_only_abi_definitions_follow_reference() {
     let (reference, bald) = link_both(&dir, &["--emit-relocs", "--no-entry", "--export=add"], &[lib]);
     assert_eq!(linking_symbols(&bald), linking_symbols(&reference));
 }
+
+/// wasm-ld 23 replaces a missing weak function with a local stub symbol, so
+/// `--emit-relocs` lists it once among the globals and again among the
+/// locals of each input that names it; relocations take the last entry.
+#[test]
+fn emit_relocs_lists_weak_stubs_again_for_each_input() {
+    let Some(temp) = wasm_setup() else { return };
+    let dir = temp.path();
+    let user = |name: &str| {
+        wasm_compile_o2(
+            dir,
+            name,
+            &format!(
+                "__attribute__((weak)) int maybe(int);\nstatic int twice(int x) {{ return 2 * x; }}\n\
+                 int (*volatile {name}_hook)(int) = twice;\n\
+                 int {name}(int x) {{ return {name}_hook(x) + (maybe ? maybe(x) : 0); }}\n"
+            ),
+            &[],
+        )
+    };
+    let objects = [user("first"), user("second")];
+    let (reference, bald) = link_both(dir, &["--emit-relocs", "--no-entry", "--export-all"], &objects);
+    let stubs = linking_symbols(&reference).iter().filter(|s| s.ends_with("undefined_weak:maybe")).count();
+    assert_eq!(stubs, 3);
+    assert!(bald == reference);
+}

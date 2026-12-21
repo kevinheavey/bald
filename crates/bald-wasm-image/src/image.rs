@@ -93,6 +93,7 @@ pub fn image(
                 mut tag_imports,
                 values,
                 mut weak_functions,
+                stub_aliases: _,
             },
         commons,
         data,
@@ -404,11 +405,10 @@ pub fn image(
     // __memory_base; with cooperative threading the TLS templates follow
     // it, passive, as in wasm-ld.
     let pic_templates = opts.pic() && opts.cooperative_threading();
-    let combined_data = if pic_templates || opts.pie() {
-        output_segments.iter().any(|s| s.runtime.index.is_some() && !(pic_templates && s.runtime.tls))
-    } else {
-        data_end != 0
-    };
+    // As in wasm-ld, there is none when __wasm_init_memory clears all the
+    // data there is.
+    let combined_data =
+        output_segments.iter().any(|s| s.runtime.index.is_some() && !(pic_templates && s.runtime.tls));
     if pic_templates {
         let mut next = passive_data.len() as u32 + u32::from(combined_data);
         for segment in output_segments.iter_mut().filter(|s| s.runtime.tls) {
@@ -508,10 +508,12 @@ pub fn image(
             let mut body = vec![0];
             for &(_, r) in &constructors {
                 body.push(0x10);
-                let index = values
-                    .get(&r)
+                // A side module calls a preemptible weak constructor through
+                // its import, like any other call, so the loader's winner runs.
+                let index = call_imports.get(&r).map(|&i| u64::from(i)).or_else(|| values.get(&r).copied());
+                let index = index
                     .with_context(|| format!("constructor {} has no function index", objects[r.0].symbols[r.1].name))?;
-                uint(&mut body, (*index).try_into()?);
+                uint(&mut body, index.try_into()?);
                 // Like wasm-ld, drop whatever a constructor returns.
                 let ty = objects[r.0].type_info.function(function_type_index(objects, r)?)?;
                 body.extend(ty.results().iter().map(|_| 0x1a));
@@ -556,6 +558,7 @@ pub fn image(
             if startup_tls_base {
                 initializers.push((tls.global, tls_base));
             }
+            let internal = initializers.len();
             for (&r, &index) in &got {
                 if !dynamic_got.contains_key(&r)
                     && (!opts.multithreaded() || objects[r.0].symbols[r.1].flags & 0x100 == 0)
@@ -563,6 +566,8 @@ pub fn image(
                     initializers.push((index, target_address(r, 0)?));
                 }
             }
+            // As in wasm-ld, internal GOT entries are set in global order.
+            initializers[internal..].sort_unstable_by_key(|&(index, _)| index);
             let mut stores = vec![];
             for &(oi, di) in &data {
                 let d = &objects[oi].data[di];
@@ -865,7 +870,6 @@ pub fn image(
             function_layout,
             inputs: numbering.view(),
             archive_pool,
-            data_end,
             features,
             native,
             global_imports,

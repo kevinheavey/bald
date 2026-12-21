@@ -9,7 +9,7 @@ use bald_elf_abi::{Shdr, Sym};
 use bald_elf_types::{SHF_ALLOC, SHF_WRITE, SHN_COMMON, SHT_NOBITS, STB_GLOBAL, STT_OBJECT};
 use bald_error::implementation::integer_context as int_context;
 use bald_input_storage::LinkStorage;
-use bald_input_types::{FileId, FileRef, GlobalId, InputSymbolId, ObjectFile, SymbolId};
+use bald_input_types::{FileId, FileRef, GlobalId, InputSymbolId, ObjectFile, SymbolId, SymbolValue};
 use bald_resolve_types::{Definition, Resolution};
 use bald_script_claim::Claim;
 use bald_script_sections::{Command, Place, SecCommand, Sections};
@@ -491,15 +491,68 @@ pub type Common = (GlobalId, u64, u64);
 /// of the address space is an error: GNU ld and LLD wrap the size and give
 /// overlapping symbols in a too-small section.
 pub fn pack(commons: &[Common], start: u64, offsets: &mut Vec<(GlobalId, u64)>) -> Result<(u64, u64)> {
+    pack_checked(commons, start, offsets).ok_or_else(overflow)
+}
+
+#[inline]
+fn pack_checked(commons: &[Common], start: u64, offsets: &mut Vec<(GlobalId, u64)>) -> Option<(u64, u64)> {
     let (mut end, mut max_align) = (start, 1);
     for &(global, size, align) in commons {
         max_align = max_align.max(align);
-        let offset = bald_arithmetic::checked_align_up_pow2(end, align).ok_or_else(overflow)?;
-        let next = offset.checked_add(size).ok_or_else(overflow)?;
+        let offset = bald_arithmetic::checked_align_up_pow2(end, align)?;
+        let next = offset.checked_add(size)?;
         offsets.push((global, offset));
         end = next;
     }
-    Ok((end, max_align))
+    Some((end, max_align))
+}
+
+#[test]
+fn pack_appends_aligned_offsets_to_an_existing_block() {
+    let id = GlobalId::from_u32;
+    let mut offsets = vec![(id(9), 0)];
+    assert_eq!(pack(&[], 17, &mut offsets).unwrap(), (17, 1));
+    let block = [(id(5), 31, 64), (id(1), 43, 128), (id(6), 2, 4)];
+    assert_eq!(pack(&block, 17, &mut offsets).unwrap(), (174, 128));
+    assert_eq!(offsets, [(id(9), 0), (id(5), 64), (id(1), 128), (id(6), 172)]);
+}
+
+#[test]
+fn pack_stops_before_a_failing_offset() {
+    let first = GlobalId::from_u32(7);
+    for (size, align) in [(1, 4), (3, 1), (1, 3)] {
+        let block = [(first, u64::MAX - 2, 1), (GlobalId::from_u32(4), size, align)];
+        let mut offsets = Vec::new();
+        assert!(pack(&block, 0, &mut offsets).is_err());
+        assert_eq!(offsets, [(first, 0)]);
+    }
+}
+
+/// COMMON offsets are relative to their assigned block, including
+/// when one of the blocks belongs to the TLS segment.
+#[inline]
+pub fn value(base: u64, offset: u64) -> SymbolValue {
+    SymbolValue::resolved(base + offset)
+}
+
+/// Write the non-TLS COMMON block into the global value column.
+/// Each ID came from the corresponding entry in the global table.
+pub fn assign_values(values: &mut [SymbolValue], base: u64, offsets: &[(GlobalId, u64)]) {
+    for &(global, offset) in offsets {
+        values[global.index()] = value(base, offset);
+    }
+}
+
+#[test]
+fn install_packed_values_by_global_id() {
+    let id = GlobalId::from_u32;
+    let mut offsets = Vec::new();
+    let mut values = [SymbolValue::resolved(17); 5];
+    let base = 1 << 48;
+    let block = [(id(3), 31, 64), (id(1), 43, 128)];
+    pack(&block, 3, &mut offsets).unwrap();
+    assign_values(&mut values, base, &offsets);
+    assert_eq!(values.map(SymbolValue::resolved_value), [17, base + 128, 17, base + 64, 17]);
 }
 
 /// The error for COMMON storage that does not fit in the address space.

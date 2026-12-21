@@ -30,7 +30,7 @@ theorem Reads.unique {b f i s x t y} (left : Reads b f i s x) (right : Reads b f
   cases read'
   exact ⟨rfl,rfl⟩
 
-private theorem selection (s : Sym) (other : vis s = 0#u8) :
+private theorem selection (s : Sym) (other : bindOf s = 0#u8 → vis s = 0#u8) :
     bald_elf_replace_image.eligible (asImage s) = ok (bindOf s != 0#u8 && s.shndx != 0#u32) := by
   have binding' : bald_elf_replace_elf.Symbol.impl.binding (asImage s) = ok (bindOf s) := rfl
   have visible : bald_elf_replace_elf.Symbol.impl.visibility (asImage s) = ok (vis s) := rfl
@@ -39,7 +39,7 @@ private theorem selection (s : Sym) (other : vis s = 0#u8) :
   rw [bald_elf_replace_image.eligible,binding',bind_ok,bald_elf_types.STB_LOCAL]
   split
   · rename_i loc
-    rw [visible,bind_ok,other,bald_elf_replace_elf.STV_DEFAULT,ite_eq_left rfl]
+    rw [visible,bind_ok,other loc,bald_elf_replace_elf.STV_DEFAULT,ite_eq_left rfl]
     simp [loc]
   · rename_i global
     rw [undef,bind_ok]
@@ -51,11 +51,16 @@ theorem eligible_row (ok : prepare r = .ok j) (image : Executable j out)
     {i : Nat} {sym : Objects.Symbol} (row : (outputTables j).decoded.symbols[i]? = some sym)
     {g : Sym} {spelling : Bytes} (same : SameSymbol g spelling sym) :
     bald_elf_replace_image.eligible (asImage g) = Result.ok (decide ((outputTables j).firstGlobal ≤ i)) := by
-  obtain ⟨plain,local'⟩ := row_binding row
-  have vis' : vis g = 0#u8 := UScalar.eq_of_val_eq (by rw [same.header.2.2,plain]; rfl)
+  obtain ⟨other,local'⟩ := row_binding row
   have loc : bindOf g = 0#u8 ↔ sym.binding = 0 :=
     ⟨fun h => same.header.1.symm.trans (congrArg UScalar.val h),
       fun h => UScalar.eq_of_val_eq (same.header.1.trans h)⟩
+  -- Hidden and protected globals pass without a visibility check.
+  have vis' (h : bindOf g = 0#u8) : vis g = 0#u8 := by
+    have localRow : sym.info / 16 = 0 := loc.mp h
+    apply UScalar.eq_of_val_eq
+    rw [same.header.2.2,other,Job.other,ite_eq_left localRow]
+    rfl
   rw [selection g vis']
   by_cases before : i < (outputTables j).firstGlobal
   · simp [loc.mpr (local'.mp before),Nat.not_le_of_gt before]

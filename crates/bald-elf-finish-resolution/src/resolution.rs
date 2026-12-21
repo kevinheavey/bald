@@ -615,7 +615,7 @@ pub fn run<'link>(
         diag,
         files,
         &resolution,
-        dsos,
+        (dsos, ranks),
         resolve.symbols.ld_lld,
         warn_common,
     );

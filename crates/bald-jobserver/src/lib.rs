@@ -65,6 +65,101 @@ enum Inner {
     Load(load::LoadSlots),
 }
 
+/// Several automatically sized ELF links sharing a hybrid host. Count
+/// links before pricing, while each might still start a full set of
+/// helpers for a pool that ends up using just one or two of them.
+#[cfg(target_os = "linux")]
+pub struct HybridBatch {
+    links: usize,
+}
+
+#[cfg(target_os = "linux")]
+impl HybridBatch {
+    /// Small groups still leave room for speculative workers.
+    pub fn current() -> Option<Self> {
+        Self::with_peers(bald_exiting::other_links())
+    }
+
+    fn with_peers(others: usize) -> Option<Self> {
+        (others >= 4).then_some(Self { links: others.saturating_add(1) })
+    }
+
+    // A link can outlast its neighbors. Give it room to finish as they
+    // leave, even when the build started dozens of links together.
+    const BYTES_PER_WORKER: u64 = 24 << 20;
+
+    // Thousands of tiny objects can take longer than much larger
+    // archives. Avoid both the cap and an extra pass over long lists.
+    const MAX_INPUTS: usize = 512;
+
+    fn can_share(sizes: (Option<u64>, Option<u64>, usize)) -> bool {
+        sizes.2 <= Self::MAX_INPUTS && is_short(sizes)
+    }
+
+    /// A startup load sample can show every short link the same idle
+    /// CPUs. Use this share only for an automatic pool,
+    /// outside a jobserver and on the whole performance CPU set.
+    pub fn limit_workers(
+        self,
+        sizes: (Option<u64>, Option<u64>, usize),
+        slots: Option<&JobSlots>,
+        price_all: impl FnOnce() -> u64,
+        file_bytes: impl FnOnce(u64) -> u64,
+    ) {
+        if slots.is_none()
+            && Self::can_share(sizes)
+            && bald_cache_placement::confined().is_none()
+            && let Some(cpus) = bald_pool_topology::unrestricted_performance_cpus()
+            // The sampled prefix can miss a long tail of large archives.
+            && let Some(workers) = self.share(cpus.get(), sizes.0.unwrap_or_else(price_all), file_bytes)
+        {
+            bald_execution::cap_workers(workers);
+        }
+    }
+
+    fn share(self, cpus: usize, bytes: u64, file_bytes: impl FnOnce(u64) -> u64) -> Option<usize> {
+        if bytes >= SHORT_LINK_BYTES {
+            return None;
+        }
+        // A search has a nominal cost even if no library member is
+        // extracted. A link with as many bytes in files can still be
+        // applying relocations when its neighbors have finished.
+        let files = file_bytes(bytes);
+        let floor = bytes.div_ceil(Self::BYTES_PER_WORKER) as usize;
+        let floor = floor.max(files.div_ceil(4 << 20) as usize);
+        let workers = (cpus / self.links).max(floor).max(1);
+        (workers < cpus).then_some(workers)
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn competing_hybrid_links_share_the_fast_cores() {
+    for others in 0..4 {
+        assert!(HybridBatch::with_peers(others).is_none());
+    }
+    let count = HybridBatch::MAX_INPUTS;
+    assert!(HybridBatch::can_share((Some(1), None, count)));
+    assert!(HybridBatch::can_share((None, Some(1), count)));
+    assert!(!HybridBatch::can_share((Some(1), None, count + 1)));
+    assert!(!HybridBatch::can_share((None, Some(1), count + 1)));
+    assert!(!HybridBatch::can_share((Some(SHORT_LINK_BYTES), None, count)));
+    let files = |cpus, size| HybridBatch::with_peers(7).unwrap().share(cpus, size, |bytes| bytes);
+    assert_eq!(files(16, 8 << 20), Some(2));
+    assert_eq!(files(16, (8 << 20) + 1), Some(3));
+    assert_eq!(files(2, 8 << 20), None);
+    let share = |others, cpus, bytes| HybridBatch::with_peers(others).unwrap().share(cpus, bytes, |_| 0);
+    let unit = HybridBatch::BYTES_PER_WORKER;
+    assert_eq!(share(4, 16, unit), Some(3));
+    assert_eq!(share(7, 16, unit), Some(2));
+    assert_eq!(share(7, 8, unit), Some(1));
+    assert_eq!(share(31, 16, 0), Some(1));
+    assert_eq!(share(usize::MAX, 32, unit), Some(1));
+    assert_eq!(share(7, 16, unit * 2 + 1), Some(3));
+    assert_eq!(share(7, 16, SHORT_LINK_BYTES), None);
+    assert_eq!(share(4, 16, u64::MAX), None);
+}
+
 impl JobSlots {
     /// Gate this process's later worker pools on the inherited jobserver, or
     /// on idle CPUs. None when neither is available; sizing is then unchanged.

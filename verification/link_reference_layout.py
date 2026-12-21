@@ -2,11 +2,20 @@
 
 import argparse
 from contextlib import chdir
-import os
 from pathlib import Path
 import struct
 import tempfile
 
+from link_reference_cursors import check_cursors
+from link_reference_empty_sections import check_empty
+from link_reference_forward import check_forward
+from link_reference_memory import check_memory
+from link_reference_phdr import check_phdr, many_outputs
+from link_reference_provide import check_provide
+from link_reference_reservations import check_reservations
+from link_reference_roots import check_roots
+from link_reference_script_data import check_data
+from link_reference_script_symbols import check_globals, check_symbols
 from link_reference import (
     assemble, at, check_gaps, execute, named_sections, require, run, symbol_table, symbols,
 )
@@ -180,25 +189,36 @@ def check_keep(ref, linkers, files):
         .section .data.dead,"aw"
         .globl unused
         unused: .long 20
+        .section .data.sibling_target,"aw"
+        .globl sibling_target
+        sibling_target: .quad chain
+        .section .data.chain,"aw"
+        .globl chain
+        chain: .long 22
+        .section .data.unselected_target,"aw"
+        .globl unselected_target
+        unselected_target: .long 23
     """)
     loser = assemble("discarded", """
         .section .data.keep,"awG",@progbits,anchor,comdat
         .globl anchor
         anchor: .quad unused
+        .section .data.sibling,"awG",@progbits,anchor,comdat
+        .globl discarded_sibling
+        discarded_sibling: .quad sibling_target
     """)
     dormant = assemble("lazy", """
         .section .data.keep,"aw"
         .globl unrequested
-        unrequested: .long 21
+        unrequested: .quad unselected_target
     """)
     run("ar", "rcs", "lazy.a", dormant)
     script = Path("keep.ld")
     script.write_text(SCRIPT.replace("*(.data)", "KEEP(*(.data.keep)) *(.data)"))
     args = ["--gc-sections", "-T", script, *files, roots, "lazy.a"]
-    for i, linker in enumerate([ref, *linkers]):
+    for i, linker in enumerate([[ref], *linkers]):
         image = Path(f"retained-{i}")
-        opts = [] if linker == ref else ["-static", "-e", "_start", "--build-id=none"]
-        run(linker, "-o", image, *opts, *args)
+        run(*linker, "-o", image, *args)
         execute(image, 47)
         table = symbols(image)
         require("unused" not in table and "unrequested" not in table, "too many roots")
@@ -206,35 +226,158 @@ def check_keep(ref, linkers, files):
         field = at(data, table["anchor"][0])
         require(struct.unpack_from("<Q", data, field)[0] == table["target"][0], "lost KEEP edge")
         run(ref, "--audit", image, *args)
-    # Selection precedes GC in Lean. A losing copy cannot add an outgoing edge.
-    run(ref, "-o", "winner", *args, loser)
-    chosen = symbols("winner")
-    require("unused" not in chosen and "target" in chosen, "discarded KEEP edge")
-    run(ref, "--audit", "winner", *args, loser)
+    # GNU ld scans every member of the matched group, even in a
+    # discarded copy. Only targets participate in subsequent placement.
+    for k, pattern in enumerate([".data.keep", ".data.sibling"]):
+        script.write_text(SCRIPT.replace("*(.data)", f"KEEP(*({pattern})) *(.data)"))
+        for i, linker in enumerate([[ref], *linkers]):
+            image = Path(f"losing-group-{k}-{i}")
+            run(*linker, "-o", image, *args, loser)
+            execute(image, 47)
+            chosen = symbols(image)
+            require({"unused", "sibling_target", "chain"} <= chosen.keys(), "lost COMDAT edges")
+            require(not {"discarded_sibling", "unrequested", "unselected_target"} & chosen.keys(),
+                    "revived discarded bytes or dormant member")
+            require(("anchor" in chosen) == ("target" in chosen) == (k == 0), "wrong KEEP winner")
+            data = image.read_bytes()
+            if k == 0:
+                field = at(data, chosen["anchor"][0])
+                require(struct.unpack_from("<Q", data, field)[0] == chosen["target"][0], "loser won")
+            run(ref, "--audit", image, *args, loser)
+            run(ref, "--audit-stripped", image, *args, loser)
+        run(ref, "--check", f"losing-group-{k}-0", *args, loser)
+    run(ref, "--check", "losing-group-0-0", *args, loser, failure="image does not satisfy")
     script.write_text(SCRIPT)
-    run(ref, "-o", "collected", *args)
-    require(not {"anchor", "target"} & symbols("collected").keys(), "stale KEEP roots")
+    run(ref, "-o", "collected", *args, loser)
+    require(not {"anchor", "target", "sibling_target", "chain", "unused"} & symbols("collected").keys(), "stale KEEP roots")
     run(ref, "--check", "retained-0", *args, failure="image does not satisfy")
 
 
-def check_headers(ref, linkers, files):
+def check_kept_table(ref, linkers):
+    # The entry calls only the function. KEEP roots the pointer table,
+    # whose relocations are the sole reason its targets remain live.
+    start = assemble("invoke", """
+        .globl _start
+        _start: call result
+                mov %eax,%edi
+                mov $60,%eax
+                syscall
+    """)
+    count = 32
+    body = [".globl result\nresult: mov $42,%eax\nret\n"]
+    for i in reversed(range(count)):
+        body.append(f"""
+            .section .rodata.ptr.{i:02d},"a"
+            .globl ptr_{i}
+            ptr_{i}: .quad item_{i}
+        """)
+        kind = '.bss,"aw",@nobits' if i % 2 else '.data,"aw",@progbits'
+        value = ".skip 8" if i % 2 else f".quad {i+1}"
+        body.append(f"""
+            .section {kind},unique,{i+1}
+            .globl item_{i}
+            item_{i}: {value}
+        """)
+    member = assemble("table", "".join(body))
+    run("ar", "rcs", "table.a", member)
+    script = Path("table.ld")
+    source = """SECTIONS {
+        . = 0x440000;
+        .code : { *(.text) }
+        . = ALIGN(4096);
+        .table : { KEEP(*(SORT_BY_NAME(.rodata.ptr.*))) }
+        . = ALIGN(4096);
+        .items : { *(.data) }
+        .zero : { *(.bss) }
+    }"""
+    script.write_text(source)
+    args = ["--gc-sections", "-T", script, start, "table.a"]
+    for k, linker in enumerate([[ref], *linkers]):
+        image = Path(f"table-{k}")
+        run(*linker, "-o", image, *args)
+        execute(image, 42)
+        data = image.read_bytes()
+        table = symbols(image)
+        for i in range(count):
+            slot = table[f"ptr_{i}"][0]
+            addr = table[f"item_{i}"][0]
+            require(slot == 0x441000+8*i, "wrong KEEP sort order")
+            # The two target sections keep their reverse input order.
+            base = 0x442000 + (8*(count//2) if i % 2 else 0)
+            index = (count-1-i)//2
+            require(addr == base+8*index, ("misplaced table target", i, addr))
+            require(struct.unpack_from("<Q", data, at(data, slot))[0] == addr, "lost table edge")
+        run(ref, "--audit", image, *args)
+    run(ref, "--check", "table-0", *args)
+    script.write_text(source.replace("KEEP(*(SORT_BY_NAME(.rodata.ptr.*)))", "*(SORT_BY_NAME(.rodata.ptr.*))"))
+    run(ref, "-o", "table-dead", *args)
+    require(not any(n.startswith(("ptr_", "item_")) for n in symbols("table-dead")), "stale table")
+
+
+def check_selectors(ref, linkers, files):
+    # The adapter uses the GNU interpretation of REVERSE. In particular,
+    # equal names retain input order even when sorted in descending order.
+    script = Path("order.ld")
+    base = "*(.data) *(SORT_BY_NAME(.data.*)) *(.data*)"
+    orphans = """
+        SECTIONS {
+          . = 0x410040;
+          .text : { *(.text) }
+          .unused : { *(.text.missing) }
+          . = ALIGN(4096);
+          .rodata : { *(.rodata) }
+          . = ALIGN(4096);
+          .data : { *(.data) }
+          .bss : { *(.bss) }
+        }
+    """
+    cases = [
+        (orphans, (0, 64, 72, 68)),
+        (SCRIPT.replace(base, "*(SORT_BY_NAME(SORT_BY_ALIGNMENT(.data*)))"), (4, 0, 8, 12)),
+        (SCRIPT.replace(base, "*(REVERSE(.data*))"), (8, 64, 4, 0)),
+        # Rebuild the exact-name index after a wildcard. It must not
+        # resurrect .data.z, or lose either occurrence of .data.
+        (SCRIPT.replace(base, "*(.data.z) *(.data.a*) *(.data.z) *(.data) *(.data*)"), (8, 64, 4, 0)),
+        (SCRIPT.replace(base, "KEEP(*(SORT_BY_ALIGNMENT(.data))) *(.data.a*) *(.data) *(.data.z)"), (4, 0, 8, 12)),
+    ]
+    for i, (source, offsets) in enumerate(cases):
+        script.write_text(source)
+        args = ["-T", script, *files]
+        for j, linker in enumerate([[ref], *linkers]):
+            image = Path(f"order-{i}-{j}")
+            run(*linker, "-o", image, *args)
+            execute(image, 47)
+            run(ref, "--audit", image, *args)
+            table = symbols(image)
+            for name, delta in zip(["left", "right", "aux", "tail"], offsets, strict=True):
+                require(table[name][0] == 0x412000 + delta, (linker, name, delta))
+            if i == 0 and j == 0:
+                data = image.read_bytes()
+                require(not list(named_sections(data, ".unused")), "empty match emitted a header")
+                for name in [".text.leaf", ".data.z", ".data.a", ".bss.extra"]:
+                    section(data, name)
+    return len(cases)*len(linkers)
+
+
+def check_headers(ref, linkers, gnu, files):
     # The leading gap is exactly the header byte count, with no
     # rounding before the first (byte-aligned) input.
     script = Path("headers.ld")
     source = SCRIPT.replace("*(.data)", ". = SIZEOF_HEADERS; *(.data)")
     script.write_text(source)
     args = ["-T", script, *files]
-    for i, linker in enumerate([ref, *linkers]):
+    for i, linker in enumerate([[ref], *linkers]):
         image = Path(f"sized-{i}")
-        opts = [] if linker == ref else ["-static", "-e", "_start", "--build-id=none"]
-        run(linker, "-o", image, *opts, *args)
+        run(*linker, "-o", image, *args)
         execute(image, 47)
         size, stride, count = struct.unpack_from("<3H", image.read_bytes(), 52)
         gap = symbols(image)["left"][0] - 0x412000
         actual = size + count*stride
-        if linker == ref:
+        if i == 0:
             require(count == 5 and gap == actual, "incorrect SIZEOF_HEADERS")
             run(ref, "--check", image, *args)
+        if linker in gnu:
+            require(gap == actual, (linker, "incorrect GNU header size", gap, actual))
         # An external producer can reserve more headers than it emits.
         # Such an image runs but fails a script using the final size.
         run(ref, "--audit", image, *files)
@@ -272,6 +415,89 @@ def check_headers(ref, linkers, files):
     require(symbols(far)["leaf"][0] == 0x420000, "stale script pass")
 
 
+def check_custom(ref, linkers):
+    caller = assemble("custom", """
+        .section .startup,"ax"
+        .globl _start
+        _start:
+            call lookup
+            add payload(%rip),%eax
+            add scratch(%rip),%eax
+            mov %eax,%edi
+            mov $60,%eax
+            syscall
+        .section .item.second,"aw"
+        .balign 32
+        .globl payload
+        payload: .long 5
+    """)
+    helper = assemble("extra", """
+        .section .routine.lookup,"ax"
+        .balign 32
+        .globl lookup
+        lookup: mov value(%rip),%eax
+                add head(%rip),%eax
+                sub trailing(%rip),%eax
+                ret
+        .section .lookup.table,"a"
+        .globl value
+        value: .long 37
+        .section .item.first,"aw"
+        .globl head
+        head: .long 1
+        .section .scratch.1,"aw",@nobits
+        .balign 128
+        .globl scratch
+        scratch: .skip 256
+    """)
+    tail = assemble("tail", ".section .rodata\n.globl trailing\ntrailing: .long 1")
+    run("ar", "rcs", "custom.a", helper)
+    script = Path("custom.ld")
+    source = """SECTIONS {
+        . = 0x440000;
+        .code : { *(.startup) *(.routine.*) }
+        . = ALIGN(4096);
+        .tables : { *(.lookup*) *(.rodata) }
+        . = ALIGN(4096);
+        .payload : { *(SORT_BY_NAME(.item.*)) }
+        .space : { *(.scratch.*) }
+    }"""
+    script.write_text(source)
+    files = [caller, "--start-group", "custom.a", "--end-group", tail]
+    args = ["-T", script, *files]
+    for i, linker in enumerate([[ref], *linkers]):
+        image = Path(f"custom-{i}")
+        run(*linker, "-o", image, *args)
+        execute(image, 42)
+        table = symbols(image)
+        require(table["lookup"][0] == 0x440020 and table["value"][0] == 0x441000,
+                (linker, "custom code and read-only placement"))
+        require(table["head"][0] == 0x442000 and table["payload"][0] == 0x442020 and
+                table["scratch"][0] == 0x442080, (linker, "custom data placement"))
+        run(ref, "--audit", image, *args)
+    run(ref, "--check", "custom-0", *args)
+    run(ref, "--audit-stripped", "custom-0", *args)
+    run(ref, "-o", "no-script", *files)
+    execute(Path("no-script"), 42)
+    for check in ("--check", "--audit", "--audit-stripped"):
+        run(ref, check, "no-script", *files)
+    # The archive is checked during the earlier group search. An orphan
+    # inserted by the planner must not widen the input profile.
+    script.write_text(source.replace("*(.routine.*)", ""))
+    run(ref, "-o", "unclaimed", *args, failure="expected ordinary")
+    script.write_text(source)
+    dormant = assemble("dormant", '.section .private,"a"\n.globl unused\nunused: .long 1')
+    run("ar", "rcs", "dormant.a", dormant)
+    run(ref, "-o", "dormant-bad", *args, "dormant.a", failure="expected ordinary")
+    script.write_text(source.replace("*(.lookup*)", "*(.lookup*) *(.private)"))
+    run(ref, "-o", "dormant-good", *args, "dormant.a")
+    require("unused" not in symbols(Path("dormant-good")), "selector extracted a dormant member")
+    script.write_text(source)
+    for flags, kind in [("awx", "progbits"), ("ax", "nobits"), ("aw", "init_array")]:
+        bad = assemble("unsupported", f'.section .item.bad,"{flags}",@{kind}\n.globl illegal\nillegal: .skip 8')
+        run(ref, "-o", "unsupported", *args, bad, failure="expected ordinary")
+
+
 def check_counter(ref, linkers, files):
     script = Path("counter.ld")
     source = SCRIPT.replace("*(.data) *(SORT_BY_NAME(.data.*)) *(.data*)", """
@@ -285,10 +511,9 @@ def check_counter(ref, linkers, files):
     """).replace("*(.bss*)", "*(.bss) . = ALIGN(512); *(.bss*) . = . + 48;")
     script.write_text(source)
     args = ["--script", script, *files]
-    for i, linker in enumerate([ref, *linkers]):
+    for i, linker in enumerate([[ref], *linkers]):
         image = Path(f"counter-{i}")
-        opts = [] if linker == ref else ["-static", "-e", "_start", "--build-id=none"]
-        run(linker, "-o", image, *opts, *args)
+        run(*linker, "-o", image, *args)
         execute(image, 47)
         table = symbols(image)
         for name, delta in [("left", 8), ("right", 64), ("aux", 256), ("tail", 260),
@@ -315,8 +540,8 @@ def check_counter(ref, linkers, files):
         source.replace(". = . + 8", ". = . - 1"),
         SCRIPT.replace("*(.data)", ". = . + 64M; *(.data)"),
         source.replace(". = . + 16", ". = . + 64M"),
-        source.replace(". = . + 8", "here = ."),
-        source.replace("*(.text.*)", "*(.text.*) ASSERT(DEFINED(get), \"defined\");"),
+        source.replace(". = . + 8", "here = . / 0"),
+        source.replace("*(.text.*)", "*(.text.*) ASSERT(DEFINED(missing), \"defined\");"),
         source.replace(".boot :", ".empty : { . = . + 1; } .boot :"),
     ]:
         script.write_text(bad)
@@ -390,6 +615,66 @@ def check_padding(ref):
     execute(image, 3)
 
 
+def check_mixed_alignment(ref):
+    obj = assemble("mixed", """
+        .globl _start
+        _start:
+            mov first(%rip),%edi
+            add wide(%rip),%edi
+            add second(%rip),%edi
+            mov $60,%eax
+            syscall
+        .section .bss.aligned,"aw",@nobits,unique,1
+        .globl first
+        shared_label:
+        first: .skip 4
+        .section .bss.aligned,"aw",@nobits,unique,2
+        .balign 1048576
+        .globl wide
+        wide: .skip 4
+    """)
+    other = assemble("sibling", """
+        .section .bss.aligned,"aw",@nobits
+        .balign 32
+        .globl second
+        shared_label:
+        second: .skip 4
+    """)
+    image = Path("interleaved")
+    run(ref, "-o", image, obj, other)
+    run(ref, "--check", image, obj, other)
+    run(ref, "--audit", image, obj, other)
+    execute(image, 0)
+    data = image.read_bytes()
+    table = symbols(image)
+    first, wide, second = (table[k][0] for k in ("first", "wide", "second"))
+    require(first % 32 == 0 and second == first+32, "ordinary siblings were separated")
+    require(wide > second and wide % 1048576 == 0 and len(data) < 24576, "over-aligned BSS")
+    rows = [struct.unpack_from("<3Q", data, p+16) for p in named_sections(data, ".bss.aligned")]
+    require([(addr, size) for addr, _, size in rows] == [(first, 36), (wide, 4)], rows)
+    require([(a, f, m) for flags, _, a, f, m in loads(data) if flags == 6] ==
+            [(first, 0, 36), (wide, 0, 4)], "a large gap consumed space")
+
+    # The emitted directory uses the first copy of each name. Changing
+    # just the index to another copy preserves the observable layout.
+    symoff, length, _ = symbol_table(data)
+    for text, names, entries in [
+        (b".bss.aligned", ".shstrtab", named_sections(data, ".bss.aligned")),
+        (b"shared_label", ".strtab", range(symoff, symoff+length, 24)),
+    ]:
+        _, (_, _, _, pool, size) = section(data, names)
+        name = b"\0" + text + b"\0"
+        initial = data.index(name, pool, pool+size)+1
+        duplicate = data.index(name, initial, pool+size)+1
+        rows = [p for p in entries if pool+struct.unpack_from("<I", data, p)[0] == initial]
+        require(len(rows) == 2, ("first name offset", text, rows))
+        changed = bytearray(data)
+        struct.pack_into("<I", changed, rows[1], duplicate-pool)
+        Path("alternate").write_bytes(changed)
+        run(ref, "--check", "alternate", obj, other, failure="image does not satisfy")
+        run(ref, "--audit", "alternate", obj, other)
+
+
 def many_inputs(ref):
     # One program header per input would exceed Linux's 64 KiB PHDR limit.
     count = 1172
@@ -402,12 +687,62 @@ def many_inputs(ref):
     require(len(list(loads(data))) == 3, "contribution count leaked into load count")
     require(section(data, ".bss")[1][-1] == count, "missing input occurrence")
 
+    # Distinct names require all their headers, yet only one writable
+    # load. Even the last zero-filled byte is read by the executable.
+    extra = assemble("distinct", """
+        .globl _start
+        _start:
+            movzbl final_byte(%rip),%edi
+            mov $60,%eax
+            syscall
+        .data
+        .long 1
+    """ + "".join(f'.section .bss.s{i},"aw",@nobits\n.skip 1\n' for i in range(count-1))
+        + f'.section .bss.s{count-1},"aw",@nobits\nfinal_byte: .skip 1\n')
+    image = Path("separate")
+    run(ref, "-o", image, extra)
+    execute(image, 0)
+    data = image.read_bytes()
+    ph = list(loads(data))
+    require([p[0] for p in ph] == [4, 5, 6], "section count leaked into load count")
+    _, phdr, base, size, mem = ph[-1]
+    require(size == 4 and mem == count+4, ("distinct section extent", size, mem))
+    disk = struct.unpack_from("<Q", data, phdr+8)[0]
+    shoff = struct.unpack_from("<Q", data, 40)[0]
+    require(struct.unpack_from("<H", data, 60)[0] == count+6, "missing distinct sections")
+    for i in range(count):
+        values = struct.unpack_from("<I4Q", data, shoff+64*(3+i)+4)
+        require(values == (8, 3, base+4+i, disk+4, 1), ("NOBITS row", i, values))
+    require(section(data, f".bss.s{count-1}")[1][-3] == base+3+count, "last NOBITS address")
+    many_outputs(ref, loads, count, extra)
 
-def check(ref, linkers):
+
+def check(ref, bald):
+    common = ["-static", "-e", "_start", "--build-id=none"]
+    gnu = [["ld.bfd", *common]]
+    if bald:
+        gnu.append([bald, "--flavor", "ld.bfd", "--no-incremental", *common])
+    linkers = gnu + ([[bald, "--no-incremental", *common]] if bald else [])
     files = objects()
+    cursor_mutations = check_cursors(ref, linkers, loads)
+    check_custom(ref, linkers)
     check_keep(ref, linkers, files)
+    check_kept_table(ref, linkers)
+    extra = check_selectors(ref, gnu, files)
+    extra += check_symbols(ref, linkers, gnu)
+    extra += check_provide(ref, linkers, gnu)
+    extra += check_roots(ref, linkers, gnu)
+    segments, segment_mutations = check_phdr(ref, linkers, loads)
+    extra += segments
+    extra += check_empty(ref, linkers)
+    extra += check_forward(ref, linkers)
+    extra += check_memory(ref, linkers, gnu, loads)
+    extra += check_reservations(ref, linkers, gnu, loads)
+    extra += check_globals(ref, linkers)
+    extra += check_data(ref, linkers, gnu)
     check_counter(ref, linkers, files)
-    check_headers(ref, linkers, files)
+    check_headers(ref, linkers, gnu, files)
+    check_mixed_alignment(ref)
     many_inputs(ref)
     check_padding(ref)
     script = Path("placement.ld")
@@ -418,7 +753,7 @@ def check(ref, linkers):
     run(ref, "--check", "scripted", *files, "--script=placement.ld")
     for i, linker in enumerate(linkers):
         external = Path(f"other-{i}")
-        run(linker, "-static", "-e", "_start", "--build-id=none", "-o", external, *args)
+        run(*linker, "-o", external, *args)
         execute(external, 47)
         run(ref, "--audit", external, *args)
         table = symbols(external)
@@ -432,7 +767,9 @@ def check(ref, linkers):
     run(ref, "--check", "scripted", *args, failure="image does not satisfy")
     for mode in ["--audit", "--audit-stripped"]:
         run(ref, mode, "scripted", *args, failure="load map")
-    run(ref, "-o", "refused", "--runtime", *args, failure="scripts with runtime")
+    run(ref, "-o", "runtime-script", "--runtime", *args)
+    run(ref, "--check", "runtime-script", "--runtime", *args)
+    execute(Path("runtime-script"), 47)
     run(ref, "-o", "refused", *args, "--script=placement.ld", failure="usage:")
 
     # Cross-section expressions and a distant NOBITS-only load.
@@ -448,19 +785,19 @@ def check(ref, linkers):
 
     for bad in [
         "SECTIONS {",
-        SCRIPT.replace("0x410040", "0x410040 + DEFINED(get)"),
+        SCRIPT.replace("0x410040", "DEFINED(get) ? 1 : 0x410040"),
         SCRIPT.replace("0x410040", "0x400000"),
         SCRIPT.replace("0x410040", "0x410041").replace(".boot :", ".boot 0x410041 :"),
         SCRIPT.replace(". = ALIGN(4096);", "", 1),
         SCRIPT.replace("*(.text)", "*(.text .data)"),
         SCRIPT.replace("*(.data)", "*(.data .bss)"),
-        SCRIPT.replace("*(.data)", "BYTE(0) *(.data)"),
+        SCRIPT.replace("*(.data)", "BYTE(unknown) *(.data)"),
     ]:
         script.write_text(bad)
         run(ref, "-o", "refused", *args, failure="unsupported script")
         require(not Path("refused").exists(), "refusal wrote an output")
-    print(f"Packed layout: default, scripted, GC and many-input links, {4*len(linkers)} external links, "
-          "20 damaged-image checks, padding, sparse BSS and script controls passed")
+    print(f"Packed layout: default, scripted, custom, GC and many-input links, {9*len(linkers)+extra} external links, "
+          f"{37 + cursor_mutations + segment_mutations} image mutations, padding, sparse BSS, separate cursors and script controls passed")
 
 
 def main():
@@ -469,12 +806,9 @@ def main():
     parser.add_argument("--bald", type=Path)
     args = parser.parse_args()
     ref = args.reference.resolve(strict=True)
-    linkers = ["ld.bfd"]
-    if args.bald:
-        linkers.append(args.bald.resolve(strict=True))
-        os.environ["BALD_CACHE"] = "0"
+    bald = args.bald.resolve(strict=True) if args.bald else None
     with tempfile.TemporaryDirectory() as directory, chdir(directory):
-        check(ref, linkers)
+        check(ref, bald)
 
 
 if __name__ == "__main__":

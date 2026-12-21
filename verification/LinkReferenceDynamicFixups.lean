@@ -1,0 +1,199 @@
+import LinkReferenceDynamicVersions
+import LinkReferenceUnwind
+import DynPltX86Image
+
+/-! Shared x86-64 GOT and RELATIVE fixups for ordinary dynamic objects
+and language runtime startup. Distinct operand forms can refer to the
+same dynamic symbol, so allocate by dynamic symbol index. -/
+namespace LinkReference.Dynamic
+open Relr.Elf
+open Relr.Dynamic.PltX86 (disp fits)
+open LinkLayout (Field)
+
+structure Piece where
+  label : String
+  sec : Objects.Section
+  align : Nat
+  content : List Nat
+
+/-- A symbolic ELF64 Rela in a known contribution. The final address
+is assigned by the same pass that places its destination section. -/
+structure Rela where
+  label : String
+  offset : Nat
+  kind : Nat
+  sym : Nat
+  addend : Nat
+  deriving DecidableEq
+
+inductive GotOperand where
+  | call
+  | jump
+  | compareZero
+  | compare (rex modrm : Nat)
+  | load (rex modrm : Nat)
+  deriving DecidableEq
+
+def GotOperand.opcode : GotOperand → List Nat
+  | .call => [0xff,0x15]
+  | .jump => [0xff,0x25]
+  | .compareZero => [0x48,0x83,0x3d]
+  | .compare rex modrm => [rex,0x3b,modrm]
+  | .load rex modrm => [rex,0x8b,modrm]
+
+/-- CMPQ has a trailing imm8. Its RIP base and ELF addend must
+include that byte, even though the linker only patches disp32. -/
+def GotOperand.trailing : GotOperand → List Nat
+  | .compareZero => [0]
+  | _ => []
+
+def GotOperand.width (op : GotOperand) := 4+op.trailing.length
+
+def GotOperand.Intact (op : GotOperand) (b : ByteArray) (p : Nat) :=
+  Relr.Store.read (bytes b) (p-op.opcode.length) op.opcode.length = op.opcode ∧
+  Relr.Store.read (bytes b) (p+4) op.trailing.length = op.trailing
+
+instance (op b p) : Decidable (GotOperand.Intact op b p) := by
+  unfold GotOperand.Intact
+  infer_instance
+
+def gotKind (k : Nat) := k == 9 || k == 41 || k == 42
+
+/-- Keep the register encoded by MOV or CMP. Indirect CALL and JMP use the
+same slot as MOV but have distinct group-five ModR/M extensions.
+GOTPCRELX permits relaxation. The dynamic writer retains indirection. -/
+def gotOperand (b : ByteArray) (s : Objects.Section) (row : Nat) : Except String GotOperand := do
+  let k := number b (row+8) 4
+  let off := number b row 8
+  let p := s.start+off
+  need (gotKind k && off ≥ 2 && off+4 ≤ s.size && number b p 4 == 0) "invalid GOTPCREL field"
+  let addend := number b (row+16) 8
+  if k == 9 && off ≥ 3 && off+5 ≤ s.size && addend == 2^64-5 &&
+      decide (GotOperand.compareZero.Intact b p) then return .compareZero
+  need (addend == 2^64-4) "invalid GOTPCREL addend"
+  if k != 42 && number b (p-2) 2 == 0x15ff then return .call
+  if k != 42 && number b (p-2) 2 == 0x25ff then return .jump
+  let rex := bytes b (p-3)
+  let modrm := bytes b (p-1)
+  let opcode := bytes b (p-2)
+  need (k != 41 && off ≥ 3 && [0x48,0x4c].contains rex && [0x8b,0x3b].contains opcode &&
+    modrm &&& 0xc7 == 5) "invalid GOTPCREL instruction"
+  return if opcode == 0x3b then .compare rex modrm else .load rex modrm
+
+def GotOperand.branch : GotOperand → Bool
+  | .load .. | .compare .. | .compareZero => false
+  | .call | .jump => true
+
+structure LocalPointer where
+  source : String
+  offset : Nat
+  label : String
+  addend : Nat
+
+def LocalPointer.value (p : LocalPointer) (m : Map) := addr m p.label + p.addend
+
+def LocalPointer.site (p : LocalPointer) (m : Map) := addr m p.source + p.offset
+
+/-- The low address bit distinguishes a bitmap from an address.
+Odd sites keep their explicit RELA addend. -/
+def packedAt (enabled : Bool) (site : Nat) := enabled && site % 2 == 0
+
+def rebaseRequest (o : Relr.Dynamic.Dso) (site value : Nat) : Relr.Dynamic.Request :=
+  ⟨site,if packedAt (o.dir.ts.lookup 36).isSome site then .relr value else .relative value⟩
+
+structure Access where
+  offset : Nat
+  sym : Nat
+  operand : GotOperand
+  deriving DecidableEq
+
+structure Anchor where
+  label : String
+  offset : Nat
+  deriving DecidableEq
+
+def Anchor.address (t : Anchor) (m : Map) := addr m t.label+t.offset
+
+structure FixedAccess where
+  offset : Nat
+  anchor : Anchor
+  operand : GotOperand
+
+structure Fixups where
+  indirect : List Access
+  locals : List LocalPointer
+  fixed : List FixedAccess
+
+namespace Fixups
+
+def slots (x : Fixups) := (x.indirect.map Access.sym).eraseDups
+
+def anchors (x : Fixups) := (x.fixed.map FixedAccess.anchor).eraseDups
+
+def got (x : Fixups) : List Piece :=
+  if x.slots.isEmpty && x.anchors.isEmpty then [] else
+    let n := 8*(x.slots.length+x.anchors.length)
+    [⟨".got",⟨0,1,3,0,n,0,0,0⟩,8,List.replicate n 0⟩]
+
+def target (x : Fixups) (m : Map) (r : Access) :=
+  addr m ".got" + 8*x.slots.idxOf r.sym
+
+def fixedTarget (x : Fixups) (m : Map) (r : FixedAccess) :=
+  addr m ".got" + 8*(x.slots.length+x.anchors.idxOf r.anchor)
+
+def pointers (x : Fixups) : List LocalPointer :=
+  x.locals ++ x.anchors.indexed.map fun (i,a) =>
+    ⟨".got",8*(x.slots.length+i),a.label,a.offset⟩
+
+def explicit (x : Fixups) (m : Map) (pack : Bool) :=
+  x.pointers.filter fun p => !packedAt pack (p.site m)
+
+def relas (x : Fixups) (m : Map) (pack : Bool) :=
+  x.slots.indexed.map (fun (i,sym) => Rela.mk ".got" (8*i) 6 sym 0) ++
+    (x.explicit m pack).map fun p => Rela.mk p.source p.offset 8 0 (p.value m)
+
+def requests (x : Fixups) (m : Map) (o : Relr.Dynamic.Dso) (pack : Bool) :
+    List (Option Relr.Dynamic.Request) :=
+  x.slots.indexed.map (fun (i,sym) =>
+    o.symbols[sym]?.map fun s => ⟨addr m ".got"+8*i,.glob s⟩) ++
+    (x.explicit m pack).map fun p => some ⟨p.site m,.relative (p.value m)⟩
+
+def fields (x : Fixups) (m : Map) : List Field :=
+  x.indirect.map (fun r =>
+    let p := addr m ".text"+r.offset
+    Field.mk .pc32 p p (x.target m r) (-(r.operand.width : Int))) ++
+  x.fixed.map fun r =>
+    let p := addr m ".text"+r.offset
+    ⟨.pc32,p,p,x.fixedTarget m r,-(r.operand.width : Int)⟩
+
+def opcodes (x : Fixups) (base : Nat) : List Field :=
+  let ops := x.indirect.map (fun r => (r.offset,r.operand)) ++ x.fixed.map (fun r => (r.offset,r.operand))
+  ops.flatMap fun (off,op) =>
+    let p := base+off
+    let positions := (List.range op.opcode.length).map (fun i => p-(i+1)) ++
+      List.range' (p+4) op.trailing.length
+    positions.map fun q => ⟨.literal,q,q,0,0⟩
+
+def Installed (x : Fixups) (m : Map) (b : ByteArray) (o : Relr.Dynamic.Dso) :=
+  (∀ r ∈ x.indirect,
+    let p := addr m ".text"+r.offset
+    let dest := x.target m r
+    r.operand.Intact b p ∧
+    fits dest (p+r.operand.width) ∧ number b p 4 = disp dest (p+r.operand.width) ∧
+    ∃ s ∈ o.symbols[r.sym]?.toList, Relr.Dynamic.Request.mk dest (.glob s) ∈ o.rs) ∧
+  (∀ p ∈ x.locals,
+    rebaseRequest o (p.site m) (p.value m) ∈ o.rs) ∧
+  ∀ r ∈ x.fixed,
+    let p := addr m ".text"+r.offset
+    let dest := x.fixedTarget m r
+    r.operand.Intact b p ∧
+    fits dest (p+r.operand.width) ∧ number b p 4 = disp dest (p+r.operand.width) ∧
+    rebaseRequest o dest (r.anchor.address m) ∈ o.rs
+
+instance (x : Fixups) (m : Map) (b : ByteArray) (o : Relr.Dynamic.Dso) :
+    Decidable (x.Installed m b o) := by
+  unfold Installed fits
+  infer_instance
+
+end Fixups
+end LinkReference.Dynamic

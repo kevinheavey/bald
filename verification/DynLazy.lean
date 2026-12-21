@@ -49,6 +49,16 @@ def start (policy : Policy) (symbols : List Symbol) (o : Dso) : State :=
   ⟨relocate symbols o.mem rows o.src.bias (rows.map Request.lower) policy.dynamicWeak,
     fun _ => !eager policy o.dir.ts⟩
 
+/-- Share the prepared memory across all loader observations. -/
+def preparedStart (policy : Policy) (symbols : List Symbol) (o : Dso) : State :=
+  let rows := initialRows policy o
+  let image := prepareWrites symbols o.mem rows o.src.bias (rows.map Request.lower) policy.dynamicWeak
+  ⟨image.mem,fun _ => !eager policy o.dir.ts⟩
+
+@[csimp] theorem start_compiled : start = preparedStart := by
+  funext policy symbols o
+  simp only [start,preparedStart,prepareWrites_eq]
+
 /-- Every original request still has either its re-entry value or
 the value of the matching resolution. Outside bytes never change. -/
 structure Valid (policy : Policy) (symbols : List Symbol) (o : Dso) (st : State) : Prop where

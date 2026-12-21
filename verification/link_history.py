@@ -244,12 +244,12 @@ def lean_controls(trace):
     damaged_after[2] = row[1]
     reject(damaged_after, "unjustified rejection or damaged output", previous + "\n")
 
-    def changed(args, path, data, reason):
+    def changed(args, path, data, reason, prior=""):
         # Reuse the captured names and argv, including -T and the archive.
         original = path.read_bytes()
         try:
             path.write_bytes(data)
-            reject(args, reason)
+            reject(args, reason, prior)
         finally:
             path.write_bytes(original)
 
@@ -263,6 +263,17 @@ def lean_controls(trace):
         damaged = bytearray(path.read_bytes())
         damaged[offset] ^= 1
         changed(row, path, damaged, reason)
+
+    # The history profile ignores non-allocated stack notes. Only the fresh
+    # reference rejects this request, even on an otherwise justified refusal.
+    for args, prior, reason in ((row, "", "fresh Lean comparison"),
+                                (refused, previous + "\n", "unexpected Lean refusal")):
+        obj = Path(args[3]) / "left.o"
+        damaged = bytearray(obj.read_bytes())
+        elf = Elf(damaged)
+        note = section(elf, ".note.GNU-stack")
+        damaged[elf.shoff + note["idx"] * elf.shentsize + 8] |= 4
+        changed(args, obj, damaged, reason + ": unsupported stack request", prior)
 
     def example(arg):
         return next(line.split() for line in trace.links if arg in line.split()[4:])
@@ -309,6 +320,38 @@ def lean_controls(trace):
     unwind_controls(trace, changed)
     placement_controls(trace, changed)
     print("Lean rejected source, executable, forwarding, argv, script, archive and rejection mutations.", flush=True)
+
+
+def lean_history(trace, directory):
+    directory.mkdir()
+    subprocess.run([*lean_command("LinkReplay"), "--emit-dir", directory], check=True,
+                   text=True, input="\n".join(trace.links) + "\n")
+    count = len(trace.layout) // 2
+    require(len(list(directory.iterdir())) == count, "wrong number of fresh Lean executables")
+    for i in range(count):
+        image = directory / str(i)
+        image.chmod(0o700)
+        expected = (trace.root / str(i) / "expected").read_bytes()
+        run = subprocess.run([image], capture_output=True, timeout=5)
+        require(run.returncode == 0 and run.stdout == expected,
+                f"Lean revision {i}: expected {expected!r}, got {run}")
+    print(f"Executed {count} incremental Lean links identical to fresh links and matching both Bald runs.",
+          flush=True)
+    # Use the same last good request on either side of two consecutive
+    # failures. A complete baseline needs no work. A short or damaged one
+    # must be repaired exactly once, then survive both failures.
+    first = next(i for i, line in enumerate(trace.links) if line.startswith("rejected "))
+    last = trace.links[first - 1]
+    require(trace.links[first + 1].startswith("rejected "), "missing consecutive refusals")
+    history = "\n".join([last, *trace.links[first:first + 2], last]) + "\n"
+    image = (directory / str(first - 1)).read_bytes()
+    for seed, nulls in [(image, 2), (image[:32], 1), (bytes(x ^ 0xff for x in image) + b"old", 1)]:
+        path = directory.parent / "baseline"
+        path.write_bytes(seed)
+        run = subprocess.run([*lean_command("LinkReplay"), "--baseline", path], check=True,
+                             text=True, input=history, stdout=subprocess.PIPE)
+        require(f", {nulls} edits needed none." in run.stdout, f"wrong null edit count: {run.stdout}")
+    print("Lean repaired stale baselines and retained the file across consecutive errors.", flush=True)
 
 
 def thunk_controls(trace, replay):
@@ -583,7 +626,8 @@ def main():
     cli.add_argument("--linker", type=Path, required=True)
     cli.add_argument("--work-dir", type=Path)
     cli.add_argument("--manifest", type=Path, help="new file for Lean and adjacent snapshot directory")
-    cli.add_argument("--lean", action="store_true", help="run relocation replay and ET_REL negative controls")
+    cli.add_argument("--lean", action="store_true",
+                     help="compare and run fresh Lean links, replay relocations and check mutations")
     cli.add_argument("--triples", action="store_true", help="exercise all ordered triples instead of pairs")
     args = cli.parse_args()
     with tempfile.TemporaryDirectory(dir=args.work_dir) as root:
@@ -602,6 +646,7 @@ def main():
                 print(*trace.links, sep="\n", file=file)
             (trace.root / "layout").write_text("\n".join(trace.layout) + "\n")
         if args.lean:
+            lean_history(trace, Path(root).resolve() / "lean")
             lean_controls(trace)
             replay = Path(__file__).with_name("LinkLayoutReplay.lean")
             thunk_controls(trace, replay)

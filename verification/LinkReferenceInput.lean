@@ -1,4 +1,5 @@
 import LinkReferenceLoad
+import LinkReferenceOrdinary
 import LinkReferenceThin
 import LinkReferenceOrigin
 
@@ -7,28 +8,21 @@ unsupported semantics rather than silently omit a live contribution. -/
 namespace LinkReference
 open LinkObjects LinkPlan LinkResolve Relr.Elf Relr.Elf.Objects
 
+/-- Placement convention for an absent ELF callback array. -/
+inductive ArrayAnchor where
+  | code | data
+
 structure Request where
   regular : List ByteArray
   archives : List Archive := []
   gc : Bool := false
   options : LinkOptions := {}
-
-private def ordinary (n : List Nat) (flags kind : Nat) : Bool :=
-  let name := String.ofList (n.map Char.ofNat)
-  let family := fun (base : String) => name == base || name.startsWith (base ++ ".")
-  match flags &&& 0x407, kind with
-  | 0x403, 1 => family ".tdata"
-  | 0x403, 8 => family ".tbss"
-  | 6, 1 => family ".text"
-  | 2, 1 => family ".rodata" || isUnwind n
-  | 2, 0x70000001 => isUnwind n
-  | 3, 1 => family ".data"
-  | 3, 8 => family ".bss"
-  | _, _ => false
+  arrayAnchor : ArrayAnchor := .code
 
 /-- Reject unsupported allocated sections and executable stack requests
 even in archive members which a particular link does not extract. -/
-def inspectSections (b : ByteArray) (f : FileInfo) : ResultOf Unit := do
+def inspectSections (b : ByteArray) (f : FileInfo) (rs : Packing.ScriptLayout.Rules := some [])
+    (exceptions := false) : ResultOf Unit := do
   need (f.symbols.toList.all fun sym => sym.sect != shnCommon || sym.binding == 1)
     "expected global COMMON declaration"
   let some strings := f.sections[number b 62 2]? | throw "no section names"
@@ -48,8 +42,9 @@ def inspectSections (b : ByteArray) (f : FileInfo) : ResultOf Unit := do
         members := id :: members
     if s.flags &&& 2 != 0 && s.size > 0 then
       let a := number b (atHeader+48) 8
-      need (ordinary name s.flags s.kind)
-        "expected ordinary .text, .rodata, .eh_frame, .data or zero-fill .bss or TLS data"
+      need (ordinarySection rs name s.flags s.kind (number b 18 2) ||
+        (exceptions && (s.flags == 2 || s.flags == 0x202) && s.kind == 1 && isExceptionTable name))
+        "expected ordinary code, data, .eh_frame, TLS or a compatible script-selected input"
       need (a == 0 || maxAlignment % a == 0) "invalid section alignment"
     if s.kind == 4 || s.kind == 9 then
       need (s.info > 0 && s.info < f.sections.size) "bad relocation target"
@@ -57,8 +52,8 @@ def inspectSections (b : ByteArray) (f : FileInfo) : ResultOf Unit := do
   need (f.sections.toList.all fun s => s.flags &&& 0x200 == 0 || members.contains s.index)
     "section without group"
 
-def inspect (b : ByteArray) : ResultOf Unit := do
-  inspectSections b (← readInfoAs 8 1 b)
+def inspect (b : ByteArray) (rs : Packing.ScriptLayout.Rules := none) : ResultOf Unit := do
+  inspectSections b (← readInfoAs 8 1 b) rs
 
 def Contained (j : Job) :=
   ∀ a ∈ sites j.source (oracle j.source.input),
@@ -93,20 +88,23 @@ instance (j : Job) : Decidable (Supported j) := by
 /-- The final group of GNU archives is searched as one pool. Each
 directory uses offsets relative to its own file. Object numbers continue
 across archive boundaries, including members with no exports. -/
-def archiveGroup (base : Nat) : List Archive → optParam ReadMode .reference → ResultOf (List ByteArray)
-  | [], _ => pure []
-  | b :: rest, mode => do
-    let files ← b.lazyMembers base mode
-    let others ← archiveGroup (base + files.length) rest mode
+def archiveGroup (base : Nat) : List Archive → optParam ReadMode .reference →
+    optParam Ar.Reader (@unitFile) → ResultOf (List ByteArray)
+  | [], _, _ => pure []
+  | b :: rest, mode, decode => do
+    let files ← b.lazyMembers base mode decode
+    let others ← archiveGroup (base + files.length) rest mode decode
     return files ++ others
 
 def Request.members (r : Request) : ResultOf (List ByteArray) :=
   archiveGroup r.regular.length r.archives
 
 private def decode (r : Request) : ResultOf Job := do
-  need (r.options.definitions.all fun a => a.value < 2^64) "assignment outside ELF64"
+  need (r.options.definitions.all fun a =>
+    a.value < 2^64 && a.index == r.options.assignmentIndex a.defn.key) "invalid assignment"
   let members ← r.members
-  for b in r.regular ++ members do inspect b
+  let rs := Packing.ScriptLayout.rules r.options
+  for b in r.regular ++ members do inspect b rs
   parseWith r.regular members r.gc r.options .reference
 
 def prepare (r : Request) : ResultOf Job := do
@@ -124,6 +122,15 @@ theorem supported {r : Request} {j : Job} (ok : prepare r = .ok j) : Supported j
     · cases ok
       assumption
     · contradiction
+
+theorem assignment_index {r : Request} {j : Job} (ok : prepare r = .ok j) {a : Assignment}
+    (h : a ∈ r.options.definitions) : a.index = r.options.assignmentIndex a.defn.key := by
+  obtain ⟨job,parsed,_⟩ := bind_read ok
+  obtain ⟨_,checked,_⟩ := bind_read parsed
+  unfold need at checked
+  split at checked <;> try contradiction
+  rename_i pass
+  exact eq_of_beq ((Bool.and_eq_true ..).mp (List.all_eq_true.mp pass a h)).2
 
 theorem prepared_inputs {r : Request} {j : Job} (ok : prepare r = .ok j) :
     ∃ ms, r.members = .ok ms ∧ parseWith r.regular ms r.gc r.options .reference = .ok j := by

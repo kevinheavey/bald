@@ -17,6 +17,15 @@ fn an_archive_is_told_from_one_that_differs_anywhere() {
     let hash = probe_hash(&bytes);
     let noted = members(&bytes, hash).unwrap();
     assert_eq!(noted.len(), 4);
+    let owner = std::thread::current().id();
+    bald_execution::set_explicit_workers(Some(1));
+    let serial = bald_input_fingerprint::probe_hash_with_members(&bytes, &|_| {
+        assert_eq!(std::thread::current().id(), owner);
+        None
+    });
+    bald_execution::set_explicit_workers(None);
+    assert_eq!(serial, hash);
+    assert_eq!(members(&bytes, serial).as_deref(), Some(noted.as_ref()));
     for workers in [1, 4] {
         let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
         let other = bytes.clone();

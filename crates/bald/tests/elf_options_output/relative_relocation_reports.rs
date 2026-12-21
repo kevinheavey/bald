@@ -77,3 +77,53 @@ fn relative_relocation_reports_name_targets_and_relr_offsets() {
         }
     }
 }
+
+/// The addend a report line names (x86-64 only).
+fn reported_addend(line: &str) -> u64 {
+    let hex = line.split("addend: 0x").nth(1).unwrap_or_else(|| panic!("{line}"));
+    let digits: String = hex.chars().take_while(char::is_ascii_hexdigit).collect();
+    u64::from_str_radix(&digits, 16).unwrap()
+}
+
+/// A word naming a local IFUNC takes no IPLT slot in GNU mode: it is
+/// reported as IRELATIVE with the resolver as its addend, as GNU ld does,
+/// rather than crashing on the missing slot.
+#[test]
+fn relative_relocation_reports_name_local_ifunc_words() {
+    let Some(t) = AsmLinks::ready(&["clang"], true) else { return };
+    for (bits, target, word, emulation) in
+        [(64, "x86_64-linux-gnu", ".quad", "elf_x86_64"), (32, "i386-linux-gnu", ".long", "elf_i386")]
+    {
+        let object = t.obj_for(
+            &format!("ifunc{bits}"),
+            target,
+            &[],
+            &format!(
+                ".text\n.globl _start\n.type ifunc, @gnu_indirect_function\n_start:\nret\nifunc:\nret\n\
+                 .section .data.rel.ro.local,\"aw\",@progbits\n.p2align 2\n{word} ifunc\n{word} _start\n"
+            ),
+        );
+        for linker in [gnu_ld(), t.bald("ld.bfd")] {
+            let args =
+                ["-m", emulation, "-pie", "-z", "report-relative-reloc", "-z", "nopack-relative-relocs", &object];
+            let result = t.link_to(&linker, "ifunc", &args, false);
+            let text = String::from_utf8_lossy(&[result.stdout, result.stderr].concat()).into_owned();
+            assert!(result.status.success(), "{} {args:?}:\n{text}", linker.display());
+            let find = |kind: &str| {
+                text.lines()
+                    .find(|line| line.contains(&format!(" {kind} (offset:")))
+                    .unwrap_or_else(|| panic!("{} {args:?}: no {kind}:\n{text}", linker.display()))
+            };
+            let (ifunc, start) = (
+                find(&format!("R_{}_IRELATIVE", if bits == 64 { "X86_64" } else { "386" })),
+                find(&format!("R_{}_RELATIVE", if bits == 64 { "X86_64" } else { "386" })),
+            );
+            assert!(ifunc.contains("against 'ifunc' for section '.data.rel.ro.local'"), "{ifunc}");
+            assert!(start.contains("against '_start' for section '.data.rel.ro.local'"), "{start}");
+            if bits == 64 {
+                // The resolver is the one-byte `ret` after `_start`.
+                assert_eq!(reported_addend(ifunc), reported_addend(start) + 1, "{}:\n{text}", linker.display());
+            }
+        }
+    }
+}

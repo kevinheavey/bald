@@ -9,9 +9,11 @@ from link_history import History, Trace, movement, selection, config, stale, win
 from link_observed_build import build
 from link_discovery import chronology
 from link_moving import moving
+from link_patch_history import windows
 from link_folds import check as check_folds
 from link_rooms import check as check_rooms
 import link_stores
+from lean_replay import lean_command
 from link_observe import check_insertions, instrument
 from link_observe_failures import check_failures
 
@@ -19,7 +21,7 @@ HERE = Path(__file__).resolve().parent
 
 
 def captures(work):
-    for pattern in ("obs-unit-*", "obs-pin-*", "obs-stores-*"):
+    for pattern in ("obs-unit-*", "obs-pin-*", "obs-stores-*", "obs-patch-*"):
         yield from work.glob(pattern)
 
 
@@ -42,6 +44,9 @@ class Observed(History):
         queues = [s for s in self.observations if s.startswith("BALD_QUEUE ")]
         if len(queues) != int((self.work / "obs-stores-queue").is_file()):
             raise ValueError("inconsistent mapped queue captures")
+        patches = [s for s in self.observations if s.startswith("BALD_PATCH ")]
+        if len(patches) != int((self.work / "obs-patch-plan").is_file()):
+            raise ValueError("inconsistent in-place patch captures")
         self.trace.allocations.extend(s for s in self.observations if s.startswith("BALD_ROOM "))
         rows = [s.removeprefix("BALD_OBS ") for s in self.observations if s.startswith("BALD_OBS ")]
         if not rows:
@@ -117,10 +122,13 @@ def main():
         table = Observed(root / "table", linker, observer, Capture(root / "table-observed"))
         links.extend(moving(root, linker, table, compare))
         check_rooms(allocations + table.trace.allocations)
+        callers = Observed(root / "callers", linker, observer, Capture(root / "caller-observed"))
+        links.extend(windows(root, linker, callers, compare))
         link_stores.check(links, scan)
-        for replay in ("LinkObservedReplay.lean", "LinkPinsReplay.lean"):
-            subprocess.run(["lean", "-DwarningAsError=true", "--run", HERE / replay],
-                           input="\n".join(links) + "\n", text=True, check=True)
+        history = "\n".join(links) + "\n"
+        subprocess.run(lean_command("LinkObservedReplay"), input=history, text=True, check=True)
+        subprocess.run(["lean", "-DwarningAsError=true", "--run", HERE / "LinkPinsReplay.lean"],
+                       input=history, text=True, check=True)
 
 
 if __name__ == "__main__":

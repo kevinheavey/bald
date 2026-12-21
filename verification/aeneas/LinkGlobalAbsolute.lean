@@ -9,8 +9,8 @@ namespace LinkReference.GlobalValue
 set_option maxRecDepth 16384
 set_option maxHeartbeats 4000000
 
-def absolute (l : Layout) (x : Winning.Row) : Result Std.U64 := do
-  let ctx := LocalValue.layoutFor l x.file x.obj
+def absolute (map : Native.SectionMap) (l : Layout) (x : Winning.Row) : Result Std.U64 := do
+  let ctx := LocalValue.layoutFor map l x.file x.obj
   let obj := LocalValue.source x.bytes x.obj
   let id : InputSymbolId := ⟨0#u32, UScalar.cast .U32 (scalar x.index : Std.Usize)⟩
   let del ← Deletions.Insts.CoreDefaultDefault.default
@@ -26,8 +26,8 @@ theorem Input.position (h : Input x s spelling) :
   have fits := (Nat.lt_min.mp h.valid).1
   exact (BitVec.toNat_ofNat ..).trans (Nat.mod_eq_of_lt (by scalar_tac))
 
-theorem fixed (l : Layout) (h : Input x s spelling) (abs : s.shndx.val = shnAbs) :
-    absolute l x = ok s.value := by
+theorem fixed (map : Native.SectionMap) (l : Layout) (h : Input x s spelling) (abs : s.shndx.val = shnAbs) :
+    absolute map l x = ok s.value := by
   let n : Std.Usize := scalar x.index
   have small : n.val ≤ Std.U32.rMax := by rw [show n.val = _ from h.position]; exact Nat.le_of_lt_succ h.narrow
   have slot : (LocalValue.source x.bytes x.obj).symbols.val[n.val]? = some (LocalValue.symbol s) := by
