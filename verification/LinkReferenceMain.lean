@@ -1,5 +1,5 @@
 import LinkReferenceStripped
-import LinkReferenceWhole
+import LinkReferenceSequence
 
 /-! Small Linux front end. Only the IO boundary handles filenames.
 The checks read the same input snapshots as the producer. -/
@@ -9,7 +9,7 @@ private def usage :=
   "usage: link-reference (-o|--check|--audit|--audit-stripped) FILE [-e NAME] [-u NAME] " ++
   "[--gc-sections] [--defsym=NAME=VALUE] " ++
   "[--whole-archive|--no-whole-archive] " ++
-  "[--fortran-common|--no-fortran-common|--archive-mode=gnu] OBJ... [ARCHIVE... | --start-group ARCHIVE... --end-group]"
+  "[--fortran-common|--no-fortran-common|--archive-mode=gnu] (OBJ | ARCHIVE | --start-group ARCHIVE... --end-group)..."
 
 private def symbol (raw : String) : ResultOf SymbolName := do
   let xs := raw.toUTF8.data.toList.map UInt8.toNat
@@ -34,12 +34,16 @@ private def definition (raw : String) : ResultOf Assignment := do
   let [name,value] := raw.splitOn "=" | throw usage
   return ⟨← symbol name,← numberArg value⟩
 
+private inductive Argument where
+  | file (path : String) (whole : Bool)
+  | group (archives : List String)
+
 private structure Arguments where
   options : LinkOptions := {}
   gc : Bool := false
   whole : Bool := false
-  files : List (String × Bool) := []
-  group : List String := []
+  files : List Argument := []
+  group : Option (List String) := none
 
 private def option (a : Arguments) (flag arg : String) : ResultOf Arguments := do
   match flag with
@@ -52,52 +56,74 @@ private def option (a : Arguments) (flag arg : String) : ResultOf Arguments := d
   | _ => throw usage
 
 private def parse (a : Arguments) : List String → ResultOf Arguments
-  | [] => return a
-  | "--" :: files => return { a with files := (files.reverse.map (·,a.whole)) ++ a.files }
-  | "--whole-archive" :: rest => parse { a with whole := true } rest
-  | "--no-whole-archive" :: rest => parse { a with whole := false } rest
-  | "--start-group" :: rest => do
-    if a.whole then throw usage
-    let "--end-group" :: names := rest.reverse | throw usage
-    if names.isEmpty || names.any (fun n => n.startsWith "-") then throw usage
-    return { a with group := names.reverse }
-  | "--fortran-common" :: rest => parse { a with options.archiveMode := .fortran } rest
-  | "--no-fortran-common" :: rest => parse { a with options.archiveMode := .lazy } rest
-  | "--archive-mode=gnu" :: rest => parse { a with options.archiveMode := .gnu } rest
-  | "--gc-sections" :: rest => parse { a with gc := true } rest
-  | "--no-gc-sections" :: rest => parse { a with gc := false } rest
+  | [] => if a.group.isSome then throw usage else pure a
   | arg :: rest => do
-    if ["-e","--entry","-u","--undefined","--defsym"].contains arg then
-      let value :: tail := rest | throw usage
-      parse (← option a arg value) tail
-    else if arg.startsWith "-" then
-      let some flag := ["--entry","--undefined","--defsym"].find? (fun f => arg.startsWith (f ++ "="))
-        | throw usage
-      parse (← option a flag (arg.drop (flag.length + 1)).toString) rest
-    else parse { a with files := (arg,a.whole) :: a.files } rest
+    if let some names := a.group then
+      if arg == "--end-group" && !names.isEmpty then
+        return ← parse { a with group := none, files := .group names.reverse :: a.files } rest
+      if arg.startsWith "-" then throw usage
+      return ← parse { a with group := some (arg :: names) } rest
+    match arg with
+    | "--" => return { a with files := (rest.reverse.map fun s => .file s a.whole) ++ a.files }
+    | "--whole-archive" => parse { a with whole := true } rest
+    | "--no-whole-archive" => parse { a with whole := false } rest
+    | "--start-group" =>
+      if a.whole then throw usage
+      parse { a with group := some [] } rest
+    | "--fortran-common" => parse { a with options.archiveMode := .fortran } rest
+    | "--no-fortran-common" => parse { a with options.archiveMode := .lazy } rest
+    | "--archive-mode=gnu" => parse { a with options.archiveMode := .gnu } rest
+    | "--gc-sections" => parse { a with gc := true } rest
+    | "--no-gc-sections" => parse { a with gc := false } rest
+    | _ =>
+      if ["-e","--entry","-u","--undefined","--defsym"].contains arg then
+        let value :: tail := rest | throw usage
+        parse (← option a arg value) tail
+      else if arg.startsWith "-" then
+        let some flag := ["--entry","--undefined","--defsym"].find? (fun f => arg.startsWith (f ++ "="))
+          | throw usage
+        parse (← option a flag (arg.drop (flag.length + 1)).toString) rest
+      else parse { a with files := .file arg a.whole :: a.files } rest
+
+private inductive Bundle where
+  | required (xs : List Whole.Input)
+  | lazyRun (libs : List ByteArray)
+  | group (libs : List ByteArray)
+
+private def readBundle : Argument → IO Bundle
+  | .file name whole => do
+    let b ← IO.FS.readBinFile name
+    if !isArchive b then return .required [.object b]
+    if whole then return .required [.archive b]
+    return .lazyRun [b]
+  | .group names => do
+    let libs ← names.mapM fun (name : String) => IO.FS.readBinFile name
+    if !libs.all isArchive then throw (IO.userError "expected archives inside --start-group")
+    return .group libs
+
+/-- Preserve the default joint search for a run of ordinary archives.
+An explicit group always has its own search boundary. GNU mode scans
+ungrouped archives one at a time. -/
+private def bundle (gnu : Bool) (item : Bundle) (tail : List Bundle) : List Bundle :=
+  match item, tail with
+  | .required xs, .required ys :: rest => .required (xs ++ ys) :: rest
+  | .lazyRun xs, .lazyRun ys :: rest =>
+    if gnu then item :: tail else .lazyRun (xs ++ ys) :: rest
+  | _, _ => item :: tail
+
+private def stage : Bundle → Sequence.Stage
+  | .required xs => .required xs
+  | .lazyRun libs | .group libs => .group libs
 
 private def readRequest (args : List String) : IO Request := do
   let a ← IO.ofExcept (parse {} args)
   let opt := { a.options with
     forced := a.options.forced.reverse
     definitions := a.options.definitions.reverse }
-  if a.files.isEmpty && a.group.isEmpty then throw (IO.userError usage)
-  let files ← a.files.reverse.mapM fun (name,whole) => do
-    let b ← IO.FS.readBinFile name
-    return (b,whole)
-  let lazyArchive := fun (b,whole) => isArchive b && !whole
-  let early := files.takeWhile fun x => !lazyArchive x
-  let trailing := files.drop early.length
-  let required := early.map fun (b,_) =>
-    if isArchive b then Whole.Input.archive b else Whole.Input.object b
-  let objects ← IO.ofExcept (Whole.expand 0 required)
-  if !a.group.isEmpty then
-    let archives ← a.group.mapM fun (name : String) => IO.FS.readBinFile name
-    if !trailing.isEmpty || !archives.all isArchive then
-      throw (IO.userError "expected regular objects followed by a group of archives")
-    return ⟨objects,archives,a.gc,opt⟩
-  if !trailing.all lazyArchive then throw (IO.userError "expected archives after all regular objects")
-  return ⟨objects,trailing.map Prod.fst,a.gc,opt⟩
+  if a.files.isEmpty then throw (IO.userError usage)
+  let inputs ← a.files.reverse.mapM readBundle
+  let groups := inputs.foldr (bundle (opt.archiveMode == .gnu)) []
+  IO.ofExcept (Sequence.lower opt a.gc [] (groups.map stage))
 
 def main (args : List String) : IO Unit := do
   let mode :: name :: tail := args | throw (IO.userError usage)

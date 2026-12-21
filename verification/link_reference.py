@@ -173,6 +173,29 @@ def archive_policies(ref, producers, start, initialized, weak_data, larger):
         run(ref, "-o", "rejected", *options, regular, other, "conflict.a", failure="duplicate definition")
         require(not Path("rejected").exists(), "an archive collision left an image")
         rejected += 1
+    # Unbracketed archives in GNU mode need a second appearance of
+    # left.a. A group can find leaf without repeating the archive.
+    for label, args, code in [
+        ("repeat", [start, "left.a", "right.a", "left.a"], 29),
+        ("group", [start, "--start-group", "left.a", "right.a", "--end-group"], 29),
+        ("later", ["single.a", start, "lib.a"], 42),
+    ]:
+        image = Path("gnu-"+label)
+        inputs = ["--archive-mode=gnu", *args]
+        run(ref, "-o", image, *inputs)
+        run(ref, "--check", image, *inputs)
+        run(ref, "--audit", image, *inputs)
+        execute(image, code)
+        repeat = image.with_suffix(".repeat")
+        run(ref, "-o", repeat, *inputs)
+        require(repeat.read_bytes() == image.read_bytes(), (image, "unstable extraction"))
+        built += 1
+        for n, linker in enumerate(bfd):
+            alternate = image.with_suffix(f".alt{n}")
+            run(*linker, "-static", "--build-id=none", "-o", alternate, *args)
+            execute(alternate, code)
+            run(ref, "--audit", alternate, *inputs)
+            external += 1
     return built, external, rejected
 
 
@@ -1039,7 +1062,27 @@ def check(ref, producers):
         "whole-empty": [start, strong],
     }
     Path("empty-whole.a").write_bytes(b"!<arch>\n")
+    left = ["--start-group", "left.a", "--end-group"]
+    right = ["--start-group", "right.a", "--end-group"]
+    # Each earlier group must contribute only the members demanded at
+    # that point, in extraction order. Check against the exact flat link.
+    staged = {
+        "lazy-before-object": [start, fields, spare],
+        "lazy-before-whole": [start, strong, weak, spare, other],
+        "multiple-groups": [start, front, middle, leaf],
+        "separated-groups": [start, front, middle, spare, leaf],
+        "bare-before-group": [start, fields],
+        "early-group": [start, front, middle, leaf, spare],
+        "early-undefined": ["-u", "choose", strong, start],
+    }
     cases = [
+        ("lazy-before-object", 42, [start, "lib.a", spare], []),
+        ("lazy-before-whole", 17, [start, "single.a", *whole], []),
+        ("multiple-groups", 29, [start, *left, *right, *left], []),
+        ("separated-groups", 29, [start, *left, *right, spare, *left], []),
+        ("bare-before-group", 42, [start, "lib.a", *right], []),
+        ("early-group", 29, [start, "--start-group", *pair, "--end-group", spare], []),
+        ("early-undefined", 17, ["single.a", start], ["-u", "choose"]),
         ("whole-index", 11, [start, *whole], []),
         ("whole-no-index", 13, [*bare, start], []),
         ("whole-after", 17, [start, *whole, strong], []),
@@ -1152,6 +1195,8 @@ def check(ref, producers):
                               stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=10)
         require(lint.returncode == 0 and not lint.stderr, (case, lint.stderr))
         table = symbols(path)
+        if case in staged:
+            run(ref, "--check", path, *staged[case])
         if case in expanded:
             run(ref, "--check", path, *expanded[case])
             require(("mandatory_extra" in table) == (case not in {"whole-gc", "whole-empty"}),
@@ -1690,11 +1735,16 @@ def check(ref, producers):
         ([start, "--start-group", "lib.a", "bad.a", "--end-group"], "archive index mismatch"),
         ([start, "--whole-archive", "bad.a"], "archive index mismatch"),
         ([start, "--whole-archive", "single.a", strong], "duplicate definition"),
-        ([start, "lib.a", "--whole-archive", "single.a"], "expected archives"),
+        ([start, "lib.a", "--whole-archive", "single.a"], "duplicate definition"),
         ([start, "--whole-archive", "--start-group", "lib.a", "--end-group"], "usage"),
-        ([start, "lib.a", strong], "expected archives"),
-        ([start, "--start-group", strong, "--end-group"], "expected regular objects"),
-        ([start, "lib.a", "--start-group", "right.a", "--end-group"], "expected regular objects"),
+        ([start, "lib.a", strong], "duplicate definition"),
+        ([start, *left, *right], "unresolved symbol"),
+        ([start, *left, "right.a"], "unresolved symbol"),
+        (["--archive-mode=gnu", start, *pair], "unresolved symbol"),
+        (["single.a", start], "unresolved symbol"),
+        ([start, strong, "bad.a", spare], "archive index mismatch"),
+        ([start, "--start-group", strong, "--end-group"], "expected archives inside"),
+        ([start, "--start-group", *left, "--end-group"], "usage"),
         ([start, "--start-group", "lib.a"], "usage"),
         ([start, "--start-group", "--end-group"], "usage"),
         ([start, "--end-group"], "usage"),

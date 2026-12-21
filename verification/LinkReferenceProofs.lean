@@ -1,3 +1,4 @@
+import LinkReferenceSequenceProofs
 import LinkReferenceWholeProofs
 import LinkReferenceReplay
 import LinkReferenceFold
@@ -64,6 +65,8 @@ run_cmd do
       ``LinkObjects.Rows.ordered, ``LinkObjects.Records.count, ``link_payload, ``audit_payload,
       ``retains_marker, ``marker_iff, ``marker_kept, ``LinkPlan.kept_sibling, ``LinkPlan.path_iff,
       ``Operand.writer, ``selected_member, ``relocation,
+      ``Sequence.Processes.preserves, ``Sequence.correct, ``Sequence.complete,
+      ``Sequence.once, ``Sequence.advance_exact, ``Sequence.advance_success, ``Sequence.occurrence, ``Sequence.lower_exact,
       ``Whole.physical, ``Whole.expand_iff, ``Whole.interval, ``Whole.prepared_slot,
       ``linked, ``executable_entry, ``verifyAt_iff, ``auditImage_iff, ``audited_link,
       ``audit_agrees, ``revision_agrees, ``LinkReference.compare, ``LinkPlan.Correct.targets, ``LinkObjects.archive_exact] do

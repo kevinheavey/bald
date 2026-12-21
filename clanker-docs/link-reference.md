@@ -23,13 +23,14 @@ python3 verification/link_reference.py "$ref" --bald target/debug/bald-elf
 ```
 
 For a direct link, supply a new output filename. Options may appear
-among the input files. Use `--` to end option processing. Place lazy
-GNU archives after all required objects. The reference treats the trailing
-archives as one group. You can use `--start-group` and `--end-group`
-around them explicitly. Repeated scans allow circular dependencies.
-For GNU ld, use the delimiters when comparing a link that needs a
-rescan. Its default left-to-right archive processing can give a
-different result.
+among the input files. Use `--` to end option processing. You may mix
+objects, GNU archives and explicit groups. By default a consecutive
+run of lazy archives forms one search group. Use `--start-group` and
+`--end-group` to set boundaries explicitly. A group can rescan earlier
+members to satisfy dependencies introduced by later members of that
+group. The search closes before the next object or group. Repeat an
+archive to search it again for newly required names. This differs from
+linkers that keep lazy definitions for later backward references.
 
 * `-e NAME` or `--entry=NAME` selects the entry point, defaulting to `_start`.
 * Each `-u NAME` or `--undefined=NAME` requires a definition. The entry
@@ -39,12 +40,13 @@ different result.
   prefix. Duplicate strong definitions fail.
 * `--whole-archive` loads every member of subsequent GNU archives at
   that point in the object list. `--no-whole-archive` restores lazy
-  extraction. Put any required archives before the lazy group and
-  turn off whole-archive mode before `--start-group`. Regular objects
-  are unaffected by these switches. Section GC still applies.
+  extraction. Turn off whole-archive mode before `--start-group`.
+  Regular objects are unaffected by these switches. Section GC still applies.
 * `--fortran-common` lets later archive members override COMMON with
   strong definitions. `--archive-mode=gnu` considers earlier archive
-  members too, and excludes function providers for these upgrades.
+  members in the same group too, and excludes function providers for
+  these upgrades. In this mode each ungrouped archive is a separate
+  search, so circular dependencies may require an explicit group.
   `--no-fortran-common` restores ordinary lazy extraction, the default.
   The last extraction option takes effect.
 * `--gc-sections` enables collection. `--no-gc-sections` disables it.
@@ -53,6 +55,8 @@ different result.
 ```sh
 "$ref" -o fresh start.o functions.o
 "$ref" -o cycle start.o --start-group left.a right.a --end-group
+"$ref" -o again --archive-mode=gnu start.o left.a right.a left.a
+"$ref" -o ordered start.o helpers.a extra.o --start-group left.a right.a --end-group
 "$ref" -o full start.o --whole-archive plugin.a --no-whole-archive helpers.a
 "$ref" -o custom -e boot -u hook --gc-sections --defsym=limit=0x80 start.o libhelpers.a
 "$ref" --check fresh start.o functions.o
@@ -189,6 +193,16 @@ support personality routines and language-specific exception data.
   consumes no file number. Long filenames may be referenced only at
   the start of an entry. Members without exported symbols have no
   index entries.
+* [Sequence.lower_exact](../verification/LinkReferenceSequenceProofs.lean)
+  characterizes how the command line becomes an ordered request.
+  `advance_exact` describes each earlier search by the decoded input
+  prefix, the extraction trace and the exact bytes of each selected
+  member. `occurrence` traces these bytes to a physical archive header.
+  `once` excludes repeated file slots within a search. `advance_success`
+  shows that copying the selection cannot fail on decoded inputs that
+  pass inspection. Later steps preserve every regular slot from this
+  prefix. `Sequence.correct` and `Sequence.complete` compose these
+  ordered searches with the executable and buildability theorems.
 * [Trace.reason and upgrade_closed](../verification/LinkReferenceUpgrade.lean)
   give each extracted member an earlier strong reference or a tentative
   declaration that requested an upgrade. The selected pair is the first
@@ -196,7 +210,7 @@ support personality routines and language-specific exception data.
   modes give priority to archive order. When extraction finishes, every
   eligible upgrade has a real strong definition in the selected objects.
   Later COMDAT selection can still discard its section. These policies
-  apply to the concatenated member lists of the final group. They
+  apply to the concatenated member lists of each search. They
   cover the tested COMMON cases, with
   no claim about general GNU or LLD option compatibility.
 * [Sources.unique](../verification/LinkReferenceIdentity.lean) identifies
@@ -635,8 +649,8 @@ locate each mandatory member between its neighbors, follow physical
 headers through the end of the file, and identify the precise regular
 object slot and declarations assigned to that input. By default
 a COMMON declaration supplies a name and does not request an archive
-upgrade. Regular objects inside a group, multiple explicit groups and
-required inputs after lazy archives are outside this profile.
+upgrade. Explicit groups contain only lazy archives. Nested groups,
+regular objects and options within a group are unsupported.
 
 The proofs use the little-endian integer reader, ABI relocation
 codes and decoding of GNU archive filenames. They check
