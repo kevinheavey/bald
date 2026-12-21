@@ -12,16 +12,45 @@ impl MapOptions<'_> {
         cross_reference: &[u8],
         render: impl FnOnce(bool, &[u8]) -> Vec<u8>,
     ) -> anyhow::Result<()> {
-        bald_elf_map::output::dispatch(
+        self.write_parts(par, transaction, cross_reference, |lld, prefix| vec![render(lld, prefix)])
+    }
+
+    /// Keep the map and its cross reference separate until both sinks
+    /// have received the same ordered list of pieces.
+    #[inline(always)]
+    pub fn write_parts(
+        self,
+        par: &bald_par::Par,
+        transaction: &OutputTransaction,
+        cross_reference: &[u8],
+        render: impl FnOnce(bool, &[u8]) -> Vec<Vec<u8>>,
+    ) -> anyhow::Result<()> {
+        use std::borrow::Cow;
+        use std::io::Write;
+        let refs = (!cross_reference.is_empty()).then_some(Cow::Borrowed(cross_reference));
+        bald_elf_map::output::dispatch_parts(
             (self.path, self.print),
             self.lld,
-            cross_reference,
-            |lld| render(lld, self.archive_members),
-            |path, bytes| {
-                bald_output_io::write_artifact(par, path, bytes, transaction)
+            refs.as_slice(),
+            |lld| {
+                render(lld, self.archive_members)
+                    .into_iter()
+                    .map(Cow::Owned)
+                    .chain(refs.iter().cloned())
+                    .collect::<Vec<_>>()
+            },
+            |path, data| {
+                let parts: Vec<_> = data.iter().map(AsRef::as_ref).collect();
+                bald_output_prepopulate::artifact::write(par, path, &parts, transaction)
                     .with_context(|| format!("cannot write map file {}", path.display()))
             },
-            |bytes| Ok(std::io::Write::write_all(&mut std::io::stdout().lock(), bytes)?),
+            |data| {
+                let mut stdout = std::io::stdout().lock();
+                for part in data {
+                    stdout.write_all(part)?;
+                }
+                Ok(())
+            },
         )
     }
 }

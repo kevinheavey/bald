@@ -215,11 +215,12 @@ pub fn finish<'link>(
         lld: args.elf.linking.ld_lld,
         archive_members: archive_members.map_or(&[], Vec::as_slice),
     }
-    .write(par, output_transaction, &[], |lld, archive| {
+    .write_parts(par, output_transaction, &[], |lld, archive| {
         let order: Vec<_> =
             (0..bin.outsecs.secs.len()).map(bald_layout_merge_types::OutputSectionId::from_usize_unchecked).collect();
-        let mut map = archive.to_vec();
-        map.extend(bald_elf_map::render_map(
+        bald_elf_map::render_map_parts(
+            par,
+            archive,
             files,
             &*resolution,
             bald_elf_map::MapLayout {
@@ -232,8 +233,7 @@ pub fn finish<'link>(
                 script: args.elf.script.script_sections.as_deref(),
             },
             (lld, diagnostics.demangles()),
-        ));
-        map
+        )
     })?;
     timer.phase("write");
     if bald_elf_post::requested(args.elf) {

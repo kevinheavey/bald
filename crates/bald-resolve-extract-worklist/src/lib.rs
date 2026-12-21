@@ -270,10 +270,9 @@ pub fn queue_file_seeds<'link, 'table>(
 #[inline]
 pub fn keeps_seed(lazy: &LazyTable, entry: &QueueEntry<'_>) -> bool {
     if entry.local {
-        return entry.entry.regular_state(lazy) == Definition::None;
+        return entry.entry.regular_state(lazy).needs_provider(false);
     }
-    let state = entry.definition_state(lazy);
-    if entry.upgrade_common { state != Definition::Real } else { state == Definition::None }
+    entry.definition_state(lazy).needs_provider(entry.upgrade_common)
 }
 
 #[cfg(test)]

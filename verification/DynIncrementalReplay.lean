@@ -1,6 +1,6 @@
 import IndexedList
 import DynLoaded
-import DynIncrementalPhysical
+import DynIncrementalExports
 import DynIncrementalBare
 
 open Relr.Dynamic.Incremental
@@ -55,8 +55,12 @@ private def live (path stem : String) : IO (List Relr.Dynamic.Observation) := do
   return observed
 
 def main (args : List String) : IO Unit := do
-  let [dir] := args | throw (IO.userError "expected incremental fixtures")
-  bareCases (dir ++ "/bare")
+  let (dir,reference) ← match args with
+    | [dir] => do
+      bareCases (dir ++ "/bare")
+      pure (dir,false)
+    | ["--reference",dir] => pure (dir,true)
+    | _ => throw (IO.userError "expected [--reference] incremental fixtures")
   let mut changedIndex := false
   for series in ["imports","exports"] do
     let path := dir ++ "/" ++ series ++ "/"
@@ -71,7 +75,10 @@ def main (args : List String) : IO Unit := do
         let b ← live path (num ++ ".cold")
         unless a == b do throw (IO.userError s!"{num} changed targets")
       let replace := kind != "full"
-      unless checkPair prev warm cold replace do
+      let matchesFresh := fun (o : Opened) =>
+        checkPair prev o cold replace &&
+          (!reference || series != "exports" || Exports.agree o.obj cold.obj)
+      unless matchesFresh warm do
         throw (IO.userError s!"{series}/{route}: mismatch {repr warm.image} vs {repr cold.image}")
       if !(decide (warm.table.Perm cold.table)) then changedIndex := true
       if kind == "replace" then
@@ -81,7 +88,7 @@ def main (args : List String) : IO Unit := do
         if idx == num then
           let bad ← IO.FS.readBinFile (path ++ suffix)
           if let .ok corrupt := reopen bad then
-            if checkPair prev corrupt cold replace then throw (IO.userError s!"accepted {label}")
+            if matchesFresh corrupt then throw (IO.userError s!"accepted {label}")
       edits := ⟨warm,cold,replace⟩ :: edits
       prev := warm.image
     unless replay empty edits.reverse do throw (IO.userError "history mismatch")

@@ -978,6 +978,65 @@ fn arm64ec_local_entry_thunks_survive_gc_and_prevent_incorrect_icf() {
     }
 }
 
+/// A range's first function with an entry thunk starts four bytes into the
+/// range's page, after its offset. Range-extension islands must not take
+/// that lead for a misplaced range and move the code by most of a page,
+/// which left later 16-byte-aligned functions misaligned.
+#[test]
+fn arm64ec_range_thunks_keep_a_padded_range_start() {
+    let Some(t) = P::with_tools() else { return };
+    let triple = "arm64ec-w64-windows-gnu";
+    let functions = t.assemble(
+        "padded",
+        triple,
+        r#"
+            .section .text,"xr",discard,func
+            .globl func
+            .p2align 2
+        func:
+            tbz w0, #0, far
+            ret
+            .section .text,"xr",discard,mid
+            .globl mid
+            .p2align 4
+        mid:
+            ret
+            .space 0x10000
+            .section .text,"xr",discard,far
+            .globl far
+            .p2align 4
+        far:
+            ret
+            .section .wowthk$aa,"xr",discard,thunk
+            .globl thunk
+            .p2align 2
+        thunk:
+            mov w0, #10
+            ret
+            .section .hybmp$x,"yi"
+            .symidx func
+            .symidx thunk
+            .word 1
+            .data
+            .rva func
+            .rva mid
+            .rva far
+        "#,
+    );
+    let start = t.assemble("start", triple, ".text\n.globl entry\nentry: ret\n");
+    let exe = t.path("padded.exe");
+    let driver = bald_test_support_base::bald_as(t.dir.path(), "ld.lld");
+    run(Command::new(&driver)
+        .args(["--no-fork", "-m", "arm64ecpe", "-e", "entry", "-o"])
+        .arg(&exe)
+        .arg(&functions)
+        .arg(&start));
+    let data = pe_section_bytes(&exe, b".data");
+    let rva = |i| Le::get_at::<u32>(&data, i);
+    // lld-link: func, its thunk island, then mid on the same page.
+    assert_eq!((rva(0), rva(4), rva(8)), (0x1004, 0x1020, 0x11030));
+}
+
 #[test]
 fn arm64_branch_addends_reserve_thunks() {
     let Some(t) = P::with_tools_quiet() else { return };

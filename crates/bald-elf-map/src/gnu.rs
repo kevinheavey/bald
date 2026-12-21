@@ -4,8 +4,14 @@ use bald_input_types::{FileRef, GlobalId, InputSectionId};
 use bald_resolve_types::{Definition, Resolution};
 use std::io::Write;
 
-pub fn render(files: &[FileRef], resolution: &Resolution, layout: MapLayout<'_, '_>, demangle: bool) -> Vec<u8> {
-    let mut out = Vec::new();
+pub fn render(
+    (par, mut parts): crate::Destination<'_>,
+    out: &mut Vec<u8>,
+    files: &[FileRef],
+    resolution: &Resolution,
+    layout: MapLayout<'_, '_>,
+    demangle: bool,
+) {
     let elf32 = files.first().is_some_and(|file| file.elf32);
     let width = if elf32 { 10 } else { 18 };
     let _ = writeln!(out, "\nMemory Configuration\n");
@@ -65,7 +71,11 @@ pub fn render(files: &[FileRef], resolution: &Resolution, layout: MapLayout<'_, 
         symbols[output.index()].push((placed.map(|_| id), address, global.name()));
     }
     for list in &mut symbols {
-        list.sort_unstable();
+        if let Some(par) = par.filter(|_| list.len() >= 16384) {
+            par.sort_unstable(list);
+        } else {
+            list.sort_unstable();
+        }
     }
     let extras = extra_symbols::<false>(files, resolution, layout);
     let thunks = thunks(layout);
@@ -84,7 +94,7 @@ pub fn render(files: &[FileRef], resolution: &Resolution, layout: MapLayout<'_, 
         }
         out.push(b'\n');
         let list = &symbols[id.index()];
-        let (unplaced, mut remaining) = list.split_at(list.partition_point(|entry| entry.0.is_none()));
+        let (unplaced, placed) = list.split_at(list.partition_point(|entry| entry.0.is_none()));
         let print_symbols = |out: &mut Vec<u8>, list: &[(Option<InputSectionId>, u64, &[u8])]| {
             for &(_, address, name) in list {
                 let _ = writeln!(
@@ -94,26 +104,30 @@ pub fn render(files: &[FileRef], resolution: &Resolution, layout: MapLayout<'_, 
                 );
             }
         };
-        for &input in &inputs[id.index()] {
-            let fi = input.file().index();
-            let si = input.section().index();
-            let object = files[fi];
-            let (_, offset, size) = contribution(files, layout, input).expect("grouped contribution");
-            let name = String::from_utf8_lossy(object.section_name(&object.sections[si]));
-            if name.len() > 14 {
-                let _ = writeln!(out, " {name}");
-                let _ = write!(out, "{:16}", "");
-            } else {
-                let _ = write!(out, " {name:<14} ");
+        crate::append_rows((par, parts.as_deref_mut()), out, &inputs[id.index()], |out, _, chunk| {
+            let Some(&first) = chunk.first() else { return };
+            let mut remaining = &placed[placed.partition_point(|entry| entry.0 < Some(first))..];
+            for &input in chunk {
+                let fi = input.file().index();
+                let si = input.section().index();
+                let object = files[fi];
+                let (_, offset, size) = contribution(files, layout, input).expect("grouped contribution");
+                let name = String::from_utf8_lossy(object.section_name(&object.sections[si]));
+                if name.len() > 14 {
+                    let _ = writeln!(out, " {name}");
+                    let _ = write!(out, "{:16}", "");
+                } else {
+                    let _ = write!(out, " {name:<14} ");
+                }
+                let _ = write!(out, "{:#0width$x} {:#10x} ", section.addr + offset, size);
+                object.origin.source(object.name).with_gnu_display_bytes(|name| out.extend_from_slice(name));
+                out.push(b'\n');
+                let count = remaining.iter().take_while(|entry| entry.0 == Some(input)).count();
+                print_symbols(out, &remaining[..count]);
+                remaining = &remaining[count..];
             }
-            let _ = write!(out, "{:#0width$x} {:#10x} ", section.addr + offset, size);
-            object.origin.source(object.name).with_gnu_display_bytes(|name| out.extend_from_slice(name));
-            out.push(b'\n');
-            let count = remaining.iter().take_while(|entry| entry.0 == Some(input)).count();
-            print_symbols(&mut out, &remaining[..count]);
-            remaining = &remaining[count..];
-        }
-        print_symbols(&mut out, unplaced);
+        });
+        print_symbols(out, unplaced);
         for &(_, address, size) in thunks.iter().filter(|(owner, _, _)| *owner == id) {
             let _ = writeln!(out, " {:14} {address:#0width$x} {size:#10x} linker stubs", format!("{name}.stub"));
         }
@@ -146,5 +160,4 @@ pub fn render(files: &[FileRef], resolution: &Resolution, layout: MapLayout<'_, 
             );
         }
     }
-    out
 }

@@ -38,9 +38,15 @@ bald-input-decompress.workspace = true
 bald-output-debug-split.workspace = true
 bald-output-gdb-inputs.workspace = true
 bald-output-io.workspace = true
+bald-output-prepopulate.workspace = true
 bald-output-patch.workspace = true
 bald-output-populate.workspace = true
 memmap2.workspace = true
+
+rayon.workspace = true
+
+[dev-dependencies]
+bald-test-support-par.workspace = true
 
 [lints]
 workspace = true

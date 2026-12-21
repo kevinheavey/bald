@@ -471,9 +471,9 @@ fn try_persist(
         threads,
         &records,
         |r| r.data.len(),
-        |r| -> std::io::Result<(Option<Prepared>, Option<u64>)> {
+        |r| -> std::io::Result<(Option<Prepared>, Option<u64>, bool)> {
             if r.data.starts_with(b"!<arch>\n") || r.data.starts_with(b"!<thin>\n") {
-                return Ok((archives.record_blob(r).map(Prepared::Encoded), None));
+                return Ok((archives.record_blob(r).map(Prepared::Encoded), None, false));
             }
             let hash = memo.prepare(r.path, r.data, r.size, (r.mtime_ns, r.stamp));
             // The member's hash, which the hashes this link keeps take too:
@@ -498,7 +498,7 @@ fn try_persist(
                     size_relocations.store(true, Ordering::Relaxed);
                 }
                 let Some(blob) = prepared else {
-                    return Ok((None, member_hash));
+                    return Ok((None, member_hash, false));
                 };
                 blob
             };
@@ -519,12 +519,15 @@ fn try_persist(
                     ) && archives.stable_data(r).len() == r.data.len()
                 }
             };
-            Ok((ok.then_some(blob), member_hash))
+            Ok((ok.then_some(blob), member_hash, ok && kept.is_none()))
         },
     )?
     .into_iter()
     .collect::<std::io::Result<Vec<_>>>()?;
-    let (blobs, member_hashes): (Vec<_>, Vec<_>) = prepared.into_iter().unzip();
+    let digest = bald_input_cache_types::note_hash::archive_digests(
+        records.iter().zip(&prepared).filter_map(|(r, &(_, h, fresh))| Some((r.data, h.filter(|_| fresh)?))).collect(),
+    );
+    let (blobs, member_hashes): (Vec<_>, Vec<_>) = prepared.into_iter().map(|(blob, hash, _)| (blob, hash)).unzip();
     // Retain digests for substantial recordings; unproven bytes are rechecked.
     let retained = stored.and_then(|l| {
         bald_input_cache_notes::retained::RetainedNotes::for_large_inputs(
@@ -565,9 +568,9 @@ fn try_persist(
                         let mapped = !note.stable && !note.racy && note.data.len() as u64 == note.size;
                         let path = source_path(read, &note.path);
                         let store = shared.as_ref().filter(|_| mapped)?;
-                        store.digest(&path, note.size, note.time, || probe_hash(note.data))
+                        store.digest(&path, note.size, note.time, || digest(note))
                     })
-                    .unwrap_or_else(|| probe_hash(note.data));
+                    .unwrap_or_else(|| digest(note));
                 if note.stable || current() || bald_input_cache_io::vanished(source_path(read, &note.path)) {
                     hash
                 } else {
@@ -763,12 +766,21 @@ fn try_persist(
     // What each archive member the link read hashes to, for the first
     // patch to tell a rebuilt archive's unchanged members by. Off the
     // caller's path, or where there is little to hash.
-    let members: Vec<(&Record<'_>, Option<u64>, u32)> = (records.iter().zip(&blobs).zip(&member_hashes).zip(&checks))
-        .filter(|(((r, blob), _), _)| blob.is_some() && member(r))
-        .map(|(((r, _), &hash), &check)| (r, hash, check))
-        .collect();
+    let mut members: Vec<(&Record<'_>, Option<u64>, u32)> =
+        (records.iter().zip(&blobs).zip(&member_hashes).zip(&checks))
+            .filter(|(((r, blob), _), _)| blob.is_some() && member(r))
+            .map(|(((r, _), &hash), &check)| (r, hash, check))
+            .collect();
     let bytes = members.iter().fold(0usize, |bytes, (r, _, _)| bytes.saturating_add(r.data.len()));
     if incremental && out_stat.is_some() && !members.is_empty() && (!foreground || bytes <= FOREGROUND_MEMBER_BYTES) {
+        if whole && members.iter().any(|(_, hash, _)| hash.is_none()) {
+            let recorded = bald_elf_archive_patch::member_digests(hashed_notes.clone());
+            for (record, hash, _) in &mut members {
+                if hash.is_none() {
+                    *hash = recorded(record.data);
+                }
+            }
+        }
         let weight = |&(r, hash, _): &(&Record<'_>, Option<u64>, u32)| if hash.is_some() { 0 } else { r.data.len() };
         let hashes =
             parallel_map(threads, &members, weight, |(r, hash, _)| hash.unwrap_or_else(|| probe_hash(r.data)))?;

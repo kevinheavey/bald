@@ -233,34 +233,29 @@ fn refine_once(
 ) -> Vec<usize> {
     let n = classes.len();
     assert!(u32::try_from(n).is_ok(), "partition node count exceeds u32");
-    let (active, _) = shared_nodes(par, classes);
-    if active.is_empty() {
-        return Vec::new();
+    // Each class keeps its earliest member and everyone still equal to it.
+    // Only the others need partitioning. They are exactly the nodes whose
+    // IDs will change, even if a split leaves a singleton behind.
+    let mut changed: Vec<_> = par
+        .iter(classes)
+        .enumerate()
+        .filter_map(|(i, &first)| (i != first as usize && !equal(i, first as usize, classes)).then_some(i))
+        .collect();
+    if changed.is_empty() {
+        return changed;
     }
-    // First refine without a dependency graph. Many initial classes become
-    // singletons immediately; they need neither reverse edges nor membership
-    // lists. A stable first pass needs no graph at all.
+    // Preserve earliest IDs regardless of parallel collection order.
+    changed.sort_unstable();
     let (next, _) = partition(
         par,
-        active.len(),
-        |i| hash(active[i], classes),
-        |a, b| classes[active[a]] == classes[active[b]] && equal(active[a], active[b], classes),
+        changed.len(),
+        |i| hash(changed[i], classes),
+        |a, b| classes[changed[a]] == classes[changed[b]] && equal(changed[a], changed[b], classes),
     );
-    let view = SharedMut::new(classes);
-    // Every node must be written, so no short-circuiting `any`.
-    par.iter(&active)
-        .enumerate()
-        .filter_map(|(i, &node)| {
-            let class = active[next[i] as usize] as u32;
-            // SAFETY: active nodes are distinct, so each is read and written
-            // by this iteration only.
-            unsafe {
-                let changed = view.as_mut_ptr().add(node).read() != class;
-                view.write(node, class);
-                changed.then_some(node)
-            }
-        })
-        .collect()
+    for (i, &node) in changed.iter().enumerate() {
+        classes[node] = changed[next[i] as usize] as u32;
+    }
+    changed
 }
 
 /// Nodes whose class has another member, in order, and that membership per
@@ -604,7 +599,10 @@ mod tests {
                     par,
                     vec![0; 17],
                     |_| -> std::iter::Empty<usize> { panic!("unnecessary dependency graph") },
-                    |i, _| if unique { i as u64 } else { 0 },
+                    |i, _| {
+                        assert!(unique && i != 0, "only new classes need hashing");
+                        i as u64
+                    },
                     |a, b, _| !unique || a == b,
                 )),
                 expected

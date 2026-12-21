@@ -37,6 +37,7 @@ ret
 """
 
 CASES = ["lazy", "reverse", "now", "flags", "flags1", "tag", "runtime",
+         "relro", "relro-now", "relro-runtime",
          "missing", "missing-runtime", "missing-flags", "missing-tag", "version-skew"]
 
 
@@ -57,7 +58,23 @@ def build(linker, directory, case):
     provider = emit("lib", PROVIDER, version)
     flag = case.split("-")[-1]
     mode = "now" if flag in {"flags", "flags1", "tag", "now"} else "lazy"
-    root = emit("root", ROOT, ["-z", mode, "--no-as-needed", provider])
+    protection = ["-z", "relro"] if case.startswith("relro") else []
+    root = emit("root", ROOT, ["-z", mode, *protection, "--no-as-needed", provider])
+    if case == "relro":
+        # Feed modified headers solely to the checker. Moving the start
+        # into a slot's page still protects that whole page if it ends
+        # on the next boundary. One byte less leaves the page writable.
+        raw = bytearray(root.read_bytes())
+        phoff, = struct.unpack_from("<Q", raw, 32)
+        count, = struct.unpack_from("<H", raw, 56)
+        hdr, = [p for p in range(phoff, phoff+56*count, 56) if
+                struct.unpack_from("<I", raw, p)[0] == 0x6474e552]
+        first = sections(root)[".got.plt"][0]+24
+        start = first+16
+        end = (start//4096+1)*4096
+        for name, size in [("overlap", end-start), ("partial", end-start-1)]:
+            struct.pack_into("<QQQQQ", raw, hdr+8, start, start, start, 0, size)
+            (directory / name).write_bytes(raw)
     if case == "version-skew":
         # Keep all definitions, but remove a mandatory version. A lazy
         # PLT does not defer the dependency contract itself.
@@ -79,6 +96,15 @@ def build(linker, directory, case):
         if flag != "flags1":
             struct.pack_into("<Q", raw, flags1 + 8, 0)
         root.write_bytes(raw)
+
+
+def writable(address):
+    for row in Path("/proc/self/maps").read_text().splitlines():
+        span, perm, *_ = row.split()
+        low, high = [int(x, 16) for x in span.split("-")]
+        if low <= address < high:
+            return "w" in perm
+    raise RuntimeError(f"unmapped address {address:#x}")
 
 
 def observe(directory, case):
@@ -109,6 +135,9 @@ def observe(directory, case):
     main = link.contents.bias
     dependency = link.contents.next.contents.bias
     got = main + sections(root)[".got.plt"][0] + 24
+    if case.startswith("relro"):
+        if writable(main + sections(root)[".dynamic"][0]) or writable(got) != (case != "relro-now"):
+            raise RuntimeError("wrong permissions after RELRO")
     ptr = dl.dlsym(handle, b"bald_lazy_ptr")
     if ct.c_uint64.from_address(ptr).value != dl.dlsym(handle, b"bald_lazy_data"):
         raise RuntimeError("non-PLT relocation should be immediate")

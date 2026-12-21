@@ -11,6 +11,59 @@ use pages::FilePages;
 use rayon::prelude::*;
 use std::ops::Range;
 
+/// The completed ELF held for a raw output conversion. The file may
+/// have been prepared with more space than the image actually uses.
+pub struct FinishedImage {
+    pub file: std::fs::File,
+    pub map: MmapMut,
+    pub len: usize,
+}
+
+impl FinishedImage {
+    pub fn bytes_mut(&mut self) -> &mut [u8] {
+        &mut self.map[..self.len]
+    }
+
+    /// Keep a prefix already packed into the mapping. A file cannot
+    /// be resized with a live mapping on Windows.
+    pub fn truncate(self, len: usize) -> std::io::Result<()> {
+        drop(self.map);
+        self.file.set_len(len as u64)
+    }
+
+    /// Overwrite the populated file pages before trimming the ELF tail.
+    pub fn replace(self, bytes: &[u8]) -> std::io::Result<()> {
+        self.replace_with(bytes, |_| false)
+    }
+
+    /// Drop the ELF mapping before trying a mapped replacement. A declined
+    /// or partial write is retried in full from the beginning of the file.
+    pub fn replace_with(self, bytes: &[u8], mapped: impl FnOnce(&std::fs::File) -> bool) -> std::io::Result<()> {
+        self.replace_parts(&[bytes], mapped)
+    }
+
+    /// As [`Self::replace_with`] for an ordered sequence of disjoint batches.
+    pub fn replace_parts(
+        mut self,
+        parts: &[&[u8]],
+        mapped: impl FnOnce(&std::fs::File) -> bool,
+    ) -> std::io::Result<()> {
+        use std::io::{Seek, Write};
+        drop(self.map);
+        let len = parts
+            .iter()
+            .try_fold(0u64, |sum, bytes| sum.checked_add(bytes.len() as u64))
+            .ok_or_else(|| std::io::Error::other("output size overflow"))?;
+        if !mapped(&self.file) {
+            self.file.rewind()?;
+            for part in parts {
+                self.file.write_all(part)?;
+            }
+        }
+        self.file.set_len(len)
+    }
+}
+
 /// A completed output mapping being discarded on another thread. The mapping
 /// holds the file's write count, so the owner must be joined (or dropped,
 /// which joins) before the output is reported complete: a build that then
@@ -295,6 +348,20 @@ mod tests {
             *byte = (index % MODULUS) as u8;
         }
         (dir, file, map)
+    }
+
+    #[test]
+    fn a_partial_replacement_restarts_at_zero_and_trims_the_elf() {
+        use std::io::Write;
+        let (dir, file, map) = mapped_pattern::<13>("bald-partial-replacement", 1024);
+        let image = super::FinishedImage { file, map, len: 1024 };
+        let rewritten = |mut file: &std::fs::File| {
+            file.write_all(b"partial write").unwrap();
+            false
+        };
+        image.replace_parts(&[b"rec", b"", b"overed"], rewritten).unwrap();
+        assert_eq!(std::fs::read(dir.join("out")).unwrap(), b"recovered");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

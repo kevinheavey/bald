@@ -157,6 +157,37 @@ bundles at their expected offsets and sizes. These images contained
 514,930 kernel descriptors. The combined section size went from
 852,671,256 bytes with LLD device links to 852,627,450 with Bald.
 
+### Gentoo packages missing from v6
+
+The original rocSPARSE, hipFFT and hipRAND builds recorded zero links.
+The compiler can invoke a versioned LLVM binary directly. A collector
+that only replaces the linker found on `PATH` can miss the whole build.
+The December 2026 recapture included the real versioned linker.
+
+| ROCm 10.1.0 package | Link commands | Device links | Device images installed in host libraries |
+|---|---:|---:|---:|
+| rocSPARSE | 9,325 | 9,291 | 5,100 |
+| hipFFT | 45 | 17 | 0 |
+| hipRAND | 26 | 17 | 0 |
+
+With Bald `8323f3bda0`, all 9,393 successful commands linked and the three
+negative probes still failed. The rocSPARSE images contained 302,895 kernel
+descriptors. The comparison decoded 131,233 instruction fields affected by
+data placement. In particular, 15 images mix strings and binary descriptors
+in one section. Checking the original low and high relocations confirmed
+that both linkers addressed the same strings.
+
+The 340 bundles in a separate Bald build of rocSPARSE contained exactly the
+5,100 expected images by SHA-256. The device links in hipFFT and hipRAND
+were configuration probes. Compare such probes against their own captured
+inputs because CMake's temporary names can enter the bitcode.
+
+HIPRT also calls `lld -flavor gnu` through the generic driver. With the
+classic Clang offload driver selected for its relocatable device code,
+three bundles exposed another 60 links and 1,900 kernel descriptors.
+AMD's Code Object Manager and the ROCr host harness accepted both sets of
+images. GPU execution remains untested on this host.
+
 ## Performance
 
 Measurements used an EPYC 9454P on Linux and a stripped release

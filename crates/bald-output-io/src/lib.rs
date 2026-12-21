@@ -769,7 +769,7 @@ pub fn write_pdb_into(
 }
 
 /// `write_all` in 8 MiB pieces on Windows, where one large cached write is slower (462 MB: 0.3-0.7 s, not 0.12).
-fn write_in_pieces(file: &mut std::fs::File, bytes: &[u8]) -> std::io::Result<()> {
+pub fn write_in_pieces(file: &mut std::fs::File, bytes: &[u8]) -> std::io::Result<()> {
     bytes.chunks(if cfg!(windows) { 8 << 20 } else { usize::MAX }).try_for_each(|piece| file.write_all(piece))
 }
 

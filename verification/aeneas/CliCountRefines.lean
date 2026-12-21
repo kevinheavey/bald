@@ -71,4 +71,9 @@ theorem unsigned (s : Str) (r : Std.U32) (edges : AsciiEdges s)
   · have nz : r.val ≠ 0 := fun h => zero (UScalar.eq_of_val_eq h)
     simpa [input, nz] using read s r r s (by simp [zero]) (valid.resolve_left nz)
 
+theorem decimal (s : Str) :
+    bald_args_threads.bald_args_spelling.numbers.llvm_unsigned s 10#u32 =
+      ok ((number 10 (code s)).bind wide) :=
+  read s 10#u32 10#u32 s (by simp) (by decide +kernel)
+
 end CliCount

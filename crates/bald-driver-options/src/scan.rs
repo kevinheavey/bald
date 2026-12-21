@@ -330,6 +330,10 @@ where
     })
 }
 
+fn control_driver(end: usize, selected: impl FnOnce() -> Driver) -> Driver {
+    if end <= 1 { Driver::Native } else { selected() }
+}
+
 /// Visit candidate switches through the last possible match, skipping operands.
 /// Without a candidate, no grammar lookup or driver selection is needed.
 pub fn controls<'a, 'arg>(
@@ -338,7 +342,7 @@ pub fn controls<'a, 'arg>(
     wanted: impl Fn(&str) -> bool + 'a,
 ) -> impl Iterator<Item = &'arg str> + 'a {
     let end = args.iter().rposition(|arg| wanted(arg)).map_or(0, |at| at + 1);
-    let driver = if end <= 1 { Driver::Native } else { selected() };
+    let driver = control_driver(end, selected);
     Options::new(&args[..end], driver).filter_map(move |(arg, _)| wanted(arg).then_some(arg))
 }
 
@@ -380,15 +384,13 @@ pub fn warning_controls(args: &[&str], driver: Driver, lld: bool) -> (Option<boo
     }
     let quiet = |arg: &str| driver != Driver::Coff && matches!(arg, "-w" | "--no-warnings" | "-no-warnings");
     let wanted = |arg: &str| fatal_option(driver, arg).is_some() || quiet(arg);
-    let (mut fatal, mut silent) = (None, false);
-    for arg in controls(args, || driver, wanted) {
+    let (fatal, silent) = controls(args, || driver, wanted).fold((None, false), |(fatal, silent), arg| {
         if super::validate(driver, arg).is_some() {
-            if let Some(on) = fatal_option(driver, arg) {
-                fatal = Some(on);
-            }
-            silent |= quiet(arg);
+            (fatal_option(driver, arg).or(fatal), silent | quiet(arg))
+        } else {
+            (fatal, silent)
         }
-    }
+    });
     (fatal, silent && !(driver == Driver::Macho && fatal == Some(true)))
 }
 

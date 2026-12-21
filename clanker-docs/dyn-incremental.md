@@ -64,6 +64,73 @@ the 34 live pointers from the 18 loads against the complete modeled
 relocation traces, including the version names, and compares the
 normalized warm and cold observations at every revision.
 
+## Fresh Lean shared objects
+
+[The differential driver](../verification/link_dynamic_history.py) runs two
+histories against the [Lean shared-object linker](link-dynamic.md). Each
+revision gets a new Lean image. Each glibc load uses a new process.
+Both linkers request eager binding. The Bald output, cache and placement
+records persist across edits. At each step `--compare-data` locates the
+exported data in both images and compares its bytes after applying
+relocations.
+
+* Six export revisions include a null hit and four patches to initialized
+  data and code, ending with a reversion. The loader checks the returned
+  value, data alignment, initial value and a write through the export.
+  [Exports.shared](../verification/DynIncrementalExports.lean) relates
+  every compared row to a public symbol, its size in the mapped dynamic
+  symbol table and every loaded byte of its body. This comparison permits
+  different addresses and row orders. It covers nonempty file-backed
+  exports in images without dependencies or relocations.
+* Eleven import revisions exercise seven replacements, two null hits and
+  two full links. They add, remove, reorder and restore versioned imports
+  from a shared provider. Both linkers get the same object and provider.
+  The object includes a function with unwind data that returns the number
+  of pointer slots. A second load on each side checks this function after
+  every edit. The replay checks the version update from the previous warm
+  image and compares all live pointer observations. At least one revision
+  must differ in raw version indices.
+
+Controls change code, data, symbol size, a hash chain, a version hash
+and a version index. A self-consistent older publication is also checked
+against the reverted input. The controls run only through the offline checker.
+
+## Calls from an incremental PIE
+
+[The PIE history](../verification/link_plt_history.py) links a versioned
+math library with Lean. It edits the caller's immediate operand, redirects
+calls, drops and restores imports, then changes the library in place with
+the caller untouched. Bald and Lean link the same caller with an unwind
+record for `_start`. Seventeen revisions include two null hits, three
+patches and four replacements. The remaining eight use full links.
+
+At each step `--compare-plt` checks the instructions and the binding for
+every call against a fresh Lean PIE. Before each replacement the previous
+executable must fail this check even though the edit changed only
+relocation targets. The two producers may choose different addresses.
+
+Two steps switch between `-z lazy` and `-z now` with unchanged inputs.
+The test reads both eager-binding flags in each image. Each pair runs
+under glibc with the default environment, `LD_BIND_NOW` and `LD_BIND_NOT`.
+For the original call sequence it counts glibc's bindings, including
+the unreachable call after exit. Only eager resolution binds this slot.
+Lazy lookup with `LD_BIND_NOT` must resolve the repeated call twice.
+
+## Reproducing both dynamic comparisons
+
+Run on x86-64 Linux with the pinned Lean toolchain and executable tmpfs.
+
+```sh
+cargo build --locked -p bald-elf --no-default-features
+export LEAN_PATH=$(mktemp -d)
+(cd verification && python3 ../scripts/compile-lean.py --deps \
+  DynLoaded DynIncrementalExports DynIncrementalBare --exe LinkReferenceDynamicMain)
+TMPDIR=/dev/shm python3 verification/link_dynamic_history.py \
+  "$LEAN_PATH/LinkReferenceDynamicMain" --linker target/debug/bald-elf
+TMPDIR=/dev/shm python3 verification/link_plt_history.py \
+  "$LEAN_PATH/LinkReferenceDynamicMain" --linker target/debug/bald-elf
+```
+
 ## Standalone requirements
 
 A loader feature such as GLIBC_ABI_DT_RELR can have a version

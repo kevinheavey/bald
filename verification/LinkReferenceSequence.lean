@@ -1,0 +1,46 @@
+import LinkReferenceWhole
+
+/-! Ordered input processing. Before admitting the next group or required
+file, close the current lazy search and carry forward exactly the member
+bytes it supplied. The final group still goes directly to the linker. -/
+namespace LinkReference.Sequence
+open LinkObjects LinkResolve Relr.Elf
+
+inductive Stage where
+  | required (files : List Whole.Input)
+  | group (archives : List Archive)
+
+def inspectAll (rs : Packing.ScriptLayout.Rules) : List ByteArray → ResultOf Unit
+  | [] => pure ()
+  | b :: tail => do
+    inspect b rs
+    inspectAll rs tail
+
+/-- Recover a physical member by its input slot. An object can occur
+more than once or have no externally visible declarations. -/
+def member (base : Nat) (files : List ByteArray) (o : Object) : ResultOf ByteArray := do
+  let some n := o.fileSlot | throw "missing file slot"
+  need (decide (base ≤ n)) "archive slot before group"
+  let some data := files[n-base]? | throw "archive slot after group"
+  return data
+
+def advance (opt : LinkOptions) (reg : List ByteArray) (archives : List Archive)
+    (mode : ReadMode := .reference) : ResultOf (List ByteArray) := do
+  let files ← archiveGroup reg.length archives mode
+  inspectAll (Packing.ScriptLayout.rules opt) files
+  let (i,_,_) ← decodeWith reg files opt mode
+  let added ← ((select i).drop i.regular.length).mapM (member reg.length files)
+  return reg ++ added
+
+def lower (opt : LinkOptions) (gc : Bool) (reg : List ByteArray) : List Stage →
+    optParam ReadMode .reference → ResultOf Request
+  | [], _ => pure ⟨reg,[],gc,opt,.code⟩
+  | .required xs :: rest, mode => do
+    let more ← Whole.expand reg.length xs mode
+    lower opt gc (reg ++ more) rest mode
+  | [.group libs], _ => pure ⟨reg,libs,gc,opt,.code⟩
+  | .group libs :: next :: rest, mode => do
+    let pulled ← advance opt reg libs mode
+    lower opt gc pulled (next :: rest) mode
+
+end LinkReference.Sequence

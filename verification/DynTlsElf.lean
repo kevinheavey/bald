@@ -16,6 +16,7 @@ structure Module where
   id : Nat
   delta : Nat
   defs : List DynSym
+  deriving DecidableEq
 
 def Module.block (m : Module) (tp : Nat) : Block :=
   ⟨tp,m.id,m.delta,template m.file m.segment⟩

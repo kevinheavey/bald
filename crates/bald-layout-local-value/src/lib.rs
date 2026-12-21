@@ -5,7 +5,9 @@
 //! every input, it asks for these alone.
 //! This is the value `bald_layout_assign_locals` assigns to a local of a file
 //! without IFUNCs when no section has relaxation deletions.
-use bald_input_types::{FileId, InputSectionId, InputSymbolId, ObjectFile};
+pub mod eager;
+
+use bald_input_types::{FileId, InputSectionId, InputSymbolId, ObjectFile, SectionId};
 use bald_layout_merge_types::{FragMap, OutputSection, OutputSectionId};
 use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, Placement};
 use bald_layout_script_types::EhFrames;
@@ -27,14 +29,38 @@ pub fn eligible(object: &ObjectFile<'_>) -> bool {
     !object.symbol_features.has_ifunc()
 }
 
+/// The eager walk and the thunk planner take this path when no
+/// deletion moves a symbol. Absolute symbols and special placements
+/// still go through `section_sym_value`.
+#[inline(always)]
+pub fn ordinary_address(
+    outsecs: &[OutputSection],
+    placed: Option<(SectionId, &Placement)>,
+    absolute: bool,
+    value: u64,
+) -> Option<u64> {
+    if !absolute
+        && let Some((_, placement)) = placed
+        && placement.out_sec.output_section().is_some()
+    {
+        Some(outsecs[placement.out_sec.output_index()].addr.wrapping_add(placement.offset).wrapping_add(value))
+    } else {
+        None
+    }
+}
+
 /// Local symbol `index` of `object` (input file `file_index`), which must be
 /// `eligible`, in a layout without relaxation deletions.
 pub fn value(layout: LocalLayout<'_, '_>, file_index: usize, object: &ObjectFile<'_>, index: usize) -> u64 {
     let symbol = &object.symbols[index];
     let undefined = symbol.is_undef();
-    let placed = object
-        .sym_real_section(index)
-        .and_then(|section| layout.placements[file_index].get(section.index()).map(|placement| (section, placement)));
+    let placed = if let Some(section) = object.sym_real_section(index)
+        && let Some(placement) = layout.placements[file_index].get(section.index())
+    {
+        Some((section, placement))
+    } else {
+        None
+    };
     let dropped =
         placed.is_some_and(|(_, placement)| placement.out_sec == DROPPED || placement.out_sec == EH_FRAME_SEC);
     let mut value = 0;
@@ -50,14 +76,8 @@ pub fn value(layout: LocalLayout<'_, '_>, file_index: usize, object: &ObjectFile
         value = address;
     }
     if !undefined && !dropped {
-        value = if !symbol.is_abs()
-            && let Some((_, placement)) = placed
-            && placement.out_sec.output_section().is_some()
-        {
-            layout.outsecs[placement.out_sec.output_index()]
-                .addr
-                .wrapping_add(placement.offset)
-                .wrapping_add(symbol.st_value)
+        value = if let Some(address) = ordinary_address(layout.outsecs, placed, symbol.is_abs(), symbol.st_value) {
+            address
         } else {
             bald_layout_assign_symbols::section_sym_value(
                 object,
@@ -74,4 +94,22 @@ pub fn value(layout: LocalLayout<'_, '_>, file_index: usize, object: &ObjectFile
         }
     }
     value
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DROPPED, EH_FRAME_SEC, OutputSectionId, Placement, SectionId, ordinary_address};
+    use bald_layout_placement::MERGE_SEC;
+
+    #[test]
+    fn fallback_does_not_index_output_sections() {
+        let section = SectionId::from_u32(1);
+        assert_eq!(ordinary_address(&[], None, false, 9), None);
+        for out_sec in [DROPPED, EH_FRAME_SEC, MERGE_SEC] {
+            let placement = Placement { out_sec, offset: 12 };
+            assert_eq!(ordinary_address(&[], Some((section, &placement)), false, 9), None);
+        }
+        let output = Placement { out_sec: OutputSectionId::from_u32(0).into(), offset: 12 };
+        assert_eq!(ordinary_address(&[], Some((section, &output)), true, 9), None);
+    }
 }

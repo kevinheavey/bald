@@ -1,3 +1,4 @@
+pub mod artifact;
 use anyhow::{Context, Result, bail};
 use bald_error::implementation::integer_context as int_context;
 use bald_output_io::OutputTransaction;

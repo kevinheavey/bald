@@ -80,6 +80,12 @@ class Mutations(unittest.TestCase):
         check = index["check_link"]
         wrapper = "[wrapper](../verification/aeneas/WireWrapper.lean)"
         check(wrapper, True)
+        reply = "[CliAnswer.plan](../verification/aeneas/CliAnswerPlan.lean)"
+        check(reply, True)
+        with self.assertRaisesRegex(ValueError, "missing Lean theorem"):
+            check(reply.replace("CliAnswer.plan", "Other.plan"), True)
+        with self.assertRaisesRegex(ValueError, "axiom checks"):
+            check("[CliLimit.borrowed](../verification/aeneas/CliLimitParts.lean)", True)
         with self.assertRaisesRegex(ValueError, "missing Lean theorem"):
             check(wrapper.replace("[wrapper]", "[wrap]"), True)
         with self.assertRaisesRegex(ValueError, "axiom checks"):
@@ -124,6 +130,55 @@ class Mutations(unittest.TestCase):
         rows = project["catalog"]()
         names = [row["case"] for row in rows]
         self.assertEqual(names, ["X62", "X62.search", "X62.merge", "X62.rewrite", "X62.query"])
+        self.assertTrue(set(names).isdisjoint(runner["catalog"](root)))
+        clean = project["project"]()
+        for row in rows:
+            with self.subTest(case=row["case"]):
+                self.assertNotEqual(clean, project["project"](row))
+                self.assertNotEqual(row["clean"], row["mutant"])
+
+    def test_element_binding_has_lean_counterexamples(self):
+        root = runner["ROOT"]
+        project = runpy.run_path(str(root / "scripts/extract-aeneas-wasm-bind.py"))
+        rows = project["catalog"]()
+        names = [row["case"] for row in rows]
+        self.assertEqual(names, [
+            "BindCode", "BindHeap", "BindBound", "BindBadType", "BindRollback", "BindLookup",
+            "BindMissing", "BindKind", "BindSaved", "BindSkip", "BindValue", "BindPublish",
+            "BindDirect", "BindSingle",
+        ])
+        self.assertTrue(set(names).isdisjoint(runner["catalog"](root)))
+        clean = project["project"]()
+        for row in rows:
+            with self.subTest(case=row["case"]):
+                self.assertNotEqual(clean, project["project"](row))
+                self.assertNotEqual(row["clean"], row["mutant"])
+
+    def test_wrap_selection_has_lean_counterexamples(self):
+        root = runner["ROOT"]
+        project = runpy.run_path(str(root / "scripts/extract-aeneas-wasm-wrap.py"))
+        rows = project["catalog"]()
+        names = [row["case"] for row in rows]
+        self.assertEqual(names, [
+            "WrapReal", "WrapAlias", "WrapUnder", "WrapMatch", "WrapPresent", "WrapQuery",
+            "WrapEither", "WrapAppend", "WrapPast", "WrapStep", "WrapFinish",
+        ])
+        self.assertTrue(set(names).isdisjoint(runner["catalog"](root)))
+        clean = project["project"]()
+        for row in rows:
+            with self.subTest(case=row["case"]):
+                self.assertNotEqual(clean, project["project"](row))
+                self.assertNotEqual(row["clean"], row["mutant"])
+
+    def test_counting_order_has_lean_counterexamples(self):
+        root = runner["ROOT"]
+        project = runpy.run_path(str(root / "scripts/extract-aeneas-wasm-order.py"))
+        rows = project["catalog"]()
+        names = [row["case"] for row in rows]
+        self.assertEqual(names, [
+            "RankSeed", "RankKey", "RankWhen", "RankBucket", "RankCount", "RankPrefix",
+            "RankTotal", "RankSlot", "RankStore", "RankId", "RankAdvance",
+        ])
         self.assertTrue(set(names).isdisjoint(runner["catalog"](root)))
         clean = project["project"]()
         for row in rows:

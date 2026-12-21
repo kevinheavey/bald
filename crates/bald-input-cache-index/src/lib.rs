@@ -45,7 +45,7 @@ fn shard_of(hash: u64) -> usize {
 }
 
 fn threads(count: usize) -> usize {
-    if count < PARALLEL_FROM { 1 } else { std::thread::available_parallelism().map_or(1, usize::from).min(8) }
+    if count < PARALLEL_FROM { 1 } else { bald_execution::threads::width().min(8) }
 }
 
 /// A bad key can be skipped, while malformed record geometry invalidates the index.

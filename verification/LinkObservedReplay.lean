@@ -1,5 +1,5 @@
 import LinkDiscovery
-import LinkObserved
+import LinkHistoryNativeIO
 import LinkSnapshot
 
 open LinkObjects LinkObjects.Observed
@@ -30,7 +30,7 @@ private def orderFor (k : Kind) (i : LinkResolve.Input) : List String :=
 def main : IO Unit := do
   let stdin ← IO.getStdin
   let mut last := none
-  let mut kinds := []
+  let mut kinds : List Kind := []
   let mut full := 0
   let mut warm := 0
   let mut refused := 0
@@ -49,26 +49,21 @@ def main : IO Unit := do
     let report : LinkInputs.Report := ⟨cmd.regular,cmd.archive,cmd.script,src⟩
     let r ← load dir route
     let file ← IO.FS.readBinFile path
-    let i ← if route == "rejected" then do
-      IO.ofExcept (LinkInputs.check v report)
-      let seen := Seen.rejected file (← IO.FS.readBinFile reference)
-      IO.ofExcept (follows last seen)
-      let _ ← IO.ofExcept (accept [] ⟨src,seen,[]⟩)
-      pure (← IO.ofExcept (decode src.regular src.archive src.setting)).1
-    else do
-      let a ← IO.ofExcept (Driver.check v file)
-      let notes := (← IO.FS.readFile (dir / "dependencies")).splitOn " "
-      let c ← IO.ofExcept (Production.check a ⟨report,notes,← IO.FS.readBinFile (dir / "cache"),
-        ← IO.FS.readBinFile (dir / "replace")⟩)
-      pure c.job.source.input
-    let identified ← IO.ofExcept (identify r v report i)
-    let k := identified.val
+    let step ← LinkHistoryNative.sample dir v report r file reference
+    let verified ← match LinkHistoryNative.verify last step with
+      | .error msg => throw (IO.userError s!"{dir}: {msg}")
+      | .ok result => pure result
+    let k := verified.val
+    let i ← if k.success then do
+        pure (← IO.ofExcept src.read).source.input
+      else do
+        pure (← IO.ofExcept (decode src.regular src.archive src.setting)).1
+    if !kinds.contains k then LinkHistoryNative.controls last step k
+    last := LinkHistoryNative.advance last step
     kinds := k :: kinds
     if !k.success then
       refused := refused + 1
       negative (replaceLine r "rollback " "rollback err") v report i
-    else
-      last := some file
     let order := (← IO.FS.lines (dir / "order")).toList
     unless order == orderFor k i do throw (IO.userError s!"{dir}: archive selection order mismatch")
     ordered := ordered + order.length
@@ -94,4 +89,5 @@ def main : IO Unit := do
       negative (replaceLine r "publish " "publish err") v report i
   unless [Kind.cold,.retry,.replace,.patch,.nullHit].all kinds.contains &&
       refused > 0 && members > 0 && ordered > 0 do throw (IO.userError "missing observed paths")
+  IO.println s!"Replayed {warm} fast links from predecessor bytes and observed plans against fresh Lean links."
   IO.println s!"Observed {full} full preparations ({units} units, {members} members, {ordered} pulls, {refused} refused) and {warm} fast completions."

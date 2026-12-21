@@ -56,6 +56,27 @@ pub fn relocate(
             buffer.get_mut(at..at + bytes.len()).ok_or("an atom lies outside the image")?.copy_from_slice(bytes);
         }
     }
+    // Unchanged callers keep their islands. Rebuild only changed ones,
+    // within their slots, and publish the island with the caller's bytes.
+    let mut islands = bald_macho_thunks::BranchThunks::default();
+    let mut lengths = FxHashMap::default();
+    let reach = image.base().saturating_add(1 << 27);
+    if mini.arch == bald_macho_core::Arch::Arm64
+        && mini.out_secs.iter().any(|s| s.addr.saturating_add(s.extent.allocated()) >= reach)
+    {
+        for &(object, atom, ref state) in &mini.placed {
+            let input = &mini.objects[object];
+            if input.sections[atom].relocs.is_empty() || file_offset(object, atom).is_none() {
+                continue;
+            }
+            let id = bald_macho_ids::AtomId::from_indices_unchecked(object, atom);
+            let placement = mini.placements.get(id).ok_or("missing branch placement")?;
+            let len = islands.patch(input, &mini.object_names, id, placement, state.slot).map_err(|e| e.to_string())?;
+            if len > state.size {
+                lengths.insert((object, atom), len);
+            }
+        }
+    }
     let no_folds = FxHashMap::default();
     let no_weak = FxHashSet::default();
     // Other objects reach a thunked function at its thunk.
@@ -82,9 +103,7 @@ pub fn relocate(
             weak_defs: &no_weak,
             // The scratch buffer holds no GOT, so GOT loads stay as they are.
             rebased_got: &[],
-            // The recorded image has no thunk islands: a full link with them
-            // records no incremental state.
-            thunks: &bald_macho_thunks::BranchThunks::default(),
+            thunks: &islands,
             unwind: None,
         },
     )
@@ -105,7 +124,8 @@ pub fn relocate(
                 borrowed.push((at as u64, bytes));
                 continue;
             }
-            let bytes = buffer[at..at + state.size as usize].to_vec();
+            let len = lengths.get(&(object, atom)).copied().unwrap_or(state.size);
+            let bytes = buffer[at..at + len as usize].to_vec();
             if mini.objects[object].sections[atom].is_section(bald_macho_types::SectionKind::EhFrame) {
                 frames.push((state.addr, bytes.clone()));
             }

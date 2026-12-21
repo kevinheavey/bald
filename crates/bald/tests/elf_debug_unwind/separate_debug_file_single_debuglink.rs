@@ -35,3 +35,36 @@ fn the_output_keeps_only_its_own_debuglink() {
         assert!(link.contains("prog.dbg"), "{link}");
     }
 }
+
+#[test]
+fn parallel_and_serial_debug_files_match_across_unaligned_sections() {
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    // Two borrowed pieces and an odd-sized first section exercise writes
+    // starting between page boundaries in a file over the mapping cutoff.
+    let input = t.object(
+        "large.s",
+        ".text\n.globl _start\n_start: ret\n\
+         .section .debug_first,\"\",@progbits\n.fill 16777223,1,93\n\
+         .section .debug_last,\"\",@progbits\n.fill 1048569,1,41\n\
+         .section .note.GNU-stack,\"\",@progbits\n",
+    );
+    let link = |workers: &str| {
+        let dir = t.path(workers);
+        std::fs::create_dir(&dir).unwrap();
+        let program = dir.join("prog");
+        uncached(bald_bfd_executable())
+            .args(["--build-id=sha1", "--separate-debug-file"])
+            .arg(format!("--threads={workers}"))
+            .arg("-o")
+            .arg(&program)
+            .arg(&input)
+            .checked_output();
+        let debug = std::fs::read(dir.join("prog.dbg")).unwrap();
+        assert!(debug.len() > 17_000_000);
+        (std::fs::read(program).unwrap(), debug)
+    };
+    let (serial, serial_debug) = link("1");
+    let (parallel, parallel_debug) = link("8");
+    assert_eq!(serial, parallel);
+    assert!(serial_debug == parallel_debug);
+}

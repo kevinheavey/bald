@@ -27,6 +27,10 @@ private def replay (b : ByteArray) (gnu : Bool) : Except String Unit := do
     rows.contains ⟨name "B",false,none⟩) "wrong versions for foo"
 
 def main (args : List String) : IO Unit := do
-  let [lld,gnu,bfd] := args | throw (IO.userError "expected LLD, GNU and BFD files")
-  for path in [lld,gnu,bfd] do
-    IO.ofExcept (replay (← IO.FS.readBinFile path) (path != lld))
+  let lld::gnu::bfd::more := args | throw (IO.userError "expected LLD, GNU and BFD files")
+  let others ← match more with
+    | [] => pure []
+    | [ll,lg] => pure [(ll,false),(lg,true)]
+    | _ => throw (IO.userError "expected an LLD and a GNU reference")
+  for (path,mode) in [(lld,false),(gnu,true),(bfd,true)] ++ others do
+    IO.ofExcept (replay (← IO.FS.readBinFile path) mode)

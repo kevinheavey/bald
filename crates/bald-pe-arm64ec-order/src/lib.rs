@@ -133,36 +133,79 @@ impl CodeRanges {
     }
 }
 
+/// Each code contribution that starts a range, by (object, section): how far
+/// past its range's page start placement put it. A function with an entry
+/// thunk has its offset ahead of it, and `/FUNCTIONPADMIN` reserves a hot
+/// patch's room, so a range's first code need not start its page.
+pub type RangeLeads = rustc_hash::FxHashMap<(usize, usize), u64>;
+
+/// The code contributions of output `out` by offset: (offset, range, object, section).
+fn code_starts(
+    objects: &[CoffObject<'_>],
+    placements: &[Vec<bald_pe_write_plan::Placement>],
+    out: OutputSectionId,
+) -> Vec<(u64, Range, usize, usize)> {
+    let mut starts = Vec::new();
+    for (oi, (object, placements)) in objects.iter().zip(placements.iter()).enumerate() {
+        for (si, placement) in placements.iter().enumerate() {
+            if !placement.dropped() && placement.out == out && object.sections[si].contribution_size() != 0 {
+                starts.push((placement.off, Range::of_section(object, si), oi, si));
+            }
+        }
+    }
+    starts.sort_unstable();
+    starts
+}
+
+/// Record [`RangeLeads`] while every range still starts its page, before
+/// range-extension islands move code.
+pub fn range_leads(
+    objects: &[CoffObject<'_>],
+    placements: &[Vec<bald_pe_write_plan::Placement>],
+    outsecs: &[OutSec],
+) -> RangeLeads {
+    let mut leads = RangeLeads::default();
+    for (index, section) in outsecs.iter().enumerate() {
+        if !is_code_section(section.chars) {
+            continue;
+        }
+        let mut previous = Range::Data;
+        for (offset, range, oi, si) in code_starts(objects, placements, OutputSectionId::from_usize_unchecked(index)) {
+            if range != previous {
+                leads.insert((oi, si), offset % RANGE_ALIGNMENT);
+                previous = range;
+            }
+        }
+    }
+    leads
+}
+
 /// Keep each code range on a page of its own once range-extension thunk
 /// islands moved code: a contribution starting another range than the one
-/// before it moves, with what follows it, to the next page. `thunks` are
-/// the islands' slots, which move with the code they follow.
+/// before it moves, with what follows it, so that its range starts the next
+/// page, keeping the lead [`range_leads`] recorded. `thunks` are the
+/// islands' slots, which move with the code they follow.
 pub fn realign(
     objects: &[CoffObject<'_>],
     placements: &mut [Vec<bald_pe_write_plan::Placement>],
     outsecs: &mut [OutSec],
     thunks: &mut rustc_hash::FxHashMap<bald_pe_write_types::RelocationSite, bald_pe_write_types::RangeThunk>,
+    leads: &RangeLeads,
 ) {
     let mut outs: Vec<OutputSectionId> = thunks.values().map(|thunk| thunk.out).collect();
     outs.sort_unstable();
     outs.dedup();
     outs.retain(|out| is_code_section(outsecs[out.index()].chars));
     for out in outs {
-        // The contributions that start code, by offset: (offset, range).
-        let mut starts: Vec<(u64, Range)> = Vec::new();
-        for (object, placements) in objects.iter().zip(placements.iter()) {
-            for (si, placement) in placements.iter().enumerate() {
-                if !placement.dropped() && placement.out == out && object.sections[si].contribution_size() != 0 {
-                    starts.push((placement.off, Range::of_section(object, si)));
-                }
-            }
-        }
-        starts.sort_unstable();
         // Each start's offset and the distance what starts there moves.
         let (mut breaks, mut delta, mut previous) = (Vec::new(), 0, Range::Data);
-        for (offset, range) in starts {
+        for (offset, range, oi, si) in code_starts(objects, placements, out) {
             if range != previous {
-                delta += (offset + delta).next_multiple_of(RANGE_ALIGNMENT) - (offset + delta);
+                // Islands are inserted after earlier code, so the range's
+                // page start, `lead` bytes ahead of it, is past them.
+                let lead = leads.get(&(oi, si)).copied().unwrap_or(0);
+                let start = (offset + delta).saturating_sub(lead);
+                delta += start.next_multiple_of(RANGE_ALIGNMENT) - start;
                 previous = range;
             }
             breaks.push((offset, delta));

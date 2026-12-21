@@ -1,0 +1,82 @@
+import LinkReferenceScriptPhdr
+
+/-! Reuse the common region allocator with run boundaries chosen by
+PHDRS instead of the automatic file-gap heuristic. -/
+namespace LinkReference.ScriptPhdr
+open LinkObjects LinkPlan Packing
+
+def name (g : Group) := String.ofList (g.name.map Char.ofNat)
+
+def tags (s : Spec) (g : Group) := (s.named.lookup (name g)).getD []
+
+/-- Carry a tag through an orphan or an output without an explicit
+suffix. An empty tag list before the first LOAD fails membership. -/
+def inheritTags (s : Spec) (g : Group) (prev : List String) :=
+  let next := tags s g
+  if next.isEmpty then prev else next
+
+def add (g : Group) (join : Bool) : List Run → List Run
+  | [] => [⟨g,[],by simp⟩]
+  | r::rs =>
+    if ok : join ∧ Before g r.first then
+      ⟨g,r.groups,by
+        refine List.pairwise_cons.mpr ⟨?_,r.order⟩
+        intro t inside
+        rcases List.mem_cons.mp inside with rfl | tail
+        · exact ok.2
+        exact ok.2.trans ((List.pairwise_cons.mp r.order).1 _ tail)⟩ :: rs
+    else ⟨g,[],by simp⟩ :: r::rs
+
+def batchesFor (s : Spec) : List String → List Group → List Run
+  | _,[] => []
+  | prev,g::gs =>
+    let cur := inheritTags s g prev
+    let join := gs.head?.any fun h => inheritTags s h cur == cur &&
+      ScriptLayout.fitsGap h.zero (finish (g.requested.getD 0) g.parts g.padding) (h.requested.getD 0)
+    add g join (batchesFor s cur gs)
+
+theorem grouped (s : Spec) (prev : List String) (gs : List Group) :
+    (batchesFor s prev gs).flatMap Run.groups = gs := by
+  induction gs generalizing prev with
+  | nil => rfl
+  | cons g gs ih =>
+    specialize ih (inheritTags s g prev)
+    rw [batchesFor]
+    cases eq : batchesFor s (inheritTags s g prev) gs with
+    | nil => rw [eq] at ih; exact congrArg (g :: ·) ih
+    | cons r rs =>
+      rw [eq] at ih
+      rw [add]
+      split <;> exact congrArg (g :: ·) ih
+
+@[inline] def runsFor (s : Spec) (j : Job) := batchesFor s [] (design j).groups
+def start (s : Spec) := up (size s.decls)
+
+@[inline] def rows (s : Spec) (j : Job) :=
+  (allocate (origin+start s) (start s) (runsFor s j)).flatMap Packing.Region.outputs
+
+@[inline] def placed (s : Spec) (j : Job) := (rows s j).indexed.flatMap members
+
+@[inline] def placement (s : Spec) (j : Job) : Layout :=
+  (placed s j).map Slot.base ++ j.absoluteBases
+
+@[inline] def tables (s : Spec) (j : Job) : OutputTables :=
+  let syms := sectionLabels j (placed s j) ++ absolutes j ++ j.options.definitions.map (assignedLabel j)
+  let locals := syms.filter fun x => x.info < 16
+  let globals := (syms.filter fun x => x.info ≥ 16).eraseDups
+  let last := extent true (origin+start s) (start s) (runsFor s j)
+  ⟨(rows s j).map OutputSection.row,⟨[],0,0,0,0,0⟩ :: (locals ++ globals),locals.length+1,last⟩
+
+theorem output_order (s : Spec) (j : Job) :
+    (rows s j).map (fun x => x.placed.group) = (design j).groups := by
+  have eq (r : Packing.Region) :
+      r.outputs.map (fun x => x.placed.group) = r.run.groups := by
+    rw [Packing.Region.outputs,List.map_map]
+    exact arranged ..
+  rw [rows,List.map_flatMap]
+  simp only [eq]
+  have h := congrArg (List.flatMap Run.groups) (inventory (origin+start s) (start s) (runsFor s j))
+  rw [List.flatMap_map] at h
+  exact h.trans (grouped ..)
+
+end LinkReference.ScriptPhdr

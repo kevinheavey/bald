@@ -1,4 +1,6 @@
 import LinkBatchSizes
+import LinkSlotInput
+import LinkSlotBase
 
 /-! A batch consists of two runs over the same records. Each run
 starts with the physical input section. A later call consumes the
@@ -14,7 +16,7 @@ open bald_resolve_binding.bald_input_types bald_resolve_binding.bald_resolve_typ
 
 inductive Writer where
   | fresh (first : Bool) (file : bald_output_apply_merge.bald_input_types.ObjectFile)
-      (ambient : Direct.ApplyInput)
+      (ambient : Direct.ApplyInput) (slots : Slots.Base)
   | repair
 
 inductive Loaded where
@@ -23,7 +25,8 @@ inductive Loaded where
 
 def Writer.load (w : Writer) (s : Symbols) : Loaded :=
   match w with
-  | .fresh first file ambient => .fresh (s.configure ambient) (s.table first file)
+  | .fresh first file ambient slots =>
+    .fresh (s.configure ambient) (Slots.table slots s first file)
   | .repair => .repair s
 
 def step (w : Loaded) (base : Std.U64) (exec : Bool) (buf : Buffer)
@@ -83,13 +86,17 @@ variable {r : Request} {j : Job} {l : Layout} {out : ByteArray} {x : Action} {a 
 theorem step_ok (ready : prepare r = .ok j) (file : Implements j l out)
     {selector : SelectorFn} (pick : correct selector j l) (live : a ∈ sites j.source (oracle j.source.input))
     {idx : Nat} {obj : FileInfo} (den : x.denotes a) (indexed : x.indexed idx obj)
+    {ms : List ByteArray} {b : ByteArray} (archive : r.members = .ok ms)
+    (member : (r.regular ++ ms)[idx]? = some b) (read : readInfoAs 8 1 b = .ok obj)
+    (size : b.size ≤ Std.Usize.max) (partition : Partitioned obj) (symbols : obj.symbols.size ≤ 2^32)
     {p : Part} (mem : p ∈ j.parts) (owner : a.owner = p.block.id)
     (g : Global) (exec : Bool) (buf : Buffer)
     (len : buf.val.length = p.size) (host : p.size + 8 ≤ Std.Usize.max) :
     let field := place l (oracle j.source.input) a
     a.offset + field.write.bytes.length ≤ p.size ∧
-    ∃ dst : Buffer, (∀ w : Writer, step (w.load (collect selector j l g idx obj)) (scalar (atId l p.block.id).address)
-        exec buf x = ok (some dst)) ∧
+    ∃ dst : Buffer, (∀ w : Writer,
+      step (w.load (collect selector j l g idx b obj))
+        (scalar (atId l p.block.id).address) exec buf x = ok (some dst)) ∧
       dst.val.map UScalar.val = (buf.val.take a.offset).map UScalar.val ++ field.write.bytes ++
         (buf.val.drop (a.offset + field.write.bytes.length)).map UScalar.val := by
   intro f
@@ -100,11 +107,10 @@ theorem step_ok (ready : prepare r = .ok j) (file : Implements j l out)
   have within : a.offset + f.write.bytes.length ≤ p.size := by rw [Field.length]; exact fit
   have wordEq : (scalar (atId l p.block.id).address : Std.U64).val = (atId l p.block.id).address :=
     scalar64 (by have bound := base_fits file mem; omega)
-  obtain ⟨t,found,weak,plain,val⟩ := pick live g
-  obtain ⟨kind,ord,tag,offset,add,sym,unbound⟩ := den
-  rw [← sym,← unbound] at found
+  obtain ⟨t,hit,weak,plain,val⟩ :=
+    collected ready file pick archive member read size partition live den indexed g
+  obtain ⟨kind,ord,tag,offset,add,_,_⟩ := den
   rw [← kind] at val
-  have hit := collected indexed found
   have exactField : u.operand.field (operandValue x.kind t).val = f := by
     rw [Operand.field,val]
     simp only [u,Use.operand,buildUse,wordEq,f,place,owner,offset,add,kind]
@@ -118,18 +124,19 @@ theorem step_ok (ready : prepare r = .ok j) (file : Implements j l out)
       decide_eq_true inBounds⟩
   obtain ⟨i,cast,idx⟩ := castPos x.row.offset (by omega)
   obtain ⟨dst,repair,fresh,frame⟩ :=
-    Fresh.write_target t (fun h => (weak h).1) plain u ord rfl (fun _ => rfl) i idx (by change buf.val.length + 8 ≤ _; omega) enc
+    Fresh.write_target t (fun h => (weak h).1) plain u ord rfl (fun _ => rfl) i idx
+      (by change buf.val.length + 8 ≤ _; omega) enc
   rw [idx,offset] at frame
   refine ⟨within,dst,?_,frame⟩
   intro w
   cases w with
-  | fresh first object ambient =>
+  | fresh first object ambient slots =>
     rw [Writer.load,step,cast,bind_ok,tag]
     exact fresh x.row.sym (Symbols.prepared ambient (code x.kind) hit fun h => (weak h).2)
-      (Symbols.input first object hit)
+      (Slots.input slots first object (Slots.shape partition symbols) hit fun h => (weak h).1)
   | repair =>
-    change bald_elf_replace_reloc.apply buf (scalar (atId l p.block.id).address) exec (code x.kind,x.row.offset,x.row.addend)
-      t staticMode = _ at repair
+    change bald_elf_replace_reloc.apply buf (scalar (atId l p.block.id).address) exec
+      (code x.kind,x.row.offset,x.row.addend) t staticMode = _ at repair
     simp only [Writer.load,step,hit,tag,repair,bind_ok]
 
 end LinkReference.Batch

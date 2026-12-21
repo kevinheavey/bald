@@ -47,7 +47,7 @@ def image (p : Inputs) (b : Binding) : State :=
       rank := if d.weak then 1#u8 else 3#u8
       unique := 0#u8 })
 
-private theorem strongRef (g : Global) : ∃ ref, g.strong_ref = ok ref := by
+theorem strongRef (g : Global) : ∃ ref, g.strong_ref = ok ref := by
   unfold Global.strong_ref
   split <;> try exact ⟨_,rfl⟩
   rename_i _ h0 h1 h2
@@ -128,7 +128,7 @@ static ABI target directly, so no arbitrary table row is read. -/
 def weakTarget : Target :=
   ⟨0#u64,0#u64,false,none,none,true,false,false,false,none⟩
 
-def resolveWith (p : Inputs) (ds : List Defn) (target : InputSymbolId → Target)
+def resolveM (p : Inputs) (ds : List Defn) (target : InputSymbolId → Result Target)
     (weakUndef : Bool) :
     Result (Resolution Target) := do
   let (collision,g) ← fold p ds (false,start p.initial)
@@ -136,8 +136,11 @@ def resolveWith (p : Inputs) (ds : List Defn) (target : InputSymbolId → Target
   else if g.rank.val = 0 then
     if weakUndef then ok (.resolved weakTarget) else ok .missing
   else match g.def with
-    | .Section id => ok (.resolved (target id))
+    | .Section id => do let t ← target id; ok (.resolved t)
     | _ => ok .missing
+
+def resolveWith (p : Inputs) (ds : List Defn) (target : InputSymbolId → Target) (weakUndef : Bool) :=
+  resolveM p ds (fun id => ok (target id)) weakUndef
 
 def resolveTarget (p : Inputs) (ds : List Defn) (u : Use) (weakUndef : Bool) :=
   resolveWith p ds u.target weakUndef
@@ -155,7 +158,7 @@ theorem resolve_target (p : Inputs) (ds : List Defn) (u : Use) (value : Defn →
     (table : ∀ d ∈ ds, let t := u.target (p.symbol d)
       t.weak_undefined = false ∧ t.import = none ∧ (operandValue u.kind t).val = value d) :
     ∃ r, resolveTarget p ds u weakUndef = ok r ∧ Matches u (u.operand.relocate ds value weakUndef) r := by
-  rw [resolveTarget,resolveWith,fold_refines p,Operand.relocate]
+  rw [resolveTarget,resolveWith,resolveM,fold_refines p,Operand.relocate]
   cases collision : (spec ds).collision with
   | true => exact ⟨.duplicate,by simp [image,collision],by simp [Matches]⟩
   | false =>

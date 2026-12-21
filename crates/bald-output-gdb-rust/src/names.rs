@@ -1,4 +1,4 @@
-use super::{Contribution, Discovery, Forest};
+use super::{Contribution, Discovery, Forest, Node};
 use anyhow::{Context, Result};
 use bald_binary_read::endian::Endian;
 use bald_output_gdb_units::Unit;
@@ -67,71 +67,84 @@ struct Effective<'a> {
     external: bool,
 }
 
-/// Resolved DIEs: dense for the serial pass, sparse for one unit's pass.
-enum Cache<'a> {
-    Dense(Vec<Option<Effective<'a>>>),
-    Sparse(FxHashMap<usize, Effective<'a>>),
+/// Only allocate a full value for a DIE the resolver actually reaches.
+/// A foreign origin can fall outside this CU, in either direction.
+struct Cache<'a> {
+    start: usize,
+    // One-based indices into values. The zero sentinel wraps past the
+    // end of the vector on lookup, so an untouched slot is a miss.
+    slots: Vec<usize>,
+    values: Vec<Effective<'a>>,
+    foreign: FxHashMap<usize, Effective<'a>>,
 }
 
 impl<'a> Cache<'a> {
-    fn get(&self, index: usize) -> Option<Effective<'a>> {
-        match self {
-            Cache::Dense(cache) => cache[index],
-            Cache::Sparse(cache) => cache.get(&index).copied(),
-        }
+    fn new(start: usize, len: usize) -> Self {
+        Self { start, slots: vec![0; len], values: Vec::new(), foreign: FxHashMap::default() }
     }
-    fn set(&mut self, index: usize, value: Effective<'a>) {
-        match self {
-            Cache::Dense(cache) => cache[index] = Some(value),
-            Cache::Sparse(cache) => {
-                cache.insert(index, value);
-            }
-        }
-    }
-}
 
-fn resolve<'a>(
-    nodes: &Forest<'a>,
-    index: usize,
-    chain: &mut Vec<usize>,
-    cache: &mut Cache<'a>,
-) -> Option<Effective<'a>> {
-    if let Some(found) = cache.get(index) {
-        return Some(found);
+    fn get(&self, index: usize) -> Option<Effective<'a>> {
+        match self.slots.get(index.wrapping_sub(self.start)) {
+            Some(&slot) => self.values.get(slot.wrapping_sub(1)).copied(),
+            None => self.foreign.get(&index).copied(),
+        }
     }
-    // A proof budget, not a restriction on otherwise accepted DWARF links.
-    if chain.len() == 128 || chain.contains(&index) {
-        return None;
+
+    fn set(&mut self, index: usize, value: Effective<'a>) {
+        if let Some(slot) = self.slots.get_mut(index.wrapping_sub(self.start)) {
+            self.values.push(value);
+            *slot = self.values.len();
+        } else {
+            self.foreign.insert(index, value);
+        }
     }
-    chain.push(index);
-    let node = nodes.node(index);
-    let inherited = match node.origin {
-        Some(origin) => Some(resolve(nodes, nodes.index_of(origin)?, chain, cache)?),
-        None => None,
-    };
-    chain.pop();
-    let effective = Effective {
-        name: node
-            .name
-            .or(inherited.and_then(|value| value.name))
-            .or_else(|| node.namespace.then_some(b"(anonymous namespace)".as_slice())),
-        linkage: node.linkage.or(inherited.and_then(|value| value.linkage)),
-        parent: inherited.map_or(node.parent, |value| value.parent),
-        external: node.external || inherited.is_some_and(|value| value.external),
-    };
-    cache.set(index, effective);
-    Some(effective)
 }
 
 struct Resolver<'nodes, 'data> {
     nodes: &'nodes Forest<'data>,
+    // Most parents, scopes and origins stay inside the current CU. A
+    // global reference can still point into any other batch.
+    start: usize,
+    local: &'nodes [Node<'data>],
     cache: Cache<'data>,
     origins: Vec<usize>,
 }
 
-impl<'data> Resolver<'_, 'data> {
+impl<'nodes, 'data> Resolver<'nodes, 'data> {
+    fn locate(&self, index: usize) -> (usize, &'nodes Node<'data>) {
+        if let Some(node) = self.local.get(index.wrapping_sub(self.start)) {
+            (self.start, node)
+        } else {
+            self.nodes.locate(index)
+        }
+    }
+
     fn get(&mut self, index: usize) -> Option<Effective<'data>> {
-        resolve(self.nodes, index, &mut self.origins, &mut self.cache)
+        if let Some(found) = self.cache.get(index) {
+            return Some(found);
+        }
+        // Limit the depth of the proof for this supplement.
+        if self.origins.len() == 128 || self.origins.contains(&index) {
+            return None;
+        }
+        self.origins.push(index);
+        let (start, node) = self.locate(index);
+        let inherited = match node.has_origin.then_some(node.origin) {
+            Some(origin) => Some(self.get(self.nodes.index_of(origin)?)?),
+            None => None,
+        };
+        self.origins.pop();
+        let effective = Effective {
+            name: node
+                .name
+                .or(inherited.and_then(|value| value.name))
+                .or_else(|| node.namespace.then_some(b"(anonymous namespace)".as_slice())),
+            linkage: node.linkage.or(inherited.and_then(|value| value.linkage)),
+            parent: inherited.map_or_else(|| node.parent.map(|local| start + (local.get() - 1)), |value| value.parent),
+            external: node.external || inherited.is_some_and(|value| value.external),
+        };
+        self.cache.set(index, effective);
+        Some(effective)
     }
 
     fn prefix(&mut self, parent: Option<usize>, chain: &mut Vec<usize>, name: &mut Vec<u8>) -> Option<()> {
@@ -142,7 +155,7 @@ impl<'data> Resolver<'_, 'data> {
         chain.push(index);
         let value = self.get(index)?;
         self.prefix(value.parent, chain, name)?;
-        if self.nodes.node(index).scope
+        if self.locate(index).1.scope
             && let Some(part) = value.name.filter(|name| !name.is_empty())
         {
             name.extend_from_slice(part);
@@ -160,31 +173,28 @@ fn entry(output: &mut Vec<u8>, die: u64, flags: u8, name: &[u8], endian: Endian)
 }
 
 pub(super) fn encode(par: &bald_par::Par, nodes: &Forest<'_>, missing: &[Unit], endian: Endian) -> Result<Discovery> {
-    let units: FxHashMap<_, _> = missing.iter().enumerate().map(|(index, unit)| (unit.offset, index)).collect();
-    // Units encode independently, each resolving with its own cache. A
-    // colder cache only lengthens origin chains, so a unit that completes
-    // writes what the serial pass would; any decline, error or foreign DIE
-    // reruns the serial pass, which reports exactly as before.
-    if nodes.batches.len() == missing.len() {
-        use rayon::prelude::*;
-        let parallel: Option<Vec<Contribution>> = (par.iter(missing).enumerate())
-            .map(|(index, unit)| encode_unit(nodes, &units, (index, unit), endian))
-            .collect();
-        if let Some(contributions) = parallel {
-            return Ok(Discovery::Complete(contributions));
-        }
+    // Each batch comes from the unit at the same index. Duplicate units
+    // have already failed Forest's check for duplicate DIE offsets.
+    // Retry serially if a cold per-unit cache hits the origin depth limit,
+    // preserving the serial pass's acceptance and diagnostics.
+    use rayon::prelude::*;
+    let parallel: Option<Vec<Contribution>> =
+        (par.iter(missing).enumerate()).map(|pair| encode_unit(nodes, pair, endian)).collect();
+    if let Some(contributions) = parallel {
+        return Ok(Discovery::Complete(contributions));
     }
-    encode_serial(nodes, &units, missing, endian)
+    encode_serial(nodes, missing, endian)
 }
 
 /// One unit's contribution from its own DIEs, or `None` for the serial pass.
-fn encode_unit(
-    nodes: &Forest<'_>,
-    units: &FxHashMap<u64, usize>,
-    (unit_index, unit): (usize, &Unit),
-    endian: Endian,
-) -> Option<Contribution> {
-    let mut resolver = Resolver { nodes, cache: Cache::Sparse(FxHashMap::default()), origins: Vec::new() };
+fn encode_unit(nodes: &Forest<'_>, (unit_index, unit): (usize, &Unit), endian: Endian) -> Option<Contribution> {
+    let mut resolver = Resolver {
+        nodes,
+        start: nodes.starts[unit_index],
+        local: &nodes.batches[unit_index],
+        cache: Cache::new(nodes.starts[unit_index], nodes.batches[unit_index].len()),
+        origins: Vec::new(),
+    };
     let (mut scopes, mut qualified) = (Vec::new(), Vec::new());
     let mut contribution =
         Contribution { unit_offset: unit.offset, names: header(unit, endian), types: header(unit, endian), main: None };
@@ -192,11 +202,8 @@ fn encode_unit(
     for (local, node) in nodes.batches[unit_index].iter().enumerate() {
         let Some(kind) = node.kind else { continue };
         let value = resolver.get(start + local)?;
-        if units.get(&node.unit) != Some(&unit_index) {
-            return None;
-        }
         let flags = kind << 4 | if value.external { 0 } else { 0x80 };
-        let die = node.offset.checked_sub(node.unit).filter(|&offset| offset != 0)?;
+        let die = node.offset.checked_sub(unit.offset).filter(|&offset| offset != 0)?;
         if let Some(name) = value.name {
             qualified.clear();
             resolver.prefix(value.parent, &mut scopes, &mut qualified)?;
@@ -217,16 +224,11 @@ fn encode_unit(
     Some(contribution)
 }
 
-fn encode_serial(
-    nodes: &Forest<'_>,
-    units: &FxHashMap<u64, usize>,
-    missing: &[Unit],
-    endian: Endian,
-) -> Result<Discovery> {
+fn encode_serial(nodes: &Forest<'_>, missing: &[Unit], endian: Endian) -> Result<Discovery> {
     // Resolve only names that can enter the index and their referenced
     // ancestors/origins. Function-local graphs need no global analysis unless
     // an indexed DIE explicitly reaches them. Reuse traversal/name buffers.
-    let mut resolver = Resolver { nodes, cache: Cache::Dense(vec![None; nodes.len()]), origins: Vec::new() };
+    let mut resolver = Resolver { nodes, start: 0, local: &[], cache: Cache::new(0, nodes.len()), origins: Vec::new() };
     let mut scopes = Vec::new();
     let mut qualified = Vec::new();
     let mut contributions: Vec<_> = missing
@@ -238,37 +240,45 @@ fn encode_serial(
             main: None,
         })
         .collect();
-    for index in 0..nodes.len() {
-        let node = nodes.node(index);
-        let Some(kind) = node.kind else { continue };
-        let Some(value) = resolver.get(index) else {
-            return Ok(Discovery::Unsupported(format!(
-                "Rust DIE {:#x}: unresolved or cyclic name origin {:?}",
-                node.offset, node.origin
-            )));
-        };
-        let unit = *units.get(&node.unit).context("missing Rust name unit")?;
-        let flags = kind << 4 | if value.external { 0 } else { 0x80 };
-        let die =
-            node.offset.checked_sub(node.unit).filter(|&offset| offset != 0).context("invalid Rust DIE offset")?;
-        if let Some(name) = value.name {
-            qualified.clear();
-            if resolver.prefix(value.parent, &mut scopes, &mut qualified).is_none() {
-                return Ok(Discovery::Unsupported(format!("Rust DIE {:#x}: cyclic or over-budget scope", node.offset)));
+    for (unit, batch) in nodes.batches.iter().enumerate() {
+        for (local, node) in batch.iter().enumerate() {
+            let index = nodes.starts[unit] + local;
+            let Some(kind) = node.kind else { continue };
+            let Some(value) = resolver.get(index) else {
+                return Ok(Discovery::Unsupported(format!(
+                    "Rust DIE {:#x}: unresolved or cyclic name origin {:?}",
+                    node.offset,
+                    node.has_origin.then_some(node.origin)
+                )));
+            };
+            let flags = kind << 4 | if value.external { 0 } else { 0x80 };
+            let die = node
+                .offset
+                .checked_sub(missing[unit].offset)
+                .filter(|&offset| offset != 0)
+                .context("invalid Rust DIE offset")?;
+            if let Some(name) = value.name {
+                qualified.clear();
+                if resolver.prefix(value.parent, &mut scopes, &mut qualified).is_none() {
+                    return Ok(Discovery::Unsupported(format!(
+                        "Rust DIE {:#x}: cyclic or over-budget scope",
+                        node.offset
+                    )));
+                }
+                qualified.extend_from_slice(name);
+                if node.main {
+                    contributions[unit].main = Some(qualified.clone());
+                }
+                let output = if kind == 1 { &mut contributions[unit].types } else { &mut contributions[unit].names };
+                entry(output, die, flags, &qualified, endian);
+                // Rust namespace members have only their qualified source name.
+                // An unqualified `main` entry makes GDB select the C shim rather
+                // than the Rust main when resolving `start`.
             }
-            qualified.extend_from_slice(name);
-            if node.main {
-                contributions[unit].main = Some(qualified.clone());
+            if let Some(linkage) = value.linkage {
+                let output = if kind == 1 { &mut contributions[unit].types } else { &mut contributions[unit].names };
+                entry(output, die, flags, linkage, endian)
             }
-            let output = if kind == 1 { &mut contributions[unit].types } else { &mut contributions[unit].names };
-            entry(output, die, flags, &qualified, endian);
-            // Rust namespace members have only their qualified source name.
-            // An unqualified `main` entry makes GDB select the C shim rather
-            // than the Rust main when resolving `start`.
-        }
-        if let Some(linkage) = value.linkage {
-            let output = if kind == 1 { &mut contributions[unit].types } else { &mut contributions[unit].names };
-            entry(output, die, flags, linkage, endian)
         }
     }
     for unit in &mut contributions {

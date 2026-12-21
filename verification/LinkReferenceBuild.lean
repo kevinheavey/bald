@@ -37,8 +37,8 @@ def Buildable (j : Job) : Prop :=
 
 /-- The canonical executable contract. Other producers can choose a
 different directory and placement and still satisfy ValidAt. -/
-def Executable (j : Job) (b : ByteArray) :=
-  (directory j).Present b ∧ ValidAt j.source (layout j) b
+def Executable (j : Job) (b : ByteArray) (machine : Nat := 62) (flags : Nat := 0) :=
+  (directory j machine flags).Present b ∧ ValidAt j.source (layout j) b
 
 def validate (j : Job) (b : ByteArray) : Bool :=
   decide ((directory j).Present b) && validateAt j.source (layout j) b
@@ -70,8 +70,10 @@ theorem build_iff (j : Job) : (∃ b, build j = some b) ↔ Buildable j := by
       (by rw [size]; exact feasible)
     exact ⟨b,phases.mpr ⟨safe,base,packed,wrote⟩⟩
 
-theorem build_correct (ok : build j = some b) : Executable j b := by
-  obtain ⟨safe,base,packed,wrote⟩ := phases.mp ok
+theorem pack_emit_correct {d : Directory} {s : Source} {l : Layout} {base : ByteArray}
+    (safe : d.Protected (plan s l (oracle s.input)))
+    (packed : Cell.pack d.size d.cells = some base) (wrote : emit s l base = some b) :
+    d.Present b ∧ ValidAt s l b := by
   obtain ⟨size,contents⟩ := Cell.pack_correct packed
   obtain ⟨cert,len,_⟩ := emit_correct wrote
   refine ⟨⟨len.trans size,?_⟩,cert⟩
@@ -85,6 +87,10 @@ theorem build_correct (ok : build j = some b) : Executable j b := by
   rcases List.mem_append.mp m with head | tail
   · exact .inr (Nat.le_trans (safe.1 c head) lo)
   · exact .inl (Nat.le_trans hi (safe.2.1 c tail))
+
+theorem build_correct (ok : build j = some b) : Executable j b := by
+  obtain ⟨safe,base,packed,wrote⟩ := phases.mp ok
+  exact pack_emit_correct safe packed wrote
 
 theorem roundTrip (ok : build j = some b) : validate j b = true :=
   (validate_iff ..).mpr (build_correct ok)

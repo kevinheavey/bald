@@ -116,7 +116,18 @@ def main (args : List String) : IO Unit := do
   audit driver "fast_relink" fastLabels Mir.fast
   audit driver "link_inner" innerLabels Mir.inner
   audit driver "link_full" fullLabels Mir.full
-  audit driver "link_expanded" expandedLabels Mir.expanded
+  for r in debugRegions do
+    let read := fun src => parseRegion src r.name none r.sites r.arms r.start r.stop r.iteration []
+    let g ← IO.ofExcept (read driver)
+    unless check [g] r.table do
+      throw (IO.userError s!"inexact debug table for {r.name} from {r.start}")
+    if check [g] r.table.tail || check [g] ([.run, .run] :: r.table) then
+      throw (IO.userError s!"accepted altered debug table for {r.name}")
+    if r.table == Overlap.route then
+      let changed := driver.replace "[0: bb34, otherwise: bb29]" "[0: bb29, otherwise: bb34]"
+      let bad ← IO.ofExcept (read changed)
+      if check [bad] r.table then throw (IO.userError "missed swapped debug error test")
+  audit driver "link_expanded::{closure#2}" expandedLabels Mir.expanded
   -- Both pool tests inspect the same FastRelinkCheck.
   let staged := fun t v => audit driver "link_full_two_stage" stagedLabels t v
   staged Mir.precreated [[(16,"0"), (19,"otherwise"), (42,"otherwise"), (45,"0")]]
@@ -130,4 +141,4 @@ def main (args : List String) : IO Unit := do
   let malformed := driver.replace "switchInt(move _47) -> [1: bb33" "unknown() -> [1: bb33"
   if let .ok _ := parse malformed "link_inner" innerLabels [] then
     throw (IO.userError "accepted unsupported MIR terminator")
-  IO.println "Lean checked all 12 dispatch tables against rustc MIR and rejected 24 altered tables and two MIR edits."
+  IO.println "Lean checked all 19 dispatch tables against rustc MIR and rejected 38 altered tables and three MIR edits."

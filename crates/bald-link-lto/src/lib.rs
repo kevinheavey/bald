@@ -570,7 +570,11 @@ pub fn run<'link: 'options, 'options>(
         reconstructed,
         options.plugin.arguments,
     )?;
-    if claimed.is_empty() {
+    // GCC records used offload objects while declining their native host
+    // symbols. Its all_symbols_read hook emits the device registration
+    // objects even when there are no host IR resolutions.
+    let offload = storage.has_gcc_offload() && plugins.iter().any(|setup| setup.gcc);
+    if claimed.is_empty() && !offload {
         for setup in &mut plugins {
             setup.plugin.cleanup()?;
         }
@@ -758,7 +762,7 @@ pub fn run<'link: 'options, 'options>(
         by_plugin[id.owner.0].push((id.local.0, values));
     }
     for (setup, values) in plugins.iter_mut().zip(by_plugin) {
-        if values.is_empty() {
+        if values.is_empty() && !(offload && setup.gcc) {
             continue;
         }
         if let Some(index) = &setup.index
