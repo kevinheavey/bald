@@ -123,6 +123,35 @@ specified wrong result and break a particular theorem.
   an unused `MaybeUninit` type declaration. The script checks that it has
   no uses and audits theorem dependencies in both overflow modes.
 
+### WebAssembly output modes, interfaces and diagnostics
+
+Run `scripts/check-wasm-kind-aeneas.sh /path/to/aeneas`. The
+[output flags](../verification/aeneas/KindFlags.lean) record whether
+relocatable and shared output have been requested. The last PIE switch
+wins. The [entry proof](../verification/aeneas/KindDefaults.lean) starts
+with real defaults and covers any sequence of switches and any valid UTF-8
+entry. The [interface check](../verification/aeneas/KindInterface.lean)
+returns the selected memory, table and threading settings or the precise
+ordered errors. The [name proof](../verification/aeneas/KindMemory.lean)
+checks bytes before and after conversion to owned options. Native tests
+check pointer identity. The [slot proof](../verification/aeneas/KindAddress.lean)
+compares table coordinates and overflow decisions with natural numbers.
+
+The [link validator](../verification/aeneas/KindJudgment.lean) checks all
+thirteen conflicts and the successful output fields. Worker errors arrive
+[between compression and the remaining rules](../verification/aeneas/KindChain.lean).
+For a finite producer, [delivery](../verification/aeneas/KindPrefix.lean)
+is unlimited at zero. A positive budget permits one extra read to decide
+whether to emit the truncation notice. The [range probe](../verification/aeneas/KindHint.lean)
+checks both size bounds, the actual line and the producer call count at
+any index, including after exhaustion. The probe has its own extraction
+roots to keep unrelated iterator overrides out of the translation.
+
+The [projector](../scripts/extract-aeneas-wasm-kind.py) takes the four
+production modules and adds concrete callers. In both overflow modes,
+each of the [21 edits](../scripts/wasm-kind-aeneas-mutations.tsv) must
+produce its specified wrong answer and invalidate the designated theorem.
+
 ### WebAssembly build-ID switches and headers
 
 Run `scripts/check-wasm-identifier-aeneas.sh /path/to/aeneas`. The
