@@ -32,12 +32,25 @@ a caller that already has one. When e_shoff is nonzero and e_shnum is zero, the 
 count from sh_size of the null section. It checks the full extent before
 enumerating any header.
 
-With no section table the independent count comes from DT_HASH nchain.
-`HashIndex.count_exact` then gives a `SysvExtent` witness for the absent
-directory, physical nchain location and full symbol mapping. Both
-e_shnum and e_shstrndx must be zero. A GNU-only sectionless file lacks
-both independent sources and is rejected. A malformed section table
-cannot silently fall back to the SysV count.
+With no section table, e_shoff, e_shnum and e_shstrndx must be zero.
+The reader uses DT_HASH nchain when present. `HashIndex.count_exact`
+then gives a `SysvExtent` witness for the absent directory, physical
+nchain location and full symbol mapping. A malformed section table
+cannot silently fall back to another source.
+
+For a sectionless GNU-only file, the
+[extent checker](../verification/DynHashBound.lean) accepts a packed
+array of ELF64 symbols ending exactly at the nearest following
+DT_STRTAB, DT_VERSYM or DT_GNU_HASH. It requires an aligned start,
+24-byte stride, a null first row, no further null rows and a contiguous
+file mapping through the next table's first byte. It checks separation
+from the other lookup tables, including the GNU prefix and chains when
+they precede the symbols. The chain terminators never set the count.
+`HashIndex.boundary` and `uniqueCount` prove the nearest boundary and
+unique physical count for this `GnuExtent` case. A layout with no
+following lookup table or a partial row fails. The packed layout is an
+admission condition. ELF does not encode enough information here to
+distinguish arbitrary padding that itself encodes valid symbol rows.
 
 ## What the proofs establish
 
@@ -79,22 +92,19 @@ after compiling DynDirectory and DynHash. This checks Bald and GNU ld
 on 32 distinct exports with identical GNU hashes. The extended fixture
 moves SHT_DYNSYM to index 65536 and uses the null header to record a
 count of 65537. For each linker, the replay checks three ordinary hash
-styles, the extended file, sectionless SysV and dual files,
-and a file with three undefined symbols and
-no exports. It rejects a sectionless GNU-only file and an early
-terminator hiding the last
-definition in a GNU-only table, while requiring the symbol count to
-stay at 33. The native loader resolves every exported name in all twelve
-valid definition files.
+styles with and without section headers, the extended file and both
+forms of a GNU-only file with three imports and no exports. An early
+terminator hiding the last definition fails with or without sections,
+while the count stays at 33. The native loader resolves every exported
+name in all fourteen valid definition files.
 
 A separate native comparison used 257 exported labels of different lengths,
 assembled together and linked by Bald and GNU ld with each of
 `--hash-style=sysv`, `gnu` and `both`. For all six files, each decoded
 table found the expected singleton index for every name. In the versioned
 fixture, SysV found both `dyn_data` definitions in order 4,1 while GNU
-returned 1,4. For the two GNU-only libraries the checker rejected four
-independent changes per file, removing the final bucket, truncating a
-nonempty chain, dropping the section table or changing the symbol extent.
+returned 1,4. For the two GNU-only libraries the checker rejected a missing
+final bucket, a truncated nonempty chain and a changed symbol extent.
 For an additional pair of libraries with three undefined references and
 no exports, Bald emitted symoffset 4 and GNU ld emitted 1. Both decoded
 to four dynamic symbols including the null row.

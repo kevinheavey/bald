@@ -691,7 +691,11 @@ GNU table preferred when present. For every name the candidates in
 each table are precisely the exported rows with that name. The
 [replay](../verification/link_dynamic_hash.py) links a caller and its
 versioned provider with different styles, checks glibc lookups and
-exits, and damages each table independently.
+exits, and damages each table independently. It also links, checks and
+repairs callers of sectionless GNU-only libraries from GNU ld, LLD,
+Bald and Lean, with and without symbol versions. The
+[independent count](dyn-hash.md) uses the next lookup table to bound
+the complete symbol array even when a chain ends early.
 
 ```sh
 "$ref" -o gnu-count.so --hash-style=gnu -shared -soname gnu-count.so count.o

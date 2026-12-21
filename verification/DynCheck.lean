@@ -1558,6 +1558,7 @@ run_cmd do
     ``Dynamic.readSymbols_sound, ``Dynamic.discover_sound,
     ``Dynamic.discover_complete, ``Dynamic.discover_iff,
     ``Dynamic.hashes_exact, ``Dynamic.order_exact,
+    ``Dynamic.HashIndex.boundary, ``Dynamic.HashIndex.uniqueCount,
     ``Dynamic.HashIndex.count_exact, ``Dynamic.HashIndex.candidates_nodup,
     ``Dynamic.HashIndex.preferred, ``Dynamic.versions_physical,
     ``Dynamic.VersionTable.verdaux, ``Dynamic.version_contract,

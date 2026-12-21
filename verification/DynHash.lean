@@ -1,4 +1,4 @@
-import RelrDynamic
+import DynHashBound
 
 /-! Dynamic name lookup. Both ELF hash formats can return several rows
 for one name. Versions and visibility distinguish the candidate rows. -/
@@ -48,8 +48,8 @@ def readSysv (b : ByteArray) (ss : List Segment) (p : Nat) : Except String Table
   return ⟨.sysv, words b (off+8) buckets 4, 1, words b (base+4) (count-1) 4⟩
 
 /-- GNU hash has no count field. A chain terminator cannot establish the
-extent of the symbol table it is supposed to index. Use SHT_DYNSYM,
-including for an empty hashed suffix with trailing undefined symbols. -/
+extent of the symbol table it is supposed to index. Use the independent
+count even for an empty suffix with trailing undefined symbols. -/
 def readGnu (b : ByteArray) (ss : List Segment) (p count : Nat) :
     Except String Table := do
   let h ← mappedAt b ss p 16
@@ -59,7 +59,7 @@ def readGnu (b : ByteArray) (ss : List Segment) (p count : Nat) :
   let shift := number b (h+12) 4
   need (buckets > 0 && first > 0 && first ≤ count && size > 0 &&
     size &&& (size-1) == 0 && shift < 32) "invalid GNU hash dimensions"
-  let headerSize := 16+8*size+4*buckets
+  let headerSize := gnuPrefixSize size buckets
   let off ← mappedAt b ss p headerSize
   let bloom := words b (off+16) size 8
   let heads := words b (off+16+8*size) buckets 4
@@ -127,13 +127,13 @@ def sectionCount (b : ByteArray) (ss : List Segment) (ts : Tags) : Except String
   need (extentOK b ss ts p n) "invalid SHT_DYNSYM extent or link"
   return n
 
-/-- In a genuinely sectionless file DT_HASH supplies an independent
-nchain. A damaged or incomplete section directory may not fall back. -/
+/-- Prefer an explicit count. Only genuinely sectionless GNU-only
+files can use an adjacent lookup table to establish the extent. -/
 @[irreducible] private def symbolCount (b : ByteArray) (ss : List Segment) (ts : Tags) : Except String Nat := do
   if number b 40 8 = 0 then
     need (b.size ≥ 64 && number b 60 2 == 0 && number b 62 2 == 0 &&
       (number b 58 2 == 0 || number b 58 2 == 64)) "inconsistent sectionless header"
-    let some p := ts.lookup 4 | throw "sectionless image needs DT_HASH"
+    let some p := ts.lookup 4 | return (← adjacentCount b ss ts).val
     let some off := mapRange ss b.size p 8 | throw "unmapped DT_HASH header"
     let n := number b (off+4) 4
     let some sym := ts.lookup 6 | throw "missing DT_SYMTAB"
@@ -165,7 +165,7 @@ structure SysvExtent (b : ByteArray) (ss : List Segment) (ts : Tags) (n : Nat) :
     (mapRange ss b.size sym (24*n)).isSome
 
 def Extent (b : ByteArray) (ss : List Segment) (ts : Tags) (n : Nat) :=
-  SectionExtent b ss ts n ∨ SysvExtent b ss ts n
+  SectionExtent b ss ts n ∨ SysvExtent b ss ts n ∨ GnuExtent b ss ts n
 
 private theorem passed {α : Type} {cond : Bool} {msg : String}
     {k : Unit → Except String α} {x : α}
@@ -237,7 +237,12 @@ theorem count_exact {b : ByteArray} {ss : List Segment} {ts : Tags} {n : Nat}
       split at hn
       · rename_i absent
         obtain ⟨header,x⟩ := passed hn
-        split at x <;> try cases x
+        simp only [Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq] at header
+        split at x
+        case h_2 =>
+          obtain ⟨z,_,done⟩ := bound (p := adjacentCount b ss ts) x
+          cases done
+          exact .inr (.inr ⟨⟨absent,header.1.1.2,header.1.2⟩,z.property⟩)
         rename_i p tag
         split at x <;> try cases x
         rename_i off mapped
@@ -245,9 +250,9 @@ theorem count_exact {b : ByteArray} {ss : List Segment} {ts : Tags} {n : Nat}
         rename_i sym found
         obtain ⟨rows,h⟩ := passed x
         cases h
-        simp only [Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq] at header rows
-        exact .inr ⟨⟨absent,header.1.1.2,header.1.2⟩,⟨p,off,tag,mapped,rfl⟩,
-          rows.1.1,rows.1.2,sym,found,rows.2⟩
+        simp only [Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq] at rows
+        exact .inr (.inl ⟨⟨absent,header.1.1.2,header.1.2⟩,⟨p,off,tag,mapped,rfl⟩,
+          rows.1.1,rows.1.2,sym,found,rows.2⟩)
       left
       unfold sectionCount at hn
       obtain ⟨range,rest⟩ := passed hn
@@ -622,6 +627,8 @@ private def stripped (short : Nat) : ByteArray :=
 
 #guard checkHashes (stripped 0) ss (ts ++ metadata) names [1,2,3]
 #guard checkHashes (stripped 0) ss (ts.take 1 ++ metadata) names [1,2,3]
+-- This synthetic table contains only zero rows. A run of padding
+-- cannot be used as the adjacent symbol inventory.
 #guard !checkHashes (stripped 0) ss onlyGnu names [1,2,3]
 #guard !checkHashes (stripped 3) ss (ts ++ metadata) names [1,2,3]
 
