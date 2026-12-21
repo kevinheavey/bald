@@ -1101,3 +1101,25 @@ fn foreign_machine_library_does_not_retarget_the_link() {
     let exe = t.link_bald("m.exe", "mainCRTStartup", &[&m, &lib]);
     assert_runs_42(&exe);
 }
+
+/// A COMDAT section whose leader, the symbol right after its definition, is
+/// local belongs to its object alone, as lld-link reads it: an external
+/// symbol later in it is no key, so two objects defining it collide.
+#[test]
+fn a_local_comdat_leader_keeps_later_externals_duplicate() {
+    let Some(t) = P::with_tools_quiet() else { return };
+    let object = |name: &str, value: u32| {
+        t.assemble(
+            name,
+            "x86_64-pc-windows-msvc",
+            &format!(
+                ".section .text$x,\"xr\",discard,lfoo\nlfoo:\nmov ${value}, %eax\nret\n\
+                 .globl bar\nbar:\nmov ${value}, %eax\nret\n"
+            ),
+        )
+    };
+    let (one, two) = (object("one", 1), object("two", 2));
+    let main = t.assemble("main", "x86_64-pc-windows-msvc", ".text\n.globl entry\nentry: call bar\nret\n");
+    let log = run_err(bald_msvc("entry", &t.path("dup.exe")).args([&main, &one, &two]));
+    assert!(log.contains("duplicate") && log.contains("bar"), "{log}");
+}
