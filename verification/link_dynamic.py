@@ -4,6 +4,7 @@ import argparse
 from contextlib import chdir
 from pathlib import Path
 import struct
+import subprocess
 import sys
 import tempfile
 
@@ -145,6 +146,72 @@ print(dlvsym(lib._handle, b'refs', b'API_1') == c.addressof(a),
         observe(out, read, "17 91 23 38 17")
 
 
+def execute(path, expected, trace=False):
+    for mode in ({}, {"LD_BIND_NOW": "1"}, {"LD_BIND_NOT": "1"}):
+        env = {"LD_LIBRARY_PATH": str(Path.cwd()), **mode}
+        if trace:
+            env["LD_DEBUG"] = "bindings"
+        p = subprocess.run(["./" + path], capture_output=True, text=True, env=env, timeout=5)
+        require(p.returncode == expected and not p.stdout, (path, mode, p))
+        if trace:
+            # glibc normally patches the first call. LD_BIND_NOT leaves the
+            # resolver in the slot, so the second call also runs lookup.
+            bindings = [line for line in p.stderr.splitlines() if "binding file" in line and "libmath.so" in line]
+            for name, count in [("inc", 2 if "LD_BIND_NOT" in mode else 1), ("twice", 1)]:
+                hits = [line for line in bindings if f"{name}'" in line and "MATH_1" in line]
+                require(len(hits) == count, (mode, name, bindings))
+        else:
+            require(not p.stderr, (path, mode, p.stderr))
+
+
+def calls(ref, bald):
+    flags = ["-pie", "--dynamic-linker", "/lib64/ld-linux-x86-64.so.2"]
+    run("gcc", "-x", "c", "-c", "-fPIC", "-fno-asynchronous-unwind-tables", "-o", "math.o", "-",
+        source="int inc(int x) { return x+5; } int twice(int x) { return x*2; } long seed=8;")
+    run(ref, "-o", "libmath.so", "-shared", "-soname", "libmath.so", "--version", "MATH_1", "math.o")
+    start = assemble("start", """
+.text
+nop
+.globl _start
+_start:
+    mov $8,%edi
+    call inc@PLT
+    mov %eax,%edi
+    call twice@PLT
+    mov %eax,%edi
+    call inc@PLT
+    mov %eax,%edi
+    mov $60,%eax
+    syscall
+.data
+.quad seed
+""")
+    args = flags + [start, "libmath.so"]
+    run(ref, "-o", "app", *args)
+    run(ref, "--check", "app", *args)
+    table = sections(Path("app").read_bytes())
+    require(table[".rela.plt"][1] == 48 and table[".rela.dyn"][1] == 24, table)
+    execute("app", 31, trace=True)
+    for label, delta in [(".interp", 1), (".text", 7), (".plt", 2), (".plt", 23), (".got.plt", 24)]:
+        damaged(ref, "app", args, label, delta, "changed ELF field")
+    damaged(ref, "app", args, ".rela.plt", 12, "null symbol")
+    for tool in ["ld.bfd"] + ([bald] if bald else []):
+        run(tool, "-o", "external", *args)
+        execute("external", 31)
+
+    # A compiler-generated caller loaded as a DSO exercises rebasing of
+    # both its own PLT and the provider under dlopen.
+    run("gcc", "-x", "c", "-c", "-fPIC", "-fno-asynchronous-unwind-tables", "-o", "wrap.o", "-",
+        source="extern int inc(int), twice(int); int wrap(int x) { return twice(inc(x)); }")
+    run(ref, "-o", "wrap.so", "-shared", "-soname", "wrap.so", "wrap.o", "libmath.so")
+    observe("wrap.so", "print(lib.wrap(10), lib.wrap(16))", "30 42")
+    bad = assemble("invalid", ".text\n.globl _start\n_start: call seed@PLT")
+    run(ref, "-o", "bad", *flags, bad, "libmath.so", failure="expected function import")
+    run(ref, "-o", "bad", *flags, "math.o", failure="missing _start")
+    bad = assemble("wrong", ".text\n.globl _start\n_start: call inc@PLT+1")
+    run(ref, "-o", "bad", *flags, bad, "libmath.so", failure="expected PLT32")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reference", type=Path)
@@ -155,7 +222,8 @@ def main():
     with tempfile.TemporaryDirectory() as root, chdir(root):
         exports(ref, bald)
         dependencies(ref, bald)
-    print("Dynamic reference ELF exports, versioned imports, dlopen and corruption checks passed")
+        calls(ref, bald)
+    print("Dynamic reference ELF exports, versioned imports, dlopen, PLT calls and corruption checks passed")
 
 
 if __name__ == "__main__":

@@ -53,6 +53,7 @@ structure Layout where
   phdrs : List Program
   shoff : Nat
   tbssSize : Nat
+  entry : Nat
 
 /-- The TLS zero tail consumes no file bytes. The next writable
 contribution can start at the same position as .tbss. -/
@@ -69,7 +70,9 @@ def tlsBase (m : Map) := ((m.find? (·.chunk.flags == 0x403)).map Spot.pos).getD
 def layout (chunks : List Chunk) (tbssSize : Nat := 0) : Layout :=
   let code := chunks.filter (·.flags == 6)
   let tls := chunks.filter (·.flags == 0x403)
-  let phnum := (if code.isEmpty then 4 else 5) + (if tls.isEmpty then 0 else 1)
+  let pie := chunks.any (·.label == ".interp")
+  let phnum := (if code.isEmpty then 4 else 5) + (if tls.isEmpty then 0 else 1) +
+    (if pie then 2 else 0)
   let head := 64 + 56*phnum
   let ro := place head (chunks.filter (·.flags == 2))
   let rxStart := up (finish head ro)
@@ -81,13 +84,15 @@ def layout (chunks : List Chunk) (tbssSize : Nat := 0) : Layout :=
   let alloc := ro ++ rx ++ rw
   let names := (alloc.map (·.chunk.label)) ++ [".shstrtab"]
   let str : Spot := ⟨⟨".shstrtab",3,0,1,0,"",0,literalCells 0 (pool (names.map ascii))⟩,endLoad⟩
+  let startup := (ro.find? (·.chunk.label == ".interp")).toList.flatMap fun s =>
+    [segment 6 4 64 (56*phnum) 8,segment 3 4 s.pos s.chunk.size 1]
   let loads := [segment 1 4 0 (finish head ro) page] ++
     (if code.isEmpty then [] else [segment 1 5 rxStart (finish rxStart rx - rxStart) page]) ++
     [segment 1 6 rwStart (endLoad-rwStart) page]
   let dyn := (rw.find? (·.chunk.label == ".dynamic")).toList.map fun s =>
     segment 2 6 s.pos s.chunk.size 8
-  ⟨alloc ++ [str],loads ++ dyn ++ tlsProgram rw tbssSize ++
-    [segment 0x6474e551 6 0 0 16],alignTo str.stop 8,tbssSize⟩
+  ⟨alloc ++ [str],startup ++ loads ++ dyn ++ tlsProgram rw tbssSize ++
+    [segment 0x6474e551 6 0 0 16],alignTo str.stop 8,tbssSize,0⟩
 
 def Layout.size (l : Layout) := l.shoff + 64*(l.spots.length+1)
 
@@ -99,7 +104,7 @@ def Layout.cells (l : Layout) : List Cell :=
     sectionCells (l.shoff+64*(i+1)) (offset (names.getD i []) names)
       c.kind c.flags (if c.flags == 0 then 0 else s.pos) s.pos (if c.kind == 8 then l.tbssSize else c.size)
       (index l.spots c.link) c.info c.align c.stride
-  elfHeader 0 l.phdrs.length l.shoff (l.spots.length+1) 3 ++ ph ++
+  elfHeader l.entry l.phdrs.length l.shoff (l.spots.length+1) 3 ++ ph ++
     l.spots.flatMap Spot.cells ++ sh
 
 def Layout.build (l : Layout) := Cell.pack l.size l.cells

@@ -47,7 +47,7 @@ theorem searchable (c : Certificate j b) {i : Nat} {s : Relr.Elf.Objects.Symbol}
 
 /-- The loader sees every initialized byte at the assigned address. -/
 theorem loaded (c : Certificate j b) {p : Piece} (hp : p ∈ j.pieces)
-    {i x : Nat} (hx : p.content[i]? = some x) :
+    {i x : Nat} (hx : (materialize j (plan j).spots p)[i]? = some x) :
     let base := addr (plan j).spots p.label
     base % p.align = 0 ∧
     Relr.Mapping.loadedByte c.obj.dir.ss (Relr.Elf.bytes b) (base+i) = some x := by
@@ -64,6 +64,27 @@ theorem loaded (c : Certificate j b) {p : Piece} (hp : p ∈ j.pieces)
   dsimp only
   rw [← pos,h,byte]
   exact ⟨aligned,rfl⟩
+
+/-- Outside the four-byte call displacements these are the original
+input bytes. In particular, this covers every byte of initialized data. -/
+theorem untouched (c : Certificate j b) {p : Piece} (hp : p ∈ j.pieces)
+    {i x : Nat} (hx : p.content[i]? = some x)
+    (away : p.label = ".text" → ∀ r ∈ j.calls, i < r.offset ∨ r.offset+4 ≤ i) :
+    Relr.Mapping.loadedByte c.obj.dir.ss (Relr.Elf.bytes b)
+      (addr (plan j).spots p.label+i) = some x := by
+  suffices h : (materialize j (plan j).spots p)[i]? = some x from (loaded c hp h).2
+  unfold materialize
+  split
+  · exact hx
+  · rename_i patched
+    have text : p.label = ".text" := by simp at patched; exact patched.1
+    obtain ⟨lt,_⟩ := List.getElem?_eq_some_iff.mp hx
+    refine List.getElem?_eq_some_iff.mpr ⟨by simpa using lt,?_⟩
+    rw [Relr.Store.read_at,Nat.zero_add,Relr.Store.frame]
+    · simp [List.getD,hx]
+    intro w hw
+    obtain ⟨r,hr,rfl⟩ := List.mem_map.mp hw
+    simpa [Relr.FileHistory.word] using away text r hr
 
 theorem inScope (c : Certificate j b) : c.obj ∈ c.group.objects := by
   have h := (discover_sound c.group.discovery).rootFirst
@@ -84,6 +105,7 @@ theorem pointer (c : Certificate j b) {i : Nat} {r : Reference}
   intro site
   obtain ⟨_,_,_,_,_,_,rows,_⟩ := c.published
   have eq := congrArg (fun xs => xs[i]?) rows
+  rw [List.getElem?_append_left (by simpa using (List.getElem?_eq_some_iff.mp row).1)] at eq
   simp only [List.getElem?_map,row,Option.map_some] at eq
   change c.obj.rs[i]?.map some = some (absolute (plan j).spots c.obj r) at eq
   cases h : c.obj.symbols[r.sym]? with

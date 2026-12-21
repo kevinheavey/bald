@@ -17,9 +17,16 @@ structure Job where
   exports : List Objects.Symbol
   imports : List Import
   pointers : List Reference
+  calls : List Reference
+  startup : Option (Name × Nat)
   libraries : List Relr.Dynamic.Source
   needed : List Name
   version : Option Name
+
+def Job.jumps (j : Job) := (j.calls.map Reference.sym).eraseDups
+
+def Job.root (j : Job) (b : ByteArray) : Relr.Dynamic.Source :=
+  ⟨b,0,j.startup.map fun _ => j.soname⟩
 
 def Job.versions (j : Job) : Versions := ⟨j.version,j.imports,j.exports.length⟩
 
@@ -35,7 +42,7 @@ private def piece (b : ByteArray) (strings : Section) (s : Section) : Except Str
     page % a == 0) "expected ordinary .text or .data with alignment up to one page"
   return ⟨sectionLabel s,s,a,Relr.Store.read (bytes b) s.start s.size⟩
 
-def prepare (soname : Name) (version : Option Name) (b : ByteArray)
+def prepare (soname : Name) (version interp : Option Name) (b : ByteArray)
     (libs : List ByteArray) : Except String Job := do
   need (version.all fun n => !n.isEmpty && !n.contains 0 && Relr.Dynamic.VersionTable.hash n != 0)
     "invalid version name"
@@ -55,6 +62,12 @@ def prepare (soname : Name) (version : Option Name) (b : ByteArray)
     need (s.binding == 1 && s.value < owner.sec.size &&
       (s.kind == 0 || s.kind == (if owner.label == ".text" then 2 else 1)))
       "unsupported dynamic definition"
+  let startup ← interp.mapM fun path => do
+    need (path.head? == some 47 && !path.contains 0 && path.length < 4096 && version.isNone)
+      "invalid interpreter or PIE version"
+    let some start := defs.find? (·.name == ascii "_start") | throw "missing _start"
+    need (parts.any fun p => p.label == ".text" && p.sec.index == start.sect) "non-code _start"
+    pure (path,start.value)
   let sources := libs.indexed.map fun (i,lib) => Relr.Dynamic.Source.mk lib ((i+1)*2^32) none
   let providers ← sources.mapM readLibrary
   let scope := providers.flatMap offers
@@ -62,6 +75,12 @@ def prepare (soname : Name) (version : Option Name) (b : ByteArray)
   let tables := sections.filter (·.kind == 4)
   let refs := (← tables.mapM (references b f undefs)).flatten
   need (imports.indexed.all fun (i,_) => refs.any (·.sym == i+1)) "unused undefined name"
-  return ⟨soname,parts,defs,imports,refs,sources,providers.map (·.dir.soname),version⟩
+  let (calls,pointers) := refs.partition Reference.call
+  need (calls.all fun r => imports[r.sym-1]?.any fun i => i.kind == 2) "expected function import"
+  need (decide (calls.map Reference.offset).Nodup &&
+    calls.all fun r => calls.all fun s =>
+      r.offset == s.offset || r.offset+5 ≤ s.offset || s.offset+5 ≤ r.offset)
+    "overlapping PLT32 instructions"
+  return ⟨soname,parts,defs,imports,pointers,calls,startup,sources,providers.map (·.dir.soname),version⟩
 
 end LinkReference.Dynamic
