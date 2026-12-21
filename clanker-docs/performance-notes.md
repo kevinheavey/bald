@@ -6,6 +6,24 @@ numbers are historical; measurement rules are in
 
 ## Relocation and output copying
 
+### File alignment in GNU partial links (2026-12-21)
+
+Linux embeds the relocatable `arch/x86/purgatory/purgatory.ro` in the
+kernel for kexec. Its `.data` requires page alignment at its eventual
+load address. Carry that requirement in `sh_addralign`. GNU ld 2.44 and
+Gentoo's 2.47 cap section file alignment in `-r` output at eight bytes
+for ELF64 and four for ELF32, including x32. This also applies to raw
+debug sections when other sections are compressed. Use the same rule
+in both layout passes. LLD 23 and GNU ld 2.42 used full alignment in
+the file. Keep full alignment in LLD mode.
+
+On the Gentoo 6.18.67 and Vanilla 7.3.9 captures, the embedded objects
+shrank from 20,192 to 17,552 bytes and from 20,136 to 17,488 bytes.
+The 10,000 unstripped modules together saved another 590,144 bytes.
+Across 13,471 links on identical inputs the only byte changes were
+file offsets, padding and build IDs. The module checks also compared
+allocated contents, symbols and 21,394,333 relocations against GNU ld.
+
 ### Retaining relocations from many ELF objects (i9-14900K, 2026-12-21)
 
 Clang debug with `--emit-relocs` kept 210,308,981 records. In four

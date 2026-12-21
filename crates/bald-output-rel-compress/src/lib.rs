@@ -16,6 +16,14 @@ use bald_elf_types::{SHF_ALLOC, SHF_COMPRESSED, SHN_XINDEX, SHT_NOBITS, SHT_PROG
 /// The `ELFCOMPRESS_*` type for a section name, or `None` to keep it raw.
 pub type Scheme<'a> = dyn Fn(&[u8]) -> Option<u32> + Sync + 'a;
 
+/// GNU ld 2.44 caps file padding at the ELF word size for partial links.
+/// The full address alignment travels in sh_addralign to the next link.
+/// Keep invalid alignments intact for the layout planner to diagnose.
+#[inline]
+pub fn file_alignment(alignment: u64, word: u64, lld: bool) -> u64 {
+    if !lld && alignment.is_power_of_two() { alignment.min(word) } else { alignment }
+}
+
 /// Field access in the image's class and byte order.
 #[derive(Clone, Copy)]
 struct Format {
@@ -299,8 +307,8 @@ fn plan<'a>(
     if compressed.iter().all(Option::is_none) {
         return Ok(None);
     }
-    // Lay the file out again: the header, every section's bytes in their
-    // original order and alignment, then the section headers.
+    // Keep the original section order and apply the same file alignment
+    // policy as the uncompressed layout, including for raw sections.
     let ehdr: usize = if format.class64 { 64 } else { 52 };
     let mut order: Vec<usize> = (1..count).filter(|&i| sections[i].kind != SHT_NOBITS).collect();
     order.sort_by_key(|&i| sections[i].offset);
@@ -313,7 +321,8 @@ fn plan<'a>(
         let align = if !lld && compressed[index].is_some() {
             word
         } else {
-            usize::try_from(section.align.max(1)).context("section alignment exceeds address space")?
+            let align = file_alignment(section.align, word as u64, lld);
+            usize::try_from(align.max(1)).context("section alignment exceeds address space")?
         };
         offsets[index] = end.checked_next_multiple_of(align).context("section alignment overflows")?;
         let size = match &compressed[index] {

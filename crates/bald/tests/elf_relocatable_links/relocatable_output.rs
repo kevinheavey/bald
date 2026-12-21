@@ -298,9 +298,14 @@ fn compressed_partial_link_preserves_shard_boundaries_and_an_aligned_raw_section
     for linker in ["ld", "ld.lld"] {
         for flag in ["--compress-debug-sections=zlib", "--compress-debug-sections=zstd"] {
             case.link(linker, &["-r", flag, "d.o", "-o", "packed.o"]);
-            assert!(case.section_size("packed.o", ".debug_bulk") < expected.len() as u64);
+            let (bulk, data) = case.section_bytes("packed.o", ".debug_bulk");
+            assert!(data.len() < expected.len());
             let (at, tiny) = case.section_bytes("packed.o", ".debug_tiny");
-            assert_eq!(at % 4096, 0);
+            let align = if linker == "ld" { 8 } else { 4096 };
+            assert_eq!(at, (bulk + data.len()).next_multiple_of(align), "{linker} {flag}");
+            let headers = case.readelf("-SW", "packed.o");
+            let row = headers.lines().find(|line| line.contains(".debug_tiny")).unwrap();
+            assert_eq!(row.split_whitespace().last(), Some("4096"), "{row}");
             assert_eq!(tiny, [9, 8, 7]);
             case.link(linker, &["-r", "--compress-debug-sections=none", "packed.o", "-o", "raw.o"]);
             assert!(case.section_bytes("raw.o", ".debug_bulk").1 == expected, "{linker} {flag}");
@@ -348,6 +353,65 @@ fn compressed_partial_links_write_relocations_at_their_final_offsets() {
                 assert!(at < original);
                 assert_eq!(actual.len(), count * 24);
                 assert!(actual == expected, "{linker} {flag} {name}");
+            }
+        }
+    }
+}
+
+#[test]
+fn gnu_partial_links_keep_address_alignment_without_padding_the_file() {
+    skip_unless!(available("llvm-mc") && available("llvm-readelf"), "skip: llvm-mc or llvm-readelf unavailable");
+    let case = Case::new();
+    let section = |file: &str, name: &str| {
+        let headers = case.readelf("-SW", file);
+        let row = headers.lines().find(|line| line.split_whitespace().any(|s| s == name)).unwrap();
+        let fields: Vec<_> = row.split_whitespace().skip_while(|s| *s != name).collect();
+        let address = u64::from_str_radix(fields[2], 16).unwrap();
+        let offset = usize::from_str_radix(fields[3], 16).unwrap();
+        assert_eq!(*fields.last().unwrap(), "65536", "{row}");
+        (address, offset)
+    };
+    for (triple, emulation, word) in
+        [("x86_64", "elf_x86_64", 8), ("i386", "elf_i386", 4), ("x86_64-unknown-linux-gnux32", "elf32_x86_64", 4)]
+    {
+        case.assemble(
+            triple,
+            "aligned",
+            r#".text
+               .globl _start
+               _start: ret
+               .section .first,"aw",@progbits
+               .p2align 16
+               .byte 91
+               .section .second,"aw",@progbits
+               .p2align 16
+               .long _start
+               .section .debug_large,"",@progbits
+               .fill 8192,1,7"#,
+        );
+        for linker in ["ld.bfd", "ld.lld"] {
+            for flag in ["--compress-debug-sections=none", "--compress-debug-sections=zlib"] {
+                case.link(linker, &["-m", emulation, "-r", flag, "aligned.o", "-o", "partial.o"]);
+                let (_, first) = section("partial.o", ".first");
+                let (_, second) = section("partial.o", ".second");
+                let bytes = std::fs::read(case.dir.join("partial.o")).unwrap();
+                assert_eq!(bytes[first], 91);
+                if linker == "ld.bfd" {
+                    assert_eq!(first % word, 0);
+                    assert_eq!(second, first + word, "{triple} {flag}");
+                    assert!(bytes.len() < 16384);
+                } else {
+                    assert_eq!((first % 65536, second % 65536), (0, 0));
+                }
+                case.link(linker, &["-m", emulation, "-static", "partial.o", "-o", "final"]);
+                let (a, first) = section("final", ".first");
+                let (b, second) = section("final", ".second");
+                assert!(a != b && (a | b) % 65536 == 0);
+                let bytes = std::fs::read(case.dir.join("final")).unwrap();
+                assert_eq!(bytes[first], 91);
+                let entry = u32::from_le_bytes(bytes[24..28].try_into().unwrap());
+                assert_ne!(entry, 0);
+                assert_eq!(&bytes[second..second + 4], entry.to_le_bytes());
             }
         }
     }
