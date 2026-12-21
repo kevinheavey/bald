@@ -30,6 +30,7 @@ import LinkReadyOrder
 import LinkReadyTable
 import LinkDefiningWinner
 import LinkDefiningReplay
+import LinkDefiningSize
 import LinkStorageBlock
 import Lean
 
@@ -107,6 +108,9 @@ run_cmd do
       ``LinkReference.Defining.Returned.physical, ``LinkReference.Defining.Returned.missing,
       ``LinkReference.Defining.strict, ``LinkReference.Defining.raw_strict,
       ``LinkReference.Defining.replayed, ``LinkReference.Defining.Returned.common,
+      ``LinkReference.Defining.nonempty_slot, ``LinkReference.Defining.physical_symbol,
+      ``LinkReference.Defining.Selected.view, ``LinkReference.Defining.chosen,
+      ``LinkReference.Defining.View.size, ``LinkReference.Defining.Chosen.size,
       ``LinkReference.Keys.shard_count, ``LinkReference.Keys.local_check,
       ``LinkReference.Keys.prepared_counts, ``LinkReference.Keys.guard_counts,
       ``NameData.Faithful.permutation, ``GatheredImage.shard_size, ``GatheredImage.worker_checks,

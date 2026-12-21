@@ -650,6 +650,7 @@ target_check() (
         LinkReadyQuery LinkReadySeed LinkReadyTarget LinkReadyFields LinkReadyTable
         SourceId LinkDefiningFiles LinkDefiningId LinkDefiningRows LinkDefiningWinner
         LinkDefiningState LinkDefiningPolicies LinkDefiningReplay
+        LinkDefiningSymbol LinkDefiningView LinkDefiningSize
         LinkBatchProofs)
     # Keep the staged proof sources and the checked module list in sync.
     # The translated crates and their adapters are already in place.

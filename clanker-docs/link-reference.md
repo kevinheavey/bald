@@ -2443,6 +2443,19 @@ enter the reconstruction proof.
    agrees with GNU on this state when the name has no GNU unique rows,
    including when the first COMMON retains a noncanonical type nibble.
 
+   The [static SIZE view](../verification/aeneas/LinkDefiningView.lean)
+   starts with the borrowed spelling and the translated undefined-global
+   constructor. It checks the binding result and copies the returned
+   fields into the SIZE reader's types. A synthetic assignment uses
+   [reserved symbol zero](../verification/aeneas/LinkDefiningSymbol.lean)
+   in the adapter and takes the zero-size linker-defined branch. This
+   represents its size only. A live file-backed winner always has a
+   nonzero index, even when its value is zero. When the input row selects
+   that global, [the translated size reader](../verification/aeneas/LinkDefiningSize.lean)
+   follows its file and symbol numbers, takes the COMMON payload or
+   returns zero for a missing name or assignment. This assumes no
+   deletions, defsym aliases or discarded dynamic sizes.
+
    [Whole-link numbering](../verification/aeneas/LinkBatchShards.lean)
    shares this allocation across every initialized contribution in a
    fresh link. [The input proof](../verification/aeneas/LinkBatchInputs.lean)
