@@ -22,7 +22,7 @@ python3 verification/link_reference.py "$ref"
 # Include production Bald when built.
 cargo build --locked -p bald-elf --no-default-features
 python3 verification/link_reference.py "$ref" --bald target/debug/bald-elf
-python3 verification/link_reference_layout.py "$ref"
+python3 verification/link_reference_layout.py "$ref" --bald target/debug/bald-elf
 ```
 
 For a direct link, supply a new output filename. Options may appear
@@ -38,6 +38,8 @@ linkers that keep lazy definitions for later backward references.
 * `-e NAME` or `--entry=NAME` selects the entry point, defaulting to `_start`.
 * Each `-u NAME` or `--undefined=NAME` requires a definition. The entry
   and all required names participate in archive extraction and survive GC.
+* `-T FILE`, `--script FILE` or `--script=FILE` supplies one
+  [placement script](#script-placement) for the ordinary static profile.
 * Each `--defsym=NAME=VALUE` defines an absolute symbol. Values are unsigned
   ELF64 integers in decimal (no leading zeros) or hexadecimal with a `0x`
   prefix. Duplicate strong definitions fail.
@@ -152,6 +154,52 @@ image at the last initialized byte. Alignment gaps before BSS and all
 subsequent zero storage use only virtual memory. The next load begins on
 a fresh page. The [TLS profile](link-tls.md) uses the same packing for
 ordinary sections after its separate template.
+
+## Script placement
+
+The [script adapter](../verification/LinkReferenceScript.lean) uses the
+[standalone interpreter](dyn-script.md) in GNU mode. For example, save
+this as `placement.ld` and run
+`"$ref" -o app -T placement.ld start.o helpers.o`.
+
+```ld
+SECTIONS {
+  . = 0x410040;
+  .boot : { *(.text) }
+  .calls : { *(SORT_BY_NAME(.text.*)) }
+  . = ALIGN(4096);
+  .constants : { *(.rodata*) }
+  . = ALIGN(4096);
+  .rw : { *(.data*) }
+  .zero : { *(.bss*) }
+}
+```
+
+The location counter starts at zero. Leave space for the read-only
+header mapping at 0x400000 and separate permission changes by pages.
+Explicit output addresses must meet the strictest input alignment.
+Each output must have one storage type and permission class. Adjacent
+compatible outputs share a load. An intervening unused page starts a
+new load, so a large address gap costs no file space.
+
+The planner consumes live contributions in selector order, including
+exact names, trailing stars, sorting, overlapping selectors and orphan
+insertion. Empty matches emit no header. Top-level assignments to
+`.` and output addresses can refer to earlier sections. The
+[selection proof](../verification/LinkReferenceScriptProofs.lean)
+projects the entire sequence onto the standalone interpreter's input
+distribution. [script_placement](../verification/LinkReferencePackedProofs.lean)
+reads each requested address, name, alignment and size from the ELF
+directory. Both alternate-layout audits require the requested contribution
+addresses while permitting different file offsets and segment boundaries.
+
+This subset excludes TLS, frame records, symbol definitions in scripts,
+`SIZEOF_HEADERS`, `DEFINED`, assignments inside output sections, assertions
+and data commands. KEEP with section GC is unsupported. COMMON allocations
+appear as synthetic `.bss` inputs. The
+[layout suite](../verification/link_reference_layout.py) runs the script
+with Lean, GNU ld and Bald, compares symbol values, and checks sparse BSS,
+changed scripts, invalid permissions and corrupted directory rows.
 
 ## Frame records
 
@@ -811,7 +859,7 @@ the decoded ELF64 directory and symbol slots against the input bytes.
 Conformance with the entire ELF ABI, the Linux kernel's execution of
 the linked program and correctness of every native link remain outside
 the proof. Program execution, comparisons with Bald and GNU ld, and
-damage controls test those boundaries. Dynamic linking, scripts,
+damage controls test those boundaries. Dynamic linking, extended script semantics,
 unwind indexing, TLS and architecture-specific relaxations have
 separate contracts. The [history checker](link-certificate.md) still covers behaviors such
 as retained entries and publication that a fresh link cannot exercise.

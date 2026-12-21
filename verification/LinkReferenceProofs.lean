@@ -1,5 +1,5 @@
 import LinkReferenceTlsProofs
-import LinkReferencePackedProofs
+import LinkReferenceScriptProofs
 import LinkReferenceIntervals
 import LinkReferenceSequenceProofs
 import LinkReferenceWholeProofs
@@ -37,7 +37,8 @@ run_cmd do
       ``Packing.ordinary_perm, ``Packing.grouped, ``Packing.limits, ``Packing.Region.spans,
       ``Packing.congruent, ``Packing.separate, ``Packing.Region.outputs_ordered,
       ``output_groups, ``slot_section, ``layout_exact, ``separated, ``slot_span, ``file_exact,
-      ``packed_section, ``programTable, ``LinkReference.entry, ``image_load, ``refinement,
+      ``Packing.ScriptLayout.selected, ``Packing.ScriptLayout.planned, ``Packing.ScriptLayout.scripted,
+      ``packed_section, ``script_placement, ``programTable, ``LinkReference.entry, ``image_load, ``refinement,
       ``link_directory, ``checked_directory, ``readback, ``global_boundary, ``read_header,
       ``pool_read, ``output_symbol, ``OutputTables.read_sections,
       ``LinkObjects.Ar.index_iff, ``LinkObjects.Ar.raw_map, ``LinkObjects.Ar.providers,

@@ -47,4 +47,19 @@ theorem packed_section (ok : prepare r = .ok j) (image : Executable j b)
     · rfl
     · omega
 
+theorem script_placement (ok : prepare r = .ok j) (image : Executable j b)
+    {i : Nat} {g : Group} {a : Nat}
+    (row : (design j).groups[i]? = some g) (requested : g.requested = some a) :
+    ∃ h : SectionHeader,
+      readHeader b (outputTables j).decoded (i+1) = .ok (g.name,h.sectionAt (i+1),a,g.align) ∧
+      h.size = finish a g.parts - a := by
+  rw [← output_groups,List.getElem?_map,Option.map_eq_some_iff] at row
+  obtain ⟨s,pos,rfl⟩ := row
+  have addr := (supported ok).2.1.2.2.2 s (List.mem_of_getElem? pos) a requested
+  refine ⟨OutputTables.allocatedHeader s.row,?_,?_⟩
+  · rw [read_header ok image (allocated_row pos),← addr]
+    rfl
+  · rw [← addr]
+    rfl
+
 end LinkReference

@@ -62,7 +62,7 @@ theorem slot_names {r : Request} {j : Job} (ok : prepare r = .ok j) {s : Slot}
 theorem output_name {r : Request} {j : Job} (ok : prepare r = .ok j)
     {s : Packing.OutputSection} (m : s ∈ outputs j) : 0 ∉ s.placed.group.name := by
   have first : s.placed.group.first ∈ j.parts := by
-    rw [← (Packing.ordinary_perm j.parts).mem_iff,← output_groups,List.flatMap_map]
+    rw [← (Packing.design j).perm.mem_iff,← output_groups,List.flatMap_map]
     exact List.mem_flatMap.mpr ⟨s,m,List.mem_cons_self⟩
   unfold Packing.Group.name
   cases h : s.placed.group.rename with

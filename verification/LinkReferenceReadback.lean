@@ -102,7 +102,7 @@ private theorem bounds (ok : prepare r = .ok j) (image : Executable j b) :
       t.allocated.length+4 < 0xff00 ∧ t.shstr ≤ t.shoff := by
   intro t
   have n : t.allocated.length+4 < 0xff00 := by
-    simpa only [t,outputTables,List.length_map] using (supported ok).2.1.2
+    simpa only [t,outputTables,List.length_map] using (supported ok).2.1.2.1
   have top : 64 ≤ t.symoff := Nat.le_trans (by omega : 64 ≤ 64+56*((batches j).length+2))
     (Nat.le_trans (up_spec _).1 (Packing.monotone ..).2)
   have a := t.table_space

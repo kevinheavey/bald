@@ -389,6 +389,7 @@ structure LinkOptions where
   forced : List SymbolName := []
   definitions : List Assignment := []
   archiveMode : ArchiveMode := .lazy
+  script : Option String := none
 
 def LinkOptions.legacy (setting : Option Nat) : LinkOptions :=
   let name : SymbolName := ⟨"setting".toList.map Char.toNat,by decide,by decide,by decide⟩

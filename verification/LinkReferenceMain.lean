@@ -8,7 +8,7 @@ open LinkReference LinkObjects
 
 private def usage :=
   "usage: link-reference (-o|--check|--audit|--audit-stripped) FILE [-e NAME] [-u NAME] " ++
-  "[--runtime] [--gc-sections] [--defsym=NAME=VALUE] " ++
+  "[-T SCRIPT] [--runtime] [--gc-sections] [--defsym=NAME=VALUE] " ++
   "[--whole-archive|--no-whole-archive] " ++
   "[--fortran-common|--no-fortran-common|--archive-mode=gnu] (OBJ | ARCHIVE | --start-group ARCHIVE... --end-group)..."
 
@@ -43,6 +43,7 @@ private structure Arguments where
   options : LinkOptions := {}
   gc : Bool := false
   runtime : Bool := false
+  scriptPath : Option String := none
   whole : Bool := false
   files : List Argument := []
   group : Option (List String) := none
@@ -53,6 +54,9 @@ private def option (a : Arguments) (flag arg : String) : ResultOf Arguments := d
     return { a with options.start := ← symbol arg }
   | "-u" | "--undefined" =>
     return { a with options.forced := (← symbol arg) :: a.options.forced }
+  | "-T" | "--script" =>
+    if a.scriptPath.isSome then throw usage
+    return { a with scriptPath := some arg }
   | "--defsym" =>
     return { a with options.definitions := (← definition arg) :: a.options.definitions }
   | _ => throw usage
@@ -79,11 +83,11 @@ private def parse (a : Arguments) : List String → ResultOf Arguments
     | "--gc-sections" => parse { a with gc := true } rest
     | "--no-gc-sections" => parse { a with gc := false } rest
     | _ =>
-      if ["-e","--entry","-u","--undefined","--defsym"].contains arg then
+      if ["-T","-e","--entry","-u","--undefined","--defsym","--script"].contains arg then
         let value :: tail := rest | throw usage
         parse (← option a arg value) tail
       else if arg.startsWith "-" then
-        let some flag := ["--entry","--undefined","--defsym"].find? (fun f => arg.startsWith (f ++ "="))
+        let some flag := ["--entry","--undefined","--defsym","--script"].find? (fun f => arg.startsWith (f ++ "="))
           | throw usage
         parse (← option a flag (arg.drop (flag.length + 1)).toString) rest
       else parse { a with files := .file arg a.whole :: a.files } rest
@@ -149,7 +153,9 @@ private def needsRuntime : Bundle → Bool
 
 private def readRequest (args : List String) : IO (Request × Bool) := do
   let a ← IO.ofExcept (parse {} args)
+  let script ← a.scriptPath.mapM IO.FS.readFile
   let opt := { a.options with
+    script := script
     forced := a.options.forced.reverse
     definitions := a.options.definitions.reverse }
   if a.files.isEmpty then throw (IO.userError usage)

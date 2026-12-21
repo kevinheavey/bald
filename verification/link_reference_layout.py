@@ -1,7 +1,8 @@
-"""Exercise packed x86-64 sections, shared loads and zero-fill tails."""
+"""Exercise packed x86-64 sections, shared loads and SECTIONS placement."""
 
 import argparse
 from contextlib import chdir
+import os
 from pathlib import Path
 import struct
 import tempfile
@@ -9,6 +10,20 @@ import tempfile
 from link_reference import (
     assemble, at, check_gaps, execute, named_sections, require, run, symbol_table, symbols,
 )
+
+
+SCRIPT = """
+SECTIONS {
+  . = 0x410040;
+  .boot : { *(.text) }
+  .calls : { *(.text.*) }
+  . = ALIGN(4096);
+  .constants : { *(.rodata*) }
+  . = ALIGN(4096);
+  .rw : { *(.data) *(SORT_BY_NAME(.data.*)) *(.data*) }
+  .zero : { *(.bss*) }
+}
+"""
 
 
 def objects():
@@ -82,15 +97,16 @@ def loads(data):
             yield flags, pos, addr, size, mem
 
 
-def check_layout(ref, image, inputs):
+def check_layout(ref, image, inputs, script):
     run(ref, "-o", image, *inputs)
     repeat = image.with_suffix(".repeat")
     run(ref, "-o", repeat, *inputs)
     data = image.read_bytes()
     require(data == repeat.read_bytes() and len(data) < 24576, "unstable or sparse output")
     check_gaps(data, image)
-    run(ref, "-o", "runtime", "--runtime", *inputs)
-    require(Path("runtime").read_bytes() == data, "ordinary layout changed in runtime mode")
+    if not script:
+        run(ref, "-o", "runtime", "--runtime", *inputs)
+        require(Path("runtime").read_bytes() == data, "ordinary layout changed in runtime mode")
     execute(image, 47)
     run(ref, "--check", image, *inputs)
     run(ref, "--audit", image, *inputs)
@@ -110,10 +126,10 @@ def check_layout(ref, image, inputs):
         start = names + struct.unpack_from("<I", data, pos)[0]
         rows[data[start:data.index(0, start)].decode()] = pos
     for output, members, kind, flags, align in [
-        (".text", ["_start", "get"], 1, 6, 64),
-        (".text.leaf", ["leaf"], 1, 6, 16),
-        (".data", ["left", "right"], 1, 3, 64),
-        (".bss", ["first", "second"], 8, 3, 128),
+        (".boot" if script else ".text", ["_start", "get"], 1, 6, 64),
+        (".calls" if script else ".text.leaf", ["leaf"], 1, 6, 16),
+        (".rw" if script else ".data", ["left", "right"], 1, 3, 64),
+        (".zero" if script else ".bss", ["first", "second"], 8, 3, 128),
     ]:
         row, (ty, attrs, addr, off, size) = section(data, output)
         require((ty, attrs, addr) == (kind, flags, table[members[0]]), (output, ty, attrs, addr))
@@ -132,9 +148,14 @@ def check_layout(ref, image, inputs):
     [(_, rw, base, size, mem)] = [p for p in ph if p[0] == 6]
     require(base == table["left"] and base+size == max(table["tail"], table["aux"])+4
             and base+mem == table["last"]+4, ("data and BSS span", ph))
-    require(table["tail"] < table["aux"], "default input order")
+    if script:
+        require(table["_start"] == 0x410040 and base == 0x412000 and table["table"] == 0x411000,
+                ("script addresses", table))
+        require(table["right"] < table["aux"] < table["tail"], "selector sort or first claim")
+    else:
+        require(table["tail"] < table["aux"], "default input order")
 
-    [bss] = named_sections(data, ".bss")
+    [bss] = named_sections(data, ".zero" if script else ".bss")
     for pos, fmt, value in [
         (rx+4, "I", 7), (rw+4, "I", 4), (rw+32, "Q", table["first"]-base+1),
         (rw+40, "Q", mem-1), (rows["right"]+6, "H", 0), (bss+48, "Q", 1),
@@ -145,16 +166,77 @@ def check_layout(ref, image, inputs):
         run(ref, "--check", "broken", *inputs, failure="image does not satisfy")
         if pos in (rx+4, rw+4, rw+32, rw+40):
             run(ref, "--audit-stripped", "broken", *inputs, failure="observed bytes")
+    return table
+
+
+def check(ref, linkers):
+    files = objects()
+    script = Path("placement.ld")
+    script.write_text(SCRIPT)
+    check_layout(ref, Path("packed"), files, False)
+    args = ["-T", script, *files]
+    expected = check_layout(ref, Path("scripted"), args, True)
+    run(ref, "--check", "scripted", *files, "--script=placement.ld")
+    for i, linker in enumerate(linkers):
+        external = Path(f"other-{i}")
+        run(linker, "-static", "-e", "_start", "--build-id=none", "-o", external, *args)
+        execute(external, 47)
+        run(ref, "--audit", external, *args)
+        table = symbols(external)
+        for name, value in expected.items():
+            require(table[name][0] == value, (linker, name, table[name][0], value))
+
+    # A different but internally consistent layout is fine until a
+    # script constrains its addresses. Both audits must enforce them.
+    run(ref, "--audit", "scripted", *files)
+    script.write_text(SCRIPT.replace("0x410040", "0x420040"))
+    run(ref, "--check", "scripted", *args, failure="image does not satisfy")
+    for mode in ["--audit", "--audit-stripped"]:
+        run(ref, mode, "scripted", *args, failure="load map")
+    run(ref, "-o", "refused", "--runtime", *args, failure="scripts with runtime")
+    run(ref, "-o", "refused", *args, "--script=placement.ld", failure="usage:")
+
+    # Cross-section expressions and a distant NOBITS-only load.
+    sparse = SCRIPT.replace(".calls :", ".calls ALIGN(ADDR(.boot) + SIZEOF(.boot), 16) :")
+    script.write_text(sparse.replace(".zero :", ".zero 0x800000 :"))
+    run(ref, "-o", "sparse", *args)
+    run(ref, "--check", "sparse", *args)
+    run(ref, "--audit", "sparse", *args)
+    execute(Path("sparse"), 47)
+    data = Path("sparse").read_bytes()
+    require(len(data) < 24576, "virtual gap occupied file space")
+    require(any(p[2:] == (0x800000, 0, 128+65536+4) for p in loads(data)), "missing BSS load")
+
+    for bad in [
+        "SECTIONS {",
+        SCRIPT.replace("0x410040", "0x410040 + SIZEOF_HEADERS"),
+        SCRIPT.replace("0x410040", "0x410040 + DEFINED(get)"),
+        SCRIPT.replace("0x410040", "0x400000"),
+        SCRIPT.replace("0x410040", "0x410041").replace(".boot :", ".boot 0x410041 :"),
+        SCRIPT.replace(". = ALIGN(4096);", "", 1),
+        SCRIPT.replace("*(.text)", "*(.text .data)"),
+        SCRIPT.replace("*(.data)", "*(.data .bss)"),
+        SCRIPT.replace("*(.data)", "BYTE(0) *(.data)"),
+    ]:
+        script.write_text(bad)
+        run(ref, "-o", "refused", *args, failure="unsupported script")
+        require(not Path("refused").exists(), "refusal wrote an output")
+    print(f"Packed layout: default and scripted links, {len(linkers)} external links, "
+          "20 damaged-image checks, sparse BSS and script controls passed")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reference", type=Path)
+    parser.add_argument("--bald", type=Path)
     args = parser.parse_args()
     ref = args.reference.resolve(strict=True)
+    linkers = ["ld.bfd"]
+    if args.bald:
+        linkers.append(args.bald.resolve(strict=True))
+        os.environ["BALD_CACHE"] = "0"
     with tempfile.TemporaryDirectory() as directory, chdir(directory):
-        check_layout(ref, Path("packed"), objects())
-        print("Packed layout: 1 deterministic link, 10 damaged-image checks")
+        check(ref, linkers)
 
 
 if __name__ == "__main__":

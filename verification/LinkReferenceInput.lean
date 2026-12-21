@@ -66,9 +66,17 @@ instance (j : Job) : Decidable (Contained j) := by
   infer_instance
 
 /-- A condition on the decoded source, checked before allocating an image. -/
-def Supported (j : Job) :=
+def ScriptFit (j : Job) :=
+  (Packing.proposed j).isSome = true ∧
+  ∀ s ∈ outputs j, ∀ a ∈ s.placed.group.requested, s.placed.addr = a
+
+instance (j : Job) : Decidable (ScriptFit j) := by
+  unfold ScriptFit
+  infer_instance
+
+def Supported (j : Job) : Prop :=
   endAt j < 2^47 ∧
-  (56 * ((batches j).length + 2) ≤ 65536 ∧ (outputs j).length + 4 < 0xff00) ∧
+  (56 * ((batches j).length + 2) ≤ 65536 ∧ (outputs j).length + 4 < 0xff00 ∧ ScriptFit j) ∧
   (∃ p ∈ j.parts, p.block.id = j.start.sectionId ∧
     partPermissions p = 5 ∧ p.zeroFill = false ∧ j.start.value < p.size) ∧
   (∀ p ∈ j.parts, (partPermissions p = 4 ∨ partPermissions p = 5 ∨ partPermissions p = 6) ∧
@@ -101,7 +109,8 @@ private def decode (r : Request) : ResultOf Job := do
 def prepare (r : Request) : ResultOf Job := do
   let j ← decode r
   if Supported j then return j
-  else throw "invalid executable entry or load limit"
+  else throw (if r.options.script.isSome then "unsupported script or invalid executable placement"
+              else "invalid executable entry or load limit")
 
 theorem supported {r : Request} {j : Job} (ok : prepare r = .ok j) : Supported j := by
   cases h : decode r with

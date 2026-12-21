@@ -1,11 +1,12 @@
 import LinkReferenceRegions
+import LinkReferenceScript
 
 /-! Index packed sections for the ELF directory. The placement witness
 stays in input order, independently of the order of sections in memory. -/
 namespace LinkReference
 open LinkObjects LinkPlan Packing
 
-def batches (j : Job) := runs (ordinary j.parts)
+def batches (j : Job) := runs (design j).groups
 def beginAt (j : Job) := up (64 + 56*((batches j).length+2))
 def regions (j : Job) := allocate (origin + beginAt j) (beginAt j) (batches j)
 def endAt (j : Job) := extent false (origin + beginAt j) (beginAt j) (batches j)
@@ -22,7 +23,7 @@ theorem output_mem {j : Job} {s : OutputSection} (m : s ∈ outputs j) :
   exact ⟨mem,h⟩
 
 theorem output_groups (j : Job) :
-    (outputs j).map (fun s => s.placed.group) = (ordinary j.parts) := by
+    (outputs j).map (fun s => s.placed.group) = (design j).groups := by
   have eq (r : Region) :
       r.outputs.map (fun s => s.placed.group) = r.run.groups := by
     rw [Region.outputs,List.map_map]
@@ -34,7 +35,7 @@ theorem output_groups (j : Job) :
   exact h.trans (grouped _)
 
 theorem region_part {j : Job} {r : Region} (m : r ∈ regions j) : r.run.first.first ∈ j.parts := by
-  rw [← (ordinary_perm j.parts).mem_iff,← output_groups,List.flatMap_map]
+  rw [← (design j).perm.mem_iff,← output_groups,List.flatMap_map]
   refine List.mem_flatMap.mpr ⟨⟨r,locate r.cursor r.run.first⟩,
     List.mem_flatMap.mpr ⟨r,m,List.mem_map_of_mem r.first⟩,List.mem_cons_self⟩
 
@@ -70,7 +71,7 @@ theorem layout_exact (j : Job) : ((slots j).map Slot.part).Perm j.parts := by
   rw [slots,List.map_flatMap]
   simp only [eq]
   rw [pairs,h]
-  exact ordinary_perm j.parts
+  exact (design j).perm
 
 theorem slot_for {j : Job} {p : Part} (m : p ∈ j.parts) :
     ∃ s ∈ slots j, s.part = p := List.mem_map.mp ((layout_exact j).mem_iff.mpr m)
@@ -197,7 +198,8 @@ instance (l : Layout) (p q : Part) : Decidable (Apart l p q) := by
 when they contain no file-backed sites. Absolute symbols use base zero. -/
 def Positioned (j : Job) (l : Layout) :=
   (∀ id ∈ j.absoluteIds, atId l id = ⟨id,0,0⟩) ∧
-  (∀ p ∈ j.parts, atId l p.block.id ∈ l) ∧ j.parts.Pairwise (Apart l)
+  (∀ p ∈ j.parts, atId l p.block.id ∈ l) ∧ j.parts.Pairwise (Apart l) ∧
+  (j.options.script.isSome → ∀ s ∈ slots j, (atId l s.part.block.id).address = s.base.address)
 
 instance (j : Job) (l : Layout) : Decidable (Positioned j l) := by
   unfold Positioned
@@ -205,7 +207,7 @@ instance (j : Job) (l : Layout) : Decidable (Positioned j l) := by
 
 theorem positioned {j : Job} (placed : covered j.source (layout j)) :
     Positioned j (layout j) := by
-  refine ⟨?_,?_,?_⟩
+  refine ⟨?_,?_,?_,fun _ _ m => congrArg Base.address (address placed m)⟩
   · intro id abs
     have distinct := of_decide_eq_true ((Bool.and_eq_true _ _).mp placed).1
     apply lookup_base (b := ⟨id,0,0⟩) distinct

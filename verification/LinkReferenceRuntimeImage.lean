@@ -82,6 +82,7 @@ def place (j : Job) : ResultOf Image := do
   return ⟨src,l,dir⟩
 
 def prepare (r : Request) : ResultOf Image := do
+  need r.options.script.isNone "scripts with runtime images are unsupported"
   need (r.options.definitions.all fun a => a.value < 2^64) "assignment outside ELF64"
   let ms ← archiveGroup r.regular.length r.archives .runtime
   let files := r.regular ++ ms
