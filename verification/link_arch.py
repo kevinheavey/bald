@@ -25,6 +25,7 @@ from link_arch_islands import islands
 from link_arch_leading import aligned_fallthrough, detours, leading
 from link_arch_metadata import metadata
 from link_arch_offsets import offsets
+from link_arch_global import global_choices
 from link_arch_optimize import optimize
 from link_arch_pairs import pairs
 from link_arch_patch import patches
@@ -374,6 +375,7 @@ def main():
         bases(args)
         cascade(args)
         optimize(args)
+        global_choices(args)
         freestanding(args)
         frames(args)
         script_frames(args)

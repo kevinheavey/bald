@@ -1,10 +1,10 @@
-import LinkReferenceRiscVRelax
+import LinkReferenceRiscVOptimize
 
 /-! RV64 GOT load relaxation. A full pair keeps its anchor and swaps
 LD for ADDI. An absolute address can also use the existing x0 group
 relaxation. Both RELAX hints are required even for a same-size edit. -/
 namespace LinkReference.RiscV.GotRelax
-open Arch LinkObjects LinkResolve LinkPlan
+open Arch LinkObjects LinkResolve LinkPlan RelaxSearch Relr.Elf
 
 private def eligible (j : Job) (hi : Fixup) :=
   match hi.winner j with
@@ -32,15 +32,19 @@ def pair (j : Job) (rs : List Fixup) (r : Fixup) : Option Fixup := do
   guard (eligible j hi)
   return hi
 
-def convert (j : Job) (rs : List Fixup) (use : Fixup → Bool) (r : Fixup) : Fixup := Id.run do
+def convert (j : Job) (rs : List Fixup) (use : Fixup → Bool) (audit : Bool) (r : Fixup) : Fixup := Id.run do
   if r.code != 20 && r.code != 24 then return r
   let some hi := pair j rs r | return r
   if !use hi then return r
-  if r.code == 20 then return {r with code := 23}
-  return {r with original := 0x13 + hi.original/128%32*32896}
+  let relax := r.relax && (audit || !ordinaryAddress j hi)
+  if r.code == 20 then return {r with code := 23, relax}
+  return {r with relax, original := 0x13 + hi.original/128%32*32896}
 
-def rows (j : Job) (rs : List Fixup) (use : Fixup → Bool) :=
-  if rs.any (·.code == 20) then rs.map (convert j rs use) else rs
+def rows (j : Job) (rs : List Fixup) (use : Fixup → Bool) (audit := false) :=
+  if rs.any (·.code == 20) then rs.map (convert j rs use audit) else rs
+
+def outsideTable (j : Job) :=
+  ((j.parts.filter (·.block.id != Got.owner j)).map Part.size).sum
 
 /-- A direct pair may share a symbol with an indirect pair or a
 GOT32_PCREL word. Keep a slot while any such user remains. -/
@@ -49,30 +53,45 @@ def direct (j : Job) (rs : List Fixup) (use : Fixup → Bool) : ResultOf (Job ×
   let changed := rows j rs use
   let keys ← (changed.filter fun r => r.code == 20 || r.code == 41).mapM Fixup.gotKey
   let next ← Got.rebuild j keys false
+  need (outsideTable j ≤ footprint next) "GOT rebuild lost live input bytes"
   return (next,changed)
 
-/-- If an optimistic plan fails, retain GOT entries for symbols out
-of reach in the original layout. The solver checks the new layout. -/
-def nearby (j : Job) (hi : Fixup) : Bool := Id.run do
-  let some d := hi.winner j | return true
-  if j.absoluteIds.contains d.sectionId then return true
-  return (RiscV.pair hi.original 0 (hi.destination j - hi.place j)).toOption.isSome
+/-- Each matched pair can independently retain its load. Relocation
+table order does not decide between layouts with the same score. -/
+def sites (base : Backend) (j : Job) (rs : List Fixup) : List Fixup :=
+  if base.mayRelax then
+    (rs.filter (fun r => r.code == 20 && (pair j rs r).isSome)).mergeSort fun a b =>
+      a.owner < b.owner || (a.owner == b.owner && a.offset ≤ b.offset)
+  else []
 
-def attempt (base : Backend) (j : Job) (rs : List Fixup) (use : Fixup → Bool) : ResultOf Job := do
-  let (selected,changed) ← direct j rs use
+def alternatives (hi : Fixup) : List (Option Fixup) := [some hi,none]
+
+def select (j : Job) (rs chosen : List Fixup) : ResultOf (Job × List Fixup) :=
+  if chosen.isEmpty then .ok (j,rs)
+  else direct j rs (fun hi => chosen.any fun r => r.owner == hi.owner && r.offset == hi.offset)
+
+def attempt (base : Backend) (j : Job) (rs chosen : List Fixup) : ResultOf Job := do
+  let (selected,changed) ← select j rs chosen
   base.relocate selected changed
 
-/-- A direct AUIPC pair is range-limited. Keep the indirect plan if
-a target, relocation or script prevents using the shortened one. -/
-def wrap (base : Backend) : Backend := {base with
-  relocate := fun j rs =>
-    if base.mayRelax && rs.any (·.code == 20) then
-      match attempt base j rs (fun _ => true) with
-      | .ok out => .ok out
-      | .error _ =>
-        match attempt base j rs (nearby j) with
-        | .ok out => .ok out
-        | .error _ => base.relocate j rs
-    else base.relocate j rs}
+/-- Include the space for any remaining GOT entries. Prefer more direct
+loads at equal size, even if a shared slot cannot be removed. -/
+def loads (base : Backend) (j : Job) (rs : List Fixup) : Problem Fixup (List Fixup × Job) :=
+  let fixed := rs.all fixedWidth && (rows j rs (fun _ => true)).all fixedWidth
+  { options := alternatives
+    run := fun chosen => (attempt base j rs chosen).toOption.map (chosen,·)
+    score := fun result => (-(footprint result.2 : Int), result.1.length)
+    limit := fun remaining acc =>
+      if fixed then some (-(outsideTable j : Int), remaining.length + acc.length)
+      else none }
+
+def best (base : Backend) (j : Job) (rs : List Fixup) : ResultOf Job :=
+  match (loads base j rs).maximize (sites base j rs) with
+  | some (_,out) => .ok out
+  | none => .error (match base.relocate j rs with
+    | .error reason => reason
+    | .ok _ => "no feasible RISC-V GOT layout")
+
+def wrap (base : Backend) : Backend := {base with relocate := best base}
 
 end LinkReference.RiscV.GotRelax
