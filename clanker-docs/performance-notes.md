@@ -1355,6 +1355,30 @@ on rustc-driver relative to 16. Wall time changed by +2%, +1%, +3%
 and −2% respectively. Four cost 14–21% on the large Rust links.
 Use eight as the new ceiling when sampling load after release.
 
+Repeating the second-link test with the eight-worker ceiling in two
+pairs per link gave 3,294 → 1,419 ms for Zed, 2,901 → 1,572 ms for Bevy,
+441 → 269 ms for Mold and 273 → 151 ms for rustc-driver at completion.
+In two no-fork diagnostic pairs CPU time increased by 3% on Zed, 4% on
+Bevy and 19% on Mold.
+
+### Explicit worker limits during cache recording (Ryzen 9 7950X3D, 2026-12-21)
+
+With an explicit worker count the scoped work outside Rayon could
+still use all allowed CPUs. In particular, a one-worker incremental
+Mold link started three batches of 15 cache helpers. Bound scoped work
+by the explicit worker limit too. In a separate trace of the fresh
+incremental link, total thread creations dropped from 49 to 3 with
+`--threads=1` and from 60 to 24 with `--threads=4`.
+
+Two order-balanced pairs per setting on the second Mold debug link,
+warm ext4, `--no-fork`. With `--threads=1`, elapsed time went from
+775 to 926 ms and CPU time from 1,902 to 1,181 ms. `BALD_THREADS=1`
+gave 770 → 937 ms and 1,893 → 1,193 CPU ms. With `--threads=4` the
+corresponding times were 366 → 378 ms and 2,128 → 1,491 CPU ms.
+Limiting the cache writer saves CPU at a cost in elapsed time under
+small thread budgets. Overlapping work elsewhere in the linker still
+contributes to total CPU time.
+
 ## ELF relinks with a large version script (i9-14900K, 2026-12-20)
 
 Even an unchanged Bevy link checks the 195 MiB export list. The existing
