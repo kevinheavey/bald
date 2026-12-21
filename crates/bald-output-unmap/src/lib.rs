@@ -38,14 +38,29 @@ impl FinishedImage {
 
     /// Drop the ELF mapping before trying a mapped replacement. A declined
     /// or partial write is retried in full from the beginning of the file.
-    pub fn replace_with(mut self, bytes: &[u8], mapped: impl FnOnce(&std::fs::File) -> bool) -> std::io::Result<()> {
+    pub fn replace_with(self, bytes: &[u8], mapped: impl FnOnce(&std::fs::File) -> bool) -> std::io::Result<()> {
+        self.replace_parts(&[bytes], mapped)
+    }
+
+    /// As [`Self::replace_with`] for an ordered sequence of disjoint batches.
+    pub fn replace_parts(
+        mut self,
+        parts: &[&[u8]],
+        mapped: impl FnOnce(&std::fs::File) -> bool,
+    ) -> std::io::Result<()> {
         use std::io::{Seek, Write};
         drop(self.map);
+        let len = parts
+            .iter()
+            .try_fold(0u64, |sum, bytes| sum.checked_add(bytes.len() as u64))
+            .ok_or_else(|| std::io::Error::other("output size overflow"))?;
         if !mapped(&self.file) {
             self.file.rewind()?;
-            self.file.write_all(bytes)?;
+            for part in parts {
+                self.file.write_all(part)?;
+            }
         }
-        self.file.set_len(bytes.len() as u64)
+        self.file.set_len(len)
     }
 }
 
@@ -344,7 +359,7 @@ mod tests {
             file.write_all(b"partial write").unwrap();
             false
         };
-        image.replace_with(b"recovered", rewritten).unwrap();
+        image.replace_parts(&[b"rec", b"", b"overed"], rewritten).unwrap();
         assert_eq!(std::fs::read(dir.join("out")).unwrap(), b"recovered");
         std::fs::remove_dir_all(dir).unwrap();
     }

@@ -15301,6 +15301,9 @@ dependencies = [
  "bald-layout-placement",
  "bald-layout-script-types",
  "bald-layout-types",
+ "bald-par",
+ "bald-rayon",
+ "bald-test-support-par",
 ]
 
 [[package]]

@@ -2769,6 +2769,44 @@ a failed fourth mapping after three 128 MiB windows all recovered the
 original bytes for Intel HEX, S-record and symbolsrec. Forced final
 truncate and sequential write failures rolled back and a retry succeeded.
 
+### Encoding record runs with the link pool
+
+Plan the stateful parts of GNU text output in order. An Intel HEX data
+run stops at a piece boundary or the next 64 KiB address boundary.
+S-records use the narrowest address width that fits all the pieces.
+Split a long S-record piece only between full lines. Estimate work by
+the exact encoded lengths, grouping about 512 KiB at a time. Each job
+fills a separate buffer in order. Feed those parts to the existing writer
+without copying all the records into another vector. The path-based
+APIs and links with one worker or under 1 MiB of load data remain serial.
+
+Foreground medians in ms on the 7950X3D, starting from the parallel
+replacement writer, warm inputs, fresh ext4 files and cache off. Four
+order-balanced pairs except two for the dense load.
+
+| Input | Intel HEX | S-record |
+|---|---:|---:|
+| 1 MiB load | 9.2 → 5.9 | 9.7 → 6.2 |
+| 16 MiB load and 100 MiB address gap | 75 → 25 | 82 → 28 |
+| 24 MiB load and 256 MiB debug | 213 → 117 | 221 → 119 |
+| 256 MiB load | 1169 → 249 | 1247 → 267 |
+| Mold debug | 405 → 320 | 421 → 326 |
+| rustc-driver | 470 → 228 | 603 → 236 |
+
+Eleven of the twelve reductions clear the one-percent margin on both
+clocks after Holm correction across these and four one-worker controls.
+The smallest Intel HEX case clears it only on foreground time. The
+one-worker controls showed no clear change. Every output matched the
+serial version byte for byte. Additional checks covered six ELF targets,
+the symbolsrec prelude, segment resets, a failed fourth mapping and a
+complete fallback rewrite from byte zero.
+
+Two reversed `--no-fork --stats` diagnostics of the batching prototype
+showed peak RSS on the dense image falling from 1823 to 1255 MiB for
+Intel HEX and 1824 to 1298 MiB for S-records. Mean CPU fell 12% and 10%
+respectively. The smaller buffers avoid the growth and copying of a
+single large vector.
+
 ## ELF relinks with a large version script (i9-14900K, 2026-12-20)
 
 Even an unchanged Bevy link checks the 195 MiB export list. The existing
