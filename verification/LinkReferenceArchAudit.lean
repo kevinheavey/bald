@@ -108,6 +108,8 @@ def locate (p : InputPlan) (b : ByteArray) (stripped : Bool) : ResultOf (Job × 
   let v := View.mk b (segments b) (← seeds p b stripped)
   let (shape,known) ← recover (frameOrder v p) v (p.job.parts.length+1)
   let j := gotFlags shape.job b known
+  -- A data command has no physical input label or incoming relocation.
+  let known := known ++ Stripped.scripted j b
   if stripped then
     let some bases := j.parts.mapM (Stripped.base v.loads known)
       | throw "cannot recover all contributions from entry point"

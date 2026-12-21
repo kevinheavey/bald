@@ -4,7 +4,7 @@ import LinkReferenceEmptyAudit
 import LinkReferenceRuntimeImage
 import LinkReferenceStripped
 import LinkReferenceSequence
-import LinkReferenceScriptSymbols
+import LinkReferenceScriptData
 
 /-! Small Linux front end. Only the IO boundary handles filenames.
 The checks read the same input snapshots as the producer. -/
@@ -196,12 +196,17 @@ private def readRequest (args : List String) (external : Option Nat) : IO ((Requ
           RiscV.choose objects (a.relax.getD true) (a.gp.getD false)
         else if a.gp.isSome then throw "gp relaxation requires RISC-V"
         else pure arch
-        Arch.prepare arch objects a.gc opt
+        let base ← Arch.prepare arch objects a.gc opt
+        ScriptData.materialize arch.machine arch.flags opt external base
+          (fun b => Arch.prepare arch (objects ++ [b]) a.gc opt) (fun p => pure p.job)
       return .inr (← IO.ofExcept (ScriptSymbols.resolve opt external build (fun p => pure p.job)))
   if a.relax.isSome || a.gp.isSome then throw (IO.userError "relaxation options require AArch64 or RISC-V")
   let runtime := a.runtime || inputs.any needsRuntime
   let profile := if runtime then ReadMode.runtime else .reference
-  let lower := fun opt => Sequence.lower opt a.gc [] stages profile
+  let lower := fun opt => do
+    let r ← Sequence.lower opt a.gc [] stages profile
+    if runtime then return r
+    ScriptData.prepare r external
   let r ← IO.ofExcept (if runtime then lower opt else ScriptSymbols.resolve opt external lower
     (fun r => Boundaries.Plan.job <$> Boundaries.resolve r))
   if runtime || Runtime.needsCompaction r then

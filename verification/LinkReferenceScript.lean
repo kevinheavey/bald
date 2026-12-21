@@ -107,17 +107,17 @@ def solve (src : String) (ps : List Part) (cmds : List Script.Command) : Option 
 def supportedExpr (t : Script.Tree) := !(t.render.contains "DEFINED")
 
 def supportedAction : Script.Action → Bool
-  | .assign _ t | .check t => supportedExpr t
-  | .bytes .. => false
+  | .assign _ t | .check t | .bytes _ t => supportedExpr t
   | .select .. => true
 
 def plan (src : String) (ps : List Part) : Option (Plan ps) := do
   -- The frame audit needs individual .eh_frame headers in input order.
   guard (!ps.any fun p => p.block.unwind || (LinkArrays.family p.name).isSome)
   let cs ← Script.script src
-  guard (cs.all fun c => c.assignment.all supportedExpr && c.address.all supportedExpr &&
+  guard (ScriptWords.valid cs (ps.map input) && cs.all fun c =>
+    c.assignment.all supportedExpr && c.address.all supportedExpr &&
     c.body.all supportedAction)
-  let cmds := Script.expand false cs (ps.map input)
+  let cmds := Script.expand false (ScriptWords.commands cs) (ps.map input)
   solve src ps cmds
 
 def initial (src : String) (size : Nat) : Script.Env :=
@@ -126,7 +126,7 @@ def initial (src : String) (size : Nat) : Script.Env :=
 /-- An external producer can have a different program header count. -/
 def replay (src : String) (ps : List Part) (size : Nat) : Option (Plan ps) := do
   let cs ← Script.script src
-  walk (initial src size) ps (Script.expand false cs (ps.map input))
+  walk (initial src size) ps (Script.expand false (ScriptWords.commands cs) (ps.map input))
 
 end ScriptLayout
 

@@ -141,10 +141,10 @@ theorem scripted {r : Request} {j : Job} {src : String}
     ∃ commands, Script.script src = some commands ∧
       (let xs := j.parts.map input
        ((design j).groups.flatMap Group.parts).map input =
-         Script.distribution (Script.selectors (Script.expand false commands xs)) xs) ∧
+         Script.distribution (Script.selectors (Script.expand false (ScriptWords.commands commands) xs)) xs) ∧
       (∀ g ∈ (design j).groups, g.requested.isSome) ∧
       Execution (initial src (headerSize (runs (design j).groups).length)) j.parts
-        (Script.expand false commands (j.parts.map input))
+        (Script.expand false (ScriptWords.commands commands) (j.parts.map input))
         (design j).groups (design j).symbols := by
   obtain ⟨p,pass⟩ := Option.isSome_iff_exists.mp (supported ok).2.1.2.2.1
   have same : design j = p := by simp [design,pass]

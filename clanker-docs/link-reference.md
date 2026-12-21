@@ -451,6 +451,36 @@ connect the final bindings to ELF symbol rows and loaded relocation
 fields. The external audit looks up the associated output by name and
 address, allowing the producer to number its sections differently.
 
+Data commands emit little-endian values at the current position.
+`BYTE`, `SHORT`, `LONG` and `QUAD` keep the low 1, 2, 4 or 8 bytes.
+`SQUAD` also emits eight bytes on ELF64. They can appear before,
+between or after inputs, or form an entire output. For example, this
+table has an eight-byte pointer followed by a four-byte length.
+
+```ld
+.index : {
+  index_ptr = .;
+  QUAD(ADDR(.payload))
+  LONG(SIZEOF(.payload))
+}
+```
+
+The [adapter](../verification/LinkReferenceScriptData.lean) builds
+one in-memory relocatable object with a retained, byte-aligned section
+per directive. A first pass reserves the widths. The second writes the
+values and requires them to agree with replay on the final inputs.
+Only the resulting output name and explicit script symbols are published.
+Generated data inherits the real inputs' permissions. A standalone
+output defaults to writable PROGBITS in GNU mode. Data in a NOBITS
+output and wildcards matching a private input are rejected.
+The [proofs](../verification/LinkReferenceScriptDataProofs.lean)
+relate the captures to the standalone interpreter, read back the encoded
+values and recover the loaded bytes from the executable.
+[Tests](../verification/link_reference_script_data.py) exercise truncation,
+field corruption and producers with different header counts.
+[AArch64 and RV64](../verification/link_arch_script.py) also load a word
+through a script-defined label.
+
 Scripts can select custom input names. For instance, `.tables : { *(.lookup*) }`
 can collect read-only lookup tables from a regular object and a library.
 The [input check](../verification/LinkReferenceScriptInputs.lean) uses
@@ -536,7 +566,7 @@ winner's pointer, transitive references and the absence of dormant
 archive members in all three producers.
 
 This subset excludes TLS, frame records, forward references in expressions,
-input symbols in expressions, `DEFINED`, data commands and bodies that move the
+input symbols in expressions, `DEFINED` and bodies that move the
 counter or test assertions without selecting any live input. COMMON
 allocations appear as synthetic `.bss` inputs.
 

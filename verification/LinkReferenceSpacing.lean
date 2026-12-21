@@ -1,4 +1,5 @@
 import LinkReferencePacking
+import LinkReferenceScriptWords
 
 /-! A section body is a sequence of contributions, assignments to the
 location counter and assertions. Compute only the distances to reserve,
@@ -39,7 +40,7 @@ def schedule (zero : Bool) (e : Script.Env) (prev : Nat) :
     let tail ← schedule zero {e with dot := next} next es
     return {tail with padding := (e.dot-prev)::tail.padding}
   | .assign name t :: es => do
-    schedule zero (← Script.assign e name t) prev es
+    schedule zero (← ScriptWords.assign e name t) prev es
   | .check t :: es => do
     let v ← Script.eval e t
     guard (v.n != 0)

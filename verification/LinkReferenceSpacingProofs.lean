@@ -13,7 +13,7 @@ def interpret (e : Script.Env) : List Event → Option (List Piece × Nat × Bin
     let addr := start p e.dot
     let (ps,stop,syms) ← interpret {e with dot := addr+p.size} es
     return (⟨p,addr⟩::ps,stop,syms)
-  | .assign name t :: es => do interpret (← Script.assign e name t) es
+  | .assign name t :: es => do interpret (← ScriptWords.assign e name t) es
   | .check t :: es => do
     let v ← Script.eval e t
     guard (v.n != 0)
@@ -43,7 +43,7 @@ theorem scheduled {zero : Bool} {e : Script.Env} {n : Nat} {es : List Event} {ds
     | assign name t =>
       rw [schedule] at ok
       obtain ⟨next,advance,ok⟩ := Script.bind_ok.mp ok
-      obtain ⟨le,bound⟩ := Script.moved advance fit
+      obtain ⟨le,bound⟩ := ScriptWords.moved advance fit
       simpa [interpret,advance,inputs,List.filterMap_cons,Event.part] using ih (Nat.le_trans before le) bound ok
     | check t =>
       rw [schedule] at ok
