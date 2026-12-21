@@ -45,20 +45,21 @@ private theorem reserved {short rs : List Fixup} {j vs next more}
       exact .inl (by simp [stub])
     exact .inr tail
 
-theorem completed {j vs out last} (ok : complete j vs = .ok (out,last)) :
+theorem completed {paths j vs out last} (ok : complete paths j vs = .ok (out,last)) :
     last = vs ∧ out.source.input = j.source.input ∧ layout out = layout j := by
   unfold complete at ok
   dsimp only at ok
   split at ok
   · cases ok
     exact ⟨rfl,rfl,rfl⟩
+  obtain ⟨_,_,ok⟩ := bind_read ok
   obtain ⟨_,same,done⟩ := bind_read ok
   cases done
   exact ⟨rfl,rfl,of_decide_eq_true (checked same)⟩
 
 /-- Filling one aligned gap adds exactly one executable word outside
 the original extent. The next caller still begins at the same address. -/
-theorem filled {j vs out last p id} (ok : complete j vs = .ok (out,last))
+theorem filled {paths j vs out last p id} (ok : complete paths j vs = .ok (out,last))
     (mem : p ∈ j.parts) (dest : id ∈ raised vs)
     (code : partPermissions p = 5) (backed : p.zeroFill = false) (count : 0 < p.size)
     (aligned : ((atId (layout j) p.block.id).address + p.size) % 4 = 0)
@@ -67,15 +68,19 @@ theorem filled {j vs out last p id} (ok : complete j vs = .ok (out,last))
       q.block.sites = word p.block.id p.size 0xd503201f :: p.block.sites ∧
       (atId (layout out) q.block.id).address + q.size = (atId (layout out) id).address := by
   have same := (completed ok).2.2
-  have nonempty : (raised vs).isEmpty = false := List.isEmpty_eq_false_iff.mpr (List.ne_nil_of_mem dest)
+  have nonempty : vs.isEmpty = false := by
+    cases vs with
+    | nil => simp [raised] at dest
+    | cons => rfl
   have found : (raised vs).any (fun k => (atId (layout j) k).address ==
       (atId (layout j) p.block.id).address + p.size + 4) = true :=
     List.any_eq_true.mpr ⟨id,dest,beq_iff_eq.mpr gap⟩
   simp only [complete,nonempty,Bool.false_eq_true,ite_false] at ok
+  obtain ⟨_,_,ok⟩ := bind_read ok
   obtain ⟨_,_,done⟩ := bind_read ok
   cases done
-  refine ⟨fillGap (layout j) (raised vs) (Returns.gaps j (raised vs)) p,?_,?_⟩
-  · simp only [fill,nonempty,Bool.false_eq_true,ite_false]
+  refine ⟨fillGap (layout j) (raised vs) (Returns.gaps j (raised vs ++ paths.map Prod.fst)) p,?_,?_⟩
+  · simp only [fill]
     exact List.mem_map_of_mem mem
   rw [same]
   simp only [fillGap,code,backed,count,aligned,found]
@@ -83,7 +88,7 @@ theorem filled {j vs out last p id} (ok : complete j vs = .ok (out,last))
 
 /-- All previously covered sites stay covered. In particular every
 branch that is still distant at the final placement has a veneer. -/
-theorem covered {short rs j vs out last} (ok : settle short rs j vs = .ok (out,last))
+theorem covered {paths short rs j vs out last} (ok : settle paths short rs j vs = .ok (out,last))
     (r : Fixup) (need : (stub vs r).isSome ∨ r ∈ rs ∧ distant out r) :
     (stub last r).isSome := by
   induction rs,j,vs using settle.induct with
@@ -110,7 +115,7 @@ theorem covered {short rs j vs out last} (ok : settle short rs j vs = .ok (out,l
 /-- At the accepted placement every short body can reach its target.
 The final pass still covers all branches requiring an extension. -/
 theorem extended {rs j short out last} (ok : extend rs j short = .ok (out,last)) :
-    (∃ allowed, settle allowed rs j [] = .ok (out,last)) ∧
+    (∃ allowed, settle (Returns.original j rs) allowed rs j [] = .ok (out,last)) ∧
     ∀ r ∈ rs, ∀ v, stub last r = some v → v.jump = true →
       inRange (r.destination out - ↑((atId (layout out) r.owner).address + v.offset)) = true := by
   induction short using extend.induct rs with

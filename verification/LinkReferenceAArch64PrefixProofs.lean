@@ -56,8 +56,33 @@ theorem packed {pos : Nat} {jump : Bool} (aligned : pos % 8 = 0)
       a.offset + (if jump then 4 else 16) = pos := by
   cases jump <;> simp [island,leadingStart,Island.stop] at room ⊢ <;> omega
 
-theorem distance (slots : List Space) (r q : Fixup) (same : r.owner = q.owner) :
-    ((moveFixup slots r).offset : Int) - (moveFixup slots q).offset =
+/-- The first leading site found after sorting still carries exactly
+the sequential edges from before the reservation. The current layout
+need not be the layout in which those edges were discovered. -/
+theorem restored {p slots out s} (ok : resize p slots = .ok out)
+    (changed : slots.isEmpty = false) (found : out.rows.findSome? Fixup.leading = some s)
+    (j : Job) : Returns.original j out.rows = Returns.edges p.job p.rows := by
+  unfold Returns.original
+  rw [found]
+  obtain ⟨r,mem,site⟩ := List.exists_of_findSome?_eq_some found
+  simp only [resize,changed,Bool.false_eq_true,ite_false] at ok
+  obtain ⟨_,_,next⟩ := bind_read ok
+  obtain ⟨_,_,done⟩ := bind_read next
+  cases done
+  obtain ⟨q,_,rfl⟩ := List.mem_map.mp ((ordered _).mem_iff.mp mem)
+  simp only [moveFixup] at site
+  cases spaceAt : available slots q.owner <;> rw [spaceAt] at site
+  case none => contradiction
+  case some space =>
+    simp only [Option.bind_some] at site
+    split at site
+    · cases site
+      rfl
+    contradiction
+
+theorem distance (slots : List Space) (edges : List (Nat × Nat))
+    (r q : Fixup) (same : r.owner = q.owner) :
+    ((moveFixup slots r edges).offset : Int) - (moveFixup slots q edges).offset =
       (r.offset : Int) - q.offset := by
   simp only [moveFixup,same]
   omega

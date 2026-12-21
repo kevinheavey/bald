@@ -96,6 +96,7 @@ run_cmd do
       ``AArch64.reused, ``AArch64.covered, ``AArch64.extended, ``AArch64.guard_read,
       ``AArch64.gotLoad_read, ``AArch64.gotLoad_image, ``AArch64.gotRelative_read,
       ``AArch64.Returns.protected_row, ``AArch64.Returns.padding, ``AArch64.Returns.bridge_image,
+      ``AArch64.Returns.preserved, ``AArch64.Prefix.restored,
       ``AArch64.branch_site, ``AArch64.guarded_image,
       ``AArch64.Patch.resolved, ``AArch64.Patch.selected, ``AArch64.Patch.word_image,
       ``AArch64.Relax.independent,

@@ -42,10 +42,10 @@ def movePart (slots : List Space) (p : Part) : Part := Id.run do
   return {p with size := s.amount+p.size, alignment := max 8 p.alignment,
                  labels, block := {block with sites}}
 
-def moveFixup (slots : List Space) (r : Fixup) : Fixup :=
-  let leadingEnd := (available slots r.owner).bind fun s =>
-    if s.offsets.contains r.offset then some s.amount else none
-  {r with offset := shift slots r.owner + r.offset, leadingEnd}
+def moveFixup (slots : List Space) (r : Fixup) (edges : List (Nat × Nat) := []) : Fixup :=
+  let leading := (available slots r.owner).bind fun s =>
+    if s.offsets.contains r.offset then some (Leading.mk s.amount edges) else none
+  {r with offset := shift slots r.owner + r.offset, leading}
 
 /-- Process the tightest leading branches first. A shared destination
 takes the minimum slack of all its callers. The remaining relocations
@@ -63,7 +63,8 @@ def resize (p : InputPlan) (slots : List Space) : ResultOf InputPlan := do
   let input := {j.source.input with regular := j.source.input.regular.map (update slots)}
   let placed ← selectParts j.source.gc j.options .reference input
     (j.parts.map (movePart slots)) j.absolute
-  return {p with job := placed, rows := order (p.rows.map (moveFixup slots))}
+  let edges := Returns.edges j p.rows
+  return {p with job := placed, rows := order (p.rows.map fun r => moveFixup slots r edges)}
 
 def misses (slots : List Space) (vs : List Veneer) (r : Fixup) : Bool := Id.run do
   let moved := moveFixup slots r
