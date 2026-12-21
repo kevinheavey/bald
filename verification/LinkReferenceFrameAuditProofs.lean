@@ -53,7 +53,8 @@ theorem program (c : Certificate x b) (live : f ∈ x.records) {i : Nat} (inside
 /-- From a single request, take the entry-relative PC of a live input
 record at any offset. Both independently read indexes select the same
 input range and the same complete CFA program at their own FDE addresses.
-The compared bytes include instructions after the last PC advance. -/
+The compared bytes include instructions after the last PC advance,
+modulo four NOPs in the all-zero leaf form. -/
 theorem agreement (left : Accepted r b) (right : Accepted r d)
     (live : f ∈ left.input.records) {i : Nat} (inside : i < f.len) :
     let l := (placed left.verified.layout f).span
@@ -61,8 +62,10 @@ theorem agreement (left : Accepted r b) (right : Accepted r d)
     ∃ a z, search left.verified.tables.index (l.start+i) = some a ∧
       search right.verified.tables.index (m.start+i) = some z ∧
       a.span = l ∧ z.span = m ∧
-      memory b (a.fde+16) f.instructions.length = f.instructions.map some ∧
-      memory d (z.fde+16) f.instructions.length = f.instructions.map some := by
+      memory b (a.fde+16) (Stream.required f.instructions).length =
+        (Stream.required f.instructions).map some ∧
+      memory d (z.fde+16) (Stream.required f.instructions).length =
+        (Stream.required f.instructions).map some := by
   have same := Except.ok.inj (left.ready.symm.trans right.ready)
   obtain ⟨a,hit,span,prog,_⟩ := program left.verified live inside
   obtain ⟨z,other,extent,bytes,_⟩ := program right.verified (same ▸ live) inside

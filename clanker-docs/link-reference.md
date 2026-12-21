@@ -148,7 +148,9 @@ and file system access happen at the CLI boundary.
 The [runtime image builder](link-tls.md) supports x86-64 local-exec
 TLS, including zero-filled storage and cross-object definitions. The
 front end selects it for TLS inputs or with `--runtime`. Use `--check`
-for these images. The executable must install FS before accessing TLS.
+for the generated layout. Both [TLS audits](link-tls.md#auditing-a-different-tls-layout)
+also accept different layouts for unscripted executables. The executable
+must install FS before accessing TLS.
 
 ## Static visibility
 
@@ -959,7 +961,7 @@ also describes discarded code, the runtime builder keeps just its live
 records. Use `--eh-frame-hdr` to request the [compact representation and
 search index](link-unwind.md#fresh-links) even without GC. LLVM
 SHT_X86_64_UNWIND inputs also select the runtime builder. Use `--check`
-for the generated layout. For unscripted inputs without TLS, both
+for the generated layout. For unscripted inputs, both
 [alternate-layout audits](link-unwind.md#auditing-static-runtime-images)
 recover compact frame records and the search index from PT_GNU_EH_FRAME.
 

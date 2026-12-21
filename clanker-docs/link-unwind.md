@@ -119,8 +119,8 @@ selects code and retains the FDEs for those sections. Ordinary bytes and
 relocation fields pass the static load checks at the candidate's actual
 placements. Each retained FDE must fit a file-backed executable range.
 For stripped files the entry point and relocated references must locate
-every live contribution. The audit currently takes unscripted inputs
-without TLS.
+every live contribution. Unscripted inputs can also include
+[local-exec TLS](link-tls.md#auditing-a-different-tls-layout).
 
 The [stream reader](../verification/LinkReferenceFrameStream.lean)
 starts at the unique PT_GNU_EH_FRAME and needs no section directory.
@@ -129,7 +129,8 @@ records, and checks the separate data-relative search table. The stream
 can end with a zero word or exactly at the end of the file-backed LOAD.
 With no live FDEs, the loader may see an empty index or no index. A
 retained record must have the input CFA bytes in loaded memory, with at
-most four extra zero bytes for alignment.
+most four extra zero bytes for alignment. For a leaf whose entire
+program is padding, GNU ld can also remove four NOPs.
 
 The [proofs](../verification/LinkReferenceFrameAuditProofs.lean) give
 the file mapping of the whole code range and characterize lookup at

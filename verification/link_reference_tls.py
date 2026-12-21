@@ -3,9 +3,11 @@
 import argparse
 from contextlib import chdir
 from pathlib import Path
+import shutil
 import struct
 import tempfile
 
+from link_reference_frame_audit import audit, without_sections
 from link_reference import assemble, at, execute, named_sections, require, run, symbol_table
 
 
@@ -108,7 +110,9 @@ def tls_header(data, *, reference=True):
     if reference:
         require(va % align == start % align == 0, "unaligned reference TLS block")
     if size:
-        require(va % align == start % align, "incongruent TLS image")
+        # The file bytes must come from a PT_LOAD at va. LLD can
+        # give that LOAD a smaller alignment than the per-thread copy.
+        require(va % 4096 == start % 4096, "incongruent TLS load")
         require(at(data, va) == start and at(data, va+size-1) == start+size-1, "TLS mapping")
     return pos, start, size, length, align
 
@@ -149,16 +153,26 @@ def inspect(data, expected, *, reference=True):
             *(p+8 for _, _, _, p in tls.values()), *([start] if size else [])]
 
 
-def damage(ref, inputs, data, positions):
+def damage(ref, inputs, data, positions, *, check_audit=False):
+    symbols, length, _ = symbol_table(data)
+    header, _, size, _, _ = tls_header(data, reference=False)
     for pos in positions:
         damaged = bytearray(data)
         damaged[pos] ^= 1
         Path("changed").write_bytes(damaged)
         run(ref, "--check", "changed", *inputs, failure="does not satisfy")
+        # A pure .tbss has no file bytes. Its p_offset is immaterial
+        # to the loader, although the deterministic producer fixes it.
+        if check_audit and (size or pos != header+8):
+            run(ref, "--audit", "changed", *inputs, failure="uncaught exception")
+            if not symbols <= pos < symbols+length:
+                Path("changed").write_bytes(without_sections(damaged))
+                run(ref, "--audit-stripped", "changed", *inputs, failure="uncaught exception")
 
 
-def trial(ref, bald, name, args, expected, result):
+def trial(ref, bald, name, args, expected, result, *, reorder=False):
     out = Path(name)
+    args = ["--eh-frame-hdr", *args]
     run(ref, "-o", out, *args)
     run(ref, "--check", out, *args)
     execute(out, result)
@@ -167,12 +181,35 @@ def trial(ref, bald, name, args, expected, result):
     run(ref, "-o", repeat, *args)
     require(data == repeat.read_bytes(), "unstable TLS link")
     fields = inspect(data, expected)
-    damage(ref, args, data, fields)
-    for linker in ["ld.bfd"] + ([bald] if bald else []):
+    audit(ref, out, args)
+    for _, kind, _, _, _, p in rows(data):
+        if kind == 6:
+            fields.extend([p+4, p+16])
+    damage(ref, args, data, fields, check_audit=True)
+    if name == "mixed":
+        shoff, = struct.unpack_from("<Q", data, 40)
+        for _, kind, section, _, _, _ in rows(data):
+            if kind != 6:
+                continue
+            # A valid TLS symbol in a section with the opposite storage
+            # type still gives the same numeric address.
+            bad = bytearray(data)
+            offset = shoff+section*64+4
+            bad[offset] = 8 if bad[offset] == 1 else 1
+            Path("changed").write_bytes(bad)
+            run(ref, "--audit", "changed", *args, failure="misplaced")
+    # Move the over-aligned initializer before its smaller peer. Both
+    # module offsets and the TP-relative displacements can now differ.
+    order = args[:-3] + args[-3:][::-1] if reorder else args
+    tools = ["ld.bfd"] + ([bald] if bald else [])
+    if shutil.which("ld.lld"):
+        tools.append("ld.lld")
+    for linker in tools:
         other = out.with_suffix("." + Path(linker).name)
-        run(linker, "-static", "-o", other, *args)
+        run(linker, "-static", "-o", other, *order)
         execute(other, result)
         inspect(other.read_bytes(), expected, reference=False)
+        audit(ref, other, args)
 
 
 def local_fields(ref, bald, start):
@@ -182,6 +219,7 @@ def local_fields(ref, bald, start):
         test:
           mov %fs:val@tpoff+4,%eax
           incl %fs:val@tpoff+4
+          lea offsets(%rip),%rcx
           ret
         .data
         .globl offsets
@@ -203,8 +241,44 @@ def local_fields(ref, bald, start):
         values = {name: v for name, _, _, v, _, _ in rows(data)}
         pos = at(data, values["offsets"])
         require(struct.unpack_from("<qiI", data, pos) == (-21, -12, 8), "TP addends or SIZE")
+        audit(ref, out, [start, obj])
         if linker == ref:
-            damage(ref, [start, obj], data, [pos, pos+8, at(data, values["test"])+4])
+            damage(ref, [start, obj], data, [pos, pos+8, at(data, values["test"])+4],
+                   check_audit=True)
+
+
+def pointer_initializer(ref, bald, start):
+    # In the stripped image the only path to "target" goes through
+    # the address in the initializer of "ptr".
+    obj = assemble("pointer", """
+        .text
+        .globl test
+        test:
+          mov %fs:ptr@tpoff,%rdx
+          mov %fs:count@tpoff,%eax
+          add (%rdx),%eax
+          incl %fs:count@tpoff
+          ret
+        .data
+        target: .long 42
+        .section .tdata,"awT",@progbits
+        .balign 8
+        ptr: .quad target
+        .section .tbss,"awT",@nobits
+        .balign 4
+        count: .skip 4
+    """)
+    args = ["--gc-sections", start, obj]
+    for linker in [ref, "ld.bfd"] + ([bald] if bald else []):
+        out = Path("ptr-" + Path(linker).name)
+        run(linker, "-o", out, *args)
+        execute(out, 42)
+        audit(ref, out, args)
+        if linker == ref:
+            data = out.read_bytes()
+            _, off, _, _, _ = tls_header(data)
+            target, = struct.unpack_from("<Q", data, off)
+            damage(ref, args, data, [off, at(data, target)], check_audit=True)
 
 
 def reject(ref, start, first, init):
@@ -279,7 +353,8 @@ def fixtures(ref, bald):
     trial(ref, bald, "thin", ["--gc-sections", start, both, "vars-thin.a"], x | y, 42)
     large = compile_c("large", "__thread int z __attribute__((aligned(4096))) = 9;")
     multi = compile_c("multi", "extern __thread int x,y,z; int test(void) { return x + y++ + z; }")
-    trial(ref, bald, "multi", [start, multi, init, zero, large], x | y | {"z": (9, 4096)}, 51)
+    trial(ref, bald, "multi", [start, multi, init, zero, large], x | y | {"z": (9, 4096)}, 51,
+          reorder=True)
     wide = compile_c("wide", "__thread int x __attribute__((aligned(8192))) = 42;")
     tail = compile_c("tail", "__thread int y __attribute__((aligned(8192)));")
     trial(ref, bald, "wide", [start, first, wide], {"x": (42, 8192)}, 42)
@@ -289,6 +364,7 @@ def fixtures(ref, bald):
     from link_reference_script_tls import check_script_tls
     check_script_tls(ref, bald, start)
     local_fields(ref, bald, start)
+    pointer_initializer(ref, bald, start)
     reject(ref, start, first, init)
 
 
