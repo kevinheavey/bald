@@ -358,7 +358,8 @@ satisfy a direct import from start.o.
 
 ### Selecting direct dependencies
 
-In ordinary links and C startup, put `--as-needed` before a library to
+In ordinary links, shared TLS consumers and C startup, put
+`--as-needed` before a library to
 retain it only when it supplies an outstanding strong regular reference.
 Switch back with `--no-as-needed`. Both switches persist across inputs.
 The writer distinguishes base names, explicit versions and non-default
@@ -388,6 +389,13 @@ LLD and the corresponding Bald modes, including cases where the two
 orders select different providers. This covers regular references and
 explicit libraries. A DSO's indirect dependencies still come from its
 own DT_NEEDED entries.
+
+For TLS, the selector obtains unversioned keys from the validated
+definitions in each [leaf provider](link-tls.md#dynamic-providers).
+[The TLS replay](../verification/link_dynamic_tls_needed.py) compares
+both input orders, competing definitions, repeated providers and forced
+dependencies. It checks that the provider order in DT_NEEDED determines
+the value read by the code, both in a DSO and in a glibc executable.
 
 ### Finding libraries at runtime
 

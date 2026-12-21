@@ -225,6 +225,7 @@ run_cmd do
     ``LinkReference.Dynamic.ExecTls.sharing, ``LinkReference.Dynamic.Libc.executableLocal,
     ``LinkReference.Dynamic.Libc.executableInitial,
     ``LinkReference.Dynamic.TlsUse.Runtime.delivered, ``LinkReference.Dynamic.TlsUse.Runtime.initialized,
+    ``LinkReference.Dynamic.Selection.offeredTLS, ``LinkReference.Dynamic.Selection.publishedTLS,
     ``LinkReference.Dynamic.TlsUse.source, ``LinkReference.Dynamic.TlsStartup.linked,
     ``LinkReference.Dynamic.TlsStartup.startup, ``LinkReference.Dynamic.TlsUse.unchanged,
     ``LinkReference.Dynamic.TlsStartup.localAddress, ``LinkReference.Dynamic.TlsStartup.initialAddress,

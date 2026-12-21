@@ -1,4 +1,4 @@
-import LinkReferenceDynamic
+import LinkReferenceDynamicTlsBatch
 
 /-! In GNU mode each DSO sees preceding regular demands. In LLD mode
 it sees the entire regular batch. In both modes, a later occurrence
@@ -41,6 +41,7 @@ structure Library where
   provides : List Key
   prior : Regular
   asNeeded : Bool
+  tlsOnly : Bool := false
 
 def Cause (kept : List Library) (d : Library) :=
   d.asNeeded = false ∨ ∃ k ∈ d.prior.requests, k ∈ d.provides ∧
@@ -59,6 +60,20 @@ inductive Order where
   | gnu
   | lld
 
+def tlsKeys (m : Relr.Dynamic.Tls.Module) : List Key :=
+  m.defs.map fun s => (s.name,none)
+
+/-- TLS values are module-relative offsets bounded by PT_TLS. -/
+def candidate (prior : Regular) (b : ByteArray) (asNeeded : Bool) :
+    Except String Library := do
+  match readLibrary ⟨b,0,none⟩ with
+  | .ok o =>
+    let exports := (offers o).flatMap fun d => provided d.toImport d.hidden
+    return ⟨b,o.dir.soname,exports,prior,asNeeded,false⟩
+  | .error e =>
+    let .ok [m] := TlsUse.providers [b] | throw e
+    return ⟨b,m.name,tlsKeys m,prior,asNeeded,true⟩
+
 def candidates (order : Order) (inputs : List (Bool × ByteArray)) (fallback : Option Name)
     (abi : List Import) (script : VersionScript := {}) :
     Except String (List Library) := do
@@ -68,9 +83,7 @@ def candidates (order : Order) (inputs : List (Bool × ByteArray)) (fallback : O
     if number b 16 2 == 1 then
       prior ← prior.add b fallback script
     else
-      let o ← readLibrary ⟨b,0,none⟩
-      let exports := (offers o).flatMap fun d => provided d.toImport d.hidden
-      ds := Library.mk b o.dir.soname exports prior asNeeded :: ds
+      ds := (← candidate prior b asNeeded) :: ds
   return match order with
     | .gnu => ds.reverse
     | .lld => ds.reverse.map fun d => {d with prior}
@@ -93,7 +106,8 @@ def prepare (order : Order) (inputs : List (Bool × ByteArray)) (runtime : List 
   let names := active.map Library.soname
   let mut extra := []
   for d in ds do
-    if !names.contains d.soname && !runtime.contains d.file &&
+    -- A discarded TLS leaf cannot satisfy an ordinary indirect edge.
+    if !d.tlsOnly && !names.contains d.soname && !runtime.contains d.file &&
         !extra.any (fun p : Library => p.soname == d.soname) then
       extra := d :: extra
   return ⟨objects,active.map Library.file,runtime ++ extra.reverse.map Library.file,some ds⟩

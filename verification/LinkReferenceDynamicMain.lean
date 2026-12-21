@@ -162,7 +162,7 @@ def main (args : List String) : IO Unit := do
   if libc then
     let some loader := interp | throw (IO.userError usage)
     if !others.isEmpty && (← IO.ofExcept (TlsStartup.requested files.objects)) then
-      unless rust.isNone && extra.isEmpty do
+      unless rust.isNone && runtime.isEmpty do
         throw (IO.userError "expected a C executable with direct TLS dependencies")
       let x ← IO.ofExcept (TlsStartup.prepare loader files.objects others now runpath output)
       IO.ofExcept (Selection.check files (x.consumer.modules.map (·.name)))
@@ -187,9 +187,10 @@ def main (args : List String) : IO Unit := do
   if (script.active || binding != .ordinary) && (consumer || TlsLocal.selected f || Tls.isProvider f) then
     throw (IO.userError "version scripts and symbolic binding require an ordinary shared object")
   if consumer then
-    if interp.isSome || version.isSome || !extra.isEmpty then
+    if interp.isSome || version.isSome || !runtime.isEmpty then
       throw (IO.userError "expected an unversioned shared TLS consumer with direct dependencies")
     let x ← IO.ofExcept (TlsUse.prepare (ascii name) (obj::more) others now runpath output)
+    IO.ofExcept (Selection.check files (x.modules.map (·.name)))
     match mode with
     | "-o" => return ← publish path (← IO.ofExcept (TlsUse.link x)) false
     | "--check" =>
