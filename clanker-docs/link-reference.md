@@ -2303,6 +2303,18 @@ placements from the entry and relocation graph alone.
    is exactly the number of distinct visits. The count reaches the
    region length if and only if every slot has been visited.
 
+   The [region proof](../verification/aeneas/LinkReadyRegion.lean)
+   models an unwritten slot by `none` and an initialized payload by
+   `some`. It runs the translated tracker at every visit. The first
+   visit writes an empty slot before marking it ready. A repeat reads
+   an initialized slot without invoking the constructor. The [walk](../verification/aeneas/LinkReadyWalk.lean)
+   records that distinction for every row in order. Given coverage of
+   all local IDs and consistent payloads for repeated IDs, the [final
+   prefix](../verification/aeneas/LinkReadyFinish.lean) is the whole
+   region, in local ID order. The [compiled caller](../verification/aeneas/control/ShardInit.lean)
+   checks the region bounds, constructor, write, mark, later borrow
+   and length supplied to the unsafe prefix conversion.
+
    [Whole-link numbering](../verification/aeneas/LinkBatchShards.lean)
    shares this allocation across every initialized contribution in a
    fresh link. [The input proof](../verification/aeneas/LinkBatchInputs.lean)
