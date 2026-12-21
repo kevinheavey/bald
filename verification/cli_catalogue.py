@@ -16,11 +16,11 @@ def catalogue(path: Path, kind: str) -> dict[int, list[str]]:
     for line in path.read_text().splitlines():
         if line.startswith("#"):
             continue
-        if kind == "parsed":
+        if kind in {"parsed", "single"}:
             tag, word = line.split(" ")
             if tag not in {"long", "single"}:
                 raise ValueError(line)
-            if tag == "single":
+            if (tag == "single") != (kind == "single"):
                 continue
         else:
             word, identity = line.split(" ", 1)
@@ -90,6 +90,36 @@ theorem recognized (s : Str) :
 end {namespace}""")
 
 
+def identities(path: Path) -> None:
+    """Number distinct signatures in declaration order and keep the pass bit."""
+    entries = []
+    seen = set()
+    for line in path.read_text().splitlines():
+        if line.startswith("#"):
+            continue
+        word, identity = line.split(" ", 1)
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", word) or word in seen:
+            raise ValueError(line)
+        if not re.fullmatch(r"(regular|two)@(required_argument|optional_argument|no_argument):.+", identity):
+            raise ValueError(line)
+        entries.append((word, identity))
+        seen.add(word)
+    signatures = list(dict.fromkeys(identity for _, identity in entries))
+    if not signatures:
+        raise ValueError("empty GNU vocabulary")
+    print("import CliText")
+    print("open Aeneas Aeneas.Std")
+    print("namespace CliAbbrev")
+    print("def declared : List (Str × Std.U16) := [")
+    rows = []
+    for word, identity in entries:
+        number = 2 * signatures.index(identity) + int(identity.startswith("two@"))
+        rows.append(f'  (toStr "{word}", {number}#u16)')
+    print(",\n".join(rows))
+    print("]")
+    print("end CliAbbrev")
+
+
 def packed(directory: Path) -> None:
     """Specify the flags on each name independently of the Rust packing."""
     print("import CliText")
@@ -124,18 +154,26 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("path", type=Path)
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--identities", action="store_true")
     mode.add_argument("--gnu", action="store_true")
+    mode.add_argument("--single", action="store_true")
     mode.add_argument("--packed", action="store_true")
     args = parser.parse_args()
+    if args.identities:
+        identities(args.path)
+        raise SystemExit
     if args.packed:
         packed(args.path)
         raise SystemExit
-    print("import CliGnu.Funs" if args.gnu else "import CliWords")
+    header = "CliPrefix.Funs" if args.single else "CliGnu.Funs" if args.gnu else "CliWords"
+    print(f"import {header}")
     print("import CliReservedRefines")
     print("open Aeneas Aeneas.Std Result CliChoice.Extracted")
-    if args.gnu:
-        emit(catalogue(args.path, "gnu"), "CliGnu.Names", "exact_gnu_long_option")
-        emit(catalogue(args.path, "required"), "CliGnu.Required", "gnu_required_option")
+    if args.single:
+        emit(catalogue(args.path, "single"), "CliPrefix.Single", "parsed_single_option")
+    elif args.gnu:
+        emit(catalogue(args.path, "gnu"), "CliGnu.Names", "CliPrefix.exact_gnu_long_option")
+        emit(catalogue(args.path, "required"), "CliGnu.Required", "CliPrefix.gnu_required_option")
     else:
         print("open bald_args_spelling")
         emit(catalogue(args.path, "parsed"), "CliLong", "parsed_long_option")

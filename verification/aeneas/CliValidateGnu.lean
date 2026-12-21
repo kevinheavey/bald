@@ -54,7 +54,7 @@ def allowed (d : Driver) (w : Str) (xs : List Std.U8) :=
   let cluster := decide (xs.length > 1) && xs.all switch
   let foreign := hit w 1 || hit w 2 || Tables.coff.accepts true w
   short || hit w 0 || (decide (d = .GnuPe) && hit w 2) || !foreign || cluster ||
-    CliGnu.known w || (CliGnu.Expansion.expand w).isSome
+    CliGnu.known w || (CliAbbrev.expand w).isSome
 
 def gnu (d : Driver) (w : Str) : Bool :=
   (CliSpelling.undash w).any (fun rest => allowed d w (bytes rest))
@@ -77,7 +77,7 @@ theorem checkGnu (d : Driver) (w : Str) :
       core.str.Str.len, starts, initial, bind_ok, GNU, read, Aeneas.Std.lift, uncurry,
       elf, pe, other, coffHit, core.option.Option.is_some, eqDriver,
       core.str.Str.bytes, allSwitches, bald_args_spelling.known_gnu_long_option, CliGnu.recognize,
-      bald_args_spelling.scan.gnu_expansion, CliGnu.scan.gnu_expansion, Option.any,
+      bald_args_spelling.scan.gnu_expansion, CliGnu.scan.gnu_expansion, CliAbbrev.expansion, Option.any,
       ← CliChoice.Extracted.distribute, allowed, begins, bytes, len, unit]
     clear read elf pe other coffHit len unit
     grind

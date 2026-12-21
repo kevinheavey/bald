@@ -725,7 +725,7 @@ cli() {
     local -a base=(CliGroups CliInfo CliQuote CliMode CliPolicy CliArgs CliHistory CliDriver CliChoice CliOffers CliSource CliDeferred CliSlots CliResponse
         CliMultiple CliBracketState)
     local -a rust=(CliScan ElfMode CliWords CliFlavor CliHead CliInputs CliErrors CliUnresolved CliTable CliCommon CliQuoting CliInitial CliTrie
-        CliGnu/{Types,FunsExternal,Funs}
+        CliPrefix/{Types,FunsExternal,Funs} CliGnu/{Types,FunsExternal,Funs}
         CliArity/{TypesExternal,Types,FunsExternal,Funs} CliParser/{TypesExternal,Types,FunsExternal,Funs}
         CliTail/{TypesExternal,Types,FunsExternal,Funs} CliWorkers/{TypesExternal,Types,FunsExternal,Funs})
     local -a proofs=(CliScanRefines CliModeRefines CliInputsRefines CliText CliSlotRefines CliDeferredRefines
@@ -736,9 +736,11 @@ cli() {
         CliFilterRefines CliResolveRefines CliQuoteRefines
         CliWordsRefines CliSpelling CliJoined CliLongRefines CliCanonical
         CliSorted CliSortedFind CliSortedLookup CliSortedNames CliSortedTables CliSortedExact
-        CliGnuCatalogue CliGnuKnown CliShortOperand CliGnuRefines CliNormalize CliPrepare
+        CliGnuCatalogue CliGnuKnown CliIdentities CliSingle
+        CliPrefixNames CliPrefixChoice CliPrefixScan CliPrefixTable CliPrefixGuard CliPrefixInput CliPrefixRun
+        CliShortOperand CliGnuRefines CliNormalize CliPrepare
         CliTrieEdge CliTrieExact CliTrieChoice CliTrieLookup CliTriePolicy CliSchema CliNativeExact
-        CliExtensions CliPeWidths CliArityTables CliArityOrder CliArityPrefix CliArityRefines
+        CliExtensions CliPePrefix CliPeWidths CliArityTables CliArityOrder CliArityPrefix CliArityRefines
         CliDarwin CliDarwinHeads CliDarwinMarker CliDarwinRefines
         CliWasmWords CliWasmSeek CliWasmPossible CliWasm CliWasmRefines CliWasmStartup
         CliStartupRefines CliInfoRefines
@@ -792,31 +794,39 @@ cli() {
     cp "$src"/CliWorkers/{TypesExternal,FunsExternal}.lean CliWorkers/
     translate cli_trie driver-options-trie --start-from crate::transition \
         --start-from crate::exact --start-from crate::lookup --start-from crate::sorted::find
-    # Share GNU membership with the parser and the arity scan. An abbreviation
-    # lookup supplies a possible expanded name, never its operand count.
+    # Keep the compiled table, alias passes and emulation choices in the
+    # same translation as the operand scanner's empty extra vocabulary.
+    frontend --start-from crate::scan::gnu_expansion --start-from crate::scan::expanded_arity \
+        --opaque crate::short_with_one_dash --opaque crate::parsed_long_option --opaque crate::scan::before_equals \
+        --dest-file "$out/cli_prefix.llbc" -- --locked -p bald-args-spelling --lib --no-default-features
+    mkdir CliPrefix
+    "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
+        -filter-trait-methods -strict-joins -split-files -namespace CliPrefix -dest CliPrefix cli_prefix.llbc
+    cp "$src/CliPrefix/FunsExternal.lean" CliPrefix/
+    # Both the parser and the arity scan reuse this exact-name lookup.
     frontend --no-code-duplication \
         --start-from crate::known_gnu_long_option --start-from crate::scan::gnu_operands \
         --opaque crate::scan::gnu_expansion --opaque crate::scan::before_equals \
-        --opaque crate::short_with_one_dash --dest-file "$out/cli_gnu.llbc" \
+        --opaque crate::short_with_one_dash --opaque crate::exact_gnu_long_option --opaque crate::gnu_required_option \
+        --dest-file "$out/cli_gnu.llbc" \
         -- --locked -p bald-args-spelling --lib --no-default-features
     mkdir CliGnu
     "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
         -strict-joins -split-files -namespace CliGnu -dest CliGnu cli_gnu.llbc
     cp "$src/CliGnu/FunsExternal.lean" CliGnu/
-    sed -i '/^namespace CliGnu$/a variable {σ : Type} [Expansion σ]' CliGnu/Funs.lean
     # Arity and validation share tables. Translate them without duplicating code,
     # separately from the loops that call it. Reuse the shared vocabulary
     # and emulation classifier. Include both sorted name tables. Only
     # the larger per-driver trie arrays are supplied as table inputs.
     frontend --no-code-duplication --start-from crate::scan::operand_count \
         --start-from crate::validate --start-from crate::Matched::pe_library \
-        --start-from crate::scan::pe_arity --opaque crate::scan::pe_abbreviation \
+        --start-from crate::scan::pe_arity --opaque bald_args_spelling::scan::expanded_arity \
         --opaque crate::ELF --opaque crate::COFF --opaque crate::MACHO --opaque crate::MINGW --opaque crate::GNU \
         --opaque bald_args_spelling::scan::CommonOperand --dest-file "$out/cli_arity.llbc" \
         -- --locked -p bald-driver-options --lib --no-default-features
     mkdir CliArity
     "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
-        -strict-joins -namespace CliWidths -split-files -dest CliArity cli_arity.llbc
+        -filter-trait-methods -strict-joins -namespace CliWidths -split-files -dest CliArity cli_arity.llbc
     cp "$src"/CliArity/{TypesExternal,FunsExternal}.lean CliArity/
     sed -i '/^namespace CliWidths$/a variable {σ : Type} [Tables σ]' CliArity/Funs.lean
     translate cli_quoting args-spelling --no-code-duplication \
@@ -920,6 +930,10 @@ class scan.Emulation (model : outParam Type) where\n  resolve : ProgramDriver �
             python3 "$v/cli_catalogue.py" --packed "$root/crates/bald-driver-options/src" >"$name.lean"
         elif [[ $name == CliGnuCatalogue ]]; then
             python3 "$v/cli_catalogue.py" --gnu "$root/crates/bald-args-spelling/src/gnu-options.txt" >"$name.lean"
+        elif [[ $name == CliIdentities ]]; then
+            python3 "$v/cli_catalogue.py" --identities "$root/crates/bald-args-spelling/src/gnu-options.txt" >"$name.lean"
+        elif [[ $name == CliSingle ]]; then
+            python3 "$v/cli_catalogue.py" --single "$root/crates/bald-args-spelling/src/parsed-options.txt" >"$name.lean"
         elif [[ $name == CliLongRefines ]]; then
             python3 "$v/cli_catalogue.py" "$root/crates/bald-args-spelling/src/parsed-options.txt" >"$name.lean"
         else

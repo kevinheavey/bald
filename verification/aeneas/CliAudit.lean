@@ -14,6 +14,7 @@ import CliValidateThread
 import CliFlavorRefines
 import CliRoleRun
 import CliSeparatorRoute
+import CliPrefixRun
 import CliInfoRefines
 import CliInputsRefines
 import CliPolicyRefines
@@ -76,7 +77,9 @@ run_cmd do
       ``CliSorted.read, ``CliSorted.increasing, ``CliSorted.compareName,
       ``CliSorted.find, ``CliSorted.lookup_iff, ``CliSorted.nativeTable, ``CliSorted.peTable,
       ``CliSorted.nativeBit, ``CliSorted.peBit, ``CliWidths.key, ``CliWidths.peLookup,
-      ``CliWidths.knownPe, ``CliWidths.nativeOperand, ``CliWidths.peOperands,
+      ``CliWidths.knownPe, ``CliWidths.nativeOperand,
+      ``CliWidths.peDeclared, ``CliWidths.peRead, ``CliWidths.peClone,
+      ``CliWidths.expanded, ``CliWidths.preferPE, ``CliWidths.peOperands,
       ``CliWidths.Catalogue.find, ``CliWidths.Catalogue.dashed, ``CliWidths.Catalogue.flags,
       ``CliWidths.matchSchema, ``CliWidths.exactEntry, ``CliWidths.nativeEntry,
       ``CliCount.wide_eq, ``CliCount.narrow_eq, ``CliCount.bounded, ``CliCount.base, ``CliCount.unsigned,
@@ -125,6 +128,11 @@ run_cmd do
       ``CliSpelling.treatment, ``CliSpelling.separated, ``CliSpelling.single, ``CliSpelling.arity,
       ``CliSpelling.strip, ``CliSpelling.eligible, ``CliSpelling.parts_eq, ``CliSpelling.normal,
       ``CliSpelling.undefined, ``CliSpelling.fromOriginal, ``CliSpelling.next_value,
+      ``CliPrefix.Single.classify, ``CliPrefix.Single.rightLength, ``CliPrefix.Single.recognized,
+      ``CliAbbrev.foreign, ``CliAbbrev.visible, ``CliAbbrev.guard, ``CliAbbrev.ownership,
+      ``CliAbbrev.single, ``CliAbbrev.extra, ``CliAbbrev.ambiguous, ``CliAbbrev.unique,
+      ``CliAbbrev.resolve, ``CliAbbrev.catalogue, ``CliAbbrev.row, ``CliAbbrev.words,
+      ``CliAbbrev.search, ``CliAbbrev.expansion,
       ``CliGnu.Names.classify, ``CliGnu.Names.rightLength, ``CliGnu.Names.recognized,
       ``CliGnu.Required.classify, ``CliGnu.Required.rightLength, ``CliGnu.Required.recognized,
       ``CliGnu.recognize, ``CliGnu.member, ``CliGnu.letter, ``CliGnu.cluster, ``CliGnu.operands,

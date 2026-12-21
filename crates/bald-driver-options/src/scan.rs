@@ -42,21 +42,19 @@ fn table_exact(driver: Driver, arg: &str) -> Option<(usize, u8)> {
     exact(GNU, arg.bytes(), false)
 }
 
-fn pe_operands(driver: Driver, arg: &str, next: Option<&str>) -> Option<usize> {
+fn pe_operands(driver: Driver, arg: &str) -> Option<usize> {
     let name = long_name(arg);
     let i = match sorted::find(crate::PE_NAMES, crate::PE_OPTIONS, name) {
         Ok(arity) => return Some(usize::from(arity)),
         Err(i) => i,
     };
     if driver == Driver::GnuPe && sorted::name(crate::PE_NAMES, *crate::PE_OPTIONS.get(i)?).starts_with(name) {
-        return pe_abbreviation(arg, next);
+        // A two-dash fallback can select a GNU name such as
+        // --format. Prefer the PE declaration when both tables know it.
+        let (full, count) = bald_args_spelling::scan::expanded_arity(arg, pe_long_options())?;
+        return Some(pe_arity(full).unwrap_or(count));
     }
     None
-}
-
-fn pe_abbreviation(arg: &str, next: Option<&str>) -> Option<usize> {
-    let expanded = bald_args_spelling::gnu_abbreviation_iter(arg, pe_long_options()).ok()??;
-    Some(operand_count(Driver::GnuPe, &expanded, next))
 }
 
 fn prefix_count(driver: Driver, arg: &str) -> Option<usize> {
@@ -91,11 +89,11 @@ pub fn operand_count(driver: Driver, arg: &str, next: Option<&str>) -> usize {
     // Apple ld64 implements a separate LC_SOURCE_VERSION value; LLVM lists a flag.
     match (driver, arg) {
         (Driver::Macho | Driver::Native, "-source_version") | (Driver::Elf, "--section-ordering-file") => 1,
-        _ => remaining(driver, arg, next),
+        _ => remaining(driver, arg),
     }
 }
 
-fn remaining(driver: Driver, arg: &str, next: Option<&str>) -> usize {
+fn remaining(driver: Driver, arg: &str) -> usize {
     let gnu = matches!(driver, Driver::Ld | Driver::Gnu | Driver::GnuPe);
     if gnu && matches!(arg, "--shuffle-sections" | "-shuffle-sections") {
         // Conventional ld uses LLD's separate glob=seed; explicit BFD
@@ -103,7 +101,7 @@ fn remaining(driver: Driver, arg: &str, next: Option<&str>) -> usize {
         return usize::from(driver == Driver::Ld);
     }
     let pe = arg.len() > 2 && matches!(driver, Driver::GnuPe | Driver::Native);
-    if pe && let Some(count) = pe_operands(driver, arg, next) {
+    if pe && let Some(count) = pe_operands(driver, arg) {
         return count;
     }
     if driver == Driver::Native {

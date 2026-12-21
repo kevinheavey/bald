@@ -426,84 +426,83 @@ pub fn gnu_abbreviation_target<'a>(
     extras: impl Iterator<Item = &'a str> + Clone,
     emulation: EmulationOptions,
 ) -> Result<Option<String>, String> {
-    Ok(gnu_name(arg, extras, emulation)?.map(|full| match arg.split_once('=') {
+    let name = gnu_name(arg, extras, emulation).map_err(|()| format!("option `{arg}` is ambiguous"))?;
+    Ok(name.map(|full| match arg.split_once('=') {
         Some((_, v)) => format!("--{full}={v}"),
         None => format!("--{full}"),
     }))
+}
+
+fn prefix<'a>(arg: &str, mut extras: impl Iterator<Item = &'a str> + Clone) -> Option<&str> {
+    let single = arg.strip_prefix('-')?;
+    let rest = single.strip_prefix('-').unwrap_or(single);
+    let name = scan::before_equals(rest);
+    let foreign = gnu_prefix_collision(arg);
+    let blocked = name.is_empty()
+        || !foreign && name.len() < 2 && !rest.contains('=')
+        || !foreign && parsed_long_option(name) && !extras.clone().any(|option| option.starts_with(name))
+        || extras.any(|option| option == name)
+        || !foreign && parsed_single_option(name)
+        || short_with_one_dash(name) && !arg.starts_with("--")
+        || exact_gnu_long_option(name);
+    (!blocked).then_some(name)
 }
 
 fn gnu_name<'a>(
     arg: &str,
     extras: impl Iterator<Item = &'a str> + Clone,
     emulation: EmulationOptions,
-) -> Result<Option<&'a str>, String> {
-    let Some(rest) = arg.strip_prefix("--").or_else(|| arg.strip_prefix('-')) else {
-        return Ok(None);
-    };
-    let (name, value) = rest.split_once('=').map_or((rest, None), |(n, v)| (n, Some(v)));
-    let foreign = gnu_prefix_collision(arg);
-    if name.is_empty()
-        || !foreign && name.len() < 2 && value.is_none()
-        || (!foreign && parsed_long_option(name) && !extras.clone().any(|option| option.starts_with(name)))
-        || extras.clone().any(|option| option == name)
-        || !foreign && parsed_single_option(name)
-        || short_with_one_dash(name) && !arg.starts_with("--")
-        || exact_gnu_long_option(name)
-    {
-        return Ok(None);
+) -> Result<Option<&'a str>, ()> {
+    fn additional<T>(xs: impl Iterator<Item = T>) -> impl Iterator<Item = (T, Option<u16>)> {
+        xs.map(|full| (full, None))
     }
-    let resolve = |second: bool| {
-        let mut matches = GNU_LONG_OPTIONS
-            .iter()
-            .filter_map(|&(start, len, identity)| {
-                if (identity & 1 != 0) != second {
-                    return None;
-                }
-                let start = usize::from(start);
-                let full = &GNU_OPTION_NAMES[start..start + usize::from(len)];
-                (full.starts_with(name)
-                    && emulation_option(full).is_none_or(|own| {
-                        own == emulation
-                            || matches!(own, EmulationOptions::Arm | EmulationOptions::X86)
-                                && emulation == EmulationOptions::Unknown
-                    }))
-                .then_some((full, usize::from(identity)))
-            })
-            .chain(extras.clone().enumerate().filter_map(|(index, full)| {
-                if second || !full.starts_with(name) {
-                    return None;
-                }
-                let identity = GNU_LONG_OPTIONS
-                    .iter()
-                    .find_map(|&(start, len, identity)| {
-                        let start = usize::from(start);
-                        (&GNU_OPTION_NAMES[start..start + usize::from(len)] == full).then_some(usize::from(identity))
-                    })
-                    .unwrap_or(0x10000 + index);
-                Some((full, identity))
-            }));
-        if matches.clone().any(|(full, _)| full == name) {
-            return Ok(None);
+    let Some(name) = prefix(arg, extras.clone()) else { return Ok(None) };
+    let options = GNU_LONG_OPTIONS.iter().map(|&(start, len, id)| {
+        let rest = GNU_OPTION_NAMES.split_at(usize::from(start)).1;
+        (rest.split_at(usize::from(len)).0, Some(id))
+    });
+    let words = options.chain(additional(extras));
+    gnu_match(name, arg.starts_with("--"), emulation, words)
+}
+
+type Candidate<T> = Result<Option<(T, u16)>, ()>;
+
+// Long-only compares spellings. GNU's two-dash pass accepts aliases
+// with the same identity, retaining the first matching spelling.
+fn add<T: PartialEq + Copy>(prior: Candidate<T>, full: T, id: u16) -> Candidate<T> {
+    let Some((old, tag)) = prior? else { return Ok(Some((full, id))) };
+    let same = if id & 1 == 0 { old == full } else { tag == id };
+    if same { prior } else { Err(()) }
+}
+
+fn eligible(full: &str, emulation: EmulationOptions) -> bool {
+    let Some(own) = emulation_option(full) else { return true };
+    own == emulation
+        || matches!(own, EmulationOptions::Arm | EmulationOptions::X86) && emulation == EmulationOptions::Unknown
+}
+
+fn gnu_match<T: AsRef<str> + PartialEq + Copy>(
+    name: &str,
+    double: bool,
+    emulation: EmulationOptions,
+    words: impl Iterator<Item = (T, Option<u16>)>,
+) -> Result<Option<T>, ()> {
+    let (mut first, mut second) = (Ok(None), Ok(None));
+    for (full, id) in words {
+        let text = full.as_ref();
+        if text.starts_with(name) && (id.is_none() || eligible(text, emulation)) {
+            // Extra driver spellings belong to the first pass in every emulation.
+            let id = id.unwrap_or(0);
+            if id & 1 == 0 {
+                first = add(first, full, id);
+            } else if double {
+                second = add(second, full, id);
+            }
         }
-        let Some((full, identity)) = matches.next() else {
-            return Ok(None);
-        };
-        if full == name {
-            return Ok(None);
-        }
-        // GNU's first pass is getopt_long_only, where glibc calls any second
-        // partial match ambiguous, even one naming the same option.
-        if matches.any(|(other_full, other)| if second { other != identity } else { other_full != full }) {
-            return Err(format!("option `{arg}` is ambiguous"));
-        }
-        Ok(Some(full))
-    };
-    match resolve(false) {
-        found @ Ok(Some(_)) => found,
-        first if arg.starts_with("--") => match resolve(true) {
-            Ok(None) => first,
-            result => result,
-        },
-        first => first,
     }
+    let answer = match (first, second) {
+        (Ok(Some(_)), _) | (_, Ok(None)) => first,
+        _ => second,
+    };
+    answer.map(|m| m.map(|(full, _)| full))
 }
