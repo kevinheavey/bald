@@ -4,7 +4,8 @@ import CliGuardRun
 
 /-! Follow the selected parser across the switch path. The parser has
 already handled platform-specific transport words. The COFF error-limit
-handler may stop a switch before normalization. Formatting a slash and
+handler may stop a switch before normalization (see CliLimitRoute).
+Formatting a slash and
 the selected suffix is a parameter. -/
 open Aeneas Aeneas.Std Result core.iter.traits.iterator CliText
 open bald_args_pe_gnu (ParserDriver)

@@ -29,7 +29,7 @@ theorem fieldByte {a : Site} (ok : Implements j l out) (scope : Supported j)
   exact (by simpa only [memory,List.getElem_map,List.getElem_range] using
     List.getElem_of_eq m len)
 
-private theorem literalByte (b : ByteArray) (s : Section) (id i : Nat)
+theorem literalByte (b : ByteArray) (s : Section) (id i : Nat)
     (inside : s.start+i < b.size) :
     (place l (oracle j.source.input) (literal b s id i)).write.bytes = [bytes b (s.start+i)] := by
   have lt : bytes b (s.start+i) < 256 := by
@@ -43,7 +43,7 @@ private theorem literalByte (b : ByteArray) (s : Section) (id i : Nat)
 which bytes to replace. An uncovered byte must equal its input byte. -/
 def Initialized (j : Job) (l : Layout) (out : ByteArray) (p : Part)
     (idx : Nat) (b : ByteArray) (f : FileInfo) (s : Section) :=
-  s.kind = 1 ∧ s.start + s.size ≤ b.size ∧
+  LinkArrays.initialized s.kind ∧ s.start + s.size ≤ b.size ∧
   ∃ rs, Rows idx b f s p.block.id rs ∧
     (∀ a ∈ rs, a ∈ sites j.source (oracle j.source.input)) ∧
     ∀ i < p.size, ∃ v,

@@ -5,6 +5,8 @@ point exactly once. Leave every production token and call operand in place.
 The line protocol is for the static fixture's whitespace-free arguments.
 """
 
+import link_patch_capture
+
 CONFIG = '''
     {
         let (common, elf) = (args.common, args.elf);
@@ -111,9 +113,9 @@ def instrument(crate: str, source: str) -> str:
         insert("        driver.diagnostics,\n        args.common.stats,\n        timer,\n    )",
                ";\n    " + option("fast", "observed_fast") + "\n    observed_fast")
         insert("let mut prepared = prepare_link_expanded(", UNITS, before=True)
-        insert("        inputs,\n        layout_prepopulate,\n    )", inspect("prepare"))
+        insert("            inputs,\n            layout_prepopulate,\n        )", inspect("prepare"))
         insert("prepared.write_workers = write_workers;", SELECTED, before=True)
-        insert("        driver.execution.layout_tuning,\n        prepared,\n    )", inspect("finish"))
+        insert("            driver.execution.layout_tuning,\n            prepared,\n        )", inspect("finish"))
     elif crate == "bald-elf-archive-prepare":
         insert("    } = selection;", """
     for member in &order {
@@ -126,6 +128,8 @@ def instrument(crate: str, source: str) -> str:
         } else {
             eprintln!("BALD_PULL - {} -", member);
         }""")
+    elif crate == "bald-output-patch":
+        insert(link_patch_capture.ANCHOR, link_patch_capture.CAPTURE)
     elif crate == "bald-elf-relink":
         insert("if let Some(lazy) = plan.lazy {", PLAN, before=True)
         insert("lazy.apply(par, cache, output, transaction)", inspect("lazy"))
@@ -168,6 +172,7 @@ def check_insertions():
         "bald-elf-archive-prepare": "    } = selection;",
         "bald-resolve-extract-pipeline": "worklist.order.push(member);",
         "bald-elf-driver": "prepared.write_workers = write_workers;",
+        "bald-output-patch": link_patch_capture.ANCHOR,
         "bald-elf-relink": "lazy.apply(par, cache, output, transaction)",
         "bald-native-runtime": "output_transaction.commit(par)",
         "bald-link-outcome": "transaction.rollback()",

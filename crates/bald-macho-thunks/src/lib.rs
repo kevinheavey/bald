@@ -1,8 +1,8 @@
 //! ARM64 branch-range thunks for Mach-O images. A `bl` or `b` reaches
 //! +-128 MiB; when the image may be larger, each code atom whose branches
 //! may fall short gets an island of thunks right after it, as lld-link and
-//! ld64 place theirs, and a later branch to the same target reuses an
-//! earlier island's thunk while that one is still in its reach. A branch
+//! ld64 place theirs. Plain links share reachable thunks across atoms.
+//! Incremental links share only within each caller's slot. A branch
 //! that reaches its target goes there directly; only the others take the
 //! thunk, which reaches anywhere within +-4 GiB through x16.
 
@@ -79,6 +79,8 @@ struct Slot {
 #[derive(Default)]
 pub struct BranchThunks {
     sites: FxHashMap<(AtomId, u32), Slot>,
+    /// Extra bytes owned by each incremental caller, including alignment.
+    pub growth: FxHashMap<AtomId, u64>,
 }
 
 impl BranchThunks {
@@ -108,6 +110,42 @@ impl BranchThunks {
 
     pub fn is_empty(&self) -> bool {
         self.sites.is_empty()
+    }
+
+    /// Rebuild an island inside the caller's own slot. A branch without
+    /// space must reach directly or relocation declines the patch.
+    pub fn patch(
+        &mut self,
+        object: &MachoObject,
+        names: &ObjectNames,
+        atom: AtomId,
+        placement: bald_macho_core::Placement,
+        capacity: u64,
+    ) -> Result<u64> {
+        let size = object.sections[atom.section().index()].size;
+        let start = placement.offset;
+        let island = align_up(start + size, 4)?;
+        let mut slots = FxHashMap::default();
+        for site in sites(object, names, atom) {
+            let next = island + slots.len() as u64 * THUNK_SIZE;
+            if next + THUNK_SIZE - start > capacity && !slots.contains_key(&site.target) {
+                continue;
+            }
+            self.assign(atom, placement.out_sec, site, next, &mut slots);
+        }
+        Ok(if slots.is_empty() { size } else { island - start + slots.len() as u64 * THUNK_SIZE })
+    }
+
+    fn assign(
+        &mut self,
+        atom: AtomId,
+        out_sec: OutputSectionId,
+        site: Site,
+        next: u64,
+        slots: &mut FxHashMap<Target, u64>,
+    ) {
+        let offset = *slots.entry(site.target).or_insert(next);
+        self.sites.insert((atom, site.relocation), Slot { out_sec, offset, writes: offset == next });
     }
 }
 
@@ -275,6 +313,10 @@ impl Planner {
         placements: &mut MachoPlacements,
         original: Option<&mut [SectionExtent]>,
     ) -> Result<bool> {
+        // Incremental layout supplies the extents before tail reserves.
+        // Its patches can clear a caller's whole slot, so no other atom
+        // may branch into that caller's island.
+        let incremental = original.is_some();
         let mut low = u64::MAX;
         let mut high = 0;
         for section in out_secs.iter() {
@@ -409,16 +451,18 @@ impl Planner {
                         continue;
                     }
                     let next = island + slots.len() as u64 * THUNK_SIZE;
-                    let offset = *slots.entry(site.target).or_insert(next);
-                    let writes = offset == next;
-                    thunks.sites.insert(key, Slot { out_sec, offset, writes });
+                    thunks.assign(atom, out_sec, site, next, &mut slots);
                 }
                 if slots.is_empty() {
                     continue;
                 }
                 let used = island - (end + shift) + slots.len() as u64 * THUNK_SIZE;
                 let inserted = align_up(used, alignment)?;
-                latest.extend(slots);
+                if incremental {
+                    thunks.growth.insert(atom, inserted);
+                } else {
+                    latest.extend(slots);
+                }
                 shift = (shift.checked_add(inserted)).context("ARM64 branch thunks overflow")?;
                 islands.push((end, shift));
             }
@@ -566,6 +610,7 @@ mod tests {
             parts: Vec::new(),
         };
         let thunks = BranchThunks {
+            growth: Default::default(),
             sites: [((atom, 0), Slot { out_sec: OutputSectionId::from_usize_unchecked(0), offset: 0, writes: true })]
                 .into_iter()
                 .collect(),

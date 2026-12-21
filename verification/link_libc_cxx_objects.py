@@ -1,0 +1,153 @@
+"""Catch and rethrow across C and C++ objects sharing one executable's TLS."""
+
+import argparse
+from contextlib import chdir
+from pathlib import Path
+import struct
+import tempfile
+
+from link_dynamic import damaged, frame_index, sections
+from link_dynamic_objects import link
+from link_libc import ARGS
+from link_libc_types import exercise
+from link_reference_tools import rela_entries, require, run, symbol_name
+
+
+DRIVER = """
+#include <new>
+#include <stdexcept>
+extern int finish(int);
+__thread volatile int clean = 30;
+static int ready;
+__attribute__((constructor)) static void init() { ready = 1; }
+int main(int argc, char**) {
+    if (!ready) return 1;
+    try {
+        int r = finish(argc);
+        return r + clean;
+    } catch (const std::bad_alloc&) {
+        return clean == 40 ? 44 : 1;
+    } catch (const std::exception&) {
+        return clean == 38 ? 42 : 2;
+    }
+}
+"""
+
+MIDDLE = """
+#include <new>
+extern __thread volatile int clean;
+extern "C" int relay(int);
+struct Guard { ~Guard() { clean += 3; } };
+int finish(int n) {
+    Guard g;
+    try {
+        return relay(n);
+    } catch (const std::bad_alloc&) {
+        clean += 2;
+        throw;
+    }
+}
+"""
+
+RELAY = """
+extern int raise_test(int);
+int relay(int n) { return raise_test(n)+1; }
+"""
+
+THROWER = """
+#include <new>
+#include <stdexcept>
+extern __thread volatile int clean;
+struct Drop { ~Drop() { clean += 5; } };
+extern "C" int raise_test(int n) {
+    Drop drop;
+    if (n == 1) return 18;
+    if (n == 2) std::__throw_bad_alloc();
+    std::__throw_out_of_range_fmt("too many %d", n);
+}
+"""
+
+
+def inspect(ref, path, args, objects):
+    data = path.read_bytes()
+    sec = sections(data)
+    frame_index(data, True)
+    expected = [b"__gxx_personality_v0", b"_ZTISt9bad_alloc", b"_ZTISt9exception"]
+    typed = [(p, site, symbol_name(data, sec, idx, True)) for p, site, kind, idx, _
+             in rela_entries(data, sec, ".rela.dyn") if kind == 1]
+    require(typed[0][2] == expected[0] and sorted(row[2] for row in typed) == sorted(expected),
+            ("wrong shared slots", typed))
+    require(len({site for _, site, _ in typed}) == 3, "aliased type or personality pointer")
+    # Follow all positive filters for bad_alloc through the output
+    # displacement. Include any copies in a cold partition.
+    slot, = [site for _, site, symbol in typed if symbol == expected[1]]
+    count = 0
+    for obj in objects:
+        src = Path(obj).read_bytes()
+        table = sections(src)
+        for name in table:
+            if name.startswith(".rela.gcc_except_table"):
+                for _, _, _, idx, _ in rela_entries(src, table, name):
+                    count += symbol_name(src, table, idx, False) == b"DW.ref."+expected[1]
+    start, size = sec[".gcc_except_table"]
+    pos = [p for p in range(start, start+size-3, 4)
+           if p+struct.unpack_from("<i", data, p)[0] == slot]
+    require(len(pos) == count and count >= 2, ("missing shared handlers", pos, count))
+    for p in pos:
+        damaged(ref, path, args, ".gcc_except_table", p-start, "uncaught exception")
+    for p, _, _ in typed:
+        damaged(ref, path, args, ".rela.dyn", p-sec[".rela.dyn"][0]+12, "uncaught exception")
+    for label in [".eh_frame_hdr", ".got.tpoff", ".init_array"]:
+        damaged(ref, path, args, label, 0, "uncaught exception")
+
+
+def invalid(ref):
+    # Reject a broken second copy before it could be discarded.
+    data = bytearray(Path("middle.o").read_bytes())
+    slot = ".data.rel.local.DW.ref._ZTISt9bad_alloc"
+    target = sections(data)[".rela"+slot][0]
+    data[target+16] = 1
+    Path("broken.o").write_bytes(data)
+    run(ref, "-o", "bad", *ARGS, "driver.o", "broken.o", "relay.o", "thrower.o",
+        failure="invalid exception reference")
+    require(not Path("bad").exists(), "published malformed losing COMDAT")
+
+
+def programs(ref, bald):
+    for k, flags in enumerate([["-O2", "-ffunction-sections", "-fdata-sections"],
+                               ["-O1", "-fno-plt"]]):
+        for name, body in [("driver", DRIVER), ("middle", MIDDLE), ("thrower", THROWER)]:
+            run("g++", "-std=c++17", "-fPIE", *flags, "-x", "c++", "-c", "-",
+                "-o", name+".o", source=body)
+        run("gcc", "-fPIE", "-fexceptions", *flags, "-x", "c", "-c", "-", "-o", "relay.o",
+            source=RELAY)
+        objects = ["driver.o", "relay.o", "middle.o", "thrower.o"]
+        invalid(ref)
+        for i, inputs in enumerate([objects, objects[::-1], objects[2:]+objects[:2]]):
+            out = Path(f"program-{k}-{i}")
+            args = ["-z", "now" if i == 1 else "lazy", *ARGS, *inputs]
+            link(ref, out, args)
+            inspect(ref, out, args, inputs)
+            exercise(out, True)
+        for option in ["-fuse-ld=bfd"] + (["-B./bin/"] if bald else []):
+            run("g++", "-pie", option, "-o", "other", *objects)
+            exercise(Path("other"), True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("ref", type=Path)
+    parser.add_argument("--bald", type=Path)
+    args = parser.parse_args()
+    ref = args.ref.resolve()
+    bald = args.bald.resolve() if args.bald else None
+    with tempfile.TemporaryDirectory() as root, chdir(root):
+        if bald:
+            Path("bin").mkdir()
+            Path("bin/ld").symlink_to(bald)
+        programs(ref, bald)
+    print("Lean multi-object C++ rethrows, C frames, shared COMDAT references and TLS passed")
+
+
+if __name__ == "__main__":
+    main()

@@ -829,9 +829,22 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   operations to the five packed tables. The
   [native path](../verification/aeneas/CliNativeExact.lean) tries the
   combined table, a COFF flag when enabled, then a permitted alias with
-  another dash prepended. The tables are inputs. The separate native
-  [equivalence test](../crates/bald-driver-options/tests/table_equivalence.rs)
-  checks their generated contents against the source option rows.
+  another dash prepended.
+* [The five shipped tables](../verification/aeneas/CliShipped.lean)
+  come from the Rust arrays extracted by Aeneas. An
+  [independent generator](../verification/cli_indexes.py) reads the text
+  option lists and labels each occupied slot with the bytes of its
+  prefix, the expected base and the match flags. The Lean kernel checks
+  [length and every row](../verification/aeneas/CliIndexArray.lean),
+  including vacancies, the root and parent edges. A
+  [path proof](../verification/aeneas/CliIndexPath.lean) connects those
+  labels to byte traversal in both directions. [Exact lookup](../verification/aeneas/CliIndexNames.lean)
+  requires the whole spelling and returns its declared operand count and
+  driver mask. [Prefix lookup](../verification/aeneas/CliIndexLongest.lean)
+  chooses the longest eligible match for each vocabulary. The source
+  lists and their translation into labels define the specification.
+  A separate native [equivalence test](../crates/bald-driver-options/tests/table_equivalence.rs)
+  compares the Rust lookup with a scan of the source option rows.
 * [Native and GNU PE names](../verification/aeneas/CliSortedTables.lean)
   come from two smaller tables. Lean checks their byte boundaries, strict
   order, names and bits against [native.txt](../crates/bald-driver-options/src/native.txt)
@@ -901,9 +914,59 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   the active mode and COFF-only state as inputs. For a switch left by the
   COFF error-limit handler, [normalization](../verification/aeneas/CliGuardCoff.lean)
   checks both `/?` and `-?`. Native mode requires a nonempty suffix and
-  recognition by the COFF table. Formatting the slash and suffix, the
-  outcome of the error-limit handler, platform transport and path
-  existence remain outside the proof.
+  recognition by the COFF table. Formatting the slash and suffix,
+  platform transport and path existence remain outside the proof.
+* [The COFF diagnostic limit](../verification/aeneas/CliLimitRoute.lean)
+  is checked on the original switch before normalization. Only the
+  native and COFF drivers run this handler. A slash or `-?` selects
+  COFF mode, while plain `-errorlimit:` requires COFF mode or the
+  COFF driver. The [key](../verification/aeneas/CliLimitParse.lean)
+  folds ASCII case. The original spelling and the whole value after
+  the first colon are preserved, including extra colons. The
+  [signed decimal reader](../verification/aeneas/CliLimitCount.lean)
+  accepts a minus, rejects a plus and checks the signed 32-bit bounds.
+  Negative counts wrap to the machine word size. An invalid count sets
+  the live limit to 20 and defers the offending spelling. A valid count
+  clears the pending error. The [history proof](../verification/aeneas/CliLimitHistory.lean)
+  finds the last claimed switch for any sequence supplied to this handler.
+  Other handlers, diagnostic output, the early information-only scan and
+  allocation of a rejected spelling remain separate.
+* [The control scan](../verification/aeneas/CliControlRun.lean) finds
+  candidates for early decisions such as help, version and diagnostic
+  limits. A reverse search cuts the slice after the last raw candidate.
+  The driver is needed exactly when a candidate occurs after the first
+  word. [Truncation](../verification/aeneas/CliControlHeads.lean) is
+  sound even for optional operands. A head that loses its lookahead has
+  no later candidates. On the forward pass only heads can reach the
+  filter, so owned flags and words after an unclaimed `--` cannot affect
+  its output. [All eight grammars](../verification/aeneas/CliControlShipped.lean)
+  use the shipped tables. The proof assumes the predicate gives a
+  consistent answer for each input word and the selector supplies the
+  chosen driver when called.
+* [Warning controls](../verification/aeneas/CliWarningRun.lean) apply
+  for ELF, Mach-O, COFF and MinGW, or when the caller selects LLD
+  behavior. Otherwise the scan returns no global setting. Of the
+  [recognized switches](../verification/aeneas/CliWarningNames.lean),
+  only visible heads accepted by the selected grammar count. The last
+  fatal setting wins, including case-insensitive COFF `/WX` and `/WX:NO`.
+  Any accepted quiet flag suppresses warnings unless Mach-O ends with
+  fatal warnings enabled. The [fold proof](../verification/aeneas/CliControlFold.lean)
+  checks Rust's specialized `FilterMap::fold` over the same groups as
+  the control scan. It also shows why the fold used by `last()` agrees
+  with the iterator model on these groups. The warning proof ends at
+  the returned settings, before diagnostics are printed.
+* [COFF information replies](../verification/aeneas/CliAnswerPlan.lean)
+  use that scan with the selected driver. [Version recovery](../verification/aeneas/CliAnswerHelp.lean)
+  requires the COFF driver and a visible, case-insensitive `--version`.
+  A visible help alias takes precedence over a COFF version request in
+  either order. For COFF help, detailed help and version, only the
+  [last visible error limit](../verification/aeneas/CliAnswerLimit.lean)
+  is checked. An invalid value passes its original spelling and value to
+  the diagnostic formatter. A later valid value clears the error.
+  Ordinary replies keep the supplied driver and request. The proof starts
+  from the selected driver, decoded words and reply kind, and ends at the
+  request, rendering driver and optional error. Rendering and I/O remain
+  outside the proof.
 * [Switch priority](../verification/aeneas/CliGuardRefines.lean) checks
   late flavor selection, the removed personality option and retries of
   bare gold and mold options before validation. The alias bit is an input.
@@ -931,6 +994,33 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   uses the parser’s selected grammar for validation, library routing
   and argument preparation. It assumes the word reaches those calls,
   with the supplied spelling, retry status and expansion.
+* [The second spelling pass](../verification/aeneas/CliGuardSearch.lean)
+  resolves the original spelling before the current one. The
+  [mode checks](../verification/aeneas/CliGuardSpellings.lean) disable
+  abbreviation under LLD or ld64 syntax. Outside PE, joined `-L` paths
+  and joined `-m` emulations without an equals sign are preserved.
+  The strict GNU drivers can resolve reserved collisions such as `--arch`.
+  The PE search includes the PE names with unknown emulation. The
+  other search uses the supplied emulation. A unique expansion selects
+  a retry and ambiguity selects an error. Only an unchanged word
+  reaches PE single-dash normalization and possible cluster recognition.
+  The proof takes the modes, emulation, two spellings and dash formatter
+  as inputs. It stops at a retry's selected name, before formatting
+  the full word or error message.
+* [GNU short clusters](../verification/aeneas/CliClusterRun.lean)
+  give an exact long name priority, check all 256 possible flag bytes
+  and scan an arbitrary word until the first valued option or error.
+  An early `-i` or `-r` is invalid. A value needs warnings silenced
+  on entry or by a preceding `-w`. Its offset points at an ASCII option
+  letter even for a multibyte operand. The grouping warning distinguishes
+  `-sw`, `-ws` and repeated letters.
+  [The queue proof](../verification/aeneas/CliClusterQueue.lean)
+  connects a recognized word to the next-option iterator. For example,
+  `-swLλ` schedules `-s` then `-w` then the valued option with its
+  original source, ahead of older work and restored lookahead.
+  The theorem assumes enough vector space and takes the formatter for
+  the valued word as an input. It describes the order until a handler
+  changes the queue. It starts at the call to expand a cluster.
 * [The selection loop](../verification/aeneas/CliChoiceRefines.lean)
   keeps two destination indices in an array. Given the next group and
   arity contracts, its result matches the first eligible offer in ELF
@@ -1191,9 +1281,9 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
 
 These proofs cover individual decisions and specified compositions.
 The check preserves the translated Rust bodies and parameterizes external
-types for paths, input kinds, native argv and errors. The remaining
-[lookup inputs](../verification/aeneas/CliArity/FunsExternal.lean) are
-five nonempty packed tries.
+types for paths, input kinds, native argv and errors. The
+[validation and operand proofs](../verification/aeneas/CliShippedRun.lean)
+instantiate the generic lookup functions with all five extracted arrays.
 The combined proof explicitly
 supplies the small adapter that closes the two extracted callbacks over
 argv and connects the parser to the extracted selector. The adapter itself,

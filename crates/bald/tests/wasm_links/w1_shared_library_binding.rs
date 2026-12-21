@@ -107,6 +107,30 @@ console.log(JSON.stringify([e.direct(2),e.indirect(2),e.hook?.(2)??null,
 }
 
 #[test]
+fn shared_weak_constructors_run_the_loader_definition() {
+    let Some(t) = W::new() else { return };
+    // The constructor is the module's only reference to `init`, so the call
+    // in `__wasm_call_ctors` is the one that must follow the loader.
+    let obj = t.obj(
+        "weak_ctor",
+        "extern void note(int); int unrelated(int x){return x;} \
+         __attribute__((weak,constructor)) void init(void){note(20);}",
+        PIC,
+    );
+    let js = r"const fs=require('fs');
+const m=new WebAssembly.Module(fs.readFileSync(process.argv[1]));const seen=[];
+const imports={env:{memory:new WebAssembly.Memory({initial:4}),
+    __indirect_function_table:new WebAssembly.Table({element:'anyfunc',initial:16}),
+    __memory_base:4096,__table_base:1,note:x=>seen.push(x),init:()=>seen.push(100)}};
+new WebAssembly.Instance(m,imports).exports.__wasm_call_ctors();
+console.log(JSON.stringify(seen));";
+    for linker in [Linker::Lld, BALD] {
+        let out = t.link(&[&obj], &["--shared", IMPORT_DYNAMIC, "--export=__wasm_call_ctors"], linker);
+        assert_eq!(node_json(&[], js, &[&out]), json!([100]), "{linker:?}");
+    }
+}
+
+#[test]
 fn shared_symbolic_binding() {
     let Some(t) = W::new() else { return };
     let source = "int value=30; int *p=&value;

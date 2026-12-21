@@ -7,9 +7,11 @@ use bald_args_common::InputKind;
 use bald_args_diagnostics::{ColorMode, Diagnostics};
 use bald_args_parse_macho::dylib_versions::Target;
 use bald_args_pe_compat::MingwAction;
-use bald_args_pe_gnu::{ScriptSearch, switch::Action};
+use bald_args_pe_gnu::{
+    ScriptSearch,
+    switch::{Action, PrefixSearch, Spellings},
+};
 use bald_args_pe_options::slash;
-use bald_args_spelling::scan::joined_emulation;
 use bald_args_state::{ParseAction, ParseState, PrintRequest};
 use bald_driver_options::Driver;
 use information::Reply;
@@ -338,43 +340,39 @@ pub fn parse_options<'arg>(
             state.input.push_file(normalized.map_or(Cow::Borrowed(source), Cow::Owned));
             continue;
         }
-        if !syntax
-            && !state.macho.ld64_syntax
-            && ((pe_gnu || !original_arg.starts_with("--")) && original_arg.len() > 2
-                || matches!(driver, Driver::Gnu | Driver::GnuPe)
-                    && bald_args_spelling::gnu_prefix_collision(original_arg))
-            && (pe_gnu || !original_arg.starts_with("-L"))
-            && (pe_gnu || joined_emulation(original_arg).is_none() || original_arg.contains('='))
-            && let Some(expanded) = (if pe_gnu {
+        let spellings = Spellings {
+            lld: syntax,
+            ld64: state.macho.ld64_syntax,
+            pe: pe_gnu,
+            cross_driver: state.common.cross_driver_options,
+        };
+        let expansion = match spellings.search(driver, original_arg) {
+            PrefixSearch::Skip => Ok(None),
+            PrefixSearch::Pe => {
                 bald_args_spelling::gnu_abbreviation_iter(original_arg, bald_driver_options::scan::pe_long_options())
-            } else {
-                bald_args_spelling::gnu_abbreviation_target(
-                    original_arg,
-                    std::iter::empty(),
-                    bald_args_gnu_defaults::abbreviation_options(state.optimization.args.emulation),
-                )
-            })
-            .map_err(|error| spelling_error(error, original_arg, source, &mut state.input.native_argv))?
+            }
+            PrefixSearch::Emulation => bald_args_spelling::gnu_abbreviation_target(
+                original_arg,
+                std::iter::empty(),
+                bald_args_gnu_defaults::abbreviation_options(state.optimization.args.emulation),
+            ),
+        };
+        if let Some(expanded) =
+            expansion.map_err(|error| spelling_error(error, original_arg, source, &mut state.input.native_argv))?
         {
             retry = Some((Some(argv.retry_expanded(expanded)), source));
             continue;
         }
         let long = pe_gnu.then(|| bald_args_pe_gnu::long_option(arg)).flatten();
         let arg = long.as_deref().unwrap_or(arg);
-        if !syntax
-            && !state.common.cross_driver_options
-            && !state.macho.ld64_syntax
+        if spellings.clusters()
             && let Some((flags, tail)) = bald_args_gnu_clusters::expand(arg, diagnostics.silenced())?
         {
-            // GNU checks the second letter, after `-w` has silenced it.
-            let grouped = flags[1..].iter().any(|flag| *flag != flags[0]) || tail.is_some() && flags.len() > 1;
-            if grouped && flags[0] != "-w" {
+            if bald_args_gnu_clusters::warn(&flags, tail.is_some()) {
                 diagnostics.warn(format_args!("grouped short command line options are deprecated: {arg}"));
             }
-            if let Some(tail) = tail {
-                short_options.push((Some(format!("-{}", &arg[tail..])), source));
-            }
-            short_options.extend(flags.into_iter().rev().map(|flag| (None, flag)));
+            let joined = tail.map(|i| format!("-{}", &arg[i..]));
+            bald_args_gnu_clusters::enqueue(&mut short_options, flags, joined, source);
             continue;
         }
         pe_flags.gnu_option(arg);

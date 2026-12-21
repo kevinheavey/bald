@@ -21,7 +21,7 @@ def declaration (file : Nat) (f : FileInfo) (row : Nat × Symbol) : Declaration 
 
 def Bounds (f : FileInfo) (sym : Symbol) : Prop :=
   (sym.binding = 0 ∨ ((sym.binding = 1 ∨ sym.binding = 2) ∧ sym.name ≠ []) ∧ sym.kind ≤ 2) ∧
-  (defines f sym → sym.other = 0 ∧ sym.kind ≤ 3 ∧
+  (defines f sym → (sym.other = 0 ∨ sym.other = 2 ∨ sym.other = 3) ∧ sym.kind ≤ 3 ∧
     (sym.sect = shnAbs ∨ (∃ sec, f.sections[sym.sect]? = some sec ∧ sym.value + sym.size ≤ sec.size) ∨
       sym.sect = shnCommon ∧ sym.binding = 1 ∧ sym.kind = 1 ∧ sym.size > 0 ∧
         sym.value > 0 ∧ maxAlignment % sym.value = 0))
@@ -63,7 +63,7 @@ private theorem row_exact {file f i sym d}
           have fit := checked test
           simp only [Bool.and_eq_true,decide_eq_true_eq] at fit
           simp only [pure,Except.pure,Except.ok.injEq] at last
-          refine ⟨?_,.inl local',fun _ => ⟨beq_iff_eq.mp fit.2,fit.1.2,.inr (.inl ⟨sec,member,fit.1.1.2⟩)⟩⟩
+          refine ⟨?_,.inl local',fun _ => ⟨.inl (beq_iff_eq.mp fit.2),fit.1.2,.inr (.inl ⟨sec,member,fit.1.1.2⟩)⟩⟩
           simp [declaration,defines,demands,local',nonzero,nonabs,member,alloc,last]
         · rename_i skip
           simp [pure,Except.pure] at ok
@@ -83,7 +83,7 @@ private theorem row_exact {file f i sym d}
     have global : sym.binding ≠ 0 := by simpa using notLoc
     obtain ⟨_,check,next⟩ := bind_read ok
     have ordinary := checked check
-    simp at ordinary
+    simp [mode] at ordinary
     have binding : (sym.binding = 1 ∨ sym.binding = 2) ∧ sym.name ≠ [] := ordinary.1.1
     split at next
     · rename_i undef
@@ -137,13 +137,44 @@ private theorem read_declarations {file f rows} {xs : List (Nat × Symbol)}
 def declarationRows (file : Nat) (f : FileInfo) :=
   f.symbols.toList.indexed.map (declaration file f)
 
+/-- The same partition is used by the ELF input reader and by the
+file-local and global index operations in the native linker. -/
+structure Partitioned (f : FileInfo) : Prop where
+  nonempty : 0 < firstNonlocal f
+  bound : firstNonlocal f ≤ f.symbols.size
+  local_iff : ∀ {i sym}, f.symbols[i]? = some sym → (i < firstNonlocal f ↔ sym.binding = 0)
+
+theorem orderedBindings_iff (f : FileInfo) : orderedBindings f = true ↔ Partitioned f := by
+  simp only [orderedBindings, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, beq_iff_eq]
+  constructor
+  · rintro ⟨⟨pos,size⟩,all⟩
+    refine ⟨pos,size,?_⟩
+    intro i sym row
+    have eq := all (i,sym) (List.mk_mem_indexed_iff_getElem?.mpr (by simpa using row))
+    simpa using congrArg (· = true) eq
+  · intro valid
+    refine ⟨⟨valid.nonempty,valid.bound⟩,?_⟩
+    rintro ⟨i,sym⟩ member
+    have row : f.symbols[i]? = some sym := by
+      simpa using List.mk_mem_indexed_iff_getElem?.mp member
+    exact Bool.eq_iff_iff.mpr (by simpa using valid.local_iff row)
+
+/-- Read the boundary at byte 44 of the actual ELF64 section header. -/
+theorem firstNonlocal_input {b f} (read : readInfoAs 8 1 b = .ok f) :
+    firstNonlocal f = number b (number b 40 8 + f.table*64 + 44) 4 := by
+  obtain ⟨_,_,sectionAt,st,_,get,_⟩ := tables read
+  obtain ⟨_,_,_,_,_,_,_,info,_⟩ := sectionAt f.table st get
+  simp [firstNonlocal,get,info]
+
 structure Declarations (file : Nat) (b : ByteArray) (f : FileInfo) (o : Object) : Prop where
   definitions : o.defs = (declarationRows file f).filterMap Prod.fst
   references : o.refs = (declarationRows file f).filterMap Prod.snd
   fileSlot : o.fileSlot = some file
+  visibility : o.visibility = visibilityRequests f
   count : f.symbols.size ≤ 2^32
   zero : ∃ sym, f.symbols[0]? = some sym ∧ nullEntry b f sym
   bounds : ∀ (i : Nat) sym, f.symbols[i]? = some sym → Bounds f sym
+  partition : Partitioned f
   groups : (f.sections.toList.filter fun s => s.kind == 17).mapM (readGroup file b f) = .ok o.groups
 
 theorem declarations {file b f md} (ok : metadata file b .reference f = .ok md) :
@@ -154,13 +185,16 @@ theorem declarations {file b f md} (ok : metadata file b .reference f = .ok md) 
   obtain ⟨_,groups,more⟩ := bind_read more
   obtain ⟨_,limit,more⟩ := bind_read more
   obtain ⟨_,zero,more⟩ := bind_read more
-  obtain ⟨rows,read,h⟩ := bind_read more
+  obtain ⟨rows,read,more⟩ := bind_read more
+  obtain ⟨_,ordered,h⟩ := bind_read more
   simp only [pure,Except.pure,Except.ok.injEq] at h
   subst md
   obtain ⟨rfl,valid⟩ := read_declarations read
-  refine ⟨rfl,rfl,rfl,of_decide_eq_true (checked limit),?_,?_,groups⟩
+  have boundary := (orderedBindings_iff f).mp (by
+    simpa [show (ReadMode.reference == .certificate) = false by rfl] using checked ordered)
+  refine ⟨rfl,rfl,rfl,rfl,of_decide_eq_true (checked limit),?_,?_,boundary,groups⟩
   · have z := checked zero
-    cases h : f.symbols[0]? <;> simp [h,show (ReadMode.reference != .reference) = false by rfl] at z ⊢
+    cases h : f.symbols[0]? <;> simp [h,show (ReadMode.reference == .certificate) = false by rfl] at z ⊢
     exact z
   intro i sym found
   exact valid (i,sym) (List.mk_mem_indexed_iff_getElem?.mpr (by simpa using found))

@@ -26,6 +26,14 @@ private def replay (path : System.FilePath) : IO Unit := do
   let policy : Policy := { now := label.endsWith "runtime" }
   let root ← IO.FS.readBinFile (dir / "bald_lazy_root.so")
   let dep ← IO.FS.readBinFile (dir / "bald_lazy_lib.so")
+  if label == "relro" then
+    let alt ← IO.FS.readBinFile (dir / "overlap")
+    match Lazy.verify ⟨alt,0,none⟩ [⟨dep,0,none⟩] policy with
+    | .error "lazy jump slot overlaps GNU_RELRO" => pure ()
+    | _ => throw (IO.userError "expected RELRO to exclude a lazy slot")
+    let _ ← IO.ofExcept (Lazy.verify ⟨alt,0,none⟩ [⟨dep,0,none⟩] {policy with now := true})
+    let part ← IO.FS.readBinFile (dir / "partial")
+    let _ ← IO.ofExcept (Lazy.verify ⟨part,0,none⟩ [⟨dep,0,none⟩] policy)
   if bases == "reject" || bases == "version" then
     match Lazy.verify ⟨root,0,none⟩ [⟨dep,0,none⟩] policy with
     | .error why =>

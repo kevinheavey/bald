@@ -83,3 +83,20 @@ fn a_wrap_of_a_name_only_options_ask_for_does_nothing() {
         }
     }
 }
+
+/// wasm-ld's `--wrap` of a data symbol moves its references to an undefined
+/// function, which fails; with no reference but debug information, it changes
+/// nothing and the link succeeds.
+#[test]
+fn a_wrap_of_unreferenced_data_does_nothing() {
+    let Some(t) = W::new() else { return };
+    let unused = t.obj("wrap_data", "int g = 5; int h(int x){return x+1;}", &["-g"]);
+    let used = t.obj("wrap_used_data", "int g = 5; int h(int x){return x+g;}", &[]);
+    for linker in [BALD, LLD] {
+        let out = t.path(&format!("wrap_data_{linker:?}.wasm"));
+        t.run_ok(linker, &["--no-entry", "--export=h", "--wrap=g", p(&unused), "-o", p(&out)]);
+        assert_eq!(execute(&out, "e.h(1)"), 2, "{linker:?}");
+    }
+    let bald = t.run(BALD, &["--no-entry", "--export=h", "--wrap=g", p(&used), "-o", p(&t.path("used.wasm"))]);
+    assert!(bald.failed() && bald.stderr.contains("--wrap requires a function symbol: g"), "{}", bald.stderr);
+}

@@ -41,6 +41,79 @@ fn messages(out: &Output) -> Vec<String> {
         .collect()
 }
 
+#[test]
+fn parallel_maps_keep_equal_address_aliases_in_order() {
+    use std::fmt::Write;
+
+    skip_unless!(have_llvm_mc());
+    let dir = &scratch_dir();
+    let mut source = String::from(".globl _start\n.text\n_start: ret\n");
+    for i in 0..6001 {
+        writeln!(source, ".section .text.f{i},\"ax\",@progbits\n.globl z{i}, a{i}, b{i}\nz{i}:\na{i}:\nb{i}: ret")
+            .unwrap();
+    }
+    source.push_str(".globl _Z3fooi\n_Z3fooi: ret\n");
+    assemble(dir, "many", &source, &[]);
+    for flavor in ["ld.lld", "ld.bfd"] {
+        let map = |workers: &str| {
+            link(dir, flavor, &["many.o", "--cache=0", "--print-map", "--cref", "--demangle", workers, "-o", "out"])
+                .stdout
+        };
+        let serial = map("--threads=1");
+        let text = String::from_utf8_lossy(&serial);
+        let (body, table) = text.split_once("Cross Reference Table").unwrap();
+        assert!(body.lines().any(|line| line.ends_with(" z6000")));
+        assert_eq!(cref_rows(table, "foo(int)"), ["many.o"]);
+        assert_eq!(cref_rows(table, "z6000"), ["many.o"]);
+        assert!(serial == map("--threads=4"), "{flavor} changed the map with four workers");
+    }
+}
+
+#[test]
+fn cref_repeated_objects_keep_each_drivers_reference_order() {
+    skip_unless!(have_llvm_mc());
+    let dir = &scratch_dir();
+    assemble(dir, "caller", ".data\n.quad target\n", &[]);
+    assemble(dir, "other", ".data\n.quad target\n", &[]);
+    assemble(dir, "def", ".globl _start,target\n_start: ret\ntarget: ret\n", &[]);
+    for (flavor, expected) in
+        [("ld.lld", vec!["def.o", "caller.o", "other.o"]), ("ld.bfd", vec!["def.o", "caller.o", "other.o", "caller.o"])]
+    {
+        let out = link(
+            dir,
+            flavor,
+            &["caller.o", "caller.o", "other.o", "def.o", "caller.o", "--cref", "-y", "target", "-o", "out"],
+        );
+        let table = String::from_utf8_lossy(&out.stdout);
+        assert_eq!(cref_rows(&table, "target"), expected, "{table}");
+        let trace = if flavor == "ld.lld" { &out.stdout } else { &out.stderr };
+        assert_eq!(String::from_utf8_lossy(trace).matches("reference to target").count(), 4);
+    }
+}
+
+#[test]
+fn cref_follows_the_map_once_in_each_destination() {
+    skip_unless!(have_llvm_mc());
+    let dir = &scratch_dir();
+    assemble(dir, "caller", ".data\n.quad target\n", &[]);
+    assemble(dir, "def", ".globl _start,target\n_start: ret\ntarget: ret\n", &[]);
+    for flavor in ["ld.lld", "ld.bfd"] {
+        let run = |options: &[&str]| {
+            let mut args = vec!["caller.o", "def.o", "--cache=0", "-o", "out"];
+            args.extend_from_slice(options);
+            link(dir, flavor, &args).stdout
+        };
+        let report = run(&["--cref"]);
+        assert_eq!(cref_rows(&String::from_utf8_lossy(&report), "target"), ["def.o", "caller.o"]);
+        let map = run(&["--print-map"]);
+        assert!(!map.is_empty());
+        let both = [map, report].concat();
+        assert_eq!(run(&["--print-map", "--cref"]), both);
+        assert!(run(&["-Map=app.map", "--cref"]).is_empty());
+        assert_eq!(std::fs::read(dir.join("app.map")).unwrap(), both);
+    }
+}
+
 /// A `--cref` table's rows for `symbol`: the definer first, then the
 /// referencing files.
 fn cref_rows(table: &str, symbol: &str) -> Vec<String> {

@@ -198,6 +198,7 @@ fn selectors_follow_their_source_and_only_require_architecture_when_present() {
         section_offsets: vec![],
         unsigned_hashes: vec![],
         incremental: Some(IncrementalSource {
+            island_growth: Default::default(),
             lto_facts: Default::default(),
             weak_dylib_imports: Default::default(),
             has_weak_exports: false,

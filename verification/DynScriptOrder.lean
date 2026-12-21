@@ -7,6 +7,7 @@ namespace Relr.Dynamic.Script
 inductive SortKey where
   | name
   | alignment
+  | priority
   | reverse
   deriving Repr
 
@@ -33,18 +34,42 @@ structure Command where
   flags : Nat := 0
   nobits : Bool := false
   orphan : Bool := false
+  bank : Option String := none
+  banks : List Region.Memory := []
   deriving Repr
 
 def spelling (x : Merge.Input) := String.ofList (x.name.map Char.ofNat)
 
-def accepts (x : Merge.Input) : Action → Bool
+def acceptsName (name : String) : Action → Bool
   | .select sel => sel.patterns.any fun (n,pre) =>
-    if pre then (spelling x).startsWith n else spelling x == n
+    if pre then name.startsWith n else name == n
   | _ => false
+
+def accepts (x : Merge.Input) := acceptsName (spelling x)
+
+/-- GNU SORT_BY_INIT_PRIORITY uses the last decimal component.
+Legacy .ctors and .dtors lists count down from 65535. -/
+def priority (x : Merge.Input) : Option Nat := do
+  let digits := (x.name.reverse.takeWhile (· != 46)).reverse
+  guard (digits.length < x.name.length && !digits.isEmpty && digits.all (fun c => 48 ≤ c && c ≤ 57))
+  let n := digits.foldl (fun a c => min (2^31) (a * 10 + (c-48))) 0
+  let stem := x.name.take (x.name.length - digits.length)
+  if stem == ".ctors.".toList.map Char.toNat || stem == ".dtors.".toList.map Char.toNat then
+    guard (n ≤ 65535)
+    return 65535-n
+  guard (n < 2^31)
+  return n
+
+def byPriority (x y : Merge.Input) :=
+  match priority x, priority y with
+  | some a, some b => if a == b then decide (spelling x ≤ spelling y) else decide (a < b)
+  | _,_ => decide (spelling x < spelling y)
 
 def earlier (x y : Merge.Input) : List SortKey → Bool
   | [] => true
   | .name::ks => if x.name == y.name then earlier x y ks else spelling x < spelling y
+  | .priority::ks => if x.name == y.name then earlier x y ks else byPriority x y
+  | .reverse::.priority::ks => if x.name == y.name then earlier x y ks else byPriority y x
   | .reverse::ks => if x.name == y.name then earlier x y ks else spelling y < spelling x
   | .alignment::ks => if x.align == y.align then earlier x y ks else y.align < x.align
 
@@ -65,6 +90,18 @@ def takeInputs (a : Action) (xs : List Merge.Input) := sortedInputs a (xs.filter
 
 def skipInputs (a : Action) (xs : List Merge.Input) := xs.filter (fun x => !accepts x a)
 
+def selectors : List Command → List Action
+  | [] => []
+  | c::cs => match c.assignment with
+    | some _ => selectors cs
+    | none => c.body ++ selectors cs
+
+/-- KEEP contributes additional roots to the ordinary input graph. -/
+def kept (cs : List Command) (x : Merge.Input) :=
+  (selectors cs).any fun a => match a with
+    | .select sel => sel.keep && accepts x a
+    | _ => false
+
 def claims (cmd : Command) (x : Merge.Input) := cmd.body.any (accepts x)
 
 def unclaimed (cmds : List Command) (xs : List Merge.Input) :=
@@ -76,7 +113,9 @@ theorem omitted (cmds : List Command) (xs : List Merge.Input) (x : Merge.Input) 
 
 def describe (xs : List Merge.Input) (c : Command) :=
   let members := xs.filter (claims c)
-  {c with flags := members.foldl (fun (f : Nat) (x : Merge.Input) => f ||| x.flags) 0, nobits := !members.isEmpty && members.all (·.kind == 8)}
+  {c with
+    flags := members.foldl (fun (f : Nat) (x : Merge.Input) => f ||| x.flags) 0,
+    nobits := c.nobits || (!members.isEmpty && members.all (·.kind == 8))}
 
 def orphan (x : Merge.Input) : Command :=
   {name := spelling x,body := [.select (exactName (spelling x))], flags := x.flags,

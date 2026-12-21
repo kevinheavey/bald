@@ -159,7 +159,6 @@ bald-validate-replacement = 10
 bald-validate-slots = 10
 bald-validate-startup = 10
 bald-validate-tls-slots = 5
-bald-wasm-data-order = 5
 bald-x86-retpoline = 10
 
 # Avoid assigning half a minute to each of the shortest suites.

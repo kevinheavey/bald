@@ -65,7 +65,7 @@ macro_rules! original_rows {
             let key = $key_of($keys, i, (m.h, m.c, m.len as usize));
             unkeyed |= u16::from(key == 0) << shard_of_hash(m.h);
             if key != 0 {
-                $slots[i] = key | KEYED;
+                $slots[i] = encode_key(key);
             }
             sorted[p].write(Occ::original(($fg + i) as u32, m.len, m.c, key != 0));
         }
@@ -232,7 +232,7 @@ pub fn resolve_phase1<'link>(
                 cursor[shard_of_hash(hash)] += 1;
                 unkeyed |= u16::from(key == 0) << shard_of_hash(hash);
                 if key != 0 {
-                    slots[i] = key | KEYED;
+                    slots[i] = encode_key(key);
                 }
                 sorted[p].write(occ);
             }
@@ -621,16 +621,14 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                         false => occ.local(),
                         true => {
                             // SAFETY: in bounds and this shard's alone, as below.
-                            let index = (unsafe { slots.as_mut_ptr().add(idx).read() } & !KEYED) as usize - 1;
-                            let word = index / bald_resolve_lazy_table::KEY_WORD;
-                            let below = (1u64 << (index % bald_resolve_lazy_table::KEY_WORD)) - 1;
-                            word_bases[word] + (word_bits[word] & below).count_ones() - base
+                            let encoded = unsafe { slots.as_mut_ptr().add(idx).read() };
+                            keyed_local(encoded, base, word_bases, word_bits)
                         }
                     };
+                    let gidx = ShardGlobalId::from_u32(local);
                     // SAFETY: in bounds (parse validated the symbol index) and
                     // disjoint: this (file, symbol)'s name belongs to this shard alone.
-                    unsafe { slots.write(idx, base + local) };
-                    let gidx = ShardGlobalId::from_u32(local);
+                    unsafe { slots.write(idx, gidx.rebase(base).get()) };
                     let (word, bit) = (gidx.index() / 64, 1u64 << (gidx.index() % 64));
                     assert!(gidx.index() < region_len);
                     let slot = &mut region[gidx.index()];
@@ -745,7 +743,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                 }
                 if sym.is_common() {
                     saw_common = true;
-                    bald_resolve_binding::select_common(
+                    bald_resolve_binding::select_common_with_sections(
                         g,
                         sym.st_size,
                         sym.st_value,
@@ -932,4 +930,16 @@ fn just_section(file: FileRef<'_>, symbol: usize) -> bool {
         .checked_sub(file.first_global)
         .and_then(|global| file.gsym_meta_all().get(global))
         .is_some_and(|meta| meta.flags & bald_input_types::GsymMeta::JUST_SYMBOLS_SECTION != 0)
+}
+
+#[inline(always)]
+fn encode_key(key: u32) -> u32 {
+    key | KEYED
+}
+
+/// Phase 1 tagged the key and recorded it in this shard's bitmap.
+#[inline(always)]
+fn keyed_local(encoded: u32, base: u32, word_bases: &[u32], word_bits: &[u64]) -> u32 {
+    let key = (encoded & !KEYED) as usize;
+    bald_resolve_names::global_of_known_key(word_bases, word_bits, key) - base
 }

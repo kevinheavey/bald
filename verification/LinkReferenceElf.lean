@@ -1,30 +1,26 @@
 import IndexedList
 import LinkReferenceLayout
+import LinkReferenceNameIndex
 import LinkReferenceStore
 import LinkAudit
 
-/-! A static ELF64 executable with a separate load for each live input
-contribution. The linker needs no shell command, object writer or linker
-to build the directory. File offsets below are ELF64 structure offsets. -/
+/-! A static ELF64 executable with packed output sections and shared loads.
+The linker builds the directory itself. File offsets below are ELF64
+structure offsets. -/
 namespace LinkReference
 open LinkPlan LinkObjects Relr.Elf Relr.Mapping
 
-def partPermissions (p : Part) : Nat :=
-  4 + (if p.flags &&& 4 == 4 then 1 else 0) +
-    (if p.flags &&& 1 == 1 then 2 else 0)
-
-def Slot.permissions (s : Slot) := partPermissions s.part
-
-def Slot.load (s : Slot) : Segment := ⟨1,s.file,s.base.address,fileSize s.part,s.part.size⟩
+def Packing.Region.load (r : Packing.Region) : Segment :=
+  ⟨1,r.file,r.addr,r.backed-r.addr,r.stop-r.addr⟩
 
 structure Program where
   segment : Segment
   flags : Nat
   align : Nat
 
-def programs (j : Job) : List Program :=
+@[inline] def programs (j : Job) : List Program :=
   [⟨⟨1,0,origin,beginAt j,beginAt j⟩,4,page⟩] ++
-  (slots j).map (fun s => ⟨s.load,s.permissions,page⟩) ++
+  (regions j).map (fun r => ⟨r.load,r.perm,page⟩) ++
   [⟨⟨0x6474e551,0,0,0,0⟩,6,16⟩]
 
 def programCells (p : Nat) (d : Program) : List Cell :=
@@ -32,22 +28,17 @@ def programCells (p : Nat) (d : Program) : List Cell :=
   [⟨p,4,s.kind⟩,⟨p+4,4,d.flags⟩,⟨p+8,8,s.offset⟩,⟨p+16,8,s.vaddr⟩,
    ⟨p+24,8,s.vaddr⟩,⟨p+32,8,s.filesz⟩,⟨p+40,8,s.memsz⟩,⟨p+48,8,d.align⟩]
 
-def elfHeader (entryPoint phnum shoff shnum : Nat) : List Cell :=
-  [⟨0,8,0x00010102464c457f⟩,⟨8,8,0⟩,⟨16,2,2⟩,⟨18,2,62⟩,⟨20,4,1⟩,
-   ⟨24,8,entryPoint⟩,⟨32,8,64⟩,⟨40,8,shoff⟩,⟨48,4,0⟩,⟨52,2,64⟩,
+def elfHeader (entryPoint phnum shoff shnum : Nat) (kind : Nat := 2)
+    (machine : Nat := 62) (flags : Nat := 0) : List Cell :=
+  [⟨0,8,0x00010102464c457f⟩,⟨8,8,0⟩,⟨16,2,kind⟩,⟨18,2,machine⟩,⟨20,4,1⟩,
+   ⟨24,8,entryPoint⟩,⟨32,8,64⟩,⟨40,8,shoff⟩,⟨48,4,flags⟩,⟨52,2,64⟩,
    ⟨54,2,56⟩,⟨56,2,phnum⟩,⟨58,2,64⟩,⟨60,2,shnum⟩,⟨62,2,shnum-1⟩]
 
 def sectionCells (p name kind flags addr start size link info align stride : Nat) : List Cell :=
   [⟨p,4,name⟩,⟨p+4,4,kind⟩,⟨p+8,8,flags⟩,⟨p+16,8,addr⟩,⟨p+24,8,start⟩,
    ⟨p+32,8,size⟩,⟨p+40,4,link⟩,⟨p+44,4,info⟩,⟨p+48,8,align⟩,⟨p+56,8,stride⟩]
 
-abbrev Name := List Nat
-
 def pool (names : List Name) := 0 :: names.flatMap (fun n => n ++ [0])
-
-def offset (name : Name) : List Name → Nat
-  | [] => 1
-  | n :: ns => if n == name then 1 else n.length + 1 + offset name ns
 
 def literalCells (p : Nat) (xs : List Nat) :=
   xs.indexed.map fun (i,x) => Cell.mk (p+i) 1 x
@@ -58,33 +49,38 @@ structure Symbol where
   shndx : Nat
   value : Nat
   size : Nat
+  other : Nat
   deriving DecidableEq
 
-/-- Index zero in either table denotes the empty name. -/
-def nameOffset (name : Name) (names : List Name) :=
-  if name.isEmpty then 0 else offset name names
+def label (j : Job) (name : Name) (info shndx value size : Nat) : Symbol :=
+  ⟨name,info,shndx,value,size,j.other name info⟩
 
-def symbolCells (names : List Name) (p : Nat) (s : Symbol) : List Cell :=
-  [⟨p,4,nameOffset s.name names⟩,⟨p+4,1,s.info⟩,⟨p+5,1,0⟩,⟨p+6,2,s.shndx⟩,
+def symbolRow (namePos p : Nat) (s : Symbol) : List Cell :=
+  [⟨p,4,namePos⟩,⟨p+4,1,s.info⟩,⟨p+5,1,s.other⟩,⟨p+6,2,s.shndx⟩,
    ⟨p+8,8,s.value⟩,⟨p+16,8,s.size⟩]
 
-def sectionLabels (j : Job) : List Symbol :=
-  (slots j).indexed.flatMap fun (i,s) =>
-    s.part.labels.filterMap fun sym =>
-      if labelMatches j s.part sym then
-        some (Symbol.mk sym.name sym.info (i+1) (s.base.address+sym.value) sym.size)
-      else none
+def symbolCells (names : List Name) (p : Nat) (s : Symbol) : List Cell :=
+  symbolRow (nameOffset s.name names) p s
+
+def partLabels (j : Job) (p : Part) (index addr : Nat) : List Symbol :=
+  p.labels.filterMap fun sym =>
+    if labelMatches j p sym then
+      some (label j sym.name sym.info (index+1) (addr+sym.value) sym.size)
+    else none
+
+@[inline] def sectionLabels (j : Job) (placed : List Slot := slots j) : List Symbol :=
+  placed.flatMap fun s => partLabels j s.part s.index s.base.address
 
 def absolutes (j : Job) : List Symbol :=
   j.absolute.filterMap fun a =>
     if a.symbol.name.isEmpty then none
-    else some (Symbol.mk a.symbol.name a.symbol.info shnAbs a.symbol.value a.symbol.size)
+    else some (label j a.symbol.name a.symbol.info shnAbs a.symbol.value a.symbol.size)
 
-def assignedLabel (a : Assignment) : Symbol :=
-  ⟨a.name.bytes,16,shnAbs,a.value,0⟩
+def assignedLabel (j : Job) (a : Assignment) : Symbol :=
+  label j a.name.bytes 16 a.index a.value 0
 
-def labels (j : Job) : List Symbol :=
-  sectionLabels j ++ absolutes j ++ j.options.definitions.map assignedLabel
+@[inline] def labels (j : Job) : List Symbol :=
+  sectionLabels j ++ absolutes j ++ j.options.definitions.map (assignedLabel j)
 
 /-- Only cells before the first load contribution or after the last
 contribution belong to the directory. The null rows are also required to be zero. -/
@@ -99,24 +95,40 @@ structure Directory where
 def Directory.cells (d : Directory) := d.head ++ d.tail
 def Directory.size (d : Directory) := d.shoff + d.shnum*64
 
+/-- The common directory representation for ordinary sections and
+separately placed TLS template sections. -/
+structure AllocSection where
+  name : Name
+  zeroFill : Bool
+  flags : Nat
+  addr : Nat
+  file : Nat
+  size : Nat
+  alignment : Nat
+  array : Option LinkArrays.Family
+
+def Packing.OutputSection.row (s : Packing.OutputSection) : AllocSection :=
+  let g := s.placed.group
+  ⟨g.name,g.zero,g.first.flags &&& 7,s.placed.addr,s.file,s.placed.stop-s.placed.addr,g.align,LinkArrays.family g.first.name⟩
+
 /-- Shape of the non-loaded ELF directory. Index zero in each
 directory is a reserved null row. -/
 structure OutputTables where
-  slots : List Slot
+  allocated : List AllocSection
   symbols : List Symbol
   firstGlobal : Nat
   symoff : Nat
 
-def localRows (j : Job) := (labels j).filter (fun s => s.info < 16)
+@[inline] def localRows (j : Job) := (labels j).filter (fun s => s.info < 16)
 
 /-- Preserve local multiplicity. Two weak slots can describe the exact
 same winner, in which case only one global row should reach the map. -/
-def globalRows (j : Job) := ((labels j).filter (fun s => s.info ≥ 16)).eraseDups
+@[inline] def globalRows (j : Job) := ((labels j).filter (fun s => s.info ≥ 16)).eraseDups
 
-def outputTables (j : Job) : OutputTables :=
+@[inline] def outputTables (j : Job) : OutputTables :=
   let locals := localRows j
   let ordered := locals ++ globalRows j
-  ⟨slots j,⟨[],0,0,0,0⟩ :: ordered,locals.length+1,fileEnd j⟩
+  ⟨(outputs j).map Packing.OutputSection.row,⟨[],0,0,0,0,0⟩ :: ordered,locals.length+1,fileEnd j⟩
 
 structure SectionHeader where
   name : Name
@@ -130,9 +142,11 @@ structure SectionHeader where
   alignment : Nat
   stride : Nat
 
+def SectionHeader.row (h : SectionHeader) (namePos p : Nat) :=
+  sectionCells p namePos h.kind h.flags h.addr h.start h.size h.link h.info h.alignment h.stride
+
 def SectionHeader.cells (h : SectionHeader) (names : List Name) (p : Nat) :=
-  sectionCells p (nameOffset h.name names) h.kind h.flags h.addr h.start h.size h.link h.info
-    h.alignment h.stride
+  h.row (nameOffset h.name names) p
 
 namespace OutputTables
 
@@ -144,17 +158,17 @@ def shstr (t : OutputTables) := t.str + (pool t.names).length
 
 def nullHeader : SectionHeader := ⟨[],0,0,0,0,0,0,0,0,0⟩
 
-def contribution (s : Slot) : SectionHeader :=
-  ⟨s.part.name,if s.part.zeroFill then 8 else 1,s.part.flags &&& 7,s.base.address,
-    s.file,s.part.size,0,0,max 1 s.part.alignment,0⟩
+def allocatedHeader (s : AllocSection) : SectionHeader :=
+  ⟨s.name,if s.zeroFill then 8 else LinkArrays.code s.array,s.flags,s.addr,s.file,s.size,
+    0,0,s.alignment,if s.array.isSome then 8 else 0⟩
 
 def nameList (t : OutputTables) :=
-  t.slots.map (fun s => s.part.name) ++
+  t.allocated.map AllocSection.name ++
     [".symtab",".strtab",".shstrtab"].map (fun n => n.toList.map Char.toNat)
 
 def symtab (t : OutputTables) : SectionHeader :=
   ⟨".symtab".toList.map Char.toNat,2,0,0,t.symoff,t.symbols.length*24,
-    t.slots.length+2,t.firstGlobal,8,24⟩
+    t.allocated.length+2,t.firstGlobal,8,24⟩
 
 def strtab (t : OutputTables) : SectionHeader :=
   ⟨".strtab".toList.map Char.toNat,3,0,0,t.str,(pool t.names).length,0,0,1,0⟩
@@ -163,21 +177,26 @@ def shstrtab (t : OutputTables) : SectionHeader :=
   ⟨".shstrtab".toList.map Char.toNat,3,0,0,t.shstr,(pool t.nameList).length,0,0,1,0⟩
 
 def headers (t : OutputTables) : List SectionHeader :=
-  nullHeader :: t.slots.map contribution ++ [t.symtab,t.strtab,t.shstrtab]
+  nullHeader :: t.allocated.map allocatedHeader ++ [t.symtab,t.strtab,t.shstrtab]
 
 def shoff (t : OutputTables) := (t.shstr + (pool t.nameList).length + 7) / 8 * 8
 
 def cells (t : OutputTables) :=
-  let syms := t.symbols.indexed.flatMap fun (i,s) => symbolCells t.names (t.symoff+i*24) s
-  let rows := t.headers.indexed.flatMap fun (i,s) => s.cells t.nameList (t.shoff+i*64)
-  syms ++ literalCells t.str (pool t.names) ++ literalCells t.shstr (pool t.nameList) ++ rows
+  let strings := t.names
+  let sections := t.nameList
+  let symName := NameIndex.lookup strings
+  let secName := NameIndex.lookup sections
+  let start := t.shoff
+  let syms := t.symbols.indexed.flatMap fun (i,s) => symbolRow (symName.find s.name) (t.symoff+i*24) s
+  let rows := t.headers.indexed.flatMap fun (i,s) => s.row (secName.find s.name) (start+i*64)
+  syms ++ literalCells t.str (pool strings) ++ literalCells t.shstr (pool sections) ++ rows
 
 end OutputTables
 
-def directory (j : Job) : Directory :=
+@[inline] def directory (j : Job) (machine : Nat := 62) (flags : Nat := 0) : Directory :=
   let t := outputTables j
-  let count := t.slots.length+4
-  let hdr := elfHeader (target (layout j) j.start) (programs j).length t.shoff count
+  let count := t.allocated.length+4
+  let hdr := elfHeader (target (layout j) j.start) (programs j).length t.shoff count 2 machine flags
   let ph := (programs j).indexed.flatMap fun (i,d) => programCells (64+i*56) d
   ⟨beginAt j,t.symoff,t.shoff,count,hdr ++ ph,t.cells⟩
 

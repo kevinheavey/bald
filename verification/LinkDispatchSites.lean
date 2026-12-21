@@ -145,4 +145,38 @@ def stagedLabels : Labels := ⟨
    (47, "0", .none),
    (47, "1", .some)]⟩
 
+structure DebugRegion where
+  name : String := "link_expanded"
+  sites : List (Nat × String × Overlap.Step)
+  arms : List (Nat × String × Overlap.Step) := []
+  start : Nat := 0
+  stop : List Nat := []
+  iteration : Bool := false
+  table : List Overlap.Row
+
+def debugRegions : List DebugRegion :=
+  [{sites := [(5, "::set_overlap_debug(copy _15, const false)", .clear),
+              (8, "::next(", .next), (17, "::is_empty(", .endInputs)],
+    arms := [(3, "otherwise", .enabled), (3, "0", .disabled)],
+    stop := [8, 17], table := Overlap.start},
+   {sites := [(8, "::next(", .next), (16, "::extend::", .collect), (17, "::is_empty(", .endInputs)],
+    arms := [(11, "0", .obj), (11, "otherwise", .other), (12, "1", .compressed), (12, "0", .plain)],
+    start := 8, stop := [17], iteration := true, table := Overlap.input},
+   {sites := [(21, "::with_arena::", .arena), (23, "::is_empty(", .inspect)],
+    arms := [(18, "otherwise", .empty), (18, "0", .nonempty)],
+    start := 17, stop := [23], table := Overlap.allocate},
+   {sites := [(25, "::call_once(", .run), (26, "_48 = Par::in_place_scope", .scoped),
+              (29, " = validate_debug(", .validate), (32, "::from_residual(", .overrideError),
+              (34, "_0 = move _48", .propagate)],
+    arms := [(24, "otherwise", .empty), (24, "0", .nonempty), (28, "otherwise", .err),
+             (28, "0", .ok), (31, "0", .ok), (31, "1", .err)],
+    start := 23, table := Overlap.route},
+   {name := "link_expanded::{closure#3}",
+    sites := [(0, "::spawn::", .spawn), (1, "::call_once(", .run)], table := Overlap.scope},
+   {name := "link_expanded::{closure#3}::{closure#0}",
+    sites := [(0, "Par::iter::", .iter), (1, "::with_max_len(move _6, const 1_usize)", .limit),
+              (2, "::for_each", .forEach)], table := Overlap.worker},
+   {name := "link_expanded::{closure#3}::{closure#0}::{closure#0}",
+    sites := [(0, "::section_bytes(", .decode)], table := Overlap.decode}]
+
 end LinkDispatch.Graph

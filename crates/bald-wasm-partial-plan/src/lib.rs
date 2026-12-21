@@ -1,4 +1,4 @@
-use anyhow::{Result, ensure};
+use anyhow::{Result, bail, ensure};
 use bald_wasm_binary::Ref;
 use bald_wasm_dwarf::dwarf;
 use bald_wasm_got_module::GotModule;
@@ -118,6 +118,13 @@ pub fn plan<'view, 'a>(
                 }
                 _ => true,
             };
+            if !compatible && s.kind == 0 {
+                // wasm-ld's wording, as in a final link: the symbol it met
+                // first, then the other.
+                use bald_wasm_resolution::link::{encounter, signature_mismatch};
+                let (a, b) = if encounter(objects, r) < encounter(objects, (oi, si)) { (r, (oi, si)) } else { ((oi, si), r) };
+                bail!("{}", signature_mismatch(objects, s.name, a, b)?);
+            }
             ensure!(compatible, "symbol type mismatch for {}", s.name);
             if seen.insert(r) {
                 refs.push(r);

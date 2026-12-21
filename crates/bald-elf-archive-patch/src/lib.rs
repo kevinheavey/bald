@@ -532,6 +532,34 @@ fn record_enabled_members<'a>(
     });
 }
 
+/// The physical member hashes already computed for archive notes during
+/// this cache write. Reuse a digest only for the corresponding whole raw
+/// view and an exact member span inside it. A member without its BSD
+/// inline name or a converted object still needs its own digest.
+pub fn member_digests<'a>(notes: impl Iterator<Item = (&'a Note<'a>, u64)>) -> impl Fn(&[u8]) -> Option<u64> {
+    use bald_input_fingerprint::archive::{LEAST, recorded};
+    let mut archives: Vec<_> = notes
+        .filter_map(|(note, hash)| {
+            let data = note.data;
+            if note.racy
+                || data.len() < LEAST
+                || data.len() as u64 != note.size
+                || !data.starts_with(bald_ar::ARCHIVE_MAGIC)
+                || hash == bald_input_fingerprint::UNKNOWN_CONTENT_HASH
+            {
+                return None;
+            }
+            Some((data.as_ptr() as usize, recorded(data, hash)?))
+        })
+        .collect();
+    archives.sort_unstable_by_key(|r| r.0);
+    move |bytes: &[u8]| {
+        let start = bytes.as_ptr() as usize;
+        let at = archives.partition_point(|r| r.0 <= start).checked_sub(1)?;
+        archives[at].1(bytes)
+    }
+}
+
 /// Backing identities and selected-member keys, indexed once per cache write.
 /// Avoid a scan of every archive for each of a large link's object records.
 pub struct ArchiveInputs<'a> {

@@ -58,8 +58,17 @@ impl<'a> ExportOrder<'a> {
             if !active[oi] || object.name.starts_with("<linker-") {
                 continue;
             }
-            for (si, s) in object.symbols.iter().enumerate().filter(|(_, s)| !s.local()) {
-                let entry = first_seen.entry(bald_wasm_wrap::wrap::output_name(opts, s.name));
+            for (si, s) in object.symbols.iter().enumerate() {
+                // A call of another signature became a local trap stub, but
+                // wasm-ld met the name there first all the same.
+                let name = if !s.local() {
+                    s.name
+                } else if let Some(name) = s.name.strip_prefix("signature_mismatch:").filter(|_| s.kind == 0) {
+                    name
+                } else {
+                    continue;
+                };
+                let entry = first_seen.entry(bald_wasm_wrap::wrap::output_name(opts, name));
                 if replayed {
                     let rank = object.symbol_rank(oi, si);
                     entry.and_modify(|old| *old = std::cmp::min(*old, rank)).or_insert(rank);

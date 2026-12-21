@@ -73,7 +73,8 @@ theorem picked (ready : prepare r = .ok j) (file : Implements j l b)
   cases yes : x.pending with
   | true =>
     refine ⟨allocated (storageBase l k) (word x.size),?_,?_⟩
-    · simp [snapshot,result,tentative,x,ds,show (summary ds k).pending = true from yes,
+    · simp [snapshot,project,Interleaved.represent,Interleaved.storage,
+        Relr.Extracted.Reader.scalar,LinkBinding.Common.word,x,ds,show (summary ds k).pending = true from yes,
         show (summary ds k).ordinary.collision = false from clean]
     have addr := reserved_address ready file live named yes
     have size : (word x.size).val = x.size := value (fits (inputs (k := k) ready)).1
@@ -84,8 +85,8 @@ theorem picked (ready : prepare r = .ok j) (file : Implements j l b)
   | false =>
     have normal : x.effective k = x.ordinary := by simp [Summary.effective,yes]
     have state : snapshot p i s x took =
-        (image (flags p took) x.ordinary,if took then s.set i 0#u32 else s) := by
-      simp [snapshot,result,yes]
+        (image (Interleaved.tagged p took) x.ordinary,if took then s.set i 0#u32 else s) := by
+      simp [snapshot,project,Interleaved.represent,yes]
     rw [normal,state]
     cases win : x.ordinary.winner with
     | none =>
@@ -96,7 +97,7 @@ theorem picked (ready : prepare r = .ok j) (file : Implements j l b)
     | some d =>
       obtain ⟨defined,plain,val⟩ := table d (selected_member win) (by rw [normal,win])
       refine ⟨lookup (p.symbol d),?_,?_⟩
-      · cases weak : d.weak <;> cases took <;> simp [image,win,clean,weak,flags]
+      · cases weak : d.weak <;> cases took <;> simp [image,win,clean,weak,Interleaved.tagged]
       simpa [Addressed,defined,plain] using val
 
 end LinkReference.Stream

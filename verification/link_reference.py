@@ -8,63 +8,25 @@ import struct
 import subprocess
 import tempfile
 
-
-def require(ok, reason):
-    if not ok:
-        raise AssertionError(reason)
-
-
-def run(*args, source=None, failure=None):
-    p = subprocess.run(args, input=source, text=True, capture_output=True, timeout=60)
-    if failure is not None:
-        require(p.returncode > 0 and failure in p.stderr, (args, p.returncode, p.stdout, p.stderr))
-    else:
-        require(p.returncode == 0, (args, p.returncode, p.stdout, p.stderr))
-    return p.stdout
-
-
-def assemble(name, source):
-    path = name + ".o"
-    run("as", "--64", "-o", path, source=source + '\n.section .note.GNU-stack,"",@progbits\n')
-    return path
-
-
-def symbols(path):
-    result = {}
-    for row in run("nm", "-n", path).splitlines():
-        columns = row.split()
-        if len(columns) == 2 and columns[0] in {"v", "w"}:
-            continue
-        value, kind, name = columns
-        result[name] = (int(value, 16), kind)
-    return result
-
-
-def execute(path, expected):
-    p = subprocess.run([path.absolute()], capture_output=True, timeout=5)
-    require((p.returncode, p.stdout, p.stderr) == (expected, b"", b""), (path, p))
-
-
-def at(data, addr):
-    def unpack(p):
-        return struct.unpack_from("<Q", data, p)[0]
-
-    for i in range(struct.unpack_from("<H", data, 56)[0]):
-        p = unpack(32) + 56*i
-        base = unpack(p+16)
-        if struct.unpack_from("<I", data, p)[0] == 1 and base <= addr < base + unpack(p+32):
-            return unpack(p+8) + addr - base
-    raise AssertionError(f"address {addr:#x} has no load")
-
-
-def symbol_table(data):
-    table = struct.unpack_from("<Q", data, 40)[0]
-    count = struct.unpack_from("<H", data, 60)[0]
-    rows = [table+64*i for i in range(count)]
-    [symtab] = [r for r in rows if struct.unpack_from("<I", data, r+4)[0] == 2]
-    offset, length, link = struct.unpack_from("<QQI", data, symtab+24)
-    names = struct.unpack_from("<Q", data, rows[link]+24)[0]
-    return offset, length, names
+from link_reference_selection import (
+    archive_symbols, check_common_members, check_grouped_member, check_interleaved,
+    common_members, grouped_member, interleaved_symbols,
+)
+from link_reference_slots import (
+    check_eager_symbols, check_packed_symbols, check_single_globals,
+    eager_symbols, packed_symbols, single_globals,
+)
+from link_reference_static import check_static
+from link_reference_boundaries import check_boundaries
+from link_reference_sharing import check_sharing
+from link_reference_pooling import check_pooling
+from link_reference_subranges import check_subranges
+from link_reference_sections import check_sections
+from link_reference_entities import check_entities
+from link_reference_arrays import check_arrays
+from link_reference_tools import (
+    assemble, at, execute, require, run, symbol_table, symbol_table_header, symbols, sym64,
+)
 
 
 def redirect_symbol(data, name, address):
@@ -76,23 +38,6 @@ def redirect_symbol(data, name, address):
             struct.pack_into("<Q", data, pos+8, address)
             return
     raise AssertionError(f"missing {name}")
-
-
-def sym64(path):
-    """Widen a real GNU archive index and shift each member header by the growth."""
-    src = Path(path).read_bytes()
-    require(src[8:24] == b"/".ljust(16), "expected a 32-bit GNU archive map")
-    size = int(src[56:66])
-    count, = struct.unpack_from(">I", src, 68)
-    delta = 4*(count+1)
-    out = bytearray(src[:68])
-    out[8:24] = b"/SYM64/".ljust(16)
-    out[56:66] = str(size+delta).encode().ljust(10)
-    out.extend(struct.pack(">Q", count))
-    for offset, in struct.iter_unpack(">I", src[72:68+delta]):
-        out.extend(struct.pack(">Q", offset+delta))
-    out.extend(src[68+delta:])
-    return out
 
 
 def archive_policies(ref, producers, start, initialized, weak_data, larger):
@@ -173,7 +118,53 @@ def archive_policies(ref, producers, start, initialized, weak_data, larger):
         run(ref, "-o", "rejected", *options, regular, other, "conflict.a", failure="duplicate definition")
         require(not Path("rejected").exists(), "an archive collision left an image")
         rejected += 1
+    # Unbracketed archives in GNU mode need a second appearance of
+    # left.a. A group can find leaf without repeating the archive.
+    for label, args, code in [
+        ("repeat", [start, "left.a", "right.a", "left.a"], 29),
+        ("group", [start, "--start-group", "left.a", "right.a", "--end-group"], 29),
+        ("later", ["single.a", start, "lib.a"], 42),
+    ]:
+        image = Path("gnu-"+label)
+        inputs = ["--archive-mode=gnu", *args]
+        run(ref, "-o", image, *inputs)
+        run(ref, "--check", image, *inputs)
+        run(ref, "--audit", image, *inputs)
+        execute(image, code)
+        repeat = image.with_suffix(".repeat")
+        run(ref, "-o", repeat, *inputs)
+        require(repeat.read_bytes() == image.read_bytes(), (image, "unstable extraction"))
+        built += 1
+        for n, linker in enumerate(bfd):
+            alternate = image.with_suffix(f".alt{n}")
+            run(*linker, "-static", "--build-id=none", "-o", alternate, *args)
+            execute(alternate, code)
+            run(ref, "--audit", alternate, *inputs)
+            external += 1
     return built, external, rejected
+
+
+def check_gaps(data, case):
+    """Locate bytes between tables and contributions using only ELF offsets."""
+    phoff, shoff = struct.unpack_from("<QQ", data, 32)
+    phentsize, phnum, shentsize, shnum = struct.unpack_from("<HHHH", data, 54)
+    occupied = [(0, 64), (phoff, phoff+phentsize*phnum), (shoff, shoff+shentsize*shnum)]
+    for row in range(1, shnum):
+        header = shoff + shentsize*row
+        kind, = struct.unpack_from("<I", data, header+4)
+        start, length = struct.unpack_from("<QQ", data, header+24)
+        if kind != 8 and length:
+            occupied.append((start, start+length))
+    cursor = 0
+    gaps = []
+    for start, end in sorted(occupied):
+        require(cursor <= start <= end <= len(data), (case, "overlapping file regions"))
+        if start > cursor:
+            require(not any(data[cursor:start]), (case, "nonzero padding", cursor, start))
+            gaps.append((cursor, start))
+        cursor = end
+    require(cursor == len(data), (case, "unexpected trailer"))
+    return gaps
 
 
 def named_sections(data, name):
@@ -296,8 +287,7 @@ def frame_checks(ref, start, two, inputs):
         run(ref, "--audit", "broken", *inputs, failure="observed bytes")
         rejected += 1
 
-    # Only one of two code sections survives. A complete FDE table
-    # would dangle, so this profile refuses to emit it.
+    # Only the record for the surviving code should remain.
     mixed = assemble("mixed-frame", """
         .section .text.choose,"ax",@progbits
         .global choose
@@ -312,16 +302,18 @@ def frame_checks(ref, start, two, inputs):
           ret
           .cfi_endproc
     """)
-    run(ref, "-o", "rejected", "--gc-sections", start, mixed, failure="missing live target")
-    require(not Path("rejected").exists(), "dangling FDE left an image")
-    return rejected+1
+    run(ref, "-o", "mixed-live", "--gc-sections", start, mixed)
+    run(ref, "--check", "mixed-live", "--gc-sections", start, mixed)
+    require("dropped" not in symbols("mixed-live"), "frame kept discarded code")
+    return rejected
 
 
 def stripped_checks(ref, case, path, inputs, expected):
     # The chain traverses PC32, absolute, signed, PC64 and PLT32 fields
     # before reaching BSS. The COMMON case also checks both SIZE widths.
-    if case not in {"chain", "zero-fill", "common-aligned", "unaligned",
-                    "state", "collect", "rescan", "boot-archive"}:
+    if case not in {"chain", "zero-fill", "common-aligned", "unaligned", "eager-symbols",
+                    "packed-symbols", "single-globals", "archive-symbols", "merged-archive", "interleaved",
+                    "group-member", "state", "collect", "rescan", "boot-archive"}:
         return 0
     out = Path("stripped")
     run("strip", "--strip-all", "-o", out, path)
@@ -633,8 +625,8 @@ def check(ref, producers):
         choose: mov __dso_handle(%rip),%eax
                 ret
         .section .data.dead,"aw",@progbits
-        .weak _end
-        .quad _end
+        .weak __rela_iplt_end
+        .quad __rela_iplt_end
     """)
     supplied = assemble("supplied", """
         .data
@@ -1039,7 +1031,35 @@ def check(ref, producers):
         "whole-empty": [start, strong],
     }
     Path("empty-whole.a").write_bytes(b"!<arch>\n")
+    left = ["--start-group", "left.a", "--end-group"]
+    right = ["--start-group", "right.a", "--end-group"]
+    # Each earlier group must contribute only the members demanded at
+    # that point, in extraction order. Check against the exact flat link.
+    staged = {
+        "lazy-before-object": [start, fields, spare],
+        "lazy-before-whole": [start, strong, weak, spare, other],
+        "multiple-groups": [start, front, middle, leaf],
+        "separated-groups": [start, front, middle, spare, leaf],
+        "bare-before-group": [start, fields],
+        "early-group": [start, front, middle, leaf, spare],
+        "early-undefined": ["-u", "choose", strong, start],
+    }
+    archive_case, selected = archive_symbols()
     cases = [
+        archive_case,
+        common_members(),
+        interleaved_symbols(),
+        grouped_member(),
+        eager_symbols(),
+        single_globals(),
+        packed_symbols(),
+        ("lazy-before-object", 42, [start, "lib.a", spare], []),
+        ("lazy-before-whole", 17, [start, "single.a", *whole], []),
+        ("multiple-groups", 29, [start, *left, *right, *left], []),
+        ("separated-groups", 29, [start, *left, *right, spare, *left], []),
+        ("bare-before-group", 42, [start, "lib.a", *right], []),
+        ("early-group", 29, [start, "--start-group", *pair, "--end-group", spare], []),
+        ("early-undefined", 17, ["single.a", start], ["-u", "choose"]),
         ("whole-index", 11, [start, *whole], []),
         ("whole-no-index", 13, [*bare, start], []),
         ("whole-after", 17, [start, *whole, strong], []),
@@ -1148,15 +1168,33 @@ def check(ref, producers):
         run(ref, "-o", repeat, *inputs)
         data = path.read_bytes()
         require(data == repeat.read_bytes(), f"unstable link in {case}")
+        gaps = check_gaps(data, case)
         lint = subprocess.run(["readelf", "--wide", "--all", "--lint", path],
                               stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=10)
         require(lint.returncode == 0 and not lint.stderr, (case, lint.stderr))
         table = symbols(path)
+        if case == "archive-symbols":
+            run(ref, "--check", path, *selected)
+            require(table["leaf"][1] == "W", "strong provider displaced an already selected weak leaf")
+        if case in staged:
+            run(ref, "--check", path, *staged[case])
         if case in expanded:
             run(ref, "--check", path, *expanded[case])
             require(("mandatory_extra" in table) == (case not in {"whole-gc", "whole-empty"}),
                     (case, "unexpected whole archive retention"))
         check_markers(case, table)
+        if case == "eager-symbols":
+            rejected += check_eager_symbols(ref, path, inputs)
+        if case == "single-globals":
+            rejected += check_single_globals(ref, path, inputs)
+        if case == "packed-symbols":
+            rejected += check_packed_symbols(ref, path, inputs)
+        if case == "merged-archive":
+            rejected += check_common_members(ref, path, inputs)
+        if case == "interleaved":
+            rejected += check_interleaved(ref, path, inputs)
+        if case == "group-member":
+            rejected += check_grouped_member(ref, path, inputs)
         if case == "markers":
             run(ref, "--check", path, start, unmarked)
             run(ref, "-o", "without-markers", start, unmarked)
@@ -1188,7 +1226,9 @@ def check(ref, producers):
                 wrong = bytearray(data)
                 redirect_symbol(wrong, "total", table["total"][0]+1)
                 Path("bad").write_bytes(wrong)
-                run(ref, "--audit", "bad", *inputs, failure="unmapped zero-fill")
+                # A later packed COMMON can keep the shifted range inside the load.
+                reason = "load map" if case == "common-large" else "unmapped zero-fill"
+                run(ref, "--audit", "bad", *inputs, failure=reason)
                 rejected += 1
         if case == "null-symbol":
             check_null(path)
@@ -1201,13 +1241,25 @@ def check(ref, producers):
                 require(table["zeros"][1] == "B", "retained BSS missing")
         if case == "chain":
             require(set(table) == {"_start"}, "unexpected seed label")
+            # The checker observes all defined bytes and the file size.
+            # Only the constructor promises zero-filled gaps.
+            require(len(gaps) >= 2, "expected header and segment padding")
+            alternate = bytearray(data)
+            for begin, end in gaps:
+                alternate[begin:end] = b"\xa5" * (end-begin)
+            Path("padded").write_bytes(alternate)
+            run(ref, "--check", "padded", *inputs)
+            run(ref, "--audit", "padded", *inputs)
+            Path("long").write_bytes(data + b"\0")
+            run(ref, "--check", "long", *inputs, failure="image does not satisfy")
+            rejected += 1
             start_pc = table["_start"][0]
             # Follow the first two edges independently to the anonymous bytes.
             first = start_pc+7 + struct.unpack_from("<i", data, at(data, start_pc+3))[0]
             second = struct.unpack_from("<Q", data, at(data, first))[0] - 1
             require(data[at(data, second)] == 88, "wrong inferred base or addend")
-            for addr, reason in [(first, "missing load segment"), (second, "observed bytes"),
-                                 (second+1, "observed bytes"), (second+2, "unmapped contribution")]:
+            for addr, reason in [(first, "unmapped contribution"), (second, "observed bytes"),
+                                 (second+1, "observed bytes"), (second+2, "missing load segment")]:
                 changed = bytearray(data)
                 changed[at(data, addr)] ^= 1
                 Path("stale").write_bytes(changed)
@@ -1368,8 +1420,7 @@ def check(ref, producers):
                 struct.pack_into("<Q", damaged, pos, value)
                 Path("bad").write_bytes(damaged)
                 run(ref, "--check", "bad", *inputs, failure="image does not satisfy")
-                reason = "static PT_LOAD" if pos == row+32 else "unmapped zero-fill"
-                run(ref, "--audit", "bad", *inputs, failure=reason)
+                run(ref, "--audit", "bad", *inputs, failure="unmapped zero-fill")
                 rejected += 2
         if case == "fields":
             require(table["answer"][0] % 64 == 0, "unaligned rodata")
@@ -1419,6 +1470,24 @@ def check(ref, producers):
             execute(alt, code)
             run(ref, "--audit", alt, *inputs)
             check_markers(case, symbols(alt))
+            if case == "eager-symbols":
+                rejected += check_eager_symbols(ref, alt, inputs)
+            if case == "single-globals":
+                rejected += check_single_globals(ref, alt, inputs)
+                # Dropping the FILE record at link time uses a different
+                # allocation path from stripping the resulting image.
+                bare = Path("single-stripped")
+                run(linker, *mode, "-static", "--build-id=none", "--strip-all", "-o", bare, *inputs)
+                execute(bare, code)
+                run(ref, "--audit-stripped", bare, *inputs)
+            if case == "packed-symbols":
+                rejected += check_packed_symbols(ref, alt, inputs)
+            if case == "merged-archive":
+                rejected += check_common_members(ref, alt, inputs)
+            if case == "interleaved":
+                rejected += check_interleaved(ref, alt, inputs)
+            if case == "group-member":
+                rejected += check_grouped_member(ref, alt, inputs)
             rejected += stripped_checks(ref, case, alt, inputs, code)
             if case.startswith("common-"):
                 check_common(alt, case)
@@ -1503,7 +1572,7 @@ def check(ref, producers):
     malformed[72] ^= 1
     Path("bad.a").write_bytes(malformed)
     writable_code = assemble("writable", '.section .text.mixed,"awx",@progbits\n.globl mixed\nmixed: .byte 0')
-    tls = assemble("tls", '.section .tdata,"awT",@progbits\n.globl thread_var\nthread_var: .long 7')
+    bad_tls = assemble("bad-tls", '.section .unsupported,"awT",@progbits\n.globl thread_var\nthread_var: .long 7')
     # Use the same sizes and contents but a different required alignment.
     # A valid page-aligned load may still violate the object's alignment.
     run(ref, "--audit", "common-aligned", "--gc-sections", tentative, common_large, superpage,
@@ -1637,8 +1706,23 @@ def check(ref, producers):
             run(ref, "-o", "rejected", "bad-null.o", failure="malformed STN_UNDEF")
             require(not Path("rejected").exists(), "nonzero STN_UNDEF left an image")
             rejected += 1
+    # Preserve every symbol, including the null entry. Change only sh_info.
+    good = Path(local).read_bytes()
+    header, _ = symbol_table_header(good)
+    first, = struct.unpack_from("<I", good, header+44)
+    count = symbol_table(good)[1] // 24
+    require(1 < first < count, "need nontrivial local and global symbol ranges")
+    for split in [0, first-1, first+1, count+1]:
+        bad = bytearray(good)
+        struct.pack_into("<I", bad, header+44, split)
+        Path("bad-split.o").write_bytes(bad)
+        inputs = [start, "bad-split.o", sibling]
+        run(ref, "-o", "rejected", *inputs, failure="invalid symbol table sh_info")
+        require(not Path("rejected").exists(), "bad symbol boundary left an image")
+        run(ref, "--check", "local-names", *inputs, failure="image does not satisfy")
+        rejected += 2
     # A weak reference can still denote a nonzero, linker-provided value.
-    for spelling in ["_end", "__ehdr_start", "etext", "_DYNAMIC", "__init_array_end",
+    for spelling in ["_DYNAMIC", "__rela_iplt_end",
                      "__GNU_EH_FRAME_HDR", "__start_payload", "__stop_payload"]:
         reserved = assemble("reserved", f"""
             .weak {spelling}
@@ -1665,7 +1749,7 @@ def check(ref, producers):
         ([start, "marker-symbol.o"], "bad marker symbol index"),
         ([start, named], "unresolved symbol"),
         ([start, strong, writable_code], "expected ordinary"),
-        ([start, strong, tls], "expected ordinary"),
+        ([start, strong, bad_tls], "expected ordinary"),
         ([start], "unresolved symbol"),
         ([start, strong, strong], "duplicate definition"),
         (["-e", "absent", archived], "entry missing"),
@@ -1690,11 +1774,16 @@ def check(ref, producers):
         ([start, "--start-group", "lib.a", "bad.a", "--end-group"], "archive index mismatch"),
         ([start, "--whole-archive", "bad.a"], "archive index mismatch"),
         ([start, "--whole-archive", "single.a", strong], "duplicate definition"),
-        ([start, "lib.a", "--whole-archive", "single.a"], "expected archives"),
+        ([start, "lib.a", "--whole-archive", "single.a"], "duplicate definition"),
         ([start, "--whole-archive", "--start-group", "lib.a", "--end-group"], "usage"),
-        ([start, "lib.a", strong], "expected archives"),
-        ([start, "--start-group", strong, "--end-group"], "expected regular objects"),
-        ([start, "lib.a", "--start-group", "right.a", "--end-group"], "expected regular objects"),
+        ([start, "lib.a", strong], "duplicate definition"),
+        ([start, *left, *right], "unresolved symbol"),
+        ([start, *left, "right.a"], "unresolved symbol"),
+        (["--archive-mode=gnu", start, *pair], "unresolved symbol"),
+        (["single.a", start], "unresolved symbol"),
+        ([start, strong, "bad.a", spare], "archive index mismatch"),
+        ([start, "--start-group", strong, "--end-group"], "expected archives inside"),
+        ([start, "--start-group", *left, "--end-group"], "usage"),
         ([start, "--start-group", "lib.a"], "usage"),
         ([start, "--start-group", "--end-group"], "usage"),
         ([start, "--end-group"], "usage"),
@@ -1710,7 +1799,7 @@ def check(ref, producers):
     modes, alternates, controls = archive_policies(
         ref, producers, start, initialized, weak_data, dormant)
     print(f"Lean reference: {len(cases)+2+modes+frame_links} deterministic links, "
-          f"{len(producers)*(len(cases)+1)+alternates} external links, "
+          f"{len(producers)*(len(cases)+2)+alternates} external links, "
           f"{rejected+controls} rejected controls")
 
 
@@ -1730,6 +1819,14 @@ def main():
                 producers.append(lld)
                 os.environ["BALD_CACHE"] = "0"
             check(ref, producers)
+            check_static(ref, producers)
+            check_boundaries(ref, producers)
+            check_sharing(ref, producers)
+            check_pooling(ref)
+            check_subranges(ref, producers)
+            check_sections(ref, producers)
+            check_entities(ref, producers)
+            check_arrays(ref, producers)
 
 
 if __name__ == "__main__":

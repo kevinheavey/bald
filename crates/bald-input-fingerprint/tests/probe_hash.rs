@@ -8,6 +8,12 @@ fn a_wide_input_is_told_from_one_that_differs_anywhere() {
     let mut bytes = vec![7u8; WIDE + 3 * PIECE + 5];
     let hash = probe_hash(&bytes);
     assert_eq!(hash, probe_hash(&bytes.clone()));
+    let pool = rayon::ThreadPoolBuilder::new().num_threads(3).build().unwrap();
+    for size in [0, PIECE, WIDE - 1, WIDE, bytes.len()] {
+        let data = &bytes[..size];
+        let pooled = bald_test_support_par::install(&pool, |par| bald_input_fingerprint::probe_hash_in(par, data));
+        assert_eq!(pooled, probe_hash(data));
+    }
     for at in [0, PIECE - 1, PIECE, WIDE, bytes.len() - 1] {
         bytes[at] ^= 0x80;
         assert_ne!(probe_hash(&bytes), hash, "{at}");

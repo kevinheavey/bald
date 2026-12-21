@@ -84,9 +84,9 @@ pub(super) fn decode<'a>(dwarf: &Dwarf<Read<'a>>, requested: &Unit) -> Result<Pa
         };
         let mut node = Node {
             offset: entry.offset().to_debug_info_offset(&unit.header).context("Rust DIE outside debug_info")?.0 as u64,
-            unit: requested.offset,
-            parent: stack.last().copied(),
-            origin: None,
+            parent: stack.last().and_then(|&parent| std::num::NonZeroUsize::new(parent + 1)),
+            origin: 0,
+            has_origin: false,
             name: None,
             linkage: None,
             external: false,
@@ -157,13 +157,15 @@ pub(super) fn decode<'a>(dwarf: &Dwarf<Read<'a>>, requested: &Unit) -> Result<Pa
                             )));
                         }
                     };
-                    if node.origin.replace(offset).is_some() {
+                    if node.has_origin {
                         return Ok(Parsed::Unsupported(format!(
                             "CU {:#x}: {}",
                             requested.offset,
                             "multiple specification/origin attributes".to_owned()
                         )));
                     }
+                    node.origin = offset;
+                    node.has_origin = true;
                 }
                 gimli::DW_AT_signature | gimli::DW_AT_dwo_name | gimli::DW_AT_GNU_dwo_name => {
                     return Ok(Parsed::Unsupported(format!(

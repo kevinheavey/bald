@@ -6,7 +6,7 @@ use bald_elf_driver_state::PreparedLink;
 use bald_elf_finish_post_resolution as post_resolution;
 use bald_elf_finish_resolution::resolution;
 use bald_elf_link_options::{LinkOptionsInputs, build as build_link_options};
-use bald_elf_post::post_process_debug;
+use bald_elf_post::post_process_debug_with_sources;
 use bald_error::implementation::integer_context as int_context;
 use bald_layout_common_storage::requires_all_storage;
 use bald_layout_dyn_common::binding::BindingPolicy;
@@ -675,6 +675,7 @@ pub fn finish_link_expanded<'link>(
             },
         },
     )?;
+    let index_inputs = bald_par::Mutex::new(Vec::new());
     let debug_blobs =
         if opts.sections.compress_debug == Default::default() && opts.sections.compress_sections.is_empty() {
             Vec::new()
@@ -699,7 +700,11 @@ pub fn finish_link_expanded<'link>(
                         LayoutPrepopulate::start_sparse(output_transaction.staging(), &args.common.output, len, 1)?;
                 }
             }
-            let blobs = bald_output_compress::compress_sections(
+            let keep_index = bald_elf_post::requested(args.elf)
+                && args.elf.diagnostics.gdb_index
+                && !args.elf.diagnostics.debug_names
+                && args.elf.diagnostics.separate_debug_file.is_none();
+            let blobs = bald_output_compress::compress_sections_with_sources(
                 par,
                 storage,
                 &files,
@@ -717,6 +722,18 @@ pub fn finish_link_expanded<'link>(
                 opts.sections.compress_debug,
                 &opts.sections.compress_sections,
                 (input_context.cache_recorder(), args.common.stats, args.elf.linking.incremental),
+                &|id, name, raw| {
+                    if keep_index && bald_elf_post::index_input(name, raw.len()) {
+                        // A script can repeat section names. Keep at most one
+                        // buffer per source, with the encoded bytes checked
+                        // against the final image before use.
+                        index_inputs.with(|inputs| {
+                            if !inputs.iter().any(|(prior, _, _)| prior == name) {
+                                inputs.push((name.to_vec(), id, raw));
+                            }
+                        });
+                    }
+                },
             )?;
             bald_output_compress::apply_compressed_sections(
                 &blobs,
@@ -741,9 +758,10 @@ pub fn finish_link_expanded<'link>(
         layout_prepopulate.as_ref().is_some_and(LayoutPrepopulate::streaming_supported),
     );
     let retained_build_id = bald_par::Once::new();
+    let raw_image = bald_par::Once::new();
     let executable = !args.elf.output_kind.is_shared() || layout.synthetic.interp_phdr.is_some();
     let write = |par: &bald_par::Par| {
-        bald_elf_replan::write(
+        bald_elf_replan::write_retaining(
             par,
             output::WriteRequest {
                 report_errors: args.elf.linking.noinhibit_exec.then_some((diagnostics, opts.dynamic.text)),
@@ -772,6 +790,7 @@ pub fn finish_link_expanded<'link>(
                 teardown_after_release: !cfg!(target_os = "macos") && storage.is_one_shot() && !executable,
             },
             args.common.stats,
+            args.elf.optimization.oformat.is_some().then_some(&raw_image),
         )
     };
     let collect_pubs = |par: &bald_par::Par| {
@@ -799,32 +818,60 @@ pub fn finish_link_expanded<'link>(
     let staged = output_transaction.resolve(&args.common.output);
     let (outsecs, placements) = (&layout.sections.outsecs, &layout.sections.placements);
     let output_name = args.common.output.to_string_lossy();
-    match args.elf.optimization.oformat {
-        Some(bald_args_elf_formats::RawFormat::Binary) => bald_output_binary::write_binary_image(&staged, outsecs)?,
-        Some(bald_args_elf_formats::RawFormat::Ihex) => {
-            bald_output_records::write(&staged, None, &files, outsecs, placements, &layout.script.script_writes)?
+    if let Some(format) = args.elf.optimization.oformat {
+        use bald_args_elf_formats::RawFormat;
+        use bald_output_binary::Image;
+        let mut image = raw_image.into_inner().context("missing raw output mapping")?;
+        let elf = image.bytes_mut();
+        let replace = |image: bald_output_unmap::FinishedImage, parts: &[&[u8]]| {
+            image.replace_parts(parts, |file| {
+                bald_output_prepopulate::artifact::replace(par, file, parts, &args.common.output, output_transaction)
+            })
+        };
+        match format {
+            RawFormat::Binary => match bald_output_binary::pack(elf, outsecs)? {
+                Image::Prefix(len) => image.truncate(len),
+                Image::Buffer(bytes) => replace(image, &[&bytes]),
+            },
+            RawFormat::Ihex | RawFormat::Srec | RawFormat::Symbolsrec => {
+                let prefix = if matches!(format, RawFormat::Symbolsrec) {
+                    bald_output_records::symbol_prelude(
+                        &output_name,
+                        outsecs,
+                        &layout.symbols.symtab,
+                        &layout.sections.order,
+                        layout.synthetic.tls.as_ref(),
+                    )?
+                } else {
+                    Vec::new()
+                };
+                let srec = (!matches!(format, RawFormat::Ihex)).then_some((&*output_name, prefix));
+                let batches = bald_output_records::render_parts(
+                    par,
+                    elf,
+                    srec,
+                    &files,
+                    outsecs,
+                    placements,
+                    &layout.script.script_writes,
+                )?;
+                let parts: Vec<_> = batches.iter().map(Vec::as_slice).collect();
+                replace(image, &parts)
+            }
         }
-        Some(bald_args_elf_formats::RawFormat::Symbolsrec) => {
-            bald_output_records::write_symbols(
-                (&staged, &output_name),
-                &files,
-                outsecs,
-                placements,
-                &layout.symbols.symtab,
-                &layout.sections.order,
-                layout.synthetic.tls.as_ref(),
-                &layout.script.script_writes,
-            )?;
-        }
-        Some(bald_args_elf_formats::RawFormat::Srec) => {
-            let name = Some(&*output_name);
-            bald_output_records::write(&staged, name, &files, outsecs, placements, &layout.script.script_writes)?
-        }
-        None => {}
+        .with_context(|| format!("writing {}", staged.display()))?;
     }
     timer.phase("write");
     if bald_elf_post::requested(args.elf) {
-        post_process_debug(
+        let inputs = index_inputs.into_inner();
+        let sources: Vec<_> = inputs
+            .iter()
+            .filter_map(|(_, id, raw)| {
+                let blob = debug_blobs.iter().find(|blob| blob.section == *id)?;
+                Some(bald_elf_post::IndexSource { encoded: &blob.parts, raw })
+            })
+            .collect();
+        post_process_debug_with_sources(
             par,
             diagnostics,
             &args.common.output,
@@ -833,6 +880,7 @@ pub fn finish_link_expanded<'link>(
             input_pubs.as_ref(),
             retained_build_id.into_inner(),
             (input_context.cache_read(), args.common.stats, storage),
+            &sources,
         )?;
         timer.phase("debug-split");
     }

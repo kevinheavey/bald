@@ -42,9 +42,10 @@ pub enum Discovery {
 
 struct Node<'a> {
     offset: u64,
-    unit: u64,
-    parent: Option<usize>,
-    origin: Option<u64>,
+    // One-based local parent index, so the root needs no sentinel slot.
+    parent: Option<std::num::NonZeroUsize>,
+    origin: u64,
+    has_origin: bool,
     name: Option<&'a [u8]>,
     linkage: Option<&'a [u8]>,
     external: bool,
@@ -78,8 +79,7 @@ pub fn discover(par: &Par, sections: &DebugSections<'_>, strings: &Strings<'_>, 
         Ok(EndianSlice::new(bytes, endian))
     })?;
     // Indexed collection preserves CU order and chooses the first unsupported
-    // unit deterministically. Local parent indices are rebased only after the
-    // independent parsers join; absolute origin offsets never change.
+    // unit deterministically. Parent indices stay local to each batch.
     let parsed: Vec<_> = par.iter(missing).with_max_len(1).map(|unit| units::decode(&dwarf, unit)).collect();
     let mut batches = Vec::with_capacity(parsed.len());
     for batch in parsed {
@@ -104,19 +104,13 @@ struct Forest<'a> {
 }
 
 impl<'a> Forest<'a> {
-    fn new(par: &Par, mut batches: Vec<Vec<Node<'a>>>) -> Result<Self> {
+    fn new(par: &Par, batches: Vec<Vec<Node<'a>>>) -> Result<Self> {
         let mut starts = Vec::with_capacity(batches.len());
         let mut count = 0usize;
         for batch in &batches {
             starts.push(count);
             count = count.checked_add(batch.len()).context("Rust DIE count overflows usize")?;
         }
-        // Local parent indices are rebased now that every unit has parsed.
-        (par.iter_mut(&mut batches).zip(&starts)).for_each(|(batch, &base)| {
-            for node in batch {
-                node.parent = node.parent.map(|parent| base + parent);
-            }
-        });
         let firsts: Vec<(u64, usize)> = (batches.iter().enumerate())
             .filter_map(|(index, batch)| batch.first().map(|node| (node.offset, index)))
             .collect();
@@ -138,8 +132,13 @@ impl<'a> Forest<'a> {
     }
 
     fn node(&self, index: usize) -> &Node<'a> {
+        self.locate(index).1
+    }
+
+    fn locate(&self, index: usize) -> (usize, &Node<'a>) {
         let batch = self.starts.partition_point(|&start| start <= index) - 1;
-        &self.batches[batch][index - self.starts[batch]]
+        let start = self.starts[batch];
+        (start, &self.batches[batch][index - start])
     }
 
     /// The global index of the DIE at `offset`.

@@ -1,4 +1,5 @@
 import LinkBatchLoop
+import LinkGlobalAssign
 import LinkReferenceStrippedProofs
 
 /-! Starting with physical ELF input sections, both writers produce
@@ -21,7 +22,7 @@ def Agrees (select : SelectorFn) (r : Request) (j : Job) (l : Layout) (out : Byt
   ∃ ms, r.members = .ok ms ∧
     ∀ p ∈ j.parts, (p.zeroFill ∧ ZeroStorage l out p) ∨
       ∃ idx b f sec, Origin (r.regular ++ ms) p idx b f sec ∧
-        p.zeroFill = false ∧ sec.kind = 1 ∧
+        p.zeroFill = false ∧ LinkArrays.initialized sec.kind ∧
         ∃ (size : b.size ≤ Std.Usize.max) (fits : sec.size ≤ Std.Usize.max),
           ∀ g, ∃ dst, (∀ w, run select w j l g p.block.id (sec.flags &&& 4 != 0) idx b f size
               (rowOffsets f sec) (table b sec fits) = ok (some dst)) ∧
@@ -53,7 +54,9 @@ theorem all_parts {select : SelectorFn} (ready : prepare r = .ok j) (file : Impl
     have count : input.val.length = p.size := table_length.trans len.symm
     refine .inr ⟨idx,b,f,sec,src,rfl,kind,size,fits,?_⟩
     intro g
-    obtain ⟨dst,result,done⟩ := replay (size := size) ready file pick mem src.2.1 (by omega)
+    obtain ⟨md,parsed,_⟩ := src.2.2.2.2.2.2.2.1
+    obtain ⟨dst,result,done⟩ := replay (size := size) ready file pick mem
+      archive src.1 src.2.1 (declarations parsed).partition (declarations parsed).count (by omega)
       g (sec.flags &&& 4 != 0) len rows.ordered live input count
     have length : dst.val.length = p.size := by simpa only [contents,List.length_map,count] using done.1
     refine ⟨dst,result,length,?_⟩
@@ -68,15 +71,41 @@ theorem all_parts {select : SelectorFn} (ready : prepare r = .ok j) (file : Impl
       rw [mapped]
       exact congrArg some correctByte
 
+/-- Choose a translated layout assignment for physical definitions.
+The remaining slot and relocation processing is common to both paths. -/
+def withMasks (mode : GlobalValue.Mode) (r : Request) (keep : Selection.Eliminate) : SelectorFn :=
+  fun j => usingAssignment keep (GlobalValue.assign mode r j) j
+
+theorem resolvesUsing (mode : GlobalValue.Mode) (ready : prepare r = .ok j)
+    (file : Implements j l out) (host : InCore r) (small : (catalog j).length ≤ 2^64)
+    {keep : Selection.Eliminate}
+    (masked : InMemory r → keep (select j.source.input) = ok (unmasked j.source.input)) :
+    correct (withMasks mode r keep) j l := by
+  have fits : InMemory r := by
+    intro ms archive b member
+    have := host ms archive b member
+    omega
+  intro a live
+  exact resolvesWith ready file small (masked fits) (GlobalValue.assigned mode ready file fits) live
+
+def resolve (mode : GlobalValue.Mode) (r : Request) : SelectorFn :=
+  withMasks mode r (Comdat.surviving r)
+
+theorem resolves (mode : GlobalValue.Mode) (ready : prepare r = .ok j) (file : Implements j l out)
+    (host : InCore r) (small : (catalog j).length ≤ 2^64) : correct (resolve mode r) j l :=
+  resolvesUsing mode ready file host small (Comdat.surviving_ok ready)
+
+variable (mode : GlobalValue.Mode)
+
 theorem link_agrees (ok : link r = .ok out) (host : InCore r) :
-    ∃ j, prepare r = .ok j ∧ ((catalog j).length ≤ 2^64 → Agrees resolve r j (layout j) out) := by
+    ∃ j, prepare r = .ok j ∧ ((catalog j).length ≤ 2^64 → Agrees (resolve mode r) r j (layout j) out) := by
   obtain ⟨j,ready,file⟩ := linked ok
-  exact ⟨j,ready,fun small => all_parts ready file host (resolves file small)⟩
+  exact ⟨j,ready,fun small => all_parts ready file host (resolves mode ready file host small)⟩
 
 theorem audit_agrees (ready : prepare r = .ok j) (ok : auditImage j out = .ok l)
-    (host : InCore r) (small : (catalog j).length ≤ 2^64) : Agrees resolve r j l out :=
+    (host : InCore r) (small : (catalog j).length ≤ 2^64) : Agrees (resolve mode r) r j l out :=
   let file := ((auditImage_iff ..).mp ok).2
-  all_parts ready file host (resolves file small)
+  all_parts ready file host (resolves mode ready file host small)
 
 /-- Stripping the output symbols and section directory leaves the
 correspondence with the two Rust writers intact. No reachability
@@ -84,10 +113,10 @@ premise is needed once the byte audit has succeeded. -/
 theorem stripped_agrees (ready : prepare r = .ok j) (ok : Stripped.audit j out = .ok l)
     (host : InCore r) (small : (catalog j).length ≤ 2^64) :
     Extracted.Agrees j l out ∧ Fresh.Agrees j l out ∧ Binding.Agrees j l out ∧
-    Agrees resolve r j l out := by
+    Agrees (resolve mode r) r j l out := by
   have file := ((Stripped.audit_iff ..).mp ok).2
   have scope := supported ready
   exact ⟨Extracted.image_agrees file scope, Fresh.image_agrees file scope,
-    Binding.image_agrees file scope, all_parts ready file host (resolves file small)⟩
+    Binding.image_agrees file scope, all_parts ready file host (resolves mode ready file host small)⟩
 
 end LinkReference.Batch

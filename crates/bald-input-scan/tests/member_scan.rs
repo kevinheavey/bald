@@ -42,12 +42,11 @@ fn elf_with_symtab(first_global: u32, sym_size: u64, sym_entsize: u64) -> Vec<u8
     data
 }
 
-fn elf_with_extended_shstrndx() -> Vec<u8> {
+fn elf_with_extended_shstrndx(names: &[u8]) -> Vec<u8> {
     const SHOFF: usize = 64;
     const SHNUM: usize = 3;
     const STROFF: usize = SHOFF + SHNUM * 64;
-    const NAMES: &[u8] = b"\0.gnu.lto_.opts\0";
-    let mut data = vec![0; STROFF + NAMES.len()];
+    let mut data = vec![0; STROFF + names.len()];
     data[..7].copy_from_slice(b"\x7fELF\x02\x01\x01");
     Le::put_at(&mut data, 20, 1u32);
     Le::put_at(&mut data, 52, 64u16);
@@ -64,8 +63,8 @@ fn elf_with_extended_shstrndx() -> Vec<u8> {
     let strtab = SHOFF + 128;
     Le::put_at::<u32>(&mut data, strtab + 4, SHT_STRTAB);
     Le::put_at(&mut data, strtab + 24, STROFF as u64);
-    Le::put_at(&mut data, strtab + 32, NAMES.len() as u64);
-    data[STROFF..].copy_from_slice(NAMES);
+    Le::put_at(&mut data, strtab + 32, names.len() as u64);
+    data[STROFF..].copy_from_slice(names);
     data
 }
 
@@ -171,7 +170,7 @@ fn extended_section_indices_mark_grouped_definitions() {
 #[test]
 fn follows_extended_section_name_index_for_lto_detection() {
     let storage = LinkStorage::new();
-    let data = elf_with_extended_shstrndx();
+    let data = elf_with_extended_shstrndx(b"\0.gnu.lto_.opts\0");
     let scan = bald_test_support_par::par(|par| scan_member_retained(par, &storage, "extended.o", &data)).unwrap();
     assert!(scan.is_lto());
     assert!(!scan.summary_known());
@@ -182,4 +181,22 @@ fn follows_extended_section_name_index_for_lto_detection() {
     assert!(fallback.is_lto() && fallback.summary_known());
     assert!(fallback.symbols.lazy().is_empty());
     assert_eq!(fallback.has_object_only, scan.has_object_only);
+}
+
+#[test]
+fn gcc_device_options_require_a_plugin_pass_with_known_native_symbols() {
+    for (name, offload) in [
+        (".gnu.offload_lto_.opts", true),
+        (".gnu.offload_lto_.opts.1", true),
+        (".gnu.offload_lto_.symtab.1", false),
+        (".gnu.offload_vars", false),
+        (".gnu.offload_funcs", false),
+    ] {
+        let storage = LinkStorage::new();
+        let data = elf_with_extended_shstrndx(format!("\0{name}\0").as_bytes());
+        let scan = bald_test_support_par::par(|par| scan_member_retained(par, &storage, "host.o", &data)).unwrap();
+        assert_eq!(scan.is_lto(), offload, "{name}");
+        assert_eq!(storage.has_gcc_offload(), offload, "{name}");
+        assert!(scan.summary_known(), "{name}");
+    }
 }

@@ -1,0 +1,246 @@
+import LinkReferenceDynamicSelection
+import LinkReferenceDynamicData
+import LinkReferenceDynamicExit
+import LinkReferenceDynamicComparePointers
+import LinkReferenceDynamicTls
+import LinkReferenceDynamicTlsConsumer
+import LinkReferenceDynamicTlsLocal
+import LinkReferenceDynamicTlsStartup
+
+/-! Only the command front end accesses files. -/
+open LinkReference.Dynamic
+
+private def usage := "usage: link-dynamic [--flavor ld.bfd|ld.lld] (-o|--check|--compare-plt|--compare-got|--compare-data|--compare-pointers|--compare-code|--compare-scope) FILE | --compare-exit FILE STATUS " ++
+  "[-z lazy|-z now] [-z relro|-z norelro] [-z pack-relative-relocs|-z nopack-relative-relocs] " ++
+  "[--pack-dyn-relocs=relr|none] [--hash-style=sysv|gnu|both] [--enable-new-dtags|--disable-new-dtags] [-rpath DIRS] [-Bsymbolic|-Bsymbolic-functions] [--as-needed] (-shared -soname NAME [--version NAME | --version-script FILE] | " ++
+  "-pie --dynamic-linker PATH [--glibc [--rust-std LIBSTD]]) OBJECT [OBJECT | LIBRARY | --as-needed | --no-as-needed ...] [--runtime LIBRARY ...] [--against LIBRARY ...]"
+
+private structure Flags where
+  now : Bool := false
+  binding : LocalBinding := .ordinary
+  output : OutputOptions := {}
+  paths : List String := []
+  dynRelr : Bool := false
+
+private def chooseHash (f : Flags) (arg : String) : Except String Flags := do
+  let style ← match arg with
+    | "sysv" => pure HashStyle.sysv
+    | "gnu" => pure HashStyle.gnu
+    | "both" => pure HashStyle.both
+    | _ => throw "expected sysv, gnu or both for --hash-style"
+  return {f with output.hashStyle := style}
+
+/-- Binding and protection are independent. Honor the last setting
+of each and keep option arguments intact even if they look like flags. -/
+private def flags : List String → Flags → Except String (Flags × List String)
+  | [], f => pure (f,[])
+  | "-z"::"now"::xs, f => flags xs {f with now := true}
+  | "-z"::"lazy"::xs, f => flags xs {f with now := false}
+  | "-z"::"relro"::xs, f => flags xs {f with output.relro := true}
+  | "-z"::"norelro"::xs, f => flags xs {f with output.relro := false}
+  | "-z"::"pack-relative-relocs"::xs, f => flags xs {f with output.packRelative := true}
+  | "-z"::"nopack-relative-relocs"::xs, f => flags xs {f with output.packRelative := false}
+  | "--pack-dyn-relocs=relr"::xs, f | "--pack-dyn-relocs"::"relr"::xs, f =>
+    flags xs {f with dynRelr := true}
+  | "--pack-dyn-relocs=none"::xs, f | "--pack-dyn-relocs"::"none"::xs, f =>
+    flags xs {f with dynRelr := false}
+  | "--pack-dyn-relocs"::_, _ => throw usage
+  | "-z"::_, _ => throw usage
+  | "--enable-new-dtags"::xs, f => flags xs {f with output.newDtags := true}
+  | "--disable-new-dtags"::xs, f => flags xs {f with output.newDtags := false}
+  | "-rpath"::p::xs, f | "--rpath"::p::xs, f => flags xs {f with paths := p::f.paths}
+  | ["-rpath"], _ | ["--rpath"], _ => throw usage
+  | "--hash-style"::arg::xs, f => do flags xs (← chooseHash f arg)
+  | ["--hash-style"], _ => throw usage
+  | "-Bsymbolic"::xs, f => flags xs {f with binding := .all}
+  | "-Bsymbolic-functions"::xs, f => flags xs {f with binding := .functions}
+  | "-Bno-symbolic"::xs, f => flags xs {f with binding := .ordinary}
+  | x::xs, f => do
+    if x.startsWith "--pack-dyn-relocs=" then throw usage
+    if x.startsWith "--rpath=" then
+      return ← flags xs {f with paths := (x.drop "--rpath=".length).toString::f.paths}
+    if x.startsWith "--hash-style=" then
+      return ← flags xs (← chooseHash f (x.drop "--hash-style=".length).toString)
+    if ["-soname","--version","--version-script","--dynamic-linker","--rust-std"].contains x then
+      let arg::tail := xs | throw usage
+      let (f,rest) ← flags tail f
+      return (f,x::arg::rest)
+    let (f,rest) ← flags xs f
+    return (f,x::rest)
+
+private def publish (path : String) (b : ByteArray) (exe : Bool) : IO Unit := do
+  IO.FS.withFile path .writeNew fun f => f.write b
+  if exe then
+    IO.setAccessRights path {user := {read := true, write := true, execution := true}}
+
+private def readInputs (initial : Bool) (args : List String) : IO (List (Bool × ByteArray)) := do
+  let mut asNeeded := initial
+  let mut inputs := []
+  for arg in args do
+    match arg with
+    | "--as-needed" => asNeeded := true
+    | "--no-as-needed" => asNeeded := false
+    | file => inputs := (asNeeded,← IO.FS.readBinFile file) :: inputs
+  return inputs.reverse
+
+def main (args : List String) : IO Unit := do
+  let (order,args) ← match args with
+    | "--flavor"::"ld.bfd"::tail => pure (Selection.Order.gnu,tail)
+    | "--flavor"::"ld.lld"::tail => pure (Selection.Order.lld,tail)
+    | "--flavor"::_ => throw (IO.userError usage)
+    | _ => pure (Selection.Order.gnu,args)
+  let mode::path::opts := args | throw (IO.userError usage)
+  let (status,opts) ← if mode == "--compare-exit" then do
+      let value::tail := opts | throw (IO.userError usage)
+      let some n := value.toNat? | throw (IO.userError usage)
+      unless n < 256 do throw (IO.userError "exit status must fit in one byte")
+      pure (n,tail)
+    else pure (0,opts)
+  let (⟨now,binding,output,paths,dynRelr⟩,opts) ← IO.ofExcept (flags opts {})
+  let paths := match order with
+    | .gnu => paths.reverse.eraseDups
+    | .lld => paths.reverse
+  let runpath := if paths.isEmpty then none else some (ascii (String.intercalate ":" paths))
+  let (asNeeded,opts) := match opts with
+    | "--as-needed"::tail => (true,tail)
+    | "--no-as-needed"::tail => (false,tail)
+    | _ => (false,opts)
+  let (name,version,interp,files) ← match opts with
+    | "-shared"::"-soname"::name::"--version"::v::tail =>
+      pure (name,some (ascii v),none,tail)
+    | "-shared"::"-soname"::name::tail => pure (name,none,none,tail)
+    | "-pie"::"--dynamic-linker"::loader::tail => pure ("<main>",none,some (ascii loader),tail)
+    | _ => throw (IO.userError usage)
+  let (script,files) := match files with
+    | "--version-script"::file::rest => (some file,rest)
+    | opt::rest =>
+      if opt.startsWith "--version-script=" then
+        (some (opt.drop "--version-script=".length).toString,rest)
+      else (none,files)
+    | [] => (none,files)
+  let script ← match script with
+    | none => pure ({} : VersionScript)
+    | some file => do
+      unless version.isNone && interp.isNone do throw (IO.userError usage)
+      let lld := match order with | .gnu => false | .lld => true
+      IO.ofExcept (VersionScript.parse (← IO.FS.readFile file) lld)
+  if binding != .ordinary && interp.isSome then
+    throw (IO.userError "expected a shared object for symbolic binding")
+  let (libc,files) := match files with
+    | "--glibc"::tail => (true,tail)
+    | _ => (false,files)
+  -- The last setting of each switch is independent. GNU packing
+  -- takes priority and also requests the glibc loader capability.
+  if libc && dynRelr && !output.packRelative then
+    throw (IO.userError "use -z pack-relative-relocs with --glibc")
+  let output := {output with packRelative := output.packRelative || dynRelr}
+  let (rust,files) ← match files with
+    | "--rust-std"::lib::tail =>
+      unless libc do throw (IO.userError usage)
+      pure (some (← IO.FS.readBinFile lib),tail)
+    | _ => pure (none,files)
+  let independent := ["--compare-exit","--compare-code","--compare-scope","--compare-pointers"].contains mode
+  let (files,alternatives) ← match files.splitOn "--against" with
+    | [fs,lib::libs] => do
+      unless independent do throw (IO.userError usage)
+      pure (fs,← (lib::libs).mapM (fun (p : String) => IO.FS.readBinFile p))
+    | [fs] => do
+      if independent && mode != "--compare-pointers" then throw (IO.userError usage)
+      pure (fs,[])
+    | _ => throw (IO.userError usage)
+  let (direct,runtime) ← match files.splitOn "--runtime" with
+    | [ds] => pure (ds,[])
+    | [ds,r::rs] => pure (ds,r::rs)
+    | _ => throw (IO.userError usage)
+  let inputs ← readInputs asNeeded direct
+  let runtime ← runtime.mapM fun (path : String) => IO.FS.readBinFile path
+  let abi := if libc then Libc.start::Libc.functions else []
+  let files ← IO.ofExcept (Selection.prepare order inputs runtime version abi script)
+  let obj::more := files.objects | throw (IO.userError usage)
+  let others := files.direct
+  let extra := files.runtime
+  if libc then
+    let some loader := interp | throw (IO.userError usage)
+    if !others.isEmpty && (← IO.ofExcept (TlsStartup.requested files.objects)) then
+      unless rust.isNone && runtime.isEmpty do
+        throw (IO.userError "expected a C executable with direct TLS dependencies")
+      let x ← IO.ofExcept (TlsStartup.prepare loader files.objects others now runpath output)
+      IO.ofExcept (Selection.check files (x.consumer.modules.map (·.name)))
+      match mode with
+      | "-o" => return ← publish path (← IO.ofExcept (TlsStartup.link x)) true
+      | "--check" =>
+        let _ ← IO.ofExcept (TlsStartup.audit x (← IO.FS.readBinFile path))
+        return ()
+      | _ => throw (IO.userError usage)
+    let x ← IO.ofExcept (Libc.prepareMany loader obj more now rust runpath others extra output)
+    IO.ofExcept (Selection.check files (x.job.needed.filter fun n => !Libc.system x.rust n))
+    match mode with
+    | "-o" => return ← publish path (← IO.ofExcept (Libc.link x)) true
+    | "--check" =>
+      let _ ← IO.ofExcept (Libc.audit x (← IO.FS.readBinFile path))
+      return ()
+    | _ => throw (IO.userError usage)
+  let f ← IO.ofExcept (Relr.Elf.Objects.readInfoAs 8 1 obj)
+  let consumer ← IO.ofExcept do
+    if TlsUse.isConsumer f then pure true else
+      more.anyM fun b => return TlsUse.isConsumer (← Relr.Elf.Objects.readInfoAs 8 1 b)
+  if (script.active || binding != .ordinary) && (consumer || TlsLocal.selected f || Tls.isProvider f) then
+    throw (IO.userError "version scripts and symbolic binding require an ordinary shared object")
+  if consumer then
+    if interp.isSome || version.isSome || !runtime.isEmpty then
+      throw (IO.userError "expected an unversioned shared TLS consumer with direct dependencies")
+    let x ← IO.ofExcept (TlsUse.prepare (ascii name) (obj::more) others now runpath output)
+    IO.ofExcept (Selection.check files (x.modules.map (·.name)))
+    match mode with
+    | "-o" => return ← publish path (← IO.ofExcept (TlsUse.link x)) false
+    | "--check" =>
+      let _ ← IO.ofExcept (TlsUse.audit x (← IO.FS.readBinFile path))
+      return ()
+    | _ => throw (IO.userError usage)
+  if TlsLocal.selected f then
+    if !more.isEmpty || interp.isSome || version.isSome || !others.isEmpty || !extra.isEmpty then
+      throw (IO.userError "expected a local-dynamic library without explicit dependencies")
+    let x ← IO.ofExcept (TlsLocal.prepare (ascii name) obj f now runpath output)
+    match mode with
+    | "-o" => return ← publish path (← IO.ofExcept (TlsLocal.link x)) false
+    | "--check" =>
+      let _ ← IO.ofExcept (TlsLocal.audit x (← IO.FS.readBinFile path))
+      return ()
+    | _ => throw (IO.userError usage)
+  let tls := Tls.isProvider f
+  let j ← IO.ofExcept (if tls then do
+      Relr.Elf.need (interp.isNone && version.isNone && runpath.isNone && others.isEmpty &&
+        extra.isEmpty) "expected unversioned leaf TLS module"
+      Tls.prepare (ascii name) (obj::more) now output
+    else prepareMany (ascii name) version interp (obj::more) others extra now runpath script binding output)
+  IO.ofExcept (Selection.check files j.needed)
+  match mode with
+  | "-o" =>
+    let b ← IO.ofExcept (if tls then Tls.link j else link j)
+    publish path b interp.isSome
+  | "--compare-plt" =>
+    let _ ← IO.ofExcept (Compare.compareWith j (← IO.FS.readBinFile path) Compare.observe)
+    pure ()
+  | "--compare-got" =>
+    let _ ← IO.ofExcept (Compare.compareWith j (← IO.FS.readBinFile path) Compare.observeGot)
+    pure ()
+  | "--compare-pointers" =>
+    let _ ← IO.ofExcept (Compare.Pointers.compare j (← IO.FS.readBinFile path) alternatives)
+    pure ()
+  | "--compare-scope" =>
+    let _ ← IO.ofExcept (Compare.Scope.compare j (← IO.FS.readBinFile path) alternatives)
+    pure ()
+  | "--compare-exit" =>
+    let _ ← IO.ofExcept (Compare.Exit.compare j (← IO.FS.readBinFile path) alternatives status)
+    pure ()
+  | "--compare-code" =>
+    let _ ← IO.ofExcept (Compare.Code.compare j (← IO.FS.readBinFile path) alternatives)
+    pure ()
+  | "--compare-data" =>
+    let _ ← IO.ofExcept (Compare.compareWith j (← IO.FS.readBinFile path) Compare.observeData)
+    pure ()
+  | "--check" =>
+    let image ← IO.FS.readBinFile path
+    IO.ofExcept (if tls then (Tls.audit j image).map (fun _ => ())
+      else (audit j image).map (fun _ => ()))
+  | _ => throw (IO.userError usage)

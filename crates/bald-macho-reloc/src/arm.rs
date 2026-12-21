@@ -176,7 +176,12 @@ pub fn apply(
                     let addend = i64::from((operand as u32).wrapping_sub(wrap) as i32);
                     let n = ctx.symbol_name(object, id);
                     let imports = ctx.imports;
-                    if let Some(&addr) = imports.objc_stub.get(&n).or_else(|| imports.stub.get(&n)) {
+                    // A local symbol never binds to a same-named global's stub.
+                    let stub = obj.symbols[id.index()]
+                        .is_ext()
+                        .then(|| imports.objc_stub.get(&n).or_else(|| imports.stub.get(&n)))
+                        .flatten();
+                    if let Some(&addr) = stub {
                         let (entry, tail) = import_entry(raw, thumb, addr, || imports.thumb_tails.get(&n).copied());
                         let entry = entry.context("missing Thumb tail veneer")?;
                         (entry as i64 + addend, tail)

@@ -8,7 +8,7 @@ if (( $# != 1 )) && [[ $# != 2 || ( ${2-} != --cli && ${2-} != --reference ) ]];
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=bf40d941aa7d848c8e456a24a67352eabc154579
+pin=718d5aa8b2a0cff1b5c5a6bc928990a5aadba788
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -210,9 +210,11 @@ refines() {
 }
 
 binding() {
-    frontend --no-code-duplication --start-from crate::select \
-        --start-from crate::select_common --include bald_arithmetic \
+    frontend --no-code-duplication --start-from crate::select --start-from crate::select_common \
+        --start-from crate::select_common_with_sections \
         --include bald_resolve_types --include bald_input_types --include bald_elf_types \
+        --include bald_arithmetic::Pow2Alignment --include 'bald_arithmetic::_::round_up_saturating' \
+        --include 'bald_arithmetic::_::get' \
         --dest-file "$out/select.llbc" -- --locked -p bald-resolve-binding --lib --no-default-features
     extract select -checks
     # NamePtr is an opaque identity. No read or conversion is modeled.
@@ -248,9 +250,13 @@ movement() {
     audit_modules LinkDemand.Rows.Extracted rows
 }
 
-selection() {
+comdat_comparator() {
     translate resolve_types resolve-types --start-from crate::same_name
     refines ResolveTypes LinkComdat comparator
+}
+
+selection() {
+    comdat_comparator
     translate elf_replace_copies elf-replace-copies --start-from crate::entry::Pinned::publish
     refines ElfReplaceCopies LinkPrefilter publish
 }
@@ -361,21 +367,215 @@ target_lookup() {
     for m in ResolveTarget/{Types,Funs}; do compile "$m.lean"; done
 }
 
+# Eager global assignment supplies the fresh writer's address and flag
+# tables. Keep both the GC bitmap and the zero-address discard test.
+slot_assignment() {
+    frontend --start-from crate::assign_globals --start-from crate::single_global \
+        --include crate::FileSymbolContext --include bald_elf_types::STT_FILE \
+        --include 'bald_elf_abi::_::is_undef' --include 'bald_elf_abi::_::is_abs' \
+        --include bald_elf_abi::SHN_UNDEF --include bald_elf_abi::SHN_ABS \
+        --include bald_elf_types::STT_SECTION --include bald_layout_placement::MERGE_SEC \
+        --include 'bald_layout_placement::_::MERGE' \
+        --include bald_input_types::SymbolValue --include 'bald_input_types::_::resolved_value' \
+        --include 'bald_input_types::_::ZERO' --include bald_input_types::symbol_flags \
+        --include bald_input_types::GlobalId --include 'bald_input_types::_::index' \
+        --include bald_resolve_types::Global --include bald_resolve_types::GlobalValues \
+        --include bald_resolve_types::Definition --include bald_resolve_types::Resolution \
+        --include 'bald_resolve_types::_::value' --include 'bald_resolve_types::_::get' \
+        --include bald_elf_types::STT_TLS --include bald_elf_types::STT_NOTYPE \
+        --include bald_layout_assign_state::PreparedLayout \
+        --opaque 'crate::global_slot::_::_::call_once' \
+        --include bald_resolve_types::ScriptSymbol --include bald_resolve_types::DynamicSource \
+        --include bald_input_types::ObjectFile --include bald_input_types::InputSymbolId \
+        --include bald_input_types::FileId --include bald_input_types::SectionId --include bald_input_types::SymbolId \
+        --include bald_layout_assign_symbols::prep::GlobalPrep --include bald_layout_types::SectionLayout \
+        --include bald_layout_placement::Placement --include bald_layout_placement::DROPPED \
+        --include bald_layout_types::DynInfo --include bald_layout_types::DynamicMetadata \
+        --include bald_resolve_types::TLS_REFERENCE --include bald_resolve_types::TLS_COMMON \
+        --include bald_elf_abi::Sym \
+        --include 'bald_input_types::_::sym_real_section' --include 'bald_input_types::_::from_u32' \
+        --include bald_elf_types::SHN_UNDEF --include bald_elf_types::SHN_LORESERVE \
+        --include bald_elf_types::SHN_XINDEX --include 'bald_elf_abi::_::sym_type' \
+        --include bald_layout_types::CopyRelocation --include bald_layout_types::GlobalSet \
+        --include bald_layout_placement::PlacementTarget --include 'bald_layout_placement::_::DROPPED' \
+        --include 'bald_layout_placement::_::eq' \
+        --dest-file "$PWD/global_slot.llbc" \
+        -- --locked -p bald-layout-assign-locals --lib --no-default-features
+    mkdir GlobalSlot
+    OCAMLRUNPARAM=o=25 "$aeneas" -backend lean -all-computable -sequential -no-progress-bar \
+        -abort-on-error -split-files -impl-namespace -checks -namespace Slots -no-name-hints \
+        -max-heartbeats 12000000 -max-recdepth 16384 -dest GlobalSlot global_slot.llbc
+    cp "$src"/GlobalSlot/{TypesExternal,FunsExternal}.lean GlobalSlot/
+}
+
+key_numbers() {
+    frontend --start-from crate::encode_key --start-from crate::keyed_local --start-from bald_resolve_names::lookup_key \
+        --start-from bald_resolve_names::ShardEntry::rebase --start-from bald_resolve_shard_state::ShardGlobalId::rebase \
+        --start-from bald_resolve_shard_state::ShardGlobalId::from_u32 --start-from bald_input_types::GlobalId::get \
+        --start-from bald_resolve_names::ShardEntry::global_index --include 'bald_resolve_names::_::global_index' \
+        --include bald_resolve_names::lookup_key --include 'bald_resolve_names::_::rebase' \
+        --include 'bald_resolve_shard_state::_::rebase' \
+        --include bald_resolve_names::global_of_known_key --include bald_resolve_names::key_position \
+        --include bald_resolve_names::rank --include bald_resolve_names::KEY_WORD --include bald_resolve_occ::KEYED \
+        --include bald_resolve_names::ShardEntry --include bald_resolve_shard_state::ShardGlobalId \
+        --include 'bald_resolve_shard_state::_::from_u32' --include 'bald_input_types::_::from_u32' \
+        --include 'bald_input_types::_::get' --include bald_input_types::GlobalId \
+        --dest-file "$PWD/key_numbers.llbc" -- --locked -p bald-resolve-shards --lib --no-default-features
+    extract key_numbers -impl-namespace -checks -namespace KeyNumbers
+}
+
+comdat_mask() {
+    frontend --start-from crate::mark_members --include bald_input_types::SectionId \
+        --include 'bald_input_types::_::index' --dest-file "$PWD/comdat_mask.llbc" \
+        -- --locked -p bald-resolve-comdat --lib --no-default-features
+    extract comdat_mask -impl-namespace -checks -namespace ComdatMask
+}
+
+common_selection() {
+    frontend --start-from crate::pack_checked --start-from crate::assign_values --start-from crate::value \
+        --include bald_input_types::GlobalId --include 'bald_input_types::_::index' \
+        --include bald_input_types::SymbolValue --include 'bald_input_types::_::resolved' \
+        --include bald_arithmetic::Pow2Alignment --include 'bald_arithmetic::_::checked_align_up' \
+        --include 'bald_arithmetic::_::align_down' --include 'bald_arithmetic::_::new' \
+        --include bald_arithmetic::checked_align_up_pow2 \
+        --dest-file "$PWD/common_pack.llbc" -- --locked --lib --no-default-features -p bald-layout-common-storage
+    extract common_pack -impl-namespace -checks -namespace CommonPack
+}
+
+contribution_placement() {
+    # Serial inputs and parallel chunks share the same checked cursor step.
+    frontend --start-from crate::place --include bald_arithmetic::Pow2Alignment \
+        --include 'bald_arithmetic::_::checked_align_up' --include 'bald_arithmetic::_::align_down' \
+        --dest-file "$PWD/contribution.llbc" -- --locked --lib --no-default-features -p bald-layout-bin-core
+    extract contribution -impl-namespace -checks -namespace Contribution
+    # Encode the packed output number with the production From trait.
+    frontend --start-from '{impl core::convert::From for crate::PlacementTarget}::from' \
+        --include bald_layout_merge_types::OutputSectionId --include 'bald_layout_merge_types::_::get' \
+        --dest-file "$PWD/output_index.llbc" -- --locked --lib --no-default-features -p bald-layout-placement
+    extract output_index -impl-namespace -checks -namespace OutputIndex
+}
+
+# The planner and serial assignment use the same local values. The
+# absolute case enters section_sym_value before touching deletion maps.
+local_assignment() {
+    frontend --start-from crate::value --start-from crate::ordinary_address --include crate::LocalLayout \
+        --start-from crate::eager::assign --start-from crate::eager::flags \
+        --start-from crate::eager::single_flags --start-from crate::eager::single_values \
+        --include crate::eager::SingleValues --include 'bald_input_types::_::ZERO' \
+        --include bald_input_types::SymbolValue --include 'bald_input_types::_::resolved_value' \
+        --include bald_input_types::symbol_flags --include bald_elf_types::STT_SECTION \
+        --include bald_elf_types::STT_TLS \
+        --include bald_input_types::ObjectFile --include bald_input_types::InputSymbolId \
+        --include bald_input_types::FileId --include bald_input_types::SectionId --include bald_input_types::SymbolId \
+        --include bald_input_types::InputSectionId --include 'bald_input_types::_::index' \
+        --include 'bald_input_types::_::sym_real_section' --include 'bald_input_types::_::from_u32' \
+        --include 'bald_input_types::_::from_usize_unchecked' \
+        --include bald_elf_abi::Sym --include 'bald_elf_abi::_::is_abs' --include 'bald_elf_abi::_::is_undef' \
+        --include bald_elf_types::SHN_UNDEF --include bald_elf_types::SHN_LORESERVE \
+        --include bald_elf_types::SHN_XINDEX --include bald_elf_abi::SHN_UNDEF --include bald_elf_abi::SHN_ABS \
+        --include bald_layout_placement::Placement --include bald_layout_placement::DROPPED \
+        --include bald_layout_placement::EH_FRAME_SEC --include bald_layout_placement::PlacementTarget \
+        --include 'bald_layout_placement::_::DROPPED' --include 'bald_layout_placement::_::MERGE' \
+        --include 'bald_layout_placement::_::EH_FRAME' --include 'bald_layout_placement::_::eq' \
+        --include 'bald_layout_placement::_::output_section' --include 'bald_layout_placement::_::output_index' \
+        --include bald_layout_merge_types::OutputSection --include bald_layout_merge_types::OutputSectionId \
+        --include 'bald_layout_merge_types::_::from_u32' \
+        --include 'bald_input_types::_::new' \
+        --include bald_layout_assign_symbols::section_sym_value \
+        --include bald_layout_placement::MERGE_SEC \
+        --include bald_layout_merge_types::FragMap \
+        --include bald_layout_merge_types::Fragment \
+        --include bald_elf_abi::Shdr \
+        --include bald_layout_placement::InputOffset --include bald_layout_placement::RelaxedOffset \
+        --include bald_layout_placement::Deletions --include 'bald_layout_placement::_::from' \
+        --include 'bald_layout_placement::_::get' --include 'bald_layout_placement::_::remap_symbol' \
+        --include 'bald_layout_placement::_::moves_symbols' \
+        --dest-file "$PWD/local_value.llbc" \
+        -- --locked -p bald-layout-local-value --lib --no-default-features
+    mkdir LocalValue
+    OCAMLRUNPARAM=o=25 "$aeneas" -backend lean -all-computable -sequential -no-progress-bar \
+        -abort-on-error -split-files -impl-namespace -checks -namespace Locals -no-name-hints \
+        -max-heartbeats 12000000 -max-recdepth 16384 -dest LocalValue local_value.llbc
+    cp "$src"/LocalValue/{TypesExternal,FunsExternal}.lean LocalValue/
+}
+
+# One ordinary global result including the updated assignment, size
+# and name. The proof excludes entry into the general fallback.
+global_assignment() {
+    frontend --start-from 'crate::_::resolve_fast' --opaque 'crate::_::resolve_general' \
+        --include crate::GlobalResolveContext --include crate::FastGlobalOut --include crate::GlobalOut \
+        --include bald_resolve_types::Global --include bald_resolve_types::Definition \
+        --include 'bald_resolve_types::_::visibility' --include 'bald_resolve_types::_::defined_info' \
+        --include bald_resolve_types::RANK_WEAK --include bald_resolve_types::RANK_STRONG \
+        --include bald_input_types::ObjectFile --include bald_input_types::InputSymbolId \
+        --include bald_input_types::FileId --include bald_input_types::SectionId --include bald_input_types::SymbolId \
+        --include bald_input_types::InputSectionId --include 'bald_input_types::_::index' \
+        --include 'bald_input_types::_::new' --include 'bald_layout_placement::_::MERGE' \
+        --include 'bald_resolve_types::_::name' \
+        --include bald_input_types::SymbolValue --include 'bald_input_types::_::resolved' \
+        --include 'bald_input_types::_::from_usize_unchecked' \
+        --include bald_layout_assign_state::PreparedLayout --include bald_layout_types::SectionLayout \
+        --include bald_layout_assign_symbols::prep::GlobalPrep \
+        --include bald_elf_abi::Sym --include 'bald_elf_abi::_::sym_type' \
+        --include bald_elf_types::SHN_UNDEF --include bald_elf_types::SHN_LORESERVE \
+        --include bald_elf_types::SHN_ABS --include bald_elf_types::SHN_XINDEX \
+        --include bald_elf_types::STT_TLS --include bald_elf_types::STT_GNU_IFUNC \
+        --include bald_elf_types::STB_WEAK --include bald_elf_types::STB_GLOBAL \
+        --include bald_elf_types::STB_GNU_UNIQUE --include bald_elf_types::plain_binding \
+        --include bald_layout_placement::Placement --include bald_layout_placement::PlacementTarget \
+        --include 'bald_layout_placement::_::output_section' --include 'bald_layout_placement::_::output_index' \
+        --include bald_layout_placement::symbol_section \
+        --include bald_layout_merge_types::OutputSection --include bald_layout_merge_types::OutputSectionId \
+        --include 'bald_layout_merge_types::_::from_u32' \
+        --dest-file "$PWD/global_fast.llbc" \
+        -- --locked -p bald-layout-assign-values --lib --no-default-features
+    mkdir GlobalFast
+    OCAMLRUNPARAM=o=25 "$aeneas" -backend lean -all-computable -sequential -no-progress-bar \
+        -abort-on-error -split-files -impl-namespace -checks -namespace Globals -no-name-hints \
+        -max-heartbeats 12000000 -max-recdepth 16384 -dest GlobalFast global_fast.llbc
+    cp "$src"/GlobalFast/{TypesExternal,FunsExternal}.lean GlobalFast/
+}
+
 # Also run in the focused reference job. The local imports below include
 # both translated x86-64 writers.
 target_check() (
     cd "$out/fresh"
-    cp "$src"/LinkBindingCommon.lean "$src"/LinkCommon*.lean .
     export LEAN_PATH="$PWD:$out:$out/reference:$libs"
-    cp "$src"/LinkTarget*.lean "$src"/LinkBatch*.lean .
-    local modules=(LinkTarget LinkTargetLookup LinkTargetWeak LinkTargetImports LinkTargetSource
+    slot_assignment
+    contribution_placement
+    common_selection
+    comdat_mask
+    key_numbers
+    local_assignment
+    global_assignment
+    cp "$v/LinkComdat.lean" "$src"/LinkComdat{Mask,Rows,Select,Owners,Shards,Writers}.lean \
+        "$src"/Mark{Hot,Mask}.lean "$src"/LinkKey*.lean \
+        "$src"/LinkTarget*.lean "$src"/LinkSlot*.lean "$src"/LinkNative*.lean \
+        "$src"/LinkLocal*.lean "$src"/LinkGlobal*.lean "$src"/LinkStorage*.lean "$src"/LinkSelection*.lean "$src"/LinkBatch*.lean .
+    cp "$src"/LinkBindingCommon.lean "$src"/LinkCommon*.lean .
+    local modules=(GlobalSlot/{TypesExternal,Types,FunsExternal,Funs}
+        LocalValue/{TypesExternal,Types,FunsExternal,Funs}
+        GlobalFast/{TypesExternal,Types,FunsExternal,Funs}
+        Contribution OutputIndex LinkNativeAlign LinkNativeCursor LinkNativeGroup LinkNativeOutput
+        LinkNativeRun LinkNativeLoads LinkNativeMap LinkNativeSections
+        LinkLocalLookup LinkLocalAbsolute LinkLocalRead LinkLocalPhysical LinkLocalTable LinkLocalFind
+        LinkSlotLookup LinkSlotMask LinkSlotRefines LinkSlotContext LinkSlotBase LinkSlotWrites LinkSlotArrays
+        LinkSlotPrefix LinkSlotVisitor LinkSlotIter LinkSlotLoop LinkSlotRows LinkSlotSingle LinkSlotInput
+        MarkHot MarkMask KeyNumbers LinkKeyRank LinkKeyLookup LinkKeyRebase LinkKeyRows
+        LinkTarget LinkTargetLookup LinkTargetWeak LinkTargetImports LinkTargetSource
         LinkTargetReserved LinkTargetBounds LinkTargetWrite LinkTargetRefines LinkTargetRead LinkTargetInput
         LinkTargetRow LinkTargetPhysical LinkTargetLocal LinkTargetExports
         LinkTargetEligible LinkTargetImage LinkTargetIndexed LinkTargetSearch LinkTargetScan LinkTargetZero
         LinkTargetRela LinkTargetRecord LinkTargetPatch LinkTargetApplied LinkTargetProofs
+        ComdatMask LinkComdatMask LinkComdatRows LinkComdatSelect
+        LinkComdat LinkComdatOwners LinkComdatShards LinkComdatWriters
+        LinkSelectionState LinkSelectionTable LinkSelectionCommon LinkSelectionArchive
+        LinkSelectionUpdate LinkSelectionReplay
         LinkBindingCommon LinkCommonFold LinkCommonTarget LinkCommonRefines LinkCommonBatch LinkCommonProofs
-        LinkBatchRead LinkBatchLookup LinkBatchSymbols LinkBatchSizes LinkBatchStep
-        LinkBatchLoop LinkBatchRefines LinkBatchProofs)
+        CommonPack LinkStorageStep LinkStorageLoop LinkStorageValues LinkStorageBlock LinkStorageAddress
+        LinkBatchRead LinkBatchRoutes LinkBatchLookup LinkBatchSymbols LinkBatchSizes LinkBatchStep
+        LinkBatchLoop LinkGlobalRow LinkGlobalAbsolute LinkGlobalGeneral LinkGlobalSection
+        LinkGlobalMetadata LinkGlobalFast LinkGlobalTable LinkGlobalAssign LinkBatchRefines LinkBatchProofs)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' \
         "$out"/{SymbolInput,RelaInput}/{Types,FunsExternal,Funs}.lean "$out"/ResolveTarget/{Types,Funs}.lean \
         "$out"/Eligible/{Types,Funs}.lean "$out/RelrInput.lean" "${modules[@]/%/.lean}"; then
@@ -393,7 +593,34 @@ reference_model() (
     mkdir "$out/reference"
     cd "$v"
     PATH="$(dirname "$lean"):$PATH" LEAN_PATH="$out/reference" \
-        python3 "$root/scripts/compile-lean.py" --deps LinkReferenceProofs
+        python3 "$root/scripts/compile-lean.py" --deps LinkReferenceProofs LinkHistoryFootprint
+)
+
+# The iterator retains a borrow across its loop. Use the fork's typed
+# control projection here and check the operand and branch semantics
+# against the static history proof built by reference_model.
+patch_windows() (
+    mkdir "$out/windows"
+    cd "$out/windows"
+    export LEAN_PATH="$PWD:$out/reference:$libs"
+    frontend --ullbc --dest-file "$PWD/bald_output_patch_windows.ullbc" \
+        -- --locked -p bald-output-patch-windows --lib --no-default-features
+    "$aeneas" -backend lean -lean-control -dest . \
+        -control-function "copy=bald_output_patch_windows::copy_window" -control-data copy \
+        bald_output_patch_windows.ullbc
+    cp "$src"/LinkWindow*.lean .
+    local modules=(Control_bald_output_patch_windows LinkWindowOperands LinkWindowControl
+        LinkWindowRefines LinkWindowHistory LinkWindowChecks)
+    if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
+        echo "Unexpected declaration in the copy window refinement" >&2
+        exit 1
+    fi
+    local m thm
+    for m in "${modules[@]}"; do compile "$m.lean"; done | tee windows.log
+    for thm in decoded byte requests_eq publication; do
+        grep -Fxq "'LinkPatch.Extracted.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" windows.log
+    done
+    echo "Extracted Rust window copies agree with publication replay"
 )
 
 # Extract the full dispatcher as ordinary functions, independently
@@ -461,8 +688,9 @@ fresh_check() (
         echo "Unexpected declaration in the fresh writer refinement" >&2
         exit 1
     fi
-    local m thm
-    for m in "${modules[@]}"; do compile "$m.lean"; done | tee fresh.log
+    local thm
+    python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs "$jobs" \
+        --flag=-DwarningAsError=true "${modules[@]}" | tee fresh.log
     for thm in bounds relative check narrow wide writer same_buffer link_agrees audit_agrees; do
         grep -Fxq "'LinkReference.Fresh.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" fresh.log
     done
@@ -482,6 +710,7 @@ reference_check() (
     done
     fresh_check
     target_check
+    patch_windows
 )
 
 requirements() {
@@ -567,10 +796,17 @@ scan_locations() {
     audit_modules Relr.Dynamic.Scan.Extracted push prefixSites diagnostic
 }
 
-placement() {
+placement_alignment() {
     translate layout_script_output layout-script-output --start-from crate::congruent
     translate layout_user_placement layout-user-placement --start-from crate::next_segment_start \
         --start-from crate::pads_between --include bald_arithmetic --include bald_elf_types
+    cp "$v"/{DynPlaceMir,DynPlace}.lean "$src"/{DynPlaceMath,DynPlaceRefines}.lean .
+    local modules=(LayoutScriptOutput LayoutUserPlacement DynPlaceMir DynPlace DynPlaceMath DynPlaceRefines)
+    audit_modules Relr.Dynamic.Place.Extracted congruentValue segment alignChecked
+}
+
+placement() {
+    placement_alignment
     frontend --start-from crate::eval --start-from crate::align_n --start-from crate::alignment \
         --no-code-duplication --dest-file "$out/script_operators.llbc" \
         -- --locked --lib --no-default-features -p bald-script-operators
@@ -578,11 +814,8 @@ placement() {
     cp "$src"/ScriptOperators/{TypesExternal,FunsExternal}.lean ScriptOperators/
     "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
         -strict-joins -split-files -dest ScriptOperators script_operators.llbc
-    cp "$v"/{DynPlaceMir,DynPlace,DynPlaceScriptMir}.lean \
-        "$src"/{DynOperators,DynPlaceMath,DynPlaceRefines}.lean .
-    local modules=(LayoutScriptOutput LayoutUserPlacement DynPlaceMir DynPlace DynPlaceMath DynPlaceRefines)
-    audit_modules Relr.Dynamic.Place.Extracted congruentValue segment alignChecked
-    modules=(ScriptOperators/{TypesExternal,Types,FunsExternal,Funs} DynPlaceScriptMir DynOperators)
+    cp "$v/DynPlaceScriptMir.lean" "$src/DynOperators.lean" .
+    local modules=(ScriptOperators/{TypesExternal,Types,FunsExternal,Funs} DynPlaceScriptMir DynOperators)
     audit_modules Relr.Dynamic.Place.Script.Extracted binary align legal
 }
 
@@ -719,15 +952,24 @@ provider_order() {
     audit_modules Relr.Dynamic.Order.Extracted cursor load32 load64 isDefined classify narrow small wide staged
 }
 
+archive_state() {
+    translate arch_state resolve-lazy-table --no-code-duplication \
+        --start-from crate::Definition::is_defined --start-from crate::Definition::promotion \
+        --start-from crate::Definition::decode --start-from crate::Definition::needs_provider
+    cp "$v/DynArchiveQueueMir.lean" "$src/DynArchiveState.lean" .
+    local modules=(DynArchiveQueueMir ArchState DynArchiveState)
+    audit_modules Relr.Dynamic.Archive.Extracted encoding defined greatest
+}
+
 archive_selection() {
+    archive_state
     translate growing resolve-group-growing --no-code-duplication \
         --start-from crate::note_definition --start-from crate::note_reference
     translate visits resolve-scan-order --no-code-duplication --start-from crate::ScanOrder::key \
         --start-from crate::ScanOrder::next_visit --start-from crate::ScanOrder::next_sweep
-    translate arch_state resolve-lazy-table --no-code-duplication --start-from crate::Definition::is_defined
-    cp "$v"/DynArchive{,Queue}Mir.lean "$src"/DynArchive{Flags,Order,State}.lean .
-    local modules=(DynArchiveMir DynArchiveQueueMir Growing Visits ArchState DynArchiveFlags DynArchiveOrder DynArchiveState)
-    audit_modules Relr.Dynamic.Archive.Extracted definition reference lld key visit sweep encoding defined greatest
+    cp "$v/DynArchiveMir.lean" "$src"/DynArchive{Flags,Order}.lean .
+    local modules=(DynArchiveMir Growing Visits DynArchiveFlags DynArchiveOrder)
+    audit_modules Relr.Dynamic.Archive.Extracted definition reference lld key visit sweep
 }
 
 planner() {
@@ -750,10 +992,12 @@ cli() {
     local name
     local -a base=(CliGroups CliInfo CliQuote CliMode CliPolicy CliArgs CliHistory CliDriver CliChoice CliOffers CliSource CliDeferred CliSlots CliResponse
         CliMultiple CliBracketState)
-    local -a rust=(CliScan ElfMode CliWords CliFlavor CliHead CliInputs CliErrors CliUnresolved CliTable CliCommon CliQuoting CliInitial CliTrie
+    local -a rust=(CliScan ElfMode CliWords CliFlavor CliHead CliInputs CliErrors CliUnresolved CliTable CliCommon CliQuoting CliInitial CliTrie CliIndex
         CliPrefix/{Types,FunsExternal,Funs} CliGnu/{Types,FunsExternal,Funs}
         CliArity/{TypesExternal,Types,FunsExternal,Funs} CliParser/{TypesExternal,Types,FunsExternal,Funs}
         CliGuard/{TypesExternal,Types,FunsExternal,Funs} CliConflict
+        CliCluster/{Types,FunsExternal,Funs}
+        CliLimit/{Types,FunsExternal,Funs} CliAnswer/{TypesExternal,Types,FunsExternal,Funs}
         CliTail/{TypesExternal,Types,FunsExternal,Funs} CliWorkers/{TypesExternal,Types,FunsExternal,Funs})
     local -a proofs=(CliScanRefines CliModeRefines CliInputsRefines CliText CliSlotRefines CliDeferredRefines
         CliDiagnostics CliSlotGrammar CliSwitchRefines
@@ -780,9 +1024,26 @@ cli() {
         CliValidateRefines CliValidateRun CliValidateThread CliFlavorRefines
         CliPathRefines CliRoleRefines CliRoleRun
         CliGuardNames CliGuardRefines CliGuardCoff CliGuardRun CliGuardPath
-        CliSeparator CliSeparatorRun CliSeparatorRoute CliAudit)
-    translate cli_scan driver-options --include bald_driver_option_bounds \
-        --start-from crate::scan::wasm_selected --include bald_args_spelling::program::Flavor \
+        CliClusterNames CliClusterWarning CliClusterScan CliClusterBounds
+        CliClusterParse CliClusterRun CliClusterQueue
+        CliGuardSpellings CliGuardSearch
+        CliLimitSigned CliLimitCount CliLimitKey CliLimitParse CliLimitParts
+        CliLimitSetting CliLimitGate CliLimitHistory CliLimitRoute
+        CliSeparator CliSeparatorRun CliSeparatorRoute
+        CliIndexCheck CliIndexArray CliIndexPath CliIndexNames CliIndexLongest
+        CliElfTable CliMachoTable CliCoffTable CliMingwTable CliGnuTable
+        CliShipped CliShippedRun
+        CliControlHeads CliControlCursor CliControlCut CliControlRun CliControlShipped
+        CliControlFold CliWarningNames CliWarningScan CliWarningRun
+        CliAnswerScan CliAnswerHelp CliAnswerLimit CliAnswerPlan CliAudit)
+    # The Rust adapter overrides fold. Extract its field projection and
+    # callback along with the caller, and reuse the shipped validation proof.
+    frontend --include bald_driver_option_bounds \
+        --start-from crate::scan::warning_controls --opaque crate::validate \
+        --include 'core::iter::adapters::filter_map::*::fold' \
+        --include 'core::iter::adapters::filter_map::filter_map_fold' \
+        --include 'core::iter::adapters::filter_map::FilterMap' \
+        --start-from crate::scan::wasm_selected --start-from crate::scan::controls --include bald_args_spelling::program::Flavor \
         --include bald_args_spelling::wasm::separate_value \
         --opaque crate::scan::operand_count --include bald_args_spelling::program::macho_option \
         --start-from '{impl core::iter::traits::iterator::Iterator for crate::scan::Options}::next' \
@@ -795,7 +1056,16 @@ cli() {
         --include bald_args_spelling::scan::joined_emulation \
         --include bald_args_spelling::scan::reserved_m_option --include bald_args_spelling::scan::before_equals \
         --include bald_args_spelling::m_single_or_prefix --include bald_args_spelling::m_long \
-        --include bald_args_spelling::short_with_one_dash
+        --include bald_args_spelling::short_with_one_dash --dest-file "$out/cli_scan.llbc" \
+        -- --locked -p bald-driver-options --lib --no-default-features
+    extract cli_scan -filter-trait-methods
+    # Extract the five promoted arrays separately so the generic lookup
+    # proofs need not unfold thousands of constant rows.
+    frontend --start-from crate::ELF --start-from crate::MACHO --start-from crate::COFF \
+        --start-from crate::MINGW --start-from crate::GNU --dest-file "$out/cli_index.llbc" \
+        -- --locked -p bald-driver-options --lib --no-default-features
+    "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
+        -strict-joins -namespace CliIndex -max-heartbeats 8000000 -max-recdepth 65536 -dest . cli_index.llbc
     translate cli_common args-spelling --no-code-duplication \
         --start-from crate::scan::CommonOperand::parse --start-from crate::scan::CommonOperand::count
     # Reuse the group state and both group queries from CliInputs.
@@ -820,6 +1090,36 @@ cli() {
     "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
         -strict-joins -split-files -dest CliWorkers cli_workers.llbc
     cp "$src"/CliWorkers/{TypesExternal,FunsExternal}.lean CliWorkers/
+    # The signed error-limit reader uses the same unsigned parser as thread counts.
+    frontend --no-code-duplication --start-from crate::setting --start-from crate::pending_for_reply \
+        --include bald_args_state \
+        --include bald_args_spelling::numbers::coff_error_limit --include bald_args_spelling::numbers::llvm_signed \
+        --opaque bald_args_spelling::numbers::llvm_unsigned --dest-file "$out/cli_limit.llbc" \
+        -- --locked -p bald-args-coff-error-limit --lib --no-default-features
+    mkdir CliLimit
+    "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
+        -filter-trait-methods -strict-joins -namespace CliLimit -split-files -dest CliLimit cli_limit.llbc
+    cp "$src/CliLimit/FunsExternal.lean" CliLimit/
+    # Extract the early COFF decision with both of its control scans.
+    frontend --no-code-duplication --start-from crate::information::plan \
+        --start-from crate::information::coff_version_requested \
+        --opaque bald_args_state::CoffLimit --include bald_args_state::PrintRequest \
+        --include bald_driver_options::Driver --include bald_driver_options::scan::controls \
+        --include bald_driver_options::scan::control_driver --opaque bald_args_coff_error_limit::pending_for_reply \
+        --opaque bald_driver_options::scan::operand_count --opaque bald_args_pe_options::slash::is_help \
+        --include 'bald_driver_options::*::eq' --dest-file "$out/cli_answer.llbc" \
+        -- --locked -p bald-args-parser --lib --no-default-features
+    mkdir CliAnswer
+    "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
+        -filter-trait-methods -strict-joins -namespace CliAnswer -split-files -dest CliAnswer cli_answer.llbc
+    cp "$src"/CliAnswer/{TypesExternal,FunsExternal}.lean CliAnswer/
+    # Abstract only the path payload and reuse the scanner's operand counter.
+    # impl_def needs explicit binders for its own declaration.
+    local opt=bald_driver_options.scan.Options.Insts.CoreIterTraitsIteratorIteratorPairSharedArgStrSharedASliceSharedArgStr
+    grep -Fxq "  $opt" CliAnswer/Funs.lean
+    sed -i '/^namespace CliAnswer$/a variable {π : Type} [Paths π]' CliAnswer/{Types,Funs}.lean
+    sed -i '/^namespace CliAnswer$/a variable {σ : Type} [_root_.bald_driver_options.scan.Arity σ]' CliAnswer/Funs.lean
+    sed -i "/^  $opt$/a\\  {σ : Type} [_root_.bald_driver_options.scan.Arity σ]" CliAnswer/Funs.lean
     translate cli_trie driver-options-trie --start-from crate::transition \
         --start-from crate::exact --start-from crate::lookup --start-from crate::sorted::find
     # Keep the compiled table, alias passes and emulation choices in the
@@ -860,6 +1160,10 @@ cli() {
     # Share the extracted validation and Matched record with the operand
     # scanner. The switch decision itself runs before the operand cursor.
     frontend --no-code-duplication --start-from crate::switch::inspect \
+        --start-from crate::switch::Spellings::search --start-from crate::switch::Spellings::clusters \
+        --start-from crate::single_dash_pe --opaque bald_args_spelling::gnu_prefix_collision \
+        --opaque bald_args_spelling::scan::joined_emulation --opaque bald_args_spelling::scan::before_equals \
+        --opaque bald_driver_options::scan::pe_arity \
         --opaque bald_driver_options::Matched --opaque bald_driver_options::validate \
         --dest-file "$out/cli_guard.llbc" -- --locked -p bald-args-pe-gnu --lib --no-default-features
     mkdir CliGuard
@@ -871,6 +1175,13 @@ cli() {
         --include bald_args_spelling::scan::before_equals --dest-file "$out/cli_conflict.llbc" \
         -- --locked -p bald-args-gnu-clusters --lib --no-default-features
     extract cli_conflict -namespace CliConflict
+    frontend --start-from crate::parse --start-from crate::enqueue --start-from crate::spell \
+        --start-from crate::warn --opaque bald_args_spelling::known_gnu_long_option \
+        --dest-file "$out/cli_cluster.llbc" -- --locked -p bald-args-gnu-clusters --lib --no-default-features
+    mkdir CliCluster
+    "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
+        -filter-trait-methods -strict-joins -namespace CliCluster -split-files -dest CliCluster cli_cluster.llbc
+    cp "$src/CliCluster/FunsExternal.lean" CliCluster/
     translate cli_quoting args-spelling --no-code-duplication \
         --start-from crate::scan::ResponseQuoting::parse --start-from crate::scan::ResponseQuoting::update
     translate cli_initial response --no-code-duplication --start-from crate::Quoting::initial
@@ -956,10 +1267,20 @@ class Payload (model : outParam Type) where\n  error : Type\nvariable {σ : Type
         /^axiom scan\.operand_count /c\
 class scan.Arity (model : outParam Type) where\n  count : Driver → Str → Option Str → Result Std.Usize\nvariable {σ : Type} [scan.Arity σ]\ndef scan.operand_count : Driver → Str → Option Str → Result Std.Usize := scan.Arity.count
 ' CliScan.lean
+    # The iterator dictionary now calls next through the arity parameter.
+    # Bind it explicitly because impl_def creates its own declaration.
+    local iter=scan.Options.Insts.CoreIterTraitsIteratorIteratorPairSharedArgStrSharedASliceSharedArgStr
+    grep -Fxq "impl_def $iter :" CliScan.lean
+    sed -i "/^impl_def $iter :$/s/ :$/ {M : Type} [scan.Arity M] :/" CliScan.lean
     grep -Fxq 'axiom scan.visible_override : ProgramDriver → Slice Str → Bool → Result (Option Str)' CliScan.lean
     sed -i '
         /^axiom scan\.visible_override /c\
 class scan.Emulation (model : outParam Type) where\n  resolve : ProgramDriver → Slice Str → Bool → Result (Option Str)\nvariable {σ : Type} [scan.Emulation σ]\ndef scan.visible_override : ProgramDriver → Slice Str → Bool → Result (Option Str) := scan.Emulation.resolve
+' CliScan.lean
+    grep -Fxq 'axiom validate : Driver → Str → Result (Option Matched)' CliScan.lean
+    sed -i '
+        /^axiom validate /c\
+class Validation (model : outParam Type) where\n  check : Driver → Str → Result (Option Matched)\nvariable {υ : Type} [Validation υ]\ndef validate : Driver → Str → Result (Option Matched) := Validation.check
 ' CliScan.lean
     # The full check already compiled IteratorStream in octets.
     if [[ ! -f IteratorStream.olean ]]; then
@@ -968,7 +1289,9 @@ class scan.Emulation (model : outParam Type) where\n  resolve : ProgramDriver �
     fi
     for name in "${base[@]}"; do cp "$v/$name.lean" .; done
     for name in "${proofs[@]}"; do
-        if [[ $name == CliSortedNames ]]; then
+        if [[ $name =~ ^Cli(Elf|Macho|Coff|Mingw|Gnu)Table$ ]]; then
+            python3 "$v/cli_indexes.py" "$root/crates/bald-driver-options/src" "${BASH_REMATCH[1],,}" >"$name.lean"
+        elif [[ $name == CliSortedNames ]]; then
             python3 "$v/cli_catalogue.py" --packed "$root/crates/bald-driver-options/src" >"$name.lean"
         elif [[ $name == CliGnuCatalogue ]]; then
             python3 "$v/cli_catalogue.py" --gnu "$root/crates/bald-args-spelling/src/gnu-options.txt" >"$name.lean"
@@ -987,7 +1310,10 @@ class scan.Emulation (model : outParam Type) where\n  resolve : ProgramDriver �
         echo "Unexpected assumption in CLI proofs or translated Rust" >&2
         return 1
     fi
-    for name in "${modules[@]}"; do compile "$name.lean"; done
+    # The largest array has nearly ten thousand rows. Use a larger Lean
+    # thread stack and compile independent parts of the proof in parallel.
+    python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs "${LEAN_NUM_THREADS:-3}" \
+        --flag=-DwarningAsError=true --flag=--tstack=131072 "${modules[@]}"
     echo "CLI decision proofs and dependency audit passed"
 }
 
@@ -1031,7 +1357,8 @@ fi
 
 if [[ ${2-} == --reference ]]; then
     octets
-    run_wave repair binding reference_model target_readers target_lookup target_relocations
+    run_wave repair binding reference_model target_readers target_lookup target_relocations \
+        placement_alignment archive_state comdat_comparator
     reference_check
     exit 0
 fi

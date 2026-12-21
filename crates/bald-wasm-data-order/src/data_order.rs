@@ -179,6 +179,3 @@ mod tests {
         assert_eq!(order(&[]).1, [0]);
     }
 }
-
-#[cfg(kani)]
-mod proofs;

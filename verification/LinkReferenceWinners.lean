@@ -16,10 +16,9 @@ def Sources (reg arc : List ByteArray) (opt : LinkOptions) (i : Input) : Prop :=
     ∀ (n : Nat) (b : ByteArray), (reg ++ arc)[n]? = some b →
       ∃ o f, os[n]? = some o ∧ readInfoAs 8 1 b = .ok f ∧ Tables b f ∧ Declarations n b f o
 
-theorem sources {reg arc gc opt j}
-    (ok : parseWith reg arc gc opt .reference = .ok j) :
-    Sources reg arc opt j.source.input := by
-  obtain ⟨parts,read⟩ := (parsed_plan ok).inputs
+theorem decode_sources {reg arc opt i parts absolute}
+    (read : decodeWith reg arc opt .reference = .ok (i,parts,absolute)) :
+    Sources reg arc opt i := by
   obtain ⟨units,mapped,more⟩ := bind_read read
   obtain ⟨_,_,assembled⟩ := bind_read more
   simp only [pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at assembled
@@ -35,6 +34,12 @@ theorem sources {reg arc gc opt j}
     obtain ⟨u,idx,parsed⟩ := items n _ pos
     obtain ⟨f,md,file,metadataOk,obj,_⟩ := unit_parts parsed
     exact ⟨u.object,f,by simp [idx],file,tables file,by rw [obj]; exact declarations metadataOk⟩
+
+theorem sources {reg arc gc opt j}
+    (ok : parseWith reg arc gc opt .reference = .ok j) :
+    Sources reg arc opt j.source.input := by
+  obtain ⟨parts,read⟩ := (parsed_plan ok).inputs
+  exact decode_sources read
 
 theorem input_member {reg arc os : List Object} {o : Object}
     {mode} (trace : Trace mode reg arc os) (m : o ∈ os) : o ∈ reg ++ arc := by

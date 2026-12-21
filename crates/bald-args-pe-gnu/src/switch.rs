@@ -58,3 +58,46 @@ fn ignore_in_relink(arg: &str) -> bool {
     matches!(arg, "--stats" | "-stats" | "-print_statistics" | "--no-fork")
         || arg.starts_with("-plugin-opt=-fresolution=")
 }
+
+/// Which extra names and emulation to use when resolving this word.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PrefixSearch {
+    Skip,
+    Emulation,
+    Pe,
+}
+
+/// Grammar in effect after the earlier option handlers have run.
+#[derive(Clone, Copy)]
+pub struct Spellings {
+    pub lld: bool,
+    pub ld64: bool,
+    pub pe: bool,
+    pub cross_driver: bool,
+}
+
+impl Spellings {
+    /// Inspect the original spelling. PE permits two dashes and includes its
+    /// own vocabulary. ELF preserves joined -L paths and -m emulations.
+    pub fn search(self, driver: Driver, arg: &str) -> PrefixSearch {
+        if self.lld || self.ld64 {
+            return PrefixSearch::Skip;
+        }
+        let ordinary = (self.pe || !arg.starts_with("--")) && arg.len() > 2;
+        if !(ordinary || matches!(driver, Driver::Gnu | Driver::GnuPe) && bald_args_spelling::gnu_prefix_collision(arg))
+        {
+            return PrefixSearch::Skip;
+        }
+        if self.pe {
+            return PrefixSearch::Pe;
+        }
+        if arg.starts_with("-L") || bald_args_spelling::scan::joined_emulation(arg).is_some() && !arg.contains('=') {
+            return PrefixSearch::Skip;
+        }
+        PrefixSearch::Emulation
+    }
+
+    pub fn clusters(self) -> bool {
+        !self.lld && !self.ld64 && !self.cross_driver
+    }
+}

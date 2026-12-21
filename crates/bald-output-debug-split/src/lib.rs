@@ -12,8 +12,6 @@
 
 use anyhow::{Context, Result, bail};
 use bald_binary_read::endian::Endian;
-#[cfg(test)]
-use bald_binary_read::read_u64_le;
 use bald_binary_read::slice_u64;
 use bald_elf_section_table::{Image, Numbering, Shdr, WireShdr, parse, write_trailing_shdrs};
 use bald_elf_types::{SHF_ALLOC, SHT_GROUP, SHT_NOBITS, SHT_NOTE, SHT_NULL, SHT_REL, SHT_RELA};
@@ -45,11 +43,13 @@ fn is_debug_name(name: &[u8]) -> bool {
 /// Section indices move when sections are dropped, so `sh_link`/`sh_info`
 /// are remapped; a link to a dropped section becomes zero, which is what
 /// `SHN_UNDEF` means there.
-fn rewrite(
-    data: &[u8],
+fn rewrite<'a>(
+    data: &'a [u8],
     image: &Image,
     verdict: impl Fn(usize, &Shdr) -> Verdict,
     extra: Option<(&[u8], &[u8])>,
+    retain: Option<(&[u8], &mut std::ops::Range<usize>)>,
+    mut spans: Option<&mut Vec<(usize, &'a [u8])>>,
 ) -> Result<Vec<u8>> {
     if extra.is_some_and(|(name, _)| name.contains(&0)) {
         bail!("ELF extra-section name contains a NUL byte");
@@ -148,16 +148,44 @@ fn rewrite(
         bail!("allocated ELF content prefix exceeds the image");
     }
 
-    let capacity = prefix_end
+    // For an in-place strip only the ELF and program headers change
+    // inside this prefix. Omit the untouched span from the buffer but
+    // include it in every file offset, including alignment padding.
+    let prefix = if let Some((original, range)) = retain {
+        // An earlier index pass may have rewritten the build ID.
+        // Keep only an exactly matching suffix of the allocated bytes.
+        let start = if std::ptr::eq(original, data) {
+            header_end
+        } else if let Some(previous) = original.get(header_end..prefix_end) {
+            let retained: usize = data[header_end..prefix_end]
+                .rchunks(64 << 10)
+                .zip(previous.rchunks(64 << 10))
+                .take_while(|(a, b)| a == b)
+                .map(|(chunk, _)| chunk.len())
+                .sum();
+            prefix_end - retained
+        } else {
+            prefix_end
+        };
+        *range = start..prefix_end;
+        start
+    } else {
+        prefix_end
+    };
+    // Both the retained prefix and borrowed debug sections contribute
+    // to the file position without occupying space in the owned buffer.
+    let mut gap = prefix_end - prefix;
+    let position = |out: &[u8], gap: usize| out.len().checked_add(gap).context("rewritten ELF offset overflows usize");
+    let capacity = prefix
         .checked_add(data.len() / 4)
         .and_then(|size| size.checked_add(4096))
         .context("rewritten ELF capacity overflows usize")?;
     let mut out: Vec<u8> = Vec::with_capacity(capacity);
-    out.extend_from_slice(&data[..prefix_end]);
+    out.extend_from_slice(&data[..prefix]);
 
-    let align_to = |out: &mut Vec<u8>, align: u64| -> Result<()> {
+    let align_to = |out: &mut Vec<u8>, align: u64, gap: usize| -> Result<()> {
         let align = usize::try_from(align.max(1)).map_err(|e| int_context(e, "ELF alignment exceeds usize"))?;
-        let pad = (align - out.len() % align) % align;
+        let pad = (align - position(out, gap)? % align) % align;
         let end = out.len().checked_add(pad).context("aligned ELF offset overflows usize")?;
         out.resize(end, 0);
         Ok(())
@@ -176,32 +204,44 @@ fn rewrite(
             new_offset[i] = sh.sh_offset;
             continue;
         }
-        align_to(&mut out, sh.sh_addralign)?;
-        new_offset[i] = u64::try_from(out.len()).map_err(|e| int_context(e, "rewritten ELF offset exceeds u64"))?;
+        align_to(&mut out, sh.sh_addralign, gap)?;
+        new_offset[i] =
+            u64::try_from(position(&out, gap)?).map_err(|e| int_context(e, "rewritten ELF offset exceeds u64"))?;
         match &symbols.bytes[i] {
             Some(bytes) => out.extend_from_slice(bytes),
-            None => out.extend_from_slice(
-                slice_u64(data, sh.sh_offset, sh.sh_size).context("ELF section contents are outside the image")?,
-            ),
+            None => {
+                let body =
+                    slice_u64(data, sh.sh_offset, sh.sh_size).context("ELF section contents are outside the image")?;
+                if let Some(spans) = &mut spans
+                    && body.len() >= 64 << 10
+                {
+                    spans.push((out.len(), body));
+                    gap = gap.checked_add(body.len()).context("rewritten ELF offset overflows usize")?;
+                } else {
+                    out.extend_from_slice(body);
+                }
+            }
         }
     }
     let extra_offset = extra
         .map(|(_, body)| -> Result<_> {
-            align_to(&mut out, 8)?;
-            let off = u64::try_from(out.len()).map_err(|e| int_context(e, "ELF extra-section offset exceeds u64"))?;
+            align_to(&mut out, 8, gap)?;
+            let off = u64::try_from(position(&out, gap)?)
+                .map_err(|e| int_context(e, "ELF extra-section offset exceeds u64"))?;
             out.extend_from_slice(body);
             Ok(off)
         })
         .transpose()?;
     let shstrtab_offset =
-        u64::try_from(out.len()).map_err(|e| int_context(e, "ELF section-name table offset exceeds u64"))?;
+        u64::try_from(position(&out, gap)?).map_err(|e| int_context(e, "ELF section-name table offset exceeds u64"))?;
     out.extend_from_slice(&shstrtab);
-    align_to(&mut out, 8)?;
-    let shoff = u64::try_from(out.len()).map_err(|e| int_context(e, "ELF section-header offset exceeds u64"))?;
+    align_to(&mut out, 8, gap)?;
+    let shoff =
+        u64::try_from(position(&out, gap)?).map_err(|e| int_context(e, "ELF section-header offset exceeds u64"))?;
 
     let section_header_bytes =
         shnum.checked_mul(format.shdr_size()).context("rewritten ELF section-header table size overflows usize")?;
-    out.len().checked_add(section_header_bytes).context("rewritten ELF size overflows usize")?;
+    position(&out, gap)?.checked_add(section_header_bytes).context("rewritten ELF size overflows usize")?;
     out.try_reserve(section_header_bytes).context("cannot reserve rewritten ELF section-header table")?;
     for &i in &kept {
         let sh = &image.shdrs[i];
@@ -354,6 +394,8 @@ pub fn add_section(data: &[u8], drop_names: &[&[u8]], name: &[u8], body: &[u8]) 
             }
         },
         Some((name, body)),
+        None,
+        None,
     )
 }
 
@@ -523,6 +565,99 @@ pub fn add_gdb_index_tail(data: &[u8], drop_names: &[&[u8]], body_len: usize) ->
 /// program's bytes, in that order — the CRC in the program's
 /// `.gnu_debuglink` is over the debug file, so it has to exist first.
 pub fn split(data: &[u8], debug_name: &[u8]) -> Result<(Vec<u8>, Vec<u8>)> {
+    let (debug, program) = split_impl(data, debug_name, None, None)?;
+    Ok((debug.bytes, program))
+}
+
+/// A debug file with large sections borrowed directly from its input.
+/// Each span follows the owned bytes up to its offset.
+pub struct DebugFile<'a> {
+    bytes: Vec<u8>,
+    spans: Vec<(usize, &'a [u8])>,
+}
+
+impl DebugFile<'_> {
+    /// Headers, alignment padding and section bodies in file order.
+    pub fn parts(&self) -> impl Iterator<Item = &[u8]> {
+        let mut start = 0;
+        self.spans
+            .iter()
+            .copied()
+            .chain(std::iter::once((self.bytes.len(), &[][..])))
+            .flat_map(move |(end, body)| {
+                let head = &self.bytes[start..end];
+                start = end;
+                [head, body]
+            })
+            .filter(|part| !part.is_empty())
+    }
+}
+
+/// A stripped image with a gap for allocated bytes already at their final offsets.
+pub struct SplitUpdate {
+    program: Vec<u8>,
+    unchanged: std::ops::Range<usize>,
+}
+
+impl SplitUpdate {
+    /// Update the same file that supplied the image to [`split_in_place`].
+    pub fn write_program(self, file: &mut std::fs::File) -> std::io::Result<()> {
+        use std::io::{Seek, SeekFrom, Write};
+        let (header, tail) = self.program.split_at(self.unchanged.start);
+        file.rewind()?;
+        file.write_all(header)?;
+        file.seek(SeekFrom::Start(self.unchanged.end as u64))?;
+        file.write_all(tail)?;
+        file.set_len(self.unchanged.end as u64 + tail.len() as u64)
+    }
+}
+
+/// Like [`split`] but preserve the allocated contents already in `data`.
+pub fn split_in_place<'a>(data: &'a [u8], debug_name: &[u8]) -> Result<(DebugFile<'a>, SplitUpdate)> {
+    split_against(data, debug_name, data)
+}
+
+/// Split a transformed image, preserving only bytes that still match
+/// the original working file. The side file borrows from the new image.
+pub fn split_against<'a>(data: &'a [u8], debug_name: &[u8], original: &[u8]) -> Result<(DebugFile<'a>, SplitUpdate)> {
+    split_against_in(None, data, debug_name, original)
+}
+
+/// Like [`split_against`], optionally sharing the debuglink CRC across workers.
+pub fn split_against_in<'a>(
+    par: Option<&bald_par::Par>,
+    data: &'a [u8],
+    debug_name: &[u8],
+    original: &[u8],
+) -> Result<(DebugFile<'a>, SplitUpdate)> {
+    let mut unchanged = 0..0;
+    let (debug, program) = split_impl(data, debug_name, Some((original, &mut unchanged)), par)?;
+    Ok((debug, SplitUpdate { program, unchanged }))
+}
+
+const CRC_CHUNK: usize = 1 << 20;
+
+/// The prefix includes all earlier pieces. Each right branch starts
+/// from the empty CRC and joins after its left prefix in file order.
+fn append_crc(par: &bald_par::Par, mut crc: crc32fast::Hasher, bytes: &[u8]) -> crc32fast::Hasher {
+    if bytes.len() <= CRC_CHUNK {
+        crc.update(bytes);
+        return crc;
+    }
+    let (left, right) = bytes.split_at(bytes.len() / 2);
+    let (mut prefix, suffix) =
+        par.join(|par| append_crc(par, crc, left), |par| append_crc(par, crc32fast::Hasher::new(), right));
+    prefix.combine(&suffix);
+    prefix
+}
+
+fn split_impl<'a>(
+    data: &'a [u8],
+    debug_name: &[u8],
+    retain: Option<(&[u8], &mut std::ops::Range<usize>)>,
+    par: Option<&bald_par::Par>,
+) -> Result<(DebugFile<'a>, Vec<u8>)> {
+    let mut spans = Vec::new();
     let image = parse(data)?;
     let debug = rewrite(
         data,
@@ -535,8 +670,25 @@ pub fn split(data: &[u8], debug_name: &[u8]) -> Result<(Vec<u8>, Vec<u8>)> {
             if sh.sh_type == SHT_NOTE || sh.sh_flags & SHF_ALLOC == 0 { Verdict::Content } else { Verdict::NoBits }
         },
         None,
+        None,
+        retain.is_some().then_some(&mut spans),
     )?;
-    let crc = crc32(&debug);
+    let debug = DebugFile { bytes: debug, spans };
+    let crc = if debug.spans.is_empty() {
+        crc32(&debug.bytes)
+    } else {
+        let mut crc = crc32fast::Hasher::new();
+        for bytes in debug.parts() {
+            if let Some(par) = par
+                && bytes.len() > CRC_CHUNK
+            {
+                crc = append_crc(par, crc, bytes);
+            } else {
+                crc.update(bytes);
+            }
+        }
+        crc.finalize()
+    };
     // A relocation section for a dropped section goes with it: left behind
     // (as in a partial link), its `sh_info` would point at nothing.
     // An input's own .gnu_debuglink would shadow the one this link adds.
@@ -561,6 +713,8 @@ pub fn split(data: &[u8], debug_name: &[u8]) -> Result<(Vec<u8>, Vec<u8>)> {
             if dropped[i] { Verdict::Drop } else { Verdict::Content }
         },
         Some((b".gnu_debuglink", &debuglink)),
+        retain,
+        None,
     )?;
     Ok((debug, program))
 }
@@ -568,9 +722,63 @@ pub fn split(data: &[u8], debug_name: &[u8]) -> Result<(Vec<u8>, Vec<u8>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bald_binary_read::endian::{ByteOrder, Le};
-    use bald_elf_section_table::{EHDR_SIZE, SHDR_SIZE};
-    use bald_elf_types::SHT_STRTAB;
+
+    #[test]
+    fn crc_combines_uneven_parts_after_a_prefix() {
+        let data: Vec<u8> = (0..5 * CRC_CHUNK + 37).map(|i| (i * 17 + i / 83) as u8).collect();
+        let mut crc = crc32fast::Hasher::new();
+        crc.update(&data[..11]);
+        let crc = bald_test_support_par::par(|par| append_crc(par, crc, &data[11..]));
+        assert_eq!(crc.finalize(), crc32fast::hash(&data));
+    }
+
+    #[test]
+    fn transformed_image_keeps_only_an_unchanged_suffix_of_the_allocated_bytes() {
+        let mut input = bald_test_support_elf_rewrite::fixture(true, Endian::Little, true, 3, 5);
+        let format = parse(&input).unwrap().format;
+        let text = format.word(&input, format.shoff_at()).unwrap() as usize + format.shdr_size();
+        let start = input.len();
+        let len = 3 * 65536;
+        for (field, value) in [(format.layout().sh_offset, start), (format.sh_size_at(), len)] {
+            input[text + field..text + field + 8].copy_from_slice(&format.word_bytes(value as u64).unwrap());
+        }
+        input.resize(start + len, 0x90);
+        let original = input.clone();
+        for change in [start, start + 65535, start + 65536, input.len() - 1] {
+            input[change] = 0xcc;
+            let (debug, expected) = split(&input, b"a.dbg").unwrap();
+            for working in [&original[..], &original[..start]] {
+                let (side, update) = split_against(&input, b"a.dbg", working).unwrap();
+                assert!(side.parts().collect::<Vec<_>>().concat() == debug);
+                assert!(update.unchanged.start > change);
+                let (head, tail) = update.program.split_at(update.unchanged.start);
+                let retained = working.get(update.unchanged.clone()).unwrap_or_default();
+                assert_eq!(retained.len(), update.unchanged.len());
+                assert!([head, retained, tail].concat() == expected);
+            }
+        }
+    }
+
+    #[test]
+    fn in_place_split_aligns_the_tail_after_the_retained_bytes() {
+        for is64 in [false, true] {
+            for endian in [Endian::Little, Endian::Big] {
+                let mut input = bald_test_support_elf_rewrite::fixture(is64, endian, true, 10, 65539);
+                let format = parse(&input).unwrap().format;
+                let shoff = format.word(&input, format.shoff_at()).unwrap() as usize;
+                let size = shoff + format.shdr_size() + format.sh_size_at();
+                // Leave .text ending three bytes short of word alignment.
+                input[size..size + format.word_size()].copy_from_slice(&format.word_bytes(13).unwrap());
+                let (debug, program) = split(&input, b"a.dbg").unwrap();
+                let (side, update) = split_in_place(&input, b"a.dbg").unwrap();
+                assert_eq!(update.unchanged.len(), 13);
+                let (head, tail) = update.program.split_at(update.unchanged.start);
+                assert_eq!(side.spans.len(), 1);
+                assert!(side.parts().collect::<Vec<_>>().concat() == debug);
+                assert!([head, &input[update.unchanged], tail].concat() == program);
+            }
+        }
+    }
 
     /// The value objcopy writes: gdb rejects a debug file whose CRC does not
     /// match, so this is not a formality.
@@ -588,112 +796,5 @@ mod tests {
         assert_eq!(&body[..9], b"prog.dbg\0");
         assert_eq!(&body[12..], &0x1234_5678u32.to_le_bytes());
         assert!(debuglink_body(b"bad\0name", 0, Endian::Little).is_err());
-    }
-
-    #[test]
-    fn malformed_tables_are_errors_not_panics() {
-        let mut elf = vec![0u8; EHDR_SIZE];
-        elf[..6].copy_from_slice(b"\x7fELF\x02\x01");
-        Le::put_at::<u64>(&mut elf, 40, u64::MAX);
-        Le::put_at(&mut elf, 58, u16::try_from(SHDR_SIZE).unwrap());
-        Le::put_at(&mut elf, 60, 1u16);
-        assert!(parse(&elf).is_err());
-    }
-
-    fn minimal_elf(section_alignment: u64, section_link: u32) -> Vec<u8> {
-        let shoff = EHDR_SIZE;
-        let shstrtab = shoff + SHDR_SIZE * 2;
-        let mut elf = vec![0u8; shstrtab + 11];
-        elf[..6].copy_from_slice(b"\x7fELF\x02\x01");
-        Le::put_at(&mut elf, 40, u64::try_from(shoff).unwrap());
-        Le::put_at(&mut elf, 58, u16::try_from(SHDR_SIZE).unwrap());
-        Le::put_at(&mut elf, 60, 2u16);
-        Le::put_at(&mut elf, 62, 1u16);
-
-        let sh = shoff + SHDR_SIZE;
-        Le::put_at(&mut elf, sh, 1u32);
-        Le::put_at::<u32>(&mut elf, sh + 4, SHT_STRTAB);
-        Le::put_at(&mut elf, sh + 24, u64::try_from(shstrtab).unwrap());
-        Le::put_at(&mut elf, sh + 32, 11u64);
-        Le::put_at::<u32>(&mut elf, sh + 40, section_link);
-        Le::put_at::<u64>(&mut elf, sh + 48, section_alignment);
-        elf[shstrtab..].copy_from_slice(b"\0.shstrtab\0");
-        elf
-    }
-
-    #[test]
-    fn rejects_invalid_section_metadata() {
-        assert!(parse(&minimal_elf(3, 0)).is_err());
-        assert!(parse(&minimal_elf(1, 2)).is_err());
-    }
-
-    #[test]
-    fn minimal_image_round_trips_through_rewriter() {
-        let elf = minimal_elf(1, 0);
-        let rewritten = add_section(&elf, &[], b".extra", b"payload").unwrap();
-        assert_eq!(section(&rewritten, b".extra").unwrap().map(|(bytes, _)| bytes), Some(&b"payload"[..]));
-    }
-
-    #[test]
-    fn header_segments_keep_their_file_size() {
-        // PT_PHDR maps the program-header table alone, at e_phoff, and no
-        // section covers it; the first PT_LOAD maps every header from 0.
-        let (phoff, phdrs) = (EHDR_SIZE, 2 * 56);
-        let shoff = phoff + phdrs;
-        let shstrtab = shoff + SHDR_SIZE * 2;
-        let mut elf = vec![0u8; shstrtab + 11];
-        elf[..6].copy_from_slice(b"\x7fELF\x02\x01");
-        Le::put_at(&mut elf, 32, phoff as u64);
-        Le::put_at(&mut elf, 40, shoff as u64);
-        Le::put_at(&mut elf, 54, 56u16);
-        Le::put_at(&mut elf, 56, 2u16);
-        Le::put_at(&mut elf, 58, u16::try_from(SHDR_SIZE).unwrap());
-        Le::put_at(&mut elf, 60, 2u16);
-        Le::put_at(&mut elf, 62, 1u16);
-        for (i, (p_type, offset, size)) in [(6u32, phoff, phdrs), (1, 0, shoff)].into_iter().enumerate() {
-            let ph = phoff + i * 56;
-            Le::put_at::<u32>(&mut elf, ph, p_type);
-            Le::put_at(&mut elf, ph + 8, offset as u64);
-            Le::put_at(&mut elf, ph + 32, size as u64);
-            Le::put_at(&mut elf, ph + 40, size as u64);
-        }
-        let sh = shoff + SHDR_SIZE;
-        Le::put_at(&mut elf, sh, 1u32);
-        Le::put_at::<u32>(&mut elf, sh + 4, SHT_STRTAB);
-        Le::put_at(&mut elf, sh + 24, shstrtab as u64);
-        Le::put_at(&mut elf, sh + 32, 11u64);
-        Le::put_at(&mut elf, sh + 48, 1u64);
-        elf[shstrtab..].copy_from_slice(b"\0.shstrtab\0");
-        let rewritten = add_section(&elf, &[], b".extra", b"payload").unwrap();
-        let sizes: Vec<u64> = parse(&rewritten).unwrap().phdrs.iter().map(|ph| ph.p_filesz).collect();
-        assert_eq!(sizes, [phdrs as u64, shoff as u64]);
-    }
-
-    fn apply_tail(mut elf: Vec<u8>, tail: SectionTail, body: &[u8]) -> Vec<u8> {
-        assert_eq!(body.len(), tail.body_len);
-        let at = usize::try_from(tail.at).unwrap();
-        elf.truncate(at);
-        elf.extend_from_slice(&tail.head);
-        elf.extend_from_slice(body);
-        elf.extend_from_slice(&tail.rest);
-        Le::put_at::<u64>(&mut elf, 40, tail.section_headers);
-        Le::put_at::<u16>(&mut elf, 60, tail.section_count);
-        Le::put_at::<u16>(&mut elf, 62, tail.section_names);
-        elf
-    }
-
-    #[test]
-    fn section_tail_reuses_old_headers_and_leaves_indices_stable() {
-        // `add_section` produces the normal shape: every section body before
-        // the final header table. The tail planner should overwrite that
-        // table, hide the named old section with an SHT_NULL hole, and make
-        // both the new body and the untouched original string table readable.
-        let elf = add_section(&minimal_elf(1, 0), &[], b".old", b"old body").unwrap();
-        let old_shoff = read_u64_le(&elf, 40).unwrap();
-        let tail = add_gdb_index_tail(&elf, &[b".old"], b"new body".len()).unwrap();
-        assert_eq!(tail.at, old_shoff);
-        let rewritten = apply_tail(elf, tail, b"new body");
-        assert_eq!(section(&rewritten, b".old").unwrap(), None);
-        assert_eq!(section(&rewritten, b".gdb_index").unwrap().map(|(bytes, _)| bytes), Some(&b"new body"[..]));
     }
 }

@@ -8,6 +8,11 @@
 //! the last full link: then it counts as a refusal. An attempt that took
 //! twice what the full link does is spaced out at once.
 //!
+//! A cheap refusal on changed-input size or count allows the next ELF
+//! edit to check its own budget during the first two pauses. These
+//! pauses already pay for keeping the full patch records. A link that
+//! is resting still skips the work.
+//!
 //! And an edit as large as one whose patch took longer than the link in
 //! full is not tried: what a patch costs for its size is the project's (a
 //! unity build's objects of thousands of sections, 40 ms a MiB where
@@ -59,11 +64,17 @@ impl ElapsedMillis {
     }
 }
 
+// A short pause still writes all the patch records. If its cause was
+// the cheap changed-input budget, keep testing that budget. An older
+// reader rejects the tagged countdown as out of bounds and tries sooner.
+const CHECK_BUDGET: u32 = 1 << 31;
+
 /// The refusals in a row a cache's links have met, and the links still to
 /// pass before the next attempt.
 pub struct Record {
     path: Option<PathBuf>,
     backoff: RefusalBackoff,
+    budget: bool,
     /// What the last link in full took, in milliseconds; 0 if none is known.
     full: ElapsedMillis,
     /// The KiB of the smallest edit whose patch lost to the link in full
@@ -101,7 +112,8 @@ impl Record {
         };
         let [refused, skip, full, lost, stopped, template] = [0, 4, 8, 12, 16, 20].map(|at| word(at).unwrap_or(0));
         // No legitimate countdown can exceed its original pause.
-        let backoff = RefusalBackoff::decode(refused, skip);
+        let marked = (3..RESTED).contains(&refused) && skip & CHECK_BUDGET != 0;
+        let backoff = RefusalBackoff::decode(refused, if marked { skip & !CHECK_BUDGET } else { skip });
         let entry = |entry: &[u8; 12]| {
             let (object, left) = entry.split_at(8);
             Outgrown::decode(u64::from_le_bytes(object.try_into().ok()?), u32::from_le_bytes(left.try_into().ok()?))
@@ -116,6 +128,7 @@ impl Record {
         Self {
             path,
             backoff,
+            budget: marked && backoff.words().1 != 0,
             full: ElapsedMillis(full),
             lost: EditKiB(lost),
             stopped: RetryPhase::decode(stopped),
@@ -126,9 +139,11 @@ impl Record {
 
     fn write(&self) {
         if let Some(path) = &self.path {
+            let (refused, skip) = self.backoff.words();
+            let check = self.budget && (3..RESTED).contains(&refused) && skip != 0;
             let words = [
                 self.backoff.word(),
-                self.backoff.words().1,
+                if check { skip | CHECK_BUDGET } else { skip },
                 self.full.0,
                 self.lost.0,
                 self.stopped.word(),
@@ -157,6 +172,26 @@ impl Record {
         RESTING.store(true, std::sync::atomic::Ordering::Relaxed);
         RESTS.store(true, std::sync::atomic::Ordering::Relaxed);
         Some(left)
+    }
+
+    /// Recheck the budget only while a short, inexpensive refusal waits.
+    pub fn checks_budget(&self) -> bool {
+        self.budget && !eager()
+    }
+
+    /// The inspector refused the edit before it reached placement. A
+    /// cheap budget refusal during a pause only uses up the usual turn.
+    pub fn inspected(mut self, took: Duration, budget: bool, retry: bool) {
+        let quick = budget && self.full.0 != 0 && took < self.costly() && !eager();
+        if retry {
+            if self.budget && !quick {
+                self.budget = false;
+                self.write();
+            }
+            return;
+        }
+        self.budget = quick;
+        self.refused(took)
     }
 
     /// Whether this link is one not to try: the refusals met, and the
@@ -316,6 +351,9 @@ impl Record {
             // and refused so again, the links rest: a Rust release build's
             // every edit rewrites most of the crate's code, and waited 20
             // links to rest where the third could.
+            if self.backoff.words().1 != 0 {
+                self.budget = false;
+            }
             self.backoff.reject(foreseen, twice);
             self.write();
         }
@@ -581,6 +619,45 @@ fn working(took: Duration) -> Duration {
 #[cfg(test)]
 mod tests {
     use super::{COSTLY, Duration, Record};
+
+    #[test]
+    fn only_a_short_pause_for_a_quick_budget_refusal_checks_the_next_edit() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = dir.path().join("out.bald-cache");
+        let of = || Record::at(Some(&cache));
+        let short = Duration::from_millis(1);
+        of().linked(Duration::from_millis(320));
+        for _ in 0..3 {
+            of().inspected(short, true, false);
+        }
+        for left in (0..4).rev() {
+            assert!(of().checks_budget());
+            assert_eq!(of().skips().unwrap().words(), (3, left));
+            of().inspected(short, true, true);
+            assert_eq!(of().backoff.words(), (3, left));
+        }
+        assert!(!of().checks_budget());
+        of().inspected(short, true, false);
+        assert!(of().checks_budget());
+        of().skips().unwrap();
+        of().inspected(COSTLY, true, true);
+        assert!(!of().checks_budget());
+        assert_eq!(of().backoff.words(), (4, 7));
+        for _ in 0..7 {
+            of().skips().unwrap();
+        }
+        of().inspected(short, true, false);
+        assert_eq!(of().backoff.words(), (5, 16));
+        assert!(!of().checks_budget());
+        for (took, budget) in [(COSTLY, true), (short, false)] {
+            of().served();
+            for _ in 0..3 {
+                of().inspected(took, budget, false);
+            }
+            assert_eq!(of().backoff.words(), (3, 4));
+            assert!(!of().checks_budget());
+        }
+    }
 
     #[test]
     fn a_stall_never_makes_a_measured_time_longer() {

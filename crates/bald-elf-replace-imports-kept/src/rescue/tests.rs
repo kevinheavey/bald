@@ -53,7 +53,8 @@ fn an_unchanged_caller_rescues_a_broken_chain() {
             assert!(who == B && at == 0);
             true
         },
-    );
+    )
+    .unwrap();
     assert!(live == (local || (calls && recorded)));
     kani::cover!(live && calls && !local, "f4 still calls f12");
     kani::cover!(live && !local && second, "caller and callee have different section indices");
@@ -128,6 +129,7 @@ fn the_mapped_parent_chain_recovers_only_live_inter_object_calls() {
                 |who, at| reach.holds(who, at, &changed),
                 |who, at| seen.insert((who, at)),
             )
+            .unwrap()
         };
         let mut noted = Vec::new();
         let live = reach.holds_rescued(B, 0, (&changed, &rescue), &mut noted);
@@ -171,8 +173,35 @@ fn cycles_leave_the_last_visit_available_but_cannot_buy_an_extra_one() {
                 fresh
             },
         );
-        assert_eq!(live, last == 255);
+        assert_eq!(live, if last == 255 { Ok(true) } else { Err(super::Incomplete) });
         assert_eq!(seen.len(), last + 1);
         assert_eq!(duplicates, last - 1);
+    }
+}
+
+#[cfg(not(kani))]
+#[test]
+fn missing_section_or_caller_facts_leave_the_search_incomplete() {
+    use super::{Facts, Incomplete, Inputs};
+    use rustc_hash::FxHashMap;
+    for missing in ["a", "b"] {
+        let load = |key: &str| {
+            (key != missing).then(|| Facts {
+                defines: [(0, vec![b"f12".to_vec()])].into_iter().collect(),
+                referred: Default::default(),
+                naming: Default::default(),
+            })
+        };
+        let mut facts = FxHashMap::default();
+        let result = walk(
+            ("b", B, 0),
+            &mut Inputs { facts: &mut facts, load },
+            |_| false,
+            |_| &["a"],
+            |_| A,
+            |_, _| false,
+            |_, _| true,
+        );
+        assert_eq!(result, Err(Incomplete));
     }
 }

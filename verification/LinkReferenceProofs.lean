@@ -1,3 +1,28 @@
+import LinkReferenceEmptyProofs
+import LinkReferenceArrayImage
+import LinkReferenceUnwindProofs
+import LinkReferenceTlsProofs
+import LinkReferenceScriptFrameProofs
+import LinkReferencePadding
+import LinkReferenceCoalescing
+import LinkReferenceScriptLoads
+import LinkReferenceScriptBanks
+import LinkReferenceScriptPriority
+import LinkReferenceAArch64AddressProofs
+import LinkReferenceScriptSymbolProofs
+import LinkReferenceScriptProvideProofs
+import LinkReferenceScriptPhdrProofs
+import LinkReferenceScriptDataProofs
+import LinkReferenceAArch64Veneers
+import LinkReferenceArchArchiveProofs
+import LinkReferenceArchFrameProofs
+import LinkReferenceArchGotProofs
+import LinkReferenceArchOffsetProofs
+import LinkReferenceArchScriptProofs
+import LinkReferenceRiscVBaseProofs
+import LinkReferenceRiscVAddressProofs
+import LinkReferenceIntervals
+import LinkReferenceSequenceProofs
 import LinkReferenceWholeProofs
 import LinkReferenceReplay
 import LinkReferenceFold
@@ -10,8 +35,10 @@ import LinkReferenceZero
 import LinkReferenceUnique
 import LinkReferenceCommands
 import LinkReferencePublished
+import LinkReferenceVisibility
+import LinkReferenceEntityRows
 import LinkReferenceExports
-import LinkReferenceLocal
+import LinkReferenceWinnerRow
 import LinkReferenceAbsolute
 import Lean
 import LinkReferenceBytes
@@ -25,15 +52,98 @@ import LinkReferenceOutput
 the agreement proofs for the replacement writer and the real ELF reader. -/
 open LinkReference
 run_cmd do
-  for name in [``link_correct, ``link_complete, ``check_iff, ``roundTrip,
-      ``slot_start, ``aligned, ``programTable, ``LinkReference.entry, ``image_load, ``refinement,
+  for name in [``Arch.advance_exact, ``Arch.advance_physical, ``Arch.machine_read, ``Arch.word_read,
+      ``Arch.Audit.check_iff, ``Arch.Audit.accepted, ``Arch.Audit.loaded, ``Arch.Audit.rebuilt,
+      ``Arch.loaded, ``Arch.pc32_read, ``Arch.relative_read, ``Arch.audited,
+      ``Arch.finished, ``Arch.acceptable, ``Arch.checked_image, ``Arch.linked,
+      ``Arch.Frame.inventory, ``Arch.Frame.sequential_inventory, ``Arch.Frame.entry_iff, ``Arch.Frame.selected, ``Arch.Frame.extent,
+      ``Arch.Frame.contained, ``Arch.Frame.cie_sites, ``Arch.Frame.header_sites,
+      ``Arch.Frame.initial_pc, ``Arch.Frame.record_read,
+      ``Arch.Frame.reserved, ``Arch.Infer.replayed,
+      ``Arch.Infer.removal_bound, ``Arch.Infer.included, ``Arch.Infer.probe_bound,
+      ``Arch.Script.resolved, ``Arch.Script.published, ``Arch.Script.generated,
+      ``Arch.Script.linked, ``Arch.Script.audited,
+      ``Arch.Got.keys, ``Arch.Got.location, ``Arch.Got.read,
+      ``Arch.byte_read, ``Arch.half_read, ``Arch.installed, ``Arch.materialized, ``Arch.literal64_read,
+      ``RiscV.anchor_exact, ``RiscV.address_read, ``RiscV.address_image,
+      ``RiscV.jal_read, ``RiscV.pair_read, ``RiscV.return_pc,
+      ``RiscV.no_incoming, ``RiscV.rebased_read, ``RiscV.choice_exact, ``RiscV.relative_read, ``RiscV.relative_image,
+      ``RiscV.Isa.effective,
+      ``RiscV.initial_savings, ``RiscV.widening, ``RiscV.progress, ``RiscV.recovery, ``RiscV.fixed_point,
+      ``RiscV.needed_exact, ``RiscV.settled, ``RiscV.call_read, ``RiscV.call_image,
+      ``RiscV.branch_read, ``RiscV.cj_read, ``RiscV.cb_read, ``RiscV.store_read,
+      ``AArch64.address_read, ``AArch64.address_image, ``AArch64.Relax.address_image,
+      ``AArch64.reused, ``AArch64.covered,
+      ``AArch64.Relax.branch_image, ``AArch64.Relax.compact_read, ``AArch64.Relax.pair_image,
+      ``AArch64.branch_exact, ``AArch64.branch_read, ``AArch64.adrp_read, ``AArch64.low_read,
+      ``AArch64.adr_read, ``AArch64.scaled_read, ``AArch64.branch_image,
+      ``link_correct, ``link_complete, ``check_iff, ``roundTrip,
+      ``Canonical.checked_file, ``Canonical.padding, ``Canonical.position, ``Canonical.reproducible,
+      ``Canonical.generated, ``Canonical.same_domain,
+      ``Packing.zero_tail, ``Packing.zero_gap,
+      ``Packing.slot_start, ``Packing.aligned, ``Packing.disjoint, ``Packing.Group.alignment,
+      ``LinkPlan.selectBy_eq, ``LinkPlan.selected_shared, ``LinkPlan.keptBy_shared, ``LinkPlan.kept_shared,
+      ``NameIndex.compiled,
+      ``Packing.Buckets.equivalent, ``Packing.Buckets.compiled,
+      ``LinkObjects.input_order, ``LinkObjects.priority_plan,
+      ``EmptyArrays.supplied, ``EmptyArrays.equal, ``EmptyArrays.hidden, ``EmptyArrays.published, ``EmptyArrays.audited,
+      ``Arrays.selected, ``Arrays.source, ``Arrays.ordered, ``Arrays.typed, ``Arrays.header, ``Arrays.dense, ``Arrays.callback,
+      ``Packing.coalesced, ``Packing.maximal, ``Packing.ascending,
+      ``Packing.runs_bound, ``Packing.program_bound,
+      ``Packing.ordinary_perm, ``Packing.grouped, ``Packing.limits, ``Packing.Region.spans,
+      ``Packing.congruent, ``Packing.separate, ``Packing.Region.outputs_ordered,
+      ``output_groups, ``slot_section, ``layout_exact, ``separated, ``slot_span, ``file_exact,
+      ``ScriptData.capture, ``ScriptData.encoded, ``ScriptData.materialized, ``ScriptData.loaded_word,
+      ``ScriptData.loaded_reservation, ``Packing.ScriptLayout.reservation,
+      ``ScriptPhdr.grouped, ``ScriptPhdr.output_order,
+      ``ScriptPhdr.count, ``ScriptPhdr.named_load, ``ScriptPhdr.readback,
+      ``ScriptPhdr.prepared, ``ScriptPhdr.link_checked, ``ScriptPhdr.implements,
+      ``ScriptPhdr.published, ``ScriptPhdr.loaded_output,
+      ``ScriptProvide.active_iff, ``ScriptProvide.surveyed, ``ScriptProvide.settled,
+      ``ScriptSymbols.declared, ``ScriptSymbols.object_value,
+      ``ScriptSymbols.resolved, ``ScriptSymbols.evaluated, ``ScriptSymbols.published, ``ScriptSymbols.relocated,
+      ``Packing.ScriptLayout.contained, ``Packing.ScriptLayout.memory_outputs,
+      ``Relr.Dynamic.Region.chosen, ``Relr.Dynamic.Script.spent,
+      ``Relr.Dynamic.Script.top_assert, ``Packing.ScriptLayout.empty_body,
+      ``Packing.ScriptLayout.priority_order,
+      ``Packing.ScriptLayout.strict_execution, ``Packing.ScriptLayout.defined_in_order,
+      ``Packing.ScriptLayout.late_values, ``Packing.ScriptLayout.field_extent,
+      ``Packing.ScriptLayout.strict_top, ``Packing.ScriptLayout.strict_body,
+      ``Packing.ScriptLayout.selected, ``Packing.ScriptLayout.planned, ``Packing.ScriptLayout.scripted,
+      ``Packing.ScriptLayout.replayed, ``Packing.ScriptLayout.positions, ``Packing.ScriptLayout.named_iff,
+      ``Packing.ScriptLayout.solved, ``Packing.ScriptLayout.read_header_size,
+      ``Packing.ScriptLayout.audited_placement,
+      ``Packing.ScriptLayout.winner, ``Packing.ScriptLayout.placed_symbol,
+      ``Packing.ScriptLayout.scheduled, ``Packing.ScriptLayout.keep_roots, ``Packing.ScriptLayout.keep_root,
+      ``LinkPlan.ScriptKeep.member, ``LinkPlan.ScriptKeep.target, ``Packing.ScriptLayout.keep_discarded,
+      ``packed_section, ``script_placement, ``programTable, ``LinkReference.entry, ``image_load, ``refinement,
       ``link_directory, ``checked_directory, ``readback, ``global_boundary, ``read_header,
       ``pool_read, ``output_symbol, ``OutputTables.read_sections,
       ``LinkObjects.Ar.index_iff, ``LinkObjects.Ar.raw_map, ``LinkObjects.Ar.providers,
+      ``Thin.raw_map, ``Thin.providers, ``Thin.external_file, ``Thin.occurrence,
       ``archive_slot, ``physical_member, ``LinkObjects.Ar.indexed, ``LinkObjects.Ar.Chain.member,
       ``LinkObjects.Declarations.group_rows, ``LinkObjects.Sources.group, ``discarded_group, ``constant_live,
       ``SectionOf.unique, ``labels_unique, ``global_unique,
-      ``row_binding, ``lookup_image, ``assignment_wins, ``published_label, ``published_global, ``external_origin, ``winner_label, ``winner_row, ``part_unique, ``local_origin, ``local_winner, ``section_target, ``retains_target,
+      ``request_iff, ``visibility_byte,
+      ``read_programs, ``Boundaries.resolvedWith, ``Boundaries.winnerWith,
+      ``Merge.matching_host, ``Merge.programs_read, ``Merge.verified, ``Merge.write_correct, ``Merge.link_correct, ``Merge.checked_image,
+      ``Merge.boundary, ``Merge.symbol_row, ``Merge.boundary_row,
+      ``Entities.alias_input, ``Entities.label_row, ``Entities.local_row, ``Entities.boundary_row,
+      ``Entities.expanded, ``Entities.same_files, ``Entities.winner, ``Entities.selected, ``Entities.moved, ``Entities.read,
+      ``Entities.literal_byte, ``Entities.original, ``Entities.target_entry, ``Entities.relocated,
+      ``Entities.unchanged, ``Entities.packed_cases, ``Entities.link_correct, ``Entities.checked_image, ``Entities.audited,
+      ``SectionBounds.provided, ``SectionBounds.unused, ``SectionBounds.winner,
+      ``SectionBounds.extent, ``SectionBounds.constructed, ``SectionBounds.rooted,
+      ``SectionBounds.write_correct, ``SectionBounds.check_iff, ``SectionBounds.link_correct,
+      ``SectionBounds.checked_image, ``SectionBounds.audited, ``SectionBounds.visibility,
+      ``SectionBounds.published_row, ``SectionBounds.relocated,
+      ``Merge.alias_base, ``Merge.alias_row,
+      ``Boundaries.resolved, ``Boundaries.winner, ``Boundaries.published, ``Boundaries.relocated,
+      ``Boundaries.linked, ``Boundaries.checked_image, ``Boundaries.accepted, ``Boundaries.audited,
+      ``Sharing.verify_iff, ``Sharing.overlap, ``Sharing.zero_bytes, ``Sharing.physical_field, ``Sharing.loaded,
+      ``Sharing.merged_bytes, ``Sharing.normalized, ``Sharing.agrees, ``Sharing.audited,
+      ``row_binding, ``lookup_image, ``assignment_wins, ``published_label, ``published_global, ``external_origin, ``winner_label, ``winner_row, ``part_unique,
+      ``Winning.found, ``symbol_address, ``local_address, ``local_origin, ``local_winner, ``section_target, ``retains_target,
       ``Stripped.audit_iff, ``Stripped.agrees, ``Stripped.addresses, ``Stripped.recovered_base,
       ``Stripped.complete, ``Stripped.link_complete, ``Stripped.path, ``Stripped.necessary, ``Stripped.audit_link_iff,
       ``recovered, ``LinkReference.Hints.Accurate.walk, ``LinkReference.Hints.located,
@@ -46,6 +156,13 @@ run_cmd do
       ``LinkResolve.allocation_iff, ``LinkResolve.maxima, ``LinkResolve.normalize_ordinary,
       ``LinkObjects.Sources.request, ``common_origin, ``common_selected, ``common_resolution,
       ``common_unique, ``common_wins, ``common_part, ``common_requirement, ``common_storage,
+      ``Frames.retained, ``Frames.indexed, ``Frames.relative_exact, ``Frames.lookup,
+      ``Runtime.ScriptFrames.selected, ``Runtime.ScriptFrames.literal, ``Runtime.ScriptFrames.rendered,
+      ``Runtime.Scripted.frame_header, ``Runtime.Scripted.search,
+      ``Runtime.Scripted.positions, ``Runtime.Scripted.actual_size, ``Runtime.Scripted.headers,
+      ``Runtime.Scripted.resident, ``Runtime.Scripted.template_bytes,
+      ``Runtime.link_correct, ``Runtime.Image.correct, ``Runtime.Image.roundTrip, ``Tls.packed, ``Tls.ordered,
+      ``Tls.header_alignment, ``Tls.template_bytes, ``Tls.local_exec,
       ``Frame.chain, ``Frame.Chain.member, ``Frame.entry, ``Frame.points_to,
       ``Frame.kept_with_code, ``Frame.preserved,
       ``attributes, ``retained_input, ``merge_bytes,
@@ -54,6 +171,7 @@ run_cmd do
       ``absolute_target, ``absolute_bytes, ``absolute_directory, ``LinkObjects.parse_constants,
       ``LinkObjects.Sources.unique, ``LinkObjects.Sources.disjoint, ``absent_parts,
       ``LinkObjects.parsed_plan, ``command_root, ``command_row, ``entry_origin,
+      ``LinkObjects.orderedBindings_iff, ``LinkObjects.firstNonlocal_input,
       ``input_declarations, ``winner_origin, ``size_origin, ``LinkObjects.Declarations.definition,
       ``LinkObjects.Declarations.reference, ``LinkObjects.Sources.candidate, ``LinkObjects.Sources.demand,
       ``input_tables, ``LinkObjects.same_name, ``LinkObjects.tables,
@@ -64,6 +182,8 @@ run_cmd do
       ``LinkObjects.Rows.ordered, ``LinkObjects.Records.count, ``link_payload, ``audit_payload,
       ``retains_marker, ``marker_iff, ``marker_kept, ``LinkPlan.kept_sibling, ``LinkPlan.path_iff,
       ``Operand.writer, ``selected_member, ``relocation,
+      ``Sequence.Processes.preserves, ``Sequence.correct, ``Sequence.complete,
+      ``Sequence.once, ``Sequence.advance_exact, ``Sequence.advance_success, ``Sequence.occurrence, ``Sequence.lower_exact,
       ``Whole.physical, ``Whole.expand_iff, ``Whole.interval, ``Whole.prepared_slot,
       ``linked, ``executable_entry, ``verifyAt_iff, ``auditImage_iff, ``audited_link,
       ``audit_agrees, ``revision_agrees, ``LinkReference.compare, ``LinkPlan.Correct.targets, ``LinkObjects.archive_exact] do

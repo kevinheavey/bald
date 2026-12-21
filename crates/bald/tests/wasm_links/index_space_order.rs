@@ -258,6 +258,42 @@ fn command_export_wrapper_types_follow_input_function_types() {
     assert_eq!(section(&bald, 1, ""), expected, "type section");
 }
 
+/// wasm-ld 23 makes command export wrappers in its symbol table's order, as
+/// it lists the exports, not in the order of their export names.
+#[test]
+fn command_export_wrappers_follow_symbol_order() {
+    let Some(temp) = setup() else { return };
+    let dir = temp.path();
+    let object = compile(
+        dir,
+        "wrappers",
+        "static volatile int base; __attribute__((constructor)) static void init(void) { base = 10; } \
+         __attribute__((export_name(\"zz\"))) int zz(int x) { return base + x; } \
+         __attribute__((export_name(\"aa\"))) int aa(int x) { return base * x; }",
+        &["-O1"],
+    );
+    let (reference, bald) = link_both(dir, &["--no-entry"], &[object]);
+    let wrappers: Vec<_> = names(&reference, 1).into_iter().filter(|n| n.ends_with(".command_export")).collect();
+    assert_eq!(wrappers, ["zz.command_export", "aa.command_export"]);
+    assert_eq!(bald, reference);
+}
+
+/// wasm-ld 23 lists a function's export where its name was first met, even
+/// when that was a call of another signature that now goes to a trap stub.
+#[test]
+fn exports_follow_a_mismatched_first_call() {
+    let Some(temp) = setup() else { return };
+    let dir = temp.path();
+    let caller = compile(dir, "caller", "int f(long long); int uc(void) { return f(1); }", &["-O1"]);
+    let other = compile(dir, "other", "int g(int x) { return x * 3; }", &["-O1"]);
+    let definition = compile(dir, "definition", "int f(int x) { return x + 1; }", &["-O1"]);
+    let (reference, bald) = link_both(dir, &["--no-entry", "--export-all"], &[caller, other, definition]);
+    let exports = bald_test_support_wasm_reader::export_names(&reference);
+    let position = |name: &str| exports.iter().position(|e| e == name).unwrap();
+    assert!(position("f") < position("g"), "{exports:?}");
+    assert_eq!(bald, reference);
+}
+
 /// For an object without table symbols (Clang 18 and older) that takes a
 /// function's address, wasm-ld 23 adds `__indirect_function_table` to its
 /// symbol table while reading that object, so in `--emit-relocs` output the
@@ -345,5 +381,40 @@ fn constructor_signature_and_weak_stubs_share_synthetic_creation_order() {
         let (reference, bald) = link_both(dir, &flags, &[caller.clone(), target.clone()]);
         assert_eq!(names(&bald, 1), names(&reference, 1));
         assert_eq!(section(&bald, 1, ""), section(&reference, 1, ""), "type section");
+    }
+}
+
+/// The startup functions match wasm-ld's byte for byte: PIC output keeps the
+/// memory flag's address in a local, initializing the TLS block sets
+/// `__tls_base`, segment addresses add `__memory_base` after the offset,
+/// internal GOT entries are set in global order, and wasm64 data relocations
+/// store with wasm-ld's alignment hint.
+#[test]
+fn startup_code_matches_wasm_ld() {
+    let Some(temp) = setup() else { return };
+    let dir = temp.path();
+    let source = "_Thread_local int t = 7; _Thread_local int tz; int z[100]; int d[4] = {1, 2, 3, 4}; \
+                  int *p = &d[1]; int *q = &z[3]; int get(int i) { return z[i] + d[i] + t + tz + *p + *q; }";
+    let threads = ["-fPIC", "-matomics", "-mbulk-memory"];
+    let pic = compile(dir, "startup_pic", source, &threads);
+    let exe = compile(dir, "startup_exe", source, &threads[1..]);
+    let plain = compile(dir, "startup_plain", "int z[100]; int d[4] = {1, 2, 3, 4}; int *p = &d[1]; \
+                         int get(int i) { return z[i] + d[i] + *p; }", &["-fPIC"]);
+    let wide = compile(dir, "startup_wide", "int d[4] = {1, 2, 3, 4}; int *p = &d[1]; int get(void) { return *p; }",
+        &["--target=wasm64-unknown-unknown", "-fPIC"]);
+    let shared = ["--shared-memory", "--import-memory", "--max-memory=1310720"];
+    let pie = ["--pie", "--experimental-pic", "--no-entry", "--export=get"];
+    let cases: [(Vec<&str>, &PathBuf); 5] = [
+        ([&pie[..], &shared].concat(), &pic),
+        ([&["--no-entry", "--export=get"][..], &shared].concat(), &exe),
+        ([&pie[..], &["--import-memory"]].concat(), &plain),
+        ([&pie[..], &["--import-memory", "--export-dynamic"]].concat(), &plain),
+        ([&["-mwasm64"][..], &pie, &["--import-memory"]].concat(), &wide),
+    ];
+    for (i, (args, object)) in cases.into_iter().enumerate() {
+        let case = dir.join(format!("case{i}"));
+        std::fs::create_dir_all(&case).unwrap();
+        let (reference, bald) = link_both(&case, &args, std::slice::from_ref(object));
+        assert!(bald == reference, "{args:?}");
     }
 }

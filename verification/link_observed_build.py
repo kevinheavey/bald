@@ -13,7 +13,8 @@ ROOT = Path(__file__).resolve().parents[1]
 MOVES = "bald-elf-replace-moves"
 ROOMS = {"bald-elf-replace-plan", "bald-elf-replace-spans"}
 OBSERVED = {"bald-link-outcome", "bald-native-runtime", "bald-elf-relink", "bald-elf-driver",
-            "bald-resolve-extract-pipeline", "bald-elf-archive-prepare", MOVES, *ROOMS, *link_stores.SITES}
+            "bald-resolve-extract-pipeline", "bald-elf-archive-prepare", "bald-output-patch",
+            MOVES, *ROOMS, *link_stores.SITES}
 
 
 def graph(events, changed):

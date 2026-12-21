@@ -1,4 +1,4 @@
-import DynScriptParse
+import DynRegionMemory
 
 namespace Relr.Dynamic.Script
 open Place (bound)
@@ -50,6 +50,13 @@ structure Val where
   base : Base
   deriving Repr, DecidableEq
 
+/-- Definitions from a completed placement. Ordinary lookup can fall
+back to them, but DEFINED still sees only names visible in source order. -/
+structure Later where
+  symbols : List (String × Nat × Option String) := []
+  sections : List (String × Section) := []
+  deriving Repr, DecidableEq
+
 structure Env where
   lld : Bool
   dot : Nat := 0
@@ -60,9 +67,21 @@ structure Env where
   headers : Nat := 0
   page : Nat := 4096
   common : Nat := 4096
+  /-- Selected object symbols whose values may still depend on placement. -/
+  declared : List String := []
+  later : Option Later := none
+  fieldOf : Option String := none
+  banks : List Region.Memory := []
   deriving Repr
 
-def Env.vma (e : Env) (k : String) := ((e.sections.lookup k).map Section.addr).getD 0
+/-- Data directives evaluate in absolute coordinates. Retain the
+identity of the open section for queries about its final extent. -/
+def Env.forData (e : Env) := {e with body := none, fieldOf := e.body}
+
+def Env.findSection (e : Env) (k : String) :=
+  (e.sections.lookup k).orElse fun _ => e.later.bind fun l => l.sections.lookup k
+
+def Env.vma (e : Env) (k : String) := ((e.findSection k).map Section.addr).getD 0
 
 def number (e : Env) (x : Nat) : Val :=
   ⟨x,if e.lld || e.body.isNone then .absolute else .scalar⟩
@@ -144,7 +163,7 @@ theorem addition (e : Env) (k : String) (a b : Nat) :
       if e.lld || e.body.isSome then some ⟨(a+b)%bound,.relative k⟩
       else some ⟨((a+e.vma k)%bound+b)%bound,.absolute⟩ := by
   cases e with
-  | mk l _ b _ _ _ _ _ _ => cases l <;> cases b <;> rfl
+  | mk l _ b _ _ _ _ _ _ _ _ _ _ => cases l <;> cases b <;> rfl
 
 theorem subtract (e : Env) (k : String) (a b : Nat) :
     binary e 1 ⟨a,.relative k⟩ ⟨b,.relative k⟩ =
@@ -157,19 +176,19 @@ theorem subtract (e : Env) (k : String) (a b : Nat) :
 theorem lld_reject (e : Env) (h : e.lld) (k j : String) (a b : Nat) :
     binary e 0 ⟨a,.relative k⟩ ⟨b,.relative j⟩ = none := by
   cases e with
-  | mk l _ _ _ _ _ _ _ _ => cases l <;> first | contradiction | rfl
+  | mk l _ _ _ _ _ _ _ _ _ _ _ _ => cases l <;> first | contradiction | rfl
 
 def atom (e : Env) (s : String) : Option Val := do
   if s == "." then return dotValue e e.dot
   if s == "SIZEOF_HEADERS" then return plain e e.headers
   if let some n := literal e.lld s then return number e n
-  let (v,k) ← e.symbols.lookup s
+  let (v,k) ← (e.symbols.lookup s).orElse fun _ => e.later.bind fun l => l.symbols.lookup s
   return match k with
     | some name => relative e name v
     | none => number e v
 
 def read (e : Env) (fn k : String) : Option Val := do
-  if fn == "DEFINED" then return plain e (e.symbols.lookup k).isSome.toNat
+  if fn == "DEFINED" then return plain e ((e.symbols.lookup k).isSome || e.declared.contains k).toNat
   if fn == "LENGTH" then return plain e (← e.regions.lookup k).2
   if fn == "ORIGIN" then return dotValue e (← e.regions.lookup k).1
   if fn == "CONSTANT" then
@@ -178,7 +197,11 @@ def read (e : Env) (fn k : String) : Option Val := do
     | "COMMONPAGESIZE" => return plain e e.common
     | _ => none
   else
-    let x ← e.sections.lookup k
+    -- While a body is open, its provisional size is zero. A lazy
+    -- evaluator must wait for the final extent even for a self-query.
+    if fn == "SIZEOF" && (e.body == some k || e.fieldOf == some k) && e.later.isSome then
+      return plain e (← (← e.later).sections.lookup k).size
+    let x ← e.findSection k
     match fn with
     | "ADDR" => return ⟨if e.lld then x.addr else 0,.relative k⟩
     | "LOADADDR" => return ⟨x.load,.absolute⟩
@@ -231,7 +254,7 @@ def evaluate (e : Env) : Tree → Option Val
   | .call fn a => do
     if ["DEFINED","CONSTANT","ADDR","LOADADDR","SIZEOF","ALIGNOF","ORIGIN","LENGTH"].contains fn then
       let .atom k := a | none
-      if e.lld && fn == "SIZEOF" && (e.sections.lookup k).isNone then return plain e 0
+      if e.lld && fn == "SIZEOF" && (e.findSection k).isNone then return plain e 0
       read e fn k
     else
       let x ← evaluate e a

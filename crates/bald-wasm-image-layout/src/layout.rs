@@ -241,8 +241,17 @@ pub fn prepare<'ctx, 'a>(
     let mut wrappers = Vec::new();
     let mut wrapper_ids = HashMap::new();
     if command {
-        for &r in exports.values() {
-            if objects[r.0].symbols[r.1].kind != 0 || wrapper_ids.contains_key(&r) {
+        let mut targets: Vec<Ref> = exports.values().copied().filter(|r| objects[r.0].symbols[r.1].kind == 0).collect();
+        if targets.len() > 1 {
+            // wasm-ld makes the wrappers in its symbol table's order, the
+            // order the export section follows too, not by export name.
+            let order = bald_wasm_image_sections::export_order::ExportOrder::new(opts, objects, active, true);
+            targets.sort_by_cached_key(|r| {
+                order.rank(bald_wasm_wrap::wrap::output_name(opts, objects[r.0].symbols[r.1].name))
+            });
+        }
+        for r in targets {
+            if wrapper_ids.contains_key(&r) {
                 continue;
             }
             let input_ty = function_type_index(objects, r)?;

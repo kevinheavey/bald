@@ -253,3 +253,9 @@ jobs:
           check-script: scripts/check-relr-aeneas.sh
       - name: Verify WebAssembly compression coordinates in both overflow modes
         run: scripts/check-wasm-compress-aeneas.sh "$RUNNER_TEMP/aeneas"
+      - name: Verify stable WebAssembly data ordering in both overflow modes
+        run: scripts/check-wasm-order-aeneas.sh "$RUNNER_TEMP/aeneas"
+      - name: Verify WebAssembly archive wrap resolution in both overflow modes
+        run: scripts/check-wasm-wrap-aeneas.sh "$RUNNER_TEMP/aeneas"
+      - name: Verify WebAssembly element binding in both overflow modes
+        run: scripts/check-wasm-bind-aeneas.sh "$RUNNER_TEMP/aeneas"

@@ -376,6 +376,16 @@ as well as numeric diagnostics and information requests.
   such calls happen to balance the stack. Bald warns "function signature
   mismatch" and sends the call to a typed trap stub, as it does when the
   definition comes first (`calls_that_extract_a_mismatched_definition_trap`).
+- **One signature-mismatch stub per calling object.** When several objects
+  call a function with the same mismatched signature, wasm-ld 23 makes one
+  `signature_mismatch:` stub for that signature; Bald makes one in each
+  calling object. Every stub traps, so only function indices and size differ.
+- **Section-offset relocations under `--emit-relocs --gc-sections`.**
+  wasm-ld 23 leaves out retained `R_WASM_SECTION_OFFSET_I32` relocations
+  (debug sections referring to `.debug_str`, `.debug_line` and the like) when
+  garbage collection runs, though it keeps them without it. Bald keeps them,
+  with values that match the written bytes, and its symbol table lists those
+  section symbols in another order.
 - **GOT import of an unextracted weak data symbol.** When a weak data
   reference addressed through the GOT (`-fPIC` code, imported with
   `--unresolved-symbols=import-dynamic` or in PIC output) names a definition

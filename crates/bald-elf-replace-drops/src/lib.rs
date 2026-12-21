@@ -81,10 +81,18 @@ pub fn object<'link>(shelf: &Shelf<'_, '_, 'link>, key: &str) -> Option<&'link [
     match member {
         Some((_, name)) => {
             let members = bald_elf_archive_patch::regular_members(file?)?;
-            members.into_iter().find(|&(member, _)| member == name).map(|(_, data)| data)
+            member_data(&members, name)
         }
         None => file,
     }
+}
+
+// Even an unchanged member can have a different rustc session suffix.
+// A recorded or stable key must identify exactly one current unit.
+fn member_data<'link>(members: &[(&str, &'link [u8])], name: &str) -> Option<&'link [u8]> {
+    let mut matched = members.iter().filter(|(member, _)| bald_rustc_unit_name::same_unit(member, name));
+    let &(_, data) = matched.next()?;
+    matched.next().is_none().then_some(data)
 }
 
 /// The objects, by the key the cache records each under, whose sections
@@ -511,5 +519,25 @@ impl Facts {
             }
         }
         Some(Self { defines, referred, naming })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::member_data;
+
+    #[test]
+    fn only_a_unique_archive_member_supplies_the_section_facts() {
+        let data = b"current".as_slice();
+        let old = "lib.unit.1234567.rcgu.o";
+        let current = "lib.unit.89abcde.rcgu.o";
+        let members = [("other.o", &[][..]), (current, data)];
+        for name in [old, current, "lib.unit.rcgu.o"] {
+            assert_eq!(member_data(&members, name), Some(data));
+        }
+        assert_eq!(member_data(&members, "other.o"), Some(&[][..]));
+        assert_eq!(member_data(&members, "other.1234567.o"), None);
+        assert_eq!(member_data(&[(old, &[]), (current, data)], old), None);
+        assert_eq!(member_data(&[("a.o", &[]), ("a.o", data)], "a.o"), None);
     }
 }

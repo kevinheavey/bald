@@ -93,6 +93,40 @@ def relocate (symbols : List Symbol) (m : File) (rs : List Request) (bias : Nat)
     (schedule : List Op) (dw : Bool := false) : File :=
   schedule.foldl (step (bindings symbols rs dw) bias) m
 
+/-- In compiled code a partially applied step can recalculate its
+write for every byte read from the resulting file. With consecutive
+RELR rows that recursively rereads every preceding implicit addend.
+Construct the write before returning the new memory function. -/
+structure RelocatedFile where
+  mem : File
+
+def RelocatedFile.apply (scope : Scope) (bias : Nat) (st : RelocatedFile) (op : Op) : RelocatedFile :=
+  let v := compute scope bias st.mem op
+  let w := FileHistory.word 8 false op.site v
+  ⟨applyWrite st.mem w⟩
+
+def prepareWrites (symbols : List Symbol) (m : File) (rs : List Request) (bias : Nat)
+    (schedule : List Op) (dw : Bool) : RelocatedFile :=
+  schedule.foldl (RelocatedFile.apply (bindings symbols rs dw) bias) ⟨m⟩
+
+theorem prepareWrites_eq (symbols : List Symbol) (m : File) (rs : List Request) (bias : Nat)
+    (schedule : List Op) (dw : Bool) :
+    (prepareWrites symbols m rs bias schedule dw).mem = relocate symbols m rs bias schedule dw := by
+  unfold prepareWrites relocate
+  induction schedule generalizing m with
+  | nil => rfl
+  | cons op ops ih =>
+    rw [List.foldl_cons,List.foldl_cons]
+    exact ih (step (bindings symbols rs dw) bias m op)
+
+def relocatedBytes (symbols : List Symbol) (m : File) (rs : List Request) (bias : Nat)
+    (schedule : List Op) (dw : Bool) :=
+  (prepareWrites symbols m rs bias schedule dw).mem
+
+@[csimp] theorem relocate_compiled : @relocate = @relocatedBytes := by
+  funext symbols m rs bias schedule dw
+  exact (prepareWrites_eq symbols m rs bias schedule dw).symm
+
 theorem apply_sound {dw : Bool} {symbols : List Symbol} {m : File} {rs : List Request}
     (ok : applies symbols m rs dw) (bias : Nat) {schedule : List Op}
     (pm : schedule.Perm (rs.map Request.lower)) :

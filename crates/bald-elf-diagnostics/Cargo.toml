@@ -31,6 +31,7 @@ bald-layout-merge-types.workspace = true
 bald-layout-script-types.workspace = true
 bald-layout-types.workspace = true
 bald-output-io.workspace = true
+bald-output-prepopulate.workspace = true
 bald-elf-cross-refs.workspace = true
 rustc-hash.workspace = true
 bald-par.workspace = true

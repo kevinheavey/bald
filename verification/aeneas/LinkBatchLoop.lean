@@ -32,7 +32,7 @@ noncomputable def runRows (w : Loaded) (l : Layout)
 noncomputable def run (select : SelectorFn) (w : Writer) (j : Job) (l : Layout) (g : Global)
     (id : Nat) (exec : Bool) (idx : Nat) (b : ByteArray) (f : FileInfo)
     (size : b.size ≤ Std.Usize.max) : List Nat → Buffer → Result (Option Buffer) :=
-  runRows (w.load (collect select j l g idx f)) l id exec idx b f size
+  runRows (w.load (collect select j l g idx b f)) l id exec idx b f size
 
 def contents (buf : Buffer) : List Nat := buf.val.map UScalar.val
 
@@ -41,7 +41,9 @@ variable {idx : Nat} {b : ByteArray} {f : FileInfo} {sec : Section} {p : Part}
 variable {size : b.size ≤ Std.Usize.max} {select : SelectorFn}
 
 theorem replay (ready : prepare r = .ok j) (file : Implements j l out)
-    (pick : correct select j l) (mem : p ∈ j.parts) (read : readInfoAs 8 1 b = .ok f)
+    (pick : correct select j l) (mem : p ∈ j.parts) {ms : List ByteArray}
+    (archive : r.members = .ok ms) (member : (r.regular ++ ms)[idx]? = some b)
+    (read : readInfoAs 8 1 b = .ok f) (partition : Partitioned f) (symbols : f.symbols.size ≤ 2^32)
     (host : p.size + 8 ≤ Std.Usize.max)
     (g : Global) (exec : Bool) {ps : List Nat} {rs : List Site}
     (count : p.size = sec.size)
@@ -64,7 +66,8 @@ theorem replay (ready : prepare r = .ok j) (file : Implements j l out)
     obtain ⟨x,get,den,indexed⟩ := decoded size read row.1 row.2
     have active := live a List.mem_cons_self
     have owner := row.2.owner
-    obtain ⟨room,buf,next,frame⟩ := step_ok ready file pick active den indexed mem owner g exec src len host
+    obtain ⟨room,buf,next,frame⟩ :=
+      step_ok ready file pick active den indexed archive member read size partition symbols mem owner g exec src len host
     have one : Replays out (atId l p.block.id).address [a] (contents src) (contents buf) := by
       rw [← owner]
       apply Replays.store file (supported ready) active
