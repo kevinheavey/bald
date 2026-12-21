@@ -145,3 +145,35 @@ fn a_dt_needed_dependency_sizes_a_common_as_gnu_ld_does() {
         t.link_fails(&linker, &["entry.o", &common, "user.so", "-rpath-link", "."], "value");
     }
 }
+
+/// Binutils PR 18720: an executable's hidden versioned definition
+/// (`.symver foo,foo@FOO`) stays local when a library only defines `foo`,
+/// so the library's own calls keep its `foo`; `-E` exports it. (A
+/// library's reference to `foo` is an error to GNU ld, which bald exports.)
+#[test]
+fn a_hidden_version_is_exported_only_when_referenced() {
+    let Some(t) = AsmLinks::ready(&[], true) else { return };
+    let program = t.obj(
+        "program",
+        ".text\n.globl foo\n.type foo,@function\nfoo: ret\n.symver foo,foo@FOO\n\
+         .data\n.quad bar\n",
+    );
+    let definer = t.dso(&gnu_ld(), "definer", ".text\n.globl foo,bar\n.type foo,@function\nfoo: ret\nbar: jmp foo@PLT\n");
+    let exported = |t: &AsmLinks| {
+        t.readelf("--dyn-syms")
+            .lines()
+            .filter_map(|line| line.split_whitespace().nth(7))
+            .filter(|name| name.split('@').next() == Some("foo"))
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let pair = [gnu_ld(), t.bald("ld.bfd")];
+    for (args, expected) in [
+        (vec!["entry.o", &program, &definer], false),
+        (vec!["entry.o", &definer, &program], false),
+        (vec!["-E", "entry.o", &program, &definer], true),
+    ] {
+        t.agree(&pair, &args, exported);
+        assert_eq!(!exported(&t).is_empty(), expected, "{args:?}: {}", t.readelf("--dyn-syms"));
+    }
+}
