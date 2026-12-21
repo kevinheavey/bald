@@ -74,7 +74,7 @@ theorem guard_read {arch j b owner a}
     subst a
     cases jump <;> simp [Island.stop,island] <;> omega
   have row := live (word owner a.first (0x14000000 + (a.stop-a.first)/4))
-    (by simp [Island.guards,hasGuard])
+    (by simp [Island.guards,Island.guardWord,hasGuard])
   have step : branch 5 ((a.stop : Int) - a.first) =
       .ok (0x14000000 + (a.stop-a.first)/4) := by
     rw [branch_exact]
@@ -86,6 +86,48 @@ theorem guard_read {arch j b owner a}
   · rw [read,op]
   · rw [read,delta]
     omega
+
+/-- Each guarded ordinary transfer reaches the callee directly or
+lands on a body with a branch around it in the published image. -/
+theorem guarded_image {initial rs j b r}
+    (linked : backend.relocate initial rs = .ok j ∨ Relax.backend.relocate initial rs = .ok j)
+    (file : (image backend j).encode = some b)
+    (row : r ∈ rs) (kind : r.code = 282 ∨ r.code = 283) (enabled : r.relax = true)
+    (taken : fallthrough r j = false) :
+    let addr := (r.place j : Int) + branchDelta (number b (r.file j) 4)
+    addr = r.destination j ∨ ∃ a : Island, Guard j b r.owner a ∧
+      addr = ((atId (layout j) r.owner).address : Int) + a.offset := by
+  obtain ⟨_,_,_,vs,ws,position,input,placement,enc,live⟩ :=
+    Relax.independent linked row (by rcases kind with h|h <;> simp [h])
+  have test : (r.code == 282 || r.code == 283) = true := by simp [kind]
+  rw [encode,ite_eq_left test] at enc
+  have plan : transferPlan j (stub vs r) r = .ok ws := by
+    simpa only [transferPlan,fallthrough,Fixup.winner,Fixup.destination,Fixup.place,input,placement]
+      using! enc
+  dsimp only
+  obtain ⟨_,_,next⟩ := bind_read plan
+  simp only [taken,Bool.false_eq_true,ite_false] at next
+  obtain ⟨_,_,step⟩ := bind_read next
+  cases found : stub vs r with
+  | none =>
+    rw [found] at step
+    obtain ⟨_,br,done⟩ := bind_read step
+    cases done
+    have read := (branch_site file br (live _ (by simp))).2
+    exact .inl (by rw [read]; omega)
+  | some v =>
+    rw [found] at step
+    obtain ⟨_,_,step⟩ := bind_read step
+    obtain ⟨_,check,next⟩ := bind_read step
+    obtain ⟨_,br,done⟩ := bind_read next
+    cases done
+    have read := (branch_site file br (live _ (by simp))).2
+    have guarded : v.guarded = true := by simpa [enabled] using checked check
+    obtain ⟨⟨_,pass⟩,_⟩ := extended position
+    have shape := settled_shape pass (by simp [Shaped]) v (List.mem_of_find?_eq_some found)
+    rw [guarded] at shape
+    exact .inr ⟨v.toIsland,guard_read file shape (fun _ mem => live _ (by simp [mem])),
+      by rw [read]; omega⟩
 
 private theorem small_read {r : Fixup} {w delta}
     (kind : r.code = 279 ∨ r.code = 280) (fits : r.original < 2^32)

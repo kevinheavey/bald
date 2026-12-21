@@ -93,18 +93,23 @@ private def withVeneers (arch : Backend) (j : Job) (rs : List Fixup) (l : Layout
     let (front,back) := bodies.eraseDups.partition fun (_,_,_,stop) => stop.isSome
     let mut part := p
     let mut cursor := none
+    let mut raised := false
     for (off,_,jump,stop) in front.mergeSort (fun x y => x.1 ≥ y.1) do
       let pos := cursor.getD (stop.getD 0)
       let a := AArch64.island (AArch64.leadingStart pos jump) true jump
       if off != a.offset || a.first < 4 || a.stop != pos then break
       part := {part with block.sites := part.block.sites ++ a.guards p.block.id}
       cursor := some a.first
+      raised := true
     for (off,guarded,jump,_) in back.mergeSort (fun x y => x.1 ≤ y.1) do
       let a := AArch64.island part.size guarded jump
       if off != a.offset then break
+      -- A different placement can put the continuation in this
+      -- space. Only count a guard when its B is present.
+      if guarded && v.read (base+a.first) 4 != some a.guardWord then break
+      raised := raised || guarded
       part := {part with size := a.stop, alignment := max part.alignment (if jump then 4 else 8)
                          block.sites := part.block.sites ++ a.guards p.block.id}
-    let raised := !front.isEmpty || back.any (fun (_,guarded,jump,_) => guarded && !jump)
     return (part,raised)
   let ids := (sized.filter Prod.snd).map (fun x => x.1.block.id)
   return AArch64.fill {j with parts := sized.map Prod.fst} l ids
@@ -218,7 +223,8 @@ def arm (p : InputPlan) (l : Layout) (b : ByteArray) (r : Fixup) : ResultOf (Lis
   need (partPermissions caller == 5 && dest % 4 == 0 && (dest : Int) == r.destination j l &&
     (loads b).any fun h => h.flags == 5 && h.segment.kind == 1 && h.segment.vaddr ≤ via &&
       via+n ≤ h.segment.vaddr+h.segment.filesz) "invalid AArch64 veneer"
-  if r.relax then
+  if r.relax && (p.arch.extend r.code ||
+      !(AArch64.Returns.continues j l caller || AArch64.Returns.terminal p.rows caller)) then
     let base := (atId l r.owner).address
     if let some stop := r.leadingEnd then
       need (base+4 ≤ via && via+n ≤ base+stop) "misplaced leading island"

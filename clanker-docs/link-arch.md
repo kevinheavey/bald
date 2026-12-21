@@ -254,6 +254,30 @@ The checker replays the script with the original contribution sizes
 or with the caller's contiguous literal veneers included. It checks
 the path in the file even if a direct branch would also fit.
 
+### Returning past ordinary veneers
+
+A BL in the last word of an input can return to the first word of the
+next one. Inserting a literal veneer there would send the return back
+through the callee. The [planner](../verification/LinkReferenceAArch64Return.lean)
+uses the packed order, including script reordering. At an adjacent pair
+of executable contributions it guards the veneers on both sides unless
+the first input ends with an unconditional JUMP26. This works by default
+with either setting of `--relax`. Each guard branches over one body.
+
+A new four-byte alignment gap before the caller gets a NOP. If the guard
+chain ends in natural alignment padding before the next contribution in
+the same executable load, the linker writes a NOP for four bytes or a
+single in-range B across a larger gap. The layout must remain unchanged.
+The [proofs](../verification/LinkReferenceAArch64ReturnProofs.lean)
+cover guard selection, gap endpoints and the instruction in the ELF.
+The [transfer proof](../verification/LinkReferenceAArch64Conditional.lean)
+reads the guard around each selected indirect body for a protected B or BL.
+
+The [tests](../verification/link_arch_returns.py) return across two bodies,
+aligned continuations and separate executable output sections. They check
+that the audit also accepts a linker placing its veneer after the continuation,
+and rejects a veneer entered directly at the return address.
+
 ### Conditional range extension
 
 By default TSTBR14 and CONDBR19 must reach their targets directly.

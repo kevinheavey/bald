@@ -65,6 +65,7 @@ def transferPlan (j : Job) (v : Option Veneer) (r : Fixup) (l : Layout := layout
   need (decide (0 ≤ dest ∧ dest < 2^64)) "address outside ELF64"
   if let some stub := v then
     need (dest % 4 == 0) "unaligned veneer target"
+    need (!r.relax || stub.guarded) "unguarded return into a veneer"
     let addr := (atId l r.owner).address + stub.offset
     let w ← branch (opcode r) ((addr : Int) - pc)
     return Arch.word r.owner r.offset w :: veneerWords r stub.offset ++ stub.guards r.owner
@@ -139,7 +140,7 @@ def backend : Backend where
   machine := 183
   marker := fun c => c == 0 || c == 256
   patch := (· == 316)
-  selectRows j rs trial := Patch.select j rs trial
+  selectRows j rs trial := Returns.protect j <$> Patch.select j rs trial
   got := usesGot
   gotBase := usesBase
   gotAddend := (· == 315)

@@ -27,6 +27,7 @@ from link_arch_optimize import optimize
 from link_arch_pairs import pairs
 from link_arch_patch import patches
 from link_arch_relax import alignment, cascade, widths
+from link_arch_returns import returns
 from link_arch_riscv import addresses, compiler, control, differences
 from link_arch_rvgot import rv_got_pairs
 from link_arch_tables import tables
@@ -347,6 +348,7 @@ def main():
     with tempfile.TemporaryDirectory() as directory, chdir(directory):
         aarch64(args)
         veneers(args)
+        returns(args)
         islands(args)
         leading(args)
         aligned_fallthrough(args)
