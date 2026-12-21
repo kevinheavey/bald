@@ -16273,6 +16273,7 @@ dependencies = [
  "bald-pe-arm64ec-order",
  "bald-pe-arm64ec-thunks",
  "bald-pe-image-layout",
+ "bald-pe-security",
  "bald-pe-write-plan",
  "bald-pe-write-prepare",
  "bald-pe-write-types",

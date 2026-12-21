@@ -61,24 +61,35 @@ impl ExportThunks {
         Self(export::thunks(objects, prepared, entry))
     }
 
-    /// How many thunks `/guard:cf` lists, as lld-link does: the entry
-    /// point's and the exports'.
+    /// The most `/guard:cf` entries the thunks add: each thunk the link
+    /// makes, and the function it enters, and each of an object's own the
+    /// entry point or an export lists.
     pub fn guarded(&self) -> usize {
-        self.0.iter().filter(|thunk| guarded(thunk)).count()
+        self.0.iter().map(|thunk| if thunk.custom.is_none() { 2 } else { usize::from(listed(thunk)) }).sum()
     }
 }
 
-/// An export thunk `/guard:cf` lists: the entry point's or an export's.
-fn guarded(thunk: &export::Thunk) -> bool {
+/// An export thunk `/guard:cf` lists whatever else takes its address: the
+/// entry point's or an export's.
+fn listed(thunk: &export::Thunk) -> bool {
     thunk.entry || !thunk.exports.is_empty()
 }
 
 impl Image {
-    /// The RVAs of the thunks `ExportThunks::guarded` counts.
-    pub fn guard_rvas(&self, prepared: &Prepared<'_>) -> Vec<u64> {
+    /// The thunks `/guard:cf` may list (`ExportThunks::guarded`). An
+    /// object's own lists only itself, a function of its own, as lld-link's.
+    pub fn guard_thunks(&self, prepared: &Prepared<'_>) -> Vec<bald_pe_security::GuardThunk> {
         (self.export_thunks.iter().enumerate())
-            .filter(|(_, thunk)| guarded(thunk))
-            .map(|(at, _)| self.thunk_rva(prepared, at))
+            .filter(|(_, thunk)| thunk.custom.is_none() || listed(thunk))
+            .map(|(at, thunk)| bald_pe_security::GuardThunk {
+                rva: self.thunk_rva(prepared, at),
+                target: thunk.custom.is_none().then(|| {
+                    let (section, value) = thunk.target;
+                    let (out, offset) = position(prepared, section);
+                    prepared.outsecs[out.index()].rva + offset + u64::from(value)
+                }),
+                listed: listed(thunk),
+            })
             .collect()
     }
 

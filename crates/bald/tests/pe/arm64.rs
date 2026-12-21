@@ -1110,6 +1110,48 @@ fn arm64ec_guard_cf_lists_the_entry_and_export_thunks() {
     }
 }
 
+/// An x64 object's address of a hybrid patchable function is its `EXP+`
+/// thunk's. `/guard:cf` lists the thunk and the `$hp_target` function it
+/// enters, as lld-link's `maybeAddAddressTakenFunction` does, beside the
+/// entry point's thunk and function: four targets.
+#[test]
+fn arm64ec_guard_cf_lists_a_hybrid_patchable_thunk_and_its_target() {
+    let Some(t) = P::with_tools() else { return };
+    let config = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/pe_upstream/lld/fixtures/lld/test/COFF/Inputs/loadconfig-arm64ec.s"),
+    )
+    .unwrap();
+    let config = t.assemble("config", "arm64ec-windows", &config);
+    let code = t.assemble(
+        "code",
+        "arm64ec-windows",
+        ".def start; .scl 2; .type 32; .endef\n.globl start\nstart: ret\n\
+         .section .text,\"x\",discard,\"#patchable_func$hp_target\"\n\
+         .globl \"#patchable_func$hp_target\"\n\"#patchable_func$hp_target\": mov w0, #2\nret\n\
+         .def \"EXP+#patchable_func\"; .scl 2; .type 32; .endef\n\
+         .weak patchable_func\npatchable_func = \"EXP+#patchable_func\"\n",
+    );
+    let caller = t.assemble("caller", "x86_64-windows", ".text\n.globl xcall\nxcall: jmp patchable_func\n");
+    let exe = t.path("patchable.exe");
+    run(bald_msvc("start", &exe)
+        .args(["/machine:arm64ec", "/guard:cf", "/include:xcall"])
+        .args([&code, &caller, &config]));
+    let headers = readobj(&["--file-headers", "--coff-load-config"], &exe);
+    let base = headers.lines().find_map(|line| line.trim().strip_prefix("ImageBase:")).unwrap();
+    let base = u64::from_str_radix(base.trim().trim_start_matches("0x"), 16).unwrap();
+    let table = headers.split("GuardFidTable [").nth(1).unwrap().split(']').next().unwrap();
+    let fids: Vec<u64> = table
+        .split_whitespace()
+        .map(|value| u64::from_str_radix(value.trim_start_matches("0x"), 16).unwrap() - base)
+        .collect();
+    let within = |name: &[u8]| {
+        let (rva, bytes) = pe_section(&exe, name);
+        fids.iter().filter(|&&fid| (rva..rva + bytes.len() as u64).contains(&fid)).count()
+    };
+    assert_eq!((within(b".text"), within(b".hexpthk"), fids.len()), (2, 2, 4), "{headers}");
+}
+
 /// An ARM64EC delay-load helper an object defines only in its ARM64EC
 /// spelling, without the anti-dependency alias compilers add, still serves
 /// `/delayload`, as lld-link's plain name resolves to it.
