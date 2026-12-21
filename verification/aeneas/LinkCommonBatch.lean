@@ -62,4 +62,9 @@ theorem audit_requests (ready : prepare r = .ok j) (ok : auditImage j out = .ok 
   let file := ((auditImage_iff ..).mp ok).2
   all_parts ready file host (requests_correct ready file small)
 
+theorem stripped_requests (ready : prepare r = .ok j) (ok : Stripped.audit j out = .ok l)
+    (host : InCore r) (small : (catalog j).length ≤ 2^64) : Agrees fromRequests r j l out :=
+  let file := ((Stripped.audit_iff ..).mp ok).2
+  all_parts ready file host (requests_correct ready file small)
+
 end LinkReference.Batch

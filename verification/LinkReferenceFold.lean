@@ -137,7 +137,7 @@ variable {r : Request} {j : Job}
 
 theorem representable (ok : prepare r = .ok j)
     (m : d ∈ requests (unmasked j.source.input) k) :
-    d.size < 2^64 ∧ d.value ∣ 4096 ∧ d.kind = 1 := by
+    d.size < 2^64 ∧ d.value ∣ maxAlignment ∧ d.kind = 1 := by
   obtain ⟨_,_,inputs⟩ := input_declarations ok
   obtain ⟨mem,yes,_⟩ := requests_iff.mp m
   obtain ⟨_,someName⟩ := Option.ne_none_iff_exists'.mp yes
@@ -148,7 +148,7 @@ theorem representable (ok : prepare r = .ok j)
   rw [table.2.2.2.2.2.2]
   exact (Metadata.number_octets b (st.start + i * 24 + 16) 8).1
 
-def Fits (d : Defn) := d.common ≠ none → d.size < 2^64 ∧ d.value ∣ 4096 ∧ d.kind = 1
+def Fits (d : Defn) := d.common ≠ none → d.size < 2^64 ∧ d.value ∣ maxAlignment ∧ d.kind = 1
 
 theorem inputs (ok : prepare r = .ok j) {k : Nat} :
     ∀ d ∈ rows (unmasked j.source.input) k, Fits d := by
@@ -168,7 +168,8 @@ theorem fits (fit : ∀ d ∈ rows ds k, Fits d) :
     obtain ⟨my,yc,ky⟩ := requests_iff.mp n
     have sz := (fit x (List.mem_filter.mpr ⟨mx,by simp [kx]⟩) xc).1
     have al := (fit y (List.mem_filter.mpr ⟨my,by simp [ky]⟩) yc).2.1
-    have bound := Nat.le_of_dvd (by decide : 0 < 4096) al
+    have bound := Nat.le_of_dvd (by decide : 0 < maxAlignment) al
+    unfold maxAlignment at bound
     simp only [summary,← s,← a]
     omega
 

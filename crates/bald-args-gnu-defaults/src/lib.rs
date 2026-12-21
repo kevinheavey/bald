@@ -135,8 +135,11 @@ pub fn version(lld: bool) -> String {
     if lld {
         lld_version::<true>()
     } else {
+        // Gentoo's glibc probe takes the first version and Linux takes the last
+        // word. Keep Bald's own release visible between those two positions.
+        const BINUTILS: &str = "2.44";
         let version = bald_args_spelling::program::cli_version(env!("CARGO_PKG_VERSION"));
-        format!("GNU ld (bald-{version}; GNU Binutils compatible) 2.44\n")
+        format!("GNU ld (GNU Binutils {BINUTILS} compatible, bald-{version}) {BINUTILS}\n")
     }
 }
 

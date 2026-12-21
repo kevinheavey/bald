@@ -1,6 +1,7 @@
 import LinkObjects
+import DynThinIndex
 
-/-! One GNU archive with a 32-bit "/" symbol index and optional "//" names.
+/-! One GNU archive with a "/" or "/SYM64/" symbol index and optional "//" names.
 Recover members by walking physical headers independently of the index.
 An index entry addresses the header, not the ELF data that follows it. -/
 namespace LinkObjects
@@ -61,6 +62,7 @@ def longNames (b : ByteArray) : ResultOf LongNames := do
 
 inductive NameField where
   | index
+  | sym64
   | table
   | member (starts : LongNames)
 
@@ -68,6 +70,9 @@ def nameField (b : ByteArray) (pos : Nat) (kind : NameField) : ResultOf ByteArra
   match kind with
   | .index =>
     need ((b.extract pos (pos+16)).data == "/               ".toUTF8.data) "expected GNU index"
+    return .empty
+  | .sym64 =>
+    need ((b.extract pos (pos+16)).data == "/SYM64/         ".toUTF8.data) "expected GNU 64-bit index"
     return .empty
   | .table =>
     need ((b.extract pos (pos+16)).data == "//              ".toUTF8.data) "bad archive name table"
@@ -98,23 +103,29 @@ def headerAt (b : ByteArray) (pos : Nat) (kind : NameField) :
   need (size % 2 == 0 || (stop < b.size && bytes b stop == 10)) "missing archive alignment byte"
   return (b.extract (pos+60) stop, stop + size % 2, label)
 
-private def big32 (b : ByteArray) (i : Nat) : Nat :=
-  ((bytes b i * 256 + bytes b (i+1)) * 256 + bytes b (i+2)) * 256 + bytes b (i+3)
+def indexEntry (r : Relr.Dynamic.Thin.Row) : Entry := ⟨r.1,key r.2⟩
 
-def readIndex (b : ByteArray) : ResultOf (List Entry) := do
-  let count := big32 b 0
-  let mut pos := 4 + 4*count
-  need (pos ≤ b.size) "truncated archive index"
-  let mut entries := []
-  for i in [:count] do
-    let name ← Objects.stringAt b pos b.size
-    need (!name.isEmpty) "bad archive index name"
-    entries := Entry.mk (big32 b (4+4*i)) (key name) :: entries
-    pos := pos + name.length + 1
-  -- GNU ar can include a final NUL to round the table to an even size.
+def namesEnd (rs : List Relr.Dynamic.Thin.Row) (wide : Bool) :=
+  (rs.length+1)*(if wide then 8 else 4) + (rs.map fun r => r.2.length+1).sum
+
+/-- The static profile checks all names and requires an exact end or a
+single GNU NUL padding byte. The shared decoder also serves readers
+that only consume the declared prefix of a map. -/
+def readIndex (b : ByteArray) (wide : Bool := false) : ResultOf (List Entry) := do
+  let rows ← Relr.Dynamic.Thin.decode b wide
+  need (rows.all fun r => !r.2.isEmpty) "bad archive index name"
+  let pos := namesEnd rows wide
   need (pos == b.size || (pos % 2 == 1 && pos+1 == b.size && bytes b pos == 0))
     "extra archive index data"
-  return entries.reverse
+  return rows.map indexEntry
+
+def mapHeader (wide : Bool) : NameField := if wide then .sym64 else .index
+
+def indexAtStart (b : ByteArray) : ResultOf (List Entry × Nat) := do
+  let wide := (b.extract 8 24).data == "/SYM64/         ".toUTF8.data
+  let (table, start, _) ← headerAt b 8 (mapHeader wide)
+  let index ← readIndex table wide
+  return (index,start)
 
 def published (mode : ReadMode) (o : Object) : Object :=
   match mode with
@@ -138,8 +149,7 @@ def scan (b : ByteArray) (mode : ReadMode) (names : LongNames) :
 def directory (b : ByteArray) : ResultOf (List Entry × LongNames × Nat) := do
   need ((b.extract 0 8).data == "!<arch>\n".toUTF8.data) "bad archive magic"
   if b.size == 8 then return ([],[],8)
-  let (table, start, _) ← headerAt b 8 .index
-  let index ← readIndex table
+  let (index, start) ← indexAtStart b
   if bytes b start == 47 && bytes b (start+1) == 47 then
     let (data, pos, _) ← headerAt b start .table
     let names ← longNames data

@@ -16,6 +16,14 @@ use bald_elf_types::{SHF_ALLOC, SHF_COMPRESSED, SHN_XINDEX, SHT_NOBITS, SHT_PROG
 /// The `ELFCOMPRESS_*` type for a section name, or `None` to keep it raw.
 pub type Scheme<'a> = dyn Fn(&[u8]) -> Option<u32> + Sync + 'a;
 
+/// GNU ld 2.44 caps file padding at the ELF word size for partial links.
+/// The full address alignment travels in sh_addralign to the next link.
+/// Keep invalid alignments intact for the layout planner to diagnose.
+#[inline]
+pub fn file_alignment(alignment: u64, word: u64, lld: bool) -> u64 {
+    if !lld && alignment.is_power_of_two() { alignment.min(word) } else { alignment }
+}
+
 /// Field access in the image's class and byte order.
 #[derive(Clone, Copy)]
 struct Format {
@@ -69,6 +77,13 @@ struct Section {
     align: u64,
 }
 
+/// Keep the compression header and codec shards separate until each
+/// can be written at its final offset.
+struct Replacement {
+    size: usize,
+    parts: Vec<Vec<u8>>,
+}
+
 /// Header field offsets: (sh_name, sh_type, sh_flags, sh_offset, sh_size,
 /// sh_link, sh_addralign) for ELF64, then ELF32.
 const SHDR64: [usize; 7] = [0, 4, 8, 24, 32, 40, 48];
@@ -85,22 +100,129 @@ pub fn cached(
     cache: (bald_input_cache_state::CacheRead<'_>, bool, bool),
     lld: bool,
 ) -> Result<Option<Vec<u8>>> {
+    plan(par, image, scheme, cache, lld, &[])?.map(|plan| plan.assemble(image)).transpose()
+}
+
+pub enum Compressed {
+    InPlace(usize),
+    Owned(Vec<u8>),
+}
+
+/// Rewrite the mapped output in place when the layout allows. Increasing
+/// the alignment of a section can push a later section to the right, in
+/// which case we keep the source intact and build a separate image.
+pub fn compact(
+    par: &bald_par::Par,
+    image: &mut [u8],
+    scheme: &Scheme<'_>,
+    cache: (bald_input_cache_state::CacheRead<'_>, bool, bool),
+    lld: bool,
+) -> Result<Option<Compressed>> {
+    compact_with_tables(par, image, scheme, cache, lld, &[])
+}
+
+/// An uncompressed relocation table may still live in its planning
+/// buffer. The original offsets identify the deferred tables in file
+/// order. If nothing shrinks, materialize them at those offsets.
+pub fn compact_with_tables(
+    par: &bald_par::Par,
+    image: &mut [u8],
+    scheme: &Scheme<'_>,
+    cache: (bald_input_cache_state::CacheRead<'_>, bool, bool),
+    lld: bool,
+    tables: &[(usize, &[u8])],
+) -> Result<Option<Compressed>> {
+    if let Some(plan) = plan(par, image, scheme, cache, lld, tables)? {
+        return plan.install(par, image).map(Some);
+    }
+    for &(at, bytes) in tables {
+        let dst = image
+            .get_mut(at..)
+            .and_then(|tail| tail.get_mut(..bytes.len()))
+            .context("deferred relocation table is out of range")?;
+        bald_output_build::copy_partial_table(par, dst, bytes);
+    }
+    Ok(None)
+}
+
+enum Part<'a> {
+    Table(&'a [u8]),
+    Original(std::ops::Range<usize>),
+    Bytes(Vec<u8>),
+}
+
+/// Parts in destination order, including both headers. The gaps are zero.
+struct Plan<'a> {
+    parts: Vec<(usize, Part<'a>)>,
+    len: usize,
+}
+
+impl Plan<'_> {
+    fn install(self, par: &bald_par::Par, image: &mut [u8]) -> Result<Compressed> {
+        // For each raw part, all earlier writes must end at or below its
+        // source. The part's own move can overlap. Empty sections (e.g.
+        // .note.GNU-stack at offset zero) have no bytes to protect.
+        let fits = self.len <= image.len()
+            && self.parts.iter().all(|(at, part)| match part {
+                Part::Original(range) => range.is_empty() || *at <= range.start,
+                Part::Bytes(_) | Part::Table(_) => true,
+            });
+        if !fits {
+            return Ok(Compressed::Owned(self.assemble(image)?));
+        }
+        let mut end = 0;
+        for (at, part) in self.parts {
+            image[end..at].fill(0);
+            match part {
+                Part::Original(range) => {
+                    end = at + range.len();
+                    if range.start != at && !range.is_empty() {
+                        image.copy_within(range, at);
+                    }
+                }
+                Part::Table(bytes) => {
+                    end = at + bytes.len();
+                    bald_output_build::copy_partial_table(par, &mut image[at..end], bytes);
+                }
+                Part::Bytes(bytes) => {
+                    end = at + bytes.len();
+                    image[at..end].copy_from_slice(&bytes);
+                }
+            }
+        }
+        debug_assert_eq!(end, self.len);
+        Ok(Compressed::InPlace(end))
+    }
+
+    fn assemble(self, image: &[u8]) -> Result<Vec<u8>> {
+        let mut out = Vec::new();
+        out.try_reserve_exact(self.len).context("cannot allocate compressed relocatable image")?;
+        for (at, part) in self.parts {
+            out.resize(at, 0);
+            out.extend_from_slice(match &part {
+                Part::Bytes(bytes) => bytes,
+                Part::Table(bytes) => bytes,
+                Part::Original(range) => &image[range.clone()],
+            });
+        }
+        Ok(out)
+    }
+}
+
+fn plan<'a>(
+    par: &bald_par::Par,
+    image: &[u8],
+    scheme: &Scheme<'_>,
+    cache: (bald_input_cache_state::CacheRead<'_>, bool, bool),
+    lld: bool,
+    tables: &[(usize, &'a [u8])],
+) -> Result<Option<Plan<'a>>> {
     let compression = bald_debug_compress::reuse::Cache::new(
         cache.0,
         cache.1,
         bald_relink_reuse::ReuseStore::ElfPartialCompression,
         cache.2,
     );
-    compress_impl(par, image, scheme, &compression, lld)
-}
-
-fn compress_impl(
-    par: &bald_par::Par,
-    image: &[u8],
-    scheme: &Scheme<'_>,
-    compression: &bald_debug_compress::reuse::Cache<'_>,
-    lld: bool,
-) -> Result<Option<Vec<u8>>> {
     if image.len() < 0x34 || image[..4] != *b"\x7fELF" {
         bail!("relocatable output is not an ELF file");
     }
@@ -153,10 +275,10 @@ fn compress_impl(
         return Ok(None);
     }
     // Each section's replacement bytes, compressed in parallel.
-    let compressed: Vec<Option<Vec<u8>>> = {
+    let mut compressed = {
         par.iter(&sections)
             .enumerate()
-            .map_par(|par, (index, section)| -> Result<Option<Vec<u8>>> {
+            .map_par(|par, (index, section)| -> Result<_> {
                 if !eligible(index, section) {
                     return Ok(None);
                 }
@@ -164,70 +286,161 @@ fn compress_impl(
                     return Ok(None);
                 };
                 let data = contents(section)?;
-                let stream = if ch_type == bald_elf_types::ELFCOMPRESS_ZSTD {
-                    compression.zstd(par, data)
+                let mut parts = if ch_type == bald_elf_types::ELFCOMPRESS_ZSTD {
+                    compression.zstd_parts(par, data)
                 } else {
-                    compression.zlib(par, data, bald_debug_compress::ZLIB_LEVEL)
+                    compression.zlib_parts(par, data, bald_debug_compress::ZLIB_LEVEL)
                 };
                 // Elf64_Chdr: type, reserved, size, alignment; Elf32_Chdr has
                 // no reserved word.
                 let chdr = if format.class64 { 24 } else { 12 };
-                let mut blob = vec![0u8; chdr];
-                format.write(&mut blob, 0, 4, u64::from(ch_type));
-                format.write(&mut blob, chdr - 2 * word, word, section.size);
-                format.write(&mut blob, chdr - word, word, section.align);
-                blob.extend_from_slice(&stream);
-                Ok(((blob.len() as u64) < section.size).then_some(blob))
+                let mut header = vec![0u8; chdr];
+                format.write(&mut header, 0, 4, u64::from(ch_type));
+                format.write(&mut header, chdr - 2 * word, word, section.size);
+                format.write(&mut header, chdr - word, word, section.align);
+                let size = chdr + parts.iter().map(Vec::len).sum::<usize>();
+                parts.insert(0, header);
+                Ok(((size as u64) < section.size).then_some(Replacement { size, parts }))
             })
-            .collect::<Result<_>>()
+            .collect::<Result<Vec<_>>>()
     }?;
     if compressed.iter().all(Option::is_none) {
         return Ok(None);
     }
-    // Lay the file out again: the header, every section's bytes in their
-    // original order and alignment, then the section headers.
-    let ehdr = if format.class64 { 64 } else { 52 };
+    // Keep the original section order and apply the same file alignment
+    // policy as the uncompressed layout, including for raw sections.
+    let ehdr: usize = if format.class64 { 64 } else { 52 };
     let mut order: Vec<usize> = (1..count).filter(|&i| sections[i].kind != SHT_NOBITS).collect();
     order.sort_by_key(|&i| sections[i].offset);
-    let mut out = image[..ehdr].to_vec();
-    let mut offsets: Vec<u64> = sections.iter().map(|s| s.offset).collect();
-    let mut sizes: Vec<u64> = sections.iter().map(|s| s.size).collect();
-    for index in order {
+    // Compute the final size first. Growing the buffer as we append
+    // sections can move large relocation tables several times.
+    let mut end = ehdr;
+    let mut offsets = vec![0usize; count];
+    for &index in &order {
         let section = &sections[index];
-        let align = if !lld && compressed[index].is_some() { word } else { section.align.max(1) as usize };
-        out.resize(out.len().next_multiple_of(align), 0);
-        offsets[index] = out.len() as u64;
-        match &compressed[index] {
-            Some(blob) => {
-                sizes[index] = blob.len() as u64;
-                out.extend_from_slice(blob);
-            }
-            None => out.extend_from_slice(contents(section)?),
-        }
+        let align = if !lld && compressed[index].is_some() {
+            word
+        } else {
+            let align = file_alignment(section.align, word as u64, lld);
+            usize::try_from(align.max(1)).context("section alignment exceeds address space")?
+        };
+        offsets[index] = end.checked_next_multiple_of(align).context("section alignment overflows")?;
+        let size = match &compressed[index] {
+            Some(replacement) => replacement.size,
+            None => contents(section)?.len(),
+        };
+        end = offsets[index].checked_add(size).context("section extent overflows")?;
     }
-    out.resize(out.len().next_multiple_of(word), 0);
-    let new_shoff = out.len();
-    out.extend_from_slice(image.get(shoff..shoff + count * entsize).context("section headers are out of range")?);
-    format.write(&mut out, shoff_at, word, new_shoff as u64);
+    let new_shoff = end.checked_next_multiple_of(word).context("section header offset overflows")?;
+    let mut headers = image.get(shoff..shoff + count * entsize).context("section headers are out of range")?.to_vec();
+    let len = new_shoff.checked_add(headers.len()).context("relocatable image size overflows")?;
+    let mut header = image[..ehdr].to_vec();
+    format.write(&mut header, shoff_at, word, new_shoff as u64);
     for (index, section) in sections.iter().enumerate().skip(1) {
-        let at = new_shoff + index * entsize;
+        let at = index * entsize;
         if section.kind != SHT_NOBITS {
-            format.write(&mut out, at + fields[3], word, offsets[index]);
+            format.write(&mut headers, at + fields[3], word, offsets[index] as u64);
         }
-        if compressed[index].is_some() {
-            format.write(&mut out, at + fields[2], word, section.flags | SHF_COMPRESSED);
-            format.write(&mut out, at + fields[4], word, sizes[index]);
+        if let Some(replacement) = &compressed[index] {
+            format.write(&mut headers, at + fields[2], word, section.flags | SHF_COMPRESSED);
+            format.write(&mut headers, at + fields[4], word, replacement.size as u64);
             if !lld {
-                format.write(&mut out, at + fields[6], word, word as u64);
+                format.write(&mut headers, at + fields[6], word, word as u64);
             }
         }
     }
-    Ok(Some(out))
+    let mut parts = vec![(0, Part::Bytes(header))];
+    let mut pending = tables.iter().peekable();
+    for index in order {
+        let mut at = offsets[index];
+        if let Some(replacement) = compressed[index].take() {
+            for bytes in replacement.parts {
+                let size = bytes.len();
+                parts.push((at, Part::Bytes(bytes)));
+                at += size;
+            }
+        } else {
+            let section = &sections[index];
+            let start = section.offset as usize;
+            if section.kind == bald_elf_types::SHT_RELA
+                && section.size != 0
+                && let Some(&&(offset, bytes)) = pending.peek()
+                && offset == start
+            {
+                anyhow::ensure!(section.size == bytes.len() as u64, "deferred relocation table size mismatch");
+                parts.push((at, Part::Table(bytes)));
+                pending.next();
+            } else {
+                parts.push((at, Part::Original(start..start + section.size as usize)));
+            }
+        }
+    }
+    anyhow::ensure!(pending.next().is_none(), "missing deferred relocation table");
+    parts.push((new_shoff, Part::Bytes(headers)));
+    Ok(Some(Plan { parts, len }))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn in_place_moves_may_overlap_and_clear_alignment_gaps() {
+        let mut image: Vec<u8> = (0..64).collect();
+        let original = image.clone();
+        let plan = Plan {
+            parts: vec![
+                (0, Part::Bytes(vec![99; 5])),
+                (5, Part::Original(0..0)),
+                (8, Part::Original(8..11)),
+                (12, Part::Original(14..34)),
+                (32, Part::Bytes(vec![66; 7])),
+                (40, Part::Original(45..54)),
+                (56, Part::Bytes(vec![55; 4])),
+            ],
+            len: 60,
+        };
+        let Compressed::InPlace(len) = bald_test_support_par::par(|par| plan.install(par, &mut image)).unwrap() else {
+            panic!("unexpected allocation")
+        };
+        assert_eq!(len, 60);
+        let mut expected = vec![0; len];
+        expected[..5].fill(99);
+        expected[8..11].copy_from_slice(&original[8..11]);
+        expected[12..32].copy_from_slice(&original[14..34]);
+        expected[32..39].fill(66);
+        expected[40..49].copy_from_slice(&original[45..54]);
+        expected[56..].fill(55);
+        assert_eq!(&image[..len], expected);
+    }
+
+    #[test]
+    fn rightward_moves_and_growth_preserve_the_source() {
+        let original: Vec<u8> = (0..64).collect();
+        for (start, len) in [(6, 32), (12, 72)] {
+            let mut image = original.clone();
+            let plan = Plan {
+                parts: vec![
+                    (0, Part::Bytes(vec![99; 8])),
+                    (8, Part::Original(start..start + 12)),
+                    (20, Part::Table(b"table")),
+                    (len - 1, Part::Bytes(vec![55])),
+                ],
+                len,
+            };
+            let Compressed::Owned(bytes) = bald_test_support_par::par(|par| plan.install(par, &mut image)).unwrap()
+            else {
+                panic!("unsafe in-place move")
+            };
+            assert_eq!(image, original);
+            assert_eq!(bytes.len(), len);
+            assert_eq!(&bytes[..8], &[99; 8]);
+            assert_eq!(&bytes[8..20], &original[start..start + 12]);
+            assert_eq!(&bytes[20..25], b"table");
+            assert!(bytes[25..len - 1].iter().all(|&b| b == 0));
+            assert_eq!(bytes[len - 1], 55);
+        }
+    }
 
     #[test]
     fn ineligible_sections_keep_name_validation_and_never_call_the_scheme() {

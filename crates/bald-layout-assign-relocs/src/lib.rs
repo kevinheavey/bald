@@ -5,9 +5,7 @@ pub mod script_fields;
 mod tls_calls;
 
 use anyhow::Result;
-use bald_par::ParIteratorExt;
 use bald_x86_got_relax::{GotReach, GotUse, classify_gotpcrel_for, gotpcrel_reach};
-use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 
 use bald_elf_abi::{Rela, Sym};
@@ -17,6 +15,7 @@ use bald_elf_types::{
 };
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileId, FileRef, InputSectionId, InputSymbolId, ObjectFile, SymbolId};
+use bald_layout_emit_relocs::ordered::Records;
 use bald_layout_merge_types::{FragMap, OutputSection, OutputSectionId};
 use bald_layout_placement::{DROPPED, Deletions, MERGE_SEC, Placement};
 use bald_layout_types::{OutputRelocationPlan, OutputRelocationSection, SymChunk};
@@ -164,13 +163,8 @@ pub fn build<'link>(par: &bald_par::Par, inputs: EmitRelocInputs<'_, 'link>) -> 
         local_base.push(at);
         at += chunk.len() as u32;
     }
-    // One pass over the placements, in parallel per file, into a bucket
-    // per relocation section — rather than a scan of every section in the
-    // link once per output section, which is quadratic in a link with a
-    // hundred of them.
     let slot_of: FxHashMap<_, usize> =
         emit_reloc_secs.iter().enumerate().map(|(slot, plan)| (plan.target, slot)).collect();
-    let slots_per_file = emit_reloc_secs.len();
     // A script that hosts the rebuilt `.eh_frame` in another output section
     // relocates that host: find it by the address it gave the frames.
     let eh_slot = eh.0.and_then(|eh| {
@@ -180,9 +174,36 @@ pub fn build<'link>(par: &bald_par::Par, inputs: EmitRelocInputs<'_, 'link>) -> 
             plan.target != eh && host.addr <= at && at < host.addr + host.size.max(1)
         })
     });
-    let mut per_file: Vec<Vec<Rela>> = (0..files.len() * slots_per_file).map(|_| Vec::new()).collect();
-    par.chunks_mut(&mut per_file, slots_per_file).zip(par.iter(files).enumerate()).try_for_each_par(
-        |par, (buckets, (fi, obj))| -> Result<()> {
+    let slot_of = &slot_of;
+    let sections = |fi: usize| {
+        placements[fi].iter().enumerate().filter_map(move |(shndx, p)| {
+            let (out, rebuilt) = p.out_sec.relocation_target(eh.0)?;
+            let slot = slot_of.get(&out).copied().or(eh_slot.filter(|_| rebuilt))?;
+            let input = InputSectionId::from_usize_unchecked(fi, shndx);
+            (!icf_folded.contains(&input)).then_some((shndx, p, out, rebuilt, slot, input))
+        })
+    };
+    let count = |fi: usize, row: &mut [usize]| -> Result<()> {
+        for (shndx, _, _, rebuilt, slot, input) in sections(fi) {
+            let removed = deletions.section(input);
+            row[slot] += if !rebuilt && removed.is_none() {
+                files[fi].relocation_count(shndx)
+            } else {
+                let mut mapped = bald_layout_emit_relocs::frames::offsets(eh.1, input);
+                files[fi]
+                    .relas_for(shndx)?
+                    .iter()
+                    .filter(|r| {
+                        removed.is_none_or(|d| d.emits_record(r.r_offset)) && (!rebuilt || mapped(r.r_offset).is_some())
+                    })
+                    .count()
+            };
+        }
+        Ok(())
+    };
+    let emit_relocs =
+        bald_layout_emit_relocs::ordered::tables(par, emit_reloc_secs, files.len(), count, |par, fi, buckets| {
+            let obj = &files[fi];
             let got2 = if obj.e_machine == bald_elf_types::EM_PPC {
                 obj.sections
                     .iter()
@@ -192,17 +213,7 @@ pub fn build<'link>(par: &bald_par::Par, inputs: EmitRelocInputs<'_, 'link>) -> 
             } else {
                 0
             };
-            for (shndx, p) in placements[fi].iter().enumerate() {
-                let Some((output_section, rebuilt)) = p.out_sec.relocation_target(eh.0) else {
-                    continue;
-                };
-                let Some(slot) = slot_of.get(&output_section).copied().or(eh_slot.filter(|_| rebuilt)) else {
-                    continue;
-                };
-                let input = InputSectionId::from_usize_unchecked(fi, shndx);
-                if icf_folded.contains(&input) {
-                    continue;
-                }
+            for (shndx, p, output_section, rebuilt, slot, input) in sections(fi) {
                 let sec_addr = outsecs[output_section].addr;
                 let unallocated = obj.sections[shndx].sh_flags & bald_elf_types::SHF_ALLOC == 0;
                 // Relaxation moved this section's bytes about: a surviving
@@ -219,7 +230,8 @@ pub fn build<'link>(par: &bald_par::Par, inputs: EmitRelocInputs<'_, 'link>) -> 
                 // A partial link can concentrate millions of debug relocations in
                 // one file. Split tables whose records need no neighboring state.
                 let independent = unallocated && obj.e_machine == EM_X86_64 && !rebuilt && sec_dels.is_none();
-                let emit = |range: std::ops::Range<usize>, output: &mut Vec<Rela>| -> Result<()> {
+                let emit = |range: std::ops::Range<usize>, output: &mut Records<'_>| -> Result<()> {
+                    let mut frame_offset = bald_layout_emit_relocs::frames::offsets(eh.1, input);
                     let mut relative_fields = bald_eh_frame_policy::ConvertedFields::new(obj, shndx);
                     let mut lui_pairs = None;
                     let mut ppc64_tls = ppc64_tls::Records::default();
@@ -229,7 +241,7 @@ pub fn build<'link>(par: &bald_par::Par, inputs: EmitRelocInputs<'_, 'link>) -> 
                             continue;
                         }
                         let mapped = if rebuilt {
-                            let Some(mapped) = eh.1.relocation_offset(input, rela.r_offset) else {
+                            let Some(mapped) = frame_offset(rela.r_offset) else {
                                 continue;
                             };
                             mapped
@@ -617,43 +629,14 @@ pub fn build<'link>(par: &bald_par::Par, inputs: EmitRelocInputs<'_, 'link>) -> 
                     Ok(())
                 };
                 const CHUNK: usize = 16 * 1024;
-                if independent
-                    && relas.len() >= 4 * CHUNK
-                    && buckets[slot].is_empty()
-                    && rayon::current_num_threads() > 1
-                {
-                    // Collect by index, including errors. A malformed table must
-                    // report the first invalid record regardless of scheduling.
-                    let parts: Vec<_> = par
-                        .into_iter(0..relas.len().div_ceil(CHUNK))
-                        .map(|i| {
-                            let range = i * CHUNK..((i + 1) * CHUNK).min(relas.len());
-                            let mut part = Vec::with_capacity(range.len());
-                            emit(range, &mut part).map(|()| part)
-                        })
-                        .collect();
-                    buckets[slot] = bald_parallel_write::par_flatten(par, parts.into_iter().collect::<Result<_>>()?);
+                if independent && relas.len() >= 4 * CHUNK && rayon::current_num_threads() > 1 {
+                    buckets[slot].independent(par, relas.len(), CHUNK, emit)?;
                 } else {
                     emit(0..relas.len(), &mut buckets[slot])?;
                 }
             }
             Ok(())
-        },
-    )?;
-
-    // Concatenate each bucket in command-line order, which is the order ld
-    // emits them in.
-    let mut emit_relocs = Vec::with_capacity(emit_reloc_secs.len());
-    for (slot, plan) in emit_reloc_secs.iter().enumerate() {
-        let mut parts = per_file.chunks_exact_mut(slots_per_file).map(|row| &mut row[slot]).filter(|p| !p.is_empty());
-        // A single large input already owns the complete output table.
-        let mut entries = parts.next().map(std::mem::take).unwrap_or_default();
-        for part in parts {
-            entries.reserve(plan.count.saturating_sub(entries.len()));
-            entries.extend_from_slice(part);
-        }
-        emit_relocs.push(OutputRelocationSection { section: plan.section, target: plan.target, entries });
-    }
+        })?;
     Ok(EmitRelocOutput { emit_relocs, section_syms: Some(section_syms) })
 }
 

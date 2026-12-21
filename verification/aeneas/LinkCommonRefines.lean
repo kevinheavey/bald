@@ -22,7 +22,7 @@ def Agrees (j : Job) (l : Layout) (b : ByteArray) : Prop :=
           pick p slot s (rows ds k) u a.weakUndef (storageBase l k) = ok (.resolved t) ∧
           bald_elf_replace_reloc.apply u.buffer u.base u.exec (code u.kind,u.offset,u.addend)
             t u.context = ok (.Ok none,out) ∧
-          Fresh.project u.kind u.buffer i u.base u.offset t u.addend = ok (some out) ∧
+          Dispatch.Applied u.kind u.buffer i u.base u.offset t u.addend out ∧
           bytes.length = a.kind.form.width ∧
           memory b ((atId l a.owner).address + a.offset) bytes.length = bytes.map some ∧
           out.val.map UScalar.val = (u.buffer.val.take a.offset).map UScalar.val ++ bytes ++

@@ -4,18 +4,23 @@ include.workspace = true
 license.workspace = true
 repository.workspace = true
 description.workspace = true
-version = "8.0.0"
+version = "8.1.0"
 edition.workspace = true
 rust-version.workspace = true
+
+[features]
+native-zstd = ["dep:zstd-safe"]
 
 [dependencies]
 bald-error.workspace = true
 rustc-hash.workspace = true
 anyhow.workspace = true
 bald-binary-read.workspace = true
-miniz_oxide.workspace = true
+memchr.workspace = true
+miniz_oxide = { workspace = true, features = ["block-boundary"] }
 zlib-rs.workspace = true
 ruzstd.workspace = true
+zstd-safe = { version = "8.0.0", optional = true, default-features = false, features = ["std"] }
 bald-elf-types.workspace = true
 bald-elf-abi.workspace = true
 bald-input-storage.workspace = true

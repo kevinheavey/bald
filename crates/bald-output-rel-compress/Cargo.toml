@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-output-build.workspace = true
 bald-relink-reuse.workspace = true
 bald-input-cache-state.workspace = true
 anyhow.workspace = true

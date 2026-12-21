@@ -24,6 +24,26 @@ fn payload(len: usize) -> Vec<u8> {
     (0..len).map(|i| ((i / 31 + i / 251) % 193) as u8).collect()
 }
 #[test]
+fn direct_writes_keep_the_shards_of_one_complete_stream() {
+    let cache = Cache::disabled();
+    for len in [0, 1, crate::SHARD - 1, crate::SHARD, crate::SHARD + 1, 3 * crate::SHARD + 7] {
+        let data = payload(len);
+        let count = len.div_ceil(crate::SHARD).max(1);
+        bald_test_support_par::par(|par| {
+            for level in [0, 1, 6] {
+                let parts = cache.zlib_parts(par, &data, level);
+                assert_eq!(parts.len(), count);
+                let stream = parts.concat();
+                assert_eq!(stream, crate::zlib(par, &data, level));
+                assert_eq!(miniz_oxide::inflate::decompress_to_vec_zlib(&stream).unwrap(), data);
+            }
+            let frames = cache.zstd_parts(par, &data);
+            assert_eq!(frames.len(), count);
+            assert_eq!(frames.concat(), crate::zstd(par, &data));
+        });
+    }
+}
+#[test]
 fn cached_shards_match_uncached_streams_across_boundaries_and_levels() {
     let temp = tempfile::tempdir().unwrap();
     for len in [0, 1, (1 << 20) - 1, 1 << 20, (1 << 20) + 1, (3 << 20) + 19] {
@@ -34,11 +54,11 @@ fn cached_shards_match_uncached_streams_across_boundaries_and_levels() {
                 assert!(cache.session.get().unwrap().as_ref().unwrap().warm);
             }
             for level in [0, 1, 6, 9] {
-                let cached = bald_test_support_par::par(|par| cache.zlib(par, &data, level));
+                let cached = bald_test_support_par::par(|par| cache.zlib_parts(par, &data, level)).concat();
                 assert_eq!(cached, bald_test_support_par::par(|par| crate::zlib(par, &data, level)));
                 assert_eq!(miniz_oxide::inflate::decompress_to_vec_zlib(&cached).unwrap(), data);
             }
-            let cached = bald_test_support_par::par(|par| cache.zstd(par, &data));
+            let cached = bald_test_support_par::par(|par| cache.zstd_parts(par, &data)).concat();
             assert_eq!(cached, bald_test_support_par::par(|par| crate::zstd(par, &data)));
         }
     }

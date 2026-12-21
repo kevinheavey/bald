@@ -12,16 +12,18 @@ set_option maxRecDepth 8192
 set_option maxHeartbeats 2000000
 open bald_resolve_binding.bald_input_types bald_resolve_binding.bald_resolve_types
 
-inductive Writer where | fresh | repair
+inductive Writer where
+  | fresh (site : Action → Dispatch.Environment)
+  | repair
 
 def Writer.write (w : Writer) (x : Action) (buf : Buffer) (base : Std.U64)
     (exec : Bool) (t : Destination) : Result (Option Buffer) := do
   match w with
-  | .fresh =>
+  | .fresh site =>
     let offset ← core.convert.num.ptr_try_from_impls.TryFromUsizeU64.try_from x.row.offset
     match offset with
     | .Err _ => ok none
-    | .Ok i => Fresh.project x.kind buf i base x.row.offset t x.row.addend
+    | .Ok i => Dispatch.invoke (site x) x.row.sym x.row.kind buf i base x.row.offset t x.row.addend
   | .repair =>
     let reply ← bald_elf_replace_reloc.apply buf base exec
       (x.row.kind,x.row.offset,x.row.addend) t staticMode
@@ -79,7 +81,9 @@ theorem step_ok (ready : prepare r = .ok j) (file : Implements j l out)
   rw [step,found,bind_ok]
   change w.write x buf u.base exec t = ok (some dst)
   cases w with
-  | fresh => rw [Writer.write,cast,bind_ok]; exact fresh
+  | fresh site =>
+    rw [Writer.write,cast,bind_ok,tag]
+    exact fresh (site x) x.row.sym
   | repair =>
     change bald_elf_replace_reloc.apply buf _ exec (code x.kind,x.row.offset,x.row.addend)
       t staticMode = _ at repair

@@ -9,7 +9,7 @@ open LinkObjects LinkPlan LinkResolve Relr.Elf Relr.Elf.Objects
 
 structure Request where
   regular : List ByteArray
-  archive : Option ByteArray := none
+  archives : List ByteArray := []
   gc : Bool := false
   options : LinkOptions := {}
 
@@ -18,14 +18,13 @@ private def ordinary (n : List Nat) (flags kind : Nat) : Bool :=
   let family := fun (base : String) => name == base || name.startsWith (base ++ ".")
   match flags &&& 7, kind with
   | 6, 1 => family ".text"
-  | 2, 1 => family ".rodata"
+  | 2, 1 => family ".rodata" || isUnwind n
   | 3, 1 => family ".data"
   | 3, 8 => family ".bss"
   | _, _ => false
 
-/-- The older reader allows unwind data checked by a separate pass.
-This producer supports only ordinary loadable sections. Even a request
-for an executable stack in an unselected input is outside this profile. -/
+/-- Reject unsupported allocated sections and executable stack requests
+even in archive members which a particular link does not extract. -/
 private def inspect (b : ByteArray) : ResultOf Unit := do
   let f ← readInfoAs 8 1 b
   need (f.symbols.toList.all fun sym => sym.sect != shnCommon || sym.binding == 1)
@@ -48,8 +47,8 @@ private def inspect (b : ByteArray) : ResultOf Unit := do
     if s.flags &&& 2 != 0 && s.size > 0 then
       let a := number b (atHeader+48) 8
       need (ordinary name s.flags s.kind)
-        "expected ordinary .text, .rodata, .data or zero-fill .bss"
-      need (a == 0 || page % a == 0) "alignment exceeds one page"
+        "expected ordinary .text, .rodata, .eh_frame, .data or zero-fill .bss"
+      need (a == 0 || maxAlignment % a == 0) "invalid section alignment"
     if s.kind == 4 || s.kind == 9 then
       need (s.info > 0 && s.info < f.sections.size) "bad relocation target"
 
@@ -71,17 +70,25 @@ def Supported (j : Job) :=
   (∃ p ∈ j.parts, p.block.id = j.start.sectionId ∧
     partPermissions p = 5 ∧ p.zeroFill = false ∧ j.start.value < p.size) ∧
   (∀ p ∈ j.parts, (partPermissions p = 4 ∨ partPermissions p = 5 ∨ partPermissions p = 6) ∧
-    max 1 p.alignment ∣ page) ∧
+    max 1 p.alignment ∣ maxAlignment) ∧
   (directory j).size ≤ Relr.Mapping.limit ∧ Contained j
 
 instance (j : Job) : Decidable (Supported j) := by
   unfold Supported
   infer_instance
 
+/-- The final group of GNU archives is searched as one pool. Each
+directory uses offsets relative to its own file. Object numbers continue
+across archive boundaries, including members with no exports. -/
+def archiveGroup (base : Nat) : List ByteArray → ResultOf (List ByteArray)
+  | [] => pure []
+  | b :: rest => do
+    let files ← archiveMembers b base .reference
+    let others ← archiveGroup (base + files.length) rest
+    return files ++ others
+
 def Request.members (r : Request) : ResultOf (List ByteArray) :=
-  match r.archive with
-  | none => pure []
-  | some b => archiveMembers b r.regular.length .reference
+  archiveGroup r.regular.length r.archives
 
 private def decode (r : Request) : ResultOf Job := do
   need (r.options.definitions.all fun a => a.value < 2^64) "assignment outside ELF64"

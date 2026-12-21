@@ -113,9 +113,8 @@ private theorem part_present {idx b f md s x}
     simp [allocated,Nat.ne_of_gt nonempty] at h
   obtain ⟨_,_,next⟩ := bind_read ok
   split at next
-  · obtain ⟨_,bad,_⟩ := bind_read next
-    have h := checked bad
-    contradiction
+  · rename_i wrong
+    simp [show (ReadMode.reference == .certificate) = false from rfl] at wrong
   obtain ⟨_,_,more⟩ := bind_read next
   obtain ⟨⟨sites,sizes⟩,_,h⟩ := bind_read more
   simp only [pure,Except.pure,Except.ok.injEq] at h

@@ -326,14 +326,19 @@ pub unsafe fn assume_init_mut<T>(slots: &mut [MaybeUninit<T>]) -> &mut [T] {
 /// serial flatten of large per-file or per-shard results copies every
 /// element on one thread and repeatedly grows the destination.
 pub fn par_flatten<T: Send>(par: &bald_par::Par, parts: Vec<Vec<T>>) -> Vec<T> {
+    par_flatten_with_capacity(par, parts, 0)
+}
+
+/// Like [`par_flatten`], leaving room to append up to `capacity` total elements.
+pub fn par_flatten_with_capacity<T: Send>(par: &bald_par::Par, parts: Vec<Vec<T>>, capacity: usize) -> Vec<T> {
     use rayon::prelude::*;
-    let total = parts.iter().map(Vec::len).sum();
+    let total: usize = parts.iter().map(Vec::len).sum();
     // ZST lengths can overflow the sum without allocating; retain the old
     // rejection path for nonempty parts whose wrapped total is zero.
     if total == 0 && parts.iter().all(Vec::is_empty) {
-        return Vec::new();
+        return Vec::with_capacity(capacity);
     }
-    let mut out: Vec<T> = Vec::with_capacity(total);
+    let mut out: Vec<T> = Vec::with_capacity(total.max(capacity));
     let slots = split_parts(&mut out.spare_capacity_mut()[..total], parts.iter().map(Vec::len));
     par.into_iter(slots).zip(parts).for_each(|(slot, part)| move_part(slot, part));
     // SAFETY: the disjoint slots cover exactly `total` elements, and each

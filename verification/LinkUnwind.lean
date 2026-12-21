@@ -34,13 +34,7 @@ private def named (b : ByteArray) (f : FileInfo) (name : String) : ResultOf (Lis
       result := sec :: result
   return result
 
--- Length, CIE id, version, zR, alignment factors, RA register,
--- augmentation, def_cfa rsp+8, rip at CFA-8 and two DW_CFA_nops.
-private def cie : List Nat :=
-  [20,0,0,0, 0,0,0,0, 1,0x7a,0x52,0, 1,0x78,16,1, 0x1b,12,7,8, 0x90,1,0,0]
-
-private def isCie (b : ByteArray) (off : Nat) :=
-  Relr.Store.read (bytes b) off 24 == cie
+open Cfi (isCie)
 
 /-- Recover the file-qualified section id from a local STT_SECTION
 relocation, independently of global symbol resolution. -/

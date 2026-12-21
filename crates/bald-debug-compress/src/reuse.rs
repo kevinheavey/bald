@@ -63,6 +63,25 @@ impl<'link> Cache<'link> {
             .get_or_init(|| self.configuration.and_then(|(cache, kind)| Session::open_proven(cache, kind)))
             .as_ref()
     }
+    /// Keep independent allocations for direct writes into an ELF image.
+    /// Cached pieces may borrow their records, so keep copying those into
+    /// an owned stream before the cache closes.
+    pub fn zlib_parts(&self, par: &Par, data: &[u8], level: u8) -> Vec<Vec<u8>> {
+        if data.len() > super::SHARD && self.for_data(data).is_none() {
+            super::zlib_parts(par, data, level)
+        } else {
+            vec![self.zlib(par, data, level)]
+        }
+    }
+
+    pub fn zstd_parts(&self, par: &Par, data: &[u8]) -> Vec<Vec<u8>> {
+        if data.len() > super::SHARD && self.for_data(data).is_none() {
+            super::zstd_parts(par, data)
+        } else {
+            vec![self.zstd(par, data)]
+        }
+    }
+
     pub fn zlib(&self, par: &bald_par::Par, data: &[u8], level: u8) -> Vec<u8> {
         let Some(session) = self.for_data(data) else {
             return super::zlib(par, data, level);

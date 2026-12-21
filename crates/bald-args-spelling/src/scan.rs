@@ -2,9 +2,8 @@
 
 /// A parsed one-dash long alias, rather than a joined GNU short operand.
 pub fn parsed_long_alias(arg: &str) -> bool {
-    arg.strip_prefix('-')
-        .filter(|name| !name.starts_with('-'))
-        .is_some_and(|name| super::parsed_long_option(name) && !super::short_with_one_dash(name))
+    let Some(name) = arg.strip_prefix('-') else { return false };
+    !name.starts_with('-') && super::parsed_long_option(name) && !super::short_with_one_dash(name)
 }
 
 /// A joined GNU emulation selector, excluding long options such as -mllvm.
@@ -13,7 +12,8 @@ pub fn joined_emulation(arg: &str) -> Option<&str> {
     (!reserved_m_option(arg)).then_some(arg.split_at(2).1)
 }
 
-fn before_equals(name: &str) -> &str {
+/// The option name up to its first joined value delimiter.
+pub fn before_equals(name: &str) -> &str {
     match name.as_bytes().iter().position(|&byte| byte == b'=') {
         Some(at) => name.split_at(at).0,
         None => name,
@@ -67,29 +67,32 @@ pub fn gnu_short_takes_value(letter: u8) -> bool {
     b"aAbcefFGhIlLmOoPRTuYyz".contains(&letter)
 }
 
+/// Return the operand-free name of an unambiguous GNU abbreviation.
+pub fn gnu_expansion(arg: &str) -> Option<&'static str> {
+    super::gnu_name(arg, std::iter::empty(), super::EmulationOptions::Unknown).ok().flatten()
+}
+
 /// A separate operand, or no separate operand, for a known GNU spelling.
 /// Joined values have already supplied their operand. Optional values are
 /// joined, except Bald's numeric `--threads` and Solaris `-G` handling.
 pub fn gnu_operands(arg: &str) -> Option<usize> {
-    let rest = arg.strip_prefix("--").or_else(|| arg.strip_prefix('-'))?;
-    let name = rest.split('=').next().unwrap_or(rest);
+    let single = arg.strip_prefix('-')?;
+    let rest = single.strip_prefix('-').unwrap_or(single);
+    let name = before_equals(rest);
     if super::exact_gnu_long_option(name) && (arg.starts_with("--") || !super::short_with_one_dash(name)) {
         return Some(usize::from(!rest.contains('=') && super::gnu_required_option(name)));
     }
-    if let Some(full) = super::gnu_abbreviation(arg).ok().flatten() {
-        return gnu_operands(&full);
+    if let Some(full) = gnu_expansion(arg) {
+        return Some(usize::from(!rest.contains('=') && super::gnu_required_option(full)));
     }
-    if !arg.starts_with("--")
-        && let Some(short) = arg.as_bytes().get(1)
-    {
-        if gnu_short_takes_value(*short) {
-            return Some(usize::from(arg.len() == 2));
-        }
-        if arg[1..].bytes().all(|byte| b"dEgiMnNqrsStvVxX()".contains(&byte)) {
-            return Some(0);
-        }
+    if arg.starts_with("--") {
+        return None;
     }
-    None
+    let short = *rest.as_bytes().first()?;
+    if gnu_short_takes_value(short) {
+        return Some(usize::from(rest.len() == 1));
+    }
+    rest.bytes().all(|byte| b"dEgiMnNqrsStvVxX()".contains(&byte)).then_some(0)
 }
 
 /// Shared startup options are recognized before driver-specific table

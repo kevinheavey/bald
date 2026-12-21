@@ -55,7 +55,7 @@ theorem common_resolution (ok : prepare r = .ok j)
     allocation_iff.mpr ⟨⟨d,mem,eq,someName⟩,old,rfl⟩
   exact .inr ⟨c,live,someName,rfl,common_wins ok live⟩
 
-theorem page_power {a n : Nat} (divides : a ∣ 2^n) : ∃ m : Nat, a = 2^m := by
+theorem alignment_power {a n : Nat} (divides : a ∣ 2^n) : ∃ m : Nat, a = 2^m := by
   induction n generalizing a with
   | zero =>
     have one : a = 1 := Nat.eq_one_of_dvd_one (by simpa using divides)
@@ -76,15 +76,15 @@ theorem page_power {a n : Nat} (divides : a ∣ 2^n) : ∃ m : Nat, a = 2^m := b
     rw [Nat.mul_comm 2 x,← Nat.mul_assoc] at eq
     exact ih ⟨x,Nat.mul_right_cancel (by decide) eq⟩
 
-private theorem page_divides {a b : Nat} (small : a ∣ 4096) (big : b ∣ 4096) (le : a ≤ b) :
+private theorem alignment_divides {a b : Nat} (small : a ∣ maxAlignment) (big : b ∣ maxAlignment) (le : a ≤ b) :
     a ∣ b := by
-  obtain ⟨i,rfl⟩ := page_power (n := 12) small
-  obtain ⟨n,rfl⟩ := page_power (n := 12) big
+  obtain ⟨i,rfl⟩ := alignment_power (n := 46) small
+  obtain ⟨n,rfl⟩ := alignment_power (n := 46) big
   exact (Nat.pow_dvd_pow_iff_pow_le_pow (by decide : 0 < 2)).mpr le
 
 theorem common_requirement (ok : prepare r = .ok j)
     (m : d ∈ requests (unmasked j.source.input) k) :
-    0 < d.size ∧ 0 < d.value ∧ d.value ∣ 4096 := by
+    0 < d.size ∧ 0 < d.value ∧ d.value ∣ maxAlignment := by
   obtain ⟨_,_,inputs⟩ := input_declarations ok
   obtain ⟨mem,yes,_⟩ := requests_iff.mp m
   obtain ⟨_,someName⟩ := Option.ne_none_iff_exists'.mp yes
@@ -122,7 +122,7 @@ theorem common_storage {l : Layout} {out : ByteArray} (ok : prepare r = .ok j)
   rw [Nat.max_eq_right positive] at align
   intro y row
   have fit := sizes y row
-  have dvd := page_divides (common_requirement ok row).2.2 divides (alignments y row)
+  have dvd := alignment_divides (common_requirement ok row).2.2 divides (alignments y row)
   exact ⟨Nat.dvd_trans dvd (Nat.dvd_of_mod_eq_zero align),fit,
     fun _ hi => zero_loaded file part rfl (Nat.lt_of_lt_of_le hi fit)⟩
 

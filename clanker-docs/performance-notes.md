@@ -6,6 +6,112 @@ numbers are historical; measurement rules are in
 
 ## Relocation and output copying
 
+### File alignment in GNU partial links (2026-12-21)
+
+Linux embeds the relocatable `arch/x86/purgatory/purgatory.ro` in the
+kernel for kexec. Its `.data` requires page alignment at its eventual
+load address. Carry that requirement in `sh_addralign`. GNU ld 2.44 and
+Gentoo's 2.47 cap section file alignment in `-r` output at eight bytes
+for ELF64 and four for ELF32, including x32. This also applies to raw
+debug sections when other sections are compressed. Use the same rule
+in both layout passes. LLD 23 and GNU ld 2.42 used full alignment in
+the file. Keep full alignment in LLD mode.
+
+On the Gentoo 6.18.67 and Vanilla 7.3.9 captures, the embedded objects
+shrank from 20,192 to 17,552 bytes and from 20,136 to 17,488 bytes.
+The 10,000 unstripped modules together saved another 590,144 bytes.
+Across 13,471 links on identical inputs the only byte changes were
+file offsets, padding and build IDs. The module checks also compared
+allocated contents, symbols and 21,394,333 relocations against GNU ld.
+
+### Retaining relocations from many ELF objects (i9-14900K, 2026-12-21)
+
+Clang debug with `--emit-relocs` kept 210,308,981 records. In four
+instrumented pairs on an earlier build, planning took 909 ms and
+copying the per-file buffers into the final tables took 1,785 ms.
+Parallel copies reduced the latter to 234 ms but still moved 4.70 GiB
+an extra time.
+
+Count over contiguous file ranges. Check results in input order to
+preserve the first lazy CREL error. Bound parallel mark arrays to 1 MiB.
+LLD keeps sections with inputs even when empty, so without a script
+skip marking a file's local references if all possible targets already
+stay. For rebuilt unwind records check the previous record and its
+successor before repeating a binary search. Offsets may go backwards.
+
+Count surviving records per file after placement, then fill disjoint
+slices of the final tables in file order. Check every slice is filled
+before assuming initialization. Zeroing these buffers first cost 35 ms
+on Mold debug and 26 ms on Clang release in a separate experiment.
+
+These were warm-input links on Linux ext4 with a fresh output and an
+empty private cache. Both plain release binaries used `cc4c9c4ec1`.
+The baseline already reserves room for trailing records. Direct
+placement replaces those temporary buffers. Both builds distribute
+large output copies and preserve parallel runs inside independent
+x86-64 input tables.
+
+Each cell shows median return times in milliseconds and the geometric
+mean change over 14 balanced pairs. Every link retained relocations.
+The second column keeps the capture's debug settings and the third
+adds `--strip-debug`.
+
+| Capture | As captured | Strip debug |
+|---|---:|---:|
+| Clang release | 182 → 115 (-36.9%) | — |
+| Mold debug | 245 → 176 (-28.4%) | — |
+| Godot debug | 1,269 → 701 (-44.8%) | — |
+| Blender debug | 2,896 → 1,553 (-46.2%) | 830 → 512 (-37.7%) |
+| Clang debug | 5,497 → 2,662 (-51.3%) | 921 → 452 (-50.7%) |
+| PyTorch debug | 3,030 → 1,459 (-51.8%) | 951 → 472 (-50.3%) |
+| Firefox debug | 3,304 → 1,411 (-57.4%) | 1,697 → 766 (-54.7%) |
+| ClickHouse debug | 3,435 → 2,028 (-40.8%) | 1,262 → 793 (-36.2%) |
+
+To check the case dominated by one input, combine 2,582 Firefox objects
+with `ld.lld -r`, then add an object with 812 more `.debug_info`
+relocations. This final link went from 4.63 to 2.88 seconds over 14 pairs.
+A similar test combining 697 Mold objects took 9.9% less time.
+
+Over eight separate pairs on unstripped Clang debug, total CPU time
+fell 8.1% and sampled peak RSS fell 13.9% (5.5 GiB). Output hashes
+matched. REL and RELA checks covered both linker modes on 15 targets
+at one, four and twelve workers. Ordinary final links skip both passes.
+
+### Retaining relocations on a second host (Ryzen 9 7950X3D, 2026-12-21)
+
+Replayed the retained-relocation change `e402fbff13` on Linux 6.8.
+Compared `3633c55522` with `a602a70c91`, including unrelated proof
+and Windows changes. Plain release, automatic workers, warm inputs,
+fresh ext4 outputs, cache disabled. Each cell gives foreground medians
+in ms and the geometric mean change for four order-balanced pairs.
+This is a transfer check. The i9 measurements above used an empty
+private cache and a different base.
+
+| Capture with `--emit-relocs` | As captured | Strip debug |
+|---|---:|---:|
+| Clang release | 192 → 133 (-30.5%) | — |
+| Mold debug | 285 → 213 (-25.2%) | — |
+| Blender debug | 3,266 → 2,048 (-37.5%) | 823 → 577 (-29.6%) |
+| Clang debug | 6,645 → 3,768 (-43.3%) | 937 → 574 (-38.9%) |
+| PyTorch debug | 3,485 → 2,097 (-39.3%) | 1,005 → 628 (-37.3%) |
+| Firefox debug | 3,401 → 1,899 (-44.2%) | 1,583 → 877 (-44.4%) |
+| ClickHouse debug | 4,344 → 2,967 (-31.2%) | 1,350 → 967 (-28.1%) |
+| Bevy dylib | 2,427 → 1,587 (-34.0%) | — |
+| Zed debug | 1,589 → 1,047 (-33.9%) | — |
+
+All 14 cells cleared the 1% Holm screen on both foreground and
+completion time across 20 cases. With compressed output on both arms,
+the change saved 15.8% on Mold with zlib and 8.2% with zstd. The
+zstd case cleared only on foreground time. The kernel's final links already drew most
+records from one partial object. Changes there ranged from -2.4%
+to -4.3% and were inconclusive. All timed outputs matched byte
+for byte. Firefox, PyTorch and kernel checks were structural only.
+
+On Clang debug, two separate stats pairs showed layout dropping
+from 4,516 to 1,207 ms. Two no-fork pairs showed 8.3% less CPU
+time. Median peak RSS in two further no-fork pairs dropped from
+39.3 to 33.6 GiB, saving 5.65 GiB.
+
 ### Linux kernel debug records (2026-12-20)
 
 The x86-64 kernel build runs a partial link before its final links. This
@@ -162,6 +268,683 @@ eight comparisons, zstd and first-cache zlib cleared the 1% margin
 on both clocks after Holm correction in both directions. The default
 cache-off zlib link cleared it for completion only. All images matched
 byte for byte and passed section checks.
+
+### Leaving room for tail relocations (Ryzen 9 7950X3D, 2026-12-21)
+
+The kernel's `vmlinux.o` contributes 14,968,690 records to
+`.rela.debug_info`. Two later objects add just 18 and 794. The first
+input's parallel concatenation allocated exactly its own length.
+Appending 812 more records could then double the allocation and copy
+359 MB on one worker. The layout already knows the final count. Use
+that capacity for a large independent table contributing over half
+the records. Smaller inputs cannot each reserve the whole output.
+A single worker can also reserve up front as it emits the records.
+
+Same method and kernel as above, including the output preparation
+change. Four balanced pairs with a fresh ext4 output and cache off.
+The raw kernel variant still reads compressed DWARF. The Mold capture
+adds `--emit-relocs`.
+
+| Link | Before (ms) | After (ms) | Change |
+|---|---:|---:|---:|
+| Kernel, zlib | 1,635 | 1,473 | -10.3% |
+| Kernel, no output compression | 1,298 | 1,137 | -12.6% |
+| Kernel, zlib, one worker | 4,993 | 4,911 | -1.7% |
+| Kernel, zlib, two workers | 3,185 | 2,965 | -6.8% |
+| Stripped kernel intermediate | 135 | 136 | -0.1% |
+| Mold, retained relocations | 355 | 353 | -0.1% |
+
+Both full kernel links at automatic workers and zlib with two
+workers cleared the 1% margin on both clocks with Holm correction
+in both directions over all six comparisons. In two separate profile
+pairs the zlib kernel's layout fell from 571 to 413 ms and layout
+faults from 394,215 to 305,660.
+An alternative that filled chunks of a pre-sized array directly
+saved about 196 MiB peak RSS on the raw kernel link in two no-fork
+pairs. It showed no clear elapsed time gain over reserving the
+tail and added an indirect call to the common emitter. Kept the
+existing per-chunk vectors and input-order error collection.
+
+All links matched byte for byte. Additional one- and four-worker
+fixtures matched for GNU and LLD with uncompressed, zlib and zstd
+sections on x86-64, x32, i386, AArch64, RISC-V 64 and big-endian
+PowerPC64. Both codecs decoded to the raw relocated bytes.
+
+### Writing compressed shards into the ELF image (Ryzen 9 7950X3D, 2026-12-21)
+
+A final link used to concatenate the compressed shards, copy the
+stream into a buffer with the ELF compression header, then copy
+that buffer into the output. Keep the 256 KiB input boundaries and
+write each shard directly to its place after the header. Zlib's
+first and last pieces include the stream header and combined
+Adler-32 trailer. Zstd keeps one frame per piece. The incremental
+cache still returns an owned stream because records can be shared.
+It too avoids the copy to attach the ELF header.
+
+Same host and method as above, including the relocation reservation.
+Each Mold run adds debug compression to the original input capture.
+Four balanced pairs per row. All outputs agreed byte for byte.
+
+| Link | Before (ms) | After (ms) | Change |
+|---|---:|---:|---:|
+| Kernel, zlib | 1,498 | 1,379 | -8.8% |
+| Kernel, zlib, two workers | 2,987 | 2,825 | -6.1% |
+| Kernel, zstd | 1,714 | 1,547 | -8.9% |
+| Kernel, zlib, no retained relocations | 1,177 | 1,002 | -14.8% |
+| Mold, zlib | 513 | 410 | -19.0% |
+| Mold, zlib, retained relocations | 553 | 496 | -10.7% |
+| Mold, zstd, retained relocations | 833 | 767 | -7.4% |
+
+In two separate profile pairs the compression phase fell from
+468 to 324 ms on the full kernel and from
+324 to 270 ms on Mold with zlib and retained
+relocations. Both codecs also matched the earlier linker on the
+six targets above, including compressed sections with multiple
+contributors and alignment gaps.
+
+Six of the seven comparisons cleared the 1% threshold on both clocks
+after Holm correction across the seven rows and both directions.
+Treat the kernel zstd result as descriptive. In two further no-fork
+pairs, median peak RSS fell from 3,316 to 2,893 MiB on the full kernel
+and from 2,817 to 2,718 MiB on Mold with zlib and retained relocations.
+
+### Copying large retained relocation tables (Ryzen 9 7950X3D, 2026-12-21)
+
+With `--emit-relocs`, one final copy still put a 359 MB relocation
+table into the image on one worker. Share that copy using the existing
+input-section policy. At 4 MiB and above, multiple workers copy disjoint
+chunks of at least 1 MiB apart from the last. Finish copying before
+swapping byte order. A copy boundary can split a record.
+
+Added to the preceding ELF changes. Same captures and four balanced
+pairs per row. Foreground medians in ms on fresh ext4 files. Cache off.
+All rows use `--emit-relocs` except the original Mold command.
+
+| Link | Before (ms) | After (ms) | Change |
+|---|---:|---:|---:|
+| Kernel, zlib | 1,374 | 1,211 | -12.1% |
+| Kernel, zlib, two workers | 2,782 | 2,707 | -2.9% |
+| Kernel, zstd | 1,531 | 1,410 | -7.6% |
+| Kernel, uncompressed | 1,135 | 1,000 | -12.0% |
+| Mold, zlib | 489 | 491 | +1.5% |
+| Mold, uncompressed | 360 | 281 | -21.4% |
+| Mold, original command | 163 | 160 | -1.6% |
+
+The three automatic-width kernel cases and uncompressed Mold with
+retained relocations cleared the 1% margin on both clocks after Holm
+correction over both directions of all seven comparisons. In two
+separate profile pairs, write time fell from 290 to 113 ms on the
+full kernel and 367 to 217 ms with compression off. All outputs
+matched byte for byte.
+
+Two separate no-fork pairs with performance counters showed a CPU
+cost for this wall-time gain. Task clock rose 3.5% on the full kernel
+and 3.2% on uncompressed Mold with retained relocations.
+Four follow-up pairs on fresh tmpfs kept the gains on both links
+(12.1% and 17.7% respectively).
+
+### Reassembling compressed partial links (Ryzen 9 7950X3D, 2026-12-21)
+
+The earlier `ld -r` link builds `vmlinux.o` from a thin archive of 2,809
+objects. It repacks the completed image when a debug section shrinks.
+Keep the header and shards separate here too. Lay out all sections
+before copying any, so the finished image needs just one allocation.
+Growing it on the fly can move a relocation table several times.
+
+Same build and host, with the preceding shard change, cache off and
+fresh ext4 outputs. The first row uses the captured kernel command.
+The second changes the codec. The third uses the LLD personality and
+omits the GNU-only `--no-warn-rwx-segments`. Foreground medians in ms
+over four balanced pairs per row.
+
+| Link | Before (ms) | After (ms) | Change |
+|---|---:|---:|---:|
+| GNU, zlib | 2,916 | 2,277 | -21.7% |
+| GNU, zstd | 3,164 | 2,508 | -20.8% |
+| LLD, zlib | 2,985 | 2,455 | -17.6% |
+
+All three cleared 1% on both clocks after Holm correction across the
+three comparisons in both directions. In two separate profile pairs
+on the GNU zlib link the write phase fell from 2,589 to 2,026 ms.
+In two no-fork pairs, median peak RSS fell from 4,301 to 3,485 MiB.
+Every measured output matched byte for byte. Six-target comparisons
+also covered ELF32, ELF64 and both byte orders.
+
+### Rewriting partial relocation runs (Ryzen 9 7950X3D, 2026-12-21)
+
+Before writing `vmlinux.o`, the linker rewrote 17,143,588 relocation
+records on one worker. For a large partial link with fixed record
+counts, assign each input section a disjoint slice of the output
+table. Workers fill those slices independently, with errors and
+tombstones collected in input order. The existing run sort still
+handles scripts that change section order. Use the serial writer
+for smaller links, deferred CREL, deletions, alignment records or
+record reuse.
+
+Same captures, four balanced pairs as above, `5a81b0820f` with and
+without the change. Foreground medians in ms on fresh ext4 files.
+
+| Link | Before (ms) | After (ms) | Change |
+|---|---:|---:|---:|
+| GNU, zlib | 2,271 | 1,722 | -24.4% |
+| GNU, zlib, two workers | 3,166 | 2,816 | -10.8% |
+| GNU, uncompressed | 1,637 | 1,071 | -34.5% |
+| LLD, zlib | 2,429 | 1,641 | -32.7% |
+
+In two separate profile pairs the GNU zlib write phase, which
+includes relocation planning, fell from 1,974 to 1,444 ms.
+Peak RSS in two no-fork pairs fell from 3,486–3,491 MiB to
+3,293–3,294 MiB. All four links cleared the 1% threshold on both
+clocks with Holm correction. Outputs matched byte for byte, including
+144 comparisons across six ELF targets, both emulations and one or
+four workers. Tests cover discarded COMDAT references and an earlier
+input whose error follows a long run of valid records.
+
+### Compacting compressed partial links in place (Ryzen 9 7950X3D, 2026-12-21)
+
+The relocation rewrite still left the full image in a file mapping,
+then copied its contents into a new buffer and wrote them back. Keep
+the headers and compressed shards separately. Walk the new layout
+in destination order, zeroing gaps and moving raw bytes in place.
+This is safe if every nonempty raw section stays put or moves to a
+lower offset. If a section moves right or the file grows, assemble a
+separate image as before.
+
+Same kernel capture and four balanced pairs as above, with the
+parallel relocation writer in both builds. Fresh ext4 outputs
+except for the last row. Foreground medians in ms.
+
+| Link | Before (ms) | After (ms) | Change |
+|---|---:|---:|---:|
+| GNU, zlib | 1,777 | 1,425 | -19.8% |
+| GNU, zstd | 2,027 | 1,688 | -16.6% |
+| LLD, zlib | 1,664 | 1,353 | -18.9% |
+| GNU, zlib, reused file | 2,542 | 2,230 | -12.6% |
+
+All four comparisons cleared the 1% threshold on both clocks with
+Holm correction. In two separate no-fork pairs, peak RSS for GNU
+zlib fell from 3,294–3,298 MiB to 2,675–2,678 MiB, saving about
+one final image. A prototype that streamed the result from anonymous
+memory was faster still (1,321 ms versus 1,703 ms for its baseline)
+but required an anonymous allocation for the full uncompressed file.
+
+All outputs matched, including six poisoned-file relinks on ext4 and
+tmpfs and 144 cross-target checks. GNU ld and Bald each linked the
+old and new objects into identical final images for that linker.
+
+### Copying large partial relocation tables (Ryzen 9 7950X3D, 2026-12-21)
+
+Even after parallel planning the writer still copied the resulting
+tables into the output mapping serially. Use the same chunk policy
+as for retained relocations in a final link. This also covers narrow
+records after encoding. A sparse incremental update still compares
+small groups of records so it can leave unchanged pages alone.
+
+Same kernel replay, four balanced pairs as above, with in-place
+compaction in both builds. Fresh ext4 outputs unless marked,
+foreground medians in ms.
+
+| Link | Before (ms) | After (ms) | Change |
+|---|---:|---:|---:|
+| GNU, uncompressed | 1,114 | 854 | -23.5% |
+| GNU, uncompressed, two workers | 1,455 | 1,297 | -10.6% |
+| GNU, uncompressed, tmpfs | 869 | 685 | -21.3% |
+| GNU, zlib | 1,445 | 1,181 | -18.2% |
+| LLD, zlib | 1,338 | 1,069 | -19.8% |
+
+In two separate profile pairs the GNU uncompressed write phase
+fell from 801 to 558 ms.
+Two no-fork counter pairs showed the cost of more concurrent write
+faults on this ext4 host. CPU time rose from 2.50 to 2.86 seconds
+and major faults from 28 to about 100. All five elapsed-time changes
+cleared the 1% threshold on both clocks with Holm correction.
+Outputs matched exactly, including 144 cross-target links with
+524,311 relocations in one input section and six poisoned-file
+relinks on ext4 and tmpfs.
+
+### Reusing large partial outputs (Ryzen 9 7950X3D, 2026-12-21)
+
+Reopening a regular output kept the inode but discarded every page
+with `ftruncate(0)`. One trace spent 266 ms there before refaulting
+an 840 MiB object. On Linux, compare and update contributions with
+the existing sparse writer when there are at least 128 MiB of stored
+bytes covering at least half the new image, itself at least 128 MiB.
+Count allocated blocks since alignment can leave holes. Keep scripts
+on the previous path. Every defined span is still produced and the
+writer clears the gaps. This requires no link cache.
+
+Same kernel links and four balanced pairs as above, this time over
+existing outputs with the cache disabled. Foreground medians in ms.
+All measured runs retained their inode.
+
+| Link | Before (ms) | After (ms) | Change |
+|---|---:|---:|---:|
+| GNU, uncompressed | 1,360 | 503 | -63.3% |
+| GNU, uncompressed, two workers | 1,824 | 831 | -54.5% |
+| GNU, uncompressed, tmpfs | 796 | 496 | -37.5% |
+| GNU, zlib | 1,565 | 1,236 | -20.9% |
+| GNU, zlib, tmpfs | 1,079 | 1,061 | -1.5% |
+| LLD, zlib | 1,423 | 1,155 | -18.8% |
+
+Five of six cases cleared 1% on both clocks with Holm correction.
+Compressed output on tmpfs was inconclusive. The 15 changed-input
+checks covered changed contents at fixed size, growth, shrinkage,
+build IDs and corrupted old bytes. All matched clean links. Six
+kernel relinks and 24 further links across six targets restored
+poisoned outputs exactly.
+
+### Writing input sections in a large partial link (Ryzen 9 7950X3D, 2026-12-21)
+
+On the kernel partial link, the input sections still accounted for
+most of the serial write time after splitting the relocation copies.
+For dense output of at least 64 MiB with multiple workers and no
+deleted records, queue the borrowed spans while checking placements
+in input order. Split the mapping at disjoint destinations. Overlaps
+retain input order. A transformed section with temporary bytes ends
+the batch so that no copy of that storage is needed.
+
+Same kernel replay, four balanced pairs as above, with the existing
+output policy in both builds. Fresh ext4 outputs unless marked,
+foreground medians in ms.
+
+| Link | Before (ms) | After (ms) | Change |
+|---|---:|---:|---:|
+| GNU, uncompressed | 828 | 532 | -36.0% |
+| GNU, uncompressed, two workers | 1,287 | 1,124 | -12.5% |
+| GNU, uncompressed, tmpfs | 679 | 467 | -31.1% |
+| GNU, zlib | 1,150 | 861 | -25.2% |
+| LLD, zlib | 1,065 | 850 | -19.3% |
+| GNU, uncompressed, existing output | 483 | 480 | -0.9% |
+
+In two separate profile pairs the GNU uncompressed write phase
+fell from 548 to 250 ms.
+Total CPU time with --no-fork rose by 13% in two perf stat pairs
+(2.78 to 3.14 CPU seconds). All five fresh-output gains cleared the
+1% Holm screen for both clocks. Existing output showed no clear
+change. The before and after linkers produced identical bytes on
+the replay and in 24 large GNU and LLD comparisons across six ELF
+targets. Rewriting poisoned copies also restored those bytes.
+
+### Sizing whole thin archives before expansion (Ryzen 9 7950X3D, 2026-12-21)
+
+The kernel's 244,236-byte `vmlinux.a` names 2,809 external objects.
+A four-worker pool opened and decompressed them before the usual
+refinement to 12 workers. For an otherwise small automatic ELF link,
+check one substantial `--whole-archive` file. In a thin archive, add
+the recorded sizes of the last 256 external members to the estimate.
+This bounds the header read at 15 KiB plus the magic. Leave the actual
+file lengths used by input loading alone. Unreadable files, short
+directories and unrecognized headers retain ordinary pricing and
+diagnostics. Recorded sizes can be stale and only affect scheduling.
+
+Same kernel replay, four balanced pairs as above, cache disabled.
+Synthetic controls use GNU and LLVM thin archives containing repeated
+uncompressed objects. Foreground medians in ms on ext4.
+
+| Link | Before (ms) | After (ms) | Change |
+|---|---:|---:|---:|
+| Kernel, GNU, uncompressed | 528 | 401 | -24.2% |
+| Kernel, GNU, uncompressed, two workers | 1,130 | 1,135 | +0.9% |
+| Kernel, GNU, zlib | 873 | 728 | -16.5% |
+| Kernel, LLD, zlib | 867 | 745 | -14.0% |
+| Kernel, GNU, uncompressed, existing output | 487 | 356 | -27.0% |
+| Kernel, GNU, zlib, existing output | 1,210 | 1,091 | -9.8% |
+| GNU ar, 1,024 objects, 128 MiB output | 48 | 41 | -15.3% |
+| llvm-ar, 512 objects, 96 MiB output | 43 | 30 | -30.0% |
+
+All automatic rows above cleared the 1% Holm screen for foreground
+time across nine cases. The LLD kernel and large GNU ar control missed
+it on completion. The explicit two-worker run and a ninth control
+with 256 tiny objects (3.44 to 3.69 ms) were inconclusive. In two
+separate profile pairs, uncompressed kernel expansion fell from
+272 to 137 ms. All output bytes matched, including 27 additional
+links across automatic, CLI and environment thread settings.
+This traded CPU time for latency. Two no-fork perf stat pairs
+recorded 11% more CPU time on the uncompressed kernel link and 7%
+more with zlib.
+
+### Comparing large existing partial outputs in parallel (Ryzen 9 7950X3D, 2026-12-21)
+
+The dense partial writer already split independent input spans and
+large relocation tables. Use those splits when comparing an existing
+output too. Compare each input contribution as a unit, retain the
+original order for overlaps and combine byte counts after the copies.
+Round relocation chunk sizes to 64 bytes so changes near a worker
+boundary count exactly the same bytes as on one worker. Skip the
+record loop when the entire chunk matches.
+
+Same kernel links and four balanced pairs as above, including the
+thin-archive estimate in both arms. Existing outputs on ext4 unless
+marked, cache disabled, foreground medians in ms.
+
+| Link | Before (ms) | After (ms) | Change |
+|---|---:|---:|---:|
+| GNU, uncompressed | 352 | 301 | -14.9% |
+| GNU, uncompressed, two workers | 833 | 776 | -6.4% |
+| GNU, uncompressed, tmpfs | 349 | 298 | -14.2% |
+| GNU, zlib | 1,110 | 705 | -36.5% |
+| GNU, zlib, tmpfs | 934 | 651 | -29.6% |
+| LLD, zlib | 1,019 | 700 | -31.2% |
+
+All six gains cleared the 1% Holm screen on both clocks across seven
+comparisons. The fresh uncompressed control was flat (414 ms in
+both builds). All replays kept their inode and matched the clean
+output, including 15 checks with changes in contents, sizes and
+build IDs. Poisoned outputs also matched on six ELF targets.
+Two separate no-fork profile pairs showed that the parallel
+comparisons used about 16% more CPU time on the uncompressed GNU
+relink and 7% more with zlib.
+
+### Merging scripted ELF sections in input order (Ryzen 9 7950X3D, 2026-12-21)
+
+The kernel's 123 MB `.debug_str` contains nearly nine million
+strings. Sharding on six high hash bits left just one variable
+bit in the hash table's seven-bit tag. Choose shards from the
+middle bits and limit their count by input size and worker count.
+Within each large string segment remember one recent copy per
+slot. Reuse its temporary number only after comparing the bytes
+and checking that the new copy requires no stronger alignment.
+
+A bit per first occurrence and a prefix count per word recover
+GNU insertion order without sorting the distinct entries. Skip
+the pass adding zero to every fragment when the block starts at
+the beginning of its output section.
+
+GNU final links on the same host, four balanced pairs, warm inputs,
+fresh ext4 output and cache off. Foreground medians in ms. The
+synthetic scripts collect one merge section with a reference into it.
+
+| Link | Before (ms) | After (ms) | Change |
+|---|---:|---:|---:|
+| Kernel, zlib | 1,214 | 1,137 | -6.5% |
+| Kernel, zlib, two workers | 2,727 | 2,450 | -9.9% |
+| Kernel, uncompressed | 980 | 922 | -7.0% |
+| 4,194,304 strings, 10,000 distinct | 49 | 31 | -37.2% |
+| 1,048,576 unique strings | 173 | 135 | -21.8% |
+| 2,097,152 eight-byte records | 29 | 22 | -23.0% |
+
+All three synthetic cases and the two-worker kernel cleared 1% on
+both clocks after Holm correction across these six comparisons.
+The automatic zlib link cleared it in the foreground. In two separate
+stats pairs, kernel layout took 402 to 339 ms. In no-fork measurements
+the duplicate-heavy synthetic case used 32 MiB less peak RSS and
+the all-distinct case used 25 MiB more. Keeping a separate array
+of local representatives had also increased kernel RSS. Reusing the
+entry numbers avoided that increase in two pairs.
+
+All outputs matched, including 144 comparisons across six ELF
+targets with byte strings, two-byte strings, fixed records, and
+references into all three. A serial reference checks first copies,
+alignments and the ID of every input entry across segment boundaries.
+
+### Writing compressed partial links' relocation tables once (Ryzen 9 7950X3D, 2026-12-21)
+
+A partial link can write hundreds of MB of relocation records
+into the uncompressed image, then shift the same bytes when the
+debug sections shrink. Keep large ELF64 RELA tables in the plan
+until their final offsets are known. Check their original file
+offsets and lengths when matching them with section headers.
+If compression saves no space, write them at the original offsets.
+Keep the early write when a build ID needs the full image or the
+target needs byte swapping.
+
+Same kernel partial links, with the parallel output comparisons in
+both builds. Four balanced pairs per row with the cache disabled.
+Foreground medians in ms, fresh ext4 output unless marked.
+
+| Link | Before (ms) | After (ms) | Change |
+|---|---:|---:|---:|
+| GNU, zlib | 746 | 648 | -12.6% |
+| GNU, zlib, two workers | 2,273 | 2,117 | -7.0% |
+| GNU, zlib, existing output | 708 | 608 | -14.9% |
+| GNU, zlib, tmpfs | 654 | 583 | -10.2% |
+| LLD, zlib | 731 | 667 | -7.9% |
+| GNU, zstd | 978 | 896 | -4.9% |
+| GNU, uncompressed | 412 | 412 | -1.2% |
+
+The GNU zlib gains all cleared 1% in the Holm foreground screen
+across these seven rows. The two-worker and existing-output gains
+also cleared it through completion. In two separate no-fork pairs,
+peak RSS for fresh GNU zlib fell from 2,663 to 2,449 MiB. Two
+separate stats pairs put writing at 591 to 485 ms.
+
+Outputs matched byte for byte in the replays, in 144 links across
+six ELF targets and after changing or poisoning existing files.
+GNU ld and Bald each linked the resulting kernel object into
+the same final image they produced with the earlier object.
+
+### Reading independent zstd frames in ELF inputs (Ryzen 9 7950X3D, 2026-12-21)
+
+Bald writes one zstd frame per 256 KiB. For large eagerly decoded
+sections, walk the encoder's frame headers and block lengths to
+locate each frame. Decode into disjoint ranges and require the exact
+output size of every frame. Leave unusual framing, high ratios,
+errors and deferred inputs on the streaming path. This keeps the
+lazy decoder free of parallel work inside its initialization guard.
+
+Replayed the GNU final kernel command with the indicated producer
+of `vmlinux.o`. GNU objcopy compressed a copy of the uncompressed
+Bald object. Final output used zlib in every case. The two builds
+were identical apart from frame scheduling. Four balanced pairs,
+cache disabled, warm inputs, fresh ext4 output and foreground
+medians in ms.
+
+| Link | Before (ms) | After (ms) | Change |
+|---|---:|---:|---:|
+| Bald zstd | 1,518 | 959 | -35.9% |
+| Bald zstd, two workers | 2,998 | 2,907 | -3.6% |
+| GNU objcopy zstd | 1,730 | 1,765 | +2.1% |
+| Bald zlib | 1,244 | 1,225 | -1.6% |
+| GNU ld zlib | 1,227 | 1,236 | +0.6% |
+
+Only the automatic Bald zstd case cleared the 1% Holm screen on
+both clocks. Two separate stats pairs put expansion at 644 to 142 ms.
+In two no-fork profile pairs total CPU time increased by 4%.
+Every timed output matched its reference. In 144 additional links
+on six targets, GNU and LLD modes recovered the original debug
+sections with one, two and eight workers.
+
+### Reading independent deflate blocks in ELF inputs (Ryzen 9 7950X3D, 2026-12-21)
+
+Bald's zlib encoder flushes on a byte boundary every 256 KiB and
+starts again with no dictionary. The bytes of an empty stored block
+can also occur in compressed data. Use them only to guess where to
+split. Start each decoder with no history, check the exact output
+size, require a byte-aligned nonterminal block boundary at every
+split and require a stream end only in the final piece. Combine the
+Adler-32 checksums in order and compare with the member trailer.
+Any mismatch goes back to the ordinary decoder on the original input.
+
+Same GNU final kernel replays as above. The Mold control uses 702
+objects compressed by GNU objcopy. Four balanced pairs per row,
+foreground medians in ms on fresh ext4 with the cache disabled.
+
+| Link | Before (ms) | After (ms) | Change |
+|---|---:|---:|---:|
+| Bald zlib | 1,217 | 931 | -24.0% |
+| Bald zlib, four workers | 1,666 | 1,552 | -6.5% |
+| Bald zlib, two workers, prototype | 2,749 | 2,888 | +5.2% |
+| GNU ld zlib | 1,193 | 1,219 | +2.1% |
+| Mold, GNU objcopy zlib | 286 | 286 | -0.3% |
+
+The automatic and four-worker gains cleared the 1% Holm screen on
+both clocks across these five comparisons. Two workers lost time
+to decoding block by block. Keep the existing decoder below four
+workers. In separate pairs automatic expansion fell from
+412 to 121 ms, with 8% more total no-fork CPU time.
+All 1,645 pieces across the six large debug sections agreed with
+the whole-stream decode and all six checksums matched. Additional
+links recovered both original sections in 144 cases on six targets.
+
+### Sizing the decode of large zstd input sections (Ryzen 9 7950X3D, 2026-12-21)
+
+A single large zstd frame cannot use the parallel frame path.
+Growing the streaming decoder's vector repeatedly copies data.
+Give the decoder the exact destination. Limit this to sections
+of at least 4 MiB whose declared size is at most eight times the
+stream size. Require an exact decode and retain the original decoder
+and diagnostics otherwise.
+
+Both builds include parallel frame decoding. GNU objcopy compressed
+the uncompressed Bald kernel object with zstd for the first four
+rows. Partial links asked for uncompressed output. The Mold control
+uses the same 702 objects, compressed separately. Warm inputs, fresh
+ext4 output, cache disabled and four balanced pairs as above.
+
+| Link | Before (ms) | After (ms) | Change |
+|---|---:|---:|---:|
+| Kernel final, zlib output | 1,669 | 1,491 | -11.5% |
+| Kernel final, uncompressed output | 1,457 | 1,270 | -12.8% |
+| Kernel object, GNU partial | 1,430 | 1,271 | -11.6% |
+| Kernel object, LLD partial | 2,068 | 1,894 | -8.8% |
+| Kernel final, Bald zstd input | 861 | 861 | +0.3% |
+| Mold, GNU objcopy zstd inputs | 410 | 412 | +0.7% |
+
+The four single-frame kernel gains cleared the 1% Holm screen on
+both clocks across all six comparisons. In two separate stats pairs
+expansion for the first row fell from 955 to 765 ms. In two no-fork
+profiles minor faults fell from 639,000 to 532,000. Timed outputs
+matched byte for byte. Additional cross-target links recovered the
+input bytes for both independent and concatenated zstd frames.
+
+### Native zstd decoding for ELF inputs (Core i9-14900K, 2026-12-21)
+
+For a 190,751,894-byte Mold `.debug_info` section, single-core
+decoding into an exact-size buffer took 760 ms with ruzstd 0.8,
+762 ms with ruzstd 0.9 and 222 ms with the bundled zstd 1.5.7.
+These medians include allocation and exclude checking the bytes.
+
+On GNU/Linux the two ELF CLIs enable `native-zstd` by default.
+Try the safe bulk API for sections of at least 4 KiB expanding by
+at most a factor of eight. Use it per frame on the existing parallel
+path too. Require the exact output size and keep the Rust decoder
+as the fallback. Library builds retain the portable default.
+The bundled C code added 141 KiB to the stripped `bald` executable
+here and no shared library requirement. Across four clean build
+pairs of only `bald-input-decompress` and its dependencies (18 jobs),
+median elapsed time rose from 6.36 to 10.99 s.
+
+Both builds start at `7819d978cc`. The inputs come from captured
+debug links, with zstd applied to separate objects by GNU objcopy
+or to a partial link of 697 Mold or 2,582 Firefox objects. LLD made
+the uncompressed partial links. Warm inputs, automatic workers,
+fresh ext4 output and an empty private cache each time. Medians
+in ms and paired changes over 14 balanced pairs per row.
+
+| Final link | Before | After | Change |
+| --- | ---: | ---: | ---: |
+| Mold, GNU objcopy on a partial link | 889 | 468 | -47.8% |
+| Mold, LLD compressed partial link | 932 | 445 | -51.9% |
+| Mold, Bald compressed partial link | 300 | 232 | -22.3% |
+| Mold, 702 separate objects | 377 | 287 | -24.2% |
+| Firefox, LLVM objcopy on a partial link | 4,004 | 2,718 | -32.1% |
+| Firefox, 2,586 separate objects | 1,239 | 1,134 | -8.7% |
+
+All six cleared a 1% margin both at return and through teardown
+with Holm correction across 34 comparisons, both clocks and both
+directions. Six controls including uncompressed and zlib inputs
+showed no clear change. In five separate profiles the first row's
+input expansion fell from 736 to 309 ms. Eight pairs measuring the whole
+process tree showed 22.1% less CPU time on that link.
+
+Timed outputs matched byte for byte. Additional checks recovered
+the original section bytes on 15 ELF targets in both linker modes,
+with one, two and eight workers. The two builds agreed on 112
+boundary and malformed inputs and on executable edits and relinks
+alternating between decoders.
+
+### Cache placement during debug compression (Ryzen 9 7950X3D, 2026-12-21)
+
+On this host a medium automatic link can run on just the cores
+sharing the larger L3. That helps many links. When producing compressed
+debug sections, keep the other cores available from 512 MiB of
+estimated inputs instead of 2 GiB. Keep smaller jobs and unknown sizes
+on the existing route. For a short command requesting compression,
+sample sizes before placement even when the pool itself is deferred.
+This still respects explicit worker limits, CPU affinity and the
+separate output placement decision.
+
+Both arms start at `3633c55522`, before the subsequent change to
+retained relocation layout. Same host, warm inputs, fresh ext4 files,
+four balanced pairs per row. Cache disabled except for the first-link
+rows, which start with an empty private cache per run.
+
+| Link | Before (ms) | After (ms) | Change |
+|---|---:|---:|---:|
+| Kernel final | 1,186 | 1,070 | -9.2% |
+| Kernel final, first link | 1,120 | 1,032 | -8.0% |
+| Kernel final, zstd output | 1,330 | 1,199 | -10.5% |
+| Kernel final, Bald zlib input | 876 | 700 | -19.5% |
+| Kernel final, Bald zstd input | 891 | 706 | -21.1% |
+| Kernel final, GNU objcopy zstd input | 1,533 | 1,380 | -9.8% |
+| Mold, zlib | 415 | 356 | -15.0% |
+| Mold, zlib, first link | 424 | 353 | -16.8% |
+| Mold, zlib with retained relocations | 495 | 422 | -16.7% |
+| Mold, zstd with retained relocations | 769 | 587 | -22.5% |
+
+Across 17 comparisons, the kernel zstd output, all three replacement
+kernel inputs and the first Mold link cleared the Holm screen at a
+1% margin on both clocks. Treat other gains as descriptive. Stripped
+kernel, ordinary Mold, eight-worker Mold and four partial kernel links
+were within 2%. The price of the last 256 thin archive members alone
+was below this threshold. All timed outputs matched byte for byte.
+
+In two stats pairs on the first row, compression fell from 312 to
+223 ms and layout from 343 to 286 ms, while input expansion rose from
+338 to 398 ms. Two no-fork profiles showed 20% more CPU time on that
+link. Starting an extra pool just to compress on the original cores
+did little for the final link.
+
+### Sizing and writing compressed partial links (Ryzen 9 7950X3D, 2026-12-21)
+
+The kernel's 244,236-byte `vmlinux.a` names 612 MiB of external
+objects. Counting the last 256 members found only 65.7 MiB. That
+priced expansion adequately but put a compressed partial link on
+one L3. Walk back from the end through up to 4,096 headers (240 KiB)
+of one whole thin archive. Stop at the first non-member and still
+require 256 headers. This counts all 2,809 members in this case
+without opening any of them. Actual file lengths remain unchanged.
+
+On its own this cut zlib wall time by 14% and zstd by 21%, but two
+no-fork profile pairs showed 58% and 45% more CPU time. The wider
+pool helped expansion and compression. Having every worker fault
+in output pages at once was expensive. For Linux pools above twelve
+workers, limit bulk transfers into the partial output mapping to
+eight writers. Split the disjoint contributions by byte count.
+Keep whole contributions for comparisons against existing output.
+In a separate sweep, three or four writers slowed the link and
+six to twelve were close. An anonymous image for the uncompressed
+data showed no consistent advantage over limiting the writers.
+
+Both arms start at `a602a70c91` with the cache placement change above,
+before the independent GNU partial file alignment change. Same
+kernel replay, warm inputs, cache off, ext4, four balanced pairs.
+The second arm includes both changes.
+
+| Partial link | Before (ms) | After (ms) | Change |
+|---|---:|---:|---:|
+| GNU zlib | 638 | 540 | -15.4% |
+| GNU zstd | 879 | 687 | -21.9% |
+| LLD zlib | 667 | 596 | -11.0% |
+| GNU zlib over existing output | 609 | 467 | -23.4% |
+| GNU zstd over existing output | 858 | 616 | -28.0% |
+
+Across eight cases, both zstd rows and the existing-output zlib
+row cleared the 1% Holm screen on both clocks. LLD cleared it for
+foreground time alone. Uncompressed GNU, two-worker zlib and the
+1,024-object control were within 1.2% on foreground time. Two
+separate profile pairs showed fresh zlib expansion falling from 143
+to 100 ms and writing including compression from 483 to 438 ms.
+Two no-fork pairs showed 12% more CPU time for fresh GNU zlib and
+13% more for zstd. Uncompressed CPU time was level. Reusing the
+zlib output took 28% more CPU time in two further pairs. Against
+the larger sample alone, limiting writers changed fresh compressed
+link time by under 1% in both cases.
+
+All timed outputs matched byte for byte. Six targets in GNU and LLD
+modes also matched across 144 links with one and 24 workers. Each
+of GNU ld and Bald linked the before and after kernel objects to
+byte-identical final images.
 
 ### Other experiments
 

@@ -80,7 +80,7 @@ def CommonRow (inputs : List ByteArray) (d : Defn) (name : List Nat) : Prop :=
   ∃ (idx : Nat) (b : ByteArray) (f : FileInfo) (i : Nat) (sym : Symbol),
     inputs[idx]? = some b ∧ readInfoAs 8 1 b = .ok f ∧ Tables b f ∧
     f.symbols[i]? = some sym ∧ sym.sect = shnCommon ∧ sym.binding = 1 ∧ sym.kind = 1 ∧
-    sym.size > 0 ∧ sym.value > 0 ∧ 4096 % sym.value = 0 ∧
+    sym.size > 0 ∧ sym.value > 0 ∧ maxAlignment % sym.value = 0 ∧
     d = fromSymbol idx i sym ∧ sym.name = name
 
 theorem Sources.raw {reg arc opt i d} (h : Sources reg arc opt i)

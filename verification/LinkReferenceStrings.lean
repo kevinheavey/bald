@@ -6,39 +6,6 @@ format. No native text conversion or assumption about UTF-8 is needed. -/
 namespace LinkObjects
 open Relr.Elf Relr.Elf.Objects
 
-theorem terminator_iff (b : ByteArray) (start room last : Nat) :
-    terminator b start room = some last ↔
-    start ≤ last ∧ last < start + room ∧ bytes b last = 0 ∧
-      ∀ j, start ≤ j → j < last → bytes b j ≠ 0 := by
-  induction room generalizing start with
-  | zero =>
-    simp only [terminator,reduceCtorEq,Nat.add_zero,false_iff]
-    rintro ⟨lo,hi,_⟩
-    omega
-  | succ n ih =>
-    rw [terminator]
-    split
-    · rename_i zero
-      rw [Option.some.injEq]
-      constructor
-      · rintro rfl
-        exact ⟨Nat.le_refl _,by omega,zero,by intros; omega⟩
-      · rintro ⟨lo,_,_,prior⟩
-        have no := prior start (Nat.le_refl _)
-        omega
-    · rename_i nonzero
-      rw [ih]
-      constructor
-      · rintro ⟨lo,hi,endAt,prior⟩
-        refine ⟨by omega,by omega,endAt,?_⟩
-        intro j left right
-        rcases Nat.eq_or_lt_of_le left with rfl | less
-        · exact nonzero
-        exact prior j less right
-      · rintro ⟨lo,hi,endAt,prior⟩
-        have ne : start ≠ last := fun e => nonzero (e.symm ▸ endAt)
-        exact ⟨by omega,by omega,endAt,fun j left => prior j (by omega)⟩
-
 def StringBytes (b : ByteArray) (start stop : Nat) (xs : List Nat) : Prop :=
   stop ≤ b.size ∧ start + xs.length < stop ∧ bytes b (start + xs.length) = 0 ∧
     ∀ (j : Nat) (h : j < xs.length), xs[j] = bytes b (start+j) ∧ xs[j] ≠ 0

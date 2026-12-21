@@ -30,6 +30,11 @@ private theorem widthByte (b : Std.U8) (xs : List Std.U8) :
     · subst a; simp [width]
     · simp [width, h, Ne.symm h]
 
+theorem stripByte (s : Str) (c : Char) (b : Std.U8) (byte : character c = [b]) :
+    core.str.Str.strip_prefix PatternChar s c =
+      ok (if (bytes s).head? = some b then some (Str.dropBytes s 1) else none) := by
+  simp [core.str.Str.strip_prefix, byte, widthByte, bytes]
+
 theorem trim (s : Str) (c : Char) (b : Std.U8) (byte : character c = [b]) :
     ∃ t, core.str.Str.trim_start_matches PatternChar s c = ok t ∧
       bytes t = (bytes s).dropWhile (· == b) := by
@@ -78,5 +83,21 @@ theorem split (s : Str) (c : Char) (b : Std.U8) (byte : character c = [b]) :
   refine ⟨_, rfl, ?_⟩
   rw [Option.map_map]
   simpa [Function.comp_def, bytes, Str.takeBytes, Str.dropBytes] using cut (bytes s)
+
+theorem containsByte (w : Str) (c : Char) (b : Std.U8) (byte : character c = [b]) :
+    core.str.Str.contains PatternChar w c = ok (decide (b ∈ bytes w)) := by
+  obtain ⟨v, found, spec⟩ := CliText.split w c b byte
+  have map := congrArg (fun p => Option.isSome p) spec
+  simp only [core.str.Str.split_once, Result.ok.injEq] at found
+  subst v
+  simp only [Option.isSome_map] at map
+  unfold core.str.Str.contains
+  rw [map]
+  unfold partition
+  split <;> simp_all
+
+theorem hasEquals (w : Str) :
+    core.str.Str.contains PatternChar w '=' = ok (decide (61#u8 ∈ bytes w)) :=
+  containsByte w '=' 61#u8 (by decide +kernel)
 
 end CliText

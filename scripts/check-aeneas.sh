@@ -8,7 +8,7 @@ if (( $# != 1 )) && [[ $# != 2 || ( ${2-} != --cli && ${2-} != --reference ) ]];
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=77e70d275f963e4c414ac3896ef3002a476f5b96
+pin=cc93e57c37abb7220c71e1c9993ee16174cc2146
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -363,7 +363,7 @@ target_lookup() {
 }
 
 # Also run in the focused reference job. The local imports below include
-# the freshly translated static writer and the full-link projection.
+# both translated x86-64 writers.
 target_check() (
     cd "$out/fresh"
     export LEAN_PATH="$PWD:$out:$out/reference:$libs"
@@ -395,41 +395,53 @@ reference_model() (
         python3 "$root/scripts/compile-lean.py" --deps LinkReferenceProofs
 )
 
-# The TLS checks have another control program from this same crate.
-# Keep this extraction separate so neither proof can import the wrong one.
+# Extract the full dispatcher as ordinary functions, independently
+# of the TLS control-flow checks for the same crate.
 fresh_check() (
     mkdir "$out/fresh"
     cd "$out/fresh"
     export LEAN_PATH="$PWD:$out:$out/reference:$libs"
-    frontend --ullbc --include bald_output_apply_types::RelocationLayout \
-        --dest-file "$PWD/fresh_apply.ullbc" \
+    # Keep the ordinary static decisions inside the translation. The
+    # closures for dynamic places are unreachable when unapplied is absent.
+    frontend --start-from crate::apply --include core::mem --include bald_elf_abi::Rela \
+        --include bald_elf_abi::Shdr --include bald_elf_types --include bald_input_types \
+        --include bald_output_apply_routing::plt_address --include bald_output_apply_x86_64_errors::range_error \
+        --include bald_output_apply_types::RelocationLayout --include bald_output_apply_types::Job \
+        --include bald_output_apply_types::DynamicLayout --include bald_reloc_scan::GF_RELAXABLE \
+        --include bald_resolve_types::Resolution --include bald_resolve_types::Definition \
+        --include bald_resolve_types::Global --include 'bald_output_apply_types::_::applied_symbolic_word' \
+        --include 'bald_output_apply_types::_::symbolic_rela_word' \
+        --opaque 'bald_output_apply_types::_::applied_symbolic_word::_::call_once' \
+        --opaque crate::got::apply --opaque crate::tls::apply \
+        --dest-file "$PWD/apply_x86.llbc" \
         -- --locked -p bald-output-apply-x86-64 --lib --no-default-features
-    "$aeneas" -backend lean -lean-control -dest . \
-        -control-data applyBasic -control-function applyBasic=bald_output_apply_x86_64::basic::apply \
-        -control-data applyX86 -control-function applyX86=bald_output_apply_x86_64::apply \
-        -control-data size32 -control-function 'size32=*bald_output_apply_x86_64::basic::apply::{closure#3}*::call_once' \
-        -control-data size64 -control-function 'size64=*bald_output_apply_x86_64::basic::apply::{closure#4}*::call_once' \
-        -control-data getSize -control-function 'getSize=bald_output_apply_x86_64::basic::size' \
-        fresh_apply.ullbc
+    mkdir ApplyX86
+    OCAMLRUNPARAM=o=25 "$aeneas" -backend lean -all-computable -sequential -no-progress-bar \
+        -abort-on-error -split-files -impl-namespace -namespace Direct -no-name-hints \
+        -lean-external-class Direct.Calls -max-heartbeats 14000000 -max-recdepth 16384 \
+        -dest ApplyX86 apply_x86.llbc
+    cp "$src"/ApplyX86/{TypesExternal,FunsExternal}.lean ApplyX86/
+
     frontend --no-code-duplication --start-from crate::write32_at_off --start-from crate::write64_at_off \
         --start-from crate::pc32_value --start-from crate::check_i32 --start-from crate::check_word32 \
         --include bald_arithmetic::signed_word32 --include core::mem --start-from crate::field_fits \
         --include bald_elf_types --dest-file "$PWD/fresh_store.llbc" \
         -- --locked -p bald-output-apply-util --lib --no-default-features
     extract fresh_store
-    cp "$src"/LinkFresh*.lean .
-    local modules=(Control_bald_output_apply_x86_64 FreshStore LinkFreshControl LinkFreshStore
-        LinkFreshInstall LinkFreshRefines)
-    if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}" LinkFreshMutations.lean; then
+    cp "$src"/LinkFresh*.lean "$src"/LinkDispatch*.lean .
+    local modules=(FreshStore LinkFreshStore LinkFreshInstall LinkFreshOperation
+        ApplyX86/{TypesExternal,Types,FunsExternal,Funs} LinkDispatchAux LinkDispatchRoute
+        LinkDispatchResult LinkDispatchAbsolute LinkDispatchSigned LinkDispatchRelative
+        LinkDispatchRefines LinkDispatchWrite LinkDispatchInput LinkDispatchProofs LinkFreshRefines)
+    if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
         echo "Unexpected declaration in the fresh writer refinement" >&2
         exit 1
     fi
     local m thm
     for m in "${modules[@]}"; do compile "$m.lean"; done | tee fresh.log
-    for thm in Control.paths bounds relative check narrow wide writer same_buffer link_agrees audit_agrees; do
+    for thm in bounds relative check narrow wide writer same_buffer link_agrees audit_agrees; do
         grep -Fxq "'LinkReference.Fresh.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" fresh.log
     done
-    "$lean" -DwarningAsError=true --run LinkFreshMutations.lean
 )
 
 reference_check() (
@@ -715,21 +727,35 @@ cli() {
     local name
     local -a base=(CliGroups CliInfo CliQuote CliMode CliPolicy CliArgs CliHistory CliDriver CliChoice CliOffers CliSource CliDeferred CliSlots CliResponse
         CliMultiple CliBracketState)
-    local -a rust=(CliScan ElfMode CliWords CliHead CliInputs CliErrors CliParser CliUnresolved CliTable CliCommon CliQuoting CliInitial CliFinish CliTrie
-        CliArity/{TypesExternal,Types,FunsExternal,Funs})
+    local -a rust=(CliScan ElfMode CliWords CliFlavor CliHead CliInputs CliErrors CliUnresolved CliTable CliCommon CliQuoting CliInitial CliTrie
+        CliGnu/{Types,FunsExternal,Funs}
+        CliArity/{TypesExternal,Types,FunsExternal,Funs} CliParser/{TypesExternal,Types,FunsExternal,Funs}
+        CliWorkers/{TypesExternal,Types,FunsExternal,Funs})
     local -a proofs=(CliScanRefines CliModeRefines CliInputsRefines CliText CliSlotRefines CliDeferredRefines
         CliDiagnostics CliSlotGrammar CliSwitchRefines
         CliParserRefines CliPolicyRefines CliTableRefines CliBytesRefines CliWriterRefines
         CliCursorRefines CliEmulationRefines CliByteBoundary CliNumericRefines CliCommonRefines
         CliPrefixRefines CliChoiceRefines CliReaderRefines CliGateRefines CliReservedRefines CliNamesRefines CliOfferRefines
         CliFilterRefines CliResolveRefines CliQuoteRefines
+        CliWordsRefines CliSpelling CliJoined CliLongRefines CliCanonical
+        CliGnuCatalogue CliGnuKnown CliShortOperand CliGnuRefines CliNormalize CliPrepare
         CliTrieEdge CliTrieExact CliTrieChoice CliTrieLookup CliTriePolicy CliSchema CliNativeExact
-        CliArityTables CliArityOrder CliArityPrefix CliArityRefines CliStartupRefines CliInfoRefines
+        CliArityTables CliArityOrder CliArityPrefix CliArityRefines
+        CliDarwin CliDarwinHeads CliDarwinMarker CliDarwinRefines
+        CliWasmWords CliWasmSeek CliWasmPossible CliWasm CliWasmRefines CliWasmStartup
+        CliStartupRefines CliInfoRefines
         CliMultipleRefines CliBracketRefines CliGroupCount CliArchiveRefines CliFinishRefines CliVisibleModes
-        CliWordsRefines CliHeadRefines CliOperandRefines CliRouteRefines CliDispatchRefines
-        CliSpelling CliJoined CliLongRefines CliCanonical CliJoinedRoute CliAudit)
+        CliHeadRefines CliOperandRefines CliRouteRefines CliDispatchRefines
+        CliJoinedRoute
+        CliCount CliCountRefines CliThreadCounts CliThreadsRefines CliThreadParse CliThreadState
+        CliThreadRequest CliThreadJoined CliThreadPrepare CliThreadRoute CliThreadRun CliThreadError
+        CliThreadHistory CliValidateCoff CliValidateNames CliValidatePe CliValidateFlags CliValidateGnu
+        CliValidateRefines CliValidateRun CliValidateThread CliFlavorRefines
+        CliPathRefines CliRoleRefines CliRoleRun CliAudit)
     translate cli_scan driver-options --include bald_driver_option_bounds \
-        --opaque crate::scan::operand_count --opaque crate::scan::macho_options \
+        --start-from crate::scan::wasm_selected --include bald_args_spelling::program::Flavor \
+        --include bald_args_spelling::wasm::separate_value \
+        --opaque crate::scan::operand_count --include bald_args_spelling::program::macho_option \
         --start-from '{impl core::iter::traits::iterator::Iterator for crate::scan::Options}::next' \
         --start-from crate::scan::Options::new --start-from crate::ProgramDriver::grammar \
         --start-from crate::Driver::llvm --start-from crate::scan::selected_driver \
@@ -743,13 +769,39 @@ cli() {
         --include bald_args_spelling::short_with_one_dash
     translate cli_common args-spelling --no-code-duplication \
         --start-from crate::scan::CommonOperand::parse --start-from crate::scan::CommonOperand::count
+    # Reuse the already translated cursor and numeric lookahead with the worker handler.
+    frontend --no-code-duplication \
+        --start-from crate::Grammar::select --start-from crate::Threads::parse \
+        --start-from crate::Threads::workers --start-from crate::Threads::thinlto_error \
+        --include bald_args_spelling::numbers::llvm_unsigned \
+        --include bald_args_spelling::auto_radix_digits \
+        --start-from crate::Request::remaining --start-from crate::Threads::apply \
+        --opaque bald_args_spelling::ArgumentCursor --opaque bald_args_spelling::scan::thread_count_operand \
+        --dest-file "$out/cli_workers.llbc" -- --locked -p bald-args-threads --lib --no-default-features
+    mkdir CliWorkers
+    "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
+        -strict-joins -split-files -dest CliWorkers cli_workers.llbc
+    cp "$src"/CliWorkers/{TypesExternal,FunsExternal}.lean CliWorkers/
     translate cli_trie driver-options-trie --start-from crate::transition \
         --start-from crate::exact --start-from crate::lookup
-    # Arity has many early returns. Translate it without duplicating code,
+    # Share GNU membership with the parser and the arity scan. An abbreviation
+    # lookup supplies a possible expanded name, never its operand count.
+    frontend --no-code-duplication \
+        --start-from crate::known_gnu_long_option --start-from crate::scan::gnu_operands \
+        --opaque crate::scan::gnu_expansion --opaque crate::scan::before_equals \
+        --opaque crate::short_with_one_dash --dest-file "$out/cli_gnu.llbc" \
+        -- --locked -p bald-args-spelling --lib --no-default-features
+    mkdir CliGnu
+    "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
+        -strict-joins -split-files -namespace CliGnu -dest CliGnu cli_gnu.llbc
+    cp "$src/CliGnu/FunsExternal.lean" CliGnu/
+    sed -i '/^namespace CliGnu$/a variable {σ : Type} [Expansion σ]' CliGnu/Funs.lean
+    # Arity and validation share tables. Translate them without duplicating code,
     # separately from the loops that call it. Reuse the shared vocabulary
     # and emulation classifier. Keep generated tables as inputs to the
     # same packed lookup code used by the executable.
     frontend --no-code-duplication --start-from crate::scan::operand_count \
+        --start-from crate::validate --start-from crate::Matched::pe_library \
         --opaque crate::scan::native_operand --opaque crate::scan::pe_operands \
         --opaque crate::ELF --opaque crate::COFF --opaque crate::MACHO --opaque crate::MINGW --opaque crate::GNU \
         --opaque bald_args_spelling::scan::CommonOperand --dest-file "$out/cli_arity.llbc" \
@@ -770,9 +822,12 @@ cli() {
     translate cli_words args-spelling --no-code-duplication \
         --start-from crate::ArgumentCursor::new --start-from crate::ArgumentCursor::next_if_map \
         --start-from crate::ArgumentCursor::split --start-from crate::ArgumentCursor::split_expanded \
-        --start-from crate::canonical_parts
+        --start-from crate::canonical_parts --start-from crate::scan::parsed_long_alias
+    translate cli_flavor response --no-code-duplication --include bald_env::isolated \
+        --start-from crate::leading_flavor
     translate cli_head args-parser --no-code-duplication --start-from crate::next_option
-    translate cli_inputs args-state --no-code-duplication --include bald_args_common \
+    translate cli_inputs args-state --include bald_args_common \
+        --start-from bald_args_common::finish_library_search \
         --opaque bald_args_common::InputKind --include bald_args_brackets --include 'core::option::*::or' \
         --start-from bald_args_common::MultipleDefinitions::set_long_option \
         --start-from bald_args_common::MultipleDefinitions::allow_from_z \
@@ -785,17 +840,25 @@ cli() {
         --start-from crate::ShortVersion::select
     translate cli_errors args-parser --no-code-duplication \
         --include bald_args_pe_gnu --include bald_driver_options --include bald_args_last_wins \
+        --include bald_args_pe_options::slash --start-from crate::word_role \
         --start-from crate::last_wins_grammar --start-from bald_args_last_wins::Occurrence::reject \
         --start-from bald_args_last_wins::Deferred::begin --start-from bald_args_last_wins::Deferred::coff \
         --start-from bald_args_last_wins::Deferred::map_info_error --start-from bald_args_last_wins::Deferred::without_map \
         --start-from bald_args_last_wins::Deferred::without_pdb --start-from bald_args_last_wins::Deferred::finish
-    translate cli_parser args-pe-gnu --no-code-duplication --include bald_driver_options::Driver \
+    frontend --no-code-duplication --include bald_driver_options::Driver \
         --include bald_driver_options::ProgramDriver --opaque bald_driver_options::scan::selected_emulation \
         --include bald_driver_options::scan::pe_emulation --start-from crate::Emulation::overridden \
         --start-from crate::Emulation::named --start-from crate::Emulation::is_pe \
         --start-from crate::ParserDriver::grammar --start-from crate::ParserDriver::is_pe \
         --start-from crate::ParserDriver::lld_semantics --start-from crate::ParserDriver::elf_lld_syntax \
-        --start-from crate::ParserDriver::script_search --start-from crate::ParserDriver::gnu_pe_i386
+        --start-from crate::ParserDriver::script_search --start-from crate::ParserDriver::gnu_pe_i386 \
+        --start-from crate::ParserDriver::prepare_argument --include bald_args_spelling::scan::gnu_short_takes_value \
+        --dest-file "$out/cli_parser.llbc" -- --locked -p bald-args-pe-gnu --lib --no-default-features
+    mkdir CliParser
+    "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
+        -strict-joins -split-files -dest CliParser cli_parser.llbc
+    cp "$src"/CliParser/{TypesExternal,FunsExternal}.lean CliParser/
+    sed -i '/^namespace bald_args_pe_gnu$/a variable {σ : Type} [Resolve σ] {τ : Type} [CliWidths.Tables τ]' CliParser/Funs.lean
     # ResolvedPolicy is a newtype with a libraries method and a field of the same name.
     frontend --no-code-duplication --include bald_args_elf \
         --start-from crate::DiagnosticPolicy::action --start-from crate::DiagnosticPolicy::retain_output \
@@ -805,16 +868,6 @@ cli() {
         --start-from crate::ResolvedPolicy::no_undefined --dest-file "$out/cli_unresolved.llbc" \
         -- --locked -p bald-args-unresolved --lib --no-default-features
     extract cli_unresolved -impl-namespace
-    # The borrowed filename inside a mutable slice needs nested borrows.
-    # Quantify over the input kind instead. Keep the record and loop body
-    # from the checkout and check the conversion to parser records in Lean.
-    sed -n -e "/^pub struct Input<'arg> {$/,/^}$/p" \
-        -e '/^pub fn finish_library_search(/,/^}$/p' "$root/crates/bald-args-common/src/lib.rs" |
-        sed -e "s/^pub struct Input<'arg>/pub struct Input<K>/" \
-            -e "s/^    pub kind: InputKind<'arg>,/    pub kind: K,/" \
-            -e "s/^pub fn finish_library_search(inputs: \&mut \[Input<'_>\]/pub fn finish_library_search<K>(inputs: \&mut [Input<K>]/" \
-            >cli_finish.rs
-    standalone cli_finish
     translate cli_table response-bytes --no-code-duplication --include core::mem::take \
         --start-from crate::quoting::windows_step --start-from crate::quoting::WindowsWriter::byte \
         --start-from crate::quoting::WindowsWriter::close --start-from crate::quoting::posix_byte \
@@ -839,26 +892,15 @@ class Payload (model : outParam Type) where\n  error : Type\nvariable {σ : Type
         s/^axiom anyhow\.Error : Type$/abbrev anyhow.Error := Payload.error/
 ' CliErrors.lean
     grep -Fxq 'axiom scan.operand_count : Driver → Str → Option Str → Result Std.Usize' CliScan.lean
-    grep -Fxq 'axiom scan.macho_options : Slice Str → Result Bool' CliScan.lean
     sed -i '
         /^axiom scan\.operand_count /c\
 class scan.Arity (model : outParam Type) where\n  count : Driver → Str → Option Str → Result Std.Usize\nvariable {σ : Type} [scan.Arity σ]\ndef scan.operand_count : Driver → Str → Option Str → Result Std.Usize := scan.Arity.count
-        /^axiom scan\.macho_options /c\
-class scan.Darwin (model : outParam Type) where\n  detect : Slice Str → Result Bool\nvariable {σ : Type} [scan.Darwin σ]\ndef scan.macho_options : Slice Str → Result Bool := scan.Darwin.detect
 ' CliScan.lean
     grep -Fxq 'axiom scan.visible_override : ProgramDriver → Slice Str → Bool → Result (Option Str)' CliScan.lean
     sed -i '
         /^axiom scan\.visible_override /c\
 class scan.Emulation (model : outParam Type) where\n  resolve : ProgramDriver → Slice Str → Bool → Result (Option Str)\nvariable {σ : Type} [scan.Emulation σ]\ndef scan.visible_override : ProgramDriver → Slice Str → Bool → Result (Option Str) := scan.Emulation.resolve
 ' CliScan.lean
-    grep -Fxq 'axiom bald_driver_options.scan.selected_emulation' CliParser.lean
-    grep -Fq '@[rust_fun "bald_driver_options::scan::selected_emulation"]' CliParser.lean
-    grep -A3 -Fx 'axiom bald_driver_options.scan.selected_emulation' CliParser.lean | grep -Fxq '    Str)'
-    sed -i '
-        /^@\[rust_fun "bald_driver_options::scan::selected_emulation"\]$/,+4c\
-class Resolve (model : outParam Type) where\n  choose : bald_driver_options.ProgramDriver → Slice Str → Bool → Result (Option Str)\nvariable {σ : Type} [Resolve σ]\ndef bald_driver_options.scan.selected_emulation := Resolve.choose
-' CliParser.lean
-
     # The full check already compiled IteratorStream in octets.
     if [[ ! -f IteratorStream.olean ]]; then
         cp "$src/IteratorStream.lean" .
@@ -866,7 +908,9 @@ class Resolve (model : outParam Type) where\n  choose : bald_driver_options.Prog
     fi
     for name in "${base[@]}"; do cp "$v/$name.lean" .; done
     for name in "${proofs[@]}"; do
-        if [[ $name == CliLongRefines ]]; then
+        if [[ $name == CliGnuCatalogue ]]; then
+            python3 "$v/cli_catalogue.py" --gnu "$root/crates/bald-args-spelling/src/gnu-options.txt" >"$name.lean"
+        elif [[ $name == CliLongRefines ]]; then
             python3 "$v/cli_catalogue.py" "$root/crates/bald-args-spelling/src/parsed-options.txt" >"$name.lean"
         else
             cp "$src/$name.lean" .

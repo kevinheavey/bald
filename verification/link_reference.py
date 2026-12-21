@@ -78,6 +78,23 @@ def redirect_symbol(data, name, address):
     raise AssertionError(f"missing {name}")
 
 
+def sym64(path):
+    """Widen a real GNU archive index and shift each member header by the growth."""
+    src = Path(path).read_bytes()
+    require(src[8:24] == b"/".ljust(16), "expected a 32-bit GNU archive map")
+    size = int(src[56:66])
+    count, = struct.unpack_from(">I", src, 68)
+    delta = 4*(count+1)
+    out = bytearray(src[:68])
+    out[8:24] = b"/SYM64/".ljust(16)
+    out[56:66] = str(size+delta).encode().ljust(10)
+    out.extend(struct.pack(">Q", count))
+    for offset, in struct.iter_unpack(">I", src[72:68+delta]):
+        out.extend(struct.pack(">Q", offset+delta))
+    out.extend(src[68+delta:])
+    return out
+
+
 def archive_policies(ref, producers, start, initialized, weak_data, larger):
     """Use the same objects and change only the policy for tentative names."""
     regular = assemble("common-use", """
@@ -157,6 +174,198 @@ def archive_policies(ref, producers, start, initialized, weak_data, larger):
         require(not Path("rejected").exists(), "an archive collision left an image")
         rejected += 1
     return built, external, rejected
+
+
+def named_sections(data, name):
+    shoff = struct.unpack_from("<Q", data, 40)[0]
+    count, strings = struct.unpack_from("<HH", data, 60)
+    names = struct.unpack_from("<Q", data, shoff+64*strings+24)[0]
+    for i in range(count):
+        header = shoff + 64*i
+        start = names + struct.unpack_from("<I", data, header)[0]
+        if data[start:data.index(0, start)] == name.encode():
+            yield header
+
+
+def frame_object(path, opt, source):
+    run("gcc", opt, "-c", "-fasynchronous-unwind-tables", "-fcf-protection=none",
+        "-fno-stack-protector", "-x", "c", "-", "-o", path, source=source)
+
+
+def cfi_cases():
+    two = assemble("two", """
+        .section .text.caller,"ax",@progbits
+        .global choose
+        choose:
+          .cfi_startproc
+          jmp cfi_leaf
+          .cfi_endproc
+        .section .text.leaf,"ax",@progbits
+        .global cfi_leaf
+        cfi_leaf:
+          .cfi_startproc
+          mov $41,%eax
+          ret
+          .cfi_endproc
+    """)
+    discarded = assemble("discarded-frame", """
+        .global unused
+        unused:
+          .cfi_startproc
+          ret
+          .cfi_endproc
+    """)
+    run("ar", "rcs", "unwind.a", two)
+    frame_object("frames.o", "-O2", "int cfi_other(void){return 11;} int choose(void){return 33;}")
+    return two, discarded
+
+
+def frame_programs(ref, start):
+    """Exercise longer CFA programs in separate sections in both file orders."""
+    frame_object("caller-cfi.o", "-O0", """
+        extern int cfi_helper(int);
+        int choose(void) {
+            volatile int n = 5;
+            return cfi_helper(n) + 3;
+        }
+    """)
+    frame_object("callee-cfi.o", "-O0", "int cfi_helper(int n) { return 2*n; }")
+    pair = [("caller-cfi.o", "choose"), ("callee-cfi.o", "cfi_helper")]
+    for index, objects in enumerate([pair, pair[::-1]]):
+        inputs = ["--gc-sections", start, *(path for path, _ in objects)]
+        path = Path(f"unwind-{index}")
+        run(ref, "-o", path, *inputs)
+        run(ref, "--check", path, *inputs)
+        run(ref, "--audit", path, *inputs)
+        execute(path, 13)
+        repeat = path.with_suffix(".repeat")
+        run(ref, "-o", repeat, *inputs)
+        data = path.read_bytes()
+        require(data == repeat.read_bytes(), "unstable frame layout")
+        names = symbols(path)
+        for (obj, name), h in zip(objects, named_sections(data, ".eh_frame"), strict=True):
+            raw = Path(obj).read_bytes()
+            [section] = named_sections(raw, ".eh_frame")
+            src, count = struct.unpack_from("<QQ", raw, section+24)
+            base, off, size = struct.unpack_from("<QQQ", data, h+16)
+            require(size == count and at(data, base) == off, "wrong unwind mapping")
+            field = off+32
+            pc = base+32 + struct.unpack_from("<i", data, field)[0]
+            require(pc == names[name][0], (name, "wrong frame start"))
+            require(data[off:field] == raw[src:src+32] and
+                    data[field+4:off+size] == raw[src+36:src+size], "CFI program changed")
+    return 2
+
+
+def frame_checks(ref, start, two, inputs):
+    # Vary both the record format and the correspondence to relocation rows.
+    original = Path(two).read_bytes()
+    [frame] = named_sections(original, ".eh_frame")
+    [rela] = named_sections(original, ".rela.eh_frame")
+    f = struct.unpack_from("<Q", original, frame+24)[0]
+    r = struct.unpack_from("<Q", original, rela+24)[0]
+    rejected = 0
+    for pos, fmt, val in [
+        (f+16, "B", 0x13), (f+24, "I", 12), (f+24, "I", 0xffffffff),
+        (f+28, "I", 32), (f+32, "I", 1), (f+36, "I", 0),
+        (f+36, "I", 0x7fffffff), (f+40, "B", 1), (f+48, "I", 28),
+        (r, "Q", 31), (r+8, "I", 4), (r+12, "I", 0),
+        (r+16, "Q", 1), (r+16, "Q", (1 << 64)-1), (r+24, "Q", 32),
+    ]:
+        bad = bytearray(original)
+        struct.pack_into("<"+fmt, bad, pos, val)
+        require(bad != original, "unchanged unwind control")
+        Path("broken.o").write_bytes(bad)
+        run(ref, "-o", "rejected", start, "broken.o", failure="unwind record")
+        require(not Path("rejected").exists(), "bad frame left an image")
+        rejected += 1
+
+    data = Path("frames").read_bytes()
+    [section] = named_sections(data, ".eh_frame")
+    base, off, size = struct.unpack_from("<QQQ", data, section+16)
+    require(at(data, base) == off and size == 64, "wrong frame extent")
+    names = symbols("frames")
+    for addr, name in [(32, "choose"), (52, "cfi_leaf")]:
+        pc = base + addr + struct.unpack_from("<i", data, off+addr)[0]
+        require(pc == names[name][0], "wrong FDE initial PC")
+    for i in [0, 16, 24, 28, 32, 36, 40, 48, 52, 56, 63]:
+        damaged = bytearray(data)
+        damaged[off+i] ^= 1
+        Path("broken").write_bytes(damaged)
+        run(ref, "--check", "broken", *inputs, failure="image does not satisfy")
+        run(ref, "--audit", "broken", *inputs, failure="observed bytes")
+        rejected += 1
+
+    # Only one of two code sections survives. A complete FDE table
+    # would dangle, so this profile refuses to emit it.
+    mixed = assemble("mixed-frame", """
+        .section .text.choose,"ax",@progbits
+        .global choose
+        choose:
+          .cfi_startproc
+          ret
+          .cfi_endproc
+        .section .text.dropped,"ax",@progbits
+        .global dropped
+        dropped:
+          .cfi_startproc
+          ret
+          .cfi_endproc
+    """)
+    run(ref, "-o", "rejected", "--gc-sections", start, mixed, failure="missing live target")
+    require(not Path("rejected").exists(), "dangling FDE left an image")
+    return rejected+1
+
+
+def stripped_checks(ref, case, path, inputs, expected):
+    # The chain traverses PC32, absolute, signed, PC64 and PLT32 fields
+    # before reaching BSS. The COMMON case also checks both SIZE widths.
+    if case not in {"chain", "zero-fill", "common-aligned", "unaligned",
+                    "state", "collect", "rescan", "boot-archive"}:
+        return 0
+    out = Path("stripped")
+    run("strip", "--strip-all", "-o", out, path)
+    execute(out, expected)
+    run(ref, "--audit-stripped", out, *inputs)
+    run(ref, "--audit", out, *inputs, failure="expected one symbol table")
+
+    # Remove even the section directory and names. Leave only the ELF
+    # header, program headers and the file extents of the load segments.
+    data = bytearray(out.read_bytes())
+    entry, phoff = struct.unpack_from("<QQ", data, 24)
+    count = struct.unpack_from("<H", data, 56)[0]
+    end = phoff + count*56
+    entry_flags = None
+    for p in range(phoff, end, 56):
+        kind, _, off, addr, _, size = struct.unpack_from("<IIQQQQ", data, p)
+        if kind == 1:
+            end = max(end, off + size)
+            if addr <= entry < addr + size:
+                entry_flags = p+4
+    require(entry_flags is not None, "entry outside file-backed loads")
+    struct.pack_into("<Q", data, 40, 0)
+    struct.pack_into("<HHH", data, 58, 0, 0, 0)
+    del data[end:]
+    out.write_bytes(data)
+    execute(out, expected)
+    run(ref, "--audit-stripped", out, *inputs)
+    for i in [at(data, entry), entry_flags]:
+        damaged = data.copy()
+        damaged[i] ^= 1
+        out.write_bytes(damaged)
+        run(ref, "--audit-stripped", out, *inputs, failure="observed bytes")
+    rejected = 3
+    if case == "chain":
+        # The seed must subtract the nonzero input symbol offset. Without
+        # the entry point no label or section name is available to help.
+        require(data[at(data, entry-1)] == 0x90, "missing pre-entry code")
+        for offset, fmt, value in [(24, "Q", 0), (32, "Q", len(data)), (56, "H", 65535)]:
+            damaged = data.copy()
+            struct.pack_into("<" + fmt, damaged, offset, value)
+            out.write_bytes(damaged)
+            run(ref, "--audit-stripped", out, *inputs, failure="cannot locate")
+            rejected += 1
+    return rejected
 
 
 def check(ref, producers):
@@ -416,6 +625,19 @@ def check(ref, producers):
     run("ar", "rcs", "long-members.a", long_leaf, local_only, long_caller, dead)
     run("ar", "rcs", "empty.a")
     run("ar", "rcs", "locals-only.a", local_only)
+    # Equal-length indexes put the first header at precisely the same
+    # offset. Resolving choose must return to the first file for leaf.
+    middle = assemble("middle", ".global middle\nmiddle: jmp leaf")
+    front = assemble("front", ".global choose\nchoose: jmp middle")
+    stop = assemble("stop", ".global stop\nstop: ret")
+    run("ar", "rcs", "left.a", front, leaf)
+    run("ar", "rcs", "right.a", middle, stop)
+    require(Path("left.a").read_bytes()[72:76] == Path("right.a").read_bytes()[72:76],
+            "expected equal member offsets in separate archives")
+    for path in ["left.a", "long-members.a", "locals-only.a"]:
+        Path("sym64-"+path).write_bytes(sym64(path))
+    pair = ["left.a", "right.a"]
+    pool = ["empty.a", "locals-only.a", *pair, "left.a", "long-members.a"]
     prices = assemble("prices", """
         .globl choose
         choose: mov $price,%eax
@@ -546,6 +768,7 @@ def check(ref, producers):
     definitions = ["--defsym=base=0x1e", "--defsym=increment=22", "--defsym=ceiling=0xffffffffffffffff"]
     chain = assemble("chain", """
         .globl _start
+        nop
         _start: mov .Lfirst(%rip),%rax
                 movzbl (%rax),%edi
                 mov $60,%eax
@@ -666,6 +889,22 @@ def check(ref, producers):
     """)
     common_large = assemble("common_large", ".comm total,31,8")
     aligned = assemble("aligned", ".comm total,16,64")
+    superpage = assemble("superpage", ".comm total,16,65536")
+    sparse = assemble("sparse", """
+        .globl choose
+        choose:
+            mov big(%rip),%eax
+            add spare(%rip),%eax
+            ret
+        .data
+        .balign 8192
+        .globl big
+        big: .long 9
+        .bss
+        .balign 8388608
+        .globl spare
+        spare: .skip 4
+    """)
     dormant = assemble("dormant", ".comm total,43,64")
     weak_data = assemble("weak-data", """
         .data
@@ -698,6 +937,7 @@ def check(ref, producers):
     def check_common(image, case):
         size, alignment, kind = {
             "common-pulled": (16, 64, "B"),
+            "common-superpage": (31, 65536, "B"),
             "common-strong": (4, 1, "D"),
             "common-first": (4, 1, "D"),
             "common-dormant": (31, 8, "B"),
@@ -711,7 +951,12 @@ def check(ref, producers):
                 (case, "incorrect address or size of COMMON"))
 
     entry_names = {"boot-archive": "boot", "custom-entry": "jump_in", "accented-entry": "début"}
+    frames, dropped = cfi_cases()
+    frame_links = frame_programs(ref, start)
+
     cases = [
+        ("common-superpage", 31, [tentative, common_large, superpage], ["--gc-sections"]),
+        ("sparse-layout", 9, [start, sparse], []),
         ("common-large", 31, [tentative, common_large, aligned, garbage], []),
         ("common-aligned", 31, [tentative, aligned, common_large, garbage], ["--gc-sections"]),
         ("common-pulled", 16, [tentative, "tentative.a"], []),
@@ -747,6 +992,9 @@ def check(ref, producers):
         ("absolute-archive", 87, [start, prices, "quotes.a"], ["--gc-sections"]),
         ("absolute-lazy", 59, [start, prices, estimate, "quotes.a"], []),
         ("extended", 29, [start, "long-members.a"], []),
+        ("sym64", 29, [start, "sym64-long-members.a"], ["--gc-sections"]),
+        ("sym64-empty", 17, [start, strong, "sym64-locals-only.a"], []),
+        ("sym64-mixed", 29, [start, "--start-group", "sym64-left.a", "right.a", "--end-group"], []),
         ("no-members", 17, [start, strong, "empty.a"], []),
         ("no-exports", 17, [start, strong, "locals-only.a"], []),
         ("optional-missing", 17, [start, optional], []),
@@ -775,8 +1023,15 @@ def check(ref, producers):
         ("collect", 17, [start, strong, dead], ["--gc-sections"]),
         ("archive", 42, [start, "lib.a"], []),
         ("nested", 29, [start, "nested.a"], []),
+        ("cycle", 29, [start, "--start-group", *pair, "--end-group"], []),
+        ("rescan", 29, [start, "--start-group", *pool, "--end-group"], ["--gc-sections"]),
+        ("dormant-later", 17, [start, strong, "--start-group", *pool, "--end-group"], []),
         ("setting", 37, [start, assign], ["--defsym=setting=37"]),
         ("compiler", 31, [start, "unit.o"], []),
+        ("frames", 41, [start, frames], ["--gc-sections"]),
+        ("frames-archive", 41, [start, "unwind.a"], []),
+        ("frames-compiler", 33, [start, "frames.o"], []),
+        ("frames-dead", 17, [start, strong, dropped], ["--gc-sections"]),
     ]
     rejected = 0
     for case, code, objs, flags in cases:
@@ -793,8 +1048,24 @@ def check(ref, producers):
                               stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=10)
         require(lint.returncode == 0 and not lint.stderr, (case, lint.stderr))
         table = symbols(path)
+        if case == "frames-dead":
+            require(not list(named_sections(data, ".eh_frame")), "unwind data rooted dead code")
+        if case == "frames":
+            rejected += frame_checks(ref, start, frames, inputs)
+        if case == "sparse-layout":
+            require(table["big"][0] % 8192 == table["spare"][0] % 8388608 == 0,
+                    "sh_addralign lost at a page boundary")
+            require(len(data) < 32768, "virtual alignment inflated the file")
+        if case == "common-superpage":
+            require(len(data) < 32768, "COMMON alignment inflated the file")
+        if case in {"cycle", "rescan", "dormant-later"}:
+            requested = case != "dormant-later"
+            require(("middle" in table) == requested and ("leaf" in table) == requested
+                    and "stop" not in table, "wrong archive rescan")
+            run(ref, "--check", path, *[x for x in inputs if x not in {"--start-group", "--end-group"}])
         require("unused" not in table, "archive extraction or GC retained a dead definition")
         run(ref, "--audit", path, *inputs)
+        rejected += stripped_checks(ref, case, path, inputs, code)
         entry_name = entry_names.get(case, "_start")
         require(struct.unpack_from("<Q", data, 24)[0] == table[entry_name][0], "wrong entry point")
         if case.startswith("common-"):
@@ -1033,6 +1304,7 @@ def check(ref, producers):
             run(linker, *mode, "-static", "--build-id=none", "-o", alt, *inputs)
             execute(alt, code)
             run(ref, "--audit", alt, *inputs)
+            rejected += stripped_checks(ref, case, alt, inputs, code)
             if case.startswith("common-"):
                 check_common(alt, case)
             if case == "null-symbol":
@@ -1067,7 +1339,8 @@ def check(ref, producers):
         run(ref, "-o", tag, obj)
         run(ref, "--check", tag, obj)
         run(ref, "--audit", tag, obj, failure="no unambiguous section label")
-        rejected += 1
+        run(ref, "--audit-stripped", tag, obj, failure="cannot locate every contribution")
+        rejected += 2
     # No definition, reference or group distinguishes these files. Only
     # the regular object's four bytes belong in the result. There are no
     # labels from which --audit could reconstruct their placement.
@@ -1105,12 +1378,32 @@ def check(ref, producers):
         broken = archive.copy()
         broken[pos:pos+len(contents)] = contents
         Path(file).write_bytes(broken)
+    wide = Path("sym64-long-members.a").read_bytes()
+    # The high half must not disappear in either the count or a header address.
+    for name, pos in [("count", 68), ("offset", 76), ("label", 15), ("slot", 83)]:
+        mutated = bytearray(wide)
+        mutated[pos] ^= 1
+        Path("bad-sym64-" + name + ".a").write_bytes(mutated)
     malformed = bytearray(Path("lib.a").read_bytes())
     malformed[72] ^= 1
     Path("bad.a").write_bytes(malformed)
     writable_code = assemble("writable", '.section .text.mixed,"awx",@progbits\n.globl mixed\nmixed: .byte 0')
     tls = assemble("tls", '.section .tdata,"awT",@progbits\n.globl thread_var\nthread_var: .long 7')
-    alignment = assemble("alignment", ".data\n.balign 8192\n.globl big\nbig: .long 9")
+    # Use the same sizes and contents but a different required alignment.
+    # A valid page-aligned load may still violate the object's alignment.
+    run(ref, "--audit", "common-aligned", "--gc-sections", tentative, common_large, superpage,
+        failure="load map")
+    rejected += 1
+    obj = bytearray(Path(sparse).read_bytes())
+    shoff = struct.unpack_from("<Q", obj, 40)[0]
+    rows = [shoff+64*i for i in range(struct.unpack_from("<H", obj, 60)[0])]
+    [bss] = [row for row in rows if struct.unpack_from("<I", obj, row+4)[0] == 8]
+    for value in [3, 12288, 1 << 47]:
+        struct.pack_into("<Q", obj, bss+48, value)
+        Path("bad-align.o").write_bytes(obj)
+        run(ref, "-o", "rejected", start, "bad-align.o", failure="invalid section alignment")
+        require(not Path("rejected").exists(), "invalid alignment left an image")
+        rejected += 1
     obj = bytearray(Path(packet).read_bytes())
     shoff = struct.unpack_from("<Q", obj, 40)[0]
     sections = [shoff+64*i for i in range(struct.unpack_from("<H", obj, 60)[0])]
@@ -1177,13 +1470,30 @@ def check(ref, producers):
     good = Path(common_large).read_bytes()
     start_common, length, _ = symbol_table(good)
     require(length == 48, "expected a single COMMON declaration")
+    # Reach the highest legal alignment without creating a large file.
+    # The PC32 use in tentative must fail at this distance.
+    edge = bytearray(good)
+    struct.pack_into("<Q", edge, start_common+24+8, 1 << 46)
+    Path("edge-common.o").write_bytes(edge)
+    args = [start, strong, "edge-common.o"]
+    run(ref, "-o", "edge", *args)
+    run(ref, "-o", "edge.repeat", *args)
+    raw = Path("edge").read_bytes()
+    require(len(raw) < 32768 and raw == Path("edge.repeat").read_bytes(),
+            "alignment boundary bloated or destabilized file")
+    require(symbols("edge")["total"][0] == 1 << 46, "lost high COMMON alignment")
+    run(ref, "--check", "edge", *args)
+    run(ref, "--audit", "edge", *args)
+    run(ref, "-o", "rejected", tentative, "edge-common.o", failure="unrepresentable")
+    require(not Path("rejected").exists(), "out-of-range PC32 left an image")
+    rejected += 1
     for pos, fmt, value, reason in [
         (4, "B", 1, "expected global COMMON"),
         (4, "B", 0x21, "expected global COMMON"),
         (4, "B", 0x12, "unsupported COMMON"),
         (8, "Q", 0, "unsupported COMMON"),
         (8, "Q", 3, "unsupported COMMON"),
-        (8, "Q", 8192, "unsupported COMMON"),
+        (8, "Q", 1 << 47, "unsupported COMMON"),
         (16, "Q", 0, "unsupported COMMON"),
         (16, "Q", 1 << 48, "invalid executable entry or load limit"),
     ]:
@@ -1230,7 +1540,6 @@ def check(ref, producers):
         ([start, "past.o"], "out-of-section relocation"),
         ([start, strong, writable_code], "expected ordinary"),
         ([start, strong, tls], "expected ordinary"),
-        ([start, strong, alignment], "alignment exceeds one page"),
         ([start], "unresolved symbol"),
         ([start, strong, strong], "duplicate definition"),
         (["-e", "absent", archived], "entry missing"),
@@ -1247,6 +1556,18 @@ def check(ref, producers):
         ([archived, "-e"], "usage"),
         ([strong], "entry missing"),
         ([start, "bad.a"], "archive index mismatch"),
+        ([start, "bad-sym64-count.a"], "truncated or overflowing armap offset table"),
+        ([start, "bad-sym64-offset.a"], "archive index mismatch"),
+        ([start, "bad-sym64-label.a"], "expected GNU index"),
+        ([start, strong, "bad-sym64-slot.a"], "archive index mismatch"),
+        ([start, "lib.a", "bad.a"], "archive index mismatch"),
+        ([start, "--start-group", "lib.a", "bad.a", "--end-group"], "archive index mismatch"),
+        ([start, "lib.a", strong], "expected archives"),
+        ([start, "--start-group", strong, "--end-group"], "expected regular objects"),
+        ([start, "lib.a", "--start-group", "right.a", "--end-group"], "expected regular objects"),
+        ([start, "--start-group", "lib.a"], "usage"),
+        ([start, "--start-group", "--end-group"], "usage"),
+        ([start, "--end-group"], "usage"),
         ([start, "suffix.a"], "bad archive name offset"),
         ([start, "bad-number.a"], "invalid archive number"),
         ([start, "bad-long-name.a"], "bad archive long name"),
@@ -1258,7 +1579,7 @@ def check(ref, producers):
         rejected += 1
     modes, alternates, controls = archive_policies(
         ref, producers, start, initialized, weak_data, dormant)
-    print(f"Lean reference: {len(cases)+1+modes} deterministic links, "
+    print(f"Lean reference: {len(cases)+2+modes+frame_links} deterministic links, "
           f"{len(producers)*(len(cases)+1)+alternates} external links, "
           f"{rejected+controls} rejected controls")
 

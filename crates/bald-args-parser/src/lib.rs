@@ -9,7 +9,7 @@ use bald_args_parse_macho::dylib_versions::Target;
 use bald_args_pe_compat::MingwAction;
 use bald_args_pe_gnu::ScriptSearch;
 use bald_args_pe_options::slash;
-use bald_args_spelling::{canonical_option, scan::joined_emulation};
+use bald_args_spelling::scan::joined_emulation;
 use bald_args_state::{ParseAction, ParseState, PrintRequest};
 use bald_driver_options::Driver;
 use information::Reply;
@@ -35,6 +35,37 @@ fn next_option<'arg, T>(
         return Some(head);
     }
     Some((None, argv.next()?))
+}
+
+enum WordRole {
+    Skip,
+    Help,
+    Version,
+    File,
+    Switch,
+}
+
+#[inline]
+fn word_role(driver: Driver, arg: &str, skip_empty: bool, coff_only: bool) -> WordRole {
+    let info = driver == Driver::Coff || driver == Driver::Native && coff_only;
+    if skip_empty && arg.is_empty() {
+        WordRole::Skip // ld.lld skips an empty argument left by -Wl, while GNU ld opens it.
+    } else if info && slash::is_help(arg) {
+        WordRole::Help
+    } else if info && arg.eq_ignore_ascii_case("--version") {
+        WordRole::Version
+    } else {
+        file_or_switch(arg, matches!(driver, Driver::Native | Driver::Coff))
+    }
+}
+
+// A second slash before the colon identifies a nested absolute path.
+fn file_or_switch(arg: &str, pe: bool) -> WordRole {
+    match arg.as_bytes() {
+        [b'-', ..] => WordRole::Switch,
+        [b'/', ..] if pe && !slash::is_nested_absolute_path(arg) => WordRole::Switch,
+        _ => WordRole::File,
+    }
 }
 
 pub fn parse_options<'arg>(
@@ -110,31 +141,16 @@ pub fn parse_options<'arg>(
                 continue;
             }
         }
-        if arg.is_empty() {
-            // ld.lld skips an empty argument (`-Wl,` leaves one); GNU ld
-            // looks for a file of that name.
-            if syntax || state.common.mode.lld() {
+        match word_role(driver, arg, syntax || state.common.mode.lld(), pe_flags.coff_options_only(&state)) {
+            WordRole::Skip => continue,
+            WordRole::Help => return reply(PrintRequest::Help, true),
+            WordRole::Version => return reply(PrintRequest::Version, true),
+            WordRole::File => {
+                empty_input |= arg.is_empty();
+                state.input.push_file(source);
                 continue;
             }
-            empty_input = true;
-        }
-        if driver == Driver::Coff || driver == Driver::Native && pe_flags.coff_options_only(&state) {
-            if slash::is_help(arg) {
-                return reply(PrintRequest::Help, true);
-            }
-            if arg.eq_ignore_ascii_case("--version") {
-                return reply(PrintRequest::Version, true);
-            }
-        }
-        // Relative files and nested absolute paths cannot be options. Avoid
-        // PE option dispatch and lowercasing for ordinary absolute inputs.
-        if !arg.starts_with(['-', '/']) || slash::is_nested_absolute_path(arg) {
-            state.input.push_file(source);
-            continue;
-        }
-        if arg.starts_with('/') && !matches!(driver, Driver::Native | Driver::Coff) {
-            state.input.push_file(source);
-            continue;
+            WordRole::Switch => {}
         }
         let second = arg.as_bytes().get(1);
         if matches!(second, Some(b'e' | b'E' | b'?'))
@@ -200,23 +216,10 @@ pub fn parse_options<'arg>(
             state.input.push(InputKind::Lib(name.to_owned()));
             continue;
         }
-        let arg = if arg == "-undefined" && driver == Driver::Macho {
-            arg
-        } else if arg == "-undefined" && matches!(driver, Driver::Gnu | Driver::Ld | Driver::GnuPe) {
-            "--undefined"
-        } else if arg.starts_with('-') && !option.short_joined {
-            if expanded.is_some() { argv.split_expanded(arg, source) } else { argv.split(source) }
-        } else {
-            arg
-        };
-        let original_arg = arg;
-        let canonical = if option.short_joined || matches!(driver, Driver::Macho | Driver::Coff) {
-            None
-        } else {
-            canonical_option(arg, syntax)
-                .filter(|_| !matches!(driver, Driver::Gnu | Driver::Ld) || !bald_args_pe_gnu::elf_short_operand(arg))
-        };
-        let arg = canonical.as_deref().unwrap_or(arg);
+        let (original_arg, parts) =
+            selected.prepare_argument(argv, arg, source, expanded.is_some(), option.short_joined);
+        let canonical = parts.map(|(prefix, rest)| format!("{prefix}{rest}"));
+        let arg = canonical.as_deref().unwrap_or(original_arg);
         // LLVM validates only the last occurrence of most valued options.
         let occurrence = state.last_wins.begin(arg, last_wins(arg));
         macro_rules! last_wins {

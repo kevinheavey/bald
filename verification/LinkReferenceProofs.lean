@@ -2,8 +2,8 @@ import LinkReferenceReplay
 import LinkReferenceFold
 import LinkReferenceUpgrade
 import LinkReferenceCommon
-import LinkReferenceHints
-import LinkReferenceAttributes
+import LinkReferenceStrippedProofs
+import LinkReferenceCfi
 import LinkReferenceZero
 import LinkReferenceUnique
 import LinkReferenceCommands
@@ -15,7 +15,7 @@ import Lean
 import LinkReferenceBytes
 import LinkReferenceRefinement
 import LinkReferenceWeak
-import LinkReferenceArchive
+import LinkReferenceIndex
 import LinkReferenceIdentity
 import LinkReferenceOutput
 
@@ -24,13 +24,16 @@ the agreement proofs for the replacement writer and the real ELF reader. -/
 open LinkReference
 run_cmd do
   for name in [``link_correct, ``link_complete, ``check_iff, ``roundTrip,
-      ``programTable, ``LinkReference.entry, ``image_load, ``refinement,
+      ``slot_start, ``aligned, ``programTable, ``LinkReference.entry, ``image_load, ``refinement,
       ``link_directory, ``checked_directory, ``readback, ``global_boundary, ``read_header,
       ``pool_read, ``output_symbol, ``OutputTables.read_sections,
-      ``physical_member, ``LinkObjects.Ar.indexed, ``LinkObjects.Ar.Chain.member,
+      ``LinkObjects.Ar.index_iff, ``LinkObjects.Ar.raw_map, ``LinkObjects.Ar.providers,
+      ``archive_slot, ``physical_member, ``LinkObjects.Ar.indexed, ``LinkObjects.Ar.Chain.member,
       ``LinkObjects.Declarations.group_rows, ``LinkObjects.Sources.group, ``discarded_group, ``constant_live,
       ``SectionOf.unique, ``labels_unique, ``global_unique,
       ``row_binding, ``lookup_image, ``assignment_wins, ``published_label, ``published_global, ``external_origin, ``winner_label, ``winner_row, ``part_unique, ``local_origin, ``local_winner, ``section_target, ``retains_target,
+      ``Stripped.audit_iff, ``Stripped.agrees, ``Stripped.addresses, ``Stripped.recovered_base,
+      ``Stripped.complete, ``Stripped.link_complete, ``Stripped.path, ``Stripped.necessary, ``Stripped.audit_link_iff,
       ``recovered, ``LinkReference.Hints.Accurate.walk, ``LinkReference.Hints.located,
       ``fieldByte, ``Replays.empty, ``Replays.cons, ``Replays.store, ``Replays.complete,
       ``Selector.append, ``Selector.pending_iff, ``Selector.allocation, ``Selector.storage,
@@ -41,6 +44,8 @@ run_cmd do
       ``LinkResolve.allocation_iff, ``LinkResolve.maxima, ``LinkResolve.normalize_ordinary,
       ``LinkObjects.Sources.request, ``common_origin, ``common_selected, ``common_resolution,
       ``common_unique, ``common_wins, ``common_part, ``common_requirement, ``common_storage,
+      ``Frame.chain, ``Frame.Chain.member, ``Frame.entry, ``Frame.points_to,
+      ``Frame.kept_with_code, ``Frame.preserved,
       ``attributes, ``retained_input, ``merge_bytes,
       ``zero_slot, ``zero_origin, ``zero_bytes, ``zero_store,
       ``live_binding, ``site_origin, ``missing_weak,

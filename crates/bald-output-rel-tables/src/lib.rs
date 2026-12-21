@@ -42,7 +42,13 @@ impl<'a> Encoding<'a> {
     }
 }
 
-pub fn write_relocations(out: &mut Image, offset: u64, records: &[Rela], format: RelocFormat) -> Result<()> {
+pub fn write_relocations(
+    par: &bald_par::Par,
+    out: &mut Image,
+    offset: u64,
+    records: &[Rela],
+    format: RelocFormat,
+) -> Result<()> {
     let mut encoded;
     let bytes: &[u8] = match format {
         RelocFormat::Rela64 => bytemuck::cast_slice(records),
@@ -64,7 +70,7 @@ pub fn write_relocations(out: &mut Image, offset: u64, records: &[Rela], format:
         }
     };
     let range = output_range(out.len(), offset, bytes.len(), "relocation table")?;
-    out.copy::<true>(range, bytes);
+    out.copy_relocations(par, range, bytes);
     Ok(())
 }
 

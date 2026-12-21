@@ -1,10 +1,13 @@
 #![forbid(clippy::pub_use)]
-use anyhow::Result;
+use anyhow::{Context, Result};
+use bald_elf_abi::Rela;
 use bald_error::implementation::message;
 use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_bin_types::Bin;
 use bald_layout_placement::{DROPPED, Deletions, MERGE_SEC};
 use bald_output_rel_metadata::symbol_bounds::add_u64;
+use bald_par::Par;
+use rayon::prelude::ParallelIterator;
 
 pub fn validate(files: &[FileRef<'_>], bin: &Bin<'_>, deletions: &Deletions) -> Result<()> {
     let placements = &bin.placements;
@@ -149,4 +152,139 @@ pub fn order(out_relas: &mut [Vec<bald_elf_abi::Rela>], runs: &[(usize, u64, usi
         }
         out_relas[section] = sorted;
     }
+}
+
+pub type Tombstone = (usize, u64, u32, u64);
+
+pub enum Destination<'a> {
+    Append(&'a mut Vec<Rela>),
+    Slice(&'a mut [Rela]),
+}
+
+impl Destination<'_> {
+    #[inline]
+    pub fn push(&mut self, rela: Rela) {
+        match self {
+            Self::Append(records) => records.push(rela),
+            Self::Slice(rest) => *rest.split_off_first_mut().expect("too many partial relocations") = rela,
+        }
+    }
+}
+
+pub struct Relocations {
+    pub records: Vec<Vec<Rela>>,
+    pub tombstones: Vec<Tombstone>,
+}
+
+/// Each input section contributes one run. When its count is already known,
+/// give the writer a disjoint slice at the run's final position. Keep the
+/// input order of errors and tombstones regardless of the finish order.
+pub fn rewrite(
+    par: &Par,
+    files: &[FileRef<'_>],
+    bin: &Bin<'_>,
+    alignment_padding: &[bald_elf_partial_align::Padding],
+    independent: bool,
+    emit: impl Fn(usize, usize, u64, &mut Destination<'_>, &mut Vec<Tombstone>) -> Result<()> + Sync,
+) -> Result<Relocations> {
+    let mut tables = vec![Vec::new(); bin.outsecs.secs.len()];
+    for padding in alignment_padding {
+        let placement = bin.placements[padding.input.file().index()][padding.input.section().index()];
+        tables[placement.out_sec.output_index()].push(Rela {
+            r_offset: placement
+                .offset
+                .checked_sub(padding.bytes)
+                .context("partial alignment padding precedes section")?,
+            r_info: u64::from(padding.relocation),
+            r_addend: i64::try_from(padding.bytes)?,
+        });
+    }
+    let noload: rustc_hash::FxHashSet<_> = bin.script_plans.iter().filter(|p| p.noload()).map(|p| p.out_sec).collect();
+    let inputs = || {
+        bin.placements.iter().enumerate().flat_map(|(fi, placements)| {
+            let noload = &noload;
+            // A PPC32 .got2-relative addend moves with its input .got2.
+            let obj = files[fi];
+            let got2 = if obj.e_machine == bald_elf_types::EM_PPC {
+                obj.sections
+                    .iter()
+                    .position(|section| obj.section_name(section) == b".got2")
+                    .and_then(|index| placements.get(index))
+                    .filter(|placement| placement.out_sec != DROPPED)
+                    .map_or(0, |placement| placement.offset)
+            } else {
+                0
+            };
+            placements.iter().enumerate().filter_map(move |(shndx, p)| {
+                if matches!(p.out_sec, DROPPED | MERGE_SEC)
+                    || p.out_sec.output_section().is_some_and(|s| noload.contains(&s))
+                {
+                    return None;
+                }
+                Some((fi, shndx, p.out_sec.output_index(), p.offset, got2))
+            })
+        })
+    };
+    let mut runs = Vec::new();
+    let mut tombstones = Vec::new();
+    // Deferred CREL tables can still fail decoding. Keep their allocation
+    // and diagnostics on the same path as partial rewrites that remove rows.
+    let mut count = 0;
+    let parallel = independent
+        && alignment_padding.is_empty()
+        && rayon::current_num_threads() > 1
+        && files.iter().all(|obj| obj.lazy_relas.is_empty())
+        && inputs().any(|(fi, shndx, _, _, _)| {
+            count += files[fi].relas.get(shndx).len();
+            count >= 64 << 10
+        });
+    if parallel {
+        let mut lengths = vec![0; tables.len()];
+        for (fi, shndx, section, offset, _) in inputs() {
+            runs.push((section, offset, lengths[section]));
+            lengths[section] += files[fi].relas.get(shndx).len();
+        }
+        let mut tails: Vec<_> = tables
+            .iter_mut()
+            .zip(lengths)
+            .map(|(table, len)| {
+                debug_assert!(table.is_empty());
+                *table = bytemuck::allocation::zeroed_vec(len);
+                table.as_mut_slice()
+            })
+            .collect();
+        let mut jobs: Vec<_> = inputs()
+            .map(|(fi, shndx, section, _, got2)| {
+                let len = files[fi].relas.get(shndx).len();
+                let slots = tails[section].split_off_mut(..len).unwrap();
+                (fi, shndx, got2, slots)
+            })
+            .collect();
+        // A script can leave many empty sections. Batch short runs so
+        // their ordered results need only one allocation per batch.
+        let batch = jobs.len().div_ceil(16 * rayon::current_num_threads()).clamp(1, 32);
+        let results: Vec<_> = par
+            .chunks_mut(&mut jobs, batch)
+            .map(|jobs| -> Result<_> {
+                let mut found = Vec::new();
+                for (fi, shndx, got2, slots) in jobs {
+                    let mut dst = Destination::Slice(slots);
+                    emit(*fi, *shndx, *got2, &mut dst, &mut found)?;
+                    assert!(matches!(dst, Destination::Slice([])));
+                }
+                Ok(found)
+            })
+            .collect();
+        for found in results {
+            tombstones.extend(found?);
+        }
+    } else {
+        for (fi, shndx, section, offset, got2) in inputs() {
+            let table = &mut tables[section];
+            runs.push((section, offset, table.len()));
+            emit(fi, shndx, got2, &mut Destination::Append(table), &mut tombstones)?;
+        }
+    }
+    order(&mut tables, &runs, !alignment_padding.is_empty());
+    Ok(Relocations { records: tables, tombstones })
 }

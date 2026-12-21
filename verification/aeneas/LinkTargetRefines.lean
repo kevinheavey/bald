@@ -27,7 +27,7 @@ def Stores (b : ByteArray) (l : Layout) (a : Site) (q : Query) (s : Sym) (u : Us
   ∃ (i : Std.Usize) (bytes : List Nat) (t : Target) (out : Buffer),
     i.val = a.offset ∧ q.run s = ok (.Ok t) ∧
     execute q s u = ok (.ok (.Ok none,out)) ∧
-    Fresh.project u.kind u.buffer i u.base u.offset (exportTarget t) u.addend = ok (some out) ∧
+    Dispatch.Applied u.kind u.buffer i u.base u.offset (exportTarget t) u.addend out ∧
     bytes.length = a.kind.form.width ∧
     memory b ((atId l a.owner).address + a.offset) bytes.length = bytes.map some ∧
     out.val.map UScalar.val = (u.buffer.val.take a.offset).map UScalar.val ++ bytes ++

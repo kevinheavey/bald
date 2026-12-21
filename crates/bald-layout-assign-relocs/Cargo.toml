@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-layout-emit-relocs.workspace = true
 bald-iplt-table.workspace = true
 bald-output-apply-util.workspace = true
 bald-riscv-emit-relocs.workspace = true
@@ -35,7 +36,6 @@ bald-resolve-types.workspace = true
 anyhow.workspace = true
 rayon.workspace = true
 bald-par.workspace = true
-bald-parallel-write.workspace = true
 rustc-hash.workspace = true
 bald-elf-types.workspace = true
 bald-elf-abi.workspace = true

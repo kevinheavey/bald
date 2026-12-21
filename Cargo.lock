@@ -54,6 +54,7 @@ dependencies = [
  "bald-error-core",
  "bald-input-cache-format",
  "bald-input-cache-notes",
+ "bald-input-decompress",
  "bald-input-fingerprint",
  "bald-input-generation-note",
  "bald-lib",
@@ -1851,6 +1852,9 @@ dependencies = [
 [[package]]
 name = "bald-driver-option-bounds"
 version = "1.0.0"
+dependencies = [
+ "bald-args-spelling",
+]
 
 [[package]]
 name = "bald-driver-options"
@@ -2171,6 +2175,7 @@ dependencies = [
  "bald-build-runtime",
  "bald-bumpalloc",
  "bald-elf-frontend",
+ "bald-input-decompress",
  "bald-lto",
  "bald-native-process",
  "bald-par",
@@ -2646,6 +2651,7 @@ dependencies = [
 name = "bald-elf-estimate"
 version = "6.0.0"
 dependencies = [
+ "bald-ar",
  "bald-args-common",
  "bald-execution",
  "bald-input-name",
@@ -2654,6 +2660,7 @@ dependencies = [
  "bald-performance-policy",
  "bald-pool-policy",
  "bald-thread-reservoir",
+ "tempfile",
 ]
 
 [[package]]
@@ -6180,7 +6187,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-decompress"
-version = "8.0.0"
+version = "8.1.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -6191,10 +6198,12 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "bald-test-support-par",
+ "memchr",
  "miniz_oxide",
  "rustc-hash",
  "ruzstd",
  "zlib-rs",
+ "zstd-safe",
 ]
 
 [[package]]
@@ -7383,6 +7392,7 @@ dependencies = [
  "bald-input-types",
  "bald-iplt-table",
  "bald-layout-assign-state",
+ "bald-layout-emit-relocs",
  "bald-layout-merge-types",
  "bald-layout-placement",
  "bald-layout-script-types",
@@ -7390,7 +7400,6 @@ dependencies = [
  "bald-output-apply-util",
  "bald-output-eh-reloc",
  "bald-par",
- "bald-parallel-write",
  "bald-ppc64-toc-setup",
  "bald-rayon",
  "bald-reloc",
@@ -8855,9 +8864,10 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-emit-relocs"
-version = "15.0.0"
+version = "15.1.0"
 dependencies = [
  "anyhow",
+ "bald-elf-abi",
  "bald-elf-types",
  "bald-folded-sections",
  "bald-input-types",
@@ -8866,6 +8876,9 @@ dependencies = [
  "bald-layout-script-types",
  "bald-layout-section-init",
  "bald-layout-types",
+ "bald-par",
+ "bald-parallel-write",
+ "bald-rayon",
  "rustc-hash",
 ]
 
@@ -9747,7 +9760,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-script-types"
-version = "16.0.0"
+version = "16.1.0"
 dependencies = [
  "bald-eh-frame-policy",
  "bald-eh-frame-rewrite",
@@ -14238,6 +14251,7 @@ dependencies = [
  "bald-layout-script-types",
  "bald-layout-types",
  "bald-output-apply-types",
+ "bald-output-policy",
  "bald-par",
  "bald-parallel-write",
  "bald-rayon",
@@ -15311,6 +15325,7 @@ dependencies = [
  "bald-resolve-types",
  "bald-section-class",
  "bald-sframe",
+ "bald-test-support-par",
  "bytemuck",
  "memmap2",
 ]
@@ -15337,6 +15352,7 @@ dependencies = [
  "bald-debug-compress",
  "bald-elf-types",
  "bald-input-cache-state",
+ "bald-output-build",
  "bald-par",
  "bald-rayon",
  "bald-relink-reuse",
@@ -15358,7 +15374,12 @@ dependencies = [
  "bald-layout-bin-types",
  "bald-layout-merge-types",
  "bald-layout-placement",
+ "bald-output-build",
+ "bald-output-policy",
  "bald-output-rel-metadata",
+ "bald-par",
+ "bald-rayon",
+ "bald-test-support-par",
  "memmap2",
 ]
 
@@ -15414,6 +15435,7 @@ dependencies = [
  "bald-output-apply-routing",
  "bald-output-rel-metadata",
  "bald-output-rel-policy",
+ "bald-par",
  "bald-relink-reuse",
  "bald-resolve-types",
  "bytemuck",
@@ -15426,12 +15448,17 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-abi",
+ "bald-elf-partial-align",
+ "bald-elf-types",
  "bald-error",
  "bald-input-types",
  "bald-layout-bin-types",
  "bald-layout-placement",
  "bald-output-rel-metadata",
+ "bald-par",
+ "bald-rayon",
  "bald-resolve-types",
+ "bytemuck",
  "rustc-hash",
 ]
 
@@ -15447,6 +15474,7 @@ dependencies = [
  "bald-error",
  "bald-layout-merge-types",
  "bald-output-rel-copy",
+ "bald-par",
  "bytemuck",
 ]
 
@@ -26094,6 +26122,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6651c9ed80effdc7db0ff72512157f901af5e3549e341e24b1dd4887d836d838"
 dependencies = [
  "find-msvc-tools",
+ "jobserver",
+ "libc",
  "shlex",
 ]
 
@@ -26326,6 +26356,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8f42a60cbdf9a97f5d2305f08a87dc4e09308d1276d28c869c684d7777685682"
 
 [[package]]
+name = "jobserver"
+version = "0.1.35"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1c00acbd29eabad4a2392fa0e921c874934dbbf4194312ad20f04a0ed67a3cb3"
+dependencies = [
+ "getrandom",
+ "libc",
+]
+
+[[package]]
 name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -26452,6 +26492,12 @@ name = "pin-project-lite"
 version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
+
+[[package]]
+name = "pkg-config"
+version = "0.3.34"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "proc-macro2"
@@ -26823,3 +26869,22 @@ name = "zmij"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
+
+[[package]]
+name = "zstd-safe"
+version = "8.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ae42c0555055784c70058d19ba8e275528e8a99a706684868ace5da4e716a4ab"
+dependencies = [
+ "zstd-sys",
+]
+
+[[package]]
+name = "zstd-sys"
+version = "2.1.0+zstd.1.5.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0ef0a8027ec3ee71300ab3bcbcd0393f434aa72b91ca6d635a39941deae8eea0"
+dependencies = [
+ "cc",
+ "pkg-config",
+]

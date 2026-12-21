@@ -46,6 +46,16 @@ impl Case {
             .collect()
     }
 
+    fn section_bytes(&self, file: &str, name: &str) -> (usize, Vec<u8>) {
+        let headers = self.readelf("-SW", file);
+        let line = headers.lines().find(|line| line.split_whitespace().any(|s| s == name)).unwrap();
+        let mut fields = line.split_whitespace().skip_while(|s| *s != name);
+        let start = usize::from_str_radix(fields.nth(3).unwrap(), 16).unwrap();
+        let len = usize::from_str_radix(fields.next().unwrap(), 16).unwrap();
+        let data = std::fs::read(self.dir.join(file)).unwrap();
+        (start, data[start..start + len].to_vec())
+    }
+
     /// `sh_size` of the section `name` in `file`.
     fn section_size(&self, file: &str, name: &str) -> u64 {
         let text = self.readelf("-SW", file);
@@ -267,6 +277,207 @@ fn gnu_partial_link_aligns_compressed_debug_sections() {
         let offset = u64::from_str_radix(fields[3], 16).unwrap();
         let align: u64 = fields.last().unwrap().parse().unwrap();
         assert_eq!((align, offset % 8), (8, 0), "{name}: {row}");
+    }
+}
+
+#[test]
+fn compressed_partial_link_preserves_shard_boundaries_and_an_aligned_raw_section() {
+    skip_unless!(available("llvm-mc") && available("llvm-readelf"), "skip: llvm-mc or llvm-readelf unavailable");
+    let case = Case::new();
+    case.assemble(
+        "x86_64",
+        "d",
+        r#".section .debug_bulk,"",@progbits
+           .fill 262143,1,7
+           .fill 262149,1,3
+           .section .debug_tiny,"",@progbits
+           .p2align 12
+           .byte 9,8,7"#,
+    );
+    let expected = case.section_bytes("d.o", ".debug_bulk").1;
+    for linker in ["ld", "ld.lld"] {
+        for flag in ["--compress-debug-sections=zlib", "--compress-debug-sections=zstd"] {
+            case.link(linker, &["-r", flag, "d.o", "-o", "packed.o"]);
+            let (bulk, data) = case.section_bytes("packed.o", ".debug_bulk");
+            assert!(data.len() < expected.len());
+            let (at, tiny) = case.section_bytes("packed.o", ".debug_tiny");
+            let align = if linker == "ld" { 8 } else { 4096 };
+            assert_eq!(at, (bulk + data.len()).next_multiple_of(align), "{linker} {flag}");
+            let headers = case.readelf("-SW", "packed.o");
+            let row = headers.lines().find(|line| line.contains(".debug_tiny")).unwrap();
+            assert_eq!(row.split_whitespace().last(), Some("4096"), "{row}");
+            assert_eq!(tiny, [9, 8, 7]);
+            case.link(linker, &["-r", "--compress-debug-sections=none", "packed.o", "-o", "raw.o"]);
+            assert!(case.section_bytes("raw.o", ".debug_bulk").1 == expected, "{linker} {flag}");
+        }
+    }
+}
+
+#[test]
+fn compressed_partial_links_write_relocations_at_their_final_offsets() {
+    skip_unless!(available("llvm-mc") && available("llvm-readelf"), "skip: llvm-mc or llvm-readelf unavailable");
+    let case = Case::new();
+    case.assemble(
+        "x86_64",
+        "data",
+        r#".text
+           .globl target
+           target: ret
+           .data
+           .rept 65537
+           .quad target+7
+           .endr
+           .section .debug_tiny,"",@progbits
+           .byte 1"#,
+    );
+    case.assemble(
+        "x86_64",
+        "debug",
+        r#".section .debug_bulk,"",@progbits
+           .rept 65539
+           .quad target-4
+           .endr"#,
+    );
+    for linker in ["ld", "ld.lld"] {
+        // With only a tiny debug section the encoder discards its stream.
+        // The large table must still be written at the original offset.
+        case.link(linker, &["-r", "--compress-debug-sections=none", "data.o", "-o", "plain.o"]);
+        case.link(linker, &["-r", "--compress-debug-sections=zlib", "data.o", "-o", "packed.o"]);
+        assert!(std::fs::read(case.dir.join("plain.o")).unwrap() == std::fs::read(case.dir.join("packed.o")).unwrap());
+        case.link(linker, &["-r", "--compress-debug-sections=none", "data.o", "debug.o", "-o", "plain.o"]);
+        for flag in ["--compress-debug-sections=zlib", "--compress-debug-sections=zstd"] {
+            case.link(linker, &["-r", flag, "data.o", "debug.o", "-o", "packed.o"]);
+            for (name, count) in [(".rela.data", 65537), (".rela.debug_bulk", 65539)] {
+                let (original, expected) = case.section_bytes("plain.o", name);
+                let (at, actual) = case.section_bytes("packed.o", name);
+                assert!(at < original);
+                assert_eq!(actual.len(), count * 24);
+                assert!(actual == expected, "{linker} {flag} {name}");
+            }
+        }
+    }
+}
+
+#[test]
+fn gnu_partial_links_keep_address_alignment_without_padding_the_file() {
+    skip_unless!(available("llvm-mc") && available("llvm-readelf"), "skip: llvm-mc or llvm-readelf unavailable");
+    let case = Case::new();
+    let section = |file: &str, name: &str| {
+        let headers = case.readelf("-SW", file);
+        let row = headers.lines().find(|line| line.split_whitespace().any(|s| s == name)).unwrap();
+        let fields: Vec<_> = row.split_whitespace().skip_while(|s| *s != name).collect();
+        let address = u64::from_str_radix(fields[2], 16).unwrap();
+        let offset = usize::from_str_radix(fields[3], 16).unwrap();
+        assert_eq!(*fields.last().unwrap(), "65536", "{row}");
+        (address, offset)
+    };
+    for (triple, emulation, word) in
+        [("x86_64", "elf_x86_64", 8), ("i386", "elf_i386", 4), ("x86_64-unknown-linux-gnux32", "elf32_x86_64", 4)]
+    {
+        case.assemble(
+            triple,
+            "aligned",
+            r#".text
+               .globl _start
+               _start: ret
+               .section .first,"aw",@progbits
+               .p2align 16
+               .byte 91
+               .section .second,"aw",@progbits
+               .p2align 16
+               .long _start
+               .section .debug_large,"",@progbits
+               .fill 8192,1,7"#,
+        );
+        for linker in ["ld.bfd", "ld.lld"] {
+            for flag in ["--compress-debug-sections=none", "--compress-debug-sections=zlib"] {
+                case.link(linker, &["-m", emulation, "-r", flag, "aligned.o", "-o", "partial.o"]);
+                let (_, first) = section("partial.o", ".first");
+                let (_, second) = section("partial.o", ".second");
+                let bytes = std::fs::read(case.dir.join("partial.o")).unwrap();
+                assert_eq!(bytes[first], 91);
+                if linker == "ld.bfd" {
+                    assert_eq!(first % word, 0);
+                    assert_eq!(second, first + word, "{triple} {flag}");
+                    assert!(bytes.len() < 16384);
+                } else {
+                    assert_eq!((first % 65536, second % 65536), (0, 0));
+                }
+                case.link(linker, &["-m", emulation, "-static", "partial.o", "-o", "final"]);
+                let (a, first) = section("final", ".first");
+                let (b, second) = section("final", ".second");
+                assert!(a != b && (a | b) % 65536 == 0);
+                let bytes = std::fs::read(case.dir.join("final")).unwrap();
+                assert_eq!(bytes[first], 91);
+                let entry = u32::from_le_bytes(bytes[24..28].try_into().unwrap());
+                assert_ne!(entry, 0);
+                assert_eq!(&bytes[second..second + 4], entry.to_le_bytes());
+            }
+        }
+    }
+}
+
+#[test]
+fn parallel_partial_relocations_keep_input_order_and_comdat_targets() {
+    skip_unless!(available("llvm-mc"), "skip: llvm-mc unavailable");
+    let case = Case::new();
+    // The first input wins the group. GNU redirects discarded section
+    // references to it, while LLD writes tombstones. Each .text also
+    // contributes a different offset to the merged section symbol.
+    case.assemble(
+        "x86_64",
+        "group",
+        r#".text
+           .long 0
+           .section .text.pick,"axG",@progbits,pick,comdat
+           .globl pick
+           pick: .long 0
+           .section .debug_info,"",@progbits
+           .rept 4097
+           .quad .text.pick + 3
+           .quad .text + 1
+           .endr
+           .section .debug_ranges,"",@progbits
+           .quad .text.pick"#,
+    );
+    for linker in ["ld", "ld.lld"] {
+        let link = |workers: &str| {
+            uncached_in(case.dir.join(linker), &case.dir)
+                .args(["--no-fork", "-r", workers, "-o", "result.o"])
+                .args(["group.o"; 8])
+                .checked_output();
+            std::fs::read(case.dir.join("result.o")).unwrap()
+        };
+        assert!(link("--threads=1") == link("--threads=4"), "{linker}");
+    }
+}
+
+#[test]
+fn parallel_partial_relocations_report_the_first_input_error() {
+    skip_unless!(available("llvm-mc"), "skip: llvm-mc unavailable");
+    let case = Case::new();
+    // Both final .reloc directives name the end of their section. The
+    // first input has a much longer valid prefix before its bad record.
+    for (name, count) in [("first", 65536), ("last", 1)] {
+        case.assemble(
+            "x86_64",
+            name,
+            &format!(
+                ".text\n.long 0\n.section .debug_{name},\"\",@progbits\n\
+                 .rept {count}\n.quad .text\n.endr\n.reloc ., R_X86_64_64, .text\n"
+            ),
+        );
+    }
+    for linker in ["ld", "ld.lld"] {
+        for workers in ["--threads=1", "--threads=4"] {
+            let result = uncached_in(case.dir.join(linker), &case.dir)
+                .args(["--no-fork", "-r", workers, "first.o", "last.o", "-o", "result.o"])
+                .output()
+                .unwrap();
+            let error = String::from_utf8_lossy(&result.stderr);
+            assert!(!result.status.success());
+            assert!(error.contains("outside section .debug_first"), "{linker} {workers}: {error}");
+        }
     }
 }
 

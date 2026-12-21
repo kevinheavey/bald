@@ -2,8 +2,6 @@ use bald_wasm_binary::binary::memory_type;
 use bald_wasm_memory_policy::{Maximum, MemoryConfig, PageSize};
 
 #[test]
-#[cfg_attr(kani, kani::proof)]
-#[cfg_attr(kani, kani::unwind(25))]
 fn memory_type_longest_descriptor() {
     let config = MemoryConfig { page: PageSize::Byte, maximum: Maximum::Fixed, ..Default::default() };
     let limits = config.limits(u64::MAX, true, true, false).unwrap();

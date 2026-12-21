@@ -442,16 +442,16 @@ fn run(
             pool::StartupPricing::new(&parsed.common.inputs, workers.filter(|_| one_shot && elf_input && !defer_pool));
         let input_estimate =
             (!defer_pool && !fixed_macho_pool && pe_route.is_none()).then(|| pricing.estimate(allow_automatic_route));
+        let count = parsed.common.inputs.len();
+        let compress = parsed.elf.layout.compress_debug != Default::default()
+            && !(parsed.common.strip_debug || parsed.common.strip_all);
         // Large links retain enough metadata to repay huge-page backing; small
         // links stay on ordinary magazines.
         let mut full_input_bytes = None;
         if one_shot && input_estimate.is_some_and(|estimate| estimate.bytes.is_none_or(|bytes| bytes >= 16 << 20)) {
             bald_memory_advice::process_heap::advise();
         }
-        if elf_input
-            && parsed.common.inputs.len() >= 64
-            && input_estimate.and_then(|estimate| estimate.bytes).is_some_and(|bytes| bytes >= 16 << 20)
-        {
+        if elf_input && count >= 64 && input_estimate.is_some_and(|e| e.bytes.is_some_and(|n| n >= 16 << 20)) {
             // The sampled estimate above stats at most 64 inputs; price them all (once per cache).
             let inputs = &parsed.common.inputs;
             // Past the single-threaded forks above: make the pool's threads in
@@ -465,8 +465,8 @@ fn run(
             full_input_bytes = Some(input_bytes);
             // Only one-shot links set process placement, memory and allocator policy.
             if allow_automatic_route && one_shot {
-                pool::prefer_cache_domain(Some(input_bytes), parsed.common.inputs.len());
-                pool::prefer_output_placement(input_bytes, parsed.common.inputs.len(), &parsed.common.output);
+                pool::prefer_elf_cache_domain(Some(input_bytes), count, compress);
+                pool::prefer_output_placement(input_bytes, count, &parsed.common.output);
             }
             if one_shot {
                 bald_memory_advice::configure(input_bytes);
@@ -478,13 +478,15 @@ fn run(
             }
         }
         if allow_automatic_route && one_shot && full_input_bytes.is_none() {
-            pool::prefer_cache_domain(input_estimate.and_then(|estimate| estimate.bytes), parsed.common.inputs.len());
+            // A short command can hide a whole kernel in one object or
+            // thin archive. Price it here while still deferring its pool.
+            let sample = input_estimate.or_else(|| compress.then(|| pricing.estimate(true)));
+            pool::prefer_elf_cache_domain(sample.and_then(|estimate| estimate.bytes), count, compress);
         }
         let pe = cfg!(windows) && input_format == InputFormat::Coff && one_shot && automatic_width;
         let sizes =
             estimate::placement_sizes_known(&parsed.common.inputs, full_input_bytes, input_estimate, pe, priced);
         bald_jobserver::JobSlots::place(one_shot && automatic_width, sizes);
-        let count = parsed.common.inputs.len();
         let output = &parsed.common.output;
         if allow_automatic_route && one_shot && parsed.elf.output_kind.is_shared() && parsed.elf.layout.gc_sections {
             parsed.common.threads = pool::fresh_hybrid_gc_shared_workers(count, full_input_bytes, output);

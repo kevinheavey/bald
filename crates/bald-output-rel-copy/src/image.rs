@@ -1,6 +1,25 @@
 use anyhow::Result;
 use memmap2::MmapMut;
+use rayon::prelude::{IndexedParallelIterator, ParallelIterator};
 use std::ops::{Deref, DerefMut, Range};
+
+const RECORD_BYTES: usize = 64;
+
+/// Compare in the original groups of 64 bytes, even at worker
+/// boundaries. Large equal ranges need just one comparison.
+fn update_records(destination: &mut [u8], source: &[u8]) -> usize {
+    if destination == source {
+        return 0;
+    }
+    let mut written = 0;
+    for (old, new) in destination.chunks_mut(RECORD_BYTES).zip(source.chunks(RECORD_BYTES)) {
+        if old != new {
+            old.copy_from_slice(new);
+            written += new.len();
+        }
+    }
+    written
+}
 
 pub struct Image {
     map: MmapMut,
@@ -30,15 +49,34 @@ impl Image {
             }
             return;
         }
-        let width = 64;
-        for (old, new) in self.map[range].chunks_mut(width).zip(source.chunks(width)) {
-            if old == new {
-                self.retained += new.len();
-            } else {
-                old.copy_from_slice(new);
-                self.written += new.len();
-            }
+        let written = update_records(&mut self.map[range], source);
+        self.account(source.len(), written);
+    }
+    pub(super) fn account(&mut self, total: usize, written: usize) {
+        self.retained += total - written;
+        self.written += written;
+    }
+
+    /// Keep the sparse comparison granularity when sharing a table.
+    pub fn copy_relocations(&mut self, par: &bald_par::Par, range: Range<usize>, source: &[u8]) {
+        assert_eq!(range.len(), source.len());
+        if !self.sparse {
+            bald_output_build::copy_partial_table(par, &mut self.map[range], source);
+            return;
         }
+        let Some(chunk) =
+            bald_output_policy::output::PRODUCTION.large_section_copy_chunk(source.len(), rayon::current_num_threads)
+        else {
+            self.copy::<true>(range, source);
+            return;
+        };
+        let chunk = chunk.next_multiple_of(RECORD_BYTES);
+        let written = par
+            .chunks_mut(&mut self.map[range], chunk)
+            .zip(par.chunks(source, chunk))
+            .map(|(dst, src)| update_records(dst, src))
+            .sum();
+        self.account(source.len(), written);
     }
     fn zero(&mut self, range: Range<usize>) {
         let bytes = &mut self.map[range];
@@ -127,6 +165,43 @@ mod tests {
         assert_eq!(image.written, 64);
         assert!(image[..32].iter().all(|&byte| byte == 0x55));
         assert!(image[224..].iter().all(|&byte| byte == 0x55));
+    }
+
+    #[test]
+    fn large_sparse_copies_preserve_serial_byte_counts_and_partial_groups() {
+        let size = (16 << 20) + 77;
+        let mut source = vec![0u8; size];
+        // Two workers propose (1 MiB + 5) chunks before rounding.
+        // Change both sides of a 64-byte boundary and the short tail.
+        for at in [0, (1 << 20) - 1, 1 << 20, size - 1] {
+            source[at] = 0xfe;
+        }
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(2).build().unwrap();
+        bald_test_support_par::install(&pool, |par| {
+            let mut image = Image::new(MmapMut::map_anon(size + 2).unwrap(), true);
+            image.copy_relocations(par, 1..1 + size, &source);
+            assert_eq!(image[0], 0);
+            assert_eq!(&image[1..size + 1], &source);
+            assert_eq!(image[size + 1], 0);
+            assert_eq!(image.written, 3 * 64 + 13);
+            assert_eq!(image.retained, size - image.written);
+            image.copy_relocations(par, 1..1 + size, &source);
+            assert_eq!(image.written, 3 * 64 + 13);
+            assert_eq!(image.retained, 2 * size - image.written);
+        });
+    }
+
+    #[test]
+    fn sparse_input_spans_charge_entire_contributions_even_when_overlapping() {
+        bald_test_support_par::par(|par| {
+            let mut image = Image::new(MmapMut::map_anon(16).unwrap(), true);
+            image.fill(b'.');
+            crate::copy_spans(par, &mut image, vec![(11..15, b"...."), (1..5, b"...X")]);
+            assert_eq!((image.retained, image.written), (4, 4));
+            crate::copy_spans(par, &mut image, vec![(4..7, b"abc"), (2..7, b"..abc")]);
+            assert_eq!((image.retained, image.written), (9, 7));
+            assert_eq!(&*image, b"....abc.........");
+        });
     }
 
     #[test]

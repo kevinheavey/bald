@@ -106,10 +106,46 @@ end LinkObjects.Ar
 namespace LinkReference
 open LinkObjects LinkObjects.Ar
 
+/-- Recover the archive number as well as the local slot and the
+complete set of preceding members. Equal bytes in different archives
+are distinct inputs, even when the header offsets coincide. -/
+theorem archive_slot {bs files : List ByteArray} {base i : Nat} {data : ByteArray}
+    (read : archiveGroup base bs = .ok files) (slot : files[i]? = some data) :
+    ∃ n b before rows k, bs[n]? = some b ∧
+      archiveGroup base (bs.take n) = .ok before ∧
+      archiveMembers b (base + before.length) .reference = .ok rows ∧
+      i = before.length + k ∧ rows[k]? = some data := by
+  induction bs generalizing base files i with
+  | nil =>
+    simp [archiveGroup,pure,Except.pure] at read
+    simp [read] at slot
+  | cons b tail ih =>
+    rw [archiveGroup] at read
+    obtain ⟨xs,front,more⟩ := bind_read read
+    obtain ⟨ys,rest,done⟩ := bind_read more
+    simp only [pure,Except.pure,Except.ok.injEq] at done
+    subst files
+    by_cases early : i < xs.length
+    · rw [List.getElem?_append_left early] at slot
+      exact ⟨0,b,[],xs,i,rfl,rfl,front,(Nat.zero_add i).symm,slot⟩
+    · rw [List.getElem?_append_right (Nat.le_of_not_gt early)] at slot
+      obtain ⟨n,y,pre,rows,k,atFile,earlier,localRows,idx,m⟩ := ih rest slot
+      refine ⟨n+1,y,xs ++ pre,rows,k,?_,?_,?_,?_,m⟩
+      · simpa using atFile
+      · simp [List.take_succ_cons,archiveGroup,front,earlier,Bind.bind,Except.bind,pure,Except.pure]
+      · rw [List.length_append,← Nat.add_assoc]
+        exact localRows
+      · rw [List.length_append]
+        omega
+
 theorem physical_member {r : Request} {j : Job} (ok : prepare r = .ok j)
     {ms : List ByteArray} (read : r.members = .ok ms)
     {i : Nat} {data : ByteArray} (slot : ms[i]? = some data) :
-    ∃ b index names start pos next label u, r.archive = some b ∧
+    ∃ n b before rows k index names start pos next label u,
+      r.archives[n]? = some b ∧
+      archiveGroup r.regular.length (r.archives.take n) = .ok before ∧
+      archiveMembers b (r.regular.length + before.length) .reference = .ok rows ∧
+      i = before.length + k ∧ rows[k]? = some data ∧
       Ar.directory b = .ok (index,names,start) ∧ start ≤ pos ∧
       Span b pos (.member names) data next label ∧
       unitFile (r.regular.length+i) data .reference = .ok u ∧
@@ -122,15 +158,14 @@ theorem physical_member {r : Request} {j : Job} (ok : prepare r = .ok j)
     rw [arc,List.length_drop,len,List.length_append]
     have h := (List.getElem?_eq_some_iff.mp slot).choose
     omega
-  unfold Request.members at read
-  split at read
-  · simp [pure,Except.pure] at read
-    simp [read] at slot
-  rename_i b archive
-  obtain ⟨index,names,start,members,head,layout,same,_⟩ := Ar.indexed read
-  rw [same,List.getElem?_map] at slot
-  obtain ⟨m,atRow,rfl⟩ := Option.map_eq_some_iff.mp slot
+  obtain ⟨n,b,pre,rows,k,atFile,earlier,archive,idx,localSlot⟩ := archive_slot read slot
+  obtain ⟨index,names,start,members,head,layout,same,_⟩ := Ar.indexed archive
+  have here := localSlot
+  rw [same,List.getElem?_map] at here
+  obtain ⟨m,atRow,rfl⟩ := Option.map_eq_some_iff.mp here
   obtain ⟨lo,next,u,span,unit,_⟩ := layout.member atRow
-  exact ⟨b,index,names,start,m.offset,next,m.name,u,archive,head,lo,span,unit,bound⟩
+  rw [Nat.add_assoc,← idx] at unit
+  exact ⟨n,b,pre,rows,k,index,names,start,m.offset,next,m.name,u,atFile,earlier,archive,idx,
+    localSlot,head,lo,span,unit,bound⟩
 
 end LinkReference

@@ -178,16 +178,8 @@ theorem implements (ok : Executable j b) (scope : Supported j) : Implements j (l
     obtain ⟨d,addr,a,_,_⟩ := image_load ok s mem
     rw [programTable ok] at d
     rw [addr]
-    have part : s.part ∈ j.parts := by
-      rw [← (layout_exact j).1]
-      exact List.mem_map_of_mem mem
-    have ap : page ∣ s.base.address := by
-      apply Nat.dvd_of_mod_eq_zero
-      change (origin+s.pos) % page = 0
-      unfold origin page at *
-      omega
-    refine ⟨_,d,rfl,rfl,Nat.le_refl _,?_,
-      Nat.mod_eq_zero_of_dvd (Nat.dvd_trans (scope.2.2.2.1 _ part).2 ap)⟩
+    have hit := (aligned (up_spec _).2.2 _ s mem).2.2
+    refine ⟨_,d,rfl,rfl,Nat.le_refl _,?_,hit⟩
     cases h : s.part.zeroFill <;> simp [Slot.base,Slot.load,fileSize,h]
 
 theorem linked {r : Request} (ok : link r = .ok b) :

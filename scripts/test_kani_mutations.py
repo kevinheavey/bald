@@ -61,7 +61,7 @@ class Mutations(unittest.TestCase):
     def test_compositions_cover_distinct_harnesses_and_share_base(self):
         cases = runner["catalog"](runner["ROOT"])
         composed = [case for name, case in cases.items() if name.startswith("X")]
-        self.assertEqual(len({(c.proof, c.harness) for c in composed}), 43)
+        self.assertEqual(len({(c.proof, c.harness) for c in composed}), 41)
         planner = runpy.run_path(str(Path(__file__).with_name("kani-changes.py")))
         selected = {"crates": planner["crates_with_proofs"](), "mutations": sorted(cases)}
         jobs = planner["matrix"](selected, cases)["include"]
@@ -74,6 +74,20 @@ class Mutations(unittest.TestCase):
                     serial, shared = runner["parallel_batches"]([cases[name] for name in group])
                     batches = [serial, *shared]
                     self.assertCountEqual([case.name for batch in batches for case in batch], group)
+
+    def test_cli_lean_links_require_a_theorem_and_an_audit(self):
+        index = runpy.run_path(str(runner["ROOT"] / "scripts/check-cli-proof-coverage.py"))
+        check = index["check_link"]
+        wrapper = "[wrapper](../verification/aeneas/WireWrapper.lean)"
+        check(wrapper, True)
+        with self.assertRaisesRegex(ValueError, "missing Lean theorem"):
+            check(wrapper.replace("[wrapper]", "[wrap]"), True)
+        with self.assertRaisesRegex(ValueError, "axiom checks"):
+            check(wrapper.replace("[wrapper]", "[callBound]"), True)
+        with self.assertRaisesRegex(ValueError, "unexpected Lean proof link"):
+            check(wrapper.replace("verification/aeneas", "scripts"), True)
+        with self.assertRaisesRegex(ValueError, "unexpected evidence path"):
+            check(wrapper, False)
 
     def test_allocation_edits_moved_to_lean(self):
         root = runner["ROOT"]
@@ -88,6 +102,50 @@ class Mutations(unittest.TestCase):
             with self.subTest(case=name):
                 edited = project["sources"](name)
                 self.assertEqual(sum(clean[k] != v for k, v in edited.items()), 1)
+
+    def test_wasm_archive_edits_moved_to_lean(self):
+        root = runner["ROOT"]
+        project = runpy.run_path(str(root / "scripts/extract-aeneas-wasm-width.py"))
+        rows = project["catalog"]()
+        names = [row["case"] for row in rows]
+        self.assertEqual(names, [
+            "X120", "X120.defined", "X120.imports", "X120.clang", "X120.feature", "X120.linking"
+        ])
+        self.assertTrue(set(names).isdisjoint(runner["catalog"](root)))
+        clean = project["project"]()
+        for row in rows:
+            with self.subTest(case=row["case"]):
+                self.assertNotEqual(clean, project["project"](row))
+                self.assertNotEqual(row["clean"], row["mutant"])
+
+    def test_wasm_signature_edits_moved_to_lean(self):
+        root = runner["ROOT"]
+        project = runpy.run_path(str(root / "scripts/extract-aeneas-wasm-symbols.py"))
+        rows = project["catalog"]()
+        names = [row["case"] for row in rows]
+        self.assertEqual(names, ["X62", "X62.search", "X62.merge", "X62.rewrite", "X62.query"])
+        self.assertTrue(set(names).isdisjoint(runner["catalog"](root)))
+        clean = project["project"]()
+        for row in rows:
+            with self.subTest(case=row["case"]):
+                self.assertNotEqual(clean, project["project"](row))
+                self.assertNotEqual(row["clean"], row["mutant"])
+
+    def test_memory_limits_edits_moved_to_lean(self):
+        root = runner["ROOT"]
+        project = runpy.run_path(str(root / "scripts/extract-aeneas-wasm-limits.py"))
+        rows = project["catalog"]()
+        names = [row["case"] for row in rows]
+        self.assertEqual(names, [
+            "LimitCursor", "LimitRequest", "LimitCeiling", "LimitLower", "LimitZero",
+            "LimitPic", "LimitPages", "LimitLast", "LimitList", "LimitFormat",
+        ])
+        self.assertTrue(set(names).isdisjoint(runner["catalog"](root)))
+        clean = project["project"]()
+        for row in rows:
+            with self.subTest(case=row["case"]):
+                self.assertNotEqual(clean, project["project"](row))
+                self.assertNotEqual(row["clean"], row["mutant"])
 
     def test_wasm_reuse_edits_moved_to_lean(self):
         root = runner["ROOT"]
@@ -114,6 +172,8 @@ class Mutations(unittest.TestCase):
         self.assertEqual(names, [
             "X83", "X84", "X85", "PaddedCode", "PaddedData", "RoomStep",
             "X95", "X96", "X145", "ExactFit", "WAS6",
+            "UlebPair", "UlebFinal", "CommandLocal", "CommandTarget", "CommandDispatch",
+            "MemoryFlags", "MemoryMaximum", "MemoryExponent",
         ])
         self.assertTrue(set(names).isdisjoint(runner["catalog"](root)))
         clean = project["project"]()

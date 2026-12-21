@@ -1,92 +1,22 @@
-import LinkFreshControl
-import LinkFreshInstall
-import LinkReferenceRefines
+import LinkDispatchInput
 
-/-! Successful writes of the full linker and replacement linker agree at
-every ordinary symbolic site. The full-link result is the static projection
-of the control graph, using Aeneas's functional translations of the leaves.
-The replacement writer and binding transition are translated in full. -/
 open Aeneas Aeneas.Std Result bald_output_apply_util
 open LinkLayout LinkResolve LinkRepair.Extracted LinkReference.Extracted
 namespace LinkReference.Fresh
 set_option maxRecDepth 8192
 set_option maxHeartbeats 4000000
 
-/-- Project a successful static store. Redirected PC references and
-dynamic words are excluded by this interpretation of the graph. -/
-def project (k : Kind) (s : Buffer) (i : Std.Usize) (base off : Std.U64) (t : bald_elf_replace_reloc.Target)
-    (a : Std.I64) : Result (Option Buffer) := do
-  let fits ← field_fits s i (code k)
-  if fits then
-    match Control.recover Control.caller Control.basic (code k).val (t.address.val == 0) with
-    | some .pc32 => relative32 s i t.address a base off
-    | some .abs64 => put64 s i (word t.address a)
-    | some .pc64 => put64 s i (pc t.address a base off)
-    | some .signed => absolute s i (word t.address a) true
-    | some .unsigned => absolute s i (word t.address a) false
-    | some .size32 => size32 s i (word t.size a)
-    | some .size64 => size64 s i t.size a
-    | none => ok none
-  else ok none
-
-theorem writer (k : Kind) (ordinary : k ≠ .literal) (loc : Nat) (s : Buffer)
-    (i : Std.Usize) (base off : Std.U64) (t : bald_elf_replace_reloc.Target) (a : Std.I64)
-    (idx : i.val = off.val) (small : s.val.length + 8 ≤ Std.Usize.max) :
-    transfer s loc off.val
-      (LinkRepair.Mir.run k loc s.val.length base.val off.val (operandValue k t).val a.val)
-      (project k s i base off t a) := by
-  have route : (code k).val = Control.route k := by cases k <;> rfl
-  obtain ⟨b,checked,hb⟩ := returns (bounds k ordinary s i small)
-  rw [project,checked,bind_ok,hb,route,Control.paths _ _ ordinary]
-  by_cases room : i.val + k.form.width ≤ s.val.length
-  · rw [decide_eq_true room,ite_eq_left rfl]
-    cases k with
-    | literal => contradiction
-    | pc32 | plt32 =>
-      have h := relative_eq s i t.address a base off loc room
-      rw [idx] at h
-      exact h
-    | abs64 =>
-      have h := put64_eq s i _ loc _ (wordEq t.address a) room
-      rw [idx] at h
-      exact h
-    | pc64 =>
-      have h := put64_eq s i _ loc _ (pcEq t.address a base off) room
-      rw [idx] at h
-      exact h
-    | abs32 =>
-      have h := absolute_eq s i _ loc _ false (wordEq t.address a) room
-      rw [idx] at h
-      exact h
-    | size32 =>
-      have h := size32_eq s i _ loc _ (wordEq t.size a) room
-      rw [idx] at h
-      exact h
-    | size64 =>
-      have h := size64_eq s i t.size a loc room
-      rw [idx] at h
-      exact h
-    | signed32 =>
-      have h := absolute_eq s i _ loc _ true (wordEq t.address a) room
-      rw [idx] at h
-      exact h
-  · rw [decide_eq_false room,ite_eq_right (by decide)]
-    rw [idx] at room
-    cases k <;> try contradiction
-    all_goals
-      simp [Kind.form,Form.width] at room
-      simp [LinkRepair.Mir.run,transfer,Nat.not_le.mpr room]
-
-/-- The fresh and replacement projections use the same resolution
+/-- The translated fresh and replacement writers use the same resolution
 including weak undefined uses and duplicate diagnostics. -/
-def execute (p : Inputs) (ds : List Defn) (u : Use) (weakUndef : Bool) (i : Std.Usize) :
+def execute (env : Dispatch.Environment) (n : Std.U32) (p : Inputs)
+    (ds : List Defn) (u : Use) (weakUndef : Bool) (i : Std.Usize) :
     Result (Resolution (Option Buffer)) := do
   let selected ← resolveTarget p ds u weakUndef
   match selected with
   | .missing => ok .missing
   | .duplicate => ok .duplicate
   | .resolved t => do
-    let out ← project u.kind u.buffer i u.base u.offset t u.addend
+    let out ← Dispatch.invoke env n (code u.kind) u.buffer i u.base u.offset t u.addend
     ok (.resolved out)
 
 /-- Both writers receive the same resolved target, regardless of
@@ -99,7 +29,7 @@ theorem write_target (sym : bald_elf_replace_reloc.Target)
     {w : Relr.Store.Write} (field : u.operand.encode (operandValue u.kind sym).val = some w) :
     ∃ out, bald_elf_replace_reloc.apply u.buffer u.base u.exec (code u.kind,u.offset,u.addend)
         sym u.context = ok (.Ok none,out) ∧
-      project u.kind u.buffer i u.base u.offset sym u.addend = ok (some out) ∧
+      Dispatch.Applied u.kind u.buffer i u.base u.offset sym u.addend out ∧
       out.val.map UScalar.val = (u.buffer.val.take i.val).map UScalar.val ++ w.bytes ++
         (u.buffer.val.drop (i.val + w.bytes.length)).map UScalar.val := by
   have host : u.offset.val ≤ Std.Usize.max := by
@@ -118,7 +48,8 @@ theorem write_target (sym : bald_elf_replace_reloc.Target)
   obtain ⟨out,action,_,frame⟩ := fresh
   have same : out = reply.2 := (Slice.eq_iff ..).mpr
     ((List.map_injective_iff.mpr (fun _ _ h => UScalar.eq_of_val_eq h)) (frame.trans unchanged.symm))
-  exact ⟨out,by rw [applied,same,← ack],action,by rw [idx]; exact frame⟩
+  exact ⟨out,by rw [applied,same,← ack],Dispatch.applied ordinary small action,
+    by rw [idx]; exact frame⟩
 
 /-- Both executions return the same slice, including all bytes outside
 the field. Its starting contents, even inside the field, are arbitrary. -/
@@ -130,7 +61,7 @@ theorem same_buffer (p : Inputs) (ds : List Defn) (u : Use) (value : Defn → Na
     (table : ∀ d ∈ ds, let t := u.target (p.symbol d)
       t.weak_undefined = false ∧ t.import = none ∧ (operandValue u.kind t).val = value d)
     {w : Relr.Store.Write} (store : u.operand.relocate ds value weakUndef = .resolved (some w)) :
-    ∃ t, execute p ds u weakUndef i = ok (.resolved (some t)) ∧
+    ∃ t, (∀ env n, execute env n p ds u weakUndef i = ok (.resolved (some t))) ∧
       Extracted.execute p ds u weakUndef = ok (.resolved (.Ok none,t)) ∧
       t.val.map UScalar.val = (u.buffer.val.take i.val).map UScalar.val ++ w.bytes ++
         (u.buffer.val.drop (i.val + w.bytes.length)).map UScalar.val := by
@@ -141,7 +72,8 @@ theorem same_buffer (p : Inputs) (ds : List Defn) (u : Use) (value : Defn → Na
   | resolved sym =>
     obtain ⟨t,repair,fresh,frame⟩ :=
       write_target sym correct.1 correct.2.1 u ordinary fixed mode i idx small correct.2.2
-    exact ⟨t,by simp [execute,action,fresh],by simp [Extracted.execute,action,repair],frame⟩
+    exact ⟨t,by intro env n; simp [execute,action,fresh env n],
+      by simp [Extracted.execute,action,repair],frame⟩
 
 open LinkObjects LinkPlan
 
@@ -155,7 +87,7 @@ def SiteAgrees (b : ByteArray) (l : Layout) (os : List Object)
       t.weak_undefined = false ∧ t.import = none ∧ (operandValue u.kind t).val = targetFor l a.kind d) →
     ∃ (i : Std.Usize) (bytes : List Nat) (t : Buffer),
       i.val = a.offset ∧
-      execute p (ordered os k) u a.weakUndef i = ok (.resolved (some t)) ∧
+      (∀ env n, execute env n p (ordered os k) u a.weakUndef i = ok (.resolved (some t))) ∧
       Extracted.execute p (ordered os k) u a.weakUndef = ok (.resolved (.Ok none,t)) ∧
       bytes.length = a.kind.form.width ∧
       memory b ((atId l a.owner).address + a.offset) bytes.length = bytes.map some ∧
@@ -199,7 +131,6 @@ theorem audit_agrees {q : Request} {j : Job} {b : ByteArray} {l : Layout}
   image_agrees ((auditImage_iff ..).mp ok).2 (supported read)
 
 end LinkReference.Fresh
-#print axioms LinkReference.Fresh.writer
 #print axioms LinkReference.Fresh.same_buffer
 #print axioms LinkReference.Fresh.link_agrees
 #print axioms LinkReference.Fresh.audit_agrees

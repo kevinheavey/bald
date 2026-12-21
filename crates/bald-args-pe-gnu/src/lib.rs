@@ -6,11 +6,12 @@ use std::ffi::OsStr;
 /// operand in ELF emulation. The shared --base-file extension accepts both
 /// dash forms. GNU's own long names (e.g. out-implib) still take precedence.
 pub fn elf_short_operand(arg: &str) -> bool {
-    let [b'-', short, _, ..] = arg.as_bytes() else { return false };
+    let Some(body) = arg.strip_prefix('-') else { return false };
+    let [short, _, ..] = body.as_bytes() else { return false };
     if !bald_args_spelling::scan::gnu_short_takes_value(*short) {
         return false;
     }
-    let name = arg[1..].split_once('=').map_or(&arg[1..], |(name, _)| name);
+    let name = body.split_once('=').unwrap_or((body, "")).0;
     name != "base-file"
         && bald_driver_options::scan::pe_arity(name).is_some()
         && !bald_args_spelling::known_gnu_long_option(arg)
@@ -124,6 +125,56 @@ impl ParserDriver {
             Self::Coff { .. } => Driver::Coff,
             Self::Mingw => Driver::Mingw,
         }
+    }
+
+    /// Prepare a validated word. The parser keeps the split head for
+    /// diagnostics and renders a replacement only if one is needed.
+    pub fn prepare_argument<'arg: 'text, 'text, I: Iterator<Item = &'arg str>>(
+        self,
+        argv: &mut bald_args_spelling::ArgumentCursor<'arg, I>,
+        arg: &'text str,
+        source: &'arg str,
+        expanded: bool,
+        short_joined: bool,
+    ) -> (&'text str, Option<(&'static str, &'text str)>) {
+        let head = self.split_argument(argv, arg, source, expanded, short_joined);
+        (head, self.canonical_parts(head, short_joined))
+    }
+
+    /// Choose which spelling to split. An expanded argument borrows its
+    /// value from the original word even if the expanded name is temporary.
+    fn split_argument<'arg: 'text, 'text, I: Iterator<Item = &'arg str>>(
+        self,
+        argv: &mut bald_args_spelling::ArgumentCursor<'arg, I>,
+        arg: &'text str,
+        source: &'arg str,
+        expanded: bool,
+        short_joined: bool,
+    ) -> &'text str {
+        if arg == "-undefined" {
+            match self {
+                Self::Macho { .. } => return arg,
+                Self::Gnu | Self::Ld | Self::GnuPe(_) => return "--undefined",
+                Self::Native | Self::Elf { .. } | Self::Coff { .. } | Self::Mingw => {}
+            }
+        }
+        if short_joined || !arg.starts_with('-') {
+            return arg;
+        }
+        if expanded { argv.split_expanded(arg, source) } else { argv.split(source) }
+    }
+
+    /// Return the dash replacement only when the selected grammar permits
+    /// the rewrite. A GNU short operand takes precedence over a PE alias.
+    fn canonical_parts(self, arg: &str, short_joined: bool) -> Option<(&'static str, &str)> {
+        if short_joined || matches!(self, Self::Macho { .. } | Self::Coff { .. }) {
+            return None;
+        }
+        let parts = bald_args_spelling::canonical_parts(arg, self.elf_lld_syntax())?;
+        if matches!(self, Self::Gnu | Self::Ld) && elf_short_operand(arg) {
+            return None;
+        }
+        Some(parts)
     }
 
     pub fn is_pe(self) -> bool {

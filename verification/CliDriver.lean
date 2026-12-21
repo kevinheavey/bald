@@ -1,7 +1,9 @@
 import CliGroups
 
 /-! Driver selection on a shared subset of the GNU and ELF grammars.
-Program recognition and the Darwin marker scan are separate inputs. -/
+This decision takes the program and Darwin marker result as inputs.
+CliStartupRefines derives the marker result from the same argv as the
+emulation and quoting scans. -/
 namespace CliDriver
 
 inductive Origin where

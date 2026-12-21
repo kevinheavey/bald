@@ -1,4 +1,5 @@
 import CliNativeExact
+import CliGnuRefines
 
 /-! Resolve competing declarations. The packed GNU table combines ELF
 (bit 0), Mach-O (bit 1) and MinGW (bit 2). A Mach-O-only name cannot
@@ -17,16 +18,16 @@ def nativeWidth (w : Str) : Std.Usize :=
   if w = toStr "-thread_count" then 1#usize else
   match Tables.native true w with
   | some (n, _) => n
-  | none => if Tables.extension .Native w then 1#usize else (Tables.gnu w).getD 0#usize
+  | none => if Tables.extension .Native w then 1#usize else (CliGnu.arity w).getD 0#usize
 
 theorem native (w : Str) : scan.native_count w = ok (nativeWidth w) := by
   by_cases named : w = toStr "-thread_count"
   · simp [scan.native_count, nativeWidth, named]
   · simp [scan.native_count, nativeWidth, named, nativeEntry, scan.native_operand,
-      bald_args_spelling.scan.gnu_operands]
+      bald_args_spelling.scan.gnu_operands, CliGnu.operands]
     cases Tables.native true w with
     | some pair => cases pair; rfl
-    | none => cases Tables.extension .Native w <;> cases Tables.gnu w <;> rfl
+    | none => cases Tables.extension .Native w <;> cases CliGnu.arity w <;> rfl
 
 def mingw : Driver → Bool
   | .GnuPe => true
@@ -42,11 +43,11 @@ def declaration (w : Str) : Option (Std.Usize × Std.U8) :=
 
 def gnuWidth (d : Driver) (w : Str) : Std.Usize :=
   match declaration w with
-  | none => if Tables.extension d w then 1#usize else (Tables.gnu w).getD 0#usize
+  | none => if Tables.extension d w then 1#usize else (CliGnu.arity w).getD 0#usize
   | some (n, mask) =>
     if (mingw d && mask &&& 4#u8 != 0#u8) ||
-        (n != 0#usize && !Tables.known w && Tables.aliasLong w) then n
-    else (Tables.gnu w).getD n
+        (n != 0#usize && !CliGnu.known w && CliCanonical.aliasLong w) then n
+    else (CliGnu.arity w).getD n
 
 theorem unwrap {T : Type} (x : Option T) (n : T) :
     core.option.Option.unwrap_or x n = x.getD n := by cases x <;> rfl
@@ -55,8 +56,8 @@ theorem gnu (d : Driver) (w : Str) :
     scan.gnu_long d w = ok (gnuWidth d w) := by
   have flags : 1#u8 ||| 4#u8 = 5#u8 := by decide +kernel
   simp only [scan.gnu_long, nativeEntry, scan.native_operand,
-    bald_args_spelling.known_gnu_long_option, bald_args_spelling.scan.parsed_long_alias,
-    bald_args_spelling.scan.gnu_operands, gnuWidth, declaration, pe, bind_ok, Aeneas.Std.lift, flags]
+    bald_args_spelling.known_gnu_long_option, CliGnu.recognize, CliCanonical.aliasLookup,
+    bald_args_spelling.scan.gnu_operands, CliGnu.operands, gnuWidth, declaration, pe, bind_ok, Aeneas.Std.lift, flags]
   cases Tables.native false w with
   | none =>
     simp [unwrap]

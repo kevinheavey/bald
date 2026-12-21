@@ -9,6 +9,11 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-elf-partial-align.workspace = true
+bald-elf-types.workspace = true
+bald-par.workspace = true
+rayon.workspace = true
+bytemuck = { workspace = true, features = ["extern_crate_alloc"] }
 bald-error.workspace = true
 bald-elf-abi.workspace = true
 anyhow.workspace = true

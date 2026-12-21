@@ -1,7 +1,7 @@
 //! Identify options without interpreting their operands as new switches.
 use crate::{Driver, GNU, ProgramDriver};
 use bald_args_spelling::scan::{CommonOperand, ResponseQuoting, gnu_operands, joined_emulation, parsed_long_alias};
-use bald_driver_option_bounds::{may_be_owned, value_range};
+use bald_driver_option_bounds::{may_be_owned, value_range, wasm};
 use bald_driver_options_trie::{exact, table_max};
 use std::ffi::OsStr;
 
@@ -255,12 +255,6 @@ impl<'a, 'arg> Options<'a, 'arg> {
     }
 
     /// Advance a monotone lookahead cursor to a possible group boundary.
-    fn reaches(&mut self, target: usize) -> bool {
-        let (reached, end) = Self::seek(self.args, self.driver, self.at, target);
-        self.at = end;
-        reached
-    }
-
     fn seek(args: &'a [&'arg str], driver: Driver, mut at: usize, target: usize) -> (bool, usize) {
         while at < target {
             let mut cursor = Self { args, at, driver };
@@ -574,18 +568,23 @@ fn choose<T>(
 }
 
 pub fn macho_options(args: &[&str]) -> bool {
-    let marker = bald_args_spelling::program::macho_option;
+    use bald_args_spelling::program::macho_option as marker;
     if !args.iter().any(|arg| marker(arg)) {
         return false;
     }
-    let mut ld = Options::new(args, Driver::Ld);
-    let mut macho = Options::new(args, Driver::Macho);
-    while ld.at < args.len() {
-        let head = ld.at;
+    // Both cursors move forward. A marker must be a head in both grammars.
+    let (mut at, mut macho) = (0, 0);
+    while at < args.len() {
+        let mut ld = Options { args, at, driver: Driver::Ld };
         let Some((arg, _)) = ld.next() else { break };
-        if marker(arg) && macho.reaches(head) {
-            return true;
+        if marker(arg) {
+            let (reached, end) = Options::seek(args, Driver::Macho, macho, at);
+            if reached {
+                return true;
+            }
+            macho = end;
         }
+        at = ld.at;
     }
     false
 }
@@ -617,46 +616,47 @@ pub fn chroot_args_with_driver<'a, 'arg>(
 
 #[inline]
 pub fn is_wasm_invocation(args: &[&str], program: Option<&OsStr>) -> bool {
-    use bald_args_spelling::program::{Flavor, flavor};
-    if let Some(flavor) = flavor(program) {
-        return flavor == Flavor::Wasm;
+    wasm_selected(
+        args,
+        bald_args_spelling::program::flavor(program),
+        || program.is_some_and(bald_args_spelling::names_ld_bfd),
+        || driver(program, args, false),
+    )
+}
+
+fn wasm_group(mut options: Options<'_, '_>) -> Option<(bool, usize)> {
+    let (arg, values) = options.next()?;
+    Some((wasm::marker(arg, values.first().copied()), options.at))
+}
+
+fn wasm_selected(
+    args: &[&str],
+    flavor: Option<bald_args_spelling::program::Flavor>,
+    bfd: impl FnOnce() -> bool,
+    grammar: impl FnOnce() -> Driver,
+) -> bool {
+    if let Some(flavor) = flavor {
+        return matches!(flavor, bald_args_spelling::program::Flavor::Wasm);
     }
-    !program.is_some_and(bald_args_spelling::names_ld_bfd) && wasm_options(args, || driver(program, args, false))
+    !bfd() && wasm_options(args, grammar)
 }
 
 fn wasm_options(args: &[&str], grammar: impl FnOnce() -> Driver) -> bool {
-    let mut previous = "";
-    if !args.iter().any(|&arg| {
-        let pair = (previous, arg);
-        previous = arg;
-        matches!(arg, "-mwasm32" | "-mwasm64")
-            || matches!(pair, ("-m", "wasm32" | "wasm64") | ("--flavor" | "-flavor", "wasm"))
-    }) {
+    if !wasm::possible(args) {
         return false;
     }
-    let mut native = Options::new(args, grammar());
-    let mut wasm = 0;
-    while native.at < args.len() {
-        let head = native.at;
-        let Some((arg, values)) = native.next() else { break };
-        if matches!(arg, "-mwasm32" | "-mwasm64")
-            || matches!(
-                (arg, values.first().copied()),
-                ("-m", Some("wasm32" | "wasm64")) | ("--flavor" | "-flavor", Some("wasm"))
-            )
-        {
+    let (driver, mut at, mut wasm) = (grammar(), 0, 0);
+    while at < args.len() {
+        let Some((marker, next)) = wasm_group(Options { args, driver, at }) else { break };
+        if marker {
             // The selector must still be a switch in the grammar it selects.
-            while wasm < head {
-                if args[wasm] == "--" {
-                    return false;
-                }
-                wasm = value_range(wasm, args.len(), usize::from(bald_args_spelling::wasm::separate_value(args[wasm])))
-                    .end;
-            }
-            if wasm == head {
+            let (reached, end) = wasm::seek(args, wasm, at);
+            if reached {
                 return true;
             }
+            wasm = end;
         }
+        at = next;
     }
     false
 }

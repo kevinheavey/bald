@@ -79,12 +79,12 @@ theorem plain_step (p : Inputs) (i : Std.Usize) (s : Sections) (x : Summary)
 
 private theorem accumulated (p : Inputs) (i : Std.Usize) (s : Sections) (x : Summary)
     (took : Bool) (yes : x.pending) (common : d.common.isSome)
-    (old : x.size < 2^64 ∧ x.alignment < 2^64) (valid : d.size < 2^64 ∧ d.value ∣ 4096) :
+    (old : x.size < 2^64 ∧ x.alignment < 2^64) (valid : d.size < 2^64 ∧ d.value ∣ 2^46) :
     push p i (snapshot p i s x took) d = ok (snapshot p i s (x.add d) took) := by
   have next : (x.add d).pending := by
     simp only [Summary.add,common,ite_true,Summary.pending,Bool.true_and]
     exact ((Bool.and_eq_true _ _).mp yes).2
-  have le := Nat.le_of_dvd (by decide : 0 < 4096) valid.2
+  have le := Nat.le_of_dvd (by decide : 0 < 2^46) valid.2
   simp only [push,snapshot,result,yes,next,ite_true,common]
   rw [merge _ _ _ _ _ rfl rfl valid.2, greater old.1 valid.1, greater old.2 (by omega)]
   simp [Summary.add,common,tentative]
@@ -103,7 +103,7 @@ private theorem blocked (p : Inputs) (i : Std.Usize) (s : Sections) (x : Summary
 
 private theorem takeover (p : Inputs) (i : Std.Usize) (s : Sections) (x : Summary)
     (free : x.free) (empty : x.size = 0 ∧ x.alignment = 0)
-    (common : d.common.isSome) (valid : d.value ∣ 4096) (kind : d.kind = 1) :
+    (common : d.common.isSome) (valid : d.value ∣ 2^46) (kind : d.kind = 1) :
     push p i (snapshot p i s x false) d = ok (snapshot p i s (x.add d) true) := by
   obtain ⟨no,weak⟩ := (Bool.and_eq_true _ _).mp free
   have seen : x.seen = false := by simpa using no

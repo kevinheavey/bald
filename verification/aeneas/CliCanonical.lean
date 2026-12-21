@@ -107,4 +107,21 @@ theorem classify (arg : Str) (lld : Bool) : canonical_parts arg lld = ok (plan a
         cases lld <;> simp only [len, Bool.false_eq_true, ↓reduceIte]
         all_goals split_ifs <;> simp_all
 
+/-- The fallback to a long name with another dash is only available
+for a single dash and a parser name with no short-option conflict. -/
+def aliasLong (arg : Str) : Bool :=
+  match undash arg with
+  | none => false
+  | some key => !([45#u8].isPrefixOf (bytes key)) &&
+    decide (key ∈ CliLong.entries (bytes key).length) && !short key
+
+theorem aliasLookup (arg : Str) : bald_args_spelling.scan.parsed_long_alias arg = ok (aliasLong arg) := by
+  have dash : core.str.pattern.character '-' = [45#u8] := by decide +kernel
+  simp only [bald_args_spelling.scan.parsed_long_alias, strip, bind_ok, aliasLong]
+  cases undash arg with
+  | none => rfl
+  | some key =>
+    simp only [startsChar, dash, CliLong.classify, single, bytes, bind_ok]
+    cases [45#u8].isPrefixOf (Slice.val key) <;> by_cases h : key ∈ CliLong.entries (Slice.val key).length <;> simp [h]
+
 end CliCanonical

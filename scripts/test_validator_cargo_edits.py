@@ -31,6 +31,13 @@ class CargoEdits(unittest.TestCase):
         self.origin = dict(driver="/driver/ld.bfd", driver_sha256="a" * 64, files=files,
                            record=dict(cwd="/source", argv=words))
 
+    def test_dependency_edits_match_workspace_sources(self):
+        for package, (crate, filename, old, new) in edits.EDITS.items():
+            with self.subTest(package=package):
+                source = (edits.ROOT / "crates" / crate / "src" / filename).read_text()
+                self.assertGreater(source.count(old), 0, old)
+                self.assertNotEqual(old, new)
+
     def test_only_the_application_codegen_units_collapse(self):
         output, words, _ = edits.arguments(self.args, self.origin, self.dep)
         first, shim, std = [str(self.args.capture / (str(i) * 64)) for i in [0, 3, 5]]

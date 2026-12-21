@@ -10,7 +10,8 @@ run_cmd do
       ``LinkBinding.Common.merge, ``LinkBinding.Common.ordinary,
       ``plain_step, ``transition, ``scan_rows, ``scan_input, ``reserved_address, ``picked,
       ``LinkReference.Batch.requests_correct, ``LinkReference.Batch.link_requests,
-      ``LinkReference.Batch.audit_requests, ``LinkReference.Fresh.write_target, ``image_agrees, ``link_agrees, ``audit_agrees] do
+      ``LinkReference.Batch.audit_requests, ``LinkReference.Batch.stripped_requests,
+      ``LinkReference.Fresh.write_target, ``image_agrees, ``link_agrees, ``audit_agrees] do
     for ax in ← Lean.collectAxioms theoremName do
       unless [``propext,``Classical.choice,``Quot.sound].contains ax do
         throwError "unexpected dependency {ax} in {theoremName}"

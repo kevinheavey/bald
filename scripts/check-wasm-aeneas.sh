@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Recheck WebAssembly sections and memory layout with production arithmetic in
+# Recheck WebAssembly framing, layout and encoders with production arithmetic in
 # both overflow modes. All writes, including mutations, stay in a temp dir.
 set -euo pipefail
 if (( $# != 1 )); then
@@ -34,12 +34,25 @@ python3 "$project" --check
 
 translate() {
     local crate=$1 module=${1^}
-    "$fork/charon/bin/charon" rustc --preset=aeneas --dest-file "$PWD/$crate.llbc" -- \
+    local -a roots=() options=()
+    if [[ $crate == wire ]]; then
+        roots=(--start-from crate::wrapper_body --start-from crate::memory_type)
+        options=(-all-computable)
+    fi
+    "$fork/charon/bin/charon" rustc --preset=aeneas "${roots[@]}" --dest-file "$PWD/$crate.llbc" -- \
         --crate-name "$crate" --crate-type lib --edition 2024 -C overflow-checks="$mode" \
-        -A dead_code "$crate.rs"
+        -A dead_code -A unused_variables "$crate.rs"
     "$fork/bin/aeneas" -backend lean -sequential -filter-trait-methods -checks \
-        -abort-on-error -no-progress-bar "$crate.llbc"
-    if grep -nE '^(axiom|opaque) ' "$module.lean"; then
+        -abort-on-error -no-progress-bar "${options[@]}" "$crate.llbc"
+    # Charon reaches the type in Box allocation while expanding vec![0].
+    # It occurs only in its own declaration. All operations must compute
+    # and the dependencies of the proofs below must exclude this type.
+    local external
+    external=$(grep -E '^(axiom|opaque) ' "$module.lean" || :)
+    if [[ $crate == wire && $external == 'axiom core.mem.maybe_uninit.MaybeUninit (T : Type _) : Type' ]]; then
+        [[ $(grep -c 'MaybeUninit' "$module.lean") == 4 ]]
+    elif [[ -n $external ]]; then
+        echo "$external" >&2
         echo "Unexpected external declaration in $module" >&2
         exit 1
     fi
@@ -70,7 +83,11 @@ check_fault() (
             ln -s "$baseline/$module."{olean*,ir*} .
         fi
     done
-    cp "$src/WasmFaults.lean" Counterexample.lean
+    if [[ $crate == wire ]]; then
+        cp "$src/WireCases.lean" Counterexample.lean
+    else
+        cp "$src/WasmFaults.lean" Counterexample.lean
+    fi
     echo "#guard $id == $wrong && $id != $clean" >> Counterexample.lean
     "$lean" -DwarningAsError=true Counterexample.lean
     case "$id" in
@@ -102,6 +119,21 @@ check_fault() (
         ExactFit)
             proofs WasmMask WasmArithmetic
             proof=WasmReserve; target=reserve ;;
+        UlebPair)
+            proofs WireDigits WireBits
+            proof=WireWrite; target=pending ;;
+        UlebFinal)
+            proofs WireDigits WireBits WireWrite
+            proof=WireEnd; target=write ;;
+        CommandLocal)
+            proofs WasmIndex WireDigits WireBits WireWrite WireEnd
+            proof=WireLocals; target=forward ;;
+        CommandTarget|CommandDispatch)
+            proofs WasmIndex WireDigits WireBits WireWrite WireEnd WireLocals
+            proof=WireWrapper; target=shape ;;
+        MemoryFlags|MemoryMaximum|MemoryExponent)
+            proofs WireDigits WireBits WireWrite WireEnd
+            proof=WireFlags; target=order ;;
         *) echo "Unexpected WebAssembly case $id" >&2; exit 1 ;;
     esac
     cp "$src/$proof.lean" .
@@ -124,10 +156,21 @@ check_mode() (
     translate names
     translate extent
     translate memory
+    translate wire
     proofs OverflowMode WasmDigits WasmCursor WasmLength WasmNameRange WasmCustom WasmFive WasmFrames WasmShort \
         WasmMask WasmArithmetic WasmPlace WasmHeap WasmReserve WasmPublish WasmStep WasmCandidates \
         WasmSearch WasmScale WasmSpan WasmFraming WasmRoom \
-        WasmCommon WasmCell WasmWriteback WasmSequence WasmLayout WasmWide
+        WasmCommon WasmCell WasmWriteback WasmSequence WasmLayout WasmWide \
+        WasmIndex WireDigits WireBits WireWrite WireEnd WireRound WireLocals WireWrapper WireFlags WireMemory
+    for theorem in width length_eq position marked bare pair pending write index decodeDigits consume \
+        roundTrip instruction extent forward bracket shape wrapper order single maximum exponent memoryType memoryBound
+    do
+        grep -F "'Wasm.Wire.$theorem' depends on axioms: " audit.log |
+            grep -Eq 'depends on axioms: \[propext, (Classical[.]choice, )?Quot[.]sound\]$' || {
+            echo "Missing or unexpected axiom report for $theorem ($mode)" >&2
+            exit 1
+        }
+    done
     for theorem in lengthField exactName sizeAndPosition isolated nameBytes encoded paddedDigits paddedCode \
         paddedData shortData masked shifted alignment alignedAt stack heap placedHeap reserve initial \
         publication eitherStep plateau nextValue findStep pick allowance nextPower host checked framing \
@@ -140,7 +183,11 @@ check_mode() (
     done
     cp "$src/WasmFaults.lean" .
     "$lean" -DwarningAsError=true -o WasmFaults.olean WasmFaults.lean
-    cp "$src/WasmExamples.lean" Baseline.lean
+    cp "$src/WireCases.lean" .
+    "$lean" -DwarningAsError=true -o WireCases.olean WireCases.lean
+    cp "$src/WireExamples.lean" .
+    "$lean" -DwarningAsError=true WireExamples.lean
+    { echo 'import WireCases'; cat "$src/WasmExamples.lean"; } > Baseline.lean
     awk -F '\t' 'NR > 1 { print "#guard " $1 " == " $5 }' "$catalog" >> Baseline.lean
     "$lean" -DwarningAsError=true Baseline.lean
     while IFS=$'\t' read -r id file before after clean wrong; do

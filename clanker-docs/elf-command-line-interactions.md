@@ -843,6 +843,46 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   the ELF and MinGW mask bits, native extensions, GNU operand rules and
   which result wins when several tables claim a spelling. The startup
   and visible-mode proofs instantiate the iterator with this function.
+* [GNU operand lookup](../verification/aeneas/CliGnuRefines.lean)
+  uses the [GNU spelling and argument rows](../crates/bald-args-spelling/src/gnu-options.txt).
+  The generated proofs check all 228 names and the 68 requiring values.
+  [Collision detection](../verification/aeneas/CliGnuKnown.lean) removes
+  all leading dashes and the suffix starting at the first equals. The
+  operand scanner removes at most two dashes. It tries exact long names
+  subject to the one-dash exceptions, then a possible expanded name, then
+  a short letter or cluster. A joined value, even an empty one, rules out
+  another operand. For example, `--output` owns one more word, `-output`
+  supplies `utput` to `-o`, and `--output=` has already supplied its value.
+  An abbreviation search supplies a name or no result. The proof derives
+  the count even for that name.
+* [File or switch](../verification/aeneas/CliRoleRefines.lean) checks
+  the parser’s decision on a decoded argument. The ELF LLD and MinGW
+  grammars or an active LLD mode skip empty words. The COFF driver and
+  native COFF-only mode can answer help and version requests immediately.
+  Only the native and COFF grammars treat a leading slash as a possible
+  option prefix. [The path proof](../verification/aeneas/CliPathRefines.lean)
+  checks for another slash before the first colon, so `/out/file` is a
+  path and `/out:/dir/file` remains a possible option.
+  [The combined proof](../verification/aeneas/CliRoleRun.lean) connects
+  that decision to validation and preparation for switches that reach
+  those calls unchanged. It takes the active mode and COFF-only state as
+  inputs. Native argument transport and path existence are outside it.
+* [Validation](../verification/aeneas/CliValidateRefines.lean) checks
+  rejection and the short joined option bit for every driver. It covers
+  [Bald and driver extensions](../verification/aeneas/CliValidateNames.lean),
+  the LLVM lookup and [COFF exceptions](../verification/aeneas/CliValidateCoff.lean).
+  The [GNU check](../verification/aeneas/CliValidateGnu.lean) separates
+  foreign spellings from short options, clusters and long options.
+  For example, GNU accepts `-wx` as two switches even though COFF
+  recognizes it as a single option. Validation can also let a word
+  through for a later handler to reject.
+  [PE decisions](../verification/aeneas/CliValidatePe.lean) distinguish
+  a MinGW `-T` script from a section address. GNU PE takes a nonempty
+  `-l` suffix as a library even when the short bit is clear. MinGW
+  requires that bit. [The composition](../verification/aeneas/CliValidateRun.lean)
+  uses the parser’s selected grammar for validation, library routing
+  and argument preparation. It assumes the word reaches those calls,
+  with the supplied spelling, retry status and expansion.
 * [The selection loop](../verification/aeneas/CliChoiceRefines.lean)
   keeps two destination indices in an array. Given the next group and
   arity contracts, its result matches the first eligible offer in ELF
@@ -870,12 +910,49 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   `-G` takes either string because it starts with a digit.
   [UTF-8 boundaries](../verification/aeneas/CliByteBoundary.lean) shows
   the byte splits are safe for all strings within the size limit of
-  Aeneas’s string conversion. These proofs concern ownership. Range
-  checks and numeric conversion happen later.
+  Aeneas’s string conversion.
+* [Worker dispatch](../verification/aeneas/CliThreadRoute.lean) follows the
+  required LLVM count, optional GNU lookahead, bare switch, joined count
+  and `--no-threads`. [The joined proof](../verification/aeneas/CliValidateThread.lean)
+  derives acceptance of every ELF `--threads=` word independently of the
+  tables. It follows the entire suffix through normalization, routing and
+  the worker update, leaving the next word available. [Unsigned conversion](../verification/aeneas/CliCountRefines.lean)
+  checks the complete digit sequence against an arbitrary-precision value
+  and the u64 bound using the fork’s model of Rust’s `from_str_radix`.
+  [The count proof](../verification/aeneas/CliThreadParse.lean) applies the
+  selected grammar, platform width and configured worker limit. ELF LLD
+  accepts `0x10` as 16 workers, but its implicit ThinLTO job count requires
+  decimal u32 text. [The accessor proof](../verification/aeneas/CliThreadState.lean)
+  checks the original spelling and when explicit jobs suppress that error.
+  [The history proof](../verification/aeneas/CliThreadHistory.lean)
+  covers any sequence of visible ELF LLD joined and separate counts that fits
+  the error queue. The last successful count supplies the state. Only the last
+  occurrence decides the count diagnostic. It preserves unrelated pending
+  errors in order. The proof takes the explicit-jobs answer, formatting and
+  the sequence of delivered counts as inputs. Other handlers such as gold’s
+  `--thread-count` and COFF’s `/threads` are outside this sequence.
+* [Leading flavor selection](../verification/aeneas/CliFlavorRefines.lean)
+  checks both exact flag spellings, all twelve case-insensitive values,
+  and the five restricted executable names. For example, `--flavor GNU`
+  selects `ld.lld`, while `--flavor ld.bfd` selects BFD. Only a permitted
+  explicit selection requests removal of the first two arguments. The
+  proof separates missing, unknown and incompatible values. An isolated
+  target takes priority without consuming those words. The executable
+  basename and first two raw words come from the loader. The
+  [process replay](../crates/bald-response/tests/replay.rs) also checks
+  the loader’s program replacement, argument removal and errors.
 * [The driver](../verification/aeneas/CliParserRefines.lean) separates PE
   selection from grammar, LLD semantics, ELF syntax, script lookup and
-  GNU PE word size. The scan proof checks the initial grammar and the
-  Darwin override given the program identity, PE bit and marker result.
+  GNU PE word size. Only an invocation as `ld` without a PE selection
+  can switch to Mach-O through the [Darwin scan](../verification/aeneas/CliDarwinRefines.lean).
+  [The spelling check](../verification/aeneas/CliDarwinMarker.lean)
+  recognizes eleven exact names and dashed names ending in `_version_min`.
+  The prefilter can skip the scan when there is no such spelling.
+  Otherwise [a marker must be an option head at the same index](../verification/aeneas/CliDarwinHeads.lean)
+  in both interpretations. For example, the three values of
+  `-sectcreate -arch -bundle -dylib` do not trigger the override.
+  An additional `-dead_strip` after them does. The cached Mach-O cursor
+  can skip over several candidate indices without missing a later head.
   [Emulation agreement](../verification/aeneas/CliEmulationRefines.lean)
   proves the two paths agree on PE for any normalized winner and
   default, including every non-PE name and a missing selector.
@@ -891,6 +968,19 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   `ld.bfd -m gldi386pep -heap --rsp-quoting=windows`, the heap option
   owns the final word. The early response pass used to treat it as a
   quoting switch because it missed PE selection.
+* [WebAssembly selection](../verification/aeneas/CliWasmStartup.lean)
+  respects an explicit program flavor and the BFD exclusion before
+  consulting the arguments. The raw prefilter can skip grammar selection
+  entirely. Otherwise [the marker position](../verification/aeneas/CliWasm.lean)
+  must be visible in both the selected native grammar and the
+  [WebAssembly grammar](../verification/aeneas/CliWasmWords.lean).
+  A split `-m wasm32`, `-m wasm64` or `--flavor wasm` also requires the
+  native group to own the value. The same holds for `-flavor wasm`.
+  The [cursor proof](../verification/aeneas/CliWasmSeek.lean) uses all
+  18 names that allow one or two dashes and 27 exact spellings.
+  In `--features -mwasm64 -m wasm32` only the second selector counts.
+  [The scan](../verification/aeneas/CliWasmRefines.lean) can skip a
+  candidate and resume beyond it without losing the later selector.
 * [Recognition](../verification/aeneas/CliSwitchRefines.lean) checks all
   22 link-mode spellings after normalization and rejects every nonmember
   at this stage. It distinguishes the extra effects of `--dll` and `-Ur`.
@@ -917,13 +1007,23 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   [catalogue proof](../verification/cli_catalogue.py) checks the generated
   lookup against the committed long names for every input and checks
   every name is reachable by its byte length. The native spelling test
-  separately compares that file with the parser sources.
+  separately compares that file with the parser sources. The same
+  lookup checks eligibility for a one-dash alias during startup.
+  [Parser preparation](../verification/aeneas/CliPrepare.lean) checks the
+  production `ParserDriver::prepare_argument` for every driver, after
+  validation. It chooses the original or expanded split, keeps short
+  joined options intact and distinguishes ld64's `-undefined` from
+  GNU symbol lookup and native lookahead. The
+  [GNU short operand proof](../verification/aeneas/CliShortOperand.lean)
+  checks the short letters that override PE-only aliases, including
+  the exceptions for `base-file` and names shared with GNU.
   [Joined dispatch](../verification/aeneas/CliJoinedRoute.lean) composes
   split, dash selection and ELF dispatch for `--output=`, `--library-path=`
   and `--library=` with any suffix. It preserves the next word and mode
-  even for `--output=-shared`. This starts at the ordinary split path,
-  after driver validation. Formatting replacement strings and choosing
-  between the ordinary and expanded paths are outside this proof.
+  even for `--output=-shared`. The ELF proof starts at the production
+  preparation call with a validated, unexpanded long option. It covers
+  both semantic personalities. Formatting a replacement string when one
+  is requested remains outside the proof.
 * [The parser cursor](../verification/aeneas/CliWordsRefines.lean)
   reads a queued value first and restores a declined lookahead.
   [Head selection](../verification/aeneas/CliHeadRefines.lean) gives a retry
@@ -987,12 +1087,9 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   each delimiter history into the Rust input constructor. For an
   ordered sequence of snapshots with matching group states, it checks
   the complete list of constructed and finalized records.
-  Aeneas cannot yet
-  translate the filename lifetime inside a mutable slice. The extraction
-  script copies the input record and loop from Rust, making the kind
-  payload generic in place of its lifetime. The proof converts to and
-  from the extracted parser records field by field. It assumes this
-  change of type preserves the Rust lifetime semantics.
+  The loop and constructor use the same translated Rust input record.
+  The input kind is an opaque parameter. The proof retains it unchanged,
+  including any borrowed filename, without inspecting its contents.
 * [Help and version](../verification/aeneas/CliInfoRefines.lean) checks
   all normalized words against the extracted handler. It proves the
   reply or deferred state over an arbitrary list of heads that reach
@@ -1016,10 +1113,13 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   and all three possible quoting requests. The model supplies the loop,
   reverse search and other startup controls.
   [The startup proof](../verification/aeneas/CliStartupRefines.lean)
-  puts the target choice and quoting scan on one argv. It supplies
-  the UTF-8 conversion and separator proof and uses the selected
-  grammar to skip operands. It covers the inference path for a given
-  program, fallback and Darwin marker, with no Wasm override.
+  puts the target choice, Darwin and WebAssembly scans and quoting scan
+  on one argv. On the inference path it checks the WebAssembly override
+  when enabled and uses the resulting grammar to skip operands. For
+  example, `--features --rsp-quoting=windows` hides the request under
+  WebAssembly rules. Program metadata, fallback and eligibility for
+  inference are inputs. The proof supplies the UTF-8 conversion, separator
+  test and the closures over the same argument list.
 * [Response table verification](../verification/aeneas/CliTableRefines.lean) checks
   the initializer loop and lookup for every byte in both POSIX dialects.
   The native replay also compares all 512 entries. [Transition verification](../verification/aeneas/CliBytesRefines.lean)
@@ -1032,11 +1132,10 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
 
 These proofs cover individual decisions and specified compositions.
 The check preserves the translated Rust bodies and parameterizes external
-types for paths, input kinds, native argv and errors. It takes the Darwin
-marker scan and [table searches](../verification/aeneas/CliArity/FunsExternal.lean)
-as parameters. These supply five nonempty packed tables, alias eligibility,
-native extensions, GNU name membership and operand counts and the PE
-spelling or abbreviation result.
+types for paths, input kinds, native argv and errors. It takes the
+[table searches](../verification/aeneas/CliArity/FunsExternal.lean) as parameters. These supply five nonempty packed tables, native extensions,
+GNU abbreviation results, PE arity and the result of a PE spelling or
+abbreviation search.
 The combined proof explicitly
 supplies the small adapter that closes the two extracted callbacks over
 argv and connects the parser to the extracted selector. The adapter itself,

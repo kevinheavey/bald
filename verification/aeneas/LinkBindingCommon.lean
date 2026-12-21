@@ -20,13 +20,13 @@ theorem value {n : Nat} (small : n < 2^64) : (word n).val = n := by
   change (BitVec.ofNat 64 n).toNat = n
   rw [BitVec.toNat_ofNat,Nat.mod_eq_of_lt small]
 
-theorem rounded {a : Nat} (divides : a ∣ 4096) :
+theorem rounded {a : Nat} (divides : a ∣ 2^46) :
     Pow2Alignment.round_up_saturating (word a) = ok (word a) := by
-  have le := Nat.le_of_dvd (by decide : 0 < 4096) divides
-  obtain ⟨m,rfl⟩ := LinkReference.page_power (n := 12) divides
-  have lt : m < 13 := (Nat.pow_lt_pow_iff_right (by decide : 1 < 2)).mp
-    (show 2^m < 2^13 by omega)
-  have eq : ∀ i : Fin 13, core.num.U64.checked_next_power_of_two (word (2^i.val)) =
+  have le := Nat.le_of_dvd (by decide : 0 < 2^46) divides
+  obtain ⟨m,rfl⟩ := LinkReference.alignment_power (n := 46) divides
+  have lt : m < 47 := (Nat.pow_lt_pow_iff_right (by decide : 1 < 2)).mp
+    (show 2^m < 2^47 by omega)
+  have eq : ∀ i : Fin 47, core.num.U64.checked_next_power_of_two (word (2^i.val)) =
       some (word (2^i.val)) := by decide +kernel
   have exactPow := eq ⟨m,lt⟩
   change core.num.U64.checked_next_power_of_two (word (2^m)) = some (word (2^m)) at exactPow
@@ -61,7 +61,7 @@ theorem selected (rank : g.rank = 1#u8) (uniq : g.unique = UniqueState.SELECTED)
   simp [run,select_common,rank,UScalar.ofNatCore,uniq,UniqueState.Insts.CoreCmpPartialEqUniqueState.eq]
 
 theorem merge {old prior : Std.U64} (rank : g.rank = 2#u8)
-    (was : g.def = .Common old prior) (valid : align ∣ 4096) :
+    (was : g.def = .Common old prior) (valid : align ∣ 2^46) :
     run g size align kind s i report =
       ok ({g with «def» := .Common (core.cmp.impls.OrdU64.max old size) (core.cmp.impls.OrdU64.max prior (word align))},s) := by
   simp [run,select_common,rank,UScalar.ofNatCore,was,rounded valid,Pow2Alignment.get,lift]
@@ -86,7 +86,7 @@ private theorem reset :
 open Displaced.previous.closure.Insts
 
 theorem weak {old : InputSymbolId} (rank : g.rank = 1#u8)
-    (ordinary : g.unique = 0#u8) (was : g.def = .Section old) (valid : align ∣ 4096) :
+    (ordinary : g.unique = 0#u8) (was : g.def = .Section old) (valid : align ∣ 2^46) :
     run g size align kind s i report = (do
       let _ ← report (.WeakDefinition old.file)
       ok (install g size (word align) kind,s.set i 0#u32)) := by
@@ -101,7 +101,7 @@ theorem weak {old : InputSymbolId} (rank : g.rank = 1#u8)
     bind_ok,hx,someSlot,(reset s i).2,Global.set_unresolved_type,install,RANK_COMMON,lift]
 
 theorem undef {ref : Option StrongReference} (rank : g.rank = 0#u8)
-    (was : g.strong_ref = ok ref) (valid : align ∣ 4096) :
+    (was : g.strong_ref = ok ref) (valid : align ∣ 2^46) :
     run g size align kind s i report = (do
       let _ ← match ref with
         | some (.File file) => report (.Demand file)
