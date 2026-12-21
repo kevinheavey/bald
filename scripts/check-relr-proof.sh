@@ -34,6 +34,7 @@ export LEAN_PATH="$out"
 dynamic_replays=()
 if [[ -n "${1:-}" ]]; then
     dynamic_replays=(
+        --exe LinkReferenceDynamicMain
         --exe DynLinkReplay --exe DynDemandReplay --exe DynInvocationReplay --exe DynProofReplay
         --exe DynPublishReplay --exe DynRootsReplay --exe DynShardReplay --exe DynTlsUseReplay
         --exe DynGcReplay --exe DynGcComdatReplay --exe DynArchiveReplay --exe DynScriptReplay
@@ -173,6 +174,13 @@ check_dynamic_images() {
     runtime=$!
     check_dynamic_threads "$linker" &
     threads=$!
+    python3 verification/link_dynamic.py "$out/LinkReferenceDynamicMain" --bald "$linker"
+    python3 verification/link_dynamic_versions.py "$out/LinkReferenceDynamicMain" --bald "$linker"
+    python3 verification/link_dynamic_tls.py "$out/LinkReferenceDynamicMain" --bald "$linker"
+    python3 verification/link_dynamic_tls_use.py "$out/LinkReferenceDynamicMain" --bald "$linker"
+    python3 verification/link_libc.py "$out/LinkReferenceDynamicMain" --bald "$linker"
+    python3 verification/link_libc_cxx.py "$out/LinkReferenceDynamicMain" --bald "$linker"
+    python3 verification/link_reference_unwind.py "$out/LinkReferenceDynamicMain" --shared --bald "$linker"
     python3 verification/dyn_native.py --linker "$linker"
     python3 verification/relr_dynamic.py --linker "$linker"
     python3 verification/dyn_hash_native.py --linker "$linker"
@@ -421,6 +429,10 @@ check_static_images() (
     lean -DwarningAsError=true --run verification/LinkResolveNative.lean |
         python3 verification/link_resolve_cases.py --linker "$linker"
     python3 verification/link_reference.py "$out/LinkReferenceMain" --bald "$linker"
+    python3 verification/link_reference_layout.py "$out/LinkReferenceMain" --bald "$linker"
+    python3 verification/link_reference_tls.py "$out/LinkReferenceMain" --bald "$linker"
+    python3 verification/link_arch.py "$out/LinkReferenceMain" --bald "$linker"
+    python3 verification/link_reference_unwind.py "$out/LinkReferenceMain" --bald "$linker"
     python3 verification/link_history.py --linker "$linker" --lean --manifest "$out/links"
     # Both consumers read the completed history and work in private directories.
     python3 verification/link_driver.py --linker "$linker" "$out/links" &

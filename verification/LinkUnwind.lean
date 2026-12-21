@@ -154,10 +154,46 @@ private def frame (b : ByteArray) (t : Table) (off : Nat) : ResultOf Row := do
   let addr ← relative b (p+8) (t.address+off+8)
   return ⟨⟨addr, number b (p+12) 4⟩,t.address+off⟩
 
+private def historyFrames (b : ByteArray) (t : Table) : ResultOf (List Row) := do
+  need (t.size % 24 == 4 && number b (t.offset+t.size-4) 4 == 0) "invalid unwind extent"
+  let mut frames := []
+  for i in [:t.size/24] do
+    let off := i*24
+    if isCie b (t.offset+off) then continue
+    let r ← frame b t off
+    if r.span.size > 0 then frames := r :: frames
+  return frames.reverse
+
+/-- The fresh runtime writer emits a single shared CIE, arbitrary
+four-byte-aligned FDE instructions and a final zero length. Reconstruct
+the record boundaries before following pointers from the search table. -/
+private def compactFrames (b : ByteArray) (t : Table) (dynamic : Bool) : ResultOf (List Row) := do
+  let personality := dynamic && t.size ≥ 36 &&
+    Relr.Store.read (bytes b) t.offset 32 ==
+      Cfi.exceptionCie (Relr.Store.read (bytes b) (t.offset+19) 4)
+  need (personality || (t.size ≥ 28 && isCie b t.offset)) "missing shared CIE"
+  let aug := if personality then 4 else 0
+  let mut off := if personality then 32 else 24
+  let mut frames := []
+  for _ in [:t.size/20+1] do
+    if off+4 == t.size then
+      need (number b (t.offset+off) 4 == 0) "missing unwind terminator"
+      return frames.reverse
+    let p := t.offset+off
+    let size := number b p 4 + 4
+    need (20+aug ≤ size && size % 4 == 0 && off+size+4 ≤ t.size &&
+      number b (p+4) 4 == off+4 && number b (p+16) 1 == aug) "invalid compact FDE"
+    let pc ← relative b (p+8) (t.address+off+8)
+    let len := number b (p+12) 4
+    need (0 < len && len < 2^31) "invalid compact range"
+    frames := Row.mk ⟨pc,len⟩ (t.address+off) :: frames
+    off := off+size
+  throw "invalid unwind extent"
+
 /-- Scan all physical records, including FDEs absent from the index.
 Decode each index row separately, following its data-relative pointer. -/
-def output (b : ByteArray) : ResultOf Tables := do
-  let f ← readInfoAs 8 2 b
+def output (b : ByteArray) (compact := false) (dynamic := false) : ResultOf Tables := do
+  let f ← if dynamic then readInfoFor 8 3 62 b 11 else readInfoAs 8 2 b
   let start := number b 32 8
   let n := number b 56 2
   need (start ≥ 64 && number b 54 2 == 56 && start+n*56 ≤ b.size) "unwind PHDR extent"
@@ -169,14 +205,8 @@ def output (b : ByteArray) : ResultOf Tables := do
   let g := header b 8 (start+idx*56)
   need (g.offset == h.offset && g.vaddr == h.address && g.filesz == h.size &&
     g.memsz == h.size && number b (start+idx*56+4) 4 == 4) "invalid PT_GNU_EH_FRAME"
-  need ((h.offset+h.size ≤ t.offset || t.offset+t.size ≤ h.offset) &&
-    t.size % 24 == 4 && number b (t.offset+t.size-4) 4 == 0) "invalid unwind extent"
-  let mut frames := []
-  for i in [:t.size/24] do
-    let off := i*24
-    if isCie b (t.offset+off) then continue
-    let r ← frame b t off
-    if r.span.size > 0 then frames := r :: frames
+  need (h.offset+h.size ≤ t.offset || t.offset+t.size ≤ h.offset) "overlapping unwind sections"
+  let frames ← if compact then compactFrames b t dynamic else historyFrames b t
   let count := number b (h.offset+8) 4
   need (h.size == 12 + count*8 && number b h.offset 4 == 0x3b031b01 &&
     (← relative b (h.offset+4) (h.address+4)) == t.address) "invalid unwind header"
@@ -185,12 +215,16 @@ def output (b : ByteArray) : ResultOf Tables := do
     let p := h.offset + 12 + i*8
     let pc ← relative b p h.address
     let ptr ← relative b (p+4) h.address
-    need (t.address ≤ ptr && ptr+24 ≤ t.address+t.size-4 && (ptr-t.address) % 24 == 0)
-      "invalid FDE pointer"
-    let r ← frame b t (ptr-t.address)
+    let r ← if compact then do
+        let some row := frames.find? (·.fde == ptr) | throw "invalid FDE pointer"
+        pure row
+      else do
+        need (t.address ≤ ptr && ptr+24 ≤ t.address+t.size-4 && (ptr-t.address) % 24 == 0)
+          "invalid FDE pointer"
+        frame b t (ptr-t.address)
     need (r.span.start == pc && r.span.size > 0) "invalid unwind search key"
     index := r :: index
-  return ⟨frames.reverse,index.reverse⟩
+  return ⟨frames,index.reverse⟩
 
 def Before (x y : Row) := x.span.start + x.span.size ≤ y.span.start
 

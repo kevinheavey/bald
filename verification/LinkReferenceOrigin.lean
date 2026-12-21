@@ -99,7 +99,7 @@ private theorem part_origin {idx b f md s p}
   simp only [pure,Except.pure,Except.ok.injEq,Option.some.injEq,Prod.mk.injEq] at h
   obtain ⟨rfl,rfl⟩ := h
   have ht := checked types
-  simp at ht
+  simp [show (ReadMode.reference == .runtime) = false by rfl] at ht
   refine ⟨rfl,rfl,rfl,?_,⟨md,parsed,original⟩,read⟩
   simp
   omega
@@ -174,7 +174,7 @@ theorem parse_origin {reg arc gc opt j}
   have eq := assembled.2.1
   rw [assembled.1] at eq
   subst parts
-  dsimp only at rest
+  dsimp only [selectParts] at rest
   split at rest <;> try contradiction
   obtain ⟨_,_,next⟩ := bind_read rest
   obtain ⟨_,_,h⟩ := bind_read next
@@ -212,7 +212,11 @@ structure Plan (reg arc : List ByteArray) (opt : LinkOptions) (gc : Bool) (j : J
   sound : Sound j.source.input
   entry : lookup j.source.input (key opt.start.bytes) = some j.start
   gcMode : j.source.gc = gc
-  roots : j.source.roots = opt.roots j.source.input j.start ++ retainedRoots j.source
+  roots : ∀ {ps}, decodeWith reg arc opt .reference = .ok (j.source.input,ps,j.absolute) →
+    j.source.roots = opt.roots j.source.input j.start ++
+      (retainedRoots j.source ++ opt.scriptRoots j.source ps) ∧
+    j.parts = (ps.filter (belongs j.source ∘ Part.block)).filter
+      (reachable j.source (lookup j.source.input) ∘ Part.block)
   placed : ∀ id ∈ j.source.roots, id = 0 ∨
     id ∈ (kept j.source (lookup j.source.input)).map Block.id ∨
     ∃ c ∈ j.absolute, c.defn.sectionId = id
@@ -220,14 +224,18 @@ structure Plan (reg arc : List ByteArray) (opt : LinkOptions) (gc : Bool) (j : J
 theorem parsed_plan {reg arc gc opt j} (ok : parseWith reg arc gc opt .reference = .ok j) :
     Plan reg arc opt gc j := by
   obtain ⟨⟨i,parts,absolute⟩,read,rest⟩ := bind_read ok
-  dsimp only at rest
+  dsimp only [selectParts] at rest
   split at rest <;> try contradiction
   rename_i d entry
   obtain ⟨_,valid,next⟩ := bind_read rest
   obtain ⟨_,placed,h⟩ := bind_read next
   simp only [pure,Except.pure,Except.ok.injEq] at h
   subst j
-  refine ⟨⟨parts,read⟩,rfl,(valid_exact i).mp (checked valid),entry,rfl,rfl,?_⟩
+  refine ⟨⟨parts,read⟩,rfl,(valid_exact i).mp (checked valid),entry,rfl,?_,?_⟩
+  · intro ps decoded
+    rw [read] at decoded
+    cases decoded
+    exact ⟨rfl,rfl⟩
   have tests := checked placed
   simp only [Bool.and_eq_true] at tests
   intro id mem

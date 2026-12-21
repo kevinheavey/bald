@@ -118,6 +118,14 @@ fn ihex_record<const KIND: u8>(out: &mut Vec<u8>, address: u16, data: &[u8]) {
 /// address above, records never crossing 64 KiB, and the entry point.
 pub fn ihex(elf: &[u8], pieces: &[Piece], entry: u64) -> Result<Vec<u8>> {
     let mut out = Vec::new();
+    ihex_runs(elf, pieces, |run| run.append(&mut out))?;
+    ihex_end(&mut out, entry);
+    Ok(out)
+}
+
+// Resolve the stateful segment and linear address transitions in order.
+// Each resulting run starts a new piece or 64 KiB address window.
+fn ihex_runs<'a>(elf: &'a [u8], pieces: &[Piece], mut add: impl FnMut(Run<'a>)) -> Result<()> {
     let (mut segment_base, mut linear_base) = (0u64, 0u64);
     for piece in pieces {
         let mut data = bytes(elf, piece)?;
@@ -129,36 +137,39 @@ pub fn ihex(elf: &[u8], pieces: &[Piece], entry: u64) -> Result<Vec<u8>> {
             {
                 if linear_base == 0 && address <= 0xf_ffff {
                     segment_base = address & 0xf_0000;
-                    ihex_record::<2>(&mut out, 0, &((segment_base >> 4) as u16).to_be_bytes());
+                    add(Run::Segment((segment_base >> 4) as u16));
                 } else {
                     if segment_base != 0 {
-                        ihex_record::<2>(&mut out, 0, &[0, 0]);
+                        add(Run::Segment(0));
                         segment_base = 0;
                     }
                     linear_base = address & 0xffff_0000;
                     if address > linear_base + 0xffff || address > u64::from(u32::MAX) {
                         bail!("address {address:#x} out of range for Intel Hex file");
                     }
-                    ihex_record::<4>(&mut out, 0, &((linear_base >> 16) as u16).to_be_bytes());
+                    add(Run::Linear((linear_base >> 16) as u16));
                 }
             }
             let at = (address - linear_base - segment_base) as usize;
-            let now = data.len().min(16).min(0x1_0000 - at);
-            ihex_record::<0>(&mut out, at as u16, &data[..now]);
+            let now = data.len().min(0x1_0000 - at);
+            add(Run::Ihex(at as u16, &data[..now]));
             address += now as u64;
             data = &data[now..];
         }
     }
+    Ok(())
+}
+
+fn ihex_end(out: &mut Vec<u8>, entry: u64) {
     if entry != 0 {
         if entry <= 0xf_ffff {
             let segment = ((entry & 0xf_0000) >> 12) as u8;
-            ihex_record::<3>(&mut out, 0, &[segment, 0, (entry >> 8) as u8, entry as u8]);
+            ihex_record::<3>(out, 0, &[segment, 0, (entry >> 8) as u8, entry as u8]);
         } else {
-            ihex_record::<5>(&mut out, 0, &(entry as u32).to_be_bytes());
+            ihex_record::<5>(out, 0, &(entry as u32).to_be_bytes());
         }
     }
-    ihex_record::<1>(&mut out, 0, &[]);
-    Ok(out)
+    ihex_record::<1>(out, 0, &[]);
 }
 
 fn srec_record(out: &mut Vec<u8>, kind: u8, address: u64, data: &[u8]) {
@@ -202,6 +213,13 @@ pub fn srec(elf: &[u8], pieces: &[Piece], entry: u64, name: &str) -> Result<Vec<
 }
 
 fn append_srec(out: &mut Vec<u8>, elf: &[u8], pieces: &[Piece], entry: u64, name: &str) -> Result<()> {
+    let kind = srec_start(out, pieces, name);
+    srec_runs(elf, pieces, kind, |run| run.append(out))?;
+    srec_record(out, 10 - kind, entry, &[]);
+    Ok(())
+}
+
+fn srec_start(out: &mut Vec<u8>, pieces: &[Piece], name: &str) -> u8 {
     let kind = pieces
         .iter()
         .map(|piece| match piece.lma + piece.size - 1 {
@@ -213,14 +231,122 @@ fn append_srec(out: &mut Vec<u8>, elf: &[u8], pieces: &[Piece], entry: u64, name
         .unwrap_or(1);
     let name = name.as_bytes();
     srec_record(out, 0, 0, &name[..name.len().min(40)]);
+    kind
+}
+
+fn srec_runs<'a>(elf: &'a [u8], pieces: &[Piece], kind: u8, mut add: impl FnMut(Run<'a>)) -> Result<()> {
     for piece in pieces {
         let data = bytes(elf, piece)?;
-        for (index, chunk) in data.chunks(16).enumerate() {
-            srec_record(out, kind, piece.lma + index as u64 * 16, chunk);
+        // Split large pieces only on complete 16-byte record boundaries.
+        for (i, chunk) in data.chunks(64 << 10).enumerate() {
+            add(Run::Srec(kind, piece.lma + (i as u64) * (64 << 10), chunk));
         }
     }
-    srec_record(out, 10 - kind, entry, &[]);
     Ok(())
+}
+
+#[derive(Clone, Copy)]
+enum Run<'a> {
+    Segment(u16),
+    Linear(u16),
+    Ihex(u16, &'a [u8]),
+    Srec(u8, u64, &'a [u8]),
+}
+
+impl Run<'_> {
+    fn append(self, out: &mut Vec<u8>) {
+        match self {
+            Self::Segment(base) => ihex_record::<2>(out, 0, &base.to_be_bytes()),
+            Self::Linear(base) => ihex_record::<4>(out, 0, &base.to_be_bytes()),
+            Self::Ihex(address, data) => {
+                for (i, chunk) in data.chunks(16).enumerate() {
+                    ihex_record::<0>(out, address + (16 * i) as u16, chunk);
+                }
+            }
+            Self::Srec(kind, address, data) => {
+                for (i, chunk) in data.chunks(16).enumerate() {
+                    srec_record(out, kind, address + i as u64 * 16, chunk);
+                }
+            }
+        }
+    }
+
+    // Two digits per data byte plus the framing, address, checksum
+    // and CRLF of each line. S1, S2 and S3 use 2, 3 and 4 address bytes.
+    fn size(self) -> usize {
+        match self {
+            Self::Segment(_) | Self::Linear(_) => 17,
+            Self::Ihex(_, data) => 13 * data.len().div_ceil(16) + 2 * data.len(),
+            Self::Srec(kind, _, data) => (10 + 2 * usize::from(kind)) * data.len().div_ceil(16) + 2 * data.len(),
+        }
+    }
+}
+
+/// Render independently writable batches in final record order. S-record
+/// output supplies its file name and a possibly empty symbolsrec prelude.
+pub fn render_parts(
+    par: &bald_par::Par,
+    elf: &[u8],
+    srec: Option<(&str, Vec<u8>)>,
+    files: &[FileRef<'_>],
+    outsecs: &[OutputSection],
+    placements: &[&mut [Placement]],
+    writes: &[ScriptWrite],
+) -> Result<Vec<Vec<u8>>> {
+    let pieces = pieces_with_writes(files, outsecs, placements, writes);
+    parts(par, elf, &pieces, entry(elf), srec)
+}
+
+fn parts<'a>(
+    par: &bald_par::Par,
+    elf: &'a [u8],
+    pieces: &[Piece],
+    entry: u64,
+    srec: Option<(&str, Vec<u8>)>,
+) -> Result<Vec<Vec<u8>>> {
+    use rayon::prelude::*;
+    let len = pieces.iter().fold(0u64, |sum, p| sum.saturating_add(p.size));
+    if len < 1 << 20 || rayon::current_num_threads() < 2 {
+        if let Some((name, mut prefix)) = srec {
+            append_srec(&mut prefix, elf, pieces, entry, name)?;
+            return Ok(vec![prefix]);
+        }
+        return Ok(vec![ihex(elf, pieces, entry)?]);
+    }
+    // Batch by encoded length. The piece starts, address records and
+    // incomplete final lines are already fixed before parallel encoding.
+    let mut groups = Vec::<(usize, Vec<Run<'_>>)>::new();
+    let mut add = |run: Run<'a>| {
+        if groups.last().is_none_or(|(size, _)| *size >= 512 << 10) {
+            groups.push((0, Vec::new()));
+        }
+        let (size, batch) = groups.last_mut().unwrap();
+        *size += run.size();
+        batch.push(run);
+    };
+    let mut result = Vec::new();
+    let mut end = Vec::new();
+    if let Some((name, mut prefix)) = srec {
+        let kind = srec_start(&mut prefix, pieces, name);
+        srec_runs(elf, pieces, kind, &mut add)?;
+        srec_record(&mut end, 10 - kind, entry, &[]);
+        result.push(prefix);
+    } else {
+        ihex_runs(elf, pieces, &mut add)?;
+        ihex_end(&mut end, entry);
+    }
+    let encode = |(size, runs): &(usize, Vec<Run<'_>>)| {
+        let mut out = Vec::with_capacity(*size);
+        for run in runs {
+            run.append(&mut out);
+        }
+        debug_assert_eq!(out.len(), *size);
+        out
+    };
+    let encoded: Vec<_> = par.iter(&groups).with_max_len(1).map(encode).collect();
+    result.extend(encoded);
+    result.push(end);
+    Ok(result)
 }
 
 fn bytes<'a>(elf: &'a [u8], piece: &Piece) -> Result<&'a [u8]> {
@@ -308,6 +434,19 @@ pub fn render_symbols(
     tls: Option<&bald_layout_types::TlsInfo>,
     writes: &[ScriptWrite],
 ) -> Result<Vec<u8>> {
+    let mut records = symbol_prelude(name, outsecs, symbols, order, tls)?;
+    append_srec(&mut records, elf, &pieces_with_writes(files, outsecs, placements, writes), entry(elf), name)?;
+    Ok(records)
+}
+
+/// The symbol lines before the first S0 record in symbolsrec output.
+pub fn symbol_prelude(
+    name: &str,
+    outsecs: &[OutputSection],
+    symbols: &bald_layout_types::SymtabPlan<'_>,
+    order: &[bald_layout_merge_types::OutputSectionId],
+    tls: Option<&bald_layout_types::TlsInfo>,
+) -> Result<Vec<u8>> {
     use std::io::Write as _;
     let mut records = Vec::new();
     writeln!(records, "$$ {name}\r")?;
@@ -343,7 +482,6 @@ pub fn render_symbols(
         }
     }
     records.extend_from_slice(b"$$ \r\n");
-    append_srec(&mut records, elf, &pieces_with_writes(files, outsecs, placements, writes), entry(elf), name)?;
     Ok(records)
 }
 
@@ -416,6 +554,32 @@ mod tests {
             let mut expected = reference_record("S0", &fields, !sum);
             expected.extend_from_slice(b"S9030000FC\r\n");
             assert_eq!(output, expected);
+        }
+    }
+
+    #[test]
+    fn parallel_batches_preserve_address_transitions_short_lines_and_the_symbol_prefix() {
+        let elf: Vec<_> = (0..1_100_000).map(|i| (i ^ (i >> 11)) as u8).collect();
+        let pieces = [
+            Piece { lma: 0xfff8, offset: 0, size: 23 },
+            Piece { lma: 0x10007, offset: 23, size: 1_080_003 },
+            Piece { lma: 0x01000001, offset: 1_080_026, size: 7 },
+        ];
+        let entry = pieces[0].lma;
+        let hex = ihex(&elf, &pieces, entry).unwrap();
+        let prefix = b"$$ out\r\n  sym $fff8\r\n$$ \r\n";
+        let mut records = prefix.to_vec();
+        records.extend(srec(&elf, &pieces, entry, "out").unwrap());
+        for threads in [1, 4] {
+            let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
+            bald_test_support_par::install(&pool, |par| {
+                let encoded = super::parts(par, &elf, &pieces, entry, None).unwrap();
+                assert_eq!(encoded.len() > 1, threads > 1);
+                assert!(encoded.concat() == hex);
+                let encoded = super::parts(par, &elf, &pieces, entry, Some(("out", prefix.to_vec()))).unwrap();
+                assert_eq!(encoded.len() > 1, threads > 1);
+                assert!(encoded.concat() == records);
+            });
         }
     }
 

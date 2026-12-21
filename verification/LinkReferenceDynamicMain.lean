@@ -1,0 +1,78 @@
+import LinkReferenceDynamicData
+import LinkReferenceDynamicTls
+import LinkReferenceDynamicTlsConsumer
+import LinkReferenceDynamicLibc
+
+/-! Only the command front end accesses files. -/
+open LinkReference.Dynamic
+
+private def usage := "usage: link-dynamic (-o|--check|--compare-plt|--compare-data) FILE " ++
+  "[-z lazy|-z now] (-shared -soname NAME [--version NAME] | -pie --dynamic-linker PATH) OBJECT [LIBRARY ...] " ++
+  "[--runtime LIBRARY ...] " ++
+  "or (-o|--check) FILE [-z lazy|-z now] -pie --dynamic-linker PATH --glibc OBJECT"
+
+private def publish (path : String) (b : ByteArray) (exe : Bool) : IO Unit := do
+  IO.FS.withFile path .writeNew fun f => f.write b
+  if exe then
+    IO.setAccessRights path {user := {read := true, write := true, execution := true}}
+
+def main (args : List String) : IO Unit := do
+  let mode::path::opts := args | throw (IO.userError usage)
+  let (now,opts) ← match opts with
+    | "-z"::"now"::tail => pure (true,tail)
+    | "-z"::"lazy"::tail => pure (false,tail)
+    | "-z"::_ => throw (IO.userError usage)
+    | _ => pure (false,opts)
+  if let ["-pie","--dynamic-linker",loader,"--glibc",obj] := opts then
+    let x ← IO.ofExcept (Libc.prepare (ascii loader) (← IO.FS.readBinFile obj) now)
+    match mode with
+    | "-o" => return ← publish path (← IO.ofExcept (Libc.link x)) true
+    | "--check" =>
+      let _ ← IO.ofExcept (Libc.audit x (← IO.FS.readBinFile path))
+      return ()
+    | _ => throw (IO.userError usage)
+  let (name,version,interp,files) ← match opts with
+    | "-shared"::"-soname"::name::"--version"::v::tail =>
+      pure (name,some (ascii v),none,tail)
+    | "-shared"::"-soname"::name::tail => pure (name,none,none,tail)
+    | "-pie"::"--dynamic-linker"::loader::tail => pure ("<main>",none,some (ascii loader),tail)
+    | _ => throw (IO.userError usage)
+  let input::libs := files | throw (IO.userError usage)
+  let (direct,runtime) ← match libs.splitOn "--runtime" with
+    | [ds] => pure (ds,[])
+    | [ds,r::rs] => pure (ds,r::rs)
+    | _ => throw (IO.userError usage)
+  let others ← direct.mapM fun (path : String) => IO.FS.readBinFile path
+  let extra ← runtime.mapM fun (path : String) => IO.FS.readBinFile path
+  let obj ← IO.FS.readBinFile input
+  let f ← IO.ofExcept (Relr.Elf.Objects.readInfoAs 8 1 obj)
+  if TlsUse.isConsumer f then
+    if interp.isSome || version.isSome || !extra.isEmpty then
+      throw (IO.userError "expected an unversioned shared TLS consumer with direct dependencies")
+    let x ← IO.ofExcept (TlsUse.prepare (ascii name) obj f others now)
+    match mode with
+    | "-o" => return ← publish path (← IO.ofExcept (TlsUse.link x)) false
+    | "--check" =>
+      let _ ← IO.ofExcept (TlsUse.audit x (← IO.FS.readBinFile path))
+      return ()
+    | _ => throw (IO.userError usage)
+  let tls := Tls.isProvider f
+  let j ← IO.ofExcept (if tls then do
+      Relr.Elf.need (interp.isNone && version.isNone && others.isEmpty && extra.isEmpty) "expected unversioned leaf TLS module"
+      Tls.prepare (ascii name) obj f now
+    else prepare (ascii name) version interp obj others extra now)
+  match mode with
+  | "-o" =>
+    let b ← IO.ofExcept (if tls then Tls.link j else link j)
+    publish path b interp.isSome
+  | "--compare-plt" =>
+    let _ ← IO.ofExcept (Compare.compareWith j (← IO.FS.readBinFile path) Compare.observe)
+    pure ()
+  | "--compare-data" =>
+    let _ ← IO.ofExcept (Compare.compareWith j (← IO.FS.readBinFile path) Compare.observeData)
+    pure ()
+  | "--check" =>
+    let image ← IO.FS.readBinFile path
+    IO.ofExcept (if tls then (Tls.audit j image).map (fun _ => ())
+      else (audit j image).map (fun _ => ()))
+  | _ => throw (IO.userError usage)

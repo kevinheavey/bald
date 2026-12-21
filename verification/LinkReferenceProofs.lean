@@ -1,3 +1,10 @@
+import LinkReferenceUnwindProofs
+import LinkReferenceTlsProofs
+import LinkReferencePadding
+import LinkReferenceScriptProofs
+import LinkReferenceAArch64Output
+import LinkReferenceArchArchiveProofs
+import LinkReferenceRiscVProofs
 import LinkReferenceIntervals
 import LinkReferenceSequenceProofs
 import LinkReferenceWholeProofs
@@ -12,6 +19,8 @@ import LinkReferenceZero
 import LinkReferenceUnique
 import LinkReferenceCommands
 import LinkReferencePublished
+import LinkReferenceVisibility
+import LinkReferenceSharingProofs
 import LinkReferenceExports
 import LinkReferenceWinnerRow
 import LinkReferenceAbsolute
@@ -27,16 +36,36 @@ import LinkReferenceOutput
 the agreement proofs for the replacement writer and the real ELF reader. -/
 open LinkReference
 run_cmd do
-  for name in [``link_correct, ``link_complete, ``check_iff, ``roundTrip,
+  for name in [``Arch.advance_exact, ``Arch.advance_physical, ``Arch.machine_read, ``Arch.word_read,
+      ``Arch.byte_read, ``Arch.half_read, ``Arch.installed, ``Arch.materialized, ``Arch.literal64_read,
+      ``RiscV.jal_read, ``RiscV.pair_read, ``RiscV.return_pc,
+      ``AArch64.branch_exact, ``AArch64.branch_read, ``AArch64.adrp_read, ``AArch64.low_read,
+      ``AArch64.adr_read, ``AArch64.scaled_read, ``AArch64.branch_image,
+      ``link_correct, ``link_complete, ``check_iff, ``roundTrip,
       ``Canonical.checked_file, ``Canonical.padding, ``Canonical.position, ``Canonical.reproducible,
       ``Canonical.generated, ``Canonical.same_domain,
-      ``slot_start, ``aligned, ``programTable, ``LinkReference.entry, ``image_load, ``refinement,
+      ``Packing.zero_tail, ``Packing.zero_gap,
+      ``Packing.slot_start, ``Packing.aligned, ``Packing.disjoint, ``Packing.Group.alignment,
+      ``Packing.ordinary_perm, ``Packing.grouped, ``Packing.limits, ``Packing.Region.spans,
+      ``Packing.congruent, ``Packing.separate, ``Packing.Region.outputs_ordered,
+      ``output_groups, ``slot_section, ``layout_exact, ``separated, ``slot_span, ``file_exact,
+      ``Packing.ScriptLayout.selected, ``Packing.ScriptLayout.planned, ``Packing.ScriptLayout.scripted,
+      ``Packing.ScriptLayout.replayed, ``Packing.ScriptLayout.positions, ``Packing.ScriptLayout.named_iff,
+      ``Packing.ScriptLayout.solved, ``Packing.ScriptLayout.read_header_size,
+      ``Packing.ScriptLayout.scheduled, ``Packing.ScriptLayout.keep_root,
+      ``packed_section, ``script_placement, ``programTable, ``LinkReference.entry, ``image_load, ``refinement,
       ``link_directory, ``checked_directory, ``readback, ``global_boundary, ``read_header,
       ``pool_read, ``output_symbol, ``OutputTables.read_sections,
       ``LinkObjects.Ar.index_iff, ``LinkObjects.Ar.raw_map, ``LinkObjects.Ar.providers,
+      ``Thin.raw_map, ``Thin.providers, ``Thin.external_file, ``Thin.occurrence,
       ``archive_slot, ``physical_member, ``LinkObjects.Ar.indexed, ``LinkObjects.Ar.Chain.member,
       ``LinkObjects.Declarations.group_rows, ``LinkObjects.Sources.group, ``discarded_group, ``constant_live,
       ``SectionOf.unique, ``labels_unique, ``global_unique,
+      ``request_iff, ``visibility_byte,
+      ``Boundaries.resolved, ``Boundaries.winner, ``Boundaries.published, ``Boundaries.relocated,
+      ``Boundaries.linked, ``Boundaries.checked_image, ``Boundaries.accepted, ``Boundaries.audited,
+      ``Sharing.verify_iff, ``Sharing.overlap, ``Sharing.physical_field, ``Sharing.loaded,
+      ``Sharing.merged_bytes, ``Sharing.normalized, ``Sharing.agrees, ``Sharing.audited,
       ``row_binding, ``lookup_image, ``assignment_wins, ``published_label, ``published_global, ``external_origin, ``winner_label, ``winner_row, ``part_unique,
       ``Winning.found, ``symbol_address, ``local_address, ``local_origin, ``local_winner, ``section_target, ``retains_target,
       ``Stripped.audit_iff, ``Stripped.agrees, ``Stripped.addresses, ``Stripped.recovered_base,
@@ -51,6 +80,9 @@ run_cmd do
       ``LinkResolve.allocation_iff, ``LinkResolve.maxima, ``LinkResolve.normalize_ordinary,
       ``LinkObjects.Sources.request, ``common_origin, ``common_selected, ``common_resolution,
       ``common_unique, ``common_wins, ``common_part, ``common_requirement, ``common_storage,
+      ``Frames.retained, ``Frames.indexed, ``Frames.relative_exact, ``Frames.lookup,
+      ``Runtime.link_correct, ``Runtime.Image.correct, ``Runtime.Image.roundTrip, ``Tls.packed, ``Tls.ordered,
+      ``Tls.template_bytes, ``Tls.local_exec,
       ``Frame.chain, ``Frame.Chain.member, ``Frame.entry, ``Frame.points_to,
       ``Frame.kept_with_code, ``Frame.preserved,
       ``attributes, ``retained_input, ``merge_bytes,

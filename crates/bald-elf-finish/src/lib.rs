@@ -823,33 +823,41 @@ pub fn finish_link_expanded<'link>(
         use bald_output_binary::Image;
         let mut image = raw_image.into_inner().context("missing raw output mapping")?;
         let elf = image.bytes_mut();
-        let data = match format {
-            RawFormat::Binary => bald_output_binary::pack(elf, outsecs)?,
-            RawFormat::Ihex | RawFormat::Srec => {
-                let name = matches!(format, RawFormat::Srec).then_some(&*output_name);
-                Image::Buffer(bald_output_records::render(
+        let replace = |image: bald_output_unmap::FinishedImage, parts: &[&[u8]]| {
+            image.replace_parts(parts, |file| {
+                bald_output_prepopulate::artifact::replace(par, file, parts, &args.common.output, output_transaction)
+            })
+        };
+        match format {
+            RawFormat::Binary => match bald_output_binary::pack(elf, outsecs)? {
+                Image::Prefix(len) => image.truncate(len),
+                Image::Buffer(bytes) => replace(image, &[&bytes]),
+            },
+            RawFormat::Ihex | RawFormat::Srec | RawFormat::Symbolsrec => {
+                let prefix = if matches!(format, RawFormat::Symbolsrec) {
+                    bald_output_records::symbol_prelude(
+                        &output_name,
+                        outsecs,
+                        &layout.symbols.symtab,
+                        &layout.sections.order,
+                        layout.synthetic.tls.as_ref(),
+                    )?
+                } else {
+                    Vec::new()
+                };
+                let srec = (!matches!(format, RawFormat::Ihex)).then_some((&*output_name, prefix));
+                let batches = bald_output_records::render_parts(
+                    par,
                     elf,
-                    name,
+                    srec,
                     &files,
                     outsecs,
                     placements,
                     &layout.script.script_writes,
-                )?)
+                )?;
+                let parts: Vec<_> = batches.iter().map(Vec::as_slice).collect();
+                replace(image, &parts)
             }
-            RawFormat::Symbolsrec => Image::Buffer(bald_output_records::render_symbols(
-                (elf, &output_name),
-                &files,
-                outsecs,
-                placements,
-                &layout.symbols.symtab,
-                &layout.sections.order,
-                layout.synthetic.tls.as_ref(),
-                &layout.script.script_writes,
-            )?),
-        };
-        match data {
-            Image::Prefix(len) => image.truncate(len),
-            Image::Buffer(bytes) => image.replace(&bytes),
         }
         .with_context(|| format!("writing {}", staged.display()))?;
     }

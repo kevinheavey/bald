@@ -58,14 +58,6 @@ def Ordered (j : Job) (l : Layout) (b : ByteArray) :=
     (p.zeroFill → ∃ s ∈ segments b, resident (atId l p.block.id).address s ∧
       (atId l p.block.id).file = s.offset + s.filesz)
 
-private theorem id_eq (l : Layout) (id : Nat) : (atId l id).id = id := by
-  unfold atId
-  cases h : l.find? (fun b => b.id == id) with
-  | none => rfl
-  | some v =>
-    have hit := List.find?_some h
-    exact eq_of_beq (show (v.id == id) = true from hit)
-
 private theorem rebuild (l : Layout) (id : Nat) :
     Base.mk id (atId l id).address (atId l id).file = atId l id := by
   have h := id_eq l id
@@ -120,22 +112,18 @@ theorem complete (ok : Implements j l b) (scope : Supported j)
 theorem ordered_reference (cert : Executable j b) (nonempty : ∀ p ∈ j.parts, 0 < p.size) :
     Ordered j (layout j) b := by
   constructor
-  · have parts := (layout_exact j).1
-    rw [← parts,List.map_map]
-    unfold layout
-    exact congrArg (· ++ j.absoluteBases)
-      (List.map_congr_left fun _ mem => (address cert.2.placed mem).symm)
+  · exact layout_order j cert.2.placed
   · intro p live
     refine ⟨nonempty p live,?_⟩
     have pos := nonempty p live
-    rw [← (layout_exact j).1] at live
-    obtain ⟨s,mem,rfl⟩ := List.mem_map.mp live
-    obtain ⟨load,addr,_⟩ := image_load cert s mem
+    obtain ⟨s,mem,rfl⟩ := slot_for live
+    obtain ⟨load,addr,_,lo,span,_⟩ := image_load cert s mem
     intro z
     rw [addr]
-    refine ⟨s.load,List.mem_map_of_mem load,?_,?_⟩
-    · simpa [resident,Slot.load] using pos
-    · simp [Slot.load,Slot.base,fileSize,z]
+    rw [ite_eq_left z] at span
+    refine ⟨s.output.region.load,List.mem_map_of_mem load,?_,span.2.2⟩
+    simp only [resident,decide_eq_true_eq]
+    exact ⟨rfl,lo,Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_right pos) span.2.1⟩
 
 /-- An input section with no bytes never becomes a part. Synthesized
 COMMON has the size of one of its nonempty declarations. -/

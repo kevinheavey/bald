@@ -128,12 +128,35 @@ import DynPltArch
 import DynWire
 import DynTlsLayout
 import DynFlowInput
+import LinkReferenceDynamicAgreement
+import LinkReferenceDynamicDataProofs
+import LinkReferenceDynamicVersionProofs
+import LinkReferenceDynamicLibcProofs
+import LinkReferenceDynamicTlsConsumerProofs
 
 open Relr
 
 -- Check the transitive dependencies of the image, layout and update theorems.
 run_cmd do
   for theoremName in [
+    ``LinkReference.Dynamic.linked, ``LinkReference.Dynamic.searchable,
+    ``LinkReference.Dynamic.loaded, ``LinkReference.Dynamic.untouched,
+    ``LinkReference.Dynamic.pointer, ``LinkReference.Dynamic.required,
+    ``LinkReference.Dynamic.entry, ``LinkReference.Dynamic.dispatchAt,
+    ``LinkReference.Dynamic.requestAt, ``LinkReference.Dynamic.bindingAt,
+    ``LinkReference.Dynamic.bindingMode, ``LinkReference.Dynamic.bindingInGroup,
+    ``LinkReference.Dynamic.importVersion, ``LinkReference.Dynamic.exportVersion,
+    ``LinkReference.Dynamic.Compare.fetchAfter,
+    ``LinkReference.Dynamic.Compare.sameTarget, ``LinkReference.Dynamic.Compare.sameData,
+    ``LinkReference.Dynamic.Tls.linked, ``LinkReference.Dynamic.Tls.exported,
+    ``LinkReference.Dynamic.Tls.template_bytes,
+    ``LinkReference.Dynamic.Libc.linked, ``LinkReference.Dynamic.Libc.startup,
+    ``LinkReference.Dynamic.Libc.firstSlot, ``LinkReference.Dynamic.Libc.internal,
+    ``LinkReference.Dynamic.Libc.personality, ``LinkReference.Dynamic.Libc.exceptionTable,
+    ``LinkReference.Dynamic.FrameIndex.lookup,
+    ``LinkReference.Dynamic.TlsUse.input_exact, ``LinkReference.Dynamic.TlsUse.sharing,
+    ``LinkReference.Dynamic.TlsUse.linked, ``LinkReference.Dynamic.TlsUse.access,
+    ``LinkReference.Dynamic.TlsUse.resolver, ``LinkReference.Dynamic.TlsUse.providerAddress,
     ``Dynamic.Shard.Bits.mask,
     ``Dynamic.Shard.Bits.wordBound,
     ``Dynamic.Shard.Bits.publication,

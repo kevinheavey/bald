@@ -3980,7 +3980,6 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "bald-test-support-par",
- "memchr",
  "rustc-hash",
 ]
 
@@ -4012,6 +4011,7 @@ dependencies = [
  "bald-input-name",
  "bald-input-types",
  "bald-par",
+ "bald-rayon",
  "bald-test-support-par",
  "rustc-hash",
 ]
@@ -6341,7 +6341,9 @@ dependencies = [
  "bald-input-window-proof",
  "bald-macho-sans-debug",
  "bald-par",
+ "bald-rayon",
  "bald-reloc-wire",
+ "bald-test-support-par",
  "bytemuck",
  "twox-hash",
 ]
@@ -15301,6 +15303,9 @@ dependencies = [
  "bald-layout-placement",
  "bald-layout-script-types",
  "bald-layout-types",
+ "bald-par",
+ "bald-rayon",
+ "bald-test-support-par",
 ]
 
 [[package]]

@@ -37,10 +37,12 @@ structure Command where
 
 def spelling (x : Merge.Input) := String.ofList (x.name.map Char.ofNat)
 
-def accepts (x : Merge.Input) : Action → Bool
+def acceptsName (name : String) : Action → Bool
   | .select sel => sel.patterns.any fun (n,pre) =>
-    if pre then (spelling x).startsWith n else spelling x == n
+    if pre then name.startsWith n else name == n
   | _ => false
+
+def accepts (x : Merge.Input) := acceptsName (spelling x)
 
 def earlier (x y : Merge.Input) : List SortKey → Bool
   | [] => true
@@ -64,6 +66,18 @@ theorem sorted_perm (a : Action) (xs : List Merge.Input) : (sortedInputs a xs).P
 def takeInputs (a : Action) (xs : List Merge.Input) := sortedInputs a (xs.filter (fun x => accepts x a))
 
 def skipInputs (a : Action) (xs : List Merge.Input) := xs.filter (fun x => !accepts x a)
+
+def selectors : List Command → List Action
+  | [] => []
+  | c::cs => match c.assignment with
+    | some _ => selectors cs
+    | none => c.body ++ selectors cs
+
+/-- KEEP contributes additional roots to the ordinary input graph. -/
+def kept (cs : List Command) (x : Merge.Input) :=
+  (selectors cs).any fun a => match a with
+    | .select sel => sel.keep && accepts x a
+    | _ => false
 
 def claims (cmd : Command) (x : Merge.Input) := cmd.body.any (accepts x)
 

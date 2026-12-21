@@ -1,3 +1,4 @@
+import LinkReferenceThinProofs
 import LinkReferenceInput
 import LinkReferenceWinners
 
@@ -31,17 +32,17 @@ theorem header_span {b pos kind data next label} (ok : headerAt b pos kind = .ok
   exact ⟨fh.1.1,fh.1.2,fh.2,name,n,size,bound.1,rfl,rfl,by omega,
     fun odd => (even.resolve_left odd).2⟩
 
-inductive Chain (b : ByteArray) (mode : ReadMode) (names : LongNames) :
+inductive Chain (b : ByteArray) (mode : ReadMode) (names : LongNames) (decode : Reader) :
     Nat → Nat → List Member → Prop where
-  | stop (idx : Nat) : Chain b mode names idx b.size []
+  | stop (idx : Nat) : Chain b mode names decode idx b.size []
   | step {idx pos data next label unit rest} :
       Span b pos (.member names) data next label →
-      unitFile idx data mode = .ok unit →
-      Chain b mode names (idx+1) next rest →
-      Chain b mode names idx pos (⟨pos,data,published mode unit.object,label⟩ :: rest)
+      decode idx data mode = .ok unit →
+      Chain b mode names decode (idx+1) next rest →
+      Chain b mode names decode idx pos (⟨pos,data,published mode unit.object,label⟩ :: rest)
 
-theorem chain {b mode names fuel idx pos ms} (ok : scan b mode names fuel idx pos = .ok ms) :
-    Chain b mode names idx pos ms := by
+theorem chain {decode b mode names fuel idx pos ms} (ok : scan b mode names fuel idx pos decode = .ok ms) :
+    Chain b mode names decode idx pos ms := by
   induction fuel generalizing idx pos ms with
   | zero =>
     rw [scan] at ok
@@ -66,10 +67,10 @@ theorem chain {b mode names fuel idx pos ms} (ok : scan b mode names fuel idx po
     subst ms
     exact .step (header_span span) read (ih recurs)
 
-theorem Chain.member {b mode names idx pos ms} (h : Chain b mode names idx pos ms)
+theorem Chain.member {decode b mode names idx pos ms} (h : Chain b mode names decode idx pos ms)
     {i : Nat} {m : Member} (slot : ms[i]? = some m) :
     pos ≤ m.offset ∧ ∃ next unit, Span b m.offset (.member names) m.data next m.name ∧
-      unitFile (idx+i) m.data mode = .ok unit ∧ m.object = published mode unit.object := by
+      decode (idx+i) m.data mode = .ok unit ∧ m.object = published mode unit.object := by
   induction h generalizing i with
   | stop => simp at slot
   | @step idx pos data next label unit rest span read _ ih =>
@@ -87,8 +88,8 @@ theorem Chain.member {b mode names idx pos ms} (h : Chain b mode names idx pos m
 /-- Every provider in the validated GNU symbol index points to a
 physical header. File numbers start at base, after the regular objects.
 The optional long-name table occupies no number and offers no symbol. -/
-theorem indexed {b base mode data} (ok : archiveMembers b base mode = .ok data) :
-    ∃ index names pos ms, directory b = .ok (index,names,pos) ∧ Chain b mode names base pos ms ∧
+theorem indexed {decode b base mode data} (ok : archiveMembers b base mode decode = .ok data) :
+    ∃ index names pos ms, directory b = .ok (index,names,pos) ∧ Chain b mode names decode base pos ms ∧
       data = ms.map Member.data ∧ index = expected ms ∧
       ∀ (pool : Nat → Bool) k,
         (index.find? (fun e => pool e.offset && e.name == k)).map Entry.offset =
@@ -106,14 +107,36 @@ end LinkObjects.Ar
 namespace LinkReference
 open LinkObjects LinkObjects.Ar
 
+/-- A regular member has an embedded span. A thin member has a
+fixed-width header and a path into the corresponding file snapshot. -/
+def Archive.Physical (a : Archive) (whole : Bool) (i : Nat) (data : ByteArray) :=
+  match a with
+  | .regular b => ∃ names start pos next label,
+      ((∃ index, Ar.directory b = Except.ok (index,names,start)) ∨
+        (whole ∧ isArchive b ∧ memberStart b 8 = Except.ok (names,start))) ∧
+      start ≤ pos ∧ Span b pos (.member names) data next label
+  | .thin b fs => Thin.Physical b fs whole i data
+
+theorem Archive.occurrence {decode} {a : Archive} {base rows i data}
+    (read : a.lazyMembers base .reference decode = .ok rows) (slot : rows[i]? = some data) :
+    a.Physical false i data ∧ ∃ u, decode (base+i) data .reference = .ok u := by
+  cases a with
+  | thin b fs => exact Thin.occurrence read slot
+  | regular b =>
+    obtain ⟨index,names,start,ms,head,layout,same,_⟩ := Ar.indexed read
+    rw [same,List.getElem?_map] at slot
+    obtain ⟨m,atRow,rfl⟩ := Option.map_eq_some_iff.mp slot
+    obtain ⟨lo,next,u,span,unit,_⟩ := layout.member atRow
+    exact ⟨⟨names,start,m.offset,next,m.name,.inl ⟨index,head⟩,lo,span⟩,u,unit⟩
+
 /-- Recover the archive number as well as the local slot and the
 complete set of preceding members. Equal bytes in different archives
 are distinct inputs, even when the header offsets coincide. -/
-theorem archive_slot {bs files : List ByteArray} {base i : Nat} {data : ByteArray}
-    (read : archiveGroup base bs = .ok files) (slot : files[i]? = some data) :
+theorem archive_slot {decode} {bs : List Archive} {files : List ByteArray} {base i : Nat} {data : ByteArray}
+    (read : archiveGroup base bs .reference decode = .ok files) (slot : files[i]? = some data) :
     ∃ n b before rows k, bs[n]? = some b ∧
-      archiveGroup base (bs.take n) = .ok before ∧
-      archiveMembers b (base + before.length) .reference = .ok rows ∧
+      archiveGroup base (bs.take n) .reference decode = .ok before ∧
+      b.lazyMembers (base + before.length) .reference decode = .ok rows ∧
       i = before.length + k ∧ rows[k]? = some data := by
   induction bs generalizing base files i with
   | nil =>
@@ -141,13 +164,12 @@ theorem archive_slot {bs files : List ByteArray} {base i : Nat} {data : ByteArra
 theorem physical_member {r : Request} {j : Job} (ok : prepare r = .ok j)
     {ms : List ByteArray} (read : r.members = .ok ms)
     {i : Nat} {data : ByteArray} (slot : ms[i]? = some data) :
-    ∃ n b before rows k index names start pos next label u,
+    ∃ n b before rows k u,
       r.archives[n]? = some b ∧
       archiveGroup r.regular.length (r.archives.take n) = .ok before ∧
-      archiveMembers b (r.regular.length + before.length) .reference = .ok rows ∧
+      b.lazyMembers (r.regular.length + before.length) = .ok rows ∧
       i = before.length + k ∧ rows[k]? = some data ∧
-      Ar.directory b = .ok (index,names,start) ∧ start ≤ pos ∧
-      Span b pos (.member names) data next label ∧
+      b.Physical false k data ∧
       unitFile (r.regular.length+i) data .reference = .ok u ∧
       i < j.source.input.archive.length := by
   obtain ⟨os,files,inputs⟩ := input_declarations ok
@@ -159,13 +181,8 @@ theorem physical_member {r : Request} {j : Job} (ok : prepare r = .ok j)
     have h := (List.getElem?_eq_some_iff.mp slot).choose
     omega
   obtain ⟨n,b,pre,rows,k,atFile,earlier,archive,idx,localSlot⟩ := archive_slot read slot
-  obtain ⟨index,names,start,members,head,layout,same,_⟩ := Ar.indexed archive
-  have here := localSlot
-  rw [same,List.getElem?_map] at here
-  obtain ⟨m,atRow,rfl⟩ := Option.map_eq_some_iff.mp here
-  obtain ⟨lo,next,u,span,unit,_⟩ := layout.member atRow
+  obtain ⟨physical,u,unit⟩ := Archive.occurrence archive localSlot
   rw [Nat.add_assoc,← idx] at unit
-  exact ⟨n,b,pre,rows,k,index,names,start,m.offset,next,m.name,u,atFile,earlier,archive,idx,
-    localSlot,head,lo,span,unit,bound⟩
+  exact ⟨n,b,pre,rows,k,u,atFile,earlier,archive,idx,localSlot,physical,unit,bound⟩
 
 end LinkReference

@@ -1,0 +1,55 @@
+import LinkReferenceSpacing
+
+/-! Relate a direct execution of the section body to the ordinary
+packer with a list of reserved distances. -/
+namespace LinkReference.Packing.ScriptLayout
+open LinkObjects Relr.Dynamic
+
+/-- Emit a piece at the location counter after rounding. An assignment
+changes only the environment. Assertions observe the counter in place. -/
+def interpret (e : Script.Env) : List Event → Option (List Piece × Nat)
+  | [] => some ([],e.dot)
+  | .emit p :: es => do
+    let addr := start p e.dot
+    let (ps,stop) ← interpret {e with dot := addr+p.size} es
+    return (⟨p,addr⟩::ps,stop)
+  | .move t :: es => do interpret (← Script.assign e "." t) es
+  | .check t :: es => do
+    let v ← Script.eval e t
+    guard (v.n != 0)
+    interpret e es
+
+theorem scheduled {zero : Bool} {e : Script.Env} {n : Nat} {es : List Event} {ds : List Nat}
+    (before : n ≤ e.dot) (fit : e.dot < Relr.Dynamic.Place.bound)
+    (ok : schedule zero e n es = some ds) :
+    interpret e es = some (place n (inputs es) ds, finish n (inputs es) ds) := by
+  induction es generalizing e n ds with
+  | nil =>
+    rw [schedule] at ok
+    obtain ⟨_,_,ok⟩ := Script.bind_ok.mp ok
+    cases ok
+    simp [interpret,inputs,place,finish,Nat.add_sub_of_le before]
+  | cons step es ih =>
+    cases step with
+    | emit p =>
+      rw [schedule] at ok
+      obtain ⟨_,valid,ok⟩ := Script.bind_ok.mp ok
+      obtain ⟨more,pass,ok⟩ := Script.bind_ok.mp ok
+      cases ok
+      have next := (Bool.and_eq_true _ _).mp (Script.guard_ok valid)
+      have bound := of_decide_eq_true next.2
+      have rest := ih (Nat.le_refl _) (Nat.lt_trans bound (by decide : 2^47 < Relr.Dynamic.Place.bound)) pass
+      simp [interpret,rest,inputs,Event.part,place,finish,Nat.add_sub_of_le before]
+    | move t =>
+      rw [schedule] at ok
+      obtain ⟨next,advance,ok⟩ := Script.bind_ok.mp ok
+      obtain ⟨le,bound⟩ := Script.moved advance fit
+      simpa [interpret,advance,inputs,List.filterMap_cons,Event.part] using ih (Nat.le_trans before le) bound ok
+    | check t =>
+      rw [schedule] at ok
+      obtain ⟨v,test,ok⟩ := Script.bind_ok.mp ok
+      obtain ⟨_,pass,ok⟩ := Script.bind_ok.mp ok
+      have truth : v.n ≠ 0 := by simpa using Script.guard_ok pass
+      simpa [interpret,test,truth,guard,inputs,List.filterMap_cons,Event.part] using ih before fit ok
+
+end LinkReference.Packing.ScriptLayout

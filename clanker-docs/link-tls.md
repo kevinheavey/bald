@@ -1,0 +1,195 @@
+# x86-64 TLS in the Lean reference linker
+
+## Local-exec access
+
+The static front end selects the [runtime image builder](../verification/LinkReferenceRuntimeImage.lean)
+when an object or archive contains SHF_TLS or STT_TLS. Use `--runtime`
+to request that builder explicitly. It uses the same archive ordering,
+symbol resolution, section GC and byte writer as the ordinary reference
+link. Use `--check` with the same inputs to validate its directory and
+live fields. The alternate-layout audits do not yet handle runtime images.
+
+[The TLS planner](../verification/LinkReferenceTls.lean) places live
+`.tdata` contributions before `.tbss`, preserving input order within
+each group. It aligns each contribution within a single writable load.
+The [shared section walk](dyn-tls-layout.md) derives PT_TLS and the
+variant-II thread pointer. A module containing only NOBITS has zero file
+size. If GC removes every TLS contribution there is no PT_TLS.
+
+The executable publishes STT_TLS values relative to the start of the
+template. For R_X86_64_TPOFF32 and R_X86_64_TPOFF64, the field is the
+template address of the winning definition plus the signed addend minus
+the rounded thread pointer. The signed writer rejects a 32-bit overflow.
+Size relocations retain the symbol size. TLS declarations must agree
+with the selected definition. A declaration of `_GLOBAL_OFFSET_TABLE_`
+from GNU as needs no definition when local-exec code has no GOT use.
+
+[The proofs](../verification/LinkReferenceTlsProofs.lean) establish
+packing order, alignment relative to the block, separation, linear file
+placement and zero fill. For a lowered live field, `local_exec` reads the
+emitted bytes and establishes the address obtained by adding a thread's
+TP, modulo 2^64. `Runtime.Image.correct` establishes the planned directory
+and field contract. `Runtime.link_correct` proves that a successful
+runtime link passes the checker. These results do not prove the runtime
+input decoder, the kernel or the machine code that installs FS.
+
+## Reproduction
+
+Use the toolchain and build commands in [link-reference](link-reference.md).
+Run from the repository root, omitting `--bald` for a GNU ld comparison alone.
+
+```sh
+python3 verification/link_reference_tls.py "$LEAN_PATH/LinkReferenceMain" --bald target/debug/bald-elf
+```
+
+The [replay](../verification/link_reference_tls.py) supplies its own
+freestanding startup. It reads AT_PHDR and AT_PHNUM from the Linux
+auxiliary vector, copies the template into two fresh zeroed blocks and
+switches FS using arch_prctl. Calling the same function on the first,
+second and first block checks isolation and persistence. A bare static
+kernel entry still has to install its own thread pointer.
+
+The matrix covers separate definitions, archive extraction, local
+symbols, zero-only and initialized-only blocks, page alignment and GC.
+It checks TLS symbol values, both offset widths and signed addends.
+Negative controls change the emitted header, template, symbol and
+relocation bytes, and exercise invalid input types, offsets and overflow.
+
+## Dynamic providers
+
+[The shared-object front end](link-dynamic.md) also accepts an
+unversioned leaf object exporting strong default-visible TLS definitions.
+It supports one `.tdata` and one `.tbss` section, each optional and aligned
+up to one page. This profile rejects dependencies, ordinary data, code,
+groups and relocations. The same dynamic symbol, string and hash writers
+publish module-relative values. The zero tail consumes no file bytes,
+so `.dynamic` can start at the same address as `.tbss`.
+
+[The certificate](../verification/LinkReferenceDynamicTls.lean) uses
+[the TLS provider reader](../verification/DynTlsElf.lean) on the finished
+bytes. It supplies a witness module ID of one and a block size rounded to
+the requested alignment. The actual loader selects its own module ID
+and placement. [The proofs](../verification/LinkReferenceDynamicTlsProofs.lean)
+connect the decoded symbols to the export rows and the decoded template
+to every initialized and zero-filled byte.
+
+```sh
+(cd verification && python3 ../scripts/compile-lean.py --deps --exe LinkReferenceDynamicMain LinkReferenceDynamicProofs)
+python3 verification/link_dynamic_tls.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
+```
+
+[The replay](../verification/link_dynamic_tls.py) starts two workers
+before dlopen and checks distinct, simultaneously live addresses in
+all three threads. In the mixed case a GCC-built shared object reads
+both values through global-dynamic TLS. The Lean linker constructs the
+provider. The consumer and glibc's loader are external test inputs.
+
+## Dynamic consumers
+
+When a shared input imports STT_TLS, the [consumer builder](../verification/LinkReferenceDynamicTlsConsumer.lean)
+takes a single PIC object and direct leaf TLS libraries in command order.
+Supply unversioned, default-visible global imports and function exports.
+The code can include [zR unwind records](link-unwind.md#dynamic-images).
+This profile accepts one code section and its TLS references. Other
+allocated data, local definitions of TLS, arbitrary calls and relaxation
+are outside it.
+
+```sh
+export LEAN_PATH=$(mktemp -d)
+(cd verification && python3 ../scripts/compile-lean.py --deps --exe LinkReferenceDynamicMain LinkReferenceDynamicTlsConsumerProofs)
+ref="$LEAN_PATH/LinkReferenceDynamicMain"
+echo '__thread int x = 42;' | gcc -O2 -fPIC -x c -c -o vars.o -
+echo 'extern __thread int x; int read_x(void) { return x; }' | gcc -O2 -fPIC -x c -c -o read.o -
+"$ref" -o vars.so -shared -soname vars.so vars.o
+"$ref" -o read.so -shared -soname read.so read.o vars.so
+"$ref" --check read.so -shared -soname read.so read.o vars.so
+LD_LIBRARY_PATH=. python3 -c 'import ctypes; print(ctypes.CDLL("./read.so").read_x())'
+python3 verification/link_dynamic_tls_use.py "$ref" --bald target/debug/bald-elf
+```
+
+The [instruction decoder](../verification/LinkReferenceDynamicTlsUse.lean)
+checks each opcode, symbol, addend and paired call before allocating a
+GOT entry per distinct name and access model.
+
+| Model | Input | Runtime words |
+| --- | --- | --- |
+| Global-dynamic | TLSGD followed by PLT32 | DTPMOD64 and DTPOFF64 |
+| Initial-exec | GOTTPOFF | TPOFF64 |
+| Descriptor | GOTPC32_TLSDESC followed immediately by TLSDESC_CALL | TLSDESC pair |
+
+GD calls share a PLT slot for `__tls_get_addr@GLIBC_2.3` in the
+x86-64 glibc interpreter. IE requests set DF_STATIC_TLS and require
+available static TLS space. The loader resolves the descriptors from
+.rela.dyn. The output contains no predetermined module IDs or TP offsets.
+
+The [proofs](../verification/LinkReferenceDynamicTlsConsumerProofs.lean)
+cover input pairing, sharing, disjoint slot extents and RIP-relative
+addressing at any load bias. The mixed ELF reader decodes the dynamic
+symbols and writable relocation sites. For each instruction, `access`
+connects its slot to those rows and a successful provider lookup.
+`providerAddress` uses the existing DTV and static descriptor model
+under a valid thread-block placement. Actual loader allocation and
+the glibc resolver implementation remain external.
+
+The [replay](../verification/link_dynamic_tls_use.py) compares GNU ld,
+Lean and optionally Bald with GCC-generated code and a mixed assembly
+object. It checks both dependency orders, repeated and mixed uses,
+late loading into a multithreaded process, distinct addresses and
+writes, and rejection of damaged input sequences and output records.
+The Lean consumer also runs against GNU ld and Bald providers.
+
+## Glibc startup
+
+For Linux x86-64 with glibc 2.34 or later, `--glibc` links a single
+PIE object that defines `main`. The linker supplies the entry point and
+a dependency on `libc.so.6`. No CRT object or host library is read at
+link time. The interpreter receives control from the kernel, assigns FS
+and initializes TLS for the main thread and for pthreads.
+
+```sh
+export LEAN_PATH=$(mktemp -d)
+(cd verification && python3 ../scripts/compile-lean.py --deps --exe LinkReferenceDynamicMain LinkReferenceDynamicLibcProofs)
+ref="$LEAN_PATH/LinkReferenceDynamicMain"
+echo 'static __thread volatile int x=40; int main(int argc, char **argv) { return x+argc; }' |
+    gcc -O2 -fPIE -x c -c -o main.o -
+"$ref" -o app -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 --glibc main.o
+"$ref" --check app -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 --glibc main.o
+./app argument || test "$?" = 42
+python3 verification/link_libc.py "$ref" --bald target/debug/bald-elf
+```
+
+[Input packing](../verification/LinkReferenceDynamicLibcInput.lean)
+groups code, read-only data, initialized writable data, `.tdata`
+and `.tbss` by family, preserving each contribution's alignment up
+to one page. The startup stub saves the interpreter's finalizer,
+passes argc, argv, the stack end and null init/fini, computes the
+address of main and calls `__libc_start_main@GLIBC_2.34` through
+the PLT. A return from main goes through libc's normal exit path.
+
+The supported external calls are `pthread_create` and `pthread_join`
+at GLIBC_2.34 and `puts`, `printf`, `getenv`, `getpid`, `backtrace`,
+`write`, `exit` and `abort` at GLIBC_2.2.5. The object can use
+local-exec TLS and PC-relative addressing in code. Simple GNU and LLVM
+zR [unwind records](link-unwind.md#dynamic-images) are indexed automatically.
+The [C++ exception profile](link-unwind.md#c-exceptions-in-a-pie)
+adds a specific weak hidden personality pointer in a COMDAT group,
+its dynamic relocation and the required language runtime imports.
+Other globals must be strong and default-visible. Ordinary BSS, other
+groups and data relocations, global constructors and GOT references
+remain outside this profile.
+
+[The checker](../verification/LinkReferenceDynamicLibc.lean) decodes
+the executable's dynamic directory, hash tables, version requirements
+and PLT requests. It also checks the actual instruction fields and
+every planned ELF field. [The proofs](../verification/LinkReferenceDynamicLibcProofs.lean)
+connect the physical entry point to the published main and the first
+PLT slot at any load bias. They establish the slot's JUMP_SLOT record
+and its cold and hot dispatch. Resolution to a particular system libc,
+register setup and execution are outside the proof.
+
+[The replay](../verification/link_libc.py) compares Lean, GNU ld and
+optionally Bald using the same GCC objects. It checks argc, argv, envp,
+getenv, exit status, buffered output and independent pthread TLS under
+lazy, eager and repeated binding. A separate example checks two caller
+PCs with backtrace. The replay damages the startup code,
+template, headers and dynamic tables and checks rejection.

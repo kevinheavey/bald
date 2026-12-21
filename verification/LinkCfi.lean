@@ -11,6 +11,13 @@ open Relr.Elf Relr.Elf.Objects
 def cie : List Nat :=
   [20,0,0,0, 0,0,0,0, 1,0x7a,0x52,0, 1,0x78,16,1, 0x1b,12,7,8, 0x90,1,0,0]
 
+/-- GNU as zPLR. The CIE's indirect personality pointer (0x9b)
+and each FDE's LSDA and initial PC (0x1b) use signed PC-relative
+four-byte displacements. -/
+def exceptionCie (pointer : List Nat) : List Nat :=
+  [28,0,0,0, 0,0,0,0, 1,0x7a,0x50,0x4c,0x52,0, 1,0x78,16,7,0x9b] ++
+    pointer ++ [0x1b,0x1b,12,7,8,0x90,1,0,0]
+
 def isCie (b : ByteArray) (off : Nat) :=
   Relr.Store.read (bytes b) off 24 == cie
 
@@ -43,7 +50,10 @@ def records (b : ByteArray) (f : FileInfo) (s : Section) : Nat → List Nat → 
   | off, [] => off == s.size
   | off, p :: ps => record b f s off p && records b f s (stop b s off) ps
 
+-- LLVM emits SHT_X86_64_UNWIND for the same zR encoding.
+def x86Unwind := 0x70000001
+
 def valid (b : ByteArray) (f : FileInfo) (s : Section) (ps : List Nat) : Bool :=
-  s.kind == 1 && s.flags == 2 && !ps.isEmpty && isCie b s.start && records b f s 24 ps
+  (s.kind == 1 || s.kind == x86Unwind) && s.flags == 2 && !ps.isEmpty && isCie b s.start && records b f s 24 ps
 
 end LinkObjects.Cfi

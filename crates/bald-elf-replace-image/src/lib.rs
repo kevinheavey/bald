@@ -6,7 +6,7 @@ use bald_elf_types::{
     SHT_DYNSYM, SHT_RELA, SHT_SYMTAB, STB_LOCAL,
 };
 use bald_par::{Once, Par, RaceOnce};
-use rayon::iter::ParallelIterator as _;
+use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
 use rustc_hash::{FxHashMap, FxHashSet};
 mod copied;
 #[cfg(test)]
@@ -60,6 +60,7 @@ pub struct Image<'a> {
     /// The symbols `globals` answers from, named once: a patch asks half a
     /// dozen times.
     named: RaceOnce<Option<Named<'a>>>,
+    tags: RaceOnce<Vec<u16>>,
     relocations: RaceOnce<Vec<Rela>>,
     indirect: Once<Vec<u64>>,
     /// Each procedure linkage entry, by the slot it jumps through.
@@ -208,6 +209,7 @@ impl<'a> Image<'a> {
             parsed: ParsedImage { elf, tls, tls_calls, machine, pads, symtab, dynsym, pie, dynamic },
             symbols: RaceOnce::new(),
             named: RaceOnce::new(),
+            tags: RaceOnce::new(),
             relocations: RaceOnce::new(),
             indirect: Once::new(),
             entries: RaceOnce::new(),
@@ -223,12 +225,9 @@ impl<'a> Image<'a> {
             looked: bald_par::Mutex::default(),
         })
     }
-    pub fn symbols(&self, par: &bald_par::Par) -> Option<&[Symbol]> {
-        self.symbols_in(par)
-    }
-    /// `symbols`. The table is read outside the cell, on every core: two
-    /// asking at once may both read it, and one is kept.
-    fn symbols_in(&self, par: &Par) -> Option<&[Symbol]> {
+    /// The output table is decoded outside the cell, on every available
+    /// core. Two callers may both decode it, and one result is kept.
+    pub fn symbols(&self, par: &Par) -> Option<&[Symbol]> {
         self.symbols.get_or_init(par, |par| self.elf.symbols(par, self.symtab?)).as_deref()
     }
     /// The global definitions of `names`: each name's `.symtab` entry that
@@ -242,40 +241,53 @@ impl<'a> Image<'a> {
         }
         let table = self.symtab.and_then(|table| self.elf.sections.get(table));
         let strings = table.and_then(|table| self.elf.bytes(usize::try_from(table.link).ok()?));
-        let (Some(symbols), Some(strings)) = (self.symbols_in(par), strings) else {
+        let (Some(symbols), Some(strings)) = (self.symbols(par), strings) else {
             return found;
         };
-        // A large image has a million symbols and few are asked for: each
-        // is told from all of them by the first bytes of its name. Mangled
-        // names share those by the thousand: one that does is measured.
-        // (Not held while the table is read, on every core: one of them may ask too.)
+        // A proof can ask for more names while these are being read.
+        // Lock only when selecting queries and publishing results.
         let fresh: Vec<&[u8]> = self.looked.with(|looked| {
             names.iter().copied().filter(|name| !name.contains(&0) && !looked.contains_key(*name)).collect()
         });
-        let named = fresh.clone();
-        let (long, short): (Vec<&[u8]>, Vec<&[u8]>) = named.into_iter().partition(|name| name.len() >= 8);
-        let mut headed: FxHashMap<&[u8], FxHashSet<&[u8]>> = FxHashMap::default();
-        // And of those, most are of no length that is asked for: a name's
-        // end is found a word at a time, and it is hashed only then.
-        let mut lengths = [false; 1024];
-        long.iter().for_each(|name| lengths[name.len().min(1023)] = true);
-        long.into_iter().for_each(|name| _ = headed.entry(&name[..8]).or_default().insert(name));
-        let hit = |symbol: &Symbol| {
-            let rest = strings.get(symbol.name as usize..).filter(|_| eligible(symbol))?;
-            let is = |name: &&&[u8]| rest.get(name.len()) == Some(&0) && rest.starts_with(name);
-            let long = rest.get(..8).and_then(|head| headed.get(head));
-            let long = long.and_then(|named| {
-                let name = &rest[..memchr::memchr(0, rest)?];
-                lengths[name.len().min(1023)].then(|| named.get(name).copied()).flatten()
-            });
-            long.or_else(|| short.iter().find(is).copied()).map(|name| (name, self.addressed(*symbol)))
-        };
         let hits: Vec<(&[u8], Symbol)> = if fresh.is_empty() {
             Vec::new()
-        } else if symbols.len() < 1 << 16 {
-            symbols.iter().filter_map(hit).collect()
         } else {
-            par.iter(symbols).filter_map(hit).collect()
+            // Different proofs ask for different names in the same image.
+            // Remember a short fingerprint of each eligible definition,
+            // then check names exactly on every possible match. Zero is
+            // reserved for ineligible and unreadable symbols.
+            use std::hash::BuildHasher as _;
+            let tag = |name: &[u8]| (rustc_hash::FxBuildHasher.hash_one(name) as u16).max(1);
+            let tags = self.tags.get_or_init(par, |par| {
+                par.iter(symbols)
+                    .map(|s| {
+                        if !eligible(s) {
+                            return 0;
+                        }
+                        string(strings, s.name).map_or(0, tag)
+                    })
+                    .collect()
+            });
+            let wanted: FxHashSet<&[u8]> = fresh.iter().copied().collect();
+            let mut selected = vec![0u64; 1024];
+            for name in &fresh {
+                let t = tag(name) as usize;
+                selected[t / 64] |= 1 << (t % 64);
+            }
+            let hit = |(i, &t): (usize, &u16)| {
+                let t = t as usize;
+                if selected[t / 64] & (1 << (t % 64)) == 0 {
+                    return None;
+                }
+                let symbol = symbols[i];
+                let name = string(strings, symbol.name)?;
+                wanted.contains(name).then(|| (name, self.addressed(symbol)))
+            };
+            if tags.len() < 1 << 16 {
+                tags.iter().enumerate().filter_map(hit).collect()
+            } else {
+                par.iter(tags).enumerate().filter_map(hit).collect()
+            }
         };
         let mut said: FxHashMap<&[u8], Option<Symbol>> = FxHashMap::default();
         for (name, symbol) in hits {
@@ -332,7 +344,7 @@ impl<'a> Image<'a> {
     /// objects: the link's records say where each is, and the entry there
     /// of that name is its definition.
     fn add_localized(&self, par: &Par, names: &FxHashSet<&[u8]>, found: &mut FxHashMap<Vec<u8>, Option<Symbol>>) {
-        let (Some(resolve), Some(table), Some(symbols)) = (&self.localized, self.symtab, self.symbols_in(par)) else {
+        let (Some(resolve), Some(table), Some(symbols)) = (&self.localized, self.symtab, self.symbols(par)) else {
             return;
         };
         // Locked only to pick names and record answers: resolving and reading
@@ -385,7 +397,7 @@ impl<'a> Image<'a> {
     }
 
     fn name_globals(&self, par: &Par) -> Option<Named<'a>> {
-        let symbols = self.symbols_in(par)?;
+        let symbols = self.symbols(par)?;
         let strings = self.elf.bytes(usize::try_from(self.elf.sections.get(self.symtab?)?.link).ok()?)?;
         let name = |symbol: &Symbol| Some((string(strings, symbol.name)?, self.addressed(*symbol)));
         Some(par.iter(symbols).filter(|symbol| eligible(symbol)).filter_map(name).collect())
@@ -427,7 +439,7 @@ impl<'a> Image<'a> {
     }
 
     pub fn import_names(&self, par: &bald_par::Par) -> FxHashSet<&'a [u8]> {
-        self.import_names_in(par)
+        self.imported.get_or_init(par, |par| self.import_names_in(par)).clone()
     }
 
     fn import_names_in(&self, par: &Par) -> FxHashSet<&'a [u8]> {
@@ -449,16 +461,7 @@ impl<'a> Image<'a> {
         let Some(table) = self.dynsym else {
             return Vec::new();
         };
-        let symbols = self.elf.symbols(par, table).unwrap_or_default();
-        // Each once, by its place in the table: the bindings are tens of
-        // thousands.
-        let mut seen = vec![false; symbols.len()];
-        let mut first = |sym: u32| seen.get_mut(sym as usize).is_some_and(|seen| !std::mem::replace(seen, true));
-        let defined = |sym: u32| symbols.get(sym as usize).filter(|s| sym != 0 && s.shndx != u32::from(SHN_UNDEF));
-        (self.dynamic_relocations(par).iter())
-            .filter(|rela| rela.sym != 0 && !gone(rela.offset) && first(rela.sym))
-            .filter_map(|rela| self.elf.symbol_name(table, *defined(rela.sym)?))
-            .collect()
+        self.elf.bound_exports(par, table, self.dynamic_relocations(par), gone)
     }
 
     /// A miss is conclusive only when the hash table covers the lookup.
@@ -546,7 +549,7 @@ impl<'a> Image<'a> {
                 || rela.addend == 0
                     && table.is_some_and(|got| got.addr <= rela.offset && rela.offset - got.addr < got.size)
         };
-        for rela in self.dynamic_relocations_in(par) {
+        for rela in self.dynamic_relocations(par) {
             let Some(name) = by_index.get(&rela.sym) else {
                 continue;
             };
@@ -627,18 +630,26 @@ impl<'a> Image<'a> {
 
     /// The names among `names` that `.dynsym` defines: the image exports them.
     pub fn exports(&self, par: &bald_par::Par, names: &FxHashSet<&[u8]>) -> FxHashSet<Vec<u8>> {
-        if names.is_empty() {
-            return FxHashSet::default();
-        }
+        let Some(longest) = names.iter().map(|name| name.len()).max() else { return FxHashSet::default() };
         let Some(table) = self.dynsym else {
             return FxHashSet::default();
         };
-        (self.elf.symbols(par, table).unwrap_or_default().into_iter())
-            .filter(|symbol| symbol.shndx != u32::from(SHN_UNDEF))
-            .filter_map(|symbol| self.elf.symbol_name(table, symbol))
-            .filter(|name| names.contains(name))
-            .map(<[u8]>::to_vec)
-            .collect()
+        let Some(strings) = self.elf.bytes(self.elf.sections[table].link as usize) else { return FxHashSet::default() };
+        let wanted = |symbol: &Symbol| {
+            if symbol.shndx == u32::from(SHN_UNDEF) {
+                return None;
+            }
+            let tail = strings.get(symbol.name as usize..)?;
+            // A longer name cannot match, so require a terminator within
+            // this prefix. A data-bound query needs at most sixteen bytes.
+            let name = string(&tail[..tail.len().min(longest + 1)], 0)?;
+            names.contains(name).then(|| name.to_vec())
+        };
+        let symbols = self.elf.symbols(par, table).unwrap_or_default();
+        if symbols.len() < 1 << 16 {
+            return symbols.iter().filter_map(wanted).collect();
+        }
+        par.iter(&symbols).filter_map(wanted).collect()
     }
 
     /// The records of the `SHT_RELA` sections the dynamic loader reads that
@@ -646,11 +657,7 @@ impl<'a> Image<'a> {
     /// of anything but a plain address: a position-independent image has a
     /// million records that only add the load address to a word of data,
     /// which no patch asks about here (`rela_dyn` reads them all).
-    pub fn dynamic_relocations(&self, par: &bald_par::Par) -> &[Rela] {
-        self.dynamic_relocations_in(par)
-    }
-
-    fn dynamic_relocations_in(&self, par: &Par) -> &[Rela] {
+    pub fn dynamic_relocations(&self, par: &Par) -> &[Rela] {
         self.relocations.get_or_init(par, |par| {
             let dynsym = self.dynsym.map(|i| i as u32);
             let kinds = self.machine.unwrap_or(Machine::X86_64).kinds();
@@ -703,15 +710,15 @@ impl<'a> Image<'a> {
 
     /// The `.rela.dyn` records `DT_RELA` names, as the loader reads them.
     pub fn rela_dyn(&self) -> Option<(u64, Vec<Rela>)> {
+        self.rela_dyn_in(None)
+    }
+    pub fn rela_dyn_in(&self, par: Option<&Par>) -> Option<(u64, Vec<Rela>)> {
         let dynamic = self.dynamic.as_ref()?;
         let (_, address) = dynamic.get(DT_RELA as u64)?;
         let (_, size) = dynamic.get(DT_RELASZ as u64)?;
         let offset = self.elf.offset_of(address)?;
         let bytes = bald_elf_replace_elf::span(self.elf.data, offset, size)?;
-        let records = (0..bytes.len() / bald_elf_replace_elf::RELA_SIZE)
-            .map(|i| Rela::read(bytes, i * bald_elf_replace_elf::RELA_SIZE))
-            .collect::<Option<Vec<_>>>()?;
-        Some((address, records))
+        Some((address, Rela::records(par, bytes)?))
     }
 
     pub fn relative_count(&self) -> Option<u64> {

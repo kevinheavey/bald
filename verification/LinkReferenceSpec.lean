@@ -1,4 +1,5 @@
 import LinkReferenceAgreement
+import LinkReferenceScriptAudit
 
 /-! The loader-facing contract has no canonical literals for file offsets,
 load addresses or section order. A validated producer and the reference
@@ -61,7 +62,7 @@ instance (j : Job) (l : Layout) (b : ByteArray) : Decidable (Header j l b) := by
   infer_instance
 
 def Mapping (j : Job) (l : Layout) (b : ByteArray) : Prop :=
-  Header j l b ∧ Positioned j l ∧
+  Header j l b ∧ Positioned j l (Packing.ScriptLayout.tableSize b) ∧
   (∀ h ∈ loads b, Static b.size h) ∧ (loads b).Pairwise NextLoad ∧
   ∀ p ∈ j.parts, ∃ h ∈ loads b, Houses p (atId l p.block.id) h
 
@@ -81,42 +82,36 @@ theorem verifyAt_iff (j : Job) (l : Layout) (b : ByteArray) :
     verifyAt j l b = true ↔ Implements j l b := by
   simp only [verifyAt,Implements,Bool.and_eq_true,decide_eq_true_eq,validateAt_iff]
 
-private theorem after_header (j : Job) : beginAt j ≤ endAt j := monotone ..
+private theorem after_header (j : Job) : origin + beginAt j ≤ endAt j := (Packing.monotone ..).1
 
 private theorem fits (j : Job) : fileEnd j ≤ (directory j).size := by
   simp only [Directory.size,directory,OutputTables.shoff,OutputTables.shstr,OutputTables.str,outputTables]
   omega
 
-private theorem count (j : Job) : (programs j).length = j.parts.length + 2 := by
-  have same := congrArg List.length (layout_exact j).1
-  simp only [List.length_map] at same
-  simp [programs,same]
-
-private theorem translate_up (n : Nat) : up (origin + n) = origin + up n := by
-  unfold up origin
-  omega
+private theorem count (j : Job) : (programs j).length = (batches j).length + 2 := by
+  simp [programs,region_count]
 
 private theorem order (j : Job) : (programs j).Pairwise NextLoad := by
   rw [programs,List.pairwise_append,List.singleton_append,List.pairwise_cons,List.pairwise_map]
   refine ⟨⟨?_,?_⟩,List.pairwise_singleton ..,?_⟩
   · intro x m
     obtain ⟨s,mem,rfl⟩ := List.mem_map.mp m
-    have h := (within mem).1.1
-    have disk := (within mem).2.1
+    obtain ⟨h,disk,_,_⟩ := Packing.bounds mem
     have a : beginAt j % page = 0 := (up_spec _).2.2
     intro _ _
     refine ⟨?_, .inl (by simpa using! disk)⟩
-    change up (origin + beginAt j) ≤ origin + s.pos
+    change up (origin + beginAt j) ≤ s.addr
     unfold up origin
     unfold page at a
+    unfold origin at h
     omega
-  · refine List.Pairwise.imp ?_ (layout_exact j).2.1
+  · refine List.Pairwise.imp ?_ (Packing.separate ..)
     intro a b bounds _ _
     obtain ⟨h,disk⟩ := bounds
-    refine ⟨?_, .inl (Nat.le_trans (up_spec _).1 disk)⟩
-    change up (origin + a.pos + a.part.size) ≤ origin + b.pos
-    rw [Nat.add_assoc,translate_up]
-    exact Nat.add_le_add_left h origin
+    refine ⟨?_,.inl disk⟩
+    change up (a.addr + (a.stop - a.addr)) ≤ b.addr
+    rw [Nat.add_sub_of_le (Nat.le_trans a.extents.2.1 a.extents.2.2)]
+    exact h
   · intro _ _ x h
     simp only [List.mem_singleton] at h
     subst x
@@ -126,8 +121,8 @@ variable {j : Job} {b : ByteArray}
 
 theorem implements (ok : Executable j b) (scope : Supported j) : Implements j (layout j) b := by
   have len : fileEnd j ≤ b.size := by rw [ok.1.1]; exact fits j
-  have first : beginAt j ≤ b.size := Nat.le_trans (monotone ..) len
-  have body : 64 + 56*(j.parts.length+2) ≤ b.size := Nat.le_trans (up_spec _).1 first
+  have first : beginAt j ≤ b.size := Nat.le_trans (Packing.monotone ..).2 len
+  have body : 64 + 56*((batches j).length+2) ≤ b.size := Nat.le_trans (up_spec _).1 first
   have ident : number b 0 8 = 0x00010102464c457f :=
     headRead (c := ⟨0,8,0x00010102464c457f⟩) ok (by simp [elfHeader])
   have start : number b 32 8 = 64 :=
@@ -141,8 +136,9 @@ theorem implements (ok : Executable j b) (scope : Supported j) : Implements j (l
     headRead (c := ⟨18,2,62⟩) ok (by simp [elfHeader]),
     headRead (c := ⟨20,4,1⟩) ok (by simp [elfHeader]),entry ok,
     headRead (c := ⟨52,2,64⟩) ok (by simp [elfHeader]),
-    headRead (c := ⟨54,2,56⟩) ok (by simp [elfHeader]),Nat.le_refl _,body,by omega,scope.2.1,
-    by rw [ok.1.1]; exact scope.2.2.2.2.1⟩,positioned ok.2.placed,?_,order j,?_⟩
+    headRead (c := ⟨54,2,56⟩) ok (by simp [elfHeader]),Nat.le_refl _,body,by omega,scope.2.1.1,
+    by rw [ok.1.1]; exact scope.2.2.2.2.1⟩,
+    positioned ok.2.placed (Packing.ScriptLayout.positions ok scope.2.1.2.2),?_,order j,?_⟩
   · intro d mem
     have top := scope.1
     have power : page &&& (page - 1) = 0 := by decide
@@ -153,34 +149,27 @@ theorem implements (ok : Executable j b) (scope : Supported j) : Implements j (l
         ⟨?_,Nat.le_refl _,?_,firstPage,Or.inl rfl,power,firstPage⟩⟩
       · simpa using first
       · change origin + beginAt j < 2^47
-        exact Nat.lt_of_le_of_lt (Nat.add_le_add_left (after_header j) _) top
+        exact Nat.lt_of_le_of_lt (after_header j) top
     · obtain ⟨s,ms,rfl⟩ := List.mem_map.mp m
-      have cap := (layout_exact j).2.2 s ms
-      have part : s.part ∈ j.parts := by
-        rw [← (layout_exact j).1]
-        exact List.mem_map_of_mem ms
-      have perms := (scope.2.2.2.1 s.part part).1
-      obtain ⟨_,aligned,bound⟩ := file_exact ms
-      have same : s.file % page = (origin + s.pos) % page := by
-        have pos := cap.2.1
-        unfold page at aligned pos
-        unfold page origin
-        omega
-      refine ⟨by simp [Slot.load],by simp [Slot.load],by simp [Slot.load],fun _ =>
-        ⟨Nat.le_trans bound len,fileSize_le _,?_,same,perms,power,same⟩⟩
-      change origin + s.pos + s.part.size < 2^47
-      unfold Slot.stop at cap
-      omega
+      have perms := (scope.2.2.2.1 _ (region_part ms)).1
+      obtain ⟨_,_,cap,bound⟩ := Packing.bounds ms
+      have same := Packing.congruent ms (up_spec _).2.2
+      refine ⟨by simp [Packing.Region.load],by simp [Packing.Region.load],
+        by simp [Packing.Region.load],fun _ =>
+          ⟨Nat.le_trans bound len,Nat.sub_le_sub_right s.extents.2.2 _,?_,same,perms,power,same⟩⟩
+      change s.addr + (s.stop-s.addr) < 2^47
+      rw [Nat.add_sub_of_le (Nat.le_trans s.extents.2.1 s.extents.2.2)]
+      exact Nat.lt_of_le_of_lt cap top
     · simp [Static]
   · intro p h
-    rw [← (layout_exact j).1] at h
-    obtain ⟨s,mem,rfl⟩ := List.mem_map.mp h
-    obtain ⟨d,addr,a,_,_⟩ := image_load ok s mem
+    obtain ⟨s,mem,rfl⟩ := slot_for h
+    obtain ⟨d,addr,perms,lo,span,hit⟩ := image_load ok s mem
     rw [programTable ok] at d
     rw [addr]
-    have hit := (aligned (up_spec _).2.2 _ s mem).2.2
-    refine ⟨_,d,rfl,rfl,Nat.le_refl _,?_,hit⟩
-    cases h : s.part.zeroFill <;> simp [Slot.base,Slot.load,fileSize,h]
+    refine ⟨_,d,rfl,perms,lo,?_,hit⟩
+    cases z : s.part.zeroFill <;> simp only [z,Bool.false_eq_true,ite_true,ite_false] at span ⊢
+    · exact span
+    · exact ⟨span.1,span.2.1⟩
 
 theorem linked {r : Request} (ok : link r = .ok b) :
     ∃ job, prepare r = .ok job ∧ Implements job (layout job) b := by

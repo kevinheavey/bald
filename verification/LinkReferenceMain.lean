@@ -1,3 +1,8 @@
+import LinkReferenceArchArchive
+import LinkReferenceAArch64
+import LinkReferenceRiscV
+import LinkReferenceSharing
+import LinkReferenceRuntimeImage
 import LinkReferenceStripped
 import LinkReferenceSequence
 
@@ -7,7 +12,7 @@ open LinkReference LinkObjects
 
 private def usage :=
   "usage: link-reference (-o|--check|--audit|--audit-stripped) FILE [-e NAME] [-u NAME] " ++
-  "[--gc-sections] [--defsym=NAME=VALUE] " ++
+  "[-T SCRIPT] [--runtime] [--eh-frame-hdr] [--gc-sections] [--defsym=NAME=VALUE] " ++
   "[--whole-archive|--no-whole-archive] " ++
   "[--fortran-common|--no-fortran-common|--archive-mode=gnu] (OBJ | ARCHIVE | --start-group ARCHIVE... --end-group)..."
 
@@ -41,6 +46,8 @@ private inductive Argument where
 private structure Arguments where
   options : LinkOptions := {}
   gc : Bool := false
+  runtime : Bool := false
+  scriptPath : Option String := none
   whole : Bool := false
   files : List Argument := []
   group : Option (List String) := none
@@ -51,6 +58,9 @@ private def option (a : Arguments) (flag arg : String) : ResultOf Arguments := d
     return { a with options.start := ← symbol arg }
   | "-u" | "--undefined" =>
     return { a with options.forced := (← symbol arg) :: a.options.forced }
+  | "-T" | "--script" =>
+    if a.scriptPath.isSome then throw usage
+    return { a with scriptPath := some arg }
   | "--defsym" =>
     return { a with options.definitions := (← definition arg) :: a.options.definitions }
   | _ => throw usage
@@ -73,32 +83,44 @@ private def parse (a : Arguments) : List String → ResultOf Arguments
     | "--fortran-common" => parse { a with options.archiveMode := .fortran } rest
     | "--no-fortran-common" => parse { a with options.archiveMode := .lazy } rest
     | "--archive-mode=gnu" => parse { a with options.archiveMode := .gnu } rest
+    | "--runtime" | "--eh-frame-hdr" => parse { a with runtime := true } rest
     | "--gc-sections" => parse { a with gc := true } rest
     | "--no-gc-sections" => parse { a with gc := false } rest
     | _ =>
-      if ["-e","--entry","-u","--undefined","--defsym"].contains arg then
+      if ["-T","-e","--entry","-u","--undefined","--defsym","--script"].contains arg then
         let value :: tail := rest | throw usage
         parse (← option a arg value) tail
       else if arg.startsWith "-" then
-        let some flag := ["--entry","--undefined","--defsym"].find? (fun f => arg.startsWith (f ++ "="))
+        let some flag := ["--entry","--undefined","--defsym","--script"].find? (fun f => arg.startsWith (f ++ "="))
           | throw usage
         parse (← option a flag (arg.drop (flag.length + 1)).toString) rest
       else parse { a with files := .file arg a.whole :: a.files } rest
 
 private inductive Bundle where
   | required (xs : List Whole.Input)
-  | lazyRun (libs : List ByteArray)
-  | group (libs : List ByteArray)
+  | lazyRun (libs : List Archive)
+  | group (libs : List Archive)
+
+private def readArchive (name : String) (b : ByteArray) (whole : Bool) : IO Archive := do
+  if isArchive b then return .regular b
+  unless Thin.magic b do throw (IO.userError "expected archives inside --start-group")
+  let dir := (System.FilePath.mk name).parent.getD "."
+  let paths ← IO.ofExcept (Thin.paths b whole)
+  let fs ← paths.mapM fun path => do
+    let file := System.FilePath.mk path
+    let src := if file.isAbsolute then file else dir / file
+    return (path, ← IO.FS.readBinFile src)
+  return .thin b fs
 
 private def readBundle : Argument → IO Bundle
   | .file name whole => do
     let b ← IO.FS.readBinFile name
-    if !isArchive b then return .required [.object b]
-    if whole then return .required [.archive b]
-    return .lazyRun [b]
+    if !isArchive b && !Thin.magic b then return .required [.object b]
+    let a ← readArchive name b whole
+    if whole then return .required [.archive a]
+    return .lazyRun [a]
   | .group names => do
-    let libs ← names.mapM fun (name : String) => IO.FS.readBinFile name
-    if !libs.all isArchive then throw (IO.userError "expected archives inside --start-group")
+    let libs ← names.mapM fun (name : String) => do readArchive name (← IO.FS.readBinFile name) false
     return .group libs
 
 /-- Preserve the default joint search for a run of ordinary archives.
@@ -115,30 +137,73 @@ private def stage : Bundle → Sequence.Stage
   | .required xs => .required xs
   | .lazyRun libs | .group libs => .group libs
 
-private def readRequest (args : List String) : IO Request := do
+private def needsRuntimeObject (b : ByteArray) : Bool :=
+  match Relr.Elf.Objects.readInfoAs 8 1 b with
+  | .error _ => false
+  | .ok f =>
+    f.symbols.any (fun s => s.kind == 6) || f.sections.any fun s =>
+      isTls s.flags || s.kind == Cfi.x86Unwind
+
+/-- Choose the input profile before the first lazy search. Even an
+earlier archive may supply a definition with no TLS in the caller. -/
+private def runtimeArchive (b : Archive) : Bool :=
+  match Whole.members b 0 .runtime with
+  | .error _ => false
+  | .ok ms => ms.any needsRuntimeObject
+
+private def needsRuntime : Bundle → Bool
+  | .required xs => xs.any fun
+    | .object b => needsRuntimeObject b
+    | .archive b => runtimeArchive b
+  | .lazyRun libs | .group libs => libs.any runtimeArchive
+
+private def readRequest (args : List String) : IO ((Request × Bool) ⊕ Runtime.Image) := do
   let a ← IO.ofExcept (parse {} args)
+  let script ← a.scriptPath.mapM IO.FS.readFile
   let opt := { a.options with
+    script := script
     forced := a.options.forced.reverse
     definitions := a.options.definitions.reverse }
   if a.files.isEmpty then throw (IO.userError usage)
   let inputs ← a.files.reverse.mapM readBundle
   let groups := inputs.foldr (bundle (opt.archiveMode == .gnu)) []
-  IO.ofExcept (Sequence.lower opt a.gc [] (groups.map stage))
+  let stages := groups.map stage
+  if let some first := Arch.firstObject stages then
+    let arch := if first.size < 20 then none else
+      match Relr.Elf.number first 18 2 with
+      | 183 => some AArch64.backend
+      | 243 => some RiscV.backend
+      | _ => none
+    if let some arch := arch then
+      if a.runtime then throw (IO.userError "--runtime requires x86-64")
+      let objects ← IO.ofExcept (Arch.lower arch opt [] stages)
+      return .inr (Arch.image arch (← IO.ofExcept (Arch.prepare arch objects a.gc opt)))
+  let runtime := a.runtime || inputs.any needsRuntime
+  let profile := if runtime then ReadMode.runtime else .reference
+  let r ← IO.ofExcept (Sequence.lower opt a.gc [] stages profile)
+  return .inl (r,runtime || Runtime.needsCompaction r)
 
 def main (args : List String) : IO Unit := do
   let mode :: name :: tail := args | throw (IO.userError usage)
   unless ["-o","--check","--audit","--audit-stripped"].contains mode do throw (IO.userError usage)
-  let r ← readRequest tail
+  let request ← readRequest tail
   match mode with
   | "-o" =>
-    let b ← IO.ofExcept (link r)
+    let b ← match request with
+      | .inl (r,runtime) => IO.ofExcept (if runtime then Runtime.link r else Boundaries.link r)
+      | .inr x => do
+        let some b := x.encode | throw (IO.userError "unrepresentable layout or relocation")
+        pure b
     IO.FS.withFile name .writeNew fun f => f.write b
     IO.setAccessRights name {user := {read := true, write := true, execution := true}}
   | "--check" =>
-    unless check r (← IO.FS.readBinFile name) do
+    let verify := match request with
+      | .inl (r,runtime) => if runtime then Runtime.check r else Boundaries.check r
+      | .inr x => x.check
+    unless verify (← IO.FS.readBinFile name) do
       throw (IO.userError "image does not satisfy the reference layout")
   | _ =>
-    let j ← IO.ofExcept (prepare r)
-    let audit := if mode == "--audit-stripped" then Stripped.audit else auditImage
-    let _ ← IO.ofExcept (audit j (← IO.FS.readBinFile name))
+    let .inl (r,runtime) := request | throw (IO.userError "alternate layout audits require x86-64")
+    if runtime then throw (IO.userError "runtime images require --check")
+    let _ ← IO.ofExcept (Sharing.audit r (← IO.FS.readBinFile name) (mode == "--audit-stripped"))
     pure ()

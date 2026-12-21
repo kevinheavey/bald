@@ -21,7 +21,7 @@ def declaration (file : Nat) (f : FileInfo) (row : Nat × Symbol) : Declaration 
 
 def Bounds (f : FileInfo) (sym : Symbol) : Prop :=
   (sym.binding = 0 ∨ ((sym.binding = 1 ∨ sym.binding = 2) ∧ sym.name ≠ []) ∧ sym.kind ≤ 2) ∧
-  (defines f sym → sym.other = 0 ∧ sym.kind ≤ 3 ∧
+  (defines f sym → (sym.other = 0 ∨ sym.other = 2 ∨ sym.other = 3) ∧ sym.kind ≤ 3 ∧
     (sym.sect = shnAbs ∨ (∃ sec, f.sections[sym.sect]? = some sec ∧ sym.value + sym.size ≤ sec.size) ∨
       sym.sect = shnCommon ∧ sym.binding = 1 ∧ sym.kind = 1 ∧ sym.size > 0 ∧
         sym.value > 0 ∧ maxAlignment % sym.value = 0))
@@ -63,7 +63,7 @@ private theorem row_exact {file f i sym d}
           have fit := checked test
           simp only [Bool.and_eq_true,decide_eq_true_eq] at fit
           simp only [pure,Except.pure,Except.ok.injEq] at last
-          refine ⟨?_,.inl local',fun _ => ⟨beq_iff_eq.mp fit.2,fit.1.2,.inr (.inl ⟨sec,member,fit.1.1.2⟩)⟩⟩
+          refine ⟨?_,.inl local',fun _ => ⟨.inl (beq_iff_eq.mp fit.2),fit.1.2,.inr (.inl ⟨sec,member,fit.1.1.2⟩)⟩⟩
           simp [declaration,defines,demands,local',nonzero,nonabs,member,alloc,last]
         · rename_i skip
           simp [pure,Except.pure] at ok
@@ -83,7 +83,7 @@ private theorem row_exact {file f i sym d}
     have global : sym.binding ≠ 0 := by simpa using notLoc
     obtain ⟨_,check,next⟩ := bind_read ok
     have ordinary := checked check
-    simp at ordinary
+    simp [mode] at ordinary
     have binding : (sym.binding = 1 ∨ sym.binding = 2) ∧ sym.name ≠ [] := ordinary.1.1
     split at next
     · rename_i undef
@@ -170,6 +170,7 @@ structure Declarations (file : Nat) (b : ByteArray) (f : FileInfo) (o : Object) 
   definitions : o.defs = (declarationRows file f).filterMap Prod.fst
   references : o.refs = (declarationRows file f).filterMap Prod.snd
   fileSlot : o.fileSlot = some file
+  visibility : o.visibility = visibilityRequests f
   count : f.symbols.size ≤ 2^32
   zero : ∃ sym, f.symbols[0]? = some sym ∧ nullEntry b f sym
   bounds : ∀ (i : Nat) sym, f.symbols[i]? = some sym → Bounds f sym
@@ -190,10 +191,10 @@ theorem declarations {file b f md} (ok : metadata file b .reference f = .ok md) 
   subst md
   obtain ⟨rfl,valid⟩ := read_declarations read
   have boundary := (orderedBindings_iff f).mp (by
-    simpa [show (ReadMode.reference != .reference) = false by rfl] using checked ordered)
-  refine ⟨rfl,rfl,rfl,of_decide_eq_true (checked limit),?_,?_,boundary,groups⟩
+    simpa [show (ReadMode.reference == .certificate) = false by rfl] using checked ordered)
+  refine ⟨rfl,rfl,rfl,rfl,of_decide_eq_true (checked limit),?_,?_,boundary,groups⟩
   · have z := checked zero
-    cases h : f.symbols[0]? <;> simp [h,show (ReadMode.reference != .reference) = false by rfl] at z ⊢
+    cases h : f.symbols[0]? <;> simp [h,show (ReadMode.reference == .certificate) = false by rfl] at z ⊢
     exact z
   intro i sym found
   exact valid (i,sym) (List.mk_mem_indexed_iff_getElem?.mpr (by simpa using found))
