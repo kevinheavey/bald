@@ -903,7 +903,23 @@ placements from the entry and relocation graph alone.
    These are static ELF64 lookups without relaxation deletions, IFUNC
    dispatch, merge maps or frame-label remapping. The proof covers the
    planner function, including its call into `section_sym_value` for
-   absolutes. The eager local-assignment loop remains outside it.
+   absolutes.
+
+   [The serial local loop](../crates/bald-layout-local-value/src/eager.rs)
+   starts with zero values and uninitialized flag bytes. It walks from
+   the null symbol to the first global, calling a visitor for each pair
+   of mutable slots. [The loop proof](../verification/aeneas/LinkSlotPrefix.lean)
+   allows private visitor state, such as a count of output records. It
+   proves that the prefix contains each computed pair and that the
+   global suffix is still untouched.
+
+   [The replay's visitor](../verification/aeneas/LinkSlotVisitor.lean)
+   uses the values above and the translated Rust flag calculation.
+   For a non-TLS symbol, both a missing section and any live ordinary
+   placement give just the wide-address bit when required. This also
+   holds for section symbols. The replay uses a representative ordinary
+   row for that calculation. It does not translate the complete
+   `visit_local` callback, local record emission or the parallel walk.
 6. [Eager global assignment](../verification/aeneas/LinkSlotLoop.lean)
    runs the translated [assign_globals](../crates/bald-layout-assign-locals/src/lib.rs)
    and `fill_globals` functions. Rust selects the file's ID map and
@@ -918,11 +934,12 @@ placements from the entry and relocation graph alone.
    [discard test](../verification/aeneas/LinkSlotRefines.lean) follows
    its defining file's placement. Zero by itself does not mean discarded.
 
-   [The replay](../verification/aeneas/LinkSlotInput.lean) starts the
-   global suffix with zero addresses and uninitialized flags. The
-   [library model](../verification/aeneas/GlobalSlot/FunsExternal.lean)
-   represents `MaybeUninit::new` by a present value. The proof shows
-   that the loop succeeds and initializes every flag, even for unused
+   [The replay](../verification/aeneas/LinkSlotInput.lean) passes
+   the two slices returned by the local loop into the global loop.
+   The [local](../verification/aeneas/LocalValue/FunsExternal.lean) and
+   [global](../verification/aeneas/GlobalSlot/FunsExternal.lean) library models
+   represent `MaybeUninit::new` by a present value. The proof shows
+   that both loops succeed and initialize every flag, even for unused
    rows. The fresh writer reads the returned arrays. Both x86-64
    wide-address modes are covered. With marking enabled, addresses
    from `0x7f000000` up set bit 5. The [differential case](../verification/link_reference_slots.py)

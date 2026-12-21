@@ -1,8 +1,8 @@
 import LinkSlotContext
 import LinkSlotWrites
 
-/-! Seed only the local prefix. The arena zeroes the value array, but
-it does not initialize any flag bytes before assignment. -/
+/-! Track the initialized local prefix during the serial walk.
+The remaining addresses start at zero and the flags are uninitialized. -/
 open Aeneas Aeneas.Std Result
 open Slots Slots.bald_input_types
 open LinkReference.Batch LinkObjects Relr.Elf.Objects
@@ -26,25 +26,33 @@ theorem shape {select j l g idx b} {f : FileInfo} (partition : Partitioned f)
   · simp only [collect,List.length_map,List.length_range,count]
     omega
 
-private def initial {α : Type} (s : Symbols) (localValue : Nat → α) (empty : α) : Slice α :=
-  .from ((List.range s.rows.length).map fun i => if i < s.firstGlobal.val then localValue i else empty)
+def staged {α : Type} (s : Symbols) (n : Nat) (localValue : Nat → α) (empty : α) : Slice α :=
+  .from ((List.range s.rows.length).map fun i => if i < n then localValue i else empty)
     (by simpa using s.fits)
 
-def addresses (s : Symbols) := initial s (fun i => (targetAt s i).address) 0#u64
+def valuesAt (s : Symbols) (n : Nat) := staged s n (fun i => (targetAt s i).address) 0#u64
+
+def addresses (s : Symbols) := valuesAt s s.firstGlobal.val
 
 /-- Ordinary locals, including symbol zero, have no import bits. -/
-def flags (wide : Bool) (s : Symbols) :=
-  initial s (fun i => some (wideFlag wide (targetAt s i).address 0#u8)) none
+def flagsAt (wide : Bool) (s : Symbols) (n : Nat) :=
+  staged s n (fun i => some (wideFlag wide (targetAt s i).address 0#u8)) none
+
+def flags (wide : Bool) (s : Symbols) := flagsAt wide s s.firstGlobal.val
+
+theorem fresh (wide : Bool) (s : Symbols) {i : Nat} (inside : i < s.rows.length) :
+    (valuesAt s 0).val[i]? = some 0#u64 ∧ (flagsAt wide s 0).val[i]? = some none := by
+  simp [valuesAt,flagsAt,staged,inside]
 
 @[simp] theorem address_length (s : Symbols) : (addresses s).val.length = s.rows.length := by
-  simp [addresses,initial]
+  simp [addresses,valuesAt,staged]
 
 @[simp] theorem flag_length (wide : Bool) (s : Symbols) : (flags wide s).val.length = s.rows.length := by
-  simp [flags,initial]
+  simp [flags,flagsAt,staged]
 
 theorem uninitialized (wide : Bool) (s : Symbols) (i : Nat) (gl : s.firstGlobal.val ≤ i) (inside : i < s.rows.length) :
     (addresses s).val[i]? = some 0#u64 ∧ (flags wide s).val[i]? = some none := by
-  simp [addresses,flags,initial,inside,Nat.not_lt_of_ge gl]
+  simp [addresses,flags,valuesAt,flagsAt,staged,inside,Nat.not_lt_of_ge gl]
 
 /-- All flags are initialized before exposing the slice. The prefix
 contains the supplied local results and the suffix comes from Rust. -/
@@ -58,7 +66,7 @@ theorem initialized {wide : Bool} {s : Symbols} {vs : Slice SymbolValue} {fs : S
   intro i inside
   by_cases lt : i < s.firstGlobal.val
   · rw [values.kept i lt,bytes.kept i lt]
-    simp [addresses,flags,initial,inside,lt,expected]
+    simp [addresses,flags,valuesAt,flagsAt,staged,inside,lt,expected]
   · have le := Nat.le_of_not_lt lt
     exact ⟨values.set i le (by simpa using inside), bytes.set i le (by simpa using inside)⟩
 

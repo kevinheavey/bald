@@ -411,10 +411,14 @@ contribution_placement() {
     extract output_index -impl-namespace -checks -namespace OutputIndex
 }
 
-# The planner computes a local value on demand. The absolute case
-# enters section_sym_value and returns before touching deletion maps.
+# The planner and serial assignment use the same local values. The
+# absolute case enters section_sym_value before touching deletion maps.
 local_assignment() {
     frontend --start-from crate::value --include crate::LocalLayout \
+        --start-from crate::eager::assign --start-from crate::eager::flags \
+        --include bald_input_types::SymbolValue --include 'bald_input_types::_::resolved_value' \
+        --include bald_input_types::symbol_flags --include bald_elf_types::STT_SECTION \
+        --include bald_elf_types::STT_TLS \
         --include bald_input_types::ObjectFile --include bald_input_types::InputSymbolId \
         --include bald_input_types::FileId --include bald_input_types::SectionId --include bald_input_types::SymbolId \
         --include bald_input_types::InputSectionId --include 'bald_input_types::_::index' \
@@ -503,7 +507,7 @@ target_check() (
         Contribution OutputIndex LinkNativeAlign LinkNativeGroup LinkNativeMap LinkNativeSections
         LinkLocalLookup LinkLocalAbsolute LinkLocalRead LinkLocalPhysical LinkLocalTable LinkLocalFind
         LinkSlotLookup LinkSlotMask LinkSlotRefines LinkSlotContext LinkSlotBase LinkSlotWrites LinkSlotArrays
-        LinkSlotIter LinkSlotLoop LinkSlotRows LinkSlotInput
+        LinkSlotPrefix LinkSlotVisitor LinkSlotIter LinkSlotLoop LinkSlotRows LinkSlotInput
         LinkTarget LinkTargetLookup LinkTargetWeak LinkTargetImports LinkTargetSource
         LinkTargetReserved LinkTargetBounds LinkTargetWrite LinkTargetRefines LinkTargetRead LinkTargetInput
         LinkTargetRow LinkTargetPhysical LinkTargetLocal LinkTargetExports

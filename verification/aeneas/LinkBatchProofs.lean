@@ -20,6 +20,8 @@ run_cmd do
       ``_root_.Slots.global_slot, ``LinkReference.Slots.mask, ``LinkReference.Slots.discarded,
       ``LinkReference.Slots.placement, ``LinkReference.Slots.routed,
       ``LinkReference.Slots.assign, ``LinkReference.Slots.assigned,
+      ``_root_.Locals.eager.assign, ``_root_.Locals.eager.flags, ``LinkReference.Slots.fresh,
+      ``LinkReference.Slots.local_flags, ``LinkReference.Slots.fill_prefix, ``LinkReference.Slots.seeded,
       ``_root_.Slots.assign_globals, ``_root_.Slots.fill_globals, ``LinkReference.Slots.fill_suffix,
       ``LinkReference.Slots.uninitialized, ``LinkReference.Slots.normalized,
       ``LinkReference.Slots.fill, ``LinkReference.Slots.complete, ``LinkReference.Slots.filled,
