@@ -549,6 +549,25 @@ orders select different providers. This covers regular references and
 explicit libraries. A DSO's indirect dependencies still come from its
 own DT_NEEDED entries.
 
+For ordinary data-only shared objects, `--gc-sections` uses the
+[reachability graph](../verification/LinkReferenceDynamicGcData.lean)
+to discard unreferenced contributions before packing. The last
+`--gc-sections` or `--no-gc-sections` wins. GNU mode evaluates
+`--as-needed` before collection. LLD mode considers live name and
+version pairs. A discarded reference can therefore keep a GNU dependency
+without producing a dynamic relocation. To collect a link with the
+objects from the example above, run
+
+```sh
+"$ref" --flavor ld.lld -o kept.so --gc-sections -shared -soname kept.so ptr.o --as-needed libcount.so
+"$ref" --flavor ld.lld --check kept.so --gc-sections -shared -soname kept.so ptr.o --as-needed libcount.so
+```
+
+The collected path supports writing, checking and repairing links with
+unversioned regular exports, ordinary binding and explicit providers.
+It accepts versioned imports. The [joint replay](dyn-proof.md#checking-lean-and-bald-together)
+also collects members selected from the original archive arguments.
+
 For TLS, the selector obtains unversioned keys from the validated
 definitions in each [leaf provider](link-tls.md#dynamic-providers).
 [The TLS replay](../verification/link_dynamic_tls_needed.py) compares
@@ -774,7 +793,9 @@ The [captured command check](dyn-proof.md#checking-lean-and-bald-together)
 also follows the original Bald arguments, archive groups, provider
 selection and Rust retention loop through a fresh Lean link. For each
 physical RELA row it identifies the originating input and compares the
-loaded pointer in both images, including when the row order differs.
+loaded pointer in both images, accounting for different data addresses,
+symbol slots, version indices and relocation order. Every byte outside
+those pointer fields must agree after loading.
 
 `--compare-plt FILE` compares calls in a PIE or shared object with a
 fresh Lean link using the same library snapshots. It requires at least

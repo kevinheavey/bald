@@ -1,4 +1,4 @@
-import LinkReferenceDynamicSelection
+import LinkReferenceDynamicGcData
 import LinkDeltaDynamicIO
 import LinkReferenceDynamicData
 import LinkReferenceDynamicChainRun
@@ -14,7 +14,7 @@ import LinkReferenceDynamicTlsStartup
 open LinkReference.Dynamic
 
 private def usage := "usage: link-dynamic [--flavor ld.bfd|ld.lld] ([--repair PREVIOUS] -o|--check|--compare-plt|--compare-got|--compare-tls|--compare-unwind|--compare-data|--compare-pointers|--compare-code|--compare-scope) FILE | --compare-exit FILE STATUS " ++
-  "[-z defs|-z undefs|--no-undefined] [--host EXE] [--export-dynamic] [-z lazy|-z now] [-z relro|-z norelro] [-z pack-relative-relocs|-z nopack-relative-relocs] " ++
+  "[--gc-sections] [-z defs|-z undefs|--no-undefined] [--host EXE] [--export-dynamic] [-z lazy|-z now] [-z relro|-z norelro] [-z pack-relative-relocs|-z nopack-relative-relocs] " ++
   "[--pack-dyn-relocs=relr|none] [--hash-style=sysv|gnu|both] [--enable-new-dtags|--disable-new-dtags] [-rpath DIRS] [-Bsymbolic|-Bsymbolic-functions] [--as-needed] (-shared -soname NAME [--version NAME | --version-script FILE] | " ++
   "-pie --dynamic-linker PATH [--glibc [--rust-std LIBSTD]]) OBJECT [OBJECT | LIBRARY | --as-needed | --no-as-needed ...] [--runtime LIBRARY ...] [--against LIBRARY ...]"
 
@@ -27,6 +27,7 @@ private structure Flags where
   defs : Bool := false
   host : Option String := none
   exportDynamic : Bool := false
+  gc : Bool := false
 
 private def chooseHash (f : Flags) (arg : String) : Except String Flags := do
   let style ← match arg with
@@ -40,6 +41,8 @@ private def chooseHash (f : Flags) (arg : String) : Except String Flags := do
 of each and keep option arguments intact even if they look like flags. -/
 private def flags : List String → Flags → Except String (Flags × List String)
   | [], f => pure (f,[])
+  | "--gc-sections"::xs, f => flags xs {f with gc := true}
+  | "--no-gc-sections"::xs, f => flags xs {f with gc := false}
   | "-z"::"defs"::xs, f | "--no-undefined"::xs, f => flags xs {f with defs := true}
   | "-z"::"undefs"::xs, f => flags xs {f with defs := false}
   | "--host"::path::xs, f => flags xs {f with host := some path}
@@ -121,7 +124,7 @@ def main (args : List String) : IO Unit := do
       unless n < 256 do throw (IO.userError "exit status must fit in one byte")
       pure (n,tail)
     else pure (0,opts)
-  let (⟨now,binding,output,paths,dynRelr,defs,host,exportDynamic⟩,opts) ← IO.ofExcept (flags opts {})
+  let (⟨now,binding,output,paths,dynRelr,defs,host,exportDynamic,gc⟩,opts) ← IO.ofExcept (flags opts {})
   let paths := match order with
     | .gnu => paths.reverse.eraseDups
     | .lld => paths.reverse
@@ -181,6 +184,18 @@ def main (args : List String) : IO Unit := do
     | _ => throw (IO.userError usage)
   let inputs ← readInputs asNeeded direct
   let runtime ← runtime.mapM fun (path : String) => IO.FS.readBinFile path
+  if gc then
+    unless interp.isNone && !libc && !script.active && version.isNone && host.isNone &&
+        binding == .ordinary && alternatives.isEmpty do
+      throw (IO.userError "expected an ordinary data-only shared link for section collection")
+    let j ← IO.ofExcept (GcData.prepare order inputs runtime (ascii name) now runpath output)
+    if j.extended then return ← withExtended prior mode path j none
+    match mode with
+    | "-o" => return ← publish path (← build (.ordinary j)) false
+    | "--check" =>
+      let _ ← IO.ofExcept (audit j (← IO.FS.readBinFile path))
+      return ()
+    | _ => throw (IO.userError "expected -o or --check for section collection")
   let abi := if libc then Libc.start::Libc.functions else []
   let files ← IO.ofExcept (Selection.prepare order inputs runtime version abi script)
   let obj::more := files.objects | throw (IO.userError usage)

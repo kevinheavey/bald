@@ -18,6 +18,8 @@ structure Startup where
   tls : Bool := false
   handle : Bool := false
   allowHost : Bool := false
+  -- A collected link supplies its live names in relocation order.
+  live : Option (List Name) := none
 
 def Symbols.kind (syms : Symbols) (i : Nat) : Option Nat :=
   if i ≤ syms.imports.length then syms.imports[i-1]?.map Import.kind
@@ -73,7 +75,10 @@ def symbols (files : List ObjectFile) (gs : List Group) (version : Option Name)
     let (main,rest) := regular.partition (·.name == ascii startup.name)
     main ++ rest
   need (!defs.isEmpty || gs.any (fun g => LinkArrays.isArray g.piece.sec.kind)) "missing exports"
-  let refs := requests.reverse.flatten
+  let all := requests.reverse.flatten
+  let refs := match startup.live with
+    | none => all
+    | some order => order.flatMap fun name => all.filter (·.name == name)
   let defs ← applyVisibility defs refs version script
   let es ← exportsOf defs version script
   let mut choices := []

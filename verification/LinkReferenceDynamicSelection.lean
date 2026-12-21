@@ -98,11 +98,18 @@ structure Inputs where
 /-- Retained files alone may satisfy a direct import. A discarded file
 can still supply a snapshot for another library's DT_NEEDED edge. -/
 def prepare (order : Order) (inputs : List (Bool × ByteArray)) (runtime : List ByteArray)
-    (fallback : Option Name) (abi : List Import) (script : VersionScript := {}) : Except String Inputs := do
+    (fallback : Option Name) (abi : List Import) (script : VersionScript := {})
+    (live : Option (List Key) := none) : Except String Inputs := do
   let (regular,libs) := inputs.partition fun (_,b) => number b 16 2 == 1
   let objects := regular.map Prod.snd
   if !libs.any Prod.fst then return ⟨objects,libs.map Prod.snd,runtime,none⟩
   let ds ← candidates order inputs fallback abi script
+  -- GNU evaluates as-needed before collection. LLD retains a library
+  -- only for a live request when section collection is enabled.
+  let ds := match order,live with
+    | .lld,some ns => ds.map fun d =>
+      {d with prior.requests := d.prior.requests.filter ns.contains}
+    | _,_ => ds
   let active := selected ds
   let names := active.map Library.soname
   let mut extra := []
