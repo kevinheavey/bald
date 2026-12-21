@@ -1438,6 +1438,17 @@ placements from the entry and relocation graph alone.
    insertions. This treats the hash table as a search of its entries
    and assumes that distinct names in a shard have distinct pairs.
 
+   For one consecutive range of whole words per shard, including empty
+   ranges, the [combined proof](../verification/aeneas/LinkKeyRegions.lean)
+   starts with the presence bytes and unkeyed names. It [derives both
+   counts](../verification/aeneas/LinkKeyPrepare.lean), runs the global
+   prefix sum, rebases each shard and [joins the slices](../verification/aeneas/LinkKeyJoin.lean)
+   in order. This supplies the window assumption above. A present key's
+   rank increases strictly at the next present key. Within a shard,
+   [two occurrences](../verification/aeneas/LinkKeyShard.lean) have
+   the same local number only for the same key or unkeyed pair.
+   The input still has to fit the native counts and host slices.
+
    [The replay](../verification/aeneas/LinkSlotInput.lean) passes
    the two slices returned by the local loop into the global loop.
    The [local](../verification/aeneas/LocalValue/FunsExternal.lean) and

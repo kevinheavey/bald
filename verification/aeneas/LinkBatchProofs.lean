@@ -4,6 +4,7 @@ import LinkKeyRows
 import LinkKeyRange
 import LinkKeyBases
 import LinkKeyMapped
+import LinkKeyRegions
 import LinkStorageBlock
 import Lean
 
@@ -35,6 +36,8 @@ run_cmd do
       ``KeyNumbers.fresh_entry, ``LinkReference.Keys.probes_ok, ``LinkReference.Keys.fresh_ok,
       ``LinkReference.Keys.Extra.search_ok, ``LinkReference.Keys.Extra.intern_ok,
       ``LinkReference.Keys.Extra.scan_ok, ``LinkReference.Keys.Extra.mapped,
+      ``LinkReference.Keys.distinct, ``LinkReference.Keys.Shard.injective, ``LinkReference.Keys.Shard.native,
+      ``LinkReference.Keys.prepare_ok, ``LinkReference.Keys.joined, ``LinkReference.Keys.allocate,
       ``ComdatMask.mark_members, ``LinkReference.Comdat.marked, ``LinkReference.Comdat.advance,
       ``LinkReference.Comdat.success, ``LinkReference.Comdat.failure, ``LinkReference.Comdat.valid,
       ``LinkReference.Comdat.added, ``LinkReference.Comdat.collected, ``LinkReference.Comdat.surviving_ok,
