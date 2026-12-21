@@ -152,6 +152,28 @@ def chain(ref, bald, cc):
         failure="uncaught exception")
 
 
+def owner(ref, bald, cc):
+    # The middle library owns PT_TLS while calling a versioned function
+    # in a runtime-only ordinary dependency. Its own variable is public.
+    library(ref, cc, "owner", """
+        extern int more(void);
+        __thread int own = 30;
+        int answer(void) { return own + more(); }
+        """, "inner.so")
+    files = ["main.o", "owner.so"]
+    out, opts = reference(ref, "owned", *ARGS, "--as-needed", *files, "--runtime", "inner.so")
+    require(needed(out) == ["libc.so.6", "owner.so"], needed(out))
+    exercise(out, b"")
+    native(bald, files)
+    run(ref, "--check", out, *opts[:-2], failure="uncaught exception")
+    run(ref, "--check", out, *opts[:-1], "wrong.so", failure="uncaught exception")
+    # The same SONAME and version with an object instead of a function
+    # cannot satisfy the provider's PLT slot.
+    build(cc, "object.o", [], "int more=12;")
+    link(ref, "fake.so", ["-shared", "-soname", "inner.so", "--version", "NEXT_1", "object.o"])
+    run(ref, "--check", out, *opts[:-1], "fake.so", failure="uncaught exception")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reference", type=Path)
@@ -168,6 +190,7 @@ def main():
             regular(ref, bald, cc)
             competition(ref, bald, cc)
             chain(ref, bald, cc)
+            owner(ref, bald, cc)
             functions(ref, bald, cc)
     print("Mixed TLS and ordinary DSOs passed version, COPY, lookup order and runtime dependency checks")
 

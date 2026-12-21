@@ -49,12 +49,12 @@ def contents (g : Group) :=
 
 /-- A row can identify at most one input range. Never use the same copy
 of a repeated note to account for two different groups. -/
-def hints (j : Job) (b : ByteArray) (stripped : Bool) : ResultOf Hints.Addresses := do
+def hints (j : Job) (b : ByteArray) (stripped : Bool) (kind : Nat := 2) : ResultOf Hints.Addresses := do
   let groups := ordinary (j.parts.filter (·.note))
   if groups.isEmpty then return []
   need (Stripped.bounded b) "invalid program table extent"
   let rows := (← (loads b).mapM (starts b)).flatten
-  let info ← if stripped then pure none else some <$> readInfoAs 8 2 b
+  let info ← if stripped then pure none else some <$> readInfoAs 8 kind b
   let mut used := []
   let mut anchors := []
   for (g,data) in (groups.map fun g => (g,contents g)).mergeSort (fun a b => b.2.length ≤ a.2.length) do

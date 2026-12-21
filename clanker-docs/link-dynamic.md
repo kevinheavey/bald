@@ -32,7 +32,7 @@ export LEAN_PATH=$(mktemp -d)
     LinkReferenceDynamicDataProofs LinkReferenceDynamicVersionProofs LinkReferenceDynamicPathProofs DynSearchVerify \
     LinkReferenceDynamicLibcProofs LinkReferenceDynamicLibcScope LinkReferenceDynamicPackProofs \
     LinkReferenceDynamicGotProofs LinkReferenceDynamicCompareGotProofs LinkReferenceDynamicCompareLocalProofs \
-    LinkReferenceDynamicChainProofs LinkReferenceDynamicCopyProofs LinkReferenceDynamicHostProofs LinkReferenceDynamicResolverProofs \
+    LinkReferenceDynamicChainProofs LinkReferenceDynamicCopyProofs LinkReferenceDynamicHostProofs LinkReferenceDynamicResolverExecutionProofs \
     LinkReferenceDynamicExitProofs LinkReferenceDynamicCompareScopeProofs LinkReferenceDynamicComparePointersProofs \
     LinkReferenceDynamicZeroProofs LinkReferenceDynamicLocalProofs LinkReferenceDynamicProtectionProofs LinkReferenceDynamicHashProofs \
     LinkReferenceDynamicFixedProofs LinkReferenceDynamicVisibilityProofs LinkReferenceDynamicWeakProofs LinkReferenceDynamicSymbolicProofs \
@@ -285,13 +285,47 @@ The [structural proof](../verification/LinkReferenceDynamicResolverStability.lea
 preserves a checked group's order and write safety for any resolver
 return function. The [binding proofs](../verification/LinkReferenceDynamicResolverProofs.lean)
 connect the physical rows, instruction displacements and slot contents
-to immediate results or the first lazy binding event. The model takes
-resolver returns as inputs. It does not prove the behavior or safety of
-arbitrary resolver machine code. The [replay](../verification/link_dynamic_ifunc.py)
-runs real resolvers with glibc, including versioned definitions, preloads,
-eager and lazy binding, COPY, RELR and repairs. This path handles ordinary
-shared libraries and freestanding or C executables with supplied dependencies.
-Use `-o` or `--check` for these images.
+to immediate results or the first lazy binding event. The ordinary
+`--check` command needs no assumptions about a particular return value.
+
+To compute those values from the linked code, add a caller to the
+example above and give the [interpreter](dyn-machine.md) a per-resolver
+instruction budget.
+
+```sh
+echo 'extern int answer(void); int call(void) { return answer(); }' |
+    gcc -O2 -fPIC -fplt -x c -c -o call.o -
+"$ref" -o call.so -shared -soname call.so call.o dispatch.so
+"$ref" --check-resolvers call.so 32 -shared -soname call.so call.o dispatch.so
+```
+
+The [execution checker](../verification/LinkReferenceDynamicResolverExecution.lean)
+runs all eager jobs in reverse discovery order, preserving relocation
+order within each file. By default, it then demands each delayed IFUNC
+once. Repeat `--bind-site SITE` immediately after the budget to supply
+an ordered sequence of decimal site addresses, including repetitions.
+Each line reports `eager`, `lazy` or `cached`, then the site, resolver
+PC, return address and final stored word in decimal. The root uses bias
+zero. The first dependency snapshot uses 2^32 and each subsequent one
+adds 2^32. A PIE host uses 2^45. The checker requires at least one
+invocation and a checked host for a plugin with open imports.
+
+The [proofs](../verification/LinkReferenceDynamicResolverExecutionProofs.lean)
+derive the PC from an IRELATIVE addend or a selected definition, the
+return from the instruction trace and the installed word from that
+return and any relocation addend. They cover uncalled stubs, first
+calls and cached targets. This checks resolver execution within the
+[modeled instructions and scheduling rules](dyn-machine.md#execution-boundary).
+It does not run each returned implementation or reconstruct a live
+host's already relocated pointers. Structural checks remain available
+for resolvers outside that instruction set.
+
+The [glibc replay](../verification/link_dynamic_ifunc.py) covers
+versioned definitions, preloads, eager and lazy binding, COPY, RELR and
+repairs. The [stateful comparison](../verification/link_dynamic_resolvers.py)
+uses two versioned names for one resolver, varied call order, a pointer
+addend, a transitive caller and providers from Lean, Bald, GNU ld and
+LLD. It compares live slot values after normalizing each load bias.
 
 ### Other runtime checks
 
@@ -606,9 +640,15 @@ orders select different providers. The replay also checks DSO-only
 imports across three libraries, discarded providers, weak imports and
 the difference between a new direct edge and a runtime-only snapshot.
 
-For ordinary data-only shared objects, `--gc-sections` uses the
-[reachability graph](../verification/LinkReferenceDynamicGcData.lean)
-to discard unreferenced contributions before packing. The last
+For ordinary DSOs, plugins and freestanding PIEs, `--gc-sections` uses
+the [reachability graph](../verification/LinkReferenceDynamicGcOrdinary.lean)
+to discard unreferenced contributions before packing. Roots include
+public shared definitions, the executable entry, callback arrays,
+retained sections and visible definitions used by loaded DSOs.
+`--export-dynamic` adds all visible executable definitions. A live
+relocation keeps its regular target through the original symbol number
+or its selected version. Library selection repeats until the executable
+roots required by the selected dependencies agree with the graph. The last
 `--gc-sections` or `--no-gc-sections` wins. GNU mode evaluates
 `--as-needed` before collection. LLD mode considers live name and
 version pairs. A discarded reference can therefore keep a GNU dependency
@@ -620,9 +660,12 @@ objects from the example above, run
 "$ref" --flavor ld.lld --check kept.so --gc-sections -shared -soname kept.so ptr.o --as-needed libcount.so
 ```
 
-The collected path supports writing, checking and repairing links with
-unversioned regular exports and ordinary binding. It accepts versioned
-imports from explicit providers. For [host imports](#host-provided-definitions-in-plugins),
+The [proofs](../verification/LinkReferenceDynamicGcOrdinaryProofs.lean)
+trace regular edges and retain the exact live contributions and frames.
+A dead strong reference in another input cannot strengthen a live weak
+import. The [GCC and Clang replay](../verification/link_dynamic_gc.py)
+checks PLT and GOT references, alias exports, version scripts, DSO
+callbacks, dead imports, host bindings, repairs and damaged fields. For [host imports](#host-provided-definitions-in-plugins),
 only live references need a definition. A discarded pointer to an
 absent symbol leaves no host obligation. Checking against `--host` still
 validates the executable when collection removes the last import.
@@ -682,7 +725,11 @@ GNU table preferred when present. For every name the candidates in
 each table are precisely the exported rows with that name. The
 [replay](../verification/link_dynamic_hash.py) links a caller and its
 versioned provider with different styles, checks glibc lookups and
-exits, and damages each table independently.
+exits, and damages each table independently. It also links, checks and
+repairs callers of sectionless GNU-only libraries from GNU ld, LLD,
+Bald and Lean, with and without symbol versions. The
+[independent count](dyn-hash.md) uses the next lookup table to bound
+the complete symbol array even when a chain ends early.
 
 ```sh
 "$ref" -o gnu-count.so --hash-style=gnu -shared -soname gnu-count.so count.o
@@ -758,7 +805,7 @@ The [GOT writer](../verification/LinkReferenceDynamicFixups.lean) also
 accepts RIP-relative 64-bit MOV loads and indirect CALL and JMP from
 `-fno-plt` code. It keeps GOTPCREL, GOTPCRELX and REX_GOTPCRELX operands
 indirect, with addend -4. The GOTPCREL form of CMPQ with a trailing
-zero byte takes addend -5. The checker verifies the immediate and uses
+imm8 takes addend -5. The checker verifies the immediate and uses
 the end of the instruction as the RIP base. All indirect references to
 one interposable symbol share one GLOB_DAT word. An ordinary PLT call to the same function uses its
 own JUMP_SLOT. The [proofs](../verification/LinkReferenceDynamicGotProofs.lean)
@@ -1016,8 +1063,22 @@ private stack alignment space and 32- and 64-bit reads through GOT
 pointers to sized objects. Reads must stay inside mapped storage and
 avoid all dynamic relocation fields. The model assumes the loader hands
 control to the entry. It rejects startup hooks, writes, unknown operands,
-other syscalls, unsupported instructions and runs exceeding 1024 steps
-across the whole group.
+other syscalls and unsupported instructions.
+
+Each execution has a default limit of 1,024 instructions across the
+whole group. Immediately after the exit status, pass `--max-steps N`
+for an explicit limit or `--until-exit` to search without a fixed
+cutoff. The latter doubles the budget only after exhaustion. Use a
+finite budget for a program that may loop forever. The two layouts can
+take different numbers of steps.
+
+`duration` and `terminating` in the
+[execution proofs](../verification/LinkReferenceDynamicChainProofs.lean)
+relate the evaluator in both directions to a terminating run with no
+fuel parameter. All sufficient budgets return the same trace and
+status. `searchComplete` proves that if two terminating runs agree on
+the required observations, each earlier attempt reports exhaustion
+and the first sufficient attempt produces their certificate.
 
 The [proof](../verification/LinkReferenceDynamicChainProofs.lean)
 replaces each instruction fetch, dispatch, GOT word and scalar read by

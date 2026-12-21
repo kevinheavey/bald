@@ -32,8 +32,11 @@ def input (r : Request) : ResultOf Job := do
   need (r.options.definitions.all fun a => a.value < 2^64) "assignment outside ELF64"
   let ms ← archiveGroup r.regular.length r.archives .pic
   let rules := Packing.ScriptLayout.rules r.options
-  for b in r.regular ++ ms do inspect b rules
-  parseWith r.regular ms r.gc r.options .pic
+  Sequence.inspectAll rules r.regular
+  let j ← parseWith r.regular ms r.gc r.options .pic
+  -- A final lazy group retains its physical file slots through selection.
+  Sequence.inspectAll rules (selectedMembers r.regular.length ms j.source.input)
+  return j
 
 def prepare (opts : Options) (r : Request) : ResultOf Output := do
   need (!opts.pie || r.options.script.isNone) "static PIE with scripts is unsupported"

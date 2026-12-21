@@ -46,7 +46,7 @@ def step (code : List Nat) (pc : Nat) (regs : Registers) : Option Step := do
   match ins.op with
   | .ret => return .ret (← regs.get 0)
   | .binary .. | .nop | .lea _ (.based ..) | .branch .. | .cmov .. =>
-    let change ← Machine.evaluate ⟨[],[]⟩ ⟨some pc,regs,[],m⟩ (pc+ins.size) ins.op
+    let change ← Machine.evaluate ⟨[],[],[]⟩ ⟨some pc,regs,[],m⟩ (pc+ins.size) ins.op
     let .continueAt next := change.flow | none
     guard change.put.isNone
     return .next next change.regs

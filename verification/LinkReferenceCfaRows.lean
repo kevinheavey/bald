@@ -8,6 +8,7 @@ namespace LinkReference.Frames.Cfa
 structure Row where
   base : Nat := 7
   offset : Int := 8
+  frame : Option Dwarf.Code := none
   saved : List (Nat × Rule) := [(16,.slot (-8))]
 deriving DecidableEq, Repr
 
@@ -31,9 +32,10 @@ def State.rows (s : State) := (s.pc,s.row) :: s.prior
 def step (s : State) : Op → Option State
   | .nop | .args _ | .advance 0 => some s
   | .advance (k+1) => some {s with pc := s.pc+k+1, prior := s.rows}
-  | .define reg n => some {s with row := {s.row with base := reg, offset := n}}
-  | .base reg => some {s with row := {s.row with base := reg}}
-  | .adjust n => some {s with row := {s.row with offset := n}}
+  | .define reg n => some {s with row := {s.row with base := reg, offset := n, frame := none}}
+  | .defExpression code => some {s with row := {s.row with frame := some code}}
+  | .base reg => if s.row.frame.isSome then none else some {s with row := {s.row with base := reg}}
+  | .adjust n => if s.row.frame.isSome then none else some {s with row := {s.row with offset := n}}
   | .save reg rule => some {s with row := s.row.save reg rule}
   | .restore reg => some {s with row := s.row.save reg (initial.rule reg)}
   | .push => some {s with stack := s.row :: s.stack}
@@ -55,14 +57,13 @@ def lookup (ops : List Op) (len pc : Nat) : Option Row := do
   let s ← interpret ops len
   return (← s.find pc).2
 
-abbrev Words := Nat → Option Nat
-
 def shifted (base : Nat) (offset : Int) : Option Nat := do
   let n := (base : Int)+offset
   guard (0 ≤ n ∧ n < 2^64)
   return n.toNat
 
-def Row.cfa (r : Row) (registers : Words) : Option Nat := do
+def Row.cfa (r : Row) (registers memory : Words) : Option Nat := do
+  if let some code := r.frame then return ← Dwarf.eval code ⟨registers,memory,none⟩
   shifted (← registers r.base) r.offset
 
 /-- Register columns refer to the callee's registers. Memory is a
@@ -73,9 +74,11 @@ def recover (registers memory : Words) (cfa reg : Nat) : Rule → Option Nat
   | .register source => registers source
   | .slot n => do memory (← shifted cfa n)
   | .value n => shifted cfa n
+  | .expression code => do memory (← Dwarf.eval code ⟨registers,memory,some cfa⟩)
+  | .valueExpression code => Dwarf.eval code ⟨registers,memory,some cfa⟩
 
 def Row.caller (r : Row) (registers memory : Words) : Option (Nat × Nat) := do
-  let sp ← r.cfa registers
+  let sp ← r.cfa registers memory
   let ip ← recover registers memory sp 16 (r.rule 16)
   return (sp,ip)
 

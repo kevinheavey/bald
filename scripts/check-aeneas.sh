@@ -159,7 +159,7 @@ control_check() {
     printf '%s\n' Dispatch Transaction Publication Movement Selection DemandPaths Allocation Retention Planner \
         Tables Imports Writer Layout Hash Emit Plt Tls GotFlow FlowSlots Flow Placement PlacementScript \
         Records Headers Wire WireSwap MergeNames MergeRank MergeLookup MergePacking BackendRoutes AuthPaths \
-        ScanPaths ScratchPaths ArchivePaths ArchiveQueue ArchivePublication Occurrences Scatter ShardWorker ShardSlots ShardInit \
+        ScanPaths ScratchPaths ArchivePaths ArchiveQueue ArchivePublication Occurrences Scatter ShardWorker ShardSlots ShardInit ShardSpelling \
         Provider OrderKey OrderSort PltRisc PltWords PltI386 RestartPaths |
         xargs -P "$jobs" -n 1 bash -ec '"$lean" -DwarningAsError=true --run "$1.lean"' _
 }
@@ -537,6 +537,10 @@ local_assignment() {
 # and name. The proof excludes entry into the general fallback.
 global_assignment() {
     frontend --start-from 'crate::_::resolve_fast' --opaque 'crate::_::resolve_general' \
+        --start-from bald_resolve_types::Global::undefined \
+        --include 'bald_resolve_types::_::undefined' --include bald_resolve_types::RANK_UNDEF \
+        --include bald_resolve_types::UniqueState --include 'bald_resolve_types::_::NONE' \
+        --include bald_resolve_types::LostCopy --include bald_elf_types::STT_NOTYPE \
         --include crate::GlobalResolveContext --include crate::FastGlobalOut --include crate::GlobalOut \
         --include bald_resolve_types::Global --include bald_resolve_types::Definition \
         --include 'bald_resolve_types::_::visibility' --include 'bald_resolve_types::_::defined_info' \
@@ -632,6 +636,11 @@ target_check() (
         LinkBatchPublish LinkBatchPublication LinkBatchPublished
         LinkReadyBit LinkReadyWord LinkReadyState
         LinkReadyRegion LinkReadyWalk LinkReadyFinish
+        LinkGlobalUndefined
+        LinkReadyBorrow LinkReadySpelling LinkReadyOriginal
+        LinkReadySource LinkReadyVisit LinkReadyVisits LinkReadyCover LinkReadyNames LinkReadyImage
+        LinkReadyParts LinkReadyJoin LinkReadyGlobal LinkReadyOrder
+        LinkReadyQuery LinkReadySeed LinkReadyTarget LinkReadyFields LinkReadyTable
         LinkBatchProofs)
     # Keep the staged proof sources and the checked module list in sync.
     # The translated crates and their adapters are already in place.

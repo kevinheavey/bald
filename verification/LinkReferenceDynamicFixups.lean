@@ -29,7 +29,7 @@ structure Rela where
 inductive GotOperand where
   | call
   | jump
-  | compareZero
+  | compareImm (byte : Nat)
   | compare (rex modrm : Nat)
   | load (rex modrm : Nat)
   deriving DecidableEq
@@ -37,14 +37,14 @@ inductive GotOperand where
 def GotOperand.opcode : GotOperand → List Nat
   | .call => [0xff,0x15]
   | .jump => [0xff,0x25]
-  | .compareZero => [0x48,0x83,0x3d]
+  | .compareImm _ => [0x48,0x83,0x3d]
   | .compare rex modrm => [rex,0x3b,modrm]
   | .load rex modrm => [rex,0x8b,modrm]
 
 /-- CMPQ has a trailing imm8. Its RIP base and ELF addend must
 include that byte, even though the linker only patches disp32. -/
 def GotOperand.trailing : GotOperand → List Nat
-  | .compareZero => [0]
+  | .compareImm byte => [byte]
   | _ => []
 
 def GotOperand.width (op : GotOperand) := 4+op.trailing.length
@@ -68,8 +68,10 @@ def gotOperand (b : ByteArray) (s : Objects.Section) (row : Nat) : Except String
   let p := s.start+off
   need (gotKind k && off ≥ 2 && off+4 ≤ s.size && number b p 4 == 0) "invalid GOTPCREL field"
   let addend := number b (row+16) 8
-  if k == 9 && off ≥ 3 && off+5 ≤ s.size && addend == 2^64-5 &&
-      decide (GotOperand.compareZero.Intact b p) then return .compareZero
+  if k == 9 && off ≥ 3 && off+5 ≤ s.size && addend == 2^64-5 then
+    let op := GotOperand.compareImm (bytes b (p+4))
+    need (decide (op.Intact b p)) "invalid GOTPCREL compare"
+    return op
   need (addend == 2^64-4) "invalid GOTPCREL addend"
   if k != 42 && number b (p-2) 2 == 0x15ff then return .call
   if k != 42 && number b (p-2) 2 == 0x25ff then return .jump
@@ -81,7 +83,7 @@ def gotOperand (b : ByteArray) (s : Objects.Section) (row : Nat) : Except String
   return if opcode == 0x3b then .compare rex modrm else .load rex modrm
 
 def GotOperand.branch : GotOperand → Bool
-  | .load .. | .compare .. | .compareZero => false
+  | .load .. | .compare .. | .compareImm _ => false
   | .call | .jump => true
 
 structure LocalPointer where

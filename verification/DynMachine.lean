@@ -13,10 +13,13 @@ abbrev modulus : Nat := 0x10000000000000000
 structure Domain where
   images : List Image
   cells : List Runtime.Cell
+  /-- Address and length of each range whose live value is unknown,
+  for example a host relocation outside the group being loaded. -/
+  unavailable : List (Nat × Nat) := []
 
 def permits (d : Domain) (bit p n : Nat) : Bool :=
-  p+n ≤ 2^47 && d.images.any fun o =>
-    o.src.bias ≤ p && Runtime.permission o (p-o.src.bias) n bit
+  p+n ≤ 2^47 && (d.unavailable.all (fun (a,k) => p+n ≤ a || a+k ≤ p) && d.images.any fun o =>
+    o.src.bias ≤ p && Runtime.permission o (p-o.src.bias) n bit)
 
 /-- Keep resolver and callback stores clear of GNU_RELRO ranges and
 the first three words of the loader's GOT, even during eager binding. -/
@@ -67,6 +70,9 @@ inductive Op
   | binary (fn : Binary) (dst : Nat) (arg : Input)
   | lea (dst : Nat) (addr : Address)
   | readOp (fn : Binary) (dst : Nat) (addr : Address)
+  | read32 (dst : Nat) (addr : Address)
+  | test32 (dst src : Nat)
+  | compareMem (addr : Address) (width imm : Nat)
   | cmov (cond : Condition) (dst src : Nat)
   | store (addr : Address) (src : Nat)
   | xadd (addr : Address) (src : Nat)
@@ -89,14 +95,14 @@ private def condition : Nat → Option Condition
   | _ => none
 
 /-- Memory ModRM without SIB. For RIP-relative addressing the displacement
-is relative to the end of the instruction. All supported memory forms
-finish with the displacement. -/
-private def address (m : File) (pc pos modrm base : Nat) : Option (Nat × Address) := do
+is relative to the end of the instruction, including any immediate. -/
+private def address (m : File) (pc pos modrm base : Nat) (trailing := 0) :
+    Option (Nat × Address) := do
   let mode := modrm / 64
   let rm := modrm % 8
   if mode == 3 || rm == 4 then none
   else if mode == 0 && rm == 5 then
-    return (pos+4,.absolute (add (pc+pos+4) (signed 32 (peek 4 m (pc+pos)))))
+    return (pos+4,.absolute (add (pc+pos+4+trailing) (signed 32 (peek 4 m (pc+pos)))))
   else if mode == 0 then return (pos,.based base 0)
   else if mode == 1 then return (pos+1,.based base (signed 8 (m (pc+pos))))
   else return (pos+4,.based base (signed 32 (peek 4 m (pc+pos))))
@@ -140,6 +146,20 @@ def decode (m : File) (pc : Nat) : Option Instruction := do
     return ⟨6,.branch cond (add (pc+6) (signed 32 (peek 4 m (pc+2))))⟩
   if 0xb8 ≤ b && b < 0xc0 then
     return ⟨5,.binary .move (b-0xb8) (.imm (peek 4 m (pc+1)))⟩
+  if b == 0x8b then
+    let md := m (pc+1)
+    let (n,a) ← address m pc 2 md (md%8)
+    return ⟨n,.read32 (md/8%8) a⟩
+  if b == 0x85 then
+    let md := m (pc+1)
+    guard (md/64 = 3)
+    return ⟨2,.test32 (md%8) (md/8%8)⟩
+  if b == 0x83 || b == 0x80 then
+    let md := m (pc+1)
+    guard (md/8%8 = 7)
+    let (n,a) ← address m pc 2 md (md%8) 1
+    let w := if b == 0x80 then 1 else 4
+    return ⟨n+1,.compareMem a w ((signed 8 (m (pc+n))) % 256^w)⟩
   let lock := b == 0xf0
   let pos := if lock then 1 else 0
   let rex := m (pc+pos)
@@ -176,6 +196,9 @@ def decode (m : File) (pc : Nat) : Option Instruction := do
       return ⟨7,.binary .test base (.imm (signed 32 (peek 4 m (pc+3))))⟩
     let fn ← registerOp op
     return ⟨3,.binary fn base (.reg r)⟩
+  if op == 0x83 && md/8%8 == 7 then
+    let (n,a) ← address m pc 3 md base 1
+    return ⟨n+1,.compareMem a 8 (signed 8 (m (pc+n)))⟩
   let (n,a) ← address m pc 3 md base
   match op with
   | 0x8d => return ⟨n,.lea r a⟩
@@ -254,6 +277,19 @@ def evaluate (d : Domain) (s : State) (next : Nat) (op : Op) : Option Change := 
   | .branch c p => return ⟨f,.continueAt (if ← f.taken c then p else next),none⟩
   | .binary fn i x => return ⟨← f.alu fn i x,advance,none⟩
   | .lea i a => return ⟨← f.set i (← f.location a),advance,none⟩
+  | .read32 i a =>
+    let p ← f.location a
+    guard (p % 4 = 0 ∧ permits d 2 p 4 = true)
+    return ⟨← f.set i (peek 4 s.mem p),advance,none⟩
+  | .test32 dst src =>
+    let x ← f.get dst
+    let y ← f.get src
+    return ⟨f.flags ((x &&& y) % 2^32) false,advance,none⟩
+  | .compareMem a w imm =>
+    let p ← f.location a
+    guard (w ∈ [1,4,8] ∧ p % w = 0 ∧ permits d 2 p w = true)
+    let x := peek w s.mem p
+    return ⟨f.flags ((256^w+x-imm) % 256^w) (decide (x < imm)),advance,none⟩
   | .cmov c dst src =>
     if ← f.taken c then return ⟨← f.set dst (← f.get src),advance,none⟩
     return ⟨f,advance,none⟩

@@ -15,6 +15,7 @@ import LinkReferenceArrayImage
 import LinkReferenceOrderProofs
 import LinkReferenceUnwindProofs
 import LinkReferenceFrameAuditProofs
+import LinkReferenceDwarfProofs
 import LinkReferenceTlsProofs
 import LinkReferenceTlsAuditProofs
 import LinkReferenceScriptFrameProofs
@@ -123,7 +124,7 @@ run_cmd do
       ``identification, ``ordinary_permissions, ``link_correct, ``link_complete, ``check_iff, ``roundTrip,
       ``Canonical.checked_file, ``Canonical.padding, ``Canonical.position, ``Canonical.reproducible,
       ``Canonical.generated, ``Canonical.same_domain,
-      ``Packing.zero_tail, ``Packing.zero_gap,
+      ``Packing.zero_tail, ``Packing.zero_load, ``Packing.zero_gap,
       ``Packing.slot_start, ``Packing.aligned, ``Packing.disjoint, ``Packing.Group.alignment,
       ``LinkPlan.selectBy_eq, ``LinkPlan.selected_shared, ``LinkPlan.keptBy_shared, ``LinkPlan.kept_shared,
       ``NameIndex.compiled,
@@ -134,6 +135,7 @@ run_cmd do
       ``LinkOrder.source, ``LinkOrder.owner, ``LinkOrder.ordered, ``LinkOrder.header,
       ``Packing.coalesced, ``Packing.maximal, ``Packing.ascending,
       ``Packing.runs_bound, ``Packing.program_bound,
+      ``Packing.load_order, ``Packing.zero_program_bound,
       ``Packing.ordinary_perm, ``Packing.grouped, ``Packing.limits, ``Packing.Region.spans,
       ``Packing.Region.Separated.trans, ``Packing.Region.step,
       ``Packing.congruent, ``Packing.separate, ``Packing.Region.outputs_ordered,
@@ -257,6 +259,8 @@ run_cmd do
       ``Frames.retained, ``Frames.indexed, ``Frames.relative_exact, ``Frames.lookup,
       ``Frames.Cfa.initial_program, ``Frames.Cfa.exception_program, ``Frames.Cfa.initialized,
       ``Frames.Cfa.selected, ``Frames.Cfa.return_slot,
+      ``Frames.Cfa.Dwarf.stepEffect, ``Frames.Cfa.Dwarf.evaluation, ``Frames.Cfa.Dwarf.bounded,
+      ``Frames.Cfa.frame_expression, ``Frames.Cfa.address_expression, ``Frames.Cfa.value_expression,
       ``Frames.Audit.scripted, ``Frames.Audit.code, ``Frames.Audit.coverage, ``Frames.Audit.program,
       ``Frames.Stream.Correct.hit, ``Frames.Stream.Correct.rule,
       ``Frames.Audit.agreement, ``Frames.Audit.rules, ``Frames.Audit.rule_at, ``Frames.Audit.caller,

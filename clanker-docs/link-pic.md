@@ -64,6 +64,13 @@ symbol table index. A slot contains the winner's address, or zero for
 an unresolved ordinary weak name. The displacement is the slot address
 plus the RELA addend minus the address of the field.
 
+For a lazy archive, only selected members contribute input requirements.
+An unused member can request an executable stack without preventing a
+GOT link. Extracting it with `-u` makes the same request an error.
+[Pic.inspected_inputs](../verification/LinkPicImageProofs.lean) covers
+every regular object and every selected physical slot in the final
+archive group, including repeated occurrences of identical bytes.
+
 A symbol at an empty section or zero-size COMMON definition still
 has an aligned address. Its GOT word moves with the image. The
 [placement check](../verification/LinkReferenceSpec.lean) permits
@@ -180,12 +187,13 @@ follows that offset from the runtime base to the slot and checks its
 loaded value at any bias.
 
 For an executable with no section directory, pass `--audit-stripped`.
-The [placement search](../verification/LinkPicHints.lean) starts at the
-entry point. Direct displacements locate definitions. For an indirect
+The [placement search](../verification/LinkPicHints.lean) starts with the
+entry point and mapped note records. Direct displacements locate
+definitions. For an indirect
 use, it first recovers a slot, then reads the address in that slot.
 The same load map and field checks apply to every proposed placement.
-An unreachable contribution or a
-base-relative GOT use requires the named audit. This search
+An otherwise unreachable contribution or a base-relative GOT use
+requires the named audit. This search
 also works for an external PIE when its entry names the user function.
 
 ## Audit an external PIE
@@ -234,6 +242,17 @@ startup code, when required, changes the ELF entry. Use `--check` for
 that file. GNU ld can replace a missing weak load with an immediate
 and leave a no-op relocation even with `--no-relax`. These forms are
 outside the audit.
+
+## Allocated ELF notes
+
+ABI and application notes can have no symbols or incoming relocations.
+Both audit modes [locate their records](../verification/LinkReferenceNoteAudit.lean)
+in read-only `PT_NOTE` segments. The named audit checks the corresponding
+`SHT_NOTE` section in the fixed executable or PIE.
+[Pic.link_notes](../verification/LinkPicPropertyProofs.lean) proves that
+the linked PIE's program table contains the note view and the owning
+load for every retained note contribution, including contributions
+combined in one output section.
 
 ## GNU property notes
 
@@ -314,6 +333,7 @@ From the repository root run
 python3 verification/link_pic.py "$ref" --bald target/debug/bald-elf
 python3 verification/link_pic_large.py "$ref" --bald target/debug/bald-elf
 python3 verification/link_pic_order.py "$ref" --bald target/debug/bald-elf
+python3 verification/link_pic_notes.py "$ref" --bald target/debug/bald-elf
 python3 verification/link_pic_rela.py "$ref" --bald target/debug/bald-elf
 python3 verification/link_pic_languages.py "$ref" --bald target/debug/bald-elf
 python3 verification/link_pic_arrays.py "$ref" --bald target/debug/bald-elf
@@ -341,6 +361,11 @@ GOT loads to reach the owner of a retained record. Section GC removes
 an unreferenced function with an unresolved GOT use and its associated
 record. Restoring the function must fail the link. Changing just the
 association or the section flags must fail the audit.
+
+The [note cases](../verification/link_pic_notes.py) combine an ABI tag,
+two contributions to a custom note section and a GNU property. Both
+audit modes reject a changed record or segment permission. Only the
+named audit checks a change confined to the section header.
 
 The [mixed-table cases](../verification/link_pic_rela.py) exercise an
 even pointer site two bytes past an eight-byte boundary next to an odd

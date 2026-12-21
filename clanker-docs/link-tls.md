@@ -337,12 +337,14 @@ conflicting module IDs.
 A second shared library or a [glibc PIE](#tls-imports-at-process-startup)
 can import a library's TLS and call functions from the same library.
 The direct providers can mix [TLS-only libraries](#dynamic-providers)
-and libraries exporting both TLS and functions. The latter profile
-accepts strong, sized, default-visible definitions without symbol
-versions. A provider can access its own exports through GD, IE or
-TLSDESC. Its only permitted dependency is the versioned GD resolver
-in the interpreter. Keep callbacks, other imports and ordinary data
-exports in the client.
+and libraries with functions, public TLS, or entirely private TLS.
+The latter profile uses sized default-visible definitions without
+symbol versions. A provider can access its own exports through GD,
+IE or TLSDESC and use a private module tuple. Its ordinary imports
+must resolve in the application scope or match the supplied system
+ABI, including the versioned GD resolver in the interpreter. A TLS
+provider can therefore call a versioned function in a separate
+ordinary DSO passed via `--runtime`. Keep callback arrays in the client.
 
 Using `own.so` from the [example above](#public-tls-in-a-shared-library),
 
@@ -364,7 +366,10 @@ recover the physical value and size of each definition. Function
 addresses must point to file-backed executable code. Every byte of
 a TLS object fits the template and starts with the corresponding
 initializer or zero in a new thread. Loader writes leave all bytes
-copied from the template intact.
+copied from the template intact. For a private module tuple the
+second word is bounded by the module size and protected from all
+other relocation writes. The [scope proofs](../verification/LinkReferenceDynamicTlsScopeProofs.lean)
+cover ordinary requests from both the consumer and its dependencies.
 
 [The replay](../verification/link_dynamic_tls_library.py) builds the
 provider with Lean, GNU ld and Bald and links clients against each.

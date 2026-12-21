@@ -29,17 +29,16 @@ theorem selected (c : Certificate x b) {imp : Import}
 /-- The physical application row is lowered using the combined scope.
 Its bytes also survive any compatible schedule containing the separate
 TLS and system-ABI writes. -/
-theorem application (c : Certificate x b) {r : Record} (row : r ∈ requests x)
-    (app : appRow x c.obj c.obj r) :
+theorem loweredAt (c : Certificate x b) {o : Object} (member : o ∈ c.obj::c.scope.libs)
+    {rs : List Record} (decoded : Runtime.records o = .ok rs) {r : Record} (row : r ∈ rs)
+    (app : appRow x c.obj o r) :
     ∃ cell ∈ c.scope.batches.flatten,
-      Runtime.lowerCell (Extended.config fun _ _ => 0) (c.obj::c.scope.libs) [] c.obj r = .ok cell ∧
+      Runtime.lowerCell (Extended.config fun _ _ => 0) (c.obj::c.scope.libs) [] o r = .ok cell ∧
       ∀ cs, c.scope.batches.flatten ⊆ cs → Runtime.valid cs → ∀ mem calls,
         Relr.Store.read (Runtime.loaded mem cs calls) cell.site cell.size =
           Runtime.content (Runtime.relocated mem cs) calls cell := by
-  obtain ⟨cs,hcs,ok⟩ := LinkObjects.read_all c.scope.lowered c.obj (by simp)
-  have root : (names x).contains c.obj.dir.soname = false := by
-    simp [c.published.1,c.scope.inputs.1]
-  simp only [batch,root,Bool.false_eq_true,ite_false,c.relocated] at ok
+  obtain ⟨cs,hcs,ok⟩ := LinkObjects.read_all c.scope.lowered o member
+  simp only [batch,decoded] at ok
   obtain ⟨_,_,ok⟩ := LinkObjects.bind_read ok
   obtain ⟨_,decoded,ok⟩ := LinkObjects.bind_read ok
   cases decoded
@@ -49,6 +48,44 @@ theorem application (c : Certificate x b) {r : Record} (row : r ∈ requests x)
   obtain ⟨cell,hcell,hr⟩ := LinkObjects.read_all hout r (List.mem_filter.mpr ⟨row,app⟩)
   have h := List.mem_flatten.mpr ⟨_,hcs,hcell⟩
   exact ⟨cell,h,hr,fun _ sub safe mem calls => Runtime.effect safe mem calls _ (sub h)⟩
+
+theorem application (c : Certificate x b) {r : Record} (row : r ∈ requests x)
+    (app : appRow x c.obj c.obj r) :
+    ∃ cell ∈ c.scope.batches.flatten,
+      Runtime.lowerCell (Extended.config fun _ _ => 0) (c.obj::c.scope.libs) [] c.obj r = .ok cell ∧
+      ∀ cs, c.scope.batches.flatten ⊆ cs → Runtime.valid cs → ∀ mem calls,
+        Relr.Store.read (Runtime.loaded mem cs calls) cell.site cell.size =
+          Runtime.content (Runtime.relocated mem cs) calls cell := by
+  exact loweredAt c (by simp) c.relocated row app
+
+/-- A code-bearing TLS provider can import a system service or an
+ordinary definition from the application scope. Every undefined row
+has an external ABI match or a successful, type-correct hash lookup. -/
+theorem providerAbi (c : Certificate x b) {o : Object} (member : o ∈ c.scope.libs)
+    (provider : o.dir.soname ∈ names x) {d : DynSym} (row : o.raw[i]? = some d)
+    (nonzero : i ≠ 0) (undef : d.shndx = 0) :
+    external x o i = true ∨
+    ∃ ref winner, Runtime.atIndex o i = some ref ∧ winner ∈ Runtime.entries (c.obj::c.scope.libs) ∧
+      SelectedWith false ((Runtime.entries (c.obj::c.scope.libs)).map Entry.sym) ref.sym winner.sym ∧
+      winner.raw.info % 16 = ref.raw.info % 16 := by
+  have valid := List.all_eq_true.mp c.scope.compatible o member
+  have present := List.contains_iff_mem.mpr provider
+  simp only [supported,present,Bool.not_true,
+    Bool.false_or,Bool.and_eq_true] at valid
+  have entry := List.all_eq_true.mp valid.2 (i,d) (List.mk_mem_indexed_iff_getElem?.mpr row)
+  simp [nonzero,undef] at entry
+  rcases entry with h | h
+  · exact .inl h
+  right
+  cases here : Runtime.atIndex o i with
+  | none => simp [resolved,here] at h
+  | some ref =>
+    simp only [resolved,here,Option.any_some] at h
+    split at h
+    · rename_i winner ok
+      obtain ⟨mem,sel⟩ := Runtime.chosen ok
+      exact ⟨ref,winner,rfl,mem,sel,by simpa using h⟩
+    · contradiction
 
 theorem copyBytes (c : Certificate x b) {s : CopySlot} (row : x.job.copies[i]? = some s) :
     ∃ w ∈ Runtime.entries c.scope.libs, w.sym.owner = s.source.provider ∧ w.size = s.size ∧

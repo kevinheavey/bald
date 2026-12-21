@@ -19,8 +19,7 @@ def names (x : TlsUse.Image) := x.modules.map (·.name)
 def system (x : TlsUse.Image) (n : Name) := x.abi.any (·.provider == n)
 
 def node (x : TlsUse.Image) (d : Object) : Node :=
-  let ds := if (names x).contains d.dir.soname then [] else d.dir.needed
-  ⟨d.dir.soname,ds.filter (!system x ·)⟩
+  ⟨d.dir.soname,d.dir.needed.filter (!system x ·)⟩
 
 /-- A runtime-only dependency may refer to a known system ABI. Check
 the actual dynamic spelling, type, provider and version before leaving
@@ -32,8 +31,7 @@ def external (x : TlsUse.Image) (o : Object) (i : Nat) :=
       a.name == s.name && s.info == 0x10+a.kind && o.dir.needed.contains a.provider &&
       o.ver.entries[i]? == some (a.version.map fun v => ⟨v,false,some a.provider⟩)
 
-def supported (x : TlsUse.Image) (os : List Object) (o : Object) :=
-  if (names x).contains o.dir.soname then true else
+def compatible (x : TlsUse.Image) (os : List Object) (o : Object) :=
   if !o.dir.needed.any (system x) then Runtime.supported os o else
     !system x o.dir.soname &&
     o.ver.requirements.all (fun (n,v) => o.dir.needed.contains n &&
@@ -44,6 +42,17 @@ def supported (x : TlsUse.Image) (os : List Object) (o : Object) :=
     o.ver.weakRequirements.all (fun (n,_) => o.dir.needed.contains n) &&
     o.ver.entries.indexed.all fun (i,v) =>
       !v.any (fun a => a.provider.any (system x)) || external x o i
+
+def resolved (os : List Object) (o : Object) (i : Nat) :=
+  (Runtime.atIndex o i).any fun ref =>
+    match Runtime.choose false (Runtime.entries os) ref.sym with
+    | .ok (some winner) => winner.raw.info % 16 == ref.raw.info % 16
+    | _ => false
+
+def supported (x : TlsUse.Image) (os : List Object) (o : Object) :=
+  compatible x os o && (!(names x).contains o.dir.soname ||
+    o.raw.indexed.all fun (i,d) =>
+      i == 0 || d.shndx != 0 || external x o i || resolved os o i)
 
 def Correct (x : TlsUse.Image) (files : List Object) :=
   x.job.soname ∉ names x ∧ x.direct.filter (names x).contains = names x ∧
@@ -78,7 +87,6 @@ check ordinary relocations, including the reverse COPY lookup, in the
 same scope that supplied the named TLS imports. -/
 def batch (x : TlsUse.Image) (root : Object) (libs : List Object) (o : Object) :
     Except String (List Runtime.Cell) := do
-  if (names x).contains o.dir.soname then return []
   immutableLookup o.src o.dir o.raw.length
   let rs ← Runtime.records o
   let cs ← (rs.filter (appRow x root o)).mapM
