@@ -23,6 +23,17 @@ SECTIONS {{
 """)
 
 
+def destination(args):
+    return assemble(args.clang, "aarch64", "leading-finish", """
+.section .finish,"ax",%progbits
+.globl finish
+.type finish,%function
+finish:
+    mov w8,#93
+    svc #0
+""")
+
+
 def leading(args):
     def obj(name, insns):
         return assemble(args.clang, "aarch64", "leading-" + name, insns)
@@ -55,14 +66,7 @@ stop:
 late:
     tbz w0,#1,finish
 """)
-    dest = obj("finish", """
-.section .finish,"ax",%progbits
-.globl finish
-.type finish,%function
-finish:
-    mov w8,#93
-    svc #0
-""")
+    dest = destination(args)
 
     for far in [False, True]:
         name = f"leading-{far}"
@@ -146,15 +150,58 @@ _start:
     if qemu := shutil.which("qemu-aarch64"):
         execute(qemu, "leading-boundary", 42)
 
-    middle = obj("middle", """
+    print("AArch64 shared leading and trailing islands, fallthrough and long input bytes passed")
+
+
+def detours(args):
+    dest = destination(args)
+    options = ["--extend-branches", "--no-relax", "-T", "leading.ld"]
+    script(0x800000)
+    middle = assemble(args.clang, "aarch64", "leading-middle", """
     .space 32768
-.globl _start
+.globl _start,site,second
 _start:
+    mov w0,#42
+    cmp w0,#42
+    adr x11,.Lend
+site:
     tbz w0,#1,finish
+    b.ne .Lend
+    adr x12,.Lend
+    cmp x11,x12
+    b.ne .Lend
+second:
+    tbnz w0,#1,finish
+.Lend:
+    brk #0
     .space 32768
 """)
-    reject(args.ref, "distant AArch64", *options, middle, dest)
-    print("AArch64 shared leading and trailing islands, fallthrough and long input bytes passed")
+    reject(args.ref, "distant AArch64", *options[1:], middle, dest)
+    for far, address in [(False, 0x800000), (True, 0x10000000)]:
+        script(address)
+        name = f"leading-middle-{far}"
+        inputs = [*options, middle, dest]
+        raw, labels = reference(args.ref, name, 183, inputs)
+        Path("middle-bare").write_bytes(stripped(raw))
+        run(args.ref, "--audit-stripped", "middle-bare", *inputs)
+        damage_at = []
+        for key, op in [("site", 0x36080000), ("second", 0x37080000)]:
+            pc = labels[key]
+            test = target(raw, pc)
+            body = via(raw, test, 14)
+            require(pc-test > 32768 and word(raw, pc) >> 26 == 5, "dispatch B")
+            require(word(raw, test) & ~0x7ffe0 == op, "lost test opcode, bit or register")
+            require(word(raw, test+4) >> 26 == 5 and target(raw, test+4) == pc+4, "return B")
+            if far:
+                require(struct.unpack_from("<IIQ", raw, at(raw, body)) ==
+                        (0x58000050, 0xd61f0200, address), "middle literal")
+            else:
+                require(target(raw, body) == address, "middle B")
+            damage_at.extend([pc, test, test+4, body, body-(8 if far else 4)])
+        audit_damage(args.ref, inputs, raw, [at(raw, a) for a in damage_at])
+        if qemu := shutil.which("qemu-aarch64"):
+            execute(qemu, name, 42)
+    print("AArch64 interior tests, conditional returns and long transfers passed")
 
 
 def aligned_fallthrough(args):

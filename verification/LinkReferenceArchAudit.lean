@@ -95,7 +95,8 @@ private def withVeneers (arch : Backend) (j : Job) (rs : List Fixup) (l : Layout
     let mut cursor := none
     let mut raised := false
     for (off,_,jump,stop) in front.mergeSort (fun x y => x.1 ≥ y.1) do
-      let pos := cursor.getD (stop.getD 0)
+      -- A copied test and its return branch can lie between two bodies.
+      let pos := min (stop.getD 0) (cursor.getD (stop.getD 0))
       let a := AArch64.island (AArch64.leadingStart pos jump) true jump
       if off != a.offset || a.first < 4 || a.stop != pos then break
       part := {part with block.sites := part.block.sites ++ a.guards p.block.id}

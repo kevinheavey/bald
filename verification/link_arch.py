@@ -22,7 +22,7 @@ from link_arch_got import static_got
 from link_arch_gotoff import got_offsets
 from link_arch_isa import regions
 from link_arch_islands import islands
-from link_arch_leading import aligned_fallthrough, leading
+from link_arch_leading import aligned_fallthrough, detours, leading
 from link_arch_offsets import offsets
 from link_arch_optimize import optimize
 from link_arch_pairs import pairs
@@ -355,6 +355,7 @@ def main():
         continuations(args)
         islands(args)
         leading(args)
+        detours(args)
         aligned_fallthrough(args)
         immediates(args)
         riscv(args)

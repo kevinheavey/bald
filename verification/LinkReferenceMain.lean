@@ -1,7 +1,7 @@
 import LinkReferenceArchArchive
 import LinkDeltaFrontendIO
 import LinkReferenceArchAudit
-import LinkReferenceAArch64Prefix
+import LinkReferenceAArch64Dispatch
 import LinkPicScript
 import LinkPicRepair
 import LinkPicAuditPie
@@ -243,7 +243,7 @@ private def readRequest (a : Arguments) (src : ScriptSource.State) (roots : Scri
         else pure arch
         let prepare := fun files => do
           let plan ← Arch.prepare arch files a.gc opt trial
-          if a.extend then AArch64.Prefix.prepare plan else pure plan
+          if a.extend then AArch64.Dispatch.prepare plan else pure plan
         let base ← prepare objects
         target.words trial base (fun b => prepare (objects ++ [b]))
       let p ← IO.ofExcept (target.resolve opt build)

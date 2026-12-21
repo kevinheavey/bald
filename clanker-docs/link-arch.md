@@ -335,16 +335,24 @@ with the least reach remaining. A guarded B takes eight bytes. A guarded
 literal veneer takes 24. Both leave an aligned boundary for the next body.
 
 Moving the entire contribution by a multiple of its alignment preserves
-internal distances, including those encoded without relocations. If
-neither end is reachable the link fails safely. The linker never splits
-a contribution between instructions.
+internal distances, including those encoded without relocations. If a
+test reaches neither end, the [dispatcher](../verification/LinkReferenceAArch64Dispatch.lean)
+uses a B from the original site to a copy of the test in the leading
+reservation. A taken test reaches a private guarded island. The B after
+the test returns to the next original instruction. Neither B writes LR,
+changes flags or needs a scratch register. The original contribution
+stays contiguous. Both B instructions must fit their signed 26-bit
+word displacements.
 
 The [proofs](../verification/LinkReferenceAArch64PrefixProofs.lean)
 cover the retry candidates, preservation of all relocation rows during
 sorting, body extents, original offsets and bytes, and the entry guard
 in the ELF. The [long input tests](../verification/link_arch_leading.py)
 exercise fallthrough from a preceding contribution, sharing, the last
-reachable slot, failure when neither end fits, and both audit modes.
+reachable slot, and both outcomes of tests beyond the reach of either
+end. The [dispatch proofs](../verification/LinkReferenceAArch64DispatchProofs.lean)
+show that the original condition, registers and target survive the move
+and read both additional branch destinations from the ELF.
 
 The [proofs](../verification/LinkReferenceAArch64Conditional.lean) read
 the preserved fields, taken path and guard displacement from the ELF
