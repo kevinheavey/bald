@@ -200,6 +200,13 @@ page also start a separate section to avoid materializing large gaps.
 Each section starts at its strictest alignment and each contribution
 still gets its own aligned address and relocation base.
 
+The [compiled planner](../verification/LinkReferenceBuckets.lean)
+indexes eligible inputs by their full name, flags and storage class,
+then walks the original sequence to consume each group at its first
+occurrence. The map's iteration order cannot affect the file. The
+`compiled` theorem proves equality with the filter-based planner and
+enables the compiler to substitute the indexed implementation.
+
 [Runs](../verification/LinkReferenceRuns.lean) group sections by load
 permissions, putting initialized data before NOBITS. A load ends its file
 image at the last initialized byte. Alignment gaps before BSS and all

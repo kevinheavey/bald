@@ -509,6 +509,43 @@ def check_padding(ref):
     execute(image, 3)
 
 
+def check_mixed_alignment(ref):
+    obj = assemble("mixed", """
+        .globl _start
+        _start:
+            mov first(%rip),%edi
+            add wide(%rip),%edi
+            add second(%rip),%edi
+            mov $60,%eax
+            syscall
+        .section .bss.aligned,"aw",@nobits,unique,1
+        .globl first
+        first: .skip 4
+        .section .bss.aligned,"aw",@nobits,unique,2
+        .balign 1048576
+        .globl wide
+        wide: .skip 4
+        .section .bss.aligned,"aw",@nobits,unique,3
+        .balign 32
+        .globl second
+        second: .skip 4
+    """)
+    image = Path("interleaved")
+    run(ref, "-o", image, obj)
+    run(ref, "--check", image, obj)
+    run(ref, "--audit", image, obj)
+    execute(image, 0)
+    data = image.read_bytes()
+    table = symbols(image)
+    first, wide, second = (table[k][0] for k in ("first", "wide", "second"))
+    require(first % 32 == 0 and second == first+32, "ordinary siblings were separated")
+    require(wide > second and wide % 1048576 == 0 and len(data) < 24576, "over-aligned BSS")
+    rows = [struct.unpack_from("<3Q", data, p+16) for p in named_sections(data, ".bss.aligned")]
+    require([(addr, size) for addr, _, size in rows] == [(first, 36), (wide, 4)], rows)
+    require([(a, f, m) for flags, _, a, f, m in loads(data) if flags == 6] ==
+            [(first, 0, 36), (wide, 0, 4)], "a large gap consumed space")
+
+
 def many_inputs(ref):
     # One program header per input would exceed Linux's 64 KiB PHDR limit.
     count = 1172
@@ -562,6 +599,7 @@ def check(ref, bald):
     extra = check_selectors(ref, gnu, files)
     check_counter(ref, linkers, files)
     check_headers(ref, linkers, gnu, files)
+    check_mixed_alignment(ref)
     many_inputs(ref)
     check_padding(ref)
     script = Path("placement.ld")
