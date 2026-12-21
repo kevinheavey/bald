@@ -356,3 +356,23 @@ fn a_partial_link_of_wasm64_objects_needs_mwasm64() {
         t.run_ok(linker, &["-r", "-mwasm64", p(&object), "-o", p(&out)]);
     }
 }
+
+#[test]
+fn partial_export_names_yield_to_the_global_body() {
+    let Some(t) = W::new() else { return };
+    // Both bodies ask for `ex_f`, as when LLVM copies a function's
+    // `export_name` onto the local `.L<f>_bitcast*` wrapper it makes for a
+    // call with another signature. A final link exports the global body.
+    let obj = t.cc(
+        "shared_export_name",
+        "__attribute__((export_name(\"ex_f\"),used)) static int g(int x){return x+100;} \
+         __attribute__((export_name(\"ex_f\"))) int f(int x){return x+1;}",
+    );
+    let direct = t.link(&[&obj], &[], BALD);
+    assert_eq!(execute(&direct, "e.ex_f(1)"), json!(2));
+    // wasm-ld 23 drops `export_name` exports from partial output, so only
+    // Bald's partial link is checked.
+    let partial = t.partial(&[&obj], &[], BALD);
+    let out = t.link(&[&partial], &[], BALD);
+    assert_eq!(execute(&out, "e.ex_f(1)"), json!(2));
+}

@@ -290,16 +290,30 @@ pub fn emit(
                 continue;
             }
             let value = values[&target];
-            let label = Cow::Borrowed(label.as_str());
-            if let Some(old) = exports.insert(label.clone(), value) {
-                ensure!(old == value, "conflicting export {label}");
+            // LLVM copies `export_name` onto the local `.L<f>_bitcast*`
+            // wrapper it makes when f is called with another signature, so
+            // an LTO object can name two bodies. As in a final link, a body
+            // only a local symbol names yields the name to a global one.
+            let local = objects[target.0].symbols[target.1].local();
+            match exports.entry(Cow::Borrowed(label.as_str())) {
+                std::collections::btree_map::Entry::Vacant(entry) => {
+                    entry.insert((value, local));
+                }
+                std::collections::btree_map::Entry::Occupied(mut entry) => {
+                    let (old, old_local) = *entry.get();
+                    if old_local && !local {
+                        entry.insert((value, local));
+                    } else {
+                        ensure!(old == value || (local && !old_local), "conflicting export {}", entry.key());
+                    }
+                }
             }
         }
     }
     if !exports.is_empty() {
         p.clear();
         uint(&mut p, exports.len() as u32);
-        for (label, index) in exports {
+        for (label, (index, _)) in exports {
             name(&mut p, &label);
             p.push(0);
             uint(&mut p, index);
