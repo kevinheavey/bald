@@ -133,6 +133,16 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   of the described inputs. Ties keep input order. Linux's module script
   does this for `__patchable_function_entries`, where the orphan text
   sections all start at zero. The first linked input determines `sh_link`.
+  The Gentoo 6.18.67 and Vanilla 7.3.9 replays checked the targets and
+  allocated contents of 10,000 modules. Compare relocation records by
+  target and offset when the input tables arrive in different orders.
+- When comparing BTF on those builds, account for the base kernel's
+  type graph and for section order in the input to pahole. In 43 modules
+  pahole 1.31 missed 84 per-CPU variables with GNU ld's section order.
+  A non-allocated debug section starting at zero can cover the same address
+  as `.data..percpu` in an ET_REL file. Permuting only the section headers
+  reproduced the effect. Restricting pahole's address lookup to allocated
+  sections produced matching BTF with either order.
 - `-r` keeps a global defined only in a discarded COMDAT group copy as an
   undefined symbol of the same binding, as lld does, even when nothing
   references it; GNU ld drops it (ld-elf/undefweak-1). Final links drop it in
