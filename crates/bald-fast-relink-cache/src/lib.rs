@@ -85,7 +85,7 @@ pub fn fast_relink_declining<'arg: 'r, 'link: 'r, 'r>(
         })
     };
     let reads = inspect::Reads {
-        digests: None,
+        digests: cache.probe_digests(),
         limit,
         map: false,
         map_medium: false,
@@ -153,7 +153,7 @@ pub fn null_relink<'arg>(
     changed: FastRelinkMiss,
 ) -> Result<NullUpdatePlan, FastRelinkMiss> {
     let reads = inspect::Reads {
-        digests: None,
+        digests: cache.probe_digests(),
         limit: FAST_RELINK_POLICY.max_rehash_bytes(),
         map: false,
         map_medium: false,

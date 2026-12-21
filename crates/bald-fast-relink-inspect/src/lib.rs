@@ -100,7 +100,12 @@ fn unchanged(check: &FileCheck<'_>, observed: Option<MetadataIdentity>) -> Optio
     // Streamed bytes are hashed whole, which an object's hash without its
     // debug sections is not.
     let sans_debug = bald_input_fingerprint::macho_sans_debug();
-    if !cfg!(target_os = "linux") || check.chash == UNKNOWN_CONTENT_HASH || before.size != check.size || wide || sans_debug {
+    if !cfg!(target_os = "linux")
+        || check.chash == UNKNOWN_CONTENT_HASH
+        || before.size != check.size
+        || wide
+        || sans_debug
+    {
         return None;
     }
     // The in-place proof and then the re-placing patch's prove one relink.
@@ -321,7 +326,7 @@ fn inspect_candidate<P>(
     {
         return Err(FastRelinkMiss::PatchProofFailed);
     }
-    let new_content_hash = hashed.unwrap_or_else(|| probe_hash(&data));
+    let new_content_hash = hashed.unwrap_or_else(|| candidate_hash(limit, check, &data));
     record_digest(limit, check, &data, new_content_hash);
     if candidate.kind == CandidateKind::SameSize {
         if data.len() as u64 != check.size {
@@ -382,7 +387,7 @@ fn inspect_serial<P: Send>(
                     let candidate = &some[index];
                     let observed = cfg!(target_os = "macos").then_some(candidate.observed).flatten();
                     let (data, time) = read_candidate(candidate.check, observed, limit)?;
-                    let hash = probe_hash(&data);
+                    let hash = candidate_hash(limit, candidate.check, &data);
                     Some((data, time, hash))
                 })
                 .collect();
@@ -397,9 +402,17 @@ fn inspect_serial<P: Send>(
             let observed = cfg!(target_os = "macos").then_some(candidate.observed).flatten();
             let inspected = match same {
                 Some(same) => same,
-                None => {
-                    inspect_candidate(par, loaded, candidate, can_patch, candidates.len(), observed, limit, build, read)?
-                }
+                None => inspect_candidate(
+                    par,
+                    loaded,
+                    candidate,
+                    can_patch,
+                    candidates.len(),
+                    observed,
+                    limit,
+                    build,
+                    read,
+                )?,
             };
             // Objects that keep their size when rebuilt are found changed one
             // by one: past what the backend places sooner than a full link,
@@ -515,7 +528,7 @@ fn inspect_bulk_rename<P: Send>(
         if !resize_fits(par, candidate, &data, limit) {
             return None;
         }
-        let content_hash = probe_hash(&data);
+        let content_hash = candidate_hash(limit, check, &data);
         record_digest(limit, check, &data, content_hash);
         if candidate.kind == CandidateKind::SameSize && data.len() as u64 == check.size && content_hash == check.chash {
             Some(RenameProbe::Repair(cache_repair(loaded, check, verified_time)))
@@ -557,11 +570,35 @@ fn inspect_bulk_rename<P: Send>(
     Ok(result)
 }
 
+// An ELF re-placement can follow a null or in-place probe of the same
+// rebuilt archive. The second proof opens it again. Only an identical
+// generation can carry the digest and its member offsets to the new view.
+fn candidate_hash(reads: Reads<'_>, check: &FileCheck<'_>, data: &InputBytes) -> u64 {
+    if !reads.requires_patch_entry
+        && reads.rebuilt_limit.is_some()
+        && data.starts_with(b"!<arch>\n")
+        && let Some(digests) = reads.digests
+        && let Some((hash, members)) =
+            digests.archive(std::path::Path::new(check.disk_path.as_ref()), data.generation())
+    {
+        if let Some(members) = members {
+            bald_input_fingerprint::archive::note(data, hash, members);
+        }
+        return hash;
+    }
+    probe_hash(data)
+}
+
 fn record_digest(reads: Reads<'_>, check: &FileCheck<'_>, data: &InputBytes, hash: u64) {
     if let Some(digests) = reads.digests
         && (data.starts_with(b"!<arch>\n") || data.starts_with(b"!<thin>\n"))
     {
-        digests.record(std::path::Path::new(check.disk_path.as_ref()), data.generation(), hash);
+        let path = std::path::Path::new(check.disk_path.as_ref());
+        if reads.requires_patch_entry {
+            digests.record_archive(path, data.generation(), hash, bald_input_fingerprint::archive::members(data, hash));
+        } else {
+            digests.record(path, data.generation(), hash);
+        }
     }
 }
 

@@ -54,9 +54,13 @@ struct Bound {
     time: NoteTime,
     hash: u64,
 }
+// Offset, length and digest in the complete raw archive.
+type Members = std::sync::Arc<[(usize, usize, u64)]>;
+
 #[derive(Default)]
 struct State {
     probes: HashMap<Generation, u64>,
+    members: HashMap<Generation, Members>,
     views: HashMap<(usize, usize), Bound>,
 }
 #[derive(Default)]
@@ -84,6 +88,33 @@ impl Digests {
             });
         }
     }
+    /// Keep the member hashes from an ELF archive probe, if the whole
+    /// archive still belongs to the same opened generation.
+    pub fn record_archive(&self, path: &Path, generation: Option<Generation>, hash: u64, members: Option<Members>) {
+        self.record(path, generation, hash);
+        if let (Some(key), Some(parts)) = (generation, members) {
+            self.state.with(|state| {
+                if hash != 0 && state.probes.get(&key) == Some(&hash) {
+                    state.members.insert(key, parts);
+                }
+            });
+        }
+    }
+
+    /// The caller obtained this generation from the new complete mapping.
+    /// Conflict, recency or a path replacement forces a fresh read.
+    pub fn archive(&self, path: &Path, generation: Option<Generation>) -> Option<(u64, Option<Members>)> {
+        let key = generation?;
+        if !self.present.load(Ordering::Relaxed) {
+            return None;
+        }
+        let found = self.state.with(|state| {
+            let hash = *state.probes.get(&key)?;
+            (hash != 0).then(|| (hash, state.members.get(&key).cloned()))
+        })?;
+        key.current(path).then_some(found)
+    }
+
     /// Bind the full loader's exact raw view only after its opened generation
     /// agrees before and after reading. Transcoded and racy reads stay outside.
     pub fn bind(&self, file: &File, before: &Metadata, data: &[u8], time: NoteTime) {

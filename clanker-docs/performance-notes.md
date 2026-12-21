@@ -2168,6 +2168,37 @@ with the same option measured 3.5% faster (unadjusted paired 95% interval
 bytes matched, including six-target GNU and LLD comparisons with
 functions referring to rejected candidates.
 
+### Probing a rebuilt archive twice during one ELF relink (Ryzen 9 7950X3D, 2026-12-21)
+
+A Rust edit rewrites its crate's rlib even when one member changes. A
+null or in-place probe can hash the archive, decline the edit and then
+the ELF re-placing proof opens and hashes it again. Pass the original
+digest and member hashes through the link's existing digest store.
+Reuse is limited to complete raw mappings of the same opened Linux file
+generation. Conflicting hashes, an unverified clock, recent writes or a
+different file at the path still require hashing. The next invocation
+starts without these hints.
+
+Captured the inputs at the first 24 edits plus the base of each pinned
+December Cargo series, then replayed them without compilation, on warm
+ext4. Restored the Rust name changes, including empty raw-dylib search
+directories, and rotated the two incremental links each step. Reversed
+the order in a second pass starting with fresh private caches. The
+baseline was 58cbe83fcb, the candidate also included the two subsequent
+ICF changes (neither command folds). All 96 paired edit outputs matched
+byte for byte. Each passed its commit's Ruff fixture checks or
+rust-analyzer highlight and parse checks against the full build.
+
+In Ruff 15 of 24 edits each time took the small patch route with a
+17 MiB archive. Across both passes their proof time was 219 -> 193 ms,
+parent 336 -> 315 ms (24 of 30 faster) and completion 616 -> 595 ms.
+Including all edits, parent totals were 1397 -> 1368 ms and completion
+2427 -> 2418 ms. Rust-analyzer's analogous archive was 108 MiB, already
+past the 64 MiB limit of the first probe. Its 48 relinks took
+5792 -> 5757 ms through parent exit and 7583 -> 7530 ms to completion.
+Treat these totals as descriptive. They exclude the starting link and
+include recording the cache on the first relink.
+
 ## ELF relinks with a large version script (i9-14900K, 2026-12-20)
 
 Even an unchanged Bevy link checks the 195 MiB export list. The existing
