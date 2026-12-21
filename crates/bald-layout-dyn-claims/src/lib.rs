@@ -257,6 +257,12 @@ pub fn configure<'link>(
             plan.address_sensitive = true;
         }
         for group in &mut plan.order_groups {
+            if let bald_layout_script_types::ScriptOrderGroup::Sorted(sorted) = group {
+                // Each record group a slot became, or none, keeps the slot's key.
+                sorted.keys = (sorted.range.clone().zip(&sorted.keys))
+                    .flat_map(|(old, key)| std::iter::repeat_n(*key, positions[old + 1] - positions[old]))
+                    .collect();
+            }
             let range = group.range_mut();
             *range = positions[range.start]..positions[range.end];
         }

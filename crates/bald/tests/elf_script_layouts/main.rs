@@ -102,6 +102,7 @@ mod silent_wrong_layouts;
 mod sizeof_headers_thresholds;
 mod sizeof_inside_section_bodies;
 mod sort_pattern_composition;
+mod sorted_dynamic_relocation_claims;
 mod start_stop_marker_visibility;
 mod support;
 mod synthetic_relocation_tables;
