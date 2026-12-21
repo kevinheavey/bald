@@ -115,7 +115,7 @@ def invalid(ref, obj):
         Path("bad.o").write_bytes(changed)
         run(ref, "-o", "bad", *ARGS, "bad.o", failure="uncaught exception")
         require(not Path("bad").exists(), "published invalid C++ image")
-    typed = SOURCE.replace("catch (...)", "catch (const std::length_error&)")
+    typed = SOURCE.replace("catch (...)", "catch (const std::bad_array_new_length&)")
     run("g++", *FLAGS, "-O1", "-c", "-x", "c++", "-", "-o", "typed.o", source=typed)
     run(ref, "-o", "bad", *ARGS, "typed.o", failure="unsupported C++ type")
 

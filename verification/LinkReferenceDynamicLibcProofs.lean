@@ -146,17 +146,18 @@ theorem catchType (c : Certificate x b) {e : Exceptions.Expected}
     0 < t.index ∧ r.lsda ≤ p ∧ p+4*t.index = r.lsda+r.payload.length ∧
     number b p 4 ≠ 0 ∧ rip (bias+p) (number b p 4) = bias+t.slot ∧
     Cxx.stdlib ∈ c.obj.dir.needed ∧
-    ∃ (i : Nat) (s : Relr.Dynamic.Symbol), c.obj.raw[i]? = some ⟨t.name,0x11,0,0,0⟩ ∧
-      c.obj.vers.entries[i]? = some (some ⟨Cxx.typeVersion,false,some Cxx.stdlib⟩) ∧
-      c.obj.symbols[i]? = some s ∧ Relr.Dynamic.Request.mk t.slot (.absolute s 0) ∈ c.obj.rs ∧
+    ∃ i, i = (c.obj.raw.map DynSym.name).idxOf t.name ∧
+      c.obj.raw[i]? = some ⟨t.name,0x11,0,0,0⟩ ∧
+      c.obj.vers.entries[i]? = some (some ⟨Cxx.typeVersion t.name,false,some Cxx.stdlib⟩) ∧
+      ∃ s, c.obj.symbols[i]? = some s ∧ Relr.Dynamic.Request.mk t.slot (.absolute s 0) ∈ c.obj.rs ∧
       ∀ scope, applies scope c.obj.mem c.obj.rs →
         ∀ schedule, List.Perm schedule (c.obj.rs.map Relr.Dynamic.Request.lower) →
           ∃ v, ResolvedWith false scope s v ∧
             peek 8 (relocate scope c.obj.mem c.obj.rs bias schedule) t.slot = v % 2^64 := by
   obtain ⟨_,_,_,_,rows⟩ := c.exceptions e (by simp [has])
   obtain ⟨_,_,_,_,_,types⟩ := rows r member
-  obtain ⟨pos,fit,reach,field,nz,lib,i,_,raw,ver,s,ref,req⟩ := types t typed
-  refine ⟨pos,?_,?_,nz,?_,lib,i,s,raw,ver,by simpa using ref,req,?_⟩
+  obtain ⟨pos,fit,reach,field,nz,lib,i,_,idx,raw,ver,s,ref,req⟩ := types t typed
+  refine ⟨pos,?_,?_,nz,?_,lib,i,idx,raw,ver,s,by simpa using ref,req,?_⟩
   · exact Nat.le_add_right _ _
   · unfold Exceptions.Placed.typeField
     omega
@@ -164,5 +165,32 @@ theorem catchType (c : Certificate x b) {e : Exceptions.Expected}
     exact displacement reach bias
   · intro scope ok schedule pm
     exact ((apply_sound ok bias pm).1 _ req).2
+
+/-- If the thrower's indirect operand names the type selected by a
+handler, both indirections receive the very same RTTI pointer. The
+loader can process their GLOB_DAT and absolute requests in either order. -/
+theorem typeAgreement (c : Certificate x b) {e : Exceptions.Expected}
+    (has : x.exceptions = some e) {r : Exceptions.Placed} (member : r ∈ e.records)
+    {t : Exceptions.TypeEntry} (typed : t ∈ r.types)
+    {a : Access} (mem : a ∈ x.fixups.indirect)
+    (same : a.sym = (c.obj.raw.map DynSym.name).idxOf t.name)
+    (bias : Nat) {scope} (ok : applies scope c.obj.mem c.obj.rs)
+    {schedule} (pm : List.Perm schedule (c.obj.rs.map Relr.Dynamic.Request.lower)) :
+    let p := addr x.layout.spots ".text" + a.offset
+    let got := x.fixups.target x.layout.spots a
+    let image := relocate scope c.obj.mem c.obj.rs bias schedule
+    rip (bias+(p+a.operand.width)) (number b p 4) = bias+got ∧
+    rip (bias+r.typeField t) (number b (r.typeField t) 4) = bias+t.slot ∧
+    peek 8 image got = peek 8 image t.slot := by
+  obtain ⟨_,code,s,access,_,read⟩ := indirectAccess c mem bias
+  obtain ⟨_,_,_,_,edge,_,i,idx,_,_,s',handler,_,load⟩ := catchType c has member typed bias
+  rw [same,← idx] at access
+  have eq := Option.some.inj (access.symm.trans handler)
+  subst s'
+  obtain ⟨v,hv,h⟩ := read _ ok _ pm
+  obtain ⟨w,hw,k⟩ := load _ ok _ pm
+  rw [← resolveWith_iff] at hv hw
+  have value := Option.some.inj (hv.symm.trans hw)
+  exact ⟨code,edge,h.trans (value ▸ k.symm)⟩
 
 end LinkReference.Dynamic.Libc

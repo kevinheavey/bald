@@ -137,7 +137,7 @@ the exact return addresses of two nested calls in a PIE.
 ## C++ exceptions in a PIE
 
 The x86-64 [glibc frontend](link-tls.md#glibc-startup) links GCC
-objects with a GNU as zPLR CIE alongside ordinary C and C++ code.
+and Clang objects with a zPLR CIE alongside ordinary C and C++ code.
 Cleanups, typed handlers and a final catch-all can all execute inside
 the PIE, including across translation units.
 
@@ -146,6 +146,7 @@ python3 verification/link_libc_cxx.py "$LEAN_PATH/LinkReferenceDynamicMain" --ba
 python3 verification/link_libc_types.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
 python3 verification/link_libc_mixed.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
 python3 verification/link_libc_cxx_objects.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
+python3 verification/link_libc_throw.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf --clang clang
 ```
 
 The [reader](../verification/LinkReferenceDynamicExceptionInput.lean) checks
@@ -165,12 +166,24 @@ nested handlers and a cleanup on the path of a rethrow.
 
 The [ABI reader](../verification/LinkReferenceDynamicExceptionAbi.lean)
 counts type fields backwards from the end of the LSDA. A null catch-all type must end
-every chain which uses it. Each typed field must have a
-PC32 relocation to a weak hidden pointer in a COMDAT group and that
-pointer must have one absolute relocation to its RTTI object. This
-profile supports `std::out_of_range`, `std::bad_alloc` and `std::exception`
-from libstdc++ at GLIBCXX_3.4. User-defined types and other action
-encodings are outside this profile.
+every chain which uses it. Each typed field uses PC32 to reach a pointer
+with one absolute relocation to the RTTI object. GCC supplies a weak
+hidden reference in a COMDAT group. Clang can use a section symbol and
+a byte offset into local data. The reader checks alignment, bounds and
+the relocation on that specific word. Multiple type pointers can share
+one section.
+
+The external ABI includes scalar RTTI at CXXABI_1.3 and standard
+exceptions such as `std::out_of_range`, `std::length_error`,
+`std::bad_alloc` and `std::exception` at GLIBCXX_3.4. For a direct
+`throw`, the compiler calls `__cxa_allocate_exception` and passes a
+type pointer to `__cxa_throw`. The [mixed compiler replay](../verification/link_libc_throw.py)
+compiles separate throwers and handlers with GCC and Clang, links all
+four combinations and checks the types, catch-all and cleanup. It uses
+`-fPIC` and initial-exec TLS. `Libc.typeAgreement` proves that when
+the thrower's GOT operand selects the handler's type, the two physical
+slots receive identical addresses under every valid relocation order.
+User-defined types and other action encodings are outside this profile.
 
 GCC can split a function into hot and cold parts. Each FDE keeps its
 own LSDA and code range. A cleanup table can have no calls. A cold

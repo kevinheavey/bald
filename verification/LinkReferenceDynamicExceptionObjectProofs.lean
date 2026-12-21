@@ -32,6 +32,16 @@ theorem sameSlot (other : t ∈ slots) (eq : s.reference = t.reference) :
   | none => have miss := List.find?_eq_none.mp h t other; simp at miss
   | some => rfl
 
+/-- LLVM section-relative pointers never enter the competition
+between named GNU references, including other words in the same file. -/
+theorem localSlot (localRef : s.reference = []) (named : ∀ t ∈ slots, t.reference ≠ []) :
+    winner slots s = s := by
+  have miss : slots.find? (fun t => t.reference == s.reference) = none := by
+    apply List.find?_eq_none.mpr
+    intro t mem
+    simp [localRef,named t mem]
+  simp [winner,miss]
+
 /-- Every original reference has exactly one surviving pointer
 identity, independent of the number of copies in other objects. -/
 theorem retained (mem : s ∈ slots) :

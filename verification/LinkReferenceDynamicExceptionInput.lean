@@ -1,6 +1,6 @@
 import LinkReferenceDynamicLsda
 
-/-! Decode the GCC and rustc exception frames. The personality is indirect,
+/-! Decode GCC, Clang and rustc exception frames. The personality is indirect,
 and the language-specific data areas (LSDAs) use function-relative call
 sites. Preserve the actions and track the type fields needing relocation. -/
 namespace LinkReference.Dynamic
@@ -71,7 +71,8 @@ two and its CIE consumes the personality relocation. -/
 private def readFrames (lang : Language) (uses : List RustStd.Use) (b : ByteArray)
     (f : FileInfo) (u : UnitFile) (eh : Section) (tables : List Part) : ResultOf Input := do
   let [rela] := tablesFor f eh | throw "expected exception frame RELA"
-  need (eh.kind == (if lang.rustStd then Cfi.x86Unwind else 1) && eh.flags == 2 && eh.size ≥ 32 &&
+  let llvm := eh.kind == Cfi.x86Unwind
+  need ((llvm || (!lang.rustStd && eh.kind == 1)) && eh.flags == 2 && eh.size ≥ 32 &&
     (f.symbols.toList.all fun s => s.sect != eh.index || s.name.isEmpty) &&
     rela.kind == 4 && rela.link == f.table && rela.stride == 24 && rela.size%24 == 0)
     "invalid exception frame section"
@@ -97,7 +98,8 @@ private def readFrames (lang : Language) (uses : List RustStd.Use) (b : ByteArra
           Relr.Store.read (bytes b) q 32 == Cfi.exceptionCie [0,0,0,0]) "invalid zPLR CIE"
         let sym ← pcTarget b f p (off+19)
         need (number b (p+16) 8 == 0) "invalid personality addend"
-        let slot ← readSlot b f u sym lang.reference lang.data lang.personality lang.rustStd
+        let data := if llvm then ascii ".data." ++ lang.reference else lang.data
+        let slot ← readSlot b f u sym lang.reference data lang.personality llvm
         special := some (off,slot)
         off := off+32
         p := p+24
@@ -126,7 +128,8 @@ private def readFrames (lang : Language) (uses : List RustStd.Use) (b : ByteArra
   let types := records.flatMap Record.types
   need ((tables.flatMap fun t => t.block.sites.filter (·.kind != .literal)).length == types.length)
     "unsupported LSDA relocation"
-  let slots := personality :: (types.map Handler.slot).eraseDups
+  let shared := (types.map Handler.slot).filter fun s => !s.reference.isEmpty
+  let slots := personality :: shared.eraseDups
   need (slots.length == u.object.groups.length && decide (slots.map Slot.id).Nodup)
     "unexpected exception group"
   let x := grouped lang uses slots plain.reverse records.reverse

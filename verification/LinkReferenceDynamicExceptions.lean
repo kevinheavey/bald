@@ -33,7 +33,7 @@ def placeRecord (base : Nat) (bases : LinkPlan.Layout) (r : Record) :
   let lsda := data.address+r.addend
   let types ← r.types.mapM fun t => do
     let some ptr := bases.find? (·.id == t.slot.id) | throw "unplaced type reference"
-    return TypeEntry.mk t.index ptr.address t.slot.target
+    return TypeEntry.mk t.index (ptr.address+t.slot.offset) t.slot.target
   -- Compute the expected payload from the decoded handler indices,
   -- independently of the ordinary relocation writer used by the PIE.
   let patches ← types.mapM fun t => do
@@ -82,8 +82,9 @@ def TypeEntry.Installed (t : TypeEntry) (r : Placed) (b : ByteArray) (o : Relr.D
   0 < t.index ∧ 4*t.index ≤ r.payload.length ∧
     fits t.slot p ∧ number b p 4 = disp t.slot p ∧ number b p 4 ≠ 0 ∧
     Cxx.stdlib ∈ o.dir.needed ∧ ∃ i ∈ List.range o.raw.length,
+      i = (o.raw.map Relr.Dynamic.DynSym.name).idxOf t.name ∧
       o.raw[i]? = some ⟨t.name,0x11,0,0,0⟩ ∧
-      o.vers.entries[i]? = some (some ⟨Cxx.typeVersion,false,some Cxx.stdlib⟩) ∧
+      o.vers.entries[i]? = some (some ⟨Cxx.typeVersion t.name,false,some Cxx.stdlib⟩) ∧
       ∃ s ∈ o.symbols[i]?.toList, Relr.Dynamic.Request.mk t.slot (.absolute s 0) ∈ o.rs
 
 instance (t : TypeEntry) (r : Placed) (b : ByteArray) (o : Relr.Dynamic.Dso) :
