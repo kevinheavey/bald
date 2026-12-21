@@ -26,17 +26,21 @@ theorem output_mem {j : Job} {s : OutputSection} (m : s ∈ outputs j) :
   obtain ⟨p,h,rfl⟩ := List.mem_map.mp inside
   exact ⟨mem,h⟩
 
-theorem output_groups (j : Job) :
-    (outputs j).map (fun s => s.placed.group) = (design j).groups := by
+theorem Packing.allocated_groups (n f : Nat) (gs : List Group) :
+    ((allocate n f (runs gs)).flatMap Region.outputs).map (fun s => s.placed.group) = gs := by
   have eq (r : Region) :
       r.outputs.map (fun s => s.placed.group) = r.run.groups := by
     rw [Region.outputs,List.map_map]
     exact arranged ..
-  rw [outputs,List.map_flatMap]
+  rw [List.map_flatMap]
   simp only [eq]
-  have h := congrArg (List.flatMap Run.groups) (inventory (origin + beginAt j) (beginAt j) (batches j))
+  have h := congrArg (List.flatMap Run.groups) (inventory n f (runs gs))
   rw [List.flatMap_map] at h
   exact h.trans (grouped _)
+
+theorem output_groups (j : Job) :
+    (outputs j).map (fun s => s.placed.group) = (design j).groups :=
+  allocated_groups ..
 
 theorem region_part {j : Job} {r : Region} (m : r ∈ regions j) : r.run.first.first ∈ j.parts := by
   rw [← (design j).perm.mem_iff,← output_groups,List.flatMap_map]
@@ -150,7 +154,7 @@ theorem id_eq (l : Layout) (id : Nat) : (atId l id).id = id := by
     have hit := List.find?_some h
     exact eq_of_beq (show (v.id == id) = true from hit)
 
-private theorem lookup_base {l : Layout} (distinct : (l.map Base.id).Nodup)
+theorem lookup_base {l : Layout} (distinct : (l.map Base.id).Nodup)
     {b : Base} (mem : b ∈ l) : atId l b.id = b := by
   induction l with
   | nil => contradiction
@@ -161,25 +165,32 @@ private theorem lookup_base {l : Layout} (distinct : (l.map Base.id).Nodup)
     have neq : x.id ≠ b.id := fun h => distinct.1 (h.symm ▸ List.mem_map_of_mem (f := Base.id) tail)
     simpa [atId,List.find?_cons,neq] using ih distinct.2 tail
 
-theorem distinct_ids {j : Job} (placed : covered j.source (layout j)) :
+theorem distinct_slots {j : Job} (distinct : ((layout j).map Base.id).Nodup) :
     (((slots j).map fun s => s.part.block.id) ++ j.absoluteIds).Nodup := by
-  have distinct := of_decide_eq_true ((Bool.and_eq_true _ _).mp placed).1
-  change ((layout j).map Base.id).Nodup at distinct
   simp only [layout,List.map_append,List.map_map,Function.comp_def,id_eq,Job.absoluteBases] at distinct
   rw [show (fun x : Nat => x) = _root_.id from rfl,List.map_id] at distinct
   have h := (layout_exact j).map (fun p => p.block.id)
   rw [List.map_map] at h
   exact (h.append_right j.absoluteIds).nodup_iff.mpr distinct
 
-theorem address {j : Job} (placed : covered j.source (layout j)) {s : Slot} (m : s ∈ slots j) :
-    atId (layout j) s.part.block.id = s.base := by
-  have distinct := of_decide_eq_true ((Bool.and_eq_true _ _).mp placed).1
+theorem distinct_ids {j : Job} (placed : covered j.source (layout j)) :
+    (((slots j).map fun s => s.part.block.id) ++ j.absoluteIds).Nodup :=
+  distinct_slots (of_decide_eq_true ((Bool.and_eq_true _ _).mp placed).1)
+
+/-- Even when relocations also need alias bases, determining a physical
+slot's address requires only distinct ids in the packed layout. -/
+theorem address_of_nodup {j : Job} (distinct : ((layout j).map Base.id).Nodup)
+    {s : Slot} (m : s ∈ slots j) : atId (layout j) s.part.block.id = s.base := by
   have packed : (((slots j).map Slot.base).map Base.id).Nodup := by
     rw [List.map_map]
-    exact (List.nodup_append.mp (distinct_ids placed)).1
+    exact (List.nodup_append.mp (distinct_slots distinct)).1
   apply lookup_base (b := s.base) distinct
   apply List.mem_append_left
   exact List.mem_map.mpr ⟨s.part,slot_part m,lookup_base (b := s.base) packed (List.mem_map_of_mem m)⟩
+
+theorem address {j : Job} (placed : covered j.source (layout j)) {s : Slot} (m : s ∈ slots j) :
+    atId (layout j) s.part.block.id = s.base :=
+  address_of_nodup (of_decide_eq_true ((Bool.and_eq_true _ _).mp placed).1) m
 
 theorem layout_order (j : Job) (placed : covered j.source (layout j)) :
     layout j = j.parts.map (fun p => atId (layout j) p.block.id) ++ j.absoluteBases := by
@@ -202,7 +213,7 @@ instance (l : Layout) (p q : Part) : Decidable (Apart l p q) := by
 headers. A different segment partition can change SIZEOF_HEADERS. -/
 def ScriptAt (j : Job) (l : Layout) (size : Nat) : Prop :=
   ∀ src ∈ j.options.script,
-    let result := ScriptLayout.replay src j.parts size
+    let result := ScriptLayout.replay src j size
     result.isSome = true ∧ ∀ p ∈ result, ∀ g ∈ p.groups, ∀ a ∈ g.requested,
       ∀ x ∈ place a g.parts g.padding, (atId l x.part.block.id).address = x.addr
 

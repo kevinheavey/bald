@@ -16,14 +16,14 @@ def Unresolved (r : Request) (j : Job) (s : Symbol) :=
   ∃ ms i parts absolute, r.members = .ok ms ∧
     decodeWith r.regular ms r.options .reference = .ok (i,parts,absolute) ∧
     (select j.source.input).map Object.fileSlot = (select i).map Object.fileSlot ∧
-    s ∈ names ∧ lookup i (key s.name.bytes) = none ∧
+    s ∈ available r i parts ∧ lookup i (key s.name.bytes) = none ∧
     ∃ ref ∈ (select i).flatMap Object.refs, ref.key = key s.name.bytes
 
-theorem resolved (ok : resolve r external = .ok p) :
+theorem resolvedWith {loadMap} (ok : resolveWith r loadMap = .ok p) :
     ∃ ps, prepare (supply r p.supplied ps) = .ok p.job ∧
       ∀ s ∈ p.supplied, Unresolved r p.job s ∧
-        value ps s.kind = value (external.getD (programs p.job)) s.kind := by
-  unfold resolve at ok
+        value ps s.kind = value (loadMap p.job) s.kind := by
+  unfold resolveWith at ok
   split at ok
   · rename_i j parsed
     cases ok
@@ -47,16 +47,25 @@ theorem resolved (ok : resolve r external = .ok p) :
     (List.mem_filter.mp mem).1,request.2,request.1⟩,
     beq_iff_eq.mp (List.all_eq_true.mp (checked stable) s mem)⟩
 
-theorem winner (ok : resolve r external = .ok p) {s : Symbol} (mem : s ∈ p.supplied) :
+theorem winnerWith {loadMap} (ok : resolveWith r loadMap = .ok p) {s : Symbol} (mem : s ∈ p.supplied) :
     Unresolved r p.job s ∧ lookup p.job.source.input (key s.name.bytes) =
-      some (assignment (external.getD (programs p.job)) s).defn := by
-  obtain ⟨ps,parsed,claims⟩ := resolved ok
+      some (assignment (loadMap p.job) s).defn := by
+  obtain ⟨ps,parsed,claims⟩ := resolvedWith ok
   obtain ⟨missing,same⟩ := claims s mem
   have assigned : assignment ps s ∈ (supply r p.supplied ps).options.definitions :=
     List.mem_append_right _ (List.mem_map_of_mem mem)
   have win := assignment_wins parsed assigned
   refine ⟨missing,?_⟩
   simpa only [assignment,same] using win
+
+theorem resolved (ok : resolve r external = .ok p) :
+    ∃ ps, prepare (supply r p.supplied ps) = .ok p.job ∧
+      ∀ s ∈ p.supplied, Unresolved r p.job s ∧
+        value ps s.kind = value (external.getD (programs p.job)) s.kind := resolvedWith ok
+
+theorem winner (ok : resolve r external = .ok p) {s : Symbol} (mem : s ∈ p.supplied) :
+    Unresolved r p.job s ∧ lookup p.job.source.input (key s.name.bytes) =
+      some (assignment (external.getD (programs p.job)) s).defn := winnerWith ok mem
 
 theorem published (ok : resolve r none = .ok p) (file : Executable p.job out)
     {s : Symbol} (mem : s ∈ p.supplied) :

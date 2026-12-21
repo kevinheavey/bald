@@ -45,13 +45,16 @@ def offers (o : Dso) : List Offer :=
     else none
 
 def resolveImport (scope : List Offer) (s : Objects.Symbol) : Except String Import := do
-  need (s.binding == 1 && s.value == 0 && s.size == 0) "expected a strong undefined symbol"
+  need ([1,2].contains s.binding && s.value == 0 && s.size == 0) "invalid undefined symbol"
   let (name,request) ← spelling s.name
   need (request.all (·.hidden)) "default version on an import"
   let some imp := scope.find? (fun imp => imp.name == name &&
     match request with
     | none => !imp.hidden
-    | some v => imp.version == some v.name) | throw "unresolved import"
+    | some v => imp.version == some v.name)
+    | if s.binding == 2 && request.isNone && s.other == 0 then
+        return ⟨name,s.kind,[],none⟩
+      else throw "unresolved import"
   need (imp.version.all versionNameOk) "invalid provider version"
   need (s.kind == 0 || s.kind == imp.kind) "import type mismatch"
   return imp.toImport
@@ -59,31 +62,11 @@ def resolveImport (scope : List Offer) (s : Objects.Symbol) : Except String Impo
 structure Reference where
   offset : Nat
   sym : Nat
-  call : Bool
+  source : String
   addend : Nat
   deriving DecidableEq
 
-def references (b : ByteArray) (f : Objects.FileInfo) (undefs : List Objects.Symbol)
-    (r : Objects.Section) : Except String (List Reference) := do
-  let some target := f.sections[r.info]? | throw "bad relocation target"
-  need (r.kind == 4 && r.stride == 24 && r.size%24 == 0 && r.link == f.table &&
-    (target.flags == 3 || target.flags == 6) && target.kind == 1) "expected data or text RELA"
-  let call := target.flags == 6
-  (List.range (r.size/24)).mapM fun i => do
-    let p := r.start + i*24
-    let off := number b p 8
-    let info := number b (p+8) 8
-    let some s := f.symbols[info / 2^32]? | throw "bad relocation symbol"
-    let addend := number b (p+16) 8
-    need (s.sect == 0 && s.binding == 1) "expected external relocation"
-    if call then
-      need (off > 0 && off+4 ≤ target.size && info%2^32 == 4 && addend == 2^64-4 &&
-        [0xe8,0xe9].contains (bytes b (target.start+off-1))) "expected PLT32 call or jump"
-    else
-      need (off+8 ≤ target.size && info%2^32 == 1) "expected in-range R_X86_64_64 import"
-    let idx := (undefs.map Objects.Symbol.name).idxOf s.name
-    need (idx < undefs.length) "missing import slot"
-    return ⟨off,idx+1,call,addend⟩
+def Reference.call (r : Reference) := r.source == ".text"
 
 /-- A bare spelling and an explicit request for its default version
 can select the same row. Other versions retain distinct slot numbers. -/

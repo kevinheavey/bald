@@ -1,4 +1,4 @@
-import LinkReferencePacking
+import LinkReferenceScriptGlobals
 
 /-! A section body is a sequence of contributions, assignments to the
 location counter and assertions. Compute only the distances to reserve,
@@ -8,7 +8,7 @@ open LinkObjects Relr.Dynamic
 
 inductive Event where
   | emit (p : Part)
-  | move (t : Script.Tree)
+  | assign (name : String) (t : Script.Tree)
   | check (t : Script.Tree)
 
 def Event.part : Event → Option Part
@@ -21,21 +21,28 @@ def inputs (es : List Event) := es.filterMap Event.part
 file-backed output. Include any alignment after the explicit movement. -/
 def fitsGap (zero : Bool) (prev next : Nat) := zero || decide (next - prev ≤ 2^20)
 
-def schedule (zero : Bool) (e : Script.Env) (prev : Nat) :
-    List Event → Option (List Nat)
+abbrev Bindings := List (String × Nat × Option String)
+
+structure Schedule where
+  padding : List Nat
+  symbols : Bindings
+
+def schedule (ctx : Globals) (zero : Bool) (e : Script.Env) (prev : Nat) :
+    List Event → Option Schedule
   | [] => do
     guard (fitsGap zero prev e.dot)
-    return [e.dot-prev]
+    return ⟨[e.dot-prev],e.symbols⟩
   | .emit p :: es => do
     let addr := start p e.dot
     guard (fitsGap zero prev addr && addr+p.size < 2^47)
     let next := addr+p.size
-    return (e.dot-prev) :: (← schedule zero {e with dot := next} next es)
-  | .move t :: es => do
-    schedule zero (← Script.assign e "." t) prev es
+    let tail ← schedule ctx zero (ctx.insert e p addr) next es
+    return {tail with padding := (e.dot-prev)::tail.padding}
+  | .assign name t :: es => do
+    schedule ctx zero (← ScriptWords.assign e name t) prev es
   | .check t :: es => do
     let v ← Script.eval e t
     guard (v.n != 0)
-    schedule zero e prev es
+    schedule ctx zero e prev es
 
 end LinkReference.Packing.ScriptLayout

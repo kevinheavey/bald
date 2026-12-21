@@ -8,9 +8,9 @@ open LinkObjects LinkPlan Relr.Dynamic
 def tableSize (b : ByteArray) :=
   Relr.Elf.number b 52 2 + Relr.Elf.number b 54 2 * Relr.Elf.number b 56 2
 
-theorem solved {src : String} {ps : List Part} {cmds : List Script.Command} {out : Plan ps}
-    (ok : solve src ps cmds = some out) :
-    walk (initial src (headerSize (runs out.groups).length)) ps cmds = some out := by
+theorem solved {extra : Nat} {ctx : Globals} {src : String} {ps : List Part} {cmds : List Script.Command} {out : Plan ps}
+    (ok : solve ctx src ps cmds extra = some out) :
+    walk ctx (initial ctx src (headerSize ((runs out.groups).length + extra))) ps cmds = some out := by
   unfold solve at ok
   split at ok
   · rename_i used
@@ -26,7 +26,7 @@ theorem solved {src : String} {ps : List Part} {cmds : List Script.Command} {out
 
 /-- Recover the exact size used in the script from e_ehsize,
 e_phentsize and e_phnum in the emitted image. -/
-theorem read_header_size {j : Job} {b : ByteArray} (image : Executable j b) :
+theorem read_header_size {j : Job} {b : ByteArray} {machine flags : Nat} (image : Executable j b machine flags) :
     headerSize (runs (design j).groups).length =
       Relr.Elf.number b 52 2 + Relr.Elf.number b 54 2 * Relr.Elf.number b 56 2 := by
   have eh : Relr.Elf.number b 52 2 = 64 :=
@@ -40,17 +40,20 @@ theorem read_header_size {j : Job} {b : ByteArray} (image : Executable j b) :
   rfl
 
 theorem replayed {j : Job} {b : ByteArray} {src : String}
-    (image : Executable j b) (fit : ScriptFit j) (source : j.options.script = some src) :
-    replay src j.parts (tableSize b) = some (design j) := by
+    {machine flags : Nat} (image : Executable j b machine flags) (fit : ScriptFit j) (source : j.options.script = some src) :
+    replay src j (tableSize b) = some (design j) := by
   obtain ⟨p,pass⟩ := Option.isSome_iff_exists.mp fit.1
   have same : design j = p := by simp [design,pass]
   rw [proposed,source] at pass
   simp only [plan,Script.bind_ok] at pass
-  obtain ⟨_,_,cs,parsed,_,_,run⟩ := pass
+  obtain ⟨_,_,cs,parsed,_,_,_,run,_,arrays,eq⟩ := pass
+  cases eq
   rw [tableSize,← read_header_size image,same]
-  simpa [replay,parsed] using solved run
+  have walked := solved run
+  simp only [Nat.add_zero] at walked
+  simp [replay,parsed,walked,Script.guard_ok arrays,guard]
 
-theorem positions {j : Job} {b : ByteArray} (image : Executable j b) (fit : ScriptFit j) :
+theorem positions {j : Job} {b : ByteArray} {machine flags : Nat} (image : Executable j b machine flags) (fit : ScriptFit j) :
     ScriptAt j (layout j) (tableSize b) := by
   intro src source
   simp only [replayed image fit source,Option.isSome_some,true_and,Option.mem_some_iff,

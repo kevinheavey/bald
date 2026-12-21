@@ -1,8 +1,8 @@
 import LocalValue.Funs
 
 /-! Local symbols in an ordinary ELF64 input without IFUNCs or relaxation.
-The planner uses this lookup directly. The eager assignment path checks
-the same result in debug builds. -/
+The thunk planner and the eager non-cursor walk share the translated
+ordinary address calculation. -/
 open Aeneas Aeneas.Std Result
 open Locals Locals.bald_input_types Locals.bald_layout_placement
 open Locals.bald_layout_merge_types Locals.bald_elf_abi
@@ -31,6 +31,30 @@ theorem missing (l : LocalLayout) (file : Std.Usize)
     value l file obj index = fail .arrayOutOfBounds := by
   simp [value, Slice.index_usize, row]
 
+/-- The eager walk calls this same function for any live ordinary local.
+The complemented output index must resolve before adding either offset. -/
+theorem liveAddress (s : SectionId) (v : Std.U64) (live : 2 < p.out_sec.val)
+    {os : Slice OutputSection} (placed : os.val[(~~~ p.out_sec).val]? = some out) :
+    ordinary_address os (some (s,p)) false v = ok (some (core.num.U64.wrapping_add
+        (core.num.U64.wrapping_add out.addr p.offset) v)) := by
+  simp [ordinary_address, PlacementTarget.impl.output_section, PlacementTarget.impl.MERGE,
+    OutputSectionId.impl.from_u32, PlacementTarget.impl.output_index, live, Slice.index_usize, placed, lift]
+
+theorem missingOutput (s : SectionId) (v : Std.U64) (live : 2 < p.out_sec.val)
+    {os : Slice OutputSection} (missing : os.val[(~~~ p.out_sec).val]? = none) :
+    ordinary_address os (some (s,p)) false v = fail .arrayOutOfBounds := by
+  simp [ordinary_address, PlacementTarget.impl.output_section, PlacementTarget.impl.MERGE,
+    OutputSectionId.impl.from_u32, PlacementTarget.impl.output_index, live, Slice.index_usize, missing, lift]
+
+theorem specialAddress (os : Slice OutputSection) (s : SectionId) (v : Std.U64)
+    (tag : p.out_sec.val ≤ 2) :
+    ordinary_address os (some (s,p)) false v = ok none := by
+  simp [ordinary_address, PlacementTarget.impl.output_section, PlacementTarget.impl.MERGE,
+    Nat.not_lt_of_ge tag]
+
+theorem absoluteAddress (os : Slice OutputSection) (cell : Option (SectionId × Placement)) (v : Std.U64) :
+    ordinary_address os cell true v = ok none := by rfl
+
 theorem assigned (row : obj.symbols.val[index.val]? = some sym)
     (nonzero : sym.st_shndx.val ≠ 0) (ordinary : sym.st_shndx.val < 0xff00)
     (wide : obj.elf32 = false) (table : l.placements.val[file.val]? = some r)
@@ -47,9 +71,7 @@ theorem assigned (row : obj.symbols.val[index.val]? = some sym)
     SectionId.impl.index, core.slice.Slice.get, cell, core.option.Option.is_some_and,
     value.closure.Insts.CoreOpsFunctionFnOnceTuplePairSectionIdShared4PlacementBool.call_once,
     PlacementTarget.Insts.CoreCmpPartialEqPlacementTarget.eq, DROPPED, PlacementTarget.impl.DROPPED,
-    EH_FRAME_SEC, PlacementTarget.impl.EH_FRAME, eh, drop, PlacementTarget.impl.output_index,
-    PlacementTarget.impl.output_section, PlacementTarget.impl.MERGE, live,
-    OutputSectionId.impl.from_u32, placed, wide, lift]
+    EH_FRAME_SEC, PlacementTarget.impl.EH_FRAME, eh, drop, liveAddress _ _ live placed, wide]
 
 theorem missingFile (row : obj.symbols.val[index.val]? = some sym)
     (nonzero : sym.st_shndx.val ≠ 0) (ordinary : sym.st_shndx.val < 0xff00)

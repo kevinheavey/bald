@@ -1,8 +1,8 @@
 import IndexedList
 import DynScriptPlan
-import LinkPlan
+import LinkScriptKeep
 import LinkCfi
-import LinkReserved
+import LinkArrays
 
 /-! Static ELF64. Names are length-sensitive base-257 numbers, with no
 hashing. Local labels can locate an input section even when its weak
@@ -320,7 +320,8 @@ def metadata (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo) : Resu
 
 def isUnwind (name : List Nat) := name == ".eh_frame".toList.map Char.toNat
 
-def retainedFlag (sec : Section) := sec.flags &&& 0x200000 != 0
+def retainedFlag (sec : Section) :=
+  sec.flags &&& 0x200000 != 0 || LinkArrays.isArray sec.kind
 
 /-- A final static link may keep mergeable input contributions intact.
 Accept only whole fixed-width units and terminated string sequences. -/
@@ -346,7 +347,9 @@ def readPart (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
     need (sec.flags == 2 && sec.kind == 1) "invalid unwind section"
     return none
   need ((sec.kind == 1 || (mode != .certificate && sec.kind == 8) ||
-    (mode == .runtime && sec.kind == Cfi.x86Unwind && isUnwind name)) &&
+    (mode == .runtime && sec.kind == Cfi.x86Unwind && isUnwind name) ||
+    (mode != .certificate && LinkArrays.valid name sec.kind sec.flags sec.size sec.stride (number b (off+48) 8))) &&
+    (mode == .certificate || (LinkArrays.family name).isNone || LinkArrays.isArray sec.kind) &&
     flagsOk mode b f sec && (!isUnwind name || Cfi.valid b f sec (rowOffsets f sec)))
     "unsupported allocated section type, flags or unwind record"
   let id := idx * 65536 + sec.index
@@ -354,7 +357,7 @@ def readPart (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
   let markers ← readMarkers mode idx b f sec
   let labels := f.symbols.toList.filter fun sym => sym.sect == sec.index && !sym.name.isEmpty
   return some (⟨⟨md.object,id,sites,retainedFlag sec,isUnwind name,markers⟩,sec.size,sec.flags,sec.kind == 8,name,
-    number b (off+48) 8,labels,sec.stride⟩,extra)
+    if LinkArrays.isArray sec.kind then 8 else number b (off+48) 8,labels,sec.stride⟩,extra)
 
 def readUnit (idx : Nat) (b : ByteArray) (mode : ReadMode := .certificate) :
     ResultOf (UnitFile × List SizeSite) := do
@@ -381,12 +384,40 @@ structure SymbolName where
 def defaultEntry : SymbolName :=
   ⟨"_start".toList.map Char.toNat,by decide,by decide,by decide⟩
 
+/-- A section-relative assignment has a zero-based output index in the
+reference image. Other producers can use different section numbers. -/
+structure AssignmentOwner where
+  index : Nat
+  name : List Nat
+  addr : Nat
+  /-- Some linkers retain the original zero-size section header. -/
+  empty : Option (List Nat × Nat) := none
+  deriving DecidableEq
+
 structure Assignment where
   name : SymbolName
   value : Nat
+  owner : Option AssignmentOwner := none
+
+def Assignment.index (a : Assignment) :=
+  match a.owner with
+  | some o => o.index + 1
+  | none => shnAbs
+
+theorem Assignment.nonzero (a : Assignment) : a.index ≠ 0 := by
+  unfold index
+  split
+  · exact Nat.succ_ne_zero _
+  · decide
 
 def Assignment.defn (a : Assignment) : Defn :=
   ⟨key a.name.bytes,0,a.value,false,0,0,none⟩
+
+/-- The selected input sections associated with a linker-provided
+section boundary. The addresses are hints for external audits. -/
+structure SectionMarker where
+  name : SymbolName
+  bases : List (Nat × Nat)
 
 structure LinkOptions where
   start : SymbolName := defaultEntry
@@ -394,10 +425,22 @@ structure LinkOptions where
   definitions : List Assignment := []
   archiveMode : ArchiveMode := .lazy
   script : Option String := none
+  markers : List SectionMarker := []
+
+def LinkOptions.assignmentIndex (opt : LinkOptions) (k : Nat) :=
+  ((opt.definitions.find? fun a => a.defn.key == k).map Assignment.index).getD shnAbs
+
+def LinkOptions.marked (opt : LinkOptions) (name : List Nat) :=
+  opt.markers.any fun m => m.name.bytes == name
+
+def LinkOptions.privateMarker (opt : LinkOptions) (name : List Nat) :=
+  opt.marked name && LinkArrays.boundary name
+
+def LinkOptions.hints (opt : LinkOptions) := (opt.markers.flatMap SectionMarker.bases).eraseDups
 
 def LinkOptions.legacy (setting : Option Nat) : LinkOptions :=
   let name : SymbolName := ⟨"setting".toList.map Char.toNat,by decide,by decide,by decide⟩
-  { definitions := setting.toList.map fun v => ⟨name,v⟩ }
+  { definitions := setting.toList.map fun v => ⟨name,v,none⟩ }
 
 /-- Model assignments and required names before archive extraction.
 The history checker has its own fixed input profile and file numbering. -/
@@ -431,8 +474,8 @@ structure Job where
 STV_HIDDEN is more restrictive than STV_PROTECTED despite its lower code. -/
 def Job.visibility (j : Job) (name : List Nat) : Nat :=
   let requests := (select j.source.input).flatMap Object.visibility
-  if requests.contains (name,2) then 2
-  else if requests.contains (name,3) then 3 else 0
+  if requests.contains (name,2) || j.options.privateMarker name then 2
+  else if requests.contains (name,3) || j.options.marked name then 3 else 0
 
 def Job.other (j : Job) (name : List Nat) (info : Nat) :=
   if info / 16 = 0 then 0 else j.visibility name
@@ -467,20 +510,22 @@ def decode (reg arc : List ByteArray) (setting : Option Nat) (mode : ReadMode :=
   decodeWith reg arc (.legacy setting) mode
 
 def LinkOptions.roots (opt : LinkOptions) (i : Input) (d : Defn) :=
-  d.sectionId :: opt.forced.filterMap fun n => (lookup i (key n.bytes)).map Defn.sectionId
+  let required := opt.forced.filterMap fun n => (lookup i (key n.bytes)).map Defn.sectionId
+  d.sectionId :: (required ++ opt.hints.map Prod.fst)
 
 def Part.scriptInput (p : Part) : Relr.Dynamic.Merge.Input :=
   {file := p.block.id / 65536, index := p.block.id % 65536, name := p.name,
    flags := p.flags, kind := if p.zeroFill then 8 else 1, align := max 1 p.alignment, size := p.size}
 
-/-- Only selected objects and winning COMDAT groups participate.
-A KEEP selector never extracts an otherwise unused archive member. -/
+/-- KEEP roots winning sections and the selected targets of references
+from matched, discarded COMDAT groups. It never searches an archive. -/
 def LinkOptions.scriptRoots (opt : LinkOptions) (s : Source) (ps : List Part) : List Nat :=
   match opt.script.bind Relr.Dynamic.Script.script with
   | none => []
   | some cs =>
-    (ps.filter (fun p => belongs s p.block &&
-      Relr.Dynamic.Script.kept cs p.scriptInput)).map (fun p => p.block.id)
+    let matches' := ps.filter fun p => Relr.Dynamic.Script.kept cs p.scriptInput
+    (selectBy s Part.block matches').map (fun p => p.block.id) ++
+      ScriptKeep.targets s (matches'.map Part.block)
 
 def retainedRoots (s : Source) :=
   ((selected s).filter Block.retain).map Block.id
@@ -493,7 +538,7 @@ def selectParts (gc : Bool) (opt : LinkOptions) (mode : ReadMode) (i : Input)
   let s := { base with roots := base.roots ++ (retainedRoots base ++ opt.scriptRoots base parts) }
   let ids := (kept s (lookup i)).map Block.id
   let placed := fun id => id == 0 || ids.contains id || absolute.any (fun sym => sym.defn.sectionId == id)
-  let active := (parts.filter (belongs s ∘ Part.block)).filter (reachable s (lookup i) ∘ Part.block)
+  let active := keptBy s (lookup i) Part.block parts
   let targetPlaced := fun k weak =>
     match lookup i k with
     | some t => placed t.sectionId

@@ -1,9 +1,9 @@
 import LinkBatchSymbols
 
 /-! A normalized size view of the entire input symbol table. Preserve
-the ELF local/global boundary and give each global reference an ID
-equal to its symbol number. The size query can follow that ID to the
-corresponding slot of the file of resolved definitions. A weak miss has
+the ELF local/global boundary. Repeated queries share a representative
+ID. The size query follows that ID to the corresponding slot of the
+file of resolved definitions. A weak miss has
 no definition. This view is fixed before the relocation loop begins. -/
 open Aeneas Aeneas.Std Result Direct Relr.Extracted.Reader
 open Direct.bald_input_types Direct.bald_resolve_types
@@ -55,12 +55,12 @@ private theorem zero : (index 0#u32).val = 0 := by unfold index; scalar_tac
 
 theorem global (x : ApplyInput) (hit : s.rows[n.val]? = some (some t))
     (gl : s.firstGlobal.val ≤ n.val) :
-    Row (s.owner x.obj) (s.res x.resolution) ⟨0#u32,n⟩ n (s.winner n) := by
+    Row (s.owner x.obj) (s.res x.resolution) ⟨0#u32,n⟩ (s.redirect n) (s.winner (s.redirect n)) := by
   refine ⟨by simpa [owner,index] using gl, ⟨s.row,?_,?_⟩,?_⟩
   · change [s.row][(index 0#u32).val]? = _
     rw [zero]; rfl
-  · simpa [row,owner,index,List.getElem?_drop,Nat.add_sub_of_le gl] using idAt hit
-  · simp [res,alloc.vec.Vec.from,alloc.vec.Vec.val,index,idAt hit]
+  · simpa [owner,index] using globalId hit gl
+  · simp [res,alloc.vec.Vec.from,alloc.vec.Vec.val,index,idAt (s.preserves hit)]
 
 private theorem present (s : Symbols) (x : ApplyInput) : FilePresent (s.configure x) := by
   refine ⟨s.row,?_⟩
@@ -77,19 +77,21 @@ def prepared (x : ApplyInput) (tag : Std.U32) (hit : s.rows[n.val]? = some (some
     simpa [owner,index] using entry symbol hit
   let _ := queries
   by_cases gl : s.firstGlobal.val ≤ n.val
-  · refine .fromGlobal (global x hit gl) ?_ rfl ⟨0#u8,?_,by decide⟩
-    · have target : (s.winner n).def =
-          if t.weak_undefined then .WeakUndef else .Section ⟨0#u32,n⟩ := by
-        simp [winner,hit]
+  · have chosen := s.preserves hit
+    refine .fromGlobal (global x hit gl) ?_ rfl ⟨0#u8,?_,by decide⟩
+    · have target : (s.winner (s.redirect n)).def =
+          if t.weak_undefined then .WeakUndef else .Section ⟨0#u32,s.redirect n⟩ := by
+        simp [winner,chosen]
       rw [target]
       split
       · rename_i undef
         rw [weak undef]
         exact .weak (by rfl)
-      · refine .defined (file := s.owner x.obj) ?_ atRow
-        change [s.owner x.obj][(index 0#u32).val]? = _
-        rw [zero]; rfl
-    · simpa [configure,profile,index] using entry (fun _ => 0#u8) hit
+      · refine .defined (file := s.owner x.obj) ?_ ⟨symbol t,?_,rfl⟩
+        · change [s.owner x.obj][(index 0#u32).val]? = _
+          rw [zero]; rfl
+        · simpa [owner,index] using entry symbol chosen
+    · simpa [configure,profile,index] using entry (fun _ => 0#u8) chosen
   · exact .fromLocal (by simp [configure,owner,index]; omega) atRow
 
 end LinkReference.Batch.Symbols

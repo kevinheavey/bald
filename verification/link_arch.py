@@ -10,9 +10,21 @@ import tempfile
 
 from link_arch_aarch64 import immediates
 from link_arch_archive import archives
+from link_arch_audit import audits
+from link_arch_base import bases
+from link_arch_frame_scripts import script_frames
+from link_arch_frames import frames
+from link_arch_gnu import gnu_frames
 from link_arch_got import static_got
+from link_arch_isa import regions
+from link_arch_offsets import offsets
+from link_arch_pairs import pairs
 from link_arch_relax import alignment, cascade, widths
 from link_arch_riscv import addresses, compiler, control, differences
+from link_arch_tables import tables
+from link_arch_veneers import veneers
+from link_arch_script import script_data
+from link_arch_script_relax import resized
 from link_arch_tools import (assemble, compare, damage, distant, execute, reference, reject,
                              signed, word, word_at)
 from link_reference_tools import at, require, run, symbol_table_header
@@ -326,6 +338,7 @@ def main():
         args.bald = args.bald.resolve()
     with tempfile.TemporaryDirectory() as directory, chdir(directory):
         aarch64(args)
+        veneers(args)
         immediates(args)
         riscv(args)
         control(args)
@@ -333,11 +346,22 @@ def main():
         differences(args)
         compiler(args)
         alignment(args)
+        offsets(args)
+        regions(args)
         widths(args)
+        bases(args)
         cascade(args)
         freestanding(args)
+        frames(args)
+        script_frames(args)
+        gnu_frames(args)
         archives(args)
         static_got(args)
+        tables(args)
+        pairs(args)
+        audits(args)
+        script_data(args)
+        resized(args)
 
 
 if __name__ == "__main__":

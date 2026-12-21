@@ -1,5 +1,5 @@
 use crate::{BinOptions, MergePreparation};
-use anyhow::{Context, Result};
+use anyhow::Result;
 use bald_elf_types::SHT_NOBITS;
 use bald_input_storage::{LinkStorage, par_collect_ok};
 use bald_input_types::{FileId, FileRef, InputSectionId};
@@ -157,9 +157,9 @@ pub(super) fn bin<'link>(
                     osec.sh_type = sh_type;
                 }
                 osec.align = osec.align.max(c.align.get());
-                osec.size = c.align.checked_align_up(osec.size).context("output section alignment overflows u64")?;
-                places[ci] = (idx, osec.size);
-                osec.size = osec.size.checked_add(c.size).context("output section size overflows u64")?;
+                let (offset, end) = crate::place(osec.size, c.align, c.size).map_err(anyhow::Error::msg)?;
+                places[ci] = (idx, offset);
+                osec.size = end;
             }
             chunk_places.push(places);
             has_eh_frame |= fb.has_eh_frame;

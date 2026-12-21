@@ -114,14 +114,14 @@ private def publish : IO Unit := do
 
 open Control_bald_elf_replace_image in
 private def previous : IO Unit := do
-  require fn_globals [(7,"::symbols_in"),(38,"::next"),(42,".looked"),(62,".pinned"),
-    (65,".value"),(68,"::entry"),(69,"::and_modify"),(70,"::or_insert")]
+  require fn_globals [(7,"::symbols"),(43,"::next"),(47,".looked"),(63,".pinned"),
+    (66,".value"),(69,"::entry"),(70,"::and_modify"),(71,"::or_insert")]
   sequences "old size hits" fn_globals 1
-    (fun b => [(39,arm (b 0) "Some" "None")])
+    (fun b => [(44,arm (b 0) "Some" "None")])
     (fun b => if b 0 then [1,2,3] else [4])
-    [(68,"::entry",1),(69,"::and_modify",2),(70,"::or_insert",3),(42,"::with",4)]
-    {entry := 39,stop := [38,42]} [39]
-  let some (.construct closure none []) := Aeneas.Control.Data.at? data_fn_globals 69 "_86"
+    [(69,"::entry",1),(70,"::and_modify",2),(71,"::or_insert",3),(47,"::with",4)]
+    {entry := 44,stop := [43,47]} [44]
+  let some (.construct closure none []) := Aeneas.Control.Data.at? data_fn_globals 70 "_102"
     | throw (IO.userError "missing duplicate handler")
   let some (id,_) := programs[2]? | throw (IO.userError "missing global symbol closure")
   let stem := (closure.splitOn "}<'").headD "" ++ "}"
@@ -131,7 +131,7 @@ private def previous : IO Unit := do
   let duplicate := fun t => writes t [
     (0,"_3",.use (.move "_2.0" .other)),(0,"_4",.construct option (some 0) []),
     (0,"(*_3)",.use (.move "_4" .other))]
-  rejectChanges data_fn_ambiguous duplicate [(0,"_4",.construct option (some 1) [.move "_80" .other])]
+  rejectChanges data_fn_ambiguous duplicate [(0,"_4",.construct option (some 1) [.move "_96" .other])]
 
 open Control_bald_elf_replace in
 private def sizes : IO Unit := do

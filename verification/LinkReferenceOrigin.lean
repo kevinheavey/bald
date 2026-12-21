@@ -72,7 +72,7 @@ def Origin (inputs : List ByteArray) (p : Part) (idx : Nat) (b : ByteArray)
     (f : FileInfo) (s : Section) :=
   inputs[idx]? = some b ∧ readInfoAs 8 1 b = .ok f ∧ s ∈ f.sections.toList ∧
   p.block.id = idx * 65536 + s.index ∧ p.size = s.size ∧ p.flags = s.flags ∧
-  (if p.zeroFill then s.kind = 8 else s.kind = 1) ∧
+  (if p.zeroFill then s.kind = 8 else LinkArrays.initialized s.kind) ∧
   (∃ md, metadata idx b .reference f = .ok md ∧
     readPart idx b .reference f md s = .ok (some (p,[]))) ∧
   sitesOf .reference idx b f s p.block.id = .ok (p.block.sites,[])
@@ -81,7 +81,7 @@ private theorem part_origin {idx b f md s p}
     (parsed : metadata idx b .reference f = .ok md)
     (ok : readPart idx b .reference f md s = .ok (some (p,[]))) :
     p.block.id = idx * 65536 + s.index ∧ p.size = s.size ∧ p.flags = s.flags ∧
-    (if p.zeroFill then s.kind = 8 else s.kind = 1) ∧
+    (if p.zeroFill then s.kind = 8 else LinkArrays.initialized s.kind) ∧
     (∃ md, metadata idx b .reference f = .ok md ∧
       readPart idx b .reference f md s = .ok (some (p,[]))) ∧
     sitesOf .reference idx b f s p.block.id = .ok (p.block.sites,[]) := by
@@ -99,9 +99,9 @@ private theorem part_origin {idx b f md s p}
   simp only [pure,Except.pure,Except.ok.injEq,Option.some.injEq,Prod.mk.injEq] at h
   obtain ⟨rfl,rfl⟩ := h
   have ht := checked types
-  simp [show (ReadMode.reference == .runtime) = false by rfl] at ht
+  simp [show (ReadMode.reference == .runtime) = false by rfl,LinkArrays.valid,LinkArrays.isArray] at ht
   refine ⟨rfl,rfl,rfl,?_,⟨md,parsed,original⟩,read⟩
-  simp
+  simp [LinkArrays.initialized]
   omega
 
 private theorem part_present {idx b f md s x}
@@ -174,7 +174,7 @@ theorem parse_origin {reg arc gc opt j}
   have eq := assembled.2.1
   rw [assembled.1] at eq
   subst parts
-  dsimp only [selectParts] at rest
+  dsimp only [selectParts,keptBy] at rest
   split at rest <;> try contradiction
   obtain ⟨_,_,next⟩ := bind_read rest
   obtain ⟨_,_,h⟩ := bind_read next

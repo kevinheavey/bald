@@ -67,12 +67,12 @@ theorem internal (c : Certificate x b) {f : LinkLayout.Field} (mem : f ∈ x.fie
 /-- The indirect instruction in the PIE reaches the slot of its
 GLOB_DAT request. In every valid relocation order the slot contains
 the address selected in the supplied runtime scope. -/
-theorem indirectCall (c : Certificate x b) {r : Reference} (mem : r ∈ x.fixups.indirect)
+theorem indirectAccess (c : Certificate x b) {r : Access} (mem : r ∈ x.fixups.indirect)
     (bias : Nat) :
     let p := addr x.layout.spots ".text" + r.offset
     let dest := x.fixups.target x.layout.spots r
-    number b (p-2) 2 = 0x15ff ∧
-    rip (bias+(p+4)) (number b p 4) = bias+dest ∧
+    r.operand.Intact b p ∧
+    rip (bias+(p+r.operand.width)) (number b p 4) = bias+dest ∧
     ∃ s, c.obj.symbols[r.sym]? = some s ∧ Relr.Dynamic.Request.mk dest (.glob s) ∈ c.obj.rs ∧
       ∀ scope, applies scope c.obj.mem c.obj.rs →
         ∀ schedule, List.Perm schedule (c.obj.rs.map Relr.Dynamic.Request.lower) →
@@ -90,14 +90,14 @@ theorem indirectCall (c : Certificate x b) {r : Reference} (mem : r ∈ x.fixups
 the loader processes its RELATIVE request after the symbol requests. -/
 theorem relocatedPointer (c : Certificate x b) {p : LocalPointer} (mem : p ∈ x.fixups.locals)
     (bias : Nat) :
-    let site := addr x.layout.spots ".data" + p.offset
+    let site := addr x.layout.spots p.source + p.offset
     let value := p.value x.layout.spots
     Relr.Dynamic.Request.mk site (.relative value) ∈ c.obj.rs ∧
     ∀ scope, applies scope c.obj.mem c.obj.rs →
       ∀ schedule, List.Perm schedule (c.obj.rs.map Relr.Dynamic.Request.lower) →
         (schedule.map Op.site).count site = 1 ∧
         peek 8 (relocate scope c.obj.mem c.obj.rs bias schedule) site = (bias+value) % 2^64 := by
-  have req := c.installed.2 p mem
+  have req := c.installed.2.1 p mem
   exact ⟨req,fun _ ok _ pm => (apply_sound ok bias pm).1 _ req⟩
 
 open LinkObjects.Unwind
@@ -127,12 +127,42 @@ theorem exceptionTable (c : Certificate x b) {e : Exceptions.Expected}
     Relr.Store.read (bytes b) r.lsda r.payload.length = r.payload ∧
     Relr.Store.read (bytes b) (r.row.fde+21) r.instructions.length = r.instructions := by
   obtain ⟨nonempty,_,_,_,rows⟩ := c.exceptions e (by simp [has])
-  obtain ⟨inFile,fit,field,data,code⟩ := rows r member
+  obtain ⟨inFile,fit,field,data,code,_⟩ := rows r member
   obtain ⟨t,read,ok,_⟩ := FrameIndex.lookup c.frames nonempty
   rw [field]
   refine ⟨⟨t,read,(ok.index_exact _ _).mpr ⟨?_,?_⟩⟩,displacement fit bias,data,code⟩
   · simpa [Exceptions.physical,read,Except.toOption] using inFile
   · simp only [Contains] at inside ⊢
     omega
+
+/-- A positive type filter counts backwards in four-byte units from
+the LSDA end. Follow the physical signed displacement to the RTTI
+slot. Under any valid relocation schedule this slot receives the
+selected object address from the supplied symbol scope. -/
+theorem catchType (c : Certificate x b) {e : Exceptions.Expected}
+    (has : x.exceptions = some e) {r : Exceptions.Placed} (member : r ∈ e.records)
+    {t : Exceptions.TypeEntry} (typed : t ∈ r.types) (bias : Nat) :
+    let p := r.typeField t
+    0 < t.index ∧ r.lsda ≤ p ∧ p+4*t.index = r.lsda+r.payload.length ∧
+    number b p 4 ≠ 0 ∧ rip (bias+p) (number b p 4) = bias+t.slot ∧
+    Cxx.stdlib ∈ c.obj.dir.needed ∧
+    ∃ (i : Nat) (s : Relr.Dynamic.Symbol), c.obj.raw[i]? = some ⟨t.name,0x11,0,0,0⟩ ∧
+      c.obj.vers.entries[i]? = some (some ⟨Cxx.typeVersion,false,some Cxx.stdlib⟩) ∧
+      c.obj.symbols[i]? = some s ∧ Relr.Dynamic.Request.mk t.slot (.absolute s 0) ∈ c.obj.rs ∧
+      ∀ scope, applies scope c.obj.mem c.obj.rs →
+        ∀ schedule, List.Perm schedule (c.obj.rs.map Relr.Dynamic.Request.lower) →
+          ∃ v, ResolvedWith false scope s v ∧
+            peek 8 (relocate scope c.obj.mem c.obj.rs bias schedule) t.slot = v % 2^64 := by
+  obtain ⟨_,_,_,_,rows⟩ := c.exceptions e (by simp [has])
+  obtain ⟨_,_,_,_,_,types⟩ := rows r member
+  obtain ⟨pos,fit,reach,field,nz,lib,i,_,raw,ver,s,ref,req⟩ := types t typed
+  refine ⟨pos,?_,?_,nz,?_,lib,i,s,raw,ver,by simpa using ref,req,?_⟩
+  · exact Nat.le_add_right _ _
+  · unfold Exceptions.Placed.typeField
+    omega
+  · rw [field]
+    exact displacement reach bias
+  · intro scope ok schedule pm
+    exact ((apply_sound ok bias pm).1 _ req).2
 
 end LinkReference.Dynamic.Libc

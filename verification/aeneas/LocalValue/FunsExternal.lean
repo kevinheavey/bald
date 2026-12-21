@@ -7,6 +7,9 @@ open Aeneas Aeneas.Std Result
 
 namespace Locals
 
+def core.mem.maybe_uninit.MaybeUninit.impl.new {T : Type} (x : T) :
+    Result (core.mem.maybe_uninit.MaybeUninit T) := ok (some x)
+
 def std.collections.hash.map.HashMap.impl.len {K V S A : Type}
     (m : std.collections.hash.map.HashMap K V S A) : Result Std.Usize := ok m.size
 

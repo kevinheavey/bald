@@ -35,6 +35,7 @@ def execute(qemu, path, expected):
 def reference(ref, name, machine, inputs):
     run(ref, "-o", name, *inputs)
     run(ref, "--check", name, *inputs)
+    run(ref, "--audit", name, *inputs)
     image = Path(name).read_bytes()
     require(struct.unpack_from("<HH", image, 16) == (2, machine), name)
     addresses = {k: v[0] for k, v in symbols(name).items()}

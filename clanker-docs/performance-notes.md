@@ -3084,6 +3084,85 @@ compares that link with a fresh one. Alternating the size of a
 values and countdowns as the previous build. Both entered the
 longer pause after the fifth counted refusal.
 
+### Keep the worker budget while placing ELF edits before the first full link pool
+
+A successful re-placement can run before the CLI creates its regular
+pool. The replacement path used one worker per MiB of the old image,
+switching to the default Rayon pool at the CPU count. On the 7950X3D a
+40 MiB data contribution was enough to start all 32 threads even with
+`--threads=1`. Substituting the requested width for the CPU count in
+that comparison made *smaller* patches start all 32 as well. Limit
+the worker count first, then compare it with Rayon's configured
+default without starting the global pool. The default may exceed the
+CPU count. Pinned to one CPU with `RAYON_NUM_THREADS=8`, this edit
+started eight threads before the change and one afterwards. Reuse an
+active pool and build a smaller one through the normal execution policy.
+
+A GNU-style x86-64 PIE had an entry point reading a changing word
+from an object whose data alternated between 100,000 and 104,000
+padding bytes. A third object supplied the unchanged data below.
+After a full link and two edits, four pairs per case alternated the
+order on ext4 with `--incremental --stats --no-fork`. Both versions
+re-placed every edit, ran with the expected changed status, matched
+bytes and left the image untouched on an unchanged retry.
+
+| Fixed data | Workers | Median foreground ms before → after | Paired change (95% interval) |
+| --- | ---: | ---: | ---: |
+| 40 MiB | 1 | 5.79 → 3.86 | −34.2% (−39.0 to −28.9) |
+| 40 MiB | 4 | 5.59 → 4.33 | −23.5% (−28.7 to −18.0) |
+| 14 MiB | 1 | 4.96 → 3.89 | −23.0% (−30.3 to −15.0) |
+| 14 MiB | 4 | 5.07 → 4.12 | −18.9% (−20.7 to −17.1) |
+
+All four rows cleared the 1% test on both clocks with Holm correction
+over eight comparisons. Neither automatic setting, nor the one-worker
+zero and 3 MiB controls, cleared it. For 40 MiB, the scan, plan and
+write timers together averaged 20.4 → 1.0 CPU ms at one worker and
+23.0 → 2.5 at four. In separate traces the first edit at one worker
+went from 32 thread starts to one. These counts do not bound auxiliary
+tasks elsewhere in the link.
+
+In two-pair code-growth controls on rustc-driver, Mold, Bevy and Zed,
+all eight foreground intervals included no change. At one and four
+workers all estimates were within 3% except Zed at four workers,
+116 → 125 ms (−7.9% to +24.2%). Both arms already ran its scan on
+about four CPUs. All images and unchanged retries matched.
+
+### Keep independent ELF input and cache batches within the requested width
+
+Pricing long input lists, hashing large inputs outside the main pool
+and indexing large relink caches each sized a separate team from the
+host CPU count. On Linux the one-shot linker could also start 16
+threads ahead of the pool even when the caller asked for one. Bound
+those batches and let the caller do a share. Embedded calls keep
+the independent work inline. Hashing through an active link pool
+still uses that pool where the caller can yield to other link work.
+
+On the 7950X3D, Linux clone traces during GNU-style x86-64 PIE links
+gave these thread starts across each invocation. The first three
+cases used `--incremental` with normal fork behavior. The long
+command used `--no-fork` and 16,503 separately named inputs beside
+the entry object. Its retry was the first unchanged link.
+
+| Workload | One worker before → after | Four workers before → after |
+| --- | ---: | ---: |
+| 80 MiB direct object | 24 → 2 | 19 → 11 |
+| Archive with 72 one-MiB members | 18 → 2 | 13 → 13 |
+| Archive with one 80 MiB member | 26 → 2 | 31 → 15 |
+| Long command, first link | 34 → 2 | 45 → 16 |
+| Long command, unchanged retry | 46 → 0 | 49 → 12 |
+
+These are thread starts over time, including separate stages and
+background tasks. The limit applies per batch. A smaller requested
+width can increase elapsed time. The executable bytes, exit statuses
+and unchanged retry outcomes matched at one, four and automatic
+widths, including tiny and mixed archive controls.
+
+With the cache changes alone, 51 paired links from Typst, rust-analyzer
+and Ruff matched at the same three widths. The 27 full links reproduced
+14,154 cache notes byte for byte and 107,982 member digests and patch
+checksums after ignoring per-run cache identities. The remaining links
+included 18 re-placements and six in-place patches.
+
 ### Reading Intel HEX and S-record data from the completed ELF
 
 Intel HEX, S-record and symbolsrec output can consume the same completed

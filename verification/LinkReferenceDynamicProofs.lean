@@ -26,7 +26,7 @@ theorem searchPath (c : Certificate j b) (e : Search.Entry) (file : e.src.bytes 
     c.obj.dir.ts.lookup 15 = none ∧ Search.rawTag e c.obj.dir 29 = .ok j.runpath ∧
     ∀ p, j.runpath = some p → ∃ i, c.obj.dir.ts.lookup 29 = some i ∧
       Dir.StringAt b c.obj.dir.strs i p := by
-  obtain ⟨_,_,_,_,_,_,_,_,_,old,path⟩ := c.published
+  obtain ⟨_,_,_,_,_,_,_,_,_,⟨old,path⟩,_⟩ := c.published
   have src : c.obj.src.bytes = b := congrArg Source.bytes c.group.rootRead
   have tag : Search.rawTag e c.obj.dir 29 = .ok j.runpath := by
     have h : (Search.rawTag e c.obj.dir 29).toOption = some j.runpath := by
@@ -45,13 +45,13 @@ theorem searchable (c : Certificate j b) {i : Nat} {s : Export}
     (row : j.exports[i]? = some s) :
     let o := c.obj
     let sym := definition j (plan j).spots s
-    o.raw[j.imports.length+1+i]? = some ⟨s.name,s.info,0,sym.shndx,sym.value⟩ ∧
+    o.raw[j.imports.length+1+i]? = some ⟨s.name,s.info,s.other,sym.shndx,sym.value⟩ ∧
     ∃ tables, HashIndex.decode b o.dir.ss o.dir.ts = .ok (o.raw.length,tables) ∧
       tables ≠ [] ∧ ∀ t ∈ tables,
         j.imports.length+1+i ∈ t.candidates (o.raw.map DynSym.name) (publicIndices o.symbols) s.name := by
   intro o sym
   obtain ⟨_,_,raw,_,_,_,_,pub,_⟩ := c.published
-  have found : o.raw[j.imports.length+1+i]? = some (DynSym.mk s.name s.info 0 sym.shndx sym.value) := by
+  have found : o.raw[j.imports.length+1+i]? = some (DynSym.mk s.name s.info s.other sym.shndx sym.value) := by
     rw [show o.raw = _ from raw]
     simp only [expected,symbols,List.getElem?_map]
     rw [List.getElem?_append_right (by simp)]
@@ -72,7 +72,7 @@ theorem loaded (c : Certificate j b) {p : Piece} (hp : p ∈ j.pieces)
     let base := addr (plan j).spots p.label
     base % p.align = 0 ∧
     Relr.Mapping.loadedByte c.obj.dir.ss (Relr.Elf.bytes b) (base+i) = some x := by
-  obtain ⟨s,hs,pos,aligned,body,mapped⟩ := c.covered p hp
+  obtain ⟨s,hs,pos,aligned,body,mapped,_⟩ := c.covered p hp
   have mem : Cell.mk (0+i) 1 x ∈ s.chunk.body := by
     rw [body]
     exact List.mem_map.mpr ⟨(i,x),List.mk_mem_indexed_iff_getElem?.mpr hx,rfl⟩
@@ -81,31 +81,29 @@ theorem loaded (c : Certificate j b) {p : Piece} (hp : p ∈ j.pieces)
     simpa [Relr.Elf.number,Relr.Store.read,Relr.value] using val
   have lt := (List.getElem?_eq_some_iff.mp hx).1
   have h := (Relr.Mapping.loaded_range (header_sound c.obj.directoryRead).loads
-    mapped (Relr.Elf.bytes b) i lt).2
+    (mapped (Nat.zero_lt_of_lt lt)) (Relr.Elf.bytes b) i lt).2
   dsimp only
   rw [← pos,h,byte]
   exact ⟨aligned,rfl⟩
 
-/-- Outside the four-byte call displacements these are the original
-input bytes. In particular, this covers every byte of initialized data. -/
+/-- Outside the four-byte displacement fields these are the original
+input bytes. -/
 theorem untouched (c : Certificate j b) {p : Piece} (hp : p ∈ j.pieces)
     {i x : Nat} (hx : p.content[i]? = some x)
-    (away : p.label = ".text" → ∀ r ∈ j.calls, i < r.offset ∨ r.offset+4 ≤ i) :
+    (away : ∀ r ∈ displacements j (plan j).spots p.label, i < r.1 ∨ r.1+4 ≤ i) :
     Relr.Mapping.loadedByte c.obj.dir.ss (Relr.Elf.bytes b)
       (addr (plan j).spots p.label+i) = some x := by
   suffices h : (materialize j (plan j).spots p)[i]? = some x from (loaded c hp h).2
   unfold materialize
   split
   · exact hx
-  · rename_i patched
-    have text : p.label = ".text" := by simp at patched; exact patched.1
-    obtain ⟨lt,_⟩ := List.getElem?_eq_some_iff.mp hx
+  · obtain ⟨lt,_⟩ := List.getElem?_eq_some_iff.mp hx
     refine List.getElem?_eq_some_iff.mpr ⟨by simpa using lt,?_⟩
     rw [Relr.Store.read_at,Nat.zero_add,Relr.Store.frame]
     · simp [List.getD,hx]
     intro w hw
     obtain ⟨r,hr,rfl⟩ := List.mem_map.mp hw
-    simpa [Relr.FileHistory.word] using away text r hr
+    simpa [Relr.FileHistory.word] using away r hr
 
 theorem rootInScope {src libs} (g : Lazy.Group src libs policy []) : g.main ∈ g.objects := by
   have h := (discover_sound g.discovery).rootFirst
@@ -115,30 +113,39 @@ theorem rootInScope {src libs} (g : Lazy.Group src libs policy []) : g.main ∈ 
 
 theorem inScope (c : Certificate j b) : c.obj ∈ c.group.objects := rootInScope c.group
 
+theorem absoluteRequest {o : Dso} {m : Map} {extra : List (Option Request)}
+    (pub : PublishesAt j o m extra) {i : Nat} {r : Reference}
+    (row : j.pointers[i]? = some r) :
+    let site := addr m r.source + r.offset
+    ∃ s, o.symbols[r.sym]? = some s ∧ o.rs[i]? = some ⟨site,.absolute s r.addend⟩ := by
+  intro site
+  obtain ⟨_,_,_,_,_,_,rows,_⟩ := pub
+  have eq := congrArg (fun xs => xs[i]?) rows
+  rw [List.getElem?_append_left (by simpa using (List.getElem?_eq_some_iff.mp row).1)] at eq
+  simp only [List.getElem?_map,row,Option.map_some] at eq
+  change o.rs[i]?.map some = some (absolute m o r) at eq
+  cases h : o.symbols[r.sym]? with
+  | none => simp [absolute,h] at eq
+  | some s =>
+    have request : o.rs[i]? = some ⟨site,.absolute s r.addend⟩ := by
+      simpa [absolute,h,site] using eq
+    exact ⟨s,rfl,request⟩
+
 /-- Each input pointer has a physical RELA request at the same ordinal.
 After any sequence of calls the loaded word still contains the selected
 address plus the input's two's-complement addend, modulo 2^64. -/
 theorem pointer (c : Certificate j b) {i : Nat} {r : Reference}
     (row : j.pointers[i]? = some r) (calls : List Request) :
-    let site := addr (plan j).spots ".data" + r.offset
+    let site := addr (plan j).spots r.source + r.offset
     ∃ s v, c.obj.symbols[r.sym]? = some s ∧
       c.obj.rs[i]? = some ⟨site,.absolute s r.addend⟩ ∧
       ResolvedWith false (scopeOf c.group.objects) s v ∧
       Relr.Elf.peek 8 (c.group.after c.obj calls).mem site = (v+r.addend) % 2^64 := by
   intro site
-  obtain ⟨_,_,_,_,_,_,rows,_⟩ := c.published
-  have eq := congrArg (fun xs => xs[i]?) rows
-  rw [List.getElem?_append_left (by simpa using (List.getElem?_eq_some_iff.mp row).1)] at eq
-  simp only [List.getElem?_map,row,Option.map_some] at eq
-  change c.obj.rs[i]?.map some = some (absolute (plan j).spots c.obj r) at eq
-  cases h : c.obj.symbols[r.sym]? with
-  | none => simp [absolute,h] at eq
-  | some s =>
-    have request : c.obj.rs[i]? = some ⟨site,.absolute s r.addend⟩ := by
-      simpa [absolute,h,site] using eq
-    have valid := (((Lazy.group_sound c.group).2.2 c.obj (inScope c)).2.2.2.2 calls).1
-    obtain ⟨v,selected,word⟩ := valid.rows _ (List.mem_iff_getElem?.mpr ⟨i,request⟩)
-    exact ⟨s,v,rfl,request,selected,word⟩
+  obtain ⟨s,sym,request⟩ := absoluteRequest c.published row
+  have valid := (((Lazy.group_sound c.group).2.2 c.obj (inScope c)).2.2.2.2 calls).1
+  obtain ⟨v,selected,word⟩ := valid.rows _ (List.mem_iff_getElem?.mpr ⟨i,request⟩)
+  exact ⟨s,v,sym,request,selected,word⟩
 
 /-- Each versioned import has a requirement on the selected SONAME,
 and discovery finds a real definition of that version in that file. -/

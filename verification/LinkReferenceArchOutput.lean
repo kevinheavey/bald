@@ -15,7 +15,7 @@ theorem installed {j writes out} (ok : install j writes = .ok out) :
   exact ⟨rfl,of_decide_eq_true (checked same),
     fun s mem => of_decide_eq_true (List.all_eq_true.mp (checked live) s mem)⟩
 
-theorem materialized {j rs emit out} (ok : materialize j rs emit = .ok out) :
+theorem materialized {j rs emit share out} (ok : materialize j rs emit share = .ok out) :
     out.source.input = j.source.input ∧ layout out = layout j ∧
     ∀ r ∈ rs, ∃ ws, emit r = .ok ws ∧ ∀ s ∈ ws, s ∈ sites out.source (oracle out.source.input) := by
   obtain ⟨rows,enc,done⟩ := bind_read ok
@@ -24,8 +24,11 @@ theorem materialized {j rs emit out} (ok : materialize j rs emit = .ok out) :
   intro r mem
   obtain ⟨i,slot⟩ := List.mem_iff_getElem?.mp mem
   obtain ⟨ws,atRow,encoded⟩ := (read_slots enc).2 i r slot
-  exact ⟨ws,encoded,fun s field => live s
-    (List.mem_flatten.mpr ⟨ws,List.mem_of_getElem? atRow,field⟩)⟩
+  refine ⟨ws,encoded,fun s field => live s ?_⟩
+  have request : s ∈ rows.flatten := List.mem_flatten.mpr ⟨ws,List.mem_of_getElem? atRow,field⟩
+  split
+  · exact List.mem_eraseDups.mpr request
+  · exact request
 
 def Fixup.file (r : Fixup) (j : Job) :=
   (atId (layout j) r.owner).file + r.offset

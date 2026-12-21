@@ -1,11 +1,10 @@
+import LinkReferenceArchDecode
 import LinkReferenceRiscVFields
 
 /-! Decode the discontiguous immediate fields in RV64 branch, load
 and store instructions without using the relocation operands. -/
 namespace LinkReference.RiscV
 open LinkObjects
-
-def storeImmediate (w : Nat) : Nat := w / 33554432 * 32 + w / 128 % 32
 
 theorem store_read (inst : Nat) (delta : Int) :
     let w := storeLow inst delta
@@ -19,11 +18,6 @@ private theorem unpack {w d x m y : Nat} (h : w / d = x + m * y) (lo : x < m) :
   rw [← Nat.div_div_eq_div_mul,h,Nat.add_mul_mod_self_left,Nat.mod_eq_of_lt lo,
     Nat.add_mul_div_left _ _ (by omega),Nat.div_eq_of_lt lo,Nat.zero_add]
   exact ⟨rfl,rfl⟩
-
-def branchDelta (w : Nat) : Int :=
-  let raw : Int := ↑(w / 2147483648 * 4096 + w / 128 % 2 * 2048 +
-    w / 33554432 % 64 * 32 + w / 256 % 16 * 2)
-  if raw < 4096 then raw else raw - 8192
 
 private theorem branch_join (x : Nat) (even : x % 2 = 0) :
     x/4096*4096 + x/2048%2*2048 + x/32%64*32 + x/2%16*2 = x := by
@@ -68,11 +62,6 @@ theorem branch_read {inst delta w} (ok : branch inst delta = .ok w) :
   rw [branch_join x (by unfold x; omega)]
   exact branch_signed delta range.2
 
-def cbDelta (w : Nat) : Int :=
-  let raw : Int := ↑(w / 4096 % 2 * 256 + w / 32 % 4 * 64 +
-    w / 4 % 2 * 32 + w / 1024 % 4 * 8 + w / 8 % 4 * 2)
-  if raw < 256 then raw else raw - 512
-
 private theorem cb_join (x : Nat) (even : x % 2 = 0) :
     x/256*256 + x/64%4*64 + x/32%2*32 + x/8%4*8 + x/2%4*2 = x := by
   have t := Nat.mod_add_div (x/2) 4
@@ -115,12 +104,6 @@ theorem cb_read {inst delta w} (ok : cb inst delta = .ok w) :
   rw [a,b,c,e,f]
   rw [cb_join x (by unfold x; omega)]
   exact cb_signed delta range.2
-
-def cjDelta (w : Nat) : Int :=
-  let raw : Int := ↑(w / 4096 % 2 * 2048 + w / 256 % 2 * 1024 +
-    w / 512 % 4 * 256 + w / 64 % 2 * 128 + w / 128 % 2 * 64 +
-    w / 4 % 2 * 32 + w / 2048 % 2 * 16 + w / 8 % 8 * 2)
-  if raw < 2048 then raw else raw - 4096
 
 private theorem cj_join (x : Nat) (even : x % 2 = 0) :
     x/2048*2048 + x/1024%2*1024 + x/256%4*256 + x/128%2*128 +

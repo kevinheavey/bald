@@ -25,9 +25,6 @@ resolve-extract-drain common serial_step::{promoted_const}
 resolve-extract-queue +merge QueueEntry<*>}::definition_state
 resolve-extract-queue +settled QueueEntry<*>}::settled
 resolve-extract-worklist +keeps bald_resolve_extract_worklist::keeps_seed
-resolve-extract-worklist maxTest keeps_seed::{promoted_const#1}
-resolve-extract-worklist emptyTest keeps_seed::{promoted_const#2}
-resolve-extract-worklist hiddenTest keeps_seed::{promoted_const}
 resolve-extract-worklist seeds bald_resolve_extract_worklist::queue_file_seeds
 resolve-extract-worklist seeds2_1_0Once queue_file_seeds::{closure#2}::{closure#1}::{impl * for *::{closure}<*>}::call_once
 resolve-extract-worklist common queue_file_seeds::{closure#2}::{closure#1}::{promoted_const}
@@ -113,3 +110,7 @@ resolve-extract-symbols shared0Mut raise_shared_definitions::{impl * for *::{clo
 resolve-extract-symbols shared0Once raise_shared_definitions::{impl * for *::{closure}<*>}::call_once
 resolve-extract-seed-inputs +seed DefinitionSeed<*>}::apply
 resolve-lazy-table +load Definition}::load
+resolve-lazy-table +decode Definition}::decode
+resolve-lazy-table +promotion Definition}::promotion
+resolve-lazy-table +needs Definition}::needs_provider
+resolve-lazy-table maxTest needs_provider::{promoted_const}

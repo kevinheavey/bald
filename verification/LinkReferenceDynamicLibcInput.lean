@@ -1,4 +1,4 @@
-import LinkReferenceDynamicLibcRelocs
+import LinkReferenceDynamicExceptions
 import LinkReferenceTls
 
 /-! Linux x86-64 glibc startup. Pack one PIE object's code after a
@@ -23,6 +23,9 @@ def functions :=
   ["puts","printf","getenv","getpid","backtrace","write","exit","abort"].map
     (function · "GLIBC_2.2.5")
 
+def system (rust : Option RustStd.Library) (n : Name) :=
+  n == soname || Cxx.functions.any (·.provider == n) || rust.any (·.soname == n)
+
 /-- Pass the interpreter's finalizer in r9. Pop argc and pass argv,
 align the stack and push the seventh argument (stack_end). Glibc 2.34+
 takes null init/fini. The last instruction here starts lea main(%rip),%rdi. -/
@@ -31,7 +34,7 @@ def prologue : List Nat :=
     0x50,0x54, 0x45,0x31,0xc0, 0x31,0xc9, 0x48,0x8d,0x3d]
 
 def mainPC := prologue.length + 4
-def call : Reference := ⟨mainPC+1,1,true,2^64-4⟩
+def call : Reference := ⟨mainPC+1,1,".text",2^64-4⟩
 
 def stub (entry : Nat) :=
   prologue ++ Relr.serialize 4 false [disp entry mainPC] ++ [0xe8,0,0,0,0,0xf4]
@@ -84,14 +87,14 @@ private def localPointer (groups : List Group) (x : Packing.Piece) (r : Site)
     !LinkObjects.isTls t.part.flags && delta ≥ 0 && delta.toNat < t.part.size &&
     (ascii ".data.rel.ro.").isPrefixOf x.part.name && x.part.alignment ≥ 8 &&
     offset%8 == 0) "invalid Rust local pointer"
-  return ⟨offset,g.piece.label,t.addr+delta.toNat⟩
+  return ⟨".data",offset,g.piece.label,t.addr+delta.toNat⟩
 
 private def indirect (text : Group) (keys : List Nat) (u : RustStd.Use) :
     Except String Reference := do
   let some x := text.slots.find? (·.part.block.id == u.owner) | throw "unplaced GOT call"
   let idx := keys.idxOf (key u.name)
   need (idx < keys.length) "missing GOT import"
-  return ⟨x.addr+u.offset,idx+2,false,0⟩
+  return ⟨x.addr+u.offset,idx+2,".text",0⟩
 
 structure Input where
   initial : Job
@@ -103,7 +106,8 @@ structure Input where
   fixups : Fixups
 
 def read (loader : Name) (b : ByteArray) (now : Bool := false)
-    (rust : Option RustStd.Library := none) (runpath : Option Name := none) : Except String Input := do
+    (rust : Option RustStd.Library := none) (runpath : Option Name := none)
+    (libs runtime : List ByteArray := []) : Except String Input := do
   checkPath runpath
   need (loader.head? == some 47 && !loader.contains 0 && loader.length < 4096) "invalid interpreter"
   let f ← readInfoAs 8 1 b
@@ -116,10 +120,13 @@ def read (loader : Name) (b : ByteArray) (now : Bool := false)
   need (parts.all fun p => p.block.markers.isEmpty &&
     page % max 1 p.alignment == 0 && (!p.zeroFill || LinkObjects.isTls p.flags))
     "unsupported marker, alignment or ordinary BSS"
+  let slots := exceptions.toList.flatMap Exceptions.Input.slots
   let globals := f.symbols.toList.filter fun s => s.binding != 0
   need (decide (globals.map Objects.Symbol.name).Nodup && globals.all fun s =>
-    (s.binding == 1 && s.other == 0 && s.name != ascii "_start" && s.name != start.name) ||
-      (exceptions.isSome && s.name == lang.reference))
+    (s.binding == 1 && s.name != ascii "_start" && s.name != start.name &&
+      (s.other == 0 || (lang.rustStd && s.other == 2 && s.kind == 2 && s.name != ascii "main" &&
+        parts.any (fun p => p.block.id == s.sect && p.flags == 6 && s.value < p.size)))) ||
+      slots.any (·.reference == s.name))
     "expected unique strong names without startup definitions"
   let some main := globals.find? (·.name == ascii "main") | throw "missing main"
   let groups ← (parts.map family).eraseDups.mapM (pack b f parts)
@@ -131,11 +138,25 @@ def read (loader : Name) (b : ByteArray) (now : Bool := false)
   let undefs := globals.filter fun s => s.sect == 0 && s.name != ascii "_GLOBAL_OFFSET_TABLE_"
   let scope := match rust with
     | some lib => functions ++ (Cxx.resume :: lib.functions)
-    | none => if exceptions.isSome then functions ++ Cxx.functions else functions
-  let resolved ← undefs.mapM (resolveImport (scope.map fun i => ⟨i,false⟩))
+    | none => if exceptions.isSome then functions ++ Cxx.imports else functions
+  let sources := snapshots libs runtime
+  let providers ← (sources.take libs.length).mapM readLibrary
+  let available := (scope.map fun i => Offer.mk i false) ++ providers.flatMap offers
+  let resolved ← undefs.mapM (resolveImport available)
+  need (resolved.all fun i => i.kind == 2 ||
+    (Cxx.types.contains i && slots.any (·.target == i.name))) "expected function or checked RTTI"
   let keys := undefs.map fun s => key s.name
   let resolve : Resolve := fun k => u.object.defs.find? (·.key == k)
+  -- Keep the personality first in .rela.dyn. A type pointer can
+  -- serve several separate handlers or functions.
   let mut refs := [call]
+  for slot in slots do
+    let some data := groups.find? (·.piece.label == ".data") | throw "missing exception data"
+    let some target := data.slots.find? (·.part.block.id == slot.id)
+      | throw "unplaced exception reference"
+    let idx := keys.idxOf (key slot.target)
+    need (idx < keys.length) "missing exception runtime symbol"
+    refs := ⟨target.addr,idx+2,".data",0⟩ :: refs
   let mut internal := []
   let mut locals := []
   for g in groups do
@@ -143,11 +164,11 @@ def read (loader : Name) (b : ByteArray) (now : Bool := false)
       for r in x.part.block.sites do
         if r.kind == .literal then continue
         let some k := r.key | throw "missing PIE target"
-        if exceptions.any (·.slot == x.part.block.id) then
-          let idx := keys.idxOf k
-          need (k == key lang.personality && idx < keys.length && r.kind == .abs64 &&
-            r.offset == 0 && r.addend == 0) "invalid exception personality pointer"
-          refs := ⟨x.addr,idx+2,false,0⟩ :: refs
+        if slots.any (·.id == x.part.block.id) then continue
+        if g.piece.label == ".gcc_except_table" then
+          need (r.kind == .pc32 && r.addend == 0 && slots.any (fun s => key s.reference == k))
+            "expected RTTI displacement"
+          internal := r :: internal
           continue
         if rust.isSome && g.piece.label == ".data" then
           let some d := resolve k | throw "missing local Rust pointer target"
@@ -162,18 +183,24 @@ def read (loader : Name) (b : ByteArray) (now : Bool := false)
         else
           let offset := x.addr+r.offset
           let idx := keys.idxOf k
-          need (idx < keys.length && r.kind == .plt32 && r.addend == -4 && r.offset > 0 &&
+          need (resolved[idx]?.any (·.kind == 2) && r.kind == .plt32 && r.addend == -4 && r.offset > 0 &&
             [0xe8,0xe9].contains (text.piece.content.getD (offset-1) 0)) "expected libc PLT32 branch"
-          refs := ⟨offset,idx+2,true,2^64-4⟩ :: refs
+          refs := ⟨offset,idx+2,".text",2^64-4⟩ :: refs
   need (decide (locals.map LocalPointer.offset).Nodup) "duplicate Rust pointer"
-  let more ← (exceptions.toList.flatMap Exceptions.Input.uses).mapM (indirect text keys)
+  let uses := exceptions.toList.flatMap Exceptions.Input.uses
+  let more ← uses.mapM (indirect text keys)
   let (imports,assigned) ← importSlots (start::resolved) (refs.reverse ++ more)
   let (calls,pointers) := (assigned.take refs.length).partition Reference.call
-  let fixups : Fixups := ⟨assigned.drop refs.length,locals.reverse⟩
+  let accesses := (uses.zip (assigned.drop refs.length)).map fun (u,r) =>
+    Access.mk r.offset r.sym u.operand
+  need (accesses.length == uses.length) "missing GOT references"
+  let fixups : Fixups := ⟨accesses,locals.reverse,[]⟩
+  let external := (imports.map Import.provider).filter (system rust)
   let j : Job :=
     {soname := ascii "<main>", pieces := groups.map Group.piece ++ fixups.got,
-     exports := [⟨exported,none⟩], imports, calls, pointers, startup := some (loader,0),
-     needed := (imports.map Import.provider).eraseDups, now, runpath}
+     exports := [⟨exported,none,false⟩], imports, calls, pointers, startup := some (loader,0),
+     libraries := sources, needed := external.eraseDups ++ providers.map (·.dir.soname),
+     now, runpath}
   let placement := fun m => groups.flatMap (Group.bases m)
   let j ← match exceptions with
     | some x => Exceptions.attach fixups.layout x j placement

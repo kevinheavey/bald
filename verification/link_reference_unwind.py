@@ -153,6 +153,8 @@ def languages(ref, bald, shared):
     args = ["-e", "cpp_step", "--eh-frame-hdr", "--gc-sections", "cpp.o", "rust.o"]
     checked(ref, Path("lean"), args, ["cpp_step", "rust_step"])
     run("./host", "lean")
+    from link_reference_script_frames import check_script_languages
+    check_script_languages(ref, args)
     for linker in ["ld.bfd"] + ([bald] if bald else []):
         run(linker, "-static", "-o", "other", *args)
         run("./host", "other")
@@ -169,6 +171,8 @@ def main():
     with tempfile.TemporaryDirectory() as root, chdir(root):
         if not args.shared:
             mixed(ref)
+            from link_reference_script_frames import check_script_frames
+            check_script_frames(ref, bald)
         languages(ref, bald, args.shared)
     profile = "shared libraries" if args.shared else "static frame GC"
     print(f"Lean {profile}, search tables, C++ exceptions and Rust panics passed")

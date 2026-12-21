@@ -14,6 +14,7 @@ fn workers_inherit_their_call_budget_and_nested_pools_restore_the_host() {
             let _scope = Scope::enter(NonZeroUsize::new(2)).unwrap();
             install(|_| {
                 assert!(embedded());
+                assert_eq!(bald_execution::threads::width(), 1);
                 let pool = build(rayon::ThreadPoolBuilder::new().num_threads(16)).unwrap();
                 assert_eq!(pool.current_num_threads(), 2);
                 install_on(&pool, |par| {

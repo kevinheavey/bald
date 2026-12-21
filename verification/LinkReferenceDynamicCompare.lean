@@ -25,7 +25,8 @@ def trace (j : Job) (o : Dso) (code : Fetch) (base : Nat) (r : Reference) :
   need (q == site && peek 8 o.mem site == pc+6 &&
     header back resolver == some (got+8,got+16))
     "PLT resolver path differs"
-  need (!s.defined && !s.weak && s.name == imp.name && s.versionName == imp.version)
+  need (!s.defined && s.weak == j.weakImports.contains imp &&
+    s.name == imp.name && s.versionName == imp.version)
     "PLT reference differs"
   return (site,s)
 
@@ -53,6 +54,7 @@ structure Agreement (j : Job) (other : ByteArray) (read : Reader j) where
   right : Group j other
   paths : SearchPath j left.main.src.bytes left.main.dir ∧
     SearchPath j right.main.src.bytes right.main.dir
+  binding : j.binding.Matches left.main ∧ j.binding.Matches right.main
   values : List Nat
   lean : read left = .ok values
   alternate : read right = .ok values
@@ -64,13 +66,15 @@ def compareWith (j : Job) (other : ByteArray) (read : Reader j) :
   | .ok b =>
     let left ← Lazy.verify (j.root b) j.libraries policy
     let right ← Lazy.verify (j.root other) j.libraries policy
-    if paths : SearchPath j left.main.src.bytes left.main.dir ∧
-        SearchPath j right.main.src.bytes right.main.dir then
-      match l : read left, r : read right with
-      | .error e,_ | _,.error e => throw e
-      | .ok xs,.ok ys =>
-        if eq : xs = ys then return ⟨b,h,left,right,paths,xs,l,eq.symm ▸ r⟩
-        throw "dynamic observations differ"
-    throw "dynamic search paths differ"
+    if binding : j.binding.Matches left.main ∧ j.binding.Matches right.main then
+      if paths : SearchPath j left.main.src.bytes left.main.dir ∧
+          SearchPath j right.main.src.bytes right.main.dir then
+        match l : read left, r : read right with
+        | .error e,_ | _,.error e => throw e
+        | .ok xs,.ok ys =>
+          if eq : xs = ys then return ⟨b,h,left,right,paths,binding,xs,l,eq.symm ▸ r⟩
+          throw "dynamic observations differ"
+      throw "dynamic search paths differ"
+    throw "symbolic binding differs"
 
 end LinkReference.Dynamic.Compare

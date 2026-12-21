@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 
 from link_dynamic import sections
-from link_reference_tools import assemble, at, require, run
+from link_reference_tools import assemble, at, rela_entries, require, run, symbol_name
 from link_reference_tls import tls_header
 
 
@@ -131,6 +131,62 @@ def link(ref, bald, name, source, flags=(), stdout=b""):
     return out, obj
 
 
+def local_fields(ref, bald):
+    # Use signed addends on either side of a symbol. The wide field
+    # lives in text and is read by RIP-relative load before using FS.
+    obj = assemble("offsets", """
+.section .tdata,"awT",@progbits
+.p2align 2
+.long 37
+.type item,@tls_object
+item: .long 63,5
+.size item,8
+.section .tbss,"awT",@nobits
+.p2align 6
+.type tail,@tls_object
+tail: .zero 4
+.size tail,4
+.text
+.globl main
+.type main,@function
+main:
+    mov prev(%rip),%rcx
+    mov %fs:(%rcx),%eax
+    add %fs:item@tpoff+4,%eax
+    add %fs:tail@tpoff,%eax
+    ret
+.p2align 3
+prev: .quad item@tpoff-4
+""")
+    path = Path("offsets")
+    run(ref, "-o", path, *ARGS, obj)
+    run(ref, "--check", path, *ARGS, obj)
+    exercise(path, b"")
+    data = path.read_bytes()
+    _, _, size, length, align = tls_header(data)
+    require((size, length, align) == (12, 68, 64), "wrong mixed template")
+    delta = (length+align-1)//align*align
+    dynsym, n = sections(data)[".dynsym"]
+    main = at(data, struct.unpack_from("<Q", data, dynsym+n-16)[0])
+    src = Path(obj).read_bytes()
+    sec = sections(src)
+    expected = {(b"item", 4): (23, 8), (b"tail", 0): (23, 64), (b"item", -4): (18, 0)}
+    for _, off, kind, idx, addend in rela_entries(src, sec, ".rela.text"):
+        code, offset = expected.pop((symbol_name(src, sec, idx, False), addend))
+        fmt = "<q" if code == 18 else "<i"
+        word, = struct.unpack_from(fmt, data, main+off)
+        require(code == kind and delta+word == offset, "wrong thread-relative field")
+        bad = bytearray(data)
+        bad[main+off+struct.calcsize(fmt)-1] ^= 1
+        Path("damaged").write_bytes(bad)
+        run(ref, "--check", "damaged", *ARGS, obj, failure="uncaught exception")
+    require(not expected, "missing local-exec offset")
+    for name, extra in [("gnu", ["-fuse-ld=bfd"])] + ([("bald", ["-B./bin/"])] if bald else []):
+        other = Path("offsets-"+name)
+        run("gcc", *extra, "-pie", "-o", other, obj)
+        exercise(other, b"")
+
+
 def invalid(ref):
     for code, reason in [
         (".globl other\nother: ret", "missing main"),
@@ -177,6 +233,7 @@ def main():
              "int main(void){ return x+42; }")
         exe, obj = link(ref, bald, "threads", PROGRAM, ["-ffunction-sections", "-fdata-sections"], b"tls ok\n")
         inspect(ref, exe, obj)
+        local_fields(ref, bald)
         invalid(ref)
     print("Lean glibc startup, pthread TLS, backtraces, binding modes and mutation checks passed")
 

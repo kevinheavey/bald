@@ -42,6 +42,7 @@ def selector : Nat → Words → Option Selector
     let keys ← match fn with
       | "SORT" | "SORT_BY_NAME" => some [SortKey.name]
       | "SORT_BY_ALIGNMENT" => some [.alignment]
+      | "SORT_BY_INIT_PRIORITY" => some [.priority]
       | "REVERSE" => some [.reverse]
       | "SORT_NONE" => some []
       | _ => none
@@ -85,6 +86,10 @@ def commands : Nat → Words → Option (List Command)
   | 0, _ => none
   | _+1, ["}"] => some []
   | k+1, ";"::ts => commands k ts
+  | k+1, "ASSERT"::"("::ts => do
+    let p ← argument ts
+    let x ← condition p.left
+    return {name := "",assignment := some x} :: (← commands k p.right)
   | k+1, name::"="::ts => do
     let p ← splitOn ts ";"
     let x ← expression p.left
@@ -110,6 +115,21 @@ def assign (e : Env) (name : String) (t : Tree) : Option Env := do
     guard (e.dot ≤ v.1 && v.1 < bound)
     return {e with dot := v.1}
   else return {e with symbols := (name,v)::e.symbols}
+
+/-- A top-level ASSERT occupies an assignment position without
+introducing a name. Input identifiers are always nonempty. -/
+def top (e : Env) (name : String) (t : Tree) : Option Env := do
+  if name.isEmpty then
+    let v ← eval e t
+    guard (v.n != 0)
+    return e
+  assign e name t
+
+theorem top_assert (e : Env) (t : Tree) (f : Env) :
+    top e "" t = some f ↔ e = f ∧ ∃ v, eval e t = some v ∧ v.n ≠ 0 := by
+  cases hit : eval e t with
+  | none => simp [top,hit]
+  | some v => by_cases ok : v.n = 0 <;> simp [top,hit,ok,guard,and_comm,failure]
 
 theorem binding {e f : Env} {n : String} (ne : n ≠ ".") {t : Tree}
     (ok : assign e n t = some f) :
@@ -187,7 +207,7 @@ def position (e : Env) (c : Command) (al : Nat) : Option Nat :=
 
 def execute (objs : List ByteArray) (s : State) (c : Command) : Option State := do
   match c.assignment with
-  | some t => return {s with env := ← assign s.env c.name t}
+  | some t => return {s with env := ← top s.env c.name t}
   | none =>
     let members := s.left.filter (claims c)
     let al := members.foldl (fun n x => max n x.align) 1
@@ -225,9 +245,17 @@ theorem ordered_step {objs : List ByteArray} {s t : State} {c : Command} {b : Na
   obtain ⟨lower,fit,ends,pairwise⟩ := h
   unfold execute at ok
   split at ok
-  · obtain ⟨_,ha,ok⟩ := bind_ok.mp ok
+  · obtain ⟨after,ha,ok⟩ := bind_ok.mp ok
     cases ok
-    obtain ⟨le,fit⟩ := moved ha fit
+    have step : s.env.dot ≤ after.dot ∧ after.dot < bound := by
+      unfold top at ha
+      split at ha
+      · obtain ⟨_,_,ha⟩ := bind_ok.mp ha
+        obtain ⟨_,_,ha⟩ := bind_ok.mp ha
+        cases ha
+        exact ⟨Nat.le_refl _,fit⟩
+      exact moved ha fit
+    obtain ⟨le,fit⟩ := step
     exact ⟨Nat.le_trans lower le,fit,
       fun x hx => ⟨(ends x hx).1,Nat.le_trans (ends x hx).2 le⟩,pairwise⟩
   · dsimp only at ok

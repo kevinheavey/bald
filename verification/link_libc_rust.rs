@@ -1,4 +1,4 @@
-#![no_main]
+#![cfg_attr(c_entry, no_main)]
 
 use std::cell::Cell;
 use std::panic;
@@ -27,9 +27,8 @@ fn run(n: i32) -> i32 {
     15
 }
 
-// Use the C ABI for glibc startup. All unwinding ends inside this call.
-#[unsafe(no_mangle)]
-pub extern "C-unwind" fn main(argc: i32, _argv: *const *const u8) -> i32 {
+#[inline(always)]
+fn exercise(argc: i32) -> i32 {
     match panic::catch_unwind(|| run(argc)) {
         Ok(n) => n + CLEANED.get(),
         Err(e) => {
@@ -37,4 +36,16 @@ pub extern "C-unwind" fn main(argc: i32, _argv: *const *const u8) -> i32 {
             CLEANED.get()
         }
     }
+}
+
+#[cfg(c_entry)]
+#[unsafe(no_mangle)]
+pub extern "C-unwind" fn main(argc: i32, _argv: *const *const u8) -> i32 {
+    exercise(argc)
+}
+
+#[cfg(not(c_entry))]
+fn main() -> std::process::ExitCode {
+    let argc = std::env::args_os().len() as i32;
+    std::process::ExitCode::from(exercise(argc) as u8)
 }

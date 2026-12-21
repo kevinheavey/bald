@@ -1,4 +1,5 @@
 import LinkBatchRead
+import LinkSelectionArchive
 
 /-! Give each surviving declaration an index and recover the target
 from the identifier returned by the translated selector. The index
@@ -111,10 +112,12 @@ def resolvesTo (assign : AssignFn) (j : Job) (l : Layout) :=
 def usingAssignment (assign : AssignFn) : SelectorFn := fun j l g sym weak =>
   match sym with
   | none => ok (.resolved nullTarget)
-  | some k => resolveM (seed g (catalog j)) (candidates j.source.input k)
-      (assignAt assign l (catalog j)) weak
+  | some k => do
+    let ds ← Selection.catalog j.source.input
+    resolveM (seed g ds) (ds.filter (fun d => d.key == k)) (assignAt assign l ds) weak
 
-theorem resolvesWith {assign : AssignFn} (file : Implements j l out) (small : (catalog j).length ≤ 2^64)
+theorem resolvesWith {r : Request} {assign : AssignFn} (ready : prepare r = .ok j)
+    (file : Implements j l out) (small : (catalog j).length ≤ 2^64)
     (assigned : resolvesTo assign j l) : correct (usingAssignment assign) j l := by
   intro a live g
   cases h : a.key with
@@ -128,7 +131,7 @@ theorem resolvesWith {assign : AssignFn} (file : Implements j l out) (small : (c
       have count := file.2.resolved.1 k
       simp only [ds,spec,decide_eq_false_iff_not]
       omega
-    rw [usingAssignment]
+    rw [usingAssignment,Selection.catalog_ok ready,bind_ok]
     change ∃ t, resolveM p ds (assignAt assign l (catalog j)) a.weakUndef = _ ∧ _
     rw [resolveM,fold_refines]
     cases winner : (spec ds).winner with

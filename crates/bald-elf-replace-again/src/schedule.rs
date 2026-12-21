@@ -45,19 +45,25 @@ impl QuietInput {
     }
 }
 
-/// Runs a re-placing patch on as many workers as the image has megabytes.
-/// The process's own pool has one for every core, and starting those cost
-/// a small link's patch more than its full link takes.
+/// A small patch can cost more to start on every core than a full
+/// link. Give it at most one worker per MiB, and keep a smaller worker
+/// budget even when the link has yet to build its first pool.
 #[expect(clippy::disallowed_methods, reason = "a root: a re-placing patch builds and installs its own sized pool")]
 pub fn sized<R: Send>(
     par: &bald_par::Par,
     output: &std::path::Path,
     run: impl FnOnce(&bald_par::Par) -> R + Send,
 ) -> R {
+    if rayon::current_thread_index().is_some() {
+        return run(par);
+    }
     let megabytes = std::fs::metadata(output).map_or(usize::MAX, |file| (file.len() >> 20) as usize);
-    let cores = std::thread::available_parallelism().map_or(1, usize::from);
-    let few = megabytes < cores && rayon::current_thread_index().is_none();
-    match few.then(|| rayon::ThreadPoolBuilder::new().num_threads(megabytes.max(1)).build().ok()).flatten() {
+    let workers = megabytes.max(1).min(bald_execution::limit(bald_execution::parallelism()));
+    // Before the first pool, Rayon's default can exceed even the
+    // process's CPU count. Query the builder without starting that pool.
+    let builder = rayon::ThreadPoolBuilder::new();
+    let few = workers < builder.get_num_threads();
+    match few.then(|| bald_execution::build(builder.num_threads(workers)).ok()).flatten() {
         Some(pool) => bald_par::Par::install(&pool, run),
         None => run(par),
     }

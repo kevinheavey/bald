@@ -1,3 +1,4 @@
+import LinkReferenceDynamicObjects
 import LinkReferenceDynamicPlt
 import LinkReferenceDynamicFrames
 
@@ -25,21 +26,12 @@ private def gnu (first : Nat) (names : List Name) : Chunk :=
 def definition (j : Job) (m : Map) (s : Export) : Symbol :=
   let label := ((j.pieces.find? (·.sec.index == s.sect)).map Piece.label).getD ""
   let base := if s.kind == 6 then addr m label - tlsBase m else addr m label
-  ⟨s.name,s.info,index m label,base + s.value,s.size,0⟩
+  ⟨s.name,s.info,index m label,base + s.value,s.size,s.other⟩
 
 def symbols (j : Job) (m : Map) : List Symbol :=
-  [⟨[],0,0,0,0,0⟩] ++ (j.imports.map fun i => Symbol.mk i.name (16+i.kind) 0 0 0 0) ++
+  [⟨[],0,0,0,0,0⟩] ++ (j.imports.map fun i =>
+    Symbol.mk i.name ((if j.weakImports.contains i then 32 else 16)+i.kind) 0 0 0 0) ++
     j.exports.map (definition j m)
-
-/-- A symbolic ELF64 Rela in a known contribution. The final address
-is assigned by the same pass that places its destination section. -/
-structure Rela where
-  label : String
-  offset : Nat
-  kind : Nat
-  sym : Nat
-  addend : Nat
-  deriving DecidableEq
 
 def ordinary (rels : List Rela) (m : Map) : List Chunk :=
   if rels.isEmpty then [] else
@@ -47,7 +39,7 @@ def ordinary (rels : List Rela) (m : Map) : List Chunk :=
   [⟨".rela.dyn",4,2,8,24,".dynsym",0,words 8 rows⟩]
 
 def chunks (j : Job) (m : Map) (extra : List Rela := []) : List Chunk :=
-  let rels := j.pointers.map (fun r => Rela.mk ".data" r.offset 1 r.sym r.addend) ++ extra
+  let rels := j.pointers.map (fun r => Rela.mk r.source r.offset 1 r.sym r.addend) ++ extra
   let names := j.exports.map (·.name)
   let strings := (j.soname :: j.needed ++ j.runpath.toList ++
     j.versions.names ++ j.imports.map Import.name ++ names).eraseDups
@@ -60,17 +52,19 @@ def chunks (j : Job) (m : Map) (extra : List Rela := []) : List Chunk :=
   let identity := if j.startup.isSome then [(21,0)] else [(14,offset j.soname strings)]
   -- DF_BIND_NOW and DF_1_NOW request eager resolution. Preserve DF_1_PIE.
   let pie := if j.startup.isSome then 0x8000000 else 0
-  -- DF_STATIC_TLS shares DT_FLAGS with DF_BIND_NOW.
+  -- DF_SYMBOLIC, DF_STATIC_TLS and DF_BIND_NOW share DT_FLAGS.
   let tls := if rels.any (·.kind == 18) then 16 else 0
-  let flags := if j.now then [(30,8+tls),(0x6ffffffb,pie+1)]
-    else (if tls == 0 then [] else [(30,tls)]) ++ (if pie == 0 then [] else [(0x6ffffffb,pie)])
+  let flags0 := tls + (if j.binding == .all then 2 else 0) + (if j.now then 8 else 0)
+  let flags1 := pie + (if j.now then 1 else 0)
+  let flags := (if flags0 == 0 then [] else [(30,flags0)]) ++
+    (if flags1 == 0 then [] else [(0x6ffffffb,flags1)])
   let search := j.runpath.toList.map fun p => (29,offset p strings)
   let tags := (j.needed.map fun n => (1,offset n strings)) ++ search ++
     identity ++ flags ++ [(5,addr m ".dynstr"),(10,strtab.length),
     (6,addr m ".dynsym"),(11,24),(4,addr m ".hash"),(0x6ffffef5,addr m ".gnu.hash")] ++
-    j.versions.tags m ++ rela ++ pltTags j m ++ [(0,0)]
+    j.versions.tags m ++ Callbacks.tags j m ++ rela ++ pltTags j m ++ [(0,0)]
   let payload := j.pieces.map fun p =>
-    Chunk.mk p.label p.sec.kind p.sec.flags p.align 0 "" 0 (literalCells 0 (materialize j m p))
+    Chunk.mk p.label p.sec.kind p.sec.flags p.align (if LinkArrays.isArray p.sec.kind then 8 else 0) "" 0 (literalCells 0 (materialize j m p))
   interp ++ [⟨".dynstr",3,2,1,0,"",0,literalCells 0 strtab⟩,
    ⟨".dynsym",11,2,8,24,".dynstr",1,symtab⟩,sysv (j.imports.length+names.length),
    gnu (j.imports.length+1) names] ++ j.versions.chunks j.soname strings ++
@@ -79,28 +73,44 @@ def chunks (j : Job) (m : Map) (extra : List Rela := []) : List Chunk :=
 
 def planWith (extra : List Rela) (j : Job) : Layout :=
   let tbssSize := ((j.pieces.find? (·.label == ".tbss")).map (·.sec.size)).getD 0
-  let l := layout (chunks j (layout (chunks j [] extra) tbssSize).spots extra) tbssSize
+  let bssSize := ((j.pieces.find? (·.label == ".bss")).map (·.sec.size)).getD 0
+  let prior := layout (chunks j [] extra) tbssSize bssSize
+  let l := layout (chunks j prior.spots extra) tbssSize bssSize
   { l with entry := (j.startup.map fun (x : Name × Nat) => addr l.spots ".text" + x.2).getD 0 }
 
-def plan := planWith []
+namespace Fixups
+
+/-- Reserve all the relocation rows before computing addends. -/
+def layout (x : Fixups) (j : Job) :=
+  if x.locals.isEmpty && x.fixed.isEmpty then planWith (x.relas []) j else
+    planWith (x.relas (planWith (x.relas []) j).spots) j
+
+end Fixups
+
+def plan (j : Job) := j.fixups.layout j
 
 def checkPath (path : Option Name) :=
   need (path.all fun p => !p.isEmpty && !p.contains 0) "invalid RUNPATH"
 
+def prepareMany (soname : Name) (version interp : Option Name) (objects libs : List ByteArray)
+    (runtime : List ByteArray := []) (now : Bool := false)
+    (runpath : Option Name := none) (script : VersionScript := {})
+    (binding : LocalBinding := .ordinary) : Except String Job := do
+  checkPath runpath
+  let x ← Batch.inputs soname version interp objects libs runtime {} script binding
+  let j := {x.job with now,runpath}
+  FrameIndex.attach plan j (x.files.flatMap Batch.ObjectFile.frames) x.bases
+
 def prepare (soname : Name) (version interp : Option Name) (b : ByteArray)
     (libs : List ByteArray) (runtime : List ByteArray := []) (now : Bool := false)
-    (runpath : Option Name := none) : Except String Job := do
-  checkPath runpath
-  let (j,records) ← inputs soname version interp b libs runtime
-  let j := {j with now,runpath}
-  FrameIndex.attach plan j records fun m =>
-    j.pieces.map fun p => ⟨p.sec.index,addr m p.label,addr m p.label⟩
+    (runpath : Option Name := none) : Except String Job :=
+  prepareMany soname version interp [b] libs runtime now runpath
 
 def expected (j : Job) (m : Map := (plan j).spots) : List Relr.Dynamic.DynSym :=
-  (symbols j m).map fun s => ⟨s.name,s.info,0,s.shndx,s.value⟩
+  (symbols j m).map fun s => ⟨s.name,s.info,s.other,s.shndx,s.value⟩
 
 def absolute (m : Map) (o : Relr.Dynamic.Dso) (r : Reference) : Option Relr.Dynamic.Request := do
-  return ⟨addr m ".data"+r.offset,.absolute (← o.symbols[r.sym]?) r.addend⟩
+  return ⟨addr m r.source+r.offset,.absolute (← o.symbols[r.sym]?) r.addend⟩
 
 def policy : Relr.Dynamic.Lazy.Policy := {strict := true}
 
@@ -125,23 +135,36 @@ def PublishesAt (j : Job) (o : Relr.Dynamic.Dso) (m : Map)
   o.rs.map some = j.pointers.map (absolute m o) ++
     (extra ++ j.jumps.indexed.map (jumpRequest m o)) ∧
   Relr.Dynamic.publicIndices o.symbols = List.range' (j.imports.length+1) j.exports.length ∧
-  Relr.Dynamic.Lazy.eager policy o.dir.ts = j.now ∧ SearchPath j o.src.bytes o.dir
+  Relr.Dynamic.Lazy.eager policy o.dir.ts = j.now ∧ SearchPath j o.src.bytes o.dir ∧
+  Callbacks.Published j m o ∧ j.versions.Agrees o ∧ j.binding.Matches o
 
 instance (j : Job) (o : Relr.Dynamic.Dso) (m extra) : Decidable (PublishesAt j o m extra) := by
   unfold PublishesAt
   infer_instance
 
 def Publishes (j : Job) (o : Relr.Dynamic.Dso) :=
-  PublishesAt j o (plan j).spots []
+  PublishesAt j o (plan j).spots (j.fixups.requests (plan j).spots o)
 
 instance (j : Job) (o : Relr.Dynamic.Dso) : Decidable (Publishes j o) := by
   unfold Publishes
   infer_instance
 
+def ZeroTail (o : Relr.Dynamic.Dso) (a n : Nat) :=
+  (∃ t ∈ o.dir.ss.indexed, t.2.kind = 1 ∧ t.2.vaddr+t.2.filesz ≤ a ∧
+    a+n ≤ t.2.vaddr+t.2.memsz ∧ t.2.vaddr+t.2.memsz < 2^47 ∧
+    number o.src.bytes (number o.src.bytes 32 8+56*t.1+4) 4 = 6) ∧
+  ∀ r ∈ o.rs, r.site+8 ≤ a ∨ a+n ≤ r.site
+
+instance (o a n) : Decidable (ZeroTail o a n) := by
+  unfold ZeroTail
+  infer_instance
+
 def CoveredAt (j : Job) (o : Relr.Dynamic.Dso) (m : Map) :=
   ∀ p ∈ j.pieces, ∃ s ∈ m, s.pos = addr m p.label ∧ s.pos % p.align = 0 ∧
     s.chunk.body = literalCells 0 (materialize j m p) ∧
-    Relr.Mapping.mapRange o.dir.ss o.src.bytes.size s.pos (materialize j m p).length = some s.pos
+    ((materialize j m p).length > 0 →
+      Relr.Mapping.mapRange o.dir.ss o.src.bytes.size s.pos (materialize j m p).length = some s.pos) ∧
+    (p.label = ".bss" → ZeroTail o s.pos p.sec.size)
 
 instance (j : Job) (o : Relr.Dynamic.Dso) (m) : Decidable (CoveredAt j o m) := by
   unfold CoveredAt
@@ -164,6 +187,8 @@ structure Certificate (j : Job) (b : ByteArray) where
   calls : Calls j (plan j).spots b
   eager : group.objects.all (bindNow group.objects)
   frames : Frames.check j.ranges b true
+  installed : j.fixups.Installed (plan j).spots b group.main
+  fields : LocalFields j (plan j).spots b group.main
 
 def Certificate.obj {j b} (c : Certificate j b) := c.group.main
 
@@ -175,7 +200,12 @@ def audit (j : Job) (b : ByteArray) : Except String (Certificate j b) := do
       if spans : Covered j o then
         if calls : Calls j (plan j).spots b then
           if eager : g.objects.all (bindNow g.objects) then
-            if frames : Frames.check j.ranges b true then return ⟨g,pub,spans,ok,calls,eager,frames⟩
+            if frames : Frames.check j.ranges b true then
+              if fix : j.fixups.Installed (plan j).spots b o then
+                if fields : LocalFields j (plan j).spots b o then
+                  return ⟨g,pub,spans,ok,calls,eager,frames,fix,fields⟩
+                throw "invalid local displacement"
+              throw "invalid GOT operand or dynamic pointer"
             throw "invalid unwind index"
           throw "unresolved eager binding"
         throw "invalid PLT or unreachable call"

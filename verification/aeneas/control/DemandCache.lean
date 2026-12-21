@@ -82,11 +82,11 @@ def duplicate : Option Nat := do
   let option := "core::option::Option<bald_elf_replace_elf::Symbol>"
   let mapEntry := "std::collections::hash::map::{std::collections::hash::map::Entry<'a, K, V, A>}"
   guard (writes data_fn_globals [
-    (68,"_80",.use (.copy "(_76 as variant core::option::Option::Some)._0.1" .other)),
-    (69,"_82",.call (mapEntry ++ "::and_modify") [.move "_83" .other,.move "_86" .other]),
-    (70,"_88",.use (.copy "_80" .other)),
-    (70,"_87",.construct option (some 1) [.move "_88" .other]),
-    (70,"_81",.call (mapEntry ++ "::or_insert") [.move "_82" .other,.move "_87" .other])])
+    (69,"_96",.use (.copy "(_92 as variant core::option::Option::Some)._0.1" .other)),
+    (70,"_98",.call (mapEntry ++ "::and_modify") [.move "_99" .other,.move "_102" .other]),
+    (71,"_104",.use (.copy "_96" .other)),
+    (71,"_103",.construct option (some 1) [.move "_104" .other]),
+    (71,"_97",.call (mapEntry ++ "::or_insert") [.move "_98" .other,.move "_103" .other])])
   guard (writes data_fn_ambiguous [
     (0,"_3",.use (.move "_2.0" .other)),(0,"(*_3)",.use (.move "_4" .other))])
   let some (.construct ty (some variant) []) := at? data_fn_ambiguous 0 "_4" | none

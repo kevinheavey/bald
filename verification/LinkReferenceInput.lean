@@ -8,16 +8,29 @@ unsupported semantics rather than silently omit a live contribution. -/
 namespace LinkReference
 open LinkObjects LinkPlan LinkResolve Relr.Elf Relr.Elf.Objects
 
+/-- Placement convention for an absent ELF callback array. -/
+inductive ArrayAnchor where
+  | code | data
+
 structure Request where
   regular : List ByteArray
   archives : List Archive := []
   gc : Bool := false
   options : LinkOptions := {}
+  arrayAnchor : ArrayAnchor := .code
 
-private def ordinary (rs : Packing.ScriptLayout.Rules) (n : List Nat) (flags kind : Nat) (riscv : Bool) : Bool :=
+/-- Only ASCII C identifiers admit automatic section bounds. -/
+def identifier : List Nat → Bool
+  | [] => false
+  | c :: cs =>
+    let alpha := fun n : Nat => n == 95 || (65 ≤ n && n ≤ 90) || (97 ≤ n && n ≤ 122)
+    alpha c && cs.all fun n => alpha n || (48 ≤ n && n ≤ 57)
+
+private def ordinary (rs : Packing.ScriptLayout.Rules) (n : List Nat) (flags kind : Nat) (machine : Nat) : Bool :=
+  let riscv := machine == 243
   let name := String.ofList (n.map Char.ofNat)
   let family := fun (base : String) => name == base || name.startsWith (base ++ ".")
-  let custom := !n.isEmpty && Packing.ScriptLayout.named rs name
+  let custom := (machine == 62 && identifier n) || (!n.isEmpty && Packing.ScriptLayout.named rs name)
   match flags &&& 0x407, kind with
   | 0x403, 1 => family ".tdata"
   | 0x403, 8 => family ".tbss"
@@ -25,6 +38,7 @@ private def ordinary (rs : Packing.ScriptLayout.Rules) (n : List Nat) (flags kin
   | 2, 1 => family ".rodata" || (riscv && family ".srodata") || isUnwind n || custom
   | 2, 0x70000001 => isUnwind n
   | 3, 1 => family ".data" || (riscv && family ".sdata") || custom
+  | 3, 14 | 3, 15 | 3, 16 => machine == 62 && (LinkArrays.family n).any (·.kind == kind)
   | 3, 8 => family ".bss" || (riscv && family ".sbss") || custom
   | _, _ => false
 
@@ -55,7 +69,7 @@ def inspectSections (b : ByteArray) (f : FileInfo) (rs : Packing.ScriptLayout.Ru
         members := id :: members
     if s.flags &&& 2 != 0 && s.size > 0 then
       let a := number b (atHeader+48) 8
-      need (ordinary rs name s.flags s.kind (number b 18 2 == 243) ||
+      need (ordinary rs name s.flags s.kind (number b 18 2) ||
         (exceptions && s.flags == 2 && s.kind == 1 && isExceptionTable name))
         "expected ordinary code, data, .eh_frame, TLS or a compatible script-selected input"
       need (a == 0 || maxAlignment % a == 0) "invalid section alignment"
@@ -113,7 +127,8 @@ def Request.members (r : Request) : ResultOf (List ByteArray) :=
   archiveGroup r.regular.length r.archives
 
 private def decode (r : Request) : ResultOf Job := do
-  need (r.options.definitions.all fun a => a.value < 2^64) "assignment outside ELF64"
+  need (r.options.definitions.all fun a =>
+    a.value < 2^64 && a.index == r.options.assignmentIndex a.defn.key) "invalid assignment"
   let members ← r.members
   let rs := Packing.ScriptLayout.rules r.options
   for b in r.regular ++ members do inspect b rs
@@ -134,6 +149,15 @@ theorem supported {r : Request} {j : Job} (ok : prepare r = .ok j) : Supported j
     · cases ok
       assumption
     · contradiction
+
+theorem assignment_index {r : Request} {j : Job} (ok : prepare r = .ok j) {a : Assignment}
+    (h : a ∈ r.options.definitions) : a.index = r.options.assignmentIndex a.defn.key := by
+  obtain ⟨job,parsed,_⟩ := bind_read ok
+  obtain ⟨_,checked,_⟩ := bind_read parsed
+  unfold need at checked
+  split at checked <;> try contradiction
+  rename_i pass
+  exact eq_of_beq ((Bool.and_eq_true ..).mp (List.all_eq_true.mp pass a h)).2
 
 theorem prepared_inputs {r : Request} {j : Job} (ok : prepare r = .ok j) :
     ∃ ms, r.members = .ok ms ∧ parseWith r.regular ms r.gc r.options .reference = .ok j := by

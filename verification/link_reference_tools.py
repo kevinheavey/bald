@@ -53,6 +53,20 @@ def at(data, addr):
     raise AssertionError(f"address {addr:#x} has no load")
 
 
+def rela_entries(image, sec, name):
+    off, size = sec[name]
+    require(size % 24 == 0, "bad relocation extent")
+    for p in range(off, off+size, 24):
+        site, kind, idx, addend = struct.unpack_from("<QIIq", image, p)
+        yield p, site, kind, idx, addend
+
+
+def symbol_name(image, sec, idx, dynamic):
+    syms, names = (".dynsym", ".dynstr") if dynamic else (".symtab", ".strtab")
+    off, = struct.unpack_from("<I", image, sec[syms][0]+24*idx)
+    return image[sec[names][0]+off:].split(b"\0", 1)[0]
+
+
 def symbol_table_header(data):
     table = struct.unpack_from("<Q", data, 40)[0]
     count = struct.unpack_from("<H", data, 60)[0]

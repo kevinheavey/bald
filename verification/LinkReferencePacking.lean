@@ -1,4 +1,4 @@
-import LinkObjects
+import LinkArrayOrder
 import LinkHistory
 
 /-! Contributions retain their identities inside an output section.
@@ -146,12 +146,14 @@ aligned inputs separate to avoid materializing huge gaps. -/
 def packable (p : Part) := !p.block.unwind && p.alignment ≤ page
 
 def joins (p q : Part) :=
-  alike p q && p.name == q.name && packable p && packable q
+  alike p q && LinkArrays.canonical p.name == LinkArrays.canonical q.name &&
+    packable p && packable q
 
 def gather : List Part → List Group
   | [] => []
   | p::ps =>
-    { first := p, rest := ps.filter (joins p), compatible := by
+    { first := p, rest := ps.filter (joins p), rename := LinkArrays.rename p.name,
+      clean := LinkArrays.clean p.name, compatible := by
         intro q m
         have h := (List.mem_filter.mp m).2
         simp only [joins,Bool.and_eq_true] at h
@@ -173,10 +175,11 @@ decreasing_by exact Nat.lt_succ_of_le (List.length_filter_le ..)
 
 def rank (g : Group) := 2*g.perm + g.zero.toNat
 
-def ordinary (ps : List Part) := (gather ps).mergeSort (fun a b => rank a ≤ rank b)
+def ordinary (ps : List Part) := (gather (prioritize ps)).mergeSort (fun a b => rank a ≤ rank b)
 
 theorem ordinary_perm (ps : List Part) : ((ordinary ps).flatMap Group.parts).Perm ps :=
-  ((List.mergeSort_perm _ _).flatMap_right Group.parts).trans (gathered ps)
+  ((List.mergeSort_perm _ _).flatMap_right Group.parts).trans
+    ((gathered (prioritize ps)).trans (List.mergeSort_perm _ _))
 
 end Packing
 end LinkReference

@@ -1,12 +1,9 @@
+import LinkReferenceArchDecode
 import LinkReferenceAArch64
 
 /-! Read the encoded instruction fields back as signed displacements.
 These decoders do not use the original relocation or its addend. -/
 namespace LinkReference.AArch64
-
-def branchDelta (inst : Nat) : Int :=
-  let imm : Int := inst % 67108864
-  (if imm < 33554432 then imm else imm - 67108864) * 4
 
 theorem branch_exact (opcode : Nat) (delta : Int) (inst : Nat) :
     branch opcode delta = .ok inst ↔
@@ -28,10 +25,6 @@ theorem branch_read {opcode delta inst} (ok : branch opcode delta = .ok inst) :
   unfold branchDelta
   dsimp only
   split <;> omega
-
-def pageDelta (inst : Nat) : Int :=
-  let imm : Int := ↑((inst / 32 % 524288) * 4 + inst / 536870912 % 4)
-  if imm < 1048576 then imm else imm - 2097152
 
 private theorem imm21_read (top rd : Nat) (delta : Int) (reg : rd < 32)
     (range : -1048576 ≤ delta ∧ delta < 1048576) :
@@ -72,10 +65,6 @@ theorem adr_read {rd delta inst} (reg : rd < 32) (ok : adr rd delta = .ok inst) 
   rename_i h
   split at h <;> try contradiction
   exact imm21_read 0 rd delta reg (by assumption)
-
-def scaledDelta (w width : Nat) : Int :=
-  let raw : Int := ↑(w / 32 % 2^width)
-  (if raw < 2^(width-1) then raw else raw - 2^width) * 4
 
 theorem scaled_read {inst width delta w} (size : width = 14 ∨ width = 19)
     (ok : scaled inst width delta = .ok w) :

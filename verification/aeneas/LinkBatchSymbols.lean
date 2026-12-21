@@ -1,3 +1,4 @@
+import LinkBatchRoutes
 import LinkLocalFind
 import LinkDispatchInput
 
@@ -15,11 +16,13 @@ structure Symbols where
   firstGlobal : Std.Usize
   rows : List (Option Destination)
   fits : rows.length ≤ Std.Usize.max
+  redirect : Std.U32 → Std.U32
+  preserves : ∀ {n : Std.U32} {o}, rows[n.val]? = some o → rows[(redirect n).val]? = some o
 
 private def choose (select : SelectorFn) (j : Job) (l : Layout) (g : Global)
     (idx : Nat) (b : ByteArray) (f : FileInfo) (n : Nat) : Option Destination :=
   if n ≠ 0 ∧ n < firstNonlocal f then
-    match (LocalValue.find l idx b f n).match with
+    match (LocalValue.find j l idx b f n).match with
     | .ok t => some t
     | _ => none
   else
@@ -32,7 +35,14 @@ def collect (select : SelectorFn) (j : Job) (l : Layout) (g : Global)
     (idx : Nat) (b : ByteArray) (f : FileInfo) : Symbols :=
   ⟨scalar (firstNonlocal f),
     (List.range (count f)).map (choose select j l g idx b f),
-    by simp [count]⟩
+    by simp [count],representative idx f,by
+    intro n o hit
+    by_cases gl : n.val < firstNonlocal f
+    · simpa [representative,gl] using hit
+    have inside := (List.getElem?_eq_some_iff.mp hit).choose
+    simp only [List.length_map,List.length_range] at inside
+    obtain ⟨lo,hi,key⟩ := route idx inside (Nat.le_of_not_gt gl)
+    simpa [inside,hi,choose,gl,Nat.not_lt_of_ge lo,key] using hit⟩
 
 variable {select : SelectorFn} {j : Job} {l : Layout} {g : Global}
   {idx : Nat} {f : FileInfo} {x : Action} {t : Destination}
@@ -81,7 +91,7 @@ namespace Symbols
 def ids (s : Symbols) := (List.range s.rows.length).map (scalar (ty := .U32))
 
 def row (s : Symbols) : Slice Std.U32 :=
-  .from (s.ids.drop s.firstGlobal.val) (by simp [ids]; have := s.fits; omega)
+  .from ((s.ids.drop s.firstGlobal.val).map s.redirect) (by simp [ids]; have := s.fits; omega)
 
 def flag (t : Destination) : Std.U8 := if t.weak_undefined then 64#u8 else 0#u8
 
@@ -90,7 +100,7 @@ def slice {α : Type} (s : Symbols) (p : Destination → α) : Slice α :=
 
 variable {s : Symbols} {n : Std.U32}
 
-theorem idAt (hit : s.rows[n.val]? = some (some t)) :
+theorem idAt {o : Option Destination} (hit : s.rows[n.val]? = some o) :
     s.ids[n.val]? = some n := by
   have lt := (List.getElem?_eq_some_iff.mp hit).choose
   have same : (scalar n.val : Std.U32) = n := by
@@ -99,13 +109,35 @@ theorem idAt (hit : s.rows[n.val]? = some (some t)) :
     rw [BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by scalar_tac)]
   simp [ids,lt,same]
 
-theorem globalId (hit : s.rows[n.val]? = some (some t)) (gl : s.firstGlobal.val ≤ n.val) :
-    s.row.val[n.val - s.firstGlobal.val]? = some n := by
-  simpa [row,List.getElem?_drop,Nat.add_sub_of_le gl] using idAt hit
+theorem globalId {o : Option Destination} (hit : s.rows[n.val]? = some o) (gl : s.firstGlobal.val ≤ n.val) :
+    s.row.val[n.val - s.firstGlobal.val]? = some (s.redirect n) := by
+  simp [row,List.getElem?_drop,Nat.add_sub_of_le gl,idAt hit]
 
 theorem entry {α : Type} (p : Destination → α) (hit : s.rows[n.val]? = some (some t)) :
     (s.slice p).val[n.val]? = some (p t) := by
   simp [slice,hit]
 
 end Symbols
+
+/-- The same global query at different ELF indices shares a single
+resolution slot, even before the first relocation is decoded. -/
+theorem repeated {n m : Std.U32} (inside : n.val < count f) (other : m.val < count f)
+    (gl : firstNonlocal f ≤ n.val) (gm : firstNonlocal f ≤ m.val)
+    (same : symbolAt idx f n.val = symbolAt idx f m.val)
+    (select : SelectorFn) (j : Job) (l : Layout) (g : Global) (b : ByteArray) :
+    let s := collect select j l g idx b f
+    ∃ id, s.row.val[n.val - s.firstGlobal.val]? = some id ∧
+      s.row.val[m.val - s.firstGlobal.val]? = some id := by
+  intro s
+  have first : s.firstGlobal.val ≤ firstNonlocal f := by
+    change (BitVec.ofNat _ _).toNat ≤ _
+    rw [BitVec.toNat_ofNat]
+    exact Nat.mod_le ..
+  have length : s.rows.length = count f := by simp [s,collect]
+  have a : n.val < s.rows.length := length.symm ▸ inside
+  have b : m.val < s.rows.length := length.symm ▸ other
+  have eq : s.redirect n = s.redirect m := coalesce inside gl gm same
+  exact ⟨_,Symbols.globalId (List.getElem?_eq_getElem a) (first.trans gl),
+    eq.symm ▸ Symbols.globalId (List.getElem?_eq_getElem b) (first.trans gm)⟩
+
 end LinkReference.Batch

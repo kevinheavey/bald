@@ -34,11 +34,11 @@ def advance (opt : LinkOptions) (reg : List ByteArray) (archives : List Archive)
 
 def lower (opt : LinkOptions) (gc : Bool) (reg : List ByteArray) : List Stage →
     optParam ReadMode .reference → ResultOf Request
-  | [], _ => pure ⟨reg,[],gc,opt⟩
+  | [], _ => pure ⟨reg,[],gc,opt,.code⟩
   | .required xs :: rest, mode => do
     let more ← Whole.expand reg.length xs mode
     lower opt gc (reg ++ more) rest mode
-  | [.group libs], _ => pure ⟨reg,libs,gc,opt⟩
+  | [.group libs], _ => pure ⟨reg,libs,gc,opt,.code⟩
   | .group libs :: next :: rest, mode => do
     let pulled ← advance opt reg libs mode
     lower opt gc pulled (next :: rest) mode

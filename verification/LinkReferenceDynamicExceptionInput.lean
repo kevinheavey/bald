@@ -1,110 +1,11 @@
-import LinkReferenceDynamicRustStd
+import LinkReferenceDynamicLsda
 
-/-! Decode the GCC and rustc single-CIE profiles. The personality is indirect,
+/-! Decode the GCC and rustc exception frames. The personality is indirect,
 and the language-specific data areas (LSDAs) use function-relative call
-sites. Keep those tables intact when packing both code and read-only data. -/
+sites. Preserve the actions and track the type fields needing relocation. -/
 namespace LinkReference.Dynamic
-namespace Cxx
-open LinkObjects Relr.Elf Relr.Elf.Objects
-
-def personality := ascii "__gxx_personality_v0"
-def reference := ascii "DW.ref.__gxx_personality_v0"
-def stdlib := ascii "libstdc++.so.6"
-def abi := ascii "CXXABI_1.3"
-
-def resume : Import :=
-  ⟨ascii "_Unwind_Resume",2,ascii "libgcc_s.so.1",some (ascii "GCC_3.0")⟩
-
-def functions : List Import :=
-  [⟨personality,2,stdlib,some abi⟩,
-   ⟨ascii "__cxa_begin_catch",2,stdlib,some abi⟩,
-   ⟨ascii "__cxa_end_catch",2,stdlib,some abi⟩,
-   ⟨ascii "_ZSt24__throw_out_of_range_fmtPKcz",2,stdlib,some (ascii "GLIBCXX_3.4.20")⟩,
-   ⟨ascii "_ZSt17__throw_bad_allocv",2,stdlib,some (ascii "GLIBCXX_3.4")⟩,
-   resume]
-
-end Cxx
 namespace Exceptions
 open LinkObjects Relr.Elf Relr.Elf.Objects
-
-inductive Language where
-  | cxx
-  | rust (soname : Name)
-
-def Language.rustStd : Language → Bool
-  | .cxx => false
-  | .rust _ => true
-
-def Language.personality : Language → Name
-  | .cxx => Cxx.personality
-  | .rust _ => RustStd.personality
-
-def Language.reference : Language → Name
-  | .cxx => Cxx.reference
-  | .rust _ => ascii "DW.ref.rust_eh_personality"
-
-def Language.data : Language → Name
-  | .cxx => ascii ".data.rel.local.DW.ref.__gxx_personality_v0"
-  | .rust _ => ascii ".data.DW.ref.rust_eh_personality"
-
-def Language.library : Language → Name
-  | .cxx => Cxx.stdlib
-  | .rust name => name
-
-def Language.version : Language → Option Relr.Dynamic.Version
-  | .cxx => some ⟨Cxx.abi,false,some Cxx.stdlib⟩
-  | .rust _ => none
-
-private def uleb (b : ByteArray) (start limit : Nat) : ResultOf (Nat × Nat) := do
-  let mut n := 0
-  for i in [:5] do
-    need (start+i < limit) "truncated LSDA integer"
-    let byte := bytes b (start+i)
-    n := n + byte%128 * 128^i
-    if byte < 128 then
-      need (n < 2^31 && (i == 0 || byte != 0)) "invalid LSDA integer"
-      return (n,start+i+1)
-  throw "oversize LSDA integer"
-
-/-- Omitted LPStart denotes the function start. A cleanup has a pad but
-no action. GCC emits one null catch-all type. For catch_unwind, LLVM
-also emits a negative filter with a terminated empty exception list. -/
-def lsda (lang : Language) (b : ByteArray) (start limit len : Nat) : ResultOf (List Nat) := do
-  let encoding := bytes b (start+1)
-  need (start+2 ≤ limit && bytes b start == 255 && (encoding == 255 || encoding == 0x9b))
-    "unsupported LSDA header"
-  let handler := encoding == 0x9b
-  let (dist,p) ← if handler then uleb b (start+2) limit else pure (0,start+2)
-  need (p < limit && bytes b p == 1) "expected ULEB128 call sites"
-  let (size,first) ← uleb b (p+1) limit
-  let stop := first+size
-  need (size > 0 && stop ≤ limit) "invalid call-site table size"
-  let mut prev := 0
-  let mut pos := first
-  let mut used := false
-  for _ in [:size/4+1] do
-    if pos == stop then break
-    let (pc,a) ← uleb b pos stop
-    let (range,c) ← uleb b a stop
-    let (pad,d) ← uleb b c stop
-    let (action,next) ← uleb b d stop
-    need (prev ≤ pc && range > 0 && pc+range ≤ len && pad < len &&
-      (action == 0 || (pad > 0 && handler && (action == 1 || (lang.rustStd && action == 3)))))
-      "invalid exception call site"
-    prev := pc+range
-    pos := next
-    used := used || action != 0
-  need (pos == stop && used == handler) "inconsistent exception actions"
-  let last := if handler then p+dist else stop
-  if handler && lang.rustStd then
-    need (stop+8 ≤ last && last ≤ stop+11 && last < limit &&
-      number b stop 4 == 0x1007f && number b (stop+4) (last-stop-3) == 0)
-      "expected Rust catch and filter actions"
-    return Relr.Store.read (bytes b) start (last-start+1)
-  if handler then
-    need (stop+6 ≤ last && last ≤ stop+9 && last ≤ limit && bytes b stop == 1 &&
-      number b (stop+1) (last-stop-1) == 0) "expected C++ catch-all"
-  return Relr.Store.read (bytes b) start (last-start)
 
 structure Record where
   off : Nat
@@ -112,12 +13,15 @@ structure Record where
   table : Nat
   addend : Nat
   payload : List Nat
+  types : List Handler
 
 structure Input where
   language : Language
   uses : List RustStd.Use
-  slot : Nat
+  slots : List Slot
   size : Nat
+  plain : List Frames.Record
+  origin : Nat
   records : List Record
 
 private def pcTarget (b : ByteArray) (f : FileInfo) (p off : Nat) : ResultOf Objects.Symbol := do
@@ -125,49 +29,109 @@ private def pcTarget (b : ByteArray) (f : FileInfo) (p off : Nat) : ResultOf Obj
   let some s := f.symbols[number b (p+12) 4]? | throw "bad exception frame symbol"
   return s
 
+/-- Canonical output places all zR records first, then the one
+personality group. The offsets refer to the newly placed FDEs. -/
+def recordBytes (r : Record) := 21+r.frame.instructions.length
+
+def position : Nat → List Record → List Record
+  | _, [] => []
+  | p, r::rs => {r with off := p} :: position (p + recordBytes r) rs
+
+def ordinarySize (plain : List Frames.Record) :=
+  if plain.isEmpty then 0 else 24+(plain.map fun r => 16+r.instructions.length).sum
+
+def grouped (lang : Language) (uses : List RustStd.Use) (slots : List Slot)
+    (plain : List Frames.Record) (rs : List Record) : Input :=
+  let origin := ordinarySize plain
+  ⟨lang,uses,slots,origin+32+(rs.map recordBytes).sum,plain,origin,position (origin+32) rs⟩
+
+private def exceptionRecord (lang : Language) (b : ByteArray) (f : FileInfo) (u : UnitFile)
+    (eh : Section) (tables : List Part) (off origin p : Nat) : ResultOf Record := do
+  let q := eh.start+off
+  let next := Cfi.stop b eh off
+  let len := number b (q+12) 4
+  let code ← pcTarget b f p (off+8)
+  let table ← pcTarget b f (p+24) (off+17)
+  need (off+21 ≤ next && next ≤ eh.size && next%4 == 0 && number b (q+4) 4 == off+4-origin &&
+    number b (q+8) 4 == 0 && number b (q+16) 5 == 4 &&
+    Cfi.codeRange b f p len && table.info == 3 && table.value == 0 && table.size == 0 &&
+    tables.any (·.block.id == table.sect)) "invalid exception FDE"
+  let some t := f.sections[table.sect]? | throw "missing LSDA"
+  let addend := number b (p+40) 8
+  let (payload,terminal) ← lsda lang b (t.start+addend) (t.start+t.size) len
+  let types ← handlers b f u t (addend+payload.length) terminal
+  let codeBytes := Relr.Store.read (bytes b) (q+21) (next-off-21)
+  let frame : Frames.Record := ⟨code.sect,number b (p+16) 8,len,codeBytes⟩
+  return ⟨off,frame,table.sect,addend,payload,types⟩
+
+/-- A GNU FDE can refer past another CIE to a previously emitted
+group. Select the encoding by its actual backlink, not by adjacency.
+An ordinary record consumes one RELA, an exception record consumes
+two and its CIE consumes the personality relocation. -/
 private def readFrames (lang : Language) (uses : List RustStd.Use) (b : ByteArray)
     (f : FileInfo) (u : UnitFile) (eh : Section) (tables : List Part) : ResultOf Input := do
   let [rela] := tablesFor f eh | throw "expected exception frame RELA"
   need (eh.kind == (if lang.rustStd then Cfi.x86Unwind else 1) && eh.flags == 2 && eh.size ≥ 32 &&
     (f.symbols.toList.all fun s => s.sect != eh.index || s.name.isEmpty) &&
-    rela.kind == 4 && rela.link == f.table && rela.stride == 24 && rela.size%48 == 24 &&
-    rela.size ≥ 72 &&
-    Relr.Store.read (bytes b) eh.start 32 == Cfi.exceptionCie [0,0,0,0]) "invalid zPLR CIE"
-  let sym ← pcTarget b f rela.start 19
-  let some slot := u.parts.find? (·.block.id == sym.sect) | throw "missing personality slot"
-  let some sec := f.sections[sym.sect]? | throw "bad personality section"
-  let [r] := tablesFor f sec | throw "expected personality relocation"
-  need (sym.name == lang.reference && sym.info == 0x21 && sym.other == 2 && sym.value == 0 &&
-    sym.size == 8 && number b (rela.start+16) 8 == 0 &&
-    slot.name == lang.data && slot.flags == 0x203 &&
-    slot.alignment == 8 && slot.size == 8 && r.size == 24 && r.flags == (if lang.rustStd then 0x200 else 0x240) &&
-    number b sec.start 8 == 0 && number b r.start 8 == 0 && number b (r.start+8) 4 == 1 &&
-    number b (r.start+16) 8 == 0 &&
-    f.symbols[number b (r.start+12) 4]?.any (fun s => s.sect == 0 && s.name == lang.personality) &&
-    u.object.groups == [⟨key lang.reference,[sym.sect,r.index]⟩]) "invalid personality reference"
+    rela.kind == 4 && rela.link == f.table && rela.stride == 24 && rela.size%24 == 0)
+    "invalid exception frame section"
+  let limit := rela.start+rela.size
+  let mut p := rela.start
+  let mut off := 0
+  let mut simple : Option Nat := none
+  let mut special : Option (Nat × Slot) := none
+  let mut plain := []
   let mut records := []
-  let mut off := 32
-  for i in [:rela.size/48] do
-    let p := rela.start + 24 + 48*i
+  for _ in [:rela.size/24+1] do
+    if off == eh.size then break
     let q := eh.start+off
-    let next := Cfi.stop b eh off
-    let len := number b (q+12) 4
-    let code ← pcTarget b f p (off+8)
-    let table ← pcTarget b f (p+24) (off+17)
-    need (off+21 ≤ next && next ≤ eh.size && next%4 == 0 && number b (q+4) 4 == off+4 &&
-      number b (q+8) 4 == 0 && number b (q+16) 5 == 4 &&
-      Cfi.codeRange b f p len && table.info == 3 && table.value == 0 && table.size == 0 &&
-      tables.any (·.block.id == table.sect)) "invalid exception FDE"
-    let some t := f.sections[table.sect]? | throw "missing LSDA"
-    let addend := number b (p+40) 8
-    let payload ← lsda lang b (t.start+addend) (t.start+t.size) len
-    let codeBytes := Relr.Store.read (bytes b) (q+21) (next-off-21)
-    let frame : Frames.Record := ⟨code.sect,number b (p+16) 8,len,codeBytes⟩
-    records := Record.mk off frame table.sect addend payload :: records
-    off := next
-  need (off == eh.size && tables.all fun t => records.any (·.table == t.block.id))
+    need (off+8 ≤ eh.size) "truncated exception frame"
+    let link := number b (q+4) 4
+    if link == 0 then
+      if off+24 ≤ eh.size && Cfi.isCie b q then
+        need simple.isNone "duplicate ordinary CIE"
+        simple := some off
+        off := off+24
+      else
+        need (special.isNone && off+32 ≤ eh.size && p+24 ≤ limit &&
+          Relr.Store.read (bytes b) q 32 == Cfi.exceptionCie [0,0,0,0]) "invalid zPLR CIE"
+        let sym ← pcTarget b f p (off+19)
+        need (number b (p+16) 8 == 0) "invalid personality addend"
+        let slot ← readSlot b f u sym lang.reference lang.data lang.personality lang.rustStd
+        special := some (off,slot)
+        off := off+32
+        p := p+24
+      continue
+    if let some origin := simple.filter (fun i => link == off+4-i) then
+      need (p+24 ≤ limit && Cfi.record b f eh off p origin) "invalid exception FDE or ordinary CIE backlink"
+      let sym ← pcTarget b f p (off+8)
+      let next := Cfi.stop b eh off
+      let code := Relr.Store.read (bytes b) (q+16) (next-off-16)
+      plain := Frames.Record.mk sym.sect (number b (p+16) 8) (number b (q+12) 4) code :: plain
+      off := next
+      p := p+24
+    else
+      let some (origin,_) := special | throw "unknown exception CIE"
+      need (p+48 ≤ limit) "missing LSDA relocation"
+      records := (← exceptionRecord lang b f u eh tables off origin p) :: records
+      off := Cfi.stop b eh off
+      p := p+48
+  let some (_,personality) := special | throw "missing exception CIE"
+  need (!records.isEmpty && simple.isSome == !plain.isEmpty && off == eh.size &&
+    p == limit && tables.all fun t => records.any (·.table == t.block.id))
     "incomplete exception frame coverage"
-  return ⟨lang,uses,sym.sect,eh.size,records.reverse⟩
+  need (decide (records.Pairwise fun a b => a.table ≠ b.table ∨
+    a.addend+a.payload.length ≤ b.addend ∨ b.addend+b.payload.length ≤ a.addend))
+    "overlapping exception tables"
+  let types := records.flatMap Record.types
+  need ((tables.flatMap fun t => t.block.sites.filter (·.kind != .literal)).length == types.length)
+    "unsupported LSDA relocation"
+  let slots := personality :: (types.map Handler.slot).eraseDups
+  need (slots.length == u.object.groups.length && decide (slots.map Slot.id).Nodup)
+    "unexpected exception group"
+  let x := grouped lang uses slots plain.reverse records.reverse
+  need (x.size == eh.size) "inconsistent frame group size"
+  return x
 
 /-- Only the glibc frontend enables exception tables. Rust text also
 permits indirect calls. The runtime object reader handles ordinary
@@ -194,7 +158,6 @@ def read (lang : Language) (b : ByteArray) (f : FileInfo) : ResultOf (UnitFile �
       uses := uses ++ calls
       continue
     let some (p,[]) ← readPart 0 b .runtime f md s | throw "unsupported exception contribution"
-    if isExceptionTable p.name then need (tablesFor f s).isEmpty "unsupported LSDA relocation"
     parts := p :: parts
   let u : UnitFile := ⟨md.object,parts.reverse,constants 0 f⟩
   let tables := u.parts.filter (isExceptionTable ·.name)

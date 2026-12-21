@@ -1,10 +1,14 @@
-"""Check Bald's GNU and LLD version outputs and a GNU ld reference."""
+"""Check hidden globals and version nodes from Bald, GNU ld and Lean."""
 
 import argparse
 import ctypes
 from pathlib import Path
+import struct
 import subprocess
 import tempfile
+
+from link_dynamic import sections
+from link_reference_tools import run as command
 
 
 SOURCE = """
@@ -37,11 +41,41 @@ def observe(path):
     old = lookup(handle._handle, b"foo", b"A")
     new = lookup(handle._handle, b"foo", b"B")
     default = ctypes.c_uint64.in_dll(handle, "foo")
-    if (old.contents.value, new.contents.value, default.value) != (11, 22, 22):
+    unversioned = ctypes.c_uint64.in_dll(handle, "bar")
+    if (old.contents.value, new.contents.value, default.value, unversioned.value) != (11, 22, 22, 33):
         raise RuntimeError(f"unexpected version binding in {path}")
 
 
-def run(linker, directory):
+def lean_outputs(ref, obj, directory):
+    paths = []
+    client = directory / "client.o"
+    command("gcc", "-fPIC", "-c", "-x", "c", "-", "-o", client,
+            source="extern long bar; long *selected = &bar;")
+    for flavor in ["ld.lld", "ld.bfd"]:
+        script = directory / "lean.map"
+        script.write_text(SCRIPT.replace(" B A;", " B;") if flavor == "ld.lld" else SCRIPT)
+        path = directory / ("lean-"+flavor+".so")
+        args = ["-z", "now", "-shared", "-soname", path.name, "--version-script", script, obj]
+        command(ref, "--flavor", flavor, "-o", path, *args)
+        command(ref, "--flavor", flavor, "--check", path, *args)
+        command(ref, "-o", directory / "bad.so", "-shared", "-soname", "bad.so", client, path,
+                failure="unresolved import")
+        # Clearing just bit 15 leaves a legal global index but changes
+        # whether a bare static request may pick the row.
+        image = bytearray(path.read_bytes())
+        start, size = sections(image)[".gnu.version"]
+        slot, = [p for p in range(start, start+size, 2) if struct.unpack_from("<H", image, p)[0] == 0x8001]
+        image[slot+1] = 0
+        changed = directory / "changed.so"
+        changed.write_bytes(image)
+        command(ref, "--flavor", flavor, "--check", changed, *args,
+                failure="dynamic publication differs")
+        observe(path)
+        paths.append(path)
+    return paths
+
+
+def run(linker, directory, ref):
     obj = directory / "test.o"
     subprocess.run(["as", "--64", "-o", obj], input=SOURCE, text=True, check=True)
     paths = []
@@ -60,6 +94,8 @@ def run(linker, directory):
                         "-o", path, obj], check=True)
         observe(path)
         paths.append(path)
+    if ref:
+        paths.extend(lean_outputs(ref, obj, directory))
     subprocess.run(["lean", "-DwarningAsError=true", "--run",
                     "verification/DynVersionReplay.lean", *paths], check=True)
     print("Validated hidden globals, symbol aliases, weak flags and ordered version parents")
@@ -68,6 +104,7 @@ def run(linker, directory):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--linker", required=True, type=Path)
+    parser.add_argument("--reference", type=Path)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
-        run(args.linker, Path(tmp))
+        run(args.linker, Path(tmp), args.reference)

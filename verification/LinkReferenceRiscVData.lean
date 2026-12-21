@@ -26,8 +26,8 @@ def uleb (owner off width : Nat) (x : Int) : ResultOf (List Site) := do
     let value := x.toNat / 128^i % 128 + (if i+1 < width then 128 else 0)
     ⟨owner,off+i,.literal,none,value,false⟩
 
-def step (j : Job) (x : Int) (t : Term) : Int :=
-  let a := t.destination j
+def step (j : Job) (x : Int) (t : Term) (l : Layout := layout j) : Int :=
+  let a := t.destination j l
   if t.code == 52 || t.code == 53 then
     let low := if t.code == 52 then x-a else a
     x / 64 * 64 + low % 64
@@ -35,12 +35,12 @@ def step (j : Job) (x : Int) (t : Term) : Int :=
   else if t.code ≤ 36 then x+a
   else x-a
 
-def data (j : Job) (r : Fixup) : ResultOf (List Site) := do
+def data (j : Job) (r : Fixup) (l : Layout := layout j) : ResultOf (List Site) := do
   if r.code == 60 || r.code == 61 then
     let [sub] := r.more | throw "expected SET_ULEB128/SUB_ULEB128 pair"
     need (r.code == 60 && sub.code == 61) "invalid ULEB128 pair"
-    return ← uleb r.owner r.offset r.width (r.destination j - sub.destination j)
-  let value := r.terms.foldl (step j) (r.original : Int)
+    return ← uleb r.owner r.offset r.width (r.destination j l - sub.destination j l)
+  let value := r.terms.foldl (fun x t => step j x t l) (r.original : Int)
   return (List.range r.width).map fun i =>
     ⟨r.owner,r.offset+i,.literal,none,value / 256^i % 256,false⟩
 

@@ -8,11 +8,11 @@ open Relr.Elf Relr.Dynamic
 def address (o : Dso) (x : Export) : Except String Nat := do
   let [(i,_)] := o.symbols.indexed.filter fun (_,s) =>
     publicRow s && s.name == x.name && s.versionName == x.version.map Version.name &&
-    s.hiddenVersion == x.version.any (·.hidden)
+    s.hiddenVersion == (x.nondefault && (o.dir.ts.lookup 0x6ffffff0).isSome)
     | throw "missing or ambiguous export"
   let some raw := o.raw[i]? | throw "missing dynamic symbol"
   let some table := o.dir.ts.lookup 6 | throw "missing DT_SYMTAB"
-  need (raw.shndx < 0xff00 && raw.info == x.info && raw.visibility == 0 &&
+  need (raw.shndx < 0xff00 && raw.info == x.info && raw.visibility == x.other &&
     peek 8 o.mem (table+24*i+16) == x.size && raw.value ≥ x.value) "different export attributes"
   return raw.value-x.value
 
@@ -49,16 +49,19 @@ def fetch (o : Dso) (mem : Relr.Store.File) : Fetch := fun p n => do
 
 /-- All bytes except the relocated displacements must still match,
 including each opcode. A DSO may lack an entry point. -/
-def caller (j : Job) (o : Dso) (code : Fetch) : Except String Nat := do
+def callerAt (j : Job) (o : Dso) (code : Fetch) (fields : List Nat) : Except String Nat := do
   let some p := j.pieces.find? (·.label == ".text") | throw "missing caller"
-  need (!j.calls.isEmpty) "expected at least one PLT call"
   let base ← match j.startup with
     | some (path,start) => pieBase j o path start
     | none => sharedBase j o p
   let xs ← code base p.content.length
   need (base%p.align == 0 && (p.content.zip xs).indexed.all fun (i,x,y) =>
-    x == y || j.calls.any fun r => r.offset ≤ i && i < r.offset+4)
+    x == y || fields.any fun off => off ≤ i && i < off+4)
     "changed caller instructions"
   return base
+
+def caller (j : Job) (o : Dso) (code : Fetch) : Except String Nat := do
+  need (!j.calls.isEmpty) "expected at least one PLT call"
+  callerAt j o code (j.calls.map Reference.offset)
 
 end LinkReference.Dynamic.Compare

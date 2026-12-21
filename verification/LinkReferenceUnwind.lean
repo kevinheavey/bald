@@ -1,7 +1,7 @@
 import LinkReferenceElf
 import LinkUnwind
 
-/-! One shared CIE, a physical stream of the surviving variable-length
+/-! Shared CIEs, a physical stream of the surviving variable-length
 FDEs, and a separate binary search table in order of placed PC. -/
 namespace LinkReference.Frames
 open LinkObjects LinkObjects.Unwind LinkPlan LinkLayout Relr.Elf Relr.Elf.Objects
@@ -50,27 +50,40 @@ structure Contribution where
 
 def index (rows : List Unwind.Row) := rows.mergeSort fun x y => x.span.start ≤ y.span.start
 
-/-- Section directory rows for the synthetic sections have no input
-identity and never become relocation targets. Both share a read-only load.
-Header PC and FDE offsets are relative to .eh_frame_hdr itself. -/
-def write (base file : Nat) (records : List Live) (cie := Cfi.cie) :
-    ResultOf Contribution := do
-  if records.isEmpty then return {}
-  let mut cells := (literalCells file cie).toArray
-  let mut off := cie.length
+structure Group where
+  cie : List Nat
+  records : List Live
+
+/-- The staging buffer stores the records and index consecutively.
+Their virtual addresses may be independent in the final image. -/
+structure Encoded where
+  cells : List Cell := []
+  records : Nat := 0
+  table : Nat := 0
+
+def encodeGroups (base file : Nat) (groups : List Group) (indexAddr : Option Nat) :
+    ResultOf Encoded := do
+  let mut cells : Array Cell := #[]
+  let mut off := 0
   let mut rows := []
-  for r in records do
-    let pc ← relative r.span.start (base+off+8)
-    let size := 16+r.instructions.length
-    let p := file+off
-    cells := cells.push ⟨p,4,size-4⟩ |>.push ⟨p+4,4,off+4⟩ |>.push ⟨p+8,4,pc⟩
-      |>.push ⟨p+12,4,r.span.size⟩
-    cells := cells ++ (literalCells (p+16) r.instructions).toArray
-    rows := Unwind.Row.mk r.span (base+off) :: rows
-    off := off+size
+  for group in groups do
+    if group.records.isEmpty then continue
+    let origin := off
+    cells := cells ++ (literalCells (file+off) group.cie).toArray
+    off := off+group.cie.length
+    for r in group.records do
+      let pc ← relative r.span.start (base+off+8)
+      let size := 16+r.instructions.length
+      let p := file+off
+      cells := cells.push ⟨p,4,size-4⟩ |>.push ⟨p+4,4,off+4-origin⟩ |>.push ⟨p+8,4,pc⟩
+        |>.push ⟨p+12,4,r.span.size⟩
+      cells := cells ++ (literalCells (p+16) r.instructions).toArray
+      rows := Unwind.Row.mk r.span (base+off) :: rows
+      off := off+size
+  if rows.isEmpty then return {}
   cells := cells.push ⟨file+off,4,0⟩
   let start := off+4
-  let hdr := base+start
+  let hdr := indexAddr.getD (base+start)
   let p := file+start
   let table := index rows
   need (decide (table.Pairwise Before)) "overlapping unwind ranges"
@@ -80,13 +93,25 @@ def write (base file : Nat) (records : List Live) (cie := Cfi.cie) :
     let key ← relative r.span.start hdr
     let ptr ← relative r.fde hdr
     cells := cells.push ⟨p+12+8*i,4,key⟩ |>.push ⟨p+16+8*i,4,ptr⟩
-  let count := 12+8*table.length
+  return ⟨cells.toList,start,12+8*table.length⟩
+
+/-- The default layout places both synthetic sections in one read-only LOAD. -/
+def writeGroups (base file : Nat) (groups : List Group) : ResultOf Contribution := do
+  let enc ← encodeGroups base file groups none
+  let start := enc.records
+  if start == 0 then return {}
+  let hdr := base+start
+  let p := file+start
+  let count := enc.table
   let total := start+count
-  let sections := [AllocSection.mk (".eh_frame".toList.map Char.toNat) false 2 base file start 8,
-    ⟨".eh_frame_hdr".toList.map Char.toNat,false,2,hdr,p,count,4⟩]
+  let sections := [AllocSection.mk (".eh_frame".toList.map Char.toNat) false 2 base file start 8 none,
+    ⟨".eh_frame_hdr".toList.map Char.toNat,false,2,hdr,p,count,4,none⟩]
   let ph := [Program.mk ⟨1,file,base,total,total⟩ 4 page,
     ⟨⟨0x6474e550,p,hdr,count,count⟩,4,4⟩]
-  return ⟨sections,ph,cells.toList,total⟩
+  return ⟨sections,ph,enc.cells,total⟩
+
+def write (base file : Nat) (records : List Live) : ResultOf Contribution :=
+  writeGroups base file [⟨Cfi.cie,records⟩]
 
 def check (wanted : List Span) (b : ByteArray) (dynamic := false) : Bool :=
   if wanted.isEmpty then true else

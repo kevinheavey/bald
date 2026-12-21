@@ -57,7 +57,7 @@ private def consumer : IO Unit := do
   sequences "retirement callback" fn_update 1 (fun b => [(4, residual (b 0))])
     (fun b => ["replaced"] ++ if b 0 then [] else ["kind", "rewrite"])
     [(0, "::replaced", "replaced"), (5, "::kinds", "kind"), (6, "::rewrite", "rewrite")]
-    { stop := [7, 360] } [4]
+    { stop := [7, 463] } [4]
 
 def main : IO Unit := do
   sources

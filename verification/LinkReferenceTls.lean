@@ -16,9 +16,9 @@ def Slot.base (s : Slot) : Base := ⟨s.part.block.id,origin+s.pos,s.file⟩
 def Slot.stop (s : Slot) := s.pos + s.part.size
 def Slot.row (s : Slot) : AllocSection :=
   ⟨s.part.name,s.part.zeroFill,s.part.flags &&& 0x407,s.base.address,
-    s.file,s.part.size,max 1 s.part.alignment⟩
+    s.file,s.part.size,max 1 s.part.alignment,none⟩
 
-def align (x a : Nat) := a * ((x+a-1)/a)
+def align (x a : Nat) := Packing.roundTo a x
 
 def pack (pos file : Nat) : Nat → List Part → List Slot
   | _, [] => []
@@ -26,10 +26,16 @@ def pack (pos file : Nat) : Nat → List Part → List Slot
     let off := align cursor (max 1 p.alignment)
     ⟨p,pos+off,file+off⟩ :: pack pos file (off+p.size) ps
 
+def granularity (ps : List Part) := (ps.map Part.alignment).foldl max page
+
+/-- A TLS block can require stricter alignment than the load page.
+Align the file offset independently of the image base. A pure NOBITS
+block has no file extent, so offset zero needs no padding. -/
 def template (body : Nat) (ps : List Part) : List Slot :=
-  let a := (ps.map Part.alignment).foldl max page
+  let a := granularity ps
   let pos := align (origin+body) a - origin
-  pack pos body 0 (ps.filter (fun p => !p.zeroFill) ++ ps.filter Part.zeroFill)
+  let file := align (if ps.all Part.zeroFill then 0 else body) a
+  pack pos file 0 (ps.filter (fun p => !p.zeroFill) ++ ps.filter Part.zeroFill)
 
 def view (s : Slot) : Mir.Section :=
   ⟨s.part.flags,s.base.address,s.base.address,s.file,s.part.size,
@@ -38,7 +44,7 @@ def view (s : Slot) : Mir.Section :=
 def header (xs : List Slot) := Mir.layout false (xs.map view)
 
 def programs (h : Mir.Header) : List Program :=
-  [⟨⟨1,h.offset,h.vaddr,h.filesz,h.memsz⟩,6,page⟩,
+  [⟨⟨1,h.offset,h.vaddr,h.filesz,h.memsz⟩,6,max page h.align⟩,
    ⟨⟨7,h.offset,h.vaddr,h.filesz,h.memsz⟩,4,h.align⟩]
 
 /-- STT_TLS values in the executable are offsets from the start of

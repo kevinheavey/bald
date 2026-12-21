@@ -21,7 +21,7 @@ private theorem related {xs : List Program} {x y : Program}
   · exact .inl rfl
   exact .inr (.inr (before k i hk hi lt))
 
-theorem mapped (ok : Mapping j l b) : layoutOk (segments b) b.size := by
+theorem mapped {machine : Nat} (ok : Mapping j l b machine) : layoutOk (segments b) b.size := by
   obtain ⟨⟨_,_,_,_,_,_,_,_,_,_,_,sz⟩,_,static,order,_⟩ := ok
   apply List.all_eq_true.mpr
   intro s m
@@ -51,7 +51,7 @@ theorem mapped (ok : Mapping j l b) : layoutOk (segments b) b.size := by
 def memory (b : ByteArray) (address len : Nat) : List (Option Nat) :=
   (List.range len).map fun i => loadedByte (segments b) (bytes b) (address+i)
 
-theorem memory_range {address len file : Nat} (ok : Mapping j l b)
+theorem memory_range {address len file : Nat} {machine : Nat} (ok : Mapping j l b machine)
     (range : mapRange (segments b) b.size address len = some file) :
     memory b address len = (Relr.Store.read (bytes b) file len).map some := by
   unfold memory Relr.Store.read
@@ -62,7 +62,7 @@ theorem memory_range {address len file : Nat} (ok : Mapping j l b)
 
 /-- A field in a housed contribution maps to its computed file position.
 The physical load map can also serve several shared input ranges. -/
-theorem housed_field {k : LinkObjects.Job} (ok : Mapping k l b)
+theorem housed_field {k : LinkObjects.Job} {machine : Nat} (ok : Mapping k l b machine)
     (houses : ∀ p ∈ j.parts, ∃ h ∈ loads b, Houses p (atId l p.block.id) h)
     (scope : Supported j) {a : Site} (site : a ∈ sites j.source (oracle j.source.input))
     (content : Holds (bytes b) (place l (oracle j.source.input) a)) :
@@ -86,7 +86,7 @@ theorem housed_field {k : LinkObjects.Job} (ok : Mapping k l b)
 
 /-- No assumption that the bytes appear at the intended virtual address.
 Read them back from the image using the first resident PT_LOAD. -/
-theorem loaded (ok : Implements j l b) (scope : Supported j)
+theorem loaded {machine : Nat} (ok : Implements j l b machine) (scope : Supported j)
     {a : Site} (site : a ∈ sites j.source (oracle j.source.input)) :
     let f := place l (oracle j.source.input) a
     mapRange (segments b) b.size f.place f.width = some f.file ∧
@@ -95,7 +95,7 @@ theorem loaded (ok : Implements j l b) (scope : Supported j)
 
 /-- A NOBITS contribution reserves virtual memory without file bytes.
 This rules out an image that supplies nonzero initialized data there. -/
-theorem zero_loaded (ok : Implements j l b) {p : LinkObjects.Part}
+theorem zero_loaded {machine : Nat} (ok : Implements j l b machine) {p : LinkObjects.Part}
     (part : p ∈ j.parts) (zero : p.zeroFill = true) {i : Nat} (inside : i < p.size) :
     let addr := (atId l p.block.id).address + i
     offsetOf (segments b) addr = none ∧ loadedByte (segments b) (bytes b) addr = some 0 := by

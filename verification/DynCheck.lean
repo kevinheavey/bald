@@ -5,7 +5,7 @@ import DynLoaded
 import DynLookup
 import DynContract
 import DynSearchVerify
-import DynIncrementalPhysical
+import DynIncrementalExports
 import DynWriter
 import DynLayout
 import DynLayoutWriter
@@ -129,10 +129,29 @@ import DynWire
 import DynTlsLayout
 import DynFlowInput
 import LinkReferenceDynamicAgreement
+import LinkReferenceDynamicPackProofs
+import LinkReferenceDynamicZeroProofs
+import LinkReferenceDynamicLocalProofs
+import LinkReferenceDynamicGotProofs
+import LinkReferenceDynamicFixedProofs
+import LinkReferenceDynamicVisibilityProofs
+import LinkReferenceDynamicSymbolicProofs
+import LinkReferenceDynamicWeakProofs
+import LinkReferenceDynamicSelectionProofs
+import LinkReferenceDynamicArrayProofs
+import LinkReferenceDynamicCompareGotProofs
+import LinkReferenceDynamicExitProofs
+import LinkReferenceDynamicCompareScopeProofs
 import LinkReferenceDynamicDataProofs
 import LinkReferenceDynamicVersionProofs
-import LinkReferenceDynamicLibcProofs
-import LinkReferenceDynamicTlsConsumerProofs
+import LinkReferenceDynamicVersionScriptProofs
+import LinkReferenceDynamicLibcObjects
+import LinkReferenceDynamicExceptionProofs
+import LinkReferenceDynamicActionProofs
+import LinkReferenceDynamicExecTlsProofs
+import LinkReferenceDynamicLibcScope
+import LinkReferenceDynamicDtv
+import LinkReferenceDynamicTlsLocalProofs
 
 open Relr
 
@@ -141,24 +160,68 @@ run_cmd do
   for theoremName in [
     ``LinkReference.Dynamic.linked, ``LinkReference.Dynamic.searchable,
     ``LinkReference.Dynamic.searchPath,
+    ``LinkReference.Dynamic.Batch.packed, ``LinkReference.Dynamic.Batch.loadedInput,
+    ``LinkReference.Dynamic.Batch.symbolOffset,
+    ``LinkReference.Dynamic.zeroAfter, ``LinkReference.Dynamic.Batch.packedZero,
+    ``LinkReference.Dynamic.Batch.loadedZero,
+    ``LinkReference.Dynamic.directAfter, ``LinkReference.Dynamic.localPointer,
+    ``LinkReference.Dynamic.Fixups.sharing, ``LinkReference.Dynamic.gotRequest,
+    ``LinkReference.Dynamic.gotAccess,
+    ``LinkReference.Dynamic.Fixups.fixedSharing, ``LinkReference.Dynamic.Fixups.separateSlots,
+    ``LinkReference.Dynamic.fixedAccess,
+    ``LinkReference.Dynamic.exportBinding, ``LinkReference.Dynamic.protectedBinding,
+    ``LinkReference.Dynamic.LocalBinding.certified, ``LinkReference.Dynamic.LocalBinding.decoded,
+    ``LinkReference.Dynamic.LocalBinding.selfFirst, ``LinkReference.Dynamic.LocalBinding.publicLocal,
+    ``LinkReference.Dynamic.LocalBinding.samePriority,
+    ``LinkReference.Dynamic.Batch.selected, ``LinkReference.Dynamic.Batch.mandatoryWins,
+    ``LinkReference.Dynamic.importRow, ``LinkReference.Dynamic.importBinding,
+    ``LinkReference.Dynamic.weakZero,
+    ``LinkReference.Dynamic.Selection.admitted, ``LinkReference.Dynamic.Selection.first,
+    ``LinkReference.Dynamic.Selection.published,
+    ``LinkReference.Dynamic.Callbacks.ordered, ``LinkReference.Dynamic.Callbacks.callbacks,
+    ``LinkReference.Dynamic.Callbacks.localCallback, ``LinkReference.Dynamic.Callbacks.symbolicCallback,
+    ``LinkReference.Dynamic.Callbacks.everyCallback,
     ``LinkReference.Dynamic.loaded, ``LinkReference.Dynamic.untouched,
     ``LinkReference.Dynamic.pointer, ``LinkReference.Dynamic.required,
     ``LinkReference.Dynamic.entry, ``LinkReference.Dynamic.dispatchAt,
     ``LinkReference.Dynamic.requestAt, ``LinkReference.Dynamic.bindingAt,
     ``LinkReference.Dynamic.bindingMode, ``LinkReference.Dynamic.bindingInGroup,
     ``LinkReference.Dynamic.importVersion, ``LinkReference.Dynamic.exportVersion,
-    ``LinkReference.Dynamic.Compare.fetchAfter,
+    ``LinkReference.Dynamic.VersionScript.explicit, ``LinkReference.Dynamic.VersionScript.literal,
+    ``LinkReference.Dynamic.hiddenGlobal,
+    ``LinkReference.Dynamic.versionMap, ``LinkReference.Dynamic.Versions.record,
+    ``LinkReference.Dynamic.Versions.acyclic,
+    ``LinkReference.Dynamic.Compare.fetchAfter, ``LinkReference.Dynamic.Compare.fetchObjectAfter,
+    ``LinkReference.Dynamic.Compare.Independent.sameOrder, ``LinkReference.Dynamic.Compare.Code.sameFunction,
+    ``LinkReference.Dynamic.Compare.Exit.sameExit,
+    ``LinkReference.Dynamic.Compare.Code.loadedBody, ``LinkReference.Dynamic.Compare.Scope.equivalent,
+    ``LinkReference.Dynamic.Compare.sameBinding,
     ``LinkReference.Dynamic.Compare.sameTarget, ``LinkReference.Dynamic.Compare.sameData,
     ``LinkReference.Dynamic.Tls.linked, ``LinkReference.Dynamic.Tls.exported,
     ``LinkReference.Dynamic.Tls.template_bytes,
     ``LinkReference.Dynamic.Libc.linked, ``LinkReference.Dynamic.Libc.startup,
     ``LinkReference.Dynamic.Libc.firstSlot, ``LinkReference.Dynamic.Libc.internal,
-    ``LinkReference.Dynamic.Libc.indirectCall, ``LinkReference.Dynamic.Libc.relocatedPointer,
+    ``LinkReference.Dynamic.Libc.planned, ``LinkReference.Dynamic.Libc.tlsHeader,
+    ``LinkReference.Dynamic.Libc.localExec, ``LinkReference.Dynamic.Libc.executableByte,
+    ``LinkReference.Dynamic.ExecTls.sharing, ``LinkReference.Dynamic.Libc.executableLocal,
+    ``LinkReference.Dynamic.Libc.executableInitial,
+    ``LinkReference.Dynamic.Libc.indirectAccess, ``LinkReference.Dynamic.Libc.relocatedPointer,
+    ``LinkReference.Dynamic.Libc.applicationOrder, ``LinkReference.Dynamic.Libc.applicationImport,
+    ``LinkReference.Dynamic.absoluteRequest, ``LinkReference.Dynamic.Libc.applicationPointer,
+    ``LinkReference.Dynamic.Libc.applicationGot, ``LinkReference.Dynamic.Libc.applicationAddress,
+    ``LinkReference.Dynamic.Libc.applicationCall, ``LinkReference.Dynamic.Libc.libraryCallInScope,
+    ``LinkReference.Dynamic.Libc.applicationSlot, ``LinkReference.Dynamic.Libc.libraryCall,
+    ``LinkReference.Dynamic.Exceptions.groupedRecord,
     ``LinkReference.Dynamic.Libc.personality, ``LinkReference.Dynamic.Libc.exceptionTable,
+    ``LinkReference.Dynamic.Exceptions.terminal, ``LinkReference.Dynamic.Libc.filters, ``LinkReference.Dynamic.Libc.catchType,
     ``LinkReference.Dynamic.FrameIndex.lookup,
+    ``LinkReference.Dynamic.TlsLocal.input_exact, ``LinkReference.Dynamic.TlsLocal.linked,
+    ``LinkReference.Dynamic.TlsLocal.resolver, ``LinkReference.Dynamic.TlsLocal.moduleId,
+    ``LinkReference.Dynamic.TlsLocal.address, ``LinkReference.Dynamic.TlsLocal.initialized,
     ``LinkReference.Dynamic.TlsUse.input_exact, ``LinkReference.Dynamic.TlsUse.sharing,
     ``LinkReference.Dynamic.TlsUse.linked, ``LinkReference.Dynamic.TlsUse.access,
     ``LinkReference.Dynamic.TlsUse.resolver, ``LinkReference.Dynamic.TlsUse.providerAddress,
+    ``LinkReference.Dynamic.TlsUse.dynamicAddress, ``LinkReference.Dynamic.TlsUse.firstDynamic,
     ``Dynamic.Shard.Bits.mask,
     ``Dynamic.Shard.Bits.wordBound,
     ``Dynamic.Shard.Bits.publication,
@@ -1326,6 +1389,7 @@ run_cmd do
     ``Dynamic.LayoutWriter.readback,
     ``Dynamic.LayoutWriter.imported,
     ``Dynamic.LayoutWriter.bare,
+    ``Dynamic.Incremental.Exports.shared,
     ``Dynamic.Incremental.Bare.classified,
     ``Dynamic.Incremental.Bare.keep_exact,
     ``Dynamic.Incremental.Bare.weaken_exact,
