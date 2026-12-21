@@ -466,3 +466,27 @@ fn thread_local_exports_and_init_tls_match_wasm_ld() {
         assert!(bald == reference, "{args:?}");
     }
 }
+
+/// In wasm-ld 23 a trap stub has a null address, so a position-independent
+/// module's internal GOT entry for it is an immutable constant 0, which
+/// `__wasm_apply_global_relocs` leaves alone.
+#[test]
+fn pic_got_entry_of_a_stub_is_a_constant_null() {
+    let Some(temp) = setup() else { return };
+    let dir = temp.path();
+    let flags = ["-O1", "-fPIC", "-fvisibility=default"];
+    let caller = compile(
+        dir,
+        "caller",
+        "long long f(long long); long long call(void) { return f(3); } void *addr(void) { return (void *)f; }",
+        &flags,
+    );
+    let definition = compile(dir, "definition", "int f(int x) { return x + 1; }", &flags);
+    for mode in ["-pie", "-shared"] {
+        let case = dir.join(&mode[1..]);
+        std::fs::create_dir_all(&case).unwrap();
+        let args = ["--experimental-pic", mode, "--no-entry", "--export=call", "--export=addr"];
+        let (reference, bald) = link_both(&case, &args, &[caller.clone(), definition.clone()]);
+        assert!(bald == reference, "{mode}");
+    }
+}
