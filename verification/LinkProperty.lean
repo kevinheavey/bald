@@ -16,7 +16,10 @@ def used2 := 0xc0010001
 def isaUsed := 0xc0010002
 def kinds := [feature1,needed2,isaNeeded,used2,isaUsed]
 
-def note (s : Section) := s.kind == 7 && s.flags &&& 2 != 0
+/-- rustc emits a non-allocated property note on the ELF metadata
+members of an rlib. Other non-allocated notes carry no load contract. -/
+def note (s : Section) (label : List Nat) :=
+  s.kind == 7 && (s.flags &&& 2 != 0 || label == name)
 
 /-- Check lengths before reading any descriptor or iterating over it.
 This path currently understands the five x86 uint32 properties. -/
@@ -36,12 +39,15 @@ def decode (b : ByteArray) (p n : Nat) : Except String Rows := do
   return rows.reverse
 
 def read (b : ByteArray) (f : FileInfo) (strings : Section) : Except String Rows := do
-  let notes := f.sections.toList.filter note
+  let notes ← f.sections.toList.filterM fun s => do
+    if s.kind != 7 then return false
+    let label ← nameAt b strings (number b (number b 40 8 + 64*s.index) 4)
+    return note s label
   if notes.isEmpty then return []
-  let [s] := notes | throw "multiple allocated notes"
+  let [s] := notes | throw "multiple GNU property notes"
   let off := number b 40 8 + 64*s.index
   let label ← nameAt b strings (number b off 4)
-  need (label == name && number b 18 2 == 62 && s.flags == 2 && s.link == 0 &&
+  need (label == name && number b 18 2 == 62 && (s.flags == 0 || s.flags == 2) && s.link == 0 &&
     s.info == 0 && s.stride == 0 && number b (off+48) 8 == 8)
     "expected x86-64 GNU property note"
   need (!f.symbols.any (fun sym => sym.sect == s.index && (sym.binding != 0 || sym.kind != 3)) &&

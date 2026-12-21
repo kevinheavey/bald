@@ -161,6 +161,13 @@ file slot uses the full reader. An unselected slot contributes no parts.
 [Origin](../verification/LinkReferenceOrigin.lean) follows each selected
 slot back to its input bytes.
 
+A freestanding Rust `.rlib` can contain ELF metadata objects alongside
+the compiled code. The metadata objects occupy physical slots even when
+they export no symbols. [The Rust cases](../verification/link_reference_rust_archive.py)
+link an actual `no_std` library both lazily and as a whole archive, check
+the result with and without symbols and verify that excluded metadata
+and embedded LLVM bitcode stay out of the image.
+
 ## Thin archives
 
 Build a thin archive with `ar rcsT lib.a obj/helper.o`. The command line
@@ -273,8 +280,11 @@ both orders, GNU and thin archives, GC and a relocation from a sibling.
 
 ## GNU x86 properties
 
-The [reader](../verification/LinkProperty.lean) accepts an allocated
-`.note.gnu.property` with sorted, unique x86 word descriptors. The
+The [reader](../verification/LinkProperty.lean) accepts a
+`.note.gnu.property` with sorted, unique x86 word descriptors.
+The section can have `SHF_ALLOC` or zero flags. Rust archive metadata
+members such as `lib.rmeta` can carry the latter form. Both forms must
+pass the same descriptor and alignment checks. The
 linker merges the notes of regular objects and extracted archive
 members before section GC. A file whose code is collected still counts.
 Linker-defined symbols and generated script data cannot change the result.

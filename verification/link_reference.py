@@ -19,6 +19,7 @@ from link_reference_slots import (
 from link_reference_static import check_static
 from link_reference_link_order import check_link_order
 from link_reference_live import check_live
+from link_reference_rust_archive import check_rust_archive
 from link_reference_lazy import check_lazy
 from link_reference_excluded import check_excluded
 from link_reference_groups import check_groups
@@ -1824,6 +1825,7 @@ def main():
             check_static(ref, producers)
             check_link_order(ref, producers)
             check_live(ref, producers)
+            check_rust_archive(ref, producers)
             check_lazy(ref, producers)
             check_excluded(ref, producers)
             check_groups(ref, producers)
