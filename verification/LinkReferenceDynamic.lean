@@ -26,7 +26,7 @@ private def gnu (first : Nat) (names : List Name) : Chunk :=
 def definition (j : Job) (m : Map) (s : Export) : Symbol :=
   let label := ((j.pieces.find? (·.sec.index == s.sect)).map Piece.label).getD ""
   let base := if s.kind == 6 then addr m label - tlsBase m else addr m label
-  ⟨s.name,s.info,index m label,base + s.value,s.size,0⟩
+  ⟨s.name,s.info,index m label,base + s.value,s.size,s.other⟩
 
 def symbols (j : Job) (m : Map) : List Symbol :=
   [⟨[],0,0,0,0,0⟩] ++ (j.imports.map fun i => Symbol.mk i.name (16+i.kind) 0 0 0 0) ++
@@ -79,7 +79,7 @@ namespace Fixups
 
 /-- Reserve all the relocation rows before computing addends. -/
 def layout (x : Fixups) (j : Job) :=
-  if x.locals.isEmpty then planWith (x.relas []) j else
+  if x.locals.isEmpty && x.fixed.isEmpty then planWith (x.relas []) j else
     planWith (x.relas (planWith (x.relas []) j).spots) j
 
 end Fixups
@@ -103,7 +103,7 @@ def prepare (soname : Name) (version interp : Option Name) (b : ByteArray)
   prepareMany soname version interp [b] libs runtime now runpath
 
 def expected (j : Job) (m : Map := (plan j).spots) : List Relr.Dynamic.DynSym :=
-  (symbols j m).map fun s => ⟨s.name,s.info,0,s.shndx,s.value⟩
+  (symbols j m).map fun s => ⟨s.name,s.info,s.other,s.shndx,s.value⟩
 
 def absolute (m : Map) (o : Relr.Dynamic.Dso) (r : Reference) : Option Relr.Dynamic.Request := do
   return ⟨addr m ".data"+r.offset,.absolute (← o.symbols[r.sym]?) r.addend⟩

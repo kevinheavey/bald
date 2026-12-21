@@ -133,6 +133,8 @@ import LinkReferenceDynamicPackProofs
 import LinkReferenceDynamicZeroProofs
 import LinkReferenceDynamicLocalProofs
 import LinkReferenceDynamicGotProofs
+import LinkReferenceDynamicFixedProofs
+import LinkReferenceDynamicVisibilityProofs
 import LinkReferenceDynamicCompareGotProofs
 import LinkReferenceDynamicDataProofs
 import LinkReferenceDynamicVersionProofs
@@ -157,6 +159,9 @@ run_cmd do
     ``LinkReference.Dynamic.directAfter, ``LinkReference.Dynamic.localPointer,
     ``LinkReference.Dynamic.Fixups.sharing, ``LinkReference.Dynamic.gotRequest,
     ``LinkReference.Dynamic.gotAccess,
+    ``LinkReference.Dynamic.Fixups.fixedSharing, ``LinkReference.Dynamic.Fixups.separateSlots,
+    ``LinkReference.Dynamic.fixedAccess,
+    ``LinkReference.Dynamic.exportBinding, ``LinkReference.Dynamic.protectedBinding,
     ``LinkReference.Dynamic.loaded, ``LinkReference.Dynamic.untouched,
     ``LinkReference.Dynamic.pointer, ``LinkReference.Dynamic.required,
     ``LinkReference.Dynamic.entry, ``LinkReference.Dynamic.dispatchAt,

@@ -22,7 +22,7 @@ theorem exported (c : Certificate j b) {i : Nat} {s : Export}
     (row : j.exports[i]? = some s) (tls : s.kind = 6) (leaf : j.imports = []) :
     let m := (plan j).spots
     let label := ((j.pieces.find? (·.sec.index == s.sect)).map Piece.label).getD ""
-    c.mod.defs[i]? = some ⟨s.name,s.info,0,index m label,
+    c.mod.defs[i]? = some ⟨s.name,s.info,s.other,index m label,
       addr m label - c.mod.segment.vaddr + s.value⟩ := by
   simp [c.published.2.1,expected,symbols,leaf,row,definition,tls,c.covered.1]
 

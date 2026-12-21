@@ -71,41 +71,66 @@ structure Access where
   sym : Nat
   operand : GotOperand
 
+structure Anchor where
+  label : String
+  offset : Nat
+  deriving DecidableEq
+
+def Anchor.address (t : Anchor) (m : Map) := addr m t.label+t.offset
+
+structure FixedAccess where
+  offset : Nat
+  anchor : Anchor
+  operand : GotOperand
+
 structure Fixups where
   indirect : List Access
   locals : List LocalPointer
+  fixed : List FixedAccess
 
 namespace Fixups
 
 def slots (x : Fixups) := (x.indirect.map Access.sym).eraseDups
 
+def anchors (x : Fixups) := (x.fixed.map FixedAccess.anchor).eraseDups
+
 def got (x : Fixups) : List Piece :=
-  if x.slots.isEmpty then [] else
-    let n := 8*x.slots.length
+  if x.slots.isEmpty && x.anchors.isEmpty then [] else
+    let n := 8*(x.slots.length+x.anchors.length)
     [⟨".got",⟨0,1,3,0,n,0,0,0⟩,8,List.replicate n 0⟩]
 
 def target (x : Fixups) (m : Map) (r : Access) :=
   addr m ".got" + 8*x.slots.idxOf r.sym
 
+def fixedTarget (x : Fixups) (m : Map) (r : FixedAccess) :=
+  addr m ".got" + 8*(x.slots.length+x.anchors.idxOf r.anchor)
+
 def relas (x : Fixups) (m : Map) :=
   x.slots.indexed.map (fun (i,sym) => Rela.mk ".got" (8*i) 6 sym 0) ++
-    x.locals.map fun p => Rela.mk ".data" p.offset 8 0 (p.value m)
+    x.locals.map (fun p => Rela.mk ".data" p.offset 8 0 (p.value m)) ++
+    x.anchors.indexed.map fun (i,a) => Rela.mk ".got" (8*(x.slots.length+i)) 8 0 (a.address m)
 
 def requests (x : Fixups) (m : Map) (o : Relr.Dynamic.Dso) :
     List (Option Relr.Dynamic.Request) :=
   x.slots.indexed.map (fun (i,sym) =>
     o.symbols[sym]?.map fun s => ⟨addr m ".got"+8*i,.glob s⟩) ++
-    x.locals.map fun p => some ⟨addr m ".data"+p.offset,.relative (p.value m)⟩
+    (x.locals.map (fun p => some ⟨addr m ".data"+p.offset,.relative (p.value m)⟩) ++
+      x.anchors.indexed.map fun (i,a) =>
+        some ⟨addr m ".got"+8*(x.slots.length+i),.relative (a.address m)⟩)
 
 def fields (x : Fixups) (m : Map) : List Field :=
-  x.indirect.map fun r =>
+  x.indirect.map (fun r =>
     let p := addr m ".text"+r.offset
-    ⟨.pc32,p,p,x.target m r,-4⟩
+    Field.mk .pc32 p p (x.target m r) (-4)) ++
+  x.fixed.map fun r =>
+    let p := addr m ".text"+r.offset
+    ⟨.pc32,p,p,x.fixedTarget m r,-4⟩
 
 def opcodes (x : Fixups) (base : Nat) : List Field :=
-  x.indirect.flatMap fun r =>
-    let p := base+r.offset
-    (List.range r.operand.opcode.length).map fun i => ⟨.literal,p-(i+1),p-(i+1),0,0⟩
+  let ops := x.indirect.map (fun r => (r.offset,r.operand)) ++ x.fixed.map (fun r => (r.offset,r.operand))
+  ops.flatMap fun (off,op) =>
+    let p := base+off
+    (List.range op.opcode.length).map fun i => ⟨.literal,p-(i+1),p-(i+1),0,0⟩
 
 def Installed (x : Fixups) (m : Map) (b : ByteArray) (o : Relr.Dynamic.Dso) :=
   (∀ r ∈ x.indirect,
@@ -115,8 +140,15 @@ def Installed (x : Fixups) (m : Map) (b : ByteArray) (o : Relr.Dynamic.Dso) :=
     Relr.Store.read (bytes b) (p-op.length) op.length = op ∧
     fits dest (p+4) ∧ number b p 4 = disp dest (p+4) ∧
     ∃ s ∈ o.symbols[r.sym]?.toList, Relr.Dynamic.Request.mk dest (.glob s) ∈ o.rs) ∧
-  ∀ p ∈ x.locals,
-    Relr.Dynamic.Request.mk (addr m ".data"+p.offset) (.relative (p.value m)) ∈ o.rs
+  (∀ p ∈ x.locals,
+    Relr.Dynamic.Request.mk (addr m ".data"+p.offset) (.relative (p.value m)) ∈ o.rs) ∧
+  ∀ r ∈ x.fixed,
+    let p := addr m ".text"+r.offset
+    let dest := x.fixedTarget m r
+    let op := r.operand.opcode
+    Relr.Store.read (bytes b) (p-op.length) op.length = op ∧
+    fits dest (p+4) ∧ number b p 4 = disp dest (p+4) ∧
+    Relr.Dynamic.Request.mk dest (.relative (r.anchor.address m)) ∈ o.rs
 
 instance (x : Fixups) (m : Map) (b : ByteArray) (o : Relr.Dynamic.Dso) :
     Decidable (x.Installed m b o) := by

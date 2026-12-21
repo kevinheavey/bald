@@ -194,7 +194,7 @@ def read (loader : Name) (b : ByteArray) (now : Bool := false)
   let accesses := (uses.zip (assigned.drop refs.length)).map fun (u,r) =>
     Access.mk r.offset r.sym u.operand
   need (accesses.length == uses.length) "missing GOT references"
-  let fixups : Fixups := ⟨accesses,locals.reverse⟩
+  let fixups : Fixups := ⟨accesses,locals.reverse,[]⟩
   let external := (imports.map Import.provider).filter (system rust)
   let j : Job :=
     {soname := ascii "<main>", pieces := groups.map Group.piece ++ fixups.got,

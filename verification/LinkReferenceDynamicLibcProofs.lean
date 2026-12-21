@@ -98,7 +98,7 @@ theorem relocatedPointer (c : Certificate x b) {p : LocalPointer} (mem : p ∈ x
       ∀ schedule, List.Perm schedule (c.obj.rs.map Relr.Dynamic.Request.lower) →
         (schedule.map Op.site).count site = 1 ∧
         peek 8 (relocate scope c.obj.mem c.obj.rs bias schedule) site = (bias+value) % 2^64 := by
-  have req := c.installed.2 p mem
+  have req := c.installed.2.1 p mem
   exact ⟨req,fun _ ok _ pm => (apply_sound ok bias pm).1 _ req⟩
 
 open LinkObjects.Unwind

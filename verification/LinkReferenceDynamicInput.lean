@@ -30,7 +30,7 @@ structure Job where
   ranges : List LinkObjects.Unwind.Span := []
   now : Bool := false
   runpath : Option Name := none
-  fixups : Fixups := ⟨[],[]⟩
+  fixups : Fixups := ⟨[],[],[]⟩
   direct : List Direct := []
 
 def Job.jumps (j : Job) := (j.calls.map Reference.sym).eraseDups

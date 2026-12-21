@@ -32,7 +32,8 @@ export LEAN_PATH=$(mktemp -d)
     LinkReferenceDynamicDataProofs LinkReferenceDynamicVersionProofs DynSearchVerify \
     LinkReferenceDynamicLibcProofs LinkReferenceDynamicLibcScope LinkReferenceDynamicPackProofs \
     LinkReferenceDynamicGotProofs LinkReferenceDynamicCompareGotProofs \
-    LinkReferenceDynamicZeroProofs LinkReferenceDynamicLocalProofs)
+    LinkReferenceDynamicZeroProofs LinkReferenceDynamicLocalProofs \
+    LinkReferenceDynamicFixedProofs LinkReferenceDynamicVisibilityProofs)
 ref="$LEAN_PATH/LinkReferenceDynamicMain"
 echo 'long count = 17;' | gcc -x c -fPIC -c -o count.o -
 "$ref" -o count.so -shared -soname count.so count.o
@@ -189,6 +190,7 @@ python3 -c 'import ctypes as c; print(c.POINTER(c.c_long).in_dll(c.CDLL("./pair.
 python3 verification/link_dynamic_objects.py "$ref" --bald target/debug/bald-elf
 python3 verification/link_dynamic_got.py "$ref" --bald target/debug/bald-elf
 python3 verification/link_dynamic_local.py "$ref" --bald target/debug/bald-elf
+python3 verification/link_dynamic_visibility.py "$ref" --bald target/debug/bald-elf
 ```
 
 The [reader](../verification/LinkReferenceDynamicObjects.lean) resolves
@@ -231,8 +233,21 @@ definition in a shared library is rejected.
 
 ## Scope and guarantees
 
-Exports are strong and default-visible, with a unique row for each
-name and version. The ordinary reader rejects groups, relocations
+Each exported name and version has a unique dynamic row. Visibility
+on a declaration in another object also constrains the definition.
+Hidden definitions stay out of the dynamic symbol table.
+[Protected exports](../verification/LinkReferenceDynamicVisibilityProofs.lean)
+remain discoverable through both hash tables and bind locally inside
+their own image. A non-default reference requires a regular definition.
+The [replay](../verification/link_dynamic_visibility.py) checks public
+lookup and preloaded replacements across all three linkers.
+
+Locally bound GOT operands use [relative slots](../verification/LinkReferenceDynamicFixedProofs.lean),
+one for each distinct output label and offset. These words follow the
+symbolic GLOB_DAT slots. The proof shows the two regions are disjoint
+and gives the value in each local word at any bias and relocation order.
+
+The ordinary reader rejects groups, relocations
 into .bss and unsupported allocated sections.
 
 [Import selection](../verification/LinkReferenceDynamicImports.lean)
@@ -306,7 +321,7 @@ startup and exit code.
 The [GOT writer](../verification/LinkReferenceDynamicFixups.lean) also
 accepts RIP-relative 64-bit MOV loads and indirect CALL and JMP from
 `-fno-plt` code. It keeps GOTPCREL, GOTPCRELX and REX_GOTPCRELX operands
-indirect, with addend -4. All references to one dynamic symbol share
+indirect, with addend -4. All indirect references to one interposable symbol share
 one GLOB_DAT word. An ordinary PLT call to the same function uses its
 own JUMP_SLOT. The [proofs](../verification/LinkReferenceDynamicGotProofs.lean)
 locate the relocation row and show that at any load bias the instruction

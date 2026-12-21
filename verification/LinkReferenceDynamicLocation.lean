@@ -12,7 +12,7 @@ def address (o : Dso) (x : Export) : Except String Nat := do
     | throw "missing or ambiguous export"
   let some raw := o.raw[i]? | throw "missing dynamic symbol"
   let some table := o.dir.ts.lookup 6 | throw "missing DT_SYMTAB"
-  need (raw.shndx < 0xff00 && raw.info == x.info && raw.visibility == 0 &&
+  need (raw.shndx < 0xff00 && raw.info == x.info && raw.visibility == x.other &&
     peek 8 o.mem (table+24*i+16) == x.size && raw.value ≥ x.value) "different export attributes"
   return raw.value-x.value
 

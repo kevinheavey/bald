@@ -36,6 +36,24 @@ def localMatch (es : List Export) (s : Objects.Symbol) : Except String (Option N
   need (s.kind == 0 || s.kind == e.kind) "definition type mismatch"
   return some i
 
+/-- ELF visibility increases from default through protected and hidden
+to internal. A non-default declaration also constrains the definition
+selected in a different regular file. -/
+def mergeVisibility (a b : Nat) := if a == 0 then b else if b == 0 then a else min a b
+
+def visible (s : Objects.Symbol) := s.other == 0 || s.other == 3
+
+def applyVisibility (defs refs : List Objects.Symbol) (version : Option Name) :
+    Except String (List Objects.Symbol) := do
+  let es ← exportsOf defs version
+  let mut result := defs.toArray
+  for s in refs do
+    if s.other == 0 then continue
+    let some i ← localMatch es s | throw "non-default visibility requires a regular definition"
+    result := result.modify i fun d => {d with other := mergeVisibility d.other s.other}
+  let (publicDefs,privateDefs) := result.toList.partition visible
+  return publicDefs ++ privateDefs
+
 def globals (f : ObjectFile) := f.info.symbols.toList.filter (·.binding != 0)
 
 def symbols (files : List ObjectFile) (gs : List Group) (version : Option Name)
@@ -44,13 +62,13 @@ def symbols (files : List ObjectFile) (gs : List Group) (version : Option Name)
   let mut requests := []
   for (i,f) in files.indexed do
     let rows := globals f
-    need (rows.all (·.other == 0)) "unsupported dynamic visibility"
+    need (rows.all (·.other ≤ 3)) "unsupported dynamic visibility"
     need (decide (rows.map Objects.Symbol.name).Nodup) "duplicate input name"
     let (refs,defs) := rows.partition (·.sect == 0)
     need (defs.all (·.binding == 1)) "expected strong definitions"
     definitions := (← defs.mapM (rebase gs i)) :: definitions
     let (anchor,other) := refs.partition (·.name == ascii "_GLOBAL_OFFSET_TABLE_")
-    need (anchor.all fun s => s.info == 16 && s.value == 0 && s.size == 0)
+    need (anchor.all fun s => s.info == 16 && s.other == 0 && s.value == 0 && s.size == 0)
       "invalid GOT declaration"
     requests := other :: requests
   let regular := definitions.reverse.flatten
@@ -58,10 +76,12 @@ def symbols (files : List ObjectFile) (gs : List Group) (version : Option Name)
     let (main,rest) := regular.partition (·.name == ascii startup.name)
     main ++ rest
   need (!defs.isEmpty) "missing exports"
+  let refs := requests.reverse.flatten
+  let defs ← applyVisibility defs refs version
   let es ← exportsOf defs version
   let mut choices := []
   let mut aliases := []
-  for s in requests.reverse.flatten do
+  for s in refs do
     if let some k ← localMatch es s then
       aliases := (s.name,Sum.inr k) :: aliases
     else
@@ -74,7 +94,9 @@ def symbols (files : List ObjectFile) (gs : List Group) (version : Option Name)
       | .inl imp => imports.idxOf imp+1
       | .inr i => imports.length+1+i)
   let own := defs.indexed.map fun (i,d) => (d.name,imports.length+1+i)
-  return ⟨defs,es,imports,own ++ indices⟩
+  -- Private rows have indices only during regular resolution. Their
+  -- references are lowered locally before writing the dynamic tables.
+  return ⟨defs,es.filter (visible ·.toSymbol),imports,own ++ indices⟩
 
 def references (syms : Symbols) (gs : List Group) (pie : Bool) (f : ObjectFile)
     (x : Packing.Piece) : Except String (List Action) := do
@@ -88,17 +110,18 @@ def references (syms : Symbols) (gs : List Group) (pie : Bool) (f : ObjectFile)
     let k := info%2^32
     if s.binding == 0 then
       let t ← localSymbol gs (x.part.block.id/65536) s
-      return ← localAction b target x t off k addend
+      return ← localAction b target x t p
     need (s.binding == 1) "expected global relocation"
     let some sym := syms.indices.lookup s.name | throw "missing dynamic symbol"
+    if sym > syms.imports.length then
+      let some d := syms.defs[sym-syms.imports.length-1]? | throw "missing regular symbol"
+      if pie || d.other != 0 then
+        return ← localAction b target x (← regularSymbol gs d) p
     let call := family x.part == ".text"
     if call && gotKind k then
       let operand ← gotOperand b target p
       need (!operand.branch || syms.kind sym == some 2) "expected indirect function"
       return .got ⟨x.addr+off,sym,operand⟩
-    if pie && sym > syms.imports.length then
-      let some d := syms.defs[sym-syms.imports.length-1]? | throw "missing PIE symbol"
-      return ← localAction b target x (← regularSymbol gs d) off k addend
     if call then
       need (branchAt b target off k addend) "expected PLT32 call or jump"
       need (syms.kind sym == some 2) "expected function import"
@@ -148,7 +171,7 @@ def inputs (soname : Name) (version interp : Option Name) (objects libs runtime 
   need (syms.imports.indexed.all (fun (i,imp) =>
     boot.fixed.contains imp || refs.any (·.sym == i+1) || indirect.any (·.sym == i+1))) "unused undefined name"
   let (calls,pointers) := refs.partition Reference.call
-  let fixups : Fixups := ⟨indirect,sites.filterMap Action.pointer⟩
+  let fixups : Fixups := ⟨indirect,sites.filterMap Action.pointer,sites.filterMap Action.fixed⟩
   let direct := sites.filterMap Action.field
   need (decide ((sites.map Action.span).Pairwise fun a b => a.apart b))
     "overlapping dynamic instructions or pointers"

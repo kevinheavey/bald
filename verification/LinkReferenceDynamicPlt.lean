@@ -38,7 +38,9 @@ An indirect branch and a MOV may share a destination. -/
 def dynamicDisplacements (j : Job) (m : Map) : List (Nat × Nat) :=
   j.calls.map (fun r => (r.offset,disp (dest j m r) (nextPC m r))) ++
     j.fixups.indirect.map (fun r =>
-      (r.offset,disp (j.fixups.target m r) (addr m ".text"+r.offset+4)))
+      (r.offset,disp (j.fixups.target m r) (addr m ".text"+r.offset+4))) ++
+    j.fixups.fixed.map (fun r =>
+      (r.offset,disp (j.fixups.fixedTarget m r) (addr m ".text"+r.offset+4)))
 
 def displacements (j : Job) (m : Map) (label : String) : List (Nat × Nat) :=
   (if label == ".text" then dynamicDisplacements j m else []) ++ j.direct.filterMap fun r =>

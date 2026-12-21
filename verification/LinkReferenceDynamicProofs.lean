@@ -45,13 +45,13 @@ theorem searchable (c : Certificate j b) {i : Nat} {s : Export}
     (row : j.exports[i]? = some s) :
     let o := c.obj
     let sym := definition j (plan j).spots s
-    o.raw[j.imports.length+1+i]? = some ⟨s.name,s.info,0,sym.shndx,sym.value⟩ ∧
+    o.raw[j.imports.length+1+i]? = some ⟨s.name,s.info,s.other,sym.shndx,sym.value⟩ ∧
     ∃ tables, HashIndex.decode b o.dir.ss o.dir.ts = .ok (o.raw.length,tables) ∧
       tables ≠ [] ∧ ∀ t ∈ tables,
         j.imports.length+1+i ∈ t.candidates (o.raw.map DynSym.name) (publicIndices o.symbols) s.name := by
   intro o sym
   obtain ⟨_,_,raw,_,_,_,_,pub,_⟩ := c.published
-  have found : o.raw[j.imports.length+1+i]? = some (DynSym.mk s.name s.info 0 sym.shndx sym.value) := by
+  have found : o.raw[j.imports.length+1+i]? = some (DynSym.mk s.name s.info s.other sym.shndx sym.value) := by
     rw [show o.raw = _ from raw]
     simp only [expected,symbols,List.getElem?_map]
     rw [List.getElem?_append_right (by simp)]

@@ -59,7 +59,7 @@ theorem localPointer (c : Certificate j b) {p : LocalPointer} (mem : p ∈ j.fix
       (schedule.map Op.site).count site = 1 ∧
       peek 8 (relocate (scopeOf c.group.objects) c.obj.mem c.obj.rs bias schedule) site =
         (bias+value) % 2^64 := by
-  have req := c.installed.2 p mem
+  have req := c.installed.2.1 p mem
   have valid := (((Lazy.group_sound c.group).2.2 c.obj (inScope c)).2.2.2.2 calls).1
   have raw := valid.rows _ req
   have root : c.obj.src.bias = 0 := by unfold Certificate.obj; rw [c.group.rootRead]; rfl

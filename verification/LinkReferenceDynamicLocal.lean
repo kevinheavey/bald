@@ -12,7 +12,7 @@ structure Local where
   kind : Nat
 
 def localSymbol (gs : List Group) (file : Nat) (s : Objects.Symbol) : Except String Local := do
-  need (s.sect != 0 && s.kind ≤ 3 && s.other == 0) "invalid local relocation target"
+  need (s.sect != 0 && s.kind ≤ 3 && s.other ≤ 3) "invalid local relocation target"
   let (p,x) ← locate gs (file*65536+s.sect)
   need (s.value+s.size ≤ x.part.size && (s.kind != 3 || (s.value == 0 && s.size == 0)))
     "local symbol outside input"
@@ -25,6 +25,7 @@ def regularSymbol (gs : List Group) (s : Objects.Symbol) : Except String Local :
 inductive Action where
   | dynamic (ref : Reference)
   | got (access : Access)
+  | bound (access : FixedAccess)
   | relative (pointer : LocalPointer)
   | direct (field : Direct)
 
@@ -34,6 +35,10 @@ def Action.symbolic : Action → Option Reference
 
 def Action.access : Action → Option Access
   | .got r => some r
+  | _ => none
+
+def Action.fixed : Action → Option FixedAccess
+  | .bound r => some r
   | _ => none
 
 def Action.pointer : Action → Option LocalPointer
@@ -52,6 +57,7 @@ structure Span where
 def Action.span : Action → Span
   | .dynamic r => if r.call then ⟨".text",r.offset-1,r.offset+4⟩ else ⟨".data",r.offset,r.offset+8⟩
   | .got r => ⟨".text",r.offset-r.operand.opcode.length,r.offset+4⟩
+  | .bound r => ⟨".text",r.offset-r.operand.opcode.length,r.offset+4⟩
   | .relative p => ⟨".data",p.offset,p.offset+8⟩
   | .direct r => ⟨r.source,if r.branch then r.offset-1 else r.offset,r.offset+4⟩
 
@@ -63,8 +69,15 @@ def branchAt (b : ByteArray) (s : Section) (off kind addend : Nat) : Bool :=
     [0xe8,0xe9].contains (bytes b (s.start+off-1))
 
 def localAction (b : ByteArray) (s : Section) (x : Packing.Piece) (t : Local)
-    (off kind raw : Nat) : Except String Action := do
+    (row : Nat) : Except String Action := do
+  let off := number b row 8
+  let kind := number b (row+8) 4
+  let raw := number b (row+16) 8
   let source := family x.part
+  if source == ".text" && gotKind kind then
+    let operand ← gotOperand b s row
+    need (!operand.branch || (t.label == ".text" && t.kind != 1)) "expected local function"
+    return .bound ⟨x.addr+off,⟨t.label,t.value⟩,operand⟩
   let a := LinkLayout.signed64 raw
   if source == ".data" then
     need (kind == 1 && off+8 ≤ s.size && (t.value : Int)+a ≥ 0)
