@@ -1517,6 +1517,15 @@ exception data.
   and reads as zero even for a checked file. A Linux fixture reads four
   such gaps. Modifying physical bytes past `p_filesz` leaves the result
   unchanged. Modifying file-backed padding changes it.
+* [ScriptPhdr.zero_gap and zero_load_gap](../verification/LinkReferenceScriptPadding.lean)
+  extend the padding guarantee to declared loads. Given the checked
+  input-field bounds (`Contained`), no literal or relocation can write
+  to a gap. Every file-backed byte inside a placed output lies between
+  the header reservation and the symbol table. The same zero guarantee
+  covers gaps between outputs in that payload and the virtual tail.
+  The [Linux test](../verification/link_reference_layout.py) exercises
+  both header policies, then repairs a file with stale padding and
+  compares every byte with the original image.
 * [checked_file](../verification/LinkReferenceCanonical.lean) characterizes
   all files accepted by `--check` for a successful link. They have the
   constructed file's length and agree byte for byte on the directory,

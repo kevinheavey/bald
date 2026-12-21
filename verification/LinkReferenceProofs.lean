@@ -23,6 +23,7 @@ import LinkReferenceScriptSymbolProofs
 import LinkReferenceScriptProvideProofs
 import LinkReferenceScriptPhdrRuntimeProofs
 import LinkReferenceScriptPhdrInputs
+import LinkReferenceScriptPadding
 import LinkReferenceScriptVacantProofs
 import LinkReferenceScriptRootProofs
 import LinkReferenceScriptDataProofs
@@ -152,6 +153,9 @@ run_cmd do
       ``ScriptPhdr.recovered, ``ScriptPhdr.audited, ``ScriptPhdr.vacant_readback, ``ScriptPhdr.separate_empty,
       ``ScriptPhdr.grouped, ``ScriptPhdr.output_order,
       ``ScriptPhdr.placed_exact, ``ScriptPhdr.within_output, ``ScriptPhdr.Within.houses,
+      ``Runtime.Image.unwritten, ``ScriptPhdr.outside_fields, ``ScriptPhdr.encoded,
+      ``ScriptPhdr.padding_byte, ``ScriptPhdr.zero_load_gap, ``ScriptPhdr.allocated_before,
+      ``ScriptPhdr.payload_bounds, ``ScriptPhdr.zero_gap,
       ``ScriptPhdr.input_section, ``ScriptPhdr.packed_input,
       ``Houses.stored, ``input_stored, ``packed_storage,
       ``ScriptPhdr.Metadata.unbacked, ``ScriptPhdr.Metadata.prepared, ``ScriptPhdr.Metadata.readback,
