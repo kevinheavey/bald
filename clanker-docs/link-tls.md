@@ -13,8 +13,11 @@ live fields. The alternate-layout audits do not yet handle runtime images.
 `.tdata` contributions before `.tbss`, preserving input order within
 each group. It aligns each contribution within a single writable load.
 The [shared section walk](dyn-tls-layout.md) derives PT_TLS and the
-variant-II thread pointer. A module containing only NOBITS has zero file
-size. If GC removes every TLS contribution there is no PT_TLS.
+variant-II thread pointer. Both PT_TLS and its PT_LOAD start at aligned
+file offsets and virtual addresses, even when a later contribution
+requires alignment larger than the page size. A module containing
+only NOBITS uses offset zero and no file space. If GC removes every
+TLS contribution there is no PT_TLS.
 
 The executable publishes STT_TLS values relative to the start of the
 template. For R_X86_64_TPOFF32 and R_X86_64_TPOFF64, the field is the
@@ -25,8 +28,10 @@ with the selected definition. A declaration of `_GLOBAL_OFFSET_TABLE_`
 from GNU as needs no definition when local-exec code has no GOT use.
 
 [The proofs](../verification/LinkReferenceTlsProofs.lean) establish
-packing order, alignment relative to the block, separation, linear file
-placement and zero fill. For a lowered live field, `local_exec` reads the
+packing order, separation, linear file placement and zero fill.
+For nonempty live TLS contributions with power-of-two alignment,
+`header_alignment` establishes both segment alignments in memory
+and in the file. For a lowered live field, `local_exec` reads the
 emitted bytes and establishes the address obtained by adding a thread's
 TP, modulo 2^64. `Runtime.Image.correct` establishes the planned directory
 and field contract. `Runtime.link_correct` proves that a successful
@@ -52,6 +57,10 @@ kernel entry still has to install its own thread pointer.
 The matrix covers separate definitions, archive extraction, local
 symbols, zero-only and initialized-only blocks, page alignment and GC.
 It checks TLS symbol values, both offset widths and signed addends.
+An 8 KiB alignment on either the initializer or the zero tail exercises
+the template's position within an alignment unit. The installer preserves
+`p_vaddr % p_align` even when another linker makes it nonzero. A separate
+8 MiB-aligned NOBITS case checks the offset and bounds the file size.
 Negative controls change the emitted header, template, symbol and
 relocation bytes, and exercise invalid input types, offsets and overflow.
 

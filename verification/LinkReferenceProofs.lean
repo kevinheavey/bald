@@ -111,7 +111,7 @@ run_cmd do
       ``common_unique, ``common_wins, ``common_part, ``common_requirement, ``common_storage,
       ``Frames.retained, ``Frames.indexed, ``Frames.relative_exact, ``Frames.lookup,
       ``Runtime.link_correct, ``Runtime.Image.correct, ``Runtime.Image.roundTrip, ``Tls.packed, ``Tls.ordered,
-      ``Tls.template_bytes, ``Tls.local_exec,
+      ``Tls.header_alignment, ``Tls.template_bytes, ``Tls.local_exec,
       ``Frame.chain, ``Frame.Chain.member, ``Frame.entry, ``Frame.points_to,
       ``Frame.kept_with_code, ``Frame.preserved,
       ``attributes, ``retained_input, ``merge_bytes,
