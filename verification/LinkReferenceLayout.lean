@@ -55,7 +55,12 @@ structure Slot where
 
 def Slot.part (s : Slot) := s.piece.part
 def Slot.file (s : Slot) := s.output.offset s.part.zeroFill s.piece.addr
-def Slot.base (s : Slot) : Base := ⟨s.part.block.id,s.piece.addr,s.file⟩
+/-- An empty contribution has no file bytes. A fixed witness lets an
+audit recover the exact layout even at an unmapped endpoint. The ELF
+section header still carries the physical file offset. -/
+def coordinate (p : Part) (pos : Nat) := if p.size = 0 then 0 else pos
+
+def Slot.base (s : Slot) : Base := ⟨s.part.block.id,s.piece.addr,coordinate s.part s.file⟩
 def Slot.fileStop (s : Slot) := s.file + fileSize s.part
 
 def members (x : Nat × OutputSection) := x.2.placed.pieces.map (Slot.mk x.1 x.2)

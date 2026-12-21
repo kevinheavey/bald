@@ -31,7 +31,7 @@ def Bounds (f : FileInfo) (sym : Symbol) : Prop :=
   (sym.binding = 0 ∨ ((sym.binding = 1 ∨ sym.binding = 2 ∨ (sym.binding = 10 ∧ sym.kind = 1)) ∧ sym.name ≠ []) ∧ AllowedType sym 2) ∧
   (defines f sym → (sym.other = 0 ∨ sym.other = 1 ∨ sym.other = 2 ∨ sym.other = 3) ∧ AllowedType sym 3 ∧
     (sym.sect = shnAbs ∨ (∃ sec, f.sections[sym.sect]? = some sec ∧ sym.value + sym.size ≤ sec.size) ∨
-      sym.sect = shnCommon ∧ sym.binding = 1 ∧ (sym.kind = 1 ∨ sym.kind = 5) ∧ sym.size > 0 ∧
+      sym.sect = shnCommon ∧ sym.binding = 1 ∧ (sym.kind = 1 ∨ sym.kind = 5) ∧
         sym.value > 0 ∧ maxAlignment % sym.value = 0))
 
 private theorem row_exact {file f i sym d}

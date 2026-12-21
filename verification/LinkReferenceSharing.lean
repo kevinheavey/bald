@@ -154,7 +154,7 @@ instance (j : Job) (xs : List Alias) (l : Layout) : Decidable (Preserves j xs l)
   infer_instance
 
 def Housed (j : Job) (l : Layout) (ps : List Program) :=
-  ∀ p ∈ j.parts, ∃ h ∈ ps, Houses p (atId l p.block.id) h
+  ∀ p ∈ j.parts, Placement ps p (atId l p.block.id)
 
 instance (j : Job) (l : Layout) (ps : List Program) : Decidable (Housed j l ps) := by
   unfold Housed

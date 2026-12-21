@@ -218,6 +218,18 @@ the first request uses that type. The [COMMON cases](../verification/link_refere
 check coalescing in both orders, archive extraction, strong overrides
 and type corruption.
 
+A size of zero still defines an address. The reader keeps empty
+PROGBITS and NOBITS contributions addressed by a named symbol, a section
+symbol or a C identifier section name. It accepts zero-size COMMON with a positive power-of-two alignment.
+The [placement checks](../verification/LinkReferenceSpec.lean) require
+an aligned address below the ELF address limit. An empty contribution
+can sit just outside a load because it has no bytes. The layout witness
+uses file position zero for these endpoints, including in stripped
+audits. Section headers retain their actual offsets.
+[Tests](../verification/link_reference_empty_symbols.py) check addresses,
+alignment, archive extraction and a zero-size request coalesced with a
+larger definition.
+
 ## Mergeable strings and constants
 
 The [static x86-64 producer](../verification/LinkReferenceMerge.lean)
@@ -383,7 +395,10 @@ inputs. A script can move it. Pooling leaves its members separate.
 Lean publishes absolute symbols with protected visibility unless a
 hidden declaration takes precedence. The full audit also accepts
 section-relative symbols and checks their section index, size and
-value against the actual output section. Both audits check the
+value against the actual output section. GNU ld can omit a zero-size
+section and attach its boundary symbols to another allocated section.
+In that case a matching live pointer or a separate input label must
+confirm the address. Both audits check the
 contribution addresses and bytes. A stripped audit needs a reachable
 address-bearing use of an endpoint or member. A size field or a
 `NONE` relocation can retain a group without revealing its location.
@@ -1255,9 +1270,9 @@ exception data.
   COMMON takes precedence over weak definitions. After archive and COMDAT
   selection, [maxima](../verification/LinkResolveCommon.lean) identifies
   the largest size and strictest alignment separately. They can come
-  from different objects. Each live allocation occupies writable,
-  zero-initialized memory at an address meeting every contributing
-  request. GC can discard an unused allocation. SIZE relocations and
+  from different objects. Each live allocation meets every contributing
+  alignment request. Nonempty allocations occupy writable, zero-initialized
+  memory. GC can discard an unused allocation. SIZE relocations and
   the output symbol table use the winning size.
 * [Selector.effective](../verification/LinkReferenceFold.lean)
   checks that a single pass over the original declarations gives the
@@ -2106,14 +2121,14 @@ covers both generated functions and the proofs of agreement.
 ## Scope
 
 The input profile covers regular ELF64 little-endian relocatables,
-nonempty ordinary `.text`, `.rodata`, `.data` PROGBITS contributions,
+ordinary `.text`, `.rodata`, `.data` PROGBITS contributions,
 `.bss` NOBITS and dotted subsections, [C identifier names](#named-section-ranges)
 and [function pointer arrays](#constructor-and-destructor-arrays) on
 x86-64, [application-defined names and large data](#script-placement),
 local and section-symbol references,
 default, internal, hidden and protected global and weak symbols, GNU unique
 object definitions, absolute definitions,
-nonempty global `STT_OBJECT` and `STT_COMMON` tentative definitions,
+global `STT_OBJECT` and `STT_COMMON` tentative definitions,
 COMDAT, GNU section retention, optional section GC, the frame records
 described above and x86-64 RELA types 64, PC32, PLT32,
 PC64, 32, 32S, SIZE32 and SIZE64. It accepts NONE in ordinary

@@ -263,7 +263,7 @@ def readDeclaration (idx : Nat) (mode : ReadMode) (f : FileInfo) (row : Nat × S
   if sym.sect == 0 then return (none,some ⟨k,weak⟩)
   if mode == .reference && sym.sect == shnAbs then return (some defn,none)
   if mode == .reference && sym.sect == shnCommon then
-    need (sym.binding == 1 && (sym.kind == 1 || sym.kind == 5) && sym.size > 0 &&
+    need (sym.binding == 1 && (sym.kind == 1 || sym.kind == 5) &&
       sym.value > 0 && maxAlignment % sym.value == 0) "unsupported COMMON declaration"
     return (some defn,none)
   let some sec := f.sections[sym.sect]? | throw "bad definition section"
@@ -376,9 +376,26 @@ def flagsOk (mode : ReadMode) (b : ByteArray) (f : FileInfo) (sec : Section) : B
         (!strings || ([1,2,4,8].contains sec.stride &&
           number b (sec.start+sec.size-sec.stride) sec.stride == 0))))
 
+/-- Only ASCII C identifiers admit automatic section bounds. -/
+def sectionIdentifier : List Nat → Bool
+  | [] => false
+  | c :: cs =>
+    let alpha := fun n : Nat => n == 95 || (65 ≤ n && n ≤ 90) || (97 ≤ n && n ≤ 122)
+    alpha c && cs.all fun n => alpha n || (48 ≤ n && n ≤ 57)
+
+/-- Preserve empty targets, including unnamed STT_SECTION symbols
+and tables that can be addressed by an automatic section boundary.
+Ignore the empty placeholder sections emitted by assemblers. -/
+def emptyAnchor (b : ByteArray) (strings : Section) (f : FileInfo) (sec : Section) :=
+  (sec.kind == 1 || sec.kind == 8) && sec.flags &&& 0x410 == 0 &&
+    (f.symbols.any (fun s => s.sect == sec.index && (!s.name.isEmpty || s.kind == 3)) ||
+      (number b 18 2 == 62 &&
+        (nameAt b strings (number b (number b 40 8 + sec.index*64) 4)).toOption.any sectionIdentifier))
+
 def readPart (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
     (md : Metadata) (sec : Section) : ResultOf (Option (Part × List SizeSite)) := do
-  if sec.size == 0 || sec.flags &&& 2 == 0 then return none
+  if sec.flags &&& 2 == 0 || (sec.size == 0 &&
+      !(mode == .reference && emptyAnchor b md.strings f sec)) then return none
   let off := number b 40 8 + sec.index*64
   let name ← nameAt b md.strings (number b off 4)
   if isUnwind name && mode == .certificate then

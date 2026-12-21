@@ -31,7 +31,9 @@ theorem code (c : Certificate x b) (live : f ∈ x.records) :
       pos.address+f.addend+f.len ≤ h.segment.vaddr+h.segment.filesz ∧
       mapRange (segments b) b.size (pos.address+f.addend) f.len = some (pos.file+f.addend) := by
   obtain ⟨p,member,id,exe,backed,positive,fit⟩ := c.extents f live
-  obtain ⟨h,mem,kind,flags,lo,span,_⟩ := c.implements.1.2.2.2.2 p member
+  obtain ⟨h,mem,kind,flags,lo,span,_⟩ := (c.implements.1.2.2.2.2 p member).load (by omega)
+  have nz : p.size ≠ 0 := by omega
+  simp only [coordinate,ite_eq_right nz] at span
   simp only [id,backed,Bool.false_eq_true,ite_false] at lo span
   intro pos
   refine ⟨h,mem,kind,flags.trans exe,?_,?_,?_⟩

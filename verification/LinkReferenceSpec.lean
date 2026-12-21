@@ -16,12 +16,36 @@ def Houses (p : Part) (base : Base) (h : Program) : Prop :=
     seg.vaddr + seg.filesz ≤ base.address ∧ base.address + p.size ≤ seg.vaddr + seg.memsz
    else
     base.address + p.size ≤ seg.vaddr + seg.filesz ∧
-    base.file = seg.offset + (base.address - seg.vaddr)) ∧
+    base.file = coordinate p (seg.offset + (base.address - seg.vaddr))) ∧
   base.address % (max 1 p.alignment) = 0
 
 instance (p : Part) (base : Base) (h : Program) : Decidable (Houses p base h) := by
   unfold Houses
   infer_instance
+
+/-- GNU ld can omit a PT_LOAD whose only inputs are empty. Such
+symbols still have bounded, aligned addresses. Every nonempty input,
+including a single byte of BSS, needs its full load witness. -/
+def Placement (ps : List Program) (p : Part) (base : Base) : Prop :=
+  if p.size = 0 then
+    base.file = 0 ∧ base.address < 2^47 ∧ base.address % max 1 p.alignment = 0
+  else ∃ h ∈ ps, Houses p base h
+
+instance (ps : List Program) (p : Part) (base : Base) : Decidable (Placement ps p base) := by
+  unfold Placement
+  infer_instance
+
+theorem Placement.load {ps p base} (ok : Placement ps p base) (pos : 0 < p.size) :
+    ∃ h ∈ ps, Houses p base h := by
+  simpa only [Placement,ite_eq_right (Nat.ne_of_gt pos)] using ok
+
+theorem Placement.aligned {ps p base} (ok : Placement ps p base) :
+    base.address % max 1 p.alignment = 0 := by
+  unfold Placement at ok
+  split at ok
+  · exact ok.2.2
+  obtain ⟨_,_,_,_,_,_,align⟩ := ok
+  exact align
 
 def Static (size : Nat) (h : Program) : Prop :=
   let seg := h.segment
@@ -92,11 +116,21 @@ instance (j : Job) (l : Layout) (b : ByteArray) (machine : Nat) : Decidable (Hea
 def Mapping (j : Job) (l : Layout) (b : ByteArray) (machine : Nat := 62) : Prop :=
   Header j l b machine ∧ Positioned j l (Packing.ScriptLayout.tableSize b) ∧
   (∀ h ∈ loads b, Static b.size h) ∧ (loads b).Pairwise (Follows b) ∧
-  ∀ p ∈ j.parts, ∃ h ∈ loads b, Houses p (atId l p.block.id) h
+  ∀ p ∈ j.parts, Placement (loads b) p (atId l p.block.id)
 
 instance (j : Job) (l : Layout) (b : ByteArray) (machine : Nat) : Decidable (Mapping j l b machine) := by
   unfold Mapping
   infer_instance
+
+theorem Mapping.extent {j l b machine} (ok : Mapping j l b machine) {p : Part}
+    (m : p ∈ j.parts) : (atId l p.block.id).address + p.size < 2^47 := by
+  have pos := ok.2.2.2.2 p m
+  unfold Placement at pos
+  split at pos
+  · omega
+  obtain ⟨h,mem,kind,_,_,span,_⟩ := pos
+  obtain ⟨_,backed,room,_⟩ := (ok.2.2.1 h mem).2.2.2 kind
+  split at span <;> omega
 
 def Implements (j : Job) (l : Layout) (b : ByteArray) (machine : Nat := 62) :=
   Mapping j l b machine ∧ ValidAt j.source l b
@@ -196,9 +230,16 @@ theorem implements {machine flags : Nat} (ok : Executable j b machine flags) (sc
     obtain ⟨d,addr,perms,lo,span,hit⟩ := image_load ok s mem
     rw [programTable ok] at d
     rw [addr]
+    unfold Placement
+    split
+    · rename_i empty
+      refine ⟨by simp [Slot.base,coordinate,empty],?_,hit⟩
+      obtain ⟨member,_,_,hi,_⟩ := slot_span mem
+      obtain ⟨_,_,cap,_⟩ := Packing.bounds member
+      exact Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_trans (Nat.le_add_right ..) hi) cap) scope.1
     refine ⟨_,d,rfl,perms,lo,?_,hit⟩
     cases z : s.part.zeroFill <;> simp only [z,Bool.false_eq_true,ite_true,ite_false] at span ⊢
-    · exact span
+    · exact ⟨span.1,congrArg (coordinate s.part) span.2⟩
     · exact ⟨span.1,span.2.1⟩
 
 theorem linked {r : Request} (ok : link r = .ok b) :
@@ -211,7 +252,7 @@ theorem executable_entry {l : Layout} {machine : Nat} (ok : Implements j l b mac
       h.segment.vaddr ≤ number b 24 8 ∧ number b 24 8 < h.segment.vaddr + h.segment.filesz := by
   obtain ⟨p,m,id,exec,file,inside⟩ := scope.2.2.1
   obtain ⟨⟨_,_,_,_,start,_⟩,_,_,_,houses⟩ := ok.1
-  obtain ⟨h,a,kind,perm,lo,span,_⟩ := houses p m
+  obtain ⟨h,a,kind,perm,lo,span,_⟩ := (houses p m).load (by omega)
   simp only [file,Bool.false_eq_true,ite_false] at span
   have hi := span.1
   rw [start]

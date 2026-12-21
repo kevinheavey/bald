@@ -185,6 +185,7 @@ run_cmd do
       ``LinkResolve.allocation_iff, ``LinkResolve.maxima, ``LinkResolve.normalize_ordinary,
       ``LinkObjects.Sources.request, ``common_origin, ``common_selected, ``common_resolution,
       ``common_unique, ``common_wins, ``common_part, ``common_requirement, ``common_storage,
+      ``Mapping.extent, ``Placement.load, ``Placement.aligned,
       ``Frames.retained, ``Frames.indexed, ``Frames.relative_exact, ``Frames.lookup,
       ``Frames.Cfa.initial_program, ``Frames.Cfa.exception_program, ``Frames.Cfa.initialized,
       ``Frames.Cfa.selected, ``Frames.Cfa.return_slot,

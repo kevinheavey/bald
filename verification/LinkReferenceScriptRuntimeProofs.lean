@@ -140,6 +140,7 @@ theorem template_bytes (ok : Valid p) (encoded : (image j p frames).encode = som
   rw [headers encoded,base encoded mem]
   refine ⟨h,head,by simp [programs,head],align,?_⟩
   have span := all _ row
+  have nz : s.piece.part.size ≠ 0 := Nat.ne_of_gt (Nat.lt_of_le_of_lt (Nat.zero_le _) inside)
   rw [Fits,← attr,ite_eq_left tls] at span
   obtain ⟨lo,hi,_,extent⟩ := span
   obtain ⟨a,z,_⟩ := aligned position
@@ -151,7 +152,7 @@ theorem template_bytes (ok : Valid p) (encoded : (image j p frames).encode = som
   rw [(Group.attributes part).2.1] at extent
   simp only [Slot.part] at extent inside ⊢
   by_cases eq : s.piece.part.zeroFill = true <;>
-    simp only [Slot.base,eq,Bool.false_eq_true,ite_true,ite_false,Slot.file,OutputSection.file,
+    simp only [Slot.base,coordinate,ite_eq_right nz,eq,Bool.false_eq_true,ite_true,ite_false,Slot.file,OutputSection.file,
       OutputSection.offset,(Group.attributes part).2.1,Piece.stop,Slot.part,Placed.stop] at extent hi z ⊢ <;>
     omega
 

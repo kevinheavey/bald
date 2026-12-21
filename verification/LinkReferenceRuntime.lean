@@ -81,7 +81,7 @@ theorem memory_range {address len file : Nat} {machine : Nat} (ok : Mapping j l 
 /-- A field in a housed contribution maps to its computed file position.
 The physical load map can also serve several shared input ranges. -/
 theorem housed_field {k : LinkObjects.Job} {machine : Nat} (ok : Mapping k l b machine)
-    (houses : ∀ p ∈ j.parts, ∃ h ∈ loads b, Houses p (atId l p.block.id) h)
+    (houses : ∀ p ∈ j.parts, Placement (loads b) p (atId l p.block.id))
     (scope : Supported j) {a : Site} (site : a ∈ sites j.source (oracle j.source.input))
     (content : Holds (bytes b) (place l (oracle j.source.input) a)) :
     let f := place l (oracle j.source.input) a
@@ -89,11 +89,13 @@ theorem housed_field {k : LinkObjects.Job} {machine : Nat} (ok : Mapping k l b m
     memory b f.place f.width = f.write.bytes.map some := by
   intro f
   obtain ⟨p,m,id,file,fit⟩ := scope.2.2.2.2.2 a site
-  obtain ⟨h,mem,kind,_,lo,span,_⟩ := houses p m
+  have positive : 0 < a.kind.form.width := by cases a.kind.form <;> decide
+  have pos : 0 < p.size := by omega
+  obtain ⟨h,mem,kind,_,lo,span,_⟩ := (houses p m).load pos
   simp only [file,Bool.false_eq_true,ite_false] at span
   obtain ⟨hi,off⟩ := span
+  rw [coordinate,ite_eq_right (Nat.ne_of_gt pos)] at off
   rw [id] at lo hi off
-  have pos : 0 < a.kind.form.width := by cases a.kind.form <;> decide
   have range : mapRange (segments b) b.size f.place f.width = some f.file := by
     apply (certified_iff (mapped ok)).mpr
     refine ⟨h.segment,List.mem_map_of_mem mem,kind,?_,?_,?_,?_⟩
@@ -118,7 +120,7 @@ theorem zero_loaded {machine : Nat} (ok : Implements j l b machine) {p : LinkObj
     let addr := (atId l p.block.id).address + i
     offsetOf (segments b) addr = none ∧ loadedByte (segments b) (bytes b) addr = some 0 := by
   obtain ⟨_,_,_,_,houses⟩ := ok.1
-  obtain ⟨h,mem,load,_,_,span,_⟩ := houses p part
+  obtain ⟨h,mem,load,_,_,span,_⟩ := (houses p part).load (by omega)
   simp only [zero,ite_true] at span
   exact bss (mapped ok.1) (List.mem_map_of_mem mem) load
     (Nat.le_trans span.1 (Nat.le_add_right ..))

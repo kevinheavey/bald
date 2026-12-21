@@ -116,7 +116,7 @@ private def anonymousBase (b : ByteArray) (out : FileInfo) (ps : List Segment)
   let align := max 1 (number b (header s.index + 48) 8)
   guard (s.kind == (if p.zeroFill then 8 else 1) && s.flags &&& outputMask == p.flags &&& outputMask &&
     s.size == p.size && maxAlignment % align == 0 && align % max 1 p.alignment == 0 && base % align == 0 &&
-    (p.zeroFill || mapRange ps b.size base p.size == some s.start))
+    (p.zeroFill || p.size == 0 || mapRange ps b.size base p.size == some s.start))
   return base
 
 /-- An incoming relocation can locate a section without a named label,
@@ -217,6 +217,10 @@ def placeParts (j : Job) (b : ByteArray)
   let locate ← resolve f ps
   for p in j.parts do
     let a ← locate p
+    if p.size == 0 then
+      need (a < 2^47 && a % max 1 p.alignment == 0) "invalid empty section address"
+      layout := Base.mk p.block.id a 0 :: layout
+      continue
     let some idx := ps.findIdx? (resident a) | throw "missing load segment"
     let some seg := ps[idx]? | throw "missing load segment"
     let off ← if p.zeroFill then do

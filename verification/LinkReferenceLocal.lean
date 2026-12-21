@@ -140,10 +140,9 @@ theorem section_target (ok : prepare r = .ok j) (file : Implements j l out)
     rw [sectionSlot] at sectionAt
     cases sectionAt
     refine ⟨p,m,origin,id,?_⟩
-    obtain ⟨h,load,kind,_,_,house,_⟩ := file.1.2.2.2.2 p m
-    obtain ⟨_,fileSize,addr,_⟩ := (file.1.2.2.1 h load).2.2.2 kind
+    have addr := file.1.extent m
     have size := origin.2.2.2.2.1
-    split at house <;> omega
+    omega
   · obtain ⟨⟨_,_,n,_,_,_,_,_,_,abs,_,eq⟩,_⟩ := absolute_target ok file m
     rw [eq] at id
     simp only [fromSymbol,abs,shnAbs] at id

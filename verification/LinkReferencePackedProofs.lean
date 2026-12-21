@@ -27,7 +27,7 @@ theorem packed_section (ok : prepare r = .ok j) (image : Executable j b)
     h.flags = s.part.flags &&& outputMask ∧
     max 1 s.part.alignment ≤ h.alignment ∧ h.addr % h.alignment = 0 ∧
     h.addr ≤ base.address ∧ base.address + s.part.size ≤ h.addr + h.size ∧
-    base.file = (if s.part.zeroFill then h.start else h.start + (base.address - h.addr)) := by
+    base.file = coordinate s.part (if s.part.zeroFill then h.start else h.start + (base.address - h.addr)) := by
   intro i h base
   obtain ⟨pos,_⟩ := slot_section m
   obtain ⟨_,sec⟩ := output_mem (List.mem_of_getElem? pos)
@@ -41,7 +41,8 @@ theorem packed_section (ok : prepare r = .ok j) (image : Executable j b)
   · change s.piece.stop ≤ s.output.placed.addr + (s.output.placed.stop-s.output.placed.addr)
     rw [Placed.stop,Nat.add_sub_of_le (advances ..)]
     exact hi
-  · have bound := (Region.spans sec).1
+  · apply congrArg (coordinate s.part)
+    have bound := (Region.spans sec).1
     simp only [h,OutputTables.allocatedHeader,OutputSection.row,OutputSection.file,Slot.base,Slot.file,
       OutputSection.offset,zero]
     split

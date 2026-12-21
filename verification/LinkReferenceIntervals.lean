@@ -95,7 +95,9 @@ theorem position {j : Job} (scope : Supported j) (placed : covered j.source (lay
   change beginAt j ≤ (atId (layout j) a.owner).file + a.offset ∧
     (atId (layout j) a.owner).file + a.offset + a.kind.form.width ≤ fileEnd j
   rw [← owner,address placed hs]
-  simp only [Slot.base]
+  have pos : 0 < a.kind.form.width := by cases a.kind.form <;> decide
+  have nz : s.part.size ≠ 0 := by omega
+  simp only [Slot.base,coordinate,ite_eq_right nz]
   simp only [Bool.false_eq_true,ite_false] at hi
   omega
 

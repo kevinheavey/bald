@@ -14,10 +14,11 @@ def seed (j : Job) (b : ByteArray) : Addresses :=
 def known (j : Job) (b : ByteArray) :=
   propagate j b (segments b) j.parts.length (seed j b)
 
-/-- For a NOBITS part the file coordinate denotes the end of the
+/-- Empty inputs need only an address. For a nonempty NOBITS part the file coordinate denotes the end of the
 containing segment's initialized bytes, as in the label-based audit. -/
 def base (ps : List Segment) (xs : Addresses) (p : Part) : Option Base := do
   let a ← xs.lookup p.block.id
+  if p.size = 0 then return ⟨p.block.id,a,0⟩
   let seg ← ps.find? (resident a)
   let pos := if p.zeroFill then seg.offset + seg.filesz else translate seg a
   return ⟨p.block.id,a,pos⟩

@@ -17,6 +17,7 @@ from link_reference_slots import (
     eager_symbols, packed_symbols, single_globals,
 )
 from link_reference_static import check_static
+from link_reference_empty_symbols import check_empty_symbols
 from link_reference_common_types import check_common_types
 from link_reference_bindings import check_bindings
 from link_reference_anonymous import check_anonymous
@@ -1691,7 +1692,6 @@ def check(ref, producers):
         (8, "Q", 0, "unsupported COMMON"),
         (8, "Q", 3, "unsupported COMMON"),
         (8, "Q", 1 << 47, "unsupported COMMON"),
-        (16, "Q", 0, "unsupported COMMON"),
         (16, "Q", 1 << 48, "invalid executable entry or load limit"),
     ]:
         bad = bytearray(good)
@@ -1827,6 +1827,7 @@ def main():
                 os.environ["BALD_CACHE"] = "0"
             check(ref, producers)
             check_static(ref, producers)
+            check_empty_symbols(ref, producers)
             check_common_types(ref, producers)
             check_bindings(ref, producers, bald)
             check_anonymous(ref, producers)

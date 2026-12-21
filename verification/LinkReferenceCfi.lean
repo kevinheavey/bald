@@ -144,10 +144,7 @@ theorem points_to (ok : prepare r = .ok j) (file : Implements j l out)
   constructor
   · simp only [place,owner,off,Field.width,rel] at reach
     exact reach
-  have high : (atId l q.block.id).address + q.size < 2^47 := by
-    obtain ⟨h,load,ty,_,_,house,_⟩ := file.1.2.2.2.2 q m
-    obtain ⟨_,fileSize,addr,_⟩ := (file.1.2.2.1 h load).2.2.2 ty
-    split at house <;> omega
+  have high := file.1.extent m
   have plus : a.addend = (number b (p+16) 8 : Int) := add.trans (offset_eq small)
   rw [lookup_oracle] at win
   change oracle j.source.input (localKey idx (number b (p+12) 4)) = _ at win

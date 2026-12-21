@@ -16,7 +16,7 @@ def recovered (j : Job) (b : ByteArray) (known : Addresses) (s : Edge) : Option 
 
 /-- Recover the address from the named section independently of
 the symbol value. A section-relative endpoint must name that row. -/
-def published (b : ByteArray) (s : Edge) (h : Packing.OutputSection) : ResultOf Nat := do
+def published (j : Job) (b : ByteArray) (s : Edge) (h : Packing.OutputSection) : ResultOf Nat := do
   let f ← readInfoAs 8 2 b
   let some strings := f.sections[number b 62 2]? | throw "missing output section names"
   need (strings.kind == 3 && strings.start + strings.size ≤ b.size) "invalid output section names"
@@ -24,6 +24,22 @@ def published (b : ByteArray) (s : Edge) (h : Packing.OutputSection) : ResultOf 
   let parts ← f.sections.toList.filterM fun sec => do
     if sec.flags &&& 2 == 0 then return false
     return (← nameAt b strings (number b (header sec.index) 4)) == s.secName
+  let [sym] := f.symbols.toList.filter fun x =>
+    x.name == s.name.bytes && (x.binding != 0 || x.other == 1 || x.other == 2 || h.row.array.isSome)
+    | throw "missing or ambiguous section boundary"
+  -- GNU ld can omit an empty output and attach all its symbols to
+  -- another allocated row. Check the address against a live
+  -- reference or a separate input label attached to that row.
+  if parts.isEmpty && h.row.size == 0 then
+    let some host := f.sections[sym.sect]? | throw "missing empty section host"
+    need (host.flags &&& 2 != 0 && host.size != 0 &&
+      sym.value % max 1 h.row.alignment == 0 && sym.value < 2^47 &&
+      (recovered j b (Stripped.known j b) s == some sym.value ||
+        h.placed.pieces.any fun piece => piece.part.labels.any fun input =>
+          input.name != s.name.bytes && f.symbols.any fun x =>
+            x.name == input.name && x.sect == sym.sect && x.value == sym.value && x.size == 0))
+      "invalid omitted section boundary"
+    return sym.value
   let [row] := parts | throw "missing or split named section"
   let base := number b (header row.index + 16) 8
   let alignment := max 1 (number b (header row.index + 48) 8)
@@ -31,11 +47,8 @@ def published (b : ByteArray) (s : Edge) (h : Packing.OutputSection) : ResultOf 
   need (row.kind == expected.kind && row.flags &&& outputMask == h.row.flags &&
     row.size == h.row.size && maxAlignment % alignment == 0 && base % alignment == 0 &&
     alignment % max 1 h.row.alignment == 0 && (h.row.zeroFill ||
-      Relr.Mapping.mapRange (segments b) b.size base row.size == some row.start))
+      row.size == 0 || Relr.Mapping.mapRange (segments b) b.size base row.size == some row.start))
     "invalid named section extent"
-  let [sym] := f.symbols.toList.filter fun x =>
-    x.name == s.name.bytes && (x.binding != 0 || x.other == 1 || x.other == 2 || h.row.array.isSome)
-    | throw "missing or ambiguous section boundary"
   need (sym.sect == shnAbs || sym.sect == row.index) "wrong section for boundary"
   return base
 
@@ -67,16 +80,16 @@ def evidence (v : View) (j : Job) (es : List Edge) : Addresses :=
   | .audit b true => followGroups j b es es.length (Stripped.known j b)
   | _ => []
 
-def baseAt (v : View) (known : Addresses) (s : Edge) (h : Packing.OutputSection) : ResultOf Nat := do
+def baseAt (j : Job) (v : View) (known : Addresses) (s : Edge) (h : Packing.OutputSection) : ResultOf Nat := do
   let .audit b stripped := v | return h.row.addr
   if stripped then
     let some addr := fromPiece h known | throw "no reachable section boundary"
     return addr
-  published b s h
+  published j b s h
 
 def measure (v : View) (j : Job) (known : Addresses) (s : Edge) : ResultOf Target := do
   let h ← region v j s
-  let base ← baseAt v known s h
+  let base ← baseAt j v known s h
   return s.atBase h base
 
 def binding (v : View) (j : Job) (known : Addresses) (s : Edge) : ResultOf Binding := do

@@ -132,11 +132,11 @@ theorem winner (ok : provide r v = .ok (some p)) (m : x ∈ p.supplied) :
 Every piece is present exactly as often as in the selected inputs. -/
 def Extent (v : View) (j : Job) (s : Edge) (h : Packing.OutputSection) :=
   (outputs (v.physical j)).filter (·.row.name == s.secName) = [h] ∧
-  (h.placed.pieces.map (·.part.block.id)).Perm s.ids ∧ 0 < h.row.size
+  (h.placed.pieces.map (·.part.block.id)).Perm s.ids
 
 theorem extent (ok : provide r v = .ok (some p)) (m : x ∈ p.supplied) :
     ∃ h base, Extent v p.job x.edge h ∧
-      baseAt v (evidence v p.job (p.supplied.map Binding.edge)) x.edge h = .ok base ∧
+      baseAt p.job v (evidence v p.job (p.supplied.map Binding.edge)) x.edge h = .ok base ∧
       x.target = x.edge.atBase h base := by
   have measured := ((provided ok).1.2.2.1 x m).2
   cases test : measure v p.job (evidence v p.job (p.supplied.map Binding.edge)) x.edge with
@@ -153,7 +153,7 @@ theorem extent (ok : provide r v = .ok (some p)) (m : x ∈ p.supplied) :
     obtain ⟨_,valid,done⟩ := bind_read row
     cases done
     have facts := checked valid
-    simp only [Bool.and_eq_true,List.isPerm_iff,decide_eq_true_eq] at facts
+    simp only [List.isPerm_iff] at facts
     exact ⟨found,facts⟩
 
 theorem constructed (ok : provide r .ordinary = .ok (some p)) (m : x ∈ p.supplied) :
@@ -170,7 +170,7 @@ root. A generated end symbol retains the same inputs as a start. -/
 theorem rooted (ok : provide r v = .ok (some p)) (m : x ∈ p.supplied) {id : Nat}
     (member : id ∈ x.edge.ids) : id ∈ p.job.source.roots := by
   obtain ⟨h,base,valid,_,eq⟩ := extent ok m
-  obtain ⟨part,slot,idEq⟩ := List.mem_map.mp (valid.2.1.mem_iff.mpr member)
+  obtain ⟨part,slot,idEq⟩ := List.mem_map.mp (valid.2.mem_iff.mpr member)
   have hint : id ∈ x.marker.bases.map Prod.fst := by
     rw [Binding.marker,eq,Edge.atBase,List.map_map]
     exact List.mem_map.mpr ⟨part,slot,idEq⟩

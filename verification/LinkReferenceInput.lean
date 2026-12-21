@@ -40,7 +40,7 @@ def inspectSections (b : ByteArray) (f : FileInfo) (rs : Packing.ScriptLayout.Ru
         let some t := f.sections[id]? | throw "bad member"
         need (id > s.index && t.flags &&& 0x200 != 0 && !members.contains id) "invalid group membership"
         members := id :: members
-    if s.flags &&& 2 != 0 && s.size > 0 then
+    if s.flags &&& 2 != 0 && (s.size > 0 || emptyAnchor b strings f s) then
       let a := number b (atHeader+48) 8
       need (ordinarySection rs name s.flags s.kind (number b 18 2) ||
         (exceptions && (s.flags == 2 || s.flags == 0x202) && s.kind == 1 && isExceptionTable name))

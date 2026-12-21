@@ -12,7 +12,7 @@ structure Edge where
   stop : Bool
   ids : List Nat
 
-def named (name : Name) := identifier name || (LinkArrays.family name).isSome
+def named (name : Name) := sectionIdentifier name || (LinkArrays.family name).isSome
 
 def spelling (name : Name) (stop : Bool) :=
   match LinkArrays.family name with
@@ -105,7 +105,7 @@ def region (v : View) (j : Job) (s : Edge) : ResultOf Packing.OutputSection := d
   let [h] := (outputs (v.physical j)).filter (·.row.name == s.secName)
     | throw "section bounds require one matching output section"
   let ids := h.placed.pieces.map (·.part.block.id)
-  need (ids.isPerm s.ids && h.row.size > 0) "section bounds require all and only the named inputs"
+  need (ids.isPerm s.ids) "section bounds require all and only the named inputs"
   return h
 
 def Edge.atBase (s : Edge) (h : Packing.OutputSection) (base : Nat) : Target :=
