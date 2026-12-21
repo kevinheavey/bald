@@ -174,6 +174,28 @@ fn rela_dyn(
         return Ok((Some(LoadedTable::from_area(state.rela_dyn, size)), relr));
     }
     writes.bytes.truncate(made);
+    // A shared object may have too many nonrelative bindings for
+    // in-place edits. Without symbol or TLS changes, the full rewrite
+    // can still reuse the encodings of the surviving rows.
+    if plain
+        && plan.thread_own.is_empty()
+        && new.len() <= 4096
+        && let Some((parts, count)) = retained_table(par, image, state, &in_old, relative, &new)
+    {
+        let size = parts.iter().map(|p| p.len() as u64).sum();
+        let area = state.rela_dyn.with_used(size).ok_or("the moved .rela.dyn is full")?;
+        state.rela_dyn = area;
+        let mut at = area.offset();
+        for part in parts {
+            let len = part.len() as u64;
+            writes.put(at, part);
+            at += len;
+        }
+        set(writes, DT_RELA, area.vaddr())?;
+        set(writes, DT_RELASZ, area.used())?;
+        set(writes, DT_RELACOUNT, count)?;
+        return Ok((Some(LoadedTable::from_area(area, size)), relr));
+    }
     let renumbered = exports.map(|e| e.index.as_slice());
     let Some((_, current)) = image.rela_dyn_in(Some(par)) else {
         if new.is_empty() {
@@ -220,6 +242,60 @@ fn rela_dyn(
         set(writes, DT_RELACOUNT, ordered.prefix().len() as u64)?;
     }
     Ok((Some(LoadedTable::from_area(state.rela_dyn, size)), relr))
+}
+
+/// Reproduce the full stable partition. Each half consists of its
+/// surviving old rows in wire order followed by the corresponding new
+/// rows in input order. Check the claimed partition against every row.
+fn retained_table(
+    par: &bald_par::Par,
+    image: &Image<'_>,
+    state: &State,
+    gone: &(dyn Fn(u64) -> bool + Sync),
+    relative: u32,
+    new: &[Rela],
+) -> Option<(Vec<Vec<u8>>, u64)> {
+    use bald_elf_replace_elf::{RELA_SIZE, span};
+    let area = state.rela_dyn;
+    let dynamic = image.dynamic.as_ref()?;
+    if area.used() < (RELA_SIZE as u64) << 16
+        || !area.used().is_multiple_of(RELA_SIZE as u64)
+        || dynamic.get(DT_RELA as u64)?.1 != area.vaddr()
+        || dynamic.get(DT_RELASZ as u64)?.1 != area.used()
+        || image.elf.offset_of(area.vaddr())? != area.offset()
+    {
+        return None;
+    }
+    let bytes = span(image.elf.data, area.offset(), area.used())?;
+    let split = usize::try_from(image.relative_count()?).ok()?.checked_mul(RELA_SIZE)?;
+    let (prefix, suffix) = bytes.split_at_checked(split)?;
+    let mut parts = Vec::new();
+    let mut count = 0;
+    for (rows, first) in [(prefix, true), (suffix, false)] {
+        let copy = |chunk: &[u8]| {
+            let mut start = 0;
+            let mut part = Vec::with_capacity(chunk.len());
+            for (i, row) in chunk.as_chunks::<RELA_SIZE>().0.iter().enumerate() {
+                let r = Rela::read(row, 0)?;
+                if (r.kind == relative) != first {
+                    return None;
+                }
+                if gone(r.offset) {
+                    part.extend_from_slice(&chunk[start..i * RELA_SIZE]);
+                    start = (i + 1) * RELA_SIZE;
+                }
+            }
+            part.extend_from_slice(&chunk[start..]);
+            Some(part)
+        };
+        let kept = par.chunks(rows, 8192 * RELA_SIZE).map(copy).collect::<Option<Vec<_>>>()?;
+        parts.extend(kept);
+        parts.push(new.iter().filter(|r| (r.kind == relative) == first).flat_map(|r| r.encode()).collect());
+        if first {
+            count = parts.iter().map(|p| (p.len() / RELA_SIZE) as u64).sum();
+        }
+    }
+    Some((parts, count))
 }
 
 // A shared object can have a million nonrelative bindings. Encode the

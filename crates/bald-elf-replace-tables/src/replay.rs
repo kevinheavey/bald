@@ -508,3 +508,49 @@ fn dynamic_records_match_unaligned_scalar_rows_across_the_parallel_cutoff() {
         }
     });
 }
+
+#[test]
+#[expect(clippy::disallowed_methods, reason = "test entry point for retained dynamic relocations")]
+fn retained_batches_match_a_full_stable_partition() {
+    Par::enter(|par| {
+        let (header, mut state) = empty(bald_elf_types::EM_X86_64);
+        let mut bytes = header[..RELA].to_vec();
+        let kind = Machine::X86_64.kinds().relative;
+        let split = 16_393u64;
+        let row = |i: u64, relative: bool| Rela {
+            offset: BASE + i * 8,
+            sym: if relative { 0 } else { 73 },
+            kind: if relative { kind } else { 1 },
+            addend: -(i as i64),
+        };
+        let old: Vec<_> = (0..65_537).map(|i| row(i, i < split)).collect();
+        bytes.extend(old.iter().flat_map(|r| r.encode()));
+        let length = bytes.len() as u64;
+        let size = length - RELA as u64;
+        for (at, value) in [(96, length), (104, length), (216, size), (248, split)] {
+            bytes[at..at + 8].copy_from_slice(&value.to_le_bytes());
+        }
+        state.rela_dyn = Area::new(BASE + RELA as u64, RELA as u64, size, size + 1024).unwrap();
+        let new = [row(16, true), row(3, false), row(17, true), row(3, false)];
+        let gone = |at| [0, 8191, 8192, 8193, split - 1, split, split + 8192, 65536].contains(&((at - BASE) / 8));
+        let rebuild = |data: &[u8]| {
+            let image = Image::parse(data, bald_elf_replace_elf::TlsCalls::Keep).unwrap();
+            super::retained_table(par, &image, &state, &gone, kind, &new)
+        };
+        let (parts, n) = rebuild(&bytes).unwrap();
+        let mut all: Vec<_> = old.into_iter().filter(|r| !gone(r.offset)).chain(new).collect();
+        let ordered = Ordered::new(&mut all, kind);
+        assert_eq!(ordered.prefix().len() as u64, n);
+        assert_eq!(parts.concat(), super::encode(par, ordered.records));
+        for (at, value) in
+            [(200, BASE + RELA as u64 + 1), (216, size - 1), (248, split - 1), (248, split + 1), (248, u64::MAX)]
+        {
+            let mut altered = bytes.clone();
+            altered[at..at + 8].copy_from_slice(&value.to_le_bytes());
+            assert!(rebuild(&altered).is_none());
+        }
+        let late = RELA + 65536 * 24 + 8;
+        bytes[late..late + 4].copy_from_slice(&kind.to_le_bytes());
+        assert!(rebuild(&bytes).is_none());
+    });
+}

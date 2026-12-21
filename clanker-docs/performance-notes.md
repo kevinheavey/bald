@@ -2928,6 +2928,43 @@ RELR and RELA probes still matched their Lean contracts and rejected
 all 87 mutations. The Rust test checks the new codec on either side of
 the cutoff, including a partial final record.
 
+### Keeping runs of surviving dynamic relocations on re-placement
+
+Most of the large table above survives a small edit in wire order.
+After a sparse edit declines, consider tables with at least 65,536
+complete rows and up to 4,096 additions, with no symbol renumbering,
+TLS template change or TLS slot edits. Check the loaded extent against
+the saved area and verify every row against the relative prefix claimed
+by `DT_RELACOUNT`. For each half the workers copy runs of surviving
+bytes in order, then append the new rows of that kind. This gives
+the same stable partition as rebuilding all the records. Queue all
+the bytes, including unchanged runs, so a preceding write or image
+move cannot change them. A missing count, an inconsistent partition
+or a mismatched extent retains the general rebuild.
+
+On the same Ryzen, four balanced pairs against the parallel rebuild
+above gave these Bevy medians. CPU time is the mean planning time
+from `--stats`.
+
+| Changed input | Foreground | Through completion | Planning CPU |
+|---|---:|---:|---:|
+| Code only | 193 → 179 ms | 222 → 208 ms | 250 → 174 ms |
+| Code and pointer | 209 → 180 ms | 236 → 200 ms | 256 → 181 ms |
+
+Both Bevy edits cleared Holm correction on both clocks over the five
+comparisons. The code-only controls for Mold, rustc-driver and Zed
+did not clear both. All bytes matched and unchanged retries took the
+null path. The timed prototype iterated over exact chunks. The final
+loop uses fixed-size arrays for those same complete rows.
+
+A differential test checks the full stable encoding across chunk and
+partition boundaries, including duplicates, removals, signed addends,
+inconsistent counts and a late relative record. The 72 shared-library
+checks above and 36 more without the relative count agreed byte for
+byte with the previous build and returned the expected values. The
+existing Lean probes cover the general partition and sparse writer.
+The Rust comparison exercises the new specialization.
+
 ### Reading Intel HEX and S-record data from the completed ELF
 
 Intel HEX, S-record and symbolsrec output can consume the same completed
