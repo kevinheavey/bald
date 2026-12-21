@@ -428,6 +428,7 @@ structure LinkOptions where
   archiveMode : ArchiveMode := .lazy
   script : Option String := none
   markers : List SectionMarker := []
+  hidden : List (List Nat) := []
 
 def LinkOptions.assignmentIndex (opt : LinkOptions) (k : Nat) :=
   ((opt.definitions.find? fun a => a.defn.key == k).map Assignment.index).getD shnAbs
@@ -437,6 +438,9 @@ def LinkOptions.marked (opt : LinkOptions) (name : List Nat) :=
 
 def LinkOptions.privateMarker (opt : LinkOptions) (name : List Nat) :=
   opt.marked name && LinkArrays.boundary name
+
+def LinkOptions.concealed (opt : LinkOptions) (name : List Nat) :=
+  opt.privateMarker name || opt.hidden.contains name
 
 def LinkOptions.hints (opt : LinkOptions) := (opt.markers.flatMap SectionMarker.bases).eraseDups
 
@@ -476,7 +480,7 @@ structure Job where
 STV_HIDDEN is more restrictive than STV_PROTECTED despite its lower code. -/
 def Job.visibility (j : Job) (name : List Nat) : Nat :=
   let requests := (select j.source.input).flatMap Object.visibility
-  if requests.contains (name,2) || j.options.privateMarker name then 2
+  if requests.contains (name,2) || j.options.concealed name then 2
   else if requests.contains (name,3) || j.options.marked name then 3 else 0
 
 def Job.other (j : Job) (name : List Nat) (info : Nat) :=

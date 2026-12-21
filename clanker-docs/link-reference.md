@@ -557,6 +557,39 @@ connect the final bindings to ELF symbol rows and loaded relocation
 fields. The external audit looks up the associated output by name and
 address, allowing the producer to number its sections differently.
 
+`PROVIDE(name = expression);` supplies a default inside `SECTIONS`
+or an output body. `HIDDEN` always defines its symbol. `PROVIDE_HIDDEN`
+combines a default with hidden visibility. For example, a program can
+override the start of a lookup table in a regular object or archive.
+
+```ld
+.table : {
+  PROVIDE(table_start = .);
+  KEEP(*(.lookup*))
+  HIDDEN(table_end = .);
+}
+```
+
+The [default resolver](../verification/LinkReferenceScriptProvide.lean)
+searches the ordered inputs first. A weak reference, a command root
+or a use in an active expression can request a default. `DEFINED` alone
+cannot. Only the first offer for a name is eligible. An unused offer
+never evaluates its right hand side. In the default archive mode an
+active right hand side can pull a provider. With `--archive-mode=gnu`
+it can use a selected definition or request another default after the
+archive search. Use `-u` to require a provider during that search.
+The [proof](../verification/LinkReferenceScriptProvideProofs.lean)
+ties the final script to the requested names without a winning
+definition. Installing them preserves the ordered input bytes and
+selected objects. An unstable set of defaults fails the link.
+
+The reference emits global hidden rows. The [audit](../verification/LinkAudit.lean)
+also accepts localized script symbols. GNU mode applies the hiding
+request even to an existing definition of a `PROVIDE_HIDDEN` name.
+The [tests](../verification/link_reference_provide.py) compare both
+modes, run the links and reject a hidden symbol made public.
+
+
 Expressions can use `--defsym` and the [winning input definitions](../verification/LinkReferenceScriptGlobals.lean).
 An absolute symbol has a value from the outset. An ordinary symbol gets
 its address when the containing input is placed. `DEFINED(name)` can

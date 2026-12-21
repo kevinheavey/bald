@@ -5,6 +5,7 @@ import LinkReferenceRuntimeImage
 import LinkReferenceStripped
 import LinkReferenceSequence
 import LinkReferenceArchScript
+import LinkReferenceScriptProvide
 
 /-! Small Linux front end. Only the IO boundary handles filenames.
 The checks read the same input snapshots as the producer. -/
@@ -185,12 +186,9 @@ private def readRequest (args : List String) (target : Arch.Script.Target) : IO 
   let external := target.headers
   let a ← IO.ofExcept (parse {} args)
   let script ← a.scriptPath.mapM IO.FS.readFile
-  let needed := ((script.bind Relr.Dynamic.Script.script).map fun cs =>
-    Packing.ScriptLayout.imports cs true).getD []
-  let requested ← IO.ofExcept (needed.mapM symbol)
   let opt := { a.options with
     script := script
-    forced := a.options.forced.reverse ++ requested
+    forced := a.options.forced.reverse
     definitions := a.options.definitions.reverse }
   if a.files.isEmpty then throw (IO.userError usage)
   let inputs ← a.files.reverse.mapM readBundle
@@ -205,6 +203,7 @@ private def readRequest (args : List String) (target : Arch.Script.Target) : IO 
     if let some arch := arch then
       if a.runtime then throw (IO.userError "--runtime requires x86-64")
       if a.mergeConstants then throw (IO.userError "--merge-constants requires x86-64")
+      let opt ← IO.ofExcept (ScriptProvide.prepare symbol opt (ScriptProvide.architecture arch stages))
       let build := fun trial opt => do
         let objects ← Arch.lower arch opt [] stages
         let arch ← if arch.machine == 243 then
@@ -217,6 +216,7 @@ private def readRequest (args : List String) (target : Arch.Script.Target) : IO 
   if a.relax.isSome || a.gp.isSome then throw (IO.userError "relaxation options require AArch64 or RISC-V")
   let runtime := a.runtime || inputs.any (needsRuntime script.isSome)
   let profile := if runtime then ReadMode.runtime else .reference
+  let opt ← IO.ofExcept (ScriptProvide.prepare symbol opt (ScriptProvide.ordinary stages a.gc profile))
   let lower := fun opt => do
     let r ← Sequence.lower opt a.gc [] stages profile
     if runtime then

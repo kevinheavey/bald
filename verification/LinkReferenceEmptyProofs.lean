@@ -79,7 +79,7 @@ theorem published (ok : resolve r none = .ok p) {b : ByteArray} (file : Executab
   refine ⟨i,sym,read,slot,global,name,sect,addr,size,(visibility_byte parsed file slot global).1.mpr
     (.inr ?_)⟩
   rw [name]
-  exact hidden ok m
+  exact (Bool.or_eq_true ..).mpr (.inl (hidden ok m))
 
 theorem audited {b : ByteArray} {l : Layout} {stripped : Bool} (ok : audit r b stripped = .ok l) :
     Entities.audit r b stripped = .ok l ∨

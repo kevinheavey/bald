@@ -21,7 +21,7 @@ def script_data(args):
             LONG(42) QUAD(answer) SHORT(0x1234) BYTE(0x56)
             QUAD(ADDR(.arena)) LONG(SIZEOF(.arena))
         }
-        .arena 0x500000 (NOLOAD) : { area = .; . = . + 1M; }
+        .arena 0x500000 (NOLOAD) : { PROVIDE(area = .); . = . + 1M; }
     }
     """)
     for target, flags, body in [

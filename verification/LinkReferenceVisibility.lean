@@ -40,16 +40,17 @@ theorem request_iff (ok : prepare r = .ok j) (name : Name) {v : Nat} (nz : v ≠
 
 /-- Read st_other from the emitted ELF64 row. Hidden dominates protected
 independently of extraction order and of the winner's own st_other.
-Array boundaries are hidden. Other section markers request protected visibility. -/
+Array boundaries and hidden script assignments are hidden.
+Other section markers request protected visibility. -/
 theorem visibility_byte (ok : prepare r = .ok j) (file : Executable j out)
     {i : Nat} {sym : Objects.Symbol} (slot : (outputTables j).decoded.symbols[i]? = some sym)
     (global : (outputTables j).firstGlobal ≤ i) :
     let value := number out ((outputTables j).st.start + i*24 + 5) 1
-    (value = 2 ↔ Requests r j sym.name 2 ∨ j.options.privateMarker sym.name) ∧
-    (value = 3 ↔ ¬ Requests r j sym.name 2 ∧ j.options.privateMarker sym.name = false ∧
+    (value = 2 ↔ Requests r j sym.name 2 ∨ j.options.concealed sym.name) ∧
+    (value = 3 ↔ ¬ Requests r j sym.name 2 ∧ j.options.concealed sym.name = false ∧
       (Requests r j sym.name 3 ∨ j.options.marked sym.name)) ∧
     (value = 0 ↔ ¬ Requests r j sym.name 2 ∧ ¬ Requests r j sym.name 3 ∧
-      j.options.marked sym.name = false) := by
+      j.options.marked sym.name = false ∧ j.options.hidden.contains sym.name = false) := by
   have binding := row_binding slot
   have ne : sym.info / 16 ≠ 0 := fun h => Nat.not_lt_of_ge global (binding.2.mpr h)
   have raw : number out ((outputTables j).st.start + i*24 + 5) 1 = sym.other := by
@@ -65,6 +66,7 @@ theorem visibility_byte (ok : prepare r = .ok j) (file : Executable j out)
   · simp [h]
   by_cases p : (sym.name,3) ∈ (select j.source.input).flatMap Object.visibility <;>
     cases e : j.options.marked sym.name <;> cases q : LinkArrays.boundary sym.name <;>
-    simp [h,p,LinkOptions.privateMarker,e,q]
+    by_cases v : sym.name ∈ j.options.hidden <;>
+    simp [h,p,LinkOptions.concealed,LinkOptions.privateMarker,e,q,v]
 
 end LinkReference

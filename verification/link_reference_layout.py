@@ -10,6 +10,7 @@ from link_reference_cursors import check_cursors
 from link_reference_empty_sections import check_empty
 from link_reference_forward import check_forward
 from link_reference_memory import check_memory
+from link_reference_provide import check_provide
 from link_reference_reservations import check_reservations
 from link_reference_script_data import check_data
 from link_reference_script_symbols import check_globals, check_symbols
@@ -719,6 +720,7 @@ def check(ref, bald):
     check_kept_table(ref, linkers)
     extra = check_selectors(ref, gnu, files)
     extra += check_symbols(ref, linkers, gnu)
+    extra += check_provide(ref, linkers, gnu)
     extra += check_empty(ref, linkers)
     extra += check_forward(ref, linkers)
     extra += check_memory(ref, linkers, gnu, loads)

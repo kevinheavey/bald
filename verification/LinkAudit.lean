@@ -12,9 +12,12 @@ def labelMatches (j : Job) (p : Part) (sym : Symbol) : Bool :=
     d.weak == (sym.binding == 2) && d.kind == sym.kind
 
 /-- GNU ld can retain a hidden global in the static table. LLD can
-localize it. A default-visible local is never a substitute. -/
+localize it. Only explicit script localization can clear st_other. -/
 private def localized (other : Nat) (s : Symbol) :=
   other == 2 && s.binding == 0 && s.other == 2
+
+private def scriptLocal (j : Job) (other : Nat) (s : Symbol) :=
+  other == 2 && j.options.hidden.contains s.name && s.binding == 0 && s.other == 0
 
 private def temporary (p : Part) (s : Symbol) :=
   -- GCC uses untyped labels. Clang can describe the same string
@@ -53,8 +56,8 @@ def labelBase (j : Job) (p : Part) (out : FileInfo) (hint : Option Nat) :
     if !labelMatches j p sym then continue
     let other := j.other sym.name sym.info
     let matchesName := out.symbols.toList.filter (fun s =>
-      s.name == sym.name && ((s.binding == 0) == (sym.binding == 0) || localized other s) &&
-      s.sect > 0 && s.sect < out.sections.size)
+      s.name == sym.name && ((s.binding == 0) == (sym.binding == 0) || localized other s ||
+        scriptLocal j other s) && s.sect > 0 && s.sect < out.sections.size)
     if matchesName.isEmpty && temporary p sym then continue
     if sym.binding == 0 && matchesName.length > 1 then
       if p.flags &&& 16 != 0 then continue  -- checked together by mergeLabels
@@ -62,8 +65,8 @@ def labelBase (j : Job) (p : Part) (out : FileInfo) (hint : Option Nat) :
       continue
     let [found] := matchesName
       | throw s!"ambiguous or missing {String.ofList (sym.name.map Char.ofNat)}"
-    need (found.other == other) "symbol visibility mismatch"
-    need ((found.binding == sym.binding || localized other found) && found.value ≥ sym.value &&
+    need (found.other == other || scriptLocal j other found) "symbol visibility mismatch"
+    need ((found.binding == sym.binding || localized other found || scriptLocal j other found) && found.value ≥ sym.value &&
       found.size == sym.size) "binding, size or address mismatch"
     let a := found.value - sym.value
     need (addr.isNone || addr == some a) "inconsistent input placement"
@@ -165,22 +168,25 @@ def placeParts (j : Job) (b : ByteArray)
         (a.sect == shnAbs || (a.sect > 0 && a.sect < f.sections.size)) &&
         a.value == defn.value && a.size == 0) "stale linker-defined symbol"
       continue
+    -- GNU localizes HIDDEN script names and clears st_other.
+    -- LLD keeps STV_HIDDEN. Never allow a default-visible global.
     let [a] := f.symbols.toList.filter (fun s =>
-      s.name == defn.name.bytes && (s.binding != 0 || localized other s))
+      s.name == defn.name.bytes && (s.binding != 0 || localized other s || scriptLocal j other s))
       | throw "missing absolute assignment"
-    need (a.other == other) "assignment visibility mismatch"
+    need (a.other == other || scriptLocal j other a) "assignment visibility mismatch"
     assignmentSection b f a defn
-    need ((a.binding == 1 || localized other a) && a.kind == 0 &&
+    need ((a.binding == 1 || localized other a || scriptLocal j other a) && a.kind == 0 &&
       a.value == defn.value && a.size == 0) "stale absolute assignment"
   for a in j.absolute do
     let sym := a.symbol
     if sym.name.isEmpty then continue
     let other := j.other sym.name sym.info
     let choices := f.symbols.toList.filter (fun s =>
-      s.name == sym.name && s.sect == shnAbs && (s.binding == sym.binding || localized other s))
+      s.name == sym.name && s.sect == shnAbs && (s.binding == sym.binding || localized other s ||
+        scriptLocal j other s))
     -- GNU ld may discard local absolute labels along with their file's last section.
     if j.source.gc && sym.binding == 0 && choices.isEmpty then continue
-    need (choices.all fun s => s.other == other) "absolute visibility mismatch"
+    need (choices.all fun s => s.other == other || scriptLocal j other s) "absolute visibility mismatch"
     need ((sym.binding == 0 || choices.length == 1) &&
       choices.any (fun s => s.value == sym.value && s.size == sym.size))
       "stale absolute definition"
