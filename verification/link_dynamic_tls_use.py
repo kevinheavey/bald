@@ -197,13 +197,15 @@ def compare(ref, tools, name, obj, libs, initial):
             require(out.read_bytes() == Path(name+".repeat").read_bytes(), "nondeterministic consumer")
             inspect(ref, out, obj, args)
             if name == "mixed":
-                run(ref, "-o", "eager.so", "-z", "now", *args)
-                run(ref, "--check", "eager.so", "-z", "now", *args)
+                eager = ["-z", "now", "-rpath", "$ORIGIN", *args]
+                run(ref, "-o", "eager.so", *eager)
+                run(ref, "--check", "eager.so", *eager)
+                run(ref, "--check", "eager.so", "-z", "now", *args, failure="wrong TLS consumer publication")
                 run(ref, "--check", "eager.so", *args, failure="uncaught exception")
                 tags = run("readelf", "-Wd", "eager.so")
                 require(tags.count("(FLAGS)") == 1 and "BIND_NOW" in tags and "STATIC_TLS" in tags,
                         "DF_STATIC_TLS and DF_BIND_NOW must share one flags word")
-                run("env", f"LD_LIBRARY_PATH={Path.cwd()}", sys.executable, "-c", PROBE,
+                run("env", "-u", "LD_LIBRARY_PATH", sys.executable, "-c", PROBE,
                     "./eager.so", str(initial), "1")
             if len(libs) > 1:
                 run(ref, "--check", out, *args[:4], *reversed(libs), failure="uncaught exception")

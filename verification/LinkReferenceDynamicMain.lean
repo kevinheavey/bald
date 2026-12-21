@@ -7,7 +7,8 @@ import LinkReferenceDynamicLibc
 open LinkReference.Dynamic
 
 private def usage := "usage: link-dynamic (-o|--check|--compare-plt|--compare-data) FILE " ++
-  "[-z lazy|-z now] (-shared -soname NAME [--version NAME] | -pie --dynamic-linker PATH) OBJECT [LIBRARY ...] " ++
+  "[-z lazy|-z now] [-rpath DIRS] (-shared -soname NAME [--version NAME] | " ++
+  "-pie --dynamic-linker PATH) OBJECT [LIBRARY ...] " ++
   "[--runtime LIBRARY ...] " ++
   "or (-o|--check) FILE [-z lazy|-z now] -pie --dynamic-linker PATH --glibc OBJECT"
 
@@ -31,6 +32,9 @@ def main (args : List String) : IO Unit := do
       let _ ← IO.ofExcept (Libc.audit x (← IO.FS.readBinFile path))
       return ()
     | _ => throw (IO.userError usage)
+  let (runpath,opts) := match opts with
+    | "-rpath"::dirs::tail => (some (ascii dirs),tail)
+    | _ => (none,opts)
   let (name,version,interp,files) ← match opts with
     | "-shared"::"-soname"::name::"--version"::v::tail =>
       pure (name,some (ascii v),none,tail)
@@ -38,6 +42,7 @@ def main (args : List String) : IO Unit := do
     | "-pie"::"--dynamic-linker"::loader::tail => pure ("<main>",none,some (ascii loader),tail)
     | _ => throw (IO.userError usage)
   let input::libs := files | throw (IO.userError usage)
+  if input == "--glibc" then throw (IO.userError usage)
   let (direct,runtime) ← match libs.splitOn "--runtime" with
     | [ds] => pure (ds,[])
     | [ds,r::rs] => pure (ds,r::rs)
@@ -49,7 +54,7 @@ def main (args : List String) : IO Unit := do
   if TlsUse.isConsumer f then
     if interp.isSome || version.isSome || !extra.isEmpty then
       throw (IO.userError "expected an unversioned shared TLS consumer with direct dependencies")
-    let x ← IO.ofExcept (TlsUse.prepare (ascii name) obj f others now)
+    let x ← IO.ofExcept (TlsUse.prepare (ascii name) obj f others now runpath)
     match mode with
     | "-o" => return ← publish path (← IO.ofExcept (TlsUse.link x)) false
     | "--check" =>
@@ -58,9 +63,10 @@ def main (args : List String) : IO Unit := do
     | _ => throw (IO.userError usage)
   let tls := Tls.isProvider f
   let j ← IO.ofExcept (if tls then do
-      Relr.Elf.need (interp.isNone && version.isNone && others.isEmpty && extra.isEmpty) "expected unversioned leaf TLS module"
+      Relr.Elf.need (interp.isNone && version.isNone && runpath.isNone && others.isEmpty &&
+        extra.isEmpty) "expected unversioned leaf TLS module"
       Tls.prepare (ascii name) obj f now
-    else prepare (ascii name) version interp obj others extra now)
+    else prepare (ascii name) version interp obj others extra now runpath)
   match mode with
   | "-o" =>
     let b ← IO.ofExcept (if tls then Tls.link j else link j)

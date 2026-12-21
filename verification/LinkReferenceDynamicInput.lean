@@ -24,6 +24,7 @@ structure Job where
   needed : List Name := []
   ranges : List LinkObjects.Unwind.Span := []
   now : Bool := false
+  runpath : Option Name := none
 
 def Job.jumps (j : Job) := (j.calls.map Reference.sym).eraseDups
 

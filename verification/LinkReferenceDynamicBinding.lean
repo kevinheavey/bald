@@ -82,7 +82,7 @@ theorem bindingInGroup (c : Certificate j b) (o : Dso) (ho : o ∈ c.group.objec
   · simpa using word
 
 theorem bindingMode (c : Certificate j b) : Lazy.eager policy c.obj.dir.ts = j.now := by
-  obtain ⟨_,_,_,_,_,_,_,_,mode⟩ := c.published
+  obtain ⟨_,_,_,_,_,_,_,_,mode,_⟩ := c.published
   exact mode
 
 /-- The input option decides whether the word initially names the

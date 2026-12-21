@@ -19,13 +19,13 @@ separate pages. The stack is non-executable.
 
 Use the pinned Lean toolchain on Linux x86-64 with GNU binutils and GCC.
 The example includes the optional comparison with Bald. Build it first
-with `cargo build --locked -p bald-elf` or omit the two `--bald` arguments.
+with `cargo build --locked -p bald-elf` or omit each `--bald PATH` pair.
 
 ```sh
 export LEAN_PATH=$(mktemp -d)
 (cd verification && python3 ../scripts/compile-lean.py --deps \
     --exe LinkReferenceDynamicMain LinkReferenceDynamicAgreement \
-    LinkReferenceDynamicDataProofs LinkReferenceDynamicVersionProofs)
+    LinkReferenceDynamicDataProofs LinkReferenceDynamicVersionProofs DynSearchVerify)
 ref="$LEAN_PATH/LinkReferenceDynamicMain"
 echo 'long count = 17;' | gcc -x c -fPIC -c -o count.o -
 "$ref" -o count.so -shared -soname count.so count.o
@@ -36,6 +36,7 @@ echo 'extern long count; long *ptr = &count;' | gcc -x c -fPIC -c -o ptr.o -
 LD_LIBRARY_PATH=. python3 -c 'import ctypes as c; print(c.POINTER(c.c_long).in_dll(c.CDLL("./libptr.so"), "ptr")[0])'
 python3 verification/link_dynamic.py "$ref" --bald target/debug/bald-elf
 python3 verification/link_dynamic_versions.py "$ref" --bald target/debug/bald-elf
+python3 verification/link_dynamic_path.py "$ref" --bald target/debug/bald-elf
 ```
 
 For a freestanding executable calling a Lean-linked library, continue
@@ -53,12 +54,12 @@ _start:
   mov $60, %eax
   syscall
 EOF
-"$ref" -o app -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 start.o libanswer.so
-LD_LIBRARY_PATH=. ./app || test "$?" = 42
+"$ref" -o app -rpath '$ORIGIN' -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 start.o libanswer.so
+./app || test "$?" = 42
 "$ref" -o eager -z now -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 start.o libanswer.so
 LD_LIBRARY_PATH=. ./eager || test "$?" = 42
-ld.bfd -o other -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 start.o libanswer.so
-"$ref" --compare-plt other -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 start.o libanswer.so
+ld.bfd -o other --enable-new-dtags -rpath '$ORIGIN' -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 start.o libanswer.so
+"$ref" --compare-plt other -rpath '$ORIGIN' -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 start.o libanswer.so
 ```
 
 The [replay](../verification/link_dynamic.py) can also run without
@@ -75,8 +76,9 @@ The PIE case makes three calls through two slots and includes an
 ordinary data relocation. A third slot belongs to an unreachable call
 after the exit syscall. Only eager binding resolves that slot. The
 replay checks exit codes against GNU ld and Bald and counts actual
-glibc bindings with lazy, eager and uncached resolution. It also tests a GCC caller in a second shared
-object and rejects altered code, resolver words and relocation indices.
+glibc bindings with lazy, eager and uncached resolution. It also tests
+a GCC caller in a second shared object and rejects altered code,
+resolver words and relocation indices.
 A versioned diamond links two wrappers that share one provider and
 checks the executable's direct dependencies. The negative controls
 include a replacement provider with the expected version but a missing
@@ -108,6 +110,30 @@ loader's breadth-first lookup scope. The reader rejects missing
 dependencies and duplicate SONAMEs. A runtime snapshot alone cannot
 satisfy a direct import from start.o.
 
+### Finding libraries at runtime
+
+Use `-rpath DIRS` before `-shared` or `-pie`, after any `-z` option.
+The writer puts the nonempty colon-separated string in DT_RUNPATH.
+For example, `-rpath '$ORIGIN/lib:$ORIGIN'` searches the lib subdirectory
+and then the directory of the requesting file. Quote the dollar sign
+to keep the shell from expanding it. The ordinary linker and shared
+TLS consumers accept the option. The specialized `--glibc` and leaf
+TLS modes have no search path option.
+
+DT_RUNPATH applies only to direct dependencies of the requesting file.
+The `--runtime` snapshots still supply the closed group for verification.
+The writer never infers search directories from their filenames.
+The [path replay](../verification/link_dynamic_path.py) checks the
+[search model](dyn-search.md) against glibc's actual link map and PLT
+words in fresh namespaces. It also runs a PIE from outside its directory,
+checks LD_LIBRARY_PATH precedence and tests a missing indirect library.
+The `searchPath` theorem connects the requested path to the terminated
+string in the output read by the search model. Both comparison modes
+require the requested DT_RUNPATH, including absence by default, and
+reject the older DT_RPATH tag.
+
+### Version definitions and imports
+
 [Version tables](../verification/LinkReferenceDynamicVersions.lean)
 assign fresh indices to each version definition and each distinct pair
 of provider SONAME and version name. `--version NAME` applies to exports
@@ -134,8 +160,9 @@ recognizes direct x86-64 calls and tail jumps with R_X86_64_PLT32 and
 addend -4 to imported functions. Each distinct called symbol gets
 one lazy stub, GOT word and JUMP_SLOT. The PIE has PT_PHDR, PT_INTERP,
 DF_1_PIE and the relocated entry point. In this mode the caller supplies
-startup and exit code. It does not synthesize search paths or implement
-general PIC data references.
+startup and exit code. General PIC data references are outside this mode.
+
+### Binding and proof scope
 
 Place `-z now` before `-shared` or `-pie` to request eager binding.
 The writer sets DF_BIND_NOW and DF_1_NOW and preserves DF_1_PIE on

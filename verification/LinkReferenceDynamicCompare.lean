@@ -51,6 +51,8 @@ structure Agreement (j : Job) (other : ByteArray) (read : Reader j) where
   fresh : link j = .ok reference
   left : Group j reference
   right : Group j other
+  paths : SearchPath j left.main.src.bytes left.main.dir ∧
+    SearchPath j right.main.src.bytes right.main.dir
   values : List Nat
   lean : read left = .ok values
   alternate : read right = .ok values
@@ -62,10 +64,13 @@ def compareWith (j : Job) (other : ByteArray) (read : Reader j) :
   | .ok b =>
     let left ← Lazy.verify (j.root b) j.libraries policy
     let right ← Lazy.verify (j.root other) j.libraries policy
-    match l : read left, r : read right with
-    | .error e,_ | _,.error e => throw e
-    | .ok xs,.ok ys =>
-      if eq : xs = ys then return ⟨b,h,left,right,xs,l,eq.symm ▸ r⟩
-      throw "dynamic observations differ"
+    if paths : SearchPath j left.main.src.bytes left.main.dir ∧
+        SearchPath j right.main.src.bytes right.main.dir then
+      match l : read left, r : read right with
+      | .error e,_ | _,.error e => throw e
+      | .ok xs,.ok ys =>
+        if eq : xs = ys then return ⟨b,h,left,right,paths,xs,l,eq.symm ▸ r⟩
+        throw "dynamic observations differ"
+    throw "dynamic search paths differ"
 
 end LinkReference.Dynamic.Compare

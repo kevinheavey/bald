@@ -49,7 +49,8 @@ def ordinary (rels : List Rela) (m : Map) : List Chunk :=
 def chunks (j : Job) (m : Map) (extra : List Rela := []) : List Chunk :=
   let rels := j.pointers.map (fun r => Rela.mk ".data" r.offset 1 r.sym r.addend) ++ extra
   let names := j.exports.map (·.name)
-  let strings := (j.soname :: j.needed ++ j.versions.names ++ j.imports.map Import.name ++ names).eraseDups
+  let strings := (j.soname :: j.needed ++ j.runpath.toList ++
+    j.versions.names ++ j.imports.map Import.name ++ names).eraseDups
   let strtab := pool strings
   let symtab := (symbols j m).indexed.flatMap fun (i,s) => symbolCells strings (24*i) s
   let rela := if rels.isEmpty then [] else
@@ -63,7 +64,8 @@ def chunks (j : Job) (m : Map) (extra : List Rela := []) : List Chunk :=
   let tls := if rels.any (·.kind == 18) then 16 else 0
   let flags := if j.now then [(30,8+tls),(0x6ffffffb,pie+1)]
     else (if tls == 0 then [] else [(30,tls)]) ++ (if pie == 0 then [] else [(0x6ffffffb,pie)])
-  let tags := (j.needed.map fun n => (1,offset n strings)) ++
+  let search := j.runpath.toList.map fun p => (29,offset p strings)
+  let tags := (j.needed.map fun n => (1,offset n strings)) ++ search ++
     identity ++ flags ++ [(5,addr m ".dynstr"),(10,strtab.length),
     (6,addr m ".dynsym"),(11,24),(4,addr m ".hash"),(0x6ffffef5,addr m ".gnu.hash")] ++
     j.versions.tags m ++ rela ++ pltTags j m ++ [(0,0)]
@@ -82,11 +84,15 @@ def planWith (extra : List Rela) (j : Job) : Layout :=
 
 def plan := planWith []
 
+def checkPath (path : Option Name) :=
+  need (path.all fun p => !p.isEmpty && !p.contains 0) "invalid RUNPATH"
+
 def prepare (soname : Name) (version interp : Option Name) (b : ByteArray)
-    (libs : List ByteArray) (runtime : List ByteArray := []) (now : Bool := false) :
-    Except String Job := do
+    (libs : List ByteArray) (runtime : List ByteArray := []) (now : Bool := false)
+    (runpath : Option Name := none) : Except String Job := do
+  checkPath runpath
   let (j,records) ← inputs soname version interp b libs runtime
-  let j := {j with now}
+  let j := {j with now,runpath}
   FrameIndex.attach plan j records fun m =>
     j.pieces.map fun p => ⟨p.sec.index,addr m p.label,addr m p.label⟩
 
@@ -98,6 +104,16 @@ def absolute (m : Map) (o : Relr.Dynamic.Dso) (r : Reference) : Option Relr.Dyna
 
 def policy : Relr.Dynamic.Lazy.Policy := {strict := true}
 
+/-- Decode the requested search string through the dynamic directory.
+An invalid offset must remain distinguishable from an absent tag. -/
+def SearchPath (j : Job) (b : ByteArray) (d : Relr.Dynamic.DynDir) :=
+  d.ts.lookup 15 = none ∧
+    ((d.ts.lookup 29).mapM (Relr.Dynamic.Dir.nameAt b d.strs)).toOption = some j.runpath
+
+instance (j : Job) (b : ByteArray) (d : Relr.Dynamic.DynDir) : Decidable (SearchPath j b d) := by
+  unfold SearchPath
+  infer_instance
+
 /-- Demand a physical lookup entry for each planned export. The dynamic
 reader recovers the directory and hash chains from PT_LOAD and PT_DYNAMIC. -/
 def Publishes (j : Job) (o : Relr.Dynamic.Dso) :=
@@ -108,7 +124,7 @@ def Publishes (j : Job) (o : Relr.Dynamic.Dso) :=
   o.rs.map some = j.pointers.map (absolute (plan j).spots o) ++
     j.jumps.indexed.map (jumpRequest (plan j).spots o) ∧
   Relr.Dynamic.publicIndices o.symbols = List.range' (j.imports.length+1) j.exports.length ∧
-  Relr.Dynamic.Lazy.eager policy o.dir.ts = j.now
+  Relr.Dynamic.Lazy.eager policy o.dir.ts = j.now ∧ SearchPath j o.src.bytes o.dir
 
 instance (j : Job) (o : Relr.Dynamic.Dso) : Decidable (Publishes j o) := by
   unfold Publishes
