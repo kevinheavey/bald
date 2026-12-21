@@ -266,6 +266,31 @@ the relocated type fields to the common pointer and compares executions
 with GNU ld and Bald. It also damages a losing COMDAT member to test
 that input validation precedes group selection.
 
+### Retaining exceptions across threads
+
+The [ABI table](../verification/LinkReferenceDynamicExceptionAbi.lean)
+includes the nine standard logic and runtime error classes, their
+constructors from C strings, their complete destructors and the
+libstdc++ operations for `std::exception_ptr`. Their versions differ.
+For instance the constructors require GLIBCXX_3.4.21, while the
+destructor pointers require GLIBCXX_3.4. The [routine
+proofs](../verification/LinkReferenceDynamicLibcAbiProofs.lean)
+connect the import index to the physical undefined function, version
+request and provider requirement. Given successful startup in a runtime
+scope, they follow a direct call through its PLT entry or an indirect
+operand to its GOT word. Both conventions agree for the same index,
+including after different sequences of lazy bindings. The loader
+supplies the runtime definitions.
+
+[The replay](../verification/link_libc_exception_ptr.py) mixes GCC and
+Clang across three files. A worker unwinds through two guards and saves
+the exception. After joining the worker, the main thread rethrows it,
+checks the selected handler and message and verifies a separate TLS
+cleanup count. The test also takes the normal return path. It compares
+GNU ld, Bald and Lean and corrupts a destructor's symbol index and
+version to check rejection. The C++ library owns the object's lifetime
+and the unwinder executes the cleanup code.
+
 ### User-defined exception types
 
 For a class with no base or one public, non-virtual base at offset zero,

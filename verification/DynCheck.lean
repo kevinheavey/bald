@@ -160,6 +160,7 @@ import LinkReferenceDynamicActionProofs
 import LinkReferenceDynamicTlsStartupProofs
 import LinkReferenceDynamicTlsRuntimeProofs
 import LinkReferenceDynamicLibcScope
+import LinkReferenceDynamicLibcAbiProofs
 import LinkReferenceDynamicDtv
 import LinkReferenceDynamicTlsLocalProofs
 
@@ -199,6 +200,7 @@ run_cmd do
     ``LinkReference.Dynamic.entry, ``LinkReference.Dynamic.dispatchAt,
     ``LinkReference.Dynamic.requestAt, ``LinkReference.Dynamic.bindingAt,
     ``LinkReference.Dynamic.bindingMode, ``LinkReference.Dynamic.bindingInGroup,
+    ``LinkReference.Dynamic.publishedVersion, ``LinkReference.Dynamic.publishedRequirement,
     ``LinkReference.Dynamic.importVersion, ``LinkReference.Dynamic.exportVersion,
     ``LinkReference.Dynamic.VersionScript.explicit, ``LinkReference.Dynamic.VersionScript.literal,
     ``LinkReference.Dynamic.hiddenGlobal,
@@ -233,6 +235,8 @@ run_cmd do
     ``LinkReference.Dynamic.Libc.applicationOrder, ``LinkReference.Dynamic.Libc.applicationImport,
     ``LinkReference.Dynamic.absoluteRequest, ``LinkReference.Dynamic.Libc.applicationPointer,
     ``LinkReference.Dynamic.Libc.applicationGot, ``LinkReference.Dynamic.Libc.applicationAddress,
+    ``LinkReference.Dynamic.Libc.routine, ``LinkReference.Dynamic.Libc.routinePointer,
+    ``LinkReference.Dynamic.Libc.routineCall, ``LinkReference.Dynamic.Libc.routineAgreement,
     ``LinkReference.Dynamic.Libc.applicationCall, ``LinkReference.Dynamic.Libc.libraryCallInScope,
     ``LinkReference.Dynamic.Libc.applicationSlot, ``LinkReference.Dynamic.Libc.libraryCall,
     ``LinkReference.Dynamic.Exceptions.groupedRecord,

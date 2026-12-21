@@ -145,21 +145,27 @@ theorem pointer (c : Certificate j b) {i : Nat} {r : Reference}
   obtain ⟨v,selected,word⟩ := valid.rows _ (List.mem_of_getElem? request)
   exact ⟨s,v,sym,request,selected,word⟩
 
+theorem publishedRequirement {o : Dso} {m : Map} {extra : List (Option Request)}
+    (pub : PublishesAt j o m extra) {i : Import} (hi : i ∈ j.imports)
+    {v : Name} (version : i.version = some v) :
+    (i.provider,v) ∈ o.vers.requirements := by
+  obtain ⟨_,_,_,_,_,reqs,_⟩ := pub
+  have req : (i.provider,v) ∈ j.versions.required := by
+    apply List.mem_eraseDups.mpr
+    apply List.mem_append_left
+    exact List.mem_filterMap.mpr ⟨i,hi,by simp [Import.requirement,version]⟩
+  rw [show o.vers.requirements = _ from reqs]
+  exact List.mem_flatMap.mpr ⟨i.provider,List.mem_eraseDups.mpr
+    (List.mem_map.mpr ⟨_,req,rfl⟩),List.mem_filter.mpr ⟨req,by simp⟩⟩
+
 /-- Each versioned import has a requirement on the selected SONAME,
 and discovery finds a real definition of that version in that file. -/
 theorem required (c : Certificate j b) {i : Import} (hi : i ∈ j.imports)
     {v : Name} (version : i.version = some v) :
     (i.provider,v) ∈ c.obj.vers.requirements ∧ i.provider ∈ j.needed ∧
     ∃ d ∈ c.group.objects, d.dir.soname = i.provider ∧ v ∈ d.vers.definitions := by
-  obtain ⟨_,needed,_,_,_,reqs,_,_⟩ := c.published
-  have req : (i.provider,v) ∈ j.versions.required := by
-    apply List.mem_eraseDups.mpr
-    apply List.mem_append_left
-    exact List.mem_filterMap.mpr ⟨i,hi,by simp [Import.requirement,version]⟩
-  have h : (i.provider,v) ∈ c.obj.vers.requirements := by
-    rw [show c.obj.vers.requirements = _ from reqs]
-    exact List.mem_flatMap.mpr ⟨i.provider,List.mem_eraseDups.mpr
-      (List.mem_map.mpr ⟨_,req,rfl⟩),List.mem_filter.mpr ⟨req,by simp⟩⟩
+  have needed : c.obj.dir.needed = j.needed := c.published.2.1
+  have h := publishedRequirement c.published hi version
   have met := ((Lazy.group_sound c.group).2.2 c.obj (inScope c)).2.2.2.1
   obtain ⟨mem,d,hd,owner,defn⟩ := ((needs_exact ..).mp met).1 _ _ h
   exact ⟨h,needed ▸ mem,d,hd,owner,defn.resolve_right (by simp [policy])⟩

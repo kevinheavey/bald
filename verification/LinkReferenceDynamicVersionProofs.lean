@@ -19,17 +19,18 @@ theorem importRow {o : Dso} {m : Map} {extra : List (Option Request)}
 
 /-- The decoded symbol at the input import's assigned index requests
 its exact version. Its requirement names the chosen provider. -/
-theorem importVersion (c : Certificate j b) {imp : Import} (row : j.imports[i]? = some imp) :
-    c.obj.vers.entries[i+1]? =
+theorem publishedVersion {o : Dso} {m : Map} {extra : List (Option Request)}
+    (pub : PublishesAt j o m extra) {imp : Import} (row : j.imports[i]? = some imp) :
+    o.vers.entries[i+1]? =
       some (imp.version.map fun v => Version.mk v false (some imp.provider)) ∧
-    ∃ s, c.obj.symbols[i+1]? = some s ∧ s.defined = false ∧
+    ∃ s, o.symbols[i+1]? = some s ∧ s.defined = false ∧
       s.name = imp.name ∧ s.versionName = imp.version := by
-  obtain ⟨_,_,_,vers,_⟩ := c.published
+  have ⟨_,_,_,vers,_⟩ := pub
   have lt := (List.getElem?_eq_some_iff.mp row).1
-  have r := importRow (o := c.obj) c.published row
-  have v : c.obj.vers.entries[i+1]? =
+  have r := importRow (o := o) pub row
+  have v : o.vers.entries[i+1]? =
       some (imp.version.map fun v => Version.mk v false (some imp.provider)) := by
-    rw [show c.obj.vers.entries = _ from vers]
+    rw [show o.vers.entries = _ from vers]
     unfold Job.versions Versions.entries
     rw [List.getElem?_append_left (by simp [lt])]
     simp [row]
@@ -37,6 +38,13 @@ theorem importVersion (c : Certificate j b) {imp : Import} (row : j.imports[i]? 
   simp only [Dso.symbols,symbolsOf,List.getElem?_map,List.indexed,List.getElem?_indexedFrom,
     r,Option.map_some,Nat.zero_add]
   cases h : imp.version <;> simp [interpret,v,h]
+
+theorem importVersion (c : Certificate j b) {imp : Import} (row : j.imports[i]? = some imp) :
+    c.obj.vers.entries[i+1]? =
+      some (imp.version.map fun v => Version.mk v false (some imp.provider)) ∧
+    ∃ s, c.obj.symbols[i+1]? = some s ∧ s.defined = false ∧
+      s.name = imp.name ∧ s.versionName = imp.version :=
+  publishedVersion c.published row
 
 /-- For each export the reader recovers both the version name and
 whether the row is non-default. Its name occurs in a Verdef record. -/

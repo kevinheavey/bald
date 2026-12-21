@@ -18,12 +18,29 @@ def standard := ascii "GLIBCXX_3.4"
 def function (name : String) (version : Name) : Import :=
   ⟨ascii name,2,stdlib,some version⟩
 
+def errors := ["11logic_error","13runtime_error","12out_of_range","12length_error","12domain_error",
+  "16invalid_argument","11range_error","15underflow_error","14overflow_error"]
+
+def constructor (ty : String) := function ("_ZNSt" ++ ty ++ "C1EPKc") (ascii "GLIBCXX_3.4.21")
+
+def destructor (ty : String) := function ("_ZNSt" ++ ty ++ "D1Ev") standard
+
+/-- Retaining a caught exception and rethrowing it have a different
+version from the libstdc++ reference-count operations used by newer headers. -/
+def captured :=
+  ["_ZSt17current_exceptionv","_ZSt17rethrow_exceptionNSt15__exception_ptr13exception_ptrE"].map
+    (function · (ascii "CXXABI_1.3.3")) ++
+  ["9_M_addrefEv","10_M_releaseEv"].map fun op =>
+    function ("_ZNSt15__exception_ptr13exception_ptr" ++ op) (ascii "CXXABI_1.3.13")
+
 def functions : List Import :=
+  captured ++ (errors.flatMap fun ty => [constructor ty,destructor ty]) ++
   [⟨personality,2,stdlib,some abi⟩,resume,
    function "_ZSt24__throw_out_of_range_fmtPKcz" (ascii "GLIBCXX_3.4.20")] ++
   ["__cxa_begin_catch","__cxa_end_catch","__cxa_rethrow","__cxa_throw",
    "__cxa_allocate_exception","__cxa_free_exception"].map (function · abi) ++
-  ["_ZSt9terminatev","_ZSt17__throw_bad_allocv","_ZSt16__throw_bad_castv",
+  ["_ZNKSt11logic_error4whatEv","_ZNKSt13runtime_error4whatEv",
+   "_ZSt9terminatev","_ZSt17__throw_bad_allocv","_ZSt16__throw_bad_castv",
    "_ZSt18__throw_bad_typeidv","_ZSt21__throw_bad_exceptionv",
    "_ZSt20__throw_out_of_rangePKc","_ZSt20__throw_length_errorPKc",
    "_ZSt20__throw_domain_errorPKc","_ZSt24__throw_invalid_argumentPKc",
@@ -36,10 +53,8 @@ classes below have version GLIBCXX_3.4 in libstdc++. -/
 def scalars : List Name :=
   "abcdefhijlmstvwxy".toList.map fun c => ascii ("_ZTI" ++ String.singleton c)
 
-def classes := ["9exception","9bad_alloc","13bad_exception","8bad_cast","10bad_typeid",
-  "11logic_error","13runtime_error","12out_of_range","12length_error","12domain_error",
-  "16invalid_argument","11range_error","15underflow_error","14overflow_error"].map
-    (fun s => ascii ("_ZTISt" ++ s))
+def classes := (["9exception","9bad_alloc","13bad_exception","8bad_cast","10bad_typeid"] ++
+  errors).map fun s => ascii ("_ZTISt" ++ s)
 
 def typeVersion (name : Name) := if scalars.contains name then abi else standard
 
