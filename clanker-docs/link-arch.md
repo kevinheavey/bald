@@ -22,8 +22,9 @@ Clang's integrated assembler supplies the objects. Set `CLANG` to a
 cross-capable Clang if needed. The tests decode instruction words from
 the actual loads and damage individual fields. The
 [audit tests](../verification/link_arch_audit.py) check independent Bald
-and LLD links when supplied or installed. With `qemu-aarch64` and
-`qemu-riscv64` on PATH the suite executes the corresponding images.
+and LLD links when supplied or installed. With `qemu-aarch64`,
+`qemu-riscv64` and `qemu-loongarch64` on PATH the suite executes the
+corresponding images. It reports when Clang lacks the LoongArch target.
 Each linker chooses its own layout. To include Rust in the C++ frame
 test, install its cross targets in the repository toolchain.
 
@@ -597,6 +598,45 @@ branch displacement and reading the far sequence from the final ELF.
 The [tests](../verification/link_arch_rv_range.py) exercise both
 directions, both outcomes, mixed relaxation, preserved raw branches,
 returning calls and damage to the instructions and pointer.
+
+## LoongArch64
+
+[The backend](../verification/LinkReferenceLoongArch.lean) accepts
+ELF64 object ABI v1 with one common floating-point ABI (soft, single
+or double). It links B16, B21 and B26 transfers, CALL30 and CALL36,
+PCADDI, PCALA and GOT PC-relative high/low fields, absolute address
+sequences and 32/64-bit absolute and PC-relative pointers. ADD and SUB
+relocations include six-bit CFA operands and byte through doubleword
+differences. LLVM `zR` frame ranges follow the final code labels.
+
+CALL36 splits a signed displacement at a rounded 256 KiB boundary.
+CALL30 uses an unrounded high field and ten low word bits. The
+[encoder](../verification/LinkReferenceLoongArchFields.lean) checks
+alignment, signed reach, opcodes and the matching JIRL source register.
+A hinted call that fits B26 can become B or BL. A PCALAU12I and ADDI.D
+pair can become PCADDI, including after bypassing an eligible GOT load.
+Deleting a low instruction requires matching hints on both rows, a
+single register and no interior entry. Optional changes use the
+[shared width search](../verification/LinkReferenceRelaxWidths.lean)
+and recompute ALIGN reservations. The producer tries bypassing all
+eligible GOT pairs and falls back to the indirect layout if needed.
+It does not search partial subsets of LoongArch GOT conversions.
+
+`--no-relax` keeps the input instruction widths while still removing
+excess ALIGN NOPs. The [audit](../verification/LinkReferenceLoongArchInfer.lean)
+allows a same-width GOT bypass by another linker in either mode. It
+checks every final instruction and retained slot. Out-of-range B16,
+B21 and B26 branches fail. The backend does not generate LoongArch
+range-extension stubs or handle the older stack-machine relocations.
+
+The [field proofs](../verification/LinkReferenceLoongArchProofs.lean)
+recover the signed immediates and register operands. The
+[transfer theorem](../verification/LinkReferenceLoongArchOutput.lean)
+tracks an input branch or call through GOT selection, width search,
+alignment and installation to the loaded ELF words. The
+[tests](../verification/link_arch_loongarch.py) exercise cross-object
+C, signed address boundaries, unresolved weak calls, jumps in both
+directions, a distant callee and bad instructions, ABI flags and NOPs.
 
 ## Compiler frame records
 

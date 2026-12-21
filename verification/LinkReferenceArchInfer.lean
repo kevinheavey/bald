@@ -1,3 +1,4 @@
+import LinkReferenceLoongArchInfer
 import LinkReferenceArchDecode
 import LinkReferenceAArch64Relax
 import LinkReferenceArchOffsets
@@ -119,7 +120,11 @@ def rv (v : View) (j : Job) (rs : List Fixup) (r : Fixup) (pc : Nat) : Option In
 
 def address (v : View) (p : InputPlan) (r : Fixup) : Option Int := do
   let pc ← v.pc r
-  if p.arch.machine == 183 then arm v p.job p.rows r pc else rv v p.job p.rows r pc
+  match p.arch.machine with
+  | 183 => arm v p.job p.rows r pc
+  | 243 => rv v p.job p.rows r pc
+  | 258 => loong v p.rows r pc
+  | _ => none
 
 /-- Production linkers can order the GOT by symbol index instead of
 first use. Reorder the same distinct keys using their observed slots.
@@ -162,7 +167,7 @@ def follow (v : View) (p q : InputPlan) (src r : Fixup) : Option (Nat × Nat) :=
   let id := d.sectionId
   guard ((v.known.lookup id).isNone && q.job.parts.any (·.block.id == id))
   let x : Int := ↑d.value + src.addend
-  if p.arch.machine == 243 && d.kind == 3 && 0 ≤ x then
+  if !v.candidates.isEmpty && d.kind == 3 && 0 ≤ x then
     return (id,← v.baseFor p id x.toNat (addr % 2^64).toNat)
   return (id,← v.baseFor p id d.value ((addr-src.addend) % 2^64).toNat)
 
@@ -170,7 +175,7 @@ def follow (v : View) (p q : InputPlan) (src r : Fixup) : Option (Nat × Nat) :=
 a shortened prefix in its contribution. -/
 def pointer (v : View) (p q : InputPlan) (s : Site) : Option (Nat × Nat) := do
   let (id,base) ← Hints.follow q.job v.file v.loads v.known s
-  if p.arch.machine != 243 then return (id,base)
+  if v.candidates.isEmpty then return (id,base)
   let k ← s.key
   let before ← LinkResolve.lookup p.job.source.input k
   let after ← LinkResolve.lookup q.job.source.input k
@@ -201,6 +206,7 @@ def shape (v : View) (p : InputPlan) : ResultOf InputPlan := do
     if !p.arch.mayRelax then return order v p
     let (j,rows) ← AArch64.Relax.direct p.job p.rows (directPair v)
     return order v {p with job := j, rows}
+  if p.arch.machine == 258 then return order v (← loongShape v p)
   need (p.arch.machine == 243) "unsupported audit machine"
   let observed := observedEdits v p
   let (j,rows) ← if p.arch.mayRelax && p.rows.any (·.code == 20) then do

@@ -229,8 +229,11 @@ private def readRequest (a : Arguments) (src : ScriptSource.State) (roots : Scri
       match Relr.Elf.number first 18 2 with
       | 183 => some (if a.relax.getD true then AArch64.Relax.backend else AArch64.backend)
       | 243 => some RiscV.decoder
+      | 258 => some LoongArch.decoder
       | _ => none
     if let some arch := arch then
+      if a.extend && arch.machine != 183 && arch.machine != 243 then
+        throw (IO.userError "--extend-branches requires AArch64 or RISC-V")
       let arch := if a.extend && arch.machine == 183 then {arch with extend := AArch64.control} else arch
       if a.pie then throw (IO.userError "-static-pie requires x86-64")
       if a.runtime then throw (IO.userError "--runtime requires x86-64")
@@ -240,6 +243,7 @@ private def readRequest (a : Arguments) (src : ScriptSource.State) (roots : Scri
         let arch ← if arch.machine == 243 then
           RiscV.choose objects (a.relax.getD true) (a.gp.getD false)
         else if a.gp.isSome then throw "gp relaxation requires RISC-V"
+        else if arch.machine == 258 then LoongArch.choose objects (a.relax.getD true)
         else pure arch
         let prepare := fun files => do
           let plan ← Arch.prepare arch files a.gc opt trial

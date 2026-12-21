@@ -23,6 +23,7 @@ from link_arch_gotoff import got_offsets
 from link_arch_isa import regions
 from link_arch_islands import islands
 from link_arch_leading import aligned_fallthrough, detours, leading
+from link_arch_loongarch import loongarch64
 from link_arch_metadata import metadata
 from link_arch_offsets import offsets
 from link_arch_global import global_choices
@@ -361,6 +362,7 @@ def main():
         detours(args)
         aligned_fallthrough(args)
         immediates(args)
+        loongarch64(args)
         riscv(args)
         weak_calls(args)
         control(args)

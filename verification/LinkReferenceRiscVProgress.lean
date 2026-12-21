@@ -1,6 +1,5 @@
 import LinkReferenceRiscV
-import LinkReferenceRiscVBound
-import LinkReferenceRelaxSearchProofs
+import LinkReferenceRelaxWidths
 
 /-! The decreasing measure counts only optional shortening. Every change
 to an outstanding choice strictly decreases that measure. On success,
@@ -124,22 +123,14 @@ theorem solve_result {align j rs choices s}
   refine ⟨rfl,pad_result pads,size,fun pos => ⟨pos,placed,pads,place,?_,encoded⟩⟩
   exact (progress j placed edits pos).2.resolve_right (Nat.not_lt_of_ge (Nat.le_of_eq same.symm))
 
-private theorem feasible {align j rs choices s} :
-    (solve align j rs choices).toOption = some s ↔ solve align j rs choices = .ok s := by
-  cases solve align j rs choices <;> simp [Except.toOption]
+private theorem forecasts (align j rs) : Forecasts (solve align j rs) rs := by
+  intro choices s ok
+  obtain ⟨same,edits,_⟩ := solve_result ok
+  exact ⟨same,edits⟩
 
 theorem widths_bounded (align j rs) :
-    (widths (solve align j rs) (padRows rs)).Bounded := by
-  intro rows acc limit bound result plan out linked
-  simp only [widths,decide_eq_true_eq] at bound
-  split at bound <;> try contradiction
-  rename_i order
-  cases bound
-  obtain ⟨same,edits,_⟩ := solve_result (feasible.mp linked)
-  obtain ⟨net,raw⟩ := forecast_bound order plan
-  change RelaxSearch.covers _ out.score = true
-  simp [RelaxSearch.covers,Solution.score,same,edits]
-  omega
+    (widths (solve align j rs) (padRows rs)).Bounded :=
+  forecast_widths (forecasts align j rs)
 
 private theorem positive {e : Edit} {o : Option Edit} (mem : o ∈ e.alternatives)
     (yes : 0 < e.saving) {xs} (acc : Saves xs) : Saves (add o xs) := by
@@ -176,20 +167,11 @@ theorem plan_saves {rows acc result} (plan : Plan Edit.alternatives rows acc res
     exact ih (fun x h => pos x (List.mem_cons_of_mem _ h))
       (positive mem (pos _ (by simp)) initial)
 
-def Allowed (available choices : List Edit) := Plan Edit.alternatives (ordered available) [] choices
-
 theorem exact_search (align j rs available) :
     (widths (solve align j rs) (padRows rs)).Best
       (fun s => ∃ choices, Allowed available choices ∧ solve align j rs choices = .ok s)
-      (optimizeFrom (solve align j rs) rs available).toOption := by
-  have spec := Problem.optimal _ (widths_bounded align j rs) (ordered available)
-  have valid (s) :
-      (widths (solve align j rs) (padRows rs)).Feasible (ordered available) [] s ↔
-      ∃ choices, Allowed available choices ∧ solve align j rs choices = .ok s := by
-    simp only [Problem.Feasible,widths,Allowed,feasible]
-  rw [show _ = _ from funext (fun s => propext (valid s))] at spec
-  unfold optimizeFrom
-  split <;> rename_i h <;> rw [h] at spec <;> exact spec
+      (optimizeFrom (solve align j rs) rs available).toOption :=
+  width_search (forecasts align j rs) available
 
 /-- A feasible combination implies success even when neither the original
 nor the shortest layout works. -/

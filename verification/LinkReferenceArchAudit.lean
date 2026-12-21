@@ -284,6 +284,7 @@ private def riscv (p : InputPlan) (l : Layout) (b : ByteArray) (r : Fixup) :
 
 def encode (p : InputPlan) (l : Layout) (b : ByteArray) (r : Fixup) : ResultOf (List Site) :=
   if p.arch.machine == 183 then arm p l b r
+  else if p.arch.machine == 258 then LoongArch.encode p.job r l
   else if r.code == 43 then nops p l b r
   else riscv p l b r
 
