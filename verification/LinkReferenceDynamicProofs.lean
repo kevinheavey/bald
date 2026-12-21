@@ -113,6 +113,24 @@ theorem rootInScope {src libs} (g : Lazy.Group src libs policy []) : g.main ∈ 
 
 theorem inScope (c : Certificate j b) : c.obj ∈ c.group.objects := rootInScope c.group
 
+theorem absoluteRequest {o : Dso} {m : Map} {extra : List (Option Request)}
+    (pub : PublishesAt j o m extra) {i : Nat} {r : Reference}
+    (row : j.pointers[i]? = some r) :
+    let site := addr m ".data" + r.offset
+    ∃ s, o.symbols[r.sym]? = some s ∧ o.rs[i]? = some ⟨site,.absolute s r.addend⟩ := by
+  intro site
+  obtain ⟨_,_,_,_,_,_,rows,_⟩ := pub
+  have eq := congrArg (fun xs => xs[i]?) rows
+  rw [List.getElem?_append_left (by simpa using (List.getElem?_eq_some_iff.mp row).1)] at eq
+  simp only [List.getElem?_map,row,Option.map_some] at eq
+  change o.rs[i]?.map some = some (absolute m o r) at eq
+  cases h : o.symbols[r.sym]? with
+  | none => simp [absolute,h] at eq
+  | some s =>
+    have request : o.rs[i]? = some ⟨site,.absolute s r.addend⟩ := by
+      simpa [absolute,h,site] using eq
+    exact ⟨s,rfl,request⟩
+
 /-- Each input pointer has a physical RELA request at the same ordinal.
 After any sequence of calls the loaded word still contains the selected
 address plus the input's two's-complement addend, modulo 2^64. -/
@@ -124,19 +142,10 @@ theorem pointer (c : Certificate j b) {i : Nat} {r : Reference}
       ResolvedWith false (scopeOf c.group.objects) s v ∧
       Relr.Elf.peek 8 (c.group.after c.obj calls).mem site = (v+r.addend) % 2^64 := by
   intro site
-  obtain ⟨_,_,_,_,_,_,rows,_⟩ := c.published
-  have eq := congrArg (fun xs => xs[i]?) rows
-  rw [List.getElem?_append_left (by simpa using (List.getElem?_eq_some_iff.mp row).1)] at eq
-  simp only [List.getElem?_map,row,Option.map_some] at eq
-  change c.obj.rs[i]?.map some = some (absolute (plan j).spots c.obj r) at eq
-  cases h : c.obj.symbols[r.sym]? with
-  | none => simp [absolute,h] at eq
-  | some s =>
-    have request : c.obj.rs[i]? = some ⟨site,.absolute s r.addend⟩ := by
-      simpa [absolute,h,site] using eq
-    have valid := (((Lazy.group_sound c.group).2.2 c.obj (inScope c)).2.2.2.2 calls).1
-    obtain ⟨v,selected,word⟩ := valid.rows _ (List.mem_iff_getElem?.mpr ⟨i,request⟩)
-    exact ⟨s,v,rfl,request,selected,word⟩
+  obtain ⟨s,sym,request⟩ := absoluteRequest c.published row
+  have valid := (((Lazy.group_sound c.group).2.2 c.obj (inScope c)).2.2.2.2 calls).1
+  obtain ⟨v,selected,word⟩ := valid.rows _ (List.mem_iff_getElem?.mpr ⟨i,request⟩)
+  exact ⟨s,v,sym,request,selected,word⟩
 
 /-- Each versioned import has a requirement on the selected SONAME,
 and discovery finds a real definition of that version in that file. -/

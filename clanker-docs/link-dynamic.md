@@ -94,16 +94,29 @@ status=0
 ./client || status=$?
 test "$status" = 42
 python3 verification/link_dynamic_app.py "$ref" --bald target/debug/bald-elf
+python3 verification/link_dynamic_c.py "$ref" --bald target/debug/bald-elf
 ```
 
 [The startup linker](link-tls.md#glibc-startup) accepts application
-libraries after the PIE object and supports `--runtime` for indirect
-dependencies. System ABI dependencies appear first, followed by all
+libraries and more regular C objects after the first object. Use
+`--runtime` for indirect dependencies. System ABI dependencies appear first, followed by all
 direct application libraries in argument order. The executable can
 call functions in those direct inputs using PLT32, including specific
 versions named with `.symver`. The [Rust profile](link-unwind.md#rust-panics-in-a-pie)
 also accepts indirect GOT calls with `--glibc --rust-std LIBSTD`.
 Both modes support `-o` and `--check`.
+
+For ordinary [C startup](../verification/LinkReferenceDynamicLibcObjects.lean),
+the input defining `main` can appear anywhere among the objects. The
+entry stub precedes the packed code. Its import takes the first PLT
+entry even if a different file supplies the first call. Compile code
+accessing imported data with `-fPIC` to request GOT indirection. The
+reference handles `-fno-plt`, initialized pointers and versioned data
+without COPY relocations. The [C replay](../verification/link_dynamic_c.py)
+uses an initialized pointer into an imported array, updates one element,
+then calls through a versioned dependency and prints the result. It
+checks both input orders against GNU ld and Bald, with and without
+preloads replacing the array and the direct and indirect callees.
 
 [The application check](../verification/LinkReferenceDynamicLibcDeps.lean)
 removes the system ABI edges from the executable's dependency list
@@ -112,7 +125,7 @@ dependencies within this group. They cannot take the SONAME of libc,
 libstdc++, libgcc_s or the specified Rust standard library.
 [The proofs](../verification/LinkReferenceDynamicLibcDepsProofs.lean)
 connect each application's decoded JUMP_SLOT or GLOB_DAT request
-to its function name, version and selected provider in breadth-first order.
+to its name, version and selected provider in breadth-first order.
 Every reachable library's PLT calls resolve in this scope after any
 modeled binding history.
 
@@ -124,7 +137,8 @@ appear anywhere. Given successful initial relocation in that scope,
 each application PLT call still reaches the selected definition after
 any call history. The same holds for PLT calls inside application
 libraries and for the address in each application GLOB_DAT word.
-System ABI definitions remain external.
+An initialized pointer contains that address plus its addend, modulo
+2^64. System ABI definitions remain external.
 
 [The application replay](../verification/link_dynamic_app.py) uses
 a C client calling two versions of a function through a wrapper with
@@ -192,8 +206,8 @@ and .bss families, including suffixed sections, at alignments up to 4096.
 The [proofs](../verification/LinkReferenceDynamicPackProofs.lean)
 establish input order, disjoint intervals, symbol offsets and loaded
 bytes outside the relocation fields. Each supported .eh_frame record goes into
-a common [search table](link-unwind.md#dynamic-images). The glibc and TLS
-profiles currently take one regular object.
+a common [search table](link-unwind.md#dynamic-images). The dedicated TLS,
+C++ exception and Rust startup profiles currently take one regular object.
 
 Ordinary .bss occupies the zero-filled end of the writable PT_LOAD.
 Its alignment padding and contents contribute to the memory size only.

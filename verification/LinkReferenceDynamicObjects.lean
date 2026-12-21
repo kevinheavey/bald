@@ -6,6 +6,14 @@ symbol, so a definition earlier in the process can interpose. -/
 namespace LinkReference.Dynamic.Batch
 open Relr.Elf Relr.Elf.Objects
 
+/-- Optional runtime entry code precedes the packed .text inputs.
+Keep its imported rows first so the entry call has a stable PLT index. -/
+structure Startup where
+  name : String := "_start"
+  space : Nat := 0
+  fixed : List Import := []
+  functions : List Import := []
+
 structure Symbols where
   defs : List Objects.Symbol
   exports : List Export
@@ -31,7 +39,7 @@ def localMatch (es : List Export) (s : Objects.Symbol) : Except String (Option N
 def globals (f : ObjectFile) := f.info.symbols.toList.filter (·.binding != 0)
 
 def symbols (files : List ObjectFile) (gs : List Group) (version : Option Name)
-    (scope : List Offer) : Except String Symbols := do
+    (scope : List Offer) (startup : Startup) : Except String Symbols := do
   let mut definitions := []
   let mut requests := []
   for (i,f) in files.indexed do
@@ -45,7 +53,10 @@ def symbols (files : List ObjectFile) (gs : List Group) (version : Option Name)
     need (anchor.all fun s => s.info == 16 && s.value == 0 && s.size == 0)
       "invalid GOT declaration"
     requests := other :: requests
-  let defs := definitions.reverse.flatten
+  let regular := definitions.reverse.flatten
+  let defs := if startup.space == 0 then regular else
+    let (main,rest) := regular.partition (·.name == ascii startup.name)
+    main ++ rest
   need (!defs.isEmpty) "missing exports"
   let es ← exportsOf defs version
   let mut choices := []
@@ -57,7 +68,7 @@ def symbols (files : List ObjectFile) (gs : List Group) (version : Option Name)
       let imp ← resolveImport scope s
       aliases := (s.name,Sum.inl imp) :: aliases
       choices := imp :: choices
-  let imports := choices.reverse.eraseDups
+  let imports := (startup.fixed ++ choices.reverse).eraseDups
   let indices := aliases.map fun (name,sym) =>
     (name,match sym with
       | .inl imp => imports.idxOf imp+1
@@ -96,14 +107,14 @@ def references (syms : Symbols) (gs : List Group) (pie : Bool) (f : ObjectFile)
         "expected in-range R_X86_64_64 import"
     return .dynamic ⟨x.addr+off,sym,call,addend⟩
 
-def entry (interp : Option Name) (syms : Symbols) (gs : List Group) :
+def entry (interp : Option Name) (syms : Symbols) (gs : List Group) (name : String) :
     Except String (Option (Name × Nat)) :=
   interp.mapM fun path => do
     need (path.head? == some 47 && !path.contains 0 && path.length < 4096 &&
       syms.exports.all (·.version.isNone)) "invalid interpreter or PIE version"
-    let some start := syms.defs.find? (·.name == ascii "_start") | throw "missing _start"
+    let some start := syms.defs.find? (·.name == ascii name) | throw ("missing " ++ name)
     need (gs.any fun g => g.piece.label == ".text" && g.piece.sec.index == start.sect)
-      "non-code _start"
+      ("non-code " ++ name)
     return (path,start.value)
 
 structure Input where
@@ -113,18 +124,19 @@ structure Input where
 
 def Input.bases (x : Input) (m : Map) := x.groups.flatMap (Group.bases m)
 
-def inputs (soname : Name) (version interp : Option Name) (objects libs runtime : List ByteArray) :
-    Except String Input := do
+def inputs (soname : Name) (version interp : Option Name) (objects libs runtime : List ByteArray)
+    (boot : Startup := {}) : Except String Input := do
   need (version.all versionNameOk) "invalid version name"
   need (!soname.isEmpty && !soname.contains 0 && !soname.contains 47) "invalid SONAME"
   let files ← objects.indexed.mapM (fun (i,b) => read objects i b)
   let parts := files.flatMap ObjectFile.parts
   let gs ← (parts.map family).eraseDups.mapM fun n =>
-    if n == ".bss" then packZero parts else pack files parts n
+    if n == ".bss" then packZero parts else pack files parts n (if n == ".text" then boot.space else 0)
   let sources := snapshots libs runtime
   let providers ← (sources.take libs.length).mapM readLibrary
-  let syms ← symbols files gs version (providers.flatMap offers)
-  let startup ← entry interp syms gs
+  let scope := boot.functions.map (fun i => Offer.mk i false) ++ providers.flatMap offers
+  let syms ← symbols files gs version scope boot
+  let startup ← entry interp syms gs boot.name
   let mut rows := []
   for g in gs do
     for x in g.slots do
@@ -133,8 +145,8 @@ def inputs (soname : Name) (version interp : Option Name) (objects libs runtime 
   let sites := rows.reverse.flatten
   let indirect := sites.filterMap Action.access
   let refs := sites.filterMap Action.symbolic
-  need (syms.imports.indexed.all (fun (i,_) =>
-    refs.any (·.sym == i+1) || indirect.any (·.sym == i+1))) "unused undefined name"
+  need (syms.imports.indexed.all (fun (i,imp) =>
+    boot.fixed.contains imp || refs.any (·.sym == i+1) || indirect.any (·.sym == i+1))) "unused undefined name"
   let (calls,pointers) := refs.partition Reference.call
   let fixups : Fixups := ⟨indirect,sites.filterMap Action.pointer⟩
   let direct := sites.filterMap Action.field

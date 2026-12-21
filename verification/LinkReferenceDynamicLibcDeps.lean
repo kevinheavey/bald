@@ -17,14 +17,14 @@ def supported (d : Dso) :=
 def usable (os : List Dso) (d : Dso) :=
   Lazy.acceptable policy [] os d && bindNow os d
 
-/-- Each application call must name a function in a direct dependency.
+/-- Resolve each application function or object in a direct dependency.
 Require that the decoded import also selects it in the application scope. -/
 def matchesProvider (o : Dso) (ds : List Dso) (row : Nat × Import) : Bool :=
   let (k,i) := row
   if system rust i.provider then
     (start :: functions ++ Cxx.imports).contains i || rust.any (·.functions.contains i)
   else
-    i.kind == 2 && (applicationNode rust o).needed.contains i.provider &&
+    (i.kind == 1 || i.kind == 2) && (applicationNode rust o).needed.contains i.provider &&
     ds.any (fun d => (offers d).any (·.toImport == i)) &&
     o.symbols[k+1]?.any fun s =>
       !s.defined && !s.weak && !s.bindLocal && s.visibility == 0 &&

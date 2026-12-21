@@ -196,8 +196,9 @@ to each thread and library. It compares with GNU ld and optionally Bald.
 
 ## Glibc startup
 
-For Linux x86-64 with glibc 2.34 or later, `--glibc` links a single
-PIE object that defines `main`. The linker supplies the entry point and
+On Linux x86-64 with glibc 2.34 or later, the TLS profile of `--glibc`
+links one PIE object defining `main`. [Ordinary C startup](link-dynamic.md#calling-the-library-from-c)
+also takes multiple objects. The linker supplies the entry point and
 a dependency on `libc.so.6`. The C and C++ paths need no CRT object or
 host library at link time. [Rust panic handling](link-unwind.md#rust-panics-in-a-pie)
 takes a shared Rust standard library from the same toolchain as the

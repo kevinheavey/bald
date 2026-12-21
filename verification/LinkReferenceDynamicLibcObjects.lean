@@ -1,0 +1,58 @@
+import LinkReferenceDynamicLibc
+
+/-! A glibc process can use the ordinary multi-object linker. Add the
+entry stub before any input code, reserve its import, and give the
+entire result to the same startup and application binding checks. -/
+namespace LinkReference.Dynamic.Libc
+open Relr.Elf Relr.Elf.Objects
+
+def cStartup : Batch.Startup :=
+  { name := "main", space := (stub 0).length, fixed := [start], functions }
+
+def ordinary (loader : Name) (objects libs runtime : List ByteArray)
+    (now : Bool) (runpath : Option Name) : Except String Image := do
+  checkPath runpath
+  let x ← Batch.inputs (ascii "<main>") none (some loader) objects libs runtime cStartup
+  need (x.files.all fun f => (Batch.globals f).all fun s =>
+    s.name != ascii "_start" && s.name != start.name) "reserved startup definition"
+  let some (_,offset) := x.job.startup | throw "missing startup"
+  need (x.job.exports.head?.any (fun e => e.kind == 2 && e.name == ascii "main" &&
+    e.value == offset) && offset ≥ cStartup.space) "invalid main function"
+  let pieces := x.job.pieces.map fun p =>
+    if p.label == ".text" then {p with content := stub offset ++ p.content.drop cStartup.space}
+    else p
+  let j := {x.job with
+    pieces, now, runpath, startup := some (loader,0),
+    calls := call :: x.job.calls, needed := soname :: x.job.needed}
+  let j ← FrameIndex.attach plan j (x.files.flatMap Batch.ObjectFile.frames) x.bases
+  let m := (plan j).spots
+  let fields := j.fields m ++ j.fixups.fields m
+  return ⟨j,fields,addr m ".text"+offset,none,j.fixups,none⟩
+
+/-- Retain the specialized TLS and exception readers for their
+single-object profiles. Use ordinary packing when a C object needs
+GOT operands, zero-fill or dynamic pointers. -/
+def needsBatch (b : ByteArray) : Except String Bool := do
+  let f ← readInfoAs 8 1 b
+  let md ← LinkObjects.metadata 0 b .runtime f
+  let mut ordinary := false
+  for s in f.sections do
+    if s.flags &&& 2 == 0 || s.size == 0 then continue
+    let name ← nameAt b md.strings (number b (number b 40 8+64*s.index) 4)
+    if LinkObjects.isTls s.flags || isExceptionTable name then return false
+    let rows := LinkObjects.rowOffsets f s
+    if s.kind == 8 || (s.flags &&& 1 != 0 && !rows.isEmpty) ||
+        rows.any (fun p => gotKind (number b (p+8) 4)) then
+      ordinary := true
+  return ordinary
+
+def prepareMany (loader : Name) (b : ByteArray) (more : List ByteArray) (now : Bool)
+    (rust : Option ByteArray) (runpath : Option Name) (libs runtime : List ByteArray) :
+    Except String Image := do
+  if rust.isSome then
+    need more.isEmpty "expected a single Rust startup object"
+  else if !more.isEmpty || (← needsBatch b) then
+    return ← ordinary loader (b::more) libs runtime now runpath
+  prepare loader b now rust runpath libs runtime
+
+end LinkReference.Dynamic.Libc

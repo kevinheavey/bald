@@ -27,7 +27,7 @@ def Binding (c : Certificate x b) (imp : Import) (s : Relr.Dynamic.Symbol) :=
 theorem applicationImport (c : Certificate x b) {i : Nat} {imp : Import}
     (row : x.job.imports[i]? = some imp) (app : system x.rust imp.provider = false) :
     let ds := c.application.libraries
-    imp.kind = 2 ∧ imp.provider ∈ c.obj.dir.needed ∧
+    (imp.kind = 1 ∨ imp.kind = 2) ∧ imp.provider ∈ c.obj.dir.needed ∧
     (∃ d ∈ ds, ∃ f ∈ offers d, f.toImport = imp) ∧
     ∃ s, c.obj.symbols[i+1]? = some s ∧ Binding c imp s := by
   intro ds
@@ -35,7 +35,7 @@ theorem applicationImport (c : Certificate x b) {i : Nat} {imp : Import}
     (List.mk_mem_indexed_iff_getElem?.mpr row)
   change matchesProvider x.rust c.obj ds (i,imp) = true at hit
   simp only [matchesProvider,app,Bool.false_eq_true,ite_false,
-    Bool.and_eq_true,Bool.not_eq_true',beq_iff_eq,List.contains_iff_mem,List.any_eq_true,
+    Bool.and_eq_true,Bool.or_eq_true,Bool.not_eq_true',beq_iff_eq,List.contains_iff_mem,List.any_eq_true,
     Option.any_eq_true,and_assoc] at hit
   obtain ⟨kind,needed,provider,s,sym,_,_,localRow,vis,name,version,w,hw,owner,ver⟩ := hit
   have sel := (selected_iff ..).mp hw

@@ -117,6 +117,32 @@ theorem applicationAddress (c : Certificate x b)
   cases resolved
   exact ⟨s,w,sym,win,word⟩
 
+/-- Data or function pointers in a C initializer use the same resolved
+definition as the GOT. The original addend can point inside the object. -/
+theorem applicationPointer (c : Certificate x b)
+    (row : x.job.imports[i]? = some imp) (app : system x.rust imp.provider = false)
+    {k : Nat} {r : Reference} (use : x.job.pointers[k]? = some r) (index : r.sym = i+1)
+    (same : SameNameRows c scope imp.name) (ok : Lazy.ready policy scope c.obj)
+    (calls : List Relr.Dynamic.Request) :
+    let site := addr x.layout.spots ".data"+r.offset
+    ∃ s w, c.obj.symbols[i+1]? = some s ∧ ApplicationTarget scope imp s w ∧
+      c.obj.rs[k]? = some ⟨site,.absolute s r.addend⟩ ∧
+      Relr.Elf.peek 8 (afterCalls c.obj scope calls).mem site = (w.addr+r.addend) % 2^64 := by
+  intro site
+  obtain ⟨_,_,_,s,sym,hit⟩ := applicationImport c row app
+  obtain ⟨w,win⟩ := hit.inScope same
+  obtain ⟨t,ht,req⟩ := absoluteRequest c.published use
+  rw [index,sym] at ht
+  cases ht
+  have got := (Lazy.history ok calls).rows _ (List.mem_iff_getElem?.mpr ⟨k,req⟩)
+  simp only [Lazy.startup,Value,← resolveWith_iff] at got
+  obtain ⟨v,resolved,word⟩ := got
+  have address : resolveWith policy.dynamicWeak scope s = some w.addr :=
+    (resolve_iff ..).mpr win.resolved
+  rw [address] at resolved
+  cases resolved
+  exact ⟨s,w,sym,win,req,word⟩
+
 /-- The same condition on a library's own import suffices for each
 step through the transitive application dependencies. -/
 theorem libraryCallInScope (c : Certificate x b)

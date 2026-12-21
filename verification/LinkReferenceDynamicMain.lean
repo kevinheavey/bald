@@ -3,7 +3,7 @@ import LinkReferenceDynamicCompareGot
 import LinkReferenceDynamicTls
 import LinkReferenceDynamicTlsConsumer
 import LinkReferenceDynamicTlsLocal
-import LinkReferenceDynamicLibc
+import LinkReferenceDynamicLibcObjects
 
 /-! Only the command front end accesses files. -/
 open LinkReference.Dynamic
@@ -51,9 +51,8 @@ def main (args : List String) : IO Unit := do
   let extra ← runtime.mapM fun (path : String) => IO.FS.readBinFile path
   let obj ← IO.FS.readBinFile input
   if libc then
-    unless more.isEmpty do throw (IO.userError "expected a single glibc input")
     let some loader := interp | throw (IO.userError usage)
-    let x ← IO.ofExcept (Libc.prepare loader obj now rust runpath others extra)
+    let x ← IO.ofExcept (Libc.prepareMany loader obj more now rust runpath others extra)
     match mode with
     | "-o" => return ← publish path (← IO.ofExcept (Libc.link x)) true
     | "--check" =>
