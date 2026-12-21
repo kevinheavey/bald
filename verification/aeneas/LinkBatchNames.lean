@@ -34,6 +34,23 @@ def scanNames (b : ByteArray) (f : FileInfo) :=
 
 variable {b : ByteArray} {f : FileInfo} {idx : Nat} {md : Metadata}
 
+/-- The binding passed to the selector is exactly the one returned
+by the translated ELF reader, including local and GNU unique rows. -/
+theorem raw_binding (read : readInfoAs 8 1 b = .ok f) (size : b.size ≤ Std.Usize.max)
+    (file : Nat) {i : Nat} {sym : Objects.Symbol} (slot : f.symbols[i]? = some sym) :
+    ∃ s word, Binding.rowAt b f i = ok (some (s,word)) ∧
+      bald_elf_replace_resolve.bald_elf_replace_elf.Symbol.impl.binding s =
+        ok (Extracted.bindingByte (fromSymbol file i sym)) := by
+  obtain ⟨s,word,atRow,same⟩ := Binding.read_row size (tables read) slot
+  have info : s.info.val < 256 := by scalar_tac
+  have bound : (fromSymbol file i sym).binding < 16 := by
+    change sym.binding < 16
+    rw [Objects.Symbol.binding,← same.info]
+    omega
+  refine ⟨s,word,atRow.rowAt_ok,?_⟩
+  rw [Binding.binding]
+  exact congrArg ok (UScalar.eq_of_val_eq (same.header.1.trans (Extracted.binding_value bound).symm))
+
 theorem names_length (read : readInfoAs 8 1 b = .ok f)
     (parsed : metadata idx b .reference f = .ok md) (size : b.size ≤ Std.Usize.max) :
     firstNonlocal f + (names f).length = count f := by

@@ -1317,8 +1317,11 @@ connect that result to two freshly generated Rust functions.
    surviving definitions of this name in effective load order. Lean
    first replaces surviving COMMON requests with their effective
    allocation, if any. Each call
-   receives the previous call's returned `Global`. The result agrees
-   with first strong or first weak, including the duplicate diagnostic.
+   receives the previous call's returned `Global`. The selector uses
+   the [binding nibble read from the ELF row](../verification/aeneas/LinkBatchNames.lean).
+   Under the [GNU policy](../verification/aeneas/LinkBindingGnu.lean)
+   only `STB_WEAK` is weak. The result agrees with first strong or
+   first weak, including the duplicate diagnostic.
 2. Index the target table by the symbol ID in that final Rust state.
    If no definition was found, a weak use takes a zero target with
    `weak_undefined` set. No symbol ID or table row is needed in that case.
@@ -1330,7 +1333,7 @@ connect that result to two freshly generated Rust functions.
 One archive extraction trace suffices for all those uses. The Lean
 composition supplies the loop, table access and arguments. It assumes
 the table supplies the address or declared size for each candidate, with
-defined non-import targets, strict ordinary binding, no weak tie
+defined non-import targets, strict GNU binding, no weak tie
 reordering and PIE disabled. SIZE32 uses the GNU unsigned range
 check. The selector's displacement callback
 returns success. The theorem leaves extraction in the Lean model and
@@ -1760,9 +1763,13 @@ definition and later loses to a strong one. It tracks whether the
 shard has been told to clear the cached section. The
 [full replay](../verification/aeneas/LinkSelectionReplay.lean) agrees
 with the reference choice for each name in a prepared, sound input.
-It uses strict ordinary binding, keeps earlier weak ties and supplies a
-successful displacement callback. Callback side effects, GNU-unique
-binding and the caller's section cache writes are outside this proof.
+It uses strict GNU binding, keeps earlier weak ties and supplies a
+successful displacement callback. This covers a unique definition
+winning over a weak one, even with intervening COMMON storage. The
+[binding tests](../verification/link_reference_bindings.py) also check
+the different result for a weak-first tie under Bald's LLD policy.
+That policy's unique rules, callback side effects and the caller's
+section cache writes are outside this proof.
 
 [The cached selector](../verification/aeneas/LinkBindingCommon.lean)
 also checks the actual slot update. A new tentative winner clears an

@@ -1826,7 +1826,7 @@ def main():
                 os.environ["BALD_CACHE"] = "0"
             check(ref, producers)
             check_static(ref, producers)
-            check_bindings(ref, producers)
+            check_bindings(ref, producers, bald)
             check_anonymous(ref, producers)
             check_boundaries(ref, producers)
             check_sharing(ref, producers)

@@ -5,7 +5,7 @@ import shutil
 
 from link_reference_sections import stripped
 from link_reference_static import images, symbol_position
-from link_reference_tools import assemble, require, run, symbols
+from link_reference_tools import assemble, execute, require, run, symbols
 
 
 def internal(ref, producers):
@@ -66,7 +66,29 @@ def check_unique(ref, path, args, name):
         run(ref, "--audit", "wrong-unique", *args, failure=reason)
 
 
-def unique(ref, producers):
+def unique_priority(ref, bald, start, definition):
+    # GNU policy ranks UNIQUE as strong. In LLD mode a preceding weak
+    # definition wins this tie, and the GNU image audit must detect it.
+    weak = assemble("unique-weak", ".data; .weak answer; answer: .long 8; .size answer,4")
+    common = assemble("unique-common", ".comm answer,4,4")
+    cases = [(weak, definition), (definition, weak),
+             (weak, common, definition), (common, definition, weak)]
+    for i, providers in enumerate(cases):
+        args = ["--gc-sections", start, *providers]
+        images(ref, ["ld.bfd"], f"unique-priority-{i}", args, 42)
+        if not bald:
+            continue
+        for flavor in ("ld.bfd", "ld.lld"):
+            path = Path(f"unique-priority-{flavor}-{i}")
+            run(bald, "--flavor", flavor, "--no-incremental", "--no-fork",
+                "-static", "--build-id=none", "-o", path, *args)
+            earlier_weak = i == 0 and flavor == "ld.lld"
+            execute(path, 8 if earlier_weak else 42)
+            require(symbols(path)["answer"][1] == ("W" if earlier_weak else "u"), path)
+            run(ref, "--audit", path, *args, failure="GNU unique symbol type mismatch" if earlier_weak else None)
+
+
+def unique(ref, producers, bald):
     start = assemble("unique-start", """
         .global _start
         _start: mov answer(%rip),%edi
@@ -86,10 +108,7 @@ def unique(ref, producers):
         stripped(ref, path, args)
         if tool == ref:
             check_unique(ref, path, args, "answer")
-    # GNU ld treats a unique definition like a strong definition
-    # here. LLD keeps the first weak definition in this particular tie.
-    weak = assemble("unique-weak", ".data; .weak answer; answer: .long 8")
-    images(ref, ["ld.bfd"], "unique-after-weak", ["--gc-sections", start, weak, definition], 42)
+    unique_priority(ref, bald, start, definition)
     run(ref, "-o", "duplicate-unique", start, definition, definition, failure="duplicate definition")
     standalone = assemble("unique-unused", ".global _start; _start: mov $60,%eax; xor %edi,%edi; syscall")
     run(ref, "-o", "unused-unique", "--gc-sections", standalone, definition)
@@ -130,9 +149,9 @@ def inline_variable(ref, producers):
                 check_unique(ref, path, args, "counter")
 
 
-def check_bindings(ref, producers):
+def check_bindings(ref, producers, bald=None):
     internal(ref, producers)
-    unique(ref, producers)
+    unique(ref, producers, bald)
     if shutil.which("g++"):
         inline_variable(ref, producers)
     print("Internal visibility, GNU unique archive providers and C++ inline variables passed")

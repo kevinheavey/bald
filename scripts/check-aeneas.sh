@@ -747,11 +747,13 @@ fresh_check() (
 
 reference_check() (
     export LEAN_PATH="$out:$out/reference:$libs"
-    cp "$src/LinkReferenceRefines.lean" .
-    if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' LinkReferenceRefines.lean; then
+    cp "$src"/Link{BindingGnu,ReferenceRefines}.lean .
+    if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' Link{BindingGnu,ReferenceRefines}.lean; then
         echo "Unexpected declaration in the reference refinement" >&2
         exit 1
     fi
+    compile LinkBindingGnu.lean | tee gnu.log
+    grep -Fxq "'LinkBinding.Extracted.gnu' depends on axioms: [propext, Classical.choice, Quot.sound]" gnu.log
     compile LinkReferenceRefines.lean | tee reference.log
     local thm
     for thm in fold_refines resolve_target relocate loaded_site link_agrees audit_agrees; do
