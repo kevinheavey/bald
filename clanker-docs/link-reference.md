@@ -701,6 +701,14 @@ compilers, archive extraction, scripts, GC and corrupt associations.
 
 ## Packed layout
 
+A `PT_LOAD` with zero file size contributes no file bytes. GNU ld
+can place the offset of such a BSS segment inside the ELF header.
+[The mapping proof](../verification/RelrMapping.lean) still requires
+disjoint virtual ranges including zero-fill tails and disjoint nonempty
+file ranges. [The regression](../verification/link_reference_bss_load.py)
+audits a COMMON allocation with both full and stripped outputs, then
+checks that supplying a file byte or overlapping memory is rejected.
+
 The default [section planner](../verification/LinkReferencePacking.lean)
 collects equal input names with matching permissions, storage type,
 link-order and large-section flags. Each group preserves input order

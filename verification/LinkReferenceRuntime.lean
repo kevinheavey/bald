@@ -97,7 +97,7 @@ theorem mapped {machine : Nat} (ok : Mapping j l b machine) : layoutOk (segments
         · obtain ⟨a,f⟩ := ab.disjoint file load
           exact .inr ⟨.inl a,f⟩
         · obtain ⟨a,f⟩ := ba.disjoint load file
-          exact .inr ⟨.inr a,f.symm⟩
+          exact .inr ⟨.inr a,SeparateFiles.swap f⟩
       exact .inl load
   · simp [file]
 
