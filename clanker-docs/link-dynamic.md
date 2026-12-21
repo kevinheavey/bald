@@ -8,7 +8,8 @@ for the separate `--glibc` mode that starts at a C main function.
 Linux x86-64 shared objects and dynamic position-independent executables
 from one ELF relocatable object and an ordered list of shared libraries.
 Supply a SONAME and optionally a default symbol version for a library.
-For a PIE, supply an interpreter and define _start in .text.
+For a PIE, supply an interpreter and define _start in .text or select
+[glibc startup](link-tls.md#glibc-startup) for a C main.
 The producer writes ELF headers, load segments, payloads, both hash
 formats, dynamic symbols and strings, the dynamic directory and the
 section table. File offsets double as addresses before rebasing.
@@ -82,9 +83,9 @@ The [input reader](../verification/LinkReferenceDynamicInput.lean)
 accepts one initialized .data or .data.rel contribution and one .text contribution,
 each optional, with alignment up to 4096. Exports are strong and
 default-visible, with a unique row for each name and version.
-The reader rejects groups, nonempty BSS
-and other allocated sections. Use `-fno-asynchronous-unwind-tables`
-for simple C functions without unwind information.
+The reader accepts .text suffixes and automatically emits a
+[search table](link-unwind.md#dynamic-images) for supported .eh_frame
+records. It rejects groups, nonempty BSS and other allocated sections.
 
 [Import selection](../verification/LinkReferenceDynamicImports.lean)
 retains every direct library as a DT_NEEDED entry in command order.

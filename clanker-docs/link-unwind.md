@@ -99,3 +99,37 @@ the host catches them. The same test runs with GNU ld and optionally
 Bald. The host supplies both language runtimes and uses explicit frame
 registration. The test exercises real unwinding through the frame
 instructions. It does not test system-loader discovery of the index.
+
+## Dynamic images
+
+The [dynamic linker](link-dynamic.md) accepts the same GNU and LLVM
+x86-64 zR records for shared objects and PIEs, including
+[glibc startup](link-tls.md#glibc-startup). It retains every code
+contribution in this profile. The [index builder](../verification/LinkReferenceDynamicFrames.lean)
+reserves space for the records and header, places the code and then
+fills both sections. The final layout must preserve the reserved
+sizes, all code addresses and the start of each unwind section.
+
+The dynamic and glibc executable checkers reopen the finished ET_DYN
+image through its section headers and SHT_DYNSYM. Both require the
+same physical scan, load permissions and search-table agreement as
+the static writer. `FrameIndex.lookup` shows that searching with a
+PC minus its load bias recovers precisely the ranges covering that
+PC after rebasing. No unwind program header is emitted without records.
+
+Build the dynamic front end as in [dynamic ELF output](link-dynamic.md).
+Run both replays on x86-64 Linux with glibc 2.34 or later.
+
+```sh
+python3 verification/link_reference_unwind.py "$LEAN_PATH/LinkReferenceDynamicMain" --shared --bald target/debug/bald-elf
+python3 verification/link_libc.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
+```
+
+The shared replay uses dlopen and dlsym. The C++ library calls a Rust
+library across a PLT slot. Both exceptions traverse both shared objects,
+with lazy and immediate binding. In this test the system unwinder
+discovers the indexes without explicit frame registration. The host
+provides the throw, panic and handlers. The linked libraries need no
+personality routines or language-specific exception tables. The glibc
+replay separately omits frame pointers and uses backtrace to recover
+the exact return addresses of two nested calls in a PIE.

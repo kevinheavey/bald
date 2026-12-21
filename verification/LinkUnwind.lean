@@ -188,8 +188,8 @@ private def compactFrames (b : ByteArray) (t : Table) : ResultOf (List Row) := d
 
 /-- Scan all physical records, including FDEs absent from the index.
 Decode each index row separately, following its data-relative pointer. -/
-def output (b : ByteArray) (compact := false) : ResultOf Tables := do
-  let f ← readInfoAs 8 2 b
+def output (b : ByteArray) (compact := false) (dynamic := false) : ResultOf Tables := do
+  let f ← if dynamic then readInfoFor 8 3 62 b 11 else readInfoAs 8 2 b
   let start := number b 32 8
   let n := number b 56 2
   need (start ≥ 64 && number b 54 2 == 56 && start+n*56 ≤ b.size) "unwind PHDR extent"

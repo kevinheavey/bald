@@ -151,6 +151,7 @@ run_cmd do
     ``LinkReference.Dynamic.Tls.template_bytes,
     ``LinkReference.Dynamic.Libc.linked, ``LinkReference.Dynamic.Libc.startup,
     ``LinkReference.Dynamic.Libc.firstSlot, ``LinkReference.Dynamic.Libc.internal,
+    ``LinkReference.Dynamic.FrameIndex.lookup,
     ``Dynamic.Shard.Bits.mask,
     ``Dynamic.Shard.Bits.wordBound,
     ``Dynamic.Shard.Bits.publication,

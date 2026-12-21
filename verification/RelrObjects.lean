@@ -63,7 +63,7 @@ def readSymbol (b : ByteArray) (w : Nat) (st strings : Section) (i : Nat) : Chec
   return ⟨name,number b (info+2) 2,number b info 1,number b (info+1) 1,
     number b (p+w) w,number b (p+2*w) w⟩
 
-def readInfoFor (w kind machine : Nat) (b : ByteArray) : Except String FileInfo := do
+def readInfoFor (w kind machine : Nat) (b : ByteArray) (tableKind := 2) : Except String FileInfo := do
   let u := number b
   let small := w == 4
   let eh := if small then 52 else 64
@@ -82,7 +82,7 @@ def readInfoFor (w kind machine : Nat) (b : ByteArray) : Except String FileInfo 
     guardOk (sections.toList.all fun s =>
       if s.index == 0 then s.kind == 0 else
         s.kind != 0 && (s.kind == 8 || s.start + s.size ≤ b.size)) "invalid input section extent"
-  let [st] := sections.toList.filter (fun s => s.kind == 2) | throw "expected one symbol table"
+  let [st] := sections.toList.filter (fun s => s.kind == tableKind) | throw "expected one symbol table"
   let some strings := sections[st.link]? | throw "string table index"
   guardOk (st.stride == sy && st.size % sy == 0 && st.start + st.size ≤ b.size &&
     strings.kind == 3 && strings.start + strings.size ≤ b.size) "bad symbol or string table"

@@ -72,7 +72,7 @@ def layout (chunks : List Chunk) (tbssSize : Nat := 0) : Layout :=
   let tls := chunks.filter (·.flags == 0x403)
   let pie := chunks.any (·.label == ".interp")
   let phnum := (if code.isEmpty then 4 else 5) + (if tls.isEmpty then 0 else 1) +
-    (if pie then 2 else 0)
+    (if pie then 2 else 0) + (if chunks.any (·.label == ".eh_frame_hdr") then 1 else 0)
   let head := 64 + 56*phnum
   let ro := place head (chunks.filter (·.flags == 2))
   let rxStart := up (finish head ro)
@@ -91,7 +91,9 @@ def layout (chunks : List Chunk) (tbssSize : Nat := 0) : Layout :=
     [segment 1 6 rwStart (endLoad-rwStart) page]
   let dyn := (rw.find? (·.chunk.label == ".dynamic")).toList.map fun s =>
     segment 2 6 s.pos s.chunk.size 8
-  ⟨alloc ++ [str],startup ++ loads ++ dyn ++ tlsProgram rw tbssSize ++
+  let eh := (ro.find? (·.chunk.label == ".eh_frame_hdr")).toList.map fun s =>
+    segment 0x6474e550 4 s.pos s.chunk.size 4
+  ⟨alloc ++ [str],startup ++ loads ++ dyn ++ tlsProgram rw tbssSize ++ eh ++
     [segment 0x6474e551 6 0 0 16],alignTo str.stop 8,tbssSize,0⟩
 
 def Layout.size (l : Layout) := l.shoff + 64*(l.spots.length+1)

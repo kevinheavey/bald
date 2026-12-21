@@ -1,4 +1,5 @@
 import LinkReferenceDynamicPlt
+import LinkReferenceDynamicFrames
 
 /-! Construct both lookup tables from the same ordered dynamic symbols.
 One bucket suffices for the small reference images. The GNU bloom filter
@@ -63,6 +64,12 @@ def plan (j : Job) :=
   let l := layout (chunks j (layout (chunks j []) tbssSize).spots) tbssSize
   { l with entry := (j.startup.map fun (x : Name × Nat) => addr l.spots ".text" + x.2).getD 0 }
 
+def prepare (soname : Name) (version interp : Option Name) (b : ByteArray)
+    (libs : List ByteArray) (runtime : List ByteArray := []) : Except String Job := do
+  let (j,records) ← inputs soname version interp b libs runtime
+  FrameIndex.attach plan j records fun m =>
+    j.pieces.map fun p => ⟨p.sec.index,addr m p.label,addr m p.label⟩
+
 def expected (j : Job) : List Relr.Dynamic.DynSym :=
   (symbols j (plan j).spots).map fun s => ⟨s.name,s.info,0,s.shndx,s.value⟩
 
@@ -106,6 +113,7 @@ structure Certificate (j : Job) (b : ByteArray) where
   present : (plan j).Present b
   calls : Calls j (plan j).spots b
   eager : group.objects.all (bindNow group.objects)
+  frames : Frames.check j.ranges b true
 
 def Certificate.obj {j b} (c : Certificate j b) := c.group.main
 
@@ -116,7 +124,9 @@ def audit (j : Job) (b : ByteArray) : Except String (Certificate j b) := do
     if ok : (plan j).Present b then
       if spans : Covered j o then
         if calls : Calls j (plan j).spots b then
-          if eager : g.objects.all (bindNow g.objects) then return ⟨g,pub,spans,ok,calls,eager⟩
+          if eager : g.objects.all (bindNow g.objects) then
+            if frames : Frames.check j.ranges b true then return ⟨g,pub,spans,ok,calls,eager,frames⟩
+            throw "invalid unwind index"
           throw "unresolved eager binding"
         throw "invalid PLT or unreachable call"
       throw "unmapped contribution"

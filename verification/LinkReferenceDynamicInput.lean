@@ -1,4 +1,5 @@
 import LinkReferenceDynamicVersions
+import LinkReferenceUnwind
 
 /-! Dynamic links start at ELF snapshots. Keep the original symbol rows
 and input section offsets until the output addresses are known. -/
@@ -21,6 +22,7 @@ structure Job where
   startup : Option (Name × Nat)
   libraries : List Relr.Dynamic.Source
   needed : List Name
+  ranges : List LinkObjects.Unwind.Span
 
 def Job.jumps (j : Job) := (j.calls.map Reference.sym).eraseDups
 
@@ -36,20 +38,30 @@ private def piece (b : ByteArray) (strings : Section) (s : Section) : Except Str
   let a := max 1 (number b (p+48) 8)
   let name ← nameAt b strings (number b p 4)
   let supported := (s.flags == 3 && [ascii ".data",ascii ".data.rel"].contains name) ||
-    (s.flags == 6 && name == ascii ".text")
+    (s.flags == 6 && (name == ascii ".text" || (ascii ".text.").isPrefixOf name))
   need (s.kind == 1 && supported &&
     page % a == 0) "expected ordinary .text or .data with alignment up to one page"
   return ⟨sectionLabel s,s,a,Relr.Store.read (bytes b) s.start s.size⟩
 
-def prepare (soname : Name) (version interp : Option Name) (b : ByteArray)
-    (libs : List ByteArray) (runtime : List ByteArray := []) : Except String Job := do
+def inputs (soname : Name) (version interp : Option Name) (b : ByteArray)
+    (libs : List ByteArray) (runtime : List ByteArray := []) : Except String (Job × List Frames.Record) := do
   need (version.all versionNameOk) "invalid version name"
   need (!soname.isEmpty && !soname.contains 0 && !soname.contains 47) "invalid SONAME"
   let f ← readInfoAs 8 1 b
   let md ← LinkObjects.metadata 0 b .reference f
   let sections := f.sections.toList
   need (sections.all fun s => ![9,17].contains s.kind) "unsupported relocation or group"
-  let parts ← (sections.filter fun s => s.size > 0 && s.flags &&& 2 != 0).mapM (piece b md.strings)
+  let alloc := sections.filter fun s => s.size > 0 && s.flags &&& 2 != 0
+  let mut frames := []
+  let mut contributions := []
+  for s in alloc do
+    let name ← nameAt b md.strings (number b (number b 40 8 + 64*s.index) 4)
+    if LinkObjects.isUnwind name then
+      let some (part,_) ← LinkObjects.readPart 0 b .runtime f md s | throw "empty unwind section"
+      frames := (s.index,← Frames.read [b] part) :: frames
+    else
+      contributions := (← piece b md.strings s) :: contributions
+  let parts := contributions.reverse
   need (decide (parts.map Piece.label).Nodup) "duplicate contribution"
   let globals := f.symbols.toList.filter fun s => s.binding != 0
   need (globals.all fun s => s.other == 0) "unsupported dynamic visibility"
@@ -74,7 +86,7 @@ def prepare (soname : Name) (version interp : Option Name) (b : ByteArray)
   let providers ← (sources.take libs.length).mapM readLibrary
   let scope := providers.flatMap offers
   let resolved ← undefs.mapM (resolveImport scope)
-  let tables := sections.filter (·.kind == 4)
+  let tables := sections.filter fun t => t.kind == 4 && !frames.any (·.1 == t.info)
   let refs := (← tables.mapM (references b f undefs)).flatten
   let (imports,refs) ← importSlots resolved refs
   let (calls,pointers) := refs.partition Reference.call
@@ -83,6 +95,7 @@ def prepare (soname : Name) (version interp : Option Name) (b : ByteArray)
     calls.all fun r => calls.all fun s =>
       r.offset == s.offset || r.offset+5 ≤ s.offset || s.offset+5 ≤ r.offset)
     "overlapping PLT32 instructions"
-  return ⟨soname,parts,exports,imports,pointers,calls,startup,sources,providers.map (·.dir.soname)⟩
+  return (⟨soname,parts,exports,imports,pointers,calls,startup,sources,providers.map (·.dir.soname),
+    []⟩,frames.reverse.flatMap Prod.snd)
 
 end LinkReference.Dynamic

@@ -74,6 +74,7 @@ structure Certificate (x : Image) (b : ByteArray) where
   calls : Calls x.job (plan x.job).spots b
   entry : Entry x b obj
   valid : LinkLayout.Valid (x.physical b)
+  frames : Frames.check x.job.ranges b true
 
 def audit (x : Image) (b : ByteArray) : Except String (Certificate x b) := do
   let j := x.job
@@ -84,7 +85,9 @@ def audit (x : Image) (b : ByteArray) : Except String (Certificate x b) := do
         if calls : Calls j (plan j).spots b then
           if entry : Entry x b o then
             if valid : LinkLayout.Valid (x.physical b) then
-              return ⟨o,src,pub,spans,ok,calls,entry,valid⟩
+              if frames : Frames.check x.job.ranges b true then
+                return ⟨o,src,pub,spans,ok,calls,entry,valid,frames⟩
+              throw "invalid PIE unwind index"
             throw "changed PIE field"
           throw "invalid libc startup"
         throw "invalid PLT or unreachable call"

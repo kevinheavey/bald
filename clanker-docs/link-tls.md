@@ -97,7 +97,7 @@ export LEAN_PATH=$(mktemp -d)
 (cd verification && python3 ../scripts/compile-lean.py --deps --exe LinkReferenceDynamicMain LinkReferenceDynamicLibcProofs)
 ref="$LEAN_PATH/LinkReferenceDynamicMain"
 echo 'static __thread volatile int x=40; int main(int argc, char **argv) { return x+argc; }' |
-    gcc -O2 -fPIE -fno-asynchronous-unwind-tables -fno-unwind-tables -x c -c -o main.o -
+    gcc -O2 -fPIE -x c -c -o main.o -
 "$ref" -o app -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 --glibc main.o
 "$ref" --check app -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 --glibc main.o
 ./app argument || test "$?" = 42
@@ -116,8 +116,9 @@ The supported external calls are `pthread_create` and `pthread_join`
 at GLIBC_2.34 and `puts`, `printf`, `getenv`, `getpid`, `backtrace`,
 `write`, `exit` and `abort` at GLIBC_2.2.5. The object can use
 local-exec TLS and PC-relative addressing in code. This profile requires
-strong, default-visible globals and excludes ordinary BSS, unwind
-records, groups, constructors, GOT references and data relocations.
+strong, default-visible globals and excludes ordinary BSS, groups,
+constructors, GOT references and data relocations. Simple GNU and LLVM
+zR [unwind records](link-unwind.md#dynamic-images) are indexed automatically.
 
 [The checker](../verification/LinkReferenceDynamicLibc.lean) decodes
 the executable's dynamic directory, hash tables, version requirements
@@ -131,5 +132,6 @@ register setup and execution are outside the proof.
 [The replay](../verification/link_libc.py) compares Lean, GNU ld and
 optionally Bald using the same GCC objects. It checks argc, argv, envp,
 getenv, exit status, buffered output and independent pthread TLS under
-lazy, eager and repeated binding. It also damages the startup code,
+lazy, eager and repeated binding. A separate example checks two caller
+PCs with backtrace. The replay damages the startup code,
 template, headers and dynamic tables and checks rejection.

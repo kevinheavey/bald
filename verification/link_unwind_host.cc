@@ -1,4 +1,5 @@
 #include <cassert>
+#include <dlfcn.h>
 #include <elf.h>
 #include <fcntl.h>
 #include <sys/mman.h>
@@ -13,7 +14,29 @@ extern "C" void __deregister_frame(const void *);
 extern "C" int catch_rust(Step);
 int fail(int n) {throw n;}
 
+static int exercise(Step step) {
+    assert(step([](int n) {return n;}, 38) == 42);
+    try {
+        step(fail, 40);
+        return 1;
+    } catch (int n) {
+        assert(n == 42);
+    }
+    assert(catch_rust(step) == 42);
+    return 0;
+}
+
 int main(int argc, char **argv) {
+    if (argc == 3 && !std::strcmp(argv[1], "--shared")) {
+        // The system loader discovers both libraries' PT_GNU_EH_FRAME.
+        auto lib = dlopen(argv[2], RTLD_LAZY | RTLD_LOCAL);
+        assert(lib);
+        auto step = reinterpret_cast<Step>(dlsym(lib, "cpp_step"));
+        assert(step);
+        int status = exercise(step);
+        assert(dlclose(lib) == 0);
+        return status;
+    }
     assert(argc == 2);
     int fd = open(argv[1], O_RDONLY);
     struct stat st;
@@ -50,15 +73,9 @@ int main(int argc, char **argv) {
     assert(origin && frames);
     __register_frame(frames);
     auto step = reinterpret_cast<Step>(image + (eh->e_entry-origin));
-    assert(step([](int n) {return n;}, 38) == 42);
-    try {
-        step(fail, 40);
-        return 1;
-    } catch (int n) {
-        assert(n == 42);
-    }
-    assert(catch_rust(step) == 42);
+    int status = exercise(step);
     __deregister_frame(frames);
     munmap(image, st.st_size+4);
     munmap(file, st.st_size);
+    return status;
 }

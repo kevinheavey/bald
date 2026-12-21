@@ -48,6 +48,27 @@ int main(int argc, char **argv, char **envp) {
 """
 
 
+# Check the return PCs on both sides of a frame with no frame pointer.
+# The host supplies no manually registered unwind tables.
+TRACE = """
+#include <execinfo.h>
+
+static __attribute__((noinline)) int sample(void *parent) {
+    void *pcs[16];
+    int n = backtrace(pcs, 16);
+    return n >= 4 && pcs[1] == __builtin_return_address(0) && pcs[2] == parent;
+}
+
+static __attribute__((noinline)) int wrapper(int n) {
+    return sample(__builtin_return_address(0)) ? n : 3;
+}
+
+int main(int argc, char **argv) {
+    return wrapper(argc + 41) - 1;
+}
+"""
+
+
 def exercise(path, stdout):
     for mode in [None, "LD_BIND_NOW", "LD_BIND_NOT"]:
         env = dict(os.environ, PIE_TEST="x")
@@ -77,7 +98,8 @@ def inspect(ref, path, obj):
     require(data[template:template+4] == struct.pack("<I", 37), "wrong initializer")
     changes = [24, off, off+23, off+27, off+28, off+32, at(data, main), template,
                ph+32, ph+40, ph+48, dynsym+24, dynsym+28, dynsym+dynsize-16,
-               sec[".got.plt"][0]+24, sec[".rela.plt"][0]+12, sec[".gnu.version"][0]+2]
+               sec[".got.plt"][0]+24, sec[".rela.plt"][0]+12, sec[".gnu.version"][0]+2,
+               sec[".eh_frame"][0]+32, sec[".eh_frame_hdr"][0]+16]
     for name in [".interp", ".plt", ".got.plt", ".dynstr", ".gnu.version",
                  ".gnu.version_r", ".rela.plt", ".dynamic"]:
         changes.append(sec[name][0])
@@ -90,7 +112,7 @@ def inspect(ref, path, obj):
 
 def link(ref, bald, name, source, flags=(), stdout=b""):
     obj = name+".o"
-    run("gcc", "-O2", "-fPIE", "-fno-asynchronous-unwind-tables", "-fno-unwind-tables",
+    run("gcc", "-O2", "-fPIE", "-fasynchronous-unwind-tables",
         *flags, "-c", "-x", "c", "-", "-o", obj, source=source)
     out = Path(name)
     run(ref, "-o", out, *ARGS, obj)
@@ -136,14 +158,23 @@ def main():
         if bald:
             Path("bin").mkdir()
             Path("bin/ld").symlink_to(bald)
-        link(ref, bald, "simple", "int main(int argc, char **argv) { return 40+argc; }")
+        simple, _ = link(ref, bald, "simple", "int main(int argc, char **argv) { return 40+argc; }",
+                         ["-fno-asynchronous-unwind-tables", "-fno-unwind-tables"])
+        require(".eh_frame_hdr" not in sections(simple.read_bytes()), "unexpected empty index")
+        exe, obj = link(ref, bald, "trace", TRACE, ["-ffunction-sections", "-fomit-frame-pointer",
+                                                 "-fno-optimize-sibling-calls"])
+        require(sections(exe.read_bytes())[".eh_frame_hdr"][1] == 12+8*3, "missing trace frame")
+        broken = bytearray(Path(obj).read_bytes())
+        broken[sections(broken)[".eh_frame"][0]+16] ^= 1
+        Path("broken.o").write_bytes(broken)
+        run(ref, "-o", "bad", *ARGS, "broken.o", failure="unwind record")
         link(ref, bald, "init", "static __thread volatile int x=37; int main(void){ return x+5; }")
         link(ref, bald, "zero", "static __thread volatile int x __attribute__((aligned(64)));"
              "int main(void){ return x+42; }")
         exe, obj = link(ref, bald, "threads", PROGRAM, ["-ffunction-sections", "-fdata-sections"], b"tls ok\n")
         inspect(ref, exe, obj)
         invalid(ref)
-    print("Lean glibc startup, pthread TLS, binding modes and mutation checks passed")
+    print("Lean glibc startup, pthread TLS, backtraces, binding modes and mutation checks passed")
 
 
 if __name__ == "__main__":

@@ -84,15 +84,17 @@ def read (loader : Name) (b : ByteArray) : Except String Input := do
   let u ← LinkObjects.unitFile 0 b .runtime
   need (u.object.groups.isEmpty && u.absolute.isEmpty &&
     u.object.defs.all (·.common.isNone)) "unsupported group, absolute or COMMON definition"
-  need (u.parts.all fun p => !p.block.unwind && p.block.markers.isEmpty &&
+  let (eh,parts) := u.parts.partition (·.block.unwind)
+  let frames := (← eh.mapM (Frames.read [b])).flatten
+  need (parts.all fun p => p.block.markers.isEmpty &&
     page % max 1 p.alignment == 0 && (!p.zeroFill || LinkObjects.isTls p.flags))
-    "unsupported unwind, marker, alignment or ordinary BSS"
+    "unsupported marker, alignment or ordinary BSS"
   let globals := f.symbols.toList.filter fun s => s.binding != 0
   need (decide (globals.map Objects.Symbol.name).Nodup && globals.all fun s =>
     s.binding == 1 && s.other == 0 && s.name != ascii "_start" && s.name != start.name)
     "expected unique strong names without startup definitions"
   let some main := globals.find? (·.name == ascii "main") | throw "missing main"
-  let groups ← (u.parts.map family).eraseDups.mapM (pack b f u.parts)
+  let groups ← (parts.map family).eraseDups.mapM (pack b f parts)
   let some text := groups.find? (·.piece.label == ".text") | throw "missing code"
   let some owner := text.slots.find? (·.part.block.id == main.sect) | throw "main outside code"
   need (main.kind == 2 && main.value < owner.part.size) "invalid main function"
@@ -113,7 +115,7 @@ def read (loader : Name) (b : ByteArray) : Except String Input := do
         if let some d := resolve k then
           need ((if d.kind == 6 then r.kind == .signed32 || r.kind == .abs64 else
             r.kind == .pc32 || r.kind == .pc64 || r.kind == .plt32) &&
-            u.parts.any (·.block.id == d.sectionId)) "non-PIC or missing local definition"
+            parts.any (·.block.id == d.sectionId)) "non-PIC or missing local definition"
           internal := r :: internal
         else
           let offset := x.addr+r.offset
@@ -123,7 +125,8 @@ def read (loader : Name) (b : ByteArray) : Except String Input := do
           calls := ⟨offset,idx+2,true,2^64-4⟩ :: calls
   let (imports,refs) ← importSlots (start::resolved) calls.reverse
   let j : Job := ⟨ascii "<main>",groups.map Group.piece,[⟨exported,none⟩],imports,[],refs,
-    some (loader,0),[],[soname]⟩
+    some (loader,0),[],[soname],[]⟩
+  let j ← FrameIndex.attach plan j frames fun m => groups.flatMap (Group.bases m)
   return ⟨j,groups,entry,internal,resolve⟩
 
 end LinkReference.Dynamic.Libc

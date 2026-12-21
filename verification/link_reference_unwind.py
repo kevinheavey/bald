@@ -12,7 +12,7 @@ from link_reference_tools import assemble, at, execute, require, run, symbols
 ROOT = Path(__file__).resolve().parent
 
 
-def index(path, names):
+def index(path, names, shared=False):
     data = path.read_bytes()
     [frame] = named_sections(data, ".eh_frame")
     [header] = named_sections(data, ".eh_frame_hdr")
@@ -45,24 +45,28 @@ def index(path, names):
         pc, fde = struct.unpack_from("<ii", data, r)
         entries.append((pc+base, fde+base))
         changes.extend([r, r+4])
-    table = symbols(path)
+    if shared:
+        table = {name: (int(value, 16), kind) for value, kind, name in
+                 (line.split() for line in run("nm", "-D", "--defined-only", path).splitlines())}
+    else:
+        table = symbols(path)
     require(entries == sorted(records), "inconsistent unwind table")
     require([pc for pc, _ in entries] == sorted(table[name][0] for name in names), "wrong live keys")
     return changes
 
 
-def checked(ref, out, args, names):
+def checked(ref, out, args, names, shared=False):
     run(ref, "-o", out, *args)
     run(ref, "--check", out, *args)
     repeat = out.with_suffix(".repeat")
     run(ref, "-o", repeat, *args)
     data = out.read_bytes()
     require(data == repeat.read_bytes(), "unstable unwind table")
-    for offset in index(out, names):
+    for offset in index(out, names, shared):
         bad = bytearray(data)
         bad[offset] ^= 1
         Path("bad").write_bytes(bad)
-        run(ref, "--check", "bad", *args, failure="does not satisfy")
+        run(ref, "--check", "bad", *args, failure="uncaught exception" if shared else "does not satisfy")
 
 
 def mixed(ref):
@@ -103,26 +107,49 @@ def mixed(ref):
         execute(out, 42)
 
 
-def languages(ref, bald):
+def libraries(ref, bald):
+    # No frame registration by the host. Exceptions must cross both DSOs.
+    for tool in [ref, "ld.bfd"] + ([bald] if bald else []):
+        root = Path(tool).name
+        Path(root).mkdir()
+        with chdir(root):
+            for lib, obj, deps, names in [
+                ("librust.so", "rust.o", [], ["rust_step"]),
+                ("libcpp.so", "cpp.o", ["librust.so"], ["cpp_step", "discarded"]),
+            ]:
+                args = ["-shared", "-soname", lib, "../"+obj, *deps]
+                if tool == ref:
+                    checked(ref, Path(lib), args, names, True)
+                else:
+                    run(tool, "--eh-frame-hdr", "-o", lib, *args)
+            for env in [[], ["LD_BIND_NOW=1"]]:
+                run("env", f"LD_LIBRARY_PATH={Path.cwd()}", *env,
+                    "../host", "--shared", "./libcpp.so")
+
+
+def languages(ref, bald, shared):
     run("rustc", "--edition=2024", "--crate-type=staticlib", ROOT/"link_unwind_host.rs",
         "-o", "host.a")
     run("g++", "-std=c++17", "-O2", ROOT/"link_unwind_host.cc", "host.a",
         "-lpthread", "-ldl", "-lm", "-o", "host")
     run("rustc", "--edition=2024", "--crate-type=lib", "--emit=obj", "-Copt-level=2",
-        "-Crelocation-model=static", "-Cforce-unwind-tables=y", "-o", "rust.o", "-", source="""
+        "-Crelocation-model=pic" if shared else "-Crelocation-model=static", "-Cforce-unwind-tables=y", "-o", "rust.o", "-", source="""
         #![no_std]
         #[unsafe(no_mangle)]
         pub extern "C-unwind" fn rust_step(cb: extern "C-unwind" fn(i32) -> i32, n: i32) -> i32 {
             cb(n + 1) + 1
         }
     """)
-    run("g++", "-ffunction-sections", "-O0", "-fno-pic", "-x", "c++", "-c", "-o", "cpp.o", "-",
+    flags = ["-O2", "-fPIC"] if shared else ["-ffunction-sections", "-O0", "-fno-pic"]
+    run("g++", *flags, "-x", "c++", "-c", "-o", "cpp.o", "-",
         source="""
         using Callback = int (*)(int);
         extern "C" int rust_step(Callback, int);
         extern "C" int discarded() { return 9; }
         extern "C" int cpp_step(Callback cb, int n) { return rust_step(cb, n+1) + 1; }
     """)
+    if shared:
+        return libraries(ref, bald)
     args = ["-e", "cpp_step", "--eh-frame-hdr", "--gc-sections", "cpp.o", "rust.o"]
     checked(ref, Path("lean"), args, ["cpp_step", "rust_step"])
     run("./host", "lean")
@@ -135,13 +162,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("ref", type=Path)
     parser.add_argument("--bald", type=Path)
+    parser.add_argument("--shared", action="store_true", help="test the dynamic front end via dlopen")
     args = parser.parse_args()
     ref = args.ref.resolve()
     bald = args.bald.resolve() if args.bald else None
     with tempfile.TemporaryDirectory() as root, chdir(root):
-        mixed(ref)
-        languages(ref, bald)
-    print("Lean frame GC, search tables, C++ exceptions and Rust panics passed")
+        if not args.shared:
+            mixed(ref)
+        languages(ref, bald, args.shared)
+    profile = "shared libraries" if args.shared else "static frame GC"
+    print(f"Lean {profile}, search tables, C++ exceptions and Rust panics passed")
 
 
 if __name__ == "__main__":

@@ -88,9 +88,9 @@ def write (base file : Nat) (records : List Live) :
     ⟨⟨0x6474e550,p,hdr,count,count⟩,4,4⟩]
   return ⟨sections,ph,cells.toList,total⟩
 
-def check (wanted : List Span) (b : ByteArray) : Bool :=
+def check (wanted : List Span) (b : ByteArray) (dynamic := false) : Bool :=
   if wanted.isEmpty then true else
-  match output b true with
+  match output b true dynamic with
   | .error _ => false
   | .ok t => decide (Consistent wanted t)
 
