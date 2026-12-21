@@ -563,67 +563,39 @@ fn build_object_symbols_inner<
         }
     }
 
-    // Tiny objects often have only the undefined null local. Its zero value
-    // and flags never produce a local output record.
-    let no_locals = local_capacity == 1 && object.symbols[0].is_undef();
-    // Common compiler objects add only an absolute FILE local. Use its
-    // existing visitor so retain/discard modes and origin indices stay exact.
-    let file_local = local_capacity == 2
-        && object.symbols[0].is_undef()
-        && object.symbols[1].sym_type() == STT_FILE
-        && object.symbols[1].is_abs();
-    if (no_locals || file_local)
-        && object.symbols.len() - local_capacity == 1
-        && !matches!(object.symbols[local_capacity].sym_type(), STT_TLS | STT_SECTION)
-    {
-        let id = context.resolution.file_globals[file_index][0];
-        let global = &context.resolution.globals[id.index()];
-        let value = context.resolution.values.get(id);
-        // Nonzero ordinary globals take none of the merge/TLS/discard flags.
-        if global.value(value).is_some_and(|value| value != 0) && !(MIXED_TLS && tls_definition(context, global)) {
-            let mut file_value = SymbolValue::ZERO;
-            let mut flag = MaybeUninit::uninit();
-            let record = file_local
-                .then(|| {
-                    visit_local::<CURSOR, IFUNCS, WIDE>(
-                        context,
-                        file_index,
-                        (object, value_mask),
-                        1,
-                        (&mut file_value, &mut flag),
-                        &mut None,
-                        &anchors,
-                    )
-                })
-                .flatten();
-            let (values, records) = context.storage.with_arena(|arena| match record {
-                Some(record) => {
-                    // This is the NULL + FILE + global shape. Pack the value
-                    // table and its FILE record into one retained allocation.
-                    let packed = arena.slice(1, ([SymbolValue::ZERO, file_value, value], record));
-                    (&packed[0].0[..], std::slice::from_ref(&packed[0].1))
-                }
-                None => {
-                    let values = arena.slice(object.symbols.len(), SymbolValue::ZERO);
-                    if file_local {
-                        values[1] = file_value;
-                    }
-                    values[local_capacity] = value;
-                    (&*values, &[] as &[(Sym, &'link [u8])])
-                }
-            });
-            return FileSymbols {
-                values,
-                symbol_flags: match (file_local, WIDE && value.resolved_value() >= SMALL_ADDRESS_LIMIT) {
-                    (true, true) => &[0, 0, WIDE_ADDRESS],
-                    (true, false) => &[0, 0, 0],
-                    (false, true) => &[0, WIDE_ADDRESS],
-                    (false, false) => &[0, 0],
-                },
-                local_symbols: records,
-                local_indices: if context.prep.record_origins && record.is_some() { &[1] } else { &[] },
-            };
-        }
+    if let Some((file_local, value)) = single_global::<MIXED_TLS>(context, (file_index, object), local_capacity) {
+        let mut file_value = SymbolValue::ZERO;
+        let mut flag = MaybeUninit::uninit();
+        let record = file_local
+            .then(|| {
+                visit_local::<CURSOR, IFUNCS, WIDE>(
+                    context,
+                    file_index,
+                    (object, value_mask),
+                    1,
+                    (&mut file_value, &mut flag),
+                    &mut None,
+                    &anchors,
+                )
+            })
+            .flatten();
+        let slots = eager::single_values(file_local, file_value, value);
+        let empty: &[(Sym, &'link [u8])] = &[];
+        let (values, records) = context.storage.with_arena(|arena| match (slots, record) {
+            (eager::SingleValues::WithFile(values), Some(record)) => {
+                // Retain the FILE record in the same allocation as its values.
+                let packed = arena.slice(1, (values, record));
+                (&packed[0].0[..], std::slice::from_ref(&packed[0].1))
+            }
+            (eager::SingleValues::WithFile(values), None) => (&*arena.copy_slice(&values), empty),
+            (eager::SingleValues::Bare(values), _) => (&*arena.copy_slice(&values), empty),
+        });
+        return FileSymbols {
+            values,
+            symbol_flags: eager::single_flags::<WIDE>(file_local, &file_value, &value),
+            local_symbols: records,
+            local_indices: if context.prep.record_origins && record.is_some() { &[1] } else { &[] },
+        };
     }
     // RISC-V and LoongArch assemblers retain many temporary labels (`.L`,
     // `L0^A`) that need values but never output symbol records, so start
@@ -840,6 +812,34 @@ fn build_object_symbols_inner<
         });
     }
     FileSymbols { values, symbol_flags, local_symbols, local_indices: indices }
+}
+
+/// A null local, optionally one FILE local, and one ordinary nonzero global.
+#[inline(always)]
+fn single_global<const MIXED_TLS: bool>(
+    context: &FileSymbolContext<'_, '_, '_>,
+    (file_index, object): (usize, FileRef<'_>),
+    local_capacity: usize,
+) -> Option<(bool, SymbolValue)> {
+    let no_locals = local_capacity == 1 && object.symbols[0].is_undef();
+    // The optional FILE local still needs visit_local for records and origin indices.
+    let file_local = local_capacity == 2
+        && object.symbols[0].is_undef()
+        && object.symbols[1].sym_type() == STT_FILE
+        && object.symbols[1].is_abs();
+    if (no_locals || file_local)
+        && object.symbols.len() - local_capacity == 1
+        && !matches!(object.symbols[local_capacity].sym_type(), STT_TLS | STT_SECTION)
+    {
+        let id = context.resolution.file_globals[file_index][0];
+        let global = &context.resolution.globals[id.index()];
+        let value = context.resolution.values.get(id);
+        // Nonzero ordinary globals take none of the merge/TLS/discard flags.
+        if global.value(value).is_some_and(|value| value != 0) && !(MIXED_TLS && tls_definition(context, global)) {
+            return Some((file_local, value));
+        }
+    }
+    None
 }
 
 /// Fill the global suffix of both tables without disturbing the locals.

@@ -9,7 +9,10 @@ import subprocess
 import tempfile
 
 from link_reference_selection import archive_symbols
-from link_reference_slots import check_eager_symbols, check_packed_symbols, eager_symbols, packed_symbols
+from link_reference_slots import (
+    check_eager_symbols, check_packed_symbols, check_single_globals,
+    eager_symbols, packed_symbols, single_globals,
+)
 from link_reference_static import check_static
 from link_reference_boundaries import check_boundaries
 from link_reference_sharing import check_sharing
@@ -306,7 +309,8 @@ def stripped_checks(ref, case, path, inputs, expected):
     # The chain traverses PC32, absolute, signed, PC64 and PLT32 fields
     # before reaching BSS. The COMMON case also checks both SIZE widths.
     if case not in {"chain", "zero-fill", "common-aligned", "unaligned", "eager-symbols",
-                    "packed-symbols", "archive-symbols", "state", "collect", "rescan", "boot-archive"}:
+                    "packed-symbols", "single-globals", "archive-symbols", "state", "collect", "rescan",
+                    "boot-archive"}:
         return 0
     out = Path("stripped")
     run("strip", "--strip-all", "-o", out, path)
@@ -1041,6 +1045,7 @@ def check(ref, producers):
     cases = [
         archive_case,
         eager_symbols(),
+        single_globals(),
         packed_symbols(),
         ("lazy-before-object", 42, [start, "lib.a", spare], []),
         ("lazy-before-whole", 17, [start, "single.a", *whole], []),
@@ -1174,6 +1179,8 @@ def check(ref, producers):
         check_markers(case, table)
         if case == "eager-symbols":
             rejected += check_eager_symbols(ref, path, inputs)
+        if case == "single-globals":
+            rejected += check_single_globals(ref, path, inputs)
         if case == "packed-symbols":
             rejected += check_packed_symbols(ref, path, inputs)
         if case == "markers":
@@ -1453,6 +1460,14 @@ def check(ref, producers):
             check_markers(case, symbols(alt))
             if case == "eager-symbols":
                 rejected += check_eager_symbols(ref, alt, inputs)
+            if case == "single-globals":
+                rejected += check_single_globals(ref, alt, inputs)
+                # Dropping the FILE record at link time uses a different
+                # allocation path from stripping the resulting image.
+                bare = Path("single-stripped")
+                run(linker, *mode, "-static", "--build-id=none", "--strip-all", "-o", bare, *inputs)
+                execute(bare, code)
+                run(ref, "--audit-stripped", bare, *inputs)
             if case == "packed-symbols":
                 rejected += check_packed_symbols(ref, alt, inputs)
             rejected += stripped_checks(ref, case, alt, inputs, code)
@@ -1766,7 +1781,7 @@ def check(ref, producers):
     modes, alternates, controls = archive_policies(
         ref, producers, start, initialized, weak_data, dormant)
     print(f"Lean reference: {len(cases)+2+modes+frame_links} deterministic links, "
-          f"{len(producers)*(len(cases)+1)+alternates} external links, "
+          f"{len(producers)*(len(cases)+2)+alternates} external links, "
           f"{rejected+controls} rejected controls")
 
 

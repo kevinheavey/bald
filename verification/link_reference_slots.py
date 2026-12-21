@@ -3,7 +3,7 @@
 from pathlib import Path
 import struct
 
-from link_reference_tools import assemble, at, require, run, symbols
+from link_reference_tools import assemble, at, require, run, symbol_table_header, symbols
 
 
 def eager_symbols():
@@ -151,3 +151,59 @@ def check_packed_symbols(ref, path, inputs):
         broken.write_bytes(damaged)
         run(ref, "--audit", broken, *inputs, failure="observed bytes")
     return 3
+
+
+def single_globals():
+    # Both providers relocate their own sole global. One has a FILE
+    # local, the other has just the null symbol. Check the actual shape
+    # so that assembler-generated locals cannot mask a missed shortcut.
+    caller = assemble("single-caller", """
+        .globl _start
+        _start:
+            mov single_bare(%rip), %rax
+            mov 16(%rax), %edi
+            add 8(%rax), %edi
+            mov single_file(%rip), %rax
+            add 12(%rax), %edi
+            add 8(%rax), %edi
+            mov $60, %eax
+            syscall
+    """)
+    files = [caller]
+    for name, first, bits, payload in [("single_bare", 1, 64, 13), ("single_file", 2, 32, 17)]:
+        source = '.file "tiny.c"' if first == 2 else ""
+        obj = assemble(name, f"""
+            {source}
+            .data
+            .globl {name}
+            {name}:
+                .quad {name}
+                .reloc ., R_X86_64_SIZE{bits}, {name}
+                .zero {bits // 8}
+                .long {payload}
+            .size {name}, .-{name}
+        """)
+        data = Path(obj).read_bytes()
+        st, _ = symbol_table_header(data)
+        off, size, _, boundary = struct.unpack_from("<QQII", data, st + 24)
+        require((boundary, size) == (first, 24 * (first + 1)), (obj, boundary, size))
+        if first == 2:
+            require(struct.unpack_from("<BxH", data, off + 28) == (4, 0xFFF1), (obj, "FILE local"))
+        files.append(obj)
+    return "single-globals", 13 + 20 + 17 + 16, files, []
+
+
+def check_single_globals(ref, path, inputs):
+    data = Path(path).read_bytes()
+    table = symbols(path)
+    for name, fmt, size in [("single_bare", "<QQ", 20), ("single_file", "<QI", 16)]:
+        address = table[name][0]
+        start = at(data, address)
+        require(struct.unpack_from(fmt, data, start) == (address, size), (path, name))
+        for offset in (0, 8):
+            damaged = bytearray(data)
+            damaged[start + offset] ^= 1
+            broken = Path("bad-single")
+            broken.write_bytes(damaged)
+            run(ref, "--audit", broken, *inputs, failure="observed bytes")
+    return 4

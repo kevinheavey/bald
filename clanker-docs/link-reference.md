@@ -1075,8 +1075,25 @@ placements from the entry and relocation graph alone.
    The replay uses the computed local values, a normalized file with
    a shared ID for repeated queries, an empty sweep mask and ordinary
    non-section global symbols. Prefetch is a no-op. Lazy assignment,
-   the single-global shortcut, mixed TLS, arena allocation and the
-   postprocessing of merged sections are outside this result.
+   mixed TLS, arena allocation and the postprocessing of merged
+   sections are outside this result.
+
+   [The single-global shortcut](../verification/aeneas/LinkSlotSingle.lean)
+   is checked separately against the eager steps. Its local prefix is
+   the null symbol and optionally an absolute FILE symbol. For a live,
+   resolved global, the translated guard reads the first ID in the
+   file map. It declines zero values, TLS and section symbols. Other
+   prefix lengths or a different number of globals also miss the shortcut.
+
+   [The tiny tables](../crates/bald-layout-local-value/src/eager.rs)
+   have two or three entries. The global occupies the last slot. The
+   optional FILE value comes from the regular visitor, even if the
+   corresponding output record is stripped. Both values get independent
+   wide-address bits. The proof compares the returned arrays before
+   the arena copies them. [Two input objects](../verification/link_reference_slots.py)
+   relocate their own sole global and check the address and size in
+   each shape. The checks strip the FILE record both at link time and
+   after linking, and also audit images without section headers.
 7. [The loop](../verification/aeneas/LinkBatchLoop.lean) threads each
    returned slice into the next call in that run. The
    [invariant](../verification/LinkReferenceReplay.lean) tracks every

@@ -1,4 +1,5 @@
 import LinkBatchRefines
+import LinkSlotSingle
 import Lean
 
 /-! Check the full dependency closure, including both Rust writers. -/
@@ -28,6 +29,9 @@ run_cmd do
       ``LinkReference.Slots.assign, ``LinkReference.Slots.assigned,
       ``_root_.Locals.eager.assign, ``_root_.Locals.eager.flags, ``LinkReference.Slots.fresh,
       ``LinkReference.Slots.local_flags, ``LinkReference.Slots.fill_prefix, ``LinkReference.Slots.seeded,
+      ``_root_.Slots.single_global, ``_root_.Locals.eager.single_values, ``_root_.Locals.eager.single_flags,
+      ``LinkReference.Slots.other_count, ``LinkReference.Slots.single,
+      ``LinkReference.Slots.single_values, ``LinkReference.Slots.single_flags, ``LinkReference.Slots.single_agrees,
       ``_root_.Slots.assign_globals, ``_root_.Slots.fill_globals, ``LinkReference.Slots.fill_suffix,
       ``LinkReference.Slots.uninitialized, ``LinkReference.Slots.normalized,
       ``LinkReference.Slots.fill, ``LinkReference.Slots.complete, ``LinkReference.Slots.filled,
