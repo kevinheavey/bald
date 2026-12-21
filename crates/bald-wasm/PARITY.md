@@ -382,10 +382,9 @@ as well as numeric diagnostics and information requests.
   calling object. Every stub traps, so only function indices and size differ.
   wasm-ld 23 also makes its stubs in the iteration order of a hash map keyed
   by symbol name (`SymbolTable::handleSymbolVariants`), which Bald does not
-  reproduce: Bald orders them by calling object. In a `-r` or
-  `--emit-relocs` symbol table Bald marks the local stub symbols hidden too,
-  and in `-r` output it places them after the calling object's functions,
-  where wasm-ld places them first.
+  reproduce: Bald orders them by calling object. In `-r` output Bald
+  places them after the calling object's functions, where wasm-ld places
+  them first.
 - **Names of imports that calls bypass under `ignore-all`.** In PIC output
   with `--unresolved-symbols=ignore-all`, wasm-ld 23 imports a missing
   function and sends direct calls to `undefined_stub`, as Bald does, but its
