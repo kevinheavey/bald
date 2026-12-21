@@ -2412,6 +2412,42 @@ map still produced the complete original bytes via the sequential
 fallback. Checked failed preallocation, tmpfs, one worker and the
 equivalent mid-write fallback on a separate debug file as well.
 
+### Listing ELF cross references in LLD order
+
+With `--cref`, the LLD formatter used to walk the list of previous
+mentions again for each object naming a symbol. Build one row per
+symbol in first-mention order, choose the definition while collecting
+the row, then record the latest row number by displayed filename.
+This preserves the original winner and first-use order even if
+multiple paths have the same displayed spelling. Tracing no longer
+builds an extra GNU table for an LLD report.
+
+Compared with the preceding map writer using `-Map` and `--cref`.
+The object counts below are a separate x86-64 scaling test. Each
+input path is a hard link to one object with 64 undefined symbols,
+followed by a single object defining all 64. Four pairs through
+1,024 objects and for rustc-driver, Mold and Blender. Two pairs for
+the larger cases. Programs and reports matched byte for byte.
+
+| Map with `--cref` | Map MiB | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: | ---: |
+| rustc-driver | 265 | 624 → 570 | −8.0% | −7.6% |
+| Mold | 112 | 623 → 615 | −4.0% | −4.0% |
+| Blender release | 248 | 1110 → 980 | −12.0% | −11.8% |
+| Zed | 3093 | 12516 → 10576 | −15.5% | −15.5% |
+| 1,024 objects | 4 | 89 → 13 | −85.4% | −77.1% |
+| 2,048 objects | 8 | 314 → 23 | −92.8% | −90.2% |
+| 4,096 objects | 15 | 1191 → 41 | −96.5% | −95.8% |
+| 8,192 objects | 31 | 4632 → 81 | −98.3% | −98.1% |
+
+The 1,024-, 4,096- and 8,192-object cases, rustc-driver and Blender
+cleared a 1% improvement on both clocks after Holm correction across
+the eight cases. Mold and Zed are inconclusive. The 4,096-object
+no-fork diagnostic runs used 135 ms of CPU time on average, down
+from 1,210 ms.
+In the same two-run check for Zed, peak RSS fell by 968 MiB
+and CPU time by 7%.
+
 ## ELF relinks with a large version script (i9-14900K, 2026-12-20)
 
 Even an unchanged Bevy link checks the 195 MiB export list. The existing

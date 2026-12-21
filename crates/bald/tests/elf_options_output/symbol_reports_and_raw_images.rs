@@ -62,6 +62,28 @@ fn parallel_maps_keep_equal_address_aliases_in_order() {
     }
 }
 
+#[test]
+fn cref_repeated_objects_keep_each_drivers_reference_order() {
+    skip_unless!(have_llvm_mc());
+    let dir = &scratch_dir();
+    assemble(dir, "caller", ".data\n.quad target\n", &[]);
+    assemble(dir, "other", ".data\n.quad target\n", &[]);
+    assemble(dir, "def", ".globl _start,target\n_start: ret\ntarget: ret\n", &[]);
+    for (flavor, expected) in
+        [("ld.lld", vec!["def.o", "caller.o", "other.o"]), ("ld.bfd", vec!["def.o", "caller.o", "other.o", "caller.o"])]
+    {
+        let out = link(
+            dir,
+            flavor,
+            &["caller.o", "caller.o", "other.o", "def.o", "caller.o", "--cref", "-y", "target", "-o", "out"],
+        );
+        let table = String::from_utf8_lossy(&out.stdout);
+        assert_eq!(cref_rows(&table, "target"), expected, "{table}");
+        let trace = if flavor == "ld.lld" { &out.stdout } else { &out.stderr };
+        assert_eq!(String::from_utf8_lossy(trace).matches("reference to target").count(), 4);
+    }
+}
+
 /// A `--cref` table's rows for `symbol`: the definer first, then the
 /// referencing files.
 fn cref_rows(table: &str, symbol: &str) -> Vec<String> {
