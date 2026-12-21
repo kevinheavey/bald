@@ -319,10 +319,14 @@ its register bytes and its relocated pointer. The replay checks both
 low and high registers and rejects malformed instructions.
 
 GCC can split a function into hot and cold parts. Each FDE keeps its
-own LSDA and code range. A cleanup table can have no calls. A cold
-partition can carry a full action chain even if no local call uses it.
-In that case the reader obtains the count from the first stored filter
-and still checks the complete chain and its indirections.
+own LSDA and code range. Either partition can have an empty call-site
+table, even with a typed catch. GCC can move all throwing calls into
+the cold partition while retaining an action graph and type relocations
+in both. The reader checks the stored filters and indirections even
+with no roots. [`Libc.dormant`](../verification/LinkReferenceDynamicActionProofs.lean)
+gives a terminating chain for every retained type in such a table.
+The replay covers both PIC and PIE inputs and rejects damage to the
+unused copy.
 
 Ordinary zR and personality zPLR records may occur in either order.
 An FDE can refer past a different CIE to the earlier one. The reader

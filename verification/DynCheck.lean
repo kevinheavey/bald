@@ -294,6 +294,7 @@ run_cmd do
     ``LinkReference.Dynamic.Libc.personality, ``LinkReference.Dynamic.Libc.exceptionTable,
     ``LinkReference.Dynamic.Libc.dispatch,
     ``LinkReference.Dynamic.Exceptions.terminal, ``LinkReference.Dynamic.Libc.filters,
+    ``LinkReference.Dynamic.Libc.dormant,
     ``LinkReference.Dynamic.Libc.rustFilters, ``LinkReference.Dynamic.Libc.catchType,
     ``LinkReference.Dynamic.Rtti.first, ``LinkReference.Dynamic.Rtti.unique,
     ``LinkReference.Dynamic.Rtti.finite, ``LinkReference.Dynamic.Rtti.accepted,

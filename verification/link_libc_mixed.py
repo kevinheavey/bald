@@ -10,6 +10,7 @@ from link_dynamic import damaged, frame_index, sections
 from link_dynamic_objects import link
 from link_libc import ARGS
 from link_libc_cxx import SOURCE, execute
+from link_libc_throw import compare
 from link_libc_types import exercise
 from link_reference_tools import require, run
 
@@ -35,6 +36,32 @@ int main(int argc, char **argv){
   catch(...){return 1;}
 }
 """
+
+
+def dormant(ref, bald):
+    # The hot path returns without calling anything. GCC still gives
+    # it a typed LSDA with a duplicate copy of the cold action graph.
+    run("gcc", "-O2", "-fPIE", "-x", "c", "-c", "-", "-o", "entry.o",
+        source="extern int answer(int); int main(int n, char **v){return answer(n>1);}")
+    for mode in ["-fPIE", "-fPIC"]:
+        run("g++", "-O2", mode, "-freorder-blocks-and-partition", "-x", "c++", "-c", "-",
+            "-o", "split.o", source='extern "C" int answer(int n) { try { if(n) throw 42; '
+            'return 1; } catch(int i) {return i;} }')
+        data = Path("split.o").read_bytes()
+        here, size = sections(data)[".gcc_except_table"]
+        prefix = bytes.fromhex("ff 9b 09 01 00 01 00 00")
+        require(size > 12 and data[here:here+8] == prefix, "missing empty typed partition")
+        files = ["entry.o", "split.o"]
+        out = Path("split"+mode)
+        args = [*ARGS, *files]
+        compare(ref, bald, out, args, files, [1, 42])
+        damaged(ref, out, args, ".gcc_except_table", 5, "uncaught exception")
+        for off, v in [(2, 4), (4, 1), (5, 0), (6, 127), (8, 1)]:
+            bad = bytearray(data)
+            bad[here+off] = v
+            Path("bad.o").write_bytes(bad)
+            run(ref, "-o", "invalid", *ARGS, "entry.o", "bad.o", failure="uncaught exception")
+            require(not Path("invalid").exists(), "published broken dormant action")
 
 
 def nested(ref, bald):
@@ -164,6 +191,7 @@ def main():
             Path("bin/ld").symlink_to(bald)
         check(ref, bald)
         nested(ref, bald)
+        dormant(ref, bald)
     print("Lean C++ mixed CIE orders, non-adjacent FDEs, cold partitions and rethrows passed")
 
 
