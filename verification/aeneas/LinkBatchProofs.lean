@@ -1,5 +1,6 @@
 import LinkComdatWriters
 import LinkSlotSingle
+import LinkKeyRows
 import LinkStorageBlock
 import Lean
 
@@ -17,6 +18,11 @@ run_cmd do
       ``LinkReference.LocalValue.missingOutput, ``LinkReference.LocalValue.specialAddress,
       ``LinkReference.LocalValue.absoluteAddress,
       ``LinkReference.LocalValue.loaded, ``LinkReference.LocalValue.placed, ``LinkReference.LocalValue.found,
+      ``KeyNumbers.encode_key, ``KeyNumbers.keyed_local, ``KeyNumbers.bald_resolve_names.lookup_key,
+      ``LinkReference.Keys.position, ``LinkReference.Keys.masked, ``LinkReference.Keys.ranked,
+      ``LinkReference.Keys.found, ``LinkReference.Keys.missing, ``LinkReference.Keys.untagged,
+      ``LinkReference.Keys.agreement, ``LinkReference.Keys.same_number, ``LinkReference.Keys.published,
+      ``LinkReference.Keys.rows, ``LinkReference.Keys.assigned,
       ``ComdatMask.mark_members, ``LinkReference.Comdat.marked, ``LinkReference.Comdat.advance,
       ``LinkReference.Comdat.success, ``LinkReference.Comdat.failure, ``LinkReference.Comdat.valid,
       ``LinkReference.Comdat.added, ``LinkReference.Comdat.collected, ``LinkReference.Comdat.surviving_ok,

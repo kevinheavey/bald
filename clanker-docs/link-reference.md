@@ -1270,6 +1270,21 @@ placements from the entry and relocation graph alone.
    [discard test](../verification/aeneas/LinkSlotRefines.lean) follows
    its defining file's placement. Zero by itself does not mean discarded.
 
+   [The native file map](../verification/aeneas/LinkKeyRows.lean) can
+   also supply that per-row contract. A partitioned archive numbers a
+   present key by its word's first global plus the [number of earlier
+   set bits](../verification/aeneas/LinkKeyRank.lean). Rust's
+   [name lookup](../verification/aeneas/LinkKeyLookup.lean) returns no
+   global for key zero, a missing word or a clear bit. For each present
+   key the [tagged file slot](../verification/aeneas/LinkKeyRebase.lean)
+   and name index give the same ID after rebasing. The proof also
+   covers an unkeyed occurrence with a matching shard entry. Installing
+   these IDs runs the eager loop with the live or discarded globals
+   above. This step assumes the bitmap, word bases, in-range numbering
+   and matching name entries. It models publication in file order and
+   leaves parallel writes and hash table probing outside the proof.
+   The whole-link replay still uses the representative IDs in step 4.
+
    [The replay](../verification/aeneas/LinkSlotInput.lean) passes
    the two slices returned by the local loop into the global loop.
    The [local](../verification/aeneas/LocalValue/FunsExternal.lean) and

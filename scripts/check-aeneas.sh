@@ -407,6 +407,22 @@ slot_assignment() {
     cp "$src"/GlobalSlot/{TypesExternal,FunsExternal}.lean GlobalSlot/
 }
 
+key_numbers() {
+    frontend --start-from crate::encode_key --start-from crate::keyed_local --start-from bald_resolve_names::lookup_key \
+        --start-from bald_resolve_names::ShardEntry::rebase --start-from bald_resolve_shard_state::ShardGlobalId::rebase \
+        --start-from bald_resolve_shard_state::ShardGlobalId::from_u32 --start-from bald_input_types::GlobalId::get \
+        --start-from bald_resolve_names::ShardEntry::global_index --include 'bald_resolve_names::_::global_index' \
+        --include bald_resolve_names::lookup_key --include 'bald_resolve_names::_::rebase' \
+        --include 'bald_resolve_shard_state::_::rebase' \
+        --include bald_resolve_names::global_of_known_key --include bald_resolve_names::key_position \
+        --include bald_resolve_names::rank --include bald_resolve_names::KEY_WORD --include bald_resolve_occ::KEYED \
+        --include bald_resolve_names::ShardEntry --include bald_resolve_shard_state::ShardGlobalId \
+        --include 'bald_resolve_shard_state::_::from_u32' --include 'bald_input_types::_::from_u32' \
+        --include 'bald_input_types::_::get' --include bald_input_types::GlobalId \
+        --dest-file "$PWD/key_numbers.llbc" -- --locked -p bald-resolve-shards --lib --no-default-features
+    extract key_numbers -impl-namespace -checks -namespace KeyNumbers
+}
+
 comdat_mask() {
     frontend --start-from crate::mark_members --include bald_input_types::SectionId \
         --include 'bald_input_types::_::index' --dest-file "$PWD/comdat_mask.llbc" \
@@ -528,9 +544,11 @@ target_check() (
     contribution_placement
     common_selection
     comdat_mask
+    key_numbers
     local_assignment
     global_assignment
     cp "$v/LinkComdat.lean" "$src"/LinkComdat{Mask,Rows,Select,Owners,Shards,Writers}.lean \
+        "$src"/Mark{Hot,Mask}.lean "$src"/LinkKey*.lean \
         "$src"/LinkTarget*.lean "$src"/LinkSlot*.lean "$src"/LinkNative*.lean \
         "$src"/LinkLocal*.lean "$src"/LinkGlobal*.lean "$src"/LinkStorage*.lean "$src"/LinkSelection*.lean "$src"/LinkBatch*.lean .
     local modules=(GlobalSlot/{TypesExternal,Types,FunsExternal,Funs}
@@ -541,6 +559,7 @@ target_check() (
         LinkLocalLookup LinkLocalAbsolute LinkLocalRead LinkLocalPhysical LinkLocalTable LinkLocalFind
         LinkSlotLookup LinkSlotMask LinkSlotRefines LinkSlotContext LinkSlotBase LinkSlotWrites LinkSlotArrays
         LinkSlotPrefix LinkSlotVisitor LinkSlotIter LinkSlotLoop LinkSlotRows LinkSlotSingle LinkSlotInput
+        MarkHot MarkMask KeyNumbers LinkKeyRank LinkKeyLookup LinkKeyRebase LinkKeyRows
         LinkTarget LinkTargetLookup LinkTargetWeak LinkTargetImports LinkTargetSource
         LinkTargetReserved LinkTargetBounds LinkTargetWrite LinkTargetRefines LinkTargetRead LinkTargetInput
         LinkTargetRow LinkTargetPhysical LinkTargetLocal LinkTargetExports

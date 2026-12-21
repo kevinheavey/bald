@@ -45,6 +45,36 @@ pub type Shard = hashbrown::HashTable<ShardEntry, bald_input_storage::ArenaAlloc
 /// resolution shard.
 pub const KEY_WORD: usize = 64;
 
+#[inline(always)]
+fn key_position(key: usize) -> (usize, u64) {
+    let index = key - 1;
+    (index / KEY_WORD, 1u64 << (index % KEY_WORD))
+}
+
+#[inline(always)]
+fn rank(first: u32, bits: u64, bit: u64) -> u32 {
+    first + (bits & (bit - 1)).count_ones()
+}
+
+/// Resolve a nonzero key already recorded in the occurrence bitmap.
+#[inline(always)]
+pub fn global_of_known_key(word_globals: &[u32], word_bits: &[u64], key: usize) -> u32 {
+    let (word, bit) = key_position(key);
+    rank(word_globals[word], word_bits[word], bit)
+}
+
+#[inline]
+fn lookup_key(word_globals: &[u32], word_bits: &[u64], key: usize) -> Option<u32> {
+    if key == 0 {
+        return None;
+    }
+    let (word, bit) = key_position(key);
+    if word >= word_bits.len() || word_bits[word] & bit == 0 {
+        return None;
+    }
+    Some(rank(word_globals[word], word_bits[word], bit))
+}
+
 /// A name table that gives each of its names a nonzero key.
 pub trait KeyProbe: Sync {
     fn key(&self, hash: u64, confirm: u64, len: usize) -> Option<usize>;
@@ -68,11 +98,7 @@ impl<'link> KeyedNames<'link> {
     /// The global of `key`, if a global has that name.
     #[inline]
     pub fn global_of_key(&self, key: usize) -> Option<u32> {
-        let index = key.checked_sub(1)?;
-        let word = index / KEY_WORD;
-        let bits = *self.word_bits.get(word)?;
-        let bit = 1u64 << (index % KEY_WORD);
-        (bits & bit != 0).then(|| self.word_globals[word] + (bits & (bit - 1)).count_ones())
+        lookup_key(&self.word_globals, &self.word_bits, key)
     }
 
     #[inline]
