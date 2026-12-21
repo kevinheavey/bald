@@ -582,6 +582,7 @@ target_check() (
         LinkKeyPlan LinkKeyHome LinkKeyCoverage LinkKeyRanges
         LinkKeyItems LinkKeyLive LinkKeyDirectory LinkKeyGathered LinkKeyRoute
         LinkScatterRows LinkScatterOffsets LinkScatterCounts LinkScatterStore LinkScatterWalk LinkScatterRanges
+        LinkScatterMask LinkScatterSkip
         LinkTarget LinkTargetLookup LinkTargetWeak LinkTargetImports LinkTargetSource
         LinkTargetReserved LinkTargetBounds LinkTargetWrite LinkTargetRefines LinkTargetRead LinkTargetInput
         LinkTargetRow LinkTargetPhysical LinkTargetLocal LinkTargetExports
@@ -603,7 +604,8 @@ target_check() (
         LinkBatchKindRows LinkBatchDeclarations LinkBatchNormalize LinkBatchKindWriters LinkBatchRetained
         LinkBatchActive LinkBatchUsed LinkBatchMetadata LinkBatchCollected
         LinkBatchSpelling LinkBatchWidths LinkBatchGathered LinkBatchDisabled
-        LinkBatchDirectory LinkBatchFileIds LinkBatchBuckets LinkBatchEncounter LinkBatchProofs)
+        LinkBatchDirectory LinkBatchFileIds LinkBatchBuckets LinkBatchEncounter
+        LinkBatchMasked LinkBatchSkips LinkBatchProofs)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' \
         "$out"/{SymbolInput,RelaInput}/{Types,FunsExternal,Funs}.lean "$out"/ResolveTarget/{Types,Funs}.lean \
         "$out"/Eligible/{Types,Funs}.lean "$out/RelrInput.lean" "${modules[@]/%/.lean}"; then

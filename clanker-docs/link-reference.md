@@ -2065,6 +2065,15 @@ placements from the entry and relocation graph alone.
    filled buffer must be returned together. The check reverses the
    branch successors and mutates operands to test its sensitivity.
 
+   An [unkeyed mask](../verification/aeneas/LinkScatterMask.lean)
+   starts at zero in each file. A zero key sets the bit for its shard.
+   A nonzero key preserves every bit. [Testing a bit](../verification/aeneas/LinkScatterSkip.lean)
+   therefore permits the worker to skip the file exactly when that
+   shard has no unkeyed comparisons. Its bucket may still contain
+   keyed names. [The worker replay](../verification/aeneas/LinkBatchSkips.lean)
+   checks each file's mask before reading its slice and supplies the
+   same ordered comparisons to the allocation used by both writers.
+
    [Whole-link numbering](../verification/aeneas/LinkBatchShards.lean)
    shares this allocation across every initialized contribution in a
    fresh link. [The input proof](../verification/aeneas/LinkBatchInputs.lean)
