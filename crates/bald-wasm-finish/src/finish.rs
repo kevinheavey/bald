@@ -151,6 +151,8 @@ pub fn finish(par: &bald_par::Par, input: Finish<'_, '_>) -> Result<Linked> {
             for name in names.iter_mut().flatten() {
                 if name == crate::metadata::MAIN_ARGC_ARGV {
                     *name = Cow::Borrowed("main");
+                } else if name.strip_prefix("signature_mismatch:") == Some(crate::metadata::MAIN_ARGC_ARGV) {
+                    *name = Cow::Borrowed("signature_mismatch:main");
                 }
             }
             // wasm-ld names the stub of an ignored strong reference
@@ -159,7 +161,9 @@ pub fn finish(par: &bald_par::Par, input: Finish<'_, '_>) -> Result<Linked> {
             for (index, stub) in weak_functions.iter().enumerate() {
                 let symbol = &objects[stub.symbol.0].symbols[stub.symbol.1];
                 names[function_layout.weak_start as usize + index] = Some(if stub.weak {
-                    format!("undefined_weak:{}", symbol.name).into()
+                    // Named, like the symbol, `main` for `__main_argc_argv`.
+                    let name = if symbol.name == crate::metadata::MAIN_ARGC_ARGV { "main" } else { symbol.name };
+                    format!("undefined_weak:{name}").into()
                 } else {
                     Cow::Borrowed("undefined_stub")
                 });

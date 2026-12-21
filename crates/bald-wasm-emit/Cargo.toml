@@ -18,6 +18,7 @@ bald-wasm-object.workspace = true
 bald-wasm-compress.workspace = true
 bald-wasm-binary.workspace = true
 bald-wasm-options.workspace = true
+bald-wasm-metadata.workspace = true
 rayon.workspace = true
 bald-par.workspace = true
 anyhow.workspace = true
