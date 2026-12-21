@@ -251,7 +251,14 @@ Use an unrelaxable sequence for that initialization. The default is
 The group must be contiguous, with matching hinted integer loads,
 stores, ADDI or ADDIW and a final use that overwrites the high register.
 A store cannot use the high value as its data. All anchored PC-relative
-lows must participate. Out-of-range groups can regain C.LUI or the full
+lows must participate. The entry point, a function definition or an
+incoming reference into any low instruction prevents rebasing. Such
+a path could enter with its own register value. The
+[group proof](../verification/LinkReferenceRiscVBaseProofs.lean)
+excludes incoming relocation targets at every selected low. This
+check uses the available symbols and relocations. It cannot infer
+control flow hidden in unrelocated instruction bytes.
+Out-of-range groups can regain C.LUI or the full
 upper instruction as placement changes. The
 [effective address proof](../verification/LinkReferenceRiscVBaseProofs.lean)
 reads each rebased instruction from the final ELF, proves that the opcode
