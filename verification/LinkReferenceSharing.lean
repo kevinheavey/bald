@@ -17,8 +17,33 @@ def family (p : Part) :=
   if (LinkReserved.ascii ".rodata.").isPrefixOf p.name then LinkReserved.ascii ".rodata"
   else p.name
 
-def compatible (p q : Part) :=
-  eligible p && eligible q && family p == family q && p.flags == q.flags && p.stride == q.stride
+def related (p q : Part) :=
+  eligible p && eligible q && family p == family q && p.stride == q.stride
+
+def compatible (p q : Part) := related p q && p.flags == q.flags
+
+def zeroSite (id i : Nat) : Site := ⟨id,i,.literal,none,0,false⟩
+
+def ZeroEntry (p : Part) : Prop :=
+  p.stride ∈ [1,2,4,8] ∧ p.size = p.stride ∧
+  p.block.sites = (List.range p.size).map (zeroSite p.block.id)
+
+instance (p : Part) : Decidable (ZeroEntry p) := by
+  unfold ZeroEntry
+  infer_instance
+
+/-- Bald can intern an empty string and a zero constant together.
+Allow the SHF_STRINGS bit alone to differ, only for a single whole
+zero unit at exactly the same virtual address and file offset. -/
+def SameZero (l : Layout) (p q : Part) : Prop :=
+  p.flags ^^^ q.flags = 32 ∧ p.size = q.size ∧
+  (atId l p.block.id).address = (atId l q.block.id).address ∧
+  (atId l p.block.id).file = (atId l q.block.id).file ∧
+  ZeroEntry p ∧ ZeroEntry q
+
+instance (l : Layout) (p q : Part) : Decidable (SameZero l p q) := by
+  unfold SameZero
+  infer_instance
 
 /-- Two smaller inputs can overlap inside a larger host without
 one containing the other. They must overlap at the same entity
@@ -26,7 +51,8 @@ boundary and at the same relative offset in both coordinates. -/
 def shared (l : Layout) (p q : Part) :=
   let a := atId l p.block.id
   let b := atId l q.block.id
-  compatible p q && a.address < b.address + q.size && b.address < a.address + p.size &&
+  related p q && (p.flags == q.flags || decide (SameZero l p q)) &&
+    a.address < b.address + q.size && b.address < a.address + p.size &&
     a.address + b.file == b.address + a.file && a.address % p.stride == b.address % q.stride
 
 structure Alias where
@@ -46,14 +72,18 @@ private def search (needle : List Int) (step : Nat) : Nat → Nat → List Int �
     if needle.isPrefixOf data then some pos else search needle step n (pos+step) (data.drop step)
 
 private def candidate (actual : Option Layout) (p q : Part) : Option (Part × Nat) := do
-  guard (p.size ≤ q.size && compatible p q)
+  guard (p.size ≤ q.size)
+  let ok : Bool := match actual with
+    | some l => shared l p q
+    | none => compatible p q
+  guard ok
   let small := p.block.sites.map Site.addend
   let large := q.block.sites.map Site.addend
   let shift ← match actual with
     | some l => do
       let a := atId l p.block.id
       let b := atId l q.block.id
-      guard (shared l p q && b.address ≤ a.address && a.address + p.size ≤ b.address + q.size)
+      guard (b.address ≤ a.address && a.address + p.size ≤ b.address + q.size)
       let offset := a.address - b.address
       guard (small.isPrefixOf (large.drop offset))
       pure offset

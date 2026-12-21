@@ -159,6 +159,15 @@ The reference uses the host section's name. A placement script keeps the
 ordinary disjoint layout. Runtime images, including TLS and compacted
 unwind data, cannot use this option.
 
+Bald sometimes gives an empty string and a zero constant the same
+address. Both audits accept this when the only differing flag is
+`SHF_STRINGS` and the two entries occupy the same single unit of
+1, 2, 4 or 8 bytes in the file and in memory. The
+[sharing proof](../verification/LinkReferenceSharingProofs.lean)
+checks that every byte reads back as zero. The
+[Lean producer](../verification/LinkReferenceMergeProofs.lean)
+continues to require equal flags and entry widths for every alias.
+
 Two ranges may overlap within one physical copy. The arrays `[3, 42]`
 and `[42, 6]` can use the first and last two entries of `[3, 42, 6]`.
 Their relative displacement must be the same in the file and memory.
