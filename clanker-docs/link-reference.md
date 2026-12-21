@@ -2353,6 +2353,10 @@ placements from the entry and relocation graph alone.
    are safe. The empty case takes no slice of the string table. Reading
    the initialized global returns exactly the bytes of the selected
    input row even when the local number has replaced the confirmation hash.
+The [compiled closure](../verification/aeneas/control/ShardSpelling.lean)
+checks the empty constant, range operands, returned slice and
+separate side-table lookup for wrapped names. Only original names
+enter the reconstruction proof.
 
    [Whole-link numbering](../verification/aeneas/LinkBatchShards.lean)
    shares this allocation across every initialized contribution in a
