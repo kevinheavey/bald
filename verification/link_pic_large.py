@@ -7,8 +7,57 @@ import shutil
 import struct
 import tempfile
 
-from link_pic import at_bias, damage, decode_relr, link, section
-from link_reference_tools import assemble, at, require, run
+from link_pic import at_bias, damage, decode_relr, link, named_sections, section
+from link_reference_tools import assemble, at, require, run, symbols
+
+
+def audit_compiled(ref, linker, name, args, keys):
+    fixed = name + "-" + Path(linker).name
+    run(ref, "--audit", fixed, *args)
+    path = Path(fixed + "-pie")
+    run(linker, "-static", "-pie", "--no-dynamic-linker", "-z", "pack-relative-relocs",
+        "-o", path, *args)
+    run(ref, "--audit", path, "-static-pie", *args)
+    data = path.read_bytes()
+    syms = symbols(path)
+    sites = decode_relr(data)
+    targets = [struct.unpack_from("<Q", data, at(data, site))[0] for site in sites]
+    require(sorted(targets) == sorted(syms[k][0] for k in keys), "external GOT pointers")
+    # Apply the producer's records before entering the freestanding
+    # program. Its ELF entry goes straight to the user function.
+    bias = 0x2000000000
+    loaded = bytearray(data)
+    for site, target in zip(sites, targets):
+        struct.pack_into("<Q", loaded, at(data, site), target + bias)
+    at_bias(loaded, bias)
+    bad = bytearray(data)
+    bad[at(data, sites[0])] ^= 1
+    Path("bad-slot").write_bytes(bad)
+    run(ref, "--audit", "bad-slot", "-static-pie", *args, failure="invalid static PIE program map")
+
+
+def audit_signed(ref, others, args):
+    # A GOT below .got.plt makes the offset negative even before
+    # adding -4. Different linkers place it at different distances.
+    offsets = []
+    for name in ["adjusted", *("adjusted-" + Path(tool).name for tool in others)]:
+        path = Path(name)
+        run(ref, "--audit", path, *args)
+        run(ref, "--audit-stripped", path, *args, failure="stripped GOT audit requires")
+        data = path.read_bytes()
+        syms = symbols(path)
+        base = syms["_GLOBAL_OFFSET_TABLE_"][0]
+        field = at(data, syms["here"][0])
+        disp, = struct.unpack_from("<i", data, field)
+        offsets.append(disp + 4)
+        slot = at(data, base + disp + 4)
+        require(struct.unpack_from("<Q", data, slot)[0] == syms["value"][0], name)
+        for pos in (at(data, syms["_start"][0])+3, field, slot):
+            bad = bytearray(data)
+            bad[pos] ^= 1
+            Path("bad-offset").write_bytes(bad)
+            run(ref, "--audit", "bad-offset", *args, failure="do not implement GOT references")
+    require(offsets[0] == 0 and any(d < 0 for d in offsets), "expected distinct GOT bases")
 
 
 def large_model(ref, others, cc):
@@ -38,9 +87,18 @@ def large_model(ref, others, cc):
             int *get_local(void) { return &local; }
             int calculate(void) { return add(value) + local; }
         """)
-        args = [start, obj]
+        args = ["--no-relax", start, obj]
         link(ref, name, args, 42, others)
+        run(ref, "--audit", name, *args)
         data, syms = link(ref, name + "-pie", ["-static-pie", *args], 42)
+        # Clang can mark both code and data as SHF_X86_64_LARGE.
+        source = Path(obj).read_bytes()
+        for label, access in [(".ltext", 6), (".ldata", 3)]:
+            for h in named_sections(source, label):
+                if struct.unpack_from("<Q", source, h+8)[0] & 0x10000000:
+                    [out] = named_sections(data, label)
+                    flags, = struct.unpack_from("<Q", data, out+8)
+                    require(flags == 0x10000000 | access, (label, flags))
         va, pos, size = section(data, ".got")
         # GCC can use PLTOFF64 with -fplt. Clang can still choose GOT64.
         relocs = run("readelf", "-rW", obj)
@@ -53,6 +111,8 @@ def large_model(ref, others, cc):
         require(sorted(words) == sorted(syms[k][0] for k in keys), "large-model GOT values")
         require(decode_relr(data) == list(range(va, va+size, 8)), "unexpected large-model fixup")
         at_bias(data, 0x2000000000)
+        for linker in others:
+            audit_compiled(ref, linker, name, args, keys)
 
 
 def fields(ref):
@@ -78,6 +138,8 @@ def fields(ref):
             .quad _start@GOTPLT+3
         value: .long 42
     """)
+    link(ref, "mixed", ["--no-relax", obj], 42)
+    run(ref, "--audit", "mixed", "--no-relax", obj)
     opts = ["-static-pie", "--no-relax", obj]
     data, syms = link(ref, "fields", opts, 42)
     got, _, size = section(data, ".got")
@@ -130,6 +192,7 @@ def signed32(ref, others):
     """)
     args = ["--no-relax", obj]
     link(ref, "adjusted", args, 42, others)
+    audit_signed(ref, others, args)
     data, syms = link(ref, "adjusted-pie", ["-static-pie", *args], 42)
     require(struct.unpack_from("<i", data, at(data, syms["here"][0]))[0] == -4,
             "GOT32 signed addend")
@@ -195,7 +258,7 @@ def main():
         fields(ref)
         signed32(ref, others)
         extended(ref)
-    print("Large-model PIC, GOT offset and base-address checks passed")
+    print("Large-model PIC, signed GOT offset, base and external audits passed")
 
 
 if __name__ == "__main__":

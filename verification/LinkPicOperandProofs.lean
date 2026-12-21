@@ -100,7 +100,8 @@ theorem operand_agrees {r : Request} {opts : Options} {other : ByteArray}
   have otherField : lowerSite j x.layout (x.slot s.key) [] q (uses j relax q) s ∈
       (Audit.image j other x relax).fields := by
     apply List.mem_append_left
-    exact List.mem_flatMap.mpr ⟨q,live,List.mem_map.mpr ⟨s,site,rfl⟩⟩
+    refine List.mem_flatMap.mpr ⟨q,live,List.mem_map.mpr ⟨s,site,?_⟩⟩
+    simp [Audit.lowered,Audit.offsetKind,pc,row,slot]
   have first := operand_offset live site row slot pc addend valid.2 linkedField
     (fun member => loaded a left hl s.key member)
   refine first.trans (operand_offset live site row slot pc addend external otherField ?_).symm

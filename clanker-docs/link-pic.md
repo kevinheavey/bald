@@ -144,16 +144,23 @@ next-RIP operand to the word read through the actual load map.
 
 The named audit needs unambiguous labels and a supported instruction
 sequence. `--no-relax` keeps the external linker from using other
-rewrites such as an absolute immediate load. The audit covers
-GOTPCREL-style uses. Table-base and slot-offset fields
-still require the reference layout and `--check`.
+rewrites such as an absolute immediate load. For a GOT base or offset use, the audit
+takes `_GLOBAL_OFFSET_TABLE_` as a candidate base and checks that it
+is aligned and mapped in a writable load. It recomputes the GOTPC and
+GOTOFF fields and compares every slot displacement to that same base.
+The GOT can lie below the symbol, as when the symbol names the start of
+`.got.plt`. The audit reads GOT32 as a signed offset and GOT64 modulo
+2^64. [Audit.pie_offset](../verification/LinkPicOffsetProofs.lean)
+follows that offset from the runtime base to the slot and checks its
+loaded value at any bias.
 
 For an executable with no section directory, pass `--audit-stripped`.
 The [placement search](../verification/LinkPicHints.lean) starts at the
 entry point. Direct displacements locate definitions. For an indirect
 use, it first recovers a slot, then reads the address in that slot.
 The same load map and field checks apply to every proposed placement.
-An unreachable contribution requires the named audit. This search
+An unreachable contribution or a
+base-relative GOT use requires the named audit. This search
 also works for an external PIE when its entry names the user function.
 
 ## Audit an external PIE
@@ -256,7 +263,8 @@ python3 verification/link_pic_arrays.py "$ref" --bald target/debug/bald-elf
 
 The [fixtures](../verification/link_pic.py) run assembly and PIC code
 from GCC and, when available, Clang. The [large-model cases](../verification/link_pic_large.py)
-exercise `-mcmodel=large` with both PLT policies. They compare static
+exercise `-mcmodel=large` with both PLT policies and audit both fixed
+and PIE outputs, including negative slot offsets. They compare static
 executions with GNU ld and optionally Bald, and corrupt individual
 fields to exercise rejection. They execute
 the PIE directly and also force four placements, including one below

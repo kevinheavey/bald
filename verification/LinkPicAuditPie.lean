@@ -33,10 +33,11 @@ def relativeWords (j : Job) (x : Placement) (relax pack : Bool) : ResultOf Manif
 
 def pie (j : Job) (b : ByteArray) (relax pack : Bool) (stripped := false) : ResultOf Placement := do
   need (Stripped.bounded b) "PHDR extent"
-  need (j.options.script.isNone && pcOnly j && decide (Supported j))
-    "expected a static PIE with ordinary layout and PC-relative GOT uses"
+  need (j.options.script.isNone && (!stripped || pcOnly j) && decide (Supported j))
+    "expected ordinary static PIE layout and recoverable GOT uses"
   let l ← (if stripped then fromEntry j b relax else placementsPie j b)
-  let x := locate j b l relax
+  let base ← tableBase j b true
+  let x := locate j b l base relax
   need (decide (PieMapping j b x relax)) "invalid static PIE program map or contents"
   let fs ← relativeWords j x relax pack
   need (verifyRelative fs b) "inconsistent static PIE relocation table"

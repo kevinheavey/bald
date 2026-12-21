@@ -15,6 +15,7 @@ theorem pie_loaded (ok : pie j b relax pack stripped = .ok x) :
   obtain ⟨_,_,more⟩ := bind_read ok
   obtain ⟨_,_,more⟩ := bind_read more
   obtain ⟨l,_,more⟩ := bind_read more
+  obtain ⟨base,_,more⟩ := bind_read more
   obtain ⟨_,mapped,more⟩ := bind_read more
   obtain ⟨fs,spec,more⟩ := bind_read more
   obtain ⟨_,cert,same⟩ := bind_read more

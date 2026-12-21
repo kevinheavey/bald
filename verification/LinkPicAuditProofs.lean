@@ -37,7 +37,7 @@ theorem follows {j : Job} {b : ByteArray} {x : Placement} {relax stripped : Bool
     refine ⟨p,live,List.mem_map.mpr ⟨a,site,?_⟩⟩
     have yes : keeps (uses j relax p) a :=
       (keeps_iff ..).mpr kept
-    simp only [lowerSite,yes,ite_true]
+    simp [lowered,lowerSite,yes,pc,offsetKind]
   refine ⟨mapped _ member,?_,resident_slot ok member⟩
   rw [call_ok valid operand (.inl pc) addend]
   simp [indirect,pc]
