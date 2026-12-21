@@ -15023,6 +15023,7 @@ dependencies = [
 name = "bald-output-lease"
 version = "1.0.0"
 dependencies = [
+ "bald-output-policy",
  "libc",
  "linux-raw-sys",
  "memmap2",
@@ -15185,12 +15186,16 @@ dependencies = [
 [[package]]
 name = "bald-output-policy"
 version = "2.0.0"
+dependencies = [
+ "nix",
+]
 
 [[package]]
 name = "bald-output-populate"
 version = "3.0.0"
 dependencies = [
  "bald-execution",
+ "bald-output-policy",
  "bald-output-populate-write",
  "bald-par",
  "libc",
@@ -15532,6 +15537,7 @@ dependencies = [
  "bald-cache-output-identity",
  "bald-input-cache-io",
  "bald-input-name",
+ "bald-output-policy",
  "bald-output-stage",
  "bald-par",
  "bald-test-support-par",
@@ -15591,6 +15597,7 @@ dependencies = [
  "bald-input-cache-io",
  "bald-input-name",
  "bald-output-lease",
+ "bald-output-policy",
  "bald-output-spare",
  "bald-par",
  "bald-test-support-par",

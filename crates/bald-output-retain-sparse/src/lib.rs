@@ -95,6 +95,8 @@ pub fn copy(
     {
         return Err(io::Error::other("published output changed before retention"));
     }
+    // io::copy can use copy_file_range, which also attempts a clone on ZFS.
+    let buffered = bald_output_policy::on_zfs(&source);
     let mut copy_dense = || {
         // Use the descriptor already checked, including for the kernel's
         // copy_file_range fast path. The published name can be replaced.
@@ -105,13 +107,13 @@ pub fn copy(
         destination.set_permissions(before.permissions())?;
         destination.set_modified(modified)
     };
-    if !has_digest && before.len() < SPARSE_ABOVE {
+    if !buffered && !has_digest && before.len() < SPARSE_ABOVE {
         return copy_dense();
     }
     let len = before.len();
-    let extents = written(data_extents(&source, len), unwritten);
-    (&mut &source).rewind()?; // Probing moved the offset; a dense copy reads from it.
-    if !has_digest && extents.as_slice() == [(0, len)] {
+    let extents = retained_extents(&source, len, unwritten, buffered);
+    if !buffered && !has_digest && extents.as_slice() == [(0, len)] {
+        (&mut &source).rewind()?; // Probing moved the offset; a dense copy reads from it.
         return copy_dense();
     }
     // The file the output before this one was, written over: a third of
@@ -138,7 +140,9 @@ pub fn copy(
     spare.drop_old_name();
     let result = bald_atomic_write::replace_with(to, |destination| {
         // Preserve cheap extent sharing on file systems with reflinks.
-        if reflink(&source, destination).is_err() {
+        if buffered {
+            bald_output_spare::fill(&source, destination, &extents, len)?;
+        } else if clone_file(&source, destination).is_err() {
             // One thread: buffered writes to one file take its lock in turn,
             // and four threads copied no faster.
             for &(start, end) in &extents {
@@ -155,9 +159,11 @@ pub fn copy(
     if result.is_ok() && len >= bald_output_spare::LEAST {
         spare.name();
     }
-    if result.as_ref().is_err_and(|error| {
-        matches!(error.raw_os_error(), Some(libc::EINVAL | libc::EXDEV | libc::ENOSYS | libc::EOPNOTSUPP))
-    }) {
+    if !buffered
+        && result.as_ref().is_err_and(|error| {
+            matches!(error.raw_os_error(), Some(libc::EINVAL | libc::EXDEV | libc::ENOSYS | libc::EOPNOTSUPP))
+        })
+    {
         // Some kernels/file systems lack copy_file_range. Keep the ordinary
         // copy backend, whose own fallback can still retain this output.
         bald_atomic_write::replace_with(to, |destination| {
@@ -176,6 +182,13 @@ pub fn copy(
 }
 
 pub fn reflink(source: &File, destination: &File) -> io::Result<()> {
+    if bald_output_policy::on_zfs(source) {
+        return Err(io::ErrorKind::Unsupported.into());
+    }
+    clone_file(source, destination)
+}
+
+fn clone_file(source: &File, destination: &File) -> io::Result<()> {
     #[cfg(not(any(target_arch = "sparc", target_arch = "sparc64")))]
     {
         rustix::fs::ioctl_ficlone(destination, source).map_err(Into::into)
@@ -197,14 +210,19 @@ pub fn claim_spare(spare: &Path, source: &File, len: u64) -> Option<File> {
 
 /// Write `source`'s written bytes over a claimed spare.
 pub fn fill_spare(source: &File, spare: &File, len: u64, unwritten: &[(u64, u64)]) -> io::Result<()> {
-    bald_output_spare::fill(source, spare, &written(data_extents(source, len), unwritten), len)
+    let extents = retained_extents(source, len, unwritten, bald_output_policy::on_zfs(source));
+    bald_output_spare::fill(source, spare, &extents, len)
 }
 
 pub fn copy_guarded(source: &File, destination: &File, len: u64, unwritten: &[(u64, u64)]) -> io::Result<()> {
-    if reflink(source, destination).is_ok() {
+    let buffered = bald_output_policy::on_zfs(source);
+    if !buffered && clone_file(source, destination).is_ok() {
         return Ok(());
     }
-    let extents = written(data_extents(source, len), unwritten);
+    let extents = retained_extents(source, len, unwritten, buffered);
+    if buffered {
+        return bald_output_spare::fill(source, destination, &extents, len);
+    }
     for &(start, end) in &extents {
         if let Err(error) = copy_extent(source, destination, start, end) {
             if matches!(error.raw_os_error(), Some(libc::EXDEV | libc::EOPNOTSUPP | libc::ENOSYS | libc::EINVAL)) {
@@ -231,6 +249,12 @@ fn verify(
     } else {
         Err(io::Error::other("output changed while retaining it"))
     }
+}
+
+/// Without an extent query, only skip pages the linker knows are zero.
+/// Missing hints cost extra copying but cannot lose data.
+fn retained_extents(source: &File, len: u64, unwritten: &[(u64, u64)], buffered: bool) -> Vec<(u64, u64)> {
+    written(if buffered { vec![(0, len)] } else { data_extents(source, len) }, unwritten)
 }
 
 /// SEEK_DATA may conservatively report holes as data. Unsupported queries use
@@ -312,10 +336,33 @@ pub fn verifies(
 
 #[cfg(test)]
 mod tests {
-    use super::{copy, copy_extent, data_extents};
+    use super::{copy, copy_extent, retained_extents};
     use std::fs::File;
     use std::os::unix::fs::{FileExt as _, MetadataExt as _, PermissionsExt as _};
     use std::time::{Duration, UNIX_EPOCH};
+
+    #[test]
+    fn buffered_retention_skips_only_known_zero_pages_without_seeking() {
+        use std::io::{Seek as _, SeekFrom};
+        let mut source = tempfile::tempfile().unwrap();
+        let len = 8 * 4096;
+        source.set_len(len).unwrap();
+        source.write_all_at(b"before", 4096).unwrap();
+        source.write_all_at(b"after", 6 * 4096).unwrap();
+        source.seek(SeekFrom::Start(17)).unwrap();
+        let extents = retained_extents(&source, len, &[(4096 + 6, 6 * 4096)], true);
+        assert_eq!(extents, [(0, 8192), (6 * 4096, len)]);
+        assert_eq!(retained_extents(&source, len, &[], true), [(0, len)]);
+        assert_eq!(source.stream_position().unwrap(), 17);
+        let spare = tempfile::tempfile().unwrap();
+        spare.write_all_at(&vec![1; len as usize], 0).unwrap();
+        bald_output_spare::fill(&source, &spare, &extents, len).unwrap();
+        let mut expected = vec![0; len as usize];
+        let mut actual = vec![0; len as usize];
+        source.read_exact_at(&mut expected, 0).unwrap();
+        spare.read_exact_at(&mut actual, 0).unwrap();
+        assert_eq!(actual, expected);
+    }
 
     #[test]
     fn deferred_copy_without_a_digest_checks_the_published_generation() {
@@ -357,7 +404,7 @@ mod tests {
         assert_eq!(kept.modified().unwrap(), modified);
         assert_ne!(kept.ino(), file.metadata().unwrap().ino());
         let read = File::open(&source).unwrap();
-        if data_extents(&read, len).as_slice() != [(0, len)] {
+        if retained_extents(&read, len, &[], bald_output_policy::on_zfs(&read)).as_slice() != [(0, len)] {
             assert!(kept.blocks() * 512 < len / 2);
         }
         // Writing either generation cannot write through Cargo's hard link.
@@ -440,7 +487,7 @@ mod tests {
         let file = File::open(&source).unwrap();
         // A filesystem may report holes conservatively. Do not turn this
         // offset test into a multi-gigabyte dense write on such a backend.
-        let extents = data_extents(&file, file.metadata().unwrap().len());
+        let extents = retained_extents(&file, file.metadata().unwrap().len(), &[], bald_output_policy::on_zfs(&file));
         if extents.iter().map(|&(start, end)| end - start).sum::<u64>() > 64 << 20 {
             return;
         }
