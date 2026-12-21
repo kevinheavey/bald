@@ -87,6 +87,7 @@ echo 'long count = 19;' | gcc -x c -fPIC -c -o count.o -
 "$ref" --repair count.so -o next.so -shared -soname count.so count.o
 "$ref" --check next.so -shared -soname count.so count.o
 python3 verification/link_dynamic_repair.py "$ref"
+python3 verification/link_language_history.py "$ref" target/debug/bald-elf
 ```
 
 As for a fresh link, the destination must be new. The previous file can
@@ -96,8 +97,19 @@ to the resized predecessor and reruns the current loader audit, including
 when the queue is empty. The reported store count describes in-memory
 operations. The CLI writes the complete checked result to the new path.
 The same command supports ordinary DSOs and PIEs, TLS providers, TLS
-consumers, local-dynamic TLS, glibc startup and executables combining local
-and imported TLS.
+consumers, local-dynamic TLS, glibc startup, executables combining local
+and imported TLS, and shared libraries with C++ or Rust exception handling.
+
+[The exception histories](../verification/link_language_history.py) link
+each caller once. The first receives a different base-class field from an
+exception thrown by the library. The second checks cleanups on two threads
+and returns a changing Rust panic payload through C++ frames. Each edit
+must give the same results with cold Bald, incremental Bald and repaired
+Lean libraries under default, eager and uncached binding. The repaired
+bytes must match a separate fresh Lean link. Reusing the same request
+after damaging the unwind index must restore that index. These are live
+runtime tests. The file equivalence theorem below does not model language
+exception handling.
 
 [The project theorem](../verification/LinkDeltaWorkspace.lean) proves
 that each finite sequence of edits gives the same complete files and

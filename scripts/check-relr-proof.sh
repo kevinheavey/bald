@@ -246,6 +246,7 @@ check_dynamic_images() {
     python3 verification/dyn_incremental.py --linker "$linker"
     python3 verification/link_dynamic_history.py "$out/LinkReferenceDynamicMain" --linker "$linker"
     python3 verification/link_dynamic_repair.py "$out/LinkReferenceDynamicMain"
+    python3 verification/link_language_history.py "$out/LinkReferenceDynamicMain" "$linker"
     python3 verification/link_dynamic_project.py "$out/LinkReferenceDynamicMain" --linker "$linker" \
         --replay "$out/LinkHistoryDynamicReplay" --tls-replay "$out/LinkHistoryTlsReplay" \
         --guard-replay "$out/LinkGuardDynamicReplay"
