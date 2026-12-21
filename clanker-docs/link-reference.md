@@ -730,8 +730,11 @@ GNU `strip --strip-section-headers` can remove trailing file padding
 from an LLD image. For an over-aligned BSS load the least file offset
 congruent to the virtual address can then be past EOF. The
 [static audit](../verification/LinkReferenceSpec.lean) requires a live,
-nonempty NOBITS input inside that load with matching permissions and
-alignment. [`Mapping.past_bss`](../verification/LinkReferenceRuntime.lean)
+nonempty NOBITS input inside that load with matching permissions.
+The alignment must come from that input or its scripted output.
+[`WideBss.owner`](../verification/LinkReferenceSpec.lean) recovers
+the live input in either case, using the script plan's permutation of
+the selected inputs. [`Mapping.past_bss`](../verification/LinkReferenceRuntime.lean)
 proves the offset is exactly `p_vaddr % p_align`, the file size is zero
 and every byte of the mapped range reads as zero. The
 [tests](../verification/link_reference_wide_bss.py) reject a later
@@ -1416,7 +1419,17 @@ accounts for the greatest alignment of any member. For example, a
 load at `0x420010` with a later section aligned to `0x4000` needs
 `p_offset % 0x4000 == 0x10`. The [tests](../verification/link_reference_output_alignment.py)
 also check this rule when the whole load is NOBITS. Such a load has
-no file bytes. Each generated file gap, including the adjustment before
+no file bytes.
+
+For example, a load starting at `0x436010` can contain a small leading
+reservation followed by `.bss (NOLOAD) : ALIGN(32768)` at `0x438000`.
+Its offset `0x6010` can exceed the file length even if every input
+has byte alignment. The audit replays the script at the observed
+program table size and checks that the aligned output, including its
+padding, fits in this load. Reducing the rule to `ALIGN(16384)` leaves
+the address unchanged but no longer explains the recorded alignment.
+
+Each generated file gap, including the adjustment before
 a declared load, is limited to 1 MiB. Separate loads can skip whole
 virtual pages without allocating the intervening file bytes.
 

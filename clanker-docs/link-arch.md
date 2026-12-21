@@ -79,7 +79,7 @@ publication requires the named audit.
 GNU strip can leave an empty RV64 load at the first page boundary
 after the end of the file when removing the section headers. The static
 [audit proof](../verification/LinkReferenceArchLoad.lean) shows that
-without an [over-aligned BSS input](link-reference.md#packed-layout)
+without an [over-aligned BSS reservation](link-reference.md#packed-layout)
 in that load, both sizes must be zero and the offset must equal that
 boundary. Removing such a header preserves every file translation and
 loaded byte. The [tests](../verification/link_arch_empty.py) exercise

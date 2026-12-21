@@ -35,7 +35,7 @@ Deleting it cannot affect translation of a field or the byte at any
 virtual address. Mapping.past_bss covers the other case. -/
 theorem empty_tail {arch pre post} {h : Program} (ok : Audit.Accepts arch j l b)
     (split : loads b = pre ++ h :: post) (load : h.segment.kind = 1)
-    (past : b.size < h.segment.offset + h.segment.filesz) (unowned : ¬ WideBss j.parts l h) :
+    (past : b.size < h.segment.offset + h.segment.filesz) (unowned : ¬ WideBss j l (Packing.ScriptLayout.tableSize b) h) :
     h.segment.offset = up b.size ∧ h.segment.vaddr % page = 0 ∧
     h.segment.filesz = 0 ∧ h.segment.memsz = 0 ∧
     ∀ a n, let rest := (pre ++ post).map Program.segment

@@ -4,6 +4,7 @@ from pathlib import Path
 import shutil
 import struct
 
+from link_reference_phdr import without_sections
 from link_reference_tools import assemble, at, execute, named_sections, require, run, symbols
 
 
@@ -122,32 +123,71 @@ def check_output_alignment(ref, linkers, gnu):
     # An all-NOBITS LOAD has no file-backed member to supply its
     # offset. The initial residue can still be larger than a page.
     sparse = assemble("sparse-lead", '.section .lead,"aw",@nobits\n.zero 5')
-    args.append(sparse)
-    script.write_text("""
-PHDRS { code PT_LOAD FLAGS(5); data PT_LOAD FLAGS(6); heap PT_LOAD FLAGS(6); }
-SECTIONS {
-  .text 0x410000 : { *(.text*) } :code
-  .data 0x420000 : { *(.data*) } :data
-  .lead 0x432010 (NOLOAD) : { *(.lead) } :heap
-  .bss (NOLOAD) : ALIGN(16384) { *(.bss*) } :heap
-}
-""")
     # GNU ld can use only the page residue for this empty file range.
-    for i, tool in enumerate([[ref], *[t for t in tools if t[0] != "ld.bfd"]]):
-        out = Path(f"sparse-aligned-{i}")
+    producers = [t for t in tools if t[0] != "ld.bfd"]
+    for alignment, start in [(16384, 0x432010), (32768, 0x436010)]:
+        check_sparse(ref, producers, script, [*args, sparse], alignment, start)
+        count += len(producers)
+    return count
+
+
+def check_sparse(ref, producers, script, args, alignment, start):
+    # In the second case the least congruent offset exceeds the entire
+    # stripped file. Only the output rule requests this alignment.
+    source = f"""
+PHDRS {{ code PT_LOAD FLAGS(5); data PT_LOAD FLAGS(6); heap PT_LOAD FLAGS(6); }}
+SECTIONS {{
+  .text 0x410000 : {{ *(.text*) }} :code
+  .data 0x420000 : {{ *(.data*) }} :data
+  .lead {start:#x} (NOLOAD) : {{ *(.lead) }} :heap
+  .bss (NOLOAD) : ALIGN({alignment}) {{ *(.bss*) }} :heap
+}}
+"""
+    script.write_text(source)
+    strip_headers = "--strip-section-headers" in run("strip", "--help")
+    pos = 64+112
+    for i, tool in enumerate([[ref], *producers]):
+        out = Path(f"sparse-aligned-{alignment}-{i}")
         run(*tool, "-o", out, *args)
         execute(out, 42)
         data = out.read_bytes()
-        kind, flags, off, addr, _, n, mem, align = struct.unpack_from("<II6Q", data, 64+112)
-        require((kind, flags, addr, n, mem, align) == (1, 6, 0x432010, 0, 0x2003, 16384)
+        kind, flags, off, addr, _, n, mem, align = struct.unpack_from("<II6Q", data, pos)
+        require((kind, flags, addr, n, mem, align) == (1, 6, start, 0, 0x2003, alignment)
                 and off % align == addr % align, (tool, addr, n, mem, off, align))
         run(ref, "--audit", out, *args)
-        if not i:
-            run(ref, "--check", out, *args)
-            broken = bytearray(data)
-            struct.pack_into("<Q", broken, 64+112+8, 16)
-            Path("bad-residue").write_bytes(broken)
-            run(ref, "--audit", "bad-residue", *args, failure="uncaught exception")
-        else:
-            count += 1
-    return count
+        if strip_headers:
+            stripped = out.with_suffix(".stripped")
+            run("strip", "--strip-section-headers", "-o", stripped, out)
+            execute(stripped, 42)
+            run(ref, "--audit-stripped", stripped, *args)
+        if i:
+            continue
+        run(ref, "--check", out, *args)
+        broken = bytearray(data)
+        struct.pack_into("<Q", broken, pos+8, 16)
+        Path("bad-residue").write_bytes(broken)
+        run(ref, "--audit", "bad-residue", *args, failure="uncaught exception")
+        if alignment == 32768:
+            check_sparse_tail(ref, script, source, args, data, pos, off, align)
+
+
+def check_sparse_tail(ref, script, source, args, data, pos, off, align):
+    require(len(data) < off == 0x6010, (len(data), off))
+    bare = without_sections(data)
+    run(ref, "--audit-stripped", bare, *args)
+    # A weaker rule preserves the address of scratch. A larger
+    # p_align preserves the residue. Neither explains this LOAD.
+    script.write_text(source.replace("32768", "16384"))
+    run(ref, "--audit-stripped", bare, *args, failure="load map")
+    # The inputs still fit if only the requested tail is missing.
+    script.write_text(source.replace("*(.bss*)", "*(.bss*) . += 64;"))
+    run(ref, "--audit-stripped", bare, *args, failure="load map")
+    padded = Path("padded-heap")
+    run(ref, "-o", padded, *args)
+    run(ref, "--audit-stripped", without_sections(padded.read_bytes()), *args)
+    execute(padded, 42)
+    script.write_text(source)
+    for field, value in [(8, off+align), (32, 1), (48, 65536)]:
+        corrupt = bytearray(data)
+        struct.pack_into("<Q", corrupt, pos+field, value)
+        run(ref, "--audit-stripped", without_sections(corrupt), *args, failure="load map")

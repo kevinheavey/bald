@@ -1,6 +1,7 @@
 """Exercise over-aligned NOBITS groups without materializing their gaps."""
 
 from pathlib import Path
+import shutil
 import struct
 
 from link_reference_phdr import without_sections
@@ -92,7 +93,10 @@ def check_wide_bss(ref, linkers, loads):
     require(small[2:] == (b, 0, 68) and wide[2:] == (a, 0, d+4-a), (small, wide))
     require(len(list(named_sections(raw, ".bss.x"))) == 2, "split repeated BSS class")
     strip_headers = "--strip-section-headers" in run("strip", "--help")
-    for i, tool in enumerate([[ref], *linkers]):
+    producers = list(linkers)
+    if lld := shutil.which("ld.lld"):
+        producers.append([lld, "-static", "-e", "_start", "--build-id=none"])
+    for i, tool in enumerate([[ref], *producers]):
         out = Path(f"wide-order-{i}")
         run(*tool, "-o", out, obj)
         execute(out, 0)
@@ -119,7 +123,7 @@ def check_wide_bss(ref, linkers, loads):
         run(ref, "--repair", "wide-damaged", "-o", fixed, obj)
         require(fixed.read_bytes() == raw, ("BSS header repair", off))
         changes += 1
-    return 3*len(linkers), changes
+    return 2*len(linkers) + len(producers), changes
 
 
 def check_zero_offset(ref, obj, raw, wide):

@@ -47,26 +47,49 @@ theorem Placement.aligned {ps p base} (ok : Placement ps p base) :
   obtain ⟨_,_,_,_,_,_,align⟩ := ok
   exact align
 
-/-- After stripping, the least file offset congruent to the VMA can
-exceed the image size. Require a live NOBITS input in this load with
-the same above-page alignment as the program header. -/
-def WideBss (ps : List Part) (l : Layout) (h : Program) : Prop :=
-  page < h.align ∧ h.segment.offset < h.align ∧ 0 < h.segment.memsz ∧
-  ∃ p ∈ ps, p.zeroFill = true ∧ 0 < p.size ∧ p.alignment = h.align ∧
-    Houses p (atId l p.block.id) h
+def BssInput (l : Layout) (h : Program) (p : Part) : Prop :=
+  p.zeroFill = true ∧ 0 < p.size ∧ Houses p (atId l p.block.id) h
 
-instance (ps l h) : Decidable (WideBss ps l h) := by unfold WideBss; infer_instance
+instance (l h p) : Decidable (BssInput l h p) := by unfold BssInput; infer_instance
+
+/-- An output ALIGN can exceed every input alignment. Replay with the
+observed table size and require the whole output, including padding,
+and a nonempty input in this very load. -/
+def ScriptBss (j : Job) (l : Layout) (n : Nat) (h : Program) : Prop :=
+  ∃ src ∈ j.options.script, ∃ plan ∈ Packing.ScriptLayout.replay src j n,
+    ∃ g ∈ plan.groups, g.zero = true ∧ 2^g.exponent = h.align ∧ g.align = h.align ∧
+      (∃ a ∈ g.requested, a % h.align = 0 ∧ h.segment.vaddr ≤ a ∧
+        Packing.finish a g.parts g.padding ≤ h.segment.vaddr + h.segment.memsz) ∧
+      ∃ p ∈ g.parts, BssInput l h p
+
+instance (j l n h) : Decidable (ScriptBss j l n h) := by unfold ScriptBss; infer_instance
+
+/-- After stripping, the least file offset congruent to the VMA can
+exceed the image size. Require a live NOBITS input in this load and
+justify its above-page alignment from the input or its output rule. -/
+def WideBss (j : Job) (l : Layout) (n : Nat) (h : Program) : Prop :=
+  page < h.align ∧ h.segment.offset < h.align ∧ 0 < h.segment.memsz ∧
+    ((∃ p ∈ j.parts, p.alignment = h.align ∧ BssInput l h p) ∨ ScriptBss j l n h)
+
+instance (j l n h) : Decidable (WideBss j l n h) := by unfold WideBss; infer_instance
+
+theorem WideBss.owner {j l n h} (ok : WideBss j l n h) :
+    ∃ p ∈ j.parts, BssInput l h p := by
+  rcases ok.2.2.2 with ⟨p,mem,_,live⟩ | script
+  · exact ⟨p,mem,live⟩
+  obtain ⟨_,_,plan,_,g,row,_,_,_,_,p,part,live⟩ := script
+  exact ⟨p,plan.perm.mem_iff.mp (List.mem_flatMap.mpr ⟨g,row,part⟩),live⟩
 
 /-- A load beyond EOF has no file bytes. A vacuous load must be at
 the next file page boundary. A live one must explain its offset with
 an over-aligned reservation in the checked placement. -/
-def Static (size : Nat) (h : Program) (ps : List Part) (l : Layout) : Prop :=
+def Static (size : Nat) (h : Program) (j : Job) (l : Layout) (table : Nat) : Prop :=
   let seg := h.segment
   seg.kind ≠ 2 ∧ seg.kind ≠ 3 ∧
   (seg.kind = 0x6474e551 → h.flags = 6) ∧
   (seg.kind = 1 →
     (seg.offset + seg.filesz ≤ size ∨
-      (seg.filesz = 0 ∧ ((seg.memsz = 0 ∧ seg.offset = up size) ∨ WideBss ps l h) ∧
+      (seg.filesz = 0 ∧ ((seg.memsz = 0 ∧ seg.offset = up size) ∨ WideBss j l table h) ∧
         seg.offset < 2^64)) ∧
     seg.filesz ≤ seg.memsz ∧
     seg.vaddr + seg.memsz < 2^47 ∧ seg.offset % page = seg.vaddr % page ∧
@@ -74,7 +97,7 @@ def Static (size : Nat) (h : Program) (ps : List Part) (l : Layout) : Prop :=
     h.align &&& (h.align-1) = 0 ∧
     seg.offset % max 1 h.align = seg.vaddr % max 1 h.align)
 
-instance (n : Nat) (h : Program) (ps l) : Decidable (Static n h ps l) := by
+instance (n : Nat) (h : Program) (j l table) : Decidable (Static n h j l table) := by
   unfold Static
   infer_instance
 
@@ -139,7 +162,7 @@ instance (j : Job) (l : Layout) (b : ByteArray) (machine : Nat) : Decidable (Hea
 
 def Mapping (j : Job) (l : Layout) (b : ByteArray) (machine : Nat := 62) : Prop :=
   Header j l b machine ∧ Positioned j l (Packing.ScriptLayout.tableSize b) ∧
-  (∀ h ∈ loads b, Static b.size h j.parts l) ∧ (loads b).Pairwise (Follows b) ∧
+  (∀ h ∈ loads b, Static b.size h j l (Packing.ScriptLayout.tableSize b)) ∧ (loads b).Pairwise (Follows b) ∧
   ∀ p ∈ j.parts, Placement (loads b) p (atId l p.block.id)
 
 instance (j : Job) (l : Layout) (b : ByteArray) (machine : Nat) : Decidable (Mapping j l b machine) := by
@@ -175,12 +198,12 @@ private theorem fits (j : Job) : fileEnd j ≤ (directory j).size := by
   simp only [Directory.size,directory,OutputTables.shoff,OutputTables.shstr,OutputTables.str]
   omega
 
-private theorem note_programs (j : Job) (size : Nat) (l : Layout) :
+private theorem note_programs (j : Job) (size table : Nat) (l : Layout) :
     let aux := propertyPrograms j.propertyBytes (noteStart j) ++ sectionNotes j ++
       attributePrograms j.options.riscvAttributes (fileEnd j)
-    aux.Pairwise NextLoad ∧ ∀ h ∈ aux, h.segment.kind ≠ 1 ∧ Static size h j.parts l := by
+    aux.Pairwise NextLoad ∧ ∀ h ∈ aux, h.segment.kind ≠ 1 ∧ Static size h j l table := by
   intro aux
-  have valid : ∀ h ∈ aux, h.segment.kind ≠ 1 ∧ Static size h j.parts l := by
+  have valid : ∀ h ∈ aux, h.segment.kind ≠ 1 ∧ Static size h j l table := by
     intro h mem
     rcases List.mem_append.mp mem with mem | attr
     case inr =>
@@ -203,7 +226,7 @@ private theorem note_programs (j : Job) (size : Nat) (l : Layout) :
   exact ⟨List.pairwise_of_forall_mem_list fun a ha _ _ load => ((valid a ha).1 load).elim,valid⟩
 
 private theorem order (j : Job) : (programs j).Pairwise NextLoad := by
-  have props := note_programs j 0 []
+  have props := note_programs j 0 0 []
   rw [programs,List.pairwise_append]
   refine ⟨?_,props.1,fun _ _ h m _ load => (props.2 h m).1 load |>.elim⟩
   rw [List.pairwise_append,List.singleton_append,List.pairwise_cons,List.pairwise_map]
@@ -266,7 +289,7 @@ theorem implements {machine flags : Nat} (ok : Executable j b machine flags) (sc
     have firstPage : 0 % page = headerBase j % page := (headerBase_aligned j).symm
     rw [programs,List.mem_append] at mem
     rcases mem with mem | note
-    case inr => exact ((note_programs _ _ (layout j)).2 d note).2
+    case inr => exact ((note_programs _ _ _ (layout j)).2 d note).2
     rw [List.mem_append,List.singleton_append,List.mem_cons,List.mem_singleton] at mem
     rcases mem with (rfl | m) | rfl
     · refine ⟨by simp,by simp,by simp,fun _ =>
