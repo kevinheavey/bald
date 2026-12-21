@@ -10,7 +10,7 @@ private def usage := "usage: link-dynamic (-o|--check|--compare-plt|--compare-da
   "[-z lazy|-z now] [-rpath DIRS] (-shared -soname NAME [--version NAME] | " ++
   "-pie --dynamic-linker PATH) OBJECT [LIBRARY ...] " ++
   "[--runtime LIBRARY ...] " ++
-  "or (-o|--check) FILE [-z lazy|-z now] -pie --dynamic-linker PATH --glibc OBJECT"
+  "or (-o|--check) FILE [-z lazy|-z now] [-rpath DIRS] -pie --dynamic-linker PATH --glibc [--rust-std LIBSTD] OBJECT"
 
 private def publish (path : String) (b : ByteArray) (exe : Bool) : IO Unit := do
   IO.FS.withFile path .writeNew fun f => f.write b
@@ -24,17 +24,21 @@ def main (args : List String) : IO Unit := do
     | "-z"::"lazy"::tail => pure (false,tail)
     | "-z"::_ => throw (IO.userError usage)
     | _ => pure (false,opts)
-  if let ["-pie","--dynamic-linker",loader,"--glibc",obj] := opts then
-    let x ← IO.ofExcept (Libc.prepare (ascii loader) (← IO.FS.readBinFile obj) now)
+  let (runpath,opts) := match opts with
+    | "-rpath"::dirs::tail => (some (ascii dirs),tail)
+    | _ => (none,opts)
+  if let "-pie"::"--dynamic-linker"::loader::"--glibc"::files := opts then
+    let (obj,rust) ← match files with
+      | [obj] => pure (obj,none)
+      | ["--rust-std",lib,obj] => pure (obj,some (← IO.FS.readBinFile lib))
+      | _ => throw (IO.userError usage)
+    let x ← IO.ofExcept (Libc.prepare (ascii loader) (← IO.FS.readBinFile obj) now rust runpath)
     match mode with
     | "-o" => return ← publish path (← IO.ofExcept (Libc.link x)) true
     | "--check" =>
       let _ ← IO.ofExcept (Libc.audit x (← IO.FS.readBinFile path))
       return ()
     | _ => throw (IO.userError usage)
-  let (runpath,opts) := match opts with
-    | "-rpath"::dirs::tail => (some (ascii dirs),tail)
-    | _ => (none,opts)
   let (name,version,interp,files) ← match opts with
     | "-shared"::"-soname"::name::"--version"::v::tail =>
       pure (name,some (ascii v),none,tail)

@@ -142,8 +142,9 @@ The Lean consumer also runs against GNU ld and Bald providers.
 
 For Linux x86-64 with glibc 2.34 or later, `--glibc` links a single
 PIE object that defines `main`. The linker supplies the entry point and
-a dependency on `libc.so.6`. No CRT object or host library is read at
-link time. The interpreter receives control from the kernel, assigns FS
+a dependency on `libc.so.6`. The C and C++ paths need no CRT object or
+host library at link time. [Rust panic handling](link-unwind.md#rust-panics-in-a-pie)
+takes a shared Rust standard library from the same toolchain as the object. The interpreter receives control from the kernel, assigns FS
 and initializes TLS for the main thread and for pthreads.
 
 ```sh
@@ -175,8 +176,9 @@ The [C++ exception profile](link-unwind.md#c-exceptions-in-a-pie)
 adds a specific weak hidden personality pointer in a COMDAT group,
 its dynamic relocation and the required language runtime imports.
 Other globals must be strong and default-visible. Ordinary BSS, other
-groups and data relocations, global constructors and GOT references
-remain outside this profile.
+groups and global constructors remain outside this profile. The Rust
+path also handles indirect calls and local pointers in `.data.rel.ro.*`.
+Use `-rpath DIRS` before `-pie` to supply a RUNPATH for these programs.
 
 [The checker](../verification/LinkReferenceDynamicLibc.lean) decodes
 the executable's dynamic directory, hash tables, version requirements

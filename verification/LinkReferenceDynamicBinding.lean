@@ -48,7 +48,7 @@ theorem requestAt (c : Certificate j b) (row : j.jumps[i]? = some sym) :
   have eq := congrArg (fun xs => xs[j.pointers.length+i]?) rows
   rw [List.getElem?_append_right (by simp)] at eq
   simp only [List.length_map,Nat.add_sub_cancel_left,List.getElem?_map,List.indexed,
-    List.getElem?_indexedFrom,row,Option.map_some,Nat.zero_add] at eq
+    List.nil_append,List.getElem?_indexedFrom,row,Option.map_some,Nat.zero_add] at eq
   change c.obj.rs[j.pointers.length+i]?.map some =
     some (jumpRequest (plan j).spots c.obj (i,sym)) at eq
   cases h : c.obj.symbols[sym]? with

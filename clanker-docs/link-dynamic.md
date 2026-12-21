@@ -8,7 +8,9 @@ Linux x86-64 shared objects and dynamic position-independent executables
 from one ELF relocatable object and an ordered list of shared libraries.
 Supply a SONAME and optionally a default symbol version for a library.
 For a PIE, supply an interpreter and define _start in .text or select
-[glibc startup](link-tls.md#glibc-startup) for a C main.
+[glibc startup](link-tls.md#glibc-startup) for a C main,
+[C++ exception handling](link-unwind.md#c-exceptions-in-a-pie) or
+[Rust panic handling](link-unwind.md#rust-panics-in-a-pie).
 The producer writes ELF headers, load segments, payloads, both hash
 formats, dynamic symbols and strings, the dynamic directory and the
 section table. File offsets double as addresses before rebasing.

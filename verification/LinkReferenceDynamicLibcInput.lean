@@ -1,4 +1,4 @@
-import LinkReferenceDynamicCxx
+import LinkReferenceDynamicLibcRelocs
 import LinkReferenceTls
 
 /-! Linux x86-64 glibc startup. Pack one PIE object's code after a
@@ -70,18 +70,45 @@ def Group.bases (m : Map) (g : Group) : LinkPlan.Layout :=
     let pos := addr m g.piece.label + x.addr
     ⟨x.part.block.id,pos,pos⟩
 
+/-- A packed vtable or source location holds an absolute pointer to a
+local code or data byte. The addend is relative to the start of the
+destination output section. -/
+private def localPointer (groups : List Group) (x : Packing.Piece) (r : Site)
+    (d : LinkResolve.Defn) : Except String LocalPointer := do
+  let some g := groups.find? (fun g => g.slots.any (·.part.block.id == d.sectionId))
+    | throw "missing Rust pointer target"
+  let some t := g.slots.find? (·.part.block.id == d.sectionId) | throw "missing Rust content"
+  let offset := x.addr+r.offset
+  let delta := (d.value : Int) + r.addend
+  need (r.kind == .abs64 && d.kind ≤ 3 && !LinkObjects.external d.key &&
+    !LinkObjects.isTls t.part.flags && delta ≥ 0 && delta.toNat < t.part.size &&
+    (ascii ".data.rel.ro.").isPrefixOf x.part.name && x.part.alignment ≥ 8 &&
+    offset%8 == 0) "invalid Rust local pointer"
+  return ⟨offset,g.piece.label,t.addr+delta.toNat⟩
+
+private def indirect (text : Group) (keys : List Nat) (u : RustStd.Use) :
+    Except String Reference := do
+  let some x := text.slots.find? (·.part.block.id == u.owner) | throw "unplaced GOT call"
+  let idx := keys.idxOf (key u.name)
+  need (idx < keys.length) "missing GOT import"
+  return ⟨x.addr+u.offset,idx+2,false,0⟩
+
 structure Input where
   initial : Job
   groups : List Group
   entry : Nat
   internal : List Site
   resolve : Resolve
-  exceptions : Option Cxx.Input
+  exceptions : Option Exceptions.Input
+  fixups : Fixups
 
-def read (loader : Name) (b : ByteArray) (now : Bool := false) : Except String Input := do
+def read (loader : Name) (b : ByteArray) (now : Bool := false)
+    (rust : Option RustStd.Library := none) (runpath : Option Name := none) : Except String Input := do
+  checkPath runpath
   need (loader.head? == some 47 && !loader.contains 0 && loader.length < 4096) "invalid interpreter"
   let f ← readInfoAs 8 1 b
-  let (u,exceptions) ← Cxx.read b f
+  let lang : Exceptions.Language := (rust.map fun lib => .rust lib.soname).getD .cxx
+  let (u,exceptions) ← Exceptions.read lang b f
   need (u.absolute.isEmpty && u.object.defs.all (·.common.isNone))
     "unsupported absolute or COMMON definition"
   let (eh,parts) := u.parts.partition (·.block.unwind)
@@ -92,7 +119,7 @@ def read (loader : Name) (b : ByteArray) (now : Bool := false) : Except String I
   let globals := f.symbols.toList.filter fun s => s.binding != 0
   need (decide (globals.map Objects.Symbol.name).Nodup && globals.all fun s =>
     (s.binding == 1 && s.other == 0 && s.name != ascii "_start" && s.name != start.name) ||
-      (exceptions.isSome && s.name == Cxx.reference))
+      (exceptions.isSome && s.name == lang.reference))
     "expected unique strong names without startup definitions"
   let some main := globals.find? (·.name == ascii "main") | throw "missing main"
   let groups ← (parts.map family).eraseDups.mapM (pack b f parts)
@@ -102,12 +129,15 @@ def read (loader : Name) (b : ByteArray) (now : Bool := false) : Except String I
   let entry := owner.addr + main.value
   let exported := {main with sect := text.piece.sec.index, value := entry}
   let undefs := globals.filter fun s => s.sect == 0 && s.name != ascii "_GLOBAL_OFFSET_TABLE_"
-  let scope := if exceptions.isSome then functions ++ Cxx.functions else functions
+  let scope := match rust with
+    | some lib => functions ++ (Cxx.resume :: lib.functions)
+    | none => if exceptions.isSome then functions ++ Cxx.functions else functions
   let resolved ← undefs.mapM (resolveImport (scope.map fun i => ⟨i,false⟩))
   let keys := undefs.map fun s => key s.name
   let resolve : Resolve := fun k => u.object.defs.find? (·.key == k)
   let mut refs := [call]
   let mut internal := []
+  let mut locals := []
   for g in groups do
     for x in g.slots do
       for r in x.part.block.sites do
@@ -115,9 +145,13 @@ def read (loader : Name) (b : ByteArray) (now : Bool := false) : Except String I
         let some k := r.key | throw "missing PIE target"
         if exceptions.any (·.slot == x.part.block.id) then
           let idx := keys.idxOf k
-          need (k == key Cxx.personality && idx < keys.length && r.kind == .abs64 &&
-            r.offset == 0 && r.addend == 0) "invalid C++ personality pointer"
+          need (k == key lang.personality && idx < keys.length && r.kind == .abs64 &&
+            r.offset == 0 && r.addend == 0) "invalid exception personality pointer"
           refs := ⟨x.addr,idx+2,false,0⟩ :: refs
+          continue
+        if rust.isSome && g.piece.label == ".data" then
+          let some d := resolve k | throw "missing local Rust pointer target"
+          locals := (← localPointer groups x r d) :: locals
           continue
         need (g.piece.label == ".text") "expected text relocations"
         if let some d := resolve k then
@@ -131,16 +165,19 @@ def read (loader : Name) (b : ByteArray) (now : Bool := false) : Except String I
           need (idx < keys.length && r.kind == .plt32 && r.addend == -4 && r.offset > 0 &&
             [0xe8,0xe9].contains (text.piece.content.getD (offset-1) 0)) "expected libc PLT32 branch"
           refs := ⟨offset,idx+2,true,2^64-4⟩ :: refs
-  let (imports,assigned) ← importSlots (start::resolved) refs.reverse
-  let (calls,pointers) := assigned.partition Reference.call
+  need (decide (locals.map LocalPointer.offset).Nodup) "duplicate Rust pointer"
+  let more ← (exceptions.toList.flatMap Exceptions.Input.uses).mapM (indirect text keys)
+  let (imports,assigned) ← importSlots (start::resolved) (refs.reverse ++ more)
+  let (calls,pointers) := (assigned.take refs.length).partition Reference.call
+  let fixups : Fixups := ⟨assigned.drop refs.length,locals.reverse⟩
   let j : Job :=
-    {soname := ascii "<main>", pieces := groups.map Group.piece,
+    {soname := ascii "<main>", pieces := groups.map Group.piece ++ fixups.got,
      exports := [⟨exported,none⟩], imports, calls, pointers, startup := some (loader,0),
-     needed := (imports.map Import.provider).eraseDups, now}
+     needed := (imports.map Import.provider).eraseDups, now, runpath}
   let placement := fun m => groups.flatMap (Group.bases m)
   let j ← match exceptions with
-    | some x => Cxx.attach x j placement
+    | some x => Exceptions.attach fixups.layout x j placement
     | none => FrameIndex.attach plan j frames placement
-  return ⟨j,groups,entry,internal,resolve,exceptions⟩
+  return ⟨j,groups,entry,internal,resolve,exceptions,fixups⟩
 
 end LinkReference.Dynamic.Libc

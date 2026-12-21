@@ -96,8 +96,8 @@ def prepare (soname : Name) (version interp : Option Name) (b : ByteArray)
   FrameIndex.attach plan j records fun m =>
     j.pieces.map fun p => ⟨p.sec.index,addr m p.label,addr m p.label⟩
 
-def expected (j : Job) : List Relr.Dynamic.DynSym :=
-  (symbols j (plan j).spots).map fun s => ⟨s.name,s.info,0,s.shndx,s.value⟩
+def expected (j : Job) (m : Map := (plan j).spots) : List Relr.Dynamic.DynSym :=
+  (symbols j m).map fun s => ⟨s.name,s.info,0,s.shndx,s.value⟩
 
 def absolute (m : Map) (o : Relr.Dynamic.Dso) (r : Reference) : Option Relr.Dynamic.Request := do
   return ⟨addr m ".data"+r.offset,.absolute (← o.symbols[r.sym]?) r.addend⟩
@@ -116,25 +116,38 @@ instance (j : Job) (b : ByteArray) (d : Relr.Dynamic.DynDir) : Decidable (Search
 
 /-- Demand a physical lookup entry for each planned export. The dynamic
 reader recovers the directory and hash chains from PT_LOAD and PT_DYNAMIC. -/
-def Publishes (j : Job) (o : Relr.Dynamic.Dso) :=
-  o.dir.soname = j.soname ∧ o.dir.needed = j.needed ∧ o.raw = expected j ∧
+def PublishesAt (j : Job) (o : Relr.Dynamic.Dso) (m : Map)
+    (extra : List (Option Relr.Dynamic.Request)) :=
+  o.dir.soname = j.soname ∧ o.dir.needed = j.needed ∧ o.raw = expected j m ∧
   o.vers.entries = j.versions.entries ∧ o.vers.definitions = j.versions.definitions ∧
   o.vers.requirements = j.versions.providers.flatMap
     (fun n => j.versions.required.filter (·.1 == n)) ∧
-  o.rs.map some = j.pointers.map (absolute (plan j).spots o) ++
-    j.jumps.indexed.map (jumpRequest (plan j).spots o) ∧
+  o.rs.map some = j.pointers.map (absolute m o) ++
+    (extra ++ j.jumps.indexed.map (jumpRequest m o)) ∧
   Relr.Dynamic.publicIndices o.symbols = List.range' (j.imports.length+1) j.exports.length ∧
   Relr.Dynamic.Lazy.eager policy o.dir.ts = j.now ∧ SearchPath j o.src.bytes o.dir
+
+instance (j : Job) (o : Relr.Dynamic.Dso) (m extra) : Decidable (PublishesAt j o m extra) := by
+  unfold PublishesAt
+  infer_instance
+
+def Publishes (j : Job) (o : Relr.Dynamic.Dso) :=
+  PublishesAt j o (plan j).spots []
 
 instance (j : Job) (o : Relr.Dynamic.Dso) : Decidable (Publishes j o) := by
   unfold Publishes
   infer_instance
 
-def Covered (j : Job) (o : Relr.Dynamic.Dso) :=
-  let m := (plan j).spots
+def CoveredAt (j : Job) (o : Relr.Dynamic.Dso) (m : Map) :=
   ∀ p ∈ j.pieces, ∃ s ∈ m, s.pos = addr m p.label ∧ s.pos % p.align = 0 ∧
     s.chunk.body = literalCells 0 (materialize j m p) ∧
     Relr.Mapping.mapRange o.dir.ss o.src.bytes.size s.pos (materialize j m p).length = some s.pos
+
+instance (j : Job) (o : Relr.Dynamic.Dso) (m) : Decidable (CoveredAt j o m) := by
+  unfold CoveredAt
+  infer_instance
+
+def Covered (j : Job) (o : Relr.Dynamic.Dso) := CoveredAt j o (plan j).spots
 
 instance (j : Job) (o : Relr.Dynamic.Dso) : Decidable (Covered j o) := by
   unfold Covered

@@ -145,7 +145,7 @@ exception on its behalf.
 python3 verification/link_libc_cxx.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
 ```
 
-The [reader](../verification/LinkReferenceDynamicCxxInput.lean) checks
+The [reader](../verification/LinkReferenceDynamicExceptionInput.lean) checks
 the indirect CIE personality reference, its weak hidden COMDAT pointer
 and the PC32 relocations for each function and its language-specific
 data area (LSDA). Each LSDA in `.gcc_except_table` uses the function
@@ -154,7 +154,7 @@ and disjoint, with landing pads inside the same function. An action
 can select the single null catch-all type. Typed catches, RTTI
 relocations, chained actions and mixed CIE encodings are unsupported.
 
-The [writer](../verification/LinkReferenceDynamicCxx.lean) packs the
+The [writer](../verification/LinkReferenceDynamicExceptions.lean) packs the
 read-only tables, rewrites both kinds of signed PC-relative pointer
 and emits an absolute relocation to `__gxx_personality_v0@CXXABI_1.3`
 in writable data. The ABI also includes begin/end catch, libstdc++'s
@@ -172,3 +172,49 @@ state during unwinding. The handler sees exactly one increment after
 a failed vector access or an allocation exception. Input and output
 mutations exercise the frame edges, type entry, call sites, personality
 slot and dynamic symbol version.
+
+## Rust panics in a PIE
+
+On x86-64 Linux with glibc 2.34 or later, the
+[Rust fixture](../verification/link_libc_rust.rs) defines a C ABI
+main with `#![no_main]`. It calls Rust std directly. A guard increments
+a `thread_local!` counter on normal return and during panic cleanup.
+`catch_unwind` handles either `panic!` or `resume_unwind` and drops the
+payload. Both the cleanup and handler execute in the Lean-linked PIE.
+
+Use the same rustc and shared standard library for compilation and linking.
+With the dynamic front end built as [above](#dynamic-images), run
+
+```sh
+ref="$LEAN_PATH/LinkReferenceDynamicMain"
+libdir=$(rustc --print target-libdir)
+rustc --edition=2024 --emit=obj -Cprefer-dynamic -Cpanic=unwind -Copt-level=2 \
+    -Crelocation-model=pie -Cforce-unwind-tables=n verification/link_libc_rust.rs -o rust.o
+"$ref" -o rust-pie -rpath "$libdir" -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 \
+    --glibc --rust-std "$libdir"/libstd-*.so rust.o
+./rust-pie || test "$?" = 57
+./rust-pie panic || test "$?" = 42
+python3 verification/link_libc_rust.py "$ref" --bald target/debug/bald-elf
+```
+
+[The Rust reader](../verification/LinkReferenceDynamicRustStd.lean)
+reads the SONAME, hash tables, dynamic symbols and versions of the
+supplied libstd. It selects exported unversioned functions by their
+actual names, including `rust_eh_personality`. The system loader
+locates this library and its dependencies at execution time. rustc's
+LLVM zPLR encoding uses the same indirect personality and LSDA fields
+as GCC. The reader also checks LLVM's catch and negative filter actions.
+
+[PIE relocations](../verification/LinkReferenceDynamicLibcRelocs.lean)
+allocate a GLOB_DAT slot for each distinct function used by a GOTPCREL
+indirect call. Vtables and panic source locations use RELATIVE pointers
+to local code and data. `Libc.indirectCall` and `Libc.relocatedPointer`
+connect the instruction and dynamic requests to the words installed
+by any valid relocation schedule given a resolving symbol scope.
+The [replay](../verification/link_libc_rust.py) also runs the objects
+with GNU ld and Bald, including immediate binding and repeated resolution.
+
+This profile uses a single ELF object with one zPLR CIE and an explicit
+C entry point. It omits Rust lang_start, static rlib selection, general
+GOT loads and RELRO sealing. Runtime symbol interposition, panic
+implementation and Rust's language semantics are outside the proof.
