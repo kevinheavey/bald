@@ -12,7 +12,7 @@ which expands the command separately with an empty cache.
 [The builder](../verification/link_observed_build.py) obtains the compiled
 libraries and dependency directories of the locked, no-default-features
 Cargo build. Where a dependency occurs twice, it requires a unique
-artifact suffix in the runtime consumer's Rust metadata. It copies eleven
+artifact suffix in the runtime consumer's Rust metadata. It copies twelve
 source directories to temporary storage, inserts observers into their
 `lib.rs` files, and recompiles those crates and every dependent in the
 ELF build graph in dependency order with rustc. The driver gains access to the script expression
@@ -20,9 +20,9 @@ type so the observer can inspect a constant assignment. No production
 file is edited.
 
 [The insertions](../verification/link_observe.py) require a unique source
-anchor at every observation point. Twelve controls remove or duplicate
-one anchor in each of the driver, runtime, relink, outcome and two archive
-crates. Calls keep their original operands. Result observers
+anchor at every observation point. Fourteen controls remove or duplicate
+one anchor in each of the driver, runtime, relink, outcome, patch and two
+archive crates. Calls keep their original operands. Result observers
 borrow values through `inspect`, `inspect_err` or a shared reference before
 the caller consumes them. Input records go to temporary files and
 `BALD_OBS` lines on standard error.
@@ -38,6 +38,7 @@ the caller consumes them. Input records go to temporary files and
 | `bald-elf-replace-moves` | [Requests, readers, charges and adoption rounds](link-rounds.md) |
 | `bald-elf-replace-plan` | [Unpinned allocation requests, cursor state and results](link-rooms.md), [pins and ICF decisions](link-ownership.md) |
 | `bald-elf-replace-relink` and `bald-elf-replace-again` | [Mapped write requests and pre-store files](link-rollback.md#real-replacement-queues) |
+| `bald-output-patch` | [Validated in-place operations](../verification/link_patch_capture.py) and file bytes before the first write |
 | `bald-elf-replace-spans` | Ordered free rooms and cached misses for the requested kinds |
 
 The observed arguments omit the program name. The protocol requires the
@@ -69,6 +70,13 @@ objects and three replacements. Together the 113 commands supplied 335
 raw units in 68 full preparations and completed 45 fast links. The
 [allocator replay](link-rooms.md) checks 159 decisions across these runs.
 
+A [caller history](../verification/link_patch_history.py) changes the
+encoding of two moves in each caller, edits the provider, restores both
+callers and repeats the last command. Each of the four caller patches
+copies around three protected relocations. All twelve retained fields
+differ from the corresponding object bytes. With this history included
+the 120 commands have 69 full preparations and 51 fast completions.
+
 The [late failure checks](../verification/link_observe_failures.py)
 repeat the five [dependency file failures](link-transaction.md). Each
 requires the exact observed event sequence. The backend and side reports
@@ -96,6 +104,43 @@ events, invalid routes and configuration, reordered units, altered
 selection and failed publication. The ordinary and observed histories
 must match on arguments, input bytes, route statistics, dependency notes
 and both output snapshots at each revision.
+
+## From a repair decision to a fresh link
+
+[LinkHistoryNative](../verification/LinkHistoryNative.lean) starts a
+fast completion with the **preceding publication**. A null hit has no
+stores. For a replacement it checks the resized preimage and executes the
+ordered mapped queue. For an in-place update it checks the exact preimage
+and [expands the validated plan](../verification/LinkPatchProgram.lean).
+A window carries input bytes and protected relative ranges.
+[The copy proof](../verification/LinkPatchWindows.lean) covers any
+ordered, disjoint, in-bounds list of ranges. It preserves their old
+contents and takes every other byte from the new input. The probe also
+records explicit gaps, relocation writes, resize copies and slack fill
+bytes. It requires no build ID and fails on code rewrites.
+
+Lean checks the resulting candidate against the command, live fields,
+forwarding entries, frame records, placement cache and dependencies.
+It independently runs the fresh Lean runtime linker, then compares the
+entire candidate with the post-commit snapshot. A cold or retry path
+uses the full output as its input to those checks. The controls supply
+wrong producers and predecessors, truncate queues, alter final bytes
+and change protected windows. Removing protection from an operand or
+extending it over a changed instruction fails source validation even
+with the correct final snapshot.
+
+[The history theorem](../verification/LinkHistoryAgreement.lean)
+addresses any edit by its prefix, including repeated commands and
+consecutive refusals. A successful edit gives the recorded dispatch
+and commit, physical agreement with the freshly linked request, and an
+independent sparse Lean repair from the same predecessor. On a fast
+completion [each byte of each field](../verification/LinkHistoryFootprint.lean)
+comes from its last covering store or the resized predecessor. That
+includes the jump opcode and displacement for a forwarded entry. A
+refusal requires a matching Lean resolution failure and leaves the last
+publication intact. These are implications of successful replay of
+the observations. Capture fidelity, the choice of operations by Rust
+and the native commit itself still require separate justification.
 
 ## Reproduction and trust
 
