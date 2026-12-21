@@ -47,6 +47,43 @@ def rip(data, addr, opcode):
     return addr + len(opcode) + 4 + disp
 
 
+def audit_shared(ref, others, args):
+    # Check what real producers emitted, without fixing a particular
+    # order or address for the table. Both uses of each key must agree.
+    for name in ["shared", *("shared-" + Path(tool).name for tool in others)]:
+        run(ref, "--audit", name, *args)
+        data = Path(name).read_bytes()
+        syms = symbols(name)
+        a = rip(data, syms["_start"][0], b"\x4c\x8b\x15")
+        b = rip(data, syms["invoke"][0], b"\xff\x15")
+        require(a == rip(data, syms["fetch"][0], b"\x48\x8b\x05"), "external data slot")
+        require(b == rip(data, syms["relay"][0], b"\xff\x25"), "external call slot")
+        for pos in (at(data, a), at(data, b), at(data, syms["invoke"][0])+2,
+                    at(data, syms["fetch"][0])+3):
+            broken = bytearray(data)
+            broken[pos] ^= 1
+            Path("broken").write_bytes(broken)
+            run(ref, "--audit", "broken", *args, failure="do not implement GOT references")
+
+    # Swap both physical slots and retarget all instructions. This
+    # implements the same inputs with a different allocation order.
+    swapped = bytearray(Path("shared").read_bytes())
+    syms = symbols("shared")
+    va, pos, _ = section(swapped, ".got")
+    struct.pack_into("<QQ", swapped, pos, syms["fetch"][0], syms["value"][0])
+    for label, op_size, slot in [("_start", 3, va+8), ("fetch", 3, va+8),
+                                 ("relay", 2, va), ("invoke", 2, va)]:
+        field = syms[label][0] + op_size
+        struct.pack_into("<i", swapped, at(swapped, field), slot-field-4)
+    path = Path("swapped")
+    path.write_bytes(swapped)
+    path.chmod(0o700)
+    execute(path, 42)
+    run(ref, "--audit", path, *args)
+    run(ref, "--check", path, *args, failure="does not satisfy")
+    run(ref, "--audit-stripped", path, *args, failure="require --check")
+
+
 def shared(ref, others):
     start = assemble("start", """
         .globl _start
@@ -96,7 +133,9 @@ def shared(ref, others):
     require(rip(data, syms["relay"][0], b"\xff\x25") == va + 8, "shared jump slot")
     damage(ref, indirect, data, pos, pos+8, at(data, syms["_start"][0])+3,
            at(data, syms["fetch"][0])+3)
+    audit_shared(ref, others, indirect)
     data, syms = link(ref, "relaxed", args, 42, others)
+    run(ref, "--audit", "relaxed", *args)
     require(not list(named_sections(data, ".got")), "unused GOT after relaxation")
     require(rip(data, syms["_start"][0], b"\x4c\x8d\x15") ==
             rip(data, syms["fetch"][0], b"\x48\x8d\x05") == syms["value"][0], "LEA target")

@@ -3,6 +3,7 @@ import LinkDeltaFrontendIO
 import LinkReferenceArchAudit
 import LinkReferenceAArch64Prefix
 import LinkPic
+import LinkPicAudit
 import LinkReferenceEmptyAudit
 import LinkReferenceFrameAudit
 import LinkReferenceStripped
@@ -375,7 +376,12 @@ def main (args : List String) : IO Unit := do
     let some b := candidate | throw (IO.userError usage)
     let stripped := mode == "--audit-stripped"
     match request with
-    | .inl (_,.pic _) => throw (IO.userError "PIC images require --check")
+    | .inl (r,.pic opts) =>
+      if opts.pie || stripped then
+        throw (IO.userError "PIE and stripped GOT images require --check")
+      let j ← IO.ofExcept (Pic.input r)
+      let _ ← IO.ofExcept (Pic.Audit.audit j b opts.relax)
+      pure ()
     | .inl (r,profile) =>
       if let .runtime := profile then
         let _ ← IO.ofExcept (Frames.Audit.audit r b stripped)

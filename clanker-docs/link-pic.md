@@ -35,8 +35,8 @@ Both loads use one eight-byte slot. Omit `--no-relax` to let the linker
 turn eligible loads into LEAs. If there are no moving pointers left,
 the ELF entry is the requested function and there is no bootstrap or
 relocation table. Omit `-static-pie` for an ordinary fixed-address executable.
-Use the same inputs and options with `--check`. External layout audits
-do not yet reconstruct GOT use or relaxation decisions.
+Use the same inputs and options with `--check` to verify the reference
+layout. For a different static layout use the [GOT audit](#audit-a-static-got).
 
 A fixed-address GOT link can use a linker script. Include a selector
 such as `.got : { *(.got) }` for the synthetic table. The same script
@@ -115,6 +115,31 @@ A program that needs the base alone gets an addressable zero word and
 no relative relocation for it. The PIC reader accepts the large-model
 `.ltext`, `.lrodata`, `.ldata` and `.lbss` families marked SHF_X86_64_LARGE.
 In a PIE a fixed target cannot supply a bias-invariant `S - G`.
+
+## Audit a static GOT
+
+For example, with the same `start.o` as above, run
+
+```sh
+ld.bfd -static --no-relax -o external start.o
+"$ref" --audit external --no-relax start.o
+```
+
+The [audit](../verification/LinkPicAudit.lean) uses symbols to locate
+the input contributions in a fixed-address ELF. For each key, a first
+surviving PC-relative use suggests a slot. The checker validates the
+displacement of every use, the slot's alignment and writable mapping,
+the selected definition's address and the remaining input fields.
+The slots can be reordered. They need no special section name.
+[Audit.follows](../verification/LinkPicAuditProofs.lean) connects each
+next-RIP operand to the word read through the actual load map.
+
+This check needs unambiguous labels and a supported instruction
+sequence. `--no-relax` keeps the external linker from using other
+rewrites such as an absolute immediate load. The audit covers
+GOTPCREL-style uses. Table-base and slot-offset fields, static PIE
+and stripped GOT images still require the reference layout and
+`--check`.
 
 ## Checks and proof boundaries
 
