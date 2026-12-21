@@ -7,7 +7,7 @@ import LinkKeyMapped
 import LinkKeyRegions
 import LinkBatchShards
 import LinkBatchFields
-import LinkBatchPhysical
+import LinkBatchLld
 import LinkStorageBlock
 import Lean
 
@@ -54,6 +54,9 @@ run_cmd do
       ``LinkReference.Selection.eligibleAt_ok, ``LinkReference.Selection.first, ``LinkReference.Selection.pulled,
       ``LinkReference.Selection.load_ok, ``LinkReference.Selection.trace,
       ``bald_resolve_binding.merge_common, ``bald_resolve_binding.select_common,
+      ``LinkBinding.Extracted.policies, ``LinkBinding.Extracted.weak_first,
+      ``LinkReference.Interleaved.policies_update, ``LinkReference.Interleaved.policies_replay,
+      ``LinkReference.Interleaved.policies_select, ``lld_query, ``lld_agrees, ``lld_scanned, ``scanned_with,
       ``LinkReference.Interleaved.ordinary_update, ``LinkReference.Interleaved.common_update,
       ``LinkReference.Interleaved.resumed, ``LinkReference.Interleaved.replay_ok,
       ``LinkReference.Interleaved.decision_ok, ``LinkReference.Interleaved.selected,

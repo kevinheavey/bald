@@ -561,7 +561,7 @@ target_check() (
         "$src"/Mark{Hot,Mask}.lean "$src"/LinkKey*.lean \
         "$src"/LinkTarget*.lean "$src"/LinkSlot*.lean "$src"/LinkNative*.lean \
         "$src"/LinkLocal*.lean "$src"/LinkGlobal*.lean "$src"/LinkStorage*.lean "$src"/LinkSelection*.lean "$src"/LinkBatch*.lean .
-    cp "$src"/LinkBindingCommon.lean "$src"/LinkCommon*.lean .
+    cp "$src"/LinkBinding{Common,Strict}.lean "$src"/LinkCommon*.lean .
     local modules=(GlobalSlot/{TypesExternal,Types,FunsExternal,Funs}
         LocalValue/{TypesExternal,Types,FunsExternal,Funs}
         GlobalFast/{TypesExternal,Types,FunsExternal,Funs}
@@ -583,7 +583,7 @@ target_check() (
         ComdatMask LinkComdatMask LinkComdatRows LinkComdatSelect
         LinkComdat LinkComdatOwners LinkComdatShards LinkComdatWriters
         LinkSelectionState LinkSelectionTable LinkSelectionCommon LinkSelectionArchive
-        LinkSelectionUpdate LinkSelectionReplay
+        LinkSelectionUpdate LinkSelectionReplay LinkBindingStrict LinkSelectionStrict
         LinkBindingCommon LinkCommonFold LinkCommonTarget LinkCommonRefines LinkCommonBatch LinkCommonProofs
         CommonPack LinkStorageStep LinkStorageLoop LinkStorageValues LinkStorageBlock LinkStorageAddress
         LinkBatchRead LinkBatchRoutes LinkBatchLookup LinkBatchSymbols LinkBatchWeak LinkBatchNames
@@ -592,7 +592,7 @@ target_check() (
         LinkBatchSizes LinkBatchStep
         LinkBatchLoop LinkGlobalRow LinkGlobalAbsolute LinkGlobalGeneral LinkGlobalSection
         LinkGlobalMetadata LinkGlobalFast LinkGlobalTable LinkGlobalAssign LinkBatchRefines LinkBatchShards
-        LinkBatchInputs LinkBatchRouting LinkBatchPhysical LinkBatchHistory LinkBatchProofs)
+        LinkBatchInputs LinkBatchRouting LinkBatchPhysical LinkBatchLld LinkBatchHistory LinkBatchProofs)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' \
         "$out"/{SymbolInput,RelaInput}/{Types,FunsExternal,Funs}.lean "$out"/ResolveTarget/{Types,Funs}.lean \
         "$out"/Eligible/{Types,Funs}.lean "$out/RelrInput.lean" "${modules[@]/%/.lean}"; then

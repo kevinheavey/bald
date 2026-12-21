@@ -1830,11 +1830,24 @@ shard has been told to clear the cached section. The
 with the reference choice for each name in a prepared, sound input.
 It uses strict GNU binding, keeps earlier weak ties and supplies a
 successful displacement callback. This covers a unique definition
-winning over a weak one, even with intervening COMMON storage. The
-[binding tests](../verification/link_reference_bindings.py) also check
-the different result for a weak-first tie under Bald's LLD policy.
-That policy's unique rules, callback side effects and the caller's
-section cache writes are outside this proof.
+winning over a weak one, even with intervening COMMON storage.
+
+The [two Rust policies](../verification/aeneas/LinkBindingStrict.lean)
+agree for any callbacks when the global has no unique history and the
+incoming binding is ordinary. Replaying [LLD selection](../verification/aeneas/LinkSelectionStrict.lean)
+preserves that invariant for each name with no surviving GNU unique
+definition. [Both writers](../verification/aeneas/LinkBatchLld.lean)
+therefore agree on images whose live symbolic uses have that property.
+Unrelated names can still be unique. The stronger result for every
+scanned symbol row requires the property for all names.
+
+For a weak section followed by a non-extracted unique definition in
+load order, the selector proof shows exactly where the results differ.
+GNU selects the new section. LLD keeps the weak section and records
+the losing file. The [binding tests](../verification/link_reference_bindings.py)
+execute both outcomes and check that the GNU image audit rejects the
+LLD result. Other LLD unique histories and displacement side effects
+remain outside this replay.
 
 [The cached selector](../verification/aeneas/LinkBindingCommon.lean)
 also checks the actual slot update. A new tentative winner clears an
@@ -1842,7 +1855,7 @@ available section slot. A missing slot is harmless. Later tentative
 definitions merge size and alignment without clearing another slot.
 The proof checks which displacement is reported, including propagation
 of callback failures, and protects a previously selected GNU unique
-definition. GNU unique is outside the reference input profile.
+definition. The reference models GNU unique under the GNU policy.
 
 [The cache replay](../verification/aeneas/LinkCommonFold.lean)
 follows the same interleaved updates with a successful callback and
