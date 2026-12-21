@@ -30,18 +30,33 @@ def functions(path, proof):
     return {node.name for node in ast.parse(path.read_text()).body if isinstance(node, ast.FunctionDef)}
 
 
+@cache
+def lean_runners():
+    workflow = (ROOT / ".github/workflows/aeneas.yml").read_text()
+    return [set(re.findall(r"\w+", path.read_text()))
+            for path in (ROOT / "scripts").glob("check-*-aeneas.sh")
+            if f"scripts/{path.name}" in workflow]
+
+
+def check_lean(path, name):
+    if path.parent != ROOT / "verification/aeneas" or not re.fullmatch(r"\w+", name):
+        raise ValueError(f"unexpected Lean proof link {name} in {path}")
+    lines = path.read_text().splitlines()
+    if not any(re.match(rf"theorem {name}\b", line) for line in lines):
+        raise ValueError(f"missing Lean theorem {name} in {path.name}")
+    if f"#print axioms {name}" not in lines or not any(
+            {path.stem, name} <= runner for runner in lean_runners()):
+        raise ValueError(f"{path.stem}.{name} is missing from the axiom checks")
+
+
 def check_link(cell, proof):
     match = LINK.fullmatch(cell)
     if not match:
         raise ValueError(f"expected a linked function, got {cell!r}")
     name, relative = match.groups()
     path = (ROOT / relative).resolve()
-    if proof and path.suffix == ".lean" and path.is_relative_to(ROOT / "verification/aeneas"):
-        source = path.read_text()
-        if not re.search(rf"^theorem {re.escape(name)}\b", source, re.MULTILINE):
-            raise ValueError(f"missing Lean theorem {name} in {relative}")
-        if f"#print axioms {name}" not in source.splitlines():
-            raise ValueError(f"missing axiom audit for {name} in {relative}")
+    if proof and path.suffix == ".lean":
+        check_lean(path, name)
         return
     directory = ROOT / ("crates" if proof else "scripts")
     if not path.is_relative_to(directory) or path.suffix != (".rs" if proof else ".py"):

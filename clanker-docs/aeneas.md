@@ -123,6 +123,40 @@ specified wrong result and break a particular theorem.
   an unused `MaybeUninit` type declaration. The script checks that it has
   no uses and audits theorem dependencies in both overflow modes.
 
+### WebAssembly memory limits and diagnostics
+
+Run `scripts/check-wasm-limits-aeneas.sh /path/to/aeneas`. The
+[public result](../verification/aeneas/LimitAccess.lean) follows
+`MemoryConfig::limits` through either all five descriptor accessors
+or `LimitErrors::diagnostics`. The [layout](../verification/aeneas/LimitLayout.lean)
+uses natural numbers. The [equivalence](../verification/aeneas/LimitFits.lean)
+allows every u64 layout base and heap size, absent or nonzero initial and
+maximum requests, fixed growth, shared memory and PIC. It covers both
+page sizes at both address widths. Shared PIC memory can grow to the
+command line cap. A fixed zero-page image still follows the automatic rule.
+
+[Diagnostic order](../verification/aeneas/LimitPublic.lean) matters on
+rejected layouts. A heap error can leave a wrapped cursor. An explicit
+initial request still controls the page-rounded lower bound for the maximum.
+The byte check uses wrapping multiplication and the format check uses
+saturation. The [two reporters](../verification/aeneas/LimitReport.lean)
+stop on the first field error or collect all of them. A format error is
+visible only when there are no field errors. At most eight entries are
+pushed, assuming allocation succeeds.
+
+For every fitting layout the [encoder proof](../verification/aeneas/LimitWire.lean)
+identifies the two translations of the descriptor by constructor and field.
+The Rust writer appends the specified flags, page counts and optional exponent
+after any prefix with enough capacity. The [longest descriptor](../verification/aeneas/LimitBoundary.lean)
+attains the 22-byte bound with two maximum u64 page counts. Both encodings
+have nine continuation bytes and one final byte.
+
+The [extraction](../scripts/extract-aeneas-wasm-limits.py) excludes
+argument parsing and text formatting. It keeps the actual typed errors
+and their byte counts. [Ten Rust edits](../scripts/wasm-limits-aeneas-mutations.tsv)
+must produce their stated wrong outputs and break the corresponding
+proofs with overflow checks both enabled and disabled.
+
 ### WebAssembly memory claims and patch recovery
 
 Run `scripts/check-wasm-reuse-aeneas.sh /path/to/aeneas` with the same

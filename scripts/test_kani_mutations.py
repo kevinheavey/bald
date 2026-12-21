@@ -75,6 +75,20 @@ class Mutations(unittest.TestCase):
                     batches = [serial, *shared]
                     self.assertCountEqual([case.name for batch in batches for case in batch], group)
 
+    def test_cli_lean_links_require_a_theorem_and_an_audit(self):
+        index = runpy.run_path(str(runner["ROOT"] / "scripts/check-cli-proof-coverage.py"))
+        check = index["check_link"]
+        wrapper = "[wrapper](../verification/aeneas/WireWrapper.lean)"
+        check(wrapper, True)
+        with self.assertRaisesRegex(ValueError, "missing Lean theorem"):
+            check(wrapper.replace("[wrapper]", "[wrap]"), True)
+        with self.assertRaisesRegex(ValueError, "axiom checks"):
+            check(wrapper.replace("[wrapper]", "[callBound]"), True)
+        with self.assertRaisesRegex(ValueError, "unexpected Lean proof link"):
+            check(wrapper.replace("verification/aeneas", "scripts"), True)
+        with self.assertRaisesRegex(ValueError, "unexpected evidence path"):
+            check(wrapper, False)
+
     def test_allocation_edits_moved_to_lean(self):
         root = runner["ROOT"]
         project = runpy.run_path(str(root / "scripts/extract-aeneas-spans.py"))
@@ -110,6 +124,22 @@ class Mutations(unittest.TestCase):
         rows = project["catalog"]()
         names = [row["case"] for row in rows]
         self.assertEqual(names, ["X62", "X62.search", "X62.merge", "X62.rewrite", "X62.query"])
+        self.assertTrue(set(names).isdisjoint(runner["catalog"](root)))
+        clean = project["project"]()
+        for row in rows:
+            with self.subTest(case=row["case"]):
+                self.assertNotEqual(clean, project["project"](row))
+                self.assertNotEqual(row["clean"], row["mutant"])
+
+    def test_memory_limits_edits_moved_to_lean(self):
+        root = runner["ROOT"]
+        project = runpy.run_path(str(root / "scripts/extract-aeneas-wasm-limits.py"))
+        rows = project["catalog"]()
+        names = [row["case"] for row in rows]
+        self.assertEqual(names, [
+            "LimitCursor", "LimitRequest", "LimitCeiling", "LimitLower", "LimitZero",
+            "LimitPic", "LimitPages", "LimitLast", "LimitList", "LimitFormat",
+        ])
         self.assertTrue(set(names).isdisjoint(runner["catalog"](root)))
         clean = project["project"]()
         for row in rows:
