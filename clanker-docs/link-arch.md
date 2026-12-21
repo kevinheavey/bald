@@ -258,14 +258,19 @@ caller, the [planner](../verification/LinkReferenceAArch64Prefix.lean)
 reserves space before that contribution and retries. The guard at the
 start of this space jumps to the original first instruction. Several
 branches can share a body at either end. The two ends may have separate
-bodies for the same target. Moving the entire contribution by a multiple
-of its alignment preserves internal distances, including those encoded
-without relocations. If neither end is reachable the link fails safely.
+bodies for the same target. The planner packs leading bodies backwards
+from the original first instruction, giving priority to the branches
+with the least reach remaining. A guarded B takes eight bytes. A guarded
+literal veneer takes 24. Both leave an aligned boundary for the next body.
+
+Moving the entire contribution by a multiple of its alignment preserves
+internal distances, including those encoded without relocations. If neither end is reachable the link fails safely.
 The linker never splits a contribution between instructions.
 
 The [proofs](../verification/LinkReferenceAArch64PrefixProofs.lean)
-cover the retry candidates, original offsets and bytes, and the entry
-guard in the ELF. The [long input tests](../verification/link_arch_leading.py)
+cover the retry candidates, preservation of all relocation rows during
+sorting, body extents, original offsets and bytes, and the entry guard
+in the ELF. The [long input tests](../verification/link_arch_leading.py)
 exercise fallthrough from a preceding contribution, sharing, the last
 reachable slot, failure when neither end fits, and both audit modes.
 

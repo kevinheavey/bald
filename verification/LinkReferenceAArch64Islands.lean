@@ -52,7 +52,7 @@ def stub (vs : List Veneer) (r : Fixup) :=
 
 def body (vs : List Veneer) (r : Fixup) :=
   vs.find? fun v => v.owner == r.owner && v.key == r.key && v.addend == r.addend &&
-    v.guarded == r.relax && v.small == conditional r.code && v.leading == r.leadingIsland
+    v.guarded == r.relax && v.small == conditional r.code && v.leading == r.leadingEnd
 
 /-- A conditional jump to a local label can have live values in IP0.
 Even with the extension, only a function entry can use the IP0 form. -/
@@ -62,20 +62,31 @@ def permitsIP0 (j : Job) (r : Fixup) : Bool :=
 
 def sameTarget (a b : Fixup) :=
   a.owner == b.owner && a.key == b.key && a.addend == b.addend &&
-    a.leadingIsland == b.leadingIsland
+    a.leadingEnd == b.leadingEnd
+
+/-- Pack from the original instructions backwards. The guard and
+B take eight bytes. A literal body with guard and padding takes 24.
+Grow a promoted body away from the original instructions. -/
+def leadingStart (stop : Nat) (jump : Bool) := stop - (if jump then 8 else 24)
+
+def cursor (vs : List Veneer) (r : Fixup) :=
+  vs.foldl (fun pos v =>
+    if v.owner == r.owner && v.leading.isSome then min pos v.first else pos) (r.leadingEnd.getD 0)
 
 def allocate (short : List Fixup) (j : Job) (vs : List Veneer) (r : Fixup) : ResultOf (Job × Island) := do
   let some p := j.parts.find? (·.block.id == r.owner) | throw "missing caller"
   need (partPermissions p == 5) "veneer requires executable code"
   if let some v := body vs r then return (j,v.toIsland)
-  let start := r.leadingIsland.getD p.size
-  let near := island start true true
+  let stop := cursor vs r
+  let start := fun jump => if r.leadingEnd.isSome then leadingStart stop jump else p.size
+  let near := island (start true) true true
   let addr := (atId (layout j) r.owner).address + near.offset
   let jump := conditional r.code && short.any (sameTarget r) && inRange (r.destination j - addr)
   need (jump || permitsIP0 j r) "cannot clobber IP0 for local branch"
-  let a := island start r.relax jump
-  if r.leadingIsland.isSome then
-    need (r.relax && conditional r.code && a.stop ≤ r.offset) "invalid leading branch island"
+  let a := island (start jump) r.relax jump
+  if r.leadingEnd.isSome then
+    need (r.relax && conditional r.code && a.first ≥ 4 && a.stop == stop && stop ≤ r.offset)
+      "invalid leading branch island"
     return (j,a)
   let parts := j.parts.map fun q => if q.block.id == r.owner then
     {q with size := a.stop, alignment := max (if jump then 4 else 8) q.alignment} else q
@@ -84,11 +95,11 @@ def allocate (short : List Fixup) (j : Job) (vs : List Veneer) (r : Fixup) : Res
 def reserve (short : List Fixup) (state : Job × List Veneer) (r : Fixup) : ResultOf (Job × List Veneer) := do
   let (j,vs) := state
   let (next,a) ← allocate short j vs r
-  return (next,⟨a,r.owner,r.offset,r.key,r.addend,conditional r.code,r.leadingIsland⟩ :: vs)
+  return (next,⟨a,r.owner,r.offset,r.key,r.addend,conditional r.code,r.leadingEnd⟩ :: vs)
 
 def distant (j : Job) (r : Fixup) : Bool :=
   if conditional r.code then
-    r.relax && (r.leadingIsland.isSome ||
+    r.relax && (r.leadingEnd.isSome ||
       !(scaled r.original (bits r.code) (r.destination j - r.place j)).isOk)
   else (r.code == 282 || r.code == 283) && !(r.operand.any Ref.weak && (r.winner j).isNone) &&
     !inRange (r.destination j - r.place j)

@@ -51,6 +51,7 @@ finish:
     mov w8,#93
     svc #0
 """)
+
     def script(address):
         Path("leading.ld").write_text(f"""
 SECTIONS {{
@@ -87,7 +88,7 @@ SECTIONS {{
         require(labels["span"] == last + (16 if far else 4) - labels["_start"], "script extent")
         if qemu := shutil.which("qemu-aarch64"):
             execute(qemu, name, 42)
-        addresses = [pc-32, pc-24, first, pc+4, pc+8, pc+1234, late, last]
+        addresses = [pc-32, pc-(24 if far else 8), first, pc+4, pc+8, pc+1234, late, last]
         damage(args.ref, inputs, raw, *addresses)
         audit_damage(args.ref, inputs, raw, [at(raw, a) for a in addresses])
     # The first body just fits. The next one would start 32768
@@ -120,6 +121,29 @@ trap:
     run(args.ref, "--audit-stripped", "leading-stripped", *inputs)
     if qemu := shutil.which("qemu-aarch64"):
         execute(qemu, "leading-tight", 42)
+
+    # Both TSTBR14s reach the most negative signed displacement.
+    # The second site must get the closer body, even in input order.
+    boundary = obj("boundary", """
+    .space 32752
+.globl _start
+_start:
+    mov w0,#42
+    tbz w0,#1,trap
+    nop
+    tbnz w0,#1,finish
+    .space 32768
+""")
+    inputs = [*options, boundary, trap, dest]
+    raw, labels = reference(args.ref, "leading-boundary", 183, inputs)
+    for delta, name in [(4, "trap"), (12, "finish")]:
+        pc = labels["_start"]+delta
+        first = via(raw, pc, 14)
+        require(pc-first == 32768 and target(raw, first) == labels[name], "leading signed edge")
+    Path("leading-stripped").write_bytes(stripped(raw))
+    run(args.ref, "--audit-stripped", "leading-stripped", *inputs)
+    if qemu := shutil.which("qemu-aarch64"):
+        execute(qemu, "leading-boundary", 42)
 
     middle = obj("middle", """
     .space 32768

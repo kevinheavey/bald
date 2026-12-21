@@ -71,19 +71,20 @@ private def withVeneers (arch : Backend) (j : Job) (rs : List Fixup) (l : Layout
       guard (r.owner == p.block.id && AArch64.control r.code && !AArch64.fallthrough r j)
       let pc := base+r.offset
       let a := armTarget r pc (← v.read pc 4)
-      guard (a != r.destination j l && a ≥ ↑(base+p.size))
+      guard (a != r.destination j l && (r.leadingEnd.isSome || a ≥ ↑(base+p.size)))
       let (dest,n) ← v.veneer a.toNat r.relax
       guard ((n == 16 || (r.relax && n == 4)) && (dest : Int) == r.destination j l)
-      return (a.toNat-base,r.relax,n == 4)
-    let front := rs.flatMap fun r => Id.run do
-      if r.owner != p.block.id then return []
-      let some start := r.leadingIsland | return []
-      let some w := v.read (base+r.offset) 4 | return []
-      let via := armTarget r (base+r.offset) w
-      let a := AArch64.island start true (via == ↑(base+start+4))
-      return a.guards p.block.id
-    let mut part := {p with block.sites := p.block.sites ++ front.eraseDups}
-    for (off,guarded,jump) in bodies.eraseDups.mergeSort (fun x y => x.1 ≤ y.1) do
+      return (a.toNat-base,r.relax,n == 4,r.leadingEnd)
+    let (front,back) := bodies.eraseDups.partition fun (_,_,_,stop) => stop.isSome
+    let mut part := p
+    let mut cursor := none
+    for (off,_,jump,stop) in front.mergeSort (fun x y => x.1 ≥ y.1) do
+      let pos := cursor.getD (stop.getD 0)
+      let a := AArch64.island (AArch64.leadingStart pos jump) true jump
+      if off != a.offset || a.first < 4 || a.stop != pos then break
+      part := {part with block.sites := part.block.sites ++ a.guards p.block.id}
+      cursor := some a.first
+    for (off,guarded,jump,_) in back.mergeSort (fun x y => x.1 ≤ y.1) do
       let a := AArch64.island part.size guarded jump
       if off != a.offset then break
       part := {part with size := a.stop, alignment := max part.alignment (if jump then 4 else 8)
@@ -202,8 +203,8 @@ def arm (p : InputPlan) (l : Layout) (b : ByteArray) (r : Fixup) : ResultOf (Lis
       via+n ≤ h.segment.vaddr+h.segment.filesz) "invalid AArch64 veneer"
   if r.relax then
     let base := (atId l r.owner).address
-    if let some start := r.leadingIsland then
-      need (via == base+(AArch64.island start true (n == 4)).offset) "misplaced leading island"
+    if let some stop := r.leadingEnd then
+      need (base+4 ≤ via && via+n ≤ base+stop) "misplaced leading island"
     need ((n == 4 || n == 16) && base ≤ via && guarded caller (via-base) (n == 4))
       "missing AArch64 island guard"
   else if n == 4 then
