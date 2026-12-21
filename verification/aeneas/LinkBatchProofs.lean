@@ -11,6 +11,7 @@ import LinkBatchShards
 import LinkBatchFields
 import LinkBatchLld
 import LinkBatchKindWriters
+import LinkBatchUsed
 import LinkStorageBlock
 import Lean
 
@@ -107,7 +108,9 @@ run_cmd do
       ``LinkReference.Slots.fill, ``LinkReference.Slots.complete, ``LinkReference.Slots.filled,
       ``LinkReference.Slots.fetched, ``LinkReference.Slots.Base.example,
       ``same_query, ``Numbering.ownership, ``Numbering.same, ``Numbering.capacity, ``Numbering.row,
-      ``LinkReference.Extracted.step_normalized, ``raw_binding, ``names_length, ``name_slot, ``scan_names, ``input_names, ``scan_labels, ``participates,
+      ``LinkReference.Extracted.step_normalized, ``raw_binding, ``names_length, ``name_slot,
+      ``scan_declared, ``scan_names, ``input_names, ``scan_labels, ``origin_index, ``participates,
+      ``indexed_row, ``scan_object, ``scan_active, ``physical_slot, ``used_row, ``used,
       ``definition_row, ``file_definitions, ``object_definitions, ``native_definitions,
       ``LinkReference.Selection.normalized_types, ``LinkReference.Selection.native_catalog,
       ``physical_selection, ``physical_scanned, ``physical_requests, ``physical_agrees, ``link_physical,

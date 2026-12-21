@@ -1874,6 +1874,15 @@ placements from the entry and relocation graph alone.
    the original name bytes and undefined-weak flag in file order, even
    for unused slots. An absent symbol table yields an empty list.
 
+   [Scanning the selected files](../verification/aeneas/LinkBatchActive.lean)
+   first runs the archive worklist. Each selected object contributes
+   its nonlocal rows once in the order of that list, even when the
+   object supplies no initialized bytes. A row keeps its physical file
+   index and its zero-based global slot. Command assignments add no
+   rows. [Every initialized contribution](../verification/aeneas/LinkBatchUsed.lean)
+   comes from a selected file and refers back to the same slots,
+   regardless of how many sections it contributes.
+
    [Whole-link numbering](../verification/aeneas/LinkBatchShards.lean)
    shares this allocation across every initialized contribution in a
    fresh link. [The input proof](../verification/aeneas/LinkBatchInputs.lean)

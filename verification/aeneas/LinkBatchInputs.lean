@@ -46,9 +46,7 @@ theorem scan_labels (host : InCore r) (archive : r.members = .ok ms)
   have := host ms archive b (List.mem_iff_getElem?.mpr ⟨idx,src.1⟩)
   simp [scanLabels,scan_names src.2.1 parsed (by omega),labelsFor,input_names archive src]
 
-theorem participates (archive : r.members = .ok ms) (mem : p ∈ j.parts) (data : p.zeroFill = false)
-    (src : Origin (r.regular ++ ms) p idx b f sec) {x : Spelling} (row : x ∈ names f) :
-    x ∈ inputs r j := by
+theorem origin_index (src : Origin ms p idx b f sec) : p.block.id / 65536 = idx := by
   have origin := src.2.2.2.1
   have info := tables src.2.1
   obtain ⟨i,hit⟩ := List.mem_iff_getElem?.mp src.2.2.1
@@ -56,8 +54,12 @@ theorem participates (archive : r.members = .ok ms) (mem : p ∈ j.parts) (data 
   have bound := (Array.getElem?_eq_some_iff.mp hit).1
   have small := info.2.1
   have index := (info.2.2.1 i sec hit).2.1
-  have owner : p.block.id / 65536 = idx := by omega
+  omega
+
+theorem participates (archive : r.members = .ok ms) (mem : p ∈ j.parts) (data : p.zeroFill = false)
+    (src : Origin (r.regular ++ ms) p idx b f sec) {x : Spelling} (row : x ∈ names f) :
+    x ∈ inputs r j := by
   exact List.mem_flatMap.mpr ⟨p,List.mem_filter.mpr ⟨mem,by simp [data]⟩,
-    by simpa only [owner,input_names archive src] using row⟩
+    by simpa only [origin_index src,input_names archive src] using row⟩
 
 end LinkReference.Batch

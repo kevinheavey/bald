@@ -51,20 +51,22 @@ theorem raw_binding (read : readInfoAs 8 1 b = .ok f) (size : b.size ≤ Std.Usi
   rw [Binding.binding]
   exact congrArg ok (UScalar.eq_of_val_eq (same.header.1.trans (Extracted.binding_value bound).symm))
 
-theorem names_length (read : readInfoAs 8 1 b = .ok f)
-    (parsed : metadata idx b .reference f = .ok md) (size : b.size ≤ Std.Usize.max) :
+variable {o : LinkResolve.Object}
+
+private theorem declared_length (read : readInfoAs 8 1 b = .ok f)
+    (decl : Declarations idx b f o) (size : b.size ≤ Std.Usize.max) :
     firstNonlocal f + (names f).length = count f := by
   have first : firstNonlocal f ≤ f.symbols.size := by
     by_cases empty : f.table = 0
     · rw [(anonymous_table read empty).2.1]
       omega
-    exact ((declarations parsed).partition empty).bound
+    exact (decl.partition empty).bound
   obtain ⟨_,_,_,_,_,_,_,_,limit,_,_,_,total,_⟩ := tables read
   simp only [count,names,List.length_map,List.length_drop,Array.length_toList]
   omega
 
-theorem name_slot (read : readInfoAs 8 1 b = .ok f)
-    (parsed : metadata idx b .reference f = .ok md) (size : b.size ≤ Std.Usize.max)
+private theorem declared_slot (read : readInfoAs 8 1 b = .ok f)
+    (decl : Declarations idx b f o) (size : b.size ≤ Std.Usize.max)
     {i : Nat} {x : Spelling} (atName : (names f)[i]? = some x) :
     readName b f (firstNonlocal f + i) = ok x ∧ symbolAt idx f (firstNonlocal f + i) = x.query := by
   rw [names,List.getElem?_map,List.getElem?_drop,Array.getElem?_toList] at atName
@@ -74,7 +76,7 @@ theorem name_slot (read : readInfoAs 8 1 b = .ok f)
     have := (anonymous_table read empty).1
     have := (Array.getElem?_eq_some_iff.mp slot).1
     omega
-  have part := (declarations parsed).partition present
+  have part := decl.partition present
   have nz : firstNonlocal f ≠ 0 := Nat.ne_of_gt part.nonempty
   have gl : sym.binding ≠ 0 := fun h => Nat.not_lt_of_ge (Nat.le_add_right _ _) ((part.local_iff slot).mpr h)
   obtain ⟨s,bytes,atRow,same⟩ := Binding.read_row size (tables read) slot
@@ -101,10 +103,26 @@ private theorem scan_all {xs : List Spelling} {start : Nat} {read : Nat → Resu
     simp only [align,tail,bind_tc_ok]
     rfl
 
+theorem scan_declared (read : readInfoAs 8 1 b = .ok f)
+    (decl : Declarations idx b f o) (size : b.size ≤ Std.Usize.max) :
+    scanNames b f = ok (names f) := by
+  rw [scanNames,← firstNonlocal_input read,← declared_length read decl size,Nat.add_sub_cancel_left]
+  exact scan_all (fun _ _ slot => (declared_slot read decl size slot).1)
+
+theorem names_length (read : readInfoAs 8 1 b = .ok f)
+    (parsed : metadata idx b .reference f = .ok md) (size : b.size ≤ Std.Usize.max) :
+    firstNonlocal f + (names f).length = count f :=
+  declared_length read (declarations parsed) size
+
+theorem name_slot (read : readInfoAs 8 1 b = .ok f)
+    (parsed : metadata idx b .reference f = .ok md) (size : b.size ≤ Std.Usize.max)
+    {i : Nat} {x : Spelling} (atName : (names f)[i]? = some x) :
+    readName b f (firstNonlocal f + i) = ok x ∧ symbolAt idx f (firstNonlocal f + i) = x.query :=
+  declared_slot read (declarations parsed) size atName
+
 theorem scan_names (read : readInfoAs 8 1 b = .ok f)
     (parsed : metadata idx b .reference f = .ok md) (size : b.size ≤ Std.Usize.max) :
-    scanNames b f = ok (names f) := by
-  rw [scanNames,← firstNonlocal_input read,← names_length read parsed size,Nat.add_sub_cancel_left]
-  exact scan_all (fun _ _ slot => (name_slot read parsed size slot).1)
+    scanNames b f = ok (names f) :=
+  scan_declared read (declarations parsed) size
 
 end LinkReference.Batch
