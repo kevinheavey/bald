@@ -340,8 +340,9 @@ fn tokenize_inner<const IMPLICIT: bool>(
                         break;
                     }
                     if lld {
-                        if b[i..].starts_with(b"::") {
-                            i += 2;
+                        // LLD's bare words take `:` too: `a:*` is one glob.
+                        if b[i] == b':' {
+                            i += 1;
                             continue;
                         }
                         break;
@@ -392,6 +393,24 @@ fn tokenize_inner<const IMPLICIT: bool>(
                 if i == start {
                     return Err("invalid byte in unquoted version-script word; use quotes");
                 }
+                // `global:` and `local:` still open their scopes.
+                let keyword = lld
+                    .then(|| [&b"global:"[..], b"local:"].into_iter().find(|k| b[start..i].starts_with(k)))
+                    .flatten();
+                let start = if let Some(keyword) = keyword {
+                    let end = start + keyword.len() - 1;
+                    toks.push(Tok::Word(match shared {
+                        Some((segment, at)) => Text::shared(segment, at + start, end - start),
+                        None => Text::from(&b[start..end]),
+                    }));
+                    toks.push(Tok::Colon);
+                    if end + 1 == i {
+                        continue;
+                    }
+                    end + 1
+                } else {
+                    start
+                };
                 toks.push(Tok::Word(match shared {
                     Some((segment, at)) => Text::shared(segment, at + start, i - start),
                     None => Text::from(&b[start..i]),
