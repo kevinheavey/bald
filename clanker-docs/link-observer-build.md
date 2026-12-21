@@ -142,6 +142,32 @@ publication intact. These are implications of successful replay of
 the observations. Capture fidelity, the choice of operations by Rust
 and the native commit itself still require separate justification.
 
+## Extracted copy loop
+
+The [Aeneas reference job](../scripts/check-aeneas.sh) translates the
+normal control graph and typed operands of the actual
+[`copy_window`](../crates/bald-output-patch-windows/src/lib.rs) from
+Charon ULLBC. Starting at the successful length assertion, the
+[operand interpreter](../verification/aeneas/LinkWindowOperands.lean)
+tracks bounds through copies, references, comparisons and slice
+indexing. The [graph check](../verification/aeneas/LinkWindowControl.lean)
+follows both branch arms to the loop back edge and both suffix paths
+to return. It recovers the initial cursor, both copy conditions,
+both pairs of source and destination ranges and both cursor updates.
+The controls change individual operands and reverse an edge.
+
+[The iteration proof](../verification/aeneas/LinkWindowRefines.lean)
+checks both slices of every copy for arbitrary input lengths and
+arbitrary valid window lists. Replacing the window walk by this
+projection [preserves replay](../verification/aeneas/LinkWindowHistory.lean),
+including errors, the entire final file and the origin of every live
+field byte. Explicit unprotected stores use the equivalent empty list
+case. This proof assumes equally long input and output slices, the
+iterator delivering the recorded relative ranges in order, the usual
+slice and reborrow semantics and the primitive `copy_gap` copying the
+two slices. The control projection does not model pointer aliasing,
+the implementation of the iterator or the machine copy instructions.
+
 ## Reproduction and trust
 
 Use the toolchain and executable temporary filesystem described in

@@ -571,7 +571,34 @@ reference_model() (
     mkdir "$out/reference"
     cd "$v"
     PATH="$(dirname "$lean"):$PATH" LEAN_PATH="$out/reference" \
-        python3 "$root/scripts/compile-lean.py" --deps LinkReferenceProofs
+        python3 "$root/scripts/compile-lean.py" --deps LinkReferenceProofs LinkHistoryFootprint
+)
+
+# The iterator retains a borrow across its loop. Use the fork's typed
+# control projection here and check the operand and branch semantics
+# against the static history proof built by reference_model.
+patch_windows() (
+    mkdir "$out/windows"
+    cd "$out/windows"
+    export LEAN_PATH="$PWD:$out/reference:$libs"
+    frontend --ullbc --dest-file "$PWD/bald_output_patch_windows.ullbc" \
+        -- --locked -p bald-output-patch-windows --lib --no-default-features
+    "$aeneas" -backend lean -lean-control -dest . \
+        -control-function "copy=bald_output_patch_windows::copy_window" -control-data copy \
+        bald_output_patch_windows.ullbc
+    cp "$src"/LinkWindow*.lean .
+    local modules=(Control_bald_output_patch_windows LinkWindowOperands LinkWindowControl
+        LinkWindowRefines LinkWindowHistory LinkWindowChecks)
+    if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
+        echo "Unexpected declaration in the copy window refinement" >&2
+        exit 1
+    fi
+    local m thm
+    for m in "${modules[@]}"; do compile "$m.lean"; done | tee windows.log
+    for thm in decoded byte requests_eq publication; do
+        grep -Fxq "'LinkPatch.Extracted.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" windows.log
+    done
+    echo "Extracted Rust window copies agree with publication replay"
 )
 
 # Extract the full dispatcher as ordinary functions, independently
@@ -661,6 +688,7 @@ reference_check() (
     done
     fresh_check
     target_check
+    patch_windows
 )
 
 requirements() {
