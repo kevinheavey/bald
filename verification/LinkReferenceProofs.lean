@@ -93,6 +93,7 @@ run_cmd do
       ``ScriptData.capture, ``ScriptData.encoded, ``ScriptData.materialized, ``ScriptData.loaded_word,
       ``ScriptSymbols.declared, ``ScriptSymbols.object_value,
       ``ScriptSymbols.resolved, ``ScriptSymbols.evaluated, ``ScriptSymbols.published, ``ScriptSymbols.relocated,
+      ``Relr.Dynamic.Script.top_assert, ``Packing.ScriptLayout.empty_body,
       ``Packing.ScriptLayout.priority_order,
       ``Packing.ScriptLayout.selected, ``Packing.ScriptLayout.planned, ``Packing.ScriptLayout.scripted,
       ``Packing.ScriptLayout.replayed, ``Packing.ScriptLayout.positions, ``Packing.ScriptLayout.named_iff,

@@ -81,7 +81,7 @@ private theorem read_member {ps} {p : Plan ps} (ok : ds.mapM (read p) = .ok xs) 
 theorem evaluated {first : Job} (same : stable first j ds xs external) (m : a ∈ xs) :
     ∃ p, evaluate j external = some p ∧ ∃ d ∈ ds, ∃ k,
       p.symbols.lookup d.spelling = some (a.value,k) ∧ d.name.bytes = a.name.bytes ∧
-      owner p.groups d k a.value = .ok a.owner := by
+      owner p.groups p.symbols d k a.value = .ok a.owner := by
   have replay := same.2.2
   cases measured : measure j ds external with
   | error => simp [measured,Except.toOption] at replay

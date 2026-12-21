@@ -128,8 +128,10 @@ def assignmentSection (b : ByteArray) (f : FileInfo) (a : Symbol) (d : Assignmen
   need (names.kind == 3 && names.start + names.size ≤ b.size) "invalid section names"
   let pos := number b 40 8 + 64*a.sect
   let name ← nameAt b names (number b pos 4)
-  need (a.sect != 0 && row.flags &&& 2 != 0 && name == owner.name &&
-    number b (pos+16) 8 == owner.addr) "wrong script symbol section"
+  let addr := number b (pos+16) 8
+  let retained := row.size == 0 && owner.empty == some (name,addr)
+  need (a.sect != 0 && row.flags &&& 2 != 0 &&
+    ((name == owner.name && addr == owner.addr) || retained)) "wrong script symbol section"
 
 def placeParts (j : Job) (b : ByteArray)
     (resolve : FileInfo → List Segment → ResultOf (Part → ResultOf Nat))

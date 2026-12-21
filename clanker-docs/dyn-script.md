@@ -106,7 +106,7 @@ diagnostic.
 
 The composed grammar reads one SECTIONS block with assignments, explicit
 or implicit output addresses, exact and trailing-star patterns, multiple
-patterns within a selector, KEEP, in-body ASSERT with a simple quoted
+patterns within a selector, KEEP, top-level and in-body ASSERT with a simple quoted
 message, and data commands. Sort keys include SORT, SORT_BY_NAME,
 SORT_BY_ALIGNMENT, SORT_BY_INIT_PRIORITY, REVERSE and SORT_NONE. Names use letters, digits,
 dots, underscores and dollar signs. Evaluation uses the current environment in source order. The
@@ -117,7 +117,7 @@ for nonempty allocated PROGBITS and NOBITS inputs with neither SHF_MERGE
 nor SHF_EXCLUDE. It copies raw input bytes, assumes ordinary zero padding,
 and limits each in-body location-counter gap to 1 MiB.
 
-Further work includes file-qualified and general glob rules, PROVIDE, top-level ASSERT, INCLUDE, INSERT, forward references, quoted names,
+Further work includes file-qualified and general glob rules, PROVIDE, INCLUDE, INSERT, forward references, quoted names,
 special orphan policies, empty-section removal and integrating memory
 regions, overlays and program headers with this source interpreter.
 The image predicate here covers section data and script-assigned symbols.

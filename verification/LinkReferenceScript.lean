@@ -50,17 +50,37 @@ def select (ps : List Part) : List Script.Action → Option (Selection ps)
     return ⟨.check t :: rest.events,rest.left,rest.perm⟩
   | .bytes .. :: _ => none
 
+/-- A section with no storage may still bind symbols and check
+assertions. Keep its base for ADDR and for ELF section association,
+without adding a phantom output or a LOAD. -/
+def emptyName (name : String) := "\x01empty." ++ name
+
+def empty (ctx : Globals) (e : Script.Env) (c : Script.Command) (es : List Event) :
+    Option Script.Env := do
+  -- The first selector for an orphan name claims all its occurrences.
+  -- Later orphan commands cannot replace the size of that output.
+  if c.orphan && es.isEmpty then return e
+  let a ← Script.position e c 1
+  let sections := (c.name,Script.Section.mk a a 0 1)::e.sections
+  let symbols := (emptyName c.name,a,none)::e.symbols
+  if es.isEmpty then return {e with sections,symbols}
+  guard (e.dot ≤ a && a < 2^47)
+  let body := {e with dot := a,body := some c.name,sections,symbols}
+  let ds ← schedule ctx true body a es
+  guard (ds.padding == [0])
+  return {e with dot := a,sections,symbols := ds.symbols}
+
 def walk (ctx : Globals) (e : Script.Env) (ps : List Part) :
     List Script.Command → Option (Plan ps)
   | [] => if h : ps = [] then some ⟨[],by rw [h]; exact .refl _,e.symbols⟩ else none
   | c::cs => do
     if let some t := c.assignment then
-      return ← walk ctx (← Script.assign e c.name t) ps cs
+      return ← walk ctx (← Script.top e c.name t) ps cs
     let selected ← select ps c.body
     match h : inputs selected.events with
     | [] =>
-      guard selected.events.isEmpty
-      let rest ← walk ctx e selected.left cs
+      let env ← empty ctx e c selected.events
+      let rest ← walk ctx env selected.left cs
       return ⟨rest.groups,rest.perm.trans (by simpa [h] using selected.perm),rest.symbols⟩
     | p::tail =>
       if compatible : ∀ q ∈ tail, alike p q then

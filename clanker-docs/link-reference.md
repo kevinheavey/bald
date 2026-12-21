@@ -458,7 +458,16 @@ The planner consumes live contributions in selector order, including
 exact names, trailing stars, sorting, overlapping selectors and orphan
 insertion. A selector-only body with no matches emits no header.
 Top-level assignments to `.` and output addresses can refer to earlier
-sections.
+sections. `ASSERT` can appear between outputs or inside a body.
+The [empty-body proof](../verification/LinkReferenceScriptProofs.lean)
+checks that assignments and tests still run when an optional selector
+matches nothing. The output can publish equal start and end labels
+and report zero through `SIZEOF` without adding a LOAD. The reference
+associates its labels with the next allocated section, or the final
+preceding one. The [audit](../verification/LinkAudit.lean) also accepts a
+retained zero-size header with the original name and address. The
+[tests](../verification/link_reference_empty_sections.py) check both
+representations, changed owners and failed assertions.
 
 [Script definitions](../verification/LinkReferenceScriptSymbols.lean)
 can appear at top level or inside an output. For example, code can
@@ -617,8 +626,8 @@ data may share a writable load with the template. The planner counts
 PT_TLS in `SIZEOF_HEADERS`. The [TLS examples](link-tls.md#local-exec-access)
 describe alignment and validation.
 
-This subset excludes forward references in expressions and bodies that move the counter or test assertions without selecting
-any live input. COMMON
+This subset excludes forward references in expressions and nonzero
+advances in bodies without live inputs or generated data. COMMON
 allocations appear as synthetic `.bss` inputs.
 
 The [layout suite](../verification/link_reference_layout.py) runs scripts

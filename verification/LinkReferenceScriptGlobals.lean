@@ -9,7 +9,7 @@ open LinkObjects LinkResolve Relr.Dynamic
 
 def definitions (c : Script.Command) : List (String × Script.Tree) :=
   match c.assignment with
-  | some t => [(c.name,t)]
+  | some t => if c.name.isEmpty then [] else [(c.name,t)]
   | none => c.body.filterMap fun
     | .assign n t => some (n,t)
     | _ => none

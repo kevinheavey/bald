@@ -390,6 +390,8 @@ structure AssignmentOwner where
   index : Nat
   name : List Nat
   addr : Nat
+  /-- Some linkers retain the original zero-size section header. -/
+  empty : Option (List Nat × Nat) := none
   deriving DecidableEq
 
 structure Assignment where

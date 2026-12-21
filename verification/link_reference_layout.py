@@ -7,6 +7,7 @@ import struct
 import tempfile
 
 from link_reference_cursors import check_cursors
+from link_reference_empty_sections import check_empty
 from link_reference_script_data import check_data
 from link_reference_script_symbols import check_globals, check_symbols
 from link_reference import (
@@ -715,6 +716,7 @@ def check(ref, bald):
     check_kept_table(ref, linkers)
     extra = check_selectors(ref, gnu, files)
     extra += check_symbols(ref, linkers, gnu)
+    extra += check_empty(ref, linkers)
     extra += check_globals(ref, linkers)
     extra += check_data(ref, linkers, gnu)
     check_counter(ref, linkers, files)

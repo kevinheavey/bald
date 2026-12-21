@@ -54,17 +54,40 @@ theorem entire_body (as bs : List Script.Action) (xs : List Merge.Input) :
   | nil => simp [Script.distribution,Script.leftover]
   | cons a as ih => simp [Script.distribution,Script.leftover,ih,List.append_assoc]
 
+/-- Even without a contribution, execute every assignment and
+assertion. A successful zero-size body reserves no hidden padding. -/
+theorem empty_body {ctx : Globals} {e f : Script.Env} {c : Script.Command} {es : List Event}
+    (absent : inputs es = []) (active : es ≠ []) (ok : empty ctx e c es = some f) :
+    ∃ a, Script.position e c 1 = some a ∧ f.dot = a ∧
+      f.sections = (c.name,⟨a,a,0,1⟩)::e.sections ∧
+      interpret ctx {e with
+        dot := a,body := some c.name,sections := f.sections,
+        symbols := (emptyName c.name,a,none)::e.symbols} es = some ([],a,f.symbols) := by
+  have test : es.isEmpty = false := by simpa using active
+  simp only [empty,test,Bool.and_false,Bool.false_eq_true,ite_false] at ok
+  obtain ⟨a,pos,ok⟩ := Script.bind_ok.mp ok
+  obtain ⟨_,fit,ok⟩ := Script.bind_ok.mp ok
+  obtain ⟨ds,body,ok⟩ := Script.bind_ok.mp ok
+  obtain ⟨_,zero,ok⟩ := Script.bind_ok.mp ok
+  cases ok
+  have bound := of_decide_eq_true ((Bool.and_eq_true ..).mp (Script.guard_ok fit)).2
+  have result := scheduled (Nat.le_refl a)
+    (Nat.lt_trans bound (by decide : 2^47 < Place.bound)) body
+  rw [absent,eq_of_beq (Script.guard_ok zero)] at result
+  exact ⟨a,pos,rfl,rfl,result⟩
+
 /-- Replay the commands without any padding list as input. Each emitted
 row uses the address from the preceding environment and the piece
 addresses and final counter from direct body execution. -/
 inductive Execution (ctx : Globals) : Script.Env → List Part → List Script.Command → List Group → Bindings → Prop where
   | done {e} : Execution ctx e [] [] [] e.symbols
   | assign {e f ps t cs gs syms} {c : Script.Command} (cmd : c.assignment = some t)
-      (value : Script.assign e c.name t = some f) (rest : Execution ctx f ps cs gs syms) :
+      (value : Script.top e c.name t = some f) (rest : Execution ctx f ps cs gs syms) :
       Execution ctx e ps (c::cs) gs syms
-  | skip {e ps cs gs syms} {c : Script.Command} {s : Selection ps} (out : c.assignment = none)
-      (selected : select ps c.body = some s) (empty : s.events = [])
-      (rest : Execution ctx e s.left cs gs syms) : Execution ctx e ps (c::cs) gs syms
+  | skip {e f ps cs gs syms} {c : Script.Command} {s : Selection ps} (out : c.assignment = none)
+      (selected : select ps c.body = some s) (absent : inputs s.events = [])
+      (executed : empty ctx e c s.events = some f)
+      (rest : Execution ctx f s.left cs gs syms) : Execution ctx e ps (c::cs) gs syms
   | output {e ps cs gs current syms} {c : Script.Command} {s : Selection ps} {g : Group} {a : Nat}
       (out : c.assignment = none) (selected : select ps c.body = some s)
       (parts : inputs s.events = g.parts) (name : g.name = c.name.toList.map Char.toNat)
@@ -113,7 +136,7 @@ theorem planned {ctx : Globals} {ps : List Part} {cmds : List Script.Command}
         cases ok
         obtain ⟨seq,fixed,steps⟩ := ih pass
         exact ⟨by simpa only [empty,List.map_nil,List.nil_append] using seq,
-          fixed,.skip absent run (by simpa using Script.guard_ok skip) steps⟩
+          fixed,.skip absent run empty skip steps⟩
       · rename_i p tail picked
         split at ok <;> try contradiction
         obtain ⟨_,_,ok⟩ := Script.bind_ok.mp ok
