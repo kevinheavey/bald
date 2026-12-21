@@ -41,6 +41,37 @@ describe one run. The driver checks routes where needed by each test and
 allows valid fallback elsewhere. The optional native run checked 556 successful
 pairs, including 26 images with forwarding jumps, and both errors.
 
+## Fresh Lean links
+
+With `--lean`, [LinkHistoryReference](../verification/LinkHistoryReference.lean)
+also builds a new executable for every successful revision. It reads the
+captured command, ordered objects, original archive, GC switch and setting
+assignment (including the one-statement script). The [reference linker](link-reference.md)
+chooses its own winning definitions and layout without access to either
+Bald output or any cache. The driver runs each generated file in a separate
+process and requires the same exit status and output words as both Bald runs.
+Duplicate definitions and undefined symbols must fail at resolution in Lean too.
+The `rejected` theorem connects that failure to preservation of the previous
+Bald executable.
+
+The `publication` theorem connects a decoded, accepted record and a
+successful comparison to the bytes of a valid fresh Lean link.
+The history audit recovers the placement of its ordinary sections from
+that file. Both images agree on live fields and their winning input
+definitions. For a forwarded image the proof also relates the actual
+redirected fields to the fresh observations. The `promotion` theorem
+follows the same live PLT32 call across two revisions, first to the
+weak winner and then to the added strong definition. It rules out every
+cache row that would still return the weak winner. Following a retained
+entry in the repaired image reaches the new definition.
+
+The recorded command requests `--eh-frame-hdr`. Lean builds a compact
+frame stream and search index. The history checker decodes both Bald
+indexes and the Lean index against the live input ranges at their own
+placements. The [unwind theorem](../verification/LinkHistoryProofs.lean)
+shows that searching for the same instruction offset in a live input
+returns that input's range on both sides, even after movement.
+
 ## Replay in Lean
 
 [LinkLayoutReplay](../verification/LinkLayoutReplay.lean) reads pairs of actual
@@ -66,7 +97,7 @@ script. The fixture remains responsible for capturing the invocation and
 files faithfully. Each successful snapshot includes the
 [validated dependency paths](link-dependencies.md). Lean checks them
 against the command, then checks [unwind ranges](link-unwind.md) in
-both executable images, including the ranges of moved functions.
+all three executable images, including the ranges of moved functions.
 
 The driver damages each of the twelve fields in the promoted image separately
 and requires rejection by the Python checker. The Lean controls change a
@@ -78,7 +109,10 @@ replays check damage to the near jump opcode and displacement. Command
 replay also checks a redirected call, a relative word and an unrelated
 field in the same image. Rejection controls replace both snapshots with
 the same stale image, then separately replace just the after image.
-Each must fail for its expected reason. No damaged file is executed.
+A changed stack note requests an executable stack in both a successful
+and a rejected snapshot. Only the fresh reference profile rejects that
+request, so these controls catch skipped links and unrelated refusals.
+Each control must fail for its expected reason. No damaged file is executed.
 
 ## Reproduction
 
@@ -96,16 +130,19 @@ TMPDIR=/dev/shm python3 verification/link_history.py --linker target/debug/bald-
 Add `--triples` for the longer walk. The proof script builds
 `LinkHistoryAudit` once, so each negative control can run
 [LinkReplay](../verification/LinkReplay.lean) in a fresh process without
-rechecking the audit definitions. With those modules on `LEAN_PATH`,
-the following also replays layouts and runs the negative controls,
-then checks the command manifest. Keep the snapshot directory outside
-the checkout. Use an absolute temporary path without spaces.
+rechecking the audit definitions. With the pinned toolchain, these commands
+build the required modules and save a manifest for independent replay.
+Keep the snapshot directory outside the checkout and use an absolute
+temporary path without spaces.
 
 ```sh
 work=$(mktemp -d /dev/shm/link-history.XXXXXX)
+export LEAN_PATH="$work" BALD_LEAN_BIN="$work"
+(cd verification && python3 ../scripts/compile-lean.py --deps LinkHistoryProofs LinkLayoutReplay --exe LinkReplay)
 python3 verification/link_history.py --linker target/debug/bald-elf \
   --work-dir "$work" --lean --manifest "$work/links"
-lean -DwarningAsError=true --run verification/LinkReplay.lean < "$work/links"
+# Optional offline replay without executing any images
+"$work/LinkReplay" < "$work/links"
 ```
 
 These histories test the production driver, cache and machine execution for

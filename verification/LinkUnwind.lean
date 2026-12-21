@@ -250,21 +250,23 @@ instance (wanted : List Span) (t : Tables) : Decidable (Consistent wanted t) := 
   unfold Consistent
   infer_instance
 
-def audit (objects : List ByteArray) (j : Job) (l : Layout) (b : ByteArray) : ResultOf Unit := do
+def audit (objects : List ByteArray) (j : Job) (l : Layout) (b : ByteArray)
+    (compact := false) : ResultOf Unit := do
   let wanted ← expected objects j l
-  let tables ← output b
+  let tables ← output b compact
   need (decide (Consistent wanted tables)) "unwind coverage mismatch"
 
-def Certified (objects : List ByteArray) (j : Job) (l : Layout) (b : ByteArray) : Prop :=
-  ∃ wanted t, expected objects j l = .ok wanted ∧ output b = .ok t ∧ Consistent wanted t
+def Certified (objects : List ByteArray) (j : Job) (l : Layout) (b : ByteArray)
+    (compact := false) : Prop :=
+  ∃ wanted t, expected objects j l = .ok wanted ∧ output b compact = .ok t ∧ Consistent wanted t
 
-theorem audit_sound {objects j l b u} (h : audit objects j l b = .ok u) :
-    Certified objects j l b := by
+theorem audit_sound {objects j l b compact u} (h : audit objects j l b compact = .ok u) :
+    Certified objects j l b compact := by
   unfold audit at h
   cases src : expected objects j l with
   | error e => simp [src, Bind.bind, Except.bind] at h
   | ok wanted =>
-    cases read : output b with
+    cases read : output b compact with
     | error e => simp [src, read, Bind.bind, Except.bind] at h
     | ok t =>
       refine ⟨wanted,t,src,read,?_⟩
@@ -326,8 +328,8 @@ theorem Consistent.coverage {wanted t} (ok : Consistent wanted t) (pc : Nat) (s 
   · rintro ⟨⟨r,mem,rfl⟩,hc⟩
     exact ⟨r,(search_exact ok.2.2 pc r).mpr ⟨mem,hc⟩,rfl⟩
 
-theorem Certified.lookup {objects j l b} (cert : Certified objects j l b) :
-    ∃ t, output b = .ok t ∧ ∀ pc s,
+theorem Certified.lookup {objects j l b compact} (cert : Certified objects j l b compact) :
+    ∃ t, output b compact = .ok t ∧ ∀ pc s,
       (∃ r, search t.index pc = some r ∧ r.span = s) ↔ Live objects j l s ∧ Contains s pc := by
   obtain ⟨wanted,t,src,parsed,ok⟩ := cert
   exact ⟨t,parsed,fun pc s => (ok.coverage pc s).trans (and_congr_left' (expected_exact src s))⟩
