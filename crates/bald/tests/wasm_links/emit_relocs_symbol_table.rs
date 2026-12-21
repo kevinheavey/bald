@@ -275,3 +275,19 @@ fn emit_relocs_shared_library_lists_the_stack_pointer_with_the_bases() {
         assert_eq!(linking_symbols(&bald), expected, "{mode}");
     }
 }
+
+/// With cooperative threading, wasm-ld 23 lists its imported
+/// `__wasm_set_tls_base` and `__wasm_get_tls_base` after the PIC bases.
+#[test]
+fn emit_relocs_cooperative_pic_lists_the_tls_base_imports() {
+    let Some(temp) = wasm_setup() else { return };
+    let dir = temp.path();
+    let lib = wasm_compile_o2(dir, "lib", "int add(int a, int b) { return a + b; }\n", &["-fPIC"]);
+    for mode in ["-shared", "-pie"] {
+        let args = ["--cooperative-threading", "--experimental-pic", "--emit-relocs", mode, "--no-entry"];
+        let (reference, bald) = link_both(dir, &args, std::slice::from_ref(&lib));
+        let expected = linking_symbols(&reference);
+        assert!(expected.iter().filter(|s| *s == "0 0x10 ?").count() == 2, "{mode}: {expected:?}");
+        assert_eq!(linking_symbols(&bald), expected, "{mode}");
+    }
+}

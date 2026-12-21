@@ -166,6 +166,7 @@ import LinkReferenceDynamicRttiProofs
 import LinkReferenceDynamicRttiPath
 import LinkReferenceDynamicActionProofs
 import LinkReferenceDynamicTlsStartupProofs
+import LinkReferenceDynamicTlsRelaxProofs
 import LinkReferenceDynamicTlsLanguageProofs
 import LinkReferenceDynamicTlsRtti
 import LinkReferenceDynamicTlsRuntimeProofs
@@ -258,6 +259,9 @@ run_cmd do
     ``LinkReference.Dynamic.Libc.localExec, ``LinkReference.Dynamic.Libc.executableByte,
     ``LinkReference.Dynamic.ExecTls.sharing, ``LinkReference.Dynamic.Libc.executableLocal,
     ``LinkReference.Dynamic.Libc.executableInitial,
+    ``LinkReference.Dynamic.ExecTls.footprint, ``LinkReference.Dynamic.ExecTls.localFootprint,
+    ``LinkReference.Dynamic.ExecTls.replaced, ``LinkReference.Dynamic.ExecTls.moduleLoad,
+    ``LinkReference.Dynamic.Libc.relaxed, ``LinkReference.Dynamic.TlsStartup.relaxed,
     ``LinkReference.Dynamic.TlsUse.Dso.reopened, ``LinkReference.Dynamic.TlsUse.Dso.sized,
     ``LinkReference.Dynamic.TlsUse.Dso.storage, ``LinkReference.Dynamic.TlsUse.Dso.callable,
     ``LinkReference.Dynamic.TlsUse.Dso.separate,
@@ -294,6 +298,7 @@ run_cmd do
     ``LinkReference.Dynamic.Libc.personality, ``LinkReference.Dynamic.Libc.exceptionTable,
     ``LinkReference.Dynamic.Libc.dispatch,
     ``LinkReference.Dynamic.Exceptions.terminal, ``LinkReference.Dynamic.Libc.filters,
+    ``LinkReference.Dynamic.Libc.dormant,
     ``LinkReference.Dynamic.Libc.rustFilters, ``LinkReference.Dynamic.Libc.catchType,
     ``LinkReference.Dynamic.Rtti.first, ``LinkReference.Dynamic.Rtti.unique,
     ``LinkReference.Dynamic.Rtti.finite, ``LinkReference.Dynamic.Rtti.accepted,

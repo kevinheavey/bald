@@ -18,7 +18,7 @@ def covers (s : Source) (l : Layout) (r : Resolve) : Bool :=
       | some k => a.kind != .literal &&
           match r k with
           | some d => ids.contains d.sectionId
-          | none => a.weakUndef
+          | none => a.weakUndef && LinkResolve.weakOnly s.input k
 
 def covered (s : Source) (l : Layout) := covers s l (oracle s.input)
 
@@ -36,6 +36,17 @@ def expected (s : Source) :=
   (sites s (oracle s.input)).map fun a => a.addend % modulus
 
 variable {s : Source} {x y : Output}
+
+/-- A missing live target requires both a weak slot and no strong
+declaration of this name anywhere in the selected input. -/
+theorem Correct.missing (h : Correct s x) {a : Site} {k : Nat}
+    (mem : a ∈ sites s (oracle s.input)) (named : a.key = some k)
+    (absent : oracle s.input k = none) :
+    a.weakUndef ∧ ⟨k,false⟩ ∉ (LinkResolve.select s.input).flatMap LinkResolve.Object.refs := by
+  have placement := (Bool.and_eq_true _ _).mp h.placed
+  have target := ((Bool.and_eq_true _ _).mp (List.all_eq_true.mp placement.2 a mem)).2
+  rw [named] at target
+  simpa [absent,LinkResolve.weakOnly] using ((Bool.and_eq_true _ _).mp target).2
 
 theorem Correct.observations_eq (h : Correct s x) :
     observations x = expected s := by

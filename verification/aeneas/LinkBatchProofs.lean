@@ -14,6 +14,8 @@ import LinkBatchLld
 import LinkBatchKindWriters
 import LinkBatchDisabled
 import LinkBatchFileIds
+import LinkBatchEncounter
+import LinkBatchSkips
 import LinkStorageBlock
 import Lean
 
@@ -36,6 +38,15 @@ run_cmd do
       ``LinkReference.Keys.candidate_ok, ``LinkReference.Keys.hit_for,
       ``KeyNumbers.shard_offsets, ``LinkReference.Scatter.offsets,
       ``LinkReference.Scatter.separated, ``LinkReference.Scatter.position,
+      ``LinkReference.Scatter.bump_count, ``LinkReference.Scatter.tallied,
+      ``LinkReference.Scatter.Stored.unwritten, ``LinkReference.Scatter.Stored.put,
+      ``LinkReference.Scatter.Stored.read, ``LinkReference.Scatter.Stored.full,
+      ``LinkReference.Scatter.Positioned.advance, ``LinkReference.Scatter.scatter,
+      ``LinkReference.Scatter.Sorted.range, ``LinkReference.Scatter.by_file,
+      ``suffix_fits, ``sort_files, ``SortedFiles.labels, ``SortedFiles.encounter, ``GatheredImage.ordered,
+      ``LinkReference.Scatter.tested, ``LinkReference.Scatter.noted, ``LinkReference.Scatter.masked,
+      ``LinkReference.Scatter.MaskOf.skip, ``labels_from_rows, ``extras_of_bucket,
+      ``make_mask, ``file_extras, ``Masked.file, ``SortedFiles.masked, ``GatheredImage.masked,
       ``KeyNumbers.occurrence_key, ``LinkReference.Keys.saved_value, ``LinkReference.Keys.choice,
       ``LinkReference.Keys.retained, ``LinkReference.Keys.reprobe, ``LinkReference.Keys.same_cell,
       ``LinkReference.Keys.cell_key, ``LinkReference.Keys.chosen,

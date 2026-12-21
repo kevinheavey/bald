@@ -54,12 +54,20 @@ def auxiliary (j : Job) (r : Option Stream.Regions) (b : ByteArray)
 def tlsLoad (j : Job) (r : Option Stream.Regions) (b : ByteArray) :=
   auxiliary j r b fun p => isTls p.flags
 
+/-- Output alignment can exceed every input's alignment. Recover
+the requirement from the script, independent of the ELF section table. -/
+def tlsAlignment (j : Job) (r : Option Stream.Regions) (b : ByteArray) : Nat := Id.run do
+  let some src := j.options.script | return 1
+  let some p := ScriptLayout.replay src (measured j r) (ScriptLayout.tableSize b) | return 1
+  return p.groups.foldl (fun a g => if isTls g.first.flags then max a g.align else a) 1
+
 def Correct (j : Job) (r : Option Stream.Regions) (l : Layout) (b : ByteArray) :=
   ∀ src ∈ j.options.script,
     let result := ScriptLayout.replay src (measured j r) (ScriptLayout.tableSize b)
     PhysicalAt (measured j r) (loads b) (ScriptLayout.tableSize b) ∧
     (∀ h ∈ loads b, h.segment.kind = 0x6474e550 →
-      h.physical = (auxiliary j r b ScriptLayout.frameIndex).getD h.segment.vaddr) ∧
+      h.physical = (auxiliary j r b ScriptLayout.frameIndex).getD h.segment.vaddr ∧
+      ∀ p ∈ result, ∀ g ∈ p.groups, ScriptLayout.frameIndex g.first → h.align = g.align) ∧
     (j.parts.any (·.block.unwind)) = r.isSome ∧
       result.isSome = true ∧ ∀ p ∈ result, ∀ g ∈ p.groups, Matches r l g
 

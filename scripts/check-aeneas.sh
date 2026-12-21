@@ -159,7 +159,7 @@ control_check() {
     printf '%s\n' Dispatch Transaction Publication Movement Selection DemandPaths Allocation Retention Planner \
         Tables Imports Writer Layout Hash Emit Plt Tls GotFlow FlowSlots Flow Placement PlacementScript \
         Records Headers Wire WireSwap MergeNames MergeRank MergeLookup MergePacking BackendRoutes AuthPaths \
-        ScanPaths ScratchPaths ArchivePaths ArchiveQueue ArchivePublication Occurrences Provider OrderKey OrderSort \
+        ScanPaths ScratchPaths ArchivePaths ArchiveQueue ArchivePublication Occurrences Scatter ShardWorker Provider OrderKey OrderSort \
         PltRisc PltWords PltI386 RestartPaths |
         xargs -P "$jobs" -n 1 bash -ec '"$lean" -DwarningAsError=true --run "$1.lean"' _
 }
@@ -561,7 +561,7 @@ target_check() (
     local_assignment
     global_assignment
     cp "$v/LinkComdat.lean" "$src"/LinkComdat{Mask,Rows,Select,Owners,Shards,Writers}.lean \
-        "$src"/Mark{Hot,Mask}.lean "$src"/LinkKey*.lean \
+        "$src"/Mark{Hot,Mask}.lean "$src"/LinkKey*.lean "$src"/LinkScatter*.lean \
         "$src"/LinkTarget*.lean "$src"/LinkSlot*.lean "$src"/LinkNative*.lean \
         "$src"/LinkLocal*.lean "$src"/LinkGlobal*.lean "$src"/LinkStorage*.lean "$src"/LinkSelection*.lean "$src"/LinkBatch*.lean .
     cp "$src"/LinkBinding{Common,Strict}.lean "$src"/LinkCommon*.lean .
@@ -581,7 +581,8 @@ target_check() (
         LinkKeyGather LinkKeyMark LinkKeyChunks LinkKeyWords LinkKeyWindow
         LinkKeyPlan LinkKeyHome LinkKeyCoverage LinkKeyRanges
         LinkKeyItems LinkKeyLive LinkKeyDirectory LinkKeyGathered LinkKeyRoute
-        LinkScatterRows LinkScatterOffsets
+        LinkScatterRows LinkScatterOffsets LinkScatterCounts LinkScatterStore LinkScatterWalk LinkScatterRanges
+        LinkScatterMask LinkScatterSkip
         LinkTarget LinkTargetLookup LinkTargetWeak LinkTargetImports LinkTargetSource
         LinkTargetReserved LinkTargetBounds LinkTargetWrite LinkTargetRefines LinkTargetRead LinkTargetInput
         LinkTargetRow LinkTargetPhysical LinkTargetLocal LinkTargetExports
@@ -603,7 +604,8 @@ target_check() (
         LinkBatchKindRows LinkBatchDeclarations LinkBatchNormalize LinkBatchKindWriters LinkBatchRetained
         LinkBatchActive LinkBatchUsed LinkBatchMetadata LinkBatchCollected
         LinkBatchSpelling LinkBatchWidths LinkBatchGathered LinkBatchDisabled
-        LinkBatchDirectory LinkBatchFileIds LinkBatchProofs)
+        LinkBatchDirectory LinkBatchFileIds LinkBatchBuckets LinkBatchEncounter
+        LinkBatchMasked LinkBatchSkips LinkBatchProofs)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' \
         "$out"/{SymbolInput,RelaInput}/{Types,FunsExternal,Funs}.lean "$out"/ResolveTarget/{Types,Funs}.lean \
         "$out"/Eligible/{Types,Funs}.lean "$out/RelrInput.lean" "${modules[@]/%/.lean}"; then
@@ -621,7 +623,7 @@ reference_model() (
     mkdir "$out/reference"
     cd "$v"
     PATH="$(dirname "$lean"):$PATH" LEAN_PATH="$out/reference" \
-        python3 "$root/scripts/compile-lean.py" --deps LinkReferenceProofs LinkHistoryOperands LinkHistorySections LinkPatchEvidence LinkRetainedHistory
+        python3 "$root/scripts/compile-lean.py" --deps LinkReferenceProofs LinkHistoryOperands LinkHistorySections LinkPatchEvidence LinkRetainedHistory LinkHistoryArchProofs
 )
 
 # Translate the complete validated field operation, including the
@@ -691,6 +693,32 @@ patch_comparisons() (
         grep -Fxq "'LinkPatch.Scan.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" comparisons.log
     done
     echo "Extracted Rust comparison decisions agree with publication replay"
+)
+
+# The nested Rust loops share the same input, deletion and output
+# coordinates as the RV64 replay. Recover all three GapCopy fields.
+patch_cuts() (
+    mkdir "$out/cuts"
+    cd "$out/cuts"
+    export LEAN_PATH="$PWD:$out/fields:$out/reference:$libs"
+    frontend --ullbc --start-from crate::gap_copies --dest-file "$PWD/bald_input_patch_spans.ullbc" \
+        -- --locked -p bald-input-patch-spans --lib --no-default-features
+    "$aeneas" -backend lean -lean-control -dest . \
+        -control-function 'copies=bald_input_patch_spans::gap_copies' -control-data copies \
+        bald_input_patch_spans.ullbc
+    cp "$src"/LinkCut*.lean .
+    local modules=(Control_bald_input_patch_spans LinkCutOperands LinkCutControl LinkCutChecks LinkCutHistory)
+    if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
+        echo "Unexpected declaration in the relaxed patch proof" >&2
+        exit 1
+    fi
+    python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs "$jobs" \
+        --flag=-DwarningAsError=true "${modules[@]}" | tee cuts.log
+    local thm
+    for thm in coordinates publication; do
+        grep -Fxq "'LinkPatch.Relax.Extracted.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" cuts.log
+    done
+    echo "Extracted GapCopy fields agree with relaxed publications and loaded bytes"
 )
 
 # The iterator retains a borrow across its loop. Use the fork's typed
@@ -816,6 +844,7 @@ reference_check() (
     patch_fields
     patch_windows
     patch_comparisons
+    patch_cuts
 )
 
 requirements() {

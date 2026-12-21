@@ -53,6 +53,7 @@ structure Certificate (x : Input) (b : ByteArray) where
   tables : Unwind.Tables
   regions : Option Stream.Regions
   template : Tls.Audit.Valid b x.tls layout block (Script.tlsLoad x.reserved regions b)
+    (Script.tlsAlignment x.reserved regions b)
   decoded : Stream.read b x.records.length = .ok ⟨tables,regions⟩
   script : Script.Correct x.reserved regions layout b
   correct : Stream.Correct b (x.records.map (placed layout)) tables
@@ -65,7 +66,8 @@ def check (x : Input) (b : ByteArray) (stripped : Bool) : ResultOf (Certificate 
   let body := Tls.Audit.code x.job tpl
   let tls := Tls.Audit.withParts x.job x.tls tpl
   if scope : Supported body ∧ InCode x ∧ Contained tls then
-    if ht : Tls.Audit.Valid b x.tls l tpl (Script.tlsLoad x.reserved stream.regions b) then
+    if ht : Tls.Audit.Valid b x.tls l tpl (Script.tlsLoad x.reserved stream.regions b)
+        (Script.tlsAlignment x.reserved stream.regions b) then
       if ok : verifyAt body l b ∧ validateAt tls.source l b then
         if script : Script.Correct x.reserved stream.regions l b then
           if good : Stream.Correct b (x.records.map (placed l)) stream.tables then

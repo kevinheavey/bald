@@ -74,7 +74,7 @@ theorem override (base : LinkOptions) (r : Roots) :
 /-- Script references demand the same providers as strong undefined
 command-line names. The chosen entry still precedes all the roots. -/
 theorem requests (base : LinkOptions) (explicit : Bool) (r : Roots) :
-    (applyRoots base explicit r).command.refs =
+    (applyRoots base explicit r).command.required =
       ((entry base explicit r :: base.forced) ++ r.externals).map
         (fun n => Ref.mk (key n.bytes) false) := rfl
 

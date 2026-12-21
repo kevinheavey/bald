@@ -68,9 +68,21 @@ pub fn ordinary_position(claimed: &[bald_lto_resolution::ClaimedFile<'_>]) -> us
 /// ld.lld's generated objects go in command-line order at the first claimed
 /// file, as GNU ld puts them, so their sections (`.init_array` entries)
 /// precede later native objects' (LLD #38738 appended them after them all).
-pub fn lld_position(positions: &[usize], claimed: &[bald_lto_resolution::ClaimedFile<'_>]) -> usize {
+/// With an archive index order the inputs are in load order instead (unread
+/// members first, at rank 0) and a claim's position is its load rank, so
+/// compare ranks; comparing input positions there put the output before
+/// `crt1.o` and `crtbeginT.o`, where static unwinding cannot see its
+/// `.eh_frame`.
+pub fn lld_position(
+    positions: &[usize],
+    claimed: &[bald_lto_resolution::ClaimedFile<'_>],
+    ranks: Option<&[usize]>,
+) -> usize {
     let first = ordinary_position(claimed);
-    positions.partition_point(|&position| position < first)
+    match ranks {
+        Some(ranks) => positions.partition_point(|&position| ranks[position] < first),
+        None => positions.partition_point(|&position| position < first),
+    }
 }
 
 /// A group-revisit claim arrives after the plain inputs already read, even
@@ -162,7 +174,7 @@ pub fn next_claim_name<'link>(
 
 #[cfg(test)]
 mod tests {
-    use super::{ranks, read_frontier, restore_deferred};
+    use super::{lld_position, ranks, read_frontier, restore_deferred};
     use bald_input_types::{LtoUnit, RawInput};
 
     fn units() -> Vec<LtoUnit<'static>> {
@@ -228,6 +240,28 @@ mod tests {
         let raw: Vec<_> = units.iter().map(RawInput::Lto).collect();
         let order = ranks(&raw, &[], &[0, 2, 1, 0], None);
         assert!(order[0] < order[2] && order[2] < order[1] && order[1] < order[3]);
+    }
+
+    fn claim(index: usize) -> [bald_lto_resolution::ClaimedFile<'static>; 1] {
+        let mut claim = bald_lto_resolution::ClaimedFile {
+            id: bald_lto_abi::PluginId(0).claim(bald_lto_abi::LocalHandle(0)),
+            mode: bald_lto_resolution::ClaimMode::Loaded,
+            name: "lib.a(unit.o)",
+            position: Default::default(),
+            symbols: Vec::new(),
+            excluded: false,
+        };
+        claim.position.index = index;
+        [claim]
+    }
+
+    #[test]
+    fn lld_output_takes_the_claimed_members_load_slot() {
+        // Unread members 4 and 5 lead at rank 0; then crt1.o 0, main.o 1, the
+        // claimed member 2 (its position is its load rank, 3) and object 3.
+        let ranks = [1, 2, 3, 4, 0, 0];
+        assert_eq!(lld_position(&[4, 5, 0, 1, 3], &claim(3), Some(&ranks)), 4);
+        assert_eq!(lld_position(&[0, 1, 3, 4, 5], &claim(2), None), 2);
     }
 
     #[test]

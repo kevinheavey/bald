@@ -28,7 +28,10 @@ def lsda (lang : Language) (b : ByteArray) (start limit len : Nat) : ResultOf (L
   need (p < limit && bytes b p == 1) "expected ULEB128 call sites"
   let (size,first) ← uleb b (p+1) limit
   let stop := first+size
-  need ((size > 0 || (!handler && !lang.rustStd)) && stop ≤ limit) "invalid call-site table size"
+  -- GCC duplicates the C++ actions and type table into a partition
+  -- even if every throwing call moved out of it. Check these dormant
+  -- records and their relocations below, just like an active table.
+  need ((size > 0 || !lang.rustStd) && stop ≤ limit) "invalid call-site table size"
   let mut prev := 0
   let mut pos := first
   let mut roots := []

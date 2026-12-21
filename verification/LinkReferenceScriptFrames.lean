@@ -11,7 +11,7 @@ def width (rs : List Frames.Record) :=
   Cfi.cie.length + (rs.map fun r => 16+r.instructions.length).sum + 4
 
 def part (obj : Object) (id : Nat) (label : String) (align size : Nat) : Part :=
-  ⟨⟨obj,id,[],true,true,[]⟩,size,2,false,LinkReserved.ascii label,align,[],0⟩
+  ⟨⟨obj,id,[],true,true,[],none⟩,size,2,false,LinkReserved.ascii label,align,[],0⟩
 
 def retain (ps : List Part) (rs : List Frames.Record) :=
   rs.filter fun r => ps.any fun p => p.block.id == r.code
@@ -39,7 +39,7 @@ def index (os : List OutputSection) :=
 
 def program (s : OutputSection) : Program :=
   let n := s.placed.stop-s.placed.addr
-  ⟨⟨0x6474e550,s.file,s.placed.addr,n,n⟩,4,4,s.placed.group.load.getD s.placed.addr⟩
+  ⟨⟨0x6474e550,s.file,s.placed.addr,n,n⟩,4,s.placed.group.align,s.placed.group.load.getD s.placed.addr⟩
 
 structure Data where
   blocks : List Block := []

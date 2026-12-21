@@ -7,6 +7,7 @@ The static and dynamic protocols use whitespace-free arguments.
 
 import link_patch_capture
 import link_decision_capture
+import link_relax_capture
 
 CONFIG = '''
     {
@@ -132,7 +133,8 @@ def instrument(crate: str, source: str, *, driver=(CONFIG, UNITS, SELECTED)) -> 
             eprintln!("BALD_PULL - {} -", member);
         }""")
     elif crate == link_decision_capture.CRATE:
-        insert(link_decision_capture.ANCHOR, link_decision_capture.CAPTURE, before=True)
+        insert(link_decision_capture.ANCHOR, link_decision_capture.CAPTURE + link_relax_capture.CAPTURE,
+               before=True)
     elif crate == "bald-output-patch":
         insert(link_patch_capture.ANCHOR, link_patch_capture.CAPTURE)
         insert("let parallel = bald_output_patch_windows::parallel_windows(par, &mut map, &operations);", """

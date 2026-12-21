@@ -170,7 +170,7 @@ theorem physical_member {r : Request} {j : Job} (ok : prepare r = .ok j)
       b.lazyMembers (r.regular.length + before.length) = .ok rows ∧
       i = before.length + k ∧ rows[k]? = some data ∧
       b.Physical false k data ∧
-      unitFile (r.regular.length+i) data .reference = .ok u ∧
+      indexUnit (r.regular.length+i) data .reference = .ok u ∧
       i < j.source.input.archive.length := by
   obtain ⟨os,files,inputs⟩ := input_declarations ok
   rw [read] at files

@@ -80,6 +80,9 @@ _start:
   RAM (rw) : ORIGIN = {base + 0x4000:#x}, LENGTH = 16K
 }}
 """ if banked else ""
+                if banked and i % 3 == 1:
+                    memory = memory.replace(f"{base + 0x4000:#x}", "ORIGIN(ROM) + LENGTH(ROM) + 4K")
+                    memory = memory.replace("16K", "MIN(16K, 1 << 15)")
                 rom, ram = (" >ROM", " >RAM") if banked else ("", "")
                 if banked and i % 2:
                     ram += " AT>ROM"
@@ -88,6 +91,11 @@ _start:
                 value = "LENGTH(RAM)" if banked else "0x1030407090"
                 if banked and i % 2:
                     value = "LOADADDR(.data)"
+                if banked and i % 3 == 2:
+                    memory += 'REGION_ALIAS("FLASH", ROM); REGION_ALIAS("WORK", RAM);\n'
+                    ram = ram.replace(">RAM", ">WORK").replace("AT>ROM", "AT>FLASH")
+                    data_at = "ORIGIN(WORK)"
+                    value = value.replace("LENGTH(RAM)", "LENGTH(WORK)")
                 (work / script).write_text(f"""/* Generated test input */
 {memory}SECTIONS {{
   .text {address} + {bump} * 4096 : {{

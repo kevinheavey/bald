@@ -4,7 +4,7 @@ from pathlib import Path
 import shutil
 import struct
 
-from link_reference_tools import assemble, execute, require, run, symbols
+from link_reference_tools import assemble, at, execute, require, run, symbols
 
 
 SOURCE = """
@@ -84,6 +84,7 @@ def check_phdr(ref, linkers, loads):
         (split, [5, 5, 6], [6, 1, 1, 1, 0x6474e551]),
         (banks, [5, 5, 6], [6, 1, 1, 1, 0x6474e551]),
         (SOURCE.replace("0x402000", "0x401080"), [5, 5, 6], [6, 1, 1, 1, 0x6474e551]),
+        (SOURCE.replace("0x401000", "0x400000 + SIZEOF_HEADERS"), [5, 5, 6], [6, 1, 1, 1, 0x6474e551]),
     ]):
         script.write_text(source)
         for i, linker in enumerate([[ref], *family]):
@@ -106,6 +107,9 @@ def check_phdr(ref, linkers, loads):
             if n == 6:
                 require(struct.unpack_from("<QQ", data, actual[1][1]+8) == (0x1080, 0x401080),
                         (linker, n, actual))
+            if n == 7:
+                entry, = struct.unpack_from("<Q", data, 24)
+                require(entry == 0x400000+64+56*len(kinds), (linker, "unexpected front padding"))
             if n != 2:
                 require(actual[0][2] == 0x400000, (linker, n, "header coverage"))
             if i == 0:
@@ -116,6 +120,9 @@ def check_phdr(ref, linkers, loads):
             # Omit the entire section directory. Recover all extents from the script.
             run(ref, "--audit-stripped", without_sections(data), *inputs)
 
+    script.write_text(SOURCE.replace("0x401000", "0x400000 + SIZEOF_HEADERS - 1"))
+    run(ref, "-o", "overlap-headers", *inputs, failure="invalid declared load map")
+    require(not Path("overlap-headers").exists(), "published overlapping ELF headers")
     script.write_text(SOURCE)
     good = Path("declared-0-0").read_bytes()
     changes = [
@@ -148,9 +155,10 @@ def check_phdr(ref, linkers, loads):
         script.write_text(SOURCE.replace(before, after))
         run(ref, "-o", "bad-plan", *inputs, failure=reason)
         require(not Path("bad-plan").exists(), (before, after))
+    check_header_words(ref)
     external += check_bss_load(ref, family, loads)
     external += check_physical(ref, family, script, obj)
-    return external + check_remap(ref, family, script, obj), len(changes) + 2
+    return external + check_remap(ref, family, script, obj), len(changes) + 4
 
 
 def check_remap(ref, family, script, obj):
@@ -303,3 +311,61 @@ def many_outputs(ref, loads, count, obj):
         start = names+name
         require(data[start:data.index(0, start)] == f".slot{index}".encode(), ("script order", pos))
         require((kind, flags, addr, length) == (8, 3, 0x402004+pos, 1), ("script row", index))
+
+def check_header_words(ref):
+    # __start_meta takes the section-boundary fallback path. The alias,
+    # both emitted words and the relocation must see the declared map.
+    obj = assemble("front", """
+        .globl _start
+        _start:
+          lea __ehdr_start(%rip),%rsi
+          mov $7,%edi
+          cmp %rsi, payload(%rip)
+          jne finish
+          cmp %rsi, payload+8(%rip)
+          jne finish
+          cmp $0x400000,%rsi
+          jne finish
+          lea __start_meta(%rip),%rdi
+          mov (%rdi),%edi
+        finish:
+          mov $60,%eax
+          syscall
+        .section meta,"a",@progbits
+          .long 42
+        .section .note.GNU-stack,"",@progbits
+    """)
+    script = Path("front.ld")
+    script.write_text("""
+    PHDRS {
+      boot PT_LOAD FILEHDR PHDRS FLAGS(5);
+      ro PT_LOAD FLAGS(4);
+      ram PT_LOAD FLAGS(6);
+    }
+    SECTIONS {
+      .text 0x400000 + SIZEOF_HEADERS : { *(.text) } :boot
+      head = __ehdr_start;
+      meta 0x401000 : { *(meta) } :ro
+      .payload 0x402000 : { payload = .; QUAD(head) QUAD(__ehdr_start) } :ram
+    }
+    """)
+    args = ["-e", "_start", "-T", script, obj]
+    path = Path("front")
+    run(ref, "-o", path, *args)
+    execute(path, 42)
+    data = path.read_bytes()
+    table = symbols(path)
+    require(table["head"][0] == table["__ehdr_start"][0] == 0x400000, "stale header alias")
+    pos = at(data, 0x402000)
+    require(struct.unpack_from("<QQ", data, pos) == (0x400000, 0x400000), "stale header words")
+    run(ref, "--check", path, *args)
+    run(ref, "--audit", path, *args)
+    run(ref, "--audit-stripped", without_sections(data), *args)
+    for off in (pos, pos+8):
+        bad = bytearray(data)
+        struct.pack_into("<Q", bad, off, 0x3ff000)
+        prior = without_sections(bad)
+        run(ref, "--audit-stripped", prior, *args, failure="observed bytes")
+        fixed = Path(f"front-repaired-{off}")
+        run(ref, "--repair", prior, "-o", fixed, *args)
+        require(fixed.read_bytes() == data, "stale word survived repair")

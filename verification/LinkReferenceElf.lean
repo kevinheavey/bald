@@ -32,7 +32,7 @@ def propertyPrograms (data : List Nat) (off : Nat) : List Program :=
     [Program.linear ⟨4,off,origin + off,n,n⟩ 4 8,Program.linear ⟨0x6474e553,off,origin + off,n,n⟩ 4 8]
 
 @[inline] def programs (j : Job) : List Program :=
-  [Program.linear ⟨1,0,origin,beginAt j,beginAt j⟩ 4 page] ++
+  [Program.linear ⟨1,0,headerBase j,beginAt j,beginAt j⟩ 4 page] ++
   (regions j).map (fun r => r.program) ++
   [Program.linear ⟨0x6474e551,0,0,0,0⟩ 6 16] ++ propertyPrograms j.propertyBytes (noteStart j)
 
@@ -129,18 +129,33 @@ structure AllocSection where
   alignment : Nat
   array : Option LinkArrays.Family
   note : Bool
+  link : Nat
 
 def Packing.OutputSection.row (s : Packing.OutputSection) : AllocSection :=
   let g := s.placed.group
-  ⟨g.name,g.zero,g.first.flags &&& outputMask,s.placed.addr,s.file,s.placed.stop-s.placed.addr,g.align,LinkArrays.family g.first.name,false⟩
+  ⟨g.name,g.zero,g.first.flags &&& outputMask,s.placed.addr,s.file,s.placed.stop-s.placed.addr,g.align,LinkArrays.family g.first.name,false,0⟩
+
+/-- sh_link is a one-based output index. A runtime image can have
+TLS rows before the ordinary sections. When several records share an
+output, point at the section associated with its first record. -/
+def Packing.linkIndex (os : List Packing.OutputSection) (skip : Nat) (s : Packing.OutputSection) : Nat :=
+  match s.placed.group.first.block.linkOrder with
+  | none => 0
+  | some id =>
+    let owner := os.indexed.find? fun (_,o) =>
+      o.placed.group.parts.any fun p => p.block.id == id
+    (owner.map fun pair => skip + pair.1 + 1).getD 0
+
+def Packing.linkedRow (os : List Packing.OutputSection) (skip : Nat) (s : Packing.OutputSection) :=
+  {s.row with link := Packing.linkIndex os skip s}
 
 def propertySections (data : List Nat) (off : Nat) : List AllocSection :=
   if data.isEmpty then [] else
-    [⟨LinkProperty.name,false,2,origin + off,off,data.length,8,none,true⟩]
+    [⟨LinkProperty.name,false,2,origin + off,off,data.length,8,none,true,0⟩]
 
 /-- Keep section indices of payload symbols stable. -/
 @[inline] def allocatedRows (j : Job) :=
-  (outputs j).map Packing.OutputSection.row ++ propertySections j.propertyBytes (noteStart j)
+  (outputs j).map (Packing.linkedRow (outputs j) 0) ++ propertySections j.propertyBytes (noteStart j)
 
 /-- Shape of the non-loaded ELF directory. Index zero in each
 directory is a reserved null row. -/
@@ -196,7 +211,7 @@ def nullHeader : SectionHeader := ⟨[],0,0,0,0,0,0,0,0,0⟩
 
 def allocatedHeader (s : AllocSection) : SectionHeader :=
   ⟨s.name,if s.note then 7 else if s.zeroFill then 8 else LinkArrays.code s.array,s.flags,s.addr,s.file,s.size,
-    0,0,s.alignment,if s.array.isSome then 8 else 0⟩
+    s.link,0,s.alignment,if s.array.isSome then 8 else 0⟩
 
 def nameList (t : OutputTables) :=
   t.allocated.map AllocSection.name ++

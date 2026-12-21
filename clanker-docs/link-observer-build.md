@@ -209,6 +209,13 @@ semantics of iterator, slice and vector operations, and successful
 initial lookups. Relaxation, allocation failure, abnormal exits and
 the choice to enter this comparison path are outside the conclusion.
 
+### A section that shrinks during relaxation
+
+[The RV64 replay](link-relaxed-history.md) follows the other branch of
+the comparison. It checks deleted ranges, moved gaps and retained
+instructions against fresh links and the ELF loader at each edit,
+including comparisons that produce an empty patch plan.
+
 ## Both relocation writers at each edit
 
 [Publication.operands](../verification/LinkHistoryOperands.lean) recovers

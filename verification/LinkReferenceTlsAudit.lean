@@ -44,18 +44,19 @@ def Extent (h : Mir.Header) (l : Layout) (ps : List Part) :=
     (atId l p.block.id).address+p.size ≤ (atId l q.block.id).address ∨
     (atId l q.block.id).address+q.size ≤ (atId l p.block.id).address)
 
-def Valid (b : ByteArray) (ps : List Part) (l : Layout) (block : Template) (physical : Option Nat) :=
+def Valid (b : ByteArray) (ps : List Part) (l : Layout) (block : Template) (physical : Option Nat)
+    (scriptAlign : Nat) :=
   headerRows b = block.toList.map (fun h => (4,h)) ∧
   match block with
   | none => ps.isEmpty = true
   | some h =>
     physical.getD h.vaddr = h.paddr ∧ 0 < h.align ∧ h.align = 2^h.align.log2 ∧
-    h.align = (ps.map (fun p => max 1 p.alignment)).foldl max 1 ∧
+    h.align = max scriptAlign ((ps.map (fun p => max 1 p.alignment)).foldl max 1) ∧
     h.filesz ≤ h.memsz ∧ h.vaddr+h.memsz+(h.align-1) < Mir.limit ∧ Mir.threadPointer h < 2^47 ∧
     (h.filesz = 0 ∨ mapRange (segments b) b.size h.vaddr h.filesz = some h.offset) ∧
     Extent h l ps
 
-instance (b ps l block physical) : Decidable (Valid b ps l block physical) := by
+instance (b ps l block physical scriptAlign) : Decidable (Valid b ps l block physical scriptAlign) := by
   cases block <;> unfold Valid <;> simp only [Option.toList] <;>
     first | infer_instance | unfold Extent PartFits; infer_instance
 

@@ -178,7 +178,7 @@ theorem expanded {paths count} (lld : Bool) (src : String) (cs : List Command) (
       cases ok
       intro c hc
       obtain ⟨d,m,rfl⟩ := List.mem_map.mp hc
-      exact wellformed read d m
+      exact Banks.formed _ d (wellformed read d m)
     unfold withOrigins
     split
     · exact forms

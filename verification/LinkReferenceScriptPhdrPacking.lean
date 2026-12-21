@@ -28,11 +28,16 @@ def add (g : Group) (join : Bool) : List Run → List Run
         exact ok.2.trans ((List.pairwise_cons.mp r.order).1 _ tail)⟩ :: rs
     else ⟨g,[],by simp⟩ :: r::rs
 
+/-- Joining a TLS template or the frame index to an ordinary LOAD does
+not create a new load boundary. Keep every tag for membership checks. -/
+def loadTags (s : Spec) (ns : List String) :=
+  ns.filter fun n => s.decls.any fun d => d.kind == 1 && d.name == n
+
 def batchesFor (s : Spec) : List String → List Group → List Run
   | _,[] => []
   | prev,g::gs =>
     let cur := inheritTags s g prev
-    let join := gs.head?.any fun h => inheritTags s h cur == cur &&
+    let join := gs.head?.any fun h => loadTags s (inheritTags s h cur) == loadTags s cur &&
       ScriptLayout.fitsGap h.zero (finish (g.requested.getD 0) g.parts g.padding) (h.requested.getD 0)
     add g join (batchesFor s cur gs)
 
@@ -50,7 +55,9 @@ theorem grouped (s : Spec) (prev : List String) (gs : List Group) :
       rw [add]
       split <;> exact congrArg (g :: ·) ih
 
-def start (s : Spec) := up (size s.decls)
+/-- A FILEHDR load owns the page containing the program table. Its
+first contribution may start at the very next byte. -/
+def start (s : Spec) := if s.decls.any (·.fileHdr) then size s.decls else up (size s.decls)
 
 def allocatedFor (s : Spec) (gs : List Group) :=
   allocateDeclared (origin+start s) (start s) (batchesFor s [] gs)
@@ -77,7 +84,21 @@ def endOf (s : Spec) (rs : List Packing.Region) :=
   let locals := syms.filter fun x => x.info < 16
   let globals := (syms.filter fun x => x.info ≥ 16).eraseDups
   let last := endOf s (allocatedFor s (design j).groups)
-  ⟨(rows s j).map OutputSection.row,⟨[],0,0,0,0,0⟩ :: (locals ++ globals),locals.length+1,last⟩
+  ⟨(rows s j).map (linkedRow (rows s j) 0),⟨[],0,0,0,0,0⟩ :: (locals ++ globals),locals.length+1,last⟩
+
+theorem after_headers {s : Spec} {gs : List Group} {x : OutputSection}
+    (mem : x ∈ (allocatedFor s gs).flatMap Packing.Region.outputs) :
+    size s.decls ≤ x.file := by
+  have room : size s.decls ≤ start s := by
+    unfold start
+    split
+    · exact Nat.le_refl _
+    exact (up_spec _).1
+  obtain ⟨r,allocated,row⟩ := List.mem_flatMap.mp mem
+  have lower := Nat.le_trans room (allocated_after allocated)
+  obtain ⟨t,_,rfl⟩ := List.mem_map.mp row
+  unfold OutputSection.file OutputSection.offset
+  split <;> exact Nat.le_trans lower (Nat.le_add_right ..)
 
 theorem output_order (s : Spec) (j : Job) :
     (rows s j).map (fun x => x.placed.group) = (design j).groups := by

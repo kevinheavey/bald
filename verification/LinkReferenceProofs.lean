@@ -1,9 +1,12 @@
 import DynScriptInsertProofs
+import DynScriptBankProofs
+import DynScriptBankAliasProofs
 import LinkReferenceScriptDiscardProofs
 import LinkReferenceScriptOriginProofs
 import LinkReferenceScriptSource
 import LinkReferenceEmptyProofs
 import LinkReferenceArrayImage
+import LinkReferenceOrderProofs
 import LinkReferenceUnwindProofs
 import LinkReferenceFrameAuditProofs
 import LinkReferenceTlsProofs
@@ -18,7 +21,7 @@ import LinkReferenceScriptPriority
 import LinkReferenceAArch64AddressProofs
 import LinkReferenceScriptSymbolProofs
 import LinkReferenceScriptProvideProofs
-import LinkReferenceScriptPhdrProofs
+import LinkReferenceScriptPhdrRuntimeProofs
 import LinkReferenceScriptRootProofs
 import LinkReferenceScriptDataProofs
 import LinkReferenceAArch64Conditional
@@ -118,6 +121,7 @@ run_cmd do
       ``LinkObjects.input_order, ``LinkObjects.priority_plan,
       ``EmptyArrays.supplied, ``EmptyArrays.equal, ``EmptyArrays.hidden, ``EmptyArrays.published, ``EmptyArrays.audited,
       ``Arrays.selected, ``Arrays.source, ``Arrays.ordered, ``Arrays.typed, ``Arrays.header, ``Arrays.dense, ``Arrays.callback,
+      ``LinkOrder.source, ``LinkOrder.owner, ``LinkOrder.ordered, ``LinkOrder.header,
       ``Packing.coalesced, ``Packing.maximal, ``Packing.ascending,
       ``Packing.runs_bound, ``Packing.program_bound,
       ``Packing.ordinary_perm, ``Packing.grouped, ``Packing.limits, ``Packing.Region.spans,
@@ -129,14 +133,21 @@ run_cmd do
       ``ScriptRoots.override, ``ScriptRoots.requests, ``ScriptRoots.retained,
       ``ScriptRoots.winner, ``ScriptRoots.kept,
       ``Relr.Dynamic.Script.Glob.accept_iff, ``Relr.Dynamic.Script.FileFilter.test_iff,
+      ``Relr.Dynamic.Script.BankExpr.partition, ``Relr.Dynamic.Script.BankExpr.computed,
+      ``Relr.Dynamic.Script.BankExpr.declared, ``Relr.Dynamic.Script.BankExpr.initialized,
+      ``Relr.Dynamic.Script.Banks.added, ``Relr.Dynamic.Script.Banks.parsed,
+      ``Relr.Dynamic.Script.Banks.idempotent, ``Relr.Dynamic.Script.Banks.shared,
       ``Relr.Dynamic.Script.orphan_slot, ``Relr.Dynamic.Script.Insert.locked,
       ``Relr.Dynamic.Script.Insert.moved, ``Relr.Dynamic.Script.Insert.conserved,
       ``Relr.Dynamic.Script.Index.compiled, ``Relr.Dynamic.Script.Index.roots_eq,
       ``Packing.ScriptLayout.Pool.take_eq,
       ``ScriptPhdr.member_alignment, ``ScriptPhdr.allocated_congruent,
       ``ScriptPhdr.residue, ``ScriptPhdr.adjusted_congruent, ``ScriptPhdr.inventoryDeclared,
+      ``ScriptPhdr.allocated_after, ``ScriptPhdr.after_headers,
       ``ScriptPhdr.grouped, ``ScriptPhdr.output_order,
-      ``ScriptPhdr.covered_iff, ``ScriptPhdr.count, ``ScriptPhdr.named_load, ``ScriptPhdr.readback,
+      ``ScriptPhdr.Metadata.unbacked, ``ScriptPhdr.Metadata.prepared, ``ScriptPhdr.Metadata.readback,
+      ``ScriptPhdr.Metadata.link_checked, ``ScriptPhdr.Metadata.published,
+      ``ScriptPhdr.Metadata.audited, ``ScriptPhdr.covered_iff, ``ScriptPhdr.count, ``ScriptPhdr.named_load, ``ScriptPhdr.readback,
       ``ScriptPhdr.prepared, ``ScriptPhdr.link_checked, ``ScriptPhdr.implements,
       ``ScriptPhdr.physical_address, ``ScriptPhdr.published, ``ScriptPhdr.loaded_output,
       ``ScriptProvide.active_iff, ``ScriptProvide.surveyed, ``ScriptProvide.settled,
@@ -165,6 +176,7 @@ run_cmd do
       ``Thin.raw_map, ``Thin.providers, ``Thin.external_file, ``Thin.occurrence,
       ``archive_slot, ``physical_member, ``LinkObjects.Ar.indexed, ``LinkObjects.Ar.Chain.member,
       ``LinkObjects.Declarations.group_rows, ``LinkObjects.Declarations.ordinary_rows,
+      ``LinkObjects.input_facts, ``LinkObjects.loaded_units,
       ``LinkObjects.Sources.group, ``discarded_group, ``constant_live,
       ``SectionOf.unique, ``labels_unique, ``global_unique,
       ``request_iff, ``visibility_byte,
@@ -217,13 +229,13 @@ run_cmd do
       ``Runtime.Scripted.resident, ``Runtime.Scripted.template_bytes,
       ``Runtime.link_correct, ``Runtime.Image.correct, ``Runtime.Image.roundTrip, ``Tls.packed, ``Tls.ordered,
       ``Tls.header_alignment, ``Tls.template_bytes, ``Tls.local_exec,
-      ``Tls.Audit.envelope, ``Tls.Audit.template_byte, ``Tls.Audit.source_byte,
+      ``Tls.Audit.alignment, ``Tls.Audit.envelope, ``Tls.Audit.template_byte, ``Tls.Audit.source_byte,
       ``Tls.Audit.local_exec, ``Tls.Audit.delivered,
       ``Frame.chain, ``Frame.Chain.member, ``Frame.entry, ``Frame.points_to,
       ``Frame.kept_with_code, ``Frame.preserved,
       ``attributes, ``excluded_absent, ``retained_input, ``merge_bytes,
       ``anonymous, ``zero_slot, ``zero_origin, ``zero_bytes, ``zero_store,
-      ``live_binding, ``site_origin, ``missing_weak,
+      ``live_binding, ``site_origin, ``LinkPlan.Correct.missing, ``missing_weak,
       ``absolute_target, ``absolute_bytes, ``absolute_directory, ``LinkObjects.parse_constants,
       ``LinkObjects.Sources.unique, ``LinkObjects.Sources.disjoint, ``absent_parts,
       ``LinkObjects.parsed_plan, ``command_root, ``command_row, ``entry_origin,
@@ -237,7 +249,7 @@ run_cmd do
       ``positioned, ``mapped, ``loaded, ``zero_loaded, ``link_loaded, ``size_bytes, ``same_size_bytes,
       ``prepared, ``LinkObjects.classify_exact, ``LinkObjects.exact_rows, ``LinkObjects.Rows.record,
       ``LinkObjects.Rows.ordered, ``LinkObjects.Records.count, ``link_payload, ``audit_payload,
-      ``retains_marker, ``marker_iff, ``marker_kept, ``LinkPlan.kept_sibling, ``LinkPlan.path_iff,
+      ``retains_marker, ``marker_iff, ``marker_kept, ``LinkPlan.kept_sibling, ``LinkPlan.kept_ordered, ``LinkPlan.path_iff,
       ``Operand.writer, ``selected_member, ``relocation,
       ``Sequence.Processes.preserves, ``Sequence.correct, ``Sequence.complete,
       ``ScriptSource.block_exact, ``ScriptSource.startup_first, ``ScriptSource.target_agreement,

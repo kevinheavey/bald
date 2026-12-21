@@ -73,6 +73,14 @@ mode included; nothing here needs to grant it first (see
   inputs: the table has a fixed shard count, whatever the worker count. A
   table that filters definitions holds some names only through its
   per-link random filter hash, so those links never number by key.
+- LTO output placement. Generated objects take the slot of the first
+  claimed (non-probe) IR file in whichever order the retained inputs are
+  kept: command-line position, or, when the ld.lld driver keeps them in
+  archive load order, the claim's load rank. They must never precede
+  `crt1.o` and `crtbeginT.o`: a static program registers `.eh_frame` from
+  `crtbeginT.o`'s `__EH_FRAME_BEGIN__`, so FDEs placed before it are not
+  found and throws reach `std::terminate`
+  (`elf_lto_links::binding_across_lto::lld_static_cxx_throw_from_a_gcc_ir_archive_member_is_caught`).
 - Archive member load order. In the ld.lld driver, links the one-pass
   selection decides (`bald-resolve-extract-onepass`: no script expressions,
   LTO, `--wrap`, versioned archive names or shared-library references to

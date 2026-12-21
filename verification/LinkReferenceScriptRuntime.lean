@@ -16,7 +16,7 @@ structure Image where
 namespace Scripted
 
 def row (s : OutputSection) : AllocSection :=
-  {s.row with flags := s.placed.group.first.flags &&& 0x407}
+  {s.row with flags := s.placed.group.first.flags &&& 0x487}
 
 def view (s : OutputSection) : Mir.Section :=
   let r := row s
@@ -61,14 +61,22 @@ instance (h : Mir.Header) (s : OutputSection) : Decidable (Fits h s) := by
   unfold Fits
   infer_instance
 
-def Valid (j : Job) (p : Plan j.parts) : Prop :=
-  disk j p % page = 0 ∧
-  (template j p).isSome = j.parts.any (fun x => isTls x.flags) ∧
-  (∀ s ∈ outputs j p, s.placed.group.requested = some s.placed.addr ∧
+/-- Both automatic and declared LOADs must publish the very same
+TLS and unwind views used to lower the relocations. -/
+def ValidAt (j : Job) (os : List OutputSection) : Prop :=
+  (header os).isSome = j.parts.any (fun x => isTls x.flags) ∧
+  (∀ s ∈ os, s.placed.group.requested = some s.placed.addr ∧
     ∀ x ∈ s.placed.group.parts, isTls x.flags = isTls s.placed.group.first.flags) ∧
-  (ScriptFrames.index (outputs j p)).isSome = j.parts.any ScriptLayout.frameIndex ∧
-  ∀ h ∈ template j p, h.filesz ≤ h.memsz ∧ 0 < h.align ∧
-    h.vaddr % h.align = h.offset % h.align ∧ ∀ s ∈ outputs j p, Fits h s
+  (ScriptFrames.index os).isSome = j.parts.any ScriptLayout.frameIndex ∧
+  ∀ h ∈ header os, h.filesz ≤ h.memsz ∧ 0 < h.align ∧
+    h.vaddr % h.align = h.offset % h.align ∧ ∀ s ∈ os, Fits h s
+
+instance (j : Job) (os : List OutputSection) : Decidable (ValidAt j os) := by
+  unfold ValidAt
+  infer_instance
+
+def Valid (j : Job) (p : Plan j.parts) : Prop :=
+  disk j p % page = 0 ∧ ValidAt j (outputs j p)
 
 instance (j : Job) (p : Plan j.parts) : Decidable (Valid j p) := by
   unfold Valid
@@ -84,29 +92,37 @@ def programs (j : Job) (p : Plan j.parts) : List Program :=
   (ScriptFrames.index (outputs j p)).toList.map ScriptFrames.program ++ [Program.linear ⟨0x6474e551,0,0,0,0⟩ 6 16] ++
   propertyPrograms j.propertyBytes (size j p)
 
-def tables (j : Job) (p : Plan j.parts) : OutputTables :=
-  let base := ((template j p).map Mir.Header.vaddr).getD 0
-  let syms := (sectionLabels j (slots j p)).map (Tls.publish base) ++
+def tablesAt (j : Job) (os : List OutputSection) (off last : Nat) : OutputTables :=
+  let base := ((header os).map Mir.Header.vaddr).getD 0
+  let syms := (sectionLabels j (os.indexed.flatMap members)).map (Tls.publish base) ++
     absolutes j ++ j.options.definitions.map (assignedLabel j)
   let locals := syms.filter fun s => s.info < 16
   let globals := (syms.filter fun s => s.info ≥ 16).eraseDups
-  ⟨(outputs j p).map row ++ propertySections j.propertyBytes (size j p),
-    ⟨[],0,0,0,0,0⟩ :: (locals ++ globals),locals.length+1,fileEnd j p⟩
+  ⟨os.map (fun s => {row s with link := linkIndex os 0 s}) ++ propertySections j.propertyBytes off,
+    ⟨[],0,0,0,0,0⟩ :: (locals ++ globals),locals.length+1,last⟩
 
-def layout (j : Job) (p : Plan j.parts) : Layout := (slots j p).map Slot.base ++ j.absoluteBases
+def tables (j : Job) (p : Plan j.parts) := tablesAt j (outputs j p) (size j p) (fileEnd j p)
 
-def image (j : Job) (p : Plan j.parts) (frames : ScriptFrames.Data) : Image :=
-  let l := layout j p
-  let tp := ((template j p).map Mir.threadPointer).getD 0
+def layoutAt (j : Job) (os : List OutputSection) : Layout :=
+  (os.indexed.flatMap members).map Slot.base ++ j.absoluteBases
+
+def layout (j : Job) (p : Plan j.parts) := layoutAt j (outputs j p)
+
+def imageAt (j : Job) (os : List OutputSection) (ph : List Program)
+    (off first last : Nat) (frames : ScriptFrames.Data) : Image :=
+  let l := layoutAt j os
+  let tp := ((header os).map Mir.threadPointer).getD 0
   let parts := j.parts.filter fun x => !x.block.unwind
   let blocks := parts.map (Tls.lowerBlock (lookup j.source.input) tp ∘ Part.block) ++ frames.blocks
-  let t := tables j p
+  let t := tablesAt j os off last
   let count := t.allocated.length+4
-  let ph := programs j p
   let hdr := elfHeader t.osabi (target l j.start) ph.length t.shoff count
   let cells := ph.indexed.flatMap fun (i,d) => programCells (64+i*56) d
-  let dir : Directory := ⟨body j p,fileEnd j p,t.shoff,count,hdr ++ cells ++ literalCells (size j p) j.propertyBytes,t.cells⟩
+  let dir : Directory := ⟨first,last,t.shoff,count,hdr ++ cells ++ literalCells off j.propertyBytes,t.cells⟩
   ⟨{j.source with blocks, gc := false},l,dir,frames.ranges⟩
+
+def image (j : Job) (p : Plan j.parts) (frames : ScriptFrames.Data) : Image :=
+  imageAt j (outputs j p) (programs j p) (size j p) (body j p) (fileEnd j p) frames
 
 def place (j : Job) (src : String) (rs : List Frames.Record) : ResultOf Image := do
   let some p := ScriptLayout.plan src j (ScriptLayout.auxiliary j.parts)

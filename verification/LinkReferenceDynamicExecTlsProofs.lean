@@ -92,7 +92,7 @@ theorem executableInitial (c : Certificate x b) {r : ExecTls.Indirect}
     ((peek 8 mem dest : Int) + tp) % modulus =
       ((tp : Int) + r.anchor.address m - threadPointer x.layout) % modulus := by
   intro m p mem dest
-  obtain ⟨opcode,pre,reach,disp⟩ := c.tls.2 r (ExecTls.present input)
+  obtain ⟨opcode,pre,reach,disp⟩ := c.tls.2.1 r (ExecTls.present input)
   let f := ExecTls.slotField x.tls m (threadPointer x.layout) r.anchor
   have fam : f ∈ ExecTls.fields x.tls m (threadPointer x.layout) :=
     List.mem_append_right _ (List.mem_map_of_mem (ExecTls.hasSlot input))

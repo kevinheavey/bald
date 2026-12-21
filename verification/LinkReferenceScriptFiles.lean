@@ -85,4 +85,22 @@ theorem allocated_congruent {n f : Nat} {as : List Run} {r : Region}
       exact adjusted_congruent t backed
     exact ih tail
 
+theorem allocated_after {n f : Nat} {as : List Run} {r : Region}
+    (mem : r ∈ allocateDeclared n f as) : f ≤ r.file := by
+  induction as generalizing n f with
+  | nil => contradiction
+  | cons a as ih =>
+    rw [allocateDeclared,List.mem_cons] at mem
+    let t := adjusted ⟨a,n,f⟩
+    have first : f ≤ t.file := by
+      refine Nat.le_trans (m := t.disk) ?_ (Nat.le_add_right ..)
+      unfold t adjusted
+      split
+      · exact Nat.le_refl _
+      exact Nat.le_add_right ..
+    rcases mem with rfl | tail
+    · exact first
+    exact Nat.le_trans first (Nat.le_trans (Nat.le_add_right ..)
+      (Nat.le_trans (t.advances as).2 (ih tail)))
+
 end LinkReference.ScriptPhdr

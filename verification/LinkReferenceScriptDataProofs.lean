@@ -33,11 +33,11 @@ theorem encoded {machine flags props fs b} (ok : encode machine flags props fs =
   simpa [Field.cell,data] using read
 
 theorem materialized {machine flags opt external} {base result : α}
-    {append : ByteArray → ResultOf α} {observe survey : α → ResultOf Job}
-    (ok : materialize machine flags opt external base append observe survey = .ok result)
+    {append : ByteArray → ResultOf α} {observe survey inspect : α → ResultOf Job}
+    (ok : materialize machine flags opt external base append observe survey inspect = .ok result)
     {src cs} (script : opt.script = some src) (parsed : Script.script src = some cs)
     (active : ScriptWords.words cs ≠ [] ∨ result ≠ base) :
-    ∃ initial slots fs obj final, observe base = .ok initial ∧
+    ∃ initial slots fs obj final, inspect base = .ok initial ∧
       fields (initial.parts.map Part.scriptInput)
         (ScriptOrphans.extend (opt.fileRules initial.source.input cs) (initial.parts.map Part.scriptInput)).indexed =
           .ok slots ∧

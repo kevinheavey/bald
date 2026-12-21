@@ -541,6 +541,10 @@ pub fn emit(
         }
         let s = &objects[r.0].symbols[r.1];
         let mut flags = s.flags | extra_flags[&r];
+        // wasm-ld's trap stub for a mismatched call is local, not hidden.
+        if s.kind == 0 && s.local() && s.name.starts_with("signature_mismatch:") {
+            flags &= !4;
+        }
         if opts.undefined.iter().any(|name| name == s.name) {
             flags |= 0x80;
         }

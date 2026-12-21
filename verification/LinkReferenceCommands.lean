@@ -12,14 +12,14 @@ variable {r : Request} {j : Job} {out : ByteArray}
 
 theorem command_root (ok : prepare r = .ok j) {n : SymbolName}
     (req : n ∈ r.options.start :: r.options.forced) :
-    ⟨key n.bytes,false⟩ ∈ (select j.source.input).flatMap Object.refs ∧
+    ⟨key n.bytes,false⟩ ∈ (select j.source.input).flatMap Object.required ∧
     ∃ d, lookup j.source.input (key n.bytes) = some d ∧ d.sectionId ∈ j.source.roots ∧
       Retained j d.sectionId := by
   obtain ⟨_,_,_,left,_⟩ := input_declarations ok
   obtain ⟨_,_,parse⟩ := prepared_inputs ok
   have plan := parsed_plan parse
   obtain ⟨rest,selected⟩ := regular_prefix ((select_exact j.source.input _).mp rfl)
-  have member : ⟨key n.bytes,false⟩ ∈ (select j.source.input).flatMap Object.refs := by
+  have member : ⟨key n.bytes,false⟩ ∈ (select j.source.input).flatMap Object.required := by
     rw [selected,left]
     exact List.mem_flatMap.mpr ⟨_,List.mem_append_left _ (List.mem_append_left _ (List.mem_singleton_self _)),
       List.mem_map_of_mem req⟩

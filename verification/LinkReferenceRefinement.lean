@@ -19,8 +19,8 @@ theorem live_binding {s : Source} {out : Output} (ok : Correct s out)
   have placement := (Bool.and_eq_true _ _).mp ok.placed
   have h := ((Bool.and_eq_true _ _).mp (List.all_eq_true.mp placement.2 a live)).2
   rw [named] at h
-  obtain ⟨kind,target⟩ := (Bool.and_eq_true _ _).mp h
-  exact ⟨bne_iff_ne.mp kind,fun missing => by simpa only [missing] using target⟩
+  exact ⟨bne_iff_ne.mp ((Bool.and_eq_true _ _).mp h).1,
+    fun missing => (ok.missing live named missing).1⟩
 
 /-- The first-strong contract includes duplicate and range diagnostics.
 A successful link rules both out at every live symbolic use. -/

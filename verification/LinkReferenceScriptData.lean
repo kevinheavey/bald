@@ -122,11 +122,12 @@ same script on actual contents, including the candidate header count
 during an alternate-layout audit. -/
 def materialize (machine flags : Nat) (opt : LinkOptions) (external : Option Nat)
     (base : α) (append : ByteArray → ResultOf α) (observe : α → ResultOf Job)
-    (survey : α → ResultOf Job := fun x => sizing <$> observe x) : ResultOf α := do
+    (survey : α → ResultOf Job := fun x => sizing <$> observe x)
+    (initial : α → ResultOf Job := observe) : ResultOf α := do
   let some src := opt.script | return base
   let some cs := Script.script src | throw "unsupported script"
   if (ScriptWords.words cs).isEmpty && !cs.any ScriptWords.reserve then return base
-  let j ← observe base
+  let j ← initial base
   let xs := j.parts.map Part.scriptInput
   need (!xs.any fun x => (Script.spelling x).startsWith ScriptWords.tag) "reserved script data name"
   let slots ← fields xs (ScriptOrphans.extend (opt.fileRules j.source.input cs) xs).indexed
@@ -150,8 +151,5 @@ def append (r : Request) (b : ByteArray) : ResultOf Request := do
   let i := r.regular.length
   let origins := if i < slots.size then slots.extract 0 i ++ #[none] ++ slots.extract i else slots
   return {r with regular := r.regular ++ [b], options := {r.options with origins}}
-
-def prepare (r : Request) (external : Option Nat) : ResultOf Request :=
-  materialize 62 0 r.options external r (append r) input
 
 end LinkReference.ScriptData

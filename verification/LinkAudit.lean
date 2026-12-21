@@ -1,4 +1,5 @@
 import LinkArrayAudit
+import LinkOrderAudit
 
 namespace LinkObjects
 open LinkPlan LinkResolve LinkLayout Relr.Elf Relr.Elf.Objects Relr.Mapping
@@ -135,12 +136,15 @@ private def locateParts (j : Job) (b : ByteArray) (hints : Hints.Addresses) (out
     match ← labelBase j p out hint with
     | some addr => seeds := (p.block.id,addr) :: seeds
     | none => complete := false
-  if complete then return fun p => do
+  let ordered := j.parts.any LinkReference.Packing.isOrderedPart
+  if complete && !ordered then return fun p => do
     let some addr := seeds.lookup p.block.id | throw "missing placement"
     return addr
   let known := Hints.propagate j b ps j.parts.length seeds
+  let marked ← OrderAudit.hints j b out ps (known ++ hints)
+  let all := if ordered then Hints.propagate j b ps j.parts.length marked else marked
   return fun p => do
-    let hint := (known ++ hints).lookup p.block.id <|> anonymousBase b out ps p
+    let hint := all.lookup p.block.id <|> anonymousBase b out ps p
     let some addr ← labelBase j p out hint | throw "no unambiguous section label"
     return addr
 

@@ -50,7 +50,7 @@ theorem lookup_ordered {i : Input} {os : List Object}
 /-- Multiplicity includes two strong definitions in the same object. -/
 def Admissible (os : List Object) : Prop :=
   (∀ k, ((ordered os k).filter (fun d => !d.weak)).length ≤ 1) ∧
-  (∀ r ∈ os.flatMap Object.refs, r.weak = false → ordered os r.key ≠ [])
+  (∀ r ∈ os.flatMap Object.required, r.weak = false → ordered os r.key ≠ [])
 
 theorem accepted_exact (i : Input) :
     valid i = true ↔ ∃ os, i.extraction os ∧ Admissible os := by

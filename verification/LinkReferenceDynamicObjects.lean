@@ -1,5 +1,6 @@
 import LinkReferenceDynamicWeak
 import LinkReferenceDynamicCopyInput
+import LinkReferenceDynamicTlsRelax
 
 /-! Resolve regular definitions before searching supplied DSOs. Calls and
 pointers to a default-visible definition in a DSO still use the dynamic
@@ -76,6 +77,9 @@ def symbols (files : List ObjectFile) (gs : List Group) (version : Option Name)
     main ++ rest
   need (!defs.isEmpty || gs.any (fun g => LinkArrays.isArray g.piece.sec.kind)) "missing exports"
   let all := requests.reverse.flatten
+  let all := if startup.tls && all.any ExecTls.helper && ExecTls.dropResolver files defs then
+      all.filter (!ExecTls.helper ·)
+    else all
   let refs := match startup.live with
     | none => all
     | some order => order.flatMap fun name => all.filter (·.name == name)
@@ -109,7 +113,7 @@ def symbols (files : List ObjectFile) (gs : List Group) (version : Option Name)
 /-- TLSLD and DTPOFF32 require a non-preemptible definition in this
 module. The declaration and definition may be in different files. -/
 def privateTls (syms : Symbols) (gs : List Group) (f : ObjectFile) (file : Nat)
-    (s : Objects.Symbol) : Except String TlsLocal.Location := do
+    (pie : Bool) (s : Objects.Symbol) : Except String TlsLocal.Location := do
   need (s.kind == 6) "expected local STT_TLS"
   if s.binding == 0 then
     need (f.info.sections[s.sect]?.any fun t => s.value < t.size)
@@ -119,8 +123,10 @@ def privateTls (syms : Symbols) (gs : List Group) (f : ObjectFile) (file : Nat)
   let some sym := syms.indices.lookup s.name | throw "missing local TLS symbol"
   need (sym > syms.imports.length) "expected a regular TLS definition"
   let some d := syms.defs[sym-syms.imports.length-1]? | throw "missing local TLS definition"
-  need (d.kind == 6 && d.other == 2) "preemptible local-dynamic target"
+  need (d.kind == 6 && (pie || d.other == 2)) "preemptible local-dynamic target"
   let loc ← regularSymbol gs d
+  need (gs.any fun g => g.piece.label == loc.label && g.slots.any fun a =>
+    a.addr ≤ loc.value && loc.value < a.addr+a.part.size) "TLS symbol past contribution"
   return ⟨loc.label,loc.value⟩
 
 def references (syms : Symbols) (gs : List Group) (pie : Bool) (binding : LocalBinding)
@@ -132,8 +138,12 @@ def references (syms : Symbols) (gs : List Group) (pie : Bool) (binding : LocalB
   let array := LinkArrays.isArray target.kind
   need (!array || rows.length*8 == target.size) "incomplete callback array"
   let helper := TlsUse.indexOf syms.imports TlsUse.resolverName
+  let resolveTls := privateTls syms gs f (x.part.block.id/65536) pie
+  let (relaxed,rows) ← if pie then
+      ExecTls.separate f gs target x.addr syms.imports resolveTls rows
+    else pure ([],rows)
   let (ld,rest) ← if !pie && syms.imports.contains TlsUse.service then
-      TlsLocal.separate b f.info gs target (privateTls syms gs f (x.part.block.id/65536)) rows
+      TlsLocal.separate b f.info gs target resolveTls rows
     else pure ([],rows)
   let (uses,ordinary) ← TlsUse.separate b f.info target syms.imports (if pie then [] else syms.exports) rest
   let privateUses := ld.map fun u => Action.privateTls {u with field := x.addr+u.field} helper
@@ -186,7 +196,7 @@ def references (syms : Symbols) (gs : List Group) (pie : Bool) (binding : LocalB
       need (([".data",".data.rel.ro"].contains (family x.part) || array) && off+8 ≤ target.size && k == 1)
         "expected in-range R_X86_64_64 import"
     return .dynamic ref 0
-  return privateUses ++ imported ++ result
+  return relaxed.map Action.tls ++ privateUses ++ imported ++ result
 
 def entry (interp : Option Name) (syms : Symbols) (gs : List Group) (name : String) :
     Except String (Option (Name × Nat)) :=
@@ -257,6 +267,7 @@ def assemble (soname : Name) (version interp : Option Name) (files : List Object
   -- Keep STT_TLS out of the ordinary dynamic resolution scope.
   let exports := if boot.tls then syms.exports.filter (·.kind != 6) else syms.exports
   let pieces := (gs.map Group.piece).map (Lea.patch (sites.filterMap Action.load))
+  let pieces := pieces.map (ExecTls.rewrite tls)
   let resolved := Indirect.install pieces fixups (sites.filterMap Action.resolution)
   let j : Job :=
     {soname, binding, copies, nodes := script.nodes, pieces := resolved.pieces ++ ExecTls.reserve tls,

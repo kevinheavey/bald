@@ -71,6 +71,11 @@ input decoder, the kernel or the machine code that installs FS.
 The [static audit](../verification/LinkReferenceTlsAudit.lean) reads
 PT_TLS and derives the candidate TP from the aligned end of its memory
 extent. Each selected contribution must fit at its own alignment.
+The template must report the maximum alignment of the selected
+inputs and their scripted outputs. The [alignment theorem](../verification/LinkReferenceTlsAuditProofs.lean)
+derives this from replay even for an executable with no section table.
+The script test raises a 4-byte initializer to 16 KiB and checks
+that reducing `p_align` to the old input maximum fails the audit.
 The file range ends with the last initializer, the memory range ends
 with the last contribution, and no two TLS contributions overlap.
 The whole initializer maps to the indicated bytes through PT_LOAD.
@@ -595,6 +600,33 @@ main and a pthread. GCC and Clang generate initial-exec and local-exec
 accesses. An assembly case checks both immediate widths, signed addends
 and the exact displacement to the offset slot. GNU ld and Bald run the
 same objects. Input and output mutations exercise both readers.
+
+### Relaxing PIC sequences in a glibc PIE
+
+For a regular definition, [the linker](../verification/LinkReferenceDynamicTlsRelax.lean)
+can also consume compiler-generated PIC code. It checks paired relocations,
+instruction bytes, symbol identity and occupied ranges before replacing
+the sequence in place.
+
+| Input | Executable instruction sequence |
+| --- | --- |
+| TLSGD and a direct or GOT call to `__tls_get_addr` | Load the thread pointer from `%fs:0` and add the signed offset with LEA |
+| TLSLD and a direct or GOT call | Load the thread pointer with padding to match the original length |
+| DTPOFF32 in the same code section | Use the signed executable offset, including the input addend |
+| GOTPC32_TLSDESC and TLSDESC_CALL | Load the signed immediate into RAX and pad with a two-byte NOP |
+
+An imported GD access in the same section still calls the resolver.
+[The proofs](../verification/LinkReferenceDynamicTlsRelaxProofs.lean)
+establish equal instruction footprints and the resulting operand and
+opcode bytes after runtime relocation and PLT calls. The address proofs
+above apply to the new signed fields. The model assumes the glibc
+thread pointer convention. It does not infer register use across
+arbitrary instructions between TLSLD and DTPOFF32.
+
+[The replay](../verification/link_libc_tls_relax.py) compares GNU ld, Bald
+and Lean with GCC and Clang code on the initial thread and a pthread.
+It checks every relaxed field and tests mixed regular and imported
+references, including GOTPCREL and GOTPCRELX calls.
 
 ## TLS imports at process startup
 

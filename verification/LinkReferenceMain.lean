@@ -7,8 +7,9 @@ import LinkReferenceFrameAudit
 import LinkReferenceStripped
 import LinkReferenceSequence
 import LinkReferenceArchScript
+import LinkReferenceScriptDataBounds
 import LinkReferenceScriptProvide
-import LinkReferenceScriptPhdrAudit
+import LinkReferenceScriptPhdrRuntimeAudit
 import LinkReferenceScriptRoots
 import LinkReferenceScriptOrigins
 import LinkReferenceScriptSource
@@ -186,7 +187,7 @@ private def needsRuntimeObject (script : Bool) (b : ByteArray) : Bool :=
 /-- Choose the input profile before the first lazy search. Even an
 earlier archive may supply a definition with no TLS in the caller. -/
 private def runtimeArchive (script : Bool) (b : Archive) : Bool :=
-  match Whole.members b 0 .runtime with
+  match Whole.members b 0 .runtime indexUnit with
   | .error _ => false
   | .ok ms => ms.any (needsRuntimeObject script)
 
@@ -205,7 +206,7 @@ private def warnOrphans (j : Job) : IO Unit := do
     IO.eprintln s!"warning: orphan section {Relr.Dynamic.Script.spelling x} in input {x.file}"
 
 private def readRequest (a : Arguments) (src : ScriptSource.State) (roots : ScriptRoots.Roots)
-    (script : Option String) (target : Arch.Script.Target) : IO Input := do
+    (script : Option String) (target : Arch.Script.Target) (draft : Option ScriptPhdr.Draft) : IO Input := do
   let external := target.headers
   let opt := { a.options with
     script := script
@@ -252,13 +253,15 @@ private def readRequest (a : Arguments) (src : ScriptSource.State) (roots : Scri
   let profile := if runtime then ReadMode.runtime else .reference
   let opt ← IO.ofExcept (ScriptProvide.prepare symbol opt (ScriptProvide.ordinary stages a.gc profile))
   let runtimeView := Frames.Audit.Script.observe target.file
+  let observe := if runtime then runtimeView else
+    fun r => ScriptPhdr.ordinary draft r (match target.file with
+      | some b => .audit b target.stripped
+      | none => .ordinary)
   let lower := fun opt => do
     let r ← ScriptOrigins.ordinary opt a.gc paths stages profile
     if runtime then
       return ← ScriptData.materialize 62 0 r.options external r (ScriptData.append r) runtimeView
-    ScriptData.prepare r external
-  let observe := if runtime then runtimeView else
-    fun r => Boundaries.Plan.job <$> Boundaries.resolve r
+    ScriptData.prepare r external observe
   let r ← IO.ofExcept (ScriptSymbols.resolve opt external lower observe)
   if opt.orphanPolicy == some .warn then warnOrphans (← IO.ofExcept (observe r))
   return .inl (r,if runtime || Runtime.needsCompaction r then .runtime else .ordinary)
@@ -267,18 +270,17 @@ private def writeImage (name : String) (b : ByteArray) : IO Unit := do
   IO.FS.withFile name .writeNew fun f => f.write b
   IO.setAccessRights name {user := {read := true, write := true, execution := true}}
 
-private def declared (draft : ScriptPhdr.Draft) (request : Input) (target : Arch.Script.Target)
+private def declaredStatic (draft : ScriptPhdr.Draft) (request : Request ⊕ Arch.InputPlan) (target : Arch.Script.Target)
     (checking : Bool) (name : String) (prior : Option String) : IO Unit := do
   let (j,machine,flags) ← IO.ofExcept (show ResultOf (Job × Nat × Nat) from do
     match request with
-    | .inl (r,.ordinary) =>
+    | .inl r =>
       let view ← match target.file with
         | none => pure SectionBounds.View.ordinary
         | some b => do
           let _ ← EmptyArrays.audit r b target.stripped
           pure (.audit b target.stripped)
-      return (← ScriptPhdr.ordinary draft r view,62,0)
-    | .inl _ => throw "explicit PHDRS require ordinary static inputs"
+      return (← ScriptPhdr.ordinary (some draft) r view,62,0)
     | .inr p =>
       let j ← match target.file with
         | none => p.finish
@@ -292,6 +294,24 @@ private def declared (draft : ScriptPhdr.Draft) (request : Input) (target : Arch
     return
   let b ← LinkDelta.Frontend.materialize prior (.declared spec j machine flags)
   writeImage name b
+
+private def declared (draft : ScriptPhdr.Draft) (request : Input) (target : Arch.Script.Target)
+    (checking : Bool) (name : String) (prior : Option String) : IO Unit := do
+  match request with
+  | .inr p => declaredStatic draft (.inr p) target checking name prior
+  | .inl (r,.ordinary) => declaredStatic draft (.inl r) target checking name prior
+  | .inl (r,.runtime) =>
+    let spec ← IO.ofExcept (ScriptPhdr.describe draft r.options true)
+    if let some b := target.file then
+      return ← IO.ofExcept (ScriptPhdr.Metadata.audit spec r b target.stripped)
+    let (j,files) ← IO.ofExcept (Runtime.input r)
+    let x ← IO.ofExcept (Runtime.ScriptFrames.reserve j files)
+    if checking then
+      unless ScriptPhdr.Metadata.check spec x (← IO.FS.readBinFile name) do
+        throw (IO.userError "image does not satisfy the declared runtime layout")
+      return
+    let b ← LinkDelta.Frontend.materialize prior (.declaredRuntime spec x)
+    writeImage name b
 
 def main (args : List String) : IO Unit := do
   let (prior,args) := match args with
@@ -310,7 +330,8 @@ def main (args : List String) : IO Unit := do
   let source := if source.isNone && a.options.orphanPolicy.any (· != .place) then
       some ScriptSource.standard else source
   let (script,draft) ← IO.ofExcept (ScriptPhdr.extract source candidate)
-  let request ← readRequest a src roots script target
+  let mapped := draft.any fun d => d.decls.any (·.fileHdr)
+  let request ← readRequest {a with options.declaredFileHdr := mapped} src roots script target draft
   if let some d := draft then return ← declared d request target (mode == "--check") name prior
   match mode with
   | "-o" =>

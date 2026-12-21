@@ -45,7 +45,8 @@ theorem actual_size (ok : Valid j p) (encoded : (image j p frames).encode = some
       congrArg List.length (inventory (origin+body j p) (disk j p) (runs p.groups))
   have ts : (template j p).toList.length = (j.parts.any fun x => isTls x.flags).toNat := by
     rw [← ok.2.1]
-    cases template j p <;> rfl
+    unfold template
+    cases header (outputs j p) <;> rfl
   have fs : (ScriptFrames.index (outputs j p)).toList.length =
       (j.parts.any ScriptLayout.frameIndex).toNat := by
     rw [← ok.2.2.2.1]
@@ -140,7 +141,7 @@ theorem template_bytes (ok : Valid j p) (encoded : (image j p frames).encode = s
   obtain ⟨h,head⟩ := Option.isSome_iff_exists.mp (ok.2.1.trans (List.any_eq_true.mpr ⟨_,m,tls⟩))
   obtain ⟨_,_,align,all⟩ := ok.2.2.2.2 h head
   rw [headers encoded,base encoded mem]
-  refine ⟨h,head,by simp [programs,head],align,?_⟩
+  refine ⟨h,head,by simp [programs,template,head],align,?_⟩
   have span := all _ row
   have nz : s.piece.part.size ≠ 0 := Nat.ne_of_gt (Nat.lt_of_le_of_lt (Nat.zero_le _) inside)
   rw [Fits,← attr,ite_eq_left tls] at span
