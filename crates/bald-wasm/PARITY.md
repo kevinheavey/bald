@@ -380,6 +380,18 @@ as well as numeric diagnostics and information requests.
   call a function with the same mismatched signature, wasm-ld 23 makes one
   `signature_mismatch:` stub for that signature; Bald makes one in each
   calling object. Every stub traps, so only function indices and size differ.
+  wasm-ld 23 also makes its stubs in the iteration order of a hash map keyed
+  by symbol name (`SymbolTable::handleSymbolVariants`), which Bald does not
+  reproduce: Bald orders them by calling object. In a `-r` or
+  `--emit-relocs` symbol table Bald marks the local stub symbols hidden too,
+  and in `-r` output it places them after the calling object's functions,
+  where wasm-ld places them first.
+- **GOT entries from debug relocations under `--no-gc-sections`.** Without
+  garbage collection, wasm-ld 23 scans the relocations of custom sections
+  such as `.debug_info` for GOT entries, so a shared library imports a
+  `GOT.mem` global for each preemptible data symbol that only debug
+  information addresses, even under `--strip-debug`. It skips them under
+  garbage collection, as Bald always does. The extra imports go unused.
 - **Section-offset relocations under `--emit-relocs --gc-sections`.**
   wasm-ld 23 leaves out retained `R_WASM_SECTION_OFFSET_I32` relocations
   (debug sections referring to `.debug_str`, `.debug_line` and the like) when
