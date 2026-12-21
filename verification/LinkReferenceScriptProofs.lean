@@ -61,13 +61,15 @@ theorem entire_body (as bs : List Script.Action) (xs : List Merge.Input) :
 assertion. A successful zero-size body reserves no hidden padding. -/
 theorem empty_body {ctx : Globals} {e f : Script.Env} {c : Script.Command} {es : List Event}
     (absent : inputs es = []) (active : es ≠ []) (ok : empty ctx e c es = some f) :
-    ∃ a target, Script.position e c 1 = some a ∧ Script.Load.start e c a 1 ctx.surveying = some target ∧
-      f.dot = a ∧ f.sections = (c.name,⟨a,target.lma,0,1⟩)::e.sections ∧
+    ∃ k a target, Script.exponent e c = some k ∧ Script.position e c (2^k) k = some a ∧
+      Script.Load.start e c a (2^k) ctx.surveying = some target ∧
+      f.dot = a ∧ f.sections = (c.name,⟨a,target.lma,0,2^k⟩)::e.sections ∧
       interpret ctx {e with
         dot := a,body := some c.name,sections := f.sections,
         symbols := (emptyName c.name,a,none)::e.symbols} es = some ([],a,f.symbols) := by
   have test : es.isEmpty = false := by simpa using active
   simp only [empty,test,Bool.and_false,Bool.false_eq_true,ite_false] at ok
+  obtain ⟨k,minimum,ok⟩ := Script.bind_ok.mp ok
   obtain ⟨a,pos,ok⟩ := Script.bind_ok.mp ok
   obtain ⟨target,load,ok⟩ := Script.bind_ok.mp ok
   obtain ⟨_,fit,ok⟩ := Script.bind_ok.mp ok
@@ -78,7 +80,7 @@ theorem empty_body {ctx : Globals} {e f : Script.Env} {c : Script.Command} {es :
   have result := scheduled (Nat.le_refl a)
     (Nat.lt_trans bound (by decide : 2^47 < Place.bound)) body
   rw [absent,eq_of_beq (Script.guard_ok zero)] at result
-  exact ⟨a,target,pos,load,rfl,rfl,result⟩
+  exact ⟨k,a,target,minimum,pos,load,rfl,rfl,result⟩
 
 /-- Replay the commands without any padding list as input. Each emitted
 row uses the address from the preceding environment and the piece
@@ -96,7 +98,8 @@ inductive Execution (ctx : Globals) : Script.Env → List Part → List Script.C
       (out : c.assignment = none) (selected : select ps c.body = some s)
       (parts : inputs s.events = g.parts) (name : g.name = c.name.toList.map Char.toNat)
       (storage : c.nobits → ∀ p ∈ g.parts, p.zeroFill)
-      (addr : Script.position e (attributes c g) g.align = some a) (request : g.requested = some a)
+      (minimum : Script.exponent e c = some g.exponent)
+      (addr : Script.position e (attributes c g) g.align g.exponent = some a) (request : g.requested = some a)
       (source : Script.Load.start e (attributes c g) a g.align ctx.surveying = some target)
       (physical : g.load = target.request)
       (body : interpret ctx {e with
@@ -154,6 +157,7 @@ private theorem plannedFrom {ctx : Globals} {ps : Pool} {cmds : List Script.Comm
         split at ok <;> try contradiction
         obtain ⟨_,_,ok⟩ := Script.bind_ok.mp ok
         split at ok <;> try contradiction
+        obtain ⟨_,minimum,ok⟩ := Script.bind_ok.mp ok
         obtain ⟨_,storage,ok⟩ := Script.bind_ok.mp ok
         obtain ⟨addr,position,ok⟩ := Script.bind_ok.mp ok
         obtain ⟨_,valid,ok⟩ := Script.bind_ok.mp ok
@@ -167,7 +171,7 @@ private theorem plannedFrom {ctx : Globals} {ps : Pool} {cmds : List Script.Comm
         cases ok
         obtain ⟨seq,fixed,steps⟩ := ih pass
         refine ⟨by simp only [List.flatMap_cons,List.map_append,seq,picked]; rfl,
-          List.forall_mem_cons.mpr ⟨rfl,fixed⟩,.output absent run picked rfl ?_ position rfl load rfl ?_ used charged stored steps⟩
+          List.forall_mem_cons.mpr ⟨rfl,fixed⟩,.output absent run picked rfl ?_ minimum position rfl load rfl ?_ used charged stored steps⟩
         · intro required q m
           rw [← (Group.attributes m).2.1]
           simpa [required,Group.zero] using Script.guard_ok storage

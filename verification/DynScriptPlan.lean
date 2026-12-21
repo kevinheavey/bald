@@ -1,5 +1,5 @@
 import IndexedList
-import DynScriptLoad
+import DynScriptAlignment
 import DynScriptAssign
 import DynScriptDiscard
 import DynScriptSelectors
@@ -68,7 +68,7 @@ def commands : Nat → Words → Option (List Command)
       let x := assignmentValue name op (← expression p.left)
       return {name := name,assignment := some x} :: (← commands k p.right)
     let p ← splitOn ts "{"
-    let some (rev,load) := loadPrefix p.left | none
+    let some (rev,load,minimum) := outputPrefix p.left | none
     let (nobits,addr) ← outputAddress rev
     let q ← splitOn p.right "}"
     let body ← items (q.left.length+1) q.left
@@ -76,10 +76,10 @@ def commands : Nat → Words → Option (List Command)
     let (bank,rest) := Region.suffixBank q.right
     let (loadBank,rest) := loadSuffix rest
     guard (if unquote name == "/DISCARD/" then
-        !nobits && addr.isNone && bank.isNone && load.isNone && loadBank.isNone &&
+        !nobits && addr.isNone && minimum.isNone && bank.isNone && load.isNone && loadBank.isNone &&
           body.all (fun | .select _ => true | _ => false)
       else quoted name || name.toList.all ident)
-    return {name := unquote name,address := addr,body,nobits,bank,load,loadBank} :: (← commands k rest)
+    return {name := unquote name,address := addr,body,nobits,bank,load,loadBank,minimum} :: (← commands k rest)
   | _,_ => none
 
 def script (src : String) : Option (List Command) := do
@@ -176,17 +176,13 @@ structure Row where
   v : Nat
   data : List Nat
   nobits : Bool
+  align : Nat
   deriving Repr
 
 structure State where
   env : Env
   left : List Merge.Input
   rows : List Row := []
-
-def position (e : Env) (c : Command) (al : Nat) : Option Nat :=
-  match c.address with
-  | some t => (resolve e t).map Prod.fst
-  | none => suggested e c al
 
 def leftover : List Action → List Merge.Input → List Merge.Input
   | [],xs => xs
@@ -198,9 +194,10 @@ def execute (objs : List ByteArray) (s : State) (c : Command) : Option State := 
   | none =>
     if dropping c then return {s with left := leftover c.body s.left}
     let members := s.left.filter (claims c)
-    let al := members.foldl (fun n x => max n x.align) 1
+    let k ← exponent s.env c
+    let al := members.foldl (fun n x => max n x.align) (2^k)
     let actual := describe s.left c
-    let pos ← position s.env actual al
+    let pos ← position s.env actual al k
     guard (s.env.dot ≤ pos && pos < bound &&
       (pos % al == 0 && (!c.nobits || members.all (·.kind == 8))))
     let target ← Load.start s.env actual pos al
@@ -214,13 +211,20 @@ def execute (objs : List ByteArray) (s : State) (c : Command) : Option State := 
     let mem ← spend s.env actual pos w.env.dot
     let banks ← Load.charge target w.bytes.length (actual.nobits && !s.env.lld) mem
     let loads ← Load.store s.env.loads target w.bytes.length actual.nobits
-    let row : Row := ⟨c.name,pos,w.bytes,c.nobits⟩
+    let row : Row := ⟨c.name,pos,w.bytes,c.nobits,al⟩
     return ⟨{w.env with body := none,sections,banks,loads},w.left,s.rows ++ [row]⟩
 
 def Ordered (before : Nat) (rows : List Row) (stop : Nat) : Prop :=
   before ≤ stop ∧ stop < bound ∧
     (∀ r ∈ rows, before ≤ r.v ∧ r.v+r.data.length ≤ stop) ∧
-    rows.Pairwise (fun a b => a.v + a.data.length ≤ b.v)
+    rows.Pairwise (fun a b => a.v + a.data.length ≤ b.v) ∧
+    ∀ r ∈ rows, 0 < r.align ∧ r.v % r.align = 0
+
+private theorem positive {n : Nat} (pos : 0 < n) (xs : List Merge.Input) :
+    0 < xs.foldl (fun a x => max a x.align) n := by
+  induction xs generalizing n with
+  | nil => exact pos
+  | cons x xs ih => exact ih (Nat.lt_of_lt_of_le pos (Nat.le_max_left ..))
 
 theorem moved {e f : Env} {n : String} {t : Tree} (ok : assign e n t = some f)
     (fit : e.dot < bound) : e.dot ≤ f.dot ∧ f.dot < bound := by
@@ -238,7 +242,7 @@ theorem moved {e f : Env} {n : String} {t : Tree} (ok : assign e n t = some f)
 theorem ordered_step {objs : List ByteArray} {s t : State} {c : Command} {b : Nat}
     (h : Ordered b s.rows s.env.dot) (ok : execute objs s c = some t) :
     Ordered b t.rows t.env.dot := by
-  obtain ⟨lower,fit,ends,pairwise⟩ := h
+  obtain ⟨lower,fit,ends,pairwise,aligned⟩ := h
   unfold execute at ok
   split at ok
   · obtain ⟨after,ha,ok⟩ := bind_ok.mp ok
@@ -253,17 +257,18 @@ theorem ordered_step {objs : List ByteArray} {s t : State} {c : Command} {b : Na
       exact moved ha fit
     obtain ⟨le,fit⟩ := step
     exact ⟨Nat.le_trans lower le,fit,
-      fun x hx => ⟨(ends x hx).1,Nat.le_trans (ends x hx).2 le⟩,pairwise⟩
+      fun x hx => ⟨(ends x hx).1,Nat.le_trans (ends x hx).2 le⟩,pairwise,aligned⟩
   · split at ok
-    · cases ok; exact ⟨lower,fit,ends,pairwise⟩
+    · cases ok; exact ⟨lower,fit,ends,pairwise,aligned⟩
     dsimp only at ok
+    obtain ⟨_,_,ok⟩ := bind_ok.mp ok
     obtain ⟨pos,_,ok⟩ := bind_ok.mp ok
     obtain ⟨_,align,ok⟩ := bind_ok.mp ok
     obtain ⟨_,_,ok⟩ := bind_ok.mp ok
     obtain ⟨w,_,ok⟩ := bind_ok.mp ok
     obtain ⟨_,finish,ok⟩ := bind_ok.mp ok
     split at ok
-    · cases ok; exact ⟨lower,fit,ends,pairwise⟩
+    · cases ok; exact ⟨lower,fit,ends,pairwise,aligned⟩
     obtain ⟨_,_,ok⟩ := bind_ok.mp ok
     obtain ⟨_,_,ok⟩ := bind_ok.mp ok
     obtain ⟨_,_,ok⟩ := bind_ok.mp ok
@@ -273,7 +278,7 @@ theorem ordered_step {objs : List ByteArray} {s t : State} {c : Command} {b : Na
     have last : pos + w.bytes.length = w.env.dot ∧ w.env.dot < bound := by
       simpa using guard_ok finish
     have le : s.env.dot ≤ w.env.dot := by omega
-    refine ⟨Nat.le_trans lower le,last.2,?_,?_⟩
+    refine ⟨Nat.le_trans lower le,last.2,?_,?_,?_⟩
     · intro r hr
       rcases List.mem_append.mp hr with old | new
       · exact ⟨(ends r old).1,Nat.le_trans (ends r old).2 le⟩
@@ -284,6 +289,11 @@ theorem ordered_step {objs : List ByteArray} {s t : State} {c : Command} {b : Na
       intro x hx y hy
       obtain rfl := List.mem_singleton.mp hy
       exact Nat.le_trans (ends x hx).2 start.1.1
+    · intro r hr
+      rcases List.mem_append.mp hr with old | new
+      · exact aligned r old
+      obtain rfl := List.mem_singleton.mp new
+      exact ⟨positive (Nat.pow_pos (by decide)) _,start.2.1⟩
 
 def walk (objs : List ByteArray) (s : State) : List Command → Option State
   | [] => some s

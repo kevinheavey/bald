@@ -78,6 +78,7 @@ private theorem empty_state {ctx : Globals} {e f : Script.Env} {c es}
   · cases ok; exact ⟨rfl,rfl⟩
   obtain ⟨_,_,ok⟩ := Script.bind_ok.mp ok
   obtain ⟨_,_,ok⟩ := Script.bind_ok.mp ok
+  obtain ⟨_,_,ok⟩ := Script.bind_ok.mp ok
   split at ok
   · cases ok; exact ⟨rfl,rfl⟩
   obtain ⟨_,_,ok⟩ := Script.bind_ok.mp ok
@@ -113,7 +114,7 @@ theorem contained {ctx : Globals} {e : Script.Env} {ps cs gs syms}
     intro g mg
     apply prepend
     simpa only [banks] using ih (banks.symm ▸ active) (mode.trans gnu) g mg
-  | output _ _ _ name _ _ req src physical _ used charged _ _ ih =>
+  | output _ _ _ name _ _ _ req src physical _ used charged _ _ ih =>
     obtain ⟨m,mem,region,lo,hi,spent⟩ := taken active gnu used
     subst_vars
     intro g mg

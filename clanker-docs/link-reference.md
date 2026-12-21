@@ -683,10 +683,20 @@ a generated pointer table and three memory banks in one executable.
 
 The location counter starts at zero. Leave space for the read-only
 header mapping at 0x400000 and separate permission changes by pages.
-Explicit output addresses must meet the strictest input alignment.
+The final output address must meet the strictest input alignment.
 Each output must have one storage type and permission class. Adjacent
 compatible outputs share a load. An intervening unused page starts a
 new load, so a large address gap costs no file space.
+
+A leading `.data ALIGN(256) :` aligns the start address. GNU `BLOCK`
+has the same effect in this position. Writing `.data : ALIGN(256)`
+also changes `ALIGNOF(.data)` and the section header. If an output
+has both attributes, put `AT(...)` before `ALIGN(...)`. GNU rounds
+a requested minimum up to a power of two. The [alignment proof](../verification/DynScriptAlignment.lean)
+shows this is the smallest suitable power. Each output still satisfies
+the strictest alignment of its inputs. The [tests](../verification/link_reference_output_alignment.py)
+exercise data and BSS, an alignment larger than a page, in-body queries,
+physical addresses and tampered ELF alignment fields.
 
 A `MEMORY` block can supply the addresses instead. Region origins and
 lengths accept integer literals with optional K, M or G suffixes.

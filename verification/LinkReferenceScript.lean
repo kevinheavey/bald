@@ -60,9 +60,10 @@ def empty (ctx : Globals) (e : Script.Env) (c : Script.Command) (es : List Event
   -- The first selector for an orphan name claims all its occurrences.
   -- Later orphan commands cannot replace the size of that output.
   if c.orphan && es.isEmpty then return e
-  let a ← Script.position e c 1
-  let target ← Script.Load.start e c a 1 ctx.surveying
-  let sections := (c.name,Script.Section.mk a target.lma 0 1)::e.sections
+  let k ← Script.exponent e c
+  let a ← Script.position e c (2^k) k
+  let target ← Script.Load.start e c a (2^k) ctx.surveying
+  let sections := (c.name,Script.Section.mk a target.lma 0 (2^k))::e.sections
   let symbols := (emptyName c.name,a,none)::e.symbols
   if es.isEmpty then return {e with sections,symbols}
   guard (e.dot ≤ a && a < 2^47)
@@ -93,9 +94,13 @@ def walkFrom (ctx : Globals) (e : Script.Env) (ps : Pool) :
         let name := c.name.toList.map Char.toNat
         guard (!name.isEmpty && name.all (fun n => 32 ≤ n && n < 256))
         if clean : 0 ∉ name then
-          let g : Group := ⟨p,tail,compatible,some name,by simpa using clean,none,[],none⟩
+          let exponent ← Script.exponent e c
+          let g : Group := {
+            first := p, rest := tail, compatible, rename := some name
+            clean := by simpa using clean
+            exponent }
           guard (!c.nobits || g.zero)
-          let addr ← Script.position e (attributes c g) g.align
+          let addr ← Script.position e (attributes c g) g.align g.exponent
           guard (e.dot ≤ addr && addr % g.align == 0 && addr < 2^47)
           let target ← Script.Load.start e (attributes c g) addr g.align ctx.surveying
           let sec : Script.Section := ⟨addr,target.lma,0,g.align⟩

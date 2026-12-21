@@ -277,8 +277,8 @@ def evaluate (e : Env) : Tree → Option Val
       match fn with
       | "" => return x
       | "ABSOLUTE" => return force e x
-      | "ALIGN" =>
-        guard (Mir.legal e.lld x.n)
+      | "ALIGN" | "BLOCK" =>
+        guard ((!e.lld || fn == "ALIGN") && Mir.legal e.lld x.n)
         let v := Mir.align e.dot x.n
         return if e.lld then number e v else dotValue e v
       | "LOG2CEIL" => return plain e (if x.n ≤ 1 then 0 else (x.n-1).log2+1)

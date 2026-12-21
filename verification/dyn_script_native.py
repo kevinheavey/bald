@@ -102,9 +102,9 @@ _start:
   /DISCARD/ : {{ *(.removed) }}
   outside = ADDR(.text) + 1;
   length = SIZEOF(.text);
-  .rodata ALIGN(64) : {{
+  .rodata ALIGN(64) : ALIGN(1 << 6) {{
     {holds}
-    BYTE(0xcd) SHORT(0x23ab)
+    BYTE(0xcd) SHORT(ALIGNOF(.rodata) + 0x236b)
     rpos = ABSOLUTE(.);
   }}{rom}
   .data ALIGN({data_at} + (SIZEOF(.text) > 9 ? 7 : 2), 64) : {{

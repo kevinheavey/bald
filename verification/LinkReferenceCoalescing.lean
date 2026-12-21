@@ -104,23 +104,28 @@ private theorem first_mem {gs : List Group} {r : Run} (m : r ∈ runs gs) :
   exact List.mem_flatMap.mpr ⟨r,m,List.mem_cons_self⟩
 
 private theorem plain {ps : List Part} {g : Group} (m : g ∈ gather ps) :
-    g.requested = none := by
+    g.requested = none ∧ g.exponent = 0 := by
   match ps with
   | [] => simp [gather] at m
   | p :: ps =>
     rw [gather] at m
     rcases List.mem_cons.mp m with rfl | tail
-    · rfl
+    · exact ⟨rfl,rfl⟩
     exact plain tail
 termination_by ps.length
 decreasing_by exact Nat.lt_succ_of_le (List.length_filter_le ..)
 
 private theorem ordinary_fit {ps : List Part} (small : ∀ p ∈ ps, p.alignment ≤ page)
     (g : Group) (m : g ∈ ordinary ps) : g.requested = none ∧ g.align ≤ page := by
-  refine ⟨plain ((List.mergeSort_perm _ _).mem_iff.mp m),?_⟩
+  obtain ⟨noRequest,noAlign⟩ := plain ((List.mergeSort_perm _ _).mem_iff.mp m)
+  refine ⟨noRequest,?_⟩
   have fits : ∀ p ∈ g.parts, p.alignment ≤ page := fun p h =>
     small p ((ordinary_perm ps).mem_iff.mp (List.mem_flatMap.mpr ⟨g,m,h⟩))
-  unfold Group.align
+  rw [Group.align,noAlign]
+  suffices g.natural ≤ page by
+    have : 1 ≤ page := by decide
+    omega
+  unfold Group.natural
   generalize g.parts = xs at fits ⊢
   induction xs with
   | nil => decide
