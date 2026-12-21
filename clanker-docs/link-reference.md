@@ -37,7 +37,8 @@ group. The search closes before the next object or group. Repeat an
 archive to search it again for newly required names. This differs from
 linkers that keep lazy definitions for later backward references.
 
-* `-e NAME` or `--entry=NAME` selects the entry point, defaulting to `_start`.
+* `-e NAME` or `--entry=NAME` overrides the script entry point.
+  With neither option nor script entry, the reference uses `_start`.
 * Each `-u NAME` or `--undefined=NAME` requires a definition. The entry
   and all required names participate in archive extraction and survive GC.
 * `-T FILE`, `--script FILE` or `--script=FILE` supplies one
@@ -447,6 +448,26 @@ SECTIONS {
   .zero : { *(.bss*) }
 }
 ```
+
+The static front end accepts [entry and archive directives](../verification/LinkReferenceScriptRoots.lean)
+alongside `SECTIONS`. For example, a startup routine can call into an
+archive and request a separate registration record by name.
+
+```ld
+ENTRY(firmware)
+EXTERN(registry)
+```
+
+An explicit `-e` wins even when it names `_start`. For repeated `ENTRY`
+directives, GNU archive mode takes the last and the default mode takes
+the first. `EXTERN` accepts one or more names separated by spaces or
+commas. These names join the strong command-line roots before the first
+archive search. The [proofs](../verification/LinkReferenceScriptRootProofs.lean)
+identify the entry winner and show that a selected provider for an
+external root survives section GC. The [C fixture](../verification/link_reference_roots.py)
+uses GCC and Clang, an archive, a retained lookup table, hidden symbols,
+a generated pointer table and three memory banks in one executable.
+
 
 The location counter starts at zero. Leave space for the read-only
 header mapping at 0x400000 and separate permission changes by pages.

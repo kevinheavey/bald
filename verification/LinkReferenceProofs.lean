@@ -12,6 +12,7 @@ import LinkReferenceAArch64AddressProofs
 import LinkReferenceScriptSymbolProofs
 import LinkReferenceScriptProvideProofs
 import LinkReferenceScriptPhdrProofs
+import LinkReferenceScriptRootProofs
 import LinkReferenceScriptDataProofs
 import LinkReferenceAArch64Veneers
 import LinkReferenceArchArchiveProofs
@@ -95,6 +96,8 @@ run_cmd do
       ``output_groups, ``slot_section, ``layout_exact, ``separated, ``slot_span, ``file_exact,
       ``ScriptData.capture, ``ScriptData.encoded, ``ScriptData.materialized, ``ScriptData.loaded_word,
       ``ScriptData.loaded_reservation, ``Packing.ScriptLayout.reservation,
+      ``ScriptRoots.override, ``ScriptRoots.requests, ``ScriptRoots.retained,
+      ``ScriptRoots.winner, ``ScriptRoots.kept,
       ``ScriptPhdr.grouped, ``ScriptPhdr.output_order,
       ``ScriptPhdr.count, ``ScriptPhdr.named_load, ``ScriptPhdr.readback,
       ``ScriptPhdr.prepared, ``ScriptPhdr.link_checked, ``ScriptPhdr.implements,

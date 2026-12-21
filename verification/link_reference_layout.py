@@ -13,6 +13,7 @@ from link_reference_memory import check_memory
 from link_reference_phdr import check_phdr
 from link_reference_provide import check_provide
 from link_reference_reservations import check_reservations
+from link_reference_roots import check_roots
 from link_reference_script_data import check_data
 from link_reference_script_symbols import check_globals, check_symbols
 from link_reference import (
@@ -722,6 +723,7 @@ def check(ref, bald):
     extra = check_selectors(ref, gnu, files)
     extra += check_symbols(ref, linkers, gnu)
     extra += check_provide(ref, linkers, gnu)
+    extra += check_roots(ref, linkers, gnu)
     segments, segment_mutations = check_phdr(ref, linkers, loads)
     extra += segments
     extra += check_empty(ref, linkers)

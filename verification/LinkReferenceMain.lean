@@ -7,6 +7,7 @@ import LinkReferenceSequence
 import LinkReferenceArchScript
 import LinkReferenceScriptProvide
 import LinkReferenceScriptPhdrAudit
+import LinkReferenceScriptRoots
 
 /-! Small Linux front end. Only the IO boundary handles filenames.
 The checks read the same input snapshots as the producer. -/
@@ -48,6 +49,7 @@ private inductive Argument where
 
 private structure Arguments where
   options : LinkOptions := {}
+  explicitEntry : Bool := false
   gc : Bool := false
   runtime : Bool := false
   mergeConstants : Bool := false
@@ -61,7 +63,7 @@ private structure Arguments where
 private def option (a : Arguments) (flag arg : String) : ResultOf Arguments := do
   match flag with
   | "-e" | "--entry" =>
-    return { a with options.start := ← symbol arg }
+    return { a with options.start := ← symbol arg, explicitEntry := true }
   | "-u" | "--undefined" =>
     return { a with options.forced := (← symbol arg) :: a.options.forced }
   | "-T" | "--script" =>
@@ -185,13 +187,14 @@ private inductive Mode where
 
 private abbrev Input := (Request × Mode) ⊕ Arch.InputPlan
 
-private def readRequest (a : Arguments) (script : Option String) (target : Arch.Script.Target) :
-    IO Input := do
+private def readRequest (a : Arguments) (roots : ScriptRoots.Roots)
+    (script : Option String) (target : Arch.Script.Target) : IO Input := do
   let external := target.headers
   let opt := { a.options with
     script := script
     forced := a.options.forced.reverse
     definitions := a.options.definitions.reverse }
+  let opt := ScriptRoots.applyRoots opt a.explicitEntry roots
   if a.files.isEmpty then throw (IO.userError usage)
   let inputs ← a.files.reverse.mapM readBundle
   let groups := inputs.foldr (bundle (opt.archiveMode == .gnu)) []
@@ -269,8 +272,10 @@ def main (args : List String) : IO Unit := do
   let candidate ← if mode.startsWith "--audit" then some <$> IO.FS.readBinFile name else pure none
   let target : Arch.Script.Target := ⟨candidate,mode == "--audit-stripped"⟩
   let a ← IO.ofExcept (parse {} tail)
-  let (script,draft) ← IO.ofExcept (ScriptPhdr.extract (← a.scriptPath.mapM IO.FS.readFile) candidate)
-  let request ← readRequest a script target
+  let source ← a.scriptPath.mapM IO.FS.readFile
+  let (roots,source) ← IO.ofExcept (ScriptRoots.parse symbol source)
+  let (script,draft) ← IO.ofExcept (ScriptPhdr.extract source candidate)
+  let request ← readRequest a roots script target
   if let some d := draft then return ← declared d request target (mode == "--check") name
   match mode with
   | "-o" =>

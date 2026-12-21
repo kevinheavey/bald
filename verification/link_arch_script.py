@@ -36,7 +36,10 @@ def check_words(args, declared):
         .arena 0x500000 (NOLOAD) : { PROVIDE(area = .); . = . + 1M; } :heap
     }
     """
-    if not declared:
+    entry = "boot" if declared else "_start"
+    if declared:
+        source = f"ENTRY({entry})\n" + source
+    else:
         source = source[source.index("SECTIONS"):].replace(" :boot", "").replace(" :heap", "")
         source = source.replace(" LONG(SIZEOF_HEADERS)", "")
     script.write_text(source)
@@ -63,7 +66,7 @@ def check_words(args, declared):
         """),
     ]:
         name = target + ("-phdr-words" if declared else "-words")
-        obj = assemble(args.clang, target, name, ".globl _start\n_start:" + body + """
+        obj = assemble(args.clang, target, name, f".globl {entry}\n{entry}:" + body + """
             .data
             .globl sample
             sample: .long 1
