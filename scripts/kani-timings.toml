@@ -359,7 +359,6 @@ decode_empty_at_start = 40
 decode_populated_after_empty = 40
 decode_populated_at_start = 45
 definitions_and_roots_reach_the_planner = 70
-dense_key_isolation = 25
 dense_schedule_matches_serial_section_and_file_order = 30
 direct_writer_initializes_the_shared_branch_route = 60
 directory_recovers_each_byte = 30

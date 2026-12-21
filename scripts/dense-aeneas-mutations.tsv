@@ -1,0 +1,12 @@
+case	before	after	clean	mutant	proof	target
+MEM10	width > max_slots	width >= max_slots	some (some (8,3))	some none	DenseInit	bounds
+MEM10.span	last.checked_sub(first)?	first.checked_sub(last)?	some (some (8,3))	some none	DenseInit	bounds
+MEM10.width	.checked_add(1)?	.checked_add(2)?	some (some (8,3))	some none	DenseInit	bounds
+MEM10.fill	entries.resize_with(width,	entries.resize_with(width.saturating_sub(1),	some (some (8,3))	some (some (8,2))	DenseInit	bounds
+MEM10.base	base: first,	base: last,	some (some (8,3))	some (some (10,3))	DenseInit	bounds
+MEM10.index	key.checked_sub(self.base)?	self.base.checked_sub(key)?	some (some 2)	some none	DenseAccess	address
+MEM10.read	get(self.index(key)?)	get(self.index(self.base)?)	some (some 2)	some (some 1)	DenseAccess	get
+MEM10.replace	self.entries[index].replace(value)	{ self.entries[index] = Some(value); None }	some (some 2,[some 1,none,some 4])	some (none,[some 1,none,some 4])	DensePut	insert
+MEM10.store	self.entries[index].replace(value)	self.entries[index].take()	some (some 2,[some 1,none,some 4])	some (some 2,[some 1,none,none])	DensePut	insert
+MEM10.delete	let index = self.index(key)?;	let index = self.index(self.base)?;	some (some 2,[some 1,none,none])	some (some 1,[none,none,some 2])	DensePut	remove
+MEM10.keep	self.entries.get_mut(index)?.take()	None	some (some 2,[some 1,none,none])	some (none,[some 1,none,some 2])	DensePut	remove

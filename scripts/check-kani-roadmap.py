@@ -62,6 +62,8 @@ def check_lean(link, runner):
 
 
 def replay_source(suite, row):
+    if suite == "dense":
+        return ROOT / "crates/bald-ragged-table/src/dense.rs"
     if suite == "relr":
         if file := re.fullmatch(r"encoder/(\w+\.rs)", row["crate"]):
             return ROOT / "crates/bald-elf-relr/src" / file[1]
@@ -81,7 +83,7 @@ def lean_replays():
     # the specific theorems cited in the corresponding roadmap entry.
     cases = {}
     seen = set()
-    for suite in ("relr", "wasm", "wasm-reuse"):
+    for suite in ("relr", "wasm", "wasm-reuse", "dense"):
         with (ROOT / f"scripts/{suite}-aeneas-mutations.tsv").open(newline="") as stream:
             for row in csv.DictReader(stream, delimiter="\t", quoting=csv.QUOTE_NONE):
                 key = row["case"]
