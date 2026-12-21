@@ -30,6 +30,7 @@ total:
 .size total,.-total
 init:
     incq local(%rip)
+    incq initialized(%rip)
     ret
 fini:
     decq local(%rip)
@@ -38,7 +39,8 @@ fini:
 .balign 8
 .globl changes
 .type changes,@object
-changes: .quad 6
+initialized:
+changes: .quad 5
 .size changes,8
 .bss
 .balign 8
@@ -102,6 +104,23 @@ def observe(path, protected, eager):
     require(lib.total() == 43 and ct.c_uint64.from_address(base+slot).value == after, "hot call")
     require(count[0] == 2 and changes.value == 7, "mutable fields")
     require(dl.dlclose(ct.c_void_p(handle)) == 0, "finalizer")
+
+
+def redirected(ref, out, args):
+    data = out.read_bytes()
+    sec = sections(out)
+    # The GOT/PLT operands are untouched in each case. The first direct
+    # reference is to a private BSS byte named through a relocated pointer.
+    # The second has a dynamic definition at the same address.
+    displacement = data.index(bytes.fromhex("48 ff 05"), sec[".text"][1])+3
+    rows = relocations(data, ".rela.dyn")
+    [pointer] = [i for i, (_, kind, value) in enumerate(rows)
+                 if kind == 8 and value == sec[".bss"][0]]
+    for offset in [displacement, displacement+7, sec[".rela.dyn"][1]+24*pointer+16]:
+        changed = bytearray(data)
+        changed[offset] ^= 1
+        Path("moved").write_bytes(changed)
+        run(ref, "--compare-got", "moved", *args, failure="invalid local displacement in caller")
 
 
 def inspect(ref, out, args, protected, eager):
@@ -172,7 +191,10 @@ def test(ref, tools):
                 build(tool, ref, out, args)
                 run("env", "-u", "LD_BIND_NOW", "-u", "LD_BIND_NOT", sys.executable, __file__,
                     "--observe", out.resolve(), protection, mode)
+                run(ref, "--compare-got", out, *args)
                 run(ref, "--compare-scope", out, *args, "--against", "dep.so")
+                if protected and mode == "lazy":
+                    redirected(ref, out, args)
                 if tool == ref:
                     inspect(ref, out, args, protected, mode == "now")
                     run(ref, "--check", out, "-z", "norelro", "-z", "lazy", *args)

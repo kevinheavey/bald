@@ -31,7 +31,8 @@ export LEAN_PATH=$(mktemp -d)
     --exe LinkReferenceDynamicMain LinkReferenceDynamicAgreement \
     LinkReferenceDynamicDataProofs LinkReferenceDynamicVersionProofs DynSearchVerify \
     LinkReferenceDynamicLibcProofs LinkReferenceDynamicLibcScope LinkReferenceDynamicPackProofs \
-    LinkReferenceDynamicGotProofs LinkReferenceDynamicCompareGotProofs LinkReferenceDynamicExitProofs LinkReferenceDynamicCompareScopeProofs \
+    LinkReferenceDynamicGotProofs LinkReferenceDynamicCompareGotProofs LinkReferenceDynamicCompareLocalProofs \
+    LinkReferenceDynamicExitProofs LinkReferenceDynamicCompareScopeProofs \
     LinkReferenceDynamicZeroProofs LinkReferenceDynamicLocalProofs LinkReferenceDynamicProtectionProofs \
     LinkReferenceDynamicFixedProofs LinkReferenceDynamicVisibilityProofs LinkReferenceDynamicWeakProofs LinkReferenceDynamicSymbolicProofs \
     LinkReferenceDynamicSelectionProofs LinkReferenceDynamicArrayProofs LinkReferenceDynamicVersionScriptProofs)
@@ -582,6 +583,17 @@ when the files use different mechanisms. Each instruction reaches the
 same address after independent call histories. Redirecting the load
 to another valid import fails the check.
 
+
+Callers can also contain local PC32 and PLT32 displacements. The
+[checker](../verification/LinkReferenceDynamicCompareLocal.lean) recovers
+the target contribution from the caller's own base, exported definitions
+or relative pointers in exported objects. It requires one consistent
+placement, a valid mapping and the exact signed displacement. For
+private .bss it checks the zero-filled extent. The [proof](../verification/LinkReferenceDynamicCompareLocalProofs.lean)
+tracks both the local reference and its locating pointer across loader
+writes. The [replay](../verification/link_dynamic_relro.py) redirects
+either reference or the pointer while keeping all imported calls intact.
+Each of those changes fails the comparison.
 
 ### Independent library layouts
 
