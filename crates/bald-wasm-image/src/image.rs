@@ -93,6 +93,7 @@ pub fn image(
                 mut tag_imports,
                 values,
                 mut weak_functions,
+                stub_aliases: _,
             },
         commons,
         data,
@@ -404,11 +405,10 @@ pub fn image(
     // __memory_base; with cooperative threading the TLS templates follow
     // it, passive, as in wasm-ld.
     let pic_templates = opts.pic() && opts.cooperative_threading();
-    let combined_data = if pic_templates || opts.pie() {
-        output_segments.iter().any(|s| s.runtime.index.is_some() && !(pic_templates && s.runtime.tls))
-    } else {
-        data_end != 0
-    };
+    // As in wasm-ld, there is none when __wasm_init_memory clears all the
+    // data there is.
+    let combined_data =
+        output_segments.iter().any(|s| s.runtime.index.is_some() && !(pic_templates && s.runtime.tls));
     if pic_templates {
         let mut next = passive_data.len() as u32 + u32::from(combined_data);
         for segment in output_segments.iter_mut().filter(|s| s.runtime.tls) {
@@ -870,7 +870,6 @@ pub fn image(
             function_layout,
             inputs: numbering.view(),
             archive_pool,
-            data_end,
             features,
             native,
             global_imports,

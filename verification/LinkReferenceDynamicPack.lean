@@ -62,9 +62,11 @@ def read (files : List ByteArray) (idx : Nat) (b : ByteArray) (tls : Bool := fal
   let mut frames := []
   for s in f.sections do
     validateTable f s
+    let name ← nameAt b md.strings (number b (number b 40 8+64*s.index) 4)
+    if name == ascii ".note.GNU-stack" then
+      need (s.flags == 0 && s.size == 0) "unsupported stack request"
     if s.size == 0 || s.flags &&& 2 == 0 then continue
     need (tls || !LinkObjects.isTls s.flags) "unexpected TLS in ordinary object"
-    let name ← nameAt b md.strings (number b (number b 40 8+64*s.index) 4)
     if LinkObjects.isUnwind name then
       let some (part,_) ← LinkObjects.readPart idx b .runtime f md s | throw "empty unwind section"
       frames := (← Frames.read files part) :: frames

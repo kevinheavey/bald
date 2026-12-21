@@ -467,3 +467,22 @@ fn undefined_calls_with_conflicting_signatures() {
         }
     }
 }
+
+/// wasm-ld makes the stubs of missing weak functions while resolving
+/// symbols, then one undefined_stub per signature for missing strong
+/// functions while scanning relocations.
+#[test]
+fn ignored_undefined_stubs_follow_weak_stubs_and_share_signatures() {
+    let (Some(b), Some(l)) = (W::new(), W::new()) else { return };
+    let source = "int a(int); int b(int); long long c(int); \
+                  __attribute__((weak)) int w1(int); __attribute__((weak)) int w2(long long); \
+                  __attribute__((used)) int run(int x) { \
+                  return a(x) + c(x) + b(x) + (w2 ? w2(x) : 0) + (w1 ? w1(x) : 0); }";
+    for flags in [&["--no-entry", "--unresolved-symbols=ignore-all"][..], &["--no-entry", "--warn-unresolved-symbols"]] {
+        let [bald, lld] = [(&b, LINKERS[0]), (&l, LINKERS[1])].map(|(w, linker)| {
+            let object = w.cc("stubs", source);
+            std::fs::read(w.link_named(&[object], flags, linker, "out.wasm")).unwrap()
+        });
+        assert!(bald == lld, "{flags:?}");
+    }
+}

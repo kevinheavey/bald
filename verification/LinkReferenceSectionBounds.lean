@@ -49,7 +49,7 @@ def fromPiece (h : Packing.OutputSection) (known : Addresses) : Option Nat :=
 /-- A live reference to either end reveals every member of the
 group. Members can in turn contain references to other sections. -/
 def discover (j : Job) (b : ByteArray) (known : Addresses) (s : Edge) : Addresses := Id.run do
-  let some h := (region .ordinary j s).toOption | return []
+  let some h := (region (.audit b true) j s).toOption | return []
   let some value := recovered j b known s | return []
   let bias := if s.stop then h.row.size else 0
   if bias > value then return []
@@ -141,23 +141,6 @@ def run (r : Request) (v : View) (initial : ResultOf α) (fallback : Plan → Re
   | .error e =>
     let some p ← provide r v | throw e
     fallback p
-
-def write (pool : Bool) (j : Job) : ResultOf ByteArray := do
-  if pool then return ← Merge.write j
-  let some b := build j | throw "unrepresentable layout or relocation"
-  return b
-
-def validateJob (pool : Bool) (j : Job) (b : ByteArray) :=
-  if pool then Merge.validateJob j b else validate j b
-
-def link (r : Request) (pool : Bool) :=
-  run r (if pool then .pooled else .ordinary)
-    (if pool then Merge.link r else Boundaries.link r) (fun p => write pool p.job)
-
-def check (r : Request) (pool : Bool) (b : ByteArray) : Bool :=
-  let normal := if pool then Merge.check r b else Boundaries.check r b
-  (run r (if pool then .pooled else .ordinary) (need normal "invalid image")
-    (fun p => need (validateJob pool p.job b) "invalid image")).toOption.isSome
 
 def audit (r : Request) (b : ByteArray) (stripped : Bool) :=
   run r (.audit b stripped) (Sharing.audit r b stripped) fun p => do

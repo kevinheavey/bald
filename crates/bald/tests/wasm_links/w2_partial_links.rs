@@ -407,3 +407,29 @@ fn partial_signature_mismatches_name_both_calls() {
     assert_eq!(messages[0], messages[1]);
     assert!(messages[0].contains("(i64) -> i64 in") && messages[0].contains("(i32) -> i64 in"), "{}", messages[0]);
 }
+
+/// As in wasm-ld, a partial link imports the indirect function table before
+/// the other imports, and names it in the symbol table where reading the
+/// first legacy input (one with no table symbol) created it, even when a
+/// later modern input names it too.
+#[test]
+fn partial_indirect_table_imports_and_symbols_match_lld() {
+    let (Some(b), Some(l)) = (W::new(), W::new()) else { return };
+    let legacy = "void print(long long); int f(int x){return x+1;} int (*tab[])(int) = {f}; \
+                  int main(void){ print(tab[0](1)); return 0; }";
+    let caller = "int call(int (*f)(int), int x){ return f(x); }";
+    let modern = "int g(int x){return x+2;} void *get(void){ return (void*)g; }";
+    let cases: [&[(&str, &str, &[&str])]; 3] = [
+        &[("legacy", legacy, &[])],
+        &[("caller", caller, &[]), ("modern", modern, &["-mreference-types"])],
+        &[("modern", modern, &["-mreference-types"]), ("legacy", legacy, &[]), ("caller", caller, &[])],
+    ];
+    for inputs in cases {
+        let [bald, lld] = [(&b, BALD), (&l, LLD)].map(|(w, linker)| {
+            let objects: Vec<_> = inputs.iter().map(|(name, source, flags)| w.obj(name, source, flags)).collect();
+            w.partial(&objects, &[], linker)
+        });
+        let names: Vec<_> = inputs.iter().map(|input| input.0).collect();
+        assert!(std::fs::read(bald).unwrap() == std::fs::read(lld).unwrap(), "{names:?}");
+    }
+}

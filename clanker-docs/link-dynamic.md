@@ -611,6 +611,12 @@ writes. The program can still modify its own data.
 The replay accepts changes to pointer bytes that RELA overwrites and
 rejects changes to addends and unrelocated data.
 
+The [captured command check](dyn-proof.md#checking-lean-and-bald-together)
+also follows the original Bald arguments, archive groups, provider
+selection and Rust retention loop through a fresh Lean link. For each
+physical RELA row it identifies the originating input and compares the
+loaded pointer in both images, including when the row order differs.
+
 `--compare-plt FILE` compares calls in a PIE or shared object with a
 fresh Lean link using the same library snapshots. It requires at least
 one call. [The reader](../verification/LinkReferenceDynamicLocation.lean)

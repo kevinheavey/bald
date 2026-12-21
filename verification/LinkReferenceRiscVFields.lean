@@ -70,6 +70,16 @@ def lui16 (rd : Nat) (x : Int) : ResultOf Nat := do
   let hi := ((x+2048) / 4096 % 64).toNat
   return 0x6001 + rd * 128 + hi % 32 * 4 + hi / 32 * 4096
 
+def fitsLi (x : Int) := decide (-32 ≤ x ∧ x < 32)
+
+/-- A rebased ADDI to x0 can use C.LI with the original destination. -/
+def immediate16 (r : Fixup) (x : Int) : ResultOf Nat := do
+  let rd := r.original / 128 % 32
+  need (r.code == 24 && r.flags % 2 == 1 && r.original &&& 0x707f == 0x13 &&
+    rd != 0 && fitsLi x) "invalid C.LI destination or immediate"
+  let imm := (x % 64).toNat
+  return 0x4001 + rd * 128 + imm % 32 * 4 + imm / 32 * 4096
+
 def highDelta (j : Job) (r : Fixup) (l : Layout := layout j) : ResultOf Int := do
   if r.code == 20 then return (↑(← r.slot j l) : Int) - r.place j l
   return r.destination j l - r.place j l

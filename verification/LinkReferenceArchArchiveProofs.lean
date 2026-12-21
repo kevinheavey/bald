@@ -12,7 +12,8 @@ theorem advance_exact {arch opt reg libs out} :
       archiveGroup reg.length libs .reference (reader arch opt) = .ok files ∧
       (reg ++ files).indexed.mapM (fun (idx,b) => reader arch opt idx b .reference) = .ok units ∧
       assemble reg.length opt .reference units = .ok (i,parts,abs) ∧
-      i.extraction (i.regular ++ picked) ∧ Sequence.Copies reg.length files picked added ∧
+      (Got.supply i).extraction ((Got.supply i).regular ++ picked) ∧
+      Sequence.Copies reg.length files picked added ∧
       out = reg ++ added := by
   constructor
   · intro ok
@@ -21,7 +22,7 @@ theorem advance_exact {arch opt reg libs out} :
     obtain ⟨⟨i,parts,abs⟩,assembled,next⟩ := bind_read more
     obtain ⟨added,bytes,done⟩ := bind_read next
     cases done
-    obtain ⟨picked,e,_⟩ := Sequence.suffix ((select_exact i _).mp rfl)
+    obtain ⟨picked,e,_⟩ := Sequence.suffix ((select_exact (Got.supply i) _).mp rfl)
     refine ⟨files,units,i,parts,abs,picked,added,read,parsed,assembled,
       (select_exact _ _).mp e,Sequence.copies_exact.mp ?_,rfl⟩
     simpa [e] using bytes

@@ -57,33 +57,32 @@ private def gotFlags (j : Job) (b : ByteArray) (known : Addresses) : Job := Id.r
   if load.flags != 6 then return j
   return {j with parts := j.parts.map fun p => if p.block.id == id then {p with flags := 3} else p}
 
-/-- Some linkers append veneers to a group of callers. Others append
-them to the individual contributions. Only count contiguous literal
-veneers actually referenced by that caller when replaying a script.
-The audit checks the branch, destination, instructions and load flags. -/
+/-- Count only the contiguous bodies referenced by this caller.
+Include guards in the checked fields, even without a script. A guarded
+island must start at the next available offset outside the input. -/
 private def withVeneers (arch : Backend) (j : Job) (rs : List Fixup) (l : Layout)
     (b : ByteArray) : Job := Id.run do
-  if arch.machine != 183 || j.options.script.isNone then return j
+  if arch.machine != 183 || (j.options.script.isNone && !rs.any (·.relax)) then return j
   let v := View.mk b (segments b) [] []
   let parts := j.parts.map fun p => Id.run do
     if partPermissions p != 5 then return p
     let base := (atId l p.block.id).address
     let bodies := rs.filterMap fun r => do
-      guard (r.owner == p.block.id && (r.code == 282 || r.code == 283) &&
-        !AArch64.fallthrough r j)
+      guard (r.owner == p.block.id && AArch64.control r.code && !AArch64.fallthrough r j)
       let pc := base+r.offset
-      let a := ↑pc + AArch64.branchDelta (← v.read pc 4)
+      let a := armTarget r pc (← v.read pc 4)
       guard (a != r.destination j l && a ≥ ↑(base+p.size))
-      let (dest,n) ← v.veneer a.toNat
-      guard (n == 16 && (dest : Int) == r.destination j l)
-      return a.toNat-base
-    let mut size := p.size
-    for off in bodies.eraseDups.mergeSort (· ≤ ·) do
-      if off != (size+7)/8*8 then break
-      size := off+16
-    if size == p.size then return p
-    return {p with size,alignment := max p.alignment 8}
-  return {j with parts}
+      let (dest,n) ← v.veneer a.toNat r.relax
+      guard ((n == 16 || (r.relax && n == 4)) && (dest : Int) == r.destination j l)
+      return (a.toNat-base,r.relax,n == 4)
+    let mut part := p
+    for (off,guarded,jump) in bodies.eraseDups.mergeSort (fun x y => x.1 ≤ y.1) do
+      let a := AArch64.island part.size guarded jump
+      if off != a.offset then break
+      part := {part with size := a.stop, alignment := max part.alignment (if jump then 4 else 8)
+                         block.sites := part.block.sites ++ a.guards p.block.id}
+    return part
+  return {j with parts, source.blocks := parts.map Part.block}
 
 /-- The offset of the second CIE distinguishes grouped and interleaved
 FDEs. Build the alternative solely from the selected input records,
@@ -158,8 +157,16 @@ end Infer
 
 namespace Audit
 
+/-- Only a reservation measured from the end of the original input
+adds a word site for the guard. The audit validates that site as well. -/
+private def guarded (caller : Part) (off : Nat) (jump : Bool) : Bool :=
+  [4,8].any fun distance =>
+    let a := AArch64.island (off-distance) true jump
+    a.offset == off && a.stop ≤ caller.size &&
+      (a.guards caller.block.id).all fun s => decide (s ∈ caller.block.sites)
+
 /-- A range extension must be in an executable file-backed load. Validate
-both the incoming branch and the IP0 sequence, including its final target. -/
+the incoming branch, guard if present and the complete transfer path. -/
 def arm (p : InputPlan) (l : Layout) (b : ByteArray) (r : Fixup) : ResultOf (List Site) := do
   let j := p.job
   -- AAELF64 permits fallthrough at an unresolved weak call. Some
@@ -167,7 +174,8 @@ def arm (p : InputPlan) (l : Layout) (b : ByteArray) (r : Fixup) : ResultOf (Lis
   if AArch64.fallthrough r j && r.original / 2^26 == AArch64.opcode r &&
       r.place j l % 4 == 0 && number b ((atId l r.owner).file+r.offset) 4 == 0xd503201f then
     return [word r.owner r.offset 0xd503201f]
-  if (r.code != 282 && r.code != 283) || AArch64.fallthrough r j then
+  if (!r.relax && AArch64.conditional r.code) || !AArch64.control r.code ||
+      AArch64.fallthrough r j then
     let compact := fun (hi : Fixup) => p.arch.mayRelax &&
       number b ((atId l hi.owner).file+hi.offset) 4 == 0xd503201f
     return ← AArch64.Relax.encodeAt j p.rows l [] compact r
@@ -176,8 +184,8 @@ def arm (p : InputPlan) (l : Layout) (b : ByteArray) (r : Fixup) : ResultOf (Lis
   let some w := v.read pc 4 | throw "unmapped branch"
   -- Growth in an earlier contribution can bring an already extended
   -- branch back into direct range. Follow the path actually in the file.
-  let target := ↑pc + AArch64.branchDelta w
-  if target == r.destination j l then return ← AArch64.transferPlan j none r l
+  let target := Infer.armTarget r pc w
+  if target == r.destination j l then return ← AArch64.encode j [] r l
   need (target ≥ 0) "negative AArch64 veneer address"
   let via := target.toNat
   let some (dest,n) := v.veneer via true | throw "missing AArch64 veneer"
@@ -185,13 +193,16 @@ def arm (p : InputPlan) (l : Layout) (b : ByteArray) (r : Fixup) : ResultOf (Lis
   need (partPermissions caller == 5 && dest % 4 == 0 && (dest : Int) == r.destination j l &&
     (loads b).any fun h => h.flags == 5 && h.segment.kind == 1 && h.segment.vaddr ≤ via &&
       via+n ≤ h.segment.vaddr+h.segment.filesz) "invalid AArch64 veneer"
-  if n == 4 then
+  if r.relax then
+    let base := (atId l r.owner).address
+    need ((n == 4 || n == 16) && base ≤ via && guarded caller (via-base) (n == 4))
+      "missing AArch64 island guard"
+  else if n == 4 then
     need (j.parts.all fun p =>
       let a := (atId l p.block.id).address
       via+4 ≤ a || a+p.size ≤ via) "branch island overlaps an input contribution"
-  else if let some d := r.winner j then
-    need (d.kind == 2 || d.sectionId != r.owner) "cannot clobber IP0 for local branch"
-  AArch64.transferPlan j none {r with operand := none, addend := via} l
+  need (n == 4 || AArch64.permitsIP0 j r) "cannot clobber IP0 for local branch"
+  AArch64.encode j [] {r with operand := none, addend := via} l
 
 /-- ALIGN reserves complete NOPs. A producer may put a compressed NOP
 at either end of the range or between two ordinary NOPs. -/

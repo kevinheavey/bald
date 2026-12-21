@@ -70,17 +70,18 @@ pub fn warn_common(
         }
     }
     if !lld {
-        // Only commons that meet a real definition need a history. A later
-        // definition replaces the largest common seen up to that point.
+        // Most overrides agree on size and alignment. Keep history only for
+        // symbols that could actually require a diagnostic.
         let mut overridden = rustc_hash::FxHashMap::default();
-        for (file_index, object) in files.iter().enumerate() {
-            for (symbol, &id) in object.symbols[object.first_global.min(object.symbols.len())..]
+        let commons = |file: usize| {
+            let object = files[file];
+            object.symbols[object.first_global.min(object.symbols.len())..]
                 .iter()
-                .zip(resolution.file_globals[file_index].iter())
-            {
-                if !symbol.is_common() {
-                    continue;
-                }
+                .zip(resolution.file_globals[file].iter())
+                .filter(|(symbol, _)| symbol.is_common())
+        };
+        for (file_index, object) in files.iter().enumerate() {
+            for (symbol, &id) in commons(file_index) {
                 let global = &resolution.globals[id.index()];
                 let definition = if let Definition::Section(def) = global.def {
                     let owner = files[def.file.index()];
@@ -138,16 +139,31 @@ pub fn warn_common(
                     rank: ranks.files.0[file_index],
                 };
                 if common.rank < normal.rank {
-                    let (prior, _) = overridden.entry(id).or_insert((common, normal));
-                    let alignment = prior.alignment.max(common.alignment);
-                    if common.size > prior.size || (common.size == prior.size && common.rank < prior.rank) {
-                        *prior = common;
+                    if common.alignment > normal.alignment || common.size_mismatch(normal) {
+                        overridden.entry(id).or_insert((common, normal));
                     }
-                    prior.alignment = alignment;
                 } else if common.alignment > normal.alignment {
                     // A later common can require stricter alignment, but
                     // cannot change the size of an existing definition.
                     common.warn_alignment(&mut messages, &diagnostics.symbol(global.name()), normal);
+                }
+            }
+        }
+        // A matching common can mask a smaller one, even when it appeared
+        // first. Merge all preceding commons for the candidates only.
+        if !overridden.is_empty() {
+            for (file, object) in files.iter().enumerate() {
+                for (symbol, id) in commons(file) {
+                    let Some((prior, normal)) = overridden.get_mut(id) else { continue };
+                    let rank = ranks.files.0[file];
+                    if rank < normal.rank {
+                        prior.alignment = prior.alignment.max(symbol.st_value);
+                        if symbol.st_size > prior.size || (symbol.st_size == prior.size && rank < prior.rank) {
+                            prior.size = symbol.st_size;
+                            prior.owner = object.name;
+                            prior.rank = rank;
+                        }
+                    }
                 }
             }
         }
@@ -156,8 +172,7 @@ pub fn warn_common(
             if common.alignment > normal.alignment {
                 common.warn_alignment(&mut messages, &name, normal);
             }
-            // A zero st_size in either input leaves the size unspecified.
-            if common.size != 0 && normal.size != 0 && common.size != normal.size {
+            if common.size_mismatch(normal) {
                 messages.push((
                     format!(
                         "size of symbol `{name}' changed from {} in {} to {} in {}",
@@ -198,6 +213,11 @@ struct Input<'a> {
 }
 
 impl Input<'_> {
+    fn size_mismatch(self, normal: Self) -> bool {
+        // A zero st_size in either input leaves the size unspecified.
+        self.size != 0 && normal.size != 0 && self.size != normal.size
+    }
+
     fn warn_alignment(self, messages: &mut Vec<(String, CommonWarning)>, name: &str, normal: Self) {
         messages.push((
             format!(

@@ -45,6 +45,48 @@ pub type Shard = hashbrown::HashTable<ShardEntry, bald_input_storage::ArenaAlloc
 /// resolution shard.
 pub const KEY_WORD: usize = 64;
 
+// Compress eight 0/1 bytes to eight bits, the first lowest.
+#[inline(always)]
+fn pack_byte(chunk: [u8; 8]) -> u64 {
+    u64::from_le_bytes(chunk).wrapping_mul(0x0102_0408_1020_4080) >> 56
+}
+
+#[inline(always)]
+fn pack_word(word: &[[u8; 8]; 8]) -> u64 {
+    let mut bits = 0;
+    let mut byte = 0;
+    while byte < 8 {
+        bits |= pack_byte(word[byte]) << (byte * 8);
+        byte += 1;
+    }
+    bits
+}
+
+/// Number one shard's consecutive key words from its current count.
+/// Each word has 64 presence bytes, grouped into eight little-endian chunks.
+#[inline]
+pub fn number_keys(seen: &[[[u8; 8]; 8]], bases: &mut [u32], bits: &mut [u64], mut count: u32) -> u32 {
+    let mut word = 0;
+    while word < seen.len() {
+        let packed = pack_word(&seen[word]);
+        bases[word] = count;
+        bits[word] = packed;
+        count += packed.count_ones();
+        word += 1;
+    }
+    count
+}
+
+/// Convert the shard-local word bases to final global numbers.
+#[inline]
+pub fn rebase_keys(bases: &mut [u32], start: u32) {
+    let mut i = 0;
+    while i < bases.len() {
+        bases[i] += start;
+        i += 1;
+    }
+}
+
 #[inline(always)]
 fn key_position(key: usize) -> (usize, u64) {
     let index = key - 1;

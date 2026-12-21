@@ -65,21 +65,12 @@ instance (j : Job) (xs : List Alias) : Decidable (Ready j xs) := by
 
 def write (j : Job) : ResultOf ByteArray := do
   let xs := aliases j
-  need (decide (Ready j xs)) "invalid merged layout"
-  let some out := (image j xs).encode | throw "unrepresentable merged layout or relocation"
+  need (decide (Ready j xs)) "invalid static layout"
+  let some out := (image j xs).encode | throw "unrepresentable layout or relocation"
   return out
 
 def validateJob (j : Job) (b : ByteArray) : Bool :=
   let xs := aliases j
   decide (Ready j xs) && (image j xs).check b
-
-def link (r : Request) : ResultOf ByteArray := do
-  let p ← Boundaries.resolveWith r loadMap
-  write p.job
-
-def check (r : Request) (b : ByteArray) : Bool :=
-  match Boundaries.resolveWith r loadMap with
-  | .ok p => validateJob p.job b
-  | .error _ => false
 
 end LinkReference.Merge

@@ -92,6 +92,47 @@ fn a_first_link_defers_an_unasked_cache_to_the_output_s_next_link() {
 }
 
 #[test]
+fn the_first_default_cache_keeps_the_size_measured_before_it_existed() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    // Trigger full pricing without retaining a large output.
+    t.compile("entry.s", &(entry(42) + ".section .debug_size,\"\",@progbits\n.zero 17 * 1024 * 1024\n"), &[]);
+    t.compile("unit.s", ".data\n.byte 1\n", &[]);
+    let inputs: Vec<_> = (0..63).map(|i| format!("part{i}.o")).collect();
+    for input in &inputs {
+        std::fs::copy(t.path("unit.o"), t.path(input)).unwrap();
+    }
+    let link = || {
+        let result = command_in(bald_executable(), t.dir.path())
+            .args(["--no-fork", "--strip-debug", "--stats", "-o", "out", "entry.o"])
+            .args(&inputs)
+            .env_remove("BALD_CACHE")
+            .env_remove("BALD_INCREMENTAL")
+            .env_remove("BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL")
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&result.stderr).into_owned();
+        assert!(result.status.success(), "{stderr}");
+        assert_eq!(run(&t.path("out")).status.code(), Some(42));
+        stderr
+    };
+    let cache = t.cache_dir("out").join("out.bald-cache");
+    let price = t.cache_dir("out").join("out.bald-cache.input-bytes");
+    assert!(link().contains("deferred"));
+    assert!(!cache.exists() && !price.exists());
+    link();
+    if cache.metadata().unwrap().created().is_err() {
+        return;
+    }
+    let measured = std::fs::read(&price).unwrap();
+    assert!(link().contains("null-link"));
+    assert_eq!(std::fs::read(&price).unwrap(), measured);
+    // Repricing from scratch must give exactly the record already saved.
+    std::fs::remove_file(&price).unwrap();
+    assert!(link().contains("null-link"));
+    assert_eq!(std::fs::read(&price).unwrap(), measured);
+}
+
+#[test]
 fn a_compact_proof_needs_a_primary_cache() {
     let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("entry.s", &entry(42), &["-g"]);

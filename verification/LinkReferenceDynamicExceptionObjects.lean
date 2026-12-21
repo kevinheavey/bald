@@ -1,4 +1,5 @@
 import LinkReferenceDynamicLibc
+import LinkReferenceDynamicCodeGroups
 
 /-! Bind C++ or Rust exception metadata across regular objects. Check every
 pointer group in its original file before selecting the first copy.
@@ -11,6 +12,7 @@ structure Contribution where
   slots : List Slot
   records : List Record
   classes : List Rtti.Node
+  groups : List LinkResolve.Group
 
 def Slot.inFile (i : Nat) (s : Slot) := {s with id := i*65536+s.id}
 
@@ -34,13 +36,16 @@ def contribution (lang : Language) (files : List ByteArray) (i : Nat) (b : ByteA
     Except String Contribution := do
   let f ← readInfoAs 8 1 b
   let table ← hasTable b f
-  if !table && !f.sections.any (·.kind == 17) then return ⟨← Batch.read files i b true,[],[],[]⟩
+  if !table && !f.sections.any (·.kind == 17) then return ⟨← Batch.read files i b true,[],[],[],[]⟩
+  if !table then inspectSections b f
   for s in f.sections do Batch.validateTable f s
-  let ds ← Rtti.read b f (← metadata 0 b .runtime f)
+  let original ← metadata 0 b .runtime f
+  let ds ← Rtti.read b f original
+  let groups ← CodeGroups.read b f original i
   need (!lang.rustStd || ds.isEmpty) "unexpected class in Rust object"
   let classes := ds.map (Rtti.Node.inFile i)
-  let checked := 2*ds.length
-  if !table then return ⟨← Batch.read files i b true checked,[],[],classes⟩
+  let checked := 2*ds.length+groups.length
+  if !table then return ⟨← Batch.read files i b true checked,[],[],classes,groups⟩
   let (u,some e) ← read lang b f true checked | throw "missing exception input"
   let md ← metadata i b .runtime f
   need (u.parts.all fun p => page % max 1 p.alignment == 0 && p.block.markers.isEmpty)
@@ -50,7 +55,7 @@ def contribution (lang : Language) (files : List ByteArray) (i : Nat) (b : ByteA
   let ps := u.parts.map fun p =>
     {p with block := ⟨md.object,i*65536+p.block.id,[],false,false,[]⟩, flags := p.flags &&& 0x407}
   let file : Batch.ObjectFile := ⟨b,f,ps,e.plain.map (codeIn i),[]⟩
-  return ⟨file,e.slots.map (Slot.inFile i),e.records.map (Record.inFile i),classes⟩
+  return ⟨file,e.slots.map (Slot.inFile i),e.records.map (Record.inFile i),classes,groups⟩
 
 def winner (slots : List Slot) (s : Slot) :=
   (slots.find? (·.reference == s.reference)).getD s
@@ -63,7 +68,8 @@ def bindTypes (slots : List Slot) (r : Record) : Record :=
 /-- Coalesce validated indirections and class descriptors. Preserve
 indices in the original symbol table so incoming relocation symbol
 numbers remain valid, even in a file which loses all its groups. -/
-def select (slots : List Slot) (classes : List Rtti.Node) (i : Nat) (c : Contribution) : Except String Batch.ObjectFile := do
+def select (slots : List Slot) (classes : List Rtti.Node) (removed : List Nat)
+    (i : Nat) (c : Contribution) : Except String Batch.ObjectFile := do
   need ((Batch.globals c.file).all fun s => !slots.any (·.reference == s.name) ||
     c.slots.any (fun t => t.reference == s.name && t.id == i*65536+s.sect))
     "unexpected definition of exception reference"
@@ -72,22 +78,29 @@ def select (slots : List Slot) (classes : List Rtti.Node) (i : Nat) (c : Contrib
     c.classes.any (fun n => n.name == d.name && n.ids.contains (i*65536+s.sect)))
     "conflicting class definition"
   let discarded := (c.classes.filter fun d => !classes.contains d).flatMap Rtti.Node.ids
-  let lost := discarded ++ (c.slots.filter fun s => winner slots s != s).map (·.id)
+  let shared := (c.slots.filter fun s => winner slots s != s).map (·.id)
+  let lost := (removed.filter (· / 65536 == i)) ++ discarded ++ shared
   let ps := c.file.parts.filter fun p => !lost.contains p.block.id
-  return {c.file with parts := ps, discarded := lost.map (· % 65536)}
+  return {c.file with
+    parts := ps, frames := CodeGroups.frames removed c.file.frames,
+    discarded := lost.map (· % 65536)}
 
 def collect (lang : Language) (objects : List ByteArray) :
     Except String (List Batch.ObjectFile × Option Input × List Rtti.Node) := do
   let cs ← objects.indexed.mapM fun (i,b) => contribution lang objects i b
   let slots := cs.flatMap Contribution.slots
   let classes ← Rtti.validate (cs.flatMap Contribution.classes)
-  if slots.isEmpty && classes.isEmpty then return (cs.map Contribution.file,none,[])
-  let files ← cs.indexed.mapM fun (i,c) => select slots classes i c
+  let groups := cs.flatMap Contribution.groups
+  let all := cs.flatMap Contribution.records
+  need (all.all (CodeGroups.connected groups)) "inconsistent COMDAT frame and exception table"
+  let removed := LinkResolve.losers [] groups
+  if slots.isEmpty && classes.isEmpty && groups.isEmpty then return (cs.map Contribution.file,none,[])
+  let files ← cs.indexed.mapM fun (i,c) => select slots classes removed i c
   if slots.isEmpty then return (files,none,classes)
   need (decide (slots.map Slot.id).Nodup &&
     slots.all (fun s => (winner slots s).target == s.target)) "inconsistent exception references"
   let plain := files.flatMap Batch.ObjectFile.frames
-  let records := (cs.flatMap Contribution.records).map (bindTypes slots)
+  let records := (CodeGroups.exceptional removed all).map (bindTypes slots)
   return (files,some (grouped lang [] (chosen slots) plain records),classes)
 
 /-- The absolute personality relocation leads the ordinary requests

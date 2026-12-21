@@ -137,6 +137,20 @@ GOT_LD_PREL19. RISC-V uses GOT_HI20 with anchored PCREL_LO12_I/S.
 The tests include Clang PIC and a script that puts two adjacent
 slots on opposite sides of a page boundary.
 
+When a reference needs `_GLOBAL_OFFSET_TABLE_`, the resolver supplies
+a local object at the table base before archive search. An explicit
+definition takes precedence. The synthetic table starts with a reserved
+zero word in this case. AArch64 MOVW_GOTOFF_G0 through G3 and
+LD64_GOTOFF_LO15 use the byte displacement of the slot from that base.
+GOTREL32 and GOTREL64 instead measure the symbol plus its addend from
+the base, even when no slot is needed. GOTREL32 is signed.
+
+The [table proofs](../verification/LinkReferenceAArch64GotProofs.lean)
+recover both data widths and the pointer reached by an offset load from
+the actual file. The [tests](../verification/link_arch_gotoff.py) check
+the GNU mode of Bald and GNU ld when available. Both can use a writable
+GOT and a different order of slots.
+
 ## Relative pointer tables
 
 AArch64 PREL32 and RV64 32_PCREL share a signed 32-bit field with
@@ -146,7 +160,8 @@ follows Bald and uses the address of the field on AArch64 and zero
 on RV64. LLD uses the field address on RV64 too, so its weak result
 can fail this audit. Offsets outside the signed range are rejected.
 
-RV64 GOT32_PCREL uses the same check with the address of the GOT slot.
+AArch64 GOTPCREL32 and RV64 GOT32_PCREL use the same check with the
+address of the GOT slot.
 The addend applies to the slot address, even during code relaxation.
 The [readback proof](../verification/LinkReferenceArchLoad.lean)
 recovers the exact target plus addend from the signed word and its
@@ -203,8 +218,7 @@ newly extended branches from the worklist. The
 show that reusing a body leaves the job unchanged, and that every
 branch still distant at the final placement has a veneer. A caller
 unable to reach its own veneer fails. Unresolved weak jumps and same-section veneers to
-non-function symbols are unsupported. Short conditional branches
-must reach their targets without a veneer. The forward and backward tests
+non-function symbols are unsupported. The forward and backward tests
 request 256 MiB alignment on a code contribution to force veneers
 without creating large files. The
 [scripted tests](../verification/link_arch_veneers.py) also cover
@@ -212,6 +226,31 @@ branches moving into and out of direct range after other callers grow.
 The checker replays the script with the original contribution sizes
 or with the caller's contiguous literal veneers included. It checks
 the path in the file even if a direct branch would also fit.
+
+### Conditional range extension
+
+By default TSTBR14 and CONDBR19 must reach their targets directly.
+[AAELF64](https://github.com/ARM-software/abi-aa/blob/main/aaelf64/aaelf64.rst#call-and-jump-relocations)
+limits linker-generated veneers to specific relocation types. The
+reference offers an explicit `--extend-branches` extension for TBZ,
+TBNZ, CBZ, CBNZ and conditional branches. It works with either setting
+of `--relax`. Supply the same option to the checker and auditor.
+
+The [planner](../verification/LinkReferenceAArch64Islands.lean) keeps
+the original condition and registers and can redirect several branches
+to one B instruction after the caller. This path preserves all registers
+and flags. Beyond B range, the extension permits the literal IP0 sequence
+only for a function symbol with zero addend. Use the option only where
+such transfers can clobber x16. The short instruction must reach the
+island and the island must reach its target at final placement. Each
+appended body, including ordinary veneers in this mode, gets a branch
+around it so a fallthrough path skips the padding, code and literal.
+
+The [proofs](../verification/LinkReferenceAArch64Conditional.lean) read
+the preserved fields, taken path and guard displacement from the ELF
+under both backends. The [tests](../verification/link_arch_islands.py)
+execute forward, backward and fallthrough paths, check scripted sizes
+and damage each part of the transfer in named and stripped images.
 
 ## RISC-V
 
@@ -237,6 +276,24 @@ of that AUIPC, even when intervening calls have changed size. A RELAX
 hint must immediately follow a supported relocation at the same offset
 with zero symbol and addend. Calls without a hint keep AUIPC/JALR.
 
+[GOT load relaxation](../verification/LinkReferenceRiscVGot.lean)
+recognizes an adjacent AUIPC/LD pair with both RELAX hints, one
+anchored user, the same register throughout and no alternate entry
+to the load. A relative address can use AUIPC/ADDI. A signed 12-bit
+absolute address or an unresolved weak reference can use ADDI from
+x0, or C.LI for a signed six-bit value when compression is permitted.
+A remaining indirect user or GOT32_PCREL word keeps its slot.
+If the direct plan fails, the linker retries with distant symbols
+left indirect, then with the original pairs.
+
+The [proofs](../verification/LinkReferenceRiscVGotProofs.lean)
+check pair eligibility, solver selection and the original calls
+after the GOT changes. The [base proofs](../verification/LinkReferenceRiscVBaseProofs.lean)
+also read the destination register and signed immediate of C.LI.
+The [tests](../verification/link_arch_rvgot.py) cover signed limits,
+a mixed direct and distant link, alignment, shared slots and
+external images with both forms of address load.
+
 The data fields include 32, 64 and 32_PCREL. The
 [arithmetic evaluator](../verification/LinkReferenceRiscVData.lean)
 applies consecutive ADD and SUB operations of the same width in
@@ -256,9 +313,20 @@ out-of-range instructions and rechecks the rest. The
 [progress proof](../verification/LinkReferenceRiscVProgress.lean)
 shows that changing any choice strictly decreases the total bytes
 removed by optional edits. At a successful link, another widening
-pass at the final addresses leaves every choice unchanged. The
-algorithm may keep a longer instruction if a later change would
-let it shrink again.
+pass at the final addresses leaves every choice unchanged.
+
+A [second pass](../verification/LinkReferenceRiscVOptimize.lean)
+retries shorter encodings in input address order. This can recover
+a C.J or JAL that came into range when an earlier tail call widened.
+If the optimistic placement breaks a fixed branch or another field,
+the pass can start from the original widths with ALIGN applied.
+Every trial reruns range correction, alignment and relocation checks.
+It must increase the number of instruction bytes removed and cannot
+increase total contribution size after ALIGN. The proof shows that no
+single eligible substitution followed by these checks can improve the
+final result under those rules. It makes no claim of a global minimum.
+The [boundary tests](../verification/link_arch_optimize.py) also run
+with the input RELA groups in reverse order.
 
 [Base relaxation](../verification/LinkReferenceRiscVBase.lean)
 can remove a hinted LUI or AUIPC when all its low users can use x0 and

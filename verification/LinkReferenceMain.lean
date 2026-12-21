@@ -7,6 +7,7 @@ import LinkReferenceSequence
 import LinkReferenceArchScript
 import LinkReferenceScriptProvide
 import LinkReferenceScriptPhdrAudit
+import LinkReferenceScriptRoots
 
 /-! Small Linux front end. Only the IO boundary handles filenames.
 The checks read the same input snapshots as the producer. -/
@@ -14,8 +15,8 @@ open LinkReference LinkObjects
 
 private def usage :=
   "usage: link-reference (-o|--check|--audit|--audit-stripped) FILE [-e NAME] [-u NAME] " ++
-  "[-T SCRIPT] [--relax|--no-relax] [--relax-gp|--no-relax-gp] [--runtime] [--eh-frame-hdr] [--gc-sections] " ++
-  "[--merge-constants|--no-merge-constants] [--defsym=NAME=VALUE] " ++
+  "[-T SCRIPT] [--relax|--no-relax] [--relax-gp|--no-relax-gp] [--extend-branches] " ++
+  "[--runtime] [--eh-frame-hdr] [--gc-sections] [--defsym=NAME=VALUE] " ++
   "[--whole-archive|--no-whole-archive] " ++
   "[--fortran-common|--no-fortran-common|--archive-mode=gnu] (OBJ | ARCHIVE | --start-group ARCHIVE... --end-group)..."
 
@@ -48,10 +49,11 @@ private inductive Argument where
 
 private structure Arguments where
   options : LinkOptions := {}
+  explicitEntry : Bool := false
   gc : Bool := false
   runtime : Bool := false
-  mergeConstants : Bool := false
   relax : Option Bool := none
+  extend : Bool := false
   gp : Option Bool := none
   scriptPath : Option String := none
   whole : Bool := false
@@ -61,7 +63,7 @@ private structure Arguments where
 private def option (a : Arguments) (flag arg : String) : ResultOf Arguments := do
   match flag with
   | "-e" | "--entry" =>
-    return { a with options.start := ← symbol arg }
+    return { a with options.start := ← symbol arg, explicitEntry := true }
   | "-u" | "--undefined" =>
     return { a with options.forced := (← symbol arg) :: a.options.forced }
   | "-T" | "--script" =>
@@ -90,12 +92,11 @@ private def parse (a : Arguments) : List String → ResultOf Arguments
     | "--no-fortran-common" => parse { a with options.archiveMode := .lazy } rest
     | "--archive-mode=gnu" => parse { a with options.archiveMode := .gnu } rest
     | "--runtime" | "--eh-frame-hdr" => parse { a with runtime := true } rest
+    | "--extend-branches" => parse { a with extend := true } rest
     | "--relax-gp" => parse { a with gp := some true } rest
     | "--no-relax-gp" => parse { a with gp := some false } rest
     | "--relax" => parse { a with relax := some true } rest
     | "--no-relax" => parse { a with relax := some false } rest
-    | "--merge-constants" => parse { a with mergeConstants := true } rest
-    | "--no-merge-constants" => parse { a with mergeConstants := false } rest
     | "--gc-sections" => parse { a with gc := true } rest
     | "--no-gc-sections" => parse { a with gc := false } rest
     | _ =>
@@ -181,17 +182,18 @@ private def needsRuntime (script : Bool) : Bundle → Bool
   | .lazyRun libs | .group libs => libs.any (runtimeArchive script)
 
 private inductive Mode where
-  | ordinary | runtime | merge
+  | ordinary | runtime
 
 private abbrev Input := (Request × Mode) ⊕ Arch.InputPlan
 
-private def readRequest (a : Arguments) (script : Option String) (target : Arch.Script.Target) :
-    IO Input := do
+private def readRequest (a : Arguments) (roots : ScriptRoots.Roots)
+    (script : Option String) (target : Arch.Script.Target) : IO Input := do
   let external := target.headers
   let opt := { a.options with
     script := script
     forced := a.options.forced.reverse
     definitions := a.options.definitions.reverse }
+  let opt := ScriptRoots.applyRoots opt a.explicitEntry roots
   if a.files.isEmpty then throw (IO.userError usage)
   let inputs ← a.files.reverse.mapM readBundle
   let groups := inputs.foldr (bundle (opt.archiveMode == .gnu)) []
@@ -203,8 +205,9 @@ private def readRequest (a : Arguments) (script : Option String) (target : Arch.
       | 243 => some RiscV.decoder
       | _ => none
     if let some arch := arch then
+      if a.extend && arch.machine != 183 then throw (IO.userError "--extend-branches requires AArch64")
+      let arch := if a.extend then {arch with extend := AArch64.control} else arch
       if a.runtime then throw (IO.userError "--runtime requires x86-64")
-      if a.mergeConstants then throw (IO.userError "--merge-constants requires x86-64")
       let opt ← IO.ofExcept (ScriptProvide.prepare symbol opt (ScriptProvide.architecture arch stages))
       let build := fun trial opt => do
         let objects ← Arch.lower arch opt [] stages
@@ -215,6 +218,7 @@ private def readRequest (a : Arguments) (script : Option String) (target : Arch.
         let base ← Arch.prepare arch objects a.gc opt
         target.words trial base (fun b => Arch.prepare arch (objects ++ [b]) a.gc opt)
       return .inr (← IO.ofExcept (target.resolve opt build))
+  if a.extend then throw (IO.userError "--extend-branches requires AArch64")
   if a.relax.isSome || a.gp.isSome then throw (IO.userError "relaxation options require AArch64 or RISC-V")
   let runtime := a.runtime || inputs.any (needsRuntime script.isSome)
   let profile := if runtime then ReadMode.runtime else .reference
@@ -228,10 +232,7 @@ private def readRequest (a : Arguments) (script : Option String) (target : Arch.
   let observe := if runtime then Runtime.observe else
     fun r => Boundaries.Plan.job <$> Boundaries.resolve r
   let r ← IO.ofExcept (ScriptSymbols.resolve opt external lower observe)
-  if runtime || Runtime.needsCompaction r then
-    if a.mergeConstants then throw (IO.userError "--merge-constants requires ordinary static inputs")
-    return .inl (r,.runtime)
-  return .inl (r,if a.mergeConstants then .merge else .ordinary)
+  return .inl (r,if runtime || Runtime.needsCompaction r then .runtime else .ordinary)
 
 private def writeImage (name : String) (b : ByteArray) : IO Unit := do
   IO.FS.withFile name .writeNew fun f => f.write b
@@ -269,22 +270,22 @@ def main (args : List String) : IO Unit := do
   let candidate ← if mode.startsWith "--audit" then some <$> IO.FS.readBinFile name else pure none
   let target : Arch.Script.Target := ⟨candidate,mode == "--audit-stripped"⟩
   let a ← IO.ofExcept (parse {} tail)
-  let (script,draft) ← IO.ofExcept (ScriptPhdr.extract (← a.scriptPath.mapM IO.FS.readFile) candidate)
-  let request ← readRequest a script target
+  let source ← a.scriptPath.mapM IO.FS.readFile
+  let (roots,source) ← IO.ofExcept (ScriptRoots.parse symbol source)
+  let (script,draft) ← IO.ofExcept (ScriptPhdr.extract source candidate)
+  let request ← readRequest a roots script target
   if let some d := draft then return ← declared d request target (mode == "--check") name
   match mode with
   | "-o" =>
     let b ← match request with
       | .inl (r,.runtime) => IO.ofExcept (Runtime.link r)
-      | .inl (r,.merge) => IO.ofExcept (Entities.link r)
-      | .inl (r,.ordinary) => IO.ofExcept (SectionBounds.link r false)
+      | .inl (r,.ordinary) => IO.ofExcept (Entities.link r)
       | .inr x => IO.ofExcept x.link
     writeImage name b
   | "--check" =>
     let verify ← match request with
       | .inl (r,.runtime) => pure (Runtime.check r)
-      | .inl (r,.merge) => pure (Entities.check r)
-      | .inl (r,.ordinary) => pure (SectionBounds.check r false)
+      | .inl (r,.ordinary) => pure (Entities.check r)
       | .inr x => do pure (← IO.ofExcept x.image).check
     unless verify (← IO.FS.readBinFile name) do
       throw (IO.userError "image does not satisfy the reference layout")

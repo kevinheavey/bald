@@ -33,12 +33,12 @@ def prepare (loader : Name) (objects libs : List ByteArray)
   need (!us.isEmpty && x.job.imports.all (Libc.start :: boot.functions).contains)
     "expected imports from libc and TLS providers"
   let (base,offset) ← Libc.withStub loader x now runpath output
-  let j := TlsUse.reserve {base with needed := TlsUse.needed ms base} us
-  let j ← FrameIndex.attach (TlsUse.layout us) j (files.flatMap Batch.ObjectFile.frames) x.bases
-  let l := TlsUse.layout us j
+  let j := TlsUse.reserve {base with needed := TlsUse.needed ms base} us []
+  let j ← FrameIndex.attach (TlsUse.layout us []) j (files.flatMap Batch.ObjectFile.frames) x.bases
+  let l := TlsUse.layout us [] j
   let fs := ExecTls.fields x.tls l.spots (Libc.threadPointer l)
   let j := {j with pieces := j.pieces.map (ExecTls.patch l.spots fs)}
-  return ⟨⟨j,us,ms⟩,addr l.spots ".text"+offset,x.tls⟩
+  return ⟨⟨j,us,ms,[]⟩,addr l.spots ".text"+offset,x.tls⟩
 
 def Image.fields (x : Image) :=
   let y := x.consumer

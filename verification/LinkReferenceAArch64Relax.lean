@@ -45,9 +45,7 @@ def direct (j : Job) (rs : List Fixup) (use : Fixup → Bool) : ResultOf (Job ×
   if !rs.any (·.code == 311) then return (j,rs)
   let rows := rs.map (convert j rs use)
   let keys ← (rows.filter fun r => usesGot r.code).mapM Fixup.gotKey
-  let parts := j.parts.filter fun p => p.block.id != Got.owner j
-  let kept := if keys.isEmpty then parts else parts ++ [Got.part j keys.eraseDups]
-  let next ← selectParts j.source.gc j.options .reference j.source.input kept j.absolute
+  let next ← Got.rebuild j keys (rows.any fun r => usesBase r.code)
   return (next,rows)
 
 def compact (j : Job) (rs : List Fixup) (l : Layout) (use : Fixup → Bool) (r : Fixup) :

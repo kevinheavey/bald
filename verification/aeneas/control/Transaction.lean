@@ -30,15 +30,15 @@ open Control_bald_native_runtime Control_bald_link_outcome in
 private def completion : IO Unit := do
   -- A failed complete_link constructs Err. The success arm forwards
   -- the discriminant returned by commit through map and map_err.
-  require fn_runtime [(424, "::map"), (425, "::map_err"), (440, "_625 = core::result::Result::Err"),
-    (684, "::write_failure_reports")]
+  require fn_runtime [(424, "::map"), (425, "::map_err"), (440, "_627 = core::result::Result::Err"),
+    (705, "::write_failure_reports")]
   verify "runtime" fn_runtime Mir.runtime
-    [(863, "::from_residual", .earlyError), (408, "::record_cached_dependencies", .dependencies),
+    [(884, "::from_residual", .earlyError), (408, "::record_cached_dependencies", .dependencies),
      (420, "::complete_link", .complete), (423, "::commit", .commit),
-     (634, "::rollback_output_reporting", .rollback), (636, "::disown_failed_commit", .abandon),
-     (638, "Result::Err", .failure), (528, "::finish", .finish), (585, "Result::Ok", .success),
-     (676, "::rollback_output_reporting", .rollback), (678, "::disown_failed_commit", .abandon),
-     (691, "Result::Err", .failure), (752, "Result::Err", .failure)]
+     (655, "::rollback_output_reporting", .rollback), (657, "::disown_failed_commit", .abandon),
+     (659, "Result::Err", .failure), (528, "::finish", .finish), (606, "Result::Ok", .success),
+     (697, "::rollback_output_reporting", .rollback), (699, "::disown_failed_commit", .abandon),
+     (712, "Result::Err", .failure), (773, "Result::Err", .failure)]
     [result 402 .linked .backendError, result 422 .ok .err, result 443 .accepted .refused]
     { choices := [[(422, "Ok")], [(422, "Err"), (443, "Err")]] } [402, 422, 443]
   verify "complete" fn_complete Mir.complete

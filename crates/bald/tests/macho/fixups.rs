@@ -1322,3 +1322,25 @@ fn four_byte_fields_take_negative_absolute_constants() {
     let words = read_at_vmaddr(&std::fs::read(&exe).unwrap(), table, 8).unwrap();
     assert_eq!((Le::get_at::<i32>(&words, 0), Le::get_at::<i32>(&words, 4)), (-5, 0x100 - 0x10000));
 }
+
+/// Offset chained pointers (format 6) need a 2021 dyld: DriverKit 21 as for
+/// macOS 12. Older targets keep vmaddr pointers (format 2).
+#[test]
+fn chained_pointer_format_follows_each_platforms_2021_release() {
+    skip_unless!(have_tools(), "skipping: arm64 cross toolchain unavailable");
+    let t = Md::new();
+    for (platform, version, format) in
+        [("macos", "11.0", 2), ("macos", "12.0", 6), ("driverkit", "20.0", 2), ("driverkit", "21.0", 6)]
+    {
+        let object = t.cc_for(
+            &format!("arm64-apple-{platform}{version}"),
+            &format!("{platform}{version}.S"),
+            ".data\n.p2align 3\n_p: .quad _p\n",
+        );
+        let flags = ["-dylib", "-fixup_chains", "-platform_version", platform, version, version];
+        let image = t.link_to_ok(&format!("{platform}{version}.dylib"), &[&object], &flags);
+        let fixups = objdump(&["--macho", "--chained-fixups"], &image);
+        let expected = format!("pointer_format = {format} ");
+        assert!(fixups.contains(&expected), "{platform} {version}: {fixups}");
+    }
+}

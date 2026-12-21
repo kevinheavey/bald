@@ -24,6 +24,12 @@ opcode and register. The audit independently re-encodes every word. -/
 def View.width (v : View) (e : RiscV.Edit) (pc : Nat) : Option Nat := do
   let w ← v.read pc 2
   let r := e.site
+  if w &&& 0xe003 == 0x4001 then
+    if r.code == 24 then return 2
+    if r.code == 23 && e.kept == 0 then return 0
+  -- Either the original LD or the direct ADDI still occupies four
+  -- bytes. Check the full instruction after choosing the placement.
+  if r.code == 24 && w%4 == 3 then return 4
   let op := if r.code == 26 then 0x6001 else 0xa001
   if (e.kept == 2 || RiscV.compressible r) && w &&& 0xe003 == op then return 2
   if e.kept == 0 && [3,0x13,0x1b,0x23].contains (w%128) then return 0
@@ -35,10 +41,11 @@ def View.width (v : View) (e : RiscV.Edit) (pc : Nat) : Option Nat := do
 alignment may restore some or all of its input reservation. -/
 def choices (p : InputPlan) : List RiscV.Edit := Id.run do
   if p.arch.machine != 243 then return []
-  let ordered := p.rows.mergeSort fun a b => a.offset ≤ b.offset
+  let rows := if p.arch.mayRelax then RiscV.GotRelax.rows p.job p.rows (fun _ => true) else p.rows
+  let ordered := rows.mergeSort fun a b => a.offset ≤ b.offset
   return ordered.filterMap fun r =>
     if r.code == 43 then some {site := r, kept := 0}
-    else if p.arch.mayRelax then RiscV.candidate p.job p.rows p.arch.mayUseGP r
+    else if p.arch.mayRelax then RiscV.candidate p.job rows p.arch.mayUseGP r
     else none
 
 def View.kept (v : View) (e : RiscV.Edit) (base off : Nat) : Option Nat :=

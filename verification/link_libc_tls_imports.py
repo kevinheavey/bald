@@ -69,18 +69,18 @@ int *desc_y(void) { return &y; }
 """
 
 
-def build(cc):
+def build(cc, indirect):
     for obj, tool, flags, source in [
         ("main", cc, ["-fPIE", "-fno-plt"], MAIN),
         ("local", cc, ["-fPIE", "-ftls-model=local-exec"], LOCAL),
-        ("general", cc, ["-fPIC"], GENERAL),
+        ("general", cc, ["-fPIC", "-fno-plt" if indirect else "-fplt"], GENERAL),
         ("desc", "gcc", ["-fPIC", "-mtls-dialect=gnu2"], DESC),
     ]:
         run(tool, "-O2", "-ffunction-sections", "-fdata-sections", *flags,
             "-x", "c", "-c", "-", "-o", obj+".o", source=source)
 
 
-def inspect(ref, out, options):
+def inspect(ref, out, options, indirect):
     data = out.read_bytes()
     sec = sections(data)
     _, start, size, length, align = tls_header(data)
@@ -105,6 +105,10 @@ def inspect(ref, out, options):
     plt = run("readelf", "-Wr", out)
     require("__libc_start_main@GLIBC_2.34" in plt and "__tls_get_addr@GLIBC_2.3" in plt,
             "incorrect ABI symbol versions")
+    calls = [(name, kind) for name in (".rela.dyn", ".rela.plt")
+             for _, _, kind, idx, _ in rela_entries(data, sec, name)
+             if symbol_name(data, sec, idx, True) == b"__tls_get_addr"]
+    require(calls == [(".rela.dyn", 6) if indirect else (".rela.plt", 7)], calls)
     for p in changes:
         bad = bytearray(data)
         bad[p] ^= 1
@@ -129,19 +133,19 @@ def main():
             link(ref, Path(name+".so"), ["-shared", "-soname", name+".so", name+".o"])
         objs = ["local.o", "main.o", "general.o", "desc.o"]
         libs = ["x.so", "y.so"]
-        for cc in ("gcc", args.clang):
-            build(cc)
+        for cc, indirect in [("gcc", False), (args.clang, False), ("gcc", True), (args.clang, True)]:
+            build(cc, indirect)
             for option in ["-fuse-ld=bfd"] + (["-B./bin/"] if bald else []):
                 run("gcc", option, "-pie", "-o", "other", *objs, *libs, "-pthread", "-Wl,-rpath,$ORIGIN")
                 exercise(Path("other"), b"")
             for i, mode in enumerate(["lazy", "now"]):
-                out = Path(f"{Path(cc).name}-{mode}")
+                out = Path(f"{Path(cc).name}-{mode}-{int(indirect)}")
                 files = objs+libs if i == 0 else objs[::-1]+libs[::-1]
                 flags = ["-z", "pack-relative-relocs"] if i else []
                 options = ["-z", mode, "-z", "relro", *flags, "-rpath", "$ORIGIN", *ARGS, *files]
                 link(ref, out, options)
                 exercise(out, b"")
-                inspect(ref, out, options)
+                inspect(ref, out, options, indirect)
                 run(ref, "--check", out, *options[:-2], *files[-2:][::-1], failure="uncaught exception")
         for model, flags in [("ie", ["-fPIE"]), ("gd", ["-fPIC"]),
                              ("desc", ["-fPIC", "-mtls-dialect=gnu2"])]:

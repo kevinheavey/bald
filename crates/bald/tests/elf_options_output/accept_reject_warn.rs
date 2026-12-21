@@ -129,6 +129,8 @@ fn gnu_common_size_warning_needs_two_known_sizes_and_a_prior_common() {
         for (a, b) in [("c1.o", "c4.o"), ("c4.o", "c1.o")] {
             assert_links(&dir, "ld", &["s.o", a, b, definition, "--fatal-warnings", "-o", "out"]);
         }
+        // A matching common after the definition cannot suppress its warning.
+        assert_fails(&dir, "ld", &["s.o", "c1.o", definition, "c4.o", "--fatal-warnings", "-o", "out"]);
     }
 }
 
