@@ -12,7 +12,10 @@ run_cmd do
       ``fastPath, ``Base.example, ``ordinaryValue, ``assigned, ``boundary, ``collected, ``Symbols.prepared,
       ``_root_.Slots.global_slot, ``LinkReference.Slots.mask, ``LinkReference.Slots.discarded,
       ``LinkReference.Slots.placement, ``LinkReference.Slots.routed,
-      ``LinkReference.Slots.assign, ``LinkReference.Slots.assigned, ``LinkReference.Slots.filled,
+      ``LinkReference.Slots.assign, ``LinkReference.Slots.assigned,
+      ``_root_.Slots.assign_globals, ``_root_.Slots.fill_globals, ``LinkReference.Slots.fill_suffix,
+      ``LinkReference.Slots.uninitialized, ``LinkReference.Slots.normalized,
+      ``LinkReference.Slots.fill, ``LinkReference.Slots.complete, ``LinkReference.Slots.filled,
       ``LinkReference.Slots.fetched, ``LinkReference.Slots.Base.example,
       ``step_ok, ``replay, ``LinkObjects.Rows.ordered, ``all_parts,
       ``link_agrees, ``audit_agrees, ``stripped_agrees] do

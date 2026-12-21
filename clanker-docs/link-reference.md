@@ -810,29 +810,52 @@ placements from the entry and relocation graph alone.
    dispatch, merge maps or frame-label remapping. The proof covers the
    planner function, including its call into `section_sym_value` for
    absolutes. The eager local-assignment loop remains outside it.
-6. [Global assignment](../verification/aeneas/LinkSlotInput.lean) fills
-   each address and flag pair with the translated
-   [global_slot](../crates/bald-layout-assign-locals/src/lib.rs).
-   [Routing](../verification/aeneas/LinkSlotContext.lean) works for
-   arbitrary file numbers and global IDs. It subtracts the local prefix
-   before indexing the file map. [The mask](../verification/aeneas/LinkSlotMask.lean)
+6. [Eager global assignment](../verification/aeneas/LinkSlotLoop.lean)
+   runs the translated [assign_globals](../crates/bald-layout-assign-locals/src/lib.rs)
+   and `fill_globals` functions. Rust selects the file's ID map and
+   enumerates the suffix starting at `sh_info`. The callback indexes
+   the map by the relative offset and calls `global_slot`. The loop
+   writes both arrays at the absolute ELF symbol index.
+   [The proof](../verification/aeneas/LinkSlotWrites.lean)
+   preserves both lengths and the complete local prefix. The
+   [per-row contract](../verification/aeneas/LinkSlotRows.lean) allows
+   repeated and unordered global IDs. The [mask](../verification/aeneas/LinkSlotMask.lean)
    checks the sweep bitmap. For a zero-valued section definition the
    [discard test](../verification/aeneas/LinkSlotRefines.lean) follows
    its defining file's placement. Zero by itself does not mean discarded.
-   The whole-section proof uses a normalized file with an empty sweep
-   mask and one entry per input global. It uses the computed local values for
-   the local prefix.
+
+   [The replay](../verification/aeneas/LinkSlotInput.lean) starts the
+   global suffix with zero addresses and uninitialized flags. The
+   [library model](../verification/aeneas/GlobalSlot/FunsExternal.lean)
+   represents `MaybeUninit::new` by a present value. The proof shows
+   that the loop succeeds and initializes every flag, even for unused
+   rows. The fresh writer reads the returned arrays. Both x86-64
+   wide-address modes are covered. With marking enabled, addresses
+   from `0x7f000000` up set bit 5. The [differential case](../verification/link_reference_slots.py)
+   straddles that boundary and gives two input indices the same name.
+
+   The replay uses the computed local values, a normalized file with
+   one ID per global reference, an empty sweep mask and ordinary
+   non-section global symbols. Prefetch is a no-op. Lazy assignment,
+   the single-global shortcut, mixed TLS, arena allocation and the
+   postprocessing of merged sections are outside this result.
 7. [The loop](../verification/aeneas/LinkBatchLoop.lean) threads each
    returned slice into the next call in that run. The
    [invariant](../verification/LinkReferenceReplay.lean) tracks every
    touched and untouched byte, including prefixes, gaps and suffixes.
 
 The proof uses the reference's extraction, normalized COMMON allocations
-and layout. Lean constructs the tables and drives the loop. The temporary
-IDs and normalized file are a representation for these lookups. The proof
-does not establish that Bald constructs the same tables during a native
-link. The catalog can contain at most 2^64 entries and each file length
-plus eight must fit in the host's `usize`.
+and layout. Lean supplies the resolution context and drives the relocation
+loop. Construction of the native file-to-global maps and the parallel
+assignment of the resolution values remain outside the proof. The catalog
+can contain at most 2^64 entries and each file length plus eight must fit
+in the host's `usize`.
+
+The [eager-symbols fixture](../verification/link_reference_slots.py)
+uses two different ELF indices for one name, a local section reference,
+a weak miss and an absolute zero with a nonzero size. It runs the Lean,
+Bald and GNU ld images and audits the loaded bytes before and after
+stripping.
 
 The [fresh run](../verification/aeneas/LinkBatchStep.lean) reads the
 symbol value and flags and calls the translated x86-64 dispatcher for
@@ -966,8 +989,9 @@ and complete mutated buffer.
   and DEFERRED clear. [Values.sample](../verification/aeneas/LinkDispatchValueInput.lean)
   constructs matching tables for any ELF index on a 64-bit host.
   The batch proof constructs both arrays from the selection table.
-  Native population, merge fragment caching and deferred symbol
-  diagnostics remain outside this comparison.
+  The [eager loop proof](../verification/aeneas/LinkSlotLoop.lean)
+  covers the ordinary global suffix. Merge fragment caching and deferred
+  symbol diagnostics remain outside this comparison.
 * [Dispatch.writer](../verification/aeneas/LinkDispatchWrite.lean)
   covers all eight relocation codes. An out-of-bounds field returns
   a bounds error, even when its value is out of range. A value that

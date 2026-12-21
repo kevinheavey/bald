@@ -31,20 +31,26 @@ theorem noSection {s : Slots.bald_elf_abi.Sym} (read : obj.symbols.val[i.val]? =
     simp [ObjectFile.impl.sym_real_section,Slice.index_usize,read,h,bald_elf_types.SHN_UNDEF,
       bald_elf_types.SHN_LORESERVE,bald_elf_types.SHN_XINDEX]
 
+private theorem smallLimit : symbol_flags.SMALL_ADDRESS_LIMIT = ok 0x7f000000#u64 := by
+  rw [symbol_flags.SMALL_ADDRESS_LIMIT,
+    show 1#u64 <<< 31#i32 = ok 0x80000000#u64 by rfl,bind_ok,
+    show 16#u64 <<< 20#i32 = ok 0x1000000#u64 by rfl,bind_ok]
+  rfl
+
 /-- A swept target is immediately marked discarded. No symbol or value
 lookup, and no type check, is required. -/
-theorem discarded (dead : swept c id = true) :
-    global_slot false false c (f,obj) i id (ty,false) = ok (0#u64,2#u8) := by
+theorem discarded (wide : Bool) (dead : swept c id = true) :
+    global_slot wide false c (f,obj) i id (ty,false) = ok (0#u64,2#u8) := by
   obtain ⟨q,div,val⟩ := UScalar.div_spec (index id) (y := 64#usize) (by decide)
   simp only [global_slot,GlobalId.impl.index,show UScalar.cast .Usize id = index id from rfl,
     bind_ok,div,alloc.vec.Vec.deref,core.slice.Slice.get,Slice.getElem?_Usize_eq,Slice.from_val,
-    mask c id q val,dead,ite_true, Bool.false_eq_true,ite_false]
-  simp [lift, core.convert.num.FromU8Bool.from, symbol_flags.MERGE, symbol_flags.WIDE_ADDRESS,
-    symbol_flags.DISCARDED,symbol_flags.TLS,zeroMul,SymbolValue.impl.ZERO]
+    mask wide c id q val,dead,ite_true, Bool.false_eq_true,ite_false]
   have mul : (1#u8 * 2#u8 : Result Std.U8) = ok 2#u8 := by
     change UScalar.tryMk .U8 (1 * 2) = _
     rfl
-  rw [mul,bind_ok]
+  cases wide <;> simp [lift,core.convert.num.FromU8Bool.from,symbol_flags.MERGE,symbol_flags.WIDE_ADDRESS,
+    symbol_flags.DISCARDED,symbol_flags.TLS,zeroMul,SymbolValue.impl.ZERO,SymbolValue.impl.resolved_value,
+    smallLimit,mul]
 
 /-- Modes for which no TLS or fragment lookup is needed. A weak
 declaration without a section uses the unbound-import bit. -/
@@ -63,36 +69,47 @@ inductive Static (c : FileSymbolContext) (obj : ObjectFile) (i : Std.Usize) : De
   | weak : ObjectFile.impl.sym_real_section obj i = ok none →
       Static c obj i .WeakUndef 0#u64 64#u8
 
-theorem assign {flags : Std.U8} (live : Live c id g v) (plain : ty ≠ 6#u8)
+/-- The x86-64 wide-address bit is possible only for a nonzero
+value. Such an ordinary static symbol has no other flag set. -/
+def wideFlag (wide : Bool) (v : Std.U64) (base : Std.U8) :=
+  if wide ∧ 0x7f000000 ≤ v.val then 32#u8 else base
+
+theorem assign (wide : Bool) {flags : Std.U8} (live : Live c id g v) (plain : ty ≠ 6#u8)
     (normal : Static c obj i g.def v flags) :
-    global_slot false false c (f,obj) i id (ty,false) = ok (v,flags) := by
+    global_slot wide false c (f,obj) i id (ty,false) = ok (v,wideFlag wide v flags) := by
   obtain ⟨q,div,val⟩ := UScalar.div_spec (index id) (y := 64#usize) (by decide)
   simp only [global_slot,GlobalId.impl.index, show UScalar.cast .Usize id = index id from rfl,
     bind_ok,div,alloc.vec.Vec.deref,core.slice.Slice.get,Slice.getElem?_Usize_eq,Slice.from_val,
-    mask c id q val,live.kept,
+    mask wide c id q val,live.kept,
     bald_elf_types.STT_TLS,get,live.address,SymbolValue.impl.resolved_value]
   have hit : c.resolution.globals.val[id.val]? = some g := by simpa [index] using live.symbol
   simp [plain,alloc.vec.Vec.index_usize,hit,value live.resolved,lift,
     core.convert.num.FromU8Bool.from, symbol_flags.MERGE, symbol_flags.WIDE_ADDRESS,
-    symbol_flags.DISCARDED,symbol_flags.TLS,zeroMul]
+    symbol_flags.DISCARDED,symbol_flags.TLS,zeroMul,smallLimit,wideFlag]
   generalize eq : g.def = d at normal ⊢
   cases normal with
   | placed nz =>
     have pos : v.val ≠ 0 := by scalar_tac
-    simp [pos,zeroMul]
-  | absolute | common | linker => simp [discarded_global,zeroMul]
+    cases wide <;> simp [pos,zeroMul]
+    split
+    · have prod : (1#u8 * 32#u8 : Result Std.U8) = ok 32#u8 := by
+        change UScalar.tryMk .U8 (1 * 32) = _
+        rfl
+      simp [prod]
+    · simp [zeroMul]
+  | absolute | common | linker => cases wide <;> simp [discarded_global,zeroMul]
   | winner hit no =>
     simp at hit
-    simp [discarded_global,FileId.impl.index,SymbolId.impl.index,Slice.index_usize,hit,no,
+    cases wide <;> simp [discarded_global,FileId.impl.index,SymbolId.impl.index,Slice.index_usize,hit,no,
       zeroMul]
   | @placedZero d dropped checked =>
     change discarded_global c obj f i (.Section d) = ok dropped at checked
     have mul : (1#u8 * 2#u8 : Result Std.U8) = ok 2#u8 := by
       change UScalar.tryMk .U8 (1 * 2) = _
       rfl
-    cases dropped <;> simp [checked,zeroMul,mul]
+    cases wide <;> cases dropped <;> simp [checked,zeroMul,mul]
   | weak no =>
-    simp [discarded_global,no,
+    cases wide <;> simp [discarded_global,no,
       symbol_flags.UNBOUND_IMPORT,zeroMul]
 
 open Slots.bald_layout_placement
