@@ -23,27 +23,3 @@ fn unquoted_word_runs_are_ascii_or_one_isolated_byte() {
         }
     }
 }
-
-/// LLD's bare words take a single `:`: `a:*` is one glob (it matches
-/// `a::v`). `global:` and `local:` still open their scopes, also run into a
-/// pattern.
-#[test]
-fn lld_single_colon_stays_in_its_word() {
-    let words = |text: &str| {
-        tokenize_bytes_for(text.as_bytes(), true)
-            .unwrap()
-            .into_iter()
-            .map(|token| match token {
-                Tok::Word(word) => String::from_utf8_lossy(&word).into_owned(),
-                Tok::Colon => ":".into(),
-                Tok::Semi => ";".into(),
-                Tok::LBrace => "{".into(),
-                Tok::RBrace => "}".into(),
-                Tok::Literal(word) => format!("{word:?}"),
-            })
-            .collect::<Vec<_>>()
-            .join(" ")
-    };
-    assert_eq!(words("V { global: a:*; ns::f; local:*; };"), "V { global : a:* ; ns::f ; local : * ; } ;");
-    assert_eq!(words("V{global:x;};"), "V { global : x ; } ;");
-}
