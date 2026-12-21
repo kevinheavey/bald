@@ -52,7 +52,7 @@ pub(super) fn supplement<'a>(
     hint: &(dyn Fn(usize) + Sync),
     storage: &'a LinkStorage,
 ) -> Result<Supplement<'a>> {
-    let source = super::DiscoverySections::read(image)?;
+    let source = super::DiscoverySections::read(par, image)?;
     let discovered = bald_output_gdb_rust::discover(
         par,
         sections,

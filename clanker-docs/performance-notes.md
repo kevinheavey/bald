@@ -1680,6 +1680,64 @@ matched the corresponding raw partial link. Fifteen kernel relinks with
 changed inputs, growing and shrinking relocation tables, changed IDs
 and stale output bytes matched clean links.
 
+### Reading compressed output for a debug index (Ryzen 9 7950X3D, 2026-12-21)
+
+With `--gdb-index` and compressed debug sections the final pass inflated
+the freshly encoded streams on one worker. On the zlib kernel link that
+pass took 582 ms at 1.2 CPUs in a no-fork profile. About 505 ms fell
+inside libdeflate's main loop. Use the same independent-block and
+independent-frame decoders as ELF input expansion. Keep the existing
+single-stream fallback, size and checksum checks, and section order.
+The same section reader handles `--debug-names`.
+
+Compared with `87d530f724` using fresh output on warm ext4 and automatic
+workers. Kernel and Mold with caching off used four balanced pairs.
+Other rows, private empty caches and controls used two. Timing includes
+the whole link. The output bytes, build IDs and index diagnostics matched.
+
+| With `--gdb-index` | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: |
+| kernel, zlib | 1380 → 951 | −31.1% | −30.5% |
+| kernel, zstd | 1117 → 855 | −23.0% | −22.0% |
+| Mold, zlib | 832 → 475 | −41.8% | −40.1% |
+| Mold, zstd | 665 → 389 | −41.0% | −39.2% |
+| Zed, zlib | 1239 → 957 | −22.7% | −21.7% |
+| Zed, zstd | 1177 → 905 | −23.1% | −21.9% |
+| Clang, zlib | 11111 → 5888 | −47.0% | −46.2% |
+| Clang, zstd | 8227 → 4666 | −43.3% | −42.2% |
+| Bevy, zlib | 6163 → 4834 | −21.6% | −20.7% |
+| Bevy, zstd | 5734 → 4647 | −19.0% | −18.1% |
+| kernel, zlib and private empty cache | 1382 → 958 | −30.7% | −29.8% |
+| Mold, zlib and private empty cache | 857 → 493 | −42.4% | −41.2% |
+
+Across 16 comparisons both codecs on the kernel and Mold, Clang zlib
+and Bevy zstd cleared the 5% Holm test for a gain above 1% on both
+clocks with caching off. The remaining rows are descriptive. Two
+kernel workers left zlib nearly level (+0.9%) and saved 5% with zstd.
+Raw kernel and Mold controls moved by +1.3% and −0.3%.
+
+Two diagnostic pairs per codec put the kernel's final debug pass at
+583 → 171 ms for zlib and 367 → 112 ms for zstd. Separate no-fork
+measurements put total CPU time up 7.8% and 3.4% respectively. On
+Mold the same phase went from 527 to 171 ms and 393 to 142 ms, with
+13.1% and 10.5% more CPU time.
+
+Bevy produced a 1,444,481,260-byte index including its symbol table.
+Zed, Clang and the kernel produced unit and address tables without
+symbol entries. The kernel still warned about missing GNU pubnames.
+The Mold inputs mix covered and uncovered units. Both builds warned
+and omitted their incomplete index, so these rows measure the work
+needed to reach that decision.
+
+A further 144 links checked GNU and LLD modes, one and eight workers,
+ELF32 and ELF64, both endiannesses, and six targets. Each had a large
+range section and GNU pubnames. Both compressed formats yielded the
+raw link's index, including its symbol entries.
+Another 144 links exercised `--debug-names` with a large string
+section. GDB itself read a type, initialized data and source location
+from twelve x86-64 links covering embedded and separate debug data,
+both drivers and both codecs plus uncompressed output.
+
 ## ELF relinks with a large version script (i9-14900K, 2026-12-20)
 
 Even an unchanged Bevy link checks the 195 MiB export list. The existing

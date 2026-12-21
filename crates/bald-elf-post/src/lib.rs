@@ -35,17 +35,17 @@ const INDEX_SOURCES: [&[u8]; 8] = [
 /// The index's source sections as the output holds them, inflated where
 /// `--compress-debug-sections` compressed them: the builder parses DWARF,
 /// not an ELF compression header and its stream.
-fn index_sources(image: &[u8]) -> Result<[Cow<'_, [u8]>; 8]> {
+fn index_sources<'a>(par: &bald_par::Par, image: &'a [u8]) -> Result<[Cow<'a, [u8]>; 8]> {
     let mut sources: [Cow<'_, [u8]>; 8] = Default::default();
     for (source, name) in sources.iter_mut().zip(INDEX_SOURCES) {
-        if let Some(section) = debug_section(image, name)? {
+        if let Some(section) = debug_section(par, image, name)? {
             *source = section;
         }
     }
     Ok(sources)
 }
 
-fn debug_section<'a>(image: &'a [u8], name: &[u8]) -> Result<Option<Cow<'a, [u8]>>> {
+fn debug_section<'a>(par: &bald_par::Par, image: &'a [u8], name: &[u8]) -> Result<Option<Cow<'a, [u8]>>> {
     let Some((bytes, flags)) = debug_split::section(image, name)? else {
         return Ok(None);
     };
@@ -58,7 +58,7 @@ fn debug_section<'a>(image: &'a [u8], name: &[u8]) -> Result<Option<Cow<'a, [u8]
     let size = format.word(bytes, if format.is64 { 8 } else { 4 }).context("truncated compression header")?;
     let payload = bytes.get(header_size..).context("truncated compression header")?;
     Ok(Some(Cow::Owned(
-        bald_input_decompress::inflate(ch_type, size, payload)
+        bald_input_decompress::inflate_in(par, ch_type, size, payload)
             .map_err(|e| context_error(e, format!("cannot inflate {}", name.escape_ascii())))?,
     )))
 }
@@ -134,7 +134,7 @@ fn build_gdb_index<'a>(
         return Ok(None);
     }
     // GCC's pubtypes omit class-nested types; a fresh index adds them.
-    if !no_pubs && let Some(nested) = nested(par, &sections, DiscoverySections::read(image)?, storage)? {
+    if !no_pubs && let Some(nested) = nested(par, &sections, DiscoverySections::read(par, image)?, storage)? {
         let mut pubs = rust::pubs(&sections, input_pubs)?;
         push_nested(&mut pubs, nested);
         return Ok(bald_output_gdb_index::prepare(par, &sections, Some(&pubs), size_hint)?
@@ -153,12 +153,12 @@ struct DiscoverySections<'a> {
 }
 
 impl<'a> DiscoverySections<'a> {
-    fn read(image: &'a [u8]) -> Result<Self> {
+    fn read(par: &bald_par::Par, image: &'a [u8]) -> Result<Self> {
         Ok(Self {
-            strings: debug_section(image, b".debug_str")?.unwrap_or_default(),
-            offsets: debug_section(image, b".debug_str_offsets")?.unwrap_or_default(),
-            line_strings: debug_section(image, b".debug_line_str")?.unwrap_or_default(),
-            lines: debug_section(image, b".debug_line")?.unwrap_or_default(),
+            strings: debug_section(par, image, b".debug_str")?.unwrap_or_default(),
+            offsets: debug_section(par, image, b".debug_str_offsets")?.unwrap_or_default(),
+            line_strings: debug_section(par, image, b".debug_line_str")?.unwrap_or_default(),
+            lines: debug_section(par, image, b".debug_line")?.unwrap_or_default(),
         })
     }
 }
@@ -249,7 +249,7 @@ fn add_gdb_index_in_place(
             }
         }
     };
-    let sources = index_sources(&image)?;
+    let sources = index_sources(par, &image)?;
     let mapped = debug_split::maps_zero_address(&image)?;
     let built = build_gdb_index(
         par,
@@ -454,7 +454,7 @@ pub fn post_process_debug(
         && let Some(index) = build_gdb_index(
             par,
             diagnostics,
-            (&index_sources(&image)?, debug_split::maps_zero_address(&image)?, Format::parse(&image)?.endian),
+            (&index_sources(par, &image)?, debug_split::maps_zero_address(&image)?, Format::parse(&image)?.endian),
             input_pubs,
             &|_| {},
             reuse,

@@ -1,7 +1,27 @@
 use bald_elf_abi::Shdr;
 use bald_elf_types::{ELFCOMPRESS_ZLIB, ELFCOMPRESS_ZSTD, SHF_COMPRESSED, SHT_NOBITS};
-use bald_input_decompress::{decompress_section, inflate};
+use bald_input_decompress::{decompress_section, inflate, inflate_in};
 use bald_input_storage::LinkStorage;
+
+#[test]
+fn parallel_inflate_keeps_the_single_stream_fallback_and_errors() {
+    let first = miniz_oxide::deflate::compress_to_vec_zlib(b"first", 6);
+    let second = miniz_oxide::deflate::compress_to_vec_zlib(b"second", 6);
+    let both = [first, second].concat();
+    bald_test_support_par::par(|par| {
+        let check = |kind, size, stream: &[u8]| {
+            let expected = inflate(kind, size, stream).map_err(|error| error.to_string());
+            let actual = inflate_in(par, kind, size, stream).map_err(|error| error.to_string());
+            assert_eq!(actual, expected);
+        };
+        check(ELFCOMPRESS_ZLIB, 5, &both);
+        check(ELFCOMPRESS_ZLIB, 11, &both);
+        check(ELFCOMPRESS_ZLIB, 1 << 33, &both);
+        check(ELFCOMPRESS_ZSTD, 5, &[]);
+        check(ELFCOMPRESS_ZSTD, 5, &both);
+        check(99, 5, &both);
+    });
+}
 
 fn raw(size: u64, align: u64, reserved: u32) -> Vec<u8> {
     let mut raw = Vec::new();
