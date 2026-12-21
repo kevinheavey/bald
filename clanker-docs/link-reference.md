@@ -181,9 +181,11 @@ when the producer keeps separate copies.
 Freestanding GCC and Clang programs can use the same local name for
 different constants. The full audit compares every retained local row,
 including the number of copies with the same name and address. A linker
-can omit a temporary `.L*` name on a mergeable section if it is local,
-untyped and has zero size. The audit still has to recover the section's
-address and verify all its bytes and references.
+can omit a temporary local `.L*` name on a mergeable section. This covers
+untyped labels of size zero and sized objects contained in a mergeable
+string section, such as Clang's `.L.str` for a RIP-relative load.
+The audit still has to recover the address and verify all the bytes
+and references.
 
 The [sharing check](../verification/LinkReferenceSharing.lean) removes
 redundant literal writes from a physical plan, leaving symbol resolution

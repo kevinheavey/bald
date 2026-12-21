@@ -22,16 +22,19 @@ def implementations(ref, producers, name, args):
         yield tool, path
 
 
-def compiled(ref, producers):
-    # GCC and Clang both use addends on an unnamed section symbol.
-    # The two files put the shared literal between different neighbours.
+def compiled(ref, producers, flag):
+    # Absolute addresses can use section symbols with addends. In
+    # position-independent code, RIP-relative fields use local labels.
+    # Both files put the shared literal between different neighbours.
     for cc in ["gcc", "clang"]:
         if not shutil.which(cc):
             continue
 
+        case = cc + flag
+
         def build(name, source):
-            obj = f"entries-{cc}-{name}.o"
-            run(cc, "-O2", "-ffreestanding", "-fno-pie", "-fno-asynchronous-unwind-tables",
+            obj = f"entries-{case}-{name}.o"
+            run(cc, "-O2", "-ffreestanding", flag, "-fno-asynchronous-unwind-tables",
                 "-fno-stack-protector", "-c", "-x", "c", "-o", obj, "-", source=source)
             return obj
 
@@ -49,15 +52,46 @@ def compiled(ref, producers):
         decl = "extern int take(const char*, const char*, const char*);"
         left = build("first", decl+'int first(void) { return take("a", "b", "shared"); }')
         right = build("second", decl+'int second(void) { return take("c", "shared", "d"); }')
-        archive = f"entries-{cc}.a"
+        archive = f"entries-{case}.a"
         run("ar", "rcsT", archive, right)
         args = ["--gc-sections", start, left, archive]
-        ordinary = Path("entries-default-"+cc)
+        ordinary = Path("entries-default-"+case)
         run(ref, "-o", ordinary, *args)
         require(ordinary.read_bytes().count(b"shared\0") == 2, ordinary)
         run(ref, "--check", ordinary, *args, "--merge-constants", failure="image does not satisfy")
-        for _, path in implementations(ref, producers, cc, args):
+        for _, path in implementations(ref, producers, case, args):
             require(path.read_bytes().count(b"shared\0") == 1, (path, "repeated literal"))
+
+
+def typed_strings(ref):
+    # Stripping temporary object names still leaves an anchor through
+    # the PC-relative load. A regular local name must remain present.
+    for label in [".Litem", "item"]:
+        obj = assemble("typed-"+label, f"""
+            .global _start
+            _start: movzbl {label}(%rip),%edi; mov $60,%eax; syscall
+            .section .rodata.str1.1,"aMS",@progbits,1
+            .type {label},@object
+            {label}: .asciz "*"
+            .size {label},.-{label}
+        """)
+        path = pooled(ref, "typed-"+label, [obj])
+        run("strip", "--discard-all", "-o", "no-locals", path)
+        problem = None if label == ".Litem" else "ambiguous or missing item"
+        run(ref, "--audit", "no-locals", obj, failure=problem)
+        if label == ".Litem":
+            blob = path.read_bytes()
+            pos = symbol_position(blob, label)
+            for field, message in [(4, "misplaced mergeable local"), (16, "binding, size or address")]:
+                bad = bytearray(blob)
+                bad[pos+field] ^= 1
+                Path("bad-typed").write_bytes(bad)
+                run(ref, "--audit", "bad-typed", obj, failure=message)
+            # Without a row the actual bytes still have to match.
+            bad = bytearray(Path("no-locals").read_bytes())
+            bad[at(bad, symbols(path)[label][0])] ^= 1
+            Path("bad-typed").write_bytes(bad)
+            run(ref, "--audit", "bad-typed", obj, failure="observed bytes")
 
 
 def words(ref, producers):
@@ -153,7 +187,9 @@ def preserve(ref):
 
 
 def check_entities(ref, producers):
-    compiled(ref, producers)
+    for flag in ["-fno-pie", "-fPIE"]:
+        compiled(ref, producers, flag)
+    typed_strings(ref)
     words(ref, producers)
     preserve(ref)
     print("Independent merge entries, section offsets, shifted labels and wide strings passed")

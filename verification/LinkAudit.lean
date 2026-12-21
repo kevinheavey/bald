@@ -17,7 +17,11 @@ private def localized (other : Nat) (s : Symbol) :=
   other == 2 && s.binding == 0 && s.other == 2
 
 private def temporary (p : Part) (s : Symbol) :=
-  p.flags &&& 16 != 0 && s.info == 0 && s.size == 0 && s.other == 0 &&
+  -- GCC uses untyped labels. Clang can describe the same string
+  -- with a sized local STT_OBJECT when compiling RIP-relative uses.
+  let label := s.info == 0 && s.size == 0
+  let string := p.flags &&& 32 != 0 && s.info == 1 && s.size > 0 && s.value+s.size ≤ p.size
+  p.flags &&& 16 != 0 && s.other == 0 && (label || string) &&
     (LinkReserved.ascii ".L").isPrefixOf s.name
 
 /-- Local constant labels may coincide after merging. Check all their
