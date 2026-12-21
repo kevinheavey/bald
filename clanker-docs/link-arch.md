@@ -7,8 +7,7 @@ regular and thin archives. The output uses the [static
 linker's](link-reference.md) packed layout with 4 KiB
 pages. Use `-o` for a new file and `--check` to validate its directory and
 live fields against the inputs. Use `--audit` or `--audit-stripped` to
-validate another linker's placement. Unwind sections are outside this
-profile.
+validate another linker's placement.
 
 ## Run the checks
 
@@ -25,7 +24,14 @@ the actual loads and damage individual fields. The
 [audit tests](../verification/link_arch_audit.py) check independent Bald
 and LLD links when supplied or installed. With `qemu-aarch64` and
 `qemu-riscv64` on PATH the suite executes the corresponding images.
-Each linker chooses its own layout.
+Each linker chooses its own layout. To include Rust in the C++ frame
+test, install its cross targets in the repository toolchain.
+
+```sh
+rustup target add aarch64-unknown-linux-gnu riscv64gc-unknown-linux-gnu
+```
+
+The test reports when it uses an assembly callee for a missing target.
 
 ## Shared construction
 
@@ -228,3 +234,28 @@ The compiler fixture links a freestanding C caller and callee with a
 small assembly entry point on both architectures. An AArch64 script
 also puts writable data before code to exercise a negative ADRP page
 delta and nonzero low offsets.
+
+## Compiler frame records
+
+[Frame selection](../verification/LinkReferenceArchFrames.lean)
+accepts the 20-byte version 1 `zR` CIE emitted by Clang and Rust for
+each target. An FDE uses a four-byte PC-relative initial address in
+a local executable section. GC first selects code, then keeps only
+the FDEs for the selected contributions. The linker emits a single
+CIE, new backward references and a zero terminator. The
+[frame proofs](../verification/LinkReferenceArchFrameProofs.lean)
+cover record selection and extent, header fields, and the initial
+PC read from a loaded field.
+
+RISC-V ADD32/SUB32 ranges and SET/SUB advances track the edited code
+labels. A fixed range prevents optional shortening inside it and
+conflicts with mandatory ALIGN there. The rest of the CFA program is
+copied without interpreting its instructions. This profile excludes
+exception tables requiring personality routines or LSDA pointers.
+An audit usually needs the section directory to locate the frames.
+
+[Compiler tests](../verification/link_arch_frames.py) link a freestanding
+C++ caller with exceptions disabled and a `no_std` Rust callee with
+`panic=abort`. They check live and discarded functions, range lengths
+against the output symbol table, changes to CFA advances, and rejection
+of damaged records.

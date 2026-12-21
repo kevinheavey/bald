@@ -12,6 +12,7 @@ from link_arch_aarch64 import immediates
 from link_arch_archive import archives
 from link_arch_audit import audits
 from link_arch_base import bases
+from link_arch_frames import frames
 from link_arch_got import static_got
 from link_arch_pairs import pairs
 from link_arch_relax import alignment, cascade, widths
@@ -340,6 +341,7 @@ def main():
         bases(args)
         cascade(args)
         freestanding(args)
+        frames(args)
         archives(args)
         static_got(args)
         pairs(args)

@@ -126,7 +126,12 @@ def resize (edits : List Edit) (j : Job) : ResultOf Job := do
   let input := {j.source.input with regular := j.source.input.regular.map update}
   let parts := j.parts.map fun p =>
     let id := p.block.id
-    let sites := p.block.sites.map fun s => {s with offset := move id s.offset}
+    let sites := p.block.sites.map fun s =>
+      let off := move id s.offset
+      if p.block.unwind && s.key.isSome then
+        let term := moveTerm j edits ⟨57,s.key.map (fun k => ⟨k,false⟩),s.addend⟩
+        {s with offset := off, addend := term.addend}
+      else {s with offset := off}
     let labels := p.labels.map fun s => {s with value := move id s.value, size := size id s.value s.size}
     {p with size := move id p.size, labels, block.object := update p.block.object, block.sites := sites}
   selectParts j.source.gc j.options .reference input parts j.absolute
