@@ -2654,7 +2654,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-estimate"
-version = "6.0.0"
+version = "6.1.0"
 dependencies = [
  "bald-ar",
  "bald-args-common",
@@ -7052,7 +7052,7 @@ dependencies = [
 
 [[package]]
 name = "bald-jobserver"
-version = "3.0.1"
+version = "3.1.0"
 dependencies = [
  "bald-alloc-pages",
  "bald-cache-placement",
@@ -20150,7 +20150,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pool-topology"
-version = "6.2.0"
+version = "6.3.0"
 dependencies = [
  "bald-cache-domain",
  "bald-execution",

@@ -3248,6 +3248,91 @@ so its bytes can differ from the next full link's within either build.
   touched more cold pages; the magazine allocator combines bump allocation
   with size-class free lists. Compare end-to-end links when changing it.
 
+### Concurrent ELF links on a hybrid CPU (i9-14900K, 2026-12-21)
+
+At 32 jobs, 227 of 497 Firedancer links each requested 16 workers
+during input pricing. At `b46c047fdc`, a trace showed that only 669 of
+those 3,632 workers took any work. Several links sampling load at
+startup can each count the same idle CPUs.
+
+On a Linux hybrid host, a one-shot x86-64 ELF link with automatic
+worker selection registers before pricing if it has at least 64 inputs.
+With four or more other links registered, it skips speculative thread
+starts during full pricing. The pool can still create workers as needed.
+
+In that situation a short link can also limit its worker count when
+the entire performance CPU set fits the affinity mask and CPU quota.
+Skip this limit with an attached jobserver, cache confinement or over
+512 inputs. A full price of 256 MiB or more rules it out too. Price
+the remaining inputs if the startup sample left the total unknown.
+
+Take the largest of one, logical performance CPUs divided by active
+links (rounded down), one worker per 24 MiB of total estimated input
+and one per 4 MiB of estimated file input (both rounded up). A library
+search counts for 2 MiB in the total only. Any tighter limits still
+apply. A full-capacity thread count already selects automatic sizing.
+Explicit smaller counts keep their existing behavior.
+
+Plain releases at `75cccc600d`, matching manifests, warm inputs,
+fresh ext4 outputs with default caches. Medians and geometric mean
+changes over 16 paired rounds, 12 with the GNU Make 4.3 jobserver.
+Times cover the batch and its driver, excluding compilation. Wall time
+in ms ends at the final rename. CPU seconds include teardown. The Rust
+workload replays 37 Cargo test links with varied code generation and
+debug settings. A 1% margin and Holm correction cover both directions
+and all three clocks across 45 combinations of build, options, placement
+and job count.
+
+| Batch | Jobs | Wall ms | CPU seconds |
+|---|---:|---:|---:|
+| Firedancer | 8 | 1,131 → 1,011 (-10.5%) | 17.92 → 15.25 (-14.6%) |
+| Firedancer | 32 | 712 → 671 (-5.9%) | 12.66 → 11.59 (-8.4%) |
+| Firedancer, GNU Make | 8 | 1,013 → 978 (-3.8%) | 8.63 → 8.12 (-5.8%) |
+| Firedancer, GNU Make | 32 | 633 → 627 (inconclusive) | 11.20 → 10.71 (-4.1%) |
+| Rust | 8 | 490 → 476 (inconclusive) | 7.60 → 7.35 (inconclusive) |
+| Rust | 32 | 438 → 434 (inconclusive) | 6.81 → 6.69 (inconclusive) |
+
+At eight jobs with `--no-fork`, which already skips thread preparation,
+Firedancer took 1,116 → 995 ms (-10.9%). Restricted to efficiency cores,
+where the new cap cannot apply, 16 jobs took 956 → 730 ms (-23.8%).
+All replays checked output hashes. Both releases used the same local
+GCC 13 `crtbeginS.o` and `crtendS.o`, which differ from the capture.
+
+Of the 45 comparisons, 20 showed faster builds and 25 showed lower
+CPU use. None showed a slowdown after correction. Sampling
+the build separately at 32 jobs found a median peak of 537 live
+threads before and 260 after, including the driver and teardown.
+
+A repeat at `6a5f21c4ed` gave similar results. Firedancer finished
+10.1% sooner at eight jobs, 6.8% sooner at 32 and 22.6% sooner with
+16 jobs on the efficiency cores. All 36 pairs favored the change.
+
+The savings depend on how many links overlap. Rebuilding 90 Rust test
+executables with Cargo at 8 and 32 jobs included recompilation of
+the test roots. Both fresh and warm linker caches gave changes within
+1% in elapsed time across 12 pairs per setting, all inconclusive. Each
+linker kept its own output and cache directories in the warm trials.
+
+Dividing a CPU partition by the system-wide count of links slowed
+four simultaneous ripgrep links by 18% when they were split
+between two disjoint groups of eight CPUs, and 30% with four groups of
+four. A separate prototype also halved an already narrowed mask a
+second time. That cost four concurrent W10 links 13%.
+
+A prefix can miss the most expensive archives. Wild priced at 5.8 MiB
+in the sample and 657.8 MiB in full. Using the sample slowed a group
+of four programs by 9.5%. That group here took 141.7 → 141.6 (-0.3%) ms.
+
+An uneven build can end with a long job still running on two workers.
+Equal division slowed firedancer-dev alongside seven test_aes links
+by 23%. Here the same group took 32.3 → 29.8 (-8.0%) ms in 48 pairs.
+The limit on file count matters too. A 2,048-object link with seven
+256-object neighbors took 17% longer with just the total price rule.
+Here the group took 8.4 → 7.8 (-5.9%) ms over 128 pairs. Spreading
+about a million relocations across 256 objects with the same neighbors
+exposed a 41% loss with that rule. Allowing for the file bytes as well,
+the group took 12.7 → 12.5 (-0.1%) ms in 72 pairs.
+
 ### CPU placement and worker count on an i9-14900K (2026-12-20)
 
 An explicit `--threads=16` skips automatic pool selection and placement.

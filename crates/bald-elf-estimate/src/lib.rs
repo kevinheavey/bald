@@ -252,6 +252,14 @@ fn file_len(path: &std::path::Path) -> std::io::Result<u64> {
     std::fs::metadata(path).map(|metadata| metadata.len())
 }
 
+/// Remove the nominal charge for library searches from a full
+/// estimate. A `-l` may impose search work without that much file data.
+pub fn priced_file_bytes(inputs: &[Input], total: u64) -> u64 {
+    let searches =
+        inputs.iter().filter(|input| matches!(input.kind, InputKind::Lib(_) | InputKind::Framework(_))).count();
+    total.saturating_sub((searches as u64).saturating_mul(ESTIMATE_POLICY.nominal_library_bytes()))
+}
+
 fn price(input: &Input) -> u64 {
     match &input.kind {
         InputKind::File(path) => {
@@ -515,6 +523,19 @@ mod tests {
             link_static: false,
             group: 0,
         }
+    }
+
+    #[test]
+    fn priced_file_bytes_exclude_only_search_charges() {
+        let mut lib = missing_input("lib");
+        lib.kind = InputKind::Lib("m".into());
+        let mut framework = missing_input("framework");
+        framework.kind = InputKind::Framework("Core".into());
+        let inputs = [missing_input("obj"), lib, framework];
+        let price = ESTIMATE_POLICY.nominal_library_bytes();
+        assert_eq!(super::priced_file_bytes(&inputs, 123 + 2 * price), 123);
+        assert_eq!(super::priced_file_bytes(&inputs[..1], 2 * price), 2 * price);
+        assert_eq!(super::priced_file_bytes(&inputs, 0), 0);
     }
 
     #[test]

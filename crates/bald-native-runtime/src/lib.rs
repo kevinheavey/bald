@@ -20,6 +20,7 @@ const WORKER_INPUT_BYTES: u64 = 32 << 20;
 /// a single cache domain of a large desktop CPU holds; wider pools spawn the
 /// rest. (Made for every link of 64 or more inputs, they cost 4-7 ms links
 /// 3-7%.)
+#[cfg(target_os = "linux")]
 const RESERVOIR_THREADS: usize = 16;
 /// Run one link with the expanded command line `argv` (no program name).
 pub fn link(
@@ -442,6 +443,8 @@ fn run(
             pool::StartupPricing::new(&parsed.common.inputs, workers.filter(|_| one_shot && elf_input && !defer_pool));
         let input_estimate =
             (!defer_pool && !fixed_macho_pool && pe_route.is_none()).then(|| pricing.estimate(allow_automatic_route));
+        #[cfg(target_os = "linux")]
+        let batch = hybrid_pool.then(bald_jobserver::HybridBatch::current).flatten();
         let count = parsed.common.inputs.len();
         let compress = parsed.elf.layout.compress_debug != Default::default()
             && !(parsed.common.strip_debug || parsed.common.strip_all);
@@ -458,7 +461,8 @@ fn run(
             // the background while some of them price the inputs. Only where
             // the build is answered before teardown: exiting the unused ones
             // cost a 17 ms link that exits in place 0.3-0.6 ms.
-            if cfg!(target_os = "linux") && one_shot && !defer_pool && forked {
+            #[cfg(target_os = "linux")]
+            if one_shot && !defer_pool && forked && batch.is_none() {
                 bald_thread_reservoir::start(RESERVOIR_THREADS);
             }
             let input_bytes = bald_priced_inputs::total(cache_file.as_deref(), inputs, || pricing.price_all());
@@ -497,23 +501,14 @@ fn run(
         if one_shot && elf_input && full_input_bytes.is_none() {
             pricing.advise_serial(sized_threads.or(worker_environment.threads()));
         }
-        let automatic_route = input_estimate.and_then(|estimate| {
-            elf_input
-                .then(|| {
-                    (allow_automatic_route && !estimate.small_dynamic_link)
-                        .then(|| {
-                            pool::automatic_route(worker_environment, sized_threads, count, estimate.bytes, output)
-                        })
-                        .flatten()
-                        .or_else(|| pool::explicit_wide_route(worker_environment, sized_threads, count, estimate.bytes))
-                })
+        let automatic_route = input_estimate.filter(|_| elf_input).and_then(|estimate| {
+            (allow_automatic_route && !estimate.small_dynamic_link)
+                .then(|| pool::automatic_route(worker_environment, sized_threads, count, estimate.bytes, output))
                 .flatten()
+                .or_else(|| pool::explicit_wide_route(worker_environment, sized_threads, count, estimate.bytes))
         });
-        let storage = if one_shot {
-            bald_input_storage::LinkStorage::new_one_shot()
-        } else {
-            bald_input_storage::LinkStorage::new()
-        };
+        use bald_input_storage::LinkStorage;
+        let storage = if one_shot { LinkStorage::new_one_shot() } else { LinkStorage::new() };
         let link_storage = LinkLifetime::new(
             match arena_counter {
                 Some(counter) => storage.with_arena_counter(counter),
@@ -523,6 +518,11 @@ fn run(
         );
         let link_storage = link_storage.value();
         let job_slots = (one_shot && automatic_width).then(|| bald_jobserver::JobSlots::join_build(sizes)).flatten();
+        #[cfg(target_os = "linux")]
+        if let Some(batch) = batch {
+            let files = |total| estimate::priced_file_bytes(&parsed.common.inputs, total);
+            batch.limit_workers(sizes, job_slots.as_ref(), || pricing.price_all(), files);
+        }
         #[cfg(target_os = "linux")]
         if hybrid_pool && let Some(workers) = sized_threads {
             bald_pool_topology::TopologySnapshot::prefer_performance_cores_for_pool(workers);
