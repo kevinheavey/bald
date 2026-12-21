@@ -68,8 +68,8 @@ def symbolCells (names : List Name) (p : Nat) (s : Symbol) : List Cell :=
   [⟨p,4,nameOffset s.name names⟩,⟨p+4,1,s.info⟩,⟨p+5,1,0⟩,⟨p+6,2,s.shndx⟩,
    ⟨p+8,8,s.value⟩,⟨p+16,8,s.size⟩]
 
-def sectionLabels (j : Job) : List Symbol :=
-  (slots j).indexed.flatMap fun (i,s) =>
+def sectionLabels (j : Job) (placed : List Slot := slots j) : List Symbol :=
+  placed.indexed.flatMap fun (i,s) =>
     s.part.labels.filterMap fun sym =>
       if labelMatches j s.part sym then
         some (Symbol.mk sym.name sym.info (i+1) (s.base.address+sym.value) sym.size)
@@ -145,7 +145,7 @@ def shstr (t : OutputTables) := t.str + (pool t.names).length
 def nullHeader : SectionHeader := ⟨[],0,0,0,0,0,0,0,0,0⟩
 
 def contribution (s : Slot) : SectionHeader :=
-  ⟨s.part.name,if s.part.zeroFill then 8 else 1,s.part.flags &&& 7,s.base.address,
+  ⟨s.part.name,if s.part.zeroFill then 8 else 1,s.part.flags &&& 0x407,s.base.address,
     s.file,s.part.size,0,0,max 1 s.part.alignment,0⟩
 
 def nameList (t : OutputTables) :=

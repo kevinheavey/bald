@@ -1589,7 +1589,7 @@ def check(ref, producers):
     malformed[72] ^= 1
     Path("bad.a").write_bytes(malformed)
     writable_code = assemble("writable", '.section .text.mixed,"awx",@progbits\n.globl mixed\nmixed: .byte 0')
-    tls = assemble("tls", '.section .tdata,"awT",@progbits\n.globl thread_var\nthread_var: .long 7')
+    bad_tls = assemble("bad-tls", '.section .unsupported,"awT",@progbits\n.globl thread_var\nthread_var: .long 7')
     # Use the same sizes and contents but a different required alignment.
     # A valid page-aligned load may still violate the object's alignment.
     run(ref, "--audit", "common-aligned", "--gc-sections", tentative, common_large, superpage,
@@ -1766,7 +1766,7 @@ def check(ref, producers):
         ([start, "marker-symbol.o"], "bad marker symbol index"),
         ([start, named], "unresolved symbol"),
         ([start, strong, writable_code], "expected ordinary"),
-        ([start, strong, tls], "expected ordinary"),
+        ([start, strong, bad_tls], "expected ordinary"),
         ([start], "unresolved symbol"),
         ([start, strong, strong], "duplicate definition"),
         (["-e", "absent", archived], "entry missing"),

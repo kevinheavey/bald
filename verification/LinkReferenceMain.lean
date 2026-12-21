@@ -1,3 +1,4 @@
+import LinkReferenceRuntimeImage
 import LinkReferenceStripped
 import LinkReferenceSequence
 
@@ -7,7 +8,7 @@ open LinkReference LinkObjects
 
 private def usage :=
   "usage: link-reference (-o|--check|--audit|--audit-stripped) FILE [-e NAME] [-u NAME] " ++
-  "[--gc-sections] [--defsym=NAME=VALUE] " ++
+  "[--runtime] [--gc-sections] [--defsym=NAME=VALUE] " ++
   "[--whole-archive|--no-whole-archive] " ++
   "[--fortran-common|--no-fortran-common|--archive-mode=gnu] (OBJ | ARCHIVE | --start-group ARCHIVE... --end-group)..."
 
@@ -41,6 +42,7 @@ private inductive Argument where
 private structure Arguments where
   options : LinkOptions := {}
   gc : Bool := false
+  runtime : Bool := false
   whole : Bool := false
   files : List Argument := []
   group : Option (List String) := none
@@ -73,6 +75,7 @@ private def parse (a : Arguments) : List String → ResultOf Arguments
     | "--fortran-common" => parse { a with options.archiveMode := .fortran } rest
     | "--no-fortran-common" => parse { a with options.archiveMode := .lazy } rest
     | "--archive-mode=gnu" => parse { a with options.archiveMode := .gnu } rest
+    | "--runtime" => parse { a with runtime := true } rest
     | "--gc-sections" => parse { a with gc := true } rest
     | "--no-gc-sections" => parse { a with gc := false } rest
     | _ =>
@@ -115,7 +118,25 @@ private def stage : Bundle → Sequence.Stage
   | .required xs => .required xs
   | .lazyRun libs | .group libs => .group libs
 
-private def readRequest (args : List String) : IO Request := do
+private def usesTls (b : ByteArray) : Bool :=
+  match Relr.Elf.Objects.readInfoAs 8 1 b with
+  | .error _ => false
+  | .ok f => f.sections.any (fun s => isTls s.flags) || f.symbols.any (fun s => s.kind == 6)
+
+/-- Choose the input profile before the first lazy search. Even an
+earlier archive may supply a definition with no TLS in the caller. -/
+private def runtimeArchive (b : ByteArray) : Bool :=
+  match Whole.members b 0 .runtime with
+  | .error _ => false
+  | .ok ms => ms.any usesTls
+
+private def needsRuntime : Bundle → Bool
+  | .required xs => xs.any fun
+    | .object b => usesTls b
+    | .archive b => runtimeArchive b
+  | .lazyRun libs | .group libs => libs.any runtimeArchive
+
+private def readRequest (args : List String) : IO (Request × Bool) := do
   let a ← IO.ofExcept (parse {} args)
   let opt := { a.options with
     forced := a.options.forced.reverse
@@ -123,21 +144,26 @@ private def readRequest (args : List String) : IO Request := do
   if a.files.isEmpty then throw (IO.userError usage)
   let inputs ← a.files.reverse.mapM readBundle
   let groups := inputs.foldr (bundle (opt.archiveMode == .gnu)) []
-  IO.ofExcept (Sequence.lower opt a.gc [] (groups.map stage))
+  let runtime := a.runtime || inputs.any needsRuntime
+  let profile := if runtime then ReadMode.runtime else .reference
+  let r ← IO.ofExcept (Sequence.lower opt a.gc [] (groups.map stage) profile)
+  return (r,runtime)
 
 def main (args : List String) : IO Unit := do
   let mode :: name :: tail := args | throw (IO.userError usage)
   unless ["-o","--check","--audit","--audit-stripped"].contains mode do throw (IO.userError usage)
-  let r ← readRequest tail
+  let (r,runtime) ← readRequest tail
   match mode with
   | "-o" =>
-    let b ← IO.ofExcept (link r)
+    let b ← IO.ofExcept (if runtime then Runtime.link r else link r)
     IO.FS.withFile name .writeNew fun f => f.write b
     IO.setAccessRights name {user := {read := true, write := true, execution := true}}
   | "--check" =>
-    unless check r (← IO.FS.readBinFile name) do
+    let verify := if runtime then Runtime.check else check
+    unless verify r (← IO.FS.readBinFile name) do
       throw (IO.userError "image does not satisfy the reference layout")
   | _ =>
+    if runtime then throw (IO.userError "runtime images require --check")
     let j ← IO.ofExcept (prepare r)
     let audit := if mode == "--audit-stripped" then Stripped.audit else auditImage
     let _ ← IO.ofExcept (audit j (← IO.FS.readBinFile name))

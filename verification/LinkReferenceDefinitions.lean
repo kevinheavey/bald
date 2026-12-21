@@ -190,10 +190,10 @@ theorem declarations {file b f md} (ok : metadata file b .reference f = .ok md) 
   subst md
   obtain ⟨rfl,valid⟩ := read_declarations read
   have boundary := (orderedBindings_iff f).mp (by
-    simpa [show (ReadMode.reference != .reference) = false by rfl] using checked ordered)
+    simpa [show (ReadMode.reference == .certificate) = false by rfl] using checked ordered)
   refine ⟨rfl,rfl,rfl,of_decide_eq_true (checked limit),?_,?_,boundary,groups⟩
   · have z := checked zero
-    cases h : f.symbols[0]? <;> simp [h,show (ReadMode.reference != .reference) = false by rfl] at z ⊢
+    cases h : f.symbols[0]? <;> simp [h,show (ReadMode.reference == .certificate) = false by rfl] at z ⊢
     exact z
   intro i sym found
   exact valid (i,sym) (List.mk_mem_indexed_iff_getElem?.mpr (by simpa using found))

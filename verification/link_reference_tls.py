@@ -1,0 +1,260 @@
+"""Execute local-exec TLS with two independent thread blocks on Linux x86-64."""
+
+import argparse
+from contextlib import chdir
+from pathlib import Path
+import struct
+import tempfile
+
+from link_reference import assemble, at, execute, named_sections, require, run, symbol_table
+
+
+# Walk the kernel's auxiliary vector. Copy only p_filesz to each fresh
+# zeroed block, install the variant-II TP, and run the same function twice.
+# A third call with the first TP checks that the two writes did not alias.
+START = """
+.globl _start
+.text
+_start:
+    mov (%rsp),%rcx
+    lea 16(%rsp,%rcx,8),%rsi
+env:
+    lodsq
+    test %rax,%rax
+    jne env
+aux:
+    lodsq
+    mov %rax,%rdx
+    lodsq
+    cmp $3,%rdx
+    cmove %rax,%rbx
+    cmp $5,%rdx
+    cmove %rax,%rcx
+    test %rdx,%rdx
+    jne aux
+ph:
+    cmpl $7,(%rbx)
+    je tls
+    add $56,%rbx
+    loop ph
+    ud2
+tls:
+    lea area(%rip),%rdi
+    call install
+    mov %rsi,%r12
+    call test
+    mov %eax,%r13d
+    lea area+16384(%rip),%rdi
+    call install
+    call test
+    cmp %r13d,%eax
+    jne fail
+    mov %r12,%rsi
+    call set_fs
+    call test
+    sub %r13d,%eax
+    cmp $1,%eax
+    jne fail
+    mov %r13d,%edi
+    mov $60,%eax
+    syscall
+install:
+    mov %rdi,%r8
+    mov 16(%rbx),%rsi
+    mov 32(%rbx),%rcx
+    rep movsb
+    mov 48(%rbx),%rcx
+    mov 40(%rbx),%rsi
+    lea -1(%rcx,%rsi),%rsi
+    neg %rcx
+    and %rcx,%rsi
+    add %r8,%rsi
+    mov %rsi,(%rsi)
+set_fs:
+    mov $158,%eax
+    mov $0x1002,%edi
+    syscall
+    test %eax,%eax
+    jne fail
+    ret
+fail:
+    ud2
+.bss
+.balign 4096
+area: .skip 32768
+"""
+
+
+def compile_c(name, source):
+    path = f"{name}.o"
+    run("gcc", "-ffreestanding", "-fno-pic", "-O2", "-ftls-model=local-exec",
+        "-c", "-x", "c", "-o", path, "-", source=source)
+    return path
+
+
+def tls_header(data):
+    offset = struct.unpack_from("<Q", data, 32)[0]
+    count = struct.unpack_from("<H", data, 56)[0]
+    headers = [offset + i*56 for i in range(count)]
+    [pos] = [p for p in headers if struct.unpack_from("<I", data, p)[0] == 7]
+    flags, start, va, pa, size, length, align = struct.unpack_from("<I6Q", data, pos+4)
+    require(flags == 4 and va == pa and size <= length and va % align == 0, "bad PT_TLS")
+    if size:
+        require(at(data, va) == start and at(data, va+size-1) == start+size-1, "TLS mapping")
+    return pos, start, size, length, align
+
+
+def rows(data):
+    offset, length, names = symbol_table(data)
+    for p in range(offset, offset+length, 24):
+        index, info, _, section, value, size = struct.unpack_from("<IBBHQQ", data, p)
+        start = names+index
+        yield data[start:data.index(0, start)].decode(), info % 16, section, value, size, p
+
+
+def inspect(data, expected):
+    pos, start, size, length, align = tls_header(data)
+    tls = {name: (section, value, count, p) for name, kind, section, value, count, p in rows(data)
+           if kind == 6}
+    require(set(tls) == set(expected), (tls, expected))
+    shoff = struct.unpack_from("<Q", data, 40)[0]
+    base = struct.unpack_from("<Q", data, pos+16)[0]
+    for name, (initial, alignment) in expected.items():
+        section, value, count, _ = tls[name]
+        typ, flags, address, file, extent = struct.unpack_from("<I4Q", data, shoff+section*64+4)
+        require(flags & 0x403 == 0x403 and address <= base+value < address+extent, name)
+        require(count == 4 and value % alignment == 0 and value+count <= length, name)
+        if initial:
+            require(typ == 1 and value+4 <= size and file == start+address-base, name)
+            require(struct.unpack_from("<I", data, start+value)[0] == initial, name)
+        else:
+            require(typ == 8 and size <= value, name)
+    require(align == max(a for _, a in expected.values()), (align, expected))
+    return [pos, pos+4, pos+8, pos+16, pos+24, pos+32, pos+40, pos+48,
+            *(p+8 for _, _, _, p in tls.values()), *([start] if size else [])]
+
+
+def damage(ref, inputs, data, positions):
+    for pos in positions:
+        damaged = bytearray(data)
+        damaged[pos] ^= 1
+        Path("changed").write_bytes(damaged)
+        run(ref, "--check", "changed", *inputs, failure="does not satisfy")
+
+
+def trial(ref, bald, name, args, expected, result):
+    out = Path(name)
+    run(ref, "-o", out, *args)
+    run(ref, "--check", out, *args)
+    execute(out, result)
+    data = out.read_bytes()
+    repeat = out.with_suffix(".repeat")
+    run(ref, "-o", repeat, *args)
+    require(data == repeat.read_bytes(), "unstable TLS link")
+    fields = inspect(data, expected)
+    damage(ref, args, data, fields)
+    for linker in ["ld.bfd"] + ([bald] if bald else []):
+        other = out.with_suffix("." + Path(linker).name)
+        run(linker, "-static", "-o", other, *args)
+        execute(other, result)
+        inspect(other.read_bytes(), expected)
+
+
+def local_fields(ref, bald, start):
+    obj = assemble("fields", """
+        .text
+        .globl test
+        test:
+          mov %fs:val@tpoff+4,%eax
+          incl %fs:val@tpoff+4
+          ret
+        .data
+        .globl offsets
+        offsets:
+          .quad val@tpoff-5
+          .long val@tpoff+4
+          .long val@size
+        .section .tdata,"awT",@progbits
+        .balign 16
+        .type val,@tls_object
+        val: .long 3,42
+        .size val,.-val
+    """)
+    for linker in [ref, "ld.bfd"] + ([bald] if bald else []):
+        out = Path("field-" + Path(linker).name)
+        run(linker, "-o", out, start, obj)
+        execute(out, 42)
+        data = out.read_bytes()
+        values = {name: v for name, _, _, v, _, _ in rows(data)}
+        pos = at(data, values["offsets"])
+        require(struct.unpack_from("<qiI", data, pos) == (-21, -12, 8), "TP addends or SIZE")
+        if linker == ref:
+            damage(ref, [start, obj], data, [pos, pos+8, at(data, values["test"])+4])
+
+
+def reject(ref, start, first, init):
+    plain = compile_c("plain", "int x = 42;")
+    wrong = compile_c("wrong", "extern int x; int test(void) { return x++; }")
+    huge = assemble("huge", """
+        .section .tbss,"awT",@nobits
+        .globl x
+        x: .skip 2147483649
+    """)
+    for inputs, error in [
+        ([first, plain], "inconsistent TLS"),
+        ([wrong, init], "inconsistent TLS"),
+        ([first, huge], "unrepresentable"),
+    ]:
+        run(ref, "-o", "bad", start, *inputs, failure=error)
+        require(not Path("bad").exists(), "failed TLS link published a file")
+
+    raw = Path(first).read_bytes()
+    [rela] = named_sections(raw, ".rela.text")
+    pos = struct.unpack_from("<Q", raw, rela+24)[0]
+    for delta, value, error in [(8, 11, "expected TLS relocation"),
+                                (8, 19, "expected TLS relocation"),
+                                (12, 0, "expected STT_TLS"),
+                                (0, 0xffff, "out-of-section TLS")]:
+        bad = bytearray(raw)
+        struct.pack_into("<I", bad, pos+delta, value)
+        Path("broken.o").write_bytes(bad)
+        run(ref, "-o", "bad", start, "broken.o", init, failure=error)
+        require(not Path("bad").exists(), "malformed relocation published a file")
+
+
+def fixtures(ref, bald):
+    start = assemble("start", START)
+    init = compile_c("init", "__thread int x = 42;")
+    zero = compile_c("zero", "__thread int y __attribute__((aligned(32)));")
+    first = compile_c("first", "extern __thread int x; int test(void) { return x++; }")
+    second = compile_c("second", "extern __thread int y; int test(void) { return 42+y++; }")
+    both = compile_c("both", "extern __thread int x,y; int test(void) { return x+y++; }")
+    run("ar", "rcs", "vars.a", zero, init)
+    x = {"x": (42, 4)}
+    y = {"y": (0, 32)}
+    trial(ref, bald, "initialized", [start, first, init], x, 42)
+    trial(ref, bald, "zeroed", [start, second, zero], y, 42)
+    trial(ref, bald, "mixed", [start, both, zero, init], x | y, 42)
+    trial(ref, bald, "archive", ["--gc-sections", start, both, "vars.a"], x | y, 42)
+    large = compile_c("large", "__thread int z __attribute__((aligned(4096))) = 9;")
+    multi = compile_c("multi", "extern __thread int x,y,z; int test(void) { return x + y++ + z; }")
+    trial(ref, bald, "multi", [start, multi, init, zero, large], x | y | {"z": (9, 4096)}, 51)
+    trial(ref, bald, "gc", ["--gc-sections", start, first, zero, init], x, 42)
+    local_fields(ref, bald, start)
+    reject(ref, start, first, init)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("ref", type=Path)
+    parser.add_argument("--bald", type=Path)
+    args = parser.parse_args()
+    ref = args.ref.resolve()
+    bald = args.bald.resolve() if args.bald else None
+    with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
+        fixtures(ref, bald)
+    print("Lean TLS links, runtime checks and mutations passed")
+
+
+if __name__ == "__main__":
+    main()

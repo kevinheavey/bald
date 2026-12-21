@@ -16,7 +16,9 @@ structure Request where
 private def ordinary (n : List Nat) (flags kind : Nat) : Bool :=
   let name := String.ofList (n.map Char.ofNat)
   let family := fun (base : String) => name == base || name.startsWith (base ++ ".")
-  match flags &&& 7, kind with
+  match flags &&& 0x407, kind with
+  | 0x403, 1 => family ".tdata"
+  | 0x403, 8 => family ".tbss"
   | 6, 1 => family ".text"
   | 2, 1 => family ".rodata" || isUnwind n
   | 3, 1 => family ".data"
@@ -47,7 +49,7 @@ def inspect (b : ByteArray) : ResultOf Unit := do
     if s.flags &&& 2 != 0 && s.size > 0 then
       let a := number b (atHeader+48) 8
       need (ordinary name s.flags s.kind)
-        "expected ordinary .text, .rodata, .eh_frame, .data or zero-fill .bss"
+        "expected ordinary .text, .rodata, .eh_frame, .data or zero-fill .bss or TLS data"
       need (a == 0 || maxAlignment % a == 0) "invalid section alignment"
     if s.kind == 4 || s.kind == 9 then
       need (s.info > 0 && s.info < f.sections.size) "bad relocation target"
@@ -80,11 +82,11 @@ instance (j : Job) : Decidable (Supported j) := by
 /-- The final group of GNU archives is searched as one pool. Each
 directory uses offsets relative to its own file. Object numbers continue
 across archive boundaries, including members with no exports. -/
-def archiveGroup (base : Nat) : List ByteArray → ResultOf (List ByteArray)
-  | [] => pure []
-  | b :: rest => do
-    let files ← archiveMembers b base .reference
-    let others ← archiveGroup (base + files.length) rest
+def archiveGroup (base : Nat) : List ByteArray → optParam ReadMode .reference → ResultOf (List ByteArray)
+  | [], _ => pure []
+  | b :: rest, mode => do
+    let files ← archiveMembers b base mode
+    let others ← archiveGroup (base + files.length) rest mode
     return files ++ others
 
 def Request.members (r : Request) : ResultOf (List ByteArray) :=

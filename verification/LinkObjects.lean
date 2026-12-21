@@ -15,6 +15,7 @@ def key (name : List Nat) := name.foldl (fun n b => n * 257 + b + 1) 0
 inductive ReadMode where
   | certificate
   | reference
+  | runtime
   deriving BEq
 
 -- A local reference is identified by its input symbol table slot, even
@@ -141,7 +142,7 @@ def readMarkers (mode : ReadMode) (idx : Nat) (b : ByteArray) (f : FileInfo)
     (sec : Section) : ResultOf (List Ref) :=
   match mode with
   | .certificate => .ok []
-  | .reference => (markerPositions b f sec).mapM (readMarker idx b f)
+  | .reference | .runtime => (markerPositions b f sec).mapM (readMarker idx b f)
 
 /-- Symbol table slot zero is reserved. Also check st_name itself,
 since a nonzero string offset can still decode to an empty name. -/
@@ -163,6 +164,27 @@ def readRow (mode : ReadMode) (idx : Nat) (b : ByteArray) (file : FileInfo)
     return .inl ⟨id,off,kind,none,addend,false⟩
   let k ← rowKey mode idx file index sym
   return classify mode id off kind k addend (weakZero sym)
+
+def isTls (flags : Nat) := flags &&& 0x400 != 0
+
+/-- Local-exec fields use the ordinary signed/wide writer once the TLS
+layout is known. Reject address uses of a TLS declaration here. The
+runtime planner also checks declaration types against the winner. -/
+def runtimeRow (idx : Nat) (b : ByteArray) (file : FileInfo)
+    (sec : Section) (id p : Nat) : ResultOf RelocRow := do
+  let code := number b (p+8) 4
+  let index := number b (p+12) 4
+  let some sym := file.symbols[index]? | throw "bad symbol index"
+  if code != 23 && code != 18 then
+    let tls := sym.kind == 6 || file.sections[sym.sect]?.any (fun s => isTls s.flags)
+    need (!tls || code == 32 || code == 33) "expected TLS relocation"
+    return ← readRow .reference idx b file sec id p
+  need (sym.kind == 6) "expected STT_TLS for TPOFF"
+  let k ← rowKey .reference idx file index sym
+  let kind : Kind := if code == 23 then .signed32 else .abs64
+  let off := number b p 8
+  need (off + kind.form.width ≤ sec.size) "out-of-section TLS relocation"
+  return .inl ⟨id,off,kind,some k,signed64 (number b (p+16) 8),false⟩
 
 def coversByte (a : Site) (i : Nat) := decide (a.offset ≤ i ∧ i < a.offset + a.kind.form.width)
 
@@ -187,9 +209,12 @@ def sitesOf (mode : ReadMode) (idx : Nat) (b : ByteArray) (file : FileInfo) (sec
     t.size % 24 == 0 && t.link == file.table) "expected RELA"
   let ps := rowOffsets file sec
   let positions := match mode with
-    | .reference => activeRows b sec ps
+    | .reference | .runtime => activeRows b sec ps
     | .certificate => ps
-  let rows ← positions.mapM (readRow mode idx b file sec id)
+  let row := match mode with
+    | .runtime => runtimeRow idx b file sec id
+    | _ => readRow mode idx b file sec id
+  let rows ← positions.mapM row
   let rs := rows.filterMap Sum.getLeft?
   let sizes := rows.filterMap Sum.getRight?
   return (completeSites b sec id rs sizes, sizes)
@@ -251,14 +276,38 @@ def orderedBindings (f : FileInfo) : Bool :=
   0 < first && first ≤ f.symbols.size &&
     f.symbols.toList.indexed.all fun (i,s) => decide (i < first) == (s.binding == 0)
 
+def runtimeDeclaration (idx : Nat) (f : FileInfo) (row : Nat × Symbol) : ResultOf Declaration := do
+  let (i,sym) := row
+  -- GNU as emits this declaration for local-exec code even though
+  -- no GOT slot is used. Actual relocation targets still need a winner.
+  if sym.sect == 0 && sym.info == 16 && sym.other == 0 &&
+      sym.name == "_GLOBAL_OFFSET_TABLE_".toList.map Char.toNat then
+    return (none,none)
+  let tls := f.sections[sym.sect]?.any (fun s => isTls s.flags)
+  if sym.kind != 6 then
+    need (!tls || (sym.binding == 0 && sym.kind == 3 && sym.name.isEmpty))
+      "non-TLS symbol in TLS section"
+    return ← readDeclaration idx .reference f row
+  need (sym.other == 0 && sym.binding ≤ 2 && (sym.binding == 0 || !sym.name.isEmpty))
+    "unsupported TLS binding or visibility"
+  if sym.sect == 0 then
+    need (sym.binding != 0 && sym.value == 0) "invalid undefined TLS declaration"
+    return (none,some ⟨key sym.name,sym.binding == 2⟩)
+  need (tls && f.sections[sym.sect]?.any (fun sec => sym.value + sym.size ≤ sec.size))
+    "STT_TLS outside TLS section"
+  return (some (fromSymbol idx i sym),none)
+
 def metadata (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo) : ResultOf Metadata := do
   let some strings := f.sections[number b 62 2]? | throw "missing section names"
   need (strings.kind == 3) "expected section name table"
   let groups ← (f.sections.toList.filter fun s => s.kind == 17).mapM (readGroup idx b f)
   need (f.symbols.size ≤ 2^32) "symbol table too large"
-  need (mode != .reference || f.symbols[0]?.any (nullEntry b f)) "malformed STN_UNDEF"
-  let rows ← f.symbols.toList.indexed.mapM (readDeclaration idx mode f)
-  need (mode != .reference || orderedBindings f) "invalid symbol table sh_info"
+  need (mode == .certificate || f.symbols[0]?.any (nullEntry b f)) "malformed STN_UNDEF"
+  let declaration := match mode with
+    | .runtime => runtimeDeclaration idx f
+    | _ => readDeclaration idx mode f
+  let rows ← f.symbols.toList.indexed.mapM declaration
+  need (mode == .certificate || orderedBindings f) "invalid symbol table sh_info"
   let obj : Object := ⟨groups,rows.filterMap Prod.fst,rows.filterMap Prod.snd,some idx⟩
   return ⟨obj,strings⟩
 
@@ -271,10 +320,10 @@ Accept only whole fixed-width units and terminated string sequences. -/
 def flagsOk (mode : ReadMode) (b : ByteArray) (f : FileInfo) (sec : Section) : Bool :=
   match mode with
   | .certificate => sec.flags &&& 0xdf8 == 0 && sec.flags < 4096
-  | .reference =>
+  | .reference | .runtime =>
     let merge := sec.flags &&& 16 != 0
     let strings := sec.flags &&& 32 != 0
-    (sec.flags &&& 0x200237) == sec.flags &&
+    (sec.flags &&& (if mode == .runtime then 0x200637 else 0x200237)) == sec.flags &&
       (!strings || merge) &&
       (!merge || (sec.flags &&& 7 == 2 && sec.kind == 1 && sec.stride > 0 &&
         sec.size % sec.stride == 0 && (tablesFor f sec).isEmpty &&
@@ -289,7 +338,7 @@ def readPart (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
   if isUnwind name && mode == .certificate then
     need (sec.flags == 2 && sec.kind == 1) "invalid unwind section"
     return none
-  need ((sec.kind == 1 || (mode == .reference && sec.kind == 8)) &&
+  need ((sec.kind == 1 || (mode != .certificate && sec.kind == 8)) &&
     flagsOk mode b f sec && (!isUnwind name || Cfi.valid b f sec (rowOffsets f sec)))
     "unsupported allocated section type, flags or unwind record"
   let id := idx * 65536 + sec.index
@@ -350,7 +399,7 @@ def LinkOptions.command (opt : LinkOptions) : Object :=
 def LinkOptions.extra (opt : LinkOptions) (mode : ReadMode) : List Object :=
   let defs := opt.definitions.map Assignment.defn
   match mode with
-  | .reference => [opt.command]
+  | .reference | .runtime => [opt.command]
   | .certificate => if defs.isEmpty then [] else [⟨[],defs,[],none⟩]
 
 /-- The synthetic file containing the command roots owns separate BSS
@@ -384,7 +433,7 @@ def decodeWith (reg arc : List ByteArray) (opt : LinkOptions) (mode : ReadMode) 
   let i : Input := ⟨opt.extra mode ++ objs.take reg.length, objs.drop reg.length,opt.archiveMode⟩
   -- The history profile requires an indexed provider from each member.
   -- File slots identify unindexed members in the reference profile.
-  need (mode == .reference || i.archive.all fun o => !o.defs.isEmpty) "empty archive index member"
+  need (mode != .certificate || i.archive.all fun o => !o.defs.isEmpty) "empty archive index member"
   let absolute := (units.flatMap UnitFile.absolute).filter fun a =>
     decide (lookup i a.defn.key = some a.defn)
   let storage := (allocations (unmasked i)).map (commonPart opt)
@@ -412,7 +461,7 @@ def parseWith (reg arc : List ByteArray) (gc : Bool) (opt : LinkOptions)
   let targetPlaced := fun k weak =>
     match lookup i k with
     | some t => placed t.sectionId
-    | none => mode == .reference && weak
+    | none => mode != .certificate && weak
   need (ids.contains d.sectionId && !active.isEmpty && s.roots.all placed &&
     active.all (fun p =>
       p.block.markers.all (fun m => targetPlaced m.key m.weak) &&

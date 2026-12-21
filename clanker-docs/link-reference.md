@@ -89,6 +89,13 @@ live bytes as `--audit`. It cannot check published names or locate a
 contribution with no such path. The regular audit never switches to the
 stripped mode on missing or damaged metadata.
 
+## Thread-local storage
+
+The [runtime image builder](link-tls.md) supports x86-64 local-exec
+TLS, including zero-filled storage and cross-object definitions. The
+front end selects it for TLS inputs or with `--runtime`. Use `--check`
+for these images. The executable must install FS before accessing TLS.
+
 ## Frame records
 
 The linker can copy GNU assembler `.eh_frame` contributions into separate
