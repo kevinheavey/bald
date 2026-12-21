@@ -134,6 +134,7 @@ import LinkReferenceDynamicVersionProofs
 import LinkReferenceDynamicLibcProofs
 import LinkReferenceDynamicLibcDepsProofs
 import LinkReferenceDynamicTlsConsumerProofs
+import LinkReferenceDynamicTlsLocalProofs
 
 open Relr
 
@@ -160,6 +161,9 @@ run_cmd do
     ``LinkReference.Dynamic.Libc.applicationSlot, ``LinkReference.Dynamic.Libc.libraryCall,
     ``LinkReference.Dynamic.Libc.personality, ``LinkReference.Dynamic.Libc.exceptionTable,
     ``LinkReference.Dynamic.FrameIndex.lookup,
+    ``LinkReference.Dynamic.TlsLocal.input_exact, ``LinkReference.Dynamic.TlsLocal.linked,
+    ``LinkReference.Dynamic.TlsLocal.resolver, ``LinkReference.Dynamic.TlsLocal.moduleId,
+    ``LinkReference.Dynamic.TlsLocal.address, ``LinkReference.Dynamic.TlsLocal.initialized,
     ``LinkReference.Dynamic.TlsUse.input_exact, ``LinkReference.Dynamic.TlsUse.sharing,
     ``LinkReference.Dynamic.TlsUse.linked, ``LinkReference.Dynamic.TlsUse.access,
     ``LinkReference.Dynamic.TlsUse.resolver, ``LinkReference.Dynamic.TlsUse.providerAddress,

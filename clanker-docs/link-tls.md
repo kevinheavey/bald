@@ -138,6 +138,48 @@ late loading into a multithreaded process, distinct addresses and
 writes, and rejection of damaged input sequences and output records.
 The Lean consumer also runs against GNU ld and Bald providers.
 
+## Local-dynamic access
+
+A shared object with private TLS and exported functions can use
+local-dynamic addressing. Supply one PIC object with local STT_TLS
+definitions in `.tdata` or `.tbss`, one code section and optionally
+[zR unwind records](link-unwind.md#dynamic-images). The functions must
+be strong and default-visible. The only external call in this profile
+is the loader service. Versioned exports, explicit dependencies and
+TLS relaxation are outside this profile.
+
+```sh
+(cd verification && python3 ../scripts/compile-lean.py --deps --exe LinkReferenceDynamicMain LinkReferenceDynamicTlsLocalProofs)
+ref="$LEAN_PATH/LinkReferenceDynamicMain"
+echo 'static __thread int n = 41; int next(void) { return ++n; }' |
+  gcc -O2 -fPIC -ftls-model=local-dynamic -x c -c -o local.o -
+"$ref" -o local.so -shared -soname local.so local.o
+"$ref" --check local.so -shared -soname local.so local.o
+python3 -c 'import ctypes; print(ctypes.CDLL("./local.so").next())'
+python3 verification/link_dynamic_tls_local.py "$ref" --bald target/debug/bald-elf
+```
+
+The [input reader](../verification/LinkReferenceDynamicTlsLocalInput.lean)
+pairs each TLSLD with its PLT32 to `__tls_get_addr`. All pairs share
+one GOT entry with a symbol-zero DTPMOD64 and a zero second word.
+The helper returns the calling thread's module base. Each DTPOFF32
+field adds a module-relative displacement, including any signed
+addend that stays within the input contribution.
+
+The [checker](../verification/LinkReferenceDynamicTlsLocal.lean)
+reopens the emitted library. The [proofs](../verification/LinkReferenceDynamicTlsLocalProofs.lean)
+relate the RIP-relative fields to the module index and versioned PLT
+entry at any load bias. Given a valid loader assignment, the runtime
+model resolves the module relocation to this DSO's own ID. In memory
+initialized from the decoded PT_TLS, the selected address holds the
+input byte or a zero in the uninitialized tail.
+
+The [replay](../verification/link_dynamic_tls_local.py) uses GCC, Clang
+and a signed-addend assembly case. It loads three libraries with the
+same private names into a process with two existing workers, checks
+nine simultaneous addresses, and verifies that writes remain private
+to each thread and library. It compares with GNU ld and optionally Bald.
+
 ## Glibc startup
 
 For Linux x86-64 with glibc 2.34 or later, `--glibc` links a single

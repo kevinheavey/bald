@@ -35,7 +35,7 @@ def Job.versions (j : Job) : Versions := ⟨j.imports,j.exports.map Export.versi
 
 def sectionLabel (s : Section) := if s.flags == 6 then ".text" else ".data"
 
-private def piece (b : ByteArray) (strings : Section) (s : Section) : Except String Piece := do
+def ordinaryPiece (b : ByteArray) (strings : Section) (s : Section) : Except String Piece := do
   let p := number b 40 8 + 64*s.index
   let a := max 1 (number b (p+48) 8)
   let name ← nameAt b strings (number b p 4)
@@ -46,7 +46,8 @@ private def piece (b : ByteArray) (strings : Section) (s : Section) : Except Str
   return ⟨sectionLabel s,s,a,Relr.Store.read (bytes b) s.start s.size⟩
 
 /-- Remove only the relocation tables consumed by the checked frame reader. -/
-def contributions (b : ByteArray) (f : FileInfo) (md : LinkObjects.Metadata) :
+def contributions (b : ByteArray) (f : FileInfo) (md : LinkObjects.Metadata)
+    (readPiece : Section → Except String Piece := ordinaryPiece b md.strings) :
     Except String (List Piece × List Frames.Record × List Section) := do
   let sections := f.sections.toList
   need (sections.all fun s => ![9,17].contains s.kind) "unsupported relocation or group"
@@ -59,7 +60,7 @@ def contributions (b : ByteArray) (f : FileInfo) (md : LinkObjects.Metadata) :
       let some (part,_) ← LinkObjects.readPart 0 b .runtime f md s | throw "empty unwind section"
       frames := (s.index,← Frames.read [b] part) :: frames
     else
-      contributions := (← piece b md.strings s) :: contributions
+      contributions := (← readPiece s) :: contributions
   let parts := contributions.reverse
   need (decide (parts.map Piece.label).Nodup) "duplicate contribution"
   let tables := sections.filter fun t => t.kind == 4 && !frames.any (·.1 == t.info)

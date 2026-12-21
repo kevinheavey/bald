@@ -1,6 +1,7 @@
 import LinkReferenceDynamicData
 import LinkReferenceDynamicTls
 import LinkReferenceDynamicTlsConsumer
+import LinkReferenceDynamicTlsLocal
 import LinkReferenceDynamicLibc
 
 /-! Only the command front end accesses files. -/
@@ -65,6 +66,16 @@ def main (args : List String) : IO Unit := do
     | "-o" => return ← publish path (← IO.ofExcept (TlsUse.link x)) false
     | "--check" =>
       let _ ← IO.ofExcept (TlsUse.audit x (← IO.FS.readBinFile path))
+      return ()
+    | _ => throw (IO.userError usage)
+  if TlsLocal.selected f then
+    if interp.isSome || version.isSome || !others.isEmpty || !extra.isEmpty then
+      throw (IO.userError "expected a local-dynamic library without explicit dependencies")
+    let x ← IO.ofExcept (TlsLocal.prepare (ascii name) obj f now runpath)
+    match mode with
+    | "-o" => return ← publish path (← IO.ofExcept (TlsLocal.link x)) false
+    | "--check" =>
+      let _ ← IO.ofExcept (TlsLocal.audit x (← IO.FS.readBinFile path))
       return ()
     | _ => throw (IO.userError usage)
   let tls := Tls.isProvider f

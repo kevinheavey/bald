@@ -1,7 +1,8 @@
 # Dynamic ELF output from Lean
 
-For thread-local variables, see [dynamic TLS providers](link-tls.md#dynamic-providers)
-and [TLS consumers](link-tls.md#dynamic-consumers).
+For thread-local variables, see [dynamic TLS providers](link-tls.md#dynamic-providers),
+[TLS consumers](link-tls.md#dynamic-consumers) and
+[local-dynamic access](link-tls.md#local-dynamic-access).
 
 [LinkReference.Dynamic](../verification/LinkReferenceDynamic.lean) builds
 Linux x86-64 shared objects and dynamic position-independent executables
