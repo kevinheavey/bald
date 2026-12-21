@@ -1525,6 +1525,14 @@ placements from the entry and relocation graph alone.
    the eager address, the weak or section definition in both contexts
    and the defining symbol's size for every ID used by a file.
 
+   [The archive fixture](../verification/link_reference_partition.py)
+   reaches the native GNU sharding thresholds with a dormant member.
+   The two selected objects read the same globals in different orders,
+   including weak references to strong definitions. It checks GNU ld
+   and both Bald driver modes against the selected inputs, compares
+   single- and multi-worker output, and corrupts both address and
+   size fields to check rejection.
+
    [The replay](../verification/aeneas/LinkSlotInput.lean) passes
    the two slices returned by the local loop into the global loop.
    The [local](../verification/aeneas/LocalValue/FunsExternal.lean) and
