@@ -7,6 +7,7 @@ namespace Relr.Dynamic.Script
 inductive SortKey where
   | name
   | alignment
+  | priority
   | reverse
   deriving Repr
 
@@ -44,9 +45,29 @@ def acceptsName (name : String) : Action → Bool
 
 def accepts (x : Merge.Input) := acceptsName (spelling x)
 
+/-- GNU SORT_BY_INIT_PRIORITY uses the last decimal component.
+Legacy .ctors and .dtors lists count down from 65535. -/
+def priority (x : Merge.Input) : Option Nat := do
+  let digits := (x.name.reverse.takeWhile (· != 46)).reverse
+  guard (digits.length < x.name.length && !digits.isEmpty && digits.all (fun c => 48 ≤ c && c ≤ 57))
+  let n := digits.foldl (fun a c => min (2^31) (a * 10 + (c-48))) 0
+  let stem := x.name.take (x.name.length - digits.length)
+  if stem == ".ctors.".toList.map Char.toNat || stem == ".dtors.".toList.map Char.toNat then
+    guard (n ≤ 65535)
+    return 65535-n
+  guard (n < 2^31)
+  return n
+
+def byPriority (x y : Merge.Input) :=
+  match priority x, priority y with
+  | some a, some b => if a == b then decide (spelling x ≤ spelling y) else decide (a < b)
+  | _,_ => decide (spelling x < spelling y)
+
 def earlier (x y : Merge.Input) : List SortKey → Bool
   | [] => true
   | .name::ks => if x.name == y.name then earlier x y ks else spelling x < spelling y
+  | .priority::ks => if x.name == y.name then earlier x y ks else byPriority x y
+  | .reverse::.priority::ks => if x.name == y.name then earlier x y ks else byPriority y x
   | .reverse::ks => if x.name == y.name then earlier x y ks else spelling y < spelling x
   | .alignment::ks => if x.align == y.align then earlier x y ks else y.align < x.align
 

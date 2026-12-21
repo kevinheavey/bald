@@ -6,6 +6,7 @@ import LinkReferenceScriptFrameProofs
 import LinkReferencePadding
 import LinkReferenceCoalescing
 import LinkReferenceScriptLoads
+import LinkReferenceScriptPriority
 import LinkReferenceAArch64AddressProofs
 import LinkReferenceScriptSymbolProofs
 import LinkReferenceScriptDataProofs
@@ -82,7 +83,7 @@ run_cmd do
       ``Packing.Buckets.equivalent, ``Packing.Buckets.compiled,
       ``LinkObjects.input_order, ``LinkObjects.priority_plan,
       ``EmptyArrays.supplied, ``EmptyArrays.equal, ``EmptyArrays.hidden, ``EmptyArrays.published, ``EmptyArrays.audited,
-      ``Arrays.selected, ``Arrays.source, ``Arrays.ordered, ``Arrays.header, ``Arrays.dense, ``Arrays.callback,
+      ``Arrays.selected, ``Arrays.source, ``Arrays.ordered, ``Arrays.typed, ``Arrays.header, ``Arrays.dense, ``Arrays.callback,
       ``Packing.coalesced, ``Packing.maximal, ``Packing.ascending,
       ``Packing.runs_bound, ``Packing.program_bound,
       ``Packing.ordinary_perm, ``Packing.grouped, ``Packing.limits, ``Packing.Region.spans,
@@ -91,6 +92,7 @@ run_cmd do
       ``ScriptData.capture, ``ScriptData.encoded, ``ScriptData.materialized, ``ScriptData.loaded_word,
       ``ScriptSymbols.declared, ``ScriptSymbols.object_value,
       ``ScriptSymbols.resolved, ``ScriptSymbols.evaluated, ``ScriptSymbols.published, ``ScriptSymbols.relocated,
+      ``Packing.ScriptLayout.priority_order,
       ``Packing.ScriptLayout.selected, ``Packing.ScriptLayout.planned, ``Packing.ScriptLayout.scripted,
       ``Packing.ScriptLayout.replayed, ``Packing.ScriptLayout.positions, ``Packing.ScriptLayout.named_iff,
       ``Packing.ScriptLayout.solved, ``Packing.ScriptLayout.read_header_size,

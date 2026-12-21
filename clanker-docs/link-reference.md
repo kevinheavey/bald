@@ -339,8 +339,33 @@ on demand after ordinary symbol resolution.
 The [full audit](../verification/LinkArrayAudit.lean) also accepts the
 local symbols emitted by GNU ld and Bald. It checks the typed array
 header and uses it to locate anonymous pointers. Stripped audits need a
-reachable address as for other section ranges. Script placement and
-the runtime profile do not support these arrays.
+reachable address as for other section ranges.
+
+With `-T`, each nonempty family must occupy one dense output with
+its canonical name. In particular, a location counter advance cannot
+insert padding between the callback pointers. The script controls
+order. For example, the following sorts the numbered initializers
+before collecting unnumbered ones.
+
+```ld
+.init_array : {
+  __init_array_start = .;
+  KEEP(*(SORT_BY_INIT_PRIORITY(.init_array.*)))
+  KEEP(*(.init_array))
+  __init_array_end = .;
+}
+```
+
+For equal numeric priorities, GNU script order compares the names
+and then preserves input order among identical names. `REVERSE`
+can wrap the priority sort. The [priority proof](../verification/LinkReferenceScriptPriority.lean)
+establishes numeric order and stability among identical names. The
+typed-header and dense-vector proofs cover both ordinary and scripted
+placement. The full audit uses the script's pointer order and checks
+each address against the typed header. The runtime profile accepts
+arrays with explicit endpoints. The [scripted array tests](../verification/link_reference_script_arrays.py)
+execute GCC and Clang initialization and finalization loops, including
+reversed priorities, and audit changed pointers and section metadata.
 
 Startup code can name all three ranges even when some are
 [empty](../verification/LinkReferenceEmpty.lean). If no contribution

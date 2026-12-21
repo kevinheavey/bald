@@ -116,6 +116,9 @@ def compiled(ref, producers, cc):
             merged = pooled(ref, f"arrays-{cc}", inputs)
             require(merged.read_bytes() == path.read_bytes(), cc)
 
+    from link_reference_script_arrays import compiled_arrays
+    compiled_arrays(ref, producers, cc, inputs)
+
     # The same startup loops must work when some or all families
     # are empty. Their declarations cannot pull a dormant callback.
     loops = compile_c("loops", startup)
@@ -256,4 +259,6 @@ def check_arrays(ref, producers):
             compiled(ref, producers, cc)
     empty_arrays(ref, producers)
     retained(ref, producers)
+    from link_reference_script_arrays import priorities
+    priorities(ref, producers)
     print("Static ELF function pointer arrays, priority order, GC and boundary checks passed")

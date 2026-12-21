@@ -151,7 +151,8 @@ theorem scripted {r : Request} {j : Job} {src : String}
   rw [same]
   rw [proposed,source] at pass
   simp only [plan,Script.bind_ok] at pass
-  obtain ⟨_,_,cs,parsed,_,_,run⟩ := pass
+  obtain ⟨_,_,cs,parsed,_,_,_,run,_,arrays,eq⟩ := pass
+  cases eq
   exact ⟨cs,parsed,planned (solved run)⟩
 
 /-- Sharing the archive and COMDAT selection preserves the exact root

@@ -2,6 +2,7 @@ import DynScriptPlan
 import LinkReferenceRegions
 import LinkReferenceBuckets
 import LinkReferenceSpacing
+import LinkReferenceScriptArrays
 
 /-! Interpret the placement subset of SECTIONS on live contributions.
 A selector operates on the parts themselves. Section names and even
@@ -107,12 +108,13 @@ def solve (ctx : Globals) (src : String) (ps : List Part) (cmds : List Script.Co
 def plan (src : String) (j : Job) (extra : Nat := 0) : Option (Plan j.parts) := do
   let ps := j.parts
   -- Only runtime reservations can replace the original frame inputs.
-  guard (!ps.any fun p => (p.block.unwind && (extra == 0 || !p.block.sites.isEmpty)) ||
-    (LinkArrays.family p.name).isSome)
+  guard (!ps.any fun p => p.block.unwind && (extra == 0 || !p.block.sites.isEmpty))
   let cs ← Script.script src
   guard (ScriptWords.valid cs (ps.map input))
   let cmds := Script.expand false (ScriptWords.commands cs) (ps.map input)
-  solve (globals j cs) src ps cmds extra
+  let p ← solve (globals j cs) src ps cmds extra
+  guard (ScriptArrays.valid p.groups)
+  return p
 
 def frameIndex (p : Part) := p.block.unwind && p.name == LinkReserved.ascii ".eh_frame_hdr"
 
@@ -128,7 +130,9 @@ def initial (ctx : Globals) (src : String) (size : Nat) : Script.Env :=
 def replay (src : String) (j : Job) (size : Nat) : Option (Plan j.parts) := do
   let cs ← Script.script src
   let ctx := globals j cs
-  walk ctx (initial ctx src size) j.parts (Script.expand false (ScriptWords.commands cs) (j.parts.map input))
+  let p ← walk ctx (initial ctx src size) j.parts (Script.expand false (ScriptWords.commands cs) (j.parts.map input))
+  guard (ScriptArrays.valid p.groups)
+  return p
 
 end ScriptLayout
 

@@ -42,6 +42,7 @@ def selector : Nat → Words → Option Selector
     let keys ← match fn with
       | "SORT" | "SORT_BY_NAME" => some [SortKey.name]
       | "SORT_BY_ALIGNMENT" => some [.alignment]
+      | "SORT_BY_INIT_PRIORITY" => some [.priority]
       | "REVERSE" => some [.reverse]
       | "SORT_NONE" => some []
       | _ => none

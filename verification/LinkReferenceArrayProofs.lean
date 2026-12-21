@@ -45,7 +45,7 @@ theorem source (src : Origin inputs p idx b f s)
       ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp (checked types)).1).1).2
     change (LinkArrays.family name).isSome = true at named
     cases h : LinkArrays.family name <;>
-      simp [h,show (ReadMode.reference != .reference) = false by rfl] at named matchType
+      simp [h,show (ReadMode.reference == .certificate) = false by rfl] at named matchType
     exact matchType
   have kinds := array
   simp [LinkArrays.isArray] at kinds
@@ -53,7 +53,7 @@ theorem source (src : Origin inputs p idx b f s)
   have file : s.kind ≠ 8 := by omega
   have ok := checked types
   simp [LinkArrays.valid,array,other,file,show (ReadMode.reference == .runtime) = false by rfl,
-    show (ReadMode.reference == .reference) = true by rfl,Option.any_eq_true] at ok
+    show (ReadMode.reference == .certificate) = false by rfl,Option.any_eq_true] at ok
   simp [file]
   grind
 
@@ -112,10 +112,40 @@ theorem canonical (n : List Nat) : LinkArrays.family (LinkArrays.canonical n) = 
   have named (k : LinkArrays.Family) : LinkArrays.family k.name = some k := by cases k <;> decide
   cases e : LinkArrays.family n <;> simp [LinkArrays.canonical,LinkArrays.rename,e,named]
 
+/-- Scripted arrays can reorder the pointers, while preserving the
+same family, name and lack of padding as an ordinary packed output. -/
+theorem typed {g : Packing.Group} {k : LinkArrays.Family} (ok : prepare r = .ok j)
+    (mem : g ∈ (design j).groups) (inside : p ∈ g.parts)
+    (family : LinkArrays.family p.name = some k) :
+    g.padding.all (· == 0) ∧ g.name = k.name ∧
+    ∀ q ∈ g.parts, LinkArrays.family q.name = some k := by
+  cases script : j.options.script with
+  | none =>
+    simp only [design,proposed,script,ordinary] at mem
+    obtain ⟨padding,_,all⟩ := group ((List.mergeSort_perm _ _).mem_iff.mp mem)
+    have name := (all p inside).symm
+    refine ⟨by simp [padding],by simpa [LinkArrays.canonical,LinkArrays.rename,family] using name,?_⟩
+    intro q m
+    rw [← canonical,all q m,name,canonical,family]
+  | some src =>
+    obtain ⟨plan,pass⟩ := Option.isSome_iff_exists.mp (supported ok).2.1.2.2.1
+    simp only [design,pass] at mem
+    rw [proposed,script] at pass
+    simp only [ScriptLayout.plan,Relr.Dynamic.Script.bind_ok] at pass
+    obtain ⟨_,_,_,_,_,_,_,_,_,arrays,eq⟩ := pass
+    cases eq
+    obtain ⟨valid,_⟩ := (Bool.and_eq_true ..).mp (Relr.Dynamic.Script.guard_ok arrays)
+    have uniform := List.all_eq_true.mp valid g mem
+    unfold ScriptArrays.uniform at uniform
+    obtain ⟨members,shape⟩ := (Bool.and_eq_true ..).mp uniform
+    have same := (eq_of_beq (List.all_eq_true.mp members p inside)).symm.trans family
+    simp only [same,Bool.and_eq_true,beq_iff_eq] at shape
+    exact ⟨shape.2,shape.1,fun q h => (eq_of_beq (List.all_eq_true.mp members q h)).trans same⟩
+
 /-- Read sh_type, sh_entsize and the name of the slot actually used for
 this input. Numbered members and default members share a typed row. -/
 theorem header {out : ByteArray} {slot : Slot}
-    (ok : prepare r = .ok j) (image : Executable j out) (plain : j.options.script = none)
+    (ok : prepare r = .ok j) (image : Executable j out)
     (m : slot ∈ slots j) (src : Origin inputs slot.part idx b f s) (array : LinkArrays.isArray s.kind) :
     let i := slot.index + 1
     let h := OutputTables.allocatedHeader slot.output.row
@@ -126,15 +156,13 @@ theorem header {out : ByteArray} {slot : Slot}
   have inPlan : slot.output.placed.group ∈ (design j).groups := by
     rw [← output_groups]
     exact List.mem_map_of_mem (List.mem_of_getElem? (slot_section m).1)
-  simp only [design,proposed,plain,ordinary] at inPlan
-  obtain ⟨_,first,all⟩ := group ((List.mergeSort_perm _ _).mem_iff.mp inPlan)
-  have name := all _ (slot_member m)
   obtain ⟨k,family,kind,_,align,flags,init⟩ := source src (.inl array)
-  have same : slot.output.row.array = some k := by
-    change LinkArrays.family slot.output.placed.group.first.name = some k
-    rw [← canonical,← first,← name,canonical,family]
+  obtain ⟨_,name,all⟩ := typed ok inPlan (slot_member m) family
+  have same : slot.output.row.array = some k := all _ List.mem_cons_self
   obtain ⟨read,code,attrs,bound,_⟩ := packed_section ok image m
-  refine ⟨read,name.symm,?_,?_,attrs.trans flags,?_⟩
+  refine ⟨read,?_,?_,?_,attrs.trans flags,?_⟩
+  · change slot.output.placed.group.name = LinkArrays.canonical slot.part.name
+    simpa [LinkArrays.canonical,LinkArrays.rename,family] using name
   · simpa [init,same,LinkArrays.code,kind] using code
   · simp only [h,OutputTables.allocatedHeader,same]
     rfl

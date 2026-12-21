@@ -51,7 +51,21 @@ private theorem width {g : Packing.Group} (whole : ∀ p ∈ g.parts, Whole p) :
 
 variable {r : Request} {j : Job} {h : OutputSection}
 
-theorem dense (ok : prepare r = .ok j) (plain : j.options.script = none)
+private theorem no_gaps (ps : List Part) (n : Nat) {ds : List Nat} (zero : ds.all (· == 0)) :
+    finish n ps ds = finish n ps [] ∧ Packing.place n ps ds = Packing.place n ps [] := by
+  have step (xs : List Nat) (h : xs.all (· == 0)) :
+      xs.headD 0 = 0 ∧ xs.tail.all (· == 0) := by
+    cases xs with
+    | nil => simp
+    | cons => simpa using h
+  induction ps generalizing n ds with
+  | nil => simp only [finish,Packing.place,(step ds zero).1,List.headD_nil,and_self]
+  | cons p ps ih =>
+    obtain ⟨a,b⟩ := step ds zero
+    simp only [finish,Packing.place,a,List.headD_nil,List.tail_nil,Nat.add_zero]
+    exact ⟨(ih _ b).1,congrArg (_ :: ·) (ih _ b).2⟩
+
+theorem dense (ok : prepare r = .ok j)
     (mem : h ∈ outputs j) (array : h.row.array.isSome) :
     let ps := h.placed.group.parts
     h.row.size = (ps.map Part.size).sum ∧
@@ -60,16 +74,14 @@ theorem dense (ok : prepare r = .ok j) (plain : j.options.script = none)
   have plan : h.placed.group ∈ (design j).groups := by
     rw [← output_groups]
     exact List.mem_map_of_mem mem
-  have ordinaryPlan := plan
-  simp only [design,proposed,plain,ordinary] at ordinaryPlan
-  obtain ⟨padding,first,all⟩ := group ((List.mergeSort_perm _ _).mem_iff.mp ordinaryPlan)
+  obtain ⟨k,family⟩ := Option.isSome_iff_exists.mp array
+  obtain ⟨padding,_,all⟩ := typed ok plan List.mem_cons_self family
   have whole : ∀ p ∈ h.placed.group.parts, Whole p := by
     intro p m
     have live : p ∈ j.parts :=
       (design j).perm.mem_iff.mp (List.mem_flatMap.mpr ⟨_,plan,m⟩)
     have isArray : (LinkArrays.family p.name).isSome := by
-      rw [← canonical,all p m,first,canonical]
-      exact array
+      exact Option.isSome_iff_exists.mpr ⟨k,all p m⟩
     obtain ⟨_,_,_,_,origins⟩ := prepared ok
     rcases origins p live with ⟨_,_,rfl⟩ | ⟨_,_,_,_,origin⟩
     · contradiction
@@ -78,7 +90,8 @@ theorem dense (ok : prepare r = .ok j) (plain : j.options.script = none)
   have base := (begins (output_mem mem).2).2
   rw [width whole] at base
   obtain ⟨size,pieces⟩ := vector base whole
-  simp only [OutputSection.row,Placed.stop,Placed.pieces,padding,size,Nat.add_sub_cancel_left,true_and]
+  obtain ⟨endEq,piecesEq⟩ := no_gaps h.placed.group.parts h.placed.addr padding
+  simp only [OutputSection.row,Placed.stop,Placed.pieces,endEq,piecesEq,size,Nat.add_sub_cancel_left,true_and]
   exact pieces
 
 theorem callback {p : Part} {inputs idx b f s} {pos : Nat} {l : Layout} {out : ByteArray}

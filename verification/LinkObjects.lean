@@ -348,8 +348,8 @@ def readPart (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
     return none
   need ((sec.kind == 1 || (mode != .certificate && sec.kind == 8) ||
     (mode == .runtime && sec.kind == Cfi.x86Unwind && isUnwind name) ||
-    (mode == .reference && LinkArrays.valid name sec.kind sec.flags sec.size sec.stride (number b (off+48) 8))) &&
-    (mode != .reference || (LinkArrays.family name).isNone || LinkArrays.isArray sec.kind) &&
+    (mode != .certificate && LinkArrays.valid name sec.kind sec.flags sec.size sec.stride (number b (off+48) 8))) &&
+    (mode == .certificate || (LinkArrays.family name).isNone || LinkArrays.isArray sec.kind) &&
     flagsOk mode b f sec && (!isUnwind name || Cfi.valid b f sec (rowOffsets f sec)))
     "unsupported allocated section type, flags or unwind record"
   let id := idx * 65536 + sec.index

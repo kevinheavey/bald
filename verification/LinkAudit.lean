@@ -102,7 +102,7 @@ private def locateParts (j : Job) (b : ByteArray) (hints : Hints.Addresses) (out
   let mut seeds := []
   let mut complete := true
   let mut frame := 0
-  let marked ← ArrayAudit.hints j b out ps
+  let marked ← ArrayAudit.hints j b out ps hints
   for p in j.parts do
     let hint ← if p.block.unwind then some <$> frameBase b out frame
       else pure (marked.lookup p.block.id)
