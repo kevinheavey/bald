@@ -26,7 +26,7 @@ survey = load_script("validator-corpus.py")
 ROOT = Path(__file__).resolve().parents[1]
 STAGES = ("original", "cold", "noop", "leaf", "dependency", "restart")
 EDITS = {
-    "bald": ("bald-args-gnu-defaults", "lib.rs", "Binutils compatible) 2.44", "Binutils compatible) 2.45"),
+    "bald": ("bald-args-gnu-defaults", "lib.rs", 'BINUTILS: &str = "2.44"', 'BINUTILS: &str = "2.45"'),
     "bald-lto-build": ("bald-lto-build-lib", "options.rs", "unknown option {name}", "invalid option {name}"),
 }
 

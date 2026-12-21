@@ -39,6 +39,13 @@ ELF links follow LLD 23 unless GNU ld's behaviour is requested with
 [README](../README.md)). This document lists differences from the
 reference linkers and known limitations.
 
+In GNU mode, the first number and the last word of the version banner
+both give the Binutils compatibility version. Bald's own release appears
+between them. Gentoo's glibc 2.43 ebuild takes the first number from `-v`
+to decide whether the linker supports IFUNC. Showing Bald 1.1.0 there
+disabled runtime CPU dispatch for both x86 builds. Linux's
+`scripts/ld-version.sh` reads the last word of the first `--version` line.
+
 ### Core linking
 
 - ELF `--dependency-file` can still produce a Make rule after a failed
