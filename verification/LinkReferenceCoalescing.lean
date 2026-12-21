@@ -209,16 +209,15 @@ theorem runs_bound {ps : List Part} (small : ∀ p ∈ ps, p.alignment ≤ page)
 
 /-- An ordinary image with no alignment larger than a page uses at most
 three payload loads. The ELF header mapping and GNU stack add two more
-program headers. The bound is independent of both input and output counts. -/
+program headers. GNU properties, when present, account for a further two. -/
 theorem program_bound {j : Job} {b : ByteArray} (ok : Supported j) (image : Executable j b)
     (plain : j.options.script = none) (small : ∀ p ∈ j.parts, p.alignment ≤ page) :
-    Relr.Elf.number b 56 2 ≤ 5 := by
+    Relr.Elf.number b 56 2 ≤ 5 + j.propertyCount := by
   have bound := runs_bound small fun p m => (ok.2.2.2.1 p m).1
   have ph : Relr.Elf.number b 56 2 = (programs j).length :=
     headRead (c := ⟨56,2,(programs j).length⟩) image (by simp [elfHeader])
-  rw [ph]
-  simp only [programs,List.length_append,List.length_map,List.length_cons,List.length_nil,
-    region_count,batches,design,proposed,plain]
+  rw [ph,program_count]
+  simp only [phCount,batches,design,proposed,plain]
   omega
 
 end LinkReference.Packing

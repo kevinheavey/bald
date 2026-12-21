@@ -11,9 +11,9 @@ def require(ok, reason):
 
 
 def run(*args, source=None, failure=None):
-    # Distribution GCC defaults can add an allocatable .note.gnu.property
-    # or imports such as __stack_chk_fail and __printf_chk outside the
-    # reference ABI. Only set defaults for test objects. Explicit flags win.
+    # Keep shared fixtures reproducible across distribution GCC defaults,
+    # including the expected program header counts. Property tests pass
+    # explicit protection flags, which take precedence over these defaults.
     if source is not None and args[0] in ("gcc", "g++") and "-c" in args:
         args = (args[0], "-fcf-protection=none", "-fno-stack-protector", "-U_FORTIFY_SOURCE", *args[1:])
     p = subprocess.run(args, input=source, text=True, capture_output=True, timeout=60)
@@ -56,6 +56,17 @@ def at(data, addr):
         if struct.unpack_from("<I", data, p)[0] == 1 and base <= addr < base + unpack(p+32):
             return unpack(p+8) + addr - base
     raise AssertionError(f"address {addr:#x} has no load")
+
+
+def named_sections(data, name):
+    shoff = struct.unpack_from("<Q", data, 40)[0]
+    count, strings = struct.unpack_from("<HH", data, 60)
+    names = struct.unpack_from("<Q", data, shoff+64*strings+24)[0]
+    for i in range(count):
+        header = shoff + 64*i
+        start = names + struct.unpack_from("<I", data, header)[0]
+        if data[start:data.index(0, start)] == name.encode():
+            yield header
 
 
 def rela_entries(image, sec, name):

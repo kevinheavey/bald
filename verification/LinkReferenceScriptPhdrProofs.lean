@@ -39,6 +39,7 @@ theorem prepared {x : Runtime.Image} (ok : prepare s j machine flags = .ok x) :
     Valid s (packed s j) ∧ x = image s j (table s (packed s j)) machine flags := by
   unfold prepare at ok
   obtain ⟨_,_,ok⟩ := bind_read ok
+  obtain ⟨_,_,ok⟩ := bind_read ok
   obtain ⟨_,verified,ok⟩ := bind_read ok
   cases ok
   exact ⟨of_decide_eq_true (checked verified),rfl⟩

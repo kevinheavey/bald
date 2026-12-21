@@ -47,6 +47,7 @@ import LinkReferenceUnique
 import LinkReferenceCommands
 import LinkReferencePublished
 import LinkReferenceVisibility
+import LinkReferencePropertyProofs
 import LinkReferenceEntityRows
 import LinkReferenceExports
 import LinkReferenceWinnerRow
@@ -156,6 +157,8 @@ run_cmd do
       ``LinkObjects.Declarations.group_rows, ``LinkObjects.Sources.group, ``discarded_group, ``constant_live,
       ``SectionOf.unique, ``labels_unique, ``global_unique,
       ``request_iff, ``visibility_byte,
+      ``LinkProperty.feature, ``LinkProperty.needed, ``LinkProperty.used, ``LinkProperty.listed,
+      ``PropertyAudit.selected, ``PropertyAudit.written, ``PropertyAudit.merge_bytes, ``PropertyAudit.observed,
       ``read_programs, ``Boundaries.resolvedWith, ``Boundaries.winnerWith,
       ``Merge.separate_layout, ``Merge.matching_host, ``Merge.programs_read, ``Merge.verified,
       ``Merge.write_correct, ``Merge.checked_image,

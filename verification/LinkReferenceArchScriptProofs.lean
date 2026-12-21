@@ -133,11 +133,11 @@ theorem generated {base append src cs}
       ScriptData.fields (base.job.parts.map Part.scriptInput)
         (Packing.ScriptOrphans.extend (base.job.options.fileRules base.job.source.input cs)
           (base.job.parts.map Part.scriptInput)).indexed = .ok slots ∧
-      ScriptData.encode base.arch.machine base.arch.flags fs = .ok obj ∧ append obj = .ok result ∧
+      ScriptData.encode base.arch.machine base.arch.flags base.job.propertyRows fs = .ok obj ∧ append obj = .ok result ∧
       t.observe result = .ok final ∧ ScriptData.contents final t.headers slots = .ok fs ∧
       ∀ f ∈ fs, ScriptData.Represents final f := by
   obtain ⟨v,mat,done⟩ := bind_read ok
-  obtain ⟨initial,slots,fs,obj,final,init,claimed,encoded,added,placed,actual,rep⟩ :=
+  obtain ⟨initial,slots,fs,obj,final,init,claimed,encoded,added,placed,_,actual,rep⟩ :=
     ScriptData.materialized mat script parsed (.inl data)
   cases init
   cases h : append obj with

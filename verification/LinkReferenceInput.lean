@@ -40,7 +40,10 @@ def inspectSections (b : ByteArray) (f : FileInfo) (rs : Packing.ScriptLayout.Ru
         let some t := f.sections[id]? | throw "bad member"
         need (id > s.index && t.flags &&& 0x200 != 0 && !members.contains id) "invalid group membership"
         members := id :: members
-    if s.flags &&& 2 != 0 && (s.size > 0 || emptyAnchor b strings f s) then
+    if name == LinkProperty.name then need (LinkProperty.note s) "invalid GNU property section"
+    if LinkProperty.note s then
+      let _ ← LinkProperty.read b f strings
+    else if s.flags &&& 2 != 0 && (s.size > 0 || emptyAnchor b strings f s) then
       let a := number b (atHeader+48) 8
       need (ordinarySection rs name s.flags s.kind (number b 18 2) ||
         (exceptions && (s.flags == 2 || s.flags == 0x202) && s.kind == 1 && isExceptionTable name))
@@ -74,7 +77,7 @@ instance (j : Job) : Decidable (ScriptFit j) := by
 
 def Supported (j : Job) : Prop :=
   endAt j < 2^47 ∧
-  (56 * ((batches j).length + 2) ≤ 65536 ∧ (outputs j).length + 4 < 0xff00 ∧ ScriptFit j) ∧
+  (56 * phCount j ≤ 65536 ∧ (allocatedRows j).length + 4 < 0xff00 ∧ ScriptFit j) ∧
   (∃ p ∈ j.parts, p.block.id = j.start.sectionId ∧
     partPermissions p = 5 ∧ p.zeroFill = false ∧ j.start.value < p.size) ∧
   (∀ p ∈ j.parts, (partPermissions p = 4 ∨ partPermissions p = 5 ∨ partPermissions p = 6) ∧

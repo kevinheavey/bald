@@ -12,7 +12,10 @@ namespace LinkReference
 open LinkObjects LinkPlan Packing
 
 @[inline] def batches (j : Job) := runs (design j).groups
-@[inline] def beginAt (j : Job) := up (64 + 56*((batches j).length+2))
+@[inline] def phCount (j : Job) := (batches j).length + j.propertyCount + 2
+@[inline] def noteStart (j : Job) := 64 + 56 * phCount j
+@[inline] def headerEnd (j : Job) := noteStart j + j.propertyBytes.length
+@[inline] def beginAt (j : Job) := up (headerEnd j)
 @[inline] def regions (j : Job) := allocate (origin + beginAt j) (beginAt j) (batches j)
 @[inline] def endAt (j : Job) := extent false (origin + beginAt j) (beginAt j) (batches j)
 @[inline] def fileEnd (j : Job) := extent true (origin + beginAt j) (beginAt j) (batches j)

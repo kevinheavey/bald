@@ -115,12 +115,12 @@ private theorem part_origin {idx b f md s p}
 
 private theorem part_present {idx b f md s x}
     (ok : readPart idx b .reference f md s = .ok x)
-    (nonempty : 0 < s.size) (allocated : s.flags &&& 2 ≠ 0) :
+    (nonempty : 0 < s.size) (allocated : s.flags &&& 2 ≠ 0) (payload : (s.kind ≠ 7 ∨ s.flags ≠ 2)) :
     ∃ p, x = some p := by
   unfold readPart at ok
   split at ok
   · rename_i h
-    simp [allocated,Nat.ne_of_gt nonempty] at h
+    rcases payload with kind | flags <;> simp_all [Nat.ne_of_gt nonempty]
   obtain ⟨_,_,next⟩ := bind_read ok
   split at next
   · rename_i wrong
@@ -135,7 +135,7 @@ theorem unit_parts {idx b u} (ok : unitFile idx b .reference = .ok u) :
     ∃ f md, readInfoAs 8 1 b = .ok f ∧ metadata idx b .reference f = .ok md ∧ u.object = md.object ∧
       (∀ p ∈ u.parts, ∃ s ∈ f.sections.toList,
         readPart idx b .reference f md s = .ok (some (p,[]))) ∧
-      ∀ s ∈ f.sections.toList, 0 < s.size → s.flags &&& 2 ≠ 0 →
+      ∀ s ∈ f.sections.toList, 0 < s.size → s.flags &&& 2 ≠ 0 → (s.kind ≠ 7 ∨ s.flags ≠ 2) →
         ∃ p ∈ u.parts, readPart idx b .reference f md s = .ok (some (p,[])) := by
   obtain ⟨⟨unit,sizes⟩,read,rest⟩ := bind_read ok
   obtain ⟨_,only,h⟩ := bind_read rest
@@ -154,20 +154,21 @@ theorem unit_parts {idx b u} (ok : unitFile idx b .reference = .ok u) :
     have no : extra = [] := empty p extra (by simpa using m)
     subst extra
     exact (read_map mapped _).mp (by simpa using m : some (p,[]) ∈ rows)
-  · intro s m length allocated
+  · intro s m length allocated payload
     obtain ⟨x,xm,read⟩ := read_all mapped s m
-    obtain ⟨⟨p,extra⟩,rfl⟩ := part_present read length allocated
+    obtain ⟨⟨p,extra⟩,rfl⟩ := part_present read length allocated payload
     have no : extra = [] := empty p extra xm
     subst extra
     exact ⟨p,List.mem_map.mpr ⟨(p,[]),by simpa using xm,rfl⟩,read⟩
 
-/-- Every nonempty allocated section, including those in unselected
-archive members, is represented before pruning. Retention depends only
+/-- Every nonempty allocated payload, including those in unselected
+archive members, is represented before pruning. SHT_NOTE records are
+accounted for in Declarations.properties instead. Retention depends only
 on selection, group membership, script exclusions and the live-section graph. -/
 def Accounted (inputs : List ByteArray) (j : Job) :=
   ∀ (idx : Nat) (b : ByteArray), inputs[idx]? = some b →
     ∃ f, readInfoAs 8 1 b = .ok f ∧
-      ∀ s ∈ f.sections.toList, 0 < s.size → s.flags &&& 2 ≠ 0 →
+      ∀ s ∈ f.sections.toList, 0 < s.size → s.flags &&& 2 ≠ 0 → (s.kind ≠ 7 ∨ s.flags ≠ 2) →
         ∃ p, Origin inputs p idx b f s ∧ p.block ∈ j.source.blocks ∧
           (p ∈ j.parts ↔ p.block ∈ kept j.source (oracle j.source.input))
 
@@ -195,8 +196,8 @@ theorem parse_origin {reg arc gc opt j}
     obtain ⟨u,um,parsed⟩ := read_all mapped (idx,b) (List.mk_mem_indexed_iff_getElem?.mpr member)
     obtain ⟨f,md,file,metadataOk,_,_,complete⟩ := unit_parts parsed
     refine ⟨f,file,?_⟩
-    intro s m len allocated
-    obtain ⟨p,mem,raw⟩ := complete s m len allocated
+    intro s m len allocated payload
+    obtain ⟨p,mem,raw⟩ := complete s m len allocated payload
     have all : p ∈ units.flatMap UnitFile.parts := List.mem_flatMap.mpr ⟨u,um,mem⟩
     have inPlan := List.mem_append_left ((allocations (unmasked i)).map (commonPart opt)) all
     have block := List.mem_map_of_mem (f := Part.block) inPlan

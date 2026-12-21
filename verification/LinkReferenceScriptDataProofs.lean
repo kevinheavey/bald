@@ -19,7 +19,7 @@ theorem capture {e next : Script.Env} {name : String} {t : Script.Tree} {width :
   refine ⟨v,k,by simp,rfl,?_⟩
   simp [Script.act,env,value]
 
-theorem encoded {machine flags fs b} (ok : encode machine flags fs = .ok b)
+theorem encoded {machine flags props fs b} (ok : encode machine flags props fs = .ok b)
     {i f} (atSlot : fs[i]? = some f) (data : f.nobits = false) :
     number b (64+8*i) f.width = f.value % (256^f.width) := by
   obtain ⟨_,_,next⟩ := bind_read ok
@@ -41,8 +41,8 @@ theorem materialized {machine flags opt external} {base result : α}
       fields (initial.parts.map Part.scriptInput)
         (ScriptOrphans.extend (opt.fileRules initial.source.input cs) (initial.parts.map Part.scriptInput)).indexed =
           .ok slots ∧
-      encode machine flags fs = .ok obj ∧ append obj = .ok result ∧ observe result = .ok final ∧
-      contents final external slots = .ok fs ∧ ∀ f ∈ fs, Represents final f := by
+      encode machine flags initial.propertyRows fs = .ok obj ∧ append obj = .ok result ∧ observe result = .ok final ∧
+      final.propertyRows = initial.propertyRows ∧ contents final external slots = .ok fs ∧ ∀ f ∈ fs, Represents final f := by
   have skip (no : (ScriptWords.words cs).isEmpty) (eq : Except.ok (ε := String) base = .ok result) :
       False := by
     cases eq
@@ -61,13 +61,15 @@ theorem materialized {machine flags opt external} {base result : α}
   obtain ⟨obj,made,ok⟩ := bind_read ok
   obtain ⟨last,added,ok⟩ := bind_read ok
   obtain ⟨final,placed,ok⟩ := bind_read ok
+  obtain ⟨_,props,ok⟩ := bind_read ok
   obtain ⟨actual,read,ok⟩ := bind_read ok
   obtain ⟨_,same,ok⟩ := bind_read ok
   obtain ⟨_,valid,ok⟩ := bind_read ok
   cases ok
   have eq : actual = fs := of_decide_eq_true (checked same)
   rw [eq] at read
-  exact ⟨j,slots,fs,obj,final,observed,claimed,made,added,placed,read,of_decide_eq_true (checked valid)⟩
+  exact ⟨j,slots,fs,obj,final,observed,claimed,made,added,placed,
+    beq_iff_eq.mp (checked props),read,of_decide_eq_true (checked valid)⟩
 
 theorem loaded_word {r j l b f} (ok : LinkReference.prepare r = .ok j)
     (file : Implements j l b) (raw : Represents j f) (data : f.nobits = false) :

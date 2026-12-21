@@ -4,6 +4,7 @@ import LinkScriptKeep
 import LinkScriptCommon
 import LinkCfi
 import LinkArrays
+import LinkProperty
 
 /-! Static ELF64. Names are length-sensitive base-257 numbers, with no
 hashing. Local labels can locate an input section even when its weak
@@ -344,7 +345,9 @@ def metadata (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
   let read := if allowIfunc then resolverDeclaration idx f declaration else declaration
   let rows ← f.symbols.toList.indexed.mapM read
   need (mode == .certificate || f.table == 0 || orderedBindings f) "invalid symbol table sh_info"
-  let obj : Object := ⟨groups,rows.filterMap Prod.fst,rows.filterMap Prod.snd,some idx,visibilityRequests f⟩
+  let properties ← LinkProperty.read b f strings
+  let obj : Object := ⟨groups,rows.filterMap Prod.fst,rows.filterMap Prod.snd,
+    some idx,visibilityRequests f,properties⟩
   return ⟨obj,strings⟩
 
 def isUnwind (name : List Nat) := name == ".eh_frame".toList.map Char.toNat
@@ -395,7 +398,7 @@ def emptyAnchor (b : ByteArray) (strings : Section) (f : FileInfo) (sec : Sectio
 
 def readPart (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
     (md : Metadata) (sec : Section) : ResultOf (Option (Part × List SizeSite)) := do
-  if sec.flags &&& 2 == 0 || (sec.size == 0 &&
+  if sec.flags &&& 2 == 0 || (mode != .certificate && sec.kind == 7 && sec.flags == 2) || (sec.size == 0 &&
       !(mode == .reference && emptyAnchor b md.strings f sec)) then return none
   let off := number b 40 8 + sec.index*64
   let name ← nameAt b md.strings (number b off 4)
@@ -512,13 +515,13 @@ The history checker has its own fixed input profile and file numbering. -/
 def LinkOptions.command (opt : LinkOptions) : Object :=
   let defs := opt.definitions.map Assignment.defn
   let refs := (opt.start :: opt.forced).map fun n => Ref.mk (key n.bytes) false
-  ⟨[],defs,refs,none,[]⟩
+  ⟨[],defs,refs,none,[],[]⟩
 
 def LinkOptions.extra (opt : LinkOptions) (mode : ReadMode) : List Object :=
   let defs := opt.definitions.map Assignment.defn
   match mode with
   | .reference | .runtime => [opt.command]
-  | .certificate => if defs.isEmpty then [] else [⟨[],defs,[],none,[]⟩]
+  | .certificate => if defs.isEmpty then [] else [⟨[],defs,[],none,[],[]⟩]
 
 /-- The synthetic file containing the command roots owns separate BSS
 storage for each winning tentative definition. The reserved section
@@ -534,6 +537,10 @@ structure Job where
   start : Defn
   options : LinkOptions
   absolute : List Absolute
+
+@[inline] def Job.propertyRows (j : Job) := LinkProperty.merged j.source.input
+@[inline] def Job.propertyBytes (j : Job) := LinkProperty.encode j.propertyRows
+@[inline] def Job.propertyCount (j : Job) := if j.propertyBytes.isEmpty then 0 else 2
 
 /-- Merge declarations by spelling, independently of the winning definition.
 An explicit script or private callback boundary is hidden. Otherwise

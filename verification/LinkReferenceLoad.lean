@@ -18,7 +18,7 @@ variable {j : Job} {b : ByteArray} {machine flags : Nat}
 theorem headRead (cert : Executable j b machine flags) {c : Cell}
     (m : c ∈ elfHeader (outputTables j).osabi (target (layout j) j.start) (programs j).length
       (directory j).shoff (directory j).shnum 2 machine flags) : number b c.pos c.width = c.val :=
-  cert.1.2 c (List.mem_append_left _ (List.mem_append_left _ m))
+  cert.1.2 c (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ m)))
 
 theorem entry (cert : Executable j b machine flags) : number b 24 8 = target (layout j) j.start :=
   headRead (c := ⟨24,8,target (layout j) j.start⟩) cert (by simp [elfHeader])
@@ -57,7 +57,7 @@ theorem read_programs {ps : List Program} {osabi entryPoint off count : Nat}
 
 theorem programTable (cert : Executable j b machine flags) : loads b = programs j :=
   read_programs (osabi := (outputTables j).osabi) (machine := machine) (flags := flags) (entryPoint := target (layout j) j.start) (off := (directory j).shoff)
-    (count := (directory j).shnum) fun c m => cert.1.2 c (List.mem_append_left _ m)
+    (count := (directory j).shnum) fun c m => cert.1.2 c (List.mem_append_left _ (List.mem_append_left _ m))
 
 theorem image_load (cert : Executable j b machine flags) (s : Slot) (mem : s ∈ slots j) :
     let r := s.output.region
@@ -74,7 +74,7 @@ theorem image_load (cert : Executable j b machine flags) (s : Slot) (mem : s ∈
   obtain ⟨m,perm,lo,hi,span⟩ := slot_span mem
   refine ⟨?_,address cert.2.placed mem,perm,lo,?_,(slot_bounds mem).2.2⟩
   · rw [programTable cert]
-    exact List.mem_append_left _ (List.mem_append_right _ (List.mem_map_of_mem m))
+    exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ (List.mem_map_of_mem m)))
   have backed := r.extents.2.1
   have stop := Nat.le_trans backed r.extents.2.2
   simp only [Packing.Region.load,Nat.add_sub_of_le backed,Nat.add_sub_of_le stop]

@@ -11,8 +11,14 @@ variable {j : Job} {r : Request} {b : ByteArray}
 theorem allocated_row {i : Nat} {s : OutputSection} (m : (outputs j)[i]? = some s) :
     (outputTables j).headers[i+1]? = some (OutputTables.allocatedHeader s.row) := by
   have lt := (List.getElem?_eq_some_iff.mp m).choose
-  rw [OutputTables.headers,List.getElem?_append_left (by simp [outputTables,lt])]
-  simp [outputTables,m]
+  have inside : i < (outputTables j).allocated.length := by
+    simp only [outputTables,allocatedRows,List.length_append,List.length_map]
+    omega
+  rw [OutputTables.headers,List.getElem?_append_left (by simp [inside])]
+  simp only [List.getElem?_cons_succ,List.getElem?_map]
+  change Option.map _ ((allocatedRows j)[i]?) = _
+  rw [allocatedRows,List.getElem?_append_left (by simpa using lt),List.getElem?_map,m]
+  rfl
 
 /-- The output section has the right type, flags, alignment and extent.
 For initialized bytes the section-relative file offset equals the
@@ -37,7 +43,7 @@ theorem packed_section (ok : prepare r = .ok j) (image : Executable j b)
   rw [address image.2.placed m]
   refine ⟨read_header ok image (allocated_row pos),?_,flags,Group.alignment (slot_member m),
     (begins sec).2,lo,?_,?_⟩
-  · simp only [h,OutputTables.allocatedHeader,OutputSection.row,zero]
+  · simp only [h,OutputTables.allocatedHeader,OutputSection.row,zero,Bool.false_eq_true,ite_false]
   · change s.piece.stop ≤ s.output.placed.addr + (s.output.placed.stop-s.output.placed.addr)
     rw [Placed.stop,Nat.add_sub_of_le (advances ..)]
     exact hi

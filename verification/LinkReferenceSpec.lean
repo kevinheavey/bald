@@ -155,11 +155,17 @@ private theorem fits (j : Job) : fileEnd j ≤ (directory j).size := by
   simp only [Directory.size,directory,OutputTables.shoff,OutputTables.shstr,OutputTables.str,outputTables]
   omega
 
-private theorem count (j : Job) : (programs j).length = (batches j).length + 2 := by
-  simp [programs,region_count]
+private theorem note_programs (data : List Nat) (off size : Nat) :
+    (propertyPrograms data off).Pairwise NextLoad ∧
+    ∀ h ∈ propertyPrograms data off, h.segment.kind ≠ 1 ∧ Static size h := by
+  unfold propertyPrograms
+  split <;> simp [NextLoad,Static]
 
 private theorem order (j : Job) : (programs j).Pairwise NextLoad := by
-  rw [programs,List.pairwise_append,List.singleton_append,List.pairwise_cons,List.pairwise_map]
+  have props := note_programs j.propertyBytes (noteStart j) 0
+  rw [programs,List.pairwise_append]
+  refine ⟨?_,props.1,fun _ _ h m _ load => (props.2 h m).1 load |>.elim⟩
+  rw [List.pairwise_append,List.singleton_append,List.pairwise_cons,List.pairwise_map]
   refine ⟨⟨?_,?_⟩,List.pairwise_singleton ..,?_⟩
   · intro x m
     obtain ⟨s,mem,rfl⟩ := List.mem_map.mp m
@@ -186,11 +192,13 @@ private theorem order (j : Job) : (programs j).Pairwise NextLoad := by
 
 variable {j : Job} {b : ByteArray}
 
+set_option maxHeartbeats 500000 in
 theorem implements {machine flags : Nat} (ok : Executable j b machine flags) (scope : Supported j) :
     Implements j (layout j) b machine := by
   have len : fileEnd j ≤ b.size := by rw [ok.1.1]; exact fits j
   have first : beginAt j ≤ b.size := Nat.le_trans (Packing.monotone ..).2 len
-  have body : 64 + 56*((batches j).length+2) ≤ b.size := Nat.le_trans (up_spec _).1 first
+  have body : noteStart j ≤ b.size :=
+    Nat.le_trans (Nat.le_add_right _ _) (Nat.le_trans (up_spec _).1 first)
   have ident : number b 0 8 = elfIdent (outputTables j).osabi :=
     headRead (c := ⟨0,8,elfIdent (outputTables j).osabi⟩) ok (by simp [elfHeader])
   have start : number b 32 8 = 64 :=
@@ -199,12 +207,12 @@ theorem implements {machine flags : Nat} (ok : Executable j b machine flags) (sc
     headRead (c := ⟨56,2,(programs j).length⟩) ok (by simp [elfHeader])
   refine ⟨?_,ok.2⟩
   unfold Mapping Header
-  rw [programTable ok,ident,start,n,count]
+  rw [programTable ok,ident,start,n,program_count]
   refine ⟨⟨elfIdent_magic _,headRead (c := ⟨16,2,2⟩) ok (by simp [elfHeader]),
     headRead (c := ⟨18,2,machine⟩) ok (by simp [elfHeader]),
     headRead (c := ⟨20,4,1⟩) ok (by simp [elfHeader]),entry ok,
     headRead (c := ⟨52,2,64⟩) ok (by simp [elfHeader]),
-    headRead (c := ⟨54,2,56⟩) ok (by simp [elfHeader]),Nat.le_refl _,body,by omega,scope.2.1.1,
+    headRead (c := ⟨54,2,56⟩) ok (by simp [elfHeader]),Nat.le_refl _,body,by unfold phCount; omega,scope.2.1.1,
     by rw [ok.1.1]; exact scope.2.2.2.2.1⟩,
     positioned ok.2.placed (Packing.ScriptLayout.positions ok scope.2.1.2.2),?_,
     (order j).imp (fun h => Or.inl h),?_⟩
@@ -212,7 +220,10 @@ theorem implements {machine flags : Nat} (ok : Executable j b machine flags) (sc
     have top := scope.1
     have power : page &&& (page - 1) = 0 := by decide
     have firstPage : 0 % page = origin % page := by decide
-    rw [programs,List.mem_append,List.singleton_append,List.mem_cons,List.mem_singleton] at mem
+    rw [programs,List.mem_append] at mem
+    rcases mem with mem | note
+    case inr => exact ((note_programs _ _ _).2 d note).2
+    rw [List.mem_append,List.singleton_append,List.mem_cons,List.mem_singleton] at mem
     rcases mem with (rfl | m) | rfl
     · refine ⟨by simp,by simp,by simp,fun _ =>
         ⟨.inl ?_,Nat.le_refl _,?_,firstPage,Or.inl rfl,power,firstPage⟩⟩

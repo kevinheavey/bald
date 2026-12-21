@@ -206,6 +206,34 @@ archive extraction, visibility precedence and C++ COMDAT selection.
 The [static cases](../verification/link_reference_static.py) include
 freestanding GCC and Clang programs.
 
+## GNU x86 properties
+
+The [reader](../verification/LinkProperty.lean) accepts an allocated
+`.note.gnu.property` with sorted, unique x86 word descriptors. The
+linker merges the notes of regular objects and extracted archive
+members before section GC. A file whose code is collected still counts.
+Linker-defined symbols and generated script data cannot change the result.
+
+* `GNU_PROPERTY_X86_FEATURE_1_AND` keeps a bit such as IBT or SHSTK
+  only when every selected file sets it.
+* `FEATURE_2_NEEDED` and `ISA_1_NEEDED` keep every requested bit.
+* `FEATURE_2_USED` and `ISA_1_USED` combine bits only when every file
+  has the descriptor. These four descriptors follow GNU ld. Some other
+  linkers omit them.
+
+The linker omits zero words and an empty note. With a nonempty result
+the generated program table includes `PT_NOTE` and `PT_GNU_PROPERTY`
+for the same read-only bytes. A script with explicit `PHDRS` cannot
+yet describe this mapping. The [audit](../verification/LinkReferencePropertyAudit.lean)
+checks both headers, the load mapping and the merged words even when
+stripped. A full audit also matches the named `SHT_NOTE` section.
+
+The [proofs](../verification/LinkReferencePropertyProofs.lean) relate
+selected files to their inputs, characterize the merge bit by bit and
+read back the emitted bytes. The [tests](../verification/link_reference_properties.py)
+use GCC and Clang control-flow protection, thin archives, script data
+and damaged notes.
+
 ## Tentative definitions
 
 `SHN_COMMON` accepts the usual `STT_OBJECT` and GNU assembler's
@@ -532,9 +560,10 @@ show that each eligible class appears in exactly one output section,
 with all occurrences in the order above. In a default layout with alignments
 up to one page, the payload loads have strictly increasing permission
 values. The planner needs at most three of them (R, RX, RW), regardless of
-the number of inputs or output sections. `program_bound` reads a count of
-at most five program headers from the ELF file, including the read-only
-header mapping and GNU stack. For scripts with generated headers,
+the number of inputs or output sections. `program_bound` reads at most
+five program headers, including the read-only header mapping and GNU
+stack, plus two when [GNU x86 properties](#gnu-x86-properties) survive.
+For scripts with generated headers,
 `maximal` proves that every load boundary separates a pair of sections that cannot share
 a load under the ordering and gap rules.
 
@@ -1233,9 +1262,9 @@ exception data.
   with the request's input files, including physical archive members.
   [Origin](../verification/LinkReferenceOrigin.lean) relates each retained
   part to an input section or a synthesized COMMON allocation. In the
-  other direction, every nonempty
-  allocated section enters the plan before archive, COMDAT and GC
-  selection. [Rows](../verification/LinkReferenceRows.lean) relates
+  other direction, every nonempty allocated payload section enters
+  the plan before archive, COMDAT and GC selection. The linker handles
+  [GNU property notes](#gnu-x86-properties) separately. [Rows](../verification/LinkReferenceRows.lean) relates
   symbolic fields in order to 24-byte RELA records in that input file.
   It recovers offsets, symbol slots, types and signed addends.
   `Rows.ordered` follows the physical order even through repeated
@@ -2208,7 +2237,8 @@ local and section-symbol references,
 default, internal, hidden and protected global and weak symbols, GNU unique
 object definitions, absolute definitions,
 global `STT_OBJECT` and `STT_COMMON` tentative definitions,
-COMDAT, GNU section retention, optional section GC, the frame records
+COMDAT, GNU section retention, [GNU x86 properties](#gnu-x86-properties),
+optional section GC, the frame records
 described above and x86-64 RELA types 64, PC32, PLT32,
 PC64, 32, 32S, SIZE32 and SIZE64. It accepts NONE in ordinary
 initialized sections. An undefined strong name used only by NONE still

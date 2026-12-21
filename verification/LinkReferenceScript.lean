@@ -163,7 +163,7 @@ def plan (src : String) (j : Job) (extra : Nat := 0) : Option (Plan j.parts) := 
   let cs ← Script.script src
   guard (validInputs j cs)
   let cmds := placedCommands j cs
-  let p ← solve (globals j cs) src ps cmds extra
+  let p ← solve (globals j cs) src ps cmds (extra + j.propertyCount)
   guard (ScriptArrays.valid p.groups)
   return p
 

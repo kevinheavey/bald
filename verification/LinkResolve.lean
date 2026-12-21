@@ -43,6 +43,9 @@ structure Object where
   /-- Non-default ELF visibility requests, including undefined references.
   They affect publication only after archive selection. -/
   visibility : List (List Nat × Nat)
+  /-- Checked GNU property descriptors. A missing property has
+  different semantics from an unselected archive member. -/
+  properties : List (Nat × Nat)
   deriving Repr, DecidableEq
 
 inductive ArchiveMode where

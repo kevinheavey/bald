@@ -12,7 +12,7 @@ theorem segment_mem (image : Executable j b) (m : r ∈ regions j) :
     r.load ∈ segments b := by
   rw [segments,programTable image]
   exact List.mem_map_of_mem (a := (⟨r.load,r.perm,page⟩ : Program))
-    (List.mem_append_left _ (List.mem_append_right _ (List.mem_map_of_mem m)))
+    (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ (List.mem_map_of_mem m))))
 
 /-- The whole tail is zero, even before the first NOBITS input and
 between the NOBITS sections of a shared load. No file byte backs it. -/

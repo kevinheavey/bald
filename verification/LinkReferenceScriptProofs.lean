@@ -188,7 +188,7 @@ theorem scripted {r : Request} {j : Job} {src : String}
       (∀ g ∈ (design j).groups, g.requested.isSome) ∧
       (let ctx := globals j commands
        let cmds := placedCommands j commands
-       let start := initial ctx src (headerSize (runs (design j).groups).length)
+       let start := initial ctx src (headerSize ((runs (design j).groups).length + j.propertyCount))
        Execution ctx (checkedEnv ctx start j.parts cmds (design j)) j.parts cmds
          (design j).groups (design j).symbols) := by
   obtain ⟨p,pass⟩ := Option.isSome_iff_exists.mp (supported ok).2.1.2.2.1
@@ -198,7 +198,9 @@ theorem scripted {r : Request} {j : Job} {src : String}
   simp only [plan,Script.bind_ok] at pass
   obtain ⟨_,_,cs,parsed,_,_,_,run,_,arrays,eq⟩ := pass
   cases eq
-  exact ⟨cs,parsed,planned (strict_execution (solved run))⟩
+  have walked := solved run
+  simp only [Nat.zero_add] at walked
+  exact ⟨cs,parsed,planned (strict_execution walked)⟩
 
 /-- Sharing the archive and COMDAT selection preserves the exact root
 list in input order, including repeated matches in different objects. -/

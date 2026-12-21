@@ -28,7 +28,7 @@ open LinkObjects LinkPlan LinkResolve Relr.Elf Sharing
   let labels := rows j xs
   let locals := labels.filter (·.info < 16)
   let globals := (labels.filter (·.info ≥ 16)).eraseDups
-  ⟨(outputs c).map Packing.OutputSection.row,
+  ⟨allocatedRows c,
     ⟨[],0,0,0,0,0⟩ :: (locals ++ globals),locals.length+1,fileEnd c⟩
 
 @[inline] def image (j : Job) (xs : List Alias) : Runtime.Image :=
@@ -38,7 +38,7 @@ open LinkObjects LinkPlan LinkResolve Relr.Elf Sharing
   let count := t.allocated.length+4
   let hdr := elfHeader t.osabi (target l j.start) (programs c).length t.shoff count
   let ph := (programs c).indexed.flatMap fun (i,d) => programCells (64+i*56) d
-  ⟨c.source,l,⟨beginAt c,t.symoff,t.shoff,count,hdr ++ ph,t.cells⟩,[]⟩
+  ⟨c.source,l,⟨beginAt c,t.symoff,t.shoff,count,hdr ++ ph ++ literalCells (noteStart c) c.propertyBytes,t.cells⟩,[]⟩
 
 abbrev Occupies (a : Alias) (s : Slot) :=
   s.part.block.id = a.host.block.id ∧ compatible a.part s.part = true ∧

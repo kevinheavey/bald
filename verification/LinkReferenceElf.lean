@@ -18,10 +18,20 @@ structure Program where
   flags : Nat
   align : Nat
 
+/-- Both views describe the same aligned bytes in the read-only header LOAD. -/
+def propertyPrograms (data : List Nat) (off : Nat) : List Program :=
+  if data.isEmpty then [] else
+    let n := data.length
+    [⟨⟨4,off,origin + off,n,n⟩,4,8⟩,⟨⟨0x6474e553,off,origin + off,n,n⟩,4,8⟩]
+
 @[inline] def programs (j : Job) : List Program :=
   [⟨⟨1,0,origin,beginAt j,beginAt j⟩,4,page⟩] ++
   (regions j).map (fun r => ⟨r.load,r.perm,page⟩) ++
-  [⟨⟨0x6474e551,0,0,0,0⟩,6,16⟩]
+  [⟨⟨0x6474e551,0,0,0,0⟩,6,16⟩] ++ propertyPrograms j.propertyBytes (noteStart j)
+
+theorem program_count (j : Job) : (programs j).length = phCount j := by
+  cases h : j.propertyBytes.isEmpty <;>
+    simp [programs,propertyPrograms,region_count,phCount,Job.propertyCount,h] <;> omega
 
 def programCells (p : Nat) (d : Program) : List Cell :=
   let s := d.segment
@@ -111,10 +121,19 @@ structure AllocSection where
   size : Nat
   alignment : Nat
   array : Option LinkArrays.Family
+  note : Bool
 
 def Packing.OutputSection.row (s : Packing.OutputSection) : AllocSection :=
   let g := s.placed.group
-  ⟨g.name,g.zero,g.first.flags &&& outputMask,s.placed.addr,s.file,s.placed.stop-s.placed.addr,g.align,LinkArrays.family g.first.name⟩
+  ⟨g.name,g.zero,g.first.flags &&& outputMask,s.placed.addr,s.file,s.placed.stop-s.placed.addr,g.align,LinkArrays.family g.first.name,false⟩
+
+def propertySections (data : List Nat) (off : Nat) : List AllocSection :=
+  if data.isEmpty then [] else
+    [⟨LinkProperty.name,false,2,origin + off,off,data.length,8,none,true⟩]
+
+/-- Keep section indices of payload symbols stable. -/
+@[inline] def allocatedRows (j : Job) :=
+  (outputs j).map Packing.OutputSection.row ++ propertySections j.propertyBytes (noteStart j)
 
 /-- Shape of the non-loaded ELF directory. Index zero in each
 directory is a reserved null row. -/
@@ -133,7 +152,7 @@ same winner, in which case only one global row should reach the map. -/
 @[inline] def outputTables (j : Job) : OutputTables :=
   let locals := localRows j
   let ordered := locals ++ globalRows j
-  ⟨(outputs j).map Packing.OutputSection.row,⟨[],0,0,0,0,0⟩ :: ordered,locals.length+1,fileEnd j⟩
+  ⟨allocatedRows j,⟨[],0,0,0,0,0⟩ :: ordered,locals.length+1,fileEnd j⟩
 
 structure SectionHeader where
   name : Name
@@ -169,7 +188,7 @@ def shstr (t : OutputTables) := t.str + (pool t.names).length
 def nullHeader : SectionHeader := ⟨[],0,0,0,0,0,0,0,0,0⟩
 
 def allocatedHeader (s : AllocSection) : SectionHeader :=
-  ⟨s.name,if s.zeroFill then 8 else LinkArrays.code s.array,s.flags,s.addr,s.file,s.size,
+  ⟨s.name,if s.note then 7 else if s.zeroFill then 8 else LinkArrays.code s.array,s.flags,s.addr,s.file,s.size,
     0,0,s.alignment,if s.array.isSome then 8 else 0⟩
 
 def nameList (t : OutputTables) :=
@@ -208,6 +227,6 @@ end OutputTables
   let count := t.allocated.length+4
   let hdr := elfHeader t.osabi (target (layout j) j.start) (programs j).length t.shoff count 2 machine flags
   let ph := (programs j).indexed.flatMap fun (i,d) => programCells (64+i*56) d
-  ⟨beginAt j,t.symoff,t.shoff,count,hdr ++ ph,t.cells⟩
+  ⟨beginAt j,t.symoff,t.shoff,count,hdr ++ ph ++ literalCells (noteStart j) j.propertyBytes,t.cells⟩
 
 end LinkReference

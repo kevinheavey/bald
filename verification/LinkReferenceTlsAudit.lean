@@ -1,5 +1,6 @@
 import LinkReferenceRuntimeImage
 import LinkReferenceStripped
+import LinkReferencePropertyAudit
 import LinkAudit
 
 /-! Independently recover a variant-II TLS block. A .tbss address
@@ -93,6 +94,7 @@ When symbols are present they must agree with all recovered hints. -/
 def locate (j : Job) (ps : List Part) (h : Template) (b : ByteArray) (stripped : Bool)
     (anchors : Hints.Addresses := []) :
     ResultOf Layout := do
+  PropertyAudit.verify j b stripped
   let body := code j h
   -- A .tdata initializer can contain the only pointer to ordinary
   -- storage. Propagate through the complete graph before partitioning.

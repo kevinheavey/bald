@@ -85,6 +85,7 @@ def image (s : Spec) (j : Job) (ps : List Program) (machine flags : Nat) : Runti
 
 def prepare (s : Spec) (j : Job) (machine flags : Nat) : ResultOf Runtime.Image := do
   let xs := packed s j
+  need j.propertyRows.isEmpty "GNU properties require a property program header"
   need ((rows s j).all fun r => r.placed.group.requested == some r.placed.addr)
     "invalid declared load map"
   need (decide (Valid s xs)) "invalid PHDRS assignment or output permissions"

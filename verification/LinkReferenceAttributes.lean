@@ -51,7 +51,13 @@ theorem retained_root (ok : prepare r = .ok j) {ms} (archive : r.members = .ok m
   obtain ⟨_,decoded,complete⟩ := (parse_origin source).2.1 idx b slot
   rw [read] at decoded
   cases decoded
-  obtain ⟨p,src,block,retained⟩ := complete s sec nonempty alloc
+  have payload : s.kind ≠ 7 ∨ s.flags ≠ 2 := by
+    by_cases ty : s.kind = 7
+    · refine .inr fun eq => ?_
+      rw [retainedFlag,eq,ty] at flag
+      contradiction
+    exact .inl ty
+  obtain ⟨p,src,block,retained⟩ := complete s sec nonempty alloc payload
   have marked : p.block.retain := by rwa [(attributes src).retain]
   refine ⟨p,src,block,?_⟩
   rw [retained]
