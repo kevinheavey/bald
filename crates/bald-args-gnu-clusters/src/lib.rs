@@ -9,40 +9,108 @@ pub type Cluster = (Vec<&'static str>, Option<usize>);
 /// disambiguate") only while warnings are on; after `-w` it takes the rest
 /// of the word as that option's value: `-wefoo` is `-w -e foo`.
 pub fn expand(arg: &str, silenced: bool) -> Result<Option<Cluster>> {
-    const FLAGS: &[&str] = &[
-        "-d", "-E", "-g", "-i", "-M", "-n", "-N", "-q", "-r", "-s", "-S", "-t", "-v", "-V", "-w", "-x", "-X", "-(",
-        "-)",
-    ];
+    match parse(arg, silenced) {
+        Ok(Some((flags, tail))) => Ok(Some((spell(flags), tail))),
+        Ok(None) => Ok(None),
+        Err(Invalid::Unrecognized) => bail!("unrecognised option: {arg}"),
+        Err(Invalid::Ambiguous) => bail!("unable to disambiguate: {arg} (did you mean -{arg} ?)"),
+    }
+}
+
+enum Invalid {
+    Unrecognized,
+    Ambiguous,
+}
+
+fn flag(byte: u8) -> Option<&'static str> {
+    Some(match byte {
+        b'd' => "-d",
+        b'E' => "-E",
+        b'g' => "-g",
+        b'i' => "-i",
+        b'M' => "-M",
+        b'n' => "-n",
+        b'N' => "-N",
+        b'q' => "-q",
+        b'r' => "-r",
+        b's' => "-s",
+        b'S' => "-S",
+        b't' => "-t",
+        b'v' => "-v",
+        b'V' => "-V",
+        b'w' => "-w",
+        b'x' => "-x",
+        b'X' => "-X",
+        b'(' => "-(",
+        b')' => "-)",
+        _ => return None,
+    })
+}
+
+fn spell(letters: &[u8]) -> Vec<&'static str> {
+    letters.iter().filter_map(|&byte| flag(byte)).collect()
+}
+
+type Letters<'a> = (&'a [u8], Option<usize>);
+
+fn parse(arg: &str, silenced: bool) -> Result<Option<Letters<'_>>, Invalid> {
     let bytes = arg.as_bytes();
     if bytes.len() <= 2
         || bytes[0] != b'-'
-        || !FLAGS.iter().any(|flag| flag.as_bytes()[1] == bytes[1])
+        || flag(bytes[1]).is_none()
         || bald_args_spelling::known_gnu_long_option(arg)
     {
         return Ok(None);
     }
-    let mut silenced = silenced;
-    let mut flags = Vec::with_capacity(bytes.len() - 1);
-    for (index, &byte) in bytes.iter().enumerate().skip(1) {
-        if let Some(&flag) = FLAGS.iter().find(|flag| flag.as_bytes()[1] == byte) {
+    let letters = &bytes[1..];
+    let Some(count) = scan(letters, silenced)? else { return Ok(None) };
+    let tail = if count == letters.len() { None } else { Some(count + 1) };
+    Ok(Some((&letters[..count], tail)))
+}
+
+// Return the length of the leading sequence of flags. A shorter length
+// identifies the first valued letter, whose suffix belongs to that letter.
+fn scan(letters: &[u8], mut silenced: bool) -> Result<Option<usize>, Invalid> {
+    for (index, &byte) in letters.iter().enumerate() {
+        if flag(byte).is_some() {
             // GNU lexsup refuses -i and -r before the end of a cluster, which
             // would otherwise read `-rpath,a` as -r -p -a -t -h.
-            if matches!(byte, b'i' | b'r') && index + 1 < bytes.len() {
-                bail!("unrecognised option: {arg}");
+            if matches!(byte, b'i' | b'r') && index + 1 < letters.len() {
+                return Err(Invalid::Unrecognized);
             }
             silenced |= byte == b'w';
-            flags.push(flag);
         } else if b"aAbcefFGhIlLmOoRTuYyz".contains(&byte) {
             if silenced {
-                return Ok(Some((flags, Some(index))));
+                return Ok(Some(index));
             }
-            // GNU 2.42 lex sup rejects valued cluster tails as ambiguous.
-            bail!("unable to disambiguate: {arg} (did you mean -{arg} ?)");
+            return Err(Invalid::Ambiguous);
         } else {
             return Ok(None);
         }
     }
-    Ok(Some((flags, None)))
+    Ok(Some(letters.len()))
+}
+
+/// GNU checks the second option after a leading -w has already silenced it.
+pub fn warn(flags: &[&str], tail: bool) -> bool {
+    let Some(&first) = flags.first() else { return false };
+    first != "-w" && (tail && flags.len() > 1 || flags.iter().any(|flag| *flag != first))
+}
+
+/// The parser pops short options before reading another argument. Store
+/// the valued tail with its original source, then the flags in reverse.
+pub fn enqueue<'arg, T>(
+    shorts: &mut Vec<(Option<T>, &'arg str)>,
+    mut flags: Vec<&'arg str>,
+    tail: Option<T>,
+    source: &'arg str,
+) {
+    if let Some(word) = tail {
+        shorts.push((Some(word), source));
+    }
+    while let Some(flag) = flags.pop() {
+        shorts.push((None, flag));
+    }
 }
 
 /// A long option GNU ld reads with one dash as a short option and its joined
@@ -52,17 +120,12 @@ pub fn expand(arg: &str, silenced: bool) -> Result<Option<Cluster>> {
 /// link means these, so the GNU grammar refuses them; the result is the short
 /// option's letter.
 pub fn misread_long_option(arg: &str) -> Option<char> {
-    let rest = arg.strip_prefix('-').filter(|rest| !rest.starts_with('-'))?;
-    let name = rest.split('=').next().unwrap_or(rest);
-    matches!(
-        name,
-        "export-dynamic-symbol"
-            | "export-dynamic-symbol-list"
-            | "library"
-            | "library-path"
-            | "mri-script"
-            | "undefined-version"
-    )
-    .then(|| name.chars().next())
-    .flatten()
+    let name = bald_args_spelling::scan::before_equals(arg.strip_prefix('-')?);
+    match name {
+        "export-dynamic-symbol" | "export-dynamic-symbol-list" => Some('e'),
+        "library" | "library-path" => Some('l'),
+        "mri-script" => Some('m'),
+        "undefined-version" => Some('u'),
+        _ => None,
+    }
 }

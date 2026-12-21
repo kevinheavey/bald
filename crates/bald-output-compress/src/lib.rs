@@ -46,6 +46,26 @@ pub fn compress_sections<'link>(
     rules: &[(bald_symbol_pattern::Pattern, bald_args_elf::DebugCompress)],
     cache: (cache::CacheRecorder<'_>, bool, bool),
 ) -> Result<Vec<DebugBlob>> {
+    compress_sections_with_sources(par, storage, files, resolution, layout, debug, rules, cache, &|_, _, _| {})
+}
+
+type RetainSource<'a> = dyn Fn(OutputSectionId, &[u8], Vec<u8>) + Sync + 'a;
+
+/// Offer the relocated bytes to the caller for direct use during indexing.
+/// Only independently encoded streams qualify. Never reuse an input in
+/// place of validating or decompressing a persistent cache record.
+#[expect(clippy::too_many_arguments, reason = "compression inputs and the relocated section consumer")]
+pub fn compress_sections_with_sources<'link>(
+    par: &bald_par::Par,
+    storage: &'link LinkStorage,
+    files: &[FileRef<'link>],
+    resolution: &Resolution<'link>,
+    layout: CompressionLayout<'_, 'link>,
+    debug: bald_args_elf::DebugCompress,
+    rules: &[(bald_symbol_pattern::Pattern, bald_args_elf::DebugCompress)],
+    cache: (cache::CacheRecorder<'_>, bool, bool),
+    retain: &RetainSource<'_>,
+) -> Result<Vec<DebugBlob>> {
     let layout = CompressionLayout { relocation: layout.relocation.with_files(files), ..layout };
     let compression = bald_debug_compress::reuse::Cache::new(
         cache.0.read(),
@@ -194,7 +214,13 @@ pub fn compress_sections<'link>(
             // GNU ld's rule: keep it only if it shrank. A section that would
             // grow stays raw (no flag), so its normal copy jobs still run in
             // `write`.
-            (blob.size() < osec.size).then_some(blob)
+            if blob.size() >= osec.size {
+                return None;
+            }
+            if !cache.2 && blob.parts.len() > 2 && osec.size <= 1 << 32 {
+                retain(output_section, &osec.name, scratch);
+            }
+            Some(blob)
         })
         .collect();
     let blobs: Vec<DebugBlob> = blobs.into_iter().flatten().collect();

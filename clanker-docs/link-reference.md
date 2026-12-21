@@ -23,13 +23,14 @@ python3 verification/link_reference.py "$ref" --bald target/debug/bald-elf
 ```
 
 For a direct link, supply a new output filename. Options may appear
-among the input files. Use `--` to end option processing. Place lazy
-GNU archives after all required objects. The reference treats the trailing
-archives as one group. You can use `--start-group` and `--end-group`
-around them explicitly. Repeated scans allow circular dependencies.
-For GNU ld, use the delimiters when comparing a link that needs a
-rescan. Its default left-to-right archive processing can give a
-different result.
+among the input files. Use `--` to end option processing. You may mix
+objects, GNU archives and explicit groups. By default a consecutive
+run of lazy archives forms one search group. Use `--start-group` and
+`--end-group` to set boundaries explicitly. A group can rescan earlier
+members to satisfy dependencies introduced by later members of that
+group. The search closes before the next object or group. Repeat an
+archive to search it again for newly required names. This differs from
+linkers that keep lazy definitions for later backward references.
 
 * `-e NAME` or `--entry=NAME` selects the entry point, defaulting to `_start`.
 * Each `-u NAME` or `--undefined=NAME` requires a definition. The entry
@@ -39,12 +40,13 @@ different result.
   prefix. Duplicate strong definitions fail.
 * `--whole-archive` loads every member of subsequent GNU archives at
   that point in the object list. `--no-whole-archive` restores lazy
-  extraction. Put any required archives before the lazy group and
-  turn off whole-archive mode before `--start-group`. Regular objects
-  are unaffected by these switches. Section GC still applies.
+  extraction. Turn off whole-archive mode before `--start-group`.
+  Regular objects are unaffected by these switches. Section GC still applies.
 * `--fortran-common` lets later archive members override COMMON with
   strong definitions. `--archive-mode=gnu` considers earlier archive
-  members too, and excludes function providers for these upgrades.
+  members in the same group too, and excludes function providers for
+  these upgrades. In this mode each ungrouped archive is a separate
+  search, so circular dependencies may require an explicit group.
   `--no-fortran-common` restores ordinary lazy extraction, the default.
   The last extraction option takes effect.
 * `--gc-sections` enables collection. `--no-gc-sections` disables it.
@@ -53,6 +55,8 @@ different result.
 ```sh
 "$ref" -o fresh start.o functions.o
 "$ref" -o cycle start.o --start-group left.a right.a --end-group
+"$ref" -o again --archive-mode=gnu start.o left.a right.a left.a
+"$ref" -o ordered start.o helpers.a extra.o --start-group left.a right.a --end-group
 "$ref" -o full start.o --whole-archive plugin.a --no-whole-archive helpers.a
 "$ref" -o custom -e boot -u hook --gc-sections --defsym=limit=0x80 start.o libhelpers.a
 "$ref" --check fresh start.o functions.o
@@ -131,6 +135,15 @@ support personality routines and language-specific exception data.
   multiple. The virtual cursor includes the image base before rounding.
   The file cursor advances in pages independently. An 8 MiB-aligned BSS
   and a boundary case at 2^46 each keep the file below 32 KiB.
+* [checked_file](../verification/LinkReferenceCanonical.lean) characterizes
+  all files accepted by `--check` for a successful link. They have the
+  constructed file's length and agree byte for byte on the directory,
+  input literals and relocation fields. The constructor fills every
+  remaining byte with zero. [generated](../verification/LinkReferenceIntervals.lean)
+  also proves the converse without assuming a successful link. An
+  accepted file witnesses that the linker can build an image. It is the
+  exact image if and only if its gaps are zero. The gap test changes a
+  byte between ELF regions and checks that validation still succeeds.
 * [link_directory](../verification/LinkReferenceOutput.lean) reads
   the resulting image back with the shared ELF decoder. Every section
   and symbol is in its specified slot. The proof reads section names,
@@ -189,6 +202,16 @@ support personality routines and language-specific exception data.
   consumes no file number. Long filenames may be referenced only at
   the start of an entry. Members without exported symbols have no
   index entries.
+* [Sequence.lower_exact](../verification/LinkReferenceSequenceProofs.lean)
+  characterizes how the command line becomes an ordered request.
+  `advance_exact` describes each earlier search by the decoded input
+  prefix, the extraction trace and the exact bytes of each selected
+  member. `occurrence` traces these bytes to a physical archive header.
+  `once` excludes repeated file slots within a search. `advance_success`
+  shows that copying the selection cannot fail on decoded inputs that
+  pass inspection. Later steps preserve every regular slot from this
+  prefix. `Sequence.correct` and `Sequence.complete` compose these
+  ordered searches with the executable and buildability theorems.
 * [Trace.reason and upgrade_closed](../verification/LinkReferenceUpgrade.lean)
   give each extracted member an earlier strong reference or a tentative
   declaration that requested an upgrade. The selected pair is the first
@@ -196,7 +219,7 @@ support personality routines and language-specific exception data.
   modes give priority to archive order. When extraction finishes, every
   eligible upgrade has a real strong definition in the selected objects.
   Later COMDAT selection can still discard its section. These policies
-  apply to the concatenated member lists of the final group. They
+  apply to the concatenated member lists of each search. They
   cover the tested COMMON cases, with
   no claim about general GNU or LLD option compatibility.
 * [Sources.unique](../verification/LinkReferenceIdentity.lean) identifies
@@ -211,6 +234,13 @@ support personality routines and language-specific exception data.
   archive member, or a command-line assignment. The input order and
   extraction order may differ. `size_origin` relates the loaded SIZE
   field to the actual eight-byte `st_size` of that winner.
+* [Winning.found](../verification/LinkReferenceWinnerRow.lean)
+  proves that an executable search for a live physical winner recovers
+  its file and a matching symbol index that fits in 32 bits. Equal
+  declarations can share the first matching index. For absolute symbols
+  the target is the row's value. For section definitions the end of
+  the symbol fits below the 47-bit address limit. Command-line
+  assignments and allocated COMMON symbols have separate origins.
 * [common_resolution and common_storage](../verification/LinkReferenceCommon.lean)
   cover tentative definitions. A real strong definition wins, otherwise
   COMMON takes precedence over weak definitions. After archive and COMDAT
@@ -407,19 +437,101 @@ placements from the entry and relocation graph alone.
    used to read the address and size. The proof constructs the table
    from the input and placement. It needs no assumption about a
    caller-supplied target or a lookup result.
-3. [The loop](../verification/aeneas/LinkBatchLoop.lean) threads each
+
+   [Value assignment](../verification/aeneas/LinkGlobalAssign.lean)
+   recovers the selected [input row](../verification/aeneas/LinkGlobalRow.lean)
+   and runs the translated ELF reader. A missing slot or a failed
+   assignment aborts the replay. Both modes read absolute values through
+   [section_sym_value](../verification/aeneas/LinkGlobalAbsolute.lean).
+   For an ordinary definition, the general mode calls that same routine,
+   including [deletion handling](../verification/aeneas/LinkGlobalGeneral.lean)
+   with no symbol movement. The [placement proof](../verification/aeneas/LinkGlobalSection.lean)
+   gives the exact address and rules out wraparound.
+
+   The fast mode uses [resolve_fast](../crates/bald-layout-assign-values/src/lib.rs)
+   on ordinary definitions whose name lengths fit in 32 bits. Other
+   cases use the general mode above. [The fast proof](../verification/aeneas/LinkGlobalFast.lean)
+   covers arbitrary valid file and symbol indices, output addresses
+   and placement offsets. It checks the mutated value and the value,
+   size and name returned in the symbol record. The [whole-section
+   instance](../verification/aeneas/LinkGlobalTable.lean) projects
+   the winning file to slot zero and uses the reference placements.
+   The name pointer denotes the borrowed bytes for the duration of
+   the link. Its [external model](../verification/aeneas/GlobalFast/FunsExternal.lean)
+   checks the length and assumes the unsafe borrow is valid.
+
+   Command-line assignments and coalesced COMMON allocations take
+   their addresses and sizes from the plan. The replay chooses the
+   mode explicitly. The production caller's choice and the remaining
+   branches of `resolve_general` are outside this proof.
+
+3. [Collect](../verification/aeneas/LinkBatchSymbols.lean) runs that
+   lookup once per symbol slot, including slot zero. Every active
+   decoded row indexes the same decision as the reference. Resolution
+   does not depend on the relocation kind, offset or intermediate
+   buffer. Unused symbols may stay unresolved.
+4. [The dispatch table](../verification/aeneas/LinkBatchSymbols.lean)
+   reads the first nonlocal slot from `sh_info` at byte 44 of the input
+   ELF64 symbol table header. The reference reader checks the entire
+   partition, including the null symbol. [A proof](../verification/LinkReferenceDefinitions.lean)
+   shows that a row precedes this boundary exactly when its binding
+   is local. Both writers and [the size view](../verification/aeneas/LinkBatchSizes.lean)
+   use this same boundary. Each global reference gets an ID equal to
+   its input slot. The Rust query follows the
+   file map and that ID to a symbol in a normalized defining file.
+   Weak misses carry no defining symbol. The address, flags, sizes and
+   definitions are fixed before either writer starts. The same zero-valued
+   symbol can supply an address of zero and a size of 23 at several sites.
+5. [Local assignment](../verification/aeneas/LinkLocalFind.lean) uses
+   the input symbol number and the translated ELF symbol reader. For
+   ordinary locals it runs the [thunk planner's value lookup](../crates/bald-layout-local-value/src/lib.rs).
+   It reads a placement, decodes its complemented output section index
+   and adds the output address, placement offset and symbol value.
+   [The proof](../verification/aeneas/LinkLocalRead.lean) rules out
+   wraparound. For an absolute symbol the translated fallback reads
+   the same slot again and returns its value before any deletion lookup.
+   Size relocations take the size of that slot. The null symbol remains
+   a separate anonymous target.
+
+   [The file view](../verification/aeneas/LinkLocalTable.lean) places
+   the current object at index zero. It gives each input section its own
+   output section at the reference address with a zero offset. The
+   [physical lookup](../verification/aeneas/LinkLocalPhysical.lean)
+   also works for arbitrary file numbers and nonzero placement offsets
+   when their sum with the output address gives the same base.
+   These are static ELF64 lookups without relaxation deletions, IFUNC
+   dispatch, merge maps or frame-label remapping. The proof covers the
+   planner function, including its call into `section_sym_value` for
+   absolutes. The eager local-assignment loop remains outside it.
+6. [Global assignment](../verification/aeneas/LinkSlotInput.lean) fills
+   each address and flag pair with the translated
+   [global_slot](../crates/bald-layout-assign-locals/src/lib.rs).
+   [Routing](../verification/aeneas/LinkSlotContext.lean) works for
+   arbitrary file numbers and global IDs. It subtracts the local prefix
+   before indexing the file map. [The mask](../verification/aeneas/LinkSlotMask.lean)
+   checks the sweep bitmap. For a zero-valued section definition the
+   [discard test](../verification/aeneas/LinkSlotRefines.lean) follows
+   its defining file's placement. Zero by itself does not mean discarded.
+   The whole-section proof uses a normalized file with an empty sweep
+   mask and one entry per input global. It uses the computed local values for
+   the local prefix.
+7. [The loop](../verification/aeneas/LinkBatchLoop.lean) threads each
    returned slice into the next call in that run. The
    [invariant](../verification/LinkReferenceReplay.lean) tracks every
    touched and untouched byte, including prefixes, gaps and suffixes.
 
-This composition uses the reference's extraction, normalized COMMON
-allocations and layout. Lean supplies the iteration and the temporary
-symbol IDs. The catalog can contain at most 2^64 entries and each file
-length plus eight must fit in the host's `usize`. The [fresh run](../verification/aeneas/LinkBatchStep.lean)
-reads the symbol value and flags and calls the translated x86-64
-dispatcher for each ordinary relocation. The repair run passes the selected target to the translated replacement
-writer, including cases where the production replacement resolver
-would decline the operation.
+The proof uses the reference's extraction, normalized COMMON allocations
+and layout. Lean constructs the tables and drives the loop. The temporary
+IDs and normalized file are a representation for these lookups. The proof
+does not establish that Bald constructs the same tables during a native
+link. The catalog can contain at most 2^64 entries and each file length
+plus eight must fit in the host's `usize`.
+
+The [fresh run](../verification/aeneas/LinkBatchStep.lean) reads the
+symbol value and flags and calls the translated x86-64 dispatcher for
+each ordinary relocation. The repair run passes the selected target to
+the translated replacement writer, including cases where the production
+replacement resolver would decline the operation.
 
 ### Reading and resolving a replacement target
 
@@ -546,8 +658,9 @@ and complete mutated buffer.
   slot to hold the selected address and the flag byte to have MERGE
   and DEFERRED clear. [Values.sample](../verification/aeneas/LinkDispatchValueInput.lean)
   constructs matching tables for any ELF index on a 64-bit host.
-  Populating those arrays, caching merge fragments, and formatting
-  diagnostics for deferred symbols remain outside the comparison.
+  The batch proof constructs both arrays from the selection table.
+  Native population, merge fragment caching and deferred symbol
+  diagnostics remain outside this comparison.
 * [Dispatch.writer](../verification/aeneas/LinkDispatchWrite.lean)
   covers all eight relocation codes. An out-of-bounds field returns
   a bounds error, even when its value is out of range. A value that
@@ -578,9 +691,10 @@ and complete mutated buffer.
 * [Dispatch.atSite](../verification/aeneas/LinkDispatchInput.lean) takes
   the tables and the decoded row. It reads both address and size from the
   tables as needed. `atSite_writes` proves the result for every set of
-  tables representing the selected target at that site. The replay uses
-  an adapter parameterized by the reference target. A [concrete input](../verification/aeneas/LinkDispatchExample.lean)
-  demonstrates the full global lookup for every symbol number and size.
+  tables representing the selected target at that site. The batch run
+  supplies one configuration per input object. The single-site lemmas
+  also allow arbitrary per-site environments. A [concrete input](../verification/aeneas/LinkDispatchExample.lean)
+  demonstrates the global lookup for every symbol number and size.
 
 Formatting, inspection mode and dynamic size bookkeeping are outside the proof.
 Handlers for unsupported routes fail in the model if reached. The
@@ -617,8 +731,8 @@ locate each mandatory member between its neighbors, follow physical
 headers through the end of the file, and identify the precise regular
 object slot and declarations assigned to that input. By default
 a COMMON declaration supplies a name and does not request an archive
-upgrade. Regular objects inside a group, multiple explicit groups and
-required inputs after lazy archives are outside this profile.
+upgrade. Explicit groups contain only lazy archives. Nested groups,
+regular objects and options within a group are unsupported.
 
 The proofs use the little-endian integer reader, ABI relocation
 codes and decoding of GNU archive filenames. They check

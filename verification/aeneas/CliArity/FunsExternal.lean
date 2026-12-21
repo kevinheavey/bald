@@ -7,7 +7,7 @@ public import CliWords
 @[expose] public section
 
 /-! Use the translated trie, sorted tables and shared spelling rules.
-The large per-driver trie arrays remain inputs. -/
+CliShipped supplies the five extracted arrays to these generic functions. -/
 open Aeneas Aeneas.Std Result
 
 namespace CliWidths

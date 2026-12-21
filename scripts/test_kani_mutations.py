@@ -131,6 +131,88 @@ class Mutations(unittest.TestCase):
                 self.assertNotEqual(clean, project["project"](row))
                 self.assertNotEqual(row["clean"], row["mutant"])
 
+    def test_element_binding_has_lean_counterexamples(self):
+        root = runner["ROOT"]
+        project = runpy.run_path(str(root / "scripts/extract-aeneas-wasm-bind.py"))
+        rows = project["catalog"]()
+        names = [row["case"] for row in rows]
+        self.assertEqual(names, [
+            "BindCode", "BindHeap", "BindBound", "BindBadType", "BindRollback", "BindLookup",
+            "BindMissing", "BindKind", "BindSaved", "BindSkip", "BindValue", "BindPublish",
+            "BindDirect", "BindSingle",
+        ])
+        self.assertTrue(set(names).isdisjoint(runner["catalog"](root)))
+        clean = project["project"]()
+        for row in rows:
+            with self.subTest(case=row["case"]):
+                self.assertNotEqual(clean, project["project"](row))
+                self.assertNotEqual(row["clean"], row["mutant"])
+
+    def test_wrap_selection_has_lean_counterexamples(self):
+        root = runner["ROOT"]
+        project = runpy.run_path(str(root / "scripts/extract-aeneas-wasm-wrap.py"))
+        rows = project["catalog"]()
+        names = [row["case"] for row in rows]
+        self.assertEqual(names, [
+            "WrapReal", "WrapAlias", "WrapUnder", "WrapMatch", "WrapPresent", "WrapQuery",
+            "WrapEither", "WrapAppend", "WrapPast", "WrapStep", "WrapFinish",
+        ])
+        self.assertTrue(set(names).isdisjoint(runner["catalog"](root)))
+        clean = project["project"]()
+        for row in rows:
+            with self.subTest(case=row["case"]):
+                self.assertNotEqual(clean, project["project"](row))
+                self.assertNotEqual(row["clean"], row["mutant"])
+
+    def test_counting_order_has_lean_counterexamples(self):
+        root = runner["ROOT"]
+        project = runpy.run_path(str(root / "scripts/extract-aeneas-wasm-order.py"))
+        rows = project["catalog"]()
+        names = [row["case"] for row in rows]
+        self.assertEqual(names, [
+            "RankSeed", "RankKey", "RankWhen", "RankBucket", "RankCount", "RankPrefix",
+            "RankTotal", "RankSlot", "RankStore", "RankId", "RankAdvance",
+        ])
+        self.assertTrue(set(names).isdisjoint(runner["catalog"](root)))
+        clean = project["project"]()
+        for row in rows:
+            with self.subTest(case=row["case"]):
+                self.assertNotEqual(clean, project["project"](row))
+                self.assertNotEqual(row["clean"], row["mutant"])
+
+    def test_compression_coordinates_have_lean_counterexamples(self):
+        root = runner["ROOT"]
+        project = runpy.run_path(str(root / "scripts/extract-aeneas-wasm-compress.py"))
+        rows = project["catalog"]()
+        names = [row["case"] for row in rows]
+        self.assertEqual(names, [
+            "ByteZero", "ByteEdge", "ByteCast", "ByteBack", "ByteSkip",
+            "ByteBlank", "ByteGrow", "ByteAdd", "ByteSign",
+        ])
+        self.assertTrue(set(names).isdisjoint(runner["catalog"](root)))
+        clean = project["project"]()
+        for row in rows:
+            with self.subTest(case=row["case"]):
+                self.assertNotEqual(clean, project["project"](row))
+                self.assertNotEqual(row["clean"], row["mutant"])
+
+    def test_wasm_lookup_edits_have_lean_counterexamples(self):
+        root = runner["ROOT"]
+        project = runpy.run_path(str(root / "scripts/extract-aeneas-wasm-lookups.py"))
+        rows = project["catalog"]()
+        names = [row["case"] for row in rows]
+        self.assertEqual(names, [
+            "MapThreshold", "MapDuplicates", "MapWindow", "MapTouch", "MapEnd", "MapGap",
+            "PieceEdge", "PieceKey", "PiecePrev", "PieceDelta", "PiecePool", "PieceTarget",
+            "PieceSlot", "PieceMissing",
+        ])
+        self.assertTrue(set(names).isdisjoint(runner["catalog"](root)))
+        for row in rows:
+            with self.subTest(case=row["case"]):
+                module = row["module"]
+                self.assertNotEqual(project["project"](module), project["project"](module, row))
+                self.assertNotEqual(row["clean"], row["mutant"])
+
     def test_worker_bitmap_edits_have_lean_counterexamples(self):
         root = runner["ROOT"]
         project = runpy.run_path(str(root / "scripts/extract-aeneas-wasm-marks.py"))

@@ -123,6 +123,127 @@ specified wrong result and break a particular theorem.
   an unused `MaybeUninit` type declaration. The script checks that it has
   no uses and audits theorem dependencies in both overflow modes.
 
+### Atomic WebAssembly element binding
+
+Run `scripts/check-wasm-bind-aeneas.sh /path/to/aeneas`.
+[Bind.atomic](../verification/aeneas/BindPublic.lean) follows
+`Expression::bind_with` on every decoded reference list. It reports
+the first missing symbol or out-of-range type and returns the original
+expression, including any earlier symbols. For a successful binding,
+[Bind.publication](../verification/aeneas/BindOrder.lean) preserves
+literal bytes, spans, operand kinds and type indices. Reading the
+non-type operands back gives exactly the new symbol vector, in order
+and with repetitions. The proofs also cover direct function indices.
+
+The [scan](../verification/aeneas/BindScan.lean) resolves private
+bindings. A [second pass](../verification/aeneas/BindWrite.lean) consumes
+one per function or global, with a proof that the next symbol exists.
+The callback models any fixed partial map that returns normally.
+The proofs assume successful allocations. The parser and instruction
+encoder are tested separately. A [native retry](../crates/bald-wasm-const-expr/tests/pipeline.rs)
+exercises two failures before a successful bind and emit, including
+the address of the old symbol buffer on both failures.
+
+Charon retains an unused `MaybeUninit` type for the singleton vector.
+The runner checks that it appears only in its declaration and audits
+the dependencies of each theorem. [Fourteen Rust edits](../scripts/wasm-bind-aeneas-mutations.tsv)
+each need both their predicted counterexample and a failure in the
+targeted proof in each overflow mode.
+
+### WebAssembly archive wrap resolution
+
+Run `scripts/check-wasm-wrap-aeneas.sh /path/to/aeneas`.
+[Wrap.history](../verification/aeneas/WrapHistory.lean) starts with the
+ordered vector in `WrapNames` and follows `resolve`, every call to `next`
+and `names`, exhaustion and `finish`. Availability can change on every
+turn. The [step theorem](../verification/aeneas/WrapRequest.lean) passes
+the unmodified request to the callback, even when an earlier selection
+already supplies its alias. A missing symbol is selected exactly when
+it names the real or wrapper alias of a prior selection.
+
+The [parser](../verification/aeneas/WrapTarget.lean) removes one complete
+`__real_` or `__wrap_` prefix and preserves every following byte.
+The [search](../verification/aeneas/WrapSearch.lean) compares the full
+suffix against previous selections. The model assumes strings fit
+`usize` and successful allocation. Deduplication, archive extraction and
+LLVM lie outside this boundary. A [native check](../crates/bald-wasm-names/tests/resolution.rs)
+also compares callback addresses for 2,048 availability histories.
+[Eleven Rust edits](../scripts/wasm-wrap-aeneas-mutations.tsv) exercise
+wrong queries, prefix changes, ordering, exhaustion and publication.
+Each has a predicted counterexample and must break its named theorem
+in each overflow mode.
+
+### Stable WebAssembly segment ranks
+
+Run `scripts/check-wasm-order-aeneas.sh /path/to/aeneas`.
+[Stable.stable](../verification/aeneas/StableOrder.lean) proves that
+`counting_order` returns a permutation of the input indices, ordered
+by rank with ties in input order. Each ID lands after precisely the
+smaller ranks and earlier ties. The inputs may have any length that
+fits u32, ranks zero through four and arbitrary segment sizes.
+The theorem starts after segment grouping and rank assignment.
+
+For nondecreasing input the identity permutation already meets this
+specification. Otherwise the [histogram](../verification/aeneas/StableCounts.lean)
+and [exclusive prefix sums](../verification/aeneas/StablePrefix.lean)
+give the first slot of each rank. The [scatter loop](../verification/aeneas/StableScatter.lean)
+preserves all earlier placements on every write.
+[Eleven mutations](../scripts/wasm-order-aeneas-mutations.tsv) test
+both paths in each overflow mode, each with a predicted wrong result
+and a required failure in a specific proof.
+
+### WebAssembly compression coordinates
+
+Run `scripts/check-wasm-compress-aeneas.sh /path/to/aeneas`.
+[ShiftPoint.mapped](../verification/aeneas/ShiftPoint.lean) proves
+the extracted `coordinate` for every u32 start and i64 addend on a
+64-bit host. Take the start plus the signed addend and subtract the
+sum of byte savings at original endpoints at or below that addend.
+Growth contributes negative savings. The result is returned exactly
+when it fits u64. Both i128 operations are
+[in range](../verification/aeneas/ShiftMath.lean) even on failure.
+
+The input is an ordered [table of cumulative savings](../verification/aeneas/ShiftEdits.lean)
+with an i64 total at each step. The endpoints may coincide.
+The [predecessor search](../verification/aeneas/ShiftSearch.lean)
+takes the last qualifying total and returns zero for an empty prefix.
+[Three i32 changes](../verification/aeneas/ShiftFixture.lean) always
+fit this model. The proof starts from the table, leaving construction
+from instruction encodings to the rewriter.
+[Nine Rust edits](../scripts/wasm-compress-aeneas-mutations.tsv) each
+require the predicted counterexample and a failure in the named proof
+in both overflow modes. Clean examples cover both u64 boundaries
+and duplicate endpoints.
+
+### WebAssembly relocation overlaps and string addresses
+
+Run `scripts/check-wasm-lookups-aeneas.sh /path/to/aeneas`. The
+[projection](../scripts/extract-aeneas-wasm-lookups.py) extracts two
+read paths. Each of the [14 Rust mutations](../scripts/wasm-lookups-aeneas-mutations.tsv)
+must produce its predicted result and invalidate the named theorem
+with overflow checks both on and off.
+
+[FieldScan.indexed](../verification/aeneas/FieldScan.lean) proves that
+`indexed_overlap` agrees with a linear scan over any list of fields
+with widths 1 through 10 and representable ends. A pure lookup must
+agree with the field map in the probed window. The window starts at
+the saturating subtraction of nine bytes, so an operand at most five
+bytes wide needs [at most 14 probes](../verification/aeneas/FieldWindow.lean).
+[FieldDispatch.dispatch](../verification/aeneas/FieldDispatch.lean)
+uses the extracted index policy. The index applies only above 128
+rows with distinct starts. The fallback is modeled as the scan.
+
+[PieceAddress.selected](../verification/aeneas/PieceAddress.lean)
+proves `Strings::address` on any sorted piece table. It selects the
+last start at or below the requested offset and preserves the
+displacement, including [one past the end](../verification/aeneas/PieceLayout.lean).
+Shared targets are allowed. Unknown keys, missing bases, empty
+tables and offsets past the end yield no address. As in the former
+Kani harness, a single-key lookup stands in for the dense and sparse
+indices. The key, index and both vectors are arbitrary. A hit requires
+valid vector indices and room for each relocated address through
+the end of the section.
+
 ### WebAssembly GC bitmaps
 
 Run `scripts/check-wasm-marks-aeneas.sh /path/to/aeneas`. The
@@ -507,7 +628,7 @@ both overflow modes.
   exactly the normal return traces under that view. The executable checks
   compare the resulting sets in both directions against the tables used
   by the proofs. The independent rustc text reader also replays all
-  14 dispatch and 21 transaction tables.
+  19 dispatch and 21 transaction tables.
 
 In a [manifest](../verification/aeneas/control/headers.txt), prefix
 a function alias with `+` for typed writes or `?` for both writes and

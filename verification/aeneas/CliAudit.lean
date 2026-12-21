@@ -13,6 +13,13 @@ import CliThreadHistory
 import CliValidateThread
 import CliFlavorRefines
 import CliRoleRun
+import CliGuardPath
+import CliLimitHistory
+import CliLimitRoute
+import CliClusterQueue
+import CliGuardSearch
+import CliShippedRun
+import CliControlShipped
 import CliSeparatorRoute
 import CliPrefixRun
 import CliInfoRefines
@@ -72,6 +79,12 @@ run_cmd do
       ``CliQuote.Extracted.parse, ``CliQuote.Extracted.covered, ``CliQuote.Extracted.separate_width,
       ``CliQuote.Extracted.update, ``CliQuote.Extracted.history, ``CliQuote.Extracted.mode,
       ``CliQuote.Extracted.detect, ``CliQuote.Extracted.startup, ``CliQuote.Extracted.bounded,
+      ``CliIndex.certified, ``CliIndex.stored, ``CliIndex.injective, ``CliIndex.Valid.locate,
+      ``CliShipped.Index.checked, ``CliShipped.Index.exactName, ``CliShipped.Index.lookup,
+      ``CliShipped.validateWord, ``CliShipped.countOperands,
+      ``CliControl.truncate, ``CliControl.first, ``CliControl.cursor, ``CliControl.filtered,
+      ``CliControl.endpoint, ``CliControl.trimmed, ``CliControl.beginScan,
+      ``CliControl.full, ``CliShipped.controls,
       ``CliTrie.valid, ``CliTrie.lower, ``CliTrie.step, ``CliTrie.complete, ``CliTrie.longest,
       ``CliTrie.compute, ``CliTrie.recognize, ``CliTrie.exactWins, ``CliTrie.anyBit, ``CliTrie.prepend,
       ``CliSorted.read, ``CliSorted.increasing, ``CliSorted.compareName,
@@ -94,6 +107,17 @@ run_cmd do
       ``CliLeading.consumes, ``CliLeading.isolated,
       ``CliText.stripByte, ``CliText.containsByte, ``CliSlot.delimiter, ``CliPath.absolute,
       ``CliPath.assistance, ``CliPath.raw, ``CliPath.classify, ``CliPath.inspect_eq,
+      ``CliLimit.decimalSigned, ``CliLimit.count, ``CliLimit.signedRange, ``CliLimit.accepted,
+      ``CliLimit.endpoints, ``CliLimit.parse, ``CliLimit.parts, ``CliLimit.partition,
+      ``CliLimit.update, ``CliLimit.gate, ``CliLimit.history, ``CliLimit.last, ``CliLimit.fromWord,
+      ``CliGuard.prefixSearch, ``CliGuard.clusters, ``CliGuard.peLong,
+      ``CliGuard.selected, ``CliGuard.secondPass,
+      ``CliCluster.spelling, ``CliCluster.commands, ``CliCluster.grouped, ``CliCluster.scanned,
+      ``CliCluster.prefixOf, ``CliCluster.parse_eq, ``CliCluster.success, ``CliCluster.boundary,
+      ``CliCluster.decision, ``CliCluster.enqueued, ``CliCluster.scheduled, ``CliCluster.fromWord,
+      ``CliGuard.relink, ``CliGuard.report, ``CliGuard.misread, ``CliGuard.validated_eq,
+      ``CliGuard.early, ``CliGuard.gate, ``CliGuard.accepted, ``CliGuard.route,
+      ``CliWidths.Check.rewriteQuestion, ``CliGuard.normalized_eq, ``CliGuard.fromWord,
       ``CliPath.dispatch, ``CliPath.workers,
       ``CliTail.literal, ``CliTail.untouched, ``CliTail.partition, ``CliTail.separator,
       ``CliTail.asOperand, ``CliTail.atHead, ``CliTail.handoff, ``CliTail.fromCursor,

@@ -9,7 +9,6 @@ inductive Event where
   | noReplace | none | nullLink | ok | other | patch | patchLink
   | precreated | prepare | propagate | publish | publishOnOk | recover | replace
   | replay | requireMap | scripts | singleStage | some | success | twoStage
-  | direct | overlap | spawn | invoke | debugScope | validateDebug
   deriving DecidableEq, Repr
 
 abbrev Trace := List Event
@@ -40,14 +39,6 @@ def completed : List Trace :=
    [.expand, .scripts, .implied, .expanded],
    [.expand, .scripts, .implied, .failure],
    [.failure]]
-
-def expandedEntry : List Trace :=
-  [[.direct, .invoke],
-   [.overlap, .debugScope, .ok, .propagate],
-   [.overlap, .debugScope, .err, .validateDebug, .ok, .propagate],
-   [.overlap, .debugScope, .err, .validateDebug, .err, .failure]]
-
-def expandedScope : List Trace := [[.spawn, .invoke]]
 
 def expanded : List Trace :=
   [[.prepare, .err, .failure],
@@ -101,4 +92,40 @@ def publish : List Trace :=
   [[.publish, .mapDirty]]
 
 end Mir
+
+namespace Overlap
+
+/-- How the ELF driver schedules deferred debug decompression relative
+to the ordinary prepare/finish path. The worker may run concurrently. -/
+inductive Step where
+  | enabled | disabled | clear | next | obj | other | compressed | plain
+  | collect | endInputs | empty | nonempty | arena | inspect
+  | run | scoped | spawn | iter | limit | forEach | decode
+  | ok | err | validate | overrideError | propagate
+  deriving DecidableEq, Repr
+
+abbrev Row := List Step
+
+def start : List Row :=
+  [[.enabled, .clear, .next], [.disabled, .endInputs]]
+
+def input : List Row :=
+  [[.next, .endInputs], [.next, .other], [.next, .obj, .plain],
+   [.next, .obj, .compressed, .collect]]
+
+def allocate : List Row :=
+  [[.empty, .inspect], [.nonempty, .arena, .inspect]]
+
+def route : List Row :=
+  [[.empty, .run],
+   [.nonempty, .scoped, .ok, .propagate],
+   [.nonempty, .scoped, .err, .validate, .ok, .propagate],
+   [.nonempty, .scoped, .err, .validate, .err, .overrideError]]
+
+def scope : List Row := [[.spawn, .run]]
+def worker : List Row := [[.iter, .limit, .forEach]]
+def decode : List Row := [[.decode]]
+
+end Overlap
+
 end LinkDispatch

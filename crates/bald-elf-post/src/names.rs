@@ -10,13 +10,14 @@ pub(super) fn merge(
     args: &ElfArgs,
     cache: (bald_input_cache_state::CacheRead<'_>, bool),
 ) -> Result<Option<Vec<u8>>> {
-    let Some(names) = super::debug_section(image, b".debug_names")? else {
+    let view = super::DebugImage { bytes: image, sources: &[] };
+    let Some(names) = super::debug_section(par, view, b".debug_names")? else {
         return Ok(None);
     };
     if names.is_empty() {
         return Ok(None);
     }
-    let strings = super::debug_section(image, b".debug_str")?.unwrap_or_default();
+    let strings = super::debug_section(par, view, b".debug_str")?.unwrap_or_default();
     let format = Format::parse(image)?;
     let merged = bald_output_debug_names::merge(&names, &strings, format.endian)?;
     let mut scheme = args.layout.compress_debug;

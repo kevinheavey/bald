@@ -3397,6 +3397,7 @@ dependencies = [
  "bald-relink-reuse",
  "bald-resolve-types",
  "bald-symbol-pattern",
+ "bald-test-support-par",
  "memmap2",
 ]
 

@@ -149,6 +149,64 @@ theorem section_target (ok : prepare r = .ok j) (file : Implements j l out)
     simp only [fromSymbol,abs,shnAbs] at id
     omega
 
+/-- The arithmetic for a physical winning row works for local and nonlocal
+bindings. Addresses of absolute rows are independent of the section layout. -/
+theorem symbol_address (ok : prepare r = .ok j) (file : Implements j l out)
+    {ms : List ByteArray} {idx i : Nat} {b : ByteArray} {f : FileInfo} {sym : Objects.Symbol}
+    (archive : r.members = .ok ms) (member : (r.regular ++ ms)[idx]? = some b)
+    (read : readInfoAs 8 1 b = .ok f) (row : f.symbols[i]? = some sym)
+    (defn : defines f sym) (kind : sym.kind ≤ 3)
+    (allocated : sym.sect = shnAbs ∨ ∃ sec, f.sections[sym.sect]? = some sec ∧ sym.value + sym.size ≤ sec.size)
+    (live : a ∈ sites j.source (oracle j.source.input))
+    (named : a.key = some (fromSymbol idx i sym).key)
+    (win : lookup j.source.input (fromSymbol idx i sym).key = some (fromSymbol idx i sym)) :
+    let d := fromSymbol idx i sym
+    (sym.sect = shnAbs ∧ target l d = sym.value) ∨
+    (0 < sym.sect ∧ sym.sect < f.sections.size ∧ target l d + sym.size < 2^47) := by
+  dsimp only
+  rcases allocated with abs | ⟨s,atSec,range⟩
+  · obtain ⟨ms',loaded,input⟩ := prepared_inputs ok
+    rw [archive] at loaded
+    cases loaded
+    let c : Absolute := ⟨fromSymbol idx i sym,sym⟩
+    have m : c ∈ j.absolute := (parse_constants input c).mpr
+      ⟨⟨idx,b,f,_,member,read,row,abs,by change sym.kind ≠ 4; omega,rfl⟩,
+        win⟩
+    exact .inl ⟨abs,(absolute_target ok file m).2.2.1⟩
+  · have lim := Nat.lt_trans (Array.getElem?_eq_some_iff.mp atSec).choose (tables read).2.1
+    have ordinary : sym.sect ≠ shnAbs := by unfold shnAbs; omega
+    simp only [defines,beq_iff_eq,ite_eq_right ordinary,Bool.and_eq_true,bne_iff_ne] at defn
+    have positive := Nat.pos_of_ne_zero defn.1
+    obtain ⟨_,t,_,_,eq,lt⟩ := section_target ok file archive member read atSec positive range
+      (retains_target ok live named win)
+    rw [eq] at lt
+    exact .inr ⟨positive,(Array.getElem?_eq_some_iff.mp atSec).choose,lt⟩
+
+/-- Compute the winning definition at a known file and symbol slot.
+Multiple uses of that slot share its address and declared size. -/
+theorem local_address (ok : prepare r = .ok j) (file : Implements j l out)
+    {ms : List ByteArray} {idx i : Nat} {b : ByteArray} {f : FileInfo} {sym : Objects.Symbol}
+    (archive : r.members = .ok ms) (member : (r.regular ++ ms)[idx]? = some b)
+    (read : readInfoAs 8 1 b = .ok f) (row : f.symbols[i]? = some sym) (loc : sym.binding = 0)
+    (live : a ∈ sites j.source (oracle j.source.input))
+    (named : a.key = some (localKey idx i)) (flags : a.weakUndef = weakZero sym) :
+    let d := fromSymbol idx i sym
+    sym.kind ≤ 3 ∧ lookup j.source.input (localKey idx i) = some d ∧
+      ((sym.sect = shnAbs ∧ target l d = sym.value) ∨
+       (0 < sym.sect ∧ sym.sect < f.sections.size ∧ target l d + sym.size < 2^47)) := by
+  dsimp only
+  cases win : lookup j.source.input (localKey idx i) with
+  | none =>
+    rw [lookup_oracle] at win
+    have weak := (live_binding file.2 live named).2 win
+    simp [flags,weakZero,loc] at weak
+  | some d =>
+    obtain ⟨rfl,_,defn,kind,allocated⟩ := local_winner ok archive member read row win
+    refine ⟨kind,rfl,?_⟩
+    exact symbol_address ok file archive member read row defn kind allocated live
+      (by simpa only [fromSymbol,loc,ite_true] using named)
+      (by simpa only [fromSymbol,loc,ite_true] using win)
+
 /-- The symbol slot of a live local relocation is its own definition.
 Its base is zero for an absolute and the mapped section base otherwise. -/
 theorem local_origin (ok : prepare r = .ok j) (file : Implements j l out)
@@ -178,31 +236,10 @@ theorem local_origin (ok : prepare r = .ok j) (file : Implements j l out)
     contradiction
   rw [named,ite_eq_left loc,Option.some.injEq] at name
   subst k
-  cases win : lookup j.source.input (localKey idx (number b (pos+12) 4)) with
-  | none =>
-    rw [lookup_oracle] at win
-    have weak := (live_binding file.2 live named).2 win
-    simp [flags,weakZero,loc] at weak
-  | some d =>
-    obtain ⟨rfl,_,defn,kind,allocated⟩ := local_winner ok archive src.1 src.2.1 row win
-    refine ⟨ms,p,idx,b,f,sec,pos,sym,archive,mem,src,table,real,row,loc,kind,owner,add,rfl,rfl,?_⟩
-    rcases allocated with abs | ⟨s,atSec,range⟩
-    · obtain ⟨ms',loaded,input⟩ := prepared_inputs ok
-      rw [archive] at loaded
-      cases loaded
-      let c : Absolute := ⟨fromSymbol idx (number b (pos+12) 4) sym,sym⟩
-      have m : c ∈ j.absolute := (parse_constants input c).mpr
-        ⟨⟨idx,b,f,_,src.1,src.2.1,row,abs,by change sym.kind ≠ 4; omega,rfl⟩,
-          by simpa only [c,fromSymbol,loc,ite_true] using win⟩
-      exact .inl ⟨abs,(absolute_target ok file m).2.2.1⟩
-    · have lim := Nat.lt_trans (Array.getElem?_eq_some_iff.mp atSec).choose table.2.1
-      have ordinary : sym.sect ≠ shnAbs := by unfold shnAbs; omega
-      simp only [defines,beq_iff_eq,ite_eq_right ordinary,Bool.and_eq_true,bne_iff_ne] at defn
-      have positive := Nat.pos_of_ne_zero defn.1
-      obtain ⟨_,t,_,_,eq,lt⟩ := section_target ok file archive src.1 src.2.1 atSec positive range
-        (retains_target ok live named win)
-      rw [eq] at lt
-      exact .inr ⟨positive,lim,lt⟩
+  obtain ⟨kind,win,assigned⟩ :=
+    local_address ok file archive src.1 src.2.1 row loc live named flags
+  refine ⟨ms,p,idx,b,f,sec,pos,sym,archive,mem,src,table,real,row,loc,kind,owner,add,rfl,win,?_⟩
+  exact assigned.imp_right fun ⟨nz,inside,fit⟩ => ⟨nz,Nat.lt_trans inside table.2.1,fit⟩
 
 private theorem original_slot {inputs p idx b f sec} (origin : Origin inputs p idx b f sec) :
     sec.index < 0xff00 ∧ f.sections[sec.index]? = some sec := by

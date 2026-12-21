@@ -1,3 +1,5 @@
+pub mod switch;
+
 use bald_args_pe::PeArgs;
 use bald_driver_options::{Driver, ProgramDriver, scan};
 use std::ffi::OsStr;
@@ -274,9 +276,12 @@ fn emulation(
 /// which tries a one-dash word as a long option before splitting it into
 /// short ones: `-heap 0x200000` is `--heap`, not `-h eap`.
 pub fn long_option(arg: &str) -> Option<String> {
-    let rest = arg.strip_prefix('-').filter(|rest| !rest.starts_with('-'))?;
-    let name = rest.split_once('=').map_or(rest, |(name, _)| name);
-    bald_driver_options::scan::pe_arity(name).is_some().then(|| format!("-{arg}"))
+    single_dash_pe(arg).then(|| format!("-{arg}"))
+}
+
+fn single_dash_pe(arg: &str) -> bool {
+    let Some(rest) = arg.strip_prefix('-') else { return false };
+    !rest.starts_with('-') && scan::pe_arity(bald_args_spelling::scan::before_equals(rest)).is_some()
 }
 
 /// Take one of GNU ld's PE image header switches. Each sets or clears its

@@ -26,14 +26,16 @@ elf-driver inner link_inner
 elf-driver staged link_full_two_stage
 elf-driver full link_full
 elf-driver expanded link_expanded
-elf-driver expandedRun link_expanded::{impl * for *::link_expanded::{closure#2}*}::call_once
-elf-driver expandedScope link_expanded::{impl * for *::link_expanded::{closure#3}*}::call_once
 elf-driver cached fast_relink::{impl * for *::fast_relink::{closure}*}::call
 elf-driver innerFull link_inner::{impl * for *::link_inner::{closure#2}*}::call_mut
 elf-driver innerPool link_inner::{impl * for *::link_inner::{closure#3}*}::call_once
 elf-driver fullCall link_full::{impl * for *::link_full::{closure#5}*}::call_once
 elf-driver stagedExpand link_full_two_stage::{impl * for *::link_full_two_stage::{closure#2}*}::call_once
 elf-driver stagedCall link_full_two_stage::{impl * for *::link_full_two_stage::{closure#5}*}::call_once
+elf-driver expandedRun link_expanded::{impl * for *::link_expanded::{closure#2}*}::call_once
+elf-driver expandedScope link_expanded::{impl * for *::link_expanded::{closure#3}*}::call_once
+elf-driver expandedSpawn link_expanded::{closure#3}::{impl *}::call_once
+elf-driver expandedDecode link_expanded::{closure#3}::{closure}::{impl *}::call
 
 native-runtime runtime run::{impl * for *::run::{closure#17}*}::call_once
 link-outcome complete complete_link

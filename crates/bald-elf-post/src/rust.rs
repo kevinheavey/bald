@@ -47,12 +47,12 @@ pub(super) fn supplement<'a>(
     par: &bald_par::Par,
     sections: &DebugSections<'a>,
     missing: &[Unit],
-    image: &[u8],
+    image: super::DebugImage<'_>,
     input: Option<&InputPubs<'a>>,
     hint: &(dyn Fn(usize) + Sync),
     storage: &'a LinkStorage,
 ) -> Result<Supplement<'a>> {
-    let source = super::DiscoverySections::read(image)?;
+    let source = super::DiscoverySections::read(par, image)?;
     let discovered = bald_output_gdb_rust::discover(
         par,
         sections,

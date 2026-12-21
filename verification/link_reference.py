@@ -57,11 +57,16 @@ def at(data, addr):
     raise AssertionError(f"address {addr:#x} has no load")
 
 
-def symbol_table(data):
+def symbol_table_header(data):
     table = struct.unpack_from("<Q", data, 40)[0]
     count = struct.unpack_from("<H", data, 60)[0]
     rows = [table+64*i for i in range(count)]
     [symtab] = [r for r in rows if struct.unpack_from("<I", data, r+4)[0] == 2]
+    return symtab, rows
+
+
+def symbol_table(data):
+    symtab, rows = symbol_table_header(data)
     offset, length, link = struct.unpack_from("<QQI", data, symtab+24)
     names = struct.unpack_from("<Q", data, rows[link]+24)[0]
     return offset, length, names
@@ -173,7 +178,53 @@ def archive_policies(ref, producers, start, initialized, weak_data, larger):
         run(ref, "-o", "rejected", *options, regular, other, "conflict.a", failure="duplicate definition")
         require(not Path("rejected").exists(), "an archive collision left an image")
         rejected += 1
+    # Unbracketed archives in GNU mode need a second appearance of
+    # left.a. A group can find leaf without repeating the archive.
+    for label, args, code in [
+        ("repeat", [start, "left.a", "right.a", "left.a"], 29),
+        ("group", [start, "--start-group", "left.a", "right.a", "--end-group"], 29),
+        ("later", ["single.a", start, "lib.a"], 42),
+    ]:
+        image = Path("gnu-"+label)
+        inputs = ["--archive-mode=gnu", *args]
+        run(ref, "-o", image, *inputs)
+        run(ref, "--check", image, *inputs)
+        run(ref, "--audit", image, *inputs)
+        execute(image, code)
+        repeat = image.with_suffix(".repeat")
+        run(ref, "-o", repeat, *inputs)
+        require(repeat.read_bytes() == image.read_bytes(), (image, "unstable extraction"))
+        built += 1
+        for n, linker in enumerate(bfd):
+            alternate = image.with_suffix(f".alt{n}")
+            run(*linker, "-static", "--build-id=none", "-o", alternate, *args)
+            execute(alternate, code)
+            run(ref, "--audit", alternate, *inputs)
+            external += 1
     return built, external, rejected
+
+
+def check_gaps(data, case):
+    """Locate bytes between tables and contributions using only ELF offsets."""
+    phoff, shoff = struct.unpack_from("<QQ", data, 32)
+    phentsize, phnum, shentsize, shnum = struct.unpack_from("<HHHH", data, 54)
+    occupied = [(0, 64), (phoff, phoff+phentsize*phnum), (shoff, shoff+shentsize*shnum)]
+    for row in range(1, shnum):
+        header = shoff + shentsize*row
+        kind, = struct.unpack_from("<I", data, header+4)
+        start, length = struct.unpack_from("<QQ", data, header+24)
+        if kind != 8 and length:
+            occupied.append((start, start+length))
+    cursor = 0
+    gaps = []
+    for start, end in sorted(occupied):
+        require(cursor <= start <= end <= len(data), (case, "overlapping file regions"))
+        if start > cursor:
+            require(not any(data[cursor:start]), (case, "nonzero padding", cursor, start))
+            gaps.append((cursor, start))
+        cursor = end
+    require(cursor == len(data), (case, "unexpected trailer"))
+    return gaps
 
 
 def named_sections(data, name):
@@ -729,6 +780,9 @@ def check(ref, producers):
         """)
 
     quotation = absolute("quote", ".global", 87, 13)
+    # Reuse a single global index for 32, 64, PC32 and both SIZE reads.
+    # Its address is zero even when GC leaves its definition live.
+    zero_quote = absolute("zero_quote", ".global", 0, 23)
     estimate = absolute("estimate", ".weak", 59, 27)
     rejected_quote = absolute("rejected_quote", ".global", 99, 7)
     run("ar", "rcs", "quotes.a", quotation, rejected_quote)
@@ -1036,7 +1090,27 @@ def check(ref, producers):
         "whole-empty": [start, strong],
     }
     Path("empty-whole.a").write_bytes(b"!<arch>\n")
+    left = ["--start-group", "left.a", "--end-group"]
+    right = ["--start-group", "right.a", "--end-group"]
+    # Each earlier group must contribute only the members demanded at
+    # that point, in extraction order. Check against the exact flat link.
+    staged = {
+        "lazy-before-object": [start, fields, spare],
+        "lazy-before-whole": [start, strong, weak, spare, other],
+        "multiple-groups": [start, front, middle, leaf],
+        "separated-groups": [start, front, middle, spare, leaf],
+        "bare-before-group": [start, fields],
+        "early-group": [start, front, middle, leaf, spare],
+        "early-undefined": ["-u", "choose", strong, start],
+    }
     cases = [
+        ("lazy-before-object", 42, [start, "lib.a", spare], []),
+        ("lazy-before-whole", 17, [start, "single.a", *whole], []),
+        ("multiple-groups", 29, [start, *left, *right, *left], []),
+        ("separated-groups", 29, [start, *left, *right, spare, *left], []),
+        ("bare-before-group", 42, [start, "lib.a", *right], []),
+        ("early-group", 29, [start, "--start-group", *pair, "--end-group", spare], []),
+        ("early-undefined", 17, ["single.a", start], ["-u", "choose"]),
         ("whole-index", 11, [start, *whole], []),
         ("whole-no-index", 13, [*bare, start], []),
         ("whole-after", 17, [start, *whole, strong], []),
@@ -1076,6 +1150,8 @@ def check(ref, producers):
         ("defined-marker", 29, [start, marker, supplied], ["--gc-sections"]),
         ("absolute", 87, [start, prices, quotation], []),
         ("absolute-weak", 59, [start, prices, estimate], []),
+        ("absolute-zero", 0, [start, prices, zero_quote], []),
+        ("absolute-zero-gc", 0, [start, prices, estimate, zero_quote], ["--gc-sections"]),
         ("absolute-override", 87, [start, prices, estimate, quotation], []),
         ("absolute-archive", 87, [start, prices, "quotes.a"], ["--gc-sections"]),
         ("absolute-lazy", 59, [start, prices, estimate, "quotes.a"], []),
@@ -1143,10 +1219,13 @@ def check(ref, producers):
         run(ref, "-o", repeat, *inputs)
         data = path.read_bytes()
         require(data == repeat.read_bytes(), f"unstable link in {case}")
+        gaps = check_gaps(data, case)
         lint = subprocess.run(["readelf", "--wide", "--all", "--lint", path],
                               stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=10)
         require(lint.returncode == 0 and not lint.stderr, (case, lint.stderr))
         table = symbols(path)
+        if case in staged:
+            run(ref, "--check", path, *staged[case])
         if case in expanded:
             run(ref, "--check", path, *expanded[case])
             require(("mandatory_extra" in table) == (case not in {"whole-gc", "whole-empty"}),
@@ -1196,6 +1275,18 @@ def check(ref, producers):
                 require(table["zeros"][1] == "B", "retained BSS missing")
         if case == "chain":
             require(set(table) == {"_start"}, "unexpected seed label")
+            # The checker observes all defined bytes and the file size.
+            # Only the constructor promises zero-filled gaps.
+            require(len(gaps) >= 2, "expected header and segment padding")
+            alternate = bytearray(data)
+            for begin, end in gaps:
+                alternate[begin:end] = b"\xa5" * (end-begin)
+            Path("padded").write_bytes(alternate)
+            run(ref, "--check", "padded", *inputs)
+            run(ref, "--audit", "padded", *inputs)
+            Path("long").write_bytes(data + b"\0")
+            run(ref, "--check", "long", *inputs, failure="image does not satisfy")
+            rejected += 1
             start_pc = table["_start"][0]
             # Follow the first two edges independently to the anonymous bytes.
             first = start_pc+7 + struct.unpack_from("<i", data, at(data, start_pc+3))[0]
@@ -1257,7 +1348,8 @@ def check(ref, producers):
             require(("adjustment_quote" in table) == (quotation in inputs or case == "absolute-archive"),
                     "missing or unselected local absolute")
             require(("adjustment_estimate" in table) == (estimate in inputs), "wrong local absolute symbols")
-            length = 13 if code == 87 else 27
+            require(("adjustment_zero_quote" in table) == (zero_quote in inputs), "wrong zero definition")
+            length = {0: 23, 87: 13, 59: 27}[code]
             site = table["absolute_fields"][0]
             offset = at(data, site)
             expected = struct.pack("<QiIQ", code+2, code-(site+8), length+6, length+7)
@@ -1631,6 +1723,21 @@ def check(ref, producers):
             run(ref, "-o", "rejected", "bad-null.o", failure="malformed STN_UNDEF")
             require(not Path("rejected").exists(), "nonzero STN_UNDEF left an image")
             rejected += 1
+    # Preserve every symbol, including the null entry. Change only sh_info.
+    good = Path(local).read_bytes()
+    header, _ = symbol_table_header(good)
+    first, = struct.unpack_from("<I", good, header+44)
+    count = symbol_table(good)[1] // 24
+    require(1 < first < count, "need nontrivial local and global symbol ranges")
+    for split in [0, first-1, first+1, count+1]:
+        bad = bytearray(good)
+        struct.pack_into("<I", bad, header+44, split)
+        Path("bad-split.o").write_bytes(bad)
+        inputs = [start, "bad-split.o", sibling]
+        run(ref, "-o", "rejected", *inputs, failure="invalid symbol table sh_info")
+        require(not Path("rejected").exists(), "bad symbol boundary left an image")
+        run(ref, "--check", "local-names", *inputs, failure="image does not satisfy")
+        rejected += 2
     # A weak reference can still denote a nonzero, linker-provided value.
     for spelling in ["_end", "__ehdr_start", "etext", "_DYNAMIC", "__init_array_end",
                      "__GNU_EH_FRAME_HDR", "__start_payload", "__stop_payload"]:
@@ -1684,11 +1791,16 @@ def check(ref, producers):
         ([start, "--start-group", "lib.a", "bad.a", "--end-group"], "archive index mismatch"),
         ([start, "--whole-archive", "bad.a"], "archive index mismatch"),
         ([start, "--whole-archive", "single.a", strong], "duplicate definition"),
-        ([start, "lib.a", "--whole-archive", "single.a"], "expected archives"),
+        ([start, "lib.a", "--whole-archive", "single.a"], "duplicate definition"),
         ([start, "--whole-archive", "--start-group", "lib.a", "--end-group"], "usage"),
-        ([start, "lib.a", strong], "expected archives"),
-        ([start, "--start-group", strong, "--end-group"], "expected regular objects"),
-        ([start, "lib.a", "--start-group", "right.a", "--end-group"], "expected regular objects"),
+        ([start, "lib.a", strong], "duplicate definition"),
+        ([start, *left, *right], "unresolved symbol"),
+        ([start, *left, "right.a"], "unresolved symbol"),
+        (["--archive-mode=gnu", start, *pair], "unresolved symbol"),
+        (["single.a", start], "unresolved symbol"),
+        ([start, strong, "bad.a", spare], "archive index mismatch"),
+        ([start, "--start-group", strong, "--end-group"], "expected archives inside"),
+        ([start, "--start-group", *left, "--end-group"], "usage"),
         ([start, "--start-group", "lib.a"], "usage"),
         ([start, "--start-group", "--end-group"], "usage"),
         ([start, "--end-group"], "usage"),

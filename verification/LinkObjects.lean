@@ -241,6 +241,16 @@ def readGroup (idx : Nat) (b : ByteArray) (f : FileInfo) (sec : Section) : Resul
     decide (0 < n ∧ n < f.sections.size)) "out-of-file COMDAT member"
   return ⟨key sym.name,members.map (idx * 65536 + ·)⟩
 
+/-- The symbol table's sh_info is the index of its first nonlocal row,
+or the row count when all symbols are local. Missing tables have no prefix. -/
+def firstNonlocal (f : FileInfo) : Nat :=
+  ((f.sections[f.table]?).map (·.info)).getD 0
+
+def orderedBindings (f : FileInfo) : Bool :=
+  let first := firstNonlocal f
+  0 < first && first ≤ f.symbols.size &&
+    f.symbols.toList.indexed.all fun (i,s) => decide (i < first) == (s.binding == 0)
+
 def metadata (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo) : ResultOf Metadata := do
   let some strings := f.sections[number b 62 2]? | throw "missing section names"
   need (strings.kind == 3) "expected section name table"
@@ -248,6 +258,7 @@ def metadata (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo) : Resu
   need (f.symbols.size ≤ 2^32) "symbol table too large"
   need (mode != .reference || f.symbols[0]?.any (nullEntry b f)) "malformed STN_UNDEF"
   let rows ← f.symbols.toList.indexed.mapM (readDeclaration idx mode f)
+  need (mode != .reference || orderedBindings f) "invalid symbol table sh_info"
   let obj : Object := ⟨groups,rows.filterMap Prod.fst,rows.filterMap Prod.snd,some idx⟩
   return ⟨obj,strings⟩
 

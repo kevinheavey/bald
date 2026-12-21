@@ -27,9 +27,9 @@ def translated (l : Layout) (d : Defn) : Destination :=
 def lookupAt (l : Layout) (ds : List Defn) (id : InputSymbolId) : Destination :=
   ((ds[slotOf id]?).map (translated l)).getD nullTarget
 
-theorem lookupAt_numberOf {l : Layout} {ds : List Defn} {d : Defn}
+theorem catalog_entry {ds : List Defn} {d : Defn}
     (small : ds.length ≤ 2^64) (m : d ∈ ds) :
-    lookupAt l ds (numberOf ds d) = translated l d := by
+    ds[slotOf (numberOf ds d)]? = some d := by
   let i := ds.idxOf d
   have within : i < 2^64 := Nat.lt_of_lt_of_le (List.idxOf_lt_length_of_mem m) small
   have file : (numberOf ds d).file.val = i / 2^32 := by
@@ -42,7 +42,12 @@ theorem lookupAt_numberOf {l : Layout} {ds : List Defn} {d : Defn}
     rw [slotOf,file,sym]
     change _ = i
     omega
-  rw [lookupAt,decode,List.getElem?_idxOf m]
+  rw [decode,List.getElem?_idxOf m]
+
+theorem lookupAt_numberOf {l : Layout} {ds : List Defn} {d : Defn}
+    (small : ds.length ≤ 2^64) (m : d ∈ ds) :
+    lookupAt l ds (numberOf ds d) = translated l d := by
+  rw [lookupAt,catalog_entry small m]
   rfl
 
 def seed (g : Global) (ds : List Defn) : Inputs :=
@@ -61,7 +66,7 @@ theorem scalar64 {n : Nat} (small : n < 2^64) : (scalar n : Std.U64).val = n :=
   (BitVec.toNat_ofNat ..).trans (Nat.mod_eq_of_lt small)
 
 def Addressed (t : Destination) (kind : Kind) (value : Nat) :=
-  (t.weak_undefined → t.address.val = 0) ∧ t.import = none ∧ (operandValue kind t).val = value
+  (t.weak_undefined → t.address.val = 0 ∧ t.size = 0#u64) ∧ t.import = none ∧ (operandValue kind t).val = value
 
 theorem actual (file : Implements j l out) (small : (catalog j).length ≤ 2^64)
     (live : a ∈ sites j.source (oracle j.source.input)) {k : Nat} (named : a.key = some k)
@@ -81,29 +86,40 @@ theorem actual (file : Implements j l out) (small : (catalog j).length ≤ 2^64)
   cases h : a.kind.isSize <;> simp only [targetFor,h,ite_false,ite_true,translated,operandValue,
     Bool.false_eq_true] at room ⊢ <;> exact scalar64 room
 
-abbrev SelectorFn := Job → Layout → Global → Use → Action → Result (Resolution Destination)
+/-- A symbol decision is independent of relocation offsets, kinds
+and intermediate output buffers. -/
+abbrev SelectorFn := Job → Layout → Global → Option Nat → Bool → Result (Resolution Destination)
 
 def correct (select : SelectorFn) (j : Job) (l : Layout) :=
-  ∀ {a x}, a ∈ sites j.source (oracle j.source.input) → Action.denotes x a →
-    ∀ g id exec buf,
-      let u := buildUse j l id exec buf x
-      ∃ t, select j l g u x = ok (.resolved t) ∧
-        Addressed t x.kind (place l (oracle j.source.input) a).target
+  ∀ {a}, a ∈ sites j.source (oracle j.source.input) → ∀ g,
+    ∃ t, select j l g a.key a.weakUndef = ok (.resolved t) ∧
+      Addressed t a.kind (place l (oracle j.source.input) a).target
 
-def resolve : SelectorFn := fun j _ g u x =>
-  match x.symbol with
+/-- A selected row must actually yield a destination, including when
+its address is zero. Failure in value assignment propagates to the replay. -/
+abbrev AssignFn := Layout → Defn → Result Destination
+
+def assignAt (assign : AssignFn) (l : Layout) (ds : List Defn) (id : InputSymbolId) : Result Destination :=
+  match ds[slotOf id]? with
+  | some d => assign l d
+  | none => fail .panic
+
+def resolvesTo (assign : AssignFn) (j : Job) (l : Layout) :=
+  ∀ {a k d}, a ∈ sites j.source (oracle j.source.input) → a.key = some k →
+    lookup j.source.input k = some d → assign l d = ok (translated l d)
+
+def usingAssignment (assign : AssignFn) : SelectorFn := fun j l g sym weak =>
+  match sym with
   | none => ok (.resolved nullTarget)
-  | some k => resolveTarget (seed g (catalog j)) (candidates j.source.input k) u x.weak
+  | some k => resolveM (seed g (catalog j)) (candidates j.source.input k)
+      (assignAt assign l (catalog j)) weak
 
-theorem resolves (file : Implements j l out) (small : (catalog j).length ≤ 2^64) :
-    correct resolve j l := by
-  intro a x live den g id exec buf u
-  have kind := den.1
-  have sym := den.2.2.2.2.2.1
-  have weak := den.2.2.2.2.2.2
+theorem resolvesWith {assign : AssignFn} (file : Implements j l out) (small : (catalog j).length ≤ 2^64)
+    (assigned : resolvesTo assign j l) : correct (usingAssignment assign) j l := by
+  intro a live g
   cases h : a.key with
   | none =>
-    exact ⟨nullTarget,by simp [resolve,sym,h],
+    exact ⟨nullTarget,by simp [usingAssignment],
       by simp [Addressed,operandValue,nullTarget,place,h]⟩
   | some k =>
     let ds := candidates j.source.input k
@@ -112,19 +128,25 @@ theorem resolves (file : Implements j l out) (small : (catalog j).length ≤ 2^6
       have count := file.2.resolved.1 k
       simp only [ds,spec,decide_eq_false_iff_not]
       omega
-    rw [resolve,sym,h]
-    change ∃ t, resolveTarget p ds u x.weak = _ ∧ _
-    rw [resolveTarget,fold_refines]
+    rw [usingAssignment]
+    change ∃ t, resolveM p ds (assignAt assign l (catalog j)) a.weakUndef = _ ∧ _
+    rw [resolveM,fold_refines]
     cases winner : (spec ds).winner with
     | some d =>
-      refine ⟨u.target (p.symbol d),?_,?_⟩
-      · cases alt : d.weak <;> simp [image,clean,winner,alt]
-      rw [kind]
-      exact actual file small live h winner
+      have mem : d ∈ catalog j := (List.mem_filter.mp (selected_member winner)).1
+      have run : assignAt assign l (catalog j) (p.symbol d) = ok (translated l d) := by
+        change assignAt assign l (catalog j) (numberOf (catalog j) d) = _
+        rw [assignAt,catalog_entry small mem]
+        exact assigned live h (by rw [lookup_oracle]; exact winner)
+      refine ⟨translated l d,?_,?_⟩
+      · cases alt : d.weak <;> simp [image,clean,winner,alt,run]
+      have value := actual file small live h winner
+      rw [lookupAt_numberOf small mem] at value
+      exact value
     | none =>
       have miss : oracle j.source.input k = none := winner
       have isWeak := (live_binding file.2 live h).2 miss
-      exact ⟨weakTarget,by simp [image,clean,winner,start,weak,isWeak],
+      exact ⟨weakTarget,by simp [image,clean,winner,start,isWeak],
         by simp [Addressed,operandValue,weakTarget,place,h,miss]⟩
 
 end LinkReference.Batch

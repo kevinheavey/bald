@@ -9,7 +9,7 @@ import subprocess
 import sys
 
 
-IMPORT_RE = re.compile(r"^import\s+([A-Za-z0-9_.]+)", re.M)
+IMPORT_RE = re.compile(r"^[ \t]*(?:public[ \t]+)?(?:meta[ \t]+)?import[ \t]+([A-Za-z0-9_.]+)", re.M)
 
 
 def parse_args():

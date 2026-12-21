@@ -123,6 +123,32 @@ theorem fast_result (l r : Attempt) (v : Verdict) (m : MapResult) :
     List.flatMap_cons, List.flatMap_nil, List.append_nil]
   cases l <;> cases r <;> cases v <;> cases m <;> decide
 
+namespace Overlap
+
+/-- Inline the scope body at the call, leaving the worker unordered
+relative to the run. Only the normal return of the scope is observed. -/
+def inlined : List Row :=
+  route.flatMap fun w =>
+    if .scoped ∈ w then scope.map fun inner => w.flatMap fun e =>
+      if e = .scoped then inner else [e]
+    else [w]
+
+/-- The caller always runs prepare/finish once. An error returned by
+the scope triggers validation. Only a validation error replaces it.
+A worker failure by itself never introduces a second run. -/
+theorem run_once :
+    (∀ w ∈ inlined, w.count .run = 1 ∧
+      (.validate ∈ w ↔ w.take 4 = [.nonempty, .spawn, .run, .err]) ∧
+      (.overrideError ∈ w ↔ w.take 6 = [.nonempty, .spawn, .run, .err, .validate, .err])) ∧
+    (∀ w ∈ worker ++ decode, .run ∉ w) := by decide
+
+/-- Retain only the calls observed by the dispatch model. -/
+def calls : List Row := (inlined.map (·.filter (· == .run))).eraseDups
+
+theorem calls_exact : calls = [[.run]] := by decide
+
+end Overlap
+
 -- Inline calls according to the FastRelinkCheck passed at each call site.
 private def inlineStage : Trace → List Trace
   | [.bootstrap, .twoStage] => Mir.bootstrap
@@ -131,21 +157,10 @@ private def inlineStage : Trace → List Trace
   | [.fast, .none, .singleStage] => Mir.full.map (.fast :: .none :: ·)
   | w => [w]
 
-private def inlineDebugScope : Trace → List Trace
-  | .overlap :: .debugScope :: tail => Mir.expandedScope.map fun w => .overlap :: (w ++ tail)
-  | w => [w]
-
-/-- Both paths call the same preparation closure exactly once. Only an
-error from the overlapping path reaches the deferred input check. The
-scoped result is returned unless validation fails. -/
-theorem expanded_once : ∀ w ∈ Mir.expandedEntry.flatMap inlineDebugScope,
-    w.count .invoke = 1 ∧
-    (.validateDebug ∈ w ↔ w.take 4 = [.overlap, .spawn, .invoke, .err]) ∧
-    (.propagate ∈ w ↔ .overlap ∈ w ∧ .failure ∉ w) := by
-  decide
-
 private def inlineExpanded (w : Trace) : List Trace :=
-  if w.getLast? == some .expanded then Mir.expanded.map (w.dropLast ++ ·) else [w]
+  if w.getLast? == some .expanded then
+    Overlap.calls.flatMap fun calls => calls.flatMap fun _ => Mir.expanded.map (w.dropLast ++ ·)
+  else [w]
 
 def driver := (Mir.inner.flatMap inlineStage).flatMap inlineExpanded
 

@@ -50,14 +50,18 @@ preparation. `dispatch` connects the service results to these paths by
 matching the callee's option discriminant to the branch observed in the
 caller.
 
-After expansion, both paths in `link_expanded` call the same closure.
-An empty list of deferred sections takes the direct path. Otherwise
-the driver spawns a decoder in the pool scope before calling the closure.
-`expanded_once` checks one invocation on each normal return path. Only
-an error from the scoped call triggers `validate_debug`. The driver returns
-the scoped result unless validation itself fails. The closure calls the
-finisher only if preparation succeeded. This check covers
-the handoff and leaves decoding itself outside the model.
+`Overlap.run_once` checks the handoff after input expansion. With no
+deferred debug sections the driver calls the prepare/finish closure
+directly. When there is work, the scope spawns the decode worker before
+calling that closure. Both paths run it once. The driver validates the
+deferred streams only on a scope error. A validation error replaces
+the scope error. Otherwise the scope result is returned unchanged.
+
+Both MIR readers check the collection gate, one iteration over input
+files, allocation, dispatch, the scope, the worker and the inner decode
+call separately. These checks rely on the iterator and pool contracts.
+They leave the order of worker execution relative to layout unconstrained
+and do not prove decompression or memory safety.
 
 ## Scope and reproduction
 
@@ -71,9 +75,9 @@ return traces of the parsed graphs. Search only adds reachable states.
 The checker requires the entry and closure under every successor, so
 running out of search fuel cannot hide a longer returning path. Removing
 one trace and inserting a spurious one are tested separately on every table.
-Two edits to raw MIR swap the fast result edges and the debug validation
-edges separately. Each must still parse but disagree with its table.
-A third edit introduces an unknown terminator and must fail parsing.
+Two raw MIR controls reverse the fast-result and debug-error decisions.
+Both must still parse and disagree with their tables. A third introduces
+an unknown terminator and must fail parsing.
 
 The proof relies on the compiler, text interpretation, template review,
 event labels, correlated choices and faithful execution of the Lean checks.
@@ -88,6 +92,5 @@ The [image certificate](link-certificate.md) checks candidate images separately.
 
 Run `scripts/check-aeneas.sh /path/to/aeneas` for the translation and
 `scripts/check-relr-proof.sh` for the independent rustc graph replay.
-The Aeneas replay swaps the successors for the fast result, the choice
-of direct or scoped execution, the scoped result and the validation result.
-Each swap must change the trace language.
+The Aeneas replay also exchanges the successors of each of those
+two tests and requires the corresponding trace language to change.

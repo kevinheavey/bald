@@ -25,7 +25,7 @@ private def ordinary (n : List Nat) (flags kind : Nat) : Bool :=
 
 /-- Reject unsupported allocated sections and executable stack requests
 even in archive members which a particular link does not extract. -/
-private def inspect (b : ByteArray) : ResultOf Unit := do
+def inspect (b : ByteArray) : ResultOf Unit := do
   let f ← readInfoAs 8 1 b
   need (f.symbols.toList.all fun sym => sym.sect != shnCommon || sym.binding == 1)
     "expected global COMMON declaration"

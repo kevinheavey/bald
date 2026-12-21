@@ -293,6 +293,11 @@ fn native_zstd(size: u64, stream: &[u8]) -> Option<Vec<u8>> {
     (zstd_safe::decompress(&mut out, stream).ok()? == len).then_some(out)
 }
 
+/// Like [`inflate`], with independent blocks and frames decoded by the caller's pool.
+pub fn inflate_in(par: &bald_par::Par, ch_type: u32, size: u64, bytes: &[u8]) -> Result<Vec<u8>> {
+    Stream { ch_type, size, bytes, lld: true }.decode_eager(par)
+}
+
 /// Decompress an `ELFCOMPRESS_*` stream that must inflate to exactly `size`
 /// bytes.
 pub fn inflate(ch_type: u32, size: u64, stream: &[u8]) -> Result<Vec<u8>> {
@@ -486,7 +491,7 @@ fn inflate_zlib(size: u64, mut stream: &[u8]) -> Result<Vec<u8>> {
 }
 
 #[cfg(test)]
-mod concatenated_tests {
+mod zlib_tests {
     #[cfg(feature = "native-zlib")]
     #[test]
     fn native_zlib_requires_one_complete_member_of_the_requested_size() {
@@ -532,17 +537,13 @@ mod concatenated_tests {
         assert!(super::inflate_zlib(10, &stream).is_err());
         assert!(super::inflate_zlib(11, &stream[..stream.len() - 1]).is_err());
     }
-}
 
-#[cfg(test)]
-mod zlib_size_tests {
-    use super::inflate_zlib;
     #[test]
     fn zlib_refuses_a_size_the_stream_cannot_reach_before_allocating() {
         // zlib output for "hello".
         let stream = [0x78, 0x9c, 0xcb, 0x48, 0xcd, 0xc9, 0xc9, 0x07, 0x00, 0x06, 0x2c, 0x02, 0x15];
-        assert_eq!(inflate_zlib(5, &stream).unwrap(), b"hello");
-        assert!(inflate_zlib(1 << 40, &stream).is_err());
+        assert_eq!(super::inflate_zlib(5, &stream).unwrap(), b"hello");
+        assert!(super::inflate_zlib(1 << 40, &stream).is_err());
     }
 }
 
@@ -581,6 +582,7 @@ mod frame_tests {
         let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
         bald_test_support_par::install(&pool, |par| {
             assert!(sharded_zstd(par, size, &packed).unwrap() == raw);
+            assert!(super::inflate_in(par, ELFCOMPRESS_ZSTD, size, &packed).unwrap() == raw);
             assert!(sharded_zstd(par, size + 1, &packed).is_none());
             assert!(sharded_zstd(par, size - 1, &packed).is_none());
             assert!(sharded_zstd(par, size, &packed[..packed.len() - 1]).is_none());
@@ -658,6 +660,7 @@ mod deflate_tests {
         let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
         bald_test_support_par::install(&pool, |par| {
             assert!(sharded_zlib(par, size, &packed).unwrap() == raw);
+            assert!(super::inflate_in(par, ELFCOMPRESS_ZLIB, size, &packed).unwrap() == raw);
             assert!(sharded_zlib(par, size + 1, &packed).is_none());
             assert!(sharded_zlib(par, size - 1, &packed).is_none());
             assert!(sharded_zlib(par, size, &packed[..packed.len() - 1]).is_none());

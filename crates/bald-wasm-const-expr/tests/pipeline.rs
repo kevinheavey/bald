@@ -131,3 +131,29 @@ fn failed_binding_preserves_references_and_validity() {
     let value = value.bind(&symbols, 0).unwrap();
     assert_eq!(value.symbols, [(0, 99), (2, 101)]);
 }
+
+#[test]
+fn repeated_failures_keep_symbols_and_operands_for_mixed_retry() {
+    let bytes = [0xd2, 0, 0x23, 1, 0xd0, 2, 0xfb, 0, 1, 0xd2, 0, 0x0b];
+    let mut value = Expression::read(&mut Reader::new(&bytes), true).unwrap();
+    value.symbols = vec![(0, 42)];
+    let old = value.symbols.as_ptr();
+    let mut symbols = hashbrown::HashMap::new();
+    symbols.insert((0, 0), 99);
+    let (value, error) = value.bind(&symbols, 2).unwrap_err();
+    assert_eq!(error.to_string(), "passive element reference has no linking symbol");
+    assert_eq!(value.symbols.as_ptr(), old);
+    assert_eq!(value.symbols, [(0, 42)]);
+    symbols.insert((2, 1), 101);
+    let (value, error) = value.bind(&symbols, 2).unwrap_err();
+    assert_eq!(error.to_string(), "invalid element type index");
+    assert_eq!(value.symbols.as_ptr(), old);
+    assert_eq!(value.symbols, [(0, 42)]);
+    value.validate_indices(3, 1, 2).unwrap();
+    let bound = value.bind(&symbols, 3).unwrap();
+    assert_eq!(bound.symbols, [(0, 99), (2, 101), (0, 99)]);
+    let element = Element { ty: 0x70, values: vec![bound] };
+    let mut out = Vec::new();
+    element.write(&mut out, &[0, 128, 64], Ok).unwrap();
+    assert_eq!(out, [5, 0x70, 1, 0xd2, 99, 0x23, 101, 0xd0, 0xc0, 0, 0xfb, 0, 0x80, 1, 0xd2, 99, 0x0b]);
+}

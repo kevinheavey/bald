@@ -1680,6 +1680,313 @@ matched the corresponding raw partial link. Fifteen kernel relinks with
 changed inputs, growing and shrinking relocation tables, changed IDs
 and stale output bytes matched clean links.
 
+### Reading compressed output for a debug index (Ryzen 9 7950X3D, 2026-12-21)
+
+With `--gdb-index` and compressed debug sections the final pass inflated
+the freshly encoded streams on one worker. On the zlib kernel link that
+pass took 582 ms at 1.2 CPUs in a no-fork profile. About 505 ms fell
+inside libdeflate's main loop. Use the same independent-block and
+independent-frame decoders as ELF input expansion. Keep the existing
+single-stream fallback, size and checksum checks, and section order.
+The same section reader handles `--debug-names`.
+
+Compared with `87d530f724` using fresh output on warm ext4 and automatic
+workers. Kernel and Mold with caching off used four balanced pairs.
+Other rows, private empty caches and controls used two. Timing includes
+the whole link. The output bytes, build IDs and index diagnostics matched.
+
+| With `--gdb-index` | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: |
+| kernel, zlib | 1380 → 951 | −31.1% | −30.5% |
+| kernel, zstd | 1117 → 855 | −23.0% | −22.0% |
+| Mold, zlib | 832 → 475 | −41.8% | −40.1% |
+| Mold, zstd | 665 → 389 | −41.0% | −39.2% |
+| Zed, zlib | 1239 → 957 | −22.7% | −21.7% |
+| Zed, zstd | 1177 → 905 | −23.1% | −21.9% |
+| Clang, zlib | 11111 → 5888 | −47.0% | −46.2% |
+| Clang, zstd | 8227 → 4666 | −43.3% | −42.2% |
+| Bevy, zlib | 6163 → 4834 | −21.6% | −20.7% |
+| Bevy, zstd | 5734 → 4647 | −19.0% | −18.1% |
+| kernel, zlib and private empty cache | 1382 → 958 | −30.7% | −29.8% |
+| Mold, zlib and private empty cache | 857 → 493 | −42.4% | −41.2% |
+
+Across 16 comparisons both codecs on the kernel and Mold, Clang zlib
+and Bevy zstd cleared the 5% Holm test for a gain above 1% on both
+clocks with caching off. The remaining rows are descriptive. Two
+kernel workers left zlib nearly level (+0.9%) and saved 5% with zstd.
+Raw kernel and Mold controls moved by +1.3% and −0.3%.
+
+Two diagnostic pairs per codec put the kernel's final debug pass at
+583 → 171 ms for zlib and 367 → 112 ms for zstd. Separate no-fork
+measurements put total CPU time up 7.8% and 3.4% respectively. On
+Mold the same phase went from 527 to 171 ms and 393 to 142 ms, with
+13.1% and 10.5% more CPU time.
+
+Bevy produced a 1,444,481,260-byte index including its symbol table.
+Zed, Clang and the kernel produced unit and address tables without
+symbol entries. The kernel still warned about missing GNU pubnames.
+The Mold inputs mix covered and uncovered units. Both builds warned
+and omitted their incomplete index, so these rows measure the work
+needed to reach that decision.
+
+A further 144 links checked GNU and LLD modes, one and eight workers,
+ELF32 and ELF64, both endiannesses, and six targets. Each had a large
+range section and GNU pubnames. Both compressed formats yielded the
+raw link's index, including its symbol entries.
+Another 144 links exercised `--debug-names` with a large string
+section. GDB itself read a type, initialized data and source location
+from twelve x86-64 links covering embedded and separate debug data,
+both drivers and both codecs plus uncompressed output.
+
+### Retaining allocated bytes during debug splitting (Ryzen 9 7950X3D, 2026-12-21)
+
+With `--separate-debug-file` a Zed trace showed a 1.41 GB read and
+a 1.03 GB program write on top of the original link and 870 MB debug
+file write. Stripping leaves allocated sections at their original
+offsets. For a regular working image of at least 8 MiB, read through
+a temporary mapping and skip that unchanged interval between the
+headers and the new non-allocated sections. Count it for offsets and
+alignment, then set the exact file length after writing the new tail.
+Index requests and a failed mapping still use the buffered rewriter.
+
+Compared with the code in `fb74af3457` on warm ext4, two pairs in
+opposite orders per workload. These are descriptive whole-link times.
+Automatic workers, fresh output and disabled caches unless indicated.
+Every program and debug file matched the original byte for byte.
+
+| With `--separate-debug-file` | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: |
+| Mold | 1276 → 1041 | −18.4% | −19.1% |
+| rustc-driver | 564 → 196 | −65.3% | −64.0% |
+| Zed | 4713 → 2447 | −48.1% | −47.6% |
+| Bevy | 6533 → 4273 | −34.6% | −34.5% |
+| Clang | 11342 → 8921 | −21.4% | −21.1% |
+| kernel, final | 2437 → 2102 | −13.7% | −15.7% |
+| kernel, partial | 2789 → 2140 | −23.3% | −23.1% |
+| Mold, private empty cache | 1376 → 1080 | −21.5% | −24.8% |
+| Zed, private empty cache | 4959 → 2604 | −47.5% | −47.1% |
+| Mold, replace prior output | 1363 → 1142 | −16.2% | −20.0% |
+| Zed, replace prior output | 5054 → 2572 | −49.1% | −47.0% |
+| Mold, zlib | 827 → 693 | −16.2% | −15.7% |
+| Mold, two workers | 1712 → 1439 | −15.9% | −17.4% |
+| Mold, also request a GDB index | 1380 → 1367 | −1.0% | +5.2% |
+
+In two separate no-fork diagnostic runs per build Zed's debug pass
+went from 3,979 to 1,738 ms. Peak RSS fell from 9,113 to 7,644 MiB and
+total CPU time from 15.97 to 14.78 seconds. Mold used 301 MiB less
+at peak and 8% less CPU time. The kernel partial link saved 281 MiB
+and 8% CPU time.
+
+A further 432 links covered six targets, GNU and LLD modes, both
+byte orders, both ELF classes and one and eight workers. They checked
+both files, diagnostics and the debuglink CRC against an independent
+calculation for raw, zlib and zstd output, including retained relocations,
+partial links and GDB indexes. GDB read a source line, type and value
+via the debuglink with both drivers and all three encodings.
+
+### Rust name discovery for `--gdb-index` (Ryzen 9 7950X3D, 2026-12-21)
+
+A Rust unit usually resolves a name through parents in the same unit.
+Keep parent indices local, translate only the ones the index needs and
+read local entries directly. A foreign origin still uses the global
+offset index and the referenced unit's scope. Use a slot per local
+entry for memoization and store resolved values only as needed. Derive
+the unit from the batch and keep the parent and origin in one word each,
+with the origin presence flag alongside the other flags.
+
+Fresh links on warm ext4 with caching disabled compared with the
+index path in `fb74af3457`. Four balanced pairs for the uncompressed
+Bevy link at automatic width, two for each other row. Whole program
+bytes matched, including Bevy's 1,444,481,260-byte symbol index.
+
+| With `--gdb-index` | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: |
+| Bevy, raw DWARF | 3667 → 3130 | −14.6% | −14.8% |
+| Bevy, zlib | 4773 → 4260 | −10.8% | −11.7% |
+| Bevy, zstd | 4543 → 4034 | −11.2% | −11.4% |
+| Bevy, raw DWARF and four workers | 6928 → 5562 | −19.7% | −19.4% |
+| rustc-driver | 111 → 110 | −1.3% | −1.6% |
+| Zed | 782 → 778 | −0.4% | −0.7% |
+
+The automatic raw and zstd rows cleared 5% Holm for gains above 1%
+on both clocks across six comparisons. The four-worker estimate had
+a wide interval (−56% to +45%). The last two controls lacked the large
+Rust symbol table and their intervals included zero.
+
+Two separate no-fork diagnostic runs per build on Bevy put the final
+debug pass at 2,669 → 2,094 ms, peak RSS at 24,370 → 21,827 MiB and
+whole-link CPU time at 56.38 → 47.59 seconds. Local indexing and the
+slot cache alone gave 2,250 ms, 23,559 MiB and 49.53 CPU seconds.
+The remainder came from the smaller nodes and removing the per-entry
+unit lookup.
+
+### Reading debug sections directly for a split file (Ryzen 9 7950X3D, 2026-12-21)
+
+The mapped split still assembled one large second image. Keep the
+headers, rewritten tables, small body bytes and padding together.
+For unmodified non-allocated sections of 64 KiB or more, record a
+slice of the input and its position among the owned bytes. Feed the
+same ordered pieces to the CRC and to the side-file writer, then
+drop the mapping before updating the program. The contiguous
+`split` API used by other callers still returns the complete files.
+
+Compared with the split in `442649ac77`, two fresh pairs in opposite
+orders per row on warm ext4. Automatic workers and caching off unless
+indicated. These whole-link estimates are descriptive. All links
+matched both program and debug file bytes.
+
+| With `--separate-debug-file` | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: |
+| Mold | 1018 → 609 | −40.1% | −40.3% |
+| rustc-driver | 192 → 171 | −11.1% | −13.6% |
+| Zed | 2451 → 1752 | −28.5% | −28.0% |
+| Bevy | 4279 → 2554 | −40.3% | −40.0% |
+| Clang | 8787 → 5070 | −42.3% | −41.4% |
+| kernel, final | 1992 → 1969 | −1.2% | +0.6% |
+| kernel, partial | 1977 → 1562 | −21.0% | −20.8% |
+| Mold, private empty cache | 1017 → 619 | −39.1% | −40.5% |
+| Zed, private empty cache | 2449 → 1749 | −28.6% | −28.2% |
+| Mold, replace prior output | 1030 → 622 | −39.6% | −35.9% |
+| Zed, replace prior output | 2468 → 1755 | −28.9% | −26.2% |
+| Mold, zlib | 648 → 513 | −20.8% | −20.1% |
+| Mold, two workers | 1337 → 948 | −29.1% | −29.9% |
+| Mold, also request a GDB index | 1265 → 1262 | −0.2% | +4.5% |
+
+Across two no-fork diagnostic runs per build, the debug pass on Mold
+went from 904 to 481 ms. Its minor page faults fell from 276,000 to
+14,000 and peak RSS from 2,490 to 1,932 MiB. On Zed the pass went from
+1,725 to 1,046 ms, minor faults from 703,000 to 245,000 and peak RSS
+from 7,649 to 6,922 MiB. The compared builds came from adjacent
+diagnostic sweeps. A separate prototype that distributed only the CRC
+across workers, while retaining the complete copy, left Mold and Zed
+within 2% of their original times.
+
+In the kernel final link 343 MiB of the input belonged to a single
+`.rela.debug_info` table. It still went through symbol renumbering,
+so the borrowed slices skipped much less of this file.
+
+### Unchanged relocation tables in a debug file (Ryzen 9 7950X3D, 2026-12-21)
+
+Splitting still allocated a new copy of each non-allocated RELA table
+and rewrote every record, even when the symbol indices did not change.
+Symbols stay in order as sections are stripped. If the count is equal,
+the index map is the identity. Check ELF64 RELA symbol bounds directly
+in the input and keep a valid table as a slice. Invalid indices still
+take the full pass that substitutes symbol zero. This also applies to
+the debug file, which retains nearly all sections and symbols.
+
+Two balanced pairs per workload with `--separate-debug-file` against
+the preceding split implementation, fresh warm ext4 links without
+caching. The estimates are descriptive. All programs and side files
+matched byte for byte.
+
+| With `--separate-debug-file` | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: |
+| kernel, final | 1978 → 1325 | −33.0% | −34.1% |
+| kernel, final with raw DWARF | 1913 → 1305 | −31.8% | −29.7% |
+| kernel, partial | 1584 → 1139 | −28.1% | −27.8% |
+| Mold, retain relocations | 906 → 786 | −13.2% | −13.0% |
+| Mold, retain relocations and compress | 783 → 631 | −19.4% | −19.0% |
+| Mold, default | 609 → 613 | +0.8% | +0.7% |
+| kernel, final with two workers | 3276 → 2616 | −20.2% | −20.5% |
+
+Two no-fork diagnostic runs per build put the kernel's final debug pass
+at 1,226 → 563 ms. Peak RSS fell from 3,965 to 2,726 MiB and whole-link
+CPU time from 9.06 to 8.42 seconds. On the partial link the same phase
+went from 1,087 to 626 ms and peak RSS from 2,966 to 2,365 MiB.
+
+### Splitting after an index pass (Ryzen 9 7950X3D, 2026-12-21)
+
+Indexing can change allocated bytes, including the build ID.
+Start with a borrowed view of the working image and switch to an
+owned one when an index actually changes it. Stream the debug file
+from the result. For a transformed image, retain a suffix of the
+allocated prefix only after comparing it exactly with the working
+file, in 64 KiB chunks from the end. Write any differing chunk and
+everything before it. If the image was never changed, no comparison
+is needed.
+
+Two fresh pairs per workload in opposite orders on warm ext4, automatic
+workers and caching off. Whole-link times compare with the split
+implementation in `c75d9d1ed3`. Both files were byte-identical.
+The row labels indicate requested options. Mold omitted the incomplete
+GDB index and had no `.debug_names` to merge. The estimates for the
+compressed Mold link and kernel partial link include zero.
+
+| With `--separate-debug-file` | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: |
+| Mold, GDB | 1357 → 654 | −51.8% | −51.2% |
+| Mold, zlib and GDB | 1084 → 976 | −10.0% | −9.1% |
+| Mold, DWARF names | 1328 → 645 | −51.4% | −50.7% |
+| Zed, GDB | 6109 → 2996 | −50.9% | −50.7% |
+| kernel, final and GDB | 2717 → 2128 | −21.7% | −23.3% |
+| kernel, partial and GDB | 1196 → 1173 | −1.9% | −1.9% |
+
+The 432 additional index-and-split checks used more than 8 MiB of
+allocated content to exercise the mapped path even with compressed
+output. They covered both ELF classes and byte orders, six targets,
+one and eight workers and both GNU and LLD modes. The GDB tests also
+requested both indexes together. The DWARF 5 fixtures included real
+name contributions to merge. Program and debug bytes, diagnostics
+and debuglink CRCs matched the prior implementation.
+
+### Reusing relocated bytes for a compressed GDB index (Ryzen 9 7950X3D, 2026-12-21)
+
+With `--gdb-index` alone, keep the relocated input to a fresh,
+multi-shard compression until the index pass can borrow it. Match
+the decoded length and every encoded byte, including the header,
+against the section in the completed image. This also covers
+duplicate names, script placement and late writes. Any mismatch
+takes the ordinary decoding path. Exclude explicit incremental
+compression, single streams and sections beyond the decoder's
+size limit. Keep at most one buffer per index input. Name discovery
+may skip the optional string and line tables, so limit each of those
+to 512 MiB. An uncapped trial kept Bevy's 805 MiB string table with
+no clear elapsed-time benefit.
+
+Whole-link times against `ce3a350dc3` on warm ext4 with fresh output,
+automatic workers and caching off unless shown. Kernel and Mold used
+four balanced pairs with caching off. Other rows used two.
+
+| With `--gdb-index` | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: |
+| kernel, zlib | 959 → 852 | −10.8% | −11.8% |
+| kernel, zstd | 865 → 822 | −4.8% | −6.0% |
+| Mold, zlib | 475 → 349 | −27.2% | −26.6% |
+| Mold, zstd | 402 → 306 | −23.6% | −22.6% |
+| Zed, zlib | 948 → 936 | −1.2% | +0.3% |
+| Zed, zstd | 908 → 889 | −2.1% | −2.2% |
+| Clang, zlib | 5759 → 4580 | −20.5% | −19.8% |
+| Clang, zstd | 4549 → 3941 | −13.4% | −12.4% |
+| Bevy, zlib | 4453 → 4036 | −9.4% | −7.8% |
+| Bevy, zstd | 4115 → 3739 | −9.1% | −7.2% |
+| kernel, zlib and private empty cache | 972 → 868 | −10.7% | −7.3% |
+| Mold, zlib and private empty cache | 528 → 348 | −34.0% | −32.9% |
+
+Across 17 timings, both Mold codecs and the zlib kernel with caching
+off cleared the 1% margin on both clocks with Holm correction.
+Treat the other changes as descriptive. Zed was close either way.
+At two workers the zlib kernel took 2686 → 2156 ms and Mold took
+1706 → 1181 ms. The raw controls and the combined split-file path
+do not retain compression inputs.
+
+Separate stats and no-fork counter runs put the zlib index pass at
+161 → 54 ms on the kernel and 170 → 13 ms on Mold. Total CPU fell
+13% and 21% respectively. With zstd the CPU reductions were 6% and 14%.
+Retaining original bytes can increase peak RSS. Two opposite-order
+no-fork zlib runs measured 2615 → 2851 MiB on the kernel,
+2211 → 2223 MiB on Mold, 22680 → 23148 MiB on Bevy and
+32049 → 32281 MiB on Clang.
+
+All output bytes matched. Bevy still had a full symbol table.
+Clang, Zed and the kernel had unit and address tables only. The
+kernel warning and Mold's warning and omission of the incomplete
+index persisted. Cross-checks covered 144 links with caching off
+and 144 explicit incremental links, both ELF drivers, one and eight
+workers, six targets, both byte orders and both codecs plus raw
+DWARF. GDB read types, values and functions from 48 Rust DWARF 4/5
+links and read data and source locations from twelve C links.
+
 ## ELF relinks with a large version script (i9-14900K, 2026-12-20)
 
 Even an unchanged Bevy link checks the 195 MiB export list. The existing

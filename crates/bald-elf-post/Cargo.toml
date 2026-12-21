@@ -42,5 +42,8 @@ bald-output-patch.workspace = true
 bald-output-populate.workspace = true
 memmap2.workspace = true
 
+[dev-dependencies]
+bald-test-support-par.workspace = true
+
 [lints]
 workspace = true

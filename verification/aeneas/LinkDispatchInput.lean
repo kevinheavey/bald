@@ -119,15 +119,21 @@ def invoke (env : Environment) (n tag : Std.U32) (buf : Buffer)
 /-- The same output for every well-indexed object, job and input symbol. -/
 def Applied (k : Kind) (buf : Buffer) (i : Std.Usize) (base off : Std.U64)
     (t : bald_elf_replace_reloc.Target) (a : Std.I64) (dst : Buffer) : Prop :=
-  ∀ (env : Environment) (n : Std.U32),
-    invoke env n (code k) buf i base off t a = ok (some dst)
+  ∀ (n : Std.U32) (ctx : Prepared n (code k) t.size) (syms : Values.Input n t.address),
+    atSite ctx.input syms.toTable n (code k) buf i base off a = ok (some dst)
+
+theorem Applied.invoke_at {k : Kind} {buf : Buffer} {i : Std.Usize} {base off : Std.U64}
+    {t : bald_elf_replace_reloc.Target} {a : Std.I64} {dst : Buffer}
+    (h : Applied k buf i base off t a dst) (env : Environment) (n : Std.U32) :
+    invoke env n (code k) buf i base off t a = ok (some dst) :=
+  h n (env.dispatch n (code k) t.size) (env.symbols n t.address)
 
 theorem applied {k : Kind} {buf : Buffer} {i : Std.Usize} {base off : Std.U64}
     {t : bald_elf_replace_reloc.Target} {a : Std.I64} {dst : Buffer}
     (ord : k ≠ .literal) (small : buf.val.length + 8 ≤ Std.Usize.max)
     (okWrite : Fresh.project k buf i base off t a = ok (some dst)) :
     Applied k buf i base off t a dst := by
-  intro env n
-  exact atSite_writes (env.dispatch n (code k) t.size) (env.symbols n t.address) ord small okWrite
+  intro _ ctx syms
+  exact atSite_writes ctx syms ord small okWrite
 
 end LinkReference.Dispatch

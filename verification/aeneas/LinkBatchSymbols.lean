@@ -1,0 +1,111 @@
+import LinkLocalFind
+import LinkDispatchInput
+
+/-! Project the selected definitions once per input object. Both replays
+use the input symbol number to read the same table. Unused symbols need
+not resolve. A missing definition at an active site is never a zero. -/
+open Aeneas Aeneas.Std Result Relr.Elf Relr.Elf.Objects
+open Relr.Extracted.Reader LinkLayout LinkObjects LinkPlan LinkReference.Extracted
+namespace LinkReference.Batch
+set_option maxRecDepth 8192
+set_option maxHeartbeats 2000000
+open bald_resolve_binding.bald_resolve_types
+
+structure Symbols where
+  firstGlobal : Std.Usize
+  rows : List (Option Destination)
+  fits : rows.length ≤ Std.Usize.max
+
+private def choose (select : SelectorFn) (j : Job) (l : Layout) (g : Global)
+    (idx : Nat) (b : ByteArray) (f : FileInfo) (n : Nat) : Option Destination :=
+  if n ≠ 0 ∧ n < firstNonlocal f then
+    match (LocalValue.find l idx b f n).match with
+    | .ok t => some t
+    | _ => none
+  else
+    let key := symbolAt idx f n
+    match (select j l g key.1 key.2).match with
+    | .ok (.resolved t) => some t
+    | _ => none
+
+def collect (select : SelectorFn) (j : Job) (l : Layout) (g : Global)
+    (idx : Nat) (b : ByteArray) (f : FileInfo) : Symbols :=
+  ⟨scalar (firstNonlocal f),
+    (List.range (count f)).map (choose select j l g idx b f),
+    by simp [count]⟩
+
+variable {select : SelectorFn} {j : Job} {l : Layout} {g : Global}
+  {idx : Nat} {f : FileInfo} {x : Action} {t : Destination}
+
+/-- The global row in the translated lookup starts exactly at sh_info. -/
+theorem boundary {b : ByteArray} (read : readInfoAs 8 1 b = .ok f)
+    (size : b.size ≤ Std.Usize.max) (partition : Partitioned f)
+    (select : SelectorFn) (j : Job) (l : Layout) (g : Global) (idx : Nat) :
+    let first := (collect select j l g idx b f).firstGlobal.val
+    first = number b (number b 40 8 + f.table*64 + 44) 4 ∧
+      ∀ {i sym}, f.symbols[i]? = some sym → (i < first ↔ sym.binding = 0) := by
+  obtain ⟨_,_,_,st,_,_,_,_,limit,_,_,_,total,_⟩ := tables read
+  have small : firstNonlocal f ≤ Std.Usize.max := by have := partition.bound; omega
+  have eq : (collect select j l g idx b f).firstGlobal.val = firstNonlocal f :=
+    (BitVec.toNat_ofNat ..).trans (Nat.mod_eq_of_lt (by scalar_tac))
+  dsimp only
+  rw [eq]
+  exact ⟨firstNonlocal_input read,fun h => partition.local_iff h⟩
+
+/-- Route ordinary input locals to the planner and other references to
+the binding selector. The null row takes the anonymous-target path. -/
+theorem collected {r : Request} {ms : List ByteArray} {out b : ByteArray} {a : Site}
+    (ready : prepare r = .ok j) (image : Implements j l out) (pick : correct select j l)
+    (archive : r.members = .ok ms) (member : (r.regular ++ ms)[idx]? = some b)
+    (read : readInfoAs 8 1 b = .ok f) (size : b.size ≤ Std.Usize.max)
+    (partition : Partitioned f) (live : a ∈ sites j.source (oracle j.source.input)) (den : x.denotes a)
+    (indexed : x.indexed idx f) (g : Global) :
+    ∃ t, (collect select j l g idx b f).rows[x.row.sym.val]? = some (some t) ∧
+      Addressed t a.kind (place l (oracle j.source.input) a).target := by
+  obtain ⟨_,_,_,_,_,sym,weak⟩ := den
+  have key := indexed.2
+  rw [sym,weak] at key
+  by_cases here : x.row.sym.val ≠ 0 ∧ x.row.sym.val < firstNonlocal f
+  · have ix := Nat.lt_of_lt_of_le here.2 partition.bound
+    have slot := Array.getElem?_eq_getElem ix
+    have binding := (partition.local_iff slot).mp here.2
+    simp only [symbolAt,ite_eq_right here.1,slot,markerRef,ite_eq_left binding,Prod.mk.injEq] at key
+    obtain ⟨t,run,target⟩ := LocalValue.found ready image archive member read size
+      (n := x.row.sym) indexed.1 slot binding live key.1.symm key.2.symm
+    exact ⟨t,by simp [collect,indexed.1,choose,here,run],target⟩
+  · obtain ⟨t,run,target⟩ := pick live g
+    exact ⟨t,by simp [collect,indexed.1,choose,here,key,run],target⟩
+
+namespace Symbols
+
+def ids (s : Symbols) := (List.range s.rows.length).map (scalar (ty := .U32))
+
+def row (s : Symbols) : Slice Std.U32 :=
+  .from (s.ids.drop s.firstGlobal.val) (by simp [ids]; have := s.fits; omega)
+
+def flag (t : Destination) : Std.U8 := if t.weak_undefined then 64#u8 else 0#u8
+
+def slice {α : Type} (s : Symbols) (p : Destination → α) : Slice α :=
+  .from (s.rows.map fun o => p (o.getD Binding.nullTarget)) (by simpa using s.fits)
+
+variable {s : Symbols} {n : Std.U32}
+
+theorem idAt (hit : s.rows[n.val]? = some (some t)) :
+    s.ids[n.val]? = some n := by
+  have lt := (List.getElem?_eq_some_iff.mp hit).choose
+  have same : (scalar n.val : Std.U32) = n := by
+    apply UScalar.eq_of_val_eq
+    change (BitVec.ofNat 32 n.val).toNat = _
+    rw [BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by scalar_tac)]
+  simp [ids,lt,same]
+
+theorem globalId (hit : s.rows[n.val]? = some (some t)) (gl : s.firstGlobal.val ≤ n.val) :
+    s.row.val[n.val - s.firstGlobal.val]? = some n := by
+  simpa [row,List.getElem?_drop,Nat.add_sub_of_le gl] using idAt hit
+
+theorem entry {α : Type} (p : Destination → α) (hit : s.rows[n.val]? = some (some t)) :
+    (s.slice p).val[n.val]? = some (p t) := by
+  simp [slice,hit]
+
+end Symbols
+end LinkReference.Batch

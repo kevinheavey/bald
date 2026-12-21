@@ -281,3 +281,64 @@ fn unnamed_namespaces_keep_gdb_scope_and_empty_names_fail_closed() {
         }
     }
 }
+
+#[test]
+fn absolute_origins_keep_their_own_units_scope() {
+    // All three units use matching local indices. An origin in another
+    // batch inherits that batch's namespace, even on a backward edge.
+    let (unit, mut abbrev, reference) = fixture(4, false, Endian::Little);
+    let form = abbrev.windows(2).position(|w| w == [0x31, 0x13]).unwrap() + 1;
+    abbrev[form] = 0x10; // DW_FORM_ref_addr
+    let target = Le::get_at::<u32>(&unit, reference) as usize;
+    let namespace = unit.windows(7).position(|w| w == b"fixture").unwrap();
+    let mut info = unit.repeat(3);
+    for (i, bytes) in info.chunks_exact_mut(unit.len()).enumerate() {
+        bytes[namespace..namespace + 7].copy_from_slice(format!("scope_{i}").as_bytes());
+        let offset = ((i + 1) % 3) * unit.len() + target;
+        Le::put_at(bytes, reference, u32::try_from(offset).unwrap());
+    }
+    let mut missing = units::<false>(&info, Endian::Little).unwrap();
+    let sections = DebugSections { info: &info, abbrev: &abbrev, ..DebugSections::default() };
+    let strings = Strings { strings: &[], offsets: &[], line_strings: &[], lines: &[] };
+    for _ in 0..2 {
+        let Discovery::Complete(units) =
+            bald_test_support_par::par(|par| discover(par, &sections, &strings, &missing)).unwrap()
+        else {
+            panic!("cross-unit origins declined")
+        };
+        assert_eq!(units.len(), 3);
+        for (request, contribution) in missing.iter().zip(units) {
+            assert_eq!(request.offset, contribution.unit_offset);
+            let i = request.offset as usize / unit.len();
+            let expected = format!("scope_{}::probe\0", (i + 1) % 3);
+            assert!(contribution.names.windows(expected.len()).any(|name| name == expected.as_bytes()), "{i}");
+        }
+        missing.reverse(); // Also use the unordered offset index.
+    }
+}
+
+#[test]
+fn serial_fallback_resolves_a_long_chain_through_earlier_units() {
+    let (unit, mut abbrev, reference) = fixture(4, false, Endian::Little);
+    let form = abbrev.windows(2).position(|w| w == [0x31, 0x13]).unwrap() + 1;
+    abbrev[form] = 0x10; // DW_FORM_ref_addr
+    // The last origin chain exceeds a cold cache's depth limit. The
+    // serial pass resolves each prior unit before it is referenced.
+    let mut info = unit.repeat(130);
+    let namespace = unit.windows(7).position(|w| w == b"fixture").unwrap();
+    for (i, bytes) in info.chunks_exact_mut(unit.len()).enumerate().skip(1) {
+        bytes[namespace..namespace + 7].copy_from_slice(b"another");
+        let previous = (i - 1) * unit.len() + reference - 1;
+        Le::put_at(bytes, reference, u32::try_from(previous).unwrap());
+    }
+    let missing = units::<false>(&info, Endian::Little).unwrap();
+    let sections = DebugSections { info: &info, abbrev: &abbrev, ..DebugSections::default() };
+    let strings = Strings { strings: &[], offsets: &[], line_strings: &[], lines: &[] };
+    let Discovery::Complete(units) =
+        bald_test_support_par::par(|par| discover(par, &sections, &strings, &missing)).unwrap()
+    else {
+        panic!("serial fallback declined")
+    };
+    let expected = b"fixture::probe\0";
+    assert!(units[129].names.windows(expected.len()).any(|name| name == expected));
+}
