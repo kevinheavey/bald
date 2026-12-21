@@ -30,7 +30,10 @@ def header (b : ByteArray) (names : Ar.LongNames) (pos : Nat) : ResultOf Header 
     bytes b (pos+59) == 10) "bad thin archive header"
   let _ ← Ar.decimal b (pos+48) 10
   let colon := (List.range 16).find? fun i => bytes b (pos+i) == 58
-  let endName := colon.getD 16
+  -- GNU ar may leave the original slash terminator in column 16
+  -- when replacing a 15-byte name with a long-name table offset.
+  let endField := if bytes b (pos+15) == 47 then 15 else 16
+  let endName := colon.getD endField
   let off ← Ar.decimal b (pos+1) (endName-1)
   let some raw := names.lookup off | throw "bad thin archive name offset"
   let some path := String.fromUTF8? raw | throw "invalid UTF-8 thin archive path"
@@ -38,7 +41,7 @@ def header (b : ByteArray) (names : Ar.LongNames) (pos : Nat) : ResultOf Header 
     | none => pure none
     | some i => do
       need (bytes b (pos+i-1) != 32) "padded thin archive name offset"
-      some <$> Ar.decimal b (pos+i+1) (15-i)
+      some <$> Ar.decimal b (pos+i+1) (endField-i-1)
   return ⟨path,origin⟩
 
 structure Directory where
@@ -90,19 +93,19 @@ def fetch (fs : Files) (h : Header) : ResultOf ByteArray := do
   let (names,start) ← Ar.memberStart b first
   nested b names pos ((b.size-start)/60) start
 
-def member (mode : ReadMode) (b : ByteArray) (fs : Files) (d : Directory) (base : Nat) (pos : Nat) :
+def member (decode : Ar.Reader) (mode : ReadMode) (b : ByteArray) (fs : Files) (d : Directory) (base : Nat) (pos : Nat) :
     ResultOf Ar.Member := do
   let h ← header b d.names pos
   let data ← fetch fs h
-  let u ← unitFile (base+(pos-d.start)/60) data mode
+  let u ← decode (base+(pos-d.start)/60) data mode
   return ⟨pos,data,Ar.published mode u.object,h.path.toUTF8⟩
 
 def members (b : ByteArray) (fs : Files) (base : Nat) (whole : Bool)
-    (mode : ReadMode) :
+    (mode : ReadMode) (decode : Ar.Reader := @unitFile) :
     ResultOf (List ByteArray) := do
   let d ← directory b whole
   let ps ← positions b d
-  let ms ← ps.mapM (member mode b fs d base)
+  let ms ← ps.mapM (member decode mode b fs d base)
   need (d.index.all fun es => decide (es = Ar.expected ms)) "thin archive index mismatch"
   return ms.map Ar.Member.data
 
@@ -112,9 +115,10 @@ inductive Archive where
   | regular (b : ByteArray)
   | thin (b : ByteArray) (fs : Thin.Files)
 
-def Archive.lazyMembers (a : Archive) (base : Nat) (mode : ReadMode := .reference) : ResultOf (List ByteArray) :=
+def Archive.lazyMembers (a : Archive) (base : Nat) (mode : ReadMode := .reference)
+    (decode : Ar.Reader := @unitFile) : ResultOf (List ByteArray) :=
   match a with
-  | .regular b => archiveMembers b base mode
-  | .thin b fs => Thin.members b fs base false mode
+  | .regular b => archiveMembers b base mode decode
+  | .thin b fs => Thin.members b fs base false mode decode
 
 end LinkReference

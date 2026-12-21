@@ -140,6 +140,25 @@ if it retains hidden visibility. The history certificate reader still
 requires default visibility. The [static cases](../verification/link_reference_static.py)
 include freestanding GCC and, when installed, Clang programs.
 
+## Mergeable strings and constants
+
+Both audits accept producers that share identical read-only `SHF_MERGE`
+contributions or place a complete contribution at the end of a longer
+one. For example, `"lo\0"` can occupy the final three bytes of
+`"hello\0"`. The names, flags and entry sizes of the two input sections
+must agree. Both still need their own required alignment. A script
+requesting specific placements keeps the ordinary disjoint layout.
+
+The [sharing check](../verification/LinkReferenceSharing.lean) removes
+redundant literal writes from a physical plan, leaving symbol resolution
+and relocation operands intact. Each original field must appear in that
+plan, with the same width, address, file offset, target and addend.
+The [proofs](../verification/LinkReferenceSharingProofs.lean) recover
+each original input byte from loaded memory and show agreement with
+an unshared link. The [tests](../verification/link_reference_sharing.py)
+cover GNU ld's suffix sharing, Bald's repeated constants, stripped
+executables and altered inputs that would require separate storage.
+
 ## Linker-defined symbols
 
 The ordinary static CLI tries [the core linker](../verification/LinkReferenceInput.lean)
@@ -218,7 +237,29 @@ new load, so a large address gap costs no file space.
 The planner consumes live contributions in selector order, including
 exact names, trailing stars, sorting, overlapping selectors and orphan
 insertion. A selector-only body with no matches emits no header.
-Top-level assignments to `.` and output addresses can refer to earlier sections.
+Top-level assignments to `.` and output addresses can refer to earlier
+sections.
+
+Scripts can select custom input names. For instance, `.tables : { *(.lookup*) }`
+can collect read-only lookup tables from a regular object and a library.
+The [input check](../verification/LinkReferenceScriptInputs.lean) uses
+the original selectors before inserting orphans. Every custom name must
+match a selector, including names in archive members that stay dormant.
+The same type and permission checks apply. PROGBITS can be read-only,
+executable or writable, and NOBITS must be writable. Writable executable
+sections remain unsupported.
+
+`SIZEOF_HEADERS` is the ELF header size plus the program header table
+size. Its value can affect whether two outputs share a load. The
+[planner](../verification/LinkReferenceScript.lean) tries feasible load
+counts in ascending order and takes the first whose placement reproduces
+that count. It rejects a script that alternates between two counts with
+no fixed point. The [replay proof](../verification/LinkReferenceScriptAudit.lean)
+recovers the size from the ELF header and shows that the script produces
+the same plan with this size. Both alternate-layout audits use the
+candidate's own header fields. If a producer reserved more rows than it
+emitted, a position based on that estimate can fail the script audit
+even when the ordinary load and relocation checks pass.
 
 Inside a nonempty output section, assignments to `.` can reserve space
 before, between and after inputs. Each contribution is still rounded to
@@ -262,15 +303,18 @@ when both copies matched `KEEP`. The differential test uses one copy,
 and the Lean selection test adds the second.
 
 This subset excludes TLS, frame records, symbol definitions in scripts,
-`SIZEOF_HEADERS`, `DEFINED`, data commands and bodies that move the
+`DEFINED`, data commands and bodies that move the
 counter or test assertions without selecting any live input. COMMON
 allocations appear as synthetic `.bss` inputs.
 
 The [layout suite](../verification/link_reference_layout.py) runs scripts
 with Lean, GNU ld and Bald, compares symbol values, and checks retention,
 sparse BSS, changed scripts, invalid permissions and corrupted directory
-rows. A stress case packs 1,172 input BSS sections into one output section
-and runs under Linux's 64 KiB program header table limit.
+rows. It compares GNU orphan insertion, nested sort keys and `REVERSE`
+with GNU ld and Bald's `--flavor ld.bfd`. For example, reverse name order
+preserves input order for equal names. Bald's default mode can use
+different rules. A stress case packs 1,172 input BSS sections into one
+output section and runs under Linux's 64 KiB program header table limit.
 
 ## Frame records
 
@@ -908,7 +952,8 @@ covers both generated functions and the proofs of agreement.
 
 The input profile covers regular ELF64 little-endian relocatables,
 nonempty ordinary `.text`, `.rodata`, `.data` PROGBITS contributions,
-`.bss` NOBITS and dotted subsections, local and section-symbol references,
+`.bss` NOBITS and dotted subsections, [script-selected custom
+names](#script-placement), local and section-symbol references,
 default, hidden and protected global and weak symbols, absolute definitions,
 nonempty global `STT_OBJECT` COMMON declarations,
 COMDAT, GNU section retention, optional section GC, the frame records
@@ -926,7 +971,9 @@ alignment is equivalent to one. COMMON requires a positive alignment.
 Mergeable read-only constants keep their input layout.
 The reference accepts whole fixed-width units without relocations.
 String sequences must end in a zero code unit of width 1, 2, 4 or 8.
-The external audit requires these contributions to survive intact.
+The audits allow [shared storage](#mergeable-strings-and-constants)
+when each contribution still has a single base address. They do not
+support splitting or reordering the entries within a contribution.
 Every nonempty lazy archive needs a [GNU index](../verification/LinkAr.lean).
 A whole archive may omit the index. Each present index must agree with
 its own members, even in an unused archive. The [whole-archive proofs](../verification/LinkReferenceWholeProofs.lean)

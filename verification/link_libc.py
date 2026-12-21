@@ -120,6 +120,10 @@ def link(ref, bald, name, source, flags=(), stdout=b""):
     run(ref, "-o", name+".repeat", *ARGS, obj)
     require(out.read_bytes() == Path(name+".repeat").read_bytes(), "unstable startup")
     exercise(out, stdout)
+    eager = Path(name+".now")
+    run(ref, "-o", eager, "-z", "now", *ARGS, obj)
+    run(ref, "--check", eager, "-z", "now", *ARGS, obj)
+    exercise(eager, stdout)
     for linker, extra in [("gnu", ["-fuse-ld=bfd"])] + ([("bald", ["-B./bin/"])] if bald else []):
         other = Path(name+"-"+linker)
         run("gcc", *extra, "-pie", "-o", other, obj, "-pthread")

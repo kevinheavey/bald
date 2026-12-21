@@ -53,11 +53,11 @@ def index (rows : List Unwind.Row) := rows.mergeSort fun x y => x.span.start ≤
 /-- Section directory rows for the synthetic sections have no input
 identity and never become relocation targets. Both share a read-only load.
 Header PC and FDE offsets are relative to .eh_frame_hdr itself. -/
-def write (base file : Nat) (records : List Live) :
+def write (base file : Nat) (records : List Live) (cie := Cfi.cie) :
     ResultOf Contribution := do
   if records.isEmpty then return {}
-  let mut cells := (literalCells file Cfi.cie).toArray
-  let mut off := Cfi.cie.length
+  let mut cells := (literalCells file cie).toArray
+  let mut off := cie.length
   let mut rows := []
   for r in records do
     let pc ← relative r.span.start (base+off+8)

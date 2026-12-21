@@ -1,4 +1,5 @@
 import LinkReferenceAgreement
+import LinkReferenceScriptAudit
 
 /-! The loader-facing contract has no canonical literals for file offsets,
 load addresses or section order. A validated producer and the reference
@@ -61,7 +62,7 @@ instance (j : Job) (l : Layout) (b : ByteArray) : Decidable (Header j l b) := by
   infer_instance
 
 def Mapping (j : Job) (l : Layout) (b : ByteArray) : Prop :=
-  Header j l b ∧ Positioned j l ∧
+  Header j l b ∧ Positioned j l (Packing.ScriptLayout.tableSize b) ∧
   (∀ h ∈ loads b, Static b.size h) ∧ (loads b).Pairwise NextLoad ∧
   ∀ p ∈ j.parts, ∃ h ∈ loads b, Houses p (atId l p.block.id) h
 
@@ -136,7 +137,8 @@ theorem implements (ok : Executable j b) (scope : Supported j) : Implements j (l
     headRead (c := ⟨20,4,1⟩) ok (by simp [elfHeader]),entry ok,
     headRead (c := ⟨52,2,64⟩) ok (by simp [elfHeader]),
     headRead (c := ⟨54,2,56⟩) ok (by simp [elfHeader]),Nat.le_refl _,body,by omega,scope.2.1.1,
-    by rw [ok.1.1]; exact scope.2.2.2.2.1⟩,positioned ok.2.placed,?_,order j,?_⟩
+    by rw [ok.1.1]; exact scope.2.2.2.2.1⟩,
+    positioned ok.2.placed (Packing.ScriptLayout.positions ok scope.2.1.2.2),?_,order j,?_⟩
   · intro d mem
     have top := scope.1
     have power : page &&& (page - 1) = 0 := by decide

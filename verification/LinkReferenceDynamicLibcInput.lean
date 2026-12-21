@@ -1,5 +1,4 @@
-import LinkReferenceDynamic
-import LinkReferenceInput
+import LinkReferenceDynamicCxx
 import LinkReferenceTls
 
 /-! Linux x86-64 glibc startup. Pack one PIE object's code after a
@@ -41,6 +40,7 @@ def family (p : Part) :=
   if LinkObjects.isTls p.flags then (if p.zeroFill then ".tbss" else ".tdata")
   else if p.flags &&& 4 != 0 then ".text"
   else if p.flags &&& 1 != 0 then ".data"
+  else if isExceptionTable p.name then ".gcc_except_table"
   else ".rodata"
 
 structure Group where
@@ -76,14 +76,14 @@ structure Input where
   entry : Nat
   internal : List Site
   resolve : Resolve
+  exceptions : Option Cxx.Input
 
-def read (loader : Name) (b : ByteArray) : Except String Input := do
+def read (loader : Name) (b : ByteArray) (now : Bool := false) : Except String Input := do
   need (loader.head? == some 47 && !loader.contains 0 && loader.length < 4096) "invalid interpreter"
   let f ← readInfoAs 8 1 b
-  inspectSections b f
-  let u ← LinkObjects.unitFile 0 b .runtime
-  need (u.object.groups.isEmpty && u.absolute.isEmpty &&
-    u.object.defs.all (·.common.isNone)) "unsupported group, absolute or COMMON definition"
+  let (u,exceptions) ← Cxx.read b f
+  need (u.absolute.isEmpty && u.object.defs.all (·.common.isNone))
+    "unsupported absolute or COMMON definition"
   let (eh,parts) := u.parts.partition (·.block.unwind)
   let frames := (← eh.mapM (Frames.read [b])).flatten
   need (parts.all fun p => p.block.markers.isEmpty &&
@@ -91,7 +91,8 @@ def read (loader : Name) (b : ByteArray) : Except String Input := do
     "unsupported marker, alignment or ordinary BSS"
   let globals := f.symbols.toList.filter fun s => s.binding != 0
   need (decide (globals.map Objects.Symbol.name).Nodup && globals.all fun s =>
-    s.binding == 1 && s.other == 0 && s.name != ascii "_start" && s.name != start.name)
+    (s.binding == 1 && s.other == 0 && s.name != ascii "_start" && s.name != start.name) ||
+      (exceptions.isSome && s.name == Cxx.reference))
     "expected unique strong names without startup definitions"
   let some main := globals.find? (·.name == ascii "main") | throw "missing main"
   let groups ← (parts.map family).eraseDups.mapM (pack b f parts)
@@ -101,17 +102,24 @@ def read (loader : Name) (b : ByteArray) : Except String Input := do
   let entry := owner.addr + main.value
   let exported := {main with sect := text.piece.sec.index, value := entry}
   let undefs := globals.filter fun s => s.sect == 0 && s.name != ascii "_GLOBAL_OFFSET_TABLE_"
-  let resolved ← undefs.mapM (resolveImport (functions.map fun i => ⟨i,false⟩))
+  let scope := if exceptions.isSome then functions ++ Cxx.functions else functions
+  let resolved ← undefs.mapM (resolveImport (scope.map fun i => ⟨i,false⟩))
   let keys := undefs.map fun s => key s.name
   let resolve : Resolve := fun k => u.object.defs.find? (·.key == k)
-  let mut calls := [call]
+  let mut refs := [call]
   let mut internal := []
   for g in groups do
     for x in g.slots do
       for r in x.part.block.sites do
         if r.kind == .literal then continue
-        need (g.piece.label == ".text") "expected text relocations"
         let some k := r.key | throw "missing PIE target"
+        if exceptions.any (·.slot == x.part.block.id) then
+          let idx := keys.idxOf k
+          need (k == key Cxx.personality && idx < keys.length && r.kind == .abs64 &&
+            r.offset == 0 && r.addend == 0) "invalid C++ personality pointer"
+          refs := ⟨x.addr,idx+2,false,0⟩ :: refs
+          continue
+        need (g.piece.label == ".text") "expected text relocations"
         if let some d := resolve k then
           need ((if d.kind == 6 then r.kind == .signed32 || r.kind == .abs64 else
             r.kind == .pc32 || r.kind == .pc64 || r.kind == .plt32) &&
@@ -122,11 +130,17 @@ def read (loader : Name) (b : ByteArray) : Except String Input := do
           let idx := keys.idxOf k
           need (idx < keys.length && r.kind == .plt32 && r.addend == -4 && r.offset > 0 &&
             [0xe8,0xe9].contains (text.piece.content.getD (offset-1) 0)) "expected libc PLT32 branch"
-          calls := ⟨offset,idx+2,true,2^64-4⟩ :: calls
-  let (imports,refs) ← importSlots (start::resolved) calls.reverse
-  let j : Job := ⟨ascii "<main>",groups.map Group.piece,[⟨exported,none⟩],imports,[],refs,
-    some (loader,0),[],[soname],[]⟩
-  let j ← FrameIndex.attach plan j frames fun m => groups.flatMap (Group.bases m)
-  return ⟨j,groups,entry,internal,resolve⟩
+          refs := ⟨offset,idx+2,true,2^64-4⟩ :: refs
+  let (imports,assigned) ← importSlots (start::resolved) refs.reverse
+  let (calls,pointers) := assigned.partition Reference.call
+  let j : Job :=
+    {soname := ascii "<main>", pieces := groups.map Group.piece,
+     exports := [⟨exported,none⟩], imports, calls, pointers, startup := some (loader,0),
+     needed := (imports.map Import.provider).eraseDups, now}
+  let placement := fun m => groups.flatMap (Group.bases m)
+  let j ← match exceptions with
+    | some x => Cxx.attach x j placement
+    | none => FrameIndex.attach plan j frames placement
+  return ⟨j,groups,entry,internal,resolve,exceptions⟩
 
 end LinkReference.Dynamic.Libc

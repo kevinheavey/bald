@@ -1,4 +1,5 @@
 import LinkReferenceLoad
+import LinkReferenceScriptInputs
 import LinkReferenceThin
 import LinkReferenceOrigin
 
@@ -13,22 +14,28 @@ structure Request where
   gc : Bool := false
   options : LinkOptions := {}
 
-private def ordinary (n : List Nat) (flags kind : Nat) : Bool :=
+private def ordinary (rs : Packing.ScriptLayout.Rules) (n : List Nat) (flags kind : Nat) : Bool :=
   let name := String.ofList (n.map Char.ofNat)
   let family := fun (base : String) => name == base || name.startsWith (base ++ ".")
+  let custom := !n.isEmpty && Packing.ScriptLayout.named rs name
   match flags &&& 0x407, kind with
   | 0x403, 1 => family ".tdata"
   | 0x403, 8 => family ".tbss"
-  | 6, 1 => family ".text"
-  | 2, 1 => family ".rodata" || isUnwind n
+  | 6, 1 => family ".text" || custom
+  | 2, 1 => family ".rodata" || isUnwind n || custom
   | 2, 0x70000001 => isUnwind n
-  | 3, 1 => family ".data"
-  | 3, 8 => family ".bss"
+  | 3, 1 => family ".data" || custom
+  | 3, 8 => family ".bss" || custom
   | _, _ => false
+
+def isExceptionTable (name : List Nat) :=
+  name == ".gcc_except_table".toList.map Char.toNat ||
+    (".gcc_except_table.".toList.map Char.toNat).isPrefixOf name
 
 /-- Reject unsupported allocated sections and executable stack requests
 even in archive members which a particular link does not extract. -/
-def inspectSections (b : ByteArray) (f : FileInfo) : ResultOf Unit := do
+def inspectSections (b : ByteArray) (f : FileInfo) (rs : Packing.ScriptLayout.Rules := [])
+    (exceptions := false) : ResultOf Unit := do
   need (f.symbols.toList.all fun sym => sym.sect != shnCommon || sym.binding == 1)
     "expected global COMMON declaration"
   let some strings := f.sections[number b 62 2]? | throw "no section names"
@@ -48,8 +55,9 @@ def inspectSections (b : ByteArray) (f : FileInfo) : ResultOf Unit := do
         members := id :: members
     if s.flags &&& 2 != 0 && s.size > 0 then
       let a := number b (atHeader+48) 8
-      need (ordinary name s.flags s.kind)
-        "expected ordinary .text, .rodata, .eh_frame, .data or zero-fill .bss or TLS data"
+      need (ordinary rs name s.flags s.kind ||
+        (exceptions && s.flags == 2 && s.kind == 1 && isExceptionTable name))
+        "expected ordinary code, data, .eh_frame, TLS or a compatible script-selected input"
       need (a == 0 || maxAlignment % a == 0) "invalid section alignment"
     if s.kind == 4 || s.kind == 9 then
       need (s.info > 0 && s.info < f.sections.size) "bad relocation target"
@@ -57,8 +65,8 @@ def inspectSections (b : ByteArray) (f : FileInfo) : ResultOf Unit := do
   need (f.sections.toList.all fun s => s.flags &&& 0x200 == 0 || members.contains s.index)
     "section without group"
 
-def inspect (b : ByteArray) : ResultOf Unit := do
-  inspectSections b (← readInfoAs 8 1 b)
+def inspect (b : ByteArray) (rs : Packing.ScriptLayout.Rules := []) : ResultOf Unit := do
+  inspectSections b (← readInfoAs 8 1 b) rs
 
 def Contained (j : Job) :=
   ∀ a ∈ sites j.source (oracle j.source.input),
@@ -93,11 +101,12 @@ instance (j : Job) : Decidable (Supported j) := by
 /-- The final group of GNU archives is searched as one pool. Each
 directory uses offsets relative to its own file. Object numbers continue
 across archive boundaries, including members with no exports. -/
-def archiveGroup (base : Nat) : List Archive → optParam ReadMode .reference → ResultOf (List ByteArray)
-  | [], _ => pure []
-  | b :: rest, mode => do
-    let files ← b.lazyMembers base mode
-    let others ← archiveGroup (base + files.length) rest mode
+def archiveGroup (base : Nat) : List Archive → optParam ReadMode .reference →
+    optParam Ar.Reader (@unitFile) → ResultOf (List ByteArray)
+  | [], _, _ => pure []
+  | b :: rest, mode, decode => do
+    let files ← b.lazyMembers base mode decode
+    let others ← archiveGroup (base + files.length) rest mode decode
     return files ++ others
 
 def Request.members (r : Request) : ResultOf (List ByteArray) :=
@@ -106,7 +115,8 @@ def Request.members (r : Request) : ResultOf (List ByteArray) :=
 private def decode (r : Request) : ResultOf Job := do
   need (r.options.definitions.all fun a => a.value < 2^64) "assignment outside ELF64"
   let members ← r.members
-  for b in r.regular ++ members do inspect b
+  let rs := Packing.ScriptLayout.rules r.options
+  for b in r.regular ++ members do inspect b rs
   parseWith r.regular members r.gc r.options .reference
 
 def prepare (r : Request) : ResultOf Job := do

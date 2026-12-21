@@ -10,11 +10,11 @@ inductive Stage where
   | required (files : List Whole.Input)
   | group (archives : List Archive)
 
-def inspectAll : List ByteArray → ResultOf Unit
+def inspectAll (rs : Packing.ScriptLayout.Rules) : List ByteArray → ResultOf Unit
   | [] => pure ()
   | b :: tail => do
-    inspect b
-    inspectAll tail
+    inspect b rs
+    inspectAll rs tail
 
 /-- Recover a physical member by its input slot. An object can occur
 more than once or have no externally visible declarations. -/
@@ -27,7 +27,7 @@ def member (base : Nat) (files : List ByteArray) (o : Object) : ResultOf ByteArr
 def advance (opt : LinkOptions) (reg : List ByteArray) (archives : List Archive)
     (mode : ReadMode := .reference) : ResultOf (List ByteArray) := do
   let files ← archiveGroup reg.length archives mode
-  inspectAll files
+  inspectAll (Packing.ScriptLayout.rules opt) files
   let (i,_,_) ← decodeWith reg files opt mode
   let added ← ((select i).drop i.regular.length).mapM (member reg.length files)
   return reg ++ added

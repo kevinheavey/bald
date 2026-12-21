@@ -133,3 +133,42 @@ provides the throw, panic and handlers. The linked libraries need no
 personality routines or language-specific exception tables. The glibc
 replay separately omits frame pointers and uses backtrace to recover
 the exact return addresses of two nested calls in a PIE.
+
+## C++ exceptions in a PIE
+
+The x86-64 [glibc frontend](link-tls.md#glibc-startup) also links a
+single GCC object with a GNU as zPLR CIE. The object can contain both
+a cleanup and a catch-all handler. No host executable has to catch the
+exception on its behalf.
+
+```sh
+python3 verification/link_libc_cxx.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
+```
+
+The [reader](../verification/LinkReferenceDynamicCxxInput.lean) checks
+the indirect CIE personality reference, its weak hidden COMDAT pointer
+and the PC32 relocations for each function and its language-specific
+data area (LSDA). Each LSDA in `.gcc_except_table` uses the function
+start as its base and a ULEB128 call-site table. Calls must be ordered
+and disjoint, with landing pads inside the same function. An action
+can select the single null catch-all type. Typed catches, RTTI
+relocations, chained actions and mixed CIE encodings are unsupported.
+
+The [writer](../verification/LinkReferenceDynamicCxx.lean) packs the
+read-only tables, rewrites both kinds of signed PC-relative pointer
+and emits an absolute relocation to `__gxx_personality_v0@CXXABI_1.3`
+in writable data. The ABI also includes begin/end catch, libstdc++'s
+out-of-range and bad-allocation throw helpers and libgcc_s's
+`_Unwind_Resume@GCC_3.0`. All dependencies carry version requirements.
+[Libc.personality and Libc.exceptionTable](../verification/LinkReferenceDynamicLibcProofs.lean)
+connect a rebased lookup to the physical frame, its original CFA and
+LSDA bytes, and the indirect personality relocation. The system
+loader, CFA interpreter and exception handling algorithm are external.
+
+The [replay](../verification/link_libc_cxx.py) compares Lean, GNU ld
+and Bald on normal returns and exceptions, including function sections
+and both lazy and eager binding. A destructor increments thread-local
+state during unwinding. The handler sees exactly one increment after
+a failed vector access or an allocation exception. Input and output
+mutations exercise the frame edges, type entry, call sites, personality
+slot and dynamic symbol version.

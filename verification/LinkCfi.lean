@@ -11,6 +11,13 @@ open Relr.Elf Relr.Elf.Objects
 def cie : List Nat :=
   [20,0,0,0, 0,0,0,0, 1,0x7a,0x52,0, 1,0x78,16,1, 0x1b,12,7,8, 0x90,1,0,0]
 
+/-- GNU as zPLR. The CIE's indirect personality pointer (0x9b)
+and each FDE's LSDA and initial PC (0x1b) use signed PC-relative
+four-byte displacements. -/
+def exceptionCie (pointer : List Nat) : List Nat :=
+  [28,0,0,0, 0,0,0,0, 1,0x7a,0x50,0x4c,0x52,0, 1,0x78,16,7,0x9b] ++
+    pointer ++ [0x1b,0x1b,12,7,8,0x90,1,0,0]
+
 def isCie (b : ByteArray) (off : Nat) :=
   Relr.Store.read (bytes b) off 24 == cie
 

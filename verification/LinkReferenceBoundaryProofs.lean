@@ -1,6 +1,5 @@
 import LinkReferenceBoundaries
 import LinkReferenceCommands
-import LinkReferenceStrippedProofs
 
 /-! Recover the ordinary resolution before synthesis and read each
 generated value back from the linked file's actual program headers. -/
@@ -125,19 +124,18 @@ theorem checked_image (ok : check r out) :
   split at ok <;> try contradiction
   exact ⟨_,by assumption,(validate_iff ..).mp ok⟩
 
-theorem audited {l stripped} (ok : audit r out stripped = .ok l) :
-    ∃ p, resolve r (some (loads out)) = .ok p ∧ Implements p.job l out := by
-  unfold audit at ok
+theorem accepted {l stripped accept} (ok : auditWith accept r out stripped = .ok l) :
+    ∃ p, resolve r (some (loads out)) = .ok p ∧ accept p.job l out = true := by
   obtain ⟨_,_,more⟩ := bind_read ok
   obtain ⟨plan,parsed,more⟩ := bind_read more
-  refine ⟨plan,parsed,?_⟩
-  cases stripped
-  · simp only [Bool.false_eq_true,↓reduceIte] at more
-    obtain ⟨found,_,last⟩ := bind_read more
-    obtain ⟨_,valid,done⟩ := bind_read last
-    cases done
-    exact (verifyAt_iff ..).mp (checked valid)
-  · simp only [↓reduceIte] at more
-    exact ((Stripped.audit_iff plan.job out l).mp more).2
+  obtain ⟨_,_,last⟩ := bind_read more
+  obtain ⟨_,valid,done⟩ := bind_read last
+  cases done
+  exact ⟨plan,parsed,checked valid⟩
+
+theorem audited {l stripped} (ok : audit r out stripped = .ok l) :
+    ∃ p, resolve r (some (loads out)) = .ok p ∧ Implements p.job l out := by
+  obtain ⟨plan,parsed,valid⟩ := accepted ok
+  exact ⟨plan,parsed,(verifyAt_iff ..).mp valid⟩
 
 end LinkReference.Boundaries

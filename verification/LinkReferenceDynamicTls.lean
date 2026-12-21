@@ -19,7 +19,8 @@ def piece (b : ByteArray) (strings : Section) (s : Section) : Except String Piec
   let data := if s.kind == 8 then [] else Relr.Store.read (bytes b) s.start s.size
   return ⟨label,s,a,data⟩
 
-def prepare (soname : Name) (b : ByteArray) (f : FileInfo) : Except String Job := do
+def prepare (soname : Name) (b : ByteArray) (f : FileInfo) (now : Bool := false) :
+    Except String Job := do
   need (!soname.isEmpty && !soname.contains 0 && !soname.contains 47) "invalid SONAME"
   let md ← LinkObjects.metadata 0 b .runtime f
   let sections := f.sections.toList
@@ -31,7 +32,7 @@ def prepare (soname : Name) (b : ByteArray) (f : FileInfo) : Except String Job :
   for s in defs do
     need (s.info == 0x16 && parts.any (fun p => p.sec.index == s.sect && s.value < p.sec.size))
       "expected strong TLS definition"
-  return ⟨soname,parts,defs.map (⟨·,none⟩),[],[],[],none,[],[],[]⟩
+  return {soname, pieces := parts, exports := defs.map (⟨·,none⟩), now}
 
 def Published (j : Job) (m : Module) :=
   m.name = j.soname ∧ m.defs = (expected j).drop 1 ∧

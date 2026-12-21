@@ -64,4 +64,38 @@ theorem internal (c : Certificate x b) {f : LinkLayout.Field} (mem : f ∈ x.fie
     LinkLayout.loaded (x.physical b) f = (↑f.target + f.addend) % LinkLayout.modulus :=
   LinkLayout.loaded_ok c.valid mem
 
+open LinkObjects.Unwind
+
+/-- The indirect CIE pointer reaches the location of the versioned
+personality relocation for every load bias. -/
+theorem personality (c : Certificate x b) {e : Cxx.Expected}
+    (has : x.exceptions = some e) (bias : Nat) :
+    rip (bias+(e.cie+19)) (number b (e.cie+19) 4) = bias+e.slot ∧
+    ∃ (i : Nat) (s : Relr.Dynamic.Symbol), c.obj.raw[i]? = some ⟨Cxx.personality,0x12,0,0,0⟩ ∧
+      c.obj.vers.entries[i]? = some (some ⟨Cxx.abi,false,some Cxx.stdlib⟩) ∧
+      c.obj.symbols[i]? = some s ∧ c.obj.rs.head? = some ⟨e.slot,.absolute s 0⟩ := by
+  obtain ⟨_,fit,field,⟨i,_,sym,ver,present,req⟩,_⟩ := c.exceptions e (by simp [has])
+  obtain ⟨s,eq⟩ := Option.isSome_iff_exists.mp present
+  rw [field]
+  exact ⟨displacement fit bias,i,s,sym,ver,eq,by simpa [eq] using req⟩
+
+/-- A lookup anywhere inside the rebased function finds the same FDE
+whose LSDA field leads to the original call-site and action bytes.
+The CFA program following that field is also unchanged. -/
+theorem exceptionTable (c : Certificate x b) {e : Cxx.Expected}
+    (has : x.exceptions = some e) {r : Cxx.Placed} (member : r ∈ e.records)
+    (bias pc : Nat) (inside : Contains ⟨bias+r.row.span.start,r.row.span.size⟩ pc) :
+    (∃ t, output b true true = .ok t ∧ search t.index (pc-bias) = some r.row) ∧
+    rip (bias+(r.row.fde+17)) (number b (r.row.fde+17) 4) = bias+r.lsda ∧
+    Relr.Store.read (bytes b) r.lsda r.payload.length = r.payload ∧
+    Relr.Store.read (bytes b) (r.row.fde+21) r.instructions.length = r.instructions := by
+  obtain ⟨nonempty,_,_,_,rows⟩ := c.exceptions e (by simp [has])
+  obtain ⟨inFile,fit,field,data,code⟩ := rows r member
+  obtain ⟨t,read,ok,_⟩ := FrameIndex.lookup c.frames nonempty
+  rw [field]
+  refine ⟨⟨t,read,(ok.index_exact _ _).mpr ⟨?_,?_⟩⟩,displacement fit bias,data,code⟩
+  · simpa [Cxx.physical,read,Except.toOption] using inFile
+  · simp only [Contains] at inside ⊢
+    omega
+
 end LinkReference.Dynamic.Libc

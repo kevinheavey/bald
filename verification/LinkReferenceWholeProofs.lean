@@ -8,14 +8,14 @@ open LinkObjects LinkObjects.Ar
 
 /-- For an indexed archive, check the index as well as the chain.
 For an unindexed one, start at the first member after any name table. -/
-theorem regular_physical {b base data} (ok : regularMembers b base = .ok data) :
-    ∃ names pos ms, Chain b .reference names base pos ms ∧ data = ms.map Member.data ∧
+theorem regular_physical {decode b base data} (ok : regularMembers b base .reference decode = .ok data) :
+    ∃ names pos ms, Chain b .reference names decode base pos ms ∧ data = ms.map Member.data ∧
       if hasIndex b then Ar.directory b = .ok (expected ms,names,pos)
       else isArchive b ∧ memberStart b 8 = .ok (names,pos) := by
   unfold regularMembers at ok
   split at ok
   · rename_i indexed
-    change archiveMembers b base .reference = .ok data at ok
+    change archiveMembers b base .reference decode = .ok data at ok
     obtain ⟨index,names,pos,ms,head,chain,bytes,eq,_⟩ := Ar.indexed ok
     exact ⟨names,pos,ms,chain,bytes, by rw [ite_eq_left indexed,← eq]; exact head⟩
   · rename_i noIndex
@@ -27,8 +27,8 @@ theorem regular_physical {b base data} (ok : regularMembers b base = .ok data) :
       rw [ite_eq_right noIndex]
       exact ⟨checked magic,start⟩⟩
 
-theorem physical {a : Archive} {base rows i data}
-    (read : members a base = .ok rows) (slot : rows[i]? = some data) :
+theorem physical {decode} {a : Archive} {base rows i data}
+    (read : members a base .reference decode = .ok rows) (slot : rows[i]? = some data) :
     a.Physical true i data := by
   cases a with
   | thin b fs => exact (Thin.occurrence read slot).1

@@ -2965,6 +2965,82 @@ byte with the previous build and returned the expected values. The
 existing Lean probes cover the general partition and sparse writer.
 The Rust comparison exercises the new specialization.
 
+### Reusing physical member digests on the first incremental cache write
+
+A whole regular archive of at least 4 MiB already has an ordered
+list of physical member digests when the note writer hashes its bytes.
+The first incremental cache also needs hashes of the members that
+contributed to the output. Index the proved views by address for this
+write. Require the exact base, byte length and digest of the archive
+and an exact offset and length in its physical member list. Skip racy
+notes and the Mach-O mode that omits debug bytes. A converted object
+or a BSD member sliced past an inline name still hashes separately.
+The original backing-file checks and cache format stay in place.
+
+On the first cache write in a replay of Typst the lookup covered
+2,389 of 2,497 MB of selected member bytes. On a later full link
+the record refresh had already supplied all of those digests. Measure
+the first write separately. Four balanced pairs used an empty private
+cache, `--incremental`, the first edited link command of each captured
+history and the same Ryzen. Times are medians in milliseconds.
+
+| Project | Foreground | Through completion | Paired completion change |
+|---|---:|---:|---:|
+| Typst | 338 → 336 | 661 → 608 | −7.0% |
+| rust-analyzer | 213 → 211 | 364 → 340 | −7.2% |
+| Ruff | 86 → 86 | 164 → 152 | −6.4% |
+
+The saving was in background work. Only rust-analyzer cleared Holm
+correction for completion across the three projects. Foreground
+changes were inconclusive. Executable bytes, fixtures and unchanged
+retries agreed. The timed prototype looked up the physical range
+directly. The committed code shares the lookup with the patch reader.
+
+Across the three projects with automatic, one and four workers, the
+two builds agreed on all 36,489 selected member hashes and patch
+checksums, and on the recorded archive identities. The comparison
+used settled inputs since a freshly copied archive can still be marked
+racy on the first invocation alone. All nine subsequent edits
+re-placed with identical output and fixture results.
+
+### Sharing fresh member reads with a rebuilt archive
+
+The later full links above have the reverse problem. Refreshing patch
+records already hashes the members of a rebuilt library to decide
+which records still apply. The archive note can use those fresh reads
+again. Index only members hashed in this recording that passed the
+backing checks. Exclude hashes carried from a previous link. Match
+the exact address and length of a physical member and keep hashing
+everything else, including all header and padding bytes. Racy notes,
+mismatched lengths and the Mach-O mode that excludes debug data use
+the original probe. The final source checks still apply.
+
+On the same Ryzen, two passes in opposite orders over 20 captured
+Typst edits used private caches, `--stats` and
+`BALD_INTERNAL_REPLACE_SPACING=0` for like-for-like decisions. Four
+other revisions in the 24-edit history had no link. Totals exclude
+the initial command. A repeated full link here excludes the first
+cache write of each pass.
+
+| Work over both passes | Before | With shared reads |
+|---|---:|---:|
+| All 40 edits, foreground | 9.77 s | 9.89 s |
+| All 40 edits, through completion | 15.29 s | 14.88 s |
+| 22 repeated full links, after foreground return | 4.20 s | 3.77 s |
+
+The saving came after return, with less time there on 21 of the 22
+repeated full links. The foreground totals were 1.2% higher, with
+median paired changes of −0.08% and +0.47% in the two passes. Every
+output matched and compiled the fixture to the same result.
+
+Another 34 comparisons over Typst, rust-analyzer and Ruff with
+automatic and four workers included 18 full links. Their complete
+note manifests agreed byte for byte across 9,436 input notes. The
+71,988 selected member hashes and patch checksums agreed, as did
+the archive identities. The remaining 12 re-placements and four
+in-place patches gave identical outputs. All 34 unchanged retries
+took the null path.
+
 ### Reading Intel HEX and S-record data from the completed ELF
 
 Intel HEX, S-record and symbolsrec output can consume the same completed

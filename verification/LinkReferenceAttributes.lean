@@ -12,6 +12,7 @@ variable {r : Request} {j : Job} {p : Part} {idx : Nat} {b : ByteArray} {f : Fil
 structure Attributes (p : Part) (idx : Nat) (b : ByteArray) (f : FileInfo) (s : Section) : Prop where
   retain : p.block.retain = retainedFlag s
   flags : flagsOk .reference b f s
+  stride : p.stride = s.stride
   unwind : p.block.unwind = isUnwind p.name
   frame : p.block.unwind → Cfi.valid b f s (rowOffsets f s)
   markers : (markerPositions b f s).mapM (readMarker idx b f) = .ok p.block.markers
@@ -31,7 +32,7 @@ theorem attributes {inputs} (src : Origin inputs p idx b f s) : Attributes p idx
   simp only [pure,Except.pure,Except.ok.injEq,Option.some.injEq,Prod.mk.injEq] at h
   obtain ⟨rfl,rfl⟩ := h
   obtain ⟨first,last⟩ := (Bool.and_eq_true _ _).mp (checked types)
-  refine ⟨rfl,((Bool.and_eq_true _ _).mp first).2,rfl,?_,markers⟩
+  refine ⟨rfl,((Bool.and_eq_true _ _).mp first).2,rfl,rfl,?_,markers⟩
   intro frame
   change isUnwind name = true at frame
   simpa only [frame,Bool.not_true,Bool.false_or] using last
@@ -68,7 +69,10 @@ theorem retained_input (ok : prepare r = .ok j) {ms} (archive : r.members = .ok 
     simp only [kept,List.mem_filter,reachable,Bool.or_eq_true,List.contains_iff_mem,live_exact]
     exact ⟨chosen,.inr (.root root)⟩
 
-theorem merge_bytes (ok : prepare r = .ok j) {out l} (file : Implements j l out)
+theorem merge_bytes_of_load (ok : prepare r = .ok j) {out : ByteArray} {l : Layout}
+    (read : ∀ a ∈ sites j.source (oracle j.source.input),
+      let f := place l (oracle j.source.input) a
+      memory out f.place f.width = f.write.bytes.map some)
     {inputs} (src : Origin inputs p idx b f s) (mem : p ∈ j.parts)
     (merge : s.flags &&& 16 ≠ 0) :
     0 < s.stride ∧ s.size % s.stride = 0 ∧
@@ -88,11 +92,27 @@ theorem merge_bytes (ok : prepare r = .ok j) {out l} (file : Implements j l out)
   obtain ⟨_,_,parts,_,_⟩ := prepared ok
   have live := List.mem_map_of_mem (f := Part.block) mem
   rw [parts] at live
-  obtain ⟨_,_,rs,rows,_,data⟩ := initialized file (supported ok) live src init
+  obtain ⟨_,extent,rs,fill,rows⟩ := exact_rows src init
   have no : rs = [] := List.length_eq_zero_iff.mp (by simpa [activeRows,rowOffsets,empty] using rows.2.1)
   intro i lt
-  obtain ⟨v,loaded,byte⟩ := data i (by rwa [src.2.2.2.2.1])
-  simp [no] at byte
-  exact byte ▸ loaded
+  have site : literal b s p.block.id i ∈ sites j.source (oracle j.source.input) := by
+    refine List.mem_flatMap.mpr ⟨p.block,live,?_⟩
+    rw [fill,no,completeSites]
+    exact List.mem_append_right _ (List.mem_map_of_mem (List.mem_filter.mpr
+      ⟨List.mem_range.mpr lt,by simp⟩))
+  have eq := read _ site
+  dsimp only at eq
+  rw [literalByte b s _ i (by omega)] at eq
+  change memory out ((atId l p.block.id).address + i) 1 = _ at eq
+  simpa [memory] using eq
+
+theorem merge_bytes (ok : prepare r = .ok j) {out l} (file : Implements j l out)
+    {inputs} (src : Origin inputs p idx b f s) (mem : p ∈ j.parts)
+    (merge : s.flags &&& 16 ≠ 0) :
+    0 < s.stride ∧ s.size % s.stride = 0 ∧
+    (s.flags &&& 32 ≠ 0 → number b (s.start+s.size-s.stride) s.stride = 0) ∧
+    ∀ i < s.size, loadedByte (segments out) (bytes out) ((atId l p.block.id).address+i) =
+      some (bytes b (s.start+i)) := by
+  exact merge_bytes_of_load ok (fun _ m => (loaded file (supported ok) m).2) src mem merge
 
 end LinkReference

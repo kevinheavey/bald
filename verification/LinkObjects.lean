@@ -34,6 +34,7 @@ structure Part where
   name : List Nat
   alignment : Nat
   labels : List Symbol
+  stride : Nat
 
 def shnAbs := 0xfff1
 def shnCommon := 0xfff2
@@ -352,7 +353,8 @@ def readPart (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
   let (sites,extra) ← sitesOf mode idx b f sec id
   let markers ← readMarkers mode idx b f sec
   let labels := f.symbols.toList.filter fun sym => sym.sect == sec.index && !sym.name.isEmpty
-  return some (⟨⟨md.object,id,sites,retainedFlag sec,isUnwind name,markers⟩,sec.size,sec.flags,sec.kind == 8,name,number b (off+48) 8,labels⟩,extra)
+  return some (⟨⟨md.object,id,sites,retainedFlag sec,isUnwind name,markers⟩,sec.size,sec.flags,sec.kind == 8,name,
+    number b (off+48) 8,labels,sec.stride⟩,extra)
 
 def readUnit (idx : Nat) (b : ByteArray) (mode : ReadMode := .certificate) :
     ResultOf (UnitFile × List SizeSite) := do
@@ -416,7 +418,7 @@ index keeps these IDs distinct from input sections and absolute bases. -/
 def commonPart (opt : LinkOptions) (c : Common) : Part :=
   let label : Symbol := ⟨c.name,shnCommon,17,0,0,c.size⟩
   ⟨⟨opt.command,c.defn.sectionId,[],false,false,[]⟩,c.size,3,true,
-    ".bss".toList.map Char.toNat,c.alignment,[label]⟩
+    ".bss".toList.map Char.toNat,c.alignment,[label],0⟩
 
 structure Job where
   source : Source

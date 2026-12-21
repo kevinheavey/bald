@@ -16,13 +16,14 @@ structure Job where
   soname : Name
   pieces : List Piece
   exports : List Export
-  imports : List Import
-  pointers : List Reference
-  calls : List Reference
-  startup : Option (Name × Nat)
-  libraries : List Relr.Dynamic.Source
-  needed : List Name
-  ranges : List LinkObjects.Unwind.Span
+  imports : List Import := []
+  pointers : List Reference := []
+  calls : List Reference := []
+  startup : Option (Name × Nat) := none
+  libraries : List Relr.Dynamic.Source := []
+  needed : List Name := []
+  ranges : List LinkObjects.Unwind.Span := []
+  now : Bool := false
 
 def Job.jumps (j : Job) := (j.calls.map Reference.sym).eraseDups
 
@@ -43,12 +44,9 @@ private def piece (b : ByteArray) (strings : Section) (s : Section) : Except Str
     page % a == 0) "expected ordinary .text or .data with alignment up to one page"
   return ⟨sectionLabel s,s,a,Relr.Store.read (bytes b) s.start s.size⟩
 
-def inputs (soname : Name) (version interp : Option Name) (b : ByteArray)
-    (libs : List ByteArray) (runtime : List ByteArray := []) : Except String (Job × List Frames.Record) := do
-  need (version.all versionNameOk) "invalid version name"
-  need (!soname.isEmpty && !soname.contains 0 && !soname.contains 47) "invalid SONAME"
-  let f ← readInfoAs 8 1 b
-  let md ← LinkObjects.metadata 0 b .reference f
+/-- Remove only the relocation tables consumed by the checked frame reader. -/
+def contributions (b : ByteArray) (f : FileInfo) (md : LinkObjects.Metadata) :
+    Except String (List Piece × List Frames.Record × List Section) := do
   let sections := f.sections.toList
   need (sections.all fun s => ![9,17].contains s.kind) "unsupported relocation or group"
   let alloc := sections.filter fun s => s.size > 0 && s.flags &&& 2 != 0
@@ -63,6 +61,16 @@ def inputs (soname : Name) (version interp : Option Name) (b : ByteArray)
       contributions := (← piece b md.strings s) :: contributions
   let parts := contributions.reverse
   need (decide (parts.map Piece.label).Nodup) "duplicate contribution"
+  let tables := sections.filter fun t => t.kind == 4 && !frames.any (·.1 == t.info)
+  return (parts,frames.reverse.flatMap Prod.snd,tables)
+
+def inputs (soname : Name) (version interp : Option Name) (b : ByteArray)
+    (libs : List ByteArray) (runtime : List ByteArray := []) : Except String (Job × List Frames.Record) := do
+  need (version.all versionNameOk) "invalid version name"
+  need (!soname.isEmpty && !soname.contains 0 && !soname.contains 47) "invalid SONAME"
+  let f ← readInfoAs 8 1 b
+  let md ← LinkObjects.metadata 0 b .reference f
+  let (parts,frames,tables) ← contributions b f md
   let globals := f.symbols.toList.filter fun s => s.binding != 0
   need (globals.all fun s => s.other == 0) "unsupported dynamic visibility"
   let (undefs,defs) := globals.partition (·.sect == 0)
@@ -86,7 +94,6 @@ def inputs (soname : Name) (version interp : Option Name) (b : ByteArray)
   let providers ← (sources.take libs.length).mapM readLibrary
   let scope := providers.flatMap offers
   let resolved ← undefs.mapM (resolveImport scope)
-  let tables := sections.filter fun t => t.kind == 4 && !frames.any (·.1 == t.info)
   let refs := (← tables.mapM (references b f undefs)).flatten
   let (imports,refs) ← importSlots resolved refs
   let (calls,pointers) := refs.partition Reference.call
@@ -95,7 +102,9 @@ def inputs (soname : Name) (version interp : Option Name) (b : ByteArray)
     calls.all fun r => calls.all fun s =>
       r.offset == s.offset || r.offset+5 ≤ s.offset || s.offset+5 ≤ r.offset)
     "overlapping PLT32 instructions"
-  return (⟨soname,parts,exports,imports,pointers,calls,startup,sources,providers.map (·.dir.soname),
-    []⟩,frames.reverse.flatMap Prod.snd)
+  let j : Job :=
+    {soname, pieces := parts, exports, imports, pointers, calls, startup,
+     libraries := sources, needed := providers.map (·.dir.soname)}
+  return (j,frames)
 
 end LinkReference.Dynamic

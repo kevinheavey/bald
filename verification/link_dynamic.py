@@ -162,7 +162,14 @@ print(dlvsym(lib._handle, b'refs', b'API_1') == c.addressof(a),
         observe(out, read, "17 91 23 38 17")
 
 
-def execute(path, expected, trace=False):
+def binding_flags(path):
+    data = Path(path).read_bytes()
+    off, size = sections(data)[".dynamic"]
+    tags = dict(struct.iter_unpack("<QQ", data[off:off+size]))
+    return tags.get(30, 0), tags.get(0x6ffffffb, 0)
+
+
+def execute(path, expected, trace=None):
     for mode in ({}, {"LD_BIND_NOW": "1"}, {"LD_BIND_NOT": "1"}):
         env = {"LD_LIBRARY_PATH": str(Path.cwd()), **mode}
         if trace:
@@ -170,10 +177,12 @@ def execute(path, expected, trace=False):
         p = subprocess.run(["./" + path], capture_output=True, text=True, env=env, timeout=5)
         require(p.returncode == expected and not p.stdout, (path, mode, p))
         if trace:
-            # glibc normally patches the first call. LD_BIND_NOT leaves the
-            # resolver in the slot, so the second call also runs lookup.
+            # Eager resolution binds even the unreachable call after exit.
+            # LD_BIND_NOT repeats lookup only for lazy slots.
             bindings = [line for line in p.stderr.splitlines() if "binding file" in line and "libmath.so" in line]
-            for name, count in [("inc", 2 if "LD_BIND_NOT" in mode else 1), ("twice", 1)]:
+            eager = trace == "now" or "LD_BIND_NOW" in mode
+            repeat = not eager and "LD_BIND_NOT" in mode
+            for name, count in [("inc", 2 if repeat else 1), ("twice", 1), ("unused", int(eager))]:
                 hits = [line for line in bindings if f"{name}'" in line and "MATH_1" in line]
                 require(len(hits) == count, (mode, name, bindings))
         else:
@@ -182,7 +191,8 @@ def execute(path, expected, trace=False):
 
 def calls(ref, bald):
     flags = ["-pie", "--dynamic-linker", "/lib64/ld-linux-x86-64.so.2"]
-    compile_input("math.o", "int inc(int x) { return x+5; } int twice(int x) { return x*2; } long seed=8;")
+    compile_input("math.o", """int inc(int x) { return x+5; } int twice(int x) { return x*2; }
+        int unused(void) { return -1; } long seed=8;""")
     run(ref, "-o", "libmath.so", "-shared", "-soname", "libmath.so", "--version", "MATH_1", "math.o")
     start = assemble("start", """
 .text
@@ -198,6 +208,7 @@ _start:
     mov %eax,%edi
     mov $60,%eax
     syscall
+    call unused@PLT
 .data
 .quad seed
 """)
@@ -205,8 +216,19 @@ _start:
     run(ref, "-o", "app", *args)
     run(ref, "--check", "app", *args)
     table = sections(Path("app").read_bytes())
-    require(table[".rela.plt"][1] == 48 and table[".rela.dyn"][1] == 24, table)
-    execute("app", 31, trace=True)
+    require(table[".rela.plt"][1] == 72 and table[".rela.dyn"][1] == 24, table)
+    execute("app", 31, trace="lazy")
+    run(ref, "-o", "lazy", "-z", "lazy", *args)
+    require(Path("app").read_bytes() == Path("lazy").read_bytes(), "expected lazy by default")
+    run(ref, "-o", "eager", "-z", "now", *args)
+    run(ref, "--check", "eager", "-z", "now", *args)
+    run(ref, "--check", "app", "-z", "now", *args, failure="dynamic publication")
+    run(ref, "--check", "eager", *args, failure="dynamic publication")
+    run(ref, "--compare-plt", "eager", *args)
+    run(ref, "--compare-plt", "app", "-z", "now", *args)
+    require(binding_flags("app") == (0, 0x8000000), "wrong lazy PIE flags")
+    require(binding_flags("eager") == (8, 0x8000001), "wrong eager PIE flags")
+    execute("eager", 31, trace="now")
     for label, delta in [(".interp", 1), (".text", 7), (".plt", 2), (".plt", 23), (".got.plt", 24)]:
         damaged(ref, "app", args, label, delta, "changed ELF field")
     damaged(ref, "app", args, ".rela.plt", 12, "null symbol")
@@ -243,6 +265,10 @@ _start:
         int wrap(int x) { return twice(inc(x)); }""")
     wrapper = ["-shared", "-soname", "wrap.so", "wrap.o", "libmath.so"]
     run(ref, "-o", "wrap.so", *wrapper)
+    run(ref, "-o", "now.so", "-z", "now", *wrapper)
+    require(binding_flags("now.so") == (8, 1), "wrong eager shared object flags")
+    run(ref, "--compare-plt", "now.so", *wrapper)
+    observe("now.so", "print(lib.wrap(16))", "42")
     for tool in ["ld.bfd"] + ([bald] if bald else []):
         run(tool, "-o", "other-wrap.so", *wrapper)
         run(ref, "--compare-data", "other-wrap.so", *wrapper)

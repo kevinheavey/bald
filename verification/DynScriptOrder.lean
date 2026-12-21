@@ -37,10 +37,12 @@ structure Command where
 
 def spelling (x : Merge.Input) := String.ofList (x.name.map Char.ofNat)
 
-def accepts (x : Merge.Input) : Action → Bool
+def acceptsName (name : String) : Action → Bool
   | .select sel => sel.patterns.any fun (n,pre) =>
-    if pre then (spelling x).startsWith n else spelling x == n
+    if pre then name.startsWith n else name == n
   | _ => false
+
+def accepts (x : Merge.Input) := acceptsName (spelling x)
 
 def earlier (x y : Merge.Input) : List SortKey → Bool
   | [] => true

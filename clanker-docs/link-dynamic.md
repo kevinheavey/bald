@@ -1,8 +1,7 @@
 # Dynamic ELF output from Lean
 
-See [dynamic TLS providers](link-tls.md#dynamic-providers) for libraries
-exporting thread-local variables and [glibc startup](link-tls.md#glibc-startup)
-for the separate `--glibc` mode that starts at a C main function.
+For thread-local variables, see [dynamic TLS providers](link-tls.md#dynamic-providers)
+and [TLS consumers](link-tls.md#dynamic-consumers).
 
 [LinkReference.Dynamic](../verification/LinkReferenceDynamic.lean) builds
 Linux x86-64 shared objects and dynamic position-independent executables
@@ -19,10 +18,14 @@ separate pages. The stack is non-executable.
 ## Run it
 
 Use the pinned Lean toolchain on Linux x86-64 with GNU binutils and GCC.
+The example includes the optional comparison with Bald. Build it first
+with `cargo build --locked -p bald-elf` or omit the two `--bald` arguments.
 
 ```sh
 export LEAN_PATH=$(mktemp -d)
-(cd verification && python3 ../scripts/compile-lean.py --deps --exe LinkReferenceDynamicMain LinkReferenceDynamicAgreement LinkReferenceDynamicDataProofs LinkReferenceDynamicVersionProofs)
+(cd verification && python3 ../scripts/compile-lean.py --deps \
+    --exe LinkReferenceDynamicMain LinkReferenceDynamicAgreement \
+    LinkReferenceDynamicDataProofs LinkReferenceDynamicVersionProofs)
 ref="$LEAN_PATH/LinkReferenceDynamicMain"
 echo 'long count = 17;' | gcc -x c -fPIC -c -o count.o -
 "$ref" -o count.so -shared -soname count.so count.o
@@ -52,6 +55,8 @@ _start:
 EOF
 "$ref" -o app -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 start.o libanswer.so
 LD_LIBRARY_PATH=. ./app || test "$?" = 42
+"$ref" -o eager -z now -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 start.o libanswer.so
+LD_LIBRARY_PATH=. ./eager || test "$?" = 42
 ld.bfd -o other -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 start.o libanswer.so
 "$ref" --compare-plt other -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 start.o libanswer.so
 ```
@@ -67,9 +72,10 @@ a consumer that defines and requires versions, successful and failed
 `dlvsym` lookups, mismatched providers, and links with GNU ld and
 Bald on either side of the shared-library boundary.
 The PIE case makes three calls through two slots and includes an
-ordinary data relocation. It checks the exit code against GNU ld
-and Bald and counts actual glibc bindings with lazy, eager and
-uncached resolution. It also tests a GCC caller in a second shared
+ordinary data relocation. A third slot belongs to an unreachable call
+after the exit syscall. Only eager binding resolves that slot. The
+replay checks exit codes against GNU ld and Bald and counts actual
+glibc bindings with lazy, eager and uncached resolution. It also tests a GCC caller in a second shared
 object and rejects altered code, resolver words and relocation indices.
 A versioned diamond links two wrappers that share one provider and
 checks the executable's direct dependencies. The negative controls
@@ -117,7 +123,10 @@ connect each decoded version entry to its assigned dynamic symbol row.
 `dlvsym` for functions and data, calls both versions from one executable
 and checks that a bare reference shares its PLT slot with an explicit
 request for the default version. It rejects exchanged version indices
-even when both symbols have the same name.
+even when both symbols have the same name. A second client uses GCC,
+normal C startup and the system C library. GNU ld and Bald link that
+client against the Lean-built library. It reads both data versions and
+calls both function versions.
 
 R_X86_64_64 data references become .rela.dyn records with their original addends.
 [PLT construction](../verification/LinkReferenceDynamicPlt.lean)
@@ -127,6 +136,13 @@ one lazy stub, GOT word and JUMP_SLOT. The PIE has PT_PHDR, PT_INTERP,
 DF_1_PIE and the relocated entry point. In this mode the caller supplies
 startup and exit code. It does not synthesize search paths or implement
 general PIC data references.
+
+Place `-z now` before `-shared` or `-pie` to request eager binding.
+The writer sets DF_BIND_NOW and DF_1_NOW and preserves DF_1_PIE on
+executables. The default, `-z lazy`, leaves those two binding flags
+clear. Glibc can still force eager resolution with `LD_BIND_NOW`.
+The reader checks the requested mode in `--check`. The PLT comparison
+allows different modes when the target addresses agree.
 
 The replay models a closed group, with a zero root bias and library
 biases spaced 4 GiB apart. Actual load addresses are chosen by glibc.
@@ -194,8 +210,8 @@ gives a common target for each input call under any pair of prior
 histories. The caller and PLT instructions are read from executable,
 non-writable mappings outside all loader writes. Their bytes stay
 unchanged throughout both histories. The files may differ in section
-offsets, PLT order and GOT addresses. The comparison covers traditional x86-64 lazy stubs, including images
-loaded with eager binding. It makes no equivalence claim for unrelated
+offsets, PLT order and GOT addresses. The comparison covers traditional
+x86-64 lazy stubs, including images loaded with eager binding. It makes no equivalence claim for unrelated
 data, instructions in the libraries, or the process exit status.
 The replay checks actual exit codes separately and redirects one call
 to a different valid stub as a negative control.

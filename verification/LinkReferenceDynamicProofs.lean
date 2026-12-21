@@ -29,7 +29,7 @@ theorem searchable (c : Certificate j b) {i : Nat} {s : Export}
       tables ≠ [] ∧ ∀ t ∈ tables,
         j.imports.length+1+i ∈ t.candidates (o.raw.map DynSym.name) (publicIndices o.symbols) s.name := by
   intro o sym
-  obtain ⟨_,_,raw,_,_,_,_,pub⟩ := c.published
+  obtain ⟨_,_,raw,_,_,_,_,pub,_⟩ := c.published
   have found : o.raw[j.imports.length+1+i]? = some (DynSym.mk s.name s.info 0 sym.shndx sym.value) := by
     rw [show o.raw = _ from raw]
     simp only [expected,symbols,List.getElem?_map]
