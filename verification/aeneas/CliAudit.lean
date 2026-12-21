@@ -19,6 +19,7 @@ import CliLimitRoute
 import CliClusterQueue
 import CliGuardSearch
 import CliShippedRun
+import CliControlShipped
 import CliSeparatorRoute
 import CliPrefixRun
 import CliInfoRefines
@@ -81,6 +82,9 @@ run_cmd do
       ``CliIndex.certified, ``CliIndex.stored, ``CliIndex.injective, ``CliIndex.Valid.locate,
       ``CliShipped.Index.checked, ``CliShipped.Index.exactName, ``CliShipped.Index.lookup,
       ``CliShipped.validateWord, ``CliShipped.countOperands,
+      ``CliControl.truncate, ``CliControl.first, ``CliControl.cursor, ``CliControl.filtered,
+      ``CliControl.endpoint, ``CliControl.trimmed, ``CliControl.beginScan,
+      ``CliControl.full, ``CliShipped.controls,
       ``CliTrie.valid, ``CliTrie.lower, ``CliTrie.step, ``CliTrie.complete, ``CliTrie.longest,
       ``CliTrie.compute, ``CliTrie.recognize, ``CliTrie.exactWins, ``CliTrie.anyBit, ``CliTrie.prepend,
       ``CliSorted.read, ``CliSorted.increasing, ``CliSorted.compareName,

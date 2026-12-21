@@ -330,6 +330,10 @@ where
     })
 }
 
+fn control_driver(end: usize, selected: impl FnOnce() -> Driver) -> Driver {
+    if end <= 1 { Driver::Native } else { selected() }
+}
+
 /// Visit candidate switches through the last possible match, skipping operands.
 /// Without a candidate, no grammar lookup or driver selection is needed.
 pub fn controls<'a, 'arg>(
@@ -338,7 +342,7 @@ pub fn controls<'a, 'arg>(
     wanted: impl Fn(&str) -> bool + 'a,
 ) -> impl Iterator<Item = &'arg str> + 'a {
     let end = args.iter().rposition(|arg| wanted(arg)).map_or(0, |at| at + 1);
-    let driver = if end <= 1 { Driver::Native } else { selected() };
+    let driver = control_driver(end, selected);
     Options::new(&args[..end], driver).filter_map(move |(arg, _)| wanted(arg).then_some(arg))
 }
 
