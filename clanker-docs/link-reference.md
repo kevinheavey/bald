@@ -3114,7 +3114,10 @@ upgrade. Explicit groups contain only lazy archives. Nested groups,
 regular objects and options within a group are unsupported.
 
 The proofs use the little-endian integer reader, ABI relocation
-codes and decoding of GNU archive filenames. They check
+codes and decoding of GNU archive filenames. For large section tables
+[the compiled field reader](../verification/RelrNumber.lean) accumulates
+bytes directly without allocating a list for each field. Its equality to
+the list decoder holds for every offset and field width. They check
 the decoded ELF64 directory and symbol slots against the input bytes.
 Conformance with the entire ELF ABI, the Linux kernel's execution of
 the linked program and correctness of every native link remain outside

@@ -152,6 +152,7 @@ run_cmd do
       ``LinkPlan.selectBy_eq, ``LinkPlan.selected_shared, ``LinkPlan.keptBy_shared, ``LinkPlan.kept_shared,
       ``NameIndex.compiled,
       ``Packing.Buckets.equivalent, ``Packing.Buckets.compiled,
+      ``Relr.Elf.number_direct,
       ``LinkObjects.input_order, ``LinkObjects.priority_plan,
       ``EmptyArrays.supplied, ``EmptyArrays.equal, ``EmptyArrays.hidden, ``EmptyArrays.published, ``EmptyArrays.audited,
       ``Arrays.selected, ``Arrays.source, ``Arrays.ordered, ``Arrays.typed, ``Arrays.header, ``Arrays.dense, ``Arrays.callback,
