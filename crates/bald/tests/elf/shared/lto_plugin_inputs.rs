@@ -16,6 +16,55 @@ fn archive(t: &TestDir, name: &str, members: &[&Path]) -> PathBuf {
 }
 
 #[test]
+fn gcc_offload_without_host_lto_keeps_native_definitions_and_adds_device_objects() {
+    let Some(t) = gcc_lto_host().then(TestDir::new) else { return };
+    let bin = bald_as_ld(&t);
+    // Let GCC's real plugin write the offload list. Stand in for the
+    // accelerator toolchain, so the test needs neither mkoffload nor a GPU.
+    let wrapper = t.write(
+        "bdir/lto-wrapper",
+        r#"#!/bin/sh
+set -eu
+list=$(sed -n 's/^-foffload-objects=//p' "${1#@}")
+test "$(head -n 1 "$list")" = 1
+cp registration.o generated.o
+echo "$PWD/generated.o"
+"#,
+    );
+    std::fs::set_permissions(&wrapper, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let host = |name, symbol| {
+        let src = format!(
+            r#"__asm__(".pushsection .gnu.offload_lto_.opts,\"e\"\n.byte 0\n.popsection");
+int {symbol}(void) {{ return 40; }}"#
+        );
+        compile_with(&t, "gcc", &[], name, &src)
+    };
+    let chosen = host("chosen.c", "chosen");
+    let unused = host("unused.c", "unused");
+    let library = archive(&t, "libhost.a", &[&unused, &chosen]);
+    compile_with(&t, "gcc", &[], "registration.c", "int registration(void) { return 2; }");
+    let main = compile_with(
+        &t,
+        "gcc",
+        &[],
+        "main.c",
+        "int chosen(void), registration(void); int main(void) { return chosen() + registration() != 42; }",
+    );
+    for (input, mode) in [(&chosen, None), (&library, None), (&library, Some("-fuse-ld=lld"))] {
+        let exe = t.path("t.out");
+        Command::new("gcc")
+            .current_dir(t.path("."))
+            .args(mode)
+            .arg("-B")
+            .arg(&bin)
+            .args([&main, input])
+            .output_file(&exe)
+            .checked_as("GCC host and device link");
+        assert!(run(&exe).status.success());
+    }
+}
+
+#[test]
 fn ir_strong_references_extract_after_codegen_weakens_them() {
     // main declares the names weak, file1 references them strongly: GCC's
     // merged module keeps only weak references, yet the IR's strong ones

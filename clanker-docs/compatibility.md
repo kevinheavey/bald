@@ -761,6 +761,22 @@ wrapper beside the plugin. It ignores collect2's `lto-wrapper`,
 ld.lld's own LTO options (`--lto-O`, `-plugin-opt=mcpu=`, `-mllvm`, ...)
 configure LLVM only: GCC IR is compiled without them.
 
+GCC can compile an OpenMP or OpenACC region for a device while emitting
+native host code, even without `-flto`. Its plugin records each selected
+object with a `.gnu.offload_lto_.opts` section. It can decline ownership
+of the host symbols and still need `all_symbols_read` to run `mkoffload`
+and supply the registration objects. Bald uses the native definitions
+to select archive members and keeps them alongside the generated code.
+The host compiler cache check cannot account for all the accelerator
+tools, so these links rerun the plugin.
+
+GCC 13 on Ubuntu 24.04 puts absolute pointers in the read-only
+`crtoffloadtable.o`. For PIE this triggers Bald's usual text relocation
+diagnostic. The non-PIE and explicit `-z notext` PIE checks produced
+the same embedded AMDGCN and NVPTX images as GNU ld for direct objects,
+archives and combined host and device LTO. These checks exercised host
+fallback on a CPU.
+
 LLVM reads bitcode only from its own release or older, so bald checks the
 found plugin's LLVM against the newest bitcode in the link and, if it is
 older, takes LLVMgold.so from the nearest installed LLVM at least as new

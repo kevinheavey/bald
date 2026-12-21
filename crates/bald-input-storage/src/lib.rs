@@ -98,6 +98,14 @@ impl LinkStorage {
     pub fn has_dependent_libraries(&self) -> bool {
         self.parse.dependent_libraries.load(Ordering::Relaxed)
     }
+    pub fn note_gcc_offload(&self) {
+        if !self.has_gcc_offload() {
+            self.parse.gcc_offload.store(true, Ordering::Relaxed);
+        }
+    }
+    pub fn has_gcc_offload(&self) -> bool {
+        self.parse.gcc_offload.load(Ordering::Relaxed)
+    }
     pub fn note_ifunc_definition(&self) {
         if !self.has_ifunc_definitions() {
             self.parse.ifunc_definitions.store(true, Ordering::Relaxed);
