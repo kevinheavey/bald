@@ -42,7 +42,20 @@ private def checkThunk : IO Unit := do
   let some split := fresh 45 (make a ++ make c) | throw (IO.userError "bad split fixture")
   if Coherent split [a,c] then throw (IO.userError "accepted inconsistent public entries")
 
+private def checkSpans : IO Unit := do
+  let literals := (List.range 32768).reverse.map fun i =>
+    Field.mk .literal (i+4) (0x400004+i) 0 (i%256)
+  let head : Field := ⟨.abs32,0,0x400000,0,0⟩
+  let spans := head :: literals
+  unless decide (Allowed 32772 spans) do throw (IO.userError "refused adjacent literals")
+  for pos in [0,1,4,32764] do
+    let clash := {head with file := pos}
+    if decide (Allowed 32772 (literals ++ [clash,head])) then
+      throw (IO.userError "missed overlapping field")
+  if decide (Allowed 32771 spans) then throw (IO.userError "missing file bound")
+
 def main : IO Unit := do
+  checkSpans
   checkThunk
   for k in [Kind.pc32, .plt32, .signed32] do bounds k (-(2^31)) (2^31-1)
   bounds .abs32 0 (2^32-1)

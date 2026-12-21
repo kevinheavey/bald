@@ -442,6 +442,10 @@ The [overlap check](../verification/LinkReferenceSeparation.lean)
 sorts a copy of the address ranges and checks consecutive neighbors.
 For equal starts, shorter ranges come first. The proof covers empty
 ranges too and establishes the same pairwise condition in input order.
+[File field validation](../verification/LinkLayout.lean) uses the same
+algorithm on file offsets and widths. This matters for large instruction
+sections, where every unrelocated byte is a separate literal. Sorting
+the ranges leaves the writes in their original order.
 
 The [compiled planner](../verification/LinkReferenceBuckets.lean)
 indexes eligible inputs by their output name, flags and storage class,

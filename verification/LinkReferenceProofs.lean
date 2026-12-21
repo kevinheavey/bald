@@ -155,7 +155,7 @@ run_cmd do
       ``Merge.alias_base, ``Merge.alias_row,
       ``Boundaries.resolved, ``Boundaries.winner, ``Boundaries.published, ``Boundaries.relocated,
       ``Boundaries.linked, ``Boundaries.checked_image, ``Boundaries.accepted, ``Boundaries.audited,
-      ``placed_apart, ``Intervals.separated, ``apart_exact,
+      ``placed_apart, ``Intervals.separated, ``apart_exact, ``LinkLayout.checkFields_iff, ``LinkLayout.sorted_decision,
       ``Sharing.placed_sharing, ``Sharing.containsFields_iff,
       ``Sharing.verify_iff, ``Sharing.overlap, ``Sharing.zero_bytes, ``Sharing.physical_field, ``Sharing.loaded,
       ``Sharing.merged_bytes, ``Sharing.normalized, ``Sharing.agrees, ``Sharing.audited,
