@@ -177,3 +177,24 @@ fn trap_stubs_take_the_printed_symbol_name() {
         assert!(bald == reference, "signature stubs, demangle {demangle}");
     }
 }
+
+/// wasm-ld 23 gives each custom section of `--emit-relocs` output a section
+/// symbol, in the order of the sections, not of their names: DWARF 5's
+/// `.debug_abbrev`, `.debug_info`, `.debug_rnglists`, `.debug_str_offsets`, ...
+#[test]
+fn emit_relocs_section_symbols_follow_section_order() {
+    let Some(temp) = wasm_setup() else { return };
+    let dir = temp.path();
+    let objects = [
+        wasm_compile_o2(dir, "a", "int helper(int x) { return x * 3; }\nint run(int y) { return helper(y) + 1; }\n", &[
+            "-g",
+            "-gdwarf-5",
+        ]),
+        wasm_compile_o2(dir, "b", "int other(int x) { return x - 3; }\n", &["-g", "-gdwarf-4"]),
+    ];
+    let args = ["--emit-relocs", "--no-entry", "--no-gc-sections", "--export=run", "--export=other"];
+    let (reference, bald) = link_both(dir, &args, &objects);
+    let sections = linking_symbols(&reference).iter().filter(|s| s.starts_with("3 ")).count();
+    assert!(sections >= 5, "{:?}", linking_symbols(&reference));
+    assert!(bald == reference);
+}

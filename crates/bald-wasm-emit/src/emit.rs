@@ -514,7 +514,10 @@ impl<'a> Final<'a, '_> {
             name(&mut symtab, wrap::output_name(self.opts, s.name));
         }
         let mut section_symbols = HashMap::new();
-        for (i, (label, &section)) in custom_sections.iter().enumerate() {
+        // As in wasm-ld, in the order of the sections themselves.
+        let mut in_order: Vec<_> = custom_sections.iter().collect();
+        in_order.sort_by_key(|(_, section)| **section);
+        for (i, (label, &section)) in in_order.into_iter().enumerate() {
             section_symbols.insert(label.as_str(), count + i);
             symtab.push(3);
             uint(&mut symtab, 2);

@@ -440,8 +440,7 @@ as well as numeric diagnostics and information requests.
   wasm-ld 23 leaves out retained `R_WASM_SECTION_OFFSET_I32` relocations
   (debug sections referring to `.debug_str`, `.debug_line` and the like) when
   garbage collection runs, though it keeps them without it. Bald keeps them,
-  with values that match the written bytes, and its symbol table lists those
-  section symbols in another order.
+  with values that match the written bytes.
 - **GOT import of an unextracted weak data symbol.** When a weak data
   reference addressed through the GOT (`-fPIC` code, imported with
   `--unresolved-symbols=import-dynamic` or in PIC output) names a definition
