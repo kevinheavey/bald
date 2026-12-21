@@ -490,3 +490,38 @@ fn pic_got_entry_of_a_stub_is_a_constant_null() {
         assert!(bald == reference, "{mode}");
     }
 }
+
+/// wasm-ld 23 imports a shared library's public weak globals and tags too,
+/// for the loader to override them, while code keeps using the definitions.
+/// Bald matches all but the name section, where wasm-ld names the defined
+/// global's index twice and the import not at all.
+#[test]
+fn shared_library_imports_its_weak_globals_and_tags() {
+    let Some(temp) = setup() else { return };
+    let dir = temp.path();
+    let s = write_fixture(
+        dir.join("weak.s"),
+        ".tagtype wt i64\n.tagtype ex i32\n.globaltype wg, i32\n\
+         .globl wt\n.weak wt\nwt:\n.globl wg\n.weak wg\nwg:\n.globl ex\nex:\n\
+         .globl user\nuser:\n\x20 .functype user () -> ()\n\
+         \x20 global.get wg\n\x20 throw ex\n\x20 unreachable\n\x20 end_function\n\
+         .globl user2\nuser2:\n\x20 .functype user2 () -> ()\n\
+         \x20 i64.const 1\n\x20 throw wt\n\x20 unreachable\n\x20 end_function\n",
+    );
+    let object = dir.join("weak.o");
+    Command::new("llvm-mc")
+        .args(["-triple=wasm32-unknown-unknown", "-filetype=obj", "-mattr=+exception-handling"])
+        .input_output(&s, &object)
+        .checked_output();
+    for (i, extra) in [&[][..], &["--emit-relocs"], &["--export-all"]].into_iter().enumerate() {
+        let case = dir.join(format!("case{i}"));
+        std::fs::create_dir_all(&case).unwrap();
+        let args = [&["--experimental-pic", "-shared"][..], extra].concat();
+        let (reference, bald) = link_both(&case, &args, std::slice::from_ref(&object));
+        let count = bald_test_support_wasm_reader::imports(&reference).count();
+        assert_eq!(count, 5, "{extra:?}: memory, the bases, wt and wg");
+        for (id, custom) in [(1, ""), (2, ""), (6, ""), (7, ""), (10, ""), (13, ""), (0, "linking")] {
+            assert_eq!(section(&bald, id, custom), section(&reference, id, custom), "{extra:?} {id} {custom}");
+        }
+    }
+}

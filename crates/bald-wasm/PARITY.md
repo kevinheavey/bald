@@ -403,9 +403,20 @@ as well as numeric diagnostics and information requests.
   imported tables other than the indirect function table, and imported
   globals other than the loader's bases and the GOT, among the function and
   tag imports in symbol-table order. Bald lists such tables after the memory
-  and such globals after the functions and tags. Only hand-written assembly
-  imports them, and each kind keeps its own indices, so only the bytes of
-  the import section differ. Partial links follow wasm-ld's order.
+  and such globals after the functions and tags, and the imports of a shared
+  library's weak globals after its other imported globals. Only hand-written
+  assembly imports them, and each kind keeps its own indices, so only the
+  bytes of the import section differ. Partial links follow wasm-ld's order.
+- **Weak globals and tags of a shared library.** As wasm-ld 23 does, Bald
+  imports a shared library's live public weak globals and tags as well as
+  defining and exporting them, for the loader to override, while code uses
+  the definitions. wasm-ld's name section names a global's definition twice,
+  under the definition's index, and leaves its import unnamed, so LLVM's
+  tools reject the module; Bald names each at its own index. With
+  `-r --shared`, wasm-ld 23 also imports weak functions, globals and tags,
+  and points the relocated calls at the function's import while its symbol
+  table gives the definition's index; Bald's partial output imports none of
+  them, which a final shared link adds.
 - **GOT entries from debug relocations under `--no-gc-sections`.** Without
   garbage collection, wasm-ld 23 scans the relocations of custom sections
   such as `.debug_info` for GOT entries, so a shared library imports a

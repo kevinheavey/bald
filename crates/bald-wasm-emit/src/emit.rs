@@ -439,7 +439,7 @@ impl<'a> Final<'a, '_> {
             if s.kind == 2
                 && flags & 0x10 == 0
                 && s.name != self.opts.stack_pointer_name()
-                && self.synthetic_global_indices.contains_key(s.name)
+                && self.synthetic_global_indices.get(s.name) == Some(&value)
             {
                 flags |= 4;
             }
