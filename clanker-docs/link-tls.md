@@ -615,7 +615,7 @@ echo 'extern __thread int shared; int main(void) { return shared+5; }' |
 python3 verification/link_libc_tls_imports.py "$ref" --bald target/debug/bald-elf
 ```
 
-This C profile accepts libc calls, direct TLS dependencies and the loader's
+Startup accepts libc calls, direct TLS dependencies and the loader's
 GD helper. The [proofs](../verification/LinkReferenceDynamicTlsStartupProofs.lean)
 connect the physical entry to main and the versioned libc call. They also
 check that any relocation schedule matching the decoded locations and
@@ -629,3 +629,37 @@ across two providers and the executable. Other cases import just one
 symbol via GD, IE or TLSDESC. The tests cover lazy, immediate and
 uncached binding, RELRO, packed relative relocations, version requirements
 and damage to the startup code, template, slots and relocation records.
+
+## Exceptions with imported TLS
+
+The same `--glibc` command accepts C++ objects with exception tables.
+For Rust or a [mixed program](link-unwind.md#unwinding-between-rust-and-c),
+add `--rust-std LIBSTD` and make that shared library available at run time.
+Place the TLS providers after the regular objects. They must be direct
+dependencies. The language runtimes keep their usual ABI requirements.
+
+The [reader](../verification/LinkReferenceDynamicTlsLanguage.lean)
+checks the exception records, type descriptors and destructor handle
+against the same physical symbol indices and relocation list as the
+TLS accesses. It accounts for both words of a TLSDESC write.
+[The proofs](../verification/LinkReferenceDynamicTlsLanguageProofs.lean)
+follow the PC index to the FDE, its CIE, the personality slot and the
+language-specific data. A typed handler reaches the versioned type
+import or the retained local descriptor. The pointer registered with
+`__cxa_thread_atexit` agrees with the private self pointer after rebasing.
+The caller supplies the ordinary relocation values. These results hold
+through any modeled history of lazy calls in the same memory that
+`TlsUse.Runtime.initialized` uses for the TLS lookup.
+
+[The replay](../verification/link_libc_tls_unwind.py) links a provider
+with initialized and zero-filled counters. A C++ destructor updates one
+and a Rust `Drop` updates the other through a C helper. The main thread
+and a pthread check their values and compare pointers obtained via GD,
+IE and TLSDESC. Another executable reads imported TLS during a nested
+base catch and checks it again in a thread-local destructor at exit.
+The tests repeat with GNU ld and Bald and reject a descriptor moved
+onto a frame, an exception table or a personality pointer.
+
+```sh
+python3 verification/link_libc_tls_unwind.py "$ref" --bald target/debug/bald-elf --clang clang
+```

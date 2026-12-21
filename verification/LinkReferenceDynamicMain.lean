@@ -214,9 +214,9 @@ def main (args : List String) : IO Unit := do
   if libc then
     let some loader := interp | throw (IO.userError usage)
     if !others.isEmpty && (← IO.ofExcept (TlsStartup.requested files.objects)) then
-      unless rust.isNone && runtime.isEmpty do
-        throw (IO.userError "expected a C executable with direct TLS dependencies")
-      let x ← IO.ofExcept (TlsStartup.prepare loader files.objects others now runpath output)
+      unless runtime.isEmpty do
+        throw (IO.userError "expected direct TLS dependencies")
+      let x ← IO.ofExcept (TlsStartup.prepare loader files.objects others now runpath output rust)
       IO.ofExcept (Selection.check files (x.consumer.modules.map (·.name)))
       match mode with
       | "-o" => return ← publish path (← build (.tlsStartup x)) true
