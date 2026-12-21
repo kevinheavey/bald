@@ -10,7 +10,7 @@ import LinkReferenceDynamicLibcObjects
 open LinkReference.Dynamic
 
 private def usage := "usage: link-dynamic [--flavor ld.bfd|ld.lld] (-o|--check|--compare-plt|--compare-got|--compare-data) FILE " ++
-  "[-z lazy|-z now] [-rpath DIRS] [--as-needed] (-shared -soname NAME [--version NAME] | " ++
+  "[-z lazy|-z now] [-rpath DIRS] [--as-needed] (-shared -soname NAME [--version NAME | --version-script FILE] | " ++
   "-pie --dynamic-linker PATH [--glibc [--rust-std LIBSTD]]) OBJECT [OBJECT | LIBRARY | --as-needed | --no-as-needed ...] [--runtime LIBRARY ...]"
 
 private def publish (path : String) (b : ByteArray) (exe : Bool) : IO Unit := do
@@ -53,6 +53,19 @@ def main (args : List String) : IO Unit := do
     | "-shared"::"-soname"::name::tail => pure (name,none,none,tail)
     | "-pie"::"--dynamic-linker"::loader::tail => pure ("<main>",none,some (ascii loader),tail)
     | _ => throw (IO.userError usage)
+  let (script,files) := match files with
+    | "--version-script"::file::rest => (some file,rest)
+    | opt::rest =>
+      if opt.startsWith "--version-script=" then
+        (some (opt.drop "--version-script=".length).toString,rest)
+      else (none,files)
+    | [] => (none,files)
+  let script ← match script with
+    | none => pure ({} : VersionScript)
+    | some file => do
+      unless version.isNone && interp.isNone do throw (IO.userError usage)
+      let lld := match order with | .gnu => false | .lld => true
+      IO.ofExcept (VersionScript.parse (← IO.FS.readFile file) lld)
   let (libc,files) := match files with
     | "--glibc"::tail => (true,tail)
     | _ => (false,files)
@@ -68,7 +81,7 @@ def main (args : List String) : IO Unit := do
   let inputs ← readInputs asNeeded direct
   let runtime ← runtime.mapM fun (path : String) => IO.FS.readBinFile path
   let abi := if libc then Libc.start::Libc.functions else []
-  let files ← IO.ofExcept (Selection.prepare order inputs runtime version abi)
+  let files ← IO.ofExcept (Selection.prepare order inputs runtime version abi script)
   let obj::more := files.objects | throw (IO.userError usage)
   let others := files.direct
   let extra := files.runtime
@@ -83,6 +96,8 @@ def main (args : List String) : IO Unit := do
       return ()
     | _ => throw (IO.userError usage)
   let f ← IO.ofExcept (Relr.Elf.Objects.readInfoAs 8 1 obj)
+  if script.active && (TlsUse.isConsumer f || TlsLocal.selected f || Tls.isProvider f) then
+    throw (IO.userError "version scripts require an ordinary shared object")
   if TlsUse.isConsumer f then
     if !more.isEmpty || interp.isSome || version.isSome || !extra.isEmpty then
       throw (IO.userError "expected an unversioned shared TLS consumer with direct dependencies")
@@ -108,7 +123,7 @@ def main (args : List String) : IO Unit := do
       Relr.Elf.need (more.isEmpty && interp.isNone && version.isNone && runpath.isNone && others.isEmpty &&
         extra.isEmpty) "expected unversioned leaf TLS module"
       Tls.prepare (ascii name) obj f now
-    else prepareMany (ascii name) version interp (obj::more) others extra now runpath)
+    else prepareMany (ascii name) version interp (obj::more) others extra now runpath script)
   IO.ofExcept (Selection.check files j.needed)
   match mode with
   | "-o" =>

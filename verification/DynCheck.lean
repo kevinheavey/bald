@@ -141,6 +141,7 @@ import LinkReferenceDynamicArrayProofs
 import LinkReferenceDynamicCompareGotProofs
 import LinkReferenceDynamicDataProofs
 import LinkReferenceDynamicVersionProofs
+import LinkReferenceDynamicVersionScriptProofs
 import LinkReferenceDynamicLibcObjects
 import LinkReferenceDynamicLibcProofs
 import LinkReferenceDynamicLibcTlsProofs
@@ -179,6 +180,9 @@ run_cmd do
     ``LinkReference.Dynamic.requestAt, ``LinkReference.Dynamic.bindingAt,
     ``LinkReference.Dynamic.bindingMode, ``LinkReference.Dynamic.bindingInGroup,
     ``LinkReference.Dynamic.importVersion, ``LinkReference.Dynamic.exportVersion,
+    ``LinkReference.Dynamic.VersionScript.explicit, ``LinkReference.Dynamic.VersionScript.literal,
+    ``LinkReference.Dynamic.versionMap, ``LinkReference.Dynamic.Versions.record,
+    ``LinkReference.Dynamic.Versions.acyclic,
     ``LinkReference.Dynamic.Compare.fetchAfter,
     ``LinkReference.Dynamic.Compare.sameBinding,
     ``LinkReference.Dynamic.Compare.sameTarget, ``LinkReference.Dynamic.Compare.sameData,

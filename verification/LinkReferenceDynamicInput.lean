@@ -33,13 +33,14 @@ structure Job where
   runpath : Option Name := none
   fixups : Fixups := ⟨[],[],[]⟩
   direct : List Direct := []
+  nodes : List VersionNode := []
 
 def Job.jumps (j : Job) := (j.calls.map Reference.sym).eraseDups
 
 def Job.root (j : Job) (b : ByteArray) : Relr.Dynamic.Source :=
   ⟨b,0,j.startup.map fun _ => j.soname⟩
 
-def Job.versions (j : Job) : Versions := ⟨j.imports,j.exports.map Export.version⟩
+def Job.versions (j : Job) : Versions := ⟨j.imports,j.exports.map Export.version,j.nodes⟩
 
 def sectionLabel (s : Section) := if s.flags == 6 then ".text" else ".data"
 

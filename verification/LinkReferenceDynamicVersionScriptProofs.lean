@@ -1,0 +1,97 @@
+import LinkReferenceDynamicVersionProofs
+
+/-! A version definition can have no matching symbol at all. Read its
+flags, index, name and ordered dependency list from the actual chained
+Verdef and Verdaux records, independently of the symbol lookup proofs. -/
+namespace LinkReference.Dynamic
+open Relr.Elf
+open Relr.Dynamic (Dso versions_origin)
+open Relr.Dynamic.VersionTable
+
+theorem VersionScript.explicit (s : VersionScript) (base : Name) (v : Relr.Dynamic.Version)
+    (fallback : Option Name) : (s.assign base (some v) fallback).2 = some v := by
+  simp [assign,Option.or]
+
+theorem VersionScript.literal {s : VersionScript} {base : Name} {r : VersionRule}
+    (first : ((s.rules.filter (·.matchesName base)).find? VersionRule.exact) = some r) :
+    s.select base none = some r := by
+  simp only [select,choose,first,Option.or]
+
+namespace Versions
+variable {v : Versions} {o : Dso} {i : Nat} {n : VersionNode}
+
+private theorem read {t : Pool} (ok : v.Agrees o)
+    (table : Relr.Dynamic.VersionTable.pool o.src.bytes o.dir.ss o.dir.ts o.dir.strs o.raw.length = .ok t) :
+    readNodes t = v.catalog.indexedFrom 2 := by
+  simpa [Agrees,table,Except.toOption] using ok
+
+private theorem alias {t : Pool} (nodes : readNodes t = v.catalog.indexedFrom 2)
+    (row : v.catalog[i]? = some n) :
+    ∃ a ∈ t.aliases, a.provider = none ∧ a.index = 2+i ∧ a.name = n.name ∧
+      a.parents = n.parents ∧ a.weak = n.weak := by
+  have mem : (2+i,n) ∈ readNodes t := by
+    rw [nodes]
+    exact List.mem_iff_getElem?.mpr ⟨i,by simp [List.getElem?_indexedFrom,row]⟩
+  obtain ⟨a,ha,pair⟩ := List.mem_filterMap.mp mem
+  cases h : a.provider with
+  | none =>
+    simp only [h,Option.isSome_none,Bool.false_eq_true,ite_false,Option.some.injEq,
+      Prod.mk.injEq] at pair
+    obtain ⟨eq,rfl⟩ := pair
+    exact ⟨a,ha,h,eq,rfl,rfl,rfl⟩
+  | some _ => simp [h] at pair
+
+theorem record (ok : v.Agrees o) (row : v.catalog[i]? = some n) :
+    let b := o.src.bytes
+    let d := o.dir
+    ∃ a p, Linked b d.ss d.ts 0x6ffffffc 20 a ∧
+      Relr.Mapping.mapRange d.ss b.size a 20 = some p ∧
+      Relr.Elf.number b (p+4) 2 = 2+i ∧ Relr.Elf.number b (p+8) 4 = Relr.Dynamic.VersionTable.hash n.name ∧
+      Relr.Elf.number b (p+2) 2 = (if n.weak then 2 else 0) ∧ Relr.Elf.number b (p+6) 2 = 1+n.parents.length ∧
+      ∀ j name, (n.name :: n.parents)[j]? = some name →
+        ∃ q, AuxPath b d.ss 8 (a + Relr.Elf.number b (p+12) 4) j q ∧
+          Named b d.strs (Relr.Elf.number b q 4) name ∧ (Relr.Elf.number b (q+4) 4 = 0 ↔ j = n.parents.length) := by
+  obtain ⟨t,table,_,origins,_⟩ := versions_origin o.versionsRead
+  obtain ⟨a,mem,defn,idx,name,parents,weak⟩ := alias (read ok table) row
+  have src := origins a mem
+  simp only [Origin,defn] at src
+  obtain ⟨linked,p,mapped,checked⟩ := src
+  have aux := checked
+  obtain ⟨index,h,flags,count,_⟩ := checked
+  rw [parents,List.length_cons] at count
+  refine ⟨a.addr,p,linked,mapped,index.trans idx,by rw [h,name],by rw [flags,weak],
+    by omega,?_⟩
+  intro j sym found
+  have lt := (List.getElem?_eq_some_iff.mp found).1
+  rw [List.length_cons] at lt
+  obtain ⟨s,q,got,path,ref,last⟩ := verdaux (i := j) aux (by omega)
+  rw [name,parents,found] at got
+  cases got
+  exact ⟨q,path,ref,by rw [last]; omega⟩
+
+theorem acyclic (ok : v.Agrees o) :
+    ∃ rank : Name → Nat, ∀ d ∈ v.catalog, ∀ parent ∈ d.parents,
+      (∃ p ∈ v.catalog, p.name = parent) ∧ rank parent < rank d.name := by
+  obtain ⟨t,table,sound,_⟩ := versions_origin o.versionsRead
+  obtain ⟨rank,edge⟩ := sound.inheritance
+  have nodes := read ok table
+  refine ⟨rank,fun d hd parent hp => ?_⟩
+  obtain ⟨i,row⟩ := List.mem_iff_getElem?.mp hd
+  obtain ⟨a,mem,defn,_,name,parents,_⟩ := alias nodes row
+  obtain ⟨p,pm,own,eq,lt⟩ := edge a mem defn parent (parents.symm ▸ hp)
+  have hit : (p.index,VersionNode.mk p.name p.parents p.weak) ∈ v.catalog.indexedFrom 2 := by
+    rw [← nodes]
+    exact List.mem_filterMap.mpr ⟨p,pm,by simp [own]⟩
+  have inside := List.mem_map_of_mem (f := Prod.snd) hit
+  rw [List.indexedFrom_map_snd] at inside
+  rw [eq,name] at lt
+  exact ⟨⟨_,inside,eq⟩,lt⟩
+
+end Versions
+
+theorem versionMap {j : Job} {b : ByteArray} (c : Certificate j b) :
+    j.versions.Agrees c.obj := by
+  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,versions⟩ := c.published
+  exact versions
+
+end LinkReference.Dynamic

@@ -39,10 +39,10 @@ def localMatch (es : List Export) (s : Objects.Symbol) : Except String (Option N
 
 def visible (s : Objects.Symbol) := s.other == 0 || s.other == 3
 
-def applyVisibility (defs refs : List Objects.Symbol) (version : Option Name) :
+def applyVisibility (defs refs : List Objects.Symbol) (version : Option Name) (script : VersionScript) :
     Except String (List Objects.Symbol) := do
-  let es ← exportsOf defs version
-  let mut result := defs.toArray
+  let es ← exportsOf defs version script
+  let mut result := (defs.zipWith (fun d e => {d with other := e.other}) es).toArray
   for s in refs do
     if s.other == 0 then continue
     let some i ← localMatch es s | throw "non-default visibility requires a regular definition"
@@ -53,7 +53,7 @@ def applyVisibility (defs refs : List Objects.Symbol) (version : Option Name) :
 def globals (f : ObjectFile) := f.info.symbols.toList.filter (·.binding != 0)
 
 def symbols (files : List ObjectFile) (gs : List Group) (version : Option Name)
-    (scope : List Offer) (startup : Startup) : Except String Symbols := do
+    (scope : List Offer) (startup : Startup) (script : VersionScript) : Except String Symbols := do
   let mut definitions := []
   let mut requests := []
   for (i,f) in files.indexed do
@@ -73,8 +73,8 @@ def symbols (files : List ObjectFile) (gs : List Group) (version : Option Name)
     main ++ rest
   need (!defs.isEmpty || gs.any (fun g => LinkArrays.isArray g.piece.sec.kind)) "missing exports"
   let refs := requests.reverse.flatten
-  let defs ← applyVisibility defs refs version
-  let es ← exportsOf defs version
+  let defs ← applyVisibility defs refs version script
+  let es ← exportsOf defs version script
   let mut choices := []
   let mut mandatory := startup.fixed
   let mut aliases := []
@@ -164,7 +164,8 @@ structure Input where
 def Input.bases (x : Input) (m : Map) := x.groups.flatMap (Group.bases m)
 
 def inputs (soname : Name) (version interp : Option Name) (objects libs runtime : List ByteArray)
-    (boot : Startup := {}) : Except String Input := do
+    (boot : Startup := {}) (script : VersionScript := {}) : Except String Input := do
+  need (!script.active || (version.isNone && interp.isNone)) "expected a shared version script"
   need (version.all versionNameOk) "invalid version name"
   need (!soname.isEmpty && !soname.contains 0 && !soname.contains 47) "invalid SONAME"
   let files ← objects.indexed.mapM (fun (i,b) => read objects i b)
@@ -176,7 +177,7 @@ def inputs (soname : Name) (version interp : Option Name) (objects libs runtime 
   let sources := snapshots libs runtime
   let providers ← (sources.take libs.length).mapM readLibrary
   let scope := boot.functions.map (fun i => Offer.mk i false) ++ providers.flatMap offers
-  let syms ← symbols files gs version scope boot
+  let syms ← symbols files gs version scope boot script
   let startup ← entry interp syms gs boot.name
   let mut rows := []
   for g in gs do
@@ -194,7 +195,7 @@ def inputs (soname : Name) (version interp : Option Name) (objects libs runtime 
   need (decide ((sites.map Action.span).Pairwise fun a b => a.apart b))
     "overlapping dynamic instructions or pointers"
   let j : Job :=
-    {soname, pieces := gs.map Group.piece ++ fixups.got, exports := syms.exports, fixups, direct,
+    {soname, nodes := script.nodes, pieces := gs.map Group.piece ++ fixups.got, exports := syms.exports, fixups, direct,
      imports := syms.imports, weakImports := syms.weak, calls, pointers, startup, libraries := sources,
      needed := providers.map (·.dir.soname)}
   return ⟨j,files,gs⟩

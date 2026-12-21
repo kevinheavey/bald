@@ -52,6 +52,7 @@ theorem exportVersion (c : Certificate j b) {s : Export} (row : j.exports[i]? = 
   · intro v hv
     rw [show c.obj.vers.definitions = _ from defs]
     apply List.mem_eraseDups.mpr
+    apply List.mem_append_right
     exact List.mem_filterMap.mpr ⟨s.version,List.mem_map.mpr
       ⟨s,List.mem_iff_getElem?.mpr ⟨i,row⟩,rfl⟩,by simp [hv]⟩
 

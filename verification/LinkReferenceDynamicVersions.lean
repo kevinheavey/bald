@@ -1,4 +1,4 @@
-import LinkReferenceDynamicImports
+import LinkReferenceDynamicVersionScript
 
 /-! GNU version definitions and requirements. A shared object can both
 define several aliases and require versions from other objects. -/
@@ -10,12 +10,15 @@ structure Export extends Relr.Elf.Objects.Symbol where
 
 /-- Preserve each alias as a distinct dynamic row. At most one can
 be the default for unqualified references to any given name. -/
-def exportsOf (defs : List Relr.Elf.Objects.Symbol) (fallback : Option Name) :
+def exportsOf (defs : List Relr.Elf.Objects.Symbol) (fallback : Option Name)
+    (script : VersionScript := {}) :
     Except String (List Export) := do
   let rows ← defs.mapM fun s => do
     let (name,v) ← spelling s.name
-    let version := v.or (fallback.map fun n => Version.mk n false none)
-    return Export.mk {s with name := name} version
+    Relr.Elf.need (!script.active || v.all (fun x => script.nodes.any (·.name == x.name)))
+      "symbol names an undeclared version"
+    let (hidden,version) := script.assign name v fallback
+    return Export.mk {s with name := name, other := if hidden then 2 else s.other} version
   let defaults := rows.filter fun s => !(s.version.any (·.hidden))
   Relr.Elf.need (decide (defaults.map (·.name)).Nodup) "multiple default definitions"
   Relr.Elf.need (decide (rows.map fun s => (s.name,s.version.map Version.name)).Nodup)
@@ -25,10 +28,29 @@ def exportsOf (defs : List Relr.Elf.Objects.Symbol) (fallback : Option Name) :
 structure Versions where
   imports : List Import
   exports : List (Option Version)
+  nodes : List VersionNode
 
 namespace Versions
 
-def definitions (v : Versions) := (v.exports.filterMap fun x => x.map Version.name).eraseDups
+def used (v : Versions) := v.exports.filterMap fun x => x.map Version.name
+
+def definitions (v : Versions) := (v.nodes.map VersionNode.name ++ v.used).eraseDups
+
+def catalog (v : Versions) := v.definitions.map fun n =>
+  let d := (v.nodes.find? (·.name == n)).getD ⟨n,[],false⟩
+  {d with weak := d.weak && !v.used.contains n}
+
+def readNodes (t : Relr.Dynamic.VersionTable.Pool) :=
+  t.aliases.filterMap fun a =>
+    if a.provider.isSome then none else some (a.index,VersionNode.mk a.name a.parents a.weak)
+
+def Agrees (v : Versions) (o : Relr.Dynamic.Dso) :=
+  let t := Relr.Dynamic.VersionTable.pool o.src.bytes o.dir.ss o.dir.ts o.dir.strs o.raw.length
+  t.toOption.map readNodes = some (v.catalog.indexedFrom 2)
+
+instance (v o) : Decidable (Agrees v o) := by
+  unfold Agrees
+  infer_instance
 
 def required (v : Versions) := (v.imports.filterMap Import.requirement).eraseDups
 
@@ -49,14 +71,18 @@ def indices (v : Versions) : List Nat :=
       | none => 1
       | some a => 2 + v.definitions.idxOf a.name + if a.hidden then 0x8000 else 0
 
-private def definition (strings : List Name) (count : Nat) (row : Nat × Name) : List Cell :=
-  let (j,name) := row
-  let p := 28*j
-  let i := j+1
-  let base := i == 1
-  [⟨p,2,1⟩,⟨p+2,2,if base then 1 else 0⟩,⟨p+4,2,i⟩,⟨p+6,2,1⟩,
-   ⟨p+8,4,Relr.Dynamic.VersionTable.hash name⟩,⟨p+12,4,20⟩,⟨p+16,4,if i < count then 28 else 0⟩,
-   ⟨p+20,4,offset name strings⟩,⟨p+24,4,0⟩]
+private def records (strings : List Name) (p i : Nat) : List VersionNode → List Cell
+  | [] => []
+  | node :: rest =>
+    let names := node.name :: node.parents
+    let size := 20+8*names.length
+    let flags := if i == 1 then 1 else if node.weak then 2 else 0
+    let parentRows := names.indexed.flatMap fun (j,n) =>
+      let q := p+20+8*j
+      [Cell.mk q 4 (offset n strings),⟨q+4,4,if j+1 == names.length then 0 else 8⟩]
+    [⟨p,2,1⟩,⟨p+2,2,flags⟩,⟨p+4,2,i⟩,⟨p+6,2,names.length⟩,
+     ⟨p+8,4,Relr.Dynamic.VersionTable.hash node.name⟩,⟨p+12,4,20⟩,⟨p+16,4,if rest.isEmpty then 0 else size⟩] ++
+      parentRows ++ records strings (p+size) (i+1) rest
 
 private def needs (v : Versions) (strings : List Name) (p : Nat) : List Name → List Cell
   | [] => []
@@ -74,9 +100,9 @@ private def needs (v : Versions) (strings : List Name) (p : Nat) : List Name →
 def chunks (v : Versions) (soname : Name) (strings : List Name) : List Chunk :=
   if v.names.isEmpty then [] else
   let defs := if v.definitions.isEmpty then [] else
-    let names := soname :: v.definitions
+    let names := VersionNode.mk soname [] false :: v.catalog
     [Chunk.mk ".gnu.version_d" 0x6ffffffd 2 8 0 ".dynstr" names.length
-      (names.indexed.flatMap (definition strings names.length))]
+      (records strings 0 1 names)]
   let reqs := if v.providers.isEmpty then [] else
     [Chunk.mk ".gnu.version_r" 0x6ffffffe 2 8 0 ".dynstr" v.providers.length
       (v.needs strings 0 v.providers)]

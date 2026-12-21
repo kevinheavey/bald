@@ -92,9 +92,9 @@ def checkPath (path : Option Name) :=
 
 def prepareMany (soname : Name) (version interp : Option Name) (objects libs : List ByteArray)
     (runtime : List ByteArray := []) (now : Bool := false)
-    (runpath : Option Name := none) : Except String Job := do
+    (runpath : Option Name := none) (script : VersionScript := {}) : Except String Job := do
   checkPath runpath
-  let x ← Batch.inputs soname version interp objects libs runtime
+  let x ← Batch.inputs soname version interp objects libs runtime {} script
   let j := {x.job with now,runpath}
   FrameIndex.attach plan j (x.files.flatMap Batch.ObjectFile.frames) x.bases
 
@@ -133,7 +133,7 @@ def PublishesAt (j : Job) (o : Relr.Dynamic.Dso) (m : Map)
     (extra ++ j.jumps.indexed.map (jumpRequest m o)) ∧
   Relr.Dynamic.publicIndices o.symbols = List.range' (j.imports.length+1) j.exports.length ∧
   Relr.Dynamic.Lazy.eager policy o.dir.ts = j.now ∧ SearchPath j o.src.bytes o.dir ∧
-  Callbacks.Published j m o
+  Callbacks.Published j m o ∧ j.versions.Agrees o
 
 instance (j : Job) (o : Relr.Dynamic.Dso) (m extra) : Decidable (PublishesAt j o m extra) := by
   unfold PublishesAt

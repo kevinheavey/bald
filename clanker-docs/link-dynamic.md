@@ -34,7 +34,7 @@ export LEAN_PATH=$(mktemp -d)
     LinkReferenceDynamicGotProofs LinkReferenceDynamicCompareGotProofs \
     LinkReferenceDynamicZeroProofs LinkReferenceDynamicLocalProofs \
     LinkReferenceDynamicFixedProofs LinkReferenceDynamicVisibilityProofs LinkReferenceDynamicWeakProofs \
-    LinkReferenceDynamicSelectionProofs LinkReferenceDynamicArrayProofs)
+    LinkReferenceDynamicSelectionProofs LinkReferenceDynamicArrayProofs LinkReferenceDynamicVersionScriptProofs)
 ref="$LEAN_PATH/LinkReferenceDynamicMain"
 echo 'long count = 17;' | gcc -x c -fPIC -c -o count.o -
 "$ref" -o count.so -shared -soname count.so count.o
@@ -367,10 +367,38 @@ of provider SONAME and version name. `--version NAME` applies to exports
 without a suffix. GNU assembler's `.symver` creates explicit aliases.
 For example, `.symver previous,op@API_1,remove` and
 `.symver current,op@@API_2,remove` export two implementations of op.
-The second is the default. Version nodes are independent and follow
-first occurrence in the input symbol table. The linker does not read
-version scripts. The [proofs](../verification/LinkReferenceDynamicVersionProofs.lean)
+The second is the default. Without a script, independent nodes follow
+first occurrence in the input symbol table.
+The [proofs](../verification/LinkReferenceDynamicVersionProofs.lean)
 connect each decoded version entry to its assigned dynamic symbol row.
+
+An ordinary shared object can use a [version script](../verification/LinkReferenceDynamicVersionScript.lean)
+in place of `--version`. This example exports count at COUNT_1 and
+keeps other definitions private.
+
+```sh
+echo 'COUNT_1 { global: count; local: *; };' > count.map
+"$ref" -o mapped.so -shared -soname mapped.so --version-script count.map count.o
+"$ref" --check mapped.so -shared -soname mapped.so --version-script=count.map count.o
+python3 verification/link_dynamic_script.py "$ref" --bald target/debug/bald-elf
+```
+
+A map accepts one anonymous block or named blocks with previously
+declared parents. Patterns use unquoted symbol names, `?` and at most
+one `*` per pattern. Exact names take priority over wildcards. A bare
+star is a fallback. An explicit alias keeps its version, which must have
+a named node. This subset omits character classes, demangling and
+language blocks. The default GNU mode reverses the parent list on disk
+and marks unused empty nodes weak. With `--flavor ld.lld` a node can
+have one parent, omitted in the output, and empty nodes remain strong.
+
+The [record proofs](../verification/LinkReferenceDynamicVersionScriptProofs.lean)
+recover indices, flags, hashes and all parent names in order from the
+mapped Verdef and Verdaux chains. They also establish a decreasing rank
+along parent edges. The [replay](../verification/link_dynamic_script.py)
+compares both modes with the corresponding system linker and Bald,
+checks private binding under preloading, and rejects reordered parents
+even when the altered graph is still acyclic.
 
 [The alias replay](../verification/link_dynamic_versions.py) uses
 `dlvsym` for functions and data, calls both versions from one executable

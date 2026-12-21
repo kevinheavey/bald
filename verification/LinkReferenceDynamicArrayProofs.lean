@@ -55,7 +55,7 @@ relocated memory supplied by their respective loader certificates. -/
 theorem callbacks (pub : PublishesAt j o m extra) (mem : Relr.Store.File) :
     let read := wordsAt j m mem
     Lifecycle.callbacks o mem = .ok ⟨read .preinit,read .init,(read .fini).reverse⟩ := by
-  obtain ⟨_,_,_,_,_,_,_,_,_,_,tags⟩ := pub
+  obtain ⟨_,_,_,_,_,_,_,_,_,_,tags,_⟩ := pub
   have pre := readArray (k := .preinit) (a := 32) (n := 33) tags (by decide) mem
   have init := readArray (k := .init) (a := 25) (n := 27) tags (by decide) mem
   have fini := readArray (k := .fini) (a := 26) (n := 28) tags (by decide) mem
@@ -105,7 +105,7 @@ theorem everyCallback (c : Certificate j b) (found : find j k = some p)
     (∃ r ∈ j.fixups.locals, r.label = ".text" ∧ slot = some (r.value m % 2^64)) ∨
     ∃ r ∈ j.pointers, ∃ s v, c.obj.symbols[r.sym]? = some s ∧
       ResolvedWith false (scopeOf c.group.objects) s v ∧ slot = some (v % 2^64) := by
-  obtain ⟨_,_,_,_,_,_,_,_,_,_,tags⟩ := c.published
+  obtain ⟨_,_,_,_,_,_,_,_,_,_,tags,_⟩ := c.published
   have h : ∃ a n, (k,a,n) ∈ directory := by cases k <;> simp [directory]
   obtain ⟨a,n,entry⟩ := h
   have covered := (tags.2.2 _ entry).2.2
