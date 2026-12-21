@@ -735,7 +735,8 @@ cli() {
         CliJoinedRoute
         CliCount CliCountRefines CliThreadCounts CliThreadsRefines CliThreadParse CliThreadState
         CliThreadRequest CliThreadJoined CliThreadPrepare CliThreadRoute CliThreadRun CliThreadError
-        CliThreadHistory CliAudit)
+        CliThreadHistory CliValidateCoff CliValidateNames CliValidatePe CliValidateFlags CliValidateGnu
+        CliValidateRefines CliValidateRun CliValidateThread CliAudit)
     translate cli_scan driver-options --include bald_driver_option_bounds \
         --start-from crate::scan::wasm_selected --include bald_args_spelling::program::Flavor \
         --include bald_args_spelling::wasm::separate_value \
@@ -780,11 +781,12 @@ cli() {
         -strict-joins -split-files -namespace CliGnu -dest CliGnu cli_gnu.llbc
     cp "$src/CliGnu/FunsExternal.lean" CliGnu/
     sed -i '/^namespace CliGnu$/a variable {σ : Type} [Expansion σ]' CliGnu/Funs.lean
-    # Arity has many early returns. Translate it without duplicating code,
+    # Arity and validation share tables. Translate them without duplicating code,
     # separately from the loops that call it. Reuse the shared vocabulary
     # and emulation classifier. Keep generated tables as inputs to the
     # same packed lookup code used by the executable.
     frontend --no-code-duplication --start-from crate::scan::operand_count \
+        --start-from crate::validate --start-from crate::Matched::pe_library \
         --opaque crate::scan::native_operand --opaque crate::scan::pe_operands \
         --opaque crate::ELF --opaque crate::COFF --opaque crate::MACHO --opaque crate::MINGW --opaque crate::GNU \
         --opaque bald_args_spelling::scan::CommonOperand --dest-file "$out/cli_arity.llbc" \

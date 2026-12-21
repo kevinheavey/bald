@@ -99,7 +99,7 @@ fn matched(driver: Driver, arg: &str) -> Option<Matched> {
 /// Bald's own process, threading and retained-link controls are available
 /// independently of the emulated driver's option vocabulary.
 fn extension(driver: Driver, arg: &str) -> bool {
-    let name = arg.split('=').next().unwrap_or(arg);
+    let name = bald_args_spelling::scan::before_equals(arg);
     matches!(
         name,
         "--help-all"
@@ -165,11 +165,13 @@ fn extension(driver: Driver, arg: &str) -> bool {
 /// link.exe options lld-link lacks, which the PE parser ignores: `/CLR...`,
 /// for CLR images only (LLD #35687), and `/WINMD:NO` (LLD #58445).
 fn link_exe_option(arg: &str) -> bool {
-    let option = arg.get(1..).unwrap_or_default();
+    let [0..=127, ..] = arg.as_bytes() else { return false };
+    let option = arg.split_at(1).1;
     let (name, value) = option.split_once(':').unwrap_or((option, ""));
-    ["clrthreadattribute", "clrimagetype", "clrsupportlasterror", "clrunmanagedcodecheck"]
-        .iter()
-        .any(|option| option.eq_ignore_ascii_case(name))
+    name.eq_ignore_ascii_case("clrthreadattribute")
+        || name.eq_ignore_ascii_case("clrimagetype")
+        || name.eq_ignore_ascii_case("clrsupportlasterror")
+        || name.eq_ignore_ascii_case("clrunmanagedcodecheck")
         || name.eq_ignore_ascii_case("winmd") && value.eq_ignore_ascii_case("no")
 }
 
@@ -181,8 +183,39 @@ fn mingw_script(driver: Driver, arg: &str) -> Option<Matched> {
         return (driver == Driver::Mingw).then_some(Matched { short_joined: false });
     }
     let file = arg.strip_prefix("-T").filter(|file| !file.is_empty())?;
-    let address = ["text", "data", "bss"].iter().any(|section| file.starts_with(section));
+    let address = file.starts_with("text") || file.starts_with("data") || file.starts_with("bss");
     (!address).then_some(Matched { short_joined: true })
+}
+
+fn accepts_gnu(driver: Driver, arg: &str) -> bool {
+    let Some(rest) = arg.strip_prefix('-') else { return false };
+    let short = rest.as_bytes().first().copied();
+    let single = rest.len() == 1;
+    if !arg.starts_with("--")
+        && short.is_some_and(move |c| {
+            if single {
+                b"aAbdcDeEfFgGhHiIlLmMnNoOpPqQrRsStTuUvVxXyYz".contains(&c)
+            } else {
+                b"aAbefFGhIlLmNoOpPRuUyYz".contains(&c)
+            }
+        })
+    {
+        return true;
+    }
+    // ELF, Mach-O and MinGW share one index for GNU's foreign-option check.
+    let (accepted, _) = lookup(GNU, arg, false);
+    if accepted & 1 != 0 || driver == Driver::GnuPe && accepted & 4 != 0 {
+        return true;
+    }
+    // GNU parsing remains governed by its own long/short tables. Prevent
+    // a foreign exact spelling from falling through to the Mach-O table.
+    let foreign = accepted & 6 != 0 || matched(Driver::Coff, arg).is_some();
+    // GNU reads `-wx` as the cluster -w -x, not lld-link's /WX.
+    let cluster = rest.len() > 1 && rest.bytes().all(|c| b"dEgiMnNqrsStvVwxX()".contains(&c));
+    !foreign
+        || cluster
+        || bald_args_spelling::known_gnu_long_option(arg)
+        || bald_args_spelling::scan::gnu_expansion(arg).is_some()
 }
 
 /// `None` means a token is outside this driver's prefix/arity table.
@@ -190,24 +223,20 @@ pub fn validate(driver: Driver, arg: &str) -> Option<Matched> {
     if driver == Driver::Native || extension(driver, arg) {
         return Some(Matched { short_joined: false });
     }
-    if driver == Driver::Elf
-        && (arg == "--section-ordering-file"
-            || arg.starts_with("--section-ordering-file=")
-            || arg.starts_with("--demangle="))
-    {
-        return Some(Matched { short_joined: false });
-    }
     // GNU ld switches that GCC drivers pass and LLD lacks (LLD #155116,
     // #59071): the Cortex-A53 835769 fix, which Bald implements, and Arm's
     // build-attribute size warnings, which Bald does not emit.
     if driver == Driver::Elf
-        && matches!(
-            arg,
-            "--fix-cortex-a53-835769"
-                | "--no-fix-cortex-a53-835769"
-                | "--no-enum-size-warning"
-                | "--no-wchar-size-warning"
-        )
+        && (arg.starts_with("--section-ordering-file=")
+            || arg.starts_with("--demangle=")
+            || matches!(
+                arg,
+                "--section-ordering-file"
+                    | "--fix-cortex-a53-835769"
+                    | "--no-fix-cortex-a53-835769"
+                    | "--no-enum-size-warning"
+                    | "--no-wchar-size-warning"
+            ))
     {
         return Some(Matched { short_joined: false });
     }
@@ -215,46 +244,14 @@ pub fn validate(driver: Driver, arg: &str) -> Option<Matched> {
         return Some(matched);
     }
     if matches!(driver, Driver::Ld | Driver::Gnu | Driver::GnuPe) {
-        if !arg.starts_with('-') {
-            return None;
-        }
-        let short = arg.as_bytes().get(1).copied();
-        if !arg.starts_with("--")
-            && short.is_some_and(|c| {
-                if arg.len() == 2 {
-                    b"aAbdcDeEfFgGhHiIlLmMnNoOpPqQrRsStTuUvVxXyYz".contains(&c)
-                } else {
-                    b"aAbefFGhIlLmNoOpPRuUyYz".contains(&c)
-                }
-            })
-        {
-            return Some(Matched { short_joined: false });
-        }
-        // ELF, Mach-O and MinGW share one index for GNU's foreign-option check.
-        let (accepted, _) = lookup(GNU, arg, false);
-        if accepted & 1 != 0 || driver == Driver::GnuPe && accepted & 4 != 0 {
-            return Some(Matched { short_joined: false });
-        }
-        // GNU parsing remains governed by its own long/short tables. Prevent
-        // a foreign exact spelling from falling through to the Mach-O table.
-        let foreign = accepted & 6 != 0 || matched(Driver::Coff, arg).is_some();
-        // GNU reads `-wx` as the cluster -w -x, not lld-link's /WX.
-        let cluster = arg.len() > 2 && arg.bytes().skip(1).all(|c| b"dEgiMnNqrsStvVwxX()".contains(&c));
-        if foreign
-            && !cluster
-            && !bald_args_spelling::known_gnu_long_option(arg)
-            && bald_args_spelling::gnu_abbreviation(arg).ok().flatten().is_none()
-        {
-            return None;
-        }
-        return Some(Matched { short_joined: false });
+        return accepts_gnu(driver, arg).then_some(Matched { short_joined: false });
     }
     matched(driver, arg).or_else(|| {
         if driver != Driver::Coff {
             return None;
         }
         let option = arg.strip_prefix(['/', '-'])?;
-        let name = option.split_once(':').map_or(option, |(name, _)| name);
+        let name = option.split_once(':').unwrap_or((option, "")).0;
         (name.eq_ignore_ascii_case("ifcmap") || name.eq_ignore_ascii_case("ifcdebugrecords"))
             .then_some(Matched { short_joined: false })
     })

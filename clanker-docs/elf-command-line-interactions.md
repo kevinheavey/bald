@@ -855,6 +855,22 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   supplies `utput` to `-o`, and `--output=` has already supplied its value.
   An abbreviation search supplies a name or no result. The proof derives
   the count even for that name.
+* [Validation](../verification/aeneas/CliValidateRefines.lean) checks
+  rejection and the short joined option bit for every driver. It covers
+  [Bald and driver extensions](../verification/aeneas/CliValidateNames.lean),
+  the LLVM lookup and [COFF exceptions](../verification/aeneas/CliValidateCoff.lean).
+  The [GNU check](../verification/aeneas/CliValidateGnu.lean) separates
+  foreign spellings from short options, clusters and long options.
+  For example, GNU accepts `-wx` as two switches even though COFF
+  recognizes it as a single option. Validation can also let a word
+  through for a later handler to reject.
+  [PE decisions](../verification/aeneas/CliValidatePe.lean) distinguish
+  a MinGW `-T` script from a section address. GNU PE takes a nonempty
+  `-l` suffix as a library even when the short bit is clear. MinGW
+  requires that bit. [The composition](../verification/aeneas/CliValidateRun.lean)
+  uses the parser’s selected grammar for validation, library routing
+  and argument preparation. It assumes the word reaches those calls,
+  with the supplied spelling, retry status and expansion.
 * [The selection loop](../verification/aeneas/CliChoiceRefines.lean)
   keeps two destination indices in an array. Given the next group and
   arity contracts, its result matches the first eligible offer in ELF
@@ -885,9 +901,10 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   Aeneas’s string conversion.
 * [Worker dispatch](../verification/aeneas/CliThreadRoute.lean) follows the
   required LLVM count, optional GNU lookahead, bare switch, joined count
-  and `--no-threads`. [The joined proof](../verification/aeneas/CliThreadRun.lean)
-  starts with a validated ELF word and follows its original suffix through
-  normalization, routing and the worker update. [Unsigned conversion](../verification/aeneas/CliCountRefines.lean)
+  and `--no-threads`. [The joined proof](../verification/aeneas/CliValidateThread.lean)
+  derives acceptance of every ELF `--threads=` word independently of the
+  tables. It follows the entire suffix through normalization, routing and
+  the worker update, leaving the next word available. [Unsigned conversion](../verification/aeneas/CliCountRefines.lean)
   checks the complete digit sequence against an arbitrary-precision value
   and the u64 bound using the fork’s model of Rust’s `from_str_radix`.
   [The count proof](../verification/aeneas/CliThreadParse.lean) applies the

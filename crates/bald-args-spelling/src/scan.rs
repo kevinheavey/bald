@@ -12,7 +12,8 @@ pub fn joined_emulation(arg: &str) -> Option<&str> {
     (!reserved_m_option(arg)).then_some(arg.split_at(2).1)
 }
 
-pub(super) fn before_equals(name: &str) -> &str {
+/// The option name up to its first joined value delimiter.
+pub fn before_equals(name: &str) -> &str {
     match name.as_bytes().iter().position(|&byte| byte == b'=') {
         Some(at) => name.split_at(at).0,
         None => name,
@@ -66,7 +67,8 @@ pub fn gnu_short_takes_value(letter: u8) -> bool {
     b"aAbcefFGhIlLmOoPRTuYyz".contains(&letter)
 }
 
-fn gnu_expansion(arg: &str) -> Option<&'static str> {
+/// Return the operand-free name of an unambiguous GNU abbreviation.
+pub fn gnu_expansion(arg: &str) -> Option<&'static str> {
     super::gnu_name(arg, std::iter::empty(), super::EmulationOptions::Unknown).ok().flatten()
 }
 

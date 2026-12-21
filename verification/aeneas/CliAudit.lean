@@ -10,6 +10,7 @@ import CliVisibleModes
 import CliDispatchRefines
 import CliJoinedRoute
 import CliThreadHistory
+import CliValidateThread
 import CliInfoRefines
 import CliInputsRefines
 import CliPolicyRefines
@@ -79,6 +80,13 @@ run_cmd do
       ``CliThreads.afterRoute, ``CliThreads.llvm, ``CliThreads.gnu, ``CliThreads.last, ``CliThreads.disable,
       ``CliThreads.joinedRoute, ``CliThreads.suffix, ``CliThreads.selectedCount, ``CliThreads.fromWord,
       ``CliThreads.destinationOf, ``CliThreads.one, ``CliThreads.validate, ``CliThreads.history, ``CliThreads.finish,
+      ``CliSlot.eqFold, ``CliSlot.introducer, ``CliWidths.Check.link,
+      ``CliWidths.Check.eqDriver, ``CliWidths.Check.neDriver, ``CliWidths.Check.lastChance,
+      ``CliWidths.Check.extensions, ``CliWidths.Check.takeSuffix, ``CliWidths.Check.selectLibrary,
+      ``CliWidths.Check.scriptOverride, ``CliWidths.Check.bits, ``CliWidths.Check.vocabularies,
+      ``CliWidths.Check.initial, ``CliWidths.Check.allSwitches, ``CliWidths.Check.checkGnu,
+      ``CliWidths.Check.classify, ``CliWidths.Check.selected, ``CliWidths.Check.prepare,
+      ``CliWidths.Check.joinedKey, ``CliWidths.Check.accepted, ``CliWidths.Check.workers, ``CliThreads.checked,
       ``CliNumeric.threads, ``CliNumeric.small, ``CliWidths.native, ``CliWidths.pe,
       ``CliWidths.unwrap, ``CliWidths.gnu, ``CliWidths.order, ``CliWidths.amount,
       ``CliWidths.early, ``CliText.hasEquals, ``CliWidths.look, ``CliWidths.dispatch,

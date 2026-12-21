@@ -60,7 +60,7 @@ theorem translated_table (key : Str) : translated key = ok (find (bytes key) tra
   simp only [translated, core.str.traits.PartialEqStr.eq, bind_ok, decide_eq_true_eq, same,
     translations, find, distribute]
 
-private theorem eqFold (a b : Str) :
+theorem eqFold (a b : Str) :
     core.str.Str.eq_ignore_ascii_case a b = ok (decide (foldCase (bytes a) = foldCase (bytes b))) := by
   rfl
 
@@ -137,10 +137,10 @@ private theorem unixWord (arg : Str) (g : Grammar) (outside : g ≠ .Coff) :
   split_ifs <;> simp_all [-List.isPrefixOf_iff_prefix]
 
 
-private def introduced (arg : Key) : Prop :=
+def introduced (arg : Key) : Prop :=
   arg.head? = some 47#u8 ∨ arg.head? = some 45#u8
 
-private theorem introducer (arg : Str) :
+theorem introducer (arg : Str) :
     let read := core.str.Str.strip_prefix (PatternArrayChar 2#usize) arg
       (Array.make 2#usize ['/', '-'])
     (introduced (bytes arg) → ∃ v, read = ok (some v) ∧ bytes v = (bytes arg).tail) ∧
