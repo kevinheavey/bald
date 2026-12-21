@@ -1,4 +1,4 @@
-import LinkReferenceCfaProofs
+import LinkReferenceFrameRules
 import LinkReferenceFrameAudit
 import LinkReferenceScriptFrameProofs
 
@@ -58,12 +58,7 @@ theorem program (c : Certificate x b) (live : f ∈ x.records) {i : Nat} (inside
     let s := (placed c.layout f).span
     ∃ row, search c.tables.index (s.start+i) = some row ∧ row.span = s ∧
       Stream.Matches b f.instructions row := by
-  intro s
-  obtain ⟨row,member,eq,prog⟩ := c.correct.2 (placed c.layout f) (List.mem_map_of_mem live)
-  refine ⟨row,(c.correct.1.index_exact ..).mpr ⟨member,?_⟩,eq,prog⟩
-  rw [eq]
-  simp only [Contains,s,placed]
-  omega
+  exact c.correct.hit (f := placed c.layout f) (List.mem_map_of_mem live) inside
 
 /-- Compare complete programs fetched independently at the physical
 FDE addresses. An accepted difference can only be four alignment NOPs
@@ -88,14 +83,7 @@ theorem rules (c : Certificate x b) (live : f ∈ x.records) {i : Nat} (inside :
     let pc := (placed c.layout f).span.start+i
     Stream.rules b c.tables.index pc =
       (Cfa.program f.instructions).bind (fun ops => Cfa.lookup ops f.len i) := by
-  obtain ⟨r,hit,span,h,m⟩ := program c live inside
-  obtain ⟨p,hp⟩ := Option.isSome_iff_exists.mp h
-  have equal : Cfa.program p = Cfa.program f.instructions := by
-    rcases m p hp with rfl | ⟨_,_,same⟩
-    · rfl
-    exact same
-  simp [Stream.rules,hit,hp,equal,span]
-  rfl
+  exact c.correct.rule (f := placed c.layout f) (List.mem_map_of_mem live) inside
 
 /-- A successfully interpreted source program yields a rule at every
 offset. The loaded program selects the very same last location change. -/

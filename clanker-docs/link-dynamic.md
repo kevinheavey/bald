@@ -828,6 +828,11 @@ For eagerly bound TLS callers, [`--compare-tls`](link-tls.md#comparing-dynamic-t
 also accepts reordered functions and the x86-64 GD and descriptor
 relaxations to initial-exec.
 
+For ordinary PIEs and DSOs, [`--compare-unwind FILE`](link-unwind.md#comparing-dynamic-unwind-tables)
+compares the CFA rules and lookup ranges at their respective text
+addresses. Supply `--against` to use a different set of providers
+for the candidate.
+
 ### Independent library layouts
 
 `--compare-code FILE` takes a complete second set of libraries after

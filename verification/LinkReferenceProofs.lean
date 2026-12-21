@@ -189,6 +189,7 @@ run_cmd do
       ``Frames.Cfa.initial_program, ``Frames.Cfa.exception_program, ``Frames.Cfa.initialized,
       ``Frames.Cfa.selected, ``Frames.Cfa.return_slot,
       ``Frames.Audit.scripted, ``Frames.Audit.code, ``Frames.Audit.coverage, ``Frames.Audit.program,
+      ``Frames.Stream.Correct.hit, ``Frames.Stream.Correct.rule,
       ``Frames.Audit.agreement, ``Frames.Audit.rules, ``Frames.Audit.rule_at, ``Frames.Audit.caller,
       ``Runtime.ScriptFrames.selected, ``Runtime.ScriptFrames.literal, ``Runtime.ScriptFrames.rendered,
       ``Runtime.Scripted.frame_header, ``Runtime.Scripted.search,

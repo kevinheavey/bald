@@ -4,6 +4,7 @@ import LinkReferenceDynamicData
 import LinkReferenceDynamicChainRun
 import LinkReferenceDynamicCopy
 import LinkReferenceDynamicComparePointers
+import LinkReferenceDynamicCompareUnwind
 import LinkReferenceDynamicTls
 import LinkReferenceDynamicTlsConsumer
 import LinkReferenceDynamicTlsCompare
@@ -12,7 +13,7 @@ import LinkReferenceDynamicTlsStartup
 /-! Only the command front end accesses files. -/
 open LinkReference.Dynamic
 
-private def usage := "usage: link-dynamic [--flavor ld.bfd|ld.lld] ([--repair PREVIOUS] -o|--check|--compare-plt|--compare-got|--compare-tls|--compare-data|--compare-pointers|--compare-code|--compare-scope) FILE | --compare-exit FILE STATUS " ++
+private def usage := "usage: link-dynamic [--flavor ld.bfd|ld.lld] ([--repair PREVIOUS] -o|--check|--compare-plt|--compare-got|--compare-tls|--compare-unwind|--compare-data|--compare-pointers|--compare-code|--compare-scope) FILE | --compare-exit FILE STATUS " ++
   "[-z defs|-z undefs|--no-undefined] [--host EXE] [--export-dynamic] [-z lazy|-z now] [-z relro|-z norelro] [-z pack-relative-relocs|-z nopack-relative-relocs] " ++
   "[--pack-dyn-relocs=relr|none] [--hash-style=sysv|gnu|both] [--enable-new-dtags|--disable-new-dtags] [-rpath DIRS] [-Bsymbolic|-Bsymbolic-functions] [--as-needed] (-shared -soname NAME [--version NAME | --version-script FILE] | " ++
   "-pie --dynamic-linker PATH [--glibc [--rust-std LIBSTD]]) OBJECT [OBJECT | LIBRARY | --as-needed | --no-as-needed ...] [--runtime LIBRARY ...] [--against LIBRARY ...]"
@@ -165,13 +166,13 @@ def main (args : List String) : IO Unit := do
       unless libc do throw (IO.userError usage)
       pure (some (← IO.FS.readBinFile lib),tail)
     | _ => pure (none,files)
-  let independent := ["--compare-exit","--compare-code","--compare-scope","--compare-pointers"].contains mode
+  let independent := ["--compare-exit","--compare-code","--compare-scope","--compare-pointers","--compare-unwind"].contains mode
   let (files,alternatives) ← match files.splitOn "--against" with
     | [fs,lib::libs] => do
       unless independent do throw (IO.userError usage)
       pure (fs,← (lib::libs).mapM (fun (p : String) => IO.FS.readBinFile p))
     | [fs] => do
-      if independent && mode != "--compare-pointers" then throw (IO.userError usage)
+      if independent && !["--compare-pointers","--compare-unwind"].contains mode then throw (IO.userError usage)
       pure (fs,[])
     | _ => throw (IO.userError usage)
   let (direct,runtime) ← match files.splitOn "--runtime" with
@@ -255,6 +256,10 @@ def main (args : List String) : IO Unit := do
   | "-o" =>
     let b ← build (if tls then .provider j else .ordinary j)
     publish path b interp.isSome
+  | "--compare-unwind" =>
+    let libs := if alternatives.isEmpty then j.libraries.map (·.bytes) else alternatives
+    let _ ← IO.ofExcept (Compare.Unwind.compare j (← IO.FS.readBinFile path) libs)
+    pure ()
   | "--compare-plt" =>
     let _ ← IO.ofExcept (Compare.compareWith j (← IO.FS.readBinFile path) Compare.observe)
     pure ()

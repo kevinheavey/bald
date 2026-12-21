@@ -219,6 +219,38 @@ personality routines or language-specific exception tables. The glibc
 replay separately omits frame pointers and uses backtrace to recover
 the exact return addresses of two nested calls in a PIE.
 
+### Comparing dynamic unwind tables
+
+Use `--compare-unwind FILE` with the inputs for an ordinary PIE or DSO.
+It also accepts an independent set of libraries after `--against`.
+For example, to compare a caller of a Rust library in two directories,
+run the following from their parent.
+
+```sh
+"$LEAN_PATH/LinkReferenceDynamicMain" --compare-unwind other/libcpp.so \
+  -shared -soname libcpp.so cpp.o lean/librust.so --against other/librust.so
+```
+
+The [comparison](../verification/LinkReferenceDynamicCompareUnwind.lean)
+locates the input text from the entry or exported labels. It requires
+the same instruction bytes outside resolved fields, consistent local
+references and the same sized functions at imported PLT and GOT targets.
+The text must preserve internal offsets. The frame and index positions,
+FDE order, load biases, stub addresses and provider layouts can differ.
+Every input frame must have an interpretable zR program. A GNU-style
+extra PLT frame is accepted only with its exact CFA expression and a
+complete matching PLT0 and stub sequence.
+
+The [proofs](../verification/LinkReferenceDynamicCompareUnwindProofs.lean)
+account for all hits and give the common rule at each offset of every
+source frame. They establish that the unwind bytes survive any history
+of eager and lazy binding. The [replay](../verification/link_dynamic_unwind.py)
+runs shared C++ and Rust code and freestanding PIEs with two direct or
+indirect calls. It removes section headers before loading and comparing
+the alternatives. These sectionless objects carry DT_HASH for an
+independent dynamic symbol count. Changes to stubs, code, provider
+bytes and frame programs fail, as do coordinated key and PC changes.
+
 ## C++ exceptions in a PIE
 
 The x86-64 [glibc frontend](link-tls.md#glibc-startup) links GCC

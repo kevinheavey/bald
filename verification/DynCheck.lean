@@ -142,6 +142,7 @@ import LinkReferenceDynamicWeakProofs
 import LinkReferenceDynamicSelectionProofs
 import LinkReferenceDynamicArrayProofs
 import LinkReferenceDynamicCompareGotProofs
+import LinkReferenceDynamicCompareUnwindProofs
 import LinkReferenceDynamicExitProofs
 import LinkReferenceDynamicChainProofs
 import LinkReferenceDynamicCopyProofs
@@ -281,6 +282,11 @@ run_cmd do
     ``LinkReference.Dynamic.Libc.baseHandler,
     ``LinkReference.Dynamic.Libc.typeAgreement, ``LinkReference.Dynamic.Libc.importedAddress,
     ``LinkReference.Dynamic.FrameIndex.lookup,
+    ``LinkReference.Dynamic.Compare.Unwind.Scan.unchanged,
+    ``LinkReference.Dynamic.Compare.Unwind.Scan.coverage,
+    ``LinkReference.Dynamic.Compare.Unwind.Scan.rule,
+    ``LinkReference.Dynamic.Compare.Unwind.sameRules,
+    ``LinkReference.Dynamic.Compare.Unwind.called,
     ``LinkReference.Dynamic.TlsLocal.input_exact, ``LinkReference.Dynamic.TlsLocal.linked,
     ``LinkReference.Dynamic.TlsLocal.resolver, ``LinkReference.Dynamic.TlsLocal.moduleId,
     ``LinkReference.Dynamic.TlsUse.pltTarget, ``LinkReference.Dynamic.TlsUse.gotTarget,
