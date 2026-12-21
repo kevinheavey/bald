@@ -45,7 +45,7 @@ pub fn render(
     wrap: &[String],
 ) -> Vec<u8> {
     if lld && cref && trace.is_empty() {
-        return lld_table(files, dsos, demangle);
+        return lld_table(par, files, dsos, demangle);
     }
     let storage = bald_input_storage::LinkStorage::new();
     let rename = bald_wrap_rename::build_wrap_rename(&storage, wrap);
@@ -83,7 +83,7 @@ pub fn render(
         return Vec::new();
     }
     if lld {
-        return lld_table(files, dsos, demangle);
+        return lld_table(par, files, dsos, demangle);
     }
     // GNU's kept DSOs also reference other providers; LLD's table is rooted
     // in regular-input uses. DT_NEEDED records are filenames, not symbols.
@@ -126,26 +126,31 @@ pub fn render(
     } else {
         rows.sort_unstable_by(|a, b| a.0.cmp(&b.0));
     }
-    for (name, Uses { mut definitions, references, winner }) in rows {
-        if definitions.len() > 1
-            && let Some((winner, _)) = winner
-            && let Some(at) = definitions.iter().position(|&i| i == winner)
-        {
-            definitions[..=at].rotate_right(1);
-        }
-        for (i, &file) in definitions.iter().chain(&references).enumerate() {
-            if i == 0 {
-                let demangled = demangle.then(|| bald_demangle::gnu(&name)).flatten();
-                let display = demangled.as_ref().map_or(name.as_ref(), |s| s.as_bytes());
-                out.extend_from_slice(display);
-                out.resize(out.len() + 50usize.saturating_sub(display.len()), b' ');
-            } else {
-                out.extend_from_slice(&[b' '; 50]);
+    visit_rows(
+        par,
+        &mut rows,
+        demangle,
+        |(name, _)| demangle.then(|| bald_demangle::gnu(name)).flatten(),
+        |_, (name, Uses { definitions, references, winner }), demangled| {
+            if definitions.len() > 1
+                && let Some((winner, _)) = *winner
+                && let Some(at) = definitions.iter().position(|&i| i == winner)
+            {
+                definitions[..=at].rotate_right(1);
             }
-            out.extend_from_slice(&names[file]);
-            out.push(b'\n');
-        }
-    }
+            for (i, &file) in definitions.iter().chain(references.iter()).enumerate() {
+                if i == 0 {
+                    let display = demangled.as_ref().map_or(name.as_ref(), |s| s.as_bytes());
+                    out.extend_from_slice(display);
+                    out.resize(out.len() + 50usize.saturating_sub(display.len()), b' ');
+                } else {
+                    out.extend_from_slice(&[b' '; 50]);
+                }
+                out.extend_from_slice(&names[file]);
+                out.push(b'\n');
+            }
+        },
+    );
     out
 }
 
@@ -166,7 +171,7 @@ struct Row<'a> {
 /// lld's table: symbols in the order the objects name them, each with its
 /// definer and then every other object naming it; only definitions that
 /// stay global (not hidden or internal), or shared ones.
-fn lld_table(files: &[FileRef], dsos: &[&SharedObject], demangle: bool) -> Vec<u8> {
+fn lld_table(par: &bald_par::Par, files: &[FileRef], dsos: &[&SharedObject], demangle: bool) -> Vec<u8> {
     let mut rows = Vec::new();
     let mut at = rustc_hash::FxHashMap::default();
     for (index, obj) in files.iter().enumerate() {
@@ -200,36 +205,69 @@ fn lld_table(files: &[FileRef], dsos: &[&SharedObject], demangle: bool) -> Vec<u
     let (names, ids) = file_names(files, dsos);
     let mut seen = vec![usize::MAX; names.len()];
     let mut out = b"\nCross Reference Table\n\nSymbol                                            File\n".to_vec();
-    for (i, row) in rows.into_iter().enumerate() {
-        if row.local {
-            continue;
+    visit_rows(
+        par,
+        &mut rows,
+        demangle,
+        |row| {
+            if row.local {
+                return None;
+            }
+            let name = row.name;
+            let definer = match row.definer {
+                Some((index, _)) => index,
+                None => files.len() + dsos.iter().position(|dso| dso.definition(name).is_some())?,
+            };
+            Some((definer, demangle.then(|| bald_demangle::llvm(name)).flatten()))
+        },
+        |i, row, label| {
+            let Some((definer, demangled)) = label else { return };
+            let name = row.name;
+            let display = demangled.as_ref().map_or(name, |s| s.as_bytes());
+            out.extend_from_slice(display);
+            out.resize(out.len() + 50usize.saturating_sub(display.len()), b' ');
+            out.extend_from_slice(&names[definer]);
+            out.push(b'\n');
+            seen[ids[definer]] = i;
+            // A per-file row number keeps this linear when every object uses
+            // the same symbol. The definer may occur anywhere in that list.
+            for user in std::iter::once(row.first).chain(row.others.iter().copied()) {
+                let file = ids[user];
+                if seen[file] != i {
+                    seen[file] = i;
+                    out.extend_from_slice(&[b' '; 50]);
+                    out.extend_from_slice(&names[file]);
+                    out.push(b'\n');
+                }
+            }
+        },
+    );
+    out
+}
+
+/// Keep a bounded batch of demangled names in flight. Emit the rows
+/// in order, even when several workers prepare their labels.
+fn visit_rows<T: Sync, D: Send>(
+    par: &bald_par::Par,
+    rows: &mut [T],
+    demangle: bool,
+    label: impl Fn(&T) -> D + Sync,
+    mut emit: impl FnMut(usize, &mut T, D),
+) {
+    use rayon::iter::{IndexedParallelIterator, ParallelIterator};
+    const BATCH: usize = 16_384;
+    if !demangle || rows.len() < 2048 || rayon::current_num_threads() < 2 {
+        for (i, row) in rows.iter_mut().enumerate() {
+            let text = label(row);
+            emit(i, row, text);
         }
-        let name = row.name;
-        let definer = match row.definer {
-            Some((index, _)) => index,
-            None => {
-                let Some(dso) = dsos.iter().position(|dso| dso.definition(name).is_some()) else { continue };
-                files.len() + dso
-            }
-        };
-        let demangled = demangle.then(|| bald_demangle::llvm(name)).flatten();
-        let display = demangled.as_ref().map_or(name, |s| s.as_bytes());
-        out.extend_from_slice(display);
-        out.resize(out.len() + 50usize.saturating_sub(display.len()), b' ');
-        out.extend_from_slice(&names[definer]);
-        out.push(b'\n');
-        seen[ids[definer]] = i;
-        // A per-file row number keeps this linear when every object uses
-        // the same symbol. The definer may occur anywhere in that list.
-        for user in std::iter::once(row.first).chain(row.others) {
-            let file = ids[user];
-            if seen[file] != i {
-                seen[file] = i;
-                out.extend_from_slice(&[b' '; 50]);
-                out.extend_from_slice(&names[file]);
-                out.push(b'\n');
-            }
+        return;
+    }
+    let mut labels = Vec::new();
+    for (batch, part) in rows.chunks_mut(BATCH).enumerate() {
+        par.iter(&*part).map(&label).collect_into_vec(&mut labels);
+        for (i, (row, text)) in part.iter_mut().zip(labels.drain(..)).enumerate() {
+            emit(batch * BATCH + i, row, text);
         }
     }
-    out
 }

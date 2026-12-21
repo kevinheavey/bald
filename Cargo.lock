@@ -2412,6 +2412,7 @@ dependencies = [
  "bald-input-storage",
  "bald-input-types",
  "bald-par",
+ "bald-rayon",
  "bald-wrap-rename",
  "rustc-hash",
 ]

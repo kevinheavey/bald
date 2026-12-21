@@ -17,6 +17,7 @@ bald-dynamic.workspace = true
 bald-elf-types.workspace = true
 bald-input-types.workspace = true
 bald-input-file-name.workspace = true
+rayon.workspace = true
 rustc-hash.workspace = true
 
 [lints]

@@ -2477,6 +2477,38 @@ In two no-fork diagnostic runs per version, Zed's mean peak RSS
 fell from 15,158 to 13,369 MiB while CPU time fell by 1%. Mold
 used 25 MiB less memory with 1% more CPU time.
 
+### Preparing cross-reference names in batches
+
+Formatting the names for `--cref` was still largely serial. With at
+least 2,048 rows, demangling enabled and multiple workers, prepare
+the labels of up to 16,384 rows at a time in the link pool. Keep
+the driver-specific order in the final pass. LLD still filters out
+local names and looks up missing definitions before demangling.
+
+Same setup as the GNU table change. Four pairs except two for each
+Zed case. Programs and maps matched byte for byte.
+
+| Map with `--cref` | Map MiB | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: | ---: |
+| rustc-driver, GNU | 340 | 1187 → 979 | −17.4% | −17.1% |
+| rustc-driver | 265 | 569 → 556 | −2.1% | −2.1% |
+| Mold, GNU | 106 | 636 → 502 | −21.4% | −20.7% |
+| Mold | 112 | 599 → 471 | −21.3% | −20.6% |
+| Blender release, GNU | 192 | 1171 → 961 | −18.7% | −18.4% |
+| Blender release | 248 | 975 → 769 | −21.0% | −20.6% |
+| Zed, GNU | 3167 | 13700 → 10945 | −20.1% | −20.0% |
+| Zed | 3093 | 10590 → 8169 | −22.9% | −22.7% |
+| 4,096 objects | 15 | 42 → 41 | −2.9% | −1.8% |
+
+Both Mold and Blender drivers and GNU rustc-driver cleared a 1%
+improvement on both clocks after Holm correction across these nine
+cases. The Zed results are descriptive. Neither the 4,096-object case
+with simple names nor LLD rustc-driver showed a clear change.
+Two additional no-fork diagnostic runs showed increased memory
+and CPU use. GNU Mold's mean peak RSS rose by 162 MiB and CPU time
+by 8%. For LLD Zed the increases were 553 MiB and 5%. LLD
+rustc-driver used 21 MiB less memory with little CPU change.
+
 ## ELF relinks with a large version script (i9-14900K, 2026-12-20)
 
 Even an unchanged Bevy link checks the 195 MiB export list. The existing

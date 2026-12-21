@@ -52,12 +52,19 @@ fn parallel_maps_keep_equal_address_aliases_in_order() {
         writeln!(source, ".section .text.f{i},\"ax\",@progbits\n.globl z{i}, a{i}, b{i}\nz{i}:\na{i}:\nb{i}: ret")
             .unwrap();
     }
+    source.push_str(".globl _Z3fooi\n_Z3fooi: ret\n");
     assemble(dir, "many", &source, &[]);
     for flavor in ["ld.lld", "ld.bfd"] {
-        let map =
-            |workers: &str| link(dir, flavor, &["many.o", "--cache=0", "--print-map", workers, "-o", "out"]).stdout;
+        let map = |workers: &str| {
+            link(dir, flavor, &["many.o", "--cache=0", "--print-map", "--cref", "--demangle", workers, "-o", "out"])
+                .stdout
+        };
         let serial = map("--threads=1");
-        assert!(String::from_utf8_lossy(&serial).lines().any(|line| line.ends_with(" z6000")));
+        let text = String::from_utf8_lossy(&serial);
+        let (body, table) = text.split_once("Cross Reference Table").unwrap();
+        assert!(body.lines().any(|line| line.ends_with(" z6000")));
+        assert_eq!(cref_rows(table, "foo(int)"), ["many.o"]);
+        assert_eq!(cref_rows(table, "z6000"), ["many.o"]);
         assert!(serial == map("--threads=4"), "{flavor} changed the map with four workers");
     }
 }
