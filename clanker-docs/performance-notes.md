@@ -3540,9 +3540,9 @@ Firefox) like an explicit request and skipped performance-core placement.
 On Linux, automatic one-shot x86-64 ELF links now prefer performance
 CPUs for those pools when the inherited mask allows at least one logical
 CPU per worker. A busy machine, another registered link or a route that
-uses both core types keeps the wider mask. Explicit limits still choose
-their own width and leave placement to the caller. As before, requests
-for the full host capacity normalize to automatic sizing.
+uses both core types keeps the wider mask. This change left explicit
+limits alone. See below for the subsequent measurements on small limits.
+Requests for the full host capacity normalize to automatic sizing.
 
 Plain release `bald` with warm inputs on ext4. Median foreground
 milliseconds in balanced interleaved rounds. Against 08427f6188, the
@@ -3569,6 +3569,56 @@ on the full mask in 10 of 12 starts with defaults and 10 of 12 with
 `BALD_THREADS=32`. Clang can still choose first while the other process
 parses arguments. A separate 36-round timing on defaults at 8762bedbbf
 gave 159.9 → 159.9 ms for the pair.
+
+### Small explicit ELF worker limits (i9-14900K, 2026-12-22)
+
+With `--threads=8`, 83% of W10 CPU samples ran on efficiency cores.
+The automatic pool already preferred the performance cores. An explicit
+width bypassed that choice. On a quiet host the one-shot driver can
+place the calling thread before pricing, so the pool inherits its mask.
+W10 then spent under 1% of samples on efficiency cores. The requested
+number of workers stays the same.
+
+Use this only on hybrid Linux hosts for x86-64 ELF, at least 64 inputs
+and a limit of 1–8 from the command line or `BALD_THREADS`. Require the
+whole online CPU set and enough quota to use it, no advertised jobserver,
+at most two other runnable tasks at the first check and at least two
+logical performance CPUs per requested worker. Register before checking
+for other links and reuse the usual placement and load checks. As with
+automatic placement, a later arrival can still start alongside the link.
+
+Plain release `bald` at d119edb73c with identical manifests, 24 balanced
+pairs per setting. Median foreground milliseconds on ext4 with warm
+inputs, new outputs and empty private caches.
+
+| Workers | Firedancer dev | W5 C++ debug | W10 Rust debug | rustc-driver |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 79.1 → 73.7 | 20.6 → 16.7 | 128.1 → 122.2 | 462.4 → 445.9 |
+| 2 | 51.8 → 43.9 | 17.4 → 13.0 | 77.0 → 71.0 | 264.4 → 256.5 |
+| 4 | 40.8 → 29.8 | 16.0 → 9.4 | 51.8 → 41.3 | 157.9 → 150.3 |
+| 8 | 35.7 → 23.7 | 13.6 → 8.1 | 42.5 → 30.0 | 112.5 → 105.1 |
+
+Across eight links at those four limits, 30 of 32 foreground times and
+30 of 32 times through exit improved beyond 1% (paired log ratios, Holm
+at 5% over both clocks, both directions and eight automatic controls).
+The two smaller limits on rustc-driver were inconclusive for foreground
+time. None of the automatic controls changed reliably.
+
+At eight workers, Clang, Mold, PyTorch and Firefox improved 7–8% in
+16 pairs each. Bevy and Zed were inconclusive. With the cache off and
+private input copies evicted before each run, Firedancer dev improved
+8.6% and Clang release 6.6% (12 pairs each).
+
+Build throughput is a separate question. With Make or the Python
+driver running 8 or 32 jobs, none of 24 settings showed a reliable
+elapsed or CPU change on 497 Firedancer links and 37 Rust test links
+(12 pairs each, fresh outputs). The two largest estimates of a
+slowdown on two-worker Firedancer links got separate repeats. With
+eight jobs under Python the change was +1.2% (95% interval −1.0 to
++3.3%, 48 pairs). With 32 jobs under Make it was +0.3% (−0.8 to
++1.4%, 40 pairs). This leaves room for small costs. Each pair used
+the same local GCC 13 startup objects. Two of those differ from the
+historical capture. All output hashes matched at a fixed path.
 
 ## Updating the x86-64 hot-function order (i9, 2026-12-20)
 
