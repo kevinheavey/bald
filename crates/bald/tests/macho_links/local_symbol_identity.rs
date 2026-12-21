@@ -173,3 +173,26 @@ fn local_personalities_keep_their_object_identity() {
         }
     }
 }
+
+/// A compact-unwind record may name an exception table another object
+/// defines; the entry keeps its LSDA, as in ld64.lld.
+#[test]
+fn compact_unwind_lsda_defined_in_another_object_is_kept() {
+    let Some(t) = DylibLinks::with_tools() else { return };
+    for arch in ARCHES {
+        let function = t.cc(
+            arch,
+            ".text\n.globl _f\n.p2align 2\n_f:ret\n.section __LD,__compact_unwind,regular,debug\n\
+             .quad _f\n.long 1\n.long 0x02000000\n.quad ___gxx_personality_v0\n.quad _table\n\
+             .subsections_via_symbols\n",
+        );
+        let table = t.cc(arch, ".section __TEXT,__gcc_except_tab\n.globl _table\n_table: .long 0xff, 0\n");
+        let flags = ["-undefined", "dynamic_lookup"];
+        for reference in [true, false] {
+            let image = t.link(arch, &[&function, &table], &flags, reference, false);
+            let unwind = objdump(&["--macho", "--unwind-info"], &image);
+            let lsda = unwind.split("LSDA descriptors:").nth(1).unwrap_or_default();
+            assert!(lsda.contains("[0]: function offset="), "{arch} reference={reference}: {unwind}");
+        }
+    }
+}
