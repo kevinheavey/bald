@@ -19,7 +19,7 @@ inductive ReadMode where
   | certificate
   | reference
   | runtime
-  /-- Preserve a GOT use as a PC field and a symbol edge through GC.
+  /-- Preserve GOT field widths and symbol dependencies through GC.
   The PIC planner redirects the field to a slot or relaxes it. -/
   | pic
   deriving BEq
@@ -184,23 +184,45 @@ def readRow (mode : ReadMode) (idx : Nat) (b : ByteArray) (file : FileInfo)
   let k ← rowKey mode idx file index sym
   return classify mode id off kind k addend (weakZero sym)
 
-def gotCode (code : Nat) := code == 9 || code == 41 || code == 42
+def gotDeclaration (sym : Symbol) :=
+  sym.sect == 0 && sym.info == 16 && sym.other == 0 &&
+    sym.name == "_GLOBAL_OFFSET_TABLE_".toList.map Char.toNat
+
+/-- GOTPC32 and GOTPC64 name the table itself. GOTOFF64 and
+PLTOFF64 in a closed static link measure a definition from that
+base. None of these four references needs a per-symbol slot. -/
+def gotBaseRef (code : Nat) := code == 26 || code == 29
+def fromGot (code : Nat) := code == 25 || code == 31
+def needsBase (code : Nat) := gotBaseRef code || fromGot code
+
+def gotKind : Nat → Option Kind
+  | 3 => some .signed32                  -- GOT32
+  | 9 | 26 | 41 | 42 => some .pc32       -- GOTPCREL, GOTPC32, GOTPCRELX
+  | 43 | 46 | 49 => some .pc32           -- CODE_4/5/6_GOTPCRELX, kept indirect
+  | 25 | 27 | 30 | 31 => some .abs64     -- GOTOFF64, GOT64, GOTPLT64, PLTOFF64
+  | 28 | 29 => some .pc64                -- GOTPCREL64, GOTPC64
+  | _ => none
 
 def gotRows (b : ByteArray) (f : FileInfo) (sec : Section) : List (Nat × Nat) :=
   (rowOffsets f sec).filterMap fun p =>
     let code := number b (p+8) 4
-    if gotCode code then some (number b p 8,code) else none
+    if (gotKind code).isSome then some (number b p 8,code) else none
 
 def picRow (idx : Nat) (b : ByteArray) (file : FileInfo)
     (sec : Section) (id p : Nat) : ResultOf RelocRow := do
-  if !gotCode (number b (p+8) 4) then
+  let code := number b (p+8) 4
+  let some kind := gotKind code |
     return ← readRow .reference idx b file sec id p
   let index := number b (p+12) 4
   let some sym := file.symbols[index]? | throw "bad GOT symbol index"
   let off := number b p 8
-  need (off + 4 ≤ sec.size) "out-of-section GOT relocation"
+  need (off + kind.form.width ≤ sec.size) "out-of-section GOT relocation"
+  let addend := signed64 (number b (p+16) 8)
+  if gotBaseRef code then
+    need (gotDeclaration sym) "expected _GLOBAL_OFFSET_TABLE_ for GOTPC"
+    return .inl ⟨id,off,kind,none,addend,false⟩
   let k ← rowKey .reference idx file index sym
-  return .inl ⟨id,off,.pc32,some k,signed64 (number b (p+16) 8),weakZero sym⟩
+  return .inl ⟨id,off,kind,some k,addend,weakZero sym⟩
 
 def isTls (flags : Nat) := flags &&& 0x400 != 0
 
@@ -323,10 +345,6 @@ def orderedBindings (f : FileInfo) : Bool :=
   0 < first && first ≤ f.symbols.size &&
     f.symbols.toList.indexed.all fun (i,s) => decide (i < first) == (s.binding == 0)
 
-def gotDeclaration (sym : Symbol) :=
-  sym.sect == 0 && sym.info == 16 && sym.other == 0 &&
-    sym.name == "_GLOBAL_OFFSET_TABLE_".toList.map Char.toNat
-
 def runtimeDeclaration (idx : Nat) (f : FileInfo) (row : Nat × Symbol) : ResultOf Declaration := do
   let (i,sym) := row
   -- GNU as emits this declaration for local-exec code even though
@@ -410,7 +428,9 @@ def orderedOk (b : ByteArray) (f : FileInfo) (s : Section) :=
 
 private def inputMask (mode : ReadMode) (b : ByteArray) (sec : Section) : Nat :=
   let base := if mode == .runtime then 0x2006b7 else 0x2002b7
-  if number b 18 2 == 62 && (sec.kind == 1 || sec.kind == 8) && sec.flags &&& 0x404 == 0 then
+  -- Clang also marks .ltext with SHF_X86_64_LARGE in large-model PIC.
+  let code := mode == .pic && sec.kind == 1 && sec.flags &&& 0x407 == 6
+  if number b 18 2 == 62 && (sec.kind == 1 || sec.kind == 8) && (sec.flags &&& 0x404 == 0 || code) then
     base ||| 0x10000000
   else base
 

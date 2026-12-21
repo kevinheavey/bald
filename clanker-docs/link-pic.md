@@ -1,6 +1,6 @@
 # Static x86-64 GOT and PIE links in Lean
 
-The [reference linker](link-reference.md) detects GOTPCREL inputs,
+The [reference linker](link-reference.md) detects x86-64 GOT references,
 including archive members. It uses the [PIC front end](../verification/LinkPic.lean)
 for these links and for `-static-pie`. The ordinary static and incremental
 readers still reject relocation codes they cannot lower.
@@ -85,6 +85,28 @@ link-time RIP from the corresponding runtime RIP, walks direct words
 and 63-bit windows, then jumps to the requested entry with the
 original stack and %rdx.
 
+## Large code model
+
+Let `G` denote the address of `_GLOBAL_OFFSET_TABLE_`, `O` the byte
+offset of a symbol's slot, `S` the selected symbol address, `P` the
+field address and `A` the signed RELA addend.
+
+| Input relocation | Value before encoding |
+| --- | --- |
+| GOTPCREL, GOTPCREL64, unrelaxed GOTPCRELX variants | `G + O + A - P` |
+| GOT32, GOT64, GOTPLT64 | `O + A` |
+| GOTPC32, GOTPC64 | `G + A - P` |
+| GOTOFF64, PLTOFF64 | `S + A - G` |
+
+In a closed static link, the selected function supplies the PLT target.
+Both widths and all addressing forms for a symbol use the same slot.
+GOT32 requires a signed 32-bit offset after applying the addend.
+The CODE_4, CODE_5 and CODE_6 GOTPCRELX variants retain the indirection.
+A program that needs the base alone gets an addressable zero word and
+no relative relocation for it. The PIC reader accepts the large-model
+`.ltext`, `.lrodata`, `.ldata` and `.lbss` families marked SHF_X86_64_LARGE.
+In a PIE a fixed target cannot supply a bias-invariant `S - G`.
+
 ## Checks and proof boundaries
 
 [Field readback](../verification/LinkPicWriter.lean) covers the ELF
@@ -92,6 +114,8 @@ directory, instruction bytes, slots, table and startup code. The
 [PIC proofs](../verification/LinkPicProofs.lean) relate live uses to
 keys, compare the indirect and direct next-RIP calculations to the
 selected value and show how rebasing affects a signed displacement.
+`Pic.slot_offset` and `Pic.from_base` recover the slot and symbol from
+the rebased GOT, including negative offsets modulo 2^64.
 [Pic.link_fields](../verification/LinkPicImageProofs.lean) recovers
 the selected input job, the actual relaxation mode and the inclusion
 of all lowered fields in the successfully written file.
@@ -106,11 +130,14 @@ From the repository root run
 
 ```sh
 python3 verification/link_pic.py "$ref" --bald target/debug/bald-elf
+python3 verification/link_pic_large.py "$ref" --bald target/debug/bald-elf
 ```
 
-The [fixtures](../verification/link_pic.py) run assembly, GCC and, when
-available, Clang PIC code, compare static executions with GNU ld and optionally Bald,
-and corrupt individual fields to exercise rejection. They execute
+The [fixtures](../verification/link_pic.py) run assembly and PIC code
+from GCC and, when available, Clang. The [large-model cases](../verification/link_pic_large.py)
+exercise `-mcmodel=large` with both PLT policies. They compare static
+executions with GNU ld and optionally Bald, and corrupt individual
+fields to exercise rejection. They execute
 the PIE directly and also force four placements, including one below
 the link-time base. These tests change only
 the kernel-facing ELF type, entry and segment addresses. The pointer

@@ -20,7 +20,18 @@ def pointer (j : Job) (l : Layout) (got : Base) (keys : List Key) (k : Key) : Fi
 
 def indirect (l : Layout) (got : Base) (keys : List Key) (a : Site) : Field :=
   let b := atId l a.owner
-  ⟨.pc32,b.file + a.offset,b.address + a.offset,got.address + 8 * keys.idxOf a.key,a.addend⟩
+  let off := 8 * keys.idxOf a.key
+  let addr := match a.kind with
+    | .signed32 | .abs64 => off
+    | _ => got.address + off
+  ⟨a.kind,b.file + a.offset,b.address + a.offset,addr,a.addend⟩
+
+def difference (value base : Nat) := (((value : Int) - base) % modulus).toNat
+
+def viaBase (got : Base) (code : Nat) (f : Field) :=
+  if gotBaseRef code then { f with target := got.address }
+  else if fromGot code then { f with target := difference f.target got.address }
+  else f
 
 /-- Read the instruction bytes from the literal sites. An adjacent
 relocation may not supply an opcode, prefix or ModRM byte. -/
@@ -66,6 +77,7 @@ structure Use where
 def uses (j : Job) (relax : Bool) (p : Part) : List Use :=
   p.block.sites.filterMap fun a => do
     let code ← p.got.lookup a.offset
+    guard (!needsBase code)
     let edits := if relax && moving j a.key then relaxAt p a code else []
     return ⟨a,edits⟩
 
@@ -75,23 +87,29 @@ def keysOf (us : List Use) : List Key :=
 def gotKeys (j : Job) (relax : Bool) :=
   keysOf (j.parts.flatMap (uses j relax))
 
+/-- A base-only link still needs an addressable GOT. Use one
+reserved zero word when no symbol needs an entry. -/
+def anchor (j : Job) (keys : List Key) : List Key :=
+  if keys.isEmpty && j.parts.any (fun p => p.got.any (fun r => needsBase r.2))
+  then [none] else []
+
 /-- All edits are in-place substitutions. No symbol, relocation place
 or branch to a later instruction moves as a consequence of relaxation. -/
-def lowerSite (j : Job) (l : Layout) (got : Base) (keys : List Key) (us : List Use)
-    (a : Site) : Field :=
+def lowerSite (j : Job) (l : Layout) (got : Base) (keys : List Key)
+    (p : Part) (us : List Use) (a : Site) : Field :=
   if us.any (fun u => u.site.offset == a.offset && u.edits.isEmpty) then
     indirect l got keys a
   else
     let f := place l (lookup j.source.input) a
     match (us.flatMap Use.edits).find? (fun e => e.offset == a.offset) with
-    | none => f
+    | none => viaBase got ((p.got.lookup a.offset).getD 0) f
     | some e => { f with addend := e.value }
 
 def fields (j : Job) (l : Layout) (got : Base) (relax : Bool) : List Field :=
   let keys := gotKeys j relax
   let body := j.parts.flatMap fun p =>
-    p.block.sites.map (lowerSite j l got keys (uses j relax p))
-  body ++ keys.map (pointer j l got keys)
+    p.block.sites.map (lowerSite j l got keys p (uses j relax p))
+  body ++ (keys ++ anchor j keys).map (pointer j l got keys)
 
 /-- Distinct synthetic section IDs also avoid all absolute pseudo-bases. -/
 def freshId (j : Job) := ((layout j).map Base.id).foldl max 0 + 1
@@ -101,8 +119,11 @@ def synthetic (j : Job) (id : Nat) (name : String) (size flags align : Nat) : Pa
 
 def withGot (j : Job) (relax : Bool) : Job :=
   let keys := gotKeys j relax
-  if keys.isEmpty then j else
-    { j with parts := synthetic j (freshId j) ".got" (8*keys.length) 3 8 :: j.parts }
+  let count := keys.length + (anchor j keys).length
+  if count == 0 then j else
+    let got := synthetic j (freshId j) ".got" (8*count) 3 8
+    let label : Objects.Symbol := ⟨LinkReserved.ascii "_GLOBAL_OFFSET_TABLE_",0,1,0,0,0⟩
+    { j with parts := { got with labels := [label] } :: j.parts }
 
 def staticPlan (j : Job) (relax : Bool) : ResultOf Plan := do
   let out := withGot j relax

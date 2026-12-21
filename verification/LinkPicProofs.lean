@@ -36,40 +36,47 @@ private theorem follow {i : Image} {x y : Field}
   rw [← slot]
   exact ⟨call_ok valid pc (.inl kind) addend,pointer_ok valid ptr wide zero⟩
 
+private theorem indirect_mem (live : p ∈ j.parts) (site : a ∈ p.block.sites)
+    (kept : Use.mk a [] ∈ uses j relax p) :
+    indirect l got (gotKeys j relax) a ∈ fields j l got relax := by
+  unfold fields
+  apply List.mem_append_left
+  apply List.mem_flatMap.mpr
+  refine ⟨p,live,List.mem_map.mpr ⟨a,site,?_⟩⟩
+  have yes : (uses j relax p).any (fun u => u.site.offset == a.offset && u.edits.isEmpty) :=
+    List.any_eq_true.mpr ⟨⟨a,[]⟩,kept,by simp⟩
+  simp only [lowerSite,yes,ite_true]
+
 /-- Follow the next-RIP displacement, then read eight bytes at that
 slot. The image may also contain startup code and dynamic metadata.
 In particular two -4 uses with equal keys reach the same address. -/
 theorem shared_slot (valid : Valid image) (included : fields j l got relax ⊆ image.fields)
     (live : p ∈ j.parts) (site : a ∈ p.block.sites)
-    (kept : Use.mk a [] ∈ uses j relax p) (addend : a.addend = -4) :
+    (kept : Use.mk a [] ∈ uses j relax p) (pc32 : a.kind = .pc32) (addend : a.addend = -4) :
     let keys := gotKeys j relax
     let x := pointer j l got keys a.key
     8 * keys.idxOf a.key + 8 ≤ 8 * keys.length ∧
       destination image (indirect l got keys a) = x.place ∧
       Relr.value (Relr.Store.read image.bytes x.file 8) = symbolValue j l a.key := by
   have member := (key_iff j relax a.key).mpr ⟨p,live,⟨a,[]⟩,kept,rfl,rfl⟩
-  have pc : indirect l got (gotKeys j relax) a ∈ fields j l got relax := by
-    unfold fields
-    apply List.mem_append_left
-    apply List.mem_flatMap.mpr
-    refine ⟨p,live,List.mem_map.mpr ⟨a,site,?_⟩⟩
-    have yes : (uses j relax p).any (fun u => u.site.offset == a.offset && u.edits.isEmpty) :=
-      List.any_eq_true.mpr ⟨⟨a,[]⟩,kept,by simp⟩
-    simp only [lowerSite,yes,ite_true]
+  have pc := indirect_mem (l := l) (got := got) live site kept
   have ptr : pointer j l got (gotKeys j relax) a.key ∈ fields j l got relax :=
-    List.mem_append_right _ (List.mem_map_of_mem (f := pointer j l got (gotKeys j relax)) member)
+    List.mem_append_right _ (List.mem_map_of_mem (f := pointer j l got (gotKeys j relax))
+      (List.mem_append_left _ member))
   have bound := List.idxOf_lt_length_of_mem member
   dsimp only
   refine ⟨?_,?_⟩
   · exact Nat.mul_le_mul_left 8 bound
   · exact follow (x := indirect l got (gotKeys j relax) a)
-      (y := pointer j l got (gotKeys j relax) a.key) valid (included pc) (included ptr) rfl addend rfl rfl rfl
+      (y := pointer j l got (gotKeys j relax) a.key) valid (included pc) (included ptr) pc32 addend
+      (by simp only [indirect,pointer,pc32]) rfl rfl
 
 /-- At a relaxed use, the unchanged next RIP plus the installed signed
 field reaches the same value that the indirect form reads from a slot. -/
 theorem direct (valid : Valid image) (included : fields j l got relax ⊆ image.fields)
     (live : p ∈ j.parts) (site : a ∈ p.block.sites) (pc : a.kind = .pc32)
     (addend : a.addend = -4)
+    (base : needsBase ((p.got.lookup a.offset).getD 0) = false)
     (direct : (uses j relax p).any (fun u => u.site.offset == a.offset && u.edits.isEmpty) = false)
     (unchanged : ((uses j relax p).flatMap Use.edits).find? (fun e => e.offset == a.offset) = none) :
     destination image (place l (LinkResolve.lookup j.source.input) a) = symbolValue j l a.key := by
@@ -79,10 +86,40 @@ theorem direct (valid : Valid image) (included : fields j l got relax ⊆ image.
     apply List.mem_append_left
     apply List.mem_flatMap.mpr
     refine ⟨p,live,List.mem_map.mpr ⟨a,site,?_⟩⟩
-    simp only [lowerSite,direct,unchanged,Bool.false_eq_true,ite_false]
+    simp only [needsBase,Bool.or_eq_false_iff] at base
+    simp only [lowerSite,direct,unchanged,viaBase,base.1,base.2,Bool.false_eq_true,ite_false]
   have h := call_ok valid mem (.inl pc) addend
   rw [h]
   simp only [place,symbolValue,targetFor,pc,Kind.isSize,Bool.false_eq_true,ite_false]
+
+/-- A GOT32, GOT64 or statically bound GOTPLT64 field holds an
+offset. Adding the loaded value to the rebased GOT locates exactly
+the slot used by a GOTPCREL reference with the same symbol key. -/
+theorem slot_offset (valid : Valid image) (included : fields j l got relax ⊆ image.fields)
+    (live : p ∈ j.parts) (site : a ∈ p.block.sites) (kept : Use.mk a [] ∈ uses j relax p)
+    (offset : a.kind = .signed32 ∨ a.kind = .abs64) (bias : Nat) :
+    let keys := gotKeys j relax
+    ((bias : Int) + got.address + loaded image (indirect l got keys a)) % modulus =
+      ((bias : Int) + (pointer j l got keys a.key).place + a.addend) % modulus := by
+  dsimp only
+  rw [loaded_ok valid (included (indirect_mem live site kept))]
+  rcases offset with h | h <;> simp only [indirect,pointer,h,modulus] <;> omega
+
+/-- GOTOFF64 and statically bound PLTOFF64 reconstruct the symbol
+when added to the runtime GOT, including negative offsets and wrap. -/
+theorem from_base {f : Field} {code : Nat} (off : fromGot code)
+    (valid : Valid image) (mem : viaBase got code f ∈ image.fields)
+    (bias : Nat) :
+    ((bias : Int) + got.address + loaded image (viaBase got code f)) % modulus =
+      ((bias : Int) + f.target + f.addend) % modulus := by
+  have notpc : gotBaseRef code = false := by
+    simp [fromGot] at off
+    rcases off with rfl | rfl <;> rfl
+  rw [loaded_ok valid mem]
+  simp only [viaBase,notpc,off,Bool.false_eq_true,ite_false,ite_true,difference]
+  rw [Int.toNat_of_nonneg (Int.emod_nonneg _ (by decide))]
+  unfold modulus
+  omega
 
 /-- Rebasing a next-RIP calculation changes its result by the same
 bias, whether its destination is a GOT slot or the relaxed definition. -/

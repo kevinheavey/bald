@@ -15,11 +15,16 @@ def wordSpec (relative : Bool) (f : Field) : Relr.Mixed.Field :=
 
 def manifest (j : Job) (l : Layout) (got : Base) (relax : Bool) : ResultOf Manifest := do
   let keys := gotKeys j relax
-  let mut words := keys.map fun k => wordSpec (moving j k) (pointer j l got keys k)
+  let mut words := (keys ++ anchor j keys).map fun k => wordSpec (moving j k) (pointer j l got keys k)
   for p in j.parts do
     need (p.alignment ≤ page) "static PIE requires at most page alignment"
     for a in p.block.sites do
       let relative := moving j a.key
+      if let some code := p.got.lookup a.offset then
+        -- Slot offsets, table-PC, and symbol-table differences are
+        -- invariant. Only the pointed-to slots need loader actions.
+        need (!fromGot code || relative) "fixed address relative to GOT in static PIE"
+        continue
       match a.kind with
       | .abs64 =>
         let f := place l (LinkResolve.lookup j.source.input) a
@@ -29,7 +34,7 @@ def manifest (j : Job) (l : Layout) (got : Base) (relax : Bool) : ResultOf Manif
       | .abs32 | .signed32 =>
         need (!relative) "absolute 32-bit address in static PIE"
       | .pc32 | .plt32 | .pc64 =>
-        need (relative || (p.got.lookup a.offset).isSome) "PC-relative use of a fixed address"
+        need relative "PC-relative use of a fixed address"
       | .size32 | .size64 | .literal => pure ()
   return words.mergeSort fun x y => decide (x.site ≤ y.site)
 
