@@ -1,4 +1,4 @@
-import LinkReferenceDynamicInput
+import LinkReferenceDynamicArrays
 import LinkReferencePacking
 
 /-! Place multiple x86-64 ET_REL contributions in dynamic output sections.
@@ -14,7 +14,10 @@ structure ObjectFile where
   frames : List Frames.Record
 
 def family (p : LinkObjects.Part) :=
-  if p.flags == 6 then ".text" else if p.flags == 3 then ".data" else ".rodata"
+  if let some k := LinkArrays.family p.name then Callbacks.label k else
+  if LinkObjects.isTls p.flags then (if p.zeroFill then ".tbss" else ".tdata") else
+  if p.zeroFill then ".bss" else
+    if p.flags == 6 then ".text" else if p.flags == 3 then ".data" else ".rodata"
 
 private def named (name : Name) (base : String) :=
   name == ascii base || (ascii (base ++ ".")).isPrefixOf name
@@ -25,25 +28,35 @@ private def payload (idx : Nat) (b : ByteArray) (f : FileInfo) (md : LinkObjects
     (s : Section) (name : Name) : Except String LinkObjects.Part := do
   let off := number b 40 8 + 64*s.index
   let a := max 1 (number b (off+48) 8)
+  if LinkObjects.isTls s.flags then
+    let zero := s.kind == 8
+    need (s.flags == 0x403 && page % a == 0 &&
+      ((zero && named name ".tbss") || (s.kind == 1 && named name ".tdata")) &&
+      (LinkObjects.rowOffsets f s).isEmpty) "unsupported TLS contribution"
+    return ⟨⟨md.object,idx*65536+s.index,[],false,false,[]⟩,s.size,s.flags,zero,name,a,[],s.stride⟩
   let flags := s.flags &&& 7
   let supported := (flags == 3 && named name ".data") ||
     (flags == 6 && named name ".text") || (flags == 2 && named name ".rodata")
-  need (s.kind == 1 && supported && page % a == 0 &&
-    LinkObjects.flagsOk .reference b f s) "expected ordinary .text, .rodata or .data"
-  return ⟨⟨md.object,idx*65536+s.index,[],false,false,[]⟩,s.size,flags,false,name,a,[],s.stride⟩
+  let zero := s.kind == 8 && flags == 3 && named name ".bss"
+  let array := LinkArrays.valid name s.kind s.flags s.size s.stride a
+  need (((s.kind == 1 && supported) || zero || array) && page % a == 0 &&
+    LinkObjects.flagsOk .reference b f s) "expected ordinary .text, .rodata, .data, .bss or callback array"
+  return ⟨⟨md.object,idx*65536+s.index,[],false,false,[]⟩,s.size,flags,zero,name,if array then 8 else a,[],s.stride⟩
 
-def read (files : List ByteArray) (idx : Nat) (b : ByteArray) : Except String ObjectFile := do
+def read (files : List ByteArray) (idx : Nat) (b : ByteArray) (tls : Bool := false) : Except String ObjectFile := do
   let f ← readInfoAs 8 1 b
-  let md ← LinkObjects.metadata idx b .reference f
+  let md ← LinkObjects.metadata idx b (if tls then .runtime else .reference) f
   let mut parts := []
   let mut frames := []
   for s in f.sections do
     need (![9,17].contains s.kind) "unsupported relocation or group"
     if s.kind == 4 then
       need (s.stride == 24 && s.size%24 == 0 && s.link == f.table &&
-        f.sections[s.info]?.any fun t => t.flags &&& 2 != 0 && (t.size > 0 || s.size == 0))
+        f.sections[s.info]?.any fun t => t.flags &&& 2 != 0 &&
+          ((t.kind != 8 && t.size > 0) || s.size == 0))
         "expected allocated RELA target"
     if s.size == 0 || s.flags &&& 2 == 0 then continue
+    need (tls || !LinkObjects.isTls s.flags) "unexpected TLS in ordinary object"
     let name ← nameAt b md.strings (number b (number b 40 8+64*s.index) 4)
     if LinkObjects.isUnwind name then
       let some (part,_) ← LinkObjects.readPart idx b .runtime f md s | throw "empty unwind section"
@@ -81,20 +94,40 @@ def pack (files : List ObjectFile) (parts : List LinkObjects.Part) (label : Stri
   let writes ← slots.mapM (copy files)
   need (slots.all fun x => a % max 1 x.part.alignment == 0) "incompatible section alignment"
   let data := Relr.Store.read (Relr.Store.queue (fun _ => 0) writes) 0 n
-  let sec : Section := ⟨first.block.id,1,first.flags,0,n,0,0,0⟩
+  let kind := LinkArrays.code (LinkArrays.family first.name)
+  let sec : Section := ⟨first.block.id,kind,first.flags,0,n,0,0,0⟩
   return ⟨⟨label,sec,a,data⟩,slots⟩
+
+def packZero (parts : List LinkObjects.Part) : Except String Group := do
+  let ps := parts.filter LinkObjects.Part.zeroFill
+  let first :: _ := ps | throw "empty .bss"
+  let slots := Packing.place 0 ps []
+  let n := Packing.finish 0 ps []
+  let a := ps.foldl (fun m p => max m p.alignment) 1
+  need (slots.all fun x => a % max 1 x.part.alignment == 0) "incompatible .bss alignment"
+  let sec : Section := ⟨first.block.id,8,3,0,n,0,0,0⟩
+  return ⟨⟨".bss",sec,a,[]⟩,slots⟩
 
 def locate (gs : List Group) (id : Nat) : Except String (Piece × Packing.Piece) := do
   for g in gs do
     if let some x := g.slots.find? (·.part.block.id == id) then return (g.piece,x)
   throw "missing dynamic contribution"
 
+def packGroup (files : List ObjectFile) (parts : List LinkObjects.Part) (start : Nat)
+    (name : String) : Except String Group := do
+  if name == ".bss" || name == ".tbss" then
+    let g ← packZero (parts.filter fun p => family p == name)
+    let flags := if name == ".tbss" then 0x403 else 3
+    return {g with piece := {g.piece with label := name, sec := {g.piece.sec with flags}}}
+  pack files parts name (if name == ".text" then start else 0)
+
 /-- Retain the output section identity and add the aligned input offset.
 One record per definition is handed to the hash and version writers. -/
 def rebase (gs : List Group) (file : Nat) (s : Objects.Symbol) : Except String Objects.Symbol := do
   let (p,x) ← locate gs (file*65536+s.sect)
   need (s.value < x.part.size && s.value+s.size ≤ x.part.size &&
-    (s.kind == 0 || s.kind == (if p.label == ".text" then 2 else 1)))
+    (if LinkObjects.isTls x.part.flags then s.kind == 6 else
+      s.kind == 0 || s.kind == (if p.label == ".text" then 2 else 1)))
     "unsupported dynamic definition"
   return {s with sect := p.sec.index, value := x.addr+s.value}
 

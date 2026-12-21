@@ -1,4 +1,5 @@
 import LinkBatchRefines
+import LinkSlotSingle
 import Lean
 
 /-! Check the full dependency closure, including both Rust writers. -/
@@ -7,8 +8,13 @@ run_cmd do
   for thm in [``LinkReference.Binding.row_values, ``decoded, ``noop_read, ``marker_read, ``repair_none,
       ``noop_ok, ``lookupAt_numberOf,
       ``Contribution.place, ``LinkReference.Native.place_checked, ``LinkReference.Native.advance_ok,
-      ``LinkReference.Native.section_ok, ``LinkReference.Native.built,
+      ``LinkReference.Native.alignStart_ok, ``LinkReference.Native.separate_ok,
+      ``LinkReference.Native.section_ok, ``LinkReference.Native.emit_region,
+      ``LinkReference.Native.advanceLoad_ok, ``LinkReference.Native.sectionsFor_ok, ``LinkReference.Native.built,
       ``LinkReference.Native.valid, ``LinkReference.Native.selected, ``LinkReference.Native.encode_ok,
+      ``_root_.Locals.ordinary_address, ``LinkReference.LocalValue.liveAddress,
+      ``LinkReference.LocalValue.missingOutput, ``LinkReference.LocalValue.specialAddress,
+      ``LinkReference.LocalValue.absoluteAddress,
       ``LinkReference.LocalValue.loaded, ``LinkReference.LocalValue.placed, ``LinkReference.LocalValue.found,
       ``LinkReference.Selection.published, ``LinkReference.Selection.pending,
       ``LinkReference.Selection.inserted, ``LinkReference.Selection.initial, ``LinkReference.Selection.extend,
@@ -16,12 +22,16 @@ run_cmd do
       ``LinkReference.Selection.load_ok, ``LinkReference.Selection.trace, ``LinkReference.Selection.catalog_ok,
       ``actual, ``resolvesWith, ``resolves,
       ``recovered, ``fixed, ``unmoved, ``general, ``sectionValue_ok, ``fast,
-      ``fastPath, ``Base.example, ``ordinaryValue, ``assigned, ``boundary, ``collected, ``Symbols.prepared,
+      ``fastPath, ``Base.example, ``ordinaryValue, ``assigned, ``boundary, ``route, ``coalesce, ``repeated,
+      ``collected, ``Symbols.prepared,
       ``_root_.Slots.global_slot, ``LinkReference.Slots.mask, ``LinkReference.Slots.discarded,
       ``LinkReference.Slots.placement, ``LinkReference.Slots.routed,
       ``LinkReference.Slots.assign, ``LinkReference.Slots.assigned,
       ``_root_.Locals.eager.assign, ``_root_.Locals.eager.flags, ``LinkReference.Slots.fresh,
       ``LinkReference.Slots.local_flags, ``LinkReference.Slots.fill_prefix, ``LinkReference.Slots.seeded,
+      ``_root_.Slots.single_global, ``_root_.Locals.eager.single_values, ``_root_.Locals.eager.single_flags,
+      ``LinkReference.Slots.other_count, ``LinkReference.Slots.single,
+      ``LinkReference.Slots.single_values, ``LinkReference.Slots.single_flags, ``LinkReference.Slots.single_agrees,
       ``_root_.Slots.assign_globals, ``_root_.Slots.fill_globals, ``LinkReference.Slots.fill_suffix,
       ``LinkReference.Slots.uninitialized, ``LinkReference.Slots.normalized,
       ``LinkReference.Slots.fill, ``LinkReference.Slots.complete, ``LinkReference.Slots.filled,

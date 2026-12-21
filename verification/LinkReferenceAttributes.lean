@@ -37,10 +37,10 @@ theorem attributes {inputs} (src : Origin inputs p idx b f s) : Attributes p idx
   change isUnwind name = true at frame
   simpa only [frame,Bool.not_true,Bool.false_or] using last
 
-theorem retained_input (ok : prepare r = .ok j) {ms} (archive : r.members = .ok ms)
+theorem retained_root (ok : prepare r = .ok j) {ms} (archive : r.members = .ok ms)
     (slot : (r.regular ++ ms)[idx]? = some b) (read : readInfoAs 8 1 b = .ok f)
     (sec : s ∈ f.sections.toList) (nonempty : 0 < s.size) (alloc : s.flags &&& 2 ≠ 0)
-    (flag : s.flags &&& 0x200000 ≠ 0) :
+    (flag : retainedFlag s) :
     ∃ p, Origin (r.regular ++ ms) p idx b f s ∧ p.block ∈ j.source.blocks ∧
       (p ∈ j.parts ↔ p.block.object ∈ select j.source.input ∧ p.block.id ∉ discarded j.source.input) := by
   obtain ⟨_,members,source⟩ := prepared_inputs ok
@@ -51,7 +51,7 @@ theorem retained_input (ok : prepare r = .ok j) {ms} (archive : r.members = .ok 
   rw [read] at decoded
   cases decoded
   obtain ⟨p,src,block,retained⟩ := complete s sec nonempty alloc
-  have marked : p.block.retain := by rw [(attributes src).retain]; exact bne_iff_ne.mpr flag
+  have marked : p.block.retain := by rwa [(attributes src).retain]
   refine ⟨p,src,block,?_⟩
   rw [retained]
   constructor
@@ -68,6 +68,14 @@ theorem retained_input (ok : prepare r = .ok j) {ms} (archive : r.members = .ok 
         (List.mem_map_of_mem (List.mem_filter.mpr ⟨chosen,marked⟩)))
     simp only [kept,List.mem_filter,reachable,Bool.or_eq_true,List.contains_iff_mem,live_exact]
     exact ⟨chosen,.inr (.root root)⟩
+
+theorem retained_input (ok : prepare r = .ok j) {ms} (archive : r.members = .ok ms)
+    (slot : (r.regular ++ ms)[idx]? = some b) (read : readInfoAs 8 1 b = .ok f)
+    (sec : s ∈ f.sections.toList) (nonempty : 0 < s.size) (alloc : s.flags &&& 2 ≠ 0)
+    (flag : s.flags &&& 0x200000 ≠ 0) :
+    ∃ p, Origin (r.regular ++ ms) p idx b f s ∧ p.block ∈ j.source.blocks ∧
+      (p ∈ j.parts ↔ p.block.object ∈ select j.source.input ∧ p.block.id ∉ discarded j.source.input) :=
+  retained_root ok archive slot read sec nonempty alloc ((Bool.or_eq_true _ _).mpr (.inl (bne_iff_ne.mpr flag)))
 
 theorem merge_bytes_of_load (ok : prepare r = .ok j) {out : ByteArray} {l : Layout}
     (read : ∀ a ∈ sites j.source (oracle j.source.input),

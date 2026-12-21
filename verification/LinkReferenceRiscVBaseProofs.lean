@@ -6,6 +6,20 @@ the live __global_pointer$ definition. -/
 namespace LinkReference.RiscV
 open LinkObjects LinkPlan LinkLayout Arch Relr.Elf
 
+/-- No operand of a live relocation resolves into the four bytes of
+a rebased low. This includes later users in a multi-instruction group. -/
+theorem no_incoming {j rs hi lows off t d} (ok : consumers j rs hi = some lows)
+    (low : off ∈ lows) (mem : t ∈ rs.flatMap Fixup.terms) (resolved : t.winner j = some d)
+    (same : d.sectionId = hi.owner) :
+    let x : Int := ↑d.value + if t.code == 41 then 0 else t.addend
+    x < ↑off ∨ ↑off + 4 ≤ x := by
+  have all := (Option.filter_eq_some_iff.mp ok).2
+  have excluded := List.all_eq_true.mp all off low
+  simp only [alternateEntry,Bool.not_eq_true',Bool.or_eq_false_iff] at excluded
+  have operand := List.any_eq_false.mp excluded.2 t mem
+  by_cases got : t.code = 41 <;> simp [resolved,same,got] at operand ⊢
+  all_goals omega
+
 def signed12 (x : Nat) : Int := if x < 2048 then ↑x else ↑x - 4096
 
 def offset12 (store : Bool) (w : Nat) : Int :=

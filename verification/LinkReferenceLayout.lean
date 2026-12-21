@@ -26,17 +26,21 @@ theorem output_mem {j : Job} {s : OutputSection} (m : s ∈ outputs j) :
   obtain ⟨p,h,rfl⟩ := List.mem_map.mp inside
   exact ⟨mem,h⟩
 
-theorem output_groups (j : Job) :
-    (outputs j).map (fun s => s.placed.group) = (design j).groups := by
+theorem Packing.allocated_groups (n f : Nat) (gs : List Group) :
+    ((allocate n f (runs gs)).flatMap Region.outputs).map (fun s => s.placed.group) = gs := by
   have eq (r : Region) :
       r.outputs.map (fun s => s.placed.group) = r.run.groups := by
     rw [Region.outputs,List.map_map]
     exact arranged ..
-  rw [outputs,List.map_flatMap]
+  rw [List.map_flatMap]
   simp only [eq]
-  have h := congrArg (List.flatMap Run.groups) (inventory (origin + beginAt j) (beginAt j) (batches j))
+  have h := congrArg (List.flatMap Run.groups) (inventory n f (runs gs))
   rw [List.flatMap_map] at h
   exact h.trans (grouped _)
+
+theorem output_groups (j : Job) :
+    (outputs j).map (fun s => s.placed.group) = (design j).groups :=
+  allocated_groups ..
 
 theorem region_part {j : Job} {r : Region} (m : r ∈ regions j) : r.run.first.first ∈ j.parts := by
   rw [← (design j).perm.mem_iff,← output_groups,List.flatMap_map]
@@ -209,7 +213,7 @@ instance (l : Layout) (p q : Part) : Decidable (Apart l p q) := by
 headers. A different segment partition can change SIZEOF_HEADERS. -/
 def ScriptAt (j : Job) (l : Layout) (size : Nat) : Prop :=
   ∀ src ∈ j.options.script,
-    let result := ScriptLayout.replay src j.parts size
+    let result := ScriptLayout.replay src j size
     result.isSome = true ∧ ∀ p ∈ result, ∀ g ∈ p.groups, ∀ a ∈ g.requested,
       ∀ x ∈ place a g.parts g.padding, (atId l x.part.block.id).address = x.addr
 

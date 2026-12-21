@@ -1,0 +1,71 @@
+import LinkReferenceScriptWords
+import LinkReferencePacking
+
+/-! Script expressions use the same global winners as relocations.
+DEFINED can test a selected symbol before its output has an address.
+Only a placed definition supplies a section-relative value. -/
+namespace LinkReference.Packing.ScriptLayout
+open LinkObjects LinkResolve Relr.Dynamic
+
+def definitions (c : Script.Command) : List (String × Script.Tree) :=
+  match c.assignment with
+  | some t => [(c.name,t)]
+  | none => c.body.filterMap fun
+    | .assign n t => some (n,t)
+    | _ => none
+
+def expressions (c : Script.Command) : List Script.Tree :=
+  c.address.toList ++ c.assignment.toList ++ c.body.filterMap fun
+    | .assign _ t | .check t | .bytes _ t => some t
+    | _ => none
+
+/-- In a lazy search, a DEFINED test and an untaken branch cannot by
+themselves require a provider. Section and region names are not symbols. -/
+def references (required : Bool) : Script.Tree → List String
+  | .atom s =>
+    if s == "." || s == "SIZEOF_HEADERS" || (Script.literal false s).isSome then [] else [s]
+  | .unary _ a => references required a
+  | .infixOp _ a b | .pair _ a b => references required a ++ references required b
+  | .call fn a =>
+    if ["ADDR","LOADADDR","SIZEOF","ALIGNOF","LENGTH","ORIGIN","CONSTANT"].contains fn ||
+      (fn == "DEFINED" && required) then [] else references required a
+  | .branch t a b =>
+    references required t ++ if required then [] else references false a ++ references false b
+
+def imports (cs : List Script.Command) (required : Bool) :=
+  let defs := cs.flatMap definitions
+  let source := if required then defs.filterMap fun (n,t) => if n == "." then none else some t
+                else cs.flatMap expressions
+  (source.flatMap (references required)).eraseDups.filter fun s =>
+    !defs.any (fun d => d.1 == s)
+
+structure Globals where
+  winners : List (String × Defn)
+  absolute : List Nat
+
+def globals (j : Job) (cs : List Script.Command) : Globals :=
+  ⟨(imports cs false).filterMap fun s =>
+     (lookup j.source.input (key (s.toList.map Char.toNat))).map (s,·),j.absoluteIds⟩
+
+def Globals.start (ctx : Globals) (size : Nat) : Script.Env :=
+  let fixed := ctx.winners.filter fun x => ctx.absolute.contains x.2.sectionId
+  {lld := false, headers := size, declared := ctx.winners.map Prod.fst,
+   symbols := fixed.map fun (s,d) => (s,d.value,none)}
+
+def Globals.insert (ctx : Globals) (e : Script.Env) (p : Part) (addr : Nat) : Script.Env :=
+  let here := ctx.winners.filter fun x => x.2.sectionId == p.block.id
+  let extra := here.map fun (s,d) => (s,addr+d.value,e.body)
+  {e with dot := addr+p.size, symbols := extra ++ e.symbols}
+
+theorem winner {j cs n d} (ok : (n,d) ∈ (globals j cs).winners) :
+    n ∈ imports cs false ∧ lookup j.source.input (key (n.toList.map Char.toNat)) = some d := by
+  simp only [globals,List.mem_filterMap,Option.map_eq_some_iff,Prod.mk.injEq] at ok
+  obtain ⟨_,mem,_,hit,rfl,rfl⟩ := ok
+  exact ⟨mem,hit⟩
+
+theorem placed_symbol {ctx : Globals} {n d} {p : Part} (e : Script.Env) (addr : Nat)
+    (win : (n,d) ∈ ctx.winners) (id : d.sectionId = p.block.id) :
+    (n,addr+d.value,e.body) ∈ (ctx.insert e p addr).symbols :=
+  List.mem_append_left _ (List.mem_map_of_mem (List.mem_filter.mpr ⟨win,by simpa using id⟩))
+
+end LinkReference.Packing.ScriptLayout

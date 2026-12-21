@@ -15,7 +15,7 @@ def request (v : Invocation) : ResultOf Request := do
   let regular ← cmd.regular.mapM v.file
   let archives ← cmd.archive.toList.mapM v.file
   let setting ← cmd.resolve (← cmd.script.mapM v.file)
-  return ⟨regular, archives.map Archive.regular, cmd.gc, .legacy setting⟩
+  return {regular, archives := archives.map Archive.regular, gc := cmd.gc, options := .legacy setting}
 
 def fresh (v : Invocation) : ResultOf ByteArray := do
   Runtime.link (← request v)

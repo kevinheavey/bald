@@ -286,6 +286,8 @@ def fixtures(ref, bald):
     trial(ref, bald, "tail", [start, both, init, tail], x | {"y": (0, 8192)}, 42)
     trial(ref, bald, "gc", ["--gc-sections", start, first, zero, init], x, 42)
     sparse(ref, bald)
+    from link_reference_script_tls import check_script_tls
+    check_script_tls(ref, bald, start)
     local_fields(ref, bald, start)
     reject(ref, start, first, init)
 

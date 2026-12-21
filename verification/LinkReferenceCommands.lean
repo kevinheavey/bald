@@ -65,7 +65,7 @@ private theorem entry_section (ok : prepare r = .ok j) :
   obtain ⟨_,_,_,_,parts⟩ := prepared ok
   rcases parts p m with ⟨_,_,rfl⟩ | ⟨idx,b,f,s,_,raw,atSec,slot,_,_,kind,_⟩
   · contradiction
-  simp only [init,Bool.false_eq_true,ite_false] at kind
+  simp only [init,Bool.false_eq_true,ite_false,LinkArrays.initialized] at kind
   have positive := (input_extent raw atSec (by omega)).1
   obtain ⟨i,pos⟩ := List.mem_iff_getElem?.mp atSec
   rw [Array.getElem?_toList] at pos

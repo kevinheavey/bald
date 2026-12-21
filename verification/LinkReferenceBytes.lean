@@ -43,7 +43,7 @@ theorem literalByte (b : ByteArray) (s : Section) (id i : Nat)
 which bytes to replace. An uncovered byte must equal its input byte. -/
 def Initialized (j : Job) (l : Layout) (out : ByteArray) (p : Part)
     (idx : Nat) (b : ByteArray) (f : FileInfo) (s : Section) :=
-  s.kind = 1 ∧ s.start + s.size ≤ b.size ∧
+  LinkArrays.initialized s.kind ∧ s.start + s.size ≤ b.size ∧
   ∃ rs, Rows idx b f s p.block.id rs ∧
     (∀ a ∈ rs, a ∈ sites j.source (oracle j.source.input)) ∧
     ∀ i < p.size, ∃ v,

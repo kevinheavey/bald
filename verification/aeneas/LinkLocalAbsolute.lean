@@ -30,7 +30,7 @@ theorem absolute (row : obj.symbols.val[index.val]? = some sym)
     value l file obj index = ok sym.st_value := by
   simp [value, Slice.index_usize, row, abs, Sym.impl.is_undef, SHN_UNDEF,
     ObjectFile.impl.sym_real_section, bald_elf_types.SHN_UNDEF, bald_elf_types.SHN_XINDEX,
-    bald_elf_types.SHN_LORESERVE, core.option.Option.is_some_and, Sym.impl.is_abs, SHN_ABS,
+    bald_elf_types.SHN_LORESERVE, core.option.Option.is_some_and, Sym.impl.is_abs, SHN_ABS, absoluteAddress,
     InputSymbolId.impl.from_usize_unchecked, FileId.impl.from_usize_unchecked,
     SymbolId.impl.from_usize_unchecked, InputSymbolId.impl.new, fits, small, lift,
     Deletions.Insts.CoreDefaultDefault.default, fixed row abs small, core.result.Result.unwrap_or, wide]

@@ -12,23 +12,23 @@ structure Edge where
   stop : Bool
   ids : List Nat
 
+def named (name : Name) := identifier name || (LinkArrays.family name).isSome
+
 def spelling (name : Name) (stop : Bool) :=
-  LinkReserved.ascii (if stop then "__stop_" else "__start_") ++ name
+  match LinkArrays.family name with
+  | some k => k.marker stop
+  | none => LinkReserved.ascii (if stop then "__stop_" else "__start_") ++ name
 
 def edge (parts : List Part) (secName : Name) (stop : Bool) : Option Edge :=
   let xs := spelling secName stop
-  let ids := (parts.filter (·.name == secName)).map (·.block.id)
+  let ids := (parts.filter (fun p => LinkArrays.canonical p.name == secName)).map (·.block.id)
   if ok : xs ≠ [] ∧ 0 ∉ xs ∧ ∀ x ∈ xs, x < 256 then
     some ⟨secName,⟨xs,ok.1,ok.2.1,ok.2.2⟩,stop,ids⟩
   else none
 
-def surviving (i : Input) (parts : List Part) :=
-  let s : Source := ⟨i,parts.map Part.block,[],false⟩
-  selectBy s Part.block parts
-
 def requests (i : Input) (parts : List Part) : List Edge :=
   let ps := surviving i parts
-  let names := ((ps.map Part.name).filter identifier).eraseDups
+  let names := ((ps.map (LinkArrays.canonical ∘ Part.name)).filter named).eraseDups
   let possible := names.flatMap fun secName => [false,true].filterMap (edge ps secName)
   let refs := (select i).flatMap Object.refs
   possible.filter fun s =>
@@ -74,12 +74,12 @@ structure Binding where
   edge : Edge
   target : Target
 
-def Binding.assignment (x : Binding) : Assignment := ⟨x.edge.name,x.target.value⟩
+def Binding.assignment (x : Binding) : Assignment := ⟨x.edge.name,x.target.value,none⟩
 def Binding.marker (x : Binding) : SectionMarker := ⟨x.edge.name,x.target.bases⟩
 
 def trial (s : Edge) : Binding := ⟨s,0,s.ids.map (·,0)⟩
 
-def dormant (s : Edge) : Assignment := ⟨s.name,0⟩
+def dormant (s : Edge) : Assignment := ⟨s.name,0,none⟩
 
 def supply (r : Request) (ignored : List Edge) (xs : List Binding) : Request :=
   { r with options := { r.options with

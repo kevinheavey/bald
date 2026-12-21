@@ -53,6 +53,7 @@ structure Layout where
   phdrs : List Program
   shoff : Nat
   tbssSize : Nat
+  bssSize : Nat
   entry : Nat
 
 /-- The TLS zero tail consumes no file bytes. The next writable
@@ -67,7 +68,7 @@ def tlsProgram (xs : Map) (tbssSize : Nat) : List Program :=
 
 def tlsBase (m : Map) := ((m.find? (·.chunk.flags == 0x403)).map Spot.pos).getD 0
 
-def layout (chunks : List Chunk) (tbssSize : Nat := 0) : Layout :=
+def layout (chunks : List Chunk) (tbssSize bssSize : Nat := 0) : Layout :=
   let code := chunks.filter (·.flags == 6)
   let tls := chunks.filter (·.flags == 0x403)
   let pie := chunks.any (·.label == ".interp")
@@ -79,22 +80,26 @@ def layout (chunks : List Chunk) (tbssSize : Nat := 0) : Layout :=
   let rx := place rxStart code
   let rwStart := up (finish rxStart rx)
   let rw := place rwStart (tls.filter (·.kind == 1) ++ tls.filter (·.kind == 8) ++
-    chunks.filter (·.flags == 3))
+    chunks.filter (fun c => c.flags == 3 && c.kind != 8))
   let endLoad := finish rwStart rw
-  let alloc := ro ++ rx ++ rw
+  -- Ordinary NOBITS occupies the end of the writable mapping. Keep
+  -- alignment padding and all its bytes outside the file-backed range.
+  let zero := place endLoad (chunks.filter (fun c => c.flags == 3 && c.kind == 8))
+  let endMem := finish endLoad zero + bssSize
+  let alloc := ro ++ rx ++ rw ++ zero
   let names := (alloc.map (·.chunk.label)) ++ [".shstrtab"]
   let str : Spot := ⟨⟨".shstrtab",3,0,1,0,"",0,literalCells 0 (pool (names.map ascii))⟩,endLoad⟩
   let startup := (ro.find? (·.chunk.label == ".interp")).toList.flatMap fun s =>
     [segment 6 4 64 (56*phnum) 8,segment 3 4 s.pos s.chunk.size 1]
   let loads := [segment 1 4 0 (finish head ro) page] ++
     (if code.isEmpty then [] else [segment 1 5 rxStart (finish rxStart rx - rxStart) page]) ++
-    [segment 1 6 rwStart (endLoad-rwStart) page]
+    [⟨⟨1,rwStart,rwStart,endLoad-rwStart,endMem-rwStart⟩,6,page⟩]
   let dyn := (rw.find? (·.chunk.label == ".dynamic")).toList.map fun s =>
     segment 2 6 s.pos s.chunk.size 8
   let eh := (ro.find? (·.chunk.label == ".eh_frame_hdr")).toList.map fun s =>
     segment 0x6474e550 4 s.pos s.chunk.size 4
   ⟨alloc ++ [str],startup ++ loads ++ dyn ++ tlsProgram rw tbssSize ++ eh ++
-    [segment 0x6474e551 6 0 0 16],alignTo str.stop 8,tbssSize,0⟩
+    [segment 0x6474e551 6 0 0 16],alignTo str.stop 8,tbssSize,bssSize,0⟩
 
 def Layout.size (l : Layout) := l.shoff + 64*(l.spots.length+1)
 
@@ -103,8 +108,9 @@ def Layout.cells (l : Layout) : List Cell :=
   let ph := l.phdrs.indexed.flatMap fun (i,p) => programCells (64+56*i) p
   let sh := l.spots.indexed.flatMap fun (i,s) =>
     let c := s.chunk
+    let size := if c.kind != 8 then c.size else if c.flags == 0x403 then l.tbssSize else l.bssSize
     sectionCells (l.shoff+64*(i+1)) (offset (names.getD i []) names)
-      c.kind c.flags (if c.flags == 0 then 0 else s.pos) s.pos (if c.kind == 8 then l.tbssSize else c.size)
+      c.kind c.flags (if c.flags == 0 then 0 else s.pos) s.pos size
       (index l.spots c.link) c.info c.align c.stride
   elfHeader l.entry l.phdrs.length l.shoff (l.spots.length+1) 3 ++ ph ++
     l.spots.flatMap Spot.cells ++ sh

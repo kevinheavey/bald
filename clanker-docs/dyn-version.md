@@ -82,8 +82,9 @@ exercise unknown and cyclic parents, faulty links, invalid names,
 indices, flags, missing aliases and inconsistent counts.
 
 [Native replay](../verification/dyn_version_native.py) links an assembly
-input with Bald's GNU and LLD drivers and GNU ld.bfd. glibc reads the
-old, new and default aliases via dlvsym and dlsym. [Lean](../verification/DynVersionReplay.lean)
+input with Bald's GNU and LLD drivers, GNU ld.bfd and both version-script
+modes of the [Lean linker](link-dynamic.md#version-definitions-and-imports).
+glibc reads the old, new and default aliases via dlvsym and dlsym. [Lean](../verification/DynVersionReplay.lean)
 checks the hidden global, the two versioned definitions, the empty
 version's weak flag and the exact parent lists. GNU output contains two
 parents for C in the order A then B. LLD accepts one parent in the

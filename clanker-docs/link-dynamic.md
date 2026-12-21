@@ -21,7 +21,7 @@ separate pages. The stack is non-executable.
 ## Run it
 
 Use the pinned Lean and Rust toolchains on Linux x86-64 with GNU
-binutils, GCC and G++.
+binutils, LLD, GCC and G++.
 The example includes the optional comparison with Bald. Build it first
 with `cargo build --locked -p bald-elf` or omit each `--bald PATH` pair.
 
@@ -31,7 +31,10 @@ export LEAN_PATH=$(mktemp -d)
     --exe LinkReferenceDynamicMain LinkReferenceDynamicAgreement \
     LinkReferenceDynamicDataProofs LinkReferenceDynamicVersionProofs DynSearchVerify \
     LinkReferenceDynamicLibcProofs LinkReferenceDynamicLibcScope LinkReferenceDynamicPackProofs \
-    LinkReferenceDynamicGotProofs LinkReferenceDynamicCompareGotProofs)
+    LinkReferenceDynamicGotProofs LinkReferenceDynamicCompareGotProofs \
+    LinkReferenceDynamicZeroProofs LinkReferenceDynamicLocalProofs \
+    LinkReferenceDynamicFixedProofs LinkReferenceDynamicVisibilityProofs LinkReferenceDynamicWeakProofs LinkReferenceDynamicSymbolicProofs \
+    LinkReferenceDynamicSelectionProofs LinkReferenceDynamicArrayProofs LinkReferenceDynamicVersionScriptProofs)
 ref="$LEAN_PATH/LinkReferenceDynamicMain"
 echo 'long count = 17;' | gcc -x c -fPIC -c -o count.o -
 "$ref" -o count.so -shared -soname count.so count.o
@@ -93,16 +96,29 @@ status=0
 ./client || status=$?
 test "$status" = 42
 python3 verification/link_dynamic_app.py "$ref" --bald target/debug/bald-elf
+python3 verification/link_dynamic_c.py "$ref" --bald target/debug/bald-elf
 ```
 
 [The startup linker](link-tls.md#glibc-startup) accepts application
-libraries after the PIE object and supports `--runtime` for indirect
-dependencies. System ABI dependencies appear first, followed by all
+libraries and more regular C objects after the first object. Use
+`--runtime` for indirect dependencies. System ABI dependencies appear first, followed by all
 direct application libraries in argument order. The executable can
 call functions in those direct inputs using PLT32, including specific
 versions named with `.symver`. The [Rust profile](link-unwind.md#rust-panics-in-a-pie)
 also accepts indirect GOT calls with `--glibc --rust-std LIBSTD`.
 Both modes support `-o` and `--check`.
+
+For ordinary [C startup](../verification/LinkReferenceDynamicLibcObjects.lean),
+the input defining `main` can appear anywhere among the objects. The
+entry stub precedes the packed code. Its import takes the first PLT
+entry even if a different file supplies the first call. Compile code
+accessing imported data with `-fPIC` to request GOT indirection. The
+reference handles `-fno-plt`, initialized pointers and versioned data
+without COPY relocations. The [C replay](../verification/link_dynamic_c.py)
+uses an initialized pointer into an imported array, updates one element,
+then calls through a versioned dependency and prints the result. It
+checks both input orders against GNU ld and Bald, with and without
+preloads replacing the array and the direct and indirect callees.
 
 [The application check](../verification/LinkReferenceDynamicLibcDeps.lean)
 removes the system ABI edges from the executable's dependency list
@@ -111,7 +127,7 @@ dependencies within this group. They cannot take the SONAME of libc,
 libstdc++, libgcc_s or the specified Rust standard library.
 [The proofs](../verification/LinkReferenceDynamicLibcDepsProofs.lean)
 connect each application's decoded JUMP_SLOT or GLOB_DAT request
-to its function name, version and selected provider in breadth-first order.
+to its name, version and selected provider in breadth-first order.
 Every reachable library's PLT calls resolve in this scope after any
 modeled binding history.
 
@@ -123,7 +139,8 @@ appear anywhere. Given successful initial relocation in that scope,
 each application PLT call still reaches the selected definition after
 any call history. The same holds for PLT calls inside application
 libraries and for the address in each application GLOB_DAT word.
-System ABI definitions remain external.
+An initialized pointer contains that address plus its addend, modulo
+2^64. System ABI definitions remain external.
 
 [The application replay](../verification/link_dynamic_app.py) uses
 a C client calling two versions of a function through a wrapper with
@@ -173,6 +190,10 @@ with both definitions in one library.
 python3 -c 'import ctypes as c; print(c.POINTER(c.c_long).in_dll(c.CDLL("./pair.so"), "ptr")[0])'
 python3 verification/link_dynamic_objects.py "$ref" --bald target/debug/bald-elf
 python3 verification/link_dynamic_got.py "$ref" --bald target/debug/bald-elf
+python3 verification/link_dynamic_local.py "$ref" --bald target/debug/bald-elf
+python3 verification/link_dynamic_visibility.py "$ref" --bald target/debug/bald-elf
+python3 verification/link_dynamic_weak.py "$ref" --bald target/debug/bald-elf
+python3 verification/link_dynamic_needed.py "$ref" --bald target/debug/bald-elf
 ```
 
 The [reader](../verification/LinkReferenceDynamicObjects.lean) resolves
@@ -185,26 +206,116 @@ and data sections, reverses input order, checks binding against GNU ld
 and Bald and preloads a replacement definition.
 
 [Placement](../verification/LinkReferenceDynamicPack.lean) uses the file
-ordinal and section index together. It packs the .text, .rodata and
-.data families, including suffixed sections, at alignments up to 4096.
+ordinal and section index together. It packs the .text, .rodata, .data
+and .bss families, including suffixed sections, at alignments up to 4096.
 The [proofs](../verification/LinkReferenceDynamicPackProofs.lean)
 establish input order, disjoint intervals, symbol offsets and loaded
 bytes outside the relocation fields. Each supported .eh_frame record goes into
-a common [search table](link-unwind.md#dynamic-images). The glibc and TLS
-profiles currently take one regular object.
+a common [search table](link-unwind.md#dynamic-images). C programs can
+combine [thread-local storage](link-tls.md#tls-across-translation-units)
+with those ordinary sections. The dedicated shared TLS,
+C++ exception and Rust startup profiles currently take one regular object.
+
+Ordinary .bss occupies the zero-filled end of the writable PT_LOAD.
+Its alignment padding and contents contribute to the memory size only.
+The [zero-fill proofs](../verification/LinkReferenceDynamicZeroProofs.lean)
+locate each aligned input, show that none of its bytes has a file offset
+and establish zero values after any modeled binding history, before
+program writes. The replay loads a 16 MiB array in a file under 64 KiB,
+then mutates its last element through an initialized pointer.
+
+[Local binding](../verification/LinkReferenceDynamicLocal.lean) handles
+PC32 fields in code and read-only data, including relative jump tables.
+References to local labels use the defining file's section index. Within
+a PIE the writer can also bind calls to regular definitions directly.
+Absolute pointers in .data to those definitions become RELATIVE rows
+whose addends include the target contribution's offset. The
+[proofs](../verification/LinkReferenceDynamicLocalProofs.lean) recover
+the signed PC-relative target at any bias from the bytes in memory after
+loader writes. Each RELATIVE row adjusts the pointer exactly once in
+every valid relocation order. A direct PC32 reference to an interposable
+definition in a shared library is rejected.
+
+## Startup and shutdown
+
+The ordinary DSO and PIE writers emit `.init_array` and `.fini_array`.
+PIEs also accept `.preinit_array`. The writer uses the same numeric
+priority order as the static linker and keeps input order for ties.
+Each slot takes one ELF64 absolute reference to code. A local target
+gets a RELATIVE relocation. A public interposable or imported function
+gets a symbol relocation, including its version when present.
+Optional imports cannot supply callbacks.
+
+The [callback proofs](../verification/LinkReferenceDynamicArrayProofs.lean)
+recover the arrays through PT_DYNAMIC and mapped bytes and connect every
+slot to a local address or a resolved definition after PLT calls. The
+[lifecycle model](../verification/DynLifecycle.lean) visits preinit and
+init in order and fini in reverse. A custom `_start` remains responsible
+for its own startup protocol. The glibc PIE uses `__libc_start_main`.
+
+The [replay](../verification/link_dynamic_arrays.py) records callback
+order in GCC and Clang programs linked with Lean, GNU ld and Bald. It
+checks preloading, a versioned initializer, repeated opens and final
+close, lazy and eager binding, and malformed inputs and images.
+
+```sh
+python3 verification/link_dynamic_arrays.py "$ref" --bald target/debug/bald-elf
+```
 
 ## Scope and guarantees
 
-Exports are strong and default-visible, with a unique row for each
-name and version. The ordinary reader rejects groups, nonempty BSS
-and other allocated sections.
+Each exported name and version has a unique dynamic row. Visibility
+on a declaration in another object also constrains the definition.
+Hidden definitions stay out of the dynamic symbol table.
+[Protected exports](../verification/LinkReferenceDynamicVisibilityProofs.lean)
+remain discoverable through both hash tables and bind locally inside
+their own image. A non-default reference requires a regular definition.
+The [replay](../verification/link_dynamic_visibility.py) checks public
+lookup and preloaded replacements across all three linkers.
 
-[Import selection](../verification/LinkReferenceDynamicImports.lean)
+In ordinary shared objects, `-Bsymbolic-functions` binds regular function
+definitions locally, including their addresses in saved pointers and
+GOT slots. Data still permits interposition. `-Bsymbolic` covers both
+classes and sets DF_SYMBOLIC. `-Bno-symbolic` restores the default.
+The last switch wins. Imported functions still use the runtime scope.
+
+The [proofs](../verification/LinkReferenceDynamicSymbolicProofs.lean)
+show that affected exports remain public, with no runtime symbol
+relocation targeting those definitions. When DF_SYMBOLIC or DT_SYMBOLIC
+is present, the object's own matching definition has priority during
+ordinary lookup. All three comparison modes check this policy.
+The [replay](../verification/link_dynamic_symbolic.py) combines a weak
+function, data and a dependency under version scripts and preloads.
+
+```sh
+python3 verification/link_dynamic_symbolic.py "$ref" --bald target/debug/bald-elf
+```
+
+Locally bound GOT operands use [relative slots](../verification/LinkReferenceDynamicFixedProofs.lean),
+one for each distinct output label and offset. These words follow the
+symbolic GLOB_DAT slots. The proof shows the two regions are disjoint
+and gives the value in each local word at any bias and relocation order.
+
+The ordinary reader rejects groups, relocations
+into .bss and unsupported allocated sections.
+
+By default [import selection](../verification/LinkReferenceDynamicImports.lean)
 retains every direct library as a DT_NEEDED entry in command order.
-Imports remaining after regular resolution must be referenced and
-match a public definition in those direct inputs. A bare name selects a default
+Strong imports remaining after regular resolution must be referenced
+and match a public definition in those direct inputs. A bare name selects a default
 definition. An explicit `name@VERSION` request selects that version
 even when it is non-default.
+
+For each spelling, the [regular resolver](../verification/LinkReferenceDynamicWeak.lean)
+prefers a strong definition and otherwise keeps the first weak definition.
+Multiple strong definitions are an error. A mandatory declaration makes a
+shared import strong. An unversioned weak reference can remain unresolved.
+The [proofs](../verification/LinkReferenceDynamicWeakProofs.lean) connect
+the binding to the decoded dynamic symbol and show that a missing weak
+definition leaves a zero GOT word after any call history. Code must test
+for absence before calling. The [replay](../verification/link_dynamic_weak.py)
+exercises both compilers with no provider, a versioned provider, regular
+definitions and preloads.
 
 Append `--runtime FILE ...` to supply additional library snapshots for
 the loader. For example, if libwrap.so needs libcount.so, supply
@@ -213,6 +324,39 @@ the executable's DT_NEEDED list. Only reachable libraries enter the
 loader's breadth-first lookup scope. The reader rejects missing
 dependencies and duplicate SONAMEs. A runtime snapshot alone cannot
 satisfy a direct import from start.o.
+
+### Selecting direct dependencies
+
+In ordinary links and C startup, put `--as-needed` before a library to
+retain it only when it supplies an outstanding strong regular reference.
+Switch back with `--no-as-needed`. Both switches persist across inputs.
+The writer distinguishes base names, explicit versions and non-default
+exports. A weak reference can bind to a retained library without causing
+its retention. A discarded file may still supply a runtime snapshot
+for a transitive dependency.
+
+`--flavor ld.bfd` (the default) considers regular inputs before each
+library. `--flavor ld.lld` considers all regular inputs. Put this option
+first, before `-o` or `--check`. It controls demand ordering and
+[version script](#version-definitions-and-imports) behavior. In the
+data example above, count.so can be omitted if the definition comes
+from count.o.
+
+```sh
+"$ref" --flavor ld.bfd -o local.so -shared -soname local.so ptr.o count.o --as-needed count.so
+readelf -Wd local.so
+```
+
+The [selector](../verification/LinkReferenceDynamicSelection.lean)
+retains the first needed occurrence of each SONAME. The
+[proofs](../verification/LinkReferenceDynamicSelectionProofs.lean)
+characterize the demand at each decision and connect the unique,
+ordered names to the decoded dependency list. The
+[replay](../verification/link_dynamic_needed.py) compares with GNU ld,
+LLD and the corresponding Bald modes, including cases where the two
+orders select different providers. This covers regular references and
+explicit libraries. A DSO's indirect dependencies still come from its
+own DT_NEEDED entries.
 
 ### Finding libraries at runtime
 
@@ -244,10 +388,44 @@ of provider SONAME and version name. `--version NAME` applies to exports
 without a suffix. GNU assembler's `.symver` creates explicit aliases.
 For example, `.symver previous,op@API_1,remove` and
 `.symver current,op@@API_2,remove` export two implementations of op.
-The second is the default. Version nodes are independent and follow
-first occurrence in the input symbol table. The linker does not read
-version scripts. The [proofs](../verification/LinkReferenceDynamicVersionProofs.lean)
+The second is the default. Without a script, independent nodes follow
+first occurrence in the input symbol table.
+The [proofs](../verification/LinkReferenceDynamicVersionProofs.lean)
 connect each decoded version entry to its assigned dynamic symbol row.
+
+An ordinary shared object can use a [version script](../verification/LinkReferenceDynamicVersionScript.lean)
+in place of `--version`. This example exports count at COUNT_1 and
+keeps other definitions private.
+
+```sh
+echo 'COUNT_1 { global: count; local: *; };' > count.map
+"$ref" -o mapped.so -shared -soname mapped.so --version-script count.map count.o
+"$ref" --check mapped.so -shared -soname mapped.so --version-script=count.map count.o
+python3 verification/link_dynamic_script.py "$ref" --bald target/debug/bald-elf
+```
+
+A map accepts one anonymous block or named blocks with previously
+declared parents. Patterns use unquoted symbol names, `?` and at most
+one `*` per pattern. Exact names take priority over wildcards. A bare
+star is a fallback. An explicit alias keeps its version, which must have
+a named node. This subset omits character classes, demangling and
+language blocks. The default GNU mode reverses the parent list on disk
+and marks unused empty nodes weak. With `--flavor ld.lld` a node can
+have one parent, omitted in the output, and empty nodes remain strong.
+
+The [record proofs](../verification/LinkReferenceDynamicVersionScriptProofs.lean)
+recover indices, flags, hashes and all parent names in order from the
+mapped Verdef and Verdaux chains. They also establish a decreasing rank
+along parent edges. The [replay](../verification/link_dynamic_script.py)
+compares both modes with the corresponding system linker and Bald,
+checks private binding under preloading, and rejects reordered parents
+even when the altered graph is still acyclic.
+
+A trailing `@` with no name defines an unversioned global with a hidden
+bit when a version table is present. The writer uses `0x8001` in both
+modes, following Bald. A bare link-time import cannot select this row.
+The [shared replay](dyn-version.md) also checks that glibc finds the
+unversioned definition at run time.
 
 [The alias replay](../verification/link_dynamic_versions.py) uses
 `dlvsym` for functions and data, calls both versions from one executable
@@ -258,7 +436,8 @@ normal C startup and the system C library. GNU ld and Bald link that
 client against the Lean-built library. It reads both data versions and
 calls both function versions.
 
-R_X86_64_64 data references become .rela.dyn records with their original addends.
+R_X86_64_64 references to interposable symbols become .rela.dyn records
+with their original addends.
 [PLT construction](../verification/LinkReferenceDynamicPlt.lean)
 recognizes direct x86-64 calls and tail jumps with R_X86_64_PLT32 and
 addend -4 to dynamic functions. Each distinct directly called symbol gets
@@ -269,8 +448,10 @@ startup and exit code.
 The [GOT writer](../verification/LinkReferenceDynamicFixups.lean) also
 accepts RIP-relative 64-bit MOV loads and indirect CALL and JMP from
 `-fno-plt` code. It keeps GOTPCREL, GOTPCRELX and REX_GOTPCRELX operands
-indirect, with addend -4. All references to one dynamic symbol share
-one GLOB_DAT word. An ordinary PLT call to the same function uses its
+indirect, with addend -4. The GOTPCREL form of CMPQ with a trailing
+zero byte takes addend -5. The checker verifies the immediate and uses
+the end of the instruction as the RIP base. All indirect references to
+one interposable symbol share one GLOB_DAT word. An ordinary PLT call to the same function uses its
 own JUMP_SLOT. The [proofs](../verification/LinkReferenceDynamicGotProofs.lean)
 locate the relocation row and show that at any load bias the instruction
 addresses the word containing the resolved value after any PLT history.

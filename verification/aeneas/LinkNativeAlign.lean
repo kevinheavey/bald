@@ -13,13 +13,13 @@ open bald_layout_user_placement
 namespace LinkReference.Native
 set_option maxHeartbeats 2000000
 
-private theorem valid_align {a : Nat} (dvd : a ∣ maxAlignment) : valid a := by
+theorem valid_align {a : Nat} (dvd : a ∣ maxAlignment) : valid a := by
   obtain ⟨k,eq⟩ := alignment_power (n := 46) dvd
   have le := Nat.le_of_dvd (by decide : 0 < maxAlignment) dvd
   have fit : a < bound := le.trans_lt (by decide)
   simpa [valid,eq,Nat.log2_two_pow] using fit
 
-private theorem multiple {base n a : Nat} (le : base ≤ n)
+theorem multiple {base n a : Nat} (le : base ≤ n)
     (pos : 0 < a) (aligned : a ∣ base) :
     base + Mir.up (n-base) a = roundTo a n := by
   obtain ⟨lo,rem,hi⟩ := rounded pos n

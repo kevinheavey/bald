@@ -61,14 +61,13 @@ theorem gotAccess (c : Certificate j b) (h : r ∈ j.fixups.indirect)
     (bias : Nat) (calls : List Relr.Dynamic.Request) :
     let p := addr (plan j).spots ".text"+r.offset
     let site := j.fixups.target (plan j).spots r
-    let op := r.operand.opcode
-    Relr.Store.read (bytes b) (p-op.length) op.length = op ∧
-    rip (bias+(p+4)) (number b p 4) = bias+site ∧
+    r.operand.Intact b p ∧
+    rip (bias+(p+r.operand.width)) (number b p 4) = bias+site ∧
     ∃ s v, c.obj.symbols[r.sym]? = some s ∧
       Relr.Dynamic.Request.mk site (.glob s) ∈ c.obj.rs ∧
       Resolved (scopeOf c.group.objects) s v ∧
       peek 8 (c.group.after c.obj calls).mem site = v % 2^64 := by
-  intro p site op
+  intro p site
   obtain ⟨code,fit,field,_⟩ := c.installed.1 r h
   refine ⟨code,?_,?_⟩
   · rw [show number b p 4 = _ from field]

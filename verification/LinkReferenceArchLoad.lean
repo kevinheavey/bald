@@ -30,6 +30,41 @@ theorem loaded {arch} (ok : Audit.Accepts arch j l b) : Loaded arch j l b := by
     fun _ live => LinkReference.loaded contract scope live,
     fun _ part z _ inside => zero_loaded contract part z inside⟩
 
+/-- A PC-relative word in an accepted image includes its field's
+address in the decoded value. This also applies to frame records. -/
+theorem pc32_read {arch} {r : Fixup} (ok : Audit.Accepts arch j l b)
+    (mem : r.field .pc32 ∈ sites j.source (oracle j.source.input)) :
+    let file := (atId l r.owner).file + r.offset
+    mapRange (segments b) b.size (r.place j l) 4 = some file ∧
+    (Form.signed.extend (number b file 4) + ↑(r.place j l)) % modulus =
+      r.destination j l % modulus := by
+  have valid := ok.2.2.2.2
+  refine ⟨((loaded ok).fields _ mem).1,?_⟩
+  rw [Fixup.destination,Fixup.winner,lookup_oracle]
+  exact LinkLayout.loaded_ok valid.valid (valid.field mem)
+
+/-- The encoder's signed range check strengthens modular readback to
+integer equality, including negative offsets and explicit addends. -/
+theorem relative_read {arch writes} {r : Fixup} (ok : Audit.Accepts arch j l b)
+    (enc : r.relative32 j l = .ok writes)
+    (live : ∀ s ∈ writes, s ∈ sites j.source (oracle j.source.input)) :
+    let file := (atId l r.owner).file + r.offset
+    mapRange (segments b) b.size (r.place j l) 4 = some file ∧
+    Form.signed.extend (number b file 4) + ↑(r.place j l) = r.destination j l := by
+  obtain ⟨_,bound,done⟩ := bind_read enc
+  cases done
+  have mem := live (r.field .pc32) (by simp)
+  have valid := ok.2.2.2.2
+  have raw : number b ((atId l r.owner).file + r.offset) 4 =
+      Form.signed.bits (r.destination j l - ↑(r.place j l)) := by
+    rw [Fixup.destination,Fixup.winner,lookup_oracle]
+    exact LinkLayout.raw_ok valid.valid (valid.field mem)
+  refine ⟨((loaded ok).fields _ mem).1,?_⟩
+  rw [raw]
+  simp [need] at bound
+  simp [Form.bits,Form.width,Form.extend]
+  split <;> omega
+
 theorem audited {stripped} (ok : audit p b stripped = .ok (j,l)) : Loaded p.arch j l b :=
   loaded (Audit.accepted ok).1
 
@@ -37,7 +72,7 @@ theorem finished (ok : p.finish = .ok j) :
     p.arch.relocate p.job p.rows = .ok j ∧
     target (layout j) j.start % p.arch.ialign = 0 ∧ Supported j := by
   cases p with
-  | mk arch initial rows =>
+  | mk arch initial rows frames =>
     obtain ⟨final,relocated,more⟩ := bind_read ok
     obtain ⟨_,align,done⟩ := bind_read more
     split at done

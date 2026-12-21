@@ -106,7 +106,7 @@ theorem resolver (c : Certificate x b) (hu : u ∈ x.sites) (gd : u.slot.model =
       Record.mk (slot (bases m) k) 7 i 0 true ∈ rs := by
   obtain ⟨_,_,_,_,_,planned,_,version,_,_⟩ := c.published
   let i := (names x.sites).length+1
-  let r : Reference := ⟨u.field+8,i,true,2^64-4⟩
+  let r : Reference := ⟨u.field+8,i,".text",2^64-4⟩
   have member : r ∈ x.job.calls := by
     rw [planned]
     exact List.mem_map.mpr ⟨u,List.mem_filter.mpr ⟨hu,by simp [gd]⟩,rfl⟩

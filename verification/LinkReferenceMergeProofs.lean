@@ -10,6 +10,16 @@ set_option maxHeartbeats 500000
 
 variable {j : Job} {r : Request} {b : ByteArray} {xs : List Alias}
 
+/-- The external zero-entry exception does not change the producer.
+Every alias has a host with the same merge flags and entry width. -/
+theorem matching_host (ready : Ready j xs) {a : Alias} (m : a ∈ xs) :
+    ∃ s ∈ slots (physical j xs), s.part.block.id = a.host.block.id ∧
+      a.part.flags = s.part.flags ∧ a.part.stride = s.part.stride := by
+  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,hosts⟩ := ready
+  obtain ⟨s,slot,id,ok,_⟩ := hosts a m
+  simp only [compatible,related,Bool.and_eq_true,beq_iff_eq] at ok
+  exact ⟨s,slot,id,ok.2,ok.1.2⟩
+
 theorem programs_read (file : (image j xs).dir.Present b) :
     loads b = programs (physical j xs) :=
   read_programs (machine := 62) (flags := 0) (entryPoint := target (placement j xs) j.start) (off := (tables j xs).shoff)

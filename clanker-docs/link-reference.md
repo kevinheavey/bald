@@ -95,9 +95,11 @@ when checking just the load image. It needs neither output symbols
 nor section headers. The input entry symbol's offset and the executable's
 entry address give the first section base. From there the audit follows
 address-bearing fields, then checks the same load map and all the same
-live bytes as `--audit`. It cannot check published names or locate a
-contribution with no such path. The regular audit never switches to the
-stripped mode on missing or damaged metadata.
+live bytes as `--audit`. A placement script can supply addresses for
+otherwise unreachable contributions, including anonymous data addressed
+through script symbols. The stripped audit cannot check published names.
+The regular audit never switches to stripped mode on missing or damaged
+metadata.
 
 ## Thin archives
 
@@ -156,6 +158,15 @@ input's alignment. Differently named `.rodata.*` inputs can share storage.
 The reference uses the host section's name. A placement script keeps the
 ordinary disjoint layout. Runtime images, including TLS and compacted
 unwind data, cannot use this option.
+
+Bald sometimes gives an empty string and a zero constant the same
+address. Both audits accept this when the only differing flag is
+`SHF_STRINGS` and the two entries occupy the same single unit of
+1, 2, 4 or 8 bytes in the file and in memory. The
+[sharing proof](../verification/LinkReferenceSharingProofs.lean)
+checks that every byte reads back as zero. The
+[Lean producer](../verification/LinkReferenceMergeProofs.lean)
+continues to require equal flags and entry widths for every alias.
 
 Two ranges may overlap within one physical copy. The arrays `[3, 42]`
 and `[42, 6]` can use the first and last two entries of `[3, 42, 6]`.
@@ -298,20 +309,78 @@ links. The [tests](../verification/link_reference_sections.py) compare
 GCC and Clang programs under Lean, GNU ld and Bald and reject altered
 section headers, symbol values, table data and references.
 
+### Constructor and destructor arrays
+
+An ordinary static x86-64 link can collect three types of ELF function
+pointer arrays. A freestanding entry point can call the pointers between
+the start and exclusive end addresses. The program controls when the
+callbacks run. No C startup objects are required.
+
+| Section | First pointer | Past the last pointer | Usual traversal |
+| --- | --- | --- | --- |
+| `.preinit_array` | `__preinit_array_start` | `__preinit_array_end` | Forward |
+| `.init_array` | `__init_array_start` | `__init_array_end` | Forward |
+| `.fini_array` | `__fini_array_start` | `__fini_array_end` | Backward |
+
+The [reader](../verification/LinkArrays.lean) requires the matching ELF
+section type, writable allocated data, a whole number of eight-byte
+pointers, alignment at most eight and an entry size of zero or eight.
+It accepts decimal priorities from 0 through 65535 with up to five
+digits for constructors and destructors. For example, `.init_array.102`
+and `.init_array.00102` have the same priority. The linker puts numbered
+entries in ascending priority order followed by unnumbered entries.
+Equal priorities preserve input order. The output uses eight-byte
+alignment and entry size.
+
+Each selected array survives `--gc-sections` and retains its callbacks
+even without a reference to either endpoint. An array alone does not
+extract an archive member. The linker supplies hidden absolute endpoints
+on demand after ordinary symbol resolution.
+The [full audit](../verification/LinkArrayAudit.lean) also accepts the
+local symbols emitted by GNU ld and Bald. It checks the typed array
+header and uses it to locate anonymous pointers. Stripped audits need a
+reachable address as for other section ranges. Script placement and
+the runtime profile do not support these arrays.
+
+Startup code can name all three ranges even when some are
+[empty](../verification/LinkReferenceEmpty.lean). If no contribution
+survives archive and COMDAT selection, the two generated endpoints
+are equal. Lean and Bald use the address of the first executable load.
+The [auditor](../verification/LinkReferenceEmptyAudit.lean) also accepts
+GNU ld's convention of placing empty ranges at the start of writable
+data, after any earlier arrays. Without a writable load it computes
+the corresponding address from the ends of text and read-only data.
+One convention must account for every generated empty endpoint in
+the image, including in a stripped audit.
+
+The [input and ordering proofs](../verification/LinkReferenceArrayProofs.lean)
+cover retention, numeric priorities, ties and emitted ELF section types.
+The [image proofs](../verification/LinkReferenceArrayImage.lean) show
+that the pointer arrays have no padding and recover eight-byte pointers
+from their input relocation and symbol slots. The
+[empty range proofs](../verification/LinkReferenceEmptyProofs.lean)
+establish absence, equal addresses and hidden symbol rows. The
+[tests](../verification/link_reference_arrays.py) run GCC and Clang
+programs with and without callbacks in a thin archive and reject
+exchanged pointers, incorrect endpoints and malformed headers.
+
 ## Packed layout
 
 The default [section planner](../verification/LinkReferencePacking.lean)
 collects equal input names with the same low three flag bits and storage
-type, preserving input order within a section. Dotted names stay distinct.
-Frame records keep individual headers for the audit. Alignments above a
-page also start a separate section to avoid materializing large gaps.
+type. Each group preserves input order except for the numeric priorities
+of [function pointer arrays](#constructor-and-destructor-arrays).
+Other dotted names stay distinct. Frame records keep individual headers
+for the audit. Alignments above a page also start a separate section
+to avoid materializing large gaps.
 Each section starts at its strictest alignment and each contribution
 still gets its own aligned address and relocation base.
 
 The [compiled planner](../verification/LinkReferenceBuckets.lean)
-indexes eligible inputs by their full name, flags and storage class,
-then walks the original sequence to consume each group at its first
-occurrence. The map's iteration order cannot affect the file. The
+indexes eligible inputs by their output name, flags and storage class,
+then walks the [ordered inputs](../verification/LinkArrayOrder.lean) to
+consume each group at its first occurrence. The map's iteration order
+cannot affect the file. The
 `compiled` theorem proves equality with the filter-based planner and
 enables the compiler to substitute the indexed implementation.
 
@@ -324,7 +393,7 @@ ordinary sections after its separate template.
 
 The [coalescing proofs](../verification/LinkReferenceCoalescing.lean)
 show that each eligible class appears in exactly one output section,
-with all occurrences in input order. In a default layout with alignments
+with all occurrences in the order above. In a default layout with alignments
 up to one page, the payload loads have strictly increasing permission
 values. The planner needs at most three of them (R, RX, RW), regardless of
 the number of inputs or output sections. `program_bound` reads a count of
@@ -365,6 +434,72 @@ exact names, trailing stars, sorting, overlapping selectors and orphan
 insertion. A selector-only body with no matches emits no header.
 Top-level assignments to `.` and output addresses can refer to earlier
 sections.
+
+[Script definitions](../verification/LinkReferenceScriptSymbols.lean)
+can appear at top level or inside an output. For example, code can
+reference all three names below, including the one-past-the-end label.
+
+```ld
+.payload : {
+  begin = .;
+  KEEP(*(.data.values))
+  limit = .;
+}
+count = (limit - begin) / 4;
+```
+
+Assignments run in order. A later assignment replaces an earlier
+binding. Body labels carry the output section index in `.symtab`.
+`ABSOLUTE(.)` captures the same address with `SHN_ABS`. GNU mode
+also treats a bare number inside a body as a section offset. The
+resolver reserves names before lazy archive search, computes values on
+live contributions and repeats selection with the resolved values.
+Both passes must agree on file slots, part IDs and all published values
+and section associations. The [proofs](../verification/LinkReferenceScriptSymbolProofs.lean)
+connect the final bindings to ELF symbol rows and loaded relocation
+fields. The external audit looks up the associated output by name and
+address, allowing the producer to number its sections differently.
+
+Expressions can use `--defsym` and the [winning input definitions](../verification/LinkReferenceScriptGlobals.lean).
+An absolute symbol has a value from the outset. An ordinary symbol gets
+its address when the containing input is placed. `DEFINED(name)` can
+test a selected global before placement. A local of the same spelling
+or a definition in a dormant archive member does not count.
+An unconditional reference in a symbol assignment, such as
+`dispatch = handler;`, can extract an archive provider and retain its
+section. A `DEFINED` test alone never does. Conditional arms, assertions
+and data commands can use symbols already available at the point of
+evaluation. Use `-u` to request additional providers.
+
+Data commands emit little-endian values at the current position.
+`BYTE`, `SHORT`, `LONG` and `QUAD` keep the low 1, 2, 4 or 8 bytes.
+`SQUAD` also emits eight bytes on ELF64. They can appear before,
+between or after inputs, or form an entire output. For example, this
+table has an eight-byte pointer followed by a four-byte length.
+
+```ld
+.index : {
+  index_ptr = .;
+  QUAD(ADDR(.payload))
+  LONG(SIZEOF(.payload))
+}
+```
+
+The [adapter](../verification/LinkReferenceScriptData.lean) builds
+one in-memory relocatable object with a retained, byte-aligned section
+per directive. A first pass reserves the widths. The second writes the
+values and requires them to agree with replay on the final inputs.
+Only the resulting output name and explicit script symbols are published.
+Generated data inherits the real inputs' permissions. A standalone
+output defaults to writable PROGBITS in GNU mode. Data in a NOBITS
+output and wildcards matching a private input are rejected.
+The [proofs](../verification/LinkReferenceScriptDataProofs.lean)
+relate the captures to the standalone interpreter, read back the encoded
+values and recover the loaded bytes from the executable.
+[Tests](../verification/link_reference_script_data.py) exercise truncation,
+field corruption and producers with different header counts.
+[AArch64 and RV64](../verification/link_arch_script.py) also load a word
+through a script-defined label.
 
 Scripts can select custom input names. For instance, `.tables : { *(.lookup*) }`
 can collect read-only lookup tables from a regular object and a library.
@@ -407,8 +542,8 @@ the next group of inputs.
 ```
 
 The [spacing pass](../verification/LinkReferenceSpacing.lean) records
-only distances. A gap in initialized output, including alignment, is
-limited to 1 MiB. NOBITS gaps can be larger and require no file bytes.
+distances and symbol bindings. A gap in initialized output, including
+alignment, is limited to 1 MiB. NOBITS gaps can be larger and require no file bytes.
 The [execution proof](../verification/LinkReferenceScriptProofs.lean)
 projects the entire sequence onto the standalone interpreter's input
 distribution. It replays the commands in order and uses
@@ -437,19 +572,28 @@ graph once for all contributions in that pass. The `keptBy_shared` and
 [keep_roots](../verification/LinkReferenceScriptProofs.lean) proofs
 preserve the order and multiplicity of the live inputs and roots.
 
-With `--gc-sections`, `KEEP` adds roots after archive and COMDAT
-selection. [keep_root](../verification/LinkReferenceScriptProofs.lean)
-proves that a matching selected input survives collection. Its references
-can keep other sections alive. Matching a section in an unused archive
-member or a discarded group does not revive it. In the layout suite,
-two COMDAT copies of `.data.keep` point to different targets. Lean keeps
-only the winner's target. GNU ld and Bald also kept the loser's target
-when both copies matched `KEEP`. The differential test uses one copy,
-and the Lean selection test adds the second.
+With `--gc-sections`, `KEEP` adds roots after archive extraction.
+[keep_root](../verification/LinkReferenceScriptProofs.lean) proves that
+a matching selected input survives collection. A match in a dormant
+archive member has no effect. For a discarded COMDAT copy, GNU ld and
+Bald scan references from every member of the matched group.
+[ScriptKeep](../verification/LinkScriptKeep.lean) collects only targets
+that survived input selection. The `keep_discarded` proof shows that
+the target is live and the losing contribution stays out of the plan.
+The [layout tests](../verification/link_reference_layout.py) match
+both copies, then only a sibling in the discarded group. They check the
+winner's pointer, transitive references and the absence of dormant
+archive members in all three producers.
 
-This subset excludes TLS, frame records, symbol definitions in scripts,
-`DEFINED`, data commands and bodies that move the
-counter or test assertions without selecting any live input. COMMON
+[Runtime scripts](../verification/LinkReferenceScriptRuntime.lean)
+can place x86-64 local-exec TLS. Use separate outputs for ordinary
+data, initialized TLS and zero-filled TLS, in that order. Ordinary
+data may share a writable load with the template. The planner counts
+PT_TLS in `SIZEOF_HEADERS`. The [TLS examples](link-tls.md#local-exec-access)
+describe alignment and validation.
+
+This subset excludes forward references in expressions and bodies that move the counter or test assertions without selecting
+any live input. COMMON
 allocations appear as synthetic `.bss` inputs.
 
 The [layout suite](../verification/link_reference_layout.py) runs scripts
@@ -475,6 +619,25 @@ single PC32 relocation on its initial PC, in record order, with a local
 section symbol and a nonnegative offset. The covered range must fit
 in the executable section. The FDE can contain a variable-length
 instruction sequence, including an ordinary GCC frame pointer prologue.
+
+For x86-64 scripts, the [frame adapter](../verification/LinkReferenceScriptFrames.lean)
+reserves the compact stream and index after code GC. This applies to
+GNU PROGBITS and LLVM unwind inputs. Each output must keep its original
+name and contain only its reserved bytes. The script can put either
+first, leave a gap between them or place them in separate read-only
+loads. An unclaimed index follows the usual orphan rules. For example,
+
+```ld
+.eh_frame_hdr 0x420000 : { *(.eh_frame_hdr) }
+.eh_frame 0x424008 : { KEEP(*(.eh_frame)) }
+```
+
+The [search proof](../verification/LinkReferenceScriptFrameProofs.lean)
+relates the decoded table to each surviving record's placed PC and
+addend. The [scripted tests](../verification/link_reference_script_frames.py)
+check data-relative pointers against GNU ld and both Bald modes, exercise
+a combined TLS and unwind image, and run C++ exceptions and Rust panics
+through script-placed code.
 
 With section GC, a live code section retains its frame data. A frame
 record does not itself keep code alive. When a live frame contribution
@@ -812,9 +975,10 @@ definitions, overflow and short buffers.
 ### Complete section buffers
 
 [Batch.link_agrees and audit_agrees](../verification/aeneas/LinkBatchRefines.lean)
-compare **every byte of every initialized section**. The two writers
-start separately from the original bytes of the object or archive
-member. They return the same complete buffer. Its length is the input
+compare **every byte of every initialized section**. This includes
+PROGBITS and the [preinit, init and fini arrays](../verification/LinkArrays.lean).
+The two writers start separately from the original bytes of the object
+or archive member. They return the same complete buffer. Its length is the input
 section size and every byte equals the byte read at the corresponding
 virtual address in the constructed or audited image. NOBITS and
 synthesized COMMON storage instead have the zero-fill guarantee.
@@ -876,17 +1040,25 @@ placements from the entry and relocation graph alone.
    partition, including the null symbol. [A proof](../verification/LinkReferenceDefinitions.lean)
    shows that a row precedes this boundary exactly when its binding
    is local. Both writers and [the size view](../verification/aeneas/LinkBatchSizes.lean)
-   use this same boundary. Each global reference gets an ID equal to
-   its input slot. The Rust query follows the
-   file map and that ID to a symbol in a normalized defining file.
+   use this same boundary. [The file map](../verification/aeneas/LinkBatchRoutes.lean)
+   assigns the first global slot with the same symbol key and weak
+   binding as the representative. Repeated queries get a single ID.
+   Both Rust lookups use this ID to reach the representative in a
+   normalized defining file. The input index still selects where to
+   write the value and which symbol to inspect for an undefined weak.
    Weak misses carry no defining symbol. The address, flags, sizes and
    definitions are fixed before either writer starts. The same zero-valued
    symbol can supply an address of zero and a size of 23 at several sites.
 5. [Local assignment](../verification/aeneas/LinkLocalFind.lean) uses
    the input symbol number and the translated ELF symbol reader. For
    ordinary locals it runs the [thunk planner's value lookup](../crates/bald-layout-local-value/src/lib.rs).
-   It reads a placement, decodes its complemented output section index
-   and adds the output address, placement offset and symbol value.
+   The planner and the non-cursor eager walk share
+   [ordinary_address](../crates/bald-layout-local-value/src/lib.rs)
+   when no deletion moves a symbol. [The helper](../verification/aeneas/LinkLocalLookup.lean)
+   decodes the complemented output section index and adds the output
+   address, placement offset and symbol value. It rejects a missing
+   output row and leaves absolute symbols and special placements to
+   the fallback.
    [The proof](../verification/aeneas/LinkLocalRead.lean) rules out
    wraparound. For an absolute symbol the translated fallback reads
    the same slot again and returns its value before any deletion lookup.
@@ -946,10 +1118,27 @@ placements from the entry and relocation graph alone.
    straddles that boundary and gives two input indices the same name.
 
    The replay uses the computed local values, a normalized file with
-   one ID per global reference, an empty sweep mask and ordinary
+   a shared ID for repeated queries, an empty sweep mask and ordinary
    non-section global symbols. Prefetch is a no-op. Lazy assignment,
-   the single-global shortcut, mixed TLS, arena allocation and the
-   postprocessing of merged sections are outside this result.
+   mixed TLS, arena allocation and the postprocessing of merged
+   sections are outside this result.
+
+   [The single-global shortcut](../verification/aeneas/LinkSlotSingle.lean)
+   is checked separately against the eager steps. Its local prefix is
+   the null symbol and optionally an absolute FILE symbol. For a live,
+   resolved global, the translated guard reads the first ID in the
+   file map. It declines zero values, TLS and section symbols. Other
+   prefix lengths or a different number of globals also miss the shortcut.
+
+   [The tiny tables](../crates/bald-layout-local-value/src/eager.rs)
+   have two or three entries. The global occupies the last slot. The
+   optional FILE value comes from the regular visitor, even if the
+   corresponding output record is stripped. Both values get independent
+   wide-address bits. The proof compares the returned arrays before
+   the arena copies them. [Two input objects](../verification/link_reference_slots.py)
+   relocate their own sole global and check the address and size in
+   each shape. The checks strip the FILE record both at link time and
+   after linking, and also audit images without section headers.
 7. [The loop](../verification/aeneas/LinkBatchLoop.lean) threads each
    returned slice into the next call in that run. The
    [invariant](../verification/LinkReferenceReplay.lean) tracks every
@@ -957,7 +1146,10 @@ placements from the entry and relocation graph alone.
 
 The [eager-symbols fixture](../verification/link_reference_slots.py)
 uses two different ELF indices for one name, a local section reference,
-a weak miss and an absolute zero with a nonzero size. It runs the Lean,
+a weak miss and an absolute zero with a nonzero size. The two indices
+request the same address and both widths of the symbol size. The audit
+rejects changing the second address or either size, including damage
+confined to the upper half of the 64-bit field. It runs the Lean,
 Bald and GNU ld images and audits the loaded bytes before and after
 stripping.
 
@@ -978,10 +1170,31 @@ reference rounds absolute addresses. Rust rounds offsets from the
 section base. The two agree because every input alignment divides the
 alignment of the output section.
 
-[The replay](../verification/aeneas/LinkNativeGroup.lean) starts each
-output section at offset zero. It applies the translated step to each
-contribution, including zero-fill inputs and the reference's script
-padding between inputs. [The table proof](../verification/aeneas/LinkNativeMap.lean)
+[The replay](../verification/aeneas/LinkNativeLoads.lean) starts from
+the ELF and program header sizes and the groups in each permission run.
+[Output placement](../verification/aeneas/LinkNativeOutput.lean) aligns
+the previous end or a higher address requested by a script with Rust's
+checked alignment. [The input loop](../verification/aeneas/LinkNativeGroup.lean)
+then places the contributions from offset zero. Its returned extent
+includes any final padding requested by the script.
+
+[The load calculation](../verification/aeneas/LinkNativeRun.lean) stops
+counting file bytes at the first NOBITS output. It keeps advancing the
+virtual address through all zero-fill inputs. The translated
+[congruence and segment functions](../verification/aeneas/LinkNativeCursor.lean)
+place the file image at the same page offset as its virtual address
+and round both cursors independently for the next load. The replay
+uses `SeparateCode::Loadable` and 4096-byte pages. It proves that all
+the resulting section addresses and offsets equal the reference's.
+
+[The cursor fixture](../verification/link_reference_cursors.py) puts
+13 bytes of script padding before an aligned BSS. The writable load
+takes 61 bytes in the file and 8,392 bytes in memory. A relocated
+pointer reaches the next read-only load. Substituting the file
+displacement or shortening the zero-filled range by one byte fails
+the audit, including on GNU and Bald images.
+
+[The table proof](../verification/aeneas/LinkNativeMap.lean)
 recovers the reference section number and offset for every selected
 input. [The placement entry](../verification/aeneas/LinkNativeSections.lean)
 encodes the number through Rust's `From<OutputSectionId>`, proves it
@@ -996,7 +1209,8 @@ contains pointers to a local, a global in the next input and a zero-fill
 symbol. All three addresses are checked in Lean, GNU ld and Bald images.
 
 The replay uses the reference's normalized COMMON allocations, group
-membership, input order, sizes, padding and output bases. It does
+membership, input order, sizes, script requests, padding and permission
+runs. It does
 not verify parallel chunk formation, script evaluation, incremental
 reservations, construction of the native file-to-global maps or parallel
 assignment of the resolution values. The catalog can contain at most
@@ -1209,7 +1423,8 @@ covers both generated functions and the proofs of agreement.
 The input profile covers regular ELF64 little-endian relocatables,
 nonempty ordinary `.text`, `.rodata`, `.data` PROGBITS contributions,
 `.bss` NOBITS and dotted subsections, [C identifier names](#named-section-ranges)
-on x86-64, [script-selected custom names](#script-placement),
+and [function pointer arrays](#constructor-and-destructor-arrays) on
+x86-64, [script-selected custom names](#script-placement),
 local and section-symbol references,
 default, hidden and protected global and weak symbols, absolute definitions,
 nonempty global `STT_OBJECT` COMMON declarations,

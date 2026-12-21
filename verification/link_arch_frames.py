@@ -34,12 +34,19 @@ def functions(data):
 def read_frames(data):
     addr, start, size = frame_section(data)
     require(at(data, addr) == start, "frame section outside loads")
-    offset = 20
+    offset = 0
     entries = {}
+    headers = {}
     while offset + 4 < size:
         pos = start+offset
         n, back, delta, length = struct.unpack_from("<IIiI", data, pos)
-        require(n >= 13 and offset+4+n <= size and back == offset+4, "broken FDE chain")
+        if back == 0:
+            code = data[pos+8:pos+20]
+            require(n == 16 and code not in headers.values(), "invalid or duplicate CIE")
+            headers[offset] = code
+            offset += 20
+            continue
+        require(n >= 13 and offset+4+n <= size and offset+4-back in headers, "broken FDE chain")
         pc = addr + offset+8 + delta
         require(pc not in entries and length > 0, "duplicate or empty FDE")
         entries[pc] = (length, pos, data[pos+17:pos+4+n])

@@ -130,12 +130,22 @@ import DynTlsLayout
 import DynFlowInput
 import LinkReferenceDynamicAgreement
 import LinkReferenceDynamicPackProofs
+import LinkReferenceDynamicZeroProofs
+import LinkReferenceDynamicLocalProofs
 import LinkReferenceDynamicGotProofs
+import LinkReferenceDynamicFixedProofs
+import LinkReferenceDynamicVisibilityProofs
+import LinkReferenceDynamicSymbolicProofs
+import LinkReferenceDynamicWeakProofs
+import LinkReferenceDynamicSelectionProofs
+import LinkReferenceDynamicArrayProofs
 import LinkReferenceDynamicCompareGotProofs
 import LinkReferenceDynamicDataProofs
 import LinkReferenceDynamicVersionProofs
+import LinkReferenceDynamicVersionScriptProofs
+import LinkReferenceDynamicLibcObjects
 import LinkReferenceDynamicLibcProofs
-import LinkReferenceDynamicLibcTlsProofs
+import LinkReferenceDynamicExecTlsProofs
 import LinkReferenceDynamicLibcScope
 import LinkReferenceDynamicDtv
 import LinkReferenceDynamicTlsLocalProofs
@@ -149,14 +159,35 @@ run_cmd do
     ``LinkReference.Dynamic.searchPath,
     ``LinkReference.Dynamic.Batch.packed, ``LinkReference.Dynamic.Batch.loadedInput,
     ``LinkReference.Dynamic.Batch.symbolOffset,
+    ``LinkReference.Dynamic.zeroAfter, ``LinkReference.Dynamic.Batch.packedZero,
+    ``LinkReference.Dynamic.Batch.loadedZero,
+    ``LinkReference.Dynamic.directAfter, ``LinkReference.Dynamic.localPointer,
     ``LinkReference.Dynamic.Fixups.sharing, ``LinkReference.Dynamic.gotRequest,
     ``LinkReference.Dynamic.gotAccess,
+    ``LinkReference.Dynamic.Fixups.fixedSharing, ``LinkReference.Dynamic.Fixups.separateSlots,
+    ``LinkReference.Dynamic.fixedAccess,
+    ``LinkReference.Dynamic.exportBinding, ``LinkReference.Dynamic.protectedBinding,
+    ``LinkReference.Dynamic.LocalBinding.certified, ``LinkReference.Dynamic.LocalBinding.decoded,
+    ``LinkReference.Dynamic.LocalBinding.selfFirst, ``LinkReference.Dynamic.LocalBinding.publicLocal,
+    ``LinkReference.Dynamic.LocalBinding.samePriority,
+    ``LinkReference.Dynamic.Batch.selected, ``LinkReference.Dynamic.Batch.mandatoryWins,
+    ``LinkReference.Dynamic.importRow, ``LinkReference.Dynamic.importBinding,
+    ``LinkReference.Dynamic.weakZero,
+    ``LinkReference.Dynamic.Selection.admitted, ``LinkReference.Dynamic.Selection.first,
+    ``LinkReference.Dynamic.Selection.published,
+    ``LinkReference.Dynamic.Callbacks.ordered, ``LinkReference.Dynamic.Callbacks.callbacks,
+    ``LinkReference.Dynamic.Callbacks.localCallback, ``LinkReference.Dynamic.Callbacks.symbolicCallback,
+    ``LinkReference.Dynamic.Callbacks.everyCallback,
     ``LinkReference.Dynamic.loaded, ``LinkReference.Dynamic.untouched,
     ``LinkReference.Dynamic.pointer, ``LinkReference.Dynamic.required,
     ``LinkReference.Dynamic.entry, ``LinkReference.Dynamic.dispatchAt,
     ``LinkReference.Dynamic.requestAt, ``LinkReference.Dynamic.bindingAt,
     ``LinkReference.Dynamic.bindingMode, ``LinkReference.Dynamic.bindingInGroup,
     ``LinkReference.Dynamic.importVersion, ``LinkReference.Dynamic.exportVersion,
+    ``LinkReference.Dynamic.VersionScript.explicit, ``LinkReference.Dynamic.VersionScript.literal,
+    ``LinkReference.Dynamic.hiddenGlobal,
+    ``LinkReference.Dynamic.versionMap, ``LinkReference.Dynamic.Versions.record,
+    ``LinkReference.Dynamic.Versions.acyclic,
     ``LinkReference.Dynamic.Compare.fetchAfter,
     ``LinkReference.Dynamic.Compare.sameBinding,
     ``LinkReference.Dynamic.Compare.sameTarget, ``LinkReference.Dynamic.Compare.sameData,
@@ -165,9 +196,12 @@ run_cmd do
     ``LinkReference.Dynamic.Libc.linked, ``LinkReference.Dynamic.Libc.startup,
     ``LinkReference.Dynamic.Libc.firstSlot, ``LinkReference.Dynamic.Libc.internal,
     ``LinkReference.Dynamic.Libc.planned, ``LinkReference.Dynamic.Libc.tlsHeader,
-    ``LinkReference.Dynamic.Libc.localExec,
+    ``LinkReference.Dynamic.Libc.localExec, ``LinkReference.Dynamic.Libc.executableByte,
+    ``LinkReference.Dynamic.ExecTls.sharing, ``LinkReference.Dynamic.Libc.executableLocal,
+    ``LinkReference.Dynamic.Libc.executableInitial,
     ``LinkReference.Dynamic.Libc.indirectAccess, ``LinkReference.Dynamic.Libc.relocatedPointer,
     ``LinkReference.Dynamic.Libc.applicationOrder, ``LinkReference.Dynamic.Libc.applicationImport,
+    ``LinkReference.Dynamic.absoluteRequest, ``LinkReference.Dynamic.Libc.applicationPointer,
     ``LinkReference.Dynamic.Libc.applicationGot, ``LinkReference.Dynamic.Libc.applicationAddress,
     ``LinkReference.Dynamic.Libc.applicationCall, ``LinkReference.Dynamic.Libc.libraryCallInScope,
     ``LinkReference.Dynamic.Libc.applicationSlot, ``LinkReference.Dynamic.Libc.libraryCall,

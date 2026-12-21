@@ -60,6 +60,8 @@ structure Env where
   headers : Nat := 0
   page : Nat := 4096
   common : Nat := 4096
+  /-- Selected object symbols whose values may still depend on placement. -/
+  declared : List String := []
   deriving Repr
 
 def Env.vma (e : Env) (k : String) := ((e.sections.lookup k).map Section.addr).getD 0
@@ -144,7 +146,7 @@ theorem addition (e : Env) (k : String) (a b : Nat) :
       if e.lld || e.body.isSome then some ⟨(a+b)%bound,.relative k⟩
       else some ⟨((a+e.vma k)%bound+b)%bound,.absolute⟩ := by
   cases e with
-  | mk l _ b _ _ _ _ _ _ => cases l <;> cases b <;> rfl
+  | mk l _ b _ _ _ _ _ _ _ => cases l <;> cases b <;> rfl
 
 theorem subtract (e : Env) (k : String) (a b : Nat) :
     binary e 1 ⟨a,.relative k⟩ ⟨b,.relative k⟩ =
@@ -157,7 +159,7 @@ theorem subtract (e : Env) (k : String) (a b : Nat) :
 theorem lld_reject (e : Env) (h : e.lld) (k j : String) (a b : Nat) :
     binary e 0 ⟨a,.relative k⟩ ⟨b,.relative j⟩ = none := by
   cases e with
-  | mk l _ _ _ _ _ _ _ _ => cases l <;> first | contradiction | rfl
+  | mk l _ _ _ _ _ _ _ _ _ => cases l <;> first | contradiction | rfl
 
 def atom (e : Env) (s : String) : Option Val := do
   if s == "." then return dotValue e e.dot
@@ -169,7 +171,7 @@ def atom (e : Env) (s : String) : Option Val := do
     | none => number e v
 
 def read (e : Env) (fn k : String) : Option Val := do
-  if fn == "DEFINED" then return plain e (e.symbols.lookup k).isSome.toNat
+  if fn == "DEFINED" then return plain e ((e.symbols.lookup k).isSome || e.declared.contains k).toNat
   if fn == "LENGTH" then return plain e (← e.regions.lookup k).2
   if fn == "ORIGIN" then return dotValue e (← e.regions.lookup k).1
   if fn == "CONSTANT" then

@@ -99,6 +99,26 @@ full write at the recovered addresses and encoding choices. Discovery
 can reject unfamiliar optimizations or ambiguous layouts. Validation
 is independent of how the candidate placement was found.
 
+## Script values after instruction layout
+
+[Script resolution](../verification/LinkReferenceArchScript.lean) reserves
+names before searching archives. A veneer can grow an output section,
+a RISC-V edit can shrink it, and direct addressing can eliminate the GOT.
+The linker replays the script on those sizes, including generated data
+commands. If an assignment changes, it rebuilds from the original inputs
+with the new values. It rejects a repeated state or a change in the
+selected inputs. An audit uses the observed instruction widths and ELF
+header sizes, so an unshortened external call can be valid even when
+the reference producer would shorten it.
+
+The [proofs](../verification/LinkReferenceArchScriptProofs.lean)
+connect a stable replay to the resolver, the actual ELF symbol rows
+and the private input containing each generated word. They also tie
+the replay used for an audit to the layout that passed its load checks.
+The [tests](../verification/link_arch_script_relax.py) cover the end of
+code, a moved input symbol, generated sizes, final-size assertions and
+a script whose result would alternately remove and restore an RV64 LUI.
+
 ## Static global offset table
 
 [The shared table](../verification/LinkReferenceArchGot.lean) allocates
@@ -111,11 +131,28 @@ duplicates, and that a successful address lookup identifies the
 eight bytes containing the final symbol value or zero for an
 unresolved weak reference.
 
-The supported references use a symbol and zero addend. AArch64 uses
+The instruction forms use a symbol and zero addend. AArch64 uses
 ADR_GOT_PAGE with LD64_GOT_LO12_NC, LD64_GOTPAGE_LO15, or a literal
 GOT_LD_PREL19. RISC-V uses GOT_HI20 with anchored PCREL_LO12_I/S.
 The tests include Clang PIC and a script that puts two adjacent
 slots on opposite sides of a page boundary.
+
+## Relative pointer tables
+
+AArch64 PREL32 and RV64 32_PCREL share a signed 32-bit field with
+PLT32 on both targets. A defined PLT32 target in a static executable
+is the function itself. For an unresolved weak PLT32, the reference
+follows Bald and uses the address of the field on AArch64 and zero
+on RV64. LLD uses the field address on RV64 too, so its weak result
+can fail this audit. Offsets outside the signed range are rejected.
+
+RV64 GOT32_PCREL uses the same check with the address of the GOT slot.
+The addend applies to the slot address, even during code relaxation.
+The [readback proof](../verification/LinkReferenceArchLoad.lean)
+recovers the exact target plus addend from the signed word and its
+mapped address. The [table tests](../verification/link_arch_tables.py)
+call functions through the words, including a GOT lookup linked to
+a compressed tail call, and check the signed limits.
 
 ## AArch64
 
@@ -141,6 +178,11 @@ to the second instruction. Use `--no-relax` to keep the original pairs.
 The [pair proofs](../verification/LinkReferenceAArch64RelaxProofs.lean)
 recover the destination register and address of each shortened pair
 and check branch targets even when the GOT changes the layout.
+The [full pair proofs](../verification/LinkReferenceAArch64AddressProofs.lean)
+read the ADRP and its ADD or scaled load/store from the final file.
+For a checked high and a low using the same symbol and addend, they
+recover the full byte address and the unchanged register fields. They
+also cover full direct pairs left after the GOT optimization.
 
 The [branch theorem](../verification/LinkReferenceAArch64Output.lean)
 starts with successful backend relocation and image construction.
@@ -229,7 +271,14 @@ Use an unrelaxable sequence for that initialization. The default is
 The group must be contiguous, with matching hinted integer loads,
 stores, ADDI or ADDIW and a final use that overwrites the high register.
 A store cannot use the high value as its data. All anchored PC-relative
-lows must participate. Out-of-range groups can regain C.LUI or the full
+lows must participate. The entry point, a function definition or an
+incoming reference into any low instruction prevents rebasing. Such
+a path could enter with its own register value. The
+[group proof](../verification/LinkReferenceRiscVBaseProofs.lean)
+excludes incoming relocation targets at every selected low. This
+check uses the available symbols and relocations. It cannot infer
+control flow hidden in unrelocated instruction bytes.
+Out-of-range groups can regain C.LUI or the full
 upper instruction as placement changes. The
 [effective address proof](../verification/LinkReferenceRiscVBaseProofs.lean)
 reads each rebased instruction from the final ELF, proves that the opcode
@@ -247,10 +296,26 @@ regain JAL before reverting to AUIPC/JALR. This retry must decrease
 the same measure as a range correction. An audit checks the observed
 widths and does not retry with different instructions.
 
+The [offset search](../verification/LinkReferenceArchOffsets.lean)
+recovers a contribution even when its first visible label moves. It
+uses the observed widths and mandatory padding before the entry, a
+symbol or a target reached by a branch or GOT pointer. The
+[search proofs](../verification/LinkReferenceArchOffsetProofs.lean)
+show that every aligned base consistent with those widths is in the
+search range. The maximum number of bytes that can be removed before
+the label, plus one, bounds the number of probes. This does not imply
+uniqueness. The [tests](../verification/link_arch_offsets.py) place
+both the entry and a callee after ALIGN and relaxable calls, and
+check named and stripped images.
+
 [The call image proof](../verification/LinkReferenceRiscVOutput.lean)
 relates every selected CALL or CALL_PLT to the final remapped site.
 It reads the C.J, JAL or AUIPC/JALR fields from the actual file and
-proves that they encode the destination and preserve the link register.
+proves that they encode the destination and preserve the link register. The
+[address pair proofs](../verification/LinkReferenceRiscVAddressProofs.lean)
+identify the live AUIPC named by each unrebased PC-relative low. They
+decode both final instruction words to recover the address of the
+symbol or GOT slot, including the split store immediate.
 [The field proofs](../verification/LinkReferenceRiscVFieldProofs.lean)
 recover the discontiguous branch, compressed branch, compressed jump
 and store immediates. [The call proofs](../verification/LinkReferenceRiscVProofs.lean)
@@ -267,11 +332,13 @@ delta and nonzero low offsets.
 ## Compiler frame records
 
 [Frame selection](../verification/LinkReferenceArchFrames.lean)
-accepts the 20-byte version 1 `zR` CIE emitted by Clang and Rust for
-each target. An FDE uses a four-byte PC-relative initial address in
-a local executable section. GC first selects code, then keeps only
-the FDEs for the selected contributions. The linker emits a single
-CIE, new backward references and a zero terminator. The
+accepts the 20-byte `zR` common information entries (CIEs) emitted by
+Clang, Rust and GCC. GNU and LLVM use different alignment factors,
+and GNU RV64 uses version 3. Each frame description entry (FDE) uses
+a four-byte PC-relative initial address in a local executable section.
+GC first selects code, then keeps only its FDEs. The linker groups them
+under one CIE per format, with new backward references and a final zero
+terminator. The audit also accepts interleaved FDEs in input order. The
 [frame proofs](../verification/LinkReferenceArchFrameProofs.lean)
 cover record selection and extent, header fields, and the initial
 PC read from a loaded field.
@@ -287,4 +354,6 @@ An audit usually needs the section directory to locate the frames.
 C++ caller with exceptions disabled and a `no_std` Rust callee with
 `panic=abort`. They check live and discarded functions, range lengths
 against the output symbol table, changes to CFA advances, and rejection
-of damaged records.
+of damaged records. The [mixed compiler tests](../verification/link_arch_gnu.py)
+use `aarch64-linux-gnu-gcc` and `riscv64-linux-gnu-gcc` when on PATH.
+Otherwise they assemble the same GNU CIE conventions directly.
