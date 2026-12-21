@@ -10,7 +10,7 @@ open LinkReference LinkObjects
 
 private def usage :=
   "usage: link-reference (-o|--check|--audit|--audit-stripped) FILE [-e NAME] [-u NAME] " ++
-  "[-T SCRIPT] [--runtime] [--gc-sections] [--defsym=NAME=VALUE] " ++
+  "[-T SCRIPT] [--runtime] [--eh-frame-hdr] [--gc-sections] [--defsym=NAME=VALUE] " ++
   "[--whole-archive|--no-whole-archive] " ++
   "[--fortran-common|--no-fortran-common|--archive-mode=gnu] (OBJ | ARCHIVE | --start-group ARCHIVE... --end-group)..."
 
@@ -81,7 +81,7 @@ private def parse (a : Arguments) : List String → ResultOf Arguments
     | "--fortran-common" => parse { a with options.archiveMode := .fortran } rest
     | "--no-fortran-common" => parse { a with options.archiveMode := .lazy } rest
     | "--archive-mode=gnu" => parse { a with options.archiveMode := .gnu } rest
-    | "--runtime" => parse { a with runtime := true } rest
+    | "--runtime" | "--eh-frame-hdr" => parse { a with runtime := true } rest
     | "--gc-sections" => parse { a with gc := true } rest
     | "--no-gc-sections" => parse { a with gc := false } rest
     | _ =>
@@ -135,21 +135,23 @@ private def stage : Bundle → Sequence.Stage
   | .required xs => .required xs
   | .lazyRun libs | .group libs => .group libs
 
-private def usesTls (b : ByteArray) : Bool :=
+private def needsRuntimeObject (b : ByteArray) : Bool :=
   match Relr.Elf.Objects.readInfoAs 8 1 b with
   | .error _ => false
-  | .ok f => f.sections.any (fun s => isTls s.flags) || f.symbols.any (fun s => s.kind == 6)
+  | .ok f =>
+    f.symbols.any (fun s => s.kind == 6) || f.sections.any fun s =>
+      isTls s.flags || s.kind == Cfi.x86Unwind
 
 /-- Choose the input profile before the first lazy search. Even an
 earlier archive may supply a definition with no TLS in the caller. -/
 private def runtimeArchive (b : Archive) : Bool :=
   match Whole.members b 0 .runtime with
   | .error _ => false
-  | .ok ms => ms.any usesTls
+  | .ok ms => ms.any needsRuntimeObject
 
 private def needsRuntime : Bundle → Bool
   | .required xs => xs.any fun
-    | .object b => usesTls b
+    | .object b => needsRuntimeObject b
     | .archive b => runtimeArchive b
   | .lazyRun libs | .group libs => libs.any runtimeArchive
 
@@ -178,7 +180,7 @@ private def readRequest (args : List String) : IO ((Request × Bool) ⊕ Runtime
   let runtime := a.runtime || inputs.any needsRuntime
   let profile := if runtime then ReadMode.runtime else .reference
   let r ← IO.ofExcept (Sequence.lower opt a.gc [] (groups.map stage) profile)
-  return .inl (r,runtime)
+  return .inl (r,runtime || Runtime.needsCompaction r)
 
 def main (args : List String) : IO Unit := do
   let mode :: name :: tail := args | throw (IO.userError usage)

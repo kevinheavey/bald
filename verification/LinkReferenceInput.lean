@@ -21,6 +21,7 @@ private def ordinary (n : List Nat) (flags kind : Nat) : Bool :=
   | 0x403, 8 => family ".tbss"
   | 6, 1 => family ".text"
   | 2, 1 => family ".rodata" || isUnwind n
+  | 2, 0x70000001 => isUnwind n
   | 3, 1 => family ".data"
   | 3, 8 => family ".bss"
   | _, _ => false

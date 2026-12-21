@@ -113,6 +113,6 @@ def prepare (arch : Backend) (objects : List ByteArray) (gc : Bool) (opt : LinkO
   throw "invalid executable entry or load limit"
 
 def image (arch : Backend) (j : Job) : Runtime.Image :=
-  ⟨j.source,layout j,directory j arch.machine arch.flags⟩
+  ⟨j.source,layout j,directory j arch.machine arch.flags,[]⟩
 
 end LinkReference.Arch

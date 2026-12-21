@@ -1,3 +1,4 @@
+import LinkReferenceUnwindProofs
 import LinkReferenceTlsProofs
 import LinkReferenceScriptProofs
 import LinkReferenceArchProofs
@@ -67,6 +68,7 @@ run_cmd do
       ``LinkResolve.allocation_iff, ``LinkResolve.maxima, ``LinkResolve.normalize_ordinary,
       ``LinkObjects.Sources.request, ``common_origin, ``common_selected, ``common_resolution,
       ``common_unique, ``common_wins, ``common_part, ``common_requirement, ``common_storage,
+      ``Frames.retained, ``Frames.indexed, ``Frames.relative_exact, ``Frames.lookup,
       ``Runtime.link_correct, ``Runtime.Image.correct, ``Runtime.Image.roundTrip, ``Tls.packed, ``Tls.ordered,
       ``Tls.template_bytes, ``Tls.local_exec,
       ``Frame.chain, ``Frame.Chain.member, ``Frame.entry, ``Frame.points_to,

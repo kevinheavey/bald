@@ -344,7 +344,8 @@ def readPart (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
   if isUnwind name && mode == .certificate then
     need (sec.flags == 2 && sec.kind == 1) "invalid unwind section"
     return none
-  need ((sec.kind == 1 || (mode != .certificate && sec.kind == 8)) &&
+  need ((sec.kind == 1 || (mode != .certificate && sec.kind == 8) ||
+    (mode == .runtime && sec.kind == Cfi.x86Unwind && isUnwind name)) &&
     flagsOk mode b f sec && (!isUnwind name || Cfi.valid b f sec (rowOffsets f sec)))
     "unsupported allocated section type, flags or unwind record"
   let id := idx * 65536 + sec.index
@@ -498,7 +499,9 @@ def selectParts (gc : Bool) (opt : LinkOptions) (mode : ReadMode) (i : Input)
   need (ids.contains d.sectionId && !active.isEmpty && s.roots.all placed &&
     active.all (fun p =>
       p.block.markers.all (fun m => targetPlaced m.key m.weak) &&
-      p.block.sites.all (fun a => a.key.all (fun k => targetPlaced k a.weakUndef))))
+      -- Runtime links compact a mixed frame section after code GC.
+      ((mode == .runtime && p.block.unwind) ||
+        p.block.sites.all (fun a => a.key.all (fun k => targetPlaced k a.weakUndef)))))
     "missing live target"
   return ⟨s,active,d,opt,absolute⟩
 

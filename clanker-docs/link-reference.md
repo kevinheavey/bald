@@ -226,9 +226,14 @@ in the executable section. The FDE can contain a variable-length
 instruction sequence, including an ordinary GCC frame pointer prologue.
 
 With section GC, a live code section retains its frame data. A frame
-record does not itself keep code alive. If one frame contribution refers
-to both live and discarded code, the linker rejects the missing target.
-The [frame proofs](../verification/LinkReferenceCfi.lean) establish
+record does not itself keep code alive. When a live frame contribution
+also describes discarded code, the runtime builder keeps just its live
+records. Use `--eh-frame-hdr` to request the [compact representation and
+search index](link-unwind.md#fresh-links) even without GC. LLVM
+SHT_X86_64_UNWIND inputs also select the runtime builder. Validate
+these files with `--check`.
+
+For ordinary unmodified frame contributions, the [frame proofs](../verification/LinkReferenceCfi.lean) establish
 record coverage, retention, the decoded PC and range in the loaded code,
 and preservation of every byte outside the PC fields.
 
@@ -236,10 +241,10 @@ For `--audit`, the corresponding output `.eh_frame` section supplies
 a placement hint. Each contribution still has to pass the load and byte
 checks. Linkers that share CIEs or even trim padding in the last FDE
 can produce a different representation. The
-[history checker](../verification/LinkUnwind.lean) separately checks
-CIE sharing and the search table in `.eh_frame_hdr`. The reference
-linker does not generate that index, interpret the instructions or
-support personality routines and language-specific exception data.
+[unwind reader](../verification/LinkUnwind.lean) checks the physical
+FDEs and the index separately. The reference linker does not interpret
+the instructions or support personality routines and language-specific
+exception data.
 
 ## The claims
 

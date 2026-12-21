@@ -272,8 +272,7 @@ def frame_checks(ref, start, two, inputs):
         run(ref, "--audit", "broken", *inputs, failure="observed bytes")
         rejected += 1
 
-    # Only one of two code sections survives. A complete FDE table
-    # would dangle, so this profile refuses to emit it.
+    # Only the record for the surviving code should remain.
     mixed = assemble("mixed-frame", """
         .section .text.choose,"ax",@progbits
         .global choose
@@ -288,9 +287,10 @@ def frame_checks(ref, start, two, inputs):
           ret
           .cfi_endproc
     """)
-    run(ref, "-o", "rejected", "--gc-sections", start, mixed, failure="missing live target")
-    require(not Path("rejected").exists(), "dangling FDE left an image")
-    return rejected+1
+    run(ref, "-o", "mixed-live", "--gc-sections", start, mixed)
+    run(ref, "--check", "mixed-live", "--gc-sections", start, mixed)
+    require("dropped" not in symbols("mixed-live"), "frame kept discarded code")
+    return rejected
 
 
 def stripped_checks(ref, case, path, inputs, expected):

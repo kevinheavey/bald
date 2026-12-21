@@ -1,3 +1,4 @@
+import LinkReferenceUnwind
 import LinkReferenceInput
 import LinkReferenceTls
 
@@ -11,6 +12,7 @@ structure Image where
   source : Source
   placement : Layout
   dir : Directory
+  ranges : List Unwind.Span
 
 def Image.encode (x : Image) : Option ByteArray := do
   let d := x.dir
@@ -55,10 +57,12 @@ def tables (j : Job) (ts : List Tls.Slot) (os : List Packing.OutputSection)
   ⟨ts.map Tls.Slot.row ++ os.map Packing.OutputSection.row,
     ⟨[],0,0,0,0,0⟩ :: (locals ++ globals),locals.length+1,symoff⟩
 
-def place (j : Job) : ResultOf Image := do
-  let (tls,ordinary) := j.parts.partition (fun p => isTls p.flags)
+def place (j : Job) (files : List ByteArray) : ResultOf Image := do
+  let (frames,parts) := j.parts.partition (·.block.unwind)
+  let (tls,ordinary) := parts.partition (fun p => isTls p.flags)
   let groups := Packing.runs (Packing.ordinary ordinary)
-  let body := up (64 + 56*(groups.length + if tls.isEmpty then 2 else 4))
+  let reserved := (if tls.isEmpty then 2 else 4) + (if frames.isEmpty then 0 else 2)
+  let body := up (64 + 56*(groups.length + reserved))
   let ts := Tls.template body tls
   let h := Tls.header ts
   let pos := (h.map fun t => up (t.vaddr+t.memsz)).getD (origin+body)
@@ -68,18 +72,37 @@ def place (j : Job) : ResultOf Image := do
   let xs := (os.indexedFrom ts.length).flatMap members
   let l := ts.map Tls.Slot.base ++ xs.map Slot.base ++ j.absoluteBases
   let tp := (h.map threadPointer).getD 0
-  let src := { j.source with blocks := j.source.blocks.map (Tls.lowerBlock (lookup j.source.input) tp) }
-  let t := tables j ts os xs ((h.map Header.vaddr).getD 0) (Packing.extent true pos file groups)
+  let srcParts := parts.map (Tls.lowerBlock (lookup j.source.input) tp ∘ Part.block)
+  let src := { j.source with blocks := srcParts, gc := false }
+  -- The original graph has already selected the live code. Only those
+  -- placements can supply a PC when compacting the frame records.
+  let inputs := (← frames.mapM (Frames.read files)).flatten
+  let live := inputs.filterMap (Frames.retain l)
+  let limit := Packing.extent true pos file groups
+  let endPos := Packing.extent false pos file groups
+  let extra ← Frames.write endPos limit live
+  let rows := tables j ts os xs ((h.map Header.vaddr).getD 0) (limit + (extra.size+7)/8*8)
+  let t := { rows with allocated := rows.allocated ++ extra.sections }
   let count := t.allocated.length+4
   let ph : List Program := [⟨⟨1,0,origin,body,body⟩,4,page⟩] ++
     h.toList.flatMap Tls.programs ++ normal.map (fun s => ⟨s.load,s.perm,page⟩) ++
-    [⟨⟨0x6474e551,0,0,0,0⟩,6,16⟩]
+    extra.programs ++ [⟨⟨0x6474e551,0,0,0,0⟩,6,16⟩]
   let hdr := elfHeader (target l j.start) ph.length t.shoff count
   let cells := ph.indexed.flatMap fun (i,d) => programCells (64+i*56) d
-  let dir : Directory := ⟨body,t.symoff,t.shoff,count,hdr ++ cells,t.cells⟩
-  need (Packing.extent false pos file groups < 2^47 && 56*ph.length ≤ 65536 && count < 0xff00 &&
+  let dir : Directory := ⟨body,limit,t.shoff,count,hdr ++ cells,extra.cells ++ t.cells⟩
+  need (endPos + extra.size < 2^47 && 56*ph.length ≤ 65536 && count < 0xff00 &&
     dir.size ≤ Relr.Mapping.limit) "runtime image too large"
-  return ⟨src,l,dir⟩
+  return ⟨src,l,dir,live.map Frames.Live.span⟩
+
+/-- Keep existing audit placements when every FDE can still be copied.
+Only switch automatically when GC leaves a dangling PC in a live section. -/
+def needsCompaction (r : Request) : Bool := Id.run do
+  if !r.gc then return false
+  let .ok ms := r.members | return false
+  let .ok j := parseWith r.regular ms true r.options .runtime | return false
+  let ids := j.parts.map (·.block.id)
+  return j.parts.any fun p => p.block.unwind && p.block.sites.any fun a =>
+    (a.key.bind (lookup j.source.input)).any fun d => !ids.contains d.sectionId
 
 def prepare (r : Request) : ResultOf Image := do
   need r.options.script.isNone "scripts with runtime images are unsupported"
@@ -91,26 +114,28 @@ def prepare (r : Request) : ResultOf Image := do
   checkTypes files j.source.input
   need (j.parts.any fun p => p.block.id == j.start.sectionId && partPermissions p == 5 &&
     j.start.value < p.size) "invalid executable entry"
-  place j
+  place j files
 
 def link (r : Request) : ResultOf ByteArray := do
   let x ← prepare r
   let some b := x.encode | throw "unrepresentable runtime layout or relocation"
+  need (Frames.check x.ranges b) "unwind table failed verification"
   return b
 
 def check (r : Request) (b : ByteArray) : Bool :=
   match prepare r with
   | .error _ => false
-  | .ok x => x.check b
+  | .ok x => x.check b && Frames.check x.ranges b
 
 theorem link_correct {r : Request} {b : ByteArray} (ok : link r = .ok b) :
     check r b = true := by
   obtain ⟨x,ready,rest⟩ := bind_read ok
   split at rest
   · rename_i out encoded
-    simp only [pure,Except.pure,Except.ok.injEq] at rest
+    obtain ⟨_,valid,same⟩ := bind_read rest
+    simp only [pure,Except.pure,Except.ok.injEq] at same
     subst out
-    simpa only [check,ready] using Image.roundTrip encoded
+    simp only [check,ready,Image.roundTrip encoded,checked valid,Bool.and_self]
   · contradiction
 
 end LinkReference.Runtime
