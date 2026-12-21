@@ -499,6 +499,7 @@ check_static_images() (
     python3 verification/link_pic_large.py "$out/LinkReferenceMain" --bald "$linker"
     python3 verification/link_pic_rela.py "$out/LinkReferenceMain" --bald "$linker"
     python3 verification/link_pic_languages.py "$out/LinkReferenceMain" --bald "$linker"
+    python3 verification/link_pic_arrays.py "$out/LinkReferenceMain" --bald "$linker"
     python3 verification/link_reference_tls.py "$out/LinkReferenceMain" --bald "$linker"
     python3 verification/link_arch.py "$out/LinkReferenceMain" --bald "$linker"
     python3 verification/link_reference_unwind.py "$out/LinkReferenceMain" --bald "$linker"

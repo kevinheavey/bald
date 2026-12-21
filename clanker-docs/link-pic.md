@@ -72,6 +72,11 @@ plus the RELA addend minus the address of the field.
   relative pointers in read-only loads, and
   alignments above one page are rejected. Static PIE uses the default
   layout. It rejects linker scripts.
+* The [function pointer arrays](../verification/LinkArrays.lean)
+  for preinitialization, initialization and finalization survive
+  section GC in selected objects. Each moving pointer gets the same
+  relative relocation as a data pointer. The caller supplies its own
+  labels and dispatches the arrays after the bootstrap.
 * PIC links retain ordinary GCC and Clang `.eh_frame` contributions
   intact, including Clang's SHT_X86_64_UNWIND sections. They do not
   support explicit PHDRS, constant pooling, local-exec TLS, frame compaction,
@@ -235,6 +240,7 @@ python3 verification/link_pic.py "$ref" --bald target/debug/bald-elf
 python3 verification/link_pic_large.py "$ref" --bald target/debug/bald-elf
 python3 verification/link_pic_rela.py "$ref" --bald target/debug/bald-elf
 python3 verification/link_pic_languages.py "$ref" --bald target/debug/bald-elf
+python3 verification/link_pic_arrays.py "$ref" --bald target/debug/bald-elf
 ```
 
 The [fixtures](../verification/link_pic.py) run assembly and PIC code
@@ -268,3 +274,9 @@ method slot points to the implementation in a COMDAT group. The
 Rust `no_std` object reads a function pointer from a static. The
 tests check the initial addresses, the complete RELR site set and
 the observed calls with relaxation both enabled and disabled.
+
+The [array fixtures](../verification/link_pic_arrays.py) place a GCC or
+Clang constructor between two assembly entries. They run preinitializers
+and constructors in forward order and finalizers in reverse order. The
+test checks the exact pointer sequence and relocation sites, including
+the compiler's GOT slot when relaxation is disabled.
