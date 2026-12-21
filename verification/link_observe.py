@@ -66,6 +66,10 @@ SELECTED = '''
     eprintln!("BALD_OBS selected {}", selected.join(" "));
 '''
 
+# Both observed calls are in the shared run closure of link_expanded.
+PREPARE_END = "            inputs,\n            layout_prepopulate,\n        )"
+FINISH_END = "            driver.execution.layout_tuning,\n            prepared,\n        )"
+
 PLAN = '''
     eprintln!("BALD_OBS plan {}", match &plan.verdict {
         FastVerdict::Full(_) => "full",
@@ -111,9 +115,9 @@ def instrument(crate: str, source: str) -> str:
         insert("        driver.diagnostics,\n        args.common.stats,\n        timer,\n    )",
                ";\n    " + option("fast", "observed_fast") + "\n    observed_fast")
         insert("let mut prepared = prepare_link_expanded(", UNITS, before=True)
-        insert("        inputs,\n        layout_prepopulate,\n    )", inspect("prepare"))
+        insert(PREPARE_END, inspect("prepare"))
         insert("prepared.write_workers = write_workers;", SELECTED, before=True)
-        insert("        driver.execution.layout_tuning,\n        prepared,\n    )", inspect("finish"))
+        insert(FINISH_END, inspect("finish"))
     elif crate == "bald-elf-archive-prepare":
         insert("    } = selection;", """
     for member in &order {
@@ -164,15 +168,17 @@ def check_insertions():
     from pathlib import Path
 
     crates = Path(__file__).resolve().parents[1] / "crates"
-    anchors = {
-        "bald-elf-archive-prepare": "    } = selection;",
-        "bald-resolve-extract-pipeline": "worklist.order.push(member);",
-        "bald-elf-driver": "prepared.write_workers = write_workers;",
-        "bald-elf-relink": "lazy.apply(par, cache, output, transaction)",
-        "bald-native-runtime": "output_transaction.commit(par)",
-        "bald-link-outcome": "transaction.rollback()",
-    }
-    for crate, anchor in anchors.items():
+    anchors = (
+        ("bald-elf-archive-prepare", "    } = selection;"),
+        ("bald-resolve-extract-pipeline", "worklist.order.push(member);"),
+        ("bald-elf-driver", "prepared.write_workers = write_workers;"),
+        ("bald-elf-driver", PREPARE_END),
+        ("bald-elf-driver", FINISH_END),
+        ("bald-elf-relink", "lazy.apply(par, cache, output, transaction)"),
+        ("bald-native-runtime", "output_transaction.commit(par)"),
+        ("bald-link-outcome", "transaction.rollback()"),
+    )
+    for crate, anchor in anchors:
         source = (crates / crate / "src/lib.rs").read_text()
         instrument(crate, source)
         for replacement in ("", anchor + anchor):
