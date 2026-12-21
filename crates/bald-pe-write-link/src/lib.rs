@@ -381,6 +381,7 @@ where
     let mut symbols = symbols::resolve_with_synthetics(par, objects, opts, &prepared, |symbols| {
         pseudo_owned = pseudo_relocs.ownership(symbols, opts.gnu_symbols);
         bald_pe_gnu_symbols::define_all(par, symbols, objects, &prepared, &import_addresses, opts);
+        define_build_id(symbols, &prepared);
         script::define(symbols, objects, &prepared, opts, image_layout.headers_size)?;
         if let Some(image) = &arm64ec {
             image.define(objects, &prepared, symbols)?;
@@ -785,4 +786,24 @@ fn recording_waits_for_the_loader_names_merges_and_entry() {
     assert!(!candidate().admit(false, false, || panic!("veto already known")));
     assert!(!candidate().admit(true, false, || false));
     assert!(candidate().admit(false, true, || true));
+}
+
+/// lld-link points a `__buildid` the link knows, weak or defined, at the
+/// CodeView record's GUID (compiler-rt's profile runtime reads it).
+fn define_build_id<'a>(symbols: &mut symbols::Symbols<'a>, prepared: &bald_pe_write_prepare::Prepared<'a>) {
+    let Some(debug) = prepared.debug_plan.as_ref().filter(|debug| debug.record_size != 0) else {
+        return;
+    };
+    let name: &'static [u8] = if prepared.i386 { b"___buildid" } else { b"__buildid" };
+    let known = |name| {
+        symbols.definitions.contains_key(name)
+            || symbols.absolutes.contains_key(name)
+            || prepared.coff_weak_by_source.contains_key(name)
+            || prepared.alternate_by_source.contains_key(name)
+    };
+    if known(name) {
+        symbols.absolutes.remove(name);
+        let rva = prepared.outsecs[debug.out.index()].rva + debug.record_off + 4;
+        symbols.replace_definition(name, bald_pe_write_plan::Def::synthetic(rva, debug.out));
+    }
 }
