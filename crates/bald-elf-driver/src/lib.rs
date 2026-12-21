@@ -505,9 +505,10 @@ fn configure_parse(input_context: &InputContext<'_>, args: &LinkArgs<'_, '_>, in
     let defer_debug = (args.common.strip_debug || args.common.strip_all)
         && !(args.elf.linking.ld_lld && args.elf.output_kind.is_relocatable());
     input_context.storage().set_section_policy(args.elf.layout.gc_sections, defer_debug);
-    input_context
-        .storage()
-        .set_overlap_debug(!defer_debug && !args.elf.output_kind.is_relocatable() && args.elf.optimization.emit_relocs);
+    // Retaining relocations and re-encoding debug data both leave
+    // enough independent work to cover part of the longest stream.
+    let overlap = args.elf.optimization.emit_relocs || args.elf.layout.compress_debug != Default::default();
+    input_context.storage().set_overlap_debug(!defer_debug && !args.elf.output_kind.is_relocatable() && overlap);
     if let Some(script) = args.elf.dynamic.version_script.as_ref().filter(|script| script.classifies_by_name()) {
         let script = script.clone();
         input_context.storage().classify_names(Box::new(move |name| script.class_code(name)));

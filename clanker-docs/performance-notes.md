@@ -1536,6 +1536,35 @@ and discarded sections. Also corrupted six combinations of compressed
 sections in the actual kernel object. The first diagnostic matched in
 each case and failed kernel links produced no file.
 
+### ELF recompression without retained relocations (Ryzen 9 7950X3D, 2026-12-21)
+
+The same overlap pays when recompressing large zlib inputs even when
+the final link drops the relocation tables. In a two-pair pilot on the
+kernel replay without `--emit-relocs`, zlib and zstd output improved
+10% and 12%. With raw output, expansion plus layout took 383 ms before
+and 382 ms after in separate diagnostics. Keep that case on the ordinary
+path. All other eligibility and validation rules above stay in place.
+
+Against `0bf66a5080` on warm ext4 with fresh output. Four order-balanced
+pairs with automatic workers and the cache disabled, two with a private
+empty cache or four workers. Every timed output matched byte for byte.
+
+| Kernel link without retained relocations | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: |
+| zlib | 794 → 700 | −11.2% | −8.6% |
+| zstd | 760 → 678 | −10.7% | −6.5% |
+| raw control | 564 → 563 | −0.2% | −0.8% |
+| zlib, private empty cache | 792 → 709 | −10.5% | −12.1% |
+| zlib, four workers | 1055 → 961 | −8.9% | −5.8% |
+
+Across seven comparisons, including stripped and retained-relocation
+controls, automatic zlib and zstd cleared the 5% Holm test for more than
+1% improvement on the parent clock. None cleared it on both clocks.
+In two no-fork diagnostic pairs for zlib, expansion plus layout fell
+from 457 to 377 ms with essentially unchanged total CPU time. The 144
+synthetic comparisons and six corrupt kernel-object cases also matched
+with compression requested and retained relocations disabled.
+
 ## ELF relinks with a large version script (i9-14900K, 2026-12-20)
 
 Even an unchanged Bevy link checks the 195 MiB export list. The existing

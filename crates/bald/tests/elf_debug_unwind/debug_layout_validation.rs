@@ -25,31 +25,33 @@ fn bad_object(t: &mut TestDir, name: &str, section: &str) -> PathBuf {
 }
 
 #[test]
-fn retained_relocations_validate_discarded_streams_and_report_all_bad_inputs() {
+fn layout_validates_discarded_streams_and_reports_all_bad_inputs() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let entry = t.object("entry.s", ".text\n.global entry\nentry: ret\n.section .note.GNU-stack,\"\",@progbits\n");
     let info = bad_object(&mut t, "info.s", ".debug_info");
     let line = bad_object(&mut t, "line.s", ".debug_line");
     let discard = t.write("discard.ld", "SECTIONS { . = 0x401000; .text : { *(.text) } /DISCARD/ : { *(.debug*) } }\n");
     for driver in [bald_bfd_executable(), bald_as(t.dir.path(), "ld.lld")] {
-        for inputs in [vec![&info], vec![&line, &info]] {
-            let out = t.path("discarded");
-            let run = uncached(&driver)
-                .args(["--no-fork", "--emit-relocs", "--threads=4", "-e", "entry", "-T"])
-                .arg(&discard)
-                .arg(&entry)
-                .args(&inputs)
-                .arg("-o")
-                .arg(&out)
-                .output()
-                .unwrap();
-            let log = String::from_utf8_lossy(&run.stderr);
-            assert!(!run.status.success() && !out.exists(), "{log}");
-            assert_eq!(log.matches("cannot decompress section").count(), inputs.len(), "{log}");
-            let second = log.find("cannot decompress section .debug_info").unwrap();
-            if inputs.len() == 2 {
-                let first = log.find("cannot decompress section .debug_line").unwrap();
-                assert!(first < second, "{log}");
+        for option in ["--emit-relocs", "--compress-debug-sections=zlib", "--compress-debug-sections=zstd"] {
+            for inputs in [vec![&info], vec![&line, &info]] {
+                let out = t.path("discarded");
+                let run = uncached(&driver)
+                    .args(["--no-fork", option, "--threads=4", "-e", "entry", "-T"])
+                    .arg(&discard)
+                    .arg(&entry)
+                    .args(&inputs)
+                    .arg("-o")
+                    .arg(&out)
+                    .output()
+                    .unwrap();
+                let log = String::from_utf8_lossy(&run.stderr);
+                assert!(!run.status.success() && !out.exists(), "{log}");
+                assert_eq!(log.matches("cannot decompress section").count(), inputs.len(), "{log}");
+                let second = log.find("cannot decompress section .debug_info").unwrap();
+                if inputs.len() == 2 {
+                    let first = log.find("cannot decompress section .debug_line").unwrap();
+                    assert!(first < second, "{log}");
+                }
             }
         }
     }
