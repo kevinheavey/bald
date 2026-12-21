@@ -200,21 +200,28 @@ end: ret
         padding(image, sym["mid"], sym["end"])
 
     # A 32-bit JAL with a hint may become a jump, never C.JAL on RV64.
-    # Clang 18 omits the hints on symbolic JAL. Emit both relocation
-    # pairs explicitly so the input is the same on newer assemblers.
-    jumps = rv_object(args, "jumps", """.globl _start, rd0, stop, dest
-_start: .insn j JAL, ra, 0
-.reloc _start, R_RISCV_JAL, dest
-.reloc _start, R_RISCV_RELAX
-rd0: .insn j JAL, zero, 0
-.reloc rd0, R_RISCV_JAL, dest
-.reloc rd0, R_RISCV_RELAX
+    # LLVM 18 emits bare JAL rows. Newer assemblers can append RELAX.
+    # Request both inputs explicitly so the same decisions are tested.
+    for hint in [False, True]:
+        marker = ".reloc ., R_RISCV_RELAX, 0" if hint else ""
+        jumps = rv_object(args, "jumps", f""".globl _start, rd0, stop, dest
+_start:
+    .reloc ., R_RISCV_JAL, dest
+    {marker}
+    .word 0xef
+rd0:
+    .reloc ., R_RISCV_JAL, dest
+    {marker}
+    .word 0x6f
 stop: ret
 """)
-    image, sym = reference(args.ref, "hinted-jumps", 243, [jumps, "--defsym=dest=0x401020"])
-    pc = sym["_start"]
-    require(sym["rd0"] == pc+4 and sym["stop"] == pc+6 and
-            word(image, pc) & 0xfff == 0xef and cj_delta(half(image, pc+4)) == 28, "JAL relaxation")
+        image, sym = reference(args.ref, f"jumps-{hint}", 243, [jumps, "--defsym=dest=0x401020"])
+        pc = sym["_start"]
+        require(sym["rd0"] == pc+4 and word(image, pc) & 0xfff == 0xef, "lost JAL ra")
+        if hint:
+            require(sym["stop"] == pc+6 and cj_delta(half(image, pc+4)) == 28, "JAL relaxation")
+        else:
+            require(sym["stop"] == pc+8 and word(image, pc+4) == 0x01c0006f, "unhinted JAL")
 
     # A symbol or a literal address inside a replaced instruction pins it.
     for i, extra in enumerate([".globl inside\n.set inside, _start+4",

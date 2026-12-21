@@ -1,15 +1,29 @@
 import LinkReferenceDynamicFixups
+import LinkReferenceDynamicSymbolic
 
 /-! Dynamic links start at ELF snapshots. Keep the original symbol rows
 and input section offsets until the output addresses are known. -/
 namespace LinkReference.Dynamic
 open Relr.Elf Relr.Elf.Objects
 
+structure Direct where
+  source : String
+  offset : Nat
+  label : String
+  value : Nat
+  addend : Int
+  branch : Bool
+
+def Direct.field (r : Direct) (m : Map) : LinkLayout.Field :=
+  let p := addr m r.source+r.offset
+  ⟨if r.branch then .plt32 else .pc32,p,p,addr m r.label+r.value,r.addend⟩
+
 structure Job where
   soname : Name
   pieces : List Piece
   exports : List Export
   imports : List Import := []
+  weakImports : List Import := []
   pointers : List Reference := []
   calls : List Reference := []
   startup : Option (Name × Nat) := none
@@ -17,15 +31,21 @@ structure Job where
   needed : List Name := []
   ranges : List LinkObjects.Unwind.Span := []
   now : Bool := false
+  binding : LocalBinding := .ordinary
   runpath : Option Name := none
-  fixups : Fixups := ⟨[],[]⟩
+  fixups : Fixups := ⟨[],[],[]⟩
+  direct : List Direct := []
+  nodes : List VersionNode := []
 
 def Job.jumps (j : Job) := (j.calls.map Reference.sym).eraseDups
 
 def Job.root (j : Job) (b : ByteArray) : Relr.Dynamic.Source :=
   ⟨b,0,j.startup.map fun _ => j.soname⟩
 
-def Job.versions (j : Job) : Versions := ⟨j.imports,j.exports.map Export.version⟩
+def Job.versions (j : Job) : Versions :=
+  let globals := j.exports.indexed.filterMap fun (i,e) =>
+    if e.hiddenGlobal then some (j.imports.length+1+i) else none
+  ⟨j.imports,j.exports.map Export.version,j.nodes,globals⟩
 
 def sectionLabel (s : Section) := if s.flags == 6 then ".text" else ".data"
 

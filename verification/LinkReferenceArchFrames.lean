@@ -6,13 +6,21 @@ records for discarded code before constructing a single frame section. -/
 namespace LinkReference.Arch.Frame
 open LinkObjects LinkPlan LinkResolve Relr.Elf Relr.Elf.Objects
 
-/-- DW_EH_PE_pcrel | DW_EH_PE_sdata4, one-byte code alignment.
-The data alignment, return-address register and SP differ by machine. -/
-def cie (machine : Nat) : List Nat :=
-  [16,0,0,0,0,0,0,0,1,0x7a,0x52,0,1] ++
-    if machine == 183 then [0x7c,30,1,0x1b,12,31,0] else [0x78,1,1,0x1b,12,2,0]
+inductive Format where
+  | llvm | gnu
+  deriving DecidableEq
+
+/-- DW_EH_PE_pcrel | DW_EH_PE_sdata4. GNU and LLVM use different
+code/data alignment factors, and GNU RV64 uses CIE version 3. -/
+def cie (machine : Nat) (format : Format) : List Nat :=
+  [16,0,0,0,0,0,0,0] ++ match machine,format with
+    | 183,.llvm => [1,0x7a,0x52,0,1,0x7c,30,1,0x1b,12,31,0]
+    | 183,.gnu  => [1,0x7a,0x52,0,4,0x78,30,1,0x1b,12,31,0]
+    | _,.llvm   => [1,0x7a,0x52,0,1,0x78,1,1,0x1b,12,2,0]
+    | _,.gnu    => [3,0x7a,0x52,0,1,0x7c,1,1,0x1b,12,2,0]
 
 structure Record where
+  format : Format
   pc : Fixup
   code : Nat
   first : Nat
@@ -71,11 +79,13 @@ private def validate (obj : Object) (f : FileInfo) (id start : Nat) (b : ByteArr
 
 def read (machine : Nat) (obj : Object) (b : ByteArray) (f : FileInfo)
     (s : Section) (rs : List Fixup) : ResultOf (List Record) := do
-  need (s.kind == 1 && s.flags == 2 && s.size ≥ 20 &&
-    Relr.Store.read (bytes b) s.start 20 == cie machine) "unsupported frame CIE"
+  need (s.kind == 1 && s.flags == 2 && s.size ≥ 20) "unsupported frame contribution"
+  let header := Relr.Store.read (bytes b) s.start 20
+  let some format := [Format.llvm,.gnu].find? (fun fmt => header == cie machine fmt)
+    | throw "unsupported frame CIE"
   need (f.symbols.all fun x => x.sect != s.index ||
-    (x.binding == 0 && x.value == 0 && x.size == 0 &&
-      (x.name.isEmpty || (LinkReserved.ascii "$d").isPrefixOf x.name)))
+    (x.binding == 0 && x.size == 0 && ((x.value == 0 && x.name.isEmpty) ||
+      (x.kind == 0 && x.value < s.size && (LinkReserved.ascii "$d").isPrefixOf x.name))))
     "named frame contribution"
   need ((markerPositions b f s).isEmpty && rs.all (·.offset ≥ 20)) "relocation in CIE or frame marker"
   let mut off := 20
@@ -96,7 +106,7 @@ def read (machine : Nat) (obj : Object) (b : ByteArray) (f : FileInfo)
     let updates := (rows.filter (·.offset != off+8)).map fun r => {r with offset := r.offset-off}
     let stop ← validate obj f id start b pos updates
     let payload := Relr.Store.read (bytes b) (pos+12) (next-(off+12))
-    records := ⟨pc,id,start,stop,payload,updates⟩ :: records
+    records := ⟨format,pc,id,start,stop,payload,updates⟩ :: records
     off := next
   need (off == s.size && !records.isEmpty) "incomplete frame section"
   return records.reverse
@@ -107,24 +117,61 @@ def positions (off : Nat) : List Record → List (Nat × Record)
   | [] => []
   | r :: rs => (off,r) :: positions (off+r.size) rs
 
+/-- A CIE is followed by all its live FDEs. Preserve the first-use
+order of distinct CIEs and the input order inside each group. -/
+def formats (rs : List Record) := (rs.map Record.format).eraseDups
+
+def members (rs : List Record) (f : Format) := rs.filter (·.format == f)
+
+def groupSize (rs : List Record) (f : Format) :=
+  20 + ((members rs f).map Record.size).sum
+
+def groupStart (rs : List Record) (f : Format) :=
+  (((formats rs).takeWhile (· != f)).map (groupSize rs)).sum
+
+def endOffset (rs : List Record) := ((formats rs).map (groupSize rs)).sum
+
+def entries (rs : List Record) :=
+  (formats rs).flatMap fun f =>
+    let start := groupStart rs f
+    (positions (start+20) (members rs f)).map fun row => (start,row)
+
+/-- Some external linkers instead preserve input order across formats.
+Emit each CIE just before its first live record. -/
+def sequential (pos : Nat) (seen : List (Format × Nat)) :
+    List Record → List (Nat × Nat × Record)
+  | [] => []
+  | r :: rs =>
+    let prior := seen.lookup r.format
+    let start := prior.getD pos
+    let off := if prior.isSome then pos else pos+20
+    (start,off,r) :: sequential (off+r.size) ((r.format,start)::seen) rs
+
+def headers (rows : List (Nat × Nat × Record)) :=
+  (rows.map fun (start,_,r) => (start,r.format)).eraseDups
+
 def pcField (id off : Nat) (r : Record) : Site :=
   {r.pc.field .pc32 with owner := id, offset := off+8}
 
-def fields (id off : Nat) (r : Record) : List Site :=
+def fields (id start off : Nat) (r : Record) : List Site :=
   let data := r.payload.indexed.filterMap fun (i,x) =>
     if r.updates.any (fun u => u.offset ≤ i+12 && i+12 < u.offset+u.width)
     then none else some (Site.mk id (off+12+i) .literal none x false)
-  word id off (r.size-4) :: word id (off+4) (off+4) :: pcField id off r :: data
+  word id off (r.size-4) :: word id (off+4) (off+4-start) :: pcField id off r :: data
 
-def part (machine id : Nat) (obj : Object) (records : List Record) : Part :=
-  let header := (cie machine).indexed.map fun (i,x) => Site.mk id i .literal none x false
-  let body := (positions 20 records).flatMap fun (off,r) => fields id off r
-  let stop := 20 + (records.map Record.size).sum
+def render (machine id : Nat) (obj : Object) (stop : Nat)
+    (rows : List (Nat × Nat × Record)) : Part :=
+  let header := (headers rows).flatMap fun (start,f) =>
+    (cie machine f).indexed.map fun (i,x) => Site.mk id (start+i) .literal none x false
+  let body := rows.flatMap fun (start,off,r) => fields id start off r
   let block : Block := ⟨obj,id,header ++ body ++ [word id stop 0],false,true,[]⟩
   ⟨block,stop+4,2,false,LinkReserved.ascii ".eh_frame",8,[],0⟩
 
-def adjustments (id : Nat) (rs : List Record) :=
-  (positions 20 rs).flatMap fun (off,r) =>
+def part (machine id : Nat) (obj : Object) (records : List Record) : Part :=
+  render machine id obj (endOffset records) (entries records)
+
+def adjustments (id : Nat) (rows : List (Nat × Nat × Record)) :=
+  rows.flatMap fun (_,off,r) =>
     r.updates.map fun u => {u with owner := id, offset := off+u.offset}
 
 /-- A fixed FDE range cannot track deletions inside the function.
@@ -135,9 +182,9 @@ def fixed (r : Record) (x : Fixup) :=
     !r.updates.any (·.offset == 12)
 
 def reserve (machine : Nat) (j : Job) (frames : List Record) (rs : List Fixup) :
-    ResultOf (Job × List Fixup) := do
+    ResultOf (Job × List Fixup × List Record) := do
   let kept := frames.filter (live j)
-  let first :: _ := kept | return (j,rs)
+  let first :: _ := kept | return (j,rs,[])
   let some p := j.parts.find? (·.block.id == first.code) | throw "missing frame code"
   let id := first.pc.owner
   let frame := part machine id p.block.object kept
@@ -149,6 +196,6 @@ def reserve (machine : Nat) (j : Job) (frames : List Record) (rs : List Fixup) :
     if machine != 243 || !kept.any (fun f => fixed f r) then return r
     need (r.code != 43) "ALIGN inside fixed frame range"
     return {r with relax := false}
-  return (placed,code ++ adjustments id kept)
+  return (placed,code ++ adjustments id (entries kept),kept)
 
 end LinkReference.Arch.Frame

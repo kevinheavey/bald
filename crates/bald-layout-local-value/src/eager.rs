@@ -46,10 +46,68 @@ pub fn flags<const WIDE: bool>(
     )
 }
 
+/// Tiny tables have a fixed shape even when the FILE record is stripped.
+pub enum SingleValues {
+    Bare([SymbolValue; 2]),
+    WithFile([SymbolValue; 3]),
+}
+
+#[inline(always)]
+pub fn single_values(file_local: bool, file: SymbolValue, global: SymbolValue) -> SingleValues {
+    if file_local {
+        SingleValues::WithFile([SymbolValue::ZERO, file, global])
+    } else {
+        SingleValues::Bare([SymbolValue::ZERO, global])
+    }
+}
+
+/// Static flag slices for a null local, an optional FILE local and
+/// one ordinary global. FILE is absolute and usually zero, but a
+/// nonzero value needs the same reach check as in the full walk.
+#[inline(always)]
+pub fn single_flags<const WIDE: bool>(
+    file_local: bool,
+    file_value: &SymbolValue,
+    value: &SymbolValue,
+) -> &'static [u8] {
+    let file_wide = WIDE && file_value.resolved_value() >= SMALL_ADDRESS_LIMIT;
+    let global_wide = WIDE && value.resolved_value() >= SMALL_ADDRESS_LIMIT;
+    match (file_local, file_wide, global_wide) {
+        (true, true, true) => &[0, WIDE_ADDRESS, WIDE_ADDRESS],
+        (true, true, false) => &[0, WIDE_ADDRESS, 0],
+        (true, false, true) => &[0, 0, WIDE_ADDRESS],
+        (true, false, false) => &[0, 0, 0],
+        (false, _, true) => &[0, WIDE_ADDRESS],
+        (false, _, false) => &[0, 0],
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{DISCARDED, DROPPED, MERGE, MERGE_SEC, MaybeUninit, SMALL_ADDRESS_LIMIT, STT_SECTION, STT_TLS};
-    use super::{SymbolValue, TLS, WIDE_ADDRESS, assign, flags};
+    use super::{SingleValues, SymbolValue, TLS, WIDE_ADDRESS, assign, flags, single_flags, single_values};
+
+    #[test]
+    fn single_global_occupies_the_last_input_slot() {
+        let file = SymbolValue::resolved(3);
+        let global = SymbolValue::resolved(7);
+        assert!(matches!(single_values(false, file, global),
+            SingleValues::Bare([SymbolValue::ZERO, last]) if last == global));
+        assert!(matches!(single_values(true, file, global),
+            SingleValues::WithFile([SymbolValue::ZERO, middle, last]) if middle == file && last == global));
+    }
+
+    #[test]
+    fn single_global_marks_wide_file_and_global_independently() {
+        let low = SymbolValue::resolved(SMALL_ADDRESS_LIMIT - 1);
+        let high = SymbolValue::resolved(SMALL_ADDRESS_LIMIT);
+        assert_eq!(single_flags::<true>(true, &high, &low), &[0, WIDE_ADDRESS, 0]);
+        assert_eq!(single_flags::<true>(true, &low, &high), &[0, 0, WIDE_ADDRESS]);
+        assert_eq!(single_flags::<true>(true, &high, &high), &[0, WIDE_ADDRESS, WIDE_ADDRESS]);
+        assert_eq!(single_flags::<true>(true, &low, &low), &[0, 0, 0]);
+        assert_eq!(single_flags::<true>(false, &low, &high), &[0, WIDE_ADDRESS]);
+        assert_eq!(single_flags::<false>(true, &high, &high), &[0, 0, 0]);
+    }
 
     #[test]
     fn serial_prefix_preserves_the_global_suffix() {

@@ -27,7 +27,7 @@ def Access.input (u : Access) (helper : Nat) : List Record :=
     [⟨u.field,20,u.symbol,2^64-4,false⟩,⟨u.field+5,4,helper,2^64-4,false⟩]
   else [⟨u.field,21,u.symbol,u.addend,false⟩]
 
-def Access.call (u : Access) : Reference := ⟨u.field+5,1,true,2^64-4⟩
+def Access.call (u : Access) : Reference := ⟨u.field+5,1,".text",2^64-4⟩
 
 def Access.offset (u : Access) (m : Map) := addr m u.label - tlsBase m + u.withinPart
 
@@ -100,7 +100,7 @@ def prepare (soname : Name) (b : ByteArray) (f : FileInfo) (now : Bool := false)
   let us ← accesses b f ts text.sec t helper
   let calls := (us.filter (·.lookup)).map Access.call
   let j : Job :=
-    {soname, pieces := parts ++ [got], exports := defs.map (⟨·,none⟩),
+    {soname, pieces := parts ++ [got], exports := defs.map (⟨·,none,false⟩),
      imports := [service], needed := [loader], calls, now, runpath}
   let j ← FrameIndex.attach layout j frames fun m =>
     [⟨text.sec.index,addr m ".text",addr m ".text"⟩]

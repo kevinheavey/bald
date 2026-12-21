@@ -99,7 +99,7 @@ def Slot.relas (s : Slot) (us : List Use) : List Rela :=
 def relocations (us : List Use) := (slots us).flatMap (·.relas us)
 
 def calls (us : List Use) : List Reference :=
-  (us.filter (·.slot.model == .gd)).map fun u => ⟨u.field+8,(names us).length+1,true,2^64-4⟩
+  (us.filter (·.slot.model == .gd)).map fun u => ⟨u.field+8,(names us).length+1,".text",2^64-4⟩
 
 def resolverName := ascii "__tls_get_addr"
 def loader := ascii "ld-linux-x86-64.so.2"

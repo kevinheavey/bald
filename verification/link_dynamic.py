@@ -79,8 +79,18 @@ print(c.c_long.in_dll(lib, 'quantity').value)""", "123456789 0\n123456790")
         observe(out, "print(c.c_long.in_dll(lib,'left').value, c.c_long.in_dll(lib,'right').value, lib.answer())",
                 "-4 64 71")
     hidden = assemble("private", ".data\n.globl item\n.hidden item\nitem: .quad 1")
-    run(ref, "-o", "bad.so", "-shared", "-soname", "bad.so", hidden, failure="unsupported dynamic visibility")
-    bad = assemble("unsupported", ".bss\n.globl zero\nzero: .skip 8")
+    run(ref, "-o", "private.so", "-shared", "-soname", "private.so", hidden)
+    require("item" not in run("readelf", "--dyn-syms", "private.so"), "leaked a hidden symbol")
+    observe("private.so", """try:
+    c.c_long.in_dll(lib, 'item')
+except ValueError:
+    print('hidden')""", "hidden")
+    invalid = bytearray(Path(hidden).read_bytes())
+    symbols, size = sections(invalid)[".symtab"]
+    invalid[symbols+size-24+5] = 4
+    Path("other.o").write_bytes(invalid)
+    run(ref, "-o", "bad.so", "-shared", "-soname", "bad.so", "other.o", failure="unsupported external symbol or visibility")
+    bad = assemble("unsupported", '.section .unsupported,"aw",@nobits\n.globl zero\nzero: .skip 8')
     run(ref, "-o", "bad.so", "-shared", "-soname", "bad.so", bad, failure="expected ordinary")
     require(not Path("bad.so").exists(), "published failed link")
 

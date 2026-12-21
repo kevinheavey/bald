@@ -10,7 +10,7 @@ open Relr.Elf (need)
 
 private def width : Nat → ResultOf Nat
   | 2 | 18 | 19 | 36 | 40 => pure 8 -- R_RISCV_64, CALL, CALL_PLT
-  | 1 | 16 | 17 | 20 | 23 | 24 | 25 | 26 | 27 | 28 | 35 | 39 | 56 | 57 => pure 4
+  | 1 | 16 | 17 | 20 | 23 | 24 | 25 | 26 | 27 | 28 | 35 | 39 | 41 | 56 | 57 | 59 => pure 4
   | 34 | 38 | 44 | 45 | 46 | 55 => pure 2
   | 33 | 37 | 52 | 53 | 54 => pure 1
   | _ => throw "unsupported RISC-V relocation"
@@ -50,9 +50,8 @@ def encode (align : Nat) (j : Job) (rs : List Fixup) (r : Fixup) (l : Layout := 
   if r.code == 1 then
     need (decide (-2147483648 ≤ dest ∧ dest < 4294967296)) "R_RISCV_32 out of range"
     return [put r.offset (dest % 4294967296).toNat]
-  if r.code == 57 then
-    need (decide (-2147483648 ≤ dest-pc ∧ dest-pc < 2147483648)) "R_RISCV_32_PCREL out of range"
-    return [r.field .pc32]
+  if r.code == 57 || r.code == 59 then return ← r.relative32 j l
+  if r.code == 41 then return ← (r.withBase (← r.slot j l)).relative32 j l
   if arithmetic r.code || r.code == 60 || r.code == 61 then return ← data j r l
   need (pc % align == 0) "unaligned RISC-V instruction"
   if (r.code == 23 || r.code == 26) && r.width == 0 then return []
@@ -110,7 +109,8 @@ def backend (flags : Nat) (relax : Bool) (gp : Bool := false) : Backend where
   siteFlags := Isa.flags
   mayRelax := relax
   mayUseGP := gp
-  got := (· == 20)
+  got := fun c => c == 20 || c == 41
+  gotAddend := (· == 41)
   flags := flags
   acceptsFlags f := validFlags f && f / 2 == flags / 2 && (f % 2 == 0 || flags % 2 == 1)
   ialign := if flags % 2 == 1 then 2 else 4

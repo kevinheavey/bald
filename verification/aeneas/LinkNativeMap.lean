@@ -1,4 +1,4 @@
-import LinkNativeGroup
+import LinkNativeLoads
 
 /-! Associate the computed offsets with the output section numbers
 in directory order. The reference placement is used only to prove
@@ -8,42 +8,34 @@ open LinkObjects LinkPlan LinkReference.Packing
 namespace LinkReference.Native
 set_option maxHeartbeats 2000000
 
-def build : List (Nat × OutputSection) → Result (List Entry)
-  | [] => ok []
-  | (k,s) :: xs => do
-    let head ← group k 0 s.placed.group.parts s.placed.group.padding
-    let tail ← build xs
-    ok (head ++ tail)
-
-def reference (s : Slot) := describe s.output.placed.addr s.index s.piece
-
-private theorem build_ok {j : Job} (scope : Supported j) (xs : List (Nat × OutputSection))
-    (inside : ∀ pair ∈ xs, pair.2 ∈ outputs j) :
-    build xs = ok ((xs.flatMap members).map reference) := by
-  induction xs with
-  | nil => rfl
-  | cons pair xs ih =>
-    obtain ⟨k,s⟩ := pair
-    rw [build,section_ok scope k (s := s) (inside _ List.mem_cons_self),bind_ok,
-      ih (fun p h => inside p (List.mem_cons_of_mem _ h)),bind_ok,List.flatMap_cons,List.map_append]
-    simp [members,List.map_map,Function.comp_def,reference]
-
-theorem built {j : Job} (scope : Supported j) :
-    build (outputs j).indexed = ok ((slots j).map reference) := by
-  apply build_ok scope
-  rintro ⟨i,s⟩ hit
-  exact List.mem_of_getElem? (List.mk_mem_indexed_iff_getElem?.mp hit)
-
 structure SectionMap where
   bases : List Nat
   entries : List Entry
+
+def build (j : Job) : Result SectionMap := do
+  let ss ← sectionsFor j
+  ok ⟨ss.map Section.addr,ss.flatMap Section.entries⟩
+
+def reference (s : Slot) := describe s.output.placed.addr s.index s.piece
+
+theorem built {j : Job} (scope : Supported j) :
+    build j = ok ⟨(outputs j).map (·.placed.addr),(slots j).map reference⟩ := by
+  rw [build,sectionsFor_ok scope,bind_ok]
+  have bases : ((outputs j).indexed.map fun x => describeSection (x.1,x.2.placed)).map Section.addr =
+      (outputs j).map (·.placed.addr) := by
+    have eq := congrArg (List.map fun s : OutputSection => s.placed.addr)
+      (List.indexed_map_snd (outputs j))
+    simpa only [List.map_map,Function.comp_def,describeSection] using eq
+  rw [bases]
+  simp [slots,List.flatMap_map,List.map_flatMap,members,describeSection,reference,
+    List.map_map,Function.comp_def]
 
 /-- A foreign or stripped image need not use the reference's packing.
 When its layout differs, keep the per-input projection. -/
 def mapFor (j : Job) (l : Layout) : SectionMap :=
   if l = layout j then
-    match (build (outputs j).indexed).match with
-    | .ok rows => ⟨(outputs j).map (·.placed.addr),rows⟩
+    match (build j).match with
+    | .ok t => t
     | _ => ⟨[],[]⟩
   else ⟨[],[]⟩
 

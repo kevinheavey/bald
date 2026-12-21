@@ -363,7 +363,10 @@ target_lookup() {
 # Eager global assignment supplies the fresh writer's address and flag
 # tables. Keep both the GC bitmap and the zero-address discard test.
 slot_assignment() {
-    frontend --start-from crate::assign_globals --include crate::FileSymbolContext \
+    frontend --start-from crate::assign_globals --start-from crate::single_global \
+        --include crate::FileSymbolContext --include bald_elf_types::STT_FILE \
+        --include 'bald_elf_abi::_::is_undef' --include 'bald_elf_abi::_::is_abs' \
+        --include bald_elf_abi::SHN_UNDEF --include bald_elf_abi::SHN_ABS \
         --include bald_elf_types::STT_SECTION --include bald_layout_placement::MERGE_SEC \
         --include 'bald_layout_placement::_::MERGE' \
         --include bald_input_types::SymbolValue --include 'bald_input_types::_::resolved_value' \
@@ -414,8 +417,10 @@ contribution_placement() {
 # The planner and serial assignment use the same local values. The
 # absolute case enters section_sym_value before touching deletion maps.
 local_assignment() {
-    frontend --start-from crate::value --include crate::LocalLayout \
+    frontend --start-from crate::value --start-from crate::ordinary_address --include crate::LocalLayout \
         --start-from crate::eager::assign --start-from crate::eager::flags \
+        --start-from crate::eager::single_flags --start-from crate::eager::single_values \
+        --include crate::eager::SingleValues --include 'bald_input_types::_::ZERO' \
         --include bald_input_types::SymbolValue --include 'bald_input_types::_::resolved_value' \
         --include bald_input_types::symbol_flags --include bald_elf_types::STT_SECTION \
         --include bald_elf_types::STT_TLS \
@@ -504,17 +509,18 @@ target_check() (
     local modules=(GlobalSlot/{TypesExternal,Types,FunsExternal,Funs}
         LocalValue/{TypesExternal,Types,FunsExternal,Funs}
         GlobalFast/{TypesExternal,Types,FunsExternal,Funs}
-        Contribution OutputIndex LinkNativeAlign LinkNativeGroup LinkNativeMap LinkNativeSections
+        Contribution OutputIndex LinkNativeAlign LinkNativeCursor LinkNativeGroup LinkNativeOutput
+        LinkNativeRun LinkNativeLoads LinkNativeMap LinkNativeSections
         LinkLocalLookup LinkLocalAbsolute LinkLocalRead LinkLocalPhysical LinkLocalTable LinkLocalFind
         LinkSlotLookup LinkSlotMask LinkSlotRefines LinkSlotContext LinkSlotBase LinkSlotWrites LinkSlotArrays
-        LinkSlotPrefix LinkSlotVisitor LinkSlotIter LinkSlotLoop LinkSlotRows LinkSlotInput
+        LinkSlotPrefix LinkSlotVisitor LinkSlotIter LinkSlotLoop LinkSlotRows LinkSlotSingle LinkSlotInput
         LinkTarget LinkTargetLookup LinkTargetWeak LinkTargetImports LinkTargetSource
         LinkTargetReserved LinkTargetBounds LinkTargetWrite LinkTargetRefines LinkTargetRead LinkTargetInput
         LinkTargetRow LinkTargetPhysical LinkTargetLocal LinkTargetExports
         LinkTargetEligible LinkTargetImage LinkTargetIndexed LinkTargetSearch LinkTargetScan LinkTargetZero
         LinkTargetRela LinkTargetRecord LinkTargetPatch LinkTargetApplied LinkTargetProofs
         LinkSelectionState LinkSelectionTable LinkSelectionArchive
-        LinkBatchRead LinkBatchLookup LinkBatchSymbols LinkBatchSizes LinkBatchStep
+        LinkBatchRead LinkBatchRoutes LinkBatchLookup LinkBatchSymbols LinkBatchSizes LinkBatchStep
         LinkBatchLoop LinkGlobalRow LinkGlobalAbsolute LinkGlobalGeneral LinkGlobalSection
         LinkGlobalMetadata LinkGlobalFast LinkGlobalTable LinkGlobalAssign LinkBatchRefines LinkBatchProofs)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' \

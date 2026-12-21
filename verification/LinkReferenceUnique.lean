@@ -19,8 +19,8 @@ private theorem distinct (xs : List Symbol) : xs.eraseDups.Nodup := by
 termination_by xs.length
 decreasing_by exact Nat.lt_succ_of_le (List.length_filter_le ..)
 
-theorem SectionOf.unique {id i k : Nat} (file : Executable j out)
-    (left : SectionOf j id i) (right : SectionOf j id k) : i = k := by
+theorem SectionOf.unique {id i k name : Nat} (file : Executable j out)
+    (left : SectionOf j id i name) (right : SectionOf j id k name) : i = k := by
   obtain ⟨slots,_,separate⟩ := List.nodup_append.mp (distinct_ids file.2.placed)
   rcases left with ⟨m,rfl⟩ | ⟨a,ma,x,rfl⟩ <;> rcases right with ⟨n,rfl⟩ | ⟨b,mb,y,rfl⟩
   · rfl

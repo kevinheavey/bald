@@ -22,7 +22,7 @@ def Agrees (select : SelectorFn) (r : Request) (j : Job) (l : Layout) (out : Byt
   ∃ ms, r.members = .ok ms ∧
     ∀ p ∈ j.parts, (p.zeroFill ∧ ZeroStorage l out p) ∨
       ∃ idx b f sec, Origin (r.regular ++ ms) p idx b f sec ∧
-        p.zeroFill = false ∧ sec.kind = 1 ∧
+        p.zeroFill = false ∧ LinkArrays.initialized sec.kind ∧
         ∃ (size : b.size ≤ Std.Usize.max) (fits : sec.size ≤ Std.Usize.max),
           ∀ g, ∃ dst, (∀ w, run select w j l g p.block.id (sec.flags &&& 4 != 0) idx b f size
               (rowOffsets f sec) (table b sec fits) = ok (some dst)) ∧

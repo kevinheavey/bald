@@ -10,7 +10,7 @@ open LinkObjects Std
 abbrev Key := List Nat × Nat × Bool
 abbrev Table := HashMap Key (List Part)
 
-def key (p : Part) : Key := (p.name,p.flags &&& 7,p.zeroFill)
+def key (p : Part) : Key := (LinkArrays.canonical p.name,p.flags &&& 7,p.zeroFill)
 
 private theorem matches_key (p q : Part) :
     joins p q = (packable p && packable q && key p == key q) := by
@@ -125,7 +125,8 @@ def drain : (ps : List Part) → (t : Table) → Valid ps t →
         let more := drain ps (advance p t) (rest h)
         have same := bucket h ok found
         let g : Group :=
-          { first := p, rest := xs.tail, compatible := by
+          { first := p, rest := xs.tail, rename := LinkArrays.rename p.name,
+            clean := LinkArrays.clean p.name, compatible := by
               intro q m
               rw [same] at m
               exact takes (List.mem_filter.mp m).2 }
@@ -134,7 +135,8 @@ def drain : (ps : List Part) → (t : Table) → Valid ps t →
           simp [g,same]⟩
     else
       let more := drain ps (advance p t) (rest h)
-      ⟨{first := p,rest := [],compatible := by simp} :: more.val,by
+      ⟨{first := p,rest := [],compatible := by simp,
+         rename := LinkArrays.rename p.name, clean := LinkArrays.clean p.name} :: more.val,by
         have none : joins p = fun _ => false := by
           funext q
           simp [matches_key,ok]
@@ -146,7 +148,7 @@ def sections (ps : List Part) := (drain ps (index ps) (initial ps)).val
 theorem equivalent (ps : List Part) : sections ps = gather ps := by
   rw [sections,(drain ps (index ps) (initial ps)).property,all_live]
 
-def sorted (ps : List Part) := (sections ps).mergeSort (fun a b => rank a ≤ rank b)
+def sorted (ps : List Part) := (sections (prioritize ps)).mergeSort (fun a b => rank a ≤ rank b)
 
 /-- Keep the simple filter specification for proofs. Compile calls to
 the ordinary planner with the extensionally equal indexed version. -/

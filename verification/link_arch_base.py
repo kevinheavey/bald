@@ -113,8 +113,59 @@ item: .word 0
             require(syms["lower"] == syms["upper"]+4, "unsafe upper deletion")
 
 
+def alternate_entry(args, qemu):
+    # A branch to the low can supply its own value in a0. Deleting the
+    # upper and rebasing the ADDI to zero would change 16+26 into 26.
+    pattern = """
+.globl _start,upper,low
+_start:
+    li a0,16
+    {jump}
+upper:
+    lui a0,%hi(amount)
+    {extra}
+low:
+    addi a0,a0,%lo(amount)
+    li a7,93
+    ecall
+"""
+    for i, (jump, extra) in enumerate([("j low", ""), ("j low", "addi t0,a0,%lo(amount)"),
+                                        ("j upper+4", "")]):
+        source = pattern.format(jump=jump, extra=extra)
+        obj = integer(args, "alternate", source)
+        inputs = [obj, "--defsym=amount=26"]
+        for flag in ["--relax", "--no-relax"]:
+            path = f"alternate-{i}{flag}"
+            image, names = reference(args.ref, path, 243, [flag, *inputs])
+            require(word(image, names["upper"]) == 0x537, "alternate entry lost the LUI")
+            require(word(image, names["low"]) == 0x01a50513, "alternate entry lost a0")
+            if qemu:
+                execute(qemu, path, 42)
+        if i == 0:
+            # The old, unsafe layout can be built with a literal JAL +4
+            # in place of the reference to low. Reject it for the real input.
+            other = integer(args, "literal", pattern.format(jump=".word 0x0040006f", extra=""))
+            bad, syms = reference(args.ref, "literal-jump", 243, [other, inputs[1]])
+            require(syms["upper"] == syms["low"], "missing negative control")
+            Path("stripped-jump").write_bytes(stripped(bad))
+            for flag, file in [("--audit", "literal-jump"), ("--audit-stripped", "stripped-jump")]:
+                run(args.ref, flag, file, *inputs, failure="uncaught exception")
+            if args.bald:
+                run(args.bald, "-static", "-o", "alternate.bald", *inputs)
+                run(args.ref, "--audit", "alternate.bald", *inputs)
+                if qemu:
+                    execute(qemu, "alternate.bald", 42)
+
+    # An independent function entry is significant even without an
+    # incoming relocation. Ordinary labels on the low are movable.
+    obj = integer(args, "alternate", pattern.format(jump="", extra=".type low,@function"))
+    _, names = reference(args.ref, "function-low", 243, [obj, "--defsym=amount=26"])
+    require(names["upper"]+4 == names["low"], "rebased a function entry")
+
+
 def bases(args):
     qemu = shutil.which("qemu-riscv64")
     limits(args, qemu)
     multi(args, qemu)
+    alternate_entry(args, qemu)
     print("RISC-V x0 and gp relaxation, signed limits and multiple low users passed")

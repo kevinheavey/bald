@@ -120,8 +120,8 @@ theorem published_row (ok : provide r v = .ok (some p)) (m : x ∈ p.supplied)
 
 theorem visibility (ok : provide r v = .ok (some p)) (m : x ∈ p.supplied) :
     p.job.other x.edge.name.bytes 16 =
-      if ((select p.job.source.input).flatMap Object.visibility).contains (x.edge.name.bytes,2)
-      then 2 else 3 := by
+      if ((select p.job.source.input).flatMap Object.visibility).contains (x.edge.name.bytes,2) ||
+         p.job.options.privateMarker x.edge.name.bytes then 2 else 3 := by
   simp [Job.other,Job.visibility,(winner ok m).2.2.1]
 
 theorem relocated (ok : provide r v = .ok (some p)) (m : x ∈ p.supplied)

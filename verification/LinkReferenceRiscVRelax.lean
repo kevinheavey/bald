@@ -48,7 +48,7 @@ def pinned (j : Job) (rs : List Fixup) (r : Fixup) : Bool :=
   j.source.input.regular.any (fun o => o.defs.any fun d =>
     d.sectionId == r.owner && (inside d.value || inside (d.value+d.size))) ||
   (rs.flatMap Fixup.terms).any fun t =>
-    t.addend != 0 && (t.winner j).any fun d =>
+    t.code != 41 && t.addend != 0 && (t.winner j).any fun d =>
       let x := (d.value : Int) + t.addend
       d.sectionId == r.owner && (inside x.toNat ||
         (d.kind != 3 && decide (min (d.value : Int) x < ↑(r.offset+r.width) ∧
@@ -114,6 +114,8 @@ def nops (r : Fixup) (pc : Nat) : ResultOf (List Site) := do
   return words ++ half r.owner (r.offset+r.width-2) 1
 
 def moveTerm (j : Job) (edits : List Edit) (t : Term) : Term := Id.run do
+  -- GOT32_PCREL addends are offsets from a slot, never from input code.
+  if t.code == 41 then return t
   let some d := t.winner j | return t
   let x := (d.value : Int) + t.addend
   if d.kind != 3 || x < 0 then return t

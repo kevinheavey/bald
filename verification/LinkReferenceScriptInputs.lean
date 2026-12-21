@@ -1,4 +1,5 @@
 import LinkObjects
+import LinkReferenceScriptWords
 
 /-! A static script can explicitly claim application-defined input names.
 Use the rules before orphan expansion, including for archive members. -/
@@ -8,7 +9,7 @@ open LinkObjects Relr.Dynamic
 abbrev Rules := List Script.Action
 
 def rules (opt : LinkOptions) : Rules :=
-  ((opt.script.bind Script.script).map Script.selectors).getD []
+  ((opt.script.bind Script.script).map (Script.selectors ∘ ScriptWords.commands)).getD []
 
 def named (rs : Rules) (name : String) : Bool :=
   rs.any (Script.acceptsName name)
@@ -18,7 +19,7 @@ An orphan synthesized later cannot admit a custom input. -/
 theorem named_iff (opt : LinkOptions) (p : Part) :
     named (rules opt) (String.ofList (p.name.map Char.ofNat)) ↔
       ∃ src cs, opt.script = some src ∧ Script.script src = some cs ∧
-        ∃ a ∈ Script.selectors cs, Script.accepts p.scriptInput a := by
+        ∃ a ∈ Script.selectors (ScriptWords.commands cs), Script.accepts p.scriptInput a := by
   cases h : opt.script with
   | none => simp [named,rules,h]
   | some src =>

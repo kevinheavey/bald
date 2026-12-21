@@ -16,7 +16,7 @@ def Unresolved (r : Request) (j : Job) (s : Symbol) :=
   ∃ ms i parts absolute, r.members = .ok ms ∧
     decodeWith r.regular ms r.options .reference = .ok (i,parts,absolute) ∧
     (select j.source.input).map Object.fileSlot = (select i).map Object.fileSlot ∧
-    s ∈ names ∧ lookup i (key s.name.bytes) = none ∧
+    s ∈ available r i parts ∧ lookup i (key s.name.bytes) = none ∧
     ∃ ref ∈ (select i).flatMap Object.refs, ref.key = key s.name.bytes
 
 theorem resolvedWith {loadMap} (ok : resolveWith r loadMap = .ok p) :

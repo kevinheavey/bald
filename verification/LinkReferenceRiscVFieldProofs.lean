@@ -6,8 +6,6 @@ and store instructions without using the relocation operands. -/
 namespace LinkReference.RiscV
 open LinkObjects
 
-def storeImmediate (w : Nat) : Nat := w / 33554432 * 32 + w / 128 % 32
-
 theorem store_read (inst : Nat) (delta : Int) :
     let w := storeLow inst delta
     w < 2^32 ∧ w % 128 = inst % 128 ∧ w / 4096 % 8192 = inst / 4096 % 8192 ∧

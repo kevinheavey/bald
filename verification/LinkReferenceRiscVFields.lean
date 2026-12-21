@@ -74,6 +74,17 @@ def highDelta (j : Job) (r : Fixup) (l : Layout := layout j) : ResultOf Int := d
   if r.code == 20 then return (↑(← r.slot j l) : Int) - r.place j l
   return r.destination j l - r.place j l
 
+/-- The low relocation names an anchor in the final symbol table.
+A deleted high cannot supply an unrebased low user. -/
+def anchor (j : Job) (rs : List Fixup) (r : Fixup) : ResultOf Fixup := do
+  need (r.addend == 0) "unexpected PCREL_LO12 addend"
+  let some d := r.winner j | throw "missing PCREL_LO12 anchor"
+  let some high := rs.find? (fun a => a.owner == d.sectionId && a.offset == d.value &&
+    (a.code == 20 || a.code == 23))
+    | throw "PCREL_LO12 has no matching upper relocation"
+  need (high.width == 4 && high.relativeTo.isNone) "missing live AUIPC"
+  return high
+
 def address (j : Job) (rs : List Fixup) (r : Fixup) (l : Layout := layout j) : ResultOf Nat := do
   let inst := r.original
   let dest := r.destination j l
@@ -82,11 +93,7 @@ def address (j : Job) (rs : List Fixup) (r : Fixup) (l : Layout := layout j) : R
     need (inst % 128 == 0x17) "expected AUIPC"
     return (← pair inst 0 (← highDelta j r l)).1
   | 24 | 25 => -- PCREL_LO12_I/S
-    need (r.addend == 0) "unexpected PCREL_LO12 addend"
-    let some d := r.winner j | throw "missing PCREL_LO12 anchor"
-    let some high := rs.find? (fun a => a.owner == d.sectionId && a.offset == d.value &&
-      (a.code == 20 || a.code == 23))
-      | throw "PCREL_LO12 has no matching upper relocation"
+    let high ← anchor j rs r
     lower inst (r.code == 25) (← highDelta j high l)
   | 26 => -- HI20
     need (inst % 128 == 0x37) "expected LUI"

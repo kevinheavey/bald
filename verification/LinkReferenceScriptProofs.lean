@@ -21,7 +21,6 @@ theorem selected {ps : List Part} {acts : List Script.Action}
     | bytes => contradiction
     | assign n t =>
       rw [select] at ok
-      obtain ⟨_,_,ok⟩ := Script.bind_ok.mp ok
       obtain ⟨tail,pass,ok⟩ := Script.bind_ok.mp ok
       cases ok
       simpa [inputs,List.filterMap_cons,Event.part,Script.distribution,Script.leftover,
@@ -58,33 +57,33 @@ theorem entire_body (as bs : List Script.Action) (xs : List Merge.Input) :
 /-- Replay the commands without any padding list as input. Each emitted
 row uses the address from the preceding environment and the piece
 addresses and final counter from direct body execution. -/
-inductive Execution : Script.Env → List Part → List Script.Command → List Group → Prop where
-  | done {e} : Execution e [] [] []
-  | assign {e f ps t cs gs} {c : Script.Command} (dot : c.name = ".") (cmd : c.assignment = some t)
-      (value : Script.assign e c.name t = some f) (rest : Execution f ps cs gs) :
-      Execution e ps (c::cs) gs
-  | skip {e ps cs gs} {c : Script.Command} {s : Selection ps} (out : c.assignment = none)
+inductive Execution (ctx : Globals) : Script.Env → List Part → List Script.Command → List Group → Bindings → Prop where
+  | done {e} : Execution ctx e [] [] [] e.symbols
+  | assign {e f ps t cs gs syms} {c : Script.Command} (cmd : c.assignment = some t)
+      (value : Script.assign e c.name t = some f) (rest : Execution ctx f ps cs gs syms) :
+      Execution ctx e ps (c::cs) gs syms
+  | skip {e ps cs gs syms} {c : Script.Command} {s : Selection ps} (out : c.assignment = none)
       (selected : select ps c.body = some s) (empty : s.events = [])
-      (rest : Execution e s.left cs gs) : Execution e ps (c::cs) gs
-  | output {e ps cs gs} {c : Script.Command} {s : Selection ps} {g : Group} {a : Nat}
+      (rest : Execution ctx e s.left cs gs syms) : Execution ctx e ps (c::cs) gs syms
+  | output {e ps cs gs current syms} {c : Script.Command} {s : Selection ps} {g : Group} {a : Nat}
       (out : c.assignment = none) (selected : select ps c.body = some s)
       (parts : inputs s.events = g.parts) (name : g.name = c.name.toList.map Char.toNat)
       (addr : Script.position e c g.align = some a) (request : g.requested = some a)
-      (body : interpret {e with
+      (body : interpret ctx {e with
           dot := a, body := some c.name
           sections := (c.name,⟨a,a,0,g.align⟩)::e.sections} s.events =
-        some (place a g.parts g.padding,finish a g.parts g.padding))
+        some (place a g.parts g.padding,finish a g.parts g.padding,current))
       (rest : let stop := finish a g.parts g.padding
-              Execution {e with
-                dot := stop
-                sections := (c.name,⟨a,a,stop-a,g.align⟩)::e.sections} s.left cs gs) :
-      Execution e ps (c::cs) (g::gs)
+              Execution ctx {e with
+                dot := stop, symbols := current
+                sections := (c.name,⟨a,a,stop-a,g.align⟩)::e.sections} s.left cs gs syms) :
+      Execution ctx e ps (c::cs) (g::gs) syms
 
-theorem planned {ps : List Part} {cmds : List Script.Command}
-    {e : Script.Env} {out : Plan ps} (ok : walk e ps cmds = some out) :
+theorem planned {ctx : Globals} {ps : List Part} {cmds : List Script.Command}
+    {e : Script.Env} {out : Plan ps} (ok : walk ctx e ps cmds = some out) :
     (out.groups.flatMap Group.parts).map input =
       Script.distribution (Script.selectors cmds) (ps.map input) ∧
-    (∀ g ∈ out.groups, g.requested.isSome) ∧ Execution e ps cmds out.groups := by
+    (∀ g ∈ out.groups, g.requested.isSome) ∧ Execution ctx e ps cmds out.groups out.symbols := by
   induction cmds generalizing ps e with
   | nil =>
     rw [walk] at ok
@@ -96,11 +95,10 @@ theorem planned {ps : List Part} {cmds : List Script.Command}
     rw [walk] at ok
     split at ok
     · rename_i h
-      obtain ⟨_,dot,ok⟩ := Script.bind_ok.mp ok
       obtain ⟨_,value,ok⟩ := Script.bind_ok.mp ok
       obtain ⟨dist,fixed,steps⟩ := ih ok
       rw [Script.selectors,h]
-      exact ⟨dist,fixed,.assign (eq_of_beq (Script.guard_ok dot)) h value steps⟩
+      exact ⟨dist,fixed,.assign h value steps⟩
     · rename_i h
       obtain ⟨sel,run,ok⟩ := Script.bind_ok.mp ok
       obtain ⟨dist,skip⟩ := selected run
@@ -143,11 +141,11 @@ theorem scripted {r : Request} {j : Job} {src : String}
     ∃ commands, Script.script src = some commands ∧
       (let xs := j.parts.map input
        ((design j).groups.flatMap Group.parts).map input =
-         Script.distribution (Script.selectors (Script.expand false commands xs)) xs) ∧
+         Script.distribution (Script.selectors (Script.expand false (ScriptWords.commands commands) xs)) xs) ∧
       (∀ g ∈ (design j).groups, g.requested.isSome) ∧
-      Execution (initial src (headerSize (runs (design j).groups).length)) j.parts
-        (Script.expand false commands (j.parts.map input))
-        (design j).groups := by
+      Execution (globals j commands) (initial (globals j commands) src (headerSize (runs (design j).groups).length)) j.parts
+        (Script.expand false (ScriptWords.commands commands) (j.parts.map input))
+        (design j).groups (design j).symbols := by
   obtain ⟨p,pass⟩ := Option.isSome_iff_exists.mp (supported ok).2.1.2.2.1
   have same : design j = p := by simp [design,pass]
   rw [same]
@@ -162,9 +160,11 @@ theorem keep_roots {opt : LinkOptions} {src cs} (source : opt.script = some src)
     (read : Script.script src = some cs) (s : LinkPlan.Source) (ps : List Part) :
     opt.scriptRoots s ps =
       (ps.filter fun p => LinkPlan.belongs s p.block && Script.kept cs p.scriptInput).map
-        (fun p => p.block.id) := by
+        (fun p => p.block.id) ++
+      LinkPlan.ScriptKeep.targets s
+        ((ps.filter fun p => Script.kept cs p.scriptInput).map Part.block) := by
   rw [LinkOptions.scriptRoots,source,Option.bind_some,read]
-  simp only [LinkPlan.selectBy_eq,List.filter_filter,Function.comp_def,Bool.and_comm]
+  simp only [LinkPlan.selectBy_eq,List.filter_filter,Function.comp_def]
 
 /-- A selected input matched by KEEP is a GC root and actually survives
 in the plan, even when it has no incoming address-bearing references. -/
@@ -180,6 +180,7 @@ theorem keep_root {reg arc gc opt j ps p src cs}
     rw [roots,keep_roots source read]
     apply List.mem_append_right
     apply List.mem_append_right
+    apply List.mem_append_left
     exact List.mem_map_of_mem (List.mem_filter.mpr ⟨m,by simp [chosen,keep]⟩)
   refine ⟨root,?_⟩
   rw [active]
@@ -187,5 +188,40 @@ theorem keep_root {reg arc gc opt j ps p src cs}
   simp only [Function.comp_apply,LinkPlan.reachable,Bool.or_eq_true,List.contains_iff_mem,
     LinkResolve.live_exact]
   exact .inr (.root root)
+
+/-- Scanning a losing group makes a selected target live. No member of
+the discarded group can reappear in the surviving part list. -/
+theorem keep_discarded {reg arc gc opt j ps src cs} {p q : Part}
+    (parsed : parseWith reg arc gc opt .reference = .ok j)
+    (decoded : decodeWith reg arc opt .reference = .ok (j.source.input,ps,j.absolute))
+    (source : opt.script = some src) (read : Script.script src = some cs)
+    (m : p ∈ ps) (keep : Script.kept cs p.scriptInput)
+    (lost : p.block.id ∈ LinkResolve.discarded j.source.input)
+    (obj : p.block.object ∈ LinkResolve.select j.source.input)
+    {g} (group : g ∈ p.block.object.groups) (inside : p.block.id ∈ g.sections)
+    {b} (sibling : b ∈ j.source.blocks) (part : b.id ∈ g.sections)
+    {k d} (edge : k ∈ LinkPlan.ScriptKeep.outgoing b)
+    (win : LinkResolve.lookup j.source.input k = some d)
+    (toPart : d.sectionId = q.block.id) (target : q ∈ ps)
+    (live : q.block ∈ LinkPlan.selected j.source) :
+    q.block.id ∈ j.source.roots ∧ q ∈ j.parts ∧ p ∉ j.parts := by
+  obtain ⟨roots,active⟩ := (parsed_plan parsed).roots decoded
+  have root : q.block.id ∈ j.source.roots := by
+    rw [roots,keep_roots source read]
+    apply List.mem_append_right
+    apply List.mem_append_right
+    apply List.mem_append_right
+    refine LinkPlan.ScriptKeep.target.mpr
+      ⟨⟨b,sibling,?_,k,edge,d,win,toPart⟩,List.mem_map_of_mem live⟩
+    exact LinkPlan.ScriptKeep.member.mpr ⟨p.block,List.mem_map_of_mem (List.mem_filter.mpr
+      ⟨m,keep⟩),lost,obj,g,group,inside,part⟩
+  rw [active]
+  refine ⟨root,List.mem_filter.mpr ⟨List.mem_filter.mpr ⟨target,(List.mem_filter.mp live).2⟩,?_⟩,?_⟩
+  · simp only [Function.comp_apply,LinkPlan.reachable,Bool.or_eq_true,List.contains_iff_mem,
+      LinkResolve.live_exact]
+    exact .inr (.root root)
+  · intro present
+    have chosen := (List.mem_filter.mp (List.mem_filter.mp present).1).2
+    exact (of_decide_eq_true chosen).2 lost
 
 end LinkReference.Packing.ScriptLayout

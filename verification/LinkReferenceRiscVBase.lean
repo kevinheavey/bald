@@ -37,7 +37,7 @@ def isStore (code : Nat) := code == 25 || code == 28
 /-- An unrelocated gap could read or overwrite the high register.
 A store cannot use the high register as the value being stored.
 PC-relative lows naming the same anchor must all participate. -/
-def consumers (j : Job) (rs : List Fixup) (hi : Fixup) : Option (List Nat) := do
+private def matchingLows (j : Job) (rs : List Fixup) (hi : Fixup) : Option (List Nat) := do
   let rd := hi.original / 128 % 32
   guard (hi.relax && rd != 0 && rd != 3 && hi.width == 4 && (hi.winner j).isSome &&
     ((hi.code == 23 && hi.original % 128 == 0x17) || (hi.code == 26 && hi.original % 128 == 0x37)))
@@ -50,7 +50,7 @@ def consumers (j : Job) (rs : List Fixup) (hi : Fixup) : Option (List Nat) := do
     let op := inst % 128
     let sub := inst / 4096 % 8
     guard (lo.offset == next && lo.relax && lo.width == 4 && partner j hi lo &&
-      inst / 32768 % 32 == rd && !(j.start.sectionId == hi.owner && j.start.value == next))
+      inst / 32768 % 32 == rd)
     next := next + 4
     offsets := lo.offset :: offsets
     if isStore lo.code then
@@ -67,6 +67,22 @@ def consumers (j : Job) (rs : List Fixup) (hi : Fixup) : Option (List Nat) := do
     guard (rs.all fun lo => !anchored j hi lo ||
       (lo.owner == hi.owner && offsets.contains lo.offset))
   return offsets
+
+/-- A separate entry into a low instruction can supply a different
+register value. Check the entry, function definitions and all live
+operands, including section symbols with an explicit addend. For a
+GOT32_PCREL operand, A displaces the slot, not the pointer in it. -/
+def alternateEntry (j : Job) (rs : List Fixup) (owner off : Nat) : Bool :=
+  let inside := fun id (v : Int) => id == owner && decide (↑off ≤ v ∧ v < ↑off + 4)
+  inside j.start.sectionId j.start.value ||
+    (j.source.input.regular.any fun o => o.defs.any fun d =>
+      d.kind == 2 && inside d.sectionId d.value) ||
+    (rs.flatMap Fixup.terms).any fun t => (t.winner j).any fun d =>
+      inside d.sectionId (↑d.value + if t.code == 41 then 0 else t.addend)
+
+def consumers (j : Job) (rs : List Fixup) (hi : Fixup) : Option (List Nat) :=
+  (matchingLows j rs hi).filter fun lows =>
+    lows.all fun off => !alternateEntry j rs hi.owner off
 
 def rebased (inst : Nat) (store : Bool) (reg : Nat) (delta : Int) : ResultOf Nat := do
   need ((reg == 0 || reg == 3) && decide (-2048 ≤ delta ∧ delta < 2048))

@@ -155,6 +155,86 @@ def words(ref, producers):
                     failure="image does not satisfy")
 
 
+def zero_entries(ref, producers):
+    # A fixed-width zero and an empty string can have the same bytes.
+    # Bald interns them across the SHF_STRINGS boundary. The Lean
+    # producer keeps the two classes separate.
+    for width, op in [(1, "byte"), (2, "short"), (4, "long"), (8, "quad")]:
+        obj = assemble(f"zero-entries-{width}", f"""
+            .globl _start, refs
+            _start: lea refs(%rip),%rdx
+                    mov 16(%rdx),%rax; movzbl (%rax),%edi
+                    mov (%rdx),%rax; add (%rax),%dil
+                    mov 8(%rdx),%rax; add (%rax),%dil
+                    mov $60,%eax; syscall
+            .balign 8
+            refs: .quad .Lzero,.Lempty,.Lanswer,.Lword
+            .section .rodata.cst{width},"aM",@progbits,{width}
+            .balign {width}
+            .Lanswer: .{op} 42
+            .Lzero: .{op} 0
+            .section .rodata.str{width}.{width},"aMS",@progbits,{width}
+            .balign {width}
+            .Lword: .{op} 65,0
+            .Lempty: .{op} 0
+        """)
+        for tool, path in implementations(ref, producers, f"zeros-{width}", [obj]):
+            blob = bytearray(path.read_bytes())
+            pos = at(blob, symbols(path)["refs"][0])
+            zero, empty, answer, word = struct.unpack_from("<4Q", blob, pos)
+            if tool != "ld.bfd":
+                require((zero == empty) == (tool != ref), (path, zero, empty))
+            for addr, value in [(zero, 0), (empty, 0), (answer, 42), (word, 65)]:
+                off = at(blob, addr)
+                require(int.from_bytes(blob[off:off+width], "little") == value, (path, addr))
+            blob[at(blob, empty)+width-1] ^= 1
+            Path("wrong-zero").write_bytes(blob)
+            for mode in ["--audit", "--audit-stripped"]:
+                run(ref, mode, "wrong-zero", obj, failure="merge entries")
+
+
+def zero_limits(ref):
+    # Force the overlap even without Bald. Keep the bytes, both names
+    # and both pointers consistent. Changing SHF_STRINGS alone decides
+    # whether all-zero subranges and nonzero prefixes are acceptable.
+    for case, value, units, delta in [("whole", 0, "0", 0), ("tail", 0, "0,0", 4),
+                                       ("prefix", 42, "42,0", 0)]:
+        asm = f"""
+            .globl _start, refs, value, units
+            _start: lea refs(%rip),%rax; mov (%rax),%rcx; mov (%rcx),%edi
+                    add ${42-value},%edi; mov $60,%eax; syscall
+            .balign 8
+            refs: .quad value, units
+            .section .rodata.cst4,"aM",@progbits,4
+            .balign 4
+            value: .long {value}
+            .section .rodata.str4.4,"aMS",@progbits,4
+            .balign 4
+            units: .long {units}
+        """
+        strings = assemble("limits", asm)
+        fixed = assemble("fixed", asm.replace('"aMS"', '"aM"'))
+        path = pooled(ref, "limits-"+case, [strings])
+        names = symbols(path)
+        blob = bytearray(path.read_bytes())
+        base = names["units"][0]+delta
+        pos = symbol_position(blob, "value")
+        owner = symbol_position(blob, "units")
+        blob[pos+6:pos+8] = blob[owner+6:owner+8]
+        struct.pack_into("<Q", blob, pos+8, base)
+        struct.pack_into("<Q", blob, at(blob, names["refs"][0]), base)
+        Path("overlap").write_bytes(blob)
+        reason = None if case == "whole" else "observed bytes"
+        for mode in ["--audit", "--audit-stripped"]:
+            run(ref, mode, "overlap", fixed)
+            run(ref, mode, "overlap", strings, failure=reason)
+        if case == "whole":
+            # Both input sections still consist entirely of zeros.
+            narrow = assemble("narrow", asm.replace('"aM",@progbits,4', '"aM",@progbits,2'))
+            for mode in ["--audit", "--audit-stripped"]:
+                run(ref, mode, "overlap", narrow, failure="observed bytes")
+
+
 def preserve(ref):
     # A public array and a local object spanning two units both need
     # stable relative offsets. A missing use leaves the last unit unanchored.
@@ -191,5 +271,7 @@ def check_entities(ref, producers):
         compiled(ref, producers, flag)
     typed_strings(ref)
     words(ref, producers)
+    zero_entries(ref, producers)
+    zero_limits(ref)
     preserve(ref)
     print("Independent merge entries, section offsets, shifted labels and wide strings passed")

@@ -71,15 +71,14 @@ theorem indirectAccess (c : Certificate x b) {r : Access} (mem : r ∈ x.fixups.
     (bias : Nat) :
     let p := addr x.layout.spots ".text" + r.offset
     let dest := x.fixups.target x.layout.spots r
-    let op := r.operand.opcode
-    Relr.Store.read (bytes b) (p-op.length) op.length = op ∧
-    rip (bias+(p+4)) (number b p 4) = bias+dest ∧
+    r.operand.Intact b p ∧
+    rip (bias+(p+r.operand.width)) (number b p 4) = bias+dest ∧
     ∃ s, c.obj.symbols[r.sym]? = some s ∧ Relr.Dynamic.Request.mk dest (.glob s) ∈ c.obj.rs ∧
       ∀ scope, applies scope c.obj.mem c.obj.rs →
         ∀ schedule, List.Perm schedule (c.obj.rs.map Relr.Dynamic.Request.lower) →
           ∃ v, ResolvedWith false scope s v ∧
             peek 8 (relocate scope c.obj.mem c.obj.rs bias schedule) dest = v % 2^64 := by
-  intro p dest op
+  intro p dest
   obtain ⟨code,fit,field,s,h,req⟩ := c.installed.1 r mem
   refine ⟨code,?_,s,by simpa using h,req,?_⟩
   · rw [show number b p 4 = _ from field]
@@ -91,14 +90,14 @@ theorem indirectAccess (c : Certificate x b) {r : Access} (mem : r ∈ x.fixups.
 the loader processes its RELATIVE request after the symbol requests. -/
 theorem relocatedPointer (c : Certificate x b) {p : LocalPointer} (mem : p ∈ x.fixups.locals)
     (bias : Nat) :
-    let site := addr x.layout.spots ".data" + p.offset
+    let site := addr x.layout.spots p.source + p.offset
     let value := p.value x.layout.spots
     Relr.Dynamic.Request.mk site (.relative value) ∈ c.obj.rs ∧
     ∀ scope, applies scope c.obj.mem c.obj.rs →
       ∀ schedule, List.Perm schedule (c.obj.rs.map Relr.Dynamic.Request.lower) →
         (schedule.map Op.site).count site = 1 ∧
         peek 8 (relocate scope c.obj.mem c.obj.rs bias schedule) site = (bias+value) % 2^64 := by
-  have req := c.installed.2 p mem
+  have req := c.installed.2.1 p mem
   exact ⟨req,fun _ ok _ pm => (apply_sound ok bias pm).1 _ req⟩
 
 open LinkObjects.Unwind

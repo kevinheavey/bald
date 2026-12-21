@@ -8,11 +8,11 @@ open Relr.Elf Relr.Dynamic
 def address (o : Dso) (x : Export) : Except String Nat := do
   let [(i,_)] := o.symbols.indexed.filter fun (_,s) =>
     publicRow s && s.name == x.name && s.versionName == x.version.map Version.name &&
-    s.hiddenVersion == x.version.any (·.hidden)
+    s.hiddenVersion == (x.nondefault && (o.dir.ts.lookup 0x6ffffff0).isSome)
     | throw "missing or ambiguous export"
   let some raw := o.raw[i]? | throw "missing dynamic symbol"
   let some table := o.dir.ts.lookup 6 | throw "missing DT_SYMTAB"
-  need (raw.shndx < 0xff00 && raw.info == x.info && raw.visibility == 0 &&
+  need (raw.shndx < 0xff00 && raw.info == x.info && raw.visibility == x.other &&
     peek 8 o.mem (table+24*i+16) == x.size && raw.value ≥ x.value) "different export attributes"
   return raw.value-x.value
 
