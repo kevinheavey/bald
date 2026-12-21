@@ -167,6 +167,28 @@ reused slot keeps the file offset and virtual address of the last
 successful publication. This guarantee is about the Lean reservation
 policy. Bald can use different capacities and move different sections.
 
+[Command replay](../verification/LinkRetainedReplay.lean) exercises
+this writer alongside incremental and cold Bald and the ordinary
+fresh Lean linker. [The native comparison](../verification/LinkRetainedNative.lean)
+recovers the actual placements and checks physical fields, including
+the five-byte near jump and all its uses on a forwarded link.
+`Installed.calls` proves that following the native entry and reading
+the two Lean calls reaches the same chosen definition at their own
+addresses. For images with a frame, replay uses the native unwind
+index to locate the surviving record after retirement. Ordinary Lean
+images contain the frame bytes. The test separately constructs and
+checks a fresh runtime image with the compact search index.
+
+[The test](../verification/link_retained_history.py) ran 31 successful
+edits and two consecutive refusals. On 24 successes the reservation plan
+worked, and on nine the addresses differed from the fresh Lean layout.
+Both callers stayed in place when the weak definition grew, outgrew
+its slot and lost to a strong replacement. The test checks that the
+vacated region is cleared, collection can force fallback, retry needs
+no stores and zero-size symbols keep their alignment. It exercises
+truncated and damaged starting files and rejects a damaged forwarding
+jump and two different forged rollback histories.
+
 ## Thin archive edits
 
 [The thin archive history](../verification/link_thin_history.py) keeps the
@@ -254,6 +276,14 @@ python3 verification/link_history.py --linker target/debug/bald-elf \
   --work-dir "$work" --lean --manifest "$work/links"
 # Optional offline replay without executing any images
 "$work/LinkReplay" < "$work/links"
+```
+
+To run the reservation and rollback checks separately in that workspace,
+use the same pinned toolchain and build the retained-layout replay.
+
+```sh
+(cd verification && python3 ../scripts/compile-lean.py --deps LinkRetainedProofs --exe LinkRetainedReplay)
+TMPDIR=/dev/shm python3 verification/link_retained_history.py --linker target/debug/bald-elf
 ```
 
 For the separate thin archive walk, build the reference executable too.
