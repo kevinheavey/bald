@@ -345,7 +345,7 @@ fi
     if [[ "${1:-}" == --images ]]; then
         replays=(--exe RelrImages --exe RelrRawCheck --exe LinkInputsReplay
                  --exe LinkClosureReplay --exe LinkDemandReplay --exe LinkReplay --exe LinkObservedReplay
-                 --exe LinkRetainedReplay
+                 --exe LinkRetainedReplay --exe LinkParallelReplay
                  --exe LinkReferenceMain --exe LinkCfaReplay)
     fi
     compile_modules "${replays[@]}" RelrCodec RelrHistory RelrPublished RelrScan RelrRefinement RelrDecisions RelrOrder \
@@ -501,7 +501,7 @@ check_static_images() (
     # Both consumers read the completed history and work in private directories.
     python3 verification/link_driver.py --linker "$linker" "$out/links" &
     driver=$!
-    python3 verification/link_observed.py --linker "$linker" --baseline "$out/links" &
+    python3 verification/link_observed.py --linker "$linker" --baseline "$out/links" --parallel &
     observed=$!
     python3 verification/link_inputs.py "$out/links"
     python3 verification/link_discovery.py --linker "$linker" "$out/links"

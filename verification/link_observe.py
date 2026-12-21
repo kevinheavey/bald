@@ -131,6 +131,12 @@ def instrument(crate: str, source: str, *, driver=(CONFIG, UNITS, SELECTED)) -> 
         }""")
     elif crate == "bald-output-patch":
         insert(link_patch_capture.ANCHOR, link_patch_capture.CAPTURE)
+        insert("let parallel = bald_output_patch_windows::parallel_windows(par, &mut map, &operations);", """
+        {
+            let exact = operations.iter().all(|op| matches!(op,
+                ValidatedPatchOperation::Window(p) if p.slot().end() == p.output().end()));
+            eprintln!("BALD_WINDOWS {parallel} {exact} {}", operations.len());
+        }""")
     elif crate == "bald-elf-relink":
         insert("if let Some(lazy) = plan.lazy {", PLAN, before=True)
         insert("lazy.apply(par, cache, output, transaction)", inspect("lazy"))

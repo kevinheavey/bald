@@ -612,7 +612,7 @@ reference_model() (
     mkdir "$out/reference"
     cd "$v"
     PATH="$(dirname "$lean"):$PATH" LEAN_PATH="$out/reference" \
-        python3 "$root/scripts/compile-lean.py" --deps LinkReferenceProofs LinkHistoryOperands LinkHistorySections
+        python3 "$root/scripts/compile-lean.py" --deps LinkReferenceProofs LinkHistoryOperands LinkHistorySections LinkPatchSchedule
 )
 
 # Translate the complete validated field operation, including the
@@ -657,14 +657,14 @@ patch_windows() (
         bald_output_patch_windows.ullbc
     cp "$src"/LinkWindow*.lean .
     local modules=(Control_bald_output_patch_windows LinkWindowOperands LinkWindowControl
-        LinkWindowRefines LinkWindowHistory LinkWindowChecks)
+        LinkWindowRefines LinkWindowHistory LinkWindowSchedule LinkWindowChecks)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
         echo "Unexpected declaration in the copy window refinement" >&2
         exit 1
     fi
     local m thm
     for m in "${modules[@]}"; do compile "$m.lean"; done | tee windows.log
-    for thm in decoded byte requests_eq publication; do
+    for thm in decoded byte requests_eq publication interleaving replay parallel_publication; do
         grep -Fxq "'LinkPatch.Extracted.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" windows.log
     done
     echo "Extracted Rust window copies agree with publication replay"

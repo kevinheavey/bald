@@ -236,6 +236,38 @@ slice and reborrow semantics and the primitive `copy_gap` copying the
 two slices. The control projection does not model pointer aliasing,
 the implementation of the iterator or the machine copy instructions.
 
+## Parallel in-place writes
+
+[The worker check](../verification/LinkPatchParallel.lean) checks
+byte widths, protected ranges, file bounds and separation of the
+nonempty destinations. Empty destinations produce no stores. Expanding
+each copy into its gaps gives at most one writer for each byte.
+[The ordering proof](../verification/LinkPatchOrder.lean) allows any
+permutation of the pieces at any stride, including one-byte pieces.
+Every schedule completes with the serial writer's whole file.
+
+[Replay](../verification/LinkPatchSchedule.lean) uses reversed 8 KiB
+pieces. It reads only the previous publication and the captured plan
+to construct the result. Each protected byte comes from that publication,
+each uncovered byte comes from the new input, and every byte outside
+the destinations stays unchanged. [The extraction proof](../verification/aeneas/LinkWindowSchedule.lean)
+connects this result to the projected Rust loop and all live fields,
+including forwarding entries. This assumes immutable inputs and that
+the workers perform each specified copy once. It does not verify the
+Rayon scheduler, the slice splitter or the streaming copy primitive.
+
+With `--parallel`, [the fixture](../verification/link_parallel_history.py)
+links 65 live objects so the fast path has a worker pool. Each of 32
+contributions holds a different unaligned relocated pointer between
+two 65,537-byte runs. Edits and undo change all runs. The probe checks
+the actual return from `parallel_windows` on both one and four workers,
+the raw inputs, the protected ranges and the preceding publication.
+It compares the complete files of the ordinary and instrumented runs.
+Fresh Lean, cold Bald and both incremental files must contain every
+expected byte at their respective addresses and execute all 32 calls.
+The controls introduce an overlap, truncate a protected range, change
+the predecessor and then change both copies of the predecessor.
+
 ## Reproduction and trust
 
 Use the toolchain and executable temporary filesystem described in
@@ -244,6 +276,14 @@ With compiled Lean modules on `LEAN_PATH` and the default [history manifest](lin
 
 ```sh
 TMPDIR=/dev/shm python3 verification/link_observed.py --linker target/debug/bald-elf --baseline "$work/links"
+```
+
+The image suite also runs the parallel history. To include it here,
+build the two native Lean executables and add `--parallel` to the command
+above.
+
+```sh
+(cd verification && python3 ../scripts/compile-lean.py --deps LinkPatchProofs --exe LinkParallelReplay --exe LinkReferenceMain)
 ```
 
 These observations concern this test build. The inserted I/O, extra
