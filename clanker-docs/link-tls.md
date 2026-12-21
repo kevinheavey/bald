@@ -161,12 +161,17 @@ and the zero-width call marker's two-byte instruction.
 
 | Model | Input | Runtime words |
 | --- | --- | --- |
-| Global-dynamic | TLSGD followed by PLT32 | DTPMOD64 and DTPOFF64 |
+| Global-dynamic | TLSGD followed by PLT32, GOTPCREL or GOTPCRELX | DTPMOD64 and DTPOFF64 |
 | Initial-exec | GOTTPOFF | TPOFF64 |
 | Descriptor | GOTPC32_TLSDESC followed immediately by TLSDESC_CALL | TLSDESC pair |
 
-GD calls share a PLT slot for `__tls_get_addr@GLIBC_2.3` in the
-x86-64 glibc interpreter. IE requests set DF_STATIC_TLS and require
+GD calls use `__tls_get_addr@GLIBC_2.3` in the x86-64 glibc
+interpreter. Direct calls share one PLT entry. The `-fno-plt`
+instruction instead reads a shared GLOB_DAT word before the TLS
+tuples. A file can use both call conventions with the same resolver
+symbol and the same TLS tuple. The exact paired relocation kind must
+match the opcode and prefixes in the 16-byte sequence. IE requests
+set DF_STATIC_TLS and require
 available static TLS space. The loader resolves the descriptors from
 .rela.dyn. The output contains no predetermined module IDs or TP offsets.
 
@@ -187,6 +192,11 @@ object. It checks both dependency orders, repeated and mixed uses,
 late loading into a multithreaded process, distinct addresses and
 writes, and rejection of damaged input sequences and output records.
 The Lean consumer also runs against GNU ld and Bald providers.
+[Indirect call tests](../verification/link_dynamic_tls_indirect.py)
+cover GCC and Clang, with and without assembler relaxation, direct
+and indirect calls in separate files, and malformed opcodes, addends,
+offsets and symbol indices. The glibc PIE replay also checks both
+resolver conventions during startup and on a worker thread.
 [The multi-object replay](../verification/link_dynamic_tls_objects.py)
 adds GCC and Clang function sections in both input orders, a constructor,
 regular GOT and PLT entries and both binding modes. It rejects a local

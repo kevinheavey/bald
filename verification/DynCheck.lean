@@ -267,6 +267,7 @@ run_cmd do
     ``LinkReference.Dynamic.TlsUse.split_exact, ``LinkReference.Dynamic.TlsUse.isolated,
     ``LinkReference.Dynamic.TlsUse.intact, ``LinkReference.Dynamic.TlsUse.packedInstruction,
     ``LinkReference.Dynamic.TlsUse.linked, ``LinkReference.Dynamic.TlsUse.access,
+    ``LinkReference.Dynamic.TlsUse.indirectResolver,
     ``LinkReference.Dynamic.TlsUse.resolver, ``LinkReference.Dynamic.TlsUse.providerAddress,
     ``LinkReference.Dynamic.TlsUse.dynamicAddress, ``LinkReference.Dynamic.TlsUse.firstDynamic,
     ``Dynamic.Shard.Bits.mask,

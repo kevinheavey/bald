@@ -1,7 +1,7 @@
 import LinkReferenceDynamicTlsBatch
 
 /-! Reopen the consumer's physical symbol and relocation tables. Check
-ordinary fields, TLS instruction bytes and the shared resolver PLT
+ordinary fields, TLS instruction bytes and resolver call targets
 against the same load map. -/
 namespace LinkReference.Dynamic.TlsUse
 open Relr.Elf
@@ -11,7 +11,8 @@ open Relr.Dynamic.PltX86 (disp fits)
 def Resolvers (x : Image) (o : Relr.Dynamic.Mixed.Image) :=
   let i := indexOf x.job.imports resolverName
   ∀ u ∈ x.sites, u.slot.model = .gd →
-    u.call i ∈ x.job.calls ∧ o.raw[i]? = some ⟨resolverName,0x12,0,0,0⟩ ∧
+    (if viaGot u.callKind then u.access i ∈ x.job.fixups.indirect else u.call i ∈ x.job.calls) ∧
+      o.raw[i]? = some ⟨resolverName,0x12,0,0,0⟩ ∧
       o.ver.entries[i]? = some (some ⟨ascii "GLIBC_2.3",false,some loader⟩)
 
 def Bindings (x : Image) (o : Relr.Dynamic.Mixed.Image) :=
@@ -62,13 +63,17 @@ def Ordinary (x : Image) (b : ByteArray) :=
   let m := x.layout.spots
   let j := x.job
   LinkLayout.Valid ⟨b.size,j.fields m ++ j.fixups.fields m,bytes b⟩ ∧
-  (∀ r ∈ j.fixups.indirect, r.operand.Intact b (addr m ".text"+r.offset)) ∧
+  (∀ r ∈ j.fixups.indirect,
+    let p := addr m ".text"+r.offset
+    let dest := j.fixups.target m r
+    r.operand.Intact b p ∧ fits dest (p+r.operand.width) ∧
+      number b p 4 = disp dest (p+r.operand.width)) ∧
   (∀ r ∈ j.fixups.fixed, r.operand.Intact b (addr m ".text"+r.offset)) ∧
   (requests x).Pairwise fun a d =>
     a.offset + width a ≤ d.offset ∨ d.offset + width d ≤ a.offset
 
 instance (x b) : Decidable (Ordinary x b) := by
-  unfold Ordinary
+  unfold Ordinary fits
   infer_instance
 
 structure Certificate (x : Image) (b : ByteArray) where

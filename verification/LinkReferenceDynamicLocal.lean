@@ -45,11 +45,12 @@ def Action.thread : Action → Option ExecTls.Use
 
 def Action.symbolic : Action → Option Reference
   | .dynamic r => some r
-  | .imported u i => if u.slot.model == .gd then some (u.call i) else none
+  | .imported u i => if u.slot.model == .gd && !TlsUse.viaGot u.callKind then some (u.call i) else none
   | _ => none
 
 def Action.access : Action → Option Access
   | .got r | .lea r => some r
+  | .imported u i => if u.slot.model == .gd && TlsUse.viaGot u.callKind then some (u.access i) else none
   | _ => none
 
 def Action.load : Action → Option Access

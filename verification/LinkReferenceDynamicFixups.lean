@@ -32,6 +32,7 @@ inductive GotOperand where
   | compareZero
   | compare (rex modrm : Nat)
   | load (rex modrm : Nat)
+  deriving DecidableEq
 
 def GotOperand.opcode : GotOperand → List Nat
   | .call => [0xff,0x15]
@@ -104,6 +105,7 @@ structure Access where
   offset : Nat
   sym : Nat
   operand : GotOperand
+  deriving DecidableEq
 
 structure Anchor where
   label : String

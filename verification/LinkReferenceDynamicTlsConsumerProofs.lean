@@ -1,5 +1,6 @@
 import LinkReferenceDynamicTlsConsumer
 import LinkReferenceOrigin
+import LinkReferenceDynamicGotProofs
 
 namespace LinkReference.Dynamic.TlsUse
 open Relr.Elf Relr.Elf.Objects Relr.Dynamic.PltX86
@@ -7,7 +8,7 @@ open Relr.Dynamic.Runtime (Record records)
 
 variable {x : Image} {b : ByteArray} {u : Use}
 
-/-- No skipped call marker, spare PLT32, or overlapping instructions. -/
+/-- No skipped marker, spare resolver call, or overlapping instructions. -/
 theorem input_exact {f : FileInfo} {text : Section} {rs : List Record} {helper : Nat} {us : List Use}
     (ok : uses b f text rs helper = .ok us) :
     rs = us.flatMap (·.input helper) ∧
@@ -135,7 +136,7 @@ theorem intact (c : Certificate x b) (hu : u ∈ x.sites) :
 /-- The instruction bytes on either side of a packed field come from
 the actual input object, even for two sites sharing one GOT slot. -/
 theorem packedInstruction (c : Certificate x b) {src : ByteArray} {f : FileInfo}
-    {t : Section} {r : Record} {base : Nat} (input : decode src f t r = .ok u)
+    {t : Section} {r : Record} {base kind : Nat} (input : decode src f t r kind = .ok u)
     (site : {u with field := base+u.field} ∈ x.sites) :
     let p := addr x.layout.spots ".text"+(base+u.field)
     let n := u.field-u.start
@@ -153,10 +154,10 @@ theorem packedInstruction (c : Certificate x b) {src : ByteArray} {f : FileInfo}
     cases input
     simpa only [field,Use.start,Relr.Store.read,List.length_map,List.length_range] using h
 
-/-- Each GD sequence calls the shared PLT entry whose JUMP_SLOT
+/-- Each direct GD sequence calls the shared PLT entry whose JUMP_SLOT
 names the loader's GLIBC_2.3 service. -/
 theorem resolver (c : Certificate x b) (hu : u ∈ x.sites) (gd : u.slot.model = .gd)
-    (bias : Nat) :
+    (direct : viaGot u.callKind = false) (bias : Nat) :
     let m := x.layout.spots
     let i := indexOf x.job.imports resolverName
     let k := x.job.jumps.idxOf i
@@ -170,6 +171,7 @@ theorem resolver (c : Certificate x b) (hu : u ∈ x.sites) (gd : u.slot.model =
   let i := indexOf x.job.imports resolverName
   let r := u.call i
   obtain ⟨member,symbol,ver⟩ := resolve u hu gd
+  simp only [direct,Bool.false_eq_true,↓reduceIte] at member
   obtain ⟨fit,call⟩ := c.calls.2.2 r member
   have named : i ∈ x.job.jumps := List.mem_eraseDups.mpr (List.mem_map_of_mem member)
   have lt := List.idxOf_lt_length_iff.mpr named
@@ -179,6 +181,42 @@ theorem resolver (c : Certificate x b) (hu : u ∈ x.sites) (gd : u.slot.model =
   simp only [dest,nextPC,Use.call,r,i] at call fit
   rw [call]
   exact displacement fit bias
+
+/-- With -fno-plt, the resolver call is RIP-relative to a shared
+GLOB_DAT word. Its ordinary GOT slot precedes the TLS tuples and
+uses the same exact ABI version as the PLT form. -/
+theorem indirectResolver (c : Certificate x b) (hu : u ∈ x.sites) (gd : u.slot.model = .gd)
+    (got : viaGot u.callKind) (bias : Nat) :
+    let m := x.layout.spots
+    let i := indexOf x.job.imports resolverName
+    let p := addr m ".text"+(u.field+8)
+    let site := x.job.fixups.target m (u.access i)
+    GotOperand.call.Intact b p ∧
+    rip (bias+(p+4)) (number b p 4) = bias+site ∧
+    site+8 ≤ addr m ".got"+first x.job ∧
+    c.obj.raw[i]? = some ⟨resolverName,0x12,0,0,0⟩ ∧
+    c.obj.ver.entries[i]? = some (some ⟨ascii "GLIBC_2.3",false,some loader⟩) ∧
+    ∃ rs, records c.obj = .ok rs ∧ Record.mk site 6 i 0 false ∈ rs := by
+  intro m i p site
+  obtain ⟨_,_,_,_,_,_,_,_,_,resolve,_⟩ := c.published
+  obtain ⟨member,symbol,ver⟩ := resolve u hu gd
+  simp only [got,↓reduceIte] at member
+  obtain ⟨op,fit,call⟩ := c.ordinary.2.1 (u.access i) member
+  have idx := Fixups.slot member
+  have pos := List.mk_mem_indexed_iff_getElem?.mpr idx
+  have lt := (List.getElem?_eq_some_iff.mp idx).1
+  have rela : Rela.mk ".got" (8*x.job.fixups.slots.idxOf i) 6 i 0 ∈
+      x.job.fixups.relas m x.job.output.packRelative :=
+    List.mem_append_left _ (List.mem_map_of_mem pos)
+  have rowAt := List.mem_map_of_mem (f := row m) rela
+  refine ⟨op,?_,?_,symbol,ver,requests x,c.relocated,?_⟩
+  · rw [show number b p 4 = _ from call]
+    exact displacement fit bias
+  · change x.job.fixups.slots.idxOf i < x.job.fixups.slots.length at lt
+    change addr m ".got"+8*x.job.fixups.slots.idxOf i+8 ≤ _
+    unfold first
+    omega
+  · exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ rowAt))
 
 open Relr.Dynamic.Tls (Block Binding dtpoff dtpmod tpoff gd ie desc runDesc)
 
