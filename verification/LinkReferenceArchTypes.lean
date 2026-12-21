@@ -47,7 +47,6 @@ def Fixup.destination (r : Fixup) (j : Job) (l : Layout := layout j) : Int :=
 
 def Fixup.gotKey (r : Fixup) : ResultOf Nat := do
   let some k := r.key | throw "expected symbol for GOT relocation"
-  need (r.addend == 0) "unexpected GOT addend"
   return k
 
 def Fixup.slot (r : Fixup) (j : Job) (l : Layout := layout j) : ResultOf Nat := do
@@ -55,6 +54,17 @@ def Fixup.slot (r : Fixup) (j : Job) (l : Layout := layout j) : ResultOf Nat := 
 
 def Fixup.place (r : Fixup) (j : Job) (l : Layout := layout j) :=
   (atId l r.owner).address + r.offset
+
+/-- A static PLT reference to a defined function uses the function itself.
+A resolved slot or a place-relative weak symbol can supply a different
+base, without changing the addend or the field location. -/
+def Fixup.withBase (r : Fixup) (addr : Nat) : Fixup :=
+  {r with operand := none, addend := (addr : Int) + r.addend}
+
+def Fixup.relative32 (r : Fixup) (j : Job) (l : Layout) : ResultOf (List Site) := do
+  let delta := r.destination j l - r.place j l
+  need (decide (-2147483648 ≤ delta ∧ delta < 2147483648)) "signed PC-relative word out of range"
+  return [r.field .pc32]
 
 /-- Lower already encoded instructions to checked, non-overlapping
 word writes. The common writer still owns serialization and file bounds. -/
@@ -81,6 +91,7 @@ structure Backend where
   compose : Nat → Nat → Bool := fun _ _ => false
   relaxHint : Nat → Nat → Bool := fun _ _ => false
   got : Nat → Bool := fun _ => false
+  gotAddend : Nat → Bool := fun _ => false
   relocate : Job → List Fixup → ResultOf Job
 
 end LinkReference.Arch

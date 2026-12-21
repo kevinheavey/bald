@@ -111,11 +111,28 @@ duplicates, and that a successful address lookup identifies the
 eight bytes containing the final symbol value or zero for an
 unresolved weak reference.
 
-The supported references use a symbol and zero addend. AArch64 uses
+The instruction forms use a symbol and zero addend. AArch64 uses
 ADR_GOT_PAGE with LD64_GOT_LO12_NC, LD64_GOTPAGE_LO15, or a literal
 GOT_LD_PREL19. RISC-V uses GOT_HI20 with anchored PCREL_LO12_I/S.
 The tests include Clang PIC and a script that puts two adjacent
 slots on opposite sides of a page boundary.
+
+## Relative pointer tables
+
+AArch64 PREL32 and RV64 32_PCREL share a signed 32-bit field with
+PLT32 on both targets. A defined PLT32 target in a static executable
+is the function itself. For an unresolved weak PLT32, the reference
+follows Bald and uses the address of the field on AArch64 and zero
+on RV64. LLD uses the field address on RV64 too, so its weak result
+can fail this audit. Offsets outside the signed range are rejected.
+
+RV64 GOT32_PCREL uses the same check with the address of the GOT slot.
+The addend applies to the slot address, even during code relaxation.
+The [readback proof](../verification/LinkReferenceArchLoad.lean)
+recovers the exact target plus addend from the signed word and its
+mapped address. The [table tests](../verification/link_arch_tables.py)
+call functions through the words, including a GOT lookup linked to
+a compressed tail call, and check the signed limits.
 
 ## AArch64
 

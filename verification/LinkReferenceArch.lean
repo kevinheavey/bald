@@ -110,7 +110,9 @@ def prepare (arch : Backend) (objects : List ByteArray) (gc : Bool) (opt : LinkO
   let j ← selectParts gc opt .reference i parts abs
   let rows := (inputs.flatMap (·.2.1)).filter fun r => j.parts.any (·.block.id == r.owner)
   let (j,live,frames) ← Frame.reserve arch.machine j (inputs.flatMap (·.2.2)) rows
-  let uses ← (live.filter fun r => arch.got r.code).mapM Fixup.gotKey
+  let uses ← (live.filter fun r => arch.got r.code).mapM fun r => do
+    need (r.addend == 0 || arch.gotAddend r.code) "unexpected GOT addend"
+    r.gotKey
   let placed ← Got.reserve j uses
   return ⟨arch,placed,live,frames⟩
 

@@ -2,12 +2,14 @@ import LinkReferenceArch
 
 /-! AArch64 ELF64 data, immediate and small PC-relative fields. -/
 namespace LinkReference.AArch64
-open Arch LinkPlan LinkObjects
+open Arch LinkPlan LinkObjects LinkResolve
 open Relr.Elf (need)
 
 /-- A halfword and the ABS32 field accept either a zero-extended
 or a sign-extended input. A PREL displacement must fit signed. -/
-def data (r : Fixup) (dest : Int) (pc : Nat) : ResultOf (List Site) := do
+def data (j : Job) (r : Fixup) (l : Layout) : ResultOf (List Site) := do
+  let dest := r.destination j l
+  let pc := r.place j l
   let delta := dest - pc
   match r.code with
   | 257 => return [r.field .abs64]
@@ -18,9 +20,11 @@ def data (r : Fixup) (dest : Int) (pc : Nat) : ResultOf (List Site) := do
     need (decide (-32768 ≤ dest ∧ dest < 65536)) "ABS16 out of range"
     return half r.owner r.offset (dest % 65536).toNat
   | 260 => return [r.field .pc64]
-  | 261 =>
-    need (decide (-2147483648 ≤ delta ∧ delta < 2147483648)) "PREL32 out of range"
-    return [r.field .pc32]
+  | 261 => r.relative32 j l
+  | 314 => -- AAELF64 uses P for an unresolved weak PLT32 reference.
+    if r.operand.any Ref.weak && (r.winner j).isNone then
+      return ← (r.withBase pc).relative32 j l
+    r.relative32 j l
   | 262 =>
     need (decide (-32768 ≤ delta ∧ delta < 32768)) "PREL16 out of range"
     return half r.owner r.offset (delta % 65536).toNat

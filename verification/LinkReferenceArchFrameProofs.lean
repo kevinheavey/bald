@@ -113,12 +113,7 @@ theorem initial_pc {arch j l b id off r} (ok : Audit.Accepts arch j l b)
     mapRange (segments b) b.size pc 4 = some file ∧
     (Form.signed.extend (number b file 4) + (↑pc : Int)) % modulus =
       r.pc.destination j l % modulus := by
-  have reach := (Arch.loaded ok).fields _ mem
-  have valid := ok.2.2.2.2
-  have bits := LinkLayout.loaded_ok valid.valid (valid.field mem)
-  refine ⟨reach.1,?_⟩
-  rw [Fixup.destination,Fixup.winner,lookup_oracle]
-  exact bits
+  exact pc32_read (r := {r.pc with owner := id, offset := off+8}) ok mem
 
 /-- Read both structural words and the relocated PC from a successful
 build. The payload can include separately relocated RISC-V differences. -/

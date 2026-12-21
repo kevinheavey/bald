@@ -47,7 +47,7 @@ def arm (v : View) (rs : List Fixup) (r : Fixup) (pc : Nat) : Option Int := do
   let w ← v.read pc r.width
   match r.code with
   | 257 | 258 | 259 => return w
-  | 260 | 261 | 262 =>
+  | 260 | 261 | 262 | 314 =>
     let size : Int := 256^r.width
     return ↑pc + (if ↑w < size/2 then ↑w else ↑w-size)
   | 282 | 283 =>
@@ -73,7 +73,7 @@ private def rvLow (j : Job) (r low : Fixup) : Bool :=
     d.sectionId == r.owner && d.value == r.offset
 
 def rv (v : View) (j : Job) (rs : List Fixup) (r : Fixup) (pc : Nat) : Option Int := do
-  guard ([1,2,16,17,18,19,20,23,26,44,45,57].contains r.code)
+  guard ([1,2,16,17,18,19,20,23,26,41,44,45,57,59].contains r.code)
   if r.width == 0 then
     let low ← v.read pc 4
     let source := low/32768%32
@@ -84,7 +84,10 @@ def rv (v : View) (j : Job) (rs : List Fixup) (r : Fixup) (pc : Nat) : Option In
   let w ← v.read pc r.width
   match r.code with
   | 1 | 2 => return w
-  | 57 => return ↑pc + (if w < 2^31 then (↑w : Int) else ↑w-2^32)
+  | 41 | 57 | 59 =>
+    let addr := ↑pc + (if w < 2^31 then (↑w : Int) else ↑w-2^32)
+    -- Infer the slot itself, even if the table word points inside it.
+    return if r.code == 41 then addr - r.addend else addr
   | 16 => return ↑pc + RiscV.branchDelta w
   | 44 => return ↑pc + RiscV.cbDelta w
   | 17 | 18 | 19 | 45 =>

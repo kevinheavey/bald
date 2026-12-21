@@ -19,6 +19,7 @@ from link_arch_isa import regions
 from link_arch_pairs import pairs
 from link_arch_relax import alignment, cascade, widths
 from link_arch_riscv import addresses, compiler, control, differences
+from link_arch_tables import tables
 from link_arch_veneers import veneers
 from link_arch_tools import (assemble, compare, damage, distant, execute, reference, reject,
                              signed, word, word_at)
@@ -350,6 +351,7 @@ def main():
         gnu_frames(args)
         archives(args)
         static_got(args)
+        tables(args)
         pairs(args)
         audits(args)
 
