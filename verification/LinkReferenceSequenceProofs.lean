@@ -211,8 +211,8 @@ end
 the prefix to its left. The last group is the ordinary request pool. -/
 inductive Processes (opt : LinkOptions) (gc : Bool) :
     List ByteArray → List Stage → Request → Prop
-  | done {reg} : Processes opt gc reg [] ⟨reg,[],gc,opt⟩
-  | last {reg libs} : Processes opt gc reg [.group libs] ⟨reg,libs,gc,opt⟩
+  | done {reg} : Processes opt gc reg [] ⟨reg,[],gc,opt,.code⟩
+  | last {reg libs} : Processes opt gc reg [.group libs] ⟨reg,libs,gc,opt,.code⟩
   | required {reg xs files rest r} : Whole.expand reg.length xs = .ok files →
       Processes opt gc (reg ++ files) rest r → Processes opt gc reg (.required xs :: rest) r
   | search {reg libs picked next rest r} : Search opt reg libs picked →

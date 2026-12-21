@@ -26,10 +26,6 @@ def edge (parts : List Part) (secName : Name) (stop : Bool) : Option Edge :=
     some ⟨secName,⟨xs,ok.1,ok.2.1,ok.2.2⟩,stop,ids⟩
   else none
 
-def surviving (i : Input) (parts : List Part) :=
-  let s : Source := ⟨i,parts.map Part.block,[],false⟩
-  selectBy s Part.block parts
-
 def requests (i : Input) (parts : List Part) : List Edge :=
   let ps := surviving i parts
   let names := ((ps.map (LinkArrays.canonical ∘ Part.name)).filter named).eraseDups

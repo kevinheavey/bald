@@ -324,21 +324,34 @@ alignment and entry size.
 Each selected array survives `--gc-sections` and retains its callbacks
 even without a reference to either endpoint. An array alone does not
 extract an archive member. The linker supplies hidden absolute endpoints
-on demand for nonempty arrays after ordinary symbol resolution.
+on demand after ordinary symbol resolution.
 The [full audit](../verification/LinkArrayAudit.lean) also accepts the
 local symbols emitted by GNU ld and Bald. It checks the typed array
 header and uses it to locate anonymous pointers. Stripped audits need a
 reachable address as for other section ranges. Script placement and
 the runtime profile do not support these arrays.
 
+Startup code can name all three ranges even when some are
+[empty](../verification/LinkReferenceEmpty.lean). If no contribution
+survives archive and COMDAT selection, the two generated endpoints
+are equal. Lean and Bald use the address of the first executable load.
+The [auditor](../verification/LinkReferenceEmptyAudit.lean) also accepts
+GNU ld's convention of placing empty ranges at the start of writable
+data, after any earlier arrays. Without a writable load it computes
+the corresponding address from the ends of text and read-only data.
+One convention must account for every generated empty endpoint in
+the image, including in a stripped audit.
+
 The [input and ordering proofs](../verification/LinkReferenceArrayProofs.lean)
 cover retention, numeric priorities, ties and emitted ELF section types.
 The [image proofs](../verification/LinkReferenceArrayImage.lean) show
 that the pointer arrays have no padding and recover eight-byte pointers
 from their input relocation and symbol slots. The
+[empty range proofs](../verification/LinkReferenceEmptyProofs.lean)
+establish absence, equal addresses and hidden symbol rows. The
 [tests](../verification/link_reference_arrays.py) run GCC and Clang
-programs with callbacks in a thin archive and reject exchanged pointers,
-incorrect endpoints and malformed headers.
+programs with and without callbacks in a thin archive and reject
+exchanged pointers, incorrect endpoints and malformed headers.
 
 ## Packed layout
 

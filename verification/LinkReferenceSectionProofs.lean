@@ -125,7 +125,7 @@ theorem winner (ok : provide r v = .ok (some p)) (m : x ∈ p.supplied) :
     exact (claims x m).2
   · change p.final.job.options.marked x.edge.name.bytes
     rw [options_eq parsed]
-    exact List.any_eq_true.mpr ⟨x.marker,List.mem_append_right _ (List.mem_map_of_mem m),
+    exact List.any_eq_true.mpr ⟨x.marker,List.mem_append_right _ (List.mem_append_right _ (List.mem_map_of_mem m)),
       beq_iff_eq.mpr rfl⟩
 
 /-- The group's extent is determined after grouping and alignment.
@@ -184,6 +184,6 @@ theorem rooted (ok : provide r v = .ok (some p)) (m : x ∈ p.supplied) {id : Na
   apply List.mem_append_right
   obtain ⟨pair,present,rfl⟩ := List.mem_map.mp hint
   exact List.mem_map.mpr ⟨pair,List.mem_eraseDups.mpr (List.mem_flatMap.mpr
-    ⟨x.marker,List.mem_append_right _ (List.mem_map_of_mem m),present⟩),rfl⟩
+    ⟨x.marker,List.mem_append_right _ (List.mem_append_right _ (List.mem_map_of_mem m)),present⟩),rfl⟩
 
 end LinkReference.SectionBounds

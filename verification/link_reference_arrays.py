@@ -67,14 +67,16 @@ def compiled(ref, producers, cc):
             "-o", obj, "-", source=source)
         return obj
 
-    start = compile_c("start", """
+    startup = """
         typedef void (*Fn)(void);
         extern Fn __preinit_array_start[], __preinit_array_end[];
         extern Fn __init_array_start[], __init_array_end[];
         extern Fn __fini_array_start[], __fini_array_end[];
         extern volatile int result;
+        #ifdef WITH_PREINIT
         static void first(void) { result = 1; }
         __attribute__((section(".preinit_array"),used)) static Fn pre = first;
+        #endif
         __attribute__((force_align_arg_pointer,noreturn))
         void _start(void) {
             for (Fn *p = __preinit_array_start; p < __preinit_array_end; ++p) (*p)();
@@ -83,7 +85,8 @@ def compiled(ref, producers, cc):
             __asm__ volatile("syscall" : : "a"(60), "D"(result) : "rcx","r11","memory");
             __builtin_unreachable();
         }
-    """)
+    """
+    start = compile_c("start", "#define WITH_PREINIT\n" + startup)
     # Clang writes .init_array.102 and GCC writes .init_array.00102.
     # Lexical order would put Clang's priority 1000 ahead of 102.
     callbacks = compile_c("callbacks", """
@@ -112,6 +115,98 @@ def compiled(ref, producers, cc):
             damaged(ref, inputs, path)
             merged = pooled(ref, f"arrays-{cc}", inputs)
             require(merged.read_bytes() == path.read_bytes(), cc)
+
+    # The same startup loops must work when some or all families
+    # are empty. Their declarations cannot pull a dormant callback.
+    loops = compile_c("loops", startup)
+    for present in [False, True]:
+        case = f"arrays-{cc}-init-{int(present)}"
+        body = "volatile int result = 42;"
+        if present:
+            body = """
+                volatile int result = 41;
+                __attribute__((constructor)) static void increment(void) { ++result; }
+            """
+        inputs = ["--gc-sections", loops, compile_c(f"init-{int(present)}", body), archive]
+        for tool, path in images(ref, producers, case, inputs, 42):
+            stripped(ref, path, inputs)
+            names = symbols(path)
+            require("never_needed" not in names and "last" not in names, path)
+            for family in ["preinit", "init", "fini"]:
+                if present and family == "init":
+                    contents(path, family, 14, ["increment"], tool == ref)
+                else:
+                    empty_range(path, names, family, tool == ref)
+            if tool == ref:
+                require(pooled(ref, case, inputs).read_bytes() == path.read_bytes(), case)
+
+
+def empty_range(path, names, family, reference):
+    start = f"__{family}_array_start"
+    end = f"__{family}_array_end"
+    addr = names[start][0]
+    require(addr and names[end][0] == addr, (path, family, names))
+    if reference:
+        data = path.read_bytes()
+        for name in [start, end]:
+            pos = symbol_position(data, name)
+            require(struct.unpack_from("<BBH", data, pos+4) == (16, 2, 0xfff1), name)
+    return addr
+
+
+def empty_arrays(ref, producers):
+    # No writable load in GNU ld's output. Vary the end of read-only data.
+    for length in [0, 3, 8]:
+        case = f"empty-arrays-{length}"
+        obj = assemble(case, """
+            .global _start, endpoints
+            .weak __init_array_end
+            _start: lea endpoints(%rip),%rsi
+                    mov $42,%edi
+                    mov $60,%eax
+                    syscall
+            .balign 8
+            endpoints:
+                .quad __preinit_array_start, __preinit_array_end
+                .quad __init_array_start, __init_array_end
+                .quad __fini_array_start, __fini_array_end
+        """ + (f"""
+                .quad payload
+            .section .rodata
+            .global payload
+            payload: .fill {length},1,1
+        """ if length else ""))
+        for tool, path in images(ref, producers, case, [obj], 42):
+            stripped(ref, path, [obj])
+            data = path.read_bytes()
+            names = symbols(path)
+            offset = at(data, names["endpoints"][0])
+            for i, family in enumerate(["preinit", "init", "fini"]):
+                addr = empty_range(path, names, family, tool == ref)
+                require(struct.unpack_from("<QQ", data, offset+16*i) == (addr, addr), path)
+            # Changing a single relocated endpoint must fail even if
+            # symbol metadata still looks consistent.
+            bad = bytearray(data)
+            bad[offset+24] ^= 8
+            Path("stale-empty").write_bytes(bad)
+            reason = "stale linker-defined symbol" if tool == "ld.bfd" else "observed bytes"
+            run(ref, "--audit", "stale-empty", obj, failure=reason)
+            stripped(ref, "stale-empty", [obj], "observed bytes")
+            if tool != ref:
+                continue
+            run(ref, "--check", "stale-empty", obj, failure="image does not satisfy")
+            if not length:
+                # Both words agree with the writable-data convention,
+                # but other families still use the executable address.
+                pos = symbol_position(data, "__init_array_start")
+                end = symbol_position(data, "__init_array_end")
+                mixed = bytearray(data)
+                addr = names["__init_array_start"][0] + 4096
+                for slot in [pos+8, end+8, offset+16, offset+24]:
+                    struct.pack_into("<Q", mixed, slot, addr)
+                Path("mixed-empty").write_bytes(mixed)
+                run(ref, "--audit", "mixed-empty", obj, failure="stale linker-defined symbol")
+                stripped(ref, "mixed-empty", [obj], "observed bytes")
 
 
 def retained(ref, producers):
@@ -159,5 +254,6 @@ def check_arrays(ref, producers):
     for cc in ["gcc", "clang"]:
         if cc == "gcc" or shutil.which(cc):
             compiled(ref, producers, cc)
+    empty_arrays(ref, producers)
     retained(ref, producers)
     print("Static ELF function pointer arrays, priority order, GC and boundary checks passed")

@@ -618,8 +618,8 @@ def check(ref, producers):
         choose: mov __dso_handle(%rip),%eax
                 ret
         .section .data.dead,"aw",@progbits
-        .weak __init_array_end
-        .quad __init_array_end
+        .weak __rela_iplt_end
+        .quad __rela_iplt_end
     """)
     supplied = assemble("supplied", """
         .data
@@ -1689,7 +1689,7 @@ def check(ref, producers):
         run(ref, "--check", "local-names", *inputs, failure="image does not satisfy")
         rejected += 2
     # A weak reference can still denote a nonzero, linker-provided value.
-    for spelling in ["_DYNAMIC", "__init_array_end",
+    for spelling in ["_DYNAMIC", "__rela_iplt_end",
                      "__GNU_EH_FRAME_HDR", "__start_payload", "__stop_payload"]:
         reserved = assemble("reserved", f"""
             .weak {spelling}

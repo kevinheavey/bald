@@ -8,11 +8,16 @@ unsupported semantics rather than silently omit a live contribution. -/
 namespace LinkReference
 open LinkObjects LinkPlan LinkResolve Relr.Elf Relr.Elf.Objects
 
+/-- Placement convention for an absent ELF callback array. -/
+inductive ArrayAnchor where
+  | code | data
+
 structure Request where
   regular : List ByteArray
   archives : List Archive := []
   gc : Bool := false
   options : LinkOptions := {}
+  arrayAnchor : ArrayAnchor := .code
 
 /-- Only ASCII C identifiers admit automatic section bounds. -/
 def identifier : List Nat → Bool

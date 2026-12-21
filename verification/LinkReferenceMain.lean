@@ -1,6 +1,6 @@
 import LinkReferenceArchArchive
 import LinkReferenceArchAudit
-import LinkReferenceEntityLink
+import LinkReferenceEmptyAudit
 import LinkReferenceRuntimeImage
 import LinkReferenceStripped
 import LinkReferenceSequence
@@ -230,7 +230,7 @@ def main (args : List String) : IO Unit := do
     match request with
     | .inl (r,profile) =>
       if let .runtime := profile then throw (IO.userError "runtime images require --check")
-      let _ ← IO.ofExcept (Entities.audit r (← IO.FS.readBinFile name) stripped)
+      let _ ← IO.ofExcept (EmptyArrays.audit r (← IO.FS.readBinFile name) stripped)
       pure ()
     | .inr p =>
       let _ ← IO.ofExcept (Arch.audit p (← IO.FS.readBinFile name) stripped)

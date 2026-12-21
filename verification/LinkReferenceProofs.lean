@@ -1,3 +1,4 @@
+import LinkReferenceEmptyProofs
 import LinkReferenceArrayImage
 import LinkReferenceUnwindProofs
 import LinkReferenceTlsProofs
@@ -72,6 +73,7 @@ run_cmd do
       ``NameIndex.compiled,
       ``Packing.Buckets.equivalent, ``Packing.Buckets.compiled,
       ``LinkObjects.input_order, ``LinkObjects.priority_plan,
+      ``EmptyArrays.supplied, ``EmptyArrays.equal, ``EmptyArrays.hidden, ``EmptyArrays.published, ``EmptyArrays.audited,
       ``Arrays.selected, ``Arrays.source, ``Arrays.ordered, ``Arrays.header, ``Arrays.dense, ``Arrays.callback,
       ``Packing.coalesced, ``Packing.maximal, ``Packing.ascending,
       ``Packing.runs_bound, ``Packing.program_bound,

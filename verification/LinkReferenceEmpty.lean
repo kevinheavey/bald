@@ -1,0 +1,64 @@
+import LinkReferenceSequence
+
+/-! Freestanding startup code can name all three arrays unconditionally.
+Determine absence after archive extraction and COMDAT selection. Every
+selected callback array is a GC root. -/
+namespace LinkReference
+open LinkObjects LinkPlan LinkResolve Relr.Elf
+
+def SectionBounds.surviving (i : Input) (parts : List Part) :=
+  let s : Source := ⟨i,parts.map Part.block,[],false⟩
+  selectBy s Part.block parts
+
+namespace EmptyArrays
+open LinkArrays
+
+def absent (ps : List Part) (k : Family) :=
+  !ps.any fun p => family p.name == some k
+
+def prior (ps : List Part) (k : Family) :=
+  ((ps.filter fun p => (family p.name).any fun f => f.rank < k.rank).map Part.size).sum
+
+structure Spec where
+  family : Family
+  stop : Bool
+  anchor : ArrayAnchor
+  offset : Nat
+
+private theorem valid (k : Family) (stop : Bool) :
+    let xs := k.marker stop
+    xs ≠ [] ∧ 0 ∉ xs ∧ ∀ x ∈ xs, x < 256 := by
+  cases k <;> cases stop <;> decide
+
+def Spec.name (z : Spec) : SymbolName :=
+  let h := valid z.family z.stop
+  ⟨z.family.marker z.stop,h.1,h.2.1,h.2.2⟩
+
+def candidates (r : Request) (i : Input) (parts : List Part) : List Spec :=
+  if r.options.script.isSome then [] else
+  let ps := SectionBounds.surviving i parts
+  ([Family.preinit,.init,.fini].filter (absent ps)).flatMap fun k =>
+    [false,true].map fun stop => ⟨k,stop,r.arrayAnchor,prior ps k⟩
+
+/-- Without a writable load, GNU ld's default script advances to the
+read-only page after text. DATA_SEGMENT_ALIGN can use the next page
+boundary when the region is empty. Padding to a final eight-byte
+word instead preserves the offset of the last read-only byte. -/
+def dataPage (ls : List Program) : Nat :=
+  let last := ls.foldl (fun n p =>
+    let stop := p.segment.vaddr+p.segment.memsz
+    max n (if p.flags &&& 1 != 0 then up stop else stop)) 0
+  if last % 8 == 0 then up last else last + page
+
+/-- An empty range has no loaded bytes. Bald anchors both endpoints
+at the first executable load. GNU ld places them among the callback
+arrays at the start of writable data or its corresponding page. -/
+def value (programs : List Program) (z : Spec) : Nat :=
+  let ls := programs.filter fun p => p.segment.kind == 1
+  let base := fun flag => (ls.find? (fun p => p.flags &&& flag != 0)).map (·.segment.vaddr)
+  match z.anchor with
+  | .code => (base 1).getD 0
+  | .data => (base 2).getD (dataPage ls) + z.offset
+
+end EmptyArrays
+end LinkReference
