@@ -19,7 +19,13 @@ struct SymbolRow<'a> {
     name: &'a [u8],
 }
 
-pub fn render(files: &[FileRef], resolution: &Resolution, layout: MapLayout<'_, '_>, demangle: bool) -> Vec<u8> {
+pub fn render(
+    out: &mut Vec<u8>,
+    files: &[FileRef],
+    resolution: &Resolution,
+    layout: MapLayout<'_, '_>,
+    demangle: bool,
+) {
     let width = if files.first().is_some_and(|file| file.elf32) { 8 } else { 16 };
     let mut positions = vec![usize::MAX; layout.outsecs.len()];
     for (position, &section) in layout.order.iter().enumerate() {
@@ -65,20 +71,20 @@ pub fn render(files: &[FileRef], resolution: &Resolution, layout: MapLayout<'_, 
     symbols.sort_by_key(|symbol| (symbol.row, symbol.value));
     let extras = extra_symbols::<true>(files, resolution, layout);
     let thunks = thunks(layout);
-    let mut out = Vec::with_capacity(128 * (rows.len() + symbols.len() + layout.order.len() + 1));
+    out.reserve(128 * (rows.len() + symbols.len() + layout.order.len() + 1));
     let _ = writeln!(out, "{:>width$} {:>width$} {:>8} {:>5} Out     In      Symbol", "VMA", "LMA", "Size", "Align");
     let mut row_index = 0;
     let mut symbol_index = 0;
     for (position, &section) in layout.order.iter().enumerate() {
         let output = &layout.outsecs[section];
-        prefix(&mut out, width, output.addr, output.lma.get(), output.size, output.align);
+        prefix(out, width, output.addr, output.lma.get(), output.size, output.align);
         out.extend_from_slice(&output.name);
         out.push(b'\n');
         if rows.get(row_index).is_none_or(|row| row.position != position)
             && !extras.iter().any(|extra| extra.output == section)
             && !thunks.iter().any(|(owner, _, _)| *owner == section)
         {
-            prefix(&mut out, width, output.addr, output.lma.get(), output.size, output.align);
+            prefix(out, width, output.addr, output.lma.get(), output.size, output.align);
             out.extend_from_slice(b"        <internal>:(");
             out.extend_from_slice(&output.name);
             out.extend_from_slice(b")\n");
@@ -90,7 +96,7 @@ pub fn render(files: &[FileRef], resolution: &Resolution, layout: MapLayout<'_, 
             let size = row.size;
             let address = output.addr + row.offset;
             let load = output.lma.get() + row.offset;
-            prefix(&mut out, width, address, load, size, header.sh_addralign.max(1));
+            prefix(out, width, address, load, size, header.sh_addralign.max(1));
             out.extend_from_slice(b"        ");
             out.extend_from_slice(&object.origin.source(object.name).display_bytes());
             out.extend_from_slice(b":(");
@@ -100,14 +106,7 @@ pub fn render(files: &[FileRef], resolution: &Resolution, layout: MapLayout<'_, 
             }
             out.extend_from_slice(b")\n");
             while let Some(symbol) = symbols.get(symbol_index).filter(|symbol| symbol.row == row_index) {
-                prefix(
-                    &mut out,
-                    width,
-                    symbol.value,
-                    load.wrapping_add(symbol.value.wrapping_sub(address)),
-                    symbol.size,
-                    1,
-                );
+                prefix(out, width, symbol.value, load.wrapping_add(symbol.value.wrapping_sub(address)), symbol.size, 1);
                 out.extend_from_slice(b"                ");
                 out.extend_from_slice(&symbol_name::<true>(symbol.name, demangle));
                 out.push(b'\n');
@@ -116,11 +115,11 @@ pub fn render(files: &[FileRef], resolution: &Resolution, layout: MapLayout<'_, 
             row_index += 1;
         }
         for &(_, address, size) in thunks.iter().filter(|(owner, _, _)| *owner == section) {
-            prefix(&mut out, width, address, output.lma.get() + address - output.addr, size, 4);
+            prefix(out, width, address, output.lma.get() + address - output.addr, size, 4);
             out.extend_from_slice(b"        <internal>:(.text.thunk)\n");
         }
         for extra in extras.iter().filter(|extra| extra.output == section) {
-            prefix(&mut out, width, extra.value, extra.value, extra.size, extra.align);
+            prefix(out, width, extra.value, extra.value, extra.size, extra.align);
             out.extend_from_slice(b"        ");
             if let Some(file) = extra.file {
                 out.extend_from_slice(&files[file].origin.source(files[file].name).display_bytes());
@@ -130,7 +129,7 @@ pub fn render(files: &[FileRef], resolution: &Resolution, layout: MapLayout<'_, 
                 out.extend_from_slice(&output.name);
                 out.extend_from_slice(b")\n");
             }
-            prefix(&mut out, width, extra.value, extra.value, extra.size, 1);
+            prefix(out, width, extra.value, extra.value, extra.size, 1);
             out.extend_from_slice(b"                ");
             out.extend_from_slice(&symbol_name::<true>(extra.name, demangle));
             out.push(b'\n');
@@ -140,13 +139,12 @@ pub fn render(files: &[FileRef], resolution: &Resolution, layout: MapLayout<'_, 
         for assign in script.symbol_assignments() {
             let Some(id) = resolution.lookup_idx(assign.name.as_bytes()) else { continue };
             let (global, value) = (&resolution.globals[id.index()], resolution.values.get(id).resolved_value());
-            prefix(&mut out, width, value, value, 0, 1);
+            prefix(out, width, value, value, 0, 1);
             out.extend_from_slice(b"                ");
             out.extend_from_slice(&symbol_name::<true>(global.name(), demangle));
             out.push(b'\n');
         }
     }
-    out
 }
 
 fn symbols<'a>(

@@ -4,8 +4,13 @@ use bald_input_types::{FileRef, GlobalId, InputSectionId};
 use bald_resolve_types::{Definition, Resolution};
 use std::io::Write;
 
-pub fn render(files: &[FileRef], resolution: &Resolution, layout: MapLayout<'_, '_>, demangle: bool) -> Vec<u8> {
-    let mut out = Vec::new();
+pub fn render(
+    out: &mut Vec<u8>,
+    files: &[FileRef],
+    resolution: &Resolution,
+    layout: MapLayout<'_, '_>,
+    demangle: bool,
+) {
     let elf32 = files.first().is_some_and(|file| file.elf32);
     let width = if elf32 { 10 } else { 18 };
     let _ = writeln!(out, "\nMemory Configuration\n");
@@ -110,10 +115,10 @@ pub fn render(files: &[FileRef], resolution: &Resolution, layout: MapLayout<'_, 
             object.origin.source(object.name).with_gnu_display_bytes(|name| out.extend_from_slice(name));
             out.push(b'\n');
             let count = remaining.iter().take_while(|entry| entry.0 == Some(input)).count();
-            print_symbols(&mut out, &remaining[..count]);
+            print_symbols(out, &remaining[..count]);
             remaining = &remaining[count..];
         }
-        print_symbols(&mut out, unplaced);
+        print_symbols(out, unplaced);
         for &(_, address, size) in thunks.iter().filter(|(owner, _, _)| *owner == id) {
             let _ = writeln!(out, " {:14} {address:#0width$x} {size:#10x} linker stubs", format!("{name}.stub"));
         }
@@ -146,5 +151,4 @@ pub fn render(files: &[FileRef], resolution: &Resolution, layout: MapLayout<'_, 
             );
         }
     }
-    out
 }

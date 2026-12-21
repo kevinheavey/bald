@@ -219,7 +219,8 @@ pub fn finish<'link>(
         let order: Vec<_> =
             (0..bin.outsecs.secs.len()).map(bald_layout_merge_types::OutputSectionId::from_usize_unchecked).collect();
         let mut map = archive.to_vec();
-        map.extend(bald_elf_map::render_map(
+        bald_elf_map::render_map_into(
+            &mut map,
             files,
             &*resolution,
             bald_elf_map::MapLayout {
@@ -232,7 +233,7 @@ pub fn finish<'link>(
                 script: args.elf.script.script_sections.as_deref(),
             },
             (lld, diagnostics.demangles()),
-        ));
+        );
         map
     })?;
     timer.phase("write");

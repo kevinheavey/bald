@@ -2241,6 +2241,46 @@ in the partial kernel diagnostic to 4% but raised Clang's to 7%. Leave
 the split depth up to the size of the piece and the existing worker
 pool. The eight-writer limit on the subsequent file copy is unchanged.
 
+## ELF linker maps on a Ryzen 9 7950X3D (2026-12-21)
+
+### Rendering directly after the archive report
+
+For a final or partial link, append the map to the buffer containing
+the archive member report. Append any cross-reference table last.
+The old concatenation copied the entire map even when neither of the
+other two reports was present.
+
+Whole-link times against `d9f23e8ba0` with `-Map`, warm ext4, caching
+off and automatic workers. The map and ELF file were byte-identical
+in each comparison. Four order-balanced pairs, two each for Chrome
+and Zed. The applications use the LLD map format unless marked GNU.
+
+| Map | Map MiB | Parent ms | Paired change | Completion change |
+| --- | ---: | ---: | ---: | ---: |
+| rustc-driver | 233 | 900 → 852 | −5.0% | −4.9% |
+| rustc-driver, no demangling | 235 | 639 → 575 | −10.0% | −8.8% |
+| rustc-driver, GNU | 212 | 1089 → 991 | −9.1% | −8.9% |
+| Mold | 68 | 549 → 518 | −5.7% | −5.6% |
+| Mold with `--cref` | 112 | 848 → 857 | +0.8% | +0.6% |
+| Mold, GNU | 59 | 560 → 507 | −9.6% | −9.3% |
+| Blender release | 152 | 1028 → 954 | −7.3% | −7.4% |
+| Zed | 1837 | 7999 → 7316 | −8.5% | −8.4% |
+| Zed, GNU | 1714 | 10045 → 8793 | −12.5% | −12.4% |
+| Chrome release x86-64 | 732 | 5122 → 4710 | −8.0% | −7.8% |
+| kernel, partial, GNU | 13 | 615 → 583 | −5.1% | −4.7% |
+
+Blender, Mold without other flags, rustc-driver without demangling,
+GNU rustc-driver and GNU Zed cleared a 1% improvement on both clocks
+after Holm correction across the 11 comparisons. The other results
+are descriptive.
+
+Two more links per arm with stats and no fork put mean peak RSS at
+10,201 → 9,744 MiB on Zed, 11,481 → 10,622 MiB on GNU Zed and
+6,673 → 6,569 MiB on Chrome. Zed's phase containing the report
+incurred about 490,000 fewer minor faults with LLD formatting and
+670,000 fewer with GNU formatting. Whole-link CPU time fell by
+1% and 5% respectively.
+
 ## ELF relinks with a large version script (i9-14900K, 2026-12-20)
 
 Even an unchanged Bevy link checks the 195 MiB export list. The existing

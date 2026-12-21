@@ -23,10 +23,23 @@ pub fn render_map(
     layout: MapLayout<'_, '_>,
     (lld, demangle): (bool, bool),
 ) -> Vec<u8> {
+    let mut out = Vec::new();
+    render_map_into(&mut out, files, resolution, layout, (lld, demangle));
+    out
+}
+
+/// Append the memory map after any archive member diagnostics.
+pub fn render_map_into(
+    out: &mut Vec<u8>,
+    files: &[input::FileRef],
+    resolution: &Resolution,
+    layout: MapLayout<'_, '_>,
+    (lld, demangle): (bool, bool),
+) {
     if lld {
-        lld::render(files, resolution, layout, demangle)
+        lld::render(out, files, resolution, layout, demangle)
     } else {
-        gnu::render(files, resolution, layout, demangle)
+        gnu::render(out, files, resolution, layout, demangle)
     }
 }
 
