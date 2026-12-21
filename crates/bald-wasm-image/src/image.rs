@@ -558,6 +558,7 @@ pub fn image(
             if startup_tls_base {
                 initializers.push((tls.global, tls_base));
             }
+            let internal = initializers.len();
             for (&r, &index) in &got {
                 if !dynamic_got.contains_key(&r)
                     && (!opts.multithreaded() || objects[r.0].symbols[r.1].flags & 0x100 == 0)
@@ -565,6 +566,8 @@ pub fn image(
                     initializers.push((index, target_address(r, 0)?));
                 }
             }
+            // As in wasm-ld, internal GOT entries are set in global order.
+            initializers[internal..].sort_unstable_by_key(|&(index, _)| index);
             let mut stores = vec![];
             for &(oi, di) in &data {
                 let d = &objects[oi].data[di];

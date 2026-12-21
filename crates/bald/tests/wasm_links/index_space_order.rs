@@ -383,3 +383,38 @@ fn constructor_signature_and_weak_stubs_share_synthetic_creation_order() {
         assert_eq!(section(&bald, 1, ""), section(&reference, 1, ""), "type section");
     }
 }
+
+/// The startup functions match wasm-ld's byte for byte: PIC output keeps the
+/// memory flag's address in a local, initializing the TLS block sets
+/// `__tls_base`, segment addresses add `__memory_base` after the offset,
+/// internal GOT entries are set in global order, and wasm64 data relocations
+/// store with wasm-ld's alignment hint.
+#[test]
+fn startup_code_matches_wasm_ld() {
+    let Some(temp) = setup() else { return };
+    let dir = temp.path();
+    let source = "_Thread_local int t = 7; _Thread_local int tz; int z[100]; int d[4] = {1, 2, 3, 4}; \
+                  int *p = &d[1]; int *q = &z[3]; int get(int i) { return z[i] + d[i] + t + tz + *p + *q; }";
+    let threads = ["-fPIC", "-matomics", "-mbulk-memory"];
+    let pic = compile(dir, "startup_pic", source, &threads);
+    let exe = compile(dir, "startup_exe", source, &threads[1..]);
+    let plain = compile(dir, "startup_plain", "int z[100]; int d[4] = {1, 2, 3, 4}; int *p = &d[1]; \
+                         int get(int i) { return z[i] + d[i] + *p; }", &["-fPIC"]);
+    let wide = compile(dir, "startup_wide", "int d[4] = {1, 2, 3, 4}; int *p = &d[1]; int get(void) { return *p; }",
+        &["--target=wasm64-unknown-unknown", "-fPIC"]);
+    let shared = ["--shared-memory", "--import-memory", "--max-memory=1310720"];
+    let pie = ["--pie", "--experimental-pic", "--no-entry", "--export=get"];
+    let cases: [(Vec<&str>, &PathBuf); 5] = [
+        ([&pie[..], &shared].concat(), &pic),
+        ([&["--no-entry", "--export=get"][..], &shared].concat(), &exe),
+        ([&pie[..], &["--import-memory"]].concat(), &plain),
+        ([&pie[..], &["--import-memory", "--export-dynamic"]].concat(), &plain),
+        ([&["-mwasm64"][..], &pie, &["--import-memory"]].concat(), &wide),
+    ];
+    for (i, (args, object)) in cases.into_iter().enumerate() {
+        let case = dir.join(format!("case{i}"));
+        std::fs::create_dir_all(&case).unwrap();
+        let (reference, bald) = link_both(&case, &args, std::slice::from_ref(object));
+        assert!(bald == reference, "{args:?}");
+    }
+}
