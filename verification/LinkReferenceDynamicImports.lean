@@ -44,7 +44,7 @@ def offers (o : Dso) : List Offer :=
       some ⟨⟨s.name,r.info%16,o.dir.soname,s.versionName⟩,s.hiddenVersion⟩
     else none
 
-def resolveImport (scope : List Offer) (s : Objects.Symbol) : Except String Import := do
+def resolveWithHost (allowHost : Bool) (scope : List Offer) (s : Objects.Symbol) : Except String Import := do
   need ([1,2].contains s.binding && s.value == 0 && s.size == 0) "invalid undefined symbol"
   let (name,request) ← spelling s.name
   need (request.all (·.hidden)) "default version on an import"
@@ -52,12 +52,14 @@ def resolveImport (scope : List Offer) (s : Objects.Symbol) : Except String Impo
     match request with
     | none => !imp.hidden
     | some v => imp.version == some v.name)
-    | if s.binding == 2 && request.isNone && s.other == 0 then
+    | if (s.binding == 2 || (allowHost && s.kind ≤ 2)) && request.isNone && s.other == 0 then
         return ⟨name,s.kind,[],none⟩
       else throw "unresolved import"
   need (imp.version.all versionNameOk) "invalid provider version"
   need (s.kind == 0 || s.kind == imp.kind) "import type mismatch"
   return imp.toImport
+
+def resolveImport := resolveWithHost false
 
 structure Reference where
   offset : Nat

@@ -31,7 +31,7 @@ export LEAN_PATH=$(mktemp -d)
     LinkReferenceDynamicDataProofs LinkReferenceDynamicVersionProofs LinkReferenceDynamicPathProofs DynSearchVerify \
     LinkReferenceDynamicLibcProofs LinkReferenceDynamicLibcScope LinkReferenceDynamicPackProofs \
     LinkReferenceDynamicGotProofs LinkReferenceDynamicCompareGotProofs LinkReferenceDynamicCompareLocalProofs \
-    LinkReferenceDynamicChainProofs LinkReferenceDynamicCopyProofs \
+    LinkReferenceDynamicChainProofs LinkReferenceDynamicCopyProofs LinkReferenceDynamicHostProofs \
     LinkReferenceDynamicExitProofs LinkReferenceDynamicCompareScopeProofs LinkReferenceDynamicComparePointersProofs \
     LinkReferenceDynamicZeroProofs LinkReferenceDynamicLocalProofs LinkReferenceDynamicProtectionProofs LinkReferenceDynamicHashProofs \
     LinkReferenceDynamicFixedProofs LinkReferenceDynamicVisibilityProofs LinkReferenceDynamicWeakProofs LinkReferenceDynamicSymbolicProofs \
@@ -400,10 +400,11 @@ into .bss and unsupported allocated sections.
 
 By default [import selection](../verification/LinkReferenceDynamicImports.lean)
 retains every direct library as a DT_NEEDED entry in command order.
-Strong imports remaining after regular resolution must be referenced
-and match a public definition in those direct inputs. A bare name selects a default
-definition. An explicit `name@VERSION` request selects that version
-even when it is non-default.
+Each remaining strong import must have a use. In an executable or a
+strict shared link it must also match a public definition in a direct
+input. A bare name selects a default definition. An explicit
+`name@VERSION` request always requires that version from a link-time
+provider, even when it is non-default.
 
 For each spelling, the [regular resolver](../verification/LinkReferenceDynamicWeak.lean)
 prefers a strong definition and otherwise keeps the first weak definition.
@@ -423,6 +424,41 @@ the executable's DT_NEEDED list. Only reachable libraries enter the
 loader's breadth-first lookup scope. The reader rejects missing
 dependencies and duplicate SONAMEs. A runtime snapshot alone cannot
 satisfy a direct import from start.o.
+
+### Host-provided definitions in plugins
+
+For ordinary shared objects the command defaults to `-z undefs`.
+An unversioned reference with default visibility can stay undefined
+until `dlopen`. Use `-z defs` or `--no-undefined` to require resolution at
+link time. The last setting wins. A strong import keeps its global
+binding. The writer emits neither a dummy definition nor a DT_NEEDED
+entry for the executable. The library API still defaults to closed
+links unless its caller requests `allowHost`.
+
+The [plugin reader](../verification/LinkReferenceDynamicHost.lean) checks
+each outstanding request and all other relocations. Pass `--host FILE`
+to `-o` or `--check` to require compatible exports in that executable.
+The host must supply every outstanding strong import itself. Its
+exports precede the plugin and the plugin's breadth-first dependencies
+in the model. The model assumes an already running host without other
+interposing objects. It assigns PIE hosts bias 2^45 and checks for
+overlaps. The [proofs](../verification/LinkReferenceDynamicHostProofs.lean)
+recover the selected host definition and the actual pointer, GOT word
+or PLT result after any supported history. Without a host the proof
+identifies the remaining obligations.
+
+Use `-E` or `--export-dynamic` for a C host to publish its default-visible
+definitions even with one input. The glibc profile includes `dlopen`,
+`dlsym`, `dlerror` and `dlclose` at GLIBC_2.34. The
+[replay](../verification/link_dynamic_host.py) crosses four host and
+plugin linkers, tests shared state and callbacks in multiple binding
+modes and rejects missing, hidden and wrong-type host definitions.
+Supplying the host changes validation only. A repaired image undergoes
+the same check even when the output bytes stay unchanged.
+
+```sh
+python3 verification/link_dynamic_host.py "$ref" --bald target/debug/bald-elf
+```
 
 ### Selecting direct dependencies
 
@@ -628,7 +664,7 @@ clear. Glibc can still force eager resolution with `LD_BIND_NOW`.
 The reader checks the requested mode in `--check`. The PLT comparison
 allows different modes when the target addresses agree.
 
-The replay models a closed group, with a zero root bias and library
+The ordinary closed-group replay uses a zero root bias and library
 biases spaced 4 GiB apart. Actual load addresses are chosen by glibc.
 
 [The proofs](../verification/LinkReferenceDynamicProofs.lean) distinguish

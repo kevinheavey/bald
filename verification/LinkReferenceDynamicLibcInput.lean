@@ -19,7 +19,7 @@ def start := function "__libc_start_main" "GLIBC_2.34"
 /-- The external ABI is explicit. No simulated definition or guessed
 address for either glibc or the interpreter is added to the input. -/
 def functions :=
-  ["pthread_create","pthread_join"].map (function · "GLIBC_2.34") ++
+  ["pthread_create","pthread_join","dlopen","dlclose","dlsym","dlerror"].map (function · "GLIBC_2.34") ++
   ["puts","printf","getenv","getpid","backtrace","write","exit","_Exit","abort","__cxa_atexit"].map
     (function · "GLIBC_2.2.5")
 

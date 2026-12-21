@@ -85,7 +85,7 @@ def shared(ref, bald, flavor):
                 run(ref, "--flavor", other, "--compare-data", out, *args, failure="dependencies differ")
     # A dropped occurrence cannot satisfy a later regular import in GNU mode.
     if gnu:
-        run(ref, "-o", "bad", *options, "empty.o", "number.so", "pick.o", failure="unresolved import")
+        run(ref, "-o", "bad", "-z", "defs", *options, "empty.o", "number.so", "pick.o", failure="unresolved import")
         require(not Path("bad").exists(), "revived a previously discarded library")
 
 

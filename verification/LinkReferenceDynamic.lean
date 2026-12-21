@@ -85,9 +85,10 @@ def checkPath (path : Option Name) :=
 def prepareMany (soname : Name) (version interp : Option Name) (objects libs : List ByteArray)
     (runtime : List ByteArray := []) (now : Bool := false)
     (runpath : Option Name := none) (script : VersionScript := {})
-    (binding : LocalBinding := .ordinary) (output : OutputOptions := {}) : Except String Job := do
+    (binding : LocalBinding := .ordinary) (output : OutputOptions := {})
+    (allowHost : Bool := false) : Except String Job := do
   checkPath runpath
-  let x ← Batch.inputs soname version interp objects libs runtime {} script binding
+  let x ← Batch.inputs soname version interp objects libs runtime {allowHost} script binding
   let j := {x.job with now,runpath,output}
   FrameIndex.attach plan j (x.files.flatMap Batch.ObjectFile.frames) x.bases
 

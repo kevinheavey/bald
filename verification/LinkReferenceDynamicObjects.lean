@@ -17,6 +17,7 @@ structure Startup where
   addresses : List Import := []
   tls : Bool := false
   handle : Bool := false
+  allowHost : Bool := false
 
 def Symbols.kind (syms : Symbols) (i : Nat) : Option Nat :=
   if i ≤ syms.imports.length then syms.imports[i-1]?.map Import.kind
@@ -84,7 +85,7 @@ def symbols (files : List ObjectFile) (gs : List Group) (version : Option Name)
       if s.kind == 6 then
         need (startup.functions.any fun i => i.kind == 6 && i.name == s.name)
           "missing executable TLS definition"
-      let imp ← resolveImport scope s
+      let imp ← resolveWithHost startup.allowHost scope s
       need ((s.kind == 6) == (imp.kind == 6)) "TLS import kind mismatch"
       aliases := (s.name,Sum.inl imp) :: aliases
       choices := imp :: choices
@@ -203,6 +204,7 @@ def assemble (soname : Name) (version interp : Option Name) (files : List Object
     (libs runtime : List ByteArray)
     (boot : Startup := {}) (script : VersionScript := {}) (binding : LocalBinding := .ordinary) :
     Except String Input := do
+  need (!boot.allowHost || interp.isNone) "host imports require a shared object"
   need (binding == .ordinary || interp.isNone) "expected a shared object for symbolic binding"
   need (!script.active || (version.isNone && interp.isNone)) "expected a shared version script"
   need (version.all versionNameOk) "invalid version name"

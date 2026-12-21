@@ -181,7 +181,7 @@ print(dlvsym(lib._handle, b'refs', b'API_1') == c.addressof(a),
     # These file bytes are overwritten by RELA at load time.
     damaged(ref, "refs0.so", flags + libs, ".data", 0, "changed ELF field")
     run(ref, "--compare-data", "damaged", *flags, *libs)
-    run(ref, "-o", "missing.so", *flags, "liba.so", failure="unresolved import")
+    run(ref, "-o", "missing.so", "-z", "defs", *flags, "liba.so", failure="unresolved import")
     run(ref, "--check", "refs0.so", *flags, *libs[::-1], failure="dynamic publication")
     run(ref, "-o", "wrong.so", "-shared", "-soname", "liba.so", "--version", "A_2", provider)
     run(ref, "--check", "refs0.so", *flags, "wrong.so", "libb.so", failure="missing provider version")
