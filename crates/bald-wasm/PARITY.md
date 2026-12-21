@@ -302,9 +302,11 @@ as well as numeric diagnostics and information requests.
 - **Local `NO_STRIP`.** Bald retains local functions marked `NO_STRIP` under
   garbage collection, including stripped output and partial-to-final links.
   wasm-ld drops them.
-- **Compressed memory64 with retained relocations.** Both reference linkers
-  emit unreadable relocations here, so the case is checked against bald's
-  reader and runtime results.
+- **Compressed code with retained relocations.** With
+  `--compress-relocations --emit-relocs`, both reference linkers emit
+  unreadable relocations, in wasm32 and memory64 output alike ("relocations
+  not in offset order"), so the case is checked against bald's reader and
+  runtime results. Bald's relocations follow the compressed instructions.
 - **Discarded-function debug relocations.** Retained relocations omit the
   tombstoned debug records of discarded functions.
 - **Debug information of replaced definitions.** wasm-ld 23 relocates an
