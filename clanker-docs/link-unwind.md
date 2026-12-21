@@ -94,6 +94,25 @@ a separate sparse repair. A rejection requires a failed reference link
 and preservation of the old output. These conclusions depend on
 successful replay of the captured inputs and plans.
 
+[The instrumented test](../verification/link_arch_frame_history.py)
+runs ten commands on each architecture. An unchanged entry calls C++
+and a Rust provider (a C provider when the Rust cross target is absent).
+The edit changes the C++ result from 42 to 46. AArch64 takes a mapped
+replacement and RV64 patches in place. The history also reorders the
+objects, toggles GC, removes the provider, verifies rollback and
+requires a null retry. It compares the ordinary and instrumented
+publications byte for byte and checks the cold output separately.
+With QEMU, each success runs both warm images, the cold executable
+and the repaired Lean executable.
+
+The negative controls include adding individual stores to real queues
+without changing the published snapshots. They alter instructions,
+search keys, FDE addresses, CIE backlinks, ranges and unwind programs.
+One revives a retired AArch64 record. Other controls skip the predecessor
+of a null hit or corrupt a preimage, a publication, a sparse repair or
+the preserved file after a refusal. Run these cases with
+`scripts/check-relr-proof.sh --images`.
+
 ## Fresh links
 
 With `--eh-frame-hdr`, the [runtime builder](../verification/LinkReferenceRuntimeImage.lean)
