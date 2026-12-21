@@ -356,9 +356,8 @@ target_lookup() {
     # escape test. Joining the borrowed callback here is unsupported.
     "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
         -impl-namespace -split-files -dest ResolveTarget resolve_target.llbc
-    cp "$src/ResolveTarget/FunsExternal.lean" ResolveTarget/
     local m
-    for m in ResolveTarget/{Types,FunsExternal,Funs}; do compile "$m.lean"; done
+    for m in ResolveTarget/{Types,Funs}; do compile "$m.lean"; done
 }
 
 # Also run in the focused reference job. The local imports below include
@@ -374,7 +373,7 @@ target_check() (
         LinkTargetRela LinkTargetRecord LinkTargetPatch LinkTargetApplied LinkTargetProofs
         LinkBatchRead LinkBatchLookup LinkBatchStep LinkBatchLoop LinkBatchRefines LinkBatchProofs)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' \
-        "$out"/{SymbolInput,RelaInput,ResolveTarget}/{Types,FunsExternal,Funs}.lean \
+        "$out"/{SymbolInput,RelaInput}/{Types,FunsExternal,Funs}.lean "$out"/ResolveTarget/{Types,Funs}.lean \
         "$out"/Eligible/{Types,Funs}.lean "$out/RelrInput.lean" "${modules[@]/%/.lean}"; then
         echo "Unexpected declaration in the replacement resolver refinement" >&2
         exit 1
