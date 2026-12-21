@@ -54,7 +54,7 @@ def MapRows (b : ByteArray) (es : List Entry) : Prop :=
       ∃ q ≥ start, ∃ n, Dir.StringAt table (Thin.table table) q n ∧
         n ≠ [] ∧ e.name = key n
 
-private theorem at_start {b es pos} (ok : indexAtStart b = .ok (es,pos)) : MapRows b es := by
+theorem at_start {b es pos} (ok : indexAtStart b = .ok (es,pos)) : MapRows b es := by
   unfold indexAtStart at ok
   dsimp only at ok
   obtain ⟨⟨table,next,label⟩,head,more⟩ := bind_read ok
@@ -93,3 +93,26 @@ theorem providers {b base mode data} (ok : archiveMembers b base mode = .ok data
   exact ⟨names,pos,ms,chain,files,raw_map head⟩
 
 end LinkObjects.Ar
+
+namespace LinkReference.Thin
+open LinkObjects
+
+/-- An indexed thin archive supplies the same physical map evidence as
+an embedded archive. A missing map is allowed only for a mandatory
+archive or an empty file containing just the magic. -/
+theorem raw_map {b fs base whole mode files} (ok : members b fs base whole mode = .ok files) :
+    ∃ ms, files = ms.map Ar.Member.data ∧
+      (Ar.MapRows b (Ar.expected ms) ∨ whole ∨ b.size = 8) := by
+  obtain ⟨_,ms,dir,eq,_,index,_⟩ := providers ok
+  refine ⟨ms,eq,?_⟩
+  obtain ⟨_,_,next⟩ := bind_read dir
+  split at next
+  · obtain ⟨⟨es,pos⟩,head,more⟩ := bind_read next
+    obtain ⟨⟨_,_⟩,_,last⟩ := bind_read more
+    cases last
+    rw [← index es rfl]
+    exact .inl (Ar.at_start head)
+  obtain ⟨_,test,_⟩ := bind_read next
+  exact .inr (by simpa using checked test)
+
+end LinkReference.Thin

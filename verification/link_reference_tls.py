@@ -230,12 +230,14 @@ def fixtures(ref, bald):
     second = compile_c("second", "extern __thread int y; int test(void) { return 42+y++; }")
     both = compile_c("both", "extern __thread int x,y; int test(void) { return x+y++; }")
     run("ar", "rcs", "vars.a", zero, init)
+    run("ar", "rcsT", "vars-thin.a", zero, init)
     x = {"x": (42, 4)}
     y = {"y": (0, 32)}
     trial(ref, bald, "initialized", [start, first, init], x, 42)
     trial(ref, bald, "zeroed", [start, second, zero], y, 42)
     trial(ref, bald, "mixed", [start, both, zero, init], x | y, 42)
     trial(ref, bald, "archive", ["--gc-sections", start, both, "vars.a"], x | y, 42)
+    trial(ref, bald, "thin", ["--gc-sections", start, both, "vars-thin.a"], x | y, 42)
     large = compile_c("large", "__thread int z __attribute__((aligned(4096))) = 9;")
     multi = compile_c("multi", "extern __thread int x,y,z; int test(void) { return x + y++ + z; }")
     trial(ref, bald, "multi", [start, multi, init, zero, large], x | y | {"z": (9, 4096)}, 51)

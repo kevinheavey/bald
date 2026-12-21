@@ -1,5 +1,5 @@
 import LinkReferenceLoad
-import LinkAr
+import LinkReferenceThin
 import LinkReferenceOrigin
 
 /-! Closed, ordered inputs to the Linux x86-64 reference link. Reject
@@ -9,7 +9,7 @@ open LinkObjects LinkPlan LinkResolve Relr.Elf Relr.Elf.Objects
 
 structure Request where
   regular : List ByteArray
-  archives : List ByteArray := []
+  archives : List Archive := []
   gc : Bool := false
   options : LinkOptions := {}
 
@@ -82,10 +82,10 @@ instance (j : Job) : Decidable (Supported j) := by
 /-- The final group of GNU archives is searched as one pool. Each
 directory uses offsets relative to its own file. Object numbers continue
 across archive boundaries, including members with no exports. -/
-def archiveGroup (base : Nat) : List ByteArray → optParam ReadMode .reference → ResultOf (List ByteArray)
+def archiveGroup (base : Nat) : List Archive → optParam ReadMode .reference → ResultOf (List ByteArray)
   | [], _ => pure []
   | b :: rest, mode => do
-    let files ← archiveMembers b base mode
+    let files ← b.lazyMembers base mode
     let others ← archiveGroup (base + files.length) rest mode
     return files ++ others
 

@@ -1,5 +1,6 @@
 """Shared ELF64 fixture and inspection helpers for reference linker tests."""
 
+from pathlib import Path
 import struct
 import subprocess
 
@@ -65,3 +66,20 @@ def symbol_table(data):
     offset, length, link = struct.unpack_from("<QQI", data, symtab+24)
     names = struct.unpack_from("<Q", data, rows[link]+24)[0]
     return offset, length, names
+
+
+def sym64(path):
+    """Widen a real GNU archive index and shift each member header by the growth."""
+    src = Path(path).read_bytes()
+    require(src[8:24] == b"/".ljust(16), "expected a 32-bit GNU archive map")
+    size = int(src[56:66])
+    count, = struct.unpack_from(">I", src, 68)
+    delta = 4*(count+1)
+    out = bytearray(src[:68])
+    out[8:24] = b"/SYM64/".ljust(16)
+    out[56:66] = str(size+delta).encode().ljust(10)
+    out.extend(struct.pack(">Q", count))
+    for offset, in struct.iter_unpack(">I", src[72:68+delta]):
+        out.extend(struct.pack(">Q", offset+delta))
+    out.extend(src[68+delta:])
+    return out

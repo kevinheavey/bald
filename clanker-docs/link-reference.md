@@ -26,7 +26,7 @@ python3 verification/link_reference.py "$ref" --bald target/debug/bald-elf
 
 For a direct link, supply a new output filename. Options may appear
 among the input files. Use `--` to end option processing. You may mix
-objects, GNU archives and explicit groups. By default a consecutive
+objects, regular and thin GNU archives, and explicit groups. By default a consecutive
 run of lazy archives forms one search group. Use `--start-group` and
 `--end-group` to set boundaries explicitly. A group can rescan earlier
 members to satisfy dependencies introduced by later members of that
@@ -88,6 +88,28 @@ address-bearing fields, then checks the same load map and all the same
 live bytes as `--audit`. It cannot check published names or locate a
 contribution with no such path. The regular audit never switches to the
 stripped mode on missing or damaged metadata.
+
+## Thin archives
+
+Build a thin archive with `ar rcsT lib.a obj/helper.o`. The command line
+accepts it wherever an ordinary GNU archive can appear. Relative member
+paths resolve from the archive's directory. Paths must be UTF-8.
+Each distinct path is read once per archive occurrence, including paths
+for dormant members. As with object files, use trusted inputs.
+
+The [thin reader](../verification/LinkReferenceThin.lean) walks the
+60-byte headers without skipping external payload sizes. Rebuilding an
+object can change its size without changing the map. Changing its exports
+requires rebuilding the index. A GNU `/offset:origin` reference must point
+to a member header in a regular archive. The reader walks that archive
+from its first member to validate the origin.
+
+[Thin.providers](../verification/LinkReferenceThinProofs.lean) relates
+each file slot to the external snapshot, physical header offset and ELF
+declarations. [Thin.raw_map](../verification/LinkReferenceIndex.lean)
+checks the physical index against all of those declarations in order.
+The proofs start with the archive and external file bytes. Path resolution
+and file system access happen at the CLI boundary.
 
 ## Thread-local storage
 
@@ -220,7 +242,7 @@ support personality routines and language-specific exception data.
   represents an empty archive.
 * [physical_member](../verification/LinkReferenceArchive.lean) traces
   each archive input back to its file number in the group, local
-  member index, physical header and bounded byte slice. The input ID
+  member index, physical header and embedded or external bytes. The input ID
   counts regular objects and every member of the preceding files,
   including those with no exports. Equal offsets in different files
   cannot alias. Each chain of consecutive members ends at EOF,

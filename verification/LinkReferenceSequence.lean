@@ -8,7 +8,7 @@ open LinkObjects LinkResolve Relr.Elf
 
 inductive Stage where
   | required (files : List Whole.Input)
-  | group (archives : List ByteArray)
+  | group (archives : List Archive)
 
 def inspectAll : List ByteArray → ResultOf Unit
   | [] => pure ()
@@ -24,7 +24,7 @@ def member (base : Nat) (files : List ByteArray) (o : Object) : ResultOf ByteArr
   let some data := files[n-base]? | throw "archive slot after group"
   return data
 
-def advance (opt : LinkOptions) (reg archives : List ByteArray)
+def advance (opt : LinkOptions) (reg : List ByteArray) (archives : List Archive)
     (mode : ReadMode := .reference) : ResultOf (List ByteArray) := do
   let files ← archiveGroup reg.length archives mode
   inspectAll files

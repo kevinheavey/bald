@@ -4,7 +4,7 @@ from pathlib import Path
 import shutil
 import struct
 
-from link_reference_tools import assemble, execute, require, run, symbol_table
+from link_reference_tools import assemble, execute, require, run, symbol_table, sym64
 
 
 def symbol_position(data, name):
@@ -19,6 +19,7 @@ def symbol_position(data, name):
 
 
 def images(ref, producers, case, inputs, code):
+    outputs = []
     for index, tool in enumerate([ref, *producers]):
         path = Path(f"static-{case}-{index}")
         if tool == ref:
@@ -29,7 +30,8 @@ def images(ref, producers, case, inputs, code):
             run(tool, *mode, "-static", "--build-id=none", "-o", path, *inputs)
         execute(path, code)
         run(ref, "--audit", path, *inputs)
-        yield tool, path
+        outputs.append((tool, path))
+    return outputs
 
 
 def visibility(ref, producers):
@@ -101,6 +103,76 @@ def visibility(ref, producers):
     run(ref, "-o", "rejected", start, provider, failure="unresolved symbol")
 
 
+def thin_archives(ref, producers):
+    lib = Path("thin-libraries")
+    lib.mkdir()
+    start = assemble("thin-use", """
+        .global _start
+        _start: call pick; mov %eax,%edi; mov $60,%eax; syscall
+    """)
+    provider = assemble("thin-provider-with-long-name", """
+        .global pick
+        .hidden pick
+        pick: mov value(%rip),%eax; ret
+    """)
+    data = assemble("thin-data", ".data; .global value; value: .long 61")
+    dormant = assemble("thin-extra", ".data; .global spare; spare: .quad 7")
+    thin = lib / "objects.a"
+    run("ar", "rcsT", thin, data, dormant, provider)
+    run("ar", "rcs", "embedded.a", data, dormant, provider)
+    run("ar", "rcsT", lib / "nested.a", "embedded.a")
+    run("ar", "rcsT", lib / "single.a", Path(data).absolute())
+    run("ar", "rcs", "first.a", provider)
+    run("ar", "rcST", lib / "whole.a", data, provider)
+    for case, args in [
+        ("thin", [start, thin]),
+        ("nested", [start, lib / "nested.a"]),
+        ("mixed", [start, "--start-group", lib / "single.a", "first.a", "--end-group"]),
+        ("carry", [start, thin, dormant]),
+        ("whole", [start, "--whole-archive", lib / "whole.a", "--no-whole-archive"]),
+    ]:
+        images(ref, producers, case, args, 61)
+    (lib / "wide.a").write_bytes(sym64(thin))
+    for name in ["embedded.a", lib / "nested.a", lib / "wide.a"]:
+        out = Path(name).stem + "-normal"
+        run(ref, "-o", out, start, name)
+        require(Path(out).read_bytes() == Path("static-thin-0").read_bytes(), name)
+    # The outer offset points at a header in the thin archive. The
+    # separate origin after the colon must identify a real inner header.
+    nested = bytearray((lib / "nested.a").read_bytes())
+    header = struct.unpack_from(">I", nested, 72)[0]
+    colon = nested.index(b":", header, header+16)
+    nested[colon+1:header+16] = b"9".ljust(header+15-colon)
+    (lib / "bad.a").write_bytes(nested)
+    run(ref, "-o", "rejected", start, lib / "bad.a", failure="nested archive origin")
+    # Rebuild one external file without updating the thin archive. A size
+    # change leaves physical header offsets intact. A changed export must
+    # still fail index validation, even for a dormant member.
+    assemble("thin-data", ".data; .global value; value: .long 63; .zero 128")
+    run(ref, "--check", "static-thin-0", start, thin, failure="image does not satisfy")
+    images(ref, producers, "edited-thin", [start, thin], 63)
+    raw = thin.read_bytes()
+    offset = struct.unpack_from(">I", raw, 72)[0]
+    require(raw[offset] == ord("/"), "expected GNU thin member")
+    for pos, needle in [
+        (75, "thin archive index mismatch"),
+        (offset+1, "thin archive name offset"),
+        (offset+58, "bad thin archive header"),
+    ]:
+        bad = bytearray(raw)
+        bad[pos] ^= 1
+        (lib / "bad.a").write_bytes(bad)
+        run(ref, "-o", "rejected", start, lib / "bad.a", failure=needle)
+    (lib / "bad.a").write_bytes(raw[:-1])
+    run(ref, "-o", "rejected", start, lib / "bad.a", failure="trailing thin archive data")
+    run(ref, "-o", "rejected", start, lib / "whole.a", failure="missing thin archive index")
+    assemble("thin-extra", ".data; .global changed; changed: .long 8")
+    run(ref, "-o", "rejected", start, thin, failure="thin archive index mismatch")
+    Path(dormant).unlink()
+    run(ref, "-o", "rejected", start, thin, failure="thin-extra.o")
+    require(not Path("rejected").exists(), "rejected thin input left an executable")
+
+
 def compiled(ref, producers, cc):
     start = assemble("cc-start", """
         .global _start
@@ -129,7 +201,8 @@ def compiled(ref, producers, cc):
 
 def check_static(ref, producers):
     visibility(ref, producers)
+    thin_archives(ref, producers)
     for cc in ["gcc", "clang"]:
         if cc == "gcc" or shutil.which(cc):
             compiled(ref, producers, cc)
-    print("Lean static ELF: visibility and freestanding compiler links passed")
+    print("Lean static ELF: visibility, thin archive and freestanding compiler links passed")

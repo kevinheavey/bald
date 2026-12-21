@@ -90,18 +90,29 @@ private def parse (a : Arguments) : List String → ResultOf Arguments
 
 private inductive Bundle where
   | required (xs : List Whole.Input)
-  | lazyRun (libs : List ByteArray)
-  | group (libs : List ByteArray)
+  | lazyRun (libs : List Archive)
+  | group (libs : List Archive)
+
+private def readArchive (name : String) (b : ByteArray) (whole : Bool) : IO Archive := do
+  if isArchive b then return .regular b
+  unless Thin.magic b do throw (IO.userError "expected archives inside --start-group")
+  let dir := (System.FilePath.mk name).parent.getD "."
+  let paths ← IO.ofExcept (Thin.paths b whole)
+  let fs ← paths.mapM fun path => do
+    let file := System.FilePath.mk path
+    let src := if file.isAbsolute then file else dir / file
+    return (path, ← IO.FS.readBinFile src)
+  return .thin b fs
 
 private def readBundle : Argument → IO Bundle
   | .file name whole => do
     let b ← IO.FS.readBinFile name
-    if !isArchive b then return .required [.object b]
-    if whole then return .required [.archive b]
-    return .lazyRun [b]
+    if !isArchive b && !Thin.magic b then return .required [.object b]
+    let a ← readArchive name b whole
+    if whole then return .required [.archive a]
+    return .lazyRun [a]
   | .group names => do
-    let libs ← names.mapM fun (name : String) => IO.FS.readBinFile name
-    if !libs.all isArchive then throw (IO.userError "expected archives inside --start-group")
+    let libs ← names.mapM fun (name : String) => do readArchive name (← IO.FS.readBinFile name) false
     return .group libs
 
 /-- Preserve the default joint search for a run of ordinary archives.
@@ -125,7 +136,7 @@ private def usesTls (b : ByteArray) : Bool :=
 
 /-- Choose the input profile before the first lazy search. Even an
 earlier archive may supply a definition with no TLS in the caller. -/
-private def runtimeArchive (b : ByteArray) : Bool :=
+private def runtimeArchive (b : Archive) : Bool :=
   match Whole.members b 0 .runtime with
   | .error _ => false
   | .ok ms => ms.any usesTls

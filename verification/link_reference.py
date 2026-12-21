@@ -10,7 +10,7 @@ import tempfile
 
 from link_reference_static import check_static
 from link_reference_tools import (
-    assemble, at, execute, require, run, symbol_table, symbol_table_header, symbols,
+    assemble, at, execute, require, run, symbol_table, symbol_table_header, symbols, sym64,
 )
 
 
@@ -23,23 +23,6 @@ def redirect_symbol(data, name, address):
             struct.pack_into("<Q", data, pos+8, address)
             return
     raise AssertionError(f"missing {name}")
-
-
-def sym64(path):
-    """Widen a real GNU archive index and shift each member header by the growth."""
-    src = Path(path).read_bytes()
-    require(src[8:24] == b"/".ljust(16), "expected a 32-bit GNU archive map")
-    size = int(src[56:66])
-    count, = struct.unpack_from(">I", src, 68)
-    delta = 4*(count+1)
-    out = bytearray(src[:68])
-    out[8:24] = b"/SYM64/".ljust(16)
-    out[56:66] = str(size+delta).encode().ljust(10)
-    out.extend(struct.pack(">Q", count))
-    for offset, in struct.iter_unpack(">I", src[72:68+delta]):
-        out.extend(struct.pack(">Q", offset+delta))
-    out.extend(src[68+delta:])
-    return out
 
 
 def archive_policies(ref, producers, start, initialized, weak_data, larger):
