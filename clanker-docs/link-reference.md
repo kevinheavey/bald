@@ -2932,6 +2932,9 @@ indices map to the MERGE, EH_FRAME and DROPPED sentinels. The output
 table contains the packed bases and one zero base for inputs absent
 from the plan. Its length is independent of the input section count,
 so even a 32-bit input section number can use a small output index.
+The 32-bit section count includes at least four rows outside this
+table. That leaves room for the shared zero base below the three
+reserved indices even when the output uses an extended directory.
 Every selected contribution in the reference layout uses its packed
 entry.
 

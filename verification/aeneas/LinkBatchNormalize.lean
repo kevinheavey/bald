@@ -27,8 +27,12 @@ private theorem total_canonical (ds : List Defn) :
     funext p d
     unfold canonical
     split <;> rfl
+  have sameId (d : Defn) : (canonical d).sectionId = d.sectionId := by
+    unfold canonical
+    split <;> rfl
   funext item
   rw [total,total,req,List.foldlM_map,step]
+  simp only [List.all_map,Function.comp_def,sameId]
 
 theorem normalized_types (ds : List Defn) :
     normalize (ds.map canonical) = normalize ds := by

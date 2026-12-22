@@ -22,6 +22,7 @@ inductive SectionField (xs : Slice Std.U32) (i : Nat) : Nat → Nat → Prop
   | short (s : Nat) (fit : s < 0xff00) : SectionField xs i s s
   | absolute : SectionField xs i 0xfff1 inputAbs
   | common : SectionField xs i 0xfff2 inputCommon
+  | largeCommon : SectionField xs i 0xff02 inputLargeCommon
   | extended (s : Nat) (high : 0xff00 ≤ s) (fit : s < 2^32)
       (word : xs.val[i]? = some (scalar s)) : SectionField xs i 0xffff s
 
@@ -73,9 +74,10 @@ theorem projected (read : readInfoAs 8 1 b = .ok f)
     have valid := checked tag
     simp at valid
     rw [← Except.ok.inj result]
-    rcases valid with rfl | rfl
+    rcases valid with (rfl | rfl) | ⟨rfl,_⟩
     · exact .absolute
     · exact .common
+    · exact .largeCommon
 
 theorem SectionField.bound (h : SectionField xs i raw sec) : sec < LinkIndex.stride := by
   cases h <;> unfold LinkIndex.stride <;> first | decide | omega
@@ -95,6 +97,7 @@ theorem SectionField.physical (h : SectionField xs i raw sec) (pos : 0 < sec) (l
   | short _ fit => exact ⟨by omega,by omega,.inl ⟨rfl,fit⟩⟩
   | absolute => unfold inputAbs at lim; omega
   | common => unfold inputCommon at lim; omega
+  | largeCommon => unfold inputLargeCommon at lim; omega
   | extended _ _ _ word => exact ⟨by decide,by decide,.inr ⟨rfl,word⟩⟩
 
 theorem SectionField.transfer {ys : Slice Std.U32} (h : SectionField xs i raw sec)
@@ -103,6 +106,7 @@ theorem SectionField.transfer {ys : Slice Std.U32} (h : SectionField xs i raw se
   | short _ fit => exact .short _ fit
   | absolute => exact .absolute
   | common => exact .common
+  | largeCommon => exact .largeCommon
   | extended _ high fit => exact .extended _ high fit (read rfl)
 
 theorem read_projected {row : Objects.Symbol} (size : b.size ≤ Std.Usize.max)

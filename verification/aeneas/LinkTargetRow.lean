@@ -32,7 +32,7 @@ structure SameSymbol (s : Sym) (key : Bytes) (row : Objects.Symbol) : Prop where
   size : s.size.val = row.size
 
 def sectionIndex (b : ByteArray) (f : FileInfo) (i raw : Nat) : Except String Nat := do
-  if indexedFile (number b 16 2) b then
+  if indexedFile (number b 16 2) then
     let some st := f.sections[f.table]? | throw "missing symbol table"
     let extra ← indexTable b f.sections st
     return ← resolveIndex b extra i raw

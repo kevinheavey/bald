@@ -49,6 +49,9 @@ theorem section_read {obj : ObjectFile} (hit : obj.symbols.val[i.val]? = some s)
   | common =>
     have eq : s.st_shndx = 65522#u16 := UScalar.eq_of_val_eq raw
     rw [eq]; rfl
+  | largeCommon =>
+    have eq : s.st_shndx = 65282#u16 := UScalar.eq_of_val_eq raw
+    rw [eq]; rfl
   | extended sec hi fit slot =>
     have eq : s.st_shndx = 65535#u16 := UScalar.eq_of_val_eq raw
     rw [eq]
