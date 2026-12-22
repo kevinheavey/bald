@@ -1,12 +1,73 @@
 # The Lean WebAssembly linker
 
 This linker is being built by the [WebAssembly streams](lean-linker-roadmap.md#webassembly-streams-20-to-25).
-So far it can write and read every table of a finished module, and it knows
-what [each relocation type](link-wasm-reloc.md) means.
+So far it can read every kind of input, write and read every table of a
+finished module, and it knows what [each relocation type](link-wasm-reloc.md) means.
 
 ```sh
 scripts/check-lean-formats.py --format wasm
 ```
+
+## Reading files
+
+`WasmLinkRead` has the entry points:
+
+| Function | Reads | Gives |
+| --- | --- | --- |
+| `readInput` | An object file or a shared module | `Input` |
+| `readArchive` | Archive members, already separated | `Input` |
+| `readView` | A finished module, with `dylink.0` if it has one | `View` |
+
+Taking an archive apart belongs to the [shared core](lean-linker-roadmap.md#stream-12-shared-core),
+so `readArchive` starts from its `Member` values. Modules are decoded by the
+[table formats below](#writing-tables). `WasmLinkReadModule` adds the place of each
+section, function body and segment in the file, which relocations refer to. `WasmLinkReadObject`
+adds `linking`, `reloc.*` and `target_features`. The width, addend and targets of each
+relocation type come from `WasmLinkReloc`.
+
+What is proved:
+
+- `readInput_wellFormed`: in every object file that is accepted, references
+  between its parts resolve. Relocated fields lie inside their function,
+  segment or custom section, in order and without overlap. Each names a
+  symbol of a kind that suits the relocation type. Definitions and imports exist, only
+  local symbols share a name, and nothing is in two COMDAT groups.
+- `readLayout_ok`: the module is the one that `decode` gives, and its
+  sections take every byte after the header.
+- `itemStarts_ok`: each body or segment stands in its section at the place
+  used to divide the relocations.
+- `readView_ok`: `readView` gives what `view_exact` says about a written module.
+- `getUnsigned_iff`: an unsigned number is read from exactly the spellings
+  that its type allows, padded or not. This is for relocated fields, which are padded.
+
+The proofs do not say that every relocation record is kept. The test checks
+that against LLVM.
+
+The reader checks the form of a file and how its linking data fits together.
+The module itself may still be invalid. Types and indices in it can be out of
+range, names need not be UTF-8, and function bodies stay as bytes. That is for
+the validity check in stream 21. `Module` does not say whether there was
+a data count section, which `memory.init` needs. `readLayout` lists the sections.
+
+LLVM bitcode, unknown flags and relocation types, and relocations for anything but
+code, data and custom sections are errors. So are unknown `linking`
+subsections, which LLVM skips, because they could change what the link means.
+
+[The test](../verification/wasm_link_read.py) compares:
+
+- every object in wasi-libc, libc++, Clang's runtime library and Rust's
+  `wasm32-unknown-unknown` and `wasm32-wasip1` libraries with `llvm-readobj`. On
+  2026-12-22 that was 2,723 objects with 652,384 relocations.
+- Clang objects for threads, PIC, exceptions, SIMD, wasm64 and assembly, and what LLD
+  and Bald make of them with `-r`, `-shared` and as programs, with all that `obj2yaml` prints.
+- fields that Clang relocates with the index that they already hold, which
+  shows that offsets lead to the right place.
+- damaged files. Hand-made faults must give the right error, and a file with
+  a random change must be refused or read as LLVM reads it.
+
+A local run skips libraries that are not installed. On Ubuntu they are
+`wasi-libc`, `libc++-18-dev-wasm32` and `libclang-rt-18-dev-wasm32`, and
+`rustup target add` installs Rust's. The test also needs PyYAML.
 
 ## Writing tables
 

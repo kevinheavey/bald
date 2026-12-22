@@ -381,7 +381,7 @@ Own the merges, `scripts/check-lean-formats.py` and the `formats` job in
 
 | Stream | Owns | Work | Done when |
 | --- | --- | --- | --- |
-| 20 Reader | `WasmLinkModule`, `WasmLinkInput`, `WasmLinkRead*` | The module decoder first, since 21 and 22 need it. Then `linking`, `reloc.*`, `target_features` and `dylink.0` | It reads all of wasi-libc and Rust's wasm32 libraries, agreeing with `llvm-readobj` |
+| 20 Reader | `WasmLinkModule`, `WasmLinkInput`, `WasmLinkRead*` | **Finished.** [Reads](link-wasm.md#reading-files) object files, shared modules and finished modules | All of wasi-libc and Rust's wasm32 libraries read as `llvm-readobj` reads them |
 | 21 Validity | `WasmLinkValid*` | WebAssembly validation: types, stacks, index spaces, constant expressions and limits | A proved check agrees with Node on LLD and Bald modules and on damaged ones |
 | 22 Meaning | `WasmLinkMeaning*` | State what a link must preserve: each body equals its input except at relocated fields, which refer to the chosen definition | It accepts LLD and Bald links given their inputs, and rejects a call of the right type to the wrong function |
 | 23 Relocations | `WasmLinkReloc*` | [Formula, range and encoding](link-wasm-reloc.md) of all 28 R_WASM types | Finished |

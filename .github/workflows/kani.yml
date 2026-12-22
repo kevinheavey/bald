@@ -105,7 +105,7 @@ jobs:
           i386: ${{ matrix.suite == 'formats' }}
           packages: >-
             clang llvm-dev python3-pycparser
-            ${{ matrix.suite == 'formats' && 'llvm mingw-w64 wine wine32:i386 wine64 wasi-libc
+            ${{ matrix.suite == 'formats' && 'llvm python3-yaml mingw-w64 wine wine32:i386 wine64 wasi-libc
             libclang-rt-18-dev-wasm32 libc++-18-dev-wasm32 libc++abi-18-dev-wasm32' || '' }}
       # Ubuntu's Node 18 cannot give a WASI module its imports.
       - uses: actions/setup-node@v6
