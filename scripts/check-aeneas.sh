@@ -700,6 +700,8 @@ target_check() (
         LinkEagerValues LinkEagerInstall LinkEagerBound
         LinkEagerPlacement LinkEagerDirectory
         LinkEagerDiscard LinkEagerPlaced
+        LinkArchiveRanges LinkArchiveBuild LinkArchiveQuery
+        LinkArchiveNames LinkArchiveImage
         LinkBatchProofs)
     # Keep the staged proof sources and the checked module list in sync.
     # The translated crates and their adapters are already in place.

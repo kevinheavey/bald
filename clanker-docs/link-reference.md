@@ -2645,6 +2645,21 @@ placements from the entry and relocation graph alone.
    checks both overflow paths and shows that neither provider flag
    changes the one-based key.
 
+   Given routed archive definitions, [the builder](../verification/aeneas/LinkArchiveBuild.lean)
+   counts duplicates when rounding each of the sixteen
+   [capacities](../verification/aeneas/LinkArchiveRanges.lean) up to
+   a multiple of 64. Only first occurrences consume ordinals. The
+   [lookup result](../verification/aeneas/LinkArchiveQuery.lean)
+   follows for every query, including unregistered hashes that pass
+   the filter. The [occurrence scan](../verification/aeneas/LinkArchiveNames.lean)
+   uses that callback for each selected row. Given this partition,
+   [the fresh image](../verification/aeneas/LinkArchiveImage.lean)
+   needs no supplied keys or ranges and can use the callback alone.
+   It assumes the shard, confirmation hash and length distinguish selected
+   spellings. The host bounds cover record counts, the packed ordinal
+   and the reserved tag. Computing the hashes, gathering archive routes
+   and deciding provider flags remain separate steps.
+
    Within each file the [bucket proof](../verification/aeneas/LinkScatterRows.lean)
    gives each row a position from its shard and the number of earlier
    rows in that shard. The sixteen ranges are disjoint and cover the
@@ -3249,8 +3264,8 @@ symbol. All three addresses are checked in Lean, GNU ld and Bald images.
 
 The replay uses the reference's group membership, input order, section
 sizes, script requests, padding and permission runs. Parallel chunk
-formation, script evaluation, incremental reservations, the mapping
-from spellings to archive keys, concurrent file slot writes and parallel
+formation, script evaluation, incremental reservations, gathering
+archive definition routes, concurrent file slot writes and parallel
 assignment of resolution values remain outside the proof. Each file
 length plus eight must fit in the host's `usize`. The earlier catalog
 proofs require at most 2⁶⁴ entries. The physical-ID proof uses the

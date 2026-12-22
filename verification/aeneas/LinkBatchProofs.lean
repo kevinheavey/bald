@@ -28,7 +28,7 @@ import LinkReadyOriginal
 import LinkReadyImage
 import LinkReadyOrder
 import LinkReadyTable
-import LinkArchiveKey
+import LinkArchiveImage
 import LinkDefiningWinner
 import LinkDefiningReplay
 import LinkDefiningSize
@@ -82,6 +82,20 @@ run_cmd do
       ``LinkReference.Archive.scan, ``LinkReference.Archive.partitioned, ``LinkReference.Archive.probe,
       ``LinkReference.Archive.entry, ``LinkReference.Archive.covers, ``LinkReference.Archive.extracted,
       ``LinkReference.Archive.bucket, ``LinkReference.Archive.lookup, ``LinkReference.Archive.callback_key,
+      ``LinkReference.Archive.Catalog.width_at, ``LinkReference.Archive.Catalog.Fits.words,
+      ``LinkReference.Archive.Catalog.Fits.limit, ``LinkReference.Archive.Catalog.occupied,
+      ``LinkReference.Archive.Catalog.Fits.step, ``LinkReference.Archive.Catalog.Fits.inside,
+      ``LinkReference.Archive.Catalog.Fits.separate, ``LinkReference.Archive.Catalog.appears,
+      ``LinkReference.Archive.Catalog.built, ``LinkReference.Archive.Catalog.Fits.allocated,
+      ``LinkReference.Archive.Catalog.Fits.range, ``LinkReference.Archive.Catalog.admission,
+      ``LinkReference.Archive.Catalog.registered, ``LinkReference.Archive.Catalog.compare,
+      ``LinkReference.Archive.Catalog.Fits.value, ``LinkReference.Archive.Catalog.Fits.positive,
+      ``LinkReference.Archive.Catalog.Fits.read, ``LinkReference.Archive.Catalog.Fits.callback,
+      ``LinkReference.Archive.Catalog.disabled, ``LinkReference.Archive.Catalog.Fits.row,
+      ``LinkReference.Archive.Catalog.Fits.ranged, ``LinkReference.Archive.Catalog.Fits.unique,
+      ``LinkReference.Archive.Catalog.Fits.fresh, ``LinkReference.Archive.Catalog.Fits.faithful,
+      ``LinkReference.Archive.Catalog.Fits.scanned,
+      ``NameInputs.directory, ``NameInputs.selected, ``link_archive,
       ``KeyNumbers.bald_resolve_types.shard_of_hash, ``LinkReference.Keys.routed,
       ``LinkReference.Keys.candidate_ok, ``LinkReference.Keys.hit_for,
       ``KeyNumbers.shard_offsets, ``LinkReference.Scatter.offsets,
