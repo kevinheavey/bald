@@ -35,6 +35,7 @@ import LinkDefiningImage
 import LinkDefiningLocal
 import LinkDefiningOutputs
 import LinkSlotStatic
+import LinkEagerGlobals
 import LinkStorageBlock
 import Lean
 
@@ -131,6 +132,11 @@ run_cmd do
       ``LinkReference.Slots.Inspect.winner, ``LinkReference.Slots.Inspect.weak,
       ``LinkReference.Slots.StaticDefinition.resolved, ``LinkReference.Slots.StaticDefinition.flags,
       ``LinkReference.Slots.Static.direct, ``LinkReference.Slots.static_slot,
+      ``LinkReference.Defining.FileEntry.size, ``LinkReference.Defining.global_fields,
+      ``LinkReference.Defining.global_symbol, ``LinkReference.Eager.Files.definition,
+      ``LinkReference.Eager.length, ``LinkReference.Eager.boundary, ``LinkReference.Eager.Files.use,
+      ``LinkReference.Eager.transfer_ok, ``LinkReference.Eager.winner, ``LinkReference.Eager.copied,
+      ``LinkReference.Eager.mapped,
       ``LinkReference.Keys.shard_count, ``LinkReference.Keys.local_check,
       ``LinkReference.Keys.prepared_counts, ``LinkReference.Keys.guard_counts,
       ``NameData.Faithful.permutation, ``GatheredImage.shard_size, ``GatheredImage.worker_checks,

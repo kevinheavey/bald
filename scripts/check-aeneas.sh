@@ -655,6 +655,7 @@ target_check() (
         LinkDefiningSite LinkDefiningLocal
         LinkDefiningGlobal LinkDefiningSupply LinkDefiningWriters LinkDefiningOutputs
         LinkSlotInspect LinkSlotStatic
+        LinkDefiningPlain LinkEagerFiles LinkEagerDefinition LinkEagerGlobals
         LinkBatchProofs)
     # Keep the staged proof sources and the checked module list in sync.
     # The translated crates and their adapters are already in place.
