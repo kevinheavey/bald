@@ -16,6 +16,7 @@ def cie (machine : Nat) (format : Format) : List Nat :=
   [16,0,0,0,0,0,0,0] ++ match machine,format with
     | 183,.llvm => [1,0x7a,0x52,0,1,0x7c,30,1,0x1b,12,31,0]
     | 183,.gnu  => [1,0x7a,0x52,0,4,0x78,30,1,0x1b,12,31,0]
+    | 21,.llvm  => [1,0x7a,0x52,0,4,0x78,65,1,0x1b,12,1,0]
     | 258,.llvm => [1,0x7a,0x52,0,1,0x78,1,1,0x1b,12,3,0]
     | 243,.llvm => [1,0x7a,0x52,0,1,0x78,1,1,0x1b,12,2,0]
     | 243,.gnu  => [3,0x7a,0x52,0,1,0x7c,1,1,0x1b,12,2,0]
@@ -107,7 +108,12 @@ def read (machine : Nat) (obj : Object) (b : ByteArray) (f : FileInfo)
       number b (pos+16) 1 == 0) "invalid FDE header"
     let rows := rs.filter fun r => off ≤ r.offset && r.offset < next
     let some pc := rows.find? (·.offset == off+8) | throw "missing FDE initial PC"
-    need (pc.code == (if machine == 183 then 261 else if machine == 258 then 99 else 57) && pc.more.isEmpty &&
+    let initial := match machine with
+      | 21 => 26
+      | 183 => 261
+      | 258 => 99
+      | _ => 57
+    need (pc.code == initial && pc.more.isEmpty &&
       rows.all (fun r => r.offset + r.width ≤ next && (r.offset == off+8 || off+12 ≤ r.offset)))
       "invalid FDE relocation"
     let (id,start) ← point obj f ⟨pc.code,pc.operand,pc.addend⟩

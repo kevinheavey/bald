@@ -300,11 +300,29 @@ def cells (t : OutputTables) := t.cellsWithHeaders t.headers
 
 end OutputTables
 
+/-- ELFv2 function labels carry a local entry offset above the visibility
+bits. The resolver selects the visibility, the winning input label
+supplies the offset. Preserve the ordering of local and global rows. -/
+def entryBits (j : Job) (placed : List Slot) (row : Symbol) : Nat :=
+  let found := placed.findSome? fun s => do
+    guard (s.index+1 == row.shndx)
+    s.part.labels.find? fun sym =>
+      sym.name == row.name && sym.info == row.info && s.base.address+sym.value == row.value &&
+        labelMatches j s.part sym
+  ((found.map (·.other)).getD 0)/32*32
+
+def withEntry (j : Job) (placed : List Slot) (row : Symbol) : Symbol :=
+  if row.info%16 == 2 then {row with other := row.other + entryBits j placed row} else row
+
+def OutputTables.abi (t : OutputTables) (j : Job) (machine : Nat) : OutputTables :=
+  {t with symbols := if machine == 21 then t.symbols.map (withEntry j (slots j)) else t.symbols}
+
 @[inline] def directory (j : Job) (machine : Nat := 62) (flags : Nat := 0) : Directory :=
   let t := outputTables j
   let count := t.allocated.length+4
   let hdr := elfHeader t.osabi (target (layout j) j.start) (programs j).length t.shoff count 2 machine flags
   let ph := (programs j).indexed.flatMap fun (i,d) => programCells (64+i*56) d
-  ⟨beginAt j,t.start,t.shoff,count,hdr ++ ph ++ literalCells (noteStart j) j.propertyBytes,t.cells⟩
+  let tail := (t.abi j machine).cells
+  ⟨beginAt j,t.start,t.shoff,count,hdr ++ ph ++ literalCells (noteStart j) j.propertyBytes,tail⟩
 
 end LinkReference

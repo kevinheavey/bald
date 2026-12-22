@@ -229,6 +229,7 @@ private def readRequest (a : Arguments) (src : ScriptSource.State) (roots : Scri
       match Relr.Elf.number first 18 2 with
       | 183 => some (if a.relax.getD true then AArch64.Relax.backend else AArch64.backend)
       | 243 => some RiscV.decoder
+      | 21 => some PPC64.backend
       | 258 => some LoongArch.decoder
       | _ => none
     if let some arch := arch then

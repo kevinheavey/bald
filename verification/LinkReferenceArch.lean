@@ -62,7 +62,7 @@ def readObject (arch : Backend) (rs : Packing.ScriptLayout.Rules) (idx : Nat) (b
   let f ← readInfoFor 8 1 arch.machine b
   need (arch.acceptsFlags (number b 48 4)) "unsupported ELF flags"
   inspectSections b f rs
-  let md ← metadata idx b .reference f
+  let md ← metadata idx b .reference (← arch.declarations f)
   let mut parts := []
   let mut fixups := []
   let mut frames := []
@@ -125,8 +125,9 @@ def prepare (arch : Backend) (objects : List ByteArray) (gc : Bool) (opt : LinkO
   let rules := Packing.ScriptLayout.rules opt
   let inputs ← objects.indexed.mapM fun (idx,b) => readObject arch rules idx b
   let (i,parts,abs) ← assemble inputs.length opt .reference (inputs.map Prod.fst)
-  let j ← Got.initial gc opt i parts abs
-  let rows := (inputs.flatMap (·.2.1)).filter fun r => j.parts.any (·.block.id == r.owner)
+  let all := inputs.flatMap (·.2.1)
+  let j ← arch.initial all gc opt i parts abs
+  let rows := all.filter fun r => j.parts.any (·.block.id == r.owner)
   let (j,live,frames) ← Frame.reserve arch.machine j (inputs.flatMap (·.2.2)) rows
   let live ← arch.selectRows j live trial
   let uses ← (live.filter fun r => arch.got r.code).mapM fun r => do

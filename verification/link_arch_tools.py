@@ -27,8 +27,9 @@ def distant(obj, alignment):
     return name
 
 
-def execute(qemu, path, expected):
-    result = subprocess.run([qemu, path], capture_output=True, timeout=10)
+def execute(qemu, path, expected, *, cpu=None):
+    processor = ["-cpu", cpu] if cpu else []
+    result = subprocess.run([qemu, *processor, path], capture_output=True, timeout=10)
     require((result.returncode, result.stdout, result.stderr) == (expected, b"", b""), (path, result))
 
 

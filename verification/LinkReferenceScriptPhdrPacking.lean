@@ -79,7 +79,10 @@ def endOf (s : Spec) (rs : List Packing.Region) :=
   (placed s j).map Slot.base ++ j.absoluteBases
 
 @[inline] def tables (s : Spec) (j : Job) : OutputTables :=
-  let syms := sectionLabels j (placed s j) ++ absolutes j ++ j.options.definitions.map (assignedLabel j)
+  let placedLabels := sectionLabels j (placed s j)
+  let input := if j.parts.any (fun p => p.labels.any (·.other ≥ 32))
+    then placedLabels.map (withEntry j (placed s j)) else placedLabels
+  let syms := input ++ absolutes j ++ j.options.definitions.map (assignedLabel j)
   let locals := syms.filter fun x => x.info < 16
   let globals := (syms.filter fun x => x.info ≥ 16).eraseDups
   let last := endOf s (allocatedFor s (design j).groups)

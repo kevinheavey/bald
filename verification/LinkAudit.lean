@@ -15,7 +15,7 @@ def labelMatches (j : Job) (p : Part) (sym : Symbol) : Bool :=
 /-- GNU ld can retain internal and hidden globals. LLD can
 localize it. Only explicit script localization can clear st_other. -/
 private def localized (other : Nat) (s : Symbol) :=
-  (other == 1 || other == 2) && s.binding == 0 && s.other == other
+  (other%4 == 1 || other%4 == 2) && s.binding == 0 && s.other == other
 
 private def scriptLocal (j : Job) (other : Nat) (s : Symbol) :=
   other == 2 && j.options.hidden.contains s.name && s.binding == 0 && s.other == 0
@@ -55,7 +55,8 @@ def labelBase (j : Job) (p : Part) (out : FileInfo) (hint : Option Nat) :
   let mut deferred : List (Symbol × List Symbol) := []
   for sym in p.labels do
     if !labelMatches j p sym then continue
-    let other := j.other sym.name sym.info
+    -- Only ELFv2 permits nonzero local-entry bits on these labels.
+    let other := j.other sym.name sym.info + sym.other/32*32
     let matchesName := out.symbols.toList.filter (fun s =>
       s.name == sym.name && ((s.binding == 0) == (sym.binding == 0) || localized other s ||
         scriptLocal j other s) && s.sect > 0 && s.sect < out.sections.size)
@@ -78,7 +79,7 @@ def labelBase (j : Job) (p : Part) (out : FileInfo) (hint : Option Nat) :
   let some a := addr | return none
   for (sym,choices) in deferred do
     need ((choices.filter fun s =>
-      s.binding == 0 && s.other == 0 && s.value == a + sym.value && s.size == sym.size).length == 1)
+      s.binding == 0 && s.other == sym.other && s.value == a + sym.value && s.size == sym.size).length == 1)
       "ambiguous or misplaced local symbol"
   return some a
 

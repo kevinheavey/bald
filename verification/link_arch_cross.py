@@ -3,6 +3,7 @@
 from pathlib import Path
 import shutil
 import struct
+import subprocess
 
 from link_arch_audit import stripped
 from link_arch_frames import functions, read_frames
@@ -15,21 +16,35 @@ def section(data, name=".text"):
     return struct.unpack_from("<Q", data, header + 24)[0]
 
 
-def worker(clang, target, frame):
-    name = target + ("-frame.o" if frame else "-worker.o")
-    run(clang, "--target=" + target + "-linux-gnu", "-O2", "-ffreestanding", "-fno-pic",
+def worker(clang, target, frame, *, pic=False, cpu=None, model=None):
+    stem = target + ("-pic" if pic else "") + (cpu or "") + (model or "")
+    name = stem + ("-frame.o" if frame else "-worker.o")
+    processor = ["-mcpu=" + cpu] if cpu else []
+    if model:
+        processor.append("-mcmodel=" + model)
+    run(clang, "--target=" + target + "-linux-gnu", "-O2", "-ffreestanding", *processor,
+        "-fPIC" if pic else "-fno-pic",
         "-fasynchronous-unwind-tables" if frame else "-fno-asynchronous-unwind-tables",
         "-x", "c", "-c", "-", "-o", name, source="""
-__attribute__((visibility("hidden"))) const volatile int answer = 39;
+#ifndef __PIC__
+__attribute__((visibility("hidden")))
+#endif
+const volatile int answer = 39;
 extern int add(int);
 int worker(void) { return add(answer) + 1; }
 """)
     return name
 
 
-def program(args, target, machine, name, inputs, *, frame=False, external=True):
+def program(args, target, machine, name, inputs, *, frame=False, external=True, cpu=None):
     image, syms = reference(args.ref, name, machine, inputs)
     qemu = shutil.which("qemu-" + target)
+    if qemu and cpu:
+        # QEMU user-mode can return status 1 after printing the CPU list.
+        probe = subprocess.run([qemu, "-cpu", "help"], text=True, capture_output=True, timeout=10)
+        if cpu not in probe.stdout + probe.stderr:
+            print(f"Skipping {cpu} execution with this QEMU")
+            qemu = None
     if frame:
         start, size = functions(image)["worker"]
         require(read_frames(image)[start][0] == size, (name, "frame range"))
@@ -41,7 +56,7 @@ def program(args, target, machine, name, inputs, *, frame=False, external=True):
             run(tool, "-static", "-o", path, *inputs)
             run(args.ref, "--audit", path, *inputs)
         if qemu:
-            execute(qemu, path, 42)
+            execute(qemu, path, 42, cpu=cpu)
         # An unreferenced frame table requires the section directory.
         if not frame:
             Path("bare").write_bytes(stripped(Path(path).read_bytes()))

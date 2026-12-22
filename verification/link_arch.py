@@ -30,6 +30,7 @@ from link_arch_global import global_choices
 from link_arch_optimize import optimize
 from link_arch_pairs import pairs
 from link_arch_patch import patches
+from link_arch_ppc64 import powerpc64le
 from link_arch_relax import alignment, cascade, widths
 from link_arch_returns import returns
 from link_arch_riscv import addresses, compiler, control, differences
@@ -363,6 +364,7 @@ def main():
         aligned_fallthrough(args)
         immediates(args)
         loongarch64(args)
+        powerpc64le(args)
         riscv(args)
         weak_calls(args)
         control(args)

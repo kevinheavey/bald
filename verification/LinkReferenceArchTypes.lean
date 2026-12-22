@@ -97,6 +97,11 @@ structure Backend where
   flags : Nat := 0
   acceptsFlags : Nat → Bool := (· == flags)
   siteFlags : List Relr.Elf.Objects.Symbol → Nat → Nat → Nat := fun _ _ f => f
+  -- ABI-specific bits in st_other belong to the instruction backend.
+  -- Keep the original labels for branch selection and publication.
+  declarations : FileInfo → ResultOf FileInfo := pure
+  initial : List Fixup → Bool → LinkOptions → Input → List Part → List Absolute → ResultOf Job :=
+    fun _ => Got.initial
   ialign : Nat := 4
   mayRelax : Bool := false
   mayUseGP : Bool := false

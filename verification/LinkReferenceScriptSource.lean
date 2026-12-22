@@ -31,6 +31,7 @@ def State.files (s : State) : List Argument :=
 def target (name : String) : Option Nat :=
   match name with
   | "i386:x86-64" | "elf64-x86-64" => some 62
+  | "powerpc:common64" | "powerpc64" | "powerpc64le" | "elf64-powerpcle" => some 21
   | "loongarch" | "loongarch64" | "elf64-loongarch" => some 258
   | "aarch64" | "elf64-littleaarch64" => some 183
   | "riscv" | "riscv:rv64" | "elf64-littleriscv" => some 243

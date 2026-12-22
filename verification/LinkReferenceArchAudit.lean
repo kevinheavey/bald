@@ -182,6 +182,7 @@ def locate (p : InputPlan) (b : ByteArray) (stripped : Bool) : ResultOf (Job × 
     return (j,shape.rows,l)
   let locate := fun (out : FileInfo) (_ : List Segment) => pure fun (part : Part) => do
     let visible := {part with labels := part.labels.filter (!temporary ·)}
+    let out := if p.arch.machine == 21 then powerSymbols out else out
     let some a ← labelBase j visible out (known.lookup part.block.id)
       | throw "no unambiguous contribution address"
     return a
@@ -284,6 +285,7 @@ private def riscv (p : InputPlan) (l : Layout) (b : ByteArray) (r : Fixup) :
 
 def encode (p : InputPlan) (l : Layout) (b : ByteArray) (r : Fixup) : ResultOf (List Site) :=
   if p.arch.machine == 183 then arm p l b r
+  else if p.arch.machine == 21 then PPC64.encode p.job r l
   else if p.arch.machine == 258 then LoongArch.encode p.job r l
   else if r.code == 43 then nops p l b r
   else riscv p l b r

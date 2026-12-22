@@ -1,7 +1,7 @@
 import LinkReferenceRiscVAttributeProofs
 import LinkReferenceRiscVExtensionProofs
 import LinkReferenceArchLoad
-import LinkReferenceDirectory
+import LinkReferenceAbiTables
 
 /-! Trace the extension union through ABI selection and read the
 non-loaded bytes, program and section rows in the executable. -/
@@ -52,7 +52,7 @@ theorem written {j b machine flags} (file : Executable j b machine flags)
       ⟨i,0x70000003,0,pos,data.length,0,0,0⟩) ∧
     ∀ i x, data[i]? = some x → bytes b (pos+i) = x := by
   intro data pos
-  let t := outputTables j
+  let t := (outputTables j).abi j machine
   have cells : Present b t.cells := (Present.append file.1.2).2
   refine ⟨?_,?_,?_⟩
   · rw [programTable file]
@@ -62,8 +62,9 @@ theorem written {j b machine flags} (file : Executable j b machine flags)
     have here : OutputTables.allocatedHeader (attributeSection data pos) ∈ t.headers :=
       List.mem_append_left _ (List.mem_cons_of_mem _ (List.mem_map_of_mem member))
     obtain ⟨i,slot⟩ := List.mem_iff_getElem?.mp here
-    have off : number b 40 8 = t.shoff :=
-      headRead (c := ⟨40,8,(directory j).shoff⟩) file (by simp [elfHeader])
+    have off : number b 40 8 = t.shoff := by
+      rw [OutputTables.abi_shoff]
+      exact headRead (c := ⟨40,8,(directory j).shoff⟩) file (by simp [elfHeader])
     refine ⟨i,?_⟩
     rw [off]
     exact (OutputTables.row cells slot).1

@@ -23,8 +23,9 @@ cross-capable Clang if needed. The tests decode instruction words from
 the actual loads and damage individual fields. The
 [audit tests](../verification/link_arch_audit.py) check independent Bald
 and LLD links when supplied or installed. With `qemu-aarch64`,
-`qemu-riscv64` and `qemu-loongarch64` on PATH the suite executes the
-corresponding images. It reports when Clang lacks the LoongArch target.
+`qemu-riscv64`, `qemu-loongarch64` and `qemu-ppc64le` on PATH the suite
+executes the corresponding images. It reports missing LoongArch or
+PowerPC targets in Clang and requests a Power10 CPU for PCREL34 code.
 Each linker chooses its own layout. To include Rust in the C++ frame
 test, install its cross targets in the repository toolchain.
 
@@ -637,6 +638,42 @@ alignment and installation to the loaded ELF words. The
 [tests](../verification/link_arch_loongarch.py) exercise cross-object
 C, signed address boundaries, unresolved weak calls, jumps in both
 directions, a distant callee and bad instructions, ABI flags and NOPs.
+
+## PowerPC64 ELFv2
+
+[The little-endian backend](../verification/LinkReferencePPC64.lean)
+takes unmarked or ABI v2 input objects and writes an ABI v2 executable.
+It supports ADDR32/64 and REL32/64 data, halfword absolute and relative
+fields, adjusted high halves, DS loads and stores, TOC16, TOC, REL14,
+REL24 and Power10 PCREL34. LLVM `zR` frame records use REL32 for their
+initial PC. The [instruction fields](../verification/LinkReferencePPC64Fields.lean)
+preserve branch condition, link and DS opcode bits. A prefixed instruction
+stores its high displacement in the first word and its low half in the
+second. It cannot span a 64-byte boundary.
+
+A function pointer uses the global entry. A direct call that shares r2
+can skip the callee's TOC setup using the offset encoded in `st_other`.
+The linker checks the offset against the executable input and emits
+the selected function's entry bits alongside its resolved visibility.
+REL24_NOTOC and REL24_P9NOTOC can target functions that need no TOC.
+The backend rejects interworking that needs a stub, out-of-range
+branches, reserved local entries and ELFv1 function descriptors.
+
+The first GOT word holds the TOC base, 32 KiB past that word. Place
+input `.toc` words first in the following signed addressing window so
+a small-model load can reach them. The [audit](../verification/LinkReferencePPC64Infer.lean)
+accepts equivalent same-width ADDIS and ADDI instructions when a
+linker bypasses a load through an actual table pointer. It checks the
+target and the retained pointer. In a stripped file, a single bypassed
+table may be found at the aligned address just past the GOT header.
+
+The [ABI table proofs](../verification/LinkReferenceAbiTables.lean)
+keep string and section offsets stable. The
+[instruction proofs](../verification/LinkReferencePPC64Proofs.lean)
+read branch destinations, the local-entry byte and prefixed targets
+from the final ELF. The [tests](../verification/link_arch_ppc64.py)
+exercise local and global calls, small, medium and large code models,
+PIC, Power10, frame selection, damaged instructions and table entries.
 
 ## Compiler frame records
 

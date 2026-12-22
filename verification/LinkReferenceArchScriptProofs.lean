@@ -1,3 +1,4 @@
+import LinkReferenceAbiTables
 import LinkReferenceArchScript
 import LinkReferenceArchLoad
 import LinkReferenceScriptSymbolProofs
@@ -75,11 +76,15 @@ theorem published {arch j b xs a} (file : (image arch j).encode = some b)
   have row := (output_labels j).mpr label
   obtain ⟨i,slot⟩ := List.mem_iff_getElem?.mp (List.mem_of_mem_tail row)
   have exec := Runtime.Image.correct file
-  have cells : Present b (outputTables j).cells := (Present.append exec.1.2).2
+  have cells : Present b ((outputTables j).abi j arch.machine).cells := (Present.append exec.1.2).2
   have space : (outputTables j).shoff ≤ b.size := by rw [exec.1.1]; exact Nat.le_add_right ..
   refine ⟨win,i,Nat.le_of_not_gt (fun h =>
     (by decide : (16:Nat) / 16 ≠ 0) ((global_boundary slot).mp h)),?_⟩
-  exact (OutputTables.symbol_row cells space slot (.inl (List.mem_map_of_mem row)) a.name.clean).1
+  have read := (OutputTables.abi_symbol _ j arch.machine cells space slot
+    (.inl (List.mem_map_of_mem row)) a.name.clean).1
+  have fixed : withEntry j (slots j) (assignedLabel j a) = assignedLabel j a := by
+    simp [withEntry,assignedLabel,LinkReference.label]
+  simpa only [fixed,ite_self] using read
 
 /-- Connect script interpretation to the final producer and its
 symbol rows. A change of width must not leave provisional bindings. -/

@@ -26,6 +26,7 @@ import LinkReferenceScriptBanks
 import LinkReferencePhysicalProofs
 import LinkReferenceScriptPriority
 import LinkReferenceLoongArchOutput
+import LinkReferencePPC64Proofs
 import LinkReferenceAArch64AddressProofs
 import LinkReferenceScriptSymbolProofs
 import LinkReferenceScriptProvideProofs
@@ -116,6 +117,10 @@ run_cmd do
       ``RiscV.Expand.full_test, ``RiscV.Expand.inverse_branch, ``RiscV.Expand.inverse_cb,
       ``RiscV.Expand.continuation, ``RiscV.Expand.implicit_edge, ``RiscV.Expand.island_delta,
       ``RiscV.forecast_widths, ``RiscV.width_search,
+      ``OutputTables.abi_names, ``OutputTables.abi_length, ``OutputTables.abi_shoff,
+      ``OutputTables.abi_st, ``OutputTables.abi_strings, ``OutputTables.abi_slot,
+      ``OutputTables.abi_symbol, ``PPC64.branch_read, ``PPC64.prefix_read,
+      ``PPC64.halves_read, ``PPC64.branch_image, ``PPC64.prefix_image, ``PPC64.entry_byte,
       ``LoongArch.branch_read, ``LoongArch.call_read, ``LoongArch.pcaddi_read,
       ``LoongArch.page_read, ``LoongArch.forecasts, ``LoongArch.settled,
       ``LoongArch.transfer_read, ``LoongArch.transfer_image,
