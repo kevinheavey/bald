@@ -71,7 +71,7 @@ private theorem no_rela (read : readInfoAs 8 1 b = .ok f) (absent : f.table = 0)
     {pos : Nat} (real : Rela b f sec pos) : False := by
   obtain ⟨_,t,mem,kind,_⟩ := real
   have clean := List.all_eq_true.mp (anonymous_table read absent).2.2 t mem
-  simp [symbolIndependent,kind] at clean
+  simp [symbolIndependent,Section.relocations,kind] at clean
 
 /-- A symbol-free input has neither relocation tables nor synthetic
 slots. Even an arbitrary loaded writer returns the original buffer. -/
@@ -86,8 +86,8 @@ theorem anonymous_section (read : readInfoAs 8 1 b = .ok f) (absent : f.table = 
     intro t mem
     have clean := List.all_eq_true.mp free t mem
     simp [symbolIndependent] at clean
-    obtain ⟨_,_,rela,rel,_⟩ := clean
-    simp [rela,rel]
+    obtain ⟨_,_,rela,_⟩ := clean
+    simp [rela]
   simp [count,empty,rowOffsets,none,offsetsOf,runRows]
 
 theorem replay (ready : prepare r = .ok j) (file : Implements j l out)
