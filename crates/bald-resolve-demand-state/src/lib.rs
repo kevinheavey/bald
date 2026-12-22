@@ -4,7 +4,9 @@ pub mod definers;
 pub mod hits;
 
 use bald_dso_definitions::DsoSym;
+use bald_par::Par;
 use bald_resolve_extract_types::demand::{DemandSlot, Kind as DemandKind};
+use rayon::iter::ParallelIterator;
 
 /// Keep the dense columns separate for demand queries. Definitions and their
 /// stronger classifications must always be updated together.
@@ -39,13 +41,12 @@ pub struct FirstSeen {
 /// catalog `slots` of its definitions), whether none can keep it (see
 /// [`FirstSeen::unreferenced`]), and the positions of the definitions `seen`
 /// finds referenced or COMMON, the only ones such a query can find demanded.
-pub fn focus(seen: &FirstSeen, slots: &[Vec<usize>], shared: &[bool]) -> (Vec<bool>, Vec<Vec<u32>>) {
+pub fn focus(par: &Par, seen: &FirstSeen, slots: &[Vec<usize>], shared: &[bool]) -> (Vec<bool>, Vec<Vec<u32>>) {
     let used = |slot: usize| seen.reference[slot] != usize::MAX || seen.common[slot] != usize::MAX;
-    let never = slots.iter().map(|slots| seen.unreferenced(slots, shared)).collect();
-    let focus = (slots.iter())
-        .map(|slots| (slots.iter().enumerate()).filter(|&(_, &slot)| used(slot)).map(|(at, _)| at as u32).collect())
-        .collect();
-    (never, focus)
+    let never = |slots: &[usize]| seen.unreferenced(slots, shared);
+    let used =
+        |slots: &[usize]| slots.iter().enumerate().filter(|&(_, &slot)| used(slot)).map(|(at, _)| at as u32).collect();
+    par.iter(slots).map(|slots| (never(slots), used(slots))).unzip()
 }
 impl FirstSeen {
     /// Whether no input `self` scanned references a library's definitions

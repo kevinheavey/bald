@@ -8353,6 +8353,50 @@ subprocess lifetimes taken from exec and `exit_group` events.
 - The forked host's `dlopen` takes 2-3 ms longer than an exec'd host's,
   with more samples in symbol lookup; not investigated further.
 
+## GNU-mode links against many shared libraries (i9-14900K, 2026-12-22)
+
+With `--flavor ld.bfd`, links that name many `--as-needed` libraries were far
+slower than in LLD mode: LibreOffice's libmergedlo.so debug 893 ms against
+373, Blender release 383 against 162. Release Clang, Godot and Firefox were
+1.3-1.4 times slower. A `perf` timeline by millisecond showed the difference
+almost entirely in stretches with one busy thread.
+
+| stretch | what it did | now |
+|---|---|---|
+| group pass seeds (24-42 ms a selection, twice) | concatenated and sorted millions of symbol events | an input's events share one visit: order the inputs, concatenate in parallel |
+| `--as-needed` demand in groups (~100 ms) | 2,400 queries, each walking every input for the libraries and asking about 75,000 names a pass | facts, referrers and definers found in parallel ahead; names a kept library defines stay settled at later visits; one-library queries stay off the pool |
+| undefined references of libraries, weak binding, loader scope (8-11 ms each) | every library asked about every name | parallel, hashing a name once |
+| retained-library selection (~10 ms, twice) | as above, per event | answers for a run of events found in parallel |
+
+Medians of 7 rounds, ms, fresh ext4 outputs, default threads, against main
+at 4b8441869f:
+
+| link, GNU mode | before | after | Mold 3.0 |
+|---|---:|---:|---:|
+| libmergedlo.so debug | 849 | 681 | 923 |
+| libmergedlo.so release | 354 | 279 | 251 |
+| Blender release | 381 | 327 | 267 |
+| Blender debug | 1,397 | 1,355 | 1,886 |
+
+Outputs are unchanged on 22 links in LLD mode, GNU mode and GNU mode with
+`--gc-sections`, and on 50,000 random small links of objects, archives,
+groups and `--as-needed` libraries.
+
+Tried and dropped:
+
+- Skipping the replay after a library is activated. A replay costs ~18 ms and
+  usually selects the same members in the same order, but the rule that
+  decides when is subtle. Asking whether each member's drawing reference is
+  still visible (`DsoShadows::hides`), with the library's own references all
+  settled before it is read, was still wrong in 3 of 5,377 random links that
+  skipped one.
+- Recording a name's definers over libraries hidden from the query that asks
+  first. It looks more right, but on the few random links it changes, GNU ld
+  2.44 agrees with the old answer slightly more often (7 to 4).
+
+Still serial: the scan-order drain itself (12-14 ms a selection on Blender,
+three to four selections), and the slowest single input's parse.
+
 ## Costs of single ELF options (Ryzen 9 7950X3D, 2026-12-22)
 
 A sweep of about 90 options over the README Clang release link (100 ms, about

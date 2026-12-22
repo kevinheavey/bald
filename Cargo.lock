@@ -21326,7 +21326,9 @@ dependencies = [
  "bald-dso-definitions",
  "bald-dynamic",
  "bald-par",
+ "bald-rayon",
  "bald-resolve-extract-types",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 
@@ -21483,11 +21485,13 @@ version = "9.0.0"
 dependencies = [
  "bald-dynamic",
  "bald-input-name",
+ "bald-input-types",
  "bald-par",
  "bald-rayon",
  "bald-resolve-demand-preparation",
  "bald-resolve-demand-state",
  "bald-resolve-extract-types",
+ "bald-resolve-lazy-table",
  "bald-resolve-types",
  "rustc-hash",
 ]
@@ -21853,6 +21857,7 @@ dependencies = [
  "bald-input-name",
  "bald-input-types",
  "bald-par",
+ "bald-parallel-write",
  "bald-rayon",
  "bald-resolve-extract-types",
  "bald-resolve-lazy-table",
@@ -21871,6 +21876,8 @@ dependencies = [
  "bald-input-name",
  "bald-input-types",
  "bald-par",
+ "bald-rayon",
+ "bald-resolve-demand-state",
  "bald-resolve-extract-chosen",
  "bald-resolve-extract-demand",
  "bald-resolve-extract-seed-inputs",
