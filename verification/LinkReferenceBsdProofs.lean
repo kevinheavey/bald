@@ -1,17 +1,34 @@
-import LinkReferenceBsd
-import LinkReferenceOrigin
+import LinkReferenceBsdOrderProofs
 
-/-! BSD archive extraction starts after each inline name. Preserve the
+/-! BSD archive extraction skips a name only when it is inline. Recover the
 physical header chain, file slots and complete ranlib correspondence. -/
 namespace LinkReference.Bsd
 open LinkObjects Relr.Elf
 set_option maxRecDepth 4096
 
+def NameWidth (b : ByteArray) (pos width : Nat) :=
+  (extended b pos ∧ Ar.decimal b (pos+3) 13 = .ok width ∧ 0 < width) ∨
+  (¬extended b pos ∧ short b pos ∧ width = 0)
+
+private theorem name_width {b pos width} (ok : nameWidth b pos = .ok width) :
+    NameWidth b pos width := by
+  unfold nameWidth at ok
+  split at ok
+  · rename_i ext
+    obtain ⟨n,read,rest⟩ := bind_read ok
+    obtain ⟨_,pos,eq⟩ := bind_read rest
+    cases eq
+    exact .inl ⟨ext,read,of_decide_eq_true (checked pos)⟩
+  · rename_i ext
+    obtain ⟨_,name,eq⟩ := bind_read ok
+    cases eq
+    exact .inr ⟨ext,checked name,rfl⟩
+
 def Span (b : ByteArray) (pos : Nat) (h : Header) :=
-  h.offset = pos ∧ pos+60 ≤ b.size ∧ extended b pos ∧
+  h.offset = pos ∧ pos+60 ≤ b.size ∧
     bytes b (pos+58) = 96 ∧ bytes b (pos+59) = 10 ∧
-    ∃ width n, Ar.decimal b (pos+3) 13 = .ok width ∧ Ar.decimal b (pos+48) 10 = .ok n ∧
-      0 < width ∧ width < n ∧ pos+60+n ≤ b.size ∧
+    ∃ width n, NameWidth b pos width ∧ Ar.decimal b (pos+48) 10 = .ok n ∧
+      width < n ∧ pos+60+n ≤ b.size ∧
       h.data = b.extract (pos+60+width) (pos+60+n) ∧
       h.next = pos+60+n+n%2 ∧ h.next ≤ b.size ∧ (n%2 ≠ 0 → bytes b (pos+60+n) = 10)
 
@@ -25,8 +42,8 @@ theorem header_span {b pos h} (ok : header b pos = .ok h) : Span b pos h := by
   have hd := checked head
   have span := checked extent
   simp only [Bool.and_eq_true,Bool.or_eq_true,decide_eq_true_eq,beq_iff_eq] at hd span
-  refine ⟨rfl,hd.1.1.1,hd.1.1.2,hd.1.2,hd.2,width,n,name,size,
-    span.1.1.1,span.1.1.2,span.1.2,rfl,rfl,?_,?_⟩
+  refine ⟨rfl,hd.1.1,hd.1.2,hd.2,width,n,name_width name,size,
+    span.1.1,span.1.2,rfl,rfl,?_,?_⟩
   · change pos+60+n+n%2 ≤ _
     omega
   exact fun odd => (span.2.resolve_left odd).2
@@ -87,7 +104,7 @@ private theorem pairs {b w strings stop n p cursor acc es}
     · simpa using eq
     simpa using checked valid
 
-theorem raw_map {b wide es} (ok : readIndex b wide = .ok es) :
+theorem raw_map {b wide es} (ok : readIndex b .physical wide = .ok es) :
     let w := if wide then 8 else 4
     let extent := number b 0 w
     let strings := 2*w+extent
@@ -109,15 +126,16 @@ theorem raw_map {b wide es} (ok : readIndex b wide = .ok es) :
 is the only case in which this header may be an ELF member instead. -/
 theorem directory_index {b whole d} (ok : directory b whole = .ok d) :
     (whole ∧ d.entries = none ∧ d.start = 8) ∨
-    ∃ h es wide, Span b 8 h ∧ readIndex h.data wide = .ok es ∧
+    ∃ h es wide, Span b 8 h ∧ indexKind h.label = some (d.order,wide) ∧
+      readIndex h.data d.order wide = .ok es ∧
       d.entries = some es ∧ d.start = h.next := by
   obtain ⟨_,_,rest⟩ := bind_read ok
   obtain ⟨h,read,rest⟩ := bind_read rest
-  dsimp only at rest
   split at rest
-  · obtain ⟨es,index,eq⟩ := bind_read rest
+  · rename_i kind
+    obtain ⟨es,index,eq⟩ := bind_read rest
     cases eq
-    exact .inr ⟨_,_,_,header_span read,index,rfl,rfl⟩
+    exact .inr ⟨_,_,_,header_span read,kind,index,rfl,rfl⟩
   obtain ⟨_,forced,eq⟩ := bind_read rest
   cases eq
   exact .inl ⟨checked forced,rfl,rfl⟩
@@ -130,18 +148,18 @@ same list of physical slots is handed to the ELF decoder. -/
 theorem indexed {b base whole mode decode files} (ok : members b base whole mode decode = .ok files) :
     ∃ d hs ms, directory b whole = .ok d ∧ Chain b d.start hs ∧
       hs.indexed.mapM (member decode mode base) = .ok ms ∧ files = hs.map Header.data ∧
-      (d.entries = some (Ar.expected ms) ∨ (whole ∧ d.entries = none)) := by
+      ((∃ es, d.entries = some es ∧ Matches es ms) ∨ (whole ∧ d.entries = none)) := by
   obtain ⟨d,head,rest⟩ := bind_read ok
   obtain ⟨hs,rows,rest⟩ := bind_read rest
   obtain ⟨ms,read,rest⟩ := bind_read rest
   obtain ⟨_,test,eq⟩ := bind_read rest
   cases eq
   refine ⟨d,hs,ms,head,chain rows,read,rfl,?_⟩
-  rcases directory_index head with ⟨forced,no,_⟩|⟨_,es,_,_,_,index,_⟩
+  rcases directory_index head with ⟨forced,no,_⟩|⟨_,es,_,_,_,_,index,_⟩
   · exact .inr ⟨forced,no⟩
   have same := checked test
   simp only [index,Option.all_some,decide_eq_true_eq] at same
-  exact .inl (same ▸ index)
+  exact .inl ⟨es,index,providers same⟩
 
 theorem occurrence {b base whole mode decode files i data}
     (read : members b base whole mode decode = .ok files) (slot : files[i]? = some data) :

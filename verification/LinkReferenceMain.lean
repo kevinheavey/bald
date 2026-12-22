@@ -150,7 +150,7 @@ private inductive Bundle where
   | mixed (items : List Sequence.Item)
 
 private def readArchive (name : String) (b : ByteArray) (whole : Bool) : IO Archive := do
-  if isArchive b then return if Bsd.extended b 8 then .bsd b else .regular b
+  if isArchive b then return if Bsd.recognizes b then .bsd b else .regular b
   unless Thin.magic b do throw (IO.userError "expected archive")
   let dir := (System.FilePath.mk name).parent.getD "."
   let paths ← IO.ofExcept (Thin.paths b whole)

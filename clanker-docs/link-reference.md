@@ -208,23 +208,6 @@ freestanding check linked `getpid` from the system glibc `libc.a` and used
 `--eh-frame-hdr` to audit the resulting frame records with and without
 symbols. That example supplies its own entry point and exit syscall.
 
-The [archive scan](../verification/LinkReferenceSequence.lean) uses
-declarations to decide which files participate in GOT, TLS and unwind detection.
-A dormant member containing TLS, a GNU IFUNC definition or an executable
-stack request cannot change the profile of the executable. Its symbols
-still have to match the archive index. A selected TLS file activates
-the existing runtime reader. A selected resolver or executable stack
-request still fails the static checks.
-
-[`indexed_selection`](../verification/LinkReferenceLoading.lean) relates
-the preliminary declaration list to the selected files.
-[`inspected_inputs`](../verification/LinkReferenceInput.lean) covers every
-regular object and selected member. [The tests](../verification/link_reference_catalogue.py)
-exercise mixed archives in both ordinary and thin form. A separate
-freestanding check linked `getpid` from the system glibc `libc.a` and used
-`--eh-frame-hdr` to audit the resulting frame records with and without
-symbols. That example supplies its own entry point and exit syscall.
-
 A freestanding Rust `.rlib` can contain ELF metadata objects alongside
 the compiled code. The metadata objects occupy physical slots even when
 they export no symbols. [The Rust cases](../verification/link_reference_rust_archive.py)
@@ -238,21 +221,26 @@ execute bit set on `PT_GNU_STACK`.
 
 ## BSD archives
 
-The [reader](../verification/LinkReferenceBsd.lean) recognizes the
-`#1/` extended names emitted by `llvm-ar --format=bsd` and
-`--format=darwin`. Each member's size includes its inline name and any
-name padding. The reader accepts little-endian `__.SYMDEF` and
-`__.SYMDEF_64` maps in member order. It checks the symbol string
-offsets, byte counts, padding and every member offset against the
-physical archive, including unused members. A whole archive can omit
-the map. Short BSD headers and sorted maps are outside this profile.
+The [reader](../verification/LinkReferenceBsd.lean) accepts 16-byte
+header names with trailing spaces and the `#1/` names that LLVM writes
+inline in BSD and Darwin archives. The member size includes the inline
+name and any name padding. A whole archive can omit the map.
 
-[The proofs](../verification/LinkReferenceBsdProofs.lean) follow the
-headers to the end of the archive, recover ranlib pairs from the raw
-map and locate each selected object after its name. [Tests](../verification/link_reference_bsd.py)
-exercise both index widths, names containing spaces, whole archives,
-group rescans and corrupt inputs. GNU ld expects a GNU symbol index
-for ELF inputs, so the BSD comparisons use Bald in LLD mode.
+Little-endian `__.SYMDEF` and `__.SYMDEF_64` indexes list symbols in
+member order. Their `SORTED` variants list them in bytewise name order.
+The [sorted reader](../verification/LinkReferenceBsdOrder.lean) checks
+the string offsets independently because the names can still be stored
+in member order. Both formats check every provider against the physical
+member headers, even for members left in the archive.
+
+[The header proofs](../verification/LinkReferenceBsdProofs.lean) follow
+the chain of members through the end of the file and locate each ELF
+payload. [The order proofs](../verification/LinkReferenceBsdOrderProofs.lean)
+recover the ranlib records and show that matching a sorted index preserves
+the first eligible provider of each name. [Tests](../verification/link_reference_bsd.py)
+cover both widths, repeated weak definitions, whole archives, group
+rescans and corrupt maps. GNU ld expects a GNU symbol index for ELF
+inputs, so the BSD comparisons use Bald in LLD mode.
 
 [The edit history](../verification/link_bsd_history.py) keeps two
 definitions of the same helper in one archive. It changes the winner
