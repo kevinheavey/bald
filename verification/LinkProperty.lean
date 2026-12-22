@@ -68,7 +68,7 @@ def read (b : ByteArray) (f : FileInfo) (strings : Section) : Except String Rows
     s.info == 0 && s.stride == 0 && number b (off+48) 8 == 8)
     "expected x86-64 GNU property note"
   need (!f.symbols.any (fun sym => sym.sect == s.index && (sym.binding != 0 || sym.kind != 3)) &&
-    !f.sections.any (fun t => (t.kind == 4 || t.kind == 9) && t.info == s.index))
+    !f.sections.any (fun t => t.relocations && t.info == s.index))
     "addressable GNU property note"
   decode b s.start s.size
 

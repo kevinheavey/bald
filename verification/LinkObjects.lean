@@ -109,11 +109,12 @@ structure SizeSite where
 
 def tablesFor (file : FileInfo) (sec : Section) : List Section :=
   file.sections.toList.filter fun t =>
-    t.info == sec.index && (t.kind == 4 || t.kind == 9)
+    t.info == sec.index && t.relocations
 
 def offsetsOf (tables : List Section) :=
   tables.flatMap fun t =>
-    (List.range (t.size / 24)).map fun j => t.start + j * 24
+    if t.kind == 4 then (List.range (t.size / 24)).map fun j => t.start + j * 24
+    else []
 
 def rowOffsets (file : FileInfo) (sec : Section) :=
   offsetsOf (tablesFor file sec)
@@ -522,6 +523,9 @@ def catalogue (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo) :=
 
 def metadata (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
     (allowIfunc : Bool := false) : ResultOf Metadata := do
+  -- Archive indexing reads declarations only. A selected compact table
+  -- must go through the checked decoder before any reader uses its rows.
+  need (!f.sections.any fun s => s.kind == crelKind) "unexpanded CREL table"
   if allowIfunc then
     let read := match mode with
       | .pic => fun row => if gotDeclaration row.2 then pure (none,none)
@@ -659,7 +663,7 @@ def readParts (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo) (md :
 and anonymous section labels need no entries in either index. -/
 def indexedParts (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo) (md : Metadata) :=
   let sections := f.sections.toList
-  let tables := LinkBuckets.build Section.info (sections.filter fun s => s.kind == 4 || s.kind == 9)
+  let tables := LinkBuckets.build Section.info (sections.filter fun s => s.relocations)
   let labels := LinkBuckets.build Symbol.sect (f.symbols.toList.filter fun s => !s.name.isEmpty)
   sections.mapM fun sec => partFrom idx b mode f md sec
     (LinkBuckets.get tables sec.index) (LinkBuckets.get labels sec.index)

@@ -267,6 +267,7 @@ theorem indexed_declarations {file b f md} (ok : catalogue file b .reference f =
 
 theorem metadata_names {file b f md} (ok : metadata file b .reference f = .ok md) :
     f.sections[sectionNames b]? = some md.strings := by
+  obtain ⟨_,_,ok⟩ := bind_read ok
   obtain ⟨m,read,more⟩ := bind_read ok
   obtain ⟨_,_,more⟩ := bind_read more
   obtain ⟨_,_,eq⟩ := bind_read more
@@ -280,6 +281,7 @@ structure Declarations (file : Nat) (b : ByteArray) (f : FileInfo) (o : Object) 
 
 theorem declarations {file b f md} (ok : metadata file b .reference f = .ok md) :
     Declarations file b f md.object := by
+  obtain ⟨_,_,ok⟩ := bind_read ok
   obtain ⟨m,read,more⟩ := bind_read ok
   obtain ⟨_,test,more⟩ := bind_read more
   obtain ⟨_,_,eq⟩ := bind_read more

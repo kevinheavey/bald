@@ -49,6 +49,6 @@ def previousId (b : ByteArray) (f : FileInfo) (s : Section) :=
   valid b s && gnu b s.start && number b (s.start+8) 4 == 3 &&
     number b (s.start+4) 4 > 0 && next b s.start == s.start+s.size &&
     !f.symbols.any (fun sym => sym.sect == s.index && (sym.binding != 0 || sym.kind != 3)) &&
-    !f.sections.any (fun t => (t.kind == 4 || t.kind == 9) && t.info == s.index)
+    !f.sections.any (fun t => t.relocations && t.info == s.index)
 
 end LinkNote

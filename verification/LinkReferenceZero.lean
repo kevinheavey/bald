@@ -14,7 +14,7 @@ theorem zero_slot {idx b f o s pos} (decl : Declarations idx b f o) (use : Rela 
   rcases decl.zero with ⟨_,_,free⟩ | ⟨⟨name,sect,info,other,value,size⟩,slot,valid⟩
   · obtain ⟨_,t,mem,kind,_⟩ := use
     have clean := List.all_eq_true.mp free t mem
-    simp [symbolIndependent,kind] at clean
+    simp [symbolIndependent,Section.relocations,kind] at clean
   simp only [nullEntry,Bool.and_eq_true,beq_iff_eq,List.isEmpty_iff] at valid
   obtain ⟨⟨⟨⟨⟨⟨st,rfl⟩,rfl⟩,rfl⟩,rfl⟩,rfl⟩,rfl⟩ := valid
   refine ⟨slot,?_⟩

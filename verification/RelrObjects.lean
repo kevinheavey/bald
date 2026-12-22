@@ -27,6 +27,11 @@ structure Section where
   info : Nat
   stride : Nat
 
+/-- SHT_CREL uses a byte stream instead of fixed-width ELF rows. -/
+def crelKind : Nat := 0x40000014
+
+def Section.relocations (s : Section) := s.kind == 4 || s.kind == 9 || s.kind == crelKind
+
 structure Symbol where
   name : List Nat
   sect : Nat
@@ -69,7 +74,7 @@ group, extended symbol index, dynamic symbol table or sh_link may refer
 to a missing table. Section zero may still carry the extended section count
 and string table index. -/
 def symbolIndependent (s : Section) : Bool :=
-  (s.index == 0 || s.link == 0) && s.kind != 2 && s.kind != 4 && s.kind != 9 && s.kind != 11 &&
+  (s.index == 0 || s.link == 0) && s.kind != 2 && !s.relocations && s.kind != 11 &&
     s.kind != 17 && s.kind != 18
 
 /- ELF64 extended section numbering. Keep reserved *symbol* values

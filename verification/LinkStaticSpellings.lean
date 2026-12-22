@@ -1,4 +1,5 @@
 import LinkStaticVersion
+import LinkStaticBytes
 
 /-! Lower a selected file to ordinary static inputs. Preserve every
 symbol index, relocation, section body and local name. An extra copy
@@ -31,22 +32,13 @@ theorem row_spelling {vs x y} (ok : sameRow vs x y) :
     · exact .inl eq
     · exact .inr ⟨by simpa using global,canonical_source eq⟩
 
-private def put (b : ByteArray) (p n value : Nat) : ByteArray := Id.run do
-  let mut out := b
-  for i in [:n] do
-    out := out.set! (p+i) (value >>> (8*i)).toUInt8
-  return out
-
 /-- Only the symbol name offsets and the location and length of the
 string table may change. Reject aliases between those metadata ranges
 and any other input data before writing the private copy. -/
 def separated (b : ByteArray) (f : FileInfo) (t : Section) : Bool :=
-  let sh := number b 40 8
-  let stop := sh + 64*f.sections.size
-  sh ≥ 64 && stop ≤ b.size && t.start ≥ 64 &&
+  StaticBytes.directory b f && t.start ≥ 64 &&
     f.sections.all fun s => s.kind == 0 || s.kind == 8 || s.size == 0 ||
-      (s.start+s.size ≤ b.size && (s.start+s.size ≤ sh || stop ≤ s.start) &&
-        (s.index == t.index || s.start+s.size ≤ t.start || t.start+t.size ≤ s.start))
+      s.index == t.index || s.start+s.size ≤ t.start || t.start+t.size ≤ s.start
 
 private def extend (vs : List Default) (b : ByteArray) (f : FileInfo) : ResultOf ByteArray := do
   let some t := f.sections[f.table]? | throw "missing versioned symbol table"
@@ -59,11 +51,11 @@ private def extend (vs : List Default) (b : ByteArray) (f : FileInfo) : ResultOf
     let n := spelling vs s
     if n == s.name then continue
     need (names.size < 2^32) "oversized symbol spelling table"
-    out := put out (t.start+24*i) 4 names.size
+    out := StaticBytes.put out (t.start+24*i) 4 names.size
     for x in n do names := names.push x.toUInt8
     names := names.push 0
   let pos := number b 40 8 + 64*str.index
-  out := put (put out (pos+24) 8 b.size) (pos+32) 8 names.size
+  out := StaticBytes.put (StaticBytes.put out (pos+24) 8 b.size) (pos+32) 8 names.size
   return out ++ names
 
 def payload (s : Section) (b : ByteArray) := b.extract s.start (s.start+s.size)

@@ -32,6 +32,7 @@ theorem input_facts {live mode idx b u} (ok : inputUnit live mode (idx,b) = .ok 
     obtain ⟨_,_,h⟩ := bind_read rest
     simp only [pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at h
     obtain ⟨rfl,rfl⟩ := h
+    obtain ⟨_,_,table⟩ := bind_read table
     obtain ⟨m,info,more⟩ := bind_read table
     obtain ⟨_,_,more⟩ := bind_read more
     obtain ⟨_,_,done⟩ := bind_read more

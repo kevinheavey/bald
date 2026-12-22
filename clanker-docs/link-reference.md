@@ -161,6 +161,32 @@ known at each step. The proof preserves the order of inferred addresses
 even if two uses disagree. The audit still checks every field, including
 a [call back into an already located member](../verification/link_reference_lazy.py).
 
+## Compact relocations and implicit addends
+
+For x86-64 static links, the [input reader](../verification/LinkStaticRelocations.lean)
+accepts ELF64 RELA, REL and LLVM's experimental SHT_CREL (0x40000014).
+An object selects its encoding through the section header. Archive
+lookup still uses the original member and symbol indices. Only selected
+members have their relocation payloads decoded. This happens before
+GOT and runtime detection.
+
+The [compact decoder](../verification/LinkCrel.lean) checks the record
+count, offset scale, signed deltas and exact end of the stream. When
+the header omits addends, the reader uses the signed field in the
+original target section, as for REL. For example a PC-relative load
+normally has an addend of -4. Treating it as zero would read four
+bytes past the requested address.
+
+The reader appends ordinary RELA rows to a private copy and keeps each
+section number, target and symbol index. The [proofs](../verification/LinkCrelProofs.lean)
+cover the record trace, sign extension and readback of every expanded
+row. The usual field and layout checks then apply. Other readers
+reject selected compact tables they cannot expand.
+
+The [tests](../verification/link_reference_crel.py) compare equivalent
+objects, exercise long deltas, GOT addressing, regular and thin archives,
+and reject damaged streams and changed load displacements.
+
 ## Objects without symbols
 
 GNU `as` can produce a data-only relocatable with no symbol table.

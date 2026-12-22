@@ -285,9 +285,9 @@ private def readRequest (a : Arguments) (src : ScriptSource.State) (roots : Scri
   if a.extend then throw (IO.userError "--extend-branches requires AArch64, RISC-V, LoongArch64 or PowerPC64")
   if a.gp.isSome then throw (IO.userError "gp relaxation requires RISC-V")
   let picked := (Sequence.profileFiles opt {} stages).toOption
-  let selected := picked.map fun p => p.files.map Prod.fst
-  let (opt,versioned) ← IO.ofExcept (StaticVersion.project opt paths stages picked)
-  let effective := versioned.map (fun files => [Sequence.Stage.required (files.map Whole.Input.object)])
+  let (opt,projected) ← IO.ofExcept (StaticInputs.project opt paths stages picked)
+  let selected := projected <|> picked.map (fun p => p.files.map Prod.fst)
+  let effective := projected.map (fun files => [Sequence.Stage.required (files.map Whole.Input.object)])
   let pic := a.pie || selected.any (fun files => files.any Pic.usesGot)
   -- A script needs frame reservations up front. In an ordinary PIC
   -- layout defer the decision until the live code sections are known.
@@ -302,7 +302,7 @@ private def readRequest (a : Arguments) (src : ScriptSource.State) (roots : Scri
       | some b => .audit b target.stripped
       | none => .ordinary)
   let lower := fun opt => do
-    let r ← match versioned with
+    let r ← match projected with
       | none => ScriptOrigins.ordinary opt a.gc paths stages profile
       | some files => Sequence.lower opt a.gc files [] profile
     if pic then return r
