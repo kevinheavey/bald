@@ -49,6 +49,19 @@ five suites with Bald at `target/debug/bald-elf`. Select a suite with
 python3 scripts/test-subreaper.py python3 verification/link_arch_matrix.py "$LEAN_PATH/LinkReferenceMain"
 ```
 
+To exercise both optional RV64 optimizers on the compiler inputs, run
+
+```sh
+python3 scripts/test-subreaper.py python3 verification/link_arch_matrix.py "$LEAN_PATH/LinkReferenceMain" --suite policies
+```
+
+This separate suite needs Clang, RV64 GCC with its assembler, and
+`qemu-riscv64`. It links 72 weak-call cases, 192 scheduling cases
+and four C++ virtual calls with each of `--relax-fast` and
+`--optimize-layout`. It checks and audits every reference image and
+executes it with its expected exit status. Cases with unwind tables
+also check that each worker's unwind record covers its full code range.
+
 The weak suite compiles the optional RV64 call for RV64IM and RV64GC,
 with PIC, medlow and medany addressing. The schedule suite compares
 eight GCC callers on RV64G and RV64GC, including arithmetic between

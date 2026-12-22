@@ -1,4 +1,4 @@
-"""Check freestanding compiler variants against Lean, Bald, LLD and GNU ld."""
+"""Run freestanding compiler variants through four linkers or both RV64 optimization modes."""
 
 import argparse
 from contextlib import chdir
@@ -28,17 +28,19 @@ def tool(*names):
 def matrix(args, arch, target, machine, suite):
     prefix = arch + "-linux-gnu-"
     tool("qemu-" + target)
-    ld = tool(prefix + "ld")
+    policies = args.suite == "policies"
+    ld = None if policies else tool(prefix + "ld")
     gcc = tool(prefix + "gcc", prefix + "gcc-14")
     compilers = [[gcc], [args.clang, "--target=" + arch + "-linux-gnu"]]
     links = 0
 
     def compare(name, inputs, *, frame=False, expected=42):
         nonlocal links
-        for mode in ["--relax", "--no-relax"]:
+        modes = ["--relax-fast", "--optimize-layout"] if policies else ["--relax", "--no-relax"]
+        for mode in modes:
             program(args, target, machine, name + mode, [mode, *inputs], frame=frame,
-                    gnu=ld, expected=expected)
-            links += 4
+                    gnu=ld, expected=expected, external=not policies)
+            links += 1 if policies else 4
 
     if suite == "schedule":
         scheduled_guards(gcc, compare)
@@ -102,10 +104,13 @@ def main():
     parser.add_argument("--lld", default="ld.lld")
     parser.add_argument("--clang", default=os.getenv("CLANG") or shutil.which("clang-22") or "clang")
     parser.add_argument("--suite", default="all",
-                        choices=["weak", "schedule", "workers", "rust", "virtual", "all"])
+                        choices=["weak", "schedule", "workers", "rust", "virtual", "policies", "all"],
+                        help="Use policies for both RV64 optimizers. The default runs five linker comparisons.")
     args = parser.parse_args()
-    args.ref, args.bald = tool(args.ref.resolve()), tool(args.bald.resolve())
-    args.lld = tool(args.lld)
+    args.ref = tool(args.ref.resolve())
+    if args.suite != "policies":
+        args.bald = tool(args.bald.resolve())
+        args.lld = tool(args.lld)
     if args.suite not in ("rust", "schedule"):
         args.clang = tool(args.clang)
 
@@ -115,7 +120,12 @@ def main():
     for suite, arches, expected in [("weak", rv, 576), ("schedule", rv, 1536),
                                     ("workers", others, 576), ("rust", others, 64),
                                     ("virtual", all_arches, 32)]:
-        if args.suite not in ("all", suite):
+        if args.suite == "policies":
+            if suite not in ("weak", "schedule", "virtual"):
+                continue
+            # Run both reference policies on every RV64 variant.
+            arches, expected = rv, expected // 4
+        elif args.suite not in ("all", suite):
             continue
         for arch, target, machine in arches:
             with TemporaryDirectory() as directory, chdir(directory):
