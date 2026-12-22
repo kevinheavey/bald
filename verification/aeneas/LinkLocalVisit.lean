@@ -31,13 +31,12 @@ private theorem null_address {sym : Objects.Symbol} {a : Binding.Sym} {key : Bin
   apply UScalar.eq_of_val_eq
   scalar_tac
 
-theorem evaluate_file (ready : prepare r = .ok j) (image : Implements j l out)
+theorem file_row (ready : prepare r = .ok j) (image : Implements j l out)
     {a : Binding.Sym} {sec : Nat} (small : i.val < 2^32)
     (row : (source b f).symbols.val[i.val]? = some (symbol a))
     (field : Binding.SectionField (Binding.extra b f) i.val a.shndx.val sec) :
-    Evaluated (fileLayout j l idx f) 0#usize (source b f) i := by
-  refine evaluate_all (r := tabulate f (fileCell j l idx)) row rfl (by decide)
-    (by simp [Std.U32.rMax]; omega) ?_ rfl ?_
+    OneRow (fileLayout j l idx f) (tabulate f (fileCell j l idx)) (source b f) i := by
+  refine oneRow row rfl (by simp [Std.U32.rMax]; omega) ?_ ?_
   · exact fun escape => ⟨scalar sec,field.cast.escape escape⟩
   intro k p atRow
   have bound := (List.getElem?_eq_some_iff.mp atRow).choose
@@ -45,6 +44,13 @@ theorem evaluate_file (ready : prepare r = .ok j) (image : Implements j l out)
   rw [atPos (fileCell j l idx) inside] at atRow
   cases atRow
   exact ordinary_cell ready image idx k f
+
+theorem evaluate_file (ready : prepare r = .ok j) (image : Implements j l out)
+    {a : Binding.Sym} {sec : Nat} (small : i.val < 2^32)
+    (row : (source b f).symbols.val[i.val]? = some (symbol a))
+    (field : Binding.SectionField (Binding.extra b f) i.val a.shndx.val sec) :
+    Evaluated (fileLayout j l idx f) 0#usize (source b f) i :=
+  (file_row ready image small row field).atSlot (by decide) rfl
 
 theorem visit_row (ready : prepare r = .ok j) (image : Implements j l out)
     (read : readInfoAs 8 1 b = .ok f) (size : b.size ≤ Std.Usize.max)

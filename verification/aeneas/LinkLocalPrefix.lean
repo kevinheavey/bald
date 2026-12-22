@@ -66,15 +66,31 @@ private theorem slot (h : x.Agrees wide s) (i : Std.Usize) (before : i.val < s.f
     exact (BitVec.toNat_ofNat ..).trans (Nat.mod_eq_of_lt i.bv.isLt)
   simp [Input.visitor,run,flagAt,ix,plain]
 
+def Input.SameVisits (x y : Input) (wide : Bool) (s : Symbols) :=
+  ∀ i : Std.Usize, i.val < s.firstGlobal.val →
+    eager.visit wide y.context y.pos y.obj i 0#u64 0#u8 =
+      eager.visit wide x.context x.pos x.obj i 0#u64 0#u8
+
+private theorem assignedLike {y : Input} (h : x.Agrees wide s) (shape : Slots.Shape s)
+    (same : x.SameVisits y wide s) :
+    y.assign wide s = ok (Slots.addresses s,Slots.staged s s.firstGlobal.val (flagAt x wide) 0#u8) := by
+  have init : zeros s = Slots.staged s 0 (flagAt x wide) 0#u8 := by simp [zeros,Slots.staged]
+  rw [Input.assign,init]
+  apply Slots.fill_prefix shape (holds := fun _ _ => True) _ () trivial
+  intro state i _ before
+  have answer := (slot h i before).1
+  simp only [Input.visitor] at answer
+  exact ⟨(),trivial,by simp only [Input.visitor,same i before]; exact answer⟩
+
+theorem Input.Agrees.same_assignment {y : Input} (h : x.Agrees wide s) (shape : Slots.Shape s)
+    (same : x.SameVisits y wide s) : y.assign wide s = x.assign wide s :=
+  (assignedLike h shape same).trans (assignedLike h shape (y := x) (fun _ _ => rfl)).symm
+
 theorem Input.Agrees.fill (h : x.Agrees wide s) (shape : Slots.Shape s) :
     x.Filled wide s := by
   let bytes := flagAt x wide
   refine ⟨Slots.staged s s.firstGlobal.val bytes 0#u8,?_,by simp [Slots.staged],?_⟩
-  · have init : zeros s = Slots.staged s 0 bytes 0#u8 := by simp [zeros,Slots.staged]
-    rw [Input.assign,init]
-    apply Slots.fill_prefix shape (holds := fun _ _ => True) _ () trivial
-    intro state i _ before
-    exact ⟨(),trivial,(slot h i before).1⟩
+  · exact assignedLike h shape (fun _ _ => rfl)
   · intro i before
     have inside := before.trans_le shape.boundary
     let n : Std.Usize := scalar i

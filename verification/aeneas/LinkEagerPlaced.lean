@@ -1,5 +1,6 @@
 import LinkEagerBound
 import LinkEagerDiscard
+import LinkEagerShared
 import LinkWorkerPlan
 import LinkResolverCaller
 
@@ -31,7 +32,8 @@ def PlacedImage (strict : Bool) (d : NameData) (n : Std.Usize) (ns : Keys.Widths
         Eager.Invoked mode r j l ps fs res b place c ∧
         Resolver.Invoked mode r j l ps fs res b place c ∧
         Eager.Tables b place fs res ps choose r j l addr c ∧
-        Eager.Directory r j c ∧ Eager.Writes choose r j l out seed fs res b c
+        Eager.Directory r j c ∧ Eager.Writes choose r j l out seed fs res b c ∧
+        Eager.WritesWith (LocalValue.shared c j) choose r j l out seed fs res b c
 
 variable {d : NameData} {n : Std.Usize} {ns : Keys.Widths} {r : Request} {j : Job}
     {out : ByteArray} {flags : InputRow → Std.U32} {strict : Bool}
@@ -56,7 +58,8 @@ theorem BoundImage.placed (ready : prepare r = .ok j) (image : Implements j (lay
   have count := reader.bindings.count.trans totalLen
   exact ⟨c,run,parallel,parallel.invoked count,
     Resolver.invoked ready image host files reader.bindings names len count run,
-    tables,tables.directory ready image reader.files,writes⟩
+    tables,tables.directory ready image reader.files,writes,
+    writes.shared tables ready image files reader.files (fun _ => rfl)⟩
 
 theorem link_placed (mode : GlobalValue.Mode) (ok : link r = .ok out) (host : InCore r) :
     ∃ j, prepare r = .ok j ∧ (FitsFiles j → ∀ d n ns flags, NameTable d n ns r j →

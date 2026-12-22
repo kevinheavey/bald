@@ -3322,6 +3322,15 @@ placements from the entry and relocation graph alone.
    the planner value and sets the discard, TLS and wide bits according
    to the physical row and address. No merge lookup is needed.
 
+   On a fresh link the [local directory](../verification/aeneas/LinkLocalDirectory.lean)
+   copies both fields of every placement from the eager context in
+   file order. The local visitor reads the compact file ID also used
+   by SIZE and global assignment. [Every visit](../verification/aeneas/LinkLocalShared.lean)
+   agrees with its single-file evaluation, including the drop flag
+   and the extended section index. All values and flag bytes agree
+   before the first global write. [Both initialized writers](../verification/aeneas/LinkEagerShared.lean)
+   therefore produce the same complete buffers with that directory.
+
    The [paired runs](../verification/aeneas/LinkWorkerChunks.lean)
    use the minimum width and bitmap width recovered from the compiled
    collector. They cover exactly the global IDs, even for empty inputs

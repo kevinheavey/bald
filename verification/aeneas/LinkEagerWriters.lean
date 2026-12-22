@@ -17,7 +17,8 @@ theorem Complete.supplies {wide c pos s x} (h : Complete wide c pos s x)
   intro _ n t hit _
   exact ⟨h.input first obj hit,rfl⟩
 
-def Writes (choose : SelectorFn) (r : Request) (j : Job) (l : Layout) (out : ByteArray)
+def WritesWith (inputs : Nat → ByteArray → FileInfo → LocalValue.Input)
+    (choose : SelectorFn) (r : Request) (j : Job) (l : Layout) (out : ByteArray)
     (seed : InputFile) (fs : Slice InputFile) (res : NativeTable) (b : Slots.Base)
     (c : FileSymbolContext) :=
   ∃ ms, r.members = .ok ms ∧
@@ -28,16 +29,21 @@ def Writes (choose : SelectorFn) (r : Request) (j : Job) (l : Layout) (out : Byt
           ∀ g, ∃ s : Symbols, SameRows s (collect choose j l g idx bytes f) ∧
             res.file_globals.val[(fileId j idx).val]? = some s.row ∧
             Source c (fileId j idx) (file b.file (projectFile seed bytes f)) s ∧
-            Complete b.wide c (fileId j idx) s (LocalValue.input j l idx bytes f) ∧
+            Complete b.wide c (fileId j idx) s (inputs idx bytes f) ∧
             ∃ dst : Buffer, dst.val.length = p.size ∧
               (contents dst).map some = memory out (atId l p.block.id).address p.size ∧
               runRows (.repair s) l p.block.id sec idx bytes f size
                 (rowOffsets f sec) (Batch.copied bytes f sec fits) = ok (some dst) ∧
               ∀ flags, StaticFlags res flags → ∀ ambient first obj,
                 runRows (.fresh (applyInput ambient fs res flags j idx sec)
-                    (table b.wide c (fileId j idx) s (LocalValue.input j l idx bytes f) first obj))
+                    (table b.wide c (fileId j idx) s (inputs idx bytes f) first obj))
                   l p.block.id sec idx bytes f size
                   (rowOffsets f sec) (Batch.copied bytes f sec fits) = ok (some dst)
+
+def Writes (choose : SelectorFn) (r : Request) (j : Job) (l : Layout) (out : ByteArray)
+    (seed : InputFile) (fs : Slice InputFile) (res : NativeTable) (b : Slots.Base)
+    (c : FileSymbolContext) :=
+  WritesWith (LocalValue.input j l) choose r j l out seed fs res b c
 
 variable {r : Request} {j : Job} {l : Layout} {out : ByteArray} {fs : Slice InputFile}
     {addr : NameAddress} {ps : List NamePart} {res : NativeTable} {seed : InputFile}
