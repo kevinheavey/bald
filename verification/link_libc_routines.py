@@ -19,7 +19,11 @@ from link_reference_tools import assemble, at, rela_entries, require, run
 PROGRAM = """
 #define HIDDEN __attribute__((visibility("hidden")))
 #ifdef SHARED
+#ifdef PRIVATE
+static __thread volatile int state = 2;
+#else
 __thread volatile int state = 2;
+#endif
 int value(void) { return state; }
 #else
 static __thread volatile int state = 1;
@@ -155,8 +159,10 @@ def load(path):
             require(int(value) == (26 if override else 42), (path, override, value))
 
 
-def exercise(ref, drivers, cc, shared, collect):
+def exercise(ref, drivers, cc, shared, collect, private=False):
     config = ["-fPIC", "-DSHARED", "-ftls-model=initial-exec"] if shared else ["-fPIE"]
+    if private:
+        config.append("-DPRIVATE")
     run(cc, "-O2", *config, "-ffunction-sections", "-fdata-sections", "-x", "c",
         "-c", "-o", "handlers.o", "-", source=PROGRAM)
     objects = ["first.o", "handlers.o", "second.o"]
@@ -166,7 +172,7 @@ def exercise(ref, drivers, cc, shared, collect):
     if not shared and not collect:
         malformed(ref, objects)
     for i, driver in enumerate(drivers):
-        out = Path(f"{Path(cc).name}-{shared}-{collect}-{i}")
+        out = Path(f"{Path(cc).name}-{shared}-{collect}-{private}-{i}")
         if driver:
             flags = ["-shared", "-Wl,-soname,calls.so"] if shared else ["-pie"]
             run("gcc", driver, *flags, *["-Wl,"+o for o in opts], "-o", out, *objects)
@@ -292,6 +298,7 @@ def main():
         run("ld.bfd", "-shared", "-o", "override.so", "override.o")
         for cc in ["gcc", args.clang]:
             language(ref, drivers, cc)
+            exercise(ref, drivers, cc, True, True, private=True)
             for shared in (False, True):
                 for collect in (False, True):
                     exercise(ref, drivers, cc, shared, collect)

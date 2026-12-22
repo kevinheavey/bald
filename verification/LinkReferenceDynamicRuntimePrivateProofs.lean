@@ -58,8 +58,9 @@ theorem lookupWords (t : Run s v keys cfg) (calls : List Call) (bias : Nat)
   rw [Relr.Dynamic.Runtime.width] at stored
   exact TlsUse.Runtime.fetched stored t.ordered.2.1
 
-theorem privateByte (correct : v.Correct x) (h : Inside x v u) :
-    v.init[offset x u]? = some u.initial := by
+theorem templateByte {i n : Nat} (correct : v.Correct x)
+    (h : i < v.size ∧ (if i < v.filesz then v.data[i]? else some 0) = some n) :
+    v.init[i]? = some n := by
   have len := correct.2.2.1
   obtain ⟨bound,value⟩ := h
   unfold Template.init
@@ -70,6 +71,10 @@ theorem privateByte (correct : v.Correct x) (h : Inside x v u) :
     rw [List.getElem?_eq_getElem (by simp only [List.length_replicate]; omega),
       List.getElem_replicate]
     exact value
+
+theorem privateByte (correct : v.Correct x) (h : Inside x v u) :
+    v.init[offset x u]? = some u.initial :=
+  templateByte correct h
 
 def readGD (m : File) (bias : Nat) (p : Position) (u : TlsLocal.Access)
     (bs : List Block) (tp : Nat) :=

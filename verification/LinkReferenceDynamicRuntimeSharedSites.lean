@@ -11,6 +11,7 @@ open TlsCompare (initial)
 open TlsUse (Use viaGot)
 
 deriving instance DecidableEq for TlsLocal.Access
+deriving instance DecidableEq for TlsLocal.StaticAccess
 
 variable {x : Subject} {b : ByteArray}
 
@@ -84,19 +85,55 @@ instance (s : Scan x b) (v ref u p) : Decidable (Private s v ref u p) := by
   unfold Private Inside
   infer_instance
 
-def Used (o : Image) (named : List (Use × ImportSite)) (locals : List (TlsLocal.Access × Position)) (r : Record) :=
+/-- GNU ld can use the IE cell of a private definition in place of
+its descriptor. The rewritten call must be exactly a two-byte NOP. -/
+def staticUse (o : Image) (p : Position) (u : TlsLocal.StaticAccess) :=
+  if u.key.form == .desc && u.key.target.isSome && peek 3 (initial o) (p.pc u.field-3) == 0x058b48 then
+    {u with key := {u.key with form := .ie}, before := [0x48,0x8b,5], after := [0x66,0x90]}
+  else u
+
+def Static (s : Scan x b) (v : Template) (ref : Bool) (u : TlsLocal.StaticAccess) (p : Position) :=
+  let o := s.obj
+  let m := initial o
+  let field := p.pc u.field
+  let q := dest o field
+  let a := staticUse o p u
+  let i := u.offset x.layout.spots
+  Caller s ref p ∧ covers p.label u.start (u.stop-u.start) = true ∧ Code o s.rows field 4 ∧
+  i < v.size ∧
+  (if u.key.target.isSome then (if i < v.filesz then v.data[i]? else some 0) = some u.initial
+   else u.key.form = .desc ∧ i = 0) ∧
+  if u.direct then peek 4 m field = i ∧ i < 2^31
+  else
+    (ref = true → a = u) ∧
+    Relr.Store.read m (field-3) 3 = a.before ∧
+    Relr.Store.read m (field+4) a.after.length = a.after ∧ Target o field q ∧
+    (∃ r ∈ s.rows, r = Record.mk q a.key.kind 0 i r.plt) ∧
+    (a.key.form = .ie → ((o.dir.ts.lookup 30).getD 0).testBit 4 = true)
+
+instance (s : Scan x b) (v ref u p) : Decidable (Static s v ref u p) := by
+  unfold Static
+  infer_instance
+
+def Used (o : Image) (named : List (Use × ImportSite)) (locals : List (TlsLocal.Access × Position))
+    (fixed : List (TlsLocal.StaticAccess × Position)) (r : Record) :=
   (named.any fun p => p.2.uses p.1 r) ||
+  (r.index == 0 && fixed.any fun p => !p.1.direct && (staticUse o p.2 p.1).key.kind == r.kind &&
+    dest o (p.2.pc p.1.field) == r.offset) ||
   (r.kind == 16 && r.index == 0 && locals.any fun p => p.1.lookup && lookupSlot o p.2 p.1 == r.offset)
 
 structure Sites (s : Scan x b) (v : Template) (ref : Bool) where
   named : List (Use × ImportSite)
   locals : List (TlsLocal.Access × Position)
+  fixed : List (TlsLocal.StaticAccess × Position)
   allNamed : named.map Prod.fst = x.imports
   allPrivate : locals.map Prod.fst = x.privateSites
+  allFixed : fixed.map Prod.fst = x.staticSites
   definitions : Public x s.obj v
   valid : ∀ p ∈ named, Named s v ref p.1 p.2
   hidden : ∀ p ∈ locals, Private s v ref p.1 p.2
-  covered : ∀ r ∈ s.rows, tlsRow r = true → Used s.obj named locals r = true
+  installed : ∀ p ∈ fixed, Static s v ref p.1 p.2
+  covered : ∀ r ∈ s.rows, tlsRow r = true → Used s.obj named locals fixed r = true
 
 def sites (s : Scan x b) (v : Template) (ref : Bool) : Except String (Sites s v ref) := do
   let syms := s.syms
@@ -106,13 +143,18 @@ def sites (s : Scan x b) (v : Template) (ref : Bool) : Except String (Sites s v 
   let ls ← x.privateSites.mapM fun u => do
     let f ← findCaller x s.obj syms ref u.start u.stop
     return (u,f)
+  let fs ← x.staticSites.mapM fun u => do
+    let f ← findCaller x s.obj syms ref u.start u.stop
+    return (u,f)
   let ⟨named⟩ ← Extended.require (us.map Prod.fst = x.imports) "missing shared TLS access"
   let ⟨privateSites⟩ ← Extended.require (ls.map Prod.fst = x.privateSites) "missing private TLS access"
+  let ⟨fixed⟩ ← Extended.require (fs.map Prod.fst = x.staticSites) "missing private static TLS access"
   let ⟨defs⟩ ← Extended.require (Public x s.obj v) "different public TLS definitions"
   let ⟨ok⟩ ← Extended.require (∀ p ∈ us, Named s v ref p.1 p.2) "different named TLS access"
   let ⟨hidden⟩ ← Extended.require (∀ p ∈ ls, Private s v ref p.1 p.2) "different private TLS access"
-  let ⟨all⟩ ← Extended.require (∀ r ∈ s.rows, tlsRow r = true → Used s.obj us ls r = true)
+  let ⟨installed⟩ ← Extended.require (∀ p ∈ fs, Static s v ref p.1 p.2) "different private static TLS access"
+  let ⟨all⟩ ← Extended.require (∀ r ∈ s.rows, tlsRow r = true → Used s.obj us ls fs r = true)
     "unexpected shared TLS request"
-  return ⟨us,ls,named,privateSites,defs,ok,hidden,all⟩
+  return ⟨us,ls,fs,named,privateSites,fixed,defs,ok,hidden,installed,all⟩
 
 end LinkReference.Dynamic.RuntimeCompare.Shared

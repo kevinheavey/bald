@@ -122,20 +122,36 @@ def damaged_objects(ref, opts, kind):
         require(not Path("invalid").exists(), ("accepted malformed private TLS access", pos))
 
 
-def damaged_output(ref, opts, data, kind):
+def damaged_output(ref, opts, data, kind, reference):
     sec = sections(data)
     symbols, length = sec[".dynsym"]
-    [address] = [struct.unpack_from("<Q", data, symbols+24*i+8)[0] for i in range(length//24)
-                 if symbol_name(data, sec, i, True) == b"where"]
+
+    def address(name):
+        [value] = [struct.unpack_from("<Q", data, symbols+24*i+8)[0] for i in range(length//24)
+                   if symbol_name(data, sec, i, True) == name]
+        return value
+
     src = Path("private.o").read_bytes()
-    [field] = [r[1] for r in rela_entries(src, sections(src), ".rela.text.where") if r[2] in (22, 34)]
-    pc = at(data, address+field)
-    pos = next(r[0] for r in rela_entries(data, sec, ".rela.dyn") if r[2] == kind and r[3] == 0)
-    for offset in [pc-1, pc, pos+12, pos+16] + ([pc+4] if kind == 36 else []):
+    obj = sections(src)
+    [field] = [r[1] for r in rela_entries(src, obj, ".rela.text.where") if r[2] in (22, 34)]
+    pc = at(data, address(b"where")+field)
+    pos = next(r[0] for table in [".rela.dyn", ".rela.plt"] if table in sec
+               for r in rela_entries(data, sec, table) if r[2] == kind and r[3] == 0)
+    changes = [pc-1, pc, pos+12, pos+16]
+    if kind == 36:
+        changes.append(pc+4)
+        changes.extend(at(data, address(b"value")+r[1])
+                       for r in rela_entries(src, obj, ".rela.text.value") if r[2] == 21)
+    for offset in changes:
         bad = bytearray(data)
         bad[offset] ^= 1
-        Path("broken.so").write_bytes(bad)
-        run(ref, "--check", "broken.so", *opts, failure="uncaught exception")
+        if reference:
+            Path("broken.so").write_bytes(bad)
+            run(ref, "--check", "broken.so", *opts, failure="uncaught exception")
+        Path("broken.so").write_bytes(without_sections(bad))
+        run(ref, "--compare-tls", "broken.so", *opts, failure="uncaught exception")
+        if offset == pos+16:
+            run(ref, "--compare-unwind", "broken.so", *opts, failure="uncaught exception")
 
 
 def private_only(ref, tools, cc, flag):
@@ -155,6 +171,9 @@ int set(void) { return zero += 21; }
             run(tool, "-o", out, "--eh-frame-hdr", *opts)
         require(" TLS " not in run("readelf", "--dyn-syms", "-W", out), "published private TLS")
         require(tls_header(out.read_bytes())[2:4] == (0, 4), "dead TLS survived collection")
+        out.write_bytes(without_sections(out.read_bytes()))
+        for mode in ["--compare-tls", "--compare-unwind"]:
+            run(ref, mode, out, *opts)
         code = "import ctypes, sys; f=ctypes.CDLL(sys.argv[1]).set; print(f(), f())"
         require(run(sys.executable, "-c", code, out.resolve()).strip() == "21 42", out)
 
@@ -172,10 +191,10 @@ def providers(ref, tools, cc, flag, kind):
         if tool == ref:
             lib.unlink(missing_ok=True)
             link(ref, lib, opts)
-            damaged_output(ref, opts, lib.read_bytes(), kind)
         else:
             run(tool, "--eh-frame-hdr", "-o", lib, *opts)
         data = lib.read_bytes()
+        damaged_output(ref, opts, data, kind, tool == ref)
         mutations(ref, data, args, kind)
         lib.write_bytes(without_sections(data))
         out.unlink(missing_ok=True)
@@ -185,6 +204,7 @@ def providers(ref, tools, cc, flag, kind):
         if i == 0:
             Path("first.so").write_bytes(lib.read_bytes())
         for mode in ["--compare-tls", "--compare-unwind"]:
+            run(ref, mode, lib, *opts)
             run(ref, mode, out, *args, "first.so", "--against", lib)
 
 
@@ -194,6 +214,36 @@ long *MODEL_local(void) { return &s5_local; }
 long *MODEL_zero(void) { return &s5_zero; }
 long MODEL_both(void) { return s5_local + s5_zero; }
 """
+
+
+def private_rewrite(ref, data, opts):
+    # GNU ld can share an IE slot with a relaxed TLSDESC. Other
+    # outputs retain the two-word descriptor. Follow each destination.
+    src = Path("desc.o").read_bytes()
+    sec = sections(data)
+    symbols, length = sec[".dynsym"]
+
+    def operand(name):
+        [value] = [struct.unpack_from("<Q", data, symbols+24*i+8)[0] for i in range(length//24)
+                   if symbol_name(data, sec, i, True) == name.encode()]
+        [off] = [r[1] for r in rela_entries(src, sections(src), ".rela.text."+name) if r[2] == 34]
+        pc = value+off
+        p = at(data, pc)
+        require((data[p-3:p], data[p+4:p+6]) in [
+            (bytes.fromhex("488b05"), bytes.fromhex("6690")),
+            (bytes.fromhex("488d05"), bytes.fromhex("ff10"))], "invalid private TLSDESC rewrite")
+        return pc, pc+4+struct.unpack_from("<i", data, p)[0]
+
+    pc, home = operand("desc_local")
+    _, other = operand("desc_zero")
+    require(home != other, "expected distinct static targets")
+    p = at(data, pc)
+    for a, body in [(p-2, b"\x8a"), (p+4, b"\xcc"), (p+5, b"\x91"),
+                    (p, struct.pack("<i", other-pc-4))]:
+        bad = without_sections(data)
+        bad[a:a+len(body)] = body
+        Path("bad-code.so").write_bytes(bad)
+        run(ref, "--compare-tls", "bad-code.so", *opts, failure="different private static TLS access")
 
 
 def live(ref, tools, root, clang):
@@ -215,6 +265,9 @@ def live(ref, tools, root, clang):
             link(ref, out, opts)
         else:
             run(tool, "-o", out, "--eh-frame-hdr", *opts, INTERP)
+        for mode in ["--compare-tls", "--compare-unwind"]:
+            run(ref, mode, out, *opts)
+        private_rewrite(ref, out.read_bytes(), opts)
         preload = f"{Path('override.so').resolve()}:{out.resolve()}"
         trace = run("env", f"LD_LIBRARY_PATH={root}", f"LD_PRELOAD={preload}",
                     sys.executable, Path(__file__).resolve(), "--observe", out.resolve())

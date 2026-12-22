@@ -341,7 +341,12 @@ including an earlier definition in the search order. The
 [private access proofs](../verification/LinkReferenceDynamicRuntimePrivateProofs.lean)
 follow the loaded tuple and, for LD, the separate DTPOFF32 to the
 owner's block. Both use the actual module numbers and static placements
-of their own runs. Ordinary relocations and the descriptor service
+of their own runs. The [static access proofs](../verification/LinkReferenceDynamicRuntimeStaticProofs.lean)
+follow symbol-zero TPOFF64 and TLSDESC requests, including the separate
+DTPOFF32 operands after a module-base descriptor. If GNU ld replaces a
+private descriptor call with an IE load and a NOP, the comparison
+checks the entire rewrite and the offset in its new slot. Ordinary
+relocations and the descriptor service
 come from the loader. Each compared image must preserve the local
 template layout and the selected TLS definitions.
 

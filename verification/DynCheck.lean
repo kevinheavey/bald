@@ -202,6 +202,7 @@ import LinkReferenceDynamicTlsLocalRuntime
 import LinkReferenceDynamicTlsStaticProofs
 import LinkReferenceDynamicTlsCompareProofs
 import LinkReferenceDynamicRuntimePrivateProofs
+import LinkReferenceDynamicRuntimeStaticProofs
 import LinkReferenceDynamicRuntimeLeafProofs
 import LinkReferenceDynamicRuntimeStubProofs
 import LinkReferenceDynamicRuntimeLabelProofs
@@ -407,6 +408,10 @@ run_cmd do
     ``LinkReference.Dynamic.RuntimeCompare.descriptorStub, ``LinkReference.Dynamic.RuntimeCompare.Leaf.equivalent,
     ``LinkReference.Dynamic.RuntimeCompare.Shared.sameNamed, ``LinkReference.Dynamic.RuntimeCompare.Shared.privateGD,
     ``LinkReference.Dynamic.RuntimeCompare.Shared.privateLD,
+    ``LinkReference.Dynamic.RuntimeCompare.Shared.pairedStatic,
+    ``LinkReference.Dynamic.RuntimeCompare.Shared.staticRead,
+    ``LinkReference.Dynamic.RuntimeCompare.Shared.descriptorOffset,
+    ``LinkReference.Dynamic.RuntimeCompare.Shared.staticInitial,
     ``LinkReference.Dynamic.RuntimeCompare.Application.runtimeReplaced,
     ``LinkReference.Dynamic.RuntimeCompare.Application.Library.sameImports,
     ``LinkReference.Dynamic.RuntimeCompare.Application.Library.accounted,

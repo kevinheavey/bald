@@ -70,6 +70,11 @@ def privateSites (y : Subject) : List TlsLocal.Access :=
   | .mixed x true => x.consumer.localSites
   | _ => []
 
+def staticSites (y : Subject) : List TlsLocal.StaticAccess :=
+  match y.input with
+  | .mixed x true => x.consumer.staticSites
+  | _ => []
+
 def modules (y : Subject) : List Relr.Dynamic.Tls.Module :=
   match y.input with
   | .executable _ => []
@@ -94,6 +99,9 @@ def Row (o : Image) (r : Record) :=
     (r.plt = true → r.kind = 7 ∨ r.kind = 36) ∧
     (if r.kind = 8 then r.index = 0
      else if r.kind = 16 ∧ r.index = 0 then r.addend = 0
+     else if (r.kind = 18 ∨ r.kind = 36) ∧ r.index = 0 then
+       r.addend < (TlsLocal.segment o).memsz ∧
+       (r.kind = 18 → ((o.dir.ts.lookup 30).getD 0).testBit 4 = true)
      else if r.kind = 5 then 0 < r.index ∧ r.index < o.raw.length ∧ 0 < o.size r.index ∧ r.addend = 0
      else 0 < r.index ∧ r.index < o.raw.length ∧
        (r.kind = 1 ∨ ([6,7,16,17,18,36].contains r.kind = true ∧ r.addend = 0))))
