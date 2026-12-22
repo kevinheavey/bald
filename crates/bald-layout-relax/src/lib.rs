@@ -186,6 +186,11 @@ impl GpWindow {
         let Some(addr) = values.get(i).and_then(|value| value.get(*flags.get(i)?)) else {
             return false;
         };
+        // An offset into a merged section names a piece placed on its own,
+        // anywhere from the section's first.
+        if addend != 0 && flags[i] & bald_input_types::symbol_flags::MERGE != 0 {
+            return false;
+        }
         let Some(&(_, _, margin)) = self.secs.iter().find(|&&(lo, hi, _)| addr >= lo && addr < hi) else {
             return false;
         };
@@ -749,6 +754,7 @@ impl Section<'_, '_, '_> {
                         off,
                         &mut pairs,
                         &mut rebase,
+                        |low| gp_reaches(rela.sym(), rela.r_addend.wrapping_add(low)),
                     ) {
                         cuts.delete_instruction(site()?);
                     }

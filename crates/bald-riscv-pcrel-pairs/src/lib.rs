@@ -33,6 +33,9 @@ fn pcrel_low_label(rela: &Rela, (symbols, extended): (&[Sym], &[u32]), shndx: us
 pub struct PcRelPairs {
     lows: LabelIndex<u32>,
     extras: FxHashMap<u64, Vec<u32>>,
+    /// The nonzero addends of a label's low parts, which GNU ld adds to the
+    /// high part's value. Compilers emit none.
+    addends: FxHashMap<u64, Vec<i64>>,
 }
 enum LabelIndex<T> {
     // Odd instruction labels must not alias a halfword-normalized key.
@@ -115,13 +118,15 @@ impl PcRelPairs {
         // instruction sequences can span more than four halfwords per low.
         // Sparse/odd labels retain hashing; arbitrary offsets cannot grow
         // the membership-based slot budget.
-        let mut index =
-            Self { lows: LabelIndex::with_bounds(first, last, aligned, lows), extras: FxHashMap::default() };
+        let mut index = Self { lows: LabelIndex::with_bounds(first, last, aligned, lows), ..Self::default() };
         for rela in relas {
-            if let Some(label) = pcrel_low_label(&rela, symbols, shndx)
-                && !index.lows.insert_first(label, rela.r_offset as u32)
-            {
-                index.extras.entry(label).or_default().push(rela.r_offset as u32);
+            if let Some(label) = pcrel_low_label(&rela, symbols, shndx) {
+                if !index.lows.insert_first(label, rela.r_offset as u32) {
+                    index.extras.entry(label).or_default().push(rela.r_offset as u32);
+                }
+                if rela.r_addend != 0 {
+                    index.addends.entry(label).or_default().push(rela.r_addend);
+                }
             }
         }
         // Preserve the planner's conservative policy for adjacent high parts.
@@ -140,6 +145,8 @@ impl PcRelPairs {
         self.lows.get(offset).into_iter().chain(self.extras.get(&offset).into_iter().flatten().copied())
     }
 }
+/// Rebase every low part of the high part at `offset`, unless one's own
+/// addend takes it where `reaches` says gp does not.
 // One or two pairs do not repay heap allocations for a hash index.
 pub fn collect_pcrel_rebases(
     relas: &Relocations<'_>,
@@ -148,19 +155,26 @@ pub fn collect_pcrel_rebases(
     offset: u64,
     cache: &mut Option<PcRelPairs>,
     rebase: &mut Vec<(u32, RebaseKind)>,
+    mut reaches: impl FnMut(i64) -> bool,
 ) -> bool {
     let start = rebase.len();
     if relas.len() <= 8 {
         if !relas.iter().any(|rela| rela.r_offset == offset + 4 && is_pcrel_hi20(rela.rtype())) {
-            rebase.extend(
-                relas
-                    .iter()
-                    .filter(|rela| pcrel_low_label(rela, symbols, shndx) == Some(offset))
-                    .map(|rela| (rela.r_offset as u32, GP_REG)),
-            );
+            for rela in relas.iter().filter(|rela| pcrel_low_label(rela, symbols, shndx) == Some(offset)) {
+                if rela.r_addend != 0 && !reaches(rela.r_addend) {
+                    rebase.truncate(start);
+                    return false;
+                }
+                rebase.push((rela.r_offset as u32, GP_REG));
+            }
         }
     } else {
         let pairs = cache.get_or_insert_with(|| PcRelPairs::new(relas, symbols, shndx));
+        if !pairs.addends.is_empty()
+            && pairs.addends.get(&offset).is_some_and(|addends| !addends.iter().all(|&addend| reaches(addend)))
+        {
+            return false;
+        }
         rebase.extend(pairs.lows_at(offset).map(|low| (low, GP_REG)));
     }
     rebase.len() > start
@@ -282,13 +296,40 @@ mod tests {
                             3,
                             8,
                             &mut cache,
-                            &mut rebases
+                            &mut rebases,
+                            |_| unreachable!("no low part has an addend")
                         ),
                         collision.is_none()
                     );
                     rebases.sort_unstable_by_key(|e| e.0);
                     assert_eq!(rebases, if collision.is_some() { vec![] } else { vec![(16, GP_REG), (20, GP_REG)] });
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn a_low_addend_out_of_reach_keeps_the_whole_pair() {
+        let symbols = [symbol(3, 8)];
+        for length in [3, 9] {
+            let mut relas = vec![
+                rela(8, R_RISCV_PCREL_HI20, 0),
+                rela(16, R_RISCV_PCREL_LO12_I, 0),
+                Rela { r_addend: 4, ..rela(20, R_RISCV_PCREL_LO12_I, 0) },
+            ];
+            relas.resize_with(length, || rela(40, R_RISCV_RELAX, 0));
+            for reach in [4, 3] {
+                let mut rebases = Vec::new();
+                let relaxed = collect_pcrel_rebases(
+                    &Relocations::Full(&relas),
+                    (&symbols, &[]),
+                    3,
+                    8,
+                    &mut None,
+                    &mut rebases,
+                    |addend| addend <= reach,
+                );
+                assert_eq!((relaxed, rebases.len()), if reach == 4 { (true, 2) } else { (false, 0) });
             }
         }
     }

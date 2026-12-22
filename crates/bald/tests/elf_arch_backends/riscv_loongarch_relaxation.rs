@@ -192,6 +192,59 @@ fn loongarch_incremental_slots_hold_back_the_end_that_moves() {
     }
 }
 
+/// GNU ld adds a `%pcrel_lo`'s own addend, so gp must reach that too before
+/// the pair's `auipc` goes. `x` lies at either end of what gp reaches.
+#[test]
+fn riscv_gp_pairs_hold_back_a_low_addend_out_of_reach() {
+    let dir = &scratch_dir();
+    for (at, addend, relaxed) in [(4088, "+4", true), (4088, "+8", false), (4092, "+4", false), (0, "-4", false)] {
+        // Few and many relocations are paired differently.
+        for more in [0, 8] {
+            let source = format!(
+                ".globl _start, x\n_start:\n.option push\n.option norelax\n la gp, __global_pointer$\n.option pop\n\
+                 .L1: auipc a2, %pcrel_hi(x)\n lw a0, %pcrel_lo(.L1)(a2)\n lw a1, %pcrel_lo(.L1{addend})(a2)\n\
+                 .rept {more}\n call _start\n.endr\n ret\n\
+                 .section .sdata,\"aw\"\n.p2align 4\n.zero {at}\nx: .word 1, 2, 3, 4\n.zero 8096\n"
+            );
+            let object = assemble(dir, "riscv64", "+relax", &format!("low{at}{addend}{more}"), &source);
+            linked(dir, "ld", &[object.to_str().unwrap(), "-o", "low"]);
+            let code = disassemble(&dir.join("low"));
+            let loads: Vec<_> = code.lines().filter(|line| line.contains("lw\t")).collect();
+            assert_eq!(loads.len(), 2, "{code}");
+            assert!(loads.iter().all(|line| line.contains("(gp)") == relaxed), "{at}{addend}: {code}");
+        }
+    }
+}
+
+/// Merging places a section's constants one by one: an offset from the
+/// section's symbol says nothing of how far from gp that constant is.
+#[test]
+fn riscv_gp_leaves_offsets_into_merged_sections_alone() {
+    let dir = &scratch_dir();
+    let constants = |body: &str| format!(".section .srodata.cst8,\"aM\",@progbits,8\n.p2align 3\n{body}");
+    // `b`'s two constants merge with the first and last of `a`'s.
+    let a = constants(".dword -1\n.set i, 0\n.rept 900\n.dword i\n.set i, i + 1\n.endr\n.dword -2\n");
+    let b = format!(
+        ".globl _start\n_start:\n lui a5, %hi(.srodata.cst8)\n ld a0, %lo(.srodata.cst8)(a5)\n\
+         lui a5, %hi(.srodata.cst8+8)\n ld a1, %lo(.srodata.cst8+8)(a5)\n ret\n{}",
+        constants(".dword -1\n.dword -2\n")
+    );
+    let a = assemble(dir, "riscv64", "+relax", "merged-a", &a);
+    let b = assemble(dir, "riscv64", "+relax", "merged-b", &b);
+    std::fs::write(
+        dir.join("merged.ld"),
+        "SECTIONS { . = 0x10000; .text : { *(.text*) } . = 0x20000; \
+         .srodata : { __global_pointer$ = . + 0x800; *(.srodata.*) } }",
+    )
+    .unwrap();
+    for (personality, option) in [("ld", "--relax"), ("ld.lld", "--relax-gp")] {
+        let args = [option, "-T", "merged.ld", a.to_str().unwrap(), b.to_str().unwrap(), "-o", "merged"];
+        linked(dir, personality, &args);
+        let code = disassemble(&dir.join("merged"));
+        assert!(code.contains("lui\ta5"), "{personality}: {code}");
+    }
+}
+
 fn disassemble(image: &Path) -> String {
     let out = Command::new("llvm-objdump").args(["-d", "--no-show-raw-insn"]).arg(image).checked_output();
     String::from_utf8(out.stdout).unwrap()
