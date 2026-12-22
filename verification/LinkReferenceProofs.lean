@@ -253,6 +253,8 @@ run_cmd do
       ``LinkObjects.SectionAudit.matching_rows,
       ``Sharing.relocated_apart, ``LinkObjects.RecordAt.nonliteral,
       ``MergePayload.literal, ``Entities.relocated_whole, ``initialized_of_load,
+      ``LinkResolve.valid_indexed, ``LinkResolve.winners_exact, ``LinkUnique.first_eq,
+      ``uniqueGlobals_exact, ``LinkPlan.selectBy_eq,
       ``LinkObjects.groupName_source, ``LinkObjects.groupName_small,
       ``LinkObjects.Declarations.group_rows, ``LinkObjects.Declarations.ordinary_rows,
       ``LinkObjects.indexed_declarations, ``LinkObjects.input_facts, ``LinkObjects.loaded_units, ``LinkObjects.indexed_selection,

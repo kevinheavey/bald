@@ -57,7 +57,7 @@ theorem published_label (ok : prepare r = .ok j) (file : Executable j out)
         have matchedSection := (List.mem_filter.mp atSym).2
         simp at matchedSection
         exact ⟨info.1.1,info.2.ordinary (by apply LinkIndex.physical; omega)⟩
-      simp only [labelMatches,beq_iff_eq,ite_eq_right global,Option.any_eq_true,
+      simp only [labelMatchesBy,beq_iff_eq,ite_eq_right global,Option.any_eq_true,
         Bool.and_eq_true] at matched
       obtain ⟨d,win,⟨⟨⟨id,value⟩,size⟩,binding⟩,kind⟩ := matched
       refine ⟨d,win,?_,size.symm,binding.symm,ordinary.2,Nat.succ_ne_zero _,kind.symm,

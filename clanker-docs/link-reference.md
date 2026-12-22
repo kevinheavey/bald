@@ -940,6 +940,15 @@ cannot affect the file. The
 `compiled` theorem proves equality with the filter-based planner and
 enables the compiler to substitute the indexed implementation.
 
+The [definition index](../verification/LinkDefinitionIndex.lean)
+groups candidates by name after selection, group removal and COMMON
+allocation. Each lookup sees the original order of definitions.
+[Output labels](../verification/LinkReferenceElf.lean) keep every
+local row. For equal global rows the [deduplication proof](../verification/LinkUnique.lean)
+shows that a set used for membership preserves the first occurrence.
+The [audit](../verification/LinkAudit.lean) indexes candidate labels
+by name while retaining every row for the ambiguity and offset checks.
+
 [Runs](../verification/LinkReferenceRuns.lean) group sections by load
 permissions, putting initialized data before NOBITS. A load ends its file
 image at the last initialized byte. Alignment gaps before BSS and all

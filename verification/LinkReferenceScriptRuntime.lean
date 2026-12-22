@@ -97,7 +97,7 @@ def tablesAt (j : Job) (os : List OutputSection) (off last : Nat) : OutputTables
   let syms := (sectionLabels j (os.indexed.flatMap members)).map (Tls.publish base) ++
     absolutes j ++ j.options.definitions.map (assignedLabel j)
   let locals := syms.filter fun s => s.info < 16
-  let globals := (syms.filter fun s => s.info ≥ 16).eraseDups
+  let globals := uniqueGlobals (syms.filter fun s => s.info ≥ 16)
   ⟨os.map (fun s => {row s with link := linkIndex os 0 s}) ++ propertySections j.propertyBytes off,
     ⟨[],0,0,0,0,0⟩ :: (locals ++ globals),locals.length+1,last,[]⟩
 

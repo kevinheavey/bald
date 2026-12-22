@@ -57,7 +57,7 @@ theorem winner_file (ready : prepare r = .ok j) (win : lookup j.source.input k =
       · have := Nat.lt_trans (Array.getElem?_eq_some_iff.mp atSec).choose info.2.1
         unfold LinkIndex.stride
         omega
-      · rw [common]; decide
+      · rcases LinkIndex.isCommon_iff.mp common with h | h <;> rw [h] <;> decide
     have index : (fromSymbol idx i s).sectionId / LinkIndex.stride = idx := by
       exact (LinkIndex.split bound).1
     exact List.mem_filterMap.mpr ⟨o,live,by rw [index]; exact rows.fileSlot⟩

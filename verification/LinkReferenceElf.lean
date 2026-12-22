@@ -1,3 +1,4 @@
+import LinkUnique
 import IndexedList
 import LinkReferenceLayout
 import LinkReferenceNameIndex
@@ -105,7 +106,14 @@ structure Symbol where
   value : Nat
   size : Nat
   other : Nat
-  deriving DecidableEq
+  deriving DecidableEq, Hashable
+
+def uniqueGlobals (rows : List Symbol) := rows.eraseDups
+def indexedGlobals (rows : List Symbol) := LinkUnique.first rows
+
+@[csimp] theorem uniqueGlobals_exact : uniqueGlobals = indexedGlobals := by
+  funext xs
+  exact (LinkUnique.first_eq xs).symm
 
 def label (j : Job) (name : Name) (info shndx value size : Nat) : Symbol :=
   ⟨name,info,shndx,value,size,j.other name info⟩
@@ -123,14 +131,17 @@ def symbolRow (namePos p : Nat) (s : Symbol) : List Cell :=
 def symbolCells (names : List Name) (p : Nat) (s : Symbol) : List Cell :=
   symbolRow (nameOffset s.name names) p s
 
-def partLabels (j : Job) (p : Part) (index addr : Nat) : List Symbol :=
+def partLabelsWith (j : Job) (find : LinkPlan.Resolve) (p : Part) (index addr : Nat) : List Symbol :=
   p.labels.filterMap fun sym =>
-    if labelMatches j p sym then
+    if labelMatchesBy find p sym then
       some (label j sym.name sym.info (index+1) (addr+sym.value) sym.size)
     else none
 
+def partLabels (j : Job) := partLabelsWith j (LinkResolve.lookup j.source.input)
+
 @[inline] def sectionLabels (j : Job) (placed : List Slot := slots j) : List Symbol :=
-  placed.flatMap fun s => partLabels j s.part s.index s.base.address
+  let index := LinkResolve.winners j.source.input
+  placed.flatMap fun s => partLabelsWith j index.find s.part s.index s.base.address
 
 def absolutes (j : Job) : List Symbol :=
   j.absolute.filterMap fun a =>
@@ -230,7 +241,7 @@ theorem OutputTables.space (t : OutputTables) : t.start + t.attributes.length �
 
 /-- Preserve local multiplicity. Two weak slots can describe the exact
 same winner, in which case only one global row should reach the map. -/
-@[inline] def globalRows (j : Job) := ((labels j).filter (fun s => s.info ≥ 16)).eraseDups
+@[inline] def globalRows (j : Job) := uniqueGlobals ((labels j).filter (fun s => s.info ≥ 16))
 
 @[inline] def outputTables (j : Job) (noteOff : Nat := noteStart j) : OutputTables :=
   let locals := localRows j

@@ -84,7 +84,7 @@ def endOf (s : Spec) (rs : List Packing.Region) :=
     then placedLabels.map (withEntry j (placed s j)) else placedLabels
   let syms := input ++ absolutes j ++ j.options.definitions.map (assignedLabel j)
   let locals := syms.filter fun x => x.info < 16
-  let globals := (syms.filter fun x => x.info ≥ 16).eraseDups
+  let globals := uniqueGlobals (syms.filter fun x => x.info ≥ 16)
   let last := endOf s (allocatedFor s (design j).groups)
   ⟨(rows s j).map (linkedRow (rows s j) 0) ++ attributeSections j.options.riscvAttributes last,
     ⟨[],0,0,0,0,0⟩ :: (locals ++ globals),locals.length+1,last,j.options.riscvAttributes⟩
