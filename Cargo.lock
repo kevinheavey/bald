@@ -10633,6 +10633,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-lone-link"
+version = "1.0.0"
+dependencies = [
+ "bald-env",
+ "bald-macos-perflevels",
+ "bald-pool",
+ "bald-rayon",
+ "tempfile",
+]
+
+[[package]]
 name = "bald-lto"
 version = "3.0.0"
 dependencies = [
@@ -13596,6 +13607,7 @@ dependencies = [
  "bald-jobserver",
  "bald-layout-options",
  "bald-link-outcome",
+ "bald-lone-link",
  "bald-lto-index",
  "bald-lto-process",
  "bald-memory-advice",

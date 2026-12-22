@@ -1656,7 +1656,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-elf-replace-spaced"
-version = "5.2.0"
+version = "5.3.0"
 dependencies = [
  "bald-elf-replace-counters",
  "bald-env",
@@ -3789,6 +3789,7 @@ dependencies = [
 name = "bald-output-lease"
 version = "1.0.0"
 dependencies = [
+ "bald-output-policy",
  "libc",
  "linux-raw-sys",
  "nix",
@@ -3807,6 +3808,9 @@ dependencies = [
 [[package]]
 name = "bald-output-policy"
 version = "2.0.0"
+dependencies = [
+ "nix",
+]
 
 [[package]]
 name = "bald-output-rename"
@@ -3822,6 +3826,7 @@ dependencies = [
  "bald-cache-output-identity",
  "bald-input-cache-io",
  "bald-input-name",
+ "bald-output-policy",
  "bald-output-stage",
  "bald-par",
  "libc",
@@ -3872,6 +3877,7 @@ dependencies = [
  "bald-input-cache-io",
  "bald-input-name",
  "bald-output-lease",
+ "bald-output-policy",
  "bald-output-spare",
  "bald-par",
  "libc",
@@ -5622,6 +5628,7 @@ dependencies = [
  "bald-wasm-binary",
  "bald-wasm-compress",
  "bald-wasm-const-expr",
+ "bald-wasm-metadata",
  "bald-wasm-object",
  "bald-wasm-options",
  "bald-wasm-segments",
@@ -5878,6 +5885,7 @@ dependencies = [
  "bald-wasm-binary",
  "bald-wasm-compress",
  "bald-wasm-dso",
+ "bald-wasm-image-sections",
  "bald-wasm-import-names",
  "bald-wasm-incr-fingerprint",
  "bald-wasm-memory-types",
@@ -5890,6 +5898,7 @@ dependencies = [
  "bald-wasm-tables",
  "bald-wasm-types",
  "bald-wasm-values",
+ "bald-wasm-wrap",
  "hashbrown 0.15.5",
 ]
 
@@ -5900,6 +5909,7 @@ dependencies = [
  "anyhow",
  "bald-wasm-binary",
  "bald-wasm-dso",
+ "bald-wasm-image-sections",
  "bald-wasm-memory-policy",
  "bald-wasm-memory-types",
  "bald-wasm-object",
@@ -5907,6 +5917,7 @@ dependencies = [
  "bald-wasm-tables",
  "bald-wasm-types",
  "bald-wasm-value-types",
+ "bald-wasm-wrap",
 ]
 
 [[package]]
@@ -5945,9 +5956,11 @@ dependencies = [
  "anyhow",
  "bald-input-archive",
  "bald-wasm-definitions",
+ "bald-wasm-got-module",
  "bald-wasm-object",
  "bald-wasm-options",
  "bald-wasm-resolution",
+ "bald-wasm-value-types",
  "bald-wasm-wrap",
  "hashbrown 0.15.5",
 ]

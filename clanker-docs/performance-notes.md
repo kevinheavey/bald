@@ -8315,3 +8315,27 @@ object edited in 8, nothing in 3), default settings, total ms of the 11:
 
 Commit series rarely relink with nothing changed, so they showed little of
 this.
+
+**More workers while loading.** Links of 48 or more inputs loaded them on
+the 4 performance cores and moved to a 10-worker pool only after `dylibs`,
+if they had 750,000 relocations. `parse` and `extract` ran at ~3.8 CPUs for
+that reason, not for contention. Starting with 8 workers, 17 rotated
+rounds, 11 programs, against 4: 0.956 geomean (7 workers 0.963, 9 0.962,
+10 0.983), every row's interval below 1. ripgrep debug gained most (0.902),
+swift-format least (0.978).
+
+Links side by side do not want them: 20 ripgrep debug links, 4 at a time,
+were 12% slower with 8 workers each, 10 at a time 9%. So only the holder of
+a lock on `bald-link.lock` in the user's temporary directory starts wide
+(`bald-lone-link`); the rest keep 4. With the lock: 2 at a time 0.997, 4 at
+a time 1.022, 10 at a time 1.006, within noise. Links of fewer than 48
+inputs keep 4 workers: a Rust hello world was 10% slower with 8.
+
+**Tried and not kept.** Building extraction's name index in 64 hash shards,
+with a definition's global position as its ID: 0-1% on large links, where
+the serial insertions had looked like the critical path. The loading pool's
+4 workers were.
+
+**Benchmark lessons.** `--threads=N` with N at or above the CPU count is an
+automatic link, not one of N workers. Two copies of a binary can differ by
+0.6 ms on a C hello world (8%), which has none of the changed code to run.
