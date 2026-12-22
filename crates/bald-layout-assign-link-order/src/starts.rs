@@ -9,7 +9,11 @@ pub fn pad<'link>(storage: &'link LinkStorage, bin: &mut Bin<'link>, starts: &[(
     let mut padding = Vec::new();
     for (name, address) in starts {
         for (index, section) in bin.outsecs.secs.iter_mut().enumerate() {
-            if section.name.as_ref() != name.as_bytes() || section.backend_metadata.produced() {
+            // A description's own replay pads its inputs.
+            if section.name.as_ref() != name.as_bytes()
+                || section.backend_metadata.produced()
+                || section.script_index().is_some()
+            {
                 continue;
             }
             if section.size == 0 {
@@ -28,7 +32,10 @@ pub fn pad<'link>(storage: &'link LinkStorage, bin: &mut Bin<'link>, starts: &[(
                     .size
                     .checked_add(pad)
                     .ok_or_else(|| anyhow::anyhow!("section input padding overflows size"))?;
-                padding.push((index, pad));
+                // A planned output's replay at its address moves the inputs.
+                if !bin.script_plans.iter().any(|plan| plan.out_sec.index() == index) {
+                    padding.push((index, pad));
+                }
             }
         }
     }

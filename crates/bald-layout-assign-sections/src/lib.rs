@@ -548,6 +548,8 @@ pub fn prepare<'link>(
         Some(ordered_layout(&opts, &order, &mut outsecs, (base, page, extra_phdrs), relro_enabled, dyn_info.is_some())?)
     };
     let gnu_insert = opts.script.filter(|script| !opts.lld && !script.default_precedes && script.insert().is_some());
+    // To LLD only a SECTIONS command replaces the default layout.
+    let scriptless = opts.script.is_none_or(|script| script.default_precedes) || opts.lld && script_plan.is_none();
     let (segments, one_segment) = match ordered {
         Some(_) => (Vec::new(), opts.image.magic != Magic::Normal),
         None => build_load_segments(
@@ -559,7 +561,7 @@ pub fn prepare<'link>(
             page,
             opts.section_start,
             (false, opts.lld, opts.image.control.xosegment),
-            (script_plan.is_some(), gnu_insert, opts.script.is_none_or(|script| script.default_precedes), base),
+            (script_plan.is_some(), gnu_insert, scriptless, base),
         ),
     };
     if relro_phdr
@@ -577,12 +579,7 @@ pub fn prepare<'link>(
                 &segments,
                 &outsecs,
                 &order,
-                (
-                    opts.section_start,
-                    opts.image.control,
-                    opts.image.rosegment,
-                    opts.script.is_none_or(|script| script.default_precedes),
-                ),
+                (opts.section_start, opts.image.control, opts.image.rosegment, scriptless),
                 (arch, opts.image.magic, opts.image.headerless, opts.lld),
                 base,
                 page,
@@ -603,7 +600,7 @@ pub fn prepare<'link>(
     if opts.lld
         && opts.image.image_base.is_none()
         && !pic_base
-        && opts.script.is_none()
+        && script_plan.is_none()
         && !opts.image.headerless
         && opts.image.control.section_order.is_empty()
         && let Some(lowered) =
