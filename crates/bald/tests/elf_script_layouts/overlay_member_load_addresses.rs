@@ -1,4 +1,5 @@
-//! Load addresses of OVERLAY members beside orphans and omitted members.
+//! Load addresses of OVERLAY members beside orphans and omitted members, and
+//! of the sections after an empty or discarded one.
 #![cfg(target_os = "linux")]
 
 use bald_test_support_base::bald_bfd_executable;
@@ -71,5 +72,54 @@ fn an_omitted_first_member_does_not_pass_on_an_earlier_load_offset() {
         let loads = loads(&image(&t, &script));
         assert!(loads.iter().any(|l| (l.0, l.1) == (0x20000, load)), "`{at}': {loads:x?}");
         assert!(loads.iter().any(|l| (l.0, l.1) == (0x10000, 0x900_0000)), "`{at}': {loads:x?}");
+    }
+}
+
+/// An object always has an empty `.bss`. GNU ld 2.44 moves past the output it
+/// lands in when that assigns a symbol or `.`, and ignores it, aligned or
+/// not, when it assigns nothing. Either way the next section keeps the load
+/// offset of `.data`; bald gave it none, so a flash image lost it.
+#[test]
+fn sections_after_an_empty_bss_keep_the_load_offset() {
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    t.object("o.s", &format!("{SOURCE}.data\n.long 7,7,7\n"));
+    for (bss, after) in [
+        (".bss : ALIGN(256) { bss = .; *(.bss) ebss = .; }", 0x20100),
+        (".bss : ALIGN(256) { *(.bss) . = ALIGN(8); }", 0x20100),
+        (".bss : ALIGN(256) { *(.bss) }", 0x2000c),
+        (".bss : AT(0xa000000) ALIGN(256) { *(.bss) }", 0x2000c),
+    ] {
+        let script = format!(
+            "SECTIONS {{ . = 0x10000; .text : {{ *(.text) }} . = 0x20000;
+             .data : AT(0x9000000) {{ *(.data) }} {bss}
+             .after : {{ *(.after .one .two .loose) }} }}"
+        );
+        let image = image(&t, &script);
+        let sections = readelf_stdout(&["-SW"], &image);
+        assert!(sections.contains(&format!(" {after:016x} ")), "{bss}: {sections}");
+        let covers = |l: &(u64, u64, u64)| l.0 <= after && after < l.0 + l.2;
+        let loaded: Vec<_> = loads(&image).iter().filter(|l| covers(l)).map(|l| after - l.0 + l.1).collect();
+        assert_eq!(loaded, [0x900_0000 + after - 0x20000], "{bss}: {:x?}", loads(&image));
+    }
+}
+
+/// `AT>` carries to the next section in the same region only when it follows
+/// directly: `/DISCARD/`, which is in no region, ends it in GNU ld.
+#[test]
+fn a_discard_ends_an_inherited_load_region() {
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    t.object("o.s", &format!("{SOURCE}.data\n.long 7,7,7\n"));
+    for (discard, load) in [("", 0x1_000d), ("/DISCARD/ : { *(.none) }", 0x2_000c)] {
+        let script = format!(
+            "MEMORY {{ rom (rx) : ORIGIN = 0x10000, LENGTH = 64K  ram (rwx) : ORIGIN = 0x20000, LENGTH = 64K }}
+             SECTIONS {{ .text : {{ *(.text) }} > rom
+             .data : {{ *(.data) }} > ram AT> rom {discard}
+             .after : {{ *(.after) }} > ram
+             .rest : {{ *(.one .two .loose) }} > rom }}"
+        );
+        let loads = loads(&image(&t, &script));
+        let covers = |l: &&(u64, u64, u64)| l.0 <= 0x2000c && 0x2000c < l.0 + l.2;
+        let after = loads.iter().find(covers).map(|l| 0x2000c - l.0 + l.1);
+        assert_eq!(after, Some(load), "`{discard}': {loads:x?}");
     }
 }

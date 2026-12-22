@@ -586,6 +586,13 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   initialized TLS data is refused in both modes: it would lie inside PT_TLS's
   file image and start every thread with the file's bytes instead of zeros
   (GNU ld and LLD link it).
+- GNU mode follows ld 2.44's load addresses around empty outputs. One that
+  holds only empty inputs (every object has an empty `.bss`) and assigns a
+  symbol or `.` moves the default region to its address; one that assigns
+  nothing is ignored. Neither ends the load offset the sections before it
+  gave, unless it lies above the next section and at or above the last
+  tracked one, counting the linker's own empty outputs such as `.got`. A
+  `/DISCARD/` between two sections in a region ends an inherited `AT>`.
 - `--oformat binary` places sections by load address (`AT()`, `AT>`) in both
   modes and ignores `-pie`, `-shared` and `--build-id` there (LLD lays the
   image out by VMA and keeps the dynamic data).
