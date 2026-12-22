@@ -359,7 +359,8 @@ and file system access happen at the CLI boundary.
 
 The [runtime image builder](link-tls.md) supports x86-64 local-exec
 TLS, including zero-filled storage and cross-object definitions. The
-front end selects it for TLS inputs or with `--runtime`. Use `--check`
+front end selects it for TLS inputs or with `--runtime`. The other
+access models [relax to local-exec](link-pic.md#relaxed-tls-access) first. Use `--check`
 for the generated layout. Both [TLS audits](link-tls.md#auditing-a-different-tls-layout)
 also accept independently linked images. With `-T`, the template and
 code must obey the script at the candidate's header size. The executable

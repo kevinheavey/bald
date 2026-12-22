@@ -47,7 +47,7 @@ def Rebased (j : Job) (l : Layout) (got : Base) (relax : Bool) (b : ByteArray)
     (e : Parsed) (bias : Nat) (ops : List Relr.Mixed.Action) :=
   ∀ k ∈ gotKeys j relax,
     LoadedPointer b e bias ops (pointer j l got (gotKeys j relax) k).place
-      (symbolValue j l k) (moving j k)
+      (slotValue j l k) (moving j k)
 
 theorem rebased (spec : manifest j l got relax pack = .ok fs)
     (valid : Valid image) (included : fields j l got relax ⊆ image.fields)
@@ -97,7 +97,7 @@ theorem shared_after_load {plan : Plan} {bias : Nat} {ops : List Relr.Mixed.Acti
     (loaded : Rebased j l got relax b e bias ops) (member : k ∈ gotKeys j relax) :
     let keys := gotKeys j relax
     keys.count k = 1 ∧ ∃ addr,
-      LoadedPointer b e bias ops addr (symbolValue j l k) (moving j k) ∧
+      LoadedPointer b e bias ops addr (slotValue j l k) (moving j k) ∧
       ∀ p ∈ j.parts, ∀ a ∈ p.block.sites, Use.mk a [] ∈ uses j relax p →
         a.kind = .pc32 → a.addend = -4 → a.key = k →
         let f := indirect l got keys a

@@ -118,21 +118,16 @@ COMMON, merging, visibility, versions and GC. See [the reference](link-reference
 - Accept nested groups and the remaining mergeable and link-order records.
 
 **Done when** static glibc programs using `printf`, `malloc`, `qsort` and
-threads run, from the same inputs `gcc -static` passes. Initial-exec TLS
-comes from stream 3.
+threads run, from the same inputs `gcc -static` passes.
 
 ## Stream 3: x86-64 PIC
 
 Own [x86-64 GOT addressing](link-pic.md), relaxation and TLS code sequences.
 
 **Now:** shared GOT slots, relaxation, RELR and freestanding static PIE.
-Static links accept local-exec TLS only.
+Every TLS access model relaxes to local-exec.
 
 **Next**
-- Accept initial-exec TLS in static and static PIE links, then relax
-  general-dynamic, local-dynamic and TLSDESC to local-exec. An `extern
-  __thread` read built with either `-ftls-model=initial-exec` or `-fPIC`
-  currently fails with "expected TLS relocation".
 - Link a static PIE from `rcrt1.o` and `libc.a`, using stream 2's IFUNC support.
 - Audit independently linked static PIEs with TLS or unwind tables. Only
   `--check` works for them today.

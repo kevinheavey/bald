@@ -57,7 +57,7 @@ theorem shared_slot (valid : Valid image) (included : fields j l got relax ⊆ i
     let x := pointer j l got keys a.key
     8 * keys.idxOf a.key + 8 ≤ 8 * keys.length ∧
       destination image (indirect l got keys a) = x.place ∧
-      Relr.value (Relr.Store.read image.bytes x.file 8) = symbolValue j l a.key := by
+      Relr.value (Relr.Store.read image.bytes x.file 8) = slotValue j l a.key := by
   have member := (key_iff j relax a.key).mpr ⟨p,live,⟨a,[]⟩,kept,rfl,rfl⟩
   have pc := indirect_mem (l := l) (got := got) live site kept
   have ptr : pointer j l got (gotKeys j relax) a.key ∈ fields j l got relax :=

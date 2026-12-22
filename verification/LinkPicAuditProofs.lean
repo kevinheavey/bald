@@ -8,7 +8,7 @@ open LinkObjects LinkPlan LinkLayout Relr.Elf Relr.Mapping
 
 theorem resident_slot {j : Job} {provided : List (List Nat)} {b : ByteArray} {x : Placement} {relax stripped : Bool} {k : Key}
     (ok : audit j provided b relax stripped = .ok x) (member : k ∈ gotKeys j relax) :
-    word b 8 (segments b) (x.slot k).address = some (symbolValue j x.layout k) := by
+    word b 8 (segments b) (x.slot k).address = some (slotValue j x.layout k) := by
   obtain ⟨layout,housing,valid⟩ := audited ok
   obtain ⟨h,mem,kind,_,lo,span,_⟩ := housing k member
   simp only [synthetic,Bool.false_eq_true,ite_false] at span
@@ -28,7 +28,7 @@ theorem follows {j : Job} {provided : List (List Nat)} {b : ByteArray} {x : Plac
     let s := x.slot a.key
     (∃ h ∈ loads b, Houses (synthetic j 0 ".got" 8 3 8) s h) ∧
       destination (image j b x relax) (indirect x.layout s [] a) = s.address ∧
-      word b 8 (segments b) s.address = some (symbolValue j x.layout a.key) := by
+      word b 8 (segments b) s.address = some (slotValue j x.layout a.key) := by
   obtain ⟨_,mapped,valid⟩ := audited ok
   have member := (key_iff j relax a.key).mpr ⟨p,live,⟨a,[]⟩,kept,rfl,rfl⟩
   have operand : indirect x.layout (x.slot a.key) [] a ∈ (image j b x relax).fields := by

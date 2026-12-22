@@ -116,7 +116,7 @@ private theorem ordinary_field {j : Job} {p : Part} {a : Site} {l : Layout}
     cases row : p.got.lookup u.offset with
     | none => simp [row] at got
     | some code =>
-      cases base : needsBase code with
+      cases base : slotless code with
       | true => simp [row,base,guard,failure] at got
       | false =>
         simp [row,base,guard] at got
@@ -140,14 +140,16 @@ theorem tpoff_field {x : Image} {j : Job} {p : Part} {a : Site}
     LinkPlan.place l (lookup j.source.input) (Tls.lower (lookup j.source.input) tp a)
       ∈ x.image.plan.fields := by
   intro tp
+  let start := ((Scripted.header os).map Relr.Dynamic.TlsLayout.Mir.Header.vaddr).getD 0
   let f := lookup j.source.input
-  let q := {p with block := Tls.lowerBlock f tp p.block}
+  let q := {p with block := {p.block with sites := p.block.sites.map (lowerTls f tp start p)}}
   have mem : q ∈ (lower j os data).parts := by
     unfold lower
     refine List.mem_map.mpr ⟨p,live,?_⟩
-    simp [q,f,tp,ordinary]
-  have here : Tls.lower f tp a ∈ q.block.sites :=
-    List.mem_map_of_mem (f := Tls.lower f tp) site
+    simp [q,f,tp,start,ordinary]
+  have here : Tls.lower f tp a ∈ q.block.sites := by
+    refine List.mem_map.mpr ⟨a,site,?_⟩
+    simp only [lowerTls,plain,tlsBase]
   apply body
   apply ordinary_field mem here
   · unfold Tls.lower
@@ -171,6 +173,17 @@ theorem local_exec {x : Image} {b : ByteArray} (valid : x.image.plan.ValidFile b
   rw [LinkLayout.loaded_ok valid.2 live]
   simp [Tls.lower,winner,tls,address,LinkPlan.place,targetFor,signed64,modulus]
   split <;> omega
+
+/-- An initial-exec slot holds the same offset that a relaxed access
+encodes. Adding either thread's pointer gives that thread's copy. -/
+theorem tls_slot {j : Job} {l : Layout} {k : Key} {d : Defn} {tp : Nat}
+    (winner : k.bind (lookup j.source.input) = some d) (tls : d.kind = 6)
+    (placed : j.threadPointer = some tp) (actual : Nat) :
+    ((slotValue j l k : Int) + actual) % modulus = ((target l d : Int) + actual - tp) % modulus := by
+  simp only [slotValue,winner,placed,tls,beq_self_eq_true,ite_true]
+  rw [Int.toNat_of_nonneg (Int.emod_nonneg _ (by decide))]
+  unfold modulus
+  omega
 
 /-- The bootstrap never adjusts a thread-pointer offset. -/
 theorem tls_fixed {j : Job} {k : Key} {d : Defn}

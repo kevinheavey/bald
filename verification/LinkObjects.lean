@@ -227,12 +227,25 @@ def gotBaseRef (code : Nat) := code == 26 || code == 29
 def fromGot (code : Nat) := code == 25 || code == 31
 def needsBase (code : Nat) := gotBaseRef code || fromGot code
 
+/-- An initial-exec slot holds an offset from the thread pointer. The
+object pass already rewrites MOV and ADD, so only other instructions
+still read a slot here. -/
+def gotTp (code : Nat) := code == 22 || code == 44 || code == 47 || code == 50
+
+/-- DTPOFF outside code measures from the start of the TLS block. The
+PIC planner records the raw code, since the site itself has no base. -/
+def moduleOffset (code : Nat) := code == 17 || code == 21
+def slotless (code : Nat) := needsBase code || moduleOffset code
+
 def gotKind : Nat → Option Kind
   | 3 => some .signed32                  -- GOT32
   | 9 | 26 | 41 | 42 => some .pc32       -- GOTPCREL, GOTPC32, GOTPCRELX
   | 43 | 46 | 49 => some .pc32           -- CODE_4/5/6_GOTPCRELX, kept indirect
   | 25 | 27 | 30 | 31 => some .abs64     -- GOTOFF64, GOT64, GOTPLT64, PLTOFF64
   | 28 | 29 => some .pc64                -- GOTPCREL64, GOTPC64
+  | 22 | 44 | 47 | 50 => some .pc32      -- GOTTPOFF, CODE_4/5/6_GOTTPOFF
+  | 17 => some .abs64                    -- DTPOFF64
+  | 21 => some .signed32                 -- DTPOFF32
   | _ => none
 
 def gotEntries (b : ByteArray) (ps : List Nat) : List (Nat × Nat) :=
@@ -252,6 +265,7 @@ def picRow (idx : Nat) (b : ByteArray) (file : FileInfo)
   let some sym := file.symbols[index]? | throw "bad GOT symbol index"
   let off := number b p 8
   need (off + kind.form.width ≤ sec.size) "out-of-section GOT relocation"
+  need ((gotTp code || moduleOffset code) == (sym.kind == 6)) "inconsistent TLS relocation"
   let addend := signed64 (number b (p+16) 8)
   if gotBaseRef code then
     need (gotDeclaration sym) "expected _GLOBAL_OFFSET_TABLE_ for GOTPC"
@@ -261,6 +275,10 @@ def picRow (idx : Nat) (b : ByteArray) (file : FileInfo)
 
 def isTls (flags : Nat) := flags &&& 0x400 != 0
 
+/-- Accesses with a paired call or descriptor. An executable has no
+module index to pass to __tls_get_addr, so they must be rewritten. -/
+def dynamicTls (code : Nat) := [19,20,34,35,45,48,51].contains code
+
 /-- Local-exec fields use the ordinary signed/wide writer once the TLS
 layout is known. Reject address uses of a TLS declaration here. The
 runtime planner also checks declaration types against the winner. -/
@@ -269,6 +287,7 @@ def runtimeRow (idx : Nat) (b : ByteArray) (file : FileInfo)
   let code := number b (p+8) 4
   let index := number b (p+12) 4
   let some sym := file.symbols[index]? | throw "bad symbol index"
+  need (!dynamicTls code) "unrecognized TLS instruction sequence"
   if code != 23 && code != 18 then
     let tls := sym.kind == 6 || file.sections[sym.sect]?.any (fun s => isTls s.flags)
     need (!tls || code == 32 || code == 33) "expected TLS relocation"
@@ -318,13 +337,14 @@ def indexedSites (b : ByteArray) (sec : Section) (id : Nat)
     apply Bool.eq_iff_iff.mpr
     simp [Std.HashSet.contains_ofList, coversByte]
 
-/-- Only plain data and function addresses can use ordinary GOT slots.
+/-- A slot holds an address or an offset from the thread pointer.
 Local-exec fields and TLS declaration checks belong to the runtime reader. -/
 def picRuntimeRow (idx : Nat) (b : ByteArray) (file : FileInfo)
     (sec : Section) (id p : Nat) : ResultOf RelocRow := do
-  if (gotKind (number b (p+8) 4)).isNone then return ← runtimeRow idx b file sec id p
+  let code := number b (p+8) 4
+  if (gotKind code).isNone then return ← runtimeRow idx b file sec id p
   let some sym := file.symbols[number b (p+12) 4]? | throw "bad GOT symbol index"
-  need (sym.kind != 6 && !file.sections[sym.sect]?.any (fun s => isTls s.flags))
+  need (gotTp code || moduleOffset code || sym.kind != 6 && !file.sections[sym.sect]?.any (fun s => isTls s.flags))
     "expected TLS relocation"
   picRow idx b file sec id p
 
@@ -814,6 +834,8 @@ structure Job where
   start : Defn
   options : LinkOptions
   absolute : List Absolute
+  /-- Known once the TLS template has been placed. -/
+  threadPointer : Option Nat := none
 
 @[inline] def Job.propertyRows (j : Job) := LinkProperty.merged j.source.input
 @[inline] def Job.propertyBytes (j : Job) := LinkProperty.encode j.propertyRows
@@ -995,7 +1017,7 @@ def selectParts (gc : Bool) (opt : LinkOptions) (mode : ReadMode) (i : Input)
     "missing live target for discarded section" else "unresolved symbol or duplicate definition")
   let extra := if opt.orphanPolicy == some .error then opt.orphans i active else []
   need extra.isEmpty ("orphan section " ++ (extra.head?.map Relr.Dynamic.Script.spelling).getD "")
-  return ⟨s,active,d,opt,absolute⟩
+  return {source := s, parts := active, start := d, options := opt, absolute}
 
 def parseWith (reg arc : List ByteArray) (gc : Bool) (opt : LinkOptions)
     (mode : ReadMode) : ResultOf Job := do

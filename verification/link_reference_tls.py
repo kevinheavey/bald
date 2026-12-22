@@ -301,7 +301,7 @@ def reject(ref, start, first, init):
     [rela] = named_sections(raw, ".rela.text")
     pos = struct.unpack_from("<Q", raw, rela+24)[0]
     for delta, value, error in [(8, 11, "expected TLS relocation"),
-                                (8, 19, "expected TLS relocation"),
+                                (8, 19, "unrecognized TLS instruction sequence"),
                                 (12, 0, "expected STT_TLS"),
                                 (0, 0xffff, "out-of-section TLS")]:
         bad = bytearray(raw)

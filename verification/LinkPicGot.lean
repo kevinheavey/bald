@@ -22,9 +22,16 @@ def moving (j : Job) (k : Key) : Bool :=
 def symbolValue (j : Job) (l : Layout) (k : Key) :=
   ((k.bind (lookup j.source.input)).map (target l)).getD 0
 
+/-- The word in a slot. A thread-local variable has no address in the
+image, so its slot holds the distance from the thread pointer. -/
+def slotValue (j : Job) (l : Layout) (k : Key) :=
+  match k.bind (lookup j.source.input), j.threadPointer with
+  | some d, some tp => if d.kind == 6 then (((target l d : Int) - tp) % modulus).toNat else target l d
+  | _, _ => symbolValue j l k
+
 def pointer (j : Job) (l : Layout) (got : Base) (keys : List Key) (k : Key) : Field :=
   let off := 8 * keys.idxOf k
-  ⟨.abs64,got.file + off,got.address + off,symbolValue j l k,0⟩
+  ⟨.abs64,got.file + off,got.address + off,slotValue j l k,0⟩
 
 def indirect (l : Layout) (got : Base) (keys : List Key) (a : Site) : Field :=
   let b := atId l a.owner
@@ -85,7 +92,7 @@ structure Use where
 def uses (j : Job) (relax : Bool) (p : Part) : List Use :=
   p.block.sites.filterMap fun a => do
     let code ← p.got.lookup a.offset
-    guard (!needsBase code)
+    guard (!slotless code)
     let edits := if relax && relaxable j a.key then relaxAt p a code else []
     return ⟨a,edits⟩
 

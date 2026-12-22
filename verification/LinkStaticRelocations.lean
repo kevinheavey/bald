@@ -10,9 +10,10 @@ open LinkObjects LinkCrel Relr.Elf Relr.Elf.Objects
 def encoded (s : Section) := s.kind == crelKind || s.kind == 9
 
 def width (code : Nat) : ResultOf Nat := do
-  if code == 0 then return 0
-  if code == 18 then return 8
-  if code == 23 then return 4
+  -- NONE and TLSDESC_CALL mark an instruction without a field.
+  if code == 0 || code == 35 then return 0
+  if code == 17 || code == 18 then return 8
+  if [19,20,21,23,34,45].contains code then return 4
   if let some k := gotKind code then return k.form.width
   return (← kindOf code).form.width
 

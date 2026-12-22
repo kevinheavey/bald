@@ -143,6 +143,45 @@ PC ranges even after the section table is removed. Combined images with
 other layouts still require `--check` or `--repair`. The runtime audit
 accepts the reference layout only.
 
+## Relaxed TLS access
+
+A fixed executable or static PIE owns every TLS definition, so no access
+needs `__tls_get_addr` or a descriptor. [TlsLower](../verification/LinkTlsLower.lean)
+rewrites the selected objects before the linker picks a profile. It runs
+after archive selection and applies to fixed, scripted and PIE output.
+Like GNU ld, LLD and Bald, it ignores `--no-relax`.
+
+| Input | Output |
+| --- | --- |
+| TLSGD with a direct, `-fno-plt` or large-model call | load `%fs:0`, then LEA |
+| TLSLD with the same calls | padded load of `%fs:0` |
+| GOTPC32_TLSDESC and TLSDESC_CALL | load the offset, two-byte NOP |
+| GOTTPOFF in MOV or ADD, including the REX2 and EVEX forms | an immediate offset |
+| DTPOFF32 and DTPOFF64 in code | TPOFF32 and TPOFF64 |
+
+Each replacement has the length of the original sequence and the bytes
+GNU ld writes. The freed relocation rows become NONE rows with symbol zero,
+so they cannot keep a section alive.
+DTPOFF in allocated data keeps its offset from the start of the TLS block.
+GNU ld and Bald do the same. LLD writes an offset from the thread pointer.
+
+Other GOTTPOFF instructions, such as SUB and CMP, read a GOT slot
+holding the offset from the thread pointer. The slot is fixed at load time,
+so a static PIE adds no relative relocation for it. GNU ld and LLD
+reject these instructions while Bald accepts them. An altered
+general-dynamic, local-dynamic or descriptor sequence fails with
+"unrecognized TLS instruction sequence".
+
+The [relaxation proofs](../verification/LinkTlsLowerProofs.lean) decode the
+replacement and show that it leaves the variable's address or offset in
+the register the original sequence used. For the REX2 and EVEX forms they
+cover the register encoding only. `lowered` shows that no byte outside the
+planned replacements changes. The pass itself rejects a result with a
+different section table or symbols.
+[tls_slot](../verification/LinkPicRuntimeProofs.lean) covers the kept slots.
+The [tests](../verification/link_pic_tls.py) compare every register form with
+GNU ld, LLD and Bald, and run each GCC and Clang access model.
+
 ## Scripted PIE
 
 A static PIE accepts `-T` and the same SECTIONS placement rules as
