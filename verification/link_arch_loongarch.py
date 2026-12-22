@@ -112,6 +112,28 @@ skip:
         short = flag == "--relax" and 100 in kinds(call)
         require(word(image, pc) >> 25 == (42 if short else 15), "wrong call width")
         audit_damage(args.ref, opts, image, [at(image, pc), at(image, pc+4)])
+    mixed = obj("mixed", """
+.globl _start
+_start:
+  la.global $a1, high
+  la.global $a0, total
+  ld.w $a0, $a0, 0
+  addi.d $a0, $a0, 10
+  addi.d $a7, $zero, 93
+  syscall 0
+""")
+    high = obj("high", ".globl high\n.set high, 0x100000000")
+    if 100 in kinds(mixed):
+        opts = ["--relax", mixed, high, data]
+        image, s = check("mixed", opts, external=False)
+        pc = s["_start"]
+        [got] = named_sections(image, ".got")
+        slot, size = struct.unpack_from("<QQ", image, got + 24)
+        require(size == 8 and struct.unpack_from("<Q", image, slot)[0] == 1 << 32,
+                "retain only the distant GOT entry")
+        require(word(image, pc+4) >> 22 == 163 and word(image, pc+8) >> 25 == 12,
+                "mixed indirect load and PCADDI")
+        audit_damage(args.ref, opts, image, [slot, at(image, pc+4), at(image, pc+8)])
     # The high field must round up for a low operand of -2048.
     Path("la.ld").write_text("""
 OUTPUT_ARCH(loongarch)

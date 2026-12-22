@@ -142,13 +142,28 @@ def solve (j : Job) (rs : List Fixup) (choices : List RiscV.Edit) : ResultOf Ris
   return ⟨choices,edits,out⟩
 
 def run (relax : Bool) (j : Job) (rs : List Fixup) : ResultOf Job := do
-  let options := if relax then rs.filterMap (candidate j rs) else []
+  let options := if relax then (rs.filter (·.code != gotPair)).filterMap (candidate j rs) else []
   return (← RiscV.optimizeFrom (solve j rs) rs options).output
 
+/-- A direct pair can be out of page range even when its GOT slot is
+nearby. Decide per occurrence, rebuilding shared slots after selection.
+Prefer the most bypasses, then use the exact width search for that set. -/
+def bypasses (j : Job) (rs : List Fixup) : RelaxSearch.Problem Fixup (Nat × Job) where
+  options := fun r => [some r,none]
+  run := fun chosen => do
+    let (initial,rows) ← (direct j rs fun r =>
+      chosen.any fun c => c.owner == r.owner && c.offset == r.offset).toOption
+    return (chosen.length,← (run true initial rows).toOption)
+  score := fun result => (0,result.1)
+  limit := fun remaining acc => some (0,remaining.length + acc.length)
+
+def eligible (rs : List Fixup) :=
+  (rs.filter fun r => r.code == gotPair && r.relax).mergeSort fun a b =>
+    a.owner < b.owner || (a.owner == b.owner && a.offset ≤ b.offset)
+
 def relocate (relax : Bool) (j : Job) (rs : List Fixup) : ResultOf Job := do
-  if relax && rs.any (fun r => r.code == gotPair && r.relax) then
-    if let .ok (next,rows) := direct j rs (·.relax) then
-      if let .ok out := run relax next rows then return out
+  if relax then
+    if let some (_,out) := (bypasses j rs).maximize (eligible rs) then return out
   run relax j rs
 
 /-- GNU as marks its temporary FDE and CFA endpoints L0 followed

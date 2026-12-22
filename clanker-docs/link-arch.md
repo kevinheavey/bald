@@ -775,9 +775,10 @@ pair can become PCADDI, including after bypassing an eligible GOT load.
 Deleting a low instruction requires matching hints on both rows, a
 single register and no interior entry. Optional changes use the
 [shared width search](../verification/LinkReferenceRelaxWidths.lean)
-and recompute ALIGN reservations. The producer tries bypassing all
-eligible GOT pairs and falls back to the indirect layout if needed.
-It does not search partial subsets of LoongArch GOT conversions.
+and recompute ALIGN reservations. The producer maximizes the number
+of hinted GOT bypasses, trying sites in address order. Each subset
+rebuilds the shared slots and runs its own width search. An unreachable
+page can keep its indirect load while nearby addresses use PCADDI.
 
 `--no-relax` keeps the input instruction widths while still removing
 excess ALIGN NOPs. The [audit](../verification/LinkReferenceLoongArchInfer.lean)
