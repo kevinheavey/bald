@@ -5,6 +5,7 @@ import LinkReferenceScriptDiscardProofs
 import LinkReferenceScriptOriginProofs
 import LinkReferenceScriptSource
 import LinkStaticVersionProofs
+import LinkStaticProofs
 import LinkCrelProofs
 import LinkPicDataProofs
 import LinkPicRepair

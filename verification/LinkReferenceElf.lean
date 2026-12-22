@@ -147,10 +147,44 @@ def partLabelsWith (j : Job) (find : LinkPlan.Resolve) (p : Part) (index addr : 
 
 def partLabels (j : Job) := partLabelsWith j (LinkResolve.lookup j.source.input)
 
-@[inline] def sectionLabels (j : Job) (placed : List Slot := slots j) : List Symbol :=
+def sectionLabels (j : Job) (placed : List Slot := slots j) : List Symbol :=
   let view := j.forLabels
   let index := LinkResolve.winners view.source.input
   placed.flatMap fun s => partLabelsWith view index.find s.part s.index s.base.address
+
+/-- Merge the visibility requests of all files once for a large table. -/
+structure Visibility where
+  find : List Nat → Nat
+
+def visibilities (j : Job) : Visibility := ⟨j.visibility⟩
+
+def indexedVisibilities (j : Job) : Visibility :=
+  let requests := Std.HashSet.ofList ((LinkResolve.select j.source.input).flatMap LinkResolve.Object.visibility)
+  ⟨fun name =>
+    if j.options.concealed name then 2
+    else if requests.contains (name,1) then 1
+    else if requests.contains (name,2) then 2
+    else if requests.contains (name,3) || j.options.marked name then 3 else 0⟩
+
+@[csimp] theorem visibilities_indexed : visibilities = indexedVisibilities := by
+  funext j
+  simp only [visibilities,indexedVisibilities,Std.HashSet.contains_ofList]
+  rfl
+
+def partLabelsBy (other : List Nat → Nat) (find : LinkPlan.Resolve) (p : Part) (index addr : Nat) :
+    List Symbol :=
+  p.labels.filterMap fun sym =>
+    if labelMatchesBy find p sym then
+      some ⟨sym.name,sym.info,index+1,addr+sym.value,sym.size,if sym.info / 16 = 0 then 0 else other sym.name⟩
+    else none
+
+def indexedLabels (j : Job) (placed : List Slot := slots j) : List Symbol :=
+  let view := j.forLabels
+  let index := LinkResolve.winners view.source.input
+  let seen := visibilities view
+  placed.flatMap fun s => partLabelsBy seen.find index.find s.part s.index s.piece.addr
+
+@[csimp] theorem sectionLabels_indexed : @sectionLabels = @indexedLabels := rfl
 
 def absolutes (j : Job) : List Symbol :=
   j.absolute.filterMap fun a =>

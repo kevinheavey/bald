@@ -32,8 +32,10 @@ example : valid ⟨[edited, earlier], [], .lazy⟩ = false := by decide
 
 -- Deleting one edge can detach a cycle even though each node still has
 -- a predecessor. Reusing the old retained set would be incorrect.
-example : 3 ∈ live [1] [(1,2),(2,3),(3,2)] := by decide
-example : 3 ∉ live [1] [(2,3),(3,2)] := by decide
+example : 3 ∈ live [1] [(1,2),(2,3),(3,2)] :=
+  (live_exact ..).mpr (.step (.step (.root (.head _)) (.head _)) (.tail _ (.head _)))
+example : 3 ∉ live [1] [(2,3),(3,2)] := fun h =>
+  absurd (((live_exact ..).mp h).least (xs := [1]) (by simp [Contains])) (by decide)
 
 def shared : Policy := ⟨true, .nonWeakFunctions, false, false⟩
 def normal : Attributes := ⟨.ordinary, false, false, true⟩

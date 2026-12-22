@@ -293,8 +293,7 @@ def frame_checks(ref, start, two, inputs):
     rejected = 0
     for pos, fmt, val in [
         (f+16, "B", 0x13), (f+24, "I", 12), (f+24, "I", 0xffffffff),
-        (f+28, "I", 32), (f+32, "I", 1), (f+36, "I", 0),
-        (f+36, "I", 0x7fffffff), (f+40, "B", 1), (f+48, "I", 28),
+        (f+28, "I", 32), (f+36, "I", 0x7fffffff), (f+40, "B", 0x7f), (f+48, "I", 28),
         (r, "Q", 31), (r+8, "I", 4), (r+12, "I", 0),
         (r+16, "Q", 1), (r+16, "Q", (1 << 64)-1), (r+24, "Q", 32),
     ]:
@@ -305,6 +304,16 @@ def frame_checks(ref, start, two, inputs):
         run(ref, "-o", "rejected", start, "broken.o", failure="unwind record")
         require(not Path("rejected").exists(), "bad frame left an image")
         rejected += 1
+
+    # RELA ignores the old contents of its field. An empty range and
+    # augmentation data without a described pointer are also valid.
+    for i, (pos, fmt, val) in enumerate([(f+32, "I", 1), (f+36, "I", 0), (f+40, "B", 1)]):
+        unusual = bytearray(original)
+        struct.pack_into("<"+fmt, unusual, pos, val)
+        name = f"unusual-frame-{i}"
+        Path(name+".o").write_bytes(unusual)
+        run(ref, "-o", name, *(name+".o" if str(x) == str(two) else x for x in inputs))
+        execute(Path(name), 41)
 
     data = Path("frames").read_bytes()
     [section] = named_sections(data, ".eh_frame")

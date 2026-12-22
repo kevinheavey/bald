@@ -5,7 +5,7 @@ import IndexedList
 import DynScriptInsert
 import LinkScriptKeep
 import LinkScriptCommon
-import LinkCfi
+import LinkCfiStream
 import LinkLegacy
 import LinkProperty
 import LinkNote
@@ -452,7 +452,7 @@ def orderedBindings (f : FileInfo) : Bool :=
     f.symbols.toList.indexed.all fun (i,s) => decide (i < first) == (s.binding == 0)
 
 def tlsBinding (s : Symbol) :=
-  (s.other == 0 || (s.other == 2 && s.binding == 1)) &&
+  (s.other == 0 || (s.other == 2 && s.binding != 0)) &&
     s.binding ≤ 2 && (s.binding == 0 || !s.name.isEmpty)
 
 def runtimeDeclaration (idx : Nat) (f : FileInfo) (row : Nat × Symbol) : ResultOf Declaration := do
@@ -659,14 +659,16 @@ def partFrom (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
     (mode == .certificate || (LinkArrays.family name).isNone || LinkArrays.isArray sec.kind ||
       LinkLegacy.valid b sec name offsets labels (number b (off+48) 8)) &&
     validFlags mode b f sec tables && (!isUnwind name || Cfi.valid b f sec offsets ||
-      ((mode == .reference || mode == .pic) && Cfi.terminator b sec tables)))
+      ((mode == .reference || mode == .pic) && Cfi.terminator b sec tables) ||
+      (mode == .picRuntime && Cfi.stream b f sec offsets)))
     "unsupported allocated section type, flags or unwind record"
   let id := sec.index + LinkIndex.stride * idx
   let (sites,extra) ← readSites mode idx b f sec id tables offsets
   let markers ← readMarkers mode idx b f sec offsets
   let got := if mode == .pic || mode == .picRuntime then gotEntries b offsets else []
   let legacy := mode != .certificate && (LinkArrays.legacy name).isSome
-  let hook := mode != .certificate && startup name sec.flags && number b 18 2 == 62
+  let hook := mode == .picRuntime && isUnwind name && Cfi.ends b sec ||
+    mode != .certificate && startup name sec.flags && number b 18 2 == 62
   return some (⟨⟨md.object,id,sites,retainedFlag sec || legacy || hook,isUnwind name,markers,orderedOwner idx sec⟩,
     sec.size,sec.flags,sec.kind == 8,name,
     if LinkArrays.isArray sec.kind || legacy then 8 else number b (off+48) 8,labels,sec.stride,got,sec.kind == 7,none⟩,extra)
@@ -693,11 +695,28 @@ def indexedParts (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo) (m
   simp only [readParts,indexedParts,LinkBuckets.exact_rows,List.filter_filter]
   rfl
 
+/-- Live code retains the exception table and personality routine that
+its unwind records name. The records themselves never keep code alive. -/
+def withUnwind (idx : Nat) (b : ByteArray) (f : FileInfo) (rows : List (Option (Part × List SizeSite))) :=
+  let base := LinkIndex.stride * idx
+  let links := rows.flatMap fun row => match row with
+    | none => []
+    | some (p,_) => if !p.block.unwind then [] else
+      let refs := Std.HashMap.ofList (p.block.sites.filterMap fun a =>
+        a.key.map fun k => (a.offset,Ref.mk k a.weakUndef))
+      (f.sections[p.block.id-base]?).toList.flatMap fun sec => (Cfi.companions b f sec (rowOffsets f sec)).map fun (k,os) => (k+base,os.filterMap (refs[·]?))
+  if links.isEmpty then rows else
+  let index := LinkBuckets.build Prod.fst links
+  rows.map fun row => row.map fun (p,sizes) =>
+    let extra := ((LinkBuckets.get index p.block.id).flatMap Prod.snd).eraseDups
+    ({p with block := {p.block with markers := p.block.markers ++ extra}},sizes)
+
 def readUnit (idx : Nat) (b : ByteArray) (mode : ReadMode := .certificate) :
     ResultOf (UnitFile × List SizeSite) := do
   let f ← readInfoAs 8 1 b
   let md ← metadata idx b mode f
   let rows ← readParts idx b mode f md
+  let rows := if mode == .picRuntime then withUnwind idx b f rows else rows
   let pairs := rows.filterMap id
   return (⟨md.object,pairs.map Prod.fst,constants idx f⟩, pairs.flatMap Prod.snd)
 

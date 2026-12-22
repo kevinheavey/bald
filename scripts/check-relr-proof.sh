@@ -596,6 +596,7 @@ check_static_images() (
     export clang="${CLANG:-$(command -v clang-22 || command -v clang)}"
     run_pool 2 <<'CHECKS'
     python3 verification/link_reference.py "$out/LinkReferenceMain" --bald "$linker"
+    python3 verification/link_static_libc.py "$out/LinkReferenceMain" --bald "$linker"
     python3 verification/link_reference_layout.py "$out/LinkReferenceMain" --bald "$linker"
     python3 verification/link_arch.py "$out/LinkReferenceMain" --bald "$linker"
     lean -DwarningAsError=true --run verification/LinkResolveNative.lean | python3 verification/link_resolve_cases.py --linker "$linker"

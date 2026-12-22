@@ -92,6 +92,9 @@ output and static PIE. Its stages and audit are a starting point for the shared 
   C++, Rust and TLS proofs and tests of the old command still use them.
 - Give system links the features that only the old dynamic command has
   before moving its tests over.
+- Accept `-static` in system links, or route it to the
+  [static library planner](link-reference.md#static-c-library-programs) that
+  `LinkReferenceMain` uses. Both now read `libc.a` and handle IFUNC.
 - Keep the comparison and audit tools out of the linker's own modules.
 - Accept every option in the link commands of `gcc`, `g++`, `clang` and
   `rustc`, such as `-m elf_x86_64`, `-plugin` and `--eh-frame-hdr`. Follow
@@ -108,15 +111,10 @@ Link static x86-64 executables against the system's `libc.a`.
 
 **Now:** freestanding GCC, Clang and Rust objects, with archives, COMDAT,
 COMMON, merging, visibility, versions and GC. See [the reference](link-reference.md).
+[Static glibc and C++ programs](link-reference.md#static-c-library-programs)
+link from the inputs that `gcc -static` passes and run in CI.
 
 **Next**
-- System links already read the startup files and `libc.a` for
-  `-static-pie`, including IFUNC. Extending them to `-static` may be the shortest way.
-- Accept `crt1.o`, `crti.o`, `crtbeginT.o`, `crtend.o` and `crtn.o`.
-  `crt1.o` and `crtbeginT.o` fail with "unsupported allocated section type,
-  flags or unwind record". `.init` and `.fini` are only accepted as call fragments.
-- Support IFUNC in static output, with IRELATIVE records between
-  `__rela_iplt_start` and `__rela_iplt_end`. glibc's `memcpy` needs it.
 - Accept nested groups and the remaining mergeable and link-order records.
 
 **Done when** static glibc programs using `printf`, `malloc`, `qsort` and

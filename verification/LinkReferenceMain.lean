@@ -15,6 +15,7 @@ import LinkReferenceFrameAudit
 import LinkReferenceStripped
 import LinkReferenceSequence
 import LinkStaticInputs
+import LinkStaticImage
 import LinkReferenceArchScript
 import LinkReferenceScriptDataBounds
 import LinkReferenceScriptProvide
@@ -225,6 +226,7 @@ private inductive Mode where
   | ordinary | runtime
   | pic (options : Pic.Options)
   | combined (options : Pic.Options)
+  | fixed (input : Static.Input)
 
 private abbrev Input := (Request × Mode) ⊕ Arch.InputPlan
 
@@ -295,6 +297,13 @@ private def readRequest (a : Arguments) (src : ScriptSource.State) (roots : Scri
   let picked := (Sequence.profileFiles opt {} stages).toOption
   let (opt,projected) ← IO.ofExcept (StaticInputs.project opt paths stages picked)
   let selected := projected <|> picked.map (fun p => p.files.map Prod.fst)
+  if !a.pie && !a.runtime && script.isNone && draft.isNone &&
+      selected.any StaticLower.needed then
+    let x ← IO.ofExcept (StaticLower.lower opt (selected.getD []))
+    let r : Request := ⟨x.files,[],a.gc,opt,.code⟩
+    let s : Static.Input := ⟨r,x.stubs,a.relax.getD true⟩
+    if opt.orphanPolicy == some .warn then warnOrphans (← IO.ofExcept (Static.prepare s)).placed.job
+    return .inl (r,.fixed s)
   let effective := projected.map (fun files => [Sequence.Stage.required (files.map Whole.Input.object)])
   let pic := a.pie || selected.any (fun files => files.any Pic.usesGot)
   -- A script needs frame reservations up front. In an ordinary PIC
@@ -377,7 +386,7 @@ private def declared (draft : ScriptPhdr.Draft) (request : Input) (target : Arch
   match request with
   | .inr p => declaredStatic draft (.inr p) target checking name prior
   | .inl (r,.ordinary) => declaredStatic draft (.inl r) target checking name prior
-  | .inl (_,.pic _) | .inl (_,.combined _) => throw (IO.userError "explicit PHDRS are unsupported for PIC links")
+  | .inl (_,.pic _) | .inl (_,.combined _) | .inl (_,.fixed _) => throw (IO.userError "explicit PHDRS are unsupported for PIC links")
   | .inl (r,.runtime) =>
     let spec ← IO.ofExcept (ScriptPhdr.describe draft r.options true)
     if let some b := target.file then
@@ -437,6 +446,9 @@ def main (args : List String) : IO Unit := do
         LinkDelta.materialize prior () Pic.Repair.repair Pic.Repair.fresh (opts,r)
       | .inl (r,.combined opts) =>
         LinkDelta.materialize prior () Pic.Combined.repair Pic.Combined.fresh (opts,r)
+      | .inl (_,.fixed x) => do
+        if prior.isSome then throw (IO.userError "--repair is unsupported for static images with library startup files")
+        IO.ofExcept (Static.link x)
       | .inl (r,.runtime) => LinkDelta.Frontend.materialize prior (.regular r .runtime)
       | .inl (r,.ordinary) => LinkDelta.Frontend.materialize prior (.regular r .ordinary)
       | .inr x => LinkDelta.Frontend.materialize prior (.arch x)
@@ -445,6 +457,7 @@ def main (args : List String) : IO Unit := do
     let verify ← match request with
       | .inl (r,.pic opts) => pure (Pic.check opts r)
       | .inl (r,.combined opts) => pure (Pic.Combined.check opts r)
+      | .inl (_,.fixed x) => pure (Static.check x)
       | .inl (r,.runtime) => pure (Runtime.check r)
       | .inl (r,.ordinary) => pure (Entities.check r)
       | .inr x => do pure (← IO.ofExcept x.image).check
@@ -454,6 +467,8 @@ def main (args : List String) : IO Unit := do
     let some b := candidate | throw (IO.userError usage)
     let stripped := mode == "--audit-stripped"
     match request with
+    | .inl (_,.fixed _) =>
+      throw (IO.userError "external static audit is unsupported with library startup files, use --check for the reference image")
     | .inl (r,.combined opts) =>
       if opts.pie && r.options.script.isSome then
         IO.ofExcept (Pic.Audit.runtimePie opts r b stripped)

@@ -34,13 +34,14 @@ into a TP offset if the two input symbol types disagreed. The psABI
 name for the start of the block has no definition. Its accesses have
 already been rewritten, and any that remain are still unresolved. -/
 def checkTypes (files : List ByteArray) (i : Input) : ResultOf Unit := do
+  let index := winners i
   for obj in select i do
     let some idx := obj.fileSlot | continue
     let some b := files[idx]? | throw "missing selected object"
     let f ← Objects.readInfoAs 8 1 b
     for s in f.symbols do
       if s.binding != 0 && !(s.sect == 0 && s.name == moduleBase) then
-        let tls := (lookup i (key s.name)).any fun d => d.kind == 6
+        let tls := (index.find (key s.name)).any fun d => d.kind == 6
         need (tls == (s.kind == 6)) "unresolved or inconsistent TLS symbol"
 
 def tables (j : Job) (ts : List Tls.Slot) (os : List Packing.OutputSection)
