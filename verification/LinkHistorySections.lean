@@ -16,7 +16,7 @@ def locate (j : Job) (objects : List ByteArray) (b : ByteArray) (compact : Bool)
   let t ← Unwind.output b compact
   placementsWith (fun _ p _ => do
     if !p.block.unwind then return (atId base p.block.id).address
-    let i := p.block.id / 65536
+    let i := p.block.id / LinkIndex.stride
     let some obj := objects[i]? | throw "missing frame input"
     let some (id,size) ← Unwind.input i obj | throw "missing input CFI"
     let span : Unwind.Span := ⟨(atId base id).address,size⟩

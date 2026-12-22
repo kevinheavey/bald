@@ -24,7 +24,7 @@ def requested (syms : Symbols) (files : List ObjectFile) (addresses : List Impor
   for f in files do
     for part in f.parts do
       if family part != ".text" then continue
-      let some s := f.info.sections[part.block.id%65536]? | continue
+      let some s := f.info.sections[part.block.id%LinkIndex.stride]? | continue
       for row in f.rows s do
         if number f.data (row+8) 4 != 2 then continue
         let some ref := f.info.symbols[number f.data (row+12) 4]? | continue
@@ -76,7 +76,7 @@ def install (gs : List Group) (syms : Symbols) (files : List ObjectFile)
   if copies.isEmpty then return (gs,syms,[])
   let rows := Relr.Dynamic.Runtime.entries providers
   let g := (gs.find? (·.piece.label == ".bss")).getD
-    ⟨⟨".bss",⟨files.length*65536+2,8,3,0,0,0,0,0⟩,1,[]⟩,[]⟩
+    ⟨⟨".bss",⟨2 + LinkIndex.stride * files.length,8,3,0,0,0,0,0⟩,1,[]⟩,[]⟩
   let p := g.piece
   let mut size := p.sec.size
   let mut align := p.align

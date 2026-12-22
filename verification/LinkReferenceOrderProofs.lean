@@ -15,7 +15,7 @@ variable {r : Request} {j : Job} {p : Part} {id : Nat} {b : ByteArray}
 /-- Recover the physical sh_link as a file-qualified owner. -/
 theorem source {inputs idx f s} (src : Origin inputs p idx b f s)
     (flag : s.flags &&& 0x80 ≠ 0) :
-    p.block.linkOrder = some (idx * 65536 + s.link) := by
+    p.block.linkOrder = some (s.link + LinkIndex.stride * idx) := by
   simp [(attributes src).order,orderedOwner,flag]
 
 theorem owner (ok : prepare r = .ok j) (mem : p ∈ j.parts) (assoc : p.block.linkOrder = some id) :

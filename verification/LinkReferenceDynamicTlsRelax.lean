@@ -20,7 +20,7 @@ def dropResolver (files : List Batch.ObjectFile) (defs : List Objects.Symbol) : 
   for f in files do
     for p in f.parts do
       if Batch.family p != ".text" then continue
-      let some text := f.info.sections[p.block.id%65536]? | continue
+      let some text := f.info.sections[p.block.id%LinkIndex.stride]? | continue
       for pos in LinkObjects.rowOffsets f.info text do
         let r := record f.data pos false
         if r.kind != 19 && r.kind != 20 then continue

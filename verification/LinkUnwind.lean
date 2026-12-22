@@ -59,7 +59,7 @@ def input (i : Nat) (b : ByteArray) : ResultOf (Option (Nat × Nat)) := do
   need (number b (st.start+k*24+4) 1 == 3 && sym.value == 0 && sym.size == 0 &&
     code.kind == 1 && code.flags &&& 6 == 6 && code.size > 0 && code.size < 2^31 &&
     code.size == number b (p+36) 4) "invalid input FDE range"
-  return some (i*65536 + sym.sect,code.size)
+  return some (sym.sect + LinkIndex.stride * i,code.size)
 
 private def sourceSpan (j : Job) (l : Layout) (x : Nat × ByteArray) :
     ResultOf (Option Span) := do

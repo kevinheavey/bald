@@ -115,14 +115,14 @@ theorem paint_exact (size s : Nat) (members : List Nat) :
 /-- Same file-qualified indexing as LinkObjects.unitFile. Each file's
 mask is indexed by local section number. -/
 def membersAt (file : Nat) (xs : List Nat) :=
-  (xs.filter (fun x => x / 65536 == file)).map (fun x => x % 65536)
+  (xs.filter (fun x => x / LinkIndex.stride == file)).map (fun x => x % LinkIndex.stride)
 
 theorem member_local (xs : List Nat) (s : Nat) :
-    s % 65536 ∈ membersAt (s / 65536) xs ↔ s ∈ xs := by
+    s % LinkIndex.stride ∈ membersAt (s / LinkIndex.stride) xs ↔ s ∈ xs := by
   simp only [membersAt, List.mem_map, List.mem_filter, beq_iff_eq]
   constructor
   · rintro ⟨x,⟨mem,quot⟩,rem⟩
-    have eq : x = s := by omega
+    have eq : x = s := by unfold LinkIndex.stride at quot rem; omega
     exact eq ▸ mem
   · intro mem
     exact ⟨s,⟨mem,rfl⟩,rfl⟩
@@ -152,13 +152,13 @@ theorem losing_union (key : Nat → Mir.Key) (gs : List Group)
 /-- The member stream fed to one file's mask. Each shard may reorder its
 losing rows, for example by sorting them on file index. -/
 def fileMask (count : Nat) (sizes : Nat → Nat) (shards : Nat → List Nat) (s : Nat) :=
-  paint (sizes (s / 65536)) (s % 65536)
-    (membersAt (s / 65536) ((List.range count).flatMap shards))
+  paint (sizes (s / LinkIndex.stride)) (s % LinkIndex.stride)
+    (membersAt (s / LinkIndex.stride) ((List.range count).flatMap shards))
 
 theorem mask_exact (key : Nat → Mir.Key) (gs : List Group)
     (distinct : Distinct key (gs.map Group.signature))
     (count : Nat) (route : ∀ g ∈ gs, (key g.signature).shard < count)
-    (sizes : Nat → Nat) (bounds : ∀ m, Masked [] gs m → m % 65536 < sizes (m / 65536))
+    (sizes : Nat → Nat) (bounds : ∀ m, Masked [] gs m → m % LinkIndex.stride < sizes (m / LinkIndex.stride))
     (shards : Nat → List Nat) (order : ∀ sh, (shards sh).Perm (losing key gs sh)) (s : Nat) :
     fileMask count sizes shards s = some (decide (s ∈ losers [] gs)) := by
   have all (m : Nat) : m ∈ (List.range count).flatMap shards ↔ m ∈ losers [] gs := by
@@ -175,7 +175,7 @@ theorem mask_exact (key : Nat → Mir.Key) (gs : List Group)
         obtain ⟨hgs, routed⟩ := List.mem_filter.mp hit
         rw [← beq_iff_eq.mp routed]
         exact route g hgs
-  have ok : ∀ x ∈ membersAt (s / 65536) ((List.range count).flatMap shards), x < sizes (s / 65536) := by
+  have ok : ∀ x ∈ membersAt (s / LinkIndex.stride) ((List.range count).flatMap shards), x < sizes (s / LinkIndex.stride) := by
     intro x hx
     obtain ⟨m,mem,rfl⟩ := List.mem_map.mp hx
     obtain ⟨msh,localId⟩ := List.mem_filter.mp mem
@@ -199,7 +199,7 @@ theorem discarded_mask (i : Input) (key : Nat → Mir.Key)
     (distinct : Distinct key (((select i).flatMap Object.groups).map Group.signature))
     (count : Nat) (route : ∀ g ∈ (select i).flatMap Object.groups, (key g.signature).shard < count)
     (sizes : Nat → Nat) (bounds : ∀ m, Masked [] ((select i).flatMap Object.groups) m →
-      m % 65536 < sizes (m / 65536))
+      m % LinkIndex.stride < sizes (m / LinkIndex.stride))
     (shards : Nat → List Nat)
     (order : ∀ sh, (shards sh).Perm (losing key ((select i).flatMap Object.groups) sh)) (s : Nat) :
     fileMask count sizes shards s = some ((discardedMir i).contains s) := by

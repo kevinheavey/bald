@@ -90,12 +90,12 @@ def Origin (w : Packed p) (u : Program.Use) :=
     (0 < file.id ∧ p.input.candidates[file.id-1]? = some file ∧
       file.rank = a.rank ∧ file.start = a.start ∧ file.eager = a.eager) ∧
     ∃ g ∈ w.groups, ∃ x ∈ g.slots,
-      let k := x.part.block.id/65536
+      let k := x.part.block.id/LinkIndex.stride
       (Link.population c.opts.cmd p.input)[k]? = some file ∧
       (c.opts.sweep → Gc.Reach (GcOrdinary.graph w.input w.required) x.part.block.id) ∧
       ∃ f original, w.files[k]? = some f ∧ f.data = a.b ∧
         Batch.read p.chosen k a.b = .ok original ∧ f.info = original.info ∧
-        ∃ s t n, original.info.sections[x.part.block.id%65536]? = some s ∧
+        ∃ s t n, original.info.sections[x.part.block.id%LinkIndex.stride]? = some s ∧
           t ∈ original.info.sections.toList ∧ n < t.size/24 ∧ Record w u x f s t n
 
 theorem origin (source : Source w u) : Origin w u := by

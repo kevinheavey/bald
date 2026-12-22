@@ -49,7 +49,7 @@ theorem physical_symbol (ready : prepare r = .ok j) (fits : FitsFiles j)
     Winning.fileRow ready win raw
   have selected : idx ∈ files j := by
     have atFile := (Defining.located located).1
-    change idx = d.sectionId / 65536 at atFile
+    change idx = d.sectionId / LinkIndex.stride at atFile
     rw [atFile]
     exact winner_file ready win raw
   have positive : s.sect ≠ 0 := by

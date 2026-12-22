@@ -19,18 +19,18 @@ structure Row where
 /-- Script assignments and allocated COMMON storage have no single
 ordinary defining symbol. A file-qualified SHN_ABS row is physical. -/
 def physical (d : Defn) : Bool :=
-  d.sectionId != 0 && d.sectionId % 65536 != shnCommon
+  d.sectionId != 0 && d.sectionId % LinkIndex.stride != shnCommon
 
 private def matchesRow (f : FileInfo) (d : Defn) (i : Nat) :=
   f.symbols[i]?.any fun s =>
-    decide (s.sect = d.sectionId % 65536 ∧ fromSymbol (d.sectionId / 65536) i s = d)
+    decide (s.sect = d.sectionId % LinkIndex.stride ∧ fromSymbol (d.sectionId / LinkIndex.stride) i s = d)
 
 private def slot (f : FileInfo) (d : Defn) :=
   (List.range (min f.symbols.size (2^32))).find? (matchesRow f d)
 
 def locate (r : Request) (d : Defn) : Option Row := do
   let ms ← r.members.toOption
-  let idx := d.sectionId / 65536
+  let idx := d.sectionId / LinkIndex.stride
   let b ← (r.regular ++ ms)[idx]?
   let f ← (readInfoAs 8 1 b).toOption
   let i ← slot f d
@@ -38,10 +38,10 @@ def locate (r : Request) (d : Defn) : Option Row := do
 
 private theorem finds {f : FileInfo} {d : Defn} {n : Nat} {s : Objects.Symbol}
     (row : f.symbols[n]? = some s) (small : n < 2^32)
-    (sect : s.sect = d.sectionId % 65536)
-    (same : fromSymbol (d.sectionId / 65536) n s = d) :
+    (sect : s.sect = d.sectionId % LinkIndex.stride)
+    (same : fromSymbol (d.sectionId / LinkIndex.stride) n s = d) :
     ∃ i t, slot f d = some i ∧ f.symbols[i]? = some t ∧ i < 2^32 ∧
-      t.sect = s.sect ∧ fromSymbol (d.sectionId / 65536) i t = d := by
+      t.sect = s.sect ∧ fromSymbol (d.sectionId / LinkIndex.stride) i t = d := by
   unfold slot
   cases h : List.find? _ _ with
   | none =>
@@ -72,14 +72,15 @@ theorem fileRow {r : Request} {j : Job} {k : Nat} {d : Defn}
   · simp [physical,Assignment.defn] at raw
   · have regular := regular_section (tables read) (sym := s) allocated
     have kind := (bounds.2 defn).2.1.ordinary regular
-    have inside : s.sect < 65536 := by
+    have inside : s.sect < LinkIndex.stride := by
+      unfold LinkIndex.stride
       rcases allocated with abs | ⟨_,atSec,_,_⟩
       · rw [abs]; decide
       · have lt := Nat.lt_trans (Array.getElem?_eq_some_iff.mp atSec).choose (tables read).2.1
         omega
     let d := fromSymbol idx n s
-    have part : s.sect = d.sectionId % 65536 := by simp only [d,fromSymbol]; omega
-    have index : d.sectionId / 65536 = idx := by simp only [d,fromSymbol]; omega
+    have part : s.sect = d.sectionId % LinkIndex.stride := (LinkIndex.split (i := idx) inside).2.symm
+    have index : d.sectionId / LinkIndex.stride = idx := (LinkIndex.split (i := idx) inside).1
     obtain ⟨i,t,hit,slot,fit,sect,same⟩ := finds row small part (by rw [index])
     rw [index] at same
     have value : t.value = s.value := congrArg Defn.value same
@@ -93,8 +94,8 @@ theorem fileRow {r : Request} {j : Job} {k : Nat} {d : Defn}
     · simpa only [defines,sect,bind,ty] using defn
     · rw [sect,value,size]
       exact allocated.imp_right fun ⟨sec,h,_,size⟩ => ⟨sec,h,size⟩
-  · simp only [physical,Common.defn,Bool.and_eq_true,bne_iff_ne,shnCommon] at raw
-    omega
+  · simp only [physical,Common.defn,Bool.and_eq_true,bne_iff_ne] at raw
+    exact (raw.2 (LinkIndex.split (by decide : shnCommon < LinkIndex.stride)).2).elim
 
 /-- Recover a physical row for any live, file-backed winner. The bounds
 are on the address of the definition, even for a size-only use. -/

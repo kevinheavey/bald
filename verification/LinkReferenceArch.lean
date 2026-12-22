@@ -53,7 +53,7 @@ private def readFixups (arch : Backend) (idx : Nat) (b : ByteArray) (f : FileInf
           "invalid relaxation hint"
         hint := true
       let orig := arch.original code b (sec.start+off) width
-      rows := ⟨idx*65536 + sec.index,off,code,ref,a,orig,width,
+      rows := ⟨sec.index + LinkIndex.stride * idx,off,code,ref,a,orig,width,
         hint || arch.extend code,number b 48 4,[],none,none⟩ :: rows
   return (rows.reverse,markers.reverse)
 
@@ -80,7 +80,7 @@ def readObject (arch : Backend) (rs : Packing.ScriptLayout.Rules) (idx : Nat) (b
     if isUnwind name then
       frames := (← Frame.read arch.machine md.object b f sec rs markers) :: frames
       continue
-    let id := idx * 65536 + sec.index
+    let id := sec.index + LinkIndex.stride * idx
     let literals := if sec.kind == 8 then [] else
       ((List.range sec.size).filter fun i =>
         !rs.any (fun r => decide (r.offset ≤ i ∧ i < r.offset + r.width))).map (literal b sec id)

@@ -88,6 +88,7 @@ theorem published_label (ok : prepare r = .ok j) (file : Executable j out)
     · have nz : c.defn.sectionId ≠ 0 := by
         rw [defn]
         simp only [fromSymbol,abs,shnAbs]
+        unfold LinkIndex.stride at *
         omega
       rw [ite_eq_right nz]
       rfl

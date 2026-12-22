@@ -11,9 +11,8 @@ theorem first_rule {cs x c} :
   List.find?_eq_some_iff_append
 
 private theorem slot (p : Part) :
-    p.scriptInput.file * 65536 + p.scriptInput.index = p.block.id := by
-  simp only [Part.scriptInput]
-  omega
+    p.scriptInput.index + LinkIndex.stride * p.scriptInput.file = p.block.id := by
+  exact Nat.mod_add_div p.block.id LinkIndex.stride
 
 theorem exclusions {reg arc gc opt j ps}
     (parsed : parseWith reg arc gc opt .reference = .ok j)

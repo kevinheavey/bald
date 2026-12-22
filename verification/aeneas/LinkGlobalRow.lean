@@ -11,7 +11,7 @@ set_option maxRecDepth 16384
 set_option maxHeartbeats 4000000
 
 def base (l : Layout) (x : Winning.Row) (sec : Nat) :=
-  (atId l (x.file * 65536 + sec)).address
+  (atId l (sec + LinkIndex.stride * x.file)).address
 
 structure Input (x : Winning.Row) (s : Binding.Sym) (spelling : Binding.Bytes) : Prop where
   valid : x.index < Batch.count x.obj

@@ -81,7 +81,7 @@ structure Node where
   deriving DecidableEq
 
 def Node.inFile (i : Nat) (d : Node) :=
-  {d with id := i*65536+d.id, text := i*65536+d.text}
+  {d with id := d.id + LinkIndex.stride * i, text := d.text + LinkIndex.stride * i}
 
 def Node.ids (d : Node) := [d.id,d.text]
 

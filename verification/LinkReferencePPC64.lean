@@ -36,7 +36,7 @@ def initial (rs : List Fixup) (gc : Bool) (opt : LinkOptions) (i : Input) (ps : 
   if withToc.isEmpty then return ← selectParts gc opt .reference i ps absolute
   need ((lookup i tocKey).isNone && ps.all (·.name != LinkReserved.ascii ".got"))
     "conflicting PowerPC TOC"
-  let id := (i.regular.length+1)*65536
+  let id := LinkIndex.stride * (i.regular.length+1)
   let defn : Defn := ⟨tocKey,id,bias,1,0,0,none⟩
   let owner : Object := ⟨[],[defn],[],none,[],[],[],[]⟩
   let input := {i with regular := i.regular ++ [owner]}

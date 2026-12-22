@@ -23,7 +23,7 @@ def inputNames (r : Request) (idx : Nat) : List Spelling :=
       | .ok f => names f
 
 def inputs (r : Request) (j : Job) :=
-  (j.parts.filter fun p => !p.zeroFill).flatMap fun p => inputNames r (p.block.id / 65536)
+  (j.parts.filter fun p => !p.zeroFill).flatMap fun p => inputNames r (p.block.id / LinkIndex.stride)
 
 def labelsFor (route : Router) (r : Request) : Labels :=
   fun idx => (inputNames r idx).map fun s => route s.bytes
@@ -46,7 +46,7 @@ theorem scan_labels (host : InCore r) (archive : r.members = .ok ms)
   have := host ms archive b (List.mem_iff_getElem?.mpr ⟨idx,src.1⟩)
   simp [scanLabels,scan_names src.2.1 parsed (by omega),labelsFor,input_names archive src]
 
-theorem origin_index (src : Origin ms p idx b f sec) : p.block.id / 65536 = idx := by
+theorem origin_index (src : Origin ms p idx b f sec) : p.block.id / LinkIndex.stride = idx := by
   have origin := src.2.2.2.1
   have info := tables src.2.1
   obtain ⟨i,hit⟩ := List.mem_iff_getElem?.mp src.2.2.1
@@ -54,7 +54,7 @@ theorem origin_index (src : Origin ms p idx b f sec) : p.block.id / 65536 = idx 
   have bound := (Array.getElem?_eq_some_iff.mp hit).1
   have small := info.2.1
   have index := (info.2.2.1 i sec hit).2.1
-  omega
+  rw [origin,(LinkIndex.split (by unfold LinkIndex.stride; omega)).1]
 
 theorem participates (archive : r.members = .ok ms) (mem : p ∈ j.parts) (data : p.zeroFill = false)
     (src : Origin (r.regular ++ ms) p idx b f sec) {x : Spelling} (row : x ∈ names f) :

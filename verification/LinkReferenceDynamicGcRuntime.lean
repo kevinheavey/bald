@@ -19,11 +19,11 @@ def requested (inputs : List (Bool × ByteArray)) : Except String Bool := do
 
 def definitions (p : Libc.Program) :=
   Batch.regularDefinitions (p.files.indexed.flatMap fun (i,f) =>
-    ((Batch.globals f).filter (·.sect != 0)).map fun s => {s with sect := i*65536+s.sect})
+    ((Batch.globals f).filter (·.sect != 0)).map fun s => {s with sect := s.sect + LinkIndex.stride * i})
 
 def destination (index : Batch.Index) (i : Nat) (s : Objects.Symbol) : Option Nat :=
   if s.binding == 0 then
-    if s.sect == 0 then none else some (i*65536+s.sect)
+    if s.sect == 0 then none else some (s.sect + LinkIndex.stride * i)
   else (index.rows s.name).head?.map (·.sect)
 
 def exceptionEdges (e : Exceptions.Input) :=
@@ -37,7 +37,7 @@ the ELF section as the unit of reachability. -/
 def owners (es : List Exceptions.Input) (f : Batch.ObjectFile) (p : Part) :
     List (Nat × List Nat) := Id.run do
   let id := p.block.id
-  let some s := f.info.sections[id%65536]? | return []
+  let some s := f.info.sections[id%LinkIndex.stride]? | return []
   if s.kind != 1 || s.flags != 3 || f.info.symbols.any (fun sym =>
       sym.sect == s.index && sym.info != 3) then return []
   let rows := rowOffsets f.info s
@@ -50,7 +50,7 @@ def owners (es : List Exceptions.Input) (f : Batch.ObjectFile) (p : Part) :
   if fields.any (·.2.isEmpty) then return []
   for part in f.parts do
     if isExceptionTable part.name then continue
-    let some sec := f.info.sections[part.block.id%65536]? | return []
+    let some sec := f.info.sections[part.block.id%LinkIndex.stride]? | return []
     for row in rowOffsets f.info sec do
       if f.info.symbols[number f.data (row+12) 4]?.any (·.sect == s.index) then return []
   return fields
@@ -67,11 +67,11 @@ def ordinary (p : Libc.Program) (pie exports : Bool) (required : List Name) : Ex
   for (i,f) in p.files.indexed do
     for part in f.parts do
       let id := part.block.id
-      let some sec := f.info.sections[id%65536]? | throw "missing collection input"
+      let some sec := f.info.sections[id%LinkIndex.stride]? | throw "missing collection input"
       if LinkArrays.isArray sec.kind || sec.flags &&& 0x200000 != 0 then
         roots := id :: roots
       if sec.flags &&& 0x80 != 0 then
-        edges := (i*65536+sec.link,id) :: edges
+        edges := (sec.link + LinkIndex.stride * i,id) :: edges
       if isExceptionTable part.name then continue
       let cells := owners p.exceptions f part
       for row in rowOffsets f.info sec do
@@ -91,7 +91,7 @@ def keep (es : List Exceptions.Input) (marked : List Nat) (f : Batch.ObjectFile)
     omitted := (ps.flatMap (owners es f)).filterMap fun (row,users) =>
       if users.any marked.contains then none else some row
     parts := ps, frames := f.frames.filter (fun r => marked.contains r.code),
-    discarded := f.discarded ++ drop.map (fun p => p.block.id%65536)}
+    discarded := f.discarded ++ drop.map (fun p => p.block.id%LinkIndex.stride)}
 
 def active (marked : List Nat) (es : List Exceptions.Input) :=
   (es.flatMap Exceptions.Input.records).filter fun r => marked.contains r.frame.code

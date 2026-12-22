@@ -38,8 +38,8 @@ theorem common (opt : LinkOptions) (c : LinkResolve.Common) :
     let x := (commonPart opt c).scriptInput
     x.file = c.key ∧ x.index = Script.commonIndex ∧ Script.spelling x = "COMMON" ∧
       x.align = max 1 c.alignment ∧ x.size = c.size ∧ x.kind = 8 ∧ destination x = ".bss" := by
-  have hi : (c.key * 65536 + 0xfff2) / 65536 = c.key := by omega
-  have lo : (c.key * 65536 + 0xfff2) % 65536 = 0xfff2 := by omega
+  have hi : (0xfff2 + LinkIndex.stride * c.key) / LinkIndex.stride = c.key := by unfold LinkIndex.stride; omega
+  have lo : (0xfff2 + LinkIndex.stride * c.key) % LinkIndex.stride = 0xfff2 := by unfold LinkIndex.stride; omega
   simp only [commonPart,LinkResolve.Common.defn,Part.scriptInput,shnCommon,hi,lo]
   repeat first | constructor | rfl
 

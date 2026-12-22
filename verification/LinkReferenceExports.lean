@@ -28,11 +28,13 @@ theorem common_part (ok : prepare r = .ok j) {l} (model : Implements j l out)
       exact m
     have range := ordinary_slot src
     simp only [id,Common.defn] at range
-    omega
+    rw [(LinkIndex.split (by decide)).2] at range
+    contradiction
   · obtain ⟨⟨_,_,_,_,_,_,_,_,_,abs,_,eq⟩,_⟩ := absolute_target ok model m
     rw [eq] at id
     simp only [fromSymbol,abs,shnAbs,Common.defn] at id
-    omega
+    have bad := (LinkIndex.unique (by decide) (by decide)).mp id
+    exact False.elim (by have := bad.2; contradiction)
 
 theorem winner_label (ok : prepare r = .ok j) (file : Executable j out)
     (retained : Retained j d.sectionId) (ext : external k) (win : lookup j.source.input k = some d) :
@@ -107,7 +109,7 @@ theorem winner_label (ok : prepare r = .ok j) (file : Executable j out)
       ⟨t,slot,List.mem_filterMap.mpr ⟨sym,label,?_⟩⟩)),
     id,global,kind,?_,rfl⟩
   · simp [labelMatches,id,win,part,fromSymbol,regular]
-  · change t.base.address + sym.value = (atId (layout j) (idx*65536+sym.sect)).address+sym.value
+  · change t.base.address + sym.value = (atId (layout j) (sym.sect + LinkIndex.stride * idx)).address+sym.value
     rw [← part,address file.2.placed slot]
 
 theorem winner_row (ok : prepare r = .ok j) (file : Executable j out)

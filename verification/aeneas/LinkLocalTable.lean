@@ -68,8 +68,8 @@ private theorem atPos {α} (g : Nat → α) (valid : i < count f) :
 
 theorem placed {t : Native.SectionMap} (map : t.Valid l)
     (inside : i < f.sections.size) (lim : f.sections.size < 0xff00)
-    (small : (atId l (idx*65536 + i)).address < 2^64) :
-    Placed (layoutFor t l idx f) 0#usize i (atId l (idx*65536 + i)).address := by
+    (small : (atId l (i + LinkIndex.stride * idx)).address < 2^64) :
+    Placed (layoutFor t l idx f) 0#usize i (atId l (i + LinkIndex.stride * idx)).address := by
   have valid : i < count f := Nat.lt_min.mpr ⟨Nat.lt_trans inside lim,inside⟩
   obtain ⟨addr,read,total⟩ := Native.lookup map idx valid
   have bound := (List.getElem?_eq_some_iff.mp read).choose

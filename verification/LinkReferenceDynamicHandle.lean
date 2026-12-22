@@ -40,7 +40,7 @@ def install (gs : List Group) (files : List ObjectFile) (enabled : Bool) :
   need (rows.all fun s => s.sect == 0 && [1,2].contains s.binding && [0,1].contains s.kind &&
     (s.other == 0 || s.other == 2) && s.value == 0 && s.size == 0)
     "invalid __dso_handle declaration"
-  let g := storage gs (files.length*65536+1)
+  let g := storage gs (1 + LinkIndex.stride * files.length)
   return ((gs.filter (·.piece.label != label)) ++ [extend g],some g)
 
 open Relr.Dynamic.PltX86 (disp fits)

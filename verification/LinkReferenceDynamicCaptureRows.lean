@@ -92,10 +92,10 @@ def Record (w : Packed p) (u : Use) (x : Packing.Piece) (f : Batch.ObjectFile)
 
 def Source (w : Packed p) (u : Use) :=
   ∃ g ∈ w.groups, ∃ x ∈ g.slots,
-    let k := x.part.block.id/65536
+    let k := x.part.block.id/LinkIndex.stride
     ∃ f ∈ w.files[k]?.toList, p.chosen[k]? = some f.data ∧
       x.part.block.id ∈ f.parts.map (·.block.id) ∧
-      ∃ s ∈ f.info.sections[x.part.block.id%65536]?.toList,
+      ∃ s ∈ f.info.sections[x.part.block.id%LinkIndex.stride]?.toList,
         ∃ t ∈ LinkObjects.tablesFor f.info s, ∃ i ∈ List.range (t.size/24), Record w u x f s t i
 
 instance (w : Packed p) (u x f s t i) : Decidable (Record w u x f s t i) := by

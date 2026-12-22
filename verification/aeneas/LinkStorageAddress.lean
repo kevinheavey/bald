@@ -42,11 +42,12 @@ private theorem address_ok {t : Native.SectionMap} {l : Layout} (valid : t.Valid
 variable {r : Request} {j : Job} {out : ByteArray} {l : Layout} {a : Site} {k : Nat} {d : Defn}
 
 private theorem allocated (ready : prepare r = .ok j) (win : lookup j.source.input k = some d)
-    (kind : d.sectionId % 65536 = shnCommon) :
+    (kind : d.sectionId % LinkIndex.stride = shnCommon) :
     ∃ c ∈ allocations (unmasked j.source.input), d = c.defn := by
   rcases (winner_origin ready win).2 with ⟨v,_,rfl⟩ | ⟨_,_,idx,b,f,i,s,_,_,rows,_,_,_,_,whereAt,rfl⟩ | h
   · simp [Assignment.defn,shnCommon] at kind
-  · change (idx * 65536 + s.sect) % 65536 = 65522 at kind
+  · change (s.sect + LinkIndex.stride * idx) % LinkIndex.stride = 65522 at kind
+    unfold LinkIndex.stride at kind
     rcases whereAt with abs | ⟨_,slot,_⟩
     · unfold shnAbs at abs; omega
     have lt := Nat.lt_trans (Array.getElem?_eq_some_iff.mp slot).choose rows.2.1
@@ -55,7 +56,7 @@ private theorem allocated (ready : prepare r = .ok j) (win : lookup j.source.inp
 
 theorem target_ok (ready : prepare r = .ok j) (image : Implements j l out)
     (live : a ∈ sites j.source (oracle j.source.input)) (named : a.key = some k)
-    (win : lookup j.source.input k = some d) (kind : d.sectionId % 65536 = shnCommon) :
+    (win : lookup j.source.input k = some d) (kind : d.sectionId % LinkIndex.stride = shnCommon) :
     address (Native.mapFor j l) l d.sectionId = ok (scalar (target l d)) := by
   obtain ⟨c,mem,rfl⟩ := allocated ready win kind
   have kept := retains_target ready live named win
@@ -65,7 +66,7 @@ theorem target_ok (ready : prepare r = .ok j) (image : Implements j l out)
 
 theorem packed_target (ready : prepare r = .ok j) (image : Implements j (layout j) out)
     (live : a ∈ sites j.source (oracle j.source.input)) (named : a.key = some k)
-    (win : lookup j.source.input k = some d) (kind : d.sectionId % 65536 = shnCommon) :
+    (win : lookup j.source.input k = some d) (kind : d.sectionId % LinkIndex.stride = shnCommon) :
     ∃ s ∈ slots j, (Native.mapFor j (layout j)).entries.find? (fun e => e.id == d.sectionId)
       = some (Native.reference s) := by
   obtain ⟨c,mem,rfl⟩ := allocated ready win kind

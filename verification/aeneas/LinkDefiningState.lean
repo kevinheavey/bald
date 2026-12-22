@@ -24,14 +24,15 @@ theorem ordinary {r : Request} {j : Job} (ready : prepare r = .ok j) (k : Nat) (
     have nz : s.sect ≠ 0 := by
       intro zero
       simp [defines,zero,shnAbs] at defn
-    have bound : s.sect < 65536 := by
+    have bound : s.sect < LinkIndex.stride := by
       rcases span with abs | ⟨_,row,_⟩
-      · unfold shnAbs at abs; omega
+      · rw [abs]; decide
       · have small := Nat.lt_trans (Array.getElem?_eq_some_iff.mp row).choose table.2.1
+        unfold LinkIndex.stride
         omega
     right
     simp only [Winning.physical,fromSymbol,Bool.and_eq_true,bne_iff_ne]
-    omega
+    exact ⟨by omega, by rw [(LinkIndex.split bound).2]; exact reg⟩
   · simp [yes] at no
 
 inductive Selected (p : Inputs) (k : Nat) : Option Defn → Definition → Std.U8 → Prop
@@ -70,8 +71,8 @@ theorem Returned.physical (h : Returned p k b cur) (win : b.winner = some d)
   cases defn with
   | regular => exact ⟨rfl,rfl⟩
   | common =>
-    simp only [Winning.physical,Common.defn,Bool.and_eq_true,bne_iff_ne,shnCommon] at raw
-    omega
+    simp only [Winning.physical,Common.defn,Bool.and_eq_true,bne_iff_ne] at raw
+    exact (raw.2 (LinkIndex.split (by decide : shnCommon < LinkIndex.stride)).2).elim
 
 theorem Returned.missing (h : Returned p k b cur) (win : b.winner = none) :
     cur.2.2.def = p.initial.def ∧ cur.2.2.rank = 0#u8 := by

@@ -37,7 +37,7 @@ def Record.size (r : Record) := 12 + r.payload.length
 private def point (obj : Object) (f : FileInfo) (t : Term) : ResultOf (Nat × Nat) := do
   let some ref := t.operand | throw "missing local frame operand"
   let some d := obj.defs.find? (·.key == ref.key) | throw "missing frame definition"
-  let some code := f.sections[d.sectionId%65536]? | throw "missing frame target"
+  let some code := f.sections[d.sectionId%LinkIndex.stride]? | throw "missing frame target"
   let pos := (↑d.value : Int) + t.addend
   need (!external ref.key && (d.kind == 3 || t.addend == 0) &&
     code.kind == 1 && code.flags &&& 7 == 6 && decide (0 ≤ pos ∧ pos ≤ ↑code.size))
@@ -67,7 +67,7 @@ private def validate (machine : Nat) (obj : Object) (f : FileInfo) (id start : N
       let (i,k) ← difference obj f id r
       need (i == start) "inconsistent frame start"
       pure k
-  let some code := f.sections[id%65536]? | throw "missing frame target"
+  let some code := f.sections[id%LinkIndex.stride]? | throw "missing frame target"
   need (start < stop && stop ≤ code.size && stop-start < 2^31) "frame outside function section"
   for r in xs do
     if r.offset == 12 then continue

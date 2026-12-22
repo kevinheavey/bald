@@ -42,7 +42,7 @@ def assign (mode : Mode) (r : Request) (j : Job) : Batch.AssignFn := fun l d =>
       | some (s,key) => do
         let (v,size) ← value mode (Native.mapFor j l) l x s key
         ok (destination v size)
-  else if d.sectionId % 65536 = shnCommon then do
+  else if d.sectionId % LinkIndex.stride = shnCommon then do
     let v ← Storage.address (Native.mapFor j l) l d.sectionId
     ok (destination v (scalar d.size))
   else ok (Batch.translated l d)
@@ -81,7 +81,7 @@ theorem assigned (mode : Mode) {r : Request} {j : Job} {l : Layout} {out : ByteA
         exact ⟨v,got,eq.trans addr.symm⟩
     obtain ⟨v,found,eq⟩ := answer
     simp [assign,raw,atRow,h.read.rowAt_ok,found,destination,Batch.translated,eq,← size,encode]
-  · by_cases kind : d.sectionId % 65536 = shnCommon
+  · by_cases kind : d.sectionId % LinkIndex.stride = shnCommon
     · simp [assign,raw,kind,Storage.target_ok ready image live named win kind,destination,Batch.translated]
     · simp [assign,raw,kind]
 

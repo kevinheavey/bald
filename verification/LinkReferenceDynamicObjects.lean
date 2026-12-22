@@ -142,12 +142,12 @@ def references (syms : Symbols) (gs : List Group) (pie : Bool) (binding : LocalB
     (addresses : List Import) (f : ObjectFile)
     (x : Packing.Piece) : Except String (List Action) := do
   let b := f.data
-  let some target := f.info.sections[x.part.block.id%65536]? | throw "bad relocation target"
+  let some target := f.info.sections[x.part.block.id%LinkIndex.stride]? | throw "bad relocation target"
   let rows := f.rows target
   let array := LinkArrays.isArray target.kind
   need (!array || rows.length*8 == target.size) "incomplete callback array"
   let helper := TlsUse.indexOf syms.imports TlsUse.resolverName
-  let resolveTls := privateTls syms gs f (x.part.block.id/65536) pie
+  let resolveTls := privateTls syms gs f (x.part.block.id/LinkIndex.stride) pie
   let (relaxed,rows) ← if pie then
       ExecTls.separate f gs target x.addr syms.imports resolveTls rows
     else pure ([],rows)
@@ -173,7 +173,7 @@ def references (syms : Symbols) (gs : List Group) (pie : Bool) (binding : LocalB
       else
         need (addend == 0) "invalid callback addend"
     if s.binding == 0 then
-      let t ← localSymbol gs (x.part.block.id/65536) s
+      let t ← localSymbol gs (x.part.block.id/LinkIndex.stride) s
       return ← localAction b target x t p
     need ([1,2].contains s.binding) "expected global relocation"
     let some sym := syms.indices.lookup s.name | throw "missing dynamic symbol"
@@ -259,7 +259,7 @@ def assemble (soname : Name) (version interp : Option Name) (files : List Object
   let mut rows := []
   for g in gs do
     for x in g.slots do
-      let some f := files[x.part.block.id/65536]? | throw "missing owner"
+      let some f := files[x.part.block.id/LinkIndex.stride]? | throw "missing owner"
       rows := (← references syms gs interp.isSome binding boot.addresses f x) :: rows
   let sites := rows.reverse.flatten
   let indirect := sites.filterMap Action.access

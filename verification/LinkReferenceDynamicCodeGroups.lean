@@ -8,7 +8,7 @@ namespace LinkReference.Dynamic.Exceptions.CodeGroups
 open LinkObjects Relr.Elf Relr.Elf.Objects LinkResolve
 
 def inFile (i : Nat) (g : Group) : Group :=
-  ⟨g.signature,g.sections.map (i*65536+·)⟩
+  ⟨g.signature,g.sections.map (· + LinkIndex.stride * i)⟩
 
 private def members (f : FileInfo) (s : Section) : ResultOf (List Nat) := do
   let rels := tablesFor f s

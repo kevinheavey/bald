@@ -54,7 +54,7 @@ abbrev maxAlignment : Nat := 2^46
 
 def fromSymbol (file i : Nat) (sym : Symbol) : Defn :=
   let k := if sym.binding = 0 then localKey file i else key sym.name
-  ⟨k,file*65536+sym.sect,sym.value,sym.binding,sym.size,
+  ⟨k,sym.sect + LinkIndex.stride * file,sym.value,sym.binding,sym.size,
     -- STT_OBJECT and STT_COMMON both request object storage at SHN_COMMON.
     if sym.sect == shnCommon then 1 else sym.kind,
     if sym.sect == shnCommon then some sym.name else none⟩
@@ -340,7 +340,7 @@ def readGroupAs (flags idx : Nat) (b : ByteArray) (f : FileInfo) (sec : Section)
     number b (sec.start+4+j*4) 4
   need (!signature.isEmpty && members.all fun n =>
     decide (0 < n ∧ n < f.sections.size)) "out-of-file section group member"
-  return ⟨key signature,members.map (idx * 65536 + ·)⟩
+  return ⟨key signature,members.map (· + LinkIndex.stride * idx)⟩
 
 def readGroup := readGroupAs 1
 
@@ -474,7 +474,7 @@ attribute, never a load permission. -/
 abbrev outputMask : Nat := 0x10000087
 
 def orderedOwner (idx : Nat) (s : Section) : Option Nat :=
-  if s.flags &&& 0x80 == 0 then none else some (idx * 65536 + s.link)
+  if s.flags &&& 0x80 == 0 then none else some (s.link + LinkIndex.stride * idx)
 
 /-- An ordinary associated record has one allocated target. Reject
 cycles, missing owners and ambiguous merging of ordered strings. -/
@@ -553,7 +553,7 @@ def readPart (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
     (mode == .certificate || (LinkArrays.family name).isNone || LinkArrays.isArray sec.kind) &&
     flagsOk mode b f sec && (!isUnwind name || Cfi.valid b f sec (rowOffsets f sec)))
     "unsupported allocated section type, flags or unwind record"
-  let id := idx * 65536 + sec.index
+  let id := sec.index + LinkIndex.stride * idx
   let (sites,extra) ← sitesOf mode idx b f sec id
   let markers ← readMarkers mode idx b f sec
   let labels := f.symbols.toList.filter fun sym => sym.sect == sec.index && !sym.name.isEmpty
@@ -763,9 +763,9 @@ def LinkOptions.roots (opt : LinkOptions) (i : Input) (d : Defn) :=
   d.sectionId :: (required ++ opt.hints.map Prod.fst)
 
 def Part.scriptInput (p : Part) : Relr.Dynamic.Merge.Input :=
-  let index := p.block.id % 65536
+  let index := p.block.id % LinkIndex.stride
   let name := if index == shnCommon then "COMMON".toList.map Char.toNat else p.name
-  {file := p.block.id / 65536, index, name,
+  {file := p.block.id / LinkIndex.stride, index, name,
    flags := p.flags, kind := if p.zeroFill then 8 else 1, align := max 1 p.alignment, size := p.size}
 
 def LinkOptions.fileRules (opt : LinkOptions) (i : Input) (cs : List Relr.Dynamic.Script.Command) :=
@@ -780,7 +780,7 @@ def LinkOptions.excluded (opt : LinkOptions) (i : Input) (ps : List Part) : List
     let xs := ps.map Part.scriptInput
     let lost := Script.omissions opt.orphanPolicy (opt.fileRules i cs) xs
     (lost.filter fun x => !(Script.spelling x).startsWith Script.privateTag).map
-      fun x => x.file * 65536 + x.index
+      fun x => x.index + LinkIndex.stride * x.file
 
 open Relr.Dynamic in
 def LinkOptions.orphans (opt : LinkOptions) (i : Input) (ps : List Part) :=

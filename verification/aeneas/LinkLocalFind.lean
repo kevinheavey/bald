@@ -51,7 +51,7 @@ theorem found (ready : prepare r = .ok j) (image : Implements j l out)
     · change target l d = _ at eq
       rw [eq]
       exact absoluteRead same row rfl abs (by decide) (by rw [ix]; exact Nat.le_of_lt_succ n.hmax)
-    · change (atId l (idx*65536+sym.sect)).address + sym.value + sym.size < _ at range
+    · change (atId l (sym.sect + LinkIndex.stride * idx)).address + sym.value + sym.size < _ at range
       exact ordinary same row rfl nz (Nat.lt_trans inside rows.2.1)
         (placed (Native.valid ready image) inside rows.2.1 (by omega))
         (Nat.lt_of_le_of_lt (Nat.le_add_right ..) range)

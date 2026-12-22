@@ -21,7 +21,7 @@ theorem pin (hf : f ∈ p.files) (ha : a ∈ f.parts) (fixed : pinned f a) :
 theorem edge (hf : f ∈ p.files) (ha : a ∈ f.parts) (live : Reach (graph p required) a.block.id)
     {row dst : Nat} {s : Objects.Symbol} (hr : row ∈ rows f a)
     (sym : f.info.symbols[number f.data (row+12) 4]? = some s)
-    (hit : target p.exports (Batch.Index.lookup p.defs) (a.block.id/65536) s = some dst) :
+    (hit : target p.exports (Batch.Index.lookup p.defs) (a.block.id/LinkIndex.stride) s = some dst) :
     Reach (graph p required) dst := by
   refine .edge live (List.mem_flatMap.mpr ⟨f,hf,List.mem_flatMap.mpr ⟨a,ha,
     List.mem_append_right _ (List.mem_filterMap.mpr ⟨row,hr,?_⟩)⟩⟩)
