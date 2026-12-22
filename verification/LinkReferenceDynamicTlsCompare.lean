@@ -1,4 +1,4 @@
-import LinkReferenceDynamicTlsCompareCode
+import LinkReferenceDynamicIbt
 
 /-! Eagerly bound, unversioned TLS callers with direct TLS providers
 and the x86-64 glibc resolver. The two consumers share no coordinates,
@@ -57,6 +57,7 @@ structure Scan (x : TlsUse.Image) (b : ByteArray) where
   decoded : records obj = .ok rows
   typed : Typed x obj rows
   checked : Checked x obj rows hits
+  protection : Ibt.Compatible x.job b obj rows
 
 def inspect (x : TlsUse.Image) (b : ByteArray) : Except String (Scan x b) := do
   match ho : Relr.Dynamic.Mixed.image (x.job.root b) with
@@ -67,7 +68,9 @@ def inspect (x : TlsUse.Image) (b : ByteArray) : Except String (Scan x b) := do
     | .ok rs =>
       if ht : Typed x o rs then
         let hits ← x.sites.mapM fun u => do return (u,← locate x o rs u)
-        if ok : Checked x o rs hits then return ⟨o,rs,hits,ho,hr,ht,ok⟩
+        if ok : Checked x o rs hits then
+          if props : Ibt.Compatible x.job b o rs then return ⟨o,rs,hits,ho,hr,ht,ok,props⟩
+          throw "different GNU properties or split PLT"
         throw "changed TLS caller, slot or resolver"
       throw "expected an eagerly bound TLS consumer with matching dependencies and disjoint requests"
 

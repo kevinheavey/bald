@@ -33,7 +33,7 @@ instance (o i a) : Decidable (Imported o i a) := by unfold Imported; infer_insta
 
 def cell (o : Image) (p : Nat) (indirect : Bool) :=
   let q := dest o p
-  if indirect then q else dest o (q+2)
+  if indirect then q else dest o (TlsCompare.opcode (initial o) q+2)
 
 def Branch (o : Image) (rs : List Record) (p : Nat) (indirect : Bool) (slot i : Nat) :=
   Code o rs p 4 ∧
@@ -41,8 +41,9 @@ def Branch (o : Image) (rs : List Record) (p : Nat) (indirect : Bool) (slot i : 
     Target o p slot ∧ Record.mk slot 6 i 0 false ∈ rs
   else
     let q := dest o p
-    Target o p q ∧ Code o rs q 6 ∧ peek 2 (initial o) q = 0x25ff ∧
-    Target o (q+2) slot ∧ (Record.mk slot 7 i 0 true ∈ rs ∨ Record.mk slot 6 i 0 false ∈ rs)
+    let jump := TlsCompare.opcode (initial o) q
+    Target o p q ∧ Code o rs q (jump+6-q) ∧ peek 2 (initial o) jump = 0x25ff ∧
+    Target o (jump+2) slot ∧ (Record.mk slot 7 i 0 true ∈ rs ∨ Record.mk slot 6 i 0 false ∈ rs)
 
 instance (o rs p indirect slot i) : Decidable (Branch o rs p indirect slot i) := by
   unfold Branch

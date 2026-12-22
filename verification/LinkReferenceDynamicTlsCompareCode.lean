@@ -34,15 +34,23 @@ instance (o i) : Decidable (Service o i) := by
   unfold Service
   infer_instance
 
-/-- Both the GNU .plt.got stub and a conventional eagerly bound PLT
-start with a RIP-relative indirect jump. An indirect GD call omits it. -/
+/-- ENDBR64 precedes the jump in a split x86-64 PLT. -/
+def opcode (m : File) (p : Nat) := if peek 4 m p == 0xfa1e0ff3 then p+4 else p
+
+theorem begins (m : File) (p : Nat) : p ≤ opcode m p := by
+  unfold opcode
+  split <;> omega
+
+/-- For a direct call, include the landing instruction in the
+checked range. A GOT-indirect GD call does not use a PLT entry. -/
 def Resolver (o : Image) (rs : List Record) (u : Use) (p stub cell i : Nat) :=
   Service o i ∧ Code o rs (p+8) 4 ∧
   if viaGot u.callKind then
     Target o (p+8) cell ∧ Record.mk cell 6 i 0 false ∈ rs
   else
-    Target o (p+8) stub ∧ Code o rs stub 6 ∧ peek 2 (initial o) stub = 0x25ff ∧
-    Target o (stub+2) cell ∧
+    let q := opcode (initial o) stub
+    Target o (p+8) stub ∧ Code o rs stub (q+6-stub) ∧ peek 2 (initial o) q = 0x25ff ∧
+    Target o (q+2) cell ∧
     (Record.mk cell 6 i 0 false ∈ rs ∨ Record.mk cell 7 i 0 true ∈ rs)
 
 def original (u : Use) (m : File) (p : Nat) :=
@@ -120,7 +128,7 @@ def atPC (o : Image) (rs : List Record) (u : Use) (pc : Nat) : Access :=
   let a : Access := ⟨pc,relaxed,0,sym,false,0,0,helper⟩
   let slot := dest (a.field u)
   let stub := dest (pc+8)
-  let cell := if viaGot u.callKind then stub else dest (stub+2)
+  let cell := if viaGot u.callKind then stub else dest (opcode m stub+2)
   let plt := rs.any fun r => r.offset == slot && r.plt
   {a with slot,plt,stub,cell}
 

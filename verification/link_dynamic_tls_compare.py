@@ -121,22 +121,13 @@ def corrupt(ref, image, args):
             bad(p+off+4)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("ref", type=Path)
-    parser.add_argument("--bald", type=Path)
-    parser.add_argument("--clang", default="clang")
-    parser.add_argument("--loader", type=Path, default=Path("/lib64/ld-linux-x86-64.so.2"))
-    args = parser.parse_args()
-    ref = args.ref.resolve()
-    loader = args.loader.resolve()
-    tools = [ref, "ld.bfd"] + ([args.bald.resolve()] if args.bald else [])
+def exercise(ref, loader, tools, clang, protection):
     with tempfile.TemporaryDirectory() as root, chdir(root):
         for n, src in [("one", "__thread long x = 42;"), ("two", "__thread long x = 73, y;")]:
             build("gcc", n+".o", [], src)
             link(ref, n+".so", ["-shared", "-soname", n+".so", n+".o"])
-        flags = ["-ffunction-sections", "-fdata-sections"]
-        for model, cc, extra in [("gd", "gcc", ["-fplt"]), ("ind", args.clang, ["-fno-plt"]),
+        flags = ["-ffunction-sections", "-fdata-sections", "-fcf-protection="+protection]
+        for model, cc, extra in [("gd", "gcc", ["-fplt"]), ("ind", clang, ["-fno-plt"]),
                                  ("ie", "gcc", ["-ftls-model=initial-exec"]),
                                  ("desc", "gcc", ["-mtls-dialect=gnu2"])]:
             build(cc, model+".o", [*flags, *extra], SOURCE.replace("MODEL", model))
@@ -168,6 +159,20 @@ def main():
                     corrupt(ref, out.read_bytes(), options)
         run("ld.bfd", "-o", "unversioned.so", *options)
         run(ref, "--compare-tls", "unversioned.so", *options, failure="matching dependencies")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("ref", type=Path)
+    parser.add_argument("--bald", type=Path)
+    parser.add_argument("--clang", default="clang")
+    parser.add_argument("--loader", type=Path, default=Path("/lib64/ld-linux-x86-64.so.2"))
+    args = parser.parse_args()
+    ref = args.ref.resolve()
+    loader = args.loader.resolve()
+    tools = [ref, "ld.bfd"] + ([args.bald.resolve()] if args.bald else [])
+    for protection in ["none", "full"]:
+        exercise(ref, loader, tools, args.clang, protection)
     print("TLS caller comparison passed across changed layouts, access rewrites and damaged images")
 
 

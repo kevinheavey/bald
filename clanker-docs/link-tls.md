@@ -419,6 +419,19 @@ programs run with lazy, immediate and repeated binding. The tests
 check the ELF contract and execution, without assuming hardware
 enforcement of CET.
 
+For independent links, [the property check](../verification/LinkReferenceDynamicIbt.lean)
+reads the program headers directly, including in a sectionless
+library. It allows a glibc entry object to add the baseline x86-64
+ISA requirement. Each replacement dependency in `--against` must
+keep its own property words. With IBT enabled, the checker follows
+each cold JUMP_SLOT to its ENDBR64 and verifies the relocation index,
+jump back to PLT0 and reserved GOT words. The [loaded-code proofs](../verification/LinkReferenceDynamicRuntimeIbtProofs.lean)
+establish the branch destinations after relocation and account for
+the [two kinds of PLT frame](link-unwind.md#split-plt-frames).
+The [mixed TLS replay](../verification/link_dynamic_tls_compare.py)
+also compares callers using a combination of GD, IE, TLSDESC and
+GOT-indirect resolver calls with and without CET.
+
 ## Public TLS in a shared library
 
 A shared library can export strong, default-visible, unversioned TLS

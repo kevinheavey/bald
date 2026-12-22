@@ -134,6 +134,7 @@ structure Agreement (p : Pair x b) where
   same : ∀ r ∈ requests x, Matches p left.libs right.libs r
   callbacks : Initializers.Same left right
   routines : Routines.Same left right
+  properties : Ibt.Same left.libs right.libs
 
 def check (p : Pair x b) (inputs : List ByteArray) : Except String (Agreement p) := do
   let ⟨other,supplied⟩ ← Extended.witness (supply x inputs)
@@ -144,6 +145,7 @@ def check (p : Pair x b) (inputs : List ByteArray) : Except String (Agreement p)
     "different application binding, data or COPY source"
   let ⟨callbacks⟩ ← Extended.require (Initializers.Same l r) "different TLS library callback binding"
   let ⟨routines⟩ ← Extended.require (Routines.Same l r) "different TLS library callback sequence"
-  return ⟨inputs,other,supplied,l,r,order,same,callbacks,routines⟩
+  let ⟨properties⟩ ← Extended.require (Ibt.Same l.libs r.libs) "different dependency GNU properties or split PLT"
+  return ⟨inputs,other,supplied,l,r,order,same,callbacks,routines,properties⟩
 
 end LinkReference.Dynamic.RuntimeCompare.Application

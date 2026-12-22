@@ -1,4 +1,4 @@
-"""GNU x86-64 properties and protected TLS resolver stubs."""
+"""GNU x86-64 properties, protected TLS resolver stubs and their unwind rules."""
 
 import argparse
 from contextlib import chdir
@@ -12,11 +12,13 @@ from link_dynamic_objects import link
 from link_dynamic_tls_indirect import build
 from link_libc import ARGS, INTERP
 from link_libc_throw import execute
+from link_reference_frame_audit import without_sections
 from link_reference_properties import FEATURE, NEEDED, USED, annotated, inspect, program_rows
 from link_reference_tools import at, named_sections, rela_entries, require, run
 
 
 NOTE = ".note.gnu.property"
+MODES = ["--compare-tls", "--compare-unwind"]
 FULL = "-fcf-protection=full"
 LIB = """
 __thread int state = 1;
@@ -47,7 +49,7 @@ def invalid_input(ref):
         require(not Path("invalid").exists(), "published damaged note")
 
 
-def damaged(ref, data, opts):
+def damaged(ref, data, opts, reference):
     sec = sections(data)
     note = sec[NOTE][0]
     cold = sec[".plt"][0]
@@ -58,13 +60,35 @@ def damaged(ref, data, opts):
           if struct.unpack_from("<Q", data, p+8)[0] == note]
     require(len(ph) == 2, "missing PT_NOTE or PT_GNU_PROPERTY")
     head = [note+20, note+24, note+28, *[p+48 for p in ph]]
-    body = [slot, *[cold+i for i in (2, 8, 16, 20, 21, 25, 26, 30)], entry, entry+6]
-    [header] = named_sections(data, NOTE)
-    for off in [header+48, *head, *body]:
-        bad = bytearray(data)
+    body = [slot-24, slot-16, slot-8, slot, *[cold+i for i in (2, 8, 16, 20, 21, 25, 26, 30)],
+            entry, entry+6]
+    stripped = without_sections(data)
+    Path("stripped").write_bytes(stripped)
+    for mode in MODES:
+        run(ref, mode, "stripped", *opts)
+    for off in head+body:
+        bad = bytearray(stripped)
         bad[off] ^= 1
         Path("bad").write_bytes(bad)
-        run(ref, "--check", "bad", *opts, failure="uncaught exception")
+        for mode in MODES:
+            run(ref, mode, "bad", *opts, failure="uncaught exception")
+    if reference:
+        [header] = named_sections(data, NOTE)
+        for off in [header+48, *head, *body]:
+            bad = bytearray(data)
+            bad[off] ^= 1
+            Path("bad").write_bytes(bad)
+            run(ref, "--check", "bad", *opts, failure="uncaught exception")
+    else:
+        # Replacing lit9 by lit11 selects the classic PLT stack rule.
+        p, n = sec[".eh_frame"]
+        index = data.index(bytes.fromhex("770880003f1a392a332422"), p, p+n)
+        require(stripped[index-6] == 0x46, "missing PLT0 advance")
+        for offset, value in [(index+6, 0x3b), (index-6, 0x45), (entry+10, 0x90)]:
+            bad = stripped.copy()
+            bad[offset] = value
+            Path("bad").write_bytes(bad)
+            run(ref, "--compare-unwind", "bad", *opts, failure="uncaught exception")
 
 
 def providers(ref, cc, tools):
@@ -102,12 +126,23 @@ def providers(ref, cc, tools):
             sec = sections(data)
             require((".plt.sec" in sec) == (bool(bits & 1) and name not in ("ie", "desc", "indirect")),
                     ("incorrect PLT", cc, name, tool))
-            if tool == ref and name == "full" and binding == "lazy":
-                damaged(ref, data, opts)
+            for mode in MODES:
+                run(ref, mode, path, *opts)
+            if name == "full" and binding == "lazy":
+                damaged(ref, data, opts, tool == ref)
             if tool != ref:
                 run("gcc", driver, "-pie", "-Wl,--gc-sections,-rpath,$ORIGIN/native",
                     "-o", "other", "main.o", path)
                 execute(Path("other"), [42])
+                for mode in MODES:
+                    run(ref, mode, "other", *pie, "--against", path)
+                if name == "full" and binding == "lazy":
+                    for p in [sec[NOTE][0]+24, sec[".plt"][0]+21]:
+                        bad = bytearray(data)
+                        bad[p] ^= 1
+                        Path("bad.so").write_bytes(bad)
+                        run(ref, "--compare-unwind", "other", *pie, "--against", "bad.so",
+                            failure="different dependency GNU properties or split PLT")
 
 
 def requirements(ref):
@@ -129,6 +164,7 @@ def requirements(ref):
     run("ld.bfd", "-o", "native/words.so", *args)
     for path in [Path("words.so"), Path("native/words.so")]:
         inspect(path, [(FEATURE, 1)] + [(k, 3) for k in NEEDED + USED])
+        run(ref, "--compare-tls", path, *args)
     build("gcc", "program.o", [FULL, "-fPIE"],
           "static __thread volatile int state = 42; int main(void) { return state; }")
     args = [*ARGS, "--gc-sections", "program.o", *files]
@@ -137,6 +173,7 @@ def requirements(ref):
     for path in [Path("program"), Path("native/program")]:
         inspect(path, [(k, 3) for k in NEEDED])
         execute(path, [42])
+        run(ref, "--compare-unwind", path, *args)
 
 
 def collected(ref, tools):
@@ -153,6 +190,7 @@ def collected(ref, tools):
                 run(tool, "--eh-frame-hdr", "-o", path, *opts, INTERP)
             check_note(path, bits)
             require("dead" not in run("readelf", "-Ws", path), "retained unused code")
+            run(ref, "--compare-unwind", path, *opts)
 
 
 def tickets(ref, cc, tools):
@@ -180,7 +218,10 @@ asm(".pushsection .eh_frame, \"a\", @progbits\n .balign 8\n .long 0\n .popsectio
             run("g++", driver, "-pie", "-pthread", "-Wl,-rpath,$ORIGIN/native",
                 "-o", "control", "caller.o", path)
             execute(Path("control"), [42])
+            run(ref, "--compare-unwind", "control", *pie, "--against", path)
         check_note(path, 3)
+        for mode in MODES:
+            run(ref, mode, path, *opts)
 
 
 def main():
