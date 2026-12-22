@@ -1,5 +1,6 @@
 import LinkPicGot
 import LinkPicStartup
+import LinkPicAlignment
 
 /-! A static PIE uses the same virtual places and fields as a static
 executable. Only pointers to image-relative definitions move. Derive
@@ -18,7 +19,6 @@ def wordSpec (pack relative : Bool) (f : Field) : Relr.Mixed.Field :=
 def bodyWords (j : Job) (l : Layout) (pack : Bool) : ResultOf Manifest := do
   let mut words := []
   for p in j.parts do
-    need (p.alignment ≤ page) "static PIE requires at most page alignment"
     for a in p.block.sites do
       let relative := moving j a.key
       if let some code := p.got.lookup a.offset then
@@ -95,11 +95,9 @@ def pieHeaders (t : OutputTables) :=
     ([t.symtab,t.strtab] ++ t.indexHeaders ++ [t.shstrtab])
 
 def pieDirectory (j : Job) (entry : Nat) (dyn : Base) (size : Nat) : Directory :=
-  -- Reserve one more Elf64_Phdr for PT_DYNAMIC before placing the
-  -- note. Its section and both program headers share that offset.
   let off := noteStart j + 56
-  let t := outputTables j off
-  let ph := programs j off ++ [Program.linear ⟨2,dyn.file,dyn.address,size,size⟩ 6 8]
+  let t := pieOutputTables j
+  let ph := piePrograms j dyn size
   let count := t.count
   let hdr := elfHeader t.osabi entry ph.length t.shoff count 3
   let rows := ph.indexed.flatMap fun (i,d) => programCells (64+i*56) d
@@ -142,6 +140,7 @@ def piePlan (j : Job) (relax pack : Bool) : ResultOf (Plan × Manifest) := do
   let wire := Relr.emit 8 false (packedSites fs) 0
   let rows := relaBytes fs
   need (wire.length == size && rows.length == n) "unstable relative relocation size"
+  need (decide (Aligned j l (piePrograms out dyn dynSize))) "invalid static PIE load alignment"
   let entry := target l j.start
   let start := if size + n == 0 then entry else stub.address
   let code := if size + n == 0 then [] else

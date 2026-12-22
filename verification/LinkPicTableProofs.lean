@@ -17,9 +17,9 @@ def LookupLinked (b : ByteArray) :=
     (read hash).kind = 5 ∧ (read hash).link = sym ∧
     ∀ i, inside i → (read i).kind = 4 → (read i).link = sym
 
-private theorem allocated {j : Job} {pos : Nat} (plain : j.options.script = none)
+private theorem allocated {j : Job} (plain : j.options.script = none)
     (parts : LookupParts j) {name : String} (key : name ∈ [".dynamic",".dynstr",".dynsym",".hash"]) :
-    LinkReserved.ascii name ∈ (outputTables j pos).allocated.map AllocSection.name := by
+    LinkReserved.ascii name ∈ (pieOutputTables j).allocated.map AllocSection.name := by
   obtain ⟨p,mem,n⟩ := List.mem_map.mp (parts (List.mem_map_of_mem key))
   obtain ⟨s,m,rfl⟩ := slot_for mem
   have output := List.mem_of_getElem? (slot_section m).1
@@ -75,7 +75,7 @@ private theorem rela (s : AllocSection) (str sym : Nat) :
 
 private theorem lookup_written {j : Job} {e d n} (plain : j.options.script = none)
     (parts : LookupParts j) (file : (pieDirectory j e d n).Present b) : LookupLinked b := by
-  let t := outputTables j (noteStart j + 56)
+  let t := pieOutputTables j
   have header := (Present.append (Present.append (Present.append file.2).1).1).1
   have off : number b 40 8 = t.shoff := header ⟨40,8,t.shoff⟩ (by simp [elfHeader,t])
   have raw : number b 60 2 = countField t.count :=

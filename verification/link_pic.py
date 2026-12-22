@@ -520,7 +520,6 @@ def static_pie(ref, others):
         (".long value", "absolute 32-bit"),
         (".quad value", "writable pointer"),
         (".long fixed - .", "PC-relative use"),
-        (".data; .balign 8192; .byte 1", "page alignment"),
     ]:
         bad = assemble("bad", ".globl _start; _start: nop; " + source)
         run(ref, "-o", "failed", "-static-pie", "--defsym=fixed=1", bad, value, failure=reason)

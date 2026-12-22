@@ -22,6 +22,7 @@ theorem pie_fields {j : Job} {relax pack : Bool} {plan : Plan} {fs : Manifest}
   obtain ⟨_,_,more⟩ := bind_read more
   obtain ⟨_,_,more⟩ := bind_read more
   obtain ⟨_,spec,more⟩ := bind_read more
+  obtain ⟨_,_,more⟩ := bind_read more
   obtain ⟨_,_,last⟩ := bind_read more
   simp only [pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at last
   obtain ⟨rfl,rfl⟩ := last

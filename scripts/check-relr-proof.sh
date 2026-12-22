@@ -582,6 +582,7 @@ check_static_images() (
     python3 verification/link_pic_languages.py "$out/LinkReferenceMain" --bald "$linker"
     python3 verification/link_pic_arrays.py "$out/LinkReferenceMain" --bald "$linker"
     python3 verification/link_pic_repair.py "$out/LinkReferenceMain"
+    python3 verification/link_pic_alignment.py "$out/LinkReferenceMain"
     python3 verification/link_reference_tls.py "$out/LinkReferenceMain" --bald "$linker"
     python3 verification/link_arch.py "$out/LinkReferenceMain" --bald "$linker"
     python3 verification/link_reference_unwind.py "$out/LinkReferenceMain" --bald "$linker"

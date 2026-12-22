@@ -44,7 +44,6 @@ theorem body_member (read : bodyWords j l pack = .ok ds) (live : p ∈ j.parts)
   refine (collected (fun q w => ∃ s ∈ q.block.sites, inserted q s w) ok ?_).2 p live _
     ⟨a,site,ordinary,wide,rfl⟩
   intro q _ before result more
-  obtain ⟨_,_,more⟩ := bind_read more
   obtain ⟨after,inner,last⟩ := bind_read more
   simp only [pure,Except.pure,Except.ok.injEq] at last
   subst result

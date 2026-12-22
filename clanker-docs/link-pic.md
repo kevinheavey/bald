@@ -93,10 +93,9 @@ nonempty contribution and every retained slot.
   absolute 64-bit fields targeting image definitions need the bias.
   Absolute symbols, command assignments, absent weak values and
   symbol sizes stay fixed. Direct PC fields can only target moving
-  definitions. Narrow absolute addresses of moving definitions,
-  relative pointers in read-only loads, and
-  alignments above one page are rejected. Static PIE uses the default
-  layout. It rejects linker scripts.
+  definitions. The linker rejects narrow absolute addresses of moving
+  definitions and relative pointers in read-only loads. Static PIE
+  currently requires the default layout.
 * The [function pointer arrays](../verification/LinkArrays.lean)
   for preinitialization, initialization and finalization survive
   section GC in selected objects. Each moving pointer gets the same
@@ -106,6 +105,25 @@ nonempty contribution and every retained slot.
   intact, including Clang's SHT_X86_64_UNWIND sections. They do not
   support explicit PHDRS, constant pooling, local-exec TLS, frame compaction,
   `--eh-frame-hdr` or synthetic load boundary symbols.
+
+## Alignment after loading
+
+The [header load](../verification/LinkPicAlignment.lean) advertises the
+largest required output alignment, at least one page. Its file offset
+is zero. For alignment above 4 MiB the header load starts at virtual
+address zero and the GNU property views move with it. This keeps the
+initial mapping and the first link-time address aligned on kernels that honor
+large `p_align` for interpreter-free ET_DYN. This behavior is in
+[Linux 6.11](https://github.com/torvalds/linux/blob/v6.11/fs/binfmt_elf.c#L1141-L1162)
+and some older stable releases. The [alignment fixture](../verification/link_pic_alignment.py)
+probes a GNU-linked static PIE to detect host support. It always tests
+forced, aligned mappings. A NOBITS reservation needs no file padding.
+The independent audit checks the program headers against every live
+input. [Pic.link_placement](../verification/LinkPicPropertyProofs.lean)
+connects the emitted fields and the load alignment to the same layout.
+`Aligned.bias` derives a compatible bias from the first mapping.
+`Aligned.rebased` proves that each live input keeps its alignment
+through 64-bit address wrap.
 
 ## Relative relocations
 
@@ -348,6 +366,7 @@ python3 verification/link_pic_rela.py "$ref" --bald target/debug/bald-elf
 python3 verification/link_pic_languages.py "$ref" --bald target/debug/bald-elf
 python3 verification/link_pic_arrays.py "$ref" --bald target/debug/bald-elf
 python3 verification/link_pic_repair.py "$ref"
+python3 verification/link_pic_alignment.py "$ref"
 ```
 
 The [fixtures](../verification/link_pic.py) run assembly and PIC code
