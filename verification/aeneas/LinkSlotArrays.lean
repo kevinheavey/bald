@@ -2,7 +2,7 @@ import LinkSlotContext
 import LinkSlotWrites
 
 /-! Track the initialized local prefix during the serial walk.
-The remaining addresses start at zero and the flags are uninitialized. -/
+Both arrays start at zero. -/
 open Aeneas Aeneas.Std Result
 open Slots Slots.bald_input_types
 open LinkReference.Batch LinkObjects Relr.Elf.Objects
@@ -36,12 +36,12 @@ def addresses (s : Symbols) := valuesAt s s.firstGlobal.val
 
 /-- Ordinary locals, including symbol zero, have no import bits. -/
 def flagsAt (wide : Bool) (s : Symbols) (n : Nat) :=
-  staged s n (fun i => some (wideFlag wide (targetAt s i).address 0#u8)) none
+  staged s n (fun i => wideFlag wide (targetAt s i).address 0#u8) 0#u8
 
 def flags (wide : Bool) (s : Symbols) := flagsAt wide s s.firstGlobal.val
 
 theorem fresh (wide : Bool) (s : Symbols) {i : Nat} (inside : i < s.rows.length) :
-    (valuesAt s 0).val[i]? = some 0#u64 ∧ (flagsAt wide s 0).val[i]? = some none := by
+    (valuesAt s 0).val[i]? = some 0#u64 ∧ (flagsAt wide s 0).val[i]? = some 0#u8 := by
   simp [valuesAt,flagsAt,staged,inside]
 
 @[simp] theorem address_length (s : Symbols) : (addresses s).val.length = s.rows.length := by
@@ -50,18 +50,18 @@ theorem fresh (wide : Bool) (s : Symbols) {i : Nat} (inside : i < s.rows.length)
 @[simp] theorem flag_length (wide : Bool) (s : Symbols) : (flags wide s).val.length = s.rows.length := by
   simp [flags,flagsAt,staged]
 
-theorem uninitialized (wide : Bool) (s : Symbols) (i : Nat) (gl : s.firstGlobal.val ≤ i) (inside : i < s.rows.length) :
-    (addresses s).val[i]? = some 0#u64 ∧ (flags wide s).val[i]? = some none := by
+theorem zeroed (wide : Bool) (s : Symbols) (i : Nat) (gl : s.firstGlobal.val ≤ i) (inside : i < s.rows.length) :
+    (addresses s).val[i]? = some 0#u64 ∧ (flags wide s).val[i]? = some 0#u8 := by
   simp [addresses,flags,valuesAt,flagsAt,staged,inside,Nat.not_lt_of_ge gl]
 
-/-- All flags are initialized before exposing the slice. The prefix
+/-- The two loops cover the full slice. The prefix
 contains the supplied local results and the suffix comes from Rust. -/
-theorem initialized {wide : Bool} {s : Symbols} {vs : Slice SymbolValue} {fs : Slice (Option Std.U8)}
+theorem initialized {wide : Bool} {s : Symbols} {vs : Slice SymbolValue} {fs : Slice Std.U8}
     (values : Written (addresses s) vs s.firstGlobal.val (fun i => (expected wide s i).1))
-    (bytes : Written (flags wide s) fs s.firstGlobal.val (fun i => some (expected wide s i).2)) :
+    (bytes : Written (flags wide s) fs s.firstGlobal.val (fun i => (expected wide s i).2)) :
     vs.val.length = s.rows.length ∧ fs.val.length = s.rows.length ∧
     ∀ i, i < s.rows.length →
-      vs.val[i]? = some (expected wide s i).1 ∧ fs.val[i]? = some (some (expected wide s i).2) := by
+      vs.val[i]? = some (expected wide s i).1 ∧ fs.val[i]? = some (expected wide s i).2 := by
   refine ⟨values.length.trans (address_length _),bytes.length.trans (flag_length _ _),?_⟩
   intro i inside
   by_cases lt : i < s.firstGlobal.val

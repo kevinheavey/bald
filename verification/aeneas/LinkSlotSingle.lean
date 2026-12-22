@@ -121,8 +121,8 @@ theorem single_agrees (wide : Bool) (fileValue : SymbolValue) (shape : SmallFile
     ∃ vs fs localFlag globalFlag, Locals.eager.single_values hasFile fileValue v = ok vs ∧
       singleValues vs = (if hasFile then [0#u64,fileValue] else [0#u64]) ++ [v] ∧
       Locals.eager.single_flags wide hasFile fileValue v = ok fs ∧
-      Locals.eager.flags wide 0#u8 true none 0#u64 = ok (some 0#u8) ∧
-      Locals.eager.flags wide 4#u8 false none fileValue = ok (some localFlag) ∧
+      Locals.eager.flags wide 0#u8 true none 0#u64 = ok 0#u8 ∧
+      Locals.eager.flags wide 4#u8 false none fileValue = ok localFlag ∧
       fs.val = (if hasFile then [0#u8,localFlag] else [0#u8]) ++ [globalFlag] ∧
       assign_globals.closure.Insts.CoreOpsFunctionFnTupleUsizeUsizeU8PairSymbolValueU8.call
         wide false (BuiltinFn _ _) ((fun _ => ok ()),obj,c,file,row)

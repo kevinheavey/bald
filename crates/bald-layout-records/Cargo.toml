@@ -9,6 +9,9 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-elf-abi.workspace = true
+bytemuck.workspace = true
+memmap2.workspace = true
 bald-address-domains.workspace = true
 bald-elf-types.workspace = true
 bald-layout-merge-types.workspace = true

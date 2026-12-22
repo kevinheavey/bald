@@ -422,6 +422,11 @@ if the two FDEs have different amounts of NOP padding. The
 after GC with and without section headers. It changes the register
 rules, retargets calls and moves an FDE and its index key together.
 
+At the glibc entry point, either the CIE or the FDE can mark the
+return address undefined. With a regular CIE, the FDE must advance
+four bytes past ENDBR64 and mark RIP undefined. The replay changes
+the advance and the register separately and rejects both changes.
+
 For a zPLR frame the [handler comparison](../verification/LinkReferenceDynamicRuntimeHandlers.lean)
 follows the CIE's indirect personality request and the FDE's LSDA address.
 Each LSDA belongs to one input range. Its control bytes must match, including

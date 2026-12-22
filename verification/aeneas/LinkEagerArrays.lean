@@ -12,7 +12,7 @@ set_option maxRecDepth 16384
 set_option maxHeartbeats 4300000
 
 def populate (wide : Bool) (c : FileSymbolContext) (pos : Std.U32) (s : Symbols) :
-    Result (Slice SymbolValue × Slice (Option Std.U8)) := do
+    Result (Slice SymbolValue × Slice Std.U8) := do
   let obj ← c.files.index_usize (Slots.index pos)
   let (values,bytes) ← Slots.localsFor wide s
   assign_globals wide false (BuiltinFn _ _) c (Slots.index pos,obj)
@@ -22,7 +22,7 @@ def Complete (wide : Bool) (c : FileSymbolContext) (pos : Std.U32) (s : Symbols)
   ∃ vs fs, populate wide c pos s = ok (vs,fs) ∧
     vs.val.length = s.rows.length ∧ fs.val.length = s.rows.length ∧
     ∀ i, i < s.rows.length → vs.val[i]? = some (Slots.targetAt s i).address ∧
-      ∃ flag, fs.val[i]? = some (some flag) ∧ Slots.DirectFlag flag
+      ∃ flag, fs.val[i]? = some flag ∧ Slots.DirectFlag flag
 
 variable {r : Request} {j : Job} {l : Layout} {fs : Slice InputFile}
     {addr : NameAddress} {ps : List NamePart} {res : NativeTable}

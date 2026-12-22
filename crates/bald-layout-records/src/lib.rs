@@ -1,5 +1,6 @@
 use bald_layout_merge_types::OutputSectionId;
 
+pub mod relocations;
 pub mod relr;
 
 /// The finalized global records and their prefix of hidden or localized

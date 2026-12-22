@@ -6,9 +6,6 @@ public import Aeneas
 The other external types below pass through unchanged. -/
 namespace Locals
 
-/-- A flag slot is either uninitialized or contains exactly one byte. -/
-abbrev core.mem.maybe_uninit.MaybeUninit (T : Type) := Option T
-
 structure std.collections.hash.map.HashMap (K : Type) (V : Type) (S : Type) (A : Type) where size : Aeneas.Std.Usize
 structure alloc.rcs.arc.Arc (T : Type) where token : Nat
 structure anyhow.Error where token : Nat

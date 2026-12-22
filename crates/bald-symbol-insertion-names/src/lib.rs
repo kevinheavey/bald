@@ -1,7 +1,10 @@
+#![forbid(unsafe_code)]
+
 //! The names lld inserts into its symbol table, collected at parse time
 //! before extraction and wrapping rewrite file maps.
 pub mod deferred;
 use bald_dynamic::DsoRefKind;
+use bald_input_archive_index::catalog::{Catalog, Names};
 use bald_input_types::{FileRef, GsymMeta, LazySym, RawInput};
 use rustc_hash::FxHashSet;
 /// How an input inserts a name into lld's symbol table.
@@ -65,16 +68,6 @@ pub enum Part<'a> {
 /// of thousands of symbols, each looked up in a parallel pass by part.
 pub const NAMES_PER_PART: usize = 1 << 13;
 
-/// Append `range` of the names as parts of at most `NAMES_PER_PART`.
-pub(crate) fn push_names(parts: &mut Vec<Part<'_>>, range: std::ops::Range<usize>, rows: usize) {
-    {
-        parts.extend(
-            (range.clone().step_by(NAMES_PER_PART))
-                .map(|start| Part::Names(start..(start + NAMES_PER_PART).min(range.end), rows)),
-        );
-    }
-}
-
 impl<'a> Part<'a> {
     pub fn len(&self) -> usize {
         match self {
@@ -91,17 +84,15 @@ impl<'a> Part<'a> {
 impl<'a> Insertions<'a> {
     /// Names already materialized, in input order.
     pub fn from_names(names: Vec<Name<'a>>) -> Self {
-        let mut parts = Vec::new();
-        push_names(&mut parts, 0..names.len(), 0);
+        let parts = (0..names.len())
+            .step_by(NAMES_PER_PART)
+            .map(|start| Part::Names(start..(start + NAMES_PER_PART).min(names.len()), 0))
+            .collect();
         Self { names, parts, ..Default::default() }
     }
 }
 
-pub fn names<'a>(
-    par: &bald_par::Par,
-    storage: &'a bald_input_storage::LinkStorage,
-    raw: &[RawInput<'a>],
-) -> Insertions<'a> {
+pub fn names<'a>(par: &bald_par::Par, indexes: &Catalog<'a>, raw: &[RawInput<'a>]) -> Insertions<'a> {
     use bald_par::ParIteratorExt;
     use rayon::prelude::*;
     // Only the first member of an indexed archive contributes, with the
@@ -110,7 +101,7 @@ pub fn names<'a>(
         Skip,
         /// The archive whose recorded index this member stands for; its
         /// names are split out in the parallel pass.
-        Index(&'a str),
+        Index(Names<'a>),
         Own,
     }
     let mut archives = FxHashSet::default();
@@ -133,9 +124,9 @@ pub fn names<'a>(
             if archives.contains(archive) {
                 return Source::Skip;
             }
-            if storage.has_archive_symbols(par, archive) {
+            if let Some(names) = indexes.get(par, archive) {
                 archives.insert(archive);
-                Source::Index(archive)
+                Source::Index(names)
             } else {
                 Source::Own
             }
@@ -156,121 +147,105 @@ pub fn names<'a>(
             .collect();
         return Insertions { names: Vec::new(), parts, ..Default::default() };
     }
-    // Count each other input's names first, then write them straight into
-    // its own slice of the result, in parallel. Indexed archives, few and
-    // costly to split, are materialized while counting.
-    enum Pending<'a> {
-        Counted(usize),
-        Names(Vec<Name<'a>>),
-        Object,
-    }
-    impl Pending<'_> {
-        fn len(&self) -> usize {
-            match self {
-                Pending::Counted(count) => *count,
-                Pending::Names(names) => names.len(),
-                Pending::Object => 0,
-            }
-        }
-    }
-    let defines = |s: &LazySym<'_>| matches!(s, LazySym::Def(_) | LazySym::StrongDef(_) | LazySym::Common(_));
-    let counts: Vec<Pending<'a>> = (par.iter(raw).zip(&sources).enumerate())
-        .map_par(|par, (position, (unit, source))| match (unit, source) {
-            (_, Source::Skip) | (RawInput::Lto(_), Source::Own) => Pending::Counted(0),
-            (_, Source::Index(archive)) => {
-                let position = u32::try_from(position).expect("fewer than 2^32 inputs");
-                Pending::Names(
-                    (storage.archive_symbols(par, archive).into_iter().flatten())
-                        .map(|name| (position, name, Insertion::Lazy, None))
-                        .collect(),
-                )
-            }
-            (RawInput::Object(_), Source::Own) => Pending::Object,
-            (RawInput::Member(member), Source::Own) => {
-                Pending::Counted(member.symbols.rows().iter().filter(|s| defines(s)).count())
-            }
-            (RawInput::Dso(dso), Source::Own) => {
-                Pending::Counted(dso.defs.len() + dso.refs.iter().filter(|r| r.kind != DsoRefKind::Needed).count())
+    let batches = par
+        .iter(raw)
+        .zip(sources)
+        .enumerate()
+        .map_par(|par, (position, (unit, source))| {
+            let position = u32::try_from(position).expect("fewer than 2^32 inputs");
+            match (unit, source) {
+                (_, Source::Skip) | (RawInput::Lto(_), Source::Own) => Batch::empty(),
+                (_, Source::Index(names)) => Batch::Archive(position, names),
+                (RawInput::Object(file), Source::Own) => Batch::Object(position, file),
+                (RawInput::Member(member), Source::Own) => {
+                    let rows = member.symbols.metadata();
+                    let has_meta = rows.len() == member.symbols.lazy().len();
+                    let names = member
+                        .symbols
+                        .rows()
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(i, symbol)| match symbol {
+                            LazySym::Def(n) | LazySym::StrongDef(n) | LazySym::Common(n) => {
+                                Some((position, *n, Insertion::Lazy, has_meta.then(|| &rows[i])))
+                            }
+                            LazySym::StrongUndef(_) | LazySym::WeakUndef(_) => None,
+                        })
+                        .collect();
+                    Batch::Rows(names, if has_meta { rows.as_ptr() as usize } else { 0 })
+                }
+                (RawInput::Dso(dso), Source::Own) => dso_names(par, position, dso),
             }
         })
         .collect();
-    let total: usize = counts.iter().map(Pending::len).sum();
-    let mut out: Vec<Name<'a>> = Vec::with_capacity(total);
-    let mut rest = &mut out.spare_capacity_mut()[..total];
-    let mut slots = Vec::with_capacity(counts.len());
-    let mut parts = Vec::new();
-    let mut at = 0;
-    for (position, (count, unit)) in counts.iter().zip(raw).enumerate() {
-        let len = count.len();
-        let (head, tail) = std::mem::take(&mut rest).split_at_mut(len);
-        slots.push(head);
-        rest = tail;
-        match (count, unit) {
-            (Pending::Object, RawInput::Object(file)) => {
-                let position = u32::try_from(position).expect("fewer than 2^32 inputs");
-                if file.symbols.len() > file.first_global {
-                    parts.push(Part::Object(position, file));
-                }
-            }
-            // A member's definitions carry its own metadata rows.
-            (Pending::Counted(_), RawInput::Member(member))
-                if len != 0 && member.symbols.metadata().len() == member.symbols.lazy().len() =>
-            {
-                push_names(&mut parts, at..at + len, member.symbols.metadata().as_ptr() as usize);
-            }
-            _ if len != 0 => push_names(&mut parts, at..at + len, 0),
-            _ => {}
-        }
-        at += len;
+    let mut out = Insertions::default();
+    out.append(par, batches);
+    out
+}
+
+fn dso_names<'a>(par: &bald_par::Par, position: u32, dso: &bald_dynamic::SharedObject<'a>) -> Batch<'a> {
+    let mut symbols: Vec<_> = dso
+        .defs
+        .iter(par)
+        .map(|(&name, symbol)| (dso.definition_index(symbol), name, Insertion::Defined))
+        .chain(
+            dso.refs
+                .iter()
+                .filter(|r| r.kind != DsoRefKind::Needed)
+                .map(|r| (r.symbol_index, r.name, kind(true, r.kind == DsoRefKind::Weak))),
+        )
+        .collect();
+    symbols.sort_unstable_by_key(|symbol| symbol.0);
+    Batch::Rows(symbols.into_iter().map(|(_, name, kind)| (position, name, kind, None)).collect(), 0)
+}
+
+enum Batch<'a> {
+    Object(u32, FileRef<'a>),
+    Archive(u32, Names<'a>),
+    Rows(Vec<Name<'a>>, usize),
+}
+
+impl Batch<'_> {
+    fn empty() -> Self {
+        Self::Rows(Vec::new(), 0)
     }
-    (par.into_iter(slots).zip(counts).zip(par.iter(raw).zip(sources)).enumerate()).for_each_par(
-        |par, (position, ((slot, count), (unit, source)))| {
-            let position = u32::try_from(position).expect("fewer than 2^32 inputs");
-            let mut written = 0;
-            let mut put = |name: Name<'a>| {
-                slot[written].write(name);
-                written += 1;
+}
+
+impl<'a> Insertions<'a> {
+    /// Plan parts and runs together. A large archive is split into parallel
+    /// jobs directly over its name slices, without building another table.
+    fn append(&mut self, par: &bald_par::Par, batches: Vec<Batch<'a>>) {
+        use rayon::iter::Either;
+        let mut offsets = vec![0usize];
+        let mut runs = Vec::new();
+        let start = self.names.len();
+        for batch in &batches {
+            let mut part = |run, len: usize, rows| {
+                let at = *offsets.last().unwrap();
+                let next = at.checked_add(len).expect("too many insertion names");
+                self.parts.push(Part::Names(start + at..start + next, rows));
+                offsets.push(next);
+                runs.push(run);
             };
-            match (count, unit, source) {
-                (Pending::Names(names), _, _) => names.into_iter().for_each(&mut put),
-                (Pending::Counted(_), RawInput::Member(member), Source::Own) => {
-                    let meta = |at: usize| {
-                        member
-                            .symbols
-                            .metadata()
-                            .get(at)
-                            .filter(|_| member.symbols.metadata().len() == member.symbols.lazy().len())
-                    };
-                    for (at, s) in member.symbols.rows().iter().enumerate() {
-                        if let LazySym::Def(n) | LazySym::StrongDef(n) | LazySym::Common(n) = s {
-                            put((position, *n, Insertion::Lazy, meta(at)));
-                        }
+            match batch {
+                Batch::Object(position, file) => {
+                    if file.symbols.len() > file.first_global {
+                        self.parts.push(Part::Object(*position, file));
                     }
                 }
-                (Pending::Counted(_), RawInput::Dso(dso), Source::Own) => {
-                    let mut symbols: Vec<_> = dso
-                        .defs
-                        .iter(par)
-                        .map(|(&name, symbol)| (dso.definition_index(symbol), name, Insertion::Defined))
-                        .chain(
-                            dso.refs
-                                .iter()
-                                .filter(|r| r.kind != DsoRefKind::Needed)
-                                .map(|r| (r.symbol_index, r.name, kind(true, r.kind == DsoRefKind::Weak))),
-                        )
-                        .collect();
-                    symbols.sort_unstable_by_key(|symbol| symbol.0);
-                    symbols.into_iter().for_each(|(_, name, kind)| put((position, name, kind, None)));
+                Batch::Archive(position, names) => {
+                    for chunk in names.chunks(NAMES_PER_PART) {
+                        let run = chunk.iter().map(move |&name| (*position, name, Insertion::Lazy, None));
+                        part(Either::Left(run), chunk.len(), 0);
+                    }
                 }
-                (Pending::Object, _, _)
-                | (Pending::Counted(_), RawInput::Object(_) | RawInput::Lto(_), _)
-                | (Pending::Counted(_), _, Source::Skip | Source::Index(_)) => {}
+                Batch::Rows(names, rows) => {
+                    for chunk in names.chunks(NAMES_PER_PART) {
+                        part(Either::Right(chunk.iter().copied()), chunk.len(), *rows);
+                    }
+                }
             }
-            assert_eq!(written, slot.len(), "an input's LLD insertion names changed while written");
-        },
-    );
-    // SAFETY: every slot partitions `out`'s first `total` elements and was
-    // fully written, as each assertion above checked.
-    unsafe { out.set_len(total) };
-    Insertions { names: out, parts, ..Default::default() }
+        }
+        par.extend(&mut self.names, bald_parallel_write::runs::ordered(par.into_iter(runs), &|i| offsets[i]));
+    }
 }

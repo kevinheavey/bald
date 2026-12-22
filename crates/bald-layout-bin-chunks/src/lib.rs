@@ -1,7 +1,9 @@
+#![forbid(unsafe_code)]
+
 pub mod lookup;
 pub mod names;
 use bald_layout_bin_script::ContribRank;
-use bald_parallel_write::{assume_init_prefix, assume_init_prefix_mut};
+use smallvec::SmallVec;
 
 bald_id::define_u32_id! {
     /// Index of one file-local output-name chunk.
@@ -141,79 +143,28 @@ impl<'link> Chunk<'link> {
     }
 }
 
-/// Files contribute to a handful of output names, so an inline array covers
-/// virtually every object without a heap Vec per file; the rare exotic file
-/// spills to a Vec. The inline slots are `MaybeUninit` so constructing and
-/// moving a `FileBin` does not initialize or copy all of them.
-///
-/// Only `push` may advance the initialized prefix.
-///
-/// ```compile_fail
-/// use bald_layout_bin_chunks::Chunks;
-/// let chunks = Chunks::Inline([const { std::mem::MaybeUninit::uninit() }; 8], 1);
-/// ```
+/// Keep the usual handful of output chunks inline. Only files with more
+/// than eight contributions need a heap allocation.
+#[derive(Default)]
 #[repr(transparent)]
-pub struct Chunks<'link>(Storage<'link>);
-
-#[expect(
-    clippy::large_enum_variant,
-    reason = "inline storage avoids a measured heap allocation and copy for nearly every input file"
-)]
-enum Storage<'link> {
-    Inline([std::mem::MaybeUninit<Chunk<'link>>; Chunks::INLINE], usize),
-    Spilled(Vec<Chunk<'link>>),
-}
-
-impl<'link> Default for Chunks<'link> {
-    fn default() -> Self {
-        Self::new()
-    }
-}
+pub struct Chunks<'link>(SmallVec<[Chunk<'link>; 8]>);
 
 impl<'link> Chunks<'link> {
-    const INLINE: usize = 8;
-
     pub fn new() -> Self {
-        Self(Storage::Inline([const { std::mem::MaybeUninit::uninit() }; Self::INLINE], 0))
+        Self::default()
     }
 
     pub fn as_slice(&self) -> &[Chunk<'link>] {
-        match &self.0 {
-            // SAFETY: `push` initialized every slot below `n`.
-            Storage::Inline(arr, n) => unsafe { assume_init_prefix(arr, *n) },
-            Storage::Spilled(v) => v,
-        }
+        &self.0
     }
 
     pub fn as_mut_slice(&mut self) -> &mut [Chunk<'link>] {
-        match &mut self.0 {
-            // SAFETY: `push` initialized every slot below `n`.
-            Storage::Inline(arr, n) => unsafe { assume_init_prefix_mut(arr, *n) },
-            Storage::Spilled(v) => v,
-        }
+        &mut self.0
     }
 
     pub fn push(&mut self, c: Chunk<'link>) -> usize {
-        match &mut self.0 {
-            Storage::Inline(arr, n) => {
-                if *n < Self::INLINE {
-                    arr[*n].write(c);
-                    *n += 1;
-                    return *n - 1;
-                }
-                // SAFETY: all `INLINE` slots are initialized (`n` is full).
-                let full = unsafe { assume_init_prefix(arr, *n) };
-                let mut v = Vec::with_capacity(Self::INLINE * 2);
-                v.extend_from_slice(full);
-                v.push(c);
-                let idx = v.len() - 1;
-                self.0 = Storage::Spilled(v);
-                idx
-            }
-            Storage::Spilled(v) => {
-                v.push(c);
-                v.len() - 1
-            }
-        }
+        let index = self.0.len();
+        self.0.push(c);
+        index
     }
 }

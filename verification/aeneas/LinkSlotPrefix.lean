@@ -37,8 +37,8 @@ variable {α : Type} {s : Symbols} {wide : Bool} {fn : eager.Visitor α}
 def Visits (fn : eager.Visitor α) (holds : α → Nat → Prop) (wide : Bool) (s : Symbols) :=
   ∀ (state : α) (i : Std.Usize), holds state i.val → i.val < s.firstGlobal.val →
     ∃ next, holds next (i.val + 1) ∧
-      fn.visit state i 0#u64 none = ok (next,(targetAt s i.val).address,
-        some (wideFlag wide (targetAt s i.val).address 0#u8))
+      fn.visit state i 0#u64 0#u8 = ok (next,(targetAt s i.val).address,
+        wideFlag wide (targetAt s i.val).address 0#u8)
 
 private theorem loop (valid : Shape s) (visit : Visits fn holds wide s) (i : Std.Usize)
     (count : Nat) (total : i.val + count = s.firstGlobal.val) (state : α) (inv : holds state i.val) :
@@ -61,7 +61,7 @@ private theorem loop (valid : Shape s) (visit : Visits fn holds wide s) (i : Std
         (flagsAt wide s i.val) state =
         ok (cont (⟨j,s.firstGlobal⟩,valuesAt s j.val,flagsAt wide s j.val,next)) := by
       have v : (valuesAt s i.val).val[i.val]? = some 0#u64 := by simp [valuesAt,staged,inside]
-      have f : (flagsAt wide s i.val).val[i.val]? = some none := by simp [flagsAt,staged,inside]
+      have f : (flagsAt wide s i.val).val[i.val]? = some 0#u8 := by simp [flagsAt,staged,inside]
       simp [eager.assign_loop.body,read,Slice.index_mut_usize,Slice.index_usize,v,f,call,inc]
       unfold valuesAt flagsAt
       rw [write _ _ _ _ inside,write _ _ _ _ inside]

@@ -92,12 +92,17 @@ def Generated (s : Scan x b) (f : Frame) :=
   let o := s.obj
   let p := number b 24 8
   let endbr := if peek 4 (initial o) p == 0xfa1e0ff3 then 4 else 0
+  let entry := x.job.startup.isSome = true ∧ f.row.span.start = p ∧
+    f.row.span.size = endbr+Libc.mainPC+7 ∧ peek 2 (initial o) (p+endbr+Libc.mainPC) = 0x15ff
   match f.kind with
-  | .startup => x.job.startup.isSome = true ∧ f.ops = [] ∧ f.row.span.start = p ∧
-      f.row.span.size = endbr+Libc.mainPC+7 ∧ peek 2 (initial o) (p+endbr+Libc.mainPC) = 0x15ff
+  | .startup => entry ∧ f.ops = []
   | .regular =>
     if x.job.ibt then Split f o s.rows ∨ BoundEntries f o s.rows
-    else Plt f o s.rows ∨ Got f o s.rows
+    else
+      -- Some glibc entry stubs mark the return address undefined just
+      -- after ENDBR64 in the FDE, sharing a regular CIE with user code.
+      Plt f o s.rows ∨ Got f o s.rows ∨
+        (entry ∧ endbr = 4 ∧ f.ops = [Frames.Cfa.Op.advance 4, Frames.Cfa.Op.save 16 .undefined])
   | .handler .. => False
 
 instance (s : Scan x b) (f) : Decidable (Generated s f) := by

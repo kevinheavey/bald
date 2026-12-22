@@ -10,7 +10,6 @@ rust-version.workspace = true
 
 [dependencies]
 bald-elf-abi.workspace = true
-bald-parallel-write.workspace = true
 bald-par.workspace = true
 rayon.workspace = true
 bald-layout-section-init.workspace = true
@@ -18,6 +17,8 @@ bald-folded-sections.workspace = true
 bald-layout-script-types.workspace = true
 bald-layout-placement.workspace = true
 anyhow.workspace = true
+bald-layout-records.workspace = true
+bytemuck = { workspace = true, features = ["extern_crate_alloc"] }
 rustc-hash.workspace = true
 bald-elf-types.workspace = true
 bald-input-types.workspace = true

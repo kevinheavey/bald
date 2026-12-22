@@ -400,6 +400,12 @@ descriptor in every file. The generated glibc entry stub counts
 as unmarked code. A protected main alone cannot enable IBT or
 shadow stacks in that PIE.
 
+The [comparison](../verification/link_dynamic_tls_properties.py)
+adds an unmarked object to each PIE linked by GNU ld or Bald to
+model the generated stub. On Ubuntu 24.04 all five startup
+objects can carry IBT. The shared libraries still use their
+original inputs so both forms of the PLT are exercised.
+
 The linker keeps the largest 64-bit stack request, including an
 explicit request for zero. A single selected file can contribute the
 payload-free NO_COPY_ON_PROTECTED descriptor. The

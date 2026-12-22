@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 pub mod prep;
 
 use anyhow::Result;
@@ -7,7 +9,7 @@ use bald_elf_abi::Sym;
 use bald_input_types::{InputSectionId, InputSymbolId, ObjectFile, SectionId};
 use bald_layout_merge_types::{FragMap, OutputSection};
 use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, MERGE_SEC, Placement};
-use bald_parallel_write::{UninitVec, prefetch_ahead};
+use bald_parallel_write::{prefetch_ahead, runs};
 use bald_resolve_types::Global;
 
 pub type NamedSymbol<'link> = (Sym, &'link [u8]);
@@ -49,8 +51,7 @@ where
     let err = bald_par::Mutex::new(None);
     // A shorter value slice could truncate the zip before all records are written.
     let values = values.get_mut(..globals.len()).expect("missing symbol values");
-    let mut records = UninitVec::<Option<T>>::new(globals.len());
-    let out = records.slots_mut();
+    let len = globals.len();
     let ahead_on = prefetch_ahead();
     // A global the GC sweep left in a dropped section (`gc_dead_globals`) is
     // a section definition whose value stays zero and which has no record:
@@ -61,8 +62,8 @@ where
             prefetch(global, stage);
         }
     };
-    let chunks = par.chunks_mut(globals, run).zip(par.chunks_mut(values, run)).zip(par.chunks_mut(out, run));
-    chunks.enumerate().for_each(|(chunk_index, ((chunk, values), slots))| {
+    let chunks = par.chunks_mut(globals, run).zip(par.chunks_mut(values, run));
+    let records = chunks.enumerate().map(|(chunk_index, (chunk, values))| {
         let base = chunk_index * run;
         if ahead_on {
             for (index, global) in chunk.iter().enumerate().take(FARTHEST) {
@@ -76,8 +77,8 @@ where
             }
         }
         let values = &mut values[..chunk.len()];
-        let slots = &mut slots[..chunk.len()];
-        for index in 0..chunk.len() {
+        let (prefetch, swept, resolve, err) = (&prefetch, &swept, &resolve, &err);
+        (0..chunk.len()).map(move |index| {
             if ahead_on {
                 if let Some(ahead) = chunk.get(index + FARTHEST) {
                     prefetch(base + index + FARTHEST, ahead, PrefetchStage::Object);
@@ -90,22 +91,18 @@ where
                 }
             }
             if swept(base + index) {
-                slots[index].write(None);
-                continue;
+                return None;
             }
-            let record = match resolve(base + index, (&mut chunk[index], &mut values[index])) {
+            match resolve(base + index, (&mut chunk[index], &mut values[index])) {
                 Ok(record) => record,
                 Err(e) => {
                     err.with(|slot| *slot = Some(e));
                     None
                 }
-            };
-            slots[index].write(record);
-        }
+            }
+        })
     });
-    // SAFETY: all three slices have the same length and chunk size. Each worker
-    // filled its entire output chunk, including swept and failed records.
-    let records = unsafe { records.assume_init() };
+    let records = runs::collect(records, |i| i.saturating_mul(run).min(len));
     let error = err.into_inner();
     if let Some(e) = error {
         return Err(e);
@@ -151,25 +148,15 @@ where
     let len = if order.is_empty() { records.len() } else { order.len() };
     let chunks = SymbolChunks::<_, _, CCHUNK> { records, order, local };
     let counts: Vec<_> = par.into_iter(0..len.div_ceil(CCHUNK)).map(|c| chunks.count(c)).collect();
-    let (starts, n_locals, n_globals) = symbol_starts(&counts);
-    let mut syms = UninitVec::<NamedSymbol<'link>>::new(n_globals);
-    let mut origins = UninitVec::<CachedSymbolOrigin>::new(if record_origins { n_globals } else { 0 });
-    let sym_out = syms.writer();
-    let origin_out = origins.writer();
-    par.iter(&starts).enumerate().for_each(|(c, &start)| {
-        // SAFETY: each chunk owns two disjoint runs sized by the same walk.
-        chunks.scatter(
-            c,
-            start,
-            &split,
-            |i, sym| unsafe { sym_out.write(i, sym) },
-            record_origins.then_some(|i, origin| unsafe { origin_out.write(i, origin) }),
-        );
-    });
-    // SAFETY: every symbol slot was initialized exactly once above; origins
-    // has the same property when enabled and is empty otherwise.
-    let syms = unsafe { syms.assume_init() };
-    let origins = unsafe { origins.assume_init() };
+    // Keep both groups in input order. A run yields the symbol and its origin
+    // together, so an origin cannot be written to a different position.
+    let offsets = symbol_starts(&counts);
+    let n_locals = offsets[counts.len()];
+    let groups = par.into_iter(0..counts.len() * 2).map(|i| chunks.run(i, &counts, &split));
+    let offset = |i: usize| offsets[i];
+    let pairs = runs::ordered(groups, &offset);
+    let (syms, origins) =
+        if record_origins { pairs.unzip() } else { (pairs.map(|(sym, _)| sym).collect(), Vec::new()) };
     (syms, origins, n_locals)
 }
 
@@ -258,39 +245,35 @@ impl<T: Copy, L: Fn(&T) -> bool, const N: usize> SymbolChunks<'_, T, L, N> {
     }
 
     #[inline(always)]
-    fn scatter<S, O>(
+    fn run<S, O>(
         &self,
-        c: usize,
-        (mut local_at, mut global_at): (usize, usize),
+        i: usize,
+        counts: &[(usize, usize)],
         split: impl Fn(T, bool) -> (S, O),
-        mut symbol: impl FnMut(usize, S),
-        mut origin: Option<impl FnMut(usize, O)>,
-    ) {
-        for row in self.entries(c) {
-            let local = (self.local)(row);
-            let next = if local { &mut local_at } else { &mut global_at };
-            let i = *next;
-            *next += 1;
-            let (sym, source) = split(*row, local);
-            symbol(i, sym);
-            if let Some(write) = &mut origin {
-                write(i, source);
-            }
-        }
+    ) -> impl ExactSizeIterator<Item = (S, O)> {
+        let local = i < counts.len();
+        let c = if local { i } else { i - counts.len() };
+        let (present, locals) = counts[c];
+        let size = if local { locals } else { present - locals };
+        // Only mixed chunks need a second classification. Empty runs do
+        // not read the source, and uniform chunks only walk it once here.
+        let mut entries = self.entries(c).filter(move |row| size == present || (self.local)(row) == local);
+        (0..size).map(move |_| split(*entries.next().expect("symbol classification changed"), local))
     }
 }
 
 #[inline(always)]
-fn symbol_starts(counts: &[(usize, usize)]) -> (Vec<(usize, usize)>, usize, usize) {
-    let n_locals: usize = counts.iter().map(|&(_, locals)| locals).sum();
-    let mut starts = Vec::with_capacity(counts.len());
-    let (mut local_at, mut global_at) = (0usize, n_locals);
-    for &(present, locals) in counts {
-        starts.push((local_at, global_at));
-        local_at += locals;
-        global_at += present - locals;
+fn symbol_starts(counts: &[(usize, usize)]) -> Vec<usize> {
+    let mut offsets = Vec::with_capacity(2 * counts.len() + 1);
+    let mut next = 0;
+    offsets.push(next);
+    for local in [true, false] {
+        for &(present, locals) in counts {
+            next += if local { locals } else { present - locals };
+            offsets.push(next);
+        }
     }
-    (starts, n_locals, global_at)
+    offsets
 }
 
 #[cfg(kani)]

@@ -2391,7 +2391,6 @@ dependencies = [
  "bald-elf-types",
  "bald-input-storage",
  "bald-par",
- "bald-parallel-write",
  "bytemuck",
 ]
 
@@ -2503,6 +2502,7 @@ dependencies = [
  "bald-dynamic",
  "bald-elf-types",
  "bald-error",
+ "bald-input-archive-index",
  "bald-input-cache-notes",
  "bald-input-cache-state",
  "bald-input-fingerprint",
@@ -2840,7 +2840,6 @@ dependencies = [
  "anyhow",
  "bald-arena-core",
  "bald-arena-counter",
- "bald-byte-search",
  "bald-elf-abi",
  "bald-elf-types",
  "bald-input-io",
@@ -3075,6 +3074,7 @@ dependencies = [
  "bald-address-domains",
  "bald-elf-types",
  "bald-error",
+ "bald-global-name",
  "bald-id",
  "bald-input-storage",
  "bald-merge-radix",
@@ -3107,8 +3107,11 @@ name = "bald-layout-records"
 version = "8.0.0"
 dependencies = [
  "bald-address-domains",
+ "bald-elf-abi",
  "bald-elf-types",
  "bald-layout-merge-types",
+ "bytemuck",
+ "memmap2",
 ]
 
 [[package]]
@@ -4078,7 +4081,6 @@ dependencies = [
  "bald-binary-read",
  "bald-error",
  "bald-par",
- "bald-parallel-write",
  "bald-pdb-model",
  "bald-rayon",
 ]

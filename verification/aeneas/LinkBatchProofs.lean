@@ -239,7 +239,7 @@ run_cmd do
       ``LinkReference.Slots.other_count, ``LinkReference.Slots.single,
       ``LinkReference.Slots.single_values, ``LinkReference.Slots.single_flags, ``LinkReference.Slots.single_agrees,
       ``_root_.Slots.assign_globals, ``_root_.Slots.fill_globals, ``LinkReference.Slots.fill_suffix,
-      ``LinkReference.Slots.uninitialized, ``LinkReference.Slots.normalized,
+      ``LinkReference.Slots.zeroed, ``LinkReference.Slots.normalized,
       ``LinkReference.Slots.fill, ``LinkReference.Slots.complete, ``LinkReference.Slots.filled,
       ``LinkReference.Slots.fetched, ``LinkReference.Slots.Base.example,
       ``same_query, ``Numbering.ownership, ``Numbering.same, ``Numbering.capacity, ``Numbering.row,

@@ -128,7 +128,7 @@ def helpers(ref, cc, tools):
             for opts in [state, plain, [*call[:-1], peers[2]]]:
                 run(tool, "--eh-frame-hdr", "-o", root / opts[2], *opts)
             run("gcc", driver, "-pie", "-Wl,-rpath,$ORIGIN,-rpath-link,native",
-                "-o", app, "mix.o", *peers[:2])
+                "-o", app, "mix.o", "../unmarked.o", *peers[:2])
             against = ["--against", *peers]
         execute(app, [42])
         for mode in MODES:
@@ -202,7 +202,7 @@ def providers(ref, cc, tools):
                 damaged(ref, data, opts, tool == ref)
             if tool != ref:
                 run("gcc", driver, "-pie", "-Wl,--gc-sections,-rpath,$ORIGIN/native",
-                    "-o", "other", "main.o", path)
+                    "-o", "other", "main.o", "unmarked.o", path)
                 execute(Path("other"), [42])
                 for mode in MODES:
                     run(ref, mode, "other", *pie, "--against", path)
@@ -271,7 +271,7 @@ def limits(ref):
             run(ref, mode, dormant, *args, failure="different GNU properties")
             run(ref, mode, "limit-client", *unused, failure="different GNU properties")
     run("gcc", "-fuse-ld=bfd", "-pie", "-Wl,--gc-sections", "-o", "native/limit-client",
-        "value.o", plain)
+        "value.o", plain, "unmarked.o")
     for path in [Path("limit-client"), Path("native/limit-client")]:
         inspect(path, rows+[(k, 1) for k in needed]+isa)
         require("dead" not in run("readelf", "-Ws", path), "retained stack request code")
@@ -301,7 +301,8 @@ def requirements(ref):
           "static __thread volatile int state = 42; int main(void) { return state; }")
     args = [*ARGS, "--gc-sections", "program.o", *files]
     link(ref, "program", args)
-    run("gcc", "-fuse-ld=bfd", "-pie", "-Wl,--gc-sections", "-o", "native/program", "program.o", *files)
+    run("gcc", "-fuse-ld=bfd", "-pie", "-Wl,--gc-sections", "-o", "native/program",
+        "program.o", *files, "unmarked.o")
     for path in [Path("program"), Path("native/program")]:
         inspect(path, [(k, 3) for k in NEEDED])
         execute(path, [42])
@@ -348,7 +349,7 @@ asm(".pushsection .eh_frame, \"a\", @progbits\n .balign 8\n .long 0\n .popsectio
             run("g++", driver, "-nostartfiles", "-shared", "-Wl,-soname,"+lib.name,
                 "-o", path, "tickets.o", "end.o")
             run("g++", driver, "-pie", "-pthread", "-Wl,-rpath,$ORIGIN/native",
-                "-o", "control", "caller.o", path)
+                "-o", "control", "caller.o", "unmarked.o", path)
             execute(Path("control"), [42])
             run(ref, "--compare-unwind", "control", *pie, "--against", path)
         check_note(path, 3)
@@ -371,6 +372,9 @@ def main():
         if args.bald:
             Path("bin").mkdir()
             Path("bin/ld").symlink_to(tools[-1][0])
+        # Some distributions mark all CRT objects for IBT. Give each
+        # external PIE an unmarked input to model the reference startup.
+        build("gcc", "unmarked.o", ["-fcf-protection=none"], "")
         limits(ref)
         requirements(ref)
         for cc in ["gcc", args.clang]:

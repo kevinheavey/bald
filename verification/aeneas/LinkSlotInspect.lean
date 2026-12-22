@@ -20,7 +20,7 @@ structure Inspect (c : FileSymbolContext) (obj : ObjectFile) (f i : Std.Usize) :
   file : f.val < c.layout.sections.placements.val.length
 
 /-- The reference keeps the absolute and COMMON tags above all
-physical section numbers. A 32-bit index equal to either raw tag
+physical section numbers. A 32-bit index equal to any of these tags
 still selects a real placement. -/
 def sectionId (sec : Nat) : Option SectionId :=
   if sec = 0 ∨ 2^32 ≤ sec then none else some (scalar sec)

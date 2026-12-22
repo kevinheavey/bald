@@ -13,10 +13,11 @@ bald-binary-read.workspace = true
 bald-cardinality.workspace = true
 bald-par.workspace = true
 bald-arithmetic.workspace = true
-bytemuck = { workspace = true, features = ["derive"] }
+bytemuck = { workspace = true, features = ["derive", "zeroable_atomics"] }
 hashbrown.workspace = true
 rustc-hash.workspace = true
 bald-layout-merge-types.workspace = true
+bald-global-name.workspace = true
 bald-parallel-write.workspace = true
 
 [lints]

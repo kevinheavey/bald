@@ -1,4 +1,7 @@
+#![forbid(unsafe_code)]
+
 //! GNU offsets are decoded first; native cached rows can certify names later.
+pub mod catalog;
 mod index_offsets;
 pub mod insertion;
 use rustc_hash::FxHashMap;

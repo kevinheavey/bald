@@ -5,7 +5,7 @@ use bald_input_archive::Member;
 use bald_input_archive_index::Index;
 use bald_input_scan::{MemberScan, is_bitcode, scan_member_retained};
 use bald_input_storage::LinkStorage;
-use bald_input_types::{GsymMeta, LazySym};
+use bald_input_types::LazySym;
 use bald_par::ParIteratorExt;
 use rayon::prelude::*;
 pub(super) enum Disposition<'a> {
@@ -105,13 +105,7 @@ fn certify(index: &Index<'_>, pending: &[Pending<'_>]) -> bool {
         if scan.is_lto() {
             return false;
         }
-        let plain = scan.symbols.metadata().first().is_some_and(|row| row.flags & GsymMeta::PLAIN_NATIVE_MEMBER != 0);
-        let rest = if plain {
-            group::<true>(record, scan, bytes, rows.len())
-        } else {
-            group::<false>(record, scan, bytes, rows.len())
-        };
-        let Some(rest) = rest else {
+        let Some(rest) = group(record, scan, bytes, rows.len()) else {
             return false;
         };
         bytes = rest;
@@ -121,36 +115,20 @@ fn certify(index: &Index<'_>, pending: &[Pending<'_>]) -> bool {
     true
 }
 #[inline(always)]
-fn group<'a, const PLAIN: bool>(
-    record: &Pending<'_>,
-    scan: &MemberScan<'_>,
-    mut bytes: &'a [u8],
-    expected: usize,
-) -> Option<&'a [u8]> {
+fn group<'a>(record: &Pending<'_>, scan: &MemberScan<'_>, mut bytes: &'a [u8], expected: usize) -> Option<&'a [u8]> {
     let mut count = 0;
     for symbol in scan.symbols.lazy() {
         let (LazySym::Def(name) | LazySym::StrongDef(name) | LazySym::Common(name)) = *symbol else {
             continue;
         };
-        let prefix = bytes.get(..name.len() + 1)?;
-        let encoded = if PLAIN {
-            let start = name.as_ptr().addr() - record.member.data.as_ptr().addr();
-            // SAFETY: the PLAIN certificate covers the native name and its NUL
-            // terminator in this member, exactly the length of the prefix.
-            unsafe { record.member.data.get_unchecked(start..start + prefix.len()) }
-        } else {
-            let start = (name.as_ptr() as usize).checked_sub(record.member.data.as_ptr() as usize)?;
-            let encoded = record.member.data.get(start..)?.get(..prefix.len())?;
-            if encoded.last() != Some(&0) {
-                return None;
-            }
-            encoded
-        };
-        debug_assert_eq!(encoded.last(), Some(&0));
-        if !equal(encoded, prefix) {
+        let (prefix, rest) = bytes.split_at_checked(name.len() + 1)?;
+        let data = record.member.data;
+        let start = name.as_ptr().addr().checked_sub(data.as_ptr().addr())?;
+        let encoded = data.get(start..)?.get(..prefix.len())?;
+        if encoded.last() != Some(&0) || !equal(encoded, prefix) {
             return None;
         }
-        bytes = &bytes[prefix.len()..];
+        bytes = rest;
         count += 1;
     }
     (count == expected).then_some(bytes)
@@ -222,6 +200,17 @@ mod tests {
                 disposition: Disposition::Scanned(scan),
             }];
             assert_eq!(certify(&index, &records), accepted, "{names:?}");
+            if accepted {
+                // Even a certified plain name must include its NUL in this member.
+                for truncated in [&data[..11], &data[6..]] {
+                    let pending = Pending {
+                        member: Member { name: "a(member)", data: truncated },
+                        offset: super::header(),
+                        disposition: Disposition::Scanned(scan),
+                    };
+                    assert!(!certify(&index, &[pending]));
+                }
+            }
             for disposition in [
                 Disposition::Excluded,
                 Disposition::Unscanned,

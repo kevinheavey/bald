@@ -40,6 +40,7 @@ pub struct InputContext<'a> {
     pub script_format: bald_script_targets::InputFormatPolicy,
     literal_input_mode: Option<Box<bald_args_common::NamedFilePosition>>,
     storage: &'a LinkStorage,
+    pub archive_indexes: bald_input_archive_index::catalog::Catalog<'a>,
     cache: cache::CacheRecorder<'a>,
     dependencies: bald_input_cache_notes::dependencies::Ledger,
     /// Whether reports (`--reproduce`, dependency files) need every file read.
@@ -95,6 +96,7 @@ impl<'a> InputContext<'a> {
             script_format: bald_script_targets::InputFormatPolicy::default(),
             literal_input_mode: None,
             storage,
+            archive_indexes: Default::default(),
             no_standard_libraries: false,
             quiet_search_mismatch: false,
             diagnostics: None,

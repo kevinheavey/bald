@@ -39,7 +39,7 @@ def probe(tmp, mode, root):
                            text=True, stdout=subprocess.PIPE)
     events = [e for e in map(json.loads, cargo.stdout.splitlines()) if e["reason"] == "compiler-artifact"]
     name = "bald_layout_bin_merge_core"
-    libs, deps = artifacts({name, "bald_parallel_write", "hashbrown", "rustc_hash"}, events=events, consumer=name)
+    libs, deps = artifacts({name, "hashbrown", "rustc_hash"}, events=events, consumer=name)
     args = ["rustc", "--edition=2024", "-Cstrip=debuginfo", *(f"-Ldependency={d}" for d in sorted(deps))]
     if mode == "exact":
         args += ["--cfg", "exact_oracle"]

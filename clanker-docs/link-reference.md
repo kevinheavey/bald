@@ -2385,7 +2385,7 @@ placements from the entry and relocation graph alone.
    absolutes.
 
    [The serial local loop](../crates/bald-layout-local-value/src/eager.rs)
-   starts with zero values and uninitialized flag bytes. It walks from
+   starts with zeroed values and flags. It walks from
    the null symbol to the first global, calling a visitor for each pair
    of mutable slots. [The loop proof](../verification/aeneas/LinkSlotPrefix.lean)
    allows private visitor state, such as a count of output records. It
@@ -2585,10 +2585,11 @@ placements from the entry and relocation graph alone.
    A [compiler check](../verification/aeneas/control/Scatter.lean)
    follows the two counting loops with and without a distinct-name
    sketch. It checks the cursor source, pre-increment position,
-   keyed slot index, mask update, occurrence payload and the length
-   passed to `assume_init_prefix`. The original boundaries and the
-   filled buffer must be returned together. The check reverses the
-   branch successors and mutates operands to test its sensitivity.
+   keyed slot index, mask update and the direct write of each
+   occurrence at the saved cursor. The returned slice takes its data
+   and length from the same typed buffer and travels with the original
+   boundaries. The check reverses branch successors and mutates
+   operands, including the destination index and slice length.
 
    Rust's [occurrence constructors](../verification/aeneas/LinkOccIdentity.lean)
    keep the key flag separate from a 31-bit length. All ones in the
@@ -2717,10 +2718,12 @@ placements from the entry and relocation graph alone.
    are safe. The empty case takes no slice of the string table. Reading
    the initialized global returns exactly the bytes of the selected
    input row even when the local number has replaced the confirmation hash.
-The [compiled closure](../verification/aeneas/control/ShardSpelling.lean)
-checks the empty constant, range operands, returned slice and
-separate side-table lookup for wrapped names. Only original names
-enter the reconstruction proof.
+   The [compiled closure](../verification/aeneas/control/ShardSpelling.lean)
+   checks the empty constant and the separate side-table lookup for
+   wrapped names. For an original nonempty name, both ends of the
+   checked slice use the same `st_name`. The end adds the recorded length.
+   The check follows the returned slice and its metadata through both
+   reborrows. Only original names enter the reconstruction proof.
 
    [Initialization from selected files](../verification/aeneas/LinkReadyImage.lean)
    discharges the coverage and consistency conditions of the region
@@ -2854,8 +2857,9 @@ enter the reconstruction proof.
    relocation reads that name. For `SHN_XINDEX`, the [file projection](../verification/aeneas/LinkTargetExtended.lean)
    reads the 32-bit word in the linked table at the original symbol
    number. The translated lookup returns that physical section even
-   when its number is `0xfff1` or `0xfff2`. A raw absolute or COMMON
-   tag returns no section. This check assumes a placement slice per file.
+   when its number is `0xff02`, `0xfff1` or `0xfff2`. A raw AMD64
+   large COMMON, absolute or ordinary COMMON tag returns no section.
+   This check assumes a placement slice per file.
    The [global projection](../verification/aeneas/LinkEagerGlobals.lean)
    preserves order, name pointer, length, rank and the [selected definition](../verification/aeneas/LinkEagerDefinition.lean),
    including both physical indices or both COMMON fields. Dynamic and
@@ -2989,11 +2993,9 @@ enter the reconstruction proof.
 
    [The replay](../verification/aeneas/LinkSlotInput.lean) passes
    the two slices returned by the local loop into the global loop.
-   The [local](../verification/aeneas/LocalValue/FunsExternal.lean) and
-   [global](../verification/aeneas/GlobalSlot/FunsExternal.lean) library models
-   represent `MaybeUninit::new` by a present value. The proof shows
-   that both loops succeed and initialize every flag, even for unused
-   rows. The fresh writer reads the returned arrays. Both x86-64
+   The arena supplies zeroed values and flags. The proof shows that
+   the two loops write every flag, even for unused rows. The fresh
+   writer reads the returned arrays directly. Both x86-64
    wide-address modes are covered. With marking enabled, addresses
    from `0x7f000000` up set bit 5. The [differential case](../verification/link_reference_slots.py)
    straddles that boundary and gives two input indices the same name.

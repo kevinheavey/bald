@@ -1,5 +1,4 @@
 use bald_got_key::GotTarget;
-use std::mem::MaybeUninit;
 
 use bald_par::{Par, ParIteratorExt};
 use rayon::prelude::*;
@@ -286,7 +285,7 @@ fn visit_local<'a, 'link, const CURSOR: bool, const IFUNCS: bool, const WIDE: bo
     file_index: usize,
     (object, value_mask): (FileRef<'link>, u64),
     index: usize,
-    (value_slot, merge_slot): (&mut SymbolValue, &mut MaybeUninit<u8>),
+    (value_slot, merge_slot): (&mut SymbolValue, &mut u8),
     ordinary_section: &mut SectionCursor<'a>,
     anchors: &FxHashSet<usize>,
 ) -> Option<(Sym, &'link [u8])> {
@@ -565,7 +564,7 @@ fn build_object_symbols_inner<
 
     if let Some((file_local, value)) = single_global::<MIXED_TLS>(context, (file_index, object), local_capacity) {
         let mut file_value = SymbolValue::ZERO;
-        let mut flag = MaybeUninit::uninit();
+        let mut flag = 0;
         let record = file_local
             .then(|| {
                 visit_local::<CURSOR, IFUNCS, WIDE>(
@@ -609,7 +608,7 @@ fn build_object_symbols_inner<
     let split = !CURSOR && local_capacity >= 2 * SPLIT_LOCALS && rayon::current_num_threads() > 1;
     let (values, symbol_flags, mut local_symbols, mut local_indices) = context.storage.with_arena(|arena| {
         let values = arena.slice_zeroed::<SymbolValue>(object.symbols.len());
-        let symbol_flags = arena.slice_uninit::<u8>(object.symbols.len());
+        let symbol_flags = arena.slice_zeroed::<u8>(object.symbols.len());
         let local_symbols = if context.prep.emit_symtab && !context.discard_locals && !split {
             arena.slice_uninit::<(Sym, &'link [u8])>(local_record_capacity)
         } else {
@@ -645,12 +644,8 @@ fn build_object_symbols_inner<
             .as_ref()
             .and_then(|dynamic| dynamic.layout.memtag_globals.as_ref())
             .is_none_or(|state| !state.tags.has_file(file_index));
-    if lazy {
-        // Planning values these locals on demand: no record, no value.
-        for flag in &mut symbol_flags[..local_capacity] {
-            flag.write(0);
-        }
-    } else if split {
+    // Lazy planning computes values on demand and leaves all flags zero.
+    if !lazy && split {
         // Ranges of locals in parallel, each collecting its own records;
         // the records then concatenate in symbol order.
         let parts: Vec<Vec<(Sym, &'link [u8], u32)>> = par
@@ -697,12 +692,12 @@ fn build_object_symbols_inner<
                 }
             }
         });
-    } else {
+    } else if !lazy {
         let mut ordinary_section = None;
         // The ELF symbol table is already partitioned at first_global.
         // Keep locals and globals in separate hot loops.
         (0..LOCAL_AHEAD).for_each(prefetch);
-        let visit = |index, value: &mut SymbolValue, flag: &mut MaybeUninit<u8>| {
+        let visit = |index, value: &mut SymbolValue, flag: &mut u8| {
             prefetch(index + LOCAL_AHEAD);
             let Some(record) = visit_local::<CURSOR, IFUNCS, WIDE>(
                 context,
@@ -774,18 +769,13 @@ fn build_object_symbols_inner<
         }
     };
     (0..AHEAD).for_each(prefetch_global);
-    if lazy {
-        // Planning reads globals' values from the resolution too.
-        symbol_flags[local_capacity..].fill(MaybeUninit::new(0));
-    } else {
+    if !lazy {
         let prefetch = |offset| prefetch_global(offset + AHEAD);
         let file = (file_index, object);
         assign_globals::<WIDE, MIXED_TLS>(context, file, local_capacity, values, symbol_flags, prefetch);
     }
     // SAFETY: only the initialized prefix below local_count is exposed.
     let mut local_symbols = unsafe { local_symbols[..local_count.min(local_symbols.len())].assume_init_ref() };
-    // SAFETY: the local and global loops initialize every flag before we expose the table.
-    let symbol_flags = unsafe { symbol_flags.assume_init_ref() };
     let mut indices: &'link [u32] = if context.prep.record_origins { &local_indices[..local_count] } else { &[] };
     if !context.prep.lld
         && !local_symbols.is_empty()
@@ -794,16 +784,9 @@ fn build_object_symbols_inner<
         let (path, member) = object.source().encoded_parts();
         let name = member.unwrap_or(path).rsplit(['/', '\\']).next().unwrap_or(path).as_bytes();
         context.storage.with_arena(|arena| {
-            let records = arena.slice_uninit::<(Sym, &'link [u8])>(local_count + 1);
-            records[0].write((
-                Sym { st_info: STT_FILE, st_shndx: SHN_ABS, st_name: 0, st_other: 0, st_value: 0, st_size: 0 },
-                name,
-            ));
-            for (slot, &record) in records[1..].iter_mut().zip(local_symbols) {
-                slot.write(record);
-            }
-            // SAFETY: the FILE record and every copied local initialize the full slice.
-            local_symbols = unsafe { records.assume_init_ref() };
+            let file = Sym { st_info: STT_FILE, st_shndx: SHN_ABS, st_name: 0, st_other: 0, st_value: 0, st_size: 0 };
+            local_symbols =
+                arena.slice_with(local_count + 1, |i| if i == 0 { (file, name) } else { local_symbols[i - 1] });
             if context.prep.record_origins {
                 let grown = arena.slice_zeroed::<u32>(local_count + 1);
                 grown[1..].copy_from_slice(indices);
@@ -849,7 +832,7 @@ fn assign_globals<const WIDE: bool, const MIXED_TLS: bool>(
     (file, obj): (usize, FileRef<'_>),
     first: usize,
     values: &mut [SymbolValue],
-    flags: &mut [MaybeUninit<u8>],
+    flags: &mut [u8],
     prefetch: impl Fn(usize),
 ) {
     let ids: &[GlobalId] = context.resolution.file_globals[file];
@@ -868,14 +851,14 @@ fn fill_globals(
     symbols: &[Sym],
     first: usize,
     values: &mut [SymbolValue],
-    flags: &mut [MaybeUninit<u8>],
+    flags: &mut [u8],
     slot: impl Fn(usize, usize, u8) -> (SymbolValue, u8),
 ) {
     for (offset, symbol) in symbols[first..].iter().enumerate() {
         let index = first + offset;
         let (value, flag) = slot(offset, index, symbol.sym_type());
         values[index] = value;
-        flags[index] = MaybeUninit::new(flag);
+        flags[index] = flag;
     }
 }
 

@@ -37,10 +37,9 @@ theorem word (keys : NameHashKeys) (s : Slice Std.U8) (i : Std.Usize)
   obtain ⟨words, rest, h, hw, bytes⟩ := chunks
   refine ⟨words, rest, h, hk, bytes, ?_⟩
   simp [keyed.read, limit, small, h, read.closure.Insts.CoreOpsFunctionFnTupleUsizeU64.call,
-    Slice.index_usize, core.slice.Slice.get_unchecked, hw, List.getElem?_eq_getElem hk,
-    getElem!_pos, lift, Array.to_slice]
+    Slice.index_usize, Array.index_usize, hw, List.getElem?_eq_getElem hk, getElem!_pos, lift]
 
-/-- A bad index fails the checked word lookup before reaching the unchecked key. -/
+/-- A bad index fails the input word lookup before reaching the key array. -/
 theorem invalid (keys : NameHashKeys) (s : Slice Std.U8) (i : Std.Usize)
     (small : s.val.length ≤ 8192) (bad : s.val.length / 8 ≤ i.val) :
     keyed.read keys s i = fail .arrayOutOfBounds := by

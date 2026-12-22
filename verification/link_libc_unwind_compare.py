@@ -68,6 +68,16 @@ def mutations(ref, out, args):
         bad[p] ^= 1
         reject(bad)
 
+    # glibc may mark RIP undefined in the FDE after ENDBR64.
+    entry = struct.unpack_from("<Q", data, 24)[0]
+    if entry in rows:
+        pos = rows[entry][1]+17
+        if data[pos:pos+3] == b"\x44\x07\x10":
+            for offset, value in [(0, 0x43), (2, 15)]:
+                bad = bytearray(data)
+                bad[pos+offset] = value
+                reject(bad, "unmatched candidate frame")
+
     # A perfectly decodable CFA change at the original PC.
     rule = data.index(b"\x0e\x10", fde+17, fde+word(data, fde)+4)
     bad = bytearray(data)

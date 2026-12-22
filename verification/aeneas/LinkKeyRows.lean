@@ -89,14 +89,14 @@ theorem rows {wide : Bool} {c : FileSymbolContext} {o : ObjectFile} {f : Std.Usi
 theorem assigned {wide : Bool} {c : FileSymbolContext} {o : ObjectFile} {f : Std.Usize}
     {want : Nat → Pair} (ready : Ready wide t c o f xs want)
     (file : f.val < c.resolution.file_globals.val.length)
-    (vs : Slice SymbolValue) (fs : Slice (Option Std.U8))
+    (vs : Slice SymbolValue) (fs : Slice Std.U8)
     (vl : vs.val.length = o.symbols.val.length) (fl : fs.val.length = o.symbols.val.length) :
     ∃ row : Slice GlobalId, ∃ vs' fs', xs.mapM (publish t) = ok row.val ∧
       xs.mapM (lookup t) = ok (row.val.map some) ∧
       assign_globals wide false (BuiltinFn _ _) (install c f row) (f,o) o.first_global
         vs fs (fun _ => ok ()) = ok (vs',fs') ∧
       Written vs vs' o.first_global.val (fun i => (want i).1) ∧
-      Written fs fs' o.first_global.val (fun i => some (want i).2) := by
+      Written fs fs' o.first_global.val (fun i => (want i).2) := by
   obtain ⟨row,run,read,route⟩ := rows ready file
   obtain ⟨vs',fs',call,values,flags⟩ := fill route (by have := ready.length; omega) vs fs vl fl
   exact ⟨row,vs',fs',run,read,call,values,flags⟩

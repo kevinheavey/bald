@@ -71,6 +71,11 @@ SELECTED = '''
     eprintln!("BALD_OBS selected {}", selected.join(" "));
 '''
 
+# Both observed calls are in the shared run closure of link_expanded.
+PARALLEL_WINDOWS = "let parallel = bald_output_patch_windows::parallel_windows(par, &mut map, &operations);"
+PREPARE_END = "            inputs,\n            layout_prepopulate,\n        )"
+FINISH_END = "            driver.execution.layout_tuning,\n            prepared,\n        )"
+
 PLAN = '''
     eprintln!("BALD_OBS plan {}", match &plan.verdict {
         FastVerdict::Full(_) => "full",
@@ -117,9 +122,9 @@ def instrument(crate: str, source: str, *, driver=(CONFIG, UNITS, SELECTED)) -> 
         insert("        driver.diagnostics,\n        args.common.stats,\n        timer,\n    )",
                ";\n    " + option("fast", "observed_fast") + "\n    observed_fast")
         insert("let mut prepared = prepare_link_expanded(", units, before=True)
-        insert("            inputs,\n            layout_prepopulate,\n        )", inspect("prepare"))
+        insert(PREPARE_END, inspect("prepare"))
         insert("prepared.write_workers = write_workers;", selected, before=True)
-        insert("            driver.execution.layout_tuning,\n            prepared,\n        )", inspect("finish"))
+        insert(FINISH_END, inspect("finish"))
     elif crate == "bald-elf-archive-prepare":
         insert("    } = selection;", """
     for member in &order {
@@ -137,7 +142,7 @@ def instrument(crate: str, source: str, *, driver=(CONFIG, UNITS, SELECTED)) -> 
                before=True)
     elif crate == "bald-output-patch":
         insert(link_patch_capture.ANCHOR, link_patch_capture.CAPTURE)
-        insert("let parallel = bald_output_patch_windows::parallel_windows(par, &mut map, &operations);", """
+        insert(PARALLEL_WINDOWS, """
         {
             let exact = operations.iter().all(|op| matches!(op,
                 ValidatedPatchOperation::Window(p) if p.slot().end() == p.output().end()));
@@ -177,21 +182,29 @@ def instrument(crate: str, source: str, *, driver=(CONFIG, UNITS, SELECTED)) -> 
 
 
 def check_insertions():
-    """Exercise missing and repeated call sites before building test copies."""
+    """Check both driver protocols and reject missing or repeated call sites."""
     from pathlib import Path
+    from link_dynamic_sites import DRIVER
 
     crates = Path(__file__).resolve().parents[1] / "crates"
-    anchors = {
-        "bald-elf-archive-prepare": "    } = selection;",
-        "bald-resolve-extract-pipeline": "worklist.order.push(member);",
-        "bald-elf-driver": "prepared.write_workers = write_workers;",
-        "bald-output-patch": link_patch_capture.ANCHOR,
-        link_decision_capture.CRATE: link_decision_capture.ANCHOR,
-        "bald-elf-relink": "lazy.apply(par, cache, output, transaction)",
-        "bald-native-runtime": "output_transaction.commit(par)",
-        "bald-link-outcome": "transaction.rollback()",
-    }
-    for crate, anchor in anchors.items():
+    source = (crates / "bald-elf-driver/src/lib.rs").read_text()
+    dynamic = instrument("bald-elf-driver", source, driver=DRIVER)
+    if any(dynamic.count(fragment) != 1 for fragment in DRIVER):
+        raise ValueError("bald-elf-driver: expected each dynamic observer exactly once")
+
+    anchors = (
+        ("bald-elf-archive-prepare", "    } = selection;"),
+        ("bald-resolve-extract-pipeline", "worklist.order.push(member);"),
+        ("bald-elf-driver", "prepared.write_workers = write_workers;"),
+        ("bald-elf-driver", PREPARE_END),
+        ("bald-elf-driver", FINISH_END),
+        ("bald-output-patch", link_patch_capture.ANCHOR),
+        ("bald-output-patch", PARALLEL_WINDOWS),
+        ("bald-elf-relink", "lazy.apply(par, cache, output, transaction)"),
+        ("bald-native-runtime", "output_transaction.commit(par)"),
+        ("bald-link-outcome", "transaction.rollback()"),
+    )
+    for crate, anchor in anchors:
         source = (crates / crate / "src/lib.rs").read_text()
         instrument(crate, source)
         for replacement in ("", anchor + anchor):

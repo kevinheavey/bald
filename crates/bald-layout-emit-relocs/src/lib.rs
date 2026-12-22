@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 pub mod debug;
 pub mod frames;
 pub mod ordered;

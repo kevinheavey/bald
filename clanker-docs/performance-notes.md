@@ -45,6 +45,82 @@ Across 13,471 links on identical inputs the only byte changes were
 file offsets, padding and build IDs. The module checks also compared
 allocated contents, symbols and 21,394,333 relocations against GNU ld.
 
+### Initialized ELF relocation tables (Ryzen 9 7950X3D, 2026-12-21)
+
+With `--emit-relocs`, 64 objects of 8,192 data relocations each leave
+a 12 MiB table. Zeroing it on the caller before parallel writes caused
+over 3,000 minor page faults on that thread in a separate profile.
+At 24, 48 and 96 MiB the same synthetic case caused at most 25 faults
+in the zeroing step. Large mimalloc allocations can use fresh zero
+pages, but the result depends on the allocations that precede them.
+
+Compared release builds on `b6b18378cf` with the other changes in
+PR #68 held constant. Used the uninitialized writer as the control,
+four workers on CPUs 2–5, fresh ext4 outputs, no fork and no cache.
+After two warmups per build, balanced ABBA and BAAB blocks gave the
+following wall times. Changes are geometric means with individual 95%
+Student intervals on paired log ratios. Every output matched.
+
+| Initialization | Blocks | Wall time change |
+| --- | ---: | ---: |
+| One zeroed allocation | 96 | +26.82% [+25.11%, +28.56%] |
+| Same, binary paths exchanged | 64 | +24.63% [+22.42%, +26.87%] |
+| Parallel initialization prototype | 32 | +0.49% [−1.93%, +2.97%] |
+
+A separate parallel pass still cost 6.74% on 64 objects with
+unrestricted CPU affinity. For tables from 256 KiB to just under 32 MiB on
+64-bit GNU/Linux, use the per-file counts already needed to split
+the output slices. If one file contributes over half the records
+and multiple workers are available, initialize a reserved vector in
+parallel to distribute page faults. Otherwise let the writers fault in
+their own zeroed pages from an anonymous mapping. Fall back to the
+allocator if mapping fails.
+For other platforms and sizes request a zeroed allocation directly.
+Every path checks the byte count and supplies initialized records.
+
+Compared the complete revision against `bc49d94d48` with 48 blocks
+per case, four workers and the same output checks. Placement matters,
+especially when one input owns the table.
+
+| Inputs | CPUs 2–5 | Unrestricted affinity |
+| --- | ---: | ---: |
+| 64 objects | −1.84% [−3.87%, +0.23%] | +0.53% [−0.38%, +1.44%] |
+| 128 Clang debug objects | +0.33% [−0.77%, +1.44%] | −0.64% [−1.65%, +0.38%] |
+| One object | −6.34% [−7.59%, −5.06%] | +2.47% [+1.20%, +3.75%] |
+
+Large application links exposed the cost of stopping at 16 MiB.
+Blender release has a 25 MiB debug info relocation table. Godot
+debug has four tables of 22–28 MiB. Sampling every 37th minor page
+fault without forking, the 16 MiB limit gave 390 samples in memset
+on Blender and 1,261 on Godot. Raising the limit to 32 MiB reduced
+these to 189 and 573, close to the original writer's 209 and 558.
+
+With automatic worker counts and `--emit-relocs`, compared each
+limit against the uninitialized writer on `bc49d94d48`, holding the
+other changes in PR #68 constant. Each comparison used two warmups
+per build and 16 pairs. Both builds produced identical files.
+
+| Input | 16 MiB limit | 32 MiB limit |
+| --- | ---: | ---: |
+| Blender release | +3.96% [+3.01%, +4.91%] | −0.64% [−1.14%, −0.14%] |
+| Godot debug | +1.76% [+1.00%, +2.53%] | −0.75% [−1.75%, +0.27%] |
+
+### Initializing merge results (Ryzen 9 7950X3D, 2026-12-22)
+
+Mold debug took 5.3 ms longer with retained relocations on the checked
+linker than on `98c6e7d3d4`. Changing just the relocation writer had
+little effect. In 24 paired ordinary links, resolution took an extra
+5.6 ms on average. Sampling every 37th minor fault located 104 samples
+in `memset` under `record_and_dedup` on the checked build.
+
+The merge pass initializes the atomic results before sharding. Split
+this work across the pool on 64-bit GNU Linux for arrays from 1 MiB
+up to the 32 MiB allocator cutoff. Keep the zeroed allocation for small
+arrays, larger arrays and single-worker runs. With two warmups and 16
+pairs, changing just this initialization reduced the retained Mold link
+from 207.45 ms to 202.82 ms (−2.23% [−3.11%, −1.34%]). Output matched
+byte for byte, including all 6,119,240 retained records.
+
 ### Retaining relocations from many ELF objects (i9-14900K, 2026-12-21)
 
 Clang debug with `--emit-relocs` kept 210,308,981 records. In four
@@ -61,9 +137,11 @@ stay. For rebuilt unwind records check the previous record and its
 successor before repeating a binary search. Offsets may go backwards.
 
 Count surviving records per file after placement, then fill disjoint
-slices of the final tables in file order. Check every slice is filled
-before assuming initialization. Zeroing these buffers first cost 35 ms
-on Mold debug and 26 ms on Clang release in a separate experiment.
+slices of the final tables in file order. The original implementation
+checked each slice before assuming initialization. Zeroing these buffers
+first cost 35 ms on Mold debug and 26 ms on Clang release in a separate
+experiment. The initialized writer above keeps the short-write checks
+and distributes page faults for intermediate sizes.
 
 These were warm-input links on Linux ext4 with a fresh output and an
 empty private cache. Both plain release binaries used `cc4c9c4ec1`.

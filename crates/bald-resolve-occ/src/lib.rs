@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// One global-symbol occurrence from phase 1: symbol index, final (post
 /// --wrap) name length, and keyed identity. Its deterministic route is already
 /// represented by which shard slice owns the entry, so it is not stored.
+#[derive(bytemuck::Zeroable)]
 pub struct Occ {
     pub sym: u32,
     /// Name byte length; the slice itself is rebuilt from the symbol's
@@ -31,7 +32,7 @@ pub const KEYED: u32 = 1 << 31;
 /// private keeps it from escaping as a section or symbol index, and keeps
 /// the 16-byte occurrence record.
 #[repr(transparent)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, bytemuck::Zeroable)]
 struct OccNameLength(u32);
 
 impl OccNameLength {

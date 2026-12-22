@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 //! The GC mark closure: ordinary edges drained by work stealing, then the
 //! conditional FDE edges re-applied until nothing changes.
 use bald_gc_edges::{GcEdge, GcEdgeTarget, GcFileEdges};
@@ -42,8 +44,7 @@ impl GcTarget {
 
 const _: [(); 8] = [(); std::mem::size_of::<GcTarget>()];
 
-/// Phase-entry proof coupling the validated per-file graph with the target
-/// table and the live input collection, so the drain can index unchecked.
+/// Per-file graphs and target tables checked against the live input collection.
 #[derive(Clone, Copy)]
 pub struct GcGraphView<'a, 'link> {
     files: &'a [GcFileEdges<'link>],
@@ -70,17 +71,11 @@ impl<'a, 'link> GcGraphView<'a, 'link> {
     fn section(self, section: InputSectionId) -> (&'link [GcEdge], &'link [GcTarget]) {
         let file = section.file().index();
         let input = section.section().index();
-        // SAFETY: `new` coupled every graph to the corresponding parsed file,
-        // and all worklist nodes enter through `Live`, whose capability checks
-        // the same file/section universe. `GcFileEdges` validated monotone,
-        // in-range offsets at construction or cache decode.
-        unsafe {
-            let graph = *self.files.get_unchecked(file);
-            let offsets = graph.offsets();
-            let lo = *offsets.get_unchecked(input) as usize;
-            let hi = *offsets.get_unchecked(input + 1) as usize;
-            (graph.edges().get_unchecked(lo..hi), *self.targets.get_unchecked(file))
-        }
+        let graph = self.files[file];
+        let offsets = graph.offsets();
+        let lo = offsets[input] as usize;
+        let hi = offsets[input + 1] as usize;
+        (&graph.edges()[lo..hi], self.targets[file])
     }
 
     /// Prefetch the edge-list bounds `section` reads.
