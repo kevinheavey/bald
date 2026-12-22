@@ -311,17 +311,24 @@ pub fn finish_empty_load(
 /// generated section the link left empty (`*(.got)` in a static link) is no
 /// input: ld drops the description, and the next section keeps its own LMA.
 pub fn note_input_load(
-    (script, plan, made): (
-        &bald_script_sections::Sections,
+    (inputs, plan, description): (
+        &bald_layout_script_state::PassInputs<'_>,
         Option<&ScriptSecPlan>,
-        &[bald_layout_script_types::LinkerMade],
+        Option<&bald_script_sections::OutputSection>,
     ),
     loads: &mut bald_script_symbol_types::snapshots::LoadTracking,
-    section: &OutputSection,
+    (id, section, before): (usize, &OutputSection, u64),
     regions: (Option<usize>, Option<usize>, Option<usize>),
     anchor: LoadAnchor,
 ) {
-    if !script.lld && section.flags & SHF_ALLOC != 0 && bald_layout_script_empty::dropped::described_input(plan, made) {
+    // GNU skips an empty one that leaves `.` below the last noted section.
+    let below = || {
+        let dot = if inputs.ignored((id, section), description) { before } else { anchor.vma };
+        let last = loads.last[bald_layout_script_types::region_slot(regions.0)];
+        section.size == 0 && last.is_some_and(|last| dot < last.vma)
+    };
+    let allocated = !inputs.lld && section.flags & SHF_ALLOC != 0;
+    if allocated && bald_layout_script_empty::dropped::described_input(plan, inputs.linker_made) && !below() {
         note_load(loads, regions, (anchor, section.size), !crate::is_tbss(section));
     }
 }

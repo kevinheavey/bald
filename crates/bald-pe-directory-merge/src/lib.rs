@@ -133,6 +133,9 @@ fn apply_impl<const BATCH: bool>(
                     Ok(())
                 })?;
             }
+            if from == b".tls" && offset != 0 {
+                prepared.merged_tls.get_or_insert(source);
+            }
             prepared.merged[source.index()] = Some(MergedSection { target: destination, offset });
         }
     }
@@ -181,6 +184,8 @@ fn repack_native(
     if objects.is_empty()
         || src.chars & bald_coff_types::IMAGE_SCN_MEM_EXECUTE != 0
         || prepared.gnu_ld
+        // The loader copies the TLS template as one aligned block.
+        || src.name == b".tls"
         || prepared.outsecs[destination.index()].size.is_multiple_of(src.align)
         || prepared.traditional_import.is_some_and(|import| import.out == source)
     {

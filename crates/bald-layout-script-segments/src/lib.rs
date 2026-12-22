@@ -129,7 +129,8 @@ impl<'a> LoadExtent<'a> {
         *cursor = u128::from(self.0.lma.get()) + u128::from(self.0.size);
     }
     fn memory_end(self) -> u64 {
-        self.0.addr + self.0.size
+        // A section may end exactly at 2^64.
+        self.0.addr.wrapping_add(self.0.size)
     }
 }
 
@@ -650,7 +651,7 @@ fn layout_retained(
                     )));
                 }
                 let end = extent.memory_end();
-                segment.memsz = segment.memsz.max(end - segment.vaddr);
+                segment.memsz = segment.memsz.max(end.wrapping_sub(segment.vaddr));
                 image_end = image_end.max(end);
             }
         }

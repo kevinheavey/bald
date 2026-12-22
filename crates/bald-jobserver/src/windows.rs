@@ -64,21 +64,14 @@ impl Slots {
 
     fn start(name: &str, build_first: bool) -> Option<Self> {
         let wide: Vec<u16> = name.encode_utf16().chain([0]).collect();
-        // SAFETY: `wide` is NUL-terminated; the call returns a new handle or null.
         let access = SEMAPHORE_QUERY_STATE | SEMAPHORE_MODIFY_STATE | SYNCHRONIZATION_SYNCHRONIZE;
-        let semaphore = unsafe { OpenSemaphoreW(access, 0, wide.as_ptr()) };
-        if semaphore.is_null() {
-            return None;
-        }
-        // SAFETY: a fresh handle owned here.
-        let semaphore = unsafe { OwnedHandle::from_raw_handle(semaphore) };
-        // SAFETY: an unnamed auto-reset event, initially unsignaled.
-        let wake = unsafe { CreateEventW(std::ptr::null(), 0, 0, std::ptr::null()) };
-        if wake.is_null() {
-            return None;
-        }
-        // SAFETY: a fresh handle owned here.
-        let wake = unsafe { OwnedHandle::from_raw_handle(wake) };
+        // SAFETY: `wide` is NUL-terminated and the event is unnamed, auto-reset
+        // and unsignaled. Each call returns null or a new handle, owned here.
+        let (semaphore, wake) = unsafe {
+            let owned = |handle: HANDLE| (!handle.is_null()).then(|| OwnedHandle::from_raw_handle(handle));
+            let semaphore = owned(OpenSemaphoreW(access, 0, wide.as_ptr()))?;
+            (semaphore, owned(CreateEventW(std::ptr::null(), 0, 0, std::ptr::null()))?)
+        };
         let shared = Arc::new_cyclic(|this: &Weak<Shared>| {
             let this = this.clone();
             // A worker waits for a token: take free ones now, and leave the

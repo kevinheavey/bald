@@ -547,7 +547,7 @@ fn expand_input_script<'link>(
     } else if input.script_applied && !context.input.lld() {
         Path::new("")
     } else {
-        parent
+        &*parent
     };
     let parsed_dirs = std::rc::Rc::new(std::cell::RefCell::new(Vec::<PathBuf>::new()));
     let included = std::cell::RefCell::new(std::collections::BTreeMap::new());
@@ -794,7 +794,7 @@ fn expand_input_script<'link>(
                 let parent = if let Some(script) = included {
                     bald_script_text::script_parent(&script.path)
                 } else {
-                    input_parent
+                    input_parent.into()
                 };
                 let local = if parent.as_os_str() == "." {
                     let mut local = PathBuf::with_capacity(entry.path.as_os_str().len() + 2);

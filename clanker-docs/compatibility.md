@@ -497,10 +497,10 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   description names with `>`. Like LLD, a region chosen by flags is not
   passed on to the next section.
 - A plain number assigned to `.` inside an output section is an offset from
-  its start in LLD mode too (`. = 0x3000;` in `.data 0x2000` ends at 0x5000),
-  which is GNU ld's meaning. LLD reads an address: it refuses most such
-  scripts, but silently lays out one whose number lies ahead of `.`
-  differently. `ABSOLUTE(..)` and `. + n` mean the same to all.
+  its start, as in GNU ld and gold (`. = 0x3000;` in `.data 0x2000` ends at
+  0x5000), including under `ld`, `ld.gold` and `bald`. As `ld.lld`, a number
+  at or past `.` is an address, as in LLD (0x3000). LLD refuses one behind
+  `.`; Bald reads that as an offset.
 - `.tbss` takes no room in a `MEMORY` region, as in GNU ld, so the next
   section can share its address. LLD (23.1.5) moves the region past it, though
   not the location counter without regions (LLD #80336). A bare-metal script
@@ -547,7 +547,12 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   statements (`LONG`, `BYTE`, ...) is read-only (`A`) in both modes, even
   after a symbol assignment or `FILL`, unless its name implies otherwise
   (`.data`); GNU ld 2.44 makes it writable (PR 34024). One that only
-  reserves space with assignments stays writable.
+  reserves space with assignments stays writable. The implicit `MEMORY`
+  region is still GNU ld 2.44's in GNU mode: a section that starts with a
+  data statement, `.data` included, matches `r` and not `w`; one that starts
+  with an assignment or `FILL` matches `w`. (GNU ld also makes the former
+  match `w` if an earlier statement uses its `ADDR` or `LOADADDR`; Bald does
+  not.)
 - A global defined in an input section the link drops (`/DISCARD/`,
   `--gc-sections`) stays defined to GNU-mode `DEFINED` and `PROVIDE`, as in
   GNU ld. LLD demotes it to undefined, so its `PROVIDE` of the same name
@@ -586,6 +591,13 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   initialized TLS data is refused in both modes: it would lie inside PT_TLS's
   file image and start every thread with the file's bytes instead of zeros
   (GNU ld and LLD link it).
+- GNU mode follows ld 2.44's load addresses around empty outputs. One that
+  holds only empty inputs (every object has an empty `.bss`) and assigns a
+  symbol or `.` moves the default region to its address; one that assigns
+  nothing is ignored. Neither ends the load offset the sections before it
+  gave, unless it lies above the next section and at or above the last
+  tracked one, counting the linker's own empty outputs such as `.got`. A
+  `/DISCARD/` between two sections in a region ends an inherited `AT>`.
 - `--oformat binary` places sections by load address (`AT()`, `AT>`) in both
   modes and ignores `-pie`, `-shared` and `--build-id` there (LLD lays the
   image out by VMA and keeps the dynamic data).
@@ -1387,6 +1399,10 @@ prefix and takes three bytes when replaced by a NOP.
   GNU-style links keep `*(.reloc)`, as GNU ld's script does.
 - `/MERGE:source=destination` also handles import, export, exception, TLS and
   constructor sections; merges involving `.rsrc` or `.reloc` are rejected.
+  A section-relative offset to a thread-local counts from the TLS template
+  even inside another section (`/merge:.tls=.data`), and the template keeps
+  its alignment. lld-link counts from the merged section, so its code reads
+  the wrong thread-local.
 - Images match lld-link in instruction graphs and directories but are not
   byte-identical, because section layout differs.
 - An object (or `/WHOLEARCHIVE` member) given after an archive defines its
@@ -1567,6 +1583,10 @@ See [AMDGPU validation and performance](amdgpu.md) for reproduction steps.
 - **Tiny code model.** `adr` and literal loads reach ±1 MiB, so an incremental
   link of code that uses them for data or GOT slots leaves no room for patches
   after its unwind records, dynamic relocations and GOT.
+- **Short branches between sections.** Nothing extends a `tbz` (±32 KiB),
+  `cbz` or `b.cond` (±1 MiB). An incremental link whose code uses one for
+  another section, or tiny-model references, gives its `.text` sections no
+  slots to grow in once they could put a target out of reach.
 - **GOT relaxation** (as lld and mold): `adrp`/`ldr` GOT loads of a defined,
   non-preemptible, non-IFUNC, non-absolute symbol become `adrp`/`add`; a
   target beyond ±4 GiB keeps its slot. `--no-relax` keeps every GOT load (GNU
@@ -1817,8 +1837,12 @@ mold's `arch-ppc64v1.cc` and GNU ld.
   at that descriptor. GCC's virtual thunks jump with `b .opd+N` and no
   `nop`; bound to a preemptible global in a shared library, the jump went
   through a PLT stub that overwrote the TOC pointer the thunk's caller had
-  saved. An object whose other tables number symbols (`SHT_REL`, `SHT_CREL`,
-  address significance, call graph profile) keeps its `.opd` whole instead.
+  saved. An object whose other tables number symbols (`SHT_REL`, address
+  significance, call graph profile) keeps its `.opd` whole instead.
+- **CREL.** Tables of an object with `.opd`, and those with a symbol-less
+  `R_PPC64_TOC` (ppc64le too), are expanded to RELA first, so they get the
+  same rewrites. Such a table without explicit addends is refused. SH-4
+  objects with CREL are refused: their fields hold part of the addend.
 - **IFUNC.** Addresses are `.igot` descriptor slots filled via
   `R_PPC64_JMP_IREL`. An IFUNC a library exports and calls is bound locally
   (GNU ld leaves it preemptible).

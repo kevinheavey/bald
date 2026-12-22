@@ -1,4 +1,5 @@
 import LinkResolve
+import LinkBuckets
 
 namespace LinkResolve
 
@@ -16,9 +17,6 @@ def mark : Nat → List Nat → List (Nat × Nat) → List Nat
     match edges.find? (fresh seen) with
     | none => seen
     | some e => mark n (e.2 :: seen) (edges.erase e)
-
-def live (roots : List Nat) (edges : List (Nat × Nat)) : List Nat :=
-  mark edges.length roots edges
 
 inductive Reach (roots : List Nat) (edges : List (Nat × Nat)) : Nat → Prop
   | root {s} : s ∈ roots → Reach roots edges s
@@ -78,10 +76,67 @@ theorem Reach.least {roots : List Nat} {edges : List (Nat × Nat)} {x : Nat}
   | root h => exact incl.1 _ h
   | step _ h ih => exact incl.2 _ h ih
 
+/-- Expand each section once. The edges are grouped by their source. -/
+def search (next : LinkBuckets.Table (Nat × Nat)) :
+    Nat → List Nat → Std.HashSet Nat → List Nat → List Nat
+  | 0, _, _, out | _, [], _, out => out
+  | n+1, x :: rest, seen, out =>
+    if seen.contains x then search next n rest seen out
+    else search next n ((LinkBuckets.get next x).map Prod.snd ++ rest) (seen.insert x) (x :: out)
+
+def closed (roots : List Nat) (edges : List (Nat × Nat)) (xs : List Nat) : Bool :=
+  let known := Std.HashSet.ofList xs
+  roots.all known.contains && edges.all fun e => !known.contains e.1 || known.contains e.2
+
+/-- The search visits every edge at most once, so its fuel is enough.
+Rather than count visits, test the result and keep the direct marking as
+the alternative. -/
+def live (roots : List Nat) (edges : List (Nat × Nat)) : List Nat :=
+  let found := search (LinkBuckets.build Prod.fst edges) (roots.length+edges.length+1) roots {} []
+  if closed roots edges found then found else mark edges.length roots edges
+
+theorem search_sound {roots : List Nat} {edges : List (Nat × Nat)} (n : Nat) (pending : List Nat)
+    (seen : Std.HashSet Nat) (out : List Nat) (todo : ∀ x ∈ pending, Reach roots edges x)
+    (done : ∀ x ∈ out, Reach roots edges x) :
+    ∀ x ∈ search (LinkBuckets.build Prod.fst edges) n pending seen out, Reach roots edges x := by
+  induction n generalizing pending seen out with
+  | zero => simpa only [search] using done
+  | succ n ih =>
+    cases pending with
+    | nil => simpa only [search] using done
+    | cons x rest =>
+      obtain ⟨first,others⟩ := List.forall_mem_cons.mp todo
+      rw [search]
+      split
+      · exact ih rest seen out others done
+      · refine ih _ _ _ ?_ (List.forall_mem_cons.mpr ⟨first,done⟩)
+        intro y mem
+        rcases List.mem_append.mp mem with mem | mem
+        · rw [LinkBuckets.exact_rows] at mem
+          obtain ⟨e,row,rfl⟩ := List.mem_map.mp mem
+          obtain ⟨edge,source⟩ := List.mem_filter.mp row
+          exact .step first (beq_iff_eq.mp source ▸ edge)
+        · exact others y mem
+
+theorem closed_contains {roots : List Nat} {edges : List (Nat × Nat)} {xs : List Nat}
+    (ok : closed roots edges xs = true) : Contains roots edges xs := by
+  simp only [closed,Std.HashSet.contains_ofList,Bool.and_eq_true,List.all_eq_true,Bool.or_eq_true,
+    Bool.not_eq_true',List.contains_iff_mem] at ok
+  refine ⟨ok.1,fun e mem source => ?_⟩
+  rcases ok.2 e mem with no | yes
+  · simp [source] at no
+  · exact yes
+
 theorem live_exact (roots : List Nat) (edges : List (Nat × Nat)) (s : Nat) :
-    s ∈ live roots edges ↔ Reach roots edges s :=
-  ⟨mark_sound roots edges _ _ _ (fun _ h => .root h) (fun _ h => h) s,
-    fun h => h.least (mark_complete _ _ _ (Nat.le_refl _))⟩
+    s ∈ live roots edges ↔ Reach roots edges s := by
+  unfold live
+  simp only
+  split
+  · rename_i ok
+    exact ⟨search_sound _ _ _ _ (fun _ h => .root h) (by simp) s,
+      fun h => h.least (closed_contains ok)⟩
+  · exact ⟨mark_sound roots edges _ _ _ (fun _ h => .root h) (fun _ h => h) s,
+      fun h => h.least (mark_complete _ _ _ (Nat.le_refl _))⟩
 
 /-- A cache can ignore changes to outgoing edges of previously dead sections
 when roots agree and all outgoing edges of previously live sections agree.

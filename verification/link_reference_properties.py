@@ -85,6 +85,54 @@ def annotated(name, body, rows):
     """)
 
 
+def repeated(name, body, notes):
+    """One section holding several complete notes, as glibc assembles them."""
+    joined = []
+    for rows in notes:
+        data = b"".join(descriptor(k, v) for k, v in rows)
+        words = struct.pack("<III4s", 4, len(data), 5, b"GNU\0") + data
+        joined.append(".byte " + ",".join(map(str, words)))
+    return assemble(name, f"""
+        {body}
+        .section .note.gnu.property,"a",@note
+        .balign 8
+        {chr(10).join(joined)}
+    """)
+
+
+def concatenated(ref, producers):
+    # A file unites the words of its own notes, even FEATURE_1_AND.
+    # The last stack size wins. Files are then merged as usual.
+    body = ".global _start\n_start: mov $60,%eax; mov $42,%edi; syscall"
+    first, isa = NEEDED[1], USED[1]
+    split = repeated("split", body, [[(FEATURE, 1)], [(FEATURE, 2)]])
+    zero = repeated("split-zero", body, [[(FEATURE, 3)], [(FEATURE, 0)]])
+    caller = repeated("split-call", body.replace("_start:", "_start: call other;"),
+                      [[(FEATURE, 1)], [(FEATURE, 2)]])
+    half = annotated("half", ".global other\nother: ret", [(FEATURE, 2)])
+    for name, inputs, bits in [("split", [split], 3), ("zero", [zero], 3), ("half", [caller, half], 2)]:
+        for _, path in images(ref, producers, "notes-"+name, inputs, 42):
+            inspect(path, [(FEATURE, bits)])
+            stripped(ref, path, inputs)
+    full = repeated("many", body, [
+        [(STACK_SIZE, 65536), (FEATURE, 1), (first, 1), (isa, 1)],
+        [(STACK_SIZE, 4096), (NO_COPY, 0)],
+        [(FEATURE, 2), (first, 2), (isa, 4)]])
+    for _, path in images(ref, ["ld.bfd"], "notes-many", [full], 42):
+        inspect(path, [(STACK_SIZE, 4096), (NO_COPY, 0), (FEATURE, 3), (first, 3), (isa, 5)])
+        stripped(ref, path, [full])
+
+    # Every note is checked, and their sizes must cover the section.
+    data = Path(split).read_bytes()
+    off, = struct.unpack_from("<Q", data, section(data)+24)
+    for field in [4, 32, 36, 40, 44, 52, 60]:
+        change = bytearray(data)
+        change[off+field] ^= 1
+        Path("broken-second.o").write_bytes(change)
+        run(ref, "-o", "bad-second", "broken-second.o", failure="property")
+    require(not Path("bad-second").exists(), "malformed second note left an executable")
+
+
 def damaged(ref, path, inputs):
     data = bytearray(path.read_bytes())
     ph, = program_rows(data, 0x6474e553)
@@ -229,6 +277,7 @@ def generic_properties(ref):
 
 def check_properties(ref, producers):
     generic_properties(ref)
+    concatenated(ref, producers)
     start = """
         extern int answer(void);
         void _start(void) {

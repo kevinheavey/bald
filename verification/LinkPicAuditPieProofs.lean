@@ -48,7 +48,7 @@ theorem pie_tables {src : String} (script : j.options.script = some src)
 theorem pie_slot (ok : pie j b relax pack stripped = .ok x) {k : Key}
     (member : k ∈ gotKeys j relax) {e : Parsed} (parsed : Relr.Elf.parse b = .ok e)
     (bias : Nat) (ops : List Relr.Mixed.Action) (order : ops.Perm e.ops) :
-    LoadedPointer b e bias ops (x.slot k).address (symbolValue j x.layout k) (moving j k) := by
+    LoadedPointer b e bias ops (x.slot k).address (slotValue j x.layout k) (moving j k) := by
   obtain ⟨mapped,fs,observed,spec,same,exactLoad⟩ := pie_loaded ok
   have eq := Except.ok.inj (same.symm.trans parsed)
   subst observed

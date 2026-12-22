@@ -31,7 +31,7 @@ fn sysroot_prefixes_preserve_native_tail_bytes() {
     use std::os::unix::ffi::OsStrExt;
     for bytes in [b"=/raw\xff.o".as_slice(), b"$SYSROOT/raw\xff.o", b"${SYSROOT}/raw\xff.o"] {
         let input = bald_script_text::native_path(bytes).unwrap();
-        let tail = bald_script_text::sysroot_tail(&input).unwrap();
-        assert_eq!(tail.as_os_str().as_bytes(), b"raw\xff.o");
+        let tail = bald_script_text::sysroot_rest(&input).unwrap();
+        assert_eq!(tail.as_os_str().as_bytes(), b"/raw\xff.o");
     }
 }

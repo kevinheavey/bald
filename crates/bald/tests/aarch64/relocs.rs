@@ -413,3 +413,46 @@ fn incremental_room_keeps_tiny_model_references_in_reach() {
         std::fs::remove_file(&exe).unwrap();
     }
 }
+
+/// Assembly branches to other sections with `tbz` (±32 KiB) and `cbz`
+/// (±1 MiB), and nothing extends those. The slots of an incremental link
+/// that cannot be re-placed put their targets out of reach: the link failed,
+/// for objects with debug information from the second link on.
+#[test]
+fn incremental_slots_keep_short_branches_in_reach() {
+    skip_unless!(tools(), "skipping: tools unavailable");
+    let qemu = ["qemu-aarch64-static", "qemu-aarch64"].into_iter().find(|qemu| available(qemu));
+    let t = A::new();
+    let lld = t.path("ld.lld");
+    let bfd = bald_test_support_base::bald_bfd_executable();
+    bald_test_support_lld::stage_elf_linker(&bfd, &lld).unwrap();
+    let (exe, cache, map) = (t.path("short"), t.path("cache"), t.path("map"));
+    let map = format!("-Map={}", map.display());
+    let options: [&[&str]; 4] = [&[&map], &["--emit-relocs"], &["-shared", "-Bsymbolic"], &[]];
+    for (linker, options) in [&bfd, &lld].into_iter().flat_map(|linker| options.map(|options| (linker, options))) {
+        for (branch, filler) in [("tbz x0, #0, last", 600), ("cbz x0, last", 20000)] {
+            for value in [5, 6] {
+                let fillers: String =
+                    (0..40).map(|i| format!(".section .text.f{i},\"ax\"\n.space {filler}\n")).collect();
+                let source = format!(
+                    ".globl _start, last\n.hidden last\n.text\n_start: mov x0, #0\n {branch}\n brk #1\n\
+                     .cfi_startproc\n nop\n.cfi_endproc\n{fillers}\
+                     .section .text.last,\"ax\"\nlast: mov x0, #{value}\n mov x8, #93\n svc #0\n"
+                );
+                let object = clang_object(&t.path("short.s"), &source, &["-target", "aarch64-linux-gnu"]);
+                uncached(linker)
+                    .env("BALD_CACHE", &cache)
+                    .args(["--no-fork", "--incremental", "-o"])
+                    .arg(&exe)
+                    .args(options)
+                    .arg(&object)
+                    .checked_output();
+                if let Some(qemu) = qemu.filter(|_| !options.contains(&"-shared")) {
+                    let status = Command::new(qemu).arg(&exe).status().unwrap();
+                    assert_eq!(status.code(), Some(value), "{branch} {options:?}: {status:?}");
+                }
+            }
+            std::fs::remove_file(&exe).unwrap();
+        }
+    }
+}

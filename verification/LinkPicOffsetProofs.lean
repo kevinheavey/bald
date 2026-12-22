@@ -37,7 +37,7 @@ theorem pie_offset (ok : pie j b relax pack stripped = .ok x)
     let f := lowered j x p (uses j relax p) a
     ((bias : Int) + x.table.address + LinkLayout.loaded (image j b x relax) f) % modulus =
       ((bias : Int) + (x.slot a.key).address + a.addend) % modulus ∧
-    LoadedPointer b e bias ops (x.slot a.key).address (symbolValue j x.layout a.key) (moving j a.key) := by
+    LoadedPointer b e bias ops (x.slot a.key).address (slotValue j x.layout a.key) (moving j a.key) := by
   have member := (key_iff j relax a.key).mpr ⟨p,live,⟨a,[]⟩,kept,rfl,rfl⟩
   obtain ⟨_,_,_,_,_,_,_,_,valid⟩ := (pie_loaded ok).1
   exact ⟨offset_read valid live site kept offset bias,pie_slot ok member parsed bias ops perm⟩

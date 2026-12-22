@@ -91,9 +91,9 @@ fn slots_only_for_final_incremental_elf_images() {
             for enabled in [false, true] {
                 parsed.elf.linking.incremental = enabled;
                 let args = LinkArgs { common: &parsed.common, elf: &parsed.elf };
-                let mode = incremental(&args, arch, &[]);
+                let mode = bald_test_support_par::par(|par| incremental(par, &args, arch, &[]));
                 assert_eq!(mode, if enabled { expected } else { Incremental::Off });
-                assert_eq!(slots(&args, arch, &[]), mode == Incremental::Slots);
+                assert_eq!(bald_test_support_par::par(|par| slots(par, &args, arch, &[])), mode == Incremental::Slots);
                 assert_eq!(mode.enabled(), mode != Incremental::Off);
                 assert_eq!(mode.uses_slots(), mode == Incremental::Slots);
             }
@@ -120,7 +120,8 @@ fn unwind_metadata_allows_incremental_room_without_text_slots() {
         }
         let file =
             bald_test_support_par::par(|par| bald_input_parse::parse_object(par, &storage, "input.o", &bytes)).unwrap();
-        let mode = bald_elf_replace_admit::incremental(&args, Arch::X86_64, &[file]);
+        let mode =
+            bald_test_support_par::par(|par| bald_elf_replace_admit::incremental(par, &args, Arch::X86_64, &[file]));
         assert_eq!(mode, expected);
         assert!(mode.enabled());
         assert_eq!(mode.uses_slots(), !unwinds);

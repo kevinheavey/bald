@@ -60,3 +60,26 @@ fn valid_endian_headers() {
         assert!(bald_test_support_par::par(|par| transcode_summary(par, &storage, "valid.o", &data)).is_ok());
     }
 }
+
+/// An SH-4 field's own contents belong to the addend, which CREL cannot say
+/// for the parser; other ELF32 machines' tables pass through.
+#[test]
+fn sh4_objects_with_crel_are_refused() {
+    for (machine, supported) in [(42u16, false), (40, true)] {
+        let mut data = object(1, false);
+        data[18..20].copy_from_slice(&machine.to_le_bytes());
+        data[48..50].copy_from_slice(&2u16.to_le_bytes());
+        let mut header = [0u32; 10];
+        header[1] = bald_elf_types::SHT_CREL;
+        header[4] = 92 + 40;
+        header[5] = 1;
+        data.extend(header.iter().flat_map(|word| word.to_le_bytes()));
+        data.push(4);
+        let storage = LinkStorage::new();
+        let result = bald_test_support_par::par(|par| transcode(par, &storage, "crel.o", &data).map(|_| ()));
+        match result {
+            Ok(()) => assert!(supported),
+            Err(error) => assert!(!supported && error.to_string().contains("not supported for sh4"), "{error}"),
+        }
+    }
+}

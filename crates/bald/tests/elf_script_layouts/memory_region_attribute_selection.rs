@@ -185,3 +185,39 @@ fn an_empty_section_definition_keeps_a_live_neighbour() {
         ),
     );
 }
+
+/// GNU ld makes a section its first data command creates read-only, so `(w)`
+/// does not take a table of constants, or one named `.data`, that no
+/// `>region` places; an assignment or `FILL` before the command makes the
+/// section writable, for a status word kept in RAM.
+#[test]
+fn a_section_made_by_a_data_command_is_read_only_to_memory_attributes() {
+    let Some((t, linkers)) = setup() else { return };
+    probe(&t, "ax", "progbits", 4);
+    let ram = 0x2000_0000;
+    let flash = 0x3000_0000;
+    for (section, expected) in [
+        (".table : { LONG(1) }", flash),
+        (".table : { *(.absent) LONG(1) end = .; }", flash),
+        (".data : { LONG(1) }", flash),
+        (".table (READONLY) : { start = .; LONG(1) }", flash),
+        (".table : { start = .; LONG(1) }", ram),
+        (".table : { FILL(1) LONG(1) }", ram),
+        (".table : { . = . + 16; }", ram),
+    ] {
+        t.write(
+            "script.ld",
+            &format!(
+                "MEMORY {{ CODE : ORIGIN = 0x1000, LENGTH = 4K RAM (w!x) : ORIGIN = {ram}, LENGTH = 4K
+                 FLASH (r) : ORIGIN = {flash}, LENGTH = 4K }}
+                 SECTIONS {{ .probe : {{ *(.probe) }} >CODE {section} {DISCARD_REST}"
+            ),
+        );
+        for linker in &linkers {
+            t.link_ok(linker, &["-T", "script.ld", "input.o"]);
+            let image = Image::read(&t.path("out"));
+            let found = image.sections.iter().find(|s| [".table", ".data"].contains(&s.name.as_str())).unwrap();
+            assert_eq!(found.addr, expected, "{}: {section}", linker.display());
+        }
+    }
+}

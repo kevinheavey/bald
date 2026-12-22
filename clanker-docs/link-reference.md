@@ -10,6 +10,8 @@ witness participates in construction.
 For static AArch64, RV64, LoongArch64 and PowerPC64 ELFv2 objects, see
 [instruction relocations and audits](link-arch.md).
 For GOTPCREL, relaxation and static PIE, see [x86-64 PIC](link-pic.md).
+To link against the installed libc with the ordinary `gcc` command,
+see [system links](system-link.md).
 For shared objects, see [dynamic ELF output](link-dynamic.md).
 For a PIE with a C main and pthread TLS, see [glibc startup](link-tls.md#glibc-startup).
 
@@ -275,8 +277,9 @@ declarations to decide which files participate in GOT, TLS and unwind detection.
 A dormant member containing TLS, a GNU IFUNC definition or an executable
 stack request cannot change the profile of the executable. Its symbols
 still have to match the archive index. A selected TLS file activates
-the existing runtime reader. A selected resolver or executable stack
-request still fails the static checks.
+the existing runtime reader. A selected resolver uses the
+[static library planner](#static-c-library-programs). A selected
+executable stack request still fails the static checks.
 
 [`indexed_selection`](../verification/LinkReferenceLoading.lean) relates
 the preliminary declaration list to the selected files.
@@ -357,7 +360,8 @@ and file system access happen at the CLI boundary.
 
 The [runtime image builder](link-tls.md) supports x86-64 local-exec
 TLS, including zero-filled storage and cross-object definitions. The
-front end selects it for TLS inputs or with `--runtime`. Use `--check`
+front end selects it for TLS inputs or with `--runtime`. The other
+access models [relax to local-exec](link-pic.md#relaxed-tls-access) first. Use `--check`
 for the generated layout. Both [TLS audits](link-tls.md#auditing-a-different-tls-layout)
 also accept independently linked images. With `-T`, the template and
 code must obey the script at the candidate's header size. The executable
@@ -637,7 +641,10 @@ The [reader](../verification/LinkProperty.lean) accepts a
 reader checks each payload width and its eight-byte padding.
 The section can have `SHF_ALLOC` or zero flags. Rust archive metadata
 members such as `lib.rmeta` can carry the latter form. Both forms must
-pass the same descriptor and alignment checks. The
+pass the same descriptor and alignment checks. One section can hold
+several complete notes, as in some `libc.a` members. As in GNU ld, a
+file unites the words of its own notes, `FEATURE_1_AND` included, and
+its last stack size wins. The
 linker merges the notes of regular objects and extracted archive
 members before section GC. A file whose code is collected still counts.
 Linker-defined symbols and generated script data cannot change the result.
@@ -663,8 +670,8 @@ checks both headers, the load mapping and the merged words even when
 stripped. A full audit also matches the named `SHT_NOTE` section.
 
 The [proofs](../verification/LinkReferencePropertyProofs.lean) relate
-selected files to their inputs, characterize the merge bit by bit and
-read back the emitted bytes. The [tests](../verification/link_reference_properties.py)
+selected files to their inputs, characterize the merge bit by bit
+within and between files, and read back the emitted bytes. The [tests](../verification/link_reference_properties.py)
 use GCC and Clang control-flow protection, thin archives, script data
 and damaged notes. The tests compare the stack maximum in both input
 orders and check the upper 32 bits independently. GNU ld provides
@@ -892,6 +899,7 @@ entry point with each source of the handle.
 Freestanding x86-64 startup code can walk a range of indirect function
 relocations using `__rela_iplt_start` and `__rela_iplt_end`. The
 ordinary static linker has [no IFUNC winners](../verification/LinkReferenceIpltProofs.lean).
+Files that define an indirect function use [another planner](#ifunc-tables).
 After normal archive selection, it supplies any missing, referenced
 endpoints as hidden absolute symbols. Both point at the ELF header,
 so an entirely synthesized range has no entries. This rule applies
@@ -2328,6 +2336,83 @@ FDEs and the index separately. The reference linker does not interpret
 the instructions or support personality routines and language-specific
 exception data.
 
+## Static C library programs
+
+The linker accepts the files that `gcc -static` passes to `ld`, including
+`crt1.o`, `crti.o`, `crtbeginT.o`, `crtend.o`, `crtn.o` and glibc's `libc.a`:
+
+```sh
+link-reference -o program crt1.o crti.o crtbeginT.o program.o \
+    --start-group libgcc.a libgcc_eh.a libc.a --end-group crtend.o crtn.o
+```
+
+The [static library planner](../verification/LinkStaticImage.lean) handles a
+fixed x86-64 link when a selected file has an IFUNC definition, an unwind
+section outside the [simple profile](#frame-records), or an undefined weak
+TLS name. It also takes a link with TLS or LLVM unwind sections and a
+`crtend.o` terminator. It combines GOT slots, TLS, notes, startup arrays and
+linker-defined names in one layout. Other links keep their earlier planner,
+so their images and audits do not change.
+
+The planner first [rewrites private copies](../verification/LinkStaticEdit.lean)
+of the selected objects. Each copy is read back and must hold the same
+sections, bytes and symbols apart from the listed edits.
+[`link_correct`](../verification/LinkStaticProofs.lean) states that a written
+image satisfies the checked plan, and that its unwind and IFUNC tables hold
+when read from the image itself.
+
+These images support `-o` and `--check`. `--audit` and `--repair` report that
+they are unsupported. A placement script, explicit PHDRS, `--runtime` or
+`-static-pie` selects the other planners, which still reject IFUNC
+definitions and general unwind records.
+
+### IFUNC tables
+
+A resolver runs at startup, so no use of the function can bind to its
+final address. The [lowering](../verification/LinkStaticIfunc.lean) gives each
+winning definition a 16-byte stub in `.iplt` that jumps through a slot in
+`.igot.plt`. The stub becomes the function's address. Calls, stored
+pointers and GOT entries in every file therefore agree. GNU ld does the
+same for non-PIC references. Local, weak, hidden and COMDAT definitions
+follow the usual resolution rules, and losing definitions get no stub.
+
+`.rela.iplt` holds one IRELATIVE record per stub between `__rela_iplt_start`
+and `__rela_iplt_end`. [`dispatch`](../verification/LinkStaticProofs.lean)
+follows a function's address through the loaded bytes to its slot. After
+the records have run, the slot holds what that function's own resolver
+returned. `stub_addresses` shows that two functions never share a stub.
+
+### Unwind record streams
+
+glibc and libgcc use several CIEs in one file, personality routines,
+LSDAs and signal frames. The [stream reader](../verification/LinkCfiStream.lean)
+checks the record boundaries and CIE references and parses the `R`, `P`, `L`
+and `S` augmentations. Every relocation must be a PC32 field that the
+augmentation describes, and every function must fit in its code section.
+Pointers use four-byte PC-relative encodings. The instructions stay opaque
+and are copied unchanged.
+
+`crtbeginT.o` registers the table by its first address, and libgcc then
+walks it up to a zero length. The [output](../verification/LinkStaticFrames.lean)
+has no gaps between inputs, puts the terminator last and keeps it through
+GC. `unwind_table` proves that the records cover the section exactly.
+GC drops the FDEs of discarded functions. A live function keeps the LSDA and
+personality routine that its FDE names, although no code refers to them.
+
+### Undefined weak TLS names
+
+glibc refers to optional locale data through undefined weak TLS symbols.
+Their local-exec fields [keep the addend alone](../verification/LinkStaticTls.lean),
+as in LLD. GNU ld subtracts the thread pointer. glibc tests another symbol
+before it uses such a value. Access through a GOT slot is an error.
+
+[The tests](../verification/link_static_libc.py) take the inputs from the
+command that `gcc -static` or `g++ -static` prints. They compare programs using
+stdio, `malloc`, `qsort`, `libm`, threads, cancellation, signals and C++
+exceptions with GNU ld and Bald, with and without GC. Smaller cases cover
+each IFUNC binding in three code models and compare the unwind records of
+each function. Controls damage every record field and the finished tables.
+
 ## The claims
 
 * [link_complete](../verification/LinkReferenceInput.lean) characterizes
@@ -2454,8 +2539,9 @@ exception data.
   for the count and every header offset. The width is four or eight
   bytes, respectively. The [shared decoder](../verification/DynThinIndex.lean)
   pairs consecutive words with consecutive, bounded, NUL-terminated names.
-  The static reader requires nonempty names and permits only a single
-  alignment NUL after them. A file containing only the archive magic
+  The static reader requires nonempty names and permits only alignment
+  after them, fewer than eight NUL bytes. rustc rounds an empty map to
+  eight bytes. A file containing only the archive magic
   represents an empty archive.
 * [physical_member](../verification/LinkReferenceArchive.lean) traces
   each archive input back to its file number in the group, local
@@ -4275,7 +4361,7 @@ global `STT_OBJECT` and `STT_COMMON` tentative definitions,
 [excluded sections](#excluded-sections), [link-order metadata](#link-order-metadata),
 [allocated notes](#allocated-elf-notes), [GNU x86 properties](#gnu-x86-properties),
 optional section GC, the frame records
-described above and x86-64 RELA types 8, 16, 32, 32S, 64, PC8, PC16,
+described above, [static C library programs](#static-c-library-programs) and x86-64 RELA types 8, 16, 32, 32S, 64, PC8, PC16,
 PC32, PC64, PLT32, SIZE32 and SIZE64. The [narrow field tests](../verification/link_reference_narrow.py)
 exercise a short branch into an archive member, signed displacements,
 weak and null symbol operands, overflow, repair and stripped audits.

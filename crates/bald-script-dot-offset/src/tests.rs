@@ -3,7 +3,7 @@
 //! Location symbols (`outside`, `rel_sym`, `x_align`) are the exception:
 //! GNU ld reads them as numbers there (PR 32867); Bald, like ld.lld 18,
 //! reads them as addresses, which here moves `.` backwards, an error.
-use super::is_offset;
+use super::{eval_assignment, is_offset};
 use bald_script_env::{BaseEnv, SectionRef};
 use bald_script_sections::{Command, SecCommand, Sections};
 
@@ -141,4 +141,44 @@ fn sane_expressions_keep_sections_outside() {
     assert!(!offset("rel_sym", true));
     assert!(!offset("outside", true));
     assert!(offset("abs_sym", true));
+}
+
+/// ld.lld's own name reads a number as ld.lld does wherever ld.lld accepts
+/// it, from `.` on, and as GNU ld's offset where ld.lld fails. Other names
+/// with LLD semantics always read an offset.
+#[test]
+fn lld_reads_a_number_behind_dot_as_an_offset() {
+    struct Placed;
+    impl BaseEnv for Placed {
+        fn lld(&self) -> bool {
+            true
+        }
+        fn dot(&self) -> u64 {
+            0x3010
+        }
+        fn symbol(&self, _: &[u8]) -> Option<u64> {
+            None
+        }
+        fn section(&self, _: &[u8]) -> Option<(u64, u64)> {
+            Some((0x3000, 0x10))
+        }
+        fn headers_size(&self) -> u64 {
+            0
+        }
+        fn max_page_size(&self) -> u64 {
+            0x1000
+        }
+        fn common_page_size(&self) -> u64 {
+            0x1000
+        }
+    }
+    for (number, own_name) in [(0x20, 0x3020), (0x300f, 0x600f), (0x3010, 0x3010), (0x3011, 0x3011)] {
+        for (dot_addresses, want) in [(true, own_name), (false, 0x3000 + number)] {
+            let mut script = Sections::default();
+            script.dot_addresses = dot_addresses;
+            let expr = bald_script_expr::Expr::Num(number);
+            let value = eval_assignment(&expr, &Placed, Some(&".test".into()), true, &script).unwrap().0;
+            assert_eq!(value, want, "`. = {number:#x}`, {dot_addresses}");
+        }
+    }
 }

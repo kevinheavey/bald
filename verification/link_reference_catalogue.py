@@ -4,7 +4,7 @@ from pathlib import Path
 
 from link_reference_sections import stripped
 from link_reference_static import images
-from link_reference_tools import assemble, require, run, symbols
+from link_reference_tools import assemble, execute, require, run, symbols
 
 
 def check_catalogue(ref, producers):
@@ -81,15 +81,20 @@ def check_catalogue(ref, producers):
                 table = symbols(out)
                 require(selected in table and dormant not in table, out)
         for symbol, msg in [
-            ("dispatch", "unsupported external symbol"),
-            ("fetch", "unsupported TLS binding"),
             ("trampoline", "unsupported stack request"),
         ]:
             for stages in [[path], ["--start-group", path, "--end-group", tail]]:
                 run(ref, "-o", "bad-catalogue", "-u", symbol, start, *stages, failure=msg)
                 require(not Path("bad-catalogue").exists(), (symbol, "loaded unsupported member"))
+        # Selecting the resolver or the undefined weak TLS name is valid.
+        for symbol in ("dispatch", "fetch"):
+            for n, stages in enumerate([[path], ["--start-group", path, "--end-group", tail]]):
+                out = Path(f"catalogue-{name}-{symbol}-{n}")
+                run(ref, "-o", out, "-u", symbol, start, *stages)
+                execute(out, 42)
+                require(symbol in symbols(out), (symbol, "missing selected member"))
         run(ref, "-o", "bad-catalogue", start, "--whole-archive", path, "--no-whole-archive",
-            failure="GNU IFUNC definition")
+            failure="unsupported stack request")
         original = bytearray(Path(path).read_bytes())
         for key in [b"current\0", b"dispatch\0"]:
             data = original.copy()

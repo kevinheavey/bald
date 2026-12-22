@@ -66,16 +66,30 @@ def place (opts : Options) (j : Job) : ResultOf Stage := do
     else ⟨0,0⟩
   settle opts j 16 sizes
 
+/-- TPOFF measures from the thread pointer and DTPOFF from the start of
+the block. A GOTTPOFF field locates its slot and has no base here. -/
+def tlsBase (tp start : Nat) : Option Nat → Option Nat
+  | none => some tp
+  | some code => if moduleOffset code then some start else none
+
+def lowerTls (resolve : Resolve) (tp start : Nat) (p : Part) (a : Site) : Site :=
+  match tlsBase tp start (p.got.lookup a.offset) with
+  | some base => Tls.lower resolve base a
+  | none => a
+
 /-- Substitute the actual frame stream and lower TPOFF32/64 using the
 same variant-II rounding and selected symbol types as fixed executables. -/
 def lower (j : Job) (os : List Packing.OutputSection) (data : ScriptFrames.Data) : Job :=
-  let tp := ((Scripted.header os).map Mir.threadPointer).getD 0
+  let header := Scripted.header os
+  let tp := (header.map Mir.threadPointer).getD 0
+  let start := (header.map Mir.Header.vaddr).getD 0
   let parts := j.parts.map fun p =>
     let block := if p.block.unwind then
         (data.blocks.find? (fun b => b.id == p.block.id)).getD p.block
-      else Tls.lowerBlock (LinkResolve.lookup j.source.input) tp p.block
+      else { p.block with
+        sites := p.block.sites.map (lowerTls (LinkResolve.lookup j.source.input) tp start p) }
     {p with block}
-  {j with parts}
+  {j with parts, threadPointer := some tp}
 
 structure Extra where
   start : Nat

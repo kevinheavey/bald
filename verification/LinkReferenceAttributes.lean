@@ -39,6 +39,7 @@ theorem attributes {inputs} (src : Origin inputs p idx b f s) : Attributes p idx
   intro frame
   change isUnwind name = true at frame
   simpa only [rowOffsets,frame,Bool.not_true,Bool.false_or,show (ReadMode.reference == .reference) = true from rfl,
+    show (ReadMode.reference == .picRuntime) = false from rfl,Bool.false_and,Bool.or_false,
     Bool.true_or,Bool.true_and,Bool.or_eq_true] using last
 
 /-- No retained part can come from an input section marked SHF_EXCLUDE.

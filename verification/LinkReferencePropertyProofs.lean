@@ -58,6 +58,44 @@ theorem used (os : List Object) (bit : Nat) {k : Nat} (kind : k ∈ usedKinds) :
   cases present : os.all (fun o => (o.properties.lookup k).isSome) <;>
     simp [value,size,feature,kind,or_bits,present]
 
+/-- Notes within one file unite their words. An empty or absent note
+therefore never removes a feature that another note of the file sets. -/
+theorem united (xs : List Rows) (bit : Nat) {k : Nat} (word : k ≠ stackSize) :
+    ((entry k xs).getD 0).testBit bit = true ↔
+      ∃ rows ∈ xs, ((rows.lookup k).getD 0).testBit bit = true := by
+  have go (acc : Option Nat) :
+      ((xs.foldl (entry.step k) acc).getD 0).testBit bit = true ↔
+        (acc.getD 0).testBit bit = true ∨
+          ∃ rows ∈ xs, ((rows.lookup k).getD 0).testBit bit = true := by
+    induction xs generalizing acc with
+    | nil => simp
+    | cons rows xs ih =>
+      rw [List.foldl_cons,ih]
+      cases h : rows.lookup k <;> simp [entry.step,h,word,Nat.testBit_or,or_assoc]
+  simpa [entry] using go none
+
+/-- The last stack request in a file replaces the earlier ones. -/
+theorem last_stack (xs : List Rows) (rows : Rows) :
+    entry stackSize (xs ++ [rows]) = (rows.lookup stackSize).or (entry stackSize xs) := by
+  cases h : rows.lookup stackSize <;> simp [entry,entry.step,h]
+
+/-- Several notes give one row per property, in descriptor order. -/
+theorem joined {xs : List Rows} (many : xs.length ≠ 1) (k v : Nat) :
+    (k,v) ∈ join xs ↔ k ∈ kinds ∧ entry k xs = some v := by
+  have eq : join xs = kinds.filterMap fun k => (entry k xs).map (k,·) := by
+    unfold join
+    split
+    · simp at many
+    · rfl
+  rw [eq,List.mem_filterMap]
+  constructor
+  · rintro ⟨c,mem,h⟩
+    obtain ⟨w,hit,same⟩ := Option.map_eq_some_iff.mp h
+    cases same
+    exact ⟨mem,hit⟩
+  · rintro ⟨mem,hit⟩
+    exact ⟨k,mem,by simp [hit]⟩
+
 theorem listed (i : Input) (k bits : Nat) :
     (k,bits) ∈ merged i ↔ k ∈ kinds ∧ value k (files i) = bits ∧ retain k (files i) bits := by
   rw [merged,List.mem_filterMap]

@@ -31,6 +31,7 @@
 
 use anyhow::{Context, Result};
 use bald_elf_abi::{Ehdr, Rela, Shdr, Sym};
+use bald_elf_crel::CrelTable;
 use bald_elf_ppc64_abi::{EF_PPC64_ABI, R_PPC64_ADDR64, R_PPC64_TOC};
 use bald_elf_types::{
     ET_REL, SHF_GROUP, SHF_LINK_ORDER, SHN_LORESERVE, SHN_UNDEF, SHN_XINDEX, SHT_CREL, SHT_GROUP, SHT_LLVM_ADDRSIG,
@@ -128,6 +129,8 @@ pub fn growth_bound(headers: &[Shdr], shstrndx: usize, data: &[u8]) -> usize {
                 // A section symbol each.
                 tables += size(h) / 8 * size_of::<Sym>();
             }
+            // A compact relocation table may be expanded.
+            SHT_CREL => tables += crel(data, h).map_or(0, |t| t.count() * size_of::<Rela>() + 8),
             _ => {}
         }
     }
@@ -151,6 +154,44 @@ fn in_place<'a>(data: &'a [u8], header: &Shdr, name: &str) -> Result<&'a [Rela]>
         .get(offset..offset.saturating_add(size))
         .with_context(|| format!("{name}: a section is outside the file"))?;
     Ok(bytemuck::cast_slice(bytes))
+}
+
+fn crel<'a>(data: &'a [u8], header: &Shdr) -> Option<CrelTable<'a>> {
+    let at = usize::try_from(header.sh_offset).ok()?;
+    CrelTable::parse(data.get(at..at.checked_add(usize::try_from(header.sh_size).ok()?)?)?).ok()
+}
+
+/// Replace compact relocation tables by the RELA ones the rewrite edits: all
+/// of them for an object with descriptors, else those with a symbol-less
+/// `R_PPC64_TOC`. The parser diagnoses a malformed table, which stays.
+fn expand_crel(
+    image: &mut (impl Image + ?Sized),
+    headers: &mut [Shdr],
+    len: &mut usize,
+    name: &str,
+    descriptors: bool,
+) -> Result<bool> {
+    let mut expanded = false;
+    for header in headers.iter_mut().filter(|h| h.sh_type == SHT_CREL) {
+        let out = image.prefix(*len).context("truncated PPC64 image")?;
+        let Some(table) = crel(out, header) else { continue };
+        let Ok(rows) = table.decode() else { continue };
+        if !descriptors && !rows.iter().any(|r| r.rtype() == R_PPC64_TOC) {
+            continue;
+        }
+        anyhow::ensure!(
+            rows.is_empty() || table.explicit().is_some(),
+            "{name}: CREL relocations without addends are not supported for ppc64 .opd or TOC references"
+        );
+        let bytes: &[u8] = bytemuck::cast_slice(&rows);
+        header.sh_offset = append(image, len, bytes)? as u64;
+        header.sh_size = bytes.len() as u64;
+        header.sh_type = SHT_RELA;
+        header.sh_addralign = 8;
+        header.sh_entsize = size_of::<Rela>() as u64;
+        expanded = true;
+    }
+    Ok(expanded)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -206,7 +247,7 @@ pub fn prepare_image(
         0 => first.sh_size as usize,
         n => n as usize,
     };
-    let headers: Vec<Shdr> = (0..shnum)
+    let mut headers: Vec<Shdr> = (0..shnum)
         .map(|i| read(out, shoff + i * 64))
         .collect::<Option<_>>()
         .with_context(|| format!("{name}: section header table is outside the file"))?;
@@ -250,6 +291,8 @@ pub fn prepare_image(
                 && c_str(out, names.saturating_add(h.sh_name as usize)) == b".opd"
         })
         .collect();
+    let expanded = expand_crel(image, &mut headers, &mut len, name, !opds.is_empty())?;
+    let out = image.prefix(len).context("truncated PPC64 image")?;
     // Only a table the rewrite may change is parsed (and written back): one
     // that `.opd`'s descriptors own, or that names an `.opd` by its section
     // symbol, or has a symbol-less `R_PPC64_TOC`. Every other one — nearly
@@ -286,7 +329,7 @@ pub fn prepare_image(
     }
     let sectioned = object.add_section_symbols(out, symtab, name)?;
     let toc = object.point_toc_at_symbol(out, symtab);
-    if !split && toc == TocRewrite::Unchanged && !aliases {
+    if !split && toc == TocRewrite::Unchanged && !aliases && !expanded {
         return Ok(len);
     }
     for (section, list) in &object.relas {
@@ -694,6 +737,13 @@ pub fn needs_toc_normalization(data: &[u8]) -> bool {
         let Some(header) = read::<Shdr>(data, (ehdr.e_shoff as usize).saturating_add(index * 64)) else {
             return false;
         };
+        if header.sh_type == SHT_CREL
+            && crel(data, &header)
+                .and_then(|table| table.decode().ok())
+                .is_some_and(|rows| rows.iter().any(|r| r.rtype() == R_PPC64_TOC))
+        {
+            return true;
+        }
         if header.sh_type == SHT_RELA {
             let at = header.sh_offset as usize;
             if let Some(bytes) = data.get(at..at.saturating_add(header.sh_size as usize))

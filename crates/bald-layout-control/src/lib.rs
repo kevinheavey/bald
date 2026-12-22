@@ -164,6 +164,10 @@ pub struct LayoutControl {
     /// Linking as ld.lld, whose defaults differ from GNU ld's (see
     /// [`LayoutControl::builtin_separate_code`]).
     pub ld_lld: bool,
+    /// Run by ld.lld's own name rather than one that only shares its
+    /// semantics (`ld`, `ld.gold`): a number assigned to `.` inside a script
+    /// section is an address where ld.lld accepts it.
+    pub dot_addresses: bool,
 }
 
 impl LayoutControl {

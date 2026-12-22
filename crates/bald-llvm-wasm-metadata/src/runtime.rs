@@ -30,11 +30,16 @@ impl Runtime {
             intrinsic,
         })
     }
+    /// Pass each name `query`, one of this helper's readers, finds in
+    /// `bitcode` to `names`; whether it could read the bitcode.
+    fn read(query: Read, bitcode: &[u8], names: &mut Names) -> bool {
+        // SAFETY: the synchronous callback borrows live buffers and retains
+        // only copies; the caller's Reader keeps LLVM loaded.
+        unsafe { query(bitcode.as_ptr().cast(), bitcode.len(), names.context(), emit) == 1 }
+    }
     pub fn comdats(&self, bytes: &[u8]) -> Result<Vec<Vec<u8>>> {
         let mut names = Names::default();
-        // SAFETY: synchronous callback borrows live buffers; Reader retains LLVM.
-        let status = unsafe { (self.bitcode_comdats)(bytes.as_ptr().cast(), bytes.len(), names.context(), emit) };
-        anyhow::ensure!(status == 1, "cannot read bitcode COMDATs");
+        anyhow::ensure!(Self::read(self.bitcode_comdats, bytes, &mut names), "cannot read bitcode COMDATs");
         Ok(names.values)
     }
     pub fn symbols(&self, triple: &[u8], inputs: &[&[u8]], producer: &[u8]) -> Result<Vec<String>> {
@@ -60,10 +65,7 @@ impl Runtime {
                 }
                 Ok(None) => {
                     // A missing/incompatible table requires LLVM reconstruction.
-                    // SAFETY: input, callback state and library remain live.
-                    let status =
-                        unsafe { (self.bitcode_symbols)(bytes.as_ptr().cast(), bytes.len(), used.context(), emit) };
-                    if status != 1 {
+                    if !Self::read(self.bitcode_symbols, bytes, &mut used) {
                         readable = false;
                         break;
                     }

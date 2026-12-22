@@ -1,3 +1,4 @@
+use bald_script_decls::Contents;
 use bald_script_expr::Expr;
 fn parse(text: &str) -> bald_script_types::Script {
     bald_script::parse(text).unwrap()
@@ -23,10 +24,10 @@ fn memory_regions_and_load_addresses_parse() {
     // Unassigned executable/read-only sections select the first `rx`
     // region; writable initialized and NOBITS sections skip it and select
     // `rwx`.
-    assert_eq!(sec.implicit_region(false, true, true, true), Some(b"flash".as_slice()));
-    assert_eq!(sec.implicit_region(false, true, false, true), Some(b"flash".as_slice()));
-    assert_eq!(sec.implicit_region(true, true, false, true), Some(b"ram".as_slice()));
-    assert_eq!(sec.implicit_region(true, true, false, false), Some(b"ram".as_slice()));
+    assert_eq!(sec.implicit_region(false, true, true, Contents::Initialized), Some(b"flash".as_slice()));
+    assert_eq!(sec.implicit_region(false, true, false, Contents::Initialized), Some(b"flash".as_slice()));
+    assert_eq!(sec.implicit_region(true, true, false, Contents::Initialized), Some(b"ram".as_slice()));
+    assert_eq!(sec.implicit_region(true, true, false, Contents::Nobits), Some(b"ram".as_slice()));
     let data = sec.output(b".data").unwrap();
     assert_eq!(data.region.as_deref(), Some(b"ram".as_slice()));
     assert_eq!(data.lma_region.as_deref(), Some(b"flash".as_slice()));
@@ -44,8 +45,8 @@ fn negated_memory_attributes_exclude_executable_sections() {
          SECTIONS { .text : { *(.text) } }",
     );
     let sec = s.sections.unwrap();
-    assert_eq!(sec.implicit_region(false, true, true, true), Some(b"rom".as_slice()));
-    assert_eq!(sec.implicit_region(true, true, false, true), Some(b"ram".as_slice()));
-    assert_eq!(sec.implicit_region(true, true, false, false), Some(b"ram".as_slice()));
-    assert_eq!(sec.implicit_region(true, true, true, true), Some(b"rom".as_slice()));
+    assert_eq!(sec.implicit_region(false, true, true, Contents::Initialized), Some(b"rom".as_slice()));
+    assert_eq!(sec.implicit_region(true, true, false, Contents::Initialized), Some(b"ram".as_slice()));
+    assert_eq!(sec.implicit_region(true, true, false, Contents::Nobits), Some(b"ram".as_slice()));
+    assert_eq!(sec.implicit_region(true, true, true, Contents::Initialized), Some(b"rom".as_slice()));
 }

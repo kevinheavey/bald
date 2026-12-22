@@ -21,7 +21,7 @@ def operandOffset (j : Job) (l : Layout) (p : Part) (a : Site) (relax : Bool)
     ((value : Int) - (if moving j a.key then bias else 0) - base) % modulus
 
 theorem eliminated (site : a ∈ p.block.sites) (row : p.got.lookup a.offset = some code)
-    (slot : needsBase code = false) (direct : keeps (uses j relax p) a = false) :
+    (slot : slotless code = false) (direct : keeps (uses j relax p) a = false) :
     relax = true ∧ moving j a.key = true ∧ relaxAt p a code ≠ [] := by
   have use : Use.mk a (if relax && relaxable j a.key then relaxAt p a code else []) ∈ uses j relax p := by
     refine List.mem_filterMap.mpr ⟨a,site,?_⟩
@@ -37,13 +37,13 @@ theorem eliminated (site : a ∈ p.block.sites) (row : p.got.lookup a.offset = s
   · have conflict := (keeps_iff ..).mpr use
     simp [direct] at conflict
 
-theorem operand_offset (live : p ∈ j.parts) (site : a ∈ p.block.sites)
-    (row : p.got.lookup a.offset = some code) (slot : needsBase code = false)
+theorem operand_offset (plain : j.threadPointer = none) (live : p ∈ j.parts) (site : a ∈ p.block.sites)
+    (row : p.got.lookup a.offset = some code) (slot : slotless code = false)
     (pc : a.kind = .pc32) (addend : a.addend = -4) (valid : Valid image)
     (mem : lowerSite j l got keys p (uses j relax p) a ∈ image.fields)
     (read : a.key ∈ gotKeys j relax →
       LoadedPointer b e bias ops (got.address + 8 * keys.idxOf a.key)
-        (symbolValue j l a.key) (moving j a.key)) :
+        (slotValue j l a.key) (moving j a.key)) :
     operandOffset j l p a relax image b e bias ops =
       (((a.key.bind (LinkResolve.lookup j.source.input)).map (·.value)).getD 0 : Nat) % modulus := by
   cases kept : keeps (uses j relax p) a with
@@ -58,13 +58,13 @@ theorem operand_offset (live : p ∈ j.parts) (site : a ∈ p.block.sites)
       rw [call_ok valid indirectField (.inl pc) addend]
       simp [indirect,pc]
     simp only [operandOffset,kept,ite_true,dest,Int.toNat_natCast]
-    exact observed_offset (read member)
+    exact observed_offset plain (read member)
   | false =>
     have move := (eliminated site row slot kept).2.1
-    simp only [needsBase,Bool.or_eq_false_iff] at slot
+    simp only [slotless,needsBase,Bool.or_eq_false_iff] at slot
     have plain : place l (LinkResolve.lookup j.source.input) a ∈ image.fields := by
       simpa only [lowerSite,kept,pc,show (Kind.pc32 == .literal) = false by rfl,
-        row,Option.getD_some,viaBase,slot.1,slot.2,Bool.false_eq_true,ite_false] using mem
+        row,Option.getD_some,viaBase,slot.1.1,slot.1.2,Bool.false_eq_true,ite_false] using mem
     have dest := call_ok valid plain (.inl pc) addend
     simp only [operandOffset,kept,Bool.false_eq_true,ite_false,dest,move,ite_true,Int.toNat_natCast]
     simp only [place,targetFor,pc,Kind.isSize,Bool.false_eq_true,ite_false]
@@ -81,7 +81,7 @@ theorem operand_agrees {r : Request} {opts : Options} {other : ByteArray}
     ∃ l actual, ∃ plan : Plan, ∃ e g : Parsed, (actual = opts.relax ∨ actual = false) ∧
       plan.ValidFile b ∧ Relr.Elf.parse b = .ok e ∧ Relr.Elf.parse other = .ok g ∧
       ∀ q ∈ j.parts, ∀ s ∈ q.block.sites, ∀ tag, q.got.lookup s.offset = some tag →
-      needsBase tag = false → s.kind = .pc32 → s.addend = -4 →
+      slotless tag = false → s.kind = .pc32 → s.addend = -4 →
       ∀ a c (left right : List Relr.Mixed.Action), left.Perm e.ops → right.Perm g.ops →
         operandOffset j l q s actual (plan.image b) b e a left =
           operandOffset j x.layout q s relax (Audit.image j other x relax) other g c right := by
@@ -101,10 +101,11 @@ theorem operand_agrees {r : Request} {opts : Options} {other : ByteArray}
       (Audit.image j other x relax).fields := by
     apply List.mem_append_left
     refine List.mem_flatMap.mpr ⟨q,live,List.mem_map.mpr ⟨s,site,?_⟩⟩
-    simp [Audit.lowered,Audit.offsetKind,pc,row,slot]
-  have first := operand_offset live site row slot pc addend valid.2 linkedField
+    simp only [slotless,Bool.or_eq_false_iff] at slot
+    simp [Audit.lowered,Audit.offsetKind,pc,row,slot.1]
+  have first := operand_offset (input_plain source) live site row slot pc addend valid.2 linkedField
     (fun member => loaded a left hl s.key member)
-  refine first.trans (operand_offset live site row slot pc addend external otherField ?_).symm
+  refine first.trans (operand_offset (input_plain source) live site row slot pc addend external otherField ?_).symm
   intro member
   simpa only [List.idxOf_nil,Nat.mul_zero,Nat.add_zero] using
     Audit.pie_slot audited member read c right hr

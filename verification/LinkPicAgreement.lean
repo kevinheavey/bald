@@ -15,11 +15,40 @@ def observedOffset (j : Job) (l : Layout) (k : Key) (b : ByteArray) (e : Parsed)
   let base := (d.map fun defn => (atId l defn.sectionId).address).getD 0
   ((mem addr : Int) - (if moving j k then bias else 0) - base) % modulus
 
+/-- A job read from the inputs has no TLS template yet. Its slots all
+hold addresses. The runtime planner supplies a thread pointer later. -/
+theorem input_plain {r : Request} {j : Job} (ok : input r = .ok j) : j.threadPointer = none := by
+  obtain ⟨_,_,ok⟩ := bind_read ok
+  obtain ⟨_,_,ok⟩ := bind_read ok
+  obtain ⟨_,_,ok⟩ := bind_read ok
+  obtain ⟨_,read,ok⟩ := bind_read ok
+  obtain ⟨_,_,ok⟩ := bind_read ok
+  simp only [pure,Except.pure,Except.ok.injEq] at ok
+  subst j
+  obtain ⟨_,_,read⟩ := bind_read read
+  unfold selectParts at read
+  dsimp only at read
+  split at read
+  · obtain ⟨_,_,read⟩ := bind_read read
+    obtain ⟨_,_,read⟩ := bind_read read
+    obtain ⟨_,_,read⟩ := bind_read read
+    simp only [pure,Except.pure,Except.ok.injEq] at read
+    rw [← read]
+  · contradiction
+
+theorem slot_plain {j : Job} (l : Layout) (k : Key) (plain : j.threadPointer = none) :
+    slotValue j l k = symbolValue j l k := by
+  unfold slotValue
+  rw [plain]
+  cases k.bind (LinkResolve.lookup j.source.input) <;> rfl
+
 theorem observed_offset {j : Job} {l : Layout} {k : Key} {b : ByteArray} {e : Parsed}
     {bias addr : Nat} {ops : List Relr.Mixed.Action}
-    (h : LoadedPointer b e bias ops addr (symbolValue j l k) (moving j k)) :
+    (plain : j.threadPointer = none)
+    (h : LoadedPointer b e bias ops addr (slotValue j l k) (moving j k)) :
     observedOffset j l k b e bias ops addr =
       (((k.bind (LinkResolve.lookup j.source.input)).map (·.value)).getD 0 : Nat) % modulus := by
+  rw [slot_plain l k plain] at h
   obtain ⟨_,_,same⟩ := h
   unfold observedOffset
   dsimp only
@@ -52,6 +81,7 @@ theorem agrees {r : Request} {opts : Options} {b other : ByteArray} {j : Job}
   intro k inRef inOther a c left right hl hr
   have first := loaded a left hl k inRef
   have second := Audit.pie_slot audited inOther read c right hr
-  exact ⟨first.2.1.trans second.2.1.symm,(observed_offset first).trans (observed_offset second).symm⟩
+  exact ⟨first.2.1.trans second.2.1.symm,(observed_offset (input_plain source) first).trans
+    (observed_offset (input_plain source) second).symm⟩
 
 end LinkReference.Pic

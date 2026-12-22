@@ -372,6 +372,10 @@ fn widen_in<'link, const BE: bool, const DEDUP: bool>(
                 (raw / SYM32 * size_of::<Sym>(), size_of::<Sym>() as u64)
             }
             // CREL is byte-oriented and identical in both ELF classes.
+            // SH-4 adds the field's own contents to the record's addend.
+            SHT_CREL if sh_addends && raw != 0 => {
+                return Err(bald_error::unsupported(format!("{name}: CREL relocations are not supported for sh4")));
+            }
             SHT_CREL => (raw, 0),
             SHT_REL | SHT_RELA => {
                 let source = Addends::source(sh_type, sh_addends);

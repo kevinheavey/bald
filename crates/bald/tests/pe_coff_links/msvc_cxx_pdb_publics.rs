@@ -1,5 +1,5 @@
 use crate::support::{link_both, linked_images};
-use bald_test_support_pe::pe::{P, run};
+use bald_test_support_pe::pe::{P, PeCommand, run};
 use std::process::Command;
 
 /// The names of the PDB's `S_PUB32` records.
@@ -43,4 +43,65 @@ __declspec(dllexport) int call_hook(void) { return hook() + 1; }
         bald.iter().any(|name| name == "hook"),
         "bald's PDB has no public for the /ALTERNATENAME alias `hook` (lld-link's has): {bald:?}"
     );
+}
+
+/// A patch that moves functions leaves a jump at each old address. Their
+/// publics have to name the moved bodies, or a debugger gives the code of a
+/// function without other debug records the name of whatever precedes it.
+#[test]
+fn a_patched_functions_public_is_its_moved_body() {
+    let Some(t) = P::requiring(&["llvm-pdbutil"], "clang, llvm-readobj or llvm-pdbutil missing") else {
+        return;
+    };
+    let target = "x86_64-pc-windows-msvc";
+    let compile = |body: &str| {
+        let source = format!(
+            "__declspec(noinline) int first(int a){{ {body} return a*3; }}\n\
+             __declspec(noinline) int second(int a){{ return a*5; }}\n"
+        );
+        t.cc_flags(target, "moved.c", &source, &["-O1"])
+    };
+    let caller = "int first(int),second(int); int entry(void){return first(1)+second(2);}";
+    let caller = t.cc_flags(target, "caller.c", caller, &["-O1"]);
+    let publics = |edited: &std::path::Path, out: &str, cache: &std::path::Path| {
+        let image = t.path(out);
+        let mut command = t.as_lld_link();
+        command
+            .args(["/entry:entry", "/nodefaultlib", "/subsystem:console", "/debug", "/incremental", "--stats"])
+            .env("BALD_CACHE", cache)
+            .arg(edited)
+            .arg(&caller)
+            .path_arg("/out", &image);
+        let output = command.output().unwrap();
+        let log = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert!(output.status.success(), "{log}");
+        let pdb = image.with_extension("pdb");
+        let dump = run(Command::new("llvm-pdbutil").args(["dump", "--publics"]).arg(pdb));
+        // Each function's first bytes at the address its public gives.
+        let image = crate::lld_link_fixture::Image::read(&image);
+        let text = image.sections.iter().find(|s| s.name == b".text").unwrap();
+        let mut lines = dump.lines();
+        let mut found = Vec::new();
+        while let Some(line) = lines.next() {
+            let Some(name) = line.split('`').nth(1).filter(|name| ["first", "second"].contains(name)) else { continue };
+            let (section, offset) = lines.next().unwrap().rsplit_once("= ").unwrap().1.split_once(':').unwrap();
+            assert_eq!(section, "0001");
+            let at = u64::from(text.rva) + offset.trim().parse::<u64>().unwrap();
+            found.push((name.to_owned(), bald_test_support_pe::pe::read_at_rva(&t.path(out), at, 3)));
+        }
+        found.sort();
+        (found, log.contains("patch-link:"))
+    };
+    let cache = t.path("cache");
+    let (before, _) = publics(&compile(""), "out.exe", &cache);
+    for steps in [8, 24] {
+        let body = format!("volatile int q=a; {}", "q+=1; ".repeat(steps));
+        let object = compile(&body);
+        let (patched, was_patched) = publics(&object, "out.exe", &cache);
+        assert!(was_patched, "the edit is patched in place");
+        let (fresh, _) = publics(&object, "fresh.exe", "0".as_ref());
+        assert_eq!(patched, fresh);
+        assert_ne!(patched, before);
+        assert_eq!(patched.len(), 2);
+    }
 }

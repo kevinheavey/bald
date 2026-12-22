@@ -34,7 +34,15 @@ pub fn target_section(
         return Ok((None, absolute_section_number(prepared.order.len(), rtype)));
     };
     let out = prepared.canonical(out);
-    let start = prepared.outsecs[out.index()].rva;
+    // Code adds a thread-local's section offset to its thread's copy of the TLS
+    // template, so it counts from the template even inside another section, as
+    // with link.exe, which merges `.tls` into `.data` by itself. lld-link counts
+    // from the merged section, and its code misses the variable.
+    let tls = prepared.merged_tls.map(|tls| &prepared.outsecs[tls.index()]);
+    let start = match tls.filter(|tls| target.rva.checked_sub(tls.rva).is_some_and(|offset| offset < tls.size)) {
+        Some(tls) => tls.rva,
+        None => prepared.outsecs[out.index()].rva,
+    };
     // A script can name an address before the first section it places, such as
     // that of a section dropped as empty.
     if target.rva < start && !prepared.script_outputs.is_empty() {

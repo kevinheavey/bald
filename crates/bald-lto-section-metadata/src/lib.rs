@@ -5,13 +5,13 @@ use anyhow::Result;
 use bald_llvm_irsymtab::{bitstream, sections};
 use reader::Reader;
 use rustc_hash::FxHashSet;
+use std::sync::Arc;
 
 use bald_lto_control::Control;
 pub struct Policy {
     plugin: String,
     reader: Option<Reader>,
     roots: FxHashSet<Vec<u8>>,
-    owned: Vec<std::sync::Arc<[u8]>>,
     pub needed: bool,
 }
 impl Policy {
@@ -26,7 +26,6 @@ impl Policy {
                         _ => None,
                     })
                     .collect(),
-                owned: Vec::new(),
                 needed: false,
             })
         })
@@ -34,32 +33,33 @@ impl Policy {
     pub fn set_roots(&mut self, roots: &[String]) {
         self.roots = roots.iter().map(|s| s.as_bytes().to_vec()).collect();
     }
-    pub fn prepare<'a>(&'a mut self, data: &'a [u8]) -> Result<&'a [u8]> {
+    pub fn prepare(&mut self, data: &[u8]) -> Result<()> {
         if !bitcode(data) {
-            return Ok(data);
+            return Ok(());
         }
         let tables = bitstream::extract(data)?;
         self.needed |= match sections::has_c_identifier(tables.symbols, tables.strings)? {
             Some(found) => found,
             None => bitstream::has_c_identifier_section(data)?,
         };
-        Ok(data)
+        Ok(())
     }
-    pub fn codegen<'a>(&'a mut self, data: &'a [u8]) -> Result<&'a [u8]> {
+    /// The module to compile in place of `data`, if its metadata must change.
+    pub fn codegen(&mut self, data: &[u8]) -> Result<Option<Arc<[u8]>>> {
         if !self.needed || !bitcode(data) {
-            return Ok(data);
+            return Ok(None);
         }
         let original = bitstream::extract(data)?;
         match sections::has_c_identifier(original.symbols, original.strings)? {
-            Some(false) => return Ok(data),
+            Some(false) => return Ok(None),
             Some(true)
                 if !sections::has_unreferenced(original.symbols, original.strings, |section| {
                     self.roots.contains(section)
                 })? =>
             {
-                return Ok(data);
+                return Ok(None);
             }
-            None if !bitstream::has_c_identifier_section(data)? => return Ok(data),
+            None if !bitstream::has_c_identifier_section(data)? => return Ok(None),
             _ => {}
         }
         if self.reader.is_none() {
@@ -73,9 +73,7 @@ impl Policy {
                 self.roots.contains(section)
             })?
         };
-        let Some(patched) = patched else { return Ok(data) };
-        self.owned.push(patched.into());
-        Ok(self.owned.last().unwrap())
+        Ok(patched.map(Arc::from))
     }
 }
 fn bitcode(data: &[u8]) -> bool {

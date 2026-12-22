@@ -249,6 +249,14 @@ impl OutputSection {
     pub fn has_fixed_addr(&self) -> bool {
         self.addr.is_some() && self.addr_align().is_none()
     }
+    /// Whether GNU ld makes this section, when no input is in it, for a data
+    /// command and so read-only: an assignment or `FILL` before the command
+    /// makes it writable unless it is `(READONLY)`.
+    pub fn made_by_data(&self) -> bool {
+        let mut statements = self.body.iter().filter(|command| !matches!(command, SecCommand::Input(_)));
+        let data = |command: &SecCommand| matches!(command, SecCommand::Data(_));
+        statements.next().is_some_and(data) || self.readonly && statements.any(data)
+    }
 }
 #[derive(Clone, Debug)]
 pub enum Command {
@@ -412,6 +420,8 @@ pub struct Sections {
     pub classes: Option<Box<Classes>>,
     pub check_assignment_arithmetic: bool,
     pub lld: bool,
+    /// A number assigned to `.` in a section is an address unless it is behind `.`.
+    pub dot_addresses: bool,
     pub pending_inserts: bool,
     /// Keep first-match input claims in source order when INSERT moves outputs.
     pub match_source_order: bool,
@@ -824,9 +834,9 @@ impl Sections {
         writable: bool,
         allocatable: bool,
         executable: bool,
-        initialized: bool,
+        contents: bald_script_decls::Contents,
     ) -> Option<&[u8]> {
-        bald_script_decls::implicit_region(&self.regions, (writable, allocatable, executable, initialized))
+        bald_script_decls::implicit_region(&self.regions, (writable, allocatable, executable, contents))
     }
 
     #[inline]

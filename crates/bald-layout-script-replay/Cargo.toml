@@ -11,6 +11,7 @@ rust-version.workspace = true
 [dependencies]
 bald-elf-section-contracts.workspace = true
 bald-layout-script-empty.workspace = true
+bald-script-sections.workspace = true
 bald-layout-script-state.workspace = true
 bald-layout-merge-types.workspace = true
 bald-elf-types.workspace = true

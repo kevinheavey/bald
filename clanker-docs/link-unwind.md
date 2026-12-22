@@ -1,5 +1,7 @@
 # Checking unwind ranges after static relinking
 
+For ordinary C++ and Rust programs, see [system links](system-link.md#language-runtimes).
+
 A moved function can leave its old frame description in the file with
 a range of zero. A live record that still describes the old address is
 a different matter. Checking that the search table and frame records

@@ -5,7 +5,7 @@ import struct
 
 from link_reference_sections import stripped
 from link_reference_static import images
-from link_reference_tools import assemble, at, named_sections, require, run, symbols
+from link_reference_tools import assemble, at, execute, named_sections, require, run, symbols
 
 
 def check_frame_end(ref, producers):
@@ -67,7 +67,7 @@ def check_frame_end(ref, producers):
     offset, = struct.unpack_from("<Q", data, row+24)
     changes = [(row+32, size) for size in (1, 2, 3, 5, 8)]
     changes += [(offset+i, 1) for i in range(4)]
-    changes += [(row+8, 3), (row+56, 4)]
+    changes += [(row+8, 3)]
     for pos, value in changes:
         bad = bytearray(data)
         bad[pos] = value
@@ -75,6 +75,13 @@ def check_frame_end(ref, producers):
         reason = "expected ordinary code" if pos == row+8 else "unwind record"
         run(ref, "-o", "bad-frame", start, "bad-end.o", failure=reason)
         require(not Path("bad-frame").exists(), pos)
+
+    # The entry size has no meaning for a section that is not mergeable.
+    sized = bytearray(data)
+    sized[row+56] = 4
+    Path("sized-end.o").write_bytes(sized)
+    run(ref, "-o", "sized-frame", start, "sized-end.o")
+    execute(Path("sized-frame"), 42)
 
     relocated = assemble("relocated-end", """
         .section .eh_frame,"a",@progbits

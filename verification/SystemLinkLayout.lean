@@ -1,0 +1,280 @@
+import SystemLinkScan
+
+/-! Output sections and their addresses. A file offset is the address
+minus the base of the image, so each load segment maps one contiguous
+part of the file. Segments with different permissions never share a page. -/
+namespace SystemLink
+open Std
+
+def alignUp (n a : Nat) := (n+a-1)/a*a
+
+/-- Load segments in address order. `sealed` becomes read-only after
+relocation. -/
+inductive Region where
+  | headers | code | constant | sealed | data
+  deriving DecidableEq, Repr, Inhabited
+
+def Region.rank : Region → Nat
+  | .headers => 0 | .code => 1 | .constant => 2 | .sealed => 3 | .data => 4
+
+structure OutputSection where
+  name : String
+  kind : Nat
+  flags : Nat
+  align : Nat := 1
+  stride : Nat := 0
+  region : Region
+  /-- Position within the region. -/
+  order : Nat := 0
+  /-- Atoms with their offsets in the section. -/
+  pieces : Array (Nat × Nat) := #[]
+  size : Nat := 0
+  addr : Nat := 0
+  deriving Inhabited
+
+def OutputSection.tls (s : OutputSection) := s.flags &&& 0x400 != 0
+def OutputSection.zero (s : OutputSection) := s.kind == 8
+/-- Occupies memory in the image itself. -/
+def OutputSection.solid (s : OutputSection) := !(s.tls && s.zero)
+
+/-- Fold the per-function and per-object names made by compilers into
+the usual output name. Every other name is kept. -/
+def outputName (name : String) : String :=
+  let families := [".text",".rodata",".data.rel.ro",".data",".bss.rel.ro",".bss",".tdata",".tbss",".init_array",
+    ".fini_array",".preinit_array",".ctors",".dtors",".gcc_except_table",".ldata",".lbss",".lrodata",".ltext"]
+  let once := [(".gnu.linkonce.t.",".text"),(".gnu.linkonce.r.",".rodata"),(".gnu.linkonce.d.rel.ro.",".data.rel.ro"),
+    (".gnu.linkonce.d.",".data"),(".gnu.linkonce.b.",".bss"),(".gnu.linkonce.td.",".tdata"),(".gnu.linkonce.tb.",".tbss")]
+  let base := match families.find? fun f => name == f || name.startsWith (f++".") with
+    | some f => f
+    | none => ((once.find? fun (p,_) => name.startsWith p).map (·.2)).getD name
+  match base with
+  | ".ctors" => ".init_array"
+  | ".dtors" => ".fini_array"
+  | ".bss.rel.ro" => ".data.rel.ro"
+  | s => s
+
+/-- Smaller priorities run first. Old .ctors sections count down, and
+entries without a number come last. -/
+def priority (name : String) : Nat :=
+  let number := fun (p : String) => (name.dropPrefix? p).bind fun s => s.toString.toNat?
+  match (number ".init_array.").or (number ".fini_array.") with
+  | some n => min n 65536
+  | none => ((number ".ctors.").or (number ".dtors.")).elim 65536 fun n => 65535-n
+
+private def isArray (name : String) := [".preinit_array",".init_array",".fini_array"].contains name
+
+/-- Old constructor tables are walked from the end, unlike arrays. -/
+def backwards (c : Contribution) : Bool :=
+  let is := fun p => c.name == p || c.name.startsWith (p++".")
+  is ".ctors" || is ".dtors"
+
+/-- Reverse a table of words together with its relocations. -/
+def reversed (c : Contribution) : Contribution :=
+  let n := c.size
+  {c with
+    data := ⟨Array.ofFn (n := n) fun i => c.data.data[n-8-i.val/8*8+i.val%8]!⟩
+    relocs := c.relocs.map fun r => {r with offset := n-8-r.offset/8*8+r.offset%8}}
+
+private def region (relro : Bool) (name : String) (c : Contribution) : Region × Nat :=
+  if c.writes then
+    let fixed := c.tls || isArray name || name == ".data.rel.ro" || name == ".jcr"
+    if fixed && relro then
+      (.sealed,if c.tls then 0 else if isArray name then 1 else 2)
+    else (.data,if c.tls then 0 else if isArray name then 1 else if c.zero && !fixed then 9 else 4)
+  else if c.code then (.code,if name == ".init" then 0 else if name == ".fini" then 9 else 5)
+  else if c.kind == 7 then (.headers,1)
+  else (.constant,if name == ".eh_frame" then 8 else if name == ".gcc_except_table" then 9 else 4)
+
+/-- Names of the sections that the linker makes. Contents from an input
+would have to be merged with them. -/
+def reserved : List String :=
+  [".interp",".gnu.hash",".hash",".dynsym",".dynstr",".gnu.version",".gnu.version_d",".gnu.version_r",".rela.dyn",".relr.dyn",
+   ".rela.plt",".plt",".plt.sec",".eh_frame_hdr",".dynamic",".got",".got.plt",".dynrelro",".dynbss",".shstrtab"]
+
+/-- Group the contributions by output name, permission and TLS use. -/
+def collect (p : Plan) : Result (Array OutputSection) := do
+  let mut out : Array OutputSection := #[]
+  let mut members : Array (Array Nat) := #[]
+  let mut at_ : HashMap (String × Nat) Nat := {}
+  for i in [:p.atoms.size] do
+    let c := p.atoms[i]!.data
+    let name := outputName c.name
+    let flags := c.flags &&& 0x407
+    require (!reserved.contains name)
+      s!"{p.link.source.files[p.atoms[i]!.file]!.path}: input section {name} is reserved for the linker"
+    require (!c.tls || c.writes) s!"read-only thread-local section {c.name}"
+    let zero := c.zero && name != ".data.rel.ro"
+    let n := match at_[(name,flags)]? with
+      | some n => n
+      | none => out.size
+    if n == out.size then
+      let (region,order) := region p.options.relro name c
+      let order := if c.tls && zero then order+0 else order
+      out := out.push {name, kind := if zero then 8 else if isArray name then
+          (if name == ".init_array" then 14 else if name == ".fini_array" then 15 else 16)
+          else if c.kind == 7 then 7 else 1, flags, region, order, stride := if isArray name then 8 else 0}
+      members := members.push #[]
+      at_ := at_.insert (name,flags) n
+    else if !zero && out[n]!.zero then
+      let (region,order) := region p.options.relro name {c with kind := 1}
+      out := out.modify n fun s => {s with kind := 1, region, order}
+    members := members.modify n (·.push i)
+  for n in [:out.size] do
+    let s := out[n]!
+    let order := if isArray s.name then
+        (members[n]!.toList.mergeSort fun a b =>
+          decide (priority p.atoms[a]!.data.name ≤ priority p.atoms[b]!.data.name)).toArray
+      else members[n]!
+    let mut size := 0
+    let mut align := if s.name == ".eh_frame" then 8 else 1
+    let mut pieces := #[]
+    for i in order do
+      let c := p.atoms[i]!.data
+      require (!isArray s.name || c.size%8 == 0) s!"invalid size of {c.name}"
+      let start := alignUp size c.align
+      pieces := pieces.push (i,start)
+      size := start+c.size
+      align := max align c.align
+    -- The unwinder reads records up to a zero length word.
+    if s.name == ".eh_frame" then size := size+4
+    out := out.set! n {s with pieces, size, align}
+  return out
+
+/-- A block that the linker makes itself. -/
+def generated (name : String) (kind flags align size stride : Nat) (region : Region) (order : Nat) : OutputSection :=
+  {name, kind, flags, align, stride, region, order, size}
+
+structure Segment where
+  kind : Nat
+  flags : Nat
+  offset : Nat
+  addr : Nat
+  filesz : Nat
+  memsz : Nat
+  align : Nat
+  deriving Inhabited, Repr
+
+structure Layout where
+  base : Nat
+  sections : Array OutputSection
+  at_ : HashMap String Nat
+  /-- The address of each atom of the plan. -/
+  atoms : Array Nat
+  located : HashMap (Nat × Nat) Nat
+  segments : Array Segment
+  /-- Where the TLS template starts and its extent in memory. -/
+  template : Nat
+  thread : Nat
+  /-- End of all loaded file contents. -/
+  fileEnd : Nat
+  deriving Inhabited
+
+def Layout.find? (l : Layout) (name : String) : Option OutputSection :=
+  l.at_[name]?.map (l.sections[·]!)
+
+def Layout.addr (l : Layout) (name : String) : Nat := ((l.find? name).map (·.addr)).getD 0
+def Layout.size (l : Layout) (name : String) : Nat := ((l.find? name).map (·.size)).getD 0
+def Layout.stop (l : Layout) (name : String) : Nat := l.addr name + l.size name
+
+private def order (a b : OutputSection) : Bool :=
+  let key := fun (s : OutputSection) => (s.region.rank*16+s.order)*4 + (if s.tls && s.zero then 1 else 0) +
+    -- Zero-filled data comes last in its segment.
+    (if s.zero && !s.tls && s.region == .data then 2 else 0)
+  decide (key a ≤ key b)
+
+def headerCount (o : Options) (ss : Array OutputSection) : Nat :=
+  let has := fun (p : OutputSection → Bool) => if ss.any p then 1 else 0
+  let loads := ([.code,.constant,.sealed,.data].filter fun r => ss.any fun s => s.region == r && s.solid).length
+  -- The first load, the dynamic table and the stack are always there.
+  3 + loads + (if o.interp.isSome then 2 else 0) + (ss.filter (·.kind == 7)).size +
+    has (·.name == propertyName) + has (·.name == ".eh_frame_hdr") + has (·.tls) + has (fun s => s.region == .sealed && s.solid)
+
+/-- Assign addresses in one pass over the ordered sections. -/
+def arrange (o : Options) (p : Plan) (input : Array OutputSection) : Result Layout := do
+  let ordered := (input.toList.mergeSort order).toArray
+  -- The template begins at a multiple of its alignment, so that offsets
+  -- within it have the alignment asked for by each variable.
+  let tlsAlign := ordered.foldl (fun a s => if s.tls then max a s.align else a) 1
+  let mut firstTls := true
+  let mut aligned := #[]
+  for s in ordered do
+    if s.tls && firstTls then
+      aligned := aligned.push {s with align := tlsAlign}
+      firstTls := false
+    else aligned := aligned.push s
+  let page := aligned.foldl (fun a s => max a s.align) o.pageSize
+  let base := if o.kind.pic then 0 else alignUp 0x400000 page
+  let count := headerCount o aligned
+  let mut pos := base+64+56*count
+  let mut region := Region.headers
+  let mut tlsEnd := 0
+  let mut placed := #[]
+  for s in aligned do
+    if s.region != region then
+      pos := alignUp pos page
+      region := s.region
+    if s.tls && s.zero then
+      -- Zero-filled TLS has a place in the template but none in memory.
+      let addr := alignUp (max pos tlsEnd) s.align
+      placed := placed.push {s with addr}
+      tlsEnd := addr+s.size
+    else
+      let addr := alignUp pos s.align
+      placed := placed.push {s with addr}
+      pos := addr+s.size
+      if s.tls then tlsEnd := pos
+  let ss := placed
+  let mut segments : Array Segment := #[]
+  let seg := fun (kind flags align : Nat) (xs : Array OutputSection) =>
+    let start := (xs[0]!).addr
+    let files := xs.filter fun s => !s.zero
+    let stop := files.foldl (fun n s => max n (s.addr+s.size)) start
+    let mem := xs.foldl (fun n s => max n (s.addr+s.size)) start
+    Segment.mk kind flags (start-base) start (stop-start) (mem-start) align
+  if o.interp.isSome then
+    segments := segments.push ⟨6,4,64,base+64,56*count,56*count,8⟩
+    segments := segments.push (seg 3 4 1 (ss.filter (·.name == ".interp")))
+  let heads := ss.filter (·.region == .headers)
+  let stop := heads.foldl (fun n s => max n (s.addr+s.size)) (base+64+56*count)
+  segments := segments.push ⟨1,4,0,base,stop-base,stop-base,page⟩
+  for r in [Region.code,.constant,.sealed,.data] do
+    let xs := ss.filter fun s => s.region == r && s.solid
+    if xs.isEmpty then continue
+    let flags := 4 ||| (if r.rank ≥ 3 then 2 else 0) ||| (if xs.any fun s => s.flags &&& 4 != 0 then 1 else 0)
+    let s := seg 1 flags page xs
+    -- The loader protects whole pages, so this load has to fill its last.
+    segments := segments.push (if r == .sealed then {s with memsz := alignUp (s.addr+s.memsz) page - s.addr} else s)
+  segments := segments.push (seg 2 6 8 (ss.filter (·.name == ".dynamic")))
+  for s in ss do
+    if s.kind == 7 then segments := segments.push (seg 4 4 s.align #[s])
+  for s in ss do
+    if s.name == propertyName then segments := segments.push (seg 0x6474e553 4 s.align #[s])
+    if s.name == ".eh_frame_hdr" then segments := segments.push (seg 0x6474e550 4 4 #[s])
+  let tls := ss.filter (·.tls)
+  let mut template := 0
+  let mut thread := 0
+  if !tls.isEmpty then
+    let s := seg 7 4 tlsAlign tls
+    segments := segments.push s
+    template := s.addr
+    thread := alignUp (s.addr+s.memsz) tlsAlign
+  segments := segments.push ⟨0x6474e551,if o.execStack then 7 else 6,0,0,0,0,16⟩
+  let guarded := ss.filter fun s => s.region == .sealed && s.solid
+  if !guarded.isEmpty then
+    let s := seg 0x6474e552 4 1 guarded
+    segments := segments.push {s with memsz := alignUp (s.addr+s.memsz) page - s.addr}
+  require (segments.size == count) "inconsistent program header count"
+  let mut names := {}
+  let mut atoms := Array.replicate p.atoms.size 0
+  let mut located := {}
+  let mut fileEnd := stop-base
+  for i in [:ss.size] do
+    let s := ss[i]!
+    if !names.contains s.name then names := names.insert s.name i
+    for (a,off) in s.pieces do
+      atoms := atoms.set! a (s.addr+off)
+      located := located.insert (p.atoms[a]!.file,p.atoms[a]!.data.index) (s.addr+off)
+    if !s.zero then fileEnd := max fileEnd (s.addr+s.size-base)
+  return ⟨base,ss,names,atoms,located,segments,template,thread,fileEnd⟩
+
+end SystemLink

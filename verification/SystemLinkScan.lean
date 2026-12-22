@@ -1,0 +1,288 @@
+import SystemLinkLive
+import SystemLinkReloc
+
+/-! Decide how each reference is satisfied: by a fixed address, a GOT
+or PLT entry, a copy of library data or a relocation left to the loader.
+No addresses are known yet, so placement cannot change a decision. -/
+namespace SystemLink
+open Std
+
+/-- A place that a dynamic relocation writes. -/
+inductive Spot where
+  | field (atom offset : Nat)
+  /-- A word of .got. -/
+  | table (word : Nat)
+  /-- The jump slot of a PLT entry. -/
+  | jump (entry : Nat)
+  | copy (index : Nat)
+  deriving DecidableEq, Repr, Inhabited
+
+/-- A value stored by the linker, or added by the loader. -/
+inductive Amount where
+  | zero
+  | constant (value : Int)
+  /-- The address of a symbol plus an addend. -/
+  | address (key : Key) (addend : Int)
+  /-- The resolver of an indirect function. -/
+  | resolver (key : Key)
+  /-- A thread-local symbol relative to the TLS template. -/
+  | template (key : Key)
+  /-- The same relative to the thread pointer. -/
+  | thread (key : Key)
+  deriving DecidableEq, Repr, Inhabited
+
+/-- One dynamic relocation. -/
+structure Action where
+  spot : Spot
+  code : Nat
+  symbol : Option Key
+  addend : Amount
+  deriving DecidableEq, Repr, Inhabited
+
+/-- Storage in the executable for data defined by a library. Every
+name of the same library address shares it. -/
+structure Copy where
+  library : Nat
+  value : Nat
+  size : Nat
+  align : Nat
+  readonly : Bool
+  /-- The symbol named by the copy relocation. -/
+  key : Key
+  deriving Inhabited, Repr
+
+/-- Whether a dynamic list, if there is one, has the name. -/
+def listed (o : Options) (name : String) : Bool :=
+  !o.dynamicList.active || (o.dynamicList.select (letters (splitVersion name).1) none).isSome
+
+/-- Library symbols that the executable has to publish, whether to
+satisfy a reference or to take the place of a library definition. -/
+def mentioned (r : Resolved) : HashSet String :=
+  r.libraries.foldl (fun set l => l.symbols.foldl (fun set s => set.insert s.name) set) {}
+
+/-- Regular definitions in the dynamic symbol table. -/
+def exported (o : Options) (l : Linkage) : List Key :=
+  let used := mentioned l.source
+  (List.range l.source.globals.size).filter fun k =>
+    let g := l.source.globals[k]!
+    (g.visibility == 0 || g.visibility == 3) &&
+      (match l.place k with
+        | .inside .. | .absolute _ => true
+        | _ => false) &&
+      -- `x@@V` has one row, under its plain name.
+      (!g.name.contains '@' || match l.definition k with
+        | some (_,s) => s.name == g.name
+        | none => true) &&
+      (o.kind == .shared || o.exportDynamic || used.contains (splitVersion g.name).1 ||
+        o.dynamicList.active && listed o g.name)
+
+structure Plan where
+  options : Options
+  link : Linkage
+  atoms : Array Atom
+  /-- GOT entries with the word at which each starts. -/
+  slots : Array (Slot × Key × Nat) := #[]
+  slotAt : HashMap (Slot × Key) Nat := {}
+  words : Nat := 0
+  /-- Entries for loader-bound functions, then local indirect ones. -/
+  calls : Array Key := #[]
+  resolvers : Array Key := #[]
+  /-- PLT entries whose address stands for the function itself. -/
+  canonical : HashSet Key := {}
+  copies : Array Copy := #[]
+  copyAt : HashMap (Nat × Nat) Nat := {}
+  /-- Relocations of input fields. -/
+  fields : Array Action := #[]
+  staticThread : Bool := false
+  deriving Inhabited
+
+namespace Plan
+variable (p : Plan)
+
+def shared := p.options.kind == .shared
+def place (k : Key) := p.link.place k
+def label (k : Key) := p.link.name k
+
+def visibility (k : Key) : Nat :=
+  if p.link.isGlobal k then p.link.source.globals[k]!.visibility else 2
+
+def libraryRow (k : Key) : Option SharedSymbol :=
+  match p.place k with
+  | .shared l i => some p.link.source.libraries[l]!.symbols[i]!
+  | _ => none
+
+/-- The ELF symbol type of the selected definition. -/
+def kind (k : Key) : Nat :=
+  match p.libraryRow k, p.link.definition k with
+  | some s, _ => s.kind
+  | _, some (_,s) => s.kind
+  | _, _ => 0
+
+/-- Whether the loader chooses the definition. This includes weak
+names which no input defines, unless there is no loader. -/
+def dynamic (k : Key) : Bool :=
+  p.link.isGlobal k &&
+    match p.place k with
+    | .shared .. => true
+    | .missing => p.visibility k == 0 && !p.options.alone
+    | .layout => false
+    | _ => p.shared && p.visibility k == 0 && listed p.options (p.label k) &&
+      match p.options.symbolic with
+      | .none => true
+      | .all => false
+      | .functions => p.kind k != 2 && p.kind k != 10
+
+def indirect (k : Key) : Bool := !p.dynamic k && p.kind k == 10
+
+/-- Whether the address follows the load bias. -/
+def moves (k : Key) : Bool :=
+  p.options.kind.pic && match p.place k with
+    | .inside .. | .layout => true
+    | _ => false
+
+def threadLocal (k : Key) : Bool :=
+  p.kind k == 6 || match p.place k with
+    | .inside f n _ => p.link.source.files[f]!.sections[n]!.tls
+    | _ => false
+
+private def addSlot (s : Slot) (k : Key) : Plan :=
+  let k := if s == .module then 0 else k
+  if p.slotAt.contains (s,k) then p else
+    {p with slots := p.slots.push (s,k,p.words), slotAt := p.slotAt.insert (s,k) p.words
+            words := p.words+s.words}
+
+private def addCall (k : Key) : Plan :=
+  if p.calls.contains k then p else {p with calls := p.calls.push k}
+
+/-- Every use of a local indirect function refers to its PLT entry. -/
+private def addResolver (k : Key) : Plan :=
+  if !p.indirect k || p.resolvers.contains k then p else {p with resolvers := p.resolvers.push k}
+
+private def addCopy (l i : Nat) (k : Key) : Result Plan := do
+  let lib := p.link.source.libraries[l]!
+  let s := lib.symbols[i]!
+  if p.copyAt.contains (l,s.value) then return p
+  require (s.kind ≤ 1 && s.size > 0) s!"cannot copy {s.name} from {lib.path}, recompile with -fPIC"
+  require (s.visibility != 3) s!"cannot copy protected {s.name} from {lib.path}, recompile with -fPIC"
+  let same := lib.symbols.filter fun x => x.defined && x.value == s.value && x.kind ≤ 1
+  -- Library sections align their data. Without its section, the address
+  -- itself bounds the alignment that its users can rely on.
+  let align := (List.range 7).foldl (fun a n => if s.value % 2^n == 0 then 2^n else a) 1
+  let c : Copy := {library := l, value := s.value, size := same.foldl (fun n x => max n x.size) 0, align
+                   readonly := lib.readonly.any fun (a,b) => a ≤ s.value && s.value < b, key := k}
+  return {p with copyAt := p.copyAt.insert (l,s.value) p.copies.size, copies := p.copies.push c}
+
+/-- Code or read-only data holds the address of a name bound by the
+loader. Give it a fixed address inside the executable. -/
+private def fix (what : String) (k : Key) : Result Plan := do
+  require (!p.shared) s!"{what} cannot refer to {p.label k}, recompile with -fPIC"
+  match p.place k with
+  | .shared l i =>
+    let kind := p.link.source.libraries[l]!.symbols[i]!.kind
+    if kind == 2 || kind == 10 then return {p.addCall k with canonical := p.canonical.insert k}
+    p.addCopy l i k
+  | _ =>
+    require (!p.options.kind.pic) s!"{what} cannot refer to undefined {p.label k}, recompile with -fPIC"
+    return p
+
+private def relocation (atom : Nat) (a : Atom) (r : Reloc) : Result Plan := do
+  if marker r.code then return p
+  let file := p.link.source.files[a.file]!
+  let some rule := rule r.code | throw s!"{file.path}: unsupported relocation type {r.code} in {a.data.name}"
+  let k := p.link.key a.file r.symbol
+  let what := s!"{file.path}: relocation type {r.code} in {a.data.name}"
+  require (r.offset+rule.width ≤ a.data.size) s!"{what} is outside the section"
+  let place := p.place k
+  if p.link.isGlobal k then
+    let g := p.link.source.globals[k]!
+    if place == .missing then
+      require (!g.strong || (p.shared && !p.options.defs && g.visibility == 0))
+        s!"{file.path}: undefined reference to `{g.name}'"
+    if let .shared l _ := place then
+      require (g.visibility == 0) s!"{file.path}: hidden symbol {g.name} is defined in {p.link.source.libraries[l]!.path}"
+  if let .inside f n _ := place then
+    require (!p.link.source.dropped[f]!.contains n && p.link.source.files[f]!.sections[n]!.alloc)
+      s!"{what} refers to {p.label k} in a discarded section"
+  if place != .missing && rule.value != .size && rule.value != .slotRelative .module then
+    require (rule.value.tls == p.threadLocal k) s!"{what} disagrees about whether {p.label k} is thread-local"
+  let dynamic := p.dynamic k
+  let q := p.addResolver k
+  match rule.value with
+  | .slotRelative s =>
+    return {q.addSlot s k with staticThread := q.staticThread || s == .threadOffset}
+  | .slotOffset => return q.addSlot .address k
+  | .branch | .branchFromTable => return if dynamic then q.addCall k else q
+  | .tableRelative => return q
+  | .size =>
+    require (!(dynamic && p.shared)) s!"{what} needs the size of {p.label k} at run time"
+    return q
+  | .templateOffset | .threadOffset =>
+    require (!dynamic) s!"{what} cannot refer to {p.label k}, recompile with -fPIC"
+    require (rule.value == .templateOffset || !p.shared) s!"{what} is not allowed in a shared object"
+    return q
+  | .relative | .fromTable =>
+    if dynamic then return ← q.fix what k
+    require (!p.options.kind.pic || p.moves k) s!"{what} cannot refer to the fixed address of {p.label k}"
+    return q
+  | .address =>
+    let field := fun (code : Nat) (symbol : Option Key) (addend : Amount) =>
+      {q with fields := q.fields.push ⟨.field atom r.offset,code,symbol,addend⟩}
+    if dynamic then
+      if rule.width == 8 && a.data.writes then return field 1 (some k) (.constant r.addend)
+      -- The address of a PLT entry or copy still moves with the image.
+      require (!p.options.kind.pic) s!"{what} cannot hold the address of {p.label k}, recompile with -fPIC"
+      return ← q.fix what k
+    if !p.moves k then return q
+    require (rule.width == 8) s!"{what} cannot hold the address of {p.label k}, recompile with -fPIC"
+    require a.data.writes s!"{what} needs a run-time relocation in read-only storage"
+    return field 8 none (.address k r.addend)
+
+def scan (options : Options) (link : Linkage) (atoms : Array Atom) : Result Plan := do
+  let mut p : Plan := {options, link, atoms}
+  -- An indirect function that other modules see is published as its PLT entry.
+  for k in exported options link do p := p.addResolver k
+  for i in [:atoms.size] do
+    let a := atoms[i]!
+    for r in a.data.relocs do p ← p.relocation i a r
+  return p
+
+/-- The words that the linker stores in a GOT entry, and the
+relocations which complete it at run time. Thread-local storage of the
+executable is always module one. -/
+def entry (s : Slot) (k : Key) (word : Nat) : List Amount × List Action :=
+  let act := fun (i code : Nat) (symbol : Option Key) (a : Amount) => Action.mk (.table (word+i)) code symbol a
+  let dynamic := p.dynamic k
+  match s with
+  | .address =>
+    if dynamic then ([.zero],[act 0 6 (some k) .zero])
+    else if p.moves k then ([.address k 0],[act 0 8 none (.address k 0)])
+    else ([.address k 0],[])
+  | .threadOffset =>
+    if dynamic then ([.zero],[act 0 18 (some k) .zero])
+    else if p.shared then ([.zero],[act 0 18 none (.template k)])
+    else ([.thread k],[])
+  | .general =>
+    if dynamic then ([.zero,.zero],[act 0 16 (some k) .zero,act 1 17 (some k) .zero])
+    else if p.shared then ([.zero,.template k],[act 0 16 none .zero])
+    else ([.constant 1,.template k],[])
+  | .module => if p.shared then ([.zero,.zero],[act 0 16 none .zero]) else ([.constant 1,.zero],[])
+  | .descriptor =>
+    if dynamic then ([.zero,.zero],[act 0 36 (some k) .zero])
+    else ([.zero,.zero],[act 0 36 none (.template k)])
+
+/-- Everything in the main relocation table, relative ones first. -/
+def actions : Array Action :=
+  let table := p.slots.flatMap fun (s,k,n) => (p.entry s k n).2.toArray
+  let copies := p.copies.mapIdx fun i c => Action.mk (.copy i) 5 (some c.key) .zero
+  let all := p.fields ++ table ++ copies
+  all.filter (·.code == 8) ++ all.filter (·.code != 8)
+
+/-- The PLT relocations follow the entries. Indirect functions come
+last, so a resolver runs when everything else is in place. -/
+def jumps : Array Action :=
+  p.calls.mapIdx (fun i k => ⟨.jump i,7,some k,.zero⟩) ++
+    p.resolvers.mapIdx fun i k => ⟨.jump (p.calls.size+i),37,none,.resolver k⟩
+
+end Plan
+
+end SystemLink

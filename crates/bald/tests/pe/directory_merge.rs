@@ -270,3 +270,48 @@ int entry(void) {
         }
     }
 }
+
+/// Code finds a thread-local at its thread's copy of the TLS template plus the
+/// variable's section offset, which must therefore count from the template and
+/// not from the section `.tls` was merged into (lld-link's does the latter).
+#[test]
+fn thread_locals_work_after_merging_tls() {
+    let Some(t) = P::with_tools_quiet() else { return };
+    let source = r#"
+#pragma section(".tls",read,write)
+#pragma section(".tls$ZZZ",read,write)
+__declspec(allocate(".tls")) char tls_start=0;
+__declspec(allocate(".tls$ZZZ")) char tls_end=0;
+unsigned long _tls_index;
+char pad[101]={7,8,9};
+__declspec(thread) int a=1234;
+__declspec(thread) __declspec(align(64)) int b=77;
+struct { void *start,*end; unsigned long *index; void *callbacks; unsigned zero,flags; }
+const _tls_used={&tls_start,&tls_end,&_tls_index,0,0,0};
+#ifdef __i386__
+__asm__(".globl __tls_array\n__tls_array = 44");
+#endif
+int entry(void) { return a==1234 && b==77 && pad[1]==8 ? 42 : 1; }
+"#;
+    for target in ["x86_64-pc-windows-msvc", "i686-pc-windows-msvc", "aarch64-pc-windows-msvc"] {
+        let object = t.cc_flags(target, "tls.c", source, &["-O1"]);
+        for rules in [&[".tls=.data"][..], &[".tls=.rdata"], &[".tls=middle", "middle=.data"], &[".data=.tls"]] {
+            let image = t.path("tls.exe");
+            run(t
+                .as_lld_link()
+                .args(["/entry:entry", "/subsystem:console", "/nodefaultlib", "/safeseh:no"])
+                .args(rules.iter().map(|rule| format!("/merge:{rule}")))
+                .path_arg("/out", &image)
+                .arg(&object));
+            let (rva, _) = directory(&image, 9);
+            let start = Le::get_at::<u32>(&read_at_rva(&image, rva as u64, 4), 0);
+            assert_eq!(start % 64, 0, "{target} {rules:?}: the template keeps its alignment");
+            if !target.starts_with("aarch64")
+                && let Some(mut command) = pe_command(&image)
+            {
+                let output = command.output().unwrap();
+                assert_eq!(output.status.code(), Some(42), "{target} {rules:?}: {output:?}");
+            }
+        }
+    }
+}

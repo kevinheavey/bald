@@ -1,0 +1,260 @@
+import SystemLinkTables
+import RelrRefinement
+
+/-! Join the plan to a layout. Every address in the output is a
+function of these two, for the writer as well as the checker. -/
+namespace SystemLink
+open Std
+
+structure Image where
+  plan : Plan
+  tables : Tables
+  layout : Layout
+  callAt : HashMap Key Nat
+  resolverAt : HashMap Key Nat
+  copyOffsets : Array (Bool × Nat)
+  deriving Inhabited
+
+namespace Image
+variable (x : Image)
+
+/-- The address that calls and pointers use for a PLT entry. -/
+def stub (n : Nat) := x.layout.addr ".plt.sec" + 16*n
+/-- The lazy half, which names the entry to the loader. -/
+def lazyStub (n : Nat) := x.layout.addr ".plt" + 16*(n+1)
+def jumpSlot (n : Nat) := x.layout.addr ".got.plt" + 8*(n+3)
+def table := x.layout.addr ".got.plt"
+def word (n : Nat) := x.layout.addr ".got" + 8*n
+
+def copyAddr (n : Nat) : Nat :=
+  let (readonly,off) := x.copyOffsets[n]!
+  x.layout.addr (if readonly then ".dynrelro" else ".dynbss") + off
+
+/-- Boundary names that the layout defines. -/
+def boundary (name : String) : Nat :=
+  let l := x.layout
+  let last := fun (p : OutputSection → Bool) =>
+    (l.sections.filter p).foldl (fun n s => max n (s.addr+s.size)) l.base
+  match name with
+  | "_GLOBAL_OFFSET_TABLE_" => x.table
+  | "_DYNAMIC" => l.addr ".dynamic"
+  | "__ehdr_start" | "__executable_start" => l.base
+  | "_etext" | "etext" | "__etext" => last (·.region == .code)
+  | "_edata" | "edata" | "__bss_start" => last fun s => !s.zero
+  | "_end" | "end" => last (·.solid)
+  | "__preinit_array_start" => l.addr ".preinit_array"
+  | "__preinit_array_end" => l.stop ".preinit_array"
+  | "__init_array_start" => l.addr ".init_array"
+  | "__init_array_end" => l.stop ".init_array"
+  | "__fini_array_start" => l.addr ".fini_array"
+  | "__fini_array_end" => l.stop ".fini_array"
+  | "__GNU_EH_FRAME_HDR" => l.addr ".eh_frame_hdr"
+  | _ =>
+    match name.dropPrefix? "__start_", name.dropPrefix? "__stop_" with
+    | some s, _ => l.addr s.toString
+    | _, some s => l.stop s.toString
+    | _, _ => 0
+
+/-- The address of the definition itself. -/
+def defined (k : Key) : Nat :=
+  match x.plan.place k with
+  | .absolute v => v
+  | .inside f n off => ((x.layout.located[(f,n)]?).getD 0 + off) % 2^64
+  | .layout => x.boundary (x.plan.label k)
+  | _ => 0
+
+/-- S in the relocation formulas. A name bound by the loader has a
+fixed address only through a PLT entry or a copy, and is zero otherwise. -/
+def symbol (k : Key) : Nat :=
+  match x.resolverAt[k]? with
+  | some n => x.stub (x.plan.calls.size+n)
+  | none =>
+    if !x.plan.dynamic k then x.defined k else
+    if x.plan.canonical.contains k then ((x.callAt[k]?).map x.stub).getD 0 else
+      match x.plan.place k with
+      | .shared l i =>
+        ((x.plan.copyAt[(l,x.plan.link.source.libraries[l]!.symbols[i]!.value)]?).map x.copyAddr).getD 0
+      | _ => 0
+
+/-- L in the relocation formulas. -/
+def branch (k : Key) : Nat :=
+  match x.callAt[k]? with
+  | some n => x.stub n
+  | none => x.symbol k
+
+def size (k : Key) : Nat :=
+  match x.plan.libraryRow k, x.plan.link.definition k with
+  | some s, _ => s.size
+  | _, some (_,s) => s.size
+  | _, _ => 0
+
+def meaning (k : Key) : Meaning where
+  symbol := x.symbol k
+  branch := x.branch k
+  size := x.size k
+  slot s := x.word ((x.plan.slotAt[(s,if s == .module then 0 else k)]?).getD 0)
+  table := x.table
+  template := x.layout.template
+  thread := x.layout.thread
+
+def spot : Spot → Nat
+  | .field a off => x.layout.atoms[a]!+off
+  | .table n => x.word n
+  | .jump n => x.jumpSlot n
+  | .copy n => x.copyAddr n
+
+def amount : Amount → Int
+  | .zero => 0
+  | .constant v => v
+  | .address k a => x.symbol k + a
+  | .resolver k => x.defined k
+  | .template k => (x.symbol k : Int) - x.layout.template
+  | .thread k => (x.symbol k : Int) - x.layout.thread
+
+/-- A dynamic relocation as the loader reads it. -/
+structure Entry where
+  site : Nat
+  code : Nat
+  row : Nat
+  addend : Nat
+  deriving DecidableEq, Repr, Inhabited
+
+def entry (a : Action) : Entry :=
+  ⟨x.spot a.spot,a.code,(a.symbol.bind (x.tables.rowOf[·]?)).getD 0,(x.amount a.addend % 2^64).toNat⟩
+
+/-- Relative relocations of even addresses can use the packed table.
+Their value is then only in the field. -/
+def packed (e : Entry) : Bool := x.plan.options.relr && e.code == 8 && e.site % 2 == 0
+
+def entries : Array Entry := x.plan.actions.map x.entry
+def explicit : Array Entry := x.entries.filter fun e => !x.packed e
+def compact : List Nat := Relr.Refinement.production 8 ((x.entries.filter x.packed).map (·.site)).toList
+def jumps : Array Entry := x.plan.jumps.map x.entry
+
+/-- The value of a dynamic symbol. -/
+def value (r : Row) : Nat :=
+  match r.source with
+  | .none => 0
+  | .key k =>
+    if r.kind == 6 then x.defined k - x.layout.template
+    else if r.defined && x.plan.dynamic k then x.defined k
+    else x.symbol k
+  | .copy n => x.copyAddr n
+
+def entryPoint : Nat :=
+  ((x.plan.link.source.index[x.plan.options.entry.getD "_start"]?).map x.symbol).getD 0
+
+/-- The dynamic section. The choice of tags does not depend on addresses. -/
+def dynamic : List (Nat × Nat) :=
+  let o := x.plan.options
+  let l := x.layout
+  let r := x.plan.link.source
+  let text := fun s => x.tables.stringAt.getD s 0
+  let when := fun (b : Bool) (ts : List (Nat × Nat)) => if b then ts else []
+  let has := fun name => (l.find? name).isSome
+  let hook := fun (tag : Nat) (name : String) =>
+    match r.index[name]? with
+    | some k => when (x.plan.moves k || (!x.plan.dynamic k && x.plan.place k != .missing)) [(tag,x.symbol k)]
+    | none => []
+  let array := fun (tag sizeTag : Nat) (name : String) => when (has name) [(tag,l.addr name),(sizeTag,l.size name)]
+  let flags := (if o.now then 8 else 0) + (if x.plan.shared && x.plan.staticThread then 16 else 0) +
+    (if o.symbolic == .all && x.plan.shared then 2 else 0) + (if o.origin then 1 else 0)
+  let flags1 := o.flags1 ||| (if o.now then 1 else 0) ||| (if o.kind == .pie then 0x08000000 else 0)
+  let relative := (x.plan.actions.filter fun a => a.code == 8).size
+  r.libraries.toList.map (fun lib => (1,text lib.soname)) ++
+    (match o.soname with | some s => [(14,text s)] | none => []) ++
+    when (!o.runpaths.isEmpty) [(if o.newTags then 29 else 15,text (":".intercalate o.runpaths))] ++
+    hook 12 o.init ++ hook 13 o.fini ++
+    array 32 33 ".preinit_array" ++ array 25 27 ".init_array" ++ array 26 28 ".fini_array" ++
+    when (has ".hash") [(4,l.addr ".hash")] ++ when (has ".gnu.hash") [(0x6ffffef5,l.addr ".gnu.hash")] ++
+    [(5,l.addr ".dynstr"),(6,l.addr ".dynsym"),(10,l.size ".dynstr"),(11,24)] ++
+    when (!x.plan.shared) [(21,0)] ++ [(3,x.table)] ++
+    when (has ".rela.plt") [(2,l.size ".rela.plt"),(20,7),(23,l.addr ".rela.plt")] ++
+    when (has ".rela.dyn") ([(7,l.addr ".rela.dyn"),(8,l.size ".rela.dyn"),(9,24)] ++
+      -- The count covers only entries which stay in this table.
+      when (!o.relr && relative != 0) [(0x6ffffff9,relative)]) ++
+    when (has ".relr.dyn") [(36,l.addr ".relr.dyn"),(35,l.size ".relr.dyn"),(37,8)] ++
+    when (flags != 0) [(30,flags)] ++ when (flags1 != 0) [(0x6ffffffb,flags1)] ++
+    when (has ".gnu.version") [(0x6ffffff0,l.addr ".gnu.version")] ++
+    when (has ".gnu.version_d") [(0x6ffffffc,l.addr ".gnu.version_d"),(0x6ffffffd,x.tables.defCount)] ++
+    when (has ".gnu.version_r") [(0x6ffffffe,l.addr ".gnu.version_r"),
+      (0x6fffffff,x.tables.needCount)] ++ [(0,0)]
+
+end Image
+
+/-- Bits promised by every object. -/
+def features (p : Plan) : Nat :=
+  p.link.source.files.foldl (fun n f => n &&& f.features) 3
+
+private def packCopies (p : Plan) : Array (Bool × Nat) × Nat × Nat := Id.run do
+  let mut out := #[]
+  let mut rw := 0
+  let mut ro := 0
+  for c in p.copies do
+    let fixed := c.readonly && p.options.relro
+    let at_ := alignUp (if fixed then ro else rw) c.align
+    out := out.push (fixed,at_)
+    if fixed then ro := at_+c.size else rw := at_+c.size
+  return (out,rw,ro)
+
+/-- The sections that the linker makes. Only the sizes of the relocation
+tables can depend on placement, and only when relative ones are packed. -/
+private def synthetic (p : Plan) (t : Tables) (frames relr explicit rw ro tags : Nat) : Array OutputSection :=
+  let o := p.options
+  let when := fun (b : Bool) (s : OutputSection) => if b then #[s] else #[]
+  let jumps := p.calls.size+p.resolvers.size
+  let lead := fun name kind stride size order => generated name kind 2 8 size stride .headers order
+  let guarded := if o.relro then Region.sealed else Region.data
+  (o.interp.map fun s => #[generated ".interp" 1 2 1 (s.utf8ByteSize+1) 0 .headers 0]).getD #[] ++
+  when (features p != 0) (lead propertyName 7 0 32 1) ++
+  when o.buildId (generated ".note.gnu.build-id" 7 2 4 36 0 .headers 1) ++
+  when o.gnuHash (lead ".gnu.hash" 0x6ffffff6 0 t.gnu.size 2) ++
+  when o.sysvHash (lead ".hash" 5 4 t.sysv.size 2) ++
+  #[lead ".dynsym" 11 24 (24*t.rows.size) 3,generated ".dynstr" 3 2 1 t.strings.size 0 .headers 4] ++
+  when (t.needCount+t.defCount != 0) (lead ".gnu.version" 0x6fffffff 2 t.versions.size 5) ++
+  when (t.defCount != 0) (lead ".gnu.version_d" 0x6ffffffd 0 t.defs.size 6) ++
+  when (t.needCount != 0) (lead ".gnu.version_r" 0x6ffffffe 0 t.needs.size 6) ++
+  when (explicit != 0) (lead ".rela.dyn" 4 24 (24*explicit) 7) ++
+  when (packs p) (lead ".relr.dyn" 19 8 (8*relr) 8) ++
+  when (jumps != 0) (lead ".rela.plt" 4 24 (24*jumps) 9) ++
+  when (p.calls.size != 0) (generated ".plt" 1 6 16 (16*(p.calls.size+1)) 16 .code 1) ++
+  when (jumps != 0) (generated ".plt.sec" 1 6 16 (16*jumps) 16 .code 2) ++
+  when (o.frameHeader && frames != 0) (generated ".eh_frame_hdr" 1 2 4 (12+8*frames) 0 .constant 7) ++
+  #[generated ".dynamic" 6 3 8 (16*tags) 16 guarded 4] ++
+  when (p.words != 0) (generated ".got" 1 3 8 (8*p.words) 8 guarded 5) ++
+  when (ro != 0) (generated ".dynrelro" 1 3 64 ro 0 .sealed 3) ++
+  #[generated ".got.plt" 1 3 8 (8*(3+jumps)) 8 (if o.now then guarded else .data) 2] ++
+  when (rw != 0) (generated ".dynbss" 8 3 64 rw 0 .data 8)
+
+private def countFrames (p : Plan) : Nat :=
+  p.atoms.foldl (init := 0) fun n a =>
+    if Frames.named a.data then
+      match Frames.records a.data with
+      | .ok rs => n + (rs.filter (·.cie.isSome)).size
+      | .error _ => n
+    else n
+
+private def assemble (p : Plan) (t : Tables) (l : Layout) (offsets : Array (Bool × Nat)) : Image :=
+  let number := fun (ks : Array Key) => (ks.zipIdx.foldl (fun m (k,i) => m.insert k i) {} : HashMap Key Nat)
+  ⟨p,t,l,number p.calls,number p.resolvers,offsets⟩
+
+/-- Moving the data can change the number of packed words, and whether an
+address is odd and has to stay in the explicit table. Repeat until the
+tables fit, padding the packed one with empty bitmaps. -/
+private def settle (p : Plan) (t : Tables) (inputs : Array OutputSection) : Nat → Nat → Nat → Nat → Result Image
+  | 0, _, _, _ => .error "relocation tables did not settle"
+  | fuel+1, relr, explicit, tags => do
+    let (offsets,rw,ro) := packCopies p
+    let l ← arrange p.options p (inputs ++ synthetic p t (countFrames p) relr explicit rw ro tags)
+    let x := assemble p t l offsets
+    let words := x.compact.length
+    let need := x.dynamic.length
+    let rest := x.explicit.size
+    if words ≤ relr && rest == explicit && need == tags then return x
+    settle p t inputs fuel (max words relr) rest need
+
+def Image.build (p : Plan) : Result Image := do
+  let t ← SystemLink.tables p
+  settle p t (← collect p) 32 0 p.actions.size 0
+
+end SystemLink

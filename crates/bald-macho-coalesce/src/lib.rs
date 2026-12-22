@@ -264,6 +264,18 @@ pub fn merge_objc_image_info(
         } else {
             section.size = 0;
             section.extras_mut().rewritten = Some(Vec::new());
+            // An earlier `-r` leaves the labels of records it emptied at the
+            // end of the one it kept. Written past an emptied record, they
+            // would leave the merged section.
+            if output_segment.is_none() {
+                let start = section.addr;
+                let object = &mut objects[object_index];
+                for (symbol, home) in object.symbols.iter_mut().zip(&object.sym_sect) {
+                    if home.index() == section_index && symbol.is_defined_sect() {
+                        symbol.n_value = start;
+                    }
+                }
+            }
         }
     }
     Ok(())

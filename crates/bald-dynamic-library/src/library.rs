@@ -112,12 +112,6 @@ impl PluginLibrary {
         self.0.is_none()
     }
 
-    /// A symbol is usable only while this reference remains open.
-    #[inline]
-    pub fn symbol(&self, name: &CStr) -> *mut c_void {
-        self.0.as_ref().map_or(std::ptr::null_mut(), |lib| lib.symbol_cstr(name))
-    }
-
     /// The plugin itself, for ABI queries. None after close.
     #[inline]
     pub fn library(&self) -> Option<&DynamicLibrary> {
@@ -175,6 +169,14 @@ impl DynamicLibrary {
             let error = std::io::Error::last_os_error().to_string();
             format!("cannot load LTO library {}: {}", path.display(), error)
         })
+    }
+
+    /// One of the C library's own components, by its soname. It needs no
+    /// dynamic plugin host and, unlike [`Self::open`], does not count as
+    /// loading a plugin whose exit handlers must run.
+    #[cfg(unix)]
+    pub fn system(soname: &CStr) -> Option<Self> {
+        NonNull::new(open_handle(soname, libc::RTLD_NOW)).map(Self)
     }
 
     /// Retain an already loaded image without loading a new compiler runtime.

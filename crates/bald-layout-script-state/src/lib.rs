@@ -736,18 +736,6 @@ impl PassInputs<'_> {
         let sections = self.layout.sections;
         !self.lld && !self.relocatable && !regions && !sections.default_precedes && sections.insert().is_none()
     }
-    /// Whether BFD's default region moves past `output`: allocated, or
-    /// loaded as an INFO-like type, and not dropped.
-    pub fn moves_default_region(
-        &self,
-        output: &OutputSection,
-        description: Option<&bald_script_sections::Command>,
-    ) -> bool {
-        output.flags & bald_elf_types::SHF_ALLOC != 0 && output.size != 0
-            // BFD keeps SEC_LOAD on an INFO-like section only from allocated inputs.
-            || output.allocated_script_inputs()
-                && description.and_then(bald_script_sections::Command::output).is_some_and(|d| d.nonalloc)
-    }
     pub fn default_owned_section(&self, command: Option<usize>, output: &OutputSection) -> bool {
         !self.lld
             && self.layout.sections.default_precedes
@@ -918,6 +906,15 @@ impl PassInputs<'_> {
         output.size == 0
             && self.lld
             && output.script_index().is_some_and(|command| self.empty_retention.keeps(self.layout.sections, command))
+    }
+    /// Whether BFD ignores `output`, for holding only empty inputs and assigning
+    /// nothing: `.` stays where it was before it.
+    pub fn ignored(
+        &self,
+        (id, output): (usize, &OutputSection),
+        description: Option<&bald_script_sections::OutputSection>,
+    ) -> bool {
+        self.stripped_output(id, output) && !description.is_some_and(|d| self.body_symbols(d))
     }
     pub fn stripped_output(&self, section: usize, output: &OutputSection) -> bool {
         if self.relocatable

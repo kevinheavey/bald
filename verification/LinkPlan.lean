@@ -98,14 +98,19 @@ def belongs (s : Source) (b : Block) : Bool :=
 def selected (s : Source) : List Block := s.blocks.filter (belongs s)
 
 /-- A section normally points at the very same object as the input list.
-Avoid comparing all its definitions once per section. Equal copies still match. -/
+Avoid comparing all its definitions once per section. The file slot rules
+out the other objects. Equal copies still match. -/
 private def hasObject (os : List Object) (o : Object) : Bool :=
-  os.any fun x => withPtrEq x o (fun _ => decide (x = o)) (by simp_all)
+  os.any fun x => x.fileSlot == o.fileSlot && withPtrEq x o (fun _ => decide (x = o)) (by simp_all)
 
 private theorem hasObject_eq (os : List Object) (o : Object) :
     hasObject os o = decide (o ∈ os) := by
   apply Bool.eq_iff_iff.mpr
-  simp [hasObject,withPtrEq]
+  simp only [hasObject,withPtrEq,List.any_eq_true,Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq]
+  constructor
+  · rintro ⟨x,mem,_,rfl⟩
+    exact mem
+  · exact fun mem => ⟨o,mem,rfl,rfl⟩
 
 /-- Hold the archive selection and discarded group IDs outside the
 predicate. Looking them up for each block would rerun extraction. -/
@@ -200,7 +205,7 @@ def keptBy (s : Source) (r : Resolve) (block : α → Block) (xs : List α) :=
 def filterLive (s : Source) (r : Resolve) (block : α → Block) (xs : List α) :=
   let chosen := selectBy s block xs
   if s.gc then
-    let marked := live s.roots (edges s r)
+    let marked := Std.HashSet.ofList (live s.roots (edges s r))
     chosen.filter fun x => marked.contains (block x).id
   else chosen
 

@@ -5,6 +5,7 @@ import LinkReferenceScriptDiscardProofs
 import LinkReferenceScriptOriginProofs
 import LinkReferenceScriptSource
 import LinkStaticVersionProofs
+import LinkStaticProofs
 import LinkCrelProofs
 import LinkPicDataProofs
 import LinkPicRepair
@@ -25,6 +26,7 @@ import LinkReferenceUnwindProofs
 import LinkReferenceFrameAuditProofs
 import LinkReferenceDwarfProofs
 import LinkReferenceTlsProofs
+import LinkTlsLowerProofs
 import LinkReferenceTlsAuditProofs
 import LinkReferenceScriptFrameProofs
 import LinkReferencePadding

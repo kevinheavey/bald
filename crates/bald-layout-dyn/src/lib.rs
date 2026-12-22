@@ -282,7 +282,7 @@ pub fn build_dynamic_shape(
         },
         copies: &info.copies,
     });
-    finalize_global_flags(files, access.get(), base_relative_dynamic, dynamic.preemptible(), &mut global_flags);
+    finalize_global_flags(par, files, access.get(), base_relative_dynamic, dynamic.preemptible(), &mut global_flags);
     bald_layout_dyn_got::keep_fixed_absolute_got(access.get(), &mut global_flags, output.arch, lld, relr.enabled);
     if lld
         && output.pie

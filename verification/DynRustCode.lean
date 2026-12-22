@@ -147,8 +147,8 @@ def RetainOp.body : Body RetainOp where
     (["_21 = core::slice::<impl [DsoId]>::iter(copy _22) -> return"],.values),
     (["_20 = &mut _21",
       "_25 = &_13",
-      "_24 = {closure@crates/bald-layout-dyn-loader/src/lib.rs:67:61: 67:68} { identities: copy _3, identity: move _25 }",
-      "_19 = <std::slice::Iter<'_, DsoId> as Iterator>::any::<{closure@crates/bald-layout-dyn-loader/src/lib.rs:67:61: 67:68}>(move _20, move _24) -> return"],.any),
+      "_24 = {closure@crates/bald-layout-dyn-loader/src/lib.rs:75:61: 75:68} { identities: copy _3, identity: move _25 }",
+      "_19 = <std::slice::Iter<'_, DsoId> as Iterator>::any::<{closure@crates/bald-layout-dyn-loader/src/lib.rs:75:61: 75:68}>(move _20, move _24) -> return"],.any),
     (["_27 = &mut _4",
       "_26 = Vec::<DsoId>::push(move _27, copy _16) -> return"],.push)]
   code := [
@@ -358,7 +358,7 @@ inductive PriorOp where
 
 def PriorOp.body : Body PriorOp where
   file := "layout-dyn-loader"
-  signature := "fn retained_direct::{closure#0}(_1: &mut {closure@crates/bald-layout-dyn-loader/src/lib.rs:67:61: 67:68}, _2: &DsoId) -> bool"
+  signature := "fn retained_direct::{closure#0}(_1: &mut {closure@crates/bald-layout-dyn-loader/src/lib.rs:75:61: 75:68}, _2: &DsoId) -> bool"
   dict := [
     (["_5 = copy (*_2)",
       "_4 = DsoId::index(move _5) -> return"],.index),

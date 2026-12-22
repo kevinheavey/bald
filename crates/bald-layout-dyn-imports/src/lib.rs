@@ -38,7 +38,6 @@ pub struct ImportPolicy<'a> {
 pub struct ClassifiedImports {
     pub recovered_direct: Vec<GlobalId>,
     pub plt_syms: Vec<GlobalId>,
-    pub plt_map: FxHashMap<GlobalId, PltSlotId>,
     pub canonical_plts: GlobalSet,
     pub glob_dat: Vec<GlobalId>,
     pub copies: Vec<CopyRelocation>,
@@ -274,7 +273,6 @@ pub fn classify(
     let mut imports = ClassifiedImports {
         recovered_direct: Vec::new(),
         plt_syms: Vec::new(),
-        plt_map: FxHashMap::default(),
         canonical_plts: GlobalSet::default(),
         glob_dat: Vec::new(),
         copies: Vec::new(),
@@ -291,7 +289,6 @@ pub fn classify(
             )
         })
         .count();
-    imports.plt_map.reserve(plt_count);
     imports.plt_syms.reserve(plt_count);
     for (&global_index, outcome) in import_order.iter().zip(outcomes) {
         let outcome = outcome?;
@@ -339,10 +336,9 @@ pub fn classify(
                 continue;
             }
         };
-        let Some(index) = PltSlotId::try_from_usize(imports.plt_syms.len()) else {
+        if PltSlotId::try_from_usize(imports.plt_syms.len()).is_none() {
             return Err(bald_error::unsupported("too many PLT slots"));
-        };
-        imports.plt_map.insert(global_index, index);
+        }
         imports.plt_syms.push(global_index);
         if address {
             canonical.push(global_index);

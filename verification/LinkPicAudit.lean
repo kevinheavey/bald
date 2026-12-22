@@ -70,7 +70,7 @@ instance (j : Job) (b : ByteArray) (x : Placement) (relax : Bool) :
 
 def pcOnly (j : Job) :=
   j.parts.all fun p => p.got.all fun r =>
-    !needsBase r.2 && ((gotKind r.2).any (fun k => k == .pc32 || k == .pc64))
+    moduleOffset r.2 || !needsBase r.2 && ((gotKind r.2).any (fun k => k == .pc32 || k == .pc64))
 
 /-- In named images the ABI symbol is a candidate base. Check its
 mapping here. The field check tests all GOTPC uses against it and

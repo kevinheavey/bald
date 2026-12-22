@@ -42,7 +42,7 @@ normally. Never force-push.
 
 ## Streams at a glance
 
-Numbers give the priority. Streams 1 to 6 can run at the same time.
+Numbers give the priority. The unfinished streams from 1 to 6 can run at the same time.
 
 | Stream | Goal | Best started |
 | --- | --- | --- |
@@ -50,8 +50,8 @@ Numbers give the priority. Streams 1 to 6 can run at the same time.
 | [1](#stream-1-one-linker) | One command and one pipeline that compiler drivers can call | Now |
 | [2](#stream-2-static-elf) | Static glibc programs | Now |
 | [3](#stream-3-x86-64-pic) | Every x86-64 relocation, static PIE with libc | Now |
-| [4](#stream-4-dynamic-linking) | Dynamic programs against real shared libraries | Now |
-| [5](#stream-5-tls-and-language-runtimes) | Ordinary C++ and Rust programs | Now; whole programs need 4 |
+| [4](#stream-4-dynamic-linking) | Dynamic programs against real shared libraries | Finished |
+| [5](#stream-5-tls-and-language-runtimes) | Ordinary C++ and Rust programs | Now |
 | [6](#stream-6-output-options) | Debug info, symbol tables, `-r` and common options | Now |
 | [7](#stream-7-linker-scripts) | Scripts in every output mode | Static work now, the rest after 1's shared layout |
 | [8](#stream-8-other-64-bit-architectures) | TLS, PIE and dynamic output beyond x86-64 | TLS now, dynamic after 1 |
@@ -74,6 +74,9 @@ the options compiler drivers pass. Leave linking features to the other streams.
 options, input readers and layout code. Each then picks among special
 profiles, such as TLS provider, TLS consumer, glibc startup and language
 library. Valid inputs can fail because no profile fits the combination.
+[`SystemLinkMain`](system-link.md) is a third command. It has no profiles
+and takes the options of compiler drivers, but only writes dynamic x86-64
+output and static PIE. Its stages and audit are a starting point for the shared pipeline.
 
 **Next**
 - Define one job type covering the output kind, machine, inputs and options.
@@ -84,6 +87,14 @@ library. Valid inputs can fail because no profile fits the combination.
   and dynamic output.
 - Turn the dynamic profiles into features of one job, one at a time. Retire
   each profile once the general path passes its tests.
+- Retire the synthesized glibc startup stub and the fixed import list in
+  `LinkReferenceDynamicLibcInput.lean`. System links need neither, but the
+  C++, Rust and TLS proofs and tests of the old command still use them.
+- Give system links the features that only the old dynamic command has
+  before moving its tests over.
+- Accept `-static` in system links, or route it to the
+  [static library planner](link-reference.md#static-c-library-programs) that
+  `LinkReferenceMain` uses. Both now read `libc.a` and handle IFUNC.
 - Keep the comparison and audit tools out of the linker's own modules.
 - Accept every option in the link commands of `gcc`, `g++`, `clang` and
   `rustc`, such as `-m elf_x86_64`, `-plugin` and `--eh-frame-hdr`. Follow
@@ -100,65 +111,39 @@ Link static x86-64 executables against the system's `libc.a`.
 
 **Now:** freestanding GCC, Clang and Rust objects, with archives, COMDAT,
 COMMON, merging, visibility, versions and GC. See [the reference](link-reference.md).
+[Static glibc and C++ programs](link-reference.md#static-c-library-programs)
+link from the inputs that `gcc -static` passes and run in CI.
 
 **Next**
-- Read the `.note.gnu.property` sections in glibc's startup files and
-  `libc.a`. Extracting `getpid`, `memcpy` or `printf` currently fails with
-  "malformed GNU property note".
-- Accept `crt1.o`, `crti.o`, `crtbeginT.o`, `crtend.o` and `crtn.o`.
-  `crt1.o` and `crtbeginT.o` fail with "unsupported allocated section type,
-  flags or unwind record". `.init` and `.fini` are only accepted as call fragments.
-- Support IFUNC in static output, with IRELATIVE records between
-  `__rela_iplt_start` and `__rela_iplt_end`. glibc's `memcpy` needs it.
 - Accept nested groups and the remaining mergeable and link-order records.
 
 **Done when** static glibc programs using `printf`, `malloc`, `qsort` and
-threads run, from the same inputs `gcc -static` passes. Initial-exec TLS
-comes from stream 3.
+threads run, from the same inputs `gcc -static` passes.
 
 ## Stream 3: x86-64 PIC
 
 Own [x86-64 GOT addressing](link-pic.md), relaxation and TLS code sequences.
 
 **Now:** shared GOT slots, relaxation, RELR and freestanding static PIE.
-Static links accept local-exec TLS only.
+Every TLS access model relaxes to local-exec. [System links](system-link.md#static-pie)
+take the `gcc -static-pie` command, and CI runs C and C++ programs linked that way.
 
 **Next**
-- Accept initial-exec TLS in static and static PIE links, then relax
-  general-dynamic, local-dynamic and TLSDESC to local-exec. An `extern
-  __thread` read built with either `-ftls-model=initial-exec` or `-fPIC`
-  currently fails with "expected TLS relocation".
-- Link a static PIE from `rcrt1.o` and `libc.a`, using stream 2's IFUNC support.
 - Audit independently linked static PIEs with TLS or unwind tables. Only
   `--check` works for them today.
-- List the x86-64 relocation codes Bald accepts and cover the missing ones.
 
 **Done when** a `gcc -static-pie` program runs, and every x86-64 relocation
-Bald accepts is either supported or listed here with a reason.
+Bald accepts is either supported or [listed with a reason](link-pic.md#relocation-codes).
 
 ## Stream 4: Dynamic linking
 
 Link dynamic programs against the shared libraries installed on the system.
 Own [dynamic metadata](link-dynamic.md), runtime binding and library reading.
 
-**Now:** shared objects and PIEs with PLT, COPY, IFUNC, versions, version
-scripts and `dlopen`. A C `main` that calls `printf` runs.
-
-**Next**
-- Resolve libc imports from the real `libc.so.6`. `--glibc` uses a fixed
-  list of functions in `LinkReferenceDynamicLibcInput.lean`, so `qsort`,
-  `fopen`, `fputs` and `stdout` fail with "unresolved import". Supplying
-  `libc.so.6` as an input also fails.
-- Accept `Scrt1.o`, `crti.o`, `crtbeginS.o`, `crtendS.o` and `crtn.o`, then
-  retire the synthesized startup stub.
-- Search `-L` directories for `-l` names, including linker scripts such as
-  `libc.so` that use `GROUP` and `AS_NEEDED`.
-- Link non-PIE dynamic executables. The command requires `-pie` or `-shared`.
-- Accept general section names, flags and alignments in place of the
-  fixed set of families.
-
-**Done when** the exact link command from `gcc` for a multi-file C program
-using stdio, `qsort`, `libm` and pthreads works as PIE and non-PIE.
+**Finished.** [System links](system-link.md) take the exact link command
+from `gcc` or `clang` and use the installed libraries and startup files.
+CI runs a multi-file C program using stdio, `qsort`, `libm` and pthreads as
+PIE and non-PIE. Work that remains on the old dynamic command is in stream 1.
 
 ## Stream 5: TLS and language runtimes
 
@@ -168,16 +153,16 @@ and [dynamic TLS](link-tls.md).
 **Now:** focused C++ exception, RTTI and TLS cases, Rust panics and threads
 with a shared `libstd`, and a Rust `staticlib` called from C.
 
+[System links](system-link.md#language-runtimes) run through the `g++`,
+`clang++` and `rustc` commands themselves in CI, with static and shared
+language runtimes. They read unwind records by their format, whatever the
+compiler. The old dynamic command still has lists of known records, which
+go away with its profiles in stream 1.
+
 **Next**
-- Link C++ programs using `new`, `delete` and `std::cout`. These fail
-  with "unresolved import". Read `libstdc++.so.6` and `libgcc_s.so.1`
-  through stream 4's library reader.
-- Link a Rust binary with TLS, such as one that uses `HashMap`, against a
-  shared `libstd`. It fails with "missing executable TLS definition".
-- Read rustc's `.rlib` indexes, which fail with "extra archive index data",
-  then link a default `rustc` binary from its rlibs.
-- Parse CIEs, LSDAs and RTTI by their formats. Replace lists of
-  recognized compiler records where a general reader can do the job.
+- Read FDEs with 8-byte PC fields in the old static command, for
+  `clang -mcmodel=large -static`. It fails with "unsupported allocated section
+  type, flags or unwind record". Dynamic and static-pie links accept them.
 
 **Done when** the exact link commands from `g++` and `rustc` work for
 programs using iostreams, containers, exceptions, `HashMap`, threads and

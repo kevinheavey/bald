@@ -143,6 +143,81 @@ PC ranges even after the section table is removed. Combined images with
 other layouts still require `--check` or `--repair`. The runtime audit
 accepts the reference layout only.
 
+## Relaxed TLS access
+
+A fixed executable or static PIE owns every TLS definition, so no access
+needs `__tls_get_addr` or a descriptor. [TlsLower](../verification/LinkTlsLower.lean)
+rewrites the selected objects before the linker picks a profile. It runs
+after archive selection and applies to fixed, scripted and PIE output.
+Like GNU ld, LLD and Bald, it ignores `--no-relax`.
+
+| Input | Output |
+| --- | --- |
+| TLSGD with a direct, `-fno-plt` or large-model call | load `%fs:0`, then LEA |
+| TLSLD with the same calls | padded load of `%fs:0` |
+| GOTPC32_TLSDESC and TLSDESC_CALL | load the offset, two-byte NOP |
+| GOTTPOFF in MOV or ADD, including the REX2 and EVEX forms | an immediate offset |
+| DTPOFF32 and DTPOFF64 in code | TPOFF32 and TPOFF64 |
+
+Each replacement has the length of the original sequence and the bytes
+GNU ld writes. The freed relocation rows become NONE rows with symbol zero,
+so they cannot keep a section alive.
+DTPOFF in allocated data keeps its offset from the start of the TLS block.
+GNU ld and Bald do the same. LLD writes an offset from the thread pointer.
+
+Other GOTTPOFF instructions, such as SUB and CMP, read a GOT slot
+holding the offset from the thread pointer. The slot is fixed at load time,
+so a static PIE adds no relative relocation for it. GNU ld and LLD
+reject these instructions while Bald accepts them. An altered
+general-dynamic, local-dynamic or descriptor sequence fails with
+"unrecognized TLS instruction sequence".
+
+The [relaxation proofs](../verification/LinkTlsLowerProofs.lean) decode the
+replacement and show that it leaves the variable's address or offset in
+the register the original sequence used. For the REX2 and EVEX forms they
+cover the register encoding only. `lowered` shows that no byte outside the
+planned replacements changes. The pass itself rejects a result with a
+different section table or symbols.
+[tls_slot](../verification/LinkPicRuntimeProofs.lean) covers the kept slots.
+The [tests](../verification/link_pic_tls.py) compare every register form with
+GNU ld, LLD and Bald, and run each GCC and Clang access model.
+
+## Relocation codes
+
+Static links accept every x86-64 code that Bald accepts in an executable.
+[The code test](../verification/link_pic_codes.py) puts each one in data and
+compares its field with a value computed from the symbols, in fixed images and
+static PIEs from the reference, Bald and GNU ld.
+
+| Codes | Handling |
+| --- | --- |
+| 64, 32, 32S, 16, 8 | An absolute value. In a PIE only 64 can name a moving definition |
+| PC64, PC32, PC16, PC8, PLT32 | A direct distance. PLT32 needs no table |
+| SIZE32, SIZE64 | The size of the winning definition |
+| GOTPC32, GOTPC64, GOTOFF64, PLTOFF64 | A distance to or from the table base, without a slot |
+| GOT32, GOT64, GOTPLT64, GOTPCREL64, GOTPCREL | A slot |
+| GOTPCRELX, REX_GOTPCRELX | A slot, unless the instruction relaxes |
+| CODE_4, CODE_5 and CODE_6 with GOTPCRELX | A slot. Bald relaxes the CODE_4 form |
+| TPOFF32, TPOFF64, DTPOFF32, DTPOFF64 | A fixed thread-local offset |
+| GOTTPOFF, TLSGD, TLSLD, GOTPC32_TLSDESC, TLSDESC_CALL and the APX forms | [Relaxed](#relaxed-tls-access) |
+| NONE | No field. Its symbol still keeps a section alive |
+
+These inputs fail, for the reasons given:
+
+- CODE_5_GOTPC32_TLSDESC and CODE_6_GOTPC32_TLSDESC. EVEX instructions
+  have no local-exec replacement. Bald rejects them in executables too.
+- COPY, GLOB_DAT, JUMP_SLOT, RELATIVE, DTPMOD64, TLSDESC and IRELATIVE.
+  These belong in output tables, and Bald rejects them in objects.
+- The retired codes PC32_BND and PLT32_BND, which Bald also rejects.
+- A pointer to a moving definition in read-only memory of a static PIE.
+  No loader can unprotect the page. LLD and Bald reject it by default.
+  Bald's GNU flavor warns and sets DT_TEXTREL, which leaves the startup code
+  to write to a read-only page.
+
+In a PIE, a guarded call to an absent weak function uses link-time address
+zero, as LLD and Bald do. PLT32 and PLTOFF64 are the only relative codes that
+allow this. PC32 and GOTOFF64 to an absent symbol fail in Bald as well.
+
 ## Scripted PIE
 
 A static PIE accepts `-T` and the same SECTIONS placement rules as

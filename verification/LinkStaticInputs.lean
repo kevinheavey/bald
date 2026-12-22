@@ -1,10 +1,11 @@
 import LinkStaticSpellings
 import LinkStaticRelocations
 import LinkReferenceScriptOrigins
+import LinkTlsLower
 
 /-! Preserve the original order and origins of the files selected by
-archive search. Normalize relocation tables and versioned names only
-after index validation and lazy member selection. -/
+archive search. Normalize relocation tables, TLS accesses and versioned
+names only after index validation and lazy member selection. -/
 namespace LinkReference.StaticInputs
 open StaticVersion LinkObjects LinkResolve Relr.Elf Relr.Elf.Objects
 
@@ -40,11 +41,14 @@ def project (opt : LinkOptions) (paths : List String) (stages : List Sequence.St
   let some p := selected | return (opt,none)
   let inputs ← p.files.mapM fun (b,_) => do return (b, ← readInfoAs 8 1 b)
   let vs := inputs.flatMap fun (_,f) => collect f
-  if vs.isEmpty && !inputs.any (fun (_,f) => f.sections.any StaticRelocations.encoded) then
+  if vs.isEmpty && !inputs.any (fun (b,f) =>
+      f.sections.any StaticRelocations.encoded || TlsLower.needed b f) then
     return (opt,none)
   need (vs.all fun v => vs.all fun u => u.base != v.base || u.tag == v.tag)
     "conflicting default versions for the same symbol"
-  let inputs ← inputs.mapM fun (b,f) => StaticRelocations.expand b f
+  let inputs ← inputs.mapM fun (b,f) => do
+    let (b,f) ← StaticRelocations.expand b f
+    TlsLower.lower b f
   let vs := vs.foldr (fun v rest => if rest.any (·.base == v.base) then rest else v :: rest) []
   let wanted := if opt.flavor.isSome || vs.isEmpty then [] else
     ((opt.start :: opt.forced).map SymbolName.bytes ++ inputs.flatMap fun (b,f) => requests b f).filter

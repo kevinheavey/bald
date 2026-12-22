@@ -19,7 +19,7 @@ use bald_lto_abi::OnloadFailed;
 #[cfg(unix)]
 use bald_lto_abi::format_message;
 use bald_lto_abi::{LDPL_ERROR, LDPL_FATAL, LDPL_WARNING, PluginSym};
-use std::{cell::Cell, ptr};
+use std::{cell::Cell, ptr, sync::Arc};
 
 pub const ENABLED: bool = cfg!(feature = "lto");
 const LDPS_OK: c_int = 0;
@@ -55,16 +55,32 @@ use bald_lto_abi::plugin::{ClaimFileHook, ClaimFileHookV2, LdPluginInputFile, Ld
 #[cfg(unix)]
 use bald_lto_abi::plugin::{LdPluginTv, invoke_claim};
 
+/// A claimed module's bytes, kept until the plugin is unloaded.
+enum View<'link> {
+    Input(&'link [u8]),
+    /// The input with its section metadata rebuilt.
+    Patched(Arc<[u8]>),
+}
+
+impl std::ops::Deref for View<'_> {
+    type Target = [u8];
+    fn deref(&self) -> &[u8] {
+        match self {
+            Self::Input(bytes) => bytes,
+            Self::Patched(bytes) => bytes,
+        }
+    }
+}
+
 #[derive(Default)]
-struct Claims {
+struct Claims<'link> {
     /// Actual-use claims require output; symbol-table-only v2 probes do not.
     known_used: usize,
     syms: Vec<Vec<PluginSym>>,
     comdat_keys: Vec<Vec<(usize, Vec<u8>)>>,
-    views: Vec<*const u8>,
+    views: Vec<View<'link>>,
     /// LLVMgold reopens claimed IR via get_input_file.
     input_names: Vec<CString>,
-    input_sizes: Vec<i64>,
     #[cfg(unix)]
     reopen: bald_lto_input_fd::Reopen,
     phase: ClaimPhase,
@@ -83,18 +99,17 @@ enum ClaimPhase {
     Finished(Vec<Vec<c_int>>),
 }
 
-impl Claims {
+impl<'link> Claims<'link> {
     #[cfg(unix)]
-    fn begin(&mut self, name: CString, data: &[u8], fd: OwnedFd) -> Result<LdPluginInputFile> {
+    fn begin(&mut self, name: CString, view: View<'link>, fd: OwnedFd) -> Result<LdPluginInputFile> {
         anyhow::ensure!(matches!(self.phase, ClaimPhase::Ready), "LTO claims already finished");
-        let filesize = i64::try_from(data.len())
+        let filesize = i64::try_from(view.len())
             .map_err(|_| anyhow::anyhow!("{}: LTO input is too large for the plugin ABI", name.to_string_lossy()))?;
         let idx = self.syms.len();
         self.syms.push(Vec::new());
         self.comdat_keys.push(Vec::new());
-        self.views.push(data.as_ptr());
+        self.views.push(view);
         self.input_names.push(name);
-        self.input_sizes.push(filesize);
         self.zero_sized_common = false;
         // Nested callbacks can now access every column of this handle.
         let name = self.input_names[idx].as_ptr();
@@ -141,8 +156,8 @@ struct HostState {
     errors: Vec<String>,
 }
 
-struct CallbackContext<'a> {
-    claims: &'a mut Claims,
+struct CallbackContext<'a, 'link> {
+    claims: &'a mut Claims<'link>,
     added_inputs: &'a mut AddedInputs,
     hooks: &'a mut Hooks,
     host: &'a mut HostState,
@@ -154,11 +169,11 @@ thread_local! {
     /// the current call's borrowed values and restore the previous pointers on
     /// return. The state itself remains owned by `LtoPlugin`. The lifetime is
     /// erased; `with_active_context` gives it back only for one callback.
-    static ACTIVE_CONTEXT: Cell<*mut CallbackContext<'static>> = const { Cell::new(ptr::null_mut()) };
+    static ACTIVE_CONTEXT: Cell<*mut CallbackContext<'static, 'static>> = const { Cell::new(ptr::null_mut()) };
 }
 
 struct RestoreCallbackContext {
-    context: *mut CallbackContext<'static>,
+    context: *mut CallbackContext<'static, 'static>,
 }
 
 impl Drop for RestoreCallbackContext {
@@ -167,14 +182,14 @@ impl Drop for RestoreCallbackContext {
     }
 }
 
-fn with_callback_context<R>(context: &mut CallbackContext<'_>, invoke: impl FnOnce() -> R) -> R {
+fn with_callback_context<R>(context: &mut CallbackContext<'_, '_>, invoke: impl FnOnce() -> R) -> R {
     let previous = ACTIVE_CONTEXT.with(|slot| slot.replace(ptr::from_mut(context).cast()));
     let _restore = RestoreCallbackContext { context: previous };
     invoke()
 }
 
-/// `f` must work for any lifetime, so it cannot keep what the context borrows.
-fn with_active_context<R>(f: impl for<'a> FnOnce(&mut CallbackContext<'a>) -> R) -> Option<R> {
+/// `f` must work for any lifetimes, so it cannot keep what the context borrows.
+fn with_active_context<R>(f: impl for<'a, 'link> FnOnce(&mut CallbackContext<'a, 'link>) -> R) -> Option<R> {
     ACTIVE_CONTEXT.with(|slot| {
         // SAFETY: `with_callback_context` installs a live stack context only
         // for the synchronous foreign call that can reach callbacks, which
@@ -183,7 +198,7 @@ fn with_active_context<R>(f: impl for<'a> FnOnce(&mut CallbackContext<'a>) -> R)
     })
 }
 
-fn with_active_claims<R>(f: impl FnOnce(&mut Claims) -> R) -> Option<R> {
+fn with_active_claims<R>(f: impl for<'link> FnOnce(&mut Claims<'link>) -> R) -> Option<R> {
     with_active_context(|context| f(context.claims))
 }
 
@@ -328,16 +343,13 @@ unsafe extern "C" fn cb_get_input_file(handle: *const c_void, file: *mut LdPlugi
         }
         let idx = handle as usize;
         with_active_claims(|claims| {
-            let (Some(name), Some(&size)) = (claims.input_names.get(idx), claims.input_sizes.get(idx)) else {
+            let (Some(name), Some(view)) = (claims.input_names.get(idx), claims.views.get(idx)) else {
                 return LDPS_ERR;
             };
-            // SAFETY: `views[idx]` points at the `size` claimed bytes, which
-            // outlive the plugin (`LtoPlugin<'link>`).
-            let data = || unsafe { std::slice::from_raw_parts(claims.views[idx], size as usize) };
             let fd = match &claims.phase {
                 ClaimPhase::Claiming { idx: active, fd } if *active == idx => fd.as_fd(),
                 ClaimPhase::Ready | ClaimPhase::Claiming { .. } | ClaimPhase::Finished(_) => {
-                    match claims.reopen.open(idx, data()) {
+                    match claims.reopen.open(idx, view) {
                         Ok(Some(fd)) => fd,
                         _ => return LDPS_ERR,
                     }
@@ -351,7 +363,7 @@ unsafe extern "C" fn cb_get_input_file(handle: *const c_void, file: *mut LdPlugi
                 (*file).name = name.as_ptr();
                 (*file).fd = fd.as_raw_fd();
                 (*file).offset = 0;
-                (*file).filesize = size;
+                (*file).filesize = view.len() as i64;
                 (*file).handle = idx as *mut c_void;
             }
             LDPS_OK
@@ -375,9 +387,9 @@ unsafe extern "C" fn cb_get_view(handle: *mut c_void, viewp: *mut *const c_void)
     let idx = handle as usize;
     with_active_claims(|claims| {
         match claims.views.get(idx) {
-            Some(&view) => {
-                // SAFETY: viewp is non-null and the input view outlives the plugin.
-                unsafe { *viewp = view.cast::<c_void>() };
+            Some(view) => {
+                // SAFETY: viewp is non-null and the claimed view outlives the plugin.
+                unsafe { *viewp = view.as_ptr().cast::<c_void>() };
                 LDPS_OK
             }
             None => LDPS_ERR,
@@ -492,7 +504,7 @@ pub enum InputFdPolicy {
 pub struct LtoPlugin<'link> {
     #[cfg(unix)]
     dl: PluginLibrary,
-    claims: Claims,
+    claims: Claims<'link>,
     added_inputs: AddedInputs,
     hooks: Hooks,
     host: HostState,
@@ -502,9 +514,6 @@ pub struct LtoPlugin<'link> {
     section_policy: Option<Box<bald_lto_section_metadata::Policy>>,
     onload_complete: bool,
     cleanup_on_drop: bool,
-    /// Claimed input views are stored as ABI pointers in `claims`; this ties
-    /// those pointers to their real Rust owner without changing their layout.
-    _input_lifetime: std::marker::PhantomData<&'link [u8]>,
     /// This link's turn with the plugin; released after teardown.
     _session: std::rc::Rc<bald_par::Turn<'static>>,
 }
@@ -580,13 +589,14 @@ impl<'link> LtoPlugin<'link> {
             ),
             onload_complete: false,
             cleanup_on_drop: true,
-            _input_lifetime: std::marker::PhantomData,
             _session: session,
         };
-        let onload = plugin.dl.symbol(c"onload");
-        if onload.is_null() {
+        // plugin-api.h's signature for the one symbol a plugin exports.
+        type Onload = unsafe extern "C" fn(*const LdPluginTv) -> c_int;
+        let library = plugin.dl.library().expect("the plugin was just opened");
+        let Some(onload) = bald_dynamic_library::optional_symbol!(library, c"onload", Onload) else {
             bail!("{path}: no onload entry point");
-        }
+        };
         let options = bald_lld_lto_options::plugin::prepare(plugin.dl.library(), options)?;
         let mut tv: Vec<LdPluginTv> = Vec::new();
         let push_val = |tv: &mut Vec<LdPluginTv>, tag, v: c_int| {
@@ -641,9 +651,6 @@ impl<'link> LtoPlugin<'link> {
         }
         tv.push(LdPluginTv { tag: LDPT_NULL, value: 0 });
 
-        // SAFETY: plugin-api.h defines the exported `onload` symbol with this
-        // exact C signature. The null case was rejected above.
-        let onload: unsafe extern "C" fn(*const LdPluginTv) -> c_int = unsafe { std::mem::transmute(onload) };
         let rc = plugin.invoke(|| {
             // SAFETY: the transfer vector is terminated by LDPT_NULL and its
             // strings and callbacks remain live throughout the synchronous call.
@@ -684,15 +691,28 @@ impl<'link> LtoPlugin<'link> {
     pub fn claim_with_used(&mut self, name: &str, data: &'link [u8], known_used: bool) -> Result<Option<usize>> {
         self.claim_module(name, Module::memory(data), known_used)
     }
-    #[cfg(unix)]
     pub fn claim_module(&mut self, name: &str, module: Module<'link>, known_used: bool) -> Result<Option<usize>> {
-        let original = module.bytes();
-        let data = if let Some(policy) = &mut self.section_policy { policy.prepare(original)? } else { original };
+        let view = View::Input(module.bytes());
+        self.claim_view(name, module, view, known_used)
+    }
+    /// `view` owns or borrows `module`'s bytes for as long as the plugin.
+    #[cfg(unix)]
+    fn claim_view(
+        &mut self,
+        name: &str,
+        module: Module<'_>,
+        view: View<'link>,
+        known_used: bool,
+    ) -> Result<Option<usize>> {
+        let data = module.bytes();
+        if let Some(policy) = &mut self.section_policy {
+            policy.prepare(data)?;
+        }
         let claim = self.hooks.claim_file.ok_or_else(|| anyhow::anyhow!("LTO plugin registered no claim-file hook"))?;
         let retain = matches!(self.input_fd_policy, InputFdPolicy::RetainThroughFinish);
         let (fd, source) = module.descriptor(data, retain)?;
         let cfile_name = CString::new(bald_input_file_name::decode(name).as_ref())?;
-        let file = self.claims.begin(cfile_name, data, fd)?;
+        let file = self.claims.begin(cfile_name, view, fd)?;
         let idx = file.handle as usize;
         let v2 = self.hooks.claim_file_v2;
         let mut claimed: c_int = 0;
@@ -720,7 +740,7 @@ impl<'link> LtoPlugin<'link> {
             && self.claims.zero_sized_common
             && let Some(policy) = &mut self.section_policy
         {
-            policy.complete_common_sizes(original, &mut self.claims.syms[idx])?;
+            policy.complete_common_sizes(data, &mut self.claims.syms[idx])?;
         }
         if is_claimed && retain {
             self.claims.reopen.retain(idx, source);
@@ -729,7 +749,7 @@ impl<'link> LtoPlugin<'link> {
     }
 
     #[cfg(windows)]
-    pub fn claim_module(&mut self, name: &str, _data: Module<'link>, _used: bool) -> Result<Option<usize>> {
+    fn claim_view(&mut self, name: &str, _: Module<'_>, _: View<'link>, _: bool) -> Result<Option<usize>> {
         let _ = self;
         bail!("GNU LTO input {name} is unavailable on Windows")
     }
@@ -769,27 +789,23 @@ impl<'link> LtoPlugin<'link> {
         }
         let mut replacements = Vec::new();
         if let Some(policy) = &mut self.section_policy {
-            for (handle, (view, &size)) in self.claims.views.iter_mut().zip(&self.claims.input_sizes).enumerate() {
+            for (handle, view) in self.claims.views.iter_mut().enumerate() {
                 if by_handle[handle].is_empty() {
                     continue;
                 }
-                // SAFETY: claim retained this immutable view for the plugin lifetime.
-                let original = unsafe { std::slice::from_raw_parts(*view, usize::try_from(size)?) };
-                let patched = policy.codegen(original)?;
-                if patched.len() == original.len() {
-                    *view = patched.as_ptr();
+                let Some(patched) = policy.codegen(view)? else { continue };
+                if patched.len() == view.len() {
+                    *view = View::Patched(patched);
                 } else {
-                    replacements.push((handle, patched.as_ptr(), patched.len()));
+                    replacements.push((handle, patched));
                 }
             }
         }
-        for (old, data, len) in replacements {
+        for (old, data) in replacements {
             let name = bald_input_file_name::encode(self.claims.input_names[old].as_bytes()).into_owned();
-            // SAFETY: the policy retains immutable Arc buffers through plugin
-            // cleanup. Claim may move the Arc vector, never these allocations.
-            let data = unsafe { std::slice::from_raw_parts(data, len) };
-            let handle =
-                self.claim(&name, data)?.ok_or_else(|| anyhow::anyhow!("LLVM declined rebuilt section metadata"))?;
+            let handle = self
+                .claim_view(&name, Module::memory(&data), View::Patched(data.clone()), true)?
+                .ok_or_else(|| anyhow::anyhow!("LLVM declined rebuilt section metadata"))?;
             anyhow::ensure!(
                 self.claims.syms[handle].len() == by_handle[old].len(),
                 "rebuilt section metadata changed symbol count"

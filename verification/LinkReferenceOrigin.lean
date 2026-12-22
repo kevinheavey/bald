@@ -143,7 +143,8 @@ theorem unit_parts {idx b u} (ok : unitFile idx b .reference = .ok u) :
   obtain ⟨f,parsed,rest⟩ := bind_read read
   obtain ⟨md,context,rest⟩ := bind_read rest
   obtain ⟨rows,mapped,h⟩ := bind_read rest
-  simp only [pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at h
+  simp only [show (ReadMode.reference == .picRuntime) = false from rfl,Bool.false_eq_true,ite_false,
+    pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at h
   obtain ⟨rfl,rfl⟩ := h
   have empty := checked only
   simp at empty

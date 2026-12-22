@@ -31,9 +31,10 @@ def requests (opt : LinkOptions) (i : Input) (parts : List Part) : List Edge :=
   let names := ((ps.map (LinkArrays.canonical ∘ Part.name)).filter named).eraseDups
   let possible := names.flatMap fun secName => [false,true].filterMap (edge ps secName)
   let refs := (select i).flatMap Object.refs
+  let index := winners i
   possible.filter fun s =>
     let k := key s.name.bytes
-    refs.any (·.key == k) && (lookup i k).isNone
+    refs.any (·.key == k) && (index.find k).isNone
 
 def Edge.use (s : Edge) (b : Block) :=
   let k := key s.name.bytes
@@ -46,7 +47,8 @@ def Edge.forced (e : Edge) (opt : LinkOptions) :=
 the named section. Taking the closure once handles chains and cycles.
 A declaration in a dead block alone does not retain any section. -/
 def reached (opt : LinkOptions) (src : Source) (es : List Edge) :=
-  let resolve := lookup src.input
+  let index := winners src.input
+  let resolve := index.find
   let required := (opt.start :: opt.forced).filterMap fun s =>
     (resolve (key s.bytes)).map Defn.sectionId
   let named := (es.filter (·.forced opt)).flatMap Edge.ids
@@ -58,7 +60,7 @@ def active (r : Request) (i : Input) (ps : List Part) (es : List Edge) : List Ed
   if !r.gc then es else
   let s : Source := ⟨i,ps.map Part.block,[],true,r.options.excluded i ps⟩
   let roots := retainedRoots s ++ r.options.scriptRoots s ps
-  let ids := reached r.options {s with roots := roots} es
+  let ids := Std.HashSet.ofList (reached r.options {s with roots := roots} es)
   let live := (selected s).filter fun b => ids.contains b.id
   es.filter fun e => e.forced r.options || live.any e.use
 

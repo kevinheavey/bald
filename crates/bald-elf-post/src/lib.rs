@@ -14,6 +14,7 @@ use bald_output_debug_split as debug_split;
 use bald_output_gdb_inputs::InputPubs;
 use bald_output_gdb_units::DebugSections;
 use bald_output_patch::RetainedBuildId;
+use bald_process_lifetime::LinkLifetime;
 use std::borrow::Cow;
 use std::io::{Seek, SeekFrom, Write};
 
@@ -281,10 +282,17 @@ fn add_gdb_index_in_place(
     // is written only past every section body it reads (see
     // `add_gdb_index_tail`). The linker owns the output, so no other writer can
     // concurrently resize it.
-    let image = unsafe { memmap2::MmapOptions::new().map(&file) }
+    let reader = std::fs::File::open(output).ok();
+    let image = unsafe { memmap2::MmapOptions::new().map(reader.as_ref().unwrap_or(&file)) }
         .map_err(|error| io_msg(error, format!("cannot map {} to build .gdb_index", output.display())))?;
-    let format = Format::parse(&image)?;
-    let prepared = prepare_index_pages(&file, &image, input_pubs)?;
+    // Unmapping a multi-gigabyte image takes tens of milliseconds. Only a
+    // descriptor open for writing keeps the output from executing, and a
+    // mapping holds the one it came from: this one can last until exit.
+    // Windows would refuse to replace a file that is still mapped.
+    let mapping = LinkLifetime::new(image, cfg!(unix) && reader.is_some() && storage.is_one_shot());
+    let image: &[u8] = mapping.value();
+    let format = Format::parse(image)?;
+    let prepared = prepare_index_pages(&file, image, input_pubs)?;
     // Extend the prepared range as the builder learns how large the index
     // is, never past it: pages beyond the final size would be truncated.
     let prepared_limit = std::sync::atomic::AtomicUsize::new(prepared.as_ref().map_or(0, |prepared| prepared.3));
@@ -299,9 +307,9 @@ fn add_gdb_index_in_place(
             }
         }
     };
-    let view = DebugImage { bytes: &image, sources: inputs };
+    let view = DebugImage { bytes: image, sources: inputs };
     let sources = index_sources(par, view)?;
-    let mapped = debug_split::maps_zero_address(&image)?;
+    let mapped = debug_split::maps_zero_address(image)?;
     let built = build_gdb_index(
         par,
         diagnostics,
@@ -320,14 +328,14 @@ fn add_gdb_index_in_place(
     });
     let Some(index) = built? else {
         // The writer may have kept a longer reused file for this step.
-        let end = elf_end(&image)?;
-        drop(image);
+        let end = elf_end(image)?;
+        drop(mapping);
         if file.metadata()?.len() > end {
             file.set_len(end).map_err(|error| io_msg(error, format!("cannot resize {}", output.display())))?;
         }
         return Ok(());
     };
-    let tail = debug_split::add_gdb_index_tail(&image, GDB_INDEX_REPLACES, index.len())?;
+    let tail = debug_split::add_gdb_index_tail(image, GDB_INDEX_REPLACES, index.len())?;
 
     let tail_len = tail.head.len() + tail.body_len + tail.rest.len();
     let length = tail
@@ -369,7 +377,7 @@ fn add_gdb_index_in_place(
     // let it run beside the header updates and rehash, then wait for it
     // (a writable mapping keeps the output from executing).
     let unmapping = bald_output_unmap::discard_in_background(map);
-    drop(image);
+    drop(mapping);
     for (offset, bytes) in format.header_updates(tail.section_headers, tail.section_count, tail.section_names)? {
         file.seek(SeekFrom::Start(offset)).map_err(|error| io_lit(error, "cannot seek to an ELF header field"))?;
         file.write_all(&bytes)

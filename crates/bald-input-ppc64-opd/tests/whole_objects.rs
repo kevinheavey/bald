@@ -5,8 +5,8 @@ use bald_binary_read::endian::{ByteOrder, Le};
 use bald_elf_abi::{Ehdr, Rela, Shdr, Sym};
 use bald_elf_ppc64_abi::{R_PPC64_ADDR64, R_PPC64_TOC};
 use bald_elf_types::{
-    EM_S390, ET_REL, SHF_ALLOC, SHF_EXECINSTR, SHF_WRITE, SHT_PROGBITS, SHT_RELA, SHT_STRTAB, SHT_SYMTAB, STB_GLOBAL,
-    STB_LOCAL, STT_FUNC, STT_SECTION,
+    EM_S390, ET_REL, SHF_ALLOC, SHF_EXECINSTR, SHF_WRITE, SHT_CREL, SHT_PROGBITS, SHT_RELA, SHT_STRTAB, SHT_SYMTAB,
+    STB_GLOBAL, STB_LOCAL, STT_FUNC, STT_SECTION,
 };
 use bald_input_ppc64_opd::{growth_bound, prepare_for};
 use bytemuck::Pod;
@@ -278,4 +278,66 @@ fn other_objects_are_left_alone() {
     let before = out.clone();
     run(&mut out);
     assert_eq!(out, before, "a non-PPC64 object is not rewritten");
+}
+
+/// A CREL table with explicit addends and full-width offsets.
+fn compact(rows: &[Rela]) -> Vec<u8> {
+    let leb = |out: &mut Vec<u8>, mut value: i64| {
+        loop {
+            let byte = value as u8 & 0x7f;
+            value >>= 7;
+            let done = value == if byte & 0x40 == 0 { 0 } else { -1 };
+            out.push(byte | u8::from(!done) << 7);
+            if done {
+                return;
+            }
+        }
+    };
+    let mut out = vec![(rows.len() << 3 | 4) as u8];
+    let (mut offset, mut symbol, mut kind, mut addend) = (0u64, 0, 0, 0);
+    for row in rows {
+        let delta = row.r_offset.wrapping_sub(offset);
+        out.push(0x87 | (delta as u8 & 0xf) << 3);
+        let mut rest = delta >> 4;
+        while rest > 0x7f {
+            out.push(rest as u8 | 0x80);
+            rest >>= 7;
+        }
+        out.push(rest as u8);
+        leb(&mut out, i64::from(row.sym()) - symbol);
+        leb(&mut out, i64::from(row.rtype()) - kind);
+        leb(&mut out, row.r_addend - addend);
+        (offset, symbol, kind, addend) = (row.r_offset, row.sym().into(), row.rtype().into(), row.r_addend);
+    }
+    out
+}
+
+#[test]
+fn compact_relocation_tables_are_rewritten_like_full_ones() {
+    let mut full = object();
+    let mut small = full.clone();
+    let shoff = read::<Ehdr>(&small, 0).unwrap().e_shoff as usize;
+    for section in [3, 5] {
+        let mut header = headers(&small)[section];
+        let mut rows: Vec<Rela> = table(&small, &header, "t").unwrap();
+        rows.sort_by_key(|r| r.r_offset);
+        let bytes = compact(&rows);
+        assert!(bytes.len() <= header.sh_size as usize);
+        let at = header.sh_offset as usize;
+        small[at..at + bytes.len()].copy_from_slice(&bytes);
+        (header.sh_type, header.sh_size, header.sh_entsize) = (SHT_CREL, bytes.len() as u64, 1);
+        store(&mut small, shoff + section * 64, &[header]);
+    }
+    run(&mut full);
+    run(&mut small);
+    let (a, b) = (headers(&full), headers(&small));
+    assert_eq!(a.len(), b.len());
+    for (a, b) in a.iter().zip(&b).filter(|(a, _)| a.sh_type == SHT_RELA) {
+        let rows = |image: &[u8], header| {
+            let rows: Vec<Rela> = table(image, header, "t").unwrap();
+            rows.iter().map(|r| (r.r_offset, r.sym(), r.rtype(), r.r_addend)).collect::<Vec<_>>()
+        };
+        assert_eq!(({ b.sh_type }, { b.sh_info }), (SHT_RELA, { a.sh_info }));
+        assert_eq!(rows(&full, a), rows(&small, b));
+    }
 }

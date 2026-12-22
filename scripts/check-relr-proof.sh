@@ -39,6 +39,7 @@ if [[ $mode == --images || $mode == --dynamic ]]; then
         --exe LinkHistoryDynamicReplay --exe LinkHistoryTlsReplay --exe LinkGuardDynamicReplay
         --exe LinkHistoryClientsReplay
         --exe LinkReferenceDynamicMain --exe LinkReferenceDynamicPublicationReplay
+        --exe SystemLinkMain
         --exe LinkReferenceDynamicCatchReplay --exe LinkReferenceDynamicRustPersonalityReplay
         --exe LinkReferenceDynamicCaptureReplay
         --exe DynLinkReplay --exe DynDemandReplay --exe DynInvocationReplay --exe DynProofReplay
@@ -102,7 +103,7 @@ compile_modules() {
         DynVariantTls DynVariantImage DynVariantPlt \
         DynShardMir DynShard DynShardPool DynProbe DynFastProbe DynProbeBits DynPhysicalProbe DynDsoPolicy \
         DynCheck DynAuditAll LinkDeltaDynamicProofs LinkHistoryDynamicProofs LinkHistoryTlsProofs LinkGuardDynamicProofs \
-        LinkHistoryClientsPublication
+        LinkHistoryClientsPublication SystemLinkProofs
 }
 
 # The writer probes need this linker build anyway. Collect MIR while
@@ -178,6 +179,8 @@ prepare_images() {
 
 check_dynamic_libc() {
     local linker=$1 clang=$2
+    python3 verification/system_link.py "$out/SystemLinkMain" --bald "$linker" --clang "$clang"
+    python3 verification/system_link_languages.py "$out/SystemLinkMain" --bald "$linker" --clang "$clang"
     python3 verification/link_libc.py "$out/LinkReferenceDynamicMain" --bald "$linker"
     python3 verification/link_libc_guard.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
     python3 verification/link_libc_callbacks.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
@@ -593,6 +596,7 @@ check_static_images() (
     export clang="${CLANG:-$(command -v clang-22 || command -v clang)}"
     run_pool 2 <<'CHECKS'
     python3 verification/link_reference.py "$out/LinkReferenceMain" --bald "$linker"
+    python3 verification/link_static_libc.py "$out/LinkReferenceMain" --bald "$linker"
     python3 verification/link_reference_layout.py "$out/LinkReferenceMain" --bald "$linker"
     python3 verification/link_arch.py "$out/LinkReferenceMain" --bald "$linker"
     lean -DwarningAsError=true --run verification/LinkResolveNative.lean | python3 verification/link_resolve_cases.py --linker "$linker"
@@ -609,6 +613,8 @@ check_static_images() (
     python3 verification/link_pic_alignment.py "$out/LinkReferenceMain"
     python3 verification/link_pic_script.py "$out/LinkReferenceMain" --bald "$linker"
     python3 verification/link_pic_runtime.py "$out/LinkReferenceMain" --bald "$linker"
+    python3 verification/link_pic_tls.py "$out/LinkReferenceMain" --bald "$linker"
+    python3 verification/link_pic_codes.py "$out/LinkReferenceMain" --bald "$linker"
     python3 verification/link_reference_tls.py "$out/LinkReferenceMain" --bald "$linker"
     python3 verification/link_reference_unwind.py "$out/LinkReferenceMain" --bald "$linker"
     python3 verification/link_reference_cfa.py "$out/LinkReferenceMain" --bald "$linker"

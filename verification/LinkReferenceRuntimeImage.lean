@@ -26,17 +26,22 @@ theorem Image.roundTrip {x : Image} {b : ByteArray} (ok : x.encode = some b) :
     x.check b = true := by
   simpa only [check,Bool.and_eq_true,decide_eq_true_eq,validateAt_iff] using correct ok
 
+def moduleBase := LinkReserved.ascii "_TLS_MODULE_BASE_"
+
 /-- Check selected declarations, including undefined rows. Looking
 only at the winner would incorrectly turn an ordinary absolute field
-into a TP offset if the two input symbol types disagreed. -/
+into a TP offset if the two input symbol types disagreed. The psABI
+name for the start of the block has no definition. Its accesses have
+already been rewritten, and any that remain are still unresolved. -/
 def checkTypes (files : List ByteArray) (i : Input) : ResultOf Unit := do
+  let index := winners i
   for obj in select i do
     let some idx := obj.fileSlot | continue
     let some b := files[idx]? | throw "missing selected object"
     let f ← Objects.readInfoAs 8 1 b
     for s in f.symbols do
-      if s.binding != 0 then
-        let tls := (lookup i (key s.name)).any fun d => d.kind == 6
+      if s.binding != 0 && !(s.sect == 0 && s.name == moduleBase) then
+        let tls := (index.find (key s.name)).any fun d => d.kind == 6
         need (tls == (s.kind == 6)) "unresolved or inconsistent TLS symbol"
 
 def tables (j : Job) (ts : List Tls.Slot) (os : List Packing.OutputSection)

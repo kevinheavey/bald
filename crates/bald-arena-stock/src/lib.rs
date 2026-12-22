@@ -17,17 +17,21 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 /// Every stocked block has this size; arena blocks grow to the same size.
 pub const SIZE: usize = 32 << 20;
 
-static READY: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+/// Only Unix stocks blocks.
+#[cfg(not(unix))]
+pub enum Reservation {}
+
+static READY: Mutex<Vec<Reservation>> = Mutex::new(Vec::new());
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 static START: OnceFlag = OnceFlag::new();
 
 #[cfg(not(unix))]
-fn populated_block() -> Option<usize> {
+fn populated_block() -> Option<Reservation> {
     None
 }
 
 #[cfg(unix)]
-fn populated_block() -> Option<usize> {
+fn populated_block() -> Option<Reservation> {
     let region = Reservation::anonymous(SIZE + ARENA_ALIGNMENT)?.trim_for_arena()?;
     region.pages().advise_arena();
     let addr = region.address();
@@ -37,7 +41,7 @@ fn populated_block() -> Option<usize> {
             std::ptr::write_volatile(addr.add(offset), 0);
         }
     }
-    Some(region.into_raw() as usize)
+    Some(region)
 }
 
 /// Start `threads` helpers that together populate up to `blocks` blocks.
@@ -62,8 +66,8 @@ pub fn stock(threads: usize, blocks: usize) {
                     if remaining.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1)).is_err() {
                         break;
                     }
-                    let Some(addr) = populated_block() else { return };
-                    READY.with(|ready| ready.push(addr));
+                    let Some(block) = populated_block() else { return };
+                    READY.with(|ready| ready.push(block));
                 }
             });
         }
@@ -72,7 +76,7 @@ pub fn stock(threads: usize, blocks: usize) {
 
 /// Take a stocked block, if one is ready.
 #[inline]
-pub fn take() -> Option<usize> {
+pub fn take() -> Option<Reservation> {
     if !ACTIVE.load(Ordering::Acquire) {
         return None;
     }
