@@ -580,11 +580,10 @@ global_assignment() {
     cp "$src"/GlobalFast/{TypesExternal,FunsExternal}.lean GlobalFast/
 }
 
-# Also run in the focused reference job. The local imports below include
-# both translated x86-64 writers.
-target_check() (
+# The target proofs import the freshly checked x86-64 writers, but the
+# independent Rust translations can start before any of those proofs.
+target_extract() (
     cd "$out/fresh"
-    export LEAN_PATH="$PWD:$out:$out/reference:$libs"
     slot_assignment
     contribution_placement
     common_selection
@@ -594,6 +593,11 @@ target_check() (
     occurrence_data
     local_assignment
     global_assignment
+)
+
+target_check() (
+    cd "$out/fresh"
+    export LEAN_PATH="$PWD:$out:$out/reference:$libs"
     local modules=(GlobalSlot/{TypesExternal,Types,FunsExternal,Funs}
         LocalValue/{TypesExternal,Types,FunsExternal,Funs}
         GlobalFast/{TypesExternal,Types,FunsExternal,Funs}
@@ -817,10 +821,8 @@ patch_windows() (
 
 # Extract the full dispatcher as ordinary functions, independently
 # of the TLS control-flow checks for the same crate.
-fresh_check() (
-    mkdir "$out/fresh"
+fresh_extract() (
     cd "$out/fresh"
-    export LEAN_PATH="$PWD:$out:$out/reference:$libs"
     # Keep the ordinary static decisions inside the translation. The
     # closures for dynamic places are unreachable when unapplied is absent.
     frontend --start-from crate::apply --include core::mem --include bald_elf_abi::Rela \
@@ -876,6 +878,11 @@ fresh_check() (
     "$aeneas" -backend lean -all-computable -sequential -no-progress-bar -abort-on-error \
         -split-files -impl-namespace -checks -strict-joins -dest Scalar scalar.llbc
     cp "$src"/Scalar/FunsExternal.lean Scalar/
+)
+
+fresh_check() (
+    cd "$out/fresh"
+    export LEAN_PATH="$PWD:$out:$out/reference:$libs"
     cp "$src"/LinkFastScalar.lean .
     cp "$src"/LinkFresh*.lean "$src"/LinkDispatch*.lean .
     local modules=(FreshStore LinkFreshStore LinkFreshInstall LinkFreshOperation
@@ -917,11 +924,16 @@ reference_check() (
     done
     fresh_check
     target_check
+)
+
+# Patch proofs need the standalone model, but no freshly translated writer.
+reference_patches() {
+    reference_model
     patch_fields
     patch_windows
     patch_comparisons
     patch_cuts
-)
+}
 
 requirements() {
     frontend --start-from crate::imports::Requirements::encode \
@@ -1560,6 +1572,16 @@ wire_and_backend() {
     backend
 }
 
+reference_suite() {
+    # Start the long dispatcher and symbol translations first. They write
+    # disjoint files under fresh/ and share Cargo's locked target directory.
+    # Join all producers before any proof imports their generated modules.
+    mkdir "$out/fresh"
+    run_wave fresh_extract target_extract reference_patches repair "$@" \
+        binding target_readers target_lookup target_relocations
+    reference_check
+}
+
 if [[ ${2-} == --cli ]]; then
     cli
     exit 0
@@ -1567,9 +1589,7 @@ fi
 
 if [[ ${2-} == --reference ]]; then
     octets
-    run_wave repair binding reference_model target_readers target_lookup target_relocations \
-        placement_alignment archive_state comdat_comparator
-    reference_check
+    reference_suite placement_alignment archive_state comdat_comparator
     exit 0
 fi
 
@@ -1605,7 +1625,6 @@ proofs=(wire_and_backend plt_arch requirements placement merge_sections
 if [[ ${2-} == --control ]]; then
     run_wave "${proofs[@]}"
 else
-    run_wave repair "${proofs[@]}" binding reference_model target_readers target_lookup target_relocations
-    reference_check
+    reference_suite "${proofs[@]}"
 fi
 control_check
