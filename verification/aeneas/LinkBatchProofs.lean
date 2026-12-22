@@ -192,6 +192,7 @@ run_cmd do
       ``LinkReference.Comdat.chosen, ``LinkReference.Comdat.per_shard, ``LinkReference.Comdat.combined,
       ``LinkReference.Comdat.routed_ok, ``sharded_agrees,
       ``actual, ``resolvesWith, ``resolvesUsing, ``resolves,
+      ``LinkReference.Winning.fileRow, ``LinkReference.GlobalValue.decode,
       ``recovered, ``fixed, ``unmoved, ``general, ``sectionValue_ok, ``fast,
       ``fastPath, ``Base.example, ``ordinaryValue, ``assigned, ``boundary, ``route, ``coalesce, ``repeated,
       ``collected, ``Symbols.prepared,

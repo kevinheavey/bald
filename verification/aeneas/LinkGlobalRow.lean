@@ -26,6 +26,20 @@ structure Ordinary (l : Layout) (x : Winning.Row) (s : Binding.Sym) : Prop where
   slot : s.shndx.val < x.obj.sections.size
   small : base l x s.shndx.val + s.value.val + s.size.val < 2^47
 
+theorem decode (idx : Nat) {b : ByteArray} {f : FileInfo} {i : Nat} {t : Objects.Symbol}
+    (limit : b.size ≤ Std.Usize.max) (read : readInfoAs 8 1 b = .ok f) (row : f.symbols[i]? = some t)
+    (fit : i < 2^32) (kind : t.kind ≤ 3) :
+    ∃ s key, Input ⟨idx,b,f,i⟩ s key ∧ Binding.SameSymbol s key t := by
+  have rows := tables read
+  obtain ⟨s,key,decoded,same⟩ := Binding.read_row limit rows row
+  have valid : i < Batch.count f := by
+    have slot := (Array.getElem?_eq_some_iff.mp row).choose
+    obtain ⟨_,_,_,_,_,_,_,_,extent,_,_,_,total,_⟩ := rows
+    unfold Batch.count
+    omega
+  refine ⟨s,key,⟨valid,fit,rows.2.1,limit,decoded,?_⟩,same⟩
+  rw [same.info]; exact kind
+
 theorem recovered {r : Request} {j : Job} {l : Layout} {out : ByteArray} {a : Site} {k : Nat} {d : Defn}
     (ok : prepare r = .ok j) (image : Implements j l out) (host : Binding.InMemory r)
     (live : a ∈ sites j.source (oracle j.source.input)) (named : a.key = some k)
@@ -36,20 +50,13 @@ theorem recovered {r : Request} {j : Job} {l : Layout} {out : ByteArray} {a : Si
   obtain ⟨ms,idx,b,f,i,t,archive,member,read,hit,row,fit,rfl,kind,range⟩ :=
     Winning.found ok image live named win raw
   have limit := host ms archive b (List.mem_iff_getElem?.mpr ⟨idx,member⟩)
-  have rows := tables read
-  obtain ⟨s,key,decoded,same⟩ := Binding.read_row limit rows row
-  have valid : i < Batch.count f := by
-    have slot := (Array.getElem?_eq_some_iff.mp row).choose
-    obtain ⟨_,_,_,_,_,_,_,_,extent,_,_,_,total,_⟩ := rows
-    unfold Batch.count
-    omega
-  refine ⟨_,s,key,hit,⟨valid,fit,rows.2.1,limit,decoded,?_⟩,same.size,?_⟩
-  · rw [same.info]; exact kind
-  · rcases range with ⟨abs,eq⟩ | ⟨pos,inside,range⟩
-    · exact .inl ⟨same.sect.trans abs,eq.trans same.value.symm⟩
-    · refine .inr ⟨⟨by rw [same.sect]; exact pos,by rw [same.sect]; exact inside,?_⟩,?_⟩
-      · rw [same.sect,same.value,same.size]
-        exact range
-      · rw [same.sect,same.value]; rfl
+  obtain ⟨s,key,input,same⟩ := decode idx limit read row fit kind
+  refine ⟨_,s,key,hit,input,same.size,?_⟩
+  rcases range with ⟨abs,eq⟩ | ⟨pos,inside,range⟩
+  · exact .inl ⟨same.sect.trans abs,eq.trans same.value.symm⟩
+  · refine .inr ⟨⟨by rw [same.sect]; exact pos,by rw [same.sect]; exact inside,?_⟩,?_⟩
+    · rw [same.sect,same.value,same.size]
+      exact range
+    · rw [same.sect,same.value]; rfl
 
 end LinkReference.GlobalValue

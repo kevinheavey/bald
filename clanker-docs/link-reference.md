@@ -2464,13 +2464,15 @@ enter the reconstruction proof.
    The [defining file table](../verification/aeneas/LinkDefiningRows.lean)
    uses selected inputs in extraction order. Its compact file numbers
    can differ from physical archive positions. A [file-backed winner](../verification/aeneas/LinkDefiningWinner.lean)
-   at a live site has a selected file, an absolute symbol index and an
-   entry whose size is the decoded ELF size. The [translated ID constructor](../verification/aeneas/LinkDefiningId.lean)
+   has a selected file, an absolute symbol index and the decoded ELF
+   size even when no relocation uses it. The [row lookup](../verification/LinkReferenceWinnerRow.lean)
+   needs no output layout. The [translated ID constructor](../verification/aeneas/LinkDefiningId.lean)
    checks both conversions for every pair of 32-bit inputs. Its extracted
    assertions fail on larger inputs. The table must fit the host and
    have at most 2³² files. A [native test](../crates/bald-resolve-shards/tests/sparse_exclusions.rs)
-   checks an ordinary winner and a zero-valued absolute in two different
-   file orders, with a dormant candidate and a weaker definition.
+   checks used and unused definitions in two file orders, including
+   zero-valued absolutes, weak replacements and an unused COMMON
+   whose size and alignment come from different files.
 
    The [binding replay](../verification/aeneas/LinkDefiningReplay.lean)
    keeps the actual global returned by the Rust selectors for each name.
@@ -2489,7 +2491,7 @@ enter the reconstruction proof.
    fields into the SIZE reader's types. A synthetic assignment uses
    [reserved symbol zero](../verification/aeneas/LinkDefiningSymbol.lean)
    in the adapter and takes the zero-size linker-defined branch. This
-   represents its size only. A live file-backed winner always has a
+   represents its size only. A file-backed winner always has a
    nonzero index, even when its value is zero. When the input row selects
    that global, [the translated size reader](../verification/aeneas/LinkDefiningSize.lean)
    follows its file and symbol numbers, takes the COMMON payload or
@@ -2501,9 +2503,9 @@ enter the reconstruction proof.
    and the [resolved name array](../verification/aeneas/LinkDefiningGlobals.lean).
    For every active nonlocal input row it recovers the absolute symbol
    number, subtracts the first-global boundary in that same object
-   and finds the selected definition by ID. For a name used at a live
-   site, Rust's SIZE lookup gives the winning size for **every** such
-   row, even in another object. The [fresh-link result](../verification/aeneas/LinkDefiningImage.lean)
+   and finds the selected definition by ID. Rust's SIZE lookup gives
+   the winning size for **every** such row, including unused names
+   and references in other objects. The [fresh-link result](../verification/aeneas/LinkDefiningImage.lean)
    ties this reader to the same IDs and borrowed names as both writer
    views, for GNU and for LLD without GNU unique definitions.
 

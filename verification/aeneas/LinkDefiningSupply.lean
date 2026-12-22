@@ -49,7 +49,7 @@ theorem Reader.tables (h : Reader lld r j addr ps ss route total seed base fs re
     change (index x.row.sym).val < (projectFile seed b f).first_global.val
     rwa [Keys.wide,first]
   obtain ⟨gi,g,row,winner⟩ :=
-    h.global_entry ready image host fits archive mem data src live den indexed (Nat.le_of_not_gt loc)
+    h.global_entry ready host fits archive mem data src den indexed (Nat.le_of_not_gt loc)
   refine .fromGlobal row winner h.aliases ⟨?_⟩
   exact static _ _ row.winner
 

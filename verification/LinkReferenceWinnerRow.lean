@@ -57,6 +57,45 @@ private theorem finds {f : FileInfo} {d : Defn} {n : Nat} {s : Objects.Symbol}
       simp only [atRow,Option.any_some,decide_eq_true_eq] at test
       exact ⟨i,t,rfl,atRow,bound,test.1.trans sect.symm,test.2⟩
 
+/-- An ordinary winner always identifies an ELF symbol, including
+when no relocation uses it. The choice depends only on the inputs. -/
+theorem fileRow {r : Request} {j : Job} {k : Nat} {d : Defn}
+    (ok : prepare r = .ok j) (win : lookup j.source.input k = some d) (raw : physical d) :
+    ∃ ms idx b f i t, r.members = .ok ms ∧ (r.regular ++ ms)[idx]? = some b ∧
+      readInfoAs 8 1 b = .ok f ∧ locate r d = some ⟨idx,b,f,i⟩ ∧
+      f.symbols[i]? = some t ∧ i < 2^32 ∧ fromSymbol idx i t = d ∧ t.kind ≤ 3 ∧
+      defines f t ∧ (t.sect = shnAbs ∨ ∃ sec, f.sections[t.sect]? = some sec ∧
+        t.value + t.size ≤ sec.size) := by
+  obtain ⟨rfl,origin⟩ := winner_origin ok win
+  rcases origin with ⟨x,_,rfl⟩ | ⟨ms,archive,idx,b,f,n,s,member,read,_,row,small,defn,bounds,allocated,rfl⟩ |
+      ⟨c,_,rfl⟩
+  · simp [physical,Assignment.defn] at raw
+  · have regular := regular_section (tables read) (sym := s) allocated
+    have kind := (bounds.2 defn).2.1.ordinary regular
+    have inside : s.sect < 65536 := by
+      rcases allocated with abs | ⟨_,atSec,_,_⟩
+      · rw [abs]; decide
+      · have lt := Nat.lt_trans (Array.getElem?_eq_some_iff.mp atSec).choose (tables read).2.1
+        omega
+    let d := fromSymbol idx n s
+    have part : s.sect = d.sectionId % 65536 := by simp only [d,fromSymbol]; omega
+    have index : d.sectionId / 65536 = idx := by simp only [d,fromSymbol]; omega
+    obtain ⟨i,t,hit,slot,fit,sect,same⟩ := finds row small part (by rw [index])
+    rw [index] at same
+    have value : t.value = s.value := congrArg Defn.value same
+    have size : t.size = s.size := congrArg Defn.size same
+    have ty : t.kind = s.kind := by
+      simpa [d,fromSymbol,sect,regular] using congrArg Defn.kind same
+    have bind : t.binding = s.binding := congrArg Defn.binding same
+    refine ⟨ms,idx,b,f,i,t,archive,member,read,?_,slot,fit,same,ty ▸ kind,?_,?_⟩
+    · change locate r d = _
+      simp [locate,Except.toOption,archive,index,member,read,hit]
+    · simpa only [defines,sect,bind,ty] using defn
+    · rw [sect,value,size]
+      exact allocated.imp_right fun ⟨sec,h,_,size⟩ => ⟨sec,h,size⟩
+  · simp only [physical,Common.defn,Bool.and_eq_true,bne_iff_ne,shnCommon] at raw
+    omega
+
 /-- Recover a physical row for any live, file-backed winner. The bounds
 are on the address of the definition, even for a size-only use. -/
 theorem found {r : Request} {j : Job} {l : Layout} {out : ByteArray} {a : Site} {k : Nat} {d : Defn}
@@ -68,35 +107,12 @@ theorem found {r : Request} {j : Job} {l : Layout} {out : ByteArray} {a : Site} 
       f.symbols[i]? = some t ∧ i < 2^32 ∧ fromSymbol idx i t = d ∧ t.kind ≤ 3 ∧
       ((t.sect = shnAbs ∧ target l d = t.value) ∨
        (0 < t.sect ∧ t.sect < f.sections.size ∧ target l d + t.size < 2^47)) := by
-  obtain ⟨rfl,origin⟩ := winner_origin ok win
-  rcases origin with ⟨x,_,rfl⟩ | ⟨ms,archive,idx,b,f,n,s,member,read,_,row,small,defn,bounds,allocated,rfl⟩ |
-      ⟨c,_,rfl⟩
-  · simp [physical,Assignment.defn] at raw
-  · have regular := regular_section (tables read) (sym := s) allocated
-    have kind := (bounds.2 defn).2.1.ordinary regular
-    have limits := symbol_address ok file archive member read row defn kind
-      (allocated.imp_right fun ⟨sec,h,_,size⟩ => ⟨sec,h,size⟩) live named win
-    have inside : s.sect < 65536 := by
-      have lt := (tables read).2.1
-      rcases limits with ⟨abs,_⟩ | ⟨_,sec,_⟩
-      · unfold shnAbs at abs; omega
-      · omega
-    let d := fromSymbol idx n s
-    have part : s.sect = d.sectionId % 65536 := by simp only [d,fromSymbol]; omega
-    have index : d.sectionId / 65536 = idx := by simp only [d,fromSymbol]; omega
-    obtain ⟨i,t,hit,slot,fit,sect,same⟩ := finds row small part (by rw [index])
-    rw [index] at same
-    have value : t.value = s.value := congrArg Defn.value same
-    have size : t.size = s.size := congrArg Defn.size same
-    have ty : t.kind = s.kind := by
-      simpa [d,fromSymbol,sect,regular] using congrArg Defn.kind same
-    refine ⟨ms,idx,b,f,i,t,archive,member,read,?_,slot,fit,same,ty ▸ kind,?_⟩
-    · change locate r d = _
-      simp [locate,Except.toOption,archive,index,member,read,hit]
-    · rw [sect,value,size]
-      exact limits
-  · simp only [physical,Common.defn,Bool.and_eq_true,bne_iff_ne,shnCommon] at raw
-    omega
+  obtain ⟨ms,idx,b,f,i,t,archive,member,read,hit,row,fit,same,kind,defn,bounds⟩ :=
+    fileRow ok win raw
+  obtain ⟨rfl,_⟩ := winner_origin ok win
+  subst d
+  exact ⟨ms,idx,b,f,i,t,archive,member,read,hit,row,fit,rfl,kind,
+    symbol_address ok file archive member read row defn kind bounds live named win⟩
 
 end Winning
 end LinkReference

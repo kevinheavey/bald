@@ -18,7 +18,7 @@ def symbol (r : Request) (j : Job) (d : Defn) : InputSymbolId :=
     | .ok id => toBinding id
     | _ => ⟨0#u32,0#u32⟩
 
-variable {r : Request} {j : Job} {k : Nat} {d : Defn} {l : Layout} {out : ByteArray} {a : Site}
+variable {r : Request} {j : Job} {k : Nat} {d : Defn}
 
 theorem nonempty_slot {ms idx b f i s} (ready : prepare r = .ok j) (selected : idx ∈ files j)
     (archive : r.members = .ok ms) (hit : (r.regular ++ ms)[idx]? = some b)
@@ -41,25 +41,23 @@ theorem nonempty_slot {ms idx b f i s} (ready : prepare r = .ok j) (selected : i
   cases Option.some.inj (atZero.symm.trans row)
   simp [nullEntry,defined] at zero
 
-theorem physical_symbol (ready : prepare r = .ok j) (image : Implements j l out) (fits : FitsFiles j)
-    (live : a ∈ sites j.source (oracle j.source.input)) (named : a.key = some k)
+theorem physical_symbol (ready : prepare r = .ok j) (fits : FitsFiles j)
     (win : lookup j.source.input k = some d) (raw : Winning.physical d)
     {id : SourceId.InputSymbolId} (made : originId r j d = ok id) :
-    symbol r j d = toBinding id ∧ id.sym ≠ 0#u32 := by
-  obtain ⟨ms,idx,b,f,i,s,archive,member,read,located,row,small,_,_,limits⟩ :=
-    Winning.found ready image live named win raw
+    symbol r j d = ⟨id.file,id.sym⟩ ∧ id.sym ≠ 0#u32 := by
+  obtain ⟨ms,idx,b,f,i,s,archive,member,read,located,row,small,_,_,defn,_⟩ :=
+    Winning.fileRow ready win raw
   have selected : idx ∈ files j := by
     have atFile := (Defining.located located).1
     change idx = d.sectionId / 65536 at atFile
     rw [atFile]
     exact winner_file ready win raw
   have positive : s.sect ≠ 0 := by
-    rcases limits with ⟨abs,_⟩ | ⟨pos,_⟩
-    · rw [abs]; decide
-    · omega
+    intro zero
+    simp [defines,zero,shnAbs] at defn
   have nonzero := nonempty_slot ready selected archive member read row positive
   have nz := (bne_iff_ne.mp ((Bool.and_eq_true _ _).mp raw).1)
-  refine ⟨by simp [symbol,nz,made],?_⟩
+  refine ⟨by simp [symbol,nz,made,toBinding],?_⟩
   obtain ⟨create,_,_,index⟩ := identify fits selected small
   rw [originId,located] at made
   change sourceId j idx i = ok id at made

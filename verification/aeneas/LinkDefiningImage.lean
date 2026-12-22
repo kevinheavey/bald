@@ -27,7 +27,7 @@ theorem TargetImage.sizes (h : TargetImage d n ns flags choose r j l out)
   obtain ⟨total,ps,writers⟩ := h
   refine ⟨total,ps,writers,?_⟩
   obtain ⟨_,_,_,_,_,_,_,pub,parts,_⟩ := writers
-  exact reader ready image host fits parts pub.directory plain
+  exact reader ready image.2.resolved host fits parts pub.directory plain
 
 theorem physical_sizes (mode : GlobalValue.Mode) (ready : prepare r = .ok j)
     (image : Implements j l out) (host : InCore r) (small : (catalog j).length ≤ 2^64)

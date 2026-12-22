@@ -344,10 +344,26 @@ fn winners_use_selected_files_and_absolute_symbol_numbers() {
         ("dormant.o", ".data\n.globl packet\npacket: .byte 0\n.size packet, 71\n"),
         (
             "body.o",
-            ".data\n.local pad_a, pad_b\npad_a: .byte 0\npad_b: .byte 0\n.globl other, packet\nother: .byte 1\npacket: .zero 37\n.size packet, .-packet\n",
+            concat!(
+                ".data\n.local pad_a, pad_b\npad_a: .byte 0\npad_b: .byte 0\n",
+                ".globl other, packet\nother: .zero 17\n.size other, .-other\n",
+                ".comm spare,9,8\npacket: .zero 37\n.size packet, .-packet\n",
+            ),
         ),
-        ("weak.o", ".data\n.weak packet\npacket: .byte 9\n.size packet, 1\n"),
-        ("absolute.o", ".file \"constants.s\"\n.globl token\n.set token, 0\n.size token, 23\n"),
+        (
+            "weak.o",
+            concat!(
+                ".data\n.weak packet\npacket: .byte 9\n.size packet, 1\n",
+                ".weak other\nother: .byte 1\n.size other, 1\n.comm spare,13,4\n",
+            ),
+        ),
+        (
+            "absolute.o",
+            concat!(
+                ".file \"constants.s\"\n.globl token\n.set token, 0\n.size token, 23\n",
+                ".globl idle\n.set idle, 0\n.size idle, 19\n",
+            ),
+        ),
     ];
     let bytes: Vec<_> = inputs.iter().map(|(_, source)| object(source)).collect();
     let all: Vec<FileRef<'_>> = inputs
@@ -362,7 +378,14 @@ fn winners_use_selected_files_and_absolute_symbol_numbers() {
             let mid = resolve_keyed(&storage, &files, &[None, None, None, None], policy);
             assert!(mid.errors.is_empty() && mid.shard_out.iter().all(|s| s.errors.is_empty()));
             assert_eq!(mid.file_globals[0].len(), 2);
-            for (name, owner, size) in [(b"packet".as_slice(), body, 37), (b"token".as_slice(), absolute, 23)] {
+            // The eager walk also reads winners without a relocation.
+            assert!(matches!(mid.lookup_def(b"spare"), Some(Definition::Common { size: 13, align: 8 })));
+            for (name, owner, size, used) in [
+                (b"packet".as_slice(), body, 37, true),
+                (b"token".as_slice(), absolute, 23, true),
+                (b"other".as_slice(), body, 17, false),
+                (b"idle".as_slice(), absolute, 19, false),
+            ] {
                 let Definition::Section(id) = mid.lookup_def(name).unwrap() else {
                     panic!("missing definition for {name:?}");
                 };
@@ -375,7 +398,7 @@ fn winners_use_selected_files_and_absolute_symbol_numbers() {
                 assert!(id.sym.index() >= file.first_global && file.first_global >= 2);
                 let slot = id.sym.index() - file.first_global;
                 let global = mid.file_globals[owner][slot];
-                assert!(mid.file_globals[0].contains(&global));
+                assert_eq!(mid.file_globals[0].contains(&global), used);
                 assert_eq!(mid.globals[global.index()].name(), name);
             }
         }

@@ -48,14 +48,13 @@ theorem global_action (ready : prepare r = .ok j) (host : Binding.InMemory r)
 
 variable {seed : ObjectFile} {fs : Slice ObjectFile} {res base : NativeTable}
     {ss : List Keys.Shard} {route : Router} {total : Std.U32} {ps : List NamePart}
-    {addr : NameAddress} {lld : Bool} {l : Layout} {out : ByteArray}
+    {addr : NameAddress} {lld : Bool}
 
 theorem Reader.global_entry (h : Reader lld r j addr ps ss route total seed base fs res)
-    (ready : prepare r = .ok j) (image : Implements j l out) (host : Binding.InMemory r)
+    (ready : prepare r = .ok j) (host : Binding.InMemory r)
     (fits : FitsFiles j) (archive : r.members = .ok ms) (mem : p ∈ j.parts)
     (data : p.zeroFill = false) (src : Origin (r.regular ++ ms) p idx b f sec)
-    (live : a ∈ sites j.source (oracle j.source.input)) (den : x.denotes a)
-    (indexed : x.indexed idx f) (gl : firstNonlocal f ≤ x.row.sym.val) :
+    (den : x.denotes a) (indexed : x.indexed idx f) (gl : firstNonlocal f ≤ x.row.sym.val) :
     ∃ gi g, Row (projectFile seed b f) res ⟨fileId j idx,x.row.sym⟩ gi g ∧
       @Winner queries fs res gi g.def (sizeAt j a) := by
   obtain ⟨y,active,file,symbol,named⟩ := global_action ready host archive mem data src den indexed gl
@@ -75,6 +74,6 @@ theorem Reader.global_entry (h : Reader lld r j addr ps ss route total seed base
   · have view := used.chosen.winner
     rw [used.spelling] at view
     rw [sizeAt,named,Option.bind_some]
-    exact view.size rfl ready image host fits h.files live named h.empty
+    exact view.size rfl ready host fits h.files h.empty
 
 end LinkReference.Defining
