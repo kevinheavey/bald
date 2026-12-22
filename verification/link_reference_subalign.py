@@ -74,7 +74,13 @@ def check_subalign(ref, gnu):
             execute(image, 42)
             raw = image.read_bytes()
             [row] = named_sections(raw, ".packed")
-            require(struct.unpack_from("<Q", raw, row+48)[0] == align, (image, "sh_addralign"))
+            # GNU ld 2.42 packs the inputs alike, but its sh_addralign also
+            # covers their own alignment, 32 in both sections, and ALIGN.
+            def alignment(row, wanted, own):
+                found = struct.unpack_from("<Q", raw, row+48)[0]
+                return found == wanted or tool[0] == "ld.bfd" and found == max(wanted, own)
+            require(alignment(row, align, 64 if attr.startswith("ALIGN(64)") else 32),
+                    (image, "sh_addralign"))
             require(section(raw, ".packed") == (addr, expected), (image, section(raw, ".packed")))
             table = symbols(image)
             for name, value in [("first", addr+at_first), ("second", addr+at_second),
@@ -83,7 +89,7 @@ def check_subalign(ref, gnu):
             [bss] = named_sections(raw, ".space")
             require(struct.unpack_from("<I", raw, bss+4)[0] == 8 and
                     struct.unpack_from("<Q", raw, bss+32)[0] == 8 and
-                    struct.unpack_from("<Q", raw, bss+48)[0] == 4, "SUBALIGN NOBITS")
+                    alignment(bss, 4, 32), "SUBALIGN NOBITS")
             run(ref, "--audit", image, *args)
             run(ref, "--audit-stripped", without_sections(raw), *args)
             if i:
