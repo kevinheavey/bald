@@ -2,7 +2,7 @@ use bald_input_cache_state::CacheHandles;
 use bald_input_parse::parse_object;
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileRef, InputSectionId};
-use bald_layout_bin_merge_core::{ScannedSectionsAny, merge_hash2};
+use bald_layout_bin_merge_core::{FragScan, ScannedSectionsAny, merge_hash2};
 use bald_layout_bin_merge_scan::{MergePipeline, scan_merge_sections_dispatch_pipelined};
 use bald_layout_bin_names::DebugOutput;
 use std::{fs, process::Command};
@@ -61,15 +61,14 @@ fn giant_eager_strings_upgrade_small_archive_scans() {
         let ScannedSectionsAny::Large(scans) = scans else {
             panic!("an extracted archive member must retain the large shard regime");
         };
-        for (input, (scan, _, hashed2, _)) in inputs.iter().zip(scans.sections) {
+        for (input, (scan, _, hashed2)) in inputs.iter().zip(scans.sections) {
             assert_eq!(hashed2, giant, "all participating scans must agree");
             let object = files[input.file().index()];
             let bytes = object.section_bytes(input.section().index()).unwrap();
-            for fragment in scan.0 {
-                let start = fragment.in_off as usize;
-                let bytes = &bytes[start..start + fragment.len as usize];
-                let second_hash = fragment.h2;
-                assert_eq!(second_hash, if giant { merge_hash2(bytes) } else { 0 });
+            for fragment in scan.frags {
+                let (start, len) = (fragment.in_off as usize, fragment.len(scan.long));
+                let second_hash = if giant { merge_hash2(&bytes[start..start + len as usize]) } else { 0 };
+                assert_eq!(fragment.id(), FragScan::identity(second_hash, len));
             }
         }
     }

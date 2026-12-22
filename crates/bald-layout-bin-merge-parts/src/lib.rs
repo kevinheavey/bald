@@ -9,7 +9,7 @@
 //! pass would have put them.
 use bald_input_storage::LinkStorage;
 use bald_layout_bin_merge_core::{
-    FragOrder, FragScan, FragStage, FragmentId, LARGE_MERGE_SHARDS, ORDER_LONG, ORDER_SHARD_BITS, ScanSec, shard_of,
+    FragScan, FragStage, LongFrag, ORDER_LONG, ORDER_SHARD_BITS, ScanSec, order_entry, shard_of,
 };
 use bald_par::Par;
 use rayon::prelude::*;
@@ -84,23 +84,18 @@ pub fn bucket<'link, const SHARDS: usize, const OFFSETS: usize>(
     par: &Par,
     storage: &'link LinkStorage,
     parts: &[Part<SHARDS>],
-    record_order: bool,
-) -> (ScanSec<'link, OFFSETS>, FragOrder<'link>) {
+) -> ScanSec<'link, OFFSETS> {
     const { assert!(OFFSETS == SHARDS + 1) }
     let mut offsets = [0u32; OFFSETS];
     for shard in 0..SHARDS {
         offsets[shard + 1] = offsets[shard] + parts.iter().map(|part| part.counts[shard]).sum::<u32>();
     }
     let total = offsets[SHARDS] as usize;
-    let sorted = storage.with_arena(|arena| arena.slice_zeroed::<FragScan>(total));
-    let order: &mut [u16] = if record_order && SHARDS == LARGE_MERGE_SHARDS {
-        storage.with_arena(|arena| arena.slice_zeroed(total))
-    } else {
-        &mut []
-    };
+    let (frags, order) =
+        storage.with_arena(|arena| (arena.slice_zeroed::<FragScan>(total), arena.slice_zeroed::<u16>(total)));
     // Each part owns one run of every shard, and one run of the order.
     let mut runs: Vec<Vec<&mut [FragScan]>> = parts.iter().map(|_| Vec::with_capacity(SHARDS)).collect();
-    let mut rest = &mut *sorted;
+    let mut rest = &mut *frags;
     for shard in 0..SHARDS {
         for (part, runs) in parts.iter().zip(&mut runs) {
             let (run, after) = std::mem::take(&mut rest).split_at_mut(part.counts[shard] as usize);
@@ -108,36 +103,77 @@ pub fn bucket<'link, const SHARDS: usize, const OFFSETS: usize>(
             rest = after;
         }
     }
-    let ordered = !order.is_empty();
     let mut rest = &mut *order;
-    let mut first = 0;
     let jobs: Vec<_> = (parts.iter().zip(runs))
         .map(|(part, runs)| {
-            let count = if ordered { part.fragments.len() } else { 0 };
-            let (order, after) = std::mem::take(&mut rest).split_at_mut(count);
+            let (order, after) = std::mem::take(&mut rest).split_at_mut(part.fragments.len());
             rest = after;
-            let job = (part, runs, order, first);
-            first += part.fragments.len();
-            job
+            (part, runs, order)
         })
         .collect();
-    par.into_iter(jobs).with_max_len(1).for_each(|(part, mut runs, order, first)| {
-        let mut filled = [0usize; SHARDS];
-        let mut in_off = part.range.start as u32;
-        for (at, &FragStage { h, h2, len }) in part.fragments.iter().enumerate() {
-            let shard = shard_of::<SHARDS>(h);
-            if let Some(order) = order.get_mut(at) {
-                *order = (len.min(u32::from(ORDER_LONG)) as u16) << ORDER_SHARD_BITS | shard as u16;
+    let long: Vec<Vec<LongFrag>> = (par.into_iter(jobs).with_max_len(1))
+        .map(|(part, mut runs, order)| {
+            let mut filled = [0usize; SHARDS];
+            let mut long = Vec::new();
+            let mut in_off = part.range.start as u32;
+            for (entry, &FragStage { h, h2, len }) in order.iter_mut().zip(&part.fragments) {
+                let shard = shard_of::<SHARDS>(h);
+                *entry = order_entry(shard, len);
+                runs[shard][filled[shard]] = FragScan::new(h, h2, in_off, len);
+                filled[shard] += 1;
+                if len >= u32::from(ORDER_LONG) {
+                    long.push(LongFrag { in_off, len });
+                }
+                in_off += len;
             }
-            let fi = FragmentId::from_usize_unchecked(first + at);
-            runs[shard][filled[shard]] = FragScan { h, h2, fi, in_off, len };
-            filled[shard] += 1;
-            in_off += len;
+            long
+        })
+        .collect();
+    let (offsets, long) = storage.with_arena(|arena| (&*arena.boxed(offsets), &*arena.copy_slice(&long.concat())));
+    ScanSec { frags, offsets, order, long }
+}
+
+/// Whether a cached scan's tables agree: the shards partition the records,
+/// the order visits each record once, and the fragments it describes lie end
+/// to end inside the section, each at its record's offset and length. So
+/// parallel writers never share a slot and every slice is in bounds.
+pub fn consistent<const OFFSETS: usize>(scan: &ScanSec<'_, OFFSETS>, section_len: u64) -> bool {
+    let ScanSec { frags, offsets, order, long } = scan;
+    if offsets[0] != 0
+        || offsets[OFFSETS - 1] as usize != frags.len()
+        || offsets.windows(2).any(|w| w[0] > w[1])
+        || order.len() != frags.len()
+    {
+        return false;
+    }
+    let mut next = **offsets;
+    let mut long = long.iter();
+    let mut at = 0u64;
+    for &entry in *order {
+        let shard = usize::from(entry & ((1 << ORDER_SHARD_BITS) - 1));
+        if shard + 1 >= OFFSETS || next[shard] == offsets[shard + 1] {
+            return false;
         }
-    });
-    let offsets = storage.with_arena(|arena| &*arena.boxed(offsets));
-    let order = (record_order && SHARDS == LARGE_MERGE_SHARDS).then_some(&*order);
-    ((sorted, offsets), order)
+        let record = &frags[next[shard] as usize];
+        next[shard] += 1;
+        let short = u32::from(entry >> ORDER_SHARD_BITS);
+        if short == 0 || record.short_len() != short || u64::from(record.in_off) != at {
+            return false;
+        }
+        let len = if short == u32::from(ORDER_LONG) {
+            match long.next() {
+                Some(long) if u64::from(long.in_off) == at && long.len >= short => long.len,
+                _ => return false,
+            }
+        } else {
+            short
+        };
+        at += u64::from(len);
+        if at > section_len {
+            return false;
+        }
+    }
+    long.next().is_none()
 }
 
 #[cfg(test)]
@@ -180,22 +216,68 @@ mod tests {
     fn records_match_one_unsplit_scan() {
         let data = strings();
         let storage = LinkStorage::new();
-        type Row = (u64, u64, usize, u32, u32);
-        let rows = |part: usize, record: bool| -> (Vec<Row>, Vec<u32>, Option<Vec<u16>>) {
+        type Row = (usize, u32, u32, u64, u64);
+        let rows = |part: usize| -> (Vec<Row>, Vec<u32>) {
             bald_test_support_par::par(|par| {
                 let parts = scan_parts(par, cut(&data, part), |part| scan_range(&data, part));
-                let ((sorted, offsets), order) = bucket::<32, 33>(par, &storage, &parts, record);
-                let rows = sorted.iter().map(|f| (f.h, f.h2, f.fi.index(), f.in_off, f.len)).collect();
-                (rows, offsets.to_vec(), order.map(<[u16]>::to_vec))
+                let scan = bucket::<32, 33>(par, &storage, &parts);
+                assert_eq!(scan.long.len(), 1);
+                let rows = (scan.in_order())
+                    .map(|f| {
+                        let record = &scan.frags[f.record];
+                        assert_eq!((record.in_off, record.len(scan.long)), (f.in_off, f.len));
+                        (f.shard, f.in_off, f.len, record.h, record.id())
+                    })
+                    .collect();
+                (rows, scan.offsets.to_vec())
             })
         };
-        for record in [false, true] {
-            let whole = rows(data.len(), record);
-            assert_eq!(whole.2.is_some(), record);
-            assert!(whole.0.iter().all(|&(.., in_off, len)| data[(in_off + len) as usize - 1] == 0));
-            for part in [1, 100, 4096] {
-                assert!(rows(part, record) == whole, "{part}");
-            }
+        let whole = rows(data.len());
+        assert!(whole.0.iter().all(|&(_, in_off, len, ..)| data[(in_off + len) as usize - 1] == 0));
+        for part in [1, 100, 4096] {
+            assert!(rows(part) == whole, "{part}");
+        }
+    }
+
+    #[test]
+    fn cached_scans_with_disagreeing_tables_are_refused() {
+        let storage = LinkStorage::new();
+        let stage = |h: u64, len| FragStage { h: h << 32, h2: 9, len };
+        let fragments = [stage(1, 5), stage(0, 3000), stage(1, 2047), stage(1, 1)];
+        let mut part = Part::<2> { range: 0..5053, fragments: Vec::new(), counts: [0; 2] };
+        fragments.into_iter().for_each(|fragment| part.push(fragment));
+        let good = bald_test_support_par::par(|par| bucket::<2, 3>(par, &storage, &[part]));
+        let frags = [good.frags[0], good.frags[1], good.frags[2], good.frags[3]];
+        assert!(consistent(&good, 5053) && consistent(&good, 9000));
+        assert!(!consistent(&good, 5052), "past the section");
+        let swapped = [frags[0], frags[2], frags[1], frags[3]];
+        let moved = [frags[0], frags[1], frags[2], FragScan::new(1 << 32, 9, 5051, 1)];
+        let resized = [frags[0], frags[1], frags[2], FragScan::new(1 << 32, 9, 5052, 2)];
+        for frags in [&swapped[..], &moved, &resized, &frags[..3]] {
+            assert!(!consistent(&ScanSec { frags, ..good }, 9000));
+        }
+        for offsets in [&[0, 2, 4], &[1, 1, 4], &[0, 1, 3], &[0, 5, 4]] {
+            assert!(!consistent(&ScanSec { offsets, ..good }, 9000));
+        }
+        let entry = |shard, len| order_entry(shard, len);
+        for order in [
+            &[entry(1, 5), entry(1, 3000), entry(0, 2047), entry(1, 1)][..],
+            &[entry(1, 5), entry(0, 3000), entry(1, 2047), entry(2, 1)],
+            &[entry(1, 5), entry(0, 3000), entry(1, 2047), entry(1, 0)],
+            &[entry(1, 5), entry(0, 3000), entry(1, 2047)],
+        ] {
+            assert!(!consistent(&ScanSec { order, ..good }, 9000));
+        }
+        let [first, second] = [good.long[0], good.long[1]];
+        for long in [
+            &[][..],
+            &[first],
+            &[second, first],
+            &[first, second, second],
+            &[LongFrag { len: 2046, ..first }, second],
+            &[LongFrag { len: u32::MAX, ..first }, second],
+        ] {
+            assert!(!consistent(&ScanSec { long, ..good }, 9000));
         }
     }
 }

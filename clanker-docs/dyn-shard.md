@@ -77,8 +77,11 @@ Entries for unrelated tags can be interleaved in any order.
 
 The [production table](../crates/bald-layout-bin-merge-core/src/long_table.rs)
 scans the old storage from slot zero during growth. It uses 24-byte
-slots and a separate occupancy bitmap. Probes compare two 64-bit hashes,
-length and alignment. They never read either fragment's bytes.
+slots and a separate occupancy bitmap. Probes compare two 64-bit words,
+length and alignment. They never read either fragment's bytes. The first word
+is a hash. The second is a hash whose low 11 bits hold the length, or 2,047 for
+anything longer (`FragScan::identity`), so 117 bits of hash separate two
+fragments of one length.
 
 [DynPhysicalProbe](../verification/DynPhysicalProbe.lean) models this
 walk, including the change of order when a cluster crosses slot zero.

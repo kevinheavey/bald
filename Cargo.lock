@@ -7896,7 +7896,7 @@ dependencies = [
  "bald-layout-bin-merge-scan",
  "bald-layout-bin-names",
  "bald-layout-merge-types",
- "bald-merge-radix",
+ "bald-merge-starts",
  "bald-par",
  "bald-performance-policy",
  "bald-rayon",
@@ -9179,7 +9179,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-merge-types"
-version = "14.0.0"
+version = "15.0.0"
 dependencies = [
  "anyhow",
  "bald-address-domains",
@@ -9189,6 +9189,7 @@ dependencies = [
  "bald-id",
  "bald-input-storage",
  "bald-merge-radix",
+ "bald-merge-starts",
  "bald-output-section-bits",
  "bald-par",
  "bald-parallel-write",
@@ -13629,6 +13630,15 @@ name = "bald-merge-radix"
 version = "12.0.0"
 dependencies = [
  "bald-input-storage",
+ "bytemuck",
+]
+
+[[package]]
+name = "bald-merge-starts"
+version = "1.0.0"
+dependencies = [
+ "bald-input-storage",
+ "bald-merge-radix",
  "bytemuck",
 ]
 

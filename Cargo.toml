@@ -615,7 +615,7 @@ bald-layout-insert-projection = { path = "crates/bald-layout-insert-projection",
 bald-layout-local-value = { path = "crates/bald-layout-local-value", version = "3.0.0" }
 bald-layout-mbind = { path = "crates/bald-layout-mbind", version = "15.0.0" }
 bald-large-folio-output = { path = "crates/bald-large-folio-output", version = "2.0.0" }
-bald-layout-merge-types = { path = "crates/bald-layout-merge-types", version = "14.0.0" }
+bald-layout-merge-types = { path = "crates/bald-layout-merge-types", version = "15.0.0" }
 bald-layout-options = { path = "crates/bald-layout-options", version = "22.0.0" }
 bald-layout-orphan-diagnostics = { path = "crates/bald-layout-orphan-diagnostics", version = "12.0.0" }
 bald-layout-partial-sections = { path = "crates/bald-layout-partial-sections", version = "15.0.0" }
@@ -871,6 +871,7 @@ bald-macho-write-signed = { path = "crates/bald-macho-write-signed", version = "
 bald-memory-advice = { path = "crates/bald-memory-advice", version = "2.0.0" }
 bald-merge-eligibility = { path = "crates/bald-merge-eligibility", version = "2.0.0" }
 bald-merge-radix = { path = "crates/bald-merge-radix", version = "12.0.0" }
+bald-merge-starts = { path = "crates/bald-merge-starts", version = "1.0.0" }
 bald-msvc-demangle = { path = "crates/bald-msvc-demangle", version = "1.0.0" }
 bald-msvc-reader = { path = "crates/bald-msvc-reader", version = "1.1.0" }
 bald-msvc-syntax = { path = "crates/bald-msvc-syntax", version = "1.0.0" }

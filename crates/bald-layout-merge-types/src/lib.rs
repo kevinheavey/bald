@@ -5,6 +5,7 @@ use bald_error::InternalErrorExt as _;
 use bald_global_name::ShortBytes;
 use bald_input_storage::LinkStorage;
 use bald_merge_radix::{BLOCK_BUCKETS, FRAG_BUCKET_SHIFT, PreparedOffsetMap};
+use bald_merge_starts::FragStarts;
 use bald_output_section_bits::{BackendMetadata, HostedInputs, ScriptInputPolicy};
 use bald_parallel_write::SeededOnce;
 use rayon::iter::ParallelIterator;
@@ -529,14 +530,35 @@ pub struct LazyFrags<'link> {
     /// The table's fragment 0, known before the table is finished: section
     /// symbols name offset zero and must not force the whole table.
     first: Option<MergeFrag>,
-    frags: bald_par::Once<FinishedFrags<'link>>,
-    finish: bald_par::Mutex<Option<FinishFrags<'link>>>,
+    frags: Deferred<'link, FinishedFrags<'link>>,
+    /// All that lookups need of a string table, whose full fragments few
+    /// links read.
+    starts: Option<Deferred<'link, FragStarts<'link>>>,
+}
+
+/// A value made by the first caller to need it.
+struct Deferred<'link, T> {
+    value: bald_par::Once<T>,
+    finish: bald_par::Mutex<Option<Box<dyn FnOnce() -> T + Send + 'link>>>,
+}
+
+impl<'link, T: Copy + Send + Sync> Deferred<'link, T> {
+    fn new(finish: impl FnOnce() -> T + Send + 'link) -> Self {
+        Self { value: bald_par::Once::new(), finish: bald_par::Mutex::new(Some(Box::new(finish))) }
+    }
+
+    fn get(&self) -> T {
+        *self.value.get_or_init(|| {
+            let finish = self.finish.with(Option::take);
+            // `Once` admits one initializer, which takes the only closure.
+            // If it panics, a retry must not silently publish an empty table.
+            finish.expect("merge fragment initializer previously failed")()
+        })
+    }
 }
 
 /// A finished table, and its radix when the pass that finished it built one.
 pub type FinishedFrags<'link> = (&'link [MergeFrag], Option<PreparedOffsetMap<'link>>);
-
-type FinishFrags<'link> = Box<dyn FnOnce() -> FinishedFrags<'link> + Send + 'link>;
 
 impl<'link> LazyFrags<'link> {
     /// Defer a fragment table and its optional prebuilt lookup radix.
@@ -549,21 +571,18 @@ impl<'link> LazyFrags<'link> {
         first: Option<MergeFrag>,
         finish: impl FnOnce() -> FinishedFrags<'link> + Send + 'link,
     ) -> Self {
-        Self { len, first, frags: bald_par::Once::new(), finish: bald_par::Mutex::new(Some(Box::new(finish))) }
+        Self { len, first, frags: Deferred::new(finish), starts: None }
+    }
+
+    /// Answer lookups from `starts`, which describes the same fragments, and
+    /// finish the table only for a caller that reads whole fragments.
+    pub fn with_starts(self, starts: impl FnOnce() -> FragStarts<'link> + Send + 'link) -> Self {
+        Self { starts: Some(Deferred::new(starts)), ..self }
     }
 
     #[inline]
     pub fn get(&self) -> &'link [MergeFrag] {
-        self.finished().0
-    }
-
-    fn finished(&self) -> FinishedFrags<'link> {
-        *self.frags.get_or_init(|| {
-            let finish = self.finish.with(Option::take);
-            // `Once` admits one initializer, which takes the only closure.
-            // If it panics, a retry must not silently publish an empty table.
-            finish.expect("merge fragment initializer previously failed")()
-        })
+        self.frags.get().0
     }
 }
 
@@ -603,19 +622,26 @@ const _: [(); 64] = [(); size_of::<FragMap<'static>>()];
 
 /// An immutable lookup bound to the fragments that supplied its radix.
 #[derive(Clone, Copy)]
-pub struct PreparedFragments<'link> {
-    frags: &'link [MergeFrag],
-    bucket: PreparedOffsetMap<'link>,
+pub struct PreparedFragments<'link>(Lookup<'link>);
+
+#[derive(Clone, Copy)]
+enum Lookup<'link> {
+    Table { frags: &'link [MergeFrag], bucket: PreparedOffsetMap<'link> },
+    Starts(FragStarts<'link>),
 }
 
 impl PreparedFragments<'_> {
     #[inline(always)]
     pub fn map_offset(&self, in_off: u64) -> Result<u64> {
+        let (frags, bucket) = match self.0 {
+            Lookup::Starts(starts) => return starts.map_offset(in_off).ok_or_else(|| no_frag(in_off)),
+            Lookup::Table { frags, bucket } => (frags, bucket),
+        };
         let b = (in_off >> FRAG_BUCKET_SHIFT) as usize;
-        let Some(start) = self.bucket.start(b) else {
+        let Some(start) = bucket.start(b) else {
             return Err(no_frag(in_off));
         };
-        let Some((last, prior)) = self.frags.split_last() else {
+        let Some((last, prior)) = frags.split_last() else {
             return Err(no_frag(in_off));
         };
         // A bucket can start at the last fragment. Bound the walk once,
@@ -623,7 +649,7 @@ impl PreparedFragments<'_> {
         let Some(rest) = prior.get(start..) else {
             return Err(no_frag(in_off));
         };
-        for (fragment, next) in rest.iter().zip(&self.frags[start + 1..]) {
+        for (fragment, next) in rest.iter().zip(&frags[start + 1..]) {
             if u64::from(next.in_off) > in_off {
                 let delta = in_off.wrapping_sub(u64::from(fragment.in_off));
                 if delta < u64::from(fragment.len) {
@@ -751,22 +777,39 @@ impl<'link> FragMap<'link> {
     /// Bind the radix and the fragment slice once for repeated relocations.
     #[inline]
     pub fn prepare_lookup(&self) -> PreparedFragments<'link> {
-        PreparedFragments { bucket: self.prepare_offset_map(), frags: self.fragments() }
+        self.bind(self.prepare_offset_map())
     }
 
     #[inline]
     pub fn prepare_offset_map(&self) -> PreparedOffsetMap<'link> {
-        match self.bucket.get() {
-            Some(bucket) => bucket,
-            None => self.build_bucket(),
+        match (self.starts(), self.bucket.get()) {
+            (Some(starts), _) => starts.radix(),
+            (None, Some(bucket)) => bucket,
+            (None, None) => self.build_bucket(),
         }
+    }
+
+    #[inline]
+    fn starts(&self) -> Option<FragStarts<'link>> {
+        match self.source {
+            FragmentSource::Lazy(lazy) => lazy.starts.as_ref().map(Deferred::get),
+            FragmentSource::Eager(_) => None,
+        }
+    }
+
+    #[inline]
+    fn bind(&self, bucket: PreparedOffsetMap<'link>) -> PreparedFragments<'link> {
+        PreparedFragments(match self.starts() {
+            Some(starts) => Lookup::Starts(starts.with_radix(bucket)),
+            None => Lookup::Table { bucket, frags: self.fragments() },
+        })
     }
 
     /// Use the radix from this map's `prepare_offset_map`. Prefer
     /// `prepare_lookup` to keep the radix paired with its fragment table.
     #[inline]
     pub fn map_offset_prepared(&self, bucket: PreparedOffsetMap<'link>, in_off: u64) -> Result<u64> {
-        PreparedFragments { bucket, frags: self.fragments() }.map_offset(in_off)
+        self.bind(bucket).map_offset(in_off)
     }
 
     #[cold]
@@ -774,7 +817,7 @@ impl<'link> FragMap<'link> {
     fn build_bucket(&self) -> PreparedOffsetMap<'link> {
         self.bucket.get_or_init(|storage| {
             let (frags, built) = match self.source {
-                FragmentSource::Lazy(lazy) => lazy.finished(),
+                FragmentSource::Lazy(lazy) => lazy.frags.get(),
                 FragmentSource::Eager(frags) => (frags, None),
             };
             if let Some(built) = built {

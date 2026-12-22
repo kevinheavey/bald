@@ -3,7 +3,7 @@
 use anyhow::Result;
 use bald_cardinality::Cardinality;
 use bald_layout_bin_merge_core::long_table::Table as LongTable;
-use bald_merge_radix::{OrderedRadix, PreparedOffsetMap};
+use bald_merge_starts::FragStarts;
 use hashbrown::HashTable;
 use rayon::prelude::*;
 
@@ -15,9 +15,9 @@ use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_bin_active_set::PreSec;
 use bald_layout_bin_classify::PreClass;
 use bald_layout_bin_merge_core::{
-    DEDUP_OWNED, DedupEntry, DedupScans, ExactResult, FragOrder, FragScan, LARGE_MERGE_OFFSETS, LARGE_MERGE_SHARDS,
-    MergeInputId, ORDER_LONG, ORDER_SHARD_BITS, SMALL_MERGE_OFFSETS, SMALL_MERGE_SHARDS, ScanSec, ScannedSections,
-    ScannedSectionsAny, dedup_fragment_slice, dedup_fragment_slice_long,
+    DEDUP_OWNED, DedupEntry, DedupScans, ExactResult, LARGE_MERGE_OFFSETS, LARGE_MERGE_SHARDS, MergeInputId,
+    OrderedFrag, SMALL_MERGE_OFFSETS, SMALL_MERGE_SHARDS, ScanSec, ScannedSections, ScannedSectionsAny,
+    dedup_fragment_slice, dedup_fragment_slice_long,
 };
 use bald_layout_bin_merge_names::{MergeMetadata, MergeNameId, MergeNames, merge_names, same_name};
 use bald_layout_bin_merge_scan::{MergePipeline, scan_merge_sections_dispatch, scan_merge_sections_dispatch_pipelined};
@@ -47,7 +47,7 @@ fn retain_scans<'link>(scanned: &ScannedSectionsAny<'link>) -> RetainedScans<'li
     fn copy<'link, const OFFSETS: usize>(scanned: &ScannedSections<'link, OFFSETS>) -> ScannedSections<'link, OFFSETS> {
         // Cache hits were recorded by the first pass; a reuse records nothing.
         ScannedSections {
-            sections: scanned.sections.iter().map(|&(sec, _, hashed2, order)| (sec, false, hashed2, order)).collect(),
+            sections: scanned.sections.iter().map(|&(sec, _, hashed2)| (sec, false, hashed2)).collect(),
             representatives: scanned.representatives.clone(),
             estimates: None,
         }
@@ -85,7 +85,7 @@ fn subset_scans<'link, const OFFSETS: usize>(
 #[test]
 fn subset_uses_first_surviving_member_of_each_class() {
     let scanned = ScannedSections::<1> {
-        sections: vec![((&[], &[0]), false, false, None); 5],
+        sections: vec![(ScanSec { frags: &[], offsets: &[0], order: &[], long: &[] }, false, false); 5],
         representatives: [0, 1, 0, 1, 0].map(MergeInputId::from_usize_unchecked).to_vec(),
         estimates: None,
     };
@@ -337,8 +337,7 @@ fn prescan_grouped<'link>(
         bald_layout_bin_merge_grouped::dedup(par, storage, &grouped, inputs, &capacity, many_merge_frags);
     static NO_OFFSETS: [u32; LARGE_MERGE_OFFSETS] = [0; LARGE_MERGE_OFFSETS];
     Ok(Some(PreDedup::Large(PreDedupN {
-        scanned: vec![(&[][..], &NO_OFFSETS); n],
-        orders: vec![None; n],
+        scanned: vec![ScanSec { frags: &[], offsets: &NO_OFFSETS, order: &[], long: &[] }; n],
         names,
         name_meta,
         name_align,
@@ -369,20 +368,21 @@ fn record_and_strip<'link, const OFFSETS: usize>(
 ) -> DedupScans<'link, OFFSETS> {
     record_mergescan_batch(
         cache_session,
-        merge_inputs.iter().zip(scanned.sections.iter()).map(|(&section, &(sec, hit, hashed2, _))| {
+        merge_inputs.iter().zip(scanned.sections.iter()).map(|(&section, &(sec, hit, hashed2))| {
             let scan = MergeScanSec {
                 shndx: section.section(),
-                offsets: bytemuck::cast_slice(&sec.1[..]),
-                frags: bytemuck::cast_slice(sec.0),
+                offsets: bytemuck::cast_slice(&sec.offsets[..]),
+                long: bytemuck::cast_slice(sec.long),
+                order: bytemuck::cast_slice(sec.order),
+                frags: bytemuck::cast_slice(sec.frags),
                 hashed2,
             };
             (files[section.file().index()].cache_record, scan, hit)
         }),
     );
     DedupScans {
-        hashed2: scanned.sections.iter().all(|&(_, _, hashed2, _)| hashed2),
-        orders: scanned.sections.iter().map(|&(_, _, _, order)| order).collect(),
-        sections: scanned.sections.into_iter().map(|(sec, _, _, _)| sec).collect(),
+        hashed2: scanned.sections.iter().all(|&(_, _, hashed2)| hashed2),
+        sections: scanned.sections.into_iter().map(|(sec, ..)| sec).collect(),
         representatives: scanned.representatives,
         estimates: scanned.estimates,
     }
@@ -433,8 +433,6 @@ pub fn record_and_dedup<'link>(
 /// `get_sec` interns purely by name.
 pub struct PreDedupN<'link, const OFFSETS: usize> {
     pub scanned: Vec<ScanSec<'link, OFFSETS>>,
-    /// Each section's fragment order, when its scan recorded one.
-    pub orders: Vec<FragOrder<'link>>,
     /// Canonical output names in first-occurrence (command-line) order —
     /// the same order the tail's get_sec calls intern them.
     pub names: Vec<&'link [u8]>,
@@ -480,102 +478,74 @@ impl<const OFFSETS: usize> PreDedupN<'_, OFFSETS> {
 /// each cache line is written once rather than once per shard.
 pub fn expand_results<'link, const SHARDS: usize, const OFFSETS: usize>(
     storage: &'link LinkStorage,
-    section: ScanSec<'link, OFFSETS>,
+    scan: ScanSec<'link, OFFSETS>,
     results: &[u32],
     bases: [u32; SHARDS],
 ) -> &'link mut [MergeFrag] {
     const { assert!(OFFSETS == SHARDS + 1) }
-    expand_table(storage, section, results, |sh, fragment, &result| MergeFrag {
+    expand_table(storage, scan, results, |fragment, &result| rebased(fragment, result, bases))
+}
+
+fn rebased<const SHARDS: usize>(fragment: OrderedFrag, result: u32, bases: [u32; SHARDS]) -> MergeFrag {
+    MergeFrag {
         in_off: fragment.in_off,
-        out_off: (result & !DEDUP_OWNED) + bases[sh],
+        out_off: (result & !DEDUP_OWNED) + bases[fragment.shard],
         len: fragment.len,
         owned: result & DEDUP_OWNED != 0,
-        shard: sh as u8,
-    })
+        shard: fragment.shard as u8,
+    }
+}
+
+fn exact_fragment(fragment: OrderedFrag, result: &ExactResult) -> MergeFrag {
+    result.fragment((fragment.in_off, fragment.len), fragment.shard as u8)
 }
 
 #[inline]
 fn expand_table<'link, T, const OFFSETS: usize>(
     storage: &'link LinkStorage,
-    (scan, offsets): ScanSec<'link, OFFSETS>,
+    scan: ScanSec<'link, OFFSETS>,
     results: &[T],
-    expand: impl Fn(usize, &FragScan, &T) -> MergeFrag,
+    expand: impl Fn(OrderedFrag, &T) -> MergeFrag,
 ) -> &'link mut [MergeFrag] {
-    assert_eq!(scan.len(), results.len());
-    let slots = storage.with_arena(|arena| arena.slice_zeroed::<MergeFrag>(scan.len()));
-    for (sh, pair) in offsets.windows(2).enumerate() {
-        let range = pair[0] as usize..pair[1] as usize;
-        for (fragment, result) in scan[range.clone()].iter().zip(&results[range]) {
-            slots[fragment.fi.index()] = expand(sh, fragment, result);
-        }
+    assert_eq!(scan.order.len(), results.len());
+    let slots = storage.with_arena(|arena| arena.slice_zeroed::<MergeFrag>(results.len()));
+    for (slot, fragment) in slots.iter_mut().zip(scan.in_order()) {
+        *slot = expand(fragment, &results[fragment.record]);
     }
     slots
 }
 
-/// `expand_results` for a scan that recorded its fragment order: one pass
-/// in fragment order, reading each shard's results as a stream and the scan
-/// record only for a fragment too long for its order entry. The same pass
-/// builds the table's lookup radix.
-pub fn expand_ordered<'link, const SHARDS: usize, const OFFSETS: usize>(
+/// Where a scan's fragments went, for lookups: one pass in fragment order,
+/// reading each shard's results as a stream.
+pub fn ordered_starts<'link, const SHARDS: usize, const OFFSETS: usize>(
     storage: &'link LinkStorage,
-    (scan, offsets): ScanSec<'link, OFFSETS>,
-    order: &[u16],
+    scan: ScanSec<'link, OFFSETS>,
     results: &[u32],
     bases: [u32; SHARDS],
     compact_radix: bool,
-) -> (&'link [MergeFrag], PreparedOffsetMap<'link>) {
+) -> FragStarts<'link> {
     const { assert!(OFFSETS == SHARDS + 1) }
-    debug_assert!(SHARDS == 1 << ORDER_SHARD_BITS);
-    let mut radix = OrderedRadix::new(compact_radix, order.len());
-    debug_assert_eq!(scan.len(), order.len());
-    let slots = storage.with_arena(|arena| arena.slice_zeroed::<MergeFrag>(order.len()));
-    let mut cursor = [0u32; SHARDS];
-    cursor.copy_from_slice(&offsets[..SHARDS]);
-    let mut in_off = 0u32;
-    for (fragment, (slot, &entry)) in slots.iter_mut().zip(order).enumerate() {
-        radix.push(fragment as u32, in_off);
-        let sh = usize::from(entry) & (SHARDS - 1);
-        let pos = cursor[sh] as usize;
-        cursor[sh] += 1;
-        let short = entry >> ORDER_SHARD_BITS;
-        let len = if short == ORDER_LONG { scan[pos].len } else { u32::from(short) };
-        let result = results[pos];
-        *slot = MergeFrag {
-            in_off,
-            out_off: (result & !DEDUP_OWNED) + bases[sh],
-            len,
-            owned: result & DEDUP_OWNED != 0,
-            shard: sh as u8,
-        };
-        in_off += len;
-    }
-    (slots, radix.finish(storage))
+    let fragments = (scan.in_order())
+        .map(|fragment| (fragment.len, (results[fragment.record] & !DEDUP_OWNED) + bases[fragment.shard]));
+    FragStarts::build(storage, compact_radix, results.len(), fragments)
 }
 
 /// Fragment 0 of a table `expand_results` would build, without building it.
-/// Each shard's run is in fragment order, so fragment 0 heads one of them.
 ///
 /// The offsets must include one end marker after the last shard.
 /// ```compile_fail,E0080
-/// let _ = bald_layout_bin_merge_dedup::first_result::<2, 2>((&[], &[0, 0]), &[], [0, 0]);
+/// use bald_layout_bin_merge_core::ScanSec;
+/// let scan = ScanSec { frags: &[], offsets: &[0, 0], order: &[], long: &[] };
+/// let _ = bald_layout_bin_merge_dedup::first_result::<2, 2>(scan, &[], [0, 0]);
 /// ```
 pub fn first_result<const SHARDS: usize, const OFFSETS: usize>(
-    (scan, offsets): ScanSec<'_, OFFSETS>,
+    scan: ScanSec<'_, OFFSETS>,
     results: &[u32],
     bases: [u32; SHARDS],
 ) -> Option<MergeFrag> {
     const { assert!(OFFSETS == SHARDS + 1) }
-    (0..SHARDS).find_map(|sh| {
-        let at = offsets[sh] as usize;
-        let fragment = scan[at..offsets[sh + 1] as usize].first()?;
-        (fragment.fi.index() == 0).then(|| MergeFrag {
-            in_off: fragment.in_off,
-            out_off: (results[at] & !DEDUP_OWNED) + bases[sh],
-            len: fragment.len,
-            owned: results[at] & DEDUP_OWNED != 0,
-            shard: sh as u8,
-        })
-    })
+    let fragment = scan.in_order().next()?;
+    Some(rebased(fragment, results[fragment.record], bases))
 }
 
 #[repr(transparent)]
@@ -650,7 +620,7 @@ fn dedup_frags<'link, const SHARDS: usize, const OFFSETS: usize>(
     naming: OrphanNaming,
 ) -> Result<PreDedupN<'link, OFFSETS>> {
     const { assert!(OFFSETS == SHARDS + 1) }
-    let DedupScans { sections: scanned, orders, representatives, estimates: scan_estimates, hashed2 } = scans;
+    let DedupScans { sections: scanned, representatives, estimates: scan_estimates, hashed2 } = scans;
     let nsec = merge_inputs.len();
     let MergeNames {
         sec_align,
@@ -662,7 +632,7 @@ fn dedup_frags<'link, const SHARDS: usize, const OFFSETS: usize>(
         name_alloc,
         representative_bytes,
         sec_ni,
-    } = merge_names(par, storage, files, merge_inputs, naming, &representatives, &|si| scanned[si].0.len())?;
+    } = merge_names(par, storage, files, merge_inputs, naming, &representatives, &|si| scanned[si].frags.len())?;
     // Allocate one fragment table per representative, preserving input order.
     let mut frag_table_of = Vec::with_capacity(nsec);
     let mut frag_table_sections = Vec::new();
@@ -726,7 +696,7 @@ fn dedup_frags<'link, const SHARDS: usize, const OFFSETS: usize>(
     let mut result_start = Vec::with_capacity(frag_table_sections.len() + 1);
     result_start.push(0usize);
     for &si in &frag_table_sections {
-        result_start.push(result_start.last().unwrap() + scanned[si.index()].0.len());
+        result_start.push(result_start.last().unwrap() + scanned[si.index()].frags.len());
     }
     let total = *result_start.last().unwrap();
     let results = initialized_results::<AtomicU32>(par, if long_compare { total } else { 0 });
@@ -761,9 +731,8 @@ fn dedup_frags<'link, const SHARDS: usize, const OFFSETS: usize>(
                 let mut estimates = vec![Cardinality::default(); nnames];
                 for &section in &frag_table_sections {
                     let si = section.index();
-                    let (scan, offsets) = scanned[si];
                     let sketch = &mut estimates[sec_ni[si].index()];
-                    for fragment in &scan[offsets[sh] as usize..offsets[sh + 1] as usize] {
+                    for fragment in scanned[si].shard(sh) {
                         sketch.insert(fragment.h);
                     }
                 }
@@ -782,9 +751,9 @@ fn dedup_frags<'link, const SHARDS: usize, const OFFSETS: usize>(
                 // no fragments to deduplicate; do not revisit them in every shard.
                 for (table_id, &section) in frag_table_sections.iter().enumerate() {
                     let si = section.index();
-                    let (scan, offsets) = scanned[si];
-                    let own = &scan[offsets[sh] as usize..offsets[sh + 1] as usize];
-                    if own.is_empty() {
+                    let scan = &scanned[si];
+                    let own = (scan.shard(sh), scan.long);
+                    if own.0.is_empty() {
                         continue;
                     }
                     let ni = sec_ni[si];
@@ -793,8 +762,8 @@ fn dedup_frags<'link, const SHARDS: usize, const OFFSETS: usize>(
                     let data = merge_data[si];
                     let local = &mut local[ni.index()];
                     let output = writes.as_mut().map(|w| &mut w[ni.index()]);
-                    let start = result_start[table_id] + offsets[sh] as usize;
-                    let range = start..start + own.len();
+                    let start = result_start[table_id] + scan.offsets[sh] as usize;
+                    let range = start..start + own.0.len();
                     if long_compare {
                         let results = &results[range];
                         let table = &mut long_tables[ni.index()];
@@ -832,7 +801,7 @@ fn dedup_frags<'link, const SHARDS: usize, const OFFSETS: usize>(
             .enumerate()
             .map(|(table, &si)| {
                 let entries = &exact[result_start[table]..result_start[table + 1]];
-                expand_table(storage, scanned[si.index()], entries, |sh, scan, entry| entry.fragment(scan, sh as u8))
+                expand_table(storage, scanned[si.index()], entries, exact_fragment)
             })
             .collect();
         result_start = vec![0];
@@ -864,7 +833,6 @@ fn dedup_frags<'link, const SHARDS: usize, const OFFSETS: usize>(
     };
     Ok(PreDedupN {
         scanned,
-        orders,
         names,
         name_meta,
         name_align,
@@ -885,11 +853,41 @@ fn dedup_frags<'link, const SHARDS: usize, const OFFSETS: usize>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bald_layout_bin_merge_core::FragmentId;
+    use bald_layout_bin_merge_core::{FragScan, LongFrag, ORDER_LONG, order_entry};
+
+    /// The scan of fragments given by shard and length.
+    fn scan<'link, const OFFSETS: usize>(
+        storage: &'link LinkStorage,
+        fragments: &[(usize, u32)],
+    ) -> ScanSec<'link, OFFSETS> {
+        let mut offsets = [0u32; OFFSETS];
+        for &(shard, _) in fragments {
+            offsets[shard + 1] += 1;
+        }
+        for shard in 1..OFFSETS {
+            offsets[shard] += offsets[shard - 1];
+        }
+        let mut frags = vec![FragScan::new(0, 0, 0, 0); fragments.len()];
+        let (mut next, mut in_off, mut long) = (offsets, 0, Vec::new());
+        for &(shard, len) in fragments {
+            frags[next[shard] as usize] = FragScan::new(0, 0, in_off, len);
+            next[shard] += 1;
+            if len >= u32::from(ORDER_LONG) {
+                long.push(LongFrag { in_off, len });
+            }
+            in_off += len;
+        }
+        let order = fragments.iter().map(|&(shard, len)| order_entry(shard, len)).collect();
+        ScanSec {
+            frags: storage.retain(frags).as_slice(),
+            offsets: storage.with_arena(|arena| &*arena.boxed(offsets)),
+            order: storage.retain::<Vec<u16>>(order).as_slice(),
+            long: storage.retain(long).as_slice(),
+        }
+    }
 
     #[test]
     fn initialized_results_cover_empty_and_partial_runs() {
-        let scan = FragScan { h: 0, h2: 0, fi: FragmentId::from_usize_unchecked(0), in_off: 1, len: 2 };
         for workers in [1, 4] {
             let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
             #[expect(clippy::disallowed_methods, reason = "root of the test pool")]
@@ -901,7 +899,7 @@ mod tests {
                     let exact = initialized_results::<ExactResult>(par, n);
                     assert_eq!(exact.len(), n);
                     assert!(exact.iter().all(|entry| {
-                        let f = entry.fragment(&scan, 0);
+                        let f = entry.fragment((1, 2), 0);
                         f.out_off == 0 && !f.owned
                     }));
                 }
@@ -912,64 +910,52 @@ mod tests {
     #[test]
     fn exact_results_preserve_high_offsets_and_restore_input_order() {
         let storage = LinkStorage::new();
-        let scan = [1, 2, 0].map(|i| FragScan {
-            h: 0,
-            h2: 0,
-            fi: FragmentId::from_usize_unchecked(i),
-            in_off: i as u32,
-            len: 1,
-        });
+        // "b" is the first fragment, in the second shard; both "a"s follow.
+        let scan = scan::<3>(&storage, &[(1, 1), (0, 1), (0, 1)]);
         let mut table = HashTable::new();
         let mut end = u64::from(DEDUP_OWNED);
         let entries: [ExactResult; 3] = Default::default();
-        for range in [2..3, 0..2] {
-            dedup_fragment_slice::<false>(&scan[range.clone()], b"abb", &mut table, &entries[range], 1, &mut end, None);
+        for shard in [1, 0] {
+            let range = scan.offsets[shard] as usize..scan.offsets[shard + 1] as usize;
+            let own = (scan.shard(shard), scan.long);
+            dedup_fragment_slice::<false>(own, b"baa", &mut table, &entries[range], 1, &mut end, None);
         }
-        let expanded =
-            expand_table(&storage, (&scan, &[0, 2, 3]), &entries, |sh, scan, entry| entry.fragment(scan, sh as u8));
+        let expanded = expand_table(&storage, scan, &entries, exact_fragment);
         let rows: Vec<_> = expanded.iter().map(|f| (f.in_off, f.out_off, f.shard, f.owned)).collect();
         assert_eq!(rows, [(0, DEDUP_OWNED, 1, true), (1, DEDUP_OWNED + 1, 0, true), (2, DEDUP_OWNED + 1, 0, false)]);
     }
 
     #[test]
-    fn ordered_expansion_matches_shard_order_expansion() {
+    fn expanded_tables_and_starts_agree_with_the_records() {
         const SHARDS: usize = LARGE_MERGE_SHARDS;
         const OFFSETS: usize = LARGE_MERGE_OFFSETS;
         let storage = LinkStorage::new();
-        // Lengths include ones past the order entry's escape value.
-        let lens: Vec<u32> = (0..500u32).map(|i| if i % 37 == 0 { 3000 + i } else { 1 + i % 90 }).collect();
-        let shard = |fi: usize| (fi * 7 + fi / 3) % SHARDS;
-        let mut offsets = [0u32; OFFSETS];
-        for fi in 0..lens.len() {
-            offsets[shard(fi) + 1] += 1;
-        }
-        for sh in 0..SHARDS {
-            offsets[sh + 1] += offsets[sh];
-        }
-        let mut scan =
-            vec![FragScan { h: 0, h2: 0, fi: FragmentId::from_usize_unchecked(0), in_off: 0, len: 0 }; lens.len()];
-        let mut order = Vec::with_capacity(lens.len());
-        let mut cursor = offsets;
+        // Lengths around and past the longest the records hold.
+        let fragments: Vec<(usize, u32)> = (0..500)
+            .map(|i| ((i * 7 + i / 3) % SHARDS, if i % 37 == 0 { 2045 + i as u32 / 37 } else { 1 + i as u32 % 90 }))
+            .collect();
+        let scan = scan::<OFFSETS>(&storage, &fragments);
+        assert!(!scan.long.is_empty() && scan.long.len() < 14);
+        let results: Vec<u32> =
+            (0..fragments.len() as u32).map(|pos| (pos * 11) | if pos % 3 == 0 { DEDUP_OWNED } else { 0 }).collect();
+        let bases: [u32; SHARDS] = std::array::from_fn(|sh| sh as u32 * 100_000);
+        let table = expand_results::<SHARDS, OFFSETS>(&storage, scan, &results, bases);
+        let starts = ordered_starts::<SHARDS, OFFSETS>(&storage, scan, &results, bases, true);
+        let mut seen = vec![false; fragments.len()];
         let mut in_off = 0;
-        for (fi, &len) in lens.iter().enumerate() {
-            let sh = shard(fi);
-            let fi_id = FragmentId::from_usize_unchecked(fi);
-            scan[cursor[sh] as usize] = FragScan { h: 0, h2: 0, fi: fi_id, in_off, len };
-            cursor[sh] += 1;
-            order.push((len.min(u32::from(ORDER_LONG)) as u16) << ORDER_SHARD_BITS | sh as u16);
+        for (f, &(shard, len)) in table.iter().zip(&fragments) {
+            assert_eq!((f.in_off, f.len, usize::from(f.shard)), (in_off, len, shard));
+            let at = scan.shard(shard).iter().position(|record| record.in_off == in_off).unwrap();
+            assert_eq!(scan.shard(shard)[at].len(scan.long), len);
+            let record = scan.offsets[shard] as usize + at;
+            assert!(!std::mem::replace(&mut seen[record], true));
+            assert_eq!((f.out_off, f.owned), (record as u32 * 11 + bases[shard], record.is_multiple_of(3)));
+            for within in [0, len - 1] {
+                assert_eq!(starts.map_offset(u64::from(in_off + within)), Some(u64::from(f.out_off + within)));
+            }
             in_off += len;
         }
-        let results: Vec<u32> =
-            (0..lens.len() as u32).map(|pos| (pos * 11) | if pos % 3 == 0 { DEDUP_OWNED } else { 0 }).collect();
-        let bases: [u32; SHARDS] = std::array::from_fn(|sh| sh as u32 * 100_000);
-        let sec = (&scan[..], &offsets);
-        let want = expand_results::<SHARDS, OFFSETS>(&storage, sec, &results, bases);
-        let (got, _) = expand_ordered::<SHARDS, OFFSETS>(&storage, sec, &order, &results, bases, true);
-        assert_eq!(want.len(), got.len());
-        for (w, g) in want.iter().zip(got.iter()) {
-            assert_eq!((w.in_off, w.out_off, w.len, w.owned, w.shard), (g.in_off, g.out_off, g.len, g.owned, g.shard));
-        }
-        let first = first_result::<SHARDS, OFFSETS>(sec, &results, bases).unwrap();
-        assert_eq!((first.in_off, first.out_off), (want[0].in_off, want[0].out_off));
+        let first = first_result::<SHARDS, OFFSETS>(scan, &results, bases).unwrap();
+        assert_eq!((first.in_off, first.out_off, first.len), (0, table[0].out_off, table[0].len));
     }
 }

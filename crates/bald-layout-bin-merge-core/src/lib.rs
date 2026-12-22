@@ -25,28 +25,6 @@ pub const SMALL_MERGE_OFFSETS: usize = SMALL_MERGE_SHARDS + 1;
 pub const LARGE_MERGE_SHARDS: usize = 32;
 pub const LARGE_MERGE_OFFSETS: usize = LARGE_MERGE_SHARDS + 1;
 
-/// Index of one fragment within an input merge section.
-#[repr(transparent)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-pub struct FragmentId(u32);
-
-impl FragmentId {
-    /// Construct after the containing section's fragment count has been
-    /// proven to fit the compact scan representation.
-    #[inline(always)]
-    pub const fn from_usize_unchecked(index: usize) -> Self {
-        debug_assert!(index <= u32::MAX as usize);
-        Self(index as u32)
-    }
-
-    #[inline(always)]
-    pub const fn index(self) -> usize {
-        self.0 as usize
-    }
-}
-
-const _: [(); 4] = [(); size_of::<FragmentId>()];
-
 /// Index of one input section within an SHF_MERGE pass. The non-zero
 /// encoding keeps `Option<MergeInputId>` compact for the per-file section
 /// lookup used by merge GC.
@@ -111,21 +89,71 @@ pub fn shard_of<const SHARDS: usize>(h: u64) -> usize {
     (h >> 32) as usize & (SHARDS - 1)
 }
 
-/// One scanned fragment: its two independent hashes, original index within
-/// the section (offset maps are built in original order), and byte range.
-/// The giant-link dedup treats equal 128-bit hashes and lengths as equal
-/// bytes, so it never reads either copy of a duplicate.
+/// One scanned fragment: two independent hashes, its length and where it
+/// starts in the section. The giant-link dedup treats equal hashes and lengths
+/// as equal bytes, so it never reads either copy of a duplicate.
+///
+/// A large debug link keeps a hundred million of these, and filling fresh
+/// memory costs more than hashing the strings. So the length sits in the low
+/// bits of the second hash, which leaves 117 bits of hash, and a fragment too
+/// long for them is listed with its section ([`ScanSec::long`]).
 #[repr(C, packed)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct FragScan {
     pub h: u64,
-    pub h2: u64,
-    pub fi: FragmentId,
+    id: u64,
+    pub in_off: u32,
+}
+
+const _: [(); 20] = [(); size_of::<FragScan>()];
+
+impl FragScan {
+    #[inline(always)]
+    pub fn new(h: u64, h2: u64, in_off: u32, len: u32) -> Self {
+        Self { h, id: Self::identity(h2, len), in_off }
+    }
+
+    /// The second hash with the fragment's length, up to `ORDER_LONG`, in
+    /// its low bits.
+    #[inline(always)]
+    pub fn identity(h2: u64, len: u32) -> u64 {
+        h2 & !u64::from(ORDER_LONG) | u64::from(len.min(u32::from(ORDER_LONG)))
+    }
+
+    #[inline(always)]
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+
+    /// The fragment's length. `long` lists its section's long fragments.
+    #[inline(always)]
+    pub fn len(&self, long: &[LongFrag]) -> u32 {
+        let short = self.id as u32 & u32::from(ORDER_LONG);
+        if short == u32::from(ORDER_LONG) { LongFrag::at(long, self.in_off) } else { short }
+    }
+
+    /// `len`, or `ORDER_LONG` for every long fragment.
+    #[inline(always)]
+    pub fn short_len(&self) -> u32 {
+        self.id as u32 & u32::from(ORDER_LONG)
+    }
+}
+
+/// A fragment of `ORDER_LONG` bytes or more.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct LongFrag {
     pub in_off: u32,
     pub len: u32,
 }
 
-const _: [(); 28] = [(); size_of::<FragScan>()];
+impl LongFrag {
+    #[cold]
+    fn at(long: &[LongFrag], in_off: u32) -> u32 {
+        let at = long.binary_search_by_key(&in_off, |long| long.in_off).expect("a long merge fragment is not listed");
+        long[at].len
+    }
+}
 
 /// Scan-order staging record. The slice index is the fragment index and the
 /// input offset is the prefix sum of `len`, so neither needs to be stored.
@@ -238,7 +266,7 @@ fn second_hash_matches_cached_values_at_tail_boundaries() {
 /// use bald_layout_bin_merge_core::{DedupEntry, dedup_fragment_slice};
 /// fn insert<'link>(table: &mut hashbrown::HashTable<DedupEntry<'link>>) {
 ///     let data = [1u8];
-///     dedup_fragment_slice::<false>(&[], &data, table, &[], 1, &mut 0, None);
+///     dedup_fragment_slice::<false>((&[], &[]), &data, table, &[], 1, &mut 0, None);
 /// }
 /// ```
 #[repr(C)]
@@ -289,9 +317,9 @@ impl ExactResult {
     }
 
     #[inline]
-    pub fn fragment(&self, scan: &FragScan, shard: u8) -> MergeFrag {
+    pub fn fragment(&self, (in_off, len): (u32, u32), shard: u8) -> MergeFrag {
         let word = self.0.load(Relaxed);
-        MergeFrag { in_off: scan.in_off, out_off: word as u32, len: scan.len, owned: word >> 32 != 0, shard }
+        MergeFrag { in_off, out_off: word as u32, len, owned: word >> 32 != 0, shard }
     }
 }
 
@@ -321,7 +349,7 @@ fn fragment_align<const CHECK_ALIGN: bool>(align: u64) -> u64 {
 /// pools which share a canonical output section.
 #[inline(never)]
 pub fn dedup_fragment_slice<'link, const CHECK_ALIGN: bool>(
-    own: &[FragScan],
+    (own, long): (&[FragScan], &[LongFrag]),
     data: &'link [u8],
     table: &mut HashTable<DedupEntry<'link>>,
     output: &[ExactResult],
@@ -339,7 +367,8 @@ pub fn dedup_fragment_slice<'link, const CHECK_ALIGN: bool>(
     // route to one shard: remember the last one-byte fragment to skip the probe.
     let mut last_byte: Option<(u8, u32)> = None;
     assert_eq!(own.len(), output.len());
-    for (&FragScan { h, in_off, len, .. }, slot) in own.iter().zip(output) {
+    for (scan, slot) in own.iter().zip(output) {
+        let (h, in_off, len) = (scan.h, scan.in_off, scan.len(long));
         let frag = &data[in_off as usize..][..len as usize];
         if len == 1
             && let Some((byte, out)) = last_byte
@@ -389,7 +418,7 @@ pub fn dedup_fragment_slice<'link, const CHECK_ALIGN: bool>(
 /// and also discards that loop's retained PGO data.
 #[inline(never)]
 pub fn dedup_fragment_slice_long<'link, const CHECK_ALIGN: bool, const SCAN_H2: bool>(
-    own: &[FragScan],
+    (own, long): (&[FragScan], &[LongFrag]),
     data: &'link [u8],
     table: &mut long_table::Table<'link>,
     output: &[AtomicU32],
@@ -400,21 +429,22 @@ pub fn dedup_fragment_slice_long<'link, const CHECK_ALIGN: bool, const SCAN_H2: 
     let align = fragment_align::<CHECK_ALIGN>(align);
     let first_write = writes.as_ref().map_or(0, |writes| writes.len());
     assert_eq!(own.len(), output.len());
-    for (index, (&FragScan { h, h2, in_off, len, .. }, slot)) in own.iter().zip(output).enumerate() {
+    for (index, (scan, slot)) in own.iter().zip(output).enumerate() {
         if let Some(next) = own.get(index + 8) {
             table.prefetch(next.h);
             #[cfg(target_arch = "x86_64")]
             if !SCAN_H2 {
                 let start = next.in_off as usize;
                 bald_parallel_write::prefetch_read_at(data, start);
-                if next.len > 64 {
+                if next.short_len() > 64 {
                     bald_parallel_write::prefetch_read_at(data, start + 64);
                 }
             }
         }
-        let frag = &data[in_off as usize..][..len as usize];
-        let h2 = if SCAN_H2 { h2 } else { merge_hash2(frag) };
-        let (out, owned) = table.get_or_insert::<CHECK_ALIGN>((h, h2), frag, align, local);
+        let len = scan.len(long);
+        let frag = &data[scan.in_off as usize..][..len as usize];
+        let id = if SCAN_H2 { scan.id() } else { FragScan::identity(merge_hash2(frag), len) };
+        let (out, owned) = table.get_or_insert::<CHECK_ALIGN>((scan.h, id), frag, align, local);
         if owned && let Some(writes) = writes.as_mut() {
             let write = MergeWrite::new(frag, out as u32);
             write.push_coalesced(writes, first_write, data);
@@ -423,21 +453,75 @@ pub fn dedup_fragment_slice_long<'link, const CHECK_ALIGN: bool, const SCAN_H2: 
     }
 }
 
-/// One merge section's scan result: fragments counting-sorted by shard
-/// (stable), plus the shard boundary offsets.
-pub type ScanSec<'link, const OFFSETS: usize> = (&'link [FragScan], &'link [u32; OFFSETS]);
+/// One merge section's scan result.
+#[derive(Clone, Copy)]
+pub struct ScanSec<'link, const OFFSETS: usize> {
+    /// The fragments, counting-sorted by shard (stable).
+    pub frags: &'link [FragScan],
+    /// Where each shard's fragments start, and the end of the last.
+    pub offsets: &'link [u32; OFFSETS],
+    /// Each fragment's shard (low `ORDER_SHARD_BITS`) and length (high bits,
+    /// at most `ORDER_LONG`), in fragment order. A table in that order is
+    /// expanded in one pass without going back to the records.
+    pub order: &'link [u16],
+    /// The fragments of `ORDER_LONG` bytes or more, in fragment order.
+    pub long: &'link [LongFrag],
+}
 
-/// Each fragment's shard (low `ORDER_SHARD_BITS`) and length (high bits, or
-/// `ORDER_LONG` when the scan record must supply it), in fragment order.
-/// Giant links record it so a table expands in one sequential pass instead
-/// of re-reading the shard-sorted scan records.
-pub type FragOrder<'link> = Option<&'link [u16]>;
 pub const ORDER_SHARD_BITS: u32 = 5;
 pub const ORDER_LONG: u16 = u16::MAX >> ORDER_SHARD_BITS;
 
-/// A scan, whether it came from the warm-relink cache, whether it recorded
-/// its fragments' second hash (`FragScan::h2`), and its fragment order.
-pub type ScanResult<'link, const OFFSETS: usize> = (ScanSec<'link, OFFSETS>, bool, bool, FragOrder<'link>);
+const _: () = assert!(LARGE_MERGE_SHARDS <= 1 << ORDER_SHARD_BITS && SMALL_MERGE_SHARDS <= 1 << ORDER_SHARD_BITS);
+
+/// One fragment as [`ScanSec::in_order`] yields it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct OrderedFrag {
+    pub shard: usize,
+    /// Its record's index in `ScanSec::frags`.
+    pub record: usize,
+    pub in_off: u32,
+    pub len: u32,
+}
+
+/// The order entry of a fragment.
+#[inline(always)]
+pub fn order_entry(shard: usize, len: u32) -> u16 {
+    (len.min(u32::from(ORDER_LONG)) as u16) << ORDER_SHARD_BITS | shard as u16
+}
+
+impl<'link, const OFFSETS: usize> ScanSec<'link, OFFSETS> {
+    /// Shard `shard`'s fragments, in fragment order.
+    #[inline]
+    pub fn shard(&self, shard: usize) -> &'link [FragScan] {
+        &self.frags[self.offsets[shard] as usize..self.offsets[shard + 1] as usize]
+    }
+
+    /// Every fragment in input order. They lie end to end from offset zero.
+    #[inline]
+    pub fn in_order(self) -> impl ExactSizeIterator<Item = OrderedFrag> + use<'link, OFFSETS> {
+        let mut next = *self.offsets;
+        let mut long = self.long.iter();
+        let mut in_off = 0u32;
+        self.order.iter().map(move |&entry| {
+            let shard = usize::from(entry & ((1 << ORDER_SHARD_BITS) - 1));
+            let record = next[shard] as usize;
+            next[shard] += 1;
+            let short = entry >> ORDER_SHARD_BITS;
+            let len = if short == ORDER_LONG {
+                long.next().expect("a long merge fragment is not listed").len
+            } else {
+                u32::from(short)
+            };
+            let fragment = OrderedFrag { shard, record, in_off, len };
+            in_off += len;
+            fragment
+        })
+    }
+}
+
+/// A scan, whether it came from the warm-relink cache, and whether it
+/// recorded its fragments' second hash.
+pub type ScanResult<'link, const OFFSETS: usize> = (ScanSec<'link, OFFSETS>, bool, bool);
 
 pub struct ScannedSections<'link, const OFFSETS: usize> {
     pub sections: Vec<ScanResult<'link, OFFSETS>>,
@@ -450,10 +534,9 @@ pub struct ScannedSections<'link, const OFFSETS: usize> {
 
 pub struct DedupScans<'link, const OFFSETS: usize> {
     pub sections: Vec<ScanSec<'link, OFFSETS>>,
-    pub orders: Vec<FragOrder<'link>>,
     pub representatives: Vec<MergeInputId>,
     pub estimates: Option<sketch::NameEstimates<'link>>,
-    /// Every scan recorded its fragments' second hash (`FragScan::h2`).
+    /// Every scan recorded its fragments' second hash.
     pub hashed2: bool,
 }
 

@@ -659,7 +659,10 @@ impl EntryView<'_> {
 pub struct MergeScanSec<'link> {
     pub shndx: SectionId,
     pub offsets: &'link [u8],
-    pub frags: &'link [[u8; 28]],
+    /// The fragments too long for their records to give their length.
+    pub long: &'link [[u8; 8]],
+    pub order: &'link [[u8; 2]],
+    pub frags: &'link [[u8; 20]],
     /// The fragment records carry their second hash.
     pub hashed2: bool,
 }

@@ -1,7 +1,7 @@
 //! Exercise the real shard entry points and output encodings, including
 //! collisions that would be infeasible to produce by searching for inputs.
 use bald_layout_bin_merge_core::{
-    DEDUP_OWNED, ExactResult, FragScan, FragmentId, LARGE_MERGE_SHARDS, SMALL_MERGE_SHARDS, dedup_fragment_slice,
+    DEDUP_OWNED, ExactResult, FragScan, LARGE_MERGE_SHARDS, SMALL_MERGE_SHARDS, dedup_fragment_slice,
     dedup_fragment_slice_long, long_table::Table, merge_hash2, shard_of,
 };
 use hashbrown::HashTable;
@@ -37,24 +37,24 @@ fn main() {
             let (h, h2) = if mode == 2 { (15, 0) } else { (hash(bytes), merge_hash2(bytes)) };
             let exp = if mode == 2 && i / data.len() == 1 { 6 } else { key % 5 };
             let align = 1 << exp;
-            let rec = [FragScan { h, h2, fi: FragmentId::from_usize_unchecked(0), in_off: 0, len: bytes.len() as u32 }];
+            let rec = [FragScan::new(h, h2, 0, bytes.len() as u32)];
             let (out, owned) = if mode == 0 {
                 let row = [ExactResult::default()];
                 if align == 1 {
-                    dedup_fragment_slice::<false>(&rec, bytes, &mut ordinary, &row, align, &mut end, None);
+                    dedup_fragment_slice::<false>((&rec, &[]), bytes, &mut ordinary, &row, align, &mut end, None);
                 } else {
-                    dedup_fragment_slice::<true>(&rec, bytes, &mut ordinary, &row, align, &mut end, None);
+                    dedup_fragment_slice::<true>((&rec, &[]), bytes, &mut ordinary, &row, align, &mut end, None);
                 }
-                let r = row[0].fragment(&rec[0], 0);
+                let r = row[0].fragment((0, rec[0].len(&[])), 0);
                 assert_eq!(r.len as usize, bytes.len());
                 assert_eq!((r.in_off, r.shard), (0, 0));
                 (r.out_off, r.owned)
             } else {
                 let row = [AtomicU32::new(0)];
                 if align == 1 {
-                    dedup_fragment_slice_long::<false, true>(&rec, bytes, &mut direct, &row, align, &mut end, None);
+                    dedup_fragment_slice_long::<false, true>((&rec, &[]), bytes, &mut direct, &row, align, &mut end, None);
                 } else {
-                    dedup_fragment_slice_long::<true, true>(&rec, bytes, &mut direct, &row, align, &mut end, None);
+                    dedup_fragment_slice_long::<true, true>((&rec, &[]), bytes, &mut direct, &row, align, &mut end, None);
                 }
                 let [word] = row.map(AtomicU32::into_inner);
                 (word & !DEDUP_OWNED, word & DEDUP_OWNED != 0)

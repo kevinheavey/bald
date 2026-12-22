@@ -8744,9 +8744,40 @@ Not kept:
 | `MADV_POPULATE_WRITE` for the merge tables, 64 KiB to 64 MiB at a time | level: the cost is allocating and clearing pages, not the faults |
 
 Page faults remain the largest cost: 34-48% of a link's CPU time is in the
-kernel. On Clang debug the merge scan's tables (28 bytes a fragment, 3.6 GB
-resident by the end of extraction) take about 1.7 s of its 28 s to fault in.
-Smaller records are the next thing to try there.
+kernel.
+
+## Smaller merge tables (Ryzen 9 7950X3D, 2026-12-22)
+
+Clang's debug link merges 109 million strings, TensorFlow's 82 million and
+ClickHouse's 47 million. Each string took a 28-byte scan record, 16 bytes in the
+finished fragment table, 4 bytes of result and about 4 of order and lookup index:
+5.7 GB on Clang. Filling fresh memory cost more than hashing the strings.
+
+- **Finished tables hold 8 bytes a string** (`bald-merge-starts`). A relocation
+  asks where an input offset went, and strings lie end to end, so where each
+  starts in the input and in the output is enough. The full 16-byte table is built
+  only for a caller that reads whole fragments: debug compression, a GC report.
+- **Scan records hold 20 bytes.** The fragment index follows from the order table,
+  now recorded for every scan. The length moved into the low 11 bits of the second
+  hash; strings of 2,047 bytes and more (2,423 on Clang, 185,000 on Godot) are
+  listed beside their section.
+
+| Link | Before | Finished tables | Both |
+|---|---:|---:|---:|
+| Clang debug | 2,107 ms | -3.6% | -6.6% [-8.0, -5.3] |
+| Godot debug | 575 ms | -2.4% | -5.6% [-7.8, -3.0] |
+| Blender debug | 1,208 ms | -2.4% | -4.4% [-6.3, -3.2] |
+| Firefox debug | 1,218 ms | -1.5% | -3.1% [-4.4, -2.0] |
+| PyTorch debug | 1,257 ms | -0.8% | -2.9% [-3.4, -2.0] |
+| ClickHouse debug | 2,067 ms | -1.5% | -2.2% [-3.9, +1.7] |
+
+Twelve interleaved rounds against `d950a6055b`; outputs byte-identical. The relink
+cache keeps the same records, so it shrank by a fifth (Clang 3.1 to 2.5 GB, Godot
+738 to 599 MB), and a full relink that reuses it takes 9-10% less on Clang and
+Godot and 3% less on Firefox.
+
+The hash table still compares both hashes and the length, and its slots keep 24
+bytes. They hold distinct strings only, a few percent of Clang's.
 
 ## Many ELF links at once (Ryzen 9 7950X3D, 2026-12-22)
 

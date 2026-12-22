@@ -1,0 +1,17 @@
+[package]
+name = "bald-merge-starts"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-input-storage.workspace = true
+bald-merge-radix.workspace = true
+bytemuck.workspace = true
+
+[lints]
+workspace = true

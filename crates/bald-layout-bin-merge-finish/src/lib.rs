@@ -7,7 +7,7 @@ use bald_elf_types::{SHF_ALLOC, SHF_EXECINSTR};
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_bin_merge_core::MergeInputId;
-use bald_layout_bin_merge_dedup::{PreDedupN, expand_ordered, expand_results, first_result};
+use bald_layout_bin_merge_dedup::{PreDedupN, expand_results, first_result, ordered_starts};
 use bald_layout_bin_merge_names::MergeNameId;
 use bald_layout_merge_types::{FragMap, LazyFrags, MergeFrag, MergeWritePlan, MergeWritePlanBuilder, OutputSectionId};
 use bald_layout_placement::{Placement, merge::MergeRows};
@@ -53,7 +53,6 @@ pub fn finish_merge_dedup<'link, const SHARDS: usize, const OFFSETS: usize>(
     }
     let PreDedupN {
         scanned,
-        orders,
         names,
         name_meta,
         name_align,
@@ -200,21 +199,14 @@ pub fn finish_merge_dedup<'link, const SHARDS: usize, const OFFSETS: usize>(
         };
         let bases = shard_base[sec_out[si.index()].index()].map(|base| base as u32);
         let scan = scanned[si.index()];
-        let order = orders[si.index()];
         let results = &results[result_start[table]..result_start[table + 1]];
         let first = first_result::<SHARDS, OFFSETS>(scan, results, bases);
-        let finish = move || match order {
-            Some(order) => {
-                let (frags, radix) =
-                    expand_ordered::<SHARDS, OFFSETS>(storage, scan, order, results, bases, compact_merge_radix);
-                (frags, Some(radix))
-            }
-            None => (&*expand_results::<SHARDS, OFFSETS>(storage, scan, results, bases), None),
-        };
-        // SAFETY: the validated nonempty scan expands to scan.0.len()
-        // fragments; expand_ordered builds its radix from those same
-        // offsets and indices. Metadata teardown does not read input.
-        FinishedTable::Lazy(unsafe { storage.retain_borrowed(LazyFrags::new(scan.0.len(), first, finish)) })
+        let finish = move || (&*expand_results::<SHARDS, OFFSETS>(storage, scan, results, bases), None);
+        let lazy = LazyFrags::new(scan.frags.len(), first, finish)
+            .with_starts(move || ordered_starts::<SHARDS, OFFSETS>(storage, scan, results, bases, compact_merge_radix));
+        // SAFETY: the validated nonempty scan expands to scan.frags.len()
+        // fragments. Metadata teardown does not read input.
+        FinishedTable::Lazy(unsafe { storage.retain_borrowed(lazy) })
     };
     // Only a giant link's deferred tables have per-table work to spread.
     let tables: Vec<FinishedTable<'link>> = if results.is_some() {
