@@ -4581,6 +4581,38 @@ and 27.2% (14 pairs). All 497 outputs matched across both forms at fixed
 paths. Two local GCC 13 startup objects differed from the recorded
 checksums and stayed the same across comparisons.
 
+## Overlapping reads of cold ELF thin archive members (i9-14900K, 2026-12-22)
+
+Checking for LLVM bitcode immediately after mapping each external member
+made the opener wait on its first page. In the Linux x86-64 ELF expansion
+path, a cold sample or a bitcode member moves registration to a parallel
+pass after opening the archive members, before the symbol scan. Keep each
+member paired with its physical header offset, even when names repeat.
+
+Sample at most 16 regular mapped members per link with a one-byte
+`RWF_NOWAIT` read at offset zero. A would-block result enables read-ahead
+on the open descriptors. Require the actual size to match the archive
+hint and be at most 1 MiB. Request up to 128 KiB at the start and up to
+64 KiB at the end, skipping overlap. These ranges often cover the ELF
+header and the section table. Unsupported hints leave demand paging in
+place. A whole-file request alone had missed the section table and cost
+7% with eight workers pulling 299 of 300 objects with 280 KiB of padding
+each. With the two ranges the slowdown disappeared (40 pairs on ext4).
+
+Always delaying the check hurt when only the last 32 of 300 members
+were cold. At eight workers this cost 6–9%. Check warm members as they
+open until the archive needs the second pass. Let that pass split short
+runs of cold members. Three repeats of 104 pairs each showed no clear
+change from the original implementation in this case.
+
+Plain releases at 50393a4dfe linked private copies after eviction and a
+residency check. With default settings and a fresh output, two 300-member
+lazy C++ links took 46.1% and 46.5% less time (38 pairs each). Whole-archive
+links saved 22% and 23%. With `--no-fork` and the cache disabled, three
+Firedancer commands repacked as LLVM thin archives saved 25.9–36.5%. No
+median input byte count rose in that 22-case comparison. Warm builds and
+Chromium showed no clear benefit.
+
 ## Fully cold inputs
 
 `bench-cold-inputs.py` evicts file data, but dentries and inodes stay cached.

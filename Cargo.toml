@@ -480,9 +480,9 @@ bald-input-fingerprint = { path = "crates/bald-input-fingerprint", version = "16
 bald-input-fingerprint-branches = { path = "crates/bald-input-fingerprint-branches", version = "4.0.0" }
 bald-input-format = { path = "crates/bald-input-format", version = "4.0.0" }
 bald-input-groups = { path = "crates/bald-input-groups", version = "15.0.0" }
-bald-input-io = { path = "crates/bald-input-io", version = "3.0.0" }
+bald-input-io = { path = "crates/bald-input-io", version = "3.1.0" }
 bald-input-libsearch = { path = "crates/bald-input-libsearch", version = "11.0.0" }
-bald-input-load = { path = "crates/bald-input-load", version = "13.1.0" }
+bald-input-load = { path = "crates/bald-input-load", version = "13.2.0" }
 bald-input-materialize = { path = "crates/bald-input-materialize", version = "4.0.0" }
 bald-input-member-hashes = { path = "crates/bald-input-member-hashes", version = "3.0.0" }
 bald-input-generation-note = { path = "crates/bald-input-generation-note", version = "3.0.0" }

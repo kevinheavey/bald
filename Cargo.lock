@@ -5839,6 +5839,7 @@ dependencies = [
  "bald-rayon",
  "bald-script-text",
  "bald-test-support-par",
+ "tempfile",
 ]
 
 [[package]]
@@ -6414,13 +6415,14 @@ dependencies = [
 
 [[package]]
 name = "bald-input-io"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "bald-chroot",
  "bald-par",
  "bald-rayon",
  "libc",
  "nix",
+ "rustix",
 ]
 
 [[package]]
@@ -6463,7 +6465,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-load"
-version = "13.1.0"
+version = "13.2.0"
 dependencies = [
  "anyhow",
  "bald-args-common",

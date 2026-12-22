@@ -417,6 +417,17 @@ fn parse_archive_impl<'link, const UNIQUE_NAMES: bool, M: Expansion>(
     let archive_bytes = source_path.map_or(archive_name.as_bytes(), |path| path.as_os_str().as_encoded_bytes());
     let native_archive = source_path.is_some_and(|path| path.to_str().is_none());
     let report_thin = thin && joined_thin_names && !context.lld() && context.report_names();
+    use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+    let after_mapping = AtomicBool::new(false);
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    let reading_ahead = || context.reading_ahead();
+    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    let reading_ahead = || false;
+    let can_defer = cfg!(all(target_os = "linux", target_arch = "x86_64")) && thin && joined_thin_names;
+    let bitcode = |data: &[u8]| data.starts_with(b"BC\xc0\xde") || data.starts_with(&[0xde, 0xc0, 0x17, 0x0b]);
+    let register = |member: &Member<'link>, offset: HeaderOffset| {
+        context.storage().note_lto_archive_member(member.name, archive_name.len(), offset.get());
+    };
     let one = |par: &bald_par::Par, &(offset, size): &(HeaderOffset, usize)| -> Result<Member<'link>> {
         let pos = offset.get();
         let hdr = &data[pos..pos + 60];
@@ -492,24 +503,41 @@ fn parse_archive_impl<'link, const UNIQUE_NAMES: bool, M: Expansion>(
                 context.storage().note_native_name(name, bytes, archive_bytes.len());
             }
         }
-        if M::REGISTER_LTO
-            && !UNIQUE_NAMES
-            && (data.starts_with(b"BC\xc0\xde") || data.starts_with(&[0xde, 0xc0, 0x17, 0x0b]))
-        {
-            context.storage().note_lto_archive_member(name, archive_name.len(), pos);
+        let member = Member { name, data };
+        if M::REGISTER_LTO && !UNIQUE_NAMES {
+            if can_defer {
+                // Until a cold sample, fault each header in the open pass. After
+                // a miss let the next opens proceed while the kernel reads.
+                // A bitcode member also commits this archive to a single late
+                // registration pass so no member can be registered twice.
+                if !after_mapping.load(Relaxed) && (reading_ahead() || bitcode(data)) {
+                    after_mapping.store(true, Relaxed);
+                }
+            } else if bitcode(data) {
+                register(&member, offset);
+            }
         }
-        Ok(Member { name, data })
+        Ok(member)
     };
 
     let Some(members) = mode.expand(par, &spans, thin, data.len(), one)? else {
         return Ok(ExpandedArchive { members: Vec::new(), member_bytes: 0, member_spans: Vec::new(), index: None });
     };
+    check_counts(members.len(), spans.len())?;
+    if M::REGISTER_LTO && !UNIQUE_NAMES && can_defer && after_mapping.load(Relaxed) {
+        // Keep each member paired with its own header, even for duplicate names.
+        // Let workers split a short run of cold members, as in the open pass.
+        par.iter(&members).zip(par.iter(&spans)).for_each(|(member, &(offset, _))| {
+            if bitcode(member.data) {
+                register(member, offset);
+            }
+        });
+    }
     let member_bytes = if thin {
         members.iter().fold(0u64, |bytes, member| bytes.saturating_add(member.data.len() as u64))
     } else {
         inline_member_bytes
     };
-    check_counts(members.len(), spans.len())?;
     Ok(ExpandedArchive { members, member_bytes, member_spans: spans, index })
 }
 
