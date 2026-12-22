@@ -287,3 +287,32 @@ fn fixed_backwards_sections_match_gnu_and_have_complete_load_coverage() {
     link(&t, Path::new(&gnu), &["-z", "max-page-size=4096"]);
     assert_eq!(fixed_backwards_sections(&t.path("out")), gnu_mode);
 }
+
+/// Banks reuse addresses under `--no-check-sections`. Sections that shared a
+/// page became one LOAD, though they also shared addresses: one bank's bytes
+/// overwrote the other's in the file. LLD 23.1.5 gives each its own LOAD.
+#[test]
+fn lld_banks_that_reuse_addresses_keep_their_own_bytes() {
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let banks = [(".code0", "ax"), (".data0", "aw"), (".code1", "ax"), (".data1", "aw")];
+    let source: String = (banks.iter().enumerate())
+        .map(|(i, (name, flags))| format!(".section {name},\"{flags}\"\n.fill 16,1,{}\n", 0x11 * (i + 1)))
+        .collect();
+    t.add_source("a.s", &source);
+    let script = t.write(
+        "s.ld",
+        "SECTIONS { .code0 0x1000 : { *(.code0) } .data0 0x1800 : { *(.data0) }
+         .code1 0x1000 : { *(.code1) } .data1 0x1800 : { *(.data1) } /DISCARD/ : { *(.text .data .bss .note*) } }",
+    );
+    // The second link writes over an output that exists.
+    for _ in 0..2 {
+        let (image, output) =
+            t.link(&["-flavor", "ld.lld", "--no-check-sections", "-e", "0x1000", "-T", script.to_str().unwrap()]);
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let bytes = std::fs::read(&image).unwrap();
+        for (i, (name, _)) in banks.iter().enumerate() {
+            let fill = [0x11 * (i as u8 + 1); 16];
+            assert!(bytes.windows(16).any(|window| window == fill), "{name} lost its bytes");
+        }
+    }
+}

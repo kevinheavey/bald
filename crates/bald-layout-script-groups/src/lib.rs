@@ -12,7 +12,9 @@ use bald_layout_merge_types::OutputSection;
 /// Groups whose union would span the load image a script placed for
 /// loading apart from its addresses (`AT`, `AT>`; `placed(section)`) stay
 /// apart, as in lld: one LOAD over it would give that image's bytes twice,
-/// the second time as this LOAD's filler.
+/// the second time as this LOAD's filler. Nor can one LOAD hold sections that
+/// share addresses, as banks do under `--no-check-sections`: every group then
+/// keeps its script order and file pages, as in lld.
 pub fn backwards_pages(
     groups: &mut Vec<Vec<(usize, usize)>>,
     outputs: &[OutputSection],
@@ -20,6 +22,16 @@ pub fn backwards_pages(
     placed: &dyn Fn(usize) -> bool,
 ) -> bool {
     let mut ordered: Vec<(usize, Vec<(usize, usize)>)> = std::mem::take(groups).into_iter().enumerate().collect();
+    let mut loaded: Vec<(u64, u64)> = (ordered.iter().flat_map(|(_, group)| group))
+        .map(|&(_, s)| &outputs[s])
+        .filter(|output| !output.is_nobits() && output.size != 0)
+        .map(|output| (output.addr, output.addr.saturating_add(output.size)))
+        .collect();
+    loaded.sort_unstable();
+    if loaded.windows(2).any(|pair| pair[1].0 < pair[0].1) {
+        groups.extend(ordered.into_iter().map(|(_, group)| group));
+        return false;
+    }
     ordered.sort_by_key(|(_, group)| outputs[group[0].1].addr);
     // Each group's loaded bytes, by load address: (start, end, script
     // index, load address less address).
