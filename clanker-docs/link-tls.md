@@ -387,6 +387,38 @@ without running the trampoline. The [client replay](../verification/link_dynamic
 loads a sectionless GNU or Bald library from a Lean PIE and checks
 rejection of damaged tags, instructions, GOT words and a shortened FDE.
 
+### GNU properties and protected TLS calls
+
+TLS libraries and glibc PIEs accept the five [x86-64 property
+words](link-reference.md#gnu-x86-properties). The
+[merge](../verification/LinkReferenceDynamicProperties.lean) uses
+all selected files before section GC. FEATURE_1_AND intersects
+the bits for indirect branch tracking (IBT) and shadow stacks.
+NEEDED words accumulate by union. USED words also require a
+descriptor in every file. The generated glibc entry stub counts
+as unmarked code. A protected main alone cannot enable IBT or
+shadow stacks in that PIE.
+
+A nonempty result occupies one read-only, eight-byte-aligned note.
+[Readback](../verification/LinkReferenceDynamicProtection.lean)
+checks the mapping, the PT_NOTE and PT_GNU_PROPERTY extents and
+the SHT_NOTE row. With IBT enabled the [PLT writer](../verification/LinkReferenceDynamicPlt.lean)
+places a separate ENDBR64 jump in `.plt.sec` for each bound entry.
+The corresponding JUMP_SLOT initially points to the ENDBR64
+and push in `.plt`. The [proofs](../verification/LinkReferenceDynamicPropertyProofs.lean)
+relate the merged bit to the selected inputs, show that collection
+preserves it and follow a TLS resolver call through the emitted
+bytes at arbitrary load bias.
+
+The [replay](../verification/link_dynamic_tls_properties.py) links
+GCC and Clang objects with branch, return and full protection.
+It checks all five property words against GNU ld, exercises GD,
+IE and TLSDESC libraries with GNU ld and Bald, and retries a
+throwing C++ thread-local initializer on a worker thread. The
+programs run with lazy, immediate and repeated binding. The tests
+check the ELF contract and execution, without assuming hardware
+enforcement of CET.
+
 ## Public TLS in a shared library
 
 A shared library can export strong, default-visible, unversioned TLS

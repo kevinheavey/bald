@@ -158,7 +158,7 @@ def read (lang : Language) (b : ByteArray) (f : FileInfo) (batch := false)
   let mut parts := []
   let mut uses := []
   for (s,name) in named do
-    if s.index == eh.index then continue
+    if s.index == eh.index || LinkProperty.note s name then continue
     -- In a batch, defer ordinary text, data and TLS relocations to
     -- regular resolution. The exception edges are checked here.
     if batch && !isExceptionTable name && (s.flags &&& 0x200 == 0 || s.flags &&& 4 != 0) then

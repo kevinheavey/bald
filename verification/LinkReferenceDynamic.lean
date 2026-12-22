@@ -54,7 +54,7 @@ def chunks (j : Job) (m : Map) (extra : List Rela := []) : List Chunk :=
     j.versions.tags m ++ Callbacks.tags j m ++ rela ++ j.relrTags m ++ pltTags j m ++ [(0,0)]
   let payload := j.pieces.map fun p =>
     Chunk.mk p.label p.sec.kind p.sec.flags p.align (if LinkArrays.isArray p.sec.kind then 8 else 0) "" 0 (literalCells 0 (materialize j m p))
-  interp ++ [⟨".dynstr",3,2,1,0,"",0,literalCells 0 strtab⟩,
+  interp ++ Properties.chunks j.properties ++ [⟨".dynstr",3,2,1,0,"",0,literalCells 0 strtab⟩,
    ⟨".dynsym",11,2,8,24,".dynstr",1,symtab⟩] ++
    j.output.hashStyle.chunks j.imports.length names ++ j.versions.chunks j.soname strings ++
   ordinary rels m ++ relrChunk j m ++ payload ++ pltChunks j m ++

@@ -11,7 +11,7 @@ variable {j : Job} {b : ByteArray} {m : Map} {h : Segment}
 This statement also applies to libc and TLS profiles. -/
 theorem physical (ok : Matches j m b) (enabled : j.output.relro) :
     ∃ h ∈ Dir.headers b, Valid j m b h := by
-  simpa [Matches,enabled] using ok
+  simpa [Relro,enabled] using ok.2
 
 private theorem aligned (v : Valid j m b h) :
     Lazy.protectedPages 0 h = (h.vaddr,h.memsz) := by
