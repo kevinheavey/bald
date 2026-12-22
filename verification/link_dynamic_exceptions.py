@@ -171,6 +171,16 @@ def cpp(ref, cc, drivers):
             run("g++", driver, "-pie", "-Wl,-rpath,$ORIGIN/native", "-o", "control", "client.o", native)
             execute(Path("control"), [1, 42])
             check_provider(ref, "control", args, native, [1, 42])
+            if not i:
+                # The native CRT adds weak imports. They require the
+                # recognized init and fini code, even in a non-TLS DSO.
+                image = native.read_bytes()
+                for name in (".init", ".fini"):
+                    bad = bytearray(image)
+                    bad[sections(image)[name][0]] ^= 1
+                    Path("bad-crt.so").write_bytes(bad)
+                    run(ref, "--compare-unwind", "control", *args, "--against", "bad-crt.so",
+                        failure="different library import binding")
         if not i:
             changed = bytearray(lib.read_bytes())
             sec = sections(changed)

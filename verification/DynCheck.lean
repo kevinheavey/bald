@@ -207,6 +207,8 @@ import LinkReferenceDynamicRuntimeRegistrationProofs
 import LinkReferenceDynamicRuntimeVtableProofs
 import LinkReferenceDynamicRuntimeCallbackProofs
 import LinkReferenceDynamicRuntimeInitializerProofs
+import LinkReferenceDynamicRuntimeReplacementProofs
+import LinkReferenceDynamicRuntimeLibraryProofs
 import LinkReferenceDynamicRuntimeRoutineProofs
 
 open Relr
@@ -392,6 +394,9 @@ run_cmd do
     ``LinkReference.Dynamic.RuntimeCompare.descriptorStub, ``LinkReference.Dynamic.RuntimeCompare.Leaf.equivalent,
     ``LinkReference.Dynamic.RuntimeCompare.Shared.sameNamed, ``LinkReference.Dynamic.RuntimeCompare.Shared.privateGD,
     ``LinkReference.Dynamic.RuntimeCompare.Shared.privateLD,
+    ``LinkReference.Dynamic.RuntimeCompare.Application.runtimeReplaced,
+    ``LinkReference.Dynamic.RuntimeCompare.Application.Library.sameImports,
+    ``LinkReference.Dynamic.RuntimeCompare.Application.Library.accounted,
     ``LinkReference.Dynamic.RuntimeCompare.Application.sameLookup,
     ``LinkReference.Dynamic.RuntimeCompare.Application.Initializers.sameCallbacks,
     ``LinkReference.Dynamic.RuntimeCompare.Application.Routines.sameProvider,

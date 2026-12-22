@@ -120,7 +120,7 @@ def helpers(ref, cc, tools):
                 run(tool, "--eh-frame-hdr", "-o", root / opts[2], *opts)
             run("gcc", driver, "-pie", "-Wl,-rpath,$ORIGIN,-rpath-link,native",
                 "-o", app, "mix.o", *peers[:2])
-            against = ["--against", *peers[:2]]
+            against = ["--against", *peers]
         execute(app, [42])
         for mode in MODES:
             run(ref, mode, app, *pie, *against)
@@ -136,6 +136,12 @@ def helpers(ref, cc, tools):
             run(ref, "--compare-unwind", "bad.so", *opts,
                 failure="different GNU properties or split PLT")
             if opts == plain:
+                for mode in MODES:
+                    run(ref, mode, app, *pie, "--against", *peers[:2], "stripped")
+                    run(ref, mode, app, *pie, "--against", *peers[:2], "bad.so",
+                        failure="different dependency GNU properties or split PLT")
+                    run(ref, mode, app, *pie, "--against", *peers[:2], peers[0],
+                        failure="different runtime-only dependencies")
                 run(ref, "--compare-unwind", peers[1], *call, "--against", "bad.so",
                     failure="different dependency GNU properties or split PLT")
                 continue

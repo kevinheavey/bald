@@ -320,6 +320,7 @@ TLS requests. `--compare-unwind` includes these checks and checks the
 indexed frames. Use `--eh-frame-hdr` in the independent link for the
 latter. Supply the same SONAME and binding options. To use different
 direct libraries, list their paths in dependency order after `--against`.
+You can also [replace the runtime-only libraries](#independent-runtime-dependencies).
 This example reuses `read.o` and links a second copy of `vars.so`.
 
 ```sh
@@ -613,12 +614,30 @@ missing runtime dependency and a function-only caller. Another client
 retains a TLS provider solely for its array. The DSO and the executable
 must agree on the address and updated value of its last element.
 
+### Independent runtime dependencies
+
 [The comparison](../verification/LinkReferenceDynamicRuntimeBindings.lean)
 rebuilds the dependency graph for each image. Both `--compare-tls` and
 `--compare-unwind` accept an independent set of direct libraries after
-`--against`. Runtime-only files still come from `--runtime`. The same
-name, type, version and SONAME must win the ordinary lookup alongside
-the TLS requests. For COPY the provider must also find the executable
+`--against`. List the direct providers first, in dependency order.
+To replace the runtime-only files as well, append one alternative for
+every file after `--runtime`. These may appear in any order. Omitting
+this last group reuses the original runtime-only files.
+
+```sh
+"$ref" --compare-unwind other/app -rpath '$ORIGIN' -pie \
+  --dynamic-linker /lib64/ld-linux-x86-64.so.2 --glibc \
+  relay-main.o state.so relay.so --runtime left.so right.so \
+  --against other/state.so other/relay.so other/right.so other/left.so
+```
+
+[The replacement proof](../verification/LinkReferenceDynamicRuntimeReplacementProofs.lean)
+identifies the exact files in the second graph. Their SONAMEs must
+match, and runtime-only libraries cannot acquire direct TLS module
+numbers. Both graphs must agree on the application dependency edges
+and the loader's breadth-first order. The same name, type, version
+and SONAME must win the ordinary lookup alongside the TLS requests.
+For COPY the provider must also find the executable
 definition on the reverse lookup. The source section and symbol offset
 determine alignment. A source without section headers uses the
 conservative alignment implied by its address up to one page.
@@ -632,6 +651,19 @@ external. [The replay](../verification/link_dynamic_tls_scope.py)
 substitutes libraries with the same SONAME and changes one property
 at a time, including which library provides a function with an
 unchanged return value.
+
+For each dependency's own undefined ordinary imports, [the reader](../verification/LinkReferenceDynamicRuntimeLibrary.lean)
+compares the requested version, weak binding, addend and winning
+definition. A GOT slot can replace a lazy PLT entry. The
+[proof](../verification/LinkReferenceDynamicRuntimeLibraryProofs.lean)
+follows each hash search to the selected symbol or unresolved weak
+reference and checks the actual loader write or lazy binding plan.
+Four weak GNU startup hooks can be absent from one ordinary DSO.
+They must be unresolved and match the checked initialization,
+frame registration and finalization code. The replay replaces both
+indirect providers of a relay and then removes the first definition.
+The application still exits 42, but both comparisons reject the new
+winner.
 
 [The operand decoder](../verification/LinkReferenceDynamicRuntimeOperands.lean)
 ties each ordinary data reference in a checked caller to the same
