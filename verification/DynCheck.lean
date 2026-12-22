@@ -390,6 +390,7 @@ run_cmd do
     ``LinkReference.Dynamic.RuntimeCompare.Application.Initializers.sameCallbacks,
     ``LinkReference.Dynamic.RuntimeCompare.Application.Routines.sameProvider,
     ``LinkReference.Dynamic.RuntimeCompare.Application.Routines.sameSequence,
+    ``LinkReference.Dynamic.RuntimeCompare.Application.Routines.normalized,
     ``LinkReference.Dynamic.RuntimeCompare.Application.Routines.matchedByte,
     ``LinkReference.Dynamic.RuntimeCompare.Application.Routines.loadedPair,
     ``LinkReference.Dynamic.RuntimeCompare.Application.sameCopy,

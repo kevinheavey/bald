@@ -462,9 +462,12 @@ libraries may differ in their use of [GNU startup objects](#comparing-startup-ca
 The checker recognizes the added code and hooks before removing those
 entries. A private callback needs a unique function name and size on
 both sides or, when a symbol is absent, a unique indexed body with
-matching instructions. A leading initial-exec load can use a different
-GOT displacement if its TPOFF64 relocation names the same TLS definition
-with the same size. The [proofs](../verification/LinkReferenceDynamicRuntimeRoutineProofs.lean)
+matching instructions. The leading TLS operation can follow ENDBR64
+and a stack adjustment. The checker permits new displacements for
+initial-exec, general-dynamic and TLSDESC accesses when the relocation
+rows identify the same TLS definition and size. For general-dynamic
+it also follows the direct or GOT-indirect call to the versioned
+`__tls_get_addr`. The [proofs](../verification/LinkReferenceDynamicRuntimeRoutineProofs.lean)
 pair each provider and callback and account for each byte in the
 indexed comparison. For each private slot, `loadedPair` follows the
 matching targets through the two relocation batches to the installed
@@ -479,8 +482,9 @@ Exchanging the destinations changes the order of the callbacks and
 fails the comparison. The same executable returns 42 with two private
 constructors and 1 without them. The replay rejects the missing pair,
 a reversal in either RELA or packed RELR and a load redirected to a
-second TLS variable of the same size. These checks also run on libraries
-without section headers.
+second TLS variable of the same size. A stripped provider can move a
+GD tuple and its resolver call, or a TLSDESC pair. Retargeting a tuple
+or changing the resolver call or descriptor register fails.
 
 The weak startup hooks for profiling, TM clone registration and
 finalization require a GLOB_DAT slot. Only `__cxa_finalize` can also
