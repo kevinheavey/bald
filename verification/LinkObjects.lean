@@ -4,7 +4,7 @@ import DynScriptInsert
 import LinkScriptKeep
 import LinkScriptCommon
 import LinkCfi
-import LinkArrays
+import LinkLegacy
 import LinkProperty
 import LinkNote
 
@@ -191,7 +191,8 @@ def readRow (mode : ReadMode) (idx : Nat) (b : ByteArray) (file : FileInfo)
   if mode == .reference && index == 0 then
     return .inl ⟨id,off,kind,none,addend,false⟩
   let k ← rowKey mode idx file index sym
-  return classify mode id off kind k addend (weakZero sym)
+  let dest := if mode == .reference then LinkLegacy.destination b file sec p else off
+  return classify mode id dest kind k addend (weakZero sym)
 
 def gotDeclaration (sym : Symbol) :=
   sym.sect == 0 && sym.info == 16 && sym.other == 0 &&
@@ -568,16 +569,18 @@ def partFrom (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
       LinkNote.valid b sec && tables.isEmpty) ||
     ((mode == .runtime || mode == .pic) && sec.kind == Cfi.x86Unwind && isUnwind name) ||
     (mode != .certificate && LinkArrays.valid name sec.kind sec.flags sec.size sec.stride (number b (off+48) 8))) &&
-    (mode == .certificate || (LinkArrays.family name).isNone || LinkArrays.isArray sec.kind) &&
+    (mode == .certificate || (LinkArrays.family name).isNone || LinkArrays.isArray sec.kind ||
+      LinkLegacy.valid b sec name offsets labels (number b (off+48) 8)) &&
     validFlags mode b f sec tables && (!isUnwind name || Cfi.valid b f sec offsets))
     "unsupported allocated section type, flags or unwind record"
   let id := sec.index + LinkIndex.stride * idx
   let (sites,extra) ← readSites mode idx b f sec id tables offsets
   let markers ← readMarkers mode idx b f sec offsets
   let got := if mode == .pic then gotEntries b offsets else []
-  return some (⟨⟨md.object,id,sites,retainedFlag sec,isUnwind name,markers,orderedOwner idx sec⟩,
+  let legacy := mode != .certificate && (LinkArrays.legacy name).isSome
+  return some (⟨⟨md.object,id,sites,retainedFlag sec || legacy,isUnwind name,markers,orderedOwner idx sec⟩,
     sec.size,sec.flags,sec.kind == 8,name,
-    if LinkArrays.isArray sec.kind then 8 else number b (off+48) 8,labels,sec.stride,got,sec.kind == 7⟩,extra)
+    if LinkArrays.isArray sec.kind || legacy then 8 else number b (off+48) 8,labels,sec.stride,got,sec.kind == 7⟩,extra)
 
 def readPart (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
     (md : Metadata) (sec : Section) :=

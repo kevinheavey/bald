@@ -109,8 +109,15 @@ and ordinary bytes. A surviving label can anchor several
 contributions. The audit follows address-bearing relocations from
 known bases to locate anonymous targets. It then checks every repeated
 local name at its expected offset. A SIZE field gives no address.
-An isolated cycle or a losing weak definition with no incoming edge
-may still lack an anchor. The constructor can link such inputs. The lower
+For an unlabeled contribution, [the section audit](../verification/LinkSectionAudit.lean)
+can also recover an address from a unique, complete output section.
+Other sections of the same input can have symbols. The output must
+match the name, type, flags, alignment, extent and mapping. Two
+allocated sections with that name remain ambiguous, even if one has
+the expected size. All load, relocation and byte checks still run.
+This handles a SIZE-only use or an isolated cycle when the directory
+survives. A stripped file or part of a packed section can still lack
+an anchor. The constructor can link such inputs. The lower
 level [verifyAt](../verification/LinkReferenceSpec.lean) accepts an
 explicit placement witness, independently of symbol table recovery.
 
@@ -724,6 +731,21 @@ and `.init_array.00102` have the same priority. The linker puts numbered
 entries in ascending priority order followed by unnumbered entries.
 Equal priorities preserve input order. The output uses eight-byte
 alignment and entry size.
+
+The [legacy reader](../verification/LinkLegacy.lean) converts GNU
+`.ctors` and `.dtors` pointer lists into `.init_array` and
+`.fini_array`. A suffix of `65434` gives priority 101 by subtraction
+from 65535. Unnumbered lists follow numbered ones.
+[Each pointer](../verification/LinkReferenceLegacyProofs.lean) moves
+to the opposite end of its own list, using its original byte offset
+even when the relocation records are out of order. Each slot must have
+one symbolic `R_X86_64_64` relocation. Literal words, CRT sentinels and
+named positions are outside this conversion.
+
+[Clang tests](../verification/link_reference_legacy.py) run
+`-fno-use-init-array` objects directly and through thin archives.
+The separate translated history check needs the original relocation
+offsets and excludes lists that require reversal.
 
 Each selected array survives `--gc-sections` and retains its callbacks
 even without a reference to either endpoint. An array alone does not
@@ -3200,7 +3222,9 @@ bytes on either side of the field.
   identifies the actual row in its relocation section and recovers the
   signed addend, symbol slot, type and write offset.
 * [patch_bytes](../verification/aeneas/LinkTargetApplied.lean) starts at
-  that offset in the relocation table. It reads the input symbol by
+  that offset in the relocation table. The translated patcher requires
+  the original field position, so this result excludes legacy arrays
+  that reverse their pointer order. It reads the input symbol by
   index, scans the executable, calls the generated resolver, installs
   the result in that slot and uses the translated `Rela::resolve` to
   pass the field and target to `apply`. For a non-absolute external use

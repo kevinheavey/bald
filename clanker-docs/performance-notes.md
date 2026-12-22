@@ -8484,6 +8484,11 @@ macOS ties a signature to the inode. A rust-analyzer patch reads about
 `__unwind_info` 9). Reading them in another order, or from a second thread
 beside the state's, only moved the waiting between phases (0.99-1.00);
 leaving them to page faults cost 4-19%.
+With the state cached they are what a rust-analyzer patch waits for
+(`patch-body` 39 of 75 ms at 0.3 CPUs, comparing the unwind table). Tried
+again then: `__unwind_info` first, without `__eh_frame`, without the string
+table, and all before the state. None was faster (0.99-1.16 on
+rust-analyzer and typst, 0.96-1.03 on ruff, within its noise).
 
 **Tried and not kept.** Building extraction's name index in 64 hash shards,
 with a definition's global position as its ID: 0-1% on large links, where

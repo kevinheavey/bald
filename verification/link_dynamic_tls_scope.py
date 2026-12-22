@@ -80,19 +80,24 @@ def application(ref, cc, tool, driver):
         require(all(rows[n][2] == (5 if direct else 6) for n in [b"values", b"zero"]), rows)
         redirect(ref, opts, peers, image, rows, direct)
         if direct:
-            # Leave room in the final load for the shifted object.
-            # Its COPY row and published address still agree, but
-            # the destination no longer meets the source alignment.
+            # Move the entire object beyond the original BSS, keeping
+            # the CRT completion flag clear even if it immediately
+            # follows the last COPY. Misalign the new address by 8.
             p, site, _, i = max((rows[n] for n in [b"values", b"zero"]), key=lambda r: r[1])
             bad = bytearray(image)
+            sym = sec[".dynsym"][0]+24*i
+            extent, = struct.unpack_from("<Q", bad, sym+16)
             first, = struct.unpack_from("<Q", bad, 32)
+            shifted = None
             for j in range(struct.unpack_from("<H", bad, 56)[0]):
                 hdr = first+56*j
                 kind, _, _, base, _, _, size = struct.unpack_from("<II5Q", bad, hdr)
                 if kind == 1 and base <= site < base+size:
-                    struct.pack_into("<Q", bad, hdr+40, size+8)
-            for off in [p, sec[".dynsym"][0]+24*i+8]:
-                struct.pack_into("<Q", bad, off, site+8)
+                    shifted = ((base+size+63) & ~63)+8
+                    struct.pack_into("<Q", bad, hdr+40, shifted+extent-base)
+            require(shifted is not None, "COPY outside PT_LOAD")
+            for off in [p, sym+8]:
+                struct.pack_into("<Q", bad, off, shifted)
             Path("bad").write_bytes(bad)
             run(ref, "--compare-unwind", "bad", *opts, "--against", *peers, failure=MISMATCH)
         if cc == "gcc":

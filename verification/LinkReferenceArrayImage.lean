@@ -101,8 +101,8 @@ theorem dense (ok : prepare r = .ok j)
   simp only [OutputSection.row,Placed.stop,Placed.pieces,endEq,piecesEq,size,Nat.add_sub_cancel_left,true_and]
   exact pieces
 
-theorem callback {p : Part} {inputs idx b f s} {pos : Nat} {l : Layout} {out : ByteArray}
-    (src : Origin inputs p idx b f s) (array : LinkArrays.isArray s.kind)
+theorem callback_at {p : Part} {inputs idx b f s} {pos : Nat} {l : Layout} {out : ByteArray}
+    (src : Origin inputs p idx b f s) (array : LinkArrays.isArray s.kind ∨ (LinkArrays.family p.name).isSome)
     (scope : Supported j) (file : SectionBounds.Loaded j l out)
     (live : p.block ∈ kept j.source (oracle j.source.input))
     (slot : pos ∈ rowOffsets f s) (kind : number b (pos+8) 4 = 1)
@@ -112,9 +112,9 @@ theorem callback {p : Part} {inputs idx b f s} {pos : Nat} {l : Layout} {out : B
       let k := if sym.binding = 0 then localKey idx i else key sym.name
       let addr := ((lookup j.source.input k).map (target l)).getD 0
       let addend := signed64 (number b (pos+16) 8)
-      memory out ((atId l p.block.id).address + number b pos 8) 8 =
+      memory out ((atId l p.block.id).address + LinkLegacy.destination b f s pos) 8 =
         (Relr.octets 8 (Form.wide.bits ((addr : Int) + addend))).map some := by
-  obtain ⟨_,_,_,_,_,_,init⟩ := source src (.inl array)
+  obtain ⟨_,_,_,_,_,_,init⟩ := source src array
   obtain ⟨_,_,rs,complete,rows⟩ := exact_rows src init
   have active : pos ∈ activeRows b s (rowOffsets f s) :=
     List.mem_filter.mpr ⟨slot,by simp [skipRow,kind]⟩
@@ -137,5 +137,22 @@ theorem callback {p : Part} {inputs idx b f s} {pos : Nat} {l : Layout} {out : B
   simpa [LinkPlan.place,ty,owner,offset,operand,addend,targetFor,Kind.isSize,Kind.form,Form.width,
     Field.write,Field.width,Field.expression,Field.base,Relr.FileHistory.word,Relr.order,lookup_oracle]
     using bytes
+
+theorem callback {p : Part} {inputs idx b f s} {pos : Nat} {l : Layout} {out : ByteArray}
+    (src : Origin inputs p idx b f s) (array : LinkArrays.isArray s.kind)
+    (scope : Supported j) (file : SectionBounds.Loaded j l out)
+    (live : p.block ∈ kept j.source (oracle j.source.input))
+    (slot : pos ∈ rowOffsets f s) (kind : number b (pos+8) 4 = 1)
+    (index : number b (pos+12) 4 ≠ 0) :
+    let i := number b (pos+12) 4
+    ∃ sym, f.symbols[i]? = some sym ∧
+      let k := if sym.binding = 0 then localKey idx i else key sym.name
+      let addr := ((lookup j.source.input k).map (target l)).getD 0
+      let addend := signed64 (number b (pos+16) 8)
+      memory out ((atId l p.block.id).address + number b pos 8) 8 =
+        (Relr.octets 8 (Form.wide.bits ((addr : Int) + addend))).map some := by
+  have ne : s.kind ≠ 1 := by intro h; simp [h,LinkArrays.isArray] at array
+  simpa [LinkLegacy.destination,LinkLegacy.reversed,ne] using
+    callback_at src (.inl array) scope file live slot kind index
 
 end LinkReference.Arrays

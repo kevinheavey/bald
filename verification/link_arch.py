@@ -25,6 +25,7 @@ from link_arch_got import static_got
 from link_arch_gotoff import got_offsets
 from link_arch_isa import regions
 from link_arch_islands import islands
+from link_arch_literals import literals
 from link_arch_leading import aligned_fallthrough, detours, leading
 from link_arch_loongarch import loongarch64
 from link_arch_metadata import metadata
@@ -97,7 +98,7 @@ dead: .word 0
     far_relay = distant(relay, 1 << 28)
     cases = [
         ("forward", ["--gc-sections", start, relay, answer, data], None),
-        ("backward", [data, answer, relay, start], None),
+        ("aarch64-backward", [data, answer, relay, start], None),
         ("far-call", [start, far_relay, answer, data], "_start"),
         ("far-jump", [data, answer, far_relay, start], "relay"),
     ]
@@ -368,6 +369,7 @@ def main():
         leading(args)
         detours(args)
         aligned_fallthrough(args)
+        literals(args)
         immediates(args)
         loongarch64(args)
         powerpc64le(args)

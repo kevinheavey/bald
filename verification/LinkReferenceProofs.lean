@@ -11,7 +11,7 @@ import LinkPicOperandProofs
 import LinkPicOffsetProofs
 import LinkPicBootstrap
 import LinkReferenceEmptyProofs
-import LinkReferenceArrayImage
+import LinkReferenceLegacyProofs
 import LinkReferenceOrderProofs
 import LinkReferenceUnwindProofs
 import LinkReferenceFrameAuditProofs
@@ -53,6 +53,7 @@ import LinkReferenceArchScriptProofs
 import LinkReferenceRiscVMetadataProofs
 import LinkReferenceRiscVControlProofs
 import LinkReferenceRiscVRangeProofs
+import LinkReferenceArchLiteralProofs
 import LinkReferenceRiscVFlowProofs
 import LinkReferenceRiscVReturnProofs
 import LinkReferenceIntervals
@@ -175,6 +176,7 @@ run_cmd do
       ``LinkObjects.input_order, ``LinkObjects.priority_plan,
       ``EmptyArrays.supplied, ``EmptyArrays.equal, ``EmptyArrays.hidden, ``EmptyArrays.published, ``EmptyArrays.audited,
       ``Arrays.selected, ``Arrays.source, ``Arrays.ordered, ``Arrays.typed, ``Arrays.header, ``Arrays.dense, ``Arrays.callback,
+      ``Arrays.callback_at, ``Arrays.legacy_entries, ``Arrays.legacy_callback,
       ``LinkOrder.source, ``LinkOrder.owner, ``LinkOrder.ordered, ``LinkOrder.header,
       ``Packing.coalesced, ``Packing.maximal, ``Packing.ascending,
       ``Packing.runs_bound, ``Packing.program_bound,
@@ -248,6 +250,7 @@ run_cmd do
       ``LinkPlan.AddressIndex.atBase_build, ``LinkPlan.AddressIndex.plan_fields,
       ``LinkPlan.AddressIndex.covered_checked, ``layout_indexed,
       ``withBases_eq, ``registered_iff, ``all_placements, ``Pic.usesGot_indexed,
+      ``LinkObjects.SectionAudit.matching_rows,
       ``LinkObjects.groupName_source, ``LinkObjects.groupName_small,
       ``LinkObjects.Declarations.group_rows, ``LinkObjects.Declarations.ordinary_rows,
       ``LinkObjects.indexed_declarations, ``LinkObjects.input_facts, ``LinkObjects.loaded_units, ``LinkObjects.indexed_selection,

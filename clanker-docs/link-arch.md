@@ -41,21 +41,63 @@ The test reports when it uses an assembly callee for a missing target.
 The [compiler matrix](../verification/link_arch_matrix.py) compares
 Lean, Bald, LLD and GNU ld. It requires Clang, GNU cross GCC and
 binutils, QEMU and the relevant Rust targets. The default runs all
-three suites with Bald at `target/debug/bald-elf`. Select a suite with
-`--suite weak`, `--suite workers` or `--suite rust`.
+four suites with Bald at `target/debug/bald-elf`. Select a suite with
+`--suite weak`, `--suite schedule`, `--suite workers` or `--suite rust`.
 
 ```sh
 python3 scripts/test-subreaper.py python3 verification/link_arch_matrix.py "$LEAN_PATH/LinkReferenceMain"
 ```
 
 The weak suite compiles the optional RV64 call for RV64IM and RV64GC,
-with PIC, medlow and medany addressing. The other suites exercise
+with PIC, medlow and medany addressing. The schedule suite compares
+eight GCC callers on RV64G and RV64GC, including arithmetic between
+address fields and a loop with an optional call. It tests three optimization
+levels with and without unwind tables. The other suites exercise
 LoongArch64 and little-endian PowerPC64 with six C optimization levels,
 public and hidden data, and static and PIC Rust with and without GC.
 Each variant runs with and without relaxation. The tests execute all
 four linkers' outputs and audit the named images. When an unwind
 table does not require the section directory, they also test a copy
 without that directory.
+
+### Broader instruction checks
+
+The [optional sweeps](../verification/link_arch_sweep.py) use the
+same reference executable and run the resulting programs under QEMU.
+Each command runs independently from the repository root.
+
+```sh
+python3 scripts/test-subreaper.py python3 verification/link_arch_sweep.py "$LEAN_PATH/LinkReferenceMain" --suite layouts
+python3 scripts/test-subreaper.py python3 verification/link_arch_sweep.py "$LEAN_PATH/LinkReferenceMain" --suite branches
+python3 scripts/test-subreaper.py python3 verification/link_arch_sweep.py "$LEAN_PATH/LinkReferenceMain" --suite isa
+python3 scripts/test-subreaper.py python3 verification/link_arch_sweep.py "$LEAN_PATH/LinkReferenceMain" --suite objects
+```
+
+The layout sweep needs only the reference linker, Clang and
+`qemu-riscv64`. It enumerates instruction sizes, alignment and shared
+GOT storage independently of Lean. For each of 160 feasible combinations
+of symbol values and branch bounds it checks both orders of the
+relocation groups, including cases where several layouts tie.
+
+The [branch sweep](../verification/link_arch_large.py) needs Clang
+and QEMU for AArch64 and RV64. It places six AArch64 tests over a
+megabyte from either end of the same contribution, then checks their
+return paths, flags, operands and destinations. A second program
+executes an RV64 call and a backward tail jump across a megabyte of
+instructions. Both programs run with and without relaxation and pass
+through the canonical, named and stripped checks.
+
+The other sweeps compare all four linkers. The ISA sweep mixes Clang
+and GNU assembler inputs from 15 RV64 ISA strings, reads each pair
+with GNU readelf and compares the expected version union with Lean's
+output. The [four-object sweep](../verification/link_arch_objects.py)
+varies assembly tools, input order, relaxation, GC, alignment and a
+direct or GOT-based load spanning a call. It runs 240 cases on each
+of AArch64 and RV64 by default. Every link is checked before and
+after stripping with LLVM and GNU tools. Use
+`--suite objects --arch riscv64 --start 12 --count 1` to repeat a case.
+These sweeps use Clang and llvm-strip 22, LLD 23 and GNU cross
+binutils 2.44, including `--strip-section-headers`.
 
 ## Shared construction
 
@@ -72,6 +114,18 @@ addend. A dependency edge keeps the target live before placement. Only
 bytes outside the relocation spans become literals. The backend computes
 the instruction fields at final addresses. The common writer checks
 bounds and disjointness, then emits the directory, literals and fields.
+
+The [literal reader](../verification/LinkReferenceArchLiterals.lean)
+uses one constant field per group of eight untouched bytes in
+sections longer than eight bytes. Smaller sections keep the individual
+bytes expected for script directives such as QUAD. Partial groups and
+groups around relocations also keep individual bytes, including the
+other half of a relocated PowerPC64 instruction. The [proofs](../verification/LinkReferenceArchLiteralProofs.lean)
+show exact coverage of the gaps, preservation of all 64 bits through
+signed addends, and recovery of the input bytes from the final ELF.
+The RV64 scanner can also read a single byte inside a packed field.
+The [tests](../verification/link_arch_literals.py) straddle two groups
+with an unaligned pointer and damage bytes on either side.
 
 [The field proofs](../verification/LinkReferenceArchProofs.lean)
 show that successful construction preserves the ELF machine and flags
@@ -527,7 +581,9 @@ cannot use x0 or C.LUI. Scripts and possible gp bases still require
 range checks. The worst case remains exponential. The
 [tests](../verification/link_arch_global.py) compare the results with
 independent enumeration, including simultaneous edits, mixed GOT
-references, fixed branches and reversed relocation groups.
+references, fixed branches and reversed relocation groups. In one
+case 22 bytes of instructions need an eight-byte slot. A 24-byte
+sequence removes the slot and wins by six bytes.
 
 [Base relaxation](../verification/LinkReferenceRiscVBase.lean)
 can remove a hinted LUI or AUIPC when all its low users can use x0 and

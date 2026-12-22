@@ -1,4 +1,5 @@
 import LinkReferenceArchFrames
+import LinkReferenceArchLiterals
 
 /-! Decode selected input files and lower their instruction encodings
 to the common checked ELF writer. -/
@@ -81,9 +82,7 @@ def readObject (arch : Backend) (rs : Packing.ScriptLayout.Rules) (idx : Nat) (b
       frames := (← Frame.read arch.machine md.object b f sec rs markers) :: frames
       continue
     let id := sec.index + LinkIndex.stride * idx
-    let literals := if sec.kind == 8 then [] else
-      ((List.range sec.size).filter fun i =>
-        !rs.any (fun r => decide (r.offset ≤ i ∧ i < r.offset + r.width))).map (literal b sec id)
+    let literals := if sec.kind == 8 then [] else Literals.collect b sec id rs
     let block : Block := ⟨md.object,id,literals,retainedFlag sec,false,markers ++ (rs.flatMap Fixup.terms).filterMap Term.operand,none⟩
     let labels := f.symbols.toList.filter fun sym => sym.sect == sec.index && !sym.name.isEmpty
     parts := Part.mk block sec.size sec.flags (sec.kind == 8) name (number b (header+48) 8) labels sec.stride [] false :: parts

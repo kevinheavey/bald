@@ -32,7 +32,82 @@ SECTIONS {{
     return inputs, image, labels
 
 
+def shared_slots(args, one=64, two=68, *, sweep=False):
+    # From this high address an eight-byte pair must use a slot.
+    # The first and last loads share one. The two branches limit the
+    # range of offsets at which the label after the third load can land.
+    high = 0x90000000
+    obj = rv_object(args, "cost", PAIRS + f"""
+.p2align 3
+.option relax
+.globl _start,j0,p1,j1,p2,stop,one,two,upper,lower
+_start: pair 10,one
+j0: tail p1
+    .reloc ., R_RISCV_ALIGN, 6
+    .2byte 1,1,1
+p1: pair 11,two
+j1: tail p2
+p2: pair 12,one
+stop:
+    .reloc ., R_RISCV_BRANCH, upper
+    .word 0x1063
+    .reloc ., R_RISCV_BRANCH, lower
+    .word 0x1063
+    add a0,a0,a1
+    add a0,a0,a2
+    addi a0,a0,{42-2*one-two}
+    li a7,93
+    ecall
+""")
+
+    def widths(value):
+        # An eliminated AUIPC leaves C.LI or ADDI. A retained load
+        # occupies two words and requires an eight-byte GOT slot.
+        return (2, 4, 8) if -32 <= value < 32 else (4, 8)
+
+    tails = (2, 4, 8)
+    layouts = set()
+    for a, j, b, k, c in product(widths(one), tails, widths(two), tails, widths(one)):
+        start = (a+j+7)//8*8
+        stop = start+b+k+c
+        table = 8*int(a == 8 or c == 8) + 8*int(b == 8)
+        layouts.add((stop+table, stop, a, start, start+b, start+b+k))
+    intervals = [(22, 30)]
+    if sweep:
+        intervals = [(lo, lo+n) for lo in range(14, 42, 2) for n in (0, 4, 12)]
+    inputs = [obj, reversed_groups(obj)]
+    checks = 0
+    for lo, hi in intervals:
+        valid = {x for x in layouts if lo <= x[1] <= hi}
+        if sweep and not valid:
+            continue
+        best = min(valid)
+        if not sweep:
+            # Minimizing code alone would choose 22 + 8 over 24 + 0.
+            require(min(x[1] for x in valid) == 22 and best[:2] == (24, 24), "cost fixture")
+        previous = None
+        for i, file in enumerate(inputs):
+            name = f"cost-{one}-{two}-{lo}-{hi}-{i}"
+            _, data, labels = run_layout(args, name, high, file,
+                                         f"--defsym=upper={high+lo+4094}",
+                                         f"--defsym=lower={high+hi+4-4096}",
+                                         f"--defsym=one={one}", f"--defsym=two={two}")
+            points = [labels[k]-high for k in ["stop", "j0", "p1", "j1", "p2"]]
+            size = got_section(data)[1] if b".got" in section_names(data) else 0
+            actual = (points[0]+size, *points)
+            context = (one, two, lo, hi, actual, best)
+            if sweep:
+                require(actual in valid and actual[0] == best[0], context)
+            else:
+                require(actual == best, context)
+            require(previous is None or previous == actual, ("RELA order", context))
+            previous = actual
+            checks += 1
+    return checks
+
+
 def global_choices(args):
+    shared_slots(args)
     base = 0x401000
     # Neither of the first two changes alone preserves the pinned NOP.
     # The last change alone works but prevents shortening both earlier

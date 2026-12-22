@@ -12,34 +12,38 @@ open Relr.Dynamic.PltX86 (rip)
 open Relr.Store (read)
 open TlsCompare (initial)
 
-variable {x : Subject} {b : ByteArray}
+structure View where
+  obj : Relr.Dynamic.Mixed.Image
+  rows : List Record
 
-def skip (s : Scan x b) (p : Nat) :=
+def view {x : Subject} {b : ByteArray} (s : Scan x b) : View := ⟨s.obj,s.rows⟩
+
+def skip (s : View) (p : Nat) :=
   if peek 4 (initial s.obj) p == 0xfa1e0ff3 then p+4 else p
 
-def bytesAt (s : Scan x b) (p : Nat) (bs : List Nat) :=
+def bytesAt (s : View) (p : Nat) (bs : List Nat) :=
   read (initial s.obj) p bs.length == bs
 
-def hook (s : Scan x b) (name : String) (p : Nat) :=
+def hook (s : View) (name : String) (p : Nat) :=
   let i := s.obj.raw.findIdx (·.name == ascii name)
   s.obj.raw[i]?.any (TlsCrt.hook s.obj i) &&
     s.rows.contains ⟨p,6,i,0,false⟩
 
 /-- The optional gmon call and the two stack adjustments in crti.o
 and crtn.o. Some distributions include the CET landing instruction. -/
-def init (s : Scan x b) (p : Nat) :=
+def init (s : View) (p : Nat) :=
   let q := skip s p
   decide (Code s.obj s.rows p (q-p+23)) &&
     bytesAt s q [0x48,0x83,0xec,8,0x48,0x8b,5] &&
     hook s "__gmon_start__" (dest s.obj (q+7)) &&
     bytesAt s (q+11) [0x48,0x85,0xc0,0x74,2,0xff,0xd0,0x48,0x83,0xc4,8,0xc3]
 
-def fini (s : Scan x b) (p : Nat) :=
+def fini (s : View) (p : Nat) :=
   let q := skip s p
   decide (Code s.obj s.rows p (q-p+9)) &&
     bytesAt s q [0x48,0x83,0xec,8,0x48,0x83,0xc4,8,0xc3]
 
-def direct (s : Scan x b) :=
+def direct (s : View) :=
   match s.obj.dir.ts.lookup 12, s.obj.dir.ts.lookup 13 with
   | none, none => true
   | some a, some z => init s a && fini s z
@@ -47,7 +51,7 @@ def direct (s : Scan x b) :=
 
 /-- In a link without transaction clones both address computations
 point to the same boundary. The condition skips the optional call. -/
-def clones (s : Scan x b) (p : Nat) (register : Bool) :=
+def clones (s : View) (p : Nat) (register : Bool) :=
   let last := if register then 56 else 40
   decide (Code s.obj s.rows p (last+1)) &&
     bytesAt s p [0x48,0x8d,0x3d] &&
@@ -64,12 +68,12 @@ def clones (s : Scan x b) (p : Nat) (register : Bool) :=
       hook s "_ITM_deregisterTMCloneTable" (dest s.obj (p+22)) &&
       bytesAt s (p+26) [0x48,0x85,0xc0,0x74,9,0xff,0xe0]
 
-def frameDummy (s : Scan x b) (p : Nat) :=
+def frameDummy (s : View) (p : Nat) :=
   let q := skip s p
   bytesAt s q [0xe9] &&
     clones s (dest s.obj (q+1)) true
 
-def finalizer (s : Scan x b) (guard stub : Nat) :=
+def finalizer (s : View) (guard stub : Nat) :=
   let p := skip s stub
   let q := if initial s.obj p == 0xf2 then p+1 else p
   let target := dest s.obj (q+2)
@@ -79,7 +83,7 @@ def finalizer (s : Scan x b) (guard stub : Nat) :=
 
 /-- The guard and the store must name the same completion byte.
 Check both calls and the self-reference passed to __cxa_finalize. -/
-def destructors (s : Scan x b) (p : Nat) :=
+def destructors (s : View) (p : Nat) :=
   let q := skip s p
   let m := initial s.obj
   let flag := rip (q+7) (peek 4 m (q+2))
@@ -95,10 +99,10 @@ def destructors (s : Scan x b) (p : Nat) :=
     decide (Stable s.obj s.rows flag 1) &&
     bytesAt s (q+46) [1,0x5d,0xc3] && bytesAt s (q+52) [0xc3]
 
-def extent (s : Scan x b) (k : LinkArrays.Family) (p : Nat) :=
+def extent (s : View) (k : LinkArrays.Family) (p : Nat) :=
   skip s p - p + (if k == .init then 5 else 53)
 
-def supplemental (s : Scan x b) (k : LinkArrays.Family) (p : Nat) :=
+def supplemental (s : View) (k : LinkArrays.Family) (p : Nat) :=
   decide (Code s.obj s.rows p (extent s k p)) && match k with
   | .preinit => false
   | .init => frameDummy s p

@@ -117,7 +117,7 @@ theorem points_to (ok : prepare r = .ok j) (file : Implements j l out)
   cases found
   have binding : sym.binding = 0 := by simp [Objects.Symbol.binding,info]
   rw [ite_eq_left binding] at named
-  rw [pos] at off
+  simp [LinkLegacy.destination,code,pos] at off
   rw [code] at read
   have rel : a.kind = .pc32 := by simpa [kindOf,pure,Except.pure] using read.symm
   let key := localKey idx (number b (p+12) 4)
@@ -198,6 +198,7 @@ theorem preserved (ok : prepare r = .ok j) (file : Implements j l out)
     obtain ⟨_,_,_,off,rel,_⟩ := actual
     rw [code] at rel
     have pc32 : a.kind = .pc32 := by simpa [kindOf,pure,Except.pure] using rel.symm
+    simp [LinkLegacy.destination,code] at off
     have outside := plain pos included
     simp only [coversByte,off,pc32,Kind.form,Form.width,decide_eq_true_eq]
     omega

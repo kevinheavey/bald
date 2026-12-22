@@ -256,4 +256,6 @@ def check_arrays(ref, producers):
     retained(ref, producers)
     from link_reference_script_arrays import priorities
     priorities(ref, producers)
+    from link_reference_legacy import check_legacy
+    check_legacy(ref, producers)
     print("Static ELF function pointer arrays, priority order, GC and boundary checks passed")

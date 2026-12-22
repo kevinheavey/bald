@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 from link_arch_cross import RUST_WORKER, program, worker_source
 from link_arch_frames import rust_compiler
 from link_arch_gnu64 import LOONG, POWER
+from link_arch_schedule import scheduled_guards
 from link_arch_weak import GUARD, GUARD_START, PRESENT
 from link_reference_tools import require, run
 
@@ -37,6 +38,10 @@ def matrix(args, arch, target, machine, suite):
             program(args, target, machine, name + mode, [mode, *inputs], frame=frame,
                     gnu=ld, expected=expected)
             links += 4
+
+    if suite == "schedule":
+        scheduled_guards(gcc, compare)
+        return links
 
     if suite == "weak":
         variants = product(compilers, ["im", "gc"], ["0", "2", "s"], ["pic", "medlow", "medany"])
@@ -86,22 +91,23 @@ def main():
     parser.add_argument("--bald", type=Path, default=Path("target/debug/bald-elf"))
     parser.add_argument("--lld", default="ld.lld")
     parser.add_argument("--clang", default=os.getenv("CLANG") or shutil.which("clang-22") or "clang")
-    parser.add_argument("--suite", choices=["weak", "workers", "rust", "all"], default="all")
+    parser.add_argument("--suite", choices=["weak", "schedule", "workers", "rust", "all"], default="all")
     args = parser.parse_args()
     args.ref, args.bald = tool(args.ref.resolve()), tool(args.bald.resolve())
     args.lld = tool(args.lld)
-    if args.suite != "rust":
+    if args.suite not in ("rust", "schedule"):
         args.clang = tool(args.clang)
 
     rv = [("riscv64", "riscv64", 243)]
     others = [("loongarch64", "loongarch64", 258), ("powerpc64le", "ppc64le", 21)]
-    for suite, arches in [("weak", rv), ("workers", others), ("rust", others)]:
+    for suite, arches, expected in [("weak", rv, 576), ("schedule", rv, 1536),
+                                    ("workers", others, 576), ("rust", others, 64)]:
         if args.suite not in ("all", suite):
             continue
         for arch, target, machine in arches:
             with TemporaryDirectory() as directory, chdir(directory):
                 count = matrix(args, arch, target, machine, suite)
-            require(count == (64 if suite == "rust" else 576), (arch, suite, count))
+            require(count == expected, (arch, suite, count))
             print(arch, suite, count, "links, QEMU runs and named audits passed", flush=True)
 
 

@@ -5,7 +5,7 @@ import struct
 
 from link_reference_sections import stripped
 from link_reference_static import images
-from link_reference_tools import assemble, require, run, symbol_table_header, symbols
+from link_reference_tools import assemble, named_sections, require, run, symbol_table_header, symbols
 
 
 def rows(data):
@@ -89,3 +89,56 @@ def check_anonymous(ref, producers):
     run(ref, "-o", "bad-packet", main, "no-target-table.o", failure="expected one symbol table")
     require(not Path("bad-packet").exists(), "broken input left an executable")
     print("Symbol-free static data, section ranges, GC and archive extraction passed")
+
+
+def check_section_anchors(ref):
+    # A SIZE field or isolated cycle leaves the address unknown without
+    # the directory. Other sections in the same file still have labels.
+    rejected = 0
+    for tag, extra in [
+        ("size-only", """
+            .text
+            .globl _start
+            _start: mov $60,%eax; mov $0,%edi; syscall
+            .reloc ., R_X86_64_SIZE64, .Ldata
+            .quad 0
+            .data
+            .Ldata: .long 88
+        """),
+        ("loop-only", """
+            .text
+            .globl _start
+            _start: mov $60,%eax; mov $0,%edi; syscall
+            .data
+            .Lleft: .quad .Lright
+            .section .rodata.right,"a",@progbits
+            .Lright: .quad .Lleft
+        """)]:
+        obj = assemble(tag, extra)
+        run(ref, "-o", tag, obj)
+        run(ref, "--check", tag, obj)
+        run(ref, "--audit", tag, obj)
+        run(ref, "--audit-stripped", tag, obj, failure="cannot locate every contribution")
+        rejected += 1
+        data = Path(tag).read_bytes()
+        row, = named_sections(data, ".data")
+        text, = named_sections(data, ".text")
+        name, = struct.unpack_from("<I", data, row)
+        pos, = struct.unpack_from("<Q", data, row+24)
+        # An otherwise unrelated section with the same name must still
+        # cause ambiguity. Also try a missing name and stale attributes.
+        for off, size, value in [
+            (text, 4, name), (row, 4, 0), (row+4, 4, 8), (row+8, 8, 2),
+            (row+16, 8, 0), (row+24, 8, pos+1), (row+32, 8, 1), (row+48, 8, 3)
+        ]:
+            broken = bytearray(data)
+            broken[off:off+size] = value.to_bytes(size, "little")
+            Path("bad-anchor").write_bytes(broken)
+            run(ref, "--audit", "bad-anchor", obj, failure="no unambiguous section label")
+            rejected += 1
+        broken = bytearray(data)
+        broken[pos] ^= 1
+        Path("bad-anchor").write_bytes(broken)
+        run(ref, "--audit", "bad-anchor", obj, failure="observed bytes")
+        rejected += 1
+    return rejected
