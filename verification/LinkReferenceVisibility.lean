@@ -38,6 +38,20 @@ theorem request_iff (ok : prepare r = .ok j) (name : Name) {v : Nat} (nz : v ≠
   exact List.mem_filterMap.mpr ⟨sym,List.mem_iff_getElem?.mpr ⟨i,by simpa using slot⟩,
     by simp [global,nz]⟩
 
+/-- Localizing an input symbol with objcopy can leave its original visibility
+tag. Every local slot in the ordinary table has default visibility. -/
+theorem local_visibility_byte (ok : prepare r = .ok j) (file : Executable j out)
+    {i : Nat} {sym : Objects.Symbol} (slot : (outputTables j).decoded.symbols[i]? = some sym)
+    (early : i < (outputTables j).firstGlobal) :
+    number out ((outputTables j).st.start + i*24 + 5) 1 = 0 := by
+  have binding := row_binding slot
+  have local' : sym.info / 16 = 0 := binding.2.mp early
+  have zero : sym.other = 0 := by rw [binding.1,Job.other,ite_eq_left local']
+  simp only [OutputTables.decoded,List.getElem?_toArray,List.getElem?_map,
+    Option.map_eq_some_iff] at slot
+  obtain ⟨s,pos,rfl⟩ := slot
+  exact (output_symbol ok file pos).2.2.trans zero
+
 /-- Read st_other from the emitted ELF64 row. Internal dominates hidden and protected
 independently of extraction order and of the winner's own st_other.
 Array boundaries and hidden script assignments are hidden.

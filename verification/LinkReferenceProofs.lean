@@ -239,7 +239,7 @@ run_cmd do
       ``LinkObjects.indexed_declarations, ``LinkObjects.input_facts, ``LinkObjects.loaded_units, ``LinkObjects.indexed_selection,
       ``LinkObjects.Sources.group, ``discarded_group, ``constant_live,
       ``SectionOf.unique, ``labels_unique, ``global_unique,
-      ``request_iff, ``visibility_byte,
+      ``request_iff, ``local_visibility_byte, ``visibility_byte,
       ``LinkProperty.feature, ``LinkProperty.needed, ``LinkProperty.used, ``LinkProperty.listed,
       ``LinkNote.records, ``Notes.source, ``Notes.selected, ``Notes.published,
       ``PropertyAudit.selected, ``PropertyAudit.written, ``PropertyAudit.merge_bytes, ``PropertyAudit.observed,

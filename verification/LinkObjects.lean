@@ -291,15 +291,17 @@ def readDeclaration (idx : Nat) (mode : ReadMode) (f : FileInfo) (row : Nat × S
   let (i,sym) := row
   let defn := fromSymbol idx i sym
   if sym.binding == 0 then
+    -- objcopy can change the binding without clearing the visibility.
+    -- The binding keeps these names private, including absolute labels.
     if mode == .reference && sym.sect == inputAbs then
       if sym.kind == 4 then return (none,none)
-      need (i > 0 && sym.kind ≤ 2 && sym.other == 0) "unsupported local absolute"
+      need (i > 0 && sym.kind ≤ 2 && sym.other ≤ 3) "unsupported local absolute"
       return (some defn,none)
     if mode == .reference && sym.sect != 0 then
       if let some sec := f.sections[sym.sect]? then
         if sec.flags &&& 2 != 0 then
           need (i > 0 && sym.value + sym.size ≤ sec.size &&
-            sym.kind ≤ 3 && sym.other == 0)
+            sym.kind ≤ 3 && sym.other ≤ 3)
             "unsupported local symbol"
           return (some defn,none)
     return (none,none)

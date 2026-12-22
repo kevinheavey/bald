@@ -306,6 +306,17 @@ sections. A local with the same name and a member left in the archive
 have no effect. Private callback boundaries and explicitly hidden script
 assignments stay hidden.
 
+GNU `objcopy --localize-hidden` can leave the original visibility
+on local definitions. Explicitly localizing a protected name can do
+the same. The [reader](../verification/LinkObjects.lean) accepts these
+inputs. A local definition remains private to its object, and the
+writer clears its visibility byte. The full audit also accepts the
+original tag, as preserved by GNU ld. It checks repeated labels on
+merged data and absolute constants with their multiplicities, so two
+coincident slots cannot borrow a single input tag. The
+[localization tests](../verification/link_reference_localized.py) cover
+objects, archives, GC and changes to the output visibility bytes.
+
 The [visibility proof](../verification/LinkReferenceVisibility.lean)
 relates the emitted `st_other` byte to symbol slots in selected files.
 `--audit` accepts an internal or hidden symbol localized by the external

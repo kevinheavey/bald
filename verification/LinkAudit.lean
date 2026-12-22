@@ -13,12 +13,18 @@ def labelMatches (j : Job) (p : Part) (sym : Symbol) : Bool :=
     d.binding == sym.binding && d.kind == sym.kind
 
 /-- GNU ld can retain internal and hidden globals. LLD can
-localize it. Only explicit script localization can clear st_other. -/
+localize them. Only explicit script localization can clear a global's st_other. -/
 private def localized (other : Nat) (s : Symbol) :=
   (other%4 == 1 || other%4 == 2) && s.binding == 0 && s.other == other
 
 private def scriptLocal (j : Job) (other : Nat) (s : Symbol) :=
   other == 2 && j.options.hidden.contains s.name && s.binding == 0 && s.other == 0
+
+/-- A linker may clear a local input's visibility. Preserve the upper
+bits, including the ELFv2 local-entry offset, in either case. -/
+private def localTag (sym found : Symbol) :=
+  sym.binding == 0 && found.binding == 0 &&
+    (found.other == sym.other / 4 * 4 || found.other == sym.other)
 
 private def temporary (p : Part) (s : Symbol) :=
   -- GCC uses untyped labels. Clang can describe the same string
@@ -27,6 +33,15 @@ private def temporary (p : Part) (s : Symbol) :=
   let string := p.flags &&& 32 != 0 && s.info == 1 && s.size > 0 && s.value+s.size ≤ p.size
   p.flags &&& 16 != 0 && s.other == 0 && (label || string) &&
     (LinkReserved.ascii ".L").isPrefixOf s.name
+
+private def localRow (address : Nat) (s : Symbol) :=
+  ((address,s.info,s.size,s.other/4),s.other%4)
+
+/-- Check the full multiset even if some tags were cleared. Every retained
+tag needs a matching input at that address, with the same type and size. -/
+private def localRows (expected actual : List ((Nat × Nat × Nat × Nat) × Nat)) :=
+  (expected.map Prod.fst).isPerm (actual.map Prod.fst) && actual.all fun row =>
+    row.2 == 0 || actual.count row ≤ expected.count row
 
 /-- Local constant labels may coincide after merging. Check all their
 rows at once so that one surviving row cannot stand in for two.
@@ -40,12 +55,12 @@ private def mergeLabels (j : Job) (out : FileInfo) (l : Layout) : ResultOf Unit 
     let rows := out.symbols.toList.filter fun s => s.name == name
     let expected := j.parts.flatMap fun p => p.labels.filterMap fun s =>
       if s.binding != 0 || s.name != name || (rows.isEmpty && temporary p s) then none
-      else some ((atId l p.block.id).address+s.value,s.info,s.other,s.size)
+      else some (localRow ((atId l p.block.id).address+s.value) s)
     let actual := rows.filterMap fun s =>
       if s.binding == 0 && s.sect > 0 && s.sect < out.sections.size then
-        some (s.value,s.info,s.other,s.size)
+        some (localRow s.value s)
       else none
-    need (expected.isPerm actual) "missing or misplaced mergeable local symbol"
+    need (localRows expected actual) "missing or misplaced mergeable local symbol"
 
 def labelBase (j : Job) (p : Part) (out : FileInfo) (hint : Option Nat) :
     ResultOf (Option Nat) := do
@@ -70,7 +85,8 @@ def labelBase (j : Job) (p : Part) (out : FileInfo) (hint : Option Nat) :
     if sym.sect == inputCommon then
       need (found.kind == 1 || found.kind == 5) "COMMON symbol type mismatch"
     need (sym.binding != 10 || found.kind == 1) "GNU unique symbol type mismatch"
-    need (found.other == other || scriptLocal j other found) "symbol visibility mismatch"
+    need (found.other == other || localTag sym found || scriptLocal j other found)
+      "symbol visibility mismatch"
     need ((found.binding == sym.binding || localized other found || scriptLocal j other found) && found.value ≥ sym.value &&
       found.size == sym.size) "binding, size or address mismatch"
     let a := found.value - sym.value
@@ -79,7 +95,7 @@ def labelBase (j : Job) (p : Part) (out : FileInfo) (hint : Option Nat) :
   let some a := addr | return none
   for (sym,choices) in deferred do
     need ((choices.filter fun s =>
-      s.binding == 0 && s.other == sym.other && s.value == a + sym.value && s.size == sym.size).length == 1)
+      localTag sym s && s.value == a + sym.value && s.size == sym.size).length == 1)
       "ambiguous or misplaced local symbol"
   return some a
 
@@ -217,12 +233,18 @@ def placeParts (j : Job) (b : ByteArray)
     let choices := f.symbols.toList.filter (fun s =>
       s.name == sym.name && s.sect == outputAbs f && (s.binding == sym.binding || localized other s ||
         scriptLocal j other s))
-    -- GNU ld may discard local absolute labels along with their file's last section.
-    if j.source.gc && sym.binding == 0 && choices.isEmpty then continue
-    need (choices.all fun s => s.other == other || scriptLocal j other s) "absolute visibility mismatch"
-    need ((sym.binding == 0 || choices.length == 1) &&
-      choices.any (fun s => s.value == sym.value && s.size == sym.size))
-      "stale absolute definition"
+    if sym.binding == 0 then
+      -- GNU ld may discard local absolute labels with a file's last section.
+      if j.source.gc && choices.isEmpty then continue
+      let expected := j.absolute.filterMap fun x =>
+        let s := x.symbol
+        if s.binding == 0 && s.name == sym.name then some (localRow s.value s) else none
+      need (localRows expected (choices.map fun s => localRow s.value s))
+        "stale local absolute definition or visibility mismatch"
+    else
+      need (choices.all fun s => s.other == other || scriptLocal j other s) "absolute visibility mismatch"
+      need (choices.length == 1 && choices.any (fun s => s.value == sym.value && s.size == sym.size))
+        "stale absolute definition"
   let locate ← resolve f ps
   for p in j.parts do
     let a ← locate p
