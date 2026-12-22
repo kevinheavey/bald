@@ -157,6 +157,28 @@ export LEAN_PATH=$(mktemp -d)
     LinkDeltaDynamicProofs LinkHistoryDynamicProofs LinkHistoryTlsProofs)
 ```
 
+## Clients that stay installed
+
+[Client histories](../verification/LinkHistoryClients.lean) keep the last
+successful recipe at every path in two independent directories. A recipe
+can read only its named direct and runtime libraries. A proposed edit
+first builds the native candidate from its own predecessor, then repairs
+the reference file with the sparse writer. It checks the new file and
+every installed consumer that names the changed path, including clients
+that received no link command. A failed build or comparison leaves both
+directories and every recipe intact.
+
+[The proof](../verification/LinkHistoryClientsProofs.lean) compares that
+algorithm at every prefix with rebuilding the requested file from scratch
+and revisiting **all** installed recipes. Even the first error agrees.
+Starting empty, each installed path has exactly one current recipe. An
+edit to another path preserves both files of an existing client, and
+those files still pass the comparison in the new directories. The
+reference client's bytes must match a fresh link on its current inputs.
+If an ABI change requires a new caller, this guard rejects a provider-only
+update. This is a publication policy for the replay. Bald itself does
+not keep this client registry.
+
 ## Recovering a mixed project
 
 [The dynamic guard](../verification/LinkGuardDynamic.lean) answers a
