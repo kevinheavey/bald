@@ -13,8 +13,8 @@ from link_reference_selection import (
     common_members, grouped_member, interleaved_symbols,
 )
 from link_reference_slots import (
-    check_eager_symbols, check_packed_symbols, check_single_globals,
-    eager_symbols, packed_symbols, single_globals,
+    check_eager_symbols, check_packed_symbols, check_single_globals, check_zero_slots,
+    eager_symbols, packed_symbols, single_globals, zero_slots,
 )
 from link_reference_static import check_static
 from link_reference_bss_load import check_bss_load
@@ -320,6 +320,7 @@ def stripped_checks(ref, case, path, inputs, expected):
     # The chain traverses PC32, absolute, signed, PC64 and PLT32 fields
     # before reaching BSS. The COMMON case also checks both SIZE widths.
     if case not in {"chain", "zero-fill", "common-aligned", "unaligned", "eager-symbols",
+                    "zero-slots-dropped", "zero-slots-kept",
                     "packed-symbols", "single-globals", "archive-symbols", "merged-archive", "interleaved",
                     "group-member", "state", "collect", "rescan", "boot-archive"}:
         return 0
@@ -1059,6 +1060,7 @@ def check(ref, producers):
         interleaved_symbols(),
         grouped_member(),
         eager_symbols(),
+        *zero_slots(),
         single_globals(),
         packed_symbols(),
         ("lazy-before-object", 42, [start, "lib.a", spare], []),
@@ -1193,6 +1195,8 @@ def check(ref, producers):
         check_markers(case, table)
         if case == "eager-symbols":
             rejected += check_eager_symbols(ref, path, inputs)
+        if case.startswith("zero-slots-"):
+            rejected += check_zero_slots(ref, case, path, inputs)
         if case == "single-globals":
             rejected += check_single_globals(ref, path, inputs)
         if case == "packed-symbols":
@@ -1480,6 +1484,8 @@ def check(ref, producers):
             check_markers(case, symbols(alt))
             if case == "eager-symbols":
                 rejected += check_eager_symbols(ref, alt, inputs)
+            if case.startswith("zero-slots-"):
+                rejected += check_zero_slots(ref, case, alt, inputs)
             if case == "single-globals":
                 rejected += check_single_globals(ref, alt, inputs)
                 # Dropping the FILE record at link time uses a different

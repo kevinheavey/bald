@@ -2673,6 +2673,13 @@ enter the reconstruction proof.
    the merge and deferred bits clear. The discarded, unbound and
    wide-address bits can remain in the stored flag byte.
 
+   The [zero-valued slot tests](../verification/link_reference_slots.py)
+   reverse two COMDAT inputs. A weak symbol occurs only in one
+   group. A second weak definition in that group always loses to an
+   absolute zero with a nonzero size outside the group. The tests
+   check which group survived, compare address and SIZE addends
+   against a missing weak reference and reject changes to the fields.
+
    [The single-global shortcut](../verification/aeneas/LinkSlotSingle.lean)
    is checked separately against the eager steps. Its local prefix is
    the null symbol and optionally an absolute FILE symbol. For a live,
