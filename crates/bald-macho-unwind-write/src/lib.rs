@@ -582,6 +582,3 @@ mod ordering_tests {
         }
     }
 }
-
-#[cfg(kani)]
-mod proofs;

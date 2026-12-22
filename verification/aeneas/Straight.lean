@@ -114,6 +114,10 @@ theorem result {α} {m : Result α} {p : α → Prop} (h : WP.spec m p) : ∃ v,
   rw [run,WP.spec_ok] at h
   exact ⟨v,run,h⟩
 
+/-- Step over a computation whose value is known. -/
+theorem pass {α β} {r : Result α} {x : α} (run : r = ok x) (f : α → Result β) : (r >>= f) = f x := by
+  rw [run]; simp
+
 theorem add {t} (x y : UScalar t) (h : x.val + y.val ≤ UScalar.max t) : x + y = ok ⟨x.bv + y.bv⟩ := by
   obtain ⟨z,run⟩ := total (UScalar.add_spec h)
   have := UScalar.add_equiv x y

@@ -66,3 +66,14 @@ VersionHidden	validate-provider	src/lookup.rs	v & elf::VERSYM_HIDDEN == 0 && 	tr
 VersionOrder	validate-provider	src/lookup.rs	immediate.or(fallback)	fallback.or(immediate)	some (some 2)	some (some 1)	VersionChoice	selected
 MEM9	icf-partition	src/lib.rs	next[i] = *head;	next[i] = u32::MAX;	some ([0, 1, 2, 0], 3)	some ([0, 1, 2, 3], 4)	IcfClasses	partitioned
 IcfCount	icf-partition	src/lib.rs	*count += 1;	*count += 2;	some ([0, 1, 2, 0], 3)	some ([0, 1, 2, 0], 6)	IcfClasses	partitioned
+RangeMaximum	range-index	src/lib.rs	left.max(right).max(	left.min(right).max(	some [7]	some []	RangeTree	build_tree
+RangeTouch	range-index	src/lib.rs	if entry.end > range.start {	if entry.end >= range.start {	(some [7], some [2, 7])	(some [5, 7], some [2, 5, 7])	RangeTree	find_hits
+RangeStart	range-index	src/lib.rs	if entry.start < range.end {	if entry.start <= range.end {	some [5, 7]	some [2, 5, 7]	RangeTree	find_hits
+RangeOnce	range-index	src/lib.rs	hits.dedup();	hits.truncate(9);	some [5, 7]	some [5, 5, 7]	RangeTree	overlapping
+RetpolineSlot	x86-retpoline	src/lib.rs	slot.wrapping_sub(entry + 7)	slot.wrapping_sub(entry + 6)	some [76, 139, 29, 185, 31, 0, 0]	some [76, 139, 29, 186, 31, 0, 0]	RetpolineEntry	bound
+RetpolineJump	x86-retpoline	src/lib.rs	plt.wrapping_sub(entry + 12)	plt.wrapping_sub(entry + 8)	some [233, 180, 255, 255, 255, 204, 204, 204, 204]	some [233, 184, 255, 255, 255, 204, 204, 204, 204]	RetpolineEntry	bound
+RetpolineCall	x86-retpoline	src/lib.rs	(7, 0xe8, plt + 0x20)	(7, 0xe8, plt + 0x12)	some [232, 212, 255, 255, 255, 233, 193, 255, 255, 255]	some [232, 198, 255, 255, 255, 233, 193, 255, 255, 255]	RetpolineEntry	lazy
+RetpolineLazy	x86-retpoline	src/lib.rs	{ 0 } else { entry + 17 }	{ 0 } else { entry + 12 }	some 4177	some 4172	RetpolineEntry	unbound
+UnwindTie	macho-unwind-write	src/lib.rs	entry_key(next) < entry_key(&entry)	entry_key(next) <= entry_key(&entry)	some 2	none	UnwindMerge	prefix_run
+UnwindFirst	macho-unwind-write	src/lib.rs	u64::from(is_empty(entry))	u64::from(!is_empty(entry))	some 0	none	UnwindMerge	prefix_run
+UnwindKeep	macho-unwind-write	src/lib.rs	entry.func_off < end_off ||	entry.func_off <= end_off ||	some false	some true	UnwindMerge	keep_run

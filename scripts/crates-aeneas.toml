@@ -123,3 +123,18 @@ modules = { Straight = [], VersionChoice = ["selected"] }
 roots = ["crate::representative"]
 cases = "IcfClassesCases"
 modules = { Straight = [], IcfClasses = ["walked", "partitioned"] }
+
+[range-index]
+roots = ["crate::Index::build", "crate::Index::overlapping"]
+cases = "RangeTreeCases"
+modules = { Straight = [], RangeTree = ["find_hits", "build_tree", "overlapping"] }
+
+[x86-retpoline]
+roots = ["crate::write_x86_64_entry", "crate::x86_64_lazy_slot"]
+cases = "RetpolineEntryCases"
+modules = { Straight = [], StubBytes = [], RetpolineEntry = ["bound", "lazy", "unbound"] }
+
+[macho-unwind-write]
+roots = ["crate::merge_prefix", "crate::keep", "crate::entry_key"]
+cases = "UnwindMergeCases"
+modules = { Straight = [], UnwindMerge = ["keep_run", "prefix_run", "complete", "ordered", "winner"] }

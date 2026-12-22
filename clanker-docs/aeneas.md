@@ -82,7 +82,7 @@ on a lemma that Lean gave up on, which its axiom report lists by name.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
-The suite replaced 34 Kani harnesses:
+The suite replaced 38 Kani harnesses:
 
 - [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
   size classes, for any power-of-two limit from 2 KiB to 512 MiB.
@@ -146,6 +146,16 @@ The suite replaced 34 Kani harnesses:
 - [IcfClasses](../verification/aeneas/IcfClasses.lean): every item joins the
   earliest equal item, whatever the hash, for any number of items (Kani checked
   four).
+- [RangeTree](../verification/aeneas/RangeTree.lean): a query of the range index
+  returns the ID of every overlapping entry once, in increasing order, for any
+  number of entries (Kani checked three). The proof starts from sorted entries.
+  It trusts Rust to sort integers and to compare neighbours in `Vec::dedup`.
+- [RetpolineEntry](../verification/aeneas/RetpolineEntry.lean): every byte of an
+  x86-64 retpoline PLT entry, and the target of each of its displacements.
+- [UnwindMerge](../verification/aeneas/UnwindMerge.lean): kept and added compact
+  unwind entries merge in the order of a stable sort, for any number of entries
+  (Kani checked one kept and two added). The first entry at each address is a
+  function if there is one.
 
 Lean models only what the fork declares. If the caller of such a closure reads
 the captured variables afterwards, the generated Lean does not type-check.

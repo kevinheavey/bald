@@ -87,9 +87,9 @@ SHARED_RUN = {
     "bald-input-patch-compare", "bald-input-patch-relocs",
     "bald-layout-bin-chunks", "bald-layout-relax-drift", "bald-lld-lto-options",
     "bald-llvm-lto-types", "bald-macho-chain-encoding", "bald-macho-incr-slots", "bald-macho-stubs",
-    "bald-macho-unwind-write", "bald-memory-advice", "bald-pe-directory-merge", "bald-pe-gnu-reach",
-    "bald-pe-incr-weak-frontier", "bald-pe-lto-support", "bald-pe-write-types", "bald-range-index",
-    "bald-resolve-binding", "bald-validate-pool", "bald-validate-slots", "bald-x86-retpoline",
+    "bald-memory-advice", "bald-pe-directory-merge", "bald-pe-gnu-reach",
+    "bald-pe-incr-weak-frontier", "bald-pe-lto-support", "bald-pe-write-types",
+    "bald-resolve-binding", "bald-validate-pool", "bald-validate-slots",
 }
 
 

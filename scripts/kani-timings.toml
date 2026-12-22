@@ -148,11 +148,9 @@ bald-pe-gnu-reach = 15
 bald-pe-lto-support = 10
 bald-pe-pseudo-reloc = 45
 bald-pe-write-validate = 50
-bald-range-index = 10
 bald-reproduce = 45
 bald-section-hints = 50
 bald-validate-slots = 10
-bald-x86-retpoline = 10
 
 # Avoid assigning half a minute to each of the shortest suites.
 bald-elf-error-policy = 8
@@ -168,7 +166,6 @@ bald-input-facts = 8
 bald-layout-bin-chunks = 8
 bald-macho-chain-encoding = 8
 bald-macho-incr-slots = 8
-bald-macho-unwind-write = 8
 bald-pe-directory-merge = 8
 bald-pe-image-relocations = 8
 bald-pe-incr-place = 20
