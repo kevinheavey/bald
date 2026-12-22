@@ -111,5 +111,6 @@ mod synthetic_relocation_tables;
 mod target_harness;
 mod tls_vma_overlap_lma_checks;
 mod top_level_commands;
+mod unloaded_inputs_in_loaded_outputs;
 mod vdso_and_firmware_scripts;
 mod zero_valued_and_discarded_definitions;

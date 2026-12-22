@@ -494,7 +494,11 @@ pub fn scan_sections<A: RelocScan>(
             arch.eh_frame(cx, shndx, out)?;
             continue;
         }
-        let alloc = cx.common.section_flags[target.output_index()] & SHF_ALLOC != 0;
+        // A script can put an unloaded input (`.note.stapsdt`, by `.note.*`)
+        // in a loaded output. As in GNU ld and LLD, its words keep their
+        // link-time values: the loader has nothing to relocate there.
+        let flags = cx.common.section_flags[target.output_index()] & cx.obj.sections[shndx].sh_flags;
+        let alloc = flags & SHF_ALLOC != 0;
         if !A::DEBUG && !alloc {
             continue;
         }
