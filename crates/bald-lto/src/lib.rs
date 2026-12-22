@@ -16,7 +16,7 @@ use bald_dynamic_library::library::PluginLibrary;
 use bald_input_file_name::path as native_path;
 #[cfg(unix)]
 use bald_lto_abi::OnloadFailed;
-#[cfg(all(unix, not(all(target_vendor = "apple", target_arch = "aarch64"))))]
+#[cfg(unix)]
 use bald_lto_abi::format_message;
 use bald_lto_abi::{LDPL_ERROR, LDPL_FATAL, LDPL_WARNING, PluginSym};
 use std::{cell::Cell, ptr};
@@ -426,12 +426,19 @@ unsafe extern "C" fn cb_get_wrap_symbols(count: *mut u64, list: *mut *const *con
 /// would (the first few in registers, then consecutive stack words), so the
 /// callback names eight words and hands them to the C library's own printf.
 /// The plugins pass strings and integers only. Apple's arm64 ABI puts every
-/// unnamed argument on the stack, so there the format is printed as is.
-#[cfg(all(unix, not(all(target_vendor = "apple", target_arch = "aarch64"))))]
+/// unnamed argument on the stack, so there six unused parameters first take
+/// the argument registers that `level` and `format` leave.
+#[cfg(unix)]
 #[allow(clippy::too_many_arguments)]
 unsafe extern "C" fn cb_message(
     level: c_int,
     format: *const c_char,
+    #[cfg(all(target_vendor = "apple", target_arch = "aarch64"))] _x2: usize,
+    #[cfg(all(target_vendor = "apple", target_arch = "aarch64"))] _x3: usize,
+    #[cfg(all(target_vendor = "apple", target_arch = "aarch64"))] _x4: usize,
+    #[cfg(all(target_vendor = "apple", target_arch = "aarch64"))] _x5: usize,
+    #[cfg(all(target_vendor = "apple", target_arch = "aarch64"))] _x6: usize,
+    #[cfg(all(target_vendor = "apple", target_arch = "aarch64"))] _x7: usize,
     a0: usize,
     a1: usize,
     a2: usize,
@@ -450,7 +457,7 @@ unsafe extern "C" fn cb_message(
     report_message(level, text)
 }
 
-#[cfg(not(all(unix, not(all(target_vendor = "apple", target_arch = "aarch64")))))]
+#[cfg(not(unix))]
 unsafe extern "C" fn cb_message(level: c_int, format: *const c_char) -> c_int {
     if format.is_null() {
         return LDPS_ERR;
