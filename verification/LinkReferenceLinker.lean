@@ -1,0 +1,25 @@
+import LinkReferenceCommand
+
+/-! The linker command. It takes the arguments a compiler driver
+passes to GNU ld and never checks images made by other linkers. See
+LinkReferenceJob for the stages between the inputs and the output. -/
+namespace LinkReference.Command
+
+def run (args : List String) : IO Unit := do
+  if args.contains "--version" || args.contains "-v" then
+    IO.println "Lean reference linker (compatible with GNU ld)"
+    if args.contains "--version" || args.length == 1 then return ()
+  let s ← interpret (args.filter (· != "-v"))
+  warn s.warnings
+  let b ← s.job.build s.repair
+  replaceImage (s.output.getD "a.out") b (s.job.kind != .shared)
+
+end LinkReference.Command
+
+def main (args : List String) : IO UInt32 := do
+  try
+    LinkReference.Command.run args
+    return 0
+  catch e =>
+    IO.eprintln s!"link-reference: {e}"
+    return 1

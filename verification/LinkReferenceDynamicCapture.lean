@@ -63,7 +63,8 @@ def parse (r : Invocation.Request) (prior : Invocation.Files) : Except String Co
   need (r.files.all fun f => number f.2 0 4 != 0x464c457f || number f.2 16 2 != 3) "DSOs must come from the command graph"
   need (base.job.libraries.all fun b => prior.any (·.2 == b)) "expected earlier DSO commands"
   let base := {base with job.opts.sweep := gc == "--gc-sections"}
-  return ⟨base,script,interp,ascii path,time == "now",⟨style,true,protect == "relro",packed,{}⟩⟩
+  return ⟨base,script,interp,ascii path,time == "now",
+    {hashStyle := style, relro := protect == "relro", packRelative := packed}⟩
 
 def Command.inputs (c : Command) (os : List ByteArray) :=
   os.map (fun b => (false,InputFile.raw b)) ++

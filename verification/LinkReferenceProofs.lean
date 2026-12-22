@@ -79,6 +79,7 @@ import LinkReferenceRiscVFlowProofs
 import LinkReferenceRiscVReturnProofs
 import LinkReferenceIntervals
 import LinkReferenceSequenceProofs
+import LinkReferenceEquivalence
 import LinkReferenceWholeProofs
 import LinkReferenceReplay
 import LinkReferenceFold
@@ -454,6 +455,7 @@ run_cmd do
       ``Sequence.Mixed.search_trace, ``Sequence.Mixed.finish_exact, ``Sequence.mixed_exact,
       ``ScriptOrigins.pick_exact, ``Sequence.once, ``selected_member_slot, ``inspected_inputs, ``Sequence.advance_exact, ``Sequence.advance_success, ``Sequence.occurrence, ``Sequence.lower_exact,
       ``Whole.physical, ``Whole.expand_iff, ``Whole.interval, ``Whole.prepared_slot,
+      ``Equivalence.reference_equivalent, ``Equivalence.audited, ``Equivalence.audited_runtime,
       ``linked, ``executable_entry, ``verifyAt_iff, ``auditImage_iff, ``audited_link,
       ``audit_agrees, ``revision_agrees, ``LinkReference.compare, ``LinkPlan.Correct.targets, ``LinkObjects.archive_exact] do
     for ax in ← Lean.collectAxioms name do

@@ -121,7 +121,7 @@ def Job.otherTag (j : Job) := if j.output.newDtags then 15 else 29
 def Job.jumps (j : Job) := (j.calls.map Reference.sym).eraseDups
 
 def Job.root (j : Job) (b : ByteArray) : Relr.Dynamic.Source :=
-  ⟨b,0,j.startup.map fun _ => j.soname⟩
+  ⟨b,0,if j.startup.isSome || !j.output.named then some j.soname else none⟩
 
 def Job.versions (j : Job) : Versions :=
   let globals := j.exports.indexed.filterMap fun (i,e) =>

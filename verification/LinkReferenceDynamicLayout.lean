@@ -80,6 +80,8 @@ structure OutputOptions where
   relro : Bool := false
   packRelative : Bool := false
   loader : LoaderFlags := {}
+  /-- Without a DT_SONAME a library is known by the path that finds it. -/
+  named : Bool := true
 
 def Chunk.protect (c : Chunk) (now : Bool) :=
   c.flags == 0x403 || [".dynamic",".got",".data.rel.ro",".preinit_array",".init_array",

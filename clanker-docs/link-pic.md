@@ -7,7 +7,7 @@ readers still reject relocation codes they cannot lower.
 
 ## Try a static PIE
 
-Build `ref` as in the [run instructions](link-reference.md#run-it).
+Build `ref` as in the [run instructions](link-reference.md#static-links-and-audits).
 In a fresh directory on Linux x86-64, run
 
 ```sh

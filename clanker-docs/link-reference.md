@@ -1,21 +1,124 @@
-# An executable static linker in Lean
+# A linker in Lean
 
-[Entities.link](../verification/LinkReferenceEntityLink.lean) takes ordered
-object bytes, a list of archive files and link options. It returns bytes of a
-Linux x86-64 ELF executable or an error. It constructs the file from
-scratch, including the entry point, program headers, symbol and string
-tables, and section headers. No other linker, output file or placement
-witness participates in construction.
+The reference linker turns ELF objects, archives, shared libraries and
+linker scripts into an executable or shared object. It builds the file
+from scratch. No other linker, output file or placement witness
+participates.
 
-For static AArch64, RV64, LoongArch64 and PowerPC64 ELFv2 objects, see
-[instruction relocations and audits](link-arch.md).
-For GOTPCREL, relaxation and static PIE, see [x86-64 PIC](link-pic.md).
-To link against the installed libc with the ordinary `gcc` command,
-see [system links](system-link.md).
-For shared objects, see [dynamic ELF output](link-dynamic.md).
-For a PIE with a C main and pthread TLS, see [glibc startup](link-tls.md#glibc-startup).
+This document covers the command and static x86-64 output. For the rest, see
 
-## Run it
+* [x86-64 PIC](link-pic.md) for GOTPCREL, relaxation and static PIE
+* [dynamic ELF output](link-dynamic.md) for shared objects and PIEs
+* [system links](system-link.md) against the installed libc with the ordinary `gcc` command
+* [glibc startup](link-tls.md#glibc-startup) for a PIE with a C main and pthread TLS
+* [instruction relocations and audits](link-arch.md) for static AArch64, RV64,
+  LoongArch64 and PowerPC64 ELFv2
+* [the roadmap](lean-linker-roadmap.md) for what is missing
+
+## The command
+
+[LinkReferenceLinker](../verification/LinkReferenceLinker.lean) takes the
+arguments GNU ld takes, so a compiler driver can run it.
+
+```sh
+export LEAN_PATH=$(mktemp -d)
+(cd verification && python3 ../scripts/compile-lean.py --deps --exe LinkReferenceLinker)
+mkdir -p tools
+printf '#!/bin/sh\nexec "%s" "$@"\n' "$LEAN_PATH/LinkReferenceLinker" > tools/ld
+chmod +x tools/ld
+gcc -B$PWD/tools -nostdlib -static start.c functions.c -o program
+```
+
+Full `gcc` commands still fail on some startup files and on libc,
+which the roadmap covers.
+
+`-static`, `-static-pie`, `-pie` and `-shared` select the output kind,
+as does a PIE with `--no-dynamic-linker`. Without one the output is a
+static executable. A fixed-address executable cannot use shared
+libraries yet. The output file is replaced when the link succeeds, so
+a failed link or a running program keeps the old one.
+
+[LinkReferenceOptions](../verification/LinkReferenceOptions.lean) has the
+only option parser. Each option belongs to one of these groups:
+
+* Applied. It changes the job, and the link respects it.
+* Refused for some output kinds. The parser records every option
+  it saw. A producer that would have to ignore one stops with
+  "`--script` is not supported for a dynamic PIE".
+* Inert. It affects speed, diagnostics or something this linker always
+  does. Examples are `--threads`, `-O1`, `--sort-common`, `-z noexecstack`
+  and `-plugin`. Compilers pass the LTO plugin on every link, but slim LTO
+  objects and LLVM bitcode are rejected when read.
+* Accepted with a warning. Only `--build-id`, which GCC and Clang can pass by
+  default. The output has no build ID until stream 6 adds one.
+
+Any other option is an error, printed with the usage line.
+[The driver test](../verification/link_reference_driver.py) captures the
+commands of `gcc`, `g++`, `clang` and `rustc` and checks that their options are
+accepted. It then links freestanding programs of every kind through the
+drivers and compares them with GNU ld, LLD and Bald.
+
+```sh
+python3 verification/link_reference_driver.py "$LEAN_PATH/LinkReferenceLinker" --bald target/debug/bald-elf
+```
+
+`LinkReferenceMain` and `LinkReferenceDynamicMain` are older front ends
+for the same code. They keep the shorter command lines the other tests
+use, refuse to overwrite a file, and add the modes that check
+or compare images from other linkers. New tests should use
+`LinkReferenceLinker` unless they need an audit.
+
+## From inputs to output
+
+A link is one [Job](../verification/LinkReferenceJob.lean): output kind,
+machine, ordered inputs and options. It passes through six stages.
+
+| Stage | What happens | Where |
+| --- | --- | --- |
+| Read | Expand response files, find `-l` names, open scripts, groups and archives | [Reader](../verification/LinkReferenceReader.lean) |
+| Select | Extract archive members, choose COMDAT groups and needed libraries, bind names | `Sequence.lower` (static), [Archives](../verification/LinkReferenceDynamicArchives.lean) and [Selection](../verification/LinkReferenceDynamicSelection.lean) (dynamic) |
+| Collect | Keep what the roots reach with `--gc-sections` | `LinkObjects.reachable` (static), [GcOrdinary](../verification/LinkReferenceDynamicGcOrdinary.lean) and [GcRuntime](../verification/LinkReferenceDynamicGcRuntime.lean) (dynamic) |
+| Place | Pack sections and generated tables, assign addresses | [Script](../verification/LinkReferenceScript.lean) with or without a user script (static), [Layout](../verification/LinkReferenceDynamicLayout.lean) (dynamic) |
+| Relocate | Compute each field at its final address | [Entities](../verification/LinkReferenceEntityLink.lean), [PIC](link-pic.md), [Dynamic](../verification/LinkReferenceDynamic.lean) |
+| Write | Emit the file and reopen it to check the planned contents | [LinkDelta](link-history.md#incremental-elf-writes-in-lean) |
+
+[StaticLink](../verification/LinkReferenceStaticLink.lean) and
+[DynamicLink](../verification/LinkReferenceDynamicLink.lean) run stages two
+to five for images without and with a dynamic loader. Checks of an existing
+file live in [StaticAudit](../verification/LinkReferenceStaticAudit.lean) and
+[DynamicAudit](../verification/LinkReferenceDynamicAudit.lean). They import the
+producers and not the other way round. A placement script can depend on
+sizes another linker chose, so the static stages take a `View` of the sizes
+to measure. The default measures the link itself.
+
+[Command](../verification/LinkReferenceCommand.lean) puts the stages together.
+Only the read stage touches files, through the
+[Disk](../verification/LinkReferenceDisk.lean) interface. The command runs it
+in `IO`. In a `Snapshot` of files the same code is a pure function from
+arguments to output bytes.
+
+## Equivalence with Bald
+
+[Equivalent](../verification/LinkReferenceEquivalence.lean) is the claim
+that Bald and the reference make the same program out of the same command.
+It runs from the arguments and input files to the output file. For every
+static x86-64 link with the default layout it says two things:
+
+* `accepts`: Bald succeeds exactly when the reference does.
+* `agrees`: each output *realizes* the request. At some placement, a loader
+  finds every live section in memory with its relocations resolved to the
+  prescribed definitions, zeros in BSS, the right permissions and the
+  requested entry point. Links with thread-local storage or a compacted
+  unwind index also supply the TLS block and one index entry for each function.
+
+Layouts can differ, so equal bytes are not required. The statement is not
+proved for Bald. [Stream 10](lean-linker-roadmap.md#stream-10-rust-equivalence)
+does that. `reference_equivalent` proves it for the reference itself, which
+shows that the statement can be satisfied. `audited` proves that a file which
+passes `--audit` realizes its request, so the tests against
+other linkers check the same property on each input.
+
+## Static links and audits
 
 With Lean 4.36.0, Python 3.11+, GNU binutils and GCC on Linux x86-64,
 start at the repository root.

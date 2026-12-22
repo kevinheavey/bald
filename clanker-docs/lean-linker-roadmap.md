@@ -81,8 +81,11 @@ Until then, keep the existing proofs passing.
 Give the reference one command and one pipeline. Own shared structure and
 the options compiler drivers pass. Leave linking features to the other streams.
 
-**Now:** `LinkReferenceMain` and `LinkReferenceDynamicMain` have different
-options, input readers and layout code. Each then picks among special
+**Now:** [one command](link-reference.md#the-command) and
+[one job type](link-reference.md#from-inputs-to-output) cover every output
+kind, and the options of `gcc`, `g++`, `clang` and `rustc` are accepted.
+Static and dynamic links still select, collect and place sections with
+separate code. Dynamic links then pick among special
 profiles, such as TLS provider, TLS consumer, glibc startup and language
 library. Valid inputs can fail because no profile fits the combination.
 [`SystemLinkMain`](system-link.md) is a third command. It has no profiles
@@ -90,10 +93,6 @@ and takes the options of compiler drivers, but only writes dynamic x86-64
 output and static PIE. Its stages and audit are a starting point for the shared pipeline.
 
 **Next**
-- Define one job type covering the output kind, machine, inputs and options.
-  Write down the stages: read, select, collect, place, relocate, write.
-- Share the option parser and input reader, then provide one command. Keep
-  the old names as wrappers until the tests move over.
 - Share symbol resolution, GC and section placement between static, PIC
   and dynamic output.
 - Turn the dynamic profiles into features of one job, one at a time. Retire
@@ -107,12 +106,10 @@ output and static PIE. Its stages and audit are a starting point for the shared 
   [static library planner](link-reference.md#static-c-library-programs) that
   `LinkReferenceMain` uses. Both now read `libc.a` and handle IFUNC.
   That planner needs `--eh-frame-hdr` for `clang -static`.
-- Keep the comparison and audit tools out of the linker's own modules.
-- Accept every option in the link commands of `gcc`, `g++`, `clang` and
-  `rustc`, such as `-m elf_x86_64`, `-plugin` and `--eh-frame-hdr`. Follow
-  the option rule at the top of this document. Add a test that captures those commands.
-- Write down the end-to-end equivalence theorem for a static x86-64 link,
-  without proving it, and check that the pipeline can state it. Stream 10 proves it.
+- Give the one command the system link pipeline, then drop `SystemLinkMain`
+  with its option parser and input reader.
+- Move the tests off the two older front ends, `LinkReferenceMain` and
+  `LinkReferenceDynamicMain`, except where they audit another linker's output.
 
 **Done when** one command handles every output kind and accepts the options
 drivers pass, no profile dispatch remains, and a new reader can follow a link from input to output.
@@ -195,7 +192,7 @@ Apply one [script engine](link-reference.md#script-placement) to every kind of o
 
 **Now:** `SECTIONS`, `MEMORY`, `PHDRS`, `OVERLAY`, `PROVIDE`, `KEEP` and
 sorting work for static x86-64. Static PIE and other architectures support
-a subset. The dynamic command has no `-T`.
+a subset. Dynamic output refuses `-T`.
 
 **Next**
 - Allow `PHDRS` in PIC links, which currently fails with "explicit PHDRS
@@ -255,8 +252,8 @@ symbol values and sizes under stated assumptions. Lean still supplies
 the traversal, some input decoding and the glue between crates.
 
 **Next**
-- Start from the theorem stated in stream 1, which runs from input files to
-  the output file. List each remaining assumption in one place.
+- Start from [Equivalent](link-reference.md#equivalence-with-bald), which
+  runs from the arguments and input files to the output file. List each remaining assumption in one place.
 - Extend it from section contents to the ELF header, program headers and
   entry point, reusing the [header proofs](dyn-headers.md).
 - Replace the Lean archive search, declaration scan and object traversal with

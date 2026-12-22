@@ -38,7 +38,8 @@ def chunks (j : Job) (m : Map) (extra : List Rela := []) : List Chunk :=
     [(7,addr m ".rela.dyn"),(8,24*rels.length),(9,24)]
   let interp := j.startup.toList.map fun (path,_) =>
     Chunk.mk ".interp" 1 2 1 0 "" 0 (literalCells 0 (path ++ [0]))
-  let identity := if j.startup.isSome then [(21,0)] else [(14,offset j.soname strings)]
+  let identity := if j.startup.isSome then [(21,0)] else
+    if j.output.named then [(14,offset j.soname strings)] else []
   let flags0 := j.output.loader.legacy j.now (j.binding == .all) (rels.any (·.kind == 18))
   let flags1 := j.output.loader.modern j.now j.startup.isSome
   let flags := (if flags0 == 0 then [] else [(30,flags0)]) ++

@@ -1,6 +1,7 @@
 import LinkReferenceScriptCombine
 import DynScriptPlan
 import LinkObjects
+import LinkReferenceDisk
 import LinkReferenceThin
 
 /-! Resolve the input-producing part of a script in argument order.
@@ -9,34 +10,55 @@ Only the resulting script text enters the placement interpreter. -/
 namespace LinkReference.ScriptSource
 open Relr.Dynamic LinkObjects
 
+/-- The input settings in force at one position of the command line. -/
+structure Flags where
+  whole : Bool := false
+  asNeeded : Bool := false
+  /-- Look for archives only when resolving -l names. -/
+  static : Bool := false
+  /-- The file was found by a -l search rather than named directly. -/
+  searched : Bool := false
+  deriving Repr, DecidableEq
+
 inductive Argument where
-  | file (path : String) (whole : Bool)
+  | file (path : String) (flags : Flags)
   | group (items : List Argument)
   deriving Repr
 
 mutual
-def Argument.paths : Argument → List String
-  | .file path _ => [path]
-  | .group xs => pathsOf xs
-def pathsOf : List Argument → List String
+/-- The files in link order, whatever their nesting. -/
+def Argument.files : Argument → List (String × Flags)
+  | .file path flags => [(path,flags)]
+  | .group xs => filesOf xs
+def filesOf : List Argument → List (String × Flags)
   | [] => []
-  | x :: xs => x.paths ++ pathsOf xs
+  | x :: xs => x.files ++ filesOf xs
 end
+
+def pathsOf (xs : List Argument) : List String := (filesOf xs).map Prod.fst
 
 inductive Item where
   | input (argument : Argument)
-  | literal (path : String) (whole : Bool)
-  | script (path : String) (whole : Bool)
+  | literal (path : String) (flags : Flags)
+  | script (path : String) (flags : Flags)
 
 structure State where
   dirs : List String := []
+  /-- The target system's root, for absolute names in library scripts. -/
+  sysroot : String := ""
   inputs : Array Argument := #[]
   startup : Option String := none
   machine : Option Nat := none
   deriving Repr
 
+/-- A path beginning with = or $SYSROOT lies in the target system. -/
+def rooted (sysroot path : String) : String :=
+  match path.dropPrefix? "=", path.dropPrefix? "$SYSROOT" with
+  | some p, _ | _, some p => sysroot ++ p.toString
+  | _, _ => path
+
 def State.files (s : State) : List Argument :=
-  (s.startup.toList.map (.file · false)) ++ s.inputs.toList
+  (s.startup.toList.map (.file · {})) ++ s.inputs.toList
 
 def target (name : String) : Option Nat :=
   match name with
@@ -52,88 +74,108 @@ def constrain (s : State) (name : String) : ResultOf State := do
   unless s.machine.all (· == machine) do throw "inconsistent script targets"
   return {s with machine := some machine}
 
-/-- Bare paths are tried as written. Explicit library requests search
-the supplied directories and choose only static archives. -/
-def locate (dirs : List String) (name : String) (library : Bool) : IO String := do
-  if name.isEmpty || name.contains '\x00' then throw (IO.userError "invalid script filename")
+/-- Bare paths are tried as written. Library requests search the
+supplied directories in order. -/
+def locate [Disk m] (dirs : List String) (name : String) (library : Bool) : m String := do
+  if name.isEmpty || name.contains '\x00' then Disk.fail "invalid script filename"
   let p := System.FilePath.mk name
   if !library || p.isAbsolute then
-    if ← p.pathExists then return name
+    if ← Disk.present name then return name
   if !p.isAbsolute then
     for d in dirs do
       let path := System.FilePath.mk d / p
-      if ← path.pathExists then return path.toString
-  throw (IO.userError s!"missing linker input {name}")
+      if ← Disk.present path.toString then return path.toString
+  Disk.fail s!"missing linker input {name}"
 
-def inputPath (dirs : List String) (name : String) (fromScript : Bool) : IO String := do
+/-- Each directory offers its shared library before its archive. A
+later directory is consulted only when an earlier one has neither. -/
+def library [Disk m] (dirs : List String) (name : String) (static : Bool) : m String := do
+  unless static do
+    for d in dirs do
+      for ext in [".so",".a"] do
+        let path := System.FilePath.mk d / s!"lib{name}{ext}"
+        if ← Disk.present path.toString then return path.toString
+  locate dirs s!"lib{name}.a" true
+
+def inputPath [Disk m] (dirs : List String) (name : String) (static fromScript : Bool) : m String := do
   if name.startsWith "-l:" then return ← locate dirs (name.drop 3).toString true
   if name.startsWith "-l" && name.length > 2 then
-    return ← locate dirs ("lib" ++ (name.drop 2).toString ++ ".a") true
+    return ← library dirs (name.drop 2).toString static
   if fromScript then return ← locate dirs name false
   return name
+
+def searched (name : String) (flags : Flags) : Flags :=
+  {flags with searched := flags.searched || name.startsWith "-l"}
 
 def directive (t : String) := ["SEARCH_DIR","INPUT","GROUP","STARTUP","OUTPUT_FORMAT",
     "OUTPUT_ARCH","TARGET"].contains t
 
-/-- Remove the separators. Archives only supply members on demand, so
-AS_NEEDED changes nothing about a static library. -/
-def arguments (t : String) (args : Script.Words) : IO (List String) := do
+/-- Remove the separators and mark the names inside AS_NEEDED. That
+matters only for shared libraries, since archives always supply members
+on demand. -/
+def arguments [Disk m] (t : String) (args : Script.Words) : m (List (String × Bool)) := do
   if args.head? == some "," || args.getLast? == some "," ||
       (args.zip args.tail).any (fun (a,b) => a == "," && b == ",") then
-    throw (IO.userError s!"invalid {t} arguments")
+    Disk.fail s!"invalid {t} arguments"
   let mut out := #[]
   let mut ts := args.filter (· != ",")
   let mut inner := false
   for _ in args do
     match ts with
     | "AS_NEEDED" :: "(" :: rest =>
-      if inner || !["INPUT","GROUP"].contains t then throw (IO.userError s!"invalid {t} arguments")
+      if inner || !["INPUT","GROUP"].contains t then Disk.fail s!"invalid {t} arguments"
       inner := true
       ts := rest
     | ")" :: rest =>
-      if !inner then throw (IO.userError s!"invalid {t} arguments")
+      if !inner then Disk.fail s!"invalid {t} arguments"
       inner := false
       ts := rest
     | name :: rest =>
-      out := out.push (Script.unquote name)
+      out := out.push (Script.unquote name,inner)
       ts := rest
     | [] => break
-  if out.isEmpty then throw (IO.userError s!"invalid {t} arguments")
+  if out.isEmpty then Disk.fail s!"invalid {t} arguments"
   return out.toList
 
-def constraint (s : State) (t : String) : List String → IO State
-  | [name] =>
-    if t == "OUTPUT_ARCH" then
-      if name.startsWith "elf" then throw (IO.userError "invalid OUTPUT_ARCH")
-      else IO.ofExcept (constrain s name)
-    else if !name.startsWith "elf" then throw (IO.userError "invalid script format")
-    else IO.ofExcept (constrain s name)
-  | [name,_,_] =>
-    if t != "OUTPUT_FORMAT" then throw (IO.userError s!"invalid {t} arguments")
-    else if !name.startsWith "elf" then throw (IO.userError "invalid script format")
-    else IO.ofExcept (constrain s name)
-  | _ => throw (IO.userError s!"invalid {t} arguments")
+def constraint [Disk m] (s : State) (t : String) (names : List String) : m State := do
+  match t,names with
+  | "OUTPUT_ARCH",[name] =>
+    if name.startsWith "elf" then Disk.fail "invalid OUTPUT_ARCH"
+    Disk.lift (constrain s name)
+  | "TARGET",[name] | "OUTPUT_FORMAT",[name] | "OUTPUT_FORMAT",[name,_,_] =>
+    if !name.startsWith "elf" then Disk.fail "invalid script format"
+    Disk.lift (constrain s name)
+  | _,_ => Disk.fail s!"invalid {t} arguments"
 
 def words (src : String) : Option Script.Words := do
   let ps ← Script.lex src.length src.toList
   return (Script.chunks ps).toList.map String.join
 
 /-- An input that is neither ELF nor an archive but plain text is a
-library script, as in glibc's libm.a. -/
-def libraryScript (path : String) : IO (Option String) := do
-  let magic ← IO.FS.withFile path .read fun h => h.read 8
-  if magic.isEmpty || magic.data[0]? == some 0x7f || LinkReference.isArchive magic || LinkReference.Thin.magic magic then return none
-  let b ← IO.FS.readBinFile path
-  if b.data.contains 0 then return none
+library script, as in glibc's libc.so and libm.a. -/
+def libraryScript [Disk m] (path : String) : m (Option String) := do
+  let b ← Disk.read path
+  if b.isEmpty || b.size > 65536 || b.data[0]? == some 0x7f || isArchive b || Thin.magic b ||
+      b.data.contains 0 then return none
   return String.fromUTF8? b
+
+/-- The path of a name in a library script. A script in the sysroot
+names files of that system, and relative names can lie next to it. -/
+def scriptPath [Disk m] (s : State) (script name : String) (static : Bool) : m String := do
+  if name.startsWith "-l" && name.length > 2 then
+    return ← library s.dirs (name.drop 2).toString static
+  if name.startsWith "=" then return rooted s.sysroot name
+  if name.startsWith "/" then return s.sysroot ++ name
+  if ← Disk.present name then return name
+  locate (((System.FilePath.mk script).parent.getD ".").toString :: s.dirs) name true
 
 /-- Replace a library script by the inputs it names. GROUP keeps its own
 search boundary, also when the script is itself part of a group. -/
-def resolve : Nat → State → Bool → String → IO (State × List Argument)
-  | 0,_,_,path => throw (IO.userError s!"library script depth exceeded in {path}")
-  | fuel+1,init,whole,path => do
-    let some text ← libraryScript path | return (init,[.file path whole])
-    let bad := fun {α : Type} (what : String) => (throw (IO.userError s!"{what} in library script {path}") : IO α)
+def resolve [Disk m] : Nat → State → Flags → String → m (State × List Argument)
+  | 0,_,_,path => Disk.fail s!"library script depth exceeded in {path}"
+  | fuel+1,init,flags,path => do
+    let some text ← libraryScript path | return (init,[.file path flags])
+    let bad := fun {α : Type} (what : String) => (Disk.fail s!"{what} in library script {path}" : m α)
     let some tokens := words text | bad "unsupported syntax"
     let mut ts := tokens
     let mut s := init
@@ -147,15 +189,16 @@ def resolve : Nat → State → Bool → String → IO (State × List Argument)
         ts := args.right
         let names ← arguments t args.left
         match t,names with
-        | "SEARCH_DIR",[d] => s := {s with dirs := s.dirs ++ [d]}
+        | "SEARCH_DIR",[(d,_)] => s := {s with dirs := s.dirs ++ [rooted s.sysroot d]}
         | "INPUT",_ | "GROUP",_ =>
           let mut inner := #[]
-          for name in names do
-            let (next,xs) ← resolve fuel s whole (← inputPath s.dirs name true)
+          for (name,needed) in names do
+            let flags := {flags with searched := true, asNeeded := flags.asNeeded || needed}
+            let (next,xs) ← resolve fuel s flags (← scriptPath s path name flags.static)
             s := next
             inner := inner ++ xs.toArray
-          out := if t == "GROUP" && !whole then out.push (.group inner.toList) else out ++ inner
-        | "OUTPUT_FORMAT",_ | "OUTPUT_ARCH",_ | "TARGET",_ => s ← constraint s t names
+          out := if t == "GROUP" && !flags.whole then out.push (.group inner.toList) else out ++ inner
+        | "OUTPUT_FORMAT",_ | "OUTPUT_ARCH",_ | "TARGET",_ => s ← constraint s t (names.map Prod.fst)
         | _,_ => bad s!"unsupported command {t}"
       | t :: _ => bad s!"unsupported command {t}"
     return (s,out.toList)
@@ -163,12 +206,13 @@ def resolve : Nat → State → Bool → String → IO (State × List Argument)
 def scriptDepth : Nat := 64
 
 mutual
-def State.expand (s : State) (fromScript : Bool) : Argument → IO (State × List Argument)
-  | .file name whole => do resolve scriptDepth s whole (← inputPath s.dirs name fromScript)
+def State.expand [Disk m] (s : State) (fromScript : Bool) : Argument → m (State × List Argument)
+  | .file name flags => do
+    resolve scriptDepth s (searched name flags) (← inputPath s.dirs name flags.static fromScript)
   | .group items => do
     let (s,xs) ← s.expandAll fromScript items
     return (s,[.group xs])
-def State.expandAll (s : State) (fromScript : Bool) : List Argument → IO (State × List Argument)
+def State.expandAll [Disk m] (s : State) (fromScript : Bool) : List Argument → m (State × List Argument)
   | [] => return (s,[])
   | x :: xs => do
     let (s,ys) ← s.expand fromScript x
@@ -176,35 +220,37 @@ def State.expandAll (s : State) (fromScript : Bool) : List Argument → IO (Stat
     return (s,ys ++ zs)
 end
 
-def State.add (s : State) (a : Argument) (fromScript : Bool) : IO State := do
+def State.add [Disk m] (s : State) (a : Argument) (fromScript : Bool) : m State := do
   let (s,xs) ← s.expand fromScript a
   return {s with inputs := s.inputs ++ xs.toArray}
 
-def applyDirective (s : State) (whole : Bool) (t : String) (args : Script.Words) : IO State := do
+def applyDirective [Disk m] (s : State) (flags : Flags) (t : String) (args : Script.Words) : m State := do
   let names ← arguments t args
+  let files := names.map fun (name,needed) =>
+    Argument.file name {flags with asNeeded := flags.asNeeded || needed}
   match t,names with
-  | "SEARCH_DIR",[d] => return {s with dirs := s.dirs ++ [d]}
-  | "INPUT",_ => names.foldlM (fun acc path => acc.add (.file path whole) true) s
+  | "SEARCH_DIR",[(d,_)] => return {s with dirs := s.dirs ++ [rooted s.sysroot d]}
+  | "INPUT",_ => files.foldlM (fun acc x => acc.add x true) s
   | "GROUP",_ =>
-    if whole then return ← names.foldlM (fun acc path => acc.add (.file path true) true) s
-    s.add (.group (names.map (.file · false))) true
-  | "STARTUP",[name] =>
-    if s.startup.isSome then throw (IO.userError "duplicate STARTUP")
-    return {s with startup := some (← inputPath s.dirs name true)}
-  | "OUTPUT_ARCH",_ | "TARGET",_ | "OUTPUT_FORMAT",_ => constraint s t names
-  | _,_ => throw (IO.userError s!"invalid {t} arguments")
+    if flags.whole then return ← files.foldlM (fun acc x => acc.add x true) s
+    s.add (.group files) true
+  | "STARTUP",[(name,_)] =>
+    if s.startup.isSome then Disk.fail "duplicate STARTUP"
+    return {s with startup := some (← inputPath s.dirs name flags.static true)}
+  | "OUTPUT_ARCH",_ | "TARGET",_ | "OUTPUT_FORMAT",_ => constraint s t (names.map Prod.fst)
+  | _,_ => Disk.fail s!"invalid {t} arguments"
 
 /-- A file may appear again once its expansion has finished. Use the
 canonical path only for cycle detection, keeping the original spelling
 of object files for later file-qualified section matches. -/
-def expand : Nat → List System.FilePath → State → String → Bool → IO (State × Script.Words)
-  | 0,_,_,_,_ => throw (IO.userError "script include depth exceeded")
-  | fuel+1,active,init,name,whole => do
-    let parent := (active.head?.bind (·.parent)).toList.map (·.toString)
+def expand [Disk m] : Nat → List String → State → String → Flags → m (State × Script.Words)
+  | 0,_,_,_,_ => Disk.fail "script include depth exceeded"
+  | fuel+1,active,init,name,flags => do
+    let parent := (active.head?.bind fun p => (System.FilePath.mk p).parent).toList.map (·.toString)
     let path ← locate (init.dirs ++ parent) name false
-    let key ← IO.FS.realPath path
-    if active.contains key then throw (IO.userError s!"cyclic script INCLUDE {name}")
-    let some tokens := words (← IO.FS.readFile path) | throw (IO.userError "unsupported script")
+    let key ← Disk.canonical path
+    if active.contains key then Disk.fail s!"cyclic script INCLUDE {name}"
+    let some tokens := words (← Disk.text path) | Disk.fail "unsupported script"
     let mut ts := tokens
     let mut s := init
     let mut out := #[]
@@ -212,14 +258,14 @@ def expand : Nat → List System.FilePath → State → String → Bool → IO (
       let t::tail := ts | break
       ts := tail
       if t == "INCLUDE" then
-        let file::next := ts | throw (IO.userError "missing INCLUDE filename")
-        let (nextState,body) ← expand fuel (key::active) s (Script.unquote file) whole
+        let file::next := ts | Disk.fail "missing INCLUDE filename"
+        let (nextState,body) ← expand fuel (key::active) s (Script.unquote file) flags
         s := nextState
         out := out ++ body.toArray
         ts := next
       else if directive t && ts.head? == some "(" then
-        let some args := Script.argument ts.tail | throw (IO.userError s!"invalid {t} arguments")
-        s ← applyDirective s whole t args.left
+        let some args := Script.argument ts.tail | Disk.fail s!"invalid {t} arguments"
+        s ← applyDirective s flags t args.left
         ts := args.right
       else
         out := out.push t
@@ -227,23 +273,23 @@ def expand : Nat → List System.FilePath → State → String → Bool → IO (
       if ts.head? == some ";" then ts := ts.tail
     return (s,out.toList)
 
-def read (dirs : List String) (items : List Item) : IO (State × Option String) := do
+def read [Disk m] (dirs : List String) (items : List Item) : m (State × Option String) := do
   let mut s : State := {dirs}
   let mut src := #[]
   for item in items do
     match item with
     | .input input => s ← s.add input false
-    | .literal path whole =>
-      let (next,xs) ← resolve scriptDepth s whole path
+    | .literal path flags =>
+      let (next,xs) ← resolve scriptDepth s flags path
       s := {next with inputs := next.inputs ++ xs.toArray}
-    | .script path whole =>
-      let (state,ts) ← expand 64 [] s path whole
+    | .script path flags =>
+      let (state,ts) ← expand 64 [] s path flags
       s := state
       src := src ++ ts.toArray
   return (s,if src.isEmpty then none else some (String.intercalate " " src.toList))
 
 theorem startup_first {s : State} {path : String} (ok : s.startup = some path) :
-    s.files = .file path false :: s.inputs.toList := by
+    s.files = .file path {} :: s.inputs.toList := by
   simp [State.files,ok]
 
 theorem target_agreement {s t : State} {name : String} (ok : constrain s name = .ok t) :

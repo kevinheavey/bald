@@ -1,6 +1,7 @@
 import LinkReferenceNames
 import LinkAr
 import LinkReferenceThin
+import LinkReferenceWhole
 import LinkReferenceDynamicSelection
 import LinkReferenceDynamicRustStd
 
@@ -133,29 +134,62 @@ def search (order : Selection.Order) (main : Bool) (abi : List Import)
 inductive Argument where
   | file (asNeeded : Bool) (data : InputFile)
   | archive (lib : Archive)
+  | whole (lib : Archive)
+  | group (items : List Argument)
+
+/-- The archives of a group, including those inside nested groups. -/
+def Argument.libraries : Argument → List Archive
+  | .file _ _ | .whole _ => []
+  | .archive a => [a]
+  | .group xs => xs.attach.flatMap fun ⟨x,_⟩ => x.libraries
+
+structure Progress where
+  live : Files := []
+  pool : List Ar.Member := []
+
+/-- Every pass over a group can create demands for an earlier member.
+Stop after a pass which extracts nothing. -/
+def repeatGroup (order : Selection.Order) (main : Bool) (abi : List Import)
+    (pools : List (List Ar.Member)) : Nat → Files → ResultOf Files
+  | 0, live => pure live
+  | n+1, live => do
+    let next ← pools.foldlM (search order main abi) live
+    if next.length == live.length then return live
+    repeatGroup order main abi pools n next
+
+def Progress.add (order : Selection.Order) (main : Bool) (abi : List Import)
+    (p : Progress) (arg : Argument) : ResultOf Progress := do
+  match arg with
+  | .file flag b =>
+    -- In LLD mode the pool remains available to future references,
+    -- but later files cannot supersede a pull already due here.
+    let live ← if p.pool.isEmpty then pure p.live else search order main abi p.live p.pool
+    return {p with live := live ++ [(flag,b)]}
+  | .whole lib =>
+    let live ← if p.pool.isEmpty then pure p.live else search order main abi p.live p.pool
+    let files ← Whole.expand 0 [.archive lib] .runtime decode
+    return {p with live := live ++ files.map (fun b => (false,InputFile.raw b))}
+  | .archive lib =>
+    let ms ← indexedMembers lib p.pool.length
+    match order with
+    | .gnu => return {p with live := ← search order main abi p.live ms}
+    | .lld => return {p with pool := p.pool ++ ms}
+  | .group xs =>
+    let next ← xs.attach.foldlM (fun p ⟨x,_⟩ => p.add order main abi x) p
+    if order matches .lld then return next
+    let pools ← (Argument.group xs).libraries.mapM (indexedMembers · 0)
+    return {next with
+      live := ← repeatGroup order main abi pools ((pools.map List.length).sum+1) next.live}
 
 def expand (order : Selection.Order) (main : Bool) (rust : Option ByteArray)
     (args : List Argument) : ResultOf Files := do
   let files := args.filterMap fun
     | .file flag b => some (flag,b)
-    | .archive _ => none
+    | _ => none
   if files.length == args.length then return files
   let abi := (← rust.mapM RustStd.read).toList.flatMap RustStd.Library.exports
-  let mut live := []
-  let mut pool := []
-  for arg in args do
-    match arg with
-    | .file flag b =>
-      -- In LLD mode the pool remains available to future references,
-      -- but later files cannot supersede a pull already due here.
-      if !pool.isEmpty then live ← search order main abi live pool
-      live := live ++ [(flag,b)]
-    | .archive lib =>
-      let ms ← indexedMembers lib pool.length
-      match order with
-      | .gnu => live ← search order main abi live ms
-      | .lld => pool := pool ++ ms
-  if pool.isEmpty then return live
-  search order main abi live pool
+  let p ← args.foldlM (Progress.add order main abi) {}
+  if p.pool.isEmpty then return p.live
+  search order main abi p.live p.pool
 
 end LinkReference.Dynamic.Archives
