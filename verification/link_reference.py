@@ -35,7 +35,7 @@ from link_reference_common_types import check_common_types
 from link_reference_large_common import check_large_common
 from link_reference_bindings import check_bindings
 from link_reference_localized import check_localized
-from link_reference_anonymous import check_anonymous
+from link_reference_anonymous import check_anonymous, check_section_anchors
 from link_reference_boundaries import check_boundaries
 from link_reference_sharing import check_sharing
 from link_reference_pooling import check_pooling
@@ -1515,33 +1515,7 @@ def check(ref, producers):
             Path("stale").write_bytes(blob)
             run(ref, "--audit", "stale", *inputs, failure="observed bytes")
             rejected += 1
-    # Neither a SIZE field nor an isolated cycle gives an anonymous
-    # contribution a recoverable address. Exact-layout checking still works.
-    for tag, extra in [
-        ("size-only", """
-            .text
-            .globl _start
-            _start: mov $60,%eax; mov $0,%edi; syscall
-            .reloc ., R_X86_64_SIZE64, .Ldata
-            .quad 0
-            .data
-            .Ldata: .long 88
-        """),
-        ("loop-only", """
-            .text
-            .globl _start
-            _start: mov $60,%eax; mov $0,%edi; syscall
-            .data
-            .Lleft: .quad .Lright
-            .section .rodata.right,"a",@progbits
-            .Lright: .quad .Lleft
-        """)]:
-        obj = assemble(tag, extra)
-        run(ref, "-o", tag, obj)
-        run(ref, "--check", tag, obj)
-        run(ref, "--audit", tag, obj, failure="no unambiguous section label")
-        run(ref, "--audit-stripped", tag, obj, failure="cannot locate every contribution")
-        rejected += 2
+    rejected += check_section_anchors(ref)
     # No definition, reference or group distinguishes these files. Only
     # the regular object's four bytes belong in the result. There are no
     # labels from which --audit could reconstruct their placement.

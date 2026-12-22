@@ -1,3 +1,4 @@
+import LinkSectionAudit
 import LinkArrayAudit
 import LinkOrderAudit
 
@@ -118,25 +119,6 @@ private def frameBase (b : ByteArray) (out : FileInfo) (index : Nat) : ResultOf 
       i := i+1
   throw "missing unwind contribution"
 
-/-- An object with no declared symbols cannot supply a label. A unique
-complete section with matching name, type, flags and extent can anchor
-its bytes. Never infer a position inside a packed output this way. -/
-private def anonymousBase (b : ByteArray) (out : FileInfo) (ps : List Segment)
-    (p : Part) : Option Nat := do
-  guard (p.labels.isEmpty && p.block.object.defs.isEmpty && p.block.object.refs.isEmpty)
-  let strings ← out.sections[sectionNames b]?
-  guard (strings.kind == 3 && strings.start + strings.size ≤ b.size)
-  let header := fun i => number b 40 8 + 64*i
-  let [s] := out.sections.toList.filter (fun s =>
-    s.flags &&& 2 != 0 && (nameAt b strings (number b (header s.index) 4)).toOption == some p.name)
-    | none
-  let base := number b (header s.index + 16) 8
-  let align := max 1 (number b (header s.index + 48) 8)
-  guard (s.kind == (if p.zeroFill then 8 else 1) && s.flags &&& outputMask == p.flags &&& outputMask &&
-    s.size == p.size && maxAlignment % align == 0 && align % max 1 p.alignment == 0 && base % align == 0 &&
-    (p.zeroFill || p.size == 0 || mapRange ps b.size base p.size == some s.start))
-  return base
-
 /-- An incoming relocation can locate a section without a named label,
 or disambiguate repeated locals. Check every deferred label at the
 recovered address. -/
@@ -161,8 +143,9 @@ private def locateParts (j : Job) (b : ByteArray) (hints : Hints.Addresses)
   let known := follow ps j.parts.length seeds
   let marked ← OrderAudit.hints j b out ps (known ++ hints)
   let all := if ordered then follow ps j.parts.length marked else marked
+  let headers := SectionAudit.index b out
   return fun p => do
-    let hint := all.lookup p.block.id <|> anonymousBase b out ps p
+    let hint := all.lookup p.block.id <|> SectionAudit.base b headers ps p
     let some addr ← labelBase j p out hint | throw "no unambiguous section label"
     return addr
 

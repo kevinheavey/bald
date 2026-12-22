@@ -109,8 +109,15 @@ and ordinary bytes. A surviving label can anchor several
 contributions. The audit follows address-bearing relocations from
 known bases to locate anonymous targets. It then checks every repeated
 local name at its expected offset. A SIZE field gives no address.
-An isolated cycle or a losing weak definition with no incoming edge
-may still lack an anchor. The constructor can link such inputs. The lower
+For an unlabeled contribution, [the section audit](../verification/LinkSectionAudit.lean)
+can also recover an address from a unique, complete output section.
+Other sections of the same input can have symbols. The output must
+match the name, type, flags, alignment, extent and mapping. Two
+allocated sections with that name remain ambiguous, even if one has
+the expected size. All load, relocation and byte checks still run.
+This handles a SIZE-only use or an isolated cycle when the directory
+survives. A stripped file or part of a packed section can still lack
+an anchor. The constructor can link such inputs. The lower
 level [verifyAt](../verification/LinkReferenceSpec.lean) accepts an
 explicit placement witness, independently of symbol table recovery.
 
