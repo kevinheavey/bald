@@ -158,6 +158,7 @@ pub struct BoundarySearch<'view, 'link> {
     enabled: bool,
     chunks: OnceCell<Index<'view>>,
     ends: Vec<u64>,
+    code: Vec<u64>,
 }
 impl<'view, 'link> BoundarySearch<'view, 'link> {
     pub fn new(layout: VeneerLayout<'view, 'link>, output: OutputSectionId, end: u64, range: u64) -> Self {
@@ -165,7 +166,7 @@ impl<'view, 'link> BoundarySearch<'view, 'link> {
         let enabled = end < 2 << 30
             && end > range.saturating_mul(2)
             && layout.placements.iter().map(|p| p.len()).sum::<usize>() >= 65_536;
-        Self { layout, output, end, enabled, chunks: OnceCell::new(), ends: Vec::new() }
+        Self { layout, output, end, enabled, chunks: OnceCell::new(), ends: Vec::new(), code: Vec::new() }
     }
     /// Ends before script-created gaps are boundaries too. Ordinary layouts
     /// need only starts, keeping their construction and query costs unchanged.
@@ -174,6 +175,21 @@ impl<'view, 'link> BoundarySearch<'view, 'link> {
         self.ends.sort_unstable();
         self.ends.dedup();
         self
+    }
+    /// Where a script's code inputs start and end.
+    pub fn with_code(mut self, edges: impl IntoIterator<Item = u64>) -> Self {
+        self.code = edges.into_iter().collect();
+        self.code.sort_unstable();
+        self.code.dedup();
+        self
+    }
+    /// The last edge of a code input below `limit`. Veneers belong beside
+    /// code, as both references put them: a script may bound the data between
+    /// or after it with symbols (`__table_start = .; *(.table) __table_end = .;`),
+    /// and a program would read a veneer there as part of the table.
+    pub fn code_below(&self, limit: u64) -> Option<u64> {
+        let count = self.code.partition_point(|&edge| edge < limit);
+        count.checked_sub(1).map(|at| self.code[at])
     }
     /// Use an index [`inputs_ends`] built for this output.
     pub fn with_index(self, index: Prebuilt<'view>) -> Self {

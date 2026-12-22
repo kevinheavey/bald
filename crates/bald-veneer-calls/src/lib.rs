@@ -97,6 +97,23 @@ impl VeneerLayout<'_, '_> {
         tail.then(|| below(true)).flatten().or_else(|| below(false))
     }
 
+    /// Anchor an insertion at an edge of a code input: before the input that
+    /// starts there, else after the one that ends there. `is_code` accepts
+    /// executable inputs that have contents of their own.
+    pub fn code_anchor(
+        &self,
+        output: OutputSectionId,
+        position: u64,
+        is_code: impl Fn(usize, usize) -> bool,
+    ) -> Option<(usize, usize, u64)> {
+        (self.placements.iter().enumerate())
+            .flat_map(|(file, placements)| placements.iter().enumerate().map(move |(index, p)| (file, index, p)))
+            .filter(|(_, _, p)| p.out_sec.output_section() == Some(output) && p.offset <= position)
+            .filter(|&(file, index, _)| is_code(file, index))
+            .max_by_key(|(_, _, p)| p.offset)
+            .map(|(file, index, p)| (file, index, position - p.offset))
+    }
+
     /// The architecture, as a diagnostic names it.
     pub fn arch_name(&self) -> &'static str {
         match (self.arm, &self.ppc32, &self.ppc64) {

@@ -230,6 +230,12 @@ fn plan_spaced(
         let past_stubs =
             |end: u64| stubs.clone().find(|&&(_, start, ..)| start == end).map_or(end, |&(_, _, to, _)| to);
         let past_stubs = &past_stubs;
+        let is_code = |file: usize, index: usize| {
+            files[file].sections[index].sh_flags & bald_elf_types::SHF_EXECINSTR != 0
+                && files[file].section_geometry(index).0 > 0
+                && !is_folded(file, index)
+        };
+        let is_code = &is_code;
         let mut boundaries = BoundarySearch::new(layout, output, end, range).with_index(index);
         if layout.outsecs[output].script_index().is_some() {
             boundaries = boundaries.with_ends(layout.placements.iter().zip(files).flat_map(|(placed, file)| {
@@ -240,15 +246,29 @@ fn plan_spaced(
                         .map(past_stubs)
                 })
             }));
+            boundaries = boundaries.with_code(layout.placements.iter().zip(files).enumerate().flat_map(
+                |(f, (placed, file))| {
+                    let code = placed
+                        .iter()
+                        .enumerate()
+                        .filter(move |&(i, p)| p.out_sec.output_section() == Some(output) && is_code(f, i));
+                    code.flat_map(move |(i, p)| {
+                        [p.offset, past_stubs(p.offset.saturating_add(file.section_geometry(i).0))]
+                    })
+                },
+            ));
         }
         // An island never splits erratum stubs from the input they precede.
         let leads: Vec<u64> = stub_ends.iter().filter(|s| s.0 == output && s.3).map(|s| s.2).collect();
-        let below = |mut limit: u64| loop {
-            match boundaries.below(par, limit) {
+        let unled = |mut limit: u64, below: &dyn Fn(u64) -> Option<u64>| loop {
+            match below(limit) {
                 Some(at) if leads.contains(&at) => limit = at,
                 at => break at,
             }
         };
+        let below = |limit: u64| unled(limit, &|limit| boundaries.below(par, limit));
+        // Only a script's output has these: elsewhere any boundary will do.
+        let code_below = |limit: u64| unled(limit, &|limit| boundaries.code_below(limit));
         // Calls below this offset belong to groups already placed.
         let mut lower = 0u64;
         loop {
@@ -266,10 +286,11 @@ fn plan_spaced(
                 .checked_sub(osec.addr)
                 .ok_or_else(|| bald_error::internal("aarch64 branch site precedes its output section"))?;
             // Prefer a forward boundary within reach.
-            let roomy = group_boundary(first_offset, roomy_reach, below).map(|position| (position, roomy_reach));
-            let reached = roomy.or_else(|| {
-                group_boundary(first_offset, leading_reach, below).map(|position| (position, leading_reach))
-            });
+            let code = |reach| group_boundary(first_offset, reach, code_below).map(|position| (position, reach));
+            let any = |reach| group_boundary(first_offset, reach, below).map(|position| (position, reach));
+            let reached = (code(roomy_reach).or_else(|| code(leading_reach)))
+                .or_else(|| any(roomy_reach))
+                .or_else(|| any(leading_reach));
             let (mut group_position, leading_reach) = reached.ok_or_else(|| {
                 anyhow::anyhow!(
                     "{arch} branch at {:#x} to {:#x} is out of range and no thunk \
@@ -349,7 +370,9 @@ fn plan_spaced(
                 }
                 // A dense batch can need more stubs than its reserved gap.
                 let midpoint = first_offset + group_position.saturating_sub(first_offset) / 2;
-                let Some(position) = below(midpoint + 1).filter(|&p| p > first_offset) else {
+                let ahead = |&position: &u64| position > first_offset;
+                let earlier = code_below(midpoint + 1).filter(ahead).or_else(|| below(midpoint + 1).filter(ahead));
+                let Some(position) = earlier else {
                     if group_position.saturating_sub(first_offset).saturating_add(bytes) < range {
                         break (needed_calls, count, keys);
                     }
@@ -375,7 +398,11 @@ fn plan_spaced(
                 let island = IslandRef { section: section_index, group: section.positions.len() };
                 let laid_out =
                     |file: usize, index| files[file].section_geometry(index).0 > 0 && !is_folded(file, index);
-                let anchor = |_| layout.insertion_anchor(output, group_position, laid_out);
+                let beside_code = code_below(group_position.saturating_add(1)) == Some(group_position);
+                let anchor = |_| match beside_code {
+                    true => layout.code_anchor(output, group_position, is_code),
+                    false => layout.insertion_anchor(output, group_position, laid_out),
+                };
                 section.anchors.push(osec.script_index().and_then(anchor));
                 section.positions.push(group_position);
                 section.counts.push(count);
