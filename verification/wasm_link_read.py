@@ -69,16 +69,23 @@ def run(command, **kwargs):
 
 
 def lean(reader, paths, *flags):
-    """What the Lean reader says about each file, as rows. Its names give
-    one character for each byte."""
-    result = {}
+    """What the Lean reader says about each file, as rows."""
+    result = dict(lean_list(reader, paths, *flags))
+    assert len(result) == len(paths)
+    return result
+
+
+def lean_list(reader, paths, *flags):
+    """The same in the order printed, with an archive before its members.
+    Its names give one character for each byte."""
+    result = []
     for line in run([reader, *flags, *paths]).decode().split("\n")[:-1]:
         parts = line.split("\t")
         if parts[0] == "file":
-            rows = result[parts[1]] = []
+            rows = []
+            result.append((parts[1], rows))
         else:
             rows.append(parts)
-    assert len(result) == len(paths)
     return result
 
 
@@ -370,41 +377,51 @@ def libraries():
 
 
 def check_libraries(args, work, pool):
-    files, names = [], {}
+    """Read each library as a linker does, and its members one by one with LLVM."""
+    jobs, seen, small = [], set(), []
     for what, paths in libraries().items():
         if not paths:
             if os.environ.get("CI"):
                 raise AssertionError(f"{what} is not installed")
             print(f"skipped {what}, which is not installed")
         for path in paths:
+            found = []
             for name, data in members(path):
-                key = hashlib.sha256(data).hexdigest()[:20]
-                if key not in names:
-                    names[key] = name
-                    file = work / key
+                file = work / hashlib.sha256(data).hexdigest()[:20]
+                # Libraries share many members, which are compared once.
+                if file not in seen:
+                    seen.add(file)
                     file.write_bytes(data)
-                    files.append(file)
-    files.sort(key=lambda f: f.stat().st_size, reverse=True)
-    groups = [g for g in (files[i::24] for i in range(24)) if g]
+                    if len(data) < 20000:
+                        small.append(file)
+                    found.append((name, file))
+                else:
+                    found.append((name, None))
+            if any(file for _, file in found):
+                jobs.append((path, found))
+    jobs.sort(key=lambda job: job[0].stat().st_size, reverse=True)
 
-    def check(group):
+    def check(job):
+        path, found = job
+        (_, first), *rest = lean_list(args.reader, [path])
+        if first and first[0][0] == "error":
+            raise AssertionError(first[0][1])
+        ours = [(path, first)] if len(found) == 1 and not rest else rest
+        assert len(ours) == len(found), path
+        theirs = readobj(args.readobj, [file for _, file in found if file])
         totals = [0, 0]
-        ours = lean(args.reader, group)
-        theirs = readobj(args.readobj, group)
-        for path in map(str, group):
-            rows = ours[path]
-            if rows[0][0] == "error":
-                raise AssertionError(f"{names[Path(path).name]}: {rows[0][1]}")
-            symbols, relocs = check_readobj(path, rows, theirs[path])
-            totals[0] += symbols
-            totals[1] += relocs
+        for (name, rows), (_, file) in zip(ours, found):
+            if file:
+                symbols, relocs = check_readobj(file, rows, theirs[str(file)])
+                totals[0] += symbols
+                totals[1] += relocs
         return totals
 
-    totals = list(pool.map(check, groups))
-    print(f"libraries: {len(files)} objects, {sum(t[0] for t in totals)} symbols, "
+    totals = list(pool.map(check, jobs))
+    print(f"libraries: {len(jobs)} files with {len(seen)} different objects, {sum(t[0] for t in totals)} symbols, "
           f"{sum(t[1] for t in totals)} relocations")
     # The smaller objects cover the same features and are quick to compare in full.
-    return [f for f in files if f.stat().st_size < 20000][::12]
+    return small[::12]
 
 
 SOURCES = {

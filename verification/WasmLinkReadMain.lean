@@ -2,7 +2,8 @@ import WasmLinkRead
 
 /-! Print what the reader finds in each file, for comparison with other
 tools. `--bytes` adds the contents of functions and segments. Each file
-gives a line with its name and then either its parts or one error. -/
+gives a line with its name and then either its parts or one error. So does
+each member of an archive, after a line for the archive. -/
 open CoreLink WasmLink
 
 private def hex (b : ByteArray) : String :=
@@ -100,21 +101,25 @@ private def printDylink (d : Dylink) : IO Unit := do
   for (m, n, flags) in d.imports do row ["dylink-import", m, n, toString flags]
   for p in d.runpaths do row ["runpath", p]
 
+private def printInput (bytes : Bool) : Input → IO Unit
+  | .object file => do printModule bytes file.module; printObject file
+  | .shared _ m info => do printModule bytes m; printDylink info
+  | .archive _ members _ => for file in members do
+      row ["file", file.path]
+      printModule bytes file.module
+      printObject file
+
 def main (args : List String) : IO UInt32 := do
   let bytes := args.contains "--bytes"
   -- A finished module is neither kind of input, so it needs its own flag.
   let view := args.contains "--view"
   for path in args.filter (!·.startsWith "--") do
     row ["file", path]
-    let b ← IO.FS.readBinFile path
-    if view then
-      match readView path b with
-      | .error e => row ["error", e]
-      | .ok v => printModule bytes v.module; v.dylink.forM printDylink
-    else
-      match readInput path b with
-      | .error e => row ["error", e]
-      | .ok (.object file) => printModule bytes file.module; printObject file
-      | .ok (.shared _ m info) => printModule bytes m; printDylink info
-      | .ok (.archive ..) => row ["error", "unexpected archive"]
+    try
+      if view then
+        let v ← get (readView path (← IO.FS.readBinFile path))
+        printModule bytes v.module
+        v.dylink.forM printDylink
+      else printInput bytes (← readFile path)
+    catch e => row ["error", toString e]
   return 0

@@ -1,4 +1,5 @@
 import WasmLinkReadObject
+import CoreLinkArchive
 
 /-! The entry points for reading WebAssembly files: linker inputs of every
 kind, and finished modules. -/
@@ -30,11 +31,13 @@ def readInput (path : String) (b : ByteArray) : Result Input := label path do
     audit file
     return .object file
 
-/-- Read an archive's members. Taking the archive apart is not specific to
-WebAssembly, so the caller does that. -/
-def readArchive (path : String) (members : Array Member) (whole : Bool) : Result Input := do
-  let files ← members.mapM fun m => readObject m.path m.data
-  return .archive path files whole
+/-- Read a file named on the command line, which may be an archive. -/
+def readFile [Disk m] (path : String) (whole : Bool := false) : m Input := do
+  let b ← Disk.read path
+  if Archive.recognizes b then
+    let members ← Archive.load path b
+    return .archive path (← Disk.lift (members.mapM fun f => readObject f.path f.data)) whole
+  Disk.lift (readInput path b)
 
 /-- Every object file that reaches a linker is well formed. -/
 theorem readInput_wellFormed {path : String} {b : ByteArray} {file : ObjectFile}

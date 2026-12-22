@@ -14,20 +14,21 @@ scripts/check-lean-formats.py --format wasm
 
 | Function | Reads | Gives |
 | --- | --- | --- |
+| `readFile` | A file named on the command line, which may be an archive | `Input` |
 | `readInput` | An object file or a shared module | `Input` |
-| `readArchive` | Archive members, already separated | `Input` |
 | `readView` | A finished module, with `dylink.0` if it has one | `View` |
 
-Taking an archive apart belongs to the [shared core](lean-linker-roadmap.md#stream-12-shared-core),
-so `readArchive` starts from its `Member` values. Modules are decoded by the
-[table formats below](#writing-tables). `WasmLinkReadModule` adds the place of each
-section, function body and segment in the file, which relocations refer to. `WasmLinkReadObject`
-adds `linking`, `reloc.*` and `target_features`. The width, addend and targets of each
-relocation type come from `WasmLinkReloc`.
+The [shared core](lean-link-core.md) takes archives apart. Modules are decoded
+by the [table formats below](#writing-tables). `WasmLinkReadModule` adds the
+place of each section, function body and segment in the file, which
+relocations refer to. `WasmLinkReadObject` adds `linking`, `reloc.*` and
+`target_features`. The width, addend and targets of each relocation type come
+from `WasmLinkReloc`.
 
 What is proved:
 
-- `readInput_wellFormed`: in every object file that is accepted, references
+- `readInput_wellFormed`, and `readObject_wellFormed` for the members of an
+  archive: in every object file that is accepted, references
   between its parts resolve. Relocated fields lie inside their function,
   segment or custom section, in order and without overlap. Each names a
   symbol of a kind that suits the relocation type. Definitions and imports exist, only
