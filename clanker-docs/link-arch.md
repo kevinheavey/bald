@@ -41,15 +41,18 @@ The test reports when it uses an assembly callee for a missing target.
 The [compiler matrix](../verification/link_arch_matrix.py) compares
 Lean, Bald, LLD and GNU ld. It requires Clang, GNU cross GCC and
 binutils, QEMU and the relevant Rust targets. The default runs all
-three suites with Bald at `target/debug/bald-elf`. Select a suite with
-`--suite weak`, `--suite workers` or `--suite rust`.
+four suites with Bald at `target/debug/bald-elf`. Select a suite with
+`--suite weak`, `--suite schedule`, `--suite workers` or `--suite rust`.
 
 ```sh
 python3 scripts/test-subreaper.py python3 verification/link_arch_matrix.py "$LEAN_PATH/LinkReferenceMain"
 ```
 
 The weak suite compiles the optional RV64 call for RV64IM and RV64GC,
-with PIC, medlow and medany addressing. The other suites exercise
+with PIC, medlow and medany addressing. The schedule suite compares
+eight GCC callers on RV64G and RV64GC, including arithmetic between
+address fields and a loop with an optional call. It tests three optimization
+levels with and without unwind tables. The other suites exercise
 LoongArch64 and little-endian PowerPC64 with six C optimization levels,
 public and hidden data, and static and PIC Rust with and without GC.
 Each variant runs with and without relaxation. The tests execute all
@@ -527,7 +530,9 @@ cannot use x0 or C.LUI. Scripts and possible gp bases still require
 range checks. The worst case remains exponential. The
 [tests](../verification/link_arch_global.py) compare the results with
 independent enumeration, including simultaneous edits, mixed GOT
-references, fixed branches and reversed relocation groups.
+references, fixed branches and reversed relocation groups. In one
+case 22 bytes of instructions need an eight-byte slot. A 24-byte
+sequence removes the slot and wins by six bytes.
 
 [Base relaxation](../verification/LinkReferenceRiscVBase.lean)
 can remove a hinted LUI or AUIPC when all its low users can use x0 and

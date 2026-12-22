@@ -32,7 +32,55 @@ SECTIONS {{
     return inputs, image, labels
 
 
+def shared_slots(args):
+    # From this high address an eight-byte pair must use a slot.
+    # The first and last loads share one. The two branches require
+    # stop to lie between offsets 22 and 30, inclusive.
+    high = 0x90000000
+    obj = rv_object(args, "cost", PAIRS + """
+.p2align 3
+.option relax
+.globl _start,j0,p1,j1,p2,stop,one,two,upper,lower
+_start: pair 10,one
+j0: tail p1
+    .reloc ., R_RISCV_ALIGN, 6
+    .2byte 1,1,1
+p1: pair 11,two
+j1: tail p2
+p2: pair 12,one
+stop:
+    .reloc ., R_RISCV_BRANCH, upper
+    .word 0x1063
+    .reloc ., R_RISCV_BRANCH, lower
+    .word 0x1063
+    add a0,a0,a1
+    add a0,a0,a2
+    addi a0,a0,-154
+    li a7,93
+    ecall
+""")
+    pairs, tails = (4, 8), (2, 4, 8)
+    layouts = []
+    for a, j, b, k, c in product(pairs, tails, pairs, tails, pairs):
+        start = (a+j+7)//8*8
+        stop = start+b+k+c
+        if 22 <= stop <= 30:
+            table = 8*int(a == 8 or c == 8) + 8*int(b == 8)
+            layouts.append((stop+table, stop, a, start, start+b, start+b+k))
+    # Minimizing code alone would choose 22 + 8 over 24 + 0.
+    require(min(x[1] for x in layouts) == 22 and min(layouts)[:2] == (24, 24), "cost fixture")
+    for i, file in enumerate([obj, reversed_groups(obj)]):
+        _, data, labels = run_layout(args, f"cost-{i}", high, file,
+                                     f"--defsym=upper={high+22+4094}",
+                                     f"--defsym=lower={high+30+4-4096}",
+                                     "--defsym=one=64", "--defsym=two=68")
+        points = [labels[k]-high for k in ["stop", "j0", "p1", "j1", "p2"]]
+        size = got_section(data)[1] if b".got" in section_names(data) else 0
+        require((points[0]+size, *points) == min(layouts), "missed minimum live size")
+
+
 def global_choices(args):
+    shared_slots(args)
     base = 0x401000
     # Neither of the first two changes alone preserves the pinned NOP.
     # The last change alone works but prevents shortening both earlier

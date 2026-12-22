@@ -1,12 +1,13 @@
 """RV64 instruction scheduling around the address of an optional function."""
 
+from itertools import product
 import shutil
 
 from link_arch_audit import audit_damage
 from link_arch_cross import program
 from link_arch_riscv import rv_object
 from link_arch_tools import reference
-from link_reference_tools import at, require
+from link_reference_tools import at, require, run
 
 
 def arithmetic(args):
@@ -126,3 +127,46 @@ optional: addiw a0,a0,1
         obj = rv_object(args, name, bad, "-march=rv64imac", "-mabi=lp64")
         _, syms = reference(args.ref, name, 243, [obj])
         require(syms["top"] == syms["high"]+4, ("removed live upper", name))
+
+
+def scheduled_guards(gcc, compare):
+    # A nonconstant input keeps the compiler from folding the loop or
+    # doing the arithmetic at the call site. Expected results use n=13.
+    declarations = """
+extern int f(int) __attribute__((weak));
+extern int g(int) __attribute__((weak));
+extern int other(int);
+"""
+    variants = [
+        ("return f ? f(n)+n : n+29;", 42, 27),
+        ("int z = n*17+3; return (f ? f(z) : z)-n;", 211, 212),
+        ("return (f ? f(n) : n) + (g ? g(n) : 29);", 42, 28),
+        ("int z = other(n); if (f) z += f(n); return z;", 42, 56),
+        ("int z = f ? f(n) : 29; return z+other(n);", 71, 56),
+        ("if (f && n>0) return f(n); return 42;", 42, 14),
+        ("int z = 0; for (int i=0; i<n; ++i) z += f ? f(i) : i; return z;", 78, 91),
+        ("int z = n; if (f) z = f(n); if (g) z -= g(n); return z+29;", 42, 29),
+    ]
+    for isa, opt, frame in product(["rv64g", "rv64gc"], ["1", "2", "s"], [False, True]):
+        cc = [gcc, "-march="+isa, "-mabi=lp64d", "-O"+opt, "-ffreestanding",
+              "-fno-pic", "-mcmodel=medlow", "-c"]
+        cc += (["-fasynchronous-unwind-tables", "-funwind-tables"] if frame else
+               ["-fno-asynchronous-unwind-tables", "-fno-unwind-tables"])
+        run(*cc, "-x", "assembler", "-o", "start.o", "-", source="""
+.globl _start
+_start:
+    li a0,13
+    call worker
+    li a7,93
+    ecall
+""")
+        run(*cc, "-x", "c", "-o", "other.o", "-", source="int other(int n) {return n+29;}\n")
+        run(*cc, "-x", "c", "-o", "defs.o", "-",
+            source="int f(int n) {return n+1;} int g(int n) {return n+1;}\n")
+        for i, (body, missing, defined) in enumerate(variants):
+            name = f"{isa}-O{opt}-frames-{frame}-{i}"
+            source = declarations + "int worker(int n) {" + body + "}\n"
+            run(*cc, "-x", "c", "-o", "worker.o", "-", source=source)
+            files = ["--gc-sections", "start.o", "worker.o", "other.o"]
+            compare(name+"-missing", files, frame=frame, expected=missing)
+            compare(name+"-defined", [*files, "defs.o"], frame=frame, expected=defined)
