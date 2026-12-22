@@ -84,11 +84,39 @@ def validateTable (b : ByteArray) (f : FileInfo) (s : Section) : Except String U
       need (t.flags == 0 && t.kind == 1 && s.flags &&& 2 == 0 &&
         (ascii ".debug_").isPrefixOf name) "expected allocated RELA target"
 
+/-- The ELF group reader checks the signature and section bounds.
+Check the reciprocal SHF_GROUP flags and keep a grouped relocation
+table with its target. Member ids already contain the input ordinal. -/
+def validGroups (f : FileInfo) (idx : Nat) (groups : List LinkResolve.Group) : Bool :=
+  let id := fun n => n + LinkIndex.stride * idx
+  let members := groups.flatMap LinkResolve.Group.sections
+  decide members.Nodup && f.sections.all fun s =>
+    let group := groups.find? (fun g => g.sections.contains (id s.index))
+    (s.flags.testBit 9 == group.isSome) &&
+    (group.isNone || (s.kind != 17 && (s.flags.testBit 1 || s.kind == 4))) &&
+    (s.kind != 4 || group == groups.find? (fun g => g.sections.contains (id s.info)))
+
+/-- COMDAT selection precedes both GC and layout. Eliminating a code
+contribution removes the FDE for that contribution as well. -/
+def dropGroups (lost : List Nat) (f : ObjectFile) : ObjectFile :=
+  let dropped := f.parts.filter fun p => lost.contains p.block.id
+  {f with parts := f.parts.filter fun p => !lost.contains p.block.id
+          frames := f.frames.filter fun r => !lost.contains r.code
+          discarded := f.discarded ++ dropped.map (·.block.id % LinkIndex.stride)}
+
+def competingGroups (files : List ObjectFile) := files.flatMap (·.owner.groups)
+
+def selectGroups (files : List ObjectFile) :=
+  files.map (dropGroups (LinkResolve.losers [] (competingGroups files)))
+
 def read (files : List ByteArray) (idx : Nat) (b : ByteArray) (tls : Bool := false)
     (checkedGroups : Nat := 0) : Except String ObjectFile := do
   let f ← readInfoAs 8 1 b
   let md ← LinkObjects.metadata idx b (if tls then .runtime else .reference) f (allowIfunc := true)
-  need (md.object.sectionGroups.length == checkedGroups) "unsupported relocation or group"
+  if tls then
+    need (md.object.sectionGroups.length == checkedGroups) "unsupported relocation or group"
+  else
+    need (validGroups f idx md.object.sectionGroups) "invalid dynamic section group"
   let mut parts := []
   let mut frames := []
   for s in f.sections do

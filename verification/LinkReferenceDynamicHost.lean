@@ -17,7 +17,7 @@ def branch (j : Job) (sym : Nat) :=
 the imported type, so that a same-named data object cannot be called. -/
 def Kind (j : Job) (k : Nat) (i : Import) (r : DynSym) :=
   let ty := r.info%16
-  (r.info/16 = 1 ∨ r.info/16 = 2) ∧ r.shndx < 0xff00 ∧ (ty = 1 ∨ ty = 2) ∧ (i.kind = 0 ∨ i.kind = ty) ∧
+  (r.info/16 = 1 ∨ r.info/16 = 2 ∨ r.info = 0xa1) ∧ r.shndx < 0xff00 ∧ (ty = 1 ∨ ty = 2) ∧ (i.kind = 0 ∨ i.kind = ty) ∧
     (branch j k → ty = 2)
 
 instance (j k i r) : Decidable (Kind j k i r) := by

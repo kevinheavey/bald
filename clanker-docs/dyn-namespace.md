@@ -56,6 +56,26 @@ selection use the [ordinary resolution rules](dyn-group.md).
   can terminate the process. `LD_BIND_NOT` suppresses the lazy write
   while keeping the lookup dependency.
 
+## GNU unique data
+
+Each namespace has its own [table](../verification/DynNamespaceUnique.lean).
+First, search the ordinary scope with the request's version and visibility.
+When the winner is STB_GNU_UNIQUE, the first such selection of that name
+fixes the data address and makes its owner permanent. An unused definition
+alone does neither. A subsequent local group selecting a unique definition
+gets the registered address and pins the original provider. Other symbols
+in that provider remain subject to ordinary scope lookup. The replay checks
+this redirection against the actual winner of every initial relocation.
+
+The `unique` field of a replay snapshot records names, owners and addresses.
+`Valid.canonical` ties each entry to a definition in a live frame and a
+permanent root. `Added.unique` gives the lookup result after each successful
+load. A failed open leaves the previous table intact. The
+[glibc comparison](../verification/dyn_namespace_unique.py) observes both
+the mapped files and the actual relocation words after every operation.
+
+## Replay guarantees
+
 [History.atIndex](../verification/DynNamespaceHistory.lean) gives the
 transition and validated state at every operation. `Valid.resident`
 equates membership with reachability. `Transition.call` specifies

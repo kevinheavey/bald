@@ -59,7 +59,9 @@ private def view {c : Catalog} (st : Namespace.State c) (f : Frame c) : Json :=
 
 private def snapshot {c : Catalog} (r : Event × Namespace.State c) :=
   let st := r.2
-  Json.mkObj (outcome r.1 ++ [("globals",toJson (st.globals.map label)),
+  let unique := st.unique.map fun s => Json.mkObj [("name",toJson (label s.name)),
+    ("owner",toJson (label s.owner)),("address",toJson s.addr)]
+  Json.mkObj (outcome r.1 ++ [("unique",toJson unique),("globals",toJson (st.globals.map label)),
     ("handles",toJson (st.handles.map label)),("permanent",toJson (st.permanent.map label)),
     ("frames",toJson (st.frames.map (view st)))])
 

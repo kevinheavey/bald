@@ -535,8 +535,21 @@ one for each distinct output label and offset. These words follow the
 symbolic GLOB_DAT slots. The proof shows the two regions are disjoint
 and gives the value in each local word at any bias and relocation order.
 
-The ordinary reader rejects groups, relocations
-into .bss and unsupported allocated sections.
+The [ordinary reader](../verification/LinkReferenceDynamicPack.lean)
+checks SHF_GROUP membership in both directions. Each grouped relocation
+table belongs with its target. COMDAT selection removes later groups with
+the same signature, including associated frame records, before packing.
+[Collection](../verification/LinkReferenceDynamicGcOrdinaryProofs.lean)
+keeps the other members of a live group even without explicit references.
+Ordinary groups with no GRP_COMDAT bit participate only in collection.
+
+GNU C++ inline variables can use STB_GNU_UNIQUE. A defined object with
+this binding is strong after group selection. The writer preserves its
+binding and sets the GNU OS/ABI marker. The [namespace replay](dyn-namespace.md)
+checks the first selected definition across local groups. The
+[tests](../verification/link_dynamic_unique.py) include weak inline
+variables, grouped functions with unwind records, both input orders
+and malformed groups. Relocations into .bss remain unsupported.
 
 By default [import selection](../verification/LinkReferenceDynamicImports.lean)
 retains every direct library as a DT_NEEDED entry in command order.

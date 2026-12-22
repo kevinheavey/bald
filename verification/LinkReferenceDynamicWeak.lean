@@ -8,7 +8,7 @@ open Relr.Elf Relr.Elf.Objects
 
 def mergeVisibility (a b : Nat) := if a == 0 then b else if b == 0 then a else min a b
 
-def strong (s : Objects.Symbol) := s.binding == 1
+def strong (s : Objects.Symbol) := s.binding == 1 || s.binding == 10
 
 def selectDefinition (rows : List Objects.Symbol) :=
   (rows.find? strong).or rows.head?

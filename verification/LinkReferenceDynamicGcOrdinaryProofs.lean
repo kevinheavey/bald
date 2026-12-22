@@ -1,3 +1,4 @@
+import LinkResolveCorrect
 import LinkReferenceDynamicGcOrdinary
 import LinkReferenceDynamicGcRuntimeProofs
 
@@ -26,6 +27,28 @@ theorem edge (hf : f ∈ p.files) (ha : a ∈ f.parts) (live : Reach (graph p re
   refine .edge live (List.mem_flatMap.mpr ⟨f,hf,List.mem_flatMap.mpr ⟨a,ha,
     List.mem_append_right _ (List.mem_filterMap.mpr ⟨row,hr,?_⟩)⟩⟩)
   simp [sym,hit]
+
+/-- A live allocated member retains every other member, including
+data without any relocation to it. -/
+theorem together (hf : f ∈ p.files) (ha : a ∈ f.parts)
+    (live : Reach (graph p required) a.block.id)
+    {g : LinkResolve.Group} (group : g ∈ f.owner.sectionGroups)
+    (owner : a.block.id ∈ g.sections) {id : Nat} (member : id ∈ g.sections) :
+    Reach (graph p required) id :=
+  .edge live (List.mem_flatMap.mpr ⟨f,hf,List.mem_flatMap.mpr ⟨a,ha,
+    List.mem_append_left _ (List.mem_append_right _ (List.mem_flatMap.mpr
+      ⟨g,List.mem_filter.mpr ⟨group,by simpa using owner⟩,List.mem_map.mpr ⟨id,member,rfl⟩⟩))⟩⟩)
+
+/-- A discarded contribution or frame must belong to a later COMDAT
+group with the same signature. Ordinary groups never compete. -/
+theorem selected {fs : List Batch.ObjectFile} {idx : Nat} {k : Batch.ObjectFile}
+    (orig : fs[idx]? = some f) (chosen : (Batch.selectGroups fs)[idx]? = some k) :
+    k.data = f.data ∧ k.info = f.info ∧
+    (∀ t, t ∈ k.parts ↔ t ∈ f.parts ∧ ¬LinkResolve.Masked [] (Batch.competingGroups fs) t.block.id) ∧
+    (∀ r, r ∈ k.frames ↔ r ∈ f.frames ∧ ¬LinkResolve.Masked [] (Batch.competingGroups fs) r.code) := by
+  simp [Batch.selectGroups,orig] at chosen
+  subst k
+  simp [Batch.dropGroups,LinkResolve.losers_exact]
 
 theorem collected {k : Batch.ObjectFile} {idx : Nat}
     (orig : p.files[idx]? = some f) (kept : (retained p required)[idx]? = some k) :

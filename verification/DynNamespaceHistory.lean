@@ -126,7 +126,7 @@ theorem History.cached (h : History st ops log) (ord : i ≤ j) (bound : j ≤ l
     (done : f.image.slots.pending a = false) :
     g.image.slots.pending a = false ∧
     peek 8 g.image.slots.mem a = peek 8 f.image.slots.mem a ∧
-    ∀ xs k, installed f.policy c.config.bindNot f.obj (c.symbols f.initial) f.calls a = some xs →
+    ∀ xs k, installed f.policy c.config.bindNot f.obj f.symbols f.calls a = some xs →
       provider f.policy xs s = some k →
       ∃ x ∈ (after st log i).frames, x.key = k ∧
         ∃ y ∈ (after st log j).frames, y.key = k ∧ y.generation = x.generation := by

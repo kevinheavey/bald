@@ -11,6 +11,7 @@ structure State (c : Catalog) where
   handles : Names := []
   permanent : Names := []
   frames : List (Frame c) := []
+  unique : Unique.Table := []
 
 variable {c : Catalog}
 
@@ -41,22 +42,36 @@ instance (st : State c) : Decidable (Listed st) := by
   unfold Listed
   infer_instance
 
+/-- A canonical name denotes a real definition in a permanently
+resident image. Failed opens cannot leave a dangling entry. -/
+def Registered (st : State c) :=
+  (st.unique.map Symbol.name).Nodup ∧
+    ∀ s ∈ st.unique, s.unique ∧ s.owner ∈ st.permanent ∧
+      ∃ f ∈ st.frames, f.key = s.owner ∧ s ∈ f.obj.symbols
+
+instance (st : State c) : Decidable (Registered st) := by unfold Registered; infer_instance
+
 structure Valid (st : State c) : Prop where
   listed : Listed st
+  registered : Registered st
   retained : ∃ xs, discover st.root st.nodes = .ok xs ∧ ∀ k ∈ st.keys, k ∈ xs
 
 def validate (st : State c) : Except String (PLift (Valid st)) := do
-  if listed : Listed st then
+  if listed : Listed st ∧ Registered st then
     match disc : discover st.root st.nodes with
     | .error e => throw e
     | .ok xs =>
-      if all : ∀ k ∈ st.keys, k ∈ xs then return ⟨listed,xs,disc,all⟩
+      if all : ∀ k ∈ st.keys, k ∈ xs then return ⟨listed.1,listed.2,xs,disc,all⟩
       throw "unreachable object still resident"
   throw "inconsistent handle, scope or relocation dependency"
 
 variable {st : State c} {key : NameBytes} {f : Frame c}
 
 theorem Frame.named (f : Frame c) : f.key ≠ [] := (c.compatible _ f.home.present).2.2
+
+theorem Valid.canonical (h : Valid st) {s : Symbol} (hit : Unique.find st.unique key = some s) :
+    s.unique ∧ s.owner ∈ st.permanent ∧ ∃ f ∈ st.frames, f.key = s.owner ∧ s ∈ f.obj.symbols :=
+  h.registered.2 _ (List.mem_of_find?_eq_some hit)
 
 theorem Valid.unique (h : Valid st) : st.keys.Nodup := by
   obtain ⟨_,disc,_⟩ := h.retained
@@ -122,7 +137,7 @@ theorem Valid.present (h : Valid st) (mem : f ∈ st.frames)
 
 theorem Valid.cached (h : Valid st) (mem : f ∈ st.frames) {a : Nat} {s : Symbol}
     (hr : ⟨a,.jump s⟩ ∈ f.obj.rs) {xs : List Symbol}
-    (cached : installed f.policy c.config.bindNot f.obj (c.symbols f.initial) f.calls a = some xs)
+    (cached : installed f.policy c.config.bindNot f.obj f.symbols f.calls a = some xs)
     (won : provider f.policy xs s = some key) : st.live key :=
   h.pinned mem (f.trace.boundPin hr cached won)
 

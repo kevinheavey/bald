@@ -74,7 +74,7 @@ def symbols (files : List ObjectFile) (gs : List Group) (version : Option Name)
     need (rows.all (·.other ≤ 3)) "unsupported dynamic visibility"
     need (decide (rows.map Objects.Symbol.name).Nodup) "duplicate input name"
     let (refs,defs) := rows.partition (·.sect == 0)
-    need (defs.all fun d => [1,2].contains d.binding) "unsupported regular binding"
+    need (defs.all fun d => LinkObjects.externalBinding .reference d) "unsupported regular binding"
     definitions := (← defs.mapM (rebase gs i)) :: definitions
     let (anchor,other) := refs.partition (·.name == ascii "_GLOBAL_OFFSET_TABLE_")
     need (anchor.all fun s => s.info == 16 && s.other == 0 && s.value == 0 && s.size == 0)
@@ -189,7 +189,7 @@ def references (syms : Symbols) (gs : List Group) (pie : Bool) (binding : LocalB
             (s.value : Int) + LinkLayout.signed64 addend + 4 < sec.size))
           "expected startup function"
       return ← localAction b target x t p
-    need ([1,2].contains s.binding) "expected global relocation"
+    need (LinkObjects.externalBinding .reference s) "expected global relocation"
     let some sym := syms.indices.lookup s.name | throw "missing dynamic symbol"
     if routine && sym ≤ syms.imports.length then
       need (syms.kind sym == some 2 && !(syms.imports[sym-1]?).any syms.weak.contains)
@@ -313,6 +313,6 @@ def inputs (soname : Name) (version interp : Option Name) (objects : List ByteAr
     (boot : Startup := {}) (script : VersionScript := {}) (binding : LocalBinding := .ordinary) :
     Except String Input := do
   let files ← objects.indexed.mapM (fun (i,b) => read objects i b boot.tls)
-  assemble soname version interp files libs runtime boot script binding
+  assemble soname version interp (selectGroups files) libs runtime boot script binding
 
 end LinkReference.Dynamic.Batch
