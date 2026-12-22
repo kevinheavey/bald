@@ -3010,6 +3010,25 @@ placements from the entry and relocation graph alone.
    The address model assumes stable live storage. It does not check
    allocator internals or raw pointer lifetimes.
 
+   The [translated shard selector](../verification/aeneas/LinkArchiveShards.lean)
+   uses one shard for fewer than 16,384 definitions and sixteen
+   otherwise. For a [single shard](../verification/aeneas/LinkArchiveSingle.lean)
+   all names start in the same bucket directory. Clearing the low four
+   bits for routing preserves the Bloom bit. The [physical query](../verification/aeneas/LinkArchiveDirect.lean)
+   uses the original hash. Every hit fits the exact definition count
+   without padding. There are no ranges, so [numbering](../verification/aeneas/LinkArchiveDirectRows.lean)
+   uses unkeyed IDs even with complete retention. In this mode the
+   confirmation and length alone must distinguish external spellings.
+
+   [The production choice](../verification/aeneas/LinkArchiveProduction.lean)
+   supplies the index, extraction state, selected rows and fresh image
+   in both cases. It counts the input’s external archive definitions,
+   with no query filter or version aliases. It assumes the caller’s
+   definition counts agree with those records. A [Rust boundary test](../crates/bald-resolve-lazy-table/tests/shard_count.rs)
+   checks the empty table, 16,383, 16,384 and 16,385 definitions at
+   one and four workers. Duplicates take up capacity and leave the
+   next ordinal unchanged.
+
    Within each file the [bucket proof](../verification/aeneas/LinkScatterRows.lean)
    gives each row a position from its shard and the number of earlier
    rows in that shard. The sixteen ranges are disjoint and cover the
