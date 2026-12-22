@@ -79,6 +79,8 @@ pub struct RelaxInputs<'a, 'link> {
     got_addr: u64,
     tp_addr: u64,
     drift: &'a Drift,
+    /// Inputs lie in `--incremental` growth slots.
+    incremental: bool,
 }
 
 impl<'a, 'link> RelaxInputs<'a, 'link> {
@@ -111,6 +113,7 @@ impl<'a, 'link> RelaxInputs<'a, 'link> {
             got_addr: layout.synthetic.got_addr,
             tp_addr: layout.synthetic.tp_addr,
             drift,
+            incremental: layout.image.incremental.uses_slots(),
         }
     }
 }
@@ -226,6 +229,22 @@ impl<'s, 'a, 'link> Section<'s, 'a, 'link> {
         value.get(flags)
     }
 
+    /// How far into its own code section `sym` lies: the most it can move
+    /// back by within its growth slot. Data does not shrink.
+    #[inline(never)]
+    fn code_offset(&self, sym: SymbolId) -> u64 {
+        let (obj, index) = match self.global(sym) {
+            None => (self.obj, sym.index()),
+            Some(Definition::Section(r)) => (&self.inputs.files[r.file.index()], r.sym.index()),
+            Some(_) => return 0,
+        };
+        obj.sym_real_section(index)
+            .and_then(|section| obj.sections.get(section.index()))
+            .filter(|section| section.sh_flags & SHF_EXECINSTR != 0)
+            .and_then(|_| obj.symbols.get(index))
+            .map_or(0, |symbol| symbol.st_value)
+    }
+
     fn tp_offset(&self, sym: SymbolId, addend: i64) -> Option<i64> {
         let (value, flags) = self.value(sym)?;
         let v = value.get(flags)?;
@@ -323,11 +342,20 @@ fn plan_section(
         // where it has them, since the target has not moved back by the
         // bytes deleted before it either — and how much it may grow by.
         let p = base + off;
-        let measure = |target: u64| {
+        let before = deleted;
+        let measure = |target: u64, code: Option<SymbolId>| {
             let margin = inputs.drift.margin(inputs.outsecs, osec, target)?;
+            // Growth slots can keep every input's base in place while the
+            // later of the two ends moves back with the code deleted before
+            // it in its own input.
+            let margin = match inputs.incremental {
+                true if target < base => margin.saturating_add(code.map_or(0, |sym| cx.code_offset(sym))),
+                true if target >= base + bytes.len() as u64 => margin.saturating_add(before),
+                _ => margin,
+            };
             Some((target.wrapping_sub(p) as i64, margin))
         };
-        let dist = |cx: &Section| measure(cx.address(sym)?.wrapping_add_signed(addend));
+        let dist = |cx: &Section| measure(cx.address(sym)?.wrapping_add_signed(addend), Some(sym));
         match rtype {
             R_LARCH_TLS_LE_HI20_R | R_LARCH_TLS_LE_ADD_R
                 if !matches!(cx.global(sym), Some(Definition::LinkerDefined))
@@ -354,7 +382,7 @@ fn plan_section(
                     && pcrel_linktime_const(inputs.files, cx.obj, cx.file, inputs.resolution, inputs.preemptible, sym)
                     && let Some(target) = cx.address(sym)
                 {
-                    let distance = measure(target.wrapping_add_signed(addend));
+                    let distance = measure(target.wrapping_add_signed(addend), Some(sym));
                     if distance.is_some_and(|(d, m)| d & 3 == 0 && reaches(d, m, -(1 << 21), 1 << 21)) {
                         remove(4, &mut deleted);
                     } else if distance.is_none_or(|(d, m)| reaches(d, m, PCALA_REACH.0, PCALA_REACH.1)) {
@@ -366,7 +394,7 @@ fn plan_section(
                 TlsDescForm::Descriptor => {
                     let target = bald_reloc_scan::target_of(cx.global_id(sym), InputSymbolId::new(cx.file, sym));
                     let slot = inputs.got_addr + inputs.got.offset_of(GotEntry::TlsDesc(target))?;
-                    if measure(slot.wrapping_add_signed(addend))
+                    if measure(slot.wrapping_add_signed(addend), None)
                         .is_some_and(|(d, m)| reaches(d, m, -(1 << 21), 1 << 21))
                     {
                         remove(4, &mut deleted);

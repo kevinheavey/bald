@@ -160,6 +160,38 @@ fn riscv_incremental_slots_hold_back_an_earlier_target_that_moves() {
     }
 }
 
+/// The same for a LoongArch `pcaddi`, whose place or target moves back
+/// within a slot that stays.
+#[test]
+fn loongarch_incremental_slots_hold_back_the_end_that_moves() {
+    let dir = &scratch_dir();
+    // Pairs before the far end, that input's size, and code before the
+    // other end in the next input.
+    for (forward, pairs, size, gap) in [(true, 135_000, 2_000_000, 64), (false, 170_000, 2_790_000, 100_000)] {
+        let (first, second) = if forward { (" la.pcrel $a0, far", "") } else { ("", " la.pcrel $a0, near") };
+        let object = |name: &str, source: &str| {
+            assemble(dir, "loongarch64", "+relax", &format!("{name}-{forward}"), source).to_str().unwrap().to_owned()
+        };
+        let fill = size - 8 * pairs;
+        let a = object(
+            "a",
+            &format!(
+                ".globl _start, near\n_start:\n.rept {pairs}\n la.pcrel $t0, _start\n.endr\n{first}\n\
+                 .space {fill}\nnear: ret\n"
+            ),
+        );
+        let b = object("b", &format!(".globl far\n.space {gap}\nfar:\n{second}\n ret\n"));
+        for personality in ["ld", "ld.lld"] {
+            let output = dir.join(format!("{forward}-{personality}"));
+            linked(dir, personality, &["--incremental", &a, &b, "-o", output.to_str().unwrap()]);
+            // The references to `_start` still relax, inside a slot that stays.
+            let near = symbol(&output, "near") - symbol(&output, "_start");
+            assert!(near < size - 3 * pairs, "{personality}: {near:#x}");
+            assert!(symbol(&output, "far") - near > 1 << 20);
+        }
+    }
+}
+
 fn disassemble(image: &Path) -> String {
     let out = Command::new("llvm-objdump").args(["-d", "--no-show-raw-insn"]).arg(image).checked_output();
     String::from_utf8(out.stdout).unwrap()
