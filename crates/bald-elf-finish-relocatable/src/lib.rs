@@ -74,7 +74,11 @@ pub fn finish<'link>(
         Default::default()
     };
     if !args.elf.linking.ld_lld {
-        bald_eh_frame_policy::partial_deletions(files, &mut deletions)?;
+        let ordered = (args.elf.script.script_sections.is_none() || args.elf.script.defsyms_only)
+            && args.elf.layout.section_order == bald_args_elf::SectionOrder::Input
+            && args.elf.layout.section_ordering.is_empty()
+            && args.elf.layout.section_ordering_script.is_none();
+        bald_eh_frame_policy::partial_deletions(files, discarded, ordered, &mut deletions)?;
     }
     let mut bin = bald_layout_bin::bin_sections(
         par,
@@ -110,6 +114,7 @@ pub fn finish<'link>(
         }
         None => None,
     };
+    bald_elf_partial_align::unwind_tails(files, &mut bin, &deletions)?;
     bald_elf_partial_align::addresses(&mut bin, &args.elf.layout.section_start, args.elf.linking.ld_lld);
     let report = opts.image.cet.execute_only_report;
     if report != bald_args_elf::CetReport::None {

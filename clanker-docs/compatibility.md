@@ -168,6 +168,15 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   lost, and a final link fails ("relocation is not in any piece") or, with
   GNU ld, aborts C++ throws. LLD mode only touches records at such gaps; GNU
   mode also folds bytes after an input's last record into it.
+  Both modes also round the output section itself up to its alignment that
+  way when it ends in a record: the next link would otherwise zero-fill the
+  same gap. This happens when GNU mode drops a discarded COMDAT copy's FDE at
+  the end (GNU ld leaves RISC-V tables unedited, so there the damage reached
+  its own final links).
+- `-r` in GNU mode keeps a zero terminator only in the last input
+  `.eh_frame`, as GNU ld does (crtend.o's ends the table of a program that
+  registers its frames). With a `-T` script or a section sort, which may
+  place that input before others, it drops them all.
 - `--gc-sections` keeps a `__patchable_function_entries` section that has
   no SHF_LINK_ORDER (GCC 9), with a warning, rather than collecting it
   silently; GNU ld refuses the link (PR 25490).

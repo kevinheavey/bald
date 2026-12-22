@@ -17,6 +17,8 @@ bald-elf-types.workspace = true
 bald-layout-bin-types.workspace = true
 bald-layout-script-types.workspace = true
 bald-arithmetic.workspace = true
+bald-layout-placement.workspace = true
+bald-output-rel-metadata.workspace = true
 
 [lints]
 workspace = true

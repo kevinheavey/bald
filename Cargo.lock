@@ -3347,8 +3347,10 @@ dependencies = [
  "bald-elf-types",
  "bald-input-types",
  "bald-layout-bin-types",
+ "bald-layout-placement",
  "bald-layout-script-types",
  "bald-output-rel-copy",
+ "bald-output-rel-metadata",
  "rustc-hash",
 ]
 
