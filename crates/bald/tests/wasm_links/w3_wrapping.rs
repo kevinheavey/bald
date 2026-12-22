@@ -1,7 +1,7 @@
 //! `--wrap` across native, LTO, archive and partial inputs, and the archive
 //! members it extracts, compared with wasm-ld.
 
-use crate::harness::{Out, TRAP_OR, W, execute, p, sorted_function_names};
+use crate::harness::{Out, TRAP_OR, W, execute, listing, p, sorted_function_names};
 use bald_test_support_wasm_objects::{LINKERS, Linker};
 use serde_json::{Value, json};
 
@@ -300,6 +300,43 @@ fn wrap_exports_and_missing_wrapper() {
         }
         let out = t.link(&[&original], &["--wrap=absent", "--export=value"], linker);
         assert_eq!(execute(&out, "e.value(41)"), 42);
+    }
+}
+
+/// Without `--gc-sections` a missing wrapper is imported where undefined
+/// functions are, and is otherwise no error unless something refers to it.
+#[test]
+fn an_unused_missing_wrapper_is_no_error_without_gc() {
+    let Some(t) = W::new() else { return };
+    let object = t.cc("wrap_unused", "int foo(void){return 1;} int run(void){return 7;}");
+    let caller = t.cc("wrap_used", "int foo(void); int user(void){return foo();}");
+    let base = ["--no-entry", "--no-gc-sections", "--wrap=foo", "--export=run", "-o"];
+    for (flags, imports) in [
+        (&[][..], 0),
+        (&["--emit-relocs"], 0),
+        (&["--allow-undefined"], 1),
+        (&["--import-undefined"], 1),
+        (&["--unresolved-symbols=import-dynamic"], 1),
+        (&["--unresolved-symbols=ignore-all"], 0),
+        (&["--warn-unresolved-symbols"], 0),
+        (&["-pie", "--experimental-pic"], 0),
+        (&["-shared", "--experimental-pic"], 0),
+    ] {
+        for linker in LINKERS {
+            // wasm-ld 23 crashes on the unused symbol under --emit-relocs.
+            if linker == LLD && flags == ["--emit-relocs"] {
+                continue;
+            }
+            let out = t.path("wrap_unused.wasm");
+            let result = t.run(linker, &[&base[..], &[p(&out), p(&object)], flags].concat());
+            assert!(result.ok() && result.stderr.is_empty(), "{linker:?} {flags:?}: {}", result.stderr);
+            let wrappers = listing(&out).0.iter().filter(|i| i.contains("__wrap_foo")).count();
+            assert_eq!(wrappers, imports, "{linker:?} {flags:?}");
+        }
+    }
+    for linker in LINKERS {
+        let failed = t.run(linker, &[&base[..], &[p(&t.path("wrap_unused.wasm")), p(&object), p(&caller)]].concat());
+        assert!(!failed.ok() && failed.stderr.contains("undefined symbol: __wrap_foo"), "{}", failed.stderr);
     }
 }
 
