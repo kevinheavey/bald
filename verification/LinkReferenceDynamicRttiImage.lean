@@ -44,7 +44,7 @@ def Entry.Bases (d : Entry) (ds : List Entry) (ps : Pointers) :=
     (d.flags = 0 ∨ d.flags = 2 ∨ d.flags = 3)) ∧
   ∀ e ∈ d.parents.indexed,
     (∃ base ∈ ds, base.name = e.2.name ∧ ps.relative (d.slot e.1) base.address) ∧
-    if d.form == 1 then e.2.offset = 0 ∧ e.2.isVirtual = false
+    if d.form == 1 then e.2.offset = 0 ∧ e.2.isVirtual = false ∧ e.2.isPublic = true
     else ps.constant (d.slot e.1+8) e.2.word ∧ e.2.valid
 
 def Entry.extent (d : Entry) :=
