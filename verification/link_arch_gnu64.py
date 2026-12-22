@@ -4,10 +4,10 @@ from pathlib import Path
 import shutil
 import struct
 
-from link_arch_audit import audit_damage
+from link_arch_audit import audit_damage, stripped
 from link_arch_cross import program
 from link_arch_frames import frame_section
-from link_reference_tools import at, run
+from link_reference_tools import at, run, symbols
 
 
 POWER = """
@@ -47,6 +47,57 @@ int worker(void) { return add(answer) + 1; }
 """
 
 
+SLOT = """
+.abiversion 2
+.globl worker
+.type worker, @function
+worker:
+  addis 2,12,.TOC.-worker@ha
+  addi 2,2,.TOC.-worker@l
+.localentry worker, .-worker
+  addis 3,2,.Lslot@toc@ha
+  ld 3,.Lslot@toc@l(3)
+  lwa 3,0(3)
+  blr
+.section .toc,"aw",@progbits
+.balign 8
+.Lslot:
+  .quad answer
+.section .rodata,"a"
+.globl answer
+answer:
+  .long 42
+"""
+
+
+def toc_pointer(args, gcc, ld, start):
+    slot = "ppc-gnu-slot.o"
+    run(gcc, "-c", "-x", "assembler", "-", "-o", slot, source=SLOT)
+    for flag in ["--relax", "--no-relax", "--gc-sections"]:
+        opts = [flag, start, slot]
+        name = "ppc-toc-pointer" + flag
+        image, syms = program(args, "ppc64le", 21, name, opts, gnu=ld)
+        audit_damage(args.ref, opts, image, [at(image, syms[".TOC."]-32768+8)])
+        linked = name + ".gnu"
+        out = Path(linked).read_bytes()
+        base = symbols(linked)["worker"][0]
+        audit_damage(args.ref, opts, out, [at(out, base+i) for i in [0, 4, 8, 10, 12, 14]])
+        phoff, = struct.unpack_from("<Q", out, 32)
+        count, = struct.unpack_from("<H", out, 56)
+        for h in range(phoff, phoff+56*count, 56):
+            if (struct.unpack_from("<II", out, h) != (1, 6) or
+                    struct.unpack_from("<QQ", out, h+32) != (0, 0)):
+                continue
+            # GNU ld deleted the word. Neither a different load nor
+            # an input containing unrelated bytes can use this rule.
+            audit_damage(args.ref, opts, out, [h+4, h+16, h+40])
+            run(gcc, "-c", "-x", "assembler", "-", "-o", "ppc-gnu-extra.o",
+                source=SLOT.replace(".quad answer", ".quad answer, 5"))
+            Path("bare-toc").write_bytes(stripped(out))
+            for mode, path in [("--audit", linked), ("--audit-stripped", "bare-toc")]:
+                run(args.ref, mode, path, flag, start, "ppc-gnu-extra.o", failure="uncaught exception")
+
+
 def gnu_cross(args):
     for target, qemu, machine, entry in [
         ("powerpc64le", "ppc64le", 21, POWER),
@@ -60,6 +111,8 @@ def gnu_cross(args):
             continue
         start = target + "-gnu-start.o"
         run(gcc, "-c", "-x", "assembler", "-", "-o", start, source=entry)
+        if machine == 21:
+            toc_pointer(args, gcc, ld, start)
         for variant in ["pic", "no-pic", "frame"]:
             frame = variant == "frame"
             stem = target + "-gnu-" + variant

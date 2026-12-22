@@ -674,6 +674,13 @@ both immediates. The [proof](../verification/LinkReferencePPC64SetupProofs.lean)
 relates the observed value to both register fields, the loaded words
 and the two input relocations.
 
+GNU ld can also delete a [fully bypassed pointer](../verification/LinkReferencePPC64Omit.lean).
+This requires a matching empty writable load at the TOC origin minus
+32 KiB. The [eligibility proof](../verification/LinkReferencePPC64OmitProofs.lean)
+requires one anonymous ADDR64 word, no other content and no remaining
+relocation that targets its section. Both audits still check the
+prologues, direct address calculations and target data.
+
 The [ABI table proofs](../verification/LinkReferenceAbiTables.lean)
 keep string and section offsets stable. The
 [instruction proofs](../verification/LinkReferencePPC64Proofs.lean)
