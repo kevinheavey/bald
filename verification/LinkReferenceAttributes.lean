@@ -1,8 +1,8 @@
 import LinkReferenceBytes
 
 /-! GNU retention is a root after archive and COMDAT selection. The
-reference linker may leave mergeable constants unshared. Each live
-input unit then appears intact at the section's load address. -/
+reference linker may leave mergeable constants unshared. Relocated units
+keep their fields. Other bytes come directly from the input. -/
 namespace LinkReference
 open LinkResolve LinkLayout LinkObjects LinkPlan Relr.Elf Relr.Elf.Objects Relr.Mapping
 set_option maxRecDepth 4096
@@ -92,50 +92,48 @@ theorem retained_input (ok : prepare r = .ok j) {ms} (archive : r.members = .ok 
   retained_root ok archive slot read selectedFile sec nonempty alloc included
     (by simp [retainedFlag,flag]) (.inr (.inl (by intro eq; rw [eq] at flag; contradiction)))
 
+/-- Relocations replace bytes of a fixed-width entry in place. A string
+has no such fields, so its terminating unit cannot change. -/
+def MergePayload (j : Job) (l : Layout) (out : ByteArray) (p : Part)
+    (idx : Nat) (b : ByteArray) (f : FileInfo) (s : Section) :=
+  0 < s.stride ∧ s.size % s.stride = 0 ∧
+  (s.flags &&& 32 ≠ 0 → tablesFor f s = [] ∧ number b (s.start+s.size-s.stride) s.stride = 0) ∧
+  Initialized j l out p idx b f s
+
 theorem merge_bytes_of_load (ok : prepare r = .ok j) {out : ByteArray} {l : Layout}
-    (read : ∀ a ∈ sites j.source (oracle j.source.input),
-      let f := place l (oracle j.source.input) a
-      memory out f.place f.width = f.write.bytes.map some)
-    {inputs} (src : Origin inputs p idx b f s) (mem : p ∈ j.parts)
-    (merge : s.flags &&& 16 ≠ 0) :
-    0 < s.stride ∧ s.size % s.stride = 0 ∧
-    (s.flags &&& 32 ≠ 0 → number b (s.start+s.size-s.stride) s.stride = 0) ∧
-    ∀ i < s.size, loadedByte (segments out) (bytes out) ((atId l p.block.id).address+i) =
-      some (bytes b (s.start+i)) := by
+    (read : ReadsFields j l out) {inputs} (src : Origin inputs p idx b f s) (mem : p ∈ j.parts)
+    (merge : s.flags &&& 16 ≠ 0) : MergePayload j l out p idx b f s := by
   have allowed := (attributes src).flags
   simp only [flagsOk,validFlags,bne_iff_ne.mpr merge,Bool.not_true,Bool.false_or,Bool.and_eq_true,
     Bool.or_eq_true,Bool.not_eq_true',beq_iff_eq,List.isEmpty_iff,decide_eq_true_eq] at allowed
-  obtain ⟨_,⟨⟨⟨⟨⟨_,kind⟩,stride⟩,width⟩,empty⟩,last⟩⟩ := allowed
+  obtain ⟨_,⟨⟨⟨⟨_,kind⟩,stride⟩,width⟩,last⟩⟩ := allowed
   refine ⟨stride,width,?_,?_⟩
   · intro strings
-    exact (last.resolve_left (by rw [bne_iff_ne.mpr strings];decide)).2
+    obtain ⟨⟨empty,_⟩,zero⟩ := last.resolve_left (by rw [bne_iff_ne.mpr strings];decide)
+    exact ⟨empty,zero⟩
   have init : p.zeroFill = false := by
     have type := src.2.2.2.2.2.2.1
     cases h : p.zeroFill <;> simp [kind,h] at type ⊢
   obtain ⟨_,_,parts,_,_⟩ := prepared ok
   have live := List.mem_map_of_mem (f := Part.block) mem
   rw [parts] at live
-  obtain ⟨_,extent,rs,fill,rows⟩ := exact_rows src init
-  have no : rs = [] := List.length_eq_zero_iff.mp (by simpa [activeRows,rowOffsets,offsetsOf,empty] using rows.2.1)
-  intro i lt
-  have site : literal b s p.block.id i ∈ sites j.source (oracle j.source.input) := by
-    refine List.mem_flatMap.mpr ⟨p.block,live,?_⟩
-    rw [fill,no,completeSites]
-    exact List.mem_append_right _ (List.mem_map_of_mem (List.mem_filter.mpr
-      ⟨List.mem_range.mpr lt,by simp⟩))
-  have eq := read _ site
-  dsimp only at eq
-  rw [literalByte b s _ i (by omega)] at eq
-  change memory out ((atId l p.block.id).address + i) 1 = _ at eq
-  simpa [memory] using eq
+  exact initialized_of_load read live src init
+
+/-- In particular, every byte of a constant with no active RELA row
+still comes from the original input file, including all string units. -/
+theorem MergePayload.literal {out l} (payload : MergePayload j l out p idx b f s)
+    (empty : activeRows b s (rowOffsets f s) = []) {i : Nat} (lt : i < p.size) :
+    loadedByte (segments out) (bytes out) ((atId l p.block.id).address+i) =
+      some (bytes b (s.start+i)) := by
+  obtain ⟨_,_,rs,rows,_,read⟩ := payload.2.2.2
+  have no : rs = [] := List.length_eq_zero_iff.mp (by simpa [empty] using rows.2.1)
+  obtain ⟨v,stored,equal⟩ := read i lt
+  rw [no] at equal
+  exact stored.trans (congrArg some equal)
 
 theorem merge_bytes (ok : prepare r = .ok j) {out l} (file : Implements j l out)
     {inputs} (src : Origin inputs p idx b f s) (mem : p ∈ j.parts)
-    (merge : s.flags &&& 16 ≠ 0) :
-    0 < s.stride ∧ s.size % s.stride = 0 ∧
-    (s.flags &&& 32 ≠ 0 → number b (s.start+s.size-s.stride) s.stride = 0) ∧
-    ∀ i < s.size, loadedByte (segments out) (bytes out) ((atId l p.block.id).address+i) =
-      some (bytes b (s.start+i)) := by
-  exact merge_bytes_of_load ok (fun _ m => (loaded file (supported ok) m).2) src mem merge
+    (merge : s.flags &&& 16 ≠ 0) : MergePayload j l out p idx b f s :=
+  merge_bytes_of_load ok (fun _ m => (loaded file (supported ok) m).2) src mem merge
 
 end LinkReference

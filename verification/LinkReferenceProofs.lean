@@ -251,6 +251,8 @@ run_cmd do
       ``LinkPlan.AddressIndex.covered_checked, ``layout_indexed,
       ``withBases_eq, ``registered_iff, ``all_placements, ``Pic.usesGot_indexed,
       ``LinkObjects.SectionAudit.matching_rows,
+      ``Sharing.relocated_apart, ``LinkObjects.RecordAt.nonliteral,
+      ``MergePayload.literal, ``Entities.relocated_whole, ``initialized_of_load,
       ``LinkObjects.groupName_source, ``LinkObjects.groupName_small,
       ``LinkObjects.Declarations.group_rows, ``LinkObjects.Declarations.ordinary_rows,
       ``LinkObjects.indexed_declarations, ``LinkObjects.input_facts, ``LinkObjects.loaded_units, ``LinkObjects.indexed_selection,

@@ -9,7 +9,12 @@ set_option maxRecDepth 4096
 
 variable {j : Job} {l : Layout} {out : ByteArray}
 
-theorem fieldByte {a : Site} (ok : Implements j l out) (scope : Supported j)
+def ReadsFields (j : Job) (l : Layout) (out : ByteArray) :=
+  ∀ a ∈ sites j.source (oracle j.source.input),
+    let f := place l (oracle j.source.input) a
+    memory out f.place f.width = f.write.bytes.map some
+
+theorem fieldByte_of_load {a : Site} (load : ReadsFields j l out)
     (site : a ∈ sites j.source (oracle j.source.input)) {i : Nat}
     (hit : coversByte a i) :
     let f := place l (oracle j.source.input) a
@@ -24,10 +29,18 @@ theorem fieldByte {a : Site} (ok : Implements j l out) (scope : Supported j)
     omega
   rw [pos]
   refine ⟨_,?_,List.getElem?_eq_getElem fits⟩
-  have m : memory out f.place f.width = f.write.bytes.map some := (loaded ok scope site).2
+  have m : memory out f.place f.width = f.write.bytes.map some := load a site
   have len : i - a.offset < (memory out f.place f.width).length := by simp [memory,lt]
   exact (by simpa only [memory,List.getElem_map,List.getElem_range] using
     List.getElem_of_eq m len)
+
+theorem fieldByte {a : Site} (ok : Implements j l out) (scope : Supported j)
+    (site : a ∈ sites j.source (oracle j.source.input)) {i : Nat}
+    (hit : coversByte a i) :
+    let f := place l (oracle j.source.input) a
+    ∃ v, loadedByte (segments out) (bytes out) ((atId l a.owner).address + i) = some v ∧
+      f.write.bytes[i - a.offset]? = some v :=
+  fieldByte_of_load (fun _ m => (loaded ok scope m).2) site hit
 
 theorem literalByte (b : ByteArray) (s : Section) (id i : Nat)
     (inside : s.start+i < b.size) :
@@ -54,7 +67,7 @@ def Initialized (j : Job) (l : Layout) (out : ByteArray) (p : Part)
         let field := place l (oracle j.source.input) a
         field.write.bytes[i - a.offset]? = some v
 
-theorem initialized {inputs p idx b f s} (ok : Implements j l out) (scope : Supported j)
+theorem initialized_of_load {inputs p idx b f s} (load : ReadsFields j l out)
     (live : p.block ∈ kept j.source (oracle j.source.input))
     (src : Origin inputs p idx b f s) (init : p.zeroFill = false) :
     Initialized j l out p idx b f s := by
@@ -72,7 +85,7 @@ theorem initialized {inputs p idx b f s} (ok : Implements j l out) (scope : Supp
     obtain ⟨_,_,record⟩ := rows.record mem
     have owner := record.owner
     have hit := List.find?_some h
-    obtain ⟨v,read,byte⟩ := fieldByte ok scope (all a mem) hit
+    obtain ⟨v,read,byte⟩ := fieldByte_of_load load (all a mem) hit
     rw [owner] at read
     exact ⟨v,read,byte⟩
   | none =>
@@ -89,9 +102,15 @@ theorem initialized {inputs p idx b f s} (ok : Implements j l out) (scope : Supp
         ⟨i,List.mem_filter.mpr ⟨List.mem_range.mpr inside,by simp [missing]⟩,rfl⟩)
     have hit : coversByte a i := by
       simp [coversByte,a,literal,Kind.form,Form.width]
-    obtain ⟨v,read,byte⟩ := fieldByte ok scope site hit
+    obtain ⟨v,read,byte⟩ := fieldByte_of_load load site hit
     rw [show a = literal b s p.block.id i from rfl,literalByte b s _ i (by omega)] at byte
     exact ⟨v,read,by simpa [a,literal] using byte.symm⟩
+
+theorem initialized {inputs p idx b f s} (ok : Implements j l out) (scope : Supported j)
+    (live : p.block ∈ kept j.source (oracle j.source.input))
+    (src : Origin inputs p idx b f s) (init : p.zeroFill = false) :
+    Initialized j l out p idx b f s :=
+  initialized_of_load (fun _ m => (loaded ok scope m).2) live src init
 
 def ZeroStorage (l : Layout) (out : ByteArray) (p : Part) :=
   ∀ i < p.size,

@@ -519,8 +519,8 @@ def validFlags (mode : ReadMode) (b : ByteArray) (f : FileInfo) (sec : Section) 
     orderedOk b f sec && (sec.flags &&& inputMask mode b sec) == sec.flags &&
       (!strings || merge) &&
       (!merge || (sec.flags &&& 7 == 2 && sec.kind == 1 && sec.stride > 0 &&
-        sec.size % sec.stride == 0 && tables.isEmpty &&
-        (!strings || ([1,2,4,8].contains sec.stride &&
+        sec.size % sec.stride == 0 &&
+        (!strings || (tables.isEmpty && [1,2,4,8].contains sec.stride &&
           number b (sec.start+sec.size-sec.stride) sec.stride == 0))))
 
 /-- Only ASCII C identifiers admit automatic section bounds. -/

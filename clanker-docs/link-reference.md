@@ -571,6 +571,15 @@ and entry sizes. The shared address must respect both the entry width
 and the input's alignment. Differently named `.rodata.*` inputs can
 share storage. The reference uses the host section's name.
 
+Fixed-width constants can contain static relocations. Two pointer
+tables can have identical input bytes and refer to different symbols.
+[The entry pass](../verification/LinkReferenceEntityProofs.lean) keeps
+a contribution with such fields intact. The [sharing proof](../verification/LinkReferenceSharingProofs.lean)
+requires separate storage for it. Both audits check the relocated
+values and the surrounding literal bytes. [Tests](../verification/link_reference_relocated_constants.py)
+cover direct inputs and archive extraction under GC, including an
+image in which one pointer was copied over another.
+
 A placement script controls the position of each contribution.
 Scripted links and runtime images, including TLS and compacted unwind
 data, keep separate copies.
@@ -1998,8 +2007,10 @@ exception data.
   of `SHF_EXCLUDE` survives GC
   exactly when its object is selected and its group survives. Marking a
   section does not extract a dormant archive member. In the same module,
-  `merge_bytes` proves that every byte of a live mergeable contribution
-  appears at the corresponding offset in memory.
+  `merge_bytes` traces each byte of a live mergeable contribution in
+  memory to its input byte or the corresponding relocation field.
+  `MergePayload.literal` recovers byte equality for tables with no
+  relocations.
 * [published_global](../verification/LinkReferencePublished.lean) proves
   the converse for the output table. Every global row identifies a
   selected definition with the same value, size, type and binding.
@@ -3387,8 +3398,9 @@ power-of-two alignments up to 2^46, an end address below
 2^47 and an ELF program table fitting in 65536 bytes. A zero section
 alignment is equivalent to one. COMMON requires a positive alignment.
 For mergeable read-only constants, the reference accepts whole
-fixed-width units without relocations.
-String sequences must end in a zero code unit of width 1, 2, 4 or 8.
+fixed-width units with or without static relocations.
+String sequences must be free of relocation tables and end in a zero
+code unit of width 1, 2, 4 or 8.
 The producer and audits allow [shared storage](#mergeable-strings-and-constants)
 for whole contributions and for [individually referenced entries](#independent-merge-entries).
 Every nonempty lazy archive needs a [GNU index](../verification/LinkAr.lean)
