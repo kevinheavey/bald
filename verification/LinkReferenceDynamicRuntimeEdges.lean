@@ -65,7 +65,7 @@ def landings (s : Scan x b) (ref : Bool) (vs : List Visit) (k : Nat) :=
   let covered := (vs.map Visit.caller).filter fun p => covers p.label k 1
   if !covered.isEmpty then covered else
     (x.labels.filter fun f => covers f k 1).filterMap fun f =>
-      (position x s.obj (symbols s.obj) ref f).toOption
+      (position x s.obj s.syms ref f).toOption
 
 def Landing (s : Scan x b) (ref : Bool) (p : Position) (vs : List Visit) (r : Direct) :=
   let off := (r.value : Int) + r.addend + 4

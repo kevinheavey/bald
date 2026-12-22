@@ -94,7 +94,7 @@ structure Locals (s : Scan x b) (v : Template) (ref : Bool) where
   checked : ∀ p ∈ hits, p.2.Correct s v ref shift p.1
 
 def locals (s : Scan x b) (v : Template) (ref : Bool) : Except String (Locals s v ref) := do
-  let syms := symbols s.obj
+  let syms := s.syms
   let hits ← x.tls.mapM fun u => do return (u,← localSite s syms ref u)
   let ⟨all⟩ ← Extended.require (hits.map Prod.fst = x.tls) "incomplete TLS use list"
   if h : ∀ p ∈ hits, p.2.Correct s v ref 0 p.1 then

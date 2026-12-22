@@ -10,7 +10,8 @@ open Relr.Dynamic.Runtime (Record permission)
 open Relr.Store (read)
 open TlsCompare (initial)
 
-def descriptors : Subject → List Rtti.Entry
+def descriptors (y : Subject) : List Rtti.Entry :=
+  match y.input with
   | .executable x => x.classes
   | .mixed x _ => x.classes
 

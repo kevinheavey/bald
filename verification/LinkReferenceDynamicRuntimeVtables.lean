@@ -61,7 +61,7 @@ def constructionSites (s : Scan x b) (syms : List Objects.Symbol) (f : RuntimeLa
         return r.addend-a
 
 def tablePosition (s : Scan x b) (ref : Bool) (f : RuntimeLabel) : Option Position := do
-  let syms := symbols s.obj
+  let syms := s.syms
   if !ref && Vtables.construction f.name && (candidates s.obj syms f).isEmpty then
     let [v] := (constructionSites s syms f).eraseDups | none
     return ⟨f,v⟩
@@ -69,7 +69,7 @@ def tablePosition (s : Scan x b) (ref : Bool) (f : RuntimeLabel) : Option Positi
 
 def Pointee (ds : Classes s) (ref : Bool) (q : Position) :=
   if q.label.kind = 2 then Caller s ref q
-  else Located q x s.obj s.rows ref ∧
+  else Located q x s.obj s.rows ref s.syms ∧
     (q.label ∈ tables x ∨ ∃ d ∈ ds.nodes, q.label.name = d.name ∧ q.address = d.address)
 
 instance (ds : Classes s) (ref q) : Decidable (Pointee ds ref q) := by
@@ -104,11 +104,11 @@ def classData (l : RuntimeLabel) :=
 
 def InstalledTables (ds : Classes s) (ref : Bool) :=
   (∀ r ∈ fixedCode x, ∀ l ∈ anchors x r, classData l = true →
-    anchors x r = [l] ∧ ∃ q ∈ (position x s.obj (symbols s.obj) ref l).toOption,
+    anchors x r = [l] ∧ ∃ q ∈ (position x s.obj s.syms ref l).toOption,
       q.label = l ∧ tablePosition s ref l = some q ∧ Pointee ds ref q) ∧
   ∀ f ∈ tables x, f.size % 8 = 0 ∧
     ∃ q ∈ tablePosition s ref f, q.label = f ∧
-      Located q x s.obj s.rows ref ∧ q.address % 8 = 0 ∧
+      Located q x s.obj s.rows ref s.syms ∧ q.address % 8 = 0 ∧
       ∀ i ∈ List.range (f.size/8), ∃ w ∈ vword x f i,
         Vword.Installed ds ref (q.address+8*i) w
 

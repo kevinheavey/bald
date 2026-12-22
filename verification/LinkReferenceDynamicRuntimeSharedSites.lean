@@ -97,7 +97,7 @@ structure Sites (s : Scan x b) (v : Template) (ref : Bool) where
   covered : ∀ r ∈ s.rows, tlsRow r = true → Used s.obj named locals r = true
 
 def sites (s : Scan x b) (v : Template) (ref : Bool) : Except String (Sites s v ref) := do
-  let syms := symbols s.obj
+  let syms := s.syms
   let us ← x.imports.mapM fun u => do
     let f ← findCaller x s.obj syms ref u.start u.stop
     return (u,ImportSite.mk f (TlsCompare.atPC s.obj s.rows u (f.pc u.field)))

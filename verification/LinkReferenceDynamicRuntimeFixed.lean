@@ -20,26 +20,27 @@ def Relaxed (o : Image) (p addr : Nat) : GotOperand → Prop
 instance (o p addr op) : Decidable (Relaxed o p addr op) := by
   cases op <;> unfold Relaxed <;> infer_instance
 
-def Located (q : Position) (x : Subject) (o : Image) (rs : List Record) (ref : Bool) :=
-  if q.label.label = ".text" then q.Valid x o rs ref
+def Located (q : Position) (x : Subject) (o : Image) (rs : List Record) (ref : Bool)
+    (syms : List Objects.Symbol := symbols o) :=
+  if q.label.label = ".text" then q.Valid x o rs ref syms
   else q.label.kind = 1 ∧ q.label.label = ".data.rel.ro" ∧
     Relr.Dynamic.Runtime.permission o q.address q.label.size 2 = true ∧
     Relr.Dynamic.Runtime.permission o q.address q.label.size 0 = false
 
-instance (q x o rs ref) : Decidable (Located q x o rs ref) := by unfold Located; infer_instance
+instance (q x o rs ref syms) : Decidable (Located q x o rs ref syms) := by unfold Located; infer_instance
 
 def Fixed (x : Subject) (o : Image) (rs : List Record) (ref : Bool) (f : Position)
-    (r : FixedAccess) :=
+    (r : FixedAccess) (syms : List Objects.Symbol) :=
   let p := f.pc r.offset
   let op := r.operand.opcode
   let slot := dest o p
   r.offset ≥ op.length ∧
   ∃ l ∈ x.labels, l.label = r.anchor.label ∧ l.offset = r.anchor.offset ∧
-    ∃ q ∈ (position x o (symbols o) ref l).toOption, Located q x o rs ref ∧
+    ∃ q ∈ (position x o syms ref l).toOption, Located q x o rs ref syms ∧
       ((read (initial o) (p-op.length) op.length = op ∧ Target o p slot ∧
         Record.mk slot 8 0 q.address false ∈ rs) ∨ Relaxed o p q.address r.operand)
 
-instance (x o rs ref f r) : Decidable (Fixed x o rs ref f r) := by
+instance (x o rs ref f r syms) : Decidable (Fixed x o rs ref f r syms) := by
   unfold Fixed
   infer_instance
 

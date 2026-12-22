@@ -30,7 +30,7 @@ variable {x : Subject} {b : ByteArray} {s : Scan x b}
 
 def Static (s : Scan x b) (ref : Bool) (p : Nat) :=
   ∃ f ∈ x.labels, f.name = RustStd.personality ∧
-  ∃ q ∈ (position x s.obj (symbols s.obj) ref f).toOption,
+  ∃ q ∈ (position x s.obj s.syms ref f).toOption,
     q.label = f ∧ Caller s ref q ∧ Record.mk p 8 0 q.address false ∈ s.rows
 
 instance (s : Scan x b) (ref p) : Decidable (Static s ref p) := by unfold Static; infer_instance

@@ -25,9 +25,7 @@ def visit (d : Catalog s) (syms : List Objects.Symbol) (ref : Bool) (l : Runtime
     Except String Visit := do
   let p ← position x s.obj syms ref l
   let some f := d.frames.find? (·.row.span.start == p.address) | throw "missing runtime frame"
-  let v : Visit := ⟨p,f⟩
-  need (decide (v.Valid d ref)) s!"different frame or caller {String.ofList (l.name.map Char.ofNat)}"
-  return v
+  return ⟨p,f⟩
 
 def Complete (d : Catalog s) (ref : Bool) (vs : List Visit) :=
   (vs.map (·.caller.address)).Nodup ∧ (∀ v ∈ vs, v.Valid d ref) ∧
@@ -36,6 +34,15 @@ def Complete (d : Catalog s) (ref : Bool) (vs : List Visit) :=
 instance (d : Catalog s) (ref vs) : Decidable (Complete d ref vs) := by
   unfold Complete
   infer_instance
+
+/-- Check each caller once on the success path. On rejection, find the
+specific failed visit before diagnosing extra or repeated frames. -/
+def complete (d : Catalog s) (ref : Bool) (vs : List Visit) (err : String) :
+    Except String (PLift (Complete d ref vs)) := do
+  if h : Complete d ref vs then return ⟨h⟩
+  if let some v := vs.find? fun v => !decide (v.Valid d ref) then
+    throw s!"different frame or caller {String.ofList (v.caller.label.name.map Char.ofNat)}"
+  throw err
 
 def label (x : Subject) (base : Nat) (a : Span) : Except String RuntimeLabel := do
   let some l := x.labels.find? fun f =>
@@ -65,14 +72,14 @@ def align (p : Pair x b) : Except String (Alignment p) := do
   let left ← inspect p.left
   let right ← inspect p.right
   let labels ← x.job.ranges.mapM (label x x.text)
-  let syms := symbols p.right.obj
+  let syms := p.right.syms
   let hits ← labels.mapM fun l => do
     return Correspondence.mk (← visit left [] true l) (← visit right syms false l)
   let ⟨plan⟩ ← Extended.require (hits.map (·.first.frame.row.span) = x.job.ranges)
     "different runtime frame coverage"
-  let ⟨first⟩ ← Extended.require (Complete left true (hits.map (·.first)))
+  let ⟨first⟩ ← complete left true (hits.map (·.first))
     "unmatched reference frame"
-  let ⟨second⟩ ← Extended.require (Complete right false (hits.map (·.second)))
+  let ⟨second⟩ ← complete right false (hits.map (·.second))
     "unmatched candidate frame"
   let ⟨same⟩ ← Extended.require (∀ m ∈ hits, m.agree) "different runtime CFA program"
   return ⟨left,right,hits,plan,first,second,same⟩

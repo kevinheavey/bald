@@ -386,6 +386,10 @@ candidate's direct libraries. It locates each retained input function
 separately, so functions can move relative to one another. It checks
 calls by their local code offset or symbolic relocation and version.
 The external binder supplies the implementation at a system ABI slot.
+For large static libraries the checker shares one placement and input
+code array across all callers and decodes each symbol table once per
+scan. The [array lookup proof](../verification/LinkReferenceDynamicRuntimePositions.lean)
+relates each checked byte to the original input list.
 
 The [physical walk](../verification/LinkReferenceDynamicRuntimeFrames.lean)
 checks each CIE, backlink, code extent and FDE boundary against the
