@@ -11,6 +11,7 @@ a format, and `scripts/check-lean-formats.py --imports` checks what they import.
 | [`CoreLinkArchive`](../verification/CoreLinkArchive.lean) | Archive files | `read_exact`: members are parts of the file that share no bytes |
 | [`CoreLinkTable`](../verification/CoreLinkTable.lean) | Global names, who needs them and the chosen definition | `add_sound`: every choice is a definition of that name in a file, and every defined name has one. `resolved`: without undefined names, each strict demand is met |
 | [`CoreLinkSearch`](../verification/CoreLinkSearch.lean) | Which archive members and optional libraries take part | `settle_exact`: nothing left in a group is wanted, and what was loaded was wanted at the time. `run_exact`: nothing is loaded twice |
+| [`CoreLinkLive`](../verification/CoreLinkLive.lean) | Which pieces of the inputs are needed | `needed_exact`: exactly those that a root leads to |
 
 `CoreLinkReplay` runs these parts by themselves. The tests named
 `verification/core_link_*.py` compare it with the usual tools.
@@ -56,3 +57,11 @@ archive member. A file that must be linked is always wanted, so objects,
   is looked at. A group repeats its pools until a round loads nothing.
 - Groups do not nest, as in GNU ld.
 - Candidates keep their summaries, since a big archive is looked through often.
+
+## Live code
+
+A format numbers its pieces in one sequence and gives `Live.needed` the roots and
+a function from a piece to what it needs. Every other rule becomes an edge. In
+ELF, code needs what its unwind records refer to, and the members of a section
+group need each other. PE's associative sections and Mach-O's
+`live_support` atoms fit the same way, as edges from what they belong to.

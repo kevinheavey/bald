@@ -332,10 +332,10 @@ Own `CoreLink*`. Move general code out of the ELF system linker into the
 core, with ELF as its first user.
 
 **Now:** [the core](lean-link-core.md) has byte readers, names, file access,
-archives, the table of global names and the archive search loop.
+archives, the table of global names, the archive search loop and the search for
+live code.
 
 **Next**, in this order, since other streams wait for the first items
-- Live code: a worklist over any numbering of pieces and references.
 - Fixups and layout: patch fields into contents, align, and check that
   ranges are apart, with proofs that other bytes are copied unchanged.
 - Response files and command line splitting.
