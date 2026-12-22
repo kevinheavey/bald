@@ -43,7 +43,7 @@ def Extra (g : Group x a) (o : Object) (rs : List Record) (r : Record) :=
     (r.kind = 7 → d.name = TlsCrt.finalize)) ∧
   (∃ d ∈ Runtime.atIndex o r.index,
     search false ((Runtime.entries (a::g.libs)).map Runtime.Entry.sym) d.sym = none) ∧
-  (o.dir.ts.lookup 12).isSome = true ∧ Crt.direct v = true ∧
+  Crt.system v = true ∧ Crt.Checked v 12 ∧ Crt.Checked v 13 ∧
   Routines.Shape v true ∧ Routines.Shape v false ∧
   TlsCrt.Valid o rs (callbackBound x a g.libs o)
 

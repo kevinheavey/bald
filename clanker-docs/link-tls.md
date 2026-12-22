@@ -524,9 +524,12 @@ executable address in the winning object. With `--against`, [both
 scopes](../verification/LinkReferenceDynamicRuntimeInitializers.lean)
 must choose the same names, versions and owners in callback order.
 The [proof](../verification/LinkReferenceDynamicRuntimeInitializerProofs.lean)
-pairs each symbolic lookup by its position.
+pairs each symbolic lookup by its position, proves that the winner
+has executable code and follows its relocation cell through eager
+or lazy binding. This includes calls through the PLT inside the
+direct startup routines.
 
-For a [replacement TLS library](../verification/LinkReferenceDynamicRuntimeRoutines.lean),
+For a [replacement application library](../verification/LinkReferenceDynamicRuntimeRoutines.lean),
 the checker also pairs relative and symbolic entries in one sequence.
 It orders them by destination, reversing the finalizers. The two
 libraries may differ in their use of [GNU startup objects](#comparing-startup-callbacks).
@@ -538,7 +541,9 @@ and a stack adjustment. The checker permits new displacements for
 initial-exec, general-dynamic and TLSDESC accesses when the relocation
 rows identify the same TLS definition and size. For general-dynamic
 it also follows the direct or GOT-indirect call to the versioned
-`__tls_get_addr`. The [proofs](../verification/LinkReferenceDynamicRuntimeRoutineProofs.lean)
+`__tls_get_addr`. For an ordinary object load, a GLOB_DAT slot
+must address the same named definition with matching type and size.
+The [proofs](../verification/LinkReferenceDynamicRuntimeRoutineProofs.lean)
 pair each provider and callback and account for each byte in the
 indexed comparison. For each private slot, `loadedPair` follows the
 matching targets through the two relocation batches to the installed
@@ -634,9 +639,13 @@ must agree on the address and updated value of its last element.
 ### Independent runtime dependencies
 
 [The comparison](../verification/LinkReferenceDynamicRuntimeBindings.lean)
-rebuilds the dependency graph for each image. Both `--compare-tls` and
-`--compare-unwind` accept an independent set of direct libraries after
-`--against`. List the direct providers first, in dependency order.
+rebuilds the dependency graph for each image. The glibc PIE modes
+`--compare-startup`, `--compare-tls` and `--compare-unwind` accept an
+independent set of direct libraries after `--against`. With that option
+the startup comparison also checks the library graph, symbol bindings
+and ordered callbacks. Without it the startup comparison checks the
+entry and callbacks of the executable itself. List the direct
+providers first, in dependency order.
 To replace the runtime-only files as well, append one alternative for
 every file after `--runtime`. These may appear in any order. Omitting
 this last group reuses the original runtime-only files.
@@ -647,6 +656,14 @@ this last group reuses the original runtime-only files.
   relay-main.o state.so relay.so --runtime left.so right.so \
   --against other/state.so other/relay.so other/right.so other/left.so
 ```
+
+[The provider replay](../verification/link_dynamic_provider_calls.py)
+keeps the executable identical and changes the order of two calls in
+a TLS or ordinary library. This changes the return code from 42 to
+24, including when the replaced object is a runtime-only dependency.
+The checker also rejects a redirected local call and a switch to a
+different GOT slot. Equivalent stripped libraries with different text
+and GOT placements pass.
 
 [The replacement proof](../verification/LinkReferenceDynamicRuntimeReplacementProofs.lean)
 identifies the exact files in the second graph. Their SONAMEs must

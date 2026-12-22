@@ -98,7 +98,10 @@ private def compareRuntime (mode path : String) (x : RuntimeCompare.Subject)
     (alternatives : List ByteArray) : IO Unit := do
   let b ← IO.FS.readBinFile path
   match mode with
-  | "--compare-startup" => discard <| IO.ofExcept (RuntimeCompare.pair x b)
+  | "--compare-startup" =>
+    let p ← IO.ofExcept (RuntimeCompare.pair x b)
+    unless alternatives.isEmpty do
+      discard <| IO.ofExcept (RuntimeCompare.Application.check p alternatives)
   | "--compare-tls" =>
     if x.job.startup.isSome then discard <| IO.ofExcept (RuntimeCompare.compareTls x b alternatives)
     else
@@ -242,7 +245,7 @@ def main (args : List String) : IO Unit := do
       unless libc || interp.isNone do throw (IO.userError usage)
       pure (some (← IO.FS.readBinFile lib),tail)
     | _ => pure (none,files)
-  let optional := mode == "--compare-tls" ||
+  let optional := mode == "--compare-tls" || mode == "--compare-startup" ||
     ["--compare-pointers","--compare-unwind","--compare-publication"].contains mode
   let independent := optional || ["--compare-exit","--compare-code","--compare-scope"].contains mode
   let (files,alternatives) ← match files.splitOn "--against" with

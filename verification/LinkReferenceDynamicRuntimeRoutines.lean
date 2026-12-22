@@ -1,7 +1,6 @@
 import LinkReferenceDynamicRuntimeInitializers
-import LinkReferenceDynamicRuntimeCrt
 
-/-! Account for relative callback slots in a replaced TLS dependency.
+/-! Account for relative callback slots and calls in a replaced dependency.
 An unexported function need not have a surviving symbol. In that case
 use a unique indexed body, allowing moved IE, GD and TLSDESC slots. -/
 namespace LinkReference.Dynamic.RuntimeCompare.Application.Routines
@@ -11,7 +10,7 @@ open Crt (View)
 open TlsCompare (initial)
 open TlsUse.Dependencies
 
-/-- Leading TLS access of a private callback. ENDBR64 and the usual
+/-- Leading GOT or TLS access of a private callback. ENDBR64 and the usual
 stack alignment instructions precede the sequence. Never scan
 arbitrary instruction bytes for displacement-shaped data. -/
 def shape (s : View) (p n : Nat) : Option (Nat × TlsUse.Model × Bool) := do
@@ -30,20 +29,32 @@ def shape (s : View) (p n : Nat) : Option (Nat × TlsUse.Model × Bool) := do
 
 structure Operation where
   field : Nat
-  model : TlsUse.Model
+  -- A MOV can fetch a TLS displacement or an ordinary object
+  -- address. The GLOB_DAT case has no TLS access model.
+  model : Option TlsUse.Model
   indirect : Bool
   name : Name
   size : Nat
   deriving DecidableEq
 
+def Operation.Row (a : Operation) (s : View) (slot : Nat) (r : Record) :=
+  match a.model with
+  | some model => TlsUse.RowsAt model slot r.index r.plt s.rows
+  | none => r = Record.mk slot 6 r.index 0 false
+
+instance (a : Operation) (s slot r) : Decidable (a.Row s slot r) := by
+  unfold Operation.Row
+  split <;> infer_instance
+
 def Operation.Valid (a : Operation) (s : View) (p n : Nat) :=
   let f := p+a.field
   let slot := dest s.obj f
-  shape s p n = some (a.field,a.model,a.indirect) ∧ Target s.obj f slot ∧
-  (∃ r ∈ s.rows, r.offset = slot ∧ TlsUse.RowsAt a.model slot r.index r.plt s.rows ∧
-    ∃ d ∈ s.obj.raw[r.index]?, d.info = 0x16 ∧ d.shndx ≠ 0 ∧ d.visibility = 0 ∧
+  shape s p n = some (a.field,a.model.getD .ie,a.indirect) ∧ Target s.obj f slot ∧
+  (∃ r ∈ s.rows, r.offset = slot ∧ a.Row s slot r ∧
+    ∃ d ∈ s.obj.raw[r.index]?, d.info = (if a.model.isSome then 0x16 else 0x11) ∧
+      0 < d.shndx ∧ d.shndx < 0xff00 ∧ d.visibility = 0 ∧
       d.name = a.name ∧ s.obj.size r.index = a.size ∧ s.obj.ver.entries[r.index]? = some none) ∧
-  (a.model = .gd →
+  (a.model = some .gd →
     let i := s.obj.raw.findIdx (·.name == TlsUse.resolverName)
     Imported s.obj i TlsUse.service ∧
     Branch s.obj s.rows (f+8) a.indirect (cell s.obj (f+8) a.indirect) i)
@@ -57,7 +68,8 @@ def candidate (s : View) (p n : Nat) : Option Operation := do
   let slot := dest s.obj (p+field)
   let r ← s.rows.find? (·.offset == slot)
   let d ← s.obj.raw[r.index]?
-  return ⟨field,model,indirect,d.name,s.obj.size r.index⟩
+  let access := if model == .ie && r.kind == 6 then none else some model
+  return ⟨field,access,indirect,d.name,s.obj.size r.index⟩
 
 def leading (s : View) (p n : Nat) :=
   (candidate s p n).filter fun a => decide (a.Valid s p n)
@@ -65,7 +77,7 @@ def leading (s : View) (p n : Nat) :=
 /-- Replace only the four displacement bytes. A GD call has
 a second such field eight bytes after the first. -/
 def Operation.covers (a : Operation) (i : Nat) :=
-  (a.field ≤ i && i < a.field+4) || (a.model == .gd && a.field+8 ≤ i && i < a.field+12)
+  (a.field ≤ i && i < a.field+4) || (a.model == some .gd && a.field+8 ≤ i && i < a.field+12)
 
 def access (s : View) (p n i : Nat) :=
   (leading s p n).filter (·.covers i)
@@ -113,7 +125,7 @@ instance (l r p q) : Decidable (Identified l r p q) := by
   split <;> infer_instance
 
 def extra (s : View) (init : Bool) (r : Record) :=
-  (s.obj.dir.ts.lookup 12).isSome && r.kind == 8 &&
+  Crt.system s && r.kind == 8 &&
     Crt.supplemental s (if init then .init else .fini) r.addend
 
 def slots (s : View) (init : Bool) :=
@@ -121,7 +133,7 @@ def slots (s : View) (init : Bool) :=
 
 def Shape (s : View) (init : Bool) :=
   ((Initializers.ordered s.obj s.rows init).filter (extra s init)).length =
-    (s.obj.dir.ts.lookup 12).toList.length
+    (if Crt.system s then 1 else 0)
 
 def Relative (r : Record) := r = Record.mk r.offset 8 0 r.addend false
 
@@ -135,11 +147,33 @@ def Sequence (l r : View) (init : Bool) :=
   Shape l init ∧ Shape r init ∧ ls.length = rs.length ∧
   ∀ v ∈ ls.zip rs, Matched l r v.1 v.2
 
+/-- The symbolic cases are additionally paired in Initializers.Same.
+Use independent evidence for both local destinations. -/
+def Transfer (l r : View) (f g : Nat) :=
+  match Initializers.jump l f, Initializers.jump r g with
+  | some _,some _ => True
+  | none,none =>
+    Target l.obj f (dest l.obj f) ∧ Target r.obj g (dest r.obj g) ∧
+    Identified l r (dest l.obj f) (dest r.obj g)
+  | _,_ => False
+
+instance (l r f g) : Decidable (Transfer l r f g) := by
+  unfold Transfer
+  split <;> infer_instance
+
+def Calls (l r : View) (tag : Nat) :=
+  let fs := (Crt.trace l tag).fields
+  let gs := (Crt.trace r tag).fields
+  Crt.Checked l tag ∧ Crt.Checked r tag ∧ fs.length = gs.length ∧
+    ∀ e ∈ fs.zip gs, Transfer l r e.1 e.2
+
 def Aligned (l r : View) :=
-  Crt.direct l = true ∧ Crt.direct r = true ∧ Sequence l r true ∧ Sequence l r false
+  Calls l r 12 ∧ Calls l r 13 ∧
+  (TlsCrt.Valid l.obj l.rows ∧ TlsCrt.Valid r.obj r.rows) ∧
+  Sequence l r true ∧ Sequence l r false
 
 instance (l r) : Decidable (Aligned l r) := by
-  unfold Aligned Sequence Shape Matched Relative
+  unfold Aligned Calls Sequence Shape Matched Relative
   infer_instance
 
 /-- Identical files already have the same relative callbacks. Symbol
@@ -154,7 +188,7 @@ instance (l r) : Decidable (Equivalent l r) := by unfold Equivalent; infer_insta
 
 variable {x y : TlsUse.Image} {a b : Object}
 
-def providers (g : Group x a) := g.libs.filter fun o => (names x).contains o.dir.soname
+def providers (g : Group x a) := g.libs
 
 def Same (l : Group x a) (r : Group y b) :=
   let ls := providers l

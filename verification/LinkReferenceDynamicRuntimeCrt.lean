@@ -29,26 +29,6 @@ def hook (s : View) (name : String) (p : Nat) :=
   s.obj.raw[i]?.any (TlsCrt.hook s.obj i) &&
     s.rows.contains ⟨p,6,i,0,false⟩
 
-/-- The optional gmon call and the two stack adjustments in crti.o
-and crtn.o. Some distributions include the CET landing instruction. -/
-def init (s : View) (p : Nat) :=
-  let q := skip s p
-  decide (Code s.obj s.rows p (q-p+23)) &&
-    bytesAt s q [0x48,0x83,0xec,8,0x48,0x8b,5] &&
-    hook s "__gmon_start__" (dest s.obj (q+7)) &&
-    bytesAt s (q+11) [0x48,0x85,0xc0,0x74,2,0xff,0xd0,0x48,0x83,0xc4,8,0xc3]
-
-def fini (s : View) (p : Nat) :=
-  let q := skip s p
-  decide (Code s.obj s.rows p (q-p+9)) &&
-    bytesAt s q [0x48,0x83,0xec,8,0x48,0x83,0xc4,8,0xc3]
-
-def direct (s : View) :=
-  match s.obj.dir.ts.lookup 12, s.obj.dir.ts.lookup 13 with
-  | none, none => true
-  | some a, some z => init s a && fini s z
-  | _, _ => false
-
 /-- In a link without transaction clones both address computations
 point to the same boundary. The condition skips the optional call. -/
 def clones (s : View) (p : Nat) (register : Bool) :=

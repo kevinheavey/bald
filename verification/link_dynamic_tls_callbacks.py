@@ -60,7 +60,7 @@ int main(void) { return anchor()+value()+penalty; }
                     run(ref, mode, out, *opts, *order, "--against", lib, "missing.so")
                 else:
                     run(ref, mode, out, *opts, *order, "--against", "missing.so", lib,
-                        failure="different TLS library callback binding")
+                        failure="different library callback binding")
                     run(ref, mode, out, *opts, *order, "--against", "bad.so", lib,
                         failure="invalid TLS library callbacks")
         run(ref, "-o", "invalid", *opts, "bad.so", lib, failure="invalid TLS library callbacks")
@@ -109,7 +109,7 @@ int value(void) { return state + total(); }
                 changed[a:a+size], changed[b:b+size] = changed[b:b+size], changed[a:a+size]
                 Path("changed.so").write_bytes(changed)
                 run(ref, "--compare-unwind", out, *opts, "--against", "changed.so",
-                    failure="different TLS library callback binding" if size == 8 else None)
+                    failure="different library callback binding" if size == 8 else None)
 
 
 def private(ref, tools):
@@ -144,7 +144,7 @@ int main(void) { return state == value() ? state : 2; }
     execute(Path("missing/read"), [1])
     for mode in MODES:
         run(ref, mode, "missing/read", *opts, "local.so", "--against", "missing/local.so",
-            failure="different TLS library callback sequence")
+            failure="different library callback sequence")
     for j, tool in enumerate(tools[1:]):
         folder = Path(f"private-{j}")
         folder.mkdir()
@@ -171,13 +171,13 @@ int main(void) { return state == value() ? state : 2; }
         Path("original.so").write_bytes(data)
         Path("redirected.so").write_bytes(changed)
         run(ref, "--compare-unwind", folder/"read", *opts, "original.so", "--against",
-            "redirected.so", failure="different TLS library callback sequence")
+            "redirected.so", failure="different library callback sequence")
         Path("redirected.so").write_bytes(without_sections(changed))
         for mode in MODES:
             run(ref, mode, folder/"read", *opts, "local.so", "--against", native)
             for bad in ["swapped.so", "redirected.so"]:
                 run(ref, mode, folder/"read", *opts, "local.so", "--against", bad,
-                    failure="different TLS library callback sequence")
+                    failure="different library callback sequence")
 
         # gcc's extra init/fini routines and array entries are
         # recognized independently of section names and symbols.
@@ -202,7 +202,7 @@ int main(void) { return state == value() ? state : 2; }
         for mode in MODES:
             run(ref, mode, folder/"read", *opts, "local.so", "--against", native)
             run(ref, mode, folder/"read", *opts, "local.so", "--against", "packed.so",
-                failure="different TLS library callback sequence")
+                failure="different library callback sequence")
 
 
 def dynamic(ref, tools):
@@ -253,7 +253,7 @@ int value(void) { return state; }
                 struct.pack_into("<I", changed, p+12, shadow)
             Path("rerouted.so").write_bytes(changed)
             run(ref, "--compare-unwind", exe, *opts, "--against", "rerouted.so",
-                failure="different TLS library callback sequence")
+                failure="different library callback sequence")
             # Keep the slot and name intact but redirect the call or
             # change the register used for TLSDESC_CALL.
             changed = bytearray(raw)
@@ -264,7 +264,7 @@ int value(void) { return state; }
             changed[field] ^= 1
             Path("changed.so").write_bytes(changed)
             run(ref, "--compare-tls", exe, *opts, "--against", "changed.so",
-                failure="different TLS library callback sequence")
+                failure="different library callback sequence")
 
 
 def main():

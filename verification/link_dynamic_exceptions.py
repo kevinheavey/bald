@@ -180,7 +180,7 @@ def cpp(ref, cc, drivers):
                     bad[sections(image)[name][0]] ^= 1
                     Path("bad-crt.so").write_bytes(bad)
                     run(ref, "--compare-unwind", "control", *args, "--against", "bad-crt.so",
-                        failure="different library import binding")
+                        failure="different library callback sequence")
         if not i:
             changed = bytearray(lib.read_bytes())
             sec = sections(changed)

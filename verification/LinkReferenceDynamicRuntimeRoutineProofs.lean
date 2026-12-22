@@ -33,12 +33,12 @@ theorem identified (ok : Identified l r p q) : Corresponds l r p q := by
     simp only [Bool.and_eq_true,bne_iff_ne] at size
     exact Nat.pos_of_ne_zero size.2
 
-/-- A normalized byte belongs to a verified TLS request. The
+/-- A normalized byte belongs to a verified TLS or GOT request. The
 remaining bytes (including opcodes and stack adjustment) are compared
 verbatim. GD also checks the versioned resolver and both branches. -/
 theorem normalized {a : Operation} (ok : access l p n i = some a) :
     a.Valid l p n ∧
-      ((a.field ≤ i ∧ i < a.field+4) ∨ (a.model = .gd ∧ a.field+8 ≤ i ∧ i < a.field+12)) := by
+      ((a.field ≤ i ∧ i < a.field+4) ∨ (a.model = some .gd ∧ a.field+8 ≤ i ∧ i < a.field+12)) := by
   simp only [access,leading,Option.filter_eq_some_iff,decide_eq_true_eq,Operation.covers,
     Bool.or_eq_true,Bool.and_eq_true,beq_iff_eq] at ok
   exact ⟨ok.1.2,by simpa only [and_assoc] using ok.2⟩
@@ -69,6 +69,51 @@ theorem sameSequence {init : Bool} (ok : Sequence l r init) {a : Record}
   · exact Or.inl h
   · exact Or.inr ⟨ha,hb,identified ok⟩
 
+/-- Both direct call sites lead to an independently checked PLT branch
+or to corresponding private code. The symbolic sites also participate
+in the loader-order binding check. -/
+def Via (s : View) (f : Nat) :=
+  ∃ r ∈ s.rows, Initializers.jump s f = some r ∧
+    Branch s.obj s.rows f false r.offset r.index
+
+private theorem via {s : View} {f : Nat} {r : Record} (h : Initializers.jump s f = some r) :
+    Via s f := by
+  refine ⟨r,List.mem_of_find?_eq_some h,h,?_⟩
+  unfold Initializers.jump at h
+  have valid := List.find?_some h
+  simp only [Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq] at valid
+  rw [valid.1.1.1]
+  exact valid.2
+
+def Delivered (l r : View) (f g : Nat) :=
+  (Via l f ∧ Via r g) ∨ (Target l.obj f (dest l.obj f) ∧ Target r.obj g (dest r.obj g) ∧
+    Corresponds l r (dest l.obj f) (dest r.obj g))
+
+private theorem delivered {f g : Nat} (matched : Transfer l r f g) : Delivered l r f g := by
+  unfold Transfer at matched
+  split at matched
+  · rename_i u v hl hr
+    exact Or.inl ⟨via hl,via hr⟩
+  · exact Or.inr ⟨matched.1,matched.2.1,identified matched.2.2⟩
+  · contradiction
+
+private theorem byIndex {fs gs : List Nat} {f : Nat} (length : fs.length = gs.length)
+    (paired : ∀ e ∈ fs.zip gs, Transfer l r e.1 e.2) (row : fs[i]? = some f) :
+    ∃ g, gs[i]? = some g ∧ Delivered l r f g := by
+  have lt := (List.getElem?_eq_some_iff.mp row).1
+  have within : i < gs.length := length ▸ lt
+  let g := gs[i]
+  have second : gs[i]? = some g := List.getElem?_eq_getElem within
+  have pair : (f,g) ∈ fs.zip gs := by
+    apply List.mem_iff_getElem?.mpr
+    exact ⟨i,by simp [List.zip,List.getElem?_zipWith,row,second]⟩
+  refine ⟨g,second,?_⟩
+  exact delivered (f := f) (g := g) (l := l) (r := r) (paired (f,g) pair)
+
+theorem sameCall {tag f : Nat} (ok : Calls l r tag) (row : (Crt.trace l tag).fields[i]? = some f) :
+    ∃ g, (Crt.trace r tag).fields[i]? = some g ∧ Delivered l r f g :=
+  byIndex ok.2.2.1 ok.2.2.2 row
+
 theorem sameProvider {x : Subject} {b : ByteArray} {p : Pair x b} (a : Agreement p)
     {o : Object} (row : (providers a.left)[i]? = some o) :
     ∃ t, (providers a.right)[i]? = some t ∧ Equivalent o t := by
@@ -98,7 +143,7 @@ private theorem placed {x : TlsUse.Image} {root o : Object} {j : Nat} {init : Bo
   have entry := List.mem_iff_getElem?.mpr ⟨j,row⟩
   have found : a ∈ rs := by
     cases init <;> simp [slots,Initializers.ordered] at entry <;> exact entry.1.1
-  refine ⟨g.safe,relativeCell g (List.mem_filter.mp present).1 rows ?_⟩
+  refine ⟨g.safe,relativeCell g present rows ?_⟩
   exact localRow ▸ found
 
 /-- If a dependency has been replaced, a private callback at a given
@@ -115,7 +160,7 @@ theorem loadedPair {x : Subject} {b : ByteArray} {p : Pair x b} (cert : Agreemen
   obtain ⟨other,found,_,eq⟩ := sameProvider cert left
   rw [right] at found
   cases found
-  obtain ⟨ls,lr,ts,tr,_,_,initSeq,finiSeq⟩ := eq.resolve_left changed
+  obtain ⟨ls,lr,ts,tr,_,_,_,initSeq,finiSeq⟩ := eq.resolve_left changed
   simp [rows,Except.toOption] at lr
   subst ls
   have second : Runtime.records t = .ok ts := by

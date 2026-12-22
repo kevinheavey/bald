@@ -410,6 +410,8 @@ run_cmd do
     ``LinkReference.Dynamic.RuntimeCompare.Application.Library.accounted,
     ``LinkReference.Dynamic.RuntimeCompare.Application.sameLookup,
     ``LinkReference.Dynamic.RuntimeCompare.Application.Initializers.sameCallbacks,
+    ``LinkReference.Dynamic.RuntimeCompare.Application.Initializers.installed,
+    ``LinkReference.Dynamic.RuntimeCompare.Application.Routines.sameCall,
     ``LinkReference.Dynamic.RuntimeCompare.Application.Routines.sameProvider,
     ``LinkReference.Dynamic.RuntimeCompare.Application.Routines.sameSequence,
     ``LinkReference.Dynamic.RuntimeCompare.Application.Routines.normalized,

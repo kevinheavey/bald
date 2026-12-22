@@ -147,8 +147,8 @@ def check (p : Pair x b) (inputs : List ByteArray) : Except String (Agreement p)
   let ⟨order⟩ ← Extended.require (l.order = r.order) "different application dependency order"
   let ⟨same⟩ ← Extended.require (∀ a ∈ requests x, Matches p l.libs r.libs a)
     "different application binding, data or COPY source"
-  let ⟨callbacks⟩ ← Extended.require (Initializers.Same l r) "different TLS library callback binding"
-  let ⟨routines⟩ ← Extended.require (Routines.Same l r) "different TLS library callback sequence"
+  let ⟨callbacks⟩ ← Extended.require (Initializers.Same l r) "different library callback binding"
+  let ⟨routines⟩ ← Extended.require (Routines.Same l r) "different library callback sequence"
   let ⟨properties⟩ ← Extended.require (Ibt.Same l.libs r.libs) "different dependency GNU properties or split PLT"
   let ⟨edges⟩ ← Extended.require (l.libs.map (TlsUse.Dependencies.node (original x)) =
     r.libs.map (TlsUse.Dependencies.node other)) "different application dependency edges"
