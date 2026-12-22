@@ -5,8 +5,6 @@ loader model to every live field of a successful or validated image. -/
 namespace LinkReference
 open LinkPlan LinkLayout Relr.Mapping Relr.Elf
 
-def segments (b : ByteArray) := (loads b).map Program.segment
-
 variable {j : LinkObjects.Job} {b : ByteArray} {l : Layout}
 
 private theorem related {b : ByteArray} {xs : List Program} {x y : Program}

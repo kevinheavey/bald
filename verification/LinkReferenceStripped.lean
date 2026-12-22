@@ -23,12 +23,6 @@ def base (ps : List Segment) (xs : Addresses) (p : Part) : Option Base := do
   let pos := if p.zeroFill then seg.offset + seg.filesz else translate seg a
   return ⟨p.block.id,a,pos⟩
 
-/-- Check the program table extent before traversing it. -/
-def bounded (b : ByteArray) : Bool :=
-  decide (64 ≤ b.size ∧ number b 54 2 = 56 ∧ 64 ≤ number b 32 8 ∧
-    number b 32 8 + 56 * number b 56 2 ≤ b.size ∧
-    0 < number b 56 2 ∧ 56 * number b 56 2 ≤ 65536)
-
 def placements (j : Job) (b : ByteArray) : Option Layout :=
   if bounded b then do
     let bases ← j.parts.mapM (base (segments b) (known j b))
