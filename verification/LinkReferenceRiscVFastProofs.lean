@@ -28,7 +28,36 @@ theorem settled {j rs es final} (positive : Saves es) (ok : widenAll j rs es = .
 end LinkReference.RiscV.Fast
 
 namespace LinkReference.RiscV
-open LinkObjects Packing
+open LinkObjects Packing Relr.Dynamic
+
+/-- A fixed assignment to dot resets the location counter independently
+of the sizes of preceding sections in a successful script run. -/
+theorem constant_dot {e f : Script.Env} {t n}
+    (gnu : e.lld = false) (outside : e.body = none)
+    (literal : constantValue t = some n) (ok : Script.assign e "." t = some f) :
+    f.dot = n % Relr.Dynamic.Place.bound := by
+  unfold constantValue at literal
+  split at literal <;> try contradiction
+  rename_i s folded
+  have notDot : s ≠ "." := by
+    rintro rfl
+    have no : Script.literal false "." = none := by decide
+    rw [no] at literal
+    contradiction
+  have notHeaders : s ≠ "SIZEOF_HEADERS" := by
+    rintro rfl
+    have no : Script.literal false "SIZEOF_HEADERS" = none := by decide
+    rw [no] at literal
+    contradiction
+  have value : Script.resolve e t = some (n % Relr.Dynamic.Place.bound,none) := by
+    simp [Script.resolve, Script.eval, gnu, folded, Script.evaluate, Script.atom,
+      notDot, notHeaders, literal, Script.publish, Script.number, outside, Script.owner]
+  unfold Script.assign at ok
+  rw [value] at ok
+  simp only [Option.bind_eq_bind, Option.bind_some, beq_self_eq_true, ite_true] at ok
+  obtain ⟨_,_,ok⟩ := Script.bind_ok.mp ok
+  cases ok
+  rfl
 
 /-- Holding the contribution order and alignments fixed, decreasing
 any sizes and the initial address can only decrease the final cursor.

@@ -29,12 +29,12 @@ def reversed_groups(obj):
 
 
 def optimize(args):
-    def program(name, obj, address, *extra, entry=0x401008):
+    def program(name, obj, address, *extra, entry=0x401008, expression=None):
         Path("rv-bound.ld").write_text(f"""
 SECTIONS {{
     . = 0x401000;
     .text : {{ *(.text) }}
-    . = {address};
+    . = {expression or address};
     .finish : {{ *(.finish) }}
 }}
 """)
@@ -114,10 +114,40 @@ dest: li a0,42
             execute(qemu, direction, 42)
             execute(qemu, fast, 42)
     reject(args.ref, "conflicts", "--optimize-layout", *opts)
-    # The script bypasses the ordinary packing bounds. The fast policy
-    # must widen the entire batch from C.J through JAL to full pairs.
-    _, _, labels = program("rv-fast-script", batch, 1 << 24, "--relax-fast", entry=0x401000)
-    require(labels["last"] - labels["_start"] == 64*8, "scripted batch did not widen")
+    # A fixed placement can rule out every short form in the exact
+    # search. The equivalent computed address must fall back to actual
+    # widening from C.J through JAL to full pairs under the fast policy.
+    _, exact, labels = program("rv-fixed-script", batch, 1 << 24, entry=0x401000)
+    require(labels["last"] - labels["_start"] == 64*8, "shortened a far fixed call")
+    _, fast, _ = program("rv-fast-script", batch, 1 << 24, "--relax-fast", entry=0x401000,
+                         expression="0x1000000 + SIZEOF(.text) - SIZEOF(.text)")
+    require(fast == exact, "scripted widening changed the result")
+    fixed = rv_object(args, "fixed", """
+.globl _start, last
+_start:
+.rept 64
+    tail fixed_address
+.endr
+last: ret
+""")
+    inputs = ["--defsym=fixed_address=0x1000000", fixed, distant(remote, 1 << 24)]
+    _, labels = reference(args.ref, "rv-absolute-batch", 243, inputs)
+    require(labels["dest"] == 1 << 24 and labels["last"] - labels["_start"] == 64*8,
+            "absolute batch destination")
+    if qemu := shutil.which("qemu-riscv64"):
+        execute(qemu, "rv-absolute-batch", 42)
+
+    # Both endpoint layouts put dest two MiB away. Only the layout
+    # with a two-byte jump and two-byte RET puts it within C.J reach.
+    variable = rv_object(args, "variable", """
+.globl _start, last
+_start: tail dest
+last: ret
+""")
+    _, raw, labels = program("rv-computed", variable, 0x401000+2046, entry=0x401000,
+                             expression="0x401000 + (SIZEOF(.text) == 4 ? 2046 : 2097152)")
+    require(labels["last"] == 0x401002 and cj_delta(half(raw, labels["_start"])) == 2046,
+            "a size-dependent script lost a feasible short jump")
 
     # Changing the caller size moves a later section. At the original
     # width the target is out of range. C.J itself brings it into range.

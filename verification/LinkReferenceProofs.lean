@@ -134,7 +134,7 @@ run_cmd do
       ``RiscV.GotRelax.subset, ``RiscV.GotRelax.selects, ``RiscV.GotRelax.global_minimum,
       ``RiscV.GotRelax.retained, ``RiscV.control_read, ``RiscV.control_image,
       ``RiscV.GotRelax.call_image, ``RiscV.Isa.effective,
-      ``RiscV.Fast.settled, ``RiscV.packed_bound, ``RiscV.widthFloor_valid,
+      ``RiscV.Fast.settled, ``RiscV.packed_bound, ``RiscV.constant_dot, ``RiscV.widthFloor_valid,
       ``RiscV.displacement_interval, ``RiscV.LayoutSearch.minimum,
       ``RiscV.LayoutSearch.layout_minimum,
       ``RiscV.initial_savings, ``RiscV.widening, ``RiscV.progress, ``RiscV.fixed_point,

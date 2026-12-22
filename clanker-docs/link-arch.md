@@ -599,16 +599,22 @@ layout starts at 0x400000, so a live section address without an addend
 cannot use x0 or C.LUI. Scripts and possible gp bases still require
 range checks. For a jump inside one contribution the base cancels.
 The producer bounds movement inside each input by all hinted field
-widths plus ALIGN reservations. For cross-input jumps in automatic
-layouts, it packs the current GOT configuration at both unchanged
+widths plus ALIGN reservations. For cross-input jumps and absolute
+destinations, it packs the current GOT configuration at both unchanged
 sizes and sizes reduced by those bounds. Both placements use the
-same section order and alignments. It shares these bounds across
+same section order and alignments. This applies to automatic layouts
+and to scripts using plain selectors and constant addresses and
+assignments. Both endpoint placements must satisfy the script.
+A computed address that depends on section size can be much closer
+at intermediate widths, so those scripts keep all cross-input
+choices. The linker shares the bounds across
 the relocation scan and drops a short form only when the entire
 displacement interval misses the signed range. The [proofs](../verification/LinkReferenceRiscVFastProofs.lean)
-cover monotonic packing within a group and the signed endpoint
-checks. The [range tests](../verification/link_arch_optimize.py)
-exercise 64 distant transfers in each direction and both endpoints
-of C.J reach. The worst case remains exponential.
+cover monotonic packing within a group, constant assignments to
+the location counter and the signed endpoint checks. The [range tests](../verification/link_arch_optimize.py)
+exercise 64 distant transfers in each direction, fixed and computed
+script addresses, absolute targets and both endpoints of C.J
+reach. The worst case remains exponential.
 
 The [tests](../verification/link_arch_global.py) compare the results with
 independent enumeration, including simultaneous edits, mixed GOT

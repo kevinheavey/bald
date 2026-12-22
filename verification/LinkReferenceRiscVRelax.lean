@@ -114,18 +114,43 @@ structure Limits where
 def jumpHint (r : Fixup) :=
   r.relax && (r.code == 17 || r.code == 18 || r.code == 19)
 
+/-- Use the script evaluator's own constant folding. Expressions that
+still read a symbol, a section size or the location counter cannot
+supply a fixed address. -/
+def constantValue (t : Relr.Dynamic.Script.Tree) : Option Nat :=
+  match Relr.Dynamic.Script.fold false t with
+  | some (.atom s) => Relr.Dynamic.Script.literal false s
+  | _ => none
+
+/-- A script with only constant addresses, constant assignments and
+plain selectors cannot invert the order of two size estimates.
+Leave expressions such as SIZEOF and assignments within a section
+to the full encoder. A failed script plan would fall back to ordinary
+packing, so require both endpoint layouts to satisfy the script. -/
+def boundedPlacement (early late : Job) : Bool := Id.run do
+  let some src := late.options.script | return true
+  let some cs := Relr.Dynamic.Script.script src | return false
+  let fixed := fun t => (constantValue t).isSome
+  return cs.all (fun c =>
+    c.banks.isEmpty && c.bank.isNone && c.load.isNone && c.loadBank.isNone &&
+    c.address.all fixed && c.assignment.all fixed && c.minimum.all fixed &&
+    c.body.all (fun a => match a with
+      | .select _ => true
+      | _ => false)) && decide (ScriptFit early ∧ ScriptFit late)
+
 /-- For a fixed set of GOT bypasses, ordinary packing only adds sizes
 and rounds up to fixed alignments. Group order and load boundaries
 depend on permissions, names and alignment, never on edited sizes.
 Packing after removing even the mandatory bytes of all hinted fields
-gives a lower bound on each base. Scripts can compute addresses from
-sizes, so leave those cross-input choices to the complete encoder. -/
+gives a lower bound on each base. A constant script assignment
+resets both cursors to the same address. -/
 def limits (j : Job) (rs : List Fixup) : Limits := Id.run do
   let raw := Implicit.bounds j rs
-  if j.options.script.isSome || !rs.any jumpHint then return ⟨raw,[],[]⟩
-  let early := layout {j with parts := j.parts.map fun p =>
+  if !rs.any jumpHint then return ⟨raw,[],[]⟩
+  let early := {j with parts := j.parts.map fun p =>
     {p with size := p.size - room rs p.block.id}}
-  return ⟨raw,early,layout j⟩
+  if !boundedPlacement early j then return ⟨raw,[],[]⟩
+  return ⟨raw,layout early,layout j⟩
 
 def transferFloor (j : Job) (rs : List Fixup) (lim : Limits) (r : Fixup) : Nat := Id.run do
   if !jumpHint r then return 0
@@ -134,7 +159,8 @@ def transferFloor (j : Job) (rs : List Fixup) (lim : Limits) (r : Fixup) : Nat :
   let src := room rs r.owner
   -- Within an input the base cancels, even for a scripted placement.
   if d.sectionId == r.owner then return widthFloor (delta - src) (delta + src)
-  if j.options.script.isSome || !j.parts.any (·.block.id == d.sectionId) then return 0
+  if lim.early.isEmpty || !(j.absoluteIds.contains d.sectionId ||
+      j.parts.any (·.block.id == d.sectionId)) then return 0
   let dst := room rs d.sectionId
   -- A section-relative addend names a moving coordinate. A regular
   -- symbol retains its numeric addend. Both move by at most dst.
