@@ -288,7 +288,8 @@ checks them against a specification. A theorem says that every successful
 link passed. The limits at the top of this document apply here too. LLD is
 the reference: `lld-link` and `ld.lld` for PE, `wasm-ld` and `ld64.lld`.
 
-**Now:** the [PE reader and table writers](link-pe.md), the [checker for PE runtime
+**Now:** the [PE reader and table writers](link-pe.md), the
+[PE relocations](pe-relocations.md), the [checker for PE runtime
 tables](pe-runtime.md), the [Mach-O reader](macho-link.md) and the writers of
 [WebAssembly](link-wasm.md) and [Mach-O tables](macho-tables.md) are finished. For
 the rest, only shared types exist, in `CoreLink.lean`, `PeLink*.lean`,
@@ -373,7 +374,7 @@ Own the merges, `scripts/check-lean-formats.py` and the `formats` job in
 | 14 Reader | `PeLinkInput`, `PeLinkRead*` | [Objects and import libraries](link-pe.md) | Finished |
 | 15 Image checker | `PeLinkView`, `PeLinkImage*` | Headers, sections, imports, delayed imports, exports, base relocations. Give the `Memory` of [stream 16](pe-runtime.md) from a checked `View`, and remove `PeLinkRuntimeFile` | A proved check accepts LLD and Bald images and rejects damaged ones |
 | 16 Runtime checker | `PeLinkRuntime*` | [Unwind records, TLS, load configuration and resources](pe-runtime.md) | Finished |
-| 17 Relocations | `PeLinkReloc*` | Formula, range and encoding of each IMAGE_REL type on x64, ARM64 and i386 | Every type Bald accepts is covered or listed with a reason, and agrees with LLD on examples |
+| 17 Relocations | `PeLinkReloc*` | [The meaning of every type](pe-relocations.md) on x64, ARM64 and i386 | Finished. Every type Bald accepts is covered or listed with a reason, and agrees with LLD on examples |
 | 18 Tables | `PeLinkTables*` | [Writers and readers](link-pe.md#writing-tables) of import, delayed import, export, base relocation and exception tables, and import thunks. Other streams can use the readers | Finished |
 | 19 Programs | `pe_link_programs*` | [The corpus](pe-link-programs.md): 38 programs linked from the commands of `clang` and MinGW `gcc`, then run under Wine. Streams 32 and 35 to 39 add to it | Finished. CI compares LLD, GNU ld and Bald |
 
