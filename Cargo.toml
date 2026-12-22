@@ -818,8 +818,8 @@ bald-macho-lto-weak = { path = "crates/bald-macho-lto-weak", version = "3.0.0" }
 bald-macho-load-types = { path = "crates/bald-macho-load-types", version = "7.0.0" }
 bald-macho-loh = { path = "crates/bald-macho-loh", version = "7.0.0" }
 bald-macho-map = { path = "crates/bald-macho-map", version = "6.0.0" }
-bald-macho-names-ahead = { path = "crates/bald-macho-names-ahead", version = "1.0.0" }
-bald-macho-names = { path = "crates/bald-macho-names", version = "9.0.0" }
+bald-macho-names-ahead = { path = "crates/bald-macho-names-ahead", version = "1.0.1" }
+bald-macho-names = { path = "crates/bald-macho-names", version = "9.1.0" }
 bald-macho-order-file = { path = "crates/bald-macho-order-file", version = "7.0.0" }
 bald-macho-partial-reuse = { path = "crates/bald-macho-partial-reuse", version = "10.0.0" }
 bald-macho-patch = { path = "crates/bald-macho-patch", version = "1.0.0" }

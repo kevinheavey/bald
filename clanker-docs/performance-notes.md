@@ -8729,6 +8729,18 @@ two binaries measured 0.995 with intervals 5% wide over 30 rounds. Waiting
 until no `cargo`, `rustc` or linker runs, and dropping a round in which one
 appeared, gave the table above.
 
+**Three threads intern the largest links.** With its own thread, interning
+still outlasted rust-analyzer's split by 10.6 ms (at most 0.7 ms on clang-21,
+typst, ruff and a release rust-analyzer). From 786,432 symbols, three threads
+now fill one atomic table with each name's first position
+(`bald_macho_names::shared`), and one pass in input order gives the same IDs as
+before. The wait is gone. A quiet run of the prototype took 0.975
+(0.963-0.985) of the old time on rust-analyzer debug; the finished change took
+0.92-0.95 on a busy machine, where the control ranged over 0.97-1.03. Below
+the limit the extra threads take cores from the split: typst was 1.019 (1.010-1.026), clang-21
+1.008. Checking for `section$` names in the numbering pass read every name's
+bytes again and took half of it, so the inserting threads check.
+
 **Sleeping workers are notified after the unlock.** Rayon notifies while it
 holds the worker's lock, so on macOS the worker woke only to block on it. The
 fork now unlocks first. Up to 100 rounds with a second copy of the old binary
@@ -8761,12 +8773,21 @@ rust-analyzer debug image is 202 MB, 132 of them link-edit data, so about
 - The same, with the symbol table placed beside relocation: 1.00, and 1.02
   with the image and link-edit data as one ordered stream. After relocation
   the link then waited for the write alone (34-38 ms on rust-analyzer), and
-  relocation, sharing the cores, took longer. What is left is to write the
-  image while it is relocated.
+  relocation, sharing the cores, took longer.
+- Writing the image from another thread while it is relocated: 0.996 over four
+  programs, although the trial did not wait for final bytes, so a correct
+  version cannot gain more.
 
 **Tried on interning and not kept** (both before it had its own thread and
 before the filter below, so within a noise of 2-3%): a name table that
 prefetches its slots, 0.99; the shelved parallel interner, 1.03.
+
+**Tried on archive extraction and not kept.** Extraction takes 15.5 ms on
+rust-analyzer debug. Numbering the members' definitions from many threads and
+skipping the selection's marks for names whose first definer is loaded: 13.6
+ms, but whole links only 0.996, 0.998 and 0.989 (rust-analyzer, typst, ruff).
+Prefetching in the lookups of references saves another 0.7 ms on
+rust-analyzer and nothing on ruff.
 
 **Idle search length.** 12, 32 and 128 rounds before a worker sleeps are level
 on the Mac (0.99-1.00); 4 costs 3% and 512 costs 9%.

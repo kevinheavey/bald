@@ -12740,7 +12740,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-names"
-version = "9.0.0"
+version = "9.1.0"
 dependencies = [
  "bald-demangle",
  "bald-macho-ids",
@@ -12751,7 +12751,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-names-ahead"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "bald-execution",
  "bald-macho-ids",

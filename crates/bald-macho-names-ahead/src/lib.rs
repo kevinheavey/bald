@@ -5,7 +5,7 @@
 //! the archive members are chosen, before the libraries are read; a thread
 //! of its own starts there.
 use bald_macho_input::{MachoObject, SymbolName};
-use bald_macho_names::{NameId, NameTable, ObjectNames, ObjectNamesBuilder};
+use bald_macho_names::{NameId, NameTable, ObjectNames, ObjectNamesBuilder, shared::Shared};
 use rayon::iter::ParallelIterator as _;
 use std::sync::mpsc::{Receiver, sync_channel};
 use std::thread::Scope;
@@ -13,6 +13,11 @@ use std::thread::Scope;
 /// Symbols from which a thread is started: fewer are interned in less time
 /// than the split takes.
 const MIN_SYMBOLS: usize = 1 << 15;
+
+/// Symbols from which `THREADS` threads intern: one would finish well after
+/// the split. For fewer, the threads only slow the split down.
+const MIN_SHARED: usize = 3 << 18;
+const THREADS: usize = 3;
 
 /// Every input symbol's name, interned in input order.
 pub struct Interned<'link> {
@@ -38,11 +43,12 @@ impl<'link> Ahead<'link> {
         if symbols < MIN_SYMBOLS || bald_execution::parallelism() < 2 || rayon::current_num_threads() < 2 {
             return Self(None);
         }
+        let shared = symbols >= MIN_SHARED && rayon::current_num_threads() >= 2 * THREADS;
         let symbol_names = symbol_names(par, objects);
         let (send, interned) = sync_channel(1);
         let started = std::thread::Builder::new().spawn_scoped(scope, move || {
             // The link may have failed and dropped the receiver.
-            let _ = send.send(intern(&symbol_names));
+            let _ = send.send(if shared { intern_shared(&symbol_names) } else { intern(&symbol_names) });
         });
         Self(started.is_ok().then_some(interned))
     }
@@ -58,15 +64,47 @@ impl<'link> Ahead<'link> {
             let symbol_names = symbol_names(par, objects);
             return par.join(|_| intern(&symbol_names), |par| split(par, objects));
         };
+        let t = std::time::Instant::now();
         let done = split(par, objects);
-        // Its thread stops without sending only by panicking.
-        (ahead.recv().expect("interning Mach-O names panicked"), done)
+        eprintln!("LAP split {:.2}", t.elapsed().as_secs_f64() * 1e3);
+        let got = ahead.recv().expect("interning Mach-O names panicked");
+        eprintln!("LAP waited {:.2}", t.elapsed().as_secs_f64() * 1e3);
+        (got, done)
     }
 }
 
 /// Copies of what interning reads, leaving the objects free to change.
 fn symbol_names<'link>(par: &bald_par::Par, objects: &[MachoObject<'link>]) -> Vec<Vec<SymbolName<'link>>> {
     par.iter(objects).map(MachoObject::symbol_names).collect()
+}
+
+fn is_boundary(name: &[u8]) -> bool {
+    name.starts_with(b"section$") || name.starts_with(b"segment$")
+}
+
+/// `intern`, from `THREADS` threads.
+fn intern_shared<'link>(symbol_names: &[Vec<SymbolName<'link>>]) -> Interned<'link> {
+    let mut starts = Vec::with_capacity(symbol_names.len() + 1);
+    let mut symbols = 0;
+    starts.push(symbols);
+    for object in symbol_names {
+        symbols += object.len();
+        starts.push(symbols);
+    }
+    let shared = Shared::new(symbol_names.concat());
+    let boundaries = std::thread::scope(|scope| {
+        // Without another thread this one inserts everything.
+        let others: Vec<_> = (1..THREADS)
+            .filter_map(|_| std::thread::Builder::new().spawn_scoped(scope, || shared.work(is_boundary)).ok())
+            .collect();
+        let mut boundaries = shared.work(is_boundary);
+        for other in others {
+            boundaries.extend(other.join().expect("interning Mach-O names panicked"));
+        }
+        boundaries
+    });
+    let (names, object_names, boundary_names) = shared.finish(starts, boundaries);
+    Interned { names, object_names, boundary_names }
 }
 
 fn intern<'link>(symbol_names: &[Vec<SymbolName<'link>>]) -> Interned<'link> {
@@ -82,7 +120,7 @@ fn intern<'link>(symbol_names: &[Vec<SymbolName<'link>>]) -> Interned<'link> {
             let id = names.intern_hashed_unchecked(symbol);
             let name = symbol.bytes();
             row.push(id);
-            if name.starts_with(b"section$") || name.starts_with(b"segment$") {
+            if is_boundary(name) {
                 boundary_names.push((id, name));
             }
         }
@@ -137,6 +175,9 @@ mod tests {
                 assert_eq!(ahead.0.is_some(), bald_execution::parallelism() > 1);
                 ahead.finish(par, &mut objects, clear).0
             });
+            let shared = intern_shared(&symbol_names(par, &parse()));
+            assert_eq!(shared.names.len(), beside.names.len());
+            assert_eq!(shared.boundary_names, beside.boundary_names);
             assert_eq!(ahead.names.len(), count + count / 2);
             assert_eq!(ahead.names.len(), beside.names.len());
             assert_eq!(ahead.boundary_names, beside.boundary_names);
@@ -146,6 +187,7 @@ mod tests {
                     let at = InputSymbolId::from_indices_unchecked(object, symbol);
                     let id = ahead.object_names.get(at);
                     assert_eq!(id, beside.object_names.get(at));
+                    assert_eq!(id, shared.object_names.get(at));
                     assert_eq!(&ahead.names[id], name(from + symbol).as_bytes());
                 }
             }
