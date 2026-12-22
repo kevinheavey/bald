@@ -383,10 +383,12 @@ def cases(clang):
         "lazy": ["g++", "-Wl,-z,lazy", "-rdynamic", "-g"],
         "descriptors": ["g++", "-mtls-dialect=gnu2", "-O2", "-fPIC"],
         "large": ["g++", "-mcmodel=large", "-fPIC"],
+        "static-pie": ["g++", "-static-pie", "-O2"],
         "clang": [clang],
         "clang-fixed": [clang, "-no-pie", "-O2"],
         # Its frame descriptions have 8-byte addresses.
         "clang-large": [clang, "-mcmodel=large", "-O2"],
+        "clang-large-static": [clang, "-mcmodel=large", "-fPIE", "-static-pie"],
     }
     for name, command in streams.items():
         def build(linker, where, command=command):
@@ -394,6 +396,9 @@ def cases(clang):
             if linker == "lean":
                 audit(where / "out")
         others = everyone if name in ("default", "fixed") else ["lean", "gnu"]
+        if name == "clang-large-static":
+            # GNU ld refuses the 8-byte GOT offset of glibc's memcpy.
+            others = ["lean", "lld", "bald"]
         yield f"stream-{name}", build, lambda w: run([w / "out"], 3), others
 
     def lldflavor(linker, where):
@@ -451,6 +456,7 @@ def cases(clang):
     programs = {
         "default": [], "optimized": ["-O"], "dynamic": ["-Cprefer-dynamic"],
         "fixed": ["-Crelocation-model=static"], "symbols": ["-g"], "stripped": ["-Cstrip=symbols"],
+        "static-pie": ["-Ctarget-feature=+crt-static"],
     }
     library = run(["rustc", "--print", "target-libdir"]).strip()
     path = {"LD_LIBRARY_PATH": library}
@@ -475,6 +481,14 @@ def cases(clang):
             audit(where / "libclib.so")
             audit(where / "out")
     yield "rust-cdylib", clib, lambda w: run([w / "out", (w / "libclib.so").absolute()]), everyone
+
+    def archive(linker, where):
+        run(["rustc", "--edition=2021", "--crate-type=staticlib", "clib.rs", "-o", where / "libclib.a"])
+        # The C program looks up the Rust function in itself.
+        run(["gcc", *tools(linker, flavor(linker)), "-rdynamic", "clib.c", where / "libclib.a", "-o", where / "out"])
+        if linker == "lean":
+            audit(where / "out")
+    yield "rust-staticlib", archive, lambda w: run([w / "out"]), everyone
 
     for kind in ("dylib", "rlib"):
         def crates(linker, where, kind=kind):

@@ -33,8 +33,8 @@ arguments. It makes this linker the one that `g++`, `clang++` and `rustc`
 call themselves, under both the GNU ld and the LLD name. The programs use iostreams,
 containers, exceptions across libraries, `HashMap`, threads, panics and
 thread-local storage. They are built with a static and a shared `libstd` or
-`libstdc++`, and as executables, shared libraries, `cdylib`, `dylib`, `rlib` and
-procedural macros.
+`libstdc++`, and as executables, static PIEs, shared libraries, `cdylib`,
+`staticlib`, `dylib`, `rlib` and procedural macros.
 
 ## Stages
 

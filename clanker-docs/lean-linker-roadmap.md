@@ -157,13 +157,14 @@ with a shared `libstd`, and a Rust `staticlib` called from C.
 
 [System links](system-link.md#language-runtimes) run through the `g++`,
 `clang++` and `rustc` commands themselves in CI, with static and shared
-language runtimes.
+language runtimes. They read unwind records by their format, whatever the
+compiler. The old dynamic command still has lists of known records, which
+go away with its profiles in stream 1.
 
 **Next**
-- Read FDEs with 8-byte PC fields, which `clang -mcmodel=large` emits. Static
-  links fail with "unsupported allocated section type, flags or unwind record".
-- Parse CIEs, LSDAs and RTTI by their formats. Replace lists of
-  recognized compiler records where a general reader can do the job.
+- Read FDEs with 8-byte PC fields in the old static command, for
+  `clang -mcmodel=large -static`. It fails with "unsupported allocated section
+  type, flags or unwind record". Dynamic and static-pie links accept them.
 
 **Done when** the exact link commands from `g++` and `rustc` work for
 programs using iostreams, containers, exceptions, `HashMap`, threads and
