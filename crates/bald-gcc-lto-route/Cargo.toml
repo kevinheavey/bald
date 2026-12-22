@@ -13,6 +13,9 @@ bald-env.workspace = true
 bald-binary-read.workspace = true
 bald-gcc-lto-policy.workspace = true
 
+[dev-dependencies]
+bald-file-ranges.workspace = true
+
 [lints]
 workspace = true
 
