@@ -385,7 +385,7 @@ Own the merges, `scripts/check-lean-formats.py` and the `formats` job in
 | 20 Reader | `WasmLinkModule`, `WasmLinkInput`, `WasmLinkRead*` | The module decoder first, since 21 and 22 need it. Then `linking`, `reloc.*`, `target_features` and `dylink.0` | It reads all of wasi-libc and Rust's wasm32 libraries, agreeing with `llvm-readobj` |
 | 21 Validity | `WasmLinkValid*` | WebAssembly validation: types, stacks, index spaces, constant expressions and limits | A proved check agrees with Node on LLD and Bald modules and on damaged ones |
 | 22 Meaning | `WasmLinkMeaning*` | State what a link must preserve: each body equals its input except at relocated fields, which refer to the chosen definition | It accepts LLD and Bald links given their inputs, and rejects a call of the right type to the wrong function |
-| 23 Relocations | `WasmLinkReloc*` | Formula and encoding of each R_WASM type, including padded LEB fields | As 17 |
+| 23 Relocations | `WasmLinkReloc*` | [Formula, range and encoding](link-wasm-reloc.md) of all 28 R_WASM types | Finished |
 | 24 Tables | `WasmLinkTables*` | **Finished.** [Writers and readers](link-wasm.md#writing-tables) of every module section, `name` and `dylink.0`, and merging of types. Its `decode` also reads modules from other linkers, so 20 to 22 can use it | Decoding each written table is proved to give back its contents |
 | 25 Programs | `wasm_link_programs*` | **Finished.** [The corpus](link-wasm.md#programs) records `clang` and `rustc` commands, links with LLD and Bald, and runs in Node | A corpus from freestanding C to WASI, C++, Rust and threads, with output compared |
 

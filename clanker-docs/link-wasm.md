@@ -1,7 +1,8 @@
 # The Lean WebAssembly linker
 
 This linker is being built by the [WebAssembly streams](lean-linker-roadmap.md#webassembly-streams-20-to-25).
-So far it can write and read every table of a finished module.
+So far it can write and read every table of a finished module, and it knows
+what [each relocation type](link-wasm-reloc.md) means.
 
 ```sh
 scripts/check-lean-formats.py --format wasm
