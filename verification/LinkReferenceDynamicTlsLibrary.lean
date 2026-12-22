@@ -139,7 +139,10 @@ def Valid (b : ByteArray) (id delta : Nat) (o : ObjectImage) (rs : List Record) 
   Placement b id delta o ∧ Dependencies o rs ∧
   ((o.raw.drop 1).map DynSym.name).Nodup ∧
   (∀ p ∈ o.raw.indexed, (p.1 = 0 ∧ p.2.shndx = 0) ∨ Entry o p.1 p.2) ∧
-  (rs.any (·.kind == 16)) = gd ∧ (rs.any fun r =>
+  -- GNU ld can relax the last GD pair to IE while retaining the
+  -- versioned resolver slot and interpreter dependency.
+  ((rs.any (·.kind == 16)) = gd ∨ (gd = true ∧ rs.any (·.kind == 18) = true)) ∧
+  (rs.any fun r =>
     (r.kind == 6 || r.kind == 7) && o.raw[r.index]? == some helper) = gd ∧
   (∀ r ∈ rs, Relocation o rs r) ∧
   rs.Pairwise (fun r t => r.offset + extent r ≤ t.offset ∨ t.offset + extent t ≤ r.offset)

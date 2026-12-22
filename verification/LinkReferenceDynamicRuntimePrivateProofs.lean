@@ -16,16 +16,26 @@ variable {x : Subject} {b : ByteArray} {s : Scan x b} {v : Template} {ref : Bool
   {keys : List Variable} {cfg : Config} {u : TlsLocal.Access} {p : Position}
 
 theorem privateSite (c : Sites s v ref) (live : u ∈ x.privateSites) :
-    ∃ p, (u,p) ∈ c.locals ∧ Private s v ref u p := by
+    ∃ p, (u,p) ∈ c.locals ∧ Local s v ref u p := by
   rw [← c.allPrivate] at live
   obtain ⟨⟨_,p⟩,h,rfl⟩ := List.mem_map.mp live
   exact ⟨p,h,c.hidden _ h⟩
 
 theorem paired (c : Comparison x b) (live : u ∈ x.privateSites) :
-    ∃ l r, Private c.left c.block.value true u l ∧ Private c.right c.block.value false u r := by
+    ∃ l r, Private c.left c.block.value true u l ∧
+      (Private c.right c.block.value false u r ∨
+       (u.lookup = true ∧ u.gd = true ∧ Static c.right c.block.value false (gdAccess u) r)) := by
   obtain ⟨l,_,a⟩ := privateSite c.first live
   obtain ⟨r,_,b⟩ := privateSite c.second live
-  exact ⟨l,r,a,b⟩
+  refine ⟨l,r,?_,?_⟩
+  · unfold Local at a
+    split at a
+    · cases a.1
+    · exact a
+  · unfold Local at b
+    split at b
+    · exact Or.inr b.2
+    · exact Or.inl b
 
 def tuple (m : File) (bias : Nat) (p : Position) (u : TlsLocal.Access) :=
   let q := p.pc u.field

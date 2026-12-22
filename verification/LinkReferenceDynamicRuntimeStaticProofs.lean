@@ -113,4 +113,20 @@ theorem staticInitial (t : Run s v keys cfg) (correct : v.Correct x)
   rw [Relr.Store.read_at] at value
   exact value
 
+/-- A private GD sequence rewritten to load TP and add a private IE
+word reaches the same module-relative byte as the original tuple. -/
+theorem relaxedGD (t : Run s v keys cfg) (calls : List Call) (bias : Nat)
+    (correct : v.Correct x) (image : v.Installed s.obj s.rows)
+    {a : TlsLocal.Access} (h : Static s v ref (gdAccess a) p)
+    {bs : List Block} {tp : Nat} (ok : Relr.Dynamic.Tls.layout bs) (live : t.block tp ∈ bs) :
+    Matches x a bs (t.block tp)
+      ((gdAccess a).execute (t.mem calls) (p.pc (a.field+8)) bias bs tp cfg.descriptor) := by
+  have same : staticUse s.obj p (gdAccess a) = gdAccess a := by
+    unfold staticUse
+    have ne : ((gdAccess a).key.form == .desc) = false := by rfl
+    simp [ne]
+  have eq := staticRead t calls bias correct image h ok live none (by intro e; contradiction)
+  rw [same] at eq
+  exact ⟨eq,staticInitial t correct image h rfl ok live⟩
+
 end LinkReference.Dynamic.RuntimeCompare.Shared

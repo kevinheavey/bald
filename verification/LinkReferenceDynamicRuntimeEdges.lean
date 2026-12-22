@@ -17,8 +17,9 @@ def calls (x : Subject) :=
   let direct := x.job.calls.map fun r => CallSite.mk r.offset r.sym false
   let indirect := x.job.fixups.indirect.filterMap fun r =>
     if r.operand.branch then some (CallSite.mk r.offset r.sym true) else none
-  (direct ++ indirect).filter fun r => !x.imports.any fun u =>
-    u.slot.model == .gd && u.field+8 == r.offset
+  (direct ++ indirect).filter fun r =>
+    !(x.imports.any fun u => u.slot.model == .gd && u.field+8 == r.offset) &&
+    !(x.privateSites.any fun u => u.gd && u.callField == r.offset)
 
 def Symbol (x : Subject) (o : Image) (sym i : Nat) :=
   0 < sym ∧ 0 < i ∧

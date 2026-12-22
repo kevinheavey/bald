@@ -345,9 +345,11 @@ of their own runs. The [static access proofs](../verification/LinkReferenceDynam
 follow symbol-zero TPOFF64 and TLSDESC requests, including the separate
 DTPOFF32 operands after a module-base descriptor. If GNU ld replaces a
 private descriptor call with an IE load and a NOP, the comparison
-checks the entire rewrite and the offset in its new slot. Ordinary
-relocations and the descriptor service
-come from the loader. Each compared image must preserve the local
+checks the entire rewrite and the offset in its new slot. A private
+GD call can also become a load from %fs:0 and an addition from that
+slot. In that case the displacement occupies the old call operand.
+The original and optimized paths both reach the owner's block.
+Ordinary relocations and the descriptor service come from the loader. Each compared image must preserve the local
 template layout and the selected TLS definitions.
 
 ### Assembly functions without `.size`
@@ -525,7 +527,14 @@ matches each private tuple, offset or descriptor in both directions.
 It checks the SONAME, alignment, storage extent, file bytes and
 zero-filled suffix. It also compares the positions and destinations
 of recognizable accesses in sized function exports to catch a swap
-of two valid offsets. This additional check does not decode arbitrary
+of two valid offsets. An IE slot may serve several callers after GD
+or descriptor relaxation. A change of relocation kind requires a
+matching decoded sequence in both files. The versioned resolver
+entry can survive even if all GD calls were relaxed away. A PIE
+that calls the library without importing TLS directly can still
+use `--compare-tls` to compare these private records.
+
+This additional check does not decode arbitrary
 provider code. For a comparison against the original objects, use
 [the shared reader](#comparing-shared-libraries-with-code-and-tls).
 The [proofs](../verification/LinkReferenceDynamicRuntimeLibraryTlsProofs.lean)

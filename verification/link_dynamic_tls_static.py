@@ -290,6 +290,57 @@ def live(ref, tools, root, clang):
             run(*args, failure="loaded TLS cells")
 
 
+def mixed_binding(ref, tools, tag, flags):
+    # One reference uses IE. GNU ld can share that cell with a
+    # descriptor or a GD lookup that the other linkers keep intact.
+    decl = '__attribute__((visibility("hidden"))) __thread int state'
+    build("gcc", "first.o", flags, decl+" = 17; int *hit(void) { return &state; }")
+    build("gcc", "same.o", ["-ftls-model=initial-exec"],
+          "extern "+decl+"; int *other(void) { return &state; }")
+    build("gcc", "caller.o", ["-fPIE"], """
+int *hit(void);
+int *other(void);
+int main(void) { *hit() += 25; return *other(); }
+""")
+    opts = ["-shared", "-soname", "pair.so", "first.o", "same.o"]
+    args = ["-rpath", "$ORIGIN", *ARGS, "caller.o"]
+    src = Path("first.o").read_bytes()
+    [f] = [r[1] for r in rela_entries(src, sections(src), ".rela.text") if r[2] in (19, 34)]
+    lib = Path("pair.so")
+    first = Path(tag+"-reference.so")
+    descriptor = tag == "desc"
+    for i, tool in enumerate([ref, *tools]):
+        lib.unlink(missing_ok=True)
+        if tool == ref:
+            link(ref, lib, opts)
+        else:
+            run(tool, "-o", lib, "--eh-frame-hdr", *opts, *([] if descriptor else [INTERP]))
+        data = lib.read_bytes()
+        sec = sections(data)
+        names, length = sec[".dynsym"]
+        [entry] = [struct.unpack_from("<Q", data, names+24*j+8)[0] for j in range(length//24)
+                   if symbol_name(data, sec, j, True) == b"hit"]
+        pc = at(data, entry+f)
+        lib.write_bytes(without_sections(data))
+        if tool == ref:
+            first.write_bytes(lib.read_bytes())
+        exe = Path(f"caller-{tag}-{i}")
+        link(ref, exe, [*args, lib])
+        exercise(exe, b"")
+        for mode in ["--compare-tls", "--compare-unwind"]:
+            run(ref, mode, lib, *opts)
+            run(ref, mode, exe, *args, first, "--against", lib)
+            run(ref, mode, exe, *args, lib, "--against", first)
+        for off in ([pc-3, pc, pc+4, pc+5] if descriptor else [pc-4, pc, pc+7, pc+8]):
+            bad = without_sections(data)
+            bad[off] ^= 1
+            Path("wrong-pair.so").write_bytes(bad)
+            for mode in ["--compare-tls", "--compare-unwind"]:
+                run(ref, mode, "wrong-pair.so", *opts, failure="uncaught exception")
+            run(ref, "--compare-tls", exe, *args, first, "--against", "wrong-pair.so",
+                failure="different private TLS dependency")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("ref", type=Path)
@@ -299,6 +350,9 @@ def main():
     ref = args.ref.resolve()
     tools = ["ld.bfd"] + ([args.bald.resolve()] if args.bald else [])
     with tempfile.TemporaryDirectory() as root, chdir(root):
+        for tag, flags in [("gd", ["-O0", "-fplt"]), ("got", ["-O0", "-fno-plt"]),
+                           ("desc", ["-mtls-dialect=gnu2"])]:
+            mixed_binding(ref, tools, tag, flags)
         live(ref, tools, root, args.clang)
         for cc in ["gcc", args.clang]:
             providers(ref, tools, cc, "-ftls-model=initial-exec", 18)

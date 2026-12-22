@@ -32,21 +32,37 @@ def Compatible (l r : View) :=
 
 instance (l r) : Decidable (Compatible l r) := by unfold Compatible; infer_instance
 
-/-- An additional constraint on pairs of providers with sized exports.
-Check the position and target of recognizable references within each
-function. No bytes are masked or rewritten by this test. -/
-def instruction (s : View) (p stop kind : Nat) : Option Nat := do
+inductive Form where
+  | ie (op : Nat)
+  | gd | ld | desc
+  deriving DecidableEq
+
+/-- Match a tuple use to the rewritten TP load and IE add, or a
+descriptor to the load padded with a two-byte NOP. Keep the beginning
+of the input sequence as the position in either image. -/
+def instruction (s : View) (lo p stop kind : Nat) : Option (Nat × Form) := do
   guard (p+7 ≤ stop)
   let m := initial s.obj
   let op := peek 3 m p
   if kind == 18 then
     guard ([0x48,0x4c].contains (m p) && [0x8b,0x03].contains (m (p+1)) &&
       m (p+2) &&& 0xc7 == 5)
-  else if kind == 36 then
+    if op == 0x050348 && lo+9 ≤ p && Relr.Store.read m (p-9) 9 == ExecTls.tpLoad then
+      return (p-9-lo,.gd)
+    if op == 0x058b48 && p+9 ≤ stop && peek 2 m (p+7) == 0x9066 then return (p-lo,.desc)
+    return (p-lo,.ie op)
+  if kind == 36 then
     guard (op == 0x058d48 && p+9 ≤ stop && peek 2 m (p+7) == 0x10ff)
-  else
-    guard (kind == 16 && op == 0x3d8d48)
-  return op
+    return (p-lo,.desc)
+  guard (kind == 16 && op == 0x3d8d48)
+  if p == lo || m (p-1) != 0x66 then return (p-lo,.ld)
+  let call := peek 4 m (p+7)
+  guard (p+15 ≤ stop && (call == 0xe8486666 || call == 0x15ff4866))
+  let got := call == 0x15ff4866
+  let i := s.obj.raw.findIdx (·.name == TlsUse.resolverName)
+  guard (decide (Imported s.obj i TlsUse.service ∧
+    Branch s.obj s.rows (p+11) got (cell s.obj (p+11) got) i))
+  return (p-1-lo,.gd)
 
 def uses (s : View) (r : Record) :=
   s.obj.raw.indexed.flatMap fun (i,d) =>
@@ -54,14 +70,22 @@ def uses (s : View) (r : Record) :=
     if d.info%16 != 2 || d.shndx == 0 || n < 7 || !decide (Code s.obj s.rows d.value n) then []
     else (List.range (n-6)).filterMap fun off => do
       let p := d.value+off
-      let op ← instruction s p (d.value+n) r.kind
+      let op ← instruction s d.value p (d.value+n) r.kind
       guard (dest s.obj (p+3) == r.offset && decide (Target s.obj (p+3) r.offset))
-      return (d.name,n,off,op)
+      return (d.name,n,op)
+
+/-- An IE word can serve several different sequences. A change of
+relocation kind requires a common, decoded caller. -/
+def SameTarget (l r : View) (a b : Record) :=
+  owns b = true ∧
+    (a.kind = b.kind ∨ ((a.kind = 18 ∨ b.kind = 18) ∧ ∃ u ∈ uses l a, u ∈ uses r b)) ∧
+    offset l a = offset r b ∧ offset l a < (TlsLocal.segment l.obj).memsz
+
+instance (l r a b) : Decidable (SameTarget l r a b) := by unfold SameTarget; infer_instance
 
 def Corresponds (l r : View) (a b : Record) :=
-  owns b = true ∧ a.kind = b.kind ∧ offset l a = offset r b ∧
-    offset l a < (TlsLocal.segment l.obj).memsz ∧
-    ∀ u ∈ uses l a, u ∈ uses r b
+  SameTarget l r a b ∧ ∀ u ∈ uses l a,
+    ∃ y ∈ r.rows, u ∈ uses r y ∧ SameTarget l r a y
 
 instance (l r a b) : Decidable (Corresponds l r a b) := by unfold Corresponds; infer_instance
 

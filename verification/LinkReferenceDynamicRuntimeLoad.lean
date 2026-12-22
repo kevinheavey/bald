@@ -52,12 +52,13 @@ def ordinary (s : Scan x b) (libs : List Relr.Dynamic.Mixed.Image) : Record → 
     else .data (word 0)
 
 structure Comparison (x : Subject) (b : ByteArray) extends LocalPair x b where
-  used : x.tls.isEmpty = false ∨ x.imports.isEmpty = false
   firstImports : Imports first
   secondImports : Imports second
   keys : List Variable
   named : keys.map (·.name) = TlsUse.names x.imports
   application : Application.Agreement toPair
+  used : x.tls.isEmpty = false ∨ x.imports.isEmpty = false ∨
+    (Application.PrivateTls.views application.left.libs).isEmpty = false
   leftRun : Run left block.value keys x.modules TlsCompare.witness
   rightRun : Run right block.value keys application.other.modules TlsCompare.witness
   installed : Application.Assigned left application.left.libs leftRun.cells ∧
@@ -65,10 +66,11 @@ structure Comparison (x : Subject) (b : ByteArray) extends LocalPair x b where
 
 def compareTls (x : Subject) (b : ByteArray) (libs : List ByteArray := []) :
     Except String (Comparison x b) := do
-  let ⟨ok⟩ ← Extended.require (x.tls.isEmpty = false ∨ x.imports.isEmpty = false)
-    "expected local executable TLS accesses or imports"
   let p ← localPair x b
   let app ← Application.check p.toPair libs
+  let ⟨ok⟩ ← Extended.require (x.tls.isEmpty = false ∨ x.imports.isEmpty = false ∨
+    (Application.PrivateTls.views app.left.libs).isEmpty = false)
+    "expected local executable TLS accesses, imports or private TLS dependencies"
   let l ← imports p.first
   let r ← imports p.second
   let keys ← variables x
@@ -78,6 +80,6 @@ def compareTls (x : Subject) (b : ByteArray) (libs : List ByteArray := []) :
     (ordinary p.right app.right.libs)
   let ⟨assigned⟩ ← Extended.require (Application.Assigned p.left app.left.libs first.cells ∧
     Application.Assigned p.right app.right.libs second.cells) "missing application write"
-  return ⟨p,ok,l,r,keys,named,app,first,second,assigned⟩
+  return ⟨p,l,r,keys,named,app,ok,first,second,assigned⟩
 
 end LinkReference.Dynamic.RuntimeCompare

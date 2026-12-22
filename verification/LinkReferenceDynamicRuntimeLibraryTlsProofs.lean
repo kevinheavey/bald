@@ -17,12 +17,24 @@ theorem sameTemplate {l r : View} (h : Compatible l r) : data l = data r := by
   rw [init,size,file]
 
 theorem sameByte {l r : View} {x y : Record} (h : Compatible l r)
-    (e : Corresponds l r x y) :
+    (e : SameTarget l r x y) :
     ∃ value, (data l)[offset l x]? = some value ∧ (data r)[offset r y]? = some value := by
-  have a := Relr.Dynamic.Tls.template_exact l.obj.src.bytes (segment l.obj) (offset l x) e.2.2.2.1
+  have a := Relr.Dynamic.Tls.template_exact l.obj.src.bytes (segment l.obj) (offset l x) e.2.2.2
   refine ⟨_,a,?_⟩
   rw [← sameTemplate h,← e.2.2.1]
   exact a
+
+theorem sameUse {l r : View} {x y : Record} {u} (h : Compatible l r)
+    (e : Corresponds l r x y) (caller : u ∈ uses l x) :
+    ∃ z ∈ r.rows, u ∈ uses r z ∧ owns z = true ∧ offset l x = offset r z ∧
+      ∃ value, (data l)[offset l x]? = some value ∧ (data r)[offset r z]? = some value := by
+  obtain ⟨z,row,atSite,hit⟩ := e.2 u caller
+  exact ⟨z,row,atSite,hit.1,hit.2.2.1,sameByte h hit⟩
+
+theorem changedModel {l r : View} {x y : Record}
+    (e : SameTarget l r x y) (changed : x.kind ≠ y.kind) :
+    (x.kind = 18 ∨ y.kind = 18) ∧ ∃ u ∈ uses l x, u ∈ uses r y :=
+  e.2.1.resolve_left changed
 
 private theorem physical {os : List Mixed.Image} {v : View} (member : v ∈ views os) :
     v.obj ∈ os ∧ Runtime.records v.obj = .ok v.rows := by
@@ -54,7 +66,7 @@ theorem preserved {a b} (check : Covers a b) : Preserved a b := by
     simp [tls,read,Except.toOption,guard,show ∃ x ∈ l.rows, owns x = true from ⟨x,row,own⟩]
   obtain ⟨r,hr,eq,rows⟩ := check _ ok
   obtain ⟨y,hy,same⟩ := rows _ row own
-  exact ⟨r,(physical hr).1,(physical hr).2,eq.1,eq,y,hy,same,sameByte eq same⟩
+  exact ⟨r,(physical hr).1,(physical hr).2,eq.1,eq,y,hy,same,sameByte eq same.1⟩
 
 theorem both {z : Subject} {b : ByteArray} {p : Pair z b} (c : Agreement p) :
     Preserved c.left.libs c.right.libs ∧ Preserved c.right.libs c.left.libs :=

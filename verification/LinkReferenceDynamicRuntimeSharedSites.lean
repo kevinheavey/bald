@@ -106,7 +106,7 @@ def Static (s : Scan x b) (v : Template) (ref : Bool) (u : TlsLocal.StaticAccess
   if u.direct then peek 4 m field = i ∧ i < 2^31
   else
     (ref = true → a = u) ∧
-    Relr.Store.read m (field-3) 3 = a.before ∧
+    Relr.Store.read m (field-a.before.length) a.before.length = a.before ∧
     Relr.Store.read m (field+4) a.after.length = a.after ∧ Target o field q ∧
     (∃ r ∈ s.rows, r = Record.mk q a.key.kind 0 i r.plt) ∧
     (a.key.form = .ie → ((o.dir.ts.lookup 30).getD 0).testBit 4 = true)
@@ -115,12 +115,33 @@ instance (s : Scan x b) (v ref u p) : Decidable (Static s v ref u p) := by
   unfold Static
   infer_instance
 
+/-- If a private GD target also uses IE, GNU ld can replace the
+entire 16-byte pair. The IE displacement occupies the old call field. -/
+def gdAccess (u : TlsLocal.Access) : TlsLocal.StaticAccess :=
+  ⟨u.field+8,⟨.ie,some (u.label,u.withinPart)⟩,u.initial,
+    ExecTls.tpLoad ++ [0x48,0x03,0x05],[]⟩
+
+def gdRewritten (o : Image) (p : Position) (u : TlsLocal.Access) :=
+  u.gd && peek 4 (initial o) (p.pc u.field-4) == 0x048b4864
+
+def Local (s : Scan x b) (v : Template) (ref : Bool) (u : TlsLocal.Access) (p : Position) :=
+  if gdRewritten s.obj p u then
+    ref = false ∧ u.lookup = true ∧ u.gd = true ∧ Static s v ref (gdAccess u) p
+  else Private s v ref u p
+
+instance (s : Scan x b) (v ref u p) : Decidable (Local s v ref u p) := by
+  unfold Local
+  infer_instance
+
 def Used (o : Image) (named : List (Use × ImportSite)) (locals : List (TlsLocal.Access × Position))
     (fixed : List (TlsLocal.StaticAccess × Position)) (r : Record) :=
   (named.any fun p => p.2.uses p.1 r) ||
   (r.index == 0 && fixed.any fun p => !p.1.direct && (staticUse o p.2 p.1).key.kind == r.kind &&
     dest o (p.2.pc p.1.field) == r.offset) ||
-  (r.kind == 16 && r.index == 0 && locals.any fun p => p.1.lookup && lookupSlot o p.2 p.1 == r.offset)
+  (r.index == 0 && locals.any fun p => p.1.lookup &&
+    if gdRewritten o p.2 p.1 then
+      r.kind == 18 && dest o (p.2.pc (gdAccess p.1).field) == r.offset
+    else r.kind == 16 && lookupSlot o p.2 p.1 == r.offset)
 
 structure Sites (s : Scan x b) (v : Template) (ref : Bool) where
   named : List (Use × ImportSite)
@@ -131,7 +152,7 @@ structure Sites (s : Scan x b) (v : Template) (ref : Bool) where
   allFixed : fixed.map Prod.fst = x.staticSites
   definitions : Public x s.obj v
   valid : ∀ p ∈ named, Named s v ref p.1 p.2
-  hidden : ∀ p ∈ locals, Private s v ref p.1 p.2
+  hidden : ∀ p ∈ locals, Local s v ref p.1 p.2
   installed : ∀ p ∈ fixed, Static s v ref p.1 p.2
   covered : ∀ r ∈ s.rows, tlsRow r = true → Used s.obj named locals fixed r = true
 
@@ -151,7 +172,7 @@ def sites (s : Scan x b) (v : Template) (ref : Bool) : Except String (Sites s v 
   let ⟨fixed⟩ ← Extended.require (fs.map Prod.fst = x.staticSites) "missing private static TLS access"
   let ⟨defs⟩ ← Extended.require (Public x s.obj v) "different public TLS definitions"
   let ⟨ok⟩ ← Extended.require (∀ p ∈ us, Named s v ref p.1 p.2) "different named TLS access"
-  let ⟨hidden⟩ ← Extended.require (∀ p ∈ ls, Private s v ref p.1 p.2) "different private TLS access"
+  let ⟨hidden⟩ ← Extended.require (∀ p ∈ ls, Local s v ref p.1 p.2) "different private TLS access"
   let ⟨installed⟩ ← Extended.require (∀ p ∈ fs, Static s v ref p.1 p.2) "different private static TLS access"
   let ⟨all⟩ ← Extended.require (∀ r ∈ s.rows, tlsRow r = true → Used s.obj us ls fs r = true)
     "unexpected shared TLS request"
