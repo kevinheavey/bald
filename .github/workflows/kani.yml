@@ -83,7 +83,13 @@ jobs:
           echo "work=$(jq '.include | length > 0' <<< "$matrix")" >> "$GITHUB_OUTPUT"
 
   relr-theorem:
+    name: relr-theorem (${{ matrix.images }})
     needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        # Together these run everything in check-relr-proof.sh --images.
+        images: [dynamic, static]
     runs-on: ubuntu-24.04
     container:
       image: ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea
@@ -133,7 +139,7 @@ jobs:
           CARGO_PROFILE_DEV_DEBUG: '0'
           CARGO_PROFILE_TEST_DEBUG: '0'
           CARGO_INCREMENTAL: '0'
-        run: scripts/check-relr-proof.sh --images
+        run: scripts/check-relr-proof.sh "--${{ matrix.images }}"
 
   kani:
     needs: plan

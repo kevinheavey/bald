@@ -10,8 +10,8 @@ import re
 import subprocess
 
 
-# Leave room for the concurrent Cargo build on four-CPU runners.
-WORKERS = 3
+# Use every CPU of the runner. The concurrent Cargo build finishes well before the proofs.
+WORKERS = max(3, os.cpu_count() or 4)
 
 
 def compile_module(name, out, native):
