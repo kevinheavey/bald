@@ -40,7 +40,8 @@ use rayon::prelude::*;
 
 use bald_elf_loongarch::{
     R_LARCH_ALIGN, R_LARCH_CALL30, R_LARCH_CALL36, R_LARCH_GOT_PC_HI20, R_LARCH_PCALA_HI20, R_LARCH_TLS_DESC_LD,
-    R_LARCH_TLS_DESC_PC_HI20, R_LARCH_TLS_DESC_PC_LO12, R_LARCH_TLS_LE_ADD_R, R_LARCH_TLS_LE_HI20_R, rd,
+    R_LARCH_TLS_DESC_PC_HI20, R_LARCH_TLS_DESC_PC_LO12, R_LARCH_TLS_LE_ADD_R, R_LARCH_TLS_LE_HI20_R,
+    R_LARCH_TLS_LE_LO12_R, rd,
 };
 use bald_elf_types::{SHF_ALLOC, SHF_EXECINSTR};
 use bald_input_types::{FileId, FileRef, GlobalId, InputSectionId, InputSymbolId, SymbolId, SymbolValue};
@@ -252,6 +253,41 @@ impl<'s, 'a, 'link> Section<'s, 'a, 'link> {
     }
 }
 
+/// Whether the code around an `add.d` with `R_LARCH_TLS_LE_ADD_R` may shrink.
+///
+/// GNU as 2.42 marks that `add.d` with `R_LARCH_RELAX` even under
+/// `-mno-relax`, where it has already resolved the branches, unwind ranges
+/// and line numbers that cross it. It marks the `lu12i.w` and the access of
+/// the same sequence only when relaxing, so they tell. (GNU ld and LLD
+/// delete the `add.d` anyway, and the program crashes.) An `ld -r` can put
+/// both kinds of code in one section, hence the nearest parts either side.
+#[derive(Default)]
+struct TlsLeParts {
+    /// The first relocation not yet passed.
+    next: usize,
+    /// Whether the last such part passed is relaxable.
+    before: Option<bool>,
+}
+
+impl TlsLeParts {
+    /// For the `add.d` of relocation `i`; calls come in ascending order.
+    #[cold]
+    fn movable(&mut self, relas: &Relocations<'_>, i: usize) -> bool {
+        let after = loop {
+            let Some(r) = relas.get(self.next) else { break None };
+            if matches!(r.rtype(), R_LARCH_TLS_LE_HI20_R | R_LARCH_TLS_LE_LO12_R) {
+                let part = Some(relaxable(relas, self.next));
+                if self.next > i {
+                    break part;
+                }
+                self.before = part;
+            }
+            self.next += 1;
+        };
+        matches!((self.before, after), (Some(true), Some(true) | None) | (None, Some(true)))
+    }
+}
+
 /// Plan one executable section, in output section `osec` at the unrelaxed
 /// address `base`.
 fn plan_section(
@@ -273,6 +309,7 @@ fn plan_section(
     let mut rebase: Vec<(u32, RebaseKind)> = Vec::new();
     let mut deleted = 0u64;
     let mut padding_end = 0u64;
+    let mut tls_le = TlsLeParts::default();
     for (i, r) in relas.iter().enumerate() {
         let off = r.r_offset;
         let addend = r.r_addend;
@@ -358,7 +395,8 @@ fn plan_section(
         let dist = |cx: &Section| measure(cx.address(sym)?.wrapping_add_signed(addend), Some(sym));
         match rtype {
             R_LARCH_TLS_LE_HI20_R | R_LARCH_TLS_LE_ADD_R
-                if !matches!(cx.global(sym), Some(Definition::LinkerDefined))
+                if (rtype == R_LARCH_TLS_LE_HI20_R || tls_le.movable(relas, i))
+                    && !matches!(cx.global(sym), Some(Definition::LinkerDefined))
                     && cx.tp_offset(sym, addend).is_some_and(|v| (-2048..2048).contains(&v)) =>
             {
                 remove(4, &mut deleted);

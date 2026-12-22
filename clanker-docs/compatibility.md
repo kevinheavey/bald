@@ -1723,7 +1723,11 @@ EABI5 little-endian only (`-m armelf_linux_eabi` or `armelf`).
   with `--no-relax`. LE in a shared object is refused.
 - **Relaxation** (mold's), planned once as on RISC-V. `R_LARCH_ALIGN`
   padding is always trimmed; `--no-relax` disables the rest. With
-  `--emit-relocs` only padding is trimmed.
+  `--emit-relocs` only padding is trimmed. The `add.d` of a local-exec
+  sequence goes only when the nearest `TLS_LE_HI20_R`/`LO12_R` either side is
+  marked `R_LARCH_RELAX` too: GNU as 2.42 marks the `add.d` alone under
+  `-mno-relax`, after resolving the branches over it. GNU ld and LLD 23
+  delete it regardless, and branches land one instruction too far.
 - **Layout**: non-PIE base 0x120000000; 64 KiB max page size (mold's; GNU ld
   uses 16 KiB).
 - No range-extension thunks (as in mold): compilers emit CALL36.
