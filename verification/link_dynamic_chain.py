@@ -91,7 +91,7 @@ def forwarded(ref, tools, clang):
     compile_c(clang, "wrong.o", leaf.replace("p[1]", "p[0]"))
     args, _ = chain(ref, ref, Path("ref-forward"), "forward", data=True, answer="gcc.o")
     for tag, tool in tools:
-        for obj, error in [("clang", None), ("wrong", "selected functions differ")]:
+        for obj, error in [("clang", None), ("wrong", "event 3 (load offsets 8 and 0)")]:
             d = Path(f"{tag}-forward-{obj}")
             _, files = chain(tool, ref, d, "forward", data=True, now=True, answer=obj+".o")
             check(ref, args, d, files, error)
@@ -119,7 +119,7 @@ def long_runs(ref, tools):
     wrong = Path("bad-loop")
     _, files = chain(ref, ref, wrong, "plt", answer=loop("changed-loop", 3200, 298))
     run(ref, "--compare-exit", wrong/"app", "42", "--until-exit", *args,
-        "--against", *files, failure="selected functions differ")
+        "--against", *files, failure="event 3 (return values 42 and 298)")
     # The right run has an unsupported instruction while the left one
     # still needs more steps. Only a budget failure can trigger a retry.
     obj = assemble("unsupported", ANSWER.replace("mov $42,%eax", "ud2"))

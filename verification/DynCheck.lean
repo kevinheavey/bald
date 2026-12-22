@@ -250,6 +250,7 @@ run_cmd do
     ``LinkReference.Dynamic.Compare.Chain.loadedView,
     ``LinkReference.Dynamic.Compare.Chain.snapshot_eq,
     ``LinkReference.Dynamic.Compare.Chain.refresh_eq,
+    ``LinkReference.Dynamic.Compare.Chain.firstDifference,
     ``LinkReference.Dynamic.Compare.Chain.duration,
     ``LinkReference.Dynamic.Compare.Chain.timing,
     ``LinkReference.Dynamic.Compare.Chain.terminating,
