@@ -78,11 +78,11 @@ _start:
 back:
     .word 0xfebff06f
 """, *flags)
-    _, syms = reference(args.ref, "backward", 243, [obj])
+    _, syms = reference(args.ref, "rv-backward", 243, [obj])
     require(syms["back"]-syms["landing"] == 22 and syms["stop"]-syms["tail_"] == 8,
             "shortened instruction on a fixed backward path")
     if qemu := shutil.which("qemu-riscv64"):
-        execute(qemu, "backward", 42)
+        execute(qemu, "rv-backward", 42)
 
     # The earlier call lies outside the branch's span. A short
     # call would shrink the intervening ALIGN from six to two bytes.
