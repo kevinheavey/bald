@@ -941,6 +941,14 @@ match for both an `int*` and a thrown `nullptr`. The test checks the
 nine distinct selectors, shared pad and cleanup effect with GCC and
 Clang at two optimization levels.
 
+The same replay asks the [Lean driver](../verification/LinkReferenceDynamicCatchReplay.lean)
+for the imported type table with `--imports`. It resolves each name
+and version in libstdc++ with `dlvsym` and reads the definition's size
+with `dladdr1`. It then asks libstdc++'s `type_info::__do_catch` about
+all 9,025 ordered pairs of the 95 descriptors and compares each answer
+with the Lean matcher. This checks the ABI even for descriptors such
+as `void` that cannot appear as thrown values in C++ source.
+
 ```sh
 ref="$LEAN_PATH/LinkReferenceDynamicMain"
 replay="$LEAN_PATH/LinkReferenceDynamicCatchReplay"

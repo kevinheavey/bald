@@ -1,4 +1,5 @@
 import LinkReferenceDynamicLibcObjects
+import LinkReferenceDynamicRuntimeAbi
 import LinkReferenceDynamicSearch
 
 /-! Replay a C++ class handler against the descriptors and type table
@@ -6,14 +7,16 @@ of an audited glibc PIE. The native personality runs independently. -/
 open LinkReference.Dynamic
 
 open RuntimeCompare.Unwind (Source)
-open RuntimeCompare.Unwind.Search (dispatch Decision)
+open RuntimeCompare.Unwind.Search (dispatch Decision matchesType)
+
+private def renderName (name : LinkReference.Name) := String.ofList (name.map Char.ofNat)
 
 private def render : Decision → String
   | .gap => "gap"
   | .propagate => "propagate"
   | .cleanup pad => s!"cleanup {pad}"
   | .handler pad index name =>
-    let kind := (name.map fun n => String.ofList (n.map Char.ofNat)).getD "*"
+    let kind := (name.map renderName).getD "*"
     s!"handler {pad} {index} {kind}"
 
 /-- Report each half-open call-site interval and the result for
@@ -35,7 +38,20 @@ private def search (x : Libc.Image) (mem : Relr.Store.File) (sources : List Stri
             throw (IO.userError "different decision inside a call site")
           IO.println s!"{r.row.span.start} {c.pc} {c.size} {source} {render d}"
 
+/-- One row per imported throw type, one decision per possible handler.
+The native replay resolves the same names at the requested versions. -/
+private def imports : IO Unit := do
+  for src in Cxx.typeNames do
+    let mut row := ""
+    for dst in Cxx.typeNames do
+      let some accept := matchesType [] src dst
+        | throw (IO.userError "unknown imported throw type")
+      row := row.push (if accept then '1' else '0')
+    let version := renderName (Cxx.typeVersion src)
+    IO.println s!"{renderName src} {version} {RuntimeCompare.typeSize src} {row}"
+
 def main (args : List String) : IO Unit := do
+  if args == ["--imports"] then return ← imports
   let image::thrower::catcher::handler::sources := args
     | throw (IO.userError "expected PIE THROW.o CATCH.o HANDLER THROWN...")
   let objects ← [thrower,catcher].mapM fun (file : String) => IO.FS.readBinFile file

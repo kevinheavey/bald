@@ -67,6 +67,55 @@ SOURCES = ["_ZTI"+name for name in ("1X", "1A", "1B", "1C", "Pi", "Pc", "PKc", "
 HANDLERS = ["_ZTI"+name for name in ("1A", "1X", "PKi", "Pv", "PKv", "St11logic_error",
                                     "St9exception", "i")] + ["*"]
 
+IMPORTS = """
+#include <dlfcn.h>
+#include <link.h>
+#include <iostream>
+#include <string>
+#include <typeinfo>
+#include <vector>
+int main() {
+    void *lib = dlopen("libstdc++.so.6", RTLD_NOW);
+    if (!lib) return 1;
+    std::vector<const std::type_info *> types;
+    std::string name, version;
+    size_t width;
+    while (std::cin >> name >> version >> width) {
+        void *p = dlvsym(lib, name.c_str(), version.c_str());
+        Dl_info info;
+        void *symbol = nullptr;
+        if (!p || !dladdr1(p, &info, &symbol, RTLD_DL_SYMENT) || !symbol ||
+            info.dli_saddr != p || !info.dli_sname || info.dli_sname != name ||
+            static_cast<const ElfW(Sym) *>(symbol)->st_size != width) {
+            std::cerr << name << "@" << version << " expected size " << width;
+            return 2;
+        }
+        types.push_back(static_cast<const std::type_info *>(p));
+    }
+    for (auto src : types) {
+        for (auto dst : types) {
+            // The pointer case uses a null value. The standard exception
+            // classes have only nonvirtual bases, so no object read is needed.
+            void *object = nullptr;
+            std::cout << dst->__do_catch(src, &object, 1);
+        }
+        std::cout << std::endl;
+    }
+}
+"""
+
+
+def check_imports(replay):
+    rows = [line.split() for line in run(replay, "--imports").splitlines()]
+    names = [name for name, _, _, _ in rows]
+    require(len(names) == len(set(names)) and len(names) >= 95, names)
+    requests = "".join(f"{name} {version} {width}\n" for name, version, width, _ in rows)
+    run("g++", "-std=c++17", "-x", "c++", "-", "-ldl", "-o", "imports", source=IMPORTS)
+    actual = run("./imports", source=requests).splitlines()
+    for (src, _, _, bits), native in zip(rows, actual, strict=True):
+        for dst, a, b in zip(names, bits, native, strict=True):
+            require(a == b, (src, dst, a, b))
+
 
 def inspect(result, expected):
     sites = {}
@@ -132,6 +181,7 @@ def main():
     replay = args.replay.resolve()
     bald = args.bald.resolve() if args.bald else None
     with tempfile.TemporaryDirectory() as root, chdir(root):
+        check_imports(replay)
         if bald:
             Path("bin").mkdir()
             Path("bin/ld").symlink_to(bald)
