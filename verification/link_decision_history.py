@@ -3,6 +3,7 @@ from pathlib import Path
 import struct
 import subprocess
 
+import link_patch_forecast
 from lean_replay import lean_command
 from link_history import Elf, History, Trace, assemble, mapped, provider, require, section, symbols
 
@@ -50,18 +51,26 @@ def exercise(h, observe=False):
     # writes would leave it stale on the ninth and tenth changes.
     changes = [(0, 0, 0, 0), (512, 0, 0, 0), (639, 1, 0, 0),
                (767, 0, 2, 0), (1023, 2, 5, 1), (0, 0, 7, 0), (0, 3, 0, 0)]
+    counts = []
     for i, edits in enumerate(changes):
         masks = tuple(a ^ b for a, b in zip(last, edits, strict=True))
         regions(h.work, masks)
         if i and observe:
             (h.work / "observe-decisions").mkdir()
-        h.step(f"decision {i}", 19, ("left.o", "regions.o"), routes=("patch" if i else "full",))
+        args = ("left.o", "regions.o")
+        if i:
+            if i == 1 and observe:
+                link_patch_forecast.controls(h, args)
+            counts.append(link_patch_forecast.step(h, f"decision {i}", 19, args, routes=("patch",)))
+        else:
+            h.step("decision seed", 19, args, routes=("full",))
         for kind in ("out", "fresh"):
             check_image(h.work / kind, masks)
         if i and observe:
             snap = Path(h.trace.links[-1].split()[3])
             (h.work / "observe-decisions").rename(snap / "decisions")
         last = masks
+    return counts
 
 
 def record(snap, previous):
@@ -142,10 +151,11 @@ def controls(cmd, links):
 
 def decisions(root, linker, observed, compare):
     ordinary = Trace(root / "decision-images")
-    exercise(History(root / "decision-reference", linker, ordinary))
+    counts = exercise(History(root / "decision-reference", linker, ordinary))
     baseline = root / "decision-manifest"
     baseline.write_text("\n".join(ordinary.links) + "\n")
-    exercise(observed, True)
+    require(counts == exercise(observed, True) and all(counts), "inconsistent write predictions")
+    print(f"Predicted {sum(counts)} writes before {len(counts)} ordinary edits, rejected four controls.", flush=True)
     links = observed.trace.links
     compare(links, baseline)
     cases = []

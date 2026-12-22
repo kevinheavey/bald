@@ -4,6 +4,7 @@ from pathlib import Path
 import struct
 
 from link_arch_audit import audit_damage, symbol_row
+from link_arch_branch_stubs import power_stubs
 from link_arch_cross import program, rust_worker, section, worker
 from link_arch_tools import assemble, distant, reject, signed, word
 from link_reference_tools import at, require, run
@@ -127,6 +128,7 @@ enter:
     audit_damage(args.ref, [caller, callee], image,
                  [at(image, a) for a in [syms["_start"]+8, syms["enter"]+4, at_ptr+12]])
     reject(args.ref, "distant PowerPC branch", caller, distant(callee, 1 << 24))
+    power_stubs(args, obj, check, modern, plain, caller, callee)
     raw = bytearray(Path(start).read_bytes())
     raw[section(raw)+8] |= 2  # AA changes a relative branch to absolute.
     Path("ppc-bad-branch.o").write_bytes(raw)

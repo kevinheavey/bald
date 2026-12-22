@@ -142,6 +142,13 @@ def prepare (order : Order) (inputs : List (Bool × ByteArray)) (runtime : List 
       extra := d :: extra
   return ⟨objects,active.map Library.file,runtime ++ extra.reverse.map Library.file,some ds⟩
 
+def Inputs.scope (fs : Inputs) (flavor : Order) : Pie.Scope :=
+  match flavor with
+  | .gnu => {}
+  | .lld =>
+    let uses := fs.selection.toList.flatten.flatMap fun d => d.provides ++ d.demands
+    {lld := true, command := uses.map fun (n,v) => ⟨n,v,false⟩}
+
 def Matches (x : Inputs) (names : List Name) :=
   ∀ ds ∈ x.selection.toList, names = (selected ds).map Library.soname
 

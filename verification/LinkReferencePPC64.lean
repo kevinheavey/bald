@@ -1,4 +1,5 @@
 import LinkReferencePPC64Fields
+import LinkReferenceBranchStub
 
 /-! Static PowerPC64 ELFv2. A single TOC serves the executable. Its
 origin is 32 KiB past the first GOT word, which stores that origin.
@@ -94,6 +95,11 @@ def encode (j : Job) (r : Fixup) (l : Layout := layout j) : ResultOf (List Site)
   if r.code == 132 then
     let (a,b) ← prefixed pc r.original (dest - pc)
     return [put a, word r.owner (r.offset+4) b]
+  if r.code ≥ BranchStub.localCode then
+    need (pc%4 == 0) "unaligned PowerPC stub caller"
+    return [put (← branch (r.code-BranchStub.localCode) r.original (r.addend-r.offset))]
+  if r.code == BranchStub.body || r.code == BranchStub.save then
+    return ← BranchStub.emit r dest true
   if r.code == 1 then
     need (decide (-2147483648 ≤ dest ∧ dest < 4294967296)) "PowerPC word overflow"
     return [put (dest % 4294967296).toNat]

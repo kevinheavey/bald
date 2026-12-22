@@ -26,7 +26,7 @@ structure Group (root : Source) (libs : List Source) (policy : Policy) (rw : Rew
   files : List Dso
   rootRead : main.src = root
   filesRead : files.map Dso.src = libs
-  compatible : files.all (fun f => number f.src.bytes 18 2 == 62 && number f.src.bytes 16 2 == 3)
+  compatible : files.all (fun f => f.src.machine == 62 && f.src.library f.dir)
   consistent : (main::files).all (namesAgree rw)
   order : List NameBytes
   discovery : discover (selectedNode rw main) (files.map (selectedNode rw)) = .ok order
@@ -38,7 +38,7 @@ def verify (root : Source) (libs : List Source) (policy : Policy) (rw : Rewrites
     Except String (Group root libs policy rw) := do
   let ⟨main,hm⟩ ← readLazyObject root
   let ⟨files,hf⟩ ← readAllWith readLazyObject libs
-  if compatible : files.all (fun f => number f.src.bytes 18 2 == 62 && number f.src.bytes 16 2 == 3) then
+  if compatible : files.all (fun f => f.src.machine == 62 && f.src.library f.dir) then
    if consistent : (main::files).all (namesAgree rw) then
     match h : discover (selectedNode rw main) (files.map (selectedNode rw)) with
     | .error e => throw e
@@ -60,6 +60,12 @@ def verify (root : Source) (libs : List Source) (policy : Policy) (rw : Rewrites
 variable {root : Source} {libs : List Source} {policy : Policy} {rw : Rewrites}
 
 def Group.objects (g : Group root libs policy rw) := orderedObjects (g.main::g.files) g.order
+
+theorem Group.shared (g : Group root libs policy rw) {o : Dso} (ho : o ∈ g.files) :
+    o.src.elfType = 3 ∧ o.dir.pie = false := by
+  have valid := List.all_eq_true.mp g.compatible o ho
+  simp [Source.library] at valid
+  exact valid.2
 
 def Group.after (g : Group root libs policy rw) (o : Dso) (calls : List Request) : State :=
   let syms := scopeOf g.objects

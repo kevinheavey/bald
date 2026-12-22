@@ -402,8 +402,8 @@ as well as numeric diagnostics and information requests.
   import, which readers reject ("invalid function symbol index"); Bald
   writes the stub's symbol.
 - **Addresses of missing functions under `ignore-all`.** In an executable
-  linked with `--unresolved-symbols=ignore-all`, wasm-ld 23 gives a missing
-  function a table slot holding its trapping stub if a relocation takes the
+  linked with `--unresolved-symbols=ignore-all` or
+  `--warn-unresolved-symbols`, wasm-ld 23 gives a missing function a table slot holding its trapping stub if a relocation takes the
   function's address before any call to it is scanned, and a null address
   otherwise. Bald's is always null; a call through either traps.
 - **Trap stubs that only data refers to.** When the mismatched call itself is
@@ -417,6 +417,21 @@ as well as numeric diagnostics and information requests.
   function's `R_WASM_TABLE_INDEX_REL_*` relocation, which compilers emit only
   for hidden symbols, wasm-ld writes a null address or reports an error; Bald
   gives the imported function a slot in the module's own table.
+- **Hidden weak definitions after a shared library.** When a library on the
+  command line defines a name before a weak definition of it, wasm-ld 23
+  keeps the library's, also over a hidden one (a C++ inline function or
+  variable under `-fvisibility=hidden`), whose module-relative address it
+  then writes as null. Bald keeps the hidden definition, as both linkers do
+  when the library comes last.
+- **Import attributes of a library's function.** wasm-ld 23 rejects
+  references that disagree on an import module or name if it meets both
+  before the shared library that defines the function. Bald imports the
+  library's function for both, as wasm-ld does in any other order.
+- **Order of imported functions after garbage collection.** wasm-ld 23
+  imports a function where any input object first names it, even in collected
+  code. Bald's executables order imports by the first live reference, which
+  avoids scanning every object's symbols. Imports bind by name, so only
+  indices and bytes differ.
 - **Order of imported tables and globals in final links.** wasm-ld 23 lists
   imported tables other than the indirect function table, and imported
   globals other than the loader's bases and the GOT, among the function and

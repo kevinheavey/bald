@@ -37,6 +37,26 @@ pub fn import_names<'a>(objects: &[Object<'a>], active: &[bool], defs: &Definiti
     names_except(objects, active, defs, &HashSet::new())
 }
 
+/// [`import_names`], where a name that a shared library defines is imported
+/// from it, as `env` and the name itself: as in wasm-ld, that definition
+/// replaces the import attributes of the references.
+pub fn import_names_from_libraries<'a>(
+    objects: &[Object<'a>],
+    active: &[bool],
+    defs: &Definitions<'a>,
+    shared: impl Fn(&str) -> bool,
+) -> Result<ImportNames<'a>> {
+    let found: HashMap<&str, _> = (objects.iter().enumerate())
+        .filter(|&(oi, _)| active[oi])
+        .flat_map(|(oi, o)| o.import_constraints.iter().map(move |&si| (oi, &o.symbols[si])))
+        .filter(|(_, s)| !defs.contains_key(s.name) && shared(s.name))
+        .map(|(oi, s)| (s.name, (s.kind, false, "env", Some(s.name), oi)))
+        .collect();
+    let mut names = names_except(objects, active, defs, &found.keys().copied().collect())?;
+    names.extend(found);
+    Ok(names)
+}
+
 /// wasm-ld checks import spellings before a definition of another type
 /// turns the references it met into trapping stubs: check them while they
 /// are still references, when a name `applies`. Names that LTO objects

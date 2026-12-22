@@ -7,7 +7,7 @@ the live per-function frame records. -/
 namespace LinkReference.Dynamic.GcOrdinary
 open Relr.Elf Relr.Dynamic.Gc LinkObjects
 
-variable {p : Input} {required : List Name} {f : Batch.ObjectFile} {a : Part}
+variable {p : Input} {required : List Pie.Demand} {f : Batch.ObjectFile} {a : Part}
 
 theorem exported {e : Export} (mem : e ∈ p.exports) (live : root p required e) :
     Reach (graph p required) e.sect :=

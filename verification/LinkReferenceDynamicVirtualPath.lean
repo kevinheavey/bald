@@ -54,7 +54,7 @@ inductive ObjectPath (ds : List Entry) (mem : File) :
   | here {d obj} (live : d ∈ ds) : ObjectPath ds mem d obj [] d obj
   | step {d e z : Entry} {a : Base} {i obj mid out : Nat} {rest}
       (live : d ∈ ds) (edge : (i,a) ∈ d.parents.indexed) (name : a.name = e.name)
-      (sub : Subobject mem a obj mid) (next : ObjectPath ds mem e mid rest z out) :
+      (visible : a.isPublic = true) (sub : Subobject mem a obj mid) (next : ObjectPath ds mem e mid rest z out) :
       ObjectPath ds mem d obj ((d,i)::rest) z out
 
 variable {ds : List Entry} {ps : Pointers} {m mem : File} {bias : Nat} {d z : Entry}
@@ -63,18 +63,34 @@ variable {ds : List Entry} {ps : Pointers} {m mem : File} {bias : Nat} {d z : En
 theorem ObjectPath.live (path : ObjectPath ds mem d obj hops z out) : d ∈ ds ∧ z ∈ ds := by
   induction path with
   | here h => exact ⟨h,h⟩
-  | step h _ _ _ _ ih => exact ⟨h,ih.2⟩
+  | step h _ _ _ _ _ ih => exact ⟨h,ih.2⟩
+
+/-- A conversion path crossing a protected or private edge fails,
+even if another public path reaches that very same virtual base.
+This is a statement about one path, independent of handler search. -/
+theorem Loaded.inaccessible (g : Loaded ds ps m bias) {a : Base} {i : Nat}
+    (live : d ∈ ds) (edge : (i,a) ∈ d.parents.indexed) (hidden : a.isPublic = false)
+    (uses : (d,i) ∈ hops) (mem : File) (target src obj : Nat) :
+    walk m mem bias target hops src obj = none := by
+  induction hops generalizing src obj with
+  | nil => simp at uses
+  | cons h rest ih =>
+    obtain ⟨e,k⟩ := h
+    rcases List.mem_cons.mp uses with same | later
+    · cases same
+      simp [walk,g.access live edge,hidden]
+    · simp [walk,ih later]
 
 theorem Loaded.objectPath (g : Loaded ds ps m bias) (path : ObjectPath ds mem d obj hops z out) :
     walk m mem bias ((bias+z.address) % 2^64) hops ((bias+d.address) % 2^64) obj = some out := by
   induction path with
   | here => simp [walk]
-  | @step d e z a i obj mid out rest live edge name sub next ih =>
+  | @step d e z a i obj mid out rest live edge name visible sub next ih =>
     obtain ⟨base,member,target,ptr⟩ := ((g.bases d live).2 _ edge).1
     have same := g.address member next.live.1 (target.trans name)
     have word := g.relative ptr
     rw [same] at word
-    simp [walk,guard,word,g.decodeBase live edge,sub.advanceAt,ih]
+    simp [walk,guard,word,g.access live edge,visible,sub.advanceAt,ih]
 
 end Rtti
 

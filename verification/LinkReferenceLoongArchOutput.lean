@@ -46,18 +46,39 @@ private theorem retained {j rs next rows use r}
     contradiction
   simp [diff]
 
+theorem bypass_bound (j rs) : (bypasses j rs).Bounded := by
+  intro rows acc limit bound chosen plan result ok
+  simp only [bypasses,Option.some.injEq] at bound
+  subst limit
+  have count : chosen.length ≤ rows.length + acc.length := by
+    clear ok
+    induction plan with
+    | leaf => simp
+    | @step o r rows acc result _ _ ih =>
+      cases o <;> simp only [RelaxSearch.add,List.length_cons] at * <;> omega
+  simp [bypasses,Option.bind_eq_some_iff,Except.toOption] at ok
+  obtain ⟨_,_,_,_,_,rfl⟩ := ok
+  simpa [bypasses,RelaxSearch.covers] using count
+
+private theorem successful {α : Type} {x : ResultOf α} {a : α}
+    (ok : x.toOption = some a) : x = .ok a := by
+  cases x <;> simp_all [Except.toOption]
+
 private theorem selected {relax j rs out r} (ok : relocate relax j rs = .ok out)
     (mem : r ∈ rs) (kind : control r.code) :
     ∃ initial rows, r ∈ rows ∧ run relax initial rows = .ok out := by
   unfold relocate at ok
   split at ok
-  · split at ok
-    · rename_i next rows directOK
-      split at ok
-      · rename_i result ran
-        cases ok
-        exact ⟨next,rows,retained directOK mem kind,ran⟩
-      exact ⟨_,_,mem,ok⟩
+  · rename_i yes
+    subst relax
+    split at ok
+    · rename_i n result found
+      cases ok
+      obtain ⟨chosen,_,done⟩ := (RelaxSearch.Problem.optimal _ (bypass_bound j rs)
+        (eligible rs)).1 _ found
+      simp [bypasses,Option.bind_eq_some_iff] at done
+      obtain ⟨initial,rows,step,ran,_⟩ := done
+      exact ⟨_,_,retained (successful step) mem kind,successful ran⟩
     exact ⟨_,_,mem,ok⟩
   exact ⟨_,_,mem,ok⟩
 

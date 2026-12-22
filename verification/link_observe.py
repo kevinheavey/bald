@@ -138,8 +138,9 @@ def instrument(crate: str, source: str, *, driver=(CONFIG, UNITS, SELECTED)) -> 
             eprintln!("BALD_PULL - {} -", member);
         }""")
     elif crate == link_decision_capture.CRATE:
-        insert(link_decision_capture.ANCHOR, link_decision_capture.CAPTURE + link_relax_capture.CAPTURE,
-               before=True)
+        insert(link_decision_capture.ANCHOR, "{ let comparison = ", before=True)
+        insert(link_decision_capture.ANCHOR, ";" + link_decision_capture.CAPTURE + link_relax_capture.CAPTURE
+               + "comparison }")
     elif crate == "bald-output-patch":
         insert(link_patch_capture.ANCHOR, link_patch_capture.CAPTURE)
         insert(PARALLEL_WINDOWS, """
@@ -198,6 +199,7 @@ def check_insertions():
         ("bald-elf-driver", "prepared.write_workers = write_workers;"),
         ("bald-elf-driver", PREPARE_END),
         ("bald-elf-driver", FINISH_END),
+        (link_decision_capture.CRATE, link_decision_capture.ANCHOR),
         ("bald-output-patch", link_patch_capture.ANCHOR),
         ("bald-output-patch", PARALLEL_WINDOWS),
         ("bald-elf-relink", "lazy.apply(par, cache, output, transaction)"),

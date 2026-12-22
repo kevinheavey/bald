@@ -71,7 +71,7 @@ pub struct Resolution<'a> {
     pub input_order: &'a hashbrown::HashMap<String, usize>,
     /// For a name defined more than once, a bitcode file taking part, the
     /// input wasm-ld meets defining it first: Some LTO input, or None for a
-    /// native object. Equally weak definitions keep that one.
+    /// native object. Equally strong definitions keep that one.
     pub first_met: &'a hashbrown::HashMap<String, Option<usize>>,
     /// Names whose signature variants decide the IR winner and duplicates.
     pub met: &'a hashbrown::HashMap<String, MetVerdict>,
@@ -114,6 +114,7 @@ pub struct Lto<'a> {
     names: Vec<String>,
     extraction_symbols: bald_archive_extract::IdState,
     extraction_pending: HashSet<usize>,
+    extraction_weak: HashSet<usize>,
     extraction_processed: usize,
     /// The generated code is stale: an input came or went since the last
     /// compilation, or a native object can change what bitcode resolves to.
@@ -402,6 +403,10 @@ impl<'a> Lto<'a> {
     pub fn has_extraction_definition(&self, id: usize) -> bool {
         self.extraction_symbols.is_defined(id)
     }
+    /// Names that selected bitcode refers to weakly, defined or not.
+    pub fn weak_references(&self) -> &HashSet<usize> {
+        &self.extraction_weak
+    }
     /// The target's unconstrained libcall set for archive discovery.
     pub fn runtime_libcalls(&self) -> Result<Vec<String>> {
         match (self.opened.as_ref(), self.inputs.first()) {
@@ -426,7 +431,8 @@ impl<'a> Lto<'a> {
         for (_, metadata) in &self.inputs[self.extraction_processed..] {
             for (name, flags) in &metadata.symbols {
                 match flags & 0x700 {
-                    0x500 => (), // Weak references do not pull archive members.
+                    // Weak references do not pull archive members.
+                    0x500 => drop(self.extraction_weak.insert(names.intern(std::str::from_utf8(name)?))),
                     0x400 => {
                         let id = names.intern(std::str::from_utf8(name)?);
                         if self.extraction_symbols.reference(id)? && !self.extraction_symbols.is_defined(id) {
@@ -545,9 +551,9 @@ impl<'a> Lto<'a> {
                         continue;
                     }
                     let weak = kind != 0x100;
-                    // As in wasm-ld, the weak definition met first wins.
+                    // As in wasm-ld, the definition met first wins an equally strong one.
                     let met = |input| {
-                        kind == 0x300
+                        (kind == 0x300 || (kind == 0x100 && opts.allow_multiple_definition))
                             && std::str::from_utf8(name)
                                 .is_ok_and(|name| resolution.first_met.get(name) == Some(&Some(input)))
                     };
@@ -576,7 +582,7 @@ impl<'a> Lto<'a> {
                         }
                         if (!weak && was_weak)
                             || (!weak && opts.no_inhibit_exec && !opts.allow_multiple_definition)
-                            || (was_weak && met(i))
+                            || (was_weak == weak && met(i))
                         {
                             selected.insert(name, (i, weak));
                         }
@@ -660,11 +666,12 @@ impl<'a> Lto<'a> {
                             diagnostics.warn(format_args!("duplicate native/LTO symbol {}", shown()));
                         }
                         let order = resolution.input_order[&self.names[i]];
-                        let met = (resolution.first_met.get(name)).filter(|_| rank == 0);
+                        let met = (resolution.first_met.get(name))
+                            .filter(|_| rank == 0 || (duplicate && opts.allow_multiple_definition));
                         prevailing = rank > native.rank
                             || (rank == native.rank
                                 && match met {
-                                    // As in wasm-ld, the weak definition met
+                                    // As in wasm-ld, the definition met
                                     // first wins.
                                     Some(&met) => met == Some(i),
                                     None if duplicate && opts.no_inhibit_exec && !opts.allow_multiple_definition => {

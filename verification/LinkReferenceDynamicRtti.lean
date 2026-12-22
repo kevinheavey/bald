@@ -3,7 +3,7 @@ import LinkReferenceDynamic
 import LinkReferenceInput
 
 /-! Read Itanium class RTTI emitted by GCC and Clang. Accept complete classes
-and public bases. Each VMI row carries a fixed offset or a signed
+with the ABI access and virtual bits. Each VMI row carries a fixed offset or a signed
 displacement to the virtual-base offset in the object’s vtable. -/
 namespace LinkReference.Dynamic
 
@@ -31,10 +31,12 @@ structure Base where
   -- A virtual row stores the distance back from the address point.
   offset : Nat
   isVirtual : Bool
+  isPublic : Bool
   deriving DecidableEq
 
 def Base.word (a : Base) :=
-  if a.isVirtual then 2^64 - 256*a.offset + 3 else 256*a.offset + 2
+  let access := if a.isPublic then 2 else 0
+  if a.isVirtual then 2^64 - 256*a.offset + (access+1) else 256*a.offset + access
 
 def Base.valid (a : Base) :=
   a.offset < 2^55 ∧ (a.isVirtual = true → 24 ≤ a.offset ∧ a.offset%8 = 0)
@@ -42,7 +44,9 @@ def Base.valid (a : Base) :=
 instance (a : Base) : Decidable a.valid := by unfold Base.valid; infer_instance
 
 def shape (parents : List Base) :=
-  if parents.length == 1 && parents.any (·.isVirtual) then 2 else parents.length
+  -- Only a public, nonvirtual single base can use __si_class_type_info.
+  if parents.length == 1 && parents.any (fun a => a.isVirtual || !a.isPublic) then 2
+  else parents.length
 
 def pointer (count i : Nat) := if count == 1 then 16 else 24 + 16*i
 
@@ -101,10 +105,10 @@ def readNode (b : ByteArray) (f : FileInfo) (md : Metadata) (s : Objects.Symbol)
     let base ← target b f (r.start+24*(i+2)) atBase 0
     need (localType base && number b (info.start+atBase) 8 == 0) "expected class base"
     let word := if vmi then number b (info.start+atBase+8) 8 else 2
-    let virt := word % 256 == 3
+    let virt := word % 2 == 1
     let off := if virt then 2^56-word/256 else word/256
-    let a := Base.mk base.name off virt
-    need (decide a.valid && a.word == word) "invalid public base offset or flags"
+    let a := Base.mk base.name off virt (word.testBit 1)
+    need (decide a.valid && a.word == word) "invalid class base offset or flags"
     return a
   let direct : List Base := parents.filter (fun a => !a.isVirtual)
   need (shape parents == form && decide (parents.map Base.name).Nodup &&

@@ -1,7 +1,11 @@
 # Checking Rust with Aeneas
 
 Run `scripts/check-aeneas.sh /path/to/aeneas` on x86-64 Linux.
-The [CI job](../.github/workflows/aeneas.yml) uses the commit pinned
+The [CI workflow](../.github/workflows/aeneas.yml) runs the same checks
+in parallel with `--cli`, `--control` and `--reference`. Each starts with
+a fresh output directory. The reference suite extracts the ELF relocation
+layout itself, while the full local run reuses it from the control pass.
+All three use the commit pinned
 in the script from the fork's [lean-fixes branch](https://github.com/kevinheavey/aeneas/tree/lean-fixes).
 That branch contains the control backend. The static, RELR and SIMD
 checks share this revision and its pinned Charon, nightly-2026-11-25

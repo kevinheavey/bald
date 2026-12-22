@@ -15,6 +15,7 @@ mod gc_types_and_signatures;
 mod harness;
 mod hidden_weak_pic_functions;
 mod index_space_order;
+mod library_and_member_precedence;
 mod lto_exceptions_and_thin_members;
 mod lto_object_outputs;
 mod lto_shared_memory_tls;

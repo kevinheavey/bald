@@ -1,0 +1,126 @@
+//! Which definition wins when a shared library, a stub library or an archive
+//! member also supplies a name, compared with wasm-ld.
+
+use bald_test_support_wasm_objects::{LINKERS, Linker, Scratch, execute};
+use serde_json::json;
+use std::path::PathBuf;
+
+const PIC: &[&str] = &["-fPIC", "-fvisibility=default"];
+
+fn library(t: &Scratch, source: &str) -> PathBuf {
+    let object = t.compile("library", source, PIC);
+    t.link_with(Linker::Lld, &[object], &["-shared", "--experimental-pic"], "library.so")
+}
+
+/// Both linkers' outputs, which must be the same and evaluate to `value`.
+fn check(t: &Scratch, objects: &[PathBuf], flags: &[&str], imports: &str, value: &serde_json::Value) {
+    let outputs = LINKERS.map(|linker| {
+        let out = t.link_with(linker, objects, &[&["--export=run"], flags].concat(), "out.wasm");
+        assert_eq!(&execute(&out, "e.run()", imports), value, "{linker:?} {flags:?}");
+        std::fs::read(out).unwrap()
+    });
+    assert!(outputs[0] == outputs[1], "{flags:?}");
+}
+
+/// Under `--warn-unresolved-symbols`, a library's functions are defined:
+/// calls reach them rather than a trapping stub, without a warning.
+#[test]
+fn warned_links_call_library_functions() {
+    let Some(t) = Scratch::new(&["clang"], true) else { return };
+    let library = library(&t, "int lib(void){return 0;}");
+    let source = "int lib(void); int run(void){return lib();}";
+    for (name, args) in [("absolute", &[][..]), ("pic", PIC)] {
+        let objects = [t.compile(name, source, args), library.clone()];
+        let flags = ["-Bdynamic", "--warn-unresolved-symbols", "--fatal-warnings"];
+        check(&t, &objects, &flags, "{env:{lib:()=>5}}", &json!(5));
+    }
+}
+
+/// A library's definition replaces the import attributes of references to
+/// it: they import it from the library, by its own name.
+#[test]
+fn library_definitions_replace_import_attributes() {
+    let Some(t) = Scratch::new(&["clang"], true) else { return };
+    let library = library(&t, "int lib(void){return 0;}");
+    let named = "__attribute__((import_module(\"m\"),import_name(\"n\"))) int lib(void);";
+    let named = t.compile("named", &format!("{named} int run(void){{return lib();}}"), PIC);
+    let plain = t.compile("plain", "int lib(void); int other(void){return lib();}", PIC);
+    let imports = "{env:{lib:()=>5},m:{n:()=>7}}";
+    let orders = [vec![&named, &library], vec![&library, &named], vec![&plain, &library, &named]];
+    for order in orders {
+        let objects: Vec<_> = order.into_iter().cloned().collect();
+        check(&t, &objects, &["-Bdynamic", "--export-if-defined=other"], imports, &json!(5));
+    }
+}
+
+/// A stub library's dependencies are exported when bitcode refers to the
+/// stub weakly, and are not needed when a shared library defines the name.
+#[test]
+fn stub_dependencies_of_weak_references() {
+    let Some(t) = Scratch::new(&["clang"], true) else { return };
+    let stub = t.path("stub.so");
+    std::fs::write(&stub, "#STUB\nhook: dep\n").unwrap();
+    let source = "__attribute__((weak)) int hook(void); int run(void){return hook();}";
+    let imports = "{env:{hook:()=>3}}";
+    for lto in [&[][..], &["-flto"], &["-flto=thin"]] {
+        let main = t.compile("main", source, lto);
+        let dep = t.compile("dep", "int dep(void){return 4;}", lto);
+        for objects in [[main.clone(), dep.clone(), stub.clone()], [stub.clone(), main, dep]] {
+            for linker in LINKERS {
+                let out = t.link_with(linker, &objects, &["--export=run"], "stub.wasm");
+                assert_eq!(execute(&out, "e.dep()", imports), json!(4), "{linker:?} {lto:?}");
+            }
+        }
+    }
+    let library = library(&t, "int hook(void){return 0;}");
+    let main = t.compile("main", source, PIC);
+    check(&t, &[main, stub, library], &["-Bdynamic"], imports, &json!(3));
+}
+
+/// With `--allow-multiple-definition` the first strong definition wins, also
+/// one that replaced a weak one while its own object extracts the next.
+#[test]
+fn the_first_strong_definition_wins() {
+    let Some(t) = Scratch::new(&["clang", "llvm-ar"], true) else { return };
+    let flags = ["-O0"];
+    let weak = t.compile("weak", "__attribute__((weak)) int f(void){return 1;}", &flags);
+    let member = t.compile("member", "int f(void){return 3;} int d=4;", &flags);
+    let archive = t.archive("member.a", &[member]);
+    let extracts = "int f(void){return 2;} extern int d; int run(void){return f()*10+d;}";
+    let extracts = t.compile("extracts", extracts, &flags);
+    check(&t, &[weak, archive, extracts], &["--allow-multiple-definition"], "{}", &json!(24));
+
+    // A native member that bitcode extracts comes before later bitcode.
+    let main = t.compile("main", "int g(void); int run(void){return g();}", &["-flto"]);
+    let native = t.compile("native", "int f(void){return 1;} int g(void){return f();}", &flags);
+    let native = t.archive("native.a", &[native]);
+    let bitcode = t.compile("bitcode", "int f(void){return 2;}", &["-flto"]);
+    for linker in LINKERS {
+        let objects = [main.clone(), native.clone(), bitcode.clone()];
+        let out = t.link_with(linker, &objects, &["--export=run", "--allow-multiple-definition"], "lto.wasm");
+        assert_eq!(execute(&out, "e.run()", "{}"), json!(1), "{linker:?}");
+    }
+}
+
+/// A hidden weak definition, as of a C++ inline function or variable, stays
+/// in use after a library that exports the name, as before it. wasm-ld 23
+/// writes null addresses for the first order.
+#[test]
+fn hidden_weak_definitions_outlive_an_earlier_library() {
+    let Some(t) = Scratch::new(&["clang"], true) else { return };
+    let library = library(&t, "int f(void){return 0;} int d=1; int other(void){return 0;}");
+    let hidden = "__attribute__((weak,visibility(\"hidden\"),noinline)) int f(void){return 4;}\n\
+                  __attribute__((weak,visibility(\"hidden\"))) int d=3; int other(void);\n\
+                  int run(void){int(*volatile p)(void)=f; int*volatile q=&d; return p()*100+*q*10+other();}";
+    for lto in [&[][..], &["-flto"], &["-flto=thin"]] {
+        let main = t.compile("hidden", hidden, &[PIC, lto].concat());
+        for (linker, objects) in [
+            (Linker::Lld, [main.clone(), library.clone()]),
+            (Linker::Bald, [main.clone(), library.clone()]),
+            (Linker::Bald, [library.clone(), main.clone()]),
+        ] {
+            let out = t.link_with(linker, &objects, &["-Bdynamic", "--export=run"], "hidden.wasm");
+            assert_eq!(execute(&out, "e.run()", "{env:{other:()=>5}}"), json!(435), "{linker:?} {lto:?}");
+        }
+    }
+}

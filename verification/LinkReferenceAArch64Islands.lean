@@ -74,7 +74,7 @@ def leadingStart (stop : Nat) (jump : Bool) := stop - (if jump then 8 else 24)
 
 def cursor (vs : List Veneer) (r : Fixup) :=
   vs.foldl (fun pos v =>
-    if v.owner == r.owner && v.leading.isSome then min pos v.first else pos) (r.leadingEnd.getD 0)
+    if v.owner == r.owner && v.leading == r.leadingEnd then min pos v.first else pos) (r.leadingEnd.getD 0)
 
 def allocate (short : List Fixup) (j : Job) (vs : List Veneer) (r : Fixup) : ResultOf (Job × Island) := do
   let some p := j.parts.find? (·.block.id == r.owner) | throw "missing caller"

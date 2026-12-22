@@ -857,6 +857,11 @@ IR input that no plugin claims. Plugins are never ignored silently:
   member.
 - GNU mode keeps a shared library needed by strong IR references even if
   optimization removes them; LLD mode decides from the generated objects.
+- LLD mode links GCC IR (ld.lld cannot). GCC's plugin has no
+  get_wrap_symbols hook, so when one GCC IR object defines a `--wrap` name
+  another GCC IR object calls, LTO may bind or inline those calls and they
+  bypass `__wrap_foo`, while address-taken uses and native callers are
+  wrapped. Bald warns in that case. (GNU ld wraps none of the IR's uses.)
 - With `--wrap=foo`, an IR `__wrap_foo` that nothing references (no
   reference to `foo`, and in GNU mode none to `__real_foo`, which stands in
   for builtins such as `malloc` GCC's IR does not list) is reported IR-only,

@@ -168,4 +168,52 @@ theorem extracted {mode live ms files} (ok : pull mode live ms = .ok files) :
   refine ⟨_,h,h.closed,material,fun other otherTrace => ?_⟩
   exact List.append_cancel_left (otherTrace.unique.trans h.unique.symm)
 
+private theorem restore (xs : Name) (small : ∀ x ∈ xs, x < 256) (tail : Name) :
+    spellingOf (key xs) tail = xs ++ tail := by
+  rw [← List.reverse_reverse xs] at small ⊢
+  generalize xs.reverse = ys at *
+  induction ys generalizing tail with
+  | nil => rw [List.reverse_nil,spellingOf]; simp [key]
+  | cons x ys ih =>
+    rw [List.reverse_cons] at small ⊢
+    let xs := ys.reverse
+    have byte := small x (by simp)
+    have smaller : ∀ b ∈ xs, b < 256 := fun b hb => small b (List.mem_append_left _ hb)
+    have step : key (xs ++ [x]) = key xs * 257 + x + 1 := by simp [key]
+    rw [step,spellingOf,ite_eq_right (by omega)]
+    rw [show (key xs * 257 + x + 1) / 257 = key xs by omega,
+        show (key xs * 257 + x + 1) % 257 - 1 = x by omega,ih _ smaller]
+    simp
+
+theorem spelling {xs : Name} (small : ∀ x ∈ xs, x < 256) : spellingOf (key xs) = xs := by
+  simpa using restore xs small []
+
+/-- Relate lookup keys to the exact armap entry, including GNU's
+stop at the qualified spelling and LLD's lazy default. -/
+theorem defaultKeys {xs n v : Name} (small : ∀ x ∈ xs, x < 256)
+    (parts : xs.splitOn 64 = [n,[],v]) {d : Defn} (raw : d.key = key xs)
+    (prior : Std.HashSet Nat) :
+    let k := symbolKey (n,some v)
+    (aliases .gnu prior d).map Defn.key =
+      (if prior.contains k then [k] else [k,key n]) ∧
+    (aliases .lld prior d).map Defn.key = [key n] := by
+  dsimp only
+  simp only [aliases,raw,spelling small,parts]
+  split <;> simp_all
+
+theorem liftedSlot {order prior ms o b}
+    (source : FromMember (ms.map (indexedView order prior)) o b) :
+    ∃ original, FromMember ms original b ∧ o = lookupView order prior original ∧
+      o.fileSlot = original.fileSlot := by
+  obtain ⟨i,m,pos,row,rfl,rfl⟩ := source
+  simp only [List.getElem?_map,Option.map_eq_some_iff] at row
+  obtain ⟨orig,atSlot,rfl⟩ := row
+  exact ⟨orig.object,⟨i,orig,pos,atSlot,rfl,rfl⟩,rfl,rfl⟩
+
+theorem environmentKeys (main abi libs k) :
+    provides k (environment main abi libs) = true ↔
+      (∃ d ∈ libs, ∃ n ∈ d.provides, symbolKey n = k) ∨
+      ∃ i ∈ abi, ∃ n ∈ Selection.provided i, symbolKey n = k := by
+  simp [provides,environment]
+
 end LinkReference.Dynamic.Archives

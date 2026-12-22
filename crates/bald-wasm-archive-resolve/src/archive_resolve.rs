@@ -307,7 +307,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
             bald_wasm_archive_lto::stubs::activate(
                 &mut stubs,
                 wraps.names(),
-                &weak_stubs,
+                (&weak_stubs, &lto, &shared_definitions),
                 &mut roots,
                 &mut names,
                 &native,
@@ -821,15 +821,7 @@ fn first_met(
         })
         .collect();
     bald_wasm_archive_lto::stubs::comdat_order(lto, &order.bitcode_parse, &mut first);
-    let mut shared_weak = HashSet::new();
-    if !sources.shared.0.is_empty() {
-        let inputs: Vec<_> = lto.input_symbols().collect();
-        for &(file, symbol) in &order.shared_weak {
-            if let Some(input) = file.checked_sub(objects) {
-                shared_weak.insert(String::from_utf8_lossy(&inputs[input][symbol].0).into_owned());
-            }
-        }
-    }
+    let shared_weak = bald_wasm_archive_lto::shared::bitcode_names(lto, objects, &order.shared_weak);
     (first, shared_weak, order)
 }
 /// Put the objects in the order wasm-ld lists them, with COMDATs selected in

@@ -51,10 +51,17 @@ def State.add (st : State c) (g : Group c) (flags : Flags) (boot : Bool)
    permanent := if boot || flags.noDelete then promote st.permanent [g.key] else st.permanent
    frames := st.reused g ++ added}
 
+/-- Check the role of each new mapping, before relocating any of
+them. A PIE may be the startup root, including one with a SONAME. -/
+def State.admits (st : State c) (g : Group c) (boot : Bool) :=
+  (c.objects (st.fresh g)).all fun o =>
+    !o.dir.pie || (boot && o.node.soname == g.key)
+
 def State.load (st : State c) (key : NameBytes) (flags : Flags) (boot := false) :
     Except String (State c) := do
   if flags.noLoad && !st.keys.contains key then throw "not resident"
   let ⟨g,_⟩ ← group c key
+  if !st.admits g boot then throw "cannot dynamically load position-independent executable"
   let added ← (st.fresh g).mapM (st.prepare g flags.now)
   return st.add g flags boot added
 
