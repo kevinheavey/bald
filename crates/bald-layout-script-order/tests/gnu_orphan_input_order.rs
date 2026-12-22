@@ -55,7 +55,7 @@ fn rebuilt_unwind_follows_original_input_order_and_type() {
         let types = [(first_id, first_kind), (second_id, second_kind)];
         let fed: Vec<_> =
             out.secs.iter().map(|section| section.size != 0 && section.name.as_ref() != b".eh_frame").collect();
-        let keys = order_keys(Arch::X86_64, &sc, &out.secs, &fed, false, &types, &[]);
+        let keys = order_keys(Arch::X86_64, &sc, &out.secs, &fed, None, &types, &[]);
         let mut selected = [first_id, second_id];
         selected.sort_by_key(|id| keys[id.index()]);
         assert_eq!(selected.map(|id| std::str::from_utf8(&out.secs[id].name).unwrap()), expected);
@@ -90,7 +90,7 @@ fn dynamic_tables_precede_input_orphans_for_every_output_kind() {
             &sc,
             &out.secs,
             &[false, true, true, false, false, false, false, false],
-            false,
+            None,
             &[],
             &[],
         );
@@ -117,7 +117,7 @@ fn reversed_repeated_descriptions_keep_their_sections_across_an_empty_command() 
     let debug = out.get_script_sec(b".debug", 0, SHT_PROGBITS, 3);
     let first = out.get_script_sec(b".same", SHF_ALLOC, SHT_PROGBITS, 0);
     let orphan = out.get_sec(b".orphan", SHF_ALLOC, SHT_PROGBITS);
-    let keys = order_keys(Arch::X86_64, &script, &out.secs, &[true; 4], false, &[], &[]);
+    let keys = order_keys(Arch::X86_64, &script, &out.secs, &[true; 4], None, &[], &[]);
     let mut by_output = anchors(&keys);
     assert!(keys[first.index()] < keys[second.index()]);
     assert_eq!([by_output[first.index()], by_output[second.index()], by_output[debug.index()]], [0, 2, 3]);

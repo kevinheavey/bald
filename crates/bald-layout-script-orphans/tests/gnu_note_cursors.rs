@@ -33,7 +33,7 @@ fn named_holds_created_by_orphans_and_fallback_cursors_follow_gnu_ld() {
             &outputs.secs,
             &vec![true; outputs.secs.len()],
             &[Some(text), Some(bss)],
-            false,
+            None,
             &types,
             &[],
             Arch::X86_64,

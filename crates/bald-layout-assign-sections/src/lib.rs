@@ -26,6 +26,7 @@ use bald_layout_types::{SectionLayout, SyntheticLayout};
 use bald_layout_user_placement as user_placement;
 use bald_resolve_types::Resolution;
 use bald_script_early::with_dso_definitions;
+use bald_script_empty_policy::Retention;
 use bald_script_sections::Sections;
 use rustc_hash::FxHashMap;
 #[derive(Clone, Copy)]
@@ -44,7 +45,7 @@ pub struct SectionOptions<'a> {
     pub now: bool,
 }
 /// What ordering output sections reads of `opts`.
-fn order_options<'a>(opts: &SectionOptions<'a>) -> OrderOptions<'a> {
+fn order_options<'a>(opts: &SectionOptions<'a>, retention: Option<&'a Retention>) -> OrderOptions<'a> {
     OrderOptions {
         script: opts.script,
         control: opts.image.control,
@@ -58,6 +59,7 @@ fn order_options<'a>(opts: &SectionOptions<'a>) -> OrderOptions<'a> {
         headerless: opts.image.headerless,
         execute_only: opts.image.execute_only,
         now: opts.now,
+        retention,
     }
 }
 fn ordered_layout(
@@ -302,12 +304,13 @@ pub fn prepare<'link>(
     let unmatched = opts.script.filter(|sc| sc.insert().is_none()).map_or(0, |sc| {
         bald_layout_orphan_diagnostics::report_unmatched_inputs(diagnostics, sc, files, &placements, handling)
     });
+    let retention = bald_layout_script_imports::lld_retention(opts.script, resolution, opts.early_defined);
     let (mut order, script_anchors, restore_tls_align) = order_sections(
         diagnostics,
         &mut outsecs,
         &placements,
         &merge,
-        &order_options(&opts),
+        &order_options(&opts, retention.as_ref()),
         &input_types,
         &input_writable,
     )?;

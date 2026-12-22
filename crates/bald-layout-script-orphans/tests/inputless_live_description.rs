@@ -48,7 +48,7 @@ fn inputless_symbol_description_ends_the_gap_without_becoming_an_anchor() {
             &outputs.secs,
             &fed,
             &by_command,
-            true,
+            Some(&bald_script_empty_policy::Retention::default()),
             &[],
             &[],
             Arch::Riscv64,

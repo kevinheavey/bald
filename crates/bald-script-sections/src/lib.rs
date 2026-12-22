@@ -268,6 +268,20 @@ pub enum Place<'a> {
     Into { name: &'a [u8], rank: InputSpecId, sort: SortKind, keep: bool },
 }
 impl Sections {
+    /// Does LLD mode write out the space `output` only reserves? A fill gives
+    /// it contents, and read-only space behind other sections needs file bytes
+    /// because loaders cannot zero the end of a read-only segment. A `PHDRS`
+    /// script chose its segments: its reserved space stays out of the file.
+    pub fn stores_space(&self, output: &OutputSection, index: Option<usize>, writable: bool) -> bool {
+        let before = || self.commands.iter().take(index.unwrap_or(0));
+        self.lld
+            && (output.fill.is_some()
+                || output.body.iter().any(|item| matches!(item, SecCommand::Fill(_)))
+                || !writable
+                    && !output.noload
+                    && self.phdrs.is_empty()
+                    && before().any(|command| command.output().is_some()))
+    }
     /// GNU ld accepts an implicit assignment-only script with no location counter edits, MEMORY or PHDRS.
     pub fn only_assignments(&self) -> Option<Vec<&Assign>> {
         if !self.regions.is_empty() || !self.phdrs.is_empty() {

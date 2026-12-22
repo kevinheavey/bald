@@ -119,12 +119,12 @@ pub fn positions(
     outsecs: &[OutputSection],
     fed: &[bool],
     command_sections: &[Option<OutputSectionId>],
-    lld: bool,
+    lld: Option<&bald_script_empty_policy::Retention>,
     input_types: &[(OutputSectionId, u32)],
     input_writable: &[OutputSectionId],
     arch: bald_elf_types::Arch,
 ) -> Vec<Option<(i64, u32)>> {
-    if lld || sc.commands().iter().any(|c| matches!(c, Command::Output(o) if o.overwrite_orphan)) {
+    if lld.is_some() || sc.commands().iter().any(|c| matches!(c, Command::Output(o) if o.overwrite_orphan)) {
         return overwrite::positions(sc, outsecs, fed, command_sections, lld, arch);
     }
     let commands = &sc.commands();

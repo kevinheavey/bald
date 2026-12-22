@@ -537,7 +537,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
                 vma_region = explicit_region.or(implicit_region);
             } else if output.overlay.is_some() && self.overlay.group == output.overlay {
                 self.dot = self.overlay.vma;
-                vma_region = explicit_region;
+                vma_region = if inputs.lld { explicit_region.or(implicit_region) } else { explicit_region };
             } else if let Some(index) = explicit_region.or(implicit_region) {
                 if !(inputs.lld && is_tbss(&self.outsecs[section])) {
                     self.dot = self.regions[index].cursor;

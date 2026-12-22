@@ -1,5 +1,6 @@
 pub mod placement;
 
+pub mod lld_rank;
 pub mod orphans;
 
 use bald_elf_types::{SHF_ALLOC, SHF_WRITE, SHT_NOBITS, SHT_PROGBITS};

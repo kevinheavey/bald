@@ -56,6 +56,7 @@ bald-layout-script-imports.workspace = true
 bald-layout-script-types.workspace = true
 bald-layout-merge-types.workspace = true
 bald-script-sections.workspace = true
+bald-script-empty-policy.workspace = true
 
 bald-tlsdesc.workspace = true
 

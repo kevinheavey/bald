@@ -28,6 +28,8 @@ pub struct OrderOptions<'a> {
     pub headerless: bool,
     pub execute_only: bool,
     pub now: bool,
+    /// In LLD mode, which empty descriptions the script keeps.
+    pub retention: Option<&'a bald_script_empty_policy::Retention>,
 }
 
 pub type SectionOrder = (Vec<OutputSectionId>, Vec<i64>, Option<(OutputSectionId, u64)>);
@@ -100,7 +102,7 @@ pub fn order_sections(
         Some(sc) if sc.insert().is_none() => {
             let fed = fed_sections(outsecs, placements);
             bald_layout_orphan_diagnostics::report(diagnostics, sc, outsecs, &fed, opts.orphan_diagnostics)?;
-            let keys = order_keys(opts.arch, sc, outsecs, &fed, opts.lld, input_types, input_writable);
+            let keys = order_keys(opts.arch, sc, outsecs, &fed, opts.retention, input_types, input_writable);
             script_anchors = anchors(&keys);
             order.sort_by_key(|section| keys[section.index()]);
             bald_layout_script_order::drop_absorbed(sc, outsecs, &fed, &mut order);

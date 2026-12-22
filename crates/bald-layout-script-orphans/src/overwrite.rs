@@ -2,10 +2,19 @@
 //! Keep the descriptions as commands so their bodies are replayed, while
 //! finding their physical position by LLD's rank-proximity rule.
 use crate::OrphanAnchor;
-use bald_elf_types::{SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHT_NOTE, SHT_PROGBITS};
+use bald_elf_types::{SHF_ALLOC, SHF_WRITE, SHT_NOBITS, SHT_PROGBITS, SHT_RELA};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
+use bald_layout_script_flags::lld_rank::{GOT_PLT, rank};
 use bald_script_claim::Claim;
+use bald_script_empty_policy::Retention;
 use bald_script_sections::{Command, SecCommand, Sections};
+const ALWAYS_MADE: [(&[u8], u32, u64); 5] = [
+    (b".rela.plt", SHT_RELA, SHF_ALLOC),
+    (b".rela.dyn", SHT_RELA, SHF_ALLOC),
+    (b".got", SHT_PROGBITS, SHF_ALLOC | SHF_WRITE),
+    (b".got.plt", SHT_PROGBITS, SHF_ALLOC | SHF_WRITE),
+    (b".bss.rel.ro", SHT_NOBITS, SHF_ALLOC | SHF_WRITE),
+];
 #[derive(Clone, Copy)]
 enum Entry {
     Command(usize),
@@ -17,20 +26,19 @@ pub(super) fn positions(
     outsecs: &[OutputSection],
     fed: &[bool],
     by_command: &[Option<OutputSectionId>],
-    lld: bool,
+    retention: Option<&Retention>,
     arch: bald_elf_types::Arch,
 ) -> Vec<Option<(i64, u32)>> {
     let mut positions = vec![None; outsecs.len()];
-    let retention = lld.then(bald_script_empty_policy::Retention::default);
     let (mut command, mut ordinal) = (-1, 0);
-    let (entries, generated) = plan(sc, outsecs, fed, by_command, lld, arch);
+    let (entries, generated) = plan(sc, outsecs, fed, by_command, retention, arch);
     for entry in entries {
         match entry {
             Entry::Command(ci) => {
-                if lld
+                if let Some(retention) = retention
                     && generated[ci].is_none()
                     && matches!(&sc.commands()[ci], Command::Output(o)
-                    if !retention.as_ref().unwrap().keeps(sc, ci) && o.body.iter().all(|c| matches!(c, SecCommand::Input(_)))
+                    if !retention.keeps(sc, ci) && o.body.iter().all(|c| matches!(c, SecCommand::Input(_)))
                     && by_command[ci].is_none_or(|oi| !fed[oi.index()] && !outsecs[oi].backend_metadata.produced() && !outsecs[oi].inputs.any()))
                 {
                     continue;
@@ -55,7 +63,7 @@ pub(crate) fn empty_positions(
     by_command: &[Option<OutputSectionId>],
 ) -> Vec<(usize, Option<OrphanAnchor>)> {
     let (mut previous, mut result) = (None, Vec::new());
-    for entry in plan(sc, outsecs, fed, by_command, false, arch).0 {
+    for entry in plan(sc, outsecs, fed, by_command, None, arch).0 {
         match entry {
             Entry::Orphan(oi) => previous = Some(OrphanAnchor::Section(oi)),
             Entry::Command(ci) => {
@@ -75,9 +83,10 @@ fn plan(
     outsecs: &[OutputSection],
     fed: &[bool],
     by_command: &[Option<OutputSectionId>],
-    lld: bool,
+    retention: Option<&Retention>,
     arch: bald_elf_types::Arch,
 ) -> (Vec<Entry>, Vec<Option<u32>>) {
+    let lld = retention.is_some();
     let marked = |ci: usize| matches!(&sc.commands()[ci], Command::Output(o) if o.overwrite_orphan);
     let mut list: Vec<Entry> = (0..sc.commands().len()).filter(|&ci| !marked(ci)).map(Entry::Command).collect();
     let mut orphans: Vec<Entry> = outsecs
@@ -132,9 +141,17 @@ fn plan(
         }
     }
     // Cache generated-input ranks by command, including mixed and renamed hosts.
+    // LLD makes `ALWAYS_MADE` for every link: even unused they rank a retained host.
+    let kept = |ci: usize, output: &bald_script_sections::OutputSection| {
+        retention.is_some_and(|retention| retention.keeps(sc, ci))
+            || output.body.iter().any(|c| c.input().is_none() && c.assign().is_none_or(|a| a.is_dot()))
+    };
     let mut generated = vec![None; sc.commands().len()];
-    for input in outsecs.iter().filter(|s| s.backend_metadata.produced() && s.size != 0) {
-        let spec = sc.claim_linker_made(&input.name).or_else(|| sc.place(sc.linker_file(), &input.name, input.flags));
+    let made = outsecs.iter().filter(|s| s.backend_metadata.produced() && s.size != 0);
+    let made = made.map(|s| (s.name.as_ref(), s.sh_type, s.flags, false));
+    let always = ALWAYS_MADE.iter().filter(|_| lld).map(|&(name, sh_type, flags)| (name, sh_type, flags, true));
+    for (name, sh_type, flags, unused) in made.chain(always) {
+        let spec = sc.claim_linker_made(name).or_else(|| sc.place(sc.linker_file(), name, flags));
         for (ci, command) in sc.commands().iter().enumerate() {
             let Command::Output(output) = command else {
                 continue;
@@ -144,24 +161,28 @@ fn plan(
                     output.body.iter().any(|c| matches!(c, SecCommand::Input(i) if i.rank == spec))
                 }
                 Some(bald_script_sections::Place::Discard) => false,
-                None => output.name.as_bytes() == input.name.as_ref() && !sc.dropped(ci),
+                None => output.name.as_bytes() == name && !sc.dropped(ci),
             };
-            if claimed {
-                let mut flags = input.flags | by_command[ci].map_or(0, |oi| outsecs[oi].flags);
+            if claimed && (!unused || kept(ci, output)) {
+                let mut flags = flags | by_command[ci].map_or(0, |oi| outsecs[oi].flags);
                 if output.nonalloc {
                     flags &= !SHF_ALLOC;
                 }
                 if output.readonly {
                     flags &= !SHF_WRITE;
                 }
-                let value = rank(input, arch, sc, false, flags);
+                // LLD knows the GOT's host, but tells RELRO zero data by the host's name.
+                let ranked = if name == b".bss.rel.ro" { output.name.as_bytes() } else { name };
+                // Its last place among equal orphans does not matter to an anchor.
+                let value = rank(ranked, sh_type, arch, sc, false, flags) & !GOT_PLT;
                 generated[ci] = Some(generated[ci].map_or(value, |old: u32| old.min(value)));
                 break;
             }
         }
     }
     let section_rank = |section: &OutputSection| {
-        rank(section, arch, sc, lld && sc.overrides().section(&section.name).is_some(), section.flags)
+        let addressed = lld && sc.overrides().section(&section.name).is_some();
+        rank(&section.name, section.sh_type, arch, sc, addressed, section.flags)
     };
     let rank_of = |entry: Entry| match entry {
         Entry::Orphan(oi) => inherits
@@ -234,20 +255,19 @@ fn plan(
             || common == Some(output.name.as_ref()))
         .then(|| section_rank(output))
     };
-    let retention = lld.then(bald_script_empty_policy::Retention::default);
     // Retained descriptions can remember absent synthetic inputs or selectors.
     // Ordinary symbol/byte-only descriptions never hosted an input.
     let live_description = |entry: Entry| {
         anchor_rank(entry).is_some()
-            || lld
-                && matches!(entry, Entry::Command(ci) if !sc.dropped(ci)
+            || retention.is_some_and(|retention| {
+                matches!(entry, Entry::Command(ci) if !sc.dropped(ci)
                 && sc.commands()[ci].output().is_some_and(|output| {
-                    let retention = retention.as_ref().unwrap();
                     (retention.has_statements(output) || retention.keeps(sc, ci)
                         || by_command[ci].is_some_and(|oi| outsecs[oi].inputs.any()))
                         && (output.body.iter().any(|item| matches!(item, SecCommand::Input(_)))
                             || bald_layout_insert_contract::lld_synthetic(arch, output.name.as_bytes()))
                 }))
+            })
     };
     // LLD keeps its image-start assignment ahead of orphans, /DISCARD/ and empties removed.
     let begin = list
@@ -302,7 +322,7 @@ fn plan(
                 }
                 // ld.lld has removed empty descriptions nothing keeps (a lone copy-relocation `.bss`).
                 let removed = |ci: usize| {
-                    lld && !retention.as_ref().is_some_and(|retention| retention.keeps(sc, ci))
+                    retention.is_some_and(|retention| !retention.keeps(sc, ci))
                         && by_command[ci]
                             .is_none_or(|oi| anchor_rank(Entry::Command(ci)).is_none() && outsecs[oi].size == 0)
                         && matches!(&sc.commands()[ci], Command::Output(o) if !o.overwrite_orphan
@@ -334,94 +354,4 @@ fn plan(
         next = end;
     }
     (list, generated)
-}
-
-/// LLD's permission, TLS, RELRO and NOBITS rank bits. The large-section bit
-/// has meaning on x86-64; other supported ELF targets do not use it here.
-/// Under `-z norelro` no section ranks as RELRO; under `-z now` `.got.plt`
-/// does.
-fn rank(section: &OutputSection, arch: bald_elf_types::Arch, script: &Sections, addressed: bool, flags: u64) -> u32 {
-    let z = script.z;
-    let mut rank = if addressed { 0 } else { 1 << 27 };
-    if flags & SHF_ALLOC == 0 {
-        return rank | (1 << 26);
-    }
-    let write = flags & SHF_WRITE != 0;
-    let executable = flags & SHF_EXECINSTR != 0;
-    let large = flags & 0x1000_0000 != 0;
-    if !write && !executable {
-        if !large {
-            rank |= 1 << 9;
-        }
-        rank |= if section.name.as_ref() == b".interp" {
-            1
-        } else if section.sh_type == SHT_NOTE {
-            2
-        } else if section.sh_type != SHT_PROGBITS {
-            3
-        } else {
-            1 << 11
-        };
-    } else if executable {
-        rank |= match (large, write) {
-            (true, true) => 1 << 16,
-            (true, false) => 1 << 10,
-            (false, true) => 1 << 13,
-            (false, false) => 1 << 12,
-        };
-    } else {
-        rank |= 1 << 14;
-        if flags & SHF_TLS == 0 {
-            rank |= 1 << 7;
-        }
-        let name = section.name.as_ref();
-        let relro = !z.norelro
-            && (flags & SHF_TLS != 0
-                || matches!(
-                    section.sh_type,
-                    bald_elf_types::SHT_INIT_ARRAY | bald_elf_types::SHT_FINI_ARRAY | bald_elf_types::SHT_PREINIT_ARRAY
-                )
-                // LLD places PPC32 .got2 with ordinary data. Ranking it before
-                // .data can move it ahead of the script's page alignment.
-                || !script.lld && name == b".got2"
-                || z.now && name == b".got.plt"
-                || matches!(
-                    name,
-                    b".dynamic"
-                        | b".got"
-                        | b".toc"
-                        | b".ctors"
-                        | b".dtors"
-                        | b".jcr"
-                        | b".eh_frame"
-                        | b".fini_array"
-                        | b".init_array"
-                        | b".preinit_array"
-                        | b".data.rel.ro"
-                        | b".bss.rel.ro"
-                ));
-        if !relro {
-            rank |= 1 << 8;
-        }
-        if arch.is_ppc64() && name == b".toc" {
-            rank |= 1 << 4;
-        } else if arch.is_ppc64() && name == b".got" {
-            rank |= 1 << 3;
-        } else if name == b".got.plt" {
-            rank |= 1 << 5;
-        }
-        if large {
-            rank |= 1 << 9;
-        }
-    }
-    if section.is_nobits() {
-        rank |= 1 << 6;
-    }
-    // Keep RISC-V small data at the data/BSS boundary, within reach of gp.
-    if arch.is_riscv()
-        && (section.name.as_ref() == b".sdata" || section.is_nobits() && section.name.as_ref() != b".sbss")
-    {
-        rank |= 1;
-    }
-    rank
 }

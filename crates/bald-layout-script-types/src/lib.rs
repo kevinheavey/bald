@@ -829,14 +829,14 @@ pub fn update_output_size(
     }
     output.sh_type = if (relocatable || size == 0) && output.name.starts_with(b".note") {
         bald_elf_types::SHT_NOTE
-    } else if size == 0 || description.nonalloc || script.lld && filled(description) {
-        bald_elf_types::SHT_PROGBITS // LLD writes a filled description's space out
+    } else if size == 0
+        || description.nonalloc
+        || script.stores_space(description, output.script_index(), output.flags & SHF_WRITE != 0)
+    {
+        bald_elf_types::SHT_PROGBITS
     } else {
         bald_elf_types::SHT_NOBITS
     };
-}
-fn filled(o: &bald_script_sections::OutputSection) -> bool {
-    o.fill.is_some() || o.body.iter().any(|item| matches!(item, bald_script_sections::SecCommand::Fill(_)))
 }
 /// PHDR state sees real zero-sized inputs even when their headers disappear, and KEEP
 /// retains their empty LOAD anchor: record that during replay, outside the 88-byte record.

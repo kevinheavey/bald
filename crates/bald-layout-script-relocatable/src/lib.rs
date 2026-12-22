@@ -95,10 +95,11 @@ pub fn assign(
     if !hidden.is_empty() {
         order.retain(|section| !hidden.contains(section));
     }
+    let retention = sc.lld.then(|| bald_script_empty_policy::Retention::with_provided(sc, provided));
     let anchors = if sc.lld && sc.insert().is_none() {
         bald_layout_script_order::relocatable_order(sc, outsecs, &mut order)
     } else {
-        let keys = order_keys(arch, sc, outsecs, &fed, sc.lld, &[], &[]);
+        let keys = order_keys(arch, sc, outsecs, &fed, retention.as_ref(), &[], &[]);
         order.sort_by_key(|section| keys[section.index()]);
         anchors(&keys)
     };

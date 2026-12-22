@@ -477,6 +477,10 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   page size, since glibc refuses a library otherwise. One that would share a
   page with another LOAD names the next page boundary: loaders map the whole
   page of an address inside one, over the neighbour's contents.
+- In LLD mode a section that only moves `.` is NOBITS, as in GNU ld (ld.lld
+  writes PROGBITS zeros), except behind another section when it is read-only:
+  loaders cannot zero the end of a read-only segment, and qemu refuses one.
+  A `PHDRS` script's stays NOBITS there too (LLD #81657).
 - GNU mode reads the `SIZEOF` of an unused backend table (`.got.plt`, `.plt`,
   `.dynbss`, ...) as 0 in a dynamic link or once there is a `.got`, on every
   target. In other links the section is undefined, as in GNU ld.
