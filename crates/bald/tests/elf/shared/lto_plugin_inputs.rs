@@ -273,7 +273,11 @@ fn ld_lld_compiles_gcc_ir_through_the_drivers_plugin() {
     let b = t.write("b.c", "int f(int x) { return x + 1; }\n");
     let objects = [t.path("a.o"), t.path("b.o")];
     for (source, object) in [&a, &b].into_iter().zip(&objects) {
-        Command::new(&gcc).args(["-O2", "-flto", "-fno-fat-lto-objects", "-c"]).arg(source).output_file(object).checked_output();
+        Command::new(&gcc)
+            .args(["-O2", "-flto", "-fno-fat-lto-objects", "-c"])
+            .arg(source)
+            .output_file(object)
+            .checked_output();
     }
     let exe = t.path("t.out");
     output_ok(

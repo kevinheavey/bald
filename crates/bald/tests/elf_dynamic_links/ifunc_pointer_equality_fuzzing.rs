@@ -263,3 +263,60 @@ fn x86_64_gnu_pic_pc_relative_ifunc_address_is_shared_by_got_and_words() {
         assert_eq!(x86_64_gnu_pc_relative_ifunc(mode), "2 1 1 1 1\n", "{mode}");
     }
 }
+
+/// One file addresses an IFUNC PC-relatively (its canonical stub), another
+/// loads it from the GOT in a form no linker relaxes. `binding` declares
+/// `f`; a local `f` has both references in one file. `same()` returns 1
+/// when the two addresses agree.
+fn unrelaxed_got_load(arch: &Target, def: &str, load: &str, binding: &str) {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let bin = bald_bin(dir.path(), &["ld", "ld.lld"]);
+    let write = |name: &str, text: &str| std::fs::write(dir.path().join(name), text).expect("write source");
+    let sources: &[&str] = if binding.is_empty() {
+        write("one.s", &format!("{def}{load}"));
+        &["one.s"]
+    } else {
+        write("def.s", &format!("{binding}\n{def}"));
+        write("load.s", &format!("{load}{}", if binding.contains("hidden") { ".hidden f\n" } else { "" }));
+        &["def.s", "load.s"]
+    };
+    write("main.c", "#include <stdio.h>\nint same(void);\nint main(void) { printf(\"%d\\n\", same()); return 0; }\n");
+    for linker in ["-fuse-ld=bfd", "-fuse-ld=lld"] {
+        arch.gcc(dir.path(), &bin)
+            .args([linker, "-fPIE", "-pie", "-Wa,--noexecstack", "main.c"])
+            .args(sources)
+            .args(["-o", "prog"])
+            .checked_as("link");
+        assert_eq!(arch.run(dir.path(), "prog"), "1\n", "{linker} {binding:?}");
+    }
+}
+
+const IFUNC_BINDINGS: [&str; 4] = ["", ".globl f\n.hidden f", ".globl f\n.protected f", ".globl f"];
+
+/// A `cmp f@GOTPCREL(%rip)` in a PIC image cannot relax: with a canonical
+/// stub it needs an ordinary GOT slot, which GNU mode once never made (a
+/// failed link, or the resolver's answer for a local IFUNC).
+#[test]
+fn x86_64_unrelaxed_got_load_reads_the_canonical_ifunc_stub() {
+    skip_unless!(X86_64.usable());
+    let def = ".text\nimpl: ret\n.type f,@gnu_indirect_function\nf: lea impl(%rip),%rax\nret\n\
+               .globl addr\n.hidden addr\naddr: lea f(%rip),%rax\nret\n";
+    let load = ".text\n.globl same\n.hidden addr\nsame: call addr\nxor %ecx,%ecx\ncmp f@GOTPCREL(%rip),%rax\n\
+                sete %cl\nmov %ecx,%eax\nret\n";
+    for binding in IFUNC_BINDINGS {
+        unrelaxed_got_load(&X86_64, def, load, binding);
+    }
+}
+
+/// The RISC-V counterpart, with `R_RISCV_GOT_HI20`.
+#[test]
+fn riscv64_got_load_reads_the_canonical_ifunc_stub() {
+    skip_unless!(RISCV64.usable());
+    let def = ".text\nimpl: ret\n.type f,@gnu_indirect_function\nf: lla a0,impl\nret\n\
+               .globl addr\n.hidden addr\naddr: lla a0,f\nret\n";
+    let load = ".text\n.option pic\n.globl same\n.hidden addr\nsame: mv t2,ra\njal addr\nla t1,f\nxor a0,a0,t1\n\
+                seqz a0,a0\njr t2\n";
+    for binding in IFUNC_BINDINGS {
+        unrelaxed_got_load(&RISCV64, def, load, binding);
+    }
+}

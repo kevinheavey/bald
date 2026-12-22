@@ -158,7 +158,8 @@ fn a_hidden_version_is_exported_only_when_referenced() {
         ".text\n.globl foo\n.type foo,@function\nfoo: ret\n.symver foo,foo@FOO\n\
          .data\n.quad bar\n",
     );
-    let definer = t.dso(&gnu_ld(), "definer", ".text\n.globl foo,bar\n.type foo,@function\nfoo: ret\nbar: jmp foo@PLT\n");
+    let definer =
+        t.dso(&gnu_ld(), "definer", ".text\n.globl foo,bar\n.type foo,@function\nfoo: ret\nbar: jmp foo@PLT\n");
     let exported = |t: &AsmLinks| {
         t.readelf("--dyn-syms")
             .lines()

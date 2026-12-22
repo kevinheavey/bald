@@ -220,7 +220,13 @@ fn lld_94668_empty_phdrs_segment_is_emitted() {
 fn lld_64890_loongarch_align_relocation_links() {
     let triple = "loongarch64";
     let Some(t) = mc_targets(triple).then(TestDir::new) else { return };
-    mc(&t, triple, "a", ".text\n.globl _start\n_start:\ncall36 foo\n.p2align 4\n.globl foo\nfoo:\nret\n", &["-mattr=+relax"]);
+    mc(
+        &t,
+        triple,
+        "a",
+        ".text\n.globl _start\n_start:\ncall36 foo\n.p2align 4\n.globl foo\nfoo:\nret\n",
+        &["-mattr=+relax"],
+    );
     assert!(readelf(&t, &["-r"], "a.o").contains("R_LARCH_ALIGN"), "the input needs an R_LARCH_ALIGN");
     for mode in ["--relax", "--no-relax"] {
         lld_ok(&t, &[mode, "a.o", "-o", "out"]);

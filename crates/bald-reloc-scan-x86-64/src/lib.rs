@@ -20,8 +20,8 @@ use bald_reloc_records::Relocations;
 use bald_reloc_scan::x86_errors::{local_relative, shared_local_exec, symbol_name, unsupported_relocation};
 use bald_reloc_scan::{
     GF_BASE_REL, GF_DYNAMIC, GF_INTERPOSABLE, GF_UNDEFINED_WEAK, ScanCommonInputs, ScanResult, X86ScanOptions,
-    absolute_global, absolute_pc_error, dynamic_pc32, gotpcrel_relaxable, gottpoff_relaxable, ifunc_target,
-    local_zero_weak, nocopy_object_word, pic_error, target_of, tlsdesc_relaxable, tlsgd_form, tlsld_form,
+    absolute_global, absolute_pc_error, dynamic_pc32, gotpcrel_relaxable, gottpoff_relaxable, local_zero_weak,
+    nocopy_object_word, pic_error, target_of, tlsdesc_relaxable, tlsgd_form, tlsld_form,
 };
 use bald_reloc_scan_loop::demands::Demands;
 use bald_reloc_scan_loop::{FileCx, RelocScan, Site, scan_sections};
@@ -689,34 +689,8 @@ impl X86<'_> {
     fn record_got_need(&self, s: Full<'_>, section: &X86Section<'_>, out: &mut Demands) -> Result<usize> {
         let relocation = s.rela;
         let obj = s.cx.obj;
-        // The IPLT already owns a loader-filled address slot for an IFUNC.
-        // In PIC, every GOT reference must load that resolver result.
-        if s.cx.common.has_ifuncs
-            && !s.cx.common.lld
-            && (self.options.pie || s.shared())
-            && ifunc_target(
-                obj,
-                s.cx.global_flags,
-                s.gidx,
-                InputSymbolId::new(s.cx.file, SymbolId::from_u32(s.rela.sym())),
-            )
-            .is_some()
-            && matches!(
-                s.rtype,
-                R_X86_64_GOT32
-                    | R_X86_64_GOT64
-                    | R_X86_64_GOTPCREL64
-                    | R_X86_64_GOTPLT64
-                    | R_X86_64_GOTPCREL
-                    | R_X86_64_GOTPCRELX
-                    | R_X86_64_REX_GOTPCRELX
-                    | R_X86_64_CODE_4_GOTPCRELX
-                    | R_X86_64_CODE_5_GOTPCRELX
-                    | R_X86_64_CODE_6_GOTPCRELX
-            )
-        {
-            return Ok(0);
-        }
+        // An own IFUNC's demand is recorded too: only the merge knows whether
+        // another file made its stub canonical, or its `.igot` slot serves.
         match s.rtype {
             R_X86_64_TPOFF32 | R_X86_64_TPOFF64 if s.shared() => bail!(
                 "{}: local-exec TLS access against `{}` cannot be used in a shared \

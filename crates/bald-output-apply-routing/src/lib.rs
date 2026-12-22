@@ -290,7 +290,9 @@ pub fn ifunc_address_slot(
         return Ok(None);
     };
     let canonical = layout.iplt.canonical.contains(&ifunc);
-    if layout.lld && canonical
+    // A PIC image's canonical stub is the IFUNC's only address: its ordinary
+    // GOT slot holds it, not the resolver's answer.
+    if canonical && (layout.lld || layout.pie || layout.shared)
         || !bald_layout_ifunc_aliases::resolver_got_target(
             layout.iplt,
             ifunc,

@@ -86,7 +86,10 @@ fn patches_keep_names_folded_into_a_changed_literal() {
     };
     let unchanged = assemble(
         "b.s",
-        &format!(".text\n.globl _eb\n.p2align 2\n_eb: adrp x0, _sb@PAGE\nret\n{}.subsections_via_symbols\n", literal("_sb")),
+        &format!(
+            ".text\n.globl _eb\n.p2align 2\n_eb: adrp x0, _sb@PAGE\nret\n{}.subsections_via_symbols\n",
+            literal("_sb")
+        ),
     );
     link(&t, &[&changed("nop"), &unchanged], &[], false);
     let edited = changed("nop\nnop");
