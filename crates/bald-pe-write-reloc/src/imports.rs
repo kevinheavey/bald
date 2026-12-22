@@ -90,11 +90,11 @@ mod tests {
                             },
                             &mut Vec::new(),
                         );
-                        assert_eq!(used, result.is_ok(), "{machine:x} {target:x} {addend} {field}");
-                        assert_eq!(fast, general);
-                        if !used {
-                            assert_eq!(fast, input);
-                        }
+                        // i386 arithmetic wraps where the fast path leaves a field to the general one.
+                        let fits =
+                            result.is_ok() && (machine != 0x14c || i128::from(target) + i128::from(addend) < 1 << 32);
+                        assert_eq!(used, fits, "{machine:x} {target:x} {addend} {field}");
+                        assert_eq!(fast, if used { general } else { input });
                     }
                 }
             }

@@ -52,10 +52,8 @@ struct Plan {
 /// would (SECREL's section offset; ADDR64's address or, between debug
 /// sections, offset). Debug data is not loaded: its base relocations are
 /// discarded, so ADDR64 records none.
-///
 /// Loaded fields of the ordinary AMD64 forms to a non-absolute target also
-/// apply here when they fit; a field that does not takes the full path for
-/// its diagnostic.
+/// apply here. A field that does not fit takes the full path for its diagnostic.
 #[derive(Clone, Copy)]
 enum Fast {
     No,
@@ -563,9 +561,10 @@ fn apply_section(
 fn apply_fast(fast: Fast, file: &mut [u8], at: usize, site_rva: u64, base_relocations: &mut Vec<(u64, u16)>) -> bool {
     match fast {
         Fast::Add32(addend) => {
-            if let Some(field) = file.get_mut(at..at + 4) {
-                let value = u32::from_le_bytes(field.try_into().expect("four bytes")).wrapping_add(addend);
-                field.copy_from_slice(&value.to_le_bytes());
+            if let Some(field) = file.get_mut(at..).and_then(<[u8]>::first_chunk_mut::<4>)
+                && let Some(value) = addend.checked_add_signed(i32::from_le_bytes(*field))
+            {
+                *field = value.to_le_bytes();
                 return true;
             }
         }

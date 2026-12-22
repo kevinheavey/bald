@@ -1,6 +1,6 @@
 use bald_coff_types::{
     IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM64, IMAGE_FILE_MACHINE_I386, IMAGE_REL_AMD64_ADDR64,
-    IMAGE_REL_AMD64_REL32, IMAGE_REL_AMD64_REL32_5,
+    IMAGE_REL_AMD64_REL32, IMAGE_REL_AMD64_REL32_5, IMAGE_REL_ARM64_REL32,
 };
 use bald_pe_write_plan::RelocTarget;
 use bald_pe_write_reloc::{RelocInput, apply_reloc, apply_unresolved};
@@ -33,6 +33,15 @@ fn forced_missing_relative_fields_match_each_lld_rel32_bias_and_addend() {
             }
         }
     }
+}
+
+#[test]
+fn a_forced_missing_arm64_relative_field_is_truncated_like_lld() {
+    let mut relocation = input(IMAGE_REL_ARM64_REL32, 0x140000000, 0x1000);
+    relocation.machine = IMAGE_FILE_MACHINE_ARM64;
+    let mut bytes = [9, 0, 0, 0];
+    assert!(apply_unresolved(&mut bytes, relocation, RelocTarget::placeholder(0)).unwrap());
+    assert_eq!(u32::from_le_bytes(bytes), 9u32.wrapping_sub(0x40001004));
 }
 
 #[test]
