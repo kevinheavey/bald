@@ -14,7 +14,7 @@ abbrev Shard := hashbrown_1.table.HashTable LazyEntry allocator_api2.stable.allo
 def matchesName (c : Std.U64) (n : Std.Usize) (e : LazyEntry) :=
   decide (e.confirm = c ∧ e.name_len.val = n.val)
 
-private abbrev compareEntry : core.ops.function.FnMut (Std.U64 × Std.Usize) LazyEntry Bool :=
+abbrev compareEntry : core.ops.function.FnMut (Std.U64 × Std.Usize) LazyEntry Bool :=
   LazyTable.probe.closure.Insts.CoreOpsFunctionFnMutTupleShared3LazyEntryBool
 
 theorem comparison (c : Std.U64) (n : Std.Usize) (e : LazyEntry) :
@@ -23,7 +23,7 @@ theorem comparison (c : Std.U64) (n : Std.Usize) (e : LazyEntry) :
     rw [← Keys.wide e.name_len]
     exact ⟨fun h => by rw [h],UScalar.eq_of_val_eq⟩
   simp only [LazyTable.probe.closure.Insts.CoreOpsFunctionFnMutTupleShared3LazyEntryBool.call_mut,
-    lift,bind_ok,bald_resolve_types.same_name]
+    LazyEntry.impl.matches,lift,bind_ok,bald_resolve_types.same_name]
   by_cases eq : e.confirm = c <;> simp [matchesName,eq,len] <;> rfl
 
 theorem scan (c : Std.U64) (n : Std.Usize) (xs : List LazyEntry) :

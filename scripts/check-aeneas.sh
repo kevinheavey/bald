@@ -474,6 +474,7 @@ archive_probe() {
         --include bald_resolve_names::KeyProbe \
         --start-from crate::LazyTable::entry --start-from crate::EntryRef::key \
         --include crate::LazyTable::probe --include crate::LazyTable::may_contain \
+        --start-from crate::LazyEntry::fresh --include crate::LazyEntry::matches \
         --include crate::LazyTable::bloom_slot --include crate::LazyEntry --include crate::EntryRef::new \
         --include bald_resolve_types::same_name --include bald_resolve_lazy_buffers::NameOrdinal \
         --start-from bald_resolve_lazy_buffers::NameOrdinal::new \
@@ -708,7 +709,8 @@ target_extract() (
         LinkScatterMask LinkScatterSkip
         LinkReadyBit LinkReadyWord LinkReadyState
         LinkReadyRegion LinkReadyWalk LinkReadyFinish
-        LinkArchiveRanges LinkArchiveBuild LinkArchiveQuery)
+        LinkArchiveRanges LinkArchiveBuild LinkArchiveQuery LinkArchiveCapacity
+        LinkBatchStaged LinkArchiveBuckets LinkArchiveInsert LinkArchiveFill)
     compile_target_modules "${modules[@]}"
 )
 
@@ -784,6 +786,7 @@ target_check() (
         LinkArchiveExternal LinkArchiveInput LinkArchiveState
         LinkArchiveDemand LinkArchiveExtract LinkArchiveChosen
         LinkWorkerScheduled
+        LinkArchivePublished LinkArchiveAssembled
         LinkBatchProofs)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' \
         "$out"/{SymbolInput,RelaInput}/{Types,FunsExternal,Funs}.lean "$out"/ResolveTarget/{Types,Funs}.lean \

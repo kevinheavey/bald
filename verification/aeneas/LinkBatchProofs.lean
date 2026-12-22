@@ -30,6 +30,7 @@ import LinkReadyOrder
 import LinkReadyTable
 import LinkArchiveImage
 import LinkWorkerScheduled
+import LinkArchiveAssembled
 import LinkDefiningWinner
 import LinkDefiningReplay
 import LinkDefiningSize
@@ -154,12 +155,18 @@ run_cmd do
       ``LinkReference.Resolver.weak_read, ``LinkReference.Resolver.absolute_read, ``LinkReference.Resolver.deferred_read, ``LinkReference.Resolver.discarded_read,
       ``LinkReference.Resolver.defined, ``LinkReference.Resolver.winning, ``LinkReference.Resolver.block_read,
       ``LinkReference.Resolver.agrees, ``LinkReference.Resolver.needed_iff, ``LinkReference.Resolver.uses_resolver,
-      ``LinkReference.Resolver.row, ``LinkReference.Resolver.staged, ``LinkReference.Resolver.index_exact, ``LinkReference.Resolver.prepared,
+      ``LinkReference.Resolver.row, ``LinkReference.Batch.staged, ``LinkReference.Resolver.index_exact, ``LinkReference.Resolver.prepared,
       ``LinkReference.Resolver.serial, ``LinkReference.Resolver.parallel, ``LinkReference.Resolver.invoked,
       ``LinkReference.LocalValue.OneRow.atSlot, ``LinkReference.LocalValue.OneRow.same, ``LinkReference.LocalValue.oneRow, ``LinkReference.LocalValue.file_row,
       ``LinkReference.LocalValue.Input.Agrees.same_assignment, ``LinkReference.LocalValue.project, ``LinkReference.LocalValue.in_directory, ``LinkReference.LocalValue.same_slot,
       ``LinkReference.LocalValue.shared_visits, ``LinkReference.LocalValue.shared_assignment,
       ``LinkReference.Eager.Writes.shared,
+      ``LinkReference.Archive.vacant, ``LinkReference.Archive.Distributed.add, ``LinkReference.Archive.Distributed.covers, ``LinkReference.Archive.found,
+      ``LinkReference.Archive.Filling.next_index, ``LinkReference.Archive.Filling.Tracks.next, ``LinkReference.Archive.filled, ``LinkReference.Archive.shard_for, ``LinkReference.Archive.assembled,
+      ``LinkReference.Archive.Catalog.records_le, ``LinkReference.Archive.Catalog.rounded, ``LinkReference.Archive.Catalog.capacity_bounds, ``LinkReference.Archive.Catalog.sufficient,
+      ``LinkReference.Archive.Cache.Publication.same_file, ``LinkReference.Archive.Cache.Publication.publish_valid,
+      ``LinkReference.Archive.Cache.Publication.delivered, ``LinkReference.Archive.Cache.Publication.full_count,
+      ``LinkReference.Batch.link_assembled,
       ``KeyNumbers.bald_resolve_types.shard_of_hash, ``LinkReference.Keys.routed,
       ``LinkReference.Keys.candidate_ok, ``LinkReference.Keys.hit_for,
       ``KeyNumbers.shard_offsets, ``LinkReference.Scatter.offsets,

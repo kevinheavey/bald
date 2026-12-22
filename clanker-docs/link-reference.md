@@ -2944,6 +2944,19 @@ placements from the entry and relocation graph alone.
    and the reserved tag. Computing the hashes and deciding
    provider flags remain separate steps.
 
+   The [insertion loop](../verification/aeneas/LinkArchiveInsert.lean)
+   starts with empty [buckets](../verification/aeneas/LinkArchiveBuckets.lean).
+   Any number of different confirmations can share a bucket. A miss
+   runs the same Rust entry constructor as the vacant branch, including
+   the checked ordinal and the increment of the used count. A hit leaves
+   the count alone. The proof attaches the supplied final flags when
+   inserting, since the comparison and ordinal key ignore them.
+   [Collecting all sixteen results](../verification/aeneas/LinkArchiveFill.lean)
+   gives the candidate interface above. [Rounding](../verification/aeneas/LinkArchiveCapacity.lean)
+   reserves at most 1,008 extra slots in total. The model covers
+   collisions and bucket insertion. Allocation and probing inside
+   hashbrown remain outside it.
+
    The [Rust reuse checks](../verification/aeneas/LinkArchivePolicy.lean)
    require the stored length to match and the number of ranges to
    be a power of two at least as large as the shard count. When
@@ -2984,8 +2997,18 @@ placements from the entry and relocation graph alone.
    comes from a command root or a named ELF row. The proof assumes
    distinct shard and stamp combinations for different external
    names across the input, including unselected members. The hash
-   functions, provider flags and construction of the physical table
-   remain inputs.
+   functions and provider flags remain inputs.
+
+   With the unfiltered sixteen-shard builder,
+   [publishing selected files](../verification/aeneas/LinkArchivePublished.lean)
+   uses compact file indices to model distinct live metadata addresses.
+   Every active row gets its own file’s words. This makes the retained
+   count equal to the occurrence count even when all the words are zero.
+   [The assembled link](../verification/aeneas/LinkArchiveAssembled.lean)
+   constructs both the index and this publication. It reaches extraction,
+   occurrence numbering and initialized writes using the caller’s switch.
+   The address model assumes stable live storage. It does not check
+   allocator internals or raw pointer lifetimes.
 
    Within each file the [bucket proof](../verification/aeneas/LinkScatterRows.lean)
    gives each row a position from its shard and the number of earlier
@@ -3638,7 +3661,7 @@ symbol. All three addresses are checked in Lean, GNU ld and Bald images.
 The replay uses the reference's group membership, input order, section
 sizes, script requests, padding and permission runs. Parallel placement
 chunk formation, script evaluation, incremental reservations and
-physical archive table construction remain outside the proof.
+the hashbrown implementation remain outside the proof.
 Each file length plus eight must fit in the host's `usize`. The earlier catalog
 proofs require at most 2⁶⁴ entries. The physical-ID proof uses the
 bounds of the native tables.
