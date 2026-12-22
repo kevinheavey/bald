@@ -1926,7 +1926,7 @@ dependencies = [
 
 [[package]]
 name = "bald-dso-definitions"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "bald-dso-gnu-hash",
  "bald-elf-abi",
@@ -5476,7 +5476,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-global-name"
-version = "1.0.0"
+version = "2.0.0"
 
 [[package]]
 name = "bald-gnu-default-order"
@@ -5860,7 +5860,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-archive-index"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "bald-binary-read",
  "bald-byte-search",
@@ -5874,7 +5874,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-arena-seed"
-version = "11.0.0"
+version = "12.0.0"
 dependencies = [
  "bald-args-common",
  "bald-elf-estimate",
@@ -5885,7 +5885,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-be64"
-version = "8.0.0"
+version = "9.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -5905,7 +5905,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-binary-object"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-elf-abi",
@@ -6209,7 +6209,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-decompress"
-version = "9.0.0"
+version = "10.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -6321,7 +6321,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-facts"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "bald-elf-abi",
  "bald-elf-types",
@@ -6709,7 +6709,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-policy"
-version = "8.0.0"
+version = "9.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -6721,7 +6721,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-ppc64-opd"
-version = "9.0.0"
+version = "10.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -6775,7 +6775,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-relocations"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -6920,7 +6920,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-splice"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "bald-arena-core",
  "bald-input-storage",
@@ -6943,7 +6943,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-storage"
-version = "9.0.0"
+version = "10.0.0"
 dependencies = [
  "allocator-api2",
  "anyhow",
@@ -13499,7 +13499,7 @@ dependencies = [
 
 [[package]]
 name = "bald-merge-radix"
-version = "9.0.0"
+version = "10.0.0"
 dependencies = [
  "bald-input-storage",
  "bytemuck",
@@ -15878,7 +15878,7 @@ dependencies = [
 
 [[package]]
 name = "bald-parallel-write"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "bald-par",
  "bald-rayon",
@@ -20182,7 +20182,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pool"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "bald-args-common",
  "bald-bumpalloc",
@@ -21920,7 +21920,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-names"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "bald-input-storage",
  "hashbrown 0.15.5",
