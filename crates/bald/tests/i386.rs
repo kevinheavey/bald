@@ -243,6 +243,27 @@ extern int data_value;
 int helper(int x) { return x + data_value / 20; }
 ";
 
+/// GCC looks for the nop after GNU ld's relaxed direct call to detect
+/// local-dynamic TLS. With no TLS bytes there is nothing to subtract.
+#[test]
+fn empty_local_dynamic_tls_block_needs_only_the_thread_pointer() {
+    let Some(mut t) = T::with_tools() else { return };
+    t.cc(
+        "empty.s",
+        ".text\n.globl _start\n_start:\n\
+         leal value@tlsldm(%ebx), %eax\ncall ___tls_get_addr@plt\n\
+         leal value@tlsldm(%ebx), %eax\ncall *___tls_get_addr@got(%ebx)\n\
+         .section .tdata,\"awT\",@progbits\n.type value,@object\nvalue:\n",
+        true,
+    );
+    let exe = t.link_ok("empty", &[]);
+    let at = sym_addr(&exe, "_start");
+    assert_eq!(
+        read_at_va(&exe, at, 23),
+        [0x65, 0xa1, 0, 0, 0, 0, 0x90, 0x8d, 0x74, 0x26, 0, 0x65, 0xa1, 0, 0, 0, 0, 0x8d, 0xb6, 0, 0, 0, 0,]
+    );
+}
+
 #[test]
 fn i386_static_executable_runs() {
     let Some(mut t) = T::with_tools() else { return };

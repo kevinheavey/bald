@@ -212,9 +212,17 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   causes: code built without -fPIC, or an explicit local-exec TLS model.
 - IE in a library uses TPOFF64 with DF_STATIC_TLS in both ELF drivers, as
   lld does (GNU ld 2.44 sets no DF_STATIC_TLS on AArch64).
-- APX (`R_X86_64_CODE_4_*`, `CODE_5_*`, `CODE_6_*`): REX2 `mov` forms relax
-  like legacy ones; EVEX forms keep their GOT slots, and an EVEX TLS
-  descriptor in an executable is refused, as in mold.
+- APX REX2 `mov` forms relax like legacy ones. For a local TLS symbol in
+  an executable, `R_X86_64_CODE_6_GOTTPOFF` on either operand order of
+  an EVEX three-operand `addq` becomes an immediate add. This enables
+  GCC's `gcc_cv_as_x86_64_code_6_gottpoff` check. Both drivers preserve
+  all five source register bits as GNU ld 2.47 does. On this input LLD
+  23.1.6 rewrites `%r24` through `%r31` to `%r16` through `%r23`.
+  Other EVEX GOT references keep their slots. An EVEX TLS descriptor
+  in an executable is refused, as in mold.
+- For an empty i386 TLS block, the relaxed local-dynamic sequence ends
+  with GNU ld's padding. GCC's `gcc_cv_as_ix86_tlsldm` checks for the
+  `nop` after the thread pointer load.
 - A TLS reference resolved to a non-TLS definition, or the reverse, fails the
   link on every target, as in GNU ld ("TLS reference in a.o mismatches
   non-TLS definition"); lld accepts it. Merging TLS and non-TLS input sections
