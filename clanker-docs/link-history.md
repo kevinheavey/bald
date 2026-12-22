@@ -201,6 +201,17 @@ no stores and zero-size symbols keep their alignment. It exercises
 truncated and damaged starting files and rejects a damaged forwarding
 jump and two different forged rollback histories.
 
+[Four more edits](../verification/link_retained_bss.py) grow and shrink a
+zero-filled object with 128 KiB alignment inside a 32-byte reservation.
+The slot stays fixed. Both callers read its first and last live bytes.
+For a zero-file-size load with its offset past EOF, the proof recovers
+a nonempty input at the required alignment. An empty anchor cannot
+become the owner by acquiring padding. The test also moves the start
+of the anonymous mapping back by 64 KiB. Replay and execution succeed
+both with the reservation and with the mapping ending at the last live
+byte. Replay rejects a one-byte shortfall, a higher unsupported alignment
+and a later congruent offset.
+
 ## Recovering from an untrusted native plan
 
 [LinkGuard](../verification/LinkGuard.lean) accepts a current ordinary

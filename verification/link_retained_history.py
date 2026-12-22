@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 
 from lean_replay import lean_command
+from link_retained_bss import wide
 from link_history import (
     Elf, History, Trace, assemble, audit, caller, config, entry, mapped, provider, require, selection, symbols,
 )
@@ -186,6 +187,7 @@ def main():
         rows, addresses = compare(dest, trace)
         check_movement(dest, rows, addresses)
         controls(root, trace, dest)
+        wide(root / "wide", args.linker.resolve(strict=True), replay)
         reserved = sum(r[0] == "reserved" for r in rows)
         moved = sum(int(rows[i][2]) > 0 for i in addresses)
         print(f"Executed {len(addresses)} fresh and repaired pairs, {reserved} with reservations, "
