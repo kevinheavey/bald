@@ -15,6 +15,7 @@ import DynAbi
 import DynLazyGroup
 import DynNamespaceHistory
 import DynNamespaceLookupLifetime
+import DynNamespaceWorldHistory
 import DynLifecycle
 import DynTlsElf
 import DynIfuncElf
@@ -1830,6 +1831,20 @@ run_cmd do
     ``Dynamic.Namespace.Lookup.found,
     ``Dynamic.Namespace.Lookup.registered,
     ``Dynamic.Namespace.Lookup.lifetime,
+    ``Dynamic.Namespace.World.moved,
+    ``Dynamic.Namespace.World.localStep,
+    ``Dynamic.Namespace.World.denied,
+    ``Dynamic.Namespace.World.failed,
+    ``Dynamic.Namespace.World.isolated,
+    ``Dynamic.Namespace.World.monotone,
+    ``Dynamic.Namespace.World.reusable,
+    ``Dynamic.Namespace.World.addressBand,
+    ``Dynamic.Namespace.World.separate,
+    ``Dynamic.Namespace.World.stable,
+    ``Dynamic.Namespace.World.length,
+    ``Dynamic.Namespace.World.atIndex,
+    ``Dynamic.Namespace.World.interval,
+    ``Dynamic.Namespace.World.stale,
     ``Dynamic.Namespace.Across.survives,
     ``Dynamic.Namespace.History.cached,
     ``Dynamic.Lifecycle.array_exact,

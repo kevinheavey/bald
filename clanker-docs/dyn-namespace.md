@@ -10,7 +10,7 @@ unmap it. A live consumer can still hold its address.
 
 The [catalog](../verification/DynNamespaceGroup.lean) reads ordinary
 x86-64 ET_DYN files using the [lazy object reader](dyn-lazy.md). It
-associates one snapshot and model load bias with each SONAME. Only
+associates one snapshot per SONAME with a separate bias in each namespace. Only
 loaded files participate in lookup. The reader checks the dynamic
 directory, symbol and version rows, hash tables and relocation sites.
 Each local group has its own breadth-first order from DT_NEEDED.
@@ -112,6 +112,47 @@ load. A failed open leaves the previous table intact. The
 [glibc comparison](../verification/dyn_namespace_unique.py) observes both
 the mapped files and the actual relocation words after every operation.
 
+## Multiple loader namespaces
+
+The [world replay](../verification/DynNamespaceWorld.lean) accepts
+`new` to load a file with `dlmopen(LM_ID_NEWLM, ...)`. Use `in`
+followed by a decimal namespace number to direct an operation to an
+existing namespace. Unqualified operations use namespace 0.
+For example, these commands load two independent copies of a plugin.
+
+```json
+[
+  ["load", "plugin.so"],
+  ["new", "plugin.so", "now"],
+  ["dlsym", "handle", "plugin.so", "1", "answer"],
+  ["in", "1", "dlsym", "handle", "plugin.so", "1", "answer"],
+  ["in", "1", "close", "plugin.so", "1"],
+  ["close", "plugin.so", "1"]
+]
+```
+
+Each space has its own search lists, handles, generation counter,
+permanent roots, GNU unique table and relocation words. The model
+uses glibc's 16 namespace slots, including the base. A new mapping uses
+the first empty non-base slot. Only namespace 0 accepts startup or
+`global`. A failed admission changes no namespace. Closing the last
+handle only frees a slot if no images survive. The counter continues
+on reuse. An old generation cannot name the new mapping.
+
+Each event identifies its target namespace. Multi-namespace histories
+also report the complete list of nonempty `spaces`. In namespace n with
+m inventory entries, file i has bias (n × (m + 1) + i) × 2³², counting
+i from one. The [placement proofs](../verification/DynNamespaceWorldProofs.lean)
+separate all mapped bytes. The [history proofs](../verification/DynNamespaceWorldHistory.lean)
+show that an interval without a successful operation in a namespace
+preserves its entire state. The
+[native observer](../verification/dyn_namespace_world_native.py) uses
+`dlinfo` to read the glibc namespace ID and link map. The
+[comparison](../verification/dyn_namespace_world.py) checks shared
+library identities, actual symbol addresses and relocation words in
+simultaneous groups, including reuse, capacity and independent unique
+definitions.
+
 ## Replay guarantees
 
 [History.atIndex](../verification/DynNamespaceHistory.lean) gives the
@@ -132,10 +173,11 @@ the reference linker from the repository root.
 ```sh
 export LEAN_PATH=$(mktemp -d)
 (cd verification && python3 ../scripts/compile-lean.py --deps \
-    --exe DynNamespaceReplay --exe LinkReferenceDynamicMain DynNamespaceLookupLifetime)
+    --exe DynNamespaceReplay --exe LinkReferenceDynamicMain DynNamespaceLookupLifetime DynNamespaceWorldHistory)
 export BALD_LEAN_BIN="$LEAN_PATH"
 python3 verification/dyn_namespace.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
 python3 verification/dyn_namespace_lookup.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
+python3 verification/dyn_namespace_world.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
 "$LEAN_PATH/DynNamespaceReplay" path/to/namespace.json
 ```
 
@@ -169,7 +211,7 @@ which is the serial number of its first successful mapping. Only
 successful startup and load operations advance the serial number,
 including repeated opens. The JSON output lists each operation's
 result, handles, global and local groups, generations, pins and
-relocated words. File i, counted from one, has bias i × 2³².
+relocated words. In the base namespace file i, counted from one, has bias i × 2³².
 
 The [matrix](../verification/dyn_namespace.py) runs 20 histories per
 linker. It checks Lean, Bald, GNU ld and LLD images. In a fresh glibc
@@ -181,7 +223,7 @@ prefixes and 324 words per linker. Additional controls cover missing
 libraries and versions, lazy lookup failure, stale generations, duplicate
 identities, invalid flags and a close without a direct handle.
 
-This models serialized admission, use and retirement in one namespace.
+This models serialized admission, lookup, use and retirement.
 Startup in this matrix is a retained global group. The test uses a
 global handle held for the process lifetime. It assumes stable files,
 ordinary ELF64 relocation types supported by the reader and no
