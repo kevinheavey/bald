@@ -5,8 +5,10 @@
 //! bfd's other debugging sections (`.line`, `.debug`) also stayed.
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_base::elf_tools::{available, readelf_stdout};
 use bald_test_support_drivers::{CheckedCommand, uncached};
+use bald_test_support_host_tools::skip_unless;
+use std::path::Path;
 
 #[test]
 fn the_output_keeps_only_its_own_debuglink() {
@@ -67,4 +69,63 @@ fn parallel_and_serial_debug_files_match_across_unaligned_sections() {
     let (parallel, parallel_debug) = link("8");
     assert_eq!(serial, parallel);
     assert!(serial_debug == parallel_debug);
+}
+
+/// Options that rewrite the finished image must leave the program's segments
+/// alone. They cut each one off at its last section, so an incremental
+/// layout's reserved room became a read-only segment with a `.bss`, which
+/// QEMU refuses to load; and RISC-V's attributes segment kept its old offset.
+#[test]
+fn rewriting_an_incremental_image_keeps_its_segments() {
+    skip_unless!(available("llvm-mc"));
+    for triple in ["x86_64-linux-gnu", "riscv64-linux-gnu"] {
+        let t = TestDir::new();
+        let source = t.write(
+            "a.s",
+            ".text\n.globl _start\n_start:\n.cfi_startproc\nnop\n.cfi_endproc\n\
+             .section .rodata,\"a\",@progbits\n.long 1\n.data\n.quad _start\n.bss\n.zero 64\n\
+             .section .debug_foo,\"\",@progbits\n.fill 4099,1,7\n",
+        );
+        let object = t.path("a.o");
+        std::process::Command::new("llvm-mc")
+            .args(["-filetype=obj", "-riscv-add-build-attributes", "-g", "-triple", triple])
+            .args([&source, Path::new("-o"), &object])
+            .checked_as("assemble the image");
+        for personality in ["ld.bfd", "ld.lld"] {
+            let segments = |options: &[&str]| {
+                let program = t.path("prog");
+                uncached(bald_bfd_executable())
+                    .args(["-flavor", personality, "--incremental", "--eh-frame-hdr"])
+                    .args(options)
+                    .arg("-o")
+                    .args([&program, &object])
+                    .checked_output();
+                let headers = readelf_stdout(&["-lW"], &program);
+                let loads: Vec<_> =
+                    headers.lines().filter(|line| line.starts_with("  LOAD ")).map(str::to_owned).collect();
+                assert!(loads.len() > 1, "{headers}");
+                // Only the attributes section moves, and its segment with it.
+                let attributes = headers.lines().find(|line| line.trim_start().starts_with("RISCV_ATTRIBUT"));
+                assert_eq!(attributes.is_some(), triple.starts_with("riscv"), "{headers}");
+                if let Some(line) = attributes {
+                    let fields: Vec<_> = line.split_whitespace().collect();
+                    let number = |field: &str| u64::from_str_radix(field.trim_start_matches("0x"), 16).unwrap();
+                    let sections = readelf_stdout(&["-SW"], &program);
+                    let section = sections.lines().find(|line| line.contains(" .riscv.attributes ")).unwrap();
+                    let section: Vec<_> =
+                        section.split(" .riscv.attributes ").nth(1).unwrap().split_whitespace().collect();
+                    assert_eq!(
+                        (number(fields[1]), number(fields[4])),
+                        (number(section[2]), number(section[3])),
+                        "{options:?}\n{headers}{sections}"
+                    );
+                }
+                loads
+            };
+            let plain = segments(&[]);
+            for options in [&["--separate-debug-file"][..], &["--gdb-index", "--debug-names"]] {
+                assert_eq!(segments(options), plain, "{triple} {personality} {options:?}");
+            }
+        }
+    }
 }
