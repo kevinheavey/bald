@@ -334,6 +334,18 @@ Each control must fail for its expected reason. No damaged file is executed.
 
 ## Reproduction
 
+[The combined audit](../verification/LinkHistoryAuditAll.lean) imports the
+static, dynamic, TLS, guard, architecture and patch proofs. In addition
+to the named results in each group, it checks all imported theorems in
+the incremental modules it lists, including private helpers. Their only
+permitted axioms are propositional extensionality, classical choice and
+quotient soundness. To run the audit alone, set `LEAN_PATH` to an empty
+build directory and run the following command from the repository root.
+
+```sh
+(cd verification && python3 ../scripts/compile-lean.py --deps LinkHistoryAuditAll)
+```
+
 Use GNU as and ar on x86-64 Linux. Snapshot runs also need GNU readelf,
 `/proc/self/status` and `libxxhash.so.0` with XXH3 support. The work directory must support native
 execution and in-place writes with leases. OverlayFS can force fallback and
