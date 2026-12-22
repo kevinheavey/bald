@@ -54,14 +54,14 @@ dead: jmp spare@PLT
     run("ar", "crs", "middle.a", "middle.o", "unused.o")
 
 
-def capture(ref, bald, driver, gc, policy, bind, style, pack):
+def capture(ref, bald, driver, gc, policy, bind, pack, protection, style):
     setup()
     commands = []
     previous = []
     refdir = Path("reference")
     refdir.mkdir()
     for name, obj, libs, rt in [("spare.so", "spare.o", [], []), *UNITS]:
-        args = options(name, bind, style)
+        args = options(name, bind, style, protection)
         args[:2] = [gc, policy]
         if pack:
             i = args.index("-rpath")
@@ -101,6 +101,8 @@ def replay(mir, commands, failure=None):
 
 
 def edits(mir, commands):
+    leaf = replay(mir, commands[:1])
+    require(leaf.strip() == "Checked 1 publication and 0 original relocation occurrences", leaf)
     # No external library snapshot may substitute for a missing command.
     short = deepcopy(commands[2:])
     replay(mir, short, "missing input spare.so")
@@ -151,7 +153,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reference", nargs="?", type=Path)
     parser.add_argument("--bald", type=Path)
-    parser.add_argument("--commands", type=Path, help="verify an existing topologically ordered capture")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--commands", type=Path, help="verify an existing topologically ordered capture")
+    mode.add_argument("--all-layouts", action="store_true",
+                      help="try every hash, RELRO and relative packing combination on each command graph")
     args = parser.parse_args()
     if args.commands:
         if args.reference or args.bald:
@@ -171,18 +176,30 @@ def main():
             return
         cases = itertools.product(["ld.bfd", "ld.lld"], ["--gc-sections", "--no-gc-sections"],
                                   ["--as-needed", "--no-as-needed"], ["lazy", "now"])
+        layouts = list(itertools.product([False, True], ["relro", "norelro"], ["both", "gnu", "sysv"]))
+        graphs = uses = 0
+        mutated = set()
+        coverage = set()
         for i, (driver, gc, policy, bind) in enumerate(cases):
-            directory = root/str(i)
-            directory.mkdir()
-            with chdir(directory):
-                style = "both" if bind == "lazy" else "gnu"
-                commands = capture(ref, bald, driver, gc, policy, bind, style, i % 3 == 1)
-                n = 18 if gc == "--gc-sections" else 19
-                message = replay(mir, commands)
-                require(message.strip() == f"Checked 5 publications and {n} original relocation occurrences", message)
-                if i in (0, 8):
-                    edits(mir, commands)
-        print("Replayed 16 command graphs, 80 publications and 296 input relocations")
+            # Rotate all twelve layouts through the short suite. The full
+            # suite takes their product with the sixteen command graphs.
+            selected = layouts if args.all_layouts else [layouts[i % len(layouts)]]
+            for layout in selected:
+                with tempfile.TemporaryDirectory(dir=root) as directory, chdir(directory):
+                    commands = capture(ref, bald, driver, gc, policy, bind, *layout)
+                    n = 18 if gc == "--gc-sections" else 19
+                    message = replay(mir, commands)
+                    expected_message = f"Checked 5 publications and {n} original relocation occurrences"
+                    require(message.strip() == expected_message, (driver, gc, policy, bind, layout, message))
+                    if driver not in mutated:
+                        edits(mir, commands)
+                        mutated.add(driver)
+                    coverage.add(layout)
+                    graphs += 1
+                    uses += n
+        expected = (192, 3552) if args.all_layouts else (16, 296)
+        require(coverage == set(layouts) and (graphs, uses) == expected, (coverage, graphs, uses))
+        print(f"Replayed {graphs} command graphs, {graphs*5} publications and {uses} input relocations")
 
 
 if __name__ == "__main__":

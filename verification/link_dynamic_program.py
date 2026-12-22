@@ -155,9 +155,9 @@ def inputs(cc):
     Path("right.so.map").write_text("RIGHT { global: adjust; extra; };")
 
 
-def options(name, now, style):
+def options(name, now, style, protection="relro"):
     args = ["--gc-sections", "--as-needed", "--hash-style="+style, "-z", now,
-            "-z", "relro", "-rpath", "$ORIGIN"]
+            "-z", protection, "-rpath", "$ORIGIN"]
     if name == "app":
         return args + ["-pie", "--dynamic-linker", INTERP]
     return args + ["-shared", "-soname", name, "--version-script="+name+".map"]
