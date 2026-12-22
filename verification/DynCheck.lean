@@ -188,6 +188,7 @@ import LinkReferenceDynamicTlsScopeProofs
 import LinkReferenceDynamicTlsCrtProofs
 import LinkReferenceDynamicTlsRelaxProofs
 import LinkReferenceDynamicTlsLanguageProofs
+import LinkReferenceDynamicTlsActions
 import LinkReferenceDynamicTlsRtti
 import LinkReferenceDynamicVirtualPath
 import LinkReferenceDynamicCatchPlacement
@@ -217,6 +218,7 @@ import LinkReferenceDynamicRuntimeLeafProofs
 import LinkReferenceDynamicRuntimeStubProofs
 import LinkReferenceDynamicRuntimeLabelProofs
 import LinkReferenceDynamicRuntimeAbiProofs
+import LinkReferenceDynamicCmovProofs
 import LinkReferenceDynamicRuntimeOperandProofs
 import LinkReferenceDynamicRuntimeRegistrationProofs
 import LinkReferenceDynamicRuntimeVtableProofs
@@ -440,6 +442,9 @@ run_cmd do
     ``LinkReference.Dynamic.RuntimeCompare.invokes, ``LinkReference.Dynamic.RuntimeCompare.localDynamic,
     ``LinkReference.Dynamic.RuntimeCompare.sameTemplate, ``LinkReference.Dynamic.RuntimeCompare.sameOffset,
     ``LinkReference.Dynamic.RuntimeCompare.initialized, ``LinkReference.Dynamic.RuntimeCompare.service,
+    ``LinkReference.Dynamic.conditionalOperand,
+    ``LinkReference.Dynamic.RuntimeCompare.conditionalType,
+    ``LinkReference.Dynamic.RuntimeCompare.selectedType,
     ``LinkReference.Dynamic.RuntimeCompare.builtinCopy,
     ``LinkReference.Dynamic.RuntimeCompare.sameImport, ``LinkReference.Dynamic.RuntimeCompare.materialized,
     ``LinkReference.Dynamic.RuntimeCompare.Unwind.loadedHeader, ``LinkReference.Dynamic.RuntimeCompare.Unwind.loadedRow,
@@ -523,6 +528,10 @@ run_cmd do
     ``LinkReference.Dynamic.TlsUse.Dependencies.copyBytes,
     ``LinkReference.Dynamic.TlsStartup.startup, ``LinkReference.Dynamic.TlsUse.unchanged,
     ``LinkReference.Dynamic.TlsStartup.dispatch, ``LinkReference.Dynamic.TlsStartup.ordinaryWord,
+    ``LinkReference.Dynamic.TlsStartup.picked,
+    ``LinkReference.Dynamic.TlsStartup.pickedImport,
+    ``LinkReference.Dynamic.TlsStartup.pickedClass,
+    ``LinkReference.Dynamic.TlsStartup.panicPad,
     ``LinkReference.Dynamic.TlsStartup.exceptionTable, ``LinkReference.Dynamic.TlsStartup.handler,
     ``LinkReference.Dynamic.TlsStartup.registration, ``LinkReference.Dynamic.TlsStartup.rebased,
     ``LinkReference.Dynamic.TlsStartup.loaded, ``LinkReference.Dynamic.TlsStartup.handlerPath,

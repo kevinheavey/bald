@@ -1330,6 +1330,17 @@ requires the same register, the ABI type and its full copy width.
 [The proof](../verification/LinkReferenceDynamicRuntimeAbiProofs.lean)
 relates the loaded instruction to the address supplied by the binder.
 
+Clang can also choose a type with a conditional GOT load. The
+[decoder](../verification/LinkReferenceDynamicCmovProofs.lean) accepts
+64-bit CMOVE and CMOVNE with plain GOTPCREL and a RIP-relative source.
+The comparison preserves the condition and destination register.
+The processor reads the source even when the condition is false.
+In that case the register keeps its previous value. A direct LEA
+would lose this behavior. For adjacent complementary moves into
+the same register the [selection proof](../verification/LinkReferenceDynamicCmovProofs.lean)
+derives the chosen type address from the zero flag, independently
+of the register's prior contents.
+
 The [reader](../verification/LinkReferenceDynamicTlsLanguage.lean)
 checks the exception records, type descriptors and destructor handle
 against the same physical symbol indices and relocation list as the
@@ -1343,6 +1354,15 @@ The caller supplies the ordinary relocation values. These results hold
 through any modeled history of lazy calls in the same memory that
 `TlsUse.Runtime.initialized` uses for the TLS lookup.
 
+[Handler selection](../verification/LinkReferenceDynamicTlsActions.lean)
+uses the FDE's signed displacement to read the action bytes in that
+same memory. For a selected imported C++ type the proof follows the
+selector to the versioned symbol, relocation and installed pointer.
+For a user class it follows the public, unambiguous path through
+the loaded descriptors to the base subobject.
+For Rust it bounds the rebased landing pad by the function extent
+and recovers its call-site entry.
+
 [The replay](../verification/link_libc_tls_unwind.py) links a provider
 with initialized and zero-filled counters. A C++ destructor updates one
 and a Rust `Drop` updates the other through a C helper. The main thread
@@ -1354,6 +1374,14 @@ repeat with GNU ld and Bald and reject a descriptor moved onto a frame,
 an exception table, a personality pointer, a base descriptor or the
 destructor handle.
 
+[The pointer replay](../verification/link_libc_tls_pointer.py) throws
+a pointer to a provider's thread-local `char16_t` and then `nullptr`.
+A pointer-to-const handler checks the cleanup and the thread's
+address through GD, IE and TLSDESC on both threads. The replay
+switches the GCC and Clang translation units and mutates the
+conditional moves, the handler type and the descriptor destination.
+
 ```sh
 python3 verification/link_libc_tls_unwind.py "$ref" --bald target/debug/bald-elf --clang clang
+python3 verification/link_libc_tls_pointer.py "$ref" --bald target/debug/bald-elf --clang clang
 ```
