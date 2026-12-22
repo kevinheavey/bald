@@ -1521,7 +1521,7 @@ preparation paths matched the previous implementations.
 | --- | --- | --- | --- | --- | --- |
 | ALT1 | C | Unsuitable | [atomic-write::replace_impl](../crates/bald-atomic-write/src/lib.rs#L26) | [ordinary_publication_preserves_the_previous_generation_on_error](../crates/bald-atomic-write/src/proofs.rs#L146) · [exchange_or_fallback_publishes_once_and_cleans_up](../crates/bald-atomic-write/src/proofs.rs#L151) | Kani checks publication order, errors and cleanup assuming atomic filesystem operations. Fault injection, child exits and concurrent readers check visibility on a live filesystem. Durability across power loss depends on filesystem persistence semantics. |
 | ALT2 | C | Unsuitable | [jobserver-unix::run](../crates/bald-jobserver-unix/src/lib.rs#L173) | [cancellation_returns_the_exact_bytes](../crates/bald-jobserver-tokens/src/proofs.rs#L9) · [transient_errors_retry_only_the_unsent_byte](../crates/bald-jobserver-tokens/src/proofs.rs#L60) | Kani checks byte accounting and retries. Loom checks shutdown interleavings. Progress still depends on real pipe scheduling and wakeups, exercised by the timed two-process FIFO test. |
-| ALT3 | C | Unsuitable | [lto-index::claim_many](../crates/bald-lto-index/src/host.rs#L57) | [drain_after_first_claim_error](../crates/bald-lto-session-wire/src/proofs.rs#L5) | Kani checks callback order and draining after an error. Native tests compare the real plugin hosts, generated code and process failures. The pure resolution ordering rule is tracked in DRV1. |
+| ALT3 | C | Unsuitable | [lto-index::claim_many](../crates/bald-lto-index/src/host.rs#L57) | [rejected](../verification/aeneas/SessionDrain.lean#L34) · [drained](../verification/aeneas/SessionDrain.lean#L50) | Lean checks callback order and draining after an error, for a batch of any length. Native tests compare the real plugin hosts, generated code and process failures. The pure resolution ordering rule is tracked in DRV1. |
 | ALT4 | C | Unsuitable | [debug-compress::zstd](../crates/bald-debug-compress/src/lib.rs#L81) | [references_and_literals_restore_exact_bytes](../crates/bald-debug-compress/src/proofs.rs#L5) · [combine_matches_one_adler_step](../crates/bald-debug-compress/src/proofs.rs#L35) | Kani checks cache reconstruction and checksum composition. Independent Zstandard and zlib decoders exercise real streams and damaged inputs. |
 | ALT5 | C | Unsuitable | [pool-policy::automatic_route](../crates/bald-pool-policy/src/lib.rs#L321) | [automatic](../verification/aeneas/PoolRoutes.lean#L108) · [single](../verification/aeneas/PoolRoutes.lean#L231) · [refinement](../verification/aeneas/PoolRoutes.lean#L303) · [explicit](../verification/aeneas/PoolRoutes.lean#L337) | Lean proves the worker budgets and route thresholds. Measure actual latency with matched release sweeps under verified residency. Wider hosts and the Mold captures are needed to tune the policy. |
 | ALT6 | C | Unsuitable | [output-populate::wait_for_progress](../crates/bald-output-populate/src/control.rs#L225) | — | Loom checks bounded interleavings for start, progress, file growth and cancellation. Native tests exercise the real condition variable. Scheduler fairness and arbitrary worker counts remain outside both checks. |
@@ -1634,13 +1634,11 @@ looks up the flag by the original input position even in public index order.
 A failed first claim followed by a 2 MiB request also reproduced a broken
 pipe in place of the plugin diagnostic. The [worker](../crates/bald-lto-session-wire/src/lib.rs#L63)
 now consumes the remaining frames without calling the plugin again.
-For up to four complete frames Kani 0.68.0 checked ordered delivery of
-indices and use flags through the first failure, full consumption and
-preservation of that error. A separate step starts with an arbitrary
-prior result and checks polling, callbacks and error precedence for a
-frame, a transport failure or EOF. All eight coverage goals were reached.
-Stopping early, continuing callbacks and swallowing the error each failed
-the expected assertion. Native wire tests check frame boundaries, every
+The [Lean proof](../verification/aeneas/SessionDrain.lean) covers a batch of
+any length. Frames are claimed in order up to the first refusal, every later
+frame is still read, and the result is the first refusal unless reading fails.
+Stopping early and continuing to claim each break it.
+Native wire tests check frame boundaries, every
 truncated prefix of a three-input batch and an invalid use flag.
 
 The [host comparison](../crates/bald-lto-index/tests/plugin_hosts.rs)
@@ -1659,14 +1657,13 @@ passed 30 consecutive runs on Linux x86-64 with LLVM 18.1.8.
 
 Separate mutations of the single and batched use flags, symbol size,
 COMDAT keys, library list and cleanup each failed the native comparison.
-Kani assumes a complete stream of decoded frames. Plugin execution,
+The proof starts from decoded frames. Plugin execution,
 process lifetime and transport errors still require integration tests.
 The C probe needs `cc`. The LLVM portion also needs `llvm-config`,
 `llvm-as` and `LLVMgold.so`. Reproduce with
 
 ```sh
-python3 scripts/kani.py --parallel bald-lto-session-wire
-python3 scripts/kani-mutations.py ALT3
+scripts/check-crates-aeneas.py /path/to/aeneas lto-session-wire
 cargo test --locked -p bald-lto-index -p bald-lto-session-wire -p bald-link-lto-generated
 ```
 

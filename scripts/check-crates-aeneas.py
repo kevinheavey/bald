@@ -42,7 +42,7 @@ def catalog():
     if reader.fieldnames != FIELDS or len({row["case"] for row in rows}) != len(rows):
         raise ValueError(f"unexpected columns or duplicate cases in {MUTATIONS.name}")
     for name, crate in crates.items():
-        if set(crate) - {"include", "types"} != {"roots", "cases", "modules"}:
+        if set(crate) - {"include", "exclude", "types"} != {"roots", "cases", "modules"}:
             raise ValueError(f"unexpected keys for {name}")
         if not any(row["crate"] == name for row in rows):
             raise ValueError(f"no mutation for {name}")
@@ -132,6 +132,11 @@ class Mode:
         stem = name.replace("-", "_")
         flags = [part for root in crate["roots"] for part in ("--start-from", root)]
         flags += [part for path in crate.get("include", []) for part in ("--include", path)]
+        flags += [part for path in crate.get("exclude", []) for part in ("--exclude", path)]
+        # Charon turns array indexing into calls only if one impl indexes slices.
+        # A crate that does index with bald_id::id_indexes! fails as external.
+        flags += [part for trait in ("Index", "IndexMut") for part in (
+            "--exclude", f"bald_layout_merge_types::{{impl core::ops::index::{trait}<_> for _}}")]
         self.run(self.tree, self.tools["charon"], "cargo", "--preset=aeneas", "--sysroot", "default",
                  "--no-doc-comments", *flags, "--dest-file", cwd / f"{stem}.llbc", "--", "--locked",
                  "-p", f"bald-{name}", "--lib", "--no-default-features")

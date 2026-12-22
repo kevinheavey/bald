@@ -82,7 +82,7 @@ on a lemma that Lean gave up on, which its axiom report lists by name.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
-The suite replaced 40 Kani harnesses:
+The suite replaced 48 Kani harnesses:
 
 - [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
   size classes, for any power-of-two limit from 2 KiB to 512 MiB.
@@ -162,6 +162,18 @@ The suite replaced 40 Kani harnesses:
 - [DriftPadding](../verification/aeneas/DriftPadding.lean): alignment padding
   keeps the bytes it needs and erases every later live byte, for any sorted
   deletions (Kani checked two within eight bytes).
+- [MachoStubReach](../verification/aeneas/MachoStubReach.lean): Mach-O import and
+  selector stubs reach their slots from any address, at any offset of the output,
+  and change no other byte. [LeFields](../verification/aeneas/LeFields.lean) reads
+  back the words they write.
+- [MachoBranch](../verification/aeneas/MachoBranch.lean): an ARM or Thumb branch
+  keeps its link bit and condition when it is redirected, for any displacement,
+  and changes instruction set only as a call.
+- [SessionDrain](../verification/aeneas/SessionDrain.lean): an isolated LTO worker
+  reads a whole batch of any length (Kani checked four frames), and claims nothing
+  after its first refusal.
+- [DirectoryAlias](../verification/aeneas/DirectoryAlias.lean): a merged PE
+  directory section keeps the raw bytes that the directory has for it.
 
 Lean models only what the fork declares. If the caller of such a closure reads
 the captured variables afterwards, the generated Lean does not type-check.
@@ -169,6 +181,11 @@ the captured variables afterwards, the generated Lean does not type-check.
 which makes the path type an arbitrary parameter. Do not model `PathBuf` in the
 fork: the CLI proofs define it themselves. Negation without overflow checks is
 supported for Lean only.
+
+A crate that uses `try_fold` needs `exclude = ["core::ops::try_trait::Residual"]`
+in the catalog. That breaks the recursion between `Try` and `Residual`. Aeneas
+ignores destructors, so proofs about `Drop`, as in `bald-atomic-write`, stay on
+Kani.
 
 ### WebAssembly inline operands
 

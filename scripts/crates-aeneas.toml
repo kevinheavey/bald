@@ -2,7 +2,8 @@
 # the functions to extract, any foreign items they need, a module of
 # observations for the mutation checks, and the audited theorems of each
 # proof module in import order. `types` names foreign types without a model,
-# which become arbitrary parameters of the translation.
+# which become arbitrary parameters of the translation. `exclude` names items
+# to leave out of it.
 
 [bumpalloc-classes]
 roots = ["crate::class_of", "crate::bucket_size"]
@@ -148,3 +149,25 @@ modules = { Straight = [], IcfCounters = ["counted", "repeated_holds", "keeps", 
 roots = ["crate::align::retained", "crate::align::trim_padding"]
 cases = "DriftPaddingCases"
 modules = { Straight = [], DriftPadding = ["retained_run", "trim"] }
+
+[macho-stubs]
+roots = ["crate::encode_stub", "crate::write_objc_stub"]
+include = ["bald_aarch64_encoding::_", "bald_binary_read::endian::_", "bald_macho_core::Arch"]
+cases = "MachoStubCases"
+modules = { Straight = [], StubBytes = [], LeFields = [], MachoStubReach = ["arm64", "x86_64", "arm", "objc"] }
+
+[macho-arm]
+roots = ["crate::arm_branch_disp", "crate::arm_set_branch_disp", "crate::branch_bias", "crate::branch_opcode", "crate::branch_pc", "crate::import_entry", "crate::thumb_tail_entry"]
+cases = "MachoBranchCases"
+modules = { Straight = [], StubBytes = [], LeFields = [], MachoBranch = ["retarget", "read", "pc", "imported", "veneer"] }
+
+[lto-session-wire]
+roots = ["crate::drain_batch"]
+cases = "SessionDrainCases"
+modules = { SessionDrain = ["rejected", "drained"] }
+
+[pe-directory-merge]
+roots = ["crate::place_alias"]
+include = ["bald_pe_write_plan::OutSec"]
+cases = "DirectoryAliasCases"
+modules = { Straight = [], DirectoryAlias = ["placed"] }

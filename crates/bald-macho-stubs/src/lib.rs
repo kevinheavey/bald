@@ -25,8 +25,8 @@ pub fn write_stub(out: &mut [u8], arch: Arch, field: usize, stub_addr: u64, slot
         .ok_or_else(|| anyhow::anyhow!("Mach-O stub at {stub_addr:#x} cannot reach its GOT slot at {slot_addr:#x}"))
 }
 
-// Keep the reachability decision and the emitted bytes together so Kani
-// can check every address pair without formatting a diagnostic.
+// Keep the reachability decision and the emitted bytes together so the Lean
+// proof can check every address pair without formatting a diagnostic.
 fn encode_stub(out: &mut [u8], arch: Arch, field: usize, stub_addr: u64, slot_addr: u64) -> Option<()> {
     match arch {
         Arch::Arm64 => {
@@ -122,6 +122,3 @@ fn stubs_refuse_slots_out_of_reach() {
     write_stub(&mut out, Arch::Arm64, 0, 0x1_0000_0000, 0x1_ffff_f000).unwrap();
     write_stub(&mut out, Arch::Arm64, 0, 0x1_0000_0000, 0x2_0000_0000).unwrap_err();
 }
-
-#[cfg(kani)]
-mod proofs;

@@ -12,7 +12,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current Kani catalog covers 41 harnesses with 216 goals. Native
+goals. The current Kani catalog covers 39 harnesses with 202 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -468,14 +468,15 @@ baseline, individual faults and remaining gaps.
   drift within ±16 MiB. This assumes the drift bound and checks a single
   scan decision, excluding the layout algorithm that moves the sites.
 
-* [X42–X43](../crates/bald-macho-arm/src/proofs.rs) decode ARMv7
-  branches independently for arbitrary aligned instruction sites and
-  32-bit destinations. X42 checks target state, range, alignment,
+* X42–X43, now the [MachoBranch](../verification/aeneas/MachoBranch.lean)
+  proof, decode ARMv7 branches independently for any displacement.
+  X42 checks target state, range, alignment,
   predicate and whether the branch writes the link register. X43 checks
   entry selection for imports without offsets, then decodes the emitted
   Thumb-to-ARM veneer through both hops. It includes missing veneers and
   out-of-range hops. Symbol resolution and veneer allocation are inputs.
-  The two faults reproduce routing and opcode choices from the second
+  The two faults, now `ArmTail` and `ArmImport` in the
+  [Lean mutations](../scripts/crates-aeneas-mutations.tsv), reproduce routing and opcode choices from the second
   parent of 32c8bf9b57 before ARMv7 integration.
 * X44 compares
   automatic response expansion to a fresh expansion under the final

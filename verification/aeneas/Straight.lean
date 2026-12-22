@@ -72,6 +72,18 @@ theorem shrI64 (x : Std.I64) (s : Std.I32) (h : 0 ≤ s.val ∧ s.toNat < 64) :
   change x.bv.sshiftRight _ = _
   exact congrArg x.bv.sshiftRight (count s 64 h)
 
+theorem shlI32 (x : Std.I32) (s : Std.I32) (h : 0 ≤ s.val ∧ s.toNat < 32) :
+    Std.I32.wrapping_shl x (IScalar.hcast .U32 s) = ⟨x.bv <<< s.toNat⟩ := by
+  apply (IScalar.eq_equiv_bv_eq _ _).mpr
+  change x.bv.shiftLeft _ = _
+  exact congrArg x.bv.shiftLeft (count s 32 h)
+
+theorem shrI32 (x : Std.I32) (s : Std.I32) (h : 0 ≤ s.val ∧ s.toNat < 32) :
+    Std.I32.wrapping_shr x (IScalar.hcast .U32 s) = ⟨x.bv.sshiftRight s.toNat⟩ := by
+  apply (IScalar.eq_equiv_bv_eq _ _).mpr
+  change x.bv.sshiftRight _ = _
+  exact congrArg x.bv.sshiftRight (count s 32 h)
+
 theorem shlBy {t} (x : UScalar t) (s : Std.U32) (h : s.val < t.numBits) :
     x <<< s = ok ⟨x.bv <<< s.val⟩ := by
   change UScalar.shiftLeft x s.val = _
@@ -117,6 +129,10 @@ theorem result {α} {m : Result α} {p : α → Prop} (h : WP.spec m p) : ∃ v,
 /-- Step over a computation whose value is known. -/
 theorem pass {α β} {r : Result α} {x : α} (run : r = ok x) (f : α → Result β) : (r >>= f) = f x := by
   rw [run]; simp
+
+/-- An overflow check that holds. -/
+theorem holds (p : Prop) [Decidable p] (h : p) : massert p = ok () := by
+  simp only [massert,h,ite_true]
 
 theorem add {t} (x y : UScalar t) (h : x.val + y.val ≤ UScalar.max t) : x + y = ok ⟨x.bv + y.bv⟩ := by
   obtain ⟨z,run⟩ := total (UScalar.add_spec h)
@@ -217,6 +233,25 @@ theorem times32 (x y : Std.U32) (h : x.val * y.val ≤ Std.U32.max) : ∃ z, x *
   obtain ⟨run,v⟩ := times x y (by scalar_tac)
   exact ⟨_,run,rfl,v⟩
 
+theorem plusI64 (x y : Std.I64) (lo : -2 ^ 63 ≤ x.val + y.val) (hi : x.val + y.val < 2 ^ 63) : ∃ z, x + y = ok z ∧
+    Std.I64.wrapping_add x y = z ∧ z.val = x.val + y.val := by
+  have lo' : IScalar.min .I64 ≤ x.val + y.val := by rw [IScalar.min]; exact lo
+  have hi' : x.val + y.val ≤ IScalar.max .I64 := by rw [IScalar.max]; change _ ≤ (2 : Int) ^ 63 - 1; omega
+  obtain ⟨z,run,v⟩ := result (IScalar.add_spec lo' hi')
+  have made := addI x y lo' hi'
+  rw [run] at made
+  have made : z = ⟨x.bv + y.bv⟩ := by simpa using made
+  exact ⟨z,run,made.symm,v⟩
+
+theorem minusI128 (x y : Std.I128) (lo : -2 ^ 127 ≤ x.val - y.val) (hi : x.val - y.val < 2 ^ 127) : ∃ z, x - y = ok z ∧
+    Std.I128.wrapping_sub x y = z ∧ z.val = x.val - y.val := by
+  have lo' : IScalar.min .I128 ≤ x.val - y.val := by rw [IScalar.min]; exact lo
+  have hi' : x.val - y.val ≤ IScalar.max .I128 := by rw [IScalar.max]; change _ ≤ (2 : Int) ^ 127 - 1; omega
+  obtain ⟨z,run,v⟩ := result (IScalar.sub_spec lo' hi')
+  have same := IScalar.sub_equiv x y
+  rw [run] at same
+  exact ⟨z,run,((IScalar.eq_equiv_bv_eq _ _).mpr same.2.2).symm,v⟩
+
 theorem bvAnd {t} (x y : UScalar t) : (x &&& y).bv = x.bv &&& y.bv := rfl
 theorem bvOr {t} (x y : UScalar t) : (x ||| y).bv = x.bv ||| y.bv := rfl
 theorem bvNot {t} (x : UScalar t) : (~~~x).bv = ~~~x.bv := rfl
@@ -231,7 +266,8 @@ end Straight
 /-- Reduce branch-free code to `ok` of its shifts and masks. -/
 macro "straight" "[" fs:Lean.Parser.Tactic.simpLemma,* "]" : tactic => `(tactic| (
   simp (disch := decide) only [$fs,*, lift, bind_ok, Straight.shl, Straight.shr, Straight.sar, Straight.sal,
-    Straight.shlU32, Straight.shrU32, Straight.shlU64, Straight.shrU64, Straight.shlI64, Straight.shrI64]
+    Straight.shlU32, Straight.shrU32, Straight.shlU64, Straight.shrU64, Straight.shlI64, Straight.shrI64,
+    Straight.shlI32, Straight.shrI32, Straight.holds]
   try rfl))
 
 /-- Prove an equation between bit vectors of literal width one bit at a time.

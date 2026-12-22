@@ -403,6 +403,3 @@ pub fn zero_storage(par: &Par, file: &mut [u8], objects: &[CoffObject<'_>], prep
     }
     Ok(())
 }
-
-#[cfg(kani)]
-mod proofs;
