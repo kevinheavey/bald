@@ -174,7 +174,7 @@ where
     let (mut pre, merge_pipeline, gc_pipeline) = parse_pipelines(units.len(), lazy_bytes, options.pipelines);
     let analyze = |par: &bald_par::Par, idx: usize, object: &'link ObjectFile<'link>| {
         if let Some(pipeline) = merge_pipeline.as_ref() {
-            pipeline.fill(storage, cache.read(), idx, object);
+            pipeline.fill(par, storage, cache.read(), idx, object);
         }
         if let Some(pipeline) = gc_pipeline.as_ref() {
             pipeline.fill(par, storage, cache, idx, object);

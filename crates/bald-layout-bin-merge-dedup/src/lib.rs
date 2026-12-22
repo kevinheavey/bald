@@ -618,13 +618,15 @@ impl PreDedup<'_> {
     }
 }
 
-// When the allocator clears a large recycled block on the calling thread,
-// the shard workers wait for it. Let them initialize the typed results
-// together. Larger allocations can already get demand-zero pages.
+// The allocator can clear a large recycled block of any size on the calling
+// thread while the shard workers wait: Blender's debug link spent 50 ms on
+// one thread faulting 4 KiB pages in. Let the workers initialize the typed
+// results together. The shards write every entry, so none is touched for
+// nothing where the pages would have come zeroed.
 fn initialized_results<T: bytemuck::Zeroable + Send>(par: &bald_par::Par, count: usize) -> Vec<T> {
     let bytes = count.saturating_mul(size_of::<T>());
     if cfg!(all(target_os = "linux", target_env = "gnu", target_pointer_width = "64"))
-        && (1 << 20..32 << 20).contains(&bytes)
+        && bytes >= 1 << 20
         && rayon::current_num_threads() > 1
     {
         par.into_iter(0..count).with_min_len(16_384).map(|_| T::zeroed()).collect()

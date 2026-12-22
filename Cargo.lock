@@ -7946,6 +7946,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-layout-bin-merge-parts"
+version = "1.0.0"
+dependencies = [
+ "bald-input-storage",
+ "bald-layout-bin-merge-core",
+ "bald-par",
+ "bald-rayon",
+ "bald-test-support-par",
+ "memchr",
+]
+
+[[package]]
 name = "bald-layout-bin-merge-scan"
 version = "6.0.0"
 dependencies = [
@@ -7961,6 +7973,7 @@ dependencies = [
  "bald-input-storage",
  "bald-input-types",
  "bald-layout-bin-merge-core",
+ "bald-layout-bin-merge-parts",
  "bald-layout-bin-names",
  "bald-memory-advice",
  "bald-merge-eligibility",

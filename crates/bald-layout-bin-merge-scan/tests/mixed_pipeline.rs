@@ -53,7 +53,7 @@ fn giant_eager_strings_upgrade_small_archive_scans() {
         let cache = CacheHandles::new(None).recorder().read();
         // This estimate enables archive pipelining, but not second hashes.
         let pipeline = MergePipeline::new(2, DebugOutput::Keep, 8 << 20);
-        pipeline.fill(&storage, cache, 0, files[0]);
+        bald_test_support_par::par(|par| pipeline.fill(par, &storage, cache, 0, files[0]));
         let scans = bald_test_support_par::par(|par| {
             scan_merge_sections_dispatch_pipelined(par, &storage, cache, &files, &inputs, false, &[0, 1], &pipeline)
         })
@@ -107,7 +107,7 @@ fn scratch_scans_pick_the_pipelined_shard_regime() {
         let inputs = [InputSectionId::from_usize_unchecked(0, section)];
         let cache = CacheHandles::new(None).recorder().read();
         let pipeline = MergePipeline::new(1, DebugOutput::Keep, 8 << 20);
-        pipeline.fill(&storage, cache, 0, files[0]);
+        bald_test_support_par::par(|par| pipeline.fill(par, &storage, cache, 0, files[0]));
         let large = |scans: ScannedSectionsAny<'_>| matches!(scans, ScannedSectionsAny::Large(_));
         let pipelined = large(
             bald_test_support_par::par(|par| {

@@ -3,7 +3,7 @@
 use std::hash::Hasher;
 
 use anyhow::{Result, bail};
-use bald_par::Par;
+use bald_par::{Par, ParIteratorExt};
 use hashbrown::HashTable;
 use rayon::prelude::*;
 use rustc_hash::FxHasher;
@@ -23,6 +23,7 @@ use bald_layout_bin_merge_core::{
 };
 #[cfg(target_pointer_width = "64")]
 use bald_layout_bin_merge_core::{HASH2_SEED1, HASH2_SEED2, fold_mul, hash2_block, hash2_finish, merge_hash_tail};
+use bald_layout_bin_merge_parts as parts;
 use bald_merge_eligibility::is_mergeable;
 
 /// Sketches to feed, and the slot of the scanned section's output name.
@@ -34,7 +35,7 @@ use bald_layout_bin_names::{DebugOutput, is_placed, name_irrelevant_type, output
 /// per-section boundary/hash/counting-sort pass moves into the extraction
 /// window while each member's bytes are already hot.
 pub struct MergePipeline<'link> {
-    slots: Vec<bald_par::Once<Vec<(SectionId, LargeScan<'link>)>>>,
+    slots: Vec<bald_par::RaceOnce<Vec<(SectionId, LargeScan<'link>)>>>,
     debug: DebugOutput,
     /// Record second hashes for byte-free deduplication; cardinality sketches
     /// are reserved separately for giant populations.
@@ -48,7 +49,7 @@ impl<'link> MergePipeline<'link> {
     pub fn new(n: usize, debug: DebugOutput, archive_bytes: u64) -> Self {
         let hash2 = bald_performance_policy::merge::PRODUCTION.second_hash_for_archives(archive_bytes);
         Self {
-            slots: (0..n).map(|_| bald_par::Once::new()).collect(),
+            slots: (0..n).map(|_| bald_par::RaceOnce::new()).collect(),
             debug,
             hash2,
             sketches: bald_performance_policy::merge::PRODUCTION
@@ -59,12 +60,13 @@ impl<'link> MergePipeline<'link> {
 
     pub fn fill(
         &self,
+        par: &Par,
         storage: &'link LinkStorage,
         cache_session: CacheRead<'link>,
         idx: usize,
         obj: &'link ObjectFile<'link>,
     ) {
-        self.slots[idx].get_or_init(|| {
+        self.slots[idx].get_or_init(par, |par| {
             let scans = (|| -> Result<Vec<(SectionId, LargeScan<'link>)>> {
                 let mut out = Vec::new();
                 for (shndx, shdr) in obj.sections.iter().enumerate() {
@@ -84,6 +86,7 @@ impl<'link> MergePipeline<'link> {
                     out.push((
                         section,
                         scan_merge_section_obj::<LARGE_MERGE_SHARDS, LARGE_MERGE_OFFSETS>(
+                            par,
                             storage,
                             cache_session,
                             obj,
@@ -366,6 +369,7 @@ fn scan_merge_string_hash<const H2: bool>(strings: MergeStringData<'_>) -> (usiz
 
 #[inline]
 fn scan_merge_section_obj<'link, const SHARDS: usize, const OFFSETS: usize>(
+    par: &Par,
     storage: &'link LinkStorage,
     cache_session: CacheRead<'link>,
     obj: &'link ObjectFile<'link>,
@@ -387,6 +391,16 @@ fn scan_merge_section_obj<'link, const SHARDS: usize, const OFFSETS: usize>(
             sketches.insert(slot, h);
         }
     };
+    if let Some(strings) = split_strings(obj, section)? {
+        let parts = parts::scan::<SHARDS>(par, strings.bytes(), |part| {
+            scan_strings(strings, part.range(), hash2, |h, h2, len| {
+                part.push(FragStage { h, h2, len });
+                estimate(h);
+            });
+        });
+        let (sec, order) = parts::bucket::<SHARDS, OFFSETS>(par, storage, &parts, hash2);
+        return Ok((sec, false, hash2, order));
+    }
     // Sized generously at one slot per 32 bytes: this staging buffer dies
     // after bucketing, so a Vec avoids a NUL-count pass.
     let mut v = Vec::with_capacity((obj.sections[section.index()].sh_size as usize / 32).max(4));
@@ -398,6 +412,38 @@ fn scan_merge_section_obj<'link, const SHARDS: usize, const OFFSETS: usize>(
     })?;
     let (sec, order) = bucket_by_shard::<SHARDS, OFFSETS>(storage, &v, counts, hash2);
     Ok((sec, false, hash2, order))
+}
+
+/// The byte strings of a section large enough for several workers to scan.
+fn split_strings<'link>(obj: &ObjectFile<'link>, section: SectionId) -> Result<Option<MergeStringData<'link>>> {
+    let shdr = &obj.sections[section.index()];
+    if (shdr.sh_size as usize) < parts::SPLIT || rayon::current_num_threads() == 1 {
+        return Ok(None);
+    }
+    let data = obj.section_bytes(section.index())?;
+    let bytes = shdr.sh_flags & SHF_STRINGS != 0 && shdr.sh_entsize <= 1 && data.len() <= u32::MAX as usize;
+    Ok(MergeStringData::new(data).filter(|_| bytes && data.len() >= parts::SPLIT))
+}
+
+/// `emit` each string that starts in `range`, which holds whole strings.
+#[inline(always)]
+fn scan_strings(
+    strings: MergeStringData<'_>,
+    range: std::ops::Range<usize>,
+    hash2: bool,
+    mut emit: impl FnMut(u64, u64, u32),
+) {
+    let mut start = range.start;
+    while start < range.end {
+        // Every suffix retains the sentinel proven by `strings`.
+        let (len, h, h2) = if hash2 {
+            scan_merge_string_hash::<true>(strings.suffix(start))
+        } else {
+            scan_merge_string_hash::<false>(strings.suffix(start))
+        };
+        emit(h, h2, len as u32);
+        start += len;
+    }
 }
 
 /// Split one mergeable section into fragments (NUL-terminated strings or
@@ -439,16 +485,7 @@ pub fn for_each_fragment(
                 }
             }
         } else {
-            while start < data.len() {
-                // Every suffix retains the sentinel proven by `strings`.
-                let (len, h, h2) = if hash2 {
-                    scan_merge_string_hash::<true>(strings.suffix(start))
-                } else {
-                    scan_merge_string_hash::<false>(strings.suffix(start))
-                };
-                emit(h, h2, len as u32);
-                start += len;
-            }
+            scan_strings(strings, 0..data.len(), hash2, emit);
         }
     } else {
         let entsize = (shdr.sh_entsize as usize).max(1);
@@ -518,8 +555,9 @@ fn scan_merge_sections<'link, const SHARDS: usize, const OFFSETS: usize>(
     if !whole_enabled {
         let sections = par_collect_ok(
             par,
-            par.iter(merge_inputs).map(|&section| {
+            par.iter(merge_inputs).map_par(|par, &section| {
                 scan_merge_section_obj::<SHARDS, OFFSETS>(
+                    par,
                     storage,
                     cache_session,
                     files[section.file().index()],
@@ -601,9 +639,10 @@ fn scan_merge_sections<'link, const SHARDS: usize, const OFFSETS: usize>(
     };
     let unique_scans: Vec<ScanResult<'link, OFFSETS>> = par_collect_ok(
         par,
-        par.iter(&unique).map(|&si| {
+        par.iter(&unique).map_par(|par, &si| {
             let section = merge_inputs[si.index()];
             scan_merge_section_obj::<SHARDS, OFFSETS>(
+                par,
                 storage,
                 cache_session,
                 files[section.file().index()],
@@ -664,7 +703,7 @@ fn scan_merge_sections_large_pipelined<'link>(
     // input order. Short chunks keep that stretch from landing on one worker.
     let sections = par_collect_ok(
         par,
-        par.iter(merge_inputs).with_max_len(16).map(|&section| -> Result<LargeScan<'link>> {
+        par.iter(merge_inputs).with_max_len(16).map_par(|par, &section| -> Result<LargeScan<'link>> {
             if let Some(&loaded_idx) = loaded_indices.get(section.file().index())
                 && let Some(scan) = pipeline.get(loaded_idx, section.section())
                 && (!hash2 || scan.2)
@@ -674,6 +713,7 @@ fn scan_merge_sections_large_pipelined<'link>(
             let obj = files[section.file().index()];
             let name = obj.section_name(&obj.sections[section.section().index()]);
             scan_merge_section_obj::<LARGE_MERGE_SHARDS, LARGE_MERGE_OFFSETS>(
+                par,
                 storage,
                 cache_session,
                 obj,
