@@ -29,7 +29,7 @@ def readTerminal (b : ByteArray) (p : Nat) (name : ByteArray) : Result (Option E
   let (value,p) ← uleb b p
   let (found,p) ←
     if flags.testBit 3 then
-      let last := stop b p (b.size-p)
+      let last := findZero b p b.size
       require (last < b.size) "unterminated name in export trie"
       pure (({ name, flags, value, original := b.extract p last } : Exported),last+1)
     else if flags.testBit 4 then
@@ -55,7 +55,7 @@ def readTrie (b : ByteArray) : Result (Array Exported) := do
     if let some e := found then out := out.push e
     let mut q := start+1
     for _ in [:← field b start 1] do
-      let last := stop b q (b.size-q)
+      let last := findZero b q b.size
       require (last < b.size) "unterminated edge in export trie"
       let (child,next) ← uleb b (last+1)
       require (child < b.size) "export trie refers past its end"

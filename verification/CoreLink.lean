@@ -87,11 +87,29 @@ theorem plain_spell (b : ByteArray) : plain (spell b) = b := by
   apply ByteArray.ext
   simp [Function.comp_def]
 
+/-- Position of the first NUL from `p`, or `stop` if there is none before it. -/
+def findZero (b : ByteArray) (p stop : Nat) : Nat :=
+  if p < stop then if b.get! p == 0 then p else findZero b (p+1) stop else stop
+termination_by stop-p
+
+theorem findZero_exact (b : ByteArray) (h : p ≤ stop) :
+    p ≤ findZero b p stop ∧ findZero b p stop ≤ stop ∧
+    (∀ i, p ≤ i → i < findZero b p stop → b.get! i ≠ 0) ∧
+    (findZero b p stop < stop → b.get! (findZero b p stop) = 0) := by
+  fun_induction findZero b p stop with
+  | case1 p _ zero => exact ⟨Nat.le_refl _,h,fun _ _ _ => by omega,fun _ => by simpa using zero⟩
+  | case2 p inside other ih =>
+    have ⟨low,high,before,found⟩ := ih inside
+    refine ⟨by omega,high,fun i le lt => ?_,found⟩
+    by_cases same : i = p
+    · subst same; simpa using other
+    · exact before i (by omega) lt
+  | case3 => exact ⟨h,Nat.le_refl _,fun _ _ _ => by omega,fun _ => by omega⟩
+
 /-- The bytes from `p` up to the first NUL, or `limit` bytes without one.
 The end of the file also ends the name. -/
 def text (b : ByteArray) (p limit : Nat) : String :=
-  let stop := min b.size (p+limit)
-  spell (b.extract p (((List.range' p (stop-p)).find? fun i => b.get! i == 0).getD stop))
+  spell (b.extract p (findZero b p (min b.size (p+limit))))
 
 /-- A field to fill in. `κ` says how to compute and encode the value and
 `τ` names what it refers to. Both belong to the format. -/

@@ -9,11 +9,6 @@ form are ordinary objects made of `.idata$` sections. -/
 namespace PeLink
 open CoreLink
 
-/-- The first zero byte from `p`, or `stop`. -/
-def findZero (b : ByteArray) (p stop : Nat) : Nat :=
-  if p < stop then if b.get! p == 0 then p else findZero b (p+1) stop else stop
-termination_by stop-p
-
 /-- A name that ends at a zero byte or fills its field. -/
 def shortName (b : ByteArray) (p width : Nat) : Result String := do
   let raw ← slice b p width

@@ -6,19 +6,14 @@ architecture. -/
 namespace MachoLink.Read
 open CoreLink
 
-/-- Position of the first NUL among the next `n` bytes, or their end. -/
-def stop (b : ByteArray) (p : Nat) : Nat → Nat
-  | 0 => p
-  | n+1 => if b.get! p == 0 then p else stop b (p+1) n
-
 /-- The NUL-terminated name at `p`, whose NUL must be before `limit`. -/
 def name (b : ByteArray) (p limit : Nat) : Result String := do
-  let last := stop b p (min limit b.size-p)
+  let last := findZero b p (min limit b.size)
   require (last < min limit b.size) s!"unterminated name at {p}"
   return spell (b.extract p last)
 
 /-- A name in a field of 16 bytes, which it may fill. -/
-def shortName (b : ByteArray) (p : Nat) : String := spell (b.extract p (stop b p 16))
+def shortName (b : ByteArray) (p : Nat) : String := spell (b.extract p (findZero b p (p+16)))
 
 /-- An unsigned LEB128 number and the position after it. -/
 def uleb (b : ByteArray) (p : Nat) : Result (Nat × Nat) := do

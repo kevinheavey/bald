@@ -131,7 +131,7 @@ def readOption (c : Command) : Result (List String) := do
   let mut p := 12
   let mut words := []
   for _ in [:← field c.data 8 4] do
-    let last := stop c.data p (c.data.size-p)
+    let last := findZero c.data p c.data.size
     words := (← name c.data p c.data.size) :: words
     p := last+1
   return words.reverse
