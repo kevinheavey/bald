@@ -75,6 +75,7 @@ output-plt-ppc64 +tail bald_output_plt_ppc64::write_tail
 aarch64-encoding +adr bald_aarch64_encoding::patch_adr
 riscv-encoding +hi20 bald_riscv_encoding::patch_hi20
 riscv-encoding +lo12 bald_riscv_encoding::patch_lo12_i
+riscv-encoding +rvWords bald_riscv_encoding::plt_entry
 elf-loongarch +trap bald_elf_loongarch::BREAK
 elf-loongarch +first bald_elf_loongarch::PLT0
 elf-loongarch +first32 bald_elf_loongarch::PLT0_32
