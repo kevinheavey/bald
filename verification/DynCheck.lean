@@ -168,6 +168,7 @@ import LinkReferenceDynamicDataProofs
 import LinkReferenceDynamicProgramProofs
 import LinkReferenceDynamicCaptureProofs
 import LinkReferenceDynamicPublicationProofs
+import LinkReferenceDynamicPublicationPairProofs
 import LinkReferenceDynamicVersionProofs
 import LinkReferenceDynamicVersionScriptProofs
 import LinkReferenceDynamicLibcObjects
@@ -358,6 +359,13 @@ run_cmd do
     ``LinkReference.Dynamic.GcRuntime.cell, ``LinkReference.Dynamic.GcRuntime.reachable,
     ``LinkReference.Dynamic.GcTables.preserved, ``LinkReference.Dynamic.GcTables.placed,
     ``LinkReference.Dynamic.GcTables.compacted,
+    ``LinkReference.Dynamic.Publication.MixedPair.Execution.installed,
+    ``LinkReference.Dynamic.Publication.MixedPair.transfer,
+    ``LinkReference.Dynamic.Publication.MixedPair.copies,
+    ``LinkReference.Dynamic.Publication.MixedPair.executions,
+    ``LinkReference.Dynamic.Publication.MixedPair.eagerExecution,
+    ``LinkReference.Dynamic.Publication.MixedPair.lazyExecution,
+    ``LinkReference.Dynamic.Publication.MixedPair.bindings,
     ``LinkReference.Dynamic.Publication.Program.published,
     ``LinkReference.Dynamic.Publication.Program.accounted,
     ``LinkReference.Dynamic.Publication.Program.searchable,

@@ -300,8 +300,10 @@ def assemble (soname : Name) (version interp : Option Name) (files : List Object
   let pieces := (gs.map Group.piece).map (Lea.patch (sites.filterMap Action.load))
   let pieces := pieces.map (ExecTls.rewrite tls)
   let resolved := Indirect.install pieces fixups (sites.filterMap Action.resolution)
+  let textRanges := (0,boot.space)::((gs.filter (·.piece.label == ".text")).flatMap fun g =>
+    g.slots.map fun x => (x.addr,x.addr+x.part.size))
   let j : Job :=
-    {soname, binding, copies, routines, privateNames, nodes := script.nodes, pieces := resolved.pieces ++ ExecTls.reserve tls,
+    {soname, binding, copies, routines, textRanges, privateNames, nodes := script.nodes, pieces := resolved.pieces ++ ExecTls.reserve tls,
      exports, fixups, direct := direct ++ resolved.direct, resolvers := resolved.resolvers,
      indirectDependencies := ds.any (·.indirect),
      properties := Properties.merge (files.map ObjectFile.owner) (boot.space != 0),

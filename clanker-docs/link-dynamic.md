@@ -1158,7 +1158,7 @@ also checks hash style, binding time, the GNU_RELRO pages and any
 supported input unwind frames. It requires an entry or public definitions
 to locate the text and at least one public label per data contribution.
 Keep the same instruction encodings outside the checked displacements.
-Startup callbacks, TLS, COPY and IFUNC use separate checks. For a
+COPY and IFUNC use the mixed publication checks below. For a
 comparison of calls that execute different instructions see
 [exit status](#exit-status-from-bound-calls).
 
@@ -1172,6 +1172,48 @@ For a provider-first list of Bald commands, the
 also verifies the input archive selections and the translated retention
 loop. Each physical site is traced back to an original SHT_RELA entry
 in a selected object or archive member.
+
+### Joint publication with COPY and IFUNC
+
+The same `--compare-publication FILE` command also accepts mixed x86-64
+images. It links the original inputs afresh, reads each group separately
+and executes all eager resolvers in dependency order. Each lazy IFUNC
+then receives two requests. The [proofs](../verification/LinkReferenceDynamicPublicationPairProofs.lean)
+connect the machine return to the installed word and show that the
+second demand reads the cache without changing the session.
+`--max-steps N` immediately after the filename changes the default limit
+of 4096 instructions per resolver or implementation.
+
+The [input checks](../verification/LinkReferenceDynamicPublicationUses.lean)
+follow actual displacements to PLT entries, GOT slots, local IFUNC stubs
+and COPY destinations. They require the provider's section alignment at
+the source symbol's offset. A page-aligned address in one layout alone
+doesn't impose page alignment in the other. Each COPY name and alias
+must select the right storage in both lookup directions. The entire
+destination equals the relocated source even after lazy demands. The
+[comparison](../verification/LinkReferenceDynamicPublicationPair.lean)
+keeps literal bytes intact and uses logical addresses for complete
+relocated pointer fields, including self-pointers.
+
+The comparison requires section tables consistent with the load mappings,
+corresponding positions within input text and data, matching GNU
+properties, and matching resolver and implementation locations. It
+checks straight-line implementation bytes through RET. A change between
+an implementation address and a canonical PLT address is observable.
+The C entry variant uses the reference startup stub. System ABI imports
+stay external. These checks cover publication and binding, without
+claiming arbitrary application execution or equivalence of private
+resolver side effects.
+
+The [glibc replay](../verification/link_dynamic_mixed_publication.py)
+links the same bodies with Lean, GNU ld, LLD and Bald. It exercises
+eager and lazy calls, versioned storage, reverse alias binding,
+relocated self-pointers, an IFUNC and a COPY in one executable, and
+a replacement library whose implementation changes with no name change.
+
+```sh
+python3 verification/link_dynamic_mixed_publication.py "$ref" --bald target/debug/bald-elf
+```
 
 ### Pointer tables across layouts
 
