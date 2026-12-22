@@ -56,6 +56,32 @@ reserved resolver words, concurrent binding, LD_BIND_NOT, profiling,
 auditing or scope changes after dlopen. A zero weak binding is an
 address result, with no guarantee that it can be called.
 
+## Changing lookup scopes
+
+The [per-object history](../verification/DynNamespaceBinding.lean)
+lets each call supply the scope in effect at that instant. The initial
+scope determines all ordinary and immediate relocations. A failed
+lookup leaves the slot intact. A successful deferred lookup records the
+selected external provider as a dependency even when `LD_BIND_NOT`
+suppresses the write.
+
+[Trace.slot and Trace.returned](../verification/DynNamespaceSlots.lean)
+prove the exact pending bit, stored word and next dispatch result at
+every declared jump slot. An eager slot keeps the original binding.
+A deferred slot remembers the first successful installation. A later
+global definition can affect another pending slot, including one in
+the same object. A hit still uses the installed word. A pending call
+uses the current scope. With `LD_BIND_NOT`, the first successful lookup
+leaves the word pending for the next call. All other relocations, bytes
+outside the relocation fields and protected pages keep their values.
+
+Each [mapping generation](../verification/DynNamespaceFrame.lean)
+carries the original scope, memory and history. Appending and removing
+local search groups preserves the mapping. Each group supplies its own
+breadth-first order. [Catalog.providerAt](../verification/DynNamespaceGroup.lean)
+locates the selected provider in a given list of names, with its physical
+symbol index in every applicable hash chain.
+
 ## Native checks
 
 On glibc Linux x86-64, build bald-elf and compile DynLazy,

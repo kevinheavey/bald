@@ -13,6 +13,7 @@ import DynEncode
 import DynImports
 import DynAbi
 import DynLazyGroup
+import DynNamespaceFrame
 import DynLifecycle
 import DynTlsElf
 import DynIfuncElf
@@ -1575,6 +1576,32 @@ run_cmd do
     ``Dynamic.Lazy.target,
     ``Dynamic.Lazy.pending_exact,
     ``Dynamic.Lazy.slot_word,
+    ``Dynamic.Namespace.chosen,
+    ``Dynamic.Namespace.startup,
+    ``Dynamic.Namespace.hit,
+    ``Dynamic.Namespace.missing,
+    ``Dynamic.Namespace.miss,
+    ``Dynamic.Namespace.pins,
+    ``Dynamic.Namespace.Trace.ready,
+    ``Dynamic.Namespace.Trace.eager,
+    ``Dynamic.Namespace.installed_step,
+    ``Dynamic.Namespace.Trace.slot,
+    ``Dynamic.Namespace.Trace.range,
+    ``Dynamic.Namespace.Trace.ordinary,
+    ``Dynamic.Namespace.Trace.outside,
+    ``Dynamic.Namespace.Trace.initialPin,
+    ``Dynamic.Namespace.Trace.boundPin,
+    ``Dynamic.Namespace.first,
+    ``Dynamic.Namespace.Trace.returned,
+    ``Dynamic.Namespace.Group.exact,
+    ``Dynamic.Namespace.Group.contains,
+    ``Dynamic.Namespace.Catalog.inScope,
+    ``Dynamic.Namespace.Catalog.uniqueObject,
+    ``Dynamic.Namespace.Catalog.providerAt,
+    ``Dynamic.Namespace.Frame.scope_exact,
+    ``Dynamic.Namespace.Frame.attached,
+    ``Dynamic.Namespace.Frame.trimmed,
+    ``Dynamic.Namespace.Frame.protected,
     ``Dynamic.Lifecycle.array_exact,
     ``Dynamic.Lifecycle.callbacks_exact,
     ``Dynamic.Lifecycle.order_exact,
