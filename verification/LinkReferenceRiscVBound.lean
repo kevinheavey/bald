@@ -91,17 +91,13 @@ private theorem advance {previous xs ys} (le : Ahead previous xs ys) (r : Fixup)
   simp only [ite_eq_right h,Nat.zero_add]
   exact le keep old
 
-private theorem ordered_pads {rows : List Fixup} (sorted : rows.Pairwise separate)
+private theorem ordered_weight {rows : List Fixup} (sorted : rows.Pairwise separate)
     {previous xs ys} (le : Ahead previous xs ys)
-    (after : ∀ t ∈ previous, ∀ r ∈ rows, separate t r) :
-    saving (forecast rows xs) ≤ saving (forecast rows ys) := by
+    (after : ∀ t ∈ previous, ∀ r ∈ rows, separate t r)
+    (keep : Fixup → Bool) (closed : ∀ r, keep r → ∀ t, earlier r t → keep t) :
+    weight keep (forecast rows xs) ≤ weight keep (forecast rows ys) := by
   induction rows generalizing previous xs ys with
-  | nil =>
-    have all := le (fun _ => true) (by simp [Closed])
-    have yes (es : List Edit) : weight (fun _ => true) es = saving es := by
-      unfold weight
-      rw [List.filter_eq_self.mpr (by intros; rfl)]
-    simpa [forecast,yes] using all
+  | nil => exact le keep (fun r _ => closed r)
   | cons r rows ih =>
     obtain ⟨first,tail⟩ := List.pairwise_cons.mp sorted
     refine ih tail (advance le r (fun t h => after t h r (by simp))) ?_
@@ -109,6 +105,16 @@ private theorem ordered_pads {rows : List Fixup} (sorted : rows.Pairwise separat
     rcases List.mem_cons.mp mem with rfl | old
     · exact first u hu
     exact after t old u (by simp [hu])
+
+private theorem ordered_pads {rows : List Fixup} (sorted : rows.Pairwise separate)
+    {previous xs ys} (le : Ahead previous xs ys)
+    (after : ∀ t ∈ previous, ∀ r ∈ rows, separate t r) :
+    saving (forecast rows xs) ≤ saving (forecast rows ys) := by
+  have all := ordered_weight sorted le after (fun _ => true) (by simp)
+  have yes (es : List Edit) : weight (fun _ => true) es = saving es := by
+    unfold weight
+    rw [List.filter_eq_self.mpr (by intros; rfl)]
+  simpa [yes] using all
 
 private theorem at_site {e : Edit} {o : Option Edit} (mem : o ∈ e.alternatives)
     (keep : Fixup → Bool) (acc : List Edit) :
@@ -137,6 +143,112 @@ private theorem choices_le {remaining acc es} (plan : Plan Edit.alternatives rem
     have h := at_site mem keep acc
     rw [weight_cons] at h
     omega
+
+/-- The same monotonicity holds for every prefix of a contribution.
+All completions move a fixed site between these two offsets, even
+if an earlier ALIGN reservation grows when a call gets shorter. -/
+theorem forecast_shift {rows : List Fixup} (order : rows.Pairwise separate)
+    {remaining acc es} (plan : Plan Edit.alternatives remaining acc es) (owner x : Nat) :
+    shift (forecast rows (remaining ++ acc)) owner x ≤ shift (forecast rows es) owner x ∧
+    shift (forecast rows es) owner x ≤ shift (forecast rows acc) owner x := by
+  let keep := fun r : Fixup => r.owner == owner && r.offset + r.width ≤ x
+  have closed : ∀ r, keep r → ∀ t, earlier r t → keep t := by
+    intro r h t k
+    simp only [keep,earlier,Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq] at *
+    exact ⟨k.1.trans h.1,by omega⟩
+  have lo : Ahead [] acc es := by
+    intro f _
+    induction plan with
+    | leaf => exact Nat.le_refl _
+    | @step o e rows acc result mem _ ih =>
+      refine Nat.le_trans ?_ ih
+      cases o with
+      | none => exact Nat.le_refl _
+      | some a => rw [add,weight_cons]; omega
+  have hi : Ahead [] es (remaining ++ acc) := fun f _ => choices_le plan f
+  have lower := ordered_weight order lo (by simp) keep closed
+  have upper := ordered_weight order hi (by simp) keep closed
+  change x - weight keep (forecast rows (remaining ++ acc)) ≤ x - weight keep (forecast rows es) ∧
+    x - weight keep (forecast rows es) ≤ x - weight keep (forecast rows acc)
+  omega
+
+theorem Window.between_fits {w : Window} {base : Nat} {dest : Int} {edits : List Edit}
+    (placed : w.early ≤ base ∧ base ≤ w.late) (target : w.first ≤ dest ∧ dest ≤ w.last)
+    (even : controlSpan w.site.code % 2 = 0)
+    (signed : let delta := dest - (base + shift edits w.owner w.offset : Nat)
+              delta % 2 = 0 ∧ -(controlSpan w.site.code : Int) ≤ delta ∧
+                delta < (controlSpan w.site.code : Int)) : w.fits edits := by
+  unfold Window.fits
+  dsimp only
+  apply decide_eq_true
+  unfold Window.low Window.high
+  dsimp only at signed
+  omega
+
+theorem Window.possible_of_fits {rows : List Fixup} (order : rows.Pairwise separate)
+    {remaining acc es} (plan : Plan Edit.alternatives remaining acc es) {ws : List Window}
+    (fits : ws.all (·.fits (forecast rows es))) : possible ws rows remaining acc := by
+  unfold possible
+  split
+  · rfl
+  apply List.all_eq_true.mpr
+  intro w mem
+  obtain ⟨lo,hi⟩ := forecast_shift order plan w.owner w.offset
+  have inRange := List.all_eq_true.mp fits w mem
+  simp only [Window.fits,decide_eq_true_eq] at inRange ⊢
+  omega
+
+private theorem split_saving (w : Window) (es : List Edit) :
+    saving es = saving (es.filter (before w.owner w.offset)) + weight w.outside es := by
+  induction es with
+  | nil => rfl
+  | cons e es ih =>
+    have eq : w.outside e.site = !before w.owner w.offset e := rfl
+    rw [weight_cons,eq,List.filter_cons]
+    have cat (xs : List Edit) : saving (e::xs) = e.saving + saving xs := by simp [saving]
+    by_cases test : before w.owner w.offset e <;> simp [test,cat] <;> omega
+
+private theorem outside_pads (w : Window) (rows : List Fixup) (es : List Edit) :
+    weight w.outside (forecast rows es) ≤ weight w.outside es +
+      ((rows.filter w.outside).map Fixup.width).sum := by
+  induction rows generalizing es with
+  | nil => simp [forecast]
+  | cons r rows ih =>
+    have h := ih (padEdit es r::es)
+    rw [weight_cons,show (padEdit es r).site = r from rfl] at h
+    have saved : (padEdit es r).saving ≤ r.width := Nat.sub_le _ _
+    change weight w.outside (forecast rows (padEdit es r::es)) ≤ _
+    by_cases keep : w.outside r <;> simp [keep] at h ⊢ <;> omega
+
+theorem Window.limit_bound {remaining acc es} (plan : Plan Edit.alternatives remaining acc es)
+    {ws : List Window} {rows : List Fixup} (fits : ws.all (·.fits (forecast rows es)))
+    {upper : Nat} (bound : saving (forecast rows es) ≤ upper) :
+    saving (forecast rows es) ≤ limit ws rows (remaining ++ acc) upper := by
+  induction ws generalizing upper with
+  | nil => exact bound
+  | cons w ws ih =>
+    simp only [List.all_cons,Bool.and_eq_true] at fits
+    obtain ⟨legal,tail⟩ := fits
+    rw [limit,List.foldl_cons]
+    apply ih tail
+    split
+    · exact bound
+    rename_i positive
+    have offset := of_decide_eq_true legal
+    unfold shift at offset
+    have extra := outside_pads w rows es
+    have suffix := choices_le plan w.outside
+    have split := split_saving w (forecast rows es)
+    change saving (forecast rows es) ≤ min upper (w.offset - w.low.toNat +
+      weight w.outside (remaining ++ acc) + ((rows.filter w.outside).map Fixup.width).sum)
+    omega
+
+theorem forecast_saves (rows : List Fixup) (es : List Edit) :
+    saving es ≤ saving (forecast rows es) := by
+  induction rows generalizing es with
+  | nil => exact Nat.le_refl _
+  | cons r rs ih =>
+    exact Nat.le_trans (by simp [saving]) (ih (padEdit es r::es))
 
 theorem forecast_bound {rows : List Fixup} (order : rows.Pairwise separate)
     {remaining acc es} (plan : Plan Edit.alternatives remaining acc es) :

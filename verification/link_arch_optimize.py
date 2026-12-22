@@ -5,7 +5,7 @@ import shutil
 import struct
 
 from link_arch_audit import audit_damage, stripped
-from link_arch_riscv import cj_delta, half, jal_delta, rv_object
+from link_arch_riscv import b_delta, cj_delta, half, jal_delta, rv_object
 from link_arch_tools import distant, execute, reference, reject, word
 from link_reference_tools import at, require, run, symbol_table_header
 
@@ -26,6 +26,111 @@ def reversed_groups(obj):
     image[offset:offset+size] = b"".join(reversed(groups))
     Path("rv-reverse.o").write_bytes(image)
     return "rv-reverse.o"
+
+
+def fixed_windows(args, program):
+    # Exactly one offset of stop reaches both signed B-type endpoints.
+    # With the middle offset, many subsets of the 64 calls tie.
+    base = 0x401000
+    batch = rv_object(args, "restricted", """
+.globl _start, stop, upper, lower
+_start:
+.rept 64
+    tail stop
+.endr
+stop:
+    .reloc ., R_RISCV_BRANCH, upper
+    .word 0x1063
+    .reloc ., R_RISCV_BRANCH, lower
+    .word 0x1063
+    li a0,42
+    li a7,93
+    ecall
+""")
+    Path("restricted.ld").write_text("SECTIONS { .text 0x401000 : { *(.text) } }")
+    for shortened in [0, 32, 64]:
+        stop = base + 64*8 - shortened*6
+        for i, obj in enumerate([batch, reversed_groups(batch)]):
+            name = f"rv-restricted-{shortened}-{i}"
+            opts = ["-T", "restricted.ld", obj, f"--defsym=upper={stop+4094}",
+                    f"--defsym=lower={stop+4-4096}"]
+            if shortened == 0 and i == 1:
+                opts.append("--optimize-layout")
+            raw, labels = reference(args.ref, name, 243, opts)
+            Path("restricted-bare").write_bytes(stripped(raw))
+            run(args.ref, "--audit-stripped", "restricted-bare", *opts)
+            require(labels["stop"] == stop and b_delta(word(raw, stop)) == 4094 and
+                    b_delta(word(raw, stop+4)) == -4096, "wrong fixed branch interval")
+            if qemu := shutil.which("qemu-riscv64"):
+                execute(qemu, name, 42)
+
+    # A target in a separate contribution bounds the saving from
+    # above. The smallest legal input puts the branch at its limit.
+    for code, field, span in [("BRANCH", ".word 0x63", 4096),
+                              ("RVC_BRANCH", ".2byte 0xc001", 256),
+                              ("JAL", ".word 0x6f", 1048576),
+                              ("RVC_JUMP", ".2byte 0xa001", 2048)]:
+        obj = rv_object(args, "edge-" + code, f"""
+.globl _start, stop, edge
+_start:
+.rept 64
+    tail stop
+.endr
+stop:
+    .word 0x413
+edge:
+    .reloc ., R_RISCV_{code}, dest
+    {field}
+    ebreak
+""")
+        edge = base + 64*8 - 32*6 + 4
+        _, _, labels = program("rv-edge-" + code, obj, edge+span-2, entry=base)
+        require(labels["edge"] == edge, "missed the last reachable halfword")
+
+    # The destination itself moves. Only shortening its preceding
+    # tail to C.J brings the target inside B-type range. Exercise a
+    # named label and its equivalent section-symbol addend.
+    for i, target in enumerate(["dest", ".finish+8"]):
+        obj = rv_object(args, "shift", f"""
+.globl _start, dest, head
+_start:
+    .reloc ., R_RISCV_BRANCH, {target}
+    .word 0x63
+.section .finish,"ax",@progbits
+head: tail dest
+dest:
+    li a0,42
+    li a7,93
+    ecall
+""")
+        Path("shift.ld").write_text("""
+SECTIONS {
+    .text 0x401000 : { *(.text) }
+    .finish 0x401ffc : { *(.finish) }
+}
+""")
+        name = f"rv-moving-{i}"
+        opts = ["-T", "shift.ld", obj]
+        raw, labels = reference(args.ref, name, 243, opts)
+        require(labels["dest"] == labels["head"]+2 and
+                b_delta(word(raw, labels["_start"])) == 4094, "lost a moving target")
+        Path("shift-bare").write_bytes(stripped(raw))
+        run(args.ref, "--audit-stripped", "shift-bare", *opts)
+        if qemu := shutil.which("qemu-riscv64"):
+            execute(qemu, name, 42)
+
+    # Both endpoint layouts miss. Only an intermediate JAL width
+    # puts the computed target in range of the fixed branch.
+    obj = rv_object(args, "variable-branch", """
+.globl _start, stop
+_start: tail stop
+stop:
+    .reloc ., R_RISCV_BRANCH, dest
+    .word 0x63
+""")
+    _, _, labels = program("rv-variable-branch", obj, base+4+4094, entry=base,
+                           expression="0x401000 + (SIZEOF(.text) == 8 ? 4098 : 8192)")
+    require(labels["stop"] == base+4, "pruned a feasible computed placement")
 
 
 def optimize(args):
@@ -82,6 +187,7 @@ dest: li a0,42
     li a7,93
     ecall
 """)
+    fixed_windows(args, program)
     # The cross-section target is beyond both C.J and JAL.
     batch = rv_object(args, "fast", """
 .globl _start, last

@@ -153,6 +153,8 @@ run_cmd do
       ``RiscV.Expand.fixed_range,
       ``RiscV.Expand.continuation, ``RiscV.Expand.implicit_edge,
       ``RiscV.Expand.relay_progress, ``RiscV.Expand.relay_target, ``RiscV.Expand.island_delta,
+      ``RiscV.forecast_shift, ``RiscV.Window.between_fits, ``RiscV.Window.possible_of_fits,
+      ``RiscV.Window.limit_bound, ``RiscV.forecast_saves, ``RiscV.encoded_windows,
       ``RiscV.forecast_widths, ``RiscV.width_search,
       ``OutputTables.abi_names, ``OutputTables.abi_length, ``OutputTables.abi_shoff,
       ``OutputTables.abi_st, ``OutputTables.abi_strings, ``OutputTables.abi_slot,

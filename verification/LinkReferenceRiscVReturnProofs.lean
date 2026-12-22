@@ -76,6 +76,7 @@ theorem feasible_layout {align j rs choices s}
   obtain ⟨_,_,step⟩ := bind_read step
   obtain ⟨_,_,step⟩ := bind_read step
   obtain ⟨_,safe,step⟩ := bind_read step
+  obtain ⟨_,_,step⟩ := bind_read step
   obtain ⟨_,_,done⟩ := bind_read step
   cases done
   simp only [feasible] at safe

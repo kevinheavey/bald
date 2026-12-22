@@ -83,6 +83,9 @@ The layout sweep needs only the reference linker, Clang and
 GOT storage independently of Lean. For each of 160 feasible combinations
 of symbol values and branch bounds it checks both orders of the
 relocation groups, including cases where several layouts tie.
+It then enumerates three adjustable tails on opposite sides of a
+cross-input transfer. For all four control fields, in both directions,
+it checks 88 minimum-size links and 24 infeasible placements.
 
 The [branch sweep](../verification/link_arch_large.py) needs Clang
 and QEMU for AArch64 and RV64. It places six AArch64 tests over a
@@ -90,7 +93,9 @@ megabyte from either end of the same contribution, then checks their
 return paths, flags, operands and destinations. A second program
 executes an RV64 call and a backward tail jump across a megabyte of
 instructions. Both programs run with and without relaxation and pass
-through the canonical, named and stripped checks.
+through the canonical, named and stripped checks. A third program
+jumps in both directions to untyped RV64 labels with a live scratch
+register and a fixed branch across an otherwise usable relay site.
 
 The other sweeps compare all four linkers. The ISA sweep mixes Clang
 and GNU assembler inputs from 15 RV64 ISA strings, reads each pair
@@ -629,8 +634,29 @@ displacement interval misses the signed range. The [proofs](../verification/Link
 cover monotonic packing within a group, constant assignments to
 the location counter and the signed endpoint checks. The [range tests](../verification/link_arch_optimize.py)
 exercise 64 distant transfers in each direction, fixed and computed
-script addresses, absolute targets and both endpoints of C.J
-reach. The worst case remains exponential.
+script addresses, absolute targets and both endpoints of C.J reach.
+
+A BRANCH, JAL, C.BEQZ, C.BNEZ or C.J to another input or an
+absolute address can also constrain edits **before** the transfer.
+The [width search](../verification/LinkReferenceRiscVOptimize.lean)
+bounds the possible instruction offsets after each partial assignment.
+It recomputes ALIGN twice, first with all remaining edits and then
+without them. If neither endpoint nor any offset between them can
+reach the target, the whole subtree is infeasible. This test works
+before the first successful link and in the whole-layout search.
+
+A positive minimum offset also caps the total possible saving in
+the preceding bytes. For example, with the target 4094 bytes ahead
+of a fixed B-type branch, moving the branch back by even two bytes
+would put it out of range. The [proofs](../verification/LinkReferenceRiscVBound.lean)
+cover both offset bounds and the saving limit, including edits
+outside the constrained prefix. Each success checks the placement
+estimates for the source base and destination. The [encoding proof](../verification/LinkReferenceRiscVWindowProofs.lean)
+derives the permitted offsets from those estimates and the actual
+instruction fields. The tests pin a branch between both signed limits
+after 64 tail calls, check each control field at its last reachable
+halfword and move the destination itself. The worst case remains
+exponential.
 
 The [tests](../verification/link_arch_global.py) compare the results with
 independent enumeration, including simultaneous edits, mixed GOT

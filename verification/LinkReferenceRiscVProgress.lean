@@ -1,4 +1,4 @@
-import LinkReferenceRiscV
+import LinkReferenceRiscVWindowProofs
 import LinkReferenceRelaxWidths
 
 /-! The decreasing measure counts only optional shortening. Every change
@@ -106,7 +106,8 @@ def Stable (align : Nat) (j : Job) (rs : List Fixup) (s : Solution) : Prop :=
 theorem solve_result {align j rs choices s}
     (ok : solve align j rs choices = .ok s) :
     s.choices = choices ∧ s.edits = forecast (padRows rs) choices ∧
-    footprint s.output + saving s.edits = footprint j ∧ (Saves choices → Stable align j rs s) := by
+    footprint s.output + saving s.edits = footprint j ∧ (Saves choices → Stable align j rs s) ∧
+    (windows j rs).all (·.fits s.edits) := by
   obtain ⟨edits,pads,step⟩ := bind_read ok
   obtain ⟨_,_,step⟩ := bind_read step
   obtain ⟨placed,place,step⟩ := bind_read step
@@ -115,14 +116,16 @@ theorem solve_result {align j rs choices s}
   obtain ⟨_,_,step⟩ := bind_read step
   obtain ⟨_,_,step⟩ := bind_read step
   obtain ⟨_,_,step⟩ := bind_read step
-  obtain ⟨_,bytes,last⟩ := bind_read step
+  obtain ⟨_,bytes,step⟩ := bind_read step
+  obtain ⟨_,inRange,last⟩ := bind_read step
   cases last
   simp only [need,beq_iff_eq] at unchanged bytes
   split at unchanged <;> try contradiction
   rename_i same
   split at bytes <;> try contradiction
   rename_i size
-  refine ⟨rfl,pad_result pads,size,fun pos => ⟨pos,placed,pads,place,?_,encoded⟩⟩
+  refine ⟨rfl,pad_result pads,size,fun pos => ⟨pos,placed,pads,place,?_,encoded⟩,
+    encoded_windows (checked inRange) encoded⟩
   exact (progress j placed edits pos).2.resolve_right (Nat.not_lt_of_ge (Nat.le_of_eq same.symm))
 
 /-- A fixed transfer in a shortened contribution reaches exactly
@@ -152,8 +155,9 @@ private theorem forecasts (align j rs) : Forecasts (solve align j rs) rs := by
   exact ⟨same,edits⟩
 
 theorem widths_bounded (align j rs) :
-    (widths (solve align j rs) (padRows rs)).Bounded :=
-  forecast_widths (forecasts align j rs)
+    (widths (solve align j rs) (padRows rs) (windows j rs)).Bounded :=
+  forecast_widths (forecasts align j rs) (windows j rs) fun _ _ ok =>
+    (solve_result ok).2.2.2.2
 
 private theorem positive {e : Edit} {o : Option Edit} (mem : o ∈ e.alternatives)
     (yes : 0 < e.saving) {xs} (acc : Saves xs) : Saves (add o xs) := by
@@ -191,10 +195,11 @@ theorem plan_saves {rows acc result} (plan : Plan Edit.alternatives rows acc res
       (positive mem (pos _ (by simp)) initial)
 
 theorem exact_search (align j rs available) :
-    (widths (solve align j rs) (padRows rs)).Best
+    (widths (solve align j rs) (padRows rs) (windows j rs)).Best
       (fun s => ∃ choices, Allowed available choices ∧ solve align j rs choices = .ok s)
-      (optimizeFrom (solve align j rs) rs available).toOption :=
-  width_search (forecasts align j rs) available
+      (optimizeFrom (solve align j rs) rs available (windows j rs)).toOption :=
+  width_search (forecasts align j rs) available (windows j rs) fun _ _ ok =>
+    (solve_result ok).2.2.2.2
 
 /-- A feasible combination implies success even when neither the original
 nor the shortest layout works. -/
@@ -202,7 +207,7 @@ theorem complete {align j rs available choices s}
     (plan : Allowed available choices) (ok : solve align j rs choices = .ok s) :
     ∃ out, settle align j rs available = .ok out := by
   obtain ⟨best,chosen,_⟩ := (exact_search align j rs available).2 s ⟨choices,plan,ok⟩
-  cases h : optimizeFrom (solve align j rs) rs available with
+  cases h : optimizeFrom (solve align j rs) rs available (windows j rs) with
   | error => simp [h,Except.toOption] at chosen
   | ok result => exact ⟨result.output,by simp [settle,h,Bind.bind,Except.bind,pure,Except.pure]⟩
 
@@ -221,7 +226,7 @@ theorem globally_optimal {align j rs choices out}
   obtain ⟨sound,best⟩ := exact_search align j rs choices
   rw [chosen] at sound best
   obtain ⟨es,plan,linked⟩ := sound s rfl
-  obtain ⟨same,_,size,stable⟩ := solve_result linked
+  obtain ⟨same,_,size,stable,_⟩ := solve_result linked
   have good : Saves (ordered choices) := by
     simpa [Saves,ordered] using pos
   refine ⟨s,rfl,stable (plan_saves plan good (by simp [Saves])),same.symm ▸ plan,size,?_⟩

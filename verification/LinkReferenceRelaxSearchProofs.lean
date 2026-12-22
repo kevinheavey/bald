@@ -61,7 +61,14 @@ private theorem sweep {γ : Type} (f : Option β → γ → Option β)
         exact ⟨z,chosen,covers_trans le' le⟩
       exact best x (.inr later)
 
-private theorem searched (safe : p.Bounded) (rows : List α) (acc : List α) (b : Option β) :
+private theorem blocked {rows acc} (possible : p.Necessary) (stop : ¬p.possible rows acc)
+    (b : Option β) : p.Best (fun x => b = some x ∨ p.Feasible rows acc x) b := by
+  refine ⟨fun x eq => .inl eq,?_⟩
+  rintro x (eq|ok)
+  · exact ⟨x,eq,covers_self _⟩
+  exact False.elim (stop (possible _ _ x ok))
+
+private theorem searched (safe : p.Bounded) (possible : p.Necessary) (rows : List α) (acc : List α) (b : Option β) :
     p.Best (fun x => b = some x ∨ p.Feasible rows acc x) (p.search rows acc b) := by
   induction rows generalizing acc b with
   | nil =>
@@ -71,12 +78,17 @@ private theorem searched (safe : p.Bounded) (rows : List α) (acc : List α) (b 
         cases plan
         exact ok
       exact fun h => ⟨acc,.leaf,h⟩
-    simp only [search,leaf]
-    exact p.preferred _ _
+    rw [search]
+    split
+    · simp only [leaf]
+      exact p.preferred _ _
+    exact p.blocked possible (by assumption) b
   | cons row rows ih =>
     rw [search]
     split
-    · rename_i stop
+    · rename_i halt
+      rcases Bool.or_eq_true_iff.mp halt with no|stop
+      · exact p.blocked possible (by simpa using no) b
       simp only [done,Option.any_eq_true] at stop
       obtain ⟨y,rfl,limit,bound,le⟩ := stop
       refine ⟨fun x eq => .inl eq,?_⟩
@@ -96,9 +108,10 @@ private theorem searched (safe : p.Bounded) (rows : List α) (acc : List α) (b 
       exact p.sweep _ (fun o x => p.Feasible rows (add o acc) x) (p.options row) b
         (fun best o => ih _ best)
 
-theorem optimal (safe : p.Bounded) (rows : List α) :
+theorem optimal (safe : p.Bounded) (rows : List α)
+    (possible : p.Necessary := by intro _ _ _ _; rfl) :
     p.Best (p.Feasible rows []) (p.maximize rows) := by
-  simpa [maximize] using p.searched safe rows [] none
+  simpa [maximize] using p.searched safe possible rows [] none
 
 end Problem
 end LinkReference.RelaxSearch

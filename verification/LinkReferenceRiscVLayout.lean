@@ -17,6 +17,10 @@ def widths (base : Backend) (j : Job) (rs : List Fixup) : Problem Edit Job where
   options := Edit.alternatives
   run := fun es => (solve base.ialign j rs es).toOption.map Solution.output
   score := score
+  possible :=
+    let pads := padRows rs
+    if decide (pads.Pairwise separate) then Window.possible (windows j rs) pads
+    else fun _ _ => true
 
 def loads (base : Backend) (j : Job) (rs : List Fixup) : Problem Fixup Job where
   options := GotRelax.alternatives

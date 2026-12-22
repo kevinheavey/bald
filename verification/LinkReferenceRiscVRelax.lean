@@ -144,13 +144,17 @@ depend on permissions, names and alignment, never on edited sizes.
 Packing after removing even the mandatory bytes of all hinted fields
 gives a lower bound on each base. A constant script assignment
 resets both cursors to the same address. -/
+def placementBounds (j : Job) (rs : List Fixup) : Option (Layout × Layout) := do
+  let early := {j with parts := j.parts.map fun p =>
+    {p with size := p.size - room rs p.block.id}}
+  guard (boundedPlacement early j)
+  return (layout early,layout j)
+
 def limits (j : Job) (rs : List Fixup) : Limits := Id.run do
   let raw := Implicit.bounds j rs
   if !rs.any jumpHint then return ⟨raw,[],[]⟩
-  let early := {j with parts := j.parts.map fun p =>
-    {p with size := p.size - room rs p.block.id}}
-  if !boundedPlacement early j then return ⟨raw,[],[]⟩
-  return ⟨raw,layout early,layout j⟩
+  let some (early,late) := placementBounds j rs | return ⟨raw,[],[]⟩
+  return ⟨raw,early,late⟩
 
 def transferFloor (j : Job) (rs : List Fixup) (lim : Limits) (r : Fixup) : Nat := Id.run do
   if !jumpHint r then return 0

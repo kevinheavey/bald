@@ -26,6 +26,9 @@ structure Problem (α β : Type) where
   run : List α → Option β
   score : β → Score
   limit : List α → List α → Option Score := fun _ _ => none
+  /-- A necessary condition for completing a partial assignment.
+  Unlike a score bound, it can prune before the first success. -/
+  possible : List α → List α → Bool := fun _ _ => true
 
 namespace Problem
 
@@ -41,9 +44,9 @@ def done (rows : List α) (acc : List α) (best : Option β) : Bool :=
   best.any fun b => (p.limit rows acc).any (covers (p.score b))
 
 def search : List α → List α → Option β → Option β
-  | [], acc, best => p.prefer best (p.run acc)
+  | [], acc, best => if p.possible [] acc then p.prefer best (p.run acc) else best
   | row :: rows, acc, best =>
-    if p.done (row :: rows) acc best then best
+    if !p.possible (row :: rows) acc || p.done (row :: rows) acc best then best
     else (p.options row).foldl (fun b o => search rows (add o acc) b) best
 
 def maximize (rows : List α) := p.search rows [] none
@@ -55,6 +58,9 @@ def Bounded :=
 
 def Feasible (rows : List α) (acc : List α) (out : β) :=
   ∃ result, Plan p.options rows acc result ∧ p.run result = some out
+
+def Necessary :=
+  ∀ rows acc x, p.Feasible rows acc x → p.possible rows acc
 
 def Best (valid : β → Prop) (result : Option β) :=
   (∀ x, result = some x → valid x) ∧

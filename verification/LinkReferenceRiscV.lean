@@ -122,10 +122,11 @@ def solve (align : Nat) (j : Job) (rs : List Fixup) (choices : List Edit) : Resu
   need (decide (Supported out)) "invalid executable entry or load limit"
   Returns.feasible align j rs out
   need (footprint out + saving edits == footprint j) "inconsistent relaxation size"
+  need (checkLocations j rs placed edits) "inconsistent RISC-V placement bounds"
   return ⟨choices,edits,out⟩
 
 def settle (align : Nat) (j : Job) (rs : List Fixup) (choices : List Edit) : ResultOf Job := do
-  return (← optimizeFrom (solve align j rs) rs choices).output
+  return (← optimizeFrom (solve align j rs) rs choices (windows j rs)).output
 
 /-- ELF64 permits all four floating-point ABIs. RVE is ELF32 only.
 RVC is accumulated across selected objects, while float ABI and TSO
