@@ -3696,6 +3696,29 @@ each replay. The local GCC 13 startup objects `crtbeginS.o` and
 `crtendS.o` differed from the historical Firedancer capture and were
 held fixed throughout.
 
+The choice is made once, so a link that outlives its neighbors keeps the
+short search. Measured at `29d68eb339`: 120 Firedancer links with one larger
+link queued last (40 pairs, CPUs 0–31, outputs identical). The tails are
+`firedancer-dev` and debug Mold cut to 400 objects (200 MiB) and to its 520
+smallest (171 MiB), with unresolved names ignored.
+
+| Last link | Jobs | Batch wall ms | Last link ms |
+|---|---:|---:|---:|
+| firedancer-dev | 8 | 259 → 240 (-7.4%) | 35.5 → 33.4 (-6.5%) |
+| firedancer-dev | 32 | 194 → 178 (-4.6%) | 53.6 → 48.3 (inconclusive) |
+| Mold, 400 objects | 8 | 274 → 254 (-8.7%) | 51.9 → 47.9 (-12.2%) |
+| Mold, 400 objects | 32 | 220 → 192 (-9.1%) | 88.3 → 65.0 (-17.9%) |
+| Mold, 520 objects | 8 | 268 → 251 (-7.0%) | 47.3 → 44.8 (-5.8%) |
+| Mold, 520 objects | 32 | 201 → 205 (inconclusive) | 65.4 → 67.7 (inconclusive) |
+
+The worst case is a link whose neighbors finish at once. With only a sleeping
+process registered as its peer (120 pairs), the 520-object link took 3.3%
+longer (95% interval 1.1–5.5%). The other two showed no clear change.
+
+Links on the automatic two-stage route never reach this choice: ripgrep's
+release link (75 inputs, 108 MiB) keeps the normal wait beside other links.
+Check that a profile shows `wait_until_cold_short` before timing a link here.
+
 ### Concurrent ELF links on a hybrid CPU (i9-14900K, 2026-12-21)
 
 At 32 jobs, 227 of 497 Firedancer links each requested 16 workers
