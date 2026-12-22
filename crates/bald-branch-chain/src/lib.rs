@@ -180,6 +180,15 @@ pub fn resolved_target(
         // one it has no address to branch to.
         target = layout.dynamic.as_ref()?.plt_addr(layout.outsecs, *global)?;
     }
+    // Address 0 stands for a weak symbol nothing defines. The branch goes
+    // elsewhere: through the symbol's PLT entry, if it has one, else (on
+    // AArch64) to the next instruction.
+    if target == 0
+        && let Some(&global) = sym.checked_sub(file.first_global).and_then(|at| resolution.file_globals[fi].get(at))
+        && resolution.globals[global.index()].is_undefined_weak(resolution.values.get(global))
+    {
+        return None;
+    }
     Some((target, addend))
 }
 
