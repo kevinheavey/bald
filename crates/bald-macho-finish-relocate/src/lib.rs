@@ -132,7 +132,13 @@ pub fn relocate(par: &bald_par::Par, input: RelocateInput<'_>) -> Result<()> {
                     apply_relocs_arm64(output, &mut image, &context, object_index, section_index, placement)
                 }
                 Arch::X86_64 => apply_relocs_x86_64(output, &context, object_index, section_index, placement),
-                Arch::Arm => bald_macho_reloc::arm::apply(output, &context, object_index, section_index, placement),
+                Arch::Arm => {
+                    // SAFETY: only interworking veneers go through this
+                    // handle. No placement holds them, and each has one
+                    // writer.
+                    let mut image = unsafe { ImageMut::from_shared(view) };
+                    bald_macho_reloc::arm::apply(output, &mut image, &context, object_index, section_index, placement)
+                }
             }
             .err()
         });

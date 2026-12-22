@@ -11088,6 +11088,23 @@ name = "bald-macho-arm"
 version = "1.1.0"
 
 [[package]]
+name = "bald-macho-arm-interwork"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-binary-read",
+ "bald-macho-arm",
+ "bald-macho-core",
+ "bald-macho-ids",
+ "bald-macho-input",
+ "bald-macho-names",
+ "bald-macho-reloc-target",
+ "bald-macho-types",
+ "bald-parallel-write",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-macho-atoms"
 version = "8.0.0"
 dependencies = [
@@ -12520,6 +12537,7 @@ dependencies = [
  "bald-args-macho",
  "bald-error",
  "bald-macho-aliases",
+ "bald-macho-arm-interwork",
  "bald-macho-core",
  "bald-macho-discover",
  "bald-macho-dylib",
@@ -13138,6 +13156,7 @@ dependencies = [
  "bald-binary-read",
  "bald-error",
  "bald-macho-arm",
+ "bald-macho-arm-interwork",
  "bald-macho-chain-encoding",
  "bald-macho-core",
  "bald-macho-ids",

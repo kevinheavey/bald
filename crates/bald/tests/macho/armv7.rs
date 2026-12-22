@@ -795,3 +795,90 @@ _main:
         }
     }
 }
+
+/// A tail jump (`b`, `b.w`) or a conditional ARM call cannot switch between
+/// ARM and Thumb code. One to the other kind of function in the same image
+/// goes through a veneer, shared by that function's callers in an object
+/// and leaving LR alone. These links used to be refused.
+#[test]
+fn local_branches_between_arm_and_thumb_code_use_veneers() {
+    let Some(t) = Md::with_tools() else { return };
+    let source = "\
+.syntax unified
+.section __TEXT,__text,regular,pure_instructions
+.p2align 2
+.arm
+.globl _arm_fn
+_arm_fn: bx lr
+_arm_local: bx lr
+.globl _from_arm
+_from_arm:
+ blne _thumb_fn
+ b _thumb_fn
+ b _arm_fn
+.p2align 2
+.thumb
+.globl _thumb_fn
+.thumb_func _thumb_fn
+_thumb_fn: bx lr
+ nop
+.globl _from_thumb
+.thumb_func _from_thumb
+_from_thumb:
+ b.w _arm_fn
+ b.w _arm_local
+ b.w _arm_fn
+ b.w _thumb_fn
+.subsections_via_symbols
+";
+    let input = t.cc_for("armv7-apple-ios9", "modes.s", source);
+    let base = ["-arch", "armv7", "-platform_version", "ios", "9.0", "9.0"];
+    let partial = t.link_to_ok("partial.o", &[&input], &[&["-r"], &base[..]].concat());
+    for (name, input) in [("app", &input), ("from-partial", &partial)] {
+        let exe = t.link_to_ok(name, &[input], &[&["-static", "-e", "_from_arm"], &base[..]].concat());
+        let symbols = objdump(&["--macho", "--syms"], &exe);
+        let address = |symbol: &str| {
+            let line = symbols.lines().find(|line| line.ends_with(symbol)).unwrap_or_else(|| panic!("{symbols}"));
+            u32::from_str_radix(line.split_whitespace().next().unwrap(), 16).unwrap()
+        };
+        let bytes = std::fs::read(&exe).unwrap();
+        let (text, code) = section(&bytes, "__text");
+        let (base, veneers) = section(&bytes, "__thumb_thunks");
+        assert_eq!(veneers.len(), 16 + 8 + 8, "{name}: one veneer each for three targets");
+
+        let arm_target = |start: u32, word: u32, at: u32| (start + at + 8).wrapping_add_signed((word << 8) as i32 >> 6);
+        let from_arm = address(" _from_arm") - text;
+        let arm_branch = |at: u32| {
+            let word = word(code, (from_arm + at) as usize);
+            (word >> 24, arm_target(text, word, from_arm + at))
+        };
+        let (call, jump) = (arm_branch(0), arm_branch(4));
+        assert_eq!((call.0, jump.0), (0x1b, 0xea), "{name}: blne and b stay themselves");
+        assert_eq!(call.1, jump.1, "{name}: one veneer for both");
+        assert_eq!(arm_branch(8), (0xea, address(" _arm_fn")), "{name}: no veneer within a mode");
+        let at = (call.1 - base) as usize;
+        let half = |at: usize| (word(veneers, at) >> 4 & 0xf000) | (word(veneers, at) & 0xfff);
+        assert_eq!([word(veneers, at) >> 20, word(veneers, at + 4) >> 20], [0xe30, 0xe34], "{name}: movw, movt");
+        assert_eq!([word(veneers, at + 8), word(veneers, at + 12)], [0xe08f_c00c, 0xe12f_ff1c], "{name}: add, bx");
+        let target = (call.1 + 16).wrapping_add(half(at + 4) << 16 | half(at));
+        assert_eq!(target, address(" _thumb_fn") | 1, "{name}");
+
+        let from_thumb = address(" _from_thumb") - text;
+        let thumb_branch = |at: u32| {
+            let word = word(code, (from_thumb + at) as usize);
+            assert_eq!(word & 0xd000_f800, 0x9000_f000, "{name}: b.w stays itself");
+            // These branches are short: the immediate's low 22 bits hold them.
+            let low = (word & 0x3ff) << 12 | (word >> 16 & 0x7ff) << 1;
+            (text + from_thumb + at + 4).wrapping_add_signed((low << 10) as i32 >> 10)
+        };
+        let (global, local) = (thumb_branch(0), thumb_branch(4));
+        assert_eq!(thumb_branch(8), global, "{name}: one veneer for both");
+        assert_eq!(thumb_branch(12), address(" _thumb_fn"), "{name}: no veneer within a mode");
+        for (veneer, target) in [(global, " _arm_fn"), (local, " _arm_local")] {
+            let at = veneer - base;
+            assert_eq!(word(veneers, at as usize), 0xbf00_4778, "{name}: bx pc; nop");
+            let jump = word(veneers, at as usize + 4);
+            assert_eq!((jump >> 24, arm_target(base, jump, at + 4)), (0xea, address(target)), "{name}");
+        }
+    }
+}

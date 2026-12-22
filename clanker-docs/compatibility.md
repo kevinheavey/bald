@@ -1038,6 +1038,10 @@ prefix and takes three bytes when replaced by a NOP.
     ld64.lld keeps the common.
   - Under flat lookup, selector stubs import `_objc_msgSend` even when no
     input names it.
+  - An armv7 tail jump, or a conditional ARM call, between ARM and Thumb code
+    of one image goes through a veneer in `__TEXT,__thumb_thunks`, beside the
+    Thumb entries of import stubs. Branches out of range are refused: armv7
+    has no range-extending islands.
   - armv7 movw/movt (`ARM_RELOC_HALF`) taking an in-image address is refused
     in slidable images, since no fixup can slide it; link with `-no_pie`.
     ld64 refuses it in dylibs and turns PIE off in executables with a warning.

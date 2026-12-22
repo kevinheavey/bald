@@ -375,8 +375,23 @@ pub fn link<'link>(
     } else {
         Vec::new()
     };
+    let interwork = if arch == Arch::Arm {
+        bald_macho_arm_interwork::plan_interwork(
+            &out_secs,
+            bald_macho_arm_interwork::Modes {
+                objects: &objects,
+                names: &object_names,
+                globals: &globals,
+                sections: &bald_macho_reloc_target::SectionIndex::new(&objects),
+            },
+            &stub_names.iter().chain(&objc_stub_names).copied().collect(),
+        )
+    } else {
+        bald_macho_arm_interwork::Interwork::default()
+    };
     let mut synthetic = bald_macho_link_synthetics::add(SyntheticRequest {
         thumb_tails,
+        interwork_size: interwork.size,
         sectcreate: opts.sectcreate,
         out_secs: &mut out_secs,
         names: &names,
@@ -542,7 +557,7 @@ pub fn link<'link>(
         segments.push(("__PAGEZERO", 0, base));
     }
     segments.extend(layout.data_segs.iter().map(|segment| (segment.name.as_str(), segment.vmaddr, segment.vmsize)));
-    let addresses = bald_macho_link_image::addresses::resolve(AddressRequest {
+    let mut addresses = bald_macho_link_image::addresses::resolve(AddressRequest {
         options: AddressOptions { mode, entry: opts.entry, demangle: args.demangle, stub_size, arch },
         image: AddressImage { out_secs: &out_secs, placements: &placements, objects: &objects, synthetic: &synthetic },
         imports: AddressImports {
@@ -562,6 +577,9 @@ pub fn link<'link>(
         },
         section_order: (&layout.text_out, &layout.data_out),
     })?;
+    if let Some((section, tails)) = &synthetic.thumb_tails {
+        addresses.imports.interwork = interwork.place(out_secs[section.index()].addr, tails.len());
+    }
     let mut image = bald_macho_link_image::image::build(
         par,
         ImageRequest {

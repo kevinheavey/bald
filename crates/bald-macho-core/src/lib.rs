@@ -756,6 +756,9 @@ pub struct Imports {
     pub stub: FxHashMap<NameId, u64>,
     /// ARMv7 B.W destinations, shared by all Thumb tail calls to a stub.
     pub thumb_tails: FxHashMap<NameId, u64>,
+    /// The state-switching veneer of an ARMv7 branch, by its atom and
+    /// relocation index, and whether relocating that branch writes it.
+    pub interwork: FxHashMap<(AtomId, u32), (u64, bool)>,
     /// A stub for a call to a weak definition of this image that dyld may
     /// coalesce with another image's copy. Its slot is a weak-bound
     /// `local_got` entry, and it exists only for such names.

@@ -53,7 +53,7 @@ pub struct AddressSymbols<'a> {
 }
 
 pub struct ResolvedAddresses<'slots> {
-    pub(crate) imports: Imports,
+    pub imports: Imports,
     pub(crate) common_symbols: Vec<CommonSymbol>,
     pub(crate) section_order: Vec<OutputSectionId>,
     pub(crate) entry: u64,
