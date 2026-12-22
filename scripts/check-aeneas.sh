@@ -1110,13 +1110,19 @@ patch_validation() (
     cd "$out/validation"
     export LEAN_PATH="$PWD:$out/mutation:$out/windows:$out/fields:$out/comparisons:$out/reference:$libs"
     local crate thm
+    local -a args=()
     for crate in bald-output-patch-validate bald-input-cache-patch; do
-        frontend --ullbc --dest-file "$PWD/${crate//-/_}.ullbc" \
+        if [[ $crate == bald-input-cache-patch ]]; then
+            args=(--include bald_input_cache_fingerprint::PatchBlobView)
+        fi
+        frontend --ullbc "${args[@]}" --dest-file "$PWD/${crate//-/_}.ullbc" \
             -- --locked --no-default-features --lib -p "$crate"
         control_program "$aeneas" "$src/control/patch-validation.manifest" "$crate"
     done
-    cp "$src"/LinkValidation*.lean .
+    cp "$src"/LinkValidation*.lean "$src"/LinkBuilder{Section*,File*,Callback*,Iteration,Checks}.lean .
     local modules=(Control_bald_output_patch_validate Control_bald_input_cache_patch
+        LinkBuilderFileValues LinkBuilderFile LinkBuilderCallbackValues LinkBuilderCallbacks
+        LinkBuilderSectionValues LinkBuilderSectionCalls LinkBuilderIteration LinkBuilderChecks
         LinkValidationRangeValues LinkValidationRanges LinkValidationFiles
         LinkValidationWindowValues LinkValidationWindow
         LinkValidationDriverValues LinkValidationDriver
@@ -1125,14 +1131,17 @@ patch_validation() (
         echo "Unexpected declaration in the patch validation proof" >&2
         exit 1
     fi
-    # Both kernel checks inspect the 900-block validation graph.
-    # Avoid holding both reductions in memory at the same time.
+    # The two large graphs each have about a thousand blocks.
+    # Keep the kernel reductions in separate processes, one at a time.
     python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs 1 \
         --flag=-DwarningAsError=true "${modules[@]}" | tee validation.log
     for thm in Bounds.decoded Files.decoded Window.decoded Driver.decoded selects assembled planned direct; do
         grep -Fxq "'LinkPatch.Validation.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" validation.log
     done
-    echo "Checked Rust window validation and trace-independent execution"
+    for thm in File.decoded Callbacks.decoded Iteration.decoded; do
+        grep -Fxq "'LinkPatch.Builder.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" validation.log
+    done
+    echo "Checked Rust patch construction, window validation and trace-independent execution"
 )
 
 # Patch proofs need the standalone model, but no freshly translated writer.

@@ -52,10 +52,16 @@ def borrowed (s : String) : Option String := do
   else guard suffix.isEmpty
   return src
 
+/- Reject non-local destinations unless a specific projection validates
+the pointed-to write and supplies its event. -/
 omit [DecidableEq α] in
-private def assign (m : Machine α) (s : State α) (w : Data.Write) : Option (State α) := do
+private def assign (m : Machine α) (store : Env α → String → α → Option α)
+    (s : State α) (w : Data.Write) : Option (State α) := do
   let v ← m.eval s.env w.value
-  let '_' :: digits := w.place.toList | none
+  let '_' :: digits := w.place.toList | do
+    let .use _ := w.value | none
+    let event ← store s.env w.place v
+    return {s with events := event :: s.events}
   guard (!digits.isEmpty && digits.all Char.isDigit)
   let events := match w.value with
     | .call .. => if m.record v then v::s.events else s.events
@@ -77,7 +83,8 @@ private def conforms : List Op → List Data.Write → Bool
 
 omit [DecidableEq α] in
 def Machine.path (m : Machine α) (c : Code) (start : State α)
-    (lo hi : Nat) (exit : Exit) : Option (State α) := do
+    (lo hi : Nat) (exit : Exit) (store : Env α → String → α → Option α := fun _ _ _ => none) :
+    Option (State α) := do
   guard (lo ≤ hi)
   let mut s := start
   for pc in [lo:hi+1] do
@@ -85,7 +92,7 @@ def Machine.path (m : Machine α) (c : Code) (start : State α)
     let row ← c.data.row? pc
     guard (b.exit = if pc = hi then exit else .jump (pc+1))
     guard (conforms b.ops row)
-    s ← row.foldlM (assign m) s
+    s ← row.foldlM (assign m store) s
   return s
 
 def branch (place : String) (yes no : Nat) :=
