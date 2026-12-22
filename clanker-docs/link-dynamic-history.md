@@ -281,6 +281,20 @@ proposals withheld by the replay. The native fast paths included 10
 patches and two null hits. A separate directory executes the sparse
 reference results in the same order.
 
+[A second history](../verification/link_client_imports.py) combines
+private callback state with exported initialized and zero-filled TLS.
+It moves an imported word from offset 8 to 12 and back, resizes the
+zero-filled tail and replaces the PIE with initial-exec, general-dynamic
+and TLSDESC inputs. Bald relaxes all three to TPOFF64. Lean retains
+the GD relocation pair and TLSDESC for those two inputs. With the
+caller untouched, a patch changes its status from 52 to 53. Removing
+the symbol would break this caller and leaves the previous installation
+in place. Redirecting the definition to a neighboring word produces
+72 and redirecting the request to the zero-filled word produces 44.
+The replay rejects both wrong offsets and the changed request. In 13
+commands it accepted 12 publications including three patches, checked
+12 installed consumers and withheld one replacement.
+
 ## Recovering a mixed project
 
 [The dynamic guard](../verification/LinkGuardDynamic.lean) answers a

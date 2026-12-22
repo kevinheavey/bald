@@ -323,11 +323,13 @@ def main():
         if guard:
             link_guard_dynamic.history(writer, guard, "mutable")
         if args.client_replay:
+            import link_client_imports
             import link_client_project
-            clients = root / "clients"
-            clients.mkdir()
-            library = Project(clients, project.bald, project.observer, project.ref)
-            link_client_project.history(library, args.client_replay.resolve(strict=True))
+            for name, driver in (("clients", link_client_project), ("imports", link_client_imports)):
+                clients = root / name
+                clients.mkdir()
+                library = Project(clients, project.bald, project.observer, project.ref)
+                driver.history(library, args.client_replay.resolve(strict=True))
         if args.tls_replay:
             import link_tls_project
             tls = root / "tls"
