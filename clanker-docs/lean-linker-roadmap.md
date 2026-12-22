@@ -288,7 +288,7 @@ checks them against a specification. A theorem says that every successful
 link passed. The limits at the top of this document apply here too. LLD is
 the reference: `lld-link` and `ld.lld` for PE, `wasm-ld` and `ld64.lld`.
 
-**Now:** the [PE reader](link-pe.md), the [checker for PE runtime
+**Now:** the [PE reader and table writers](link-pe.md), the [checker for PE runtime
 tables](pe-runtime.md) and the [Mach-O reader](macho-link.md) are finished. For
 the rest, only shared types exist, in `CoreLink.lean`, `PeLink*.lean`,
 `WasmLink*.lean` and `MachoLink*.lean` under `verification/`. The other input types
@@ -375,7 +375,7 @@ Own the merges, `scripts/check-lean-formats.py` and the `formats` job in
 | 15 Image checker | `PeLinkView`, `PeLinkImage*` | Headers, sections, imports, delayed imports, exports, base relocations. Give the `Memory` of [stream 16](pe-runtime.md) from a checked `View`, and remove `PeLinkRuntimeFile` | A proved check accepts LLD and Bald images and rejects damaged ones |
 | 16 Runtime checker | `PeLinkRuntime*` | [Unwind records, TLS, load configuration and resources](pe-runtime.md) | Finished |
 | 17 Relocations | `PeLinkReloc*` | Formula, range and encoding of each IMAGE_REL type on x64, ARM64 and i386 | Every type Bald accepts is covered or listed with a reason, and agrees with LLD on examples |
-| 18 Tables | `PeLinkTables*` | Write import, export, base relocation and exception tables, and import thunks | Decoding each written table is proved to give back its contents |
+| 18 Tables | `PeLinkTables*` | [Writers and readers](link-pe.md#writing-tables) of import, delayed import, export, base relocation and exception tables, and import thunks. Other streams can use the readers | Finished |
 | 19 Programs | `pe_link_programs*` | [The corpus](pe-link-programs.md): 38 programs linked from the commands of `clang` and MinGW `gcc`, then run under Wine. Streams 32 and 35 to 39 add to it | Finished. CI compares LLD, GNU ld and Bald |
 
 ### WebAssembly: streams 20 to 25
@@ -400,7 +400,7 @@ runner, so 31 should prepare tests that run there in one command.
 | 27 Image checker | `MachoLinkView`, `MachoLinkImage*` | Load commands, segments, chained fixups, older dyld opcodes, export trie, symbol table | As 15 |
 | 28 Runtime checker | `MachoLinkRuntime*` | **Finished.** [A proved check](macho-runtime.md) of compact unwind, `__eh_frame`, thread-locals, function starts and the code signature. It takes dyld's pointers from 27 | As 15, including every page hash |
 | 29 Relocations | `MachoLinkReloc*` | Formula and encoding of each type on arm64 and x86-64, with paired records and GOT relaxation | As 17 |
-| 30 Tables | `MachoLinkTables*` | Write chained fixups, the export trie, stubs, unwind info and an ad-hoc signature | As 18 |
+| 30 Tables | `MachoLinkTables*` | Write chained fixups, the export trie, stubs, unwind info and an ad-hoc signature | As 24 |
 | 31 Programs | `macho_link_programs*` | Capture `clang` and `rustc` commands. Link with `ld64.lld` and Bald, and run on a Mac | A corpus from C to C++ exceptions, Objective-C and dylibs, with output compared |
 
 ### Streams 32 to 34: basic linkers
