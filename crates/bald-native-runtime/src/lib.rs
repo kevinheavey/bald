@@ -540,17 +540,18 @@ fn run(
             // Only a link certain to be full: a re-placed rust-analyzer relink was
             // 2-5% slower with the wider pool.
             let builder = match elf_input && !parsed.elf.linking.incremental {
-                true => pool::widen_for_reused_output(
-                    builder,
-                    worker_environment,
-                    sized_threads,
-                    inputs,
-                    &parsed.common.output,
-                ),
+                true => pool::widen_for_reused_output(builder, worker_environment, sized_threads, inputs, output),
                 false => builder,
             };
             let short_search = riscv64_input
                 && pool::short_direct_search(estimate.two_direct_files, estimate.bytes, builder.get_num_threads());
+            // Park idle workers sooner while another link can use these CPUs.
+            #[cfg(target_os = "linux")]
+            let short_search = short_search
+                || hybrid_pool
+                    && job_slots.is_none()
+                    && bald_jobserver::is_short(sizes)
+                    && bald_exiting::other_links() > 0;
             let builder = builder.short_idle_search(short_search).skip_empty_stealers(riscv64_input);
             if riscv64_input {
                 let seed = bald_input_arena_seed::riscv_arena_seed(

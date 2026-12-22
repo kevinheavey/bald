@@ -3656,6 +3656,46 @@ and all three clocks). The extra write happens during teardown, which
   touched more cold pages; the magazine allocator combines bump allocation
   with size-class free lists. Compare end-to-end links when changing it.
 
+### Parking idle workers during concurrent ELF links (i9-14900K, 2026-12-22)
+
+Idle workers can compete with other links during serial phases. This
+experiment uses Rayon's short search if another Bald link is registered
+at pool creation. It cuts the empty search rounds before parking from
+32 to two on this machine. Worker counts and CPU placement stay the same.
+
+This applies to the ordinary, automatically sized pool for one-shot
+x86-64 ELF links on hybrid Linux with at least 64 inputs. The existing
+size estimate must put the link below 256 MiB and the link must have
+no active jobserver. A worker can take longer to wake after a short
+pause, so keep the normal wait when a link starts alone.
+
+Plain releases at `3f0e213a4b` with and without the change. Replayed
+497 Firedancer links and 37 Rust test links with warm inputs, fresh
+ext4 outputs, default caches and CPUs 0–31 available at both job
+counts. Each row uses 12 balanced pairs after a warm-up pair. Wall
+time ends at the last rename and CPU time includes the driver and
+teardown. Times are medians and changes are geometric means of
+paired ratios. Compilation is excluded.
+
+| Batch | Jobs | Wall ms | CPU seconds |
+|---|---:|---:|---:|
+| Firedancer | 8 | 983 → 895 (-8.9%) | 14.79 → 12.89 (-13.0%) |
+| Firedancer | 32 | 644 → 616 (-4.3%) | 11.24 → 10.74 (-4.5%) |
+| Rust tests | 8 | 494 → 491 (-1.2%) | 7.43 → 7.27 (-1.9%) |
+| Rust tests | 32 | 454 → 449 (-1.1%) | 6.98 → 6.93 (-0.8%) |
+
+Firedancer wall time fell 2.5% with eight jobs confined to CPUs 0–7
+(10 pairs). Neither Rust wall-time change was conclusive. The earlier
+prototype, which also shortened waits for solo and large links, gained
+6–7% on Rust. GNU Make 4.3 with jobserver tokens (eight pairs at each
+job count) and seven solo links (20 pairs each) showed no clear change
+in wall time with the narrower policy.
+
+Both linkers produced byte-identical outputs at matching paths in
+each replay. The local GCC 13 startup objects `crtbeginS.o` and
+`crtendS.o` differed from the historical Firedancer capture and were
+held fixed throughout.
+
 ### Concurrent ELF links on a hybrid CPU (i9-14900K, 2026-12-21)
 
 At 32 jobs, 227 of 497 Firedancer links each requested 16 workers
