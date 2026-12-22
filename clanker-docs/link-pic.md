@@ -388,7 +388,23 @@ At every bias and for any initial cursor, the stores reach exactly
 the rebased sites and leave the intended words there. The proof uses
 the loader's word-indexed memory and wraps addresses modulo 2^64.
 
-The kernel and execution of the x86 instruction stream are tested separately.
+[Pic.X86.linked](../verification/LinkPicMachineProofs.lean) starts from
+a successful static PIE link. It checks the entry mapping, the prologue
+and both pairs of table bounds in the file. A [decoder](../verification/LinkPicMachine.lean)
+reads each loop instruction and its branch displacement.
+[Loop proofs](../verification/LinkPicMachineLoops.lean) relate the
+resulting instruction trace to the same stores. `X86.read_only` checks
+every byte of each store against the code and both tables, including
+unaligned sites and rebased ranges that wrap. The final near jump
+reaches the selected user entry at the given bias with the original
+stack pointer and %rdx. An image without relative relocations goes
+directly to that entry.
+
+The model covers these instructions, the flags used by their branches
+and the mapped, word-indexed memory above. It assumes ordinary readable
+tables and writable destinations. It omits faults, concurrent writes and
+kernel setup. Native execution tests those assumptions on Linux.
+
 For all three table combinations, an assembly test sets %rdx to the
 initial stack pointer and %r8 to an invalid cursor, then jumps to the
 original bootstrap. The user entry checks %rdx, the stack argument count

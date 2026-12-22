@@ -162,6 +162,6 @@ def piePlan (j : Job) (relax pack : Bool) : ResultOf (Plan × Manifest) := do
     "invalid static PIE load alignment or script replay"
   let image := piePayload j l id wire rows
   return (⟨pieDirectory out image.entry dyn dynSize,
-    fields j l got relax ++ image.code ++ image.metadata⟩,fs)
+    fields j l got relax ++ image.code ++ image.metadata,target l j.start⟩,fs)
 
 end LinkReference.Pic

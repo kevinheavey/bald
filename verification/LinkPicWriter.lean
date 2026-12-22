@@ -9,6 +9,7 @@ open LinkLayout Relr.Elf Relr.Store
 structure Plan where
   dir : Directory
   fields : List Field
+  userEntry : Nat
 
 def Plan.image (p : Plan) (b : ByteArray) : Image := ⟨b.size,p.fields,bytes b⟩
 

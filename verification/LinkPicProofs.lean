@@ -158,6 +158,6 @@ theorem link_loaded {r : Request} {opts : Options} {plan : Plan} {fs : Manifest}
   refine ⟨(check_iff ..).mp checked.1,?_⟩
   cases parsed : Relr.Elf.parse b with
   | error => simp [verifyRelative,parsed] at checked
-  | ok e => exact ⟨e,rfl,relative_correct checked.2 parsed⟩
+  | ok e => exact ⟨e,rfl,relative_correct checked.2.1 parsed⟩
 
 end LinkReference.Pic

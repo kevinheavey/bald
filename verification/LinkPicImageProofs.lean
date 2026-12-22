@@ -14,10 +14,11 @@ private theorem static_fields {j : Job} {relax : Bool} {plan : Plan}
   subst plan
   exact ⟨_,List.Subset.refl _⟩
 
-theorem pie_fields {j : Job} {relax pack : Bool} {plan : Plan} {fs : Manifest}
+theorem pie_details {j : Job} {relax pack : Bool} {plan : Plan} {fs : Manifest}
     (ok : piePlan j relax pack = .ok (plan,fs)) :
     ∃ l, fields j l (atId l (freshId j)) relax ⊆ plan.fields ∧
-      manifest j l (atId l (freshId j)) relax pack = .ok fs := by
+      manifest j l (atId l (freshId j)) relax pack = .ok fs ∧
+      plan.userEntry = target l j.start := by
   obtain ⟨_,_,more⟩ := bind_read ok
   obtain ⟨_,_,more⟩ := bind_read more
   obtain ⟨_,_,more⟩ := bind_read more
@@ -26,7 +27,14 @@ theorem pie_fields {j : Job} {relax pack : Bool} {plan : Plan} {fs : Manifest}
   obtain ⟨_,_,last⟩ := bind_read more
   simp only [pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at last
   obtain ⟨rfl,rfl⟩ := last
-  exact ⟨_,fun _ m => List.mem_append_left _ (List.mem_append_left _ m),spec⟩
+  exact ⟨_,fun _ m => List.mem_append_left _ (List.mem_append_left _ m),spec,rfl⟩
+
+theorem pie_fields {j : Job} {relax pack : Bool} {plan : Plan} {fs : Manifest}
+    (ok : piePlan j relax pack = .ok (plan,fs)) :
+    ∃ l, fields j l (atId l (freshId j)) relax ⊆ plan.fields ∧
+      manifest j l (atId l (freshId j)) relax pack = .ok fs := by
+  obtain ⟨l,body,spec,_⟩ := pie_details ok
+  exact ⟨l,body,spec⟩
 
 private theorem produced {j : Job} {opts : Options} {x : Output}
     (ok : produce j opts = .ok x) :

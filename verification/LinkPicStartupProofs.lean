@@ -2,7 +2,8 @@ import LinkPicProofs
 
 /-! Model the shift, carry and cursor steps of the RELR bootstrap.
 Compare their rebased addresses to the generic ELF decoder. The
-physical instruction stream is tested by native execution. -/
+byte-level refinement in LinkPicMachineProofs connects these steps
+to the program headers and the instructions executed on Linux. -/
 namespace LinkReference.Pic.Bootstrap
 open Relr Relr.Elf
 

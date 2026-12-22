@@ -9,7 +9,7 @@ import LinkPicRepair
 import LinkPicTableProofs
 import LinkPicOperandProofs
 import LinkPicOffsetProofs
-import LinkPicBootstrap
+import LinkPicMachineProofs
 import LinkReferenceEmptyProofs
 import LinkReferenceIpltProofs
 import LinkReferenceHandleProofs
@@ -358,6 +358,8 @@ run_cmd do
       ``Pic.Repair.no_stores, ``Pic.Repair.edits,
       ``Pic.Bootstrap.addresses, ``Pic.Bootstrap.walk_load, ``Pic.Bootstrap.window,
       ``Pic.Bootstrap.schedule, ``Pic.Bootstrap.result, ``Pic.Bootstrap.linked,
+      ``Pic.Output.verified_once, ``Pic.X86.Steps.preserved, ``Pic.X86.relr_steps, ``Pic.X86.rela_steps,
+      ``Pic.X86.rebased, ``Pic.X86.tableWord_at, ``Pic.X86.read_only, ``Pic.X86.execute, ``Pic.X86.linked,
       ``Pic.link_data, ``Pic.Audit.pie_data, ``Pic.data_agrees, ``Pic.body_member,
       ``Pic.agrees, ``Pic.observed_offset,
       ``Pic.keeps_iff, ``Pic.eliminated, ``Pic.operand_offset, ``Pic.operand_agrees,

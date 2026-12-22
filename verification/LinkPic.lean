@@ -1,4 +1,5 @@
 import LinkPicPie
+import LinkPicMachine
 
 /-! Front end for GOT and position-independent links. -/
 namespace LinkReference.Pic
@@ -37,7 +38,24 @@ structure Output where
   relative : Option Manifest
 
 def Output.verified (x : Output) (b : ByteArray) : Bool :=
-  x.relative.all fun fs => verifyRelative fs b
+  x.relative.all fun fs => verifyRelative fs b && X86.check b x.plan.userEntry
+
+/-- Share the potentially large list of decoded actions between the
+independent loader and startup checks in native code. -/
+def Output.onePass (x : Output) (b : ByteArray) : Bool :=
+  x.relative.all fun fs =>
+    match Relr.Elf.parse b with
+    | .error _ => false
+    | .ok e => (e.width == 8 && certify b e fs (!(packedSites fs).isEmpty) true) &&
+      decide (X86.Code b e x.plan.userEntry)
+
+@[csimp] theorem Output.verified_once : Output.verified = Output.onePass := by
+  funext x b
+  cases rel : x.relative with
+  | none => simp [Output.verified,Output.onePass,rel]
+  | some fs =>
+    cases parsed : Relr.Elf.parse b <;>
+      simp [Output.verified,Output.onePass,rel,verifyRelative,X86.check,parsed]
 
 def produce (j : Job) (opts : Options) : ResultOf Output := do
   if opts.pie then

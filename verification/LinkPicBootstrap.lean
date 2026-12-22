@@ -156,6 +156,6 @@ theorem linked {opts : Options} {r : Request} {b : ByteArray} (pie : opts.pie)
   obtain ⟨_,e,parsed,_⟩ := link_loaded ready made
   have valid := link_correct made
   simp only [Pic.check,ready,Bool.and_eq_true,Output.verified,Option.all_some] at valid
-  exact ⟨j,l,relax,fs,e,inputs,mode,spec,parsed,result valid.2 parsed⟩
+  exact ⟨j,l,relax,fs,e,inputs,mode,spec,parsed,result valid.2.1 parsed⟩
 
 end LinkReference.Pic.Bootstrap

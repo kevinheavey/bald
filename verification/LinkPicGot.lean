@@ -154,6 +154,6 @@ def staticPlan (j : Job) (relax : Bool) : ResultOf Plan := do
   let out := withGot j relax
   need (decide (Supported out) && covered j.source (layout out)) "invalid GOT placement"
   let l := layout out
-  return ⟨directory out,fields j l (atId l (freshId j)) relax⟩
+  return ⟨directory out,fields j l (atId l (freshId j)) relax,target l j.start⟩
 
 end LinkReference.Pic
