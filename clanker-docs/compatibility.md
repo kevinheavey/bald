@@ -1666,6 +1666,10 @@ ELFv2 (`-m elf64lppc`). A little-endian ELFv1 object is refused.
   outside GNU ld's -8..=8 is still refused); `--plt-static-chain`,
   `--plt-thread-safe`, `--tls-get-addr-regsave` and
   `--no-save-restore-funcs` are refused.
+- **TOC placement.** GNU mode keeps `.toc` as its own output section, right
+  after a 256-aligned `.got` and inside `PT_GNU_RELRO`, also under an
+  `INSERT` script, where GNU ld's default `.got : ALIGN(256) { *(.got .toc) }`
+  still applies (GNU ld merges the two). `.TOC.` is `.got` + 0x8000.
 - **Not done:** GNU ld's `.toc` optimizations, lld's `pld`→`pla` relaxation,
   the `__tls_get_addr_opt` fast path, and multiple TOCs beyond the 64 KiB
   small-model reach.

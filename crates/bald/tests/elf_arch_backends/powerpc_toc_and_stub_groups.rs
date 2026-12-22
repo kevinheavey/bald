@@ -99,6 +99,71 @@ fn gnu_ppc64_orphan_toc_under_a_text_only_script_is_within_the_toc_window() {
     }
 }
 
+/// An image's `.got` address and alignment, `.toc` address (GNU ld folds
+/// `.toc` into `.got`, leaving none) and `PT_GNU_RELRO` `(start, size)`.
+fn toc_layout(exe: &Path) -> (u64, u64, Option<u64>, (u64, u64)) {
+    let hex = |field: &str| u64::from_str_radix(field.trim_start_matches("0x"), 16).unwrap();
+    let sections = output(Command::new("readelf").arg("-SW").arg(exe));
+    let sections = String::from_utf8_lossy(&sections.stdout).replace("[ ", "[");
+    let section = |name: &str| {
+        let line = sections.lines().find(|line| line.split_whitespace().nth(1) == Some(name))?;
+        Some(line.split_whitespace().map(str::to_owned).collect::<Vec<_>>())
+    };
+    let got = section(".got").unwrap_or_else(|| panic!("no .got in\n{sections}"));
+    let headers = output(Command::new("readelf").arg("-lW").arg(exe));
+    let headers = String::from_utf8_lossy(&headers.stdout).into_owned();
+    let relro = headers.lines().find(|line| line.trim_start().starts_with("GNU_RELRO")).expect("PT_GNU_RELRO");
+    let relro: Vec<&str> = relro.split_whitespace().collect();
+    (hex(&got[3]), got[10].parse().unwrap(), section(".toc").map(|toc| hex(&toc[3])), (hex(relro[2]), hex(relro[5])))
+}
+
+/// GNU ld's ppc64 default script reads `.got : ALIGN(256) { *(.got .toc) }`
+/// before `DATA_SEGMENT_RELRO_END`, and an INSERT script keeps it. Bald's GNU
+/// personality gave the INSERT layout an 8-aligned `.got` and left `.toc` past
+/// the RELRO end, at the next page: when the RELRO padding fell between them,
+/// `.TOC.` (`.got` + 0x8000) could not reach the TOC and the link was refused
+/// ("relocation R_PPC64_TOC16_DS against `.toc` is out of range"). GNU ld 2.42
+/// and 2.44 place this image's `.got` at 0x1001ff00 with `.toc` and RELRO
+/// covering both.
+#[test]
+fn gnu_ppc64_insert_script_keeps_the_toc_with_the_got_in_relro() {
+    skip_unless!(available(AS) && available("readelf"), "skipping: {AS} or readelf not installed");
+    let t = TestDir::new();
+    let object = assemble(&t, "start", SMALL_MODEL_START);
+    let script = t.write("insert.lds", "SECTIONS { .myx : { LONG(1) } } INSERT AFTER .data;\n");
+    let exe = t.path("bald.exe");
+    let out = output(
+        Command::new(bald_link(&t, "ld"))
+            .args(["-m", "elf64lppc", "-z", "relro", "-T"])
+            .arg(&script)
+            .arg(&object)
+            .arg("-o")
+            .arg(&exe),
+    );
+    assert!(out.status.success(), "bald: {}", describe(&out));
+    let (got, align, toc, (relro, size)) = toc_layout(&exe);
+    let toc = toc.expect("bald's .toc");
+    assert_eq!(align, 256, "GNU's ppc64 .got is ALIGN(256)");
+    assert!(
+        toc >= got && toc < relro + size && got >= relro,
+        ".toc at {toc:#x} lies outside PT_GNU_RELRO \
+         [{relro:#x}, {:#x}) or before .got at {got:#x}",
+        relro + size
+    );
+    if available(GNU_LD) {
+        let reference = t.path("gnu.exe");
+        let out = output(
+            Command::new(GNU_LD).args(["-z", "relro", "-T"]).arg(&script).arg(&object).arg("-o").arg(&reference),
+        );
+        assert!(out.status.success(), "GNU ld control failed: {}", describe(&out));
+        let (gnu_got, _, _, gnu_relro) = toc_layout(&reference);
+        assert_eq!((got, (relro, size)), (gnu_got, gnu_relro), "bald and GNU ld place .got and RELRO differently");
+    }
+    if let Some(code) = run(&exe) {
+        assert_eq!(code, 42, "bald-linked program read the wrong TOC entry");
+    }
+}
+
 /// LLD 23 partitions the `.toc` input sections so that those of files using
 /// small-code-model TOC relocations (`R_PPC64_TOC16_DS` etc.) come first, right
 /// after `.got`, inside the 16-bit window around `.TOC.`; the medium-model

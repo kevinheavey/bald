@@ -46,11 +46,13 @@ pub fn order_sections(
     let text_start =
         script.is_none() && section_start.iter().any(|(name, _)| name == ".text" || !opts.lld && name == ".lrodata");
     let mut large_code = false;
+    // INSERT keeps GNU's default script, whose ppc64 `.got` is ALIGN(256).
+    let default_script = script.is_none_or(|sc| sc.insert().is_some());
     for osec in &mut *outsecs {
         large_code |= osec.flags & (0x1000_0000 | SHF_EXECINSTR) == 0x1000_0000 | SHF_EXECINSTR;
         osec.rank = user_placement::large_data_rank(control, &osec.name, text_start)
             .unwrap_or_else(|| section_rank(&osec.name, osec.flags, osec.sh_type)) as u16;
-        if !opts.lld && script.is_none() && opts.arch.is_ppc64() && osec.name.as_ref() == b".got" {
+        if !opts.lld && default_script && opts.arch.is_ppc64() && osec.name.as_ref() == b".got" {
             osec.align = osec.align.max(256);
         }
         if !opts.lld
