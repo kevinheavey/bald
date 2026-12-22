@@ -8,9 +8,11 @@ unsupported semantics rather than silently omit a live contribution. -/
 namespace LinkReference
 open LinkObjects LinkPlan LinkResolve Relr.Elf Relr.Elf.Objects
 
-/-- Placement convention for an absent ELF callback array. -/
+/-- Empty array and IPLT positions must use one convention throughout
+an image. The writer uses code. Only the external audit tries the
+other placements when a producer emits different empty ranges. -/
 inductive ArrayAnchor where
-  | code | data
+  | code | data | header
 
 structure Request where
   regular : List ByteArray

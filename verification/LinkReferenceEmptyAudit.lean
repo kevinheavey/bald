@@ -17,7 +17,10 @@ def audit (r : Request) (b : ByteArray) (stripped : Bool) : ResultOf Layout :=
     if Stripped.bounded b && requested r then
       match Entities.audit {r with arrayAnchor := .data} b stripped with
       | .ok l => .ok l
-      | .error _ => .error e
+      | .error _ =>
+        match Entities.audit {r with arrayAnchor := .header} b stripped with
+        | .ok l => .ok l
+        | .error _ => .error e
     else .error e
 
 end LinkReference.EmptyArrays

@@ -38,6 +38,7 @@ from link_reference_bindings import check_bindings
 from link_reference_localized import check_localized
 from link_reference_anonymous import check_anonymous, check_section_anchors
 from link_reference_boundaries import check_boundaries
+from link_reference_iplt import check_iplt
 from link_reference_sharing import check_sharing
 from link_reference_pooling import check_pooling
 from link_reference_dense import check_dense
@@ -642,8 +643,8 @@ def check(ref, producers):
         choose: mov __dso_handle(%rip),%eax
                 ret
         .section .data.dead,"aw",@progbits
-        .weak __rela_iplt_end
-        .quad __rela_iplt_end
+        .weak __rel_iplt_end
+        .quad __rel_iplt_end
     """)
     supplied = assemble("supplied", """
         .data
@@ -1717,7 +1718,7 @@ def check(ref, producers):
         run(ref, "--check", "local-names", *inputs, failure="image does not satisfy")
         rejected += 2
     # A weak reference can still denote a nonzero, linker-provided value.
-    for spelling in ["_DYNAMIC", "__rela_iplt_end",
+    for spelling in ["_DYNAMIC", "__rel_iplt_end",
                      "__GNU_EH_FRAME_HDR", "__start_payload", "__stop_payload"]:
         reserved = assemble("reserved", f"""
             .weak {spelling}
@@ -1838,6 +1839,7 @@ def main():
             check_localized(ref, producers)
             check_anonymous(ref, producers)
             check_boundaries(ref, producers)
+            check_iplt(ref, producers)
             check_sharing(ref, producers)
             check_pooling(ref)
             check_dense(ref, producers)

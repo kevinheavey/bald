@@ -730,7 +730,7 @@ def LinkOptions.marked (opt : LinkOptions) (name : List Nat) :=
   opt.markers.any fun m => m.name.bytes == name
 
 def LinkOptions.privateMarker (opt : LinkOptions) (name : List Nat) :=
-  opt.marked name && LinkArrays.boundary name
+  opt.marked name && (LinkArrays.boundary name || LinkReserved.iplt name)
 
 def LinkOptions.concealed (opt : LinkOptions) (name : List Nat) :=
   opt.privateMarker name || opt.hidden.contains name
@@ -778,7 +778,7 @@ structure Job where
   j.propertyCount + (if j.options.riscvAttributes.isEmpty then 0 else 1)
 
 /-- Merge declarations by spelling, independently of the winning definition.
-An explicit script or private callback boundary is hidden. Otherwise
+An explicit script or private array or IPLT boundary is hidden. Otherwise
 INTERNAL precedes HIDDEN, then PROTECTED, then DEFAULT. -/
 def Job.visibility (j : Job) (name : List Nat) : Nat :=
   let requests := (select j.source.input).flatMap Object.visibility

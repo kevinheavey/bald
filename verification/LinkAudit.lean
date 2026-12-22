@@ -29,12 +29,15 @@ def labelMatchesBy (find : Resolve) (p : Part) (sym : Symbol) : Bool :=
 def labelMatches (j : Job) := labelMatchesBy (lookup j.source.input)
 
 /-- GNU ld can retain internal and hidden globals. LLD can
-localize them. Only explicit script localization can clear a global's st_other. -/
+localize them. The GNU script can also localize names through PROVIDE_HIDDEN. -/
 private def localized (other : Nat) (s : Symbol) :=
   (other%4 == 1 || other%4 == 2) && s.binding == 0 && s.other == other
 
 private def scriptLocal (j : Job) (other : Nat) (s : Symbol) :=
-  other == 2 && j.options.hidden.contains s.name && s.binding == 0 && s.other == 0
+  s.binding == 0 && s.other == 0 && ((other == 2 && j.options.hidden.contains s.name) ||
+    -- The default GNU script also applies PROVIDE_HIDDEN to an
+    -- existing definition of either IPLT boundary.
+    (j.options.script.isNone && LinkReserved.iplt s.name))
 
 /-- A linker may clear a local input's visibility. Preserve the upper
 bits, including the ELFv2 local-entry offset, in either case. -/
@@ -235,12 +238,12 @@ def placeParts (j : Job) (b : ByteArray)
     if provided.contains defn.name.bytes then
       let header := defn.name.bytes == "__ehdr_start".toList.map Char.toNat
       let localizedHeader := header || defn.name.bytes == "__executable_start".toList.map Char.toNat
-      let array := j.options.privateMarker defn.name.bytes
+      let privateName := j.options.privateMarker defn.name.bytes
       let matchesBoundary := f.symbols.toList.filter fun s => s.name == defn.name.bytes &&
-        (s.binding != 0 || localized other s || array || (localizedHeader && (header || s.other == 2)))
+        (s.binding != 0 || localized other s || privateName || (localizedHeader && (header || s.other == 2)))
       let [a] := matchesBoundary | throw "missing or ambiguous linker-defined symbol"
       need (a.kind == 0 && a.binding ≤ 1 &&
-        (a.other == other || (array && a.binding == 0 && a.other == 0) ||
+        (a.other == other || (privateName && a.binding == 0 && a.other == 0) ||
           (localizedHeader && a.binding == 0 && a.other == 2 && other == 0)) &&
         (a.sect == outputAbs b || (a.sect > 0 && a.sect < f.sections.size)) &&
         a.value == defn.value && a.size == 0) "stale linker-defined symbol"

@@ -50,14 +50,19 @@ def dataPage (ls : List Program) : Nat :=
     max n (if p.flags &&& 1 != 0 then up stop else stop)) 0
   if last % 8 == 0 then up last else last + page
 
-/-- An empty range has no loaded bytes. Bald anchors both endpoints
-at the first executable load. GNU ld places them among the callback
-arrays at the start of writable data or its corresponding page. -/
+def headerLoad (ps : List Program) :=
+  ps.find? fun p => p.segment.kind == 1 && p.segment.offset == 0 && p.segment.filesz ≥ 64
+
+/-- An empty range has no loaded bytes. The ordinary reference and
+Bald in LLD mode use the first executable load. LLD also uses the
+header address. GNU ld places empty ranges among the callback arrays
+at the start of writable data or its corresponding page. -/
 def value (programs : List Program) (z : Spec) : Nat :=
   let ls := programs.filter fun p => p.segment.kind == 1
   let base := fun flag => (ls.find? (fun p => p.flags &&& flag != 0)).map (·.segment.vaddr)
   match z.anchor with
   | .code => (base 1).getD 0
+  | .header => ((headerLoad ls).map (·.segment.vaddr)).getD 0
   | .data => (base 2).getD (dataPage ls) + z.offset
 
 end EmptyArrays

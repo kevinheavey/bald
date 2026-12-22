@@ -732,6 +732,24 @@ names other meanings. For example, GNU ld can round `_end` up to the next
 page after a text-only image. [The boundary tests](../verification/link_reference_boundaries.py)
 check that such a mismatch fails the audit.
 
+### Empty IPLT relocations
+
+Freestanding x86-64 startup code can walk a range of indirect function
+relocations using `__rela_iplt_start` and `__rela_iplt_end`. The
+ordinary static linker has [no IFUNC winners](../verification/LinkReferenceIpltProofs.lean).
+After normal archive selection, it supplies any missing, referenced
+endpoints as hidden absolute symbols. Both point at the ELF header,
+so an entirely synthesized range has no entries. This rule applies
+without a placement script and leaves input definitions in place.
+
+The [tests](../verification/link_reference_iplt.py) compare ordinary,
+weak and archive-provided definitions. GNU ld uses the end of the
+header load rounded up to eight bytes, even when the last note is
+only four-byte aligned. Its default script can localize existing
+definitions. The full and stripped audits check the relocated
+addresses against the load map. Two equal but misplaced endpoints
+fail that check.
+
 ### Named section ranges
 
 A freestanding C program can collect entries from several translation
@@ -849,13 +867,14 @@ reversed priorities, and audit changed pointers and section metadata.
 Startup code can name all three ranges even when some are
 [empty](../verification/LinkReferenceEmpty.lean). If no contribution
 survives archive and COMDAT selection, the two generated endpoints
-are equal. Lean and Bald use the address of the first executable load.
-The [auditor](../verification/LinkReferenceEmptyAudit.lean) also accepts
-GNU ld's convention of placing empty ranges at the start of writable
+are equal. Lean and Bald in LLD mode use the address of the first
+executable load. The [auditor](../verification/LinkReferenceEmptyAudit.lean)
+also accepts LLD's header address and GNU ld's convention of placing
+empty ranges at the start of writable
 data, after any earlier arrays. Without a writable load it computes
 the corresponding address from the ends of text and read-only data.
-One convention must account for every generated empty endpoint in
-the image, including in a stripped audit.
+One convention must account for every generated empty array and IPLT
+endpoint in the image, including in a stripped audit.
 
 The [input and ordering proofs](../verification/LinkReferenceArrayProofs.lean)
 cover retention, numeric priorities, ties and emitted ELF section types.

@@ -11,6 +11,7 @@ import LinkPicOperandProofs
 import LinkPicOffsetProofs
 import LinkPicBootstrap
 import LinkReferenceEmptyProofs
+import LinkReferenceIpltProofs
 import LinkReferenceLegacyProofs
 import LinkReferenceOrderProofs
 import LinkReferenceUnwindProofs
@@ -179,6 +180,7 @@ run_cmd do
       ``Packing.Buckets.equivalent, ``Packing.Buckets.compiled,
       ``Relr.Elf.number_direct,
       ``LinkObjects.input_order, ``LinkObjects.priority_plan,
+      ``Iplt.no_resolver, ``Iplt.hidden, ``Iplt.published, ``Iplt.empty_range,
       ``EmptyArrays.supplied, ``EmptyArrays.equal, ``EmptyArrays.hidden, ``EmptyArrays.published, ``EmptyArrays.audited,
       ``Arrays.selected, ``Arrays.source, ``Arrays.ordered, ``Arrays.typed, ``Arrays.header, ``Arrays.dense, ``Arrays.callback,
       ``Arrays.callback_at, ``Arrays.legacy_entries, ``Arrays.legacy_callback,
