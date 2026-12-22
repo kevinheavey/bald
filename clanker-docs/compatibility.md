@@ -1812,6 +1812,13 @@ mold's `arch-ppc64v1.cc` and GNU ld.
 
 - **Function descriptors.** `DT_PPC64_OPD`/`DT_PPC64_OPDSZ` are not
   written.
+- **References to `.opd+N`.** Splitting `.opd` moves these to a local
+  function symbol or an added section symbol, never to the global function
+  at that descriptor. GCC's virtual thunks jump with `b .opd+N` and no
+  `nop`; bound to a preemptible global in a shared library, the jump went
+  through a PLT stub that overwrote the TOC pointer the thunk's caller had
+  saved. An object whose other tables number symbols (`SHT_REL`, `SHT_CREL`,
+  address significance, call graph profile) keeps its `.opd` whole instead.
 - **IFUNC.** Addresses are `.igot` descriptor slots filled via
   `R_PPC64_JMP_IREL`. An IFUNC a library exports and calls is bound locally
   (GNU ld leaves it preemptible).
@@ -1851,7 +1858,9 @@ mold's `arch-ppc64v1.cc` and GNU ld.
   `larl f@PLT` publishes a canonical PLT entry, as GNU ld does. An explicit
   `larl f@PLT` for a protected import uses an ordinary PLT entry.
 - **Undefined weak addresses.** GNU-mode LARL rewrites keep the addend (LAY,
-  LGFI or LLILF); GNU ld writes zero regardless of addend.
+  LGFI or LLILF); GNU ld writes zero regardless of addend. `larl f@PLT` and
+  `brasl f@PLT` are rewritten too when `f` has no PLT entry: the distance to
+  zero wraps in an image above 4 GiB, and a static PIE moves.
 - **PLT/GOT.** mold's 48-byte PLT0 and 16-byte entries. `.got` has three
   reserved words with `_DYNAMIC` first; a PIE's `.got[0]` gets a RELATIVE
   record as in GNU ld (lld leaves it link-time).
