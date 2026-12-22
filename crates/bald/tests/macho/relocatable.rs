@@ -903,3 +903,34 @@ fn r_merges_its_own_output_after_pruning_frames() {
     assert_eq!(direct.iter().filter(|l| l.contains("FDE")).count(), 4, "{direct:?}");
     assert_eq!(frames(&t.link_to_ok("nr.dylib", &[&nested], &platform)), direct);
 }
+
+/// Merged image info leaves the labels of the other inputs' records inside
+/// the section, however often the result is merged again.
+#[test]
+fn r_keeps_image_info_labels_inside_the_merged_record() {
+    let Some(t) = Md::with_tools() else { return };
+    let object = |name: &str| {
+        t.compile(
+            &["clang", "-target", "arm64-apple-macos12"],
+            &format!("{name}.s"),
+            &format!(
+                ".section __DATA,__objc_imageinfo,regular,no_dead_strip\n{name}_info:\n.long 0\n.long 64\n\
+                 .data\n.globl _{name}\n_{name}:\n.quad 1\n.subsections_via_symbols\n"
+            ),
+            &[],
+        )
+    };
+    let relocatable = ["-r", "-arch", "arm64"];
+    let mut merged = object("i0");
+    for round in 1..4 {
+        let next = object(&format!("i{round}"));
+        merged = t.link_to_ok(&format!("m{round}.o"), &[&next, &merged], &relocatable);
+        let image = std::fs::read(&merged).unwrap();
+        let info = section(&image, "__objc_imageinfo").unwrap();
+        assert_eq!(info.size, 8);
+        for symbol in symbol_table(&image).iter().filter(|s| s.name.ends_with("_info")) {
+            assert!((info.address..=info.address + 8).contains(&symbol.n_value), "{} is outside", symbol.name);
+        }
+    }
+    t.link_to_ok("info.dylib", &[&merged], &["-arch", "arm64", "-platform_version", "macos", "12.0", "12.0", "-dylib"]);
+}
