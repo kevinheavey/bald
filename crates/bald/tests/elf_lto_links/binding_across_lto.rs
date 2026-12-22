@@ -358,3 +358,34 @@ fn lld_static_cxx_throw_from_a_gcc_ir_archive_member_is_caught() {
     let run = Command::new(case.dir.join("eh.out")).checked_output();
     assert_eq!(String::from_utf8_lossy(&run.stdout), "caught 43 3\n", "the LTO object's FDEs must follow crtbeginT.o");
 }
+
+/// GCC's plugin cannot keep a `--wrap` name out of optimization, so in the
+/// ld.lld personality a call from one GCC IR object to another's definition
+/// may bypass `__wrap_foo` while address-taken uses still reach it. Bald
+/// warns then, and stays silent when only native code calls the IR
+/// definition, which it wraps fully.
+#[test]
+fn lld_wrap_of_a_name_gcc_ir_defines_and_calls_warns() {
+    let Some(case) = have(&["gcc"]).then(Case::new) else { return };
+    skip_unless!(have_gcc_lto(&case.dir));
+    case.compile("gcc", &["-flto"], "d.c", "int foo(int x) { return x * 10; }\nint __wrap_foo(int x) { return -x; }\n");
+    let caller = "#include <stdio.h>\nint foo(int);\nint main(void) { printf(\"%d\\n\", foo(2)); return 0; }\n";
+    case.compile("gcc", &["-flto"], "m.c", caller);
+    case.dir.write("n.c", caller);
+    ok(Command::new("gcc").args(["-O0", "-c", "n.c", "-o", "n.o"]).current_dir(&case.dir), "gcc");
+    let bald = format!("-B{}/", case.dir.join("bald").display());
+    let link = |main: &str| {
+        let out = command_in("gcc", &case.dir)
+            .args(["-fuse-ld=lld", &bald, "-O2", "-flto", "-Wl,--wrap=foo", "-o", "w.out", main, "d.o"])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stderr).into_owned()
+    };
+    let ir = link("m.o");
+    assert!(ir.contains("warning: --wrap=foo: d.o defines foo in GCC LTO IR"), "{ir}");
+    let native = link("n.o");
+    assert!(!native.contains("--wrap=foo"), "{native}");
+    let run = Command::new(case.dir.join("w.out")).checked_output();
+    assert_eq!(String::from_utf8_lossy(&run.stdout), "-2\n", "a native call reaches __wrap_foo");
+}

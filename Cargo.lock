@@ -10225,6 +10225,7 @@ dependencies = [
  "bald-lto-resolution",
  "bald-lto-saved-objects",
  "bald-lto-symbols",
+ "bald-lto-wrap",
  "bald-par",
  "bald-resolve-extract",
  "bald-resolve-extract-globs",
