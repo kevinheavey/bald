@@ -15,7 +15,7 @@ for the resolver have a more restrictive relocation vocabulary. -/
 def dedicated (x : TlsUse.Image) :=
   let j := x.job
   let service := fun i => 0 < i && j.imports[i-1]? == some TlsUse.service
-  j.now && !x.sites.isEmpty && x.localSites.isEmpty && !j.exports.any (·.kind == 6) &&
+  j.now && !x.sites.isEmpty && x.localSites.isEmpty && x.staticSites.isEmpty && !j.exports.any (·.kind == 6) &&
     j.pointers.isEmpty && j.fixups.pointers.isEmpty &&
     j.imports.all (fun a => a.kind == 6 || a == TlsUse.service) &&
     j.jumps.all service && j.fixups.slots.all service
@@ -30,7 +30,7 @@ def Allowed (x : TlsUse.Image) (o : Image) (r : Record) :=
       o.ver.entries[r.index]? = some none)
 
 def Typed (x : TlsUse.Image) (o : Image) (rs : List Record) :=
-  x.job.now = true ∧ x.localSites.isEmpty = true ∧ x.sites ≠ [] ∧
+  x.job.now = true ∧ x.localSites.isEmpty = true ∧ x.staticSites.isEmpty = true ∧ x.sites ≠ [] ∧
   o.src.elfType = 3 ∧ o.dir.soname = x.job.soname ∧ o.dir.needed = x.job.needed ∧
   o.dir.needed = TlsUse.needed x.direct x.job ∧
   Relr.Dynamic.Lazy.eager policy o.dir.ts = true ∧ Relr.Dynamic.validTags 62 false o.dir.ts true = true ∧

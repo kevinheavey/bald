@@ -1,4 +1,5 @@
 import LinkReferenceDynamicTlsPublic
+import LinkReferenceDynamicTlsStatic
 import LinkReferenceDynamicTlsScope
 
 /-! Reopen the consumer's physical symbol and relocation tables. Check
@@ -85,6 +86,7 @@ structure Certificate (x : Image) (b : ByteArray) where
   accesses : Accesses x b
   ordinary : Ordinary x b
   privateTls : TlsLocal.Installed x b obj
+  staticTls : TlsLocal.StaticInstalled x b obj
   publicTls : Public.Installed x b obj
   calls : Calls x.job x.layout.spots b
   frames : Frames.check x.job.ranges b true
@@ -103,11 +105,12 @@ def audit (x : Image) (b : ByteArray) : Except String (Certificate x b) := do
           if same : actual = requests x then
             if sites : Accesses x b then
               if ordinary : Ordinary x b then
-                if ld : TlsLocal.Installed x b o ∧ Public.Installed x b o then
+                if ld : TlsLocal.Installed x b o ∧ TlsLocal.StaticInstalled x b o ∧
+                    Public.Installed x b o then
                   if plt : Calls x.job x.layout.spots b then
                     if frames : Frames.check x.job.ranges b true then
                       let scope ← Dependencies.check x o
-                      return ⟨o,h,pub,ok,prot.down,by rw [rs,same],sites,ordinary,ld.1,ld.2,plt,
+                      return ⟨o,h,pub,ok,prot.down,by rw [rs,same],sites,ordinary,ld.1,ld.2.1,ld.2.2,plt,
                         frames,scope⟩
                     throw "invalid TLS consumer unwind table"
                   throw "invalid TLS resolver PLT"

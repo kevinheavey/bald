@@ -46,6 +46,7 @@ theorem moduleRow (hu : u ∈ x.localSites) :
   apply List.mem_append_right
   apply List.mem_append_left
   apply List.mem_append_left
+  apply List.mem_append_left
   simp only [TlsUse.moduleRows,TlsUse.privateSlots,List.map_map,List.mem_map,
     List.mem_eraseDups,Function.comp_apply,TlsUse.row,tuple]
   exact ⟨_,⟨u,hu,rfl⟩,rfl⟩

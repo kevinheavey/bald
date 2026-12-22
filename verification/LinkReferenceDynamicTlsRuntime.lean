@@ -17,6 +17,10 @@ def lower (ms : List Module) (o : Relr.Dynamic.Mixed.Image) (cfg : Config)
   if ![16,17,18,36].contains r.kind then return ⟨r.offset,other r⟩
   if r.index == 0 && r.kind == 16 then
     return ⟨r.offset,.data (Relr.Dynamic.Runtime.word own)⟩
+  if r.index == 0 && (r.kind == 18 || r.kind == 36) then
+    let some m := ms.find? (·.id == own) | throw "missing private TLS module"
+    let block : Block := ⟨0,own,m.delta,[]⟩
+    return ⟨r.offset,.data (Relr.Dynamic.Runtime.Group.encoding cfg block r 0)⟩
   let some s := o.raw[r.index]? | throw "missing TLS symbol"
   let some w := lookup ms s.name | throw "missing TLS provider"
   let block : Block := ⟨0,w.id,w.delta,[]⟩
@@ -38,11 +42,11 @@ DSO's own public definitions, then the direct dependencies. Local
 dynamic accesses still use the owner's module ID unconditionally. -/
 def modules (c : Certificate x b) (own delta : Nat) (preload : List Module) :=
   let m := Public.self b c.obj own delta
-  preload ++ (if m.defs.isEmpty then [] else [m]) ++ x.modules
+  preload ++ (if m.defs.isEmpty && x.staticSites.isEmpty then [] else [m]) ++ x.modules
 
 def Origin (c : Certificate x b) (own delta : Nat) (m : Module) :=
   TlsUse.Dso.Provides m ∨
-    (m = Public.self b c.obj own delta ∧ m.defs ≠ [] ∧
+    (m = Public.self b c.obj own delta ∧ (m.defs ≠ [] ∨ x.staticSites ≠ []) ∧
       0 < m.id ∧ m.id < 2^64 ∧ m.segment.memsz ≤ m.delta ∧ m.delta < 2^64 ∧
       m.delta % m.align = 0)
 

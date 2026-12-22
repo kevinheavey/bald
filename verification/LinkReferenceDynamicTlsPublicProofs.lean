@@ -59,7 +59,7 @@ theorem Runtime.resolution (t : Trace c cfg) (mem : d ∈ Public.definitions c.o
   have live : (Public.self b c.obj t.own t.delta).defs.isEmpty = false :=
     List.isEmpty_eq_false_iff.mpr (List.ne_nil_of_mem mem)
   rw [t.ordered,modules]
-  simp only [live,Bool.false_eq_true,ite_false,append,singleton c mem]
+  simp only [live,Bool.false_and,Bool.false_eq_true,ite_false,append,singleton c mem]
   cases lookup t.preload d.name <;> rfl
 
 theorem Runtime.preempted (t : Trace c cfg) (mem : d ∈ Public.definitions c.obj)

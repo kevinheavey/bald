@@ -199,6 +199,7 @@ import LinkReferenceDynamicRustStdProofs
 import LinkReferenceDynamicHandleProofs
 import LinkReferenceDynamicDtv
 import LinkReferenceDynamicTlsLocalRuntime
+import LinkReferenceDynamicTlsStaticProofs
 import LinkReferenceDynamicTlsCompareProofs
 import LinkReferenceDynamicRuntimePrivateProofs
 import LinkReferenceDynamicRuntimeLeafProofs
@@ -523,6 +524,8 @@ run_cmd do
     ``LinkReference.Dynamic.TlsUse.pltTarget, ``LinkReference.Dynamic.TlsUse.gotTarget,
     ``LinkReference.Dynamic.TlsLocal.directCall, ``LinkReference.Dynamic.TlsLocal.indirectCall,
     ``LinkReference.Dynamic.TlsLocal.moduleRow, ``LinkReference.Dynamic.TlsLocal.tupleLoaded,
+    ``LinkReference.Dynamic.TlsLocal.staticRow, ``LinkReference.Dynamic.TlsLocal.staticWords,
+    ``LinkReference.Dynamic.TlsLocal.staticRead, ``LinkReference.Dynamic.TlsLocal.staticByte,
     ``LinkReference.Dynamic.TlsLocal.delivered, ``LinkReference.Dynamic.TlsUse.Runtime.wordsAt,
     ``LinkReference.Dynamic.TlsCompare.caller, ``LinkReference.Dynamic.TlsCompare.preserved,
     ``LinkReference.Dynamic.TlsCompare.loadedBody,

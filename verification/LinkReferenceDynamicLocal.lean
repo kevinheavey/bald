@@ -1,6 +1,6 @@
 import LinkReferenceDynamicExecTls
 import LinkReferenceDynamicIndirect
-import LinkReferenceDynamicTlsLocalInput
+import LinkReferenceDynamicTlsStaticInput
 
 /-! Direct binding is possible for local definitions and definitions
 in the main executable. An absolute pointer still needs a load bias,
@@ -36,6 +36,11 @@ inductive Action where
   | tls (use : ExecTls.Use)
   | imported (use : TlsUse.Use) (helper : Nat)
   | privateTls (use : TlsLocal.Access) (helper : Nat)
+  | staticTls (use : TlsLocal.StaticAccess)
+
+def Action.staticUse : Action → Option TlsLocal.StaticAccess
+  | .staticTls u => some u
+  | _ => none
 
 def Action.importedUse : Action → Option TlsUse.Use
   | .imported u _ => some u
@@ -89,7 +94,7 @@ structure Span where
 
 def Action.span : Action → Span
   | .tls u => ⟨u.source,u.start,u.stop⟩
-  | .imported u _ | .privateTls u _ => ⟨".text",u.start,u.stop⟩
+  | .imported u _ | .privateTls u _ | .staticTls u => ⟨".text",u.start,u.stop⟩
   | .dynamic r n =>
     if r.call then ⟨".text",r.offset-n,r.offset+4⟩ else ⟨r.source,r.offset,r.offset+8⟩
   | .got r | .lea r => ⟨".text",r.offset-r.operand.opcode.length,r.offset+r.operand.width⟩

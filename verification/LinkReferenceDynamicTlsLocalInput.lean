@@ -49,15 +49,21 @@ def Access.indirect (u : Access) (i : Nat) : Dynamic.Access := ⟨u.callField,i,
 
 def Access.offset (u : Access) (m : Map) := addr m u.label - tlsBase m + u.withinPart
 
+def targetByte (gs : List Batch.Group) (t : Location) (addend : Int) :
+    Except String (Nat × Nat) := do
+  let some g := gs.find? (·.piece.label == t.label) | throw "missing local TLS definition"
+  let some x := g.slots.find? (fun p => p.addr ≤ t.value && t.value < p.addr+p.part.size)
+    | throw "missing local TLS contribution"
+  need (LinkObjects.isTls x.part.flags) "expected private STT_TLS"
+  let v := (t.value : Int) + addend
+  need (x.addr ≤ v && v < x.addr+x.part.size) "local TLS addend outside contribution"
+  return (v.toNat,g.piece.content.getD v.toNat 0)
+
 def decode (b : ByteArray) (f : FileInfo) (gs : List Batch.Group) (text : Section)
     (locate : Objects.Symbol → Except String Location) (r : Record) (k : Nat) :
     Except String Access := do
   let some sym := f.symbols[r.index]? | throw "bad local TLS symbol"
   let t ← locate sym
-  let some g := gs.find? (·.piece.label == t.label) | throw "missing local TLS definition"
-  let some x := g.slots.find? (fun p => p.addr ≤ t.value && t.value < p.addr+p.part.size)
-    | throw "missing local TLS contribution"
-  need (LinkObjects.isTls x.part.flags) "expected private STT_TLS"
   let q := text.start+r.offset
   let gd := r.kind == 19
   let lookup := gd || r.kind == 20
@@ -72,9 +78,8 @@ def decode (b : ByteArray) (f : FileInfo) (gs : List Batch.Group) (text : Sectio
       number b (q-3) 3 == 0x3d8d48 &&
       ((k == 4 && number b (q+4) 5 == 0xe8) ||
         (viaGot k && number b (q+4) 6 == 0x15ff))) "invalid local-dynamic instruction sequence"
-  let v := (t.value : Int) + if lookup then 0 else LinkLayout.signed64 r.addend
-  need (x.addr ≤ v && v < x.addr+x.part.size) "local TLS addend outside contribution"
-  return ⟨r.offset,r.index,r.addend,lookup,t.label,v.toNat,g.piece.content.getD v.toNat 0,k,gd⟩
+  let (v,initial) ← targetByte gs t (if lookup then 0 else LinkLayout.signed64 r.addend)
+  return ⟨r.offset,r.index,r.addend,lookup,t.label,v,initial,k,gd⟩
 
 def accesses (b : ByteArray) (f : FileInfo) (gs : List Batch.Group) (text : Section)
     (locate : Objects.Symbol → Except String Location) (rs : List Record) (helper : Nat) :

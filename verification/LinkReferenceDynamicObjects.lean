@@ -157,10 +157,13 @@ def references (syms : Symbols) (gs : List Group) (pie : Bool) (binding : LocalB
   let (relaxed,rows) ← if pie then
       ExecTls.separate f gs target x.addr syms.imports resolveTls rows
     else pure ([],rows)
+  let (fixed,rows) ← if pie then pure ([],rows)
+    else TlsLocal.separateStatic b f.info gs target resolveTls rows
   let (ld,rest) ← if !pie && syms.imports.contains TlsUse.service then
       TlsLocal.separate b f.info gs target resolveTls rows
     else pure ([],rows)
   let (uses,ordinary) ← TlsUse.separate b f.info target syms.imports (if pie then [] else syms.exports) rest
+  let localSlots := fixed.map fun u => Action.staticTls {u with field := x.addr+u.field}
   let privateUses := ld.map fun u => Action.privateTls {u with field := x.addr+u.field} helper
   let imported := uses.map fun u => Action.imported {u with field := x.addr+u.field} helper
   let result ← ordinary.mapM fun p => do
@@ -220,7 +223,7 @@ def references (syms : Symbols) (gs : List Group) (pie : Bool) (binding : LocalB
       need (([".data",".data.rel.ro"].contains (family x.part) || array) && off+8 ≤ target.size && k == 1)
         "expected in-range R_X86_64_64 import"
     return .dynamic ref 0
-  return relaxed.map Action.tls ++ privateUses ++ imported ++ result
+  return relaxed.map Action.tls ++ privateUses ++ localSlots ++ imported ++ result
 
 def entry (interp : Option Name) (syms : Symbols) (gs : List Group) (name : String) :
     Except String (Option (Name × Nat)) :=
@@ -240,6 +243,7 @@ structure Input where
   tls : List ExecTls.Use
   imported : List TlsUse.Use
   localSites : List TlsLocal.Access
+  staticSites : List TlsLocal.StaticAccess
   handle : Option Nat
 
 def Input.bases (x : Input) (m : Map) := x.groups.flatMap (Group.bases m)
@@ -303,7 +307,7 @@ def assemble (soname : Name) (version interp : Option Name) (files : List Object
      properties := Properties.merge (files.map ObjectFile.owner) (boot.space != 0),
      imports := syms.imports, weakImports := syms.weak, calls, pointers, startup, libraries := sources,
      needed := providers.map (·.dir.soname)}
-  return ⟨j,files,gs,tls,imported,sites.filterMap Action.localUse,storage.map Handle.offset⟩
+  return ⟨j,files,gs,tls,imported,sites.filterMap Action.localUse,sites.filterMap Action.staticUse,storage.map Handle.offset⟩
 
 def inputs (soname : Name) (version interp : Option Name) (objects libs runtime : List ByteArray)
     (boot : Startup := {}) (script : VersionScript := {}) (binding : LocalBinding := .ordinary) :

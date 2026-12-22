@@ -39,7 +39,7 @@ theorem fetched {f : File} {p v : Nat} (eq : read f p 8 = word v) (lt : v < 2^64
   rw [peek,eq,word,Nat.mod_eq_of_lt lt]
   exact Relr.octetsValue 8 v lt
 
-private theorem descriptor {f : File} {p a d : Nat}
+theorem descriptor {f : File} {p a d : Nat}
     (eq : read f p 16 = word a ++ word d) (ha : a < 2^64) (hd : d < 2^64) :
     (peek 8 f p,peek 8 f (p+8)) = (a,d) := by
   have pair (n m : Nat) : read f p (n+m) = read f p n ++ read f (p+n) m := by

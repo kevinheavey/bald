@@ -5,15 +5,17 @@ from contextlib import chdir
 from pathlib import Path
 import struct
 import subprocess
+import sys
 import tempfile
 
 from link_dynamic import sections
 from link_dynamic_objects import link
 from link_dynamic_tls_indirect import build
-from link_libc import ARGS, exercise
+from link_dynamic_tls_private import DATA, OPTIONS, SLOTS, USE, observe
+from link_libc import ARGS, INTERP, exercise
 from link_reference_frame_audit import without_sections
 from link_reference_tls import tls_header
-from link_reference_tools import rela_entries, require, run
+from link_reference_tools import at, rela_entries, require, run, symbol_name
 
 
 LIBRARY = """
@@ -98,15 +100,81 @@ def redirects(ref, data, kind, args, out):
                 failure="different private TLS dependency")
 
 
+def damaged_objects(ref, opts, kind):
+    src = Path("private.o").read_bytes()
+    sec = sections(src)
+    rels = list(rela_entries(src, sec, ".rela.text.where"))
+    text = sec[".text.where"][0]
+    expected = 22 if kind == 18 else 34
+    [(r, off, _, _, _)] = [row for row in rels if row[2] == expected]
+    points = [r+16, r+15, text+off-1, text+off]
+    if kind == 36:
+        [marker] = [row[0] for row in rels if row[2] == 35]
+        points.extend([marker, marker+12, marker+16, text+off+4])
+        d = list(rela_entries(src, sec, ".rela.text.value"))
+        require(any(row[2] == 21 for row in d), d)
+        points.extend(row[0]+20 for row in d if row[2] == 21)
+    for pos in points:
+        bad = bytearray(src)
+        bad[pos] ^= 1
+        Path("wrong.o").write_bytes(bad)
+        run(ref, "-o", "invalid", *opts[:-1], "wrong.o", failure="uncaught exception")
+        require(not Path("invalid").exists(), ("accepted malformed private TLS access", pos))
+
+
+def damaged_output(ref, opts, data, kind):
+    sec = sections(data)
+    symbols, length = sec[".dynsym"]
+    [address] = [struct.unpack_from("<Q", data, symbols+24*i+8)[0] for i in range(length//24)
+                 if symbol_name(data, sec, i, True) == b"where"]
+    src = Path("private.o").read_bytes()
+    [field] = [r[1] for r in rela_entries(src, sections(src), ".rela.text.where") if r[2] in (22, 34)]
+    pc = at(data, address+field)
+    pos = next(r[0] for r in rela_entries(data, sec, ".rela.dyn") if r[2] == kind and r[3] == 0)
+    for offset in [pc-1, pc, pos+12, pos+16] + ([pc+4] if kind == 36 else []):
+        bad = bytearray(data)
+        bad[offset] ^= 1
+        Path("broken.so").write_bytes(bad)
+        run(ref, "--check", "broken.so", *opts, failure="uncaught exception")
+
+
+def private_only(ref, tools, cc, flag):
+    # No dynamic STT_TLS or resolver can supply this module's base.
+    build(cc, "only.o", [flag, "-ffunction-sections", "-fdata-sections"], """
+static __thread volatile int zero __attribute__((aligned(64)));
+static __thread int dead __attribute__((used)) = 99;
+int set(void) { return zero += 21; }
+""")
+    opts = ["-shared", "-soname", "only.so", "--gc-sections", "-z", "now", "only.o"]
+    for i, tool in enumerate([ref, *tools]):
+        out = Path(f"private-{i}.so")
+        out.unlink(missing_ok=True)
+        if tool == ref:
+            link(ref, out, opts)
+        else:
+            run(tool, "-o", out, "--eh-frame-hdr", *opts)
+        require(" TLS " not in run("readelf", "--dyn-syms", "-W", out), "published private TLS")
+        require(tls_header(out.read_bytes())[2:4] == (0, 4), "dead TLS survived collection")
+        code = "import ctypes, sys; f=ctypes.CDLL(sys.argv[1]).set; print(f(), f())"
+        require(run(sys.executable, "-c", code, out.resolve()).strip() == "21 42", out)
+
+
 def providers(ref, tools, cc, flag, kind):
+    private_only(ref, tools, cc, flag)
     build(cc, "private.o", [flag, "-ffunction-sections", "-fdata-sections"], LIBRARY)
     build(cc, "main.o", ["-fPIE"], MAIN)
     args = ["-rpath", "$ORIGIN", *ARGS, "main.o"]
     lib = Path("private.so")
     opts = ["-shared", "-soname", lib, "private.o"]
     out = Path("client")
-    for i, tool in enumerate(tools):
-        run(tool, "--eh-frame-hdr", "-o", lib, *opts)
+    damaged_objects(ref, opts, kind)
+    for i, tool in enumerate([ref, *tools]):
+        if tool == ref:
+            lib.unlink(missing_ok=True)
+            link(ref, lib, opts)
+            damaged_output(ref, opts, lib.read_bytes(), kind)
+        else:
+            run(tool, "--eh-frame-hdr", "-o", lib, *opts)
         data = lib.read_bytes()
         mutations(ref, data, args, kind)
         lib.write_bytes(without_sections(data))
@@ -120,6 +188,55 @@ def providers(ref, tools, cc, flag, kind):
             run(ref, mode, out, *args, "first.so", "--against", lib)
 
 
+PRIVATE = """
+extern __attribute__((visibility("hidden"))) __thread long s5_local, s5_zero;
+long *MODEL_local(void) { return &s5_local; }
+long *MODEL_zero(void) { return &s5_zero; }
+long MODEL_both(void) { return s5_local + s5_zero; }
+"""
+
+
+def live(ref, tools, root, clang):
+    flags = ["-ffunction-sections", "-fdata-sections"]
+    build("gcc", "vars.o", [], "__thread long s5_x = 42; __thread long s5_y;")
+    build("gcc", "override.o", [], "__thread long s5_local = 91; __thread long s5_zero = 92;")
+    for name, obj in [("tls.so", "vars.o"), ("override.so", "override.o")]:
+        link(ref, name, ["-shared", "-soname", name, obj])
+    build("gcc", "data.o", [*flags, "-fplt"], DATA)
+    build(clang, "use.o", [*flags, "-fno-plt"], USE)
+    for tag, cc, model in [("ie", clang, "-ftls-model=initial-exec"),
+                           ("desc", "gcc", "-mtls-dialect=gnu2")]:
+        build(cc, tag+".o", [*flags, model], (SLOTS + PRIVATE).replace("MODEL", tag))
+    objects = ["data.o", "use.o", "ie.o", "desc.o"]
+    opts = [*OPTIONS, *objects, "tls.so"]
+    for i, tool in enumerate([ref, *tools]):
+        out = Path(f"live-{i}.so")
+        if tool == ref:
+            link(ref, out, opts)
+        else:
+            run(tool, "-o", out, "--eh-frame-hdr", *opts, INTERP)
+        preload = f"{Path('override.so').resolve()}:{out.resolve()}"
+        trace = run("env", f"LD_LIBRARY_PATH={root}", f"LD_PRELOAD={preload}",
+                    sys.executable, Path(__file__).resolve(), "--observe", out.resolve())
+        if tool != ref:
+            continue
+        args = [ref.with_name("DynTlsLocalReplay"), out, "trace", *objects]
+        Path("trace").write_text(trace)
+        run(*args)
+        rows = trace.splitlines()
+        words = list(map(int, rows[1].split()))
+        data = out.read_bytes()
+        sec = sections(data)
+        for kind in [18, 36]:
+            site = next(r[1] for r in rela_entries(data, sec, ".rela.dyn")
+                        if r[2] == kind and r[3] == 0)
+            changed = words.copy()
+            changed[words.index(site) + (2 if kind == 36 else 1)] ^= 1
+            rows[1] = " ".join(map(str, changed))
+            Path("trace").write_text("\n".join(rows)+"\n")
+            run(*args, failure="loaded TLS cells")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("ref", type=Path)
@@ -129,6 +246,7 @@ def main():
     ref = args.ref.resolve()
     tools = ["ld.bfd"] + ([args.bald.resolve()] if args.bald else [])
     with tempfile.TemporaryDirectory() as root, chdir(root):
+        live(ref, tools, root, args.clang)
         for cc in ["gcc", args.clang]:
             providers(ref, tools, cc, "-ftls-model=initial-exec", 18)
             probe = subprocess.run([cc, "-mtls-dialect=gnu2", "-x", "c", "-c", "-o", "/dev/null", "-"],
@@ -139,4 +257,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:2] == ["--observe"]:
+        observe(Path(sys.argv[2]), preload=True, private=True)
+    else:
+        main()

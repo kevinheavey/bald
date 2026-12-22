@@ -795,6 +795,34 @@ and an addend crossing an input boundary. Glibc supplies the module IDs,
 thread placements and resolver addresses. The replay leaves unrelated
 ordinary bindings abstract.
 
+### Private initial-exec and GNU2 descriptors
+
+For local and hidden definitions the [input reader](../verification/LinkReferenceDynamicTlsStaticInput.lean)
+checks GOTTPOFF or a paired GOTPC32_TLSDESC and TLSDESC_CALL. The
+[linker](../verification/LinkReferenceDynamicTlsBatch.lean) reserves
+one word per initial-exec target and two words per descriptor. A
+symbol-zero relocation supplies the offset in the owner's template.
+A descriptor for `_TLS_MODULE_BASE_` has offset zero. The separate
+DTPOFF32 operands select variables within that block.
+
+The [checker](../verification/LinkReferenceDynamicTlsStatic.lean)
+follows each RIP-relative displacement to its assigned slot and
+checks the file byte or zero-filled position. The [proofs](../verification/LinkReferenceDynamicTlsStaticProofs.lean)
+follow the installed words after a compatible call history. The
+module ID selects the owner's thread block even when the search
+order contains earlier definitions. The descriptor proof uses
+glibc's static TLS resolver convention.
+
+The [replay](../verification/link_dynamic_tls_static.py) checks
+the live descriptor and initial-exec words in a DSO using all
+four models. Four threads read and update hidden data while a
+preloaded module exports the same names. Another library has only
+private zero-filled storage after section GC.
+
+```sh
+python3 verification/link_dynamic_tls_static.py "$ref" --bald target/debug/bald-elf
+```
+
 ## Glibc startup
 
 On Linux x86-64 with glibc 2.34 or later, `--glibc` links a PIE

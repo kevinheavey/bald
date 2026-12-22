@@ -47,15 +47,16 @@ def prepare (name : Name) (objects libs runtime : List ByteArray) (now : Bool)
     "expected strong unversioned public TLS definitions"
   let us := x.imported
   let ls := x.localSites
+  let ss := x.staticSites
   need (TlsLocal.complete ls)
     "incomplete shared local-dynamic access"
-  let j := TlsUse.reserve {j with now,runpath,output,needed := TlsUse.needed ds.direct j} us ls
-  let j ← p.frames (TlsUse.layout us ls) x j
-  let m := (TlsUse.layout us ls j).spots
-  need (ls.all fun u => u.lookup || u.offset m < 2^31) "DTPOFF32 overflow"
-  let j := {j with pieces := j.pieces.map (TlsUse.patchLocal m j us ls)}
+  let j := TlsUse.reserve {j with now,runpath,output,needed := TlsUse.needed ds.direct j} us ls ss
+  let j ← p.frames (TlsUse.layout us ls ss) x j
+  let m := (TlsUse.layout us ls ss j).spots
+  need (TlsUse.inRange m ls ss) "DTPOFF32 overflow"
+  let j := {j with pieces := j.pieces.map (TlsUse.patchLocal m j us ls ss)}
   let (expected,descriptors) ← p.place x m
-  return ⟨⟨j,us,ds.modules,ls,ds.direct,TlsUse.service :: abi⟩,0,[],expected,descriptors,x.handle,x.labels⟩
+  return ⟨⟨j,us,ds.modules,ls,ss,ds.direct,TlsUse.service :: abi⟩,0,[],expected,descriptors,x.handle,x.labels⟩
 
 def audit (x : TlsStartup.Image) (b : ByteArray) := TlsStartup.audit x b true
 

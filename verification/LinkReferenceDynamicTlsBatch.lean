@@ -82,7 +82,7 @@ def Inventory.accepts (ds : Inventory) (i : Import) :=
 private GD target. Each fixed second word is installed at link time. -/
 def moduleOffset (j : Job) (us : List Use) := first j + bytesFor (slots us)
 
-abbrev PrivateSlot := Option (String × Nat)
+abbrev PrivateSlot := TlsLocal.PrivateTarget
 
 def privateSlot (u : TlsLocal.Access) : PrivateSlot :=
   if u.gd then some (u.label,u.withinPart) else none
@@ -99,31 +99,61 @@ def privateOffset (j : Job) (us : List Use) (ls : List TlsLocal.Access) (k : Pri
 def moduleRows (j : Job) (us : List Use) (ls : List TlsLocal.Access) : List Rela :=
   (privateSlots ls).map fun k => ⟨".got",privateOffset j us ls k,16,0,0⟩
 
-def extra (j : Job) (us : List Use) (ls : List TlsLocal.Access) (m : Map) :=
-  j.fixups.relas m j.output.packRelative ++ relocations j us ++ moduleRows j us ls
+def staticKeys (ss : List TlsLocal.StaticAccess) :=
+  ((ss.filter (!·.direct)).map (·.key)).eraseDups
 
-def layout (us : List Use) (ls : List TlsLocal.Access) (j : Job) :=
-  planBy (extra j us ls) j
+def staticBytes (ks : List TlsLocal.StaticKey) := (ks.map (·.width)).sum
 
-def reserve (j : Job) (us : List Use) (ls : List TlsLocal.Access) : Job :=
-  let size := moduleOffset j us + 16*(privateSlots ls).length
+def staticStart (j : Job) (us : List Use) (ls : List TlsLocal.Access) :=
+  moduleOffset j us + 16*(privateSlots ls).length
+
+def staticOffset (j : Job) (us : List Use) (ls : List TlsLocal.Access)
+    (ss : List TlsLocal.StaticAccess) (k : TlsLocal.StaticKey) :=
+  let ks := staticKeys ss
+  staticStart j us ls + staticBytes (ks.take (ks.idxOf k))
+
+def staticRows (j : Job) (us : List Use) (ls : List TlsLocal.Access)
+    (ss : List TlsLocal.StaticAccess) (m : Map) : List Rela :=
+  (staticKeys ss).map fun k => ⟨".got",staticOffset j us ls ss k,k.kind,0,privateValue m k.target⟩
+
+def inRange (m : Map) (ls : List TlsLocal.Access) (ss : List TlsLocal.StaticAccess) :=
+  (ls.all fun u => u.lookup || u.offset m < 2^31) &&
+    (ss.all fun u => !u.direct || privateValue m u.key.target < 2^31)
+
+def extra (j : Job) (us : List Use) (ls : List TlsLocal.Access)
+    (ss : List TlsLocal.StaticAccess) (m : Map) :=
+  j.fixups.relas m j.output.packRelative ++ relocations j us ++ moduleRows j us ls ++
+    staticRows j us ls ss m
+
+def layout (us : List Use) (ls : List TlsLocal.Access) (ss : List TlsLocal.StaticAccess) (j : Job) :=
+  planBy (extra j us ls ss) j
+
+def reserve (j : Job) (us : List Use) (ls : List TlsLocal.Access)
+    (ss : List TlsLocal.StaticAccess) : Job :=
+  let size := staticStart j us ls + staticBytes (staticKeys ss)
   let got : Piece := ⟨".got",⟨0,1,3,0,size,0,0,0⟩,8,List.replicate size 0⟩
   let direct := us.map fun u =>
     Direct.mk ".text" u.field ".got" (first j + offsetOf us u.slot) (-4) false
   let ld := (ls.filter (·.lookup)).map fun u =>
     Direct.mk ".text" u.field ".got" (privateOffset j us ls (privateSlot u)) (-4) false
+  let fixed := (ss.filter (!·.direct)).map fun u =>
+    Direct.mk ".text" u.field ".got" (staticOffset j us ls ss u.key) (-4) false
   if size == 0 then j else
-    {j with pieces := j.pieces.filter (·.label != ".got") ++ [got], direct := j.direct ++ direct ++ ld}
+    {j with pieces := j.pieces.filter (·.label != ".got") ++ [got],
+            direct := j.direct ++ direct ++ ld ++ fixed}
 
-def patchLocal (m : Map) (j : Job) (us : List Use) (ls : List TlsLocal.Access) (p : Piece) : Piece :=
-  if ls.isEmpty then p else
+def patchLocal (m : Map) (j : Job) (us : List Use) (ls : List TlsLocal.Access)
+    (ss : List TlsLocal.StaticAccess) (p : Piece) : Piece :=
+  if ls.isEmpty && ss.isEmpty then p else
   if p.label == ".got" then
     let ws := (privateSlots ls).map fun k =>
       Relr.FileHistory.word 8 false (privateOffset j us ls k+8) (privateValue m k)
     {p with content := patched p.content ws}
   else if p.label != ".text" then p else
   let ws := (ls.filter (!·.lookup)).map fun u => Relr.FileHistory.word 4 false u.field (u.offset m)
-  {p with content := patched p.content ws}
+  let ds := (ss.filter (·.direct)).map fun u =>
+    Relr.FileHistory.word 4 false u.field (privateValue m u.key.target)
+  {p with content := patched p.content (ws ++ ds)}
 
 def row (m : Map) (r : Rela) : Record := ⟨addr m r.label+r.offset,r.kind,r.sym,r.addend,false⟩
 
@@ -144,6 +174,7 @@ structure Image where
   sites : List Use
   modules : List Module
   localSites : List TlsLocal.Access
+  staticSites : List TlsLocal.StaticAccess
   direct : List Name
   abi : List Import
 
@@ -152,12 +183,13 @@ def Image.width (x : Image) (r : Record) :=
     (x.job.exports[r.index-(x.job.imports.length+1)]?).map (·.size) |>.getD 0
   else TlsUse.width r
 
-def Image.layout (x : Image) := TlsUse.layout x.sites x.localSites x.job
+def Image.layout (x : Image) := TlsUse.layout x.sites x.localSites x.staticSites x.job
 
 def requests (x : Image) :=
   let m := x.layout.spots
   ordinaryRows x.job m ++ (relocations x.job x.sites).map (row m) ++
     ((moduleRows x.job x.sites x.localSites).map (row m) ++
+      (staticRows x.job x.sites x.localSites x.staticSites m).map (row m) ++
       x.job.copyRows.map (row m) ++ jumps x.job m)
 
 /-- GNU ld can place descriptors in DT_JMPREL. The reference emits
@@ -190,7 +222,7 @@ def assemble (soname : Name) (objects libs : List ByteArray)
   let ds ← inventory soname libs
   let files ← objects.indexed.mapM fun (i,b) => Batch.read objects i b true
   let globals := files.flatMap Batch.globals
-  need (globals.all fun s => s.kind != 6 || s.sect != 0 ||
+  need (globals.all fun s => s.kind != 6 || s.sect != 0 || TlsLocal.moduleSymbol s ||
     globals.any (fun t => t.sect != 0 && t.kind == 6 && t.name == s.name) ||
     ds.offers.any fun t => t.kind == 6 && t.name == s.name) "unresolved TLS import"
   let x ← Batch.assemble soname none none files ds.ordinary runtime
@@ -198,19 +230,21 @@ def assemble (soname : Name) (objects libs : List ByteArray)
   need (!x.job.extended) "unsupported indirect TLS dependency"
   let us := x.imported
   let ls := x.localSites
+  let ss := x.staticSites
   let defs := x.job.exports.filter (·.kind == 6)
   need (x.tls.isEmpty && defs.all fun s =>
     s.info == 0x16 && s.other == 0 && s.size > 0 && !s.name.contains 64)
     "expected strong unversioned public TLS definitions"
   need (TlsLocal.complete ls &&
-    (!us.isEmpty || !ls.isEmpty || !defs.isEmpty || !ds.modules.isEmpty) &&
+    (!us.isEmpty || !ls.isEmpty || !ss.isEmpty || !defs.isEmpty || !ds.modules.isEmpty) &&
     x.job.imports.all ds.accepts)
     "expected TLS accesses or definitions"
-  let j := reserve {x.job with now, runpath, output, needed := needed ds.direct x.job} us ls
-  let j ← FrameIndex.attach (layout us ls) j (files.flatMap Batch.ObjectFile.frames) x.bases
-  let m := (layout us ls j).spots
-  need (ls.all fun u => u.lookup || u.offset m < 2^31) "DTPOFF32 overflow"
-  return (⟨{j with pieces := j.pieces.map (patchLocal m j us ls)},us,ds.modules,ls,ds.direct,[service]⟩,x)
+  let j := reserve {x.job with now, runpath, output, needed := needed ds.direct x.job} us ls ss
+  let j ← FrameIndex.attach (layout us ls ss) j (files.flatMap Batch.ObjectFile.frames) x.bases
+  let m := (layout us ls ss j).spots
+  need (inRange m ls ss) "DTPOFF32 overflow"
+  return (⟨{j with pieces := j.pieces.map (patchLocal m j us ls ss)},
+    us,ds.modules,ls,ss,ds.direct,[service]⟩,x)
 
 def prepare (soname : Name) (objects libs : List ByteArray)
     (now : Bool := false) (runpath : Option Name := none)

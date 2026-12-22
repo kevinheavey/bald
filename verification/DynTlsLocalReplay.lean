@@ -1,4 +1,5 @@
 import LinkReferenceDynamicTlsLocalRuntime
+import LinkReferenceDynamicTlsStaticProofs
 
 /-! Rebuild a consumer with private, imported and optionally exported
 TLS. Compare both resolver entries and all TLS words with live glibc
@@ -48,6 +49,21 @@ private def compare (x : TlsUse.Image) (mem : Store.File) (bs : List Block)
       privateAddrs := p :: privateAddrs
   ensure (privateAddrs.eraseDups.length == 3 && (uses.take 3).all privateAddrs.contains &&
     (uses.take 3).eraseDups.length == 3) "private TLS address"
+  if !x.staticSites.isEmpty then
+    let mut origin := none
+    for u in x.staticSites.filter (·.key.target.isNone) do
+      origin := u.execute mem (addr m ".text"+u.field) bias bs tp resolver
+      ensure (origin == some base) "wrong module-base descriptor"
+    let mut seen := []
+    for u in x.staticSites.filter (·.key.target.isSome) do
+      let some p := u.execute mem (addr m ".text"+u.field) bias bs tp resolver origin
+        | throw (IO.userError "private static access")
+      ensure (p == base+u.offset m && (uses.take 2).contains p &&
+        Tls.initialMemory (fun _ => 255) bs p == u.initial) "private static address or initializer"
+      seen := (u.key.form,p) :: seen
+    ensure (origin.isSome && seen.eraseDups.length ≥ 4 &&
+      (uses.take 2).all fun p => seen.contains (.ie,p) &&
+        (seen.contains (.desc,p) || seen.contains (.dtp,p))) "missing private access model"
   let mut seen := []
   for u in x.sites do
     let i := match u.slot.model with | .gd => 0 | .ie => 2 | .desc => 4

@@ -50,7 +50,7 @@ OPTIONS = ["-shared", "-soname", "mixed.so", "-z", "now", "-z", "relro", "-z", "
 THREADS = 4
 
 
-def observe(path, public=None, preload=False):
+def observe(path, public=None, preload=False, private=False):
     data = path.read_bytes()
     sec = sections(data)
     lib = ct.CDLL(str(path), mode=os.RTLD_NOW | os.RTLD_NOLOAD)
@@ -93,6 +93,14 @@ def observe(path, public=None, preload=False):
     for call in calls:
         call.restype = ct.c_void_p
         call.argtypes = []
+    private_calls = []
+    if private:
+        for model in ["ie", "desc"]:
+            for name in ["local", "zero", "both"]:
+                call = getattr(lib, model+"_"+name)
+                call.restype = ct.c_long if name == "both" else ct.c_void_p
+                call.argtypes = []
+                private_calls.append(call)
     lib.read_tls.restype = ct.c_long
     lib.update.argtypes = [ct.c_long]
     lib.update.restype = None
@@ -107,6 +115,10 @@ def observe(path, public=None, preload=False):
         for i, name in enumerate(["s5_x", "s5_y"]):
             target = (front or lib) if name == public else dep
             require(ct.addressof(ct.c_long.in_dll(target, name)) == addrs[3+i], ("wrong provider", name))
+        if private:
+            require([f() for f in private_calls] == [*addrs[:2], 17]*2, "interposed private TLS")
+            require([ct.c_long.in_dll(front, name).value for name in ["s5_local", "s5_zero"]] ==
+                    [91, 92], "preloaded TLS definitions")
         if public:
             require(lib.agrees() == 1, "provider and consumer disagree on the winning TLS addresses")
             own = ct.c_long.in_dll(lib, public)
@@ -118,6 +130,9 @@ def observe(path, public=None, preload=False):
         require([word(p) for p in addrs[:5]] == [17+seed, seed, 1, initial[0], initial[1]+seed] and
                 lib.read_tls() == 18+sum(initial)+3*seed and [call() for call in calls[1:]] == addrs,
                 "wrong or shared TLS update")
+        if private:
+            require([f() for f in private_calls] == [*addrs[:2], 17+2*seed]*2,
+                    "private updates use the wrong block")
         if public:
             # Write through the selected TLS address. Losing definitions
             # in the same process must retain their own initial values.
