@@ -26,6 +26,11 @@ const DROPPED: [(&[u8], u32, u64); 4] = [
 /// Made for every link (some for one target only) without ranking their host here.
 const UNRANKED: [&[u8]; 8] =
     [b".comment", b".symtab", b".strtab", b".shstrtab", b".ARM.exidx", b".branch_lt", b".glink", b".got2"];
+/// Never empty in LLD, so a description claiming one stays even when no input
+/// file has such a section.
+fn present_in_output(sc: &Sections, name: &[u8]) -> bool {
+    matches!(name, b".comment" | b".shstrtab") || matches!(name, b".symtab" | b".strtab") && !sc.strip_all
+}
 #[derive(Clone, Copy)]
 enum Entry {
     Command(usize),
@@ -194,6 +199,7 @@ fn plan(
         generated[ci] = Some(generated[ci].map_or(value, |old: u32| old.min(value)));
     }
     let mut unranked = vec![false; sc.commands().len()];
+    let mut present = vec![false; sc.commands().len()];
     if lld {
         let holds = |oi: OutputSectionId| {
             fed.get(oi.index()).copied().unwrap_or(false)
@@ -213,6 +219,7 @@ fn plan(
         for name in UNRANKED.into_iter().filter(|name| bald_layout_insert_contract::lld_synthetic(arch, name)) {
             if let Some(ci) = claimant(name, 0) {
                 unranked[ci] = true;
+                present[ci] |= present_in_output(sc, name);
             }
         }
     }
@@ -296,6 +303,7 @@ fn plan(
     // then dropped. Patterns that matched nothing never made it a host.
     let live_description = |entry: Entry| {
         anchor_rank(entry).is_some()
+            || matches!(entry, Entry::Command(ci) if present[ci])
             || retention.is_some_and(|retention| {
                 matches!(entry, Entry::Command(ci) if !sc.dropped(ci)
                 && sc.commands()[ci].output().is_some_and(|output| {
@@ -358,13 +366,19 @@ fn plan(
                         at -= 1;
                     }
                 }
-                // ld.lld has removed empty descriptions nothing keeps (a lone copy-relocation `.bss`).
+                // ld.lld has removed empty descriptions nothing keeps (a lone copy-relocation `.bss`):
+                // neither KEEP nor an unreferenced PROVIDE does.
                 let removed = |ci: usize| {
-                    retention.is_some_and(|retention| !retention.keeps(sc, ci))
+                    !present[ci]
+                        && retention.is_some_and(|retention| !retention.keeps(sc, ci))
                         && by_command[ci]
                             .is_none_or(|oi| anchor_rank(Entry::Command(ci)).is_none() && outsecs[oi].size == 0)
                         && matches!(&sc.commands()[ci], Command::Output(o) if !o.overwrite_orphan
-                            && o.body.iter().all(|c| matches!(c, SecCommand::Input(spec) if !spec.keep)))
+                        && o.body.iter().all(|c| match c {
+                            SecCommand::Input(_) => true,
+                            SecCommand::Assign(a) => a.provide && !a.is_dot(),
+                            SecCommand::Data(_) | SecCommand::Fill(_) => false,
+                        }))
                 };
                 if !list[at..].iter().any(|&entry| {
                     matches!(entry, Entry::Orphan(_))

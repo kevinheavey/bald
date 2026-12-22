@@ -416,6 +416,8 @@ pub struct Sections {
     /// Keep first-match input claims in source order when INSERT moves outputs.
     pub match_source_order: bool,
     pub noinhibit_exec: bool,
+    /// `-s`: the output has no symbol table.
+    pub strip_all: bool,
     has_deferred_types: bool,
     /// GNU positional sections follow the built-in descriptions.
     pub default_precedes: bool,
