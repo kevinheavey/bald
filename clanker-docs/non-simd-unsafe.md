@@ -103,6 +103,10 @@ Read the current code before planning from a row. A later pass removed ten more 
 Tried and rejected: splitting the PDB global record stream into contiguous
 parts (IDs 932 and 933). With 400,000 publics and four threads, writing the
 records took about 7% longer with 4,096-record parts and 4% with 512.
+A second try with 1,024-record parts took about 46% longer with two threads
+(four-thread runs were too noisy to rank). Also rejected: one checked
+`occupant` accessor for the long-fragment merge table, which made growing the
+table 8-9% slower.
 `MaybeUninit::write_filled` would replace a few fill-then-assume blocks once
 it is stable.
 
@@ -162,3 +166,26 @@ table at a shorter lifetime, decode it into a storage that then died, and read
 the dead rows through the original. The one production caller always passed the
 object's own storage. The table now holds its storage. A raw address kept
 behind an erased lifetime must come from something the same value borrows.
+
+**Packed slices, resolver slots and callbacks.** Three changes confine unsafe
+code to one place each:
+
+- `bald_global_name::ShortBytes` keeps a pointer and its 32-bit length in one
+  packed 12-byte value, so reading it back is safe. It replaces `NamePtr`,
+  whose callers passed the length to an unsafe getter. `Global`, `MergeWrite`
+  and `DedupEntry` keep their sizes.
+- `bald_parallel_write::atomic_u32s` views a borrowed `&mut [u32]` as relaxed
+  atomics. Symbol resolution uses it for each file's global slots.
+- `bald-lto`'s callback context holds ordinary `&mut` references. Only
+  `with_active_context` dereferences a raw pointer. Its closures must not call
+  back into the plugin, because a nested callback would borrow the same state.
+
+Linking 300 and 1,609 Rust libraries took the same time as before within the
+noise of the runs (about 2.5% for the smaller link), with identical output.
+CREL decoding, where one `assume_init_ref` now serves both record forms, also
+measured level.
+
+**Not done: a safe wrapper for read-only file mappings.** About 55 sites map a
+file with `Mmap::map`. A safe function would hide the condition, not meet it:
+another process can still change or truncate the file, and each site's `SAFETY`
+comment gives its own reason why that does not happen.

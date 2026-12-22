@@ -2,12 +2,11 @@ use anyhow::Result;
 use bald_address_domains::{FileOffset, Lma};
 use bald_elf_types::{PF_R, PF_W, PF_X, SHF_EXECINSTR, SHF_WRITE, SHT_NOBITS};
 use bald_error::InternalErrorExt as _;
-use bald_global_name::BytePtr;
+use bald_global_name::ShortBytes;
 use bald_input_storage::LinkStorage;
 use bald_merge_radix::{BLOCK_BUCKETS, FRAG_BUCKET_SHIFT, PreparedOffsetMap};
 use bald_output_section_bits::{BackendMetadata, HostedInputs, ScriptInputPolicy};
 use bald_parallel_write::SeededOnce;
-use std::num::NonZeroU32;
 
 bald_id::define_u32_id! {
     /// Index of one finalized SHF_MERGE fragment map.
@@ -247,9 +246,9 @@ const _: [(); 16] = [(); std::mem::size_of::<MergeFrag>()];
 /// mapping, and distinct records own disjoint output ranges.
 #[derive(Clone, Copy)]
 pub struct MergeWrite<'link> {
-    src: BytePtr<'link>,
+    /// Never empty.
+    src: ShortBytes<'link>,
     pub out_off: u32,
-    len: NonZeroU32,
 }
 
 const _: [(); 16] = [(); std::mem::size_of::<MergeWrite<'static>>()];
@@ -264,21 +263,13 @@ impl<'link> MergeWrite<'link> {
 
     #[inline]
     pub fn try_new(src: &'link [u8], out_off: u32) -> Option<Self> {
-        let (src, len) = BytePtr::try_new(src)?;
-        Some(Self { src, out_off, len: NonZeroU32::new(len)? })
+        let src = ShortBytes::try_new(src)?;
+        (!src.is_empty()).then_some(Self { src, out_off })
     }
 
-    /// The source length cannot be changed independently of its pointer.
-    ///
-    /// ```compile_fail
-    /// use bald_layout_merge_types::MergeWrite;
-    /// let mut write = MergeWrite::new(&[1, 2], 0);
-    /// write.len = 100;
-    /// ```
     #[inline]
     pub fn bytes(&self) -> &[u8] {
-        // SAFETY: `try_new` keeps the pointer and its original length together.
-        unsafe { self.src.get(self.len.get()) }
+        self.src.get()
     }
 
     /// Combine consecutive copies only inside this input's write stream.
@@ -289,11 +280,11 @@ impl<'link> MergeWrite<'link> {
         debug_assert!(first_write <= writes.len());
         if writes.len() > first_write
             && let Some(last) = writes.last_mut()
-            && last.out_off.checked_add(last.len.get()) == Some(self.out_off)
+            && last.out_off.checked_add(last.src.len()) == Some(self.out_off)
             && last.bytes().as_ptr_range().end == self.bytes().as_ptr()
-            && let Some(len) = last.len.checked_add(self.len.get())
+            && let Some(len) = last.src.len().checked_add(self.src.len())
             && let Some(start) = last.bytes().as_ptr().addr().checked_sub(data.as_ptr().addr())
-            && let Some(joined) = data.get(start..).and_then(|tail| tail.get(..len.get() as usize))
+            && let Some(joined) = data.get(start..).and_then(|tail| tail.get(..len as usize))
         {
             *last = Self::new(joined, last.out_off);
         } else {
@@ -314,7 +305,7 @@ impl<'link> MergeWriteGroup<'link> {
     pub fn contiguous_range(&self) -> Option<(u32, u32)> {
         self.contiguous.then(|| {
             let (first, last) = self.first_and_last();
-            (first.out_off, last.out_off + last.len.get())
+            (first.out_off, last.out_off + last.src.len())
         })
     }
 
@@ -392,7 +383,7 @@ impl<'link> MergeWritePlan<'link> {
         let mut ranges: Vec<_> = (self.groups.iter())
             .map(|group| {
                 let (first, last) = group.first_and_last();
-                (group.outsec, first.out_off, last.out_off + last.len.get())
+                (group.outsec, first.out_off, last.out_off + last.src.len())
             })
             .collect();
         ranges.sort_unstable();
@@ -456,14 +447,14 @@ impl<'link> MergeWritePlanBuilder<'link> {
                 .internal_context("internal error: retained merge write offset overflows")?;
             let end = write
                 .out_off
-                .checked_add(write.len.get())
+                .checked_add(write.src.len())
                 .internal_context("internal error: retained merge write range overflows")?;
             if write.out_off < previous_end || u64::from(end) > section_size {
                 return Err(bald_error::internal(
                     "internal error: retained merge write ranges overlap or exceed their section",
                 ));
             }
-            written += u64::from(write.len.get());
+            written += u64::from(write.src.len());
             previous_end = end;
         }
         *section_end = previous_end;

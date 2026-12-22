@@ -92,24 +92,21 @@ impl<'a> CrelTable<'a> {
         if self.count() != out.len() {
             return Err(Malformed::CountChanged.into());
         }
-        let maximum = decode_records(self.bytes, self.pos, self.header, out, Ok)?;
-        // SAFETY: decode_records wrote every slot before success.
-        let rows = unsafe { out.assume_init_ref() };
-        Ok(InitializedRows { rows, maximum })
+        Ok(decode_records(self.bytes, self.pos, self.header, out, Ok)?)
     }
     #[inline(always)]
     pub fn compact<'o>(
         self,
         out: &'o mut [MaybeUninit<CompactRela>],
     ) -> Result<CompactDecode<InitializedRows<'o, CompactRela>>> {
-        let Some(maximum) = self.fill_compact(out)? else { return Ok(CompactDecode::NeedsFull) };
-        // SAFETY: only a complete fill returns a maximum.
-        let rows = unsafe { out.assume_init_ref() };
-        Ok(CompactDecode::Complete(InitializedRows { rows, maximum }))
+        Ok(self.fill_compact(out)?.map_or(CompactDecode::NeedsFull, CompactDecode::Complete))
     }
 
     #[inline(always)]
-    fn fill_compact(self, out: &mut [MaybeUninit<CompactRela>]) -> Result<Option<u32>> {
+    fn fill_compact<'o>(
+        self,
+        out: &'o mut [MaybeUninit<CompactRela>],
+    ) -> Result<Option<InitializedRows<'o, CompactRela>>> {
         if self.count() != out.len() {
             return Err(Malformed::CountChanged.into());
         }
@@ -119,15 +116,15 @@ impl<'a> CrelTable<'a> {
     // Keep the large record loop out of the caller while passing the cursor
     // and header by value. Inlining it here slowed small-delta CREL tables.
     #[inline(never)]
-    fn compact_rows(
+    fn compact_rows<'o>(
         bytes: &[u8],
         pos: usize,
         header: u64,
-        out: &mut [MaybeUninit<CompactRela>],
-    ) -> Result<Option<u32>> {
+        out: &'o mut [MaybeUninit<CompactRela>],
+    ) -> Result<Option<InitializedRows<'o, CompactRela>>> {
         match decode_records(bytes, pos, header, out, |record| CompactRela::encode(record).ok_or(Malformed::WideRecord))
         {
-            Ok(maximum) => Ok(Some(maximum)),
+            Ok(rows) => Ok(Some(rows)),
             Err(Malformed::WideRecord) => Ok(None),
             Err(error) => Err(error.into()),
         }
@@ -168,25 +165,25 @@ pub fn decode_into(bytes: &[u8], out: &mut [MaybeUninit<Rela>]) -> Result<u32> {
 }
 /// A non-fitting row requires decoding the entire original table.
 pub fn try_decode_compact_into(bytes: &[u8], out: &mut [MaybeUninit<CompactRela>]) -> Result<Option<u32>> {
-    CrelTable::header(bytes)?.fill_compact(out)
+    Ok(CrelTable::header(bytes)?.fill_compact(out)?.map(|rows| rows.maximum))
 }
 
 /// The record loop. A by-value index rather than a `&mut &[u8]` cursor: the
 /// slice form made every LEB128 read store the cursor back to the stack.
 #[inline(always)]
-fn decode_records<T>(
+fn decode_records<'o, T>(
     bytes: &[u8],
     mut pos: usize,
     header: u64,
-    out: &mut [MaybeUninit<T>],
+    out: &'o mut [MaybeUninit<T>],
     mut convert: impl FnMut(Rela) -> Result<T, Malformed>,
-) -> Result<u32, Malformed> {
+) -> Result<InitializedRows<'o, T>, Malformed> {
     let addends = header & 4 != 0;
     let flags = if addends { 3 } else { 2 };
     let scale = (header & 3) as u32;
     let (mut offset, mut symbol, mut kind, mut addend) = (0u64, 0u32, 0u32, 0u64);
     let mut max_symbol = 0u32;
-    for slot in out {
+    for slot in &mut *out {
         let Some(&first) = bytes.get(pos) else {
             return Err(Malformed::TruncatedRecord);
         };
@@ -215,7 +212,9 @@ fn decode_records<T>(
     if pos != bytes.len() {
         return Err(Malformed::TrailingBytes);
     }
-    Ok(max_symbol)
+    // SAFETY: the loop above wrote every slot or returned.
+    let rows = unsafe { out.assume_init_ref() };
+    Ok(InitializedRows { rows, maximum: max_symbol })
 }
 
 /// Whether the table's records carry explicit addends (RELA rather than

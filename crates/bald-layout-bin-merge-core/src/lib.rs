@@ -10,7 +10,7 @@ use hashbrown::HashTable;
 use rustc_hash::FxHasher;
 
 use bald_arithmetic::align_up_pow2 as align_up;
-use bald_global_name::BytePtr;
+use bald_global_name::ShortBytes;
 use bald_layout_merge_types::{MergeFrag, MergeWrite};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
 
@@ -243,8 +243,7 @@ fn second_hash_matches_cached_values_at_tail_boundaries() {
 /// ```
 #[repr(C)]
 pub struct DedupEntry<'link> {
-    frag: BytePtr<'link>,
-    len: u32,
+    frag: ShortBytes<'link>,
     out: u32,
 }
 
@@ -253,15 +252,12 @@ const _: [(); 16] = [(); size_of::<DedupEntry<'static>>()];
 impl<'link> DedupEntry<'link> {
     #[inline]
     fn new(bytes: &'link [u8], out: u32) -> Self {
-        let (frag, len) = BytePtr::new(bytes);
-        Self { frag, len, out }
+        Self { frag: ShortBytes::new(bytes), out }
     }
 
     #[inline]
     fn bytes(&self) -> &[u8] {
-        // SAFETY: `new` stores the pointer and length together and the table
-        // borrows the input for the lifetime of every entry.
-        unsafe { self.frag.get(self.len) }
+        self.frag.get()
     }
 }
 
@@ -355,7 +351,7 @@ pub fn dedup_fragment_slice<'link, const CHECK_ALIGN: bool>(
         let (out, owned) = match table.entry(
             h,
             |e| {
-                e.len == len
+                e.frag.len() == len
                     // Equal bytes are interchangeable only when the existing
                     // placement satisfies this input section's alignment.
                     // The shard base is aligned to the output section's

@@ -31,6 +31,15 @@ pub struct OutputRange {
 }
 
 impl OutputRange {
+    /// The range of `len` bytes at `start`, if it lies in an output of `size` bytes.
+    #[inline(always)]
+    pub const fn within(start: usize, len: usize, size: usize) -> Option<Self> {
+        match start.checked_add(len) {
+            Some(end) if end <= size => Some(Self { start, len }),
+            _ => None,
+        }
+    }
+
     /// Construct a range whose ordering and output bounds were proven by an
     /// earlier phase.
     ///
