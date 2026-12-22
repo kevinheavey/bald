@@ -1,3 +1,4 @@
+import CoreLinkCodec
 import MachoLinkInput
 
 /-! The header and load commands that every 64-bit Mach-O file starts with,
@@ -14,17 +15,6 @@ def name (b : ByteArray) (p limit : Nat) : Result String := do
 
 /-- A name in a field of 16 bytes, which it may fill. -/
 def shortName (b : ByteArray) (p : Nat) : String := spell (b.extract p (findZero b p (p+16)))
-
-/-- An unsigned LEB128 number and the position after it. -/
-def uleb (b : ByteArray) (p : Nat) : Result (Nat × Nat) := do
-  let mut value := 0
-  for i in [:10] do
-    let c ← field b (p+i) 1
-    value := value+(c%128)*2^(7*i)
-    if c < 128 then
-      require (value < 2^64) s!"LEB128 number at {p} is too large"
-      return (value,p+i+1)
-  throw s!"LEB128 number at {p} is too long"
 
 def bigEndian (b : ByteArray) (p n : Nat) : Result Nat := do
   let mut value := 0

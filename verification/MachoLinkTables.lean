@@ -1,3 +1,4 @@
+import CoreLinkCodec
 import MachoLinkView
 
 /-! Bytes and bit fields for the tables that dyld reads. Writers make lists
@@ -288,58 +289,26 @@ theorem untwos_twos (n : Nat) (h : signedFits (n+1) x) :
 
 /-! ULEB128 numbers -/
 
-/-- `n` in `k+1` bytes of seven bits. A number may take more bytes than it
-needs, which dyld accepts. -/
-def wide : Nat → Nat → List UInt8
-  | 0, n => [UInt8.ofNat n]
-  | k+1, n => UInt8.ofNat (n%128+128) :: wide k (n/128)
-
-@[simp] theorem wide_length : ∀ k n, (wide k n).length = k+1
-  | 0, _ => rfl
-  | k+1, n => by simp [wide,wide_length k]
-
 /-- As few bytes as `n` allows, at most ten. -/
 def spare (n : Nat) : Nat := ((List.range 9).find? fun k => decide (n < 128^(k+1))).getD 9
 
-def uleb (n : Nat) : List UInt8 := wide (spare n) n
+def uleb (n : Nat) : List UInt8 := padded (spare n+1) n
 
-def ulebFrom (b : ByteArray) : Nat → Nat → Result (Nat × Nat)
-  | 0, _ => .error "a ULEB128 number is too long"
-  | f+1, p =>
-    if p < b.size then
-      let c := Relr.Elf.bytes b p
-      if c < 128 then .ok (c,p+1) else do
-        let (v,q) ← ulebFrom b f (p+1)
-        return (c-128+128*v,q)
-    else .error "a ULEB128 number is cut short"
+/-- A 64-bit number and the position after it. A number may take more bytes
+than it needs, which dyld accepts. -/
+def readUleb (b : ByteArray) (p : Nat) : Result (Nat × Nat) := getUnsigned 64 b p
 
-/-- A 64-bit number and the position after it. -/
-def readUleb (b : ByteArray) (p : Nat) : Result (Nat × Nat) := do
-  let (v,q) ← ulebFrom b 10 p
-  require (v < 2^64) "a ULEB128 number exceeds 64 bits"
-  return (v,q)
+theorem Holds.spelled : ∀ {l p}, Holds b p l → Spelled b p l
+  | [], _, _ => trivial
+  | c :: l, p, h => by
+    refine ⟨⟨h.1,UInt8.toNat_inj.mp ?_⟩,h.2.2.spelled⟩
+    have := h.2.1
+    simp only [Relr.Elf.bytes,h.1,dite_true] at this
+    exact this
 
-theorem ulebFrom_wide : ∀ {k f n p}, Holds b p (wide k n) → n < 128^(k+1) → k < f →
-    ulebFrom b f p = .ok (n,p+k+1)
-  | 0, f+1, n, p, h, fit, _ => by
-    have : n < 128 := by simpa using fit
-    have small := h.2.1
-    rw [byte_toNat (by omega)] at small
-    simp [ulebFrom,h.1,small,this]
-  | k+1, f+1, n, p, h, fit, le_ => by
-    have less : n/128 < 128^(k+1) := by
-      rw [Nat.pow_succ] at fit; exact Nat.div_lt_of_lt_mul (by omega)
-    have byte := h.2.1
-    rw [byte_toNat (by omega)] at byte
-    have rest := ulebFrom_wide (f := f) h.2.2 less (by omega)
-    simp only [ulebFrom,h.1,byte,ite_true,show ¬ n%128+128 < 128 by omega,ite_false,rest,bind_ok,
-      pure_ok,Except.ok.injEq]
-    exact ⟨_,rfl,by simp; omega⟩
-
-theorem readUleb_wide (h : Holds b p (wide k n)) (fit : n < 128^(k+1)) (short : k < 10)
-    (bound : n < 2^64) : readUleb b p = .ok (n,p+k+1) := by
-  simp only [readUleb,ulebFrom_wide h fit short,bind_ok,require_ok,pure_ok,Except.ok.injEq]
-  exact ⟨_,rfl,(),by simpa using bound,rfl⟩
+theorem readUleb_padded (h : Holds b p (padded k n)) (fit : n < 128^k) (some_ : 0 < k) (short : k ≤ 10)
+    (bound : n < 2^64) : readUleb b p = .ok (n,p+k) :=
+  (getUnsigned_iff 64 (by omega) ..).mpr ⟨bound,k,some_,short,rfl,fit,h.spelled⟩
 
 theorem spare_fits (h : n < 2^64) : n < 128^(spare n+1) ∧ spare n < 10 := by
   unfold spare
@@ -355,7 +324,7 @@ theorem spare_fits (h : n < 2^64) : n < 128^(spare n+1) ∧ spare n < 10 := by
 theorem readUleb_uleb (h : Holds b p (uleb n)) (bound : n < 2^64) :
     readUleb b p = .ok (n,p+(uleb n).length) := by
   have ⟨fit,short⟩ := spare_fits bound
-  simpa [uleb,Nat.add_assoc] using readUleb_wide h fit short bound
+  simpa [uleb,padded_length] using readUleb_padded h fit (by omega) short bound
 
 /-! Names, which are bytes up to a NUL -/
 

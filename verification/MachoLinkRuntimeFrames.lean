@@ -1,3 +1,4 @@
+import CoreLinkCodec
 import MachoLinkRuntimeCompact
 
 /-! The records in `__eh_frame`, read as libunwind reads them
@@ -32,16 +33,8 @@ structure Record where
   frame : Option Frame
   deriving Inhabited, DecidableEq
 
-def leb (b : ByteArray) (stop : Nat) : Nat → Nat → Result (Nat × Nat)
-  | 0, _ => .error "unwind number is too long"
-  | fuel+1, p =>
-    if p < stop then
-      let x := (b.get! p).toNat
-      if x < 128 then .ok (x,p+1) else (leb b stop fuel (p+1)).map fun (v,q) => (x%128+128*v,q)
-    else .error "truncated unwind number"
-
-/-- Skip a number of either sign. -/
-private def skip (b : ByteArray) (stop p : Nat) : Result Nat := (·.2) <$> leb b stop 10 p
+/-- An unsigned number and the position after it. -/
+def leb (b : ByteArray) (stop p : Nat) : Result (Nat × Nat) := (getUnsigned 64).within stop b p
 
 /-- Read the value at file position `p`, which is loaded at `at_`. The
 flag for an indirect pointer is left to the caller. -/
@@ -66,13 +59,14 @@ private def common (b : ByteArray) (t : Table) (p stop : Nat) : Result Common :=
   let mut q := p+letters.length+2
   require (q ≤ stop) "truncated CIE"
   let factors := q
-  q ← skip b stop q
-  q ← skip b stop q
-  q ← if version == 1 then pure (q+1) else skip b stop q
+  -- The alignment factors of code and data, and the return address register.
+  q := (← leb b stop q).2
+  q := (← (getSigned 64).within stop b q).2
+  q ← if version == 1 then pure (q+1) else (·.2) <$> leb b stop q
   let chars := letters.toList
   if chars.isEmpty then return ⟨0,255,none,false,b.extract factors stop⟩
   require (chars.head? == some 'z') "unsupported CIE augmentation"
-  let (n,start) ← leb b stop 10 q
+  let (n,start) ← leb b stop q
   let last := start+n
   require (last ≤ stop) "CIE augmentation outside its record"
   q := start
@@ -97,7 +91,7 @@ private def frame (b : ByteArray) (t : Table) (c : Common) (p stop : Nat) : Resu
   let (size,q) ← value b (c.pointer%16%8) q 0 stop
   require (0 < size && start+size ≤ 2^64) "invalid code range in __eh_frame"
   if !c.augmented then return ⟨start,start+size,c.personality,none,c.program ++ b.extract q stop⟩
-  let (n,q) ← leb b stop 10 q
+  let (n,q) ← leb b stop q
   require (q+n ≤ stop) "FDE augmentation outside its record"
   let program := c.program ++ b.extract (q+n) stop
   if c.lsda == 255 then return ⟨start,start+size,c.personality,none,program⟩

@@ -71,7 +71,7 @@ def size (w : Nat) : Trie → Nat
 /-- The labels of some nodes, the first of which is at `p`. -/
 def heads (w p : Nat) : Trie → List UInt8
   | nil => []
-  | edge l t c s => (l ++ [0]) ++ (wide w p ++ heads w (p+nodeSize w t c+size w c) s)
+  | edge l t c s => (l ++ [0]) ++ (padded (w+1) p ++ heads w (p+nodeSize w t c+size w c) s)
 
 /-- A node whose first child is at `p`. -/
 def node (w p : Nat) (t : Option (List UInt8)) (c : Trie) : List UInt8 :=
@@ -198,8 +198,8 @@ theorem children_heads (small : w < 5) (path : List UInt8) : ∀ (f : Trie) {q p
     have ⟨name,h⟩ := holds_append.mp h
     have ⟨pos,h⟩ := holds_append.mp h
     have less : 128^(w+1) ≤ 128^5 := Nat.pow_le_pow_right (by omega) (by omega)
-    have next := readUleb_wide pos (by omega) (by omega) (by omega)
-    simp only [List.length_append,List.length_singleton,wide_length,← Nat.add_assoc] at next h
+    have next := readUleb_padded pos (by omega) (by omega) (by omega) (by omega)
+    simp only [List.length_append,List.length_singleton,padded_length,← Nat.add_assoc] at next h
     have rest := children_heads small path s ok.2 (by omega) h
     simp only [count,children,readName_holds name ok.1.1.1.1,bind_ok,pure_ok,targets]
     exact ⟨_,rfl,_,next,_,rest,by simp⟩

@@ -75,7 +75,7 @@ A local run skips libraries that are not installed. On Ubuntu they are
 
 | Module | Work |
 | --- | --- |
-| `WasmLinkTablesCodec` | Descriptions of binary formats that both write and read, LEB128 numbers and names |
+| `WasmLinkTablesCodec` | Lists, names and other values with a count or size before them, on top of the [core's codecs](lean-link-core.md#codecs) |
 | `WasmLinkTablesItems` | The entries of each section, and constant expressions |
 | `WasmLinkTablesParts` | Bytes divided into numbered sections or subsections |
 | `WasmLinkTables` | `encode` and `decode` for a whole module |

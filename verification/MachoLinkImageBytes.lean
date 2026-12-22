@@ -1,3 +1,4 @@
+import CoreLinkCodec
 import MachoLinkView
 
 /-! Bounded reads of the encodings that Mach-O tables use. Every reader
@@ -26,27 +27,11 @@ def letters (cs : List UInt8) : String := ofLetters (cs.map UInt8.toNat)
 
 def name (b : ByteArray) (stop p : Nat) : Result String := do return letters (← string b stop p).1
 
-/-- A little-endian base-128 number of at most ten bytes, the weight of
-the bit after it, whether its last bit is set, and the position after it. -/
-private def base128 (b : ByteArray) (stop : Nat) : Nat → Nat → Nat → Nat → Result (Nat × Nat × Bool × Nat)
-  | 0, p, _, _ => .error s!"number too long at {p}"
-  | n+1, p, weight, v => do
-    let c ← byte b stop p
-    let v := v+c%128*weight
-    if c < 128 then return (v,weight*128,c ≥ 64,p+1) else base128 b stop n (p+1) (weight*128) v
-
 /-- ULEB128, which must fit in 64 bits. -/
-def uleb (b : ByteArray) (stop p : Nat) : Result (Nat × Nat) := do
-  let (v,_,_,q) ← base128 b stop 10 p 1 0
-  require (v < 2^64) s!"number too large at {p}"
-  return (v,q)
+def uleb (b : ByteArray) (stop p : Nat) : Result (Nat × Nat) := (getUnsigned 64).within stop b p
 
 /-- SLEB128, likewise. -/
-def sleb (b : ByteArray) (stop p : Nat) : Result (Int × Nat) := do
-  let (v,weight,negative,q) ← base128 b stop 10 p 1 0
-  let v : Int := if negative then (v : Int)-weight else v
-  require (-2^63 ≤ v ∧ v < 2^63) s!"number too large at {p}"
-  return (v,q)
+def sleb (b : ByteArray) (stop p : Nat) : Result (Int × Nat) := (getSigned 64).within stop b p
 
 /-- `n` bits of a word from bit `low`. -/
 def bits (word low n : Nat) : Nat := (word >>> low) % 2^n

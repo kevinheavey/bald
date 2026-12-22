@@ -13,7 +13,7 @@ def decode (b : ByteArray) (stop : Nat) : Nat → Nat → Nat → List Nat → R
   | fuel+1, p, from_, out =>
     -- The end of the data also ends the list.
     if stop ≤ p then .ok (out.reverse,p) else
-    match Frames.leb b stop 10 p with
+    match (getUnsigned 64).within stop b p with
     | .error _ => .error "truncated function starts"
     | .ok (0,q) => .ok (out.reverse,q)
     | .ok (n+1,q) => decode b stop fuel q (from_+n+1) ((from_+n+1) :: out)

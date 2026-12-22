@@ -8,16 +8,16 @@ namespace WasmLink.Tables
 open CoreLink
 
 /-- Written as a custom section with the given name. -/
-def Block.custom (c : Block α) (name : String) (v : α) : Result Custom := do
+def _root_.CoreLink.Block.custom (c : Block α) (name : String) (v : α) : Result Custom := do
   return ⟨name, ← c.write s!"{name} section" v⟩
 
 /-- Read the first custom section with the given name, if there is one. -/
-def Block.among (c : Block α) (name : String) (customs : Array Custom) : Result (Option α) :=
+def _root_.CoreLink.Block.among (c : Block α) (name : String) (customs : Array Custom) : Result (Option α) :=
   match customs.toList.find? (·.name == name) with
   | none => .ok none
   | some s => label name (some <$> c.get s.data)
 
-theorem Block.among_exact (c : Block α) (h : c.custom name v = .ok s)
+theorem _root_.CoreLink.Block.among_exact (c : Block α) (h : c.custom name v = .ok s)
     (first : ∀ t ∈ before, t.name ≠ name) :
     c.among name (before ++ s :: after).toArray = .ok (some v) := by
   unfold Block.custom at h

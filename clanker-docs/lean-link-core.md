@@ -8,6 +8,7 @@ in memory. They never mention a format, and `scripts/check-lean-formats.py --imp
 | Module | Work | Main theorems |
 | --- | --- | --- |
 | [`CoreLink`](../verification/CoreLink.lean) | Errors, byte fields, names and the types that formats share | `plain_spell`: a name keeps every byte. `findZero_exact`: a name ends at the first NUL |
+| [`CoreLinkCodec`](../verification/CoreLinkCodec.lean) | Descriptions of binary formats that both write and read, with LEB128 and fixed-width numbers | `Codec.exact`, `Block.exact`: reading gives back what was written. `getUnsigned_iff`: the spellings of a number that are read |
 | [`CoreLinkDisk`](../verification/CoreLinkDisk.lean) | File access, in IO or on a fixed set of files | |
 | [`CoreLinkArchive`](../verification/CoreLinkArchive.lean) | Archive files | `read_exact`: members are parts of the file that share no bytes |
 | [`CoreLinkTable`](../verification/CoreLinkTable.lean) | Global names, who needs them and the chosen definition | `add_sound`: every choice is a definition of that name in a file, and every defined name has one. `resolved`: without undefined names, each strict demand is met |
@@ -25,6 +26,21 @@ in memory. They never mention a format, and `scripts/check-lean-formats.py --imp
 A name is a `String` with one character for each byte. Text from a command
 line or a script is UTF-8, so convert it with `named` before comparing it with
 a name from an object. Only paths and messages turn names back into text.
+
+## Codecs
+
+A `Codec` describes a value that ends where its own bytes say, and a `Block` one
+that fills the bytes given to it. Each carries the proof that reading undoes
+writing, so a format built with `pair`, `choice`, `all` and the others is
+proved by building it. `Get` is the reader alone, for tables that are only read,
+and `Get.within` stops it at the end of a table.
+
+- `getUnsigned bits` and `getSigned bits` refuse numbers that do not fit, and
+  spellings longer than any number of that size needs. Shorter numbers may be padded.
+- `padded` writes a number in a chosen count of bytes, as for a field
+  whose value is not known yet.
+- `WasmLinkMeaningField` has its own decoder on purpose. It is part of the
+  statement that a link is right, and works on lists.
 
 ## Archives
 

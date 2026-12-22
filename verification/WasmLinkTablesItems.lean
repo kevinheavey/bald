@@ -168,12 +168,6 @@ def getConstants : Nat → List Constant → Get (List Constant)
     if b[p]? = some 0x0b then .ok (found.reverse, p+1)
     else (do getConstants n ((← constant.get) :: found)) b p
 
-theorem At.first (h : At b p (single c ++ t)) : b[p]? = some c := by
-  obtain ⟨pre, post, rfl, rfl⟩ := h.left
-  rw [getElem?_pos _ _ (by simp; omega), ByteArray.getElem_append_left (by simp),
-    ByteArray.getElem_append_right (by simp)]
-  simp [single, List.getElem_toByteArray]
-
 theorem reads_constants (is found : List Constant) (h : ∀ i ∈ is, constant.ok i) (n : Nat) (m : is.length < n) :
     Reads (getConstants n found) (putAll constant.put is ++ single 0x0b) (found.reverse ++ is) := by
   induction is generalizing found n with
@@ -251,12 +245,6 @@ theorem Local.check : Local (Get.check test reason) := by
   unfold Get.check; split
   · exact .pure _
   · exact .fail
-
-theorem At.get (h : At b p e) (i : Nat) (k : i < e.size) : b[p+i]? = some e[i] := by
-  obtain ⟨pre, post, rfl, rfl⟩ := h
-  rw [getElem?_pos _ _ (by simp; omega), ByteArray.getElem_append_left (by simp; omega),
-    ByteArray.getElem_append_right (by omega)]
-  simp
 
 theorem Local.byte : Local Get.byte := by
   intro e i v j b p r a

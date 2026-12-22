@@ -52,15 +52,15 @@ theorem present_lookup {id : UInt8} {contents : Option ByteArray}
       | some c => simpa [present, List.lookup_cons, beq_eq_false_iff_ne.mpr differs] using ih distinct.2 rest
 
 /-- A part that is left out when it would have no entries. -/
-def Block.part (c : Block (Array α)) (values : Array α) : Option ByteArray :=
+def _root_.CoreLink.Block.part (c : Block (Array α)) (values : Array α) : Option ByteArray :=
   if values.isEmpty then none else some (c.put values)
 
-def Block.find (c : Block (Array α)) (what : String) (part : Option ByteArray) : Result (Array α) :=
+def _root_.CoreLink.Block.find (c : Block (Array α)) (what : String) (part : Option ByteArray) : Result (Array α) :=
   match part with
   | none => .ok #[]
   | some b => label what (c.get b)
 
-theorem Block.find_part (c : Block (Array α)) (values : Array α) (h : c.ok values) :
+theorem _root_.CoreLink.Block.find_part (c : Block (Array α)) (values : Array α) (h : c.ok values) :
     c.find what (c.part values) = .ok values := by
   unfold Block.part Block.find
   split
@@ -74,14 +74,14 @@ theorem Block.find_part (c : Block (Array α)) (values : Array α) (h : c.ok val
     · cases e; simp [c.exact _ h, label, Except.mapError]
 
 /-- A part with one value. -/
-def Block.maybe (c : Block α) (value : Option α) : Option ByteArray := value.map c.put
+def _root_.CoreLink.Block.maybe (c : Block α) (value : Option α) : Option ByteArray := value.map c.put
 
-def Block.findMaybe (c : Block α) (what : String) (part : Option ByteArray) : Result (Option α) :=
+def _root_.CoreLink.Block.findMaybe (c : Block α) (what : String) (part : Option ByteArray) : Result (Option α) :=
   match part with
   | none => .ok none
   | some b => label what (some <$> c.get b)
 
-theorem Block.find_maybe (c : Block α) (value : Option α) (h : value.all c.ok) :
+theorem _root_.CoreLink.Block.find_maybe (c : Block α) (value : Option α) (h : value.all c.ok) :
     c.findMaybe what (c.maybe value) = .ok value := by
   cases value with
   | none => rfl

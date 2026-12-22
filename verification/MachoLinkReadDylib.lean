@@ -23,17 +23,17 @@ structure Exported where
 
 /-- What the node at `p` exports, and where its list of children is. -/
 def readTerminal (b : ByteArray) (p : Nat) (name : ByteArray) : Result (Option Exported × Nat) := do
-  let (size,start) ← uleb b p
+  let (size,start) ← getUnsigned 64 b p
   if size == 0 then return (none,start)
-  let (flags,p) ← uleb b start
-  let (value,p) ← uleb b p
+  let (flags,p) ← getUnsigned 64 b start
+  let (value,p) ← getUnsigned 64 b p
   let (found,p) ←
     if flags.testBit 3 then
       let last := findZero b p b.size
       require (last < b.size) "unterminated name in export trie"
       pure (({ name, flags, value, original := b.extract p last } : Exported),last+1)
     else if flags.testBit 4 then
-      let (resolver,p) ← uleb b p
+      let (resolver,p) ← getUnsigned 64 b p
       pure ({ name, flags, value, resolver },p)
     else pure ({ name, flags, value },p)
   require (p == start+size) "export trie node has the wrong size"
@@ -57,7 +57,7 @@ def readTrie (b : ByteArray) : Result (Array Exported) := do
     for _ in [:← field b start 1] do
       let last := findZero b q b.size
       require (last < b.size) "unterminated edge in export trie"
-      let (child,next) ← uleb b (last+1)
+      let (child,next) ← getUnsigned 64 b (last+1)
       require (child < b.size) "export trie refers past its end"
       work := (child,name++b.extract q last) :: work
       q := next
