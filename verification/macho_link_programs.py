@@ -38,8 +38,9 @@ RUN, LINK, NOTHING = "run", "link", "nothing"
 @dataclass
 class Program:
     """`steps` are command lines. `cc`, `cxx`, `ar` and `rustc` stand for the
-    real tool with the options that choose the target and the linker. A step
-    starting with `!` must fail in the linker."""
+    real tool with the options that choose the target and the linker, and
+    `{rust}` for the directory of Rust's libraries. A step starting with `!`
+    must fail in the linker."""
     name: str
     source: str
     steps: list
@@ -189,7 +190,8 @@ def programs():
                                              "cc clib.c libclib.a -Wl,-dead_strip -o out"], clib, linux=LINK)
     yield Program("rust-dylib", "rust", [
         "rustc --crate-type=dylib --crate-name=dep -Cprefer-dynamic dep.rs -o libdep.dylib",
-        "rustc -Cprefer-dynamic -L. --extern=dep=libdep.dylib app.rs -o out"],
+        "rustc -Cprefer-dynamic -L. --extern=dep=libdep.dylib app.rs -o out "
+        "-Clink-arg=-Wl,-rpath,@executable_path -Clink-arg=-Wl,-rpath,{rust}"],
         "woof 7 2\nSome(\"from dependency\")\n", linux=LINK)
 
 
@@ -294,6 +296,9 @@ class Setup:
         return Linker(name, tools, lld)
 
     def command(self, step, program, linker, arch):
+        if "{rust}" in step:
+            libraries = run(["rustc", f"--target={ARCHES[arch]}", "--print=target-libdir"], env=self.env)
+            step = step.replace("{rust}", shlex.quote(libraries.strip()))
         tool, *args = shlex.split(step)
         if tool == "ar":
             return ["ar" if MAC else "llvm-ar", "rcs", *args]
@@ -310,10 +315,12 @@ class Setup:
         return [driver, *target, *(["-std=c++17"] if tool == "cxx" else []),
                 *([] if "-c" in args else linker.options()), *args]
 
-    def audit(self, path):
+    def audit(self, path, arch):
         """Other tools must read the file without a complaint."""
         if MAC:
-            run(["codesign", "--verify", "--strict", path])
+            # Linkers sign only arm64 images unless asked.
+            if arch == "arm64":
+                run(["codesign", "--verify", "--strict", path])
             run(["xcrun", "dyld_info", "-validate_only", path])
             return
         result = subprocess.run(["llvm-objdump", "--macho", "--all-headers", "--exports-trie", "--rebase", "--bind",
@@ -347,7 +354,7 @@ class Setup:
             links = now
         for path in where.iterdir():
             if path.suffix in (".dylib", ".bundle") or path.name == "out":
-                self.audit(path)
+                self.audit(path, arch)
         for path, names in program.exports.items():
             seen = run(["nm" if MAC else "llvm-nm", "-gUj", path], where).split()
             if sorted(seen) != names:
