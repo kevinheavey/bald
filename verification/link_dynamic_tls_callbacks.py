@@ -1,4 +1,4 @@
-"""Follow symbol-valued TLS callbacks through the application's dependency order."""
+"""Follow symbolic and private TLS library callbacks through the loader's execution order."""
 
 import argparse
 from contextlib import chdir
@@ -112,6 +112,99 @@ int value(void) { return state + total(); }
                     failure="different TLS library callback binding" if size == 8 else None)
 
 
+def private(ref, tools):
+    # The same PIE runs with either library. No dynamic function
+    # reference records the presence or order of these two callbacks.
+    src = """
+__thread int state = 1;
+__thread int shadow = 1;
+int value(void) { return state; }
+"""
+    hooks = """
+__attribute__((constructor(137))) static void twice(void) { state *= 2; }
+__attribute__((constructor(211))) static void add(void) { state += 40; }
+"""
+    build("gcc", "plain.o", IE, src)
+    build("gcc", "local.o", IE, src+hooks)
+    build("gcc", "read.o", ["-fPIE"], """
+extern __thread int state;
+extern int value(void);
+int main(void) { return state == value() ? state : 2; }
+""")
+    opts = [*FLAGS, "read.o"]
+    args = ["-shared", "-soname", "local.so", "local.o"]
+    link(ref, "local.so", args)
+    link(ref, "read", [*opts, "local.so"])
+    execute(Path("read"), [42])
+    Path("missing").mkdir()
+    run("ld.bfd", "-shared", "-soname", "local.so", "--eh-frame-hdr", "-o",
+        "missing/local.so", "plain.o")
+    link(ref, "missing/read", [*opts, "missing/local.so"])
+    require(Path("read").read_bytes() == Path("missing/read").read_bytes(), "expected identical PIE")
+    execute(Path("missing/read"), [1])
+    for mode in MODES:
+        run(ref, mode, "missing/read", *opts, "local.so", "--against", "missing/local.so",
+            failure="different TLS library callback sequence")
+    for j, tool in enumerate(tools[1:]):
+        folder = Path(f"private-{j}")
+        folder.mkdir()
+        native = folder/"local.so"
+        run(tool, "--eh-frame-hdr", "-o", native, *args)
+        data = native.read_bytes()
+        sec = sections(data)
+        rows = list(rela_entries(data, sec, ".rela.dyn"))
+        a, b = [p for p, _, k, _, _ in rows if k == 8]
+        run(ref, "--compare-unwind", "read", *opts, "local.so", "--against", native)
+        native.write_bytes(without_sections(data))
+        link(ref, folder/"read", [*opts, native])
+        execute(folder/"read", [42])
+        changed = without_sections(data)
+        changed[a:a+8], changed[b:b+8] = changed[b:b+8], changed[a:a+8]
+        Path("swapped.so").write_bytes(changed)
+        # The leading movq still addresses the same GOT word, but a
+        # different TLS symbol now owns its TPOFF64 relocation.
+        [word] = [p for p, _, k, i, _ in rows if k == 18 and symbol_name(data, sec, i, True) == b"state"]
+        [shadow] = [i for i in range(sec[".dynsym"][1] // 24)
+                    if symbol_name(data, sec, i, True) == b"shadow"]
+        changed = bytearray(data)
+        struct.pack_into("<I", changed, word+12, shadow)
+        Path("original.so").write_bytes(data)
+        Path("redirected.so").write_bytes(changed)
+        run(ref, "--compare-unwind", folder/"read", *opts, "original.so", "--against",
+            "redirected.so", failure="different TLS library callback sequence")
+        Path("redirected.so").write_bytes(without_sections(changed))
+        for mode in MODES:
+            run(ref, mode, folder/"read", *opts, "local.so", "--against", native)
+            for bad in ["swapped.so", "redirected.so"]:
+                run(ref, mode, folder/"read", *opts, "local.so", "--against", bad,
+                    failure="different TLS library callback sequence")
+
+        # gcc's extra init/fini routines and array entries are
+        # recognized independently of section names and symbols.
+        driver = "-fuse-ld=bfd"
+        if tool != "ld.bfd":
+            Path("bin").mkdir()
+            Path("bin/ld").symlink_to(tool)
+            driver = "-B./bin/"
+        run("gcc", driver, "-shared", "-Wl,-soname,local.so,-z,pack-relative-relocs",
+            "-o", native, "local.o", "-Wl,--no-as-needed", "-lc")
+        data = native.read_bytes()
+        sec = sections(data)
+        start, size = sec[".init_array"]
+        require(".relr.dyn" in sec and size == 24 and sec[".fini_array"][1] == 8,
+                "missing packed CRT callbacks")
+        native.write_bytes(without_sections(data))
+        execute(folder/"read", [42])
+        changed = without_sections(data)
+        first, second = struct.unpack_from("<QQ", changed, start)
+        struct.pack_into("<QQ", changed, start, second, first)
+        Path("packed.so").write_bytes(changed)
+        for mode in MODES:
+            run(ref, mode, folder/"read", *opts, "local.so", "--against", native)
+            run(ref, mode, folder/"read", *opts, "local.so", "--against", "packed.so",
+                failure="different TLS library callback sequence")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reference", type=Path)
@@ -122,6 +215,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
         override(ref, tools)
         imported(ref, tools)
+        private(ref, tools)
     print("TLS callback preemption, versioned imports, finalizer order and independent providers passed")
 
 

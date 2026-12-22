@@ -137,6 +137,26 @@ theorem compared (s : RuntimeCompare.Application.Group x root)
     Installed (root::s.libs) o p i s.batches.flatten :=
   installed s.toGraph member tls tags index member s.lowered s.safe
 
+/-- Any explicit or packed relative relocation in a compared library
+uses its own assigned bias. This also covers a particular private
+array entry selected by a comparison, even when the order of the
+physical records differs from the order of the calls. -/
+theorem relativeCell (s : RuntimeCompare.Application.Group x root) (member : o ∈ s.libs)
+    {rs : List Record} (rows : Runtime.records o = .ok rs) {q a : Nat}
+    (row : Record.mk q 8 0 a false ∈ rs)
+    (all : List Runtime.Cell) (sub : s.batches.flatten ⊆ all) (safe : Runtime.valid all)
+    (mem calls) :
+    Relr.Store.read (Runtime.loaded mem all calls) (o.src.bias+q) 8 = word (o.src.bias+a) := by
+  obtain ⟨cs,used,compiled⟩ := LinkObjects.read_all s.lowered o member
+  let v : Runtime.Cell := ⟨o.src.bias+q,.data (word (o.src.bias+a))⟩
+  have cell : v ∈ cs := by
+    refine lowered s.toGraph rows row ?_ compiled ?_
+    · simp [appRow,Record.padding,delegated]
+    · rw [constant]
+      rfl
+  simpa only [v,Runtime.Cell.size,Runtime.width,Runtime.content] using
+    Runtime.effect safe mem calls v (sub (List.mem_flatten.mpr ⟨cs,used,cell⟩))
+
 theorem optional (g : Graph x root) (member : o ∈ g.libs) (tls : o.dir.soname ∈ names x)
     {d : DynSym} (row : o.raw[i]? = some d) (nonzero : i ≠ 0)
     (hook : TlsCrt.hook o i d = true) :

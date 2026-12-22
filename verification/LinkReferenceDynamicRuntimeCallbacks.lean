@@ -105,7 +105,7 @@ def gaps (s : Scan x b) (k : Family) : List (Option Nat) :=
 
 def Supplemental (s : Scan x b) (k : Family) (gap : Option Nat) :=
   ∀ g ∈ gap, g ≤ count x k ∧ ∃ r ∈ s.rows,
-    r = Record.mk (base s k + 8*g) 8 0 r.addend false ∧ Crt.supplemental s k r.addend = true
+    r = Record.mk (base s k + 8*g) 8 0 r.addend false ∧ Crt.supplemental (Crt.view s) k r.addend = true
 
 def Agreement (l : Scan x b) (r : Scan x d) (k : Family) (gap : Option Nat) :=
   Published l k (count x k) ∧ Published r k (count x k + gap.toList.length) ∧
@@ -115,7 +115,7 @@ def Agreement (l : Scan x b) (r : Scan x d) (k : Family) (gap : Option Nat) :=
 
 def Matches (l : Scan x b) (r : Scan x d) :=
   l.obj.dir.ts.lookup 12 = none ∧ l.obj.dir.ts.lookup 13 = none ∧
-  Crt.direct r = true ∧ Separate l ∧ Separate r ∧
+  Crt.direct (Crt.view r) = true ∧ Separate l ∧ Separate r ∧
   ∀ k ∈ families, ∃ g ∈ gaps r k, Agreement l r k g
 
 instance (l : Scan x b) (r : Scan x d) : Decidable (Matches l r) := by

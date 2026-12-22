@@ -453,16 +453,34 @@ executable address in the winning object. With `--against`, [both
 scopes](../verification/LinkReferenceDynamicRuntimeInitializers.lean)
 must choose the same names, versions and owners in callback order.
 The [proof](../verification/LinkReferenceDynamicRuntimeInitializerProofs.lean)
-pairs each symbolic lookup by its position. Comparing local callback
-bodies requires the shared library's own inputs, as in the
-[startup comparison](#comparing-startup-callbacks).
+pairs each symbolic lookup by its position.
+
+For a [replacement TLS library](../verification/LinkReferenceDynamicRuntimeRoutines.lean),
+the checker also pairs relative and symbolic entries in one sequence.
+It orders them by destination, reversing the finalizers. The two
+libraries may differ in their use of [GNU startup objects](#comparing-startup-callbacks).
+The checker recognizes the added code and hooks before removing those
+entries. A private callback needs a unique function name and size on
+both sides or, when a symbol is absent, a unique indexed body with
+matching instructions. A leading initial-exec load can use a different
+GOT displacement if its TPOFF64 relocation names the same TLS definition
+with the same size. The [proofs](../verification/LinkReferenceDynamicRuntimeRoutineProofs.lean)
+pair each provider and callback and account for each byte in the
+indexed comparison. For each private slot, `loadedPair` follows the
+matching targets through the two relocation batches to the installed
+words at their own load biases. To compare the implementation of a
+named function, run `--compare-unwind` on the library with its own inputs.
 
 [The callback replay](../verification/link_dynamic_tls_callbacks.py)
 exchanges the order of two direct libraries and checks both outcomes.
 It also imports versioned callbacks through `--runtime`. Moving
 relocation records while preserving their destinations still passes.
 Exchanging the destinations changes the order of the callbacks and
-fails the comparison.
+fails the comparison. The same executable returns 42 with two private
+constructors and 1 without them. The replay rejects the missing pair,
+a reversal in either RELA or packed RELR and a load redirected to a
+second TLS variable of the same size. These checks also run on libraries
+without section headers.
 
 The weak startup hooks for profiling, TM clone registration and
 finalization require a GLOB_DAT slot. Only `__cxa_finalize` can also

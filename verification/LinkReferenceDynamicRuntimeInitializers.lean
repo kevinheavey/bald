@@ -16,12 +16,15 @@ structure Site where
 /-- The callback's position comes from the destination address.
 The physical relocation table can use a different order.
 Finalization runs from the end of the array. -/
-def array (o : Object) (rs : List Record) (init : Bool) :=
+def ordered (o : Object) (rs : List Record) (init : Bool) : List Record :=
   let p := (o.dir.ts.lookup (if init then 25 else 26)).getD 0
   let n := (o.dir.ts.lookup (if init then 27 else 28)).getD 0
-  let rows := rs.filter fun r => r.kind == 1 && p ≤ r.offset && r.offset+8 ≤ p+n
+  let rows := rs.filter fun r => (r.kind == 1 || r.kind == 8) && p ≤ r.offset && r.offset+8 ≤ p+n
   let ordered := rows.mergeSort fun a b => decide (a.offset ≤ b.offset)
-  (if init then ordered else ordered.reverse).map fun r => Site.mk o init r
+  if init then ordered else ordered.reverse
+
+def array (o : Object) (rs : List Record) (init : Bool) :=
+  ((ordered o rs init).filter (·.kind == 1)).map fun r => Site.mk o init r
 
 variable {x y : TlsUse.Image} {a b : Object}
 

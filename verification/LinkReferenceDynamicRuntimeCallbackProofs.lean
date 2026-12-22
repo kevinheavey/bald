@@ -74,12 +74,12 @@ theorem covered {d : ByteArray} {l : Scan x d} {gap : Option Nat} {k : Family}
     (ok : Agreement l s k gap) (row : j < count x k + gap.toList.length) :
     (∃ i < count x k, offset gap i = j ∧ ∃ u ∈ source x k i,
       Observed l true (slot l k none i) u ∧ Observed s false (slot s k gap i) u) ∨
-    (gap = some j ∧ ∃ q, Crt.supplemental s k q = true ∧
+    (gap = some j ∧ ∃ q, Crt.supplemental (Crt.view s) k q = true ∧
       ∀ (t : Schedule s) (calls : List Call) (bias : Nat) (resolve : Import → Nat),
         Bindings s (t.mem calls) bias resolve →
         peek 8 (t.mem calls) (base s k + 8*j) = bias+q ∧
-        Relr.Store.read (t.mem calls) q (Crt.extent s k q) =
-          Relr.Store.read (TlsCompare.initial s.obj) q (Crt.extent s k q)) := by
+        Relr.Store.read (t.mem calls) q (Crt.extent (Crt.view s) k q) =
+          Relr.Store.read (TlsCompare.initial s.obj) q (Crt.extent (Crt.view s) k q)) := by
   obtain ⟨_,_,extra,app⟩ := ok
   rcases complete (fun g h => (extra g h).1) row with h | ⟨i,hi,atRow⟩
   · obtain ⟨_,r,hr,eq,code⟩ := extra j h
