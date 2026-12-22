@@ -132,7 +132,7 @@ theorem input_section (ok : check s j machine flags b) (mem : z ∈ placed s j) 
     change Option.map _ ((rows s j).map (Packing.linkedRow (rows s j) 0) ++ _)[z.index]? = _
     rw [List.getElem?_append_left (by simpa using limit),List.getElem?_map,row]
     rfl
-  have cells : Present b t.cells := (Present.append disk.2).2
+  have cells : Present b t.cells := disk.read_tail
   have count := OutputTables.section_count cells (by rfl) off raw
   obtain ⟨found,addr,alignment,_⟩ := OutputTables.row cells slot
   refine ⟨position _ (List.mem_of_getElem? row),?_⟩

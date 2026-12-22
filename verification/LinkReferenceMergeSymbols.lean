@@ -20,7 +20,7 @@ theorem symbol_row (ready : Ready j xs) (file : (image j xs).dir.Present b)
     exact (Nat.lt_or_ge s.info 16).imp (fun h => ⟨mem,h⟩) (fun h => ⟨mem,h⟩)
   have m := List.mem_of_mem_tail tail
   obtain ⟨i,pos⟩ := List.mem_iff_getElem?.mp m
-  have cells : Present b t.cells := (Present.append file.2).2
+  have cells : Present b t.cells := file.read_tail
   have space : t.shoff ≤ b.size := by rw [file.1]; exact Nat.le_add_right ..
   obtain ⟨_,_,_,_,_,_,_,_,_,_,_,names,_⟩ := ready
   have read := OutputTables.symbol_row cells space pos (.inl (List.mem_map_of_mem tail)) (names s m)

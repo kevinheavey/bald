@@ -46,7 +46,8 @@ theorem legacy_entries (src : Origin inputs p idx b f s) (kind : s.kind = 1)
     rw [← sort]
     exact (List.mergeSort_perm ..).symm
   refine ⟨?_,offsets,?_⟩
-  · change (retainedFlag s || (true && (LinkArrays.legacy name).isSome)) = true
+  · change (retainedFlag s || (true && (LinkArrays.legacy name).isSome) ||
+      (true && startup name s.flags && number b 18 2 == 62)) = true
     simp [legacy]
   have access : s.flags &&& 7 = 3 := by
     rw [← show 0x10000087 &&& 7 = 7 by decide,← Nat.and_assoc,flags]

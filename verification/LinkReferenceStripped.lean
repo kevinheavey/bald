@@ -1,4 +1,4 @@
-import LinkHints
+import LinkStartupAudit
 import LinkReferenceRuntime
 
 /-! Recover a placement from the entry address and address-bearing
@@ -42,10 +42,12 @@ def scripted (j : Job) (b : ByteArray) : Addresses := Id.run do
 The range resolver computes these extra seeds from live relocated fields.
 They have to pass the same independent load and byte checks. -/
 def anchored (j : Job) (b : ByteArray) (notes : Addresses) : Option Layout :=
-  if notes.isEmpty && j.options.markers.isEmpty && j.options.script.isNone then placements j b
+  if notes.isEmpty && j.options.markers.isEmpty && j.options.script.isNone &&
+      (StartupAudit.groups j).isEmpty then placements j b
   else if bounded b then do
     let ps := segments b
-    let xs := propagate j b ps j.parts.length (seed j b ++ j.options.hints ++ notes)
+    let follow := propagate j b ps j.parts.length
+    let xs ← StartupAudit.extend j b ps follow (follow (seed j b ++ j.options.hints ++ notes))
     let bases ← j.parts.mapM (base ps (xs ++ scripted j b))
     return bases ++ j.absoluteBases
   else none

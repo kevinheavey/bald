@@ -61,7 +61,7 @@ theorem read_header (ok : prepare r = .ok j) (image : Executable j b)
     {i : Nat} {h : SectionHeader} (slot : (outputTables j).headers[i]? = some h) :
     readHeader b (outputTables j).decoded i = .ok (h.name,h.sectionAt i,h.addr,h.alignment) := by
   let t := outputTables j
-  have cells : Present b t.cells := (Present.append image.1.2).2
+  have cells : Present b t.cells := image.1.read_tail
   have space : t.shoff ≤ b.size := by rw [image.1.1]; exact Nat.le_add_right ..
   obtain ⟨mem,valid⟩ := header_names ok h (List.mem_of_getElem? slot)
   have text := OutputTables.section_name cells space slot mem valid

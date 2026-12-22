@@ -53,7 +53,7 @@ theorem written {j b machine flags} (file : Executable j b machine flags)
     ∀ i x, data[i]? = some x → bytes b (pos+i) = x := by
   intro data pos
   let t := (outputTables j).abi j machine
-  have cells : Present b t.cells := (Present.append file.1.2).2
+  have cells : Present b t.cells := file.1.read_tail
   refine ⟨?_,?_,?_⟩
   · rw [programTable file]
     exact List.mem_append_right _ (List.mem_append_right _ (by simp [attributePrograms,has,data,pos]))

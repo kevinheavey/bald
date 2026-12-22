@@ -76,7 +76,7 @@ theorem published {arch j b xs a} (file : (image arch j).encode = some b)
   have row := (output_labels j).mpr label
   obtain ⟨i,slot⟩ := List.mem_iff_getElem?.mp (List.mem_of_mem_tail row)
   have exec := Runtime.Image.correct file
-  have cells : Present b ((outputTables j).abi j arch.machine).cells := (Present.append exec.1.2).2
+  have cells : Present b ((outputTables j).abi j arch.machine).cells := exec.1.read_tail
   have space : (outputTables j).shoff ≤ b.size := by rw [exec.1.1]; exact Nat.le_add_right ..
   refine ⟨win,i,Nat.le_of_not_gt (fun h =>
     (by decide : (16:Nat) / 16 ≠ 0) ((global_boundary slot).mp h)),?_⟩

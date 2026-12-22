@@ -118,7 +118,7 @@ def imageAt (j : Job) (os : List OutputSection) (ph : List Program)
   let count := t.count
   let hdr := elfHeader t.osabi (target l j.start) ph.length t.shoff count
   let cells := ph.indexed.flatMap fun (i,d) => programCells (64+i*56) d
-  let dir : Directory := ⟨first,last,t.shoff,count,hdr ++ cells ++ literalCells off j.propertyBytes,t.cells⟩
+  let dir : Directory := ⟨first,last,t.shoff,count,hdr ++ cells ++ literalCells off j.propertyBytes,t.cells,[]⟩
   ⟨{j.source with blocks, gc := false},l,dir,frames.ranges⟩
 
 def image (j : Job) (p : Plan j.parts) (frames : ScriptFrames.Data) : Image :=

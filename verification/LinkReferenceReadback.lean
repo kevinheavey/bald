@@ -55,7 +55,7 @@ theorem output_symbol (ok : prepare r = .ok j) (image : Executable j b)
     readSymbol b 8 t.st t.strings i = .ok sym.raw ∧
     number b (t.symoff+i*24+4) 1 = sym.info ∧ number b (t.symoff+i*24+5) 1 = sym.other := by
   intro t
-  have cells : Present b t.cells := (Present.append image.1.2).2
+  have cells : Present b t.cells := image.1.read_tail
   have space : t.shoff ≤ b.size := by rw [image.1.1]; exact Nat.le_add_right ..
   have row : sym ∈ t.symbols.tail ∨ sym.name = [] := by
     cases i with
@@ -76,7 +76,7 @@ theorem directory_encoding (image : Executable j b) :
     let t := outputTables j
     sectionCount b = t.count ∧ sectionNames b = t.count-1 ∧ directoryEncoding b := by
   intro t
-  have cells : Present b t.cells := (Present.append image.1.2).2
+  have cells : Present b t.cells := image.1.read_tail
   have count : (directory j).shnum = t.count := rfl
   apply OutputTables.directory_fields cells
   · exact headRead (c := ⟨40,8,(directory j).shoff⟩) image (by simp [elfHeader])
@@ -99,7 +99,7 @@ theorem read_symbols (ok : prepare r = .ok j) (image : Executable j b) :
     let t := outputTables j
     indexedSymbols b t.sections t.st t.strings = .ok (t.symbols.map Symbol.decoded) := by
   intro t
-  have cells : Present b t.cells := (Present.append image.1.2).2
+  have cells : Present b t.cells := image.1.read_tail
   have room : t.shoff ≤ b.size := by rw [image.1.1]; exact Nat.le_add_right ..
   have start : number b 40 8 = t.shoff :=
     headRead (c := ⟨40,8,(directory j).shoff⟩) image (by simp [elfHeader])
@@ -149,7 +149,7 @@ private theorem bounds (ok : prepare r = .ok j) (image : Executable j b) :
 theorem readback (ok : prepare r = .ok j) (image : Executable j b) :
     readInfoAs 8 2 b = .ok (outputTables j).decoded := by
   let t := outputTables j
-  have cells : Present b t.cells := (Present.append image.1.2).2
+  have cells : Present b t.cells := image.1.read_tail
   obtain ⟨magic,cls,version,_⟩ := identification image
   have kind : number b 16 2 = 2 := headRead (c := ⟨16,2,2⟩) image (by simp [elfHeader])
   have machine : number b 18 2 = 62 := headRead (c := ⟨18,2,62⟩) image (by simp [elfHeader])

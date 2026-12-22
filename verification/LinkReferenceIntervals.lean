@@ -1,5 +1,6 @@
 import LinkReferenceCanonical
 import LinkReferenceDirectory
+import LinkReferenceStartupProofs
 
 /-! The directory consists of ordered disjoint writes. The gaps between
 its tables are alignment padding. No field of file-backed data shares
@@ -92,6 +93,22 @@ private theorem tablesAt (t : OutputTables) :
     omega
   exact (names.append (indexWords t) room).append rows (Nat.le_refl _)
 
+private theorem field_slot {j : Job} (scope : Supported j) (placed : covered j.source (layout j))
+    {f : Field} (mem : f ∈ fields j) :
+    ∃ s ∈ slots j, s.file ≤ f.file ∧ f.file + f.width ≤ s.fileStop := by
+  obtain ⟨a,live,rfl⟩ := List.mem_map.mp mem
+  obtain ⟨p,hp,owner,initialized,fits⟩ := scope.2.2.2.2.2 a live
+  obtain ⟨s,hs,rfl⟩ := slot_for hp
+  refine ⟨s,hs,?_⟩
+  change s.file ≤ (atId (layout j) a.owner).file + a.offset ∧
+    (atId (layout j) a.owner).file + a.offset + a.kind.form.width ≤ s.fileStop
+  rw [← owner,address placed hs]
+  have pos : 0 < a.kind.form.width := by cases a.kind.form <;> decide
+  have nz : s.part.size ≠ 0 := by omega
+  simp only [Slot.base,coordinate,ite_eq_right nz,Slot.fileStop,fileSize,initialized,
+    Bool.false_eq_true,ite_false]
+  omega
+
 /-- Containment comes from input decoding. The layout lookup is exact
 because successful resolution excludes repeated block IDs. -/
 theorem position {j : Job} (scope : Supported j) (placed : covered j.source (layout j)) :
@@ -100,24 +117,32 @@ theorem position {j : Job} (scope : Supported j) (placed : covered j.source (lay
   have right := tablesAt (outputTables j)
   have bound : headerEnd j ≤ (directory j).body := (up_spec _).1
   have gap : (directory j).body ≤ (outputTables j).start := (Packing.monotone ..).2
+  have code : (∀ c ∈ (directory j).fill, beginAt j ≤ c.pos ∧ c.stop ≤ fileEnd j ∧
+      ∀ a ∈ slots j, a.fileStop ≤ c.pos ∨ c.stop ≤ a.file) ∧
+      (directory j).fill.Pairwise Cell.follows := by
+    change (∀ c ∈ (if j.options.script.isNone then Startup.padding (slots j) else []),
+      beginAt j ≤ c.pos ∧ c.stop ≤ fileEnd j ∧
+      ∀ a ∈ slots j, a.fileStop ≤ c.pos ∨ c.stop ≤ a.file) ∧
+      (if j.options.script.isNone then Startup.padding (slots j) else []).Pairwise Cell.follows
+    split
+    · exact Startup.protected_padding j
+    · simp
+  have fill : Interval (beginAt j) (fileEnd j) (directory j).fill :=
+    ⟨gap,fun c m => ⟨(code.1 c m).1,(code.1 c m).2.1⟩,code.2⟩
   have whole : Interval 0 (directory j).size (directory j).cells :=
-    left.append right (Nat.le_trans bound gap)
+    left.append (fill.append right (Nat.le_refl _)) bound
   refine ⟨⟨fun c m => Nat.le_trans (left.2.1 c m).2 bound,
-    fun c m => (right.2.1 c m).1,?_⟩,fun c m => (whole.2.1 c m).2,whole.2.2⟩
-  intro f mem
-  obtain ⟨a,live,rfl⟩ := List.mem_map.mp mem
-  obtain ⟨p,hp,owner,initialized,fits⟩ := scope.2.2.2.2.2 a live
-  obtain ⟨s,hs,rfl⟩ := slot_for hp
-  obtain ⟨lo,hi⟩ := file_exact hs
-  rw [Slot.fileStop,fileSize,initialized] at hi
-  change beginAt j ≤ (atId (layout j) a.owner).file + a.offset ∧
-    (atId (layout j) a.owner).file + a.offset + a.kind.form.width ≤ fileEnd j
-  rw [← owner,address placed hs]
-  have pos : 0 < a.kind.form.width := by cases a.kind.form <;> decide
-  have nz : s.part.size ≠ 0 := by omega
-  simp only [Slot.base,coordinate,ite_eq_right nz]
-  simp only [Bool.false_eq_true,ite_false] at hi
-  omega
+    fun c m => (right.2.1 c m).1,?_,?_⟩,fun c m => (whole.2.1 c m).2,whole.2.2⟩
+  · intro f mem
+    obtain ⟨s,hs,x,y⟩ := field_slot scope placed mem
+    obtain ⟨lo,hi⟩ := file_exact hs
+    exact ⟨Nat.le_trans lo x,Nat.le_trans y hi⟩
+  · intro c m
+    obtain ⟨lo,hi,outside⟩ := code.1 c m
+    refine ⟨lo,hi,?_⟩
+    intro f mem
+    obtain ⟨s,hs,x,y⟩ := field_slot scope placed mem
+    exact (outside s hs).imp (Nat.le_trans y) (fun h => Nat.le_trans h x)
 
 /-- The validation check alone implies that the linker can produce an
 executable. Each accepted file and the constructed file differ at most

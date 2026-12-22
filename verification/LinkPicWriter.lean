@@ -42,10 +42,7 @@ theorem write_correct {p : Plan} {b : ByteArray} (ok : p.write = some b) : p.Val
       intro w hw
       obtain ⟨f,hf,rfl⟩ := List.mem_map.mp hw
       rw [Field.length]
-      obtain ⟨lo,hi⟩ := safe.2.2 f hf
-      rcases List.mem_append.mp m with head | tail
-      · exact .inr (Nat.le_trans (safe.1 c head) lo)
-      · exact .inl (Nat.le_trans hi (safe.2.1 c tail))
+      exact safe.apart m hf
     · change Allowed b.size p.fields
       rw [same]
       exact allowed

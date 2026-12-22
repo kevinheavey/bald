@@ -483,6 +483,12 @@ def metadata (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
 
 def isUnwind (name : List Nat) := name == ".eh_frame".toList.map Char.toNat
 
+/-- Executable fragments with the exact name form a single routine.
+A branch to the first contribution does not name the later ones. -/
+def startup (name : List Nat) (flags : Nat) :=
+  (name == ".init".toList.map Char.toNat || name == ".fini".toList.map Char.toNat) &&
+  flags &&& 0x407 == 6
+
 def retainedFlag (sec : Section) :=
   sec.flags &&& 0x200000 != 0 || LinkArrays.isArray sec.kind || sec.kind == 7
 
@@ -581,7 +587,8 @@ def partFrom (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
   let markers ← readMarkers mode idx b f sec offsets
   let got := if mode == .pic then gotEntries b offsets else []
   let legacy := mode != .certificate && (LinkArrays.legacy name).isSome
-  return some (⟨⟨md.object,id,sites,retainedFlag sec || legacy,isUnwind name,markers,orderedOwner idx sec⟩,
+  let hook := mode != .certificate && startup name sec.flags && number b 18 2 == 62
+  return some (⟨⟨md.object,id,sites,retainedFlag sec || legacy || hook,isUnwind name,markers,orderedOwner idx sec⟩,
     sec.size,sec.flags,sec.kind == 8,name,
     if LinkArrays.isArray sec.kind || legacy then 8 else number b (off+48) 8,labels,sec.stride,got,sec.kind == 7⟩,extra)
 

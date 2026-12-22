@@ -41,7 +41,9 @@ entry, then follow as many edges as there are live parts. -/
 def fromEntry (j : Job) (b : ByteArray) (relax : Bool) : ResultOf Layout := do
   let ps := segments b
   let notes ← NoteAudit.hints j b true
-  let xs := discover j b ps relax j.parts.length (Stripped.seed j b ++ notes)
+  let follow := discover j b ps relax j.parts.length
+  let some xs := StartupAudit.extend j b ps follow (follow (Stripped.seed j b ++ notes))
+    | throw "cannot recover PIC startup fragments"
   let some bases := j.parts.mapM (Stripped.base ps xs)
     | throw "cannot locate every PIC contribution from the entry point"
   return bases ++ j.absoluteBases

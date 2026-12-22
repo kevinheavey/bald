@@ -85,7 +85,8 @@ def place (j : Job) (files : List ByteArray) : ResultOf Image := do
     extra.programs ++ [Program.linear ⟨0x6474e551,0,0,0,0⟩ 6 16] ++ propertyPrograms j.propertyBytes off ++ notePrograms os
   let hdr := elfHeader t.osabi (target l j.start) ph.length t.shoff count
   let cells := ph.indexed.flatMap fun (i,d) => programCells (64+i*56) d
-  let dir : Directory := ⟨body,limit,t.shoff,count,hdr ++ cells ++ literalCells off j.propertyBytes,extra.cells ++ t.cells⟩
+  let dir : Directory := ⟨body,limit,t.shoff,count,hdr ++ cells ++ literalCells off j.propertyBytes,extra.cells ++ t.cells,
+    Startup.padding xs⟩
   need (endPos + extra.size < 2^47 && 56*ph.length ≤ 65536 && count < 2^32 &&
     dir.size ≤ Relr.Mapping.limit) "runtime image too large"
   return ⟨src,l,dir,live.map Frames.Live.span⟩

@@ -868,6 +868,33 @@ establish absence, equal addresses and hidden symbol rows. The
 programs with and without callbacks in a thin archive and reject
 exchanged pointers, incorrect endpoints and malformed headers.
 
+### Split startup routines
+
+The x86-64 C startup files put the beginnings of two routines in
+`crti.o` and their return sequences in `crtn.o`. A caller can name
+`_init` and `_fini` without naming either return sequence. After
+archive extraction and group selection, the linker keeps all executable
+`.init` and `.fini` fragments through section GC. A suffix such as
+`.init.extra` does not qualify. The program must still call the routines.
+
+The [automatic layout](../verification/LinkReferenceStartup.lean)
+places each routine's fragments in input order. It emits one-byte
+x86 NOPs between aligned fragments, so execution can reach the next
+instruction. The profile accepts ordinary executable flags and alignment
+up to a page. The [file order proof](../verification/LinkReferenceStartupProofs.lean)
+keeps these writes within the file and separate from every input field.
+[`startup_byte`](../verification/LinkReferenceMergeProofs.lean) reads back
+each instruction in the checked file.
+
+A [full audit](../verification/LinkStartupAudit.lean) uses the unique
+executable section for each routine and checks its extent. A stripped
+audit needs a path to its first fragment. Both follow references from
+the continuations and check complete NOP sequences, including the
+longer encodings used by GNU ld and Bald. The
+[tests](../verification/link_reference_startup.py) run the installed
+C startup files, extract an anonymous continuation from a thin archive,
+repair a shortened prologue and reject traps in the alignment bytes.
+
 ## Link-order metadata
 
 With `-fpatchable-function-entry=4,2`, GCC and Clang can place an
@@ -1899,7 +1926,8 @@ exception data.
   zero tail in fresh, repaired and stripped images.
 * [zero_tail and zero_gap](../verification/LinkReferencePadding.lean)
   cover gaps within and between sections. In a constructed file, every
-  address in a packed load outside the initialized inputs reads as zero.
+  address in a packed load outside initialized inputs and
+  [startup instructions](#split-startup-routines) reads as zero.
   The entire tail starting at `p_vaddr + p_filesz` has no file offset
   and reads as zero even for a checked file. A Linux fixture reads four
   such gaps. Modifying physical bytes past `p_filesz` leaves the result
@@ -1919,8 +1947,8 @@ exception data.
 * [checked_file](../verification/LinkReferenceCanonical.lean) characterizes
   all files accepted by `--check` for a successful link. They have the
   constructed file's length and agree byte for byte on the directory,
-  input literals and relocation fields. The constructor fills every
-  remaining byte with zero. [generated](../verification/LinkReferenceIntervals.lean)
+  startup instructions, input literals and relocation fields. The
+  constructor fills every remaining byte with zero. [generated](../verification/LinkReferenceIntervals.lean)
   also proves the converse without assuming a successful link. An
   accepted file witnesses that the linker can build an image. It is the
   exact image if and only if its gaps are zero. The gap test changes a
@@ -3436,8 +3464,9 @@ covers both generated functions and the proofs of agreement.
 The input profile covers regular ELF64 little-endian relocatables,
 [extended section indices](#extended-section-indices),
 ordinary `.text`, `.rodata`, `.data` PROGBITS contributions,
-`.bss` NOBITS and dotted subsections, [C identifier names](#named-section-ranges)
-and [function pointer arrays](#constructor-and-destructor-arrays) on
+`.bss` NOBITS and dotted subsections, [C identifier names](#named-section-ranges),
+[function pointer arrays](#constructor-and-destructor-arrays)
+and [split startup routines](#split-startup-routines) on
 x86-64, [application-defined names and large data](#script-placement),
 local and section-symbol references,
 default, internal, hidden and protected global and weak symbols, GNU unique

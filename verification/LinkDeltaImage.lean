@@ -46,12 +46,9 @@ theorem safe {d : Directory} {fs : List Field}
     · intro x m y u
       obtain ⟨c,h,rfl⟩ := List.mem_map.mp m
       obtain ⟨f,k,rfl⟩ := List.mem_map.mp u
-      obtain ⟨lo,hi⟩ := sep.2.2 f k
       unfold Apart stop
       rw [Cell.length,Field.length]
-      rcases List.mem_append.mp h with head | tail
-      · exact .inl (Nat.le_trans (sep.1 c head) lo)
-      · exact .inr (Nat.le_trans hi (sep.2.1 c tail))
+      exact (sep.apart h k).symm
   intro w m
   rcases List.mem_append.mp m with left | right
   · exact b w left

@@ -100,7 +100,7 @@ theorem entry_byte {j b i} {s : Symbol} (file : (image backend j).encode = some 
     (name : s.name ∈ (outputTables j).names) (clean : 0 ∉ s.name) :
     number b ((outputTables j).symoff+i*24+5) 1 = s.other + entryBits j (slots j) s := by
   have disk := Runtime.Image.correct file
-  have cells : Present b ((outputTables j).abi j 21).cells := (Present.append disk.1.2).2
+  have cells : Present b ((outputTables j).abi j 21).cells := disk.1.read_tail
   have space : (outputTables j).shoff ≤ b.size := by rw [disk.1.1]; exact Nat.le_add_right ..
   have read := (OutputTables.abi_symbol _ j 21 cells space row (.inl name) clean).2
   simpa [withEntry,func] using read

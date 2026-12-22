@@ -102,7 +102,9 @@ def locate (j : Job) (ps : List Part) (h : Template) (b : ByteArray) (stripped :
   let all := withParts j (j.parts ++ ps) h
   let segs := segments b
   let discover := Hints.propagate all b segs all.parts.length
-  let entry := discover (Stripped.seed body b ++ anchors)
+  let seed := discover (Stripped.seed body b ++ anchors)
+  let some entry := if stripped then StartupAudit.extend j b segs discover seed else some seed
+    | throw "cannot recover runtime startup fragments"
   let placed ← if stripped then do
       let some l := j.parts.mapM (Stripped.base segs entry) | throw "unlocated runtime code"
       pure (l ++ j.absoluteBases)

@@ -10,7 +10,8 @@ set_option maxRecDepth 4096
 variable {r : Request} {j : Job} {p : Part} {idx : Nat} {b : ByteArray} {f : FileInfo} {s : Section}
 
 structure Attributes (p : Part) (idx : Nat) (b : ByteArray) (f : FileInfo) (s : Section) : Prop where
-  retain : p.block.retain = (retainedFlag s || (LinkArrays.legacy p.name).isSome)
+  retain : p.block.retain = (retainedFlag s || (LinkArrays.legacy p.name).isSome ||
+    (startup p.name s.flags && number b 18 2 == 62))
   note : p.note = (s.kind == 7)
   order : p.block.linkOrder = orderedOwner idx s
   flags : flagsOk .reference b f s
@@ -46,6 +47,28 @@ theorem excluded_absent {inputs} (skip : excluded s) : ¬ Origin inputs p idx b 
   obtain ⟨_,_,read⟩ := src.2.2.2.2.2.2.2.1
   simp [readPart,partFrom,skip,show (ReadMode.reference != .certificate) = true by rfl,pure,Except.pure] at read
 
+private theorem kept_marked (ok : prepare r = .ok j)
+    (chosen : p.block ∈ selected j.source) (marked : p.block.retain) :
+    p.block ∈ kept j.source (oracle j.source.input) := by
+  obtain ⟨_,_,source⟩ := prepared_inputs ok
+  have plan := parsed_plan source
+  have root : p.block.id ∈ j.source.roots := by
+    obtain ⟨_,decoded⟩ := plan.inputs
+    have roots := (plan.roots decoded).1
+    rw [roots]
+    exact List.mem_append_right _ (List.mem_append_left _
+      (List.mem_map_of_mem (List.mem_filter.mpr ⟨chosen,marked⟩)))
+  simp only [kept,List.mem_filter,reachable,Bool.or_eq_true,List.contains_iff_mem,live_exact]
+  exact ⟨chosen,.inr (.root root)⟩
+
+/-- GC retains every selected fragment, even an anonymous epilogue
+without an incoming relocation. Archive and group selection still apply. -/
+theorem startup_kept {inputs} (ok : prepare r = .ok j) (src : Origin inputs p idx b f s)
+    (arch : number b 18 2 = 62) (code : startup p.name s.flags)
+    (chosen : p.block ∈ selected j.source) :
+    p.block ∈ kept j.source (oracle j.source.input) :=
+  kept_marked ok chosen (by simp [(attributes src).retain,code,arch])
+
 theorem retained_root (ok : prepare r = .ok j) {ms} (archive : r.members = .ok ms)
     (slot : (r.regular ++ ms)[idx]? = some b) (read : readInfoAs 8 1 b = .ok f)
     (selectedFile : some idx ∈ (select j.source.input).map Object.fileSlot)
@@ -58,7 +81,6 @@ theorem retained_root (ok : prepare r = .ok j) {ms} (archive : r.members = .ok m
   obtain ⟨_,members,source⟩ := prepared_inputs ok
   rw [archive] at members
   cases members
-  have plan := parsed_plan source
   obtain ⟨_,decoded,complete⟩ := (parse_origin source).2.1 idx b slot
   rw [read] at decoded
   cases decoded
@@ -72,14 +94,7 @@ theorem retained_root (ok : prepare r = .ok j) {ms} (archive : r.members = .ok m
   · intro h
     have chosen : p.block ∈ selected j.source :=
       List.mem_filter.mpr ⟨block,decide_eq_true h⟩
-    have root : p.block.id ∈ j.source.roots := by
-      obtain ⟨_,decoded⟩ := plan.inputs
-      have roots := (plan.roots decoded).1
-      rw [roots]
-      exact List.mem_append_right _ (List.mem_append_left _
-        (List.mem_map_of_mem (List.mem_filter.mpr ⟨chosen,marked⟩)))
-    simp only [kept,List.mem_filter,reachable,Bool.or_eq_true,List.contains_iff_mem,live_exact]
-    exact ⟨chosen,.inr (.root root)⟩
+    exact kept_marked ok chosen marked
 
 theorem retained_input (ok : prepare r = .ok j) {ms} (archive : r.members = .ok ms)
     (slot : (r.regular ++ ms)[idx]? = some b) (read : readInfoAs 8 1 b = .ok f)

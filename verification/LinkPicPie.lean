@@ -104,7 +104,7 @@ def pieDirectory (j : Job) (entry : Nat) (dyn : Base) (size : Nat) : Directory :
   let hdr := elfHeader t.osabi entry ph.length t.shoff count 3
   let rows := ph.indexed.flatMap fun (i,d) => programCells (64+i*56) d
   ⟨beginAt j,t.start,t.shoff,count,hdr ++ rows ++ literalCells off j.propertyBytes,
-    t.cellsWithHeaders (pieHeaders t)⟩
+    t.cellsWithHeaders (pieHeaders t),Startup.padding (slots j)⟩
 
 /-- Size both tables before adding them and the startup code.
 They shift the writable run as a unit. Re-encode the final addresses

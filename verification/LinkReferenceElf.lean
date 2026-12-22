@@ -1,6 +1,6 @@
 import LinkUnique
 import IndexedList
-import LinkReferenceLayout
+import LinkReferenceStartup
 import LinkReferenceNameIndex
 import LinkReferenceStore
 import LinkAudit
@@ -163,8 +163,9 @@ def assignedLabel (j : Job) (a : Assignment) : Symbol :=
 @[inline] def labels (j : Job) : List Symbol :=
   sectionLabels j ++ absolutes j ++ j.options.definitions.map (assignedLabel j)
 
-/-- Only cells before the first load contribution or after the last
-contribution belong to the directory. The null rows are also required to be zero. -/
+/-- The ELF metadata surrounds the load contributions. Fall-through
+instructions in alignment gaps also have fixed file offsets. The writer
+checks that no input field can overlap any of these cells. -/
 structure Directory where
   body : Nat
   limit : Nat
@@ -172,8 +173,9 @@ structure Directory where
   shnum : Nat
   head : List Cell
   tail : List Cell
+  fill : List Cell
 
-def Directory.cells (d : Directory) := d.head ++ d.tail
+def Directory.cells (d : Directory) := d.head ++ (d.fill ++ d.tail)
 def Directory.size (d : Directory) := d.shoff + d.shnum*64
 
 inductive SectionContent where
@@ -385,6 +387,7 @@ def OutputTables.abi (t : OutputTables) (j : Job) (machine : Nat) : OutputTables
   let hdr := elfHeader t.osabi (target (layout j) j.start) (programs j).length t.shoff count 2 machine flags
   let ph := (programs j).indexed.flatMap fun (i,d) => programCells (64+i*56) d
   let tail := (t.abi j machine).cells
-  ⟨beginAt j,t.start,t.shoff,count,hdr ++ ph ++ literalCells (noteStart j) j.propertyBytes,tail⟩
+  let fill := if machine == 62 && j.options.script.isNone then Startup.padding (slots j) else []
+  ⟨beginAt j,t.start,t.shoff,count,hdr ++ ph ++ literalCells (noteStart j) j.propertyBytes,tail,fill⟩
 
 end LinkReference

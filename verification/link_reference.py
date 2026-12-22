@@ -45,6 +45,7 @@ from link_reference_subranges import check_subranges
 from link_reference_sections import check_sections
 from link_reference_entities import check_entities
 from link_reference_arrays import check_arrays
+from link_reference_startup import check_startup
 from link_reference_ordinary import check_ordinary
 from link_reference_readonly_zero import check_readonly_zero
 from link_reference_defining import check_defining
@@ -1843,6 +1844,7 @@ def main():
             check_sections(ref, producers)
             check_entities(ref, producers)
             check_arrays(ref, producers)
+            check_startup(ref, producers)
             check_ordinary(ref, producers)
             check_readonly_zero(ref, producers)
             check_defining(ref, bald)

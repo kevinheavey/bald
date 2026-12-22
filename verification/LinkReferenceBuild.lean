@@ -11,14 +11,34 @@ open LinkPlan LinkLayout LinkObjects Relr.Elf
 
 def Directory.Protected (d : Directory) (fs : List Field) : Prop :=
   (∀ c ∈ d.head, c.stop ≤ d.body) ∧ (∀ c ∈ d.tail, d.limit ≤ c.pos) ∧
-  ∀ f ∈ fs, d.body ≤ f.file ∧ f.file + f.width ≤ d.limit
+  (∀ f ∈ fs, d.body ≤ f.file ∧ f.file + f.width ≤ d.limit) ∧
+  ∀ c ∈ d.fill, d.body ≤ c.pos ∧ c.stop ≤ d.limit ∧
+    ∀ f ∈ fs, f.file + f.width ≤ c.pos ∨ c.stop ≤ f.file
 
 instance (d : Directory) (fs : List Field) : Decidable (d.Protected fs) := by
   unfold Directory.Protected
   infer_instance
 
+theorem Directory.Protected.apart {d : Directory} {fs : List Field}
+    (safe : d.Protected fs) {c : Cell} (m : c ∈ d.cells) {f : Field} (hf : f ∈ fs) :
+    f.file + f.width ≤ c.pos ∨ c.stop ≤ f.file := by
+  obtain ⟨lo,hi⟩ := safe.2.2.1 f hf
+  rcases List.mem_append.mp m with head | rest
+  · exact .inr (Nat.le_trans (safe.1 c head) lo)
+  rcases List.mem_append.mp rest with fill | tail
+  · exact (safe.2.2.2 c fill).2.2 f hf
+  · exact .inl (Nat.le_trans hi (safe.2.1 c tail))
+
 def Directory.Present (d : Directory) (b : ByteArray) : Prop :=
   b.size = d.size ∧ ∀ c ∈ d.cells, number b c.pos c.width = c.val
+
+theorem Directory.Present.read_tail {d : Directory} {b : ByteArray} (h : d.Present b) :
+    ∀ c ∈ d.tail, number b c.pos c.width = c.val :=
+  fun c m => h.2 c (List.mem_append_right _ (List.mem_append_right _ m))
+
+theorem Directory.Present.read_fill {d : Directory} {b : ByteArray} (h : d.Present b) :
+    ∀ c ∈ d.fill, number b c.pos c.width = c.val :=
+  fun c m => h.2 c (List.mem_append_right _ (List.mem_append_left _ m))
 
 instance (d : Directory) (b : ByteArray) : Decidable (d.Present b) := by
   unfold Directory.Present
@@ -83,10 +103,7 @@ theorem pack_emit_correct {d : Directory} {s : Source} {l : Layout} {base : Byte
   rw [unchanged]
   · exact contents c m
   intro f hf
-  obtain ⟨lo,hi⟩ := safe.2.2 f hf
-  rcases List.mem_append.mp m with head | tail
-  · exact .inr (Nat.le_trans (safe.1 c head) lo)
-  · exact .inl (Nat.le_trans hi (safe.2.1 c tail))
+  exact safe.apart m hf
 
 theorem build_correct (ok : build j = some b) : Executable j b := by
   obtain ⟨safe,base,packed,wrote⟩ := phases.mp ok

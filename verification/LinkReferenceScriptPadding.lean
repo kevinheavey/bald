@@ -10,7 +10,7 @@ open LinkObjects LinkPlan LinkLayout Relr Relr.Elf Relr.Mapping
 /-- Between the header and the directory, every byte untouched by the
 field writer retains the packed image's initial zero. -/
 theorem Runtime.Image.unwritten {x : Runtime.Image} {b : ByteArray} {p : Nat}
-    (encoded : x.encode = some b) (lo : x.dir.body ≤ p) (hi : p < x.dir.limit)
+    (encoded : x.encode = some b) (plain : x.dir.fill = []) (lo : x.dir.body ≤ p) (hi : p < x.dir.limit)
     (hole : ∀ f ∈ plan x.source x.placement (oracle x.source.input),
       f.file + f.width ≤ p ∨ p+1 ≤ f.file) : bytes b p = 0 := by
   by_cases safe : x.dir.Protected (plan x.source x.placement (oracle x.source.input)) <;>
@@ -22,6 +22,7 @@ theorem Runtime.Image.unwritten {x : Runtime.Image} {b : ByteArray} {p : Nat}
   rw [(List.cons.inj clear).1]
   apply Canonical.pack_gap packed
   intro c cell
+  simp only [Directory.cells,plain,List.nil_append] at cell
   rcases List.mem_append.mp cell with head | tail
   · exact .inl (Nat.le_trans (safe.1 _ head) lo)
   exact .inr (Nat.le_trans hi (safe.2.1 _ tail))
@@ -71,7 +72,7 @@ theorem encoded (ok : link s j machine flags = .ok b) :
 theorem padding_byte (scope : Contained j) (ok : link s j machine flags = .ok b)
     (hole : Gap s j a) (off : offsetOf (segments b) a = some f)
     (lo : start s ≤ f) (hi : f < (tables s j).start) : bytes b f = 0 := by
-  exact Runtime.Image.unwritten (encoded ok) lo hi
+  exact Runtime.Image.unwritten (encoded ok) rfl lo hi
     (outside_fields scope (implements (link_checked ok)).1.1 hole off)
 
 /-- Cover every gap in a declared LOAD, including gaps between output
@@ -157,7 +158,7 @@ theorem zero_prefix (scope : Supported j) (ok : link s j machine flags = .ok b)
       dsimp only [output,span] at left right
       omega
     exact Nat.lt_trans (before _ active disk) (payload_bounds active pos (Bool.eq_false_iff.mp disk)).2
-  apply Runtime.Image.unwritten (encoded ok) lo hi
+  apply Runtime.Image.unwritten (encoded ok) rfl lo hi
   intro field live
   obtain ⟨site,used,rfl⟩ := List.mem_map.mp live
   obtain ⟨p,part,id,init,fit⟩ := scope.2.2.2.2.2 site used

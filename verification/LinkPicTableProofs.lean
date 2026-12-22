@@ -80,7 +80,7 @@ private theorem lookup_written {j : Job} {e d n} (plain : j.options.script = non
   have off : number b 40 8 = t.shoff := header ⟨40,8,t.shoff⟩ (by simp [elfHeader,t])
   have raw : number b 60 2 = countField t.count :=
     header ⟨60,2,countField t.count⟩ (by simp [elfHeader,t])
-  have cells : Present b (t.cellsWithHeaders (pieHeaders t)) := (Present.append file.2).2
+  have cells : Present b (t.cellsWithHeaders (pieHeaders t)) := file.read_tail
   have count := OutputTables.section_count cells (by rfl) off raw
   obtain ⟨str,_,ns,rs⟩ := found cells (allocated plain parts (name := ".dynstr") (by simp))
   obtain ⟨sym,_,ny,ry⟩ := found cells (allocated plain parts (name := ".dynsym") (by simp))
