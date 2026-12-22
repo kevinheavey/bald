@@ -9186,6 +9186,10 @@ Those hold the compiler's hashes, so no program or plugin looks one up. An
 executable now exports them only with `-export_dynamic` or an export list;
 dylibs and bundles are unchanged, and the symbol table keeps every name.
 `is_rust_name` in `bald-macho-exports` decides, and a patch follows it.
+One exception: a strong definition is exported where a dylib exports the name
+weak, or dyld would leave the dylib calling its own copy. The incremental state
+records whether any dylib exports a weak Rust name, so that only then does a
+patch read the dylibs for it.
 
 | debug program | size | first run, fastest of 24 | link, first quartile |
 |---|---:|---:|---:|

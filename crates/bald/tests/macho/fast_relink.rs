@@ -802,6 +802,34 @@ fn patches_do_not_export_rust_names() {
     assert!(defined_externals(&out).iter().any(|(name, _)| name.contains("helper")));
 }
 
+/// A strong definition with a mangled Rust name is exported where a dylib
+/// exports a weak one, for dyld to call it from the dylib too. Patches left
+/// one out that an edit made public.
+#[test]
+fn patches_export_rust_names_that_override_a_dylibs() {
+    let Some(p) = Project::new() else { return };
+    let declaration = "int shared(void) __asm__(\"__RNvCs1_4unit6shared\"); int provided(void);\n\
+        int keep(void) { return provided(); }";
+    let provider = p.object(
+        "provider.c",
+        "__attribute__((weak)) int shared(void) __asm__(\"__RNvCs1_4unit6shared\");\n\
+         int shared(void) { return 0; }\nint provided(void) { return shared(); }",
+    );
+    let lib = p.t.dylib_ok("libprovider.dylib", &[&provider]);
+    let main = p.object("main.c", MAIN);
+    let offset_o = p.object("offset.c", &offset(2));
+    let unit = |add: u32, extra: &str| p.object("scale.c", &format!("{declaration}\n{extra}\n{}", scale(add)));
+    let hidden = "__attribute__((visibility(\"hidden\"))) int shared(void) { return 1; }";
+    link_incremental(&p, &[&main, &unit(1, hidden), &offset_o, &lib], true);
+    p.settle();
+    let public = "int shared(void) { return 1; }\n\
+        int other(void) __asm__(\"__RNvCs1_4unit5other\");\nint other(void) { return 3; }";
+    let out = p.expect_patch(&[&main, &unit(5, public), &offset_o, &lib], true);
+    let names: Vec<String> = exports(&out).into_iter().map(|(name, _)| name).collect();
+    assert!(names.iter().any(|name| name.contains("6shared")), "{names:?}");
+    assert!(!names.iter().any(|name| name.contains("5other")), "{names:?}");
+}
+
 /// A patch that rewrites an atom in place with its pointers elsewhere must
 /// still chain the unchanged pointers on its page: walking the chain over the
 /// new bytes once lost them, and dyld never fixed them. The tables are

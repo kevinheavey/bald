@@ -205,6 +205,7 @@ fn selectors_follow_their_source_and_only_require_architecture_when_present() {
             dead_strip: false,
             optional_dylibs: vec![],
             has_weak_dylib_exports: false,
+            has_weak_rust_dylib_exports: false,
             names: Default::default(),
             object_names: bald_macho_names::ObjectNamesBuilder::default().finish(),
             globals: Default::default(),

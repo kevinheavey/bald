@@ -261,6 +261,7 @@ pub fn record(uuid: [u8; 16], source: &PatchSource<'_>) -> Option<IncrState> {
         optional_dylibs: link.optional_dylibs.clone(),
         has_weak_exports: link.has_weak_exports,
         has_weak_dylib_exports: link.has_weak_dylib_exports,
+        has_weak_rust_dylib_exports: link.has_weak_rust_dylib_exports,
         uuid,
         strings_used: 0,
         object_bytes: objects.iter().map(|object| object.data.len() as u64).sum(),

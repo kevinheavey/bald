@@ -69,6 +69,7 @@ pub fn run() {
                 object_bytes: 0,
                 has_weak_exports: false,
                 has_weak_dylib_exports: false,
+                has_weak_rust_dylib_exports: false,
                 sections: vec![],
                 globals: vec![],
                 imports: vec![],

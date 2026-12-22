@@ -130,13 +130,19 @@ pub fn rewrite(
     );
     // An executable without an export list leaves out strong definitions with
     // Rust's mangled names (`collect`; `-export_dynamic` links are never
-    // patched). One the trie has overrides a dylib's weak definition.
+    // patched), but for those that override a dylib's weak definition: one
+    // the trie has did, and a new one is looked up where a dylib has any.
     if request.exported.is_none() && lookup(request.trie, b"__mh_execute_header").flatten().is_some() {
-        collected.exports.retain(|export| {
+        let kept = |export: &Export<'_>| {
             export.weak
                 || !bald_macho_exports::is_rust_name(export.name)
                 || lookup(request.trie, export.name).flatten().is_some()
-        });
+        };
+        let overridden = match dylib_weak {
+            Some(names) if request.state.has_weak_rust_dylib_exports && !collected.exports.iter().all(kept) => names()?,
+            _ => FxHashSet::default(),
+        };
+        collected.exports.retain(|export| kept(export) || overridden.contains(export.name));
     }
     let public = bald_macho_incr_refs::public_entries(
         &mini.names,
