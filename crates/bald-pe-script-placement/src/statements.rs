@@ -12,7 +12,8 @@ pub fn ordered<'a>(
     let ids = p.script_outputs.iter().copied();
     for (index, (command, id)) in script.commands().iter().zip(ids).enumerate() {
         pending.push((index, command));
-        if let Some(id) = id {
+        // A section the image drops leaves its statements to the next one.
+        if let Some(id) = id.filter(|id| p.order.contains(id)) {
             groups.entry(id).or_default().append(&mut pending);
             last = Some(id);
         }

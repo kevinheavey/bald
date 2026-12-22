@@ -159,3 +159,42 @@ fn exception_table_is_sorted_in_place_when_exports_follow_other_input() {
     assert!(begin(0) != 0 && begin(0) < begin(1), "unsorted .pdata: {:#x} {:#x}", begin(0), begin(1));
     assert!(pe_section(&exe, b".rdata").1[..64].iter().all(|b| *b == 0xaa));
 }
+
+/// A section with no contents defines the symbols its statements assign,
+/// moves dot to its address, and is not in the image, as in GNU ld: Windows
+/// refuses a section of size zero.
+#[test]
+fn empty_script_sections_define_their_symbols_and_are_dropped() {
+    let Some(t) = P::with_tools_quiet() else { return };
+    let obj = t.assemble(
+        "empty",
+        "x86_64-windows-gnu",
+        ".text\n.globl entry\nentry: ret\n.section .tab,\"dw\"\n.quad start, stop\n",
+    );
+    let exe = t.path("image.exe");
+    let base = 0x1_4000_0000;
+    for (section, start, stop, table) in [
+        (".set 0x140002000 : { start = .; *(.set) stop = .; }", 0x2000, 0x2000, 0x2000),
+        (".set 0x140005000 : { start = .; *(.set) stop = .; }", 0x5000, 0x5000, 0x5000),
+        (".set : ALIGN(0x4000) { start = .; stop = . + 8; }", 0x4000, 0x4008, 0x4000),
+        (".set 0x140002000 : { start = .; . = ALIGN(8); *(.set) . = ALIGN(8); stop = .; }", 0x2000, 0x2000, 0x2000),
+        (".set 0x140002000 : { start = .; } stop = ADDR(.set) + SIZEOF(.set);", 0x2000, 0x2000, 0x2000),
+        (".set 0x140002000 : { start = .; . = . + 8; stop = .; }", 0x2000, 0x2008, 0x3000),
+        (".set 0x140002000 : ALIGN(0x4000) { start = .; LONG(1) stop = .; }", 0x4000, 0x4004, 0x5000),
+    ] {
+        write_fixture(
+            t.path("script.ld"),
+            format!(
+                "SECTIONS {{ . = 0x140001000; .text : {{ *(.text) }} {section} .tab ALIGN(0x1000) : {{ *(.tab) }} }}"
+            ),
+        );
+        run(bald("entry", &exe).args(["-m", "i386pep", "-T"]).arg(t.path("script.ld")).arg(&obj));
+        let (rva, bytes) = pe_section(&exe, b".tab");
+        assert_eq!(rva, table, "{section}");
+        let words: Vec<_> = bytes.as_chunks::<8>().0[..2].iter().map(|word| u64::from_le_bytes(*word)).collect();
+        assert_eq!(words, [base + start, base + stop], "{section}");
+        let image = std::fs::read(&exe).unwrap();
+        let kept = image.windows(8).any(|name| name == b".set\0\0\0\0");
+        assert_eq!(kept, start != table, "{section}");
+    }
+}

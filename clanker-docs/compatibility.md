@@ -1456,6 +1456,10 @@ GNU-style COFF symbol tables omit the section and file symbols GNU ld lists.
 GNU-style PE scripts do not support `MEMORY`/`PHDRS`, separate load addresses
 or ICF.
 
+A PE script section with no contents gets no header, as in GNU ld, but its
+symbol assignments still take effect and it still moves dot to its address. An
+empty section that assigns nothing is ignored.
+
 ### PDB
 
 When `/DEBUG` generates a PDB, `/PDBSTRIPPED:filename` also writes a

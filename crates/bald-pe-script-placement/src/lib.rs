@@ -127,12 +127,30 @@ pub fn layout<'a>(
             changed |= prepared.outsecs[id.index()].size != size;
             prepared.outsecs[id.index()].size = size;
         }
-        let starts_by_id = program.starts;
+        let mut starts_by_id = program.starts;
         let before: Vec<_> = prepared.outsecs.iter().map(|s| s.rva).collect();
+        starts_by_id.retain(|&(id, address)| {
+            let kept = prepared.order.contains(&id);
+            if !kept {
+                // `ADDR` and the section's own dot read it.
+                prepared.outsecs[id.index()].rva = address.saturating_sub(opts.image.base);
+            }
+            kept
+        });
         result =
             layout::place_sections_at(prepared, pe_offset, None, &opts.section_starts, &starts_by_id, opts.image.base)?;
         if !changed && prepared.outsecs.iter().map(|s| s.rva).eq(before) {
-            return Ok(result);
+            // Statements such as `. = ALIGN(8);` can leave a section empty.
+            // GNU ld drops it; its header would repeat the next address.
+            let Prepared { order, outsecs, script_outputs, .. } = prepared;
+            let kept = order.len();
+            order.retain(|id| outsecs[id.index()].size != 0 || !script_outputs.contains(&Some(*id)));
+            if order.len() == kept {
+                return Ok(result);
+            }
+            for section in outsecs.iter_mut().filter(|section| section.size == 0) {
+                section.number = None;
+            }
         }
     }
     anyhow::bail!("PE script section addresses do not converge")
