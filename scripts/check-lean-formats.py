@@ -107,8 +107,8 @@ def main():
                 env["BALD_DIR"] = bald
                 build = pool.submit(build_bald, chosen, Path(bald))
         command = [sys.executable, ROOT / "scripts/compile-lean.py", "--deps"]
-        for name in names:
-            command += ["--exe", name] if name.endswith(COMMANDS) else [name]
+        command += [n for n in names if not n.endswith(COMMANDS)]
+        command += [arg for n in names if n.endswith(COMMANDS) for arg in ("--exe", n)]
         subprocess.run(command, cwd=VERIFICATION, env=env, check=True)
         if build:
             build.result()
