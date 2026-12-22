@@ -13,17 +13,17 @@ def U16.Insts.CoreConvertTryFromU32TryFromIntError.try_from
 
 /-- Model the checked conversion of the byte count and keep the
 original borrowed slice in place of its live, immutable pointer. -/
-def bald_global_name.NamePtr.impl.new
-    (bytes : Slice Std.U8) : Result (bald_global_name.NamePtr × Std.U32) :=
-  if bytes.val.length < 2^32 then ok (⟨bytes⟩,⟨BitVec.ofNat _ bytes.val.length⟩)
+def bald_global_name.ShortBytes.impl.new
+    (bytes : Slice Std.U8) : Result bald_global_name.ShortBytes :=
+  if bytes.val.length < 2^32 then ok ⟨bytes,⟨BitVec.ofNat _ bytes.val.length⟩⟩
   else fail .panic
 
-/-- The contract of NamePtr::new followed by get. The pointer
-stands for the borrowed bytes throughout the link. Reject a mismatched
+/-- The contract of ShortBytes::new followed by get. The bytes
+stand for the borrowed bytes throughout the link. Reject a mismatched
 length. Validity of the underlying unsafe borrow is an input assumption. -/
-def bald_global_name.NamePtr.impl.get
-    (p : bald_global_name.NamePtr) (n : Std.U32) : Result (Slice Std.U8) :=
-  if n.val = p.bytes.val.length then ok p.bytes else fail .panic
+def bald_global_name.ShortBytes.impl.get
+    (p : bald_global_name.ShortBytes) : Result (Slice Std.U8) :=
+  if p.len.val = p.bytes.val.length then ok p.bytes else fail .panic
 
 def bald_layout_assign_symbols.prep.GlobalPrep.impl.tls_offset
     (_ : bald_layout_assign_symbols.prep.GlobalPrep) (_ : bald_elf_abi.Sym) (_ : Std.U64) (_ : Str) :

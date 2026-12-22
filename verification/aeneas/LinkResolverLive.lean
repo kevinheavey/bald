@@ -59,7 +59,7 @@ theorem agrees (mode : GlobalValue.Mode) (index : Std.Usize) (prior : Std.U64) (
     cases (nameQuery r j word).2 <;> rfl
   | some d =>
     rw [win] at h
-    have len : word.val.length < 2^32 := chosen.length ▸ g.name_len.bv.isLt
+    have len : word.val.length < 2^32 := chosen.length ▸ g.name.len.bv.isLt
     have sel := Eager.delivered mode l (nameQuery r j word).2 ready fits win h
     have value := GlobalValue.assigned mode ready image host live named win
     have both := winning mode index prior emit ready image host fits len live named win h

@@ -23,7 +23,9 @@ structure bald_args_diagnostics.Diagnostics where token : Nat
 structure bald_comdat_twins.index.TwinIndex where token : Nat
 structure bald_folded_sections.FoldedSections where token : Nat
 structure bald_gc_edges.parent.ParentWord where token : Nat
-structure bald_global_name.NamePtr where token : Nat
+structure bald_global_name.ShortBytes where
+  token : Nat
+  len : Aeneas.Std.U32
 structure bald_got_types.GotTable where token : Nat
 structure bald_got_types.GotOffset where token : Nat
 structure bald_input_decompress.sections.Overrides where token : Nat

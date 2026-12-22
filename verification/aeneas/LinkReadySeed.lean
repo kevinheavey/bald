@@ -15,8 +15,7 @@ abbrev NameAddress := Binding.Bytes → Std.Usize
 def selectorInput (addr : NameAddress) (g : Globals.bald_resolve_types.Global) : Result Global :=
   match g.def, g.lost_copy with
   | .WeakUndef, .None => ok
-    { name_start := ⟨addr g.name_start.bytes⟩
-      name_len := g.name_len
+    { «name» := ⟨addr g.name.bytes,g.name.len⟩
       strong := g.strong
       «def» := .WeakUndef
       rank := g.rank
@@ -30,7 +29,7 @@ def selectorInput (addr : NameAddress) (g : Globals.bald_resolve_types.Global) :
   | _, _ => fail .panic
 
 def initialInput (addr : NameAddress) (word : Binding.Bytes) : Global :=
-  ⟨⟨addr word⟩,Keys.narrow word.val.length,0#u32,.WeakUndef,0#u8,0#u8,
+  ⟨⟨addr word,Keys.narrow word.val.length⟩,0#u32,.WeakUndef,0#u8,0#u8,
     0#u8,0#u8,.None,false,false,0#u8⟩
 
 theorem initial_fields (addr : NameAddress) (word : Binding.Bytes) :

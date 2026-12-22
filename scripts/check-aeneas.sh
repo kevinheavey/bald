@@ -257,10 +257,10 @@ binding() {
         --include 'bald_arithmetic::_::get' \
         --dest-file "$out/select.llbc" -- --locked -p bald-resolve-binding --lib --no-default-features
     extract select -checks
-    # NamePtr is an opaque identity. No read or conversion is modeled.
+    # ShortBytes is an opaque identity. No read or conversion is modeled.
     # The theorem quantifies over that identity and requires its preservation.
-    grep -Fxq 'axiom bald_global_name.NamePtr : Type' Select.lean
-    sed -i 's/^axiom bald_global_name.NamePtr : Type$/structure bald_global_name.NamePtr where\n  addr : Std.Usize/' Select.lean
+    grep -Fxq 'axiom bald_global_name.ShortBytes : Type' Select.lean
+    sed -i 's/^axiom bald_global_name.ShortBytes : Type$/structure bald_global_name.ShortBytes where\n  addr : Std.Usize\n  len : Std.U32/' Select.lean
     refines Select LinkBinding ordinary
 }
 

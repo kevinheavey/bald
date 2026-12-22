@@ -43,8 +43,7 @@ inductive Selected (p : Inputs) (k : Nat) : Option Defn → Definition → Std.U
 
 structure Returned (p : Inputs) (k : Nat) (b : LinkResolve.Binding) (cur : Cursor) : Prop where
   collision : cur.2.1 = b.collision
-  pointer : cur.2.2.name_start = p.initial.name_start
-  length : cur.2.2.name_len = p.initial.name_len
+  pointer : cur.2.2.«name» = p.initial.name
   selected : Selected p k b.winner cur.2.2.def cur.2.2.rank
 
 theorem returned (p : Inputs) (k : Nat) (s : Selector.Summary) (cleared : Bool) (kind : Std.U8)
@@ -53,12 +52,12 @@ theorem returned (p : Inputs) (k : Nat) (s : Selector.Summary) (cleared : Bool) 
   cases active : s.pending with
   | true =>
     simp only [Selector.Summary.effective,active,ite_true,represent]
-    cases cleared <;> exact ⟨rfl,rfl,rfl,.common _ _⟩
+    cases cleared <;> exact ⟨rfl,rfl,.common _ _⟩
   | false =>
     simp only [Selector.Summary.effective,active,Bool.false_eq_true,ite_false,represent,image]
     cases old : s.ordinary.winner with
-    | none => cases cleared <;> refine ⟨rfl,rfl,rfl,?_⟩ <;> rw [old] <;> exact .missing
-    | some d => cases cleared <;> refine ⟨rfl,rfl,rfl,?_⟩ <;> rw [old] <;> exact .regular d (valid d old)
+    | none => cases cleared <;> refine ⟨rfl,rfl,?_⟩ <;> rw [old] <;> exact .missing
+    | some d => cases cleared <;> refine ⟨rfl,rfl,?_⟩ <;> rw [old] <;> exact .regular d (valid d old)
 
 variable {p : Inputs} {k : Nat} {b : LinkResolve.Binding} {cur : Cursor} {d : Defn}
 

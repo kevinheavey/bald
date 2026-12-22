@@ -56,8 +56,7 @@ def context (map : Native.SectionMap) (b : Base) (l : Layout) (x : Winning.Row) 
 def winning (b : Base) (x : Winning.Row) (key : Binding.Bytes) : Global :=
   { b.global with
     «def» := .Section ⟨0#u32,scalar x.index⟩
-    name_start := ⟨key⟩
-    name_len := scalar key.val.length }
+    «name» := ⟨key,scalar key.val.length⟩ }
 
 def viaFastAt (map : Native.SectionMap) (b : Base) (l : Layout) (x : Winning.Row) (key : Binding.Bytes)
     (index : Std.Usize) (old : Std.U64) :
@@ -103,7 +102,7 @@ theorem fastPathAt (b : Base) (index : Std.Usize) (old : Std.U64)
   have readName : Global.impl.name g = ok key := by
     have fit : (scalar key.val.length : Std.U32).val = key.val.length :=
       (BitVec.toNat_ofNat ..).trans (Nat.mod_eq_of_lt len)
-    simp [Global.impl.name,bald_global_name.NamePtr.impl.get,g,winning,fit]
+    simp [Global.impl.name,bald_global_name.ShortBytes.impl.get,g,winning,fit]
   obtain ⟨record,run,_,size,_⟩ :=
     fast (g := g) (id := id) (c := c) (obj := file b x) rfl
       (by simp [c,context,one,id,uindex];rfl) rfl entryAt
