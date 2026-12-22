@@ -437,7 +437,10 @@ preferred when it saves space over a two-way dispatch. A guard skips
 the reservation on fallthrough. The test stays within 20 bytes of the
 targeting instruction even hundreds of MiB into the section. The
 [proof](../verification/LinkReferenceInteriorProofs.lean) is independent
-of the section size. Reject cuts across literal PC-relative edges,
+of the section size. A sparse regression exercises the planner and
+encoder with 128 MiB through 256 GiB on each side of a TBNZ, checking
+the local hop, guard, IP0 sequence and pointer relocation without
+materializing the unused bytes. Reject cuts across literal PC-relative edges,
 unresolved page-relative operands, frames, packed fields or fixed
 addends. Keep the original dispatch for inputs with crossing edges
 when its branches fit.
@@ -637,13 +640,18 @@ transfers and keeps script order fixed. A raw AUIPC, an undecodable
 instruction stream or an unrelocated branch leaving its contribution
 keeps the original order. Reordering must also preserve adjacent
 fallthrough paths. With `--extend-branches` the search compares direct,
-inline and guarded routes. Each candidate
-rebuilds the GOT and searches all eligible widths. The [proof](../verification/LinkReferenceRiscVLayoutProofs.lean)
-covers that inner optimization for a fixed placement and route.
-The outer search is factorial in movable sections and exponential
-in route and relaxation choices. It is incompatible with `--relax-fast`.
+inline and guarded routes, including register-preserving relays.
+Each candidate rebuilds the GOT and searches all eligible widths.
+The [inner proof](../verification/LinkReferenceRiscVLayoutProofs.lean)
+covers a fixed placement and route. The [outer proof](../verification/LinkReferenceRiscVOrderProofs.lean)
+shows that any eligible section order and generated route that links
+bounds the cost of the selected, checked plan. The search is factorial
+in movable sections and exponential in route and relaxation choices.
+It is incompatible with `--relax-fast`.
 The [placement tests](../verification/link_arch_layout_search.py)
-check elimination of both a padding hole and a branch expansion.
+enumerate 24 orders independently and check a one-page saving, a
+branch expansion avoided by moving the target, and two cases where
+reordering would break an instruction or its fallthrough path.
 
 ### Address relaxation
 
@@ -772,7 +780,23 @@ with the code. It preserves alignment before rerunning relaxation.
 When an unrelocated PC-relative reference could cross the insertion,
 a [guarded island](../verification/LinkReferenceRiscVIsland.lean)
 at a section edge can keep the original instructions together. The
-caller and island offsets follow subsequent width changes.
+caller and island offsets follow subsequent width changes. A trailing
+island needs no additional alignment padding. The planner prefers it
+over a more expensive inline expansion and tries it when even the
+shortest possible branch to an aligned prefix would overflow.
+
+For a JAL too far from an interior label to reach directly, the
+[relay planner](../verification/LinkReferenceRiscVRelay.lean) can
+append a guard and a JAL x0 to each of several intervening live
+executable inputs. It advances to the farthest reachable host in
+the direction of the target, using each host at most once. Only the
+original instruction may write a return address. Host offsets follow
+relaxation independently, and the stripped audit recovers each host
+from the jump and its original landing offset. The
+[tests](../verification/link_arch_rv_relay.py) follow five hops in
+both directions and exercise a compact tail on a 512 KiB-aligned
+input. A gap without reachable hosts can still require a scratch
+register or prevent the link.
 
 If neither end fits, the [interior planner](../verification/LinkReferenceRiscVInterior.lean)
 tries instruction boundaries around the site, implicit branches and

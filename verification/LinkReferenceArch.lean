@@ -55,7 +55,7 @@ private def readFixups (arch : Backend) (idx : Nat) (b : ByteArray) (f : FileInf
         hint := true
       let orig := arch.original code b (sec.start+off) width
       rows := ⟨sec.index + LinkIndex.stride * idx,off,code,ref,a,orig,width,
-        hint || arch.extend code,number b 48 4,[],none,none⟩ :: rows
+        hint || arch.extend code,number b 48 4,[],none,none,none⟩ :: rows
   return (rows.reverse,markers.reverse)
 
 def readObject (arch : Backend) (rs : Packing.ScriptLayout.Rules) (idx : Nat) (b : ByteArray) :

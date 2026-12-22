@@ -1,4 +1,5 @@
 import LinkReferenceRiscVInterior
+import LinkReferenceRiscVRelay
 import LinkReferenceRiscVReturn
 import LinkReferenceArchDecode
 
@@ -69,22 +70,30 @@ def mixed (p : InputPlan) (cs : List Change) : Option InputPlan := do
   if pending.isEmpty then return q
   (Island.place q pending.reverse).toOption
 
+def checkedRoute (p q : InputPlan) : Option InputPlan := do
+  let direct := Returns.protect p q true
+  if direct.finish.isOk then return direct
+  let hops ← Relay.place q
+  let out := Returns.protect p hops true
+  guard out.finish.isOk
+  return out
+
 /-- Only a successful complete layout can end the search. A second
 branch can become distant when the first one grows. Try the originally
 out-of-range rows last so their alternatives are revisited first. -/
 def tryForms (p : InputPlan) : List Fixup → List Change → Option InputPlan
   | [], cs => do
-    guard (!cs.isEmpty)
+    if cs.isEmpty then return ← checkedRoute p p
+    let edgeFirst := Island.cheaper p cs
+    if edgeFirst then
+      if let .ok outer := Island.place p cs then
+        if let some q := checkedRoute p outer then return q
     if let some inner := mixed p cs then
-      let q := Returns.protect p inner true
-      if q.finish.isOk then return q
-    if let .ok outer := Island.place p cs then
-      let q := Returns.protect p outer true
-      if q.finish.isOk then return q
-    let islands ← Interior.place p cs
-    let q := Returns.protect p islands true
-    guard q.finish.isOk
-    return q
+      if let some q := checkedRoute p inner then return q
+    if !edgeFirst then
+      if let .ok outer := Island.place p cs then
+        if let some q := checkedRoute p outer then return q
+    checkedRoute p (← Interior.place p cs)
   | r :: rest, cs =>
     (choices p r).findSome? fun o => tryForms p rest (match o with
       | some c => c :: cs

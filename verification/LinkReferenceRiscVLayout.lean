@@ -32,29 +32,47 @@ def backend (base : Backend) : Backend :=
     | some out => pure out
     | none => base.relocate j rs}
 
-abbrev Winner := Option (Score × InputPlan)
+/-- The score carried across orders always belongs to a checked
+placement. The evidence is erased from the executable. -/
+structure ScoredPlan where
+  cost : Score
+  plan : InputPlan
+  checked : ∃ j, plan.finish = .ok j ∧ score j = cost
 
-def consider (best : Winner) (p : InputPlan) : Winner := Id.run do
-  let .ok j := p.finish | return best
-  let cost := score j
-  if best.any (fun x => covers x.1 cost) then return best
-  return some (cost,p)
+abbrev Winner := Option ScoredPlan
 
-/-- Compare in-place expansions and guarded islands with the same
-placement and width objective. Do not stop at the first valid route. -/
-def routes (p : InputPlan) : List Fixup → List Expand.Change → Winner → Winner
-  | [], [], best => consider best (Returns.protect p p false)
-  | [], cs, best => Id.run do
-    let mut winner := best
-    if let some q := Expand.mixed p cs then
-      winner := consider winner (Returns.protect p q true)
-    if let .ok q := Expand.Island.place p cs then
-      winner := consider winner (Returns.protect p q true)
-    if let some q := Expand.Interior.place p cs then
-      winner := consider winner (Returns.protect p q true)
-    return winner
-  | r::rs, cs, best =>
-    (Expand.choices p r).foldl (fun b o => routes p rs (add o cs) b) best
+def consider (best : Winner) (p : InputPlan) : Winner :=
+  match ok : p.finish with
+  | .error _ => best
+  | .ok j =>
+    let cost := score j
+    if best.any (fun x => covers x.cost cost) then best
+    else some ⟨cost,p,j,ok,rfl⟩
+
+/-- Section orders and branch expansions use the same finite search.
+Keep just the current path and the best completed link. -/
+def search {α σ : Type} (choices : σ → α → List σ) (visit : σ → Winner → Winner) :
+    List α → σ → Winner → Winner
+  | [], state, best => visit state best
+  | a::rest, state, best =>
+    (choices state a).foldl (fun b next => search choices visit rest next b) best
+
+def stepRoute (p : InputPlan) (cs : List Expand.Change) (r : Fixup) :=
+  (Expand.choices p r).map (fun o => add o cs)
+
+def routes (p : InputPlan) (extend : Bool) (cs : List Expand.Change) : List InputPlan :=
+  let checked := fun q changed =>
+    Returns.protect p q changed ::
+      ((Expand.Relay.place q).map (fun hops => Returns.protect p hops true)).toList
+  if !extend then [Returns.protect p p false]
+  else if cs.isEmpty then checked p false
+  else
+    [Expand.mixed p cs, (Expand.Island.place p cs).toOption, Expand.Interior.place p cs].flatMap
+      (fun o => o.toList.flatMap fun q => checked q true)
+
+def forOrder (p : InputPlan) (controls : List Fixup) : Winner → Winner :=
+  search (stepRoute p)
+    (fun cs best => (routes p (!controls.isEmpty) cs).foldl consider best) controls []
 
 /-- Limit permutation to ordinary named data sections and separately
 named functions ending in an explicit transfer. Keep unwind tables,
@@ -93,30 +111,46 @@ def movable (plan : InputPlan) (edges : Edges) (p : Part) : Bool :=
       p.labels.any (fun s => s.kind == 2 && s.value == 0) && terminal p plan.rows &&
       !edges.any (·.2 == p.block.id)))
 
-def orders (p : InputPlan) (controls : List Fixup) (edges : Edges) (pool : List Part) :
-    List Part → List Part → Winner → Winner
-  | [], acc, best => Id.run do
-    let j := p.job
-    let .ok job := selectParts j.source.gc j.options .reference j.source.input acc.reverse j.absolute
-      | return best
-    if !preserves job edges then return best
-    return routes {p with job} controls [] best
-  | a::more, acc, best =>
-    if !movable p edges a then orders p controls edges pool more (a::acc) best
-    else pool.foldl (fun b t =>
-      if partPermissions t != partPermissions a then b
-      else orders p controls edges (pool.filter (·.block.id != t.block.id)) more (t::acc) b) best
+structure Order where
+  pool : List Part
+  reversed : List Part := []
 
-def prepare (p : InputPlan) (extend : Bool) : ResultOf InputPlan := do
-  let p := {p with arch := backend p.arch}
-  let cs := if extend then p.rows.filter (fun r => !(Expand.forms r).isEmpty) else []
-  let best := routes p cs [] none
-  if p.job.options.script.isNone && closed p then
+def stepOrder (p : InputPlan) (edges : Edges) (s : Order) (a : Part) : List Order :=
+  if !movable p edges a then [{s with reversed := a :: s.reversed}]
+  else s.pool.filterMap fun t =>
+    if partPermissions t != partPermissions a then none
+    else some ⟨s.pool.filter (·.block.id != t.block.id),t :: s.reversed⟩
+
+def placed (p : InputPlan) (edges : Edges) (s : Order) : Option InputPlan := do
+  let j := p.job
+  let job ← (selectParts j.source.gc j.options .reference j.source.input s.reversed.reverse j.absolute).toOption
+  guard (preserves job edges)
+  return {p with job}
+
+def initial (p : InputPlan) : Option Order := do
+  guard (p.job.options.script.isNone && closed p)
+  let pool := p.job.parts.filter (movable p (fallthrough p))
+  guard (pool.length > 1)
+  return {pool}
+
+def controls (p : InputPlan) (extend : Bool) :=
+  if extend then p.rows.filter (fun r => !(Expand.forms r).isEmpty) else []
+
+def optimize (p : InputPlan) (cs : List Fixup) : Winner :=
+  let first := forOrder p cs none
+  match initial p with
+  | none => first
+  | some state =>
     let edges := fallthrough p
-    let pool := p.job.parts.filter (movable p edges)
-    if pool.length > 1 then
-      if let some (_,q) := orders p cs edges pool p.job.parts [] best then return q
-  if let some (_,q) := best then return q
-  if extend then Expand.prepare p else pure (Returns.protect p p false)
+    search (stepOrder p edges) (fun s b =>
+      match placed p edges s with
+      | none => b
+      | some q => forOrder q cs b) p.job.parts state first
+
+def prepare (p : InputPlan) (extend : Bool) : ResultOf InputPlan :=
+  let p := {p with arch := backend p.arch}
+  match optimize p (controls p extend) with
+  | some result => pure result.plan
+  | none => if extend then Expand.prepare p else pure (Returns.protect p p false)
 
 end LinkReference.RiscV.LayoutSearch

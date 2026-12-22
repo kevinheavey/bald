@@ -61,6 +61,7 @@ import LinkReferenceRiscVControlProofs
 import LinkReferenceRiscVRangeProofs
 import LinkReferenceRiscVFastProofs
 import LinkReferenceRiscVLayoutProofs
+import LinkReferenceRiscVOrderProofs
 import LinkReferenceArchLiteralProofs
 import LinkReferenceRiscVFlowProofs
 import LinkReferenceRiscVReturnProofs
@@ -135,6 +136,7 @@ run_cmd do
       ``RiscV.GotRelax.call_image, ``RiscV.Isa.effective,
       ``RiscV.Fast.settled, ``RiscV.packed_bound, ``RiscV.widthFloor_valid,
       ``RiscV.displacement_interval, ``RiscV.LayoutSearch.minimum,
+      ``RiscV.LayoutSearch.layout_minimum,
       ``RiscV.initial_savings, ``RiscV.widening, ``RiscV.progress, ``RiscV.fixed_point,
       ``RelaxSearch.Problem.optimal, ``RiscV.forecast_bound, ``RiscV.widths_bounded,
       ``RiscV.exact_search, ``RiscV.complete, ``RiscV.globally_optimal,
@@ -143,7 +145,8 @@ run_cmd do
       ``RiscV.Returns.last_resume, ``RiscV.Returns.feasible_layout,
       ``RiscV.Returns.endpoint, ``RiscV.Returns.layout_same, ``RiscV.Returns.bridge_image,
       ``RiscV.Expand.fixed_range,
-      ``RiscV.Expand.continuation, ``RiscV.Expand.implicit_edge, ``RiscV.Expand.island_delta,
+      ``RiscV.Expand.continuation, ``RiscV.Expand.implicit_edge,
+      ``RiscV.Expand.relay_target, ``RiscV.Expand.island_delta,
       ``RiscV.forecast_widths, ``RiscV.width_search,
       ``OutputTables.abi_names, ``OutputTables.abi_length, ``OutputTables.abi_shoff,
       ``OutputTables.abi_st, ``OutputTables.abi_strings, ``OutputTables.abi_slot,

@@ -257,7 +257,7 @@ def remapTerm (j : Job) (move : Nat → Nat → Nat) (t : Term) : Term := Id.run
 
 def moveTerm (j : Job) (edits : List Edit) := remapTerm j (shift edits)
 
-/-- Private branch rows to a guarded island in the same contribution.
+/-- Private branch rows to a guarded island in this or another input.
 Like the site, the destination is expressed in input coordinates. -/
 def localBase := 0x20000
 
@@ -270,7 +270,7 @@ def moveFixup (j : Job) (edits : List Edit) (r : Fixup) : Fixup :=
     (moveTerm j edits ⟨e.site.code,e.site.operand,e.site.addend⟩, e.useGP)
   {r with
     relativeTo, offset := shift edits r.owner r.offset, width := (choice.map Edit.kept).getD r.width,
-    addend := if r.code ≥ localBase then ↑(shift edits r.owner r.addend.toNat) else term.addend,
+    addend := if r.code ≥ localBase then ↑(shift edits (r.islandOwner.getD r.owner) r.addend.toNat) else term.addend,
     more := r.more.map (moveTerm j edits), relax := choice.isSome}
 
 /-- Growth and relaxation use the same coordinate map for sections,

@@ -29,7 +29,7 @@ def Gap.allowed (g : Gap) (p : InputPlan) (part : Part) :=
 def Gap.row (g : Gap) (j : Job) (r : Fixup) : Fixup :=
   let move := RiscV.remapTerm j g.move
   let t := move ⟨r.code,r.operand,r.addend⟩
-  let addend := if r.code ≥ RiscV.localBase then (g.move r.owner r.addend.toNat : Int) else t.addend
+  let addend := if r.code ≥ RiscV.localBase then (g.move (r.islandOwner.getD r.owner) r.addend.toNat : Int) else t.addend
   {r with offset := g.move r.owner r.offset, addend, more := r.more.map move}
 
 def Gap.reserve (g : Gap) (p : InputPlan) (writes : List Site) : ResultOf InputPlan := do

@@ -154,6 +154,14 @@ def order (v : View) (p : InputPlan) : InputPlan := Id.run do
 original input. A section-symbol addend names an input byte. An ordinary
 addend is an offset to subtract from the observed address. -/
 def follow (v : View) (p q : InputPlan) (src r : Fixup) : Option (Nat × Nat) := do
+  -- A branch to a relay has no symbol. Its decoded destination and
+  -- the original offset of the guarded body identify the host input.
+  if let some host := src.islandOwner then
+    guard (p.arch.machine == 243 && src.code == RiscV.localBase + 17 &&
+      (v.known.lookup host).isNone)
+    let pc ← v.pc r
+    let delta := RiscV.jalDelta (← v.read pc 4)
+    return (host,← v.baseFor p host src.addend.toNat (↑pc + delta).toNat)
   -- A known symbol and a GOTREL word can locate a table whose
   -- address is never constructed by an instruction.
   if q.arch.gotBase r.code && (v.known.lookup (Got.owner q.job)).isNone then

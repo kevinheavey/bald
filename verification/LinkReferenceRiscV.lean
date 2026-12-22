@@ -72,7 +72,7 @@ def control (align : Nat) (j : Job) (r : Fixup) (l : Layout := layout j) : Resul
 def localTransfer (r : Fixup) (l : Layout) : Fixup :=
   {r with
     code := r.code-localBase, operand := none,
-    addend := (↑(atId l r.owner).address : Int) + r.addend}
+    addend := (↑(atId l (r.islandOwner.getD r.owner)).address : Int) + r.addend}
 
 def encode (align : Nat) (j : Job) (rs : List Fixup) (r : Fixup) (l : Layout := layout j) : ResultOf (List Site) := do
   if r.code == 18 || r.code == 19 then return ← call align j r l
