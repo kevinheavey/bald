@@ -268,6 +268,39 @@ fn lto_discovers_codegen_runtime_bitcode_and_default_libraries() {
     }
 }
 
+/// Code generation renumbers the link's symbol names. A library a member's
+/// directive names was then searched under the old numbers, so native code
+/// lost the definitions only that library has.
+#[test]
+fn a_members_default_library_serves_native_objects_beside_bitcode() {
+    let Some(library) = library() else {
+        return;
+    };
+    let t = P::new();
+    let object = |stem: &str, source: &str, mode: &str| cc(&t, stem, source, "x86_64-pc-windows-msvc", mode);
+    let start = object(
+        "start",
+        "#pragma comment(lib, \"system\")\nint main(void); int entry(void){return main();}",
+        "-fno-lto",
+    );
+    let system = object("system", "int system_call(int a){return a+40;}", "-fno-lto");
+    archive(&t, "startup", &[&start], false);
+    archive(&t, "system", &[&system], false);
+    let native = object("native", "int system_call(int); int native(void){return system_call(2);}", "-fno-lto");
+    for mode in ["-flto", "-flto=thin"] {
+        let main = object("main", "int native(void); int main(void){return native();}", mode);
+        run(Command::new(env!("CARGO_BIN_EXE_bald"))
+            .args(["-flavor", "link", "--no-fork", "/entry:entry", "/subsystem:console", "--lto-library"])
+            .arg(&library)
+            .path_arg("/libpath", t.dir.path())
+            .path_arg("/out", &t.path("app.exe"))
+            .arg(main)
+            .arg(&native)
+            .arg(t.path("startup.lib")));
+        assert_runs_42(&t.path("app.exe"));
+    }
+}
+
 #[test]
 fn lto_deduplicates_paths_and_rejects_wrong_targets_and_missing_libraries() {
     let Some(library) = library() else {
