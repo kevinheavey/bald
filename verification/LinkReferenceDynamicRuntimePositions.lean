@@ -87,11 +87,35 @@ def Body (x : Subject) (p : Position) (mem : File) := Content x p mem x.movable
 
 instance (x p mem) : Decidable (Body x p mem) := by unfold Body; infer_instance
 
+def codeFields (x : Subject) :=
+  let regular := x.job.direct.filter fun r => r.source == ".text" && r.label == ".text"
+  let n := ((x.job.pieces.find? (·.label == ".text")).map (·.content.length)).getD 0
+  let more := (compact x).filterMap fun f =>
+    if f.width == 4 && x.text ≤ f.target && f.target < x.text+n && x.text ≤ f.place then
+      some (Direct.mk ".text" (f.place-x.text) ".text" (f.target-x.text) f.addend (f.kind == .plt32))
+    else none
+  regular ++ more
+
+/-- Distinct object files can carry byte-identical local functions of
+the same name. Use incoming rel32 fields in uniquely placed callers as
+additional evidence. The edge check later certifies every such branch
+and the alignment still requires distinct destinations. -/
+def incoming (x : Subject) (o : Image) (syms : List Objects.Symbol) (f : RuntimeLabel) :=
+  (codeFields x).filterMap fun a => do
+    guard ((a.value : Int)+a.addend+4 == f.offset)
+    let g ← x.labels.find? fun l => covers l a.offset 4
+    let [v] := candidates o syms g | none
+    let p := v+(a.offset-g.offset)
+    return Relr.Dynamic.PltX86.rip (p+4) (peek 4 (initial o) p)
+
 def matching (x : Subject) (o : Image) (syms : List Objects.Symbol) (f : RuntimeLabel) :=
   let vs := candidates o syms f
   if f.kind == 2 && vs.length > 1 then
     let movable := x.movable
-    vs.filter fun v => decide (Content x ⟨f,v⟩ (initial o) movable)
+    let equal := vs.filter fun v => decide (Content x ⟨f,v⟩ (initial o) movable)
+    if equal.length ≤ 1 then equal else
+      let targets := incoming x o syms f
+      equal.filter fun v => targets.all (· == v)
   else vs
 
 def position (x : Subject) (o : Image) (syms : List Objects.Symbol) (reference : Bool)

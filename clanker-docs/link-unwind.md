@@ -383,8 +383,12 @@ python3 verification/link_libc_unwind_compare.py "$LEAN_PATH/LinkReferenceDynami
 includes [entry and TLS checks](link-tls.md#comparing-tls-in-independently-linked-pies)
 on the same images. With TLS imports, `--against` can supply the
 candidate's direct libraries. It locates each retained input function
-separately, so functions can move relative to one another. It checks
-calls by their local code offset or symbolic relocation and version.
+separately, so functions can move relative to one another. When several
+local definitions have the same name, extent and fixed bytes, incoming
+PC-relative calls from uniquely identified functions can distinguish
+them. Every input frame still requires a separate destination. The
+checker verifies calls by their local code offset or symbolic relocation
+and version.
 The external binder supplies the implementation at a system ABI slot.
 For large static libraries the checker shares one placement and input
 code array across all callers and decodes each symbol table once per

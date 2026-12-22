@@ -9,7 +9,7 @@ import tempfile
 from link_dynamic_objects import link
 from link_libc import ARGS, TRACE, exercise
 from link_reference_frame_audit import without_sections
-from link_reference_tools import at, require, run
+from link_reference_tools import assemble, at, require, run
 
 
 def word(data, p):
@@ -100,6 +100,56 @@ def mutations(ref, out, args):
     return len(rows), key, fde
 
 
+def twins(ref, tools):
+    # Byte-identical local functions have distinct incoming rel32 calls.
+    objects = []
+    for name, pad in (("first", ""), ("second", "nop")):
+        objects.append(assemble(name, f"""
+.section .text.twin,"ax",@progbits
+.type twin,@function
+twin:
+.cfi_startproc
+    mov $21,%eax
+    ret
+.cfi_endproc
+.size twin,.-twin
+.section .text.{name},"ax",@progbits
+.globl {name}
+.type {name},@function
+{name}:
+.cfi_startproc
+    sub $8,%rsp
+.cfi_adjust_cfa_offset 8
+    call twin
+    add $8,%rsp
+.cfi_adjust_cfa_offset -8
+    {pad}
+    ret
+.cfi_endproc
+.size {name},.-{name}
+"""))
+    run("gcc", "-O2", "-fPIE", "-fasynchronous-unwind-tables", "-c", "-x", "c", "-",
+        "-o", "main.o", source="int first(void), second(void); int main(void) {return first()+second();}")
+    args = [*ARGS, "main.o", *objects]
+    link(ref, "lean", args)
+    exercise(Path("lean"), b"")
+    for _, driver in tools:
+        # Reverse the two objects so input order cannot resolve the tie.
+        run("gcc", driver, "-pie", "-o", "twins", "main.o", *reversed(objects))
+        other = Path("twins")
+        compare(ref, other, args)
+        labels = {name: int(pc, 16) for pc, _, name in (
+            line.split() for line in run("nm", "--defined-only", other).splitlines())}
+        bad = bytearray(other.read_bytes())
+        pc, other_pc = labels["first"], labels["second"]
+        q = at(bad, pc)+5
+        target = other_pc+9+signed(bad, at(bad, other_pc)+5)
+        require(pc+9+signed(bad, q) != target, "expected distinct local calls")
+        struct.pack_into("<i", bad, q, target-pc-9)
+        Path("one-twin").write_bytes(bad)
+        run(ref, "--compare-unwind", "one-twin", *args, failure="unmatched candidate frame")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("ref", type=Path)
@@ -114,6 +164,7 @@ def main():
             Path("bin").mkdir()
             Path("bin/ld").symlink_to(bald)
             tools.append(("bald", "-B./bin/"))
+        twins(ref, tools)
         for i, compiler in enumerate(["gcc", args.clang]):
             files = ["frames.o"]
             run(compiler, "-O2", "-fPIE", "-ffunction-sections", "-fasynchronous-unwind-tables",
