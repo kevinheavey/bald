@@ -2,21 +2,23 @@
 # The pinned Lean compiler with its bundled standard library, plus the workspace Rust compiler.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-if (( $# > 1 )) || [[ -n "${1:-}" && "$1" != --images && "$1" != --dynamic ]]; then
-    echo "usage: $0 [--images|--dynamic]" >&2
+mode=${1:-}
+if (( $# > 1 )) || [[ -n "$mode" && "$mode" != --images && "$mode" != --static && "$mode" != --dynamic ]]; then
+    echo "usage: $0 [--images|--static|--dynamic]" >&2
     exit 2
 fi
 # Image checks run thousands of links. Collect orphaned linker children
 # even in containers whose PID 1 does not wait for them.
-if [[ -n "${1:-}" && "$OSTYPE" == linux* && "${BALD_TEST_SUBREAPER:-}" != 1 ]]; then
+if [[ -n "$mode" && "$OSTYPE" == linux* && "${BALD_TEST_SUBREAPER:-}" != 1 ]]; then
     exec python3 scripts/test-subreaper.py bash scripts/check-relr-proof.sh "$@"
 fi
 scripts/check-lean-version.sh
 # Some probes run outside the checkout, beyond the reach of elan's project pin.
-export PATH="$(lean --print-prefix)/bin:$PATH"
+lean_prefix=$(lean --print-prefix)
+export PATH="$lean_prefix/bin:$PATH"
 # Keep a partial run visible when external artifacts have not been supplied.
 sources=(BALD_LINUX_BINFMT BALD_GLIBC_TLS_SOURCE BALD_GLIBC_WAIT_SOURCE)
-if [[ -n "${1:-}" ]]; then
+if [[ -n "$mode" ]]; then
     sources+=(BALD_GLIBC_LOADER BALD_PORTABLE_SYSROOTS BALD_CROSS_SYSROOTS
               BALD_GUEST_SYSROOTS BALD_GUEST_RTLD)
 fi
@@ -32,7 +34,7 @@ trap 'wait; rm -r -- "$out"' EXIT
 export LEAN_PATH="$out"
 
 dynamic_replays=()
-if [[ -n "${1:-}" ]]; then
+if [[ $mode == --images || $mode == --dynamic ]]; then
     dynamic_replays=(
         --exe LinkHistoryDynamicReplay --exe LinkHistoryTlsReplay --exe LinkGuardDynamicReplay
         --exe LinkReferenceDynamicMain --exe LinkReferenceDynamicPublicationReplay
@@ -51,6 +53,12 @@ if [[ -n "${1:-}" ]]; then
 fi
 
 compile_modules() {
+    # Static replays still pull in their transitive dynamic imports and
+    # the combined history audit. The dynamic job checks the remaining roots.
+    if [[ $mode == --static ]]; then
+        python3 ../scripts/compile-lean.py --deps "$@"
+        return
+    fi
     python3 ../scripts/compile-lean.py --deps "${dynamic_replays[@]}" "$@" \
         RelrDynamic RelrDynamicElf DynDirectory DynDependencies \
         DynHash DynVersionTypes DynVersion DynResolve DynTargets DynAbi DynApply DynObject DynGroup \
@@ -154,13 +162,55 @@ check_dynamic_threads() {
 }
 
 prepare_images() {
-    cargo build --locked -p bald-elf --features lto
-    python3 verification/dyn_lto_native.py --linker "${CARGO_TARGET_DIR:-target}/debug/bald-elf"
+    if [[ $mode != --static ]]; then
+        cargo build --locked -p bald-elf --features lto
+        python3 verification/dyn_lto_native.py --linker "${CARGO_TARGET_DIR:-target}/debug/bald-elf"
+    fi
     # Share this build's exact library paths with the dynamic and static probes.
     cargo build --locked -p bald-elf --no-default-features --message-format=json-render-diagnostics \
         > "$out/elf-artifacts.jsonl"
     export BALD_LEAN_BIN="$out"
     export BALD_ELF_ARTIFACTS="$out/elf-artifacts.jsonl"
+}
+
+check_dynamic_languages() {
+    local linker=$1 clang=$2
+    python3 verification/link_libc.py "$out/LinkReferenceDynamicMain" --bald "$linker"
+    python3 verification/link_libc_guard.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
+    python3 verification/link_libc_callbacks.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
+    python3 verification/link_libc_routines.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
+    python3 verification/link_dynamic_provider_calls.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
+    python3 verification/link_libc_unwind_compare.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
+    python3 verification/link_libc_data_compare.py "$out/LinkReferenceDynamicMain" --bald "$linker"
+    python3 verification/link_libc_tls_compare.py "$out/LinkReferenceDynamicMain" --bald "$linker"
+    python3 verification/link_libc_tls_providers.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
+    python3 verification/link_libc_tls_imports.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
+    python3 verification/link_libc_tls_objects.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
+    python3 verification/link_libc_tls_relax.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
+    python3 verification/link_libc_cxx.py "$out/LinkReferenceDynamicMain" --bald "$linker"
+    python3 verification/link_libc_mixed.py "$out/LinkReferenceDynamicMain" --bald "$linker"
+    python3 verification/link_libc_cxx_objects.py "$out/LinkReferenceDynamicMain" --bald "$linker"
+    python3 verification/link_libc_exception_compare.py "$out/LinkReferenceDynamicMain" --bald "$linker"
+    python3 verification/link_libc_throw.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
+    python3 verification/link_libc_exception_ptr.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
+    python3 verification/link_libc_lifetime.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
+    python3 verification/link_libc_inline.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
+    python3 verification/link_libc_rtti.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
+    python3 verification/link_libc_vmi.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
+    python3 verification/link_libc_virtual.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
+    python3 verification/link_libc_templates.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
+    python3 verification/link_libc_types.py "$out/LinkReferenceDynamicMain" --bald "$linker"
+    python3 verification/link_libc_rust.py "$out/LinkReferenceDynamicMain" --bald "$linker"
+    python3 verification/link_libc_rust_objects.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
+    python3 verification/link_libc_rust_archives.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
+    python3 verification/link_runtime_archives.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
+    python3 verification/link_libc_rust_static.py "$out/LinkReferenceDynamicMain" --bald "$linker"
+    python3 verification/link_libc_interop.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
+    python3 verification/link_dynamic_exceptions.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
+    python3 verification/link_libc_gc.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
+    python3 verification/link_libc_tls_unwind.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
+    python3 verification/link_libc_cfa.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
+    python3 verification/link_libc_rust_thread.py "$out/LinkReferenceDynamicMain" --bald "$linker"
 }
 
 check_dynamic_images() {
@@ -176,7 +226,10 @@ check_dynamic_images() {
     local runtime threads
     check_dynamic_runtime "$linker" &
     runtime=$!
-    check_dynamic_threads "$linker" &
+    (
+        check_dynamic_threads "$linker"
+        check_dynamic_languages "$linker" "$clang"
+    ) &
     threads=$!
     python3 verification/link_dynamic.py "$out/LinkReferenceDynamicMain" --bald "$linker"
     python3 verification/link_dynamic_objects.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
@@ -223,42 +276,6 @@ check_dynamic_images() {
     python3 verification/link_dynamic_tls_mixed.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
     python3 verification/link_dynamic_tls_scope.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
     python3 verification/link_dynamic_tls_compare.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang" --loader "${BALD_GLIBC_LOADER:-/lib64/ld-linux-x86-64.so.2}"
-    python3 verification/link_libc.py "$out/LinkReferenceDynamicMain" --bald "$linker"
-    python3 verification/link_libc_guard.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
-    python3 verification/link_libc_callbacks.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
-    python3 verification/link_libc_routines.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
-    python3 verification/link_dynamic_provider_calls.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
-    python3 verification/link_libc_unwind_compare.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
-    python3 verification/link_libc_data_compare.py "$out/LinkReferenceDynamicMain" --bald "$linker"
-    python3 verification/link_libc_tls_compare.py "$out/LinkReferenceDynamicMain" --bald "$linker"
-    python3 verification/link_libc_tls_providers.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
-    python3 verification/link_libc_tls_imports.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
-    python3 verification/link_libc_tls_objects.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
-    python3 verification/link_libc_tls_relax.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
-    python3 verification/link_libc_cxx.py "$out/LinkReferenceDynamicMain" --bald "$linker"
-    python3 verification/link_libc_mixed.py "$out/LinkReferenceDynamicMain" --bald "$linker"
-    python3 verification/link_libc_cxx_objects.py "$out/LinkReferenceDynamicMain" --bald "$linker"
-    python3 verification/link_libc_exception_compare.py "$out/LinkReferenceDynamicMain" --bald "$linker"
-    python3 verification/link_libc_throw.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
-    python3 verification/link_libc_exception_ptr.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
-    python3 verification/link_libc_lifetime.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
-    python3 verification/link_libc_inline.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
-    python3 verification/link_libc_rtti.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
-    python3 verification/link_libc_vmi.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
-    python3 verification/link_libc_virtual.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
-    python3 verification/link_libc_templates.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
-    python3 verification/link_libc_types.py "$out/LinkReferenceDynamicMain" --bald "$linker"
-    python3 verification/link_libc_rust.py "$out/LinkReferenceDynamicMain" --bald "$linker"
-    python3 verification/link_libc_rust_objects.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
-    python3 verification/link_libc_rust_archives.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
-    python3 verification/link_runtime_archives.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
-    python3 verification/link_libc_rust_static.py "$out/LinkReferenceDynamicMain" --bald "$linker"
-    python3 verification/link_libc_interop.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
-    python3 verification/link_dynamic_exceptions.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
-    python3 verification/link_libc_gc.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
-    python3 verification/link_libc_tls_unwind.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
-    python3 verification/link_libc_cfa.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
-    python3 verification/link_libc_rust_thread.py "$out/LinkReferenceDynamicMain" --bald "$linker"
     python3 verification/link_dynamic_app.py "$out/LinkReferenceDynamicMain" --bald "$linker"
     python3 verification/link_dynamic_c.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
     python3 verification/link_reference_unwind.py "$out/LinkReferenceDynamicMain" --shared --bald "$linker"
@@ -360,13 +377,15 @@ check_dynamic_images() {
     python3 verification/dyn_cross.py --linker "$linker" "${cross[@]}"
 }
 
-if [[ "${1:-}" == --dynamic ]]; then
+if [[ "$mode" == --dynamic ]]; then
     (
         cd verification
         compile_modules RelrCodec RelrHistory RelrScan RelrRefinement RelrDecisions RelrStoreCore RelrStoreReads RelrStore RelrMapping \
             RelrMixed RelrElf RelrChecked
-    )
+    ) &
+    modules=$!
     prepare_mir
+    wait "$modules"
     check_dynamic_mir
     prepare_images
     check_dynamic_images
@@ -378,7 +397,7 @@ fi
 (
     cd verification
     replays=()
-    if [[ "${1:-}" == --images ]]; then
+    if [[ -n "$mode" ]]; then
         replays=(--exe RelrImages --exe RelrRawCheck --exe LinkInputsReplay
                  --exe LinkClosureReplay --exe LinkDemandReplay --exe LinkReplay --exe LinkObservedReplay
                  --exe LinkRetainedReplay --exe LinkGuardReplay --exe LinkGuardRuntimeReplay
@@ -443,7 +462,7 @@ relr_test_args=(
     -p bald-output-dyn-relocs --test relr_trace --test relr_writes --test relr_file_history --test relr_publication
     -p bald-elf-replace-tables --lib
 )
-if [[ "${1:-}" == --images ]]; then
+if [[ -n "$mode" ]]; then
     relr_test_args+=(-p bald-input-cache-store --test cache_wire)
 fi
 cargo test --locked --no-run "${relr_test_args[@]}"
@@ -454,14 +473,16 @@ RELR_TRACE="$out/trace" RELR_WRITES="$out/writes" RELR_FILE_HISTORY="$out/file-h
     --test relr_file_history -- --ignored
 cargo test --locked -p bald-output-dyn-relocs --test relr_publication
 cargo test --locked -p bald-elf-replace-tables --lib
-if [[ "${1:-}" == --images ]]; then
+if [[ -n "$mode" ]]; then
     cargo test --locked -p bald-input-cache-store --test cache_wire
 fi
 wait "$modules"
 # Read the completed MIR and Lean modules in independent groups.
 # The mutation probes and the codec examples use private outputs.
-check_dynamic_mir &
-dynamic_mir=$!
+if [[ $mode != --static ]]; then
+    check_dynamic_mir &
+    dynamic_mir=$!
+fi
 (
     rustc --edition=2024 --crate-name bald_performance_policy --crate-type=lib \
         crates/bald-performance-policy/src/lib.rs -o "$out/libbald_performance_policy.rlib"
@@ -491,7 +512,7 @@ codec=$!
 text_check="$PWD/verification/RelrValidateText.lean"
 (cd "$out" && lean -DwarningAsError=true "$text_check")
 python3 verification/relr_native.py
-wait "$dynamic_mir"
+if [[ $mode != --static ]]; then wait "$dynamic_mir"; fi
 wait "$link_mir"
 wait "$codec"
 
@@ -566,10 +587,14 @@ check_static_images() (
 
 # Linux x86-64 integration. Build the exact linker under test. Run the
 # freestanding PIE fixtures only on a filesystem supporting write leases.
-if [[ "${1:-}" == --images ]]; then
+if [[ -n "$mode" ]]; then
     prepare_images
-    check_static_images &
-    static=$!
-    check_dynamic_images
-    wait "$static"
+    if [[ $mode == --static ]]; then
+        check_static_images
+    else
+        check_static_images &
+        static=$!
+        check_dynamic_images
+        wait "$static"
+    fi
 fi

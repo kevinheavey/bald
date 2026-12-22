@@ -97,7 +97,11 @@ Run `scripts/check-aeneas.sh ../aeneas` and `scripts/check-relr-aeneas.sh ../aen
 with the [built fork](relr-rust-encode.md#checking-relr-with-the-aeneas-fork).
 Run `scripts/check-relr-proof.sh` with Lean 4.36.0 and the workspace
 toolchain. Add `--images` on [Linux x86-64](relr-files.md#reproduction-and-evidence)
-to build the linker and check both file suites. Run
+to build the linker and check both file suites. CI runs `--static` and
+`--dynamic` on separate runners. The static job includes RELR traces,
+file histories and the combined history audit. The dynamic job checks
+the loader, language runtimes and LTO. Use `--images` for a combined
+local run so both suites share one build directory and linker. Run
 `python3 scripts/kani.py bald-elf-replace-tables` separately for Kani.
 
 The combined local file run checked 3,000 images, 572,904 fields and
