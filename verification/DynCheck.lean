@@ -221,6 +221,7 @@ import LinkReferenceDynamicRuntimeAbiProofs
 import LinkReferenceDynamicCmovProofs
 import LinkReferenceDynamicRuntimeOperandProofs
 import LinkReferenceDynamicRuntimeRegistrationProofs
+import LinkReferenceDynamicGuardCalls
 import LinkReferenceDynamicRuntimeVtableProofs
 import LinkReferenceDynamicRuntimeCallbackProofs
 import LinkReferenceDynamicRuntimeStartupCallProofs
@@ -456,6 +457,8 @@ run_cmd do
     ``LinkReference.Dynamic.RuntimeCompare.Unwind.covered, ``LinkReference.Dynamic.RuntimeCompare.Unwind.rulesAt,
     ``LinkReference.Dynamic.RuntimeCompare.Unwind.sameGuard, ``LinkReference.Dynamic.RuntimeCompare.Unwind.checkedABI,
     ``LinkReference.Dynamic.RuntimeCompare.Unwind.versionedCalls,
+    ``LinkReference.Dynamic.RuntimeCompare.Unwind.runtimeCall,
+    ``LinkReference.Dynamic.RuntimeCompare.Unwind.separateRuntimeCalls,
     ``LinkReference.Dynamic.RuntimeCompare.Unwind.sameRequest, ``LinkReference.Dynamic.RuntimeCompare.Unwind.localField,
     ``LinkReference.Dynamic.RuntimeCompare.unsizedEntry, ``LinkReference.Dynamic.RuntimeCompare.unsizedExtent,
     ``LinkReference.Dynamic.RuntimeCompare.descriptorStub, ``LinkReference.Dynamic.RuntimeCompare.Leaf.equivalent,

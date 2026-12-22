@@ -1130,6 +1130,34 @@ does the same before the global destructor runs. A separate executable
 checks the single-object path without exception tables. The runtime
 controls the guard, calls to destructors and their execution order.
 
+### Retrying a shared local static
+
+A function-local static shared by all threads can call
+`__cxa_guard_acquire`, `__cxa_guard_abort` and `__cxa_guard_release`
+at CXXABI_1.3. Abort lets another thread retry initialization.
+Release makes the constructed object available to later callers.
+GCC 14 can use `__cxa_call_terminate` at CXXABI_1.3.15 on the
+exceptional exit of a nonthrowing destructor.
+[The call proof](../verification/LinkReferenceDynamicGuardCalls.lean)
+recovers each strong import's name, version and relocation by following
+the instruction through a PLT entry or a GOT operand. Distinct names
+require distinct slots after any two lazy call histories. This matters
+for abort and release, which have the same signature and ABI version.
+
+[The replay](../verification/link_libc_once.py) starts initialization
+on a worker. The constructor throws. Its cleanup uses
+`std::uncaught_exceptions` at GLIBCXX_3.4.22 to record depths one,
+two and one in TLS while throwing and catching a second exception.
+After joining the worker the main thread checks its own untouched
+state and retries successfully. A second worker uses the initialized
+object. The test checks for exactly one destructor call at process
+exit and rejects exchanged guard slots and a changed version.
+The actual guard protocol and the exception counter belong to libstdc++.
+
+```sh
+python3 verification/link_libc_once.py "$ref" --bald target/debug/bald-elf --clang clang
+```
+
 ## TLS across translation units
 
 A [multi-object C PIE](../verification/LinkReferenceDynamicLibcObjects.lean)

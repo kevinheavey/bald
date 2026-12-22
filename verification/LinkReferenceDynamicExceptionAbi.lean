@@ -32,8 +32,16 @@ def captured :=
 
 def atExit := function "__cxa_thread_atexit" (ascii "CXXABI_1.3.7")
 
+/-- The guard of a function-local static is shared by all threads.
+Failure leaves it uninitialized. The unwinding thread can observe
+its own exception count during cleanup. -/
+def guards : List Import :=
+  function "__cxa_call_terminate" (ascii "CXXABI_1.3.15") ::
+  function "_ZSt19uncaught_exceptionsv" (ascii "GLIBCXX_3.4.22") ::
+  ["__cxa_guard_acquire","__cxa_guard_release","__cxa_guard_abort"].map (function · abi)
+
 def functions : List Import :=
-  captured ++ (errors.flatMap fun ty => [constructor ty,destructor ty]) ++
+  guards ++ captured ++ (errors.flatMap fun ty => [constructor ty,destructor ty]) ++
   [atExit,⟨personality,2,stdlib,some abi⟩,resume,
    function "_ZdlPvm" (ascii "CXXABI_1.3.9"),function "_ZdlPv" standard,
    function "_ZSt24__throw_out_of_range_fmtPKcz" (ascii "GLIBCXX_3.4.20")] ++
