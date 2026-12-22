@@ -124,19 +124,13 @@ pub fn relocate(par: &bald_par::Par, input: RelocateInput<'_>) -> Result<()> {
             // Applying an atom's relocations costs less than proving and
             // replaying a retained result.
             output.copy_from_slice(bytes);
+            // SAFETY: only branch thunks and interworking veneers go through
+            // this handle. No placement holds them, and each has one writer.
+            let mut image = unsafe { ImageMut::from_shared(view) };
             match arch {
-                Arch::Arm64 => {
-                    // SAFETY: only branch thunks go through this handle.
-                    // They lie between placements and each has one writer.
-                    let mut image = unsafe { ImageMut::from_shared(view) };
-                    apply_relocs_arm64(output, &mut image, &context, object_index, section_index, placement)
-                }
+                Arch::Arm64 => apply_relocs_arm64(output, &mut image, &context, object_index, section_index, placement),
                 Arch::X86_64 => apply_relocs_x86_64(output, &context, object_index, section_index, placement),
                 Arch::Arm => {
-                    // SAFETY: only interworking veneers go through this
-                    // handle. No placement holds them, and each has one
-                    // writer.
-                    let mut image = unsafe { ImageMut::from_shared(view) };
                     bald_macho_reloc::arm::apply(output, &mut image, &context, object_index, section_index, placement)
                 }
             }

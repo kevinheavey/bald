@@ -726,8 +726,7 @@ mod tests {
             .map(|i| {
                 at += i % 4;
                 let len = 1 + i % 5;
-                // SAFETY: a synthetic range, read only by the planner.
-                let output = unsafe { bald_output_apply_types::OutputRange::new_unchecked(at, len) };
+                let output = bald_output_apply_types::OutputRange::within(at, len, usize::MAX).unwrap();
                 at += len;
                 Job { section: bald_input_types::InputSectionId::from_u32(0, i as u32), output, addr: 0 }
             })

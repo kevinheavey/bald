@@ -20,11 +20,8 @@ pub fn merge<'link>(context: &InputContext<'link>, files: &mut [FileRef<'link>])
         let replacement: &'link [u8] = if index == 0 { bytes } else { &[] };
         object.copied_bytes = object.copied_bytes.saturating_sub(headers[si].sh_size) + replacement.len() as u64;
         headers[si].sh_size = replacement.len() as u64;
-        let mut data = object.decompressed.cloned().unwrap_or_default();
-        data.insert(si as u32, (replacement, 1));
         object.sections = storage.retain(headers);
-        // SAFETY: dropping the map does not read its borrowed section contents.
-        object.decompressed = Some(unsafe { storage.retain_borrowed(data) });
+        super::override_sections(storage, &mut object, [(si, (replacement, 1))]);
         files[fi] = storage.retain_no_drop(object);
     }
     Ok(())

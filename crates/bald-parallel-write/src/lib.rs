@@ -188,13 +188,6 @@ impl<T> UninitVec<T> {
         &mut self.slots
     }
 
-    /// Prefault in 256 KiB runs to reduce page-table lock contention during
-    /// scatter. On ruff, 2 MiB runs split a 3 MB array across just two
-    /// workers and took 0.75 ms versus 0.2 ms with 256 KiB runs.
-    pub fn prefault(&mut self, par: &bald_par::Par) {
-        prefault_uninit(par, &mut self.slots);
-    }
-
     /// Convert the allocation after every slot has been initialized.
     ///
     /// # Safety
@@ -207,32 +200,6 @@ impl<T> UninitVec<T> {
         // guarantees initialization and the writer borrow has ended.
         unsafe { Vec::from_raw_parts(ptr.cast(), len, capacity) }
     }
-}
-
-/// Fault in the pages of uninitialized `slots` in parallel 256 KiB runs,
-/// before writers that scatter across them each take their page-table lock
-/// (see [`UninitVec::prefault`]).
-pub fn prefault_uninit<T>(par: &bald_par::Par, slots: &mut [MaybeUninit<T>]) {
-    const RUN: usize = 256 << 10;
-    const PAGE: usize = 4096;
-    let bytes = std::mem::size_of_val(slots);
-    if bytes < 2 * PAGE {
-        return;
-    }
-    let base = slots.as_mut_ptr() as usize;
-    let (first, end) = (base.next_multiple_of(PAGE), base + bytes);
-    let runs = (first / RUN..end.div_ceil(RUN)).collect::<Vec<_>>();
-    use rayon::prelude::*;
-    par.iter(&runs).with_max_len(1).for_each(|&run| {
-        let mut page = (run * RUN).max(first);
-        while page < (run + 1) * RUN && page < end {
-            // SAFETY: a page start inside `slots`; the slots are uninitialized,
-            // so no value is overwritten, and no writer exists while they are
-            // borrowed mutably.
-            unsafe { std::ptr::write_volatile(page as *mut u8, 0) };
-            page += PAGE;
-        }
-    });
 }
 
 /// Shared write access to the slots of an [`UninitVec`].
@@ -544,11 +511,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn prefaulted_slots_take_every_write() {
-        // Unaligned lengths spanning several 2 MiB runs, and tiny ones.
-        for len in [0, 3, 1 << 10, (5 << 20) / 4 + 3] {
+    fn uninitialized_slots_take_every_write() {
+        for len in [0, 3, 1 << 10] {
             let mut slots = UninitVec::<u32>::new(len);
-            bald_test_support_par::par(|par| slots.prefault(par));
             let writer = slots.writer();
             for index in 0..len {
                 // SAFETY: each slot is written once, by this thread alone.

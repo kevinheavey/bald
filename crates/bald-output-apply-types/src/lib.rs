@@ -40,18 +40,6 @@ impl OutputRange {
         }
     }
 
-    /// Construct a range whose ordering and output bounds were proven by an
-    /// earlier phase.
-    ///
-    /// # Safety
-    ///
-    /// `start + len` must not overflow, and the complete range must belong to
-    /// the output image used by every consumer of the returned value.
-    #[inline(always)]
-    pub const unsafe fn new_unchecked(start: usize, len: usize) -> Self {
-        Self { start, len }
-    }
-
     #[inline(always)]
     pub const fn start(self) -> usize {
         self.start

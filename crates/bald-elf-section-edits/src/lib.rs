@@ -20,6 +20,20 @@ use bald_layout_bin_names::{is_eh_frame_section, name_irrelevant_type, output_na
 use bald_resolve_types::{Definition, Resolution};
 use bald_script_sections::{Place, Sections};
 
+/// Give `object`'s sections these contents and alignments, in order.
+fn override_sections<'link>(
+    storage: &'link LinkStorage,
+    object: &mut ObjectFile<'link>,
+    edits: impl IntoIterator<Item = (usize, (&'link [u8], u64))>,
+) {
+    let mut contents = object.decompressed.cloned().unwrap_or_default();
+    for (index, edit) in edits {
+        contents.insert(index as u32, edit);
+    }
+    // SAFETY: dropping the map does not read its borrowed section contents.
+    object.decompressed = Some(unsafe { storage.retain_borrowed(contents) });
+}
+
 /// Discard allocated COMMON after GC has selected the live references. The
 /// winning definition still participates in resolution: a strong definition
 /// that superseded a tentative one must survive, as must tentative `-r` output.

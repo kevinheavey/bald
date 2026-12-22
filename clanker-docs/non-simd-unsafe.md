@@ -189,3 +189,22 @@ measured level.
 file with `Mmap::map`. A safe function would hide the condition, not meet it:
 another process can still change or truncate the file, and each site's `SAFETY`
 comment gives its own reason why that does not happen.
+
+**Standard types in place of raw calls.** Windows code uses `OwnedHandle`,
+`std::io::pipe`, `File` and the standard streams' `as_raw_handle` where it
+called `CreatePipe`, `ReadFile`, `WriteFile`, `CreateFileW`, `GetStdHandle`
+and `CloseHandle`. The early-exit handoff was compared with the old code under
+Wine: same output and exit codes, and the first process still returns while its
+worker lives. `OutputRange` has only a checked constructor, serial and parallel
+arena prefaulting keeps its store with `black_box`, and the CTF and
+STABS edits retain their section overrides through one function.
+`UninitVec::prefault` had no callers and is gone. ELF links of 60, 300 and
+1,610 Rust libraries showed no difference from the old code, with identical
+output; the largest was noisy (medians within 0.2% over 94 rounds).
+
+**Looked at and left.** Most remaining raw `libc` calls have no safe wrapper
+in `nix` or `rustix` that keeps their behavior; read the comment beside each
+first. Veneer binning could use `distribute_stable` only by first copying
+every call into one flat list. Filling resolver shards with placeholder
+globals would remove three blocks but write each 48-byte global twice.
+Neither was timed.

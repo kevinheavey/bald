@@ -146,15 +146,13 @@ pub fn discard<'link>(
                 sections[index].sh_size = strings.len() as u64;
             }
             edited.sections = sections;
-            let mut contents = original.decompressed.cloned().unwrap_or_default();
             let data = storage.with_arena(|arena| arena.copy_slice(&data));
-            contents.insert(si as u32, (data, original.sections[si].sh_addralign));
-            if let Some(index) = strings_section {
+            let data = (si, (&*data, original.sections[si].sh_addralign));
+            let strings = strings_section.map(|index| {
                 let strings = storage.with_arena(|arena| arena.copy_slice(&strings));
-                contents.insert(index as u32, (strings, original.sections[index].sh_addralign));
-            }
-            // SAFETY: dropping the map does not read its borrowed section contents.
-            edited.decompressed = Some(unsafe { storage.retain_borrowed(contents) });
+                (index, (&*strings, original.sections[index].sh_addralign))
+            });
+            super::override_sections(storage, &mut edited, [data].into_iter().chain(strings));
             edited.relas = original.relas.replaced(storage, original.sections.len(), si, &rows);
             let lazy: Vec<_> = original.lazy_relas.iter().filter(|r| r.target() as usize != si).cloned().collect();
             edited.lazy_relas = storage.retain_no_drop_slice(lazy);

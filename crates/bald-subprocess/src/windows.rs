@@ -7,18 +7,14 @@
 //! The worker is told by [`WORKER`]: the inherited pipe handle, the
 //! first process's ID and the caller's standard handles it inherited. A worker whose first process dies before the link
 //! completes (a cancelled build) stops too, clearing its working files.
+use std::io::{Read as _, Write as _};
+use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, IntoRawHandle as _};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use windows_sys::Win32::Foundation::{
-    CloseHandle, GENERIC_WRITE, GetHandleInformation, HANDLE, HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE,
-    SetHandleInformation,
-};
-use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
-use windows_sys::Win32::Storage::FileSystem::{
-    CreateFileW, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING, ReadFile, WriteFile,
+    CloseHandle, GetHandleInformation, HANDLE, HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE, SetHandleInformation,
 };
 use windows_sys::Win32::System::Console::{GetStdHandle, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE, SetStdHandle};
-use windows_sys::Win32::System::Pipes::CreatePipe;
 use windows_sys::Win32::System::Threading::{INFINITE, OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject};
 
 /// `<pipe handle>:<first process ID>:<caller's handles, comma-separated>`,
@@ -70,6 +66,11 @@ impl NotifyPipe {
     }
 }
 
+/// This process's standard output and error handles now, null when absent.
+fn output_handles() -> [HANDLE; 2] {
+    [std::io::stdout().as_raw_handle(), std::io::stderr().as_raw_handle()]
+}
+
 /// Set once the first process has been released: its exit no longer stops
 /// the worker.
 static RELEASED: AtomicBool = AtomicBool::new(false);
@@ -95,7 +96,7 @@ fn worker(value: &str, output: &Path) -> Option<NotifyPipe> {
     // handle of the first process, beside the copies this process uses as
     // its standard output and error. A caller reading its pipes to their
     // end would wait for this process to exit: close those copies now.
-    let ours = [STD_OUTPUT_HANDLE, STD_ERROR_HANDLE].map(|which| unsafe { GetStdHandle(which) } as usize);
+    let ours = output_handles().map(|handle| handle as usize);
     for caller in fields.next().unwrap_or("").split(',').filter_map(|h| h.parse::<usize>().ok()) {
         InheritedCallerHandle(caller).close(pipe, &ours);
     }
@@ -119,33 +120,20 @@ fn worker(value: &str, output: &Path) -> Option<NotifyPipe> {
 
 fn first(output: &Path) -> Option<NotifyPipe> {
     let program = std::env::current_exe().ok()?;
-    let (mut read, mut write): (HANDLE, HANDLE) = (std::ptr::null_mut(), std::ptr::null_mut());
-    let inherit = SECURITY_ATTRIBUTES {
-        nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
-        lpSecurityDescriptor: std::ptr::null_mut(),
-        bInheritHandle: 1,
-    };
-    // SAFETY: out-pointers to locals; the read end is made private below.
-    if unsafe { CreatePipe(&mut read, &mut write, &inherit, 0) } == 0 {
+    let (mut read, write) = std::io::pipe().ok()?;
+    // SAFETY: `write` is a live handle. Only the worker is to inherit it;
+    // std creates both ends private.
+    if unsafe { SetHandleInformation(write.as_raw_handle(), HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) } == 0 {
         return None;
     }
-    // SAFETY: `read` is a valid handle just created.
-    unsafe { SetHandleInformation(read, HANDLE_FLAG_INHERIT, 0) };
-    let pipe = NotifyPipe(write as usize);
+    let pipe = NotifyPipe(write.as_raw_handle() as usize);
     let spawned =
         WorkerLaunch::ExplicitHandles(pipe).spawn(&program).or_else(|| WorkerLaunch::InheritAll(pipe).spawn(&program));
-    // SAFETY: only the worker holds the write end from here on.
-    unsafe { CloseHandle(write) };
-    let Some(mut child) = spawned else {
-        // SAFETY: `read` is ours and no longer used.
-        unsafe { CloseHandle(read) };
-        return None;
-    };
-    let mut byte = 0u8;
-    let mut read_bytes = 0u32;
-    // SAFETY: one byte into a local; EOF or a broken pipe ends the wait.
-    let reported = unsafe { ReadFile(read, (&raw mut byte).cast(), 1, &mut read_bytes, std::ptr::null_mut()) };
-    if reported != 0 && read_bytes == 1 {
+    // Only the worker holds the write end from here on.
+    drop(write);
+    let mut child = spawned?;
+    // EOF or a broken pipe ends the wait.
+    if matches!(read.read(&mut [0]), Ok(1)) {
         // The outputs are published and the worker no longer writes to the
         // caller's console or pipes.
         std::process::exit(0);
@@ -193,12 +181,11 @@ impl Child {
 fn caller_handles() -> Vec<InheritedCallerHandle> {
     // The caller's standard output and error, when the worker inherits them
     // as they are: spawning gives it copies of its own to write to.
-    let mut callers: Vec<InheritedCallerHandle> = [STD_OUTPUT_HANDLE, STD_ERROR_HANDLE]
+    let mut callers: Vec<InheritedCallerHandle> = output_handles()
         .into_iter()
-        .filter_map(|which| {
-            // SAFETY: a query of this process's standard handle and its flags.
-            let handle = unsafe { GetStdHandle(which) };
+        .filter_map(|handle| {
             let mut flags = 0u32;
+            // SAFETY: a query of this process's standard handle's flags.
             (!handle.is_null()
                 && handle != INVALID_HANDLE_VALUE
                 && unsafe { GetHandleInformation(handle, &mut flags) } != 0
@@ -334,41 +321,20 @@ fn spawn_worker(program: &Path, pipe: NotifyPipe, callers: &[InheritedCallerHand
 /// process, then hand the standard output and error the caller reads back
 /// to it, so a build reading them to their end is not kept waiting.
 pub(super) fn notify(pipe: NotifyPipe) -> std::io::Result<()> {
-    use std::io::Write as _;
     std::io::stdout().flush()?;
     std::io::stderr().flush()?;
     RELEASED.store(true, Ordering::Release);
-    let byte = 1u8;
-    let mut written = 0u32;
-    let pipe = pipe.0 as HANDLE;
-    // SAFETY: the inherited write end, written once and closed.
-    let ok = unsafe { WriteFile(pipe, (&raw const byte).cast(), 1, &mut written, std::ptr::null_mut()) };
-    let error = (ok == 0 || written != 1).then(std::io::Error::last_os_error);
-    // SAFETY: as above.
-    unsafe { CloseHandle(pipe) };
-    if let Some(error) = error {
-        return Err(error);
-    }
-    let null: Vec<u16> = "NUL\0".encode_utf16().collect();
+    // SAFETY: the inherited write end, which this one call owns and closes.
+    unsafe { std::fs::File::from_raw_handle(pipe.0 as HANDLE) }.write_all(&[1])?;
     // Both before closing either: they are often one console or pipe handle,
     // and a closed value may be reused by the next handle opened.
     let mut old = Vec::new();
-    for which in [STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
-        // SAFETY: standard-handle swaps to a freshly opened NUL device.
-        unsafe {
-            let previous = GetStdHandle(which);
-            let nul = CreateFileW(
-                null.as_ptr(),
-                GENERIC_WRITE,
-                FILE_SHARE_READ | FILE_SHARE_WRITE,
-                std::ptr::null(),
-                OPEN_EXISTING,
-                0,
-                std::ptr::null_mut(),
-            );
-            if nul != INVALID_HANDLE_VALUE && SetStdHandle(which, nul) != 0 {
-                old.push(previous as usize);
-            }
+    for (which, previous) in [STD_OUTPUT_HANDLE, STD_ERROR_HANDLE].into_iter().zip(output_handles()) {
+        let Ok(nul) = std::fs::File::options().write(true).open(r"\\.\NUL") else { continue };
+        // SAFETY: a freshly opened device, which stays open once installed.
+        if unsafe { SetStdHandle(which, nul.as_raw_handle()) } != 0 {
+            let _ = nul.into_raw_handle();
+            old.push(previous as usize);
         }
     }
     old.sort_unstable();

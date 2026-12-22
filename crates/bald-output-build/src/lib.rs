@@ -408,13 +408,9 @@ impl ValidatedJobInputs {
     #[inline]
     fn output_range(self, start: u64, len: NonZeroU64) -> OutputRange {
         let len = len.get();
-        let end = start + len;
         debug_assert!(usize::try_from(start).is_ok());
-        debug_assert!(usize::try_from(end).is_ok());
-        // SAFETY: every materialized job passed `check_job` (in
-        // `validate_job_inputs` or `build_jobs`' stage 1) before this value
-        // was built, proving its ordered end fits the native address space.
-        unsafe { OutputRange::new_unchecked(start as usize, len as usize) }
+        debug_assert!(usize::try_from(len).is_ok());
+        OutputRange::within(start as usize, len as usize, usize::MAX).expect("a checked job's range overflows")
     }
 }
 
