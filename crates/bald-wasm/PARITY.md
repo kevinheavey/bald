@@ -320,6 +320,16 @@ as well as numeric diagnostics and information requests.
   (`+`) features into `-r` output, so code that disallows a feature (Clang's
   `-shared-mem` for thread-locals compiled without atomics) links with it
   after a partial link. Bald also writes the `-` features no input uses.
+- **TLS lost by LTO partitions.** Without `--shared-memory`, an
+  `--lto-partitions` split can leave a thread-local variable in a partition
+  without functions. LLVM then forgets the `atomics` feature there and emits
+  ordinary data, which the other partitions still address as TLS. wasm-ld 23
+  links that into a module that reads the wrong address; Bald reports "TLS
+  attribute mismatch", as for native objects that disagree.
+- **Assembly data in bitcode.** LLVM's symbol table calls data that bitcode's
+  file-scope assembly defines a function. wasm-ld 23 reports "symbol type
+  mismatch" when a native object refers to it before the bitcode; Bald links
+  either order.
 - **PIC TLS without shared memory.** wasm-ld 23 accepts thread-local data in
   `--pie` and `--shared` output without `--shared-memory` but computes wrong
   addresses, so Bald accepts it and differs on purpose. wasm-ld 23 (LLD
