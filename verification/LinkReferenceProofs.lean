@@ -29,6 +29,7 @@ import LinkReferenceLoongArchOutput
 import LinkReferencePPC64Proofs
 import LinkReferencePPC64SetupProofs
 import LinkReferencePPC64OmitProofs
+import LinkReferencePPC64ShortProofs
 import LinkReferenceAArch64AddressProofs
 import LinkReferenceScriptSymbolProofs
 import LinkReferenceScriptProvideProofs
@@ -139,6 +140,8 @@ run_cmd do
       ``OutputTables.abi_st, ``OutputTables.abi_strings, ``OutputTables.abi_slot,
       ``OutputTables.abi_symbol, ``PPC64.branch_read, ``PPC64.prefix_read,
       ``Arch.Infer.PowerOmit.empty_load, ``Arch.Infer.PowerOmit.only_pointer,
+      ``Arch.Infer.PowerOmit.relro_anchor, ``Arch.Infer.PowerShort.independent_operands,
+      ``Arch.Infer.PowerShort.observed, ``Arch.Infer.PowerShort.signed_address,
       ``Arch.Infer.PowerSetup.observed, ``Arch.Infer.PowerSetup.unchanged,
       ``PPC64.halves_read, ``PPC64.branch_image, ``PPC64.prefix_image, ``PPC64.entry_byte,
       ``LoongArch.branch_read, ``LoongArch.call_read, ``LoongArch.pcaddi_read,
