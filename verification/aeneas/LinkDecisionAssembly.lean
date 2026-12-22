@@ -32,7 +32,7 @@ structure Admitted (i : Input) : Prop where
 def scan : core.ops.function.FnOnce Scan.Request Unit Comparison := ⟨fun p _ => Scan.run p⟩
 def ordinary : core.ops.function.FnOnce Unit Unit (Option Table) := ⟨fun _ _ => ok none⟩
 
-def admit (i : Input) :=
+def inspectSection (i : Input) :=
   PatchPolicy.inspect scan ordinary i.old i.p.sec i.p ()
 
 def decode (data : Scan.Block) (op : OutputPatch) : Result (Option (List Write)) := do
@@ -51,7 +51,7 @@ def decode (data : Scan.Block) (op : OutputPatch) : Result (Option (List Write))
     | _ => ok none
 
 def compile (i : Input) : Result (Option (List Write)) := do
-  let edit ← admit i
+  let edit ← inspectSection i
   match edit with
   | some .Skip => ok (some [])
   | some (.Restore c) =>
@@ -66,7 +66,7 @@ result nor the choice of cache mode is fixed by the theorem. -/
 theorem select (a : Admitted i) :
     ∃ c, Scan.choice (i.p.job i.n) c =
       Selection.choose (Scan.memory i.p.prior) i.body ∧
-      admit i = ok (some (match c with
+      inspectSection i = ok (some (match c with
         | .Unchanged => .Skip
         | _ => .Restore c)) := by
   have small : i.old.size.val ≤ UScalar.max .U32 := by
@@ -78,16 +78,16 @@ theorem select (a : Admitted i) :
   rcases a.compares with check | check
   · obtain ⟨ans,call,choice⟩ := Scan.dispatch a.ready
     refine ⟨ans,by simpa [Input.body,Selection.choose,check] using choice,?_⟩
-    unfold admit scan ordinary
+    unfold inspectSection scan ordinary
     rw [first]
     cases ans <;> simp only [check,ite_true,call,bind_ok,action,ite_eq_right a.eligible]
   · cases h : i.p.sec.sechash == i.old.sechash
     · refine ⟨.Changed,by simp [Scan.choice,Input.body,Selection.choose,check,h],?_⟩
-      unfold admit scan ordinary
+      unfold inspectSection scan ordinary
       rw [first]
       simp only [check,h,Bool.false_eq_true,ite_false,bind_ok,action,ite_true,ite_eq_right a.eligible]
     · refine ⟨.Unchanged,by simp [Scan.choice,Input.body,Selection.choose,check,h],?_⟩
-      unfold admit scan ordinary
+      unfold inspectSection scan ordinary
       rw [first]
       simp only [check,h,ite_true,bind_ok]
 

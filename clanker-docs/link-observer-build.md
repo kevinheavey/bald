@@ -314,6 +314,16 @@ preservation of the placement metadata and agreement with a separately
 placed fresh runtime link. It checks active unwind records against
 each image's own functions, including functions sharing one CIE.
 
+[The representation proof](../verification/aeneas/LinkDecisionEncoding.lean)
+constructs typed calls to the translated Rust decisions for every
+successful prediction on a host that can hold the file. This uses the
+[section length and window count bounds](../verification/LinkPatchPredictBounds.lean).
+All eligible calls projecting to those sections, policies and file
+bytes produce the same ordered stores. The witnesses use representative
+fingerprints. This proves independence from the particular encoding,
+conditional on the projections matching. It does not reconstruct the
+native cache.
+
 [The driver](../verification/link_patch_forecast.py) runs before either
 Bald invocation. The ordinary-cache fixture predicts 45 writes over six
 edits. The incremental fixture predicts 35 writes over seven edits,

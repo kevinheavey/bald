@@ -694,7 +694,7 @@ reference_model() (
     mkdir "$out/reference"
     cd "$v"
     PATH="$(dirname "$lean"):$PATH" LEAN_PATH="$out/reference" \
-        python3 "$root/scripts/compile-lean.py" --deps LinkReferenceProofs LinkHistoryOperands LinkHistorySections LinkPatchEvidence LinkPatchPreflight LinkRetainedHistory LinkGuardHistory LinkHistoryArchProofs
+        python3 "$root/scripts/compile-lean.py" --deps LinkReferenceProofs LinkHistoryOperands LinkHistorySections LinkPatchEvidence LinkPatchPredictBounds LinkRetainedHistory LinkGuardHistory LinkHistoryArchProofs
 )
 
 # Translate the complete validated field operation, including the
@@ -755,7 +755,8 @@ patch_comparisons() (
     local modules=(PatchPolicy/{Types,FunsExternal,Funs} GapEqual Control_bald_input_patch_compare
         LinkDecisionOperands LinkDecisionControl LinkDecisionChecks LinkDecisionEqual LinkDecisionSlice
         LinkDecisionLoop LinkDecisionVector LinkDecisionInputs LinkDecisionPolicy LinkDecisionSource
-        LinkDecisionHistory LinkDecisionAdmission LinkDecisionAssembly LinkDecisionBatch)
+        LinkDecisionHistory LinkDecisionAdmission LinkDecisionAssembly LinkDecisionBatch
+        LinkDecisionEncoding)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
         echo "Unexpected declaration in the comparison proof" >&2
         exit 1
@@ -766,7 +767,7 @@ patch_comparisons() (
     for thm in equal dispatch realize Trace.determined trace publication; do
         grep -Fxq "'LinkPatch.Scan.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" comparisons.log
     done
-    for thm in examine oversize resize placement select stores compileAll produce fresh; do
+    for thm in examine oversize resize placement select stores compileAll produce fresh encodable forecast; do
         grep -Fxq "'LinkPatch.Admission.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" comparisons.log
     done
     echo "Extracted Rust comparison decisions agree with publication replay"

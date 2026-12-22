@@ -1,6 +1,6 @@
 import Lean
 import LinkPatchEvidence
-import LinkPatchPredictProofs
+import LinkPatchPredictBounds
 
 open LinkPatch
 
@@ -54,7 +54,7 @@ run_cmd do
       ``Parallel.Result.outside, ``Parallel.Result.byte,
       ``Decision.unchanged_iff, ``Decision.limited, ``Decision.trimmed, ``Decision.exact_queue,
       ``Selection.safe, ``Selection.execute, ``Selection.readback, ``Selection.repair, ``Selection.agreement,
-      ``Predict.coverage, ``Predict.sound, ``Predict.fresh,
+      ``Predict.extent, ``Predict.coverage, ``Predict.sound, ``Predict.fresh,
       ``Decision.exact, ``Decision.sound, ``Decision.Verified.byte, ``Decision.publication,
       ``LinkObjects.Observed.produced, ``LinkObjects.Observed.Produced.fast] do
     for ax in ← Lean.collectAxioms name do
