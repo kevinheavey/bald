@@ -1325,7 +1325,7 @@ dependencies = [
 
 [[package]]
 name = "bald-dso-definitions"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "bald-dso-gnu-hash",
  "bald-elf-abi",
@@ -2364,7 +2364,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-decompress"
-version = "11.0.0"
+version = "12.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -2405,7 +2405,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-facts"
-version = "8.0.0"
+version = "9.0.0"
 dependencies = [
  "bald-elf-abi",
  "bald-elf-types",
@@ -2702,7 +2702,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-ppc64-opd"
-version = "11.0.0"
+version = "12.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-abi",
@@ -2723,7 +2723,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-relocations"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -2858,7 +2858,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-storage"
-version = "11.0.0"
+version = "12.0.0"
 dependencies = [
  "allocator-api2",
  "anyhow",
@@ -3095,7 +3095,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-merge-types"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "anyhow",
  "bald-address-domains",
@@ -3717,7 +3717,7 @@ dependencies = [
 
 [[package]]
 name = "bald-merge-radix"
-version = "11.0.0"
+version = "12.0.0"
 dependencies = [
  "bald-input-storage",
  "bytemuck",
@@ -4534,7 +4534,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-names"
-version = "9.0.0"
+version = "10.0.0"
 dependencies = [
  "bald-input-storage",
  "hashbrown 0.15.5",
@@ -4697,7 +4697,7 @@ version = "2.0.0"
 
 [[package]]
 name = "bald-script-decls"
-version = "9.0.0"
+version = "10.0.0"
 dependencies = [
  "bald-error",
  "bald-par",
