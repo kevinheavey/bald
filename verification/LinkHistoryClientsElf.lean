@@ -1,4 +1,5 @@
 import LinkHistoryClients
+import LinkHistoryLookupSignature
 import LinkReferenceDynamicRuntimeHandlers
 
 /-! Client recipes for independent x86-64 glibc and shared-library
@@ -15,6 +16,7 @@ inductive Mode where
   | library
   | language
   | startup
+  deriving DecidableEq
 
 structure Source where
   mode : Mode
@@ -118,6 +120,12 @@ def inspect (t : Task) (l r : Inputs) (a b : ByteArray) : Except String (Checked
       throw "different function library"
     | _ => throw "missing runtime subject"
 
+def expose (s : Source) (a b : ByteArray) :
+    Except String (PLift (s.mode ≠ .startup → Nonempty (LinkHistoryLookup.Signature a b))) := do
+  if h : s.mode = .startup then return ⟨fun no => (no h).elim⟩
+  let cert ← LinkHistoryLookup.sign a b
+  return ⟨fun _ => ⟨cert⟩⟩
+
 def policy : Policy Source where
   prepare c fs := do return (← prepare c.job (← inputs c fs)).target
   compare c s a b := do
@@ -125,6 +133,7 @@ def policy : Policy Source where
     let r ← inputs c s.native
     let task ← prepare c.job l
     let _ ← inspect task l r a b
+    let _ ← expose c.job a b
     return ()
 
 end LinkHistoryClients.Elf

@@ -213,6 +213,45 @@ A proposal that works alone but fails with installed users has
 that still works in the preserved directories. No step replaces a
 mapping in a running process or proves arbitrary callback machine code.
 
+### Lookups from future consumers
+
+The ELF policy also [checks each library pair](../verification/LinkHistoryLookupSignature.lean)
+before publication, including exports that nobody has used yet. After
+any sequence of edits, the `consumers` and `modules` theorems in
+[the publication proof](../verification/LinkHistoryClientsPublication.lean)
+let a new consumer put the current libraries in any order, at independent
+load addresses and TLS offsets. The images come from parsing each
+directory's own files. Both placements are unique for a given order
+and assignment of addresses. The consumer need not have been linked
+when those libraries were accepted.
+
+* [The finite test](../verification/LinkHistoryLookup.lean) compares all
+  active rows for each spelling in order, erasing virtual addresses.
+  It proves agreement of the loader's search for **every** request, with
+  either weak-symbol policy, explicit and deferred version lookup and
+  symbolic binding. Other providers can precede or follow the libraries.
+  [Resolution](../verification/LinkHistoryLookupResolution.lean) retains
+  the actual addresses of the two selected definitions and distinguishes
+  missing weak references from definitions at zero.
+* [Typed selection](../verification/LinkHistoryLookupTyped.lean) includes
+  type, size and the loader's ambiguous-row error. Publication rejects
+  duplicate symbol keys after erasing addresses. For a scope of these
+  libraries with distinct SONAMEs, [the proof](../verification/LinkHistoryLookupOwners.lean)
+  derives uniqueness for the combined tables at all placements. With
+  arbitrary extra rows, this result requires that erasing addresses
+  creates no new symbol equality within either complete scope. Search
+  itself needs no such condition.
+* [TLS selection](../verification/LinkHistoryLookupDirectory.lean) keeps
+  module numbers and byte offsets, allowing distinct distances from the
+  thread pointer. [The storage comparison](../verification/LinkHistoryLookupTls.lean)
+  covers alignment, initialized bytes and the zero-filled extent, including
+  modules with no exports. Corresponding bytes remain equal under valid
+  memory layouts and matching block-relative updates.
+
+These are lookup and storage guarantees. A later link still needs its
+own checks for instructions, relocations, startup and callbacks. They
+do not predict the behavior of arbitrary future machine code.
+
 ### Executable histories
 
 The [client replay](../verification/link_client_project.py) keeps two
@@ -308,11 +347,12 @@ linker's file leases.
 cargo build --locked -p bald-elf --no-default-features
 (cd verification && python3 ../scripts/compile-lean.py --deps \
     LinkGuardDynamicProofs --exe LinkReferenceDynamicMain --exe LinkHistoryDynamicReplay \
-    --exe LinkHistoryTlsReplay --exe LinkGuardDynamicReplay)
+    --exe LinkHistoryTlsReplay --exe LinkGuardDynamicReplay --exe LinkHistoryClientsReplay)
 python3 verification/link_dynamic_project.py "$LEAN_PATH/LinkReferenceDynamicMain" \
     --linker target/debug/bald-elf --replay "$LEAN_PATH/LinkHistoryDynamicReplay" \
     --tls-replay "$LEAN_PATH/LinkHistoryTlsReplay" \
-    --guard-replay "$LEAN_PATH/LinkGuardDynamicReplay"
+    --guard-replay "$LEAN_PATH/LinkGuardDynamicReplay" \
+    --client-replay "$LEAN_PATH/LinkHistoryClientsReplay"
 ```
 
 This is also part of `scripts/check-relr-proof.sh --images` and

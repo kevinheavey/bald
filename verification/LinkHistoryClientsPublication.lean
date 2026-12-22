@@ -1,5 +1,6 @@
 import LinkHistoryClientsRuntime
 import LinkHistoryClientsDriver
+import LinkHistoryLookupProofs
 
 /-! Connect the registered consumers to concrete runtime comparisons.
 An accepted proposal keeps all older recipes except the one it replaces.
@@ -73,8 +74,50 @@ theorem rollback {d : Driver s.files e} {before after}
   simp only [Driver.change,Entry.client,missing]
   rfl
 
+def registered (s : Directory Source) (dst : Nat) :=
+  ∃ c ∈ s.live, c.dst = dst ∧ c.job.mode ≠ .startup
+
+open LinkHistoryLookup in
+theorem signed (xs : List (Change Source)) {dst}
+    (reg : registered (run policy true empty xs) dst) :
+    let state := run policy true empty xs
+    Signed state.files.reference state.files.native dst := by
+  obtain ⟨_,mem,rfl,lib⟩ := reg
+  obtain ⟨v⟩ := live (history (p := policy) (s := empty) (by simp [Consistent,empty]) xs).1 mem
+  exact ⟨v.a,v.b,v.first,v.second,v.interface lib⟩
+
+open LinkHistoryLookup in
+/-- A consumer may query any subset in any order. Its own source,
+requests and result need not appear in the history. -/
+theorem consumers (xs : List (Change Source)) (ks : List LinkHistoryLookup.Position)
+    (reg : ∀ k ∈ ks, registered (run policy true empty xs) k.path) :
+    let state := run policy true empty xs
+    Nonempty (Context state.files.reference state.files.native ks) :=
+  scope (fun k h => (signed xs (reg k h)).available)
+
+open LinkHistoryLookup in
+theorem modules (xs : List (Change Source)) (ks : List Allocation)
+    (reg : ∀ k ∈ ks, registered (run policy true empty xs) k.path) :
+    let state := run policy true empty xs
+    Nonempty (Storage state.files.reference state.files.native ks) :=
+  allocate (fun k h => signed xs (reg k h))
+
+open LinkHistoryLookup Relr.Dynamic in
+theorem chooseAfter (xs : List (Change Source)) (ks : List LinkHistoryLookup.Position)
+    (reg : ∀ k ∈ ks, registered (run policy true empty xs) k.path)
+    {ls rs : List Mixed.Image}
+    (l : Placed (run policy true empty xs).files.reference LinkHistoryLookup.Position.reference ks ls)
+    (r : Placed (run policy true empty xs).files.native LinkHistoryLookup.Position.native ks rs)
+    (names : (ls.map (·.dir.soname)).Nodup) (dw : Bool) {u v : Symbol} (ref : erase u = erase v) :
+    decision dw (Runtime.entries ls) u = decision dw (Runtime.entries rs) v := by
+  obtain ⟨ctx⟩ := consumers xs ks reg
+  rw [l.unique ctx.first] at names ⊢
+  rw [r.unique ctx.second]
+  exact ctx.typed (fun k h => signed xs (reg k h)) names dw ref
+
 run_cmd do
-  for name in [``Driver.suppliers,``Live.application,``published,``future,``rollback] do
+  for name in [``Driver.suppliers,``Live.application,``published,``future,``rollback,
+      ``signed,``consumers,``modules,``chooseAfter] do
     for ax in ← Lean.collectAxioms name do
       unless [``propext,``Classical.choice,``Quot.sound].contains ax do
         throwError "unexpected axiom {ax} in {name}"

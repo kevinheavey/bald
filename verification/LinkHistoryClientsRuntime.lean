@@ -53,6 +53,7 @@ structure Live (s : Directory Source) (c : Client) where
   computed : prepare c.job l = .ok task
   linked : task.target.fresh = .ok a
   checked : Checked l r a b task
+  interface : c.job.mode ≠ .startup → Nonempty (LinkHistoryLookup.Signature a b)
 
 variable {s : Directory Source} {c : Client}
 
@@ -62,8 +63,9 @@ theorem live (ok : Consistent policy s) (member : c ∈ s.live) : Nonempty (Live
   obtain ⟨l,left,h⟩ := bind_read compared
   obtain ⟨r,right,h⟩ := bind_read h
   obtain ⟨t,computed,h⟩ := bind_read h
-  obtain ⟨view,_,_⟩ := bind_read h
-  refine ⟨a,b,l,r,t,first,second,uses left,uses right,computed,?_,view⟩
+  obtain ⟨view,_,h⟩ := bind_read h
+  obtain ⟨signature,_,_⟩ := bind_read h
+  refine ⟨a,b,l,r,t,first,second,uses left,uses right,computed,?_,view,signature.down⟩
   simp only [Recipe.edit,policy,rebuild,fresh,left] at linked
   change ((prepare c.job l >>= fun t => pure t.target) >>= Target.fresh) = .ok a at linked
   rw [computed] at linked
