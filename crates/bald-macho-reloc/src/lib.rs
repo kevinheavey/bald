@@ -547,9 +547,10 @@ pub fn apply_relocs_x86_64(
             bail!("{}: TLV reloc requires MOVQ instruction", obj.name);
         }
         if rtype == X86_64_RELOC_GOT_LOAD && import_target.is_none() && import_name.is_none() {
+            // Only a load gets the address from the slot. `leaq` wants the
+            // address of the slot itself, and this symbol has none.
             match field.checked_sub(2).and_then(|opcode| out.get_mut(opcode)) {
                 Some(opcode) if *opcode == 0x8b => *opcode = 0x8d,
-                Some(opcode) if *opcode == 0x8d => {}
                 _ => bail!("{}: GOT_LOAD reference is not a movq operand", obj.name),
             }
         }
@@ -566,11 +567,7 @@ pub fn apply_relocs_x86_64(
         // (an incremental patch adds none), is addressed directly, as ld64
         // relaxes it: `movq _tv@TLVP(%rip), %reg` becomes `leaq`.
         if rtype == X86_64_RELOC_TLV && import_target.is_none() && import_name.is_none() {
-            match field.checked_sub(2).and_then(|opcode| out.get_mut(opcode)) {
-                Some(opcode) if *opcode == 0x8b => *opcode = 0x8d,
-                Some(opcode) if *opcode == 0x8d => {}
-                _ => bail!("{}: TLV reference is not a movq or leaq operand", obj.name),
-            }
+            out[field - 2] = 0x8d; // The opcode was checked above.
         }
 
         match rtype {

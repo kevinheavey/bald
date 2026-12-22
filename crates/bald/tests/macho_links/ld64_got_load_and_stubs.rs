@@ -112,6 +112,31 @@ fn x86_64_got_load_rechecks_reach_after_incremental_layout_changes() {
     }
 }
 
+/// `leaq _g@GOTPCREL(%rip)` asks for the address of the GOT slot, for which
+/// assemblers write `X86_64_RELOC_GOT`. As `X86_64_RELOC_GOT_LOAD`, which
+/// promises a load, it cannot be relaxed: that yields the address of `_g`.
+/// ld64.lld refuses it too.
+#[test]
+fn x86_64_got_load_relocation_on_lea_is_refused() {
+    bald_test_support_host_tools::skip_unless!(have_tools(), "skipping: Mach-O toolchain unavailable");
+    let t = Md::new();
+    let source = ".text\n.globl _f\n_f: leaq _g@GOTPCREL(%rip), %rax\nret\n.globl _g\n_g: ret\n\
+                  .subsections_via_symbols\n";
+    let object = t.cc_for("x86_64-apple-macos11", "lea.s", source);
+    t.link_to_ok("slot.dylib", &[&object], &["-dylib"]);
+    let mut input = std::fs::read(&object).unwrap();
+    let text = section(&input, "__text").unwrap();
+    assert_eq!(text.nreloc, 1);
+    let kind = text.reloff as usize + 7;
+    assert_eq!(input[kind] >> 4, 4, "X86_64_RELOC_GOT");
+    input[kind] = input[kind] & 15 | 3 << 4; // X86_64_RELOC_GOT_LOAD
+    std::fs::write(&object, input).unwrap();
+    let (_, out) = t.link_to("load.dylib", &[&object], &["-dylib"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "the relocation turned a slot's address into _g's");
+    assert!(stderr.contains("GOT_LOAD reference is not a movq operand"), "{stderr}");
+}
+
 #[test]
 fn arm64_small_selector_stub_loads_the_selector_and_branches_to_dispatcher() {
     let Some(t) = Md::with_tools() else { return };
