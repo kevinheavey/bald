@@ -99,21 +99,24 @@ pub fn refresh_objsyms(objsyms: &mut FxHashMap<Vec<u8>, ObjSym>, placements: &[&
     for sym in objsyms.values_mut() {
         if let ObjSym::Sec { sec, off, input, val } = sym
             && let Some(p) = placements.get(input.file().index()).and_then(|file| file.get(input.section().index()))
-            && p.out_sec.output_section() == Some(*sec)
+            && let Some(output) = p.out_sec.output_section()
         {
+            // A CLASS spill moves inputs between outputs too.
+            *sec = output;
             *off = p.offset + *val;
         }
     }
 }
 /// Script merge offsets follow the preceding pass's replayed block bases.
-pub fn refresh_merged_symbols(symbols: &mut FxHashMap<Vec<u8>, ObjSym>, bases: &[(u32, u64)]) {
+pub fn refresh_merged_symbols(symbols: &mut FxHashMap<Vec<u8>, ObjSym>, bases: &[(u32, OutputSectionId, u64)]) {
     if bases.is_empty() {
         return;
     }
     for symbol in symbols.values_mut() {
-        if let ObjSym::Merged { block: Some(block), base, off, .. } = symbol
-            && let Some((_, next)) = bases.iter().find(|(id, _)| id == block)
+        if let ObjSym::Merged { block: Some(block), base, off, sec } = symbol
+            && let Some((_, output, next)) = bases.iter().find(|(id, ..)| id == block)
         {
+            *sec = *output;
             *off = off.wrapping_sub(*base).wrapping_add(*next);
             *base = *next;
         }

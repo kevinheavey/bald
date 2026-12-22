@@ -487,7 +487,7 @@ fn merge_tails<'link>(par: &bald_par::Par, entries: &mut [Entry<'link>], entsize
 pub fn finish<'link>(
     storage: &'link LinkStorage,
     blocks: Vec<PendingBlock<'link>>,
-    bases: &[(u32, u64)],
+    bases: &[(u32, OutputSectionId, u64)],
     outsecs: &[OutputSection],
     merge: &mut bald_layout_placement::merge::MergeRows<'link>,
     merge_writes: &mut MergeWritePlan<'link>,
@@ -496,8 +496,8 @@ pub fn finish<'link>(
     for (id, block) in blocks.into_iter().enumerate() {
         let base = bases
             .iter()
-            .find(|&&(b, _)| b as usize == id)
-            .map(|&(_, base)| base)
+            .find(|&&(b, ..)| b as usize == id)
+            .map(|&(.., base)| base)
             .internal_context("internal error: a merged block was not replayed")?;
         let start = merge.len();
         let shift = u32::try_from(base).internal_context("internal error: merged block offset overflows")?;
@@ -523,37 +523,44 @@ pub fn finish<'link>(
         };
         done.push(ScriptMergeBlock { out_sec: block.out_sec, base, maps: start..merge.len(), group });
     }
+    if done.iter().any(|block| block.group.is_some()) {
+        merge_writes.check_overlaps()?;
+    }
     Ok(done)
 }
 
-/// Move the blocks a later replay put somewhere else than binning's.
+/// Move the blocks a later replay put somewhere else than binning's: at
+/// another offset, or in the output a CLASS spill gave them.
 pub fn rebase<'link>(
     storage: &'link LinkStorage,
     blocks: &[ScriptMergeBlock],
-    bases: &[(u32, u64)],
+    bases: &[(u32, OutputSectionId, u64)],
     outsecs: &[OutputSection],
     merge: &mut bald_layout_placement::merge::MergeRows<'link>,
     merge_writes: &mut MergeWritePlan<'link>,
 ) -> Result<()> {
-    for &(id, base) in bases {
+    let mut moved = false;
+    for &(id, output, base) in bases {
         let block =
             blocks.get(id as usize).internal_context("internal error: a replay names a missing merged block")?;
-        if base == block.base {
+        if base == block.base && output == block.out_sec {
             continue;
         }
         let new = u32::try_from(base).internal_context("internal error: merged block offset overflows")?;
         for index in block.maps.clone() {
             merge
-                .rebase(storage, index, block.base as u32, new)
+                .rebase(storage, index, output, (block.base as u32, new))
                 .internal_context("internal error: merged fragment offset overflows")?;
         }
         if let Some((group, first)) = block.group {
             let first = u32::try_from(base + u64::from(first))
                 .internal_context("internal error: merged block offset overflows")?;
-            merge_writes.move_group(group, first, outsecs[block.out_sec].size)?;
+            merge_writes.move_group(group, output, first, outsecs[output].size)?;
+            moved = true;
         }
     }
-    Ok(())
+    // Only now: a block may take the place that another one is leaving.
+    if moved { merge_writes.check_overlaps() } else { Ok(()) }
 }
 
 fn shifted(mut write: MergeWrite<'_>, base: u64) -> Result<MergeWrite<'_>> {

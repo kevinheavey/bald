@@ -184,7 +184,7 @@ pub fn replay_script_section(
                 let a = plan.subalign.filter(|_| !lld || scripted).unwrap_or(align).max(1);
                 let start = aligned(rel, a)?;
                 pad(rel, start, &fill, &mut out);
-                out.merged.push((block, start));
+                out.merged.push((block, plan.out_sec, start));
                 rel = add(start, size)?;
             }
             ScriptItem::Commons { align, size } => {

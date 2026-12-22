@@ -46,8 +46,11 @@ pub fn spill(
                     let next = class.outputs[at..].iter().find(|output| **output != description.name)?;
                     Some((rank, plan_of(next.as_bytes())?))
                 });
-            } else if let (ScriptItem::Input { advance, .. }, Some((rank, target))) = (item, active) {
-                members.push((index, rank, target, *advance));
+            } else if let Some((rank, target)) = active
+                // Merged contents are one section, which moves whole.
+                && let ScriptItem::Input { advance: size, .. } | ScriptItem::Merged { size, .. } = item
+            {
+                members.push((index, rank, target, *size));
             }
         }
         let mut moved = Vec::new();
@@ -66,6 +69,8 @@ pub fn spill(
             let item = plans[source].items.remove(index);
             if let ScriptItem::Input { section, .. } = &item {
                 placements[section.file().index()][section.section().index()].out_sec = plans[target].out_sec.into();
+            } else {
+                sections[plans[target].out_sec].inputs.add_merged();
             }
             let at = plans[target]
                 .items

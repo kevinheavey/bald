@@ -97,8 +97,8 @@ pub enum ScriptItem {
 pub struct BlockBases {
     /// (output section, offset) of the common symbols' block.
     pub commons: Option<(OutputSectionId, u64)>,
-    /// (merged block, offset in its section).
-    pub merged: Vec<(u32, u64)>,
+    /// (merged block, its section, offset there).
+    pub merged: Vec<(u32, OutputSectionId, u64)>,
     /// Offset of the rebuilt `.eh_frame` records in their own output section (`EhFrames::base`).
     pub eh_frame: u64,
     /// (section, start, end): the linker's own contents in an output
@@ -321,8 +321,8 @@ pub struct ReplayOut {
     pub synthetic: Vec<(OutputSectionId, u64)>,
     /// Implicit padding inserted to align linker-made inputs.
     pub synthetic_padding: u64,
-    /// (block, offset) for each `Merged` item.
-    pub merged: Vec<(u32, u64)>,
+    /// (block, this section, offset) for each `Merged` item.
+    pub merged: Vec<(u32, OutputSectionId, u64)>,
     pub size: u64,
 }
 /// Output-name bindings used by binning and script expressions.
