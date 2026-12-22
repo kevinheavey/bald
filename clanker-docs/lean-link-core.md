@@ -1,8 +1,9 @@
 # The shared core of the Lean linkers
 
 The `CoreLink*` modules hold what the linkers for every format need. The
-[ELF system linker](system-link.md) was their first user. They never mention
-a format, and `scripts/check-lean-formats.py --imports` checks what they import.
+[ELF system linker](system-link.md) uses all of them, and so does a
+[small PE link](link-pe.md#choosing-definitions-and-live-sections) that runs code
+in memory. They never mention a format, and `scripts/check-lean-formats.py --imports` checks what they import.
 
 | Module | Work | Main theorems |
 | --- | --- | --- |
@@ -44,7 +45,7 @@ is skipped, as in LLD's ELF linker. A linker reads the members' own symbols.
 A format describes each file by a `Summary`: the names it offers and demands.
 `Table.add` enters it, and the format's `Join` decides between two definitions
 of a name. The claims that `Join` compares belong to the format. ELF's say weak,
-tentative or shared, and PE needs COMDAT selections. A format combines
+tentative or shared, and PE's hold COMDAT selections and weak externals. A format combines
 anything else, such as ELF visibility, by reading the files again at the end.
 
 `Search` has two parts that the format supplies: when a candidate is wanted, and

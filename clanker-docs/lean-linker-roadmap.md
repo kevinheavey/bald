@@ -63,7 +63,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [10](#stream-10-rust-equivalence) | Fresh Bald links match the reference | After 1 to 3 settle |
 | [11](#stream-11-incremental-equivalence) | Incremental Bald links match the reference | After 10 |
 | **Other formats** | | |
-| [12](#stream-12-shared-core) | Code that every format imports | Now |
+| [12](#stream-12-shared-core) | Code that every format imports | Finished |
 | [13](#stream-13-integration) | Merge the format streams and keep CI passing | Now |
 | [14 to 19](#pecoff-streams-14-to-19) | Parts of the PE/COFF linker | Now, all at once. 19 is finished |
 | [20 to 25](#webassembly-streams-20-to-25) | Parts of the WebAssembly linker | Now, all at once |
@@ -296,9 +296,8 @@ the rest, only shared types exist, in `CoreLink.lean`, `PeLink*.lean`,
 `WasmLink*.lean` and `MachoLink*.lean` under `verification/`. The other input types
 were tried on 2026-12-22 with throwaway readers on Clang 18 objects: PE for
 x64, ARM64 and i386, Mach-O for arm64 and x86-64, and wasm32 and wasm64.
-Counts of sections, symbols and relocations matched LLVM's tools. The
-output types (`*View.lean`) and the resolution types in `CoreLink.lean` have
-only been compiled. Expect to correct them.
+Counts of sections, symbols and relocations matched LLVM's tools. Some
+output types (`*View.lean`) have only been compiled. Expect to correct them.
 
 ### Rules for these streams
 
@@ -331,19 +330,12 @@ only been compiled. Expect to correct them.
 Own `CoreLink*`. Move general code out of the ELF system linker into the
 core, with ELF as its first user.
 
-**Now:** [the core](lean-link-core.md) has byte readers, names, file access,
-archives, the table of global names, the archive search loop, the search for
-live code, layout, patching and response files. The ELF system linker uses all
-of it.
-
-**Next**
-- Link a small PE program with every core module, to find what still assumes ELF.
-
-Streams 1 to 6 edit the same ELF files. Read their recent commits first and move one
-piece per commit. The ELF tests and proofs must pass after each one.
-
-**Done when** the ELF system linker and one other format use every core
-module, and no core module mentions a format.
+**Finished.** [The core](lean-link-core.md) has names, file access, archives, the
+table of global names, the archive search loop, live code, layout, patching and
+response files. The ELF system linker uses all of it, and so does
+[a small PE link](link-pe.md#choosing-definitions-and-live-sections) that is
+compared with LLD and run. Reopen this stream when stream 13 finds the same code
+in two formats.
 
 ### Stream 13: Integration
 
@@ -404,7 +396,8 @@ One session per format joins the finished parts: 32 is PE for x64, 33 is
 wasm32 and 34 is Mach-O for arm64. Each owns `PeLink*`, `WasmLink*` or
 `MachoLink*` names that no other stream lists. Start with PE, which will show where
 the core still assumes ELF. Do resolution, live code, layout and writing
-in that order. State the meaning of a successful link and prove that the linker's
+in that order. For PE, `PeLinkResolve` and `PeLinkLive` already do the first two. State
+the meaning of a successful link and prove that the linker's
 own check implies it.
 
 **Done when** the C programs of the format's corpus link from the exact driver
