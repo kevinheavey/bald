@@ -211,7 +211,7 @@ pub fn prepare<'link>(
         opts.image.magic,
     );
     let OutSecs { secs: mut outsecs, mut by_name, .. } = outsecs;
-    let patched = matches!(arch, Arch::X86_64 | Arch::Aarch64 | Arch::Riscv64);
+    let patched = matches!(arch, Arch::X86_64 | Arch::Aarch64 | Arch::Riscv64) && !shape.got.short_reach;
     let reserve = opts.image.incremental.enabled() && opts.script.is_none() && patched;
     bald_layout_unloaded::protected_room(reserve, arch, shape.got.size, &mut outsecs);
     if !opts.lld

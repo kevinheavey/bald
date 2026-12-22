@@ -30,6 +30,7 @@ pub struct ScanResult {
     pub deferred_global_addresses: bool,
     pub relaxable_got: bool,
     /// m68k has 8/16-bit GOT displacements requiring priority placement.
+    /// AArch64 has ±1 MiB ones, to the GOT or to data (`-mcmodel=tiny`).
     pub narrow_got: bool,
     pub ifunc_targets: Vec<GotTarget>,
     pub canonical_ifuncs: Option<Box<Vec<GotTarget>>>,

@@ -1564,6 +1564,9 @@ See [AMDGPU validation and performance](amdgpu.md) for reproduction steps.
   absolute fields against globals in PIC output are refused as GNU ld (GNU
   mode) or lld (LLD mode) refuses them. `TLSLD_MOVW_G1`/`_G0_NC` and
   `TLSLD_LD_PREL19` are refused (GNU as and ld have no such form).
+- **Tiny code model.** `adr` and literal loads reach ±1 MiB, so an incremental
+  link of code that uses them for data or GOT slots leaves no room for patches
+  after its unwind records, dynamic relocations and GOT.
 - **GOT relaxation** (as lld and mold): `adrp`/`ldr` GOT loads of a defined,
   non-preemptible, non-IFUNC, non-absolute symbol become `adrp`/`add`; a
   target beyond ±4 GiB keeps its slot. `--no-relax` keeps every GOT load (GNU

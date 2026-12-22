@@ -332,6 +332,7 @@ pub fn collect(
             |id| import_flags.contains_key(&id) && import_flags[&id].got(),
         )?;
     }
+    got.short_reach = narrow_got;
     if scan_options.arch == bald_elf_types::Arch::M68k && narrow_got {
         bald_reloc_scan_m68k::arrange_got(files, resolution, &mut got, |file, section| {
             placements[file][section]
