@@ -120,12 +120,16 @@ def main():
     if not all(row["proof"] in args.modules for row in rows):
         raise ValueError("mutation target outside the checked modules")
     with tempfile.TemporaryDirectory() as temp:
-        def run_mode(mode):
-            check(args, mode, source, rows, Path(temp))
-            for edit in rows:
-                check(args, mode, source, rows, Path(temp), edit)
+        def run(case):
+            check(args, case[0], source, rows, Path(temp), *case[1:])
+
+        modes = ["yes", "no"]
+        # Each case has a private directory. Four at once fill a CI runner, but
+        # each baseline already compiles its proofs with several workers.
         with ThreadPoolExecutor(max_workers=2) as pool:
-            list(pool.map(run_mode, ["yes", "no"]))
+            list(pool.map(run, [(mode,) for mode in modes]))
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            list(pool.map(run, [(mode, edit) for edit in rows for mode in modes]))
 
 
 if __name__ == "__main__":
