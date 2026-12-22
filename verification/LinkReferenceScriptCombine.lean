@@ -41,6 +41,7 @@ def outputNames : Nat → Script.Words → Option (List String)
     let (_,tail) := Region.suffixBank body.right
     let (_,tail) := Script.loadSuffix tail
     let (_,tail) := Region.tags tail
+    let (_,tail) ← Script.Fill.trailer tail
     return Script.unquote n :: (← outputNames k tail)
 
 /-- For an augmenting script alone, expose the usual allocated anchors.

@@ -35,8 +35,9 @@ theorem read_header_size {j : Job} {b : ByteArray} {machine flags : Nat} (image 
   rw [eh,ent,ph,program_count]
   rfl
 
-theorem replayed {j : Job} {b : ByteArray} {src : String}
-    {machine flags : Nat} (image : Executable j b machine flags) (fit : ScriptFit j) (source : j.options.script = some src) :
+theorem replayed_size {j : Job} {b : ByteArray} {src : String}
+    (size : headerSize ((runs (design j).groups).length + j.extraHeaders + noteCount j) = tableSize b)
+    (fit : ScriptFit j) (source : j.options.script = some src) :
     replay src j (tableSize b) = some (design j) := by
   obtain ⟨p,pass⟩ := Option.isSome_iff_exists.mp fit.1
   have same : design j = p := by simp [design,pass]
@@ -45,10 +46,15 @@ theorem replayed {j : Job} {b : ByteArray} {src : String}
   obtain ⟨_,_,cs,parsed,_,valid,_,run,_,arrays,eq⟩ := pass
   cases eq
   have noNotes : noteCount j = 0 := by simp [noteCount,source]
-  rw [tableSize,← read_header_size image,same,noNotes,Nat.add_zero]
+  rw [← size,same,noNotes,Nat.add_zero]
   have walked := solved run
   simp only [Nat.zero_add] at walked
   simp [replay,parsed,walked,Script.guard_ok valid,Script.guard_ok arrays,guard]
+
+theorem replayed {j : Job} {b : ByteArray} {src : String}
+    {machine flags : Nat} (image : Executable j b machine flags) (fit : ScriptFit j) (source : j.options.script = some src) :
+    replay src j (tableSize b) = some (design j) :=
+  replayed_size (read_header_size image) fit source
 
 theorem positions {j : Job} {b : ByteArray} {machine flags : Nat} (image : Executable j b machine flags) (fit : ScriptFit j) :
     ScriptAt j (layout j) (tableSize b) := by
@@ -58,7 +64,7 @@ theorem positions {j : Job} {b : ByteArray} {machine flags : Nat} (image : Execu
   intro g mem a req x inside
   rw [← output_groups] at mem
   obtain ⟨s,row,rfl⟩ := List.mem_map.mp mem
-  have start := fit.2 s row a req
+  have start := fit.2.1 s row a req
   rw [← start] at inside
   obtain ⟨i,h,rfl⟩ := List.getElem_of_mem row
   have atRow : (i,(outputs j)[i]) ∈ (outputs j).indexed :=

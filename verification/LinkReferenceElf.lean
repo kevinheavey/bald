@@ -1,6 +1,6 @@
 import LinkUnique
 import IndexedList
-import LinkReferenceStartup
+import LinkReferenceFill
 import LinkReferenceNameIndex
 import LinkReferenceStore
 import LinkAudit
@@ -387,7 +387,7 @@ def OutputTables.abi (t : OutputTables) (j : Job) (machine : Nat) : OutputTables
   let hdr := elfHeader t.osabi (target (layout j) j.start) (programs j).length t.shoff count 2 machine flags
   let ph := (programs j).indexed.flatMap fun (i,d) => programCells (64+i*56) d
   let tail := (t.abi j machine).cells
-  let fill := if machine == 62 then Startup.padding (slots j) else []
+  let fill := ScriptFill.padding (outputs j) (slots j) machine
   ⟨beginAt j,t.start,t.shoff,count,hdr ++ ph ++ literalCells (noteStart j) j.propertyBytes,tail,fill⟩
 
 end LinkReference

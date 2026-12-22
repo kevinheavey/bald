@@ -26,7 +26,7 @@ theorem selected {ps : Pool} {acts : List Script.Action}
       cases ok
       simpa [inputs,List.filterMap_cons,Event.part,Script.distribution,Script.leftover,
         Script.skipInputs,Script.takeInputs,Script.sortedInputs,Script.accepts,Script.acceptsName,noMatches,allLeft] using ih pass
-    | check t =>
+    | check t | fill t =>
       rw [select] at ok
       obtain ⟨tail,pass,ok⟩ := Script.bind_ok.mp ok
       cases ok
@@ -106,6 +106,10 @@ inductive Execution (ctx : Globals) : Script.Env → List Part → List Script.C
           dot := a, body := some c.name
           sections := (c.name,⟨a,target.lma,0,g.align⟩)::e.sections} s.events =
         some (place a g.parts g.padding,finish a g.parts g.padding,current))
+      (fill : paintBody ctx g.zero {e with
+          dot := a, body := some c.name
+          sections := (c.name,⟨a,target.lma,0,g.align⟩)::e.sections} #[] s.events =
+        some (g.fills.flatMap writes))
       (used : Script.spend e (attributes c g) a (finish a g.parts g.padding) = some mem)
       (charged : Script.Load.charge target (finish a g.parts g.padding-a) (g.zero && !e.lld) mem = some banks)
       (stored : Script.Load.store e.loads target (finish a g.parts g.padding-a) g.zero ctx.surveying = some loads)
@@ -171,7 +175,7 @@ private theorem plannedFrom {ctx : Globals} {ps : Pool} {cmds : List Script.Comm
         cases ok
         obtain ⟨seq,fixed,steps⟩ := ih pass
         refine ⟨by simp only [List.flatMap_cons,List.map_append,seq,picked]; rfl,
-          List.forall_mem_cons.mpr ⟨rfl,fixed⟩,.output absent run picked rfl ?_ minimum position rfl load rfl ?_ used charged stored steps⟩
+          List.forall_mem_cons.mpr ⟨rfl,fixed⟩,.output absent run picked rfl ?_ minimum position rfl load rfl ?_ (scheduled_fills moves) used charged stored steps⟩
         · intro required q m
           rw [← (Group.attributes m).2.1]
           simpa [required,Group.zero] using Script.guard_ok storage

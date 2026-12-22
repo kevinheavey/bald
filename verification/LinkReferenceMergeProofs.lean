@@ -46,7 +46,7 @@ theorem separate_layout (j : Job) : placement j [] = layout j ∧ (image j []).d
       base,body,batches,fileEnd,groups,start,bytes,attrs]
   refine ⟨same,?_⟩
   simp only [image,table,same,directory,programs,sectionNotes,outputs,regions,fileEnd,base,body,batches,groups,start,
-    bytes,attrs,slotsEq,beq_self_eq_true]
+    bytes,attrs,slotsEq]
   rfl
 
 /-- The external zero-entry exception does not change the producer.
@@ -91,8 +91,12 @@ theorem verified (ready : Ready j xs) (file : (image j xs).dir.Present b)
     head (x := ⟨18,2,62⟩) (by simp [elfHeader]),
     head (x := ⟨20,4,1⟩) (by simp [elfHeader]),
     head (x := ⟨24,8,target l j.start⟩) (by simp [elfHeader]),
-    headerSize,stride,Nat.le_refl _,space,positive,limit,small,addresses⟩,
+    headerSize,stride,Nat.le_refl _,space,positive,limit,small,addresses.1,?_⟩,
     placed,static,ordered.imp (fun h => Or.inl h),?_⟩
+  · apply ScriptFill.from_cells (j := c) _ addresses.2
+    · exact fun d m => file.read_fill d (ScriptFill.member.mpr (Or.inr m))
+    rw [size,program_count]
+    rfl
   exact fun p m => housed p (List.mem_filter.mp m).1
 
 theorem write_correct (ok : write j = .ok b) : validateJob j b = true := by
@@ -119,6 +123,9 @@ theorem startup_byte (ok : validateJob j b = true)
     number b p 1 = 0x90 := by
   have present := (checked_image ok).2.1
   apply present.read_fill ⟨p,1,0x90⟩
+  apply ScriptFill.member.mpr
+  apply Or.inl
+  refine ⟨rfl,?_⟩
   exact Startup.padding_iff.mpr ⟨a,t,adjacent,group,code,lo,hi,rfl,rfl⟩
 
 theorem boundary {p : Boundaries.Plan} (resolved : Boundaries.resolveWith r loadMap = .ok p)

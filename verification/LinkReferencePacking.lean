@@ -1,3 +1,4 @@
+import DynScriptFill
 import LinkArrayOrder
 import LinkHistory
 
@@ -108,6 +109,7 @@ structure Group where
   padding : List Nat := []
   load : Option Nat := none
   exponent : Nat := 0
+  fills : List Relr.Dynamic.Script.Fill.Span := []
 
 /-- The translation within a PT_LOAD is constant, including for a
 ROM image below the virtual address of its writable data. -/

@@ -49,6 +49,7 @@ def action (s : Banks) : Action → Action
   | .select sel => .select sel
   | .assign n t => .assign n (s.expression t)
   | .bytes n t => .bytes n (s.expression t)
+  | .fill t => .fill (s.expression t)
   | .check t => .check (s.expression t)
 
 def apply (s : Banks) (c : Command) : Command :=

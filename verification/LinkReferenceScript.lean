@@ -49,6 +49,9 @@ def select (ps : Pool) : List Script.Action → Option (Selection ps.parts)
   | .check t :: acts => do
     let rest ← select ps acts
     return ⟨.check t :: rest.events,rest.left,rest.perm⟩
+  | .fill t :: acts => do
+    let rest ← select ps acts
+    return ⟨.fill t :: rest.events,rest.left,rest.perm⟩
   | .bytes .. :: _ => none
 
 /-- A section with no storage may still bind symbols and check
@@ -114,7 +117,7 @@ def walkFrom (ctx : Globals) (e : Script.Env) (ps : Pool) :
           let loads ← Script.Load.store e.loads target (stop-addr) g.zero ctx.surveying
           let next := {e with dot := stop, banks, loads, symbols := ds.symbols, sections := (c.name,{sec with size := stop-addr})::e.sections}
           let rest ← walkFrom ctx next selected.left cs
-          return ⟨{g with requested := some addr,padding := ds.padding,load := target.request} :: rest.groups,by
+          return ⟨{g with requested := some addr,padding := ds.padding,fills := ds.fills,load := target.request} :: rest.groups,by
             exact (rest.perm.append_left (p::tail)).trans (by rw [← h]; exact selected.perm),rest.symbols,rest.sections⟩
         else none
       else none

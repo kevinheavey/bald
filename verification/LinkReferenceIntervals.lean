@@ -117,7 +117,19 @@ theorem position {j : Job} (scope : Supported j) (placed : covered j.source (lay
   have right := tablesAt (outputTables j)
   have bound : headerEnd j ≤ (directory j).body := (up_spec _).1
   have gap : (directory j).body ≤ (outputTables j).start := (Packing.monotone ..).2
-  have code := Startup.protected_padding j
+  have code :
+      (∀ c ∈ (directory j).fill, beginAt j ≤ c.pos ∧ c.stop ≤ fileEnd j ∧
+        ∀ a ∈ slots j, a.fileStop ≤ c.pos ∨ c.stop ≤ a.file) ∧
+      (directory j).fill.Pairwise Cell.follows := by
+    change _ ∧ (ScriptFill.padding (outputs j) (slots j)).Pairwise _
+    cases empty : (ScriptFill.data (outputs j)).isEmpty with
+    | true =>
+      simpa only [directory,ScriptFill.padding,empty,ite_true,beq_self_eq_true] using
+        Startup.protected_padding j
+    | false =>
+      obtain ⟨ordered,apart⟩ := scope.2.1.2.2.2.2.2 empty
+      obtain ⟨_,bounds,pairs⟩ := (Cell.ready_iff ..).mp ordered
+      exact ⟨fun c m => ⟨(bounds c m).1,(bounds c m).2.2,apart c m⟩,pairs⟩
   have fill : Interval (beginAt j) (fileEnd j) (directory j).fill :=
     ⟨gap,fun c m => ⟨(code.1 c m).1,(code.1 c m).2.1⟩,code.2⟩
   have whole : Interval 0 (directory j).size (directory j).cells :=

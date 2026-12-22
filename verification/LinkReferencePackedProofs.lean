@@ -63,7 +63,7 @@ theorem script_placement (ok : prepare r = .ok j) (image : Executable j b)
       h.size = finish a g.parts g.padding - a := by
   rw [← output_groups,List.getElem?_map,Option.map_eq_some_iff] at row
   obtain ⟨s,pos,rfl⟩ := row
-  have addr := (supported ok).2.1.2.2.2 s (List.mem_of_getElem? pos) a requested
+  have addr := (supported ok).2.1.2.2.2.1 s (List.mem_of_getElem? pos) a requested
   refine ⟨OutputTables.allocatedHeader (linkedRow (outputs j) 0 s),?_,?_⟩
   · rw [read_header ok image (allocated_row pos),← addr]
     rfl

@@ -24,6 +24,7 @@ def exactName (n : String) : Selector := {patterns := [.exact n]}
 inductive Action where
   | assign (name : String) (tree : Tree)
   | bytes (count : Nat) (tree : Tree)
+  | fill (pattern : Tree)
   | select (selector : Selector)
   | check (test : Tree)
   deriving Repr

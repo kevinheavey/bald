@@ -1,6 +1,7 @@
 import IndexedList
 import DynScriptAlignment
 import DynScriptAssign
+import DynScriptFill
 import DynScriptDiscard
 import DynScriptSelectors
 
@@ -34,6 +35,9 @@ def items : Nat → Words → Option (List Action)
   | k+1, "ASSERT"::"("::ts => do
     let p ← argument ts
     return .check (← condition p.left) :: (← items k p.right)
+  | k+1, "FILL"::"("::ts => do
+    let p ← argument ts
+    return .fill (← expression p.left) :: (← items k p.right)
   | k+1, name::"("::ts => do
     if let some n := storeWidth name then
       let p ← argument ts
@@ -75,6 +79,8 @@ def commands : Nat → Words → Option (List Command)
     guard (!nobits || !(body.any fun | .bytes .. => true | _ => false))
     let (bank,rest) := Region.suffixBank q.right
     let (loadBank,rest) := loadSuffix rest
+    let (fill,rest) ← Fill.trailer rest
+    let body := fill ++ body
     guard (if unquote name == "/DISCARD/" then
         !nobits && addr.isNone && minimum.isNone && bank.isNone && load.isNone && loadBank.isNone &&
           body.all (fun | .select _ => true | _ => false)
@@ -138,6 +144,7 @@ structure Work where
   env : Env
   left : List Merge.Input
   bytes : List Nat := []
+  pattern : Array Nat := #[]
 
 def push (w : Work) (bs : List Nat) : Work :=
   {w with env := {w.env with dot := w.env.dot+bs.length},bytes := w.bytes ++ bs}
@@ -146,14 +153,15 @@ def consume (objs : List ByteArray) (w : Work) (x : Merge.Input) : Option Work :
   let d := w.env.dot
   let start := Place.Script.Mir.align d x.align
   guard (d ≤ start && start + x.size < bound)
-  return push w (List.replicate (start-d) 0 ++ (← material objs x))
+  return push w (Fill.bytes w.pattern (start-d) ++ (← material objs x))
 
 def act (objs : List ByteArray) (w : Work) : Action → Option Work
   | .assign n t => do
     let e ← assign w.env n t
     let count := e.dot-w.env.dot
     guard (count ≤ 2^20)
-    return {w with env := e,bytes := w.bytes ++ List.replicate count 0}
+    return {w with env := e,bytes := w.bytes ++ Fill.bytes w.pattern count}
+  | .fill t => do return {w with pattern := ← Fill.pattern w.env t}
   | .bytes n t => do
     let val ← resolve w.env.forData t
     return push w (octets n val.1)
@@ -203,7 +211,7 @@ def execute (objs : List ByteArray) (s : State) (c : Command) : Option State := 
     let target ← Load.start s.env actual pos al
     let sec : Section := ⟨pos,target.lma,0,al⟩
     let env := {s.env with dot := pos,body := some c.name,sections := (c.name,sec)::s.env.sections}
-    let w ← c.body.foldlM (act objs) (Work.mk env s.left [])
+    let w ← c.body.foldlM (act objs) ({env,left := s.left})
     guard (pos+w.bytes.length == w.env.dot && w.env.dot < bound)
     let sections := (c.name,{sec with size := w.bytes.length}) :: s.env.sections
     if w.bytes.isEmpty then

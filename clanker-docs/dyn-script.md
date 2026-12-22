@@ -150,8 +150,13 @@ alignment and charges the bank for NOBITS. Both check the initialized
 ranges for overlap. The standalone planner uses zero header size.
 The planner uses [Merge.inputs](../verification/DynMergeImage.lean)
 for nonempty allocated PROGBITS and NOBITS inputs with neither SHF_MERGE
-nor SHF_EXCLUDE. It copies raw input bytes, assumes ordinary zero padding,
-and limits each in-body location-counter gap to 1 MiB.
+nor SHF_EXCLUDE. It copies raw input bytes and limits each in-body
+location-counter gap to 1 MiB. Gaps default to zero. A trailer `=expr`
+sets the initial [fill pattern](../verification/DynScriptFill.lean)
+and `FILL(expr)` changes it for later advances and alignment gaps.
+GNU hexadecimal literals retain all written digits, including leading
+zeros and an implicit high zero nibble for an odd length. Arithmetic
+expressions use the low four bytes in big-endian order.
 
 A `/DISCARD/` rule consumes matching inputs left by earlier selectors.
 `discarded_dead` proves that the GC graph cannot reach a discarded

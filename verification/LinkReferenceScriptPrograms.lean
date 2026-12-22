@@ -99,7 +99,7 @@ def image (s : Spec) (j : Job) (ps : List Program) (machine flags : Nat) : Runti
   let count := t.count
   let hdr := elfHeader t.osabi (target (placement s j) j.start) ps.length t.shoff count 2 machine flags
   let ph := ps.indexed.flatMap fun (i,d) => programCells (64+i*56) d
-  let fill := if machine == 62 then Startup.padding (placed s j) else []
+  let fill := ScriptFill.padding (rows s j) (placed s j) machine
   let dir := Directory.mk (start s) t.start t.shoff count (hdr ++ ph) t.cells fill
   ⟨j.source,placement s j,dir,[]⟩
 

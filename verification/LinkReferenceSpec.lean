@@ -1,3 +1,4 @@
+import LinkReferenceFillAudit
 import LinkReferenceAgreement
 import LinkReferencePhysical
 
@@ -171,7 +172,8 @@ def Header (j : Job) (l : Layout) (b : ByteArray) (machine : Nat := 62) : Prop :
   number b 52 2 = 64 ∧ number b 54 2 = 56 ∧
   64 ≤ number b 32 8 ∧ number b 32 8 + 56 * number b 56 2 ≤ b.size ∧
   0 < number b 56 2 ∧ 56 * number b 56 2 ≤ 65536 ∧
-  b.size ≤ limit ∧ Packing.PhysicalAt j (loads b) (Packing.ScriptLayout.tableSize b)
+  b.size ≤ limit ∧ Packing.PhysicalAt j (loads b) (Packing.ScriptLayout.tableSize b) ∧
+  ScriptFill.Matches j (loads b) b
 
 instance (j : Job) (l : Layout) (b : ByteArray) (machine : Nat) : Decidable (Header j l b machine) := by
   unfold Header
@@ -315,7 +317,8 @@ theorem implements {machine flags : Nat} (ok : Executable j b machine flags) (sc
     headRead (c := ⟨20,4,1⟩) ok (by simp [elfHeader]),entry ok,
     headRead (c := ⟨52,2,64⟩) ok (by simp [elfHeader]),
     headRead (c := ⟨54,2,56⟩) ok (by simp [elfHeader]),Nat.le_refl _,body,by unfold phCount; omega,scope.2.1.1.1,
-    by rw [ok.1.1]; exact scope.2.2.2.2.1, Packing.encoded_physical ok scope.2.1.2.2⟩,
+    by rw [ok.1.1]; exact scope.2.2.2.2.1, Packing.encoded_physical ok scope.2.1.2.2,
+    ScriptFill.encoded ok scope.2.1.2.2⟩,
     positioned ok.2.placed (Packing.ScriptLayout.positions ok scope.2.1.2.2),?_,
     (order j).imp (fun h => Or.inl h),?_⟩
   · intro d mem

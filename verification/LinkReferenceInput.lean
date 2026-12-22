@@ -122,7 +122,8 @@ instance (j : Job) : Decidable (Contained j) :=
 /-- A condition on the decoded source, checked before allocating an image. -/
 def ScriptFit (j : Job) :=
   (Packing.proposed j).isSome = true ∧
-  ∀ s ∈ outputs j, ∀ a ∈ s.placed.group.requested, s.placed.addr = a
+  (∀ s ∈ outputs j, ∀ a ∈ s.placed.group.requested, s.placed.addr = a) ∧
+  ScriptFill.Ready j
 
 instance (j : Job) : Decidable (ScriptFit j) := by
   unfold ScriptFit

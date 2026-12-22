@@ -1614,6 +1614,24 @@ the next group of inputs.
 }
 ```
 
+A trailing `=expr` supplies the initial fill for an output. Inside the
+body, `FILL(expr)` replaces it for subsequent gaps. In GNU mode a
+literal such as `0x000abc` repeats the three bytes `00 0a bc`. A
+computed value such as `0xabc + 0` repeats `00 00 0a bc`. Each
+assignment that advances the counter and each implicit input alignment
+restarts the pattern. NOBITS reservations have no fill bytes on disk.
+
+The [spacing proof](../verification/LinkReferenceSpacingProofs.lean)
+recovers the fill intervals from the command sequence. The
+[writer](../verification/LinkReferenceFill.lean) checks that the writes
+stay within initialized output and are disjoint from inputs and x86
+startup instructions. Both audits [check each byte](../verification/LinkReferenceFillAudit.lean)
+at its virtual address in the candidate's own load. The
+[loader proof](../verification/LinkReferenceFillProofs.lean) recovers
+the selected pattern there even without section headers.
+[Tests](../verification/link_reference_fill.py) edit the fill expression,
+damage individual bytes and compare repair with a fresh link.
+
 The [spacing pass](../verification/LinkReferenceSpacing.lean) records
 distances and symbol bindings. A gap in initialized output, including
 alignment, is limited to 1 MiB. NOBITS gaps can be larger and require no file bytes.

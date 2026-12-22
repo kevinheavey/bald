@@ -64,7 +64,8 @@ def tlsAlignment (j : Job) (r : Option Stream.Regions) (b : ByteArray) : Nat := 
 def Correct (j : Job) (r : Option Stream.Regions) (l : Layout) (b : ByteArray) :=
   ∀ src ∈ j.options.script,
     let result := ScriptLayout.replay src (measured j r) (ScriptLayout.tableSize b)
-    PhysicalAt (measured j r) (loads b) (ScriptLayout.tableSize b) ∧
+    (PhysicalAt (measured j r) (loads b) (ScriptLayout.tableSize b) ∧
+     ScriptFill.Matches (measured j r) (loads b) b) ∧
     (∀ h ∈ loads b, h.segment.kind = 0x6474e550 →
       h.physical = (auxiliary j r b ScriptLayout.frameIndex).getD h.segment.vaddr ∧
       ∀ p ∈ result, ∀ g ∈ p.groups, ScriptLayout.frameIndex g.first → h.align = g.align) ∧
