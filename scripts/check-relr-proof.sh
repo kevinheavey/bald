@@ -380,7 +380,8 @@ fi
         replays=(--exe RelrImages --exe RelrRawCheck --exe LinkInputsReplay
                  --exe LinkClosureReplay --exe LinkDemandReplay --exe LinkReplay --exe LinkObservedReplay
                  --exe LinkRetainedReplay --exe LinkGuardReplay --exe LinkGuardRuntimeReplay
-                 --exe LinkParallelReplay --exe LinkHistoryArchReplay --exe LinkHistoryFrameReplay
+                 --exe LinkParallelReplay --exe LinkPatchForecast
+                 --exe LinkHistoryArchReplay --exe LinkHistoryFrameReplay
                  --exe LinkReferenceMain --exe LinkReferenceExtendedOutput --exe LinkCfaReplay)
     fi
     compile_modules "${replays[@]}" RelrCodec RelrHistory RelrPublished RelrScan RelrRefinement RelrDecisions RelrOrder \

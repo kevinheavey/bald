@@ -299,6 +299,36 @@ choice of input records and output placement, the outer file loop,
 the host filesystem and actual mapping of the result are separate
 obligations.
 
+### Predicting native stores before either link
+
+[The predictor](../verification/LinkPatchPredict.lean) reads the
+previous ELF and two ordered lists of x86-64 relocatables. For every
+changed object it recovers the ordinary live contributions by file and
+section index. It derives the protection intervals from the current
+relocations, looks up their file positions in the old executable and
+checks the retained bytes before executing the selected writes.
+It rejects a mismatch between the old inputs and the old file.
+[The proof](../verification/LinkPatchPredictProofs.lean) accounts for
+every such contribution in both directions. It checks the load mapping,
+preservation of the placement metadata and agreement with a separately
+placed fresh runtime link. It checks active unwind records against
+each image's own functions, including functions sharing one CIE.
+
+[The driver](../verification/link_patch_forecast.py) runs before either
+Bald invocation. The ordinary-cache fixture predicts 45 writes over six
+edits. The incremental fixture predicts 35 writes over seven edits,
+including changing both callers and the provider together, then no
+writes on a null hit. For both cache modes the entire file must match
+both production builds. The ordered offsets and bytes must match an
+independent expansion of the validated native plan. Four controls
+supply an incorrect input history, stale relocated or literal bytes,
+or an edit inside a protected operand.
+
+This is a same-size body predictor for the direct static commands in
+the two fixtures. It uses byte equality as the expected cache hit for
+a hashed section. It neither computes the native hash nor predicts
+route selection, general metadata writes or the full cache state.
+
 ### A section that shrinks during relaxation
 
 [The RV64 replay](link-relaxed-history.md) follows the other branch of
@@ -451,7 +481,7 @@ export BALD_LEAN_BIN="$LEAN_PATH"
 (cd verification && python3 ../scripts/compile-lean.py --deps \
     LinkGuardRuntimeProofs LinkHistoryNativeProofs LinkAdoption LinkAllocation LinkFold \
     LinkDiscovery LinkByteScan RelrObjects --exe LinkClosureReplay --exe LinkGuardReplay \
-    --exe LinkGuardRuntimeReplay --exe LinkReplay --exe LinkObservedReplay \
+    --exe LinkGuardRuntimeReplay --exe LinkReplay --exe LinkObservedReplay --exe LinkPatchForecast \
     --exe LinkReferenceMain --exe LinkHistoryArchReplay --exe LinkHistoryFrameReplay)
 TMPDIR=/dev/shm python3 verification/link_observed.py --linker target/debug/bald-elf --baseline "$work/links"
 ```
