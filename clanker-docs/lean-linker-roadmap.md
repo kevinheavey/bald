@@ -170,18 +170,14 @@ work. CI fails if Bald gains an ELF option that the list does not cover.
 
 Apply one [script engine](link-reference.md#script-placement) to every kind of output.
 
-**Now:** `SECTIONS`, `MEMORY`, `PHDRS`, `OVERLAY`, `PROVIDE`, `KEEP` and
-sorting work for static x86-64. Static PIE and other architectures support
-a subset. Dynamic output refuses `-T`.
+**Now:** [`-T` works](system-link.md#placement-scripts) for programs, static
+and dynamic PIEs and shared objects on x86-64. CI links with GNU ld's default
+scripts and with the UEFI script of gnu-efi. A Linux kernel links with
+its own script and boots.
 
 **Next**
-- Allow `PHDRS` in PIC links, which currently fails with "explicit PHDRS
-  are unsupported for PIC links".
-- Allow `OVERLAY` outside the static x86-64 profile, or record why a target
-  should reject it.
-- Accept `-T` for shared objects and dynamic PIEs.
-- Link with the default scripts printed by `ld.bfd --verbose`, and with a
-  Linux kernel or embedded firmware script. Fix what they expose.
+- Allow `OVERLAY` in ROM images for AArch64 and RV64. Output with a loader
+  rejects it, since the members share addresses.
 
 **Done when** GNU ld's default scripts for static, PIE and shared output
 work, plus one real kernel or firmware script.

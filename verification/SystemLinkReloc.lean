@@ -123,6 +123,17 @@ def Value.compute (m : Meaning) (addend : Int) (field : Nat) : Value → Int
   | .templateOffset => m.symbol + addend - m.template
   | .threadOffset => m.symbol + addend - m.thread
 
+/-- Address arithmetic wraps at 64 bits. A sum stands for the number that
+the instruction sees: a kernel's addresses are small negative ones. -/
+def reduce (f : Fit) (v : Int) : Int :=
+  match f with
+  | .wrap => v
+  | .unsigned => v % 2^64
+  | .signed | .either => (v+2^63) % 2^64 - 2^63
+
+theorem reduce_exact (f : Fit) (v : Int) : reduce f v % 2^64 = v % 2^64 := by
+  cases f <;> simp only [reduce] <;> omega
+
 /-- The unsigned contents of a field. -/
 def Rule.word (r : Rule) (v : Int) : Nat := CoreLink.Patch.word r.width v
 

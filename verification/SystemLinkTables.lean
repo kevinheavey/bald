@@ -34,12 +34,14 @@ structure Row where
 /-- The version that this output gives to a definition: the one in the
 symbol's own name, or else the choice of the version script. -/
 def ownVersion (p : Plan) (k : Key) : Option (String × Bool) := do
-  let (_,s) ← p.link.definition k
-  match s.name.splitOn "@" with
+  let name := match p.link.definition k with
+    | some (_,s) => s.name
+    | none => p.label k
+  match name.splitOn "@" with
   | [_,v] => return (v,true)
   | [_,"",v] => return (v,false)
   | _ =>
-    let rule ← p.options.versions.select (letters s.name) none
+    let rule ← p.options.versions.select (letters name) none
     if rule.version.isEmpty then none else return (ofLetters rule.version,false)
 
 structure Tables where
@@ -77,7 +79,10 @@ private def exportRow (p : Plan) (k : Key) : Row :=
     -- module sees the same address.
     ⟨(splitVersion s.name).1,s.binding,if s.kind == 10 && !p.dynamic k then 2 else s.kind,p.visibility k,s.size,.key k,
       none,ownVersion p k,true⟩
-  | none => default
+  | none =>
+    -- A symbol that a script defines.
+    let g := p.link.source.globals[k]!
+    ⟨g.name,1,0,g.visibility,0,.key k,none,ownVersion p k,true⟩
 
 private def copyRows (p : Plan) (i : Nat) : List Row :=
   let c := p.copies[i]!

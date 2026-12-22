@@ -186,6 +186,12 @@ check_dynamic_libc() {
     python3 verification/system_link_languages.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/system_link_output.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/system_link_options.py "$out/LinkReferenceLinker" --bald "$linker"
+    python3 verification/system_link_scripts.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
+    if [[ -n "${CI:-}" || -e /usr/lib/elf_x86_64_efi.lds ]]; then
+        python3 verification/system_link_efi.py "$out/LinkReferenceLinker" --bald "$linker"
+    else
+        echo "Skipped the UEFI programs, which need the gnu-efi package" >&2
+    fi
     python3 verification/link_libc.py "$out/LinkReferenceDynamicMain" --bald "$linker"
     python3 verification/link_libc_guard.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
     python3 verification/link_libc_callbacks.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"

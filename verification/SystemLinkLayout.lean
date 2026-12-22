@@ -1,9 +1,10 @@
 import SystemLinkScan
 import CoreLinkLayout
 
-/-! Output sections and their addresses. A file offset is the address
-minus the base of the image, so each load segment maps one contiguous
-part of the file. Segments with different permissions never share a page. -/
+/-! Output sections and their addresses. Without a script a file offset is
+the address minus the base of the image, so each load segment maps one
+contiguous part of the file, and segments with different permissions never
+share a page. SystemLinkScript places sections by a script instead. -/
 namespace SystemLink
 open Std
 
@@ -29,8 +30,15 @@ structure OutputSection where
   order : Nat := 0
   /-- Atoms with their offsets in the section. -/
   pieces : Array (Nat × Nat) := #[]
+  /-- Blocks that the linker makes, with their offsets and sizes. -/
+  made : Array (String × Nat × Nat) := #[]
+  /-- Bytes that a script asks for. -/
+  data : Array (Nat × ByteArray) := #[]
   size : Nat := 0
   addr : Nat := 0
+  offset : Nat := 0
+  /-- The physical address, where a boot loader puts the contents. -/
+  load : Nat := 0
   deriving Inhabited
 
 def OutputSection.tls (s : OutputSection) := s.flags &&& 0x400 != 0
@@ -140,7 +148,7 @@ def collect (p : Plan) : Result (Array OutputSection) := do
 
 /-- A block that the linker makes itself. -/
 def generated (name : String) (kind flags align size stride : Nat) (region : Region) (order : Nat) : OutputSection :=
-  {name, kind, flags, align, stride, region, order, size}
+  {name, kind, flags, align, stride, region, order, size, made := #[(name,0,size)]}
 
 structure Segment where
   kind : Nat
@@ -150,14 +158,21 @@ structure Segment where
   filesz : Nat
   memsz : Nat
   align : Nat
+  load : Nat
   deriving Inhabited, Repr
 
 structure Layout where
+  /-- The address of the file header, if a segment holds it. -/
   base : Nat
   sections : Array OutputSection
+  /-- The section with this name, or which holds this linker-made block. -/
   at_ : HashMap String Nat
+  /-- The address and size of each named section or linker-made block. -/
+  parts : HashMap String (Nat × Nat)
   /-- The address of each atom of the plan. -/
   atoms : Array Nat
+  /-- The file offset of each atom. -/
+  offsets : Array Nat
   located : HashMap (Nat × Nat) Nat
   segments : Array Segment
   /-- Where the TLS template starts and its extent in memory. -/
@@ -165,14 +180,46 @@ structure Layout where
   thread : Nat
   /-- End of all loaded file contents. -/
   fileEnd : Nat
+  /-- Symbols that a script defines. -/
+  defined : HashMap String Nat := {}
   deriving Inhabited
 
-def Layout.find? (l : Layout) (name : String) : Option OutputSection :=
-  l.at_[name]?.map (l.sections[·]!)
-
-def Layout.addr (l : Layout) (name : String) : Nat := ((l.find? name).map (·.addr)).getD 0
-def Layout.size (l : Layout) (name : String) : Nat := ((l.find? name).map (·.size)).getD 0
+def Layout.has (l : Layout) (name : String) : Bool := l.parts.contains name
+def Layout.addr (l : Layout) (name : String) : Nat := ((l.parts[name]?).map (·.1)).getD 0
+def Layout.size (l : Layout) (name : String) : Nat := ((l.parts[name]?).map (·.2)).getD 0
 def Layout.stop (l : Layout) (name : String) : Nat := l.addr name + l.size name
+
+/-- The file offset of an address in a linker-made block. -/
+def Layout.offset (l : Layout) (name : String) : Nat :=
+  ((l.at_[name]?).map fun i => l.addr name - l.sections[i]!.addr + l.sections[i]!.offset).getD 0
+
+/-- Index finished sections by name and by atom. -/
+def Layout.make (p : Plan) (base headers : Nat) (sections : Array OutputSection) (segments : Array Segment)
+    (tlsAlign : Nat) : Layout := Id.run do
+  let mut at_ := {}
+  let mut parts := {}
+  let mut atoms := Array.replicate p.atoms.size 0
+  let mut offsets := Array.replicate p.atoms.size 0
+  let mut located := {}
+  let mut fileEnd := headers
+  for i in [:sections.size] do
+    let s := sections[i]!
+    if !at_.contains s.name then
+      at_ := at_.insert s.name i
+      parts := parts.insert s.name (s.addr,s.size)
+    for (a,off) in s.pieces do
+      atoms := atoms.set! a (s.addr+off)
+      offsets := offsets.set! a (s.offset+off)
+      located := located.insert (p.atoms[a]!.file,p.atoms[a]!.data.index) (s.addr+off)
+    if !s.zero then fileEnd := max fileEnd (s.offset+s.size)
+  for i in [:sections.size] do
+    for (name,off,size) in sections[i]!.made do
+      at_ := at_.insert name i
+      parts := parts.insert name (sections[i]!.addr+off,size)
+  let (template,thread) := match segments.find? (·.kind == 7) with
+    | some s => (s.addr,alignUp (s.addr+s.memsz) tlsAlign)
+    | none => (0,0)
+  return {base, sections, at_, parts, atoms, offsets, located, segments, template, thread, fileEnd}
 
 private def order (a b : OutputSection) : Bool :=
   let key := fun (s : OutputSection) => (s.region.rank*16+s.order)*4 + (if s.tls && s.zero then 1 else 0) +
@@ -215,11 +262,11 @@ def arrange (o : Options) (p : Plan) (input : Array OutputSection) : Result Layo
     if s.tls && s.zero then
       -- Zero-filled TLS has a place in the template but none in memory.
       let addr := alignUp (max pos tlsEnd) s.align
-      placed := placed.push {s with addr}
+      placed := placed.push {s with addr, offset := addr-base, load := addr}
       tlsEnd := addr+s.size
     else
       let addr := alignUp pos s.align
-      placed := placed.push {s with addr}
+      placed := placed.push {s with addr, offset := addr-base, load := addr}
       pos := addr+s.size
       if s.tls then tlsEnd := pos
   let ss := placed
@@ -229,13 +276,13 @@ def arrange (o : Options) (p : Plan) (input : Array OutputSection) : Result Layo
     let files := xs.filter fun s => !s.zero
     let stop := files.foldl (fun n s => max n (s.addr+s.size)) start
     let mem := xs.foldl (fun n s => max n (s.addr+s.size)) start
-    Segment.mk kind flags (start-base) start (stop-start) (mem-start) align
+    Segment.mk kind flags (start-base) start (stop-start) (mem-start) align start
   if o.interp.isSome then
-    segments := segments.push ⟨6,4,64,base+64,56*count,56*count,8⟩
+    segments := segments.push ⟨6,4,64,base+64,56*count,56*count,8,base+64⟩
     segments := segments.push (seg 3 4 1 (ss.filter (·.name == ".interp")))
   let heads := ss.filter (·.region == .headers)
   let stop := heads.foldl (fun n s => max n (s.addr+s.size)) (base+64+56*count)
-  segments := segments.push ⟨1,4,0,base,stop-base,stop-base,page⟩
+  segments := segments.push ⟨1,4,0,base,stop-base,stop-base,page,base⟩
   for r in [Region.code,.constant,.sealed,.data] do
     let xs := ss.filter fun s => s.region == r && s.solid
     if xs.isEmpty then continue
@@ -250,30 +297,13 @@ def arrange (o : Options) (p : Plan) (input : Array OutputSection) : Result Layo
     if s.name == propertyName then segments := segments.push (seg 0x6474e553 4 s.align #[s])
     if s.name == ".eh_frame_hdr" then segments := segments.push (seg 0x6474e550 4 4 #[s])
   let tls := ss.filter (·.tls)
-  let mut template := 0
-  let mut thread := 0
-  if !tls.isEmpty then
-    let s := seg 7 4 tlsAlign tls
-    segments := segments.push s
-    template := s.addr
-    thread := alignUp (s.addr+s.memsz) tlsAlign
-  segments := segments.push ⟨0x6474e551,if o.execStack then 7 else 6,0,0,0,o.stack,16⟩
+  if !tls.isEmpty then segments := segments.push (seg 7 4 tlsAlign tls)
+  segments := segments.push ⟨0x6474e551,if o.execStack then 7 else 6,0,0,0,o.stack,16,0⟩
   let guarded := ss.filter fun s => s.region == .sealed && s.solid
   if !guarded.isEmpty then
     let s := seg 0x6474e552 4 1 guarded
     segments := segments.push {s with memsz := alignUp (s.addr+s.memsz) page - s.addr}
   require (segments.size == count) "inconsistent program header count"
-  let mut names := {}
-  let mut atoms := Array.replicate p.atoms.size 0
-  let mut located := {}
-  let mut fileEnd := stop-base
-  for i in [:ss.size] do
-    let s := ss[i]!
-    if !names.contains s.name then names := names.insert s.name i
-    for (a,off) in s.pieces do
-      atoms := atoms.set! a (s.addr+off)
-      located := located.insert (p.atoms[a]!.file,p.atoms[a]!.data.index) (s.addr+off)
-    if !s.zero then fileEnd := max fileEnd (s.addr+s.size-base)
-  return ⟨base,ss,names,atoms,located,segments,template,thread,fileEnd⟩
+  return Layout.make p base (stop-base) ss segments tlsAlign
 
 end SystemLink

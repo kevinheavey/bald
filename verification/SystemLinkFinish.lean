@@ -34,10 +34,14 @@ def storage (x : Image) : List Symbol :=
     match row.source with
     | .copy n => some {name := versioned row, info := row.binding*16+row.kind, sect := 0, other := row.visibility, value := x.copyAddr n, size := row.size}
     | _ => none
-  let edges := r.globals.toList.filterMap fun g =>
-    if g.owner == .layout && g.regular then
-      some {name := raw g.name, info := 16, sect := 0, other := 2, value := x.boundary g.name}
-    else none
+  let edges := r.globals.toList.filterMap fun g => match g.owner with
+    | .layout moves =>
+      -- A name of the script is published even if no object uses it.
+      if g.regular || x.layout.defined.contains g.name then
+        some {name := raw g.name, info := 16, sect := if moves then 0 else LinkEdit.absolute, other := g.visibility
+              value := x.boundary g.name}
+      else none
+    | _ => none
   let assigned := x.plan.options.definitions.filterMap fun d => do
     let k ← r.index[d.name]?
     guard (d.target.isSome || x.plan.place k != .missing)
@@ -64,6 +68,21 @@ def supported (x : Image) (o : LinkFinish.Options) : Result Unit :=
   require (!(o.emitRelocs && x.plan.atoms.any fun a => backwards a.data))
     "--emit-relocs is unsupported with .ctors or .dtors sections"
 
+/-- Give unloaded sections the names of a script, and leave out those that it
+discards. -/
+def sorted (x : Image) (l : LinkFinish.Linked) : LinkFinish.Linked :=
+  match x.plan.options.script with
+  | none => l
+  | some s =>
+    let table := Scripted.Table.make s (l.units.toList.map (·.name)) <|
+      l.units.toList.flatMap fun u => u.object.sections.toList.map fun c => spell c.name
+    {l with units := l.units.mapIdx fun i u =>
+      {u with object := {u.object with sections := u.object.sections.map fun c =>
+        if c.flags &&& 2 != 0 then c else
+        let name := table.destination i (spell c.name)
+        if name == "/DISCARD/" then {c with kind := 0, flags := 0x80000000, size := 0, data := .empty, relocs := #[]}
+        else {c with name := raw name}}}}
+
 /-- Names that a version script hides look like hidden ones of the object. -/
 def conceal (x : Image) (symbols : Array Symbol) : Array Symbol :=
   let hidden := Std.HashSet.ofList ((x.plan.link.source.globals.toList.filter (·.visibility == 2)).map (·.name))
@@ -76,7 +95,7 @@ def stage (o : LinkFinish.Options) (x : Image) : LinkFinish.Stage where
   linked y := do
     supported x o
     let (l,symbols) ← LinkFinish.recorded y (records x) (storage x) (imports x) o.discard
-    return (l,conceal x symbols)
+    return (sorted x l,conceal x symbols)
   idle := false
 
 /-! ## Before the link -/

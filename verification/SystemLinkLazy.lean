@@ -48,10 +48,11 @@ private def add (fuel : Nat) (s : State) (x : Candidate) : Result State := do
   let offers := x.summary.offers.foldl (init := s.offers) fun m o => m.insertIfNew o.name s.members.size
   return {s with members := s.members.push x, offers}
 
-private def pass (inputs : List Input) (roots : List String) (multiple : Bool) : Result Choosing := do
-  let files := inputs.flatMap fun x => x.pools.flatten
+private def pass (q : Request) (inputs : List Input) : Result Choosing := do
+  let roots := q.wanted
+  let files := inputs.flatMap fun x => (x.pools q.supplied).flatten
   let fuel := 1 + roots.length + (files.map fun x => x.summary.demands.size).sum
-  let s ← files.foldlM (add fuel) {chosen := {multiple}}
+  let s ← files.foldlM (add fuel) {chosen := ← q.begin_}
   -- Unlike GNU ld, look for the entry point after reading everything.
   let table ← s.chosen.table.need (roots.map fun name => ⟨name,0,true,true⟩)
   return (← pull fuel {s with chosen := {s.chosen with table}} roots).chosen
@@ -63,19 +64,19 @@ private def needed (r : Resolved) (lib : SharedFile) : Bool :=
       | .shared n _ => n == l
       | _ => false
 
-def run (inputs : List Input) (roots : List String) (multiple := false) : Result Resolved := do
+def run (q : Request) (inputs : List Input) : Result (Resolved × Option Scripted.Source) := do
   let inputs := inputs.flatMap flatten
   let all := inputs.map fun
     | .shared lib _ => .shared lib false
     | x => x
-  let first := collect (← pass all roots multiple) roots
+  let first := q.collect (← pass q all)
   let kept := all.filter fun
     | .shared lib _ => needed first lib || inputs.any fun
       | .shared l asNeeded => l.soname == lib.soname && !asNeeded
       | _ => false
     | _ => true
   -- Weak references to an unneeded library find nothing.
-  if kept.length == all.length then return first.finish
-  return (collect (← pass kept roots multiple) roots).finish
+  if kept.length == all.length then return q.finish first
+  return q.finish (q.collect (← pass q kept))
 
 end SystemLink.Lazy

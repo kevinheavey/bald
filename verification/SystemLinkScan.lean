@@ -68,7 +68,7 @@ def exported (o : Options) (l : Linkage) : List Key :=
     let g := l.source.globals[k]!
     (g.visibility == 0 || g.visibility == 3) &&
       (match l.place k with
-        | .inside .. | .absolute _ => true
+        | .inside .. | .absolute _ | .layout _ => true
         | _ => false) &&
       -- `x@@V` has one row, under its plain name.
       (!g.name.contains '@' || match l.definition k with
@@ -133,7 +133,6 @@ def dynamic (k : Key) : Bool :=
     match p.place k with
     | .shared .. => true
     | .missing => p.visibility k == 0 && !p.options.alone
-    | .layout => false
     | _ => p.shared && p.visibility k == 0 &&
       match p.options.symbolic with
       | .none => true
@@ -147,13 +146,13 @@ def indirect (k : Key) : Bool := !p.dynamic k && p.kind k == 10
 /-- Whether the address follows the load bias. -/
 def moves (k : Key) : Bool :=
   p.options.kind.pic && match p.place k with
-    | .inside .. | .layout => true
+    | .inside .. | .layout true => true
     | _ => false
 
 def threadLocal (k : Key) : Bool :=
   p.kind k == 6 || match p.place k with
     | .inside f n _ => p.link.source.files[f]!.sections[n]!.tls
-    | .layout => p.label k == moduleBase
+    | .layout _ => p.label k == moduleBase
     | _ => false
 
 private def addSlot (s : Slot) (k : Key) : Plan :=

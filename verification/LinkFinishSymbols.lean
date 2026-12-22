@@ -63,6 +63,16 @@ def Image.sectionAt (x : Image) (tls : Bool) (a : Nat) : Nat :=
     rows.find? fun (r,_) => a == r.addr+r.size
   (hit.map Prod.snd).getD absolute
 
+/-- A label between sections counts for the one before it. It has to move with
+the image, unlike an absolute symbol. -/
+def Image.labelAt (x : Image) (tls : Bool) (a : Nat) : Nat :=
+  let i := x.sectionAt tls a
+  if i != absolute || tls then i else
+    let before := x.rows.toList.zipIdx.filter fun (r,_) => r.allocated && !r.tls && r.addr+r.size ≤ a
+    (before.foldl (init := none) fun best (r,i) => match best with
+      | some (stop,_) => if stop ≤ r.addr+r.size then some (r.addr+r.size,i) else best
+      | none => some (r.addr+r.size,i)).elim absolute (·.2)
+
 def Image.tlsBase (x : Image) : Nat :=
   (((programs x.file).find? (·.kind == 7)).map (·.vaddr)).getD 0
 
@@ -218,7 +228,7 @@ def recorded (x : Image) (records : List Record) (extra imports : List Symbol) (
           if (globals[i]?).any (·.binding == 2) && s.binding != 2 then globals := globals.set! i s
   -- Storage without an input section, such as COMMON symbols and copies.
   for s in extra do
-    let s := if s.sect == absolute then s else {s with sect := x.sectionAt (s.kind == 6) (if s.kind == 6 then s.value+base else s.value)}
+    let s := if s.sect == absolute then s else {s with sect := x.labelAt (s.kind == 6) (if s.kind == 6 then s.value+base else s.value)}
     match index[s.name]? with
     | none =>
       index := index.insert s.name globals.size

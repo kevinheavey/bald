@@ -575,7 +575,8 @@ def refusals(bench, where):
             require(p.returncode in (0, 1) and (p.returncode == 0 or p.stderr.startswith("link-reference:")), (i, p))
 
 
-def main():
+def drive(collect, what):
+    """Run the named cases that `collect` makes from the options."""
     parser = argparse.ArgumentParser()
     parser.add_argument("reference", type=Path)
     parser.add_argument("--bald", type=Path, required=True)
@@ -584,14 +585,7 @@ def main():
     parser.add_argument("--jobs", type=int, default=min(4, os.cpu_count() or 1))
     options = parser.parse_args()
     bench = Bench(options.reference.resolve(), options.bald.resolve())
-    cases = {f.__name__: f for f in (libraries, plugins, searches, bsd, names, orders, nested, versions, repairs,
-                                     refusals)}
-    for name, cc, sources, flags, ld, envs in programs(options.clang):
-        def program(bench, where, cc=cc, sources=sources, flags=flags, ld=ld, envs=envs):
-            objects = compile_all(cc, sources, flags, where)
-            compare(bench, where, lambda who, out: bench.link(who, out, cc, *objects, *ld), envs=envs,
-                    skip=("lld",) if sources == [OLD] else ())
-        cases[name] = program
+    cases = collect(options)
     if options.only:
         cases = {k: v for k, v in cases.items() if options.only in k}
     require(cases, "no matching case")
@@ -610,8 +604,20 @@ def main():
     for r in failed:
         print(r)
     require(not failed, f"{len(failed)} of {len(cases)} cases failed")
-    print(f"{len(cases)} system link cases passed")
+    print(f"{len(cases)} {what} cases passed")
+
+
+def collect(options):
+    cases = {f.__name__: f for f in (libraries, plugins, searches, bsd, names, orders, nested, versions, repairs,
+                                     refusals)}
+    for name, cc, sources, flags, ld, envs in programs(options.clang):
+        def program(bench, where, cc=cc, sources=sources, flags=flags, ld=ld, envs=envs):
+            objects = compile_all(cc, sources, flags, where)
+            compare(bench, where, lambda who, out: bench.link(who, out, cc, *objects, *ld), envs=envs,
+                    skip=("lld",) if sources == [OLD] else ())
+        cases[name] = program
+    return cases
 
 
 if __name__ == "__main__":
-    main()
+    drive(collect, "system link")

@@ -19,7 +19,7 @@ Inputs and search: `(` `)` `start-group` `end-group` `start-lib` `end-lib` `as-n
 
 Kind of output: `o` `output` `shared` `Bshareable` `pie` `no-pie` `nopie` `pic-executable` `no-pic-executable`
 `static` `no-dynamic-linker` `dynamic-linker` `r` `relocatable` `e` `entry` `image-base` `Ttext-segment` `eh-frame-hdr`
-`no-eh-frame-hdr` `gc-sections` `no-gc-sections` `orphan-handling` `version` `z`
+`no-eh-frame-hdr` `gc-sections` `no-gc-sections` `T` `script` `orphan-handling` `version` `z`
 
 Symbols: `u` `undefined` `require-defined` `defsym` `wrap` `exclude-libs` `allow-multiple-definition`
 `no-allow-multiple-definition` `no-undefined` `unresolved-symbols` `warn-unresolved-symbols`
@@ -45,7 +45,10 @@ Details that differ from GNU ld or LLD:
   expressions are an error. The target has to be defined in an object.
 - `--version-script`, `--dynamic-list` and `--export-dynamic-symbol-list` read names
   and glob patterns. Files with `extern "C++"` are an error.
-- `--image-base` and `-Ttext-segment` only apply to an executable that cannot move.
+- `-T` works for [every kind of output](system-link.md#placement-scripts). Outside of freestanding
+  static executables, `--orphan-handling` needs a script.
+- `--image-base` and `-Ttext-segment` only apply to an executable that cannot move
+  and has no script.
 - `--fatal-warnings` turns `--warn-unresolved-symbols` back into an error. No
   other warning exists.
 - With `--unresolved-symbols=ignore-all` and similar options, missing names count as
@@ -119,7 +122,6 @@ These need the [static stages](link-reference.md#from-inputs-to-output), which
 link freestanding x86-64 programs and other architectures. For any
 other output they are an error.
 
-- [Linker scripts](link-reference.md#script-placement): `T` `script`
 - RISC-V relaxation through the global pointer: `relax-gp` `no-relax-gp`
 - [COMMON rules](link-reference.md) of a given linker: `no-fortran-common`
 

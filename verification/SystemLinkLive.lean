@@ -20,7 +20,7 @@ inductive Place where
   | absolute (value : Nat)
   | inside (file index offset : Nat)
   | shared (library symbol : Nat)
-  | layout
+  | layout (moves : Bool)
   deriving DecidableEq, Repr, Inhabited
 
 namespace Linkage
@@ -36,7 +36,10 @@ def allocate (r : Resolved) : Resolved := Id.run do
   for k in [:r.globals.size] do
     if let .common size align := r.globals[k]!.owner then
       let n := sections.size
-      sections := sections.push ⟨n,".bss",8,3,align,size,0,0,.empty,#[]⟩
+      -- Selectors of a script see the first file that asks for the most.
+      let owner := r.files.findIdx fun f => f.symbols.any fun s =>
+        s.location == .common && s.size == size && s.name == r.globals[k]!.name
+      sections := sections.push ⟨n,".bss",8,3,align,size,0,owner,.empty,#[]⟩
       symbols := symbols.push ⟨r.globals[k]!.name,1,1,0,.inside n,0,size⟩
       names := names.push (some k)
       globals := globals.modify k fun g => {g with owner := .regular id n}
@@ -92,7 +95,7 @@ def place (k : Key) : Place :=
   if l.isGlobal k then
     match l.source.globals[k]!.owner with
     | .shared a b => .shared a b
-    | .layout => .layout
+    | .layout moves => .layout moves
     | _ => ((l.definition k).map fun (f,s) => own f s).getD .missing
   else ((l.definition k).map fun (f,s) => own f s).getD .missing
 
@@ -148,7 +151,7 @@ private def Graph.targets (g : Graph) (file : Nat) (r : Reloc) : List Nat :=
   let k := g.link.key file r.symbol
   match g.link.place k with
   | .inside f n _ => [g.bases[f]!+n]
-  | .layout =>
+  | .layout _ =>
     let name := g.link.name k
     let part := (name.dropPrefix? "__start_").or (name.dropPrefix? "__stop_")
     (part.bind fun s => g.bounded[s.toString]?).getD []
@@ -173,8 +176,10 @@ private def Graph.describe (g : Graph) (rows : Array (Array (Nat × Array Frames
         for x in g.targets f pc do frames := frames.insert x (all ++ frames.getD x [])
   return {g with frames}
 
-/-- `kept` names globals which must survive collection. -/
-def select (l : Linkage) (gc : Bool) (kept : List Key) : Result (Array Atom) := do
+/-- `kept` names globals which must survive collection, and `pinned`
+chooses sections. -/
+def select (l : Linkage) (gc : Bool) (kept : List Key) (pinned : Nat → Contribution → Bool) :
+    Result (Array Atom) := do
   let r := l.source
   let candidate := fun (f : Nat) (c : Contribution) =>
     c.alloc && !consumed c && !r.dropped[f]!.contains c.index
@@ -200,7 +205,7 @@ def select (l : Linkage) (gc : Bool) (kept : List Key) : Result (Array Atom) := 
         rows := rows.push (c.index,← (Frames.records c).mapError fun e => s!"{file.path}: {e}")
       else
         let x := base+c.index
-        if implicit c then roots := x :: roots
+        if implicit c || pinned f c then roots := x :: roots
         if Resolved.identifier c.name then bounded := bounded.insert c.name (x :: bounded.getD c.name [])
         if c.flags &&& 0x80 != 0 then
           partners := partners.insert (base+c.link) (x :: partners.getD (base+c.link) [])

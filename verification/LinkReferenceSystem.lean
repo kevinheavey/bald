@@ -2,6 +2,7 @@ import LinkReferenceReader
 import SystemLinkFinish
 import LinkStaticLower
 import CoreLinkArchive
+import LinkReferenceSystemScript
 
 /-! Links with a dynamic loader, and static PIEs. Read a job's settings
 and inputs for the SystemLink stages, which know no file names, options
@@ -13,7 +14,7 @@ open SystemLink (Input Options)
 
 /-- Options that only fixed-address links or the older dynamic command
 understand. -/
-private def unsupported := ["--script","--extend-branches",
+private def unsupported := ["--extend-branches",
   "--optimize-layout","--relax-gp","--no-relax-gp","--relax-fast","--no-fortran-common","--archive-mode",
   "--default-version","--host","--glibc","--rust-std","--runtime-library"]
 
@@ -34,16 +35,22 @@ private def scripts [Disk m] (l : Command.Loading) :
     patterns := patterns ++ s.rules.map (·.pattern)
   return (versions,patterns)
 
-def settings [Disk m] (j : Job) : m Options := do
+/-- `text` holds the placement scripts. -/
+def settings [Disk m] (j : Job) (text : Option String) : m Options := do
   Disk.lift (j.refuse unsupported)
+  let movable := j.kind != .executable && j.kind != .dynamic
+  let script ← match text with
+    | none => pure none
+    | some t => some <$> Disk.lift (readScript t movable)
   if j.machine.any (· != 62) then Disk.fail s!"{j.kind.describe} requires x86-64"
   let l := j.loading
-  if j.options.orphanPolicy.any (· != .place) then
+  if text.isNone && j.options.orphanPolicy.any (· != .place) then
     Disk.fail s!"--orphan-handling is not supported for {j.kind.describe}"
   let shared := j.kind == .shared
   if !shared && l.tags.any (·.1 ≥ 0x70000000) then Disk.fail "-f and -F need -shared"
   if l.base.isSome && ![.executable,.dynamic].contains j.kind then
     Disk.fail s!"--image-base is not supported for {j.kind.describe}"
+  if l.base.isSome && text.isSome then Disk.fail "--image-base is not supported with a script, which sets the addresses"
   let bit := fun (b : Bool) (n : Nat) => if b then n else 0
   let (versions,patterns) ← scripts l
   let listed := l.listed || l.lists.any (·.2)
@@ -60,9 +67,11 @@ def settings [Disk m] (j : Job) : m Options := do
       | .dynamic | .pie => l.interpreter
       | _ => none
     soname := l.soname.map SystemLink.named
-    entry := if j.explicitEntry then some (name j.options.start) else none
+    entry := if j.explicitEntry then some (name j.options.start) else
+      (script.bind fun (roots,_) => roots.entries.getLast?).map name
+    needsEntry := j.explicitEntry
     init := SystemLink.named l.init, fini := SystemLink.named l.fini
-    undefined := j.options.forced.map name
+    undefined := (j.options.forced ++ (script.elim [] fun (roots,_) => roots.externals)).map name
     runpaths := l.rpaths.eraseDups.map SystemLink.named
     newTags := out.newDtags
     now := l.now
@@ -93,7 +102,13 @@ def settings [Disk m] (j : Job) : m Options := do
     copies := l.copies, multiple := l.multiple, unique := l.unique
     definitions := l.definitions.map fun d => ⟨SystemLink.named d.name,d.target.map SystemLink.named,d.value⟩
     required := l.required.map SystemLink.named
-    tolerant := l.missing.tolerant, report := l.missing.report, ignored := l.missing.names.map SystemLink.named}
+    tolerant := l.missing.tolerant, report := l.missing.report, ignored := l.missing.names.map SystemLink.named
+    script := script.map (·.2)
+    orphans := match j.options.orphanPolicy with
+      | none | some .place => .place
+      | some .warn => .warn
+      | some .error => .refuse
+      | some .discard => .discard}
 
 /-- What the readers have to know about the job. -/
 private structure Reader where
@@ -135,29 +150,31 @@ private def openInputs [Disk m] (r : Reader) : List ScriptSource.Argument → m 
 end
 
 /-- Whether a static executable has the startup files or library of a
-real system among its inputs. SystemLink handles their indirect functions,
-unwind records and weak thread-local names. Other static links keep the
-stages that know placement scripts and every architecture, unless
+real system among its inputs, or a script written for one. SystemLink handles
+their indirect functions, unwind records and weak thread-local names, and the
+whole script language. Other static links keep the stages that know ROM
+overlays and every architecture, unless
 an option asks for what only SystemLink can do. -/
 def suits [Disk m] (j : Job) : m Bool := do
-  if j.finish.relocatable || (j.refuse unsupported).toOption.isNone || j.machine.any (· != 62) ||
-    j.options.orphanPolicy.any (· != .place) then return false
-  let (src,_) ← j.read
-  if src.machine.any (· != 62) then return false
+  if j.finish.relocatable || (j.refuse unsupported).toOption.isNone || j.machine.any (· != 62) then return false
+  let (src,text) ← j.read
+  if src.machine.any (· != 62) || (text.isNone && j.options.orphanPolicy.any (· != .place)) then return false
   if (j.refuse Command.loaderSettings).toOption.isNone || j.loading.definitions.any (·.target.isSome) then return true
+  let foreign := text.any (!freestanding ·)
   for (path,_) in ScriptSource.filesOf src.files do
     let b ← Disk.read path
     let objects ←
       if CoreLink.Archive.isRegular b then Disk.lift do
         return (← CoreLink.Archive.read b).filterMap (·.data)
       else pure [b]
-    if objects.any fun b => SystemLink.isElf b && StaticLower.needed [b] true then return true
+    if objects.any fun b => SystemLink.isElf b && Relr.Elf.number b 18 2 != 62 then return false
+    if objects.any fun b => SystemLink.isElf b && (foreign || StaticLower.needed [b] true) then return true
   return false
 
 /-- Stages 1 to 4: everything up to the finished layout. -/
 def plan [Disk m] (j : Job) : m (SystemLink.Image × LinkFinish.Stage × Command.Notes) := do
-  let o ← settings j
-  let (src,_) ← j.read
+  let (src,text) ← j.read
+  let o ← settings j text
   if src.machine.any (· != 62) then Disk.fail s!"{j.kind.describe} requires x86-64"
   let inputs ← openInputs ⟨j.finish,o⟩ src.files
   if inputs.isEmpty then Disk.fail ("no input files\n" ++ Command.usage)
@@ -168,6 +185,7 @@ def plan [Disk m] (j : Job) : m (SystemLink.Image × LinkFinish.Stage × Command
     let x ← SystemLink.prepare o inputs
     let missing ← if o.report then (·.overlooked o) <$> SystemLink.select o inputs else pure []
     let warnings := missing.map fun name => s!"undefined reference to `{name}'"
+    let warnings := warnings ++ if o.orphans == .warn then x.orphans else []
     return (x,SystemLink.Finish.stage j.finish x,{
       warnings, report, files := src.scripts.toList ++ ScriptSource.pathsOf src.files})
 

@@ -50,12 +50,14 @@ private def header (r : Row) : Nat :=
     | .copy n => find (if (x.copyOffsets[n]!).1 then ".dynrelro" else ".dynbss")
     | .key k =>
       match x.plan.place k with
-      | .absolute _ => 0xfff1
+      | .absolute _ | .layout false => 0xfff1
       | .inside f n _ =>
         let owner := x.layout.sections.findIdx? fun s => s.pieces.any fun (a,_) =>
           let atom := x.plan.atoms[a]!
           atom.file == f && atom.data.index == n
         (owner.or (within (x.value r))).elim 0xfff1 (·+1)
+      -- A label can be the end of the last section.
+      | .layout true => (within (x.value r)).getD (x.layout.sections.size-1) + 1
       | _ => 0xfff1
 
 private def symbols : ByteArray :=
@@ -93,6 +95,10 @@ def syntheticData (name : String) : Option ByteArray :=
   | ".dynamic" => some (join (x.dynamic.map fun (t,v) => le 8 t ++ le 8 v))
   | ".got" => some x.got
   | ".got.plt" => some x.slots
+  -- The records are written once their code addresses are known.
+  | ".eh_frame_hdr" => some ⟨Array.replicate (x.layout.size name) 0⟩
+  -- Storage for copies is empty, and the unwinder stops at a zero word.
+  | ".dynbss" | ".dynrelro" | ".eh_frame.end" => some ⟨Array.replicate (x.layout.size name) 0⟩
   | _ => none
 
 /-- An input relocation with its field and value. -/
@@ -106,7 +112,7 @@ structure Field where
 def fieldOf (atom : Nat) (r : Reloc) (rule : Rule) : Field :=
   let a := x.plan.atoms[atom]!
   let p := x.layout.atoms[atom]! + r.offset
-  ⟨atom,r,rule,p,rule.value.compute (x.meaning (x.plan.link.key a.file r.symbol)) r.addend p⟩
+  ⟨atom,r,rule,p,reduce rule.fit (rule.value.compute (x.meaning (x.plan.link.key a.file r.symbol)) r.addend p)⟩
 
 /-- Every field that input relocations write, in input order. -/
 def fields : Array Field := Id.run do
@@ -118,7 +124,7 @@ def fields : Array Field := Id.run do
 
 private def segmentTable : ByteArray :=
   join (x.layout.segments.toList.map fun s =>
-    join [le 4 s.kind,le 4 s.flags,le 8 s.offset,le 8 s.addr,le 8 s.addr,le 8 s.filesz,le 8 s.memsz,le 8 s.align])
+    join [le 4 s.kind,le 4 s.flags,le 8 s.offset,le 8 s.addr,le 8 s.load,le 8 s.filesz,le 8 s.memsz,le 8 s.align])
 
 private def link (name : String) : Nat × Nat :=
   let find := fun (n : String) => ((x.layout.at_[n]?).map (·+1)).getD 0
@@ -138,7 +144,7 @@ private def directory : ByteArray × Nat := Id.run do
   for s in x.layout.sections do
     let (link,info) := x.link s.name
     let flags := if s.name == ".rela.plt" then s.flags ||| 0x40 else s.flags
-    rows := join [le 4 names.size,le 4 s.kind,le 8 flags,le 8 s.addr,le 8 (s.addr-x.layout.base),
+    rows := join [le 4 names.size,le 4 s.kind,le 8 flags,le 8 s.addr,le 8 s.offset,
       le 8 s.size,le 4 link,le 4 info,le 8 s.align,le 8 s.stride] :: rows
     names := (names ++ plain s.name).push 0
   let at_ := x.layout.fileEnd
@@ -161,22 +167,24 @@ private def body : Result ByteArray := do
   let mut b : ByteArray := ⟨Array.replicate l.fileEnd 0⟩
   for s in l.sections do
     if s.zero then continue
-    if let some data := x.syntheticData s.name then
-      require (data.size == s.size) s!"wrong size of {s.name}"
-      b ← put b (s.addr-l.base) data
     if s.flags &&& 4 != 0 && !s.pieces.isEmpty then
       -- Execution can run through a gap, as between parts of .init.
-      b ← put b (s.addr-l.base) ⟨Array.replicate s.size 0x90⟩
+      b ← put b s.offset ⟨Array.replicate s.size 0x90⟩
+    for (name,off,size) in s.made do
+      let some data := x.syntheticData name | throw s!"missing contents of {name}"
+      require (data.size == size) s!"wrong size of {name}"
+      b ← put b (s.offset+off) data
+    for (off,data) in s.data do b ← put b (s.offset+off) data
     for (a,off) in s.pieces do
       let c := x.plan.atoms[a]!.data
       let data := if c.zero then ⟨Array.replicate c.size 0⟩ else c.data
-      b ← put b (s.addr-l.base+off) data
+      b ← put b (s.offset+off) data
   for f in x.fields do
     require (f.rule.fit.holds f.rule.width f.value) <|
       let a := x.plan.atoms[f.atom]!
       s!"{x.plan.link.source.files[a.file]!.path}: relocation type {f.reloc.code} against " ++
         s!"{x.plan.label (x.plan.link.key a.file f.reloc.symbol)} is out of range"
-    b ← put b (f.addr-l.base) (le f.rule.width (f.rule.word f.value))
+    b ← put b (l.offsets[f.atom]!+f.reloc.offset) (le f.rule.width (f.rule.word f.value))
   return b
 
 /-- The search table is sorted by code address. Offsets are relative to
@@ -184,24 +192,25 @@ it. A search takes the last of several rows for one address, so records
 of empty functions come first. -/
 def frameHeader (b : ByteArray) : Result ByteArray := do
   let l := x.layout
-  let some s := l.find? ".eh_frame" | throw "missing .eh_frame"
+  require (l.has ".eh_frame") "missing .eh_frame"
+  let at_ := l.addr ".eh_frame"
   let start := l.addr ".eh_frame_hdr"
-  let rows ← Frames.index b (s.addr-l.base) s.addr s.size
+  let rows ← Frames.index b (l.offset ".eh_frame") at_ (l.size ".eh_frame")
   let rows := rows.toList.mergeSort fun a b =>
     decide (a.code < b.code || a.code == b.code && (a.size == 0 || b.size != 0))
   let rel := fun (a base : Nat) => le 4 (((a : Int)-base) % 2^32).toNat
   require (rows.all fun r => CoreLink.Patch.Fit.signed.holds 4 ((r.code : Int)-start)) "code is too far from .eh_frame_hdr"
-  return join ([⟨#[1,0x1b,0x03,0x3b]⟩,rel s.addr (start+4),le 4 rows.length] ++
+  return join ([⟨#[1,0x1b,0x03,0x3b]⟩,rel at_ (start+4),le 4 rows.length] ++
     rows.map fun r => rel r.code start ++ rel r.record start)
 
 /-- The loaded part with its section headers. The build ID is still zero. -/
 def write : Result ByteArray := do
   let l := x.layout
   let mut b ← x.body
-  if let some s := l.find? ".eh_frame_hdr" then
+  if l.has ".eh_frame_hdr" then
     let data ← x.frameHeader b
-    require (data.size == s.size) "wrong size of .eh_frame_hdr"
-    b ← put b (s.addr-l.base) data
+    require (data.size == l.size ".eh_frame_hdr") "wrong size of .eh_frame_hdr"
+    b ← put b (l.offset ".eh_frame_hdr") data
   let (tail,at_) := x.directory
   b ← put b 0 (x.fileHeader at_ ++ x.segmentTable)
   b := b ++ tail

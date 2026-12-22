@@ -46,7 +46,7 @@ only option parser. Each option belongs to one of these groups:
 * Applied. It changes the job, and the link respects it.
 * Refused for some output kinds. The parser records every option
   it saw. A producer that would have to ignore one stops with
-  "`--script` is not supported for a dynamic PIE".
+  "`--relax-gp` is not supported for a dynamic PIE".
 * Inert. It affects speed, diagnostics or something this linker always
   does. Examples are `--threads`, `-O1`, `--sort-common`, `-z noexecstack`
   and `-plugin`. Compilers pass the LTO plugin on every link, but slim LTO
@@ -1487,6 +1487,10 @@ For scripts with generated headers,
 a load under the ordering and gap rules.
 
 ## Script placement
+
+This section covers freestanding static executables and ROM images. [System
+links](system-link.md#placement-scripts) run the scripts of all other output,
+and also those that the stages here cannot read.
 
 The [script adapter](../verification/LinkReferenceScript.lean) uses the
 [standalone interpreter](dyn-script.md) in GNU mode. For example, save

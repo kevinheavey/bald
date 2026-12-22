@@ -52,9 +52,23 @@ theorem stamp_bytes {b new : ByteArray} {p i : Nat} (fits : p+new.size ≤ b.siz
     | (rw [Array.getElem?_eq_none]; omega)
     | (symm; rw [Array.getElem?_eq_none]; omega)
 
-/-- The descriptor of the build ID note. -/
+/-- The position of the build ID among the notes from `p` to `stop`. -/
+def noteIn (b : ByteArray) (stop : Nat) : Nat → Nat → Option Nat
+  | 0, _ => none
+  | fuel+1, p =>
+    if p+16 > stop then none else
+    let name := (number b p 4+3)/4*4
+    let size := (number b (p+4) 4+3)/4*4
+    if number b p 4 == 4 && number b (p+8) 4 == 3 && number b (p+12) 4 == 0x554e47 then some p
+    else noteIn b stop fuel (p+12+name+size)
+
+/-- The descriptor of the build ID note. A script can put the note into a
+section with others. -/
 def Image.identity (x : Image) : Option (Nat × Nat) := do
-  let r ← x.rows.find? fun r => r.allocated && (r.name == ascii idCarrier || r.name == ascii idName)
+  let named := x.rows.find? fun r => r.allocated && (r.name == ascii idCarrier || r.name == ascii idName)
+  let joined := x.rows.findSome? fun r => if !r.allocated || r.kind != 7 then none else
+    (noteIn x.file (r.start+r.size) r.size r.start).map fun p => {r with start := p, size := r.start+r.size-p}
+  let r ← named <|> joined
   let n := number x.file (r.start+4) 4
   guard (r.kind == 7 && 16+n ≤ r.size)
   return (r.start+16,n)

@@ -1,5 +1,6 @@
 import CoreLink
 import LinkReferenceDynamicVersionScript
+import SystemLinkScriptRead
 
 /-! The settings of a link that involves a dynamic loader or a program
 which relocates itself. LinkReferenceSystem reads them from a job. -/
@@ -31,6 +32,10 @@ structure Definition where
   value : Int
   deriving Repr, Inhabited
 
+inductive Orphans where
+  | place | warn | refuse | discard
+  deriving DecidableEq, Repr, Inhabited
+
 structure Options where
   /-- Search archives and optional libraries in LLD's order. -/
   lazy : Bool := false
@@ -39,6 +44,9 @@ structure Options where
   interp : Option String := none
   soname : Option String := none
   entry : Option String := none
+  /-- Whether the entry has to be found, unlike one that a script names
+  for a shared object. -/
+  needsEntry : Bool := true
   init : String := "_init"
   fini : String := "_fini"
   undefined : List String := []
@@ -92,6 +100,10 @@ structure Options where
   report : Bool := false
   /-- Names which have to be defined. -/
   required : List String := []
+  /-- Where sections go, instead of the usual layout. -/
+  script : Option Scripted.Source := none
+  /-- What to do with a section that the script does not mention. -/
+  orphans : Orphans := .place
   deriving Inhabited
 
 /-- A program without a loader. Its startup code relocates it. -/

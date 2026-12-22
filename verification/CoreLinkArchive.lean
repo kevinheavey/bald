@@ -55,7 +55,8 @@ def shortName (names : Option ByteArray) (raw : String) : Result String :=
   match raw.dropPrefix? "/" with
   | some digits => do
     let some table := names | throw "missing long archive names"
-    longName table (← decimal digits.toString)
+    -- GNU ar can leave the slash of an earlier, shorter name in the last column.
+    longName table (← decimal (digits.toString.dropSuffix "/").toString)
   | none => .ok (raw.dropSuffix "/").toString
 
 /-- GNU ar writes `/NAME:POSITION` in a thin archive for a member of

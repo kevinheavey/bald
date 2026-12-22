@@ -1,4 +1,5 @@
 import SystemLinkInput
+import SystemLinkScriptSelect
 import CoreLinkTable
 import CoreLinkSearch
 
@@ -23,8 +24,9 @@ inductive Owner where
   /-- Tentative storage of this size and alignment. -/
   | common (size align : Nat)
   | shared (library symbol : Nat)
-  /-- A name whose address comes from the finished layout. -/
-  | layout
+  /-- A name whose value comes from the finished layout, and whether it is
+  an address, which moves with the image. -/
+  | layout (moves : Bool)
   deriving DecidableEq, Repr, Inhabited
 
 structure Global where
@@ -94,6 +96,8 @@ inductive Claim where
   /-- Tentative storage of this size and alignment. -/
   | common (size align : Nat)
   | shared
+  /-- An assignment in a script, which comes before every file. -/
+  | assigned
   deriving DecidableEq, Repr, Inhabited
 
 /-- Two strong definitions conflict. Tentative storage grows to fit every
@@ -102,6 +106,7 @@ other, and the first library that has a name supplies it. With `multiple`,
 the first strong definition wins instead. -/
 def Claim.join (multiple : Bool) : CoreLink.Join Claim := fun name old new =>
   match old, new with
+  | .assigned, _ => .ok (false,old)
   | .regular _, .regular true => .ok (false,old)
   | .regular true, .regular false => .ok (true,new)
   | .regular false, .regular false =>
@@ -110,7 +115,7 @@ def Claim.join (multiple : Bool) : CoreLink.Join Claim := fun name old new =>
   | .common .., .regular weak => .ok (!weak,if weak then old else new)
   | .common n a, .common m b => .ok (false,.common (max n m) (max a b))
   | _, .shared => .ok (false,old)
-  | .shared, _ => .ok (true,new)
+  | _, _ => .ok (true,new)
 
 /-- Whether a definition is not used, because its section lost to an earlier
 group of the same signature or is never loaded. -/
@@ -132,8 +137,9 @@ def ObjectFile.summary (file : ObjectFile) (dropped : HashSet Nat) : Summary Cla
       for name in definedNames s.name do offers := offers.push ⟨name,i,claim⟩
   return ⟨file.path,offers,demands⟩
 
-/-- Only the default version answers to the plain name. -/
-def SharedFile.summary (lib : SharedFile) : Summary Claim := Id.run do
+/-- Only the default version answers to the plain name. A library does not
+supply the names that the layout gives. -/
+def SharedFile.summary (supplied : HashSet String) (lib : SharedFile) : Summary Claim := Id.run do
   let mut offers := #[]
   let mut demands := #[]
   for i in [:lib.symbols.size] do
@@ -141,7 +147,7 @@ def SharedFile.summary (lib : SharedFile) : Summary Claim := Id.run do
     if !s.defined then
       if s.binding != 2 then demands := demands.push ⟨s.name,i,true,false⟩
     else
-      if !s.hidden && !layoutNames.contains s.name then offers := offers.push ⟨s.name,i,.shared⟩
+      if !s.hidden && !supplied.contains s.name then offers := offers.push ⟨s.name,i,.shared⟩
       if let some v := s.version then offers := offers.push ⟨s.name ++ "@" ++ v,i,.shared⟩
   return ⟨lib.path,offers,demands⟩
 
@@ -150,19 +156,20 @@ inductive Candidate where
   | shared (file : SharedFile) (always : Bool) (summary : Summary Claim)
 
 /-- Everything one input adds to its group. Groups do not nest. -/
-def Input.pools : Input → List (List Candidate)
+def Input.pools (supplied : HashSet String) : Input → List (List Candidate)
   | .object f => [[.object f true (f.summary {})]]
-  | .shared lib asNeeded => [[.shared lib (!asNeeded) lib.summary]]
+  | .shared lib asNeeded => [[.shared lib (!asNeeded) (lib.summary supplied)]]
   | .archive members whole => [members.toList.map fun f => .object f whole (f.summary {})]
   | .group items => go items
 where go : List Input → List (List Candidate)
   | [] => []
-  | x::xs => x.pools ++ go xs
+  | x::xs => x.pools supplied ++ go xs
 
 /-- A file of the link, by its position among the objects or libraries. -/
 inductive Loaded where
   | object (index : Nat)
   | shared (index : Nat)
+  | script
   deriving Inhabited
 
 /-- The files chosen so far. -/
@@ -213,6 +220,7 @@ def owner (c : Choosing) (name : String) : Owner × Bool :=
     | .common n a, _ => (.common n a,false)
     | claim, .object f => (.regular f d.symbol,claim == .regular true)
     | _, .shared l => (.shared l d.symbol,false)
+    | _, .script => (.layout true,false)
 
 end Choosing
 
@@ -232,6 +240,7 @@ def collect (c : Choosing) (roots : List String) : Resolved := Id.run do
   for name in roots do r := (r.intern c name fun g => {g with strong := true}).1
   for loaded in c.order do
     match loaded with
+    | .script => pure ()
     | .shared l =>
       for s in c.libraries[l]!.symbols do
         if !s.defined && s.binding != 2 then r := (r.intern c s.name fun g => {g with wanted := true}).1
@@ -257,10 +266,10 @@ def collect (c : Choosing) (roots : List String) : Resolved := Id.run do
   return r
 
 /-- Turn a missing name into one that the layout supplies. -/
-private def reserve (sections : HashSet String) (g : Global) : Global :=
+def reserve (names : List String) (sections : HashSet String) (g : Global) : Global :=
   let bound := fun (p : String) => (g.name.dropPrefix? p).any fun s => sections.contains s.toString
-  if g.owner == .undefined && (layoutNames.contains g.name || bound "__start_" || bound "__stop_") then
-    {g with owner := .layout, visibility := strict g.visibility 2}
+  if g.owner == .undefined && (names.contains g.name || bound "__start_" || bound "__stop_") then
+    {g with owner := .layout true, visibility := strict g.visibility 2}
   else g
 
 /-- References that a library leaves open must be satisfied in this
@@ -274,10 +283,10 @@ def complete (r : Resolved) (ignored : List String := []) : Result Unit := do
       if let some k := r.index[s.name]? then
         require (r.globals[k]!.owner != .undefined) s!"{lib.path}: undefined reference to `{s.name}'"
 
-/-- Whether an object defines the name. -/
+/-- Whether an object or the script defines the name. -/
 def Global.own (g : Global) : Bool :=
   match g.owner with
-  | .regular .. | .common .. => true
+  | .regular .. | .common .. | .layout _ => true
   | _ => false
 
 /-- Hide the definitions that a version script makes local. For a name
@@ -311,16 +320,109 @@ def identifier (s : String) : Bool :=
     let first := fun (c : Char) => c.isAlpha || c == '_'
     first c && cs.all fun c => first c || c.isDigit
 
-def finish (r : Resolved) : Resolved :=
-  let sections := r.files.foldl (init := {}) fun set f =>
-    f.sections.foldl (init := set) fun set s => if s.alloc && identifier s.name then set.insert s.name else set
-  {r with globals := r.globals.map (reserve sections)}
+/-- Names with a value even when the script does not define them. -/
+def scriptNames : List String :=
+  ["_GLOBAL_OFFSET_TABLE_", "_DYNAMIC", "__ehdr_start", "__executable_start", "__GNU_EH_FRAME_HDR",
+   "__rela_iplt_start", "__rela_iplt_end", moduleBase]
 
-/-- Resolve in GNU ld's order: search an archive once, where it stands. -/
-def run (inputs : List Input) (roots : List String) (multiple := false) : Result Resolved := do
-  let table ← Table.need {} (roots.map fun name => ⟨name,0,true,true⟩)
-  let c ← Choosing.search.run {table, multiple} (inputs.map Input.pools)
-  return (collect c roots).finish
+def undefined (r : Resolved) (name : String) : Bool :=
+  (r.index[name]?).any fun k => r.globals[k]!.owner == .undefined
+
+/-- The PROVIDE names in use: those that are still missing, and those
+that the value of another active assignment reads. -/
+private def requested (r : Resolved) (s : Scripted.Source) : Nat → HashSet String → HashSet String
+  | 0, active => active
+  | fuel+1, active =>
+    let offers := (s.assignments.filter (·.1.provide)).map (·.1.name)
+    let read := (s.activate active.contains).expressions.flatMap Scripted.references
+    let next := read.filter fun n => offers.contains n && !active.contains n && (r.undefined n || !r.index.contains n)
+    if next.isEmpty then active else requested r s fuel (active.insertMany next)
+
+/-- Give the script's active assignments their names. The usual boundary
+names stay inside the file, as with GNU ld. --defsym takes the place of
+a PROVIDE. -/
+def script (r : Resolved) (s : Scripted.Source) (defined : List String) : Resolved × Scripted.Source := Id.run do
+  let offers := (s.assignments.filter (·.1.provide)).map (·.1.name)
+  let offers := offers.filter (!defined.contains ·)
+  let active := requested r s (offers.length+1) (HashSet.ofList (offers.filter r.undefined))
+  let s := s.activate active.contains
+  let input := fun (name : String) => match (r.index[name]?).map fun k => r.globals[k]!.owner with
+    | some (.regular f i) => if (r.files[f]!.symbols[i]!).location == .absolute then 0 else 1
+    | _ => 1
+  let mut r := r
+  for (a,_) in s.assignments do
+    let some k := r.index[a.name]? | continue
+    let hide := a.hidden || layoutNames.contains a.name
+    r := {r with globals := r.globals.modify k fun g =>
+      {g with owner := .layout (s.moving input a.name), visibility := if hide then strict g.visibility 2 else g.visibility}}
+  return (r,s)
 
 end Resolved
+
+/-- What a link asks for before it reads a file. -/
+structure Request where
+  /-- Names that the command refers to. -/
+  roots : List String := []
+  source : Option Scripted.Source := none
+  /-- Names that --defsym defines. -/
+  defined : List String := []
+  /-- Keep the first of several definitions. -/
+  multiple : Bool := false
+
+namespace Request
+variable (q : Request)
+
+private def assignments : List Scripted.Assign := ((q.source.map Scripted.Source.assignments).getD []).map (·.1)
+
+/-- The names that a script always assigns. -/
+def assigned : List String :=
+  ((q.assignments.filter fun a => !a.provide && a.name != ".").map (·.name)).eraseDups
+
+private def offers : List String := (q.assignments.filter (·.provide)).map (·.name)
+
+private def boundaries : List String := if q.source.isSome then Resolved.scriptNames else layoutNames
+
+/-- Names that no library supplies, because the layout gives them. -/
+def supplied : HashSet String := HashSet.ofList (q.boundaries ++ q.assigned ++ q.offers)
+
+/-- Names to look for: those of the command, and those that a script reads. -/
+def wanted : List String :=
+  let read := (q.source.map fun s => (s.activate fun _ => false).expressions.flatMap Scripted.references).getD []
+  q.roots ++ read.filter fun n => !q.offers.contains n
+
+/-- A script assigns its names before the first file. -/
+def begin_ : Result Choosing := do
+  let table ← Table.add (Claim.join q.multiple) {}
+    ⟨"linker script",(q.assigned.map fun n => ⟨n,0,.assigned⟩).toArray,#[]⟩
+  return {table, multiple := q.multiple, order := #[.script]}
+
+def collect (c : Choosing) : Resolved :=
+  q.assigned.foldl (fun r n => (r.intern c n id).1) (Resolved.collect c q.wanted)
+
+/-- Give the layout the names that are left, and find the PROVIDE
+assignments that are needed. -/
+def finish (r : Resolved) : Resolved × Option Scripted.Source := Id.run do
+  let table := q.source.map fun s => Scripted.Table.make s (r.files.toList.map (·.path)) <|
+    r.files.toList.flatMap fun f => (f.sections.toList.filter fun s => s.alloc && Resolved.identifier s.name).map (·.name)
+  let mut sections : HashSet String := {}
+  for f in [:r.files.size] do
+    for s in r.files[f]!.sections do
+      if s.alloc && Resolved.identifier s.name then
+        sections := sections.insert ((table.map (·.destination f s.name)).getD s.name)
+  let some s := q.source | return ({r with globals := r.globals.map (Resolved.reserve q.boundaries sections)},none)
+  -- An output section can have a name that no input has.
+  for x in s.statements do
+    if let .output o := x then
+      if Resolved.identifier o.name then sections := sections.insert o.name
+  let (done,s) := Resolved.script r s q.defined
+  return ({done with globals := done.globals.map (Resolved.reserve q.boundaries sections)},some s)
+
+end Request
+
+/-- Resolve in GNU ld's order: search an archive once, where it stands. -/
+def Resolved.run (q : Request) (inputs : List Input) : Result (Resolved × Option Scripted.Source) := do
+  let c ← q.begin_
+  let table ← c.table.need (q.wanted.map fun name => ⟨name,0,true,true⟩)
+  let c ← Choosing.search.run {c with table} (inputs.map (Input.pools q.supplied))
+  return q.finish (q.collect c)
 end SystemLink

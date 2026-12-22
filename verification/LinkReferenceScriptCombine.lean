@@ -72,6 +72,8 @@ structure Parts where
   body : Array String := #[]
   sections : Bool := false
   moves : Array Script.Insert.Move := #[]
+  /-- Leave each INSERT in the text, in front of the statements that it moves. -/
+  marked : Bool := false
 
 def collect : Nat → Script.Words → Parts → Option Parts
   | _,[],s => some s
@@ -83,6 +85,10 @@ def collect : Nat → Script.Words → Parts → Option Parts
       let body := s.body ++ p.left.toArray
       if let "INSERT"::op::name::rest := p.right then
         guard (op == "BEFORE" || op == "AFTER")
+        if s.marked then
+          let body := s.body ++ #["INSERT",op,name,";"] ++ p.left.toArray ++ #["INSERT",";"]
+          let moves := s.moves.push ⟨[],Script.unquote name,op == "BEFORE"⟩
+          return ← collect k rest {s with body,moves}
         let ns ← outputNames (p.left.length+1) p.left
         guard (!ns.isEmpty)
         let moves := s.moves.push ⟨ns,Script.unquote name,op == "BEFORE"⟩
@@ -105,14 +111,14 @@ def collect : Nat → Script.Words → Parts → Option Parts
     let body := s.body ++ p.left.toArray ++ #[";"]
     collect k p.right {s with body}
 
-def combine (src : Option String) : ResultOf (Option String × List Script.Insert.Move) := do
+def combine (src : Option String) (fallback : String := standard) (marked : Bool := false) : ResultOf (Option String × List Script.Insert.Move) := do
   let some text := src | return (none,[])
   let some ts := Script.layoutTokens text | throw "unsupported script"
   if ts.all (· == ";") then return (none,[])
-  let some s := collect (ts.length+1) ts {} | throw "unsupported script structure"
+  let some s := collect (ts.length+1) ts {marked} | throw "unsupported script structure"
   let s ← if s.sections then pure s else do
     if s.moves.isEmpty then throw "unsupported script without SECTIONS"
-    let some fallback := Script.layoutTokens standard | throw "invalid implicit script"
+    let some fallback := Script.layoutTokens fallback | throw "invalid implicit script"
     let some all := collect (fallback.length+1) fallback s | throw "invalid implicit sections"
     pure all
   let words := s.headers.toList ++ ["SECTIONS","{"] ++ s.body.toList ++ ["}"]

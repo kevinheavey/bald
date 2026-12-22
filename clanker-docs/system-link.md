@@ -39,11 +39,16 @@ thread-local storage. They are built with a static and a shared `libstd` or
 `libstdc++`, and as executables, static PIEs, shared libraries, `cdylib`,
 `staticlib`, `dylib`, `rlib` and procedural macros.
 
+[A third test](../verification/system_link_scripts.py) links with
+[placement scripts](#placement-scripts), and
+[a fourth](../verification/system_link_efi.py) builds a UEFI program.
+
 ## Stages
 
 | Module | Work |
 | --- | --- |
 | `LinkReferenceSystem`, `LinkReferenceScriptSource` | Read the settings ([option list](link-options.md)) and inputs of a job, including library scripts |
+| `LinkReferenceSystemScript`, `SystemLinkScriptRead` | Read placement scripts |
 | `SystemLinkInput` | Read objects, shared libraries and archives |
 | `SystemLinkResolve`, `SystemLinkAdjust` | Choose the definition of each name, in input order, then apply options such as `--defsym` |
 | `SystemLinkLive`, `SystemLinkFrames` | Drop losing groups, dead sections and their unwind records |
@@ -51,9 +56,10 @@ thread-local storage. They are built with a static and a shared `libstd` or
 | `SystemLinkReloc` | The ABI formula, width and range of each relocation type |
 | `SystemLinkScan` | Decide on GOT and PLT entries, copies and dynamic relocations |
 | `SystemLinkLayout`, `SystemLinkTables`, `SystemLinkImage` | Place sections, build symbol tables and settle addresses |
+| `SystemLinkScriptSelect`, `SystemLinkScript`, `SystemLinkSegments` | Place sections by a script instead |
 | `SystemLinkWrite` | Write the bytes |
 | `SystemLinkUnwind` | The unwinder's search |
-| `SystemLinkAudit`, `SystemLinkProofs` | State and check what the bytes mean |
+| `SystemLinkAudit`, `SystemLinkProofs`, `SystemLinkScriptProofs` | State and check what the bytes mean |
 | `SystemLinkFinish` | Hand the placement to the [output stage](link-output.md), for symbols, debug information and related options |
 
 ## What a successful link means
@@ -91,6 +97,8 @@ the section headers (`Stage.run_extends`). In particular:
 - The RELRO range can be protected and holds no data that stays writable.
 - A static PIE has no interpreter and no DT_NEEDED. All its dynamic
   relocations are RELATIVE or IRELATIVE and name no symbol (`alone_closed`).
+- A [placement script](#placement-scripts) ran on the finished layout without
+  a failure (`scripted_sound`).
 
 The pointer and TLS theorems assume that the loader follows the ELF rules for
 bias and symbol search, with the executable first (`Bound`, `Threaded`).
@@ -146,9 +154,9 @@ replacements. `LinkTlsLowerProofs` runs the TLS forms on a small machine model.
 `System.suits` in [LinkReferenceSystem](../verification/LinkReferenceSystem.lean)
 sends a static link here if one of its inputs, or a member of an archive, defines
 an indirect function or has general unwind records or weak TLS references.
-A placement script or an option that only the
-[other static stages](link-reference.md#from-inputs-to-output) know keeps the
-link there.
+So does a [placement script](#placement-scripts) that the
+[other static stages](link-reference.md#from-inputs-to-output) cannot read.
+An option that only they know keeps the link there.
 
 A static executable is linked like a static PIE, at a fixed address and with
 three differences:
@@ -161,6 +169,78 @@ three differences:
   `.eh_frame`. libgcc then reads them in sequence up to a zero word, so
   they have no gaps. The audit makes the same walk. GCC does not ask for
   `.eh_frame_hdr` here, and Clang does.
+
+## Placement scripts
+
+`-T` works for every kind of output. GNU ld's default scripts, as printed by
+`ld.bfd --verbose`, link programs and shared objects in CI, and so does
+the UEFI script of gnu-efi. A script can use `PHDRS`, `MEMORY`, `AT`, `INSERT`,
+`PROVIDE`, `ONLY_IF_RO`, the `DATA_SEGMENT_*` functions and data statements.
+Expressions, selectors and memory banks have the same readers as in the
+[static stages](link-reference.md#script-placement).
+
+A freestanding static executable stays with those static stages if they can
+read its script. Everything else comes here. `freestanding` in
+[LinkReferenceSystemScript](../verification/LinkReferenceSystemScript.lean) decides.
+
+### How a script runs
+
+[SystemLinkScriptSelect](../verification/SystemLinkScriptSelect.lean) gives
+each input section to the first description that matches it. Sections
+that the linker makes have the names that GNU ld uses, such as `.got`
+or `.rela.iplt`. An unnamed one goes next to a similar one.
+
+[SystemLinkScript](../verification/SystemLinkScript.lean) then carries out the
+statements from the start. An expression can read a symbol, size or address that
+comes later, so it repeats the run with the results of the last one until
+they stay the same. `Final.Holds` says that a run on the finished layout
+gives this layout again and that no statement fails. It follows that
+
+- each `ASSERT` between sections held where it stands (`asserted`),
+- each symbol got the value of its expression (`assigned`), and relocations
+  use the final value (`script_symbol`),
+- each section is at its load address in the physical addresses of the
+  segments (`load_exact`), and
+- data statements and fill patterns are in the file (`literal_exact`).
+
+[SystemLinkSegments](../verification/SystemLinkSegments.lean) makes the
+program headers, from `PHDRS` or by GNU ld's rules. Which description
+takes a section is an input to the theorems. Tests compare it.
+
+### Differences from GNU ld
+
+- The RELRO part of a default script ends at a page boundary, so the loader can
+  protect all of it. GNU ld also puts the first words of `.got.plt` inside.
+- In a PIE, `end + 4` is still an address and moves with the program. GNU ld
+  makes it absolute outside of a section. `ABSOLUTE(...)` does not
+  move. GNU ld adds the load address to a GOT entry for an absolute symbol.
+- Without `ENTRY`, the program starts at `_start`, not at the first
+  byte of `.text`.
+- Zero-filled memory joins the segment before it even if its load address
+  differs. GNU ld starts a segment on the same page, and then Linux clears
+  the data there.
+- `NOLOAD` takes a section with contents only if they are zero.
+- `.dynsym` and `.dynstr` need output sections of their own, because other
+  linkers find the symbols by section header.
+- `OVERLAY` is an error. Members share addresses, and a loader would map
+  them over each other.
+
+### Linux
+
+A kernel for x86-64 links with its own `vmlinux.lds` and boots. The image has
+the same load segments as GNU ld's. This was checked with Linux 6.12.123
+and is not in CI, because it needs a kernel build tree and QEMU:
+
+```sh
+make O=../build tinyconfig   # with 64BIT, printk, a serial console and an initrd
+make O=../build vmlinux
+python3 verification/system_link_kernel.py "$LEAN_PATH/LinkReferenceLinker" --build ../build --qemu qemu-system-x86_64
+```
+
+The kernel needed three rules that programs do not. Sums in relocations wrap at 64 bits,
+since its addresses are at the top of the address space. `FLAGS` in `PHDRS` can
+take away access that a section asks for. And `.got.plt` is
+left out of a fixed-address program that does not use it.
 
 ## Behavior worth knowing
 
@@ -200,4 +280,4 @@ These fail with an error, except where noted.
 
 - Targets other than x86-64, LTO objects that still need compiling, and
   compressed allocated sections.
-- Linker scripts (`-T`), and the rest of the [options out of scope](link-options.md#out-of-scope).
+- The [options out of scope](link-options.md#out-of-scope).

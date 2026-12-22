@@ -1,4 +1,5 @@
 import SystemLinkTables
+import SystemLinkSegments
 import RelrRefinement
 
 /-! Join the plan to a layout. Every address in the output is a
@@ -13,6 +14,10 @@ structure Image where
   callAt : HashMap Key Nat
   resolverAt : HashMap Key Nat
   copyOffsets : Array (Bool × Nat)
+  /-- The run of the placement script that this layout follows. -/
+  script : Option Scripted.Final := none
+  /-- One warning for each section that the script does not mention. -/
+  orphans : List String := []
   deriving Inhabited
 
 namespace Image
@@ -35,6 +40,7 @@ def boundary (name : String) : Nat :=
   let l := x.layout
   let last := fun (p : OutputSection → Bool) =>
     (l.sections.filter p).foldl (fun n s => max n (s.addr+s.size)) l.base
+  if let some v := l.defined[name]? then v else
   match name with
   | "_GLOBAL_OFFSET_TABLE_" => x.table
   | "_DYNAMIC" => l.addr ".dynamic"
@@ -65,7 +71,7 @@ def defined (k : Key) : Nat :=
   match x.plan.place k with
   | .absolute v => v
   | .inside f n off => ((x.layout.located[(f,n)]?).getD 0 + off) % 2^64
-  | .layout => x.boundary (x.plan.label k)
+  | .layout _ => x.boundary (x.plan.label k)
   | _ => 0
 
 /-- S in the relocation formulas. A name bound by the loader has a
@@ -152,7 +158,9 @@ def startup : Option (Nat × Nat) :=
   if x.plan.options.static then some (x.boundary "__rela_iplt_start",x.boundary "__rela_iplt_end") else none
 
 def entryPoint : Nat :=
-  ((x.plan.link.source.index[x.plan.options.entry.getD "_start"]?).map x.symbol).getD 0
+  ((x.plan.link.source.index[x.plan.options.entry.getD "_start"]?).map fun k =>
+    -- Another module cannot replace the entry of this file.
+    if x.symbol k == 0 then x.defined k else x.symbol k).getD 0
 
 /-- The dynamic section. The choice of tags does not depend on addresses. -/
 def dynamic : List (Nat × Nat) :=
@@ -162,7 +170,7 @@ def dynamic : List (Nat × Nat) :=
   let r := x.plan.link.source
   let text := fun s => x.tables.stringAt.getD s 0
   let when := fun (b : Bool) (ts : List (Nat × Nat)) => if b then ts else []
-  let has := fun name => (l.find? name).isSome
+  let has := l.has
   let hook := fun (tag : Nat) (name : String) =>
     -- The file's own function, even if another module can replace the name.
     (r.index[name]?).elim [] fun k => match x.plan.place k with
@@ -212,6 +220,14 @@ private def packCopies (p : Plan) : Array (Bool × Nat) × Nat × Nat := Id.run 
     if fixed then ro := at_+c.size else rw := at_+c.size
   return (out,rw,ro)
 
+/-- Whether anything uses the table of jump slots. Startup code finds
+it by name, and code can take its address as a base. -/
+private def tabled (p : Plan) : Bool :=
+  !p.options.static || p.calls.size+p.resolvers.size != 0 || p.link.source.index.contains "_GLOBAL_OFFSET_TABLE_" ||
+    p.atoms.any fun a => a.data.relocs.any fun r => match (rule r.code).map Rule.value with
+      | some Value.fromTable | some Value.branchFromTable | some Value.tableRelative | some Value.slotOffset => true
+      | _ => false
+
 /-- The sections that the linker makes. Only the sizes of the relocation
 tables can depend on placement, and only when relative ones are packed. -/
 private def synthetic (p : Plan) (t : Tables) (frames relr explicit rw ro tags : Nat) : Array OutputSection :=
@@ -239,7 +255,7 @@ private def synthetic (p : Plan) (t : Tables) (frames relr explicit rw ro tags :
   when (!o.static) (generated ".dynamic" 6 3 8 (16*tags) 16 guarded 4) ++
   when (p.words != 0) (generated ".got" 1 3 8 (8*p.words) 8 guarded 5) ++
   when (ro != 0) (generated ".dynrelro" 1 3 64 ro 0 .sealed 3) ++
-  #[generated ".got.plt" 1 3 8 (8*(3+jumps)) 8 (if o.now then guarded else .data) 2] ++
+  when (tabled p) (generated ".got.plt" 1 3 8 (8*(3+jumps)) 8 (if o.now then guarded else .data) 2) ++
   when (rw != 0) (generated ".dynbss" 8 3 64 rw 0 .data 8)
 
 private def countFrames (p : Plan) : Nat :=
@@ -252,7 +268,7 @@ private def countFrames (p : Plan) : Nat :=
 
 private def assemble (p : Plan) (t : Tables) (l : Layout) (offsets : Array (Bool × Nat)) : Image :=
   let number := fun (ks : Array Key) => (ks.zipIdx.foldl (fun m (k,i) => m.insert k i) {} : HashMap Key Nat)
-  ⟨p,t,l,number p.calls,number p.resolvers,offsets⟩
+  {plan := p, tables := t, layout := l, callAt := number p.calls, resolverAt := number p.resolvers, copyOffsets := offsets}
 
 /-- Moving the data can change the number of packed words, and whether an
 address is odd and has to stay in the explicit table. Repeat until the
@@ -261,8 +277,12 @@ private def settle (p : Plan) (t : Tables) (inputs : Array OutputSection) : Nat 
   | 0, _, _, _ => .error "relocation tables did not settle"
   | fuel+1, relr, explicit, tags => do
     let (offsets,rw,ro) := packCopies p
-    let l ← arrange p.options p (inputs ++ synthetic p t (countFrames p) relr explicit rw ro tags)
-    let x := assemble p t l offsets
+    let made := synthetic p t (countFrames p) relr explicit rw ro tags
+    let x ← match p.options.script with
+      | none => pure (assemble p t (← arrange p.options p (inputs ++ made)) offsets)
+      | some s =>
+        let (l,final,orphans) ← Scripted.arrange p.options s p made
+        pure {assemble p t l offsets with script := some final, orphans}
     let words := x.compact.length
     let need := x.dynamic.length
     let rest := x.explicit.size
@@ -271,6 +291,6 @@ private def settle (p : Plan) (t : Tables) (inputs : Array OutputSection) : Nat 
 
 def Image.build (p : Plan) : Result Image := do
   let t ← SystemLink.tables p
-  settle p t (← collect p) 32 0 p.actions.size 0
+  settle p t (← if p.options.script.isSome then pure #[] else collect p) 32 0 p.actions.size 1
 
 end SystemLink

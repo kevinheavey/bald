@@ -1,5 +1,5 @@
 import LinkReferenceCommand
-import SystemLinkProofs
+import SystemLinkScriptProofs
 
 /-! What a successful run of the command says about its output, for
 links that leave relocations to a loader or to the program itself.

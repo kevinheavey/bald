@@ -210,7 +210,7 @@ theorem thread_exact {x : Image} {b : ByteArray} {v : View} (h : Facts x b v) {c
 next one in the table finds a frame description from the inputs for
 that function. -/
 theorem unwind_exact {x : Image} {b : ByteArray} {v : View} (h : Facts x b v)
-    (made : (x.layout.find? ".eh_frame_hdr").isSome = true) :
+    (made : x.layout.has ".eh_frame_hdr" = true) :
     ∃ t fs, v.unwind b = some t ∧ x.frames = .ok fs ∧ t.1 = x.layout.addr ".eh_frame" ∧
       ∀ f ∈ fs, f.size ≠ 0 → ∀ pc, f.code ≤ pc → (∀ row ∈ t.2, row.1 ≤ f.code ∨ pc < row.1) →
         ∃ g ∈ fs, g.code = f.code ∧ g.size ≠ 0 ∧ Unwind.lookup t.2 pc = (g.code,g.record) := by

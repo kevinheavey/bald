@@ -17,6 +17,8 @@ structure View where
   segments : List Mapping.Segment
   /-- The same headers with permission bits and alignment. -/
   access : List (Mapping.Segment × Nat × Nat)
+  /-- Each segment with its physical address. -/
+  physical : List (Mapping.Segment × Nat)
   tags : Tags
   interp : Option (List Nat)
   /-- RELR sites read their addend from the field. -/
@@ -102,6 +104,7 @@ def read (b : ByteArray) (startup : Option (Nat × Nat)) : Result View := do
     (⟨number b p 4,number b (p+8) 8,number b (p+16) 8,number b (p+32) 8,number b (p+40) 8⟩,
       number b (p+4) 4,number b (p+48) 8)
   let ss := access.map (·.1)
+  let physical := ss.zipIdx.map fun (s,i) => (s,number b (start+56*i+24) 8)
   require (layoutOk ss b.size) "overlapping load segments"
   let (ts,direct) ← match ss.filter (·.kind == 2), startup with
     | [dyn], none =>
@@ -143,7 +146,7 @@ def read (b : ByteArray) (startup : Option (Nat × Nat)) : Result View := do
   let rows := number b 60 2
   require (rows > 0 && sections+64*rows ≤ b.size) "truncated section headers"
   let interp := (ss.find? (·.kind == 3)).map fun s => (List.range s.filesz).map fun i => bytes b (s.offset+i)
-  return {kind := number b 16 2, start := number b 24 8, segments := ss, access, tags := ts, interp, entries
+  return {kind := number b 16 2, start := number b 24 8, segments := ss, access, physical, tags := ts, interp, entries
           sites := entries.foldl (fun m e => m.insert e.site e) {}, versions, own}
 
 variable (v : View) (b : ByteArray)
@@ -228,6 +231,10 @@ def word (a : Nat) : Option Word :=
 def allows (flags a n : Nat) : Bool :=
   v.access.any fun (s,f,_) => s.kind == 1 && f &&& flags == flags && s.vaddr ≤ a && a+n ≤ s.vaddr+s.memsz
 
+/-- A boot loader that goes by physical addresses finds this span there. -/
+def loadedAt (a n p : Nat) : Bool :=
+  v.physical.any fun (s,q) => s.kind == 1 && s.vaddr ≤ a && a+n ≤ s.vaddr+s.memsz && q+(a-s.vaddr) == p
+
 /-- How many bytes a relocation writes. A copy has the size of its symbol,
 and a TLS descriptor is a pair of words. -/
 def written (e : Entry) : Nat :=
@@ -266,6 +273,15 @@ def clear (data : ByteArray) (rs : List Reloc) : ByteArray :=
 
 namespace Image
 variable (x : Image)
+
+/-- The access that contents get. FLAGS in a script can take some away, as
+Linux does for data that it makes read-only itself. -/
+def access (a : Nat) (c : Contribution) : Nat :=
+  let own := 4 + (if c.writes then 2 else 0) + if c.code then 1 else 0
+  match x.plan.options.script.bind (·.headers) with
+  | none => own
+  | some _ => ((x.layout.segments.find? fun s => s.kind == 1 && s.addr ≤ a && a+c.size ≤ s.addr+s.memsz).map
+      fun s => own &&& s.flags).getD own
 
 /-- The run-time address of a symbol plus an addend. -/
 def target (k : Key) (addend : Int) : View.Word :=
@@ -358,22 +374,22 @@ def published (k : Key) : Nat :=
 
 def wantedSymbol (k : Key) : View.Symbol :=
   let regular := match x.plan.place k with
-    | .inside .. | .absolute _ => true
+    | .inside .. | .absolute _ | .layout _ => true
     | .shared l i => (x.plan.copyAt.contains (l,x.plan.link.source.libraries[l]!.symbols[i]!.value)) &&
         x.plan.kind k ≤ 1
     | _ => false
   ⟨letters (splitVersion (x.plan.label k)).1,regular,x.published k,x.wantedVersion k,
     -- Other names, such as library copies, never have a version of ours.
     match x.plan.place k with
-      | .inside .. | .absolute _ => (ownVersion x.plan k).map fun (v,hidden) => (letters v,hidden)
+      | .inside .. | .absolute _ | .layout _ => (ownVersion x.plan k).map fun (v,hidden) => (letters v,hidden)
       | _ => none⟩
 
 /-- All memory with contents of its own, apart from the headers. -/
 def spans : List (Nat × Nat) :=
   let own := x.layout.sections.toList.flatMap fun s =>
     if !s.solid then [] else
-    if s.pieces.isEmpty then [(s.addr,s.size)]
-    else s.pieces.toList.map fun (a,off) => (s.addr+off,x.plan.atoms[a]!.data.size)
+    s.made.toList.map (fun (_,off,size) => (s.addr+off,size)) ++ s.data.toList.map (fun (off,d) => (s.addr+off,d.size)) ++
+      s.pieces.toList.map fun (a,off) => (s.addr+off,x.plan.atoms[a]!.data.size)
   own.mergeSort fun a b => decide (a.1 < b.1 || (a.1 == b.1 && a.2 ≤ b.2))
 
 end Image
@@ -413,7 +429,15 @@ structure Facts (x : Image) (b : ByteArray) (v : View) : Prop where
   access : ∀ i ∈ List.range x.plan.atoms.size,
     let c := x.plan.atoms[i]!.data
     let a := x.layout.atoms[i]!
-    a % c.align = 0 ∧ (c.tls && c.zero || v.allows (4 + (if c.writes then 2 else 0) + if c.code then 1 else 0) a c.size) = true
+    a % c.align = 0 ∧ (c.tls && c.zero || v.allows (x.access a c) a c.size) = true
+  /-- Each section has the load address that a script gives it. -/
+  physical : ∀ s ∈ x.layout.sections.toList, s.solid = true → s.size ≠ 0 → v.loadedAt s.addr s.size s.load = true
+  /-- The placement script ran to its end on this layout, and the values
+  that it reads early are the final ones. -/
+  script : ∀ f ∈ x.script, f.Holds x.layout
+  /-- Data statements and fill patterns are in the file. -/
+  literal : ∀ s ∈ x.layout.sections.toList, s.zero = false → ∀ d ∈ s.data.toList,
+    ∃ p ∈ v.offset b (s.addr+d.1) d.2.size, (b.extract p (p+d.2.size)).data = d.2.data
   /-- The loader can protect the RELRO range, which ends at a page
   boundary, and no data which stays writable is inside. -/
   relro : ∀ s ∈ v.segments, s.kind = 0x6474e552 → v.allows 2 s.vaddr s.memsz = true ∧
@@ -425,8 +449,8 @@ structure Facts (x : Image) (b : ByteArray) (v : View) : Prop where
   anchors : ∀ f ∈ x.fields.toList, x.anchored (x.fieldKey f) = true
   /-- Reading the unwind records in sequence, as startup code asks libgcc
   to, passes every record before the zero word at the end. -/
-  stream : ∀ s ∈ x.layout.find? ".eh_frame", ∃ p ∈ v.offset b s.addr s.size,
-    Unwind.walk b s.size p = some (p+s.size-4)
+  stream : ∀ s ∈ x.layout.parts[".eh_frame"]?, ∃ p ∈ v.offset b s.1 s.2,
+    Unwind.walk b s.2 p = some (p+s.2-4)
   /-- The thread pointer lies at the aligned end of the template. -/
   thread : ∀ t ∈ v.template, x.layout.template = t.1 ∧ x.layout.thread = alignUp (t.1+t.2.2.1) t.2.2.2 ∧
     t.1 % t.2.2.2 = 0
@@ -453,7 +477,7 @@ structure Facts (x : Image) (b : ByteArray) (v : View) : Prop where
     (x.plan.dynamic s.2.1 = true → (x.tables.rowOf[s.2.1]?).isSome = true) ∧
       v.sites[x.word s.2.2]? = some (x.descriptor s.2.1 s.2.2)
   /-- The unwinder finds the record of each function in the inputs. -/
-  unwind : (x.layout.find? ".eh_frame_hdr").isSome = true → ∃ t ∈ v.unwind b, ∃ fs ∈ x.frames.toOption,
+  unwind : x.layout.has ".eh_frame_hdr" = true → ∃ t ∈ v.unwind b, ∃ fs ∈ x.frames.toOption,
     t.1 = x.layout.addr ".eh_frame" ∧ t.2.size ≠ 0 ∧ Unwind.sorted t.2 = true ∧ Image.findable t.2 fs = true
   /-- The jump slot of a PLT entry receives the function's address,
   never the address of the entry itself. -/
@@ -493,6 +517,9 @@ def Image.audit (x : Image) (b : ByteArray) : Result (PLift (Sound x b)) :=
     let apart ← need _ "overlap"
     let copied ← need _ "contents"
     let access ← need _ "permission"
+    let physical ← need _ "load address"
+    let script ← need _ "placement script"
+    let literal ← need _ "script data"
     let relro ← need _ "RELRO"
     let fields ← need _ "relocation"
     let anchors ← need _ "reference"
@@ -515,7 +542,7 @@ def Image.audit (x : Image) (b : ByteArray) : Result (PLift (Sound x b)) :=
     let hashed ← need _ "hash table"
     let directory ← need _ "dynamic section"
     let alone ← need _ "startup relocation"
-    return ⟨v,seen,⟨kind.down,start.down,interp.down,apart.down,copied.down,access.down,relro.down,fields.down,anchors.down,stream.down,thread.down,
+    return ⟨v,seen,⟨kind.down,start.down,interp.down,apart.down,copied.down,access.down,physical.down,script.down,literal.down,relro.down,fields.down,anchors.down,stream.down,thread.down,
       words.down,narrow.down,near.down,slots.down,threads.down,descriptors.down,unwind.down,jumps.down,planned.down,once.down,writable.down,symbols.down,owners.down,
       needed.down,hashed.down,directory.down,alone.down⟩⟩
 

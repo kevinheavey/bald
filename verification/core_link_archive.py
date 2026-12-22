@@ -80,6 +80,14 @@ def written():
     require([r[2] for r in rows] == ["./one.o"]+[f"./ar.a({Path(f).name})" for f in files], rows)
     require([r[3] for r in rows] == [Path(f).read_bytes() for f in ["one.o", *files]], "nested.a")
 
+    # Rewriting a thin archive leaves the slash of a 15-byte name behind the
+    # position of the name in the table, as in Linux's vmlinux.a.
+    Path("fifteen_chars.o").write_bytes(Path("one.o").read_bytes())
+    run("ar", "rcST", "moved.a", "fifteen_chars.o", "one.o")
+    run("ar", "mPiST", "fifteen_chars.o", "moved.a", "one.o")
+    require(b" /" in Path("moved.a").read_bytes(), "no leftover slash")
+    require([r[1] for r in read("moved.a")] == [b"one.o", b"fifteen_chars.o"], "moved.a")
+
     coff = objects("x86_64-w64-mingw32-gcc")
     run("llvm-lib", "/out:coff.lib", *coff)
     # Like Microsoft's lib, it keeps paths and stores the last file first.
