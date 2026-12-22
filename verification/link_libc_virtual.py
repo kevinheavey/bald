@@ -11,6 +11,7 @@ from link_dynamic_objects import link
 from link_libc import ARGS
 from link_libc_rtti import sym
 from link_libc_throw import compare, execute
+from link_libc_unwind_compare import main_pc
 from link_reference_tools import at, rela_entries, require, run
 
 
@@ -100,6 +101,39 @@ def inspect(ref, out, options, compiler):
         run(ref, "--check", "damaged", *options, failure="uncaught exception")
 
 
+def changed_tables(ref, path, options):
+    data = path.read_bytes()
+    sec = sections(data)
+    slots = {p: (row+16, value) for row, p, kind, _, value in rela_entries(data, sec, ".rela.dyn")
+             if kind == 8}
+
+    def address(name):
+        return sym(data, sec, name, False)[1]
+
+    def refuse(pos, value, why="different runtime vtable"):
+        changed = bytearray(data)
+        struct.pack_into("<Q", changed, pos, value)
+        Path("changed").write_bytes(changed)
+        run(ref, "--compare-unwind", "changed", *options, failure=why)
+
+    table = address(b"_ZTV1D")
+    # Shift one arm of the diamond, then replace its class pointer by
+    # another valid descriptor with the same vtable kind.
+    refuse(at(data, table+24), 24)
+    refuse(slots[table+40][0], address(b"_ZTI1B"))
+    # Swap a VTT entry, change a construction offset, and redirect a
+    # virtual method to a different function with a genuine frame.
+    vtt = address(b"_ZTT1D")
+    field, target = slots[vtt+8]
+    refuse(field, slots[vtt+16][1])
+    refuse(at(data, target-24), 24)
+    method = address(b"_ZTV1V")+48
+    refuse(slots[method][0], main_pc(data))
+    # A class-layout change is detected independently of the tables.
+    refuse(at(data, address(b"_ZTI1B")+32), (1 << 64)-32*256+3,
+           "different runtime class descriptor")
+
+
 def malformed(ref):
     data = Path("gcc-0-throw.o").read_bytes()
     sec = sections(data)
@@ -149,6 +183,9 @@ def main():
                 compare(ref, bald, out, options, inputs, EXPECTED)
                 if opt == "0":
                     inspect(ref, out, options, a)
+                    if a == "gcc":
+                        run(ref, "--compare-unwind", out, *options)
+                        changed_tables(ref, Path("other"), options)
                 # The shared thrower has private TLS, a C++ personality
                 # and weak RTTI and vtable objects in one dependency.
                 lib = out.with_suffix(".so")

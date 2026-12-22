@@ -672,6 +672,16 @@ shows that every pair of paths to a shared base gives the same byte
 position. Repeated virtual targets require the diamond bit. Clang can
 also mark a repeated ordinary ancestor within that shared base.
 
+For independently placed programs the [table comparison](../verification/LinkReferenceDynamicRuntimeVtables.lean)
+follows GOT loads and direct LEAs to the selected table or descriptor.
+It checks every constant word, local pointer and symbolic request. If a
+hidden construction table lost its name, the VTT's relocated address
+points must establish a unique location. The
+[loaded-word proof](../verification/LinkReferenceDynamicRuntimeVtableProofs.lean)
+preserves the signed offset or the original target plus addend for
+each word. The replay changes a virtual method, construction offset,
+VTT entry and diamond arm independently of the exception tables.
+
 The [virtual path proof](../verification/LinkReferenceDynamicVirtualPath.lean)
 uses the relocated descriptor and handler words, the thrown object's
 vptr and the signed contents of each selected slot. It checks the

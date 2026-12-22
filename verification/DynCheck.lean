@@ -195,7 +195,7 @@ import LinkReferenceDynamicTlsLocalRuntime
 import LinkReferenceDynamicTlsCompareProofs
 import LinkReferenceDynamicRuntimeImportProofs
 import LinkReferenceDynamicRuntimeAbiProofs
-import LinkReferenceDynamicRuntimeHandlerProofs
+import LinkReferenceDynamicRuntimeVtableProofs
 
 open Relr
 
