@@ -20,20 +20,34 @@ def check_revision(cache, state):
     require(int.from_bytes(cache[216:232], "little") == expected, "wrong placement revision")
 
 
+def blobs(data, *, checked=True):
+    from link_dependencies import checksum
+
+    # Rust's CacheEntryRecord table follows the header and NH keys.
+    count, = struct.unpack_from("<Q", data, 16)
+    start = 248 + 1026 * 8
+    require(start + count * 152 <= len(data), "invalid patch entry count")
+    result = []
+    for i in range(count):
+        row = start + 152 * i
+        key, n = struct.unpack_from("<QI", data, row)
+        digest, = struct.unpack_from("<I", data, row + 84)
+        off, size = struct.unpack_from("<QI", data, row + 136)
+        require(key+n <= len(data) and off+size <= len(data), "invalid patch entry")
+        blob = data[off:off+size]
+        if checked:
+            require(checksum(blob) == digest, "invalid patch blob checksum")
+        result.append((data[key:key+n], row, off, blob))
+    return result
+
+
 def capture(work, snap):
     from link_dependencies import checksum
 
     data = (work / "cache").read_bytes()
     path = work / "cache.elf-replace"
     state = path.read_bytes() if path.exists() else b""
-    # Rust's CacheEntryRecord table follows the header and NH keys.
-    count, = struct.unpack_from("<Q", data, 16)
-    for i in range(count):
-        row = 248 + 1026 * 8 + 152 * i
-        digest, = struct.unpack_from("<I", data, row + 84)
-        off, size = struct.unpack_from("<QQ", data, row + 136)
-        require(off + size <= len(data) and checksum(data[off:off+size]) == digest,
-                "invalid patch blob checksum")
+    blobs(data)
     if state:
         digest, = struct.unpack_from("<I", state, len(state) - 4)
         require(checksum(state[:-4]) == digest, "invalid replacement checksum")

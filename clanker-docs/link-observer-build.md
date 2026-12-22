@@ -205,9 +205,9 @@ connects both programs to the actual physical fields. The fresh link
 still checks whether the old bytes inside the holes are valid.
 
 [The native test](../verification/link_decision_history.py) checks six
-ordinary cache patches after a cold link. It found 24 comparisons,
+ordinary cache patches after a cold link. It found 30 comparisons,
 including executable data, a suffix-only change, eight selected runs
-and both nine and ten changes. It checked 84 complete live sections
+and both nine and ten changes. It checked 91 complete live sections
 at the Bald and fresh Lean placements. Negative controls change a
 comparison operand, forge a skipped section, drop a verdict, keep
 a ninth change on the bounded path or switch the cache layout flag.
@@ -389,7 +389,7 @@ conditional on the projections matching. It does not reconstruct the
 native cache.
 
 [The driver](../verification/link_patch_forecast.py) runs before either
-Bald invocation. The ordinary-cache fixture predicts 45 writes over six
+Bald invocation. The ordinary-cache fixture predicts 49 writes over six
 edits. The incremental fixture predicts 35 writes over seven edits,
 including changing both callers and the provider together, then no
 writes on a null hit. For both cache modes the entire file must match
@@ -398,10 +398,37 @@ independent expansion of the validated native plan. Four controls
 supply an incorrect input history, stale relocated or literal bytes,
 or an edit inside a protected operand.
 
-This is a same-size body predictor for the direct static commands in
-the two fixtures. It uses byte equality as the expected cache hit for
-a hashed section. It neither computes the native hash nor predicts
-route selection, general metadata writes or the full cache state.
+The independent forecast uses byte equality as the expected hash hit.
+A [second check](../verification/LinkPatchCached.lean) starts with
+the actual predecessor cache. It runs before either link too.
+[The Rust reader](../verification/link_patch_inputs.rs) uses the
+production patch decoder, fingerprint function with the previous
+window proofs, and aggregate hash. It receives checksum-checked patch
+blobs and the current objects. It has no output file argument and
+never runs a comparison or a patch.
+
+[Lean](../verification/LinkPatchRecords.lean) reads the original cache
+by key and record position. It independently locates each size, hash
+and placement job, checks these against Rust, and checks the shape and
+aggregate guards. It uses the actual old and new hashes to select
+comparisons. The complete list, including unchanged candidates and
+the raw bytes under every relocation, must match the independent
+forecast. [Merging touching intervals](../verification/LinkPatchUnion.lean)
+preserves exactly the protected bytes. Two adjacent quadwords with
+one changed gap therefore exercise the single-window branch.
+
+[The refresh proof](../verification/LinkPatchRefreshProofs.lean)
+connects the selected bodies to fresh agreement and proves the exact
+word updates and frame of the predicted cache template. The driver
+checks every patch blob in the successor by object name, allowing a
+different entry order. This includes the 65-object parallel edit and
+undo. Ten controls in each mode change the lookup, shape, previous
+record, sparse offset, placement, length, policy or hash outcome,
+flag encoding or untouched successor. The proof covers same-size
+ordinary bodies on these direct static commands. It assumes correct
+fingerprinting and cache lookup. General route selection and the
+timestamps, checksums and identity fields outside patch blobs are
+separate obligations.
 
 ### A section that shrinks during relaxation
 

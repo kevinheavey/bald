@@ -1,4 +1,5 @@
 import LinkPatchIndexed
+import LinkPatchUnion
 import LinkReferenceRuntimeImage
 import LinkReferenceSpec
 
@@ -26,7 +27,7 @@ def body (old new : ByteArray) (p : Part) (hashed : Bool) (l : Layout) : ResultO
   let before ← inputPart old p
   let now ← inputPart new p
   let base := (atId l p.block.id).file
-  let ws := (ranges p).mergeSort (fun x y => x.start ≤ y.start)
+  let ws := Union.collect (ranges p)
   need (ws.all fun w => (before.drop w.start).take (w.stop-w.start) ==
     (now.drop w.start).take (w.stop-w.start)) "changed relocation window"
   let policy := if hashed then Policy.hashed (before == now) else Policy.output

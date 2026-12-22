@@ -1,10 +1,11 @@
-"""Predict edits before invoking either Bald process, without a trace or cache."""
+"""Predict edits independently and cross-check the cache before either Bald invocation."""
 from pathlib import Path
 import struct
 import subprocess
 
 from lean_replay import lean_command
 from link_history import Elf, require, section, symbols
+import link_patch_cache
 
 
 def expand(plan, limit):
@@ -31,11 +32,11 @@ def expand(plan, limit):
     require(pos == len(plan), "extra bytes in predicted plan")
 
 
-def forecast(h, args, previous, before, *, failure=None):
+def forecast(h, args, previous, before, *, cache=(), failure=None):
     result = h.work / "predicted"
     result.unlink(missing_ok=True)
     mode = "hashed" if h.incremental_layout else "output"
-    cmd = [*lean_command("LinkPatchForecast"), mode, previous, before, h.work, result, *h.prefix, *args]
+    cmd = [*lean_command("LinkPatchForecast"), *cache, mode, previous, before, h.work, result, *h.prefix, *args]
     run = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
     if failure:
         require(run.returncode > 0 and failure in run.stderr and not result.exists(),
@@ -54,9 +55,20 @@ def step(h, label, value, args=("left.o", "right.o"), **kwargs):
     before = Path(h.trace.links[-1].split()[3])
     previous = h.out.read_bytes()
     require(previous == (before / "out").read_bytes(), "prediction has the wrong predecessor")
-    predicted, writes = forecast(h, args, h.out, before)
+    cache = link_patch_cache.prepare(h.work, before, [*h.prefix, *args])
+    first = len(h.trace.links) == 1
+    if first:
+        def reject(options, reason):
+            forecast(h, args, h.out, before, cache=options, failure=reason)
+
+        link_patch_cache.controls(cache, h.work, reject)
+    predicted, writes = forecast(h, args, h.out, before, cache=cache)
     h.step(label, value, args, **kwargs)
     require(h.out.read_bytes() == predicted, f"{label}: prediction differs from actual output")
+    changed = link_patch_cache.compare(cache, h.work)
+    if first:
+        link_patch_cache.wrong_successor(cache, h.work)
+    require(bool(changed) == bool(h.incremental_layout and writes), f"{label}: unexpected hash refresh")
     snapshot = Path(h.trace.links[-1].split()[3])
     if (snapshot / "observed").exists():
         if h.trace.links[-1].split()[0] == "null":

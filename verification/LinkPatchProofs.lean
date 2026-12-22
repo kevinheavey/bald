@@ -3,6 +3,7 @@ import LinkPatchEvidence
 import LinkPatchReceipt
 import LinkPatchValidate
 import LinkPatchBodies
+import LinkPatchRefreshProofs
 
 open LinkPatch
 
@@ -24,6 +25,20 @@ open LinkPatch
 #guard !Parallel.prepare 4 [⟨3,[1,2],[]⟩]
 #guard !Parallel.prepare 4 [⟨0,[256],[]⟩]
 #guard !Parallel.prepare 4 [⟨0,[5,6],[⟨1,3⟩]⟩]
+
+-- A pair of touching relocations reserves one interval. This also
+-- covers reverse input order and a shorter overlapping range.
+#guard ((Union.collect [⟨9,13⟩,⟨1,9⟩,⟨5,7⟩,⟨14,16⟩]).map (fun w => (w.start,w.stop))) ==
+  [(1,13),(14,16)]
+#guard Decision.decideFor (fun _ => 0)
+  ⟨⟨0,[1,2,3,4,0],Union.collect [⟨1,3⟩,⟨3,4⟩]⟩,false⟩ == .window
+
+private def cacheBytes : ByteArray := ⟨Array.replicate 24 0⟩
+private def entry : Stored.Entry := ⟨"unit",0,0,cacheBytes⟩
+#guard (Stored.patch cacheBytes [entry] [⟨8,1⟩,⟨16,2⟩]).isOk
+#guard !(Stored.patch cacheBytes [entry] [⟨8,1⟩,⟨15,2⟩]).isOk
+#guard !(Stored.patch cacheBytes [entry] [⟨17,1⟩]).isOk
+#guard !(Stored.patch cacheBytes [entry] [⟨8,2^64⟩]).isOk
 
 #guard Partition.work [⟨0,[1,2,3,4,5],[⟨1,3⟩,⟨3,4⟩]⟩] == 2
 #guard Partition.neighbors [⟨0,[1,2],[]⟩,⟨2,[3],[]⟩]
@@ -87,6 +102,8 @@ run_cmd do
       ``Parallel.total, ``Parallel.sound, ``Parallel.Result.produced, ``Parallel.Result.schedule,
       ``Parallel.Result.outside, ``Parallel.Result.byte,
       ``Decision.unchanged_iff, ``Decision.limited, ``Decision.trimmed, ``Decision.exact_queue,
+      ``Union.exact, ``Union.nonempty, ``Union.separated,
+      ``Stored.refreshed, ``Stored.checked, ``Stored.certified, ``Stored.fresh,
       ``Selection.same_iff, ``Selection.safe, ``Selection.execute, ``Selection.readback, ``Selection.repair, ``Selection.agreement,
       ``Selection.indexed_eq, ``Queue.permutation, ``Queue.branch, ``Queue.transfer, ``Queue.applied,
       ``Launch.selected, ``Launch.safe, ``Launch.submitted, ``Launch.count,

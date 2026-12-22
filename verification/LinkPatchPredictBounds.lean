@@ -36,8 +36,9 @@ theorem extent {a b p policy l s} (made : body a b p policy l = .ok s)
   rw [Nat.zero_add] at enough
   cases done
   refine ⟨fits part,enough ?_⟩
+  apply Union.nonempty
   intro w mem
-  obtain ⟨site,_,rfl⟩ := List.mem_map.mp (List.mem_mergeSort.mp mem)
+  obtain ⟨site,_,rfl⟩ := List.mem_map.mp mem
   exact Nat.lt_add_of_pos_right (by cases site.kind.form <;> decide)
 
 end LinkPatch.Predict

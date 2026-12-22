@@ -8,6 +8,7 @@ import subprocess
 from lean_replay import lean_command
 from link_parallel_commit import completions
 from link_history import Elf, assemble, install, mapped, require, symbols
+import link_patch_cache
 
 COUNT = 32
 SIDE = (1 << 16) + 1
@@ -182,8 +183,10 @@ def predict(root):
         for file in INPUTS:
             require((before / file).read_bytes() == (root / name / file).read_bytes(),
                     ("different original object", name, file))
-    subprocess.run([*lean_command("LinkPatchBulk"), old, before, root, root / "predicted",
+    cache = link_patch_cache.prepare(root, before, INPUTS)
+    subprocess.run([*lean_command("LinkPatchBulk"), *cache, old, before, root, root / "predicted",
                     root / "forecast", *INPUTS], check=True, timeout=900)
+    return cache
 
 
 def step(root, threads, linker, observer, revision, expected, first):
@@ -227,9 +230,13 @@ def parallel(root, linker, observer):
     for index, revision in enumerate((0, 1, 0)):
         expected = generate(root, revision)
         if index:
-            predict(root)
+            cache = predict(root)
         for threads in (1, 4):
             step(root, threads, linker, observer, revision, expected, index == 0)
+            if index:
+                for kind in ("ordinary", "observed"):
+                    changed = link_patch_cache.compare(cache, root / f"{kind}-{threads}")
+                    require(changed == COUNT, "wrong number of updated section blobs")
         path = root / f"reference-{index}"
         subprocess.run([*lean_command("LinkReferenceMain"), "-o", path, *INPUTS],
                        cwd=root, check=True)
