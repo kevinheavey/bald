@@ -125,11 +125,6 @@ fn compute_impl<'link>(
 }
 
 type Reuse<'link> = Option<(Hints, Prepared<'link>)>;
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum ThunkAttempt {
-    SkipNear,
-    Full,
-}
 #[derive(Clone, Copy)]
 struct Stubs<'a> {
     islands: &'a bald_veneer_islands::Islands,
@@ -320,12 +315,11 @@ impl<'link> LayoutPlan<'_, '_, 'link> {
             planning.target.arch.is_arm() && !bald_elf_arm::branch::has_j1j2(planning.target.arm_cpu_arch);
         let ranges = veneer::branch_reach(self.retry.aarch64_branch_range, legacy_thumb);
         let range = ranges.ordinary();
-        let mut attempt = ThunkAttempt::SkipNear;
-        let (veneer_plan, mut islands, mut layout, mut route) = loop {
-            let skip_near = attempt == ThunkAttempt::SkipNear;
+        let mut attempt = veneer::Planning::SkipNear;
+        let (islands, mut layout) = loop {
             let stub_ends = patches.stub_ends(files, &planning.sections.placements);
             let view = bald_layout_veneer_view::of(&planning, resolution);
-            let Some(veneer_plan) = veneer::plan(par, files, view, ranges, skip_near, (&stub_ends, self.inputs.folds))?
+            let Some(veneer_plan) = veneer::plan(par, files, view, ranges, attempt, (&stub_ends, self.inputs.folds))?
             else {
                 if !stripped {
                     return Ok(planning);
@@ -342,43 +336,73 @@ impl<'link> LayoutPlan<'_, '_, 'link> {
             };
             let islands = veneer_plan.islands().clone();
             let prepared = retained.take(par, &mut planning, storage);
+            drop(planning);
             let mut layout = self.island_build(resolution, prepared, &islands, patches, false, hints)?;
             let view = bald_layout_veneer_view::of(&layout, resolution);
-            if let Some(route) = veneer::route(par, files, view, range, &veneer_plan, &islands)? {
-                break (veneer_plan, islands, layout, route);
-            }
-            attempt = match attempt {
-                ThunkAttempt::SkipNear => {
-                    // The globals' values are this layout's now: plan again
-                    // on them and the sections of one without islands.
-                    let prepared = retained.take(par, &mut layout, storage);
-                    let none = bald_veneer_islands::Islands::default();
-                    planning = self.island_build(resolution, prepared, &none, patches, stripped, hints)?;
-                    ThunkAttempt::Full
+            let next = if let Some(route) = veneer::route(par, files, view, range, &veneer_plan, &islands)? {
+                let routed = (&veneer_plan, islands, route);
+                match self.settle_islands(resolution, &mut layout, routed, range, retained, patches, hints) {
+                    Ok(islands) => break (islands, layout),
+                    // Only a script moves a veneer out of its branches' reach.
+                    Err(error)
+                        if attempt == veneer::Planning::Roomy || self.options.assign.sections.script.is_none() =>
+                    {
+                        return Err(error);
+                    }
+                    Err(_) => veneer::Planning::Roomy,
                 }
-                ThunkAttempt::Full => {
-                    return Err(bald_error::internal("aarch64 thunks could not route a plan covering every branch"));
-                }
+            } else {
+                attempt.after_route().ok_or_else(|| {
+                    bald_error::internal("aarch64 thunks could not route a plan covering every branch")
+                })?
             };
+            // The globals' values are this layout's now: plan again on them
+            // and the sections of one without islands.
+            attempt = next;
+            let prepared = retained.take(par, &mut layout, storage);
+            let none = bald_veneer_islands::Islands::default();
+            planning = self.island_build(resolution, prepared, &none, patches, stripped, hints)?;
         };
-        drop(planning);
+        if self.options.plt_unwind && !islands.unwind().is_empty() {
+            bald_plt_unwind::ppc64_stubs::bind(&mut layout, islands.unwind().len(), hints.eh_count)?;
+        }
+        Ok(layout)
+    }
+    /// Drop the slots `route` leaves unused, where that keeps every branch
+    /// in reach, and make `layout`'s veneers.
+    #[expect(clippy::too_many_arguments, reason = "the state of one thunk attempt")]
+    fn settle_islands(
+        &self,
+        resolution: &mut Resolution<'link>,
+        layout: &mut Layout<'link>,
+        (veneer_plan, mut islands, mut route): (
+            &veneer::Plan,
+            bald_veneer_islands::Islands,
+            bald_veneer_islands::Route,
+        ),
+        range: i64,
+        retained: &mut Retained<'link>,
+        patches: &errata::Patches,
+        hints: &Hints,
+    ) -> Result<bald_veneer_islands::Islands> {
+        let (par, files, storage) = (self.par, self.inputs.files, self.inputs.storage);
         if let Some(shrunk) = islands.shrink_to(&route)?
             && !islands.slack_is_negligible(&route, &layout.sections.outsecs)
         {
-            let prepared = retained.take(par, &mut layout, storage);
-            layout = self.island_build(resolution, prepared, &shrunk, patches, false, hints)?;
-            let view = bald_layout_veneer_view::of(&layout, resolution);
+            let prepared = retained.take(par, layout, storage);
+            *layout = self.island_build(resolution, prepared, &shrunk, patches, false, hints)?;
+            let view = bald_layout_veneer_view::of(layout, resolution);
             // A script address that depends on a section's size (`ADDR - SIZEOF`)
             // can move a branch back out of range once its islands shrink:
             // keep the reserved islands then.
             let fits = |route: &bald_veneer_islands::Route| shrunk.shrink_to(route).is_ok();
-            if let Some(shrunk_route) = veneer::route(par, files, view, range, &veneer_plan, &shrunk)?.filter(fits) {
+            if let Some(shrunk_route) = veneer::route(par, files, view, range, veneer_plan, &shrunk)?.filter(fits) {
                 (islands, route) = (shrunk, shrunk_route);
             } else {
-                let prepared = retained.take(par, &mut layout, storage);
-                layout = self.island_build(resolution, prepared, &islands, patches, false, hints)?;
-                let view = bald_layout_veneer_view::of(&layout, resolution);
-                route = veneer::route(par, files, view, range, &veneer_plan, &islands)?
+                let prepared = retained.take(par, layout, storage);
+                *layout = self.island_build(resolution, prepared, &islands, patches, false, hints)?;
+                let view = bald_layout_veneer_view::of(layout, resolution);
+                route = veneer::route(par, files, view, range, veneer_plan, &islands)?
                     .ok_or_else(|| bald_error::internal("restoring aarch64 thunks lengthened a branch"))?;
             }
         }
@@ -392,10 +416,7 @@ impl<'link> LayoutPlan<'_, '_, 'link> {
             &route,
             range,
         )?;
-        if self.options.plt_unwind && !islands.unwind().is_empty() {
-            bald_plt_unwind::ppc64_stubs::bind(&mut layout, islands.unwind().len(), hints.eh_count)?;
-        }
-        Ok(layout)
+        Ok(islands)
     }
     fn island_build(
         &self,

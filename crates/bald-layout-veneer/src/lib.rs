@@ -18,12 +18,34 @@ pub fn branch_reach(limit: i64, legacy_thumb: bool) -> BranchReach {
 }
 const REAL_THUNK_MARGIN: u64 = 1024 * 1024;
 const NEAR_SLACK_SHIFT: u32 = 3;
+/// How much of the range a [`Planning::Roomy`] plan leaves free: a quarter.
+const ROOM_SHIFT: u32 = 2;
+/// How cautiously to plan. Each attempt follows the previous one's failure.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Planning {
+    /// Leave out branches well within reach.
+    SkipNear,
+    /// Plan every branch.
+    Full,
+    /// Give a veneer to every branch near the range's end, and place islands
+    /// well within reach. A linker script's body can lengthen branches by
+    /// more than the inserted bytes: they can take a `. = ALIGN(0x200000)`
+    /// past one more boundary.
+    Roomy,
+}
+impl Planning {
+    /// The next attempt after this one could not be routed.
+    pub fn after_route(self) -> Option<Self> {
+        match self {
+            Self::SkipNear => Some(Self::Full),
+            Self::Full => Some(Self::Roomy),
+            Self::Roomy => None,
+        }
+    }
+}
 fn route_group(plan: &Plan, planned: u32, call: &Call) -> anyhow::Result<usize> {
     let group = (planned as usize).checked_sub(1).filter(|&group| group < plan.groups.len()).ok_or_else(|| {
-        bald_error::internal(format!(
-            "aarch64 branch at {:#x} became out of range after its batch was finalized",
-            call.site,
-        ))
+        bald_error::internal(format!("aarch64 branch at {:#x} is routed through no thunk group", call.site))
     })?;
     let island = plan.groups[group];
     let section = plan
@@ -45,7 +67,8 @@ pub struct Plan {
     far: Option<Vec<Vec<Call>>>,
     /// The planning layout's output section addresses and sizes.
     addresses: Vec<(u64, u64)>,
-    /// Branches that could not leave the range were left unplanned.
+    /// Branches that could not leave the range without a script were left
+    /// unplanned.
     skipped_near: bool,
     groups: Vec<IslandRef>,
     /// One plus the index in `groups` of each call's group, or zero.
@@ -61,10 +84,10 @@ pub fn plan(
     files: &[FileRef],
     layout: VeneerLayout<'_, '_>,
     reach: BranchReach,
-    skip_near: bool,
+    planning: Planning,
     (stub_ends, folds): (&[StubEnd], &[SectionFold]),
 ) -> anyhow::Result<Option<Plan>> {
-    plan_spaced(par, files, layout, reach, IslandSpacing(reach.ordinary()), skip_near, (stub_ends, folds))
+    plan_spaced(par, files, layout, reach, IslandSpacing(reach.ordinary()), planning, (stub_ends, folds))
 }
 /// An erratum stub group's output section, start and end, and whether it
 /// precedes the input at its end.
@@ -78,13 +101,14 @@ fn plan_spaced(
     layout: VeneerLayout<'_, '_>,
     reach: BranchReach,
     spacing: IslandSpacing,
-    skip_near: bool,
+    planning: Planning,
     (stub_ends, folds): (&[StubEnd], &[SectionFold]),
 ) -> anyhow::Result<Option<Plan>> {
     let range = reach.ordinary();
     if range <= 0 {
         return Err(bald_error::internal("aarch64 branch range must be positive"));
     }
+    let skip_near = planning == Planning::SkipNear;
     let near_limit = if skip_near { (range as u64) - ((range as u64) >> NEAR_SLACK_SHIFT) } else { 0 };
     let walked = par
         .into_iter(0..files.len())
@@ -115,7 +139,7 @@ fn plan_spaced(
             layout,
             reach.wide().with_ordinary(branches),
             IslandSpacing(short_range),
-            skip_near,
+            planning,
             (stub_ends, folds),
         );
     }
@@ -177,6 +201,8 @@ fn plan_spaced(
     let range = spacing.0 as u64;
     let margin = REAL_THUNK_MARGIN.min(range / 2);
     let leading_reach = range - margin;
+    let room = if planning == Planning::Roomy { range >> ROOM_SHIFT } else { 0 };
+    let (direct, roomy_reach) = (range - room, leading_reach.saturating_sub(room));
     // Zeroed in parallel to spread page faults.
     let mut planned_routes: Vec<u32> = par.into_iter(0..total).map(|_| 0).collect();
     let mut groups = Vec::new();
@@ -239,7 +265,11 @@ fn plan_spaced(
                 .checked_sub(osec.addr)
                 .ok_or_else(|| bald_error::internal("aarch64 branch site precedes its output section"))?;
             // Prefer a forward boundary within reach.
-            let mut group_position = group_boundary(first_offset, leading_reach, below).ok_or_else(|| {
+            let roomy = group_boundary(first_offset, roomy_reach, below).map(|position| (position, roomy_reach));
+            let reached = roomy.or_else(|| {
+                group_boundary(first_offset, leading_reach, below).map(|position| (position, leading_reach))
+            });
+            let (mut group_position, leading_reach) = reached.ok_or_else(|| {
                 anyhow::anyhow!(
                     "{arch} branch at {:#x} to {:#x} is out of range and no thunk \
                          boundary is reachable — an input section exceeds the {range}-byte \
@@ -257,7 +287,7 @@ fn plan_spaced(
             let (needed_calls, count, keys) = loop {
                 let (section, owners, pads, ppc64) = (&section, &allocated, &pads, layout.ppc64.is_some());
                 let (position, end) = (group_position, batch_end);
-                let batch = Batch { section, osec, owners, pads, ppc64, stride, range, lower, end, position };
+                let batch = Batch { section, osec, owners, pads, ppc64, stride, range: direct, lower, end, position };
                 let calls = bins.between(output, lower, batch_end);
                 let ((needed_calls, keys), count, own) = batch.reserve(&mut crossing, |crossing| {
                     let chunk = calls.len().div_ceil(rayon::current_num_threads()).max(1 << 14);
@@ -403,7 +433,7 @@ fn walk_parts(
                     let Some(&planned) = plan.routes[..end].get(index) else {
                         return;
                     };
-                    if planned == 0 && plan.skipped_near {
+                    if planned == 0 {
                         failure = Some(Ok(()));
                         return;
                     }
@@ -531,7 +561,7 @@ fn far_parts(
                     }
                     // Planned calls keep file-relative indices.
                     let planned = plan.routes[call.index as usize + plan.bases[file_idx]];
-                    if planned == 0 && plan.skipped_near {
+                    if planned == 0 {
                         return Ok(None);
                     }
                     let group = route_group(plan, planned, &call)?;
@@ -546,7 +576,7 @@ fn far_parts(
 type Buckets = Vec<Vec<(u64, u64)>>;
 /// Scan a concrete layout and retain only branches that are actually out of
 /// range. Each one uses the forward group chosen during pessimistic planning.
-/// `None` means a branch the plan skipped as near went out of range.
+/// `None` means a branch the plan left without a group went out of range.
 pub fn route(
     par: &bald_par::Par,
     files: &[FileRef],
