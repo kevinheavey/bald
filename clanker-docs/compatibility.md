@@ -474,6 +474,14 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   inflate that table or wrap the location counter at high kernel addresses.
 - A `MEMORY` region declared twice is a warning (lld refuses). Region
   expressions depending on script symbols are unsupported in `TYPE`.
+- `.tbss` takes no room in a `MEMORY` region, as in GNU ld, so the next
+  section can share its address. LLD (23.1.5) moves the region past it, though
+  not the location counter without regions (LLD #80336). A bare-metal script
+  whose startup code uses the memory at `ADDR(.tbss)` as the first thread's
+  live TLS block must reserve it: LLD's layout did so implicitly, and here
+  `.bss` would silently overlap it. picolibc's GNU script does this with a
+  `.tbss_space` section after `.tbss`:
+  `.tbss_space (NOLOAD) : { . = ADDR(.tbss); . = . + SIZEOF(.tbss); }`.
 - A script splitting RELRO into several runs gets one PT_GNU_RELRO (lld 23
   writes one per run); only the first run is protected unless only read-only
   data separates them.
