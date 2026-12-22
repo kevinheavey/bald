@@ -148,8 +148,9 @@ def partLabelsWith (j : Job) (find : LinkPlan.Resolve) (p : Part) (index addr : 
 def partLabels (j : Job) := partLabelsWith j (LinkResolve.lookup j.source.input)
 
 @[inline] def sectionLabels (j : Job) (placed : List Slot := slots j) : List Symbol :=
-  let index := LinkResolve.winners j.source.input
-  placed.flatMap fun s => partLabelsWith j index.find s.part s.index s.base.address
+  let view := j.forLabels
+  let index := LinkResolve.winners view.source.input
+  placed.flatMap fun s => partLabelsWith view index.find s.part s.index s.base.address
 
 def absolutes (j : Job) : List Symbol :=
   j.absolute.filterMap fun a =>

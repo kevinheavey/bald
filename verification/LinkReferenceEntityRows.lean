@@ -77,12 +77,13 @@ theorem label_row (distinct : (j.parts.map (·.block.id)).Nodup) (part : p ∈ j
     exact List.mem_map.mpr ⟨s.part,slot_part slot,lookup_base (b := s.base) ids (List.mem_map_of_mem slot)⟩
   let row := label j sym.name sym.info (s.index+1) addr sym.size
   have present : row ∈ rows j xs := by
-    change labelMatchesBy (winners j.source.input).find p sym at chosen
+    change labelMatchesBy (winners j.forLabels.source.input).find p sym at chosen
     refine List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.mpr ⟨s,slot,?_⟩))
     apply List.mem_append_left
     rw [eq]
     refine List.mem_filterMap.mpr ⟨sym,member,?_⟩
     simp only [chosen,↓reduceIte,row,addr,atSlot]
+    rfl
   obtain ⟨i,_,read,_⟩ := symbol_row ready file present
   exact ⟨s,slot,i,read⟩
 

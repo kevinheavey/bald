@@ -189,8 +189,21 @@ members. A whole archive selects every member.
 This lets a freestanding program use a division helper from `libgcc.a`
 even if another member has relocations outside the static profile.
 Requesting that other member still triggers the relocation error.
-[Tests](../verification/link_reference_lazy.py) check both outcomes,
-group rescans and damage to an unused index entry.
+The [tests](../verification/link_reference_lazy.py) compile 128-bit
+division with GCC, link against the installed archive and run the
+result from Lean, GNU ld and Bald. They also check group rescans,
+an unsupported relocation in a dormant member and damage to an
+unused index entry.
+
+For ordinary extraction, [the queue](../verification/LinkArchiveQueue.lean)
+keeps strong references in demand order and finds the first file
+defining each name as needed. Once a member is selected, each name it defines
+is supplied. This includes names whose first archive provider is
+a different file. The [selection proof](../verification/LinkResolve.lean)
+shows that the queue gives the same ordered list as removing each
+member and restarting the search. The two COMMON upgrade policies
+still search in archive order. They filter out satisfied requests
+using the live definitions for each key.
 
 [Loading](../verification/LinkReferenceLoading.lean) proves that
 selection sees the same objects before and after decoding. Every selected
@@ -964,6 +977,9 @@ local row. For equal global rows the [deduplication proof](../verification/LinkU
 shows that a set used for membership preserves the first occurrence.
 The [audit](../verification/LinkAudit.lean) indexes candidate labels
 by name while retaining every row for the ambiguity and offset checks.
+It computes archive selection once for all labels. The
+[`forLabels` proof](../verification/LinkAudit.lean) shows that the same
+definitions, visibility and symbol lookup apply to every row.
 
 [Runs](../verification/LinkReferenceRuns.lean) group sections by load
 permissions, putting initialized data before NOBITS. A load ends its file

@@ -81,7 +81,7 @@ theorem alias_row (ready : Ready j xs) (file : (image j xs).dir.Present b)
   have id := inside.1
   let row := label j sym.name sym.info (s.index+1) addr sym.size
   have present : row ∈ rows j xs := by
-    change labelMatchesBy (LinkResolve.winners j.source.input).find a.part sym at chosen
+    change labelMatchesBy (LinkResolve.winners j.forLabels.source.input).find a.part sym at chosen
     refine List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.mpr ⟨s,slot,?_⟩))
     refine List.mem_append_right _ (List.mem_flatMap.mpr
       ⟨a,List.mem_filter.mpr ⟨shared,beq_iff_eq.mpr id.symm⟩,?_⟩)

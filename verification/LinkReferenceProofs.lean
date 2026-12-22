@@ -263,6 +263,8 @@ run_cmd do
       ``LinkProperty.keep_nonzero,
       ``LinkFirst.exact, ``LinkFirst.owners_exact,
       ``LinkResolve.competing_indexed, ``LinkResolve.losers_indexed,
+      ``LinkObjects.Job.forLabels_exact,
+      ``LinkResolve.choose_indexed, ``LinkResolve.select_indexed, ``LinkArchiveQueue.exact,
       ``LinkObjects.groupName_source, ``LinkObjects.groupName_small,
       ``LinkObjects.Declarations.group_rows, ``LinkObjects.Declarations.ordinary_rows,
       ``LinkObjects.indexed_declarations, ``LinkObjects.input_facts, ``LinkObjects.loaded_units, ``LinkObjects.indexed_selection,

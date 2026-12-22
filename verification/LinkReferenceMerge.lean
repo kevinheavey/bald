@@ -16,12 +16,13 @@ open LinkObjects LinkPlan LinkResolve Relr.Elf Sharing
 @[inline] def rows (j : Job) (xs : List Alias) : List Symbol :=
   let c := physical j xs
   let l := placement j xs
-  let index := winners j.source.input
+  let view := j.forLabels
+  let index := winners view.source.input
   let located := (slots c).flatMap fun s =>
-    let here := partLabelsWith j index.find s.part s.index s.base.address
+    let here := partLabelsWith view index.find s.part s.index s.base.address
     let others := xs.filter fun a => a.host.block.id == s.part.block.id
     here ++ others.flatMap fun a =>
-      partLabelsWith j index.find a.part s.index (atId l a.part.block.id).address
+      partLabelsWith view index.find a.part s.index (atId l a.part.block.id).address
   located ++ absolutes j ++ j.options.definitions.map (assignedLabel j)
 
 @[inline] def tables (j : Job) (xs : List Alias) : OutputTables :=

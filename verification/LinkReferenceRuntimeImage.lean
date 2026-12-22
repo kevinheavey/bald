@@ -41,8 +41,9 @@ def checkTypes (files : List ByteArray) (i : Input) : ResultOf Unit := do
 
 def tables (j : Job) (ts : List Tls.Slot) (os : List Packing.OutputSection)
     (xs : List Slot) (base symoff : Nat) : OutputTables :=
-  let index := winners j.source.input
-  let tls := ts.indexed.flatMap fun (i,s) => partLabelsWith j index.find s.part i s.base.address
+  let view := j.forLabels
+  let index := winners view.source.input
+  let tls := ts.indexed.flatMap fun (i,s) => partLabelsWith view index.find s.part i s.base.address
   let syms := tls.map (Tls.publish base) ++ sectionLabels j xs ++
     absolutes j ++ j.options.definitions.map (assignedLabel j)
   let locals := syms.filter fun s => s.info < 16

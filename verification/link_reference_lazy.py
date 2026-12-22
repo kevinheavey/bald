@@ -55,3 +55,65 @@ def check_lazy(ref, producers):
         run(ref, "-o", "stale-index", start, corrupt, failure="index mismatch")
         require(not Path("stale-index").exists(), "stale archive index")
     print("Lazy relocation decoding, physical selection and complete archive index checks passed")
+    check_gcc_archive(ref, producers)
+    check_chain(ref, producers)
+
+
+def check_gcc_archive(ref, producers):
+    """Let GCC choose the division helper and supply its installed archive."""
+    start = assemble("libgcc-start", """
+        .globl _start
+        _start: call quotient; mov %eax,%edi; mov $60,%eax; syscall
+    """)
+    run("gcc", "-O2", "-ffreestanding", "-fno-pie", "-ffunction-sections", "-fdata-sections",
+        "-x", "c", "-c", "-o", "divide.o", "-", source="""
+        typedef unsigned __int128 wide;
+        static volatile wide numerator = ((wide)42 << 65) + 64;
+        static volatile wide denominator = (wide)1 << 65;
+        unsigned quotient(void) { return numerator / denominator; }
+    """)
+    library = Path(run("gcc", "-print-libgcc-file-name").strip()).resolve(strict=True)
+    require("__udivti3" in run("nm", "-u", "divide.o"), "missing GCC division helper")
+    inputs = ["--eh-frame-hdr", "--gc-sections", start, "divide.o", library]
+    for _, path in images(ref, producers, "gcc-archive", inputs, 42):
+        table = symbols(path)
+        require("__udivti3" in table and "__modti3" not in table, "division helper selection")
+        stripped(ref, path, inputs)
+    print("Freestanding GCC 128-bit division with the installed libgcc archive passed")
+
+
+def check_chain(ref, producers):
+    # A missing name precedes all the resolvable requests. An early
+    # extraction supplies a second name needed only at the end of the
+    # chain. The archive's first provider for that name must stay lazy.
+    start = assemble("chain-start", """
+        .section .text.dropped,"ax",@progbits
+        call no_provider
+        .text
+        .weak weak_hook
+        .global _start
+        _start:
+            mov $weak_hook,%edi
+            call step0
+            add %eax,%edi
+            mov $60,%eax
+            syscall
+    """)
+    spare = assemble("chain-spare", """
+        .globl extra, weak_hook
+        extra: mov $3,%eax; ret
+        weak_hook: ret
+    """)
+    steps = []
+    for n in range(24):
+        body = f"jmp step{n+1}" if n < 23 else "call extra; add $40,%eax; ret"
+        if n == 7:
+            body += "\n.globl extra\nextra: mov $2,%eax; ret"
+        steps.append(assemble(f"chain-{n}", f".globl step{n}\nstep{n}: {body}"))
+    run("ar", "rcs", "chain.a", spare, *reversed(steps))
+    inputs = ["--gc-sections", start, "chain.a"]
+    for _, path in images(ref, producers, "archive-chain", inputs, 42):
+        table = symbols(path)
+        require("extra" in table and "weak_hook" not in table, "spare member extracted")
+        require(all(f"step{n}" in table for n in range(24)), "missing archive member")
+        stripped(ref, path, inputs)

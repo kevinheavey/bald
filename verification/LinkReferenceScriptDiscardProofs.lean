@@ -21,7 +21,7 @@ theorem exclusions {reg arc gc opt j ps}
     (opt.orphanPolicy = some .error → opt.orphans j.source.input j.parts = []) := by
   obtain ⟨⟨i,parts,abs⟩,read,rest⟩ := bind_read parsed
   rw [read] at decoded
-  dsimp only [selectParts] at rest
+  dsimp only [selectParts,LinkResolve.winners] at rest
   split at rest <;> try contradiction
   obtain ⟨_,_,next⟩ := bind_read rest
   obtain ⟨_,_,test⟩ := bind_read next

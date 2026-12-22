@@ -1,4 +1,5 @@
 import LinkBuckets
+import LinkDefinitionIndex
 import LinkOnce
 import IndexedList
 import DynScriptInsert
@@ -853,16 +854,17 @@ def retainedRoots (s : Source) :=
 
 def selectParts (gc : Bool) (opt : LinkOptions) (mode : ReadMode) (i : Input)
     (parts : List Part) (absolute : List Absolute) : ResultOf Job := do
-  let some d := lookup i (key opt.start.bytes) | throw "entry missing"
+  let index := winners i
+  let some d := index.find (key opt.start.bytes) | throw "entry missing"
   need (valid i) "unresolved symbol or duplicate definition"
   let base : Source := ⟨i, parts.map Part.block, opt.roots i d, gc,opt.excluded i parts⟩
   let s := { base with roots := base.roots ++ (retainedRoots base ++ opt.scriptRoots base parts) }
-  let ids := (kept s (lookup i)).map Block.id
+  let ids := (kept s index.find).map Block.id
   let placed := fun id => id == 0 || ids.contains id || absolute.any (fun sym => sym.defn.sectionId == id)
-  let active := keptBy s (lookup i) Part.block parts
+  let active := keptBy s index.find Part.block parts
   let targets (available owner : Nat → Bool) :=
     let targetPlaced := fun k weak =>
-      match lookup i k with
+      match index.find k with
       | some t => available t.sectionId
       | none => mode != .certificate && weak && weakOnly i k
     active.all fun p =>

@@ -1,6 +1,8 @@
 import Std
 import LinkIndex
 import LinkFirst
+import LinkArchiveQueue
+import LinkBuckets
 
 /-!
 Ordinary ELF names, regular files followed by one indexed archive.
@@ -155,6 +157,49 @@ def choose (mode : ArchiveMode) (live pool : List Object) :=
   else pool.findSome? fun o =>
     (ds.find? fun d => test (d,o)).map (·, o)
 
+/-- The answer from another selected file is independent of the archive
+member under consideration. Find outstanding demands once per pull.
+Keep both the member and the reference order of the original search. -/
+def indexedChoice (mode : ArchiveMode) (live pool : List Object) :=
+  let t := LinkBuckets.build Defn.key (live.flatMap Object.defs)
+  let ds := (demands mode live).filter fun d =>
+    !d.ref.weak && !((LinkBuckets.get t d.ref.key).any (answers d))
+  let accepts := fun (d : Demand) (o : Object) =>
+    availableLater mode d o &&
+      o.defs.any (fun x => answers d x && (!d.upgrade || mode != .gnu || x.kind != 2))
+  if mode == .lazy then ds.findSome? fun d =>
+    (pool.find? (accepts d)).map (d, ·)
+  else pool.findSome? fun o =>
+    (ds.find? fun d => accepts d o).map (·, o)
+
+private theorem answers_indexed (os : List Object) (d : Demand) :
+    (LinkBuckets.get (LinkBuckets.build Defn.key (os.flatMap Object.defs))
+      d.ref.key).any (answers d) = os.any (fun x => x.defs.any (answers d)) := by
+  simp only [LinkBuckets.exact_rows,List.any_filter,List.any_flatMap,answers,
+    ← Bool.and_assoc,Bool.and_self]
+  rfl
+
+private theorem firstDemand {α β : Type} (p : α → Bool) (q : α → β → Bool)
+    (xs : List α) (ys : List β) :
+    (xs.findSome? fun x => (ys.find? fun y => p x && q x y).map (x, ·)) =
+      ((xs.filter p).findSome? fun x => (ys.find? (q x)).map (x, ·)) := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    cases h : p x <;> simp [List.findSome?_cons,h,ih]
+
+@[csimp] theorem choose_indexed : choose = indexedChoice := by
+  funext mode live pool
+  simp only [choose,indexedChoice,eligible,answers_indexed]
+  split
+  · simpa only [Bool.and_assoc] using
+    firstDemand (fun d => !d.ref.weak && !(live.any fun x => x.defs.any (answers d)))
+      (fun d o => availableLater mode d o &&
+        o.defs.any (fun x => answers d x && (!d.upgrade || mode != .gnu || x.kind != 2))) (demands mode live) pool
+  · have test (a b : Bool) : decide (a = true ∧ b = true) = (a && b) := by
+      cases a <;> cases b <;> rfl
+    simp only [List.find?_filter,test,Bool.and_assoc]
+
 def next (mode : ArchiveMode) (live pool : List Object) : Option Object :=
   (choose mode live pool).map Prod.snd
 
@@ -167,6 +212,73 @@ def drain (mode : ArchiveMode) : Nat → List Object → List Object → List Ob
 
 def select (i : Input) : List Object :=
   drain i.mode i.archive.length i.regular i.archive
+
+private def archiveKeys (o : Object) := o.defs.map Defn.key
+private def archiveNeeds (o : Object) := (o.refs.filter fun r => !r.weak).map Ref.key
+
+private theorem next_lazy (live pool : List Object) :
+    next .lazy live pool = (live.flatMap archiveNeeds).findSome?
+      (LinkArchiveQueue.request archiveKeys live pool) := by
+  let offer := fun d : Demand => (pool.find? fun o => eligible .lazy live (d,o)).map (d, ·)
+  have owns (k : Nat) : LinkArchiveQueue.owns archiveKeys k = provides k := by
+    funext x
+    simp [archiveKeys,LinkArchiveQueue.owns,provides,List.any_map,Function.comp_def]
+  have single (o : Object) (rs : List Ref) :
+      ((rs.map fun r => Demand.mk o r false).findSome? offer).map Prod.snd =
+        ((rs.filter fun r => !r.weak).map Ref.key).findSome?
+          (LinkArchiveQueue.request archiveKeys live pool) := by
+    induction rs with
+    | nil => rfl
+    | cons r rs ih =>
+      have row : (offer ⟨o,r,false⟩).map Prod.snd =
+          if r.weak then none else LinkArchiveQueue.request archiveKeys live pool r.key := by
+        have ans : answers ⟨o,r,false⟩ = fun x => x.key == r.key := by
+          funext x
+          simp [answers]
+        have elig (x : Object) : eligible .lazy live (⟨o,r,false⟩,x) =
+            (!r.weak && !(live.any (provides r.key)) && provides r.key x) := by
+          simp [eligible,availableLater,ans]
+          rfl
+        simp only [offer,elig,LinkArchiveQueue.request,owns,Option.map_map]
+        cases r.weak <;> cases live.any (provides r.key) <;> simp [Function.comp_def]
+      rw [List.map_cons,← List.singleton_append,List.findSome?_append,Option.map_or,ih]
+      rw [List.findSome?_singleton,row]
+      cases w : r.weak <;> simp [w,List.findSome?_cons]
+      cases LinkArchiveQueue.request archiveKeys live pool r.key <;> rfl
+  have all (os : List Object) :
+      ((demands .lazy os).findSome? offer).map Prod.snd =
+        (os.flatMap archiveNeeds).findSome? (LinkArchiveQueue.request archiveKeys live pool) := by
+    induction os with
+    | nil => rfl
+    | cons o os ih =>
+      simp only [demands,List.flatMap_cons,beq_self_eq_true,ite_true,
+        List.findSome?_append,Option.map_or,single]
+      rw [← ih]
+      rfl
+  exact all live
+
+def indexedSelect (i : Input) :=
+  if i.archive.isEmpty then i.regular
+  else if i.mode == .lazy then LinkArchiveQueue.select archiveKeys archiveNeeds i.regular i.archive
+  else drain i.mode i.archive.length i.regular i.archive
+
+@[csimp] theorem select_indexed : select = indexedSelect := by
+  funext i
+  unfold select indexedSelect
+  split
+  · rename_i empty
+    rw [List.isEmpty_iff.mp empty]
+    rfl
+  split
+  · rename_i ordinary
+    rw [beq_iff_eq.mp ordinary]
+    symm
+    apply LinkArchiveQueue.exact
+    · intros; rfl
+    · intro n live pool
+      rw [drain,next_lazy]
+      cases (live.flatMap archiveNeeds).findSome? (LinkArchiveQueue.request archiveKeys live pool) <;> rfl
+  · rfl
 
 /-! ## Whole-group elimination after extraction -/
 
