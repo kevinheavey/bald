@@ -1,5 +1,5 @@
 #!/usr/bin/env -S uv run --managed-python --python 3.13 --script
-"""Randomized runtime differential testing of ELF links on eight architectures.
+"""Randomized runtime differential testing of ELF links on nine architectures.
 
 Each seed generates a small C program of one *family*, compiles it once per
 target, links it with GNU ld, the pinned LLD, and Bald in both personalities
@@ -20,6 +20,11 @@ compares what the programs print:
   init     constructors and destructors with priorities, `.init_array`,
            `.fini_array`, `.ctors`, `.dtors` and `.preinit_array` entries, and
            pointers into merged strings and constants with addends.
+  relax    RISC-V only (RV64 and RV32): assembly whose calls, data, TLS and
+           absolute addresses sit at the limits linker relaxation tests, linked
+           directly, through `-r`, and by a script with SUBALIGN. The program
+           checks every value and alignment itself and exits with the number of
+           the first check that fails.
 
 Executables are linked static, static-pie, PIE or non-PIE, or with part of the
 program in a shared library. Every module of one program is linked by the same
@@ -32,6 +37,9 @@ behaviour, and Bald's LLD personality follows GNU ld on purpose in places (it
 runs `.ctors`, which LLD drops). A seed whose GNU
 ld program fails, or whose oracle and GNU ld disagree, is skipped. ppc64 is
 ELFv1, which LLD does not link, so it is checked in the GNU personality only.
+A `relax` program that GNU ld's plain link runs correctly must also run when Bald
+links it with the seed's options, whatever GNU ld makes of them (it can refuse
+its own `-r` output); Bald as ld.lld may refuse what LLD refuses.
 Static-pie needs the target's `rcrt1.o`; without it those seeds are skipped.
 
 A failing seed keeps WORK/TARGET/FAMILY/SEED with the sources, `commands.sh`
@@ -78,6 +86,8 @@ class Target:
     far: tuple[int, ...] = ()  # distances from .text that probe the branch range
     cflag_variants: tuple[tuple[str, ...], ...] = ((),)
     tls_dialects: tuple[str, ...] = ("",)
+    families: tuple[str, ...] = ("thunks", "dynamic", "tls", "init")
+    bits: int = 64  # word size, for the families written in assembly
 
     @property
     def cc(self) -> str:
@@ -108,7 +118,11 @@ TARGETS = {
                text_base=0x10000000, far=(0x100000, 0x1FF0000, 0x2000000, 0x2010000, 0x4000000)),
         Target("riscv64", "riscv64-linux-gnu-", "riscv64",
                "binutils-2.44-riscv64-linux-gnu/bin/riscv64-linux-gnu-ld",
-               text_base=0x10000, far=(0xFF000, 0x100000, 0x101000, 0x200000, 0x8000000, 0x7FF00000)),
+               text_base=0x10000, far=(0xFF000, 0x100000, 0x101000, 0x200000, 0x8000000, 0x7FF00000),
+               families=("thunks", "dynamic", "tls", "init", "relax")),
+        # Freestanding programs only: the RV64 toolchain has no RV32 C library.
+        Target("riscv32", "riscv64-linux-gnu-", "riscv32",
+               "binutils-2.44-riscv64-linux-gnu/bin/riscv64-linux-gnu-ld", families=("relax",), bits=32),
         Target("s390x", "s390x-linux-gnu-", "s390x", "binutils-2.44-cross/bin/s390x-linux-gnu-ld",
                text_base=0x1000000, far=(0x100000, 0x1000000, 0x10000000)),
     )
@@ -154,6 +168,11 @@ class Unit:
     name: str
     source: str
     cflags: list[str]
+    suffix: str = "c"
+
+    @property
+    def file(self) -> str:
+        return f"{self.name}.{self.suffix}"
 
 
 @dataclass
@@ -164,7 +183,8 @@ class Module:
     ldflags: list[str] = field(default_factory=list)
     deps: list[str] = field(default_factory=list)
     layout: list[str] = field(default_factory=list)  # left out of the oracle link
-    partial: int = 0  # combine this many leading units with `ld -r` first
+    partial: int = 0  # combine this many leading units with `ld -r` first; not for an oracle
+    lld_layout: list[str] = field(default_factory=list)  # more layout flags, for the lld flavor only
 
     @property
     def output(self) -> str:
@@ -176,6 +196,7 @@ class Program:
     units: list[Unit]
     modules: list[Module]  # the executable last
     files: dict[str, str] = field(default_factory=dict)  # version scripts and the like
+    checked: bool = False  # the program verifies itself, so any success is the right answer
 
     def static_pie(self) -> bool:
         return any("-static-pie" in m.ldflags for m in self.modules)
@@ -498,7 +519,185 @@ def gen_init(r: random.Random, t: Target) -> Program:
     return Program(units, split_shared(r, [u.name for u in units], mode, ldflags))
 
 
-FAMILIES = {"thunks": gen_thunks, "dynamic": gen_dynamic, "tls": gen_tls, "init": gen_init}
+# --------------------------------------------------------------------------- family: relax
+
+# Padding that leaves a call near the reach of c.j/c.jal (2 KiB) or jal (1 MiB), or
+# data near the edge of the window gp reaches (4 KiB around .sdata + 0x800).
+CODE_GAPS = (0, 2, 4, 6, 30, 2030, 2040, 2044, 2046, 2048, 2050, 4080, 4094, 4096, 4098)
+FAR_GAPS = (524288, 1048500, 1048550, 1048560, 1048570, 1048574, 1048576, 1048578, 1048590, 1048700)
+DATA_GAPS = (0, 1, 2, 8, 100, 1000, 2000, 2030, 2040, 2047, 2048, 2056, 4090, 4096, 4100, 60000)
+TLS_GAPS = (0, 8, 2000, 2036, 2040, 2044, 2048, 2052, 4096)
+ABSOLUTES = (0, 1, 16, 2044, 2047, 2048, 2049, 4095, 4096, 0x1F7FF, 0x1F800, 0x1FFFF, 0x20000, 0x7FFF0000,
+             0x7FFFF000, -1, -2048, -2049)
+
+# Points gp at its symbol and tp at the TLS initialization image, which PT_TLS locates
+# (no thread is ever started, so the image itself serves as the block).
+RELAX_START = """\
+ .section .text.start,"ax",@progbits
+ .globl _start, fail
+_start:
+ .option push
+ .option norelax
+ lla gp, __global_pointer$
+ .option pop
+{tls} call {checks}
+ li a0, 0
+fail:
+ li a7, 93
+ ecall
+"""
+RELAX_TLS = """\
+ lui a0, %tprel_hi(tv0)
+ lla a0, __ehdr_start
+ {load} a1, {phoff}(a0)
+ add a0, a0, a1
+1: lw a1, 0(a0)
+ li a2, 7
+ beq a1, a2, 2f
+ addi a0, a0, {phentsize}
+ j 1b
+2: {load} tp, {vaddr}(a0)
+"""
+RELAX_SCRIPT = """\
+ENTRY(_start)
+SECTIONS {{
+  . = {base:#x} + SIZEOF_HEADERS;
+  .note : {{ *(.note.*) }}
+  .text : SUBALIGN({subalign}) {{ *(.text.start) *(.text .text.*) }}
+  . = ALIGN(0x1000);
+  .rodata : {{ *(.srodata .srodata.*) *(.rodata .rodata.*) }}
+  . = ALIGN(0x1000);
+  .tdata : {{ *(.tdata .tdata.*) }}
+  .got : {{ *(.got.plt) *(.got) }}
+  .sdata : {{ __global_pointer$ = . + 0x800; *(.sdata .sdata.*) }}
+  .data : {{ *(.data .data.*) }}
+  .sbss : {{ *(.sbss .sbss.*) }}
+  .bss : {{ *(.bss .bss.*) }}
+}}
+"""
+
+
+def gen_relax(r: random.Random, t: Target) -> Program:
+    word, store = ("ld", "sd") if t.bits == 64 else ("lw", "sw")
+    n = r.randint(1, 4)
+    compressed = [r.random() < 0.8 for _ in range(n)]
+    text: list[list[str]] = [[] for _ in range(n)]
+    data: list[list[str]] = [[] for _ in range(n)]
+
+    def gap(unit: int, size: int) -> str:
+        return f" .space {size if compressed[unit] else (size + 3) & ~3}\n" if size else ""
+
+    # Functions return a0 + VALUE, plus their own misalignment.
+    functions = []
+    far = 5
+    for i in range(r.randint(4, 14)):
+        unit, power = r.randrange(n), r.choice((1, 1, 2, 3, 4, 6))
+        size = r.choice(CODE_GAPS + FAR_GAPS) if far else r.choice(CODE_GAPS)
+        far -= size in FAR_GAPS
+        value = r.randint(1, 2000)
+        before, after = r.random() < 0.6, r.random() < 0.4
+        power = power if compressed[unit] else max(power, 2)
+        text[unit].append(
+            f' .section .text.{r.choice((f"f{i}", "x"))},"ax",@progbits\n{gap(unit, size) if before else ""}'
+            f" .p2align {power}\n .globl fn{i}\n .type fn{i}, @function\nfn{i}:\n auipc t0, 0\n"
+            f" andi t0, t0, {(1 << power) - 1}\n add a0, a0, t0\n addi a0, a0, {value}\n ret\n"
+            f'{gap(unit, size) if after else ""}')
+        functions.append(value)
+
+    variables = []  # (value of the first word, of the second, writable)
+    for i in range(r.randint(3, 10)):
+        section, flags = r.choice(((".sdata", '"aw"'), (".data", '"aw"'), (".sbss", '"aw", @nobits'),
+                                   (".srodata", '"a"'), (".rodata", '"a"')))
+        value = 0 if section == ".sbss" else r.randint(1, 2**31 - 1)
+        second = 0 if section == ".sbss" else i + 1
+        body = " .space 8" if section == ".sbss" else f" .word {value}, {second}"
+        data[r.randrange(n)].append(
+            f" .section {section}, {flags}\n .space {r.choice(DATA_GAPS)}\n .p2align {r.choice((2, 3, 4, 6))}\n"
+            f" .globl dv{i}\ndv{i}:\n{body}\n")
+        variables.append((value, second, "ro" not in section))
+    threads = []
+    for i in range(r.randint(0, 4)):
+        value = r.randint(1, 2**30)
+        data[r.randrange(n)].append(
+            f' .section .tdata, "awT", @progbits\n .space {r.choice(TLS_GAPS)}\n .p2align {r.choice((2, 3, 4))}\n'
+            f" .globl tv{i}\ntv{i}: .word {value}\n")
+        threads.append(value)
+    absolutes = [r.choice(ABSOLUTES) for _ in range(r.randint(0, 4))]
+
+    number = 0
+
+    def expect(value: int) -> str:
+        """Leave through `fail` with the check's number unless a0 holds VALUE."""
+        nonlocal number
+        number = number % 255 + 1
+        return (f" li a1, {value}\n beq a0, a1, 9f\n li a0, {number}\n lui t1, %hi(fail)\n jr %lo(fail)(t1)\n9:\n")
+
+    def check() -> str:
+        kind = r.choices(("call", "data", "tls", "absolute", "align"), (50, 30, 10, 10, 15))[0]
+        if kind == "call":
+            i = r.randrange(len(functions))
+            how = r.choice(("call", "call", "call", "call", "plt", "la", "lla", "tail", "branch"))
+            jump = {"call": f" call fn{i}\n", "plt": f" call fn{i}@plt\n", "la": f" la t1, fn{i}\n jalr t1\n",
+                    "lla": f" lla t1, fn{i}\n jalr t1\n", "tail": f" lla ra, 8f\n tail fn{i}\n8:\n",
+                    "branch": f" beqz zero, 7f\n ebreak\n7: call fn{i}\n"}[how]
+            return " li a0, 7\n" + jump + expect(functions[i] + 7)
+        if kind == "data":
+            i = r.randrange(len(variables))
+            value, second, writable = variables[i]
+            how = r.choice(("lla", "la", "abs", "abs-low", "pcrel", "addend", "store"))
+            if how == "store" and writable:
+                new = r.randint(1, 9999)
+                return (f" lw a2, dv{i}\n li a3, {new}\n sw a3, dv{i}, t0\n lui a5, %hi(dv{i})\n"
+                        f" lw a0, %lo(dv{i})(a5)\n sw a2, %lo(dv{i})(a5)\n" + expect(new)
+                        + f" lw a0, dv{i}\n" + expect(value))
+            return {"lla": f" lla a0, dv{i}\n lw a0, 0(a0)\n", "la": f" la a0, dv{i}\n lw a0, 0(a0)\n",
+                    "abs-low": f" lui a0, %hi(dv{i})\n lw a0, %lo(dv{i})(a0)\n", "pcrel": f" lw a0, dv{i}\n",
+                    "addend": f" lui a0, %hi(dv{i}+4)\n lw a0, %lo(dv{i}+4)(a0)\n",
+                    }.get(how, f" lui a0, %hi(dv{i})\n addi a0, a0, %lo(dv{i})\n lw a0, 0(a0)\n"
+                    ) + expect(second if how == "addend" else value)
+        if kind == "tls" and threads:
+            i = r.randrange(len(threads))
+            high = f" lui a0, %tprel_hi(tv{i})\n add a0, a0, tp, %tprel_add(tv{i})\n"
+            return r.choice((high + f" addi a0, a0, %tprel_lo(tv{i})\n lw a0, 0(a0)\n",
+                             high + f" lw a0, %tprel_lo(tv{i})(a0)\n",
+                             f" la.tls.ie a0, tv{i}\n add a0, a0, tp\n lw a0, 0(a0)\n")) + expect(threads[i])
+        if kind == "absolute" and absolutes:
+            i = r.randrange(len(absolutes))
+            return f" lui a0, %hi(ab{i})\n addi a0, a0, %lo(ab{i})\n" + expect(absolutes[i])
+        align = r.choice((8, 16, 32, 64))
+        return f" .balign {align}\n auipc a0, 0\n andi a0, a0, {align - 1}\n" + expect(0)
+
+    for unit in range(n):
+        body = "".join(check() for _ in range(r.randint(3, 12)))
+        onward = f" call check{unit + 1}\n" if unit + 1 < n else ""
+        text[unit].insert(r.randint(0, len(text[unit])),
+                          f' .section .text.c{unit},"ax",@progbits\n .globl check{unit}\n'
+                          f" .balign {r.choice((2, 4, 16)) if compressed[unit] else 4}\ncheck{unit}:\n"
+                          f" addi sp, sp, -16\n {store} ra, 8(sp)\n{body}{onward} {word} ra, 8(sp)\n"
+                          f" addi sp, sp, 16\n ret\n"
+                          + (gap(unit, r.choice(CODE_GAPS)) if r.random() < 0.5 else ""))
+    offsets = dict(phoff=32, phentsize=56, vaddr=16) if t.bits == 64 else dict(phoff=28, phentsize=32, vaddr=8)
+    start = RELAX_START.format(tls=RELAX_TLS.format(load=word, **offsets) if threads else "", checks="check0")
+    units = [Unit(f"u{k}", (start if k == 0 else "") + "".join(text[k] + data[k]),
+                  [f"-march=rv{t.bits}{'gc' if compressed[k] else 'g'}", f"-mabi={'lp64d' if t.bits == 64 else 'ilp32d'}"],
+                  "s") for k in range(n)]
+
+    exe = Module("exe", [u.name for u in units])
+    exe.ldflags = ["-static", "-nostdlib", f"-march=rv{t.bits}gc", units[0].cflags[1]]
+    exe.ldflags += [f"-Wl,--defsym=ab{i}={value & (2**t.bits - 1):#x}" for i, value in enumerate(absolutes)]
+    exe.layout = [f"-Wl,{flag}" for flag in ("--no-relax", "--gc-sections", "--emit-relocs", "-z,separate-code",
+                                              "--sort-section=alignment") if r.random() < 0.2]
+    exe.lld_layout = [f"-Wl,{flag}" for flag, odds in (("--relax-gp", 0.7), ("--icf=all", 0.2)) if r.random() < odds]
+    exe.partial = n if r.random() < 0.4 else 0
+    program = Program(units, [exe], checked=True)
+    if r.random() < 0.4:
+        program.files["script.ld"] = RELAX_SCRIPT.format(base=r.choice((0x10000, 0x11000, 0x1E000, 0x400000)),
+                                                         subalign=r.choice((4, 8, 16, 32, 64, 256)))
+        exe.layout.append("-Wl,-T,script.ld")
+    return program
+
+
+FAMILIES = {"thunks": gen_thunks, "dynamic": gen_dynamic, "tls": gen_tls, "init": gen_init, "relax": gen_relax}
 
 
 def generate(family: str, target: Target, seed: int) -> Program:
@@ -542,8 +741,8 @@ class Session:
         for name, text in program.files.items():
             (self.d / name).write_text(text)
         for unit in program.units:
-            (self.d / f"{unit.name}.c").write_text(unit.source)
-            p = self.sh([self.target.cc, "-c", f"{unit.name}.c", "-o", f"{unit.name}.o", *unit.cflags])
+            (self.d / unit.file).write_text(unit.source)
+            p = self.sh([self.target.cc, "-c", unit.file, "-o", f"{unit.name}.o", *unit.cflags])
             if p.returncode:
                 return p.stderr
         return None
@@ -554,7 +753,7 @@ class Session:
         driver = [self.target.cc, f"-fuse-ld={flavor}", f"-B{self.linkers / linker}/"]
         for module in program.modules:
             inputs = [f"{u}.o" for u in module.units]
-            if module.partial:
+            if module.partial and layout:
                 partial = f"{out}/{module.name}-r.o"
                 p = self.sh([str(self.linkers / linker / f"ld.{flavor}"), "-r", "-o", partial, *inputs[:module.partial]])
                 if p.returncode:
@@ -564,7 +763,7 @@ class Session:
             if module.shared:
                 args += ["-shared", f"-Wl,-soname,{module.output}"]
             if layout:
-                args += module.layout
+                args += module.layout + (module.lld_layout if flavor == "lld" else [])
             args += [f"-L{out}"] + [f"-l{dep}" for dep in module.deps]
             p = self.sh(args)
             if p.returncode:
@@ -581,11 +780,15 @@ def succeeded(result: str | None) -> bool:
     return bool(result) and result.startswith("rc=0 ")
 
 
-def judge(results: dict[str, str], lld_target: bool) -> tuple[str, str]:
-    """The verdict for one program from each linker's result (`oracle` when the family has one)."""
+def judge(results: dict[str, str], lld_target: bool, checked: bool = False) -> tuple[str, str]:
+    """The verdict for one program from each linker's result (`oracle` when the family has one).
+
+    A CHECKED program verifies itself, so its oracle alone says that it is valid."""
     expected = results.get("oracle", results["gnu"])
     if not succeeded(expected) and "oracle" in results:
         return "skip", "the oracle program failed"
+    if checked:
+        results = {**results, "gnu": expected}
     if not succeeded(results["gnu"]):
         return "skip", "GNU ld refused the link" if results["gnu"].startswith("LINKFAIL") else "GNU ld's program failed"
     if results["gnu"] != expected:
@@ -634,11 +837,11 @@ def run_job(job: Job) -> tuple[str, str, int, str, str]:
         if error:
             return (*key, "skip", "the compiler failed")
         results = {}
-        if any(m.layout for m in program.modules):
+        if program.checked or any(m.layout for m in program.modules):
             results["oracle"] = session.link_and_run(program, "gnu", "oracle", layout=False)
         for linker in ("gnu", "bald-bfd") + (("lld", "bald-lld") if target.lld else ()):
             results[linker] = session.link_and_run(program, linker, linker)
-        verdict, detail = judge(results, target.lld)
+        verdict, detail = judge(results, target.lld, program.checked)
     finally:
         session.log.close()
     if verdict == "fail":
@@ -693,6 +896,8 @@ def main() -> int:
         linkers = stage(args.work, target, args.bald.resolve(), gnu, lld)
         static_pie = has_static_pie(target)
         for family in selection(args.family, FAMILIES):
+            if family not in target.families:
+                continue
             for seed in range(args.seed, args.seed + args.seeds):
                 jobs.append(Job(family, name, seed, str(args.work), str(linkers), static_pie, args.keep))
     counts: dict[tuple[str, str], dict[str, int]] = {}

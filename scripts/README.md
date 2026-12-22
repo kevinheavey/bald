@@ -753,13 +753,13 @@ filesystems; `--readdir-delay S` holds a forked link's teardown open. It exits
 
 ## Runtime differential fuzzing
 
-`difftest-elf-runtime.py` generates small C programs from a seed, links each
+`difftest-elf-runtime.py` generates small programs from a seed, links each
 with GNU ld, the pinned LLD, and Bald as `ld.bfd` and as `ld.lld`, runs every
 program (under qemu-user off x86-64) and compares what they print. It covers
 x86-64, AArch64, Arm, PowerPC, ppc64 (GNU personality only: ELFv1), ppc64le,
 RISC-V and s390x, skipping a target whose cross GCC, sysroot, qemu or `ld` is
 missing (`scripts/provision-test-env.sh` installs them all). Programs come in
-four families:
+five families:
 
 | Family | What the programs exercise |
 | --- | --- |
@@ -767,8 +767,15 @@ four families:
 | `dynamic` | An executable and up to three shared libraries: interposition, copy relocations, versions, protected visibility, IFUNC, cross-module TLS, weak undefined symbols, pointer equality. |
 | `tls` | TLS alignment up to 256 bytes, every TLS model and descriptors, three threads, IFUNC address equality, `ld -r` first. |
 | `init` | Constructor and destructor order with priorities and legacy `.ctors`/`.dtors`, `.preinit_array`, and pointers into merged strings. |
+| `relax` | RV64 and RV32 only, in assembly: calls, data, TLS and absolute addresses at the limits linker relaxation tests, and code alignment, linked directly, through `ld -r`, and by a script with `SUBALIGN`. |
 
-Each family also varies static, static-pie, PIE and non-PIE executables, or
+`relax` programs check every value and alignment themselves and exit with the
+number of the first failed check. If GNU ld's plain link of one works, Bald's
+must too, whatever GNU ld makes of the seed's options: it can refuse its own
+`-r` output. The bugs this family is for need a rare layout, so give it a few
+hundred seeds (`--target riscv64,riscv32 --family relax --seeds 300`).
+
+Each other family also varies static, static-pie, PIE and non-PIE executables, or
 part of the program in a shared library. Bald as `ld.bfd` must print what GNU
 ld's program prints. Bald as `ld.lld` may print what either reference's
 program prints, or refuse a link LLD refuses: Bald's LLD personality follows

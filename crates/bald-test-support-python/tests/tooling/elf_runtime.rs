@@ -37,6 +37,28 @@ fn verdicts_follow_the_reference_rules() {
     }
 }
 
+/// A program that checks itself needs only its oracle to run: GNU ld's result
+/// with the seed's options does not excuse Bald's.
+#[test]
+#[ignore = "requires the validation Python toolchain"]
+fn a_checked_program_does_not_depend_on_gnu_ld() {
+    let ok = "rc=0  ";
+    let wrong = "rc=3  ";
+    let refused = "LINKFAIL exe: padding";
+    let cases = json!([
+        [{"oracle": ok, "gnu": refused, "bald-bfd": ok, "lld": ok, "bald-lld": ok}, "pass"],
+        [{"oracle": ok, "gnu": refused, "bald-bfd": refused, "lld": ok, "bald-lld": ok}, "fail"],
+        [{"oracle": ok, "gnu": wrong, "bald-bfd": wrong, "lld": ok, "bald-lld": ok}, "fail"],
+        [{"oracle": ok, "gnu": ok, "bald-bfd": ok, "lld": wrong, "bald-lld": wrong}, "fail"],
+        [{"oracle": ok, "gnu": ok, "bald-bfd": ok, "lld": refused, "bald-lld": refused}, "pass"],
+        [{"oracle": wrong, "gnu": ok, "bald-bfd": wrong, "lld": ok, "bald-lld": ok}, "skip"],
+    ]);
+    let verdicts = runtime("result = [runtime.judge(results, True, True)[0] for results, _ in data]", cases.clone());
+    for (case, verdict) in cases.as_array().unwrap().iter().zip(verdicts.as_array().unwrap()) {
+        assert_eq!(*verdict, case[1], "{case}");
+    }
+}
+
 /// A seed names one program on every host, its modules list every unit once
 /// with the executable last, and no family emits a TLS access that is only
 /// valid within one module where the variable may live in another.
@@ -47,8 +69,8 @@ fn generated_programs_are_reproducible_and_well_formed() {
         r#"
 from dataclasses import asdict
 problems = []
-for family in runtime.FAMILIES:
-    for target in runtime.TARGETS.values():
+for target in runtime.TARGETS.values():
+    for family in target.families:
         for seed in range(25):
             program = runtime.generate(family, target, seed)
             where = f"{family}/{target.name}/{seed}"
@@ -64,6 +86,8 @@ for family in runtime.FAMILIES:
                     problems.append(f"{where}: {module.name} needs a later module")
             if family == "thunks" and not exe.layout:
                 problems.append(f"{where}: no far sections")
+            if program.checked != (family == "relax"):
+                problems.append(f"{where}: only relax programs check themselves")
             across = family == "dynamic" or (family == "tls" and libraries)
             local = ("-ftls-model=local-dynamic", "-ftls-model=local-exec")
             if across and any(flag in local for u in program.units for flag in u.cflags):
