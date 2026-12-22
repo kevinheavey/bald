@@ -61,7 +61,7 @@ def decision (p : Inputs) (k : Nat) (cur : Cursor) : Resolution InputSymbolId :=
   else if g.rank.val = 0 then .missing
   else match g.def with
     | .Section id => .resolved id
-    | .Common size align => .resolved (p.symbol (Common.defn ⟨k,[],size.val,align.val⟩))
+    | .Common size align => .resolved (p.symbol (Common.defn ⟨k,[],size.val,align.val,false⟩))
     | _ => .missing
 
 def expected (p : Inputs) (b : Binding) : Resolution InputSymbolId :=

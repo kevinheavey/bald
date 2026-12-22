@@ -32,13 +32,13 @@ theorem ordinary {r : Request} {j : Job} (ready : prepare r = .ok j) (k : Nat) (
         omega
     right
     simp only [Winning.physical,fromSymbol,Bool.and_eq_true,bne_iff_ne]
-    exact ⟨by omega, by rw [(LinkIndex.split bound).2]; exact reg⟩
+    exact ⟨by omega, by rw [(LinkIndex.split bound).2]; exact fun eq => reg (LinkIndex.isCommon_iff.mpr (.inl eq))⟩
   · simp [yes] at no
 
 inductive Selected (p : Inputs) (k : Nat) : Option Defn → Definition → Std.U8 → Prop
   | missing : Selected p k none p.initial.def 0#u8
   | regular (d : Defn) (source : Ordinary d) : Selected p k (some d) (.Section (p.symbol d)) (if d.weak then 1#u8 else 3#u8)
-  | common (size align : Nat) : Selected p k (some (Common.defn ⟨k,[],size,align⟩))
+  | common (size align : Nat) : Selected p k (some (Common.defn ⟨k,[],size,align,false⟩))
       (.Common (scalar size) (scalar align)) 2#u8
 
 structure Returned (p : Inputs) (k : Nat) (b : LinkResolve.Binding) (cur : Cursor) : Prop where

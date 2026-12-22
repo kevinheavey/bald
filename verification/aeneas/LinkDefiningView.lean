@@ -60,7 +60,7 @@ inductive View (r : Request) (j : Job) (k : Nat) : Option Defn → Definition �
   | missing : View r j k none .WeakUndef 0#u8
   | regular (d : Defn) (origin : Ordinary d) :
       View r j k (some d) (definition (symbol r j d)) (if d.weak then 1#u8 else 3#u8)
-  | common (size align : Nat) : View r j k (some (Common.defn ⟨k,[],size,align⟩))
+  | common (size align : Nat) : View r j k (some (Common.defn ⟨k,[],size,align,false⟩))
       (.Common (scalar size) (scalar align)) 2#u8
 
 variable {r : Request} {j : Job} {k : Nat} {word : Binding.Bytes} {addr : NameAddress}

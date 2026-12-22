@@ -21,17 +21,17 @@ def declaration (file : Nat) (f : FileInfo) (row : Nat × Symbol) : Declaration 
 
 /-- Only a global tentative definition can use STT_COMMON. -/
 def AllowedType (sym : Symbol) (limit : Nat) :=
-  sym.kind ≤ limit ∨ sym.kind = 5 ∧ sym.sect = inputCommon ∧ sym.binding = 1
+  sym.kind ≤ limit ∨ sym.kind = 5 ∧ isCommon sym.sect ∧ sym.binding = 1
 
 theorem AllowedType.ordinary {sym : Symbol} {limit : Nat} (h : AllowedType sym limit)
-    (ne : sym.sect ≠ inputCommon) : sym.kind ≤ limit :=
+    (ne : ¬isCommon sym.sect) : sym.kind ≤ limit :=
   h.resolve_right (fun it => ne it.2.1)
 
 def Bounds (f : FileInfo) (sym : Symbol) : Prop :=
   (sym.binding = 0 ∨ ((sym.binding = 1 ∨ sym.binding = 2 ∨ (sym.binding = 10 ∧ sym.kind = 1)) ∧ sym.name ≠ []) ∧ AllowedType sym 2) ∧
   (defines f sym → (sym.other = 0 ∨ sym.other = 1 ∨ sym.other = 2 ∨ sym.other = 3) ∧ AllowedType sym 3 ∧
     (sym.sect = inputAbs ∨ (∃ sec, f.sections[sym.sect]? = some sec ∧ sym.value + sym.size ≤ sec.size) ∨
-      sym.sect = inputCommon ∧ sym.binding = 1 ∧ (sym.kind = 1 ∨ sym.kind = 5) ∧
+      isCommon sym.sect ∧ sym.binding = 1 ∧ (sym.kind = 1 ∨ sym.kind = 5) ∧
         sym.value > 0 ∧ maxAlignment % sym.value = 0))
 
 private theorem visibility_cases {v : Nat} (h : v ≤ 3) :
@@ -118,7 +118,7 @@ private theorem row_exact {file f i sym d}
       have nonabs : sym.sect ≠ inputAbs := by simpa [mode] using sect
       split at next
       · rename_i common
-        have sh : sym.sect = inputCommon := by simpa [mode] using common
+        have sh : isCommon sym.sect := by simpa [mode] using common
         obtain ⟨_,test,last⟩ := bind_read next
         have fit := checked test
         simp only [Bool.and_eq_true,Bool.or_eq_true,beq_iff_eq,decide_eq_true_eq,and_assoc] at fit

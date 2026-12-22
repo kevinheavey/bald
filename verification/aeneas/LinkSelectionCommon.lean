@@ -78,8 +78,10 @@ theorem maxima (ready : prepare r = .ok j)
     exact ⟨u,rest,by rwa [← size],by rwa [← value]⟩
 
 def total (ds : List Defn) (item : Nat × List Nat) : Result Common := do
-  let p ← (requests ds item.1).foldlM merge (0#u64,0#u64)
-  ok ⟨item.1,item.2,p.1.val,p.2.val⟩
+  let rs := requests ds item.1
+  let p ← rs.foldlM merge (0#u64,0#u64)
+  ok ⟨item.1,item.2,p.1.val,p.2.val,
+    rs.all fun d => d.sectionId % LinkIndex.stride == LinkIndex.inputLargeCommon⟩
 
 theorem totals (ready : prepare r = .ok j)
     (names : List (Nat × List Nat)) :

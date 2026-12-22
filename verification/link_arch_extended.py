@@ -5,6 +5,7 @@ import struct
 
 from link_arch_cross import program
 from link_arch_tools import assemble
+from link_reference_static import symbol_position
 from link_reference_tools import require, run
 
 
@@ -40,6 +41,15 @@ def extended(args):
             """)
             count, = struct.unpack_from("<H", Path(obj).read_bytes(), 60)
             require((count == 0) == bool(prefix), (target, label, count))
+            if not prefix:
+                # The direct LCOMMON tag belongs to x86-64 only.
+                data = bytearray(Path(obj).read_bytes())
+                struct.pack_into("<H", data, symbol_position(data, "tentative")+6, 0xff02)
+                bad = Path(target+"-lcommon.o")
+                bad.write_bytes(data)
+                run(args.ref, "-o", "bad-lcommon", bad, start,
+                    failure="unsupported reserved symbol index")
+                require(not Path("bad-lcommon").exists(), target)
             name = target + "-" + label + "-indices"
             _, labels = program(args, target, machine, name, [obj, start])
             require(labels["fixed"] == 13 and labels["answer"] != labels["_start"] and

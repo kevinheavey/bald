@@ -279,6 +279,7 @@ run_cmd do
       ``LinkResolve.choose_eq, ``LinkResolve.Trace.settled, ``LinkResolve.Trace.reason,
       ``LinkResolve.demand_iff, ``extraction_mode, ``upgrade_closed,
       ``LinkResolve.allocation_iff, ``LinkResolve.maxima, ``LinkResolve.normalize_ordinary,
+      ``LinkResolve.large_iff,
       ``LinkObjects.Sources.request, ``common_origin, ``common_selected, ``common_resolution,
       ``common_unique, ``common_wins, ``common_part, ``common_requirement, ``common_storage,
       ``Mapping.extent, ``Placement.load, ``Placement.aligned,

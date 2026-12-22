@@ -31,7 +31,7 @@ def Summary.pending (s : Summary) : Bool :=
   s.seen && s.ordinary.winner.all Defn.weak
 
 def Summary.storage (s : Summary) (k : Nat) : Defn :=
-  Common.defn ⟨k,[],s.size,s.alignment⟩
+  Common.defn ⟨k,[],s.size,s.alignment,false⟩
 
 def Summary.effective (s : Summary) (k : Nat) : Binding :=
   if s.pending then ⟨some (s.storage k),s.ordinary.collision⟩ else s.ordinary

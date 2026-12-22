@@ -482,6 +482,22 @@ the first request uses that type. The [COMMON cases](../verification/link_refere
 check coalescing in both orders, archive extraction, strong overrides
 and type corruption.
 
+On x86-64, `SHN_X86_64_LCOMMON` (`0xff02`) requests large storage.
+[The allocation rule](../verification/LinkResolveCommon.lean) keeps
+the size and alignment maxima independent of the code model. If every
+selected request for the name is large, place the allocation in
+`.lbss` with `SHF_X86_64_LARGE`. Any ordinary request keeps the shared
+object in `.bss`, even if the large request supplies both maxima.
+A strong definition still supersedes the allocation. The processor
+tag is distinct from physical section `0xff02` read through `SHN_XINDEX`.
+
+[The large COMMON tests](../verification/link_reference_large_common.py)
+run GCC `-mcmodel=medium -fcommon` code directly and from an archive.
+They check mixed declarations in both orders, GNU assembler's
+`STT_COMMON` variant, script placement and stripped output with GNU ld
+and Bald. LLVM LLD 22.1.8 reports the GCC symbol as absolute at its
+alignment value, so these comparisons use GNU ld for the external result.
+
 A size of zero still defines an address. The reader keeps empty
 PROGBITS and NOBITS contributions addressed by a named symbol, a section
 symbol or a C identifier section name. It accepts zero-size COMMON with a positive power-of-two alignment.
@@ -1427,7 +1443,8 @@ supersede tentative storage before this step.
 
 [Unclaimed inputs](../verification/LinkReferenceScriptOrphans.lean)
 join an existing output of the same name after its body assignments.
-The default destination for COMMON is `.bss`. The
+The default destination for `COMMON` is `.bss`. An all-large x86-64
+allocation matches `*(LARGE_COMMON)` and defaults to `.lbss`. The
 [comparisons](../verification/link_reference_common_rules.py) swap
 equal-sized owners, match archive members and exclude files, check
 GC, section sizes, alignment and body labels, and replay stripped images.

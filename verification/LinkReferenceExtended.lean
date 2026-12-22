@@ -60,7 +60,8 @@ def Encoding (b : ByteArray) (raw resolved : Nat) : Prop :=
   (raw < 0xff00 ∧ resolved = raw ∧ raw < sectionCount b) ∨
   (raw = 0xffff ∧ 0xff00 ≤ resolved ∧ resolved < sectionCount b) ∨
   (raw = 0xfff1 ∧ resolved = inputAbs) ∨
-  (raw = 0xfff2 ∧ resolved = inputCommon)
+  (raw = 0xfff2 ∧ resolved = inputCommon) ∨
+  (raw = 0xff02 ∧ number b 18 2 = 62 ∧ resolved = inputLargeCommon)
 
 private theorem classifyIndex {extra} (word : resolveIndex b extra i raw = .ok resolved) :
     Encoding b raw resolved := by
@@ -82,7 +83,7 @@ private theorem classifyIndex {extra} (word : resolveIndex b extra i raw = .ok r
   have valid := checked tag
   simp at valid
   have := Except.ok.inj read
-  unfold Encoding inputAbs inputCommon
+  unfold Encoding inputAbs inputCommon inputLargeCommon
   omega
 
 theorem SymbolIndex.encoding (input : number b 16 2 = 1)
@@ -97,14 +98,14 @@ theorem SymbolIndex.escape_iff (input : number b 16 2 = 1)
     (count : sectionCount b < 2^32) (ok : SymbolIndex b st i raw resolved) :
     raw = 0xffff ↔ 0xff00 ≤ resolved ∧ resolved < sectionCount b := by
   have enc := ok.encoding input
-  unfold Encoding inputAbs inputCommon at enc
+  unfold Encoding inputAbs inputCommon inputLargeCommon at enc
   omega
 
 theorem SymbolIndex.reserved (input : number b 16 2 = 1)
     (ok : SymbolIndex b st i raw resolved) (reserved : raw = 0xfff1 ∨ raw = 0xfff2) :
     resolved = 0x100000000 + raw := by
   have enc := ok.encoding input
-  unfold Encoding inputAbs inputCommon at enc
+  unfold Encoding inputAbs inputCommon inputLargeCommon at enc
   omega
 
 /-- Relation between the field returned by a raw ELF64 symbol reader
@@ -112,7 +113,7 @@ and the section number used by the linker after reading the index table. -/
 def IndexField (resolved raw : Nat) : Prop :=
   (resolved = raw ∧ raw < 2^32) ∨
   (raw = 0xffff ∧ 0xff00 ≤ resolved ∧ resolved < 2^32) ∨
-  ((raw = 0xfff1 ∨ raw = 0xfff2) ∧ resolved = 2^32 + raw)
+  ((raw = 0xfff1 ∨ raw = 0xfff2 ∨ raw = 0xff02) ∧ resolved = 2^32 + raw)
 
 theorem SymbolIndex.field (ok : SymbolIndex b st i raw resolved)
     (width : raw < 2^32) (count : sectionCount b < 2^32) : IndexField resolved raw := by
@@ -120,7 +121,7 @@ theorem SymbolIndex.field (ok : SymbolIndex b st i raw resolved)
   split at ok
   · obtain ⟨extra,_,word⟩ := ok
     have enc := classifyIndex word
-    unfold Encoding inputAbs inputCommon at enc
+    unfold Encoding inputAbs inputCommon inputLargeCommon at enc
     unfold IndexField
     omega
   · exact .inl ⟨ok,width⟩

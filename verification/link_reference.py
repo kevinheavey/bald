@@ -32,6 +32,7 @@ from link_reference_mixed import check_mixed
 from link_reference_properties import check_properties
 from link_reference_empty_symbols import check_empty_symbols
 from link_reference_common_types import check_common_types
+from link_reference_large_common import check_large_common
 from link_reference_bindings import check_bindings
 from link_reference_localized import check_localized
 from link_reference_anonymous import check_anonymous
@@ -1852,6 +1853,7 @@ def main():
             check_properties(ref, producers)
             check_empty_symbols(ref, producers)
             check_common_types(ref, producers, bald)
+            check_large_common(ref, producers)
             check_bindings(ref, producers, bald)
             check_localized(ref, producers)
             check_anonymous(ref, producers)

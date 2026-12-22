@@ -1,4 +1,4 @@
-"""Real ELF64 escape numbering at the SHN_ABS, SHN_COMMON and 16-bit boundaries."""
+"""Real ELF64 escape numbering at reserved symbol indices and the 16-bit boundary."""
 
 from pathlib import Path
 import shutil
@@ -38,7 +38,7 @@ def controls(ref, obj, start):
             targets[index] = i
         else:
             require(index == 0, (code, index))
-    require(set(targets) == {0xfff1, 0xfff2, 65537}, targets)
+    require(set(targets) == {0xff02, 0xfff1, 0xfff2, 65537}, targets)
     slot = targets[65537]
     bad = Path("bad-index.o")
     for fmt, off, value in [
@@ -71,24 +71,29 @@ def check_extended(ref, producers):
     Path(small).write_bytes(data)
     run(ref, "-o", "bad-direct", small, failure="direct symbol section out of range")
     require(not Path("bad-direct").exists(), "accepted an out-of-range direct symbol")
-    # GNU as starts with the null, .text, .data and .bss rows. Two
+    # GNU as starts with the null, .text, .data and .bss rows. Three
     # real sections then bear the same numbers as reserved symbols.
     # The code section would alias the next file's .text at stride 2^16.
     def padding(name, length):
         return "".join(f'.section .{name}{i},"",@progbits\n' for i in range(length))
 
-    source = padding("pad", 0xfff1-4)+"""
+    source = padding("pad", 0xff02-4)+"""
+        .section .rodata.lcomm,"a",@progbits
+        .globl physical_large
+        physical_large: .long 1
+    """+padding("middle", 0xfff1-0xff03)+"""
         .section .rodata.abs,"a",@progbits
         .globl physical_abs
         physical_abs: .long 20
         .section .rodata.common,"a",@progbits
         .globl physical_common
-        physical_common: .long 22
+        physical_common: .long 21
     """+padding("more", 65537-0xfff3)+"""
         .section .text.answer,"ax",@progbits
         .global answer, fixed
         .type answer, @function
-        answer: mov physical_abs(%rip),%eax; add physical_common(%rip),%eax; ret
+        answer: mov physical_abs(%rip),%eax; add physical_common(%rip),%eax
+          add physical_large(%rip),%eax; ret
         fixed=13
         .comm tentative,4,4
     """
@@ -104,7 +109,8 @@ def check_extended(ref, producers):
         for _, path in images(ref, producers, "extended-"+case, inputs, 42):
             table = symbols(path)
             require(table["fixed"] == (13, "A") and table["tentative"][1] == "B", table)
-            require(table["physical_abs"][1] == table["physical_common"][1] == "R", table)
+            require(all(table["physical_" + name][1] == "R"
+                        for name in ["abs", "common", "large"]), table)
             if case == "gc":
                 stripped(ref, path, inputs)
     # LLVM places the shared string table early, so the count escapes

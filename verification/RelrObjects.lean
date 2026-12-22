@@ -111,7 +111,10 @@ def resolveIndex (b : ByteArray) (extra : Option Section) (i raw : Nat) : Check 
   if raw < 0xff00 then
     guardOk (raw < sectionCount b) "direct symbol section out of range"
     return raw
-  guardOk (raw == 0xfff1 || raw == 0xfff2) "unsupported reserved symbol index"
+  -- SHN_X86_64_LCOMMON is processor-specific, even when a different
+  -- architecture uses the same generic ELF64 record layout.
+  guardOk (raw == 0xfff1 || raw == 0xfff2 || (raw == 0xff02 && number b 18 2 == 62))
+    "unsupported reserved symbol index"
   return 0x100000000 + raw
 
 def indexedSymbol (b : ByteArray) (st strings : Section) (extra : Option Section) (i : Nat) :

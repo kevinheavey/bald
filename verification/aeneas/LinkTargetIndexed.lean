@@ -68,8 +68,7 @@ theorem indexed_bytes (ok : prepare r = .ok j) (file : Executable j out) (host :
   subst part
   apply agree q s u _ args fixed mode small
   obtain ⟨answer,found,index⟩ := state.table
-  have regular := (bounds.1.resolve_left global).2.ordinary
-    (fun com => storage (UScalar.eq_of_val_eq (same.sect.common com)))
+  have allowed := (bounds.1.resolve_left global).2
   cases answer with
   | none =>
     have absent : lookup j.source.input k = none := by
@@ -83,14 +82,14 @@ theorem indexed_bytes (ok : prepare r = .ok j) (file : Executable j out) (host :
     have weak := (live_binding contract.2 live named).2 absent
     rw [flags] at weak
     simp only [weakZero,Bool.and_eq_true,beq_iff_eq] at weak
-    exact absent_source same weak.1.1 weak.1.2 regular weak.2
+    exact absent_source same weak.1.1 weak.1.2 (allowed.ordinary (by rw [weak.1.2]; decide)) weak.2
       ⟨state.preempt,state.own,found,state.fallback⟩ _
   | some g =>
     obtain ⟨d,win,addr,size,normal⟩ := image_winner ok file fits index
     change lookup j.source.input (key (spelling.val.map UScalar.val)) = _ at win
     rw [← query] at win
     rw [win]
-    have ty := same.header.2.1.trans_le regular
+    have ty := same.externalKind allowed
     have input : Ordinary s := by
       refine ⟨ordinary,storage,?_⟩
       intro h

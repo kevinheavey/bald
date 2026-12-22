@@ -132,7 +132,7 @@ theorem external_origin (ok : prepare r = .ok j) (file : Executable j out)
     ∃ ms p idx b f sec pos sym i exported, let t := outputTables j
       r.members = .ok ms ∧ p ∈ j.parts ∧ Origin (r.regular ++ ms) p idx b f sec ∧
       Tables b f ∧ Rela b f sec pos ∧ f.symbols[number b (pos+12) 4]? = some sym ∧
-      sym.binding ≠ 0 ∧ AllowedType sym 2 ∧ (sym.sect = inputAbs ∨ sym.sect = inputCommon ∨ sym.sect < 0x100000000) ∧
+      sym.binding ≠ 0 ∧ AllowedType sym 2 ∧ (sym.sect = inputAbs ∨ isCommon sym.sect ∨ sym.sect < 0x100000000) ∧
       a.owner = p.block.id ∧ a.addend = signed64 (number b (pos+16) 8) ∧ key sym.name = k ∧
       t.decoded.symbols[i]? = some exported ∧ t.firstGlobal ≤ i ∧ sym.name = exported.name ∧
       exported.binding ≠ 0 ∧ exported.kind ≤ 2 ∧

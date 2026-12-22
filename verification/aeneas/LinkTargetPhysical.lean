@@ -24,6 +24,14 @@ def Direct (r : Request) :=
   ∀ ms, r.members = .ok ms → ∀ b ∈ r.regular ++ ms,
     ∀ f, Objects.readInfoAs 8 1 b = .ok f → f.sections.size < 0xff00
 
+/-- A declaration can request tentative storage using STT_COMMON
+even when its raw section field is processor-specific. -/
+theorem SameSymbol.externalKind {s : Sym} {spelling : Bytes} {sym : Objects.Symbol}
+    (same : SameSymbol s spelling sym) (allowed : AllowedType sym 2) :
+    (tag s).val ≤ 2 ∨ (tag s).val = 5 := by
+  rw [same.header.2.1]
+  exact allowed.imp_right And.left
+
 theorem absent_source {s : Sym} {q : Query} {sym : Objects.Symbol} (same : SameSymbol s q.key sym)
     (weak : sym.binding = 2) (undef : sym.sect = 0) (ordinary : sym.kind ≤ 2)
     (valid : LinkReserved.ordinary sym.name) (empty : Empty q) (l : Layout) :

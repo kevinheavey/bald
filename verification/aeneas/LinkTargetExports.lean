@@ -39,8 +39,7 @@ theorem from_image {s g : Sym} {q : Query} {spelling : Bytes} {sym row : Objects
     exact .absolute _ sh ((congrArg UScalar.val match'.1).trans address)
       ((congrArg UScalar.val match'.2).trans length)
   rename_i normal
-  have ty := input.header.2.1.trans_le (regular.ordinary
-    (fun com => storage (UScalar.eq_of_val_eq (input.sect.common com))))
+  have ty := input.externalKind regular
   have external' : External s := by
     refine ⟨⟨normal,storage,?_⟩,?_,?_⟩
     · intro h; rw [h] at ty; revert ty; decide

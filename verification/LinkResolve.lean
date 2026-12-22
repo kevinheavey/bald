@@ -166,6 +166,8 @@ structure Common where
   name : List Nat
   size : Nat
   alignment : Nat
+  /-- An ordinary request needs storage addressable by the small code model. -/
+  large : Bool
   deriving Repr, DecidableEq
 
 def Common.defn (c : Common) : Defn :=
@@ -178,7 +180,8 @@ def requests (ds : List Defn) (k : Nat) :=
 
 def aggregate (ds : List Defn) (k : Nat) (name : List Nat) : Common :=
   let rs := requests ds k
-  ⟨k,name,(rs.map Defn.size).foldl max 0,(rs.map Defn.value).foldl max 0⟩
+  ⟨k,name,(rs.map Defn.size).foldl max 0,(rs.map Defn.value).foldl max 0,
+    rs.all fun d => d.sectionId % LinkIndex.stride == LinkIndex.inputLargeCommon⟩
 
 def allocations (ds : List Defn) :=
   let names := (ds.filterMap fun d => d.common.map (d.key, ·)).eraseDups

@@ -45,6 +45,12 @@ structure Command where
 
 def spelling (x : Merge.Input) := String.ofList (x.name.map Char.ofNat)
 
+/-- COMMON and LARGE_COMMON are input selectors with BSS output names. -/
+def defaultName (x : Merge.Input) :=
+  if x.index == commonIndex then
+    if x.flags &&& 0x10000000 != 0 then ".lbss" else ".bss"
+  else spelling x
+
 def acceptsName (name : String) : Action → Bool
   | .select sel => sel.patterns.any (Pattern.test name)
   | _ => false
@@ -154,7 +160,7 @@ def fallback (scope : Option Scope) (x : Merge.Input) : Selector :=
   {exactName (spelling x) with scope}
 
 def orphan (scope : Option Scope) (x : Merge.Input) : Command :=
-  {name := if x.index == commonIndex then ".bss" else spelling x, body := [.select (fallback scope x)], flags := x.flags,
+  {name := defaultName x, body := [.select (fallback scope x)], flags := x.flags,
    nobits := x.kind == 8,orphan := true}
 
 theorem orphan_slot {cs : List Command} (h : qualified cs) (xs : List Merge.Input)
