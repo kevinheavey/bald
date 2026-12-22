@@ -81,8 +81,10 @@ pub(crate) fn handle<'arg, I: Iterator<Item = &'arg str>>(
                 if joined == Some("all") { bald_args_common::IcfArg::All } else { bald_args_common::IcfArg::Safe };
             state.common.icf = bald_args_state::IcfRequest::Mode(mode);
         }
-        // ld64.lld warns about an unknown mode and links without folding.
-        "--icf" if joined.is_some_and(|mode| !matches!(mode, "all" | "safe" | "none")) => {
+        // ld64.lld warns about an unknown mode and links without folding. The
+        // native driver leaves it to the common parser, which refuses it: an
+        // ELF link never prints Mach-O warnings.
+        "--icf" if macho.ld64_syntax && joined.is_some_and(|mode| !matches!(mode, "all" | "safe" | "none")) => {
             let mode = joined.unwrap_or_default();
             macho.warnings.retain(|warning| !warning.starts_with(UNKNOWN_ICF));
             macho.warnings.push(format!("{UNKNOWN_ICF}`{mode}', defaulting to `none'"));

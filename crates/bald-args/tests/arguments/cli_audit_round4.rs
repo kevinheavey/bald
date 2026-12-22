@@ -101,6 +101,24 @@ fn gold_icf_takes_a_separate_value() {
     assert_eq!(format!("{:?}", separate.common.icf), format!("{:?}", joined.common.icf));
 }
 
+/// lld, mold and gold refuse an unknown `--icf` mode, even before a valid
+/// one. The native driver took the joined form as ld64.lld does, and its
+/// Mach-O warning never appeared in an ELF link.
+#[test]
+fn elf_drivers_refuse_unknown_icf_modes() {
+    for program in ["bald", "ld.mold", "ld.gold", "ld.lld"] {
+        for mode in ["bogus", "ALL", ""] {
+            let joined = format!("--icf={mode}");
+            for argv in [&["a.o", &joined][..], &["a.o", &joined, "--icf=none"], &["a.o", "--icf", mode]] {
+                assert!(crate::support::driver(program, argv.iter().copied()).is_err(), "{program} {argv:?}");
+            }
+        }
+        for mode in ["--icf=all", "--icf=safe", "--icf=none"] {
+            assert!(crate::support::driver(program, ["a.o", mode]).is_ok(), "{program} {mode}");
+        }
+    }
+}
+
 /// mold takes `--spare-program-headers N` with a separate value; Bald
 /// handled only `--spare-program-headers=N`.
 #[test]

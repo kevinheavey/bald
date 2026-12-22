@@ -151,11 +151,13 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         "--check-sections" => optimization.check_sections = true,
         "--no-check-sections" => optimization.check_sections = false,
         "--gc-sections" => state.elf_layout.args.gc_sections = true,
-        "--icf=all" => state.common.icf = IcfRequest::Mode(IcfArg::All),
-        "--icf=safe" => state.common.icf = IcfRequest::Mode(IcfArg::Safe),
-        "--icf=none" | "--no-icf" => state.common.icf = IcfRequest::Mode(IcfArg::None),
-        "--icf" => {
-            state.common.icf = IcfRequest::Mode(match next(arg)? {
+        "--no-icf" => state.common.icf = IcfRequest::Mode(IcfArg::None),
+        s if s == "--icf" || s.starts_with("--icf=") => {
+            let mode = match s.split_once('=') {
+                Some((_, mode)) => mode,
+                None => next(arg)?,
+            };
+            state.common.icf = IcfRequest::Mode(match mode {
                 "all" => IcfArg::All,
                 "safe" => IcfArg::Safe,
                 "none" => IcfArg::None,
