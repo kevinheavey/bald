@@ -80,7 +80,8 @@ def linker_env(rec: dict) -> dict[str, str]:
 # GCC's LTO plugin runs lto-wrapper, which reruns the compiler driver from
 # these. Published with each case (replay.py passes them on), but not part of
 # the case ID, which predates them.
-GCC_LTO_ENV = ("COLLECT_GCC", "COLLECT_GCC_OPTIONS", "COLLECT_LTO_WRAPPER")
+GCC_LTO_ENV = ("COLLECT_GCC", "COLLECT_GCC_OPTIONS", "COLLECT_LTO_WRAPPER",
+               "COMPILER_PATH", "GCC_EXEC_PREFIX", "LIBRARY_PATH", "OFFLOAD_TARGET_NAMES", "OFFLOAD_TARGET_DEFAULT")
 
 
 def replay_env(rec: dict) -> dict[str, str]:
@@ -165,10 +166,13 @@ def link_machine(rec: dict, inputs: list[dict], store: Path) -> str:
 def link_role(rec: dict, shipped_ids: set[str]) -> str:
     out = rec.get("output", "a.out")
     full = out if out.startswith("/") else os.path.join(rec["cwd"], out)
+    # Go external links can install a file first linked as a.out. The
+    # installation record is stronger evidence than any temporary name.
+    build_id = rec.get("output_build_id")
+    if build_id and rec["exit"] == 0 and build_id in shipped_ids:
+        return "shipped"
     if any(d in full for d in PROBE_DIRS) or PROBE_NAMES.match(os.path.basename(out)):
         return "configure-probe"
-    if rec.get("output_build_id") and rec["output_build_id"] in shipped_ids:
-        return "shipped"
     if rec.get("output_kind") == "rel":
         return "relocatable"
     if "/test" in full or "/tests/" in full:
@@ -491,7 +495,7 @@ def add_runtime(args, pkg_dirs, case_rows, exclusions, obj_users, obj_size, pkg_
     sc = load_smoke_check()
     binpkgs = sc.Binpkgs(args.work / "binpkgs", args.work / "scratch")
     vdb = args.work / "base/var/db/pkg"
-    base_cpvs = {f"{c.name}/{p.name}" for c in vdb.iterdir() for p in c.iterdir()}
+    base_use = sc.base_packages(vdb)
     shipped_cases = {(c["cp"], c["attempt"], c["output_build_id"]): c["case_id"]
                      for c in case_rows if c["role"] == "shipped"}
     rows, base_digest = [], None
@@ -527,7 +531,7 @@ def add_runtime(args, pkg_dirs, case_rows, exclusions, obj_users, obj_size, pkg_
             exclude("runtime: no published shipped link")
             continue
         gpkgs = sorted((rec / "target-pkg").rglob("*.gpkg.tar"))
-        deps, missing = sc.runtime_plan(installed, gpkgs, binpkgs, base_cpvs)
+        deps, missing = sc.runtime_plan(installed, gpkgs, binpkgs, base_use)
         if missing:
             exclude(f"runtime: dependency binpkg missing: {missing[:3]}")
             continue
@@ -540,6 +544,12 @@ def add_runtime(args, pkg_dirs, case_rows, exclusions, obj_users, obj_size, pkg_
             base_digest, base_size = base_object(args.store, args.work / "base", args.work / "scratch")
         own = [stored_scanned(args, g) for g in gpkgs]
         dep_objs = [(cpv, *stored_scanned(args, path)) for cpv, path in deps.items()]
+        if smoke.get("deps_missing") or smoke.get("runtime_archives") != {
+            "targets": [d for d, _ in own],
+            "dependencies": {c: d for c, d, _ in dep_objs},
+        }:
+            exclude("runtime: package archive set changed or unrecorded, rerun smoke-check.py --redo")
+            continue
         host = [c for c, d in [*((done["cpv"], d) for d, _ in own), *((c, d) for c, d, _ in dep_objs)]
                 if d in HOST_HITS and not metadata_only(HOST_HITS[d])]
         if host:

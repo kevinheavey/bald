@@ -143,6 +143,57 @@ and replay it, and the release report accounts for skipped and failed builds.
 Retain Bald failures as reproducible cases. Refresh the corpus periodically
 and repeat full source builds to catch integration issues that replay misses.
 
+## Broader test discovery and evidence (2026-12-22)
+
+The 250 packages below were the first sample. The v7 table has 5,182
+attempts for 4,699 selected packages. Of those packages, 2,769 had evidence
+of activity on both arms and 2,482 also had two zero test exits under
+the v7 classification. Treat this as a historical baseline. The new
+reader found additional activity and errors hidden by successful exits.
+
+A scan of the first distfile cache at 64 MiB found 305 more packages
+declaring tests upstream. In 29 packages, 90 Automake test names matched
+test programs previously linked and replayed. A wider scan extended that
+set to 118 names across 33 packages. Keep test declarations distinct
+from weaker clues. A Make target frequently does nothing, and a program
+under a test directory might only support other tests. The
+[collector instructions](../scripts/gentoo-corpus/README.md#run-paired-package-tests)
+describe discovery, planning and evidence fields.
+
+The test phase can return zero despite failures. For example, SQLite
+reported 18 errors in 932,327 tests on **each** arm. In the affected
+workers the Portage sandbox loaded before the address sanitizer.
+Preloading the sanitizer first for those workers allowed them to execute
+their assertions. Both arms then reported 978,700 tests and zero errors.
+Keep the original results alongside the control. The change in test
+count matters when comparing failures. A different number of failures in
+unequal runs is a reason for review.
+
+GCC's own tests use its in-tree `xgcc`, `xg++`, `gfortran`, `lto1` and
+`lto-wrapper`. Preserve them for replays together with the actual plugin.
+Objects with only `.gnu.offload_lto_*` can require this toolchain too.
+The suite requested NVPTX explicitly in 14 cases where the device compiler
+was missing. The driver communicated that choice through the environment.
+Dropping the environment let those links succeed during replay. Keeping
+the target names and compiler path reproduced the original failure with
+GNU ld and three Bald revisions. Using the compiler's default targets
+permitted missing tools. Replaying both ways separated a collection
+problem from the behavior of the linker.
+
+The libaom recipe writes a GoogleTest inventory before executing its 12
+shards. The inventory has 10,159 entries. Counting the inventory as JUnit
+results created 9,151 additional pass labels in the original v7 table.
+Each actual run had 10,156 passes and three skips, with every inventoried
+case in exactly one shard. The collector ignores the inventory.
+
+Keep each test guest on private loopback. In the end-to-end check, the
+nested Portage network sandbox could not bring up that interface. Chrony
+reported 25 passes and one socket failure on each side. Both builds
+passed all 26 tests with independent loopback interfaces. The collector
+also checks the container exit and the end of collection before comparing
+two tests. An interrupted collector can leave a usable phase exit beside
+missing or stale reports.
+
 ## Package test suites (part 2, after the full run)
 
 The smoke check runs each shipped program's first instructions only. For

@@ -25,11 +25,16 @@ lto-wrapper gets TMPDIR=/tmp. Each result's `gcc_lto` is "ran" when the
 plugin compiled LTO code, "unused" when it loaded but claimed nothing, and
 "unavailable" (with `gcc_lto_problem`) when the toolchain was needed but
 --base could not provide it. Other records replay exactly as before.
+
+For LLVM IR, --llvm-plugin PATH adds a trusted, host-compatible LLVMgold.so
+and its dependencies to the test linker's bundle. Reference LLD brings its
+own LLVM. This path is an operator setting and never comes from the record.
 """
 
 from __future__ import annotations
 
 import argparse
+import filecmp
 import hashlib
 import json
 import mmap
@@ -108,6 +113,37 @@ def bundle_tool(binary: Path, sysroot: Path | None, dest: Path, argv0: str) -> l
     subprocess.run(["patchelf", "--set-interpreter", f"/corpus-tool/lib/{loader}",
                     str(dest / "bin" / argv0)], check=True)
     return [prog]
+
+
+def plugin_files(plugin: Path) -> dict[str, Path]:
+    """Resolve the trusted LLVM plugin once, alongside the host linker."""
+    plugin = plugin.absolute()
+    search = str(plugin.parent)
+    if extra := os.environ.get("LD_LIBRARY_PATH"):
+        search += ":" + extra
+    lines = subprocess.check_output(["ldd", str(plugin)], text=True,
+                                    env=dict(os.environ, LD_LIBRARY_PATH=search, LC_ALL="C"))
+    libraries = {"LLVMgold.so": plugin}
+    for line in lines.splitlines():
+        if "=>" not in line:
+            continue
+        match = re.fullmatch(r"\s*([^\s/]+)\s+=>\s+(/.+?)\s+\(0x[0-9a-fA-F]+\)\s*", line)
+        if not match:
+            raise RuntimeError(f"unresolved LLVM plugin dependency: {line.strip()}")
+        name, path = match.groups()
+        if name in (".", "..") or name in libraries:
+            raise RuntimeError(f"unexpected LLVM plugin dependency: {name}")
+        libraries[name] = Path(path)
+    return libraries
+
+
+def bundle_plugin(libraries: dict[str, Path], dest: Path) -> None:
+    for name, src in libraries.items():
+        out = dest / name
+        if not out.exists():
+            shutil.copy2(src, out)
+        elif not filecmp.cmp(src, out, shallow=False):
+            raise RuntimeError(f"linker and LLVM plugin need different versions of {name}")
 
 
 def base_root_links(base: Path) -> list[dict]:
@@ -285,6 +321,10 @@ def restore_ld_so_conf(record: dict, base: Path, root: Path) -> None:
 # partition (through make for -flto=N or auto). Those programs and their
 # libraries come from the base root, read-only, at their original paths.
 GCC_LTO_ENV = ("COLLECT_GCC", "COLLECT_GCC_OPTIONS", "COLLECT_LTO_WRAPPER")
+# Older records lack these fields. An explicit offload target and the
+# compiler's default can share linker argv but have different semantics
+# when the target compiler is missing.
+GCC_LTO_OPTIONAL = ("COMPILER_PATH", "GCC_EXEC_PREFIX", "LIBRARY_PATH", "OFFLOAD_TARGET_NAMES", "OFFLOAD_TARGET_DEFAULT")
 DRIVER_DIRS = ("/usr/local/bin", "/usr/bin", "/bin")
 
 
@@ -361,6 +401,13 @@ class GccToolchain:
         script = r"""
 drv=$1; shift
 lto1=$("$drv" -print-prog-name=lto1); as=$("$drv" -print-prog-name=as)
+# An in-tree driver needs -B for its lto1. The first remaining argument
+# is the recorded wrapper. Look beside it before trying the assembler
+# from the same PATH as the driver.
+if [ "$lto1" = lto1 ] && [ -x "${1%/*}/lto1" ]; then
+  lto1="${1%/*}/lto1"
+  if [ "$as" = as ]; then as=$(command -v as); fi
+fi
 # make runs the partitions for -flto=N and auto. Bald hands the plugin a
 # /bin/sh proxy for lto-wrapper that may also run mkdir, ln and cp.
 extra=$(for p in make sh mkdir ln cp; do command -v $p; done)
@@ -452,7 +499,7 @@ done
 
 def has_gcc_lto_ir(record: dict, root: Path) -> bool:
     """True if a restored relocatable object or archive holds GCC LTO
-    sections (.gnu.lto_*), which the plugin claims and compiles. Other
+    sections (.gnu.lto_* or .gnu.offload_lto_*), which the plugin can claim. Other
     plugin links do not run lto-wrapper and are replayed as before."""
     cwd = record["cwd"]
     for inp in record.get("inputs", []):
@@ -469,7 +516,7 @@ def has_gcc_lto_ir(record: dict, root: Path) -> bool:
                 rel = head[:4] == b"\x7fELF" and len(head) == 18 and int.from_bytes(head[16:18], "little") == 1
                 if rel or head[:8] == b"!<arch>\n":
                     with mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as m:
-                        found = m.find(b".gnu.lto_") != -1
+                        found = m.find(b".gnu.lto_") != -1 or m.find(b".gnu.offload_lto_") != -1
         except (OSError, ValueError):
             pass
         # Keyed by content: libgcc.a and friends are scanned once per run.
@@ -485,6 +532,19 @@ _lto_ir: dict[str, bool] = {}
 
 _toolchains: dict[tuple, GccToolchain] = {}
 _toolchains_lock = threading.Lock()
+
+
+def restore_gcc_dump_dir(root: Path, cwd: str, options: str) -> None:
+    """Recreate the parent of GCC's dump prefix under the replay root."""
+    if "-dumpdir" not in options:
+        return
+    words = shlex.split(options)
+    for i in range(len(words) - 2, -1, -1):
+        if words[i] == "-dumpdir":
+            parent = os.path.dirname(words[i + 1])
+            if parent:
+                make_dir_in(root, os.path.join(cwd, parent))
+            return
 
 
 def gcc_lto_sandbox(base: Path, record: dict, args: list[str], root: Path) -> dict | None:
@@ -523,8 +583,18 @@ def gcc_lto_sandbox(base: Path, record: dict, args: list[str], root: Path) -> di
     if tc.error:
         found["problem"] = tc.error
         return found
+    # A successful LTO compile can write -fdump-* files into a
+    # pre-existing directory that contains no recorded inputs. Leave
+    # failed captures alone in case the missing directory was the cause.
+    if record.get("exit") == 0:
+        try:
+            restore_gcc_dump_dir(root, record["cwd"], env["COLLECT_GCC_OPTIONS"])
+        except (OSError, ValueError) as e:
+            found["problem"] = f"cannot restore GCC dump directory: {e}"
+            return found
     found["binds"] = tc.install(root)
-    envargs = [arg for k in GCC_LTO_ENV for arg in ("--setenv", k, env[k])]
+    envargs = [arg for k in (*GCC_LTO_ENV, *GCC_LTO_OPTIONAL) if k in env
+               for arg in ("--setenv", k, env[k])]
     # $ORIGIN: only the bundled linker (in /corpus-tool/bin) finds the
     # bundle's libraries; programs it starts load the base root's.
     envargs += ["--setenv", "LD_LIBRARY_PATH", "$ORIGIN/.corpus-tool-lib", "--setenv", "TMPDIR", "/tmp",
@@ -604,6 +674,8 @@ def replay_one(args, tool: Path, prefix: list[str], rec_path: Path) -> dict:
         lto_binds = lto["binds"] if lto else []
         env = (lto or {}).get("env") or [
             "--setenv", "LD_LIBRARY_PATH", "/corpus-tool/lib", "--setenv", "PATH", "/corpus-tool/bin"]
+        if getattr(args, "llvm_plugin", None):
+            env = [*env, "--setenv", "BALD_LLVM_PLUGIN", "/corpus-tool/lib/LLVMgold.so"]
         cmd = [
             "bwrap", "--unshare-all", "--die-with-parent", "--new-session",
             "--bind", str(root), "/", "--ro-bind", str(tool), "/corpus-tool", *lto_binds,
@@ -636,7 +708,9 @@ def replay_one(args, tool: Path, prefix: list[str], rec_path: Path) -> dict:
         out = record.get("output", "a.out")
         # Through the restored links, as the linker wrote it (bsd-games' .o).
         op = root / resolve_in(root, out if out.startswith("/") else os.path.join(record["cwd"], out))[0].lstrip("/")
-        if (proc.returncode == 0) != (record["exit"] == 0):
+        mismatch = (proc.returncode == 0) != (record["exit"] == 0)
+        # Keep the new output for investigation when a failed link succeeds.
+        if mismatch and (proc.returncode != 0 or out == "/dev/null" or not op.is_file()):
             result["status"] = "exit-mismatch"
         elif proc.returncode != 0:
             ref = first_error(record.get("stderr", ""))
@@ -650,7 +724,9 @@ def replay_one(args, tool: Path, prefix: list[str], rec_path: Path) -> dict:
         else:
             digest = sha256(op)
             result["output_sha256"] = digest
-            if args.compare_bytes and not record.get("output_sha256"):
+            if mismatch:
+                result["status"] = "exit-mismatch"
+            elif args.compare_bytes and not record.get("output_sha256"):
                 result["status"] = "no-reference-output"
             elif args.compare_bytes:
                 result["status"] = "identical" if digest == record.get("output_sha256") else "differs"
@@ -668,6 +744,8 @@ def main() -> int:
     ap.add_argument("--store", type=Path, default=Path("/root/gentoo-corpus/store"))
     ap.add_argument("--base", type=Path, default=Path("/root/gentoo-corpus/base"))
     ap.add_argument("--linker", default="ref-lld")
+    ap.add_argument("--llvm-plugin", type=Path,
+                    help="bundle a trusted host LLVMgold.so for Bald links with LLVM bitcode")
     ap.add_argument("--argv0", default=None)
     ap.add_argument("--scratch", type=Path, default=Path("/root/gentoo-corpus/scratch"))
     ap.add_argument("--timeout", type=int, default=600)
@@ -682,6 +760,8 @@ def main() -> int:
                          "records carrying root_symlinks use their own")
     ap.add_argument("records", nargs="+", type=Path)
     args = ap.parse_args()
+    if args.llvm_plugin and (args.linker == "ref" or args.linker in REFERENCE):
+        ap.error("--llvm-plugin requires a test linker")
     args.scratch.mkdir(parents=True, exist_ok=True)
     if args.keep_outputs:
         args.keep_outputs.mkdir(parents=True, exist_ok=True)
@@ -697,7 +777,10 @@ def main() -> int:
         binaries = [args.base / binary.lstrip("/") for binary, _ in REFERENCE.values()]
     else:
         binaries = [Path(args.linker)]
+    libraries = plugin_files(args.llvm_plugin) if args.llvm_plugin else {}
     stamp = [(str(b.resolve()), b.stat().st_size, b.stat().st_mtime_ns) for b in binaries]
+    stamp.extend((name, str(b.resolve()), b.stat().st_size, b.stat().st_mtime_ns)
+                 for name, b in sorted(libraries.items()))
     # "origin-lib": bundles made before bin/.corpus-tool-lib existed.
     key = hashlib.sha256(repr((stamp, args.linker, args.argv0, str(args.base), "origin-lib")).encode()).hexdigest()[:20]
     tooltop = args.scratch / "tools" / key
@@ -728,6 +811,7 @@ def main() -> int:
             if not reuse:
                 if first is None:
                     bundle_tool(Path(args.linker), None, tooltop / "test", name)
+                    bundle_plugin(libraries, tooltop / "test/lib")
                     first = name
                 elif name != first:
                     os.link(tooltop / "test/bin" / first, tooltop / "test/bin" / name)

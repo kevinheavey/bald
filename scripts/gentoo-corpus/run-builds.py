@@ -76,6 +76,8 @@ def shift_owner(*trees: Path) -> None:
 # sibling directory, keeping its $ORIGIN/../lib64 runpath.
 SHIM = "/usr/lib/corpus/ld-capture"
 REAL_LLD = "usr/lib/llvm/23/corpus-bin/ld.lld"
+LLD_DRIVER = "usr/lib/llvm/23/bin/lld"
+REAL_DRIVER = "usr/lib/llvm/23/corpus-bin/lld"
 WRAPPED = ("usr/lib/llvm/23/bin/ld.lld", "usr/x86_64-pc-linux-gnu/bin/ld",
            "usr/x86_64-pc-linux-gnu/bin/ld.bfd")
 
@@ -87,11 +89,24 @@ def wrap_linkers(base: Path) -> None:
         if llvm_lld.is_symlink() or not llvm_lld.is_file():
             raise SystemExit(f"{llvm_lld}: expected LLVM's ld.lld binary")
         real.parent.mkdir(exist_ok=True)
+        real.parent.chmod(0o755)
         os.lchown(real.parent, USERNS_BASE, USERNS_BASE)
         os.rename(llvm_lld, real)
-    for rel in WRAPPED:
+    # Clang can invoke the generic lld driver directly for AMDGPU links.
+    # Leave unrelated driver symlinks alone. The real binary needs the same
+    # relative library search path as ld.lld.
+    driver = base / LLD_DRIVER
+    saved = base / REAL_DRIVER
+    wrapped = WRAPPED
+    if not saved.exists() and not driver.is_symlink() and driver.is_file():
+        os.link(driver, saved)
+    if saved.is_file():
+        if driver.exists() and not driver.is_symlink() and not driver.samefile(saved):
+            raise SystemExit(f"{driver}: differs from the saved generic LLD driver")
+        wrapped += (LLD_DRIVER,)
+    for rel in wrapped:
         path = base / rel
-        if rel != WRAPPED[0] and not path.is_symlink() and not path.exists():
+        if rel not in (WRAPPED[0], LLD_DRIVER) and not path.is_symlink() and not path.exists():
             continue
         if path.is_symlink() and os.readlink(path) == SHIM:
             continue

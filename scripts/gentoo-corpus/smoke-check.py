@@ -32,15 +32,19 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -105,6 +109,78 @@ BINHOST = "https://distfiles.gentoo.org/releases/amd64/binpackages/23.0/x86-64"
 FETCH_LOCK = threading.Lock()
 
 
+def _gpkg_entry(fileobj) -> dict:
+    with tarfile.open(fileobj=fileobj, mode='r|') as pack:
+        for member in pack:
+            leaf = Path(member.name).name
+            if not member.isfile() or not re.fullmatch(r"metadata\.tar(?:\.(?:xz|bz2|gz|zst|zstd))?", leaf):
+                continue
+            data = pack.extractfile(member).read()
+            if leaf.endswith(('.zst', '.zstd')):
+                data = subprocess.run(['zstd', '-qd', '-c'], input=data, capture_output=True, check=True).stdout
+            entry = {}
+            with tarfile.open(fileobj=io.BytesIO(data), mode='r:*') as archive:
+                for item in archive:
+                    key = Path(item.name).name
+                    if item.isfile() and key == "NEEDED.ELF.2":
+                        fields = archive.extractfile(item).read().decode(errors="replace").splitlines()
+                        entry["ELF_PATHS"] = [cols[1] for line in fields if len(cols := line.split(";")) >= 6
+                                              and cols[5] == "x86_64" and cols[1].startswith("/")]
+                    if item.isfile() and key in ('CATEGORY', 'PF', 'USE', 'PROVIDES', 'REQUIRES', 'BUILD_ID'):
+                        entry[key] = archive.extractfile(item).read().decode(errors='replace').strip()
+            entry['CPV'] = entry['CATEGORY'] + '/' + entry['PF']
+            return entry
+    raise ValueError('gpkg has no metadata tarball')
+
+
+def _installed_path(cpv: str, build: str) -> Path | None:
+    if not build or not build.isdigit() or not re.fullmatch(r'[\w+.\-]+/[\w+.\-]+', cpv):
+        return None
+    category, pf = cpv.split('/')
+    if category in ('.', '..'):
+        return None
+    name = re.sub(r'-\d+(?:\.\d+)*[a-z]?(?:_(?:alpha|beta|pre|rc|p)\d*)*(?:-r\d+)?$', '', pf)
+    if not name or name in ('.', '..', pf):
+        return None
+    return Path(category, name, f'{pf}-{build}.gpkg.tar')
+
+
+def archive_entry(path: Path) -> dict:
+    stat = path.stat()
+    return _entry(path, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+
+
+@lru_cache(maxsize=16384)
+def _entry(path: Path, size: int, modified: int, changed: int) -> dict:
+    with path.open("rb") as f:
+        return _gpkg_entry(f)
+
+
+def archive_digests(path: Path) -> tuple[str, str]:
+    stat = path.stat()
+    return _digests(path, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+
+
+@lru_cache(maxsize=16384)
+def _digests(path: Path, size: int, modified: int, changed: int) -> tuple[str, str]:
+    # The VDB uses MD5 as its build identifier. The object store uses SHA-256.
+    ident, sha = hashlib.md5(usedforsecurity=False), hashlib.sha256()
+    with path.open("rb") as f:
+        while data := f.read(1 << 20):
+            ident.update(data)
+            sha.update(data)
+    return ident.hexdigest(), sha.hexdigest()
+
+
+def base_packages(vdb: Path) -> dict[str, tuple[set[str], list[str]]]:
+    base = {}
+    for p in vdb.glob("*/*/USE"):
+        provides = p.with_name("PROVIDES")
+        base[str(p.parent.relative_to(vdb))] = (
+            set(p.read_text().split()), sonames(provides.read_text()) if provides.is_file() else [])
+    return base
+
+
 class Binpkgs:
     """Dependency binpkgs: the corpus's own (built from source), the
     official binhost's that builds downloaded into binpkgs/binhost-gentoo,
@@ -120,17 +196,62 @@ class Binpkgs:
             subprocess.run(["curl", "-fsSL", "--retry", "3", "-o", str(remote), f"{BINHOST}/Packages"], check=True)
         self.remote = parse_packages_index(remote)
 
-    def lookup(self, cpv: str, use: str):
-        """(entry, fetch) for the binpkg built with this USE, or None.
-        fetch() returns its local path, downloading it if needed."""
-        for index, top in self.sources:
-            entry = pick_binpkg(index.get(cpv, []), use)
-            if entry and (top / entry["PATH"]).exists():
-                return entry, lambda top=top, entry=entry: top / entry["PATH"]
-        entry = pick_binpkg(self.remote.get(cpv, []), use)
-        if entry is None:
-            return None
-        return entry, lambda: self.fetch(entry)
+    def lookup(self, cpv: str, use: str, build: str = "", ident: str = ""):
+        """Prefer the installed build, then another build with exactly its USE.
+
+        The downloaded cache can have no Packages file or contain builds
+        since dropped from the remote index. Its build numbers may collide
+        with locally assigned ones. Read the actual metadata in both cases.
+        """
+        want = set(use.split())
+        rel = _installed_path(cpv, str(build or ""))
+        local = {}
+        if rel is not None:
+            for _, top in self.sources:
+                local[top / rel] = None
+        for index, top in [*self.sources, (self.remote, self.cache)]:
+            for candidate in index.get(cpv, []):
+                if set(candidate.get("USE", "").split()) == want:
+                    local[top / candidate["PATH"]] = None
+        fallback = None
+        for path in local:
+            if not path.is_file():
+                continue
+            entry = archive_entry(path)
+            if entry["CPV"] != cpv or set(entry.get("USE", "").split()) != want:
+                continue
+            # Hash whole files only when two usable builds must be distinguished.
+            # The final choice is fingerprinted again for the smoke result.
+            if fallback is None:
+                fallback = entry, path
+                if not ident:
+                    break
+            elif archive_digests(fallback[1])[0] == ident.lower():
+                break
+            elif archive_digests(path)[0] == ident.lower():
+                fallback = entry, path
+                break
+        if fallback:
+            entry, path = fallback
+            return entry, lambda: path
+        for candidate in self.remote.get(cpv, []):
+            if (self.cache / candidate["PATH"]).exists() or set(candidate.get("USE", "").split()) != want:
+                continue
+
+            def download(entry=candidate):
+                path = self.fetch(entry)
+                if path is None:
+                    return None
+                actual = archive_entry(path)
+                if actual["CPV"] != cpv or set(actual.get("USE", "").split()) != want:
+                    return None
+                for field in ("PROVIDES", "REQUIRES"):
+                    if sonames(actual.get(field, "")) != sonames(entry.get(field, "")):
+                        return None
+                return path
+
+            return candidate, download
+        return None
 
     def fetch(self, entry: dict) -> Path | None:
         dest = self.cache / entry["PATH"]
@@ -158,12 +279,19 @@ def sonames(field: str) -> list[str]:
     return out
 
 
+def provided_names(entry: dict):
+    yield from sonames(entry.get("PROVIDES", ""))
+    # A DT_NEEDED containing a slash names a file. The PROVIDES field
+    # may list just its soname, so match the exact recorded path too.
+    yield from entry.get("ELF_PATHS", ())
+
+
 def runtime_closure(target_requires: list[str], candidates: dict[str, dict]) -> set[str]:
     """Packages (beyond the base) providing the target's required sonames,
     and theirs in turn. Build-only dependencies stay out of the root."""
     providers: dict[str, list[str]] = {}
     for cpv, entry in candidates.items():
-        for so in sonames(entry.get("PROVIDES", "")):
+        for so in provided_names(entry):
             providers.setdefault(so, []).append(cpv)
     chosen: set[str] = set()
     queue = list(target_requires)
@@ -176,7 +304,7 @@ def runtime_closure(target_requires: list[str], candidates: dict[str, dict]) -> 
 
 
 def runtime_plan(installed: dict, gpkgs: list[Path], binpkgs: Binpkgs,
-                 base_cpvs: set[str]) -> tuple[dict[str, Path | None], list[str]]:
+                 base_use: dict[str, tuple[set[str], list[str]]]) -> tuple[dict[str, Path | None], list[str]]:
     """The dependency binpkgs a package's runtime root needs on top of the
     base: {cpv: local gpkg path (None if it could not be fetched)}, and the
     dependencies with no binpkg at all. build-dataset.py publishes the same
@@ -184,28 +312,35 @@ def runtime_plan(installed: dict, gpkgs: list[Path], binpkgs: Binpkgs,
     missing, found = [], {}
     for p in installed.get("packages", []):
         cpv = p["cpv"]
-        if cpv in base_cpvs or cpv == installed.get("target"):
+        if cpv == installed.get("target") or (cpv in base_use and base_use[cpv][0] == set(p.get("USE", "").split())):
             continue
-        hit = binpkgs.lookup(cpv, p.get("USE", ""))
+        hit = binpkgs.lookup(cpv, p.get("USE", ""), p.get("BUILD_ID", ""), p.get("BINPKGMD5", ""))
         if hit is None:
             missing.append(cpv)
         else:
             found[cpv] = hit
-    target_requires = [so for g in gpkgs for so in sonames(
-        next(iter(parse_packages_index(g.parents[2] / "Packages").values()), [{}])[0].get("REQUIRES", ""))]
+    target_requires = [so for g in gpkgs for so in sonames(archive_entry(g).get("REQUIRES", ""))]
     needed = runtime_closure(target_requires, {cpv: hit[0] for cpv, hit in found.items()})
+    if missing and target_requires:
+        # A build-only dependency may never have had a matching binary
+        # package. Ignore it only if the selected packages and the part
+        # of the base actually installed cover every declared requirement.
+        available, required = set(), set(target_requires)
+        for p in installed.get("packages", []):
+            prior = base_use.get(p["cpv"])
+            if prior and p["cpv"] != installed.get("target") and prior[0] == set(p.get("USE", "").split()):
+                available.update(prior[1])
+        for g in gpkgs:
+            available.update(provided_names(archive_entry(g)))
+        for cpv in needed:
+            entry = found[cpv][0]
+            available.update(provided_names(entry))
+            required.update(sonames(entry.get("REQUIRES", "")))
+        if required <= available:
+            missing.clear()
     gpkgs_needed = {cpv: found[cpv][1]() for cpv in sorted(needed)}
     missing += [cpv for cpv, g in gpkgs_needed.items() if g is None]
     return gpkgs_needed, missing
-
-
-def pick_binpkg(entries: list[dict], use: str) -> dict | None:
-    """The entry built with exactly this USE, else the closest one."""
-    if not entries:
-        return None
-    want = set(use.split())
-    return max(entries, key=lambda e: (set(e.get("USE", "").split()) == want,
-                                       -len(set(e.get("USE", "").split()) ^ want)))
 
 
 def unpack_gpkg(gpkg: Path, root: Path, tmp: Path) -> None:
@@ -263,7 +398,7 @@ def replay(records: list[Path], linker: str, keep: Path, scratch: Path) -> dict[
     return {Path(r["record"]).stem: r for r in json.loads(out.read_text())}
 
 
-def check_package(args, pkg: Path, binpkgs: Binpkgs, base_cpvs: set[str]) -> dict:
+def check_package(args, pkg: Path, binpkgs: Binpkgs, base_use: dict[str, tuple[set[str], list[str]]]) -> dict:
     result: dict = {"package": pkg.name, "label": args.label, "linker": args.linker}
     rec = pkg / "records"
     done = json.loads((pkg / "done.json").read_text())
@@ -312,11 +447,15 @@ def check_package(args, pkg: Path, binpkgs: Binpkgs, base_cpvs: set[str]) -> dic
                         f"lowerdir={args.root / 'base'},upperdir={work / 'upper'},workdir={work / 'work'}",
                         str(merged)], check=True)
         mounted = True
-        gpkgs_needed, missing = runtime_plan(installed, gpkgs, binpkgs, base_cpvs)
+        gpkgs_needed, missing = runtime_plan(installed, gpkgs, binpkgs, base_use)
         with ThreadPoolExecutor(8) as pool:
             list(pool.map(lambda g: unpack_gpkg(g, merged, work), [g for g in gpkgs_needed.values() if g]))
         result["deps_installed"] = len(gpkgs_needed)
         result["deps_missing"] = missing
+        result["runtime_archives"] = {
+            "targets": [archive_digests(g)[1] for g in gpkgs],
+            "dependencies": {cpv: archive_digests(g)[1] for cpv, g in gpkgs_needed.items() if g},
+        }
         for g in gpkgs:
             unpack_gpkg(g, merged, work)
         subprocess.run(["chroot", str(merged), "/sbin/ldconfig"], capture_output=True)
@@ -392,7 +531,7 @@ def main() -> int:
 
     binpkgs = Binpkgs(args.root / "binpkgs", args.scratch)
     vdb = args.root / "base" / "var/db/pkg"
-    base_cpvs = {f"{c.name}/{p.name}" for c in vdb.iterdir() for p in c.iterdir()}
+    base_use = base_packages(vdb)
     pkgs = ([args.results / "pkgs" / p.replace("/", "__") for p in args.packages] if args.packages
             else sorted(p.parent for p in (args.results / "pkgs").glob("*/done.json")))
     pkgs = [p for p in pkgs if args.redo or not (p / f"smoke-{args.label}.json").exists()]
@@ -400,7 +539,7 @@ def main() -> int:
     def one(pkg: Path) -> None:
         start = time.monotonic()
         try:
-            result = check_package(args, pkg, binpkgs, base_cpvs)
+            result = check_package(args, pkg, binpkgs, base_use)
         except Exception as e:  # one package's surprise must not stop the run
             result = {"package": pkg.name, "status": "error", "error": repr(e)[:500]}
         result["seconds"] = round(time.monotonic() - start, 1)

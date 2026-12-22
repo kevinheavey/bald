@@ -56,7 +56,9 @@ every file the linker read (objects, archives, thin archive members, shared
 libraries, linker scripts, version scripts, response files) with its SHA-256,
 the symlinks met on the way to it, the environment variables the linker
 reads (`env`: `LD_RUN_PATH`, `LDEMULATION`, `GNUTARGET`, and the GCC driver's
-`COLLECT_GCC`, `COLLECT_GCC_OPTIONS` and `COLLECT_LTO_WRAPPER`, when set), and the
+`COLLECT_GCC`, `COLLECT_GCC_OPTIONS` and `COLLECT_LTO_WRAPPER`, plus
+`COMPILER_PATH`, `GCC_EXEC_PREFIX`, `LIBRARY_PATH`, `OFFLOAD_TARGET_NAMES`
+and `OFFLOAD_TARGET_DEFAULT` when recorded), and the
 reference outcome: exit status, diagnostics, output type, output SHA-256 and
 GNU build ID. GNU ld cases list `/etc/ld.so.conf` among their inputs: GNU ld
 searches the directories it names for shared inputs' own dependencies.
@@ -65,8 +67,8 @@ searches the directories it names for shared inputs' own dependencies.
 
 | role | meaning |
 | --- | --- |
-| `shipped` | produced an ELF file the package installs (matched by build ID) |
-| `configure-probe` | autoconf, CMake or Meson feature test (failures are expected) |
+| `shipped` | successful link matching an installed ELF build ID, including temporary names such as Go’s `a.out` |
+| `configure-probe` | probable configuration test by filename or directory, after checking for an installed build ID |
 | `relocatable` | `ld -r` |
 | `test`, `build-internal` | everything else |
 
@@ -168,25 +170,27 @@ whose reference result varied between runs are marked `reference_flaky`.
 
 ## Package test suites
 
-`test-suites.parquet` records a second check: the test suites of 250
-packages, sampled with seed 20261216 from the 4,417 that built here, ship
-linked files and have tests. The sample is stratified by build system
-(autotools, CMake, Meson, Cargo, Python, Perl, other) and link count. Each
-package was built and tested twice from the same root and dependencies: once
-with the reference linker and once with Bald doing every link under the same
-linker name and flags. Each test phase had a 30-minute limit. A test failing
-only with Bald was rerun once in both arms before counting.
+`test-suites.parquet` records package builds and test phases with the
+reference linker and Bald. Each pair starts from the same dependencies
+and uses the same linker name and flags. The initial run sampled 250
+packages with seed 20261216 from a pool of 4,417. Later runs expanded the
+coverage and repeated some packages. Use the run label and Bald revision
+to distinguish attempts. The Parquet schema metadata records the selection
+for each run.
 
-| Outcome | Packages |
-| --- | --- |
-| same test results with both linkers | 239 |
-| test dependencies could not be installed | 8 |
-| test phase timed out with both linkers | 3 |
-
-Per-test counts come from the harness where it reports them (Meson, CTest,
-Automake, pytest, `cargo test`), otherwise from the test phase's exit status.
-Each row gives both arms' build and test exit statuses, pass/fail/skip counts,
-link counts, and the tests that failed in both arms or in one only.
+Check the two build and test exits alongside any available evidence of
+execution. A zero exit can mean no tests ran. The same result in both
+arms can include shared failures. Per-test counts cover the cases the
+collector could identify. A package can also report its own totals,
+sometimes for several different units. Where present, `*_harness_reports`
+preserves those summaries separately and `*_failure_despite_zero` flags
+failures hidden by a zero exit. Compare the same unit on both sides.
+A JUnit file can classify a non-strict unexpected pass as a pass and an
+expected failure as a skip. The retry fields describe only the second
+test phase. A missing or skipped suspect can leave a retry inconclusive. Older rows may lack these fields.
+CTest can count a missing program as failed. `*_ctest_not_run` identifies this subset of the
+failure count when a complete schedule is available. If no tests start, that schedule alone
+does not establish test activity.
 
 ## How it was built
 
