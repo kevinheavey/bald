@@ -653,6 +653,10 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   LTO inputs are accepted unapplied, as in mold. GNU numeric options use
   pre-C23 `strtoul` (GNU `0b` is not promised); LLVM integer options accept
   `0b` and `0o` but not leading spaces or `+`.
+- Under the names `ld.mold`, `mold` and a prefixed `*-ld.gold`, Mach-O options
+  (`-arch`, `-preload`, `--icf=safe_thunks`) are refused, as mold and gold
+  refuse them, so those names do not link Mach-O. The automatic `bald` driver
+  takes them, and prints their warnings whatever format it links.
 - mold spellings `-nopie`/`--nopie`, `--no-build-id`, `--dc`, `--dp` work.
   `--warn-once`, `--warn-constructors`, `-nodefaultlibs`, `-z nocombreloc`,
   `--warn-ifunc-textrel`, `--no-mmap-output-file`,
