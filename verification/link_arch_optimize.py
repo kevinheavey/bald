@@ -28,16 +28,14 @@ def reversed_groups(obj):
     return "rv-reverse.o"
 
 
-def fixed_windows(args, program):
-    # Exactly one offset of stop reaches both signed B-type endpoints.
-    # With the middle offset, many subsets of the 64 calls tie.
-    base = 0x401000
-    batch = rv_object(args, "restricted", """
+def restricted(args, operation, last=""):
+    return rv_object(args, "restricted", f"""
 .globl _start, stop, upper, lower
 _start:
 .rept 64
-    tail stop
+    {operation} stop
 .endr
+    {last}
 stop:
     .reloc ., R_RISCV_BRANCH, upper
     .word 0x1063
@@ -47,6 +45,13 @@ stop:
     li a7,93
     ecall
 """)
+
+
+def fixed_windows(args, program):
+    # Exactly one offset of stop reaches both signed B-type endpoints.
+    # With the middle offset, many subsets of the 64 calls tie.
+    base = 0x401000
+    batch = restricted(args, "tail")
     Path("restricted.ld").write_text("SECTIONS { .text 0x401000 : { *(.text) } }")
     # Saving four bytes requires the intermediate JAL form. Saving
     # 192 requires a joint assignment when neither endpoint works.
@@ -67,6 +72,29 @@ stop:
                         b_delta(word(raw, stop+4)) == -4096, (name, "wrong fixed branch interval"))
                 if qemu := shutil.which("qemu-riscv64"):
                     execute(qemu, name, 42)
+
+    # A call can save only four bytes. The positive branch permits
+    # 130 bytes, but the best legal total is 128. Move the negative
+    # target back one halfword and no assignment reaches both.
+    # A compressed tail already chosen adds six bytes to all totals.
+    for mixed in [False, True]:
+        batch = restricted(args, "call", "tail stop" if mixed else "")
+        stop = base + 64*8 - 32*4 + (2 if mixed else 0)
+        delta = 4094 if mixed else 4092
+        for i, obj in enumerate([batch, reversed_groups(batch)]):
+            name = f"rv-words-{mixed}-{i}"
+            opts = ["-T", "restricted.ld", obj, f"--defsym=upper={stop+delta}"]
+            inputs = [*opts, f"--defsym=lower={stop+4-4096}"]
+            raw, labels = reference(args.ref, name, 243, inputs)
+            require(labels["stop"] == stop and b_delta(word(raw, stop)) == delta and
+                    b_delta(word(raw, stop+4)) == -4096, (name, "wrong call savings"))
+            Path("restricted-bare").write_bytes(stripped(raw))
+            run(args.ref, "--audit-stripped", "restricted-bare", *inputs)
+            if qemu := shutil.which("qemu-riscv64"):
+                execute(qemu, name, 42)
+            if not mixed:
+                for flag in ["--relax", "--optimize-layout"]:
+                    reject(args.ref, "distant", flag, *opts, f"--defsym=lower={stop+4-4098}")
 
     # A target in a separate contribution bounds the saving from
     # above. The smallest legal input puts the branch at its limit.

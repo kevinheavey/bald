@@ -661,15 +661,22 @@ before the first successful link and in the whole-layout search.
 A positive minimum offset also caps the total possible saving in
 the preceding bytes. For example, with the target 4094 bytes ahead
 of a fixed B-type branch, moving the branch back by even two bytes
-would put it out of range. The [proofs](../verification/LinkReferenceRiscVBound.lean)
-cover both offset bounds and the saving limit, including edits
-outside the constrained prefix. Each success checks the placement
-estimates for the source base and destination. The [encoding proof](../verification/LinkReferenceRiscVWindowProofs.lean)
+would put it out of range. When the remaining choices save only whole
+words and there is no preceding ALIGN, the search rounds the unused
+budget down to a multiple of four. It preserves any halfwords already
+saved. A backward branch can impose a minimum saving. The search
+rejects a subtree if that minimum exceeds the total still possible.
+
+The [proofs](../verification/LinkReferenceRiscVBound.lean) cover both
+offset bounds, rounding and the saving limit, including edits outside
+the constrained prefix. Each success checks the placement estimates
+for the source base and destination. The [encoding proof](../verification/LinkReferenceRiscVWindowProofs.lean)
 derives the permitted offsets from those estimates and the actual
 instruction fields. The tests pin a branch between both signed limits
-after 64 tail calls, check each control field at its last reachable
-halfword and move the destination itself. The worst case remains
-exponential.
+after 64 tail calls and distinguish 128 bytes of attainable call
+savings from an impossible 130. They check each control field at its
+last reachable halfword and move the destination itself. The worst
+case remains exponential.
 
 The [tests](../verification/link_arch_global.py) compare the results with
 independent enumeration, including simultaneous edits, mixed GOT

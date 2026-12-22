@@ -103,26 +103,47 @@ def checkLocations (j : Job) (rs : List Fixup) (placed : Job) (edits : List Edit
     let l := layout placed
     ws.all (·.located j placed l edits)
 
-/-- Forecast the latest and earliest possible offsets using no
-remaining edits and every remaining edit. Both include ALIGN. -/
-def Window.possible (ws : List Window) (pads : List Fixup) (remaining acc : List Edit) :=
-  if ws.isEmpty then true else
-    let early := forecast pads (remaining ++ acc)
-    let late := forecast pads acc
-    ws.all fun w =>
-      decide (w.low ≤ ↑(shift late w.owner w.offset) ∧ ↑(shift early w.owner w.offset) ≤ w.high)
-
 def Window.outside (w : Window) (r : Fixup) :=
   !(r.owner == w.owner && r.offset + r.width ≤ w.offset)
+
+def Window.saved (w : Window) (es : List Edit) :=
+  saving (es.filter (before w.owner w.offset))
+
+def Window.byWord (w : Window) (e : Edit) :=
+  e.alternatives.all fun o => o.all fun a => w.outside a.site || a.saving % 4 == 0
+
+/-- With only word-sized savings left in the prefix, a spare
+halfword cannot be used. Preserve the residue of any compressed
+instructions already chosen. ALIGN may change that residue. -/
+def Window.cap (w : Window) (pads : List Fixup) (remaining acc : List Edit) :=
+  let budget := w.offset - w.low.toNat
+  if pads.all w.outside && remaining.all w.byWord then
+    let used := w.saved acc
+    used + (budget - used) / 4 * 4
+  else budget
 
 /-- A positive lower bound on the final offset caps all savings
 before the site together. Outside that prefix allow every available
 shortening and the full width of every alignment reservation. -/
-def Window.limit (ws : List Window) (pads : List Fixup) (es : List Edit) (upper : Nat) :=
+def Window.limit (ws : List Window) (pads : List Fixup) (remaining acc : List Edit) (upper : Nat) :=
   ws.foldl (fun best w =>
     if w.low ≤ 0 then best else
-      min best (w.offset - w.low.toNat + saving (es.filter (w.outside ·.site)) +
+      min best (w.cap pads remaining acc + saving ((remaining ++ acc).filter (w.outside ·.site)) +
         ((pads.filter w.outside).map Fixup.width).sum)) upper
+
+/-- Forecast the latest and earliest offsets, including ALIGN.
+A branch that must move back also requires a minimum total saving.
+Another branch may cap that total below the required minimum. -/
+def Window.possible (ws : List Window) (pads : List Fixup) (remaining acc : List Edit) :=
+  if ws.isEmpty then true else
+    let early := forecast pads (remaining ++ acc)
+    let late := forecast pads acc
+    (ws.all fun w =>
+      decide (w.low ≤ ↑(shift late w.owner w.offset) ∧ ↑(shift early w.owner w.offset) ≤ w.high)) &&
+    (if ws.any (fun w => decide (w.high < (w.offset : Int))) then
+      let bound := Window.limit ws pads remaining acc (saving early)
+      ws.all fun w => decide (w.offset ≤ w.high.toNat + bound)
+    else true)
 
 def Solution.score (s : Solution) : Score := (saving s.edits, saving s.choices)
 
@@ -135,7 +156,7 @@ def widths (solve : Solve) (rows : List Fixup) (ws : List Window := []) : Proble
    limit := fun remaining acc =>
      if disjoint then
        let es := remaining ++ acc
-       let net := Window.limit ws rows es (saving (forecast rows es))
+       let net := Window.limit ws rows remaining acc (saving (forecast rows es))
        some (net, min net (saving es))
      else none}
 
