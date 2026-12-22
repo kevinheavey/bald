@@ -2076,14 +2076,17 @@ placements from the entry and relocation graph alone.
    and runs the translated ELF reader. A missing slot or a failed
    assignment aborts the replay. Both modes read absolute values through
    [section_sym_value](../verification/aeneas/LinkGlobalAbsolute.lean).
-   For an ordinary definition, the general mode calls that same routine,
-   including [deletion handling](../verification/aeneas/LinkGlobalGeneral.lean)
+   For an ordinary definition, the [general lookup](../verification/aeneas/LinkGlobalPlacement.lean)
+   calls the translated `sym_real_section` before indexing the file's
+   placement slice. It passes the resolved 32-bit number and placement
+   to the same value routine, including [deletion handling](../verification/aeneas/LinkGlobalGeneral.lean)
    with no symbol movement. The [placement proof](../verification/aeneas/LinkGlobalSection.lean)
    gives the exact address and rules out wraparound.
 
    The fast mode uses [resolve_fast](../crates/bald-layout-assign-values/src/lib.rs)
-   on ordinary definitions whose name lengths fit in 32 bits. Other
-   cases use the general mode above. [The fast proof](../verification/aeneas/LinkGlobalFast.lean)
+   on ordinary definitions with direct section indices and name lengths
+   that fit in 32 bits. For extended indices the replay models Rust's
+   fallback with the general lookup above. [The fast proof](../verification/aeneas/LinkGlobalFast.lean)
    covers arbitrary valid file and symbol indices, output addresses
    and placement offsets. It checks the mutated value and the value,
    size and name returned in the symbol record. The [whole-section
@@ -2898,16 +2901,18 @@ The replay uses the reference's group membership, input order, section
 sizes, script requests, padding and permission runs. Parallel chunk
 formation, script evaluation, incremental reservations, the mapping
 from spellings to archive keys, concurrent file slot writes and parallel
-assignment of resolution values remain outside the proof. The catalog can contain at most
-2^64 entries and each file length plus eight must fit in the host's
-`usize`.
+assignment of resolution values remain outside the proof. Each file
+length plus eight must fit in the host's `usize`. The earlier catalog
+proofs require at most 2⁶⁴ entries. The physical-ID proof uses the
+bounds of the native tables.
+
 [The translated symbol reader](../verification/aeneas/LinkTargetRow.lean)
 decodes the raw field. The declaration replay resolves `SHN_XINDEX`
-with the linked table using the same row number. The native local
-value reader and eager discard check handle this encoding. The global
-address proof still uses the 16-bit section field directly. [Its bound](../verification/aeneas/LinkTargetPhysical.lean)
-requires fewer than `0xff00` sections per parsed input. The executable
-has no such input restriction.
+with the linked table using the same row number. The fresh local and
+global assignments, SIZE and eager discard checks handle this encoding.
+The separate [replacement lookup](../verification/aeneas/LinkTargetLocal.lean)
+still uses the [direct-index bound](../verification/aeneas/LinkTargetPhysical.lean)
+of fewer than `0xff00` sections per parsed input.
 
 ### Selecting archive members
 

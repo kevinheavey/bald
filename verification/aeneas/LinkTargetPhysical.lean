@@ -18,8 +18,8 @@ set_option maxHeartbeats 4000000
 def InMemory (r : Request) :=
   ∀ ms, r.members = .ok ms → ∀ b ∈ r.regular ++ ms, b.size ≤ Std.Usize.max
 
-/-- The translated assignment routines consume 16-bit section fields
-directly. The symbol reader and declaration pass also cover XINDEX. -/
+/-- The replacement resolver's local lookup consumes the raw section
+field directly. Fresh assignment follows the auxiliary index table. -/
 def Direct (r : Request) :=
   ∀ ms, r.members = .ok ms → ∀ b ∈ r.regular ++ ms,
     ∀ f, Objects.readInfoAs 8 1 b = .ok f → f.sections.size < 0xff00

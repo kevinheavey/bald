@@ -227,7 +227,7 @@ run_cmd do
       ``LinkReference.Comdat.routed_ok, ``sharded_agrees,
       ``actual, ``resolvesWith, ``resolvesUsing, ``resolves,
       ``LinkReference.Winning.fileRow, ``LinkReference.GlobalValue.decode,
-      ``recovered, ``fixed, ``unmoved, ``general, ``sectionValue_ok, ``fast,
+      ``recovered, ``fixed, ``unmoved, ``general, ``placement_ok, ``sectionValue_ok, ``fast,
       ``fastPath, ``Base.example, ``ordinaryValue, ``assigned, ``boundary, ``route, ``coalesce, ``repeated,
       ``collected, ``Symbols.prepared,
       ``_root_.Slots.global_slot, ``LinkReference.Slots.mask, ``LinkReference.Slots.discarded,
