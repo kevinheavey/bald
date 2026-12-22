@@ -39,10 +39,11 @@ def pass (t : Table) := writes t [
 
 def owner (t : Table) := writes t [
   (349,"_765",.call "bald_resolve_extract_worklist::initial_choice" [.move "_771" .bool,.move "_772" .bool]),
-  (370,"_765.6",.binary .or (.copy "_765.6" .bool) (.move "_792" .bool)),
+  (370,"_765.10",.binary .or (.copy "_765.10" .bool) (.move "_792" .bool)),
   (384,"_825",.construct "bald_resolve_extract_chosen::DrainOrder" (some 2) []),
-  (385,"_824.14",.use (.move "_825" .other)),
-  (527,"_985",.binary .eq (.move "_986" .usize) (.int .usize 0))]
+  (385,"_824.18",.use (.move "_825" .other)),
+  (531,"_993",.binary .eq (.move "_994" .usize) (.int .usize 0)),
+  (536,"_999",.use (.copy "_765.8" .bool))]
 
 def observePick (t : Table) := writes t [
   (2,"_8",.use (.copy "(*_3).after_provider" .bool)),
@@ -50,13 +51,20 @@ def observePick (t : Table) := writes t [
   (9,"_17",.use (.copy "(*_3).upgrade_common" .bool)),(15,"(*_24)",.use (.bool true)),
   (26,"_37",.binary .ne (.move "_38" .usize) (.move "_39" .usize)),(33,"(*_46)",.use (.bool true))]
 
+/-- References released late draw their members in out of order. The
+fields are missed_late and released_late. -/
+def outOfOrder (t : Table) := writes t [
+  (0,"_5",.use (.copy "(*_3).7" .bool)),(1,"_0",.use (.bool true)),
+  (2,"_6",.use (.copy "(*_3).6" .bool)),(3,"_10",.other "&(*_4).order"),
+  (5,"_0",.not (.move "_7" .bool)),(7,"_0",.use (.bool false))]
+
 theorem effects :
     stores data_fn_store && forget data_fn_forget && pass data_fn_update &&
-    owner data_fn_select && observePick data_fn_pick &&
+    owner data_fn_select && outOfOrder data_fn_selectLiveInputs26Ref && observePick data_fn_pick &&
     writes data_fn_back [(0,"_0",.binary .lt (.move "_4" .usize) (.move "_5" .usize))] &&
     writes data_fn_resetTable [(0,"_3",.call "bald_resolve_lazy_buffers::{bald_resolve_lazy_buffers::Slots<T>}::reset_states"
       [.move "_4" .other,.move "_5" .other])] &&
-    writes data_fn_initial [(11,"_3.14",.use (.move "_6" .other)),(15,"_3.6",.use (.move "_9" .bool))] := by
+    writes data_fn_initial [(11,"_3.18",.use (.move "_6" .other)),(15,"_3.10",.use (.move "_9" .bool))] := by
   decide +kernel
 
 open RestartGates in
@@ -71,7 +79,7 @@ def gates : IO Unit := do
   reverseBranches bool_fn_select gnuReplay [437,439,442,446]
   reverseBranches bool_fn_pick reverseLoad [2,4]
   reverseBranches bool_fn_pick provider [26,30]
-  reverseBranches bool_fn_drain finish [231,233]
+  reverseBranches bool_fn_drain finish [241,243]
 
 def report : IO Unit := do
   check "reset before truncation" fn_forget [[0],[0,1]]
@@ -109,8 +117,8 @@ private def call? (t : Table) (pc : Nat) (callee : String) : Option (String × L
   return item
 
 /-- Each triple gives the reset, order selection and extract blocks. -/
-def retries := [(382,384,406),(451,452,458),(478,479,486),(543,544,550),
-  (617,618,624),(678,694,700),(790,791,798)]
+def retries := [(382,384,406),(451,452,458),(482,483,490),(572,573,579),
+  (591,592,599),(691,692,698),(752,768,774),(864,865,872)]
 
 def fresh (t : Table) := retries.all fun (reset,_,drain) => Id.run do
   let some (_, [_,_,_,.move count .usize]) :=
@@ -120,9 +128,9 @@ def fresh (t : Table) := retries.all fun (reset,_,drain) => Id.run do
   return arg == .move eager .other && at? t reset count == some (.use (.copy "_706" .usize))
 
 def replay : IO Unit := do
-  require fn_select [(369,"::lld_watch"),(372,"::engine::extract"),(472,"::requires_replay"),
-    (483,"demand_live: move _936"),(522,"::update"),(534,"::selection_stands"),
-    (694,"demand_live: move _1241"),(795,"demand_live: move _1335")]
+  require fn_select [(369,"::lld_watch"),(372,"::engine::extract"),(475,"::requires_replay"),
+    (487,"demand_live: move _944"),(526,"::update"),(543,"::selection_stands"),
+    (596,"demand_live: move _1106"),(768,"demand_live: move _1322"),(869,"demand_live: move _1416")]
   check "GNU order" fn_selectLiveInputs23Ref [[1]]
     [(4,"::in_scan_order_seeded",1),(28,"::in_scan_order_seeded",1)]
   for (reset,order,drain) in retries do
@@ -130,14 +138,25 @@ def replay : IO Unit := do
     check s!"retry at bb{reset}" fn_select [[0,1,2,3]]
       [(reset,"::forget_attempt",0),(order,mode,1),(drain-2,"::eager_inputs",2),(drain,"::engine::extract",3)]
       [] {entry := reset,stop := [drain+1]}
-  sequences "held replay" fn_select 2 (fun b => [(466,bit (b 0)),(473,bit (b 1))])
-    (fun b => if !b 0 && b 1 then [1] else []) [(478,"::forget_attempt",1)]
-    {entry := 466,stop := [479,516,518]} [466,473]
-  sequences "group retry" fn_select 3
-    (fun b => [(523,bit (b 0)),(527,bit (b 1)),(535,bit (b 2))])
-    (fun b => if b 0 && !(b 1 && b 2) then [1] else []) [(543,"::forget_attempt",1)]
-    {entry := 523,stop := [536,544,582]} [523,527,535]
-  rejectChanges data_fn_select owner [(370,"_765.6",.use (.copy "_765.6" .bool))]
+  decisions "out of order" fn_selectLiveInputs26Ref 2 (fun b => [(0,bit (b 0)),(2,bit (b 1))])
+    (fun b => if b 0 then "missed" else if b 1 then "unsorted" else "kept")
+    [(1,"const true","missed"),(5,"~(move _7)","unsorted"),(7,"const false","kept")] {} [0,2]
+  rejectChanges data_fn_selectLiveInputs26Ref outOfOrder [(0,"_5",.use (.copy "(*_3).6" .bool)),
+    (2,"_6",.use (.copy "(*_3).7" .bool)),(5,"_0",.use (.move "_7" .bool))]
+  sequences "held replay" fn_select 3
+    (fun b => [(466,bit (b 0)),(468,bit (b 1)),(476,bit (b 2))])
+    (fun b => if !b 0 && (b 1 || b 2) then [1] else []) [(482,"::forget_attempt",1)]
+    {entry := 466,stop := [483,520,522]} [466,468,476]
+  sequences "group retry" fn_select 5
+    (fun b => [(527,bit (b 0)),(531,bit (b 1)),(534,bit (b 2)),(536,bit (b 3)),(544,bit (b 4))])
+    (fun b => if b 0 && !(b 1 && (b 2 || !b 3) && b 4) then [1] else []) [(572,"::forget_attempt",1)]
+    {entry := 527,stop := [545,573,656]} [527,531,534,536,544]
+  -- A group retry can itself draw members in out of order.
+  sequences "group retry out of order" fn_select 1 (fun b => [(587,bit (b 0))])
+    (fun b => if b 0 then [1] else []) [(591,"::forget_attempt",1)]
+    {entry := 586,stop := [592,630]} [587]
+  rejectChanges data_fn_select owner [(370,"_765.10",.use (.copy "_765.10" .bool)),
+    (536,"_999",.use (.copy "_765.6" .bool))]
   rejectChanges data_fn_select fresh [(382,"_815",.other "omitted reset"),
     (382,"_823",.use (.int .usize 0)),(404,"_846",.use (.copy "_live" .other))]
 
@@ -148,4 +167,4 @@ def main : IO Unit := do
   RestartPaths.report
   RestartPaths.watch
   RestartPaths.replay
-  IO.println "Checked eleven restart decisions, seven retries, paired atomic resets and report truncation."
+  IO.println "Checked eleven restart decisions, eight retries, paired atomic resets and report truncation."
