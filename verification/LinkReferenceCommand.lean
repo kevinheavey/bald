@@ -5,6 +5,7 @@ import LinkReferenceSystem
 in IO. In a Snapshot it is a function of the arguments and the files,
 which is how LinkReferenceEquivalence talks about whole links. -/
 namespace LinkReference.Command
+open CoreLink (Disk Snapshot)
 open LinkObjects
 
 /-- GNU ld's behavior where the older reference commands differ. -/

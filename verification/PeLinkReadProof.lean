@@ -205,18 +205,16 @@ theorem readMember_ok {path : String} {b : ByteArray} {i : Input} (ok : readMemb
   · exact .inr ⟨x, rfl, hx⟩
   · exact .inl ⟨x, rfl, readObject_ok hx⟩
 
-/-- An archive gives one input for each member the walk finds, in order. -/
-theorem readArchive_ok {path : String} {b : ByteArray} {inputs : Array Input}
-    (ok : readArchive path b = .ok inputs) : ∃ members,
-    membersFrom path b 8 .empty #[] = .ok members ∧ inputs.size = members.size ∧
+/-- An archive gives one input for each member, in order.
+`CoreLink.Archive.read_exact` says what the members are. -/
+theorem readMembers_ok {members : Array Member} {inputs : Array Input}
+    (ok : readMembers members = .ok inputs) : inputs.size = members.size ∧
     ∀ (k : Nat) (m : Member), members[k]? = some m → ∃ i, inputs[k]? = some i ∧
       match foreign m.data with
       | some reason => i = .other m.path reason
       | none => readMember m.path m.data = .ok i := by
-  simp only [readArchive, bind_ok, label_ok] at ok
-  obtain ⟨members, walk, ok⟩ := ok
   obtain ⟨size, each⟩ := mapM_ok ok
-  refine ⟨members, walk, size, fun k m hm => ?_⟩
+  refine ⟨size, fun k m hm => ?_⟩
   obtain ⟨i, hi, read⟩ := each k m hm
   refine ⟨i, hi, ?_⟩
   cases hf : foreign m.data <;> simp only [hf] at read ⊢

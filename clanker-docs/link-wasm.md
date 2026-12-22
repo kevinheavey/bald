@@ -1,11 +1,74 @@
 # The Lean WebAssembly linker
 
 This linker is being built by the [WebAssembly streams](lean-linker-roadmap.md#webassembly-streams-20-to-25).
-So far it can write and read every table of a finished module.
+So far it can read every kind of input, write and read every table of a
+finished module, and it knows what [each relocation type](link-wasm-reloc.md) means.
 
 ```sh
 scripts/check-lean-formats.py --format wasm
 ```
+
+## Reading files
+
+`WasmLinkRead` has the entry points:
+
+| Function | Reads | Gives |
+| --- | --- | --- |
+| `readFile` | A file named on the command line, which may be an archive | `Input` |
+| `readInput` | An object file or a shared module | `Input` |
+| `readView` | A finished module, with `dylink.0` if it has one | `View` |
+
+The [shared core](lean-link-core.md) takes archives apart. Modules are decoded
+by the [table formats below](#writing-tables). `WasmLinkReadModule` adds the
+place of each section, function body and segment in the file, which
+relocations refer to. `WasmLinkReadObject` adds `linking`, `reloc.*` and
+`target_features`. The width, addend and targets of each relocation type come
+from `WasmLinkReloc`.
+
+What is proved:
+
+- `readInput_wellFormed`, and `readObject_wellFormed` for the members of an
+  archive: in every object file that is accepted, references
+  between its parts resolve. Relocated fields lie inside their function,
+  segment or custom section, in order and without overlap. Each names a
+  symbol of a kind that suits the relocation type. Definitions and imports exist, only
+  local symbols share a name, and nothing is in two COMDAT groups.
+- `readLayout_ok`: the module is the one that `decode` gives, and its
+  sections take every byte after the header.
+- `itemStarts_ok`: each body or segment stands in its section at the place
+  used to divide the relocations.
+- `readView_ok`: `readView` gives what `view_exact` says about a written module.
+- `getUnsigned_iff`: an unsigned number is read from exactly the spellings
+  that its type allows, padded or not. This is for relocated fields, which are padded.
+
+The proofs do not say that every relocation record is kept. The test checks
+that against LLVM.
+
+The reader checks the form of a file and how its linking data fits together.
+The module itself may still be invalid. Types and indices in it can be out of
+range, names need not be UTF-8, and function bodies stay as bytes. That is for
+the validity check in stream 21. `Module` does not say whether there was
+a data count section, which `memory.init` needs. `readLayout` lists the sections.
+
+LLVM bitcode, unknown flags and relocation types, and relocations for anything but
+code, data and custom sections are errors. So are unknown `linking`
+subsections, which LLVM skips, because they could change what the link means.
+
+[The test](../verification/wasm_link_read.py) compares:
+
+- every object in wasi-libc, libc++, Clang's runtime library and Rust's
+  `wasm32-unknown-unknown` and `wasm32-wasip1` libraries with `llvm-readobj`. On
+  2026-12-22 that was 2,723 objects with 652,384 relocations.
+- Clang objects for threads, PIC, exceptions, SIMD, wasm64 and assembly, and what LLD
+  and Bald make of them with `-r`, `-shared` and as programs, with all that `obj2yaml` prints.
+- fields that Clang relocates with the index that they already hold, which
+  shows that offsets lead to the right place.
+- damaged files. Hand-made faults must give the right error, and a file with
+  a random change must be refused or read as LLVM reads it.
+
+A local run skips libraries that are not installed. On Ubuntu they are
+`wasi-libc`, `libc++-18-dev-wasm32` and `libclang-rt-18-dev-wasm32`, and
+`rustup target add` installs Rust's. The test also needs PyYAML.
 
 ## Writing tables
 
@@ -60,4 +123,49 @@ Bald: static, shared, threaded, with exceptions and for wasm64. It
 reads each module, writes it again, and compares both files in Node
 and `obj2yaml`. It also checks that no module cut off within a section
 is accepted, and runs a module that was written from nothing.
-Wasm64 modules only run in Node 24 or later, which CI has.
+The wasm64 program makes no indirect calls: Clang 18 uses 32-bit table
+indices for them, and the pinned LLD gives wasm64 a table with 64-bit ones.
+
+## Programs
+
+[The corpus](../verification/wasm_link_programs.py) has 62 cases. Clang or rustc runs each link, as it would
+for a user, once with LLD 23 from the pinned Rust toolchain and once
+with Bald. Each program then runs in Node. Its output and exit status
+must match a recorded file, and its imports and exports must have the
+same names with every linker.
+
+| Names | Contents |
+| --- | --- |
+| `c-*` | C without a library: data, tables, archives, weak symbols, host imports, custom sections, `-r`, wasm64, and options that change the layout |
+| `reject-*` | Links that must fail, with the name that the error must give |
+| `wasi-*` | C with wasi-libc, as a command and as a reactor |
+| `cxx-*` | C++ with libc++, and exceptions across files |
+| `rust-*` | `wasm32-wasip1` programs, a panic, `cdylib`, `staticlib` and crates with C code |
+| `threads-*` | Shared memory and thread-locals in C, and `std::thread` on `wasm32-wasip1-threads` |
+| `shared-*` | A main and a side module that use each other's functions and data |
+
+```sh
+apt-get install wasi-libc libc++-18-dev-wasm32 libc++abi-18-dev-wasm32 libclang-rt-18-dev-wasm32
+rustup target add wasm32-unknown-unknown wasm32-wasip1 wasm32-wasip1-threads
+python3 verification/wasm_link_programs.py                          # LLD and Bald
+python3 verification/wasm_link_programs.py --linker lean=PATH --only c-files
+python3 verification/wasm_link_programs.py --only wasi- --keep DIRECTORY
+```
+
+`--linker` adds a linker, which must accept what the drivers pass. `--keep`
+leaves files for the readers and checkers. For each link it has the
+arguments in `CASE/LINKER/link-N/command.json`, beside copies of the
+inputs and output. Running the arguments there again gives the same bytes.
+
+A few facts about the tools shaped the cases:
+
+- rustc puts `-flavor wasm` before the other arguments.
+- Clang 18's wasm64 objects call through 32-bit table indices, and LLD 23
+  always makes a 64-bit table, so the result is invalid. These cases
+  compile Clang's LLVM IR with the pinned Rust's `llc`.
+- Node 22 has no 64-bit tables. The test then links the wasm64 cases without
+  running them, and says so. CI uses Node 24.
+- Ubuntu's libc++abi for WASI has no exceptions. `cxx/throw_runtime.cc`
+  supplies the few functions that throwing and catching need.
+- Clang can run a simple constructor at compile time. The variables that
+  test constructor order are volatile to prevent it.

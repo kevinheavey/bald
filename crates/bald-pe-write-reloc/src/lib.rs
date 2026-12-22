@@ -149,10 +149,14 @@ fn apply_shared(file: &mut [u8], input: RelocInput, base_relocs: &mut Vec<(u64, 
         SharedForm::SecRel => {
             let offset = target_section_offset
                 .with_context(|| format!("{machine} SECREL relocation targets a non-section symbol"))?;
-            let output = output_field::<4>(file, field)?;
+            let mut output = output_field::<4>(file, field)?;
             let offset = u32::try_from(offset).map_err(|e| int_context(e, "SECREL target offset exceeds 32 bits"))?;
-            let mut output = output;
-            output.write_le(output.read_le().wrapping_add(offset));
+            if input.machine == IMAGE_FILE_MACHINE_I386 {
+                output.write_le(output.read_le().wrapping_add(offset));
+            } else {
+                let value = i128::from(output.read_signed_le()) + i128::from(offset);
+                write_checked_u32(output, value, format_args!("{machine} SECREL"))?;
+            }
         }
         SharedForm::Section => {
             let section = target_section_number
@@ -273,14 +277,16 @@ fn apply_unresolved_rva(file: &mut [u8], input: RelocInput) -> Result<bool> {
 /// The caller must prove /FORCE:UNRESOLVED left this target missing; a defined
 /// absolute zero remains subject to the ordinary signed displacement check.
 fn apply_unresolved_relative(file: &mut [u8], input: RelocInput) -> Result<bool> {
-    if !input.target_absolute
-        || input.target_rva != 0
-        || input.machine != IMAGE_FILE_MACHINE_AMD64
-        || !(IMAGE_REL_AMD64_REL32..=IMAGE_REL_AMD64_REL32_5).contains(&input.rtype)
-    {
+    if !input.target_absolute || input.target_rva != 0 {
         return Ok(false);
     }
-    let extra = u64::from(input.rtype - IMAGE_REL_AMD64_REL32);
+    let extra = match (input.machine, input.rtype) {
+        (IMAGE_FILE_MACHINE_AMD64, IMAGE_REL_AMD64_REL32..=IMAGE_REL_AMD64_REL32_5) => {
+            u64::from(input.rtype - IMAGE_REL_AMD64_REL32)
+        }
+        (IMAGE_FILE_MACHINE_ARM64, IMAGE_REL_ARM64_REL32) => 0,
+        _ => return Ok(false),
+    };
     let next = input.image_base.wrapping_add(input.site_rva).wrapping_add(4 + extra);
     let mut field = output_field::<4>(file, input.field)?;
     field.write_le(field.read_le().wrapping_sub(next as u32));
@@ -412,24 +418,23 @@ pub fn write_arm64_absolute_thunk(output: &mut [u8], value: u64) -> Result<()> {
 
 /// The i386 relocations: DIR32 (a virtual address, which the loader moves
 /// with a HIGHLOW base relocation), DIR32NB (an RVA), REL32 (from the end of
-/// the field), and the debug forms SECTION and SECREL.
+/// the field), and the debug forms SECTION and SECREL. Address arithmetic
+/// wraps in the 32-bit address space, so `table - 0x80000001` in a DLL above
+/// 2 GiB may pass 4 GiB with its addend read as unsigned.
 fn apply_reloc_i386(file: &mut [u8], input: RelocInput, base_relocs: &mut Vec<(u64, u16)>) -> Result<()> {
     let RelocInput { field, rtype, target_rva, site_rva, image_base, .. } = input;
     match rtype {
         IMAGE_REL_I386_ABSOLUTE => {}
         IMAGE_REL_I386_DIR32 => {
-            let output = output_field::<4>(file, field)?;
-            let value = i128::from(output.read_signed_le()) + i128::from(target_rva) + i128::from(image_base);
-            write_checked_u32(output, value, format_args!("i386 DIR32"))?;
+            let mut output = output_field::<4>(file, field)?;
+            output.write_le(output.read_le().wrapping_add(target_rva.wrapping_add(image_base) as u32));
             base_relocs.push((site_rva, IMAGE_REL_BASED_HIGHLOW));
         }
         IMAGE_REL_I386_DIR32NB => {
-            let output = output_field::<4>(file, field)?;
-            let value = i128::from(output.read_signed_le()) + i128::from(target_rva);
-            write_checked_u32(output, value, format_args!("i386 DIR32NB"))?;
+            let mut output = output_field::<4>(file, field)?;
+            output.write_le(output.read_le().wrapping_add(target_rva as u32));
         }
         IMAGE_REL_I386_REL32 => {
-            // EIP arithmetic wraps in the 32-bit address space.
             let mut output = output_field::<4>(file, field)?;
             output.write_le(output.read_le().wrapping_add(target_rva.wrapping_sub(site_rva).wrapping_sub(4) as u32));
         }
@@ -492,9 +497,9 @@ fn apply_absolute(file: &mut [u8], input: RelocInput) -> Result<()> {
     if input.machine == IMAGE_FILE_MACHINE_I386 {
         return match input.rtype {
             IMAGE_REL_I386_DIR32 => {
-                let field = output_field::<4>(file, input.field)?;
-                let value = i128::from(field.read_signed_le()) + i128::from(input.target_rva);
-                write_checked_u32(field, value, format_args!("absolute DIR32"))
+                let mut field = output_field::<4>(file, input.field)?;
+                field.write_le(field.read_le().wrapping_add(input.target_rva as u32));
+                Ok(())
             }
             IMAGE_REL_I386_REL32 => {
                 let mut field = output_field::<4>(file, input.field)?;
@@ -526,6 +531,10 @@ fn apply_absolute(file: &mut [u8], input: RelocInput) -> Result<()> {
         write_checked_i32(field, value, format_args!("absolute AMD64 REL32"))?;
     } else if arm64 {
         return apply_absolute_arm64(file, input);
+    } else if input.rtype == GNU_AMD64_PC64 {
+        let mut field = output_field::<8>(file, input.field)?;
+        let next = input.image_base.wrapping_add(input.site_rva).wrapping_add(8);
+        field.write_le(field.read_le().wrapping_add(input.target_rva.wrapping_sub(next)));
     } else if input.rtype != 0 {
         bail!("unsupported relocation {:#x} against an absolute PE symbol", input.rtype);
     }
@@ -569,9 +578,9 @@ fn apply_absolute_arm64(file: &mut [u8], input: RelocInput) -> Result<()> {
         IMAGE_REL_ARM64_BRANCH19 => apply_arm64_branch::<21, 5>(file, field, value, site, "BRANCH19")?,
         IMAGE_REL_ARM64_BRANCH14 => apply_arm64_branch::<16, 5>(file, field, value, site, "BRANCH14")?,
         IMAGE_REL_ARM64_REL32 => {
-            let mut output = output_field::<4>(file, field)?;
-            let delta = value.wrapping_sub(site.wrapping_add(4));
-            output.write_le(output.read_le().wrapping_add(delta as u32));
+            let output = output_field::<4>(file, field)?;
+            let value = i128::from(output.read_signed_le()) + i128::from(value) - i128::from(site) - 4;
+            write_checked_i32(output, value, format_args!("absolute ARM64 REL32"))?;
         }
         other => bail!("unsupported relocation {other:#x} against an absolute PE symbol"),
     }

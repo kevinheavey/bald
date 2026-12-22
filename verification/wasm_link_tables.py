@@ -24,8 +24,15 @@ static int counts[4] = {1, 2, 3, 4};
 static int zeros[100];
 PUBLIC const char *text = "a string";
 static int twice(int x) { return 2 * x; }
+#ifdef __wasm64__
+/* Clang 18 calls through a table with 32-bit indices, and the pinned LLD
+   gives wasm64 a table with 64-bit ones. */
+static int call(int x) { return x & 1 ? report(x) : twice(x); }
+#else
 static int (*volatile chosen[2])(int) = {twice, report};
-PUBLIC int run(int x) { return chosen[x & 1](x) + counts[x & 3] + zeros[x] + text[x]; }
+static int call(int x) { return chosen[x & 1](x); }
+#endif
+PUBLIC int run(int x) { return call(x) + counts[x & 3] + zeros[x] + text[x]; }
 """
 # Locals, a second signature and a thrown exception.
 MORE = """
@@ -89,12 +96,6 @@ def node(script, *args):
     return json.loads(run("node", "-e", script, *args))
 
 
-def loads_wide_tables():
-    """Whether Node is at least the version that CI has. Older ones cannot
-    load the 64-bit tables that LLD gives to wasm64."""
-    return int(run("node", "--version")[1:].split(".")[0]) >= 24
-
-
 def yaml(path):
     """LLVM's view. A count of data segments is only needed for passive
     ones, so the writer may leave it out."""
@@ -121,12 +122,12 @@ def boundaries(data):
 
 
 def check_module(module, mode):
-    """Rewrite one linked module and compare it with the original. `mode` is
-    what Node does with both: run them, load them, or nothing."""
+    """Rewrite one linked module and compare it with the original. `mode` says
+    whether Node runs both or only loads them."""
     written = module.with_suffix(".again")
     run(REPLAY, "rewrite", module, written)
-    before = node(NODE, module, mode) if mode else {}
-    assert not mode or before == node(NODE, written, mode), module
+    before = node(NODE, module, mode)
+    assert before == node(NODE, written, mode), module
     assert yaml(module) == yaml(written), module
     # Numbers are now as short as possible, so another round changes nothing.
     third = module.with_suffix(".third")
@@ -202,9 +203,6 @@ def main():
     with tempfile.TemporaryDirectory() as directory, ThreadPoolExecutor(4) as pool:
         root = Path(directory)
         modes = {**dict.fromkeys(CASES, "run"), "shared": "load"}
-        if not loads_wide_tables():
-            print("Node is older than 24, so the wasm64 modules are not run")
-            modes["memory64"] = None
         jobs = [pool.submit(check_case, root, name, modes[name]) for name in CASES]
         jobs += [pool.submit(check_sample, root), pool.submit(check_damage, root)]
         for job in jobs:

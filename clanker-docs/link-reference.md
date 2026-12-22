@@ -96,7 +96,7 @@ to measure. The default measures the link itself.
 
 [Command](../verification/LinkReferenceCommand.lean) puts the stages together.
 Only the read stage touches files, through the
-[Disk](../verification/LinkReferenceDisk.lean) interface. The command runs it
+[Disk](../verification/CoreLinkDisk.lean) interface. The command runs it
 in `IO`. In a `Snapshot` of files the same code is a pure function from
 arguments to output bytes.
 

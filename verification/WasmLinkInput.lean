@@ -34,7 +34,8 @@ structure Symbol where
   name : String
   kind : SymbolKind
   definition : Definition
-  /-- For an undefined symbol other than data, the import that stands for it. -/
+  /-- For an undefined symbol other than data, the position in
+  `Module.imports` of the import that stands for it. -/
   import_ : Option Nat
   /-- WASM_SYM_*. -/
   flags : Nat
@@ -43,6 +44,7 @@ structure Symbol where
 /-- Linking facts about one data segment. -/
 structure Segment where
   name : String
+  /-- Base two logarithm. -/
   align : Nat
   /-- WASM_SEG_FLAG_*. -/
   flags : Nat
@@ -54,7 +56,7 @@ inductive Part where
   | func (index : Nat)
   | data (index : Nat)
   | custom (index : Nat)
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq, Hashable, Repr, Inhabited
 
 structure Comdat where
   name : String
@@ -76,7 +78,8 @@ structure ObjectFile where
   comdats : List Comdat
   /-- Priority and symbol of each constructor. -/
   inits : List (Nat × Nat)
-  /-- Prefix (`+` or `-`) and name. -/
+  /-- Prefix and name: `+` for a feature that the code uses, `-` for one that
+  the output must not use, or the older `=` for one that all inputs need. -/
   features : List (Char × String)
   deriving Inhabited
 

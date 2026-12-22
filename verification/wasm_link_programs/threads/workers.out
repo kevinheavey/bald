@@ -1,0 +1,4 @@
+main 10008
+threads 11007,20009,30010,40011
+separate 5
+total 50000

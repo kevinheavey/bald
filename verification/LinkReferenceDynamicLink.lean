@@ -6,6 +6,7 @@ import LinkDeltaDynamicIO
 /-! Links that leave work to a dynamic loader: shared objects and
 dynamic PIEs on x86-64. -/
 namespace LinkReference.DynamicLink
+open CoreLink (Disk)
 open Command (Loading openInput)
 open LinkReference.Dynamic
 

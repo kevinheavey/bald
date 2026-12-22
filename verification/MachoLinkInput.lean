@@ -13,7 +13,8 @@ inductive Target where
   /-- A position in `ObjectFile.symbols`. -/
   | symbol (index : Nat)
   /-- A position in `ObjectFile.sections`, counted from zero. The field
-  then holds an address in the object file. -/
+  then holds an address in the object file, or the distance to one if the
+  relocation is PC-relative. -/
   | section_ (index : Nat)
   deriving DecidableEq, Repr, Inhabited
 
@@ -35,12 +36,15 @@ structure Section where
   name : String
   /-- S_* type and S_ATTR_* bits. -/
   flags : Nat
+  /-- In bytes. -/
   align : Nat
   /-- In the object file, where symbol values also count from. -/
   address : Nat
   size : Nat
   /-- Empty for zero-filled sections, otherwise `size` bytes. -/
   data : ByteArray
+  /-- In file order. A pointer that only the indirect symbol table names
+  comes last, as an UNSIGNED fixup. -/
   fixups : Array Fixup
   reserved1 : Nat
   reserved2 : Nat
@@ -49,9 +53,12 @@ structure Section where
 inductive Location where
   | undefined
   | absolute
-  /-- Tentative storage. -/
+  /-- Tentative storage. The alignment is in bytes, or zero if the file
+  leaves it to the linker. -/
   | common (size align : Nat)
   | inside (index : Nat)
+  /-- Another name for a symbol, which any file may define. -/
+  | alias (name : String)
   deriving DecidableEq, Repr, Inhabited
 
 structure Symbol where
@@ -66,6 +73,22 @@ structure Symbol where
   /-- N_WEAK_REF, N_WEAK_DEF, N_ALT_ENTRY and the rest. -/
   desc : Nat
   deriving Repr, Inhabited
+
+/-- The smallest part of a section that the linker keeps, drops or moves.
+`MachoLinkReadAtoms` divides a file into these. -/
+structure Atom where
+  /-- A position in `ObjectFile.sections`. -/
+  section_ : Nat
+  /-- From the start of the section. The output address must have the same
+  remainder modulo the section's alignment. -/
+  start : Nat
+  size : Nat
+  /-- Positions in `ObjectFile.symbols` of the names inside it. Only the
+  last atom of a section has names at its end. -/
+  symbols : Array Nat
+  /-- With offsets from the start of the atom. -/
+  fixups : Array Fixup
+  deriving Inhabited
 
 /-- LC_BUILD_VERSION, or the older command for one platform. Versions
 are packed as in the file. -/
@@ -98,12 +121,14 @@ structure ObjectFile where
   deriving Inhabited
 
 structure LibraryExport where
+  /-- As found, so `$ld$` names still need to be interpreted. -/
   name : String
+  /-- A weak definition. -/
   weak : Bool
   threadLocal : Bool
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq, Hashable, Repr, Inhabited
 
-/-- A dylib, or a `.tbd` file that describes one. -/
+/-- A dylib, or one document of a `.tbd` file, which describes one. -/
 structure Library where
   path : String
   installName : String
@@ -113,6 +138,14 @@ structure Library where
   exports : Array LibraryExport
   /-- Install names of the libraries whose exports it passes on. -/
   reexports : List String
+  /-- Where `@rpath` in `reexports` may lead. -/
+  runpaths : List String
+  /-- If not empty, only these may link to it directly. -/
+  clients : List String
+  /-- The framework it is part of, whose other parts may link to it. -/
+  umbrella : Option String
+  /-- MH_DEAD_STRIPPABLE_DYLIB: not loaded if nothing refers to it. -/
+  deadStrippable : Bool
   deriving Repr, Inhabited
 
 /-- How an image refers to a dylib. -/

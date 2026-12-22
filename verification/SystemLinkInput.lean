@@ -1,7 +1,6 @@
 import SystemLinkOptions
 import RelrObjects
 import RelrNumber
-import LinkReferenceThin
 
 /-! Relocatable objects and shared libraries as the linker sees them.
 Section names, types and flags are kept as found, without a list of
@@ -289,55 +288,6 @@ def SharedFile.read (path name : String) (b : ByteArray) : Result SharedFile := 
       readonly := (start,start+number b (p+40) 8) :: readonly
   return ⟨path,soname.getD name,needed.reverse,symbols,defs.map (·.2),readonly⟩
 
-/-- The members of an archive in file order. A thin archive gives
-the path of each member instead of its bytes. -/
-inductive Member where
-  | bytes (name : String) (data : ByteArray)
-  | external (path : String)
-
 def isElf (b : ByteArray) : Bool := number b 0 4 == 0x464c457f
-
-private def decimal (b : ByteArray) (p n : Nat) : Result Nat := do
-  let word := (ofLetters ((List.range n).map fun i => bytes b (p+i))).trimAscii.toString
-  let some n := word.toNat? | throw "invalid archive header"
-  return n
-
-private def upTo (b : ByteArray) (p stop : Nat) (last : Nat) : String := Id.run do
-  let mut out := ""
-  for i in [p:stop] do
-    let c := bytes b i
-    if c == last then break
-    out := out.push (Char.ofNat c)
-  return out
-
-def archive (path : String) (b : ByteArray) : Result (Array Member) := label path do
-  if LinkReference.Bsd.recognizes b then
-    let d ← LinkReference.Bsd.directory b true
-    return ((← LinkReference.Bsd.rows b d).map fun h =>
-      .bytes (spell h.label) h.data).toArray
-  let thin := LinkReference.Thin.magic b
-  let mut long : Option (Nat × Nat) := none
-  let mut out := #[]
-  let mut p := 8
-  while p < b.size do
-    require (p+60 ≤ b.size && number b (p+58) 2 == 0x0a60) "invalid archive header"
-    let size ← decimal b (p+48) 10
-    let start := p+60
-    let raw := (ofLetters ((List.range 16).map fun i => bytes b (p+i))).trimAsciiEnd.toString
-    let special := raw == "/" || raw == "//" || raw == "/SYM64/"
-    let inside := special || !thin
-    require (!inside || start+size ≤ b.size) "truncated archive member"
-    if raw == "//" then long := some (start,start+size)
-    if !special then
-      let name ← match raw.dropPrefix? "/" with
-        | some digits =>
-          let some (first,stop) := long | throw "missing long archive names"
-          let some off := digits.toString.toNat? | throw "invalid long archive name"
-          let text := upTo b (first+off) stop 10
-          pure (text.dropSuffix "/").toString
-        | none => pure (raw.dropSuffix "/").toString
-      out := out.push (if thin then .external name else .bytes name (b.extract start (start+size)))
-    p := start + if inside then size+size%2 else 0
-  return out
 
 end SystemLink

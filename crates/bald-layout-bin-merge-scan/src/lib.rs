@@ -17,9 +17,9 @@ use bald_input_storage::{LinkStorage, par_collect_ok};
 use bald_input_types::{FileRef, InputSectionId, ObjectFile, SectionId};
 use bald_layout_bin_merge_core::sketch::ScanSketches;
 use bald_layout_bin_merge_core::{
-    FragOrder, FragScan, FragStage, FragmentId, LARGE_MERGE_OFFSETS, LARGE_MERGE_SHARDS, LargeScan, MergeInputId,
-    ORDER_LONG, ORDER_SHARD_BITS, SMALL_MERGE_OFFSETS, SMALL_MERGE_SHARDS, ScanResult, ScanSec, ScannedSections,
-    ScannedSectionsAny, merge_hash2, shard_of,
+    FragScan, FragStage, LARGE_MERGE_OFFSETS, LARGE_MERGE_SHARDS, LargeScan, LongFrag, MergeInputId, ORDER_LONG,
+    SMALL_MERGE_OFFSETS, SMALL_MERGE_SHARDS, ScanResult, ScanSec, ScannedSections, ScannedSectionsAny, merge_hash2,
+    order_entry, shard_of,
 };
 #[cfg(target_pointer_width = "64")]
 use bald_layout_bin_merge_core::{HASH2_SEED1, HASH2_SEED2, fold_mul, hash2_block, hash2_finish, merge_hash_tail};
@@ -123,13 +123,12 @@ impl<'link> MergePipeline<'link> {
 /// Stable counting sort of one section's fragments into content-shard groups.
 ///
 /// The scan-order staging table retains only each fragment's hash and length.
-/// Its offset is the running length and its slice index is `FragScan::fi`.
+/// Its offset is the running length.
 fn bucket_by_shard<'link, const SHARDS: usize, const OFFSETS: usize>(
     storage: &'link LinkStorage,
     v: &[FragStage],
     counts: [u32; SHARDS],
-    record_order: bool,
-) -> (ScanSec<'link, OFFSETS>, FragOrder<'link>) {
+) -> ScanSec<'link, OFFSETS> {
     const { assert!(OFFSETS == SHARDS + 1) }
     let mut offsets = [0u32; OFFSETS];
     for sh in 0..SHARDS {
@@ -139,29 +138,23 @@ fn bucket_by_shard<'link, const SHARDS: usize, const OFFSETS: usize>(
     // touch on virgin pages would fault them in random order. Prefault the
     // allocation sequentially instead, without memsetting records that are
     // overwritten below.
-    let sorted = storage.with_arena(|arena| arena.slice_sparse_prefault::<FragScan>(v.len()));
-    let mut order = (record_order && SHARDS == 1 << ORDER_SHARD_BITS)
-        .then(|| storage.with_arena(|arena| arena.slice_zeroed::<u16>(v.len())));
+    let frags = storage.with_arena(|arena| arena.slice_sparse_prefault::<FragScan>(v.len()));
+    let order = storage.with_arena(|arena| arena.slice_zeroed::<u16>(v.len()));
+    let mut long = Vec::new();
     let mut cursor = offsets;
     let mut in_off = 0u32;
-    for (fi, &FragStage { h, h2, len }) in v.iter().enumerate() {
+    for (entry, &FragStage { h, h2, len }) in order.iter_mut().zip(v) {
         let sh = shard_of::<SHARDS>(h);
-        if let Some(order) = order.as_mut() {
-            let len = len.min(u32::from(ORDER_LONG)) as u16;
-            order[fi] = len << ORDER_SHARD_BITS | sh as u16;
-        }
-        let pos = cursor[sh] as usize;
-        sorted[pos] = FragScan { h, h2, fi: FragmentId::from_usize_unchecked(fi), in_off, len };
+        *entry = order_entry(sh, len);
+        frags[cursor[sh] as usize] = FragScan::new(h, h2, in_off, len);
         cursor[sh] += 1;
+        if len >= u32::from(ORDER_LONG) {
+            long.push(LongFrag { in_off, len });
+        }
         in_off += len;
     }
-    let offsets = storage.with_arena(|arena| &*arena.boxed(offsets));
-    ((sorted, offsets), order.map(|rows| &*rows))
-}
-
-#[inline(always)]
-fn descending_offsets(offsets: &[u32]) -> bool {
-    offsets.windows(2).any(|w| w[0] > w[1])
+    let (offsets, long) = storage.with_arena(|arena| (&*arena.boxed(offsets), &*arena.copy_slice(&long)));
+    ScanSec { frags, offsets, order, long }
 }
 
 /// Serve one merge section's scan from the warm-relink cache: walk the
@@ -193,36 +186,25 @@ fn cached_merge_scan<'link, const OFFSETS: usize>(
     let owidth = OFFSETS * size_of::<u32>();
     for _ in 0..nsecs {
         let sx = rd(off)?;
-        let nfrags = rd(off + 4)?;
-        let obytes = (off + 8, off + 8 + owidth);
-        let fstart = obytes.1.next_multiple_of(8);
-        let fbytes = (fstart, fstart.checked_add(nfrags.checked_mul(size_of::<FragScan>())?)?);
-        if fbytes.1 > blob.len() {
+        let (nfrags, nlong) = (rd(off + 4)?, rd(off + 8)?);
+        let offsets = (off + 12, off + 12 + owidth);
+        let long = (offsets.1, offsets.1.checked_add(nlong.checked_mul(size_of::<LongFrag>())?)?);
+        let order = (long.1, long.1.checked_add(nfrags.checked_mul(size_of::<u16>())?)?);
+        let frags = (order.1, order.1.checked_add(nfrags.checked_mul(size_of::<FragScan>())?)?);
+        let end = frags.1.checked_next_multiple_of(4)?;
+        if end > blob.len() {
             return None;
         }
         if sx == section.index() {
-            let offsets: &'link [u32] = bytemuck::cast_slice(&blob[obytes.0..obytes.1]);
-            let offsets: &'link [u32; OFFSETS] = offsets.try_into().ok()?;
-            let frags: &'link [FragScan] = bytemuck::cast_slice(&blob[fbytes.0..fbytes.1]);
-            // Internal consistency: shard offsets partition the fragment
-            // table, every byte range lies within its input section, and `fi`
-            // is a permutation of 0..len. The latter ensures that parallel
-            // dedup writers never target the same slot.
-            if offsets[0] != 0 || *offsets.last()? as usize != frags.len() || descending_offsets(offsets) {
+            let offsets: &'link [u32] = bytemuck::try_cast_slice(&blob[offsets.0..offsets.1]).ok()?;
+            let scan: ScanSec<'link, OFFSETS> = ScanSec {
+                frags: bytemuck::try_cast_slice(&blob[frags.0..frags.1]).ok()?,
+                offsets: offsets.try_into().ok()?,
+                order: bytemuck::try_cast_slice(&blob[order.0..order.1]).ok()?,
+                long: bytemuck::try_cast_slice(&blob[long.0..long.1]).ok()?,
+            };
+            if !parts::consistent(&scan, section_len) {
                 return None;
-            }
-            let mut seen = vec![0u64; frags.len().div_ceil(64)];
-            for e in frags {
-                let fi = e.fi.index();
-                if fi >= frags.len() || e.in_off as u64 + e.len as u64 > section_len {
-                    return None;
-                }
-                let bit = 1u64 << (fi & 63);
-                let word = &mut seen[fi >> 6];
-                if *word & bit != 0 {
-                    return None;
-                }
-                *word |= bit;
             }
             // The scan read every string; its record reads none, which left
             // the first touch to the writers. Those copy a mapping's strings
@@ -231,9 +213,9 @@ fn cached_merge_scan<'link, const OFFSETS: usize>(
             if section_len >= 4096 {
                 bald_memory_advice::pages::populate_read(obj.section_bytes(section.index()).ok()?);
             }
-            return Some(((frags, offsets), hashed2));
+            return Some((scan, hashed2));
         }
-        off = fbytes.1;
+        off = end;
     }
     None
 }
@@ -384,7 +366,7 @@ fn scan_merge_section_obj<'link, const SHARDS: usize, const OFFSETS: usize>(
         if let Some((sketches, _)) = sketch {
             sketches.mark_incomplete();
         }
-        return Ok((sec, true, hashed2, None));
+        return Ok((sec, true, hashed2));
     }
     let estimate = |h| {
         if let Some((sketches, slot)) = sketch {
@@ -398,8 +380,7 @@ fn scan_merge_section_obj<'link, const SHARDS: usize, const OFFSETS: usize>(
                 estimate(h);
             });
         });
-        let (sec, order) = parts::bucket::<SHARDS, OFFSETS>(par, storage, &parts, hash2);
-        return Ok((sec, false, hash2, order));
+        return Ok((parts::bucket::<SHARDS, OFFSETS>(par, storage, &parts), false, hash2));
     }
     // Sized generously at one slot per 32 bytes: this staging buffer dies
     // after bucketing, so a Vec avoids a NUL-count pass.
@@ -410,8 +391,7 @@ fn scan_merge_section_obj<'link, const SHARDS: usize, const OFFSETS: usize>(
         counts[shard_of::<SHARDS>(h)] += 1;
         estimate(h);
     })?;
-    let (sec, order) = bucket_by_shard::<SHARDS, OFFSETS>(storage, &v, counts, hash2);
-    Ok((sec, false, hash2, order))
+    Ok((bucket_by_shard::<SHARDS, OFFSETS>(storage, &v, counts), false, hash2))
 }
 
 /// The byte strings of a section large enough for several workers to scan.
@@ -662,7 +642,7 @@ fn scan_merge_sections<'link, const SHARDS: usize, const OFFSETS: usize>(
                 if let Some((sec, hashed2)) =
                     cached_merge_scan::<OFFSETS>(cache_session, files[section.file().index()], section.section())
                 {
-                    return (sec, true, hashed2, None);
+                    return (sec, true, hashed2);
                 }
             }
             unique_scans[scan.index()]

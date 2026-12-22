@@ -8,6 +8,7 @@ Equivalent states it for any linker, viewed as a function. It is
 proved here for the reference itself, which shows that the statement
 is satisfiable. Proving it for Bald is stream 10 of the roadmap. -/
 namespace LinkReference.Equivalence
+open CoreLink (Disk Files Snapshot)
 open LinkObjects Command
 
 /-- One link as a build system sees it. A refusal carries no output. -/

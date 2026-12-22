@@ -4,7 +4,7 @@ use bald_coff_types::{
     IMAGE_REL_AMD64_REL32, IMAGE_REL_AMD64_REL32_5, IMAGE_REL_ARM64_ADDR64, IMAGE_REL_ARM64_REL21,
 };
 use bald_pe_write_plan::IMAGE_REL_BASED_DIR64;
-use bald_pe_write_reloc::{RelocInput, apply_reloc, build_reloc};
+use bald_pe_write_reloc::{RelocInput, apply_reloc, build_reloc, gnu_extensions};
 
 fn input(machine: u16, rtype: u16, target_rva: u64, site_rva: u64) -> RelocInput {
     RelocInput {
@@ -108,6 +108,67 @@ fn i386_rel32_wraps_across_the_signed_address_boundary() {
     let mut field = [0; 4];
     apply_reloc(&mut field, input(0x14c, 20, 0x80003000, 0x2000), &mut Vec::new()).unwrap();
     assert_eq!(u32::from_le_bytes(field), 0x80000ffc);
+}
+
+#[test]
+fn section_offsets_past_four_gibibytes_are_refused_unless_the_machine_wraps() {
+    for (machine, kind, wraps) in [(0x8664, 11, false), (0xaa64, 8, false), (0x14c, 11, true)] {
+        let mut field = i32::MAX.to_le_bytes();
+        let mut relocation = input(machine, kind, 0, 0);
+        relocation.target_section_offset = Some(0xffff_fff8);
+        assert_eq!(apply_reloc(&mut field, relocation, &mut Vec::new()).is_ok(), wraps);
+        assert_eq!(u32::from_le_bytes(field), if wraps { 0x7fff_fff7 } else { 0x7fff_ffff });
+    }
+}
+
+/// `table - 0x80000001` leaves the addend 0x7fffffff, and i386 code reaches
+/// `table` again by adding 0x80000001. LLD and GNU ld link it in a DLL whose
+/// addresses are high enough for the field to pass 4 GiB.
+#[test]
+fn i386_addresses_wrap_with_their_addends() {
+    for kind in [6, 7] {
+        for absolute in [false, true] {
+            let mut field = i32::MAX.to_le_bytes();
+            let mut relocation = input(0x14c, kind, 0x9000_3000, 0x2000);
+            relocation.target_absolute = absolute;
+            let mut bases = Vec::new();
+            apply_reloc(&mut field, relocation, &mut bases).unwrap();
+            assert_eq!(u32::from_le_bytes(field), 0x1000_2fff);
+            assert_eq!(bases.is_empty(), absolute || kind == 7);
+        }
+    }
+    let mut field = 0x7fi32.to_le_bytes();
+    let mut relocation = input(0x14c, 0x11, 0xffff_fff8, 0x2000);
+    relocation.target_absolute = true;
+    assert!(gnu_extensions::apply(&mut field, relocation, &mut Vec::new(), false).unwrap());
+    assert_eq!(u32::from_le_bytes(field), 0x77);
+}
+
+/// GNU as writes `.quad symbol - .` with type 0x0e, whatever the symbol is.
+#[test]
+fn a_64_bit_difference_reaches_an_absolute_symbol() {
+    let mut field = 8i64.to_le_bytes();
+    let mut relocation = input(0x8664, 0x0e, 0x1234, 0x2000);
+    relocation.target_absolute = true;
+    relocation.image_base = 0x1_4000_0000;
+    let mut bases = Vec::new();
+    apply_reloc(&mut field, relocation, &mut bases).unwrap();
+    assert_eq!(i64::from_le_bytes(field), 0x1234 - 0x1_4000_2000);
+    assert!(bases.is_empty());
+}
+
+#[test]
+fn arm64_rel32_to_a_far_absolute_symbol_is_refused() {
+    let mut relocation = input(IMAGE_FILE_MACHINE_ARM64, 0x11, 0x3000, 0x1000);
+    relocation.target_absolute = true;
+    let mut field = [0; 4];
+    apply_reloc(&mut field, relocation, &mut Vec::new()).unwrap();
+    assert_eq!(u32::from_le_bytes(field), 0x1ffc);
+    relocation.image_base = 0x1_4000_0000;
+    let mut field = [0; 4];
+    let error = apply_reloc(&mut field, relocation, &mut Vec::new()).unwrap_err();
+    assert!(error.to_string().contains("exceeds signed 32 bits"), "{error}");
+    assert_eq!(field, [0; 4]);
 }
 
 #[test]

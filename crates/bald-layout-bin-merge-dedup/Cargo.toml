@@ -13,7 +13,7 @@ bald-par.workspace = true
 bald-layout-bin-merge-grouped.workspace = true
 bald-layout-bin-merge-names.workspace = true
 bald-cardinality.workspace = true
-bald-merge-radix.workspace = true
+bald-merge-starts.workspace = true
 anyhow.workspace = true
 bytemuck = { workspace = true, features = ["extern_crate_alloc", "zeroable_atomics"] }
 hashbrown.workspace = true

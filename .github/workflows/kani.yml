@@ -102,9 +102,10 @@ jobs:
         with:
           disable-host-core-handler: 'false'
           # The formats suite links and runs PE and WebAssembly programs.
+          i386: ${{ matrix.suite == 'formats' }}
           packages: >-
             clang llvm-dev python3-pycparser
-            ${{ matrix.suite == 'formats' && 'llvm mingw-w64 wine wine64 wasi-libc
+            ${{ matrix.suite == 'formats' && 'llvm python3-yaml mingw-w64 wine wine32:i386 wine64 wasi-libc
             libclang-rt-18-dev-wasm32 libc++-18-dev-wasm32 libc++abi-18-dev-wasm32' || '' }}
       # Ubuntu's Node 18 cannot give a WASI module its imports.
       - uses: actions/setup-node@v6
@@ -114,7 +115,7 @@ jobs:
       - name: Install the Rust targets of the other formats
         if: matrix.suite == 'formats'
         run: |
-          rustup target add wasm32-unknown-unknown wasm32-wasip1 \
+          rustup target add wasm32-unknown-unknown wasm32-wasip1 wasm32-wasip1-threads \
             x86_64-pc-windows-gnu aarch64-apple-darwin x86_64-apple-darwin
       # Freestanding fixtures call the loader's finalizer without linking
       # libc. Ubuntu 24.04's glibc 2.39 asserts in _dl_fini on those images.

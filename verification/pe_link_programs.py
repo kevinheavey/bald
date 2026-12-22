@@ -1,0 +1,310 @@
+#!/usr/bin/env python3
+"""Link a corpus of Windows programs with several linkers and compare runs.
+
+Clang and MinGW GCC print the link command they would run. Each linker gets
+exactly that command, and the programs must then behave the same under Wine.
+
+With --keep, the files stay in DIR/CASE. Objects are there and each linker's
+output is in DIR/CASE/LINKER, along with `links.json`. It lists the commands,
+to be run in that directory with the linker in place of the first word.
+"""
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+import json
+import os
+from pathlib import Path
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parent.parent
+SOURCES = Path(__file__).resolve().with_suffix("")
+sys.path.insert(0, str(ROOT / "scripts"))
+from reference_lld import reference_lld_dir  # noqa: E402
+
+GCC = "x86_64-w64-mingw32-gcc"
+GXX = "x86_64-w64-mingw32-g++"
+POSIX = "x86_64-w64-mingw32-g++-posix"
+GCC32 = "i686-w64-mingw32-gcc"
+GXX32 = "i686-w64-mingw32-g++"
+CLANG = "clang --target=x86_64-w64-mingw32 -fuse-ld=lld"
+CLANGXX = "clang++ --target=x86_64-w64-mingw32 -fuse-ld=lld"
+CLANG32 = "clang --target=i686-w64-mingw32 -fuse-ld=lld"
+MSVC = "clang --target=x86_64-pc-windows-msvc -fuse-ld=lld -nostdlib"
+WINDRES = "x86_64-w64-mingw32-windres"
+DLLTOOL = "llvm-dlltool -m i386:x86-64"
+# GNU ld for the target that -m names.
+GNU = {"i386pep": "x86_64-w64-mingw32-ld", "i386pe": "i686-w64-mingw32-ld"}
+# Bald has two layouts. By default it picks one by whether there is debug
+# information, so each is asked for here.
+BALD = ("bald", "incremental")
+# Those that take after LLD, and all.
+DRIVERS = ("lld", *BALD)
+EVERYONE = (*DRIVERS, "gnu")
+
+
+@dataclass
+class Case:
+    name: str
+    # Shell words run once in the case's directory. S/ is the source directory.
+    compile: list
+    # Driver commands run in each linker's directory, below the objects.
+    link: list
+    status: int = 0
+    run: list = field(default_factory=lambda: ["out.exe"])
+    linkers: tuple = EVERYONE
+    # Lines the output must contain, where agreement alone would prove little.
+    expect: tuple = ()
+
+
+def cases():
+
+    def bare(cc, suffix):
+        return [f"{cc} -O1 -c S/bare.c -o bare.{suffix}", f"{cc} -O1 -c S/bare_more.c -o more.{suffix}"]
+
+    # Without a C runtime.
+    answer = ("zeros 0", "inside 6", "zero 80", "one 123", "two 84", "one address 1", "picked 11", "maybe 5",
+              "order 2", "thunk 1")
+    yield Case("bare", bare(CLANG, "o"), [f"{CLANG} -nostdlib -Wl,-e,start ../bare.o ../more.o -lkernel32 -o out.exe"],
+               7, expect=answer)
+    yield Case("bare-gcc", bare(GCC, "o"), [f"{GCC} -nostdlib -Wl,-e,start ../bare.o ../more.o -lkernel32 -o out.exe"],
+               7, expect=answer)
+    # The other command line, with short import records and .drectve options.
+    kernel = [f"{DLLTOOL} -d S/kernel32.def -l kernel32.lib"]
+    yield Case("bare-msvc", kernel + bare(MSVC, "obj"),
+               [f"{MSVC} -Wl,-entry:start,-subsystem:console ../bare.obj ../more.obj ../kernel32.lib -o out.exe"],
+               7, linkers=DRIVERS, expect=answer)
+    yield Case("bare-msvc-dll", kernel + [f"{MSVC} -c S/bare_dll.c -o dll.obj", f"{MSVC} -c S/bare_user.c -o user.obj"],
+               [f"{MSVC} -shared -Wl,-entry:attach ../dll.obj ../kernel32.lib -o shared.dll",
+                f"{MSVC} -Wl,-entry:start,-subsystem:console ../user.obj shared.lib ../kernel32.lib -o out.exe"],
+               linkers=DRIVERS, expect=("attach", "level 3", "raised 7", "raised 21"))
+
+    # The C runtime.
+    hello = [("gcc", GCC, "", ""), ("clang", CLANG, "", ""), ("optimized", GCC, "-O2", "-s"),
+             ("collected", GCC, "-O2 -ffunction-sections -fdata-sections", "-Wl,--gc-sections -static"),
+             ("debug", CLANG, "-g", ""), ("fixed", GCC, "", "-Wl,--disable-dynamicbase,--image-base,0x400000"),
+             ("i386", GCC32, "-O1", ""), ("i386-clang", CLANG32, "", "")]
+    for name, cc, compile_, link in hello:
+        yield Case(f"hello-{name}", [f"{cc} {compile_} -c S/hello.c -o hello.o"],
+                   [f"{cc} {link} ../hello.o -lm -o out.exe"], 42, ["out.exe", "a", "b c"],
+                   expect=("before", "3 arguments, last b c", "-3 0 2 5 9", "1.414214 1.000e+20 text 1234567890123",
+                           "99999 0", "a word", "1 1", "out.exe", "leaving", "after"))
+    yield Case("wide-console", [f"{GCC} -municode -c S/wide.c -o wide.o"], [f"{GCC} -municode ../wide.o -o out.exe"],
+               run=["out.exe", "\u03b1\u03b2"], expect=("2 0", "subsystem 3"))
+    yield Case("wide-window", [f"{GCC} -municode -DGUI -c S/wide.c -o wide.o"],
+               [f"{GCC} -municode -mwindows ../wide.o -o out.exe"], run=["out.exe", "word"],
+               expect=("1 1 word", "subsystem 2"))
+
+    # Symbol resolution over objects and archives.
+    parts = ["main", "strong", "weak", "deep", "unused"]
+    for name, cc in ("gcc", GCC), ("clang", CLANG):
+        compile_ = [f"{cc} -fcommon -c S/{'parts' if p == 'main' else 'parts_' + p}.c -o {p}.o" for p in parts]
+        yield Case(f"archives-{name}", compile_ + ["llvm-ar rcs libone.a weak.o unused.o", "llvm-ar rcs libtwo.a deep.o"],
+                   [f"{cc} ../main.o ../strong.o -L.. -Wl,--start-group -lone -ltwo -Wl,--end-group -o out.exe"],
+                   expect=("1 4", "100", "absent", "101 1", "116"))
+
+    # Libraries. An import library is made by the linker under test.
+    def library(name, cc, use="", link="", make="", linkers=EVERYONE, expect=()):
+        return Case(name, [f"{cc} -DBUILDING -c S/library.c -o library.o", f"{cc} {use} -c S/user.c -o user.o"],
+                    [f"{cc} -shared ../library.o {make} -Wl,--out-implib,liblibrary.dll.a -o library.dll",
+                     f"{cc} ../user.o {link or '-L. -llibrary'} -o out.exe"], linkers=linkers, expect=expect)
+
+    shared = ("attach 10", "15", "116 1", "library 3 6", "41", "1")
+    yield library("dll-gcc", GCC, expect=shared)
+    yield library("dll-clang", CLANG, expect=shared)
+    yield library("dll-auto-import", GCC, "-DPLAIN", expect=shared)
+    yield library("dll-direct", GCC, link="library.dll", expect=shared)
+    yield library("dll-i386", GCC32, expect=shared)
+    yield library("dll-delayed", CLANG, "-DDELAYED", "-L. -llibrary -Wl,--delayload=library.dll -ldelayimp",
+                  linkers=DRIVERS, expect=("loaded 0", "attach 10", "15", "loaded 1", "41", "1"))
+    # Without dllexport or a list, MinGW linkers export every definition.
+    yield Case("dll-export-all", [f"{GCC} -DPLAIN -c S/library.c -o library.o", f"{GCC} -c S/user.c -o user.o"],
+               [f"{GCC} -shared ../library.o -Wl,--out-implib,liblibrary.dll.a -o library.dll",
+                f"{GCC} ../user.o -L. -llibrary -o out.exe"], expect=shared)
+    yield Case("dll-definitions", [f"{GCC} -c S/names.c -o names.o", f"{GCC} -c S/names_user.c -o user.o"],
+               [f"{GCC} -shared ../names.o S/names.def -Wl,--out-implib,libnames.dll.a -o names.dll",
+                f"{GCC} ../user.o -L. -lnames -o out.exe"], expect=("1 42 3 4", "1", "3", "1 1 1"))
+    yield Case("dll-rebased", [f"{GCC} -DID=1 -c S/plugin.c -o one.o", f"{GCC} -DID=2 -c S/plugin.c -o two.o",
+                               f"{GCC} -c S/plugins.c -o plugins.o"],
+               [f"{GCC} -shared ../{n}.o -Wl,--image-base,0x10000000,--disable-dynamicbase -o {n}.dll" for n in ("one", "two")]
+               + [f"{GCC} ../plugins.o -o out.exe"], 42, expect=("11 22", "21 42", "1 1"))
+
+    # Other tables the loader reads.
+    yield Case("threads", [f"{CLANG} -c S/threads.c -o threads.o", f"{CLANG} -c S/threads_other.c -o other.o"],
+               [f"{CLANG} ../threads.o ../other.o -o out.exe"],
+               expect=("8142 1", "9142 1", "10142 1", "50 0 21", "1"))
+    yield Case("structured", [f"{CLANG} -fms-extensions -O1 -c S/seh.c -o seh.o"], [f"{CLANG} ../seh.o -o out.exe"],
+               expect=("filter c0000005", "unwind 0", "unwind 1", "unwind 2", "caught c0000005", "filter e0000001",
+                       "outer e0000001", "row 1 1"))
+    yield Case("resources", [f"{WINDRES} S/resource.rc resource.o", f"{GCC} -c S/resource.c -o main.o"],
+               [f"{GCC} ../main.o ../resource.o -o out.exe"], expect=("seven12", "by name", "a string", "1"))
+
+    # C++.
+    objects = ("a2 b3 c1 2", "25 0", "3 1", "2", "0", "unwind 0", "unwind 2", "error 17 17",
+               "library caught from main", "9", "range", "+one", "+two", "+lazy", "-lazy", "-two", "-one")
+    for name, cc, compile_, link in [
+            ("gcc", GXX, "", ""), ("optimized", GXX, "-O2", ""), ("static", GXX, "-O2", "-static"),
+            ("clang", CLANGXX, "-O1", ""), ("i386", GXX32, "-O1", ""),
+            ("sections", GXX, "-ffunction-sections -fdata-sections", "-Wl,--gc-sections -s")]:
+        yield Case(f"cxx-{name}", [f"{cc} {compile_} -c S/{s}.cc -o {s}.o" for s in ("objects", "objects_main")],
+                   [f"{cc} {link} ../objects.o ../objects_main.o -o out.exe"], 3, expect=objects,
+                   # libstdc++'s headers name a function that its i386 library
+                   # misspells. Only GNU ld ignores a name without relocations.
+                   linkers=(*BALD, "gnu") if name == "i386" else EVERYONE)
+    for name, cc in ("gcc", GXX), ("clang", CLANGXX):
+        yield Case(f"cxx-dll-{name}", [f"{cc} -DBUILDING -c S/objects.cc -o objects.o",
+                                      f"{cc} -DAPART -c S/objects_main.cc -o main.o"],
+                   [f"{cc} -shared ../objects.o -Wl,--out-implib,libobjects.dll.a -o objects.dll",
+                    f"{cc} ../main.o -L. -lobjects -o out.exe"], 3, expect=objects)
+    for name, link in ("shared", ""), ("static", "-static"):
+        yield Case(f"cxx-threads-{name}", [f"{POSIX} -O1 -c S/workers.cc -o workers.o"],
+                   [f"{POSIX} {link} ../workers.o -o out.exe"], expect=("10 unset 4", "moved"))
+
+
+def execute(command, where, env=None, timeout=60):
+    try:
+        return subprocess.run(command, cwd=where, env=env, capture_output=True, stdin=subprocess.DEVNULL, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise AssertionError(f"timed out after {timeout} s: {shlex.join(map(str, command))}") from None
+
+
+def succeed(command, where, env=None):
+    result = execute(command, where, env)
+    if result.returncode:
+        raise AssertionError(f"exited with {result.returncode}: {shlex.join(map(str, command))}\n"
+                             + (result.stdout + result.stderr).decode(errors="replace")[-3000:])
+    return result
+
+
+def words(command):
+    return [w.replace("S/", f"{SOURCES}/", 1) if w.startswith("S/") else w for w in shlex.split(command)]
+
+
+def capture(driver, where):
+    """The link command a driver would run, as a list of words."""
+    log = succeed([*words(driver), "-###"], where).stderr.decode()
+    commands = [shlex.split(l) for l in log.splitlines() if l.startswith(" ")]
+    if len(commands) != 1:
+        raise AssertionError(f"expected one command from {driver}:\n{log}")
+    return commands[0]
+
+
+def program(linker, command, linkers):
+    """The executable that stands in for the driver's linker."""
+    if linker == "gnu":
+        return shutil.which(GNU[command[command.index("-m") + 1]])
+    # GCC calls GNU ld, through collect2. A drop-in linker should take after
+    # the one the driver names.
+    name = Path(command[0]).name
+    return linkers[linker] / ("ld" if name == "collect2" and linker != "lld" else name.replace("collect2", "ld.lld"))
+
+
+def runtime(command):
+    """Where a program finds the DLLs of its compiler's own libraries."""
+    paths = [Path(w[2:]).resolve() for w in command if w.startswith("-L/")]
+    return ";".join("Z:" + str(p).replace("/", "\\") for p in paths if p.is_dir())
+
+
+def check(case, root, linkers, wine):
+    """Build once per linker, require what the case expects, and compare."""
+    home = root / case.name
+    home.mkdir()
+    for command in case.compile:
+        succeed(words(command), home)
+    seen, failures = {}, []
+    for linker in case.linkers:
+        where = home / linker
+        where.mkdir()
+        setting = {**os.environ, "BALD_CACHE": "0", "BALD_INCREMENTAL": str(int(linker == "incremental"))}
+        try:
+            commands = []
+            for driver in case.link:
+                command = capture(driver, where)
+                commands.append(command)
+                (where / "links.json").write_text(json.dumps(commands, indent=1))
+                succeed([program(linker, command, linkers), *command[1:]], where, setting)
+            env = {**wine, "WINEPATH": runtime(commands[-1]), "PE_LINK_WORD": "a word"}
+            result = execute(["wine", *case.run], where, env)
+            output = result.stdout.decode(errors="replace").replace("\r\n", "\n")
+            lines = output.splitlines()
+            missing = [l for l in case.expect if l not in lines]
+            if result.returncode != case.status or missing:
+                raise AssertionError(f"exited with {result.returncode}, not {case.status}; missing lines {missing}\n"
+                                     f"{output[-3000:]}{result.stderr.decode(errors='replace')[-2000:]}")
+            seen[linker] = output
+        except AssertionError as error:
+            failures.append(f"{linker}: {error}")
+    if len(set(seen.values())) > 1:
+        failures.append(f"the outputs differ: {seen}")
+    if failures:
+        raise AssertionError("\n".join(failures))
+
+
+def find_bald():
+    """The checkout's Bald, which scripts/check-lean-formats.py has built."""
+    if given := os.environ.get("BALD_DIR"):
+        return Path(given, "ld.lld")
+    subprocess.run(["cargo", "build", "--locked", "-p", "bald-pe", "--no-default-features"], cwd=ROOT, check=True)
+    target = Path(os.environ.get("CARGO_TARGET_DIR") or "target")
+    return ROOT / target / "debug/bald-pe"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--bald", type=Path, help="a Bald executable (default: from BALD_DIR, or build bald-pe)")
+    parser.add_argument("--lean", type=Path, help="also test this linker, on every case")
+    parser.add_argument("--only", default="", help="run the cases whose names contain this text")
+    parser.add_argument("--keep", type=Path, help="work in this new directory and leave the files there")
+    parser.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
+    args = parser.parse_args()
+
+    work = [c for c in cases() if args.only in c.name]
+    if not work:
+        sys.exit("no matching case")
+    used = {words(c)[0] for case in work for c in case.compile + case.link}
+    if missing := [t for t in sorted(used | {"wine", "wineserver"} | set(GNU.values())) if not shutil.which(t)]:
+        sys.exit(f"missing tools: {', '.join(missing)}")
+
+    with tempfile.TemporaryDirectory(prefix="pe-link-programs-") as temporary:
+        root = args.keep.resolve() if args.keep else Path(temporary)
+        root.mkdir(exist_ok=True)
+        linkers = {"lld": Path(os.environ.get("LLD_DIR") or reference_lld_dir()), "gnu": None}
+        bald = args.bald or find_bald()
+        for name, path in *((b, bald) for b in BALD), ("lean", args.lean):
+            if path:
+                linkers[name] = Path(temporary) / f"tools-{name}"
+                linkers[name].mkdir()
+                for called in ("ld", "ld.lld", "lld-link"):
+                    (linkers[name] / called).symlink_to(path.resolve())
+        if args.lean:
+            for case in work:
+                case.linkers = ("lean", *case.linkers)
+
+        # A private Wine, without the parts that would ask to be downloaded.
+        wine = {**os.environ, "WINEPREFIX": str(Path(temporary) / "wine"), "WINEDEBUG": "-all", "LC_ALL": "C.UTF-8",
+                "WINEDLLOVERRIDES": "mscoree,mshtml,winemenubuilder.exe="}
+        wine.pop("DISPLAY", None)
+        try:
+            subprocess.run(["wineboot", "-i"], env=wine, check=True, timeout=300,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            failed = 0
+            with ThreadPoolExecutor(args.jobs) as pool:
+                jobs = [(c.name, pool.submit(check, c, root, linkers, wine)) for c in work]
+                for name, job in jobs:
+                    if error := job.exception():
+                        failed += 1
+                        print(f"FAILED {name}: {error}", flush=True)
+        finally:
+            subprocess.run(["wineserver", "-k"], env=wine)
+            subprocess.run(["wineserver", "-w"], env=wine, timeout=60)
+        if failed:
+            sys.exit(f"{failed} of {len(work)} programs failed")
+        print(f"{len(work)} Windows programs behaved the same with every linker")
+
+
+if __name__ == "__main__":
+    main()

@@ -256,7 +256,9 @@ background() {
 # (QEMU_CPU=max advertises `sha2`.) The benchmark linkers build in the same
 # job so two rustup processes never install the toolchain at once.
 rust_job() {
-    for target in aarch64-unknown-linux-gnu x86_64-pc-windows-msvc; do
+    # The wasm32 targets are for verification/wasm_link_programs.py.
+    for target in aarch64-unknown-linux-gnu x86_64-pc-windows-msvc \
+        wasm32-unknown-unknown wasm32-wasip1 wasm32-wasip1-threads; do
         (cd "$ROOT" && rustup target add "$target" >/dev/null 2>&1) \
             && log "rust target $target ready" \
             || log "could not add rust target $target"
@@ -306,6 +308,8 @@ background lean bash "$ROOT/scripts/install-lean.sh"
 #   strace           records the actual files opened by untimed provenance links
 #   libzstd-dev      the static zstd LLVM's libraries need in the W6/W8 link
 #   libclang-rt-18-dev  clang's profiling runtime, for the PGO profile tests
+#   wasi-libc, lib*-wasm32  C and C++ libraries for the WebAssembly programs
+#                    in verification/wasm_link_programs
 #   mold / binutils-gold  references for the cross-cutting option policy tests
 #   libc6-i386       executes the 32-bit glibc regparm regression
 #   libc6-dev-i386 / lib32stdc++-13-dev
@@ -319,6 +323,7 @@ background lean bash "$ROOT/scripts/install-lean.sh"
 #   fuse3            the coarse-time FUSE mount the fast-relink tests use
 APT_PKGS=(hyperfine lld llvm llvm-dev libzstd-dev libclang-rt-18-dev
           g++-mingw-w64-x86-64-win32 g++-mingw-w64-x86-64-posix g++-mingw-w64-i686-win32
+          wasi-libc libc++-18-dev-wasm32 libc++abi-18-dev-wasm32 libclang-rt-18-dev-wasm32
           musl-tools valgrind strace
           mold curl gnupg ca-certificates
           flex fuse3

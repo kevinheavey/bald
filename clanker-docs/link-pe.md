@@ -1,9 +1,12 @@
-# Reading PE/COFF inputs in Lean
+# PE/COFF in Lean
+
+This covers reading inputs and, further down, [writing tables](#writing-tables).
 
 [PeLinkRead](../verification/PeLinkRead.lean) reads one COFF object or short
 import record for x64, ARM64 or i386.
 [PeLinkReadArchive](../verification/PeLinkReadArchive.lean) reads a file named
-on a command line, which may be a library. Both fill in the types of
+on a command line, which may be a library, whose members come from the
+[core](lean-link-core.md#archives). Both fill in the types of
 [PeLinkInput](../verification/PeLinkInput.lean). The linker itself is planned in the
 [roadmap](lean-linker-roadmap.md#pecoff-streams-14-to-19).
 
@@ -21,7 +24,8 @@ object that `readObject` accepts:
   reader renumbers them.
 - Every symbol, section and fallback that the object refers to exists.
 
-An archive gives one input for each member, in order. The proofs take
+An archive gives one input for each member, in order. The core proves that
+members are separate parts of the file. The proofs take
 `sectionAt` and `rowAt` as the meaning of a header and a row. That these, the
 COMDAT groups and import records follow the COFF format is tested, not proved.
 
@@ -44,7 +48,7 @@ COMDAT groups and import records follow the COFF format is tested, not proved.
 - **All `.drectve` sections are returned.** LLD obeys only the last one, while GNU ld
   reads them all. Splitting the text into options is left to the command line reader.
 
-Thin archives, compiled resources (`.res`), DLLs used as inputs and ARM64EC
+Compiled resources (`.res`), DLLs used as inputs and ARM64EC
 objects are rejected. An object holding only GCC's LTO data
 is read as an ordinary object, so the linker has to reject it.
 
@@ -60,3 +64,70 @@ Objects from Clang for all three machines, import libraries from `llvm-dlltool`,
 LLD and Bald, an object with 70,000 relocations in one section and a bigobj with 66,000 sections
 cover the rest. Files edited by hand check rarer forms and that damage is
 rejected.
+
+## Writing tables
+
+The `PeLinkTables*` modules under `verification/` write the tables that the
+Windows loader reads from an image, for x64, ARM64 and i386.
+
+| Writer | Reader | Theorem |
+| --- | --- | --- |
+| `writeImports` | `Memory.imports` | `read_imports`, `read_import_slots` |
+| `writeDelayImports` | `Memory.delayImports` | `read_delay_imports` |
+| `writeExports` | `Memory.exports` | `read_exports` |
+| `writeRelocations` | `Memory.relocations` | `read_relocations` |
+| `writeUnwind` | `Memory.unwind` | `read_unwind` |
+| `writeThunk` | `Memory.thunk` | `read_thunk` |
+
+### What is proved
+
+A writer takes the contents as the types in `PeLinkView.lean` and an
+address. It returns pieces of bytes with their addresses, or an error. Each
+theorem says that if the writer succeeded, then in any image that has those
+bytes at those addresses, the reader returns exactly the same contents.
+Nothing else is assumed about the image.
+
+One theorem needs more. An ARM64 function whose row points to an unwind
+record has its length in that record, so `read_unwind` assumes that the
+record states the length in the row (`Unwind.Covered`).
+
+The readers are in `PeLinkTablesRead.lean`, which imports no writer. They
+follow the format, so they also read images from other linkers.
+
+### What a writer refuses
+
+- Import names, DLL names and exported names that contain a zero byte or a
+  character above 255. Names are bytes, as in `CoreLink.spell`.
+- A library whose slots are not consecutive, or that has no slots.
+- Exports, base relocations or unwind rows that are out of order. The loader
+  and the unwinder use binary search. `arrangeExports` sorts exports.
+- Two exports with one name, and a field with two base relocations.
+- An exported address inside the export directory, which the loader would
+  take for the name of a function in another DLL.
+- Addresses that do not fit their fields.
+
+### Using the writers
+
+- `importSize`, `delayImportSize` and `exportSize` give the space for a
+  table before any address is known. `write_imports_size` proves this for imports.
+- The caller chooses the slots. Each library's slots are followed by an empty
+  one, which `writeImports` fills with zeros.
+- On i386 a thunk holds an absolute address. `thunkFields` lists the base
+  relocations that it needs. Each slot of a delayed import needs one on every machine.
+- `writeDelayImports` takes the addresses of the stubs that call
+  `__delayLoadHelper2`. It does not write their code or reserve the word for
+  the module handle. The code belongs with delayed imports in the linker.
+- IMAGE_REL_BASED_HIGHADJ is refused. No supported machine needs it.
+
+### Tests
+
+`verification/pe_link_tables.py` links DLLs and programs with LLD and Bald. It
+compares what Lean reads with `llvm-readobj`, clears every table, and puts
+tables written by Lean in a new section. LLVM and Lean must then read the same
+contents. For unwind rows, the bytes must equal the linker's, because LLVM
+finds those rows by section name.
+
+The x64 and i386 programs run under Wine before and after. They import by name
+and by number, use imported data, a forwarded export and a delayed DLL, and
+throw C++ exceptions. Their DLLs all ask for one address, so Wine must apply
+the base relocations. ARM64 images are only compared.

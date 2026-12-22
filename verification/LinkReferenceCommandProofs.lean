@@ -6,6 +6,7 @@ links that leave relocations to a loader or to the program itself.
 LinkReferenceEquivalence has the corresponding result for static
 executables. -/
 namespace LinkReference.Command
+open CoreLink (Disk Files Snapshot)
 
 /-- The output means what SystemLink.Facts states about the planned
 image. Files are fixed during a link. -/

@@ -65,7 +65,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | **Other formats** | | |
 | [12](#stream-12-shared-core) | Code that every format imports | Now |
 | [13](#stream-13-integration) | Merge the format streams and keep CI passing | Now |
-| [14 to 19](#pecoff-streams-14-to-19) | Parts of the PE/COFF linker | Now, all at once |
+| [14 to 19](#pecoff-streams-14-to-19) | Parts of the PE/COFF linker | Now, all at once. 19 is finished |
 | [20 to 25](#webassembly-streams-20-to-25) | Parts of the WebAssembly linker | Now, all at once |
 | [26 to 31](#mach-o-streams-26-to-31) | Parts of the Mach-O linker | Now, all at once |
 | [32 to 34](#streams-32-to-34-basic-linkers) | A basic linker for each format | After 12 and the format's own parts |
@@ -288,8 +288,12 @@ checks them against a specification. A theorem says that every successful
 link passed. The limits at the top of this document apply here too. LLD is
 the reference: `lld-link` and `ld.lld` for PE, `wasm-ld` and `ld64.lld`.
 
-**Now:** apart from the [PE reader](link-pe.md), only shared types exist, in `CoreLink.lean`, `PeLink*.lean`,
-`WasmLink*.lean` and `MachoLink*.lean` under `verification/`. The input types
+**Now:** the [PE reader and table writers](link-pe.md), the
+[PE relocations](pe-relocations.md), the [checker for PE runtime
+tables](pe-runtime.md), the [Mach-O reader](macho-link.md) and the writers of
+[WebAssembly](link-wasm.md) and [Mach-O tables](macho-tables.md) are finished. For
+the rest, only shared types exist, in `CoreLink.lean`, `PeLink*.lean`,
+`WasmLink*.lean` and `MachoLink*.lean` under `verification/`. The other input types
 were tried on 2026-12-22 with throwaway readers on Clang 18 objects: PE for
 x64, ARM64 and i386, Mach-O for arm64 and x86-64, and wasm32 and wasm64.
 Counts of sections, symbols and relocations matched LLVM's tools. The
@@ -327,13 +331,11 @@ only been compiled. Expect to correct them.
 Own `CoreLink*`. Move general code out of the ELF system linker into the
 core, with ELF as its first user.
 
-**Now:** the core has byte readers, names and a few types. Archive files are read by both
-`LinkAr` and `SystemLinkInput`, and archive members are selected by both
-`LinkResolve` and `SystemLinkResolve`.
+**Now:** [the core](lean-link-core.md) has byte readers, names, file access,
+archives and a few types. Archive members are selected by both `LinkResolve`
+and `SystemLinkResolve`.
 
 **Next**, in this order, since other streams wait for the first items
-- Archive files: regular and thin, with GNU, BSD and COFF member names.
-  `PeLinkReadArchive` walks regular ones for PE until the core does.
 - Symbol resolution over `Summary` and `Join`: the global table and the
   archive search loop. Keep ELF visibility, versions and shared libraries
   in ELF modules.
@@ -370,22 +372,22 @@ Own the merges, `scripts/check-lean-formats.py` and the `formats` job in
 | Stream | Owns | Work | Done when |
 | --- | --- | --- | --- |
 | 14 Reader | `PeLinkInput`, `PeLinkRead*` | [Objects and import libraries](link-pe.md) | Finished |
-| 15 Image checker | `PeLinkView`, `PeLinkImage*` | Headers, sections, imports, delayed imports, exports, base relocations | A proved check accepts LLD and Bald images and rejects damaged ones |
-| 16 Runtime checker | `PeLinkRuntime*` | Exception directory and unwind records, TLS, load configuration, resources | As 15 |
-| 17 Relocations | `PeLinkReloc*` | Formula, range and encoding of each IMAGE_REL type on x64, ARM64 and i386 | Every type Bald accepts is covered or listed with a reason, and agrees with LLD on examples |
-| 18 Tables | `PeLinkTables*` | Write import, export, base relocation and exception tables, and import thunks | Decoding each written table is proved to give back its contents |
-| 19 Programs | `pe_link_programs*` | Capture `clang` and MinGW `gcc` link commands. Link with LLD and Bald, then run under Wine | A corpus from a C program without a CRT to C++ exceptions and DLLs, with output compared |
+| 15 Image checker | `PeLinkView`, `PeLinkImage*` | Headers, sections, imports, delayed imports, exports, base relocations. Give the `Memory` of [stream 16](pe-runtime.md) from a checked `View`, and remove `PeLinkRuntimeFile` | A proved check accepts LLD and Bald images and rejects damaged ones |
+| 16 Runtime checker | `PeLinkRuntime*` | [Unwind records, TLS, load configuration and resources](pe-runtime.md) | Finished |
+| 17 Relocations | `PeLinkReloc*` | [The meaning of every type](pe-relocations.md) on x64, ARM64 and i386 | Finished. Every type Bald accepts is covered or listed with a reason, and agrees with LLD on examples |
+| 18 Tables | `PeLinkTables*` | [Writers and readers](link-pe.md#writing-tables) of import, delayed import, export, base relocation and exception tables, and import thunks. Other streams can use the readers | Finished |
+| 19 Programs | `pe_link_programs*` | [The corpus](pe-link-programs.md): 38 programs linked from the commands of `clang` and MinGW `gcc`, then run under Wine. Streams 32 and 35 to 39 add to it | Finished. CI compares LLD, GNU ld and Bald |
 
 ### WebAssembly: streams 20 to 25
 
 | Stream | Owns | Work | Done when |
 | --- | --- | --- | --- |
-| 20 Reader | `WasmLinkModule`, `WasmLinkInput`, `WasmLinkRead*` | The module decoder first, since 21 and 22 need it. Then `linking`, `reloc.*`, `target_features` and `dylink.0` | It reads all of wasi-libc and Rust's wasm32 libraries, agreeing with `llvm-readobj` |
+| 20 Reader | `WasmLinkModule`, `WasmLinkInput`, `WasmLinkRead*` | **Finished.** [Reads](link-wasm.md#reading-files) object files, shared modules and finished modules | All of wasi-libc and Rust's wasm32 libraries read as `llvm-readobj` reads them |
 | 21 Validity | `WasmLinkValid*` | WebAssembly validation: types, stacks, index spaces, constant expressions and limits | A proved check agrees with Node on LLD and Bald modules and on damaged ones |
 | 22 Meaning | `WasmLinkMeaning*` | State what a link must preserve: each body equals its input except at relocated fields, which refer to the chosen definition | It accepts LLD and Bald links given their inputs, and rejects a call of the right type to the wrong function |
-| 23 Relocations | `WasmLinkReloc*` | Formula and encoding of each R_WASM type, including padded LEB fields | As 17 |
+| 23 Relocations | `WasmLinkReloc*` | [Formula, range and encoding](link-wasm-reloc.md) of all 28 R_WASM types | Finished |
 | 24 Tables | `WasmLinkTables*` | **Finished.** [Writers and readers](link-wasm.md#writing-tables) of every module section, `name` and `dylink.0`, and merging of types. Its `decode` also reads modules from other linkers, so 20 to 22 can use it | Decoding each written table is proved to give back its contents |
-| 25 Programs | `wasm_link_programs*` | Capture `clang` and `rustc` commands. Link with LLD and Bald, then run in Node | A corpus from freestanding C to WASI, C++, Rust and threads, with output compared |
+| 25 Programs | `wasm_link_programs*` | **Finished.** [The corpus](link-wasm.md#programs) records `clang` and `rustc` commands, links with LLD and Bald, and runs in Node | A corpus from freestanding C to WASI, C++, Rust and threads, with output compared |
 
 ### Mach-O: streams 26 to 31
 
@@ -394,11 +396,11 @@ runner, so 31 should prepare tests that run there in one command.
 
 | Stream | Owns | Work | Done when |
 | --- | --- | --- | --- |
-| 26 Reader | `MachoLinkInput`, `MachoLinkRead*` | Objects, atoms, dylibs, `.tbd` files and universal files | It reads Clang and Rust objects and hand-written `.tbd` files, agreeing with `llvm-readobj` |
+| 26 Reader | `MachoLinkInput`, `MachoLinkRead*` | Finished: [what it reads](macho-link.md#reading-files) | |
 | 27 Image checker | `MachoLinkView`, `MachoLinkImage*` | Load commands, segments, chained fixups, older dyld opcodes, export trie, symbol table | As 15 |
-| 28 Runtime checker | `MachoLinkRuntime*` | Compact unwind, `__eh_frame`, thread-locals, function starts, code signature | As 15, including every page hash |
+| 28 Runtime checker | `MachoLinkRuntime*` | **Finished.** [A proved check](macho-runtime.md) of compact unwind, `__eh_frame`, thread-locals, function starts and the code signature. It takes dyld's pointers from 27 | As 15, including every page hash |
 | 29 Relocations | `MachoLinkReloc*` | Formula and encoding of each type on arm64 and x86-64, with paired records and GOT relaxation | As 17 |
-| 30 Tables | `MachoLinkTables*` | Write chained fixups, the export trie, stubs, unwind info and an ad-hoc signature | As 18 |
+| 30 Tables | `MachoLinkTables*` | **Finished.** [Writers and readers](macho-tables.md) of chained fixups, the export trie, stubs, unwind info and an ad-hoc signature. The readers also accept what LLD and Bald write, so 27 can use them | As 24 |
 | 31 Programs | `macho_link_programs*` | Capture `clang` and `rustc` commands. Link with `ld64.lld` and Bald, and run on a Mac | A corpus from C to C++ exceptions, Objective-C and dylibs, with output compared |
 
 ### Streams 32 to 34: basic linkers

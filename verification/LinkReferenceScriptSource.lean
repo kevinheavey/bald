@@ -1,13 +1,14 @@
 import LinkReferenceScriptCombine
 import DynScriptPlan
 import LinkObjects
-import LinkReferenceDisk
+import CoreLinkDisk
 import LinkReferenceThin
 
 /-! Resolve the input-producing part of a script in argument order.
 Expand INCLUDE at its lexical position, including inside a SECTIONS body.
 Only the resulting script text enters the placement interpreter. -/
 namespace LinkReference.ScriptSource
+open CoreLink (Disk)
 open Relr.Dynamic LinkObjects
 
 /-- The input settings in force at one position of the command line. -/

@@ -1,0 +1,15 @@
+make global
+make second
+initialized once
+one 1
+three 3
+two 2
+cba
+square 2.25 side 1.5 6Square
+shape 3 6Circle
+one instance 1
+shared static 32 11
+early read 0
+closure 8
+drop second
+drop global

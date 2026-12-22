@@ -86,6 +86,8 @@ inductive Placement where
 
 structure Element where
   placement : Placement
+  /-- A segment of bare function indices is read as `ref func`, which has
+  no null. -/
   type : ValType
   /-- One expression for each entry. A bare function index is read as
   `ref.func` of it. -/
