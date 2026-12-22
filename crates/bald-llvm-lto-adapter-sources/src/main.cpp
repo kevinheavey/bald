@@ -136,6 +136,22 @@ public:
   LinkedStream(std::function<void(StringRef)> write)
       : raw_fd_ostream(-1, false, true), write(std::move(write)) {}
 };
+// Turns on `-wasm-enable-eh`, which only LLVM's option parser can, for one run
+// (Rust admits one at a time) unless the user's options decide it.
+class WasmExceptions {
+  cl::Option *option = nullptr;
+public:
+  WasmExceptions(lto::Config &config, bool wanted) {
+    if (!wanted) return;
+    auto &options = cl::getRegisteredOptions();
+    auto found = options.find("wasm-enable-eh");
+    if (found == options.end() || found->second->getNumOccurrences()) return;
+    option = found->second;
+    option->addOccurrence(0, "wasm-enable-eh", "true");
+    if (config.Options.ExceptionModel == ExceptionHandling::None) config.Options.ExceptionModel = ExceptionHandling::Wasm;
+  }
+  ~WasmExceptions() { if (option) option->reset(); }
+};
 static Error run(const wire::Request &request, Inputs &inputs, void *context, Emit emit, EmitObject emitObject) {
   const bool coff = !inputs.files.empty()
       && Triple(inputs.files.front()->getTargetTriple()).isOSBinFormatCOFF();
@@ -144,6 +160,7 @@ static Error run(const wire::Request &request, Inputs &inputs, void *context, Em
   config.CPU = codegen::getCPUStr();
   config.MAttrs = codegen::getMAttrs();
   if (request.has(wire::WasmThreads)) config.MAttrs.insert(config.MAttrs.end(), {"+atomics", "+bulk-memory"});
+  WasmExceptions exceptions(config, request.has(wire::WasmExceptions));
   config.OptLevel = request.opt;
   config.CGOptLevel = static_cast<CodeGenOptLevel>(request.cgo);
   config.PTO.LoopVectorization = config.OptLevel > 1;

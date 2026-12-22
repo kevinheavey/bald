@@ -103,6 +103,8 @@ pub struct Options {
     pub stage_wasm_temps: bool,
     /// Generate Wasm code with atomics and bulk memory.
     pub wasm_threads: bool,
+    /// Generate Wasm exception handling, unless an LLVM option decides.
+    pub wasm_exceptions: bool,
     pub save_temps_stages: Option<String>,
     pub cache_policy: Option<String>,
     pub emit_indexes: bool,
@@ -371,6 +373,7 @@ fn compile_request<'a>(
         (opts.save_macho_objects, request_data::SAVE_MACHO_OBJECTS),
         (opts.stage_wasm_temps, request_data::STAGE_WASM_TEMPS),
         (opts.wasm_threads, request_data::WASM_THREADS),
+        (opts.wasm_exceptions, request_data::WASM_EXCEPTIONS),
         (native.is_some_and(|s| s.native_prevailing), request_data::NATIVE_PREVAILING),
         (opts.profiles.as_ref().is_some_and(|profile| profile.generate_cs), request_data::CS_PROFILE_GENERATE),
     ] {

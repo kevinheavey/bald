@@ -99,10 +99,15 @@ pub fn interface(object: &Object<'_>) -> Vec<u64> {
         };
         hash(&[b"global", s.name.as_bytes(), &ty.unwrap_or(u32::MAX).to_le_bytes(), init])
     });
+    // Code that indexes a table32 decides a wasm64 output's table width.
+    let indexes = |chunk| object.relocs(chunk).iter().any(|r| matches!(r.kind, 6 | 20));
+    let table32 = (object.memory64 && object.table_types.iter().any(|ty| !ty.wide) && object.code.iter().any(indexes))
+        .then(|| hash(&[b"table32", unit.as_bytes()]));
     let mut items: Vec<u64> = (constructors.chain(exports).chain(exported).chain(bounded))
         .chain(custom)
         .chain(imports)
         .chain(globals)
+        .chain(table32)
         .collect();
     items.sort_unstable();
     items

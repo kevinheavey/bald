@@ -172,3 +172,26 @@ fn legacy_table32_callers_run_and_only_live_ones_conflict_with_table64() {
     assert!(!result.status.success());
     assert!(String::from_utf8_lossy(&result.stderr).contains("table width mismatch"));
 }
+
+/// An object that takes function addresses only in data (callbacks, vtables)
+/// imports a table32 whatever its ABI, so the output has a table64, as
+/// wasm-ld's does: a table32 could not be shared with table64 modules.
+#[test]
+fn addresses_only_in_data_leave_a_table64() {
+    let Some(compiler) = clang19() else { return };
+    let Some(t) = Scratch::new(&[], true) else { return };
+    let source = "int g(int x) { return x + 1; } int (*p)(int) = g; int run(void) { return p == 0; }";
+    let pic = ["-fPIC", "-fvisibility=default"];
+    for (name, args, flags) in [
+        ("static", &[][..], &["--export=run", "--export-table"][..]),
+        ("shared", &pic, &["-shared", "--experimental-pic"]),
+    ] {
+        let text = write_fixture(t.path(&format!("{name}.c")), source);
+        let object = text.with_extension("o");
+        clang(&compiler, &[&text, Path::new("-o"), &object], &[&["-O2", "-c"], args].concat());
+        let outputs = [Linker::Lld, Linker::Bald].map(|linker| {
+            std::fs::read(link(&t, linker, std::slice::from_ref(&object), flags, "out.wasm")).unwrap()
+        });
+        assert!(outputs[0] == outputs[1], "{name}");
+    }
+}

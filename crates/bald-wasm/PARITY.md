@@ -332,6 +332,15 @@ as well as numeric diagnostics and information requests.
   other objects still address as TLS. wasm-ld 23 links that into a module that
   reads the wrong address. Bald then generates the LTO code once more with
   atomics and bulk memory, as it always does with `--shared-memory`.
+- **Exceptions in LTO code.** Clang's driver does not tell the linker of
+  `-fwasm-exceptions`, and without `-mllvm -wasm-enable-eh` LLVM silently
+  compiles bitcode's `try` blocks into calls that never catch. wasm-ld 23 needs
+  the option. Bald sets it when bitcode names `__gxx_wasm_personality_v0`,
+  unless the option is given.
+- **Used symbols and `--lto-partitions`.** Splitting leaves a module's list of
+  used symbols in one part, which wasm-ld 23 ignores for definitions in the
+  others, so it collects them, such as entries between `__start_` and
+  `__stop_`. Bald keeps them.
 - **Assembly data in bitcode.** LLVM's symbol table calls data that bitcode's
   file-scope assembly defines a function. wasm-ld 23 reports "symbol type
   mismatch" when a native object refers to it before the bitcode; Bald links
@@ -372,9 +381,10 @@ as well as numeric diagnostics and information requests.
   releases with the table32 ABI (Clang 18 here) still index it with an `i32`
   in `call_indirect`, where a table64 takes an `i64`, so that output is not
   valid. Bald keeps a table32
-  for such objects (with the `__table_base32` import in PIC output) and makes
-  a table64 when any input uses the table64 ABI, which is where the two
-  agree.
+  for such code (with the `__table_base32` import in PIC output) and makes
+  a table64 for every other link, which is where the two agree. A table32
+  import alone does not count: newer LLVM still writes one into objects that
+  take function addresses only in data.
 - **`__rodata_start` at address 0.** wasm-ld 23 (LLD 23.1.1) takes a
   `.rodata` segment that starts at address 0 as no start yet, so when the
   output has more than one `.rodata` segment it sets `__rodata_start` to the

@@ -24,6 +24,56 @@ fn wasm_exception_options_reach_lto_code_generation() {
     }
 }
 
+/// Clang's driver does not pass `-wasm-enable-eh` for `-fwasm-exceptions
+/// -flto`, without which LLVM turns each `try` into calls that never catch.
+/// Bald takes it from the bitcode's personality function, and still obeys an
+/// explicit option; wasm-ld needs the option.
+#[test]
+fn lto_catches_wasm_exceptions_without_an_option() {
+    skip_unless!(lto_helper());
+    let Some(t) = W::new() else { return };
+    let Some(clang) = clang_at_least(22) else { return };
+    let source = "extern \"C\" int run(int x) {\n\
+                    try { if (x > 1) __builtin_wasm_throw(0, (void *)1); return 5; } catch (...) { return 7; } }";
+    let runtime = "struct { long a[8]; } __wasm_lpad_context;\n\
+                   int __gxx_wasm_personality_v0() { return 0; }\n\
+                   int _Unwind_CallPersonality(void *p) { return 0; }\n\
+                   void *__cxa_begin_catch(void *p) { return p; }\nvoid __cxa_end_catch(void) {}\n\
+                   __asm__(\".globl __cpp_exception\\n.tagtype __cpp_exception i32\\n__cpp_exception:\\n\");";
+    let flags = ["--target=wasm32", "-O1", "-mexception-handling"];
+    let runtime = t.compile_with(&clang, "eh_runtime.c", runtime, &flags);
+    for (name, mode) in [("full", "-flto"), ("thin", "-flto=thin")] {
+        let flags = ["--target=wasm32", "-O2", "-fwasm-exceptions", mode];
+        let object = t.compile_with(&clang.replace("clang", "clang++"), &format!("eh_{name}.cc"), source, &flags);
+        let out = t.link(&[&object, &runtime], &["--export=run"], BALD);
+        assert_eq!(execute_with(&out, "e.run(1) * 10 + e.run(2)", "{}"), 57, "{name}");
+        let off = ["--export=run", "-mllvm", "-wasm-enable-eh=false"];
+        let out = t.link(&[&object, &runtime], &off, BALD);
+        let caught = "(() => { try { return e.run(2); } catch { return 0; } })()";
+        assert_eq!(execute_with(&out, caught, "{}"), 0, "{name}");
+    }
+}
+
+/// `--lto-partitions` leaves the list of used symbols in one partition; the
+/// definitions the others hold, here a section's entries, are kept as well.
+/// wasm-ld collects them.
+#[test]
+fn partitioned_lto_keeps_used_definitions() {
+    skip_unless!(lto_helper());
+    let Some(t) = W::new() else { return };
+    let source = "#define E(n) __attribute__((used, section(\"list\"))) static int e##n = n;\n\
+                  E(1) E(2) E(4) E(8) E(16) E(32) E(64) E(128)\n\
+                  extern int __start_list[], __stop_list[];\n\
+                  __attribute__((noinline)) int sum(int *p, int *q) {\n\
+                    int t = 0; while (p != q) t += *p++; return t; }\n\
+                  int run(void) { return sum(__start_list, __stop_list); }";
+    let object = t.obj("used", source, &["-flto"]);
+    for partitions in ["1", "2", "3", "8"] {
+        let out = t.link(&[&object], &["--export=run", &format!("--lto-partitions={partitions}")], BALD);
+        assert_eq!(execute_with(&out, "e.run()", "{}"), 255, "{partitions}");
+    }
+}
+
 /// A thin archive's members are files of their own: the newest release
 /// among their bitcode chooses libLTO as an ordinary archive's does.
 #[test]

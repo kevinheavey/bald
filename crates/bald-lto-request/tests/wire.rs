@@ -29,6 +29,7 @@ fn emit_flags_round_trip() {
         bald_lto_request::SAVE_MACHO_OBJECTS,
         bald_lto_request::BACKEND_DEFAULT_THREADS,
         bald_lto_request::WASM_THREADS,
+        bald_lto_request::WASM_EXCEPTIONS,
     ] {
         let config = Config { flags, partitions: 1, ..Default::default() };
         let wire = encode(&config, &modules).unwrap();

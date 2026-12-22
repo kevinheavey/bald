@@ -529,6 +529,10 @@ impl<'a> Lto<'a> {
         adapter.regular_object = opts.lto_object.is_some();
         adapter.stage_wasm_temps = opts.saved_lto.is_some();
         adapter.wasm_threads = self.keep_tls;
+        // Clang's driver does not tell the linker of -fwasm-exceptions. Without
+        // it LLVM would silently make every `invoke` a call that never catches.
+        adapter.wasm_exceptions =
+            self.input_symbols().flatten().any(|(name, _)| name[..] == *b"__gxx_wasm_personality_v0");
         adapter.preserve_relocation_model = opts.relocatable();
         crate::comdat::apply_discards(&mut adapter, &groups, &module_positions);
         let binding = LtoBinding::for_output(opts.module.kind, opts.symbolic);

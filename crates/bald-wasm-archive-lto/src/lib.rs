@@ -318,8 +318,32 @@ pub fn compile(par: &bald_par::Par, round: Round<'_, '_, '_>) -> Result<Action> 
         objects.push(object);
         active.push(true);
     }
+    retain_used(&lto.generated, objects);
     recompile::check(opts, lto, objects, active, shared_weak);
     Ok(Action::Generated)
+}
+
+/// Marks definitions `NO_STRIP` that another generated object only declares so.
+/// `--lto-partitions` leaves a module's list of used symbols in one partition,
+/// and the definitions the others hold are ordinary to garbage collection.
+fn retain_used(generated: &[usize], objects: &mut [Object<'_>]) {
+    if generated.len() < 2 {
+        return;
+    }
+    let used: hashbrown::HashSet<&str> = (generated.iter().flat_map(|&object| &objects[object].symbols))
+        .filter(|s| s.undefined() && s.flags & 0x80 != 0 && s.kind != 3)
+        .map(|s| s.name)
+        .collect();
+    if used.is_empty() {
+        return;
+    }
+    for &object in generated {
+        for symbol in &mut objects[object].symbols {
+            if !symbol.undefined() && !symbol.local() && symbol.kind != 3 && used.contains(symbol.name) {
+                symbol.flags |= 0x80;
+            }
+        }
+    }
 }
 
 /// Writes `--lto-obj-path`'s files once no input will be compiled again.

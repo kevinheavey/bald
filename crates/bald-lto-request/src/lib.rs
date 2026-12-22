@@ -38,6 +38,8 @@ pub const CACHE_PROFILE_NAMESPACE: u32 = 1 << 21;
 pub const CS_PROFILE_GENERATE: u32 = 8192;
 /// Generate Wasm code with atomics and bulk memory, which keep variables thread-local.
 pub const WASM_THREADS: u32 = 1 << 23;
+/// Generate Wasm exception handling, unless `-mllvm -wasm-enable-eh` decides.
+pub const WASM_EXCEPTIONS: u32 = 1 << 24;
 pub const STRING_COUNT: usize = 13;
 const DISCARDED_COMDATS: u32 = 4096;
 /// Single wire order for encoded text and decoded byte slices.
@@ -102,6 +104,7 @@ impl Settings {
             | CACHE_PROFILE_NAMESPACE
             | REGULAR_OBJECT
             | WASM_THREADS
+            | WASM_EXCEPTIONS
             | CS_PROFILE_GENERATE
             | PRESERVE_RELOCATION_MODEL
             | NATIVE_PREVAILING
