@@ -341,6 +341,10 @@ as well as numeric diagnostics and information requests.
   used symbols in one part, which wasm-ld 23 ignores for definitions in the
   others, so it collects them, such as entries between `__start_` and
   `__stop_`. Bald keeps them.
+- **Tables in LTO code with assembly.** LLVM leaves out the function table's
+  symbol when a bitcode module has file-scope assembly, and wasm-ld 23 rejects
+  the generated object if it has another table. Bald adds the missing
+  symbol, only for `__indirect_function_table`.
 - **Assembly data in bitcode.** LLVM's symbol table calls data that bitcode's
   file-scope assembly defines a function. wasm-ld 23 reports "symbol type
   mismatch" when a native object refers to it before the bitcode; Bald links

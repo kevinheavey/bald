@@ -74,6 +74,36 @@ fn partitioned_lto_keeps_used_definitions() {
     }
 }
 
+/// LLVM gives the function table no symbol in LTO code whose module has
+/// file-scope assembly, which wasm-ld 23 rejects once there is another table.
+#[test]
+fn lto_links_a_second_table_beside_file_scope_assembly() {
+    skip_unless!(lto_helper());
+    let Some(t) = W::new() else { return };
+    let Some(clang) = clang_at_least(22) else { return };
+    let source = r#"
+        static __externref_t T[0];
+        int g(int x) { return x + 1; }
+        int (*volatile p)(int) = g;
+        int size(void) { return __builtin_wasm_table_size(T); }
+        int grow(void) { return __builtin_wasm_table_grow(T, __builtin_wasm_ref_null_extern(), 3); }
+        extern int j(int);
+        __asm__(".globl j\n.type j,@function\nj:\n.functype j (i32) -> (i32)\nlocal.get 0\nend_function\n");
+        int run(void) { grow(); return p(j(4)) * 10 + size(); }"#;
+    for mode in ["-flto", "-flto=thin"] {
+        let object = t.obj_with(&clang, &format!("tables{mode}"), source, &[mode, "-mreference-types"]);
+        let out = t.link(&[&object], &["--export=run"], BALD);
+        assert_eq!(execute_with(&out, "e.run()", "{}"), 53, "{mode}");
+        // Partial output has the symbol, as every reader requires.
+        let partial = t.path(&format!("tables{mode}.r.o"));
+        t.run_ok(BALD, &["-r", p(&object), "-o", p(&partial)]);
+        for linker in [BALD, LLD] {
+            let out = t.link(&[&partial], &["--export=run"], linker);
+            assert_eq!(execute_with(&out, "e.run()", "{}"), 53, "{mode} {linker:?}");
+        }
+    }
+}
+
 /// A thin archive's members are files of their own: the newest release
 /// among their bitcode chooses libLTO as an ordinary archive's does.
 #[test]

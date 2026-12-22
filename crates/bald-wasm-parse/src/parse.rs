@@ -582,6 +582,17 @@ fn parse_inner<'a>(name: String, bytes: &'a [u8], strip_debug: bool) -> Result<O
         }
         sub.finish()?;
     }
+    // LLVM omits the function table's symbol from LTO code whose module has
+    // file-scope assembly, which it parses without the module's features.
+    if table_symbols != 0 && table_symbols + 1 == o.table_types.len() {
+        let named = |table: usize| o.symbols.iter().any(|s| s.kind == 5 && s.index as usize == table);
+        let name = bald_wasm_types::table_type::INDIRECT;
+        if let Some(index) = (0..o.tables.len()).find(|&i| o.tables[i].name == name && !named(i)) {
+            let flags = 0x90; // undefined, no strip: as LLVM otherwise writes
+            o.symbols.push(Symbol { kind: 5, flags, index: index as u32, offset: 0, size: 0, alignment: 0, name });
+            table_symbols += 1;
+        }
+    }
     ensure!(
         table_symbols == o.table_types.len() || (table_symbols == 0 && o.table_types.len() <= 1),
         "expected one symbol table entry for each of the {} table(s) present, but got {} symbol(s) instead",
