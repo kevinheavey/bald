@@ -58,6 +58,8 @@ import LinkReferenceArchScriptProofs
 import LinkReferenceRiscVMetadataProofs
 import LinkReferenceRiscVControlProofs
 import LinkReferenceRiscVRangeProofs
+import LinkReferenceRiscVFastProofs
+import LinkReferenceRiscVLayoutProofs
 import LinkReferenceArchLiteralProofs
 import LinkReferenceRiscVFlowProofs
 import LinkReferenceRiscVReturnProofs
@@ -130,6 +132,7 @@ run_cmd do
       ``RiscV.GotRelax.subset, ``RiscV.GotRelax.selects, ``RiscV.GotRelax.global_minimum,
       ``RiscV.GotRelax.retained, ``RiscV.control_read, ``RiscV.control_image,
       ``RiscV.GotRelax.call_image, ``RiscV.Isa.effective,
+      ``RiscV.Fast.settled, ``RiscV.Fast.unreachable, ``RiscV.LayoutSearch.minimum,
       ``RiscV.initial_savings, ``RiscV.widening, ``RiscV.progress, ``RiscV.fixed_point,
       ``RelaxSearch.Problem.optimal, ``RiscV.forecast_bound, ``RiscV.widths_bounded,
       ``RiscV.exact_search, ``RiscV.complete, ``RiscV.globally_optimal,

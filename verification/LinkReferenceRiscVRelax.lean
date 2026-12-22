@@ -96,8 +96,24 @@ def minimumWidth (r : Fixup) :=
   | 23 | 26 => 0
   | _ => r.width
 
-private def propose (j : Job) (rs : List Fixup) (gp : Bool) (r : Fixup) : Option Edit :=
-  let n := minimumWidth r
+/-- The base cancels for an intra-contribution jump. Each endpoint moves
+left by at most the total width of the hinted fields and ALIGN rows.
+A symbol addend is either fixed or names a second moving coordinate.
+Use the whole interval so a boundary reachable only after other edits
+still participates in the exact search. -/
+def transferFloor (j : Job) (rs : List Fixup) (r : Fixup) : Nat := Id.run do
+  if r.code != 17 && r.code != 18 && r.code != 19 then return 0
+  let some d := r.winner j | return 0
+  if d.sectionId != r.owner then return 0
+  let room := ((rs.filter fun t => t.owner == r.owner &&
+    (t.relax || t.code == 43)).map Fixup.width).sum
+  let delta := (↑d.value : Int) + r.addend - ↑r.offset
+  if delta - room ≥ 1048576 || delta + room < -1048576 then return 8
+  if delta - room ≥ 2048 || delta + room < -2048 then return 4
+  return 0
+
+private def propose (floor : Nat) (j : Job) (rs : List Fixup) (gp : Bool) (r : Fixup) : Option Edit :=
+  let n := max floor (minimumWidth r)
   if !r.relax || n ≥ r.width ||
       !j.parts.any (fun p => p.block.id == r.owner && partPermissions p == 5) ||
       pinned j rs r then none
@@ -121,7 +137,7 @@ def fixedWidth (r : Fixup) : Bool :=
   r.code != 43 && (!r.relax || r.code == 20 || (r.code == 24 && r.original % 128 == 3))
 
 def opportunity (j : Job) (rs : List Fixup) (gp : Bool) (r : Fixup) : Option Edit :=
-  (propose j rs gp r).filter fun e => 0 < e.saving
+  (propose 0 j rs gp r).filter fun e => 0 < e.saving
 
 /-- Only shortening edits enter the optional worklist. -/
 def candidate (j : Job) (rs : List Fixup) (gp : Bool) : Fixup → Option Edit :=
@@ -129,7 +145,7 @@ def candidate (j : Job) (rs : List Fixup) (gp : Bool) : Fixup → Option Edit :=
   fun r =>
     if fixedWidth r || ((r.code == 23 || r.code == 26) && ordinaryAddress j r) ||
         Implicit.blocked bs r then none
-    else opportunity j rs gp r
+    else (propose (transferFloor j rs r) j rs gp r).filter fun e => 0 < e.saving
 
 def maxEdit (r : Fixup) := if fixedWidth r then 0 else r.width - minimumWidth r
 
@@ -146,7 +162,10 @@ theorem candidate_saving {j rs gp r e} (ok : candidate j rs gp r = some e) :
   split at picked <;> try contradiction
   split at picked
   · rename_i zero
-    rw [beq_iff_eq.mp zero]
+    have minZero : minimumWidth r = 0 := by
+      have h := beq_iff_eq.mp zero
+      omega
+    rw [minZero]
     split at picked
     · cases picked; simp [Edit.saving]
     split at picked <;> try contradiction
@@ -154,7 +173,8 @@ theorem candidate_saving {j rs gp r e} (ok : candidate j rs gp r = some e) :
     simp [Edit.saving]
   split at picked <;> try contradiction
   cases picked
-  exact Nat.le_refl _
+  simp only [Edit.saving]
+  omega
 
 def needed (address align : Nat) := (align - address % align) % align
 

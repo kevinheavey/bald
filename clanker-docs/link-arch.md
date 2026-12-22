@@ -594,12 +594,47 @@ shows that using the shortest remaining instructions gives an upper
 bound on savings even when rounding requires more NOPs. The automatic
 layout starts at 0x400000, so a live section address without an addend
 cannot use x0 or C.LUI. Scripts and possible gp bases still require
-range checks. The worst case remains exponential. The
+range checks. For a jump inside one contribution the base cancels.
+The producer bounds movement of both endpoints by all hinted field
+widths plus ALIGN reservations. It drops a short form only when the
+whole displacement interval misses the signed range. The worst case
+remains exponential. The
 [tests](../verification/link_arch_global.py) compare the results with
 independent enumeration, including simultaneous edits, mixed GOT
 references, fixed branches and reversed relocation groups. In one
 case 22 bytes of instructions need an eight-byte slot. A 24-byte
 sequence removes the slot and wins by six bytes.
+
+### Choosing a search policy
+
+The default `--relax` retains the exact width and GOT objective above.
+For large RV64 inputs, [`--relax-fast`](../verification/LinkReferenceRiscVFast.lean)
+widens all invalid instructions together. Each retry gives back at
+least one byte of optional savings. The [fixed point proof](../verification/LinkReferenceRiscVFastProofs.lean)
+uses that measure even when ALIGN grows. If a fixed relocation still
+fails, the linker starts at original widths and tries individual edits.
+It tries all GOT bypasses first and, on failure, admits them one at a
+time. Every accepted assignment passes the usual encoder. This bounds
+width and GOT search polynomially, but can miss a smaller or even the
+only feasible assignment. Branch extension and script iteration are
+separate. Retry with the default policy when necessary.
+
+For small RV64 links, [`--optimize-layout`](../verification/LinkReferenceRiscVLayout.lean)
+minimizes the page-rounded file extent of the loads, then their
+file-backed byte count including internal padding. Equal costs keep
+the first plan. It compares permutations of eligible `.data.*`,
+`.rodata.*` and separately named `.text.*` functions within their
+permission class. It requires explicit function entries and terminal
+transfers and keeps script order fixed. With `--extend-branches` it
+also compares direct, inline and guarded routes. Each candidate
+rebuilds the GOT and searches all eligible widths. The [proof](../verification/LinkReferenceRiscVLayoutProofs.lean)
+covers that inner optimization for a fixed placement and route.
+The outer search is factorial in movable sections and exponential
+in route and relaxation choices. It is incompatible with `--relax-fast`.
+The [placement tests](../verification/link_arch_layout_search.py)
+check elimination of both a padding hole and a branch expansion.
+
+### Address relaxation
 
 [Base relaxation](../verification/LinkReferenceRiscVBase.lean)
 can remove a hinted LUI or AUIPC when all its low users can use x0 and

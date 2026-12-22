@@ -31,6 +31,7 @@ from link_arch_loongarch import loongarch64
 from link_arch_metadata import metadata
 from link_arch_offsets import offsets
 from link_arch_global import global_choices
+from link_arch_layout_search import layout_search
 from link_arch_implicit import implicit_jumps
 from link_arch_optimize import optimize
 from link_arch_pairs import pairs
@@ -381,6 +382,7 @@ CHECKS = (
     cascade,
     optimize,
     global_choices,
+    layout_search,
     implicit_jumps,
     freestanding,
     frames,

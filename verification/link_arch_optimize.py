@@ -5,8 +5,8 @@ import shutil
 import struct
 
 from link_arch_audit import audit_damage, stripped
-from link_arch_riscv import cj_delta, half, rv_object
-from link_arch_tools import execute, reference, word
+from link_arch_riscv import cj_delta, half, jal_delta, rv_object
+from link_arch_tools import distant, execute, reference, reject, word
 from link_reference_tools import at, require, run, symbol_table_header
 
 
@@ -48,6 +48,33 @@ SECTIONS {{
         require(labels["dest"] == address and labels["_start"] == 0x401008, "boundary placement")
         return inputs, image, labels
 
+    # Every optimistic C.J misses, even if all other pairs disappear.
+    # Trying each Cartesian product before the first JAL-only solution
+    # would require more than 3**30 complete links.
+    many = rv_object(args, "many-far", """
+.globl _start, after_calls, far_local
+_start:
+.rept 32
+    tail far_local
+.endr
+after_calls:
+    .space 4096
+far_local:
+    li a0,42
+    li a7,93
+    ecall
+""")
+    for i, obj in enumerate([many, reversed_groups(many)]):
+        name = f"rv-many-{i}"
+        raw, labels = reference(args.ref, name, 243, [obj])
+        pc = labels["_start"]
+        require(labels["after_calls"] == pc + 32*4, "expected 32 JALs")
+        for off in range(pc, pc+128, 4):
+            require(word(raw, off) & 4095 == 0x6f and
+                    off + jal_delta(word(raw, off)) == labels["far_local"], "distant tail")
+        if qemu := shutil.which("qemu-riscv64"):
+            execute(qemu, name, 42)
+
     finish = rv_object(args, "finish", """
 .section .finish,"ax",@progbits
 .globl dest
@@ -55,6 +82,30 @@ dest: li a0,42
     li a7,93
     ecall
 """)
+    # The cross-section target is beyond both C.J and JAL. Start
+    # optimistically and widen the whole batch without subset search.
+    batch = rv_object(args, "fast", """
+.globl _start, last
+_start:
+.rept 64
+    tail dest
+.endr
+last: ret
+""")
+    remote = rv_object(args, "fast-target", """
+.globl dest
+dest: li a0,42
+    li a7,93
+    ecall
+""")
+    opts = ["--relax-fast", batch, distant(remote, 1 << 24)]
+    raw, labels = reference(args.ref, "rv-fast", 243, opts)
+    require(labels["last"] - labels["_start"] == 64*8, "lost full-width tails")
+    Path("rv-fast-bare").write_bytes(stripped(raw))
+    run(args.ref, "--audit-stripped", "rv-fast-bare", *opts)
+    if qemu := shutil.which("qemu-riscv64"):
+        execute(qemu, "rv-fast", 42)
+    reject(args.ref, "conflicts", "--optimize-layout", *opts)
     tails = rv_object(args, "revisit", """
 .globl _start, end
     tail far
