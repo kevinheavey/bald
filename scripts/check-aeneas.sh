@@ -659,6 +659,7 @@ target_check() (
         LinkEagerContext LinkEagerLive LinkEagerFile
         LinkEagerRows LinkEagerArrays LinkEagerInput
         LinkEagerWriters LinkEagerImage
+        LinkEagerOrigin LinkEagerAssignment LinkEagerSelect
         LinkBatchProofs)
     # Keep the staged proof sources and the checked module list in sync.
     # The translated crates and their adapters are already in place.

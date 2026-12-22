@@ -2675,6 +2675,17 @@ enter the reconstruction proof.
    no GNU unique rows. The local visitor and the projection between
    the separately translated Rust type families remain model code.
 
+   The [address lookup](../verification/aeneas/LinkEagerOrigin.lean) can
+   also start from the **same physical ID as SIZE**. Index the selected
+   files with its compact file number, then read its absolute symbol
+   number in the original object. This retrieves the winning row even
+   if another occurrence has identical fields. [Address assignment](../verification/aeneas/LinkEagerAssignment.lean)
+   uses the translated fast or general path for that row and the merged
+   size for COMMON. Linker assignments use the plan. The [selector](../verification/aeneas/LinkEagerSelect.lean)
+   replays binding with a fresh undefined definition and proves the
+   decision independent of the incoming global. Missing weak names
+   resolve to zero. Missing strong names stay unresolved.
+
    [Whole-link numbering](../verification/aeneas/LinkBatchShards.lean)
    shares this allocation across every initialized contribution in a
    fresh link. [The input proof](../verification/aeneas/LinkBatchInputs.lean)

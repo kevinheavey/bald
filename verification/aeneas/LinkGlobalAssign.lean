@@ -29,19 +29,22 @@ def value (mode : Mode) (map : Native.SectionMap) (l : Layout) (x : Winning.Row)
 def destination (v size : Std.U64) : Batch.Destination :=
   ⟨v,size,false,none,none,false,false,false,false,none⟩
 
+def fromRow (mode : Mode) (j : Job) (l : Layout) (x : Winning.Row) :
+    Result Batch.Destination := do
+  let entry ← Binding.rowAt x.bytes x.obj x.index
+  match entry with
+  | none => fail .panic
+  | some (s,key) => do
+    let (v,size) ← value mode (Native.mapFor j l) l x s key
+    ok (destination v size)
+
 /-- A COMMON winner uses its block and offset. Script assignments
 use the plan. All other winners require a physical defining row. -/
 def assign (mode : Mode) (r : Request) (j : Job) : Batch.AssignFn := fun l d =>
   if Winning.physical d then
     match Winning.locate r d with
     | none => fail .panic
-    | some x => do
-      let entry ← Binding.rowAt x.bytes x.obj x.index
-      match entry with
-      | none => fail .panic
-      | some (s,key) => do
-        let (v,size) ← value mode (Native.mapFor j l) l x s key
-        ok (destination v size)
+    | some x => fromRow mode j l x
   else if d.sectionId % LinkIndex.stride = inputCommon then do
     let v ← Storage.address (Native.mapFor j l) l d.sectionId
     ok (destination v (scalar d.size))
@@ -81,7 +84,7 @@ theorem assigned (mode : Mode) {r : Request} {j : Job} {l : Layout} {out : ByteA
       · obtain ⟨v,got,addr⟩ := ordinaryValue mode (Native.valid ready image) h ord
         exact ⟨v,got,eq.trans addr.symm⟩
     obtain ⟨v,found,eq⟩ := answer
-    simp [assign,raw,atRow,h.read.rowAt_ok,found,destination,Batch.translated,eq,← size,encode]
+    simp [assign,fromRow,raw,atRow,h.read.rowAt_ok,found,destination,Batch.translated,eq,← size,encode]
   · by_cases kind : d.sectionId % LinkIndex.stride = inputCommon
     · simp [assign,raw,kind,Storage.target_ok ready image live named win kind,destination,Batch.translated]
     · simp [assign,raw,kind]
