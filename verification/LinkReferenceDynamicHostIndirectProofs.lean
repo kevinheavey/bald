@@ -26,6 +26,7 @@ theorem forAnswers {h : Option ByteArray} (c : Certificate j b h answer) (f : If
   obtain ⟨g,same⟩ := Extended.forAnswers c.group f
   have files : g.files = c.group.files := Except.ok.inj (g.read.symm.trans c.group.read)
   exact ⟨⟨c.toChecked,c.hosts,g,by rw [files]; exact c.loaded,c.newRoot,
+    by rw [same]; exact c.openable,
     by rw [same]; exact c.obligations⟩,rfl,rfl,same⟩
 
 theorem pending (c : Certificate j b none answer) (row : j.imports[k]? = some i)

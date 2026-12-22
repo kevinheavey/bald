@@ -24,6 +24,9 @@ structure DynDir where
 DF_1_PIE belongs to the file, independently of its SONAME or path. -/
 def DynDir.pie (d : DynDir) := ((d.ts.lookup 0x6ffffffb).getD 0).testBit 27
 
+def DynDir.noDelete (d : DynDir) := ((d.ts.lookup 0x6ffffffb).getD 0).testBit 3
+def DynDir.noOpen (d : DynDir) := ((d.ts.lookup 0x6ffffffb).getD 0).testBit 6
+
 structure DynSym where
   name : NameBytes
   info : Nat

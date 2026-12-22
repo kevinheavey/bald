@@ -20,7 +20,9 @@ optional startup command installs a permanent global group.
 Only the startup root may introduce a new mapping with DF_1_PIE.
 An explicit load that would map an executable, including through a
 dependency, fails before any handle or binding changes. Every
-successful load adds a direct handle. A group brought in with
+successful load adds a direct handle. DF_1_NOOPEN also prevents the first
+mapping by dlopen, including through an indirect dependency. Startup can
+map such objects and a later handle can reuse them. A group brought in with
 `RTLD_LOCAL` is visible to its members. The search order is the
 global list followed by the requester's local groups, skipping repeated
 objects. Symbolic lookup, visibility, version matching and dynamic weak
@@ -38,7 +40,10 @@ selection use the [ordinary resolution rules](dyn-group.md).
 * A shared dependency can acquire further local groups. Closing a handle
   removes just one direct reference. The [close walk](../verification/DynNamespaceClose.lean)
   starts with all remaining handles and permanent roots, including
-  `RTLD_NODELETE` acquisitions. It follows DT_NEEDED and successful
+  `RTLD_NODELETE` acquisitions and objects marked DF_1_NODELETE.
+  The file flag applies even when the only handle belongs to the
+  importer. `Released.permanent` retains the generation, image and call
+  history across a close. The walk follows DT_NEEDED and successful
   relocation dependencies. Only reachable objects survive. Cycles
   without a root disappear. A promotion lasts until the mapping goes
   away. A surviving dependency without a local group of its own gets one

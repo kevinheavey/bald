@@ -917,6 +917,17 @@ clear. Glibc can still force eager resolution with `LD_BIND_NOW`.
 The reader checks the requested mode in `--check`. The PLT comparison
 allows different modes when the target addresses agree.
 
+The [loader flags](../verification/LinkReferenceDynamicFlags.lean)
+also support `-z origin` (DF_ORIGIN and DF_1_ORIGIN), `-z nodelete`
+(DF_1_NODELETE) and `-z nodlopen` (DF_1_NOOPEN). The GNU flavor
+omits NODELETE and NOOPEN on PIEs. LLD preserves them. The bit proofs
+cover combinations with binding time, DF_SYMBOLIC, static TLS and PIE.
+Publication comparison checks both ORIGIN bits independently. The
+[namespace replay](dyn-namespace.md) models the restrictions on loading
+and unloading. With `--host`, a new NOOPEN plugin or dependency fails
+the load check even when the host supplies all referenced symbols.
+Path expansion and environment policy stay with the system loader.
+
 The ordinary closed-group replay uses a zero root bias and library
 biases spaced 4 GiB apart. Actual load addresses are chosen by glibc.
 

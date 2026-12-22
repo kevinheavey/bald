@@ -28,7 +28,8 @@ def Published (j : Job) (b : ByteArray) (o : Image) :=
     a % p.align = 0 ∧ (p.content.length > 0 →
       Relr.Mapping.mapRange o.dir.ss b.size a p.content.length = some a)) ∧
   (∀ r ∈ j.fixups.indirect, r.operand.Intact b (addr m ".text"+r.offset)) ∧
-  (∀ r ∈ j.fixups.fixed, r.operand.Intact b (addr m ".text"+r.offset))
+  (∀ r ∈ j.fixups.fixed, r.operand.Intact b (addr m ".text"+r.offset)) ∧
+  j.output.loader.Matches o.dir j.startup.isSome
 
 instance (j b o) : Decidable (Published j b o) := by
   unfold Published

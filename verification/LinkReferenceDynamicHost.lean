@@ -92,6 +92,7 @@ structure Certificate (j : Job) (b : ByteArray) (exe : Option ByteArray) where
   supplied : exe.isSome = !hosts.isEmpty
   distinct : (hosts.map (·.dir.soname) ++ (localObjects hosts objects).map (·.dir.soname)).Nodup
   separate : Runtime.separate (hosts ++ (localObjects hosts objects).map image)
+  openable : exe.isSome → ∀ d ∈ localObjects hosts objects, d.dir.noOpen = false
   requiredRows : ∀ ki ∈ j.imports.indexed, Obligation j obj hosts objects (ki.1+1) ki.2
   valid : objects.all (ready j hosts objects)
   published : Publishes j obj
@@ -123,6 +124,8 @@ def audit (j : Job) (b : ByteArray) (exe : Option ByteArray) :
   let ⟨present⟩ ← ensure (exe.isSome = !hs.isEmpty) "missing host"
   let ⟨distinct⟩ ← ensure (hs.map (·.dir.soname) ++ localOs.map (·.dir.soname)).Nodup "duplicate host identity"
   let ⟨separate⟩ ← ensure (Runtime.separate (hs ++ localOs.map image)) "overlapping host or library"
+  let ⟨openable⟩ ← ensure (exe.isSome → ∀ d ∈ localOs, d.dir.noOpen = false)
+    "shared object cannot be dlopen()ed"
   let ⟨obligations⟩ ← ensure (∀ ki ∈ j.imports.indexed, Obligation j o hs os (ki.1+1) ki.2)
     "missing or incompatible host definition"
   let ⟨ready⟩ ← ensure (os.all (ready j hs os)) "invalid plugin dependencies or bindings"
@@ -135,7 +138,7 @@ def audit (j : Job) (b : ByteArray) (exe : Option ByteArray) :
   let ⟨frames⟩ ← ensure (Frames.check j.ranges b true) "invalid unwind index"
   let ⟨installed⟩ ← ensure (j.fixups.Installed l.spots b o) "invalid GOT or pointer"
   let ⟨fields⟩ ← ensure (LocalFields j l.spots b o) "invalid displacement"
-  return ⟨o,src,files,filesRead,order,hd,os,rfl,ord,hs,hh,root,present,distinct,separate,obligations,ready,
+  return ⟨o,src,files,filesRead,order,hd,os,rfl,ord,hs,hh,root,present,distinct,separate,openable,obligations,ready,
     pub,coverage,bytes,prot.down,calls,frames,installed,fields⟩
 
 def link (j : Job) (exe : Option ByteArray) : Except String ByteArray := do

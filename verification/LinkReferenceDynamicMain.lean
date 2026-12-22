@@ -20,7 +20,7 @@ import LinkReferenceDynamicRuntimeLeaf
 open LinkReference.Dynamic
 
 private def usage := "usage: link-dynamic [--flavor ld.bfd|ld.lld] ([--repair PREVIOUS] -o|--check|--compare-plt|--compare-got|--compare-tls|--compare-startup|--compare-unwind|--compare-data|--compare-pointers|--compare-code|--compare-scope|--compare-publication) FILE | --compare-exit FILE STATUS [--max-steps N|--until-exit] | --check-resolvers FILE STEPS [--bind-not] [--bind-site SITE ...] " ++
-  "[--gc-sections] [-z defs|-z undefs|--no-undefined] [--host EXE] [--export-dynamic] [-z lazy|-z now] [-z relro|-z norelro] [-z pack-relative-relocs|-z nopack-relative-relocs] " ++
+  "[--gc-sections] [-z defs|-z undefs|--no-undefined] [--host EXE] [--export-dynamic] [-z lazy|-z now] [-z origin] [-z nodelete] [-z nodlopen] [-z relro|-z norelro] [-z pack-relative-relocs|-z nopack-relative-relocs] " ++
   "[--pack-dyn-relocs=relr|none] [--hash-style=sysv|gnu|both] [--enable-new-dtags|--disable-new-dtags] [-rpath DIRS] [-Bsymbolic|-Bsymbolic-functions] [--as-needed] (-shared -soname NAME [--version NAME | --version-script FILE] [--rust-std LIBSTD] | " ++
   "-pie --dynamic-linker PATH [--glibc [--rust-std LIBSTD]]) INPUT [OBJECT | ARCHIVE | LIBRARY | --as-needed | --no-as-needed ...] [--runtime LIBRARY ...] [--against LIBRARY ...]"
 
@@ -55,6 +55,9 @@ private def flags : List String → Flags → Except String (Flags × List Strin
   | ["--host"], _ => throw usage
   | "-E"::xs, f | "--export-dynamic"::xs, f => flags xs {f with exportDynamic := true}
   | "--no-export-dynamic"::xs, f => flags xs {f with exportDynamic := false}
+  | "-z"::"origin"::xs, f => flags xs {f with output.loader.origin := true}
+  | "-z"::"nodelete"::xs, f => flags xs {f with output.loader.noDelete := true}
+  | "-z"::"nodlopen"::xs, f => flags xs {f with output.loader.noOpen := true}
   | "-z"::"now"::xs, f => flags xs {f with now := true}
   | "-z"::"lazy"::xs, f => flags xs {f with now := false}
   | "-z"::"relro"::xs, f => flags xs {f with output.relro := true}
@@ -221,6 +224,10 @@ def main (args : List String) : IO Unit := do
     | _ => throw (IO.userError usage)
   if host.isSome && (interp.isSome || defs || !["-o","--check","--check-resolvers"].contains mode) then
     throw (IO.userError "expected --host with an open shared link")
+  -- GNU ld emits NOOPEN and NODELETE only for a shared output.
+  let output := if interp.isSome && order == .gnu then
+      {output with loader.noDelete := false, loader.noOpen := false}
+    else output
   let (script,files) := match files with
     | "--version-script"::file::rest => (some file,rest)
     | opt::rest =>

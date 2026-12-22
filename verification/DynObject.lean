@@ -69,7 +69,7 @@ def validTags (machine : Nat) (allowLazy : Bool) (ts : Tags) (staticTls := false
     (machine == 21 && [0x70000000,0x70000003].contains t.1)) &&
     ([0,1,2,3,8,9,10,11].contains flags ||
       (staticTls && machine == 62 && [16,17,18,19,24,25,26,27].contains flags)) &&
-    [0,1,0x8000000,0x8000001].contains flags1 &&
+    (flags1 &&& 0x80000c9) == flags1 &&
     (allowLazy || flags.testBit 3 || flags1.testBit 0 || (ts.lookup 24).isSome || (ts.lookup 23).isNone)
 
 def publicRow (s : Symbol) : Bool := s.defined && !s.bindLocal && (s.visibility == 0 || s.visibility == 3)
