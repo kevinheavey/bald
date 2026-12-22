@@ -570,13 +570,20 @@ libraries may differ in their use of [GNU startup objects](#comparing-startup-ca
 The checker recognizes the added code and hooks before removing those
 entries. A private callback needs a unique function name and size on
 both sides or, when a symbol is absent, a unique indexed body with
-matching instructions. The leading TLS operation can follow ENDBR64
-and a stack adjustment. The checker permits new displacements for
-initial-exec, general-dynamic and TLSDESC accesses when the relocation
-rows identify the same TLS definition and size. For general-dynamic
-it also follows the direct or GOT-indirect call to the versioned
-`__tls_get_addr`. For an ordinary object load, a GLOB_DAT slot
-must address the same named definition with matching type and size.
+matching instructions. The [instruction decoder](../verification/LinkReferenceDynamicRuntimeRoutineAccess.lean)
+starts at the entry, follows ENDBR64, stack and frame setup and a
+bounded set of register operations. It stops at an unknown instruction.
+A stripped body keeps every byte outside checked requests, including
+the arithmetic between two calls and any remaining suffix.
+
+An initial-exec, general-dynamic or TLSDESC access can move when the
+relocations identify the same named definition and size or the same
+private offset inside the library's TLS template. A local-dynamic
+access needs a module lookup with a zero second word. Its subsequent
+DTPOFF32 operands stay in the body. For either dynamic lookup the
+checker follows the direct or GOT-indirect call to the versioned
+`__tls_get_addr`. An ordinary object load needs a GLOB_DAT slot
+for the same named definition with matching type and size.
 The [proofs](../verification/LinkReferenceDynamicRuntimeRoutineProofs.lean)
 pair each provider and callback and account for each byte in the
 indexed comparison. For each private slot, `loadedPair` follows the
@@ -595,6 +602,13 @@ a reversal in either RELA or packed RELR and a load redirected to a
 second TLS variable of the same size. A stripped provider can move a
 GD tuple and its resolver call, or a TLSDESC pair. Retargeting a tuple
 or changing the resolver call or descriptor register fails.
+
+[Private storage tests](../verification/link_dynamic_tls_owner.py)
+strip both libraries, use RELA and packed RELR, and run with lazy,
+eager and repeated binding. Two constructors turn 1 into 7 and then 42.
+Reversing them returns 12. Directing just the first store to another
+valid TLS object returns 6. The checker rejects both substitutions
+and also checks each separate resolver call in an unoptimized body.
 
 The weak startup hooks for profiling, TM clone registration and
 finalization require a GLOB_DAT slot. Only `__cxa_finalize` can also

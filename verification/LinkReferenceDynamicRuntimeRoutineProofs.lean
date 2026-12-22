@@ -14,7 +14,7 @@ variable {l r : View} {p q n i : Nat}
 
 def Corresponds (l r : View) (p q : Nat) :=
   ∃ n, 0 < n ∧ Code l.obj l.rows p n ∧ Code r.obj r.rows q n ∧
-    ((∃ name, named l name n = [p] ∧ named r name n = [q] ∧ leading l p n = leading r q n) ∨
+    ((∃ name, named l name n = [p] ∧ named r name n = [q] ∧ requests l p n = requests r q n) ∨
     (body l p n = body r q n ∧
       matchingBodies l n (body l p n) = [p] ∧ matchingBodies r n (body l p n) = [q]))
 
@@ -33,23 +33,59 @@ theorem identified (ok : Identified l r p q) : Corresponds l r p q := by
     simp only [Bool.and_eq_true,bne_iff_ne] at size
     exact Nat.pos_of_ne_zero size.2
 
-/-- A normalized byte belongs to a verified TLS or GOT request. The
-remaining bytes (including opcodes and stack adjustment) are compared
-verbatim. GD also checks the versioned resolver and both branches. -/
+/-- Each substitution starts at a decoded instruction boundary, is
+entirely inside the indexed body and passes the operand checks. -/
 theorem normalized {a : Operation} (ok : access l p n i = some a) :
-    a.Valid l p n ∧
-      ((a.field ≤ i ∧ i < a.field+4) ∨ (a.model = some .gd ∧ a.field+8 ≤ i ∧ i < a.field+12)) := by
-  simp only [access,leading,Option.filter_eq_some_iff,decide_eq_true_eq,Operation.covers,
-    Bool.or_eq_true,Bool.and_eq_true,beq_iff_eq] at ok
-  exact ⟨ok.1.2,by simpa only [and_assoc] using ok.2⟩
+    a.Valid l p n ∧ a.site ∈ sites l p n ∧ a.site.start ≤ i ∧ i < a.site.stop := by
+  have mem := List.mem_of_find?_eq_some ok
+  have cov := List.find?_some ok
+  simp only [Operation.covers,Bool.and_eq_true,decide_eq_true_eq] at cov
+  obtain ⟨src,valid⟩ := List.mem_filter.mp mem
+  obtain ⟨site,h,found⟩ := List.mem_filterMap.mp src
+  refine ⟨of_decide_eq_true valid,?_,cov⟩
+  obtain ⟨_,_,eq⟩ := Option.map_eq_some_iff.mp found
+  cases eq
+  exact h
 
 theorem matchedByte (same : body l p n = body r q n) (inside : i < n) :
     (access l p n i = none ∧ access r q n i = none ∧ initial l.obj (p+i) = initial r.obj (q+i)) ∨
-    ∃ a, access l p n i = some a ∧ access r q n i = some a := by
+    ∃ a b, access l p n i = some a ∧ access r q n i = some b ∧ a.key = b.key := by
   have value := congrArg (fun bs => bs[i]?) same
   simp only [body,List.getElem?_map,List.getElem?_range,inside,Option.map_some,
     Option.some.injEq] at value
   cases h : access l p n i <;> cases k : access r q n i <;> simp_all [token]
+
+/-- Even where the two linkers choose different encodings, both
+lookups use the same private offset. Each side supplies its own row. -/
+theorem privateRow {a : Operation} {v : Nat} (ok : access l p n i = some a)
+    (own : a.target = .owned v) :
+    let slot := dest l.obj (p+a.site.field)
+    ∃ r ∈ l.rows, r.offset = slot ∧ Owner l a.site.code slot v r := by
+  obtain ⟨r,mem,hit,row⟩ := (normalized ok).1.2.2.2.1
+  exact ⟨r,mem,hit,by simpa only [Operation.Row,own] using row⟩
+
+/-- At a private access in an indexed body, the same logical form,
+byte range and module offset survive replacement. The slot addresses
+and even the concrete access models may differ. -/
+theorem privatePair {a : Operation} {v : Nat} (same : body l p n = body r q n)
+    (ok : access l p n i = some a) (own : a.target = .owned v) :
+    ∃ b, access r q n i = some b ∧ a.site.start = b.site.start ∧
+      a.site.stop = b.site.stop ∧ a.site.code.form = b.site.code.form ∧
+      b.target = .owned v ∧ b.Valid r q n := by
+  have lt := Nat.lt_of_lt_of_le (normalized ok).2.2.2 (normalized ok).1.2.1
+  rcases matchedByte same lt with ⟨empty,_⟩ | ⟨c,b,left,right,key⟩
+  · simp [ok] at empty
+  rw [ok] at left
+  cases left
+  simp only [Operation.key,Prod.mk.injEq] at key
+  exact ⟨b,right,key.1,key.2.1,key.2.2.1,key.2.2.2.symm.trans own,(normalized right).1⟩
+
+theorem checkedResolver {a : Operation} {got : Bool} (ok : access l p n i = some a)
+    (call : a.site.code.resolver = some got) :
+    let j := l.obj.raw.findIdx (·.name == TlsUse.resolverName)
+    let f := p+a.site.stop-4
+    Imported l.obj j TlsUse.service ∧ Branch l.obj l.rows f got (cell l.obj f got) j :=
+  (normalized ok).1.2.2.2.2.2 got call
 
 theorem sameSequence {init : Bool} (ok : Sequence l r init) {a : Record}
     (row : (slots l init)[i]? = some a) :

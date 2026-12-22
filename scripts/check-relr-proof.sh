@@ -217,6 +217,7 @@ check_dynamic_images() {
     python3 verification/link_dynamic_tls_library.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
     python3 verification/link_dynamic_tls_static.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
     python3 verification/link_dynamic_tls_callbacks.py "$out/LinkReferenceDynamicMain" --bald "$linker"
+    python3 verification/link_dynamic_tls_owner.py "$out/LinkReferenceDynamicMain" --bald "$linker"
     python3 verification/link_dynamic_tls_properties.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
     python3 verification/link_dynamic_tls_mixed.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
     python3 verification/link_dynamic_tls_scope.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"

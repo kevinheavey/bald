@@ -1,95 +1,14 @@
+import LinkReferenceDynamicRuntimeRoutineAccess
 import LinkReferenceDynamicRuntimeInitializers
 
 /-! Account for relative callback slots and calls in a replaced dependency.
 An unexported function need not have a surviving symbol. In that case
-use a unique indexed body, allowing moved IE, GD and TLSDESC slots. -/
+use a unique indexed body, allowing moved GOT and TLS slots. -/
 namespace LinkReference.Dynamic.RuntimeCompare.Application.Routines
 open Relr.Elf
 open Relr.Dynamic.Runtime (Record)
 open Crt (View)
-open TlsCompare (initial)
 open TlsUse.Dependencies
-
-/-- Leading GOT or TLS access of a private callback. ENDBR64 and the usual
-stack alignment instructions precede the sequence. Never scan
-arbitrary instruction bytes for displacement-shaped data. -/
-def shape (s : View) (p n : Nat) : Option (Nat × TlsUse.Model × Bool) := do
-  let start := Crt.skip s p
-  let q := if Crt.bytesAt s start [0x48,0x83,0xec,8] then start+4
-    else if Crt.bytesAt s start [0x50] then start+1 else start
-  let m := initial s.obj
-  if q+7 ≤ p+n && (m q == 0x48 || m q == 0x4c) && m (q+1) == 0x8b &&
-      m (q+2) &&& 0xc7 == 5 then return (q+3-p,.ie,false)
-  if q+9 ≤ p+n && peek 3 m q == 0x058d48 && peek 2 m (q+7) == 0x10ff then
-    return (q+3-p,.desc,false)
-  guard (q+16 ≤ p+n && peek 4 m q == 0x3d8d4866)
-  let call := peek 4 m (q+8)
-  guard (call == 0xe8486666 || call == 0x15ff4866)
-  return (q+4-p,.gd,call == 0x15ff4866)
-
-structure Operation where
-  field : Nat
-  -- A MOV can fetch a TLS displacement or an ordinary object
-  -- address. The GLOB_DAT case has no TLS access model.
-  model : Option TlsUse.Model
-  indirect : Bool
-  name : Name
-  size : Nat
-  deriving DecidableEq
-
-def Operation.Row (a : Operation) (s : View) (slot : Nat) (r : Record) :=
-  match a.model with
-  | some model => TlsUse.RowsAt model slot r.index r.plt s.rows
-  | none => r = Record.mk slot 6 r.index 0 false
-
-instance (a : Operation) (s slot r) : Decidable (a.Row s slot r) := by
-  unfold Operation.Row
-  split <;> infer_instance
-
-def Operation.Valid (a : Operation) (s : View) (p n : Nat) :=
-  let f := p+a.field
-  let slot := dest s.obj f
-  shape s p n = some (a.field,a.model.getD .ie,a.indirect) ∧ Target s.obj f slot ∧
-  (∃ r ∈ s.rows, r.offset = slot ∧ a.Row s slot r ∧
-    ∃ d ∈ s.obj.raw[r.index]?, d.info = (if a.model.isSome then 0x16 else 0x11) ∧
-      0 < d.shndx ∧ d.shndx < 0xff00 ∧ d.visibility = 0 ∧
-      d.name = a.name ∧ s.obj.size r.index = a.size ∧ s.obj.ver.entries[r.index]? = some none) ∧
-  (a.model = some .gd →
-    let i := s.obj.raw.findIdx (·.name == TlsUse.resolverName)
-    Imported s.obj i TlsUse.service ∧
-    Branch s.obj s.rows (f+8) a.indirect (cell s.obj (f+8) a.indirect) i)
-
-instance (a : Operation) (s p n) : Decidable (a.Valid s p n) := by
-  unfold Operation.Valid
-  infer_instance
-
-def candidate (s : View) (p n : Nat) : Option Operation := do
-  let (field,model,indirect) ← shape s p n
-  let slot := dest s.obj (p+field)
-  let r ← s.rows.find? (·.offset == slot)
-  let d ← s.obj.raw[r.index]?
-  let access := if model == .ie && r.kind == 6 then none else some model
-  return ⟨field,access,indirect,d.name,s.obj.size r.index⟩
-
-def leading (s : View) (p n : Nat) :=
-  (candidate s p n).filter fun a => decide (a.Valid s p n)
-
-/-- Replace only the four displacement bytes. A GD call has
-a second such field eight bytes after the first. -/
-def Operation.covers (a : Operation) (i : Nat) :=
-  (a.field ≤ i && i < a.field+4) || (a.model == some .gd && a.field+8 ≤ i && i < a.field+12)
-
-def access (s : View) (p n i : Nat) :=
-  (leading s p n).filter (·.covers i)
-
-abbrev Token := Nat ⊕ Operation
-
-def token (s : View) (p n i : Nat) : Token :=
-  match access s p n i with
-  | none => .inl (initial s.obj (p+i))
-  | some a => .inr a
-
-def body (s : View) (p n : Nat) := (List.range n).map (token s p n)
 
 def functions (s : View) :=
   (symbols s.obj).filter fun f =>
@@ -104,7 +23,7 @@ def named (s : View) (name : Name) (n : Nat) :=
 def Named (l r : View) (p q : Nat) :=
   ∃ f ∈ namesAt l p, named l f.name f.size = [p] ∧ named r f.name f.size = [q] ∧
     Code l.obj l.rows p f.size ∧ Code r.obj r.rows q f.size ∧
-    leading l p f.size = leading r q f.size
+    requests l p f.size = requests r q f.size
 
 def matchingBodies (s : View) (n : Nat) (bs : List Token) :=
   (frameAddresses s.obj n).filter fun p =>
