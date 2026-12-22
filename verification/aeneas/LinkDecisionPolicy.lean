@@ -7,7 +7,7 @@ namespace LinkPatch.Scan
 open Aeneas Aeneas.Std Result
 
 def run (p : Request) :=
-  @PatchPolicy.compare_output scans p.view p.sec p.data (some p.region) none p.prior
+  @PatchPolicy.bald_input_patch_compare.compare_output scans p.view p.sec p.data (some p.region) none p.prior
 
 variable {p : Request} {n : Std.Usize}
 
@@ -35,7 +35,7 @@ theorem dispatch (r : Ready p n) :
     ∃ answer, run p = ok answer ∧
       choice (p.job n) answer = Decision.decideFor (memory p.prior) (p.source n) := by
   rw [model r]
-  simp only [run,PatchPolicy.compare_output,r.boolean,bind_ok,core.option.Option.is_none,
+  simp only [run,PatchPolicy.bald_input_patch_compare.compare_output,r.boolean,bind_ok,core.option.Option.is_none,
     Option.isNone_none,↓reduceIte,r.size,one,r.bounded]
   by_cases cap : (changes (p.job n)).length ≤ 8
   · have fit : (changes (p.job n)).length ≤ Std.Usize.max :=

@@ -1,7 +1,8 @@
 """Record same-size comparison operands and the Rust verdict before validation."""
 
 CRATE = "bald-input-cache-patch"
-ANCHOR = "                    comparison.is_unchanged()"
+ANCHOR = ("compare_output(windows.view(), sec, &data, pb.jobs.get(&section), "
+          "pb.deletions.get(&section), output)")
 
 # Restrict this extra I/O to the focused trace. Each file describes a
 # single decision, including an unchanged section which leaves no write.

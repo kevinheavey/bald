@@ -87,16 +87,16 @@ theorem Ready.room (r : Ready p n) : (p.job n).room := by
 def changes (j : Job) := dirty j (runs j 0 j.windows)
 
 theorem Ready.boolean (r : Ready p n) :
-    @PatchPolicy.matches_output scans p.view p.sec p.data (some p.region) none p.prior =
+    @PatchPolicy.bald_input_patch_compare.matches_output scans p.view p.sec p.data (some p.region) none p.prior =
       ok (changes (p.job n)).isEmpty := by
-  unfold PatchPolicy.matches_output scans
+  unfold PatchPolicy.bald_input_patch_compare.matches_output scans
   simp only [Comparison.checks,r.lookup,bind_ok]
   exact Scan.boolean r.room r.sorted
 
 theorem Ready.bounded (r : Ready p n) :
-    @PatchPolicy.changed_gaps scans p.view p.sec p.data (some p.region) p.prior =
+    @PatchPolicy.bald_input_patch_compare.changed_gaps scans p.view p.sec p.data (some p.region) p.prior =
       if (changes (p.job n)).length ≤ 8 then pack (changes (p.job n)) else ok none := by
-  unfold PatchPolicy.changed_gaps scans
+  unfold PatchPolicy.bald_input_patch_compare.changed_gaps scans
   simp only [Comparison.capacity,r.lookup,bind_ok,
     Scan.bounded r.room (acc := []) (cap := 8) (by simp) (bounds r.sorted),
     List.length_nil,zero_add,List.nil_append,changes]

@@ -725,17 +725,20 @@ patch_fields() (
     echo "Translated field writes agree with the ordered patch program"
 )
 
-# Translate the dispatcher and equality routine, and check the two
-# borrowed scans with the fork's control and data projections.
+# Translate section admission and patch construction together with the
+# comparison dispatcher. Check both borrowed scans as control and data.
 patch_comparisons() (
     mkdir "$out/comparisons"
     cd "$out/comparisons"
     export LEAN_PATH="$PWD:$out/fields:$out/reference:$libs"
     local cargo=(--locked -p bald-input-patch-compare --lib --no-default-features)
-    frontend --start-from crate::compare_output --opaque crate::matches_output --opaque crate::changed_gaps \
+    frontend --start-from crate::inspect --start-from crate::restore \
+        --start-from 'bald_input_patch_spans::union::_::view' \
+        --start-from bald_input_patch_compare::compare_output \
+        --include 'bald_input_patch_spans::union::_::view' --include 'bald_input_patch_compare::compare_output' \
         --include 'bald_input_patch_spans::union::RegularWindows' \
         --include 'bald_input_patch_spans::union::_::len' --include 'bald_input_patch_spans::union::FOUR_BYTE' \
-        --dest-file "$PWD/patch_policy.llbc" -- "${cargo[@]}"
+        --dest-file "$PWD/patch_policy.llbc" -- --locked -p bald-input-cache-patch --lib --no-default-features
     mkdir PatchPolicy
     (cd PatchPolicy && extract ../patch_policy -split-files -impl-namespace -checks -namespace PatchPolicy \
         -lean-external-class PatchPolicy.Scans)
@@ -752,7 +755,7 @@ patch_comparisons() (
     local modules=(PatchPolicy/{Types,FunsExternal,Funs} GapEqual Control_bald_input_patch_compare
         LinkDecisionOperands LinkDecisionControl LinkDecisionChecks LinkDecisionEqual LinkDecisionSlice
         LinkDecisionLoop LinkDecisionVector LinkDecisionInputs LinkDecisionPolicy LinkDecisionSource
-        LinkDecisionHistory)
+        LinkDecisionHistory LinkDecisionAdmission)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
         echo "Unexpected declaration in the comparison proof" >&2
         exit 1
@@ -762,6 +765,9 @@ patch_comparisons() (
         --flag=-DwarningAsError=true "${modules[@]}" | tee comparisons.log
     for thm in equal dispatch realize Trace.determined trace publication; do
         grep -Fxq "'LinkPatch.Scan.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" comparisons.log
+    done
+    for thm in examine oversize resize placement; do
+        grep -Fxq "'LinkPatch.Admission.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" comparisons.log
     done
     echo "Extracted Rust comparison decisions agree with publication replay"
 )

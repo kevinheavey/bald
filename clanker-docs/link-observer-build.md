@@ -20,9 +20,9 @@ type so the observer can inspect a constant assignment. No production
 file is edited.
 
 [The insertions](../verification/link_observe.py) require a unique source
-anchor at every observation point. Twenty controls remove or duplicate ten
+anchor at every observation point. Twenty-two controls remove or duplicate eleven
 anchors, including the preparation and completion of the shared driver
-closure and the parallel patch decision. A separate check verifies
+closure, the cached section comparison and the parallel patch decision. A separate check verifies
 that dynamic links select the requested configuration, input and
 selection observers exactly once. The static input observer rejects
 shared libraries. Calls keep their original operands. Result observers
@@ -211,6 +211,25 @@ and both nine and ten changes. It checked 84 complete live sections
 at the Bald and fresh Lean placements. Negative controls change a
 comparison operand, forge a skipped section, drop a verdict, keep
 a ninth change on the bounded path or switch the cache layout flag.
+
+### Choosing a section repair
+
+[The admission proof](../verification/aeneas/LinkDecisionAdmission.lean)
+uses two functions called by [the cache patcher](../crates/bald-input-cache-patch/src/lib.rs).
+For any prior and current section records, `examine` determines when
+`inspect` calls the output comparison, consults a deferred table,
+skips the section, rejects the patch, selects protected copies or
+requests transplant checks. It also covers callbacks that would
+fail if forced. An unrepresentable new length refuses the patch
+before comparison, even when its low 32 bits equal the cached length.
+A changed size or window fingerprint cannot authorize an ordinary
+output-comparison copy. For a same-size job without deletions,
+`placement` tracks the input offset, output offset, complete window
+union or gap vector and untouched tail through Rust's `restore`.
+
+These statements are about the actual branches on the supplied
+records. They leave fingerprint production, the identity of deferred
+tables and the additional admission checks for resize to the caller.
 
 ### From the Rust comparison to the published fields
 
