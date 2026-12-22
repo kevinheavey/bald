@@ -29,6 +29,7 @@ def pair (j : Job) (rs : List Fixup) (r : Fixup) : Option Fixup := do
   guard (r.offset == off || r.offset == lo.offset)
   guard (j.parts.any fun p => p.block.id == hi.owner && partPermissions p == 5)
   guard (!alternateEntry j rs lo.owner lo.offset && !pinned j rs hi && !pinned j rs lo)
+  guard (!Implicit.targeted j rs lo.owner lo.offset (lo.offset+4))
   guard (eligible j hi)
   return hi
 

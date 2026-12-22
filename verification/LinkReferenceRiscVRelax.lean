@@ -29,6 +29,14 @@ def before (owner x : Nat) (e : Edit) :=
 def shift (edits : List Edit) (owner x : Nat) :=
   x - saving (edits.filter (before owner x))
 
+/-- Check the actual final assignment, including mandatory ALIGN
+and widths recovered from an independently linked executable. -/
+def Implicit.stable (bs : List Bounds) (es : List Edit) :=
+  (es.all fun e => e.kept == e.site.width || !blocked bs e.site) &&
+  bs.all fun b => shift es b.owner b.size == b.size ||
+    b.edges.any fun xs => xs.all fun e =>
+      Expand.unchanged (shift es b.owner) b.size e.start e.delta
+
 def boundary (width : Nat) := 2^(Nat.log2 width + 1)
 
 /-- Validate the padding as complete NOPs. Consume the input bytes
@@ -116,9 +124,12 @@ def opportunity (j : Job) (rs : List Fixup) (gp : Bool) (r : Fixup) : Option Edi
   (propose j rs gp r).filter fun e => 0 < e.saving
 
 /-- Only shortening edits enter the optional worklist. -/
-def candidate (j : Job) (rs : List Fixup) (gp : Bool) (r : Fixup) : Option Edit :=
-  if fixedWidth r || ((r.code == 23 || r.code == 26) && ordinaryAddress j r) then none
-  else opportunity j rs gp r
+def candidate (j : Job) (rs : List Fixup) (gp : Bool) : Fixup → Option Edit :=
+  let bs := Implicit.bounds j rs
+  fun r =>
+    if fixedWidth r || ((r.code == 23 || r.code == 26) && ordinaryAddress j r) ||
+        Implicit.blocked bs r then none
+    else opportunity j rs gp r
 
 def maxEdit (r : Fixup) := if fixedWidth r then 0 else r.width - minimumWidth r
 

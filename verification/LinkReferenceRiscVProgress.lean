@@ -108,6 +108,7 @@ theorem solve_result {align j rs choices s}
     s.choices = choices ∧ s.edits = forecast (padRows rs) choices ∧
     footprint s.output + saving s.edits = footprint j ∧ (Saves choices → Stable align j rs s) := by
   obtain ⟨edits,pads,step⟩ := bind_read ok
+  obtain ⟨_,_,step⟩ := bind_read step
   obtain ⟨placed,place,step⟩ := bind_read step
   obtain ⟨_,unchanged,step⟩ := bind_read step
   obtain ⟨out,encoded,step⟩ := bind_read step
@@ -123,6 +124,27 @@ theorem solve_result {align j rs choices s}
   rename_i size
   refine ⟨rfl,pad_result pads,size,fun pos => ⟨pos,placed,pads,place,?_,encoded⟩⟩
   exact (progress j placed edits pos).2.resolve_right (Nat.not_lt_of_ge (Nat.le_of_eq same.symm))
+
+/-- A fixed transfer in a shortened contribution reaches exactly
+the moved original destination, even across multiple edits. -/
+theorem fixed_edges {align j rs choices s b xs e}
+    (ok : solve align j rs choices = .ok s)
+    (part : b ∈ Implicit.bounds j rs) (known : b.edges = some xs) (edge : e ∈ xs)
+    (changed : shift s.edits b.owner b.size ≠ b.size) :
+    (↑(shift s.edits b.owner e.start) : Int) + e.delta =
+      ↑(shift s.edits b.owner e.target.toNat) := by
+  obtain ⟨_,edits,_,_⟩ := solve_result ok
+  obtain ⟨es,pads,step⟩ := bind_read ok
+  obtain ⟨_,safe,_⟩ := bind_read step
+  have same : s.edits = es := edits.trans (pad_result pads).symm
+  rw [same] at changed ⊢
+  simp only [need] at safe
+  split at safe <;> try contradiction
+  rename_i check
+  simp only [Implicit.stable,Bool.and_eq_true] at check
+  have fields := List.all_eq_true.mp check.2 b part
+  simp [changed,known] at fields
+  exact (of_decide_eq_true (fields e edge)).2.2.symm
 
 private theorem forecasts (align j rs) : Forecasts (solve align j rs) rs := by
   intro choices s ok

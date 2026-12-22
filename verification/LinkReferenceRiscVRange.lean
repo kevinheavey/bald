@@ -8,19 +8,6 @@ change an implicit PC-relative distance by inserting bytes across it. -/
 namespace LinkReference.RiscV.Expand
 open Arch LinkObjects LinkPlan Relr.Elf
 
-def displacement (word : Nat) : Option Int := do
-  if word % 128 == 0x63 then return branchDelta word
-  if word % 128 == 0x6f then return jalDelta word
-  guard (word % 4 == 1)
-  let half := word % 65536
-  if half / 8192 == 5 then return cjDelta half
-  if half / 8192 ≥ 6 then return cbDelta half
-  none
-
-def unchanged (move : Nat → Nat) (size offset : Nat) (delta : Int) :=
-  let dest := (offset : Int) + delta
-  decide (0 ≤ dest ∧ dest ≤ ↑size ∧ ↑(move dest.toNat) = ↑(move offset) + delta)
-
 /-- Control words without a RELA record have no symbol to rebase.
 Inspect the ordinary instruction stream, skipping every relocated
 field. An unpaired AUIPC may address either side of an insertion. -/

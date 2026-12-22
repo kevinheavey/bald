@@ -18,13 +18,14 @@ theorem matched {j rs r hi} (ok : pair j rs r = some hi) :
       lo.owner = hi.owner ∧ lo.offset = hi.offset+4 ∧ lo.code = 24 ∧ lo.relax = true ∧
       lo.addend = 0 ∧ lo.original % 1048576 = 0x3003 + hi.original/128%32*32896 ∧
       alternateEntry j rs lo.owner lo.offset = false ∧
-      pinned j rs hi = false ∧ pinned j rs lo = false := by
+      pinned j rs hi = false ∧ pinned j rs lo = false ∧
+      Implicit.targeted j rs lo.owner lo.offset (lo.offset+4) = false := by
   simp only [pair, Bind.bind, Option.bind_eq_some_iff] at ok
   obtain ⟨_,_,h,found,_,upper,_,_,low⟩ := ok
   split at low
   · rename_i lo hits
     simp only [Option.bind_eq_some_iff,pure,Option.some.injEq] at low
-    obtain ⟨_,lower,_,_,_,_,_,safe,_,_,rfl⟩ := low
+    obtain ⟨_,lower,_,_,_,_,_,safe,_,raw,_,_,rfl⟩ := low
     have place := List.find?_some found
     have a := guarded upper
     have b := guarded lower
@@ -33,7 +34,8 @@ theorem matched {j rs r hi} (ok : pair j rs r = some hi) :
     obtain ⟨⟨⟨relax,zero⟩,_⟩,_⟩ := a
     obtain ⟨⟨⟨⟨⟨⟨owner,off⟩,kind⟩,hint⟩,addend⟩,_⟩,inst⟩ := b
     exact ⟨List.mem_of_find?_eq_some found,place.2,relax,zero,lo,hits,owner,
-      by rw [off,place.1.2],kind,hint,addend,inst,c.1.1,c.1.2,c.2⟩
+      by rw [off,place.1.2],kind,hint,addend,inst,c.1.1,c.1.2,c.2,
+      by simpa using guarded raw⟩
   cases low
 
 /-- Choosing direct address loads leaves every unrelated row intact. -/

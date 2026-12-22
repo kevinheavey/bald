@@ -112,6 +112,7 @@ def encode (align : Nat) (j : Job) (rs : List Fixup) (r : Fixup) (l : Layout := 
 Invalid choices leave the search free to revisit every other site. -/
 def solve (align : Nat) (j : Job) (rs : List Fixup) (choices : List Edit) : ResultOf Solution := do
   let edits ← padding j rs choices
+  need (Implicit.stable (Implicit.bounds j rs) edits) "RISC-V implicit transfer moved"
   let placed ← resize edits j
   let next := choices.filterMap (widen j placed edits)
   need (saving next == saving choices) "invalid RISC-V shortening"

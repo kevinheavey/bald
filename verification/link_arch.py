@@ -30,6 +30,7 @@ from link_arch_loongarch import loongarch64
 from link_arch_metadata import metadata
 from link_arch_offsets import offsets
 from link_arch_global import global_choices
+from link_arch_implicit import implicit_jumps
 from link_arch_optimize import optimize
 from link_arch_pairs import pairs
 from link_arch_patch import patches
@@ -389,6 +390,7 @@ def main():
         cascade(args)
         optimize(args)
         global_choices(args)
+        implicit_jumps(args)
         freestanding(args)
         frames(args)
         script_frames(args)

@@ -71,6 +71,7 @@ theorem feasible_layout {align j rs choices s}
   obtain ⟨_,_,step⟩ := bind_read ok
   obtain ⟨_,_,step⟩ := bind_read step
   obtain ⟨_,_,step⟩ := bind_read step
+  obtain ⟨_,_,step⟩ := bind_read step
   obtain ⟨job,_,step⟩ := bind_read step
   obtain ⟨_,_,step⟩ := bind_read step
   obtain ⟨_,_,step⟩ := bind_read step

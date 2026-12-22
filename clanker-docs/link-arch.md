@@ -553,15 +553,27 @@ checks the operands of these instructions and excludes incoming references to ea
 A checked SET/SUB pair that advances the CFA program in read-only
 `.eh_frame` measures the distance between labels. The linker updates that
 distance as instructions shrink. FDE ranges and analogous pairs in
-ordinary data still count as incoming references. This check uses the
-available symbols and relocations. It cannot infer
-control flow hidden in unrelocated instruction bytes.
+ordinary data still count as incoming references. The linker also checks
+direct branches and jumps encoded without relocations. It cannot recover
+arbitrary indirect control flow.
 Out-of-range groups can regain C.LUI or the full
 upper instruction as placement changes. The
 [effective address proof](../verification/LinkReferenceRiscVBaseProofs.lean)
 reads each rebased instruction from the final ELF, proves that the opcode
 and data registers are preserved and recovers the target address modulo
 2⁶⁴ from the new base and signed immediate.
+
+A [fixed transfer](../verification/LinkReferenceRiscVImplicit.lean)
+without a relocation keeps the original distance between its endpoints.
+For example, Clang can invert a condition over a hinted four-byte JAL.
+Shortening that jump would skip the first instruction after it. The
+solver excludes edits crossed by a fixed transfer and checks the final
+displacements after ALIGN. An unpaired AUIPC or an undecodable instruction
+boundary prevents shortening the contribution. The
+[proof](../verification/LinkReferenceRiscVProgress.lean) relates each
+checked displacement to the moved target. The
+[tests](../verification/link_arch_implicit.py) cover forward and backward
+transfers, alternate entries and damaged named and stripped images.
 
 Use `--no-relax` to disable optional RISC-V edits. Mandatory ALIGN rows
 are still processed. The padding must contain complete 32-bit or

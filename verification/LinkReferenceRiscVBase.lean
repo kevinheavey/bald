@@ -1,4 +1,4 @@
-import LinkReferenceRiscVStream
+import LinkReferenceRiscVImplicit
 import LinkReferenceRiscVArithmetic
 
 /-! RISC-V zero-page and global-pointer relaxation. Remove an upper
@@ -111,7 +111,7 @@ private def matchingLows (j : Job) (rs : List Fixup) (hi : Fixup) : Option (List
       if dest == rd then
         closed := true
         break
-  guard closed
+  guard (closed && !Implicit.targeted j rs hi.owner (hi.offset+4) next)
   if hi.code == 23 then
     guard (rs.all fun lo => !anchored j hi lo ||
       (lo.owner == hi.owner && offsets.contains lo.offset))
