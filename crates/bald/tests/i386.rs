@@ -2029,6 +2029,77 @@ fn shared32(library: &Path, object: &Path) {
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
 }
 
+/// With -mx86-used-note=yes even a 16-bit reset stub has an allocated
+/// note. The GNU script counter stays wide, but the next orphan starts at
+/// 0 in ELF32. Use a regular note so the test is independent of as defaults.
+#[test]
+fn i386_orphans_can_follow_a_reset_vector_ending_at_four_gib() {
+    let Some(mut t) = T::with_tools() else { return };
+    t.cc(
+        "reset.s",
+        ".section .reset,\"ax\",@progbits\n.globl _start\n_start: .space 16\n\
+         .section .note.after,\"a\",@note\n.align 4\n.long 4,4,0\n.asciz \"abc\"\n.long 0x11223344\n",
+        false,
+    );
+    let script = t.path("reset.ld");
+    let args = ["-e", "_start", "-T", script.to_str().unwrap()];
+    std::fs::write(
+        &script,
+        "SECTIONS { .reset 0xfffffff0 : { *(.reset) } ASSERT(. == 0x100000000, \"dot\") \
+         /DISCARD/ : { *(.note.gnu.property) } }",
+    )
+    .unwrap();
+    let image = t.link_ok("reset", &args);
+    assert_eq!(sym_addr(&image, "_start"), 0xfffffff0);
+    assert!(readelf_stdout(&["-x", ".note.after"], &image).contains("44332211"));
+    assert!(sections(&image).lines().any(|l| l.contains(" .note.after ") && l.contains(" 00000000 ")));
+
+    // The following two sections inherit the counter. Relocate a pointer to the second one.
+    let mut more = T::new();
+    more.cc(
+        "successors.s",
+        ".section .reset,\"ax\",@progbits\n.globl _start\n_start: .long second\n.space 12\n\
+         .section .first,\"a\",@progbits\n.long 0x1234\n\
+         .section .second,\"a\",@progbits\n.balign 16\nsecond: .long 0x5678\n",
+        false,
+    );
+    std::fs::write(
+        &script,
+        "SECTIONS { .reset 0xfffffff0 : { *(.reset) } .first : { *(.first) } \
+         .second : { *(.second) } /DISCARD/ : { *(.note.gnu.property) } }",
+    )
+    .unwrap();
+    let two = more.link_ok("two", &args);
+    assert_eq!(read_at_va(&two, 0xfffffff0, 4), 16u32.to_le_bytes());
+    assert_eq!(read_at_va(&two, 0, 4), 0x1234u32.to_le_bytes());
+    assert_eq!(read_at_va(&two, 16, 4), 0x5678u32.to_le_bytes());
+
+    std::fs::write(&script, "SECTIONS { .reset 0xfffffff0 : { *(.reset) } .first 0x100000000 : { *(.first) } }")
+        .unwrap();
+    let (_, out) = more.link("high", &args);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success() && err.contains("ELF32"), "{err}");
+
+    // A real allocation at zero still conflicts with the following section.
+    std::fs::write(
+        &script,
+        "SECTIONS { .first 0 : { *(.first) } .reset 0xfffffff0 : { *(.reset) } \
+         .second : { *(.second) } /DISCARD/ : { *(.note.gnu.property) } }",
+    )
+    .unwrap();
+    let (_, out) = more.link("overlap", &args);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success() && err.contains("overlap"), "{err}");
+
+    // No wrapping an unrepresentable user address or an overlong reset vector.
+    for address in ["0x100000000", "0xfffffff1"] {
+        std::fs::write(&script, format!("SECTIONS {{ .reset {address} : {{ *(.reset) }} }}")).unwrap();
+        let (_, out) = t.link("bad", &args);
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success() && err.contains("ELF32"), "{err}");
+    }
+}
+
 /// coreboot's reset vector: `.reset` at 0xfffffff0 jumps back to 16-bit
 /// code at 0xffff0100 (the 16-bit displacement wraps within the segment),
 /// and the empty `.text` the assembler leaves lands at 4 GiB: GNU ld drops

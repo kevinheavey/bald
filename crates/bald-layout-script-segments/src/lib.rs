@@ -702,6 +702,36 @@ fn layout_retained(
 
 pub type RelroInput = (Option<(u64, u64)>, Option<(u64, u64, u64)>);
 
+/// A reset vector can end at 4 GiB. Keep the wide location counter
+/// for script expressions, then place subsequent aligned sections at
+/// their target addresses before choosing LOADs. A section with its
+/// own address or one that straddles the boundary must still be checked.
+fn elf32_successors(outputs: &mut [OutputSection], order: &[OutputSectionId], script: &Sections) {
+    const LIMIT: u64 = 1 << 32;
+    let mut previous_end = None;
+    for &id in order {
+        let o = &mut outputs[id];
+        if o.flags & SHF_ALLOC == 0 || o.size == 0 || is_tbss(o) {
+            continue;
+        }
+        let address = o.addr;
+        if (LIMIT..2 * LIMIT).contains(&address)
+            && o.lma.get() == address
+            && previous_end.is_some_and(|end: u64| end.checked_next_multiple_of(o.align.max(1)) == Some(address))
+            && !bald_layout_script_output::pass::started(o, script, false)
+            && o.script_index().is_none_or(|i| {
+                script.commands()[i].output().is_some_and(|cmd| {
+                    cmd.addr.is_none() && cmd.at.is_none() && cmd.region.is_none() && cmd.lma_region.is_none()
+                })
+            })
+        {
+            o.addr = address - LIMIT;
+            o.lma = Lma::new(o.addr);
+        }
+        previous_end = address.checked_add(o.size);
+    }
+}
+
 /// Final replay mapping and RELRO calculation share the segment policy.
 pub fn finish(
     inputs: &bald_layout_script_state::PassInputs<'_>,
@@ -720,6 +750,9 @@ pub fn finish(
             image_end: 0,
             relro: None,
         });
+    }
+    if !inputs.lld && arch.is_32bit() {
+        elf32_successors(outsecs, inputs.layout.order, inputs.layout.sections);
     }
     let physical = bald_layout_script_phdr::bases::load_addresses(
         inputs.layout.sections,

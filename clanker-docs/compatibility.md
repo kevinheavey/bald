@@ -952,6 +952,12 @@ prefix and takes three bytes when replaced by a NOP.
   A script `OUTPUT_FORMAT(elf32-i386)` without `-m` also links i386 inputs
   (GNU ld 2.42 keeps the elf_x86_64 architecture and refuses them).
 
+- A 16-byte reset vector at `0xfffffff0` fills the last bytes of
+  the ELF32 address space. GNU script expressions see the location counter
+  reach `0x100000000`. A section that follows by alignment, such as the
+  assembler's `.note.gnu.property`, can start at zero in a separate LOAD.
+  Bald still checks for overlap, explicit out-of-range addresses and
+  sections crossing the boundary.
 - TLS: `R_386_TLS_LE`/`LE_32` are refused in a shared library, as by lld, and
   an executable's local-exec reference to a shared library's thread-local is
   refused in both modes (LLD 23 accepts it). `R_386_TLS_LDO_32` against
