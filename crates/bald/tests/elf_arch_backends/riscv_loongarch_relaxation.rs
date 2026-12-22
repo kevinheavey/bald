@@ -85,6 +85,45 @@ fn a34_relax_01_align_padding_under_subalign() {
     }
 }
 
+/// A SUBALIGN of a word or more still places code at less than its own
+/// alignment, so what an `ALIGN` keeps depends on the final address.
+#[test]
+fn align_padding_under_a_wide_subalign_below_the_input_alignment() {
+    let dir = &scratch_dir();
+    for (arch, triple) in [("rv", "riscv64"), ("la", "loongarch64")] {
+        let object = assemble(
+            dir,
+            triple,
+            "+relax",
+            arch,
+            ".section .text.a,\"ax\",@progbits\n.globl _start\n_start: nop\n.p2align 7\n.globl f\nf: nop\n\
+             .p2align 7\n.section .text.b,\"ax\",@progbits\nnop\n.p2align 7\n.globl g\ng: ret\n",
+        );
+        for (start, subalign) in [(0x10140, "64"), (0x101c0, "64"), (0x10010, "16"), (0x10008, "8"), (0x10040, "wide")]
+        {
+            let case = format!("{arch}-{start:x}-{subalign}");
+            let script = dir.join(format!("{case}.ld"));
+            std::fs::write(
+                &script,
+                format!("wide = 64;\nSECTIONS {{ . = {start:#x}; .text : SUBALIGN({subalign}) {{ *(.text.*) }} }}\n"),
+            )
+            .unwrap();
+            for no_relax in [false, true] {
+                let mut args = vec!["-T".to_owned(), script.display().to_string(), object.display().to_string()];
+                args.extend(no_relax.then(|| "--no-relax".to_owned()));
+                let output = dir.join(format!("{case}-{no_relax}"));
+                args.extend(["-o".to_owned(), output.display().to_string()]);
+                linked(dir, "ld.lld", &args.iter().map(String::as_str).collect::<Vec<_>>());
+                let got = (symbol(&output, "f"), symbol(&output, "g"));
+                assert_eq!((got.0 % 128, got.1 % 128), (0, 0), "{case}-{no_relax}: {got:x?}");
+                let result = reference_lld(Flavor::LdLld).args(&args).output().unwrap();
+                assert!(result.status.success(), "{case}: {}", String::from_utf8_lossy(&result.stderr));
+                assert_eq!(got, (symbol(&output, "f"), symbol(&output, "g")), "{case}-{no_relax}: match reference LLD");
+            }
+        }
+    }
+}
+
 fn disassemble(image: &Path) -> String {
     let out = Command::new("llvm-objdump").args(["-d", "--no-show-raw-insn"]).arg(image).checked_output();
     String::from_utf8(out.stdout).unwrap()

@@ -737,7 +737,7 @@ impl Section<'_, '_, '_> {
                         return Err(padding_error(obj.name, off, "overlapping"));
                     }
                     padding_end = off + n;
-                    if layout.outsecs[self.osec].script_input_policy.subalign().is_some() {
+                    if layout.outsecs[self.osec].script_input_policy.subaligned() {
                         continue;
                     }
                     cuts.align(base, off, padding_end, align).map_err(|reason| padding_error(obj.name, off, reason))?;
