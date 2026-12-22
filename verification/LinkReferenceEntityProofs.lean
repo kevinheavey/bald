@@ -96,7 +96,7 @@ theorem original {r : Request} (preparedJob : prepare r = .ok j)
       loadedByte (segments out) (bytes out) ((atId l e.id).address + (i-e.span.start)) =
         some (bytes b (s.start+i)) := by
   have allowed := (attributes src).flags
-  simp only [flagsOk,validFlags,bne_iff_ne.mpr merge,Bool.not_true,Bool.false_or,Bool.and_eq_true,
+  simp only [flagsOk,validFlags,bne_iff_ne.mpr merge,Bool.true_or,Bool.not_true,Bool.false_or,Bool.and_eq_true,
     Bool.or_eq_true,Bool.not_eq_true',beq_iff_eq,List.isEmpty_iff,decide_eq_true_eq] at allowed
   obtain ⟨_,⟨⟨⟨⟨_,kind⟩,_⟩,_⟩,_⟩⟩ := allowed
   have init : p.zeroFill = false := by

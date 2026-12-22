@@ -115,17 +115,23 @@ def MergePayload (j : Job) (l : Layout) (out : ByteArray) (p : Part)
   (s.flags &&& 32 ≠ 0 → tablesFor f s = [] ∧ number b (s.start+s.size-s.stride) s.stride = 0) ∧
   Initialized j l out p idx b f s
 
-theorem merge_bytes_of_load (ok : prepare r = .ok j) {out : ByteArray} {l : Layout}
+theorem units_of_load (ok : prepare r = .ok j) {out : ByteArray} {l : Layout}
     (read : ReadsFields j l out) {inputs} (src : Origin inputs p idx b f s) (mem : p ∈ j.parts)
-    (merge : s.flags &&& 16 ≠ 0) : MergePayload j l out p idx b f s := by
+    (units : s.flags &&& 16 ≠ 0 ∨ s.flags &&& 32 ≠ 0) :
+    0 < s.stride ∧ s.size % s.stride = 0 ∧
+    (s.flags &&& 32 ≠ 0 → tablesFor f s = [] ∧
+      (s.size = 0 ∨ s.stride ≤ s.size ∧ number b (s.start+s.size-s.stride) s.stride = 0)) ∧
+    Initialized j l out p idx b f s := by
+  have marked : (s.flags &&& 16 != 0 || s.flags &&& 32 != 0) = true := by
+    simpa only [Bool.or_eq_true,bne_iff_ne] using units
   have allowed := (attributes src).flags
-  simp only [flagsOk,validFlags,bne_iff_ne.mpr merge,Bool.not_true,Bool.false_or,Bool.and_eq_true,
+  simp only [flagsOk,validFlags,marked,Bool.not_true,Bool.false_or,Bool.and_eq_true,
     Bool.or_eq_true,Bool.not_eq_true',beq_iff_eq,List.isEmpty_iff,decide_eq_true_eq] at allowed
   obtain ⟨_,⟨⟨⟨⟨_,kind⟩,stride⟩,width⟩,last⟩⟩ := allowed
   refine ⟨stride,width,?_,?_⟩
   · intro strings
-    obtain ⟨⟨empty,_⟩,zero⟩ := last.resolve_left (by rw [bne_iff_ne.mpr strings];decide)
-    exact ⟨empty,zero⟩
+    obtain ⟨empty,term⟩ := last.resolve_left (by rw [bne_iff_ne.mpr strings];decide)
+    exact ⟨empty,(LinkStringUnits.terminated_iff b s).mp term⟩
   have init : p.zeroFill = false := by
     have type := src.2.2.2.2.2.2.1
     cases h : p.zeroFill <;> simp [kind,h] at type ⊢
@@ -134,17 +140,58 @@ theorem merge_bytes_of_load (ok : prepare r = .ok j) {out : ByteArray} {l : Layo
   rw [parts] at live
   exact initialized_of_load read live src init
 
+theorem merge_bytes_of_load (ok : prepare r = .ok j) {out : ByteArray} {l : Layout}
+    (read : ReadsFields j l out) {inputs} (src : Origin inputs p idx b f s) (mem : p ∈ j.parts)
+    (merge : s.flags &&& 16 ≠ 0) : MergePayload j l out p idx b f s := by
+  obtain ⟨stride,width,last,data⟩ := units_of_load ok read src mem (.inl merge)
+  refine ⟨stride,width,?_,data⟩
+  intro strings
+  obtain ⟨none,empty | ⟨_,zero⟩⟩ := last strings
+  · obtain ⟨md,_,part⟩ := src.2.2.2.2.2.2.2.1
+    have flag : s.flags &&& 0x410 ≠ 0 := by
+      intro clear
+      apply merge
+      have masked := congrArg (· &&& 16) clear
+      rw [Nat.and_assoc] at masked
+      exact masked
+    have missing : emptyAnchor b md.strings f s = false := by
+      simp [emptyAnchor,flag]
+    simp [readPart,partFrom,empty,missing,pure,Except.pure] at part
+  · exact ⟨none,zero⟩
+
 /-- In particular, every byte of a constant with no active RELA row
 still comes from the original input file, including all string units. -/
-theorem MergePayload.literal {out l} (payload : MergePayload j l out p idx b f s)
+theorem Initialized.literal {out l} (payload : Initialized j l out p idx b f s)
     (empty : activeRows b s (rowOffsets f s) = []) {i : Nat} (lt : i < p.size) :
     loadedByte (segments out) (bytes out) ((atId l p.block.id).address+i) =
       some (bytes b (s.start+i)) := by
-  obtain ⟨_,_,rs,rows,_,read⟩ := payload.2.2.2
+  obtain ⟨_,_,rs,rows,_,read⟩ := payload
   have no : rs = [] := List.length_eq_zero_iff.mp (by simpa [empty] using rows.2.1)
   obtain ⟨v,stored,equal⟩ := read i lt
   rw [no] at equal
   exact stored.trans (congrArg some equal)
+
+theorem MergePayload.literal {out l} (payload : MergePayload j l out p idx b f s)
+    (empty : activeRows b s (rowOffsets f s) = []) {i : Nat} (lt : i < p.size) :
+    loadedByte (segments out) (bytes out) ((atId l p.block.id).address+i) =
+      some (bytes b (s.start+i)) := by
+  exact payload.2.2.2.literal empty lt
+
+/-- SHF_STRINGS suffices for a full terminating unit and literal bytes.
+This result does not require permission to pool the data. -/
+theorem string_bytes (ok : prepare r = .ok j) {out l} (read : ReadsFields j l out)
+    {inputs} (src : Origin inputs p idx b f s) (mem : p ∈ j.parts) (strings : s.flags &&& 32 ≠ 0) :
+    0 < s.stride ∧ s.size % s.stride = 0 ∧ tablesFor f s = [] ∧
+    (0 < s.size → s.stride ≤ s.size ∧
+      ∀ i < s.stride, bytes b (s.start+s.size-s.stride+i) = 0) ∧
+    ∀ i < p.size, loadedByte (segments out) (bytes out) ((atId l p.block.id).address+i) =
+      some (bytes b (s.start+i)) := by
+  have data := units_of_load ok read src mem (.inr strings)
+  obtain ⟨none,last⟩ := data.2.2.1 strings
+  refine ⟨data.1,data.2.1,none,fun h => ?_,fun _ lt => data.2.2.2.literal ?_ lt⟩
+  · obtain ⟨bound,zero⟩ := last.resolve_left (Nat.ne_of_gt h)
+    exact ⟨bound,(LinkStringUnits.number_zero_iff ..).mp zero⟩
+  · simp [rowOffsets,none,offsetsOf,activeRows]
 
 theorem merge_bytes (ok : prepare r = .ok j) {out l} (file : Implements j l out)
     {inputs} (src : Origin inputs p idx b f s) (mem : p ∈ j.parts)

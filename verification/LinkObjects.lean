@@ -9,6 +9,7 @@ import LinkCfi
 import LinkLegacy
 import LinkProperty
 import LinkNote
+import LinkStringUnits
 
 /-! Static ELF64. Names are length-sensitive base-257 numbers, with no
 hashing. Local labels can locate an input section even when its weak
@@ -540,25 +541,24 @@ private def inputMask (mode : ReadMode) (b : ByteArray) (sec : Section) : Nat :=
     base ||| 0x10000000
   else base
 
-/-- A final static link may keep mergeable input contributions intact.
-Accept only whole fixed-width units and terminated string sequences. -/
+/-- SHF_STRINGS describes the units, SHF_MERGE separately permits
+pooling. A writable string section must keep all of its own bytes. -/
 def validFlags (mode : ReadMode) (b : ByteArray) (f : FileInfo) (sec : Section) (tables : List Section) : Bool :=
   match mode with
   | .certificate => sec.flags &&& 0xdf8 == 0 && sec.flags < 4096
   | .reference | .runtime | .pic =>
     let merge := sec.flags &&& 16 != 0
     let strings := sec.flags &&& 32 != 0
+    let data := if merge then sec.flags &&& 7 == 2 else sec.flags &&& 0x404 == 0
     orderedOk b f sec && (sec.flags &&& inputMask mode b sec) == sec.flags &&
-      (!strings || merge) &&
-      (!merge || (sec.flags &&& 7 == 2 && sec.kind == 1 && sec.stride > 0 &&
-        sec.size % sec.stride == 0 &&
-        (!strings || (tables.isEmpty && [1,2,4,8].contains sec.stride &&
-          number b (sec.start+sec.size-sec.stride) sec.stride == 0))))
+      (!(merge || strings) || (data && sec.kind == 1 &&
+        sec.stride > 0 && sec.size % sec.stride == 0 &&
+        (!strings || (tables.isEmpty && LinkStringUnits.terminated b sec))))
 
-/-- Only ASCII C identifiers admit automatic section bounds. -/
 def flagsOk (mode : ReadMode) (b : ByteArray) (f : FileInfo) (sec : Section) :=
   validFlags mode b f sec (tablesFor f sec)
 
+/-- Only ASCII C identifiers admit automatic section bounds. -/
 def sectionIdentifier : List Nat → Bool
   | [] => false
   | c :: cs =>

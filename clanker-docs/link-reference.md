@@ -598,6 +598,16 @@ pass preserves the whole job. The [layout proof](../verification/LinkReferenceMe
 then gives the same layout and ELF directory as the core writer,
 including section indices and symbol rows.
 
+An ELF section can carry `SHF_STRINGS` on its own. GNU assembler's
+`"aS"` and `"awS"` data sections keep separate copies of equal strings,
+including writable copies. Only `SHF_MERGE` permits pooling.
+[The reader](../verification/LinkStringUnits.lean) takes the character
+width from `sh_entsize` and checks every byte of the final character.
+[The proof](../verification/LinkReferenceAttributes.lean) follows each
+literal byte through the load map. The [tests](../verification/link_reference_string_units.py)
+exercise 3-, 16- and 32-byte characters, corrupt the terminator and
+compare repaired images with fresh links when `SHF_MERGE` changes.
+
 A complete contribution can also fit inside a longer one. For example,
 `"lo\0"` fits inside `"hello\0Lean\0"`. The inputs must agree on flags
 and entry sizes. The shared address must respect both the entry width
@@ -3566,8 +3576,9 @@ power-of-two alignments up to 2^46, an end address below
 alignment is equivalent to one. COMMON requires a positive alignment.
 For mergeable read-only constants, the reference accepts whole
 fixed-width units with or without static relocations.
-String sequences must be free of relocation tables and end in a zero
-code unit of width 1, 2, 4 or 8.
+String data must be non-executable, outside TLS and free of relocation
+tables. It must contain whole characters of positive width. Each
+nonempty sequence must end in an all-zero character.
 The producer and audits allow [shared storage](#mergeable-strings-and-constants)
 for whole contributions and for [individually referenced entries](#independent-merge-entries).
 Every nonempty lazy archive needs a [GNU index](../verification/LinkAr.lean)

@@ -41,6 +41,7 @@ from link_reference_boundaries import check_boundaries
 from link_reference_iplt import check_iplt
 from link_reference_handle import check_handle
 from link_reference_sharing import check_sharing
+from link_reference_string_units import check_string_units
 from link_reference_pooling import check_pooling
 from link_reference_dense import check_dense
 from link_reference_relocated_constants import check_relocated_constants
@@ -1650,7 +1651,7 @@ def check(ref, producers):
     def last(pos):
         off, length = struct.unpack_from("<QQ", good, pos+24)
         return off+length-1
-    for pos, replacement in [(string+8, 34), (storage+56, 0), (storage+56, 3),
+    for pos, replacement in [(string+8, 38), (storage+56, 0), (storage+56, 3),
                              (last(string), 97), (last(wide), 97), (last(wide)-1, 97)]:
         bad = bytearray(good)
         bad[pos] = replacement
@@ -1844,6 +1845,7 @@ def main():
             check_iplt(ref, producers)
             check_handle(ref, producers)
             check_sharing(ref, producers)
+            check_string_units(ref, producers)
             check_pooling(ref)
             check_dense(ref, producers)
             check_relocated_constants(ref, producers)
