@@ -51,8 +51,8 @@ pub(crate) fn check(
                 let retained = match kind {
                     Some(ImportRef::Got) => existing_got.contains(name),
                     Some(ImportRef::Call) => !flat && mini.imports.weak_stub.contains_key(&name_id),
-                    // A patch reads a thread-local past any slot dyld binds.
-                    None => false,
+                    // A thread-local's existing cell is read; no cell is made.
+                    None => !pointer && mini.imports.tlv.contains_key(&name_id),
                 };
                 if retained && bald_macho_incr_exports::flags(old_trie, name)? == Some(export_flags) {
                     continue;

@@ -106,6 +106,16 @@ struct Aarch64<'a> {
     tls_ie_local: bool,
 }
 
+/// Whether an `adr` or a literal load, which reach ±1 MiB, names data and not
+/// code beside it. Assembly names its own constants so too: a local symbol of
+/// a code section.
+#[cold]
+fn leaves_code(site: &Site<'_>) -> bool {
+    let object = site.cx.obj;
+    let section = object.sections.get(object.sym_shndx(site.si()) as usize);
+    site.gidx().is_some() || section.is_none_or(|section| section.sh_flags & bald_elf_types::SHF_EXECINSTR == 0)
+}
+
 struct Section<'a> {
     writable: bool,
     source: (&'a ObjectFile<'a>, usize),
@@ -383,6 +393,7 @@ impl RelocScan for Aarch64<'_> {
             | R_AARCH64_LDST128_ABS_LO12_NC
                 if !shared && let Some(dso) = s.dso() =>
             {
+                out.narrow_got |= matches!(rtype, R_AARCH64_ADR_PREL_LO21 | R_AARCH64_LD_PREL_LO19);
                 out.import(dso, ImportKind::AbsRef);
                 out.import(dso, ImportKind::Direct);
             }
@@ -401,12 +412,11 @@ impl RelocScan for Aarch64<'_> {
             R_AARCH64_TLSLE_MOVW_TPREL_G2..=R_AARCH64_TLSLE_LDST64_TPREL_LO12_NC
             | R_AARCH64_TLSLE_LDST128_TPREL_LO12
             | R_AARCH64_TLSLE_LDST128_TPREL_LO12_NC => s.local_exec(rtype_name)?,
+            R_AARCH64_ADR_PREL_LO21 | R_AARCH64_LD_PREL_LO19 => out.narrow_got |= leaves_code(s),
             R_AARCH64_NONE
             | R_AARCH64_PREL64
             | R_AARCH64_PREL32
             | R_AARCH64_PREL16
-            | R_AARCH64_ADR_PREL_LO21
-            | R_AARCH64_LD_PREL_LO19
             | R_AARCH64_ADR_PREL_PG_HI21
             | R_AARCH64_ADR_PREL_PG_HI21_NC
             | R_AARCH64_MOVW_PREL_G0..=R_AARCH64_MOVW_PREL_G3
@@ -431,6 +441,7 @@ impl RelocScan for Aarch64<'_> {
             // slot too, as in GNU ld.
             R_AARCH64_TLSIE_MOVW_GOTTPREL_G1..=R_AARCH64_TLSIE_LD_GOTTPREL_PREL19 => {
                 self.tls_models |= 1;
+                out.narrow_got |= rtype == R_AARCH64_TLSIE_LD_GOTTPREL_PREL19;
                 if rtype == bald_elf_types::R_AARCH64_TLSIE_ADR_GOTTPREL_PAGE21
                     && let Some((targets, limit)) = self.tls_ie
                 {
@@ -456,6 +467,7 @@ impl RelocScan for Aarch64<'_> {
             // local-exec as GNU ld does, taking over its call. (GNU ld has
             // no large-model form either: TLSLD_MOVW_G1 and _G0_NC.)
             R_AARCH64_TLSLD_ADR_PREL21..=R_AARCH64_TLSLD_ADD_LO12_NC => {
+                out.narrow_got |= rtype == R_AARCH64_TLSLD_ADR_PREL21;
                 return local_dynamic(*s, out);
             }
             // TLSDESC: an executable relaxes to initial-exec for an
@@ -474,6 +486,8 @@ impl RelocScan for Aarch64<'_> {
             | rare::R_AARCH64_TLSDESC_OFF_G0_NC
                 if !self.lld =>
             {
+                out.narrow_got |=
+                    matches!(rtype, rare::R_AARCH64_TLSDESC_LD_PREL19 | rare::R_AARCH64_TLSDESC_ADR_PREL21);
                 self.tls_models |= 2;
                 tls_descriptor(s, out, self.lld, self.initial_exec);
             }
@@ -495,6 +509,7 @@ impl RelocScan for Aarch64<'_> {
             | R_AARCH64_TLSGD_ADD_LO12_NC
             | R_AARCH64_TLSGD_MOVW_G1
             | R_AARCH64_TLSGD_MOVW_G0_NC => {
+                out.narrow_got |= rtype == R_AARCH64_TLSGD_ADR_PREL21;
                 self.tls_models |= 2;
                 return general_dynamic(*s, out, self.initial_exec);
             }
@@ -521,13 +536,17 @@ impl RelocScan for Aarch64<'_> {
             | R_AARCH64_LD64_GOTPAGE_LO15
                 if s.rela.r_addend != 0 =>
             {
+                out.narrow_got |= rtype == R_AARCH64_GOT_LD_PREL19;
                 out.got.push(GotEntry::AddrAt(
                     s.cx.file,
                     bald_input_types::SectionRelocationId::from_usize_unchecked(s.shndx, s.index),
                 ));
                 out.import_if(s.interposable(), ImportKind::Got);
             }
-            R_AARCH64_GOT_LD_PREL19 | R_AARCH64_GOTPCREL32 => out.got_address(s),
+            R_AARCH64_GOT_LD_PREL19 | R_AARCH64_GOTPCREL32 => {
+                out.narrow_got |= rtype == R_AARCH64_GOT_LD_PREL19;
+                out.got_address(s);
+            }
             R_AARCH64_ADR_GOT_PAGE | R_AARCH64_LD64_GOT_LO12_NC | R_AARCH64_LD64_GOTPAGE_LO15 => {
                 let target = s.got_target();
                 if !self.relax || self.far_got.is_some_and(|far| far.contains(&target)) || !self.relaxed(s)? {

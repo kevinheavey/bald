@@ -223,14 +223,12 @@ pub fn walk<'ctx, 'a>(par: &bald_par::Par, prepared: Prepared<'ctx, 'a>) -> Resu
                 && resolve((i, si)) == (i, si)
                 && (selection.suppressed_exports.is_empty() || !selection.suppressed_exports.contains(s.name)))
                 || (!opts.module.gc.enabled()
-                    && (!s.undefined() || s.kind == 5 || bald_wasm_wrap::wrap::is_missing_wrapper(o)));
+                    && (!s.undefined() || s.kind == 5 || bald_wasm_wrap::wrap::keeps_missing(opts, o, s.name)));
             if !export && !keep {
                 continue;
             }
             let original = original_export((i, si));
             let r = original.or(dynamic_definition).unwrap_or_else(|| resolve((i, si)));
-            // A missing wrapper is live without --gc-sections, as wasm-ld's
-            // __wrap_ symbol is (Driver.cpp addWrappedSymbols), so imported.
             // A --wrap'ed definition now names a wrapper that may be missing.
             // As in wasm-ld, which exports only definitions, that does not
             // export or pull in the undefined wrapper.

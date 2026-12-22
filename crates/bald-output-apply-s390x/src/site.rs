@@ -122,6 +122,12 @@ pub fn apply_site(dst: &mut [u8], site: Site<'_, '_>, err: &dyn Fn(&str) -> anyh
         };
         if let Some(address) = address {
             s = address as i64;
+        } else if undef_weak && s == 0 && rtype == R_390_PLT32DBL && !layout.lld && (!layout.shared || !interposable) {
+            // `larl %r1, f@PLT` takes a function's address: without a PLT
+            // entry it must be zero whatever the distance or load bias.
+            if crate::rewrite_undefined_weak(dst, offset, addend, layout.pie || layout.shared, err)? {
+                return Ok(());
+            }
         }
     }
     // `lgrl` of a GOT slot may become `larl` when the address is fixed

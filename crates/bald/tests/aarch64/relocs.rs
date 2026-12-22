@@ -1,5 +1,10 @@
 use bald_test_support_base::cross::Cross;
+use bald_test_support_base::elf_tools::{available, clang_object};
 use bald_test_support_cross_tools::aarch64_glibc;
+use bald_test_support_drivers::{CheckedCommand, uncached};
+use bald_test_support_elf::aarch64::{A, tools};
+use bald_test_support_host_tools::skip_unless;
+use std::process::Command;
 
 /// The instruction mnemonics of `func` in `exe`.
 fn mnemonics(t: &Cross, exe: &str, func: &str) -> Vec<String> {
@@ -367,4 +372,44 @@ fn local_dynamic_offset_of_another_modules_thread_local_is_refused() {
         );
     }
     t.bald_ok(&["-shared", "ld.o", "def.o", "-o", "libboth.so"]);
+}
+
+/// Tiny-model code loads GOT slots and data from within ±1 MiB. The room an
+/// incremental link leaves after the unwind records, between the code and
+/// the GOT, moved both out of reach: the link failed.
+#[test]
+fn incremental_room_keeps_tiny_model_references_in_reach() {
+    skip_unless!(tools(), "skipping: tools unavailable");
+    let qemu = ["qemu-aarch64-static", "qemu-aarch64"].into_iter().find(|qemu| available(qemu));
+    let t = A::new();
+    let lld = t.path("ld.lld");
+    bald_test_support_lld::stage_elf_linker(bald_test_support_base::bald_bfd_executable(), &lld).unwrap();
+    for linker in [bald_test_support_base::bald_bfd_executable(), lld] {
+        let exe = t.path("tiny");
+        let cache = t.path("cache");
+        for value in [5, 6] {
+            let object = clang_object(
+                &t.path("tiny.s"),
+                &format!(
+                    ".globl _start, value, tls\n.section .rodata,\"a\"\nword: .quad 20\n.data\nvalue: .quad {value}\n\
+                     .section .tdata,\"awT\"\ntls: .quad 1\n.text\n_start: ldr x1, :got:value\n ldr x0, [x1]\n\
+                     ldr x1, word\n adr x2, word\n ldr x2, [x2]\n ldr x3, :gottprel:tls\n\
+                     add x0, x0, x1\n add x0, x0, x2\n cbnz x3, 1f\n mov x0, #1\n1: mov x8, #93\n svc #0\n\
+                     .rept 14000\n.cfi_startproc\n nop\n.cfi_endproc\n.endr\n"
+                ),
+                &["-target", "aarch64-linux-gnu"],
+            );
+            uncached(&linker)
+                .env("BALD_CACHE", &cache)
+                .args(["--no-fork", "--incremental", "-o"])
+                .arg(&exe)
+                .arg(&object)
+                .checked_output();
+            if let Some(qemu) = qemu {
+                let status = Command::new(qemu).arg(&exe).status().unwrap();
+                assert_eq!(status.code(), Some(40 + value), "{status:?}");
+            }
+        }
+        std::fs::remove_file(&exe).unwrap();
+    }
 }

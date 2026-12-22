@@ -385,3 +385,52 @@ fn branch_fields_keep_register_bits_and_obey_their_exact_ranges() {
         }
     }
 }
+
+/// GNU as 2.42 puts R_LARCH_RELAX on the `add.d` of a local-exec sequence
+/// even with -mno-relax, though it has resolved the branches over it. Only
+/// code whose other parts are marked too may lose the instruction.
+#[test]
+fn a_marked_thread_pointer_add_stays_in_code_the_assembler_did_not_relax() {
+    let Some(t) = Fixture::new(64) else { return };
+    let sequence = |relax: bool| {
+        let mark = if relax { ".reloc .,R_LARCH_RELAX,0\n" } else { "" };
+        format!(
+            ".reloc .,R_LARCH_TLS_LE_HI20_R,v\n{mark} lu12i.w $t0,0\n\
+             .reloc .,R_LARCH_TLS_LE_ADD_R,v\n.reloc .,R_LARCH_RELAX,0\n add.d $t0,$t0,$tp\n\
+             .reloc .,R_LARCH_TLS_LE_LO12_R,v\n{mark} ld.w $t0,$t0,0\n"
+        )
+    };
+    let fixed = t.compile(
+        "fixed",
+        &format!(
+            ".section .tdata,\"awT\",@progbits\n.globl v\nv: .word 5\n.text\n.globl _start\n_start:\n\
+             ori $a0,$zero,9\n beqz $zero,1f\n{}1: ori $a0,$zero,0\n ori $a7,$zero,93\n syscall 0\n\
+             .globl fixed_end\nfixed_end:\n",
+            sequence(false)
+        ),
+    );
+    let movable = t.compile(
+        "movable",
+        &format!(
+            ".type v,@tls_object\n.text\n.globl movable\nmovable:\n{} jr $ra\n.globl movable_end\nmovable_end:\n",
+            sequence(true)
+        ),
+    );
+    let qemu = t.runtime();
+    for (order, objects) in [[&*fixed, &*movable], [&*movable, &*fixed]].iter().enumerate() {
+        let merged = t.path(&format!("merged{order}.o"));
+        let script = write_fixture(t.path("merge.ld"), "SECTIONS { .text : { *(.text) } }\n");
+        bald_ld().args(["--no-fork", "-r", "-T"]).arg(&script).args(objects).arg("-o").arg(&merged).checked_output();
+        for (name, inputs) in [("apart", objects.to_vec()), ("merged", vec![&*merged])] {
+            let out = t.link(name, &inputs, &[]);
+            assert!(out.status.success(), "{out:?}");
+            let image = t.path(name);
+            let length = |start, end| sym_addr(&image, end) - sym_addr(&image, start);
+            assert_eq!(length("_start", "fixed_end"), 32, "{name} {order}");
+            assert_eq!(length("movable", "movable_end"), 8, "{name} {order}");
+            if let Some(root) = &qemu {
+                t.run(root, name, None, 0);
+            }
+        }
+    }
+}

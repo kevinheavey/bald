@@ -171,7 +171,13 @@ def main():
     # Bald picks its personality from its name, and `ld-new` (like plain
     # `ld`) is LLD mode: run it as `ld.bfd`, its GNU ld mode.
     driver = work / "ld.bfd"
-    driver.write_text(f"#!/bin/bash\nexec -a ld.bfd {shlex.quote(str(under_test))} \"$@\"\n")
+    # The suite looks for emulations in `--help` and skips most of the ppc64
+    # cases without them: GNU ld answers that.
+    driver.write_text(
+        f"#!/bin/bash\n"
+        f"[ \"$*\" = --help ] && exec {shlex.quote(str(tree / 'ld' / 'ld-new.gnu'))} --help\n"
+        f"exec -a ld.bfd {shlex.quote(str(under_test))} \"$@\"\n"
+    )
     driver.chmod(0o755)
     print("candidate: Bald")
     check(tree, driver, out("bald.sum"), out("check-bald.out"))

@@ -35,6 +35,9 @@ pub struct GotTable {
     /// A full relocation scan proved there are no relaxable address loads.
     /// Default false keeps cached or manually constructed tables conservative.
     pub no_relaxable_addresses: bool,
+    /// Code reaches the table or data within ±1 MiB (AArch64 tiny model):
+    /// an incremental link leaves no room in between.
+    pub short_reach: bool,
     /// Unique ordinary descriptors; lazy resolver sizing never scans address slots.
     pub tlsdesc_count: u32,
     /// Allocated only for GNU PPC64 references with nonzero addends.

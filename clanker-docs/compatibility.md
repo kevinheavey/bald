@@ -1564,6 +1564,9 @@ See [AMDGPU validation and performance](amdgpu.md) for reproduction steps.
   absolute fields against globals in PIC output are refused as GNU ld (GNU
   mode) or lld (LLD mode) refuses them. `TLSLD_MOVW_G1`/`_G0_NC` and
   `TLSLD_LD_PREL19` are refused (GNU as and ld have no such form).
+- **Tiny code model.** `adr` and literal loads reach ±1 MiB, so an incremental
+  link of code that uses them for data or GOT slots leaves no room for patches
+  after its unwind records, dynamic relocations and GOT.
 - **GOT relaxation** (as lld and mold): `adrp`/`ldr` GOT loads of a defined,
   non-preemptible, non-IFUNC, non-absolute symbol become `adrp`/`add`; a
   target beyond ±4 GiB keeps its slot. `--no-relax` keeps every GOT load (GNU
@@ -1720,7 +1723,11 @@ EABI5 little-endian only (`-m armelf_linux_eabi` or `armelf`).
   with `--no-relax`. LE in a shared object is refused.
 - **Relaxation** (mold's), planned once as on RISC-V. `R_LARCH_ALIGN`
   padding is always trimmed; `--no-relax` disables the rest. With
-  `--emit-relocs` only padding is trimmed.
+  `--emit-relocs` only padding is trimmed. The `add.d` of a local-exec
+  sequence goes only when the nearest `TLS_LE_HI20_R`/`LO12_R` either side is
+  marked `R_LARCH_RELAX` too: GNU as 2.42 marks the `add.d` alone under
+  `-mno-relax`, after resolving the branches over it. GNU ld and LLD 23
+  delete it regardless, and branches land one instruction too far.
 - **Layout**: non-PIE base 0x120000000; 64 KiB max page size (mold's; GNU ld
   uses 16 KiB).
 - No range-extension thunks (as in mold): compilers emit CALL36.
@@ -1805,6 +1812,13 @@ mold's `arch-ppc64v1.cc` and GNU ld.
 
 - **Function descriptors.** `DT_PPC64_OPD`/`DT_PPC64_OPDSZ` are not
   written.
+- **References to `.opd+N`.** Splitting `.opd` moves these to a local
+  function symbol or an added section symbol, never to the global function
+  at that descriptor. GCC's virtual thunks jump with `b .opd+N` and no
+  `nop`; bound to a preemptible global in a shared library, the jump went
+  through a PLT stub that overwrote the TOC pointer the thunk's caller had
+  saved. An object whose other tables number symbols (`SHT_REL`, `SHT_CREL`,
+  address significance, call graph profile) keeps its `.opd` whole instead.
 - **IFUNC.** Addresses are `.igot` descriptor slots filled via
   `R_PPC64_JMP_IREL`. An IFUNC a library exports and calls is bound locally
   (GNU ld leaves it preemptible).
@@ -1844,7 +1858,9 @@ mold's `arch-ppc64v1.cc` and GNU ld.
   `larl f@PLT` publishes a canonical PLT entry, as GNU ld does. An explicit
   `larl f@PLT` for a protected import uses an ordinary PLT entry.
 - **Undefined weak addresses.** GNU-mode LARL rewrites keep the addend (LAY,
-  LGFI or LLILF); GNU ld writes zero regardless of addend.
+  LGFI or LLILF); GNU ld writes zero regardless of addend. `larl f@PLT` and
+  `brasl f@PLT` are rewritten too when `f` has no PLT entry: the distance to
+  zero wraps in an image above 4 GiB, and a static PIE moves.
 - **PLT/GOT.** mold's 48-byte PLT0 and 16-byte entries. `.got` has three
   reserved words with `_DYNAMIC` first; a PIE's `.got[0]` gets a RELATIVE
   record as in GNU ld (lld leaves it link-time).

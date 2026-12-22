@@ -235,6 +235,23 @@ fn a34_s390sparc_05_gnu_larl_of_a_hidden_undefined_weak_symbol_loads_zero() {
     );
 }
 
+/// The same for `larl %rN, w@PLT`, GCC's way to take a function's address,
+/// when no PLT entry exists: the distance to zero does not fit from an image
+/// above 4 GiB, and a static PIE moves.
+#[test]
+fn gnu_larl_of_an_undefined_weak_function_without_a_plt_loads_zero() {
+    let Some(t) = Fixture::s390x() else { return };
+    let obj = t.assemble("weakplt", ".text\n.weak w\n.globl _start\n_start:\n larl %r2, w@PLT\n brasl %r14, w@PLT\n");
+    for args in [&["-static", "-Ttext=0x200000000"][..], &["-static", "-pie", "--no-dynamic-linker"]] {
+        t.linked(&[args, &["-o", "weakplt", obj.to_str().unwrap()]].concat());
+        assert_eq!(
+            t.bytes_at("weakplt", t.symbol("weakplt", "_start"), 12),
+            [0xe3, 0x20, 0, 0, 0, 0x71, 0xc0, 0xf4, 0, 0, 0, 1],
+            "{args:?}: lay %r2, 0 and a trap"
+        );
+    }
+}
+
 #[test]
 fn s390x_and_sparc64_merge_gnu_attributes_through_partial_links() {
     for (fixture, tag, first, second, expected) in [

@@ -626,3 +626,34 @@ fn elfv2_abi_headers_are_accepted_and_mixed_abis_are_refused() {
         assert!(stderr.contains("incompatible") && stderr.contains("ABI"), "{stderr}");
     }
 }
+
+/// GCC writes a virtual thunk's jump to its function as `b .opd+N`, with no
+/// `nop` to restore r2 at. Through a PLT stub it would overwrite the TOC
+/// pointer that the thunk's caller, another module, saved in its frame.
+#[test]
+fn a_thunk_jumps_straight_to_its_exported_function() {
+    let Some(t) = setup() else {
+        return;
+    };
+    t.write(
+        "lib.s",
+        "\t.section .opd,\"aw\"\n\t.p2align 3\n\t.globl other, target, thunk\n\
+         \t.type other,@function\n\t.type target,@function\n\t.type thunk,@function\n\
+         other:\t.quad .Lother, .TOC.@tocbase, 0\n\
+         target:\t.quad .Ltarget, .TOC.@tocbase, 0\n\
+         thunk:\t.quad .Lthunk, .TOC.@tocbase, 0\n\
+         \t.text\n.Lother:\tblr\n.Lthunk:\taddi 3,3,1\n\t.reloc ., R_PPC64_REL24, .opd+24\n\tb .\n\
+         \t.long 0\n.Ltarget:\tslwi 3,3,1\n\tblr\n\t.section .note.GNU-stack,\"\",@progbits\n",
+    );
+    t.write(
+        "main.c",
+        "#include <stdio.h>\nextern int thunk(int);\nint table[] = {5};\n\
+         int main(int argc, char **argv) {\n    int v = thunk(argc);\n\
+         \x20   printf(\"%d %d\\n\", v, table[argc - 1]);\n    return 0;\n}\n",
+    );
+    t.cc(&["-shared", "lib.s", "-o", "libthunk.so"]);
+    let relocations = t.readelf(&["-rW"], "libthunk.so");
+    assert!(!relocations.lines().any(|l| l.contains("JMP_SLOT") && l.contains(" target ")), "{relocations}");
+    t.cc(&["-O2", "main.c", "libthunk.so", "-Wl,-rpath,.", "-o", "main"]);
+    t.expect("main", "4 5\n");
+}

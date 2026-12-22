@@ -54,6 +54,20 @@ pub fn is_missing_wrapper(object: &Object) -> bool {
     object.name.starts_with(MISSING_WRAPPER)
 }
 
+/// Whether to keep the missing wrapper `name` of `object` without
+/// `--gc-sections`. wasm-ld's `__wrap_` symbol is then live (Driver.cpp
+/// addWrappedSymbols), so imported where undefined functions are; elsewhere
+/// it is an error only for the code that refers to it.
+pub fn keeps_missing(opts: &Options, object: &Object, name: &str) -> bool {
+    let imported = || {
+        !opts.pic()
+            && (opts.unresolved.import_undefined
+                || opts.import_dynamic()
+                || opts.allowed_undefined.contains(output_name(opts, name)))
+    };
+    is_missing_wrapper(object) && (opts.relocatable() || imported())
+}
+
 pub fn output_name<'a>(opts: &Options, name: &'a str) -> &'a str {
     name.strip_prefix("__real_").filter(|n| opts.wrap.contains(n)).unwrap_or(name)
 }

@@ -395,6 +395,10 @@ as well as numeric diagnostics and information requests.
   second one's address and leaves the first outside the bounds. Bald bounds
   every `.rodata` segment and gives 0 (reachable with
   `-z stack-size=0 --global-base=0 --no-merge-data-segments`).
+- **Merged strings in PIC output without merged segments.** With `-shared`
+  and `--no-merge-data-segments`, wasm-ld 23 counts the offset of a string in
+  a merged string segment twice in code that takes its address, so it reads a
+  later string or none. Bald's address is the string's.
 - **Weak functions with native and bitcode signatures.** When a weak
   function's bitcode definition comes before a native one with another
   signature, wasm-ld 23 keeps the bitcode definition and its output is
