@@ -36,29 +36,31 @@ pub fn render(
     // Group inputs once. A map is cold, but large links should not rescan
     // every input for every output section merely to print their ownership.
     let mut inputs = vec![Vec::new(); layout.outsecs.len()];
-    for (fi, placements) in layout.placements.iter().enumerate() {
-        for (si, _) in placements.iter().enumerate() {
+    let placed = crate::gather(par, (layout.placements.len(), crate::FILES), |fi, placed| {
+        for si in 0..layout.placements[fi].len() {
             let id = InputSectionId::from_usize_unchecked(fi, si);
-            if let Some((section, _, _)) = contribution(files, layout, id) {
-                inputs[section.index()].push(id);
-            }
+            placed.extend(contribution(files, layout, id).map(|(section, _, _)| (section, id)));
         }
+    });
+    for (section, id) in placed {
+        inputs[section.index()].push(id);
     }
     // Sort once per output in the same file/section order as inputs above.
     let mut symbols = vec![Vec::new(); layout.outsecs.len()];
-    for (index, global) in resolution.globals.iter().enumerate() {
+    let found = crate::gather(par, (resolution.globals.len(), crate::GLOBALS), |index, found| {
+        let global = &resolution.globals[index];
         let Definition::Section(origin) = global.def else {
-            continue;
+            return;
         };
         let Some(section) = files[origin.file.index()].sym_real_section(origin.sym.index()) else {
-            continue;
+            return;
         };
         let id = InputSectionId::new(origin.file, section);
         let placed = contribution(files, layout, id);
         let output = placed
             .map(|v| v.0)
             .or_else(|| layout.placements[origin.file.index()][section.index()].out_sec.output_section());
-        let Some(output) = output else { continue };
+        let Some(output) = output else { return };
         let mut address =
             symtab_value(files, layout, (global, resolution.values.get(GlobalId::from_usize_unchecked(index))));
         if files[origin.file.index()].e_machine == EM_ARM
@@ -68,7 +70,10 @@ pub fn render(
             // maps retain the Thumb function-pointer bit. Data is unchanged.
             address &= !1;
         }
-        symbols[output.index()].push((placed.map(|_| id), address, global.name()));
+        found.push((output, (placed.map(|_| id), address, global.name())));
+    });
+    for (output, symbol) in found {
+        symbols[output.index()].push(symbol);
     }
     for list in &mut symbols {
         if let Some(par) = par.filter(|_| list.len() >= 16384) {
@@ -77,7 +82,7 @@ pub fn render(
             list.sort_unstable();
         }
     }
-    let extras = extra_symbols::<false>(files, resolution, layout);
+    let extras = extra_symbols::<false>(par, files, resolution, layout);
     let thunks = thunks(layout);
     for &id in layout.order {
         let section = &layout.outsecs[id];

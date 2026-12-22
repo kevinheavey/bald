@@ -120,6 +120,30 @@ fn append_rows<T: Sync>(
     }
 }
 
+/// What `collect` appends for each index below `count`, in index order. A
+/// large link's sections and symbols are gathered by its workers, `grain`
+/// indexes at a time.
+fn gather<T: Send>(
+    par: Option<&bald_par::Par>,
+    (count, grain): (usize, usize),
+    collect: impl Fn(usize, &mut Vec<T>) + Sync,
+) -> Vec<T> {
+    use rayon::iter::{IndexedParallelIterator, ParallelIterator};
+    let run = |from: usize, to: usize| {
+        let mut rows = Vec::new();
+        (from..to).for_each(|index| collect(index, &mut rows));
+        rows
+    };
+    let Some(par) = par.filter(|_| count > grain) else { return run(0, count) };
+    let runs = (par.into_iter(0..count.div_ceil(grain)).with_max_len(1))
+        .map(|at| run(at * grain, ((at + 1) * grain).min(count)))
+        .collect();
+    bald_parallel_write::par_flatten(par, runs)
+}
+/// Files and globals gathered at a time.
+const FILES: usize = 8;
+const GLOBALS: usize = 1 << 13;
+
 /// The value `.symtab` gives a global, which GNU ld's map lists: an IFUNC's
 /// is its resolver, where references (and `Global::value`) use its stub.
 fn symtab_value(
@@ -193,49 +217,54 @@ struct ExtraSymbol<'a> {
     name: &'a [u8],
 }
 fn extra_symbols<'a, const LLD: bool>(
+    par: Option<&bald_par::Par>,
     files: &[input::FileRef],
     resolution: &Resolution<'a>,
     layout: MapLayout<'_, '_>,
 ) -> Vec<ExtraSymbol<'a>> {
     let mut commons = rustc_hash::FxHashMap::default();
-    for (fi, file) in files.iter().enumerate() {
+    let found = gather(par, (files.len(), FILES), |fi, found| {
+        let file = files[fi];
+        if file.symbol_features.commons() == Some(false) {
+            return;
+        }
         for (si, symbol) in file.symbols.iter().enumerate().skip(file.first_global) {
             if symbol.st_shndx == bald_elf_types::SHN_COMMON
                 && let Some(&global) = resolution.file_globals[fi].get(si - file.first_global)
             {
-                commons.entry(global).or_insert(fi);
+                found.push((global, fi));
             }
         }
+    });
+    for (global, file) in found {
+        commons.entry(global).or_insert(file);
     }
     let copies =
         layout.full.and_then(|full| full.dynamic.info.as_deref()).map(|info| &info.metadata.copies[..]).unwrap_or(&[]);
     let copies: rustc_hash::FxHashSet<_> = copies.iter().map(|copy| copy.global.index()).collect();
-    resolution
-        .globals
-        .iter()
-        .enumerate()
-        .filter_map(|(index, global)| {
-            let assigned = resolution.values.get(input::GlobalId::from_usize_unchecked(index));
-            let (size, align, file) = match global.def {
-                Definition::Common { size, align, .. } => {
-                    (size, align, commons.get(&input::GlobalId::from_usize_unchecked(index)).copied())
-                }
-                Definition::Dynamic { size, .. } if copies.contains(&index) => (size, 1, None),
-                Definition::Section(origin) if LLD && canonical_ifunc(files, layout, (global, assigned)) => {
-                    (files[origin.file.index()].symbols[origin.sym.index()].st_size, 1, None)
-                }
-                Definition::Section(_)
-                | Definition::LinkerDefined
-                | Definition::Absolute { .. }
-                | Definition::WeakUndef
-                | Definition::DeferredUndef
-                | Definition::Dynamic { .. }
-                | Definition::DiscardedCommon { .. } => return None,
-            };
-            let value = assigned.resolved_value();
-            Some(ExtraSymbol { output: address_output(layout, value)?, value, size, align, file, name: global.name() })
-        })
-        .collect()
+    let extra = |index: usize| {
+        let global = &resolution.globals[index];
+        let assigned = resolution.values.get(input::GlobalId::from_usize_unchecked(index));
+        let (size, align, file) = match global.def {
+            Definition::Common { size, align, .. } => {
+                (size, align, commons.get(&input::GlobalId::from_usize_unchecked(index)).copied())
+            }
+            Definition::Dynamic { size, .. } if copies.contains(&index) => (size, 1, None),
+            Definition::Section(origin) if LLD && canonical_ifunc(files, layout, (global, assigned)) => {
+                (files[origin.file.index()].symbols[origin.sym.index()].st_size, 1, None)
+            }
+            Definition::Section(_)
+            | Definition::LinkerDefined
+            | Definition::Absolute { .. }
+            | Definition::WeakUndef
+            | Definition::DeferredUndef
+            | Definition::Dynamic { .. }
+            | Definition::DiscardedCommon { .. } => return None,
+        };
+        let value = assigned.resolved_value();
+        Some(ExtraSymbol { output: address_output(layout, value)?, value, size, align, file, name: global.name() })
+    };
+    gather(par, (resolution.globals.len(), GLOBALS), |index, rows| rows.extend(extra(index)))
 }
 
 /// Map names follow the same driver-specific spelling as diagnostics.

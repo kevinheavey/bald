@@ -66,10 +66,9 @@ pub fn render(
     for (position, &section) in layout.order.iter().enumerate() {
         positions[section.index()] = position;
     }
-    let mut rows = Vec::new();
-    let mut folded = Vec::new();
-    for (file, placements) in layout.placements.iter().enumerate() {
-        for (section, placement) in placements.iter().enumerate() {
+    let gathered = crate::gather(par, (layout.placements.len(), crate::FILES), |file, gathered| {
+        let (mut rows, mut folded) = (Vec::new(), Vec::new());
+        for (section, placement) in layout.placements[file].iter().enumerate() {
             let input = InputSectionId::from_usize_unchecked(file, section);
             if let Some((output, offset, size)) = contribution(files, layout, input)
                 && positions[output.index()] != usize::MAX
@@ -81,7 +80,13 @@ pub fn render(
                 folded.push(((positions[output.index()], placement.offset), input));
             }
         }
-    }
+        gathered.push((rows, folded));
+    });
+    let (rows, folded): (Vec<_>, Vec<_>) = gathered.into_iter().unzip();
+    let (mut rows, mut folded) = match par {
+        Some(par) => (bald_parallel_write::par_flatten(par, rows), bald_parallel_write::par_flatten(par, folded)),
+        None => (rows.into_iter().flatten().collect(), folded.into_iter().flatten().collect()),
+    };
     let order = |row: &Contribution| (row.position, row.offset, row.input);
     if let Some(par) = par.filter(|_| rows.len() >= 16384) {
         par.sort_unstable_by_key(&mut rows, order);
@@ -93,7 +98,7 @@ pub fn render(
         row_of.set(row.input, index);
     }
     assign_folds(&mut row_of, &rows, &mut folded);
-    let mut symbols = symbols(files, resolution, layout, &row_of, &rows);
+    let mut symbols = symbols(par, files, resolution, layout, &row_of, &rows);
     drop(row_of);
     drop(folded);
     // Keep the original local-then-global order for equal-valued aliases.
@@ -103,7 +108,7 @@ pub fn render(
     } else {
         symbols.sort_by_key(key);
     }
-    let extras = extra_symbols::<true>(files, resolution, layout);
+    let extras = extra_symbols::<true>(par, files, resolution, layout);
     let thunks = thunks(layout);
     if parts.is_none() || par.is_none() {
         out.reserve(128 * (rows.len() + symbols.len() + layout.order.len() + 1));
@@ -215,14 +220,15 @@ fn assign_folds(index: &mut RowIndex, rows: &[Contribution], folded: &mut [((usi
 }
 
 fn symbols<'a>(
+    par: Option<&bald_par::Par>,
     files: &[FileRef<'a>],
     resolution: &Resolution<'a>,
     layout: MapLayout<'_, '_>,
     row_of: &RowIndex,
     contributions: &[Contribution],
 ) -> Vec<SymbolRow<'a>> {
-    let mut rows = Vec::with_capacity(resolution.globals.len());
-    for (file, object) in files.iter().enumerate() {
+    let locals = crate::gather(par, (files.len(), crate::FILES), |file, rows| {
+        let object = files[file];
         for (index, symbol) in object.symbols[..object.first_global].iter().enumerate() {
             let name = object.sym_name(symbol);
             if name.is_empty() || matches!(symbol.sym_type(), STT_FILE | STT_SECTION) {
@@ -258,17 +264,18 @@ fn symbols<'a>(
             }
             rows.push(SymbolRow { row, value, size: symbol_size(layout, id, symbol.st_value, symbol.st_size), name });
         }
-    }
-    for (id, global) in resolution.globals.iter().enumerate() {
-        let Definition::Section(origin) = global.def else { continue };
+    });
+    let globals = crate::gather(par, (resolution.globals.len(), crate::GLOBALS), |id, rows| {
+        let global = &resolution.globals[id];
+        let Definition::Section(origin) = global.def else { return };
         let assigned = resolution.values.get(GlobalId::from_usize_unchecked(id));
         if canonical_ifunc(files, layout, (global, assigned)) {
-            continue;
+            return;
         }
         let object = files[origin.file.index()];
-        let Some(section) = object.sym_real_section(origin.sym.index()) else { continue };
+        let Some(section) = object.sym_real_section(origin.sym.index()) else { return };
         let id = InputSectionId::new(origin.file, section);
-        let Some(row) = row_of.get(id) else { continue };
+        let Some(row) = row_of.get(id) else { return };
         let symbol = &object.symbols[origin.sym.index()];
         rows.push(SymbolRow {
             row,
@@ -282,8 +289,11 @@ fn symbols<'a>(
             size: symbol_size(layout, id, symbol.st_value, symbol.st_size),
             name: global.name(),
         });
+    });
+    match par {
+        Some(par) => bald_parallel_write::par_flatten(par, vec![locals, globals]),
+        None => [locals, globals].into_iter().flatten().collect(),
     }
-    rows
 }
 
 fn symbol_size(layout: MapLayout<'_, '_>, section: InputSectionId, start: u64, size: u64) -> u64 {
