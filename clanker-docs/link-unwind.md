@@ -395,6 +395,16 @@ code array across all callers and decodes each symbol table once per
 scan. The [array lookup proof](../verification/LinkReferenceDynamicRuntimePositions.lean)
 relates each checked byte to the original input list.
 
+For GOT loads of sized local data objects, the checker accepts a direct
+LEA to the same definition. It checks the storage permissions, original
+bytes or zero-fill and the destination of each relative pointer to a
+function. A pointer can also lead to a private function table in a
+single input RELRO section. [The proof](../verification/LinkReferenceDynamicRuntimeDataProofs.lean)
+establishes these values after relocation, before application writes.
+[The replay](../verification/link_libc_data_compare.py) changes initial
+bytes, redirects individual table entries and points both a symbol
+and its instruction at the wrong storage.
+
 The [physical walk](../verification/LinkReferenceDynamicRuntimeFrames.lean)
 checks each CIE, backlink, code extent and FDE boundary against the
 loaded GNU index. Every input frame needs a sized function and a

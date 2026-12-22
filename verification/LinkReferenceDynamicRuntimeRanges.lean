@@ -35,12 +35,17 @@ instance (d : Catalog s) (ref vs) : Decidable (Complete d ref vs) := by
   unfold Complete
   infer_instance
 
+-- Keep the diagnostic predicate outside the dependent branch below.
+-- Otherwise specialization can recompute Complete for every visit.
+@[noinline] def invalidCaller (d : Catalog s) (ref : Bool) (vs : List Visit) :=
+  vs.find? fun v => !decide (v.Valid d ref)
+
 /-- Check each caller once on the success path. On rejection, find the
 specific failed visit before diagnosing extra or repeated frames. -/
 def complete (d : Catalog s) (ref : Bool) (vs : List Visit) (err : String) :
     Except String (PLift (Complete d ref vs)) := do
   if h : Complete d ref vs then return ⟨h⟩
-  if let some v := vs.find? fun v => !decide (v.Valid d ref) then
+  if let some v := invalidCaller d ref vs then
     throw s!"different frame or caller {String.ofList (v.caller.label.name.map Char.ofNat)}"
   throw err
 

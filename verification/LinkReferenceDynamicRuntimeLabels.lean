@@ -28,6 +28,14 @@ def runtimeLabels (files : List FileInfo) (groups : List (String × List Packing
       let some (label,off,n) := bases[s.sect + LinkIndex.stride * i]? | continue
       if s.value+s.size > n then continue
       labels := RuntimeLabel.mk s.name s.kind label (off+s.value) s.size :: labels
+  -- Preserve the exact extent of an input RELRO contribution even if
+  -- its only symbol is the anonymous STT_SECTION. This bounds tables
+  -- of local function pointers whose data address has no public name.
+  for (label,xs) in groups do
+    if label == ".data.rel.ro" then
+      for x in xs do
+        if x.part.size > 0 then
+          labels := RuntimeLabel.mk [] 3 label x.addr x.part.size :: labels
   return labels.reverse
 
 end LinkReference.Dynamic

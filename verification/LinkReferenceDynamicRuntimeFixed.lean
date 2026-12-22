@@ -1,4 +1,4 @@
-import LinkReferenceDynamicRuntimeEntry
+import LinkReferenceDynamicRuntimeData
 
 /-! A non-preemptible function or data reference can lose its
 GOT indirection. Associate the field with the input definition before
@@ -23,11 +23,15 @@ instance (o p addr op) : Decidable (Relaxed o p addr op) := by
 def Located (q : Position) (x : Subject) (o : Image) (rs : List Record) (ref : Bool)
     (syms : List Objects.Symbol := symbols o) :=
   if q.label.label = ".text" then q.Valid x o rs ref syms
-  else q.label.kind = 1 ∧ q.label.label = ".data.rel.ro" ∧
+  else if q.label.label ≠ ".data.rel.ro" then DataObject q x o rs ref syms
+  else q.label.kind = 1 ∧
     Relr.Dynamic.Runtime.permission o q.address q.label.size 2 = true ∧
     Relr.Dynamic.Runtime.permission o q.address q.label.size 0 = false
 
 instance (q x o rs ref syms) : Decidable (Located q x o rs ref syms) := by unfold Located; infer_instance
+
+def anchors (x : Subject) (r : FixedAccess) :=
+  x.labels.filter fun l => l.kind != 3 && l.label == r.anchor.label && l.offset == r.anchor.offset
 
 def Fixed (x : Subject) (o : Image) (rs : List Record) (ref : Bool) (f : Position)
     (r : FixedAccess) (syms : List Objects.Symbol) :=
@@ -35,8 +39,8 @@ def Fixed (x : Subject) (o : Image) (rs : List Record) (ref : Bool) (f : Positio
   let op := r.operand.opcode
   let slot := dest o p
   r.offset ≥ op.length ∧
-  ∃ l ∈ x.labels, l.label = r.anchor.label ∧ l.offset = r.anchor.offset ∧
-    ∃ q ∈ (position x o syms ref l).toOption, Located q x o rs ref syms ∧
+  ∃ l ∈ anchors x r,
+    ∃ q ∈ (position x o syms ref l).toOption, q.label = l ∧ Located q x o rs ref syms ∧
       ((read (initial o) (p-op.length) op.length = op ∧ Target o p slot ∧
         Record.mk slot 8 0 q.address false ∈ rs) ∨ Relaxed o p q.address r.operand)
 

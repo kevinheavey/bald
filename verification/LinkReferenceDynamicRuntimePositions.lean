@@ -10,11 +10,15 @@ open Relr.Dynamic.Mixed (Image)
 open Relr.Dynamic.Runtime (Record)
 open TlsCompare (initial)
 
+def namedStorage (x : Subject) (a : Anchor) :=
+  [".data",".bss",".rodata"].contains a.label && x.labels.any fun l =>
+    l.kind == 1 && l.label == a.label && l.offset == a.offset
+
 def fixedCode (x : Subject) :=
   x.job.fixups.fixed.filter fun r =>
     (r.anchor.label == ".text" && r.operand.branch) ||
     (match r.operand with
-     | .load .. => r.anchor.label == ".text" || r.anchor.label == ".data.rel.ro"
+     | .load .. => r.anchor.label == ".text" || r.anchor.label == ".data.rel.ro" || namedStorage x r.anchor
      | _ => false)
 
 def extent (r : FixedAccess) := (r.offset-r.operand.opcode.length,r.offset+4)
