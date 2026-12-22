@@ -327,6 +327,7 @@ run_cmd do
     ``LinkReference.Dynamic.Batch.Index.lookup_eq, ``LinkReference.Dynamic.Batch.filled_eq,
     ``LinkReference.Dynamic.Fixups.fields_eq, ``LinkReference.Dynamic.dynamicDisplacements_eq,
     ``LinkReference.Dynamic.Archives.indexed, ``LinkReference.Dynamic.Archives.physical,
+    ``LinkReference.Dynamic.Archives.memberInput, ``LinkReference.Dynamic.Archives.selectedInput,
     ``LinkReference.Dynamic.Archives.drain_eq, ``LinkReference.Dynamic.Archives.extracted,
     ``LinkReference.Dynamic.GcData.collected,
     ``LinkReference.Dynamic.Pie.reachable, ``LinkReference.Dynamic.Pie.unchanged,

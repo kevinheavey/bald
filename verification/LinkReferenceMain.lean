@@ -1,3 +1,4 @@
+import LinkReferenceArchiveIO
 import LinkReferenceRiscVRange
 import LinkReferenceArchArchive
 import LinkDeltaFrontendIO
@@ -149,21 +150,10 @@ private inductive Bundle where
   | group (libs : List Archive)
   | mixed (items : List Sequence.Item)
 
-private def readArchive (name : String) (b : ByteArray) (whole : Bool) : IO Archive := do
-  if isArchive b then return if Bsd.recognizes b then .bsd b else .regular b
-  unless Thin.magic b do throw (IO.userError "expected archive")
-  let dir := (System.FilePath.mk name).parent.getD "."
-  let paths ← IO.ofExcept (Thin.paths b whole)
-  let fs ← paths.mapM fun path => do
-    let file := System.FilePath.mk path
-    let src := if file.isAbsolute then file else dir / file
-    return (path, ← IO.FS.readBinFile src)
-  return .thin b fs
-
 private def readItem (name : String) (whole : Bool) : IO Sequence.Item := do
   let b ← IO.FS.readBinFile name
   if !isArchive b && !Thin.magic b then return .required (.object b)
-  let a ← readArchive name b whole
+  let a ← Archive.snapshot name b whole
   if whole then return .required (.archive a)
   return .library a
 

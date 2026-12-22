@@ -908,8 +908,14 @@ semantics and the panic implementation are outside the proof.
 
 ### Indexed Rust libraries
 
-A glibc PIE can take indexed GNU archives, including rustc `.rlib`
-and `--crate-type=staticlib` output, in the regular input list.
+A glibc PIE or shared library can take indexed GNU archives, including
+rustc `.rlib` and `--crate-type=staticlib` output, in the regular input
+list. Both frontends use the same [file reader](../verification/LinkReferenceArchiveIO.lean)
+for thin archives. It resolves relative names from the archive directory
+and reads each referenced path once per archive. A nested reference
+must identify a physical member header in a regular GNU archive.
+BSD inputs accept short and inline names and little-endian 32-bit or
+64-bit ranlib tables in physical or sorted order.
 The [archive reader](../verification/LinkReferenceDynamicArchives.lean)
 checks the index against physical members, including the symbol tables
 in rustc's metadata objects. Only extracted ELF members contribute
@@ -928,7 +934,10 @@ library. This route still requires that shared library at run time.
 
 [The proofs](../verification/LinkReferenceDynamicArchivesProofs.lean)
 connect archive positions to ELF declarations and the exact extraction
-order. A set of satisfied definitions speeds up large staticlib searches.
+order. `memberInput` identifies the physical bytes and ELF declarations
+at each slot. `selectedInput` recovers the original member when multiple
+archives share a lazy extraction pool. A set of satisfied definitions
+speeds up large staticlib searches.
 The indexed search agrees with the ordinary resolver on every step.
 After extraction the linker shares name buckets and GOT slot orders
 between accesses. It copies packed sections using the array implementation
@@ -943,6 +952,15 @@ follows the displacement from the end of the instruction, including
 any trailing immediate. The guard and call must request the same weak
 symbol with the original version. The replay supplies the function
 with `LD_PRELOAD`, also runs without it and rejects a redirected guard.
+
+The [archive replay](../verification/link_runtime_archives.py) combines
+a nested Rust rlib with a C++ handler and a TLS accessor. It exercises
+both extraction orders, a shared library, a packed PIE and repair after
+a change to an external TLS initializer. It compares execution and the
+TLS and unwind checks with Bald and GNU ld. For sorted and 64-bit BSD
+indexes, GNU ld receives the same objects in a regular GNU archive.
+Corrupt indexes, invalid nested offsets, missing files and stale
+exports in unselected members must fail before publication.
 
 ### Rust panic support from a staticlib
 

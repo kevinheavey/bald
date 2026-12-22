@@ -256,17 +256,20 @@ def limits(ref):
     isa = [(NEEDED[-1], 1)]
     plain = annotated("collected", ".section .text.dead, \"ax\"\n.globl dead\n.hidden dead\ndead: ret",
                       sorted(rows+[(k, 1) for k in keys]+isa))
-    # An unextracted archive member contributes neither code nor a note.
-    run("ar", "rcs", "unused.a", plain)
-    unused = [*ARGS, "--gc-sections", "value.o", "unused.a"]
-    link(ref, "dormant", unused)
-    inspect(Path("dormant"), [])
-    execute(Path("dormant"), [42])
     args = [*ARGS, "--gc-sections", "value.o", plain]
     link(ref, "limit-client", args)
-    for mode in MODES:
-        run(ref, mode, "dormant", *args, failure="different GNU properties")
-        run(ref, mode, "limit-client", *unused, failure="different GNU properties")
+    # An unextracted archive member contributes neither code nor a note.
+    for flags in ["rcs", "rcsT"]:
+        archive = flags+"-unused.a"
+        run("ar", flags, archive, plain)
+        unused = [*args[:-1], archive]
+        dormant = Path(flags+"-dormant")
+        link(ref, dormant, unused)
+        inspect(dormant, [])
+        execute(dormant, [42])
+        for mode in MODES:
+            run(ref, mode, dormant, *args, failure="different GNU properties")
+            run(ref, mode, "limit-client", *unused, failure="different GNU properties")
     run("gcc", "-fuse-ld=bfd", "-pie", "-Wl,--gc-sections", "-o", "native/limit-client",
         "value.o", plain)
     for path in [Path("limit-client"), Path("native/limit-client")]:

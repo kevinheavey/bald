@@ -3,9 +3,9 @@ import LinkReferenceThin
 import LinkReferenceDynamicSelection
 import LinkReferenceDynamicRustStd
 
-/-! GNU indexed archives at a runtime link, including rustc rlibs and
-staticlibs. Decode only symbol declarations during archive selection.
-Every extracted body then takes the same path as a regular input. -/
+/-! Indexed GNU, thin and BSD archives at a runtime link, including
+rustc rlibs and staticlibs. Decode only symbol declarations during
+selection. Extracted bodies take the same path as regular inputs. -/
 namespace LinkReference.Dynamic.Archives
 open Relr.Elf Relr.Elf.Objects LinkObjects LinkResolve
 
@@ -27,6 +27,14 @@ def members (b : ByteArray) (base : Nat) : ResultOf (List Ar.Member) := do
   let (index,ms) ← Ar.read b base .runtime decode
   need (decide (index = Ar.expected ms)) "runtime archive index mismatch"
   return ms
+
+/-- File slots are assigned in physical member order before extraction.
+A thin header contributes one slot even for a nested archive member. -/
+def indexedMembers (a : Archive) (base : Nat) : ResultOf (List Ar.Member) := do
+  match a with
+  | .regular b => members b base
+  | .thin b fs => Thin.indexedMembers b fs base false .runtime decode
+  | .bsd b => return (← Bsd.indexedMembers b base false .runtime decode).2
 
 /-- Startup asks for main even when the only input is an archive.
 An explicit --rust-std is already in scope when scanning a staticlib.
@@ -96,20 +104,27 @@ def search (order : Selection.Order) (main : Bool) (abi : List Import)
   let chosen ← pull mode (os ++ [env]) pool
   return files ++ chosen.map (false,·)
 
-def expand (order : Selection.Order) (main : Bool) (rust : Option ByteArray) (files : Files) :
-    ResultOf Files := do
-  if !files.any (isArchive ·.2) then return files
+inductive Argument where
+  | file (asNeeded : Bool) (data : ByteArray)
+  | archive (lib : Archive)
+
+def expand (order : Selection.Order) (main : Bool) (rust : Option ByteArray)
+    (args : List Argument) : ResultOf Files := do
+  let files := args.filterMap fun
+    | .file flag b => some (flag,b)
+    | .archive _ => none
+  if files.length == args.length then return files
   let abi := (← rust.mapM RustStd.read).toList.flatMap RustStd.Library.exports
   let mut live := []
   let mut pool := []
-  for (flag,b) in files do
-    if isArchive b then
-      let ms ← members b pool.length
+  for arg in args do
+    match arg with
+    | .file flag b => live := live ++ [(flag,b)]
+    | .archive lib =>
+      let ms ← indexedMembers lib pool.length
       match order with
       | .gnu => live ← search order main abi live ms
       | .lld => pool := pool ++ ms
-    else
-      live := live ++ [(flag,b)]
   if pool.isEmpty then return live
   search order main abi live pool
 

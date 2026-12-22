@@ -145,21 +145,32 @@ def Physical (b : ByteArray) (whole : Bool) (i : Nat) (data : ByteArray) :=
 
 /-- The exact index includes providers in every dormant member. The
 same list of physical slots is handed to the ELF decoder. -/
-theorem indexed {b base whole mode decode files} (ok : members b base whole mode decode = .ok files) :
-    ∃ d hs ms, directory b whole = .ok d ∧ Chain b d.start hs ∧
-      hs.indexed.mapM (member decode mode base) = .ok ms ∧ files = hs.map Header.data ∧
+theorem table {b base whole mode decode hs ms}
+    (ok : indexedMembers b base whole mode decode = .ok (hs,ms)) :
+    ∃ d, directory b whole = .ok d ∧ Chain b d.start hs ∧
+      hs.indexed.mapM (member decode mode base) = .ok ms ∧
       ((∃ es, d.entries = some es ∧ Matches es ms) ∨ (whole ∧ d.entries = none)) := by
   obtain ⟨d,head,rest⟩ := bind_read ok
   obtain ⟨hs,rows,rest⟩ := bind_read rest
   obtain ⟨ms,read,rest⟩ := bind_read rest
   obtain ⟨_,test,eq⟩ := bind_read rest
-  cases eq
-  refine ⟨d,hs,ms,head,chain rows,read,rfl,?_⟩
+  simp only [pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at eq
+  obtain ⟨rfl,rfl⟩ := eq
+  refine ⟨d,head,chain rows,read,?_⟩
   rcases directory_index head with ⟨forced,no,_⟩|⟨_,es,_,_,_,_,index,_⟩
   · exact .inr ⟨forced,no⟩
   have same := checked test
   simp only [index,Option.all_some,decide_eq_true_eq] at same
   exact .inl ⟨es,index,providers same⟩
+
+theorem indexed {b base whole mode decode files} (ok : members b base whole mode decode = .ok files) :
+    ∃ d hs ms, directory b whole = .ok d ∧ Chain b d.start hs ∧
+      hs.indexed.mapM (member decode mode base) = .ok ms ∧ files = hs.map Header.data ∧
+      ((∃ es, d.entries = some es ∧ Matches es ms) ∨ (whole ∧ d.entries = none)) := by
+  obtain ⟨⟨hs,ms⟩,read,last⟩ := bind_read ok
+  cases last
+  obtain ⟨d,head,layout,rows,index⟩ := table read
+  exact ⟨d,hs,ms,head,layout,rows,rfl,index⟩
 
 theorem occurrence {b base whole mode decode files i data}
     (read : members b base whole mode decode = .ok files) (slot : files[i]? = some data) :

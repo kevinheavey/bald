@@ -1,4 +1,5 @@
 import LinkReferenceDynamicArchives
+import LinkReferenceArchiveIO
 import LinkReferenceDynamicGcOrdinary
 import LinkDeltaDynamicIO
 import LinkReferenceDynamicData
@@ -21,7 +22,7 @@ open LinkReference.Dynamic
 private def usage := "usage: link-dynamic [--flavor ld.bfd|ld.lld] ([--repair PREVIOUS] -o|--check|--compare-plt|--compare-got|--compare-tls|--compare-startup|--compare-unwind|--compare-data|--compare-pointers|--compare-code|--compare-scope|--compare-publication) FILE | --compare-exit FILE STATUS [--max-steps N|--until-exit] | --check-resolvers FILE STEPS [--bind-not] [--bind-site SITE ...] " ++
   "[--gc-sections] [-z defs|-z undefs|--no-undefined] [--host EXE] [--export-dynamic] [-z lazy|-z now] [-z relro|-z norelro] [-z pack-relative-relocs|-z nopack-relative-relocs] " ++
   "[--pack-dyn-relocs=relr|none] [--hash-style=sysv|gnu|both] [--enable-new-dtags|--disable-new-dtags] [-rpath DIRS] [-Bsymbolic|-Bsymbolic-functions] [--as-needed] (-shared -soname NAME [--version NAME | --version-script FILE] [--rust-std LIBSTD] | " ++
-  "-pie --dynamic-linker PATH [--glibc [--rust-std LIBSTD]]) OBJECT [OBJECT | LIBRARY | --as-needed | --no-as-needed ...] [--runtime LIBRARY ...] [--against LIBRARY ...]"
+  "-pie --dynamic-linker PATH [--glibc [--rust-std LIBSTD]]) INPUT [OBJECT | ARCHIVE | LIBRARY | --as-needed | --no-as-needed ...] [--runtime LIBRARY ...] [--against LIBRARY ...]"
 
 private structure Flags where
   now : Bool := false
@@ -155,14 +156,19 @@ private def compareExit (j : Job) (other : ByteArray) (libs : List ByteArray)
       if limit.isSome || e != Compare.Chain.exhausted then throw (IO.userError e)
       attempt := attempt+1
 
-private def readInputs (initial : Bool) (args : List String) : IO (List (Bool × ByteArray)) := do
+private def readInputs (initial : Bool) (args : List String) : IO (List Archives.Argument) := do
   let mut asNeeded := initial
   let mut inputs := []
   for arg in args do
     match arg with
     | "--as-needed" => asNeeded := true
     | "--no-as-needed" => asNeeded := false
-    | file => inputs := (asNeeded,← IO.FS.readBinFile file) :: inputs
+    | file =>
+      let b ← IO.FS.readBinFile file
+      if LinkReference.isArchive b || LinkReference.Thin.magic b then
+        inputs := .archive (← LinkReference.Archive.snapshot file b false) :: inputs
+      else
+        inputs := .file asNeeded b :: inputs
   return inputs.reverse
 
 def main (args : List String) : IO Unit := do

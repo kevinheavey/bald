@@ -100,14 +100,19 @@ def member (decode : Ar.Reader) (mode : ReadMode) (b : ByteArray) (fs : Files) (
   let u ← decode (base+(pos-d.start)/60) data mode
   return ⟨pos,data,Ar.published mode u.object,h.path.toUTF8⟩
 
-def members (b : ByteArray) (fs : Files) (base : Nat) (whole : Bool)
+def indexedMembers (b : ByteArray) (fs : Files) (base : Nat) (whole : Bool)
     (mode : ReadMode) (decode : Ar.Reader := @unitFile) :
-    ResultOf (List ByteArray) := do
+    ResultOf (List Ar.Member) := do
   let d ← directory b whole
   let ps ← positions b d
   let ms ← ps.mapM (member decode mode b fs d base)
   need (d.index.all fun es => decide (es = Ar.expected ms)) "thin archive index mismatch"
-  return ms.map Ar.Member.data
+  return ms
+
+def members (b : ByteArray) (fs : Files) (base : Nat) (whole : Bool)
+    (mode : ReadMode) (decode : Ar.Reader := @unitFile) :
+    ResultOf (List ByteArray) := do
+  return (← indexedMembers b fs base whole mode decode).map Ar.Member.data
 
 end Thin
 

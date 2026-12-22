@@ -57,11 +57,12 @@ def Physical (b : ByteArray) (fs : Files) (whole : Bool) (i : Nat) (data : ByteA
 
 /-- The same ordered list supplies both the map and the contents.
 Every header occupies one slot, independently of its external file size. -/
-theorem providers {decode b fs base whole mode files} (ok : members b fs base whole mode decode = .ok files) :
-    ∃ d ms, directory b whole = .ok d ∧ files = ms.map Ar.Member.data ∧
-      d.start + files.length*60 = b.size ∧
-      (∀ es, d.index = some es → es = Ar.expected ms) ∧
-      ∀ i m, ms[i]? = some m →
+theorem table {decode b fs base whole mode slots}
+    (ok : indexedMembers b fs base whole mode decode = .ok slots) :
+    ∃ d, directory b whole = .ok d ∧
+      d.start + slots.length*60 = b.size ∧
+      (∀ es, d.index = some es → es = Ar.expected slots) ∧
+      ∀ i m, slots[i]? = some m →
         m.offset = d.start + i*60 ∧ Physical b fs whole i m.data ∧
         ∃ u, decode (base+i) m.data mode = .ok u ∧
           m.object = Ar.published mode u.object := by
@@ -76,7 +77,7 @@ theorem providers {decode b fs base whole mode files} (ok : members b fs base wh
   simp only [Bool.and_eq_true,decide_eq_true_eq,beq_iff_eq] at bounds
   obtain ⟨len,rows⟩ := read_slots read
   rw [List.length_map,List.length_range] at len
-  refine ⟨d,ms,dir,rfl,by rw [List.length_map]; omega,?_,?_⟩
+  refine ⟨d,dir,by omega,?_,?_⟩
   · intro es indexed
     simpa [indexed] using checked valid
   intro i m slot
@@ -91,6 +92,19 @@ theorem providers {decode b fs base whole mode files} (ok : members b fs base wh
   cases last
   exact ⟨rfl,⟨d,h,dir,by omega,head,external_file external⟩,
     u,by simpa using unit,rfl⟩
+
+theorem providers {decode b fs base whole mode files} (ok : members b fs base whole mode decode = .ok files) :
+    ∃ d ms, directory b whole = .ok d ∧ files = ms.map Ar.Member.data ∧
+      d.start + files.length*60 = b.size ∧
+      (∀ es, d.index = some es → es = Ar.expected ms) ∧
+      ∀ i m, ms[i]? = some m →
+        m.offset = d.start + i*60 ∧ Physical b fs whole i m.data ∧
+        ∃ u, decode (base+i) m.data mode = .ok u ∧
+          m.object = Ar.published mode u.object := by
+  obtain ⟨ms,read,last⟩ := bind_read ok
+  cases last
+  obtain ⟨d,dir,len,index,physical⟩ := table read
+  exact ⟨d,ms,dir,rfl,by simpa using len,index,physical⟩
 
 theorem occurrence {decode b fs base whole mode files i data}
     (ok : members b fs base whole mode decode = .ok files) (slot : files[i]? = some data) :

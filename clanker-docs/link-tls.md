@@ -423,7 +423,8 @@ The [replay](../verification/link_dynamic_tls_properties.py) links
 GCC and Clang objects with branch, return and full protection.
 It checks the properties against GNU ld, including the upper half
 of a stack request and the difference between collected code and
-an unextracted archive member. It exercises GD, IE and TLSDESC
+an unextracted member of a regular or [thin archive](link-unwind.md#indexed-rust-libraries).
+It exercises GD, IE and TLSDESC
 libraries with GNU ld and Bald and retries a
 throwing C++ thread-local initializer on a worker thread. The
 programs run with lazy, immediate and repeated binding. The tests

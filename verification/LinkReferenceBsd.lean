@@ -107,12 +107,16 @@ def member (decode : Ar.Reader) (mode : ReadMode) (base : Nat) (x : Nat × Heade
   let u ← decode (base+x.1) x.2.data mode
   return ⟨x.2.offset,x.2.data,Ar.published mode u.object,x.2.label⟩
 
-def members (b : ByteArray) (base : Nat) (whole : Bool) (mode : ReadMode)
-    (decode : Ar.Reader) : ResultOf (List ByteArray) := do
+def indexedMembers (b : ByteArray) (base : Nat) (whole : Bool) (mode : ReadMode)
+    (decode : Ar.Reader) : ResultOf (List Header × List Ar.Member) := do
   let d ← directory b whole
   let hs ← rows b d
   let ms ← hs.indexed.mapM (member decode mode base)
   need (d.entries.all fun es => decide (canonical d.order es = canonical d.order (Ar.expected ms))) "BSD archive index mismatch"
-  return hs.map Header.data
+  return (hs,ms)
+
+def members (b : ByteArray) (base : Nat) (whole : Bool) (mode : ReadMode)
+    (decode : Ar.Reader) : ResultOf (List ByteArray) := do
+  return (← indexedMembers b base whole mode decode).1.map Header.data
 
 end LinkReference.Bsd

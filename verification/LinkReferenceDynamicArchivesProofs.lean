@@ -2,7 +2,7 @@ import LinkReferenceDynamicArchives
 import LinkReferenceArchive
 import LinkResolveArchive
 
-/-! Relate each selected position to an actual GNU member, including
+/-! Relate each selected position to a physical archive member, including
 the ELF symbol declarations which caused extraction. -/
 namespace LinkReference.Dynamic.Archives
 open LinkObjects LinkResolve Relr.Elf Relr.Elf.Objects
@@ -39,6 +39,46 @@ theorem physical {b base ms i m} (ok : members b base = .ok ms) (atSlot : ms[i]?
   cases d
   exact ⟨_,_,f,span,read,eq,by rw [eq]; rfl⟩
 
+private theorem position {a base ms i m} (ok : indexedMembers a base = .ok ms)
+    (atSlot : ms[i]? = some m) :
+    a.Physical false i m.data ∧ ∃ u, decode (base+i) m.data .runtime = .ok u ∧
+      m.object = Ar.published .runtime u.object := by
+  cases a with
+  | regular b =>
+    obtain ⟨entries,names,start,head,chain,_⟩ := indexed ok
+    obtain ⟨lo,next,u,span,dec,eq⟩ := chain.member atSlot
+    exact ⟨⟨names,start,m.offset,next,m.name,.inl ⟨entries,head⟩,lo,span⟩,u,dec,eq⟩
+  | thin b fs =>
+    obtain ⟨_,_,_,_,rows⟩ := Thin.table ok
+    exact (rows i m atSlot).2
+  | bsd b =>
+    obtain ⟨⟨hs,slots⟩,read,last⟩ := bind_read ok
+    cases last
+    obtain ⟨d,head,chain,scan,_⟩ := Bsd.table read
+    obtain ⟨len,rows⟩ := read_slots scan
+    have lt := (List.getElem?_eq_some_iff.mp atSlot).choose
+    have h : i < hs.length := by simpa [len] using lt
+    have row := List.getElem?_eq_getElem h
+    obtain ⟨_,pos,step⟩ := rows i (i,hs[i]) (by simp [List.indexed,List.getElem?_indexedFrom,row])
+    rw [atSlot] at pos
+    cases pos
+    obtain ⟨u,dec,eq⟩ := bind_read step
+    cases eq
+    exact ⟨⟨d,hs,hs[i],head,chain,row,rfl⟩,u,dec,rfl⟩
+
+/-- Every slot in a runtime archive has a physical witness, even if
+the member lives in a separate file or in a nested GNU archive. -/
+theorem memberInput {a base ms i m} (ok : indexedMembers a base = .ok ms)
+    (atSlot : ms[i]? = some m) :
+    a.Physical false i m.data ∧ ∃ f, readInfoAs 8 1 m.data = .ok f ∧
+      m.object = Ar.published .runtime (declarations (base+i) f) ∧
+      m.object.fileSlot = some (base+i) := by
+  obtain ⟨source,u,dec,eq⟩ := position ok atSlot
+  obtain ⟨f,read,dec⟩ := bind_read dec
+  obtain ⟨_,_,dec⟩ := bind_read dec
+  cases dec
+  exact ⟨source,f,read,eq,by rw [eq]; rfl⟩
+
 def FromMember (ms : List Ar.Member) (o : Object) (b : ByteArray) : Prop :=
   ∃ i m, o.fileSlot = some i ∧ ms[i]? = some m ∧ m.object = o ∧ m.data = b
 
@@ -53,6 +93,20 @@ theorem slot {ms o b} (ok : materialize ms o = .ok b) : FromMember ms o b := by
       exact ⟨i,m,hi,hm,of_decide_eq_true (checked same),rfl⟩
     · cases ok
   · cases ok
+
+/-- Pooling earlier and later archives for LLD keeps each selected
+member tied to the original ELF declarations and file snapshot. -/
+theorem selectedInput {a ms pre post o b i} (read : indexedMembers a pre.length = .ok ms)
+    (source : FromMember (pre ++ ms ++ post) o b)
+    (selected : o.fileSlot = some (pre.length+i)) (inside : i < ms.length) :
+    a.Physical false i b ∧ ∃ f, readInfoAs 8 1 b = .ok f ∧
+      o = Ar.published .runtime (declarations (pre.length+i) f) := by
+  obtain ⟨j,m,pos,found,rfl,rfl⟩ := source
+  have eq := Option.some.inj (pos.symm.trans selected)
+  rw [eq,List.getElem?_append_left (by simp [inside]),List.getElem?_append_right (by omega),
+    Nat.add_sub_cancel_left] at found
+  obtain ⟨phys,f,file,obj,_⟩ := memberInput read found
+  exact ⟨phys,f,file,obj⟩
 
 inductive Ordered (ms : List Ar.Member) : List Object → List ByteArray → Prop where
   | nil : Ordered ms [] []
