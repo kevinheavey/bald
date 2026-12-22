@@ -51,8 +51,8 @@ def incoming (j : Job) (rs : List Fixup) :=
 register value. Check the entry, function definitions and all live
 operands, including section symbols with an explicit addend. For a
 GOT32_PCREL operand, A displaces the slot, not the pointer in it. -/
-def alternateEntry (j : Job) (rs : List Fixup) (owner off : Nat) : Bool :=
-  let inside := fun id (v : Int) => id == owner && decide (↑off ≤ v ∧ v < ↑off + 4)
+def alternateEntry (j : Job) (rs : List Fixup) (owner off : Nat) (width := 4) : Bool :=
+  let inside := fun id (v : Int) => id == owner && decide (↑off ≤ v ∧ v < ↑off + ↑width)
   inside j.start.sectionId j.start.value ||
     (j.source.input.regular.any fun o => o.defs.any fun d =>
       d.kind == 2 && inside d.sectionId d.value) ||

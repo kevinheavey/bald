@@ -537,7 +537,7 @@ gp and initializes it to a live definition of `__global_pointer$`.
 Use an unrelaxable sequence for that initialization. The default is
 `--no-relax-gp`. The linker does not invent a gp value.
 
-A group needs matching hinted integer loads, stores, ADDI or ADDIW
+A straight-line group needs matching hinted integer loads, stores, ADDI or ADDIW
 and a final use that overwrites the high register. A store cannot
 use the high value as its data. All anchored PC-relative lows must
 participate. Stack saves (SW, SD, C.SWSP or C.SDSP) may separate the
@@ -562,6 +562,17 @@ upper instruction as placement changes. The
 reads each rebased instruction from the final ELF, proves that the opcode
 and data registers are preserved and recovers the target address modulo
 2⁶⁴ from the new base and signed immediate.
+
+GCC can also hoist a missing weak function's LUI into a saved register
+before a loop. The [control-flow check](../verification/LinkReferenceRiscVFlow.lean)
+traces both arms of each local conditional branch until the register is
+restored from the stack. The low ADDI may run repeatedly. Its incoming
+edges must come from within the checked region. An entry from elsewhere,
+a use of the register outside a matching low or an unknown exit keeps
+the upper instruction. The [proofs](../verification/LinkReferenceRiscVFlowProofs.lean)
+cover successors, fallthrough, incoming edges, load operands and the
+matching low instructions. The [tests](../verification/link_arch_schedule.py)
+exercise the loop and independent arithmetic with both instruction widths.
 
 A [fixed transfer](../verification/LinkReferenceRiscVImplicit.lean)
 without a relocation keeps the original distance between its endpoints.

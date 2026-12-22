@@ -45,6 +45,12 @@ def View.width (v : View) (e : RiscV.Edit) (pc : Nat) : Option Nat := do
     let inst ← v.read pc (if w % 4 == 3 then 4 else 2)
     let c := r.flags % 2 == 1
     let rd := r.original / 128 % 32
+    -- A hoisted LUI may be followed immediately by the first
+    -- transfer of its checked loop. The final edge checks use the
+    -- observed target, including after any call shortening.
+    if r.code == 26 && ([0x63,0x6f,0x17].contains (w%128) ||
+        (c && [0xa001,0xc001,0xe001].contains (w &&& 0xe003)) ||
+        RiscV.Flow.literal r inst == .next) then return 0
     if RiscV.stackSave c rd inst || RiscV.Arithmetic.independent c rd inst then return 0
   if r.width == 8 && w%128 == 0x6f then return 4
   guard (w%4096 == r.original%4096)

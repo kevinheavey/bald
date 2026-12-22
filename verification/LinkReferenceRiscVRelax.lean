@@ -1,4 +1,4 @@
-import LinkReferenceRiscVBase
+import LinkReferenceRiscVFlow
 
 /-! Relayout for variable-width relaxation and mandatory ALIGN padding.
 Every edit is expressed in the original section's coordinates. -/
@@ -102,7 +102,7 @@ private def propose (j : Job) (rs : List Fixup) (gp : Bool) (r : Fixup) : Option
       !j.parts.any (fun p => p.block.id == r.owner && partPermissions p == 5) ||
       pinned j rs r then none
   else if n == 0 then
-    if let some lows := consumers j rs r then some ⟨r,0,lows,gp⟩
+    if let some lows := consumers j rs r <|> Flow.consumers j rs r then some ⟨r,0,lows,gp⟩
     else if compressible r then some {site := r, kept := 2} else none
   else if r.code == 24 && !immediateLow j rs r then none
   else some {site := r, kept := n}

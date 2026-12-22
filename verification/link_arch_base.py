@@ -6,7 +6,7 @@ import shutil
 from link_arch_audit import audit_damage, stripped
 from link_arch_frames import functions, read_frames
 from link_arch_riscv import rv_object
-from link_arch_schedule import arithmetic
+from link_arch_schedule import arithmetic, loops
 from link_arch_tools import execute, reference, signed, word
 from link_reference_tools import at, require, run
 
@@ -328,4 +328,5 @@ def bases(args):
     stack_saves(args, qemu)
     stack_frames(args, qemu)
     arithmetic(args)
+    loops(args)
     print("RISC-V x0 and gp relaxation, signed limits and multiple low users passed")

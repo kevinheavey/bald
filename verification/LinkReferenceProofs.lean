@@ -53,6 +53,7 @@ import LinkReferenceArchScriptProofs
 import LinkReferenceRiscVMetadataProofs
 import LinkReferenceRiscVControlProofs
 import LinkReferenceRiscVRangeProofs
+import LinkReferenceRiscVFlowProofs
 import LinkReferenceRiscVReturnProofs
 import LinkReferenceIntervals
 import LinkReferenceSequenceProofs
@@ -111,6 +112,9 @@ run_cmd do
       ``RiscV.Attributes.agreement, ``RiscV.Attributes.permitted,
       ``RiscV.anchor_exact, ``RiscV.address_read, ``RiscV.address_image,
       ``RiscV.jal_read, ``RiscV.pair_read, ``RiscV.return_pc,
+      ``RiscV.Flow.selected, ``RiscV.Flow.entry, ``RiscV.Flow.closed,
+      ``RiscV.Flow.predecessor, ``RiscV.Flow.incoming_edge,
+      ``RiscV.Flow.fixed_entry, ``RiscV.Flow.matching, ``RiscV.Flow.restores,
       ``RiscV.arithmetic_operands, ``RiscV.stack_operands, ``RiscV.no_incoming, ``RiscV.incoming_advance,
       ``RiscV.rebased_read, ``RiscV.choice_exact, ``RiscV.relative_read, ``RiscV.relative_image,
       ``RiscV.immediate16_read, ``RiscV.GotRelax.matched, ``RiscV.GotRelax.selected,
