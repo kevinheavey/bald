@@ -96,6 +96,21 @@ fn gnu_defsym_weak_reference_requires_an_archive_target_through_an_alias_chain()
     );
 }
 
+/// `--defsym=t=t2` replaces every definition of `t`, so an object with its own
+/// copy (a COMDAT, as C++ inline functions are, or a common) reaches `t2` too.
+/// Bald redirected only the objects that left `t` undefined.
+#[test]
+fn gnu_defsym_alias_replaces_an_objects_own_definition() {
+    let Some(t) = mingw(&[]) else { return };
+    gcc(
+        &t,
+        "m",
+        "__declspec(selectany) int t = 1;\nint t2 = 20;\n__attribute__((common)) int c;\nint c2 = 22;\n\
+         int *volatile p = &t, *volatile q = &c;\nint start(void) { return *p + *q; }\n",
+    );
+    check_exit(&t, &["-e", "start", "--defsym=t=t2", "--defsym=c=c2", "m.o"], 42, "GNU ld applies --defsym everywhere");
+}
+
 /// A `--defsym` definition is in GNU ld's symbol table before any archive is
 /// searched, so no archive member is extracted for the name it defines and its
 /// expression's symbol is a reference: the image imports `t2` only and the call

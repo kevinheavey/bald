@@ -1354,7 +1354,9 @@ prefix and takes three bytes when replaced by a NOP.
 - GNU PE links also accept `/EXPORT:` and `-EXPORT:` directives (LLVM
   grammar); lowercase `-export` uses GNU's DEF grammar.
 - GNU `--defsym` takes only `name=value` (32-bit) and `name=other`, the
-  last assignment to a name winning; other expressions are refused.
+  last assignment to a name winning; other expressions are refused. Either
+  replaces every definition of `name`, for the defining object's own
+  references too (its debug info still describes the original).
 - `/LLDMAP` (and GNU `-Map`) writes lld's map; `/MAP` writes link.exe's
   format (`/MAPINFO:EXPORTS`). Addresses are bald's: it keeps `.idata`,
   `.edata` and `.bss` in sections of their own.
