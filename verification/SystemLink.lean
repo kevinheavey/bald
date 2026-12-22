@@ -1,6 +1,7 @@
 import SystemLinkAudit
 import SystemLinkLower
 import SystemLinkAdjust
+import SystemLinkLazy
 
 /-! The whole link of already opened inputs. -/
 namespace SystemLink
@@ -20,7 +21,7 @@ def roots (o : Options) : List String :=
 
 /-- Choose the files and definitions of the link. -/
 def select (o : Options) (inputs : List Input) : Result Resolved := do
-  Resolved.run inputs (roots o) o.multiple
+  if o.lazy then Lazy.run inputs (roots o) o.multiple else Resolved.run inputs (roots o) o.multiple
 
 def prepare (o : Options) (inputs : List Input) : Result Image := do
   let r ← (← select o inputs).adjust o

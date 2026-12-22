@@ -14,8 +14,8 @@ open SystemLink (Input Options)
 /-- Options that only fixed-address links or the older dynamic command
 understand. -/
 private def unsupported := ["--script","--extend-branches",
-  "--optimize-layout","--relax-gp","--no-relax-gp","--relax-fast","--no-fortran-common","--archive-mode","--flavor",
-  "--default-version","--host","--glibc","--rust-std","--runtime-library","--repair"]
+  "--optimize-layout","--relax-gp","--no-relax-gp","--relax-fast","--no-fortran-common","--archive-mode",
+  "--default-version","--host","--glibc","--rust-std","--runtime-library"]
 
 /-- Read the version script and the patterns of names to export. -/
 private def scripts [Disk m] (l : Command.Loading) :
@@ -51,6 +51,7 @@ def settings [Disk m] (j : Job) : m Options := do
   let name := fun (s : LinkObjects.SymbolName) => SystemLink.ofLetters s.bytes
   return {
     output := j.output
+    lazy := j.options.flavor == some .lld
     kind := match j.kind with
       | .executable | .dynamic => .exec
       | .pie | .staticPie => .pie

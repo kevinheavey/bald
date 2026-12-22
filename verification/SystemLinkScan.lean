@@ -153,6 +153,7 @@ def moves (k : Key) : Bool :=
 def threadLocal (k : Key) : Bool :=
   p.kind k == 6 || match p.place k with
     | .inside f n _ => p.link.source.files[f]!.sections[n]!.tls
+    | .layout => p.label k == moduleBase
     | _ => false
 
 private def addSlot (s : Slot) (k : Key) : Plan :=

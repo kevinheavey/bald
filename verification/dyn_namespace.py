@@ -9,7 +9,6 @@ import sys
 import tempfile
 
 from lean_replay import lean_command
-from link_dynamic_code import build
 from link_reference_tools import assemble, require, run
 
 
@@ -71,10 +70,10 @@ def inspect(path):
     return dict(syms=syms, sites=sites, jumps=jumps, calls=calls)
 
 
-def images(ref, tool):
+def images(tool):
     files = {}
 
-    def library(name, source, deps=(), version=None, now=False, runtime=()):
+    def library(name, source, deps=(), version=None, now=False):
         path = name+".so"
         args = ["--hash-style=both", "-z", "relro", "-z", "now" if now else "lazy", "-rpath",
                 "$ORIGIN", "--no-as-needed", "-shared", "-soname", path]
@@ -83,9 +82,7 @@ def images(ref, tool):
             Path(script).write_text(version+" { global: ns4_alpha; ns4_beta; ns4_cell; };")
             args += ["--version-script="+script]
         args += [assemble(name, source), *(x+".so" for x in deps)]
-        if tool == ref and runtime:
-            args += ["--runtime", *(x+".so" for x in runtime)]
-        build(tool, ref, path, args)
+        run(tool, "-o", path, *args)
         files[path] = inspect(path)
 
     for name in ["red", "blue", "weak", "other", "fallback"]:
@@ -100,7 +97,7 @@ def images(ref, tool):
     library("carrier", data("sentinel", "1"), ["red"])
     for name in ["first", "second"]:
         library(name, functions(CODES[name], False)+data("ns4_cell", CODES[name]),
-                ["shared"], "V1", runtime=["fallback"])
+                ["shared"], "V1")
     return files
 
 
@@ -237,7 +234,7 @@ def histories(files):
                        close("red", 1), close("red", 1), a(3, "loose"), close("loose", 3)], [], [41]
 
 
-def controls(ref, tool, files):
+def controls(tool, files):
     load_client = load("client")
     call_client = call(files, "client", 1, 0)
     trace = [load_client, close("client", 1), load_client]
@@ -258,16 +255,16 @@ def controls(ref, tool, files):
         absent = {n: im for n, im in files.items() if n != "fallback.so"}
         script = [load("red", "global"), load_client, close("red", 1)]
         require(compare(absent, script, [], [])[1]["event"] == "failed", "missing library")
-        build(tool, ref, provider, ["-shared", "-soname", str(provider),
-                                    "--version-script=other.so.map", "fallback.o"])
+        run(tool, "-o", provider, *["-shared", "-soname", str(provider),
+                                   "--version-script=other.so.map", "fallback.o"])
         result = compare(files, script, [], [])
         require(result[1]["reason"] == "missing provider version", result)
     finally:
         Path("saved").replace(provider)
 
 
-def matrix(ref, tool):
-    files = images(ref, tool)
+def matrix(tool):
+    files = images(tool)
     count = 0
     slots = 0
     for label, ops, policy, answers in histories(files):
@@ -283,7 +280,7 @@ def matrix(ref, tool):
             require([snapshot["event"] for snapshot in trace[:3]] == ["failed", "opened", "failed"], trace)
         count += len(trace)
         slots += sum(len(f["slots"]) for s in trace for f in s["frames"])
-    controls(ref, tool, files)
+    controls(tool, files)
     print(f"{tool} matched glibc across {count} operation prefixes and {slots} relocation words")
 
 
@@ -298,7 +295,7 @@ def main():
         tools.append(args.bald.resolve())
     for tool in tools:
         with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
-            matrix(ref, tool)
+            matrix(tool)
 
 
 if __name__ == "__main__":

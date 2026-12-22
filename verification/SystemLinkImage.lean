@@ -53,6 +53,7 @@ def boundary (name : String) : Nat :=
   | "__rela_iplt_start" => if x.plan.options.static then l.addr ".rela.plt" else 0
   | "__rela_iplt_end" => if x.plan.options.static then l.stop ".rela.plt" else 0
   | "__GNU_EH_FRAME_HDR" => l.addr ".eh_frame_hdr"
+  | "_TLS_MODULE_BASE_" => l.template
   | _ =>
     match name.dropPrefix? "__start_", name.dropPrefix? "__stop_" with
     | some s, _ => l.addr s.toString

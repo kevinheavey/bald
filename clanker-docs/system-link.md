@@ -172,6 +172,15 @@ three differences:
   example `.comment`, probe notes and the `.rustc` metadata of a Rust `dylib`.
 - `--as-needed` keeps a library when it defines a name that is strongly
   referenced at that point, as in GNU ld.
+- `--flavor ld.lld` searches [in LLD's order](../verification/SystemLinkLazy.lean).
+  An archive offers its members when it is read, and a strong reference before
+  or after it takes one at once. A library stays if any object needs it. A test
+  compares all orders of an object, two archives and a library with both linkers.
+- A thin archive can list members of a regular archive. GNU ld and Bald
+  read these too, but LLD does not.
+- `--repair PREVIOUS` updates an earlier file and prints the number of
+  stores. [LinkDeltaSystem](../verification/LinkDeltaSystem.lean) proves that
+  the result or error equals that of a new link, whatever the earlier file holds.
 - Data that a non-PIC program reads from a library is copied. All names of
   the same library address share the copy, as in LLD and Bald. GNU ld only
   joins weak aliases, so a strong alias still names the library's own data there.

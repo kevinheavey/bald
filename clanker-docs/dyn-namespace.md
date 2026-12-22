@@ -200,11 +200,11 @@ the reference linker from the repository root.
 ```sh
 export LEAN_PATH=$(mktemp -d)
 (cd verification && python3 ../scripts/compile-lean.py --deps \
-    --exe DynNamespaceReplay --exe LinkReferenceDynamicMain DynNamespaceLookupLifetime DynNamespaceWorldHistory)
+    --exe DynNamespaceReplay --exe LinkReferenceLinker DynNamespaceLookupLifetime DynNamespaceWorldHistory)
 export BALD_LEAN_BIN="$LEAN_PATH"
-python3 verification/dyn_namespace.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
-python3 verification/dyn_namespace_lookup.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
-python3 verification/dyn_namespace_world.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
+python3 verification/dyn_namespace.py "$LEAN_PATH/LinkReferenceLinker" --bald target/debug/bald-elf
+python3 verification/dyn_namespace_lookup.py "$LEAN_PATH/LinkReferenceLinker" --bald target/debug/bald-elf
+python3 verification/dyn_namespace_world.py "$LEAN_PATH/LinkReferenceLinker" --bald target/debug/bald-elf
 "$LEAN_PATH/DynNamespaceReplay" path/to/namespace.json
 ```
 

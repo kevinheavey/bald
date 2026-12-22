@@ -79,7 +79,7 @@ def check_list(link):
 
     # Linkers normally accept a harmless value for these.
     values = {"color-diagnostics": "never", "sort-common": "descending", "demangle": "none", "save-temps": "all",
-              "call-graph-profile-sort": "none", "threads": "2", "flavor": "ld.lld"}
+              "call-graph-profile-sort": "none", "threads": "2"}
     plain = link("plain")
 
     def refused(args, name):

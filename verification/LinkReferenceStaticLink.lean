@@ -410,7 +410,7 @@ abbrev Finish := ByteArray → ResultOf LinkFinish.Outcome
 
 /-- Update a previous file and finish it again. The report counts the
 stores in the loaded part, and one more if the rest has to change. -/
-private def repaired (prior : String) (initial : C) (writer : LinkDelta.Repair C E) (e : E) (finish : Finish) :
+def repaired (prior : String) (initial : C) (writer : LinkDelta.Repair C E) (e : E) (finish : Finish) :
     IO LinkFinish.Outcome := do
   let b ← IO.FS.readBinFile prior
   let update := fun old => IO.ofExcept (writer ⟨some old,initial⟩ e)

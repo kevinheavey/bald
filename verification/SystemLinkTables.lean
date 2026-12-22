@@ -87,7 +87,8 @@ private def copyRows (p : Plan) (i : Nat) : List Row :=
       -- The program's own definition keeps the name.
       match (r.index[s.name]?).map fun k => (r.globals[k]!).owner with
       | some (Owner.regular ..) => false
-      | some (Owner.shared l _) => l == c.library
+      -- Another library's symbol of this name and version comes first.
+      | some (Owner.shared l i) => l == c.library || r.libraries[l]!.symbols[i]!.version != s.version
       | _ => true).map fun s =>
         ⟨s.name,s.binding,s.kind,s.visibility,s.size,.copy i,s.version.map (c.library,·),none,true⟩
 

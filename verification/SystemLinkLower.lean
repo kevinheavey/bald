@@ -90,7 +90,7 @@ def single (target : Nat → Target) (r : Reloc) : Option Change := do
       | 45 => apxForm 0x8d (before c r.offset 4)
       | 50 => evexForm (before c r.offset 6)
       | _ => none
-    return .of f r ((target r.symbol).name == "_TLS_MODULE_BASE_")
+    return .of f r ((target r.symbol).name == moduleBase)
 
 /-- Codes that need a loader, or a module base that has been rewritten.
 Other accesses in an unknown form can still read a GOT entry. -/

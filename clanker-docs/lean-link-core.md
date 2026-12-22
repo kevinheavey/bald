@@ -59,8 +59,9 @@ is skipped, as in LLD's ELF linker. A linker reads the members' own symbols.
 - COFF names in that member end with NUL instead.
 - BSD names have no terminator. Longer ones precede the contents of the member,
   padded with NULs. Darwin's `ar` pads contents too, and that padding stays.
-- Thin archives inside thin archives, which GNU `ar` writes as `/POSITION:OFFSET`,
-  are an error.
+- GNU `ar` writes `/POSITION:OFFSET` in a thin archive for a member of another
+  archive. `Archive.load` returns the member whose header is at that offset.
+  If the other archive is thin too, that is an error.
 
 ## Names and files
 

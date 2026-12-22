@@ -90,22 +90,23 @@ and no profiles. [One set of stages](system-link.md) links dynamic output,
 static PIEs and static programs with a C library. Freestanding static
 executables, placement scripts and other architectures still use separate
 stages, which stream 10's theorems are about.
-The older dynamic command keeps its own stages and picks among special
-profiles, such as TLS provider, TLS consumer, glibc startup and language
-library. Only its tests, audits and proofs use them.
+The linker has no profiles and does everything that the
+[older dynamic command](link-dynamic.md) can. That command remains as an
+auditor of other linkers' images. Its models of a link still use profiles, such as
+TLS provider, TLS consumer, glibc startup and language library.
 
 **Next**
 - Share symbol resolution, GC and section placement between static
   executables and the system link stages.
-- Turn the dynamic profiles into features of one job, one at a time. Retire
-  each profile once the general path passes its tests.
-- Retire the synthesized glibc startup stub and the fixed import list in
-  `LinkReferenceDynamicLibcInput.lean`. System links need neither, but the
-  C++, Rust and TLS proofs and tests of the old command still use them.
-- Give system links the features that only the old dynamic command has
-  before moving its tests over.
-- Move the tests off the two older front ends, `LinkReferenceMain` and
-  `LinkReferenceDynamicMain`, except where they audit another linker's output.
+- Base the `--compare` audits on a planned `SystemLink.Image` instead of a
+  profile, one aspect at a time. About 100 test scripts and the C++, Rust and TLS proofs
+  depend on the profiles. Start with `--compare-got` and `--compare-plt`, which
+  need the least. Then remove each profile that no audit uses.
+- With the last startup audit, remove the synthesized glibc stub and the
+  fixed import list in `LinkReferenceDynamicLibcInput.lean`.
+- Move the remaining tests off `LinkReferenceMain` and `LinkReferenceDynamicMain`
+  where they do not audit another linker's output. Those left either damage an image to
+  test the older audit, or expect its stricter input checks.
 
 **Done when** one command handles every output kind and accepts the options
 drivers pass, no profile dispatch remains, and a new reader can follow a link from input to output.

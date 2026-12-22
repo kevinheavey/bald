@@ -32,10 +32,10 @@ DEFAULT = "RTLD_DEFAULT"
 NEXT = "RTLD_NEXT"
 
 
-def images(tool, ref):
+def images(tool):
     files = {}
 
-    def link(tag, body, deps=(), version=None, extra=(), flags=(), runtime=()):
+    def link(tag, body, deps=(), version=None, extra=(), flags=()):
         name = tag+".so"
         args = ["--hash-style=both", "-z", "relro", "-z", "lazy", "-rpath", "$ORIGIN",
                 "--no-as-needed", "-shared", "-soname", name]
@@ -44,8 +44,6 @@ def images(tool, ref):
             path.write_text(version)
             args += ["--version-script", path]
         inputs = [assemble(tag, WRAPPER+body), *extra, *(x+".so" for x in deps)]
-        if runtime and tool == ref:
-            inputs += ["--runtime", *(x+".so" for x in runtime)]
         run(tool, "-o", name, *flags, *args, *inputs)
         files[name] = inspect(name)
 
@@ -55,11 +53,11 @@ def images(tool, ref):
          version="API_1 {}; API_2 {} API_1;")
     link("hub", CALLS, ("red", "blue", "variants"))
     link("pair", "", ("red", "blue"))
-    link("wrap", "", ("pair",), runtime=("red", "blue"))
+    link("wrap", "", ("pair",))
     link("mix", "", ("red", "pair", "blue"))
-    link("hood", "", ("hub", "pair"), runtime=("red", "blue", "variants"))
-    link("wings", "", ("wrap", "blue"), runtime=("pair", "red"))
-    link("across", "", ("blue", "wrap"), runtime=("pair", "red"))
+    link("hood", "", ("hub", "pair"))
+    link("wings", "", ("wrap", "blue"))
+    link("across", "", ("blue", "wrap"))
     link("caller", "")
     for tag, flags in [("bound", ["-Bsymbolic"]), ("partial", ["-Bsymbolic-functions"])]:
         link(tag, functions(80, False)+data("ns4_word", 80), ("red",),
@@ -181,7 +179,7 @@ def main():
     args = parser.parse_args()
     for tool in (args.reference.resolve(), "ld.bfd", "ld.lld", args.bald.resolve()):
         with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
-            exercise(images(tool, args.reference.resolve()))
+            exercise(images(tool))
     print("Matched handle, RTLD_DEFAULT and RTLD_NEXT addresses, dlvsym versions and provider lifetime")
 
 

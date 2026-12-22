@@ -72,6 +72,10 @@ def referenceName (name : String) : String :=
   | (_,none) => name
   | (base,some v) => base ++ "@" ++ v
 
+/-- The start of thread-local storage, for local dynamic access through a
+TLS descriptor. -/
+def moduleBase := "_TLS_MODULE_BASE_"
+
 /-- Names given by the layout unless an object defines them. Shared
 libraries can export their own `_end`, which must not be used. -/
 def layoutNames : List String :=
@@ -79,7 +83,7 @@ def layoutNames : List String :=
    "_etext", "etext", "__etext", "_edata", "edata", "__bss_start", "_end", "end",
    "__preinit_array_start", "__preinit_array_end", "__init_array_start", "__init_array_end",
    "__fini_array_start", "__fini_array_end", "__GNU_EH_FRAME_HDR",
-   "__rela_iplt_start", "__rela_iplt_end"]
+   "__rela_iplt_start", "__rela_iplt_end", moduleBase]
 
 /-- The more restrictive of two ELF visibilities. -/
 def strict (a b : Nat) : Nat := if a == 0 then b else if b == 0 then a else min a b
@@ -307,13 +311,16 @@ def identifier (s : String) : Bool :=
     let first := fun (c : Char) => c.isAlpha || c == '_'
     first c && cs.all fun c => first c || c.isDigit
 
+def finish (r : Resolved) : Resolved :=
+  let sections := r.files.foldl (init := {}) fun set f =>
+    f.sections.foldl (init := set) fun set s => if s.alloc && identifier s.name then set.insert s.name else set
+  {r with globals := r.globals.map (reserve sections)}
+
+/-- Resolve in GNU ld's order: search an archive once, where it stands. -/
 def run (inputs : List Input) (roots : List String) (multiple := false) : Result Resolved := do
   let table ← Table.need {} (roots.map fun name => ⟨name,0,true,true⟩)
   let c ← Choosing.search.run {table, multiple} (inputs.map Input.pools)
-  let r := collect c roots
-  let sections := r.files.foldl (init := {}) fun set f =>
-    f.sections.foldl (init := set) fun set s => if s.alloc && identifier s.name then set.insert s.name else set
-  return {r with globals := r.globals.map (reserve sections)}
+  return (collect c roots).finish
 
 end Resolved
 end SystemLink

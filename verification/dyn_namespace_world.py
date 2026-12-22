@@ -214,7 +214,7 @@ def main():
     args = parser.parse_args()
     for tool in (args.reference.resolve(), "ld.bfd", "ld.lld", args.bald.resolve()):
         with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
-            exercise(images(tool, args.reference.resolve()))
+            exercise(images(tool))
     print("Matched separate dlmopen mappings, addresses, words, cache states, retirement and ID reuse")
 
 

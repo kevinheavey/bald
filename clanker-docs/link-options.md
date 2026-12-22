@@ -15,6 +15,7 @@ next argument. An unknown option is an error, and so is each one under
 Inputs and search: `(` `)` `start-group` `end-group` `start-lib` `end-lib` `as-needed` `no-as-needed`
 `whole-archive` `no-whole-archive` `push-state` `pop-state` `Bstatic` `Bdynamic` `dn` `dy` `call_shared`
 `non_shared` `L` `l` `library` `library-path` `nostdlib` `sysroot` `m` `format` `b` `oformat` `architecture`
+`flavor`
 
 Kind of output: `o` `output` `shared` `Bshareable` `pie` `no-pie` `nopie` `pic-executable` `no-pic-executable`
 `static` `no-dynamic-linker` `dynamic-linker` `r` `relocatable` `e` `entry` `image-base` `Ttext-segment` `eh-frame-hdr`
@@ -49,6 +50,7 @@ Details that differ from GNU ld or LLD:
   other warning exists.
 - With `--unresolved-symbols=ignore-all` and similar options, missing names count as
   weak ones. Their address is zero, unless the loader finds a definition.
+- `--flavor ld.lld` searches archives [in LLD's order](system-link.md).
 
 ## Accepted without effect
 
@@ -119,7 +121,7 @@ other output they are an error.
 
 - [Linker scripts](link-reference.md#script-placement): `T` `script`
 - RISC-V relaxation through the global pointer: `relax-gp` `no-relax-gp`
-- [Archive and COMMON rules](link-reference.md) of a given linker: `flavor` `no-fortran-common`
+- [COMMON rules](link-reference.md) of a given linker: `no-fortran-common`
 
 ## Out of scope
 

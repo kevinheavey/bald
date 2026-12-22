@@ -74,6 +74,11 @@ def written():
     Path("sub", "outer.a").unlink(missing_ok=True)
     run("ar", "rcT", "sub/outer.a", "one.o")
     require(read("sub/outer.a")[0][2:] == ("sub/../one.o", Path("one.o").read_bytes()), "thin path")
+    # GNU ar lists the members of an archive that it adds to a thin one.
+    run("ar", "rcT", "nested.a", "one.o", "ar.a")
+    rows = read("nested.a")
+    require([r[2] for r in rows] == ["./one.o"]+[f"./ar.a({Path(f).name})" for f in files], rows)
+    require([r[3] for r in rows] == [Path(f).read_bytes() for f in ["one.o", *files]], "nested.a")
 
     coff = objects("x86_64-w64-mingw32-gcc")
     run("llvm-lib", "/out:coff.lib", *coff)

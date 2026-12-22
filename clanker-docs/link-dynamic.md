@@ -1,8 +1,12 @@
 # Dynamic ELF output from Lean
 
-This is the profile-based linker with its own small option set. To use
-the real `libc.so.6`, the C startup files and the command that `gcc`
-passes to its linker, see [system links](system-link.md).
+This older command audits images from Bald and other linkers against a
+model of the link. Each kind of image, or *profile*, has its own model. To
+link, use [the linker command](system-link.md), which takes what `gcc` passes
+to its linker and has no profiles. It links every valid input in the tests of
+this command, with two exceptions that GNU ld refuses as well: a library without
+section headers, and a C++ object that needs `__dso_handle` but has no startup files. These models are stricter about C++ and TLS input.
+They refuse damaged tables that linkers normally copy unread.
 
 For thread-local variables, see [dynamic TLS providers](link-tls.md#dynamic-providers),
 [TLS consumers](link-tls.md#dynamic-consumers),

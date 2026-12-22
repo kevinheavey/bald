@@ -32,6 +32,8 @@ structure Definition where
   deriving Repr, Inhabited
 
 structure Options where
+  /-- Search archives and optional libraries in LLD's order. -/
+  lazy : Bool := false
   output : String := "a.out"
   kind : Output := .exec
   interp : Option String := none

@@ -5,6 +5,7 @@ linked by the reference, GNU ld, LLD and Bald, and all four must behave alike.
 """
 
 import argparse
+import itertools
 from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
@@ -264,6 +265,27 @@ def compare(bench, where, make, args=(), envs=({},), skip=()):
     return where/"reference.out"
 
 
+# Local dynamic access names the whole block of thread-local storage.
+MODULE = r"""
+#include <pthread.h>
+#include <stdio.h>
+static __thread int count = 3, table[5] = {1, 2};
+static __thread long total;
+__attribute__((noinline)) int step(int n) {
+    count += n; table[1] += count; total += table[1];
+    return count + table[1] + total;
+}
+static void *thread(void *p) { printf("%d\n", step(4)); return p; }
+int main(void) {
+    pthread_t t;
+    printf("%d\n", step(1));
+    pthread_create(&t, 0, thread, 0);
+    pthread_join(t, 0);
+    printf("%d\n", step(2));
+}
+"""
+
+
 def programs(clang):
     """name, compiler, sources, compile flags, link flags, environments"""
     now, never = {"LD_BIND_NOW": "1"}, {"LD_BIND_NOT": "1"}
@@ -297,6 +319,10 @@ def programs(clang):
         yield f"{tag}-cxx", "g++", [CXX], ["-O2", pie], [static], [{}]
         for model in ("-ftls-model=global-dynamic", "-ftls-model=local-dynamic", "-mtls-dialect=gnu2"):
             yield f"{tag}{model}", "gcc", [START], ["-fcommon", "-fPIC", "-O2", model], [static], [{}]
+    for dialect in ("gnu", "gnu2"):
+        for kind in ("-pie", "-no-pie", "-static", "-static-pie"):
+            yield f"module-{dialect}{kind}", "gcc", [MODULE], \
+                ["-O2", "-fPIC", "-ftls-model=local-dynamic", "-mtls-dialect="+dialect], [kind, "-pthread"], [{}]
     yield "alignment", "gcc", [START.replace("aligned(4096)", "aligned(65536)")], ["-fcommon"], [], [{}]
     yield "pages", "gcc", finish, ["-O2"], ["-Wl,-z,max-page-size=65536", "-lm"], [{}]
     yield "ctors", "gcc", [OLD], [], [], [{}]
@@ -402,6 +428,100 @@ def names(bench, where):
     require(observe(compare(bench, where, make))[0] == 5, "wrong status")
 
 
+def orders(bench, where):
+    """Every order of an object, two archives and a library, searched as
+    GNU ld does and as LLD does."""
+    sources = {
+        "main": "int x(void), z(void); __attribute__((weak)) int w(void);"
+                "void _start(void) {long n = x()+4*z()+16*(w ? w() : 0);"
+                "__asm__ volatile (\"syscall\" :: \"a\"(60L), \"D\"(n)); __builtin_unreachable();}",
+        "one": "int y(void); int x(void) {return y();}",
+        "two": "int z(void) {return 1;} int y(void) {return 1;}",
+        "three": "int x(void) {return 2;} int w(void) {return 1;}",
+        "four": "int z(void) {return 2;} int y(void) {return 3;}",
+        "five": "int x(void) {return 0;} int z(void) {return 3;} int w(void) {return 2;}"}
+    for name, code in sources.items():
+        run("gcc", "-O1", "-fPIC", "-x", "c", "-c", "-", "-o", str(where/(name+".o")), source=code)
+    for name, members in (("p", ("one", "two")), ("q", ("three", "four"))):
+        run("ar", "rcs", str(where/f"lib{name}.a"), *(str(where/(m+".o")) for m in members))
+    run("ld.bfd", "-shared", "-soname", "libr.so", "-o", str(where/"libr.so"), str(where/"five.o"))
+    linkers = bench.linkers
+    pairs = [((linkers["gnu"],), (linkers["reference"],)),
+             ((linkers["lld"],), (linkers["reference"], "--flavor", "ld.lld"))]
+    differ = 0
+    for order in itertools.permutations(("main.o", "libp.a", "libq.a", "libr.so")):
+        for flags in ((), ("--as-needed",), ("--start-group",)):
+            seen = []
+            for pair in pairs:
+                got = []
+                for command in pair:
+                    out = where/"out"
+                    out.unlink(missing_ok=True)
+                    p = subprocess.run([*command, "-o", out, "-dynamic-linker", "/lib64/ld-linux-x86-64.so.2",
+                                        "-rpath", where, *flags, *(where/n for n in order),
+                                        *(["--end-group"] if "--start-group" in flags else [])],
+                                       capture_output=True, text=True)
+                    got.append((observe(out)[0], re.findall(r"NEEDED.*\[(.*)\]", run("readelf", "-dW", str(out))))
+                               if p.returncode == 0 else "refused")
+                require(got[0] == got[1], (order, flags, pair, got))
+                seen.append(got[0])
+            differ += seen[0] != seen[1]
+    require(differ > 10, "the two orders should matter")
+
+
+def nested(bench, where):
+    """A thin archive that lists the members of a regular one."""
+    objects = compile_all("gcc", [USES, "int live(void) {return 7;}", "int unused;"], [], where)
+    subprocess.run(["ar", "rcs", "inner.a", "s2.o", "s1.o"], cwd=where, check=True)
+    subprocess.run(["ar", "rcsT", "liblive.a", "inner.a"], cwd=where, check=True)
+    require(b"/0:" in (where/"liblive.a").read_bytes(), "expected a member inside another archive")
+    # LLD does not read these.
+    out = compare(bench, where, lambda who, out: bench.link(who, out, "gcc", objects[0], f"-L{where}", "-llive"), skip=("lld",))
+    require(observe(out)[1] == b"7\n", "wrong member")
+
+
+def versions(bench, where):
+    """Copies of two versions of one name, from one library or from two.
+    LLD 18 gives both versions the same storage."""
+    asm = {"old": ".globl old\n.type old,@object\n.size old,8\n.symver old,count@V1,remove\nold: .quad 11\n",
+           "new": ".globl new\n.type new,@object\n.size new,8\n.symver new,count@@V2,remove\nnew: .quad 7\n"}
+    (where/"map").write_text("V1 {}; V2 {} V1;")
+    for name, parts in (("both", ("old", "new")), ("first", ("old",)), ("last", ("new",))):
+        obj = where/f"{name}.o"
+        run("as", "-o", str(obj), source=".data\n"+"".join(asm[p] for p in parts))
+        run("ld.bfd", "-shared", "-soname", f"lib{name}.so", f"--version-script={where/'map'}",
+            "-o", str(where/f"lib{name}.so"), str(obj))
+    code = ('extern long count, previous; __asm__(".symver previous,count@V1");'
+            'int main(void) {long a = previous, b = count; count = 42; return a*2+b+previous-count;}')
+    client = compile_all("gcc", [code], ["-O1", "-fno-pie"], where)
+    for libs in (("both",), ("first", "last"), ("last", "first")):
+        here = where/"-".join(libs)
+        here.mkdir()
+        out = compare(bench, here, lambda who, out: bench.link(who, out, "gcc", "-no-pie", *client, f"-L{where}",
+                                                               *(f"-l{x}" for x in libs), f"-Wl,-rpath,{where}"),
+                      skip=("lld",))
+        require(observe(out)[0] == (22+7+11-42) % 256, (libs, observe(out)))
+
+
+def repairs(bench, where):
+    """An update of any earlier file gives the bytes of a new link."""
+    objects = compile_all("gcc", [SORT, WORK], ["-O2", "-fPIC"], where)
+    other = compile_all("gcc", [START], ["-fcommon", "-fPIC"], where)
+    for kind in ("-pie", "-no-pie", "-static", "-static-pie", "-shared"):
+        def link(name, files, *flags):
+            out = where/(name+kind)
+            text = bench.link("reference", out, "gcc", kind, *files, "-lm", *flags)
+            return out.read_bytes(), text
+        fresh, _ = link("fresh", objects)
+        old, _ = link("old", other)
+        previous = where/"previous"
+        for data, stores in ((fresh, False), (old, True), (b"", True), (fresh[:5000], True),
+                             (fresh+bytes(9999), True), (fresh+b"x"*9999, True)):
+            previous.write_bytes(data)
+            got, text = link("repaired", objects, f"-Wl,--repair,{previous}")
+            require(got == fresh and (" with 0 stores" in text) != stores, (kind, len(data), text))
+
+
 def refusals(bench, where):
     out = where/"out"
     good = compile_all("gcc", [USES, "int live(void){return 1;}"], [], where)
@@ -464,7 +584,8 @@ def main():
     parser.add_argument("--jobs", type=int, default=min(4, os.cpu_count() or 1))
     options = parser.parse_args()
     bench = Bench(options.reference.resolve(), options.bald.resolve())
-    cases = {f.__name__: f for f in (libraries, plugins, searches, bsd, names, refusals)}
+    cases = {f.__name__: f for f in (libraries, plugins, searches, bsd, names, orders, nested, versions, repairs,
+                                     refusals)}
     for name, cc, sources, flags, ld, envs in programs(options.clang):
         def program(bench, where, cc=cc, sources=sources, flags=flags, ld=ld, envs=envs):
             objects = compile_all(cc, sources, flags, where)

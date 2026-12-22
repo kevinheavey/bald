@@ -1,6 +1,8 @@
 import CoreLinkCommand
 import LinkReferenceStaticLink
 import LinkReferenceSystem
+import LinkDeltaSystem
+import LinkDeltaIO
 
 /-! One link from its arguments to its output. The command runs this
 in IO. In a Snapshot it is a function of the arguments and the files,
@@ -53,7 +55,7 @@ def Planned.write (p : Planned) (random : ByteArray) : Option String → IO Link
   | none => IO.ofExcept (p.build random)
   | some prior => match p.image with
     | .static t => t.repair prior (p.stage.run random)
-    | .system _ => throw (IO.userError "--repair requires a static executable")
+    | .system x => StaticLink.repaired prior () LinkDelta.System.repair x (p.stage.run random)
 
 def interpret [Disk m] (args : List String) : m State := do
   Disk.lift (parse defaults (← CoreLink.Command.expand .gnu 16 args) >>= State.finish)

@@ -12,6 +12,9 @@ structure Entry where
   offset : Nat
   /-- None in a thin archive, where the name is the path of a file. -/
   data : Option ByteArray
+  /-- Set in a thin archive whose file is itself an archive: the position
+  of the member's header in that file. -/
+  inner : Option Nat := none
   deriving Inhabited
 
 def isRegular (b : ByteArray) : Bool := b.extract 0 8 == "!<arch>\n".toUTF8
@@ -55,6 +58,13 @@ def shortName (names : Option ByteArray) (raw : String) : Result String :=
     longName table (← decimal digits.toString)
   | none => .ok (raw.dropSuffix "/").toString
 
+/-- GNU ar writes `/NAME:POSITION` in a thin archive for a member of
+another archive. -/
+def innerName (raw : String) : Result (String × Option Nat) :=
+  match raw.splitOn ":" with
+  | [name,at_] => if name.startsWith "/" then return (name,some (← decimal at_)) else return (raw,none)
+  | _ => return (raw,none)
+
 structure Step where
   /-- None for a member of the archive itself. -/
   entry : Option Entry
@@ -79,11 +89,13 @@ def step (thin : Bool) (b : ByteArray) (names : Option ByteArray) (p : Nat) : Re
     let whole ← slice b start n
     let name := text whole 0 n
     let data ← slice b (start+n) (size-n)
-    return ⟨if p == 8 && bsdIndex name then none else some ⟨name,p,some data⟩,names,after⟩
+    return ⟨if p == 8 && bsdIndex name then none else some ⟨name,p,some data,none⟩,names,after⟩
+  if thin then
+    let (raw,inner) ← innerName raw
+    return ⟨some ⟨← shortName names raw,p,none,inner⟩,names,start⟩
   let name ← shortName names raw
-  if thin then return ⟨some ⟨name,p,none⟩,names,start⟩
   let data ← slice b start size
-  return ⟨if p == 8 && bsdIndex name then none else some ⟨name,p,some data⟩,names,after⟩
+  return ⟨if p == 8 && bsdIndex name then none else some ⟨name,p,some data,none⟩,names,after⟩
 
 def steps (thin : Bool) (b : ByteArray) (names : Option ByteArray) (p : Nat) (out : List Entry) : Result (List Entry) :=
   if p < b.size then
@@ -139,15 +151,14 @@ private theorem step_entry {thin : Bool} {b : ByteArray} {names : Option ByteArr
     injection hx with hx
     subst hx
     exact ⟨_,_,by omega,by simp only; omega,eq⟩
-  · obtain ⟨_,_,ok⟩ := bind_ok.mp ok
-    split at ok
-    · simp only [pure,Except.pure,Except.ok.injEq] at ok
-      subst ok
+  · split at ok
+    · simp only [bind_ok,pure,Except.pure,Except.ok.injEq] at ok
+      obtain ⟨_,_,_,_,rfl⟩ := ok
       injection mem with mem
       subst mem
       exact ⟨rfl,fun x hx => by cases hx⟩
     · simp only [bind_ok,pure,Except.pure,Except.ok.injEq] at ok
-      obtain ⟨d,hd,rfl⟩ := ok
+      obtain ⟨_,_,d,hd,rfl⟩ := ok
       obtain ⟨fits,eq⟩ := slice_ok hd
       split at mem
       · exact nomatch mem
@@ -200,6 +211,11 @@ def load [Disk m] (file : String) (b : ByteArray) : m (Array Member) := do
     | some data => return ⟨e.name,s!"{file}({name})",e.offset,data⟩
     | none =>
       let path := if name.startsWith "/" then name else s!"{dir}/{name}"
-      return ⟨e.name,path,e.offset,← Disk.read path⟩
+      let file ← Disk.read path
+      let some p := e.inner | return ⟨e.name,path,e.offset,file⟩
+      let some x := (← Disk.lift (label path (read file))).find? (·.offset == p)
+        | Disk.fail s!"{path}: no archive member at {p}"
+      let some data := x.data | Disk.fail s!"{path}: a thin archive inside another"
+      return ⟨x.name,s!"{path}({readable x.name})",e.offset,data⟩
 
 end CoreLink.Archive
