@@ -101,7 +101,7 @@ def selected (s : Source) : List Block := s.blocks.filter (belongs s)
 predicate. Looking them up for each block would rerun extraction. -/
 def selectBy (s : Source) (block : α → Block) (xs : List α) :=
   let os := select s.input
-  let removed := losers [] (os.flatMap Object.groups)
+  let removed := losers [] (competing os)
   xs.filter fun x => decide ((block x).object ∈ os ∧ (block x).id ∉ removed ∧ (block x).id ∉ s.excluded)
 
 theorem selectBy_eq (s : Source) (block : α → Block) (xs : List α) :

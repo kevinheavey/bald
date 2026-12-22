@@ -43,7 +43,7 @@ theorem Checked.sharded {r b ref} (x : Checked r b ref)
     {ws : List Keys.Work} {old : Keys.Bases} {route : Batch.Router} {p : Comdat.Routing}
     (partition : Batch.Partition ws old)
     (names : Batch.Registered route (ws.map Keys.Work.shard) r x.job)
-    (groups : Comdat.Compatible p ((LinkResolve.select x.job.source.input).flatMap LinkResolve.Object.groups))
+    (groups : Comdat.Compatible p (LinkResolve.competing (LinkResolve.select x.job.source.input)))
     (mode : GlobalValue.Mode) :
     Batch.ScannedImage ws old route (Batch.sharded mode r p) r x.job x.native b ∧
     Batch.ScannedImage ws old route (Batch.sharded mode r p) r x.job x.fresh ref :=

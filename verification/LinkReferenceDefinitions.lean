@@ -224,6 +224,8 @@ structure IndexedDeclarations (file : Nat) (b : ByteArray) (f : FileInfo) (o : O
   partition : f.table ≠ 0 → Partitioned f
   properties : ∃ strings, f.sections[sectionNames b]? = some strings ∧
     LinkProperty.read b f strings = .ok o.properties
+  linkonce : ∃ strings, f.sections[sectionNames b]? = some strings ∧
+    o.linkonce = LinkOnce.read key file b f strings o.groups
   groups : (groupHeaders b f true).mapM (readGroup file b f) = .ok o.groups
   ordinary : (groupHeaders b f false).mapM (readGroupAs 0 file b f) = .ok o.ordinaryGroups
 
@@ -248,7 +250,7 @@ theorem catalogue_directory {file b f md} (ok : catalogue file b .reference f = 
     intro present
     exact (orderedBindings_iff f).mp (by
       simpa [present,show (ReadMode.reference == .certificate) = false by rfl] using checked ordered)
-  refine ⟨rfl,rfl,rfl,rfl,of_decide_eq_true (checked limit),?_,?_,boundary,⟨strings,entry,properties⟩,groups,ordinary⟩
+  refine ⟨rfl,rfl,rfl,rfl,of_decide_eq_true (checked limit),?_,?_,boundary,⟨strings,entry,properties⟩,⟨strings,entry,rfl⟩,groups,ordinary⟩
   · have z := checked zero
     by_cases absent : f.table = 0
     · left

@@ -56,11 +56,10 @@ theorem per_site (step : Transition a b flag) (tracked : Tracks a flag) :
       exact unchanged step.accepted.done outside noPromo (step.origins s mem k used).public
     refine ⟨earlier,?_,same⟩
     change atId a.layout s.owner = atId b.layout s.owner at base
+    have target : s.key.bind a.point = s.key.bind b.point :=
+      Option.bind_congr (fun k key => same k (by simp [key]))
     unfold Snapshot.reloc
-    rw [base]
-    cases key : s.key with
-    | none => rfl
-    | some k => simp [same k (by simp [key])]
+    rw [base,target]
   · intro s mem skip
     obtain ⟨earlier,eq⟩ := size_coverage step.accepted step.sizes
       (step.cache.symm ▸ tracked) mem skip

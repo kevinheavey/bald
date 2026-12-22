@@ -86,11 +86,11 @@ private theorem covers {p : Routing} {gs : List Group} (route : Compatible p gs)
       exact route.covered g mem
 
 def routed (r : Request) (p : Routing) (os : List Object) : Result (List Defn) := do
-  let t ← (List.range p.count).foldlM (shard r p (os.flatMap Object.groups)) (fun _ => none)
+  let t ← (List.range p.count).foldlM (shard r p (competing os)) (fun _ => none)
   ok ((os.flatMap Object.defs).filter fun d => !(lost t d.sectionId))
 
 theorem routed_ok {r : Request} {j : Job} (ready : prepare r = .ok j) (host : Binding.InMemory r)
-    {p : Routing} (route : Compatible p ((select j.source.input).flatMap Object.groups)) :
+    {p : Routing} (route : Compatible p (competing (select j.source.input))) :
     routed r p (select j.source.input) = ok (unmasked j.source.input) := by
   have init : Sized r (fun _ => none) := by simp [Sized]
   obtain ⟨t,run,_,view⟩ := combined init route (fun _ m => valid ready host m) (List.range p.count)

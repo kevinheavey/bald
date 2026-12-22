@@ -32,20 +32,18 @@ def Valid (r : Request) (g : Group) :=
       ∀ id ∈ g.sections, id / LinkIndex.stride = file ∧ id % LinkIndex.stride < n
 
 theorem valid {r : Request} {j : Job} (ready : prepare r = .ok j) (host : Binding.InMemory r)
-    {g : Group} (mem : g ∈ (select j.source.input).flatMap Object.groups) :
+    {g : Group} (mem : g ∈ competing (select j.source.input)) :
     Valid r g := by
   obtain ⟨ms,archive,inputs⟩ := input_declarations ready
   have trace := (select_exact j.source.input _).mp rfl
-  obtain ⟨file,b,f,sec,slot,read,table,_,row⟩ := inputs.group trace mem
-  obtain ⟨_,_,_,_,extent,_,_,length,members⟩ := id row
+  obtain ⟨file,b,f,_,slot,read,table,row⟩ := inputs.group trace mem
   have limit := host ms archive b (List.mem_iff_getElem?.mpr ⟨file,slot⟩)
   have small := table.2.1
   have room : 2^32 - 1 ≤ Std.Usize.max := by agrind
-  refine ⟨by omega,file,f.sections.size,?_,by omega,by omega,?_⟩
+  refine ⟨by have := row.length; omega,file,f.sections.size,?_,by omega,by omega,?_⟩
   · simp [width,Except.toOption,archive,slot,read]
   intro sid m
-  obtain ⟨i,hit⟩ := List.mem_iff_getElem?.mp m
-  obtain ⟨_,value,_,index⟩ := members i sid hit
+  obtain ⟨_,value,_,index⟩ := row.members sid m
   unfold LinkIndex.stride at *
   omega
 

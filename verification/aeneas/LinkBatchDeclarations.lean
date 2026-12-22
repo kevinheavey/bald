@@ -23,7 +23,7 @@ def objectDefinitions (r : Request) (o : Object) : Result (List Defn) :=
         | .ok f => fileDefinitions b f file
 
 def nativeDefinitions (r : Request) (os : List Object) : Result (List Defn) := do
-  let groups ← Comdat.collect r [] (os.flatMap Object.groups) (fun _ => none)
+  let groups ← Comdat.collect r [] (competing os) (fun _ => none)
   let defs ← os.mapM (objectDefinitions r)
   ok (defs.flatten.filter fun d => !(Comdat.lost groups d.sectionId))
 

@@ -254,6 +254,8 @@ run_cmd do
       ``LinkObjects.groupName_source, ``LinkObjects.groupName_small,
       ``LinkObjects.Declarations.group_rows, ``LinkObjects.Declarations.ordinary_rows,
       ``LinkObjects.indexed_declarations, ``LinkObjects.input_facts, ``LinkObjects.loaded_units, ``LinkObjects.indexed_selection,
+      ``LinkResolve.LinkOnce.physical, ``LinkResolve.LinkOnce.members,
+      ``LinkResolve.LinkOnce.claims, ``LinkResolve.LinkOnce.first_legacy,
       ``LinkObjects.Sources.group, ``discarded_group, ``constant_live,
       ``SectionOf.unique, ``labels_unique, ``global_unique,
       ``request_iff, ``local_visibility_byte, ``visibility_byte,

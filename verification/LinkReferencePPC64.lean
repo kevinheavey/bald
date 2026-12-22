@@ -38,7 +38,7 @@ def initial (rs : List Fixup) (gc : Bool) (opt : LinkOptions) (i : Input) (ps : 
     "conflicting PowerPC TOC"
   let id := LinkIndex.stride * (i.regular.length+1)
   let defn : Defn := ⟨tocKey,id,bias,1,0,0,none⟩
-  let owner : Object := ⟨[],[defn],[],none,[],[],[],[]⟩
+  let owner : Object := ⟨[],[defn],[],none,[],[],[],[],{}⟩
   let input := {i with regular := i.regular ++ [owner]}
   let header : Site := ⟨id,0,.abs64,some tocKey,0,false⟩
   let block : Block := ⟨owner,id,[header],false,false,[],none⟩

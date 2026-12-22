@@ -387,6 +387,32 @@ out-of-file members, duplicate membership and missing `SHF_GROUP` bits
 are errors. [Tests](../verification/link_reference_groups.py) exercise
 both orders, GNU and thin archives, GC and a relocation from a sibling.
 
+### GNU linkonce sections
+
+[The reader](../verification/LinkOnce.lean) recognizes older x86-64
+`.gnu.linkonce.*` sections without `SHF_GROUP`. The first selected
+copy of an exact name wins. Text, read-only data, initialized data
+and BSS with the same suffix have independent names. If a copy of
+`.gnu.linkonce.t.X` loses, its `.gnu.linkonce.r.X` table is discarded
+with it. That association only affects duplicate selection.
+When the winner is a single-member COMDAT, the reference and Bald
+also drop the orphaned table. GNU ld can retain it and report an
+unresolved symbol used solely by the table.
+
+A single-member COMDAT with signature `X` can represent the same
+definition. The GNU comparison uses the first copy of each kind.
+The section types must match, as must the nonempty multiset of
+non-section symbols, including name, binding, type and visibility.
+A later discarded copy cannot supply a different matching symbol set.
+[The proofs](../verification/LinkOnceFacts.lean) trace these extra
+keys back to the original input rows and check where each discarded
+section came from.
+
+[Tests](../verification/link_reference_linkonce.py) compare GNU ld
+and Bald in GNU mode in both orders, with GC, thin archives and
+incompatible definitions. LLD and Bald in LLD mode diagnose duplicate
+strong definitions in the mixed and legacy-only cases.
+
 ## Extended section indices
 
 The [ELF64 reader](../verification/RelrObjects.lean) accepts extended
@@ -1963,9 +1989,9 @@ exception data.
   puts two weak definitions of the same name at different offsets in
   one section and a same-named local in another file.
 * [discarded_group](../verification/LinkReferenceGroups.lean) accounts
-  for the COMDAT groups in each input in section order. Each discarded
-  section has a bounded member index and an earlier group with identical
-  signature bytes in extraction order. A group can never discard a
+  for COMDAT groups and [legacy linkonce claims](#gnu-linkonce-sections).
+  Each discarded section has a bounded member index and an earlier
+  matching key in extraction order. A group can never discard a
   command-line assignment or absolute definition.
 * [retained_input](../verification/LinkReferenceAttributes.lean) proves
   that a nonempty allocated section marked `SHF_GNU_RETAIN` and free
@@ -3344,7 +3370,7 @@ local and section-symbol references,
 default, internal, hidden and protected global and weak symbols, GNU unique
 object definitions, absolute definitions,
 global `STT_OBJECT` and `STT_COMMON` tentative definitions,
-[ordinary and COMDAT groups](#elf-section-groups), GNU section retention,
+[ordinary and COMDAT groups](#elf-section-groups), [GNU linkonce](#gnu-linkonce-sections), GNU section retention,
 [excluded sections](#excluded-sections), [link-order metadata](#link-order-metadata),
 [allocated notes](#allocated-elf-notes), [GNU x86 properties](#gnu-x86-properties),
 optional section GC, the frame records

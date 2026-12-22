@@ -1,4 +1,5 @@
 import LinkReferenceWinners
+import LinkOnceFacts
 
 /-! Each COMDAT signature uses symbol or section name bytes. A discarded id names
 a section of the contributing file. It can never mask an absolute definition. -/
@@ -96,22 +97,80 @@ theorem Declarations.ordinary_rows (h : Declarations file b f o) (ok : readInfoA
   exact ⟨g,atRow,List.mem_append_right _ (List.mem_of_getElem? atRow),
     group_row ok m (beq_iff_eq.mp ((Bool.and_eq_true ..).mp flag).1) read⟩
 
+/-- A deduplication key is either a physical group signature or a
+legacy section name. In the legacy/COMDAT comparison, the suffix is
+also a key if the selected files contain a matching single member. -/
+def GroupSource (os : List Object) (idx : Nat) (b : ByteArray) (f : FileInfo)
+    (g : Group) (name : List Nat) :=
+  (∃ (sec : Section) (sym : Symbol), f.sections[sec.index]? = some sec ∧ GroupRow 1 idx b f sec g ∧
+     f.symbols[sec.info]? = some sym ∧ groupName b f sym = .ok name) ∨
+  (∃ strings r, f.sections[sectionNames b]? = some strings ∧ r ∈ LinkOnce.rows b f strings ∧
+    g ∈ (LinkOnce.fromRow key idx b f strings r).claims os ∧
+    (name = 0 :: r.1 ∨ name = LinkOnce.suffix r.1))
+
+structure GroupFact (os : List Object) (idx : Nat) (b : ByteArray) (f : FileInfo)
+    (g : Group) (name : List Nat) : Prop where
+  source : GroupSource os idx b f g name
+  nonempty : name ≠ []
+  small : ∀ c ∈ name, c < 256
+  spelling : g.signature = key name
+  length : g.sections.length ≤ b.size ∨ g.sections.length ≤ 2
+  members : ∀ id ∈ g.sections, ∃ n, id = n + LinkIndex.stride * idx ∧ 0 < n ∧ n < f.sections.size
+
+private theorem legacy_group {os : List Object} {g : Group} {strings : Section} {r : LinkOnce.Row}
+    (table : Tables b f) (names : f.sections[sectionNames b]? = some strings)
+    (record : r ∈ LinkOnce.rows b f strings)
+    (claim : g ∈ (LinkOnce.fromRow key file b f strings r).claims os) :
+    ∃ name, GroupFact os file b f g name := by
+  obtain ⟨_,_,spelled,nonempty,_⟩ := LinkOnce.physical record
+  have small : ∀ c ∈ r.1, c < 256 := (string_iff.mp spelled).small
+  obtain ⟨len,members⟩ := LinkOnce.members record claim
+  have bounds : ∀ id ∈ g.sections, ∃ n, id = n + LinkIndex.stride * file ∧ 0 < n ∧
+      n < f.sections.size := by
+    intro id m
+    obtain ⟨sec,whereAt,pos,eq⟩ := members id m
+    obtain ⟨i,atRow⟩ := List.mem_iff_getElem?.mp whereAt
+    rw [Array.getElem?_toList] at atRow
+    refine ⟨sec.index,eq,pos,?_⟩
+    rw [(table.2.2.1 i sec atRow).2.1]
+    exact (Array.getElem?_eq_some_iff.mp atRow).choose
+  rcases (LinkOnce.claims claim).2 with full | ⟨mixed,_⟩
+  · refine ⟨0 :: r.1,Or.inr ⟨strings,r,names,record,claim,.inl rfl⟩,by simp,?_,full,.inr len,bounds⟩
+    simpa using small
+  · exact ⟨LinkOnce.suffix r.1,Or.inr ⟨strings,r,names,record,claim,.inr rfl⟩,nonempty,
+      fun c m => small c (LinkOnce.suffix_subset _ m),mixed,.inr len,bounds⟩
+
 theorem Sources.group {reg arc opt i os g} (h : Sources reg arc opt i)
-    (trace : i.extraction os) (member : g ∈ os.flatMap Object.groups) :
-    ∃ (idx : Nat) (src : ByteArray) (info : FileInfo) (sec : Section),
+    (trace : i.extraction os) (member : g ∈ competing os) :
+    ∃ (idx : Nat) (src : ByteArray) (info : FileInfo) (name : List Nat),
       (reg ++ arc)[idx]? = some src ∧ readInfoAs 8 1 src = .ok info ∧ Tables src info ∧
-      info.sections[sec.index]? = some sec ∧ GroupRow 1 idx src info sec g := by
+      GroupFact os idx src info g name := by
   obtain ⟨obj,selected,mem⟩ := List.mem_flatMap.mp member
   rcases h.member trace selected with assigned | ⟨idx,src,info,slot,read,raw,table⟩
   · simp [LinkOptions.extra] at assigned
     subst obj
-    contradiction
-  obtain ⟨sec,active,parsed⟩ := (read_map table.groups g).mp mem
-  obtain ⟨m,flag⟩ := List.mem_filter.mp active
-  obtain ⟨n,row⟩ := List.mem_iff_getElem?.mp m
-  rw [Array.getElem?_toList] at row
-  refine ⟨idx,src,info,sec,slot,read,raw,?_,group_row read m (beq_iff_eq.mp ((Bool.and_eq_true ..).mp flag).1) parsed⟩
-  rwa [(raw.2.2.1 n sec row).2.1]
+    simp [LinkOptions.command] at mem
+  rcases List.mem_append.mp mem with physical | legacy
+  · obtain ⟨sec,active,parsed⟩ := (read_map table.groups g).mp physical
+    obtain ⟨m,flag⟩ := List.mem_filter.mp active
+    obtain ⟨n,row⟩ := List.mem_iff_getElem?.mp m
+    rw [Array.getElem?_toList] at row
+    have atSec := row
+    rw [← (raw.2.2.1 n sec row).2.1] at atSec
+    have proof := group_row read m (beq_iff_eq.mp ((Bool.and_eq_true ..).mp flag).1) parsed
+    obtain ⟨_,_,_,_,endAt,_,⟨sym,name,hit,spell,nm,eq⟩,len,rows⟩ := id proof
+    refine ⟨idx,src,info,name,slot,read,raw,Or.inl ⟨sec,sym,atSec,proof,hit,spell⟩,nm,
+      groupName_small raw hit spell,eq,by omega,?_⟩
+    intro sid sidMem
+    obtain ⟨i,atRow⟩ := List.mem_iff_getElem?.mp sidMem
+    obtain ⟨_,value,positive,limit⟩ := rows i sid atRow
+    exact ⟨_,value,positive,limit⟩
+  · obtain ⟨x,prior,claim⟩ := List.mem_flatMap.mp legacy
+    obtain ⟨strings,names,eq⟩ := table.linkonce
+    rw [eq] at prior
+    obtain ⟨r,record,rfl⟩ := LinkOnce.source prior
+    obtain ⟨name,facts⟩ := legacy_group raw names record (file := idx) (os := os) (g := g) claim
+    exact ⟨idx,src,info,name,slot,read,raw,facts⟩
 
 end LinkObjects
 
@@ -121,41 +180,36 @@ set_option maxRecDepth 4096
 
 variable {r : Request} {j : Job}
 
-def Signature (files : List ByteArray) (g : Group) (name : List Nat) : Prop :=
-  ∃ (idx : Nat) (b : ByteArray) (f : FileInfo) (sec : Section) (sym : Objects.Symbol),
+def Signature (files : List ByteArray) (os : List Object) (g : Group) (name : List Nat) : Prop :=
+  ∃ (idx : Nat) (b : ByteArray) (f : FileInfo),
     files[idx]? = some b ∧ readInfoAs 8 1 b = .ok f ∧ Tables b f ∧
-    f.sections[sec.index]? = some sec ∧ GroupRow 1 idx b f sec g ∧
-    f.symbols[sec.info]? = some sym ∧ groupName b f sym = .ok name
+    GroupFact os idx b f g name
 
-/-- Every mask entry has an earlier COMDAT with the same nonempty
-signature bytes, in extraction order. The member is a physical,
-non-reserved section index of the losing file. -/
+/-- Every mask entry has an earlier claim on the same nonempty key,
+in extraction order. The masked section has a positive physical index
+in the losing file, including when the section uses extended numbering. -/
 theorem discarded_group (ok : prepare r = .ok j) {sid : Nat} (discard : sid ∈ discarded j.source.input) :
     0 < sid % LinkIndex.stride ∧ sid % LinkIndex.stride < 0x100000000 ∧
     ∃ ms before g after earlier name, r.members = .ok ms ∧
-      (select j.source.input).flatMap Object.groups = before ++ g :: after ∧
+      competing (select j.source.input) = before ++ g :: after ∧
       earlier ∈ before ∧ sid ∈ g.sections ∧ name ≠ [] ∧
-      Signature (r.regular ++ ms) g name ∧ Signature (r.regular ++ ms) earlier name := by
+      Signature (r.regular ++ ms) (select j.source.input) g name ∧ Signature (r.regular ++ ms) (select j.source.input) earlier name := by
   obtain ⟨ms,archive,inputs⟩ := input_declarations ok
   have trace := (select_exact j.source.input _).mp rfl
   obtain ⟨before,g,after,seq,m,prior⟩ := (losers_exact ..).mp discard
   obtain ⟨earlier,member,same⟩ := prior.resolve_left (by simp)
-  have first : earlier ∈ (select j.source.input).flatMap Object.groups :=
+  have first : earlier ∈ competing (select j.source.input) :=
     seq.symm ▸ List.mem_append_left _ member
-  have second : g ∈ (select j.source.input).flatMap Object.groups := by simp [seq]
-  obtain ⟨idx,b,f,sec,pos,read,table,atSec,row⟩ := inputs.group trace second
-  obtain ⟨n,src,d,s,prev,raw,t,atS,other⟩ := inputs.group trace first
-  obtain ⟨_,_,_,_,_,_,⟨sym,name,slot,signature,nm,keyed⟩,_,members⟩ := id row
-  obtain ⟨_,_,_,_,_,_,⟨sig,_,slot',priorName,_,keyed'⟩,_⟩ := id other
-  obtain ⟨i,hit⟩ := List.mem_iff_getElem?.mp m
-  obtain ⟨_,value,positive,limit⟩ := members i sid hit
+  have second : g ∈ competing (select j.source.input) := by simp [seq]
+  obtain ⟨idx,b,f,name,pos,read,table,row⟩ := inputs.group trace second
+  obtain ⟨n,src,d,s,prev,raw,t,other⟩ := inputs.group trace first
+  obtain ⟨i,value,positive,limit⟩ := row.members sid m
   have bound := Nat.lt_trans limit table.2.1
-  have eq := key_unique (groupName_small t slot' priorName) (groupName_small table slot signature)
-    (keyed'.symm.trans (same.trans keyed))
+  have eq := key_unique other.small row.small (other.spelling.symm.trans (same.trans row.spelling))
+  subst s
   have rem := (LinkIndex.split (i := idx) (by exact Nat.lt_trans bound (by decide))).2
-  refine ⟨by rwa [value,rem],by rwa [value,rem],ms,before,g,after,earlier,name,archive,seq,member,m,nm,?_,?_⟩
-  · exact ⟨idx,b,f,sec,sym,pos,read,table,atSec,row,slot,signature⟩
-  · exact ⟨n,src,d,s,sig,prev,raw,t,atS,other,slot',by rwa [eq] at priorName⟩
+  exact ⟨by rwa [value,rem],by rwa [value,rem],ms,before,g,after,earlier,name,archive,
+    seq,member,m,row.nonempty,⟨idx,b,f,pos,read,table,row⟩,⟨n,src,d,prev,raw,t,other⟩⟩
 
 theorem constant_live (ok : prepare r = .ok j) (idx : Nat) :
     0 ∉ discarded j.source.input ∧ inputAbs + LinkIndex.stride * idx ∉ discarded j.source.input := by
