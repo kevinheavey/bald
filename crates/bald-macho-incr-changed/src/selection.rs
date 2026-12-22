@@ -1,9 +1,9 @@
 //! Edits that may stop selecting an already linked archive member.
 
 use crate::{ArchiveMember, Changed};
-use bald_macho_incr_retention::{Archive, Member, Unit, slow::Inputs};
 use bald_id::NonMaxU32;
-use bald_macho_incr_state::StateView;
+use bald_macho_incr_retention::{Archive, Member, Unit, slow::Inputs};
+use bald_macho_incr_state::{GlobalState, StateView};
 use bald_macho_input::MachoObject;
 use rustc_hash::FxHashSet;
 
@@ -88,9 +88,17 @@ fn unchanged(
     // A removed member's code is freed like any removed object's, and the
     // check below covers what it demanded, so losing a demand on it is no
     // selection change.
+    let common_member =
+        std::cell::LazyCell::new(|| (0..state.object_count()).any(|i| state.object_commons(i) != 0 && member(i)));
     let archive_demand = |object: usize, global: usize| {
+        let global = state.global_at(global);
+        // Which objects declare a common is not recorded: any member with
+        // one may have loaded for it.
+        if global.flags & GlobalState::COMMON != 0 {
+            return *common_member;
+        }
         // A linker-made definition has no definer to demand.
-        state.global_at(global).definer.is_some_and(|definer| {
+        global.definer.is_some_and(|definer| {
             let definer = definer.index();
             definer < state.object_count() && definer != object && member(definer) && !removed.contains(&definer)
         })
@@ -108,7 +116,7 @@ fn unchanged(
             .filter(|(changed, _)| changed.index >= state.object_count() || !member(changed.index))
             .flat_map(|(_, object)| {
                 (object.symbols.iter())
-                    .filter(|symbol| !symbol.is_stab() && symbol.is_ext() && symbol.is_undef())
+                    .filter(|symbol| !symbol.is_stab() && symbol.is_ext() && (symbol.is_undef() || symbol.is_common()))
                     .map(|symbol| object.sym_name(symbol))
             })
             .collect();
@@ -154,6 +162,9 @@ fn unchanged(
                 // Weak Mach-O references still select archive definitions.
                 demands.remove(name);
             } else {
+                if symbol.is_common() {
+                    demands.remove(name);
+                }
                 definitions.remove(name);
             }
         }

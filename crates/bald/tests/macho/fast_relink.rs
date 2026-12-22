@@ -1622,6 +1622,25 @@ fn incremental_patches_select_archive_members_as_a_full_link() {
     p.expect_no_patch(&[&main, &lib], true);
 }
 
+/// A member loaded for its tentative definition stays out once nothing
+/// refers to that: the state records no definer for one, and a patch once
+/// kept the member and exported its names.
+#[test]
+fn a_patch_does_not_keep_a_member_loaded_for_a_lost_common() {
+    let Some(p) = Project::new() else { return };
+    let member = p.t.cc("common.s", ".text\n.globl _extra\n_extra: ret\n.comm _shared,4,2\n.subsections_via_symbols\n");
+    let lib = p.archive("libcommon.a", &[&member]);
+    let main = |body: &str| p.object("main.c", &format!("extern int shared;\nint main(void) {{ {body} }}\n"));
+    link_incremental(&p, &[&main("return shared;"), &lib], true);
+    p.settle();
+    let out = p.expect_patch(&[&main("return shared + 1;"), &lib], true);
+    assert!(exports(&out).iter().any(|(name, _)| name == "_extra"));
+    p.settle();
+    let out = p.expect_no_patch(&[&main("return 1;"), &lib], true);
+    let names = exports(&out);
+    assert!(!names.iter().any(|(name, _)| name == "_extra" || name == "_shared"), "{names:?}");
+}
+
 /// An absolute symbol whose value changes: other objects hold the old value
 /// where they use it, so the edit links in full; one nothing else uses
 /// patches, leaving one symbol and one export with the new value.
