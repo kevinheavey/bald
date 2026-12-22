@@ -12,6 +12,12 @@ def inputAbs := 0x10000fff1
 def inputCommon := 0x10000fff2
 def inputLargeCommon := 0x10000ff02
 
+/-- The first number after `last` for sections that the linker makes. It leaves
+out the rest of the range above, where a section would pass for COMMON. -/
+def after (last : Nat) : Nat :=
+  let index := last % stride
+  if index < 2^32 then last+1 else last-index + max (index+1) 0x100010000
+
 def isCommon (s : Nat) : Bool := s == inputCommon || s == inputLargeCommon
 
 theorem isCommon_iff {s : Nat} : isCommon s ↔ s = inputCommon ∨ s = inputLargeCommon := by
