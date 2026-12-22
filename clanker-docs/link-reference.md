@@ -841,6 +841,15 @@ and the overall extent. [Tests](../verification/link_reference_got_arrays.py)
 call constructors from a regular file and an archive in priority order,
 then check a C-named table and a discarded reference under GC.
 
+A [fixed GOT audit](../verification/LinkPicSharing.lean) can also
+check shared or reordered strings and constants. Subdivision leaves
+the keys and addends of GOT operations intact and skips members of
+named ranges. [The proof](../verification/LinkPicSharingProofs.lean)
+requires every logical field to appear in the verified physical image.
+For example, GNU ld can use the last byte of `/dev/null` as an empty
+string. The [test](../verification/link_reference_got_merge.py) checks
+that byte along with an independent GOT pointer and its target.
+
 ### Named section ranges
 
 A freestanding C program can collect entries from several translation

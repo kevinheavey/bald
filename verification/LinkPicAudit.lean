@@ -88,24 +88,22 @@ def tableBase (j : Job) (b : ByteArray) (pie : Bool) : ResultOf Base := do
     "expected an aligned writable GOT base"
   return base
 
-def audit (j : Job) (provided : List (List Nat)) (b : ByteArray) (relax : Bool) (stripped := false) : ResultOf Placement := do
+def placement (j : Job) (provided : List (List Nat)) (b : ByteArray) (relax : Bool) (stripped := false) : ResultOf Placement := do
   need (Stripped.bounded b) "PHDR extent"
   need (!stripped || pcOnly j) "stripped GOT audit requires PC-relative uses"
   PropertyAudit.verify j b stripped
   let l ← (if stripped then fromEntry j b relax else fromLabels j provided b relax false)
   let base ← tableBase j b false
-  let x := locate j b l base relax
+  return locate j b l base relax
+
+def audit (j : Job) (provided : List (List Nat)) (b : ByteArray) (relax : Bool) (stripped := false) : ResultOf Placement := do
+  let x ← placement j provided b relax stripped
   if Verified j b x relax then return x
   else throw "observed bytes or load map do not implement GOT references"
 
 theorem audited {j : Job} {provided : List (List Nat)} {b : ByteArray} {relax stripped : Bool} {x : Placement}
     (ok : audit j provided b relax stripped = .ok x) : Verified j b x relax := by
-  obtain ⟨_,_,more⟩ := bind_read ok
-  obtain ⟨_,_,more⟩ := bind_read more
-  obtain ⟨_,_,more⟩ := bind_read more
-  obtain ⟨l,_,more⟩ := bind_read more
-  obtain ⟨base,_,rest⟩ := bind_read more
-  dsimp only at rest
+  obtain ⟨_,_,rest⟩ := bind_read ok
   split at rest
   · simp only [pure,Except.pure,Except.ok.injEq] at rest
     subst x

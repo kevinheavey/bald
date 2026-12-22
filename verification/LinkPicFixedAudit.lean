@@ -1,5 +1,5 @@
 import LinkPicFixed
-import LinkPicAudit
+import LinkPicSharing
 
 /-! Match the same empty-range conventions as ordinary static ELF.
 Every attempt rechecks the declarations, loads, fields and GOT slots. -/
@@ -8,7 +8,7 @@ open LinkObjects Relr.Elf
 
 def verify (src : Resolution) (b : ByteArray) (relax stripped : Bool) :=
   let names := src.supplied.map (·.name.bytes) ++ src.groups.map (·.edge.name.bytes)
-  Audit.audit src.job names b relax stripped
+  Audit.SharingCheck.audit src.job names b relax stripped
 
 def audit (r : Request) (b : ByteArray) (relax stripped : Bool) : ResultOf Audit.Placement := do
   let attempt := fun anchor => resolve {r with arrayAnchor := anchor} relax (.audit b stripped)
