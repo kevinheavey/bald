@@ -40,10 +40,33 @@ theorem localField {ref : Bool} (edges : Edges s ref vs) (member : v ∈ vs)
     let k := ((a.value : Int)+a.addend+4).toNat
     ∃ w, Destination s ref vs k w ∧ covers w.label k 1 = true ∧
       rip (bias+(q+4)) (peek 4 (t.mem history) q) = bias+w.pc k := by
-  obtain ⟨_,w,_,hw,inside,target⟩ := (edges v member).2 a field hit
+  obtain ⟨_,w,_,hw,inside,target⟩ := (edges v member).2.1 a field hit
   have stable := caller.1.2.2.2.1.2.2.2.2
   simp only [covers,Bool.and_eq_true,decide_eq_true_eq] at hit
   exact ⟨w,hw,inside,relative t history bias stable
     (by unfold Position.pc; omega) (by unfold Position.pc; omega) target⟩
+
+/-- In particular, CMPQ imm8 addresses the guard relative to the
+end of the immediate, one byte after the four-byte displacement. -/
+theorem guardWord {ref : Bool} (edges : Edges s ref vs) (member : v ∈ vs)
+    {a : Access} (field : a ∈ weakSites x)
+    (hit : covers v.caller.label a.offset 4 = true)
+    (t : Schedule s) (history : List Call) (bias : Nat) :
+    let q := v.caller.pc a.offset
+    let op := a.operand
+    let slot := guardedSlot s.obj q a
+    let mem := t.mem history
+    Relr.Store.read mem (q-op.opcode.length) op.opcode.length = op.opcode ∧
+    Relr.Store.read mem (q+4) op.trailing.length = op.trailing ∧
+    rip (bias+(q+op.width)) (peek 4 mem q) = bias+slot ∧
+    ∃ i imp, x.job.imports[a.sym-1]? = some imp ∧ imp ∈ x.job.weakImports ∧
+      Optional s.obj i imp ∧ Record.mk slot 6 i 0 false ∈ s.rows := by
+  obtain ⟨_,lo,code,pre,post,rel,imp,h,weak,found,row⟩ := (edges v member).2.2 a field hit
+  have stable := code.2.2.2.2
+  dsimp only [GotOperand.width] at stable
+  exact ⟨(preserved t history stable (Nat.le_refl _) (by omega)).trans pre,
+    (preserved t history stable (by omega) (by omega)).trans post,
+    address t history bias stable (by omega) (by omega) rel,
+    _,imp,h,weak,found,row⟩
 
 end LinkReference.Dynamic.RuntimeCompare.Unwind

@@ -5,16 +5,17 @@ from contextlib import chdir
 from pathlib import Path
 import shutil
 import struct
+import subprocess
 import tempfile
 
-from link_dynamic import damaged
+from link_dynamic import damaged, sections
 from link_dynamic_needed import needed
 from link_dynamic_objects import link
 from link_libc import ARGS
 from link_libc_rust_objects import RELAY, SOURCE, execute, inspect
 from link_libc_throw import execute as status
 from link_reference_tls import tls_header
-from link_reference_tools import require, run
+from link_reference_tools import rela_entries, require, run, symbol_name
 
 
 THREAD = """
@@ -64,6 +65,7 @@ def standalone(ref, cc, drivers, rustc):
         run("gcc", driver, "-pie", "-pthread", "-Wl,--gc-sections", "client.o", "state.a",
             "-o", "other")
         status(Path("other"), [42])
+        run(ref, "--compare-unwind", "other", *args)
 
 
 def panics(ref, cc, drivers, rustc, runtime):
@@ -85,6 +87,7 @@ def panics(ref, cc, drivers, rustc, runtime):
             run("gcc", option, "-pie", "-Wl,-rpath,"+str(runtime.parent), "-o", "other",
                 "-Wl,--no-as-needed", runtime, *inputs, "-lgcc_s")
             execute(Path("other"))
+            run(ref, "--compare-unwind", "other", *args)
         if kind == "rlib":
             require("lib.rmeta" in run("ar", "t", name), "expected Rust metadata")
             image = bytearray(Path(name).read_bytes())
@@ -95,6 +98,13 @@ def panics(ref, cc, drivers, rustc, runtime):
             Path("bad.rlib").write_bytes(image[:-1])
             run(ref, "-o", "bad", *args[:-1], "bad.rlib", failure="truncated archive")
             require(not Path("bad").exists(), "published with invalid member")
+
+
+def preempt(path):
+    for mode in [{}, {"LD_BIND_NOW": "1"}, {"LD_BIND_NOT": "1"}]:
+        env = {"LD_PRELOAD": str(Path("supply.so").resolve()), **mode}
+        p = subprocess.run([path.resolve()], env=env, capture_output=True, timeout=10)
+        require((p.returncode, p.stdout, p.stderr) == (24, b"", b""), (path, p))
 
 
 def chain(ref, cc, drivers):
@@ -115,9 +125,24 @@ def chain(ref, cc, drivers):
     run("ar", "rcs", "start.a", *objects)
     link(ref, "chain", [*ARGS, "start.a"])
     status(Path("chain"), [42])
+    run(cc, "-O2", "-fPIC", "-shared", "-x", "c", "-", "-o", "supply.so",
+        source="int poison(void) {return 24;}")
+    preempt(Path("chain"))
     for driver in drivers:
         run("gcc", driver, "-pie", "start.a", "-o", "native")
         status(Path("native"), [42])
+        preempt(Path("native"))
+        run(ref, "--compare-unwind", "native", *ARGS, "start.a")
+        data = bytearray(Path("native").read_bytes())
+        sec = sections(data)
+        rows = list(rela_entries(data, sec, ".rela.dyn"))
+        [guard] = [p for p, _, kind, i, _ in rows if kind == 6 and
+                   symbol_name(data, sec, i, True) == b"poison"]
+        [start] = [i for _, _, kind, i, _ in rows if kind == 6 and
+                   symbol_name(data, sec, i, True) == b"__libc_start_main"]
+        struct.pack_into("<I", data, guard+12, start)
+        Path("changed").write_bytes(data)
+        run(ref, "--compare-unwind", "changed", *ARGS, "start.a", failure="changed runtime control transfer")
 
 
 def main():

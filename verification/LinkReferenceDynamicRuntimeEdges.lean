@@ -1,4 +1,4 @@
-import LinkReferenceDynamicRuntimeRanges
+import LinkReferenceDynamicRuntimeWeak
 
 /-! A frame can retain its size and CFA instructions even if a call
 has been redirected. Check the local PC fields, PLT and GOT calls of
@@ -21,9 +21,9 @@ def calls (x : Subject) :=
     u.slot.model == .gd && u.field+8 == r.offset
 
 def Symbol (x : Subject) (o : Image) (sym i : Nat) :=
-  0 < sym ∧ 0 < i ∧ i ∉ o.ver.locals ∧
-  ((∃ a ∈ x.job.imports[sym-1]?, a.kind = 2 ∧ Imported o i a) ∨
-   (x.job.imports.length < sym ∧ ∃ e ∈ x.job.exports[sym-x.job.imports.length-1]?,
+  0 < sym ∧ 0 < i ∧
+  ((∃ a ∈ x.job.imports[sym-1]?, Requested x o i a) ∨
+   (i ∉ o.ver.locals ∧ x.job.imports.length < sym ∧ ∃ e ∈ x.job.exports[sym-x.job.imports.length-1]?,
     e.kind = 2 ∧ e.other = 0 ∧ o.ver.entries[i]? = some e.version ∧
     ∃ d ∈ o.raw[i]?, d.name = e.name ∧ d.info = e.info ∧ d.visibility = 0 ∧
       0 < d.shndx ∧ d.shndx < 0xff00 ∧ o.size i = e.size))
@@ -80,7 +80,9 @@ instance (s : Scan x b) (ref p vs r) : Decidable (Landing s ref p vs r) := by
 def Edges (s : Scan x b) (ref : Bool) (vs : List Visit) :=
   ∀ v ∈ vs,
     (∀ r ∈ calls x, covers v.caller.label r.offset 4 = true → r.Bound x s.obj s.rows v.caller) ∧
-    (∀ r ∈ codeFields x, covers v.caller.label r.offset 4 = true → Landing s ref v.caller vs r)
+    (∀ r ∈ codeFields x, covers v.caller.label r.offset 4 = true → Landing s ref v.caller vs r) ∧
+    (∀ r ∈ weakSites x, covers v.caller.label r.offset 4 = true →
+      Guard x s.obj s.rows v.caller r)
 
 instance (s : Scan x b) (ref vs) : Decidable (Edges s ref vs) := by unfold Edges; infer_instance
 

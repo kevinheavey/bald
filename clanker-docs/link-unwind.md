@@ -841,8 +841,9 @@ and Bald, including lazy and immediate binding.
 python3 verification/link_libc_rust_objects.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf --clang clang
 ```
 
-The executable uses a shared libstd. Static rlib selection, Rust
-language semantics and the panic implementation are outside the proof.
+This executable uses a shared libstd. The following replays also
+exercise archive extraction and a bundled runtime. Rust language
+semantics and the panic implementation are outside the proof.
 
 ### Indexed Rust libraries
 
@@ -874,7 +875,13 @@ of the write queue. Lean checks these replacements against the original
 list operations, including the order of weak definitions.
 `link_libc_rust_archives.py` exercises the bundled and shared cases,
 pthread isolation, C-unwind cleanup, lazy extraction, malformed indices
-and truncated members against GNU ld and Bald.
+and truncated members against GNU ld and Bald. It runs `--compare-unwind`
+on each independent executable. For an unresolved weak function, the
+[guard check](../verification/LinkReferenceDynamicRuntimeWeak.lean)
+follows the displacement from the end of the instruction, including
+any trailing immediate. The guard and call must request the same weak
+symbol with the original version. The replay supplies the function
+with `LD_PRELOAD`, also runs without it and rejects a redirected guard.
 
 ### Rust panic support from a staticlib
 
