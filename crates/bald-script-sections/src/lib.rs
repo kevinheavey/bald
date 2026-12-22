@@ -412,6 +412,8 @@ pub struct Sections {
     pub classes: Option<Box<Classes>>,
     pub check_assignment_arithmetic: bool,
     pub lld: bool,
+    /// A number assigned to `.` in a section is an address unless it is behind `.`.
+    pub dot_addresses: bool,
     pub pending_inserts: bool,
     /// Keep first-match input claims in source order when INSERT moves outputs.
     pub match_source_order: bool,

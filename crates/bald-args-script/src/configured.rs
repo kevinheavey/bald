@@ -37,6 +37,7 @@ impl Configured {
             elf.layout.relro,
             elf.layout.now,
         );
+        layout.dot_addresses = elf.layout.control.dot_addresses;
         super::set_address_overrides(&mut layout, &elf.layout.section_start, base, &elf.layout.control);
         Self(Arc::new(layout))
     }
@@ -56,6 +57,7 @@ pub(super) fn apply_parsed(
     let keep = link.unresolved_diagnostics.retains_output();
     apply(sections, compact, link.z.flags.common_page_size, keep, link.z.relro, link.z.now);
     sections.strip_all = common.args.strip_all;
+    sections.dot_addresses = layout.args.control.dot_addresses;
     super::set_address_overrides(sections, &layout.args.section_start, common.args.image_base, &layout.args.control);
 }
 

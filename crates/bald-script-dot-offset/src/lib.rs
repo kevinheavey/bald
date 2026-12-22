@@ -6,9 +6,13 @@
 //! absolute address, or an output section. Inside an output section an
 //! absolute symbol reads as a number, and so does a difference of two
 //! values in one section; a number assigned to `.` there is an offset from
-//! the section start, anything else an address. Bald keeps that meaning in
-//! every personality (gold PRs 13023 and 13163); ld.lld takes every value
-//! as an address, which errors or silently gives a different layout.
+//! the section start, anything else an address (gold PRs 13023 and 13163).
+//!
+//! ld.lld takes every value as an address and refuses one behind `.`. Run by
+//! that name, Bald does the same for a number at or past `.`, which ld.lld
+//! lays out, and keeps GNU ld's offset for one behind, which ld.lld refuses.
+//! `ld`, `ld.gold` and the other names with LLD semantics keep the offset, as
+//! scripts written for GNU ld and gold need.
 //!
 //! One exception departs from GNU ld (PR 32867): a location symbol (see
 //! `bald-script-locations`, as `END = .;` between sections) reads as an
@@ -68,9 +72,10 @@ pub fn eval_assignment(
         return Ok(result);
     }
     // GNU ld: a number assigned to `.` inside an output section is an offset
-    // from the section's start (`.foo 0x10000 : { . = 4; }`), in every
-    // personality (gold PRs 13023, 13163).
+    // from the section's start (`.foo 0x10000 : { . = 4; }`; gold PRs 13023,
+    // 13163). To ld.lld it is an address, unless that moves `.` backwards.
     if dot
+        && !(script.dot_addresses && result.0 >= env.dot())
         && let Some(section @ (SectionRef::Output(_) | SectionRef::Name(_))) = section
         && is_offset(e, env, script, section)
     {

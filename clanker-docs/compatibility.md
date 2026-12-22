@@ -497,10 +497,10 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   description names with `>`. Like LLD, a region chosen by flags is not
   passed on to the next section.
 - A plain number assigned to `.` inside an output section is an offset from
-  its start in LLD mode too (`. = 0x3000;` in `.data 0x2000` ends at 0x5000),
-  which is GNU ld's meaning. LLD reads an address: it refuses most such
-  scripts, but silently lays out one whose number lies ahead of `.`
-  differently. `ABSOLUTE(..)` and `. + n` mean the same to all.
+  its start, as in GNU ld and gold (`. = 0x3000;` in `.data 0x2000` ends at
+  0x5000), including under `ld`, `ld.gold` and `bald`. As `ld.lld`, a number
+  at or past `.` is an address, as in LLD (0x3000). LLD refuses one behind
+  `.`; Bald reads that as an offset.
 - `.tbss` takes no room in a `MEMORY` region, as in GNU ld, so the next
   section can share its address. LLD (23.1.5) moves the region past it, though
   not the location counter without regions (LLD #80336). A bare-metal script

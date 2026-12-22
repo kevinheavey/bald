@@ -98,8 +98,7 @@ fn pr_12898_phdrs_with_empty_segments_links() {
 #[test]
 fn pr_12898_every_phdrs_entry_is_written() {
     let Some(f) = Fixture::native(&["as"]) else { return };
-    let links: [(Link, _); 2] =
-        [(|f, args| f.bfd_ok(args), (5, 1)), (|f, args| f.gold_ok(args), (1, 1))];
+    let links: [(Link, _); 2] = [(|f, args| f.bfd_ok(args), (5, 1)), (|f, args| f.gold_ok(args), (1, 1))];
     for (link, expected) in links {
         link_rom_as(&f, link);
         let headers = f.readelf(&["-l"], "bios.elf");
@@ -128,29 +127,31 @@ fn pr_13023_dot_assignment_in_section_is_relative() {
     }
 }
 
-/// Gold PR 13023 under the `ld.lld` name: Bald keeps GNU ld's documented
-/// meaning here on purpose. ld.lld 18 takes the value as an address, which
-/// is an error for `. = 16` and silently lays out `. = 0x1010` differently;
-/// scripts meant for both linkers write `ABSOLUTE(..)` or `. + n`, on which
-/// all agree.
+/// Gold PR 13023 under the `ld.lld` name: LLD 23.1.5 takes the value as an
+/// address, so `. = 0x1010` puts `b` there. It refuses one behind `.`, such
+/// as `. = 16`, which keeps GNU ld's meaning instead of failing the link.
+/// `ld`, which scripts written for GNU ld reach, keeps that meaning for both.
 #[test]
-fn pr_13023_dot_assignment_stays_relative_under_ld_lld() {
+fn pr_13023_dot_assignment_ahead_is_an_address_under_ld_lld() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
     f.gcc("foo.c", "__attribute__((section(\".a\"))) char a = 1;\n__attribute__((section(\".b\"))) char b = 2;\n", &[]);
-    let lld = f.bald("ld.lld");
-    for (name, dot, want) in
-        [("small", "16", 0x1010), ("large", "0x1010", 0x2010), ("absolute", "ABSOLUTE(0x1010)", 0x1010)]
-    {
+    for (driver, name, dot, want) in [
+        ("ld.lld", "small", "16", 0x1010),
+        ("ld.lld", "large", "0x1010", 0x1010),
+        ("ld.lld", "absolute", "ABSOLUTE(0x1010)", 0x1010),
+        ("ld", "small", "16", 0x1010),
+        ("ld", "large", "0x1010", 0x2010),
+    ] {
         let script = format!("{name}.lds");
         f.write(&script, &format!("SECTIONS {{\n .test 0x1000 : {{\n   *(.a)\n   . = {dot};\n   *(.b);\n }}\n}}\n"));
         let out = format!("{name}.o");
         let run = f
-            .command(&lld)
+            .command(f.bald_plain(driver))
             .args(["-e", "0", "-o", out.as_str(), "-T", script.as_str(), "foo.o"])
             .output()
             .expect("run bald as ld.lld");
-        assert!(run.status.success(), "{name}: {}", stderr(&run));
-        assert_eq!(f.symbol(&out, "b"), Some(want), "{name}: `. = {dot}` under ld.lld");
+        assert!(run.status.success(), "{driver} {name}: {}", stderr(&run));
+        assert_eq!(f.symbol(&out, "b"), Some(want), "{name}: `. = {dot}` under {driver}");
     }
 }
 
@@ -176,9 +177,8 @@ fn pr_13162_ttext_segment_sets_the_first_segment() {
 /// RESERVE_START` is a number (an absolute symbol less a symbol set from `.`
 /// between sections: a number less a location is a length, though the
 /// location alone would be an address, GNU ld PR 32867), so it is an offset
-/// from the start of `.reserve`, by GNU ld's rules, in every Bald
-/// personality; ld.lld 18 reads it as an address and writes a shorter
-/// PROGBITS `.reserve`.
+/// from the start of `.reserve`, by GNU ld's rules. ld.lld reads it as an
+/// address and writes a shorter `.reserve`, as Bald does under that name.
 #[test]
 fn pr_13163_dot_only_section_takes_no_file_space() {
     let Some(f) = Fixture::native(&["as"]) else { return };

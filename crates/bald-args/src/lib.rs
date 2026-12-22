@@ -178,6 +178,7 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
         (&argv, target.for_driver(driver), program),
     ) {
         Ok(ControlFlow::Continue(mut state)) => {
+            state.elf_layout.args.control.dot_addresses = syntax;
             // Automatic Mach-O detection may learn the driver after -w was
             // parsed. Apply ld64's final policy before its deferred warnings.
             if state.macho.ld64_syntax && state.common.args.fatal_warnings {
