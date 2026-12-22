@@ -75,7 +75,7 @@ private theorem header_max (out : header (template body ps) = some h)
   have nonempty : ps.map Part.alignment ≠ [] := by
     intro empty
     have eq := List.map_eq_nil_iff.mp empty
-    simp [eq,header,template,pack,Mir.layout] at out
+    simp [eq,header,template,arranged,pack,Mir.layout] at out
   obtain ⟨p,mem,eq⟩ := List.mem_map.mp (List.max_mem nonempty)
   have parts (q : Part) : q ∈ ps ↔ q ∈ (template body ps).map Slot.part := by
     rw [(ordered body ps).1]

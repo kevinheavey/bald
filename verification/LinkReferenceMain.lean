@@ -78,12 +78,16 @@ private structure Arguments where
   dirs : List String := []
   whole : Bool := false
   items : List Item := []
-  group : Option (List (String × Bool)) := none
+  /-- The open groups, innermost first. -/
+  groups : List (List Argument) := []
+
+private def Arguments.add (a : Arguments) (x : Argument) : Arguments :=
+  match a.groups with
+  | xs :: rest => { a with groups := (x :: xs) :: rest }
+  | [] => { a with items := .input x :: a.items }
 
 private def Arguments.addFile (a : Arguments) (path : String) : Arguments :=
-  match a.group with
-  | some names => { a with group := some ((path,a.whole) :: names) }
-  | none => { a with items := .input (.file path a.whole) :: a.items }
+  a.add (.file path a.whole)
 
 private def option (a : Arguments) (flag arg : String) : ResultOf Arguments := do
   match flag with
@@ -100,7 +104,7 @@ private def option (a : Arguments) (flag arg : String) : ResultOf Arguments := d
       | _ => throw usage
     return {a with options.orphanPolicy := some policy}
   | "-T" | "--script" =>
-    if a.group.isSome || a.items.any (fun | .script s _ => s == arg | _ => false) then throw usage
+    if !a.groups.isEmpty || a.items.any (fun | .script s _ => s == arg | _ => false) then throw usage
     return { a with items := .script arg a.whole :: a.items }
   | "-L" | "--library-path" => return {a with dirs := arg :: a.dirs}
   | "-l" | "--library" =>
@@ -122,22 +126,20 @@ private def option (a : Arguments) (flag arg : String) : ResultOf Arguments := d
   | _ => throw usage
 
 private def parse (a : Arguments) : List String → ResultOf Arguments
-  | [] => if a.group.isSome then throw usage else pure a
+  | [] => if a.groups.isEmpty then pure a else throw usage
   | arg :: rest => do
     match arg with
     | "--" =>
-      if a.group.isSome then throw usage
+      if !a.groups.isEmpty then throw usage
       return { a with items := (rest.reverse.map fun s => .literal s a.whole) ++ a.items }
     | "--end-group" =>
-      let some names := a.group | throw usage
+      let xs :: outer := a.groups | throw usage
+      let a := { a with groups := outer }
       -- Empty library lists from a build system have no search boundary.
-      let items := if names.isEmpty then a.items else .input (.group names.reverse) :: a.items
-      parse { a with group := none, items } rest
+      parse (if xs.isEmpty then a else a.add (.group xs.reverse)) rest
     | "--whole-archive" => parse { a with whole := true } rest
     | "--no-whole-archive" => parse { a with whole := false } rest
-    | "--start-group" =>
-      if a.group.isSome then throw usage
-      parse { a with group := some [] } rest
+    | "--start-group" => parse { a with groups := [] :: a.groups } rest
     | "--fortran-common" => parse { a with options.archiveMode := .fortran } rest
     | "--no-fortran-common" => parse { a with options.archiveMode := .lazy } rest
     | "--archive-mode=gnu" => parse { a with options.archiveMode := .gnu } rest
@@ -168,7 +170,7 @@ private inductive Bundle where
   | required (xs : List Whole.Input)
   | lazyRun (libs : List Archive)
   | group (libs : List Archive)
-  | mixed (items : List Sequence.Item)
+  | mixed (items : List (Sequence.Tree Sequence.Item))
 
 private def readItem (name : String) (whole : Bool) : IO Sequence.Item := do
   let b ← IO.FS.readBinFile name
@@ -177,17 +179,29 @@ private def readItem (name : String) (whole : Bool) : IO Sequence.Item := do
   if whole then return .required (.archive a)
   return .library a
 
-private def readBundle : Argument → IO Bundle
+mutual
+private def readTree : Argument → IO (Sequence.Tree Sequence.Item)
+  | .file name whole => return .leaf (← readItem name whole)
+  | .group xs => return .group (← readTrees xs)
+private def readTrees : List Argument → IO (List (Sequence.Tree Sequence.Item))
+  | [] => return []
+  | x :: xs => return (← readTree x) :: (← readTrees xs)
+end
+
+/-- A joint search settles the first pending request from any library.
+GNU mode instead finishes a pass over the group before it starts again. -/
+private def readBundle (gnu : Bool) : Argument → IO Bundle
   | .file name whole => do
     match ← readItem name whole with
     | .required x => return .required [x]
     | .library a => return .lazyRun [a]
-  | .group names => do
-    let items ← names.mapM (fun (name,whole) => readItem name whole)
+  | .group xs => do
+    let trees ← readTrees xs
+    let items := Sequence.Tree.leavesAll trees
     let libs := items.filterMap fun | .library a => some a | _ => none
-    if libs.length == items.length then return .group libs
-    if libs.isEmpty then return .required (items.map Sequence.Item.input)
-    return .mixed items
+    if libs.isEmpty then return .required (Sequence.inputs trees)
+    if libs.length == items.length && !(gnu && libs.length > 1) then return .group libs
+    return .mixed trees
 
 /-- Preserve the default joint search for a run of ordinary archives.
 An explicit group always has its own search boundary. GNU mode scans
@@ -244,12 +258,10 @@ private def readRequest (a : Arguments) (src : ScriptSource.State) (roots : Scri
     definitions := a.options.definitions.reverse }
   let opt := ScriptRoots.applyRoots opt a.explicitEntry roots
   if src.files.isEmpty then throw (IO.userError usage)
-  let inputs ← src.files.mapM readBundle
+  let inputs ← src.files.mapM (readBundle (opt.archiveMode == .gnu))
   let groups := inputs.foldr (bundle (opt.archiveMode == .gnu)) []
   let stages := groups.map stage
-  let paths := src.files.flatMap fun
-    | .file name _ => [name]
-    | .group names => names.map Prod.fst
+  let paths := ScriptSource.pathsOf src.files
   if let some first := Arch.firstObject stages then
     if src.machine.any (· != Relr.Elf.number first 18 2) then
       throw (IO.userError "script target disagrees with input machine")

@@ -576,15 +576,19 @@ attribute, never a load permission. -/
 abbrev outputMask : Nat := 0x10000087
 
 def orderedOwner (idx : Nat) (s : Section) : Option Nat :=
-  if s.flags &&& 0x80 == 0 then none else some (s.link + LinkIndex.stride * idx)
+  if s.flags &&& 0x80 == 0 || s.link == 0 then none else some (s.link + LinkIndex.stride * idx)
 
-/-- An ordinary associated record has one allocated target. Reject
-cycles, missing owners and ambiguous merging of ordered strings. -/
+/-- Follow the owners of a record to one that is not itself a record. -/
+def rooted (f : FileInfo) : Nat → Section → Bool
+  | 0,_ => false
+  | n+1,s => s.flags &&& 0x80 == 0 || s.link == 0 || f.sections[s.link]?.any (rooted f n)
+
+/-- An associated record has one allocated owner, or none if sh_link is
+zero. The owner can be a record too, but not in a cycle. -/
 def orderedOk (b : ByteArray) (f : FileInfo) (s : Section) :=
-  s.flags &&& 0x80 == 0 || (number b 18 2 == 62 && s.kind == 1 && s.flags &&& 0x434 == 0 &&
-    s.link != 0 && f.sections[s.link]?.any fun owner =>
-      owner.flags &&& 0x482 == 2 && owner.flags &&& 0x80000000 == 0 && owner.size != 0 &&
-      (owner.kind == 1 || owner.kind == 8))
+  s.flags &&& 0x80 == 0 || (number b 18 2 == 62 && (s.kind == 1 || s.kind == 8) && s.flags &&& 0x400 == 0 &&
+    (s.link == 0 || f.sections[s.link]?.any fun owner =>
+      owner.flags &&& 0x80000002 == 2 && rooted f f.sections.size owner))
 
 private def inputMask (mode : ReadMode) (b : ByteArray) (sec : Section) : Nat :=
   let base := if mode == .runtime || mode == .picRuntime then 0x2006b7 else 0x2002b7
@@ -594,22 +598,16 @@ private def inputMask (mode : ReadMode) (b : ByteArray) (sec : Section) : Nat :=
     base ||| 0x10000000
   else base
 
-/-- SHF_STRINGS describes the units, SHF_MERGE separately permits
-pooling. A writable string section must keep all of its own bytes. -/
-def validFlags (mode : ReadMode) (b : ByteArray) (f : FileInfo) (sec : Section) (tables : List Section) : Bool :=
+/-- SHF_MERGE permits pooling and never requires it. A section whose
+units do not add up, or which is writable or relocated, stays whole. -/
+def validFlags (mode : ReadMode) (b : ByteArray) (f : FileInfo) (sec : Section) : Bool :=
   match mode with
   | .certificate => sec.flags &&& 0xdf8 == 0 && sec.flags < 4096
   | .reference | .runtime | .pic | .picRuntime =>
-    let merge := sec.flags &&& 16 != 0
-    let strings := sec.flags &&& 32 != 0
-    let data := if merge then sec.flags &&& 7 == 2 else sec.flags &&& 0x404 == 0
-    orderedOk b f sec && (sec.flags &&& inputMask mode b sec) == sec.flags &&
-      (!(merge || strings) || (data && sec.kind == 1 &&
-        sec.stride > 0 && sec.size % sec.stride == 0 &&
-        (!strings || (tables.isEmpty && LinkStringUnits.terminated b sec))))
+    orderedOk b f sec && (sec.flags &&& inputMask mode b sec) == sec.flags
 
 def flagsOk (mode : ReadMode) (b : ByteArray) (f : FileInfo) (sec : Section) :=
-  validFlags mode b f sec (tablesFor f sec)
+  validFlags mode b f sec
 
 /-- Only ASCII C identifiers admit automatic section bounds. -/
 def sectionIdentifier : List Nat → Bool
@@ -618,12 +616,13 @@ def sectionIdentifier : List Nat → Bool
     let alpha := fun n : Nat => n == 95 || (65 ≤ n && n ≤ 90) || (97 ≤ n && n ≤ 122)
     alpha c && cs.all fun n => alpha n || (48 ≤ n && n ≤ 57)
 
-/-- Preserve empty targets, including unnamed STT_SECTION symbols
-and tables that can be addressed by an automatic section boundary.
+/-- Preserve empty targets, including unnamed STT_SECTION symbols,
+owners of link-order records and tables that can be addressed by an automatic section boundary.
 Ignore the empty placeholder sections emitted by assemblers. -/
 def emptyAnchor (b : ByteArray) (strings : Section) (f : FileInfo) (sec : Section) :=
-  (sec.kind == 1 || sec.kind == 8) && sec.flags &&& 0x410 == 0 &&
+  (sec.kind == 1 || sec.kind == 8) && sec.flags &&& 0x400 == 0 &&
     (f.symbols.any (fun s => s.sect == sec.index && (!s.name.isEmpty || s.kind == 3)) ||
+      f.sections.any (fun s => s.flags &&& 0x82 == 0x82 && s.link == sec.index) ||
       (number b 18 2 == 62 &&
         (nameAt b strings (number b (number b 40 8 + sec.index*64) 4)).toOption.any sectionIdentifier))
 
@@ -658,7 +657,7 @@ def partFrom (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
     (mode != .certificate && LinkArrays.valid name sec.kind sec.flags sec.size sec.stride (number b (off+48) 8))) &&
     (mode == .certificate || (LinkArrays.family name).isNone || LinkArrays.isArray sec.kind ||
       LinkLegacy.valid b sec name offsets labels (number b (off+48) 8)) &&
-    validFlags mode b f sec tables && (!isUnwind name || Cfi.valid b f sec offsets ||
+    validFlags mode b f sec && (!isUnwind name || Cfi.valid b f sec offsets ||
       ((mode == .reference || mode == .pic) && Cfi.terminator b sec tables) ||
       (mode == .picRuntime && Cfi.stream b f sec offsets)))
     "unsupported allocated section type, flags or unwind record"

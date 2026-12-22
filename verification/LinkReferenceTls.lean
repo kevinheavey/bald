@@ -28,6 +28,9 @@ def pack (pos file : Nat) : Nat → List Part → List Slot
 
 def granularity (ps : List Part) := (ps.map Part.alignment).foldl max page
 
+/-- Initialized storage precedes the zero tail. -/
+abbrev arranged (ps : List Part) := ps.filter (fun p => !p.zeroFill) ++ ps.filter Part.zeroFill
+
 /-- A TLS block can require stricter alignment than the load page.
 Align the file offset independently of the image base. A pure NOBITS
 block has no file extent, so offset zero needs no padding. -/
@@ -35,7 +38,7 @@ def template (body : Nat) (ps : List Part) : List Slot :=
   let a := granularity ps
   let pos := align (origin+body) a - origin
   let file := align (if ps.all Part.zeroFill then 0 else body) a
-  pack pos file 0 (ps.filter (fun p => !p.zeroFill) ++ ps.filter Part.zeroFill)
+  pack pos file 0 (arranged ps)
 
 def view (s : Slot) : Mir.Section :=
   ⟨s.part.flags,s.base.address,s.base.address,s.file,s.part.size,

@@ -89,6 +89,7 @@ def place (raw : Job) (relax : Bool) : ResultOf Placed := do
   let (frames,rest) := full.parts.partition (·.block.unwind)
   let (tls,normal) := rest.partition fun p => isTls p.flags
   let sections := (← StaticFrames.join frames).toList ++ Packing.ordinary normal
+  need (Packing.validOrder ((Tls.arranged tls).map (·.block.id)) sections) "SHF_LINK_ORDER records cannot follow their owners"
   let groups := Packing.runs sections
   let headers := groups.length + 2 + (if tls.isEmpty then 0 else 2) + j.propertyCount +
     (sections.filter (·.first.note)).length

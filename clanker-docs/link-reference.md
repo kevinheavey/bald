@@ -231,6 +231,22 @@ keeps the original file slots through these searches, including for
 COMMON upgrades. File and archive-member patterns in a script still
 select the original inputs.
 
+A group can contain another group. In demand order every earlier
+library is already settled when the next input arrives, so nesting has no
+effect. In GNU mode a pass over a group reads each library in turn, and
+settles it before the next one. Passes repeat until one adds nothing. An
+inner group closes on every pass over the outer one, so the nesting can
+decide between two definitions. LLD and Bald reject a
+nested `--start-group`. In GNU mode Bald flattens a `GROUP` script inside a
+group, and can pick another definition than GNU ld.
+
+A text file among the inputs is a library script, such as glibc's
+`libm.a`. [The reader](../verification/LinkReferenceScriptSource.lean)
+replaces it by the inputs that it names with `INPUT`, `GROUP` and
+`AS_NEEDED`. It follows `SEARCH_DIR` and checks the output format and
+architecture. Its `GROUP` becomes a nested group if the script is in one.
+Any other command is an error.
+
 [The proofs](../verification/LinkReferenceMixedProofs.lean) show that
 mandatory inputs stay in order and that the live rows and unused archive
 rows together contain each original occurrence exactly once. At closure
@@ -728,16 +744,21 @@ pass preserves the whole job. The [layout proof](../verification/LinkReferenceMe
 then gives the same layout and ELF directory as the core writer,
 including section indices and symbol rows.
 
+`SHF_MERGE` permits pooling and never requires it. The
+[rule](../verification/LinkReferenceSharing.lean) pools a read-only section
+with literal bytes, a positive `sh_entsize` that divides its size and,
+for strings, a zero final character. Every other section is copied whole.
+This covers writable, executable, zero-filled and thread-local sections,
+strings that contain pointers, and unterminated strings. GNU ld accepts
+all of these. LLD and Bald reject writable ones and unterminated strings.
+Executable `.rodata` is still an error.
+
 An ELF section can carry `SHF_STRINGS` on its own. GNU assembler's
 `"aS"` and `"awS"` data sections keep separate copies of equal strings,
-including writable copies. Only `SHF_MERGE` permits pooling.
-[The reader](../verification/LinkStringUnits.lean) requires a positive
-character width in `sh_entsize` and checks every byte of the final
-character. GNU as 2.42 leaves this field zero without `SHF_MERGE`.
-The byte-string fixtures set it to one and test zero as a separate
-invalid input.
+including writable copies. GNU as 2.42 leaves `sh_entsize` zero there.
 [The proof](../verification/LinkReferenceAttributes.lean) follows each
-literal byte through the load map. The [tests](../verification/link_reference_string_units.py)
+literal byte through the load map, whatever the flags. The
+[tests](../verification/link_reference_string_units.py)
 exercise 3-, 16- and 32-byte characters, corrupt the terminator and
 compare repaired images with fresh links when `SHF_MERGE` changes.
 
@@ -897,9 +918,9 @@ entry point with each source of the handle.
 ### Empty IPLT relocations
 
 Freestanding x86-64 startup code can walk a range of indirect function
-relocations using `__rela_iplt_start` and `__rela_iplt_end`. The
+relocations using `__rela_iplt_start` and `__rela_iplt_end`. Files that
+define an indirect function use [another planner](#ifunc-tables), so the
 ordinary static linker has [no IFUNC winners](../verification/LinkReferenceIpltProofs.lean).
-Files that define an indirect function use [another planner](#ifunc-tables).
 After normal archive selection, it supplies any missing, referenced
 endpoints as hidden absolute symbols. Both point at the ELF header,
 so an entirely synthesized range has no entries. This rule applies
@@ -1172,10 +1193,18 @@ emit trap instructions when the name changes.
 With `-fpatchable-function-entry=4,2`, GCC and Clang can place an
 address in `__patchable_function_entries` for each function. The
 `SHF_LINK_ORDER` flag and `sh_link` associate each record with an input
-section in the same object. The static x86-64 reader accepts allocated,
-non-executable PROGBITS records. The owner must be a nonempty,
-allocated PROGBITS or NOBITS section. Chained associations, TLS owners
-and mergeable records are unsupported.
+section in the same object. A record can hold data, code or zeroes. Its
+owner can be any allocated section, including an empty or thread-local
+one or another record. Cycles are an error. A zero `sh_link` means that
+the record has no owner, and it follows the others as in LLD.
+
+Notes and constructor arrays with this flag are unsupported. An array
+already has an order, by priority, which can conflict with its owners'.
+A mergeable record keeps its place and is never pooled.
+GNU ld, LLD and Bald pool it and lose the order.
+LLD and Bald sort a table by where its owners were before those were
+sorted themselves, so a chained table can come out in the wrong order. GNU ld
+gets this right, but leaves zero-filled records in input order.
 
 Keeping a function keeps its selected records through section GC.
 A record without an incoming pointer can disappear with its function.
@@ -1186,7 +1215,8 @@ resulting order of each table after applying its selectors.
 
 [The proofs](../verification/LinkReferenceOrderProofs.lean) recover
 the input association, find a surviving owner, establish the sort
-order and read both output headers back. The reference writes the
+order and read both output headers back. `followed` states that each table
+of an ordinary layout has the final order of its owners. The reference writes the
 output index of the first sorted record's owner to `sh_link`. GNU ld
 can keep the association of the first input record instead. The
 [full audit](../verification/LinkOrderAudit.lean) checks the linked
@@ -2276,6 +2306,10 @@ header-only load. Both audits reject a missing row from the mapped table.
 
 ## Frame records
 
+This section covers simple records. Files with personality routines,
+language-specific data or several CIEs use the
+[static library planner](#unwind-record-streams).
+
 The linker can copy GNU assembler `.eh_frame` contributions into separate
 sections within a read-only load. The [reader](../verification/LinkCfi.lean) accepts one
 24-byte `zR` common information entry (CIE) followed by contiguous,
@@ -2333,8 +2367,7 @@ checks. Linkers that share CIEs or even trim padding in the last FDE
 can produce a different representation. The
 [unwind reader](../verification/LinkUnwind.lean) checks the physical
 FDEs and the index separately. The reference linker does not interpret
-the instructions or support personality routines and language-specific
-exception data.
+the instructions.
 
 ## Static C library programs
 
@@ -2362,9 +2395,10 @@ image satisfies the checked plan, and that its unwind and IFUNC tables hold
 when read from the image itself.
 
 These images support `-o` and `--check`. `--audit` and `--repair` report that
-they are unsupported. A placement script, explicit PHDRS, `--runtime` or
-`-static-pie` selects the other planners, which still reject IFUNC
-definitions and general unwind records.
+they are unsupported. A placement script, explicit PHDRS, `--runtime`,
+`--eh-frame-hdr` or `-static-pie` selects the other planners, which still
+reject IFUNC definitions and general unwind records. `gcc -static` passes
+none of them, but `clang -static` passes `--eh-frame-hdr`.
 
 ### IFUNC tables
 
@@ -4392,8 +4426,7 @@ locate each mandatory member between its neighbors, follow physical
 headers through the end of the file, and identify the precise regular
 object slot and declarations assigned to that input. By default
 a COMMON declaration supplies a name and does not request an archive
-upgrade. Nested groups and script options inside a command-line group
-remain unsupported.
+upgrade. Script options inside a command-line group remain unsupported.
 
 The proofs use the little-endian integer reader, ABI relocation
 codes and decoding of GNU archive filenames. For large section tables

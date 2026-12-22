@@ -48,7 +48,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | --- | --- | --- |
 | **Finish the linker** | | |
 | [1](#stream-1-one-linker) | One command and one pipeline that compiler drivers can call | Now |
-| [2](#stream-2-static-elf) | Static glibc programs | Now |
+| [2](#stream-2-static-elf) | Static glibc programs | Finished |
 | [3](#stream-3-x86-64-pic) | Every x86-64 relocation, static PIE with libc | Now |
 | [4](#stream-4-dynamic-linking) | Dynamic programs against real shared libraries | Finished |
 | [5](#stream-5-tls-and-language-runtimes) | Ordinary C++ and Rust programs | Now |
@@ -95,6 +95,7 @@ output and static PIE. Its stages and audit are a starting point for the shared 
 - Accept `-static` in system links, or route it to the
   [static library planner](link-reference.md#static-c-library-programs) that
   `LinkReferenceMain` uses. Both now read `libc.a` and handle IFUNC.
+  That planner needs `--eh-frame-hdr` for `clang -static`.
 - Keep the comparison and audit tools out of the linker's own modules.
 - Accept every option in the link commands of `gcc`, `g++`, `clang` and
   `rustc`, such as `-m elf_x86_64`, `-plugin` and `--eh-frame-hdr`. Follow
@@ -109,16 +110,11 @@ drivers pass, no profile dispatch remains, and a new reader can follow a link fr
 
 Link static x86-64 executables against the system's `libc.a`.
 
-**Now:** freestanding GCC, Clang and Rust objects, with archives, COMDAT,
-COMMON, merging, visibility, versions and GC. See [the reference](link-reference.md).
-[Static glibc and C++ programs](link-reference.md#static-c-library-programs)
-link from the inputs that `gcc -static` passes and run in CI.
-
-**Next**
-- Accept nested groups and the remaining mergeable and link-order records.
-
-**Done when** static glibc programs using `printf`, `malloc`, `qsort` and
-threads run, from the same inputs `gcc -static` passes.
+**Finished.** [The static linker](link-reference.md#static-c-library-programs)
+takes the files, libraries and search paths that `gcc -static` or
+`g++ -static` passes. CI runs programs using `printf`, `malloc`, `qsort`,
+`libm`, threads and C++ exceptions linked that way. Accepting the whole
+driver command, and `--eh-frame-hdr` for `clang -static`, is in stream 1.
 
 ## Stream 3: x86-64 PIC
 

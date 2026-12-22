@@ -30,8 +30,7 @@ def firstObject (stages : List Sequence.Stage) : Option ByteArray :=
       | .object b => some b
       | .archive a => probe a
     | .group libs => libs.findSome? probe
-    | .mixed items => items.findSome? fun x =>
-      match x.input with
+    | .mixed items => (Sequence.inputs items).findSome? fun
       | .object b => some b
       | .archive a => probe a
 

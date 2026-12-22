@@ -72,8 +72,9 @@ def prepare (opts : Options) (r : Request) : ResultOf Output := do
   let j := src.job
   -- The script must see the GOT and all synthetic sections before its
   -- placement is checked. Both final planners check Supported.
-  need (!opts.pie || r.options.script.isSome || decide (Supported j))
-    "invalid executable entry or load limit"
+  need ((!opts.pie || r.options.script.isSome || decide (Supported j)) && Packing.orderly j)
+    (if Packing.orderly j then "invalid executable entry or load limit"
+      else "SHF_LINK_ORDER records cannot follow their owners")
   let result ← produce j opts
   -- A far target may be out of direct reach even with the GOT nearby.
   if opts.relax && !result.plan.fields.all (fun f => f.fits result.plan.dir.size) then

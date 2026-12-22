@@ -11,7 +11,7 @@ from link_reference_tools import assemble, at, execute, require, run, symbols
 
 def byte_strings(name, symbol, source):
     # GNU as 2.42 leaves sh_entsize zero for SHF_STRINGS without SHF_MERGE.
-    # Give the valid fixtures one-byte units. reject() tests zero separately.
+    # Give the valid fixtures one-byte units. irregular() tests zero separately.
     path = Path(assemble(name, source))
     data = bytearray(path.read_bytes())
     row = section_row(data, symbol)
@@ -82,7 +82,9 @@ def change_permission(ref, args, original):
         require(output.read_bytes() == fresh.read_bytes(), output)
 
 
-def reject(ref, obj, damaged):
+def irregular(ref, label, obj, damaged):
+    """SHF_MERGE and SHF_STRINGS never oblige a linker to pool. If the units
+    do not add up, the section is copied like any other."""
     original = Path(obj).read_bytes()
     pos = section_row(original, "left")
     off, size = struct.unpack_from("<QQ", original, pos+24)
@@ -95,17 +97,28 @@ def reject(ref, obj, damaged):
         edits.append((pos+8, bytes([flags | 0x10])))  # writable and mergeable
     else:
         edits.append((pos+8, bytes([flags | 4])))  # executable strings
-    for start, replacement in edits:
+    main = assemble("odd-main", """
+        .global _start
+        _start: movzbl left(%rip), %edi; mov $60,%eax; syscall
+    """)
+    for number, (start, replacement) in enumerate(edits):
         data = bytearray(original)
         data[start:start+len(replacement)] = replacement
-        Path("broken-strings.o").write_bytes(data)
-        run(ref, "-o", "bad-strings-exe", "broken-strings.o", failure="unsupported allocated")
-        require(not Path("bad-strings-exe").exists(), "malformed string table produced output")
+        copy = Path(f"odd-{label}-{number}.o")
+        copy.write_bytes(data)
+        out = copy.with_suffix("")
+        run(ref, "-o", out, main, copy)
+        run(ref, "--check", out, main, copy)
+        run(ref, "--audit", out, main, copy)
+        execute(out, 42)
+        image = out.read_bytes()
+        place = at(image, symbols(out)["left"][0])
+        require(image[place:place+size] == data[off:off+size], (out, "string bytes"))
 
 
 def check_string_units(ref, producers):
     for flags in ("aS", "awS"):
-        reject(ref, distinct(ref, producers, flags), [1])
+        irregular(ref, flags, distinct(ref, producers, flags), [1])
 
     # An empty contribution keeps its label. The byte preceding it in
     # the object is not part of the table and need not be a terminator.
@@ -137,5 +150,5 @@ def check_string_units(ref, producers):
             stripped(ref, path, args)
         # An individual zero byte is insufficient. The first, middle
         # and last bytes of the terminating character must all be zero.
-        reject(ref, obj, [1, 1+width//2, width])
+        irregular(ref, width, obj, [1, 1+width//2, width])
     print("Unpooled read-only and writable ELF strings and wide code units passed")

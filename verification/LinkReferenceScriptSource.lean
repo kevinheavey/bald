@@ -1,6 +1,7 @@
 import LinkReferenceScriptCombine
 import DynScriptPlan
 import LinkObjects
+import LinkReferenceThin
 
 /-! Resolve the input-producing part of a script in argument order.
 Expand INCLUDE at its lexical position, including inside a SECTIONS body.
@@ -10,8 +11,17 @@ open Relr.Dynamic LinkObjects
 
 inductive Argument where
   | file (path : String) (whole : Bool)
-  | group (files : List (String × Bool))
+  | group (items : List Argument)
   deriving Repr
+
+mutual
+def Argument.paths : Argument → List String
+  | .file path _ => [path]
+  | .group xs => pathsOf xs
+def pathsOf : List Argument → List String
+  | [] => []
+  | x :: xs => x.paths ++ pathsOf xs
+end
 
 inductive Item where
   | input (argument : Argument)
@@ -62,44 +72,127 @@ def inputPath (dirs : List String) (name : String) (fromScript : Bool) : IO Stri
   if fromScript then return ← locate dirs name false
   return name
 
-def State.add (s : State) (a : Argument) (fromScript : Bool) : IO State := do
-  let input ← match a with
-    | .file name whole => do
-      pure (Argument.file (← inputPath s.dirs name fromScript) whole)
-    | .group names => do
-      let paths ← names.mapM fun (name,whole) => do
-        return (← inputPath s.dirs name fromScript,whole)
-      pure (.group paths)
-  return {s with inputs := s.inputs.push input}
-
 def directive (t : String) := ["SEARCH_DIR","INPUT","GROUP","STARTUP","OUTPUT_FORMAT",
     "OUTPUT_ARCH","TARGET"].contains t
 
-def applyDirective (s : State) (whole : Bool) (t : String) (args : Script.Words) : IO State := do
-  let names := (args.filter (· != ",")).map Script.unquote
-  if names.isEmpty || args.head? == some "," || args.getLast? == some "," ||
+/-- Remove the separators. Archives only supply members on demand, so
+AS_NEEDED changes nothing about a static library. -/
+def arguments (t : String) (args : Script.Words) : IO (List String) := do
+  if args.head? == some "," || args.getLast? == some "," ||
       (args.zip args.tail).any (fun (a,b) => a == "," && b == ",") then
     throw (IO.userError s!"invalid {t} arguments")
+  let mut out := #[]
+  let mut ts := args.filter (· != ",")
+  let mut inner := false
+  for _ in args do
+    match ts with
+    | "AS_NEEDED" :: "(" :: rest =>
+      if inner || !["INPUT","GROUP"].contains t then throw (IO.userError s!"invalid {t} arguments")
+      inner := true
+      ts := rest
+    | ")" :: rest =>
+      if !inner then throw (IO.userError s!"invalid {t} arguments")
+      inner := false
+      ts := rest
+    | name :: rest =>
+      out := out.push (Script.unquote name)
+      ts := rest
+    | [] => break
+  if out.isEmpty then throw (IO.userError s!"invalid {t} arguments")
+  return out.toList
+
+def constraint (s : State) (t : String) : List String → IO State
+  | [name] =>
+    if t == "OUTPUT_ARCH" then
+      if name.startsWith "elf" then throw (IO.userError "invalid OUTPUT_ARCH")
+      else IO.ofExcept (constrain s name)
+    else if !name.startsWith "elf" then throw (IO.userError "invalid script format")
+    else IO.ofExcept (constrain s name)
+  | [name,_,_] =>
+    if t != "OUTPUT_FORMAT" then throw (IO.userError s!"invalid {t} arguments")
+    else if !name.startsWith "elf" then throw (IO.userError "invalid script format")
+    else IO.ofExcept (constrain s name)
+  | _ => throw (IO.userError s!"invalid {t} arguments")
+
+def words (src : String) : Option Script.Words := do
+  let ps ← Script.lex src.length src.toList
+  return (Script.chunks ps).toList.map String.join
+
+/-- An input that is neither ELF nor an archive but plain text is a
+library script, as in glibc's libm.a. -/
+def libraryScript (path : String) : IO (Option String) := do
+  let magic ← IO.FS.withFile path .read fun h => h.read 8
+  if magic.isEmpty || magic.data[0]? == some 0x7f || LinkReference.isArchive magic || LinkReference.Thin.magic magic then return none
+  let b ← IO.FS.readBinFile path
+  if b.data.contains 0 then return none
+  return String.fromUTF8? b
+
+/-- Replace a library script by the inputs it names. GROUP keeps its own
+search boundary, also when the script is itself part of a group. -/
+def resolve : Nat → State → Bool → String → IO (State × List Argument)
+  | 0,_,_,path => throw (IO.userError s!"library script depth exceeded in {path}")
+  | fuel+1,init,whole,path => do
+    let some text ← libraryScript path | return (init,[.file path whole])
+    let bad := fun {α : Type} (what : String) => (throw (IO.userError s!"{what} in library script {path}") : IO α)
+    let some tokens := words text | bad "unsupported syntax"
+    let mut ts := tokens
+    let mut s := init
+    let mut out := #[]
+    for _ in tokens do
+      match ts with
+      | [] => break
+      | ";" :: rest => ts := rest
+      | t :: "(" :: rest =>
+        let some args := Script.argument rest | bad s!"invalid {t} arguments"
+        ts := args.right
+        let names ← arguments t args.left
+        match t,names with
+        | "SEARCH_DIR",[d] => s := {s with dirs := s.dirs ++ [d]}
+        | "INPUT",_ | "GROUP",_ =>
+          let mut inner := #[]
+          for name in names do
+            let (next,xs) ← resolve fuel s whole (← inputPath s.dirs name true)
+            s := next
+            inner := inner ++ xs.toArray
+          out := if t == "GROUP" && !whole then out.push (.group inner.toList) else out ++ inner
+        | "OUTPUT_FORMAT",_ | "OUTPUT_ARCH",_ | "TARGET",_ => s ← constraint s t names
+        | _,_ => bad s!"unsupported command {t}"
+      | t :: _ => bad s!"unsupported command {t}"
+    return (s,out.toList)
+
+def scriptDepth : Nat := 64
+
+mutual
+def State.expand (s : State) (fromScript : Bool) : Argument → IO (State × List Argument)
+  | .file name whole => do resolve scriptDepth s whole (← inputPath s.dirs name fromScript)
+  | .group items => do
+    let (s,xs) ← s.expandAll fromScript items
+    return (s,[.group xs])
+def State.expandAll (s : State) (fromScript : Bool) : List Argument → IO (State × List Argument)
+  | [] => return (s,[])
+  | x :: xs => do
+    let (s,ys) ← s.expand fromScript x
+    let (s,zs) ← s.expandAll fromScript xs
+    return (s,ys ++ zs)
+end
+
+def State.add (s : State) (a : Argument) (fromScript : Bool) : IO State := do
+  let (s,xs) ← s.expand fromScript a
+  return {s with inputs := s.inputs ++ xs.toArray}
+
+def applyDirective (s : State) (whole : Bool) (t : String) (args : Script.Words) : IO State := do
+  let names ← arguments t args
   match t,names with
   | "SEARCH_DIR",[d] => return {s with dirs := s.dirs ++ [d]}
   | "INPUT",_ => names.foldlM (fun acc path => acc.add (.file path whole) true) s
   | "GROUP",_ =>
     if whole then return ← names.foldlM (fun acc path => acc.add (.file path true) true) s
-    s.add (.group (names.map (·,false))) true
+    s.add (.group (names.map (.file · false))) true
   | "STARTUP",[name] =>
     if s.startup.isSome then throw (IO.userError "duplicate STARTUP")
     return {s with startup := some (← inputPath s.dirs name true)}
-  | "OUTPUT_ARCH",[name] =>
-    if name.startsWith "elf" then throw (IO.userError "invalid OUTPUT_ARCH")
-    IO.ofExcept (constrain s name)
-  | "TARGET",[name] | "OUTPUT_FORMAT",[name] | "OUTPUT_FORMAT",[name,_,_] =>
-    if !name.startsWith "elf" then throw (IO.userError "invalid script format")
-    IO.ofExcept (constrain s name)
+  | "OUTPUT_ARCH",_ | "TARGET",_ | "OUTPUT_FORMAT",_ => constraint s t names
   | _,_ => throw (IO.userError s!"invalid {t} arguments")
-
-def words (src : String) : Option Script.Words := do
-  let ps ← Script.lex src.length src.toList
-  return (Script.chunks ps).toList.map String.join
 
 /-- A file may appear again once its expansion has finished. Use the
 canonical path only for cycle detection, keeping the original spelling
@@ -140,7 +233,9 @@ def read (dirs : List String) (items : List Item) : IO (State × Option String) 
   for item in items do
     match item with
     | .input input => s ← s.add input false
-    | .literal path whole => s := {s with inputs := s.inputs.push (.file path whole)}
+    | .literal path whole =>
+      let (next,xs) ← resolve scriptDepth s whole path
+      s := {next with inputs := next.inputs ++ xs.toArray}
     | .script path whole =>
       let (state,ts) ← expand 64 [] s path whole
       s := state

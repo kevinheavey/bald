@@ -474,36 +474,24 @@ CXX = """
 
 
 def driver_inputs(cc, *args):
-    """The files and groups in the ld command of `cc -static`. A text
-    libm.a names its members, as in GNU ld's script."""
+    """The search paths, libraries and files in the ld command of `cc -static`."""
     p = subprocess.run([cc, "-static", "-###", *args], capture_output=True, text=True, timeout=60,
                        env={**os.environ, "LC_ALL": "C"})
     require(p.returncode == 0, p.stderr)
     [command] = [line for line in p.stderr.splitlines() if re.match(r'\s*"?\S*(collect2|/ld)"? ', line)]
-    words = shlex.split(command)[1:]
-    dirs, out = [], []
+    out = []
     skip = False
-    for word in words:
+    for word in shlex.split(command)[1:]:
         if skip:
             skip = False
         elif word in ("-plugin", "-m", "-o", "-z"):
             skip = True
-        elif word.startswith("-L"):
-            dirs.append(Path(word[2:]))
-        elif word.startswith("-l"):
-            path = next(d / f"lib{word[2:]}.a" for d in dirs if (d / f"lib{word[2:]}.a").exists())
-            if path.read_bytes()[:2] == b"/*":
-                members = re.search(r"GROUP\s*\(([^)]*)\)", path.read_text())[1].split()
-                out += ["--start-group", *members, "--end-group"]
-            else:
-                out.append(path)
-        elif word in ("--start-group", "--end-group") or not word.startswith("-"):
+        elif word.startswith(("-L", "-l")) or word in ("--start-group", "--end-group") or not word.startswith("-"):
             out.append(word)
         else:
             require(word.startswith(("-plugin-opt", "--build-id", "-static", "--hash-style", "--as-needed",
                                      "--eh-frame-hdr", "--no-as-needed", "--sysroot")), (word, "new driver option"))
-    names = [Path(w).name for w in out]
-    require("crt1.o" in names and "libc.a" in names, out)
+    require("-lc" in out and any(Path(w).name == "crt1.o" for w in out), out)
     return out
 
 

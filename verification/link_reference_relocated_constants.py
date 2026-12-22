@@ -65,5 +65,11 @@ def check_relocated_constants(ref, producers):
         first_pointer: .quad values
         second_pointer: .quad values+4
     """)
-    run(ref, "-o", "bad-strings", start, broken, failure="unsupported allocated")
+    # Such a section is copied whole.
+    for tool, path in images(ref, producers, "pointer-strings", [start, broken], 42):
+        data = path.read_bytes()
+        syms = symbols(path)
+        base = syms["values"][0]
+        fields = [struct.unpack_from("<Q", data, at(data, syms[n+"_pointer"][0]))[0] for n in ("first", "second")]
+        require(fields == [base, base+4], (path, fields, base))
     print("Relocated mergeable constants, GC and archive extraction passed")

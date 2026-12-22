@@ -10,7 +10,7 @@ open LinkObjects LinkResolve Relr.Elf
 inductive Stage where
   | required (files : List Whole.Input)
   | group (archives : List Archive)
-  | mixed (items : List Item)
+  | mixed (items : List (Tree Item))
 
 /-- Recover a physical member by its input slot. An object can occur
 more than once or have no externally visible declarations. -/
@@ -24,18 +24,18 @@ abbrev Pick (α : Type) := List ByteArray → List Object → ResultOf α
 
 /-- The same selection supplies profile inference, script origins and
 the final inputs. All file slots are physical until selection finishes. -/
-def mixed (opt : LinkOptions) (reg : List ByteArray) (items : List Item)
+def mixed (opt : LinkOptions) (reg : List ByteArray) (items : List (Tree Item))
     (mode : ReadMode) (decode : Ar.Reader) (supply : Input → Input) (pick : Pick α) : ResultOf α := do
   let regular ← Mixed.declarations decode mode 0 reg
   let batches ← Mixed.catalogue decode mode reg.length items
-  let input := supply ⟨opt.extra mode ++ regular,batches.flatMap Mixed.Batch.rows,opt.archiveMode⟩
+  let input := supply ⟨opt.extra mode ++ regular,Mixed.rows batches,opt.archiveMode⟩
   let result := Mixed.finish opt.archiveMode input.regular batches
-  pick (batches.flatMap Mixed.Batch.files) (result.live.drop input.regular.length)
+  pick (Mixed.files batches) (result.live.drop input.regular.length)
 
 def additions (base : Nat) : Pick (List ByteArray) :=
   fun files pulled => pulled.mapM (member base files)
 
-def mixedFiles (opt : LinkOptions) (reg : List ByteArray) (items : List Item) (mode : ReadMode) :=
+def mixedFiles (opt : LinkOptions) (reg : List ByteArray) (items : List (Tree Item)) (mode : ReadMode) :=
   mixed opt reg items mode indexUnit id (additions reg.length)
 
 def search (opt : LinkOptions) (reg : List ByteArray) (archives : List Archive)
@@ -92,8 +92,8 @@ def profileFiles (opt : LinkOptions) (p : Profile) : List Stage → ResultOf Pro
     let aliases := StaticVersion.lookupView opt.flavor
     let live := opt.extra .runtime ++ regular.map aliases
     let result := Mixed.finish opt.archiveMode live
-      (batches.map fun b => {b with rows := b.rows.map aliases})
-    let p ← p.add (batches.flatMap Mixed.Batch.files) (some (result.live.drop live.length))
+      (Tree.mapAll (fun b => {b with rows := b.rows.map aliases}) batches)
+    let p ← p.add (Mixed.files batches) (some (result.live.drop live.length))
     profileFiles opt p rest
   | .group libs :: rest => do
     let reg := p.files.map Prod.fst
