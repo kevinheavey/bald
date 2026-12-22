@@ -18,15 +18,6 @@ theorem loong_roundtrip (x : Nat) (fits : x < 2^64) :
   simp [loongWords,loongTarget]
   omega
 
-/-- An unrelocated branch accepted at the cut has exactly the
-same displacement after the reservation. -/
-theorem fixed_delta {size cut pc delta} (n owner : Nat) (ok : fixedDelta size cut pc delta) :
-    let g : Interior.Gap := ⟨owner,cut,n⟩
-    ↑(g.move owner pc) + delta = (g.move owner (↑pc + delta).toNat : Int) := by
-  simp [fixedDelta] at ok
-  simp only [Interior.Gap.move,beq_self_eq_true,Bool.true_and,decide_eq_true_eq]
-  split <;> split <;> omega
-
 /-- The guard skips all padding and the complete transfer. The body
 begins four bytes into the reservation, before the original test. -/
 theorem guarded {power : Bool} {align width inst : Nat} (positive : 0 < align)

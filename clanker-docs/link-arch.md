@@ -453,16 +453,25 @@ word displacements.
 When a dispatch branch would overflow, a [local reservation](../verification/LinkReferenceAArch64Interior.lean)
 can put the island immediately before the original test. It is also
 preferred when it saves space over a two-way dispatch. A guard skips
-the reservation on fallthrough. The test stays within 20 bytes of the
-targeting instruction even hundreds of MiB into the section. The
-[proof](../verification/LinkReferenceInteriorProofs.lean) is independent
-of the section size. A sparse regression exercises the planner and
-encoder with 128 MiB through 256 GiB on each side of a TBNZ, checking
-the local hop, guard, IP0 sequence and pointer relocation without
-materializing the unused bytes. Reject cuts across literal PC-relative edges,
-unresolved page-relative operands, frames, packed fields or fixed
-addends. Keep the original dispatch for inputs with crossing edges
+the reservation on fallthrough. With this cut the test stays within
+20 bytes of the target instruction even hundreds of MiB into the section.
+
+A fixed branch, ADR or literal load across the test can block that
+cut. The planner collects the intervals where insertion would separate
+the endpoints. It also accounts for relocation fields, fixed addends
+and frames. It walks these intervals from right to left to find an
+earlier eight-byte boundary in range. Both ends of each fixed reference
+must stay inside the input and on the same side of the cut. Unknown
+ADRP consumers prevent insertion. A cut must keep earlier islands
+together with their callers. The original dispatcher remains available
 when its branches fit.
+
+The [proofs and sparse regressions](../verification/LinkReferenceInteriorProofs.lean)
+cover both local placements. They exercise the planner and encoder
+with 128 MiB through 256 GiB on each side of a TBNZ without materializing
+the unused bytes. A fixed B forces the test to the last reachable
+backward instruction at −32,768 bytes. The checks cover the guard, IP0
+sequence and pointer relocation and reject a further crossing edge.
 
 The [proofs](../verification/LinkReferenceAArch64PrefixProofs.lean)
 cover the retry candidates, preservation of all relocation rows during
@@ -1027,7 +1036,8 @@ conditional tests in the middle of a 256 KiB LoongArch input can
 each reach a stub 28 bytes behind the test. The original execution
 path skips the reservation before testing the branch condition.
 The [field proofs](../verification/LinkReferenceBranchStubProofs.lean)
-recover all 64 target bits, check the guard destination and show
+recover all 64 target bits and check the guard destination. The
+[shared proof](../verification/LinkReferenceInteriorProofs.lean) shows
 that accepted raw branch displacements survive the cut.
 The [execution tests](../verification/link_arch_branch_stubs.py)
 cover both TOC directions, partial-range hops, distant calls and
