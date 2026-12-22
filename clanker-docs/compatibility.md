@@ -413,7 +413,10 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
 - `-z pack-relative-relocs` sizes `.relr.dyn` as lld does (it never shrinks
   during layout; spare words are padding).
 - LLD 23's `-z memtag-*` options work in LLD mode (LLD 23 itself crashes
-  writing a dynamic executable's tags); GNU mode ignores them.
+  writing a dynamic executable's tags); GNU mode ignores them. As in LLD, a
+  global is tagged only if every object that mentions it records it: code
+  built without `-fsanitize=memtag-globals` reaches globals untagged. LLD
+  also tags common symbols, which Bald leaves untagged.
 - LLD mode's `-z wxneeded` and `-z nobtcfi` write LLD's section-less
   PT_OPENBSD_WXNEEDED and PT_OPENBSD_NOBTCFI headers (PF_X, all else 0,
   after PT_GNU_STACK) on every target; GNU mode warns that they are ignored,
