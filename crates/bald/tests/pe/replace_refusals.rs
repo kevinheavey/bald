@@ -512,6 +512,64 @@ fn gnu_style_strong_references_to_weak_defaults_link_in_full() {
     assert!(app == fs::read(t.path("fresh.exe")).unwrap());
 }
 
+/// GNU `--defsym name=target` redirects references to `name` even where an
+/// object defines it, which a patch reading a changed object would bind to.
+#[test]
+fn gnu_defsym_aliases_an_object_defines_link_in_full() {
+    let Some(t) = P::with_tools_quiet() else { return };
+    let gnu = |out: &str, cache: bool| {
+        let mut command = Command::new(bald_executable());
+        command
+            .args(["--no-fork", "-m", "i386pep", "-e", "entry", "--incremental", "--stats", "--defsym=name=target"])
+            .arg("-o")
+            .arg(t.path(out))
+            .args(["entry.o", "target.o", "other.o"].map(|name| t.path(name)))
+            .env_remove("BALD_CACHE");
+        if !cache {
+            command.env("BALD_CACHE", "0");
+        }
+        command.checked_output()
+    };
+    let entry = |step: u32| {
+        let src = format!(
+            "extern __attribute__((visibility(\"hidden\"))) int name; int *entry(void) {{ return &name + {step}; }}"
+        );
+        compile_mingw(&t, "entry", &src);
+    };
+    compile_mingw(&t, "target", "int target = 0x1111;");
+    for (other, full) in [("int name = 0x2222;", true), ("int unrelated = 0x2222;", false)] {
+        compile_mingw(&t, "other", other);
+        entry(0);
+        gnu("app.exe", true);
+        entry(1);
+        let out = gnu("app.exe", true);
+        gnu("scratch.exe", false);
+        if full {
+            assert_full(&out, other, "--defsym");
+        } else {
+            assert_patched(&out, other);
+        }
+        // Each image's entry returns the address of `target`, one int past it.
+        for image in ["app.exe", "scratch.exe"] {
+            assert_eq!(returned_int(&t.path(image)), 0x1111, "{image}: {other}");
+        }
+    }
+}
+
+/// The int before the address `lea`d into RAX by the entry point.
+fn returned_int(exe: &Path) -> u32 {
+    let mut at = hex(&header_field(exe, "AddressOfEntryPoint"));
+    // A patch leaves a jump where it moved the entry's code from.
+    let mut code = read_at_rva(exe, at, 7);
+    if code[0] == 0xe9 {
+        at = at.wrapping_add(5).wrapping_add_signed(i64::from(Le::get_at::<i32>(&code, 1)));
+        code = read_at_rva(exe, at, 7);
+    }
+    assert_eq!(code[..3], [0x48, 0x8d, 0x05], "{code:x?}");
+    let address = (at + 7).wrapping_add_signed(i64::from(Le::get_at::<i32>(&code, 3)));
+    Le::get_at::<u32>(&read_at_rva(exe, address - 4, 4), 0)
+}
+
 /// A DLL's entry point is optional: an edit of a DLL without one, under
 /// /NOENTRY or with its entry symbol undefined, is patched, and only an
 /// edit that defines the missing entry links in full, which points the
