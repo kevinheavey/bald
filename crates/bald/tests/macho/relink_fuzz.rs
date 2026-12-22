@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use bald_test_support_macho::image::{
-    LC_DYLD_CHAINED_FIXUPS, MachoSection, load_commands, macho_sections, symbol_table,
+    LC_DYLD_CHAINED_FIXUPS, MachoSection, Symbol, load_commands, macho_sections, symbol_table,
 };
 use bald_test_support_macho::macho::{can_execute_macho, have_tools, objdump, sdk_path};
 use bald_test_support_relink::exec::checked;
@@ -253,8 +253,25 @@ impl Image {
         let chained = load_commands(&data).iter().any(|c| c.cmd == LC_DYLD_CHAINED_FIXUPS);
         let mut image =
             Image { path: path.to_owned(), chained, data, sections, symbols, indirect, moved: BTreeMap::new() };
+        // A moved body keeps a local of its name, for backtraces: the jump
+        // to it alone stands for the function here.
+        let bodies: Vec<u64> = (image.symbols.iter())
+            .filter(|&(&from, name)| {
+                image.jump(from).is_some_and(|to| to != from && image.symbols.get(&to) == Some(name))
+            })
+            .filter_map(|(&from, _)| image.jump(from))
+            .collect();
+        image.symbols.retain(|address, _| !bodies.contains(address));
         image.moved = image.moved_bodies();
         Ok(image)
+    }
+
+    /// Where the code at `from` goes, if it starts with a jump.
+    fn jump(&self, from: u64) -> Option<u64> {
+        let text = self.section_of(from).filter(|section| section.name == "__text")?;
+        let word = u32::from_le_bytes(self.bytes(text, from, 4).try_into().ok()?);
+        (word & 0xfc00_0000 == 0x1400_0000)
+            .then(|| self.through_jumps(from.wrapping_add_signed(sign_extend(u64::from(word) & 0x3ff_ffff, 26) * 4)))
     }
 
     /// Functions whose code is a single jump to an unnamed address in `__text`.
@@ -336,9 +353,10 @@ impl Image {
     }
 
     fn symbol_view(&self) -> Vec<String> {
+        let body = |s: &Symbol| s.n_type == 0x0e && self.moved.get(&s.n_value) == Some(&s.name);
         let mut view: Vec<String> = symbol_table(&self.data)
             .into_iter()
-            .filter(|s| s.n_type & 0xe0 == 0 && !s.name.starts_with("ltmp"))
+            .filter(|s| s.n_type & 0xe0 == 0 && !s.name.starts_with("ltmp") && !body(s))
             .map(|s| {
                 let section = (s.n_sect > 0)
                     .then(|| self.sections.get(s.n_sect as usize - 1))
