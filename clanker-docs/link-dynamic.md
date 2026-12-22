@@ -1365,6 +1365,16 @@ callback schedule against glibc with GNU ld, LLD, Bald and Lean. It
 also swaps two exported no-op callbacks and inserts a dead write.
 Both variants still exit 42 and fail trace agreement.
 
+The [integration replay](../verification/link_dynamic_integration.py)
+links an archive member defining an inline C++ variable and a second
+object with the same COMDAT group. A version script exports the selected
+definition. An initializer reads it and adds the value to COMMON storage.
+Another initializer calls across a DSO boundary to add 27. The replay
+checks first-load refusal under NOOPEN, startup reuse, a versioned lookup
+and publication across GNU, LLD, Bald and Lean layouts. Changing the
+initializer from 15 to 271 preserves the exit byte and passes publication.
+The execution comparison reports the first different load at event 2.
+
 The [leaf](../verification/link_dynamic_exit.py) and
 [nested](../verification/link_dynamic_chain.py) replays run all four
 linkers under lazy, eager and uncached binding. Changing the inner
