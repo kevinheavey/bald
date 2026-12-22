@@ -28,6 +28,7 @@ import LinkReadyOriginal
 import LinkReadyImage
 import LinkReadyOrder
 import LinkReadyTable
+import LinkArchiveKey
 import LinkDefiningWinner
 import LinkDefiningReplay
 import LinkDefiningSize
@@ -74,6 +75,13 @@ run_cmd do
       ``LinkReference.LocalValue.visit_row, ``LinkReference.LocalValue.agrees,
       ``LinkReference.LocalValue.Input.Agrees.fill,
       ``local_decision, ``LinkReference.LocalValue.loaded, ``LinkReference.LocalValue.placed, ``LinkReference.LocalValue.found,
+      ``LinkReference.Archive.ordinal, ``LinkReference.Archive.overflow, ``LinkReference.Archive.key,
+      ``LinkReference.Archive.flags, ``LinkReference.Archive.create,
+      ``LinkReference.Archive.bit_lt, ``LinkReference.Archive.slot, ``LinkReference.Archive.marked,
+      ``LinkReference.Archive.may_contain, ``LinkReference.Archive.comparison,
+      ``LinkReference.Archive.scan, ``LinkReference.Archive.partitioned, ``LinkReference.Archive.probe,
+      ``LinkReference.Archive.entry, ``LinkReference.Archive.covers, ``LinkReference.Archive.extracted,
+      ``LinkReference.Archive.bucket, ``LinkReference.Archive.lookup, ``LinkReference.Archive.callback_key,
       ``KeyNumbers.bald_resolve_types.shard_of_hash, ``LinkReference.Keys.routed,
       ``LinkReference.Keys.candidate_ok, ``LinkReference.Keys.hit_for,
       ``KeyNumbers.shard_offsets, ``LinkReference.Scatter.offsets,

@@ -874,22 +874,7 @@ mod tests {
             vec![LazySym::StrongDef(b"x"), LazySym::StrongDef(b"y")],
             vec![LazySym::StrongDef(b"x"), LazySym::StrongUndef(b"z")],
         ];
-        let mut metadata: Vec<Vec<_>> = syms
-            .iter()
-            .map(|syms| {
-                syms.iter()
-                    .map(|sym| {
-                        let name = sym.name();
-                        GsymMeta {
-                            len: name.len() as u32,
-                            flags: 0,
-                            h: name_hash(name),
-                            c: name_confirm(keys.keys(), name),
-                        }
-                    })
-                    .collect()
-            })
-            .collect();
+        let mut metadata: Vec<_> = syms.iter().map(|syms| metadata(keys.keys(), syms)).collect();
         metadata[0][0].flags |= GsymMeta::PLUGIN_IR_DEFINITION;
         let files: Vec<_> =
             syms.iter().zip(&metadata).map(|(syms, meta)| Input { syms, meta, name: "test", rank: 0 }).collect();
@@ -913,6 +898,33 @@ mod tests {
             assert!(table.find_name(keys.keys(), b"z").is_none());
         }
     }
+    #[test]
+    fn probe_checks_shard_and_length_even_with_one_bloom_bit() {
+        use bald_resolve_names::KeyProbe;
+        let keys = bald_input_name::NameHashContext::default();
+        let names: Vec<_> = (1..=64).map(|i| vec![b'x'; i]).chain([vec![b'x'], vec![b'y']]).collect();
+        let syms: Vec<_> = names.iter().map(|n| LazySym::StrongDef(n)).collect();
+        // All confirmations collide. The duplicate consumes capacity but no new key.
+        let h = u64::MAX - 15;
+        let mut meta: Vec<_> = names.iter().map(|n| GsymMeta { h, c: 7, len: n.len() as u32, flags: 0 }).collect();
+        meta[65].h += 15;
+        let files = [Input { syms: &syms, meta: &meta, name: "lib.a(m)", rank: 0 }];
+        let rows = [(&meta[..], meta.len())];
+        let table = bald_test_support_par::par(|par| {
+            build_table::<_, true, false>(par, keys.keys(), &files, &rows, meta.len(), 16, ScanOrder::new(&files), None)
+        });
+        assert!(!table.may_contain(0));
+        assert!(table.may_contain(h + 1));
+        assert_eq!(table.key(0, 7, 1), None);
+        assert_eq!(table.key(h + 1, 7, 1), None);
+        assert_eq!(table.key(h, 8, 1), None);
+        assert_eq!(table.key(h, 7, 65), None);
+        for len in 1..=64 {
+            assert_eq!(table.key(h, 7, len), Some(len));
+        }
+        assert_eq!(table.key(h + 15, 7, 1), Some(129));
+    }
+
     #[test]
     fn indexed_states_survive_alias_growth_provider_rebinding_and_move() {
         let context = bald_input_name::NameHashContext::default();

@@ -426,6 +426,27 @@ source_ids() {
     extract source_id -impl-namespace -checks -namespace SourceId
 }
 
+# Read the lazy archive table, including its Bloom filter and the
+# equality predicate passed to hashbrown. Keep the candidate order open.
+archive_probe() {
+    frontend --start-from '{impl bald_resolve_names::KeyProbe for crate::LazyTable}::key' \
+        --include bald_resolve_names::KeyProbe \
+        --start-from crate::LazyTable::entry --start-from crate::EntryRef::key \
+        --include crate::LazyTable::probe --include crate::LazyTable::may_contain \
+        --include crate::LazyTable::bloom_slot --include crate::LazyEntry --include crate::EntryRef::new \
+        --include bald_resolve_types::same_name --include bald_resolve_lazy_buffers::NameOrdinal \
+        --start-from bald_resolve_lazy_buffers::NameOrdinal::new \
+        --start-from bald_resolve_lazy_buffers::NameOrdinal::with_flags \
+        --include bald_resolve_lazy_buffers::_::new --include bald_resolve_lazy_buffers::_::with_flags \
+        --include 'bald_resolve_lazy_buffers::_::key' \
+        --dest-file "$PWD/archive_probe.llbc" -- --locked -p bald-resolve-lazy-table --lib --no-default-features
+    mkdir -p ArchiveProbe
+    "$aeneas" -backend lean -all-computable -sequential -no-progress-bar \
+        -abort-on-error -split-files -impl-namespace -checks -namespace ArchiveProbe -no-name-hints \
+        -max-heartbeats 12000000 -max-recdepth 16384 -dest ArchiveProbe archive_probe.llbc
+    cp "$src"/ArchiveProbe/{TypesExternal,FunsExternal}.lean ArchiveProbe/
+}
+
 key_numbers() {
     frontend --start-from crate::occurrence_key --start-from crate::shard_offsets \
         --start-from bald_resolve_shard_state::LOCAL_MASK --include bald_resolve_shard_state::LOCAL_MASK \
@@ -595,6 +616,7 @@ target_extract() (
     common_selection
     comdat_mask
     key_numbers
+    archive_probe
     source_ids
     occurrence_data
     local_assignment
@@ -622,6 +644,8 @@ target_check() (
         LinkKeyPlan LinkKeyHome LinkKeyCoverage LinkKeyRanges
         LinkKeyItems LinkKeyLive LinkKeyDirectory LinkKeyGathered LinkKeyRoute
         LinkKeyCensus LinkKeyLimit LinkKeyGuards
+        ArchiveProbe/{TypesExternal,Types,FunsExternal,Funs}
+        LinkArchiveOrdinal LinkArchiveBloom LinkArchiveProbe LinkArchiveKey
         OccData/{TypesExternal,Types,FunsExternal,Funs} LinkOccLength LinkOccCheck LinkOccIdentity LinkOccWord LinkOccStore
         LinkScatterRows LinkScatterOffsets LinkScatterCounts LinkScatterStore LinkScatterWalk LinkScatterRanges
         LinkScatterMask LinkScatterSkip

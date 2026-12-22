@@ -2631,6 +2631,20 @@ placements from the entry and relocation graph alone.
    values and probe answers supplied per spelling, [the full scan](../verification/aeneas/LinkBatchCollected.lean)
    gives the same labels for every worker completion order.
 
+   The [translated archive probe](../verification/aeneas/LinkArchiveProbe.lean)
+   computes the shard, tests the confirmation hash and length on
+   each candidate and returns the stored ordinal. The
+   [Bloom filter](../verification/aeneas/LinkArchiveBloom.lean)
+   accumulates marks in any order and admits exactly the hashes
+   sharing their top 19 bits with a mark. A false positive still
+   runs the full comparison. The [hash table interface](../verification/aeneas/LinkArchiveKey.lean)
+   requires that every visited candidate belongs to the shard and
+   every entry with the requested confirmation hash is reachable.
+   Candidate order and extra comparisons are unrestricted. The
+   [ordinal proof](../verification/aeneas/LinkArchiveOrdinal.lean)
+   checks both overflow paths and shows that neither provider flag
+   changes the one-based key.
+
    Within each file the [bucket proof](../verification/aeneas/LinkScatterRows.lean)
    gives each row a position from its shard and the number of earlier
    rows in that shard. The sixteen ranges are disjoint and cover the
