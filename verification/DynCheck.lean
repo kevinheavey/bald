@@ -205,6 +205,7 @@ import LinkReferenceDynamicTlsPublicProofs
 import LinkReferenceDynamicLibcScope
 import LinkReferenceDynamicLibcAbiProofs
 import LinkReferenceDynamicRustStdProofs
+import LinkReferenceDynamicRustPersonalityProofs
 import LinkReferenceDynamicHandleProofs
 import LinkReferenceDynamicDtv
 import LinkReferenceDynamicTlsLocalRuntime
@@ -564,6 +565,10 @@ run_cmd do
     ``LinkReference.Dynamic.Libc.applicationGot, ``LinkReference.Dynamic.Libc.applicationAddress,
     ``LinkReference.Dynamic.Batch.Handle.reserved, ``LinkReference.Dynamic.Libc.handleSelf,
     ``LinkReference.Dynamic.Libc.handleArgument, ``LinkReference.Dynamic.Libc.handleGot,
+    ``LinkReference.Dynamic.RuntimeCompare.Unwind.RustPersonality.classified,
+    ``LinkReference.Dynamic.RuntimeCompare.Unwind.RustPersonality.evaluated,
+    ``LinkReference.Dynamic.RuntimeCompare.Unwind.RustPersonality.landing,
+    ``LinkReference.Dynamic.RuntimeCompare.Unwind.RustPersonality.loaded,
     ``LinkReference.Dynamic.RustStd.object, ``LinkReference.Dynamic.Libc.rustData,
     ``LinkReference.Dynamic.Libc.routine, ``LinkReference.Dynamic.Libc.routinePointer,
     ``LinkReference.Dynamic.Libc.routineCall, ``LinkReference.Dynamic.Libc.routineAgreement,

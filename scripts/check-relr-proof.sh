@@ -39,7 +39,7 @@ if [[ $mode == --images || $mode == --dynamic ]]; then
         --exe LinkHistoryDynamicReplay --exe LinkHistoryTlsReplay --exe LinkGuardDynamicReplay
         --exe LinkHistoryClientsReplay
         --exe LinkReferenceDynamicMain --exe LinkReferenceDynamicPublicationReplay
-        --exe LinkReferenceDynamicCatchReplay
+        --exe LinkReferenceDynamicCatchReplay --exe LinkReferenceDynamicRustPersonalityReplay
         --exe LinkReferenceDynamicCaptureReplay
         --exe DynLinkReplay --exe DynDemandReplay --exe DynInvocationReplay --exe DynProofReplay
         --exe DynPublishReplay --exe DynRootsReplay --exe DynShardReplay --exe DynTlsUseReplay
@@ -209,6 +209,7 @@ check_dynamic_languages() {
     python3 verification/link_libc_templates.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
     python3 verification/link_libc_types.py "$out/LinkReferenceDynamicMain" --bald "$linker"
     python3 verification/link_libc_rust.py "$out/LinkReferenceDynamicMain" --bald "$linker"
+    python3 verification/link_rust_personality.py "$out/LinkReferenceDynamicMain" "$out/LinkReferenceDynamicRustPersonalityReplay" --bald "$linker"
     python3 verification/link_libc_rust_objects.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
     python3 verification/link_libc_rust_archives.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
     python3 verification/link_runtime_archives.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"

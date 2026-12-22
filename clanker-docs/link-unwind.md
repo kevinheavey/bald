@@ -1036,6 +1036,35 @@ body with an explicit C ABI entry point and just the zPLR group.
 It checks register loads and calls against their original input slots,
 and rejects an FDE targeting the other group's valid CIE.
 
+### Rust personality decisions
+
+[The model](../verification/LinkReferenceDynamicRustPersonality.lean)
+uses the pinned Rust 1.100 [DWARF reader](https://github.com/rust-lang/rust/blob/0ef1bc386059596dada8fb65b50425aab2ea637a/library/std/src/sys/personality/dwarf/eh.rs)
+and [phase rules](https://github.com/rust-lang/rust/blob/0ef1bc386059596dada8fb65b50425aab2ea637a/library/std/src/sys/personality/gcc.rs)
+for x86-64 Linux. A gap is fatal. A call site without a pad
+continues unwinding. A pad without an action or with a single
+zero filter runs a cleanup. A single positive filter catches the
+panic. A single negative filter acts like a catch except during
+forced unwinding, which skips it. In Rust 1.100 a record with
+a successor is a catch even if its first filter is zero.
+
+[The proofs](../verification/LinkReferenceDynamicRustPersonalityProofs.lean)
+derive the action from the accepted chain, bound the installed pad
+by the function extent and give the same reply at corresponding PCs
+after relocation in either image. An install reply carries the
+offset from the current function start. The model covers one
+personality invocation after the unwinder adjusts the return PC.
+
+[The replay](../verification/link_rust_personality.py) reads the
+actual PIE tables and calls libstd's `rust_eh_personality` through
+[a test context](../verification/link_rust_personality.c). It tries
+every byte offset with both IP conventions and two load addresses.
+It compares the three phase replies, repeats cleanup with the handler
+flag at a selected frame and checks the installed PC,
+exception pointer and zero selector. Additional small tables exercise
+linked actions, skipped negative filters and gaps. Malformed records
+are rejected before invoking libstd.
+
 ### Rust panics across codegen units
 
 Pass the regular objects in order after `--rust-std LIBSTD`. The
