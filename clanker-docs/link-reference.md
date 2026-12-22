@@ -2164,8 +2164,9 @@ placements from the entry and relocation graph alone.
    [The file view](../verification/aeneas/LinkLocalTable.lean) places
    the current object at index zero. On a fresh reference layout the
    local lookup and both global modes share the packed output section
-   numbers and contribution offsets. On a different audited layout each
-   input section gets a private entry at its observed address. The
+   numbers and contribution offsets. On a different audited layout the
+   placements share one zero base, with each observed section address
+   stored as its offset. The
    [physical lookup](../verification/aeneas/LinkLocalPhysical.lean)
    also works for arbitrary file numbers and placement offsets.
    These are static ELF64 lookups without relaxation deletions, IFUNC
@@ -2887,11 +2888,14 @@ the audit, including on GNU and Bald images.
 [The table proof](../verification/aeneas/LinkNativeMap.lean)
 recovers the reference section number and offset for every selected
 input. [The placement entry](../verification/aeneas/LinkNativeSections.lean)
-encodes the number through Rust's `From<OutputSectionId>`, proves it
-cannot equal a sentinel, and decodes it in the two readers. A private
-entry remains available for inputs absent from the plan. The proof
-excludes this fallback for every selected contribution on the reference
-layout.
+encodes the number through Rust's `From<OutputSectionId>` and
+decodes it in the two readers. Exactly the last three 32-bit output
+indices map to the MERGE, EH_FRAME and DROPPED sentinels. The output
+table contains the packed bases and one zero base for inputs absent
+from the plan. Its length is independent of the input section count,
+so even a 32-bit input section number can use a small output index.
+Every selected contribution in the reference layout uses its packed
+entry.
 
 The [packed-symbols fixture](../verification/link_reference_slots.py)
 puts three inputs in `.data` and two in `.bss`. Its middle contribution

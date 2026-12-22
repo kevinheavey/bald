@@ -53,7 +53,7 @@ theorem found (ready : prepare r = .ok j) (image : Implements j l out)
       exact absoluteRead same row rfl abs (by decide) (by rw [ix]; exact Nat.le_of_lt_succ n.hmax)
     · change (atId l (sym.sect + LinkIndex.stride * idx)).address + sym.value + sym.size < _ at range
       exact ordinary same row rfl nz (Nat.lt_trans inside direct)
-        (placed (Native.valid ready image) inside direct (by omega))
+        (placed (Native.valid ready image) inside rows.2.1 (by omega))
         (Nat.lt_of_le_of_lt (Nat.le_add_right ..) range)
   obtain ⟨v,run,addr⟩ := result
   have lookup : Slice.index_usize obj.symbols i = ok (symbol s) := by simp [Slice.index_usize,row]

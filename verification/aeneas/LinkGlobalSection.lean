@@ -29,7 +29,8 @@ theorem Input.index (h : Input x s key) : (scalar x.index : Std.U32).val = x.ind
 theorem location (valid : map.Valid l) (ord : Ordinary l x s) :
     LocalValue.Placed (LocalValue.layoutFor map l x.file x.obj) 0#usize s.shndx.val (base l x s.shndx.val) := by
   have limit := ord.small
-  exact LocalValue.placed valid ord.slot ord.inside (by dsimp [base] at limit; omega)
+  exact LocalValue.placed valid ord.slot (Nat.lt_trans ord.inside (by decide))
+    (by dsimp [base] at limit; omega)
 
 theorem sectionValue_ok (valid : map.Valid l) (h : Input x s key) (ord : Ordinary l x s) :
     ∃ v, sectionValue map l x s = ok v ∧ v.val = base l x s.shndx.val + s.value.val := by
