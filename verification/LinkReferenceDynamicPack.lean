@@ -11,6 +11,7 @@ open Relr.Elf Relr.Elf.Objects
 structure ObjectFile where
   data : ByteArray
   info : FileInfo
+  owner : LinkResolve.Object
   parts : List LinkObjects.Part
   frames : List Frames.Record
   discarded : List Nat := []
@@ -77,13 +78,14 @@ def read (files : List ByteArray) (idx : Nat) (b : ByteArray) (tls : Bool := fal
     if name == ascii ".note.GNU-stack" then
       need (s.flags == 0 && s.size == 0) "unsupported stack request"
     if s.size == 0 || s.flags &&& 2 == 0 then continue
+    if tls && LinkProperty.note s name then continue
     need (tls || !LinkObjects.isTls s.flags) "unexpected TLS in ordinary object"
     if LinkObjects.isUnwind name then
       let some (part,_) ← LinkObjects.readPart idx b .runtime f md s | throw "empty unwind section"
       frames := (← Frames.read files part) :: frames
     else
       parts := (← payload idx b f md s name) :: parts
-  return ⟨b,f,parts.reverse,frames.reverse.flatten,[],[]⟩
+  return ⟨b,f,md.object,parts.reverse,frames.reverse.flatten,[],[]⟩
 
 structure Group where
   piece : Piece

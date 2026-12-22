@@ -22,7 +22,7 @@ theorem Houses.stored {p : Part} {base : Base} {h : Program} {b : ByteArray}
   · rename_i zero
     rw [ite_eq_left zero] at span
     exact bss ok seg kind (Nat.le_trans span.1 (Nat.le_add_right ..))
-      (Nat.lt_of_lt_of_le (Nat.add_lt_add_left inside _) span.2) _
+      (Nat.lt_of_lt_of_le (Nat.add_lt_add_left inside _) span.2.1) _
   · rename_i backed
     rw [ite_eq_right backed] at span
     obtain ⟨hi,file⟩ := span
@@ -55,7 +55,8 @@ theorem packed_storage {r : Request} {j : Job} {b : ByteArray}
     refine ⟨rfl,perms,lo,?_,hit⟩
     cases e : z.part.zeroFill <;> simp only [e,Bool.false_eq_true,ite_true,ite_false] at span ⊢
     · exact ⟨span.1,congrArg (coordinate z.part) span.2⟩
-    · exact ⟨span.1,span.2.1⟩
+    · have safe := (supported ok).2.1.1.2 _ (slot_span mem).1
+      exact ⟨span.1,span.2.1,safe.zeroAt span.1 span.2.1⟩
   obtain ⟨row,_,_,width,aligned,_⟩ := packed_section ok image mem
   have storage := house.stored load (mapped (implements image (supported ok)).1)
   exact ⟨z,mem,rfl,(slot_section mem).1,addr,load,house,storage,row,width,aligned⟩

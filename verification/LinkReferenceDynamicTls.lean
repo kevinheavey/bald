@@ -40,6 +40,7 @@ def prepare (soname : Name) (objects : List ByteArray) (now : Bool := false)
     "missing or duplicate TLS exports"
   return {
     soname, pieces := groups.map Batch.Group.piece,
+    properties := Properties.merge (files.map Batch.ObjectFile.owner) false,
     exports := exports.map (⟨·,none,false⟩), now, output}
 
 def Published (j : Job) (m : Module) :=

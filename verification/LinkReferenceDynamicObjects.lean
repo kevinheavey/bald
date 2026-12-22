@@ -285,6 +285,7 @@ def assemble (soname : Name) (version interp : Option Name) (files : List Object
     {soname, binding, copies, privateNames, nodes := script.nodes, pieces := resolved.pieces ++ ExecTls.reserve tls,
      exports, fixups, direct := direct ++ resolved.direct, resolvers := resolved.resolvers,
      indirectDependencies := ds.any (·.indirect),
+     properties := Properties.merge (files.map ObjectFile.owner) (boot.space != 0),
      imports := syms.imports, weakImports := syms.weak, calls, pointers, startup, libraries := sources,
      needed := providers.map (·.dir.soname)}
   return ⟨j,files,gs,tls,imported,sites.filterMap Action.localUse,storage.map Handle.offset⟩

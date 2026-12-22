@@ -62,7 +62,7 @@ theorem routineCall (c : Certificate x b) (row : x.job.imports[i]? = some imp)
     let k := x.job.jumps.idxOf r.sym
     let site := slot (bases m) k
     rip (bias+nextPC m r) (number b (addr m ".text"+r.offset) 4) =
-      bias+entryPC (bases m) k false ∧
+      bias+entryPC (bases m) k x.job.ibt ∧
     ∃ s, AbiRoutine c i imp s ∧ Relr.Dynamic.Request.mk site (.jump s) ∈ c.obj.rs ∧
       (Lazy.invoke policy scope c.obj (afterCalls c.obj scope calls) ⟨site,.jump s⟩).1 =
         (resolveWith policy.dynamicWeak scope s).map (· % 2^64) := by

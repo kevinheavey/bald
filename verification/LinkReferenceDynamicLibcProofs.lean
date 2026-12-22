@@ -26,7 +26,7 @@ theorem startupAt {j : Job} {m : Map} {main : Nat} {needed : List Name}
     rip (bias+(pc+mainPC)) (number b (pc+prologue.length) 4) = bias+main ∧
     raw[j.imports.length+1]? = some ⟨ascii "main",0x12,0,index m ".text",main⟩ ∧
     rip (bias+(pc+call.offset+4)) (number b (pc+call.offset) 4) =
-      bias+entryPC (bases m) 0 false ∧
+      bias+entryPC (bases m) 0 j.ibt ∧
     j.jumps[0]? = some 1 ∧
     raw[1]? = some ⟨start.name,0x12,0,0,0⟩ ∧
     v.entries[1]? = some (some ⟨ascii "GLIBC_2.34",false,some soname⟩) := by
@@ -51,7 +51,7 @@ theorem startup (c : Certificate x b) (bias : Nat) :
     rip (bias+(pc+mainPC)) (number b (pc+prologue.length) 4) = bias+x.main ∧
     c.obj.raw[x.job.imports.length+1]? = some ⟨ascii "main",0x12,0,index m ".text",x.main⟩ ∧
     rip (bias+(pc+call.offset+4)) (number b (pc+call.offset) 4) =
-      bias+entryPC (bases m) 0 false ∧
+      bias+entryPC (bases m) 0 x.job.ibt ∧
     x.job.jumps[0]? = some 1 ∧
     c.obj.raw[1]? = some ⟨start.name,0x12,0,0,0⟩ ∧
     c.obj.vers.entries[1]? = some (some ⟨ascii "GLIBC_2.34",false,some soname⟩) :=
@@ -64,14 +64,14 @@ theorem firstSlot (c : Certificate x b) (bias : Nat) (mem : Nat → Nat) (stack 
     let v := bases x.layout.spots
     let target := mem (bias+slot v 0)
     Relr.Store.read (bytes b) v.rel 24 = Relr.serialize 8 false [slot v 0,2^32+7,0] ∧
-    dispatch (atFile v (bytes b) 0 false) bias (bias+entryPC v 0 false) false mem stack =
-      if target == bias+landing v 0 false then
+    dispatch (atFile v (bytes b) 0 x.job.ibt) bias (bias+entryPC v 0 x.job.ibt) x.job.ibt mem stack =
+      if target == bias+landing v 0 x.job.ibt then
         some (mem (bias+v.got+16),mem (bias+v.got+8)::0::stack)
       else some (target,stack) := by
   have row := (startup c bias).2.2.2.1
   have h := c.calls.1 (by intro h; simp [h] at row)
   simpa only [Nat.mul_zero,Nat.add_zero,Nat.one_mul,Bool.false_eq_true,ite_false] using
-    dispatch_exact ⟨h.1,by simp,h.2.1,h.2.2⟩ c.calls.2.1 row bias mem stack
+    dispatch_exact h c.calls.2.1 row bias mem stack
 
 /-- Read the rebased instruction field from the final executable,
 including fields adjacent to PLT patches. -/

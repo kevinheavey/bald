@@ -19,12 +19,13 @@ structure Run where
 def Run.groups (r : Run) := r.first :: r.rest
 
 /-- A script can deliberately leave an unmapped page between outputs.
-For ordinary NOBITS, skip the gap before the first wide section, then
-share a zero-only load across the remaining wide sections. -/
+Keep read-only NOBITS off file-backed pages. Consecutive anonymous
+reservations can still use one load, including over-aligned sections. -/
 def nearby (g h : Group) :=
+  (g.zero || !h.zero || h.perm != 4) &&
   match g.requested, h.requested with
   | some a, some b => decide (b < up (finish a g.parts g.padding) + page)
-  | none, none => decide (h.align ≤ page) || (g.wideZero && h.wideZero)
+  | none, none => decide (h.align ≤ page) || (g.separateZero && h.separateZero)
   | _, _ => decide (h.align ≤ page)
 
 instance (g h : Group) : Decidable (Before g h) := by unfold Before; infer_instance

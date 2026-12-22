@@ -128,7 +128,7 @@ theorem loaded_output (ok : check s j machine flags b) {x : Span} (mem : x ∈ p
   split
   · rename_i zero
     rw [ite_eq_left zero] at file
-    exact bss good region rfl (Nat.le_trans file (Nat.le_add_right ..))
+    exact bss good region rfl (Nat.le_trans file.1 (Nat.le_add_right ..))
       (Nat.lt_of_lt_of_le (Nat.add_lt_add_left inside _) hi) _
   · rename_i backed
     rw [ite_eq_right backed] at file

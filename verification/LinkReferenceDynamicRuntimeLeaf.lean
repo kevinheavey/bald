@@ -25,12 +25,14 @@ structure Library (j : Job) (b : ByteArray) where
   obj : Image
   physical : Relr.Dynamic.Mixed.image (j.root b) = .ok obj
   valid : Published j b mod obj
+  notes : Ibt.Notes j b
 
 def library (j : Job) (b : ByteArray) : Except String (Library j b) := do
   let ⟨m,decoded⟩ ← Extended.witness (provider b 1 (Tls.delta j))
   let ⟨o,image⟩ ← Extended.witness (Relr.Dynamic.Mixed.image (j.root b))
   let ⟨valid⟩ ← Extended.require (Published j b m o) "different TLS provider exports"
-  return ⟨m,decoded,o,image,valid⟩
+  let ⟨notes⟩ ← Extended.require (Ibt.Notes j b) "different GNU properties"
+  return ⟨m,decoded,o,image,valid,notes⟩
 
 def shape (m : Module) : Template :=
   ⟨m.segment.filesz,m.segment.memsz,m.align,Relr.Store.read (bytes m.file) m.segment.offset m.segment.filesz⟩

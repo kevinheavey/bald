@@ -10,10 +10,10 @@ from link_dynamic import sections
 from link_dynamic_needed import needed
 from link_dynamic_objects import link
 from link_dynamic_tls_indirect import build
-from link_libc import ARGS
+from link_libc import ARGS, INTERP
 from link_libc_throw import execute
 from link_reference_frame_audit import without_sections
-from link_reference_tools import rela_entries, require, run, symbol_name
+from link_reference_tools import at, rela_entries, require, run, symbol_name
 
 
 MODES = ["--compare-tls", "--compare-unwind"]
@@ -205,6 +205,68 @@ int main(void) { return state == value() ? state : 2; }
                 failure="different TLS library callback sequence")
 
 
+def dynamic(ref, tools):
+    # The function has no retained name in the Lean image. Even
+    # without section headers its TLS address and resolver may move.
+    build("gcc", "observe.o", ["-fPIE"], """
+extern __thread int state;
+extern int value(void);
+int main(void) { return state == value() ? state : 2; }
+""")
+    for name, extra in [("gd", []), ("got", ["-fno-plt"]), ("desc", ["-mtls-dialect=gnu2"])]:
+        build("gcc", "mutate.o", extra, """
+__thread int state = 1, shadow = 1;
+__attribute__((constructor)) static void add(void) { state += 41; }
+int value(void) { return state; }
+""")
+        lib = Path(name+".so")
+        args = ["-shared", "-soname", lib, "mutate.o"]
+        link(ref, lib, args)
+        opts = [*FLAGS, "observe.o", lib]
+        exe = lib.with_suffix(".pie")
+        link(ref, exe, opts)
+        execute(exe, [42])
+        for j, tool in enumerate(tools[1:]):
+            folder = Path(f"{name}-{j}")
+            folder.mkdir()
+            native = folder/lib
+            loader = [] if name == "desc" else [INTERP]
+            run(tool, "--eh-frame-hdr", "-o", native, *args, *loader)
+            data = native.read_bytes()
+            sec = sections(data)
+            raw = without_sections(data)
+            native.write_bytes(raw)
+            link(ref, folder/exe, [*opts[:-1], native])
+            execute(folder/exe, [42])
+            for mode in MODES:
+                run(ref, mode, folder/exe, *opts, "--against", native)
+            [shadow] = [i for i in range(sec[".dynsym"][1]//24)
+                        if symbol_name(data, sec, i, True) == b"shadow"]
+            rows = [r for tab in [".rela.dyn", ".rela.plt"] if tab in sec
+                    for r in rela_entries(data, sec, tab)]
+            [callback] = [at(data, addr) for _, _, k, _, addr in rows if k == 8]
+            sites = [p for p, _, k, i, _ in rows if k in (16, 17, 36) and
+                     symbol_name(data, sec, i, True) == b"state"]
+            require(len(sites) == (1 if name == "desc" else 2), "missing dynamic TLS request")
+            changed = bytearray(raw)
+            for p in sites:
+                struct.pack_into("<I", changed, p+12, shadow)
+            Path("rerouted.so").write_bytes(changed)
+            run(ref, "--compare-unwind", exe, *opts, "--against", "rerouted.so",
+                failure="different TLS library callback sequence")
+            # Keep the slot and name intact but redirect the call or
+            # change the register used for TLSDESC_CALL.
+            changed = bytearray(raw)
+            op = {"gd": b"\x66\x66\x48\xe8", "got": b"\x66\x48\xff\x15",
+                  "desc": b"\xff\x10"}[name]
+            start = data.index(op, callback, callback+24)
+            field = start+1 if name == "desc" else start+len(op)
+            changed[field] ^= 1
+            Path("changed.so").write_bytes(changed)
+            run(ref, "--compare-tls", exe, *opts, "--against", "changed.so",
+                failure="different TLS library callback sequence")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reference", type=Path)
@@ -216,6 +278,7 @@ def main():
         override(ref, tools)
         imported(ref, tools)
         private(ref, tools)
+        dynamic(ref, tools)
     print("TLS callback preemption, versioned imports, finalizer order and independent providers passed")
 
 

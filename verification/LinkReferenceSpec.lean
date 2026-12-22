@@ -7,13 +7,30 @@ constructor can therefore meet the same contract at different layouts. -/
 namespace LinkReference
 open LinkLayout LinkPlan LinkObjects Relr.Mapping Relr.Elf
 
+/-- Even a partial last file page is harmless when the first live
+reservation starts on a later, anonymous page. -/
+def Program.ZeroAt (h : Program) (a size : Nat) :=
+  size = 0 ∨ h.flags = 6 ∨ h.segment.filesz = 0 ∨ up (h.segment.vaddr + h.segment.filesz) ≤ a
+
+instance (h : Program) (a size : Nat) : Decidable (h.ZeroAt a size) := by
+  unfold Program.ZeroAt
+  infer_instance
+
+theorem Program.SafeTail.zeroAt {h : Program} (safe : h.SafeTail) {a size : Nat}
+    (lo : h.segment.vaddr + h.segment.filesz ≤ a) (hi : a + size ≤ h.segment.vaddr + h.segment.memsz) :
+    h.ZeroAt a size := by
+  unfold Program.SafeTail page at safe
+  unfold Program.ZeroAt up
+  omega
+
 /-- The two coordinates must describe the very same bytes of a load. -/
 def Houses (p : Part) (base : Base) (h : Program) : Prop :=
   let seg := h.segment
   seg.kind = 1 ∧ h.flags = partPermissions p ∧
   seg.vaddr ≤ base.address ∧
   (if p.zeroFill then
-    seg.vaddr + seg.filesz ≤ base.address ∧ base.address + p.size ≤ seg.vaddr + seg.memsz
+    seg.vaddr + seg.filesz ≤ base.address ∧ base.address + p.size ≤ seg.vaddr + seg.memsz ∧
+    h.ZeroAt base.address p.size
    else
     base.address + p.size ≤ seg.vaddr + seg.filesz ∧
     base.file = coordinate p (seg.offset + (base.address - seg.vaddr))) ∧
@@ -175,6 +192,18 @@ instance (j : Job) (l : Layout) (b : ByteArray) (machine : Nat) : Decidable (Map
   rw [← all_placements]
   infer_instance
 
+/-- Covers both the alternate-layout audit and the writer. -/
+theorem Mapping.readonly_zero {j l b machine} (ok : Mapping j l b machine) {p : Part}
+    (mem : p ∈ j.parts) (zero : p.zeroFill) (ro : partPermissions p = 4) (live : 0 < p.size) :
+    ∃ h ∈ loads b, Houses p (atId l p.block.id) h ∧
+      (h.segment.filesz = 0 ∨ up (h.segment.vaddr + h.segment.filesz) ≤ (atId l p.block.id).address) := by
+  obtain ⟨h,load,house⟩ := (ok.2.2.2.2 p mem).load live
+  refine ⟨h,load,house,?_⟩
+  have flags := house.2.1.trans ro
+  have span := house.2.2.2.1
+  simp only [zero,ite_true,Program.ZeroAt] at span
+  omega
+
 theorem Mapping.extent {j l b machine} (ok : Mapping j l b machine) {p : Part}
     (m : p ∈ j.parts) : (atId l p.block.id).address + p.size < 2^47 := by
   have pos := ok.2.2.2.2 p m
@@ -285,7 +314,7 @@ theorem implements {machine flags : Nat} (ok : Executable j b machine flags) (sc
     headRead (c := ⟨18,2,machine⟩) ok (by simp [elfHeader]),
     headRead (c := ⟨20,4,1⟩) ok (by simp [elfHeader]),entry ok,
     headRead (c := ⟨52,2,64⟩) ok (by simp [elfHeader]),
-    headRead (c := ⟨54,2,56⟩) ok (by simp [elfHeader]),Nat.le_refl _,body,by unfold phCount; omega,scope.2.1.1,
+    headRead (c := ⟨54,2,56⟩) ok (by simp [elfHeader]),Nat.le_refl _,body,by unfold phCount; omega,scope.2.1.1.1,
     by rw [ok.1.1]; exact scope.2.2.2.2.1, Packing.encoded_physical ok scope.2.1.2.2⟩,
     positioned ok.2.placed (Packing.ScriptLayout.positions ok scope.2.1.2.2),?_,
     (order j).imp (fun h => Or.inl h),?_⟩
@@ -329,7 +358,8 @@ theorem implements {machine flags : Nat} (ok : Executable j b machine flags) (sc
     refine ⟨_,d,rfl,perms,lo,?_,hit⟩
     cases z : s.part.zeroFill <;> simp only [z,Bool.false_eq_true,ite_true,ite_false] at span ⊢
     · exact ⟨span.1,congrArg (coordinate s.part) span.2⟩
-    · exact ⟨span.1,span.2.1⟩
+    · have safe := scope.2.1.1.2 _ (slot_span mem).1
+      exact ⟨span.1,span.2.1,safe.zeroAt span.1 span.2.1⟩
 
 theorem linked {r : Request} (ok : link r = .ok b) :
     ∃ job, prepare r = .ok job ∧ Implements job (layout job) b := by

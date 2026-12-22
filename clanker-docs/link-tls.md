@@ -387,6 +387,57 @@ without running the trampoline. The [client replay](../verification/link_dynamic
 loads a sectionless GNU or Bald library from a Lean PIE and checks
 rejection of damaged tags, instructions, GOT words and a shortened FDE.
 
+### GNU properties and protected TLS calls
+
+TLS libraries and glibc PIEs accept the five [x86-64 property
+words](link-reference.md#gnu-x86-properties). The
+[merge](../verification/LinkReferenceDynamicProperties.lean) uses
+all selected files before section GC. FEATURE_1_AND intersects
+the bits for indirect branch tracking (IBT) and shadow stacks.
+NEEDED words accumulate by union. USED words also require a
+descriptor in every file. The generated glibc entry stub counts
+as unmarked code. A protected main alone cannot enable IBT or
+shadow stacks in that PIE.
+
+The [comparison](../verification/link_dynamic_tls_properties.py)
+adds an unmarked object to each PIE linked by GNU ld or Bald to
+model the generated stub. On Ubuntu 24.04 all five startup
+objects can carry IBT. The shared libraries still use their
+original inputs so both forms of the PLT are exercised.
+
+A nonempty result occupies one read-only, eight-byte-aligned note.
+[Readback](../verification/LinkReferenceDynamicProtection.lean)
+checks the mapping, the PT_NOTE and PT_GNU_PROPERTY extents and
+the SHT_NOTE row. With IBT enabled the [PLT writer](../verification/LinkReferenceDynamicPlt.lean)
+places a separate ENDBR64 jump in `.plt.sec` for each bound entry.
+The corresponding JUMP_SLOT initially points to the ENDBR64
+and push in `.plt`. The [proofs](../verification/LinkReferenceDynamicPropertyProofs.lean)
+relate the merged bit to the selected inputs, show that collection
+preserves it and follow a TLS resolver call through the emitted
+bytes at arbitrary load bias.
+
+The [replay](../verification/link_dynamic_tls_properties.py) links
+GCC and Clang objects with branch, return and full protection.
+It checks all five property words against GNU ld, exercises GD,
+IE and TLSDESC libraries with GNU ld and Bald, and retries a
+throwing C++ thread-local initializer on a worker thread. The
+programs run with lazy, immediate and repeated binding. The tests
+check the ELF contract and execution, without assuming hardware
+enforcement of CET.
+
+For independent links, [the property check](../verification/LinkReferenceDynamicIbt.lean)
+reads the program headers directly, including in a sectionless
+library. It allows a glibc entry object to add the baseline x86-64
+ISA requirement. Each replacement dependency in `--against` must
+keep its own property words. With IBT enabled, the checker follows
+each cold JUMP_SLOT to its ENDBR64 and verifies the relocation index,
+jump back to PLT0 and reserved GOT words. The [loaded-code proofs](../verification/LinkReferenceDynamicRuntimeIbtProofs.lean)
+establish the branch destinations after relocation and account for
+the [two kinds of PLT frame](link-unwind.md#split-plt-frames).
+The [mixed TLS replay](../verification/link_dynamic_tls_compare.py)
+also compares callers using a combination of GD, IE, TLSDESC and
+GOT-indirect resolver calls with and without CET.
+
 ## Public TLS in a shared library
 
 A shared library can export strong, default-visible, unversioned TLS
@@ -462,9 +513,12 @@ libraries may differ in their use of [GNU startup objects](#comparing-startup-ca
 The checker recognizes the added code and hooks before removing those
 entries. A private callback needs a unique function name and size on
 both sides or, when a symbol is absent, a unique indexed body with
-matching instructions. A leading initial-exec load can use a different
-GOT displacement if its TPOFF64 relocation names the same TLS definition
-with the same size. The [proofs](../verification/LinkReferenceDynamicRuntimeRoutineProofs.lean)
+matching instructions. The leading TLS operation can follow ENDBR64
+and a stack adjustment. The checker permits new displacements for
+initial-exec, general-dynamic and TLSDESC accesses when the relocation
+rows identify the same TLS definition and size. For general-dynamic
+it also follows the direct or GOT-indirect call to the versioned
+`__tls_get_addr`. The [proofs](../verification/LinkReferenceDynamicRuntimeRoutineProofs.lean)
 pair each provider and callback and account for each byte in the
 indexed comparison. For each private slot, `loadedPair` follows the
 matching targets through the two relocation batches to the installed
@@ -479,8 +533,9 @@ Exchanging the destinations changes the order of the callbacks and
 fails the comparison. The same executable returns 42 with two private
 constructors and 1 without them. The replay rejects the missing pair,
 a reversal in either RELA or packed RELR and a load redirected to a
-second TLS variable of the same size. These checks also run on libraries
-without section headers.
+second TLS variable of the same size. A stripped provider can move a
+GD tuple and its resolver call, or a TLSDESC pair. Retargeting a tuple
+or changing the resolver call or descriptor register fails.
 
 The weak startup hooks for profiling, TM clone registration and
 finalization require a GLOB_DAT slot. Only `__cxa_finalize` can also

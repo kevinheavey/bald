@@ -1,4 +1,4 @@
-import LinkReferenceStripped
+import LinkReferenceHeaders
 
 /-! Check a candidate's GNU properties against the selected input objects.
 The program headers alone must account for the note in a stripped image.
@@ -47,8 +47,9 @@ def program (rows : LinkProperty.Rows) (b : ByteArray) : ResultOf (Option Segmen
   need (actual == rows) "GNU property mismatch"
   return some s
 
-def directoryRow (b : ByteArray) (span : Option Segment) (kind : Nat := 2) : ResultOf Unit := do
-  let f ← readInfoAs 8 kind b
+def directoryRow (b : ByteArray) (span : Option Segment) (kind : Nat := 2)
+    (tableKind : Nat := 2) : ResultOf Unit := do
+  let f ← readInfoFor 8 kind 62 b tableKind
   if span.isNone && !f.sections.any (·.kind == 7) then return ()
   let some strings := f.sections[sectionNames b]? | throw "missing output section names"
   need (strings.kind == 3 && strings.start + strings.size ≤ b.size) "invalid output section names"

@@ -96,9 +96,10 @@ private theorem stored (t : Run s cfg helper) (history : List Call)
 
 def Access.called (a : Access) (u : Use) (m : File) (bias : Nat) :=
   let first := rip (bias+(a.pc+8+4)) (peek 4 m (a.pc+8)) - bias
+  let jump := opcode m first
   if viaGot u.callKind then some (peek 8 m first)
-  else if peek 2 m first == 0x25ff then
-    let slot := rip (bias+(first+2+4)) (peek 4 m (first+2)) - bias
+  else if peek 2 m jump == 0x25ff then
+    let slot := rip (bias+(jump+2+4)) (peek 4 m (jump+2)) - bias
     some (peek 8 m slot)
   else none
 
@@ -114,15 +115,22 @@ theorem resolver (t : Run s cfg helper) (installed : a.Installed s.obj s.rows u)
     simp only [indirect,ite_true,stored t history path.2 (Or.inl rfl)]
   · rename_i direct
     obtain ⟨disp,stub,jmp,slot,row⟩ := path
-    have ins := congrArg Relr.value (preserved t history stub (Nat.le_refl _) (k := 2) (by omega))
+    let q := opcode (initial s.obj) a.stub
+    have lo : a.stub ≤ q := begins _ _
+    have kept : opcode (t.mem history) a.stub = q := by
+      unfold q opcode
+      rw [show peek 4 (t.mem history) a.stub = peek 4 (initial s.obj) a.stub from
+        congrArg Relr.value (preserved t history stub (Nat.le_refl _) (by omega))]
+    have ins : peek 2 (t.mem history) q = peek 2 (initial s.obj) q :=
+      congrArg Relr.value (preserved t history stub lo (by omega))
     have hit : peek 8 (t.mem history) a.cell = helper := by
       rcases row with h|h
       · exact stored t history h (Or.inl rfl)
       · exact stored t history h (Or.inr rfl)
     simp only [target t history code (Nat.le_refl _) (Nat.le_refl _) disp bias,
       Nat.add_sub_cancel_left,direct,Bool.false_eq_true,↓reduceIte,
-      show peek 2 (t.mem history) a.stub = peek 2 (initial s.obj) a.stub from ins,jmp,
-      beq_self_eq_true,target t history stub (by omega) (by omega) slot bias,hit]
+      kept,ins,show peek 2 (initial s.obj) q = 0x25ff from jmp,
+      beq_self_eq_true,target t history stub (q := q+2) (by omega) (by omega) slot bias,hit]
 
 theorem placement {w : Binding} {bs : List Block} {block : Block}
     (layout : Relr.Dynamic.Tls.layout bs) (live : block ∈ bs)

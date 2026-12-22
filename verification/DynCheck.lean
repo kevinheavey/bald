@@ -146,6 +146,8 @@ import LinkReferenceDynamicArrayProofs
 import LinkReferenceDynamicCompareGotProofs
 import LinkReferenceDynamicCompareUnwindProofs
 import LinkReferenceDynamicPltCfa
+import LinkReferenceDynamicPropertyProofs
+import LinkReferenceDynamicRuntimeIbtProofs
 import LinkReferenceDynamicExitProofs
 import LinkReferenceDynamicChainEffects
 import LinkReferenceDynamicCopyStorage
@@ -380,6 +382,10 @@ run_cmd do
     ``LinkReference.Dynamic.RuntimeCompare.sameImport, ``LinkReference.Dynamic.RuntimeCompare.materialized,
     ``LinkReference.Dynamic.RuntimeCompare.Unwind.loadedHeader, ``LinkReference.Dynamic.RuntimeCompare.Unwind.loadedRow,
     ``LinkReference.Dynamic.RuntimeCompare.Unwind.loadedInitial, ``LinkReference.Dynamic.RuntimeCompare.Unwind.handlers,
+    ``LinkReference.Dynamic.RuntimeCompare.coldSlot, ``LinkReference.Dynamic.RuntimeCompare.Application.sameProperties,
+    ``LinkReference.Dynamic.RuntimeCompare.Unwind.protectedFrame,
+    ``LinkReference.Dynamic.RuntimeCompare.Unwind.headerCaller,
+    ``LinkReference.Dynamic.RuntimeCompare.Unwind.splitCaller, ``LinkReference.Dynamic.RuntimeCompare.Unwind.boundCaller,
     ``LinkReference.Dynamic.RuntimeCompare.Unwind.covered, ``LinkReference.Dynamic.RuntimeCompare.Unwind.rulesAt,
     ``LinkReference.Dynamic.RuntimeCompare.Unwind.sameRequest, ``LinkReference.Dynamic.RuntimeCompare.Unwind.localField,
     ``LinkReference.Dynamic.RuntimeCompare.unsizedEntry, ``LinkReference.Dynamic.RuntimeCompare.unsizedExtent,
@@ -390,6 +396,7 @@ run_cmd do
     ``LinkReference.Dynamic.RuntimeCompare.Application.Initializers.sameCallbacks,
     ``LinkReference.Dynamic.RuntimeCompare.Application.Routines.sameProvider,
     ``LinkReference.Dynamic.RuntimeCompare.Application.Routines.sameSequence,
+    ``LinkReference.Dynamic.RuntimeCompare.Application.Routines.normalized,
     ``LinkReference.Dynamic.RuntimeCompare.Application.Routines.matchedByte,
     ``LinkReference.Dynamic.RuntimeCompare.Application.Routines.loadedPair,
     ``LinkReference.Dynamic.RuntimeCompare.Application.sameCopy,
@@ -470,6 +477,11 @@ run_cmd do
     ``LinkReference.Dynamic.Libc.basePath, ``LinkReference.Dynamic.Libc.handlerPath,
     ``LinkReference.Dynamic.Libc.typeAgreement, ``LinkReference.Dynamic.Libc.importedAddress,
     ``LinkReference.Dynamic.FrameIndex.lookup,
+    ``LinkReference.Dynamic.Properties.enabled, ``LinkReference.Dynamic.Properties.unmarked,
+    ``LinkReference.Dynamic.Properties.collected, ``LinkReference.Dynamic.Properties.published,
+    ``LinkReference.Dynamic.Properties.dispatchTls,
+    ``LinkReference.Dynamic.Compare.Unwind.headerRow,
+    ``LinkReference.Dynamic.Compare.Unwind.splitProgram, ``LinkReference.Dynamic.Compare.Unwind.splitRow,
     ``LinkReference.Dynamic.Compare.Unwind.pltProgram, ``LinkReference.Dynamic.Compare.Unwind.pltExpression,
     ``LinkReference.Dynamic.Compare.Unwind.Scan.pltCfa, ``LinkReference.Dynamic.Compare.Unwind.Scan.pltCaller,
     ``LinkReference.Dynamic.Compare.Unwind.Scan.unchanged,

@@ -1,4 +1,5 @@
 import LinkReferenceDynamicPlt
+import LinkReferencePropertyAudit
 
 /-! Read the GNU_RELRO range from the program headers. A writable
 load contains the protection range. Binding mode decides which PLT
@@ -33,15 +34,30 @@ def Valid (j : Job) (m : Map) (b : ByteArray) (h : Segment) :=
     let p := PltX86.slot (bases m) i
     if j.now then contains h p 8 else h.vaddr+h.memsz ≤ p
 
-def Matches (j : Job) (m : Map) (b : ByteArray) :=
+/-- A generated GNU property is visible through both program headers
+and the SHT_NOTE row. Check the actual read-only mapping as well. -/
+def Published (j : Job) (b : ByteArray) :=
+  ∃ p ∈ (PropertyAudit.program j.properties b).toOption,
+    p.isSome = !j.properties.isEmpty ∧
+    (p.isSome = true → (PropertyAudit.directoryRow b p 3 11).toOption = some ())
+
+def Relro (j : Job) (m : Map) (b : ByteArray) :=
   if j.output.relro then ∃ h ∈ Dir.headers b, Valid j m b h
   else ∀ h ∈ Dir.headers b, h.kind ≠ 0x6474e552
 
-instance (j m b) : Decidable (Matches j m b) := by
-  unfold Matches Valid placed contains
+def Matches (j : Job) (m : Map) (b : ByteArray) := Published j b ∧ Relro j m b
+
+instance (j b) : Decidable (Published j b) := by unfold Published; infer_instance
+
+instance (j m b) : Decidable (Relro j m b) := by
+  unfold Relro Valid placed contains
   infer_instance
 
+instance (j m b) : Decidable (Matches j m b) := by unfold Matches; infer_instance
+
 def check (j : Job) (m : Map) (b : ByteArray) : Except String (PLift (Matches j m b)) :=
-  if h : Matches j m b then .ok ⟨h⟩ else .error "GNU_RELRO coverage differs"
+  if h : Published j b then
+    if r : Relro j m b then .ok ⟨h,r⟩ else .error "GNU_RELRO coverage differs"
+  else .error "GNU property mapping or contents differ"
 
 end LinkReference.Dynamic.Protection

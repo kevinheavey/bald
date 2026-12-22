@@ -1,4 +1,5 @@
 import LinkReferencePropertyAudit
+import LinkReferenceStripped
 
 /-! A PT_NOTE can span several output sections. Locate contributions
 only at record boundaries in mapped, read-only note segments. A stripped

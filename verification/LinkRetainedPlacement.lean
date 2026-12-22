@@ -16,7 +16,8 @@ private theorem smaller {p : Part} {n : Nat} {a : Base} {h : Program} (pos : 0 <
     refine ⟨Nat.le_trans (Nat.add_le_add_left bound _) inside.1,?_⟩
     simpa only [coordinate,ite_eq_right (Nat.ne_of_gt bigger),ite_eq_right (Nat.ne_of_gt pos)]
       using inside.2
-  · exact ⟨inside.1,Nat.le_trans (Nat.add_le_add_left bound _) inside.2⟩
+  · exact ⟨inside.1,Nat.le_trans (Nat.add_le_add_left bound _) inside.2.1,
+      Or.inr (Or.resolve_left inside.2.2 (Nat.ne_of_gt (Nat.lt_of_lt_of_le pos bound)))⟩
 
 private theorem apart {l : Layout} (m : Memo) (ps : List Part) (p q : Part)
     (ok : Apart l (reserve m ps p) (reserve m ps q)) : Apart l p q := by

@@ -77,7 +77,7 @@ theorem directCall (c : TlsUse.Certificate x b) (hu : u ∈ x.localSites) (looku
     let k := x.job.jumps.idxOf i
     let p := addr m ".text" + u.callField
     bytes b (p-1) = 0xe8 ∧
-    rip (bias+(p+4)) (number b p 4) = bias+entryPC (bases m) k false ∧
+    rip (bias+(p+4)) (number b p 4) = bias+entryPC (bases m) k x.job.ibt ∧
     Record.mk (slot (bases m) k) 7 i 0 true ∈ requests x := by
   have h := (installed c hu).2
   simp only [lookup,direct,Bool.false_eq_true,↓reduceIte] at h

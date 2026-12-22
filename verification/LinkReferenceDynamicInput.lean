@@ -1,4 +1,5 @@
 import LinkReferenceDynamicFixups
+import LinkReferenceDynamicProperties
 import LinkReferenceDynamicSymbolic
 
 /-! Dynamic links start at ELF snapshots. Keep the original symbol rows
@@ -71,6 +72,9 @@ structure Job where
   privateNames : List Name := []
   resolvers : Resolvers := {}
   indirectDependencies : Bool := false
+  properties : LinkProperty.Rows := []
+
+def Job.ibt (j : Job) := ((j.properties.lookup LinkProperty.feature1).getD 0).testBit 0
 
 def Job.extended (j : Job) :=
   !j.copies.isEmpty || !j.resolvers.slots.isEmpty || j.indirectDependencies || j.exports.any (·.kind == 10)

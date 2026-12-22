@@ -449,6 +449,28 @@ changed action records, landing pads, type requests and LSDA aliases in
 Lean, GNU ld and Bald output. The mixed Rust and C++ replay also tests
 crossed personalities.
 
+### Split PLT frames
+
+When the [merged x86 properties](link-tls.md#gnu-properties-and-protected-tls-calls)
+enable IBT, GNU ld and Bald can emit two PLT frames. The
+[code check](../verification/LinkReferenceDynamicRuntimeExtra.lean)
+matches the lazy entries to JUMP_SLOT order and the separate bound
+entries to their indirect jumps. The [expression proof](../verification/LinkReferenceDynamicPltCfa.lean)
+executes the GNU DWARF program for both forms of lazy stub. A
+four-byte ENDBR64 precedes the five-byte push in the protected stub.
+Its CFA therefore changes from RSP+8 to RSP+16 at byte nine.
+A bound entry keeps RSP+8 throughout. PLT0 starts with the index on
+the stack and pushes the link map, changing its CFA from RSP+16 to
+RSP+24 at byte six.
+
+The [caller proofs](../verification/LinkReferenceDynamicRuntimeIbtProofs.lean)
+look up each PC through the physical index and decode the FDE after
+loader writes. They recover the saved RIP from the word below the
+CFA. The [replay](../verification/link_dynamic_tls_properties.py)
+removes section headers and changes the stack transition, bound jump,
+relocation index or cold address independently. A classic PLT rule
+in a protected stub fails even when every instruction byte is intact.
+
 ## C++ exceptions in a PIE
 
 The x86-64 [glibc frontend](link-tls.md#glibc-startup) links GCC

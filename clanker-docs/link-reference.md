@@ -953,9 +953,10 @@ by name while retaining every row for the ambiguity and offset checks.
 permissions, putting initialized data before NOBITS. A load ends its file
 image at the last initialized byte. Alignment gaps before BSS and all
 subsequent zero storage use only virtual memory. The next load after
-a zero-fill tail begins on a fresh page. Within each permission class,
-over-aligned BSS follows ordinary BSS in a separate load. The planner
-skips the gap before that load. [`zero_load`](../verification/LinkReferencePadding.lean)
+a zero-fill tail begins on a fresh page. Read-only NOBITS gets a separate
+load even at ordinary alignments. Over-aligned writable BSS follows ordinary
+writable BSS in its own load. The planner skips the gap before that load.
+[`zero_load`](../verification/LinkReferencePadding.lean)
 proves that the emitted load has zero file size and every byte in its
 memory range reads as zero, including gaps between sections.
 The [TLS profile](link-tls.md) uses the same packing for ordinary
@@ -969,11 +970,12 @@ zero even if the executable is smaller than 8 KiB.
 
 The [coalescing proofs](../verification/LinkReferenceCoalescing.lean)
 show that each eligible class appears in exactly one output section,
-with all occurrences in the order above. In a default layout with alignments
-up to one page, the payload loads have strictly increasing permission
-values. The planner needs at most three of them (R, RX, RW), regardless of
-the number of inputs or output sections. Including the read-only
-header mapping and GNU stack, `program_bound` allows five headers.
+with all occurrences in the order above. If alignments fit within a page,
+the default layout uses at most one payload load per class. It places
+read-only file bytes first, then read-only zero storage, executable code
+and writable data. Including the header mapping and GNU stack,
+`program_bound` allows five headers plus one for read-only zero storage
+when present.
 When only the file-backed inputs obey that alignment bound,
 `load_order` and `zero_program_bound` allow at most eight headers.
 Both bounds add one per output note section and two when
@@ -1383,8 +1385,19 @@ custom inputs outside the standard families and C identifiers, including
 those in archive members that stay dormant. An explicit orphan policy
 also admits unmatched names so the linker can handle them after selection.
 The same type and permission checks apply. PROGBITS can be read-only,
-executable or writable, and NOBITS must be writable. Writable executable
-sections remain unsupported.
+executable or writable. NOBITS can be writable or, on x86-64,
+read-only for `.rodata` and application sections. Writable executable
+sections and executable NOBITS remain unsupported.
+
+A read-only load can expose stale bytes in the last page mapped
+from the file on Linux. The default writer puts read-only NOBITS
+in a separate load with no file bytes. For other layouts,
+[`Mapping.readonly_zero`](../verification/LinkReferenceSpec.lean)
+requires that a nonempty read-only reservation either belong to a
+load with no file bytes or start on or after the next page boundary
+at the end of the file-backed range. [The tests](../verification/link_reference_readonly_zero.py)
+check both layouts and reject a one-byte file mapping that leaves
+the reservation on the same page.
 
 `SIZEOF_HEADERS` is the ELF header size plus the program header table
 size. Its value can affect whether two outputs share a load. The

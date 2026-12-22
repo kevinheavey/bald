@@ -36,7 +36,7 @@ private theorem mapped_piece (ok : Mapping j l b machine) {x : Piece} (m : x.par
     rw [ite_eq_left zero] at span
     exact bss (mapped ok) (List.mem_map_of_mem mem) load
       (Nat.le_trans span.1 (Nat.le_add_right ..))
-      (Nat.lt_of_lt_of_le (Nat.add_lt_add_left inside _) span.2) _
+      (Nat.lt_of_lt_of_le (Nat.add_lt_add_left inside _) span.2.1) _
   · rename_i file
     rw [ite_eq_right file,coordinate,ite_eq_right (Nat.ne_of_gt positive)] at span
     apply loaded_range (mapped ok) _ (bytes b) i inside

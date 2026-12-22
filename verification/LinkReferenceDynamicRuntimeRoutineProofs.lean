@@ -33,6 +33,16 @@ theorem identified (ok : Identified l r p q) : Corresponds l r p q := by
     simp only [Bool.and_eq_true,bne_iff_ne] at size
     exact Nat.pos_of_ne_zero size.2
 
+/-- A normalized byte belongs to a verified TLS request. The
+remaining bytes (including opcodes and stack adjustment) are compared
+verbatim. GD also checks the versioned resolver and both branches. -/
+theorem normalized {a : Operation} (ok : access l p n i = some a) :
+    a.Valid l p n ∧
+      ((a.field ≤ i ∧ i < a.field+4) ∨ (a.model = .gd ∧ a.field+8 ≤ i ∧ i < a.field+12)) := by
+  simp only [access,leading,Option.filter_eq_some_iff,decide_eq_true_eq,Operation.covers,
+    Bool.or_eq_true,Bool.and_eq_true,beq_iff_eq] at ok
+  exact ⟨ok.1.2,by simpa only [and_assoc] using ok.2⟩
+
 theorem matchedByte (same : body l p n = body r q n) (inside : i < n) :
     (access l p n i = none ∧ access r q n i = none ∧ initial l.obj (p+i) = initial r.obj (q+i)) ∨
     ∃ a, access l p n i = some a ∧ access r q n i = some a := by

@@ -39,7 +39,9 @@ theorem relative (t : Schedule s) (calls : List Call) (bias : Nat) {p n q v : Na
 
 def follow (mem : File) (bias p : Nat) (indirect : Bool) :=
   let q := rip (bias+(p+4)) (peek 4 mem p)
-  if indirect then q else rip (q+6) (peek 4 mem (q-bias+2))
+  if indirect then q else
+    let jump := TlsCompare.opcode mem (q-bias)
+    rip (bias+(jump+2+4)) (peek 4 mem (jump+2))
 
 theorem branch (t : Schedule s) (calls : List Call) (bias : Nat)
     {p slot i : Nat} {indirect : Bool} (ok : Branch s.obj s.rows p indirect slot i) :
@@ -54,9 +56,14 @@ theorem branch (t : Schedule s) (calls : List Call) (bias : Nat)
     obtain ⟨a,stub,_,z,slot⟩ := ok
     refine ⟨?_,slot⟩
     have first := relative t calls bias code.2.2.2.2 (Nat.le_refl _) (Nat.le_refl _) a
-    have second := relative t calls bias stub.2.2.2.2 (by omega) (by omega) z
-    simp only [follow,hi,Bool.false_eq_true,ite_false,first,Nat.add_sub_cancel_left]
-    simpa only [Nat.add_assoc] using second
+    have lo := TlsCompare.begins (initial s.obj) (dest s.obj p)
+    have kept : TlsCompare.opcode (t.mem calls) (dest s.obj p) =
+        TlsCompare.opcode (initial s.obj) (dest s.obj p) := by
+      unfold TlsCompare.opcode
+      rw [show peek 4 (t.mem calls) (dest s.obj p) = peek 4 (initial s.obj) (dest s.obj p) from
+        congrArg Relr.value (preserved t calls stub.2.2.2.2 (Nat.le_refl _) (by omega))]
+    simp only [follow,hi,Bool.false_eq_true,ite_false,first,Nat.add_sub_cancel_left,kept]
+    exact relative t calls bias stub.2.2.2.2 (by omega) (by omega) z
 
 theorem invokes (t : Schedule s) (calls : List Call) (bias : Nat) {e : Entry}
     (valid : e.Valid x s.obj s.rows ref) :

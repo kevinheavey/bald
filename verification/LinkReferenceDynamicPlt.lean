@@ -9,7 +9,7 @@ namespace LinkReference.Dynamic
 open Relr Relr.Dynamic.PltX86
 
 def bases (m : Map) : Bases :=
-  ⟨addr m ".plt",0,addr m ".got.plt",addr m ".rela.plt"⟩
+  ⟨addr m ".plt",addr m ".plt.sec",addr m ".got.plt",addr m ".rela.plt"⟩
 
 def words (w : Nat) (xs : List Nat) : List Cell :=
   xs.indexed.map fun (i,x) => ⟨w*i,w,x⟩
@@ -18,11 +18,16 @@ def pltChunks (j : Job) (m : Map) : List Chunk :=
   if j.calls.isEmpty then [] else
   let v := bases m
   let slots := j.jumps.indexed
-  let code := Mir.header v false ++ slots.flatMap fun (i,_) => Mir.entry v i false
-  let got := [addr m ".dynamic",0,0] ++ slots.map fun (i,_) => Mir.cold v i false
-  let rel := slots.flatMap fun (i,sym) => Mir.fields v i sym false false
-  [⟨".plt",1,6,16,16,"",0,literalCells 0 code⟩,
-   ⟨".got.plt",1,3,8,8,"",0,words 8 got⟩,
+  let ibt := j.ibt
+  let entries := slots.flatMap fun (i,_) => Mir.entry v i ibt
+  let code := Mir.header v ibt ++
+    (if ibt then slots.flatMap (fun (i,_) => Mir.tailCode v i) else entries)
+  let bound : List Chunk := if ibt then
+    [⟨".plt.sec",1,6,16,16,"",0,literalCells 0 entries⟩] else []
+  let got := [addr m ".dynamic",0,0] ++ slots.map fun (i,_) => Mir.cold v i ibt
+  let rel := slots.flatMap fun (i,sym) => Mir.fields v i sym false ibt
+  [⟨".plt",1,6,16,16,"",0,literalCells 0 code⟩] ++ bound ++
+  [⟨".got.plt",1,3,8,8,"",0,words 8 got⟩,
    ⟨".rela.plt",4,2,8,24,".dynsym",index m ".got.plt",words 8 rel⟩]
 
 def pltTags (j : Job) (m : Map) : List (Nat × Nat) :=
@@ -30,7 +35,7 @@ def pltTags (j : Job) (m : Map) : List (Nat × Nat) :=
   [(3,(bases m).got),(23,(bases m).rel),(2,24*j.jumps.length),(20,7)]
 
 def dest (j : Job) (m : Map) (r : Reference) :=
-  entryPC (bases m) (j.jumps.idxOf r.sym) false
+  entryPC (bases m) (j.jumps.idxOf r.sym) j.ibt
 
 def nextPC (m : Map) (r : Reference) := addr m ".text" + r.offset + 4
 
@@ -85,18 +90,18 @@ def jumpRequest (m : Map) (o : Relr.Dynamic.Dso) (x : Nat × Nat) :
     Option Relr.Dynamic.Request := do
   return ⟨slot (bases m) x.1,.jump (← o.symbols[x.2]?)⟩
 
-def Reachable (v : Bases) (n : Nat) :=
-  reachable v.plt (16+16*n) v.got (24+8*n) ∧
-  (v.plt+16+16*n ≤ v.got ∨ v.got+24+8*n ≤ v.plt) ∧ v.plt+16+16*n < 2^64
-
-instance (v : Bases) (n : Nat) : Decidable (Reachable v n) := by
-  unfold Reachable reachable
-  infer_instance
+instance (v : Bases) (n : Nat) (ibt : Bool) : Decidable (Relr.Dynamic.PltX86.Layout v n ibt) := by
+  letI (p n g sz : Nat) : Decidable (reachable p n g sz) := by unfold reachable; infer_instance
+  exact decidable_of_iff
+    (reachable v.plt (16+16*n) v.got (24+8*n) ∧
+      (ibt = true → reachable v.bound (16*n) v.got (24+8*n)) ∧
+      (v.plt+16+16*n ≤ v.got ∨ v.got+24+8*n ≤ v.plt) ∧ v.plt+16+16*n < 2^64)
+    ⟨fun ⟨a,b,c,d⟩ => ⟨a,b,c,d⟩,fun h => ⟨h.header,h.bound,h.apart,h.limit⟩⟩
 
 def Calls (j : Job) (m : Map) (b : ByteArray) :=
   let v := bases m
-  (j.jumps ≠ [] → Reachable v j.jumps.length) ∧
-  accept v v (Elf.bytes b) (addr m ".dynamic") false false j.jumps ∧
+  (j.jumps ≠ [] → Relr.Dynamic.PltX86.Layout v j.jumps.length j.ibt) ∧
+  accept v v (Elf.bytes b) (addr m ".dynamic") j.ibt false j.jumps ∧
   ∀ r ∈ j.calls, fits (dest j m r) (nextPC m r) ∧
     Elf.number b (addr m ".text"+r.offset) 4 = disp (dest j m r) (nextPC m r)
 

@@ -313,7 +313,8 @@ def main (args : List String) : IO Unit := do
   let tls := infos.any Tls.isProvider
   let consumer := tlsLibrary || infos.any TlsUse.isConsumer ||
     (tls && infos.any fun f => f.sections.any fun s =>
-      s.flags &&& 2 != 0 && !LinkObjects.isTls s.flags && s.size > 0)
+      -- The leaf reader validates property notes separately from TLS storage.
+      s.kind != 7 && s.flags &&& 2 != 0 && !LinkObjects.isTls s.flags && s.size > 0)
   if host.isSome && (consumer || tls) then
     throw (IO.userError "expected an ordinary plugin")
   if (script.active || binding != .ordinary) && (consumer || tls) then

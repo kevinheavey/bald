@@ -12,12 +12,10 @@ open Relr.Dynamic.PltX86 (pushed)
 open Relr.Store (read)
 open TlsCompare (initial)
 
-def jumps (rs : List Record) := rs.filter fun r => r.plt && r.kind == 7
-
 def Plt (f : Frame) (o : Image) (rs : List Record) :=
   let m := initial o
   let p := f.row.span.start
-  let js := jumps rs
+  let js := Ibt.jumps rs
   let n := 16*(js.length+1)
   p%16 = 0 ∧
   (match o.dir.ts.lookup TlsStub.plt with
@@ -45,6 +43,40 @@ def Got (f : Frame) (o : Image) (rs : List Record) :=
       ∃ r ∈ rs, r.kind = 6 ∧ Target o (q+2) r.offset
 
 instance (f o rs) : Decidable (Got f o rs) := by unfold Got; infer_instance
+
+/-- In a split PLT, the first entry is the usual PLT0. The other
+entries start with ENDBR64, so their push finishes at byte nine.
+The separately indexed bound entries never change the stack. -/
+def Split (f : Frame) (o : Image) (rs : List Record) :=
+  let p := f.row.span.start
+  let n := 16*((Ibt.jumps rs).length+1)
+  (match o.dir.ts.lookup TlsStub.plt with
+    | none => f.row.span.size = n
+    | some stub => stub = p+n ∧ f.row.span.size = n+16) ∧
+  Frames.Cfa.program (Compare.Unwind.pltRulesFor true) = some f.ops ∧ Ibt.Cold o rs p
+
+instance (f o rs) : Decidable (Split f o rs) := by
+  unfold Split
+  dsimp only
+  split <;> infer_instance
+
+def EntryAt (o : Image) (q dst : Nat) :=
+  let m := initial o
+  peek 4 m q = 0xfa1e0ff3 ∧ peek 2 m (q+4) = 0x25ff ∧
+  Target o (q+6) dst ∧ read m (q+10) 6 = [102,15,31,68,0,0]
+
+def BoundEntries (f : Frame) (o : Image) (rs : List Record) :=
+  let p := f.row.span.start
+  let js := Ibt.jumps rs
+  f.ops = [] ∧ p%16 = 0 ∧ f.row.span.size%16 = 0 ∧
+    ((f.row.span.size = 16*js.length ∧
+      ∀ e ∈ js.indexed, EntryAt o (p+16*e.1) e.2.offset) ∨
+     ∀ i ∈ List.range (f.row.span.size/16), ∃ r ∈ rs,
+       r.kind = 6 ∧ EntryAt o (p+16*i) r.offset)
+
+instance (f o rs) : Decidable (BoundEntries f o rs) := by
+  unfold BoundEntries EntryAt
+  infer_instance
 
 variable {x : Subject} {b : ByteArray}
 
@@ -77,10 +109,13 @@ def Generated (s : Scan x b) (f : Frame) :=
     f.row.span.size = endbr+Libc.mainPC+7 ∧ peek 2 (initial o) (p+endbr+Libc.mainPC) = 0x15ff
   match f.kind with
   | .startup => entry ∧ f.ops = []
-  -- Some glibc entry stubs mark the return address undefined just
-  -- after ENDBR64 in the FDE, sharing a regular CIE with user code.
-  | .regular => Plt f o s.rows ∨ Got f o s.rows ∨
-      (entry ∧ endbr = 4 ∧ f.ops = [Frames.Cfa.Op.advance 4, Frames.Cfa.Op.save 16 .undefined])
+  | .regular =>
+    if x.job.ibt then Split f o s.rows ∨ BoundEntries f o s.rows
+    else
+      -- Some glibc entry stubs mark the return address undefined just
+      -- after ENDBR64 in the FDE, sharing a regular CIE with user code.
+      Plt f o s.rows ∨ Got f o s.rows ∨
+        (entry ∧ endbr = 4 ∧ f.ops = [Frames.Cfa.Op.advance 4, Frames.Cfa.Op.save 16 .undefined])
   | .handler .. => False
 
 instance (s : Scan x b) (f) : Decidable (Generated s f) := by

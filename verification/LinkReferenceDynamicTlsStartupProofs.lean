@@ -31,7 +31,7 @@ theorem startup (c : Certificate x b) (bias : Nat) :
     rip (bias+(pc+Libc.mainPC)) (number b (pc+Libc.prologue.length) 4) = bias+x.main ∧
     c.tls.obj.raw[j.imports.length+1]? = some ⟨ascii "main",0x12,0,index m ".text",x.main⟩ ∧
     rip (bias+(pc+Libc.call.offset+4)) (number b (pc+Libc.call.offset) 4) =
-      bias+entryPC (bases m) 0 false ∧
+      bias+entryPC (bases m) 0 j.ibt ∧
     j.jumps[0]? = some 1 ∧
     c.tls.obj.raw[1]? = some ⟨Libc.start.name,0x12,0,0,0⟩ ∧
     c.tls.obj.ver.entries[1]? = some (some ⟨ascii "GLIBC_2.34",false,some Libc.soname⟩) :=

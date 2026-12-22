@@ -1,5 +1,5 @@
 import LinkReferenceDynamicRuntimeIndex
-import LinkReferenceDynamicTlsCompareCode
+import LinkReferenceDynamicIbt
 
 /-! Recover program coordinates afresh for a glibc PIE or a language
 DSO. Only ABI names, the selected inputs and sizes come from the source
@@ -88,22 +88,6 @@ def text (x : Subject) := addr x.layout.spots ".text"
 
 end Subject
 
-def width (o : Image) (r : Record) :=
-  if r.padding then 0 else if r.kind == 5 then o.size r.index else TlsUse.width r
-
-def Stable (o : Image) (rs : List Record) (p n : Nat) :=
-  ∀ r ∈ rs, r.offset + width o r ≤ p ∨ p+n ≤ r.offset
-
-def Mapped (o : Image) (rs : List Record) (p n : Nat) :=
-  p+n < 2^64 ∧ (mapRange o.dir.ss o.src.bytes.size p n).isSome = true ∧ Stable o rs p n
-
-def Code (o : Image) (rs : List Record) (p n : Nat) :=
-  permission o p n 0 = true ∧ permission o p n 1 = false ∧ Mapped o rs p n
-
-instance (o rs p n) : Decidable (Stable o rs p n) := by unfold Stable; infer_instance
-instance (o rs p n) : Decidable (Mapped o rs p n) := by unfold Mapped; infer_instance
-instance (o rs p n) : Decidable (Code o rs p n) := by unfold Code; infer_instance
-
 def Row (o : Image) (r : Record) :=
   r.padding = true ∨ (r.offset + width o r < 2^64 ∧
     (r.plt = true → r.kind = 7 ∨ r.kind = 36) ∧
@@ -143,13 +127,15 @@ structure Scan (x : Subject) (b : ByteArray) where
   valid : Valid x obj rows
   syms : List Objects.Symbol
   decodedSymbols : syms = symbols obj
+  protection : Ibt.Compatible x.job b obj rows
 
 def scan (x : Subject) (b : ByteArray) : Except String (Scan x b) := do
   let ⟨o,ho⟩ ← Extended.witness (Relr.Dynamic.Mixed.image (x.job.root b))
   let ⟨rs,hr⟩ ← Extended.witness (records o)
   let ⟨_,hi⟩ ← Extended.witness (Relr.Dynamic.immutableLookup o.src o.dir o.raw.length)
   let ⟨v⟩ ← Extended.require (Valid x o rs) "incompatible runtime image, dependencies or writes"
-  return ⟨o,rs,ho,hr,hi,v,symbols o,rfl⟩
+  let ⟨props⟩ ← Extended.require (Ibt.Compatible x.job b o rs) "different GNU properties or split PLT"
+  return ⟨o,rs,ho,hr,hi,v,symbols o,rfl,props⟩
 
 def frameAddresses (o : Image) (size : Nat) :=
   (directory o).toOption.toList.flatMap fun h =>

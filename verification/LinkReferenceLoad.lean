@@ -1,17 +1,12 @@
 import IndexedList
 import LinkReferenceBuild
+import LinkReferenceHeaders
 
 /-! Reopen the emitted ELF through the existing little-endian reader.
 No output, header count, entry address or placement witness is supplied
 to the constructor. -/
 namespace LinkReference
 open LinkObjects LinkPlan Relr.Elf Relr.Mapping
-
-def readProgram (b : ByteArray) (i : Nat) : Program :=
-  let p := number b 32 8 + i * number b 54 2
-  ⟨header b 8 p,number b (p+4) 4,number b (p+48) 8,number b (p+24) 8⟩
-
-def loads (b : ByteArray) := (List.range (number b 56 2)).map (readProgram b)
 
 variable {j : Job} {b : ByteArray} {machine flags : Nat}
 

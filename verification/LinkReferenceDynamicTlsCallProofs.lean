@@ -15,7 +15,7 @@ theorem pltTarget (c : Certificate x b) {r : Reference} (member : r ∈ x.job.ca
     let m := x.layout.spots
     let k := x.job.jumps.idxOf r.sym
     rip (bias+nextPC m r) (number b (addr m ".text"+r.offset) 4) =
-      bias+entryPC (bases m) k false ∧
+      bias+entryPC (bases m) k x.job.ibt ∧
     Record.mk (slot (bases m) k) 7 r.sym 0 true ∈ requests x := by
   obtain ⟨fit,call⟩ := c.calls.2.2 r member
   have named : r.sym ∈ x.job.jumps := List.mem_eraseDups.mpr (List.mem_map_of_mem member)

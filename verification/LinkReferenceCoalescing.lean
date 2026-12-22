@@ -155,22 +155,29 @@ private theorem change_rank {g h : Group} (plain : g.requested = none) (order : 
     (split : ¬ (Before g h ∧ nearby g h)) : g.loadRank < h.loadRank := by
   rcases Nat.lt_or_eq_of_le (rank_le order) with less | eq
   · exact less
-  have same : g.perm = h.perm ∧ g.wideZero = h.wideZero := by
+  have same : g.perm = h.perm ∧ g.separateZero = h.separateZero := by
     unfold Group.loadRank at eq
-    cases a : g.wideZero <;> cases b : h.wideZero <;> simp [a,b] at eq ⊢ <;> omega
+    cases a : g.separateZero <;> cases b : h.separateZero <;> simp [a,b] at eq ⊢ <;> omega
   have tail : g.zero → h.zero := by
     unfold rank at order
     cases a : g.zero <;> cases b : h.zero <;> simp [a,b] at order ⊢ <;> omega
   apply False.elim
   refine split ⟨⟨same.1,tail,by simp [Group.delta,plain,fit.1]⟩,?_⟩
+  have safe : (g.zero || !h.zero || h.perm != 4) = true := by
+    by_cases hz : h.zero = true
+    · by_cases ro : h.perm = 4
+      · have gz : g.separateZero = true := same.2.trans (by simp [Group.separateZero,hz,ro])
+        simp [((Bool.and_eq_true ..).mp gz).1]
+      · simp [ro]
+    · simp [hz]
   by_cases small : h.align ≤ page
-  · simp [nearby,plain,fit.1,small]
+  · simp [nearby,plain,fit.1,small,safe]
   have zero : h.zero = true := by
     cases e : h.zero
     · exact absurd (fit.2 e) small
     · rfl
-  have wide : h.wideZero = true := by simp [Group.wideZero,zero,Nat.lt_of_not_ge small]
-  simp [nearby,plain,fit.1,same.2,wide]
+  have wide : h.separateZero = true := by simp [Group.separateZero,zero,Nat.lt_of_not_ge small]
+  simp [nearby,plain,fit.1,same.2,wide,safe]
 
 private theorem increasing {gs : List Group}
     (sorted : gs.Pairwise fun g h => rank g ≤ rank h)
@@ -218,18 +225,36 @@ theorem load_order {ps : List Part}
   refine ⟨(plain ((List.mergeSort_perm _ _).mem_iff.mp m)).1,fun file => ?_⟩
   exact (ordinary_fit m fun p mem same => small p mem (same.trans file)).2
 
-/-- With at most page alignment the ordinary planner never returns
-to a permission class, even across the initialized/NOBITS boundary. -/
+def readOnlyZero (ps : List Part) := ps.any fun p => p.zeroFill && partPermissions p == 4
+
+/-- Only a read-only reservation can add a second ordinary load for the
+same permission class. Give its file-backed predecessor a separate rank. -/
+def loadClass (ps : List Part) (g : Group) :=
+  if readOnlyZero ps ∧ g.perm = 4 ∧ g.zero = false then 3 else g.perm
+
 theorem ascending {ps : List Part} (small : ∀ p ∈ ps, p.alignment ≤ page) :
-    (runs (ordinary ps)).Pairwise (fun r t => r.first.perm < t.first.perm) := by
+    (runs (ordinary ps)).Pairwise (fun r t => loadClass ps r.first < loadClass ps t.first) := by
   apply List.Pairwise.imp_of_mem _ (load_order (ps := ps) (fun p m _ => small p m))
   intro r t _ tm ordered
   have fit := (ordinary_fit (first_mem tm) fun p m _ => small p m).2
-  have upper : t.first.loadRank = 2*t.first.perm := by
-    simp [Group.loadRank,Group.wideZero,Nat.not_lt_of_le fit]
-  rw [upper] at ordered
+  have lower : 4 ≤ r.first.perm := by unfold Group.perm partPermissions; omega
   unfold Group.loadRank at ordered
-  omega
+  unfold loadClass
+  cases a : t.first.separateZero
+  · rw [a] at ordered
+    split <;> split <;> simp at ordered <;> omega
+  have tzero : t.first.zero ∧ t.first.perm = 4 := by
+    simpa [Group.separateZero,Nat.not_lt_of_le fit] using a
+  have member : t.first.first ∈ ps :=
+    (ordinary_perm _).mem_iff.mp (List.mem_flatMap.mpr ⟨t.first,first_mem tm,List.mem_cons_self⟩)
+  have extra : readOnlyZero ps :=
+    List.any_eq_true.mpr ⟨_,member,Bool.and_eq_true _ _ |>.mpr ⟨tzero.1,beq_iff_eq.mpr tzero.2⟩⟩
+  have base : r.first.perm = 4 ∧ r.first.separateZero = false := by
+    rw [a,tzero.2] at ordered
+    cases z : r.first.separateZero <;> simp [z] at ordered ⊢ <;> omega
+  have file : r.first.zero = false := by
+    simpa [Group.separateZero,base.1] using base.2
+  simp [extra,base.1,file,tzero.1,tzero.2]
 
 private theorem count {rs : List Run} (key : Run → Nat) (lo hi : Nat) (bound : lo ≤ hi)
     (order : rs.Pairwise (fun r t => key r < key t))
@@ -247,24 +272,29 @@ private theorem count {rs : List Run} (key : Run → Nat) (lo hi : Nat) (bound :
 /-- A bound on the planner itself, before checking the program table limit. -/
 theorem runs_bound {ps : List Part} (small : ∀ p ∈ ps, p.alignment ≤ page)
     (perm : ∀ p ∈ ps, partPermissions p = 4 ∨ partPermissions p = 5 ∨ partPermissions p = 6) :
-    (runs (ordinary ps)).length ≤ 3 := by
-  have bound : (runs (ordinary ps)).length + 4 ≤ 7 := by
-    apply count (fun r => r.first.perm) 4 7 (by decide) (ascending small)
+    (runs (ordinary ps)).length ≤ 3 + (readOnlyZero ps).toNat := by
+  have bound : (runs (ordinary ps)).length + (4 - (readOnlyZero ps).toNat) ≤ 7 := by
+    apply count (fun r => loadClass ps r.first) _ 7 (by omega) (ascending small)
     intro r m
     have p : r.first.first ∈ ps :=
       (ordinary_perm _).mem_iff.mp (List.mem_flatMap.mpr ⟨r.first,first_mem m,List.mem_cons_self⟩)
     have flags := perm _ p
-    change 4 ≤ r.first.perm ∧ r.first.perm < 7
-    unfold Group.perm
-    omega
+    change r.first.perm = 4 ∨ r.first.perm = 5 ∨ r.first.perm = 6 at flags
+    dsimp only [loadClass]
+    split
+    · rename_i h
+      rw [h.1]
+      decide
+    · omega
   omega
 
 /-- An ordinary image with no alignment larger than a page uses at most
-three payload loads. The ELF header mapping and GNU stack add two more
+three payload loads plus one for read-only zero storage, if present.
+The ELF header mapping and GNU stack add two more
 program headers. The note segments account for the remaining headers. -/
 theorem program_bound {j : Job} {b : ByteArray} (ok : Supported j) (image : Executable j b)
     (plain : j.options.script = none) (small : ∀ p ∈ j.parts, p.alignment ≤ page) :
-    Relr.Elf.number b 56 2 ≤ 5 + j.extraHeaders + noteCount j := by
+    Relr.Elf.number b 56 2 ≤ 5 + (readOnlyZero j.parts).toNat + j.extraHeaders + noteCount j := by
   have bound := runs_bound small fun p m => (ok.2.2.2.1 p m).1
   have ph : Relr.Elf.number b 56 2 = (programs j).length :=
     headRead (c := ⟨56,2,(programs j).length⟩) image (by simp [elfHeader])
@@ -286,7 +316,7 @@ theorem zero_program_bound {j : Job} {b : ByteArray} (ok : Supported j) (image :
     have flags := (ok.2.2.2.1 _ p).1
     change 8 ≤ r.first.loadRank ∧ r.first.loadRank < 14
     unfold Group.loadRank Group.perm
-    cases r.first.wideZero <;> simp <;> omega
+    cases r.first.separateZero <;> simp <;> omega
   have ph : Relr.Elf.number b 56 2 = (programs j).length :=
     headRead (c := ⟨56,2,(programs j).length⟩) image (by simp [elfHeader])
   rw [ph,program_count]
