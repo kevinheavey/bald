@@ -7,6 +7,24 @@ every re-encoded field from the external image's own load segments. -/
 namespace LinkReference.Arch.Audit
 open LinkObjects LinkPlan LinkLayout LinkResolve Relr.Elf Relr.Mapping
 
+theorem plt_alternatives (j l r raw) :
+    let actual := pltRow j l r raw
+    actual = r ∨
+      (r.code = 59 ∧ RiscV.unresolvedWeak j r ∧
+       -2147483648 ≤ r.addend ∧ r.addend < 2147483648 ∧
+       raw = (r.addend % 4294967296).toNat ∧
+       actual.place j l = r.place j l ∧
+       actual.destination j l - actual.place j l = r.addend) := by
+  dsimp only [pltRow]
+  split
+  · rename_i accepted
+    simp only [Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq] at accepted
+    obtain ⟨⟨⟨code,weak⟩,lo,hi⟩,bits⟩ := accepted
+    refine .inr ⟨code,weak,lo,hi,bits,rfl,?_⟩
+    simp [Fixup.destination,Fixup.winner,Fixup.key,Fixup.withBase,Fixup.place]
+    omega
+  exact .inl rfl
+
 theorem check_iff (p : InputPlan) (l : Layout) (b : ByteArray) (j : Job) :
     check p l b = .ok j ↔
       materialize p.job p.rows (encode p l b) = .ok j ∧ Accepts p.arch j l b := by

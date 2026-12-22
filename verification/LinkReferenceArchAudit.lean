@@ -282,12 +282,24 @@ def nops (p : InputPlan) (l : Layout) (b : ByteArray) (r : Fixup) : ResultOf (Li
   need (i == r.width) "truncated relocated ALIGN padding"
   return writes
 
+/-- Bald uses a zero base for an unresolved weak RV64 PLT32 word.
+LLD uses the field address instead. Recognize this form by the
+signed addend alone. Keep ordinary 32_PCREL words strict. -/
+def pltRow (j : Job) (l : Layout) (r : Fixup) (raw : Nat) : Fixup :=
+  if r.code == 59 && RiscV.unresolvedWeak j r &&
+      decide (-2147483648 ≤ r.addend ∧ r.addend < 2147483648) &&
+      raw == (r.addend % 4294967296).toNat
+  then r.withBase (r.place j l) else r
+
 /-- GNU ld can use JALR through x0 for an absent weak function.
 Validate the original AUIPC/JALR first, then reconstruct both complete
 words. A direct jump to S+A must also pass the ordinary field checks. -/
 private def riscv (p : InputPlan) (l : Layout) (b : ByteArray) (r : Fixup) :
     ResultOf (List Site) := do
   let encodeAt := fun row => RiscV.encode p.arch.ialign p.job p.rows row l
+  if r.code == 59 then
+    let raw := number b ((atId l r.owner).file+r.offset) 4
+    return ← encodeAt (pltRow p.job l r raw)
   if RiscV.unresolvedWeak p.job r && [16,17,18,19,44,45].contains r.code then
     if r.width == 8 then
       let lo := number b ((atId l r.owner).file+r.offset+4) 4

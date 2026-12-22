@@ -19,15 +19,21 @@ _start:
     li a7,93
     ecall
 """, *flags)
-    for obj, source in [
-        ("optional.o", """extern int optional(void) __attribute__((weak));
+    clang = [args.clang, "--target=riscv64-linux-gnu"]
+    gcc = shutil.which("riscv64-linux-gnu-gcc") or shutil.which("riscv64-linux-gnu-gcc-14")
+    builds = [("pic", clang, ["-fPIC"]), ("low", clang, ["-fno-pic", "-mcmodel=medlow"])]
+    if gcc:
+        builds.append(("gnu", [gcc], ["-fno-pic", "-mcmodel=medlow"]))
+    for model, compiler, mode in builds:
+        run(*compiler, *flags, *mode, "-O2", "-ffreestanding",
+            "-fno-asynchronous-unwind-tables", "-fno-unwind-tables",
+            "-c", "-x", "c", "-o", model+".o", "-", source="""
+extern int optional(void) __attribute__((weak));
 int answer(void) { return optional ? optional() : 42; }
-"""),
-        ("present.o", "int optional(void) { return 37; }\n"),
-    ]:
-        run(args.clang, "--target=riscv64-linux-gnu", *flags, "-O2", "-ffreestanding",
-            "-fPIC", "-fno-asynchronous-unwind-tables", "-fno-unwind-tables",
-            "-c", "-x", "c", "-o", obj, "-", source=source)
+""")
+    run(*clang, *flags, "-O2", "-ffreestanding", "-fPIC", "-fno-asynchronous-unwind-tables",
+        "-fno-unwind-tables", "-c", "-x", "c", "-o", "present.o", "-",
+        source="int optional(void) { return 37; }\n")
 
     def audit(path, inputs, expected):
         if qemu:
@@ -39,15 +45,44 @@ int answer(void) { return optional ? optional() : 42; }
         return image
 
     for policy in ["--relax", "--no-relax"]:
-        for more, expected in [([], 42), (["present.o"], 37)]:
-            inputs = [policy, "--gc-sections", start, "optional.o", *more]
-            name = f"weak-c-{expected}{policy}"
-            reference(args.ref, name, 243, inputs)
-            audit(name, inputs, expected)
-            for tool in [args.bald, args.lld, shutil.which("riscv64-linux-gnu-ld")]:
-                if tool:
-                    run(tool, "-static", "-z", "separate-code", "-o", "external", *inputs)
-                    audit("external", inputs, expected)
+        for model, _, _ in builds:
+            for more, expected in [([], 42), (["present.o"], 37)]:
+                inputs = [policy, "--gc-sections", start, model+".o", *more]
+                name = f"weak-{model}-{expected}{policy}"
+                reference(args.ref, name, 243, inputs)
+                audit(name, inputs, expected)
+                for tool in [args.bald, args.lld, shutil.which("riscv64-linux-gnu-ld")]:
+                    if tool:
+                        run(tool, "-static", "-z", "separate-code", "-o", "external", *inputs)
+                        audit("external", inputs, expected)
+
+    # HI20 and LO12_I use a zero symbol value, unlike the weak
+    # transfer itself. Exercise both sides of the signed x0 range.
+    for addend in [-2049, -2048, 0, 2047, 2048]:
+        name = f"weak-immediate-{addend}"
+        obj = assemble(args.clang, "riscv64", name, f"""
+.weak optional
+.globl _start, lower
+_start: lui t0,%hi(optional{addend:+d})
+lower:  addi t0,t0,%lo(optional{addend:+d})
+    li t1,{addend}
+    sub a0,t0,t1
+    seqz a0,a0
+    addi a0,a0,41
+    li a7,93
+    ecall
+""", *flags)
+        opts = ["--relax", obj]
+        image, syms = reference(args.ref, name, 243, opts)
+        pc = syms["_start"]
+        if -2048 <= addend < 2048:
+            require(syms["lower"] == pc and word(image, pc) == (addend % 4096 << 20 | 0x293),
+                    "weak high did not relax to x0")
+        else:
+            require(syms["lower"] == pc+4 and word(image, pc) % 128 == 0x37,
+                    "weak high lost its out-of-range addend")
+        audit(name, opts, 42)
+        audit_damage(args.ref, opts, image, [at(image, syms["lower"]+i) for i in [0, 2, 3]])
 
     # Keep a non-tail CALL with an addend and a compressible CALL_PLT
     # in an unreachable block. The data relocation must stay zero.

@@ -90,6 +90,7 @@ the agreement proofs for the replacement writer and the real ELF reader. -/
 open LinkReference
 run_cmd do
   for name in [``Arch.advance_exact, ``Arch.advance_physical, ``Arch.machine_read, ``Arch.word_read,
+      ``Arch.Audit.plt_alternatives,
       ``Arch.Audit.check_iff, ``Arch.Audit.accepted, ``Arch.Audit.loaded, ``Arch.Audit.rebuilt,
       ``Relr.Mapping.empty_load, ``Arch.empty_tail, ``WideBss.owner, ``Mapping.past_bss,
       ``Arch.loaded, ``Arch.pc32_read, ``Arch.relative_read, ``Arch.slot_relative_read, ``Arch.audited,
@@ -135,7 +136,7 @@ run_cmd do
       ``LoongArch.branch_read, ``LoongArch.call_read, ``LoongArch.pcaddi_read,
       ``LoongArch.page_read, ``LoongArch.forecasts, ``LoongArch.settled,
       ``LoongArch.transfer_read, ``LoongArch.transfer_image,
-      ``RiscV.weak_target, ``RiscV.resolved_target,
+      ``RiscV.weak_target, ``RiscV.weak_base, ``RiscV.resolved_target,
       ``RiscV.needed_exact, ``RiscV.settled, ``RiscV.call_read, ``RiscV.call_image,
       ``RiscV.branch_read, ``RiscV.cj_read, ``RiscV.cb_read, ``RiscV.store_read,
       ``AArch64.address_read, ``AArch64.address_image, ``AArch64.Relax.address_image,

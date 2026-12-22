@@ -170,8 +170,11 @@ AArch64 PREL32 and RV64 32_PCREL share a signed 32-bit field with
 PLT32 on both targets. A defined PLT32 target in a static executable
 is the function itself. For an unresolved weak PLT32, the reference
 follows Bald and uses the address of the field on AArch64 and zero
-on RV64. LLD uses the field address on RV64 too, so its weak result
-can fail this audit. Offsets outside the signed range are rejected.
+on RV64. LLD also uses the field address on RV64. The
+[audit proof](../verification/LinkReferenceArchAuditProofs.lean)
+limits that alternative to an unresolved weak PLT32 word containing the
+exact signed addend. A plain 32_PCREL word still uses zero for a missing
+weak definition. Offsets outside the signed range are rejected.
 
 AArch64 GOTPCREL32 and RV64 GOT32_PCREL use the same check with the
 address of the GOT slot.
@@ -424,7 +427,9 @@ with zero symbol and addend. Calls without a hint keep AUIPC/JALR.
 
 For a missing weak function, a call or direct branch uses the place
 plus the addend, as in LLD. A pointer to that function still uses
-zero plus the addend. The [proofs](../verification/LinkReferenceRiscVOutput.lean)
+zero plus the addend. A hinted absolute LUI group can drop the high
+instruction when its matching lows can use x0 and the signed addend.
+The [proofs](../verification/LinkReferenceRiscVOutput.lean)
 separate these two results and show that a definition restores the
 usual symbol address. The audit also checks GNU ld’s absolute jump
 and its AUIPC followed by JALR through x0, including the original
