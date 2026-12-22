@@ -18,6 +18,13 @@ def fold {α : Type} (p : Part) (rs : List Fixup) (start stop : Nat)
     if s.kind == .literal then
       if s.offset < start then continue
       bytes := bytes.set! (s.offset-start) s.addend.toNat.toUInt8
+    else if s.kind == .abs64 then
+      -- A scan can begin or end within a packed group of input bytes.
+      if s.offset+8 ≤ start then continue
+      guard (s.key.isNone && s.offset+8 ≤ p.size && decide (-(2^63) ≤ s.addend ∧ s.addend < 2^63))
+      let bits := Literals.unpack s.addend
+      for pc in [max s.offset start:min (s.offset+8) stop] do
+        bytes := bytes.set! (pc-start) (bits / 256^(pc-s.offset)).toUInt8
     else
       -- An earlier branch extension writes constant words for
       -- the NOPs and guards. Read all four bytes in ELF order.

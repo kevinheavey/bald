@@ -76,6 +76,18 @@ bytes outside the relocation spans become literals. The backend computes
 the instruction fields at final addresses. The common writer checks
 bounds and disjointness, then emits the directory, literals and fields.
 
+The [literal reader](../verification/LinkReferenceArchLiterals.lean)
+uses one constant field per group of eight untouched bytes in
+sections longer than eight bytes. Smaller sections keep the individual
+bytes expected for script directives such as QUAD. Partial groups and
+groups around relocations also keep individual bytes, including the
+other half of a relocated PowerPC64 instruction. The [proofs](../verification/LinkReferenceArchLiteralProofs.lean)
+show exact coverage of the gaps, preservation of all 64 bits through
+signed addends, and recovery of the input bytes from the final ELF.
+The RV64 scanner can also read a single byte inside a packed field.
+The [tests](../verification/link_arch_literals.py) straddle two groups
+with an unaligned pointer and damage bytes on either side.
+
 [The field proofs](../verification/LinkReferenceArchProofs.lean)
 show that successful construction preserves the ELF machine and flags
 and writes each live byte, halfword and 32-bit instruction that fits.

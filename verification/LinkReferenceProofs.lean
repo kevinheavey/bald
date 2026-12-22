@@ -53,6 +53,7 @@ import LinkReferenceArchScriptProofs
 import LinkReferenceRiscVMetadataProofs
 import LinkReferenceRiscVControlProofs
 import LinkReferenceRiscVRangeProofs
+import LinkReferenceArchLiteralProofs
 import LinkReferenceRiscVFlowProofs
 import LinkReferenceRiscVReturnProofs
 import LinkReferenceIntervals
