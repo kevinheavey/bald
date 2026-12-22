@@ -695,7 +695,7 @@ the descriptors sit in the protected `.data.rel.ro` pages. The
 [proofs](../verification/LinkReferenceDynamicRttiProofs.lean) cover
 group selection, termination, and agreement between the base pointer
 of a derived type and the address in the handler after relocation.
-They leave the personality routine's type matching to libstdc++.
+The runtime calls libstdc++ to perform the actual conversion.
 
 The [replay](../verification/link_libc_rtti.py) mixes GCC and Clang
 across three levels of inheritance and tests an unrelated scalar catch.
@@ -819,6 +819,36 @@ The same cases run with packed relative relocations.
 ```sh
 python3 verification/link_libc_vmi.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf --clang clang
 ```
+
+### Class handler selection
+
+[The conversion search](../verification/LinkReferenceDynamicCatch.lean)
+starts at the thrown class. It keeps every path to the handler type,
+including private paths. A match requires at least one public path
+and exactly one subobject identity across all paths. In particular,
+a private second copy makes a public copy ambiguous. A private path
+to the same virtual base leaves a public conversion available. An
+unknown thrown type or incomplete traversal produces a separate error.
+
+[The proofs](../verification/LinkReferenceDynamicCatchProofs.lean)
+show that a successful traversal enumerates exactly the reachable paths.
+[Placement](../verification/LinkReferenceDynamicCatchPlacement.lean)
+of the complete validated graph bounds the search depth by the number
+of retained classes. For a match, the selected base rows lead from
+the thrown descriptor to the handler pointer in an ordinary or
+TLS-importing PIE. Object addresses and virtual offsets come from
+observations of the live object. [Independent images](../verification/LinkReferenceDynamicCatchCompare.lean)
+accepted by `--compare-unwind` agree on the conversion, including
+the row indices of the selected path, after erasing ELF addresses.
+This models class conversion for one typed catch. The personality
+still processes the action chain and chooses the landing pad.
+
+[The replay](../verification/link_libc_catch.py) reads an audited PIE
+and compares conversion results with GCC and Clang handlers. It
+exercises exact types, unrelated types, mixed-access diamonds in both
+orders, a fixed base within a shared base and distinct copies reached
+through private and public edges. Native controls check the observed
+value and TLS cleanup in the executable and across a DSO boundary.
 
 ## Exceptions in shared libraries
 

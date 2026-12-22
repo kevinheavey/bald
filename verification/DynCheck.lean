@@ -186,6 +186,8 @@ import LinkReferenceDynamicTlsRelaxProofs
 import LinkReferenceDynamicTlsLanguageProofs
 import LinkReferenceDynamicTlsRtti
 import LinkReferenceDynamicVirtualPath
+import LinkReferenceDynamicCatchPlacement
+import LinkReferenceDynamicCatchCompare
 import LinkReferenceDynamicVtableProofs
 import LinkReferenceDynamicSharedLanguageProofs
 import LinkReferenceDynamicGcRuntimeProofs
@@ -503,6 +505,17 @@ run_cmd do
     ``LinkReference.Dynamic.Rtti.loaded, ``LinkReference.Dynamic.Rtti.Loaded.adjustment,
     ``LinkReference.Dynamic.Rtti.Loaded.basePath, ``LinkReference.Dynamic.Rtti.Loaded.decodeBase,
     ``LinkReference.Dynamic.Rtti.Loaded.access, ``LinkReference.Dynamic.Rtti.Loaded.inaccessible,
+    ``LinkReference.Dynamic.Rtti.Tree.paths,
+    ``LinkReference.Dynamic.Rtti.completeSearch,
+    ``LinkReference.Dynamic.Rtti.paths_exact,
+    ``LinkReference.Dynamic.Rtti.selected,
+    ``LinkReference.Dynamic.Rtti.selection_exact,
+    ``LinkReference.Dynamic.Rtti.ambiguous,
+    ``LinkReference.Dynamic.Rtti.converted,
+    ``LinkReference.Dynamic.Rtti.chosenPath,
+    ``LinkReference.Dynamic.Libc.catchObject,
+    ``LinkReference.Dynamic.TlsStartup.catchObject,
+    ``LinkReference.Dynamic.RuntimeCompare.Unwind.sameConversion,
     ``LinkReference.Dynamic.Vtables.closed, ``LinkReference.Dynamic.Vtables.diamond,
     ``LinkReference.Dynamic.Vtables.distinct, ``LinkReference.Dynamic.Vtables.shared,
     ``LinkReference.Dynamic.Rtti.fixedLayout, ``LinkReference.Dynamic.Rtti.Fixed.route,
