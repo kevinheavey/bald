@@ -9,6 +9,18 @@ from link_reference_static import images
 from link_reference_tools import assemble, at, execute, require, run, symbols
 
 
+def byte_strings(name, symbol, source):
+    # GNU as 2.42 leaves sh_entsize zero for SHF_STRINGS without SHF_MERGE.
+    # Give the valid fixtures one-byte units. reject() tests zero separately.
+    path = Path(assemble(name, source))
+    data = bytearray(path.read_bytes())
+    row = section_row(data, symbol)
+    require(data[row+8] & 0x30 == 0x20, "expected unmerged strings")
+    struct.pack_into("<Q", data, row+56, 1)
+    path.write_bytes(data)
+    return path
+
+
 def distinct(ref, producers, flags):
     write = "movb $0, (%rcx)" if "w" in flags else ""
     main = assemble("strings-read", f"""
@@ -24,7 +36,7 @@ def distinct(ref, producers, flags):
         done: mov $60, %eax
             syscall
     """)
-    strings = [assemble("strings-"+name, f"""
+    strings = [byte_strings("strings-"+name, name, f"""
         .section labels,"{flags}",@progbits
         .global {name}
         {name}: .byte 42,0
@@ -97,7 +109,7 @@ def check_string_units(ref, producers):
 
     # An empty contribution keeps its label. The byte preceding it in
     # the object is not part of the table and need not be a terminator.
-    empty = assemble("no-characters", """
+    empty = byte_strings("no-characters", "left", """
         .global _start, left
         _start: lea left(%rip), %rax; xor %edi, %edi; test %rax, %rax; je done
         mov $42, %edi

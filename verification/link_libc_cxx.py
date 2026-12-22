@@ -115,9 +115,16 @@ def invalid(ref, obj):
         Path("bad.o").write_bytes(changed)
         run(ref, "-o", "bad", *ARGS, "bad.o", failure="uncaught exception")
         require(not Path("bad").exists(), "published invalid C++ image")
-    typed = SOURCE.replace("catch (...)", "catch (const std::bad_array_new_length&)")
-    run("g++", *FLAGS, "-O1", "-c", "-x", "c++", "-", "-o", "typed.o", source=typed)
-    run(ref, "-o", "bad", *ARGS, "typed.o", failure="unsupported C++ type")
+    # The class name parses, but the object imports its RTTI without a
+    # supported runtime definition. A pointer fails the type check itself.
+    for handler, reason in [
+        ("const std::bad_array_new_length&", "invalid exception reference"),
+        ("int*", "unsupported C++ type"),
+    ]:
+        typed = SOURCE.replace("catch (...)", f"catch ({handler})")
+        run("g++", *FLAGS, "-O1", "-c", "-x", "c++", "-", "-o", "typed.o", source=typed)
+        run(ref, "-o", "bad", *ARGS, "typed.o", failure=reason)
+        require(not Path("bad").exists(), "published invalid typed C++ image")
 
 
 def replay(ref, bald, name, flags, source, call):
