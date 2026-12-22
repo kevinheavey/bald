@@ -719,6 +719,8 @@ structure LinkOptions where
   definitions : List Assignment := []
   archiveMode : ArchiveMode := .lazy
   script : Option String := none
+  /-- Explicit NOTE declarations provide the mapped views of script notes. -/
+  noteHeaders : Bool := false
   declaredFileHdr : Bool := false
   markers : List SectionMarker := []
   hidden : List (List Nat) := []

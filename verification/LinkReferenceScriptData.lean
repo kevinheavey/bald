@@ -129,7 +129,8 @@ def materialize (machine flags : Nat) (opt : LinkOptions) (external : Option Nat
   if (ScriptWords.words cs).isEmpty && !cs.any ScriptWords.reserve then return base
   let j ← initial base
   let xs := j.parts.map Part.scriptInput
-  need (!xs.any fun x => (Script.spelling x).startsWith ScriptWords.tag) "reserved script data name"
+  need (!xs.any fun x => (Script.spelling x).startsWith ScriptWords.tag &&
+    !(opt.noteHeaders && x.name == ScriptWords.propertyName)) "reserved script data name"
   let slots ← fields xs (ScriptOrphans.extend (opt.fileRules j.source.input cs) xs).indexed
   if (ScriptWords.words cs).isEmpty && slots.isEmpty then return base
   let full ← measure machine flags j.propertyRows external append survey slots

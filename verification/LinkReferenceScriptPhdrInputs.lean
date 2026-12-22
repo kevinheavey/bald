@@ -98,11 +98,11 @@ private theorem recorded (ok : check s j machine flags b) :
 def SectionRead (s : Spec) (j : Job) (b : ByteArray) (z : Slot) : Prop :=
   let i := z.index + 1
   let pos := number b 40 8 + i * number b 58 2
-  let h := OutputTables.allocatedHeader (Packing.linkedRow (rows s j) 0 z.output)
+  let h := OutputTables.allocatedHeader (declaredRow (rows s j) z.output)
   i < sectionCount b ∧ readSection b 8 i pos = h.sectionAt i ∧
     number b (pos+16) 8 = z.output.placed.addr ∧ number b (pos+48) 8 = z.output.placed.group.align ∧
     h.flags = z.part.flags &&& outputMask ∧
-    h.kind = (if z.part.note then 7 else if z.part.zeroFill then 8 else LinkArrays.code z.output.row.array)
+    h.kind = (if z.part.note || z.output.placed.group.first.name == Packing.ScriptWords.propertyName then 7 else if z.part.zeroFill then 8 else LinkArrays.code z.output.row.array)
 
 theorem input_section (ok : check s j machine flags b) (mem : z ∈ placed s j) :
     z.output.placed.group.requested = some z.output.placed.addr ∧ SectionRead s j b z := by
@@ -126,10 +126,10 @@ theorem input_section (ok : check s j machine flags b) (mem : z ∈ placed s j) 
     simp only [t,tables,List.length_append,List.length_map]
     omega
   have slot : t.headers[z.index+1]? =
-      some (OutputTables.allocatedHeader (Packing.linkedRow (rows s j) 0 z.output)) := by
+      some (OutputTables.allocatedHeader (declaredRow (rows s j) z.output)) := by
     rw [OutputTables.headers,List.getElem?_append_left (by simp [lt])]
     simp only [List.getElem?_cons_succ,List.getElem?_map]
-    change Option.map _ ((rows s j).map (Packing.linkedRow (rows s j) 0) ++ _)[z.index]? = _
+    change Option.map _ ((rows s j).map (declaredRow (rows s j)) ++ _)[z.index]? = _
     rw [List.getElem?_append_left (by simpa using limit),List.getElem?_map,row]
     rfl
   have cells : Present b t.cells := disk.read_tail
@@ -138,7 +138,7 @@ theorem input_section (ok : check s j machine flags b) (mem : z ∈ placed s j) 
   refine ⟨position _ (List.mem_of_getElem? row),?_⟩
   simp only [SectionRead,off,stride,count]
   refine ⟨by unfold OutputTables.count; omega,found,addr,alignment,attr,?_⟩
-  simp only [OutputTables.allocatedHeader,Packing.linkedRow,OutputSection.row,zero,
+  simp only [OutputTables.allocatedHeader,declaredRow,noteOutput,Packing.linkedRow,OutputSection.row,zero,
     Packing.Group.note_eq member]
 
 /-- A selected input has an actual section row and a named program slot.

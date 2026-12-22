@@ -78,6 +78,13 @@ def endOf (s : Spec) (rs : List Packing.Region) :=
 @[inline] def placement (s : Spec) (j : Job) : Layout :=
   (placed s j).map Slot.base ++ j.absoluteBases
 
+/-- The property carrier is private PROGBITS only in the intermediate
+object. Its bytes belong to an allocated SHT_NOTE in the final image. -/
+def noteOutput (g : Group) := g.first.note || g.first.name == ScriptWords.propertyName
+
+def declaredRow (os : List OutputSection) (o : OutputSection) : AllocSection :=
+  {linkedRow os 0 o with content := .input (noteOutput o.placed.group)}
+
 @[inline] def tables (s : Spec) (j : Job) : OutputTables :=
   let placedLabels := sectionLabels j (placed s j)
   let input := if j.parts.any (fun p => p.labels.any (·.other ≥ 32))
@@ -86,7 +93,7 @@ def endOf (s : Spec) (rs : List Packing.Region) :=
   let locals := syms.filter fun x => x.info < 16
   let globals := uniqueGlobals (syms.filter fun x => x.info ≥ 16)
   let last := endOf s (allocatedFor s (design j).groups)
-  ⟨(rows s j).map (linkedRow (rows s j) 0) ++ attributeSections j.options.riscvAttributes last,
+  ⟨(rows s j).map (declaredRow (rows s j)) ++ attributeSections j.options.riscvAttributes last,
     ⟨[],0,0,0,0,0⟩ :: (locals ++ globals),locals.length+1,last,j.options.riscvAttributes⟩
 
 theorem after_headers {s : Spec} {gs : List Group} {x : OutputSection}

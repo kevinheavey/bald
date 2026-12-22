@@ -17,6 +17,7 @@ import LinkReferenceArchScript
 import LinkReferenceScriptDataBounds
 import LinkReferenceScriptProvide
 import LinkReferenceScriptPhdrRuntimeAudit
+import LinkReferenceScriptProperty
 import LinkReferenceScriptRoots
 import LinkReferenceScriptOrigins
 import LinkReferenceScriptSource
@@ -225,6 +226,7 @@ private def readRequest (a : Arguments) (src : ScriptSource.State) (roots : Scri
   let external := target.headers
   let opt := { a.options with
     script := script
+    noteHeaders := draft.any fun d => d.decls.any (·.kind == 4)
     forced := a.options.forced.reverse
     definitions := a.options.definitions.reverse }
   let opt := ScriptRoots.applyRoots opt a.explicitEntry roots
@@ -298,6 +300,7 @@ private def readRequest (a : Arguments) (src : ScriptSource.State) (roots : Scri
     if pic then return r
     if runtime then
       return ← ScriptData.materialize 62 0 r.options external r (ScriptData.append r) runtimeView
+    let r ← ScriptPhdr.Property.attach draft r
     ScriptData.prepare r external observe
   if pic then
     let (r,opts) ← IO.ofExcept (Pic.scripted opt external lower

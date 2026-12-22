@@ -51,8 +51,12 @@ def contents (g : Group) :=
 /-- A row can identify at most one input range. Never use the same copy
 of a repeated note to account for two different groups. -/
 def hints (j : Job) (b : ByteArray) (stripped : Bool) (kind : Nat := 2) : ResultOf Hints.Addresses := do
-  let groups := ordinary (j.parts.filter (·.note))
-  if groups.isEmpty then return []
+  if !j.parts.any (·.note) then return []
+  let groups ← match j.options.script with
+    | none => pure (ordinary (j.parts.filter (·.note)))
+    | some src => do
+      let some p := ScriptLayout.replay src j (ScriptLayout.tableSize b) | throw "invalid note placement"
+      pure (p.groups.filter (·.first.note))
   need (Stripped.bounded b) "invalid program table extent"
   let rows := (← (loads b).mapM (starts b)).flatten
   let info ← if stripped then pure none else some <$> readInfoAs 8 kind b
@@ -62,7 +66,7 @@ def hints (j : Job) (b : ByteArray) (stripped : Bool) (kind : Nat := 2) : Result
     let size := data.length
     let expected ← info.mapM fun f => directory b f g size
     let some x := rows.find? (fun r =>
-      expected.all (· == (r.pos,r.addr)) && r.pos+size ≤ r.stop &&
+      g.requested.all (· == r.addr) && expected.all (· == (r.pos,r.addr)) && r.pos+size ≤ r.stop &&
       used.all (fun (lo,hi) => hi ≤ r.pos || r.pos+size ≤ lo) &&
       data.zipIdx.all (fun (v,i) => bytes b (r.pos+i) == v)) | throw "missing mapped note"
     used := (x.pos,x.pos+size) :: used

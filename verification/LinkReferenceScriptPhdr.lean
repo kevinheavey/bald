@@ -9,6 +9,8 @@ open LinkObjects Relr.Dynamic Relr.Elf
 
 def stackKind := 0x6474e551
 def indexKind := 0x6474e550
+def propertyKind := 0x6474e553
+def noteKind (k : Nat) := k == 4 || k == propertyKind
 
 def auxiliaryKind (k : Nat) := k == 7 || k == indexKind
 
@@ -29,7 +31,7 @@ def carry (s : Spec) (prev : List String) (name : String) :=
 def size (ds : List Region.Decl) := Headers.reserve false ds.length
 
 /-- Each output belongs to one LOAD. A script can add table, stack,
-TLS and unwind declarations. A named LOAD may contain many consecutive outputs. -/
+note, TLS and unwind declarations. A named LOAD may contain many consecutive outputs. -/
 def supported (ds : List Region.Decl) (i : Nat) (d : Region.Decl) :=
   (d.addr.isNone || d.kind == 1) && d.name != "NONE" && d.name.toList.all Script.ident &&
   if d.kind == 1 then
@@ -37,7 +39,8 @@ def supported (ds : List Region.Decl) (i : Nat) (d : Region.Decl) :=
       (!d.fileHdr || !(ds.take i).any (·.kind == 1))
   else if d.kind == 6 then
     d.flags == 4 && d.table && !d.fileHdr && i == 0 && ds.any (·.fileHdr)
-  else if auxiliaryKind d.kind then
+  else if d.kind == 4 then d.flags == 4 && !d.fileHdr && !d.table
+  else if auxiliaryKind d.kind || d.kind == propertyKind then
     d.flags == 4 && !d.fileHdr && !d.table && !(ds.take i).any (·.kind == d.kind)
   else d.kind == stackKind && d.flags == 6 && !d.table && !d.fileHdr && i+1 == ds.length
 
@@ -86,8 +89,15 @@ def normalize : Script.Words → Option Script.Words
       | "PT_GNU_STACK" => toString stackKind
       | "PT_GNU_EH_FRAME" => toString indexKind
       | "PT_TLS" => "7"
-      | _ => t
-    return kind::(← normalize ts)
+      | "PT_NOTE" => "4"
+      | "PT_GNU_PROPERTY" => toString propertyKind
+      | x => match Script.literal false x with
+        | some k => if noteKind k then toString k else x
+        | none => x
+    let rest ← normalize ts
+    if (kind == "4" || kind == toString propertyKind) && ts.head? == some ";" then
+      return kind::"FLAGS"::"("::"4"::")"::rest
+    return kind::rest
 
 def parse (candidate : Option ByteArray) (ts : Script.Words) : Option (String × Draft) := do
   let prefixTokens ← Script.splitOn ts "PHDRS"
@@ -123,8 +133,11 @@ def describe (draft : Draft) (opt : LinkOptions) (runtime : Bool := false) : Res
     "ambiguous PHDRS outputs"
   for tags in draft.suffixes do
     let namesOf := fun k => tags.filter fun n => draft.decls.any fun d => d.kind == k && d.name == n
-    need (tags.isEmpty || ((namesOf 1).length == 1 && tags.length ≤ 2 &&
-      tags.length == 1 + (namesOf 7).length + (namesOf indexKind).length))
+    let note := (namesOf 4).length
+    let prop := (namesOf propertyKind).length
+    let runtimeTags := (namesOf 7).length + (namesOf indexKind).length
+    need (tags.isEmpty || ((namesOf 1).length == 1 && tags.eraseDups.length == tags.length &&
+      note ≤ 1 && prop ≤ note && runtimeTags + note ≤ 1 && tags.length == 1 + runtimeTags + note + prop))
       "invalid output segment name"
   return {decls := draft.decls, named := names.zip draft.suffixes}
 

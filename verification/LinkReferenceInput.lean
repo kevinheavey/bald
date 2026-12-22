@@ -23,7 +23,7 @@ structure Request where
 
 /-- Reject unsupported allocated sections and executable stack requests
 in every regular input and every extracted archive member. -/
-def inspectSections (b : ByteArray) (f : FileInfo) (rs : Packing.ScriptLayout.Rules := some [])
+def inspectSections (b : ByteArray) (f : FileInfo) (rs : Packing.ScriptLayout.Rules := some ([],false))
     (exceptions := false) : ResultOf Unit := do
   need (f.symbols.toList.all fun sym => !isCommon sym.sect || sym.binding == 1)
     "expected global COMMON declaration"

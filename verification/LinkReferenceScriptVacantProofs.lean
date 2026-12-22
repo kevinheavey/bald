@@ -27,7 +27,7 @@ theorem vacant_readback (ok : check s j machine flags b) {i d h}
     ∃ p, (loads b)[i]? = some p ∧ p.segment.kind = 1 ∧ p.segment.vaddr % page = 0 ∧
       p.segment.memsz = 0 ∧ p.segment.filesz = 0 ∧ ∀ a, resident a p.segment = false := by
   obtain ⟨_,rows,valid⟩ := implements ok
-  obtain ⟨kind,_,placed⟩ := valid.2 _ member
+  obtain ⟨kind,_,placed⟩ := valid.2.2 _ member
   have typ : h.kind = 1 := kind.symm.trans load
   obtain ⟨_,_,_,disk,_,aligned,missing⟩ := (placed load).1.resolve_left (by change ¬0 < h.mem; omega)
   obtain ⟨bound,pair⟩ := List.mem_indexed member

@@ -511,8 +511,8 @@ from claiming the same bytes. With a directory it checks the named
 sections too. [Tests](../verification/link_reference_notes.py) include
 coalescing, lazy selection, mixed property and ABI notes, a partial
 link, corrupted records and images with the section directory removed.
-Ordinary notes with relocations or script-controlled placement are
-outside this profile.
+Scripts can place these records with [explicit program headers](#explicit-program-headers).
+Ordinary notes with relocations remain unsupported.
 
 ## GNU x86 properties
 
@@ -541,8 +541,8 @@ Linker-defined symbols and generated script data cannot change the result.
 
 As in GNU ld, the linker omits zero bitmasks and an empty note. With a nonempty result
 the generated program table includes `PT_NOTE` and `PT_GNU_PROPERTY`
-for the same read-only bytes. A script with explicit `PHDRS` cannot
-yet describe this mapping. The [audit](../verification/LinkReferencePropertyAudit.lean)
+for the same read-only bytes. An explicit `PHDRS` block can request
+both views. The [audit](../verification/LinkReferencePropertyAudit.lean)
 checks both headers, the load mapping and the merged words even when
 stripped. A full audit also matches the named `SHT_NOTE` section.
 
@@ -1908,6 +1908,37 @@ When an input references `__ehdr_start`, the relocation, script assignments
 and [generated words](../verification/LinkReferenceScriptDataBounds.lean)
 all use the address from the declared load. The sectionless audit recovers
 it from the candidate's load map and checks that map against the script.
+
+An x86-64 static script can put adjacent four-byte-aligned notes
+in one read-only `PT_NOTE`. The eight-byte-aligned GNU property note
+has its own `PT_NOTE` and `PT_GNU_PROPERTY` covering the same bytes.
+The latter also accepts the numeric type `0x6474e553`. Permissions
+default to `FLAGS(4)` for these views.
+
+```ld
+PHDRS {
+  code PT_LOAD FLAGS(5);
+  meta PT_LOAD FLAGS(4);
+  ordinary PT_NOTE;
+  features PT_NOTE;
+  property PT_GNU_PROPERTY;
+}
+SECTIONS {
+  .text 0x410000 : { *(.text) } :code
+  .note.ABI-tag 0x420000 : { KEEP(*(.note.ABI-tag)) } :meta :ordinary
+  .note.gnu.property : { KEEP(*(.note.gnu.property)) } :meta :features :property
+}
+```
+
+Each declared view needs a nonempty payload. The [property writer](../verification/LinkReferenceScriptProperty.lean)
+merges the selected files before assigning storage. The
+[proofs](../verification/LinkReferenceScriptNoteProofs.lean) identify
+the literal bytes of that merge and recover the two distinct header
+slots at the same file offset, VMA and physical address. Ordinary views
+cannot include padding between records, writable contents or unrelated
+outputs. The [tests](../verification/link_reference_declared_notes.py)
+cover multiple records and shared views, section GC, stripped files
+and repair after an input edit that preserves the payload size.
 
 For x86-64 local-exec TLS and compacted frames, a declared table can
 include one read-only `PT_TLS` and one read-only `PT_GNU_EH_FRAME`.

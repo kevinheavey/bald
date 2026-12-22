@@ -41,6 +41,7 @@ import LinkReferenceScriptSymbolProofs
 import LinkReferenceScriptProvideProofs
 import LinkReferenceScriptPhdrRuntimeProofs
 import LinkReferenceScriptPhdrInputs
+import LinkReferenceScriptNoteProofs
 import LinkReferenceScriptPadding
 import LinkReferenceScriptVacantProofs
 import LinkReferenceScriptRootProofs
@@ -245,6 +246,7 @@ run_cmd do
       ``ScriptPhdr.Metadata.audited, ``ScriptPhdr.covered_iff, ``ScriptPhdr.count, ``ScriptPhdr.named_load, ``ScriptPhdr.readback,
       ``ScriptPhdr.prepared, ``ScriptPhdr.link_checked, ``ScriptPhdr.implements,
       ``ScriptPhdr.physical_address, ``ScriptPhdr.published, ``ScriptPhdr.loaded_output,
+      ``ScriptPhdr.Property.preserves, ``ScriptPhdr.property_payload, ``ScriptPhdr.published_note, ``ScriptPhdr.property_views,
       ``ScriptProvide.active_iff, ``ScriptProvide.surveyed, ``ScriptProvide.settled,
       ``ScriptSymbols.declared, ``ScriptSymbols.object_value,
       ``ScriptSymbols.resolved, ``ScriptSymbols.evaluated, ``ScriptSymbols.published, ``ScriptSymbols.relocated,

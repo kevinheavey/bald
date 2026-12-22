@@ -15,11 +15,16 @@ structure Span where
   requested : Option Nat
   tls : Bool
   index : Bool
+  note : Bool
+  property : Bool
+  payload : Nat
 
 def span (s : Spec) (g : Packing.Group) (addr file stop : Nat) : Span :=
   ⟨{name := name g,tags := tags s g,pos := ⟨addr,file,g.load.getD addr⟩,
     size := stop-addr,align := g.align,nobits := g.zero},g.perm,g.load,
-    isTls g.first.flags,Packing.ScriptLayout.frameIndex g.first⟩
+    isTls g.first.flags,Packing.ScriptLayout.frameIndex g.first,noteOutput g,
+    g.first.name == Packing.ScriptWords.propertyName,
+    if noteOutput g then (g.parts.map Part.size).sum else 0⟩
 
 def spans (s : Spec) (os : List Packing.OutputSection) := os.map fun x =>
   span s x.placed.group x.placed.addr x.file x.placed.stop
@@ -80,8 +85,44 @@ def Vacant (s : Spec) (xs : List Span) (i : Nat) (d : Region.Decl) (h : Region.H
 
 instance (s xs i d h) : Decidable (Vacant s xs i d h) := by unfold Vacant; infer_instance
 
+/-- A NOTE describes initialized, read-only cells at precisely the file
+coordinates of its LOAD. A property gets an exact eight-byte aligned
+view of its own. Ordinary four-byte notes may share a contiguous view. -/
+def NoteView (kind : Nat) (x : Span) (h : Region.Header) : Prop :=
+  let o := x.output
+  x.note = true ∧ o.nobits = false ∧ x.perm = 4 ∧ o.size = x.payload ∧
+    h.kind = kind ∧ h.flags = 4 ∧ h.bytes = h.mem ∧ h.v ≤ o.pos.v ∧
+    o.pos.v + o.size ≤ h.v + h.mem ∧ o.pos.f = h.f + (o.pos.v-h.v) ∧
+    o.pos.lma = h.p + (o.pos.v-h.v) ∧ h.align = o.align ∧
+    h.f % h.align = 0 ∧ h.v % h.align = 0 ∧
+    if x.property then
+      o.name = ".note.gnu.property" ∧ h.align = 8 ∧ h.bytes = o.size ∧ h.v = o.pos.v
+    else kind = 4 ∧ h.align = 4 ∧ o.name ≠ ".note.gnu.property"
+
+instance (k x h) : Decidable (NoteView k x h) := by unfold NoteView; infer_instance
+
+def HasNote (s : Spec) (xs : List Span) (kind : Nat) (x : Span) : Prop :=
+  ∃ slot ∈ slots s xs, slot.2.1.kind = kind ∧
+    x.output ∈ Region.members false s.decls slot.1 slot.2.1 [] (xs.map Span.output) ∧
+    NoteView kind x slot.2.2
+
+instance (s xs k x) : Decidable (HasNote s xs k x) := by unfold HasNote; infer_instance
+
+/-- Check coverage in both directions. An inherited tag cannot silently
+include another output or a gap between note records. -/
+def Notes (s : Spec) (xs : List Span) : Prop :=
+  (∀ x ∈ xs, x.note = true → HasNote s xs 4 x ∧
+    (x.property = true → HasNote s xs propertyKind x)) ∧
+  ∀ slot ∈ slots s xs, let d := slot.2.1; let h := slot.2.2
+    noteKind d.kind = true →
+      let os := Region.members false s.decls slot.1 d [] (xs.map Span.output)
+      0 < h.bytes ∧ h.bytes = (os.map Region.Output.size).sum ∧
+      ∀ o ∈ os, ∃ x ∈ xs, x.output = o ∧ NoteView d.kind x h
+
+instance (s xs) : Decidable (Notes s xs) := by unfold Notes; infer_instance
+
 def Valid (s : Spec) (xs : List Span) : Prop :=
-  Named s xs ∧
+  Named s xs ∧ Notes s xs ∧
   ∀ slot ∈ slots s xs, let d := slot.2.1; let h := slot.2.2
     d.kind = h.kind ∧ d.flags = h.flags ∧
     (d.kind = 1 → (0 < h.mem ∨ Vacant s xs slot.1 d h) ∧ (∀ p ∈ d.addr, h.p = p) ∧
@@ -103,9 +144,26 @@ def image (s : Spec) (j : Job) (ps : List Program) (machine flags : Nat) : Runti
   let dir := Directory.mk (start s) t.start t.shoff count (hdr ++ ph) t.cells fill
   ⟨j.source,placement s j,dir,[]⟩
 
+/-- The private input contains one literal per byte of the merged GNU
+note, with no fixups that can alter the payload during emission. -/
+def PropertyPayload (j : Job) (xs : List Span) : Prop :=
+  let ps := j.parts.filter (·.name == Packing.ScriptWords.propertyName)
+  let os := xs.filter (·.property)
+  if j.propertyRows.isEmpty then ps = [] ∧ os = []
+  else
+    (os.map (·.output.size)) = [j.propertyBytes.length] ∧
+    ∃ p ∈ ps, ps.length = 1 ∧ p.size = j.propertyBytes.length ∧
+      p.block.sites = j.propertyBytes.indexed.map fun (i,v) =>
+        ⟨p.block.id,i,.literal,none,v,false⟩
+
+instance (j xs) : Decidable (PropertyPayload j xs) := by
+  unfold PropertyPayload
+  dsimp only
+  infer_instance
+
 def prepare (s : Spec) (j : Job) (machine flags : Nat) : ResultOf Runtime.Image := do
   let xs := packed s j
-  need j.propertyRows.isEmpty "GNU properties require a property program header"
+  need (decide (PropertyPayload j xs)) "GNU properties require a property program header"
   need (affordable (start s) (allocatedFor s (Packing.design j).groups) &&
     (rows s j).all fun r => r.placed.group.requested == some r.placed.addr)
     "invalid declared load map"

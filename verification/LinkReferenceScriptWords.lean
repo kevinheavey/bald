@@ -13,6 +13,15 @@ structure Word where
 
 def tag := Script.privateTag
 
+/-- The merged property payload has no single source file. It is
+claimed only by an explicit property output and a matching selector. -/
+def property := tag ++ "property"
+
+def propertyName := property.toList.map Char.toNat
+
+def claimsProperty (c : Script.Command) :=
+  c.name == ".note.gnu.property" && c.body.any (Script.acceptsName ".note.gnu.property")
+
 def word (i : Nat) (x : Nat × Script.Action) : Option Word :=
   match x.2 with
   | .bytes w t => some ⟨tag ++ toString i ++ "." ++ toString x.1,w,t⟩
@@ -55,7 +64,8 @@ No such input is generated if a selector matched a real contribution. -/
 def commands (cs : List Script.Command) :=
   cs.indexed.flatMap fun (i,c) =>
     let tail : List Script.Action := if reserve c then [.select (Script.exactName (blank i))] else []
-    remember c ++ [{c with body := c.body.indexed.flatMap (lower i) ++ tail}]
+    let note := if claimsProperty c then [.select (Script.exactName property)] else []
+    remember c ++ [{c with body := c.body.indexed.flatMap (lower i) ++ note ++ tail}]
 
 /-- A wildcard must not take a generated input before its directive.
 Reject collisions and missing, duplicated, or mis-sized contributions. -/
