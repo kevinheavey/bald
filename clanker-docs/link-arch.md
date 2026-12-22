@@ -36,6 +36,27 @@ rustup target add loongarch64-unknown-linux-gnu powerpc64le-unknown-linux-gnu
 
 The test reports when it uses an assembly callee for a missing target.
 
+### Optional compiler comparisons
+
+The [compiler matrix](../verification/link_arch_matrix.py) compares
+Lean, Bald, LLD and GNU ld. It requires Clang, GNU cross GCC and
+binutils, QEMU and the relevant Rust targets. The default runs all
+three suites with Bald at `target/debug/bald-elf`. Select a suite with
+`--suite weak`, `--suite workers` or `--suite rust`.
+
+```sh
+python3 scripts/test-subreaper.py python3 verification/link_arch_matrix.py "$LEAN_PATH/LinkReferenceMain"
+```
+
+The weak suite compiles the optional RV64 call for RV64IM and RV64GC,
+with PIC, medlow and medany addressing. The other suites exercise
+LoongArch64 and little-endian PowerPC64 with six C optimization levels,
+public and hidden data, and static and PIC Rust with and without GC.
+Each variant runs with and without relaxation. The tests execute all
+four linkers' outputs and audit the named images. When an unwind
+table does not require the section directory, they also test a copy
+without that directory.
+
 ## Shared construction
 
 [Arch](../verification/LinkReferenceArch.lean) uses the ELF reader with

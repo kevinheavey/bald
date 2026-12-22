@@ -9,16 +9,26 @@ from link_arch_tools import assemble, execute, reference, reject, word
 from link_reference_tools import at, require, run, symbols
 
 
-def weak_calls(args):
-    qemu = shutil.which("qemu-riscv64")
-    flags = ["-march=rv64im", "-mabi=lp64"]
-    start = assemble(args.clang, "riscv64", "weak-start", """
+GUARD_START = """
 .globl _start
 _start:
     call answer
     li a7,93
     ecall
-""", *flags)
+"""
+
+GUARD = """
+extern int optional(void) __attribute__((weak));
+int answer(void) { return optional ? optional() : 42; }
+"""
+
+PRESENT = "int optional(void) { return 37; }\n"
+
+
+def weak_calls(args):
+    qemu = shutil.which("qemu-riscv64")
+    flags = ["-march=rv64im", "-mabi=lp64"]
+    start = assemble(args.clang, "riscv64", "weak-start", GUARD_START, *flags)
     clang = [args.clang, "--target=riscv64-linux-gnu"]
     gcc = shutil.which("riscv64-linux-gnu-gcc") or shutil.which("riscv64-linux-gnu-gcc-14")
     builds = [("pic", clang, ["-fPIC"]), ("low", clang, ["-fno-pic", "-mcmodel=medlow"])]
@@ -27,13 +37,10 @@ _start:
     for model, compiler, mode in builds:
         run(*compiler, *flags, *mode, "-O2", "-ffreestanding",
             "-fno-asynchronous-unwind-tables", "-fno-unwind-tables",
-            "-c", "-x", "c", "-o", model+".o", "-", source="""
-extern int optional(void) __attribute__((weak));
-int answer(void) { return optional ? optional() : 42; }
-""")
+            "-c", "-x", "c", "-o", model+".o", "-", source=GUARD)
     run(*clang, *flags, "-O2", "-ffreestanding", "-fPIC", "-fno-asynchronous-unwind-tables",
         "-fno-unwind-tables", "-c", "-x", "c", "-o", "present.o", "-",
-        source="int optional(void) { return 37; }\n")
+        source=PRESENT)
 
     def audit(path, inputs, expected):
         if qemu:
