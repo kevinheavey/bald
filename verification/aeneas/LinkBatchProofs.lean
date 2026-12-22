@@ -29,7 +29,7 @@ import LinkReadyImage
 import LinkReadyOrder
 import LinkReadyTable
 import LinkArchiveImage
-import LinkArchivePolicy
+import LinkArchiveSelected
 import LinkDefiningWinner
 import LinkDefiningReplay
 import LinkDefiningSize
@@ -99,6 +99,20 @@ run_cmd do
       ``LinkReference.Archive.Cache.coverage, ``LinkReference.Archive.Cache.shape,
       ``LinkReference.Archive.Cache.complete, ``LinkReference.Archive.Cache.matching,
       ``NameInputs.directory, ``NameInputs.selected, ``link_archive,
+      ``LinkReference.Archive.Cache.niche, ``LinkReference.Archive.Cache.resolved, ``LinkReference.Archive.Cache.size,
+      ``LinkReference.Archive.Cache.active, ``LinkReference.Archive.Cache.cached,
+      ``LinkReference.Archive.Cache.region, ``LinkReference.Archive.Cache.located,
+      ``LinkReference.Archive.Cache.registered, ``LinkReference.Archive.Cache.found,
+      ``LinkReference.Archive.Cache.requested, ``LinkReference.Archive.Cache.read_iff,
+      ``LinkReference.Archive.Cache.Publication.stale,
+      ``LinkReference.Archive.Cache.Publication.Valid.hit,
+      ``LinkReference.Archive.Cache.Publication.Valid.available,
+      ``LinkReference.Archive.Cache.Publication.Valid.slot,
+      ``LinkReference.Archive.Cache.Publication.Valid.retains,
+      ``LinkReference.Archive.Cache.length, ``LinkReference.Archive.Cache.total,
+      ``LinkReference.Archive.Cache.boundary_value, ``LinkReference.Archive.Cache.decode,
+      ``LinkReference.Archive.Cache.dispatch,
+      ``NameInputs.disabled, ``NameInputs.dispatched, ``link_dispatched,
       ``KeyNumbers.bald_resolve_types.shard_of_hash, ``LinkReference.Keys.routed,
       ``LinkReference.Keys.candidate_ok, ``LinkReference.Keys.hit_for,
       ``KeyNumbers.shard_offsets, ``LinkReference.Scatter.offsets,

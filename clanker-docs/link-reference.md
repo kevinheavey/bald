@@ -2690,6 +2690,22 @@ placements from the entry and relocation graph alone.
    may lack retained rows. Dividing the total by eight keeps the
    comparison exact up to the largest host count.
 
+   For [unrenamed members](../verification/aeneas/LinkArchiveCapture.lean),
+   the retained word is the ordinal with both provider bits or
+   exactly zero for an absent or skipped lookup. The
+   [publication directory](../verification/aeneas/LinkArchiveStorage.lean)
+   skips empty members and records offsets into one retained array.
+   [Retrieval](../verification/aeneas/LinkArchiveRetrieve.lean)
+   checks the table bound, metadata address and length. It assumes
+   live nonempty metadata identifies the corresponding member and
+   represents the raw pointer as a view into the retained words.
+   [Counting returned slices](../verification/aeneas/LinkArchiveCount.lean)
+   includes zero words. The [dispatch](../verification/aeneas/LinkArchiveDispatch.lean)
+   uses that count, the caller's switch, the filter flag and the
+   published boundaries. Both keyed numbering and fallback supply
+   the [fresh image](../verification/aeneas/LinkArchiveSelected.lean),
+   including physical symbol reads and initialized section writes.
+
    Within each file the [bucket proof](../verification/aeneas/LinkScatterRows.lean)
    gives each row a position from its shard and the number of earlier
    rows in that shard. The sixteen ranges are disjoint and cover the
