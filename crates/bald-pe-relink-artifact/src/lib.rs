@@ -52,6 +52,8 @@ pub struct Proof {
 }
 /// Why `Proof::read` declined, as `--stats` reports it.
 pub fn declined(request: &LinkRequest<'_, '_>) -> &'static str {
+    #[cfg(not(unix))]
+    let _ = request;
     // Creating a Cargo uplift changes the PDB ctime, so the side proof
     // can decline before the destination check sees the extra link.
     #[cfg(unix)]
