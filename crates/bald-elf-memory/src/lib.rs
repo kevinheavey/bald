@@ -149,6 +149,7 @@ pub fn start_layout_prepopulate(
         && !MEMORY_POLICY.hybrid_fresh_prepopulate(mib)
         && bald_pool_topology::linux_hybrid_host()
         && std::fs::symlink_metadata(output).is_err()
+        && !prepare_hybrid_output(mib, link_workers, gc_sections, strip_debug, || small_page_ext4(output))
     {
         if bald_output_policy::output::PRODUCTION.late_fallocate(false, false, (mib as u64) << 20) {
             bald_output_prepopulate::reserve_fresh(output_transaction.staging(), output, mib << 20);
@@ -239,6 +240,32 @@ fn compact_output_hold(len: usize, output: &std::path::Path, early_liveness: boo
         let _ = (len, output, early_liveness);
         None
     }
+}
+
+// On older ext4, many writers faulting a fresh mapping at once contend
+// for the same file. Let preparation overlap a wide link. With four or
+// fewer workers the extra faults delayed the link on the i9-13900HX.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn prepare_hybrid_output(
+    mib: usize,
+    workers: usize,
+    gc_sections: bool,
+    strip_debug: bool,
+    small_pages: impl FnOnce() -> bool,
+) -> bool {
+    mib >= 256 && (8..=32).contains(&workers) && !gc_sections && !strip_debug && small_pages()
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn small_page_ext4(output: &std::path::Path) -> bool {
+    use nix::sys::statfs::{EXT4_SUPER_MAGIC, fstatfs};
+
+    let parent = output.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| std::path::Path::new("."));
+    let Ok(directory) = std::fs::File::open(parent) else {
+        return false;
+    };
+    fstatfs(&directory).is_ok_and(|fs| fs.filesystem_type() == EXT4_SUPER_MAGIC)
+        && !bald_large_folio_output::large_folios(&directory)
 }
 
 fn start_scheduled_preparation(
@@ -599,6 +626,22 @@ pub fn build_route_pool(workers: usize, empty_checks: bool) -> anyhow::Result<ra
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[test]
+    fn hybrid_preparation_requires_wide_unstripped_links_on_small_pages() {
+        for workers in [8, 16, 32] {
+            assert!(prepare_hybrid_output(256, workers, false, false, || true));
+        }
+        assert!(!prepare_hybrid_output(448, 16, false, false, || false));
+        let unexpected = || panic!("ineligible links should skip the filesystem check");
+        for workers in [1, 4, 7, 33] {
+            assert!(!prepare_hybrid_output(448, workers, false, false, unexpected));
+        }
+        assert!(!prepare_hybrid_output(255, 16, false, false, unexpected));
+        assert!(!prepare_hybrid_output(448, 16, true, false, unexpected));
+        assert!(!prepare_hybrid_output(448, 16, false, true, unexpected));
+    }
 
     #[test]
     fn libraries_price_the_archive_the_search_finds() {

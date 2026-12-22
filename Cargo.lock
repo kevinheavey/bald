@@ -3263,6 +3263,7 @@ dependencies = [
  "bald-input-arena-seed",
  "bald-input-storage",
  "bald-input-types",
+ "bald-large-folio-output",
  "bald-layout-bin-names",
  "bald-output-io",
  "bald-output-policy",
@@ -3275,6 +3276,7 @@ dependencies = [
  "bald-rayon",
  "bald-resolve-types",
  "bald-write-pressure",
+ "nix",
  "tempfile",
 ]
 
