@@ -502,8 +502,8 @@ def orderedOk (b : ByteArray) (f : FileInfo) (s : Section) :=
 
 private def inputMask (mode : ReadMode) (b : ByteArray) (sec : Section) : Nat :=
   let base := if mode == .runtime then 0x2006b7 else 0x2002b7
-  -- Clang also marks .ltext with SHF_X86_64_LARGE in large-model PIC.
-  let code := mode == .pic && sec.kind == 1 && sec.flags &&& 0x407 == 6
+  -- Clang uses SHF_X86_64_LARGE for .ltext with and without PIC.
+  let code := sec.kind == 1 && sec.flags &&& 0x407 == 6
   if number b 18 2 == 62 && (sec.kind == 1 || sec.kind == 8) && (sec.flags &&& 0x404 == 0 || code) then
     base ||| 0x10000000
   else base

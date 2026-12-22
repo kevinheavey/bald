@@ -1370,12 +1370,15 @@ by type and flags. Only C identifier names request automatic
 and `.init_array` still require their own formats.
 
 GCC's medium code model can mark read-only data, initialized data and
-BSS with `SHF_X86_64_LARGE`. The reference keeps that bit in the
+BSS with `SHF_X86_64_LARGE`. Clang also sets it on code in `.ltext`
+with `-mcmodel=large`, including non-PIC objects. The reference keeps
+that bit in the
 [output section header](../verification/LinkReferencePackedProofs.lean)
 and keeps large and ordinary inputs in separate sections. The flag
 does not change load permissions or relax relocation range checks.
 [Compiler tests](../verification/link_reference_ordinary.py) exercise
-both forms with GNU ld and Bald.
+both code models with GNU ld and Bald, including absolute references
+to code and data in an archive member under section GC.
 
 Scripts can select custom input names. For instance, `.tables : { *(.lookup*) }`
 can collect read-only lookup tables from a regular object and a library.
