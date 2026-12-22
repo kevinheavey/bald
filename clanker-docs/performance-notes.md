@@ -9178,6 +9178,15 @@ Apple `ld`'s output pays the same, and the signature's page size and style
 make no difference. Only the file's size does, so a byte of padding costs
 an edit-run cycle about as much as a byte of code.
 
+**The Developer Tools setting removes the scan** (measured 2026-12-23, macOS
+26.1). With Terminal switched on in Privacy & Security > Developer Tools and
+the Mac restarted, the first runs take 3 ms (a tiny C program), 12 ms (ruff),
+13 ms (typst) and 11 ms (rust-analyzer) instead of 370, 591, 864 and 1212 ms,
+and `XprotectService` uses no CPU. Switched on but with the old Terminal still
+running, nothing changed. Measure first runs from an app without the setting,
+or they show nothing about file size. It lowers the Mac's protection for
+everything run from that app, so it is each user's choice.
+
 **Incremental images kept too much room.** Code slots took half again and 48
 bytes, rounded up to a power of two or half way to the next, and each section
 a quarter more at its end: ruff's 18.8 MB of `__text` became 49.0 MB. That
