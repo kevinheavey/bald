@@ -19,3 +19,13 @@ PairCarry	riscv-encoding	src/lib.rs	((value + 0x800) >> 12)	((value + 0x7ff) >> 
 StubEnd	riscv-encoding	src/lib.rs	count.saturating_sub(1)	count.saturating_sub(2)	some false	some true	RiscvBranch	stubs_reach_iff
 EstimateFloor	performance-policy	src/estimate.rs	(self.small_dynamic_min_direct_files + self	(1 + self.small_dynamic_min_direct_files + self	some true	some false	EstimateSmall	counts_need_small_input
 Pc32Place	output-apply-util	src/lib.rs	.wrapping_sub(place)	.wrapping_add(place)	some (some 4294967292)	some (some 4)	ReachPc32	pc32_value_complete
+ArmAdrBit	elf-arm-pc	src/lib.rs	((m & 0x800) >> 1)	((m & 0x800) >> 2)	some 1024	some 512	ArmFields	encode_round_trip
+ArmRotation	elf-arm-pc	src/lib.rs	((lz + 8) << 7)	((lz + 8) << 8)	some 8392512	some 8396352	ArmFields	encode_round_trip
+ArmKeep	elf-arm-pc	src/lib.rs	0xff7f_f0f0	0xff7f_f000	some 8388816	some 8388608	ArmFields	encode_round_trip
+ArmPc8Bias	elf-arm-pc	src/lib.rs	<< 2) + 4) & 0x3ff) - 4	<< 2) + 4) & 0x3ff) - 8	some (-4)	some (-8)	ArmFields	write_round_trip
+ArmGroupByte	elf-arm-pc	src/lib.rs	0x00ff_ffff >> lz	0x01ff_ffff >> lz	some 16777215	some 33554431	ArmGroups	groups_partition
+RiscvFloat	riscv-eflags	src/lib.rs	EF_RISCV_FLOAT_ABI: u32 = 0x0006	EF_RISCV_FLOAT_ABI: u32 = 0x0004	some none	some (some 0)	RiscvFlags	combine_consensus
+RiscvTso	riscv-eflags	src/lib.rs	merged |= next & union_mask;	merged &= next | !union_mask;	some (some 16)	some (some 0)	RiscvFlags	combine_consensus
+RiscvBe32	riscv-eflags	src/lib.rs	Arch::Riscv32 | Arch::Riscv32Be)	Arch::Riscv32)	some none	some (some 32)	RiscvFlags	combine_consensus
+LAY7	input-rank	src/lib.rs	self.next = last.checked_add(2)?;	self.next = last.checked_add(1)?;	some 1026	some 1025	InputRanks	place_least
+OPT6	input-rank	src/lib.rs	input.group == 0 || input.group != group	input.group != group	some [1024, 2048]	some [0, 0]	InputRanks	scan_ranks_count

@@ -79,12 +79,12 @@ def mutation_groups(cases):
 # Keep heavy suites and crates with custom verifier flags isolated.
 SHARED_RUN = {
     "bald-aarch64-got-relax", "bald-args-brackets", "bald-args-output-mode", "bald-arm-a8",
-    "bald-binary-write", "bald-codeview-reindex", "bald-elf-arm-pc", "bald-elf-error-policy",
+    "bald-binary-write", "bald-codeview-reindex", "bald-elf-error-policy",
     "bald-elf-incr-route", "bald-elf-replace-budget", "bald-elf-replace-first",
     "bald-elf-replace-reloc-aarch64", "bald-elf-replace-reloc-riscv64", "bald-gc-edges",
     "bald-icf-partition", "bald-icf-prefilter", "bald-input-cache-check", "bald-input-cache-format",
     "bald-input-cache-merge-scan", "bald-input-dedup", "bald-input-facts", "bald-input-file-name",
-    "bald-input-patch-compare", "bald-input-patch-relocs", "bald-input-rank",
+    "bald-input-patch-compare", "bald-input-patch-relocs",
     "bald-layout-bin-chunks", "bald-layout-relax-drift", "bald-lld-lto-options",
     "bald-llvm-lto-types", "bald-macho-chain-encoding", "bald-macho-incr-slots", "bald-macho-stubs",
     "bald-macho-unwind-write", "bald-memory-advice", "bald-pe-directory-merge", "bald-pe-gnu-reach",

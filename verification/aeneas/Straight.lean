@@ -78,6 +78,16 @@ theorem shlBy {t} (x : UScalar t) (s : Std.U32) (h : s.val < t.numBits) :
   simp only [UScalar.shiftLeft,h,ite_true]
   rfl
 
+theorem shrBy {t} (x : UScalar t) (s : Std.U32) (h : s.val < t.numBits) :
+    x >>> s = ok ⟨x.bv >>> s.val⟩ := by
+  change UScalar.shiftRight x s.val = _
+  simp only [UScalar.shiftRight,h,ite_true]
+  rfl
+
+theorem shrU32By (x : Std.U32) (s : Std.U32) (h : s.val < 32) :
+    Std.U32.wrapping_shr x s = ⟨x.bv >>> s.val⟩ :=
+  (UScalar.eq_equiv_bv_eq _ _).mpr (congrArg x.bv.ushiftRight (Nat.mod_eq_of_lt h))
+
 theorem salBy {t} (x : IScalar t) (s : Std.U32) (h : s.val < t.numBits) :
     x <<< s = ok ⟨x.bv <<< s.val⟩ := by
   change IScalar.shiftLeft x s.val = _

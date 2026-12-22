@@ -77,11 +77,12 @@ neither. To add a crate, list its roots and theorems in
 [crates-aeneas.toml](../scripts/crates-aeneas.toml) and at least one edit in
 [crates-aeneas-mutations.tsv](../scripts/crates-aeneas-mutations.tsv). An edit
 must change the named observation to the predicted value and leave the named
-theorem resting on `sorryAx`, which is how Lean records a step that failed.
+theorem resting on `sorryAx`, which is how Lean records a step that failed, or
+on a lemma that Lean gave up on, which its axiom report lists by name.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
-The suite replaced thirteen Kani harnesses:
+The suite replaced eighteen Kani harnesses:
 
 - [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
   size classes, for any power-of-two limit from 2 KiB to 512 MiB.
@@ -97,18 +98,21 @@ The suite replaced thirteen Kani harnesses:
 - [EstimateSmall](../verification/aeneas/EstimateSmall.lean): the input-count
   shortcut agrees with the full small-link test under any policy.
 - [ReachPc32](../verification/aeneas/ReachPc32.lean): the PC32 calculation.
-
-`bald-input-rank`, `bald-elf-arm-pc` and `bald-riscv-eflags` translate and
-type-check in both builds since the pin moved to `7650cfb3`, but nobody has
-proved them yet, so they keep their Kani proofs. `scan_ranks` needed two fixes
-in the fork: ending one region no longer re-opens an unrelated sibling region,
-and closures that capture mutable borrows now fit the `FnMut` model. Extract
-`Renumber::place` and `scan_ranks`; `PcField::{read, write, encode}` and
-`group_residual`; and `combine`, which includes `bald_elf_types::Arch`.
+- [ArmFields](../verification/aeneas/ArmFields.lean): ARM and Thumb PC-relative
+  fields round trip for every value they hold and keep the other bits, including
+  a negative zero from a group relocation.
+  [ArmGroups](../verification/aeneas/ArmGroups.lean): group relocations split any
+  magnitude into at most four disjoint bytes at even positions.
+- [RiscvFlags](../verification/aeneas/RiscvFlags.lean): RISC-V flag merging
+  accepts exactly the inputs with one ABI and unites their capabilities, for any
+  number of inputs (Kani checked three).
+- [InputRanks](../verification/aeneas/InputRanks.lean): archive scan ranks of
+  any number of inputs (Kani checked five), and the least shift past a script's
+  entries from any state (Kani checked three in a row).
 
 Lean models only what the fork declares. If the caller of such a closure reads
 the captured variables afterwards, the generated Lean does not type-check.
-`bald-input-rank` also needs `types = ["std.path.PathBuf"]` in the catalog,
+`bald-input-rank` needs `types = ["std.path.PathBuf"]` in the catalog,
 which makes the path type an arbitrary parameter. Do not model `PathBuf` in the
 fork: the CLI proofs define it themselves. Negation without overflow checks is
 supported for Lean only.

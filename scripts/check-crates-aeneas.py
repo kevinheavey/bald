@@ -197,9 +197,11 @@ class Mode:
         (cwd / f"{module}.lean").write_text(text)
         done = subprocess.run([self.tools["lean"], f"{module}.lean"], cwd=cwd, text=True, stdout=subprocess.PIPE,
                               stderr=subprocess.STDOUT, env={**self.env, "LEAN_PATH": f"{cwd}:{self.tools['libs']}"})
-        # Lean fills a failed step with sorryAx, so this also covers a
-        # failure in a lemma that the theorem rests on.
-        lost = re.search(rf"^'(?:[\w.]+\.)?{re.escape(theorem)}' depends on axioms: \[.*\bsorryAx\b", done.stdout, re.M)
+        # Lean fills a failed step with sorryAx and lists a lemma that it
+        # gave up on by name, so this also covers a failure in a lemma that
+        # the theorem rests on.
+        report = re.search(rf"^'(?:[\w.]+\.)?{re.escape(theorem)}' depends on axioms: \[([^\]]*)\]", done.stdout, re.M)
+        lost = report and set(re.split(r",\s*", report[1])) - {"propext", "Classical.choice", "Quot.sound"}
         if done.returncode <= 0 or not lost:
             raise ValueError(f"expected {case} to invalidate {module}.{theorem}\n{done.stdout}")
         print(f"Rejected {case} in {module}.{theorem} (overflow checks {self.checks})", flush=True)

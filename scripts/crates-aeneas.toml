@@ -39,3 +39,20 @@ roots = ["crate::pc32_value"]
 include = ["bald_arithmetic::signed_word32"]
 cases = "ReachCases"
 modules = { Straight = [], ReachPc32 = ["pc32_value_complete"] }
+
+[elf-arm-pc]
+roots = ["crate::PcField::read", "crate::PcField::write", "crate::PcField::encode", "crate::group_residual"]
+cases = "ArmCases"
+modules = { Straight = [], ArmGroups = ["groups_partition"], ArmFields = ["encode_round_trip", "write_round_trip"] }
+
+[riscv-eflags]
+roots = ["crate::combine"]
+include = ["bald_elf_types::Arch"]
+cases = "RiscvFlagCases"
+modules = { RiscvFlags = ["combine_consensus"] }
+
+[input-rank]
+roots = ["crate::Renumber::place", "crate::scan_ranks"]
+types = ["std.path.PathBuf"]
+cases = "InputRankCases"
+modules = { Straight = [], InputRanks = ["scan_ranks_count", "place_least"] }
