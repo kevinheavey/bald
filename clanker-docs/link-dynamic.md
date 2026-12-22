@@ -711,9 +711,13 @@ extract a member before the next library supplies the same symbol.
 [Proofs](../verification/LinkReferenceDynamicArchivesProofs.lean)
 relate the lookup keys to the original index spelling and file slot.
 The [replay](../verification/link_dynamic_archives.py) varies the
-caller, both providers, their order, the linker flavor and retention
-policy. It checks acceptance, dynamic definitions, dependencies and
-the actual call result. Both implementations can be present at runtime.
+caller, both providers, all six input orders, the linker flavor and
+retention policy. It checks acceptance, dynamic definitions, dependencies
+and the actual call result in 432 combinations. Both implementations
+can be present at runtime. The Lean GNU mode follows GNU ld. Bald's
+GNU mode can additionally satisfy a remaining native reference from an
+earlier archive. The replay checks this fallback independently by moving
+the request to the archive and omitting any already discarded library.
 
 In a freestanding PIE, [export selection](../verification/LinkReferenceDynamicPieExports.lean)
 uses versioned demands from reachable startup libraries. LLD also

@@ -2,7 +2,7 @@
 
 import argparse
 from contextlib import chdir
-from itertools import product
+from itertools import permutations, product
 from pathlib import Path
 import subprocess
 import tempfile
@@ -68,13 +68,40 @@ def observe(cmd, args, verify):
     return status, needed(out), exports
 
 
-def check(flavor, ref, bald, args):
+def check(flavor, ref, bald, args, fallback=None):
     expected = observe([flavor], args, False)
-    for tool in [ref, bald]:
-        if tool:
-            got = observe([tool, "--flavor", flavor], args, tool == ref)
-            require(expected == got, (flavor, args, tool, expected, got))
+    got = observe([ref, "--flavor", flavor], args, True)
+    require(expected == got, (flavor, args, ref, expected, got))
+    if bald:
+        # Bald's GNU driver can satisfy a still-unresolved native request
+        # with a backward archive extraction after the forward search.
+        extended = expected
+        if expected is None and fallback is not None:
+            extended = observe([flavor], fallback, False)
+        result = observe([bald, "--flavor", flavor], args, False)
+        require(extended == result, (flavor, args, bald, extended, result))
     return expected
+
+
+def orders(flavor, ref, bald):
+    for request, archive, shared, order, policy in product(
+            ("bare", "at"), FORMS, FORMS, permutations(("caller", "archive", "library")), (False, True)):
+        files = {"caller": f"main-{request}.o", "archive": f"archive-{archive}.a",
+                 "library": f"lib-{shared}.so"}
+        flags = [*PIE, *(["--as-needed"] if policy else [])]
+        args = [*flags, *(files[k] for k in order)]
+        fallback = None
+        if flavor == "ld.bfd" and order.index("archive") < order.index("caller"):
+            # Give GNU ld the unresolved request when it reaches the archive.
+            # An as-needed library already discarded before the reference
+            # remains unavailable. Keep any earlier retained DSO in scope.
+            retry = list(order)
+            if policy and order.index("library") < order.index("caller"):
+                retry.remove("library")
+            retry.remove("caller")
+            retry.insert(retry.index("archive"), "caller")
+            fallback = [*flags, *(files[k] for k in retry)]
+        check(flavor, ref, bald, args, fallback)
 
 
 def main():
@@ -87,22 +114,13 @@ def main():
     with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
         inputs()
         for flavor in ["ld.bfd", "ld.lld"]:
-            for request, archive, shared, reverse, policy in product(
-                    ("bare", "at"), FORMS, FORMS, (False, True), (False, True)):
-                pair = [f"archive-{archive}.a", f"lib-{shared}.so"]
-                if reverse:
-                    pair.reverse()
-                flags = ["--as-needed"] if policy else []
-                check(flavor, ref, bald, [*PIE, f"main-{request}.o", *flags, *pair])
+            orders(flavor, ref, bald)
             for form, gc, timing in product(("bare", "default"), (False, True), ("lazy", "now")):
                 flags = ["--gc-sections"] if gc else []
                 args = [*flags, "-z", timing, *PIE, "main-bare.o", "--as-needed",
                         f"archive-{form}.a", f"lib-{form}.so"]
                 result = check(flavor, ref, bald, args)
                 require(result[:2] == (77, []), (flavor, args, result))
-            # An earlier LLD archive stays available to a later regular file.
-            for pair in [["main-bare.o", "lib-bare.so"], ["lib-bare.so", "main-bare.o"]]:
-                check(flavor, ref, bald, [*PIE, "archive-bare.a", *pair])
     print("Lean matched GNU and LLD archive selection, versioned PIE exports, dependencies and exits")
 
 
