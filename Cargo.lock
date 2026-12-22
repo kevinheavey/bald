@@ -5800,7 +5800,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-incremental-slots"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "bald-env",
 ]
@@ -11229,7 +11229,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-core"
-version = "8.0.0"
+version = "8.0.1"
 dependencies = [
  "anyhow",
  "bald-args-macho",
@@ -12530,7 +12530,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-layout"
-version = "6.0.0"
+version = "6.0.1"
 dependencies = [
  "anyhow",
  "bald-bumpalloc",

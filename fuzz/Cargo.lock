@@ -2028,7 +2028,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-incremental-slots"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "bald-env",
 ]
