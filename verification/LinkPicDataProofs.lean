@@ -66,6 +66,13 @@ theorem body_member (read : bodyWords j l pack = .ok ds) (live : p ∈ j.parts)
       subst result
       refine ⟨_,rfl,?_,?_⟩ <;> simp [inserted,k,dataWord]
 
+/-- The accepted call to an absent function names link-time address zero,
+whether or not the image moves. -/
+theorem absent_value {code : Option Nat} (absent : absentCall j a code) :
+    symbolValue j l a.key = 0 := by
+  simp only [absentCall,Bool.and_eq_true,Option.isNone_iff_eq_none] at absent
+  simp [symbolValue,absent.1.2]
+
 def DataLoaded (j : Job) (l : Layout) (b : ByteArray) (e : Parsed)
     (bias : Nat) (ops : List Relr.Mixed.Action) :=
   ∀ p ∈ j.parts, ∀ a ∈ p.block.sites, p.got.lookup a.offset = none → a.kind = .abs64 →

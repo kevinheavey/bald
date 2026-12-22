@@ -15,6 +15,13 @@ def wordSpec (pack relative : Bool) (f : Field) : Relr.Mixed.Field :=
     if !relative then .fixed else if pack && f.place % 2 == 0 then .implicit else .explicit
   ⟨f.place,kind,Form.wide.bits f.expression⟩
 
+/-- Compilers guard a call to an optional function with a test of its
+address. The call itself then names link-time address zero, which the
+guard never reaches. A data reference has no such guard. -/
+def absentCall (j : Job) (a : Site) (code : Option Nat) : Bool :=
+  a.weakUndef && (a.key.bind (LinkResolve.lookup j.source.input)).isNone &&
+    (a.kind == .plt32 || code == some 31)
+
 def bodyWords (j : Job) (l : Layout) (pack : Bool) : ResultOf Manifest := do
   let mut words := []
   for p in j.parts do
@@ -23,7 +30,7 @@ def bodyWords (j : Job) (l : Layout) (pack : Bool) : ResultOf Manifest := do
       if let some code := p.got.lookup a.offset then
         -- Slot offsets, table-PC, and symbol-table differences are
         -- invariant. Only the pointed-to slots need loader actions.
-        need (!fromGot code || relative) "fixed address relative to GOT in static PIE"
+        need (!fromGot code || relative || absentCall j a (some code)) "fixed address relative to GOT in static PIE"
         continue
       match a.kind with
       | .abs64 =>
@@ -35,7 +42,7 @@ def bodyWords (j : Job) (l : Layout) (pack : Bool) : ResultOf Manifest := do
       | .abs8 | .abs16 =>
         need (!relative) "narrow absolute address in static PIE"
       | .pc8 | .pc16 | .pc32 | .plt32 | .pc64 =>
-        need relative "PC-relative use of a fixed address"
+        need (relative || absentCall j a none) "PC-relative use of a fixed address"
       | .size32 | .size64 | .literal => pure ()
   return words
 

@@ -182,6 +182,42 @@ different section table or symbols.
 The [tests](../verification/link_pic_tls.py) compare every register form with
 GNU ld, LLD and Bald, and run each GCC and Clang access model.
 
+## Relocation codes
+
+Static links accept every x86-64 code that Bald accepts in an executable.
+[The code test](../verification/link_pic_codes.py) puts each one in data and
+compares its field with a value computed from the symbols, in fixed images and
+static PIEs from the reference, Bald and GNU ld.
+
+| Codes | Handling |
+| --- | --- |
+| 64, 32, 32S, 16, 8 | An absolute value. In a PIE only 64 can name a moving definition |
+| PC64, PC32, PC16, PC8, PLT32 | A direct distance. PLT32 needs no table |
+| SIZE32, SIZE64 | The size of the winning definition |
+| GOTPC32, GOTPC64, GOTOFF64, PLTOFF64 | A distance to or from the table base, without a slot |
+| GOT32, GOT64, GOTPLT64, GOTPCREL64, GOTPCREL | A slot |
+| GOTPCRELX, REX_GOTPCRELX | A slot, unless the instruction relaxes |
+| CODE_4, CODE_5 and CODE_6 with GOTPCRELX | A slot. Bald relaxes the CODE_4 form |
+| TPOFF32, TPOFF64, DTPOFF32, DTPOFF64 | A fixed thread-local offset |
+| GOTTPOFF, TLSGD, TLSLD, GOTPC32_TLSDESC, TLSDESC_CALL and the APX forms | [Relaxed](#relaxed-tls-access) |
+| NONE | No field. Its symbol still keeps a section alive |
+
+These inputs fail, for the reasons given:
+
+- CODE_5_GOTPC32_TLSDESC and CODE_6_GOTPC32_TLSDESC. EVEX instructions
+  have no local-exec replacement. Bald rejects them in executables too.
+- COPY, GLOB_DAT, JUMP_SLOT, RELATIVE, DTPMOD64, TLSDESC and IRELATIVE.
+  These belong in output tables, and Bald rejects them in objects.
+- The retired codes PC32_BND and PLT32_BND, which Bald also rejects.
+- A pointer to a moving definition in read-only memory of a static PIE.
+  No loader can unprotect the page. LLD and Bald reject it by default.
+  Bald's GNU flavor warns and sets DT_TEXTREL, which leaves the startup code
+  to write to a read-only page.
+
+In a PIE, a guarded call to an absent weak function uses link-time address
+zero, as LLD and Bald do. PLT32 and PLTOFF64 are the only relative codes that
+allow this. PC32 and GOTOFF64 to an absent symbol fail in Bald as well.
+
 ## Scripted PIE
 
 A static PIE accepts `-T` and the same SECTIONS placement rules as

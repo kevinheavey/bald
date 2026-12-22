@@ -131,10 +131,9 @@ Every TLS access model relaxes to local-exec.
 - Link a static PIE from `rcrt1.o` and `libc.a`, using stream 2's IFUNC support.
 - Audit independently linked static PIEs with TLS or unwind tables. Only
   `--check` works for them today.
-- List the x86-64 relocation codes Bald accepts and cover the missing ones.
 
 **Done when** a `gcc -static-pie` program runs, and every x86-64 relocation
-Bald accepts is either supported or listed here with a reason.
+Bald accepts is either supported or [listed with a reason](link-pic.md#relocation-codes).
 
 ## Stream 4: Dynamic linking
 
@@ -161,6 +160,8 @@ containers, exceptions and threads through the `g++` command in CI.
 - Test the exact `rustc` command the same way, for a default binary and
   one with a shared `libstd`. Both kinds have linked and run by hand with
   `HashMap`, threads and panics, but nothing in CI covers them.
+- Read FDEs with 8-byte PC fields, which `clang -mcmodel=large` emits. Static
+  links fail with "unsupported allocated section type, flags or unwind record".
 - Parse CIEs, LSDAs and RTTI by their formats. Replace lists of
   recognized compiler records where a general reader can do the job.
 

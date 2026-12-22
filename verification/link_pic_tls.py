@@ -10,6 +10,7 @@ import struct
 import tempfile
 
 from link_pic import at_bias, damage, rip, section
+from link_pic_codes import patch
 from link_pic_runtime import REBASED
 from link_reference_tls import START, rows, tls_header
 from link_reference_tools import (assemble, at, execute, named_sections, require, run,
@@ -237,6 +238,58 @@ def slots(ref, producers):
         require(words == (24, -8, 24), (label, "TLS data", words))
 
 
+def apx(ref, producers):
+    """Encode the REX2 and EVEX forms by hand. The assembler and GNU ld may
+    not know them, and few machines can run them, so compare the bytes."""
+    forms = []  # code, instruction, expected prefix or None for a kept slot
+    for high in range(4):
+        r3, r4 = high & 1, high >> 1
+        source, target = 8 | r3 << 2 | r4 << 6, 8 | r3 | r4 << 4
+        for reg in range(8):
+            modrm = 5 | reg << 3
+            forms.append((44, [0xd5, source, 0x8b, modrm], [0xd5, target, 0xc7, 0xc0 | reg]))
+            forms.append((45, [0xd5, source, 0x8d, modrm], [0xd5, target, 0xc7, 0xc0 | reg]))
+            # add %reg,value@gottpoff(%rip),%rax and its mirror image. R3 and R4 are inverted.
+            p0 = 0x64 | (1-r3) << 7 | (1-r4) << 4
+            q0 = 0xd4 | (1-r3) << 5 | r4 << 3
+            for op in (1, 3):
+                forms.append((50, [0x62, p0, 0xfc, 0x18, op, modrm],
+                              [0x62, q0, 0xfc, 0x18, 0x81, 0xc0 | reg]))
+    forms.append((47, [0xd5, 0x48, 0x2b, 0x05], None))
+    body = "\n".join(f".byte {','.join(map(str, code))}\n.reloc ., R_X86_64_NONE, value-4\n.zero 4"
+                     for _, code, _ in forms)
+    obj = patch(assemble("apx", f"""
+        .globl _start,value
+        _start: ret
+        .section .text.forms,"ax"
+        {body}
+        .section .tdata,"awT",@progbits
+        .type value,@tls_object
+        value: .long 42, 0
+    """), [code for code, *_ in forms], ".rela.text.forms")
+    script = Path("apx.ld")
+    script.write_text("SECTIONS { .text 0x440000 : { *(.text) } .forms : { *(.text.forms) } "
+                      ".tdata 0x450000 : { *(.tdata) } .got 0x460000 : { *(.got) } }")
+    linkers = {"reference": [ref]} | {k: v for k, v in producers.items() if k not in ("gnu", "lld")}
+    for label, linker in linkers.items():
+        out = Path("apx-" + label)
+        run(linker[0], *(linker[1:] and [*linker[1:], "-static"]), "-o", out, "-T", script, obj)
+        data = out.read_bytes()
+        address, pos, _ = section(data, ".forms")
+        for code, source, expected in forms:
+            size = len(source) + 4
+            if expected is None:
+                disp, = struct.unpack_from("<i", data, pos + len(source))
+                slot = at(data, address + size + disp)
+                require(struct.unpack_from("<q", data, slot)[0] == -8, (label, "kept APX slot"))
+                expected = [*source, *struct.pack("<i", disp)]
+            else:
+                expected = [*expected, *struct.pack("<i", -8)]
+            require(list(data[pos:pos+size]) == expected,
+                    (label, code, bytes(source).hex(), data[pos:pos+size].hex()))
+            address, pos = address + size, pos + size
+
+
 def rejected(ref):
     fixed = assemble("fixed", START)
     tls = '.section .tdata,"awT",@progbits; .globl value; .type value,@tls_object; value: .long 42'
@@ -260,6 +313,7 @@ def rejected(ref):
 def exercise(ref, producers):
     registers(ref, producers)
     slots(ref, producers)
+    apx(ref, producers)
     rejected(ref)
     compiled(ref, producers)
 
