@@ -2429,8 +2429,10 @@ dependencies = [
  "bald-input-storage",
  "bald-input-types",
  "bald-par",
+ "bald-parallel-write",
  "bald-rayon",
  "bald-wrap-rename",
+ "hashbrown 0.15.5",
  "rustc-hash",
 ]
 
@@ -3267,6 +3269,7 @@ dependencies = [
  "bald-layout-types",
  "bald-output-synthetic",
  "bald-par",
+ "bald-parallel-write",
  "bald-rayon",
  "bald-resolve-types",
  "bald-script-sections",
@@ -8080,6 +8083,7 @@ dependencies = [
  "bald-layout-script-types",
  "bald-output-io",
  "bald-par",
+ "bald-parallel-write",
  "bald-rayon",
  "bald-resolve-types",
  "bald-script-sections",
@@ -14776,10 +14780,19 @@ dependencies = [
  "bald-elf-section-table",
  "bald-elf-types",
  "bald-error",
+ "bald-output-debug-split-contents",
  "bald-par",
  "bald-test-support-elf-rewrite",
  "bald-test-support-par",
  "crc32fast",
+]
+
+[[package]]
+name = "bald-output-debug-split-contents"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-binary-read",
 ]
 
 [[package]]
@@ -14788,6 +14801,7 @@ version = "3.0.0"
 dependencies = [
  "bald-par",
  "bald-rayon",
+ "bald-sha256",
  "bald-test-support-par",
  "bald-x86-features",
  "bytemuck",

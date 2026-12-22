@@ -4,6 +4,8 @@ use bald_input_types::FileRef;
 use std::borrow::Cow;
 use std::io::Write;
 
+const HEADER: &[u8] = b"\nCross Reference Table\n\nSymbol                                            File\n";
+
 #[derive(Default)]
 struct Uses {
     definitions: Vec<usize>,
@@ -118,7 +120,7 @@ pub fn render(
             }
         }
     }
-    let mut out = b"\nCross Reference Table\n\nSymbol                                            File\n".to_vec();
+    let mut out = HEADER.to_vec();
     // Sort by the original symbol bytes before applying GNU demangling.
     let mut rows: Vec<_> = table.into_iter().collect();
     if rows.len() >= 16_384 {
@@ -161,88 +163,122 @@ fn rank(binding: u8, section: u16, size: u64) -> Rank {
 }
 
 struct Row<'a> {
+    /// Where the objects first name the symbol: object, then symbol.
+    place: (usize, usize),
     name: &'a [u8],
     local: bool,
     definer: Option<(usize, Rank)>,
-    first: usize,
     others: Vec<usize>,
+}
+
+/// The rows of lld's table, in the order the objects name them.
+fn lld_rows<'a>(par: &bald_par::Par, files: &'a [FileRef]) -> Vec<Row<'a>> {
+    use rayon::iter::{IndexedParallelIterator, ParallelIterator};
+    use std::hash::BuildHasher;
+    const SHARDS: usize = 64;
+    // Each object's names by shard, so that a shard's rows see every use of
+    // their names in input order.
+    let split: Vec<Vec<Vec<(u64, u32)>>> = (par.iter(files).with_max_len(8))
+        .map(|obj| {
+            let mut shards = vec![Vec::new(); SHARDS];
+            for (at, symbol) in obj.symbols.iter().enumerate().skip(obj.first_global) {
+                let name = obj.sym_name(symbol);
+                if !name.is_empty() {
+                    let hash = rustc_hash::FxBuildHasher.hash_one(name);
+                    shards[(hash >> 32) as usize % SHARDS].push((hash, at as u32));
+                }
+            }
+            shards
+        })
+        .collect();
+    let shards: Vec<usize> = (0..SHARDS).collect();
+    let mut rows: Vec<Row> = (par.iter(&shards).with_max_len(1))
+        .flat_map_iter(|&shard| {
+            let mut rows: Vec<Row> = Vec::new();
+            let mut table: hashbrown::HashTable<(u64, usize)> = hashbrown::HashTable::new();
+            for (index, (obj, split)) in files.iter().zip(&split).enumerate() {
+                for &(hash, at) in &split[shard] {
+                    let symbol = &obj.symbols[at as usize];
+                    let name = obj.sym_name(symbol);
+                    let same = |&(other, row): &(u64, usize)| other == hash && rows[row].name == name;
+                    let pos = match table.find(hash, same) {
+                        Some(&(_, row)) => row,
+                        None => {
+                            table.insert_unique(hash, (hash, rows.len()), |&(hash, _)| hash);
+                            let place = (index, at as usize);
+                            rows.push(Row { place, name, local: false, definer: None, others: Vec::new() });
+                            rows.len() - 1
+                        }
+                    };
+                    let row = &mut rows[pos];
+                    row.local |= matches!(symbol.st_other & 3, 1 | 2);
+                    if row.local {
+                        continue;
+                    }
+                    if !symbol.is_undef() {
+                        let rank = rank(symbol.binding(), symbol.st_shndx, symbol.st_size);
+                        if row.definer.is_none_or(|(_, old)| rank > old) {
+                            row.definer = Some((index, rank));
+                        }
+                    }
+                    if index != row.place.0 && row.others.last() != Some(&index) {
+                        row.others.push(index);
+                    }
+                }
+            }
+            rows
+        })
+        .collect();
+    par.sort_unstable_by(&mut rows, |a, b| a.place.cmp(&b.place));
+    rows
 }
 
 /// lld's table: symbols in the order the objects name them, each with its
 /// definer and then every other object naming it; only definitions that
 /// stay global (not hidden or internal), or shared ones.
 fn lld_table(par: &bald_par::Par, files: &[FileRef], dsos: &[&SharedObject], demangle: bool) -> Vec<u8> {
-    let mut rows = Vec::new();
-    let mut at = rustc_hash::FxHashMap::default();
-    for (index, obj) in files.iter().enumerate() {
-        for symbol in &obj.symbols[obj.first_global..] {
-            let name = obj.sym_name(symbol);
-            if name.is_empty() {
-                continue;
-            }
-            let pos = *at.entry(name).or_insert_with(|| {
-                rows.push(Row { name, local: false, definer: None, first: index, others: Vec::new() });
-                rows.len() - 1
-            });
-            let row = &mut rows[pos];
-            row.local |= matches!(symbol.st_other & 3, 1 | 2);
-            if row.local {
-                continue;
-            }
-            if !symbol.is_undef() {
-                let rank = rank(symbol.binding(), symbol.st_shndx, symbol.st_size);
-                if row.definer.is_none_or(|(_, old)| rank > old) {
-                    row.definer = Some((index, rank));
-                }
-            }
-            if index != row.first && row.others.last() != Some(&index) {
-                row.others.push(index);
-            }
-        }
-    }
-    drop(at);
-
+    use rayon::iter::ParallelIterator;
+    let rows = lld_rows(par, files);
     let (names, ids) = file_names(files, dsos);
-    let mut seen = vec![usize::MAX; names.len()];
-    let mut out = b"\nCross Reference Table\n\nSymbol                                            File\n".to_vec();
-    visit_rows(
-        par,
-        &mut rows,
-        demangle,
-        |row| {
-            if row.local {
-                return None;
-            }
-            let name = row.name;
-            let definer = match row.definer {
-                Some((index, _)) => index,
-                None => files.len() + dsos.iter().position(|dso| dso.definition(name).is_some())?,
-            };
-            Some((definer, demangle.then(|| bald_demangle::llvm(name)).flatten()))
-        },
-        |i, row, label| {
-            let Some((definer, demangled)) = label else { return };
-            let name = row.name;
-            let display = demangled.as_ref().map_or(name, |s| s.as_bytes());
-            out.extend_from_slice(display);
-            out.resize(out.len() + 50usize.saturating_sub(display.len()), b' ');
-            out.extend_from_slice(&names[definer]);
-            out.push(b'\n');
-            seen[ids[definer]] = i;
-            // A per-file row number keeps this linear when every object uses
-            // the same symbol. The definer may occur anywhere in that list.
-            for user in std::iter::once(row.first).chain(row.others.iter().copied()) {
-                let file = ids[user];
-                if seen[file] != i {
-                    seen[file] = i;
-                    out.extend_from_slice(&[b' '; 50]);
-                    out.extend_from_slice(&names[file]);
-                    out.push(b'\n');
+    let mut parts: Vec<Vec<u8>> = (par.chunks(&rows, 4096))
+        .map(|rows| {
+            // The last row to print each file.
+            let mut seen = vec![usize::MAX; names.len()];
+            let mut out = Vec::new();
+            for (i, row) in rows.iter().enumerate() {
+                let name = row.name;
+                if row.local {
+                    continue;
+                }
+                let shared = || dsos.iter().position(|dso| dso.definition(name).is_some());
+                let Some(definer) = row.definer.map(|(index, _)| index).or_else(|| Some(files.len() + shared()?))
+                else {
+                    continue;
+                };
+                let demangled = demangle.then(|| bald_demangle::llvm(name)).flatten();
+                let display = demangled.as_ref().map_or(name, |s| s.as_bytes());
+                out.extend_from_slice(display);
+                out.resize(out.len() + 50usize.saturating_sub(display.len()), b' ');
+                out.extend_from_slice(&names[definer]);
+                out.push(b'\n');
+                seen[ids[definer]] = i;
+                // A per-file row number keeps this linear when every object uses
+                // the same symbol. The definer may occur anywhere in that list.
+                for user in std::iter::once(row.place.0).chain(row.others.iter().copied()) {
+                    let file = ids[user];
+                    if seen[file] != i {
+                        seen[file] = i;
+                        out.extend_from_slice(&[b' '; 50]);
+                        out.extend_from_slice(&names[file]);
+                        out.push(b'\n');
+                    }
                 }
             }
-        },
-    );
-    out
+            out
+        })
+        .collect();
+    parts.insert(0, HEADER.to_vec());
+    bald_parallel_write::par_flatten(par, parts)
 }
 
 /// Keep a bounded batch of demangled names in flight. Emit the rows

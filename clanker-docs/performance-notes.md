@@ -8779,6 +8779,47 @@ Godot and 3% less on Firefox.
 The hash table still compares both hashes and the length, and its slots keep 24
 bytes. They hold distinct strings only, a few percent of Clang's.
 
+## Options that still ran on one thread (i9-14900K, 2026-12-23)
+
+A sweep of about 90 options over the README links, in both modes, looking for
+options that cost far more than their work. Medians in ms, ext4, fresh output;
+all outputs and reports are byte-identical except where noted.
+
+| link | before | now | Mold 3.0 |
+|---|---:|---:|---:|
+| Clang release, `--build-id=sha256` | 227 | 121 | 184 |
+| Godot debug, `--build-id=sha256` | 995 | 448 | 682 |
+| Clang release, `-Map` | 184 | 156 | |
+| Godot debug, `-Map` | 929 | 602 | 903 |
+| Chrome x86-64 release, `-Map` | 1,951 | 1,627 | 1,872 |
+| Clang release, GNU mode, `--separate-debug-file` | 276 | 156 | 185 |
+| Godot debug, GNU mode, `--separate-debug-file` | 975 | 851 | 646 |
+| Clang release, GNU mode, `--sort-section=name` | 204 | 142 | |
+| Firefox release, GNU mode, `--sort-section=name` | 462 | 242 | |
+| Clang release, `--cref` | 168 | 131 | |
+| Godot debug, `--cref` | 727 | 583 | |
+
+- **SHA-256 build IDs** hashed the whole file on one thread. Files over 1 MiB
+  now hash as SHA-256 of their 1 MiB pieces' digests and the length, **so the
+  ID of such a file changed** and is no longer `sha256sum` of the image. No
+  user contract needs that: LLD and GNU ld have no such style, and Mold's
+  `sha256` is a BLAKE3 digest.
+- **Debug files in GNU mode** were as large as the program (220 MB for Clang,
+  now 27 MB): GNU ld's layout has `.note.ABI-tag` after the code, and the file
+  kept it at that offset behind a hole that was written out. Such notes now
+  move towards the start, as objcopy does. Mold wins Godot because it writes
+  the debug file in the background after the link has returned.
+- **Map files** gathered their rows, symbols and extras serially.
+- **Sorting by section name** looked up two cold section headers for each
+  comparison. The names are now looked up once, in parallel. The sort of GNU
+  mode's text groups shares the code, but plain GNU links stayed level.
+- **`--cref`** filled one hash table and one buffer serially. lld's table is
+  now built in 64 shards by name and printed in parts. GNU mode's own table
+  is still serial.
+
+**Left.** `-y` in ld.lld mode replays symbol resolution serially to print in
+LLD's order (218 ms for Clang). A plain Godot debug link gains nothing here.
+
 ## Many ELF links at once (Ryzen 9 7950X3D, 2026-12-22)
 
 32 Clang release links, all started together or a few at a time (seconds for
