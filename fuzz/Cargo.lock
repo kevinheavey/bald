@@ -2003,7 +2003,7 @@ dependencies = [
 
 [[package]]
 name = "bald-got-types"
-version = "16.0.0"
+version = "17.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-types",
@@ -2152,7 +2152,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-io"
-version = "17.0.0"
+version = "18.0.0"
 dependencies = [
  "bald-cache-metadata-types",
  "bald-cache-output-identity",
@@ -2185,7 +2185,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-merge-scan"
-version = "11.0.0"
+version = "12.0.0"
 dependencies = [
  "bald-input-cache-format",
 ]
@@ -4501,7 +4501,7 @@ dependencies = [
 
 [[package]]
 name = "bald-reloc-recovery-records"
-version = "16.0.0"
+version = "17.0.0"
 dependencies = [
  "bald-input-types",
 ]
