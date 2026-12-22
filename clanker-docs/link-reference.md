@@ -3202,6 +3202,14 @@ The separate [replacement lookup](../verification/aeneas/LinkTargetLocal.lean)
 still uses the [direct-index bound](../verification/aeneas/LinkTargetPhysical.lean)
 of fewer than `0xff00` sections per parsed input.
 
+[The extended-index slot test](../verification/link_reference_indexed_slots.py)
+links local and global references to physical sections numbered
+`0xff02`, `0xfff1`, `0xfff2`, `0xffff`, `0x10000` and `0x10001`.
+It checks the assembler's parallel index table, skips an unused archive
+member, and checks both the relocated addresses and the 32-bit and
+64-bit SIZE fields. The audits with and without output symbols reject
+damaged slots, including an address truncated to an undefined reference.
+
 ### Selecting archive members
 
 [The archive replay](../verification/aeneas/LinkSelectionArchive.lean)
