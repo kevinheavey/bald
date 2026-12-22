@@ -2477,6 +2477,21 @@ placements from the entry and relocation graph alone.
    the link. Its [external model](../verification/aeneas/GlobalFast/FunsExternal.lean)
    checks the length and assumes the unsafe borrow is valid.
 
+   The [caller](../verification/aeneas/control/GlobalRecordMode.lean)
+   uses the flags returned by `prepare_globals`. Its decision trees
+   cover both arms of each short-circuit test, including stripping,
+   recording origins, scripts, relaxation and symbol movement.
+   [The compiled policy](../verification/aeneas/control/GlobalRecordPolicy.lean)
+   uses the global count threshold of 262,144. The 128-symbol
+   subdivision needs relaxation and at least 128 globals per worker.
+   [Each callback](../verification/aeneas/control/GlobalRecordCalls.lean)
+   receives the same index and paired mutable entries from the collector.
+   The proof checks both const arguments to `resolve_fast` and both
+   callers of `resolve_general`. It assumes successful setup, valid
+   borrows, the observed external predicates and a positive thread count.
+   The [negative controls](../verification/aeneas/control/GlobalRecordRoutes.lean)
+   reverse sixteen switches and change 39 operands.
+
    The [compiled record collector](../verification/aeneas/control/GlobalRecords.lean)
    pairs mutable global and value chunks. It takes a prefix of the
    values of exactly the global count. The
