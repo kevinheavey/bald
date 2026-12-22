@@ -37,6 +37,7 @@ dynamic_replays=()
 if [[ $mode == --images || $mode == --dynamic ]]; then
     dynamic_replays=(
         --exe LinkHistoryDynamicReplay --exe LinkHistoryTlsReplay --exe LinkGuardDynamicReplay
+        --exe LinkHistoryClientsReplay
         --exe LinkReferenceDynamicMain --exe LinkReferenceDynamicPublicationReplay
         --exe LinkReferenceDynamicCaptureReplay
         --exe DynLinkReplay --exe DynDemandReplay --exe DynInvocationReplay --exe DynProofReplay
@@ -294,7 +295,7 @@ check_dynamic_images() {
     python3 verification/link_language_history.py "$out/LinkReferenceDynamicMain" "$linker"
     python3 verification/link_dynamic_project.py "$out/LinkReferenceDynamicMain" --linker "$linker" \
         --replay "$out/LinkHistoryDynamicReplay" --tls-replay "$out/LinkHistoryTlsReplay" \
-        --guard-replay "$out/LinkGuardDynamicReplay"
+        --guard-replay "$out/LinkGuardDynamicReplay" --client-replay "$out/LinkHistoryClientsReplay"
     python3 verification/link_plt_history.py "$out/LinkReferenceDynamicMain" --linker "$linker"
     python3 verification/dyn_abi.py --linker "$linker"
     python3 verification/dyn_lazy.py --linker "$linker"

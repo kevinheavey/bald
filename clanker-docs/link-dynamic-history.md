@@ -213,6 +213,35 @@ A proposal that works alone but fails with installed users has
 that still works in the preserved directories. No step replaces a
 mapping in a running process or proves arbitrary callback machine code.
 
+### Executable histories
+
+The [client replay](../verification/link_client_project.py) keeps two
+glibc PIEs, a TLS DSO and its ordinary dependency in separate cold,
+incremental, observed and reference directories. It updates a single
+output at a time. One executable needs an extra symbol. A proposed DSO
+without that symbol passes on its own and with the newer caller. It
+fails against the older caller, so the proposal stays isolated. A
+duplicate definition exercises actual linker rollback followed by a
+null hit. The replay reconstructs a fast candidate before reading the
+observed publication.
+
+The fixture changes local-dynamic and general-dynamic accesses, including
+indirect resolver calls, initial-exec and TLSDESC. It edits constructor
+and destructor arrays, then switches to direct `.init` and `.fini` calls.
+The finalizers update a private TLS word and write its low byte to
+standard output. Exchanging them leaves the exit status at 59 but
+changes that byte from 6 to 5. The [negative cases](../verification/link_client_controls.py)
+also change the template, descriptor operand, glibc inputs, transitive
+snapshot, call trace, predecessor, rollback evidence and publication.
+
+`scripts/check-relr-proof.sh --dynamic` runs this history, including
+execution with ordinary binding, `LD_BIND_NOW` and `LD_BIND_NOT`.
+On Linux x86-64 the 28 commands gave 25 accepted publications, 38
+checks of already installed consumers, one linker refusal and two
+proposals withheld by the replay. The native fast paths included 10
+patches and two null hits. A separate directory executes the sparse
+reference results in the same order.
+
 ## Recovering a mixed project
 
 [The dynamic guard](../verification/LinkGuardDynamic.lean) answers a
