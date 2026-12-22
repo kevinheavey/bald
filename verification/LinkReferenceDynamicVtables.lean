@@ -144,7 +144,9 @@ def validate (b : ByteArray) (f : FileInfo) (md : Metadata) (ds : List Rtti.Node
     for c in ts do
       if !construction c.name || (← owner ts c) != root then continue
       let [base] := layout.filter fun (name,off) =>
-        c.name == ascii "_ZTC" ++ root ++ ascii (toString off ++ "_") ++ name.drop 4
+        let stem := ascii "_ZTC" ++ root ++ ascii (toString off ++ "_")
+        stem.isPrefixOf c.name &&
+          Rtti.Mangled.constructionBase root (name.drop 4) (c.name.drop stem.length)
         | throw "invalid construction vtable name"
       let sub ← placed b c (← points b c base.1) ds base.1
       need (sub.all fun (name,pos) => layout.lookup name == some (base.2+pos))

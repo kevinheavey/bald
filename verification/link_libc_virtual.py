@@ -156,6 +156,29 @@ def malformed(ref):
         require(not Path("invalid").exists(), ("published malformed vtable", pos, value))
 
 
+def cross_dso(ref, bald, out, inputs, expected):
+    # The shared thrower has private TLS, a C++ personality
+    # and weak RTTI and vtable objects in one dependency.
+    lib = out.with_suffix(".so")
+    shared = ["-shared", "-soname", lib, inputs[0]]
+    link(ref, lib, shared)
+    client = out.with_suffix(".client")
+    opts = ["-rpath", "$ORIGIN", *ARGS, inputs[1], "--as-needed", lib]
+    link(ref, client, opts)
+    execute(client, expected)
+    native = Path("native") / lib
+    for i, driver in enumerate(["-fuse-ld=bfd"] + (["-B./bin/"] if bald else [])):
+        run("g++", driver, "-shared", "-Wl,-soname,"+lib.name, "-o", native, inputs[0])
+        run(ref, "--compare-unwind", native, *shared)
+        run("g++", driver, "-pie", "-Wl,-rpath,$ORIGIN/native",
+            "-o", "control", inputs[1], native)
+        execute(Path("control"), expected)
+        run(ref, "--compare-unwind", "control", *opts, "--against", native)
+        local = native.with_suffix(f".client-{i}")
+        link(ref, local, [*opts[:-1], native])
+        execute(local, expected)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("ref", type=Path)
@@ -187,26 +210,7 @@ def main():
                     if a == "gcc":
                         run(ref, "--compare-unwind", out, *options)
                         changed_tables(ref, Path("other"), options)
-                # The shared thrower has private TLS, a C++ personality
-                # and weak RTTI and vtable objects in one dependency.
-                lib = out.with_suffix(".so")
-                shared = ["-shared", "-soname", lib, inputs[0]]
-                link(ref, lib, shared)
-                client = out.with_suffix(".client")
-                opts = ["-rpath", "$ORIGIN", *ARGS, inputs[1], "--as-needed", lib]
-                link(ref, client, opts)
-                execute(client, EXPECTED)
-                native = Path("native") / lib
-                for i, driver in enumerate(["-fuse-ld=bfd"] + (["-B./bin/"] if bald else [])):
-                    run("g++", driver, "-shared", "-Wl,-soname,"+lib.name, "-o", native, inputs[0])
-                    run(ref, "--compare-unwind", native, *shared)
-                    run("g++", driver, "-pie", "-Wl,-rpath,$ORIGIN/native",
-                        "-o", "control", inputs[1], native)
-                    execute(Path("control"), EXPECTED)
-                    run(ref, "--compare-unwind", "control", *opts, "--against", native)
-                    local = native.with_suffix(f".client-{i}")
-                    link(ref, local, [*opts[:-1], native])
-                    execute(local, EXPECTED)
+                cross_dso(ref, bald, out, inputs, EXPECTED)
                 packed = out.with_suffix(".packed")
                 link(ref, packed, ["--gc-sections", "-z", "pack-relative-relocs", *options])
                 execute(packed, EXPECTED)

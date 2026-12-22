@@ -18,9 +18,6 @@ def standard := ascii "GLIBCXX_3.4"
 def function (name : String) (version : Name) : Import :=
   ⟨ascii name,2,stdlib,some version⟩
 
-def errors := ["11logic_error","13runtime_error","12out_of_range","12length_error","12domain_error",
-  "16invalid_argument","11range_error","15underflow_error","14overflow_error"]
-
 def constructor (ty : String) := function ("_ZNSt" ++ ty ++ "C1EPKc") (ascii "GLIBCXX_3.4.21")
 
 def destructor (ty : String) := function ("_ZNSt" ++ ty ++ "D1Ev") standard
@@ -50,20 +47,10 @@ def functions : List Import :=
    "_ZSt22__throw_overflow_errorPKc","_ZSt21__throw_runtime_errorPKc",
    "_ZSt19__throw_logic_errorPKc"].map (function · standard)
 
-/-- Scalar RTTI objects come from the C++ ABI. The standard exception
-classes below have version GLIBCXX_3.4 in libstdc++. -/
-def scalars : List Name :=
-  "abcdefhijlmstvwxy".toList.map fun c => ascii ("_ZTI" ++ String.singleton c)
-
-def classes := (["9exception","9bad_alloc","13bad_exception","8bad_cast","10bad_typeid"] ++
-  errors).map fun s => ascii ("_ZTISt" ++ s)
-
 def typeVersion (name : Name) := if scalars.contains name then abi else standard
 
 def types : List Import :=
-  (scalars ++ classes).map fun n => ⟨n,1,stdlib,some (typeVersion n)⟩
-
-def imported (name : Name) := types.any (·.name == name)
+  typeNames.map fun n => ⟨n,1,stdlib,some (typeVersion n)⟩
 
 def imports := functions ++ types ++ Rtti.imports
 

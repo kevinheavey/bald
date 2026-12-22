@@ -59,7 +59,7 @@ def Descriptor (o : Image) (rs : List Record) (ds : List Rtti.Entry) (d : Rtti.E
   Mapped o rs d.text name.length ∧ permission o d.text name.length 1 = false ∧
   read (initial o) d.text name.length = name ∧ d.Sized o ∧
   Imported o i (Vtable d) ∧ ps.absolute d.address i 16 ∧
-  ps.relative (d.address+8) d.text ∧ d.Bases ds ps
+  ps.relative (d.address+8) d.text ∧ Rtti.user d.name ∧ d.Bases ds ps
 
 instance (o rs ds d) : Decidable (Descriptor o rs ds d) := by
   dsimp only [Descriptor,Rtti.Entry.Sized,Rtti.Entry.Bases,pointers]

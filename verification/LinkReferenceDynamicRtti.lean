@@ -1,3 +1,4 @@
+import LinkReferenceDynamicClassNames
 import LinkReferenceDynamic
 import LinkReferenceInput
 
@@ -20,33 +21,6 @@ def table (count : Nat) := ascii (match count with
 def imports : List Import := [0,1,2].map fun d => ⟨table d,1,Cxx.stdlib,some Cxx.abi⟩
 
 def spelling (name : Name) := ascii "_ZTS" ++ name.drop 4
-
-def digit (c : Nat) : Bool := 48 ≤ c && c ≤ 57
-
-/-- Read a decimal byte count followed by an identifier. Reject
-overlong counts before accumulating arbitrarily large naturals. -/
-def component (bs : Name) : Option Name := do
-  let ds := bs.takeWhile digit
-  guard (!ds.isEmpty && ds.head? != some 48)
-  let mut count := 0
-  for d in ds do
-    count := count*10+(d-48)
-    guard (count ≤ bs.length)
-  let rest := bs.drop ds.length
-  guard (count ≤ rest.length && (rest.take count).all fun c =>
-    digit c || (65 ≤ c && c ≤ 90) || c == 95 || (97 ≤ c && c ≤ 122))
-  return rest.drop count
-
-def nested : Nat → Name → Bool
-  | 0, _ => false
-  | n+1, bs => match component bs with
-    | none => false
-    | some rest => rest == [69] || nested n rest
-
-def user (name : Name) : Bool :=
-  let bs := name.drop 4
-  (ascii "_ZTI").isPrefixOf name &&
-    (component bs == some [] || (bs.head? == some 78 && nested bs.length bs.tail))
 
 def localType (s : Objects.Symbol) :=
   s.info == 0x21 && s.other == 0 && s.sect != 0 && s.value == 0 &&

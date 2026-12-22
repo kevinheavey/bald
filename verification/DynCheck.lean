@@ -172,6 +172,7 @@ import LinkReferenceDynamicExceptionObjectProofs
 import LinkReferenceDynamicCodeGroupProofs
 import LinkReferenceDynamicLeaProofs
 import LinkReferenceDynamicRttiProofs
+import LinkReferenceDynamicClassNameProofs
 import LinkReferenceDynamicRttiPath
 import LinkReferenceDynamicActionProofs
 import LinkReferenceDynamicTlsStartupProofs
@@ -477,6 +478,10 @@ run_cmd do
     ``LinkReference.Dynamic.Libc.dormant,
     ``LinkReference.Dynamic.Libc.rustFilters, ``LinkReference.Dynamic.Libc.catchType,
     ``LinkReference.Dynamic.Rtti.first, ``LinkReference.Dynamic.Rtti.unique,
+    ``LinkReference.Dynamic.Rtti.localName, ``LinkReference.Dynamic.Rtti.runtimeName,
+    ``LinkReference.Dynamic.Rtti.Mangled.intern,
+    ``LinkReference.Dynamic.Rtti.Mangled.backward, ``LinkReference.Dynamic.Rtti.Mangled.construction,
+    ``LinkReference.Dynamic.RuntimeCompare.Unwind.loadedName, ``LinkReference.Dynamic.RuntimeCompare.Unwind.sameType,
     ``LinkReference.Dynamic.Rtti.finite, ``LinkReference.Dynamic.Rtti.accepted,
     ``LinkReference.Dynamic.Libc.classDescriptor, ``LinkReference.Dynamic.Libc.classHandler,
     ``LinkReference.Dynamic.Libc.baseHandler, ``LinkReference.Dynamic.Libc.adjustment,

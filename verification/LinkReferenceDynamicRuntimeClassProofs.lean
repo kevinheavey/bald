@@ -49,7 +49,7 @@ theorem loadedClass (u : Schedule s) (history : List Call)
     peek 8 m d.address = resolve (Vtable d)+16 ∧
     peek 8 m (d.address+8) = chosen bias lookup d.text (weakName s.obj s.rows (d.address+8)) ∧
     read m d.text name.length = name ∧ d.Bases ds.nodes (memoryPointers s m bias lookup) := by
-  obtain ⟨_,_,_,known,stable,_,text,_,imp,abs,ptr,flags,bases⟩ := ds.valid d live
+  obtain ⟨_,_,_,known,stable,_,text,_,imp,abs,ptr,_,flags,bases⟩ := ds.valid d live
   have constant {p v : Nat} (ok : (pointers s.obj s.rows).constant p v) :
       peek 8 (u.mem history) p = v :=
     (congrArg Relr.value (preserved u history ok.1.2.2 (Nat.le_refl _) (Nat.le_refl _))).trans ok.2

@@ -671,8 +671,9 @@ and the unwinder executes the cleanup code.
 ### User-defined exception types
 
 The [Itanium ABI reader](../verification/LinkReferenceDynamicRtti.lean)
-checks weak class descriptors and their mangled name groups for simple
-and namespace-qualified class names. A class can have no base, one
+checks weak class descriptors and their mangled name groups for simple,
+qualified and [template class names](#template-exception-types).
+A class can have no base, one
 public base at offset zero, or a VMI descriptor for public bases
 including virtual bases.
 All copies must agree on the ordered bases and their offsets. The first
@@ -696,6 +697,40 @@ It follows the output relocations and corrupts input and output fields,
 including a base cycle and a conflicting definition in a discarded
 group.
 
+### Template exception types
+
+[The name reader](../verification/LinkReferenceDynamicClassNames.lean)
+keeps the complete Itanium spelling as the key for a class descriptor
+and its name object. It accepts nested class templates, scalar and
+qualified type arguments, pointers and references, and integer arguments
+within the x86-64 type's range. Substitutions must refer to earlier
+components. A template name can introduce a new argument list. A
+finished specialization cannot. The reader handles this subset of the
+ABI, leaving expression arguments and parameter packs outside the profile.
+
+In a construction vtable the compiler can reuse components of the
+enclosing class to spell the base. The linker parses the standalone
+base name with fresh substitution slots. It then parses the suffix of
+the construction vtable with the enclosing class's slots. Both must
+select the same type in a shared table of components. Repeated uses
+refer to table indices to avoid expanding the same tree many times.
+
+[The proofs](../verification/LinkReferenceDynamicClassNameProofs.lean)
+cover table insertion, substitution bounds, construction base identity
+and the distinction between local descriptors and runtime imports.
+For two independently relocated images, the local NUL-terminated
+names match exactly when the descriptor keys match, including after
+arbitrary PLT calls. Resolution of an interposable name pointer still
+depends on the runtime lookup.
+
+[The replay](../verification/link_libc_templates.py) throws a virtual
+diamond across GCC and Clang code in both directions. It distinguishes
+a shared base from two specializations with different integer arguments,
+checks repeated type and template names, and runs TLS cleanup in a
+PIE and a shared thrower. It corrupts argument encodings, the name
+terminator and substitution indices, including a reference to a
+different valid type.
+
 ### Multiple inheritance
 
 A `__vmi_class_type_info` descriptor has a hierarchy flags word, a direct
@@ -713,8 +748,8 @@ after any valid relocation order. For a path ending at the type named
 by a handler, the pointers lead to that handler's type descriptor and
 the adjustment equals the sum of the fixed offsets along an ordinary
 path. The personality routine chooses the path. Nonpublic edges,
-ambiguous repeated bases, template names and external user-defined
-RTTI imports remain outside this profile.
+ambiguous repeated bases and external user-defined RTTI imports remain
+outside this profile.
 
 The [vtable reader](../verification/LinkReferenceDynamicVtables.lean)
 checks GCC's grouped complete, construction and VTT objects and Clang's
