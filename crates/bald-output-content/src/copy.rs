@@ -174,15 +174,14 @@ impl OrderedCopy<'_, '_, '_> {
             let mut count = 0usize;
             while first < end {
                 let base = self.jobs[first].output.start();
-                let mut next = first + 1;
                 // Bytes alone let a run of tiny sections (16-64 byte
                 // .rodata or .data.rel.ro pieces: 100k+ jobs on ClickHouse)
                 // become one piece and the write's tail; each job also costs
                 // its relocations and fixed overhead.
-                while next < end && next - first < max_piece_jobs && self.jobs[next].output.end() - base <= chunk_bytes
-                {
-                    next += 1;
-                }
+                let limit = end.min(first + max_piece_jobs.max(1));
+                // Validation proved that the jobs' ends ascend.
+                let fits = |job: &Job| job.output.end() - base <= chunk_bytes;
+                let next = first + 1 + self.jobs[first + 1..limit].partition_point(fits);
                 pieces.push((span_index, first, next));
                 count += 1;
                 first = next;
@@ -279,7 +278,7 @@ pub(super) fn run<'a>(
         check_sources.then_some((request.inputs.files, request.inputs.layout.relocation.deletions)),
         output_len,
     )?;
-    validate_spans(request.plan.jobs, request.plan.spans, request.inputs.layout.relocation.outsecs, output_len)?;
+    validate_spans(par, request.plan.jobs, request.plan.spans, request.inputs.layout.relocation.outsecs, output_len)?;
     if request.mode.reused {
         validate_reused_gaps(
             request.plan.jobs,

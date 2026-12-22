@@ -8,6 +8,9 @@ use bald_layout_merge_types::OutputSection;
 use bald_output_apply_types::{Job, JobGap, JobSpan, OutputRange, prefetch_job_source};
 use rayon::prelude::*;
 
+/// Fewer jobs than this are checked faster by one worker.
+const PARALLEL_JOBS: usize = 1 << 13;
+
 /// Check ordered, disjoint output bounds and optional source lengths after deletions.
 /// Without sources, the writer must check each job before copying it.
 pub fn validate_jobs(
@@ -16,12 +19,13 @@ pub fn validate_jobs(
     sources: Option<(&[FileRef<'_>], &bald_layout_placement::Deletions)>,
     output_len: usize,
 ) -> Result<()> {
-    let mut consumed = 0usize;
-    for job in jobs {
-        if job.output.start() < consumed || job.output.end() > output_len {
-            return Err(bald_error::internal("internal error: overlapping output ranges"));
-        }
-        consumed = job.output.end();
+    // Links with split debug sections have a million jobs or more.
+    let misplaced = par.iter(jobs).enumerate().with_min_len(PARALLEL_JOBS).any(|(index, job)| {
+        let consumed = index.checked_sub(1).map_or(0, |previous| jobs[previous].output.end());
+        job.output.start() < consumed || job.output.end() > output_len
+    });
+    if misplaced {
+        return Err(bald_error::internal("internal error: overlapping output ranges"));
     }
     let Some((files, deletions)) = sources else {
         return Ok(());
@@ -49,7 +53,13 @@ pub fn validate_jobs(
     })
 }
 
-pub fn validate_spans(jobs: &[Job], spans: &[JobSpan], outsecs: &[OutputSection], output_len: usize) -> Result<()> {
+pub fn validate_spans(
+    par: &bald_par::Par,
+    jobs: &[Job],
+    spans: &[JobSpan],
+    outsecs: &[OutputSection],
+    output_len: usize,
+) -> Result<()> {
     if jobs.is_empty() {
         if spans.is_empty() {
             return Ok(());
@@ -80,10 +90,9 @@ pub fn validate_spans(jobs: &[Job], spans: &[JobSpan], outsecs: &[OutputSection]
         if section_end > output_len {
             return Err(bald_error::internal("internal error: output section extends past the output image"));
         }
-        for job in &jobs[range.clone()] {
-            if job.output.start() < section_start || job.output.end() > section_end {
-                return Err(bald_error::internal("internal error: copy job extends outside its output section"));
-            }
+        let outside = |job: &Job| job.output.start() < section_start || job.output.end() > section_end;
+        if par.iter(&jobs[range.clone()]).with_min_len(PARALLEL_JOBS).any(outside) {
+            return Err(bald_error::internal("internal error: copy job extends outside its output section"));
         }
         next_job = range.end;
     }

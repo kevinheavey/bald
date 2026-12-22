@@ -2503,6 +2503,7 @@ dependencies = [
  "bald-address-domains",
  "bald-args-diagnostics",
  "bald-args-elf",
+ "bald-dso-definitions",
  "bald-dynamic",
  "bald-elf-abi",
  "bald-elf-cross-reference",

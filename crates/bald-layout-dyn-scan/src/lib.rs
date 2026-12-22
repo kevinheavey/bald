@@ -400,10 +400,14 @@ pub fn scan_prepare(
     }
     let library_exports = exports.len();
     if !shared && !dsos.is_empty() {
-        let mut seen: FxHashSet<GlobalId> = exports.iter().copied().collect();
+        // An executable exporting everything has a hundred thousand of these.
+        let mut seen = vec![false; resolution.globals.len()];
+        for id in &exports {
+            seen[id.index()] = true;
+        }
         let mut consider = |gidx: GlobalId| {
             let gidx = exported_spelling(files, resolution, gidx);
-            if !seen.insert(gidx) {
+            if std::mem::replace(&mut seen[gidx.index()], true) {
                 return;
             }
             let g = &resolution.globals[gidx.index()];

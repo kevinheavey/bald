@@ -8397,6 +8397,45 @@ Tried and dropped:
 Still serial: the scan-order drain itself (12-14 ms a selection on Blender,
 three to four selections), and the slowest single input's parse.
 
+## Serial stretches of debug links (i9-14900K, 2026-12-22)
+
+A frame-pointer profile of debug links, sliced by millisecond, found these
+with one to three busy threads:
+
+- The array of merge results was cleared by the allocator on one thread when
+  it was 32 MiB or more, on the assumption that such blocks come from the
+  kernel already zero. mimalloc clears a recycled block itself. With `bald`'s
+  huge pages off for the heap that took 50 ms of Blender's link in 4 KiB
+  faults (4 ms in `bald-elf`, which keeps huge pages). The pool clears it at
+  any size now.
+- Each merge section was scanned by one worker: 60 ms of Clang's link waited
+  for a few scans of 10-16 MB `.debug_str` sections started last. Sections of
+  2 MiB or more are cut between strings into 512 KiB parts
+  (`bald-layout-bin-merge-parts`).
+- 12 ms of Firefox's write came before its first copy: checking that a million
+  jobs ascend and stay in their sections, and cutting them into pieces. The
+  checks run on the pool and the cuts are found by bisection.
+- Rebasing and checking the merged strings' write streams: 4 ms on Firefox.
+- An executable that exports everything (Godot) hashed all its exports twice,
+  to skip repeats and to check that no library refers to a hidden definition:
+  ~14 ms. The first is a flag per global, the second looks for the few names
+  the libraries ask about.
+
+Multi-format `bald`, medians of 10 rounds, ms, fresh ext4 outputs:
+
+| link | before | after |
+|---|---:|---:|
+| Godot debug | 488 | 460 |
+| Blender debug | 976 | 928 |
+| Clang debug | 1,565 | 1,542 |
+| Firefox debug | 974 | 963 |
+
+Release Chrome, ClickHouse, Firefox, Godot and Clang are level.
+
+`bald` beats `bald-elf` by 1-4% on 9 of 14 links here (Clang and PyTorch,
+debug and release, by 3-4%), as its heap keeps huge pages off after
+resolution. The ELF-only binary does not install that policy.
+
 ## Costs of single ELF options (Ryzen 9 7950X3D, 2026-12-22)
 
 A sweep of about 90 options over the README Clang release link (100 ms, about

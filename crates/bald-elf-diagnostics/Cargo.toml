@@ -21,6 +21,7 @@ bald-resolve-types.workspace = true
 anyhow.workspace = true
 bald-error.workspace = true
 bald-args-diagnostics.workspace = true
+bald-dso-definitions.workspace = true
 bald-dynamic.workspace = true
 bald-elf-abi.workspace = true
 bald-elf-types.workspace = true

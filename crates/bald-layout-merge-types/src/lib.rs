@@ -7,6 +7,7 @@ use bald_input_storage::LinkStorage;
 use bald_merge_radix::{BLOCK_BUCKETS, FRAG_BUCKET_SHIFT, PreparedOffsetMap};
 use bald_output_section_bits::{BackendMetadata, HostedInputs, ScriptInputPolicy};
 use bald_parallel_write::SeededOnce;
+use rayon::iter::ParallelIterator;
 
 bald_id::define_u32_id! {
     /// Index of one finalized SHF_MERGE fragment map.
@@ -460,6 +461,38 @@ impl<'link> MergeWritePlanBuilder<'link> {
         *section_end = previous_end;
         let contiguous = written == u64::from(previous_end - writes[0].out_off);
         self.groups.push(MergeWriteGroup { outsec, writes, contiguous });
+        Ok(())
+    }
+
+    /// [`Self::push_rebased`] for each (section, writes, base, section size),
+    /// none without writes, in order. The streams of a debug link's string
+    /// shards hold millions of writes: each is moved and checked on its own.
+    pub fn push_all_rebased(
+        &mut self,
+        par: &bald_par::Par,
+        streams: Vec<(OutputSectionId, Vec<MergeWrite<'link>>, u32, u64)>,
+    ) -> Result<()> {
+        let groups: Vec<Result<MergeWriteGroup<'link>>> = (par.into_iter(streams))
+            .map(|(outsec, writes, base, section_size)| validated(outsec, writes, base, section_size))
+            .collect();
+        if self.section_ends.is_empty() {
+            self.section_ends.resize(self.output_section_count, 0);
+        }
+        for group in groups {
+            let group = group?;
+            let (first, last) = group.first_and_last();
+            let section_end = self
+                .section_ends
+                .get_mut(group.outsec.index())
+                .internal_context("internal error: retained merge references missing output section")?;
+            if first.out_off < *section_end {
+                return Err(bald_error::internal(
+                    "internal error: retained merge write ranges overlap or exceed their section",
+                ));
+            }
+            *section_end = last.out_off + last.src.len();
+            self.groups.push(group);
+        }
         Ok(())
     }
 
