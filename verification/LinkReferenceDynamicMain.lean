@@ -304,7 +304,8 @@ def main (args : List String) : IO Unit := do
       return ()
     | _ => throw (IO.userError usage)
   let infos ← IO.ofExcept (files.objects.mapM (Relr.Elf.Objects.readInfoAs 8 1))
-  if interp.isNone && (gcRuntime || languageDep || rust.isSome || SharedLanguage.requested infos) then
+  if interp.isNone && (gcRuntime || languageDep || rust.isSome || SharedLanguage.requested infos ||
+      (← IO.ofExcept (SharedLanguage.fragments files.objects infos))) then
     if host.isSome then throw (IO.userError "expected a self-contained language library")
     let x ← IO.ofExcept (SharedLanguage.prepare (ascii name) files.objects others extra
       now runpath output rust version script binding live)

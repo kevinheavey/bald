@@ -12,6 +12,17 @@ def requested (files : List FileInfo) : Bool :=
       (s.name == Batch.Handle.name || Cxx.imports.any (·.name == s.name) ||
        Libc.checks.any (·.name == s.name))
 
+/-- Direct startup calls also need the language loader audit when
+there is no explicit C++ runtime symbol in the object. -/
+def fragments (objects : List ByteArray) (files : List FileInfo) : Except String Bool := do
+  for b in objects, f in files do
+    let some names := f.sections[sectionNames b]? | throw "missing section names"
+    for s in f.sections do
+      if s.size == 0 || s.flags &&& 7 != 6 then continue
+      let name ← nameAt b names (number b (number b 40 8 + 64*s.index) 4)
+      if LinkObjects.startup name s.flags then return true
+  return false
+
 def prepare (name : Name) (objects libs runtime : List ByteArray) (now : Bool)
     (runpath : Option Name) (output : OutputOptions) (rust : Option ByteArray)
     (version : Option Name := none) (script : VersionScript := {})

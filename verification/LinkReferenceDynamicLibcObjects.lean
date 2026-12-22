@@ -102,7 +102,7 @@ def needsBatch (b : ByteArray) : Except String Bool := do
   for s in f.sections do
     if s.flags &&& 2 == 0 || s.size == 0 then continue
     let name ← nameAt b strings (number b (number b 40 8+64*s.index) 4)
-    if isExceptionTable name || LinkProperty.note s name then return true
+    if LinkObjects.startup name s.flags || isExceptionTable name || LinkProperty.note s name then return true
     if LinkObjects.isTls s.flags then continue
     let rows := LinkObjects.rowOffsets f s
     if LinkArrays.isArray s.kind || s.kind == 8 || (s.flags &&& 1 != 0 && !rows.isEmpty) ||

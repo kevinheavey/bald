@@ -143,6 +143,7 @@ import LinkReferenceDynamicSymbolicProofs
 import LinkReferenceDynamicWeakProofs
 import LinkReferenceDynamicSelectionProofs
 import LinkReferenceDynamicArrayProofs
+import LinkReferenceDynamicRoutineProofs
 import LinkReferenceDynamicCompareGotProofs
 import LinkReferenceDynamicCompareUnwindProofs
 import LinkReferenceDynamicPltCfa
@@ -245,6 +246,7 @@ run_cmd do
     ``LinkReference.Dynamic.Callbacks.ordered, ``LinkReference.Dynamic.Callbacks.callbacks,
     ``LinkReference.Dynamic.Callbacks.localCallback, ``LinkReference.Dynamic.Callbacks.symbolicCallback,
     ``LinkReference.Dynamic.Callbacks.everyCallback,
+    ``LinkReference.Dynamic.Batch.completeCalls, ``LinkReference.Dynamic.Batch.appended,
     ``LinkReference.Dynamic.loaded, ``LinkReference.Dynamic.untouched,
     ``LinkReference.Dynamic.pointer, ``LinkReference.Dynamic.required,
     ``LinkReference.Dynamic.entry, ``LinkReference.Dynamic.dispatchAt,

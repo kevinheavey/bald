@@ -1,3 +1,4 @@
+import LinkReferenceDynamicRoutines
 import LinkReferenceDynamicWeak
 import LinkReferenceDynamicCopyInput
 import LinkReferenceDynamicTlsRelax
@@ -84,7 +85,8 @@ def symbols (files : List ObjectFile) (gs : List Group) (version : Option Name)
   let defs := if startup.space == 0 then regular else
     let (main,rest) := regular.partition (·.name == ascii startup.name)
     main ++ rest
-  need (!defs.isEmpty || gs.any (fun g => LinkArrays.isArray g.piece.sec.kind)) "missing exports"
+  need (!defs.isEmpty || gs.any (fun g => LinkArrays.isArray g.piece.sec.kind ||
+    g.slots.any fun x => LinkObjects.startup x.part.name x.part.flags)) "missing exports"
   let all := requests.reverse.flatten
   let all := if startup.tls && all.any ExecTls.helper && ExecTls.dropResolver files defs then
       all.filter (!ExecTls.helper ·)
@@ -145,6 +147,7 @@ def references (syms : Symbols) (gs : List Group) (pie : Bool) (binding : LocalB
   let some target := f.info.sections[x.part.block.id%LinkIndex.stride]? | throw "bad relocation target"
   let rows := f.rows target
   let array := LinkArrays.isArray target.kind
+  let routine := LinkObjects.startup x.part.name target.flags
   need (!array || rows.length*8 == target.size) "incomplete callback array"
   let helper := TlsUse.indexOf syms.imports TlsUse.resolverName
   let resolveTls := privateTls syms gs f (x.part.block.id/LinkIndex.stride) pie
@@ -174,12 +177,21 @@ def references (syms : Symbols) (gs : List Group) (pie : Bool) (binding : LocalB
         need (addend == 0) "invalid callback addend"
     if s.binding == 0 then
       let t ← localSymbol gs (x.part.block.id/LinkIndex.stride) s
+      if routine then
+        need (t.label == ".text" && [2,3].contains t.kind &&
+          f.info.sections[s.sect]?.any (fun sec =>
+            (s.value : Int) + LinkLayout.signed64 addend + 4 < sec.size))
+          "expected startup function"
       return ← localAction b target x t p
     need ([1,2].contains s.binding) "expected global relocation"
     let some sym := syms.indices.lookup s.name | throw "missing dynamic symbol"
+    if routine && sym ≤ syms.imports.length then
+      need (syms.kind sym == some 2 && !(syms.imports[sym-1]?).any syms.weak.contains)
+        "expected non-optional startup function"
     if sym > syms.imports.length then
       let some d := syms.defs[sym-syms.imports.length-1]? | throw "missing regular symbol"
       need (!array || [2,10].contains d.kind) "expected callback function"
+      need (!routine || d.kind == 2) "expected startup function"
       if pie || d.other != 0 || binding.includes d.kind then
         return ← localAction b target x (← regularSymbol gs d) p
     let call := family x.part == ".text"
@@ -242,7 +254,7 @@ def assemble (soname : Name) (version interp : Option Name) (files : List Object
   let parts := LinkObjects.prioritize (files.flatMap ObjectFile.parts)
   need (interp.isSome || !parts.any (fun p => LinkArrays.family p.name == some .preinit))
     "shared objects cannot have a preinit array"
-  let gs ← (parts.map family).eraseDups.mapM (packGroup files parts boot.space)
+  let (gs,routines) ← packAll files parts boot.space
   let (gs,storage) ← Handle.install gs files boot.handle
   let sources := snapshots libs runtime
   let ds ← sources.mapM Provider.read
@@ -282,7 +294,7 @@ def assemble (soname : Name) (version interp : Option Name) (files : List Object
   let pieces := pieces.map (ExecTls.rewrite tls)
   let resolved := Indirect.install pieces fixups (sites.filterMap Action.resolution)
   let j : Job :=
-    {soname, binding, copies, privateNames, nodes := script.nodes, pieces := resolved.pieces ++ ExecTls.reserve tls,
+    {soname, binding, copies, routines, privateNames, nodes := script.nodes, pieces := resolved.pieces ++ ExecTls.reserve tls,
      exports, fixups, direct := direct ++ resolved.direct, resolvers := resolved.resolvers,
      indirectDependencies := ds.any (·.indirect),
      properties := Properties.merge (files.map ObjectFile.owner) (boot.space != 0),

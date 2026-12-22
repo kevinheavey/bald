@@ -797,6 +797,33 @@ The loader supplies the actual glibc address. This comparison covers
 process entry through the glibc call. Code inside `main` is outside
 the startup observation.
 
+### Split startup calls
+
+A glibc PIE or shared library can supply x86-64 `.init` and `.fini`
+[call fragments](../verification/LinkReferenceDynamicRoutines.lean)
+without the system startup objects. Each nonempty contribution must
+consist of complete five-byte near calls with one PC32 or PLT32 RELA
+field apiece. The linker checks local function entries, including
+section-symbol addends, and requires function definitions or strong
+imports. It preserves input order within each routine and keeps both
+the fragments and their callees during section collection.
+
+Each present routine gets its own DT_INIT or DT_FINI entry into
+executable text. The generated wrapper starts with ENDBR64, aligns
+the stack once, fills alignment gaps with NOPs and returns after the
+last call. An absent routine has no tag. The
+[packing proofs](../verification/LinkReferenceDynamicRoutineProofs.lean)
+cover the original call bytes and the surrounding wrapper. The
+[loader theorem](../verification/LinkReferenceDynamicArrayProofs.lean)
+places DT_INIT between preinit and the initializer array, and DT_FINI
+after the reversed finalizer array.
+
+[The replay](../verification/link_libc_routines.py) runs GCC and
+Clang handlers linked by Lean, GNU ld and Bald. It checks TLS state
+through teardown, both binding modes, interposition, a lone routine,
+RELR and malformed calls. Arbitrary startup instructions and explicit
+`crti.o` and `crtn.o` inputs remain outside this reader.
+
 ### Comparing startup callbacks
 
 The [callback comparison](../verification/LinkReferenceDynamicRuntimeCallbacks.lean)

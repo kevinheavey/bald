@@ -54,7 +54,9 @@ private theorem readArray (pub : Published j m o) {a n : Nat}
 relocated memory supplied by their respective loader certificates. -/
 theorem callbacks (pub : PublishesAt j o m extra) (mem : Relr.Store.File) :
     let read := wordsAt j m mem
-    Lifecycle.callbacks o mem = .ok ⟨read .preinit,read .init,(read .fini).reverse⟩ := by
+    let direct := fun t => (routine j m t).toList.map (o.src.bias + ·)
+    Lifecycle.callbacks o mem =
+      .ok ⟨read .preinit,direct 12 ++ read .init,(read .fini).reverse ++ direct 13⟩ := by
   obtain ⟨_,_,_,_,_,_,_,_,_,_,tags,_⟩ := pub
   have pre := readArray (k := .preinit) (a := 32) (n := 33) tags (by decide) mem
   have init := readArray (k := .init) (a := 25) (n := 27) tags (by decide) mem

@@ -48,6 +48,12 @@ structure Resolvers where
   accesses : List ResolverAccess := []
   calls : List (Nat × Nat) := []
 
+/-- The entry and ordered call displacement fields of a DT_INIT or
+DT_FINI routine. All offsets are relative to the packed text. -/
+structure Routine where
+  entry : Nat
+  fields : List Nat
+
 structure Job where
   soname : Name
   pieces : List Piece
@@ -73,6 +79,7 @@ structure Job where
   resolvers : Resolvers := {}
   indirectDependencies : Bool := false
   properties : LinkProperty.Rows := []
+  routines : List (Nat × Routine) := []
 
 def Job.ibt (j : Job) := ((j.properties.lookup LinkProperty.feature1).getD 0).testBit 0
 

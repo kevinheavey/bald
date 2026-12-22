@@ -68,7 +68,7 @@ def ordinary (p : Libc.Program) (pie exports : Bool) (required : List Name) : Ex
     for part in f.parts do
       let id := part.block.id
       let some sec := f.info.sections[id%LinkIndex.stride]? | throw "missing collection input"
-      if LinkArrays.isArray sec.kind || sec.flags &&& 0x200000 != 0 then
+      if startup part.name sec.flags || LinkArrays.isArray sec.kind || sec.flags &&& 0x200000 != 0 then
         roots := id :: roots
       if sec.flags &&& 0x80 != 0 then
         edges := (sec.link + LinkIndex.stride * i,id) :: edges

@@ -32,6 +32,22 @@ def family (p : LinkObjects.Part) :=
 private def named (name : Name) (base : String) :=
   name == ascii base || (ascii (base ++ ".")).isPrefixOf name
 
+/-- A split startup contribution consists entirely of near calls.
+Each has a distinct complete RELA field. The caller supplies the
+stack adjustment and return once, around all fragments. -/
+def startupCalls (b : ByteArray) (f : FileInfo) (s : Section) :=
+  let rows := LinkObjects.rowOffsets f s
+  s.size > 0 && s.size == 5 * rows.length &&
+    !f.symbols.any (fun d => d.sect == s.index && d.info != 3) &&
+    rows.indexed.all fun (i,p) =>
+      number b p 8 == 5*i+1 && number b (s.start+5*i) 5 == 0xe8 &&
+      [2,4].contains (number b (p+8) 4) &&
+      f.symbols[number b (p+12) 4]?.any (fun d =>
+        d.sect != s.index && (if d.info == 3 then
+          f.symbols.any (fun a => a.sect == d.sect && a.kind == 2 &&
+            (a.value : Int) == d.value + LinkLayout.signed64 (number b (p+16) 8) + 4)
+        else number b (p+16) 8 == 2^64-4))
+
 /-- Read the allocation attributes independently of the dynamic relocation
 kinds. Uniform fixed-width or terminated string pools can be kept whole. -/
 def payload (idx : Nat) (b : ByteArray) (f : FileInfo) (md : LinkObjects.Metadata)
@@ -45,12 +61,15 @@ def payload (idx : Nat) (b : ByteArray) (f : FileInfo) (md : LinkObjects.Metadat
       (LinkObjects.rowOffsets f s).isEmpty) "unsupported TLS contribution"
     return ⟨⟨md.object,s.index + LinkIndex.stride * idx,[],false,false,[],none⟩,s.size,0x403,zero,name,a,[],s.stride,[],false⟩
   let flags := s.flags &&& 7
-  let supported := (flags == 3 && named name ".data") ||
+  let routine := LinkObjects.startup name s.flags
+  if routine then
+    need (startupCalls b f s) "invalid startup call fragment"
+  let supported := routine || (flags == 3 && named name ".data") ||
     (flags == 6 && named name ".text") || (flags == 2 && named name ".rodata")
   let zero := s.kind == 8 && flags == 3 && named name ".bss"
   let array := LinkArrays.valid name s.kind s.flags s.size s.stride a
   need (((s.kind == 1 && supported) || zero || array) && page % a == 0 &&
-    LinkObjects.flagsOk .reference b f s) "expected ordinary .text, .rodata, .data, .bss or callback array"
+    LinkObjects.flagsOk .reference b f s) "expected ordinary .text, .rodata, .data, .bss, startup calls or callback array"
   return ⟨⟨md.object,s.index + LinkIndex.stride * idx,[],false,false,[],none⟩,s.size,flags,zero,name,if array then 8 else a,[],s.stride,[],false⟩
 
 def validateTable (b : ByteArray) (f : FileInfo) (s : Section) : Except String Unit := do

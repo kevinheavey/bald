@@ -25,7 +25,7 @@ def startup (fs : List Batch.ObjectFile) : Batch.Startup :=
 
 def sections (fs : List Batch.ObjectFile) :=
   let parts := LinkObjects.prioritize (fs.flatMap Batch.ObjectFile.parts)
-  (parts.map Batch.family).eraseDups.mapM (Batch.packGroup fs parts 0)
+  (Batch.packAll fs parts 0).map Prod.fst
 
 def declarations (fs : List Batch.ObjectFile) (gs : List Batch.Group) : Except String Batch.Symbols := do
   let files ← (snapshots p.files.direct []).mapM Provider.read

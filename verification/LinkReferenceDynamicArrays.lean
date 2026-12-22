@@ -15,7 +15,11 @@ def directory : List (Family × Nat × Nat) := [(.preinit,32,33),(.init,25,27),(
 
 def find (j : Job) (k : Family) := j.pieces.find? (·.label == label k)
 
+def routine (j : Job) (m : Map) (tag : Nat) :=
+  (j.routines.lookup tag).map (fun r => addr m ".text" + r.entry)
+
 def tags (j : Job) (m : Map) : List (Nat × Nat) :=
+  ([12,13].filterMap fun t => (routine j m t).map (t,·)) ++
   directory.flatMap fun (k,a,n) => match find j k with
     | none => []
     | some p => [(a,addr m (label k)),(n,p.sec.size)]
@@ -29,7 +33,7 @@ instance (j k i) : Decidable (Slot j k i) := by
   infer_instance
 
 def PublishedAt (j : Job) (m : Map) (d : Relr.Dynamic.DynDir) (size : Nat) :=
-  d.ts.lookup 12 = none ∧ d.ts.lookup 13 = none ∧
+  d.ts.lookup 12 = routine j m 12 ∧ d.ts.lookup 13 = routine j m 13 ∧
   ∀ t ∈ directory,
     let p := find j t.1
     let a := addr m (label t.1)

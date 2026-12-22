@@ -16,7 +16,8 @@ def runtime (inputs : List (Bool × ByteArray)) (extra : List ByteArray) :
     Except String Bool := do
   let (os,ds) := inputs.partition fun (_,b) => number b 16 2 == 1
   let fs ← os.mapM fun (_,b) => readInfoAs 8 1 b
-  return SharedLanguage.requested fs || fs.any (fun f =>
+  return SharedLanguage.requested fs || (← SharedLanguage.fragments (os.map Prod.snd) fs) ||
+    fs.any (fun f =>
     Tls.isProvider f || TlsUse.isConsumer f || f.sections.any (·.kind == 17)) ||
     (ds.map Prod.snd ++ extra).any (fun b =>
       TlsStartup.languageDependency b || TlsUse.hasTemplate b)
@@ -43,7 +44,7 @@ def root (p : Input) (required : List Name) (e : Export) :=
 
 def pinned (f : Batch.ObjectFile) (p : Part) :=
   f.info.sections[p.block.id%LinkIndex.stride]?.any fun s =>
-    LinkArrays.isArray s.kind || s.flags &&& 0x200000 != 0
+    startup p.name s.flags || LinkArrays.isArray s.kind || s.flags &&& 0x200000 != 0
 
 def target (es : List Export) (index : Batch.Index) (file : Nat)
     (s : Objects.Symbol) : Option Nat := do

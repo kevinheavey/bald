@@ -8,7 +8,7 @@ open Relr.Elf Relr.Store Relr.Dynamic.Dir
 variable {files : List ObjectFile} {parts : List LinkObjects.Part} {label : String}
   {start : Nat} {g : Group} {x : Packing.Piece}
 
-private theorem mapped {α β : Type} {f : α → Except String β} {xs : List α} {ys : List β}
+theorem copiedFrom {α β : Type} {f : α → Except String β} {xs : List α} {ys : List β}
     (ok : xs.mapM f = .ok ys) {y : β} (m : y ∈ ys) : ∃ x ∈ xs, f x = .ok y := by
   induction xs generalizing ys with
   | nil => rw [List.mapM_nil] at ok; cases ok; contradiction
@@ -22,7 +22,7 @@ private theorem mapped {α β : Type} {f : α → Except String β} {xs : List �
     obtain ⟨a,ha,hit⟩ := ih hr tail
     exact ⟨a,List.mem_cons_of_mem x ha,hit⟩
 
-private theorem copyBytes {w : Write} (ok : copy files x = .ok w) :
+theorem copyBytes {w : Write} (ok : copy files x = .ok w) :
     w.offset = x.addr ∧ w.bytes.length = x.part.size ∧
     ∃ f s, files[x.part.block.id/LinkIndex.stride]? = some f ∧
       f.info.sections[x.part.block.id%LinkIndex.stride]? = some s ∧
@@ -43,11 +43,11 @@ private theorem copyBytes {w : Write} (ok : copy files x = .ok w) :
       · contradiction
   · contradiction
 
-private theorem installed {slots : List Packing.Piece} {writes : List Write}
+theorem installed (base : File) {slots : List Packing.Piece} {writes : List Write}
     (ok : slots.mapM (copy files) = .ok writes)
     (apart : slots.Pairwise fun a b => a.stop ≤ b.addr) (m : x ∈ slots) :
     ∃ w, copy files x = .ok w ∧
-      Relr.Store.read (queue (fun _ => 0) writes) w.offset w.bytes.length = w.bytes := by
+      Relr.Store.read (queue base writes) w.offset w.bytes.length = w.bytes := by
   obtain ⟨pre,post,rfl⟩ := List.mem_iff_append.mp m
   rw [List.mapM_append] at ok
   obtain ⟨before,_,ok⟩ := bound ok
@@ -59,7 +59,7 @@ private theorem installed {slots : List Packing.Piece} {writes : List Write}
   cases hr
   refine ⟨w,hw,read_last _ before after w ?_⟩
   intro other ho
-  obtain ⟨z,hz,write⟩ := mapped ha ho
+  obtain ⟨z,hz,write⟩ := copiedFrom ha ho
   rw [(copyBytes hw).1,(copyBytes hw).2.1,(copyBytes write).1]
   exact .inr ((List.pairwise_cons.mp (List.pairwise_append.mp apart).2.1).1 z hz)
 
@@ -82,7 +82,7 @@ theorem packed (ok : pack files parts label start = .ok g) :
       refine ⟨Packing.preserved ..,Packing.disjoint ..,?_⟩
       intro y hy
       obtain ⟨lo,hi,aligned⟩ := Packing.aligned hy
-      obtain ⟨w,hw,stored⟩ := installed copied (Packing.disjoint ..) hy
+      obtain ⟨w,hw,stored⟩ := installed (fun _ => 0) copied (Packing.disjoint ..) hy
       obtain ⟨atPos,len,f,s,file,sec,raw⟩ := copyBytes hw
       refine ⟨lo,by simpa using hi,aligned,compat y hy,f,s,file,sec,?_⟩
       intro i lt
