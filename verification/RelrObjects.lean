@@ -127,10 +127,9 @@ def indexedSymbols (b : ByteArray) (sections : Array Section) (st strings : Sect
   let extra ← indexTable b sections st
   (List.range (st.size/24)).mapM (indexedSymbol b st strings extra)
 
-/-- The reference emits a short directory. A producer being audited
-can retain enough extra sections to require an extended one. -/
-def indexedFile (kind : Nat) (b : ByteArray) :=
-  kind == 1 || (kind == 2 && number b 60 2 == 0)
+/-- Use the same logical section numbers for static inputs and outputs.
+ELF fields in the raw reader and dynamic symbol tables stay unmodified. -/
+def indexedFile (kind : Nat) := kind == 1 || kind == 2
 
 def readInfoFor (w kind machine : Nat) (b : ByteArray) (tableKind := 2) : Except String FileInfo := do
   let u := number b
@@ -145,7 +144,7 @@ def readInfoFor (w kind machine : Nat) (b : ByteArray) (tableKind := 2) : Except
     (if machine == 3 || machine == 62 then "expected x86 ELF" else "unexpected ELF format or machine")
   let start := u (24+2*w) w
   let n := if small then u (eh-4) 2 else sectionCount b
-  let indexed := w == 8 && indexedFile kind b && tableKind == 2
+  let indexed := w == 8 && indexedFile kind && tableKind == 2
   guardOk (n > 0 && n < 0x100000000 && start ≥ eh && start + sh*n ≤ b.size &&
     (if indexed then directoryEncoding b else n < 0xff00 && n == u (eh-4) 2)) "section headers"
   let sections := (List.range n).toArray.map fun i => readSection b w i (start+i*sh)

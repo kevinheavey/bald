@@ -14,7 +14,7 @@ variable {r : Request} {j : Job} {out : ByteArray}
 /-- Assignment values use the zero relocation base. Their ELF section
 association is determined independently, by the winning name. -/
 def SectionOf (j : Job) (id number k : Nat) :=
-  (id ∈ j.absoluteIds ∧ number = if id = 0 then j.options.assignmentIndex k else shnAbs) ∨
+  (id ∈ j.absoluteIds ∧ number = if id = 0 then j.options.assignmentIndex k else inputAbs) ∨
     ∃ s ∈ slots j, s.part.block.id = id ∧ number = s.index + 1
 
 def Details (j : Job) (d : Defn) (sym : Objects.Symbol) :=
@@ -76,7 +76,7 @@ theorem published_label (ok : prepare r = .ok j) (file : Executable j out)
     rw [read] at parsed
     cases parsed
     have ordinary := (decl.ordinaryBounds i c.symbol row (by simp [ordinaryKind,abs])).1.resolve_left global
-    refine ⟨c.defn,?_,addr.symm,size.symm,?_,ordinary.2.ordinary (by rw [abs]; decide),by change shnAbs ≠ 0; decide,
+    refine ⟨c.defn,?_,addr.symm,size.symm,?_,ordinary.2.ordinary (by rw [abs]; decide),by change inputAbs ≠ 0; decide,
       ?_,ordinary.1.1,.inl ⟨?_,?_⟩⟩
     · have nm : c.defn.key = key c.symbol.name := by rw [defn]; simp [fromSymbol,global]
       rw [nm] at win

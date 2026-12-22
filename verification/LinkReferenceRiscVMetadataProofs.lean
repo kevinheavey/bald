@@ -68,7 +68,7 @@ theorem written {j b machine flags} (file : Executable j b machine flags)
     refine ⟨i,?_⟩
     rw [off]
     exact (OutputTables.row cells slot).1
-  exact fun _ _ atByte => literal_read cells.append.1.append.1.append.1.append.1 atByte
+  exact fun _ _ atByte => literal_read cells.append.1.append.1.append.1.append.1.append.1 atByte
 
 theorem linked {p : InputPlan} {b} (ok : p.link = .ok b)
     (has : p.arch.attributes.isEmpty = false) :

@@ -371,7 +371,7 @@ fi
                  --exe LinkClosureReplay --exe LinkDemandReplay --exe LinkReplay --exe LinkObservedReplay
                  --exe LinkRetainedReplay --exe LinkGuardReplay --exe LinkGuardRuntimeReplay
                  --exe LinkParallelReplay --exe LinkHistoryArchReplay --exe LinkHistoryFrameReplay
-                 --exe LinkReferenceMain --exe LinkCfaReplay)
+                 --exe LinkReferenceMain --exe LinkReferenceExtendedOutput --exe LinkCfaReplay)
     fi
     compile_modules "${replays[@]}" RelrCodec RelrHistory RelrPublished RelrScan RelrRefinement RelrDecisions RelrOrder \
         RelrConvergence RelrStoreCore RelrStoreReads RelrStore RelrMapping RelrFileHistory RelrMappedHistory RelrDirectory RelrEndToEnd \
@@ -513,6 +513,7 @@ check_static_images() (
     images=$!
     lean -DwarningAsError=true --run verification/LinkResolveNative.lean |
         python3 verification/link_resolve_cases.py --linker "$linker"
+    "$out/LinkReferenceExtendedOutput"
     python3 verification/link_reference.py "$out/LinkReferenceMain" --bald "$linker"
     python3 verification/link_static_repair.py "$out/LinkReferenceMain"
     python3 verification/link_reference_layout.py "$out/LinkReferenceMain" --bald "$linker"

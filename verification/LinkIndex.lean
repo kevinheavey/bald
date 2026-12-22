@@ -6,8 +6,8 @@ namespace LinkIndex
 
 abbrev stride : Nat := 0x200000000
 
-/-- Only the input representation needs to distinguish an absolute
-symbol or COMMON allocation from a physical section with the same number. -/
+/-- Keep absolute and COMMON symbols distinct from physical
+sections with the same numbers throughout a static link. -/
 def inputAbs := 0x10000fff1
 def inputCommon := 0x10000fff2
 def inputLargeCommon := 0x10000ff02

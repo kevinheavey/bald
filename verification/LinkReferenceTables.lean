@@ -44,7 +44,7 @@ private def directory (b : ByteArray) :=
 /-- The two-byte st_shndx of an input symbol and, for an escape,
 the exact word from the linked SHT_SYMTAB_SHNDX at the same ordinal. -/
 def SymbolIndex (b : ByteArray) (st : Section) (i raw resolved : Nat) : Prop :=
-  if indexedFile (number b 16 2) b then
+  if indexedFile (number b 16 2) then
     ∃ extra, indexTable b (directory b) st = .ok extra ∧ resolveIndex b extra i raw = .ok resolved
   else resolved = raw
 
@@ -74,7 +74,7 @@ def Tables (b : ByteArray) (f : FileInfo) : Prop :=
 index associated with a raw symbol from a second ELF reader. -/
 theorem Tables.index {b : ByteArray} {f : FileInfo} {st i raw resolved}
     (t : Tables b f) (ok : SymbolIndex b st i raw resolved) :
-    if indexedFile (number b 16 2) b then
+    if indexedFile (number b 16 2) then
       ∃ extra, indexTable b f.sections st = .ok extra ∧ resolveIndex b extra i raw = .ok resolved
     else resolved = raw := by
   have same : f.sections = directory b := by
@@ -90,7 +90,7 @@ theorem Tables.index {b : ByteArray} {f : FileInfo} {st i raw resolved}
   exact ok
 
 private theorem symbol_rows {b : ByteArray} {st strings : Section} {syms : List Symbol}
-    (read : (if indexedFile (number b 16 2) b then indexedSymbols b (directory b) st strings
+    (read : (if indexedFile (number b 16 2) then indexedSymbols b (directory b) st strings
       else (List.range (st.size/24)).mapM (readSymbol b 8 st strings)) = .ok syms) :
     syms.length = st.size/24 ∧ ∀ i sym, syms[i]? = some sym → SymbolRow b st strings i sym := by
   split at read
@@ -206,7 +206,7 @@ theorem tables {b f kind} (ok : readInfoAs 8 kind b = .ok f) : Tables b f := by
     obtain ⟨j,slot⟩ := List.mem_iff_getElem?.mp m.1
     rw [Array.getElem?_toList] at slot
     have idx := (rows j st slot).2.1
-    have read' : (if indexedFile (number b 16 2) b then indexedSymbols b (directory b) st strings
+    have read' : (if indexedFile (number b 16 2) then indexedSymbols b (directory b) st strings
         else (List.range (st.size/24)).mapM (readSymbol b 8 st strings)) = .ok syms := by
       rw [fileKind]
       simp only [show (8 == 8) = true by rfl,

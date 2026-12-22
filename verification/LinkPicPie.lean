@@ -91,8 +91,8 @@ def pieIndex (t : OutputTables) (name : String) :=
 Use the final one-based section indices after packing. -/
 def pieHeaders (t : OutputTables) :=
   let header := pieHeader (pieIndex t ".dynstr") (pieIndex t ".dynsym")
-  OutputTables.nullHeader :: t.allocated.map header ++
-    [t.symtab,t.strtab,t.shstrtab]
+  t.firstHeader :: t.allocated.map header ++
+    ([t.symtab,t.strtab] ++ t.indexHeaders ++ [t.shstrtab])
 
 def pieDirectory (j : Job) (entry : Nat) (dyn : Base) (size : Nat) : Directory :=
   -- Reserve one more Elf64_Phdr for PT_DYNAMIC before placing the
@@ -100,7 +100,7 @@ def pieDirectory (j : Job) (entry : Nat) (dyn : Base) (size : Nat) : Directory :
   let off := noteStart j + 56
   let t := outputTables j off
   let ph := programs j off ++ [Program.linear ⟨2,dyn.file,dyn.address,size,size⟩ 6 8]
-  let count := t.allocated.length+4
+  let count := t.count
   let hdr := elfHeader t.osabi entry ph.length t.shoff count 3
   let rows := ph.indexed.flatMap fun (i,d) => programCells (64+i*56) d
   ⟨beginAt j,t.start,t.shoff,count,hdr ++ rows ++ literalCells off j.propertyBytes,

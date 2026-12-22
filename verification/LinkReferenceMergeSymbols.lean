@@ -11,7 +11,7 @@ variable {j : Job} {xs : List Alias} {b : ByteArray}
 theorem symbol_row (ready : Ready j xs) (file : (image j xs).dir.Present b)
     {s : Symbol} (mem : s ∈ rows j xs) :
     let t := tables j xs
-    ∃ i, t.symbols[i]? = some s ∧ readSymbol b 8 t.st t.strings i = .ok s.decoded ∧
+    ∃ i, t.symbols[i]? = some s ∧ readSymbol b 8 t.st t.strings i = .ok s.raw ∧
       number b (t.symoff+i*24+5) 1 = s.other := by
   intro t
   have tail : s ∈ t.symbols.tail := by
@@ -70,7 +70,7 @@ theorem alias_row (ready : Ready j xs) (file : (image j xs).dir.Present b)
     let t := tables j xs
     ∃ s ∈ slots (physical j xs), Occupies a s ∧
       ∃ i, readSymbol b 8 t.st t.strings i =
-        .ok ⟨sym.name,s.index+1,sym.info,j.other sym.name sym.info,
+        .ok ⟨sym.name,sectionField (s.index+1),sym.info,j.other sym.name sym.info,
           s.base.address + a.shift + sym.value,sym.size⟩ := by
   intro t
   let addr := (atId (placement j xs) a.part.block.id).address + sym.value

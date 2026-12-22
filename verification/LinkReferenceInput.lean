@@ -126,7 +126,7 @@ instance (j : Job) : Decidable (ScriptFit j) := by
 
 def Supported (j : Job) : Prop :=
   endAt j < 2^47 ∧
-  (56 * phCount j ≤ 65536 ∧ (allocatedRows j).length + 4 < 0xff00 ∧ ScriptFit j) ∧
+  (56 * phCount j ≤ 65536 ∧ (outputTables j).encodable = true ∧ ScriptFit j) ∧
   (∃ p ∈ j.parts, p.block.id = j.start.sectionId ∧
     partPermissions p = 5 ∧ p.zeroFill = false ∧ j.start.value < p.size) ∧
   (∀ p ∈ j.parts, (partPermissions p = 4 ∨ partPermissions p = 5 ∨ partPermissions p = 6) ∧

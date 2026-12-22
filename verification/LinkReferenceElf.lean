@@ -79,11 +79,15 @@ def elfIdent (osabi : Nat) := 0x00010102464c457f + 2^56 * osabi
 theorem elfIdent_magic (osabi : Nat) : elfIdent osabi % 2^56 = 0x00010102464c457f := by
   rw [elfIdent,Nat.add_mul_mod_self_left]
 
+/-- The escape values for the directory size and the name table differ. -/
+def countField (n : Nat) := if n < 0xff00 then n else 0
+def nameField (i : Nat) := if i < 0xff00 then i else 0xffff
+
 def elfHeader (osabi entryPoint phnum shoff shnum : Nat) (kind : Nat := 2)
     (machine : Nat := 62) (flags : Nat := 0) : List Cell :=
   [⟨0,8,elfIdent osabi⟩,⟨8,8,0⟩,⟨16,2,kind⟩,⟨18,2,machine⟩,⟨20,4,1⟩,
    ⟨24,8,entryPoint⟩,⟨32,8,64⟩,⟨40,8,shoff⟩,⟨48,4,flags⟩,⟨52,2,64⟩,
-   ⟨54,2,56⟩,⟨56,2,phnum⟩,⟨58,2,64⟩,⟨60,2,shnum⟩,⟨62,2,shnum-1⟩]
+   ⟨54,2,56⟩,⟨56,2,phnum⟩,⟨58,2,64⟩,⟨60,2,countField shnum⟩,⟨62,2,nameField (shnum-1)⟩]
 
 def sectionCells (p name kind flags addr start size link info align stride : Nat) : List Cell :=
   [⟨p,4,name⟩,⟨p+4,4,kind⟩,⟨p+8,8,flags⟩,⟨p+16,8,addr⟩,⟨p+24,8,start⟩,
@@ -106,8 +110,14 @@ structure Symbol where
 def label (j : Job) (name : Name) (info shndx value size : Nat) : Symbol :=
   ⟨name,info,shndx,value,size,j.other name info⟩
 
+/-- An absolute symbol uses SHN_ABS and a zero auxiliary word.
+A physical section numbered 0xfff1 uses SHN_XINDEX and a nonzero word. -/
+def sectionField (i : Nat) := if i == inputAbs then shnAbs else nameField i
+
+def sectionWord (i : Nat) := if i == inputAbs || i < 0xff00 then 0 else i
+
 def symbolRow (namePos p : Nat) (s : Symbol) : List Cell :=
-  [⟨p,4,namePos⟩,⟨p+4,1,s.info⟩,⟨p+5,1,s.other⟩,⟨p+6,2,s.shndx⟩,
+  [⟨p,4,namePos⟩,⟨p+4,1,s.info⟩,⟨p+5,1,s.other⟩,⟨p+6,2,sectionField s.shndx⟩,
    ⟨p+8,8,s.value⟩,⟨p+16,8,s.size⟩]
 
 def symbolCells (names : List Name) (p : Nat) (s : Symbol) : List Cell :=
@@ -125,7 +135,7 @@ def partLabels (j : Job) (p : Part) (index addr : Nat) : List Symbol :=
 def absolutes (j : Job) : List Symbol :=
   j.absolute.filterMap fun a =>
     if a.symbol.name.isEmpty then none
-    else some (label j a.symbol.name a.symbol.info shnAbs a.symbol.value a.symbol.size)
+    else some (label j a.symbol.name a.symbol.info inputAbs a.symbol.value a.symbol.size)
 
 def assignedLabel (j : Job) (a : Assignment) : Symbol :=
   label j a.name.bytes 16 a.index a.value 0
@@ -267,9 +277,28 @@ def allocatedHeader (s : AllocSection) : SectionHeader :=
   ⟨s.name,kind,s.flags,s.addr,s.file,s.size,
     s.link,0,s.alignment,if s.array.isSome then 8 else 0⟩
 
+/-- Allocate an auxiliary index row per symbol precisely when the
+allocated sections reach SHN_LORESERVE. The directory itself may need
+escapes earlier, because it includes non-allocated tables as well. -/
+def wide (t : OutputTables) : Bool := t.allocated.length ≥ 0xff00
+
+def count (t : OutputTables) := t.allocated.length + 4 + t.wide.toNat
+
+def encodable (t : OutputTables) :=
+  let n := t.allocated.length
+  t.count < 2^32 && t.symbols.all fun s => s.shndx == inputAbs || s.shndx ≤ n
+
+def firstHeader (t : OutputTables) : SectionHeader :=
+  {nullHeader with
+    size := if t.count < 0xff00 then 0 else t.count
+    link := if t.count-1 < 0xff00 then 0 else t.count-1}
+
+def indexName := ".symtab_shndx".toList.map Char.toNat
+
 def nameList (t : OutputTables) :=
   t.allocated.map AllocSection.name ++
-    [".symtab",".strtab",".shstrtab"].map (fun n => n.toList.map Char.toNat)
+    [".symtab",".strtab",".shstrtab"].map (fun n => n.toList.map Char.toNat) ++
+    (if t.wide then [indexName] else [])
 
 def symtab (t : OutputTables) : SectionHeader :=
   ⟨".symtab".toList.map Char.toNat,2,0,0,t.symoff,t.symbols.length*24,
@@ -281,10 +310,23 @@ def strtab (t : OutputTables) : SectionHeader :=
 def shstrtab (t : OutputTables) : SectionHeader :=
   ⟨".shstrtab".toList.map Char.toNat,3,0,0,t.shstr,(pool t.nameList).length,0,0,1,0⟩
 
-def headers (t : OutputTables) : List SectionHeader :=
-  nullHeader :: t.allocated.map allocatedHeader ++ [t.symtab,t.strtab,t.shstrtab]
+def indexStart (t : OutputTables) := (t.shstr + (pool t.nameList).length + 7) / 8 * 8
 
-def shoff (t : OutputTables) := (t.shstr + (pool t.nameList).length + 7) / 8 * 8
+def indexHeader (t : OutputTables) : SectionHeader :=
+  ⟨indexName,18,0,0,t.indexStart,t.symbols.length*4,t.allocated.length+1,0,4,4⟩
+
+def indexHeaders (t : OutputTables) := if t.wide then [t.indexHeader] else []
+
+def headers (t : OutputTables) : List SectionHeader :=
+  t.firstHeader :: t.allocated.map allocatedHeader ++
+    ([t.symtab,t.strtab] ++ t.indexHeaders ++ [t.shstrtab])
+
+def shoff (t : OutputTables) :=
+  t.indexStart + (if t.wide then (t.symbols.length*4+7)/8*8 else 0)
+
+def indexCells (t : OutputTables) :=
+  if t.wide then t.symbols.indexed.map fun (i,s) => Cell.mk (t.indexStart+i*4) 4 (sectionWord s.shndx)
+  else []
 
 def cellsWithHeaders (t : OutputTables) (headers : List SectionHeader) :=
   let strings := t.names
@@ -294,7 +336,7 @@ def cellsWithHeaders (t : OutputTables) (headers : List SectionHeader) :=
   let start := t.shoff
   let syms := t.symbols.indexed.flatMap fun (i,s) => symbolRow (symName.find s.name) (t.symoff+i*24) s
   let rows := headers.indexed.flatMap fun (i,s) => s.row (secName.find s.name) (start+i*64)
-  literalCells t.start t.attributes ++ syms ++ literalCells t.str (pool strings) ++ literalCells t.shstr (pool sections) ++ rows
+  literalCells t.start t.attributes ++ syms ++ literalCells t.str (pool strings) ++ literalCells t.shstr (pool sections) ++ t.indexCells ++ rows
 
 def cells (t : OutputTables) := t.cellsWithHeaders t.headers
 
@@ -319,7 +361,7 @@ def OutputTables.abi (t : OutputTables) (j : Job) (machine : Nat) : OutputTables
 
 @[inline] def directory (j : Job) (machine : Nat := 62) (flags : Nat := 0) : Directory :=
   let t := outputTables j
-  let count := t.allocated.length+4
+  let count := t.count
   let hdr := elfHeader t.osabi (target (layout j) j.start) (programs j).length t.shoff count 2 machine flags
   let ph := (programs j).indexed.flatMap fun (i,d) => programCells (64+i*56) d
   let tail := (t.abi j machine).cells

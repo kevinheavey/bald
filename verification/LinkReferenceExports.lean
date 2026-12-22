@@ -89,7 +89,7 @@ theorem winner_label (ok : prepare r = .ok j) (file : Executable j out)
     have m : c ∈ j.absolute := (parse_constants input c).mpr
       ⟨⟨idx,b,f,i,pos,read,row,abs,by change sym.kind ≠ 4; omega,rfl⟩,
         by change lookup j.source.input (fromSymbol idx i sym).key = _; rwa [(winner_origin ok win).1]⟩
-    refine ⟨label j sym.name sym.info shnAbs sym.value sym.size,
+    refine ⟨label j sym.name sym.info inputAbs sym.value sym.size,
       List.mem_append_left _ (List.mem_append_right _ (List.mem_filterMap.mpr ⟨c,m,?_⟩)),
       id,global,kind,(absolute_target ok model m).2.2.1.symm,rfl⟩
     simp [c,name]

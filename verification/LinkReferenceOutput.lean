@@ -23,10 +23,10 @@ private theorem header_names (ok : prepare r = .ok j) (h : SectionHeader)
     (h.name ∈ (outputTables j).nameList ∨ h.name = []) ∧ 0 ∉ h.name := by
   open OutputTables in
     simp only [headers,List.mem_append,List.mem_cons,List.not_mem_nil,or_false] at m
-  rcases m with (rfl | row) | rfl | rfl | rfl
-  · exact ⟨.inr rfl,by simp [OutputTables.nullHeader]⟩
+  rcases m with (rfl | row) | ((rfl | rfl) | idx) | rfl
+  · exact ⟨.inr rfl,by simp [OutputTables.firstHeader,OutputTables.nullHeader]⟩
   · obtain ⟨s,mem,rfl⟩ := List.mem_map.mp row
-    refine ⟨.inl (List.mem_append_left _ (List.mem_map_of_mem mem)),?_⟩
+    refine ⟨.inl (List.mem_append_left _ (List.mem_append_left _ (List.mem_map_of_mem mem))),?_⟩
     rcases List.mem_append.mp mem with payload | metadata
     · obtain ⟨out,inside,rfl⟩ := List.mem_map.mp payload
       exact output_name ok inside
@@ -44,8 +44,17 @@ private theorem header_names (ok : prepare r = .ok j) (h : SectionHeader)
     obtain rfl := List.mem_singleton.mp metadata
     change 0 ∉ LinkProperty.name
     decide
+  case inr.inl.inr =>
+    unfold OutputTables.indexHeaders at idx
+    split at idx
+    next wide =>
+      obtain rfl := List.mem_singleton.mp idx
+      refine ⟨.inl (List.mem_append_right _ (by simp [wide,OutputTables.indexHeader])),?_⟩
+      change 0 ∉ OutputTables.indexName
+      decide
+    contradiction
   all_goals
-    refine ⟨.inl (List.mem_append_right _ ?_),?_⟩
+    refine ⟨.inl (List.mem_append_left _ (List.mem_append_right _ ?_)),?_⟩
     all_goals simp only [OutputTables.symtab,OutputTables.strtab,OutputTables.shstrtab] <;> decide
 
 theorem read_header (ok : prepare r = .ok j) (image : Executable j b)
@@ -57,16 +66,12 @@ theorem read_header (ok : prepare r = .ok j) (image : Executable j b)
   obtain ⟨mem,valid⟩ := header_names ok h (List.mem_of_getElem? slot)
   have text := OutputTables.section_name cells space slot mem valid
   obtain ⟨_,addr,alignment,_⟩ := OutputTables.row cells slot
-  have index : number b 62 2 = t.allocated.length + 3 :=
-    headRead (c := ⟨62,2,(directory j).shnum-1⟩) image (by simp [elfHeader])
   have start : number b 40 8 = t.shoff :=
     headRead (c := ⟨40,8,(directory j).shoff⟩) image (by simp [elfHeader])
   have stride : number b 58 2 = 64 := headRead (c := ⟨58,2,64⟩) image (by simp [elfHeader])
   change readHeader b t.decoded i = _
   have atSlot : t.sections[i]? = some (h.sectionAt i) := OutputTables.section_slot slot
-  have names : sectionNames b = t.allocated.length+3 := by
-    have cap : t.allocated.length+4 < 0xff00 := (supported ok).2.1.2.1
-    rw [sectionNames,index,ite_eq_right (by simp; omega)]
+  have names : sectionNames b = t.count-1 := (directory_encoding image).2.1
   simp only [readHeader,OutputTables.decoded,names,OutputTables.shstrtab_slot,atSlot,
     start,stride,text,addr,alignment]
   rfl

@@ -96,7 +96,7 @@ The program table is constructed directly before encoding, without
 rewriting a previously linked ELF. -/
 def image (s : Spec) (j : Job) (ps : List Program) (machine flags : Nat) : Runtime.Image :=
   let t := tables s j
-  let count := t.allocated.length+4
+  let count := t.count
   let hdr := elfHeader t.osabi (target (placement s j) j.start) ps.length t.shoff count 2 machine flags
   let ph := ps.indexed.flatMap fun (i,d) => programCells (64+i*56) d
   let dir := Directory.mk (start s) t.start t.shoff count (hdr ++ ph) t.cells

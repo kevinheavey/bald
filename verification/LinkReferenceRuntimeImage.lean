@@ -77,14 +77,14 @@ def place (j : Job) (files : List ByteArray) : ResultOf Image := do
   let extra ← Frames.write endPos limit live
   let rows := tables j ts os xs ((h.map Header.vaddr).getD 0) (limit + (extra.size+7)/8*8)
   let t := { rows with allocated := rows.allocated ++ extra.sections ++ propertySections j.propertyBytes off }
-  let count := t.allocated.length+4
+  let count := t.count
   let ph : List Program := [Program.linear ⟨1,0,origin,body,body⟩ 4 page] ++
     h.toList.flatMap Tls.programs ++ normal.map (fun s => s.program) ++
     extra.programs ++ [Program.linear ⟨0x6474e551,0,0,0,0⟩ 6 16] ++ propertyPrograms j.propertyBytes off ++ notePrograms os
   let hdr := elfHeader t.osabi (target l j.start) ph.length t.shoff count
   let cells := ph.indexed.flatMap fun (i,d) => programCells (64+i*56) d
   let dir : Directory := ⟨body,limit,t.shoff,count,hdr ++ cells ++ literalCells off j.propertyBytes,extra.cells ++ t.cells⟩
-  need (endPos + extra.size < 2^47 && 56*ph.length ≤ 65536 && count < 0xff00 &&
+  need (endPos + extra.size < 2^47 && 56*ph.length ≤ 65536 && count < 2^32 &&
     dir.size ≤ Relr.Mapping.limit) "runtime image too large"
   return ⟨src,l,dir,live.map Frames.Live.span⟩
 

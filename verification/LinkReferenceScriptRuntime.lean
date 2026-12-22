@@ -115,7 +115,7 @@ def imageAt (j : Job) (os : List OutputSection) (ph : List Program)
   let parts := j.parts.filter fun x => !x.block.unwind
   let blocks := parts.map (Tls.lowerBlock (lookup j.source.input) tp ∘ Part.block) ++ frames.blocks
   let t := tablesAt j os off last
-  let count := t.allocated.length+4
+  let count := t.count
   let hdr := elfHeader t.osabi (target l j.start) ph.length t.shoff count
   let cells := ph.indexed.flatMap fun (i,d) => programCells (64+i*56) d
   let dir : Directory := ⟨first,last,t.shoff,count,hdr ++ cells ++ literalCells off j.propertyBytes,t.cells⟩
@@ -130,7 +130,7 @@ def place (j : Job) (src : String) (rs : List Frames.Record) : ResultOf Image :=
   need (decide (Valid j p)) "invalid script placement or non-linear TLS template"
   let frames ← ScriptFrames.render (outputs j p) (layout j p) rs
   let x := image j p frames
-  need (endAt j p < 2^47 && 56*(programs j p).length ≤ 65536 && x.dir.shnum < 0xff00 &&
+  need (endAt j p < 2^47 && 56*(programs j p).length ≤ 65536 && x.dir.shnum < 2^32 &&
     x.dir.size ≤ Relr.Mapping.limit) "runtime image too large"
   return x
 

@@ -653,7 +653,7 @@ structure Assignment where
 def Assignment.index (a : Assignment) :=
   match a.owner with
   | some o => o.index + 1
-  | none => shnAbs
+  | none => inputAbs
 
 theorem Assignment.nonzero (a : Assignment) : a.index ≠ 0 := by
   unfold index
@@ -686,7 +686,7 @@ structure LinkOptions where
   orphanPolicy : Option Relr.Dynamic.Script.OrphanPolicy := none
 
 def LinkOptions.assignmentIndex (opt : LinkOptions) (k : Nat) :=
-  ((opt.definitions.find? fun a => a.defn.key == k).map Assignment.index).getD shnAbs
+  ((opt.definitions.find? fun a => a.defn.key == k).map Assignment.index).getD inputAbs
 
 def LinkOptions.marked (opt : LinkOptions) (name : List Nat) :=
   opt.markers.any fun m => m.name.bytes == name

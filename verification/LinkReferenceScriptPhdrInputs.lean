@@ -1,6 +1,6 @@
 import LinkReferenceScriptPhdrProofs
 import LinkReferencePackedStorage
-import LinkReferenceDirectory
+import LinkReferenceIndexWords
 
 /-! Follow a selected contribution through the indexed section list
 and the inherited PHDRS tags to the same load that contains its bytes. -/
@@ -93,7 +93,7 @@ def SectionRead (s : Spec) (j : Job) (b : ByteArray) (z : Slot) : Prop :=
   let i := z.index + 1
   let pos := number b 40 8 + i * number b 58 2
   let h := OutputTables.allocatedHeader (Packing.linkedRow (rows s j) 0 z.output)
-  i < number b 60 2 ∧ readSection b 8 i pos = h.sectionAt i ∧
+  i < sectionCount b ∧ readSection b 8 i pos = h.sectionAt i ∧
     number b (pos+16) 8 = z.output.placed.addr ∧ number b (pos+48) 8 = z.output.placed.group.align ∧
     h.flags = z.part.flags &&& outputMask ∧
     h.kind = (if z.part.note then 7 else if z.part.zeroFill then 8 else LinkArrays.code z.output.row.array)
@@ -109,12 +109,12 @@ theorem input_section (ok : check s j machine flags b) (mem : z ∈ placed s j) 
   let t := tables s j
   let ps := table s (packed s j)
   have cell {c : Cell} (h : c ∈ elfHeader t.osabi (target (placement s j) j.start)
-      ps.length t.shoff (t.allocated.length+4) 2 machine flags) :=
+      ps.length t.shoff t.count 2 machine flags) :=
     disk.2 c (List.mem_append_left _ (List.mem_append_left _ h))
   have off : number b 40 8 = t.shoff := cell (c := ⟨40,8,t.shoff⟩) (by simp [elfHeader])
   have stride : number b 58 2 = 64 := cell (c := ⟨58,2,64⟩) (by simp [elfHeader])
-  have count : number b 60 2 = t.allocated.length+4 :=
-    cell (c := ⟨60,2,t.allocated.length+4⟩) (by simp [elfHeader])
+  have raw : number b 60 2 = countField t.count :=
+    cell (c := ⟨60,2,countField t.count⟩) (by simp [elfHeader])
   have limit := (List.getElem?_eq_some_iff.mp row).choose
   have lt : z.index < t.allocated.length := by
     simp only [t,tables,List.length_append,List.length_map]
@@ -127,10 +127,11 @@ theorem input_section (ok : check s j machine flags b) (mem : z ∈ placed s j) 
     rw [List.getElem?_append_left (by simpa using limit),List.getElem?_map,row]
     rfl
   have cells : Present b t.cells := (Present.append disk.2).2
+  have count := OutputTables.section_count cells (by rfl) off raw
   obtain ⟨found,addr,alignment,_⟩ := OutputTables.row cells slot
   refine ⟨position _ (List.mem_of_getElem? row),?_⟩
   simp only [SectionRead,off,stride,count]
-  refine ⟨by omega,found,addr,alignment,attr,?_⟩
+  refine ⟨by unfold OutputTables.count; omega,found,addr,alignment,attr,?_⟩
   simp only [OutputTables.allocatedHeader,Packing.linkedRow,OutputSection.row,zero,
     Packing.Group.note_eq member]
 
