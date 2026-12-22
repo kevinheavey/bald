@@ -102,13 +102,34 @@ def batch (x : TlsUse.Image) (root : Object) (libs : List Object) (o : Object) :
 
 def dest (x : TlsUse.Image) (s : CopySlot) := addr x.layout.spots ".bss" + s.offset
 
+/-- Resolve a symbol-valued callback in this scope. The winning
+definition must be an actual function in a loaded object. Check the
+same cell used by the ordinary relocation batch. -/
+def Callback (x : TlsUse.Image) (root : Object) (libs : List Object) (o : Object) (r : Record) :=
+  let os := root::libs
+  appRow x root o r = true ∧
+  ∃ ref ∈ Runtime.atIndex o r.index, ref.sym.bindLocal = false ∧ ref.sym.visibility = 0 ∧
+  ∃ w ∈ (Runtime.choose false (Runtime.entries os) ref.sym).toOption.join,
+    w.raw.info % 16 = 2 ∧ 0 < w.raw.shndx ∧ w.raw.shndx < 0xff00 ∧
+    (∃ d ∈ os, w.sym.owner = d.dir.soname ∧ w.sym.addr = d.src.bias+w.raw.value ∧
+      TlsCrt.Target d w.raw.value) ∧
+    (Runtime.lowerCell (Extended.config fun _ _ => 0) os [] o r).toOption =
+      some ⟨o.src.bias+r.offset,.data (Runtime.word w.sym.addr)⟩
+
+instance (x root libs o r) : Decidable (Callback x root libs o r) := by
+  unfold Callback TlsCrt.Target
+  infer_instance
+
+def callbackBound (x : TlsUse.Image) (root : Object) (libs : List Object) (o : Object) (r : Record) :=
+  decide (Callback x root libs o r)
+
 /-- Check callbacks at the load bias assigned to this particular
 provider as well as when admitting its original contents. -/
-def Callbacks (x : TlsUse.Image) (libs : List Object) :=
+def Callbacks (x : TlsUse.Image) (root : Object) (libs : List Object) :=
   ∀ o ∈ libs, o.dir.soname ∈ names x →
-    ∃ rs ∈ (Runtime.records o).toOption, TlsCrt.Valid o rs
+    ∃ rs ∈ (Runtime.records o).toOption, TlsCrt.Valid o rs (callbackBound x root libs o)
 
-instance (x libs) : Decidable (Callbacks x libs) := by unfold Callbacks; infer_instance
+instance (x root libs) : Decidable (Callbacks x root libs) := by unfold Callbacks; infer_instance
 
 structure Graph (x : TlsUse.Image) (root : Object) where
   files : List Object
@@ -121,7 +142,7 @@ structure Graph (x : TlsUse.Image) (root : Object) where
   exactOrder : (root::libs).map (·.dir.soname) = order
   compatible : libs.all (supported x (root::libs))
   separate : Runtime.separate (root::libs)
-  callbacks : Callbacks x libs
+  callbacks : Callbacks x root libs
 
 structure Scope (x : TlsUse.Image) (root : Object) extends Graph x root where
   bound : ∀ p ∈ x.job.imports.indexed, Bound x root libs p.1 p.2
@@ -144,7 +165,7 @@ def graph (x : TlsUse.Image) (root : Object) : Except String (Graph x root) := d
     (libs.all (supported x os))
     "incompatible ordinary TLS dependency"
   let ⟨separate⟩ ← Extended.require (Runtime.separate os) "overlapping dependency loads"
-  let ⟨callbacks⟩ ← Extended.require (Callbacks x libs) "invalid TLS library callbacks"
+  let ⟨callbacks⟩ ← Extended.require (Callbacks x root libs) "invalid TLS library callbacks"
   return ⟨files,read,inputs,order,queue,libs,rfl,actual,compatible,separate,callbacks⟩
 
 def check (x : TlsUse.Image) (root : Object) : Except String (Scope x root) := do

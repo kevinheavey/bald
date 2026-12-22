@@ -439,12 +439,30 @@ A provider linked with the GNU startup objects can have its own
 initialization and finalization routines. [The reader](../verification/LinkReferenceDynamicTlsCrt.lean)
 requires executable, file-backed targets for DT_INIT, DT_FINI and
 the entries of both arrays. The arrays must be disjoint, have matching
-size tags and use relative relocations, including packed RELR. Preinit
-belongs to the executable. The [proofs](../verification/LinkReferenceDynamicTlsCrtProofs.lean)
+size tags and use relative relocations (including RELR) or a function
+symbol with a zero addend. Preinit belongs to the executable. The [proofs](../verification/LinkReferenceDynamicTlsCrtProofs.lean)
 follow the records in the actual dependency order, recover each
 installed callback address at the assigned load bias and show that
 it survives other compatible writes and lazy calls. This checks the
 loader's destination. The effects of running the callbacks are external.
+
+A public constructor or finalizer can resolve to an earlier library.
+For a symbolic entry, the [scope check](../verification/LinkReferenceDynamicTlsScope.lean)
+follows the hash and version lookup and requires a function at an
+executable address in the winning object. With `--against`, [both
+scopes](../verification/LinkReferenceDynamicRuntimeInitializers.lean)
+must choose the same names, versions and owners in callback order.
+The [proof](../verification/LinkReferenceDynamicRuntimeInitializerProofs.lean)
+pairs each symbolic lookup by its position. Comparing local callback
+bodies requires the shared library's own inputs, as in the
+[startup comparison](#comparing-startup-callbacks).
+
+[The callback replay](../verification/link_dynamic_tls_callbacks.py)
+exchanges the order of two direct libraries and checks both outcomes.
+It also imports versioned callbacks through `--runtime`. Moving
+relocation records while preserving their destinations still passes.
+Exchanging the destinations changes the order of the callbacks and
+fails the comparison.
 
 The weak startup hooks for profiling, TM clone registration and
 finalization require a GLOB_DAT slot. Only `__cxa_finalize` can also

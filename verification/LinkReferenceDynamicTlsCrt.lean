@@ -2,8 +2,8 @@ import LinkReferenceDynamicProvider
 
 /-! Startup objects in x86-64 TLS providers. The dynamic loader calls
 DT_INIT and DT_FINI directly. Array addresses come from relative
-relocations, including packed RELR. Optional hooks have a separate
-contract from the provider's ordinary application imports. -/
+relocations, including packed RELR, or a dynamic function lookup.
+Optional hooks have a separate contract from ordinary imports. -/
 namespace LinkReference.Dynamic.TlsCrt
 open Relr.Elf Relr.Mapping
 open Relr.Dynamic (DynSym)
@@ -42,16 +42,20 @@ def Target (o : Image) (p : Nat) :=
 
 def Direct (o : Image) (tag : Nat) := ∀ p ∈ o.dir.ts.lookup tag, Target o p
 
-def Table (o : Image) (rs : List Record) (p n : Nat) :=
+/-- First check the physical relocation in the file. On reopening the
+complete application, require the actual function lookup as well. -/
+def Table (o : Image) (rs : List Record) (p n : Nat) (bound : Record → Bool) :=
   0 < n ∧ n%8 = 0 ∧ p%8 = 0 ∧ n/8 ≤ rs.length ∧
   (mapRange o.dir.ss o.src.bytes.size p n).isSome = true ∧
   ∀ i ∈ List.range (n/8), ∃ r ∈ rs,
-    r = Record.mk (p+8*i) 8 0 r.addend false ∧ Target o r.addend
+    (r = Record.mk (p+8*i) 8 0 r.addend false ∧ Target o r.addend) ∨
+    (r = Record.mk (p+8*i) 1 r.index 0 false ∧ 0 < r.index ∧
+      (∃ d ∈ o.raw[r.index]?, d.info % 16 = 2 ∧ d.visibility = 0) ∧ bound r = true)
 
-def ArrayAt (o : Image) (rs : List Record) (tag size : Nat) :=
+def ArrayAt (o : Image) (rs : List Record) (bound : Record → Bool) (tag size : Nat) :=
   match o.dir.ts.lookup tag, o.dir.ts.lookup size with
   | none, none => True
-  | some p, some n => Table o rs p n
+  | some p, some n => Table o rs p n bound
   | _, _ => False
 
 def Separate (o : Image) :=
@@ -64,14 +68,14 @@ def Published (o : Image) (p n : Nat) :=
   (o.dir.ts.lookup 25 = some p ∧ o.dir.ts.lookup 27 = some n) ∨
   (o.dir.ts.lookup 26 = some p ∧ o.dir.ts.lookup 28 = some n)
 
-def Valid (o : Image) (rs : List Record) :=
+def Valid (o : Image) (rs : List Record) (bound : Record → Bool := fun _ => true) :=
   Weak o ∧ o.dir.ts.lookup 32 = none ∧ o.dir.ts.lookup 33 = none ∧
-  Direct o 12 ∧ Direct o 13 ∧ ArrayAt o rs 25 27 ∧ ArrayAt o rs 26 28 ∧
+  Direct o 12 ∧ Direct o 13 ∧ ArrayAt o rs bound 25 27 ∧ ArrayAt o rs bound 26 28 ∧
   Separate o ∧
   ∀ e ∈ o.raw.indexed, hook o e.1 e.2 = true →
     ∃ r ∈ rs, r = Record.mk r.offset 6 e.1 0 false
 
-instance (o rs tag size) : Decidable (ArrayAt o rs tag size) := by
+instance (o rs bound tag size) : Decidable (ArrayAt o rs bound tag size) := by
   unfold ArrayAt Table Target
   split <;> infer_instance
 
@@ -79,7 +83,7 @@ instance (o) : Decidable (Separate o) := by
   unfold Separate
   split <;> infer_instance
 
-instance (o rs) : Decidable (Valid o rs) := by
+instance (o rs bound) : Decidable (Valid o rs bound) := by
   unfold Valid Direct Target Weak
   infer_instance
 

@@ -1,4 +1,5 @@
 import LinkReferenceDynamicRuntimeValues
+import LinkReferenceDynamicRuntimeInitializers
 
 /-! A mixed application can refer to an ordinary function or object
 in a library with or without TLS. Identify each request by name and
@@ -131,6 +132,7 @@ structure Agreement (p : Pair x b) where
   right : Group other p.right.obj
   order : left.order = right.order
   same : ∀ r ∈ requests x, Matches p left.libs right.libs r
+  callbacks : Initializers.Same left right
 
 def check (p : Pair x b) (inputs : List ByteArray) : Except String (Agreement p) := do
   let ⟨other,supplied⟩ ← Extended.witness (supply x inputs)
@@ -139,6 +141,7 @@ def check (p : Pair x b) (inputs : List ByteArray) : Except String (Agreement p)
   let ⟨order⟩ ← Extended.require (l.order = r.order) "different application dependency order"
   let ⟨same⟩ ← Extended.require (∀ a ∈ requests x, Matches p l.libs r.libs a)
     "different application binding, data or COPY source"
-  return ⟨inputs,other,supplied,l,r,order,same⟩
+  let ⟨callbacks⟩ ← Extended.require (Initializers.Same l r) "different TLS library callback binding"
+  return ⟨inputs,other,supplied,l,r,order,same,callbacks⟩
 
 end LinkReference.Dynamic.RuntimeCompare.Application

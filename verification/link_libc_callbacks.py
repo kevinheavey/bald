@@ -72,6 +72,13 @@ def corrupt(ref, data, options, packed):
         reject([(slot(tag, 2), "Q", word(a))])
         reject([(tags[tag]+8, "Q", value(tag)+1)])
         reject([(at(data, word(slot(tag, 2))), "B", 0)])
+    # Keep the guard load and store consistent, but put their byte
+    # inside an initializer relocation. It must be stable at startup.
+    routine = word(slot(26, 2))
+    q = routine + (4 if data.startswith(b"\xf3\x0f\x1e\xfa", at(data, routine)) else 0)
+    guard = value(25)+7
+    require(data[at(data, guard)] == 0, "expected an initially clear high byte")
+    reject([(at(data, q+2), "i", guard-(q+7)), (at(data, q+42), "i", guard-(q+47))])
     for tag in [12, 13]:
         reject([(tags[tag]+8, "Q", word(slot(25, 0)))])
         reject([(at(data, value(tag)), "B", 0)])
