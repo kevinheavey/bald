@@ -1,5 +1,18 @@
 const BLOCK: usize = 256;
 
+/// Spread a feature over all 32 bits. The factor is odd, so no two features
+/// meet, and the top bits of the products split machine code evenly.
+fn mix(feature: u32) -> u32 {
+    feature.wrapping_mul(0x9e37_79b1)
+}
+
+/// Which of `1 << bits` ranges a feature lies in; it grows with the feature.
+pub(super) fn shard(feature: u32, bits: u32) -> usize {
+    (feature >> (32 - bits)) as usize
+}
+
+/// The sorted distinct four-byte words at every offset of `bytes`, and its
+/// last three bytes, all mixed.
 pub(super) fn collect(bytes: &[u8]) -> Vec<u32> {
     // There are len-3 full words and three byte features (or only byte
     // features for short inputs). Reserve both so the tail never reallocates.
@@ -12,12 +25,12 @@ pub(super) fn collect(bytes: &[u8]) -> Vec<u32> {
         let span = &bytes[start..end + 3];
         let first = span[0];
         if uniform(span, first) {
-            values.push(u32::from_le_bytes([first; 4]));
+            values.push(mix(u32::from_le_bytes([first; 4])));
         } else {
-            values.extend(span.windows(4).map(|w| u32::from_le_bytes(w.try_into().expect("four-byte window"))));
+            values.extend(span.windows(4).map(|w| mix(u32::from_le_bytes(w.try_into().expect("four-byte window")))));
         }
     }
-    values.extend(bytes[words..].iter().map(|&byte| u32::from(byte)));
+    values.extend(bytes[words..].iter().map(|&byte| mix(u32::from(byte))));
     values.sort_unstable();
     values.dedup();
     values
@@ -31,16 +44,16 @@ fn uniform(span: &[u8], byte: u8) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{BLOCK, collect};
+    use super::{BLOCK, collect, mix};
     use std::collections::BTreeSet;
 
     fn oracle(bytes: &[u8]) -> Vec<u32> {
         let mut expected = BTreeSet::new();
         for word in bytes.windows(4) {
-            expected.insert(u32::from_le_bytes(word.try_into().unwrap()));
+            expected.insert(mix(u32::from_le_bytes(word.try_into().unwrap())));
         }
         for &byte in &bytes[bytes.len().saturating_sub(3)..] {
-            expected.insert(u32::from(byte));
+            expected.insert(mix(u32::from(byte)));
         }
         expected.into_iter().collect()
     }

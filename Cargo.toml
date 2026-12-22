@@ -126,7 +126,7 @@ bald-arm-symbol-state = { path = "crates/bald-arm-symbol-state", version = "16.0
 bald-atomic-write = { path = "crates/bald-atomic-write", version = "2.3.0" }
 bald-balanced-order = { path = "crates/bald-balanced-order", version = "3.0.0" }
 bald-balanced-order-types = { path = "crates/bald-balanced-order-types", version = "1.0.0" }
-bald-balanced-partition = { path = "crates/bald-balanced-partition", version = "1.0.0" }
+bald-balanced-partition = { path = "crates/bald-balanced-partition", version = "2.0.0" }
 bald-bb-jumps = { path = "crates/bald-bb-jumps", version = "9.0.0" }
 bald-bench-support = { path = "crates/bald-bench-support", version = "1.0.0" }
 bald-binary-read = { path = "crates/bald-binary-read", version = "1.2.0" }

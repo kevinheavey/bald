@@ -239,14 +239,17 @@ pub fn bin_finish<'link>(
         );
     }
     if opts.balanced_order.enabled() && !relocatable {
-        let mut order = bald_balanced_order::order(bald_balanced_order::Input {
-            files,
-            resolution,
-            placements: &placements,
-            outsecs: &outsecs.secs,
-            options: opts.balanced_order,
-            diagnostics,
-        })?;
+        let mut order = bald_balanced_order::order(
+            par,
+            bald_balanced_order::Input {
+                files,
+                resolution,
+                placements: &placements,
+                outsecs: &outsecs.secs,
+                options: opts.balanced_order,
+                diagnostics,
+            },
+        )?;
         bald_balanced_order::placement::place(
             &mut order,
             files,

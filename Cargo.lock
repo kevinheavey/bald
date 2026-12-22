@@ -1240,7 +1240,10 @@ dependencies = [
  "bald-layout-merge-types",
  "bald-layout-placement",
  "bald-layout-script-types",
+ "bald-par",
+ "bald-rayon",
  "bald-resolve-types",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 
@@ -1250,10 +1253,12 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-balanced-partition"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-libm",
- "rustc-hash",
+ "bald-par",
+ "bald-rayon",
+ "bald-test-support-par",
 ]
 
 [[package]]

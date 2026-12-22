@@ -4,13 +4,17 @@ include.workspace = true
 license.workspace = true
 repository.workspace = true
 description.workspace = true
-version = "1.0.0"
+version = "2.0.0"
 edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
 bald-libm.workspace = true
-rustc-hash.workspace = true
+bald-par.workspace = true
+rayon.workspace = true
+
+[dev-dependencies]
+bald-test-support-par.workspace = true
 
 [lints]
 workspace = true

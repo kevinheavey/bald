@@ -8353,6 +8353,45 @@ subprocess lifetimes taken from exec and `exit_group` events.
 - The forked host's `dlopen` takes 2-3 ms longer than an exec'd host's,
   with more samples in symbol lookup; not investigated further.
 
+## Costs of single ELF options (Ryzen 9 7950X3D, 2026-12-22)
+
+A sweep of about 90 options over the README Clang release link (100 ms, about
+117 MB of code), one or two at a time, against Mold 3.0 and LLD 23. Bald won
+every row that all three accept, but some options cost far more than their
+work. The sections below are the ones that were worth fixing.
+
+### Compression ordering (`--bp-compression-sort`)
+
+`--bp-compression-sort=function` took over two minutes on one thread. For
+each node of the left half, every refinement round walked the right half for
+a node whose exact swap would gain, and rounds had no limit, so the cost was
+quadratic in the 165,000 functions. LLD takes 28 s.
+
+The partition now works like LLVM's: a round computes each node's own gain,
+sorts both halves and swaps the best pairs at once. Counts and gains are
+dense arrays, a split passes its final counts to its halves as their totals,
+and utilities that one node or all nodes have leave the lists as the
+recursion goes. Large splits share their rounds between workers, small ones
+run whole on one. Numbering the byte substrings is parallel too. As in LLD,
+functions whose common substrings agree are placed next to each other first,
+and only one of them is partitioned.
+
+| link | order | before | now | LLD 23 | zstd size before | now | LLD |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Clang release | function + data | > 140 s | 3.1 s | 32.3 s | | 47.71 MB | 47.63 MB |
+| Godot release | function | 63.5 s | 1.9 s | 12.2 s | 32.85 MB | 32.92 MB | 32.80 MB |
+
+Sizes are of `.text`; unsorted it is 51.51 MB (Clang) and 35.09 MB (Godot).
+Things tried offline on the dumped Clang functions (seconds, zstd size):
+
+- Rounds per split: 5 gave 1.8 s / 39.93 MB, 8 2.3 / 39.66, 12 2.6 / 39.58,
+  24 3.7 / 39.55, 40 5.0 / 39.53. Twelve it is.
+- Ending a split's rounds when under 0.2-2% of its nodes move: worse than
+  fewer rounds at equal time.
+- Holding back 1/4 to 1/32 of the nodes per round: within 0.2%. Holding back
+  whole pairs is wrong: two halves with the same families in the same order
+  then trade equal nodes forever.
+
 ## Static bald-elf (Ryzen 9 7950X3D, 2026-12-18)
 
 Issue #47 asked whether a static bald-elf starts faster. bald-elf built
@@ -8737,4 +8776,3 @@ other job never stops. Reading the system's CPU ticks around each link
 (`host_statistics`) and dropping runs a fifth above the binary's own floor
 kept a third to two thirds of the runs. With 10-25 runs left the intervals are
 still 2-5% wide, so a gain under 3% needs 100 rounds and a control copy.
-
