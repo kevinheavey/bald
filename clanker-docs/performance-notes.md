@@ -8491,6 +8491,29 @@ link by name to find its few; it searches for those names instead.
 
 About 45 ms of the last is the clustering itself (`cdsort`).
 
+### Debug options (`--debug-names`, `--compress-sections`)
+
+A sweep of 30 options over Godot's debug link (575 ms) found two outliers.
+
+`--debug-names` read the whole output back into memory, 1.1 GB, before
+looking for a `.debug_names` section, which DWARF 4 inputs do not make. It
+maps the output now, as splitting off a debug file already did.
+
+`--compress-sections=.debug_str=zstd` expanded the fragment tables of the
+merged strings one after another. A giant link leaves them unexpanded until
+something reads them, normally the parallel write. They are expanded on the
+pool now and the strings still copied by one thread: gathering and sorting
+the 1.3 million fragments to copy them in parallel as well saved another 2%
+here but cost `--compress-debug-sections`, whose other sections keep the
+pool busy meanwhile, 1.2%.
+
+| link | option | before | after |
+|---|---|---:|---:|
+| Godot debug | `--debug-names` | 1056 ms | 576 ms |
+| Clang debug | `--debug-names` | 3.75 s | 2.04 s |
+| Godot debug | `--compress-sections=.debug_str=zstd` | 943 ms | 668 ms |
+| Clang debug | `--compress-sections=.debug_str=zstd` | 3.44 s | 2.38 s |
+
 ## Many ELF links at once (Ryzen 9 7950X3D, 2026-12-22)
 
 32 Clang release links, all started together or a few at a time (seconds for
