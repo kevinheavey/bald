@@ -29,7 +29,7 @@ import LinkReadyImage
 import LinkReadyOrder
 import LinkReadyTable
 import LinkArchiveImage
-import LinkArchiveSelected
+import LinkArchiveChosen
 import LinkDefiningWinner
 import LinkDefiningReplay
 import LinkDefiningSize
@@ -113,6 +113,15 @@ run_cmd do
       ``LinkReference.Archive.Cache.boundary_value, ``LinkReference.Archive.Cache.decode,
       ``LinkReference.Archive.Cache.dispatch,
       ``NameInputs.disabled, ``NameInputs.dispatched, ``link_dispatched,
+      ``LinkReference.Archive.Named.subset, ``LinkReference.Archive.named,
+      ``LinkReference.Archive.Hashes.physical, ``LinkReference.Archive.used,
+      ``LinkReference.Archive.Catalog.Fits.probe, ``LinkReference.Archive.assigned,
+      ``LinkReference.Archive.Catalog.Fits.slot, ``LinkReference.Archive.Unambiguous.same,
+      ``LinkReference.Archive.provider, ``LinkReference.Archive.start,
+      ``LinkReference.Archive.Mirrors.updateAt, ``LinkReference.Archive.Mirrors.recorded,
+      ``LinkReference.Archive.offered, ``LinkReference.Archive.absent, ``LinkReference.Archive.tested,
+      ``LinkReference.Archive.walking, ``LinkReference.Archive.extracted_files,
+      ``Dispatched.indexed, ``link_indexed,
       ``KeyNumbers.bald_resolve_types.shard_of_hash, ``LinkReference.Keys.routed,
       ``LinkReference.Keys.candidate_ok, ``LinkReference.Keys.hit_for,
       ``KeyNumbers.shard_offsets, ``LinkReference.Scatter.offsets,

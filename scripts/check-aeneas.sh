@@ -731,6 +731,8 @@ target_check() (
         LinkArchiveNames LinkArchiveImage NameKeys LinkArchivePolicy
         LinkArchiveCapture LinkArchiveStorage LinkArchiveRetrieve
         LinkArchiveCount LinkArchiveDispatch LinkArchiveSelected
+        LinkArchiveExternal LinkArchiveInput LinkArchiveState
+        LinkArchiveDemand LinkArchiveExtract LinkArchiveChosen
         LinkBatchProofs)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' \
         "$out"/{SymbolInput,RelaInput}/{Types,FunsExternal,Funs}.lean "$out"/ResolveTarget/{Types,Funs}.lean \

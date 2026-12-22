@@ -2680,8 +2680,8 @@ placements from the entry and relocation graph alone.
    needs no supplied keys or ranges and can use the callback alone.
    It assumes the shard, confirmation hash and length distinguish selected
    spellings. The host bounds cover record counts, the packed ordinal
-   and the reserved tag. Computing the hashes, gathering archive routes
-   and deciding provider flags remain separate steps.
+   and the reserved tag. Computing the hashes and deciding
+   provider flags remain separate steps.
 
    The [Rust reuse checks](../verification/aeneas/LinkArchivePolicy.lean)
    require the stored length to match and the number of ranges to
@@ -2705,6 +2705,26 @@ placements from the entry and relocation graph alone.
    published boundaries. Both keyed numbering and fallback supply
    the [fresh image](../verification/aeneas/LinkArchiveSelected.lean),
    including physical symbol reads and initialized section writes.
+
+   [Extraction](../verification/aeneas/LinkArchiveExtract.lean)
+   uses that same index before occurrence numbering. The
+   [directory](../verification/aeneas/LinkArchiveInput.lean)
+   takes the archive's external definitions in declaration order.
+   Decoding a key formed from ELF bytes recovers its original spelling.
+   A hit on ordinal `n` reads or updates [definition state](../verification/aeneas/LinkArchiveState.lean)
+   at `n - 1`. A miss cannot supply a member. The
+   [demand check](../verification/aeneas/LinkArchiveDemand.lean)
+   compares the request and candidate ordinals, checks archive order,
+   and filters weak references and ineligible COMMON upgrades.
+   Regular definitions come first. Each extraction promotes the
+   member's definitions before rescanning. In reference probe order,
+   this yields [the same selected files and fresh image](../verification/aeneas/LinkArchiveChosen.lean)
+   for either numbering path. [Every live demand](../verification/aeneas/LinkArchiveExternal.lean)
+   comes from a command root or a named ELF row. The proof assumes
+   distinct shard and stamp combinations for different external
+   names across the input, including unselected members. The hash
+   functions, provider flags and construction of the physical table
+   remain inputs.
 
    Within each file the [bucket proof](../verification/aeneas/LinkScatterRows.lean)
    gives each row a position from its shard and the number of earlier
@@ -3310,8 +3330,8 @@ symbol. All three addresses are checked in Lean, GNU ld and Bald images.
 
 The replay uses the reference's group membership, input order, section
 sizes, script requests, padding and permission runs. Parallel chunk
-formation, script evaluation, incremental reservations, gathering
-archive definition routes, concurrent file slot writes and parallel
+formation, script evaluation, incremental reservations, physical
+archive table construction, concurrent file slot writes and parallel
 assignment of resolution values remain outside the proof. Each file
 length plus eight must fit in the host's `usize`. The earlier catalog
 proofs require at most 2⁶⁴ entries. The physical-ID proof uses the
