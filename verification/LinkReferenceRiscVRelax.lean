@@ -114,18 +114,47 @@ structure Limits where
 def jumpHint (r : Fixup) :=
   r.relax && (r.code == 17 || r.code == 18 || r.code == 19)
 
+/-- Use the script evaluator's own constant folding. Expressions that
+still read a symbol, a section size or the location counter cannot
+supply a fixed address. -/
+def constantValue (t : Relr.Dynamic.Script.Tree) : Option Nat :=
+  match Relr.Dynamic.Script.fold false t with
+  | some (.atom s) => Relr.Dynamic.Script.literal false s
+  | _ => none
+
+/-- A script with only constant addresses, constant assignments and
+plain selectors cannot invert the order of two size estimates.
+Leave expressions such as SIZEOF and assignments within a section
+to the full encoder. A failed script plan would fall back to ordinary
+packing, so require both endpoint layouts to satisfy the script. -/
+def boundedPlacement (early late : Job) : Bool := Id.run do
+  let some src := late.options.script | return true
+  let some cs := Relr.Dynamic.Script.script src | return false
+  let fixed := fun t => (constantValue t).isSome
+  return cs.all (fun c =>
+    c.banks.isEmpty && c.bank.isNone && c.load.isNone && c.loadBank.isNone &&
+    c.address.all fixed && c.assignment.all fixed && c.minimum.all fixed &&
+    c.body.all (fun a => match a with
+      | .select _ => true
+      | _ => false)) && decide (ScriptFit early ∧ ScriptFit late)
+
 /-- For a fixed set of GOT bypasses, ordinary packing only adds sizes
 and rounds up to fixed alignments. Group order and load boundaries
 depend on permissions, names and alignment, never on edited sizes.
 Packing after removing even the mandatory bytes of all hinted fields
-gives a lower bound on each base. Scripts can compute addresses from
-sizes, so leave those cross-input choices to the complete encoder. -/
+gives a lower bound on each base. A constant script assignment
+resets both cursors to the same address. -/
+def placementBounds (j : Job) (rs : List Fixup) : Option (Layout × Layout) := do
+  let early := {j with parts := j.parts.map fun p =>
+    {p with size := p.size - room rs p.block.id}}
+  guard (boundedPlacement early j)
+  return (layout early,layout j)
+
 def limits (j : Job) (rs : List Fixup) : Limits := Id.run do
   let raw := Implicit.bounds j rs
-  if j.options.script.isSome || !rs.any jumpHint then return ⟨raw,[],[]⟩
-  let early := layout {j with parts := j.parts.map fun p =>
-    {p with size := p.size - room rs p.block.id}}
-  return ⟨raw,early,layout j⟩
+  if !rs.any jumpHint then return ⟨raw,[],[]⟩
+  let some (early,late) := placementBounds j rs | return ⟨raw,[],[]⟩
+  return ⟨raw,early,late⟩
 
 def transferFloor (j : Job) (rs : List Fixup) (lim : Limits) (r : Fixup) : Nat := Id.run do
   if !jumpHint r then return 0
@@ -134,7 +163,8 @@ def transferFloor (j : Job) (rs : List Fixup) (lim : Limits) (r : Fixup) : Nat :
   let src := room rs r.owner
   -- Within an input the base cancels, even for a scripted placement.
   if d.sectionId == r.owner then return widthFloor (delta - src) (delta + src)
-  if j.options.script.isSome || !j.parts.any (·.block.id == d.sectionId) then return 0
+  if lim.early.isEmpty || !(j.absoluteIds.contains d.sectionId ||
+      j.parts.any (·.block.id == d.sectionId)) then return 0
   let dst := room rs d.sectionId
   -- A section-relative addend names a moving coordinate. A regular
   -- symbol retains its numeric addend. Both move by at most dst.
@@ -153,12 +183,12 @@ private def propose (floor : Nat) (j : Job) (rs : List Fixup) (gp : Bool) (r : F
   else if r.code == 24 && !immediateLow j rs r then none
   else some {site := r, kept := n}
 
-/-- In the automatic executable layout a live input starts at or
+/-- In a checked executable layout a live input starts at or
 above 0x400000 and ends below 2^47. With no addend and no gp it
 cannot use x0 addressing or the signed six-bit C.LUI high part.
 External images can have a different base and still need auditing. -/
 def ordinaryAddress (j : Job) (r : Fixup) : Bool :=
-  j.options.script.isNone && !j.options.declaredFileHdr && r.addend == 0 &&
+  !j.options.declaredFileHdr && r.addend == 0 &&
     (lookup j.source.input gpKey).isNone &&
     (r.winner j).any fun d => !j.absoluteIds.contains d.sectionId &&
       j.parts.any fun p => p.block.id == d.sectionId && d.value ≤ p.size
@@ -216,11 +246,18 @@ theorem candidate_saving {j rs gp r e} (ok : candidate j rs gp r = some e) :
 
 def needed (address align : Nat) := (align - address % align) % align
 
+/-- Padding for a reservation of `width` bytes at `address`. LoongArch
+can limit it, and then keeps none past the limit. RISC-V always has
+zero in this field of an ALIGN row, which means no limit. -/
+def reserved (r : Fixup) (address width : Nat) :=
+  let n := needed address (boundary width)
+  if r.original != 0 && r.original < n then 0 else n
+
 def padRows (rs : List Fixup) :=
   (rs.filter (·.code == 43)).mergeSort fun a b => a.offset ≤ b.offset
 
 def padEdit (es : List Edit) (r : Fixup) : Edit :=
-  {site := r, kept := needed (shift es r.owner r.offset) (boundary r.width)}
+  {site := r, kept := reserved r (shift es r.owner r.offset) r.width}
 
 /-- Process padding in offset order. Each contribution begins at a
 multiple of its largest requested alignment, so earlier padding and
@@ -257,7 +294,7 @@ def remapTerm (j : Job) (move : Nat → Nat → Nat) (t : Term) : Term := Id.run
 
 def moveTerm (j : Job) (edits : List Edit) := remapTerm j (shift edits)
 
-/-- Private branch rows to a guarded island in the same contribution.
+/-- Private branch rows to a guarded island in this or another input.
 Like the site, the destination is expressed in input coordinates. -/
 def localBase := 0x20000
 
@@ -270,7 +307,7 @@ def moveFixup (j : Job) (edits : List Edit) (r : Fixup) : Fixup :=
     (moveTerm j edits ⟨e.site.code,e.site.operand,e.site.addend⟩, e.useGP)
   {r with
     relativeTo, offset := shift edits r.owner r.offset, width := (choice.map Edit.kept).getD r.width,
-    addend := if r.code ≥ localBase then ↑(shift edits r.owner r.addend.toNat) else term.addend,
+    addend := if r.code ≥ localBase then ↑(shift edits (r.islandOwner.getD r.owner) r.addend.toNat) else term.addend,
     more := r.more.map (moveTerm j edits), relax := choice.isSome}
 
 /-- Growth and relaxation use the same coordinate map for sections,

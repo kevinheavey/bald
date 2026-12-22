@@ -10,6 +10,17 @@ abbrev Definition := Nat × String × Rhs
 def writes (table : Table) (expected : List Definition) : Bool :=
   expected.all fun (pc, dest, value) => at? table pc dest == some value
 
+/-- A byte assignment on ImageMut borrows the image and calls
+IndexMut before the following block writes through the result. -/
+def imageByte (image index : String) : Rhs :=
+  .call "bald_parallel_write::image::{impl core::ops::index::IndexMut<usize, u8> for bald_parallel_write::image::ImageMut<'_0>}::index_mut"
+    [.move image .other,.move index .usize]
+
+def byteStore (t : Table) (pc : Nat) (ref image index : String) : Option Int := do
+  guard (writes t [(pc,image,.other "&mut (*_1)"),(pc,ref,imageByte image index)])
+  let .use (.int .u8 n) ← at? t (pc+1) ("(*" ++ ref ++ ")") | none
+  return n
+
 private def containsPath (path : List Char) : List Char → Bool
   | [] => false
   | c :: cs => path.isPrefixOf (c :: cs) || containsPath path cs

@@ -68,4 +68,19 @@ CAPTURE = """
             std::fs::write("obs-patch-before", &map[..]).unwrap();
             std::fs::write("obs-patch-plan", record).unwrap();
             eprintln!("BALD_PATCH {count}");
+            if std::path::Path::new("record-groups").is_file() {
+                use std::fmt::Write as _;
+                let mut headers = String::new();
+                for op in &operations {
+                    let (tag, output, slot, copies) = match op {
+                        ValidatedPatchOperation::Window(w) => ('w', w.output(), w.slot(), 1),
+                        ValidatedPatchOperation::Gaps(g) => ('g', g.output(), g.slot(), g.copies().len()),
+                        _ => panic!("unexpected operation in grouped capture"),
+                    };
+                    assert_eq!(output.as_range(), slot.as_range());
+                    let range = output.as_range();
+                    writeln!(headers, "{tag} {} {} {copies}", range.start, range.end).unwrap();
+                }
+                std::fs::write("obs-patch-groups", headers).unwrap();
+            }
         }"""

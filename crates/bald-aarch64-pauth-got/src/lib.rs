@@ -10,6 +10,7 @@ use bald_iplt_table::IpltTable;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::{Deletions, Placement};
 use bald_layout_types::DynsymMap;
+use bald_parallel_write::image::ImageMut;
 use bald_resolve_types::{Definition, Resolution};
 use std::cell::OnceCell;
 
@@ -96,7 +97,7 @@ pub fn requires_dynamic(got: &GotTable, resolution: &Resolution<'_>, files: &[Fi
 
 /// Schema is target-endian data even though AArch64 instructions are always LE.
 pub fn write_schemas(
-    output: &mut [u8],
+    output: &mut ImageMut<'_>,
     got: &GotTable,
     section_offset: usize,
     big: bool,

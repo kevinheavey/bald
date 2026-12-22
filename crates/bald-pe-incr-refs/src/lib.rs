@@ -259,10 +259,14 @@ pub fn has_addend(machine: u16, relocation: Reloc, data: &[u8]) -> bool {
     read_u32_le(data, at).is_none_or(|v| v & mask != 0)
 }
 
+/// Unwind tables, whose code addresses must follow a moved function's body,
+/// not the jump left at its public address: `.pdata` and `.xdata`, their
+/// per-function pieces (`.pdata$f`, GCC's `.pdata.startup`) and i386 MinGW's
+/// `.eh_frame`.
 pub fn unwind(name: &[u8]) -> bool {
-    [b".pdata".as_slice(), b".xdata"]
+    [b".pdata".as_slice(), b".xdata", b".eh_frame"]
         .iter()
-        .any(|prefix| name.strip_prefix(*prefix).is_some_and(|tail| tail.is_empty() || tail[0] == b'$'))
+        .any(|prefix| name.strip_prefix(*prefix).is_some_and(|tail| tail.is_empty() || matches!(tail[0], b'$' | b'.')))
 }
 
 #[cfg(test)]

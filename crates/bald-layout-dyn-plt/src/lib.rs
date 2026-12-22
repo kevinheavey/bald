@@ -209,7 +209,7 @@ pub fn configure_plt_relocations(
             relocations: rela_plt,
             header_size,
             entry_size,
-            ibt: entry_pads && (aarch64 || x86),
+            ibt: entry_pads && (aarch64 || x86 || arch.is_riscv()),
             header_ibt: ibt && (aarch64 || x86),
             pac: protection.pac && aarch64,
             retpoline,

@@ -518,7 +518,9 @@ pub fn post_process_debug_with_sources(
             tombstones,
         );
     }
-    let (working, mapped) = match separate_debug_file.and_then(|_| map_for_split(output)) {
+    // Without `.debug_names` in the inputs there is nothing to merge: look
+    // through a mapping before copying a large output to memory.
+    let (working, mapped) = match map_for_output(output) {
         Some((file, image)) => (Some(file), Some(image)),
         None => (None, None),
     };
@@ -580,6 +582,9 @@ pub fn post_process_debug_with_sources(
                 .map_err(|error| io_msg(error, format!("cannot rewrite {}", output.display())))?;
         }
         None if rewritten => {
+            // A rewritten image no longer borrows the file it replaces.
+            let image = image.into_owned();
+            drop(mapped);
             std::fs::write(output, &image)
                 .map_err(|error| io_msg(error, format!("cannot rewrite {}", output.display())))?;
         }
@@ -587,7 +592,10 @@ pub fn post_process_debug_with_sources(
             // The writer may retain the previous output's longer tail for an
             // index pass. Even when neither index is produced, finish sizing it.
             let end = elf_end(&image)?;
-            if image.len() as u64 > end {
+            let longer = image.len() as u64 > end;
+            drop(image);
+            drop(mapped);
+            if longer {
                 std::fs::OpenOptions::new()
                     .write(true)
                     .open(output)?
@@ -601,14 +609,14 @@ pub fn post_process_debug_with_sources(
 
 /// Borrow a large regular image from its working file. For a small image
 /// or when mapping fails, the ordinary fully buffered path still works.
-fn map_for_split(output: &std::path::Path) -> Option<(std::fs::File, memmap2::Mmap)> {
+fn map_for_output(output: &std::path::Path) -> Option<(std::fs::File, memmap2::Mmap)> {
     let file = std::fs::OpenOptions::new().read(true).write(true).open(output).ok()?;
     let meta = file.metadata().ok()?;
     if !meta.is_file() || meta.len() < 8 << 20 {
         return None;
     }
     // SAFETY: the linker owns the working file. The mapping is read-only
-    // and dropped before writing the program. The side file has its own
+    // and dropped before writing the output. The side file has its own
     // inode opened through the output transaction.
     let map = unsafe { memmap2::Mmap::map(&file) }.ok()?;
     Some((file, map))

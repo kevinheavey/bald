@@ -41,12 +41,13 @@ theorem published_label (ok : prepare r = .ok j) (file : Executable j out)
       have part := slot_part mem
       obtain ⟨_,_,_,_,parts⟩ := prepared ok
       have ordinary : (sym.binding = 1 ∨ sym.binding = 2 ∨ (sym.binding = 10 ∧ sym.kind = 1)) ∧ sym.kind ≤ 2 := by
-        rcases parts _ part with ⟨c,_,eq⟩ | ⟨_,_,_,sec,_,read,atSec,_,_,_,_,⟨_,parsed,real⟩,_⟩
+        rcases parts _ part with ⟨c,_,eq⟩ | ⟨_,_,_,sec,_,read,atSec,_,_,_,_,⟨_,parsed,cs,q,real,adjusted⟩,_⟩
         · rw [eq] at atSym
           obtain rfl := List.mem_singleton.mp atSym
           change (17 / 16 = 1 ∨ 17 / 16 = 2 ∨ (17 / 16 = 10 ∧ 17 % 16 = 1)) ∧ 17 % 16 ≤ (2:Nat)
           decide
-        rw [(part_labels (tables read) real).2] at atSym
+        rw [adjusted, show (Part.realign cs q).labels = q.labels from rfl,
+          (part_labels (tables read) real).2] at atSym
         obtain ⟨n,row⟩ := List.mem_iff_getElem?.mp (List.mem_filter.mp atSym).1
         rw [Array.getElem?_toList] at row
         have info := ((declarations parsed).bounds n sym row).1.resolve_left global

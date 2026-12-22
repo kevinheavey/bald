@@ -78,3 +78,152 @@ proofs, benchmarks, build tooling, SIMD implementations and their dispatch.
 It also excluded declarations such as `unsafe fn`, `unsafe impl` and
 function pointer types. Counts measure source sites, with no weighting for
 frequency, risk or number of operations within a block.
+
+## Changes since the snapshot
+
+The CSV still describes the snapshot, and is well out of date: a recount in
+December 2026 found about 610 production blocks where it lists 1,144. All 33
+`shared-helper-review` blocks and nearly all with a suggested change are gone.
+Read the current code before planning from a row. A later pass removed ten more blocks:
+
+- **Relaxed atomics for scattered `u32`s** (IDs 251, 253, 468, 490, 930, 931
+  and 934). Allocate `zeroed_vec::<AtomicU32>`, store with `Relaxed`, then
+  collect `into_inner`. The store is a plain `mov` plus a bounds check, and
+  on x86-64 the collect only moves the vector header. ICF partitioning, GNU
+  hash ordering and PDB deduplication matched the old code within the noise
+  of an old-against-old control (four threads, up to a million items). The
+  veneer planner's routes use the same pattern and were not timed. This
+  needs a vector allocated for the scatter: `Atomic*::from_mut_slice`, which
+  would cover borrowed `&mut [u32]`, is unstable in Rust 1.100.
+- **Safe splitting.** Per-file cursor rows use `chunks_mut`, and the ascending
+  ranges a reused output clears use `split_at_mut`. Neither was timed.
+- **`GcFileEdges::built`** (ID 229) is safe to call. Its readers all index
+  with bounds checks, so its conditions concern correctness, not memory.
+
+Tried and rejected: splitting the PDB global record stream into contiguous
+parts (IDs 932 and 933). With 400,000 publics and four threads, writing the
+records took about 7% longer with 4,096-record parts and 4% with 512.
+A second try with 1,024-record parts took about 46% longer with two threads
+(four-thread runs were too noisy to rank). Also rejected: one checked
+`occupant` accessor for the long-fragment merge table, which made growing the
+table 8-9% slower.
+`MaybeUninit::write_filled` would replace a few fill-then-assume blocks once
+it is stable.
+
+**Fixed: overlapping `&mut` to the output image.** The concurrent writers in
+`bald-output`, Mach-O relocation and Mach-O optimization hints used to give
+each worker `&mut [u8]` over the whole image. Their writes were disjoint, but
+the references overlapped, which is undefined behavior. Workers now hold a
+`bald_parallel_write::image::ImageMut`, which is indexed by file offset and
+borrows only the range each access names. `SharedMut::as_mut_slice` is gone;
+do not bring it back. `ImageMut` has no open-ended indexing, because
+`image[at..]` would borrow bytes that belong to other workers.
+
+The type does not check that workers stay apart, so that remains the caller's
+claim in each `SAFETY` comment. To test it, record every range taken through
+`ImageMut` and `SharedMut` per worker, then look for overlaps where either
+side writes. Doing that over 50 of the end-to-end test targets checked about
+19,500 parallel write passes (ELF, Mach-O relocation and Mach-O hints) and
+found no overlap. A scripted `.got` that also holds `.got.plt` is the closest
+case: the GOT writer borrows its whole section, which ends where the PLT
+slots begin.
+
+**Shared stable scatter.** `bald_bucket_sort::distribute_stable` is a safe,
+parallel counting scatter that remembers each item's bucket, so a callback
+that changes its answer cannot misplace a write. PDB global records use it in
+place of their own copy. Against that copy, with 2 and 4 threads, one million
+records took 30-40% less time and 100,000 took 18% less to 4% more; the whole
+hash stream took 3-12% less. Do not
+move these two over without a new idea, as both reuse a buffer or a compact
+category table:
+
+- `bald-pe-section-order`'s radix pass: 57-74% slower at a million
+  contributions, and 14-25% slower when written as safe split slices.
+- `bald-output-reloc-order`'s partition: 19-123% slower at a million records.
+
+Mach-O section copies now split the image by output section, and ARM thunk
+naming decodes each winner's rank instead of scattering names. Both are safe
+code with the same parallel units. `bald_layout_placement::apply_folds` stays
+unsafe: splitting by file would run one large LTO object's folds serially.
+
+**Filling a reserved tail in parallel.** `bald_fill_regions::append` and
+`append_pair` replace the repeated "reserve, split the spare capacity, fill,
+`set_len`" sequence. A callback must return its region filled, and only
+`Region::finish` makes that value, after checking the count. DSO key lists,
+dynamic symbol names, Mach-O link-edit data and string tables, large PDB
+streams, large type streams and extraction rows use it. Dynamic symbol names,
+Mach-O string tables, PDB streams and a model of the extraction rows measured
+level; the other three were not timed. Two places keep their own copy because the helper made them slower:
+
+- `bald-eh-frame`'s fragment list: 3-7% slower.
+- `bald-symbol-insertion`'s keys and entries: 10-20% slower when the parts
+  hold about 20 symbols, level at 200.
+
+**Fixed: a lazy relocation table could outlive its rows.**
+`LazyRelocations::decoded` took the storage as an argument and kept the rows'
+address without a lifetime. The type is covariant, so safe code could view a
+table at a shorter lifetime, decode it into a storage that then died, and read
+the dead rows through the original. The one production caller always passed the
+object's own storage. The table now holds its storage. A raw address kept
+behind an erased lifetime must come from something the same value borrows.
+
+**Packed slices, resolver slots and callbacks.** Three changes confine unsafe
+code to one place each:
+
+- `bald_global_name::ShortBytes` keeps a pointer and its 32-bit length in one
+  packed 12-byte value, so reading it back is safe. It replaces `NamePtr`,
+  whose callers passed the length to an unsafe getter. `Global`, `MergeWrite`
+  and `DedupEntry` keep their sizes.
+- `bald_parallel_write::atomic_u32s` views a borrowed `&mut [u32]` as relaxed
+  atomics. Symbol resolution uses it for each file's global slots.
+- `bald-lto`'s callback context holds ordinary `&mut` references. Only
+  `with_active_context` dereferences a raw pointer. Its closures must not call
+  back into the plugin, because a nested callback would borrow the same state.
+
+Linking 300 and 1,609 Rust libraries took the same time as before within the
+noise of the runs (about 2.5% for the smaller link), with identical output.
+CREL decoding, where one `assume_init_ref` now serves both record forms, also
+measured level.
+
+**Not done: a safe wrapper for read-only file mappings.** About 55 sites map a
+file with `Mmap::map`. A safe function would hide the condition, not meet it:
+another process can still change or truncate the file, and each site's `SAFETY`
+comment gives its own reason why that does not happen.
+
+**Standard types in place of raw calls.** Windows code uses `OwnedHandle`,
+`std::io::pipe`, `File` and the standard streams' `as_raw_handle` where it
+called `CreatePipe`, `ReadFile`, `WriteFile`, `CreateFileW`, `GetStdHandle`
+and `CloseHandle`. The early-exit handoff was compared with the old code under
+Wine: same output and exit codes, and the first process still returns while its
+worker lives. `OutputRange` has only a checked constructor, serial and parallel
+arena prefaulting keeps its store with `black_box`, and the CTF and
+STABS edits retain their section overrides through one function.
+`UninitVec::prefault` had no callers and is gone. ELF links of 60, 300 and
+1,610 Rust libraries showed no difference from the old code, with identical
+output; the largest was noisy (medians within 0.2% over 94 rounds).
+
+**One reader per LLVM export.** `bald_dynamic_library::exports` holds the
+signatures several crates used to repeat. `RuntimeString` reads the version
+and identity strings, `RuntimeSymbols` reads libLTO's runtime-symbol list
+(LLVM 19's is unusable), and `callback_parts` decodes a helper callback's
+state and bytes. `optional_symbol!` is the one cast from a looked-up address,
+and `symbol!` uses it. The gold plugin's version query borrows a
+`DynamicLibrary`, not a raw handle. The C API code generator reads modules
+through `bald_llvm_lto_core::Module`. It already holds the LLVM turn, which is
+not re-entrant, so it calls `parse_metadata_within`; `parse_metadata` there
+would wait for ever. Each runs a few times per link or once per module.
+LLVMgold links of 40 generated C modules, with the relink cache off, took the
+same time as before (full LTO 0.98 s, ThinLTO 0.34 s) with identical output.
+The C API route was not timed.
+
+Tried and rejected: zeroed slots in the long-fragment merge table, which make
+its two `assume_init_ref` calls safe. Filling 32 tables with Bald's allocator
+took 14-127% longer up to 1,024 entries of capacity, 23% at 4,096 and 3-8% at
+16,384. It was level only at 100,000.
+
+**Looked at and left.** Most remaining raw `libc` calls have no safe wrapper
+in `nix` or `rustix` that keeps their behavior; read the comment beside each
+first. Veneer binning could use `distribute_stable` only by first copying
+every call into one flat list. Filling resolver shards with placeholder
+globals would remove three blocks but write each 48-byte global twice.
+Neither was timed.

@@ -27,7 +27,7 @@ private def readFixups (arch : Backend) (idx : Nat) (b : ByteArray) (f : FileInf
         if number b (p+12) 4 != 0 then markers := (← readMarker idx b f p) :: markers
         continue
       let a := LinkLayout.signed64 (number b (p+16) 8)
-      let width ← arch.span code a b (sec.start+off) (sec.size-off)
+      let width ← arch.span code (number b (p+12) 4 != 0) a b (sec.start+off) (sec.size-off)
       need (off + width ≤ sec.size) "out-of-section relocation"
       let ref ← if number b (p+12) 4 == 0 then pure none
         else some <$> readMarker idx b f p
@@ -55,7 +55,7 @@ private def readFixups (arch : Backend) (idx : Nat) (b : ByteArray) (f : FileInf
         hint := true
       let orig := arch.original code b (sec.start+off) width
       rows := ⟨sec.index + LinkIndex.stride * idx,off,code,ref,a,orig,width,
-        hint || arch.extend code,number b 48 4,[],none,none⟩ :: rows
+        hint || arch.extend code,number b 48 4,[],none,none,none⟩ :: rows
   return (rows.reverse,markers.reverse)
 
 def readObject (arch : Backend) (rs : Packing.ScriptLayout.Rules) (idx : Nat) (b : ByteArray) :
@@ -85,7 +85,7 @@ def readObject (arch : Backend) (rs : Packing.ScriptLayout.Rules) (idx : Nat) (b
     let literals := if sec.kind == 8 then [] else Literals.collect b sec id rs
     let block : Block := ⟨md.object,id,literals,retainedFlag sec,false,markers ++ (rs.flatMap Fixup.terms).filterMap Term.operand,none⟩
     let labels := f.symbols.toList.filter fun sym => sym.sect == sec.index && !sym.name.isEmpty
-    parts := Part.mk block sec.size sec.flags (sec.kind == 8) name (number b (header+48) 8) labels sec.stride [] false :: parts
+    parts := Part.mk block sec.size sec.flags (sec.kind == 8) name (number b (header+48) 8) labels sec.stride [] false none :: parts
     fixups := (rs.map fun r => {r with flags := arch.siteFlags labels r.offset r.flags}) :: fixups
   return (⟨md.object,parts.reverse,constants idx f⟩,fixups.reverse.flatten,frames.reverse.flatten)
 

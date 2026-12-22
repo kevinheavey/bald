@@ -44,10 +44,21 @@ structure Globals where
   absolute : List Nat
   banks : List Relr.Dynamic.Region.Memory
   surveying : Bool := false
+  overlayMembers : List String := []
 
 def globals (j : Job) (cs : List Script.Command) : Globals :=
   ⟨(imports cs false).filterMap fun s =>
-     (lookup j.source.input (key (s.toList.map Char.toNat))).map (s,·),j.absoluteIds,Script.configured cs,false⟩
+     (lookup j.source.input (key (s.toList.map Char.toNat))).map (s,·),j.absoluteIds,Script.configured cs,false,j.options.overlayMembers⟩
+
+/-- The first overlay member enters its bank normally. Subsequent
+members reuse the base and can only increase the peak cursor. -/
+def Globals.spend (ctx : Globals) (e : Script.Env) (c : Script.Command) (a stop : Nat) :
+    Option (List Region.Memory) := do
+  if !ctx.overlayMembers.contains c.name then return ← Script.spend e c a stop
+  let some m ← Script.selection e c | return e.banks
+  let (n,err) := Region.place m.bank m.cur ⟨a,stop-a,true,true,e.lld⟩
+  guard (!err && m.bank.origin ≤ a && a ≤ stop && stop ≤ m.bank.stop && n == max m.cur stop)
+  return Region.assign e.banks m.name n
 
 def Globals.start (ctx : Globals) (size : Nat) : Script.Env :=
   let fixed := ctx.winners.filter fun x => ctx.absolute.contains x.2.sectionId

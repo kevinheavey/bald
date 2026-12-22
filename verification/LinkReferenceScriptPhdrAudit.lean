@@ -50,6 +50,31 @@ def matchesAt (b : ByteArray) (extra : Bool) (i : Nat) (p : Program) :=
   a.physical == p.physical && (x.offset == y.offset || ((y.kind == 1 || y.kind == 7) && y.filesz == 0)) &&
   x.filesz == y.filesz+extension && x.memsz == y.memsz+extension
 
+/-- With an AT override on the LOAD only, GNU ld uses the translated
+physical addresses for the note views too. LLD uses the section LMA.
+Translation is permitted only for a complete view of the same file
+bytes inside the declared read-only load. -/
+def NoteOwner (p : Program) (row : Relr.Dynamic.Region.Decl × Program) :=
+  let h := row.2.segment
+  let t := p.segment
+  row.1.kind = 1 ∧ row.1.addr = some row.2.physical ∧ h.kind = 1 ∧ row.2.flags = 4 ∧
+    h.vaddr ≤ t.vaddr ∧ t.vaddr + t.filesz ≤ h.vaddr + h.filesz ∧
+    t.offset = h.offset + (t.vaddr-h.vaddr)
+
+instance (p row) : Decidable (NoteOwner p row) := by unfold NoteOwner; infer_instance
+
+def noteAddress (s : Spec) (ps : List Program) (gnu : Bool) (p : Program) :=
+  if gnu && noteKind p.segment.kind then
+    match (s.decls.zip ps).find? (fun row => decide (NoteOwner p row)) with
+    | some (_,q) => {p with physical := q.physical + (p.segment.vaddr-q.segment.vaddr)}
+    | none => p
+  else p
+
+/-- Select the convention once for the entire program table. The
+ordinary NOTE, GNU property NOTE and PT_GNU_PROPERTY must agree. -/
+def matchesDeclared (s : Spec) (ps : List Program) (b : ByteArray) (extra gnu : Bool) :=
+  ps.indexed.all fun (i,p) => matchesAt b extra i (noteAddress s ps gnu p)
+
 def audit (s : Spec) (j : Job) (b : ByteArray) : ResultOf Unit := do
   let extra := hasAttributes s.decls b
   need (Stripped.bounded b && number b 32 8 == 64 && number b 56 2 == s.decls.length+extra.toNat)
@@ -57,7 +82,7 @@ def audit (s : Spec) (j : Job) (b : ByteArray) : ResultOf Unit := do
   need (!extra || attributes b s.decls.length) "invalid RISC-V attributes segment"
   let (s,xs) ← recover s j b
   need (decide (Valid s xs)) "invalid PHDRS membership"
-  need ((table s xs).indexed.all fun (i,p) => matchesAt b extra i p) "declared program header mismatch"
+  need ([false,true].any (matchesDeclared s (table s xs) b extra)) "declared program header mismatch"
 
 /-- Assignments, generated data and final relocations must all
 observe the same mapping of the ELF header and section boundaries. -/

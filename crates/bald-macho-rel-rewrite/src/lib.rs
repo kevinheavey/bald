@@ -10,7 +10,7 @@ use bald_macho_rel_support::{OutSect, field_is_plain_integer, is_subtractor};
 use bald_macho_types::{
     ARM_NORMALIZED_SCATTERED, ARM_RELOC_BR24, ARM_RELOC_HALF, ARM_RELOC_HALF_SECTDIFF, ARM_RELOC_LOCAL_SECTDIFF,
     ARM_RELOC_PAIR, ARM_RELOC_SECTDIFF, ARM_RELOC_VANILLA, ARM_THUMB_32BIT_BRANCH, ARM_THUMB_RELOC_BR22,
-    ARM64_RELOC_ADDEND, RelocationInfo,
+    ARM64_RELOC_ADDEND, N_ARM_THUMB_DEF, Nlist64, RelocationInfo,
 };
 use bald_ragged_table::RaggedTable;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -26,7 +26,11 @@ pub fn rewrite(
     folded: &FxHashSet<AtomId>,
     out: &mut [OutSect],
     out_number: &[u32],
-    (symbol_map, kept_losers): (&RaggedTable<Option<OutputSymbolId>>, &FxHashMap<InputSymbolId, OutputSymbolId>),
+    (symbol_map, kept_losers, symbols): (
+        &RaggedTable<Option<OutputSymbolId>>,
+        &FxHashMap<InputSymbolId, OutputSymbolId>,
+        &[Nlist64],
+    ),
     reuse: Option<&bald_relink_reuse::Session>,
 ) -> Result<()> {
     for (object_index, object) in objects.iter().enumerate() {
@@ -69,6 +73,8 @@ pub fn rewrite(
                     address,
                     self_delta,
                     output_index: placement.out_sec,
+                    drops_thumb_bit: arch == Arch::Arm
+                        && drops_thumb_bit(object, relocation, &symbol_map[object_index], symbols),
                 };
                 if arch == Arch::Arm
                     && (arm_pair_lead(relocation_type)
@@ -101,6 +107,9 @@ pub fn rewrite(
                             kept_losers.get(&InputSymbolId::new(ObjectId::from_usize_unchecked(object_index), symbol))
                         })
                         .flatten();
+                    if site.drops_thumb_bit {
+                        arm_field(site, out, relocation.field_width())?[0] &= !1;
+                    }
                     rewrite_external(
                         object,
                         ObjectId::from_usize_unchecked(object_index),
@@ -160,6 +169,30 @@ struct SectionRelocation<'a> {
     address: u64,
     self_delta: u64,
     output_index: OutputSectionId,
+    drops_thumb_bit: bool,
+}
+
+/// An address field naming a Thumb function its own object defines holds the
+/// Thumb bit. When another object's ARM copy of that weak function is kept,
+/// the bit would be read back as an addend, so it has to go.
+fn drops_thumb_bit(
+    object: &MachoObject,
+    relocation: &RelocationInfo,
+    symbol_map: &[Option<OutputSymbolId>],
+    symbols: &[Nlist64],
+) -> bool {
+    if !relocation.is_extern()
+        || relocation.pcrel()
+        || !matches!(relocation.r_type(), ARM_RELOC_VANILLA | ARM_RELOC_HALF)
+    {
+        return false;
+    }
+    let index = SymbolId::from_raw(relocation.symbolnum()).index();
+    let is_thumb = |symbol: &Nlist64| symbol.is_defined_sect() && symbol.n_desc & N_ARM_THUMB_DEF != 0;
+    object.symbols.get(index).is_some_and(is_thumb)
+        && (symbol_map.get(index).copied().flatten())
+            .and_then(|kept| symbols.get(kept.raw() as usize))
+            .is_some_and(|kept| !is_thumb(kept))
 }
 
 fn rewrite_section(
@@ -181,6 +214,7 @@ fn rewrite_section(
         address,
         self_delta,
         output_index,
+        ..
     } = site;
     let Some(target_section_id) = InputSectionId::from_macho_ordinal(relocation.symbolnum()) else {
         bail!(
@@ -495,7 +529,7 @@ fn rewrite_arm_pair(
         let thumb = relocation.length() & 2 != 0;
         let immediate = u32::from(arm_mov_imm(word, thumb));
         let value = if upper { (immediate << 16) | other } else { (other << 16) | immediate };
-        let value = value.wrapping_add(correction);
+        let value = value.wrapping_add(correction) & if site.drops_thumb_bit { !1 } else { !0 };
         let immediate = if upper { value >> 16 } else { value };
         let other = if upper { value & 0xffff } else { value >> 16 };
         (arm_set_mov_imm(word, thumb, immediate as u16), other)

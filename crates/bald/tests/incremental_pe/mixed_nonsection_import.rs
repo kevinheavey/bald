@@ -82,7 +82,8 @@ fn mixed_nonsection_providers_coalesce_select_retire_and_restore_imports() {
                                 "{} generation={generation} {variant} absolute_first={absolute_first}: loader import membership",
                                 target.target
                             );
-                            let size = one.into_iter().chain(two).max();
+                            // As in GNU ld, an absolute definition replaces the COMMONs.
+                            let size = if absolute.is_some() { None } else { one.into_iter().chain(two).max() };
                             old_span = fx.check_generation(
                                 &variant,
                                 generation,

@@ -13,6 +13,7 @@ from link_reference_layout import loads
 from link_reference_script_symbols import symbol_offset
 from link_reference_tools import assemble, at, execute, require, run, symbols
 from link_pic_strip import check_stripping
+from link_pic_script_pie import check_script_pie
 
 
 def section(data, name):
@@ -367,7 +368,7 @@ def at_bias(data, bias):
     count, = struct.unpack_from("<H", data, 56)
     for i in range(count):
         off = phoff + 56*i
-        if struct.unpack_from("<I", data, off)[0] in (1, 2, 4, 0x6474e553):
+        if struct.unpack_from("<I", data, off)[0] in (1, 2, 4, 7, 0x6474e550, 0x6474e553):
             addr, = struct.unpack_from("<Q", data, off+16)
             struct.pack_into("<QQ", image, off+16, addr+bias, addr+bias)
     path = Path("biased")
@@ -513,14 +514,30 @@ def static_pie(ref, others):
     at_bias(data, 0x2000000000)
     run(ref, "--audit", "simple", "-static-pie", simple)
     no_labels(ref, data, ["-static-pie", simple], [16, 24])
-    run(ref, "-o", "failed", "--runtime", "-static-pie", simple, failure="combined runtime")
-    Path("script.ld").write_text("SECTIONS { .text : { *(.text) } }")
-    run(ref, "-o", "failed", "-T", "script.ld", "-static-pie", simple, failure="PIE with scripts")
+    link(ref, "simple-runtime", ["--runtime", "-static-pie", simple], 42)
+    Path("script.ld").write_text("SECTIONS { .text 0x450000 : { *(.text) } }")
+    _, labels = link(ref, "script-plain", ["-T", "script.ld", "-static-pie", simple], 42)
+    require(labels["_start"][0] == 0x450000, "scripted PIE entry")
+    Path("simple-pie.ld").write_text("""
+      SECTIONS {
+        .text 0x410000 : { *(.text) }
+        .dynstr 0x420000 : { *(.dynstr) }
+        .dynsym : { *(.dynsym) }
+        .hash : { *(.hash) }
+        .dynamic 0x430000 : { *(.dynamic) }
+      }
+    """)
+    args = ["-T", "simple-pie.ld", "-static-pie", simple]
+    plain, names = link(ref, "simple-script", args, 42)
+    require(struct.unpack_from("<Q", plain, 24)[0] == names["_start"][0] == 0x410000 and
+            not list(named_sections(plain, ".pic.start")), "unexpected scripted bootstrap")
+    at_bias(plain, 0x40000000)
+    run(ref, "--audit", "simple-script", *args)
+    no_labels(ref, plain, args, [16, 24])
     for source, reason in [
         (".long value", "absolute 32-bit"),
         (".quad value", "writable pointer"),
         (".long fixed - .", "PC-relative use"),
-        (".data; .balign 8192; .byte 1", "page alignment"),
     ]:
         bad = assemble("bad", ".globl _start; _start: nop; " + source)
         run(ref, "-o", "failed", "-static-pie", "--defsym=fixed=1", bad, value, failure=reason)
@@ -560,7 +577,9 @@ def compiler(ref, others, cc):
     require(any(int(lo, 16) == syms["calculate"][0] < int(hi, 16) for lo, hi in ranges),
             "relocated frame does not cover calculate")
     require(len(decode_relr(data)) == 2, "missing compiler pointer")
-    run(ref, "-o", "failed", "--eh-frame-hdr", "-static-pie", *args, failure="combined runtime")
+    indexed, _ = link(ref, cc + "-indexed", ["--eh-frame-hdr", "-static-pie", *args], 42)
+    require(section(indexed, ".eh_frame_hdr")[2] == 20, "wrong number of live FDEs")
+    at_bias(indexed, -0x200000)
     at_bias(data, 0x100000000)
 
 
@@ -859,6 +878,8 @@ def main():
         lazy_members(ref, others)
         bindings(ref, others)
         static_pie(ref, others)
+        links, edits = check_script_pie(ref, others, at_bias, section, without_tables)
+        print(f"Scripted PIE passed {links} external audits and {edits} damage repairs")
         compiler(ref, others, "gcc")
         if shutil.which("clang"):
             compiler(ref, others, "clang")

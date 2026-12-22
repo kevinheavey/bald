@@ -7,7 +7,7 @@ use bald_layout_types::ImportKind;
 use bald_reloc_scan::{ScanResult, TlsForm, import_filter::ImportFilter, pic_error, readonly_word_import, tls_form};
 #[allow(clippy::box_collection, reason = "an absent list is one pointer, keeping the asserted size")]
 pub struct Demands {
-    gnu_hidden_calls: Option<Box<Vec<(GlobalId, bald_input_types::InputSymbolId, bool)>>>,
+    gnu_hidden_calls: bald_reloc_scan::HiddenCalls,
     pub got: Vec<GotEntry>,
     pub gnu_relaxed_got: Option<Box<Vec<GlobalId>>>,
     pub relaxable_got: bool,

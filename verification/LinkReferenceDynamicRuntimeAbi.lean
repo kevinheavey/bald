@@ -10,10 +10,11 @@ open Relr.Dynamic.Runtime (Record permission)
 open Relr.Store (read)
 open TlsCompare (initial)
 
-/-- The supported external types have either the two-word header or
-that header followed by a single base pointer. -/
+/-- COPY reserves the complete runtime object. In addition to the
+fundamental types, std::exception has a header and the other supported
+standard exceptions have one extra base pointer. -/
 def typeSize (name : Name) :=
-  if Cxx.scalars.contains name || name == ascii "_ZTISt9exception" then 16 else 24
+  ((Cxx.builtins.lookup name).map Prod.snd).getD (if name == ascii "_ZTISt9exception" then 16 else 24)
 
 def Copy (o : Image) (rs : List Record) (name : Name) (addr : Nat) :=
   let i := o.raw.findIdx (·.name == name)
@@ -28,14 +29,15 @@ instance (o rs name addr) : Decidable (Copy o rs name addr) := by unfold Copy; i
 
 def TypeUse.Installed (u : TypeUse) (o : Image) (rs : List Record) (p : Position) :=
   let field := p.pc u.offset
-  let bytes := read (initial o) (field-3) 3
+  let n := u.encoding.length
+  let bytes := read (initial o) (field-n) n
   let addr := dest o field
   let i := o.raw.findIdx (·.name == u.name)
-  u.offset ≥ 3 ∧ 3 ≤ field ∧ Code o rs (field-3) 7 ∧ Target o field addr ∧
-  ((bytes = [u.rex,0x8b,u.modrm] ∧
+  u.offset ≥ n ∧ n ≤ field ∧ Code o rs (field-n) (n+4) ∧ Target o field addr ∧
+  ((bytes = u.encoding ∧
      (Imported o i (typeImport u.name) ∨ ∃ d ∈ o.raw[i]?, Copy o rs u.name d.value) ∧
      Record.mk addr 6 i 0 false ∈ rs) ∨
-   (bytes = [u.rex,0x8d,u.modrm] ∧ Copy o rs u.name addr))
+   (u.whenZero = none ∧ bytes = [u.rex,0x8d,u.modrm] ∧ Copy o rs u.name addr))
 
 instance TypeUse.decideInstalled (u : TypeUse) (o rs p) : Decidable (u.Installed o rs p) := by
   unfold TypeUse.Installed

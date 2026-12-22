@@ -31,7 +31,26 @@ def hasType (t : Table) := writes t [
   (0,"_4",.use (.copy "(*_3)" .u8)),
   (0,"_0",.binary .ne (.move "_4" .u8) (.read "bald_elf_types::STT_NOTYPE" .u8))]
 
+/-- An @ separates a default version only if the byte after it is another. -/
+def separator (t : Table) : Bool := Id.run do
+  let some (.use (.read promoted .other)) := at? t 1 "_12" | return false
+  let some (.construct _ (some 1) [.move "_2" .other]) := at? data_fn_separator 0 "_1" | return false
+  return ("bald_dynamic::{bald_dynamic::SharedObject<'link>}::default_version::" ++
+      "{closure}::{promoted_const}<").toList.isPrefixOf promoted.toList &&
+    writes data_fn_separator [(0,"_4",.use (.int .u8 64)),(0,"_3",.other "&_4"),
+      (0,"_2",.other "&(*_3)"),(0,"_0",.other "&_1")] &&
+    writes t [
+      (0,"_3",.use (.move "_2.0" .other)),(0,"_4",.use (.copy "(*_3)" .usize)),
+      (0,"_7",.other "&(*(*_1)._0) with_metadata(read (*_1)._0.metadata)"),
+      (0,"_9",.use (.copy "_4" .usize)),
+      (0,"_10",.binary (.add .panic) (.copy "_9" .usize) (.int .usize 1)),(0,"_8",.use (.move "_10" .usize)),
+      (0,"_6",.call "core::slice::{[T]}::get" [.move "_7" .other,.move "_8" .usize]),
+      (1,"_5",.other "&_6"),(1,"_11",.other "&(*_12)"),
+      (1,"_0",.call "core::option::{impl core::cmp::PartialEq<core::option::Option<T>> for core::option::Option<T>}::eq"
+        [.move "_5" .other,.move "_11" .other])]
+
 theorem predicates :
+    separator data_fn_defaultVersion0Mut &&
     tests data_fn_selectProvider && hasType data_fn_typed &&
     writes data_fn_sttNoType [(0,"_0",.use (.int .u8 0))] &&
     writes data_fn_refs [(0,"_4",.use (.copy "(*(*_1)._0)" .bool)),(0,"_0",.not (.move "_4" .bool))] &&
@@ -67,8 +86,12 @@ def providers : IO Unit := do
   require fn_selectedMetadata2Mut [(2,"::definition"),(3,"::map")]
   require fn_definition [(0,"::get"),(1,"::or_else")]
   require fn_definition0Once [(0,"::default_version")]
-  require fn_defaultVersion [(0,"::windows"),(1,"::position"),(5,"::get"),(9,"::eq"),(10,"::then_some")]
-  require fn_separator [(0,"[64u8; 2usize]")]
+  require fn_defaultVersion [(0,"::memchr_iter<"),(0,"(const 64u8, move _8)"),(1,"::find<"),(5,"::get"),
+    (9,"::eq"),(10,"::then_some")]
+  check "second separator" fn_defaultVersion0Mut [["next","at?"]] [(0,"::get<","next"),(1,"::eq<","at?")]
+  rejectChanges data_fn_defaultVersion0Mut separator [
+    (0,"_10",.binary (.add .panic) (.copy "_9" .usize) (.int .usize 2)),(0,"_4",.use (.int .usize 0)),
+    (1,"_5",.other "&_7")]
 
 def fallback : IO Unit := do
   require fn_importType [(0,"== read bald_elf_types::STT_GNU_IFUNC")]

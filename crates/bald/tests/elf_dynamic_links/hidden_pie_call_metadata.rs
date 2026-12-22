@@ -432,10 +432,22 @@ fn visible_calls_and_wrapped_hidden_calls_keep_exact_source_provenance() {
 /// That owner contributes once, including after later whole-object replacement.
 #[test]
 fn partial_gc_admission_preserves_hidden_call_owner_counts() {
+    partial_gc_admission(true);
+}
+
+#[test]
+fn partial_gc_admission_falls_back_when_the_entry_has_no_recorded_owner() {
+    partial_gc_admission(false);
+}
+
+fn partial_gc_admission(record_entry: bool) {
     let case = Case::new();
     let entry = |calls: bool| {
+        // The local file symbol gives the incremental linker an owner for
+        // the unchanged caller when the other owner stops calling h.
+        let file = if record_entry { ".file \"entry.s\"\n" } else { "" };
         format!(
-            ".section .text.entry,\"ax\"\n.globl entry\n.type entry,@function\nentry: lea h(%rip),%r10\n{}\n\
+            "{file}.section .text.entry,\"ax\"\n.globl entry\n.type entry,@function\nentry: lea h(%rip),%r10\n{}\n\
              call active\nmov %eax,%edi\nmov $60,%eax\nsyscall\n.fill {},1,0x90\n",
             if calls { "call h@PLT" } else { "mov $42,%eax" },
             if calls { 64 } else { 2048 }
@@ -507,7 +519,10 @@ fn partial_gc_admission_preserves_hidden_call_owner_counts() {
         }
         // The last call going (step 3) is the patch's too: it writes `h`
         // global and hidden again, as a full link and GNU ld do.
-        if step > 0 {
+        if step == 2 && !record_entry {
+            assert!(route.contains("could not finish tracing the callers of a section"), "{route}");
+            assert!(!route.contains("patch-link") && !route.contains("replace-link"), "{route}");
+        } else if step > 0 {
             assert!(route.contains("replace-link"), "step {step}: {route}");
         } else {
             assert!(!route.contains("patch-link") && !route.contains("replace-link"), "step {step}: {route}");

@@ -60,20 +60,22 @@ output-reloc-order +categoryCmp Category}::cmp
 output-reloc-order +categoryEq Category}::eq
 output-reloc-order categoryPartialCmp Category}::partial_cmp
 bucket-sort +distribute bald_bucket_sort::distribute
-bucket-sort distribute2_2Clone distribute::{closure#2}::{impl * for *::{closure#2}<*>}::clone
 bucket-sort distribute2_0Mut distribute::{closure#2}::{impl * for *::{closure}<*>}::call_mut
 bucket-sort distribute2_0Once distribute::{closure#2}::{impl * for *::{closure}<*>}::call_once
 bucket-sort distribute2Ref distribute::{impl * for *::{closure#2}<*>}::call
 bucket-sort distribute3Ref distribute::{impl * for *::{closure#3}<*>}::call
 bucket-sort distribute4Ref distribute::{impl * for *::{closure#4}<*>}::call
+bucket-sort distribute5Ref distribute::{impl * for *::{closure#5}<*>}::call
 bucket-sort distribute2Mut distribute::{impl * for *::{closure#2}<*>}::call_mut
 bucket-sort distribute3Mut distribute::{impl * for *::{closure#3}<*>}::call_mut
 bucket-sort distribute4Mut distribute::{impl * for *::{closure#4}<*>}::call_mut
+bucket-sort distribute5Mut distribute::{impl * for *::{closure#5}<*>}::call_mut
 bucket-sort distribute1Mut distribute::{impl * for *::{closure#1}<*>}::call_mut
 bucket-sort distribute0Mut distribute::{impl * for *::{closure}<*>}::call_mut
 bucket-sort distribute2Once distribute::{impl * for *::{closure#2}<*>}::call_once
 bucket-sort distribute3Once distribute::{impl * for *::{closure#3}<*>}::call_once
 bucket-sort distribute4Once distribute::{impl * for *::{closure#4}<*>}::call_once
+bucket-sort distribute5Once distribute::{impl * for *::{closure#5}<*>}::call_once
 bucket-sort distribute1Once distribute::{impl * for *::{closure#1}<*>}::call_once
 bucket-sort distribute0Once distribute::{impl * for *::{closure}<*>}::call_once
 bucket-sort +scatter bald_bucket_sort::scatter
@@ -94,6 +96,7 @@ bucket-sort stableSortSliceByKey1Once stable_sort_slice_by_key::{impl * for *::{
 bucket-sort stableSortSliceByKey0Once stable_sort_slice_by_key::{impl * for *::{closure}<*>}::call_once
 bucket-sort stableSortSliceByKey2Once stable_sort_slice_by_key::{impl * for *::{closure#2}<*>}::call_once
 output-dyn-relocs +runs bald_output_dyn_relocs::put_relocation_runs
+output-dyn-relocs +copyRuns put_relocation_runs::{impl * for *::{closure#3}<*>}::call_once
 output-dyn-relocs assertWidth put_relocation_runs::_
 output-dyn-relocs putRelocationRuns1Mut put_relocation_runs::{impl * for *::{closure#1}<*>}::call_mut
 output-dyn-relocs putRelocationRuns0Mut put_relocation_runs::{impl * for *::{closure}<*>}::call_mut
@@ -183,7 +186,7 @@ layout-dyn-strings buildRequirements1Once build_requirements::{impl * for *::{cl
 dso-definitions +importType DsoSym<*>}::import_type
 dynamic +defaultVersion SharedObject<*>}::default_version
 dynamic +separator default_version::{closure}::{promoted_const}
-dynamic defaultVersion0Mut default_version::{impl * for *::{closure}<*>}::call_mut
+dynamic +defaultVersion0Mut default_version::{impl * for *::{closure}<*>}::call_mut
 dynamic defaultVersion0Once default_version::{impl * for *::{closure}<*>}::call_once
 dynamic +definition SharedObject<*>}::definition
 dynamic definition0Once SharedObject<*>}::definition::{impl * for *::{closure}<*>}::call_once

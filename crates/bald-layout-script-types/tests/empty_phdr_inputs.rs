@@ -28,7 +28,8 @@ fn check(ordinary: bool, present: bool, keep: bool) {
                 section: bald_input_types::InputSectionId::from_u32(0, 0),
                 align: 1,
                 advance: 0,
-                zero: false,
+                sh_type: 1,
+                merge: false,
                 scripted: true,
             }]
         } else {

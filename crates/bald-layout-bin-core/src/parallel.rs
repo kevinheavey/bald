@@ -285,6 +285,8 @@ pub(super) fn bin<'link>(
                             section: InputSectionId::from_usize_unchecked(fi, shndx),
                             align,
                             advance,
+                            sh_type: shdr.sh_type,
+                            merge: shdr.sh_flags & bald_elf_types::SHF_MERGE != 0,
                         });
                     };
                     match fb.active_secs {
@@ -302,15 +304,11 @@ pub(super) fn bin<'link>(
                     out
                 })
                 .collect();
-            let total: usize = per_file.iter().map(|v| v.len()).sum();
-            let mut contribs: Vec<Contrib<'link>> = Vec::with_capacity(total);
-            for v in &per_file {
-                contribs.extend_from_slice(v);
-            }
             apply_script_order(
+                par,
                 sc,
                 &mut outsecs,
-                &contribs,
+                per_file,
                 opts.page_size,
                 files,
                 &link_order_inputs,

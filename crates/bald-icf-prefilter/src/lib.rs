@@ -70,7 +70,7 @@ pub fn retain(par: &bald_par::Par, files: &[FileRef<'_>], per_file: &mut [Vec<Se
             })
             .collect(),
     );
-    let mut hashes: Vec<_> = par
+    let hashes: Vec<_> = par
         .iter(&sections)
         .map(|section| {
             let object = files[section.file().index()];
@@ -97,13 +97,12 @@ pub fn retain(par: &bald_par::Par, files: &[FileRef<'_>], per_file: &mut [Vec<Se
     });
     // Compact in the same file/section order as the retained candidate list.
     // Zero remains an unpriced entry and takes the original hashing path.
-    let mut position = 0;
-    hashes.retain(|_| {
-        let retained = keep[position];
-        position += 1;
-        retained
-    });
-    hashes
+    const RUN: usize = 1 << 15;
+    let kept = |(hashes, keep): (&[u64], &[bool])| -> Vec<u64> {
+        hashes.iter().zip(keep).filter(|&(_, &keep)| keep).map(|(&hash, _)| hash).collect()
+    };
+    let runs = par.chunks(&hashes, RUN).zip(par.chunks(&keep, RUN)).map(kept).collect();
+    bald_parallel_write::par_flatten(par, runs)
 }
 
 #[cfg(test)]

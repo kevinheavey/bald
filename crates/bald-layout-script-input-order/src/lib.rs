@@ -4,9 +4,13 @@ use anyhow::Result;
 use bald_error::InternalErrorExt as _;
 use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_script_types::{LinkerMade, ScriptInputKey, ScriptItem, ScriptOrderGroup, ScriptSecPlan, SortedInputs};
-use bald_script_sort_kind::FileSort;
-use bald_script_sort_kind::{SectionOrder, SortKind};
+use bald_par::Par;
+use bald_script_sort_kind::{FileSort, SectionOrder, SortKind};
+use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
+
+/// Contributions of one input description worth sharing between workers.
+const PARALLEL: usize = 1 << 13;
 
 fn source_name<'link>(key: ScriptInputKey, files: &[FileRef<'link>]) -> &'link [u8] {
     match key {
@@ -336,7 +340,6 @@ pub fn order(
 #[expect(clippy::wildcard_enum_match_arm)]
 pub fn merge_types(
     plans: &[ScriptSecPlan],
-    files: &[FileRef],
     made: &[LinkerMade],
     outsecs: &mut [bald_layout_merge_types::OutputSection],
     script: &bald_script_sections::Sections,
@@ -349,9 +352,7 @@ pub fn merge_types(
             continue;
         }
         let mut kinds = plan.items.iter().filter_map(|item| match item {
-            ScriptItem::Input { section, .. } => {
-                Some(files[section.file().index()].sections[section.section().index()].sh_type)
-            }
+            ScriptItem::Input { sh_type, .. } => Some(*sh_type),
             ScriptItem::Synthetic { name } => {
                 made.iter().find(|input| input.name == *name && input.size != 0).map(|input| input.sh_type)
             }
@@ -401,9 +402,7 @@ fn remember_types(
         let output = &mut outsecs[plan.out_sec];
         let mut data = false;
         let mut kinds = plan.items.iter().enumerate().filter_map(|(index, item)| match item {
-            ScriptItem::Input { section, .. } => {
-                Some(files[section.file().index()].sections[section.section().index()].sh_type)
-            }
+            ScriptItem::Input { sh_type, .. } => Some(*sh_type),
             ScriptItem::Merged { .. } => {
                 let key = plan.order_groups.iter().find_map(|group| match group {
                     ScriptOrderGroup::Sorted(group) if group.range.contains(&index) => {
@@ -588,71 +587,70 @@ pub fn tree_order<T: Copy>(items: &mut [T], order: impl Fn(&T, &T) -> std::cmp::
     items.copy_from_slice(&out);
 }
 
-/// Classify each LLD pattern once, then sort compact indices instead of
+/// Classify each LLD pattern once, then order compact indices instead of
 /// repeatedly matching selectors or moving full contribution records.
-pub fn sort_pattern_contributions<'link, T>(
+pub fn sort_pattern_contributions<'link, T: Copy + Send + Sync>(
+    par: &Par,
     items: &mut [T],
     spec: &bald_script_sections::InputSpec,
     file_sort: FileSort,
-    descriptor: impl Fn(&T) -> (FileRef<'link>, &'link [u8], u64),
+    descriptor: impl Fn(&T) -> (FileRef<'link>, &'link [u8], u64) + Sync,
 ) {
+    let pattern = |item: &T| {
+        let (file, name, _) = descriptor(item);
+        let index = bald_script_pattern_order::index(spec, file.origin.source(file.name), name);
+        index.map_or(u32::MAX, |index| index as u32)
+    };
+    let patterns: Vec<u32> = if items.len() < PARALLEL {
+        items.iter().map(pattern).collect()
+    } else {
+        par.iter(items).with_min_len(PARALLEL / 8).map(pattern).collect()
+    };
+    let kind = |pattern: u32| spec.pattern_sorts().get(pattern as usize).map_or(spec.sort, |&(kind, _)| kind);
+    // A multi-pattern description often contributes only one pattern.
+    // Keep its direct sort without moving records twice.
     if file_sort == FileSort::None
-        && let Some(first) = items.first()
+        && let Some((&first, rest)) = patterns.split_first()
+        && rest.iter().all(|&pattern| pattern == first)
     {
-        let pattern = |item: &T| {
-            let (file, name, _) = descriptor(item);
-            bald_script_pattern_order::index(spec, file.origin.source(file.name), name)
-        };
-        let first = pattern(first);
-        // A multi-pattern description often contributes only one pattern.
-        // Keep its direct sort without partition arrays after one policy check.
-        let uniform = if first == Some(0) && spec.file.scopes().is_none() {
-            bald_script_pattern_order::first_matches_all(spec, items.iter().map(|item| descriptor(item).1))
-        } else {
-            items.iter().all(|item| pattern(item) == first)
-        };
-        if uniform {
-            let kind = first.and_then(|index| spec.pattern_sorts().get(index)).map_or(spec.sort, |&(kind, _)| kind);
-            if bald_script_sort_policy::tie(kind, std::cmp::Ordering::Less).is_gt() {
-                items.reverse();
-            }
+        let kind = kind(first);
+        if bald_script_sort_policy::tie(kind, std::cmp::Ordering::Less).is_gt() {
+            items.reverse();
+        }
+        if kind != SortKind::None {
             items.sort_by(|a, b| {
                 let (_, an, aa) = descriptor(a);
                 let (_, bn, ba) = descriptor(b);
                 compare_source_sections(kind, (an, aa), (bn, ba), (0, 0), (0, 0))
             });
-            return;
+        }
+        return;
+    }
+    let mut indices: Vec<u32> = (0..items.len() as u32).collect();
+    let unsorted = spec.sort == SortKind::None && spec.pattern_sorts().iter().all(|&(kind, _)| kind == SortKind::None);
+    if file_sort == FileSort::None && unsorted {
+        indices.sort_by_key(|&index| patterns[index as usize]);
+    } else {
+        let compare = |&a: &u32, &b: &u32| {
+            let (a, b) = (a as usize, b as usize);
+            let (af, an, aa) = descriptor(&items[a]);
+            let (bf, bn, ba) = descriptor(&items[b]);
+            compare_file_sources(file_sort, Some(af), Some(bf))
+                .then_with(|| patterns[a].cmp(&patterns[b]))
+                .then_with(|| compare_source_sections(kind(patterns[a]), (an, aa), (bn, ba), (0, a), (0, b)))
+        };
+        if items.len() < PARALLEL {
+            indices.sort_by(compare);
+        } else {
+            par.sort_by(&mut indices, compare);
         }
     }
-    let mut patterns: Vec<usize> = items
-        .iter()
-        .map(|item| {
-            let (file, name, _) = descriptor(item);
-            bald_script_pattern_order::index(spec, file.origin.source(file.name), name).unwrap_or(usize::MAX)
-        })
-        .collect();
-    let mut indices: Vec<usize> = (0..items.len()).collect();
-    indices.sort_by(|&a, &b| {
-        let (af, an, aa) = descriptor(&items[a]);
-        let (bf, bn, ba) = descriptor(&items[b]);
-        compare_file_sources(file_sort, Some(af), Some(bf)).then_with(|| patterns[a].cmp(&patterns[b])).then_with(
-            || {
-                let kind = spec.pattern_sorts().get(patterns[a]).map_or(spec.sort, |&(kind, _)| kind);
-                compare_source_sections(kind, (an, aa), (bn, ba), (0, a), (0, b))
-            },
-        )
-    });
-    // Reuse the classification array as the inverse permutation, applying
-    // it in linear time without a second copy of the large records.
-    for (new, &old) in indices.iter().enumerate() {
-        patterns[old] = new;
-    }
-    for i in 0..items.len() {
-        while patterns[i] != i {
-            let next = patterns[i];
-            items.swap(i, next);
-            patterns.swap(i, next);
-        }
+    if items.len() < PARALLEL {
+        let sorted: Vec<T> = indices.iter().map(|&index| items[index as usize]).collect();
+        items.copy_from_slice(&sorted);
+    } else {
+        let sorted: Vec<T> = par.iter(&indices).map(|&index| items[index as usize]).collect();
+        par.iter_mut(items).zip(&sorted).for_each(|(item, sorted)| *item = *sorted);
     }
 }
 

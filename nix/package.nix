@@ -3,6 +3,8 @@
   stdenv,
   rustPlatform,
   makeBinaryWrapper,
+  pkg-config,
+  zstd,
   src,
   version,
   cargoLock,
@@ -43,7 +45,13 @@ rustPlatform.buildRustPackage {
   ];
   buildNoDefaultFeatures = !withLto;
 
-  nativeBuildInputs = lib.optional (withLto && stdenv.hostPlatform.isLinux) makeBinaryWrapper;
+  # nixpkgs' cargoSetupHook sets ZSTD_SYS_USE_PKG_CONFIG, so zstd-sys (native-zstd) links nixpkgs'
+  # libzstd, found through pkg-config, instead of building its bundled copy.
+  nativeBuildInputs = [
+    pkg-config
+  ]
+  ++ lib.optional (withLto && stdenv.hostPlatform.isLinux) makeBinaryWrapper;
+  buildInputs = [ zstd ];
 
   # Keeps the LLVM -dev output (and LLVM's bin) out of the runtime closure: the helper compile
   # would otherwise embed the header paths of its assert messages. cc-wrapper, which CXX is,

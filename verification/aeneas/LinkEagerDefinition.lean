@@ -36,8 +36,7 @@ def lost : Direct.bald_resolve_types.LostCopy → LostCopy
 abbrev InputGlobal := Direct.bald_resolve_types.Global
 
 def withDefinition (g : InputGlobal) (d : Definition) : Global :=
-  { name_start := ⟨g.name_start.token⟩
-    name_len := g.name_len
+  { «name» := ⟨g.name.token,g.name.len⟩
     strong := g.strong
     «def» := d
     rank := g.rank
@@ -78,8 +77,8 @@ theorem winner (view : View r j k o v rank)
 
 structure Copied (fs : Slice InputFile) (g : InputGlobal) (out : Global) : Prop where
   result : copyGlobal g = ok out
-  pointer : out.name_start.token = g.name_start.token
-  length : out.name_len = g.name_len
+  pointer : out.name.token = g.name.token
+  length : out.name.len = g.name.len
   rank : out.rank = g.rank
   winner : SameDefinition g.def out.def
   valid : Usable fs out.def

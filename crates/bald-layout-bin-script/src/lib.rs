@@ -11,19 +11,20 @@ use bald_layout_script_input_order::{
     init_priority_of, sort_gnu_contributions, sort_pattern_contributions, tree_order,
 };
 use bald_layout_script_replay::replay_script_section;
-use bald_layout_script_types::output_description;
 use bald_layout_script_types::{
     LinkerMade, OutSecs, ReplayOut, ScriptInputKey, ScriptItem, ScriptOrderGroup, ScriptSecPlan, SortedInputs,
-    header_align,
+    header_align, output_description,
 };
 use bald_script_claim::Claim;
+use bald_script_class_state::Header;
 use bald_script_linker_made::LINKER_MADE;
 use bald_script_relocation_inputs::pool_at_spec;
 use bald_script_sections::{Command, InputSpecId, SecCommand, Sections};
 use bald_script_sort_kind::{FileSort, SortKind};
 use bald_script_sort_policy::tie;
+use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
-use std::num::{NonZeroU32, NonZeroUsize};
+use std::num::NonZeroU32;
 #[derive(Clone, Copy)]
 pub struct Contrib<'link> {
     pub out_sec: OutputSectionId,
@@ -32,6 +33,16 @@ pub struct Contrib<'link> {
     pub section: InputSectionId,
     pub align: u64,
     pub advance: u64,
+    pub sh_type: u32,
+    pub merge: bool,
+}
+/// Inputs of one description worth sharing between workers.
+const PARALLEL: usize = 1 << 13;
+impl Contrib<'_> {
+    fn item(&self, scripted: bool) -> ScriptItem {
+        let &Self { section, align, advance, sh_type, merge, .. } = self;
+        ScriptItem::Input { section, align, advance, sh_type, merge, scripted }
+    }
 }
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -91,55 +102,6 @@ pub fn splitmix64(x: u64) -> u64 {
     z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
     z ^ (z >> 31)
 }
-struct ScriptBuckets {
-    spec_count: usize,
-    orphan: Vec<Option<NonZeroUsize>>,
-    orphan_count: usize,
-}
-impl ScriptBuckets {
-    fn new(spec_count: usize, output_count: usize, contribs: &[Contrib<'_>]) -> Result<Self> {
-        let mut orphan = vec![None; output_count];
-        let mut orphan_count = 0usize;
-        for contribution in contribs {
-            if let Some(spec) = contribution.rank.spec() {
-                if spec.index() >= spec_count {
-                    return Err(bald_error::internal(format!(
-                        "internal error: contribution names script spec {}, but only {spec_count} exist",
-                        spec.get()
-                    )));
-                }
-                continue;
-            }
-            let output = contribution.out_sec.index();
-            let slot = orphan.get_mut(output).ok_or_else(|| {
-                bald_error::internal(format!(
-                    "internal error: script contribution names missing output section {output}"
-                ))
-            })?;
-            if slot.is_none() {
-                orphan_count += 1;
-                *slot = NonZeroUsize::new(orphan_count);
-            }
-        }
-        Ok(Self { spec_count, orphan, orphan_count })
-    }
-    #[inline]
-    fn bucket(&self, contribution: &Contrib<'_>) -> usize {
-        match contribution.rank.spec() {
-            Some(spec) => spec.index(),
-            None => {
-                let slot = self.orphan[contribution.out_sec.index()].expect("every orphan output section has a bucket");
-                self.spec_count + slot.get() - 1
-            }
-        }
-    }
-    fn count(&self) -> usize {
-        self.spec_count + self.orphan_count
-    }
-    fn orphan_slot(&self, output: OutputSectionId) -> Option<NonZeroUsize> {
-        self.orphan.get(output.index()).copied().flatten()
-    }
-}
 fn validate_script_specs(sc: &bald_script_sections::Sections) -> Result<()> {
     let count = sc.spec_count();
     if count > u32::MAX as usize {
@@ -188,10 +150,12 @@ fn validate_script_specs(sc: &bald_script_sections::Sections) -> Result<()> {
     Ok(())
 }
 #[expect(clippy::wildcard_enum_match_arm)]
+#[expect(clippy::too_many_arguments, reason = "the script's inputs and the Par its large passes run on")]
 pub fn apply_script_order(
+    par: &bald_par::Par,
     sc: &bald_script_sections::Sections,
     outsecs: &mut OutSecs,
-    contribs: &[Contrib<'_>],
+    mut contribs: Vec<Vec<Contrib<'_>>>,
     page_size: u64,
     files: &[FileRef],
     link_order_inputs: &[InputSectionId],
@@ -208,12 +172,6 @@ pub fn apply_script_order(
         files.first().map_or(0, |f| f.e_machine),
         relocatable || lld,
     );
-    u32::try_from(contribs.len()).map_err(|_| {
-        bald_error::internal(format!(
-            "internal error: {} script contributions exceed the counting-sort encoding",
-            contribs.len()
-        ))
-    })?;
     let addressed: FxHashSet<_> =
         if relocatable || lld { addressed_outputs(sc).into_iter().collect() } else { FxHashSet::default() };
     let property_input_policy = (u8::from(notes.contains(b".note.gnu.property")) << 3) | (u8::from(notes.any()) << 4);
@@ -228,7 +186,6 @@ pub fn apply_script_order(
             _ => None,
         }
     };
-    let mut contributions = std::borrow::Cow::Borrowed(contribs);
     if allocated_common
         && files.iter().any(|file| {
             file.common_storage.is_some()
@@ -236,7 +193,7 @@ pub fn apply_script_order(
                 && sc.common_place_for(Some(file.origin.source(file.name))).is_none()
         })
     {
-        for contribution in contributions.to_mut() {
+        for contribution in contribs.iter_mut().flatten() {
             let file = files[contribution.section.file().index()];
             if file.common_storage.is_some()
                 && !file.section_features.has_large_common()
@@ -246,29 +203,24 @@ pub fn apply_script_order(
             }
         }
     }
-    let contribs = contributions.as_ref();
     bald_layout_section_init::classes::collect(
         sc,
         files,
-        contribs.iter().filter_map(|c| Some((c.rank.spec()?, c.section, c.align))),
+        contribs.iter().flatten().filter_map(|c| Some((c.rank.spec()?, c.section, c.align))),
     );
-    let nspecs = sc.spec_count();
-    let buckets = ScriptBuckets::new(nspecs, outsecs.secs.len(), contribs)?;
-    let nbuckets = buckets.count();
-    let mut at = vec![0u32; nbuckets + 1];
-    for c in contribs {
-        at[buckets.bucket(c) + 1] += 1;
-    }
-    for i in 0..nbuckets {
-        at[i + 1] += at[i];
-    }
-    let ends = at.clone();
-    let mut sorted = contribs.first().map_or_else(Vec::new, |&first| vec![first; contribs.len()]);
-    for c in contribs {
-        let b = buckets.bucket(c);
-        sorted[at[b] as usize] = *c;
-        at[b] += 1;
-    }
+    // One bucket per input description, then one per output for its orphans.
+    let (nspecs, noutputs) = (sc.spec_count(), outsecs.secs.len());
+    let mut buckets = bald_stable_buckets::group(par, &contribs, nspecs + noutputs, |c| match c.rank.spec() {
+        Some(spec) if spec.index() < nspecs => spec.index(),
+        Some(_) => usize::MAX,
+        None => nspecs + c.out_sec.index(),
+    })
+    .ok_or_else(|| {
+        bald_error::internal(format!(
+            "internal error: a script contribution names none of {nspecs} specs and {noutputs} output sections"
+        ))
+    })?;
+    drop(contribs);
     let commons =
         files.last().is_some_and(|file| file.common_storage.is_some() && !file.section_features.has_large_common());
     let source_key = |c: &Contrib<'_>| {
@@ -301,12 +253,13 @@ pub fn apply_script_order(
             }
         }
     };
-    for rank in 0..nspecs {
+    for (rank, described) in specs.iter().enumerate() {
         let spec = InputSpecId::from_usize_unchecked(rank);
-        let patterns = specs[rank].filter(|spec| sc.lld && spec.sections().len() > 1);
-        let mixed = patterns.or_else(|| specs[rank].filter(|spec| bald_script_pattern_order::mixed(spec)));
+        let patterns = described.filter(|spec| sc.lld && spec.sections().len() > 1);
+        let mixed = patterns.or_else(|| described.filter(|spec| bald_script_pattern_order::mixed(spec)));
         let (kind, file_sort) = (sc.sort_kind(spec), sc.file_sort(spec));
-        let range = ends[rank] as usize..ends[rank + 1] as usize;
+        let range = buckets.range(rank);
+        let sorted = &mut buckets.items;
         if mixed.is_none() && kind == SortKind::None && file_sort == FileSort::None && !commons {
             sort_priority(&mut sorted[range]);
             continue;
@@ -347,7 +300,7 @@ pub fn apply_script_order(
                 bucket.sort_by_key(source_key);
             }
             if let Some(spec) = patterns {
-                sort_pattern_contributions(bucket, spec, file_sort, |c| {
+                sort_pattern_contributions(par, bucket, spec, file_sort, |c| {
                     (files[c.section.file().index()], c.name, c.align)
                 });
             } else if let Some(spec) = mixed {
@@ -364,18 +317,10 @@ pub fn apply_script_order(
         }
         sort_priority(bucket);
     }
-    let contribs = sorted;
-    let spec_range = |rank: InputSpecId| {
-        let rank = rank.index();
-        ends[rank] as usize..ends[rank + 1] as usize
-    };
-    let orphan_range = |osec: OutputSectionId| match buckets.orphan_slot(osec) {
-        Some(slot) => {
-            let slot = slot.get() - 1;
-            ends[nspecs + slot] as usize..ends[nspecs + slot + 1] as usize
-        }
-        _ => 0..0,
-    };
+    let contribs = &buckets.items;
+    let spec_range = |rank: InputSpecId| buckets.range(rank.index());
+    let orphan_range =
+        |output: OutputSectionId| if output.index() < noutputs { buckets.range(nspecs + output.index()) } else { 0..0 };
     let mut plans: Vec<ScriptSecPlan> = Vec::new();
     let mut emitted_classes = FxHashSet::default();
     // Which pattern claims each linker-made section; one of its own name holds it there too.
@@ -414,10 +359,10 @@ pub fn apply_script_order(
             .collect()
     };
     let mut fed = vec![false; outsecs.secs.len()];
-    for input in &contribs {
+    for input in contribs {
         fed[input.out_sec.index()] = true;
     }
-    let empty_sets = bald_layout_script_flags::empty_sets(sc, files, lld);
+    let empty_sets = bald_layout_script_flags::empty_sets(par, sc, files, lld);
     // LLD's empty copy-relocation BSS is an input even in static links.
     let lld_bss = (lld && !relocatable).then(|| sc.place(sc.linker_file(), b".bss", SHF_ALLOC | SHF_WRITE)).flatten();
     let mut inherited_flags = SHF_ALLOC;
@@ -527,11 +472,19 @@ pub fn apply_script_order(
                 outsecs.get_script_sec(os.name.as_bytes(), flags, if relocatable && first == b".note.gnu.property" { bald_elf_types::SHT_NOTE } else { linker_made_type(first) }, ci)
             }
         };
-        if let Some(header) = class_header
-            && !outsecs.secs[idx].backend_metadata.produced()
-        {
-            outsecs.secs[idx].backend_metadata =
-                bald_output_section_bits::BackendMetadata::metadata(header.align, false);
+        if let Some(header) = class_header {
+            let section = &mut outsecs.secs[idx];
+            // Members that a later spill can bring count too, as in ld.lld:
+            // code that spills behind an output's own data must be executable.
+            let mut own = Header { flags: section.flags, sh_type: section.sh_type, align: 1 };
+            own.merge(header);
+            if own.flags != section.flags {
+                section.entsize = 0;
+            }
+            (section.flags, section.sh_type) = (own.flags, own.sh_type);
+            if !section.backend_metadata.produced() {
+                section.backend_metadata = bald_output_section_bits::BackendMetadata::metadata(header.align, false);
+            }
         }
         outsecs.secs[idx].inputs.set_boundary(
             empty_sets.contains(os.name.as_bytes()) || retained || class_header.is_some() || synthetic_bss,
@@ -567,8 +520,8 @@ pub fn apply_script_order(
                 bald_script_expr::eval(e, &cenv).map_err(anyhow::Error::from).and_then(|v| output_alignment(v, lld))
             })
             .transpose()?;
-        if let Some(align) = subalign {
-            outsecs.secs[idx].script_input_policy.cap_subalign(align);
+        if os.subalign.is_some() {
+            outsecs.secs[idx].script_input_policy.set_subalign(subalign);
         }
         let mut sec_align = subalign.map_or(outsecs.secs[idx].align, |_| 1);
         // `: ALIGN(n)` raises section alignment; `.name ALIGN(n) :` sets
@@ -646,14 +599,11 @@ pub fn apply_script_order(
                     kept_inputs |= spec.keep && !run.is_empty();
                     for c in run {
                         sec_align = sec_align.max(header_align(c.align, subalign));
-                        items.push(ScriptItem::Input {
-                            section: c.section,
-                            scripted: true,
-                            align: c.align,
-                            advance: c.advance,
-                            zero: files[c.section.file().index()].sections[c.section.section().index()].sh_type
-                                == SHT_NOBITS,
-                        });
+                    }
+                    if run.len() < PARALLEL {
+                        items.extend(run.iter().map(|c| c.item(true)));
+                    } else {
+                        par.extend(&mut items, par.iter(run).map(|c| c.item(true)));
                     }
                     if relocation_slots.contains_key(&rank) {
                         let at = run.iter().take_while(|c| source_key(c).0 == 0).count();
@@ -735,13 +685,7 @@ pub fn apply_script_order(
         let osec_i = plan.out_sec;
         let begin = plan.items.len();
         for c in &contribs[orphan_range(osec_i)] {
-            plan.items.push(ScriptItem::Input {
-                section: c.section,
-                scripted: false,
-                align: c.align,
-                advance: c.advance,
-                zero: files[c.section.file().index()].sections[c.section.section().index()].sh_type == SHT_NOBITS,
-            });
+            plan.items.push(c.item(false));
             let osec = &mut outsecs.secs[osec_i];
             let subalign = if lld { None } else { plan.subalign };
             osec.align = osec.align.max(header_align(c.align, subalign));
@@ -749,13 +693,7 @@ pub fn apply_script_order(
         plan.order_groups.push(ScriptOrderGroup::Unsorted(begin..plan.items.len()));
     }
     bald_layout_script_input_order::order_link_order_items(files, link_order_inputs, &mut plans)?;
-    bald_layout_script_input_order::merge_types(
-        &plans,
-        files,
-        &crate::linker_made(&outsecs.secs),
-        &mut outsecs.secs,
-        sc,
-    );
+    bald_layout_script_input_order::merge_types(&plans, &crate::linker_made(&outsecs.secs), &mut outsecs.secs, sc);
     Ok(plans)
 }
 fn fill_item(bytes: &[u8]) -> ScriptItem {
@@ -838,9 +776,9 @@ pub fn apply_backend_inputs(
         if let Some(flags) = flags {
             outsecs[plan.out_sec].flags = flags;
         } else if let Some(description) = output_description(sc, &outsecs[plan.out_sec]) {
+            let flags = bald_layout_script_flags::unused_backend_flags(sc, description, outsecs, plan.out_sec);
             let output = &mut outsecs[plan.out_sec];
-            let name_flags = name_flags(&output.name, lld, false);
-            output.flags = script_only_flags(description, name_flags);
+            output.flags = flags;
             if relocatable
                 && output.size == 0
                 && !plan.items.iter().any(|item| {

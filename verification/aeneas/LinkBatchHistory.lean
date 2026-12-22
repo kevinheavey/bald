@@ -11,9 +11,11 @@ set_option maxRecDepth 8192
 set_option maxHeartbeats 600000
 
 theorem Checked.inCore {r b ref} (x : Checked r b ref) : Batch.InCore r where
-  offsets := x.offsets
   size ms members obj mem :=
     Nat.le_trans (x.fits ms members obj mem) (show 2^32-1 ≤ Std.Usize.max by agrind)
+  widths ready := by
+    cases Except.ok.inj (ready.symm.trans x.ready)
+    exact x.widths
 
 def Writers {r b ref} (x : Checked r b ref) :=
   ∀ mode, Batch.Agrees (Batch.resolve mode r) r x.job x.native b ∧

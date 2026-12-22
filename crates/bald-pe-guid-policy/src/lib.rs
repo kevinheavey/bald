@@ -102,7 +102,7 @@ pub fn fingerprint(opts: &PeOptions) -> PolicyDigest {
         duplicate_weak,
         msvc_weak,
         msvc_ltcg,
-        strict_msvc_absolutes,
+        strict_absolutes,
         discard_local_symbols,
         retain_symbols,
         writable_text,
@@ -188,6 +188,7 @@ pub fn fingerprint(opts: &PeOptions) -> PolicyDigest {
     // Keep the original field names, types and order in persisted fingerprints.
     let build_id_guid = build_id.fixed_guid();
     let build_id = build_id.enabled();
+    let strict_msvc_absolutes = strict_absolutes;
     "pe-image-pdb-policy".hash(&mut hash);
     macro_rules! fields {
         ($($field:ident),* $(,)?) => { $(stringify!($field).hash(&mut hash); $field.hash(&mut hash);)* };

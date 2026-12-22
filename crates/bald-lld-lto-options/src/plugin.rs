@@ -1,33 +1,19 @@
 //! LLVMgold options whose spelling changed between LLVM releases.
 use anyhow::{Result, bail};
+use bald_dynamic_library::library::DynamicLibrary;
 use std::borrow::Cow;
-use std::ffi::{c_char, c_uint, c_void};
+use std::ffi::c_uint;
 
 /// Adapt basic-block address maps to the loaded LLVM runtime. LLVM 20 moved
 /// the feature from `-basic-block-sections=labels` to its own boolean flag.
 /// Ordinary LTO options borrow their original slice without probing the loader.
-///
-/// # Safety
-/// `handle` must be a live `dlopen` handle for the plugin. Any exported
-/// `LLVMGetVersion` must implement the LLVM C API's exact signature.
-pub unsafe fn prepare<'a>(handle: *mut c_void, options: &'a [String]) -> Result<Cow<'a, [String]>> {
+/// Any exported `LLVMGetVersion` must have the LLVM C API's signature.
+pub fn prepare<'a>(library: Option<&DynamicLibrary>, options: &'a [String]) -> Result<Cow<'a, [String]>> {
     let selection = Selection::read(options)?;
     if selection.sections != Some("labels") && selection.map.is_none() && selection.unified.is_none() {
         return Ok(Cow::Borrowed(options));
     }
-    // SAFETY: the caller retains the dlopen handle through this function.
-    let symbol = unsafe { libc::dlsym(handle, c"LLVMGetVersion".as_ptr()) };
-    let major = if symbol.is_null() {
-        unsafe { legacy_major(handle) }
-    } else {
-        type Version = unsafe extern "C" fn(*mut c_uint, *mut c_uint, *mut c_uint);
-        // SAFETY: this name has the stable llvm-c/Core.h C API signature.
-        let version: Version = unsafe { std::mem::transmute(symbol) };
-        let (mut major, mut minor, mut patch) = (0, 0, 0);
-        unsafe { version(&mut major, &mut minor, &mut patch) };
-        (major != 0).then_some(major)
-    };
-    let Some(major) = major else {
+    let Some(major) = library.and_then(major) else {
         bail!(
             "{} require an identifiable LLVM gold plugin through LLVMGetVersion or the LLVM 14/15 \
              shared ABI; cannot safely choose this plugin's spelling",
@@ -37,29 +23,28 @@ pub unsafe fn prepare<'a>(handle: *mut c_void, options: &'a [String]) -> Result<
     selection.adapt(options, major)
 }
 
+fn major(library: &DynamicLibrary) -> Option<c_uint> {
+    type Version = unsafe extern "C" fn(*mut c_uint, *mut c_uint, *mut c_uint);
+    let Some(version) = bald_dynamic_library::optional_symbol!(library, c"LLVMGetVersion", Version) else {
+        return legacy_major(library);
+    };
+    let (mut major, mut minor, mut patch) = (0, 0, 0);
+    // SAFETY: this name has the stable llvm-c/Core.h C API signature.
+    unsafe { version(&mut major, &mut minor, &mut patch) };
+    (major != 0).then_some(major)
+}
+
 /// LLVMGetVersion first appeared in LLVM 16. Older shared LLVM runtimes
-/// identify their ABI through GNU symbol versioning instead. Looking up the
-/// loader extension lazily adds no new imported symbol to ordinary links.
-unsafe fn legacy_major(handle: *mut c_void) -> Option<c_uint> {
-    let symbol = unsafe { libc::dlsym(handle, c"dlvsym".as_ptr()) };
-    if symbol.is_null() {
-        return None;
-    }
-    type Versioned = unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char) -> *mut c_void;
-    // SAFETY: dlvsym has this GNU extension signature where exported.
-    let versioned: Versioned = unsafe { std::mem::transmute(symbol) };
-    let name = c"LLVMGetGlobalContext".as_ptr();
-    // glibc also returns unversioned symbols for arbitrary version strings.
-    // Reject that case: a custom static runtime says nothing about its age.
-    if !unsafe { versioned(handle, name, c"BALD_UNKNOWN_LLVM_VERSION".as_ptr()) }.is_null() {
-        return None;
-    }
-    if !unsafe { versioned(handle, name, c"LLVM_15".as_ptr()) }.is_null() {
-        Some(15)
-    } else if !unsafe { versioned(handle, name, c"LLVM_14".as_ptr()) }.is_null() {
-        Some(14)
-    } else {
-        None
+/// identify their ABI through GNU symbol versioning instead.
+fn legacy_major(library: &DynamicLibrary) -> Option<c_uint> {
+    let versions = [c"BALD_UNKNOWN_LLVM_VERSION", c"LLVM_15", c"LLVM_14"];
+    match library.has_versions(c"LLVMGetGlobalContext", versions)? {
+        // glibc also returns unversioned symbols for arbitrary version strings.
+        // Reject that case: a custom static runtime says nothing about its age.
+        [true, ..] => None,
+        [_, true, _] => Some(15),
+        [_, _, true] => Some(14),
+        _ => None,
     }
 }
 
@@ -237,8 +222,7 @@ mod tests {
             vec!["-basic-block-sections=labels", "-basic-block-sections=none"],
         ] {
             let options: Vec<_> = options.into_iter().map(str::to_owned).collect();
-            // The handle is never accessed on these paths.
-            assert!(matches!(unsafe { super::prepare(std::ptr::null_mut(), &options) }.unwrap(), Cow::Borrowed(_)));
+            assert!(matches!(super::prepare(None, &options).unwrap(), Cow::Borrowed(_)));
         }
     }
 

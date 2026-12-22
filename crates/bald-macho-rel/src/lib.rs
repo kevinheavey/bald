@@ -137,7 +137,7 @@ pub fn build_reusing(
         &layout.folded,
         &mut layout.out,
         &layout.out_number,
-        (&sym_map, &kept_losers),
+        (&sym_map, &kept_losers, &syms),
         reuse,
     )?;
     bald_macho_rel_debug::rebase(objects, &layout.place, &mut layout.out)?;

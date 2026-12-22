@@ -66,6 +66,18 @@ pub fn replace(
         )
         .into());
     }
+    // A GNU `--defsym name=target` renames every reference to `name`, even
+    // where an object defines it; a changed object, read as it is, would bind
+    // to that definition. Without one both names resolve alike.
+    if !c.request.lld() && !c.request.defsym_aliases.is_empty() {
+        let recorded = bald_pe_incr_state::state::State::decode(&state).ok_or("the re-placing state is unreadable")?;
+        let resolve = |name: &str| recorded.resolve(name.as_bytes());
+        for (name, target) in c.request.defsym_aliases {
+            if resolve(name).is_none_or(|found| Some(found) != resolve(target)) {
+                return Err(format!("an object defines `{name}`, a --defsym alias, or nothing refers to it").into());
+            }
+        }
+    }
     let snapshot =
         snapshot.filter(|bytes| bald_pe_incremental::incremental::recorded_revision(bytes) == Some(revision));
     // Map the output and PDB: a patch reads only what it changes. The maps

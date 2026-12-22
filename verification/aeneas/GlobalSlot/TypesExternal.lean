@@ -18,7 +18,9 @@ structure bald_comdat_twins.index.TwinIndex where token : Nat
 structure bald_eh_frame_rewrite.Record where token : Nat
 structure bald_folded_sections.FoldedSections where token : Nat
 structure bald_gc_edges.parent.ParentWord where token : Nat
-structure bald_global_name.NamePtr where token : Nat
+structure bald_global_name.ShortBytes where
+  token : Nat
+  len : Aeneas.Std.U32
 structure bald_got_types.GotTable where token : Nat
 structure bald_got_types.GotOffset where token : Nat
 structure bald_input_decompress.sections.Overrides where token : Nat
@@ -36,6 +38,8 @@ structure bald_input_types.InputSectionId where token : Nat
 structure bald_input_types.SectionRelocationId where token : Nat
 structure bald_input_types.SectionNameLength where token : Nat
 structure bald_input_types.CacheRecordId where token : Nat
+structure bald_layout_address_dependence.AddressDependence where token : Nat
+structure bald_script_sections.InputSpecId where token : Nat
 structure bald_section_class.SectionClass where token : Nat
 structure bald_section_class.features.NameFlags where token : Nat
 structure bald_section_class.features.SectionFeatures where token : Nat

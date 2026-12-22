@@ -16,6 +16,9 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+use bald_parallel_write::image::ImageMut;
+use core::ops::{IndexMut, Range};
+
 /// Bytes of one stub: at most three Thumb branches, word-aligned.
 pub const STUB_SIZE: u64 = 12;
 /// Reach of a Thumb-2 `b.w` in both directions.
@@ -51,7 +54,7 @@ pub fn word(bytes: &[u8], at: usize, big: bool) -> u32 {
     if big { u32::from_be_bytes(word) } else { u32::from_le_bytes(word) }
 }
 
-pub fn put_word(out: &mut [u8], at: usize, insn: u32, big: bool) {
+pub fn put_word(out: &mut (impl IndexMut<Range<usize>, Output = [u8]> + ?Sized), at: usize, insn: u32, big: bool) {
     out[at..at + 4].copy_from_slice(&if big { insn.to_be_bytes() } else { insn.to_le_bytes() });
 }
 
@@ -162,7 +165,12 @@ pub fn encode(kind: Branch, at: u64, target: u64) -> Option<(u16, u16)> {
     Some((first as u16, second as u16))
 }
 
-pub fn put(out: &mut [u8], at: usize, (first, second): (u16, u16), big: bool) {
+pub fn put(
+    out: &mut (impl IndexMut<Range<usize>, Output = [u8]> + ?Sized),
+    at: usize,
+    (first, second): (u16, u16),
+    big: bool,
+) {
     let order = |half: u16| {
         if big { half.to_be_bytes() } else { half.to_le_bytes() }
     };
@@ -181,12 +189,12 @@ pub fn arm_reaches(from: u64, to: u64) -> bool {
 /// address stays in the caller; the stub only goes on: `b.w target`, or for
 /// a BLX to ARM code `movw/movt ip; add ip, pc; bx ip`. Whether it fit.
 pub fn write(
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     (site, site_address): (usize, u64),
     (stub, stub_address): (usize, u64),
     big: bool,
 ) -> bool {
-    let insn = thumb32(out, site, big);
+    let insn = thumb32(&out[site..site + 4], 0, big);
     let Some((kind, target)) = decode(insn, site_address) else {
         return false;
     };
@@ -259,12 +267,12 @@ fn mov16<const FIRST: u32>(imm: u32) -> (u16, u16) {
 /// target's state on a core without BX's interworking: `tst rN, #1;
 /// moveq pc, rN; bx rN`. Whether it was such a `bx` and the stub reaches.
 pub fn write_v4bx(
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     (site, site_address): (usize, u64),
     (stub, stub_address): (usize, u64),
     big: bool,
 ) -> bool {
-    let insn = word(out, site, big);
+    let insn = word(&out[site..site + 4], 0, big);
     if !is_v4bx_site(insn) || !arm_reaches(site_address, stub_address) {
         return false;
     }
@@ -287,6 +295,7 @@ pub fn is_v4bx_site(insn: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{Branch, decode, encode, put, thumb32, write, write_v4bx};
+    use bald_parallel_write::image::ImageMut;
 
     #[test]
     fn a_call_stays_a_call_to_its_stub() {
@@ -294,14 +303,14 @@ mod tests {
         // which goes on to the target, so LR stays in the caller.
         let mut out = [0u8; 0x1010];
         put(&mut out, 0xffe, encode(Branch::Bl, 0x1ffe, 0x1800).unwrap(), false);
-        assert!(write(&mut out, (0xffe, 0x1ffe), (0x1004, 0x3000), false));
+        assert!(write(&mut ImageMut::new(&mut out), (0xffe, 0x1ffe), (0x1004, 0x3000), false));
         let site = thumb32(&out, 0xffe, false);
         assert_eq!(decode(site, 0x1ffe), Some((Branch::Bl, 0x3000)));
         let stub = thumb32(&out, 0x1004, false);
         assert_eq!(decode(stub, 0x3000), Some((Branch::B, 0x1800)));
         // A BLX to ARM code at 0x1800: the stub interworks by `bx ip`.
         put(&mut out, 0xffe, encode(Branch::Blx, 0x1ffe, 0x1800).unwrap(), false);
-        assert!(write(&mut out, (0xffe, 0x1ffe), (0x1004, 0x3000), false));
+        assert!(write(&mut ImageMut::new(&mut out), (0xffe, 0x1ffe), (0x1004, 0x3000), false));
         let site = thumb32(&out, 0xffe, false);
         assert_eq!(decode(site, 0x1ffe), Some((Branch::Bl, 0x3000)));
         // movw ip, #0xe7f4; movt ip, #0xffff; add ip, pc; bx ip
@@ -335,10 +344,10 @@ mod tests {
     fn a_big_endian_bx_branches_to_little_endian_glue_in_reach() {
         let mut out = [0u8; 32];
         out[..4].copy_from_slice(&0xe12f_ff10u32.to_be_bytes()); // bx r0
-        assert!(write_v4bx(&mut out, (0, 0x1000), (16, 0x1010), true));
+        assert!(write_v4bx(&mut ImageMut::new(&mut out), (0, 0x1000), (16, 0x1010), true));
         assert_eq!(out[..4], 0xea00_0002u32.to_be_bytes());
         assert_eq!(out[16..20], 0xe310_0001u32.to_le_bytes()); // tst r0, #1
         out[..4].copy_from_slice(&0xe12f_ff10u32.to_le_bytes());
-        assert!(!write_v4bx(&mut out, (0, 0x1000), (16, 0x300_1000), false));
+        assert!(!write_v4bx(&mut ImageMut::new(&mut out), (0, 0x1000), (16, 0x300_1000), false));
     }
 }

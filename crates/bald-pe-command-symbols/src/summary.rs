@@ -4,18 +4,28 @@ use crate::IMAGE_SYM_CLASS_EXTERNAL;
 use anyhow::Result;
 use bald_binary_read::endian::{ByteOrder, Le};
 
+/// The section number of [`object`]'s COMDAT definitions. A library member
+/// whose COMDAT a command-line object also defines is no duplicate.
+pub const COMDAT_SECTION: i16 = 3;
+
 /// The resolver consumes only symbol and directive metadata from this object.
 /// These views are replaced before section layout or PDB collection.
 pub fn object(machine: u16, directives: &[u8], symbols: &[(&[u8], i16, u32)]) -> Result<Vec<u8>> {
-    let mut out = vec![0; 100];
+    let comdats = symbols.iter().any(|&(_, section, _)| section == COMDAT_SECTION);
+    let headers = if comdats { 140 } else { 100 };
+    let mut out = vec![0; headers];
     Le::put_at::<u16>(&mut out, 0, machine);
-    Le::put_at(&mut out, 2, 2u16);
+    Le::put_at(&mut out, 2, if comdats { 3u16 } else { 2 });
     out[20..25].copy_from_slice(b".text");
     Le::put_at::<u32>(&mut out, 56, 0x60000020u32);
     out[60..68].copy_from_slice(b".drectve");
     Le::put_at(&mut out, 76, u32::try_from(directives.len())?);
-    Le::put_at(&mut out, 80, 100u32);
+    Le::put_at(&mut out, 80, u32::try_from(headers)?);
     Le::put_at::<u32>(&mut out, 96, 0x00100a00u32);
+    if comdats {
+        out[100..105].copy_from_slice(b".text");
+        Le::put_at::<u32>(&mut out, 136, 0x60001020u32);
+    }
     out.extend_from_slice(directives);
     let symoff = u32::try_from(out.len())?;
     Le::put_at::<u32>(&mut out, 8, symoff);

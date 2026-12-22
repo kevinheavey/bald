@@ -44,13 +44,24 @@ pub struct OrderedClaim(Claim);
 /// table entry, and how; kept across the drain's rounds.
 #[derive(Default)]
 pub struct Chosen<'link> {
-    pub shared_commons: bald_resolve_extract_shadows::commons::Commons,
+    pub shared_commons: bald_resolve_extract_shared_commons::Commons,
     /// Allocated only for requested/retained extraction reports.
     pub reasons: Option<Box<reasons::Index>>,
     pub causal_only: bool,
     /// GNU ordered drains: each extracted member and the name key that pulled it.
     pub triggers: Option<Vec<(usize, usize)>>,
     pub read_at: usize,
+    /// Per input: the pass of its group that keeps an --as-needed library, as
+    /// far as is known (0 for all others). Empty without any in a group.
+    pub library_passes: Vec<Option<u32>>,
+    /// A drain had finished when references that an --as-needed library
+    /// might have answered were released to the archives.
+    pub released_late: bool,
+    /// Such a reference then found its name defined by another member than
+    /// the one it would have extracted in its turn.
+    pub missed_late: bool,
+    /// The same for the references of an --as-needed library it needs.
+    pub released_needed: bool,
     /// Backward member loads: the input being read when they are extracted.
     pub load_at: Vec<(usize, usize)>,
     /// The owner will discard a conflicted speculative selection and replay
@@ -779,20 +790,23 @@ where
 }
 
 /// Whether `member` defines the name with table key `key` (with a real
-/// definition, if `real`).
+/// definition, if `real`). As only GNU ld's walk asks for a real one, a
+/// function is none: it does not take a common's place, as in the table.
 fn defines<'a, 'link, 'table, M>(members: &M, member: usize, key: usize, real: bool) -> bool
 where
     'link: 'a,
     'table: 'a,
     M: Fn(usize) -> Option<MemberSymbols<'a, 'link, 'table>>,
 {
-    let defines = |symbol: &LazySym<'_>| match symbol {
-        LazySym::StrongDef(_) => true,
+    let data = |meta: Option<&GsymMeta>| meta.is_none_or(|meta| meta.flags & GsymMeta::NON_DATA_DEFINITION == 0);
+    let defines = |symbol: &LazySym<'_>, meta: Option<&GsymMeta>| match symbol {
+        LazySym::StrongDef(_) => !real || data(meta),
         LazySym::Def(_) | LazySym::Common(_) => !real,
         LazySym::StrongUndef(_) | LazySym::WeakUndef(_) => false,
     };
-    members(member).is_some_and(|(symbols, _, resolved)| {
-        symbols.iter().zip(resolved).any(|(symbol, slot)| defines(symbol) && slot.is_some_and(|e| e.key() == key))
+    members(member).is_some_and(|(symbols, metadata, resolved)| {
+        let mut symbols = symbols.iter().zip(resolved).enumerate();
+        symbols.any(|(at, (symbol, slot))| slot.is_some_and(|e| e.key() == key) && defines(symbol, metadata.get(at)))
     })
 }
 

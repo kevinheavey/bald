@@ -11,10 +11,11 @@ use bald_elf_types::{SHF_MERGE, SHF_STRINGS};
 use bald_error::InternalErrorExt as _;
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileRef, InputSectionId};
+use bald_layout_bin_merge_core::LARGE_MERGE_SHARDS;
 use bald_layout_merge_types::{MergeFrag, MergeMapId, MergeWrite, MergeWritePlan, OutputSection, OutputSectionId};
 use bald_layout_placement::Placement;
 use bald_layout_script_types::{ScriptItem, ScriptMergeBlock, ScriptSecPlan};
-use rayon::prelude::ParallelIterator;
+use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 use std::cmp::Ordering;
 
@@ -26,6 +27,22 @@ pub struct PendingBlock<'link> {
     /// Each member and its fragments, at offsets relative to the block.
     members: Vec<(InputSectionId, &'link mut [MergeFrag])>,
     writes: Vec<MergeWrite<'link>>,
+}
+
+/// Script items worth sharing between workers.
+const PARALLEL: usize = 1 << 13;
+
+/// Bytes of strings worth the grouped merge's per-shard tables.
+const GROUPED: usize = 4 << 20;
+
+/// What inputs that merge together agree on. LLD keeps inputs at their
+/// natural alignment apart (`scripted` is false).
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct ClassKey {
+    entsize: u64,
+    align: u64,
+    strings: bool,
+    scripted: bool,
 }
 
 /// The inputs of one class in one section, with their items.
@@ -48,6 +65,9 @@ pub struct Policy<'a> {
     pub ordered_orphans: bool,
     /// Store a string that ends another as that one's tail (GNU ld; lld at -O2).
     pub tails: bool,
+    /// Whether [`finish`] adds the blocks' writes to a plan; otherwise the
+    /// fragments' owners write them.
+    pub writes: bool,
 }
 #[expect(clippy::too_many_arguments, reason = "the merge inputs and the Par its merges run on")]
 pub fn plan<'link>(
@@ -77,7 +97,7 @@ fn plan_in<'link>(
     first_map: usize,
     policy: Policy<'_>,
 ) -> Result<Vec<PendingBlock<'link>>> {
-    let Policy { script, ordered_orphans, tails } = policy;
+    let Policy { script, ordered_orphans, tails, writes } = policy;
     let mut blocks = Vec::new();
     let Some(script) = script else {
         return Ok(blocks);
@@ -92,40 +112,27 @@ fn plan_in<'link>(
         if outsecs[plan.out_sec].is_nobits() {
             continue;
         }
-        let mut classes: FxHashMap<(u64, u64, u64), usize> = FxHashMap::default();
+        let mut classes: FxHashMap<ClassKey, usize> = FxHashMap::default();
         let mut found: Vec<Class<'link>> = Vec::new();
         let mut gone = vec![false; plan.items.len()];
         let mut compact = false;
-        for (index, item) in plan.items.iter().enumerate() {
-            let ScriptItem::Input { section, advance, scripted, .. } = *item else {
-                continue;
+        let mergeable = |(index, item): (usize, &ScriptItem)| {
+            let ScriptItem::Input { section, advance, scripted, merge: true, .. } = *item else {
+                return None;
             };
-            let obj = files[section.file().index()];
-            let shndx = section.section().index();
-            let shdr = &obj.sections[shndx];
-            if shdr.sh_flags & SHF_MERGE == 0 {
-                continue;
-            }
-            let data = obj.section_bytes(shndx)?;
-            let align = obj.section_geometry(shndx).1;
-            let entsize = shdr.sh_entsize;
-            let strings = shdr.sh_flags & SHF_STRINGS != 0;
-            // ld's sanity check: characters narrower than the alignment
-            // must be a power of two wide, and the alignment must divide
-            // wider entries.
-            if advance != data.len() as u64
-                || !bald_merge_eligibility::is_mergeable(shdr, data, obj.relocation_count(shndx) != 0)
-                || (entsize < align && (!entsize.is_power_of_two() || !strings))
-                || (entsize > align && !entsize.is_multiple_of(align))
-            {
-                continue;
-            }
             let scripted = scripted || !script.lld || plan.subalign.is_none();
-            // The low key bit distinguishes LLD's natural-alignment class;
-            // neither of the ELF merge flags uses it.
-            let flags = shdr.sh_flags & (SHF_MERGE | SHF_STRINGS) | u64::from(!scripted);
-            let key = (flags, entsize, align);
+            let found = merge_class(files, section, advance, scripted).transpose()?;
+            Some(found.map(|(key, data)| (index, section, key, data)))
+        };
+        // Each input costs a header and the end of its contents.
+        let inputs: Vec<_> = if plan.items.len() < PARALLEL {
+            plan.items.iter().enumerate().filter_map(mergeable).collect::<Result<_>>()?
+        } else {
+            par.iter(&plan.items).enumerate().with_min_len(PARALLEL / 8).filter_map(mergeable).collect::<Result<_>>()?
+        };
+        for (index, section, key, data) in inputs {
             let class = *classes.entry(key).or_insert_with(|| {
+                let ClassKey { entsize, align, strings, scripted } = key;
                 found.push(Class { members: Vec::new(), entsize, align, strings, scripted });
                 found.len() - 1
             });
@@ -142,7 +149,7 @@ fn plan_in<'link>(
                 gone[other] = true;
                 compact = true;
             }
-            let (block, size) = merge(par, storage, plan.out_sec, &class, tails)?;
+            let (block, size) = merge(par, storage, files, plan.out_sec, &class, (tails, writes))?;
             for &(_, section, _) in &class.members {
                 let placement = placements
                     .get_mut(section.file().index())
@@ -189,6 +196,30 @@ fn plan_in<'link>(
         });
     }
     Ok(blocks)
+}
+
+/// The class `section` merges in and its contents, if ld merges it.
+fn merge_class<'link>(
+    files: &[FileRef<'link>],
+    section: InputSectionId,
+    advance: u64,
+    scripted: bool,
+) -> Result<Option<(ClassKey, &'link [u8])>> {
+    let obj = files[section.file().index()];
+    let shndx = section.section().index();
+    let shdr = &obj.sections[shndx];
+    let data = obj.section_bytes(shndx)?;
+    let align = obj.section_geometry(shndx).1;
+    let entsize = shdr.sh_entsize;
+    let strings = shdr.sh_flags & SHF_STRINGS != 0;
+    // ld's sanity check: characters narrower than the alignment
+    // must be a power of two wide, and the alignment must divide
+    // wider entries.
+    let merges = advance == data.len() as u64
+        && bald_merge_eligibility::is_mergeable(shdr, data, obj.relocation_count(shndx) != 0)
+        && (entsize >= align || (entsize.is_power_of_two() && strings))
+        && (entsize <= align || entsize.is_multiple_of(align));
+    Ok(merges.then_some((ClassKey { entsize, align, strings, scripted }, data)))
 }
 
 /// Bodies for unclaimed outputs, listing inputs where binning placed them.
@@ -245,12 +276,14 @@ fn orphan_plans(
             .map(|(_, section)| {
                 let obj = files[section.file().index()];
                 let (size, align) = obj.section_geometry(section.section().index());
+                let shdr = &obj.sections[section.section().index()];
                 ScriptItem::Input {
                     section,
                     align,
                     scripted: false,
                     advance: size,
-                    zero: obj.sections[section.section().index()].sh_type == bald_elf_types::SHT_NOBITS,
+                    sh_type: shdr.sh_type,
+                    merge: shdr.sh_flags & SHF_MERGE != 0,
                 }
             })
             .collect();
@@ -278,11 +311,20 @@ struct Entry<'link> {
 fn merge<'link>(
     par: &bald_par::Par,
     storage: &'link LinkStorage,
+    files: &[FileRef<'link>],
     out_sec: OutputSectionId,
     class: &Class<'link>,
-    tails: bool,
+    (tails, keep_writes): (bool, bool),
 ) -> Result<(PendingBlock<'link>, u64)> {
     let Class { ref members, entsize, align, strings, .. } = *class;
+    if strings
+        && !tails
+        && align == 1
+        && members.iter().map(|(.., data)| data.len()).sum::<usize>() >= GROUPED
+        && let Some(block) = merge_grouped(par, storage, files, out_sec, members, keep_writes)?
+    {
+        return Ok(block);
+    }
     // ld pads the block as the inputs were padded, if every one was.
     let padded = members.iter().all(|&(_, _, data)| (data.len() as u64).is_multiple_of(align));
     let inputs: Vec<&'link [u8]> = members.iter().map(|&(_, _, data)| data).collect();
@@ -342,13 +384,67 @@ fn merge<'link>(
         }
     });
     let members = members.iter().zip(frags).map(|(&(_, section, _), frags)| (section, frags)).collect();
-    let writes = entries
-        .iter()
-        .enumerate()
-        .filter(|(_, e)| e.tail_of.is_none())
-        .map(|(_, e)| MergeWrite::new(e.bytes, e.offset as u32))
-        .collect();
+    let kept = entries.iter().filter(|entry| keep_writes && entry.tail_of.is_none());
+    let writes = kept.map(|entry| MergeWrite::new(entry.bytes, entry.offset as u32)).collect();
     Ok((PendingBlock { out_sec, members, writes }, size))
+}
+
+/// Merge a debug link's strings as a link without a script does: shard by
+/// shard, each in input order. Only where nothing asks for ld's own order,
+/// which no program can see. `None` for a string too long for the scan.
+fn merge_grouped<'link>(
+    par: &bald_par::Par,
+    storage: &'link LinkStorage,
+    files: &[FileRef<'link>],
+    out_sec: OutputSectionId,
+    members: &[(usize, InputSectionId, &'link [u8])],
+    keep_writes: bool,
+) -> Result<Option<(PendingBlock<'link>, u64)>> {
+    let sections: Vec<InputSectionId> = members.iter().map(|&(_, section, _)| section).collect();
+    let data: Vec<&'link [u8]> = members.iter().map(|&(_, _, data)| data).collect();
+    let inputs = bald_layout_bin_merge_grouped::Inputs {
+        name: &vec![0; members.len()],
+        align: &vec![1; members.len()],
+        data: &data,
+    };
+    // Few debug strings are distinct (one in 24 in debug Clang). Tables sized
+    // for more miss the cache on every string; these grow where they must.
+    let bytes = data.iter().map(|data| data.len()).sum::<usize>();
+    let capacity = [bytes / (4096 * LARGE_MERGE_SHARDS)];
+    let Some((mut tables, shards)) = bald_layout_bin_merge_grouped::dedup_in_batches(
+        par,
+        storage,
+        files,
+        &sections,
+        inputs,
+        &capacity,
+        keep_writes,
+    )?
+    else {
+        return Ok(None);
+    };
+    let mut size = 0u64;
+    let mut bases = Vec::with_capacity(shards.len());
+    for shard in &shards {
+        bases.push(size);
+        size += shard.sizes[0];
+    }
+    if size > u64::from(u32::MAX) {
+        return Err(bald_error::unsupported("a script section's merged block is larger than 4 GiB"));
+    }
+    par.iter_mut(&mut tables).for_each(|table| {
+        for fragment in &mut **table {
+            fragment.out_off += bases[usize::from(fragment.shard)] as u32;
+        }
+    });
+    let mut writes = Vec::new();
+    for (shard, &base) in shards.into_iter().zip(&bases) {
+        for write in shard.writes.into_iter().flatten().flatten() {
+            writes.push(shifted(write, base)?);
+        }
+    }
+    let members = sections.into_iter().zip(tables).collect();
+    Ok(Some((PendingBlock { out_sec, members, writes }, size)))
 }
 
 /// ld's `merge_strings`: sort the strings by their reversed text, and a
@@ -391,7 +487,7 @@ fn merge_tails<'link>(par: &bald_par::Par, entries: &mut [Entry<'link>], entsize
 pub fn finish<'link>(
     storage: &'link LinkStorage,
     blocks: Vec<PendingBlock<'link>>,
-    bases: &[(u32, u64)],
+    bases: &[(u32, OutputSectionId, u64)],
     outsecs: &[OutputSection],
     merge: &mut bald_layout_placement::merge::MergeRows<'link>,
     merge_writes: &mut MergeWritePlan<'link>,
@@ -400,8 +496,8 @@ pub fn finish<'link>(
     for (id, block) in blocks.into_iter().enumerate() {
         let base = bases
             .iter()
-            .find(|&&(b, _)| b as usize == id)
-            .map(|&(_, base)| base)
+            .find(|&&(b, ..)| b as usize == id)
+            .map(|&(.., base)| base)
             .internal_context("internal error: a merged block was not replayed")?;
         let start = merge.len();
         let shift = u32::try_from(base).internal_context("internal error: merged block offset overflows")?;
@@ -427,37 +523,44 @@ pub fn finish<'link>(
         };
         done.push(ScriptMergeBlock { out_sec: block.out_sec, base, maps: start..merge.len(), group });
     }
+    if done.iter().any(|block| block.group.is_some()) {
+        merge_writes.check_overlaps()?;
+    }
     Ok(done)
 }
 
-/// Move the blocks a later replay put somewhere else than binning's.
+/// Move the blocks a later replay put somewhere else than binning's: at
+/// another offset, or in the output a CLASS spill gave them.
 pub fn rebase<'link>(
     storage: &'link LinkStorage,
     blocks: &[ScriptMergeBlock],
-    bases: &[(u32, u64)],
+    bases: &[(u32, OutputSectionId, u64)],
     outsecs: &[OutputSection],
     merge: &mut bald_layout_placement::merge::MergeRows<'link>,
     merge_writes: &mut MergeWritePlan<'link>,
 ) -> Result<()> {
-    for &(id, base) in bases {
+    let mut moved = false;
+    for &(id, output, base) in bases {
         let block =
             blocks.get(id as usize).internal_context("internal error: a replay names a missing merged block")?;
-        if base == block.base {
+        if base == block.base && output == block.out_sec {
             continue;
         }
         let new = u32::try_from(base).internal_context("internal error: merged block offset overflows")?;
         for index in block.maps.clone() {
             merge
-                .rebase(storage, index, block.base as u32, new)
+                .rebase(storage, index, output, (block.base as u32, new))
                 .internal_context("internal error: merged fragment offset overflows")?;
         }
         if let Some((group, first)) = block.group {
             let first = u32::try_from(base + u64::from(first))
                 .internal_context("internal error: merged block offset overflows")?;
-            merge_writes.move_group(group, first, outsecs[block.out_sec].size)?;
+            merge_writes.move_group(group, output, first, outsecs[output].size)?;
+            moved = true;
         }
     }
-    Ok(())
+    // Only now: a block may take the place that another one is leaving.
+    if moved { merge_writes.check_overlaps() } else { Ok(()) }
 }
 
 fn shifted(mut write: MergeWrite<'_>, base: u64) -> Result<MergeWrite<'_>> {

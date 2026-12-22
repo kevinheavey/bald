@@ -222,7 +222,7 @@ fn local_relative_64_bit_data_relocation() {
             &[&target],
         );
         for linker in differential_linkers(wide) {
-            for first in [obj.clone(), w.partial(&[&obj], &[], BALD)] {
+            for first in [obj.clone(), w.partial(&[&obj], link64, BALD)] {
                 let out = w.link(
                     &[&first, &reader],
                     &[&["--export=distance", "--export=follow"][..], link64].concat(),
@@ -247,7 +247,7 @@ fn mergeable_strings_and_suffixes() {
         let n = if wide { "n" } else { "" };
         for partial in [false, true] {
             let inputs = if partial {
-                vec![w.partial(&[&a, &b, &c, &d], &["-O0"], BALD)]
+                vec![w.partial(&[&a, &b, &c, &d], &[&["-O0"][..], link64].concat(), BALD)]
             } else {
                 vec![a.clone(), b.clone(), c.clone(), d.clone()]
             };

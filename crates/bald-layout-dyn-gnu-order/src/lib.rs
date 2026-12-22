@@ -16,6 +16,7 @@ use bald_parallel_write::SharedMut;
 use rayon::prelude::*;
 #[cfg(all(test, kani))]
 use serial::{Collect, Par};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 #[cfg(test)]
 mod lookup;
@@ -164,16 +165,13 @@ fn bucket_order(par: &Par, buckets: &[u32], nbucket: u32) -> Vec<u32> {
     let mut cursors: Vec<Vec<u32>> = (par.chunks(buckets, RUN)).map(|run| group_counts(run, shift, groups)).collect();
     let mut group_ends = Vec::with_capacity(groups);
     prefix_groups(&mut cursors, groups, &mut group_ends);
-    let mut grouped = vec![0u32; buckets.len()];
-    let out = SharedMut::new(&mut grouped);
+    let grouped = bytemuck::allocation::zeroed_vec::<AtomicU32>(buckets.len());
     (par.chunks(buckets, RUN).zip(&mut cursors).enumerate()).for_each(|(index, (run, cursor))| {
         scatter_run(run, cursor, shift, index * RUN, |slot, position| {
-            assert!(slot < out.len());
-            // SAFETY: in bounds (checked above); the prefix sums give each
-            // run its own slots in every group.
-            unsafe { out.write(slot, position) };
+            grouped[slot].store(position, Ordering::Relaxed);
         });
     });
+    let mut grouped: Vec<u32> = grouped.into_iter().map(AtomicU32::into_inner).collect();
     // With no low bucket bits left, the stable coarse scatter is final.
     if shift == 0 {
         return grouped;

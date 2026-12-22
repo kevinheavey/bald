@@ -11,13 +11,14 @@ set_option maxHeartbeats 800000
 variable {inputs : List ByteArray} {idx : Nat} {b : ByteArray} {f : FileInfo} {s : Section}
   {p : Part} {j : Job} {l : Layout} {out : ByteArray}
 
-theorem legacy_entries (src : Origin inputs p idx b f s) (kind : s.kind = 1)
-    (family : (LinkArrays.family p.name).isSome) :
+theorem legacy_format (src : Origin inputs p idx b f s) (kind : s.kind = 1)
+    (applies : (LinkArrays.family p.name).isSome ∨ LinkLegacy.reversed b f s) :
+    s.size % 8 = 0 ∧
     p.block.retain ∧ ((rowOffsets f s).map (fun pos => number b pos 8)).Perm
         ((List.range (s.size / 8)).map (· * 8)) ∧
     ∀ pos ∈ rowOffsets f s, number b (pos+8) 4 = 1 ∧ number b (pos+12) 4 ≠ 0 ∧
       LinkLegacy.destination b f s pos = s.size - 8 - number b pos 8 := by
-  obtain ⟨md,parsed,read⟩ := src.2.2.2.2.2.2.2.1
+  obtain ⟨md,parsed,cs,q,read,rfl⟩ := src.2.2.2.2.2.2.2.1
   have strings := metadata_names parsed
   unfold readPart partFrom at read
   split at read
@@ -31,7 +32,17 @@ theorem legacy_entries (src : Origin inputs p idx b f s) (kind : s.kind = 1)
   obtain ⟨_,_,last⟩ := bind_read rest
   simp only [pure,Except.pure,Except.ok.injEq,Option.some.injEq,Prod.mk.injEq] at last
   obtain ⟨rfl,rfl⟩ := last
-  change (LinkArrays.family name).isSome = true at family
+  have spell : nameAt b md.strings (number b (number b 40 8 + 64*s.index) 4) = .ok name := by
+    rw [Nat.mul_comm 64]
+    exact spelling
+  have family : (LinkArrays.family name).isSome := by
+    rcases applies with family | rev
+    · exact family
+    simp only [LinkLegacy.reversed,strings,spell,Except.toOption,Option.any,
+      Bool.and_eq_true] at rev
+    have legacy : (LinkArrays.legacy name).isSome := rev.2
+    unfold LinkArrays.family LinkArrays.classify
+    cases modern : LinkArrays.modern name <;> simp [legacy]
   have format := ((Bool.and_eq_true _ _).mp
     ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp (checked types)).1).1).2
   obtain ⟨k,family⟩ := Option.isSome_iff_exists.mp family
@@ -45,7 +56,7 @@ theorem legacy_entries (src : Origin inputs p idx b f s) (kind : s.kind = 1)
       ((List.range (s.size / 8)).map (· * 8)) := by
     rw [← sort]
     exact (List.mergeSort_perm ..).symm
-  refine ⟨?_,offsets,?_⟩
+  refine ⟨size,?_,offsets,?_⟩
   · change (retainedFlag s || (true && (LinkArrays.legacy name).isSome) ||
       (true && startup name s.flags && number b 18 2 == 62)) = true
     simp [legacy]
@@ -59,11 +70,16 @@ theorem legacy_entries (src : Origin inputs p idx b f s) (kind : s.kind = 1)
   have e := offsets.mem_iff.mp (List.mem_map_of_mem m)
   obtain ⟨i,n,eq⟩ := List.mem_map.mp e
   have bound := List.mem_range.mp n
-  have spell : nameAt b md.strings (number b (number b 40 8 + 64*s.index) 4) = .ok name := by
-    rw [Nat.mul_comm 64]
-    exact spelling
   simp [LinkLegacy.destination,LinkLegacy.reversed,row.1,kind,access,strings,spell,Except.toOption,Option.any,legacy]
   omega
+
+theorem legacy_entries (src : Origin inputs p idx b f s) (kind : s.kind = 1)
+    (family : (LinkArrays.family p.name).isSome) :
+    p.block.retain ∧ ((rowOffsets f s).map (fun pos => number b pos 8)).Perm
+        ((List.range (s.size / 8)).map (· * 8)) ∧
+    ∀ pos ∈ rowOffsets f s, number b (pos+8) 4 = 1 ∧ number b (pos+12) 4 ≠ 0 ∧
+      LinkLegacy.destination b f s pos = s.size - 8 - number b pos 8 :=
+  (legacy_format src kind (.inl family)).2
 
 theorem legacy_callback (src : Origin inputs p idx b f s) (kind : s.kind = 1)
     (family : (LinkArrays.family p.name).isSome) (scope : Supported j)

@@ -6,7 +6,7 @@ use bald_error::implementation::integer_context_message as int_context_message;
 use bald_input_name::NameHashKeys;
 use bald_input_storage::{ArenaAlloc, LinkStorage};
 use bald_input_types::{FileId, FileRef, GlobalId, InputSymbolId};
-use bald_parallel_write::{SharedMut, prefetch_ahead};
+use bald_parallel_write::{atomic_u32s, prefetch_ahead};
 use bald_resolve_binding::Displaced;
 use bald_resolve_occ::{FileOccurrences, KEYED, Occ, OccName, WrappedOccurrence};
 use bald_resolve_shard_state::undefined::{Declaration, UndefinedTypes};
@@ -17,7 +17,7 @@ use bald_resolve_types::{
 };
 use bald_wrap_rename::build_wrap_rename_mode;
 use rayon::prelude::*;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU32, Ordering};
 pub struct Phase1<'link> {
     per_file: Vec<FileOccurrences<'link>>,
     /// Each file's global slots: a keyed name's key (`KEYED` set), zero
@@ -129,9 +129,9 @@ pub fn resolve_phase1<'link>(
     let rowed: usize = file_keys.iter().flatten().map(|rows| rows.len()).sum();
     let ranges = table
         .filter(|table| !table.filters_definitions())
-        .filter(|_| keyed_numbering && (occurrences - rowed.min(occurrences)) * 8 <= occurrences)
+        .filter(|_| bald_resolve_name_keys::use_partition(keyed_numbering, occurrences, rowed))
         .and_then(bald_resolve_lazy_table::LazyTable::key_ranges)
-        .filter(|ranges| ranges.len() > NSHARDS && (ranges.len() - 1).is_power_of_two());
+        .filter(|ranges| bald_resolve_name_keys::valid_partition(ranges, NSHARDS));
     let partition_end = ranges.map_or(0, |ranges| ranges[ranges.len() - 1]);
     let marks: Vec<_> = if partition_end == 0 {
         Vec::new()
@@ -401,11 +401,8 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
     let mut file_globals = file_globals;
     // Each file slice is one retained allocation. Shards share its capability
     // but own disjoint symbol indices selected by the symbol-name hash.
-    let fg_out: Vec<(SharedMut<'_, u32>, usize)> = file_globals
-        .iter_mut()
-        .zip(files)
-        .map(|(slots, object)| (SharedMut::new(slots), object.first_global))
-        .collect();
+    let fg_out: Vec<(&[AtomicU32], usize)> =
+        file_globals.iter_mut().zip(files).map(|(slots, object)| (atomic_u32s(slots), object.first_global)).collect();
     let fg_out = &fg_out;
     // Keyed names come first in their shard, numbered by key order.
     // Per 64-key word, `word_bits` marks the keys that occur and
@@ -573,20 +570,18 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                 }
                 let sym_idx = occ.sym as usize;
                 let sym = &obj.symbols[sym_idx];
-                let idx = sym_idx - fg;
+                // This (file, symbol)'s name, and so its slot, belongs to this shard alone.
+                let slot = &slots[sym_idx - fg];
                 let (gidx, g) = {
                     let local = match occ.keyed() {
                         false => occ.local(),
                         true => {
-                            // SAFETY: in bounds and this shard's alone, as below.
-                            let encoded = unsafe { slots.as_mut_ptr().add(idx).read() };
+                            let encoded = slot.load(Ordering::Relaxed);
                             keyed_local(encoded, base, word_bases, word_bits)
                         }
                     };
                     let gidx = ShardGlobalId::from_u32(local);
-                    // SAFETY: in bounds (parse validated the symbol index) and
-                    // disjoint: this (file, symbol)'s name belongs to this shard alone.
-                    unsafe { slots.write(idx, gidx.rebase(base).get()) };
+                    slot.store(gidx.rebase(base).get(), Ordering::Relaxed);
                     assert!(gidx.index() < region_len);
                     let slot = &mut region[gidx.index()];
                     let g = if ready.missing(gidx) {

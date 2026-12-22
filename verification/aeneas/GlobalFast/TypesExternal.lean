@@ -2,7 +2,7 @@ module
 public import Aeneas
 @[expose] public section
 
-/-! Use the referenced immutable bytes for a name pointer. Other types
+/-! Use the referenced immutable bytes for a name. Other types
 in this file pass through the ordinary assignment path untouched. -/
 namespace Globals
 
@@ -19,7 +19,9 @@ structure bald_comdat_twins.index.TwinIndex where token : Nat
 structure bald_eh_frame_rewrite.Record where token : Nat
 structure bald_elf_reserved_symbols.headers.Policy where token : Nat
 structure bald_folded_sections.FoldedSections where token : Nat
-structure bald_global_name.NamePtr where bytes : Aeneas.Std.Slice Aeneas.Std.U8
+structure bald_global_name.ShortBytes where
+  bytes : Aeneas.Std.Slice Aeneas.Std.U8
+  len : Aeneas.Std.U32
 structure bald_input_types.GlobalId where token : Nat
 structure bald_got_types.GotTable where token : Nat
 structure bald_got_types.GotOffset where token : Nat
@@ -35,6 +37,8 @@ structure bald_input_types.DynamicSymbolId where token : Nat
 structure bald_input_types.SectionRelocationId where token : Nat
 structure bald_input_types.SectionNameLength where token : Nat
 structure bald_input_types.CacheRecordId where token : Nat
+structure bald_layout_address_dependence.AddressDependence where token : Nat
+structure bald_script_sections.InputSpecId where token : Nat
 structure bald_section_class.SectionClass where token : Nat
 structure bald_section_class.features.NameFlags where token : Nat
 structure bald_section_class.features.SectionFeatures where token : Nat

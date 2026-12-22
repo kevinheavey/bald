@@ -1,5 +1,6 @@
 """Compare actual RV64 load extents across legal section orders."""
 
+from itertools import permutations
 from pathlib import Path
 import shutil
 
@@ -37,6 +38,97 @@ wide: .byte 32
     audit_damage(args.ref, opts, image, [at(image, after[k]) for k in ("small", "wide")])
     if qemu := shutil.which("qemu-riscv64"):
         execute(qemu, "layout-small", 42)
+    # Enumerate the aligned offsets independently. This example also
+    # crosses a page boundary, so the winning order shortens the file.
+    parts = [(3, 512), (1025, 4096), (63, 32), (1300, 2048)]
+
+    def pack(order):
+        stop = 0
+        offsets = [0]*len(parts)
+        for index in order:
+            length, align = parts[index]
+            offsets[index] = (stop+align-1)//align*align
+            stop = offsets[index]+length
+        return stop, offsets
+
+    choices = [pack(order) for order in permutations(range(len(parts)))]
+    minimum = min(size for size, _ in choices)
+    sections = "".join(f"""
+.section .data.item{i},"aw",@progbits
+.globl item{i}
+.balign {align}
+item{i}: .fill {size},1,{i+1}
+""" for i, (size, align) in enumerate(parts))
+    obj = rv_object(args, "layout-permute", """
+.globl _start
+_start:
+    li a0,42
+    li a7,93
+    ecall
+""" + sections)
+    baseline, _ = reference(args.ref, "layout-order", 243, [obj])
+    packed, labels = reference(args.ref, "layout-permuted", 243, ["--optimize-layout", obj])
+    locations = [labels[f"item{i}"] for i in range(len(parts))]
+    offsets = [addr-min(locations) for addr in locations]
+    require((minimum, offsets) in choices and len(packed) + 4096 <= len(baseline),
+            ("missed best data order", minimum, offsets))
+    for i, (addr, (size, align)) in enumerate(zip(locations, parts)):
+        start = at(packed, addr)
+        require(addr % align == 0 and packed[start:start+size] == bytes([i+1])*size,
+                "lost alignment or contents of permuted section")
+    if qemu := shutil.which("qemu-riscv64"):
+        execute(qemu, "layout-permuted", 42)
+
+    # AUIPC without a relocation reaches the original first data byte
+    # one page beyond the entry. Reordering only the data would break it.
+    raw = rv_object(args, "layout-fixed", """
+.globl _start,first,second
+_start:
+    .word 0x00001597
+    lbu a0,0(a1)
+    li a7,93
+    ecall
+.section .data.first,"aw",@progbits
+first: .byte 42
+.section .data.second,"aw",@progbits
+.p2align 10
+second: .byte 7
+""")
+    for flag in ([], ["--optimize-layout"]):
+        name = "layout-raw" + str(len(flag))
+        _, labels = reference(args.ref, name, 243, [*flag, raw])
+        require(labels["first"] == labels["_start"] + 4096, "moved a raw AUIPC target")
+        if qemu := shutil.which("qemu-riscv64"):
+            execute(qemu, name, 42)
+
+    # Swapping two terminal functions would reduce padding but open
+    # a two-byte hole between the two fixed parts of the entry path.
+    fall = rv_object(args, "layout-adjacent", """
+.option norelax
+.globl _start,finish,early,late
+.section .text.early,"ax",@progbits
+.type early,@function
+early: .word 0x00008067
+.section .text.entry,"ax",@progbits
+.p2align 1
+_start: .word 0x02a00513
+.section .text.stop,"ax",@progbits
+.p2align 3
+.type finish,@function
+finish:
+    li a7,93
+    ecall
+    ret
+.section .text.late,"ax",@progbits
+.p2align 6
+.type late,@function
+late: .2byte 0x8082
+""")
+    _, labels = reference(args.ref, "layout-path", 243, ["--optimize-layout", fall])
+    require(labels["finish"] == labels["_start"] + 4, "split a fallthrough path")
+    if qemu := shutil.which("qemu-riscv64"):
+        execute(qemu, "layout-path", 42)
+
     code = rv_object(args, "layout-functions", """
 .section .text.caller,"ax",@progbits
 .globl _start,site,padding,finish

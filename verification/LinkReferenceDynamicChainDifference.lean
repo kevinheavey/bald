@@ -35,6 +35,9 @@ theorem firstDifference {xs ys : List Event} (ne : xs ≠ ys) :
       · exact ⟨0,by simp [skipEqual,h]⟩
 
 private def kind : Option Event → String
+  | some (.startup (.enter _)) => "startup callback"
+  | some (.startup .leave) => "startup return"
+  | some .voidReturn => "void return"
   | some (.call _ _ true) => "tail call"
   | some (.call ..) => "call"
   | some (.load ..) => "load"
@@ -44,6 +47,10 @@ private def kind : Option Event → String
 
 private def detail (a b : Option Event) : String :=
   match a,b with
+  | some (.startup (.enter x)),some (.startup (.enter y)) =>
+    if x.slot ≠ y.slot then "startup callback slots"
+    else if x.provider ≠ y.provider then "startup callback providers"
+    else "startup callback names"
   | some (.ret x),some (.ret y) => s!"return values {x} and {y}"
   | some (.load r p i n x),some (.load s q j m y)
   | some (.store r p i n x _),some (.store s q j m y _) =>

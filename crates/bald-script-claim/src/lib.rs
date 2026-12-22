@@ -5,7 +5,7 @@ use bald_input_origin::Source;
 use bald_script_linker_made::default_input;
 use bald_script_sections::{Command, InputSpec, OutputSection, Place, Sections};
 use bald_script_sort_kind::SortKind;
-use bald_script_spec_index::{SpecAt, SpecIndex, SpecIndexBuilder, name_bit};
+use bald_script_spec_index::{SpecAt, SpecIndex, SpecIndexBuilder, name_bit, pattern_bits};
 
 const SHF_WRITE: u64 = 0x1;
 
@@ -101,6 +101,61 @@ impl Claim for Sections {
             candidates.next()
         }
         .map(|(_, place)| place)
+    }
+}
+
+/// Names some input specs could match, from the first bytes of each pattern.
+/// Most sections share those with few specs, so asking this first spares
+/// them the full search.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct NameFilter(u64);
+
+impl NameFilter {
+    pub const ANY: Self = Self(u64::MAX);
+
+    pub fn of<'s>(specs: impl IntoIterator<Item = &'s InputSpec>) -> Self {
+        let patterns = specs.into_iter().flat_map(InputSpec::sections);
+        Self(patterns.fold(0, |bits, pattern| bits | pattern_bits(pattern)))
+    }
+
+    /// The specs whose descriptions only [`Claim::constrained_matches`] asks for.
+    pub fn constrained(script: &Sections) -> Self {
+        let outputs = script.commands().iter().filter_map(Command::output);
+        let constrained = outputs.filter(|output| output.only_if_write.is_some());
+        Self::of(constrained.flat_map(|output| output.body.iter().filter_map(|item| item.input())))
+    }
+
+    #[inline]
+    pub fn may_match(self, section: &[u8]) -> bool {
+        self.0 & name_bit(section) != 0
+    }
+}
+
+/// The sections a script throws away: `/DISCARD/`'s, and every orphan under
+/// `--orphan-handling=discard`.
+#[derive(Clone, Copy)]
+pub struct Discards<'s> {
+    script: &'s Sections,
+    names: NameFilter,
+}
+
+impl<'s> Discards<'s> {
+    /// `None` if the script discards nothing.
+    pub fn new(script: &'s Sections) -> Option<Self> {
+        if script.discards_orphans() {
+            return Some(Self { script, names: NameFilter::ANY });
+        }
+        let specs = script.commands().iter().filter_map(|command| match command {
+            Command::Discard(specs) => Some(specs),
+            Command::Output(_) | Command::Assign(_) | Command::Assert(..) => None,
+        });
+        specs.clone().next()?;
+        Some(Self { script, names: NameFilter::of(specs.flat_map(|specs| specs.iter())) })
+    }
+
+    #[inline]
+    pub fn contains<'f>(&self, file: impl Into<Source<'f>>, section: &[u8], flags: u64) -> bool {
+        self.names.may_match(section) && self.script.place(file, section, flags) == Some(Place::Discard)
     }
 }
 

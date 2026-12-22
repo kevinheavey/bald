@@ -1,4 +1,5 @@
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_parallel_write::image::ImageMut;
 mod nobits;
 mod split_ibt;
 mod tlsdesc;
@@ -41,7 +42,13 @@ struct Emission<'a> {
     dynamic_addr: u64,
 }
 
-pub fn write(out: &mut [u8], arch: Arch, outsecs: &[OutputSection], pic: bool, layout: PltLayout<'_>) -> Result<()> {
+pub fn write(
+    out: &mut ImageMut<'_>,
+    arch: Arch,
+    outsecs: &[OutputSection],
+    pic: bool,
+    layout: PltLayout<'_>,
+) -> Result<()> {
     if let Some(id) = layout.reserved_got_plt {
         let got = &outsecs[id];
         if got.sh_type != bald_elf_types::SHT_NOBITS {
@@ -103,10 +110,11 @@ fn check_x86_64_reach(plt: &OutputSection, lazy: Option<&OutputSection>, got_plt
 /// Each RV64 PLT entry, and PLT0, reaches its `.got.plt` slot with an
 /// `auipc` pair (±2 GiB), which a linker script can exceed: refuse rather
 /// than wrap. RV32's auipc wraps with the address space.
-fn riscv_plt_reach(arch: Arch, plt: &OutputSection, got_plt: &OutputSection, entries: usize) -> Result<()> {
+fn riscv_plt_reach(arch: Arch, pads: bool, plt: &OutputSection, got_plt: &OutputSection, entries: usize) -> Result<()> {
+    let first = plt.addr + 32 + if pads { bald_riscv_encoding::PAD_SIZE } else { 0 };
     if arch.is_32bit()
         || bald_riscv_encoding::stubs_reach(plt.addr, got_plt.addr, 1)
-            && bald_riscv_encoding::stubs_reach(plt.addr + 32, got_plt.addr + 16, entries as u64)
+            && bald_riscv_encoding::stubs_reach(first, got_plt.addr + 16, entries as u64)
     {
         return Ok(());
     }
@@ -133,7 +141,7 @@ fn ppc64_plt_reach(got_plt: &OutputSection, got_addr: u64) -> Result<()> {
 
 #[inline]
 fn write_payloads(
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     streams @ [plt, got_plt, rela_plt]: [&OutputSection; 3],
     emission: Emission<'_>,
 ) -> Result<()> {
@@ -177,8 +185,8 @@ fn write_payloads(
         Arch::Riscv64 | Arch::Riscv32 | Arch::Riscv64Be | Arch::Riscv32Be => {
             // riscv .got.plt[0]/[1] are loader-filled (resolver, link_map),
             // left zero here; entry slots begin at [2].
-            riscv_plt_reach(arch, plt, got_plt, layout.symbols.len())?;
-            write_plt_riscv64(out, arch, symbols, plt, got_plt, rela_plt)?;
+            riscv_plt_reach(arch, sections.ibt, plt, got_plt, layout.symbols.len())?;
+            write_plt_riscv64(out, arch, symbols, sections.ibt, plt, got_plt, rela_plt)?;
         }
         Arch::LoongArch64 | Arch::LoongArch32 => {
             write_plt_loongarch(out, arch, symbols, plt, got_plt, rela_plt)?;
@@ -258,7 +266,7 @@ fn write_payloads(
 /// %ebx in a PIC image. Each slot's `JUMP_SLOT` record follows, as in the
 /// ordinary forms.
 fn write_retpoline(
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     arch: Arch,
     symbols: PltSymbols<'_>,
     [plt, got_plt, rela_plt]: [&OutputSection; 3],
@@ -272,7 +280,8 @@ fn write_retpoline(
     let x86_64 = arch.is_x86_64();
     let now = x86_64 && entry_size == 16;
     let header = plt_geometry(x86_64, now).0;
-    let code = &mut out[plt.offset.get() as usize..];
+    let start = plt.offset.get() as usize;
+    let code = &mut out[start..start + header as usize];
     if x86_64 {
         write_x86_64_header(code, plt.addr, got_plt.addr, now);
     } else {
@@ -284,7 +293,8 @@ fn write_retpoline(
         let index = index as u64;
         let offset = header + index * entry_size;
         let (entry, slot) = (plt.addr + offset, got_plt.addr + (3 + index) * word);
-        let code = &mut out[(plt.offset + offset).get() as usize..];
+        let start = (plt.offset + offset).get() as usize;
+        let code = &mut out[start..start + entry_size as usize];
         let lazy = if x86_64 {
             write_x86_64_entry(code, [plt.addr, entry, slot], index, now);
             x86_64_lazy_slot(entry, now)
@@ -302,7 +312,7 @@ fn write_retpoline(
 }
 
 fn write_x86_64<const X32: bool>(
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     symbols: PltSymbols<'_>,
     [plt, got_plt, rela_plt]: [&OutputSection; 3],
     dynamic_addr: u64,
@@ -351,7 +361,7 @@ fn write_x86_64<const X32: bool>(
 /// points at PLT0, which pushes %r11 and then the link map for the resolver.
 /// Entries stay 16 bytes; PLT0 grows to 32.
 fn write_x86_64_ibt<const X32: bool>(
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     symbols: PltSymbols<'_>,
     plt: &OutputSection,
     got_plt: &OutputSection,

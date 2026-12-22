@@ -102,7 +102,9 @@ pub(super) fn read<'a>(
             let name = range::<0, 1>(symbol, strings)?;
             let weak = flags & (1 << 4) != 0;
             let attributes = if flags & (1 << 3) != 0 {
-                if weak { 0x500 } else { 0x400 }
+                // libLTO's own flags have no visibility here; a hidden
+                // reference must not reach a library's definition.
+                (if weak { 0x500 } else { 0x400 }) | if flags & 3 == 1 { 0x1000 } else { 0 }
             } else {
                 let definition = if flags & (1 << 5) != 0 {
                     0x200
@@ -123,7 +125,15 @@ pub(super) fn read<'a>(
                 Cow::Borrowed(name),
                 attributes
                     | if word(symbol, 16)? != u32::MAX as usize { crate::wasm_metadata::COMDAT } else { 0 }
-                    | if flags & (1 << 13) != 0 { crate::wasm_metadata::FUNCTION } else { crate::wasm_metadata::DATA },
+                    | if word(symbol, 12)? == 0 {
+                        // Only file-scope assembly defines a symbol without
+                        // an IR name; LLVM calls it executable either way.
+                        crate::wasm_metadata::FUNCTION | crate::wasm_metadata::DATA
+                    } else if flags & (1 << 13) != 0 {
+                        crate::wasm_metadata::FUNCTION
+                    } else {
+                        crate::wasm_metadata::DATA
+                    },
             ));
         }
     }

@@ -59,13 +59,13 @@ const _: [(); std::mem::size_of::<(String, u64, u64, u64)>()] = [(); std::mem::s
 pub enum ScriptItem {
     /// Position of a section-class input selector, including empty later references.
     ClassSlot { rank: bald_script_sections::InputSpecId, end: bool },
-    /// An input section: `advance` is its size plus any --incremental slack.
+    /// An input section; `advance` is its size plus any --incremental slack, `merge` says it has SHF_MERGE.
     Input {
         section: InputSectionId,
         align: u64,
         advance: u64,
-        /// This input reserves zero-initialized NOBITS storage.
-        zero: bool,
+        sh_type: u32,
+        merge: bool,
         /// False for same-named orphans, which LLD excludes from SUBALIGN.
         scripted: bool,
     },
@@ -97,8 +97,8 @@ pub enum ScriptItem {
 pub struct BlockBases {
     /// (output section, offset) of the common symbols' block.
     pub commons: Option<(OutputSectionId, u64)>,
-    /// (merged block, offset in its section).
-    pub merged: Vec<(u32, u64)>,
+    /// (merged block, its section, offset there).
+    pub merged: Vec<(u32, OutputSectionId, u64)>,
     /// Offset of the rebuilt `.eh_frame` records in their own output section (`EhFrames::base`).
     pub eh_frame: u64,
     /// (section, start, end): the linker's own contents in an output
@@ -142,7 +142,13 @@ impl ScriptItem {
     }
 
     pub fn input_like(&self) -> bool {
-        matches!(self, Self::Input { .. } | Self::Synthetic { .. } | Self::DynamicRelocations { .. })
+        matches!(
+            self,
+            Self::Input { .. }
+                | Self::Synthetic { .. }
+                | Self::DynamicRelocations { .. }
+                | Self::Commons { size: 0, .. }
+        )
     }
     /// Whether this item places nothing: a section of only such items
     /// is not allocated in ld unless they moved the location counter.
@@ -160,6 +166,9 @@ impl ScriptItem {
                 | Self::Fill { .. }
                 | Self::RelocationSlot { .. }
                 | Self::ClassSlot { .. }
+                // A `COMMON` selector that no common symbol matched, like any
+                // other pattern without a match, is nothing.
+                | Self::Commons { size: 0, .. }
         )
     }
 }
@@ -198,19 +207,6 @@ pub struct ScriptSecPlan {
     /// Unsorted wildcard/orphan runs that profile ordering may permute.
     pub order_groups: Vec<ScriptOrderGroup>,
 }
-/// A generated or input interpreter must contain bytes, even when a script
-/// has not assigned its provisional size yet. Empty input sections do not count.
-pub fn interpreter_section(
-    sections: &[OutputSection],
-    names: &SectionNames,
-    plans: &[ScriptSecPlan],
-    generated: Option<OutputSectionId>,
-) -> Option<OutputSectionId> {
-    let id = generated.or_else(|| names.get(b".interp".as_slice()).copied())?;
-    let output = &sections[id.index()];
-    (output.flags & SHF_ALLOC != 0 && (output.size > 0 || plans.iter().any(|p| p.out_sec == id && p.has_input_bytes())))
-        .then_some(id)
-}
 impl ScriptSecPlan {
     /// No input flags or emitted data give this description an allocation class.
     pub fn flagless(&self) -> bool {
@@ -225,14 +221,6 @@ impl ScriptSecPlan {
         })
     }
 
-    /// Input bytes whose provisional output size is not assigned yet.
-    fn has_input_bytes(&self) -> bool {
-        self.items.iter().any(|item| {
-            matches!(item, ScriptItem::Input { advance, .. } if *advance > 0)
-                || matches!(item, ScriptItem::DynamicRelocations { size, .. } if *size > 0)
-                || matches!(item, ScriptItem::Data { size, .. } if *size > 0)
-        })
-    }
     /// Partial output addresses retain native alignment even under SUBALIGN.
     pub fn natural_alignment(&self, made: &[LinkerMade]) -> u64 {
         self.items
@@ -258,7 +246,8 @@ impl ScriptSecPlan {
     }
     /// Whether an input section, even an empty one, lands here: only then does GNU SUBALIGN replace ALIGN.
     pub fn places_input(&self, made: &[LinkerMade]) -> bool {
-        let merged = |item: &ScriptItem| matches!(item, ScriptItem::Merged { .. } | ScriptItem::Commons { .. });
+        let merged =
+            |item: &ScriptItem| matches!(item, ScriptItem::Merged { .. } | ScriptItem::Commons { size: 1.., .. });
         self.items.iter().any(|item| merged(item) || item.input_like() && !item.assignment_only_or_absent(made))
     }
     /// Empty backend inputs keep their native alignment under SUBALIGN.
@@ -332,8 +321,8 @@ pub struct ReplayOut {
     pub synthetic: Vec<(OutputSectionId, u64)>,
     /// Implicit padding inserted to align linker-made inputs.
     pub synthetic_padding: u64,
-    /// (block, offset) for each `Merged` item.
-    pub merged: Vec<(u32, u64)>,
+    /// (block, this section, offset) for each `Merged` item.
+    pub merged: Vec<(u32, OutputSectionId, u64)>,
     pub size: u64,
 }
 /// Output-name bindings used by binning and script expressions.
@@ -786,7 +775,9 @@ pub fn update_output_size(
     };
     // A no-op dot assignment does not discard an empty input's header in LLD.
     // In particular, the synthetic copy-relocation BSS still allocates storage.
-    if script.lld && size == 0 && output.inputs.any() && !description.nonalloc {
+    if script.lld && size == 0 && output.inputs.any() && !description.nonalloc
+        || script.holds_class(output.inputs.boundary(), output.script_index())
+    {
         return;
     }
     if !description.body.iter().any(|item| matches!(item, bald_script_sections::SecCommand::Assign(a) if a.is_dot())) {
@@ -829,14 +820,11 @@ pub fn update_output_size(
     }
     output.sh_type = if (relocatable || size == 0) && output.name.starts_with(b".note") {
         bald_elf_types::SHT_NOTE
-    } else if size == 0 || description.nonalloc || script.lld && filled(description) {
-        bald_elf_types::SHT_PROGBITS // LLD writes a filled description's space out
+    } else if size == 0 || description.nonalloc || script.stores_space(description, output.flags & SHF_WRITE != 0) {
+        bald_elf_types::SHT_PROGBITS
     } else {
         bald_elf_types::SHT_NOBITS
     };
-}
-fn filled(o: &bald_script_sections::OutputSection) -> bool {
-    o.fill.is_some() || o.body.iter().any(|item| matches!(item, bald_script_sections::SecCommand::Fill(_)))
 }
 /// PHDR state sees real zero-sized inputs even when their headers disappear, and KEEP
 /// retains their empty LOAD anchor: record that during replay, outside the 88-byte record.
@@ -928,6 +916,7 @@ pub fn lld_empty_header(
     if reserved_only
         || output.inputs.any()
         || output.backend_metadata.produced()
+        || script.holds_class(output.inputs.boundary(), output.script_index())
         || plan
             .items
             .iter()

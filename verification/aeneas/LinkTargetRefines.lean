@@ -36,7 +36,7 @@ def Stores (b : ByteArray) (l : Layout) (a : Site) (q : Query) (s : Sym) (u : Us
 def SiteAgrees (b : ByteArray) (l : Layout) (winner : Option Defn)
     (a : Site) (part : Part) : Prop :=
   ∀ (q : Query) (s : Sym) (u : Use), Source q s l winner →
-    u.operand = operand l part.size a → u.context.pie = false →
+    4 ≤ a.kind.form.width → u.operand = operand l part.size a → u.context.pie = false →
     (u.kind = .size32 → u.context.lld = false) →
     u.buffer.val.length + 8 ≤ Std.Usize.max →
     Stores b l a q s u
@@ -53,7 +53,7 @@ theorem image_agrees {j : Job} {l : Layout} {b : ByteArray} (ok : Implements j l
   obtain ⟨ordinary,part,m,id,fit,w,store,_,width,read⟩ :=
     relocation ok scope trace ((active_iff trace a).mp active) named
   refine ⟨part,m,id,?_⟩
-  intro q s u src args fixed mode small
+  intro q s u src sizeOk args fixed mode small
   have kind : u.kind = a.kind := congrArg Operand.kind args
   have off : u.offset.val = a.offset := congrArg Operand.offset args
   have host : u.offset.val ≤ Std.Usize.max := by
@@ -66,7 +66,7 @@ theorem image_agrees {j : Job} {l : Layout} {b : ByteArray} (ok : Implements j l
   rw [← ordered_eq (i := j.source.input) trace,← args,← kind] at field
   rw [lookup_oracle] at src
   obtain ⟨t,out,run,applied,fresh,frame⟩ := write_both src u
-    (by rw [kind];exact ordinary) fixed mode i idx small field
+    (by rw [kind];exact ⟨ordinary,sizeOk⟩) fixed mode i idx small field
   rw [idx,off] at frame
   exact ⟨i,w.bytes,t,out,idx.trans off,run,applied,fresh,width,read,frame⟩
 

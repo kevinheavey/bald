@@ -11,7 +11,7 @@ use bald_layout_types::GlobalSet;
 use bald_resolve_types::{Definition, Resolution};
 use rustc_hash::FxHashMap;
 pub struct DynamicInputs {
-    pub gnu_hidden_calls: Option<Box<Vec<(GlobalId, bald_input_types::InputSymbolId, bool)>>>,
+    pub gnu_hidden_calls: Option<bald_layout_types::HiddenCalls>,
     pub direct_sites: Option<Box<bald_reloc_recovery_records::DirectSites>>,
     pub exports: Vec<GlobalId>,
     pub dso_name_globals: Vec<Option<GlobalId>>,
@@ -78,10 +78,14 @@ pub fn collect(
     let mut ifunc_aliases = FxHashMap::default();
     let mut direct_ifuncs = rustc_hash::FxHashSet::default();
     let pic = scan_options.pie || shared;
+    // In x86-64 PIC output a PC-relative address makes the `.iplt` stub the
+    // IFUNC's only address: GOT slots and data words share it (GNU ld gives
+    // them the resolver's answer, so `&f` compared unequal).
     let gnu_canonical = !lld
         && (scan_options.arch == bald_elf_types::Arch::Ppc64V1
             || scan_options.arch.is_riscv()
-            || !pic && scan_options.arch.is_aarch64());
+            || !pic && scan_options.arch.is_aarch64()
+            || pic && scan_options.arch.is_x86_64());
     // ELFv1 direct references keep descriptors; data-only words retain resolver values.
     let descriptor_direct = !pic && scan_options.arch == bald_elf_types::Arch::Ppc64V1;
     let separate_direct = !pic && (!lld && scan_options.arch == bald_elf_types::Arch::X86_64 || descriptor_direct);
@@ -215,8 +219,7 @@ pub fn collect(
     let mut has_pc_relative_imports = false;
     let mut notoc_plt = false;
     let mut toc_base = false;
-    let (mut relaxed_imports, mut gnu_hidden_calls) =
-        (Vec::new(), None::<Box<Vec<(GlobalId, bald_input_types::InputSymbolId, bool)>>>);
+    let (mut relaxed_imports, mut gnu_hidden_calls) = (Vec::new(), None::<bald_layout_types::HiddenCalls>);
     let folded = bald_folded_sections::FoldedSections::new(folds, files.iter().map(|object| object.sections.len()));
     let excluded = files.iter().any(|file| file.section_features.has_excluded(lld));
     if separate_direct && !descriptor_direct && direct_ifuncs.len() > 1 && iplt.slots.len() != iplt.keys.len() {
@@ -308,7 +311,7 @@ pub fn collect(
             gnu_relaxed_got.get_or_insert_with(Default::default).extend(*targets);
         }
         if let Some(calls) = scan.gnu_hidden_calls {
-            gnu_hidden_calls.get_or_insert_with(Default::default).extend(*calls);
+            gnu_hidden_calls.get_or_insert_default().push(*calls);
         }
         if tls_offset_words && scan.has_auth_data && !scan.absolute_sites.is_empty() {
             bald_reloc_recovery::tls::retain(files, resolution, &global_flags, file, &mut scan.absolute_sites);

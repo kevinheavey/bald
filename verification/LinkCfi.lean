@@ -56,4 +56,11 @@ def x86Unwind := 0x70000001
 def valid (b : ByteArray) (f : FileInfo) (s : Section) (ps : List Nat) : Bool :=
   (s.kind == 1 || s.kind == x86Unwind) && s.flags == 2 && !ps.isEmpty && isCie b s.start && records b f s 24 ps
 
+/-- GCC's crtend object contributes a single zero length without
+a CIE, FDE or relocation table. It is a complete input section. -/
+def terminator (b : ByteArray) (s : Section) (tables : List Section) :=
+  number b 18 2 == 62 && s.kind == 1 && s.flags == 2 && s.stride == 0 &&
+    s.size == 4 && s.start + 4 ≤ b.size && tables.isEmpty &&
+    Relr.Store.read (bytes b) s.start 4 == [0,0,0,0]
+
 end LinkObjects.Cfi

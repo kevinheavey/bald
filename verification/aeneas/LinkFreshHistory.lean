@@ -20,7 +20,7 @@ def Evaluated (j : Job) (l : Layout) (b : ByteArray) (via : Option Forward.Thunk
     (os : List Object) (a : Site) (key : Nat) :=
   let f := installed j l via a
   ∀ (p : LinkReference.Extracted.Inputs) (u : Use),
-    u.operand = operand l u.buffer.val.length a →
+    4 ≤ a.kind.form.width → u.operand = operand l u.buffer.val.length a →
     a.offset + a.kind.form.width ≤ u.buffer.val.length →
     u.context.pie = false → (u.kind = .size32 → u.context.lld = false) →
     u.buffer.val.length + 8 ≤ Std.Usize.max →
@@ -40,7 +40,7 @@ def Evaluated (j : Job) (l : Layout) (b : ByteArray) (via : Option Forward.Thunk
 
 theorem Encoded.evaluated {j l b via os a key} (h : Encoded j l b via os a key) :
     Evaluated j l b via os a key := by
-  intro p u args fit fixed mode small table
+  intro p u sizeOk args fit fixed mode small table
   obtain ⟨ordinary,holds,offset,width,all⟩ := h
   have kind : u.kind = a.kind := congrArg Operand.kind args
   have off : u.offset.val = a.offset := congrArg Operand.offset args
@@ -50,7 +50,7 @@ theorem Encoded.evaluated {j l b via os a key} (h : Encoded j l b via os a key) 
   rw [← args] at store
   obtain ⟨out,fresh,repair,frame⟩ :=
     Fresh.same_buffer p (ordered os key) u (destination l a via) a.weakUndef
-      (by rw [kind]; exact ordinary) fixed mode i idx small table store
+      (by rw [kind]; exact ⟨ordinary,sizeOk⟩) fixed mode i idx small table store
   rw [idx,off,width] at frame
   refine ⟨i,out,idx.trans off,fresh,repair,offset,?_⟩
   rw [holds]

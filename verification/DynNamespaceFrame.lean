@@ -1,4 +1,4 @@
-import DynNamespaceGroup
+import DynNamespaceUnique
 
 /-! A frame lasts for one mapping generation. Opening another group can
 append a local search list to a shared dependency. When a group vanishes,
@@ -9,27 +9,40 @@ open Elf Store
 
 structure Frame (c : Catalog) where
   home : Group c
+  origin : Group c
   generation : Nat
   locals : List (Group c)
   initial : Names
   now : Bool
   admitted : Lazy.acceptable (c.config.policy now) [] (c.objects initial) home.root
+  unique : Unique.Table
+  redirected : Unique.Agrees (c.config.policy now) unique (c.symbols initial) home.root
   image : Binding
   calls : List Call
-  trace : Trace (c.config.policy now) c.config.bindNot home.root (c.symbols initial) calls image
+  lookups : Names
+  trace : Trace (c.config.policy now) c.config.bindNot home.root (Unique.scope unique (c.symbols initial)) calls image
 
 variable {c : Catalog}
+
+def Frame.symbols (f : Frame c) := Unique.scope f.unique (c.symbols f.initial)
 
 def Frame.key (f : Frame c) := f.home.key
 def Frame.obj (f : Frame c) := f.home.root
 def Frame.policy (f : Frame c) := c.config.policy f.now
-def Frame.node (f : Frame c) : Node := ⟨f.key,f.obj.node.needed ++ f.image.pins⟩
+def Frame.node (f : Frame c) : Node := ⟨f.key,f.obj.node.needed ++ f.lookups ++ f.image.pins⟩
 
-def Frame.scope (f : Frame c) (globals : Names) :=
-  (globals ++ f.locals.flatMap Group.order).eraseDups
+def searchOrder (globals : Names) (groups : List (Group c)) :=
+  (globals ++ groups.flatMap Group.search).eraseDups
+
+def Frame.scope (f : Frame c) (globals : Names) := searchOrder globals f.locals
 
 def Frame.shares (f : Frame c) (key : NameBytes) :=
   f.locals.any (·.key == key)
+
+def Frame.reduced (f : Frame c) :=
+  f.locals.any fun g => g.key == f.key && g.direct
+
+def Frame.own (f : Frame c) := {f.home with direct := f.reduced}
 
 def Frame.attach (f : Frame c) (g : Group c) : Frame c :=
   if g.order.contains f.key && !f.shares g.key then {f with locals := f.locals ++ [g]}
@@ -47,16 +60,20 @@ def replace (alive : Names) (own : Group c) : List (Group c) → List (Group c)
     else own :: survivors alive gs
 
 def Frame.trim (f : Frame c) (alive : Names) : Frame c :=
-  {f with locals := if f.shares f.key then survivors alive f.locals else replace alive f.home f.locals}
+  {f with locals := if f.shares f.key then survivors alive f.locals else replace alive f.home.replacement f.locals}
 
-def Frame.start (home root : Group c) (generation : Nat) (globals : Names) (now : Bool) :
+def Frame.start (home root : Group c) (generation : Nat) (globals : Names)
+    (groups : List (Group c)) (now : Bool)
+    (unique : Unique.Table) :
     Except String (Frame c) := do
-  let initial := (globals ++ root.order).eraseDups
+  let initial := searchOrder globals groups
   let p := c.config.policy now
   let os := c.objects initial
   if ok : Lazy.acceptable p [] os home.root then
-    let ready : Lazy.ready p (scopeOf os) home.root := (Bool.and_eq_true _ _ |>.mp ok).2
-    return ⟨home,generation,[root],initial,now,ok,launch p (scopeOf os) home.root,[],.start ready⟩
+    let syms := Unique.scope unique (scopeOf os)
+    if checked : Unique.Agrees p unique (scopeOf os) home.root ∧ Lazy.ready p syms home.root then
+      return ⟨home,root,generation,groups,initial,now,ok,unique,checked.1,launch p syms home.root,[],[],.start checked.2⟩
+    throw "inconsistent GNU unique binding"
   if !needsMet p.strict [] os home.root then throw "missing provider version"
   if !Lazy.respectsRelro p home.root then throw "lazy slot overlaps GNU_RELRO"
   if !Lazy.resolverHeader p home.root then throw "invalid PLT header"
@@ -87,8 +104,8 @@ def request (f : Frame c) (a : Nat) : Except String {s : Symbol // ⟨a,.jump s�
       exact same ▸ member⟩
 
 theorem Frame.scope_exact (f : Frame c) (globals : Names) (k : NameBytes) :
-    k ∈ f.scope globals ↔ k ∈ globals ∨ ∃ g ∈ f.locals, k ∈ g.order := by
-  simp [Frame.scope]
+    k ∈ f.scope globals ↔ k ∈ globals ∨ ∃ g ∈ f.locals, k ∈ g.search := by
+  simp [Frame.scope,searchOrder]
 
 theorem Frame.attached (f : Frame c) (g : Group c) :
     (f.attach g).image = f.image ∧ (f.attach g).generation = f.generation ∧
@@ -116,13 +133,44 @@ theorem replaced (alive : Names) (own g : Group c) (gs : List (Group c)) :
 
 theorem Frame.trimmed (f : Frame c) (alive : Names) (g : Group c) :
     g ∈ (f.trim alive).locals ↔ (g ∈ f.locals ∧ g.key ∈ alive) ∨
-      (g = f.home ∧ f.shares f.key = false ∧ ∃ x ∈ f.locals, x.key ∉ alive) := by
+      (g = f.home.replacement ∧ f.shares f.key = false ∧ ∃ x ∈ f.locals, x.key ∉ alive) := by
   cases h : f.shares f.key <;> simp [trim,h,replaced,survivors]
+
+/-- Acquiring a replacement list exposes immediate dependencies in
+file order. Grandchildren remain live through the dependency graph. -/
+theorem Frame.replacement (f : Frame c) (alive : Names) (absent : f.shares f.key = false)
+    (lost : ∃ g ∈ f.locals, g.key ∉ alive) :
+    (f.trim alive).own.search = (f.key::f.obj.node.needed).eraseDups := by
+  have old := (f.trimmed alive f.home.replacement).mpr (.inr ⟨rfl,absent,lost⟩)
+  have reduced : (f.trim alive).reduced = true :=
+    List.any_eq_true.mpr ⟨_,old,by simp [Group.replacement,Frame.trim,Frame.key,Group.key]⟩
+  rw [Frame.own,Group.search]
+  simp only [reduced,ite_true]
+  rfl
+
+/-- A surviving mapping that already had its own list keeps it even
+when the group that originally loaded the mapping is closed. -/
+theorem Frame.keepList (f : Frame c) (alive : Names) (prior : f.shares f.key)
+    (kept : f.key ∈ alive) : (f.trim alive).own.search = f.own.search := by
+  have same : (f.trim alive).reduced = f.reduced := by
+    apply Bool.eq_iff_iff.mpr
+    unfold Frame.reduced
+    rw [List.any_eq_true,List.any_eq_true]
+    constructor
+    · rintro ⟨g,mem,good⟩
+      rcases (f.trimmed alive g).mp mem with old|⟨_,absent,_⟩
+      · exact ⟨g,old.1,good⟩
+      simp [prior] at absent
+    · rintro ⟨g,mem,good⟩
+      have eq : g.key = f.key := by simp at good; exact good.1
+      exact ⟨g,(f.trimmed _ _).mpr (.inl ⟨mem,eq.symm ▸ kept⟩),good⟩
+  rw [Frame.own,same]
+  rfl
 
 theorem Frame.protected (f : Frame c) {s : Mapping.Segment} (mem : s ∈ f.obj.dir.ss)
     (relro : s.kind = 0x6474e552) :
     let (a,n) := Lazy.protectedPages f.obj.src.bias s
-    read f.image.slots.mem a n = read (launch f.policy (c.symbols f.initial) f.obj).slots.mem a n := by
+    read f.image.slots.mem a n = read (launch f.policy f.symbols f.obj).slots.mem a n := by
   have ok := f.admitted
   simp only [Lazy.acceptable,Bool.and_eq_true] at ok
   have live := List.all_eq_true.mp ok.1.1.1.1 _ mem

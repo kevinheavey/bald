@@ -75,7 +75,7 @@ private theorem selected {relax j rs out r} (ok : relocate relax j rs = .ok out)
     · rename_i n result found
       cases ok
       obtain ⟨chosen,_,done⟩ := (RelaxSearch.Problem.optimal _ (bypass_bound j rs)
-        (eligible rs)).1 _ found
+        (eligible j rs)).1 _ found
       simp [bypasses,Option.bind_eq_some_iff] at done
       obtain ⟨initial,rows,step,ran,_⟩ := done
       exact ⟨_,_,retained (successful step) mem kind,successful ran⟩

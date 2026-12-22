@@ -3,6 +3,7 @@ use bald_address_domains::FileOffset;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_types::{DynStringOffset, VerDef, VerNeed, VersionRequirement};
 use bald_output_dyn_meta::{VersionLayout, write_version_tables};
+use bald_parallel_write::image::ImageMut;
 
 // Aeneas supplies constructor order and scalar widths. Check the memory
 // offsets that bytes_of observes on this Rust target as well.
@@ -67,7 +68,7 @@ fn version_writer() {
         let sections = [section(offsets[0], vs), section(offsets[1], vn), section(offsets[2], vd)];
         let write = |out: &mut [u8], sections: &[OutputSection]| {
             write_version_tables(
-                out,
+                &mut ImageMut::new(out),
                 VersionLayout {
                     outsecs: sections,
                     gnu_version_sec: Some(OutputSectionId::from_u32(0)),

@@ -109,6 +109,7 @@ def replay(root, linker):
             "bald_output_plt",
             "bald_output_plt_ppc64",
             "bald_output_section_bits",
+            "bald_parallel_write",
         },
     )
     (root / "writers").write_bytes(subprocess.check_output([root / "writer"]))

@@ -144,7 +144,7 @@ pub fn prepare_link_expanded<'link>(
     let mut needed = bald_elf_needed::load(par, input_context, args, &line)?;
     drop(line);
     if !needed.line.is_empty() {
-        bald_elf_extraction_dependencies::annotate(&mut raw, &needed);
+        bald_elf_extraction_dependencies::annotate(par, &mut raw, &needed);
     }
     // Pre-plugin archive selection needs every root of the final native scan.
     if linking.fat_lto_objects
@@ -342,7 +342,7 @@ pub fn prepare_link_expanded<'link>(
                     needed = bald_elf_needed::load(par, input_context, args, &line)?;
                     drop(line);
                     if !needed.line.is_empty() {
-                        bald_elf_extraction_dependencies::annotate(&mut raw, &needed);
+                        bald_elf_extraction_dependencies::annotate(par, &mut raw, &needed);
                     }
                     continue;
                 }
@@ -426,8 +426,10 @@ pub fn prepare_link_expanded<'link>(
         trace_inputs: lto.as_ref().map(|_| (lto_objects.start, lto_objects.count)),
         pipelines: bald_elf_archive_prepare::PipelineOptions {
             // Only the ICF prescan or a GC-free binning reads these scans; a
-            // GC link without ICF scans its surviving merge inputs later.
+            // GC link without ICF scans its surviving merge inputs later,
+            // and a whole script merges what each of its patterns placed.
             merge: !args.elf.output_kind.is_relocatable()
+                && !bald_layout_bin_names::replaces_layout(args.elf.script.script_sections.as_deref())
                 && (args.common.icf != bald_args_common::IcfArg::None || !args.elf.layout.gc_sections),
             debug: bald_layout_bin_names::DebugOutput::new(
                 args.common.strip_debug || args.common.strip_all,

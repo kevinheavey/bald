@@ -433,7 +433,9 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                         continue;
                     }
                     use bald_wasm_archive_lto::{Action, Round};
-                    let (first_met, shared_weak, order) = first_met(&sources, &active, &lto);
+                    let (first_met, order) = first_met(&sources, &active, &lto);
+                    let shared_weak =
+                        bald_wasm_archive_lto::shared::bitcode_names(&lto, &objects, &active, &order.shared_weak);
                     let met = bald_wasm_replay_variants::met_verdicts(&order, &objects, &lto, &names);
                     if !order.unselected.is_empty() {
                         unselected.extend(order.unselected.into_iter().rev());
@@ -619,7 +621,8 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
     let Some((mut defs, variants, duplicate_warnings, lazy_data)) = resolved else {
         return Ok(None);
     };
-    bald_wasm_archive_lto::shared::resolve(&mut objects, &mut active, &mut defs)?;
+    bald_wasm_archive_lto::save_generated(par, opts, &lto, &objects)?;
+    bald_wasm_archive_lto::shared::resolve(opts, &lto, &mut objects, &mut active, &mut defs)?;
     reports::archives(opts, &report_order, &lazy, &objects, &lto.named_inputs(), &mut extraction_rows);
     let mut ir_references = HashMap::new();
     // An archive member's bitcode has no command-line position: it is met
@@ -805,7 +808,7 @@ fn first_met(
     sources: &Sources<'_, '_>,
     active: &[bool],
     lto: &bald_wasm_lto::lto::Lto<'_>,
-) -> (HashMap<String, Option<usize>>, HashSet<String>, bald_wasm_load_order_types::Order) {
+) -> (HashMap<String, Option<usize>>, bald_wasm_load_order_types::Order) {
     let mut spelled = Vec::new();
     let mut order = replay(sources, active, lto, &[], Some(&mut spelled));
     let objects = active.len();
@@ -821,8 +824,7 @@ fn first_met(
         })
         .collect();
     bald_wasm_archive_lto::stubs::comdat_order(lto, &order.bitcode_parse, &mut first);
-    let shared_weak = bald_wasm_archive_lto::shared::bitcode_names(lto, objects, &order.shared_weak);
-    (first, shared_weak, order)
+    (first, order)
 }
 /// Put the objects in the order wasm-ld lists them, with COMDATs selected in
 /// its parse order. When either changes, return the old object indices

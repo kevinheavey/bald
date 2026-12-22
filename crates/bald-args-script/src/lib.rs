@@ -796,6 +796,7 @@ fn replace_layout(elf: &mut bald_args_elf::ElfArgs, common: &bald_args_common::C
         layout.set_discard_orphans();
     }
     layout.lld = elf.linking.ld_lld;
+    layout.strip_all = common.strip_all;
     layout.default_bounds_provided = elf.output_kind.is_shared();
     if let order @ (bald_args_elf::SectionOrder::SortByName | bald_args_elf::SectionOrder::SortByAlignment) =
         &elf.layout.section_order

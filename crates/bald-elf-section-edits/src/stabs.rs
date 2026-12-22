@@ -9,14 +9,18 @@ pub fn needed(par: &bald_par::Par, files: &[FileRef<'_>], discarded: &[Option<Ve
         .any(|(file, mask)| mask.as_ref().is_some_and(|mask| mask.iter().any(|&gone| gone) && has_stab(file)))
 }
 
-/// Whether `file` has a `.stab` section. Measured name lengths spare
-/// scanning large section-name tables; any unmeasured name falls back.
+/// Whether `file` has a `.stab` section. The parser's name lengths and
+/// section classes spare scanning large section-name tables: it leaves
+/// relocation and symbol tables unmeasured, which hold no stabs.
 fn has_stab(file: &FileRef<'_>) -> bool {
-    if file.sec_name_lens.len() != file.sections.len() || file.sec_name_lens.iter().any(|len| len.get().is_none()) {
+    let count = file.sections.len();
+    if file.sec_name_lens.len() != count || file.sec_class.len() != count {
         return memchr::memmem::find(file.shstrtab, b".stab\0").is_some();
     }
-    (file.sections.iter().zip(file.sec_name_lens))
-        .any(|(section, len)| len.get() == Some(b".stab".len()) && file.section_name(section) == b".stab")
+    (file.sec_name_lens.iter().zip(file.sec_class).enumerate()).any(|(index, (len, class))| {
+        len.get().map_or(class.copied(), |len| len == b".stab".len())
+            && file.section_name(&file.sections[index]) == b".stab"
+    })
 }
 
 pub fn discard<'link>(
@@ -142,19 +146,16 @@ pub fn discard<'link>(
                 sections[index].sh_size = strings.len() as u64;
             }
             edited.sections = sections;
-            let mut contents = original.decompressed.cloned().unwrap_or_default();
             let data = storage.with_arena(|arena| arena.copy_slice(&data));
-            contents.insert(si as u32, (data, original.sections[si].sh_addralign));
-            if let Some(index) = strings_section {
+            let data = (si, (&*data, original.sections[si].sh_addralign));
+            let strings = strings_section.map(|index| {
                 let strings = storage.with_arena(|arena| arena.copy_slice(&strings));
-                contents.insert(index as u32, (strings, original.sections[index].sh_addralign));
-            }
-            // SAFETY: dropping the map does not read its borrowed section contents.
-            edited.decompressed = Some(unsafe { storage.retain_borrowed(contents) });
+                (index, (&*strings, original.sections[index].sh_addralign))
+            });
+            super::override_sections(storage, &mut edited, [data].into_iter().chain(strings));
             edited.relas = original.relas.replaced(storage, original.sections.len(), si, &rows);
             let lazy: Vec<_> = original.lazy_relas.iter().filter(|r| r.target() as usize != si).cloned().collect();
-            // SAFETY: dropping the lazy tables does not read the borrowed input.
-            edited.lazy_relas = unsafe { storage.retain_borrowed(lazy) }.as_slice();
+            edited.lazy_relas = storage.retain_no_drop_slice(lazy);
             files[fi] = storage.retain_no_drop(edited);
             changed = true;
         }

@@ -218,7 +218,7 @@ pub fn queue_file_seeds<'link, 'table>(
     par: &bald_par::Par,
     file_seeds: &[FileSeed<'link, 'table>],
     shadows: &DsoShadows,
-    commons: &bald_resolve_extract_shadows::commons::Commons,
+    commons: &bald_resolve_extract_shared_commons::Commons,
     lazy: &LazyTable,
     want_why: bool,
     held: &[HeldReferences<'_, 'link, 'table>],

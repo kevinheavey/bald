@@ -1,4 +1,5 @@
-import LinkPatchPreflight
+import LinkPatchIndexed
+import LinkPatchUnion
 import LinkReferenceRuntimeImage
 import LinkReferenceSpec
 
@@ -26,7 +27,7 @@ def body (old new : ByteArray) (p : Part) (hashed : Bool) (l : Layout) : ResultO
   let before ← inputPart old p
   let now ← inputPart new p
   let base := (atId l p.block.id).file
-  let ws := (ranges p).mergeSort (fun x y => x.start ≤ y.start)
+  let ws := Union.collect (ranges p)
   need (ws.all fun w => (before.drop w.start).take (w.stop-w.start) ==
     (now.drop w.start).take (w.stop-w.start)) "changed relocation window"
   let policy := if hashed then Policy.hashed (before == now) else Policy.output
@@ -67,7 +68,7 @@ def predict (previous : ByteArray) (before now : List ByteArray) (hashed : Bool)
   let j ← parseInputs now [] false none
   let l ← placements j previous
   let bs ← bodies before now j l hashed
-  need (preflight previous bs j l) "incompatible retained relocation or literal"
+  need (indexedCheck previous bs j l) "incompatible retained relocation or literal"
   predecessor before previous
   let some out := Relr.ByteStore.batch previous (requests (bytes previous) bs) |
     throw "invalid predicted write"

@@ -46,15 +46,47 @@ theorem gotCodes : Wire.all.all fun a => match code a with
     | some t => writes t [(0,"_0",.use (.int .u32 (Scan.Mir.gotCode a)))]
     | none => a == .M68k := by decide +kernel
 
+-- Unloaded input words remain unallocated even in a loaded output.
+def allocation (t : Table) := writes t [
+  (8,"_24",.use (.copy "_20" .usize)),
+  (8,"_22",.call "bald_layout_placement::{bald_layout_placement::ScanTargets<'a>}::get"
+    [.move "_23" .other,.move "_24" .usize]),
+  (9,"_21",.call "core::option::{core::option::Option<T>}::unwrap" [.move "_22" .other]),
+  (36,"_46",.use (.copy "_21" .other)),
+  (36,"_45",.call "bald_layout_placement::{bald_layout_placement::PlacementTarget}::output_index"
+    [.move "_46" .other]),
+  (37,"_44",.use (.copy "(*(*(*_2).common).section_flags)[copy _45]" .u64)),
+  (37,"_48",.use (.copy "_20" .usize)),
+  (37,"_47",.use (.copy "(*(*(*_2).obj).sections)[copy _48].sh_flags" .u64)),
+  (37,"_43",.binary .and (.move "_44" .u64) (.move "_47" .u64)),
+  (37,"_51",.use (.copy "_43" .u64)),
+  (37,"_50",.binary .and (.move "_51" .u64) (.read "bald_elf_types::SHF_ALLOC" .u64)),
+  (37,"_49",.binary .ne (.move "_50" .u64) (.int .u64 0)),
+  (38,"_53",.use (.copy "_49" .bool)),(39,"_58",.use (.copy "_20" .usize))]
+
+private theorem allocated (flags : Nat) : (flags &&& 2 != 0) = flags.testBit 1 := by
+  have mask : flags &&& 2 = if flags.testBit 1 then 2 else 0 := by
+    apply Nat.eq_of_testBit_eq
+    intro i
+    have two : Nat.testBit 2 i = decide (1 = i) := Nat.testBit_two_pow (n := 1)
+    by_cases same : 1 = i
+    · subst i
+      cases bit : flags.testBit 1 <;> simp [bit,two]
+    · split <;> simp [two,same]
+  rw [mask]
+  cases flags.testBit 1 <;> rfl
+
+theorem both_allocated (input output : Nat) :
+    ((output &&& input) &&& 2 != 0) = ((output &&& 2 != 0) && (input &&& 2 != 0)) := by
+  simp only [allocated,Nat.testBit_and]
+
 theorem inputs :
     writes data_fn_gather [
       (41,"_59",.use (.copy "_7.prepare.binding.lld" .bool)),
       (41,"_58",.construct "()<bool, bool>" none [.move "_59" .bool,.move "_60" .bool]),
       (41,"_56",.use (.copy "_58.0" .bool)), (41,"_63",.use (.copy "_56" .bool)),
       (47,"_66",.use (.copy "_56" .bool)), (53,"_69",.use (.copy "_56" .bool))] &&
-    writes data_fn_sections [
-      (37,"_44",.binary .and (.move "_45" .u64) (.read "bald_elf_types::SHF_ALLOC" .u64)),
-      (37,"_43",.binary .ne (.move "_44" .u64) (.int .u64 0)), (38,"_49",.use (.copy "_43" .bool))] &&
+    allocation data_fn_sections &&
     writes data_fn_relocs [
       (29,"_63",.use (.copy "_5" .bool)), (65,"_110",.use (.copy "_5" .bool)),
       (70,"_119",.use (.copy "_5" .bool))] &&
@@ -112,20 +144,20 @@ def deferredSite (t : Table) := writes t [
   (20,"_31",.call "alloc::vec::{alloc::vec::Vec<T>}::push" [.move "_32" .other,.move "_35" .other])]
 
 def nonallocInputs (t : Table) := writes t [
-  (346,"_701",.use (.copy "_7.prepare.gc_sections" .bool)),
-  (359,"_725",.use (.copy "_718" .bool)),
-  (360,"_727",.other "&_708"),
-  (360,"_726",.call "alloc::vec::{alloc::vec::Vec<T>}::is_empty" [.move "_727" .other]),
-  (363,"_736",.other "&_708"),
-  (364,"_738",.use (.copy "_56" .bool)),
-  (364,"_737",.not (.move "_738" .bool)),
-  (364,"_728",.call "bald_layout_dyn_inputs::nonalloc::referenced"
-    [.move "_729" .other,.move "_730" .other,.move "_731" .other,.move "_732" .other,
-     .move "_733" .other,.move "_737" .bool]),
-  (365,"_740",.other "&two-phase-mut _631"),
-  (365,"_741",.use (.move "_728" .other)),
-  (365,"_739",.call "alloc::vec::{impl core::iter::traits::collect::Extend<T> for alloc::vec::Vec<T>}::extend"
-    [.move "_740" .other,.move "_741" .other])]
+  (351,"_704",.use (.copy "_7.prepare.gc_sections" .bool)),
+  (364,"_728",.use (.copy "_721" .bool)),
+  (365,"_730",.other "&_711"),
+  (365,"_729",.call "alloc::vec::{alloc::vec::Vec<T>}::is_empty" [.move "_730" .other]),
+  (368,"_739",.other "&_711"),
+  (369,"_741",.use (.copy "_56" .bool)),
+  (369,"_740",.not (.move "_741" .bool)),
+  (369,"_731",.call "bald_layout_dyn_inputs::nonalloc::referenced"
+    [.move "_732" .other,.move "_733" .other,.move "_734" .other,.move "_735" .other,
+     .move "_736" .other,.move "_740" .bool]),
+  (370,"_743",.other "&two-phase-mut _634"),
+  (370,"_744",.use (.move "_731" .other)),
+  (370,"_742",.call "alloc::vec::{impl core::iter::traits::collect::Extend<T> for alloc::vec::Vec<T>}::extend"
+    [.move "_743" .other,.move "_744" .other])]
 
 def sections : IO Unit := do
   require fn_dropped [(0,"::DROPPED")]
@@ -133,9 +165,17 @@ def sections : IO Unit := do
   require fn_ehFrame [(0,"::EH_FRAME_SEC")]
   require fn_sections [(8,"::get"),(9,"::unwrap"),(10,"::{promoted_const#2}"),
     (13,"::{promoted_const#1}"),(17,"::{promoted_const}"),(37,"::DEBUG")]
-  decisions "section" fn_sections 5
-    (fun b => [(11,bit (b 0)),(14,bit (b 1)),(18,bit (b 2)),(37,bit (b 3)),(38,bit (b 4))])
-    (fun b => Scan.Mir.sectionRoute (b 0) (b 1) (b 2) (b 3) (b 4))
+  rejectChanges data_fn_sections allocation [
+    (37,"_43",.binary .or (.move "_44" .u64) (.move "_47" .u64)),
+    (37,"_48",.use (.copy "_45" .usize)),(37,"_51",.use (.copy "_44" .u64)),
+    (37,"_51",.use (.copy "_47" .u64))]
+  decisions "section" fn_sections 6
+    (fun b =>
+      let output : Nat := if b 4 then 3 else 1
+      let input : Nat := if b 5 then 6 else 4
+      [(11,bit (b 0)),(14,bit (b 1)),(18,bit (b 2)),(37,bit (b 3)),
+       (38,bit ((output &&& input) &&& 2 != 0))])
+    (fun b => Scan.Mir.sectionRoute (b 0) (b 1) (b 2) (b 3) (b 4 && b 5))
     [(5,"::next",0),(19,"::eh_frame",1),(39,"::relas_for",2)]
     {entry := 8,stop := [5,19,39]} [11,14,18,37,38]
   require fn_relocs [(6,"::sym"),(7,"::len"),(8," >= "),(28,"::DEBUG"),(30,"::absolute")]
@@ -178,14 +218,14 @@ def sections : IO Unit := do
     (85,"_117",.call "bald_undefined_references::{bald_undefined_references::Locations}::push"
       [.move "_118" .other,.move "_119" .other,.int .usize 0]),
     (35,"_153",.construct "bald_resolve_types::Definition" (some 0) [])]
-  require fn_gather [(358,"::any"),(360,"::is_empty")]
+  require fn_gather [(363,"::any"),(365,"::is_empty")]
   sequences "non-allocated imports" fn_gather 3
-    (fun b => [(346,bit (b 0)),(359,bit (b 1)),(361,bit (b 2))])
+    (fun b => [(351,bit (b 0)),(364,bit (b 1)),(366,bit (b 2))])
     (fun b => if b 0 && b 1 && !b 2 then ["find","extend"] else [])
-    [(364,"::nonalloc::referenced","find"),(365,"::extend","extend")]
-    {entry := 346,stop := [379]} [346,359,361]
+    [(369,"::nonalloc::referenced","find"),(370,"::extend","extend")]
+    {entry := 351,stop := [384]} [351,364,366]
   rejectChanges data_fn_gather nonallocInputs [
-    (346,"_701",.use (.bool true)),(364,"_737",.use (.move "_738" .bool))]
+    (351,"_704",.use (.bool true)),(369,"_740",.use (.move "_741" .bool))]
 
 def collect : IO Unit := do
   require fn_relocs [(38,"const IFUNCS"),(39,"::collect_ifunc"),(45,"EM_PPC64"),(46,"const 2u32"),

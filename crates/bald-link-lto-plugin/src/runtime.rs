@@ -1,6 +1,6 @@
 //! Pre-codegen runtime extraction, using exact target membership rather than prefixes.
 use anyhow::Result;
-use bald_dynamic_library::library::DynamicLibrary;
+use bald_dynamic_library::{exports::RuntimeSymbols, library::DynamicLibrary};
 use bald_input_load::{InputContext, mmap_input};
 use bald_input_types::{FileId, GsymMeta, LazyKind, LazySym, RawInput};
 use bald_lto_libcalls::{defined, ir_libcalls, triple};
@@ -10,10 +10,7 @@ use bald_resolve_extract_types::Roots;
 use bald_resolve_extract_types::Selection;
 use bald_script_name::Name;
 use rustc_hash::FxHashSet;
-use std::{
-    ffi::{CStr, c_char},
-    path::Path,
-};
+use std::path::Path;
 fn query(
     par: &bald_par::Par,
     context: &InputContext<'_>,
@@ -23,39 +20,7 @@ fn query(
     let path = parent.join(if cfg!(windows) { "LTO.dll" } else { "libLTO.so" });
     let library = DynamicLibrary::loaded(&path)?;
     mmap_input(par, context, &path).ok()?;
-    type Version = unsafe extern "C" fn() -> *const c_char;
-    // LLVM 19 returns runtime symbols from a destroyed temporary vector.
-    // Decline its optional hints and keep the existing target-aware fallback.
-    let version = library.symbol_cstr(c"lto_get_version");
-    if !version.is_null() {
-        let version: Version = unsafe { std::mem::transmute(version) };
-        let version = unsafe { version() };
-        if !version.is_null()
-            && unsafe { CStr::from_ptr(version) }
-                .to_bytes()
-                .strip_prefix(b"LLVM version ")
-                .is_some_and(|value| value.split(|&c| c == b'.').next() == Some(b"19"))
-        {
-            return None;
-        }
-    }
-    type Query = unsafe extern "C" fn(*mut usize) -> *const *const c_char;
-    let pointer = library.symbol_cstr(c"lto_runtime_lib_symbols_list");
-    if pointer.is_null() {
-        return None;
-    }
-    // SAFETY: the stable libLTO C API returns a borrowed array while loaded.
-    let function: Query = unsafe { std::mem::transmute(pointer) };
-    let mut count = 0;
-    let names = unsafe { function(&mut count) };
-    if names.is_null() || count > 1_000_000 {
-        return None;
-    }
-    let symbols = unsafe { std::slice::from_raw_parts(names, count) }
-        .iter()
-        .filter(|&&name| !name.is_null())
-        .map(|&name| unsafe { CStr::from_ptr(name) }.to_bytes().to_vec())
-        .collect();
+    let symbols = RuntimeSymbols::find(&library)?.read()?.into_iter().collect();
     Some((symbols, library))
 }
 // LLVMgold exports each __wrap_ function get_wrap_symbols names, needed or not; native and __real_

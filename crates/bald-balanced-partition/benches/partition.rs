@@ -1,6 +1,9 @@
 //! Balanced section partitioning; input creation and output hashing are untimed.
-use bald_balanced_partition::order;
 use std::{hint::black_box, time::Instant};
+
+fn order(utilities: &[Vec<u32>]) -> Vec<usize> {
+    bald_test_support_par::par(|par| bald_balanced_partition::order(par, utilities.to_vec()))
+}
 
 fn main() {
     let args: Vec<_> = std::env::args().filter(|arg| arg != "--bench").collect();

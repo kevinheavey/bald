@@ -432,6 +432,23 @@ fn checked_elf64_view<'a>(name: &str, data: &'a [u8]) -> Result<Elf64View<'a>> {
     }
 }
 
+const LARGE_NAME_TABLE: usize = 4096;
+
+// The sequential searches also warm symbol names when the tables share
+// storage. Skipping them helped the hybrid i9 but slowed the Ryzen's later
+// symbol walk. Only consult the cached host decision for sparse tables.
+fn prefetch_names(bytes: usize, headers: usize, hybrid: impl FnOnce() -> bool) -> bool {
+    cfg!(target_arch = "x86_64") && bytes >= LARGE_NAME_TABLE && bytes / 128 >= headers && hybrid()
+}
+
+#[test]
+fn sparse_name_prefetch_requires_a_hybrid_host_and_two_cache_lines_per_header() {
+    assert!(!prefetch_names(4095, 16, || unreachable!()));
+    assert!(!prefetch_names(4096, 33, || unreachable!()));
+    assert!(!prefetch_names(4096, 32, || false));
+    assert_eq!(prefetch_names(4096, 32, || true), cfg!(target_arch = "x86_64"));
+}
+
 fn scan_member_impl<'link, const PREFER_LTO_SYMBOLS: bool>(
     par: &Par,
     storage: &'link LinkStorage,
@@ -455,12 +472,8 @@ fn scan_member_impl<'link, const PREFER_LTO_SYMBOLS: bool>(
     }
     let view = checked_elf64_view(name, data)?;
     let shstr = view.section_name_table();
-    // A large name table is cold and its names are scattered: reading each
-    // section's name costs a cache miss per section. Only a name starting
-    // with `.gnu` or `.llvm` matters below, and such a name starts exactly
-    // where that text occurs in the table (tail-merged names included), so
-    // find those offsets in one sequential pass and read no other name.
-    let special_names: Option<Vec<usize>> = (shstr.len() >= 4096).then(|| {
+    let prefetch = prefetch_names(shstr.len(), view.section_count(), bald_pool_topology::linux_hybrid_host);
+    let special_names: Option<Vec<usize>> = (shstr.len() >= LARGE_NAME_TABLE && !prefetch).then(|| {
         // Built once: a searcher per member cost more than its search.
         static FINDERS: bald_par::Lazy<[memchr::memmem::Finder<'static>; 2]> =
             bald_par::Lazy::new(|| [memchr::memmem::Finder::new(b".gnu"), memchr::memmem::Finder::new(b".llvm")]);
@@ -483,6 +496,12 @@ fn scan_member_impl<'link, const PREFER_LTO_SYMBOLS: bool>(
     let mut extended_indices = None;
     let mut plain = native && view.object_type() == bald_elf_types::ET_REL;
     for (i, sh) in view.sections().enumerate() {
+        if prefetch
+            && let Some(ahead) = view.section(i + 16)
+            && let Some(byte) = shstr.get(ahead.name_offset() as usize)
+        {
+            bald_parallel_write::prefetch_read(byte);
+        }
         has_deplibs |= sh.section_type() == bald_elf_types::SHT_LLVM_DEPENDENT_LIBRARIES;
         let name_off = sh.name_offset() as usize;
         if name_off >= shstr.len() {

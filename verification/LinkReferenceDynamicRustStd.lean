@@ -74,6 +74,6 @@ def text (b : ByteArray) (f : FileInfo) (md : Metadata) (s : Section) (name : Na
   let labels := f.symbols.toList.filter fun sym => sym.sect == s.index && !sym.name.isEmpty
   let block : LinkPlan.Block := ⟨md.object,s.index,direct.reverse,false,false,[],none⟩
   let align := number b (number b 40 8 + s.index*64 + 48) 8
-  return (⟨block,s.size,s.flags,false,name,align,labels,s.stride,[],false⟩,uses.reverse)
+  return (⟨block,s.size,s.flags,false,name,align,labels,s.stride,[],false,none⟩,uses.reverse)
 
 end LinkReference.Dynamic.RustStd

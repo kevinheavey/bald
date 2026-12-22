@@ -59,7 +59,7 @@ def payload (idx : Nat) (b : ByteArray) (f : FileInfo) (md : LinkObjects.Metadat
     need ((s.flags == 0x403 || s.flags == 0x200403) && page % a == 0 &&
       ((zero && named name ".tbss") || (s.kind == 1 && named name ".tdata")) &&
       (LinkObjects.rowOffsets f s).isEmpty) "unsupported TLS contribution"
-    return ⟨⟨md.object,s.index + LinkIndex.stride * idx,[],false,false,[],none⟩,s.size,0x403,zero,name,a,[],s.stride,[],false⟩
+    return ⟨⟨md.object,s.index + LinkIndex.stride * idx,[],false,false,[],none⟩,s.size,0x403,zero,name,a,[],s.stride,[],false,none⟩
   let flags := s.flags &&& 7
   let routine := LinkObjects.startup name s.flags
   if routine then
@@ -70,7 +70,7 @@ def payload (idx : Nat) (b : ByteArray) (f : FileInfo) (md : LinkObjects.Metadat
   let array := LinkArrays.valid name s.kind s.flags s.size s.stride a
   need (((s.kind == 1 && supported) || zero || array) && page % a == 0 &&
     LinkObjects.flagsOk .reference b f s) "expected ordinary .text, .rodata, .data, .bss, startup calls or callback array"
-  return ⟨⟨md.object,s.index + LinkIndex.stride * idx,[],false,false,[],none⟩,s.size,flags,zero,name,if array then 8 else a,[],s.stride,[],false⟩
+  return ⟨⟨md.object,s.index + LinkIndex.stride * idx,[],false,false,[],none⟩,s.size,flags,zero,name,if array then 8 else a,[],s.stride,[],false,none⟩
 
 def validateTable (b : ByteArray) (f : FileInfo) (s : Section) : Except String Unit := do
   need (s.kind != 9) "unsupported REL table"
@@ -84,11 +84,39 @@ def validateTable (b : ByteArray) (f : FileInfo) (s : Section) : Except String U
       need (t.flags == 0 && t.kind == 1 && s.flags &&& 2 == 0 &&
         (ascii ".debug_").isPrefixOf name) "expected allocated RELA target"
 
+/-- The ELF group reader checks the signature and section bounds.
+Check the reciprocal SHF_GROUP flags and keep a grouped relocation
+table with its target. Member ids already contain the input ordinal. -/
+def validGroups (f : FileInfo) (idx : Nat) (groups : List LinkResolve.Group) : Bool :=
+  let id := fun n => n + LinkIndex.stride * idx
+  let members := groups.flatMap LinkResolve.Group.sections
+  decide members.Nodup && f.sections.all fun s =>
+    let group := groups.find? (fun g => g.sections.contains (id s.index))
+    (s.flags.testBit 9 == group.isSome) &&
+    (group.isNone || (s.kind != 17 && (s.flags.testBit 1 || s.kind == 4))) &&
+    (s.kind != 4 || group == groups.find? (fun g => g.sections.contains (id s.info)))
+
+/-- COMDAT selection precedes both GC and layout. Eliminating a code
+contribution removes the FDE for that contribution as well. -/
+def dropGroups (lost : List Nat) (f : ObjectFile) : ObjectFile :=
+  let dropped := f.parts.filter fun p => lost.contains p.block.id
+  {f with parts := f.parts.filter fun p => !lost.contains p.block.id
+          frames := f.frames.filter fun r => !lost.contains r.code
+          discarded := f.discarded ++ dropped.map (·.block.id % LinkIndex.stride)}
+
+def competingGroups (files : List ObjectFile) := files.flatMap (·.owner.groups)
+
+def selectGroups (files : List ObjectFile) :=
+  files.map (dropGroups (LinkResolve.losers [] (competingGroups files)))
+
 def read (files : List ByteArray) (idx : Nat) (b : ByteArray) (tls : Bool := false)
     (checkedGroups : Nat := 0) : Except String ObjectFile := do
   let f ← readInfoAs 8 1 b
   let md ← LinkObjects.metadata idx b (if tls then .runtime else .reference) f (allowIfunc := true)
-  need (md.object.sectionGroups.length == checkedGroups) "unsupported relocation or group"
+  if tls then
+    need (md.object.sectionGroups.length == checkedGroups) "unsupported relocation or group"
+  else
+    need (validGroups f idx md.object.sectionGroups) "invalid dynamic section group"
   let mut parts := []
   let mut frames := []
   for s in f.sections do

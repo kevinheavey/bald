@@ -49,6 +49,9 @@ def select (ps : Pool) : List Script.Action → Option (Selection ps.parts)
   | .check t :: acts => do
     let rest ← select ps acts
     return ⟨.check t :: rest.events,rest.left,rest.perm⟩
+  | .fill t :: acts => do
+    let rest ← select ps acts
+    return ⟨.fill t :: rest.events,rest.left,rest.perm⟩
   | .bytes .. :: _ => none
 
 /-- A section with no storage may still bind symbols and check
@@ -78,6 +81,14 @@ selector may have consumed other inputs matching the same pattern. -/
 def attributes (c : Script.Command) (g : Group) : Script.Command :=
   {c with flags := g.first.flags, nobits := g.zero}
 
+/-- All actual input sections use the requested subsection alignment.
+A lowered BYTE, SHORT or other data command stays at the current dot. -/
+def Subaligned (c : Script.Command) (ps : List Part) : Prop :=
+  ∀ a ∈ c.override, ∀ p ∈ ps, (Script.spelling p.scriptInput).startsWith ScriptWords.tag = false →
+    p.alignment = a
+
+instance (c ps) : Decidable (Subaligned c ps) := by unfold Subaligned; infer_instance
+
 def walkFrom (ctx : Globals) (e : Script.Env) (ps : Pool) :
     List Script.Command → Option (Plan ps.parts)
   | [] => if h : ps.parts = [] then some ⟨[],by rw [h]; exact .refl _,e.symbols,e.sections⟩ else none
@@ -101,20 +112,21 @@ def walkFrom (ctx : Globals) (e : Script.Env) (ps : Pool) :
             clean := by simpa using clean
             exponent }
           guard (!c.nobits || g.zero)
+          guard (decide (Subaligned c g.parts))
           let addr ← Script.position e (attributes c g) g.align g.exponent
-          guard (e.dot ≤ addr && addr % g.align == 0 && addr < 2^47)
+          guard ((e.dot ≤ addr || ctx.overlayMembers.contains c.name) && addr % g.align == 0 && addr < 2^47)
           let target ← Script.Load.start e (attributes c g) addr g.align ctx.surveying
           let sec : Script.Section := ⟨addr,target.lma,0,g.align⟩
           let body := {e with dot := addr, body := some c.name, sections := (c.name,sec)::e.sections}
           let ds ← schedule ctx g.zero body addr selected.events
           let stop := finish addr g.parts ds.padding
           guard (stop < 2^47)
-          let mem ← Script.spend e (attributes c g) addr stop
+          let mem ← ctx.spend e (attributes c g) addr stop
           let banks ← Script.Load.charge target (stop-addr) (g.zero && !e.lld) mem
           let loads ← Script.Load.store e.loads target (stop-addr) g.zero ctx.surveying
           let next := {e with dot := stop, banks, loads, symbols := ds.symbols, sections := (c.name,{sec with size := stop-addr})::e.sections}
           let rest ← walkFrom ctx next selected.left cs
-          return ⟨{g with requested := some addr,padding := ds.padding,load := target.request} :: rest.groups,by
+          return ⟨{g with requested := some addr,padding := ds.padding,fills := ds.fills,load := target.request} :: rest.groups,by
             exact (rest.perm.append_left (p::tail)).trans (by rw [← h]; exact selected.perm),rest.symbols,rest.sections⟩
         else none
       else none

@@ -601,7 +601,8 @@ impl<'proof> State<'proof> {
                 out,
                 usize::from(object.has_directives)
                     | (usize::from(object.private_weak) << 1)
-                    | ((object.origin as usize) << 2),
+                    | ((object.origin as usize) << 2)
+                    | (usize::from(object.no_pdb_module) << 4),
             );
             bald_pe_incr_refs::policy::write_flags(out, &object.section_flags);
             let Some(detail) = &object.detail else {
@@ -829,7 +830,7 @@ impl<'proof> State<'proof> {
             let discarded_comdats = u64::from_le_bytes(c.array::<8>()?);
             let contents_comdats = u64::from_le_bytes(c.array::<8>()?);
             let flags = c.num()?;
-            let origin = bald_pe_incr_model::ObjectOrigin::decode(flags >> 2, &name)?;
+            let origin = bald_pe_incr_model::ObjectOrigin::decode((flags >> 2) & 3, &name).filter(|_| flags < 32)?;
             let has_directives = flags & 1 != 0;
             let private_weak = flags & 2 != 0;
             let section_flags = bald_pe_incr_refs::policy::read_flags(&mut c)?;
@@ -875,6 +876,7 @@ impl<'proof> State<'proof> {
                 contents_comdats,
                 has_directives,
                 private_weak,
+                no_pdb_module: flags & 16 != 0,
                 section_flags,
                 detail,
                 ranges,

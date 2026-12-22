@@ -9,6 +9,7 @@ use bald_output_dyn_relocs as relocs;
 use bald_output_dyn_symbols::write_symbols;
 use bald_output_dyn_tables::plt;
 use bald_output_dyn_tables::table;
+use bald_parallel_write::image::ImageMut;
 use bald_resolve_types::Resolution;
 pub struct DynamicInputs<'a, 'link> {
     pub layout: &'a Layout<'link>,
@@ -20,7 +21,7 @@ pub struct DynamicInputs<'a, 'link> {
 pub fn write_dynamic<'link>(
     par: &bald_par::Par,
     cache: bald_input_cache_state::CacheRecorder<'link>,
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     files: &[FileRef<'link>],
     resolution: &Resolution<'link>,
     inputs: DynamicInputs<'_, 'link>,
@@ -280,7 +281,7 @@ pub fn write_dynamic<'link>(
 
 fn swap_tables(
     par: &bald_par::Par,
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     arch: Arch,
     outsecs: &[OutputSection],
     sections: &bald_layout_types::DynamicLayout,

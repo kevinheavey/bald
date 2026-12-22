@@ -142,8 +142,7 @@ impl Mapping {
 
     /// Extend the file to `end` and map [mapped, end) right after the views.
     fn map(&mut self, file: &std::fs::File, end: usize) -> std::io::Result<()> {
-        use std::os::windows::io::AsRawHandle as _;
-        use windows_sys::Win32::Foundation::CloseHandle;
+        use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle};
         use windows_sys::Win32::System::Memory::{
             CreateFileMappingW, MEM_PRESERVE_PLACEHOLDER, MEM_RELEASE, MEM_REPLACE_PLACEHOLDER, MapViewOfFile3,
             PAGE_READWRITE, VirtualFree,
@@ -161,16 +160,18 @@ impl Mapping {
         // SAFETY: a section of this file at its new length; it lives while a
         // view of it does, so the handle can close once the view exists.
         let section = unsafe {
-            CreateFileMappingW(file.as_raw_handle() as _, std::ptr::null(), PAGE_READWRITE, 0, 0, std::ptr::null())
+            let section =
+                CreateFileMappingW(file.as_raw_handle() as _, std::ptr::null(), PAGE_READWRITE, 0, 0, std::ptr::null());
+            if section.is_null() {
+                return error();
+            }
+            OwnedHandle::from_raw_handle(section)
         };
-        if section.is_null() {
-            return error();
-        }
         // SAFETY: the view replaces exactly the placeholder split above, at a
         // GRANULARITY-aligned file offset within the section.
         let view = unsafe {
             MapViewOfFile3(
-                section,
+                section.as_raw_handle(),
                 GetCurrentProcess(),
                 at as *const _,
                 start as u64,
@@ -181,8 +182,6 @@ impl Mapping {
                 0,
             )
         };
-        // SAFETY: a handle created above.
-        unsafe { CloseHandle(section) };
         if view.Value.is_null() {
             return error();
         }

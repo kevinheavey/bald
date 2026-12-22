@@ -390,12 +390,20 @@ pub fn from_cache(
             (rest.iter().map(|&(start, size, _)| (start, size))).chain(old.tls.iter().copied()).find(within)
         });
         let shared = held.is_some() || folded(slot.index());
+        // `GsymMeta::replace_flags` marks a weak section definition.
+        let meta = (input.index().checked_sub(entry.first_global as usize)).and_then(|at| entry.meta.get(at));
         let Some((start, size)) = own.or(held).or(shared.then_some((symbol.value, 0))) else {
+            // A strong one is the object's own, in data merged with other
+            // objects' (or at its section's end): no range tells that the
+            // object, changed, defines it elsewhere or no longer.
+            let kinds = 1 << 19 | 1 << 20 | bald_input_types::GsymMeta::GROUPED_DEFINITION;
+            if unchanged.is_none() && meta.is_some_and(|meta| meta.flags & kinds == 1 << 20) {
+                let name = String::from_utf8_lossy(name);
+                return Err(format!("{name}, which a changed object defined, is in none of its sections"));
+            }
             continue;
         };
         let room = start + size - symbol.value;
-        // `GsymMeta::replace_flags` marks a weak section definition.
-        let meta = (input.index().checked_sub(entry.first_global as usize)).and_then(|at| entry.meta.get(at));
         let weak = meta.is_some_and(|meta| meta.flags & (1 << 19 | 1 << 20) == (1 << 19 | 1 << 20));
         old.globals.insert(
             name.to_vec(),

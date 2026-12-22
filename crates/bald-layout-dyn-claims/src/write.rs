@@ -6,6 +6,7 @@ use bald_layout_dynamic_inputs::Groups;
 use bald_layout_merge_types::OutputSection;
 use bald_layout_types::AuthDataSites;
 use bald_output_dyn_records::context::{RelocationInfo, RelocationLayout};
+use bald_parallel_write::image::ImageMut;
 use bald_resolve_types::Resolution;
 use rustc_hash::FxHashSet;
 
@@ -39,7 +40,7 @@ fn auth_subset(sites: Option<&AuthDataSites>, selected: impl Fn(InputSectionId) 
 #[cold]
 pub fn emit<'link>(
     par: &bald_par::Par,
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     files: &[FileRef<'link>],
     resolution: &Resolution<'link>,
     layout: RelocationLayout<'_, 'link>,
@@ -98,7 +99,7 @@ pub fn emit<'link>(
         let mut scratch = vec![0; usize::try_from(bytes)?];
         bald_output_dyn_relocs::write_dynamic_inputs(
             par,
-            &mut scratch,
+            &mut ImageMut::new(&mut scratch),
             files,
             resolution,
             RelocationLayout {

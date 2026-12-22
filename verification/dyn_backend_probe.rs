@@ -60,7 +60,7 @@ fn main() {
                     script_input_policy: Default::default(),
                 };
                 if i == 2 {
-                    output.script_input_policy.cap_subalign(1);
+                    output.script_input_policy.set_subalign(Some(1));
                 }
                 let addr = 0x1000 + i;
                 for k in (0..256).chain([257, 1027, 0xffffffff, 0x81234503, 0x80000017]) {

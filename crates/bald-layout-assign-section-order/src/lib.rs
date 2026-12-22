@@ -28,6 +28,10 @@ pub struct OrderOptions<'a> {
     pub headerless: bool,
     pub execute_only: bool,
     pub now: bool,
+    /// In LLD mode, which empty descriptions the script keeps.
+    pub retention: Option<&'a bald_script_empty_policy::Retention>,
+    /// The output that holds this link's common symbols.
+    pub commons: Option<OutputSectionId>,
 }
 
 pub type SectionOrder = (Vec<OutputSectionId>, Vec<i64>, Option<(OutputSectionId, u64)>);
@@ -43,14 +47,15 @@ pub fn order_sections(
     input_writable: &[OutputSectionId],
 ) -> Result<SectionOrder> {
     let OrderOptions { script, control, section_start, .. } = *opts;
-    let text_start =
-        script.is_none() && section_start.iter().any(|(name, _)| name == ".text" || !opts.lld && name == ".lrodata");
+    let text_start = script.is_none() && section_start.iter().any(|(name, _)| name == ".text");
+    let move_large_data =
+        text_start || !opts.lld && script.is_none() && section_start.iter().any(|(name, _)| name == ".lrodata");
     let mut large_code = false;
     // INSERT keeps GNU's default script, whose ppc64 `.got` is ALIGN(256).
     let default_script = script.is_none_or(|sc| sc.insert().is_some());
     for osec in &mut *outsecs {
         large_code |= osec.flags & (0x1000_0000 | SHF_EXECINSTR) == 0x1000_0000 | SHF_EXECINSTR;
-        osec.rank = user_placement::large_data_rank(control, &osec.name, text_start)
+        osec.rank = user_placement::large_data_rank(control, &osec.name, move_large_data)
             .unwrap_or_else(|| section_rank(&osec.name, osec.flags, osec.sh_type)) as u16;
         if !opts.lld && default_script && opts.arch.is_ppc64() && osec.name.as_ref() == b".got" {
             osec.align = osec.align.max(256);
@@ -98,9 +103,12 @@ pub fn order_sections(
     let mut script_anchors = Vec::new();
     match script {
         Some(sc) if sc.insert().is_none() => {
-            let fed = fed_sections(outsecs, placements);
+            let mut fed = fed_sections(outsecs, placements);
+            if let Some(commons) = opts.commons.filter(|_| opts.lld) {
+                fed[commons.index()] = true;
+            }
             bald_layout_orphan_diagnostics::report(diagnostics, sc, outsecs, &fed, opts.orphan_diagnostics)?;
-            let keys = order_keys(opts.arch, sc, outsecs, &fed, opts.lld, input_types, input_writable);
+            let keys = order_keys(opts.arch, sc, outsecs, &fed, opts.retention, input_types, input_writable);
             script_anchors = anchors(&keys);
             order.sort_by_key(|section| keys[section.index()]);
             bald_layout_script_order::drop_absorbed(sc, outsecs, &fed, &mut order);
@@ -142,6 +150,15 @@ pub fn order_sections(
                         })
                     }),
                 );
+                if text_start
+                    && opts.magic == Magic::Normal
+                    && !opts.shared
+                    && !opts.headerless
+                    && control.section_order.is_empty()
+                    && !section_start.iter().any(|(name, _)| name == ".note.gnu.property")
+                {
+                    bald_layout_gnu_notes::move_property_after_text(outsecs, &mut order);
+                }
             }
             if let Some(sc) = script {
                 insert_order(sc, (opts.arch, control.script_separate_code(opts.arch)), outsecs, &mut order)?;

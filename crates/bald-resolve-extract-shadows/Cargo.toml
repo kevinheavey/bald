@@ -8,17 +8,14 @@ version = "11.0.0"
 edition.workspace = true
 rust-version.workspace = true
 [dependencies]
-bald-elf-types.workspace = true
 bald-resolve-lazy-providers.workspace = true
 bald-input-name.workspace = true
-bald-input-origin.workspace = true
 bald-input-types.workspace = true
 bald-resolve-extract-types.workspace = true
 bald-resolve-lazy-table.workspace = true
 bald-resolve-extract-queue.workspace = true
 bald-resolve-scan-order.workspace = true
 rustc-hash.workspace = true
-bald-par.workspace = true
 [dev-dependencies]
 bald-test-support-par.workspace = true
 bald-binary-read.workspace = true

@@ -10,13 +10,14 @@ open Relr.Dynamic.Machine (Registers)
 variable {j : Job} {b : ByteArray} {g : Group j b}
 
 def start (g : Group j b) (m : View g) : Except String (Cpu g) := do
-  need (Exit.noHooks g.objects) "unsupported startup hooks"
   let some (_,pc) := j.startup | throw "expected a PIE entry point"
   let some p := j.pieces.find? (·.label == ".text") | throw "missing caller"
   let root : Member g := ⟨g.main,rootInScope g⟩
   let base ← callerAt j g.main (m.code root) (Code.fields j)
   need (number b 24 8 == base+pc && base+p.content.length < 2^47) "incorrect entry address"
-  return {frame := ⟨⟨root,base,p.content.length,true⟩,pc,0⟩}
+  let area : Region g := ⟨root,base,p.content.length,true⟩
+  let pending ← Startup.plan area
+  return {frame := ⟨area,pc,0⟩,pending}
 
 abbrev Result := List Event × Nat
 

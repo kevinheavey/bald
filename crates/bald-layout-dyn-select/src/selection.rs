@@ -95,7 +95,7 @@ pub fn select_needed<'link>(
     schedule.events.sort_unstable_by_key(|&(at, event)| (at, !matches!(event, RegularEvent::ScriptDefinition(_))));
     let walk = (options.order, options.lld);
     walk_occurrences(par, (files, dsos), resolution, walk, &identities, &mut state, &mut schedule);
-    finish_regular_events(dsos, resolution, &mut state, &mut schedule);
+    finish_regular_events(par, dsos, resolution, &mut state, &mut schedule);
     state.forgive_dso_demands(naked_dynamic_imports.iter().map(|id| resolution.globals[id.index()].name()));
     check_unresolved((files, dsos), options.unresolved, &state, options.diagnostics)?;
     Ok(crate::NeededSelection {
@@ -232,6 +232,8 @@ fn walk_occurrences<'link>(
         })
         .filter(|name| name.windows(2).any(|pair| pair == b"@@"))
         .collect();
+    // How far a group's rescan has read: to the group's end.
+    let mut read = InputBoundary::At(0);
     bald_layout_dyn_common::groups::walk(
         files,
         dsos,
@@ -240,9 +242,13 @@ fn walk_occurrences<'link>(
         |rank| lld || !resolution.has_common || required(files, dsos, resolution, order, rank),
         |event| {
             let index = match event {
-                Event::Begin => return (state.used_dsos.len(), state.dso_undefined_generation),
+                Event::Begin => {
+                    read = InputBoundary::At(0);
+                    return (state.used_dsos.len(), state.dso_undefined_generation);
+                }
                 Event::Advance(before) => {
-                    apply_regular_before(before, dsos, state, schedule);
+                    read = before;
+                    apply_regular_before(par, before, dsos, state, schedule);
                     apply_definitions_before(before, dsos, resolution, state, schedule);
                     return (state.used_dsos.len(), state.dso_undefined_generation);
                 }
@@ -251,8 +257,9 @@ fn walk_occurrences<'link>(
             let dso = &dsos[index];
             let position =
                 order.dso_position(DsoId::from_usize_unchecked(index)).map_or(InputBoundary::End, InputBoundary::At);
+            let position = position.max(read);
             if order.positional {
-                apply_regular_before(position, dsos, state, schedule);
+                apply_regular_before(par, position, dsos, state, schedule);
                 apply_definitions_before(position, dsos, resolution, state, schedule);
             }
             let already_available = state.available_dsos.contains(&identities[index]);
@@ -305,31 +312,65 @@ fn walk_occurrences<'link>(
             let retained = if lld { identities[index].index() } else { index };
             retain_direct_dso(par, retained, dsos, identities, state);
             if !lld {
-                record_strong_references((index, position), dsos, resolution, order, state, schedule);
+                record_strong_references(par, (index, position), dsos, resolution, order, state, schedule);
             }
             (state.used_dsos.len(), state.dso_undefined_generation)
         },
     );
 }
+/// Ask in parallel whether any of `state`'s libraries defines each name, when
+/// there are enough names: `None` leaves the question to the caller.
+fn defined_by_used<'a>(
+    par: &bald_par::Par,
+    dsos: &[SharedObject],
+    state: &DemandState<'_>,
+    count: usize,
+    name: impl Fn(usize) -> Option<&'a [u8]> + Sync + Send,
+) -> Option<Vec<bool>> {
+    (count >= 1024).then(|| {
+        let used = &state.used_dsos;
+        par.into_iter(0..count).map(|at| name(at).is_some_and(|name| defined_by(dsos, used, name))).collect()
+    })
+}
 fn apply_regular_before<'link>(
+    par: &bald_par::Par,
     before: InputBoundary,
     dsos: &[SharedObject],
     state: &mut DemandState<'link>,
     schedule: &mut RegularSchedule<'link>,
 ) {
-    while schedule.next < schedule.events.len()
-        && (InputBoundary::At(schedule.events[schedule.next].0) < before
-            || InputBoundary::At(schedule.events[schedule.next].0) == before
-                && matches!(schedule.events[schedule.next].1, RegularEvent::ScriptDefinition(_)))
-    {
-        apply_regular_event(schedule.events[schedule.next].1, dsos, state);
-        schedule.next += 1;
+    let due = |&(at, event): &(usize, RegularEvent<'_>)| {
+        InputBoundary::At(at) < before
+            || InputBoundary::At(at) == before && matches!(event, RegularEvent::ScriptDefinition(_))
+    };
+    let pending = &schedule.events[schedule.next..];
+    let pending = &pending[..pending.iter().position(|event| !due(event)).unwrap_or(pending.len())];
+    // Applying events keeps no library, so the answers hold for them all.
+    let defined = defined_by_used(par, dsos, state, pending.len(), |at| match pending[at].1 {
+        RegularEvent::Demand(name, _) => Some(name),
+        RegularEvent::Definition(_)
+        | RegularEvent::ScriptDefinition(_)
+        | RegularEvent::WeakDefinition(_)
+        | RegularEvent::CommonDefinition(_) => None,
+    });
+    for (at, &(_, event)) in pending.iter().enumerate() {
+        apply_regular_event(event, dsos, state, defined.as_ref().map(|defined| defined[at]));
     }
+    schedule.next += pending.len();
 }
-fn apply_regular_event<'link>(event: RegularEvent<'link>, dsos: &[SharedObject], state: &mut DemandState<'link>) {
+/// Apply `event`; `defined` says whether a kept library defines the name it
+/// demands, when that is already known.
+fn apply_regular_event<'link>(
+    event: RegularEvent<'link>,
+    dsos: &[SharedObject],
+    state: &mut DemandState<'link>,
+    defined: Option<bool>,
+) {
     match event {
         RegularEvent::Demand(name, diagnostic) => {
-            if !state.available_regular_defs.contains(name) && !defined_by(dsos, &state.used_dsos, name) {
+            if !state.available_regular_defs.contains(name)
+                && !defined.unwrap_or_else(|| defined_by(dsos, &state.used_dsos, name))
+            {
                 let demand = state.unresolved.entry(name).or_default();
                 demand.regular = true;
                 demand.regular_diagnostic |= diagnostic;
@@ -380,7 +421,7 @@ fn apply_definitions_before<'link>(
         } else {
             RegularEvent::Definition(global.name())
         };
-        apply_regular_event(event, dsos, state);
+        apply_regular_event(event, dsos, state, None);
     }
 }
 fn activate_indirect_dependencies(index: usize, dsos: &[SharedObject], identities: &[DsoId], state: &mut DemandState) {
@@ -418,6 +459,7 @@ fn retain_direct_dso(
     }
 }
 fn record_strong_references<'link>(
+    par: &bald_par::Par,
     (dso_index, dso_position): (usize, InputBoundary),
     dsos: &[SharedObject<'link>],
     resolution: &Resolution<'link>,
@@ -426,12 +468,18 @@ fn record_strong_references<'link>(
     schedule: &mut RegularSchedule<'link>,
 ) {
     // Kept libraries drive demand except for their available DT_NEEDED dependencies.
-    for reference in &dsos[dso_index].refs {
+    let references = &dsos[dso_index].refs;
+    let defined = defined_by_used(par, dsos, state, references.len(), |at| {
+        let reference = &references[at];
+        (reference.kind == DsoRefKind::Strong).then_some(reference.name)
+    });
+    for (at, reference) in references.iter().enumerate() {
         if reference.kind != DsoRefKind::Strong {
             continue;
         }
         let regular = regular_definition_available(reference.name, dso_position, resolution, order, state, schedule);
-        let available_dso = defined_by(dsos, &state.used_dsos, reference.name);
+        let available_dso = (defined.as_ref())
+            .map_or_else(|| defined_by(dsos, &state.used_dsos, reference.name), |defined| defined[at]);
         if !regular && !available_dso {
             state.dso_demand(reference.name);
         }
@@ -484,12 +532,13 @@ fn regular_definition_available<'link>(
     }
 }
 fn finish_regular_events<'link>(
+    par: &bald_par::Par,
     dsos: &[SharedObject],
     resolution: &Resolution<'link>,
     state: &mut DemandState<'link>,
     schedule: &mut RegularSchedule<'link>,
 ) {
-    apply_regular_before(InputBoundary::End, dsos, state, schedule);
+    apply_regular_before(par, InputBoundary::End, dsos, state, schedule);
     apply_definitions_before(InputBoundary::End, dsos, resolution, state, schedule);
 }
 fn check_unresolved(
@@ -603,7 +652,13 @@ fn located(
         .into_iter()
         .map(|(site, ordinal, n)| {
             let name = symbol(missing[n]);
-            bald_undefined_references::gnu_reference((files, &lines), (site, ordinal), (&name, warning), symbol, &mut last)
+            bald_undefined_references::gnu_reference(
+                (files, &lines),
+                (site, ordinal),
+                (&name, warning),
+                symbol,
+                &mut last,
+            )
         })
         .collect();
     let what = if warning { "warning: undefined reference" } else { "undefined reference" };

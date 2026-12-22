@@ -319,6 +319,13 @@ pub fn merge(
             *value &= !2;
         }
     }
+    if riscv
+        && lld
+        && cet.zicfilp_never
+        && let Some(value) = props.get_mut(&0xc000_0000)
+    {
+        *value &= !5;
+    }
     if pauth_core.is_some_and(CoreInfo::valid) {
         reports.retain(|&(_, _, option, _)| option != "pac-plt");
     }

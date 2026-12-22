@@ -37,6 +37,13 @@ searching until another job or latch completion, while the wide path repeats
 deterministic tests cover publication between the sleepy announcement and sleep
 registration for each policy, alongside the threaded wakeup tests.
 
+A sleeping worker is notified after its lock is released, not before as
+upstream does: on macOS it otherwise woke only to block on that lock. The
+sleeping count drops before the lock is released, so it never exceeds the
+inactive count when the worker wakes early. Cold Mach-O links on an Apple M4
+took 0.973 of the time on ruff debug (95% interval 0.965-0.980), and no
+measurable change on ripgrep and a release rust-analyzer.
+
 `get_num_threads()` exposes the builder's resolved worker budget. Arena sizing
 uses the pool's selected width, including automatic workload routing, rather
 than the host's available CPU count.

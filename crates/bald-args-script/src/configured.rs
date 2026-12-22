@@ -55,6 +55,7 @@ pub(super) fn apply_parsed(
     let compact = common.mode.lld() && layout.args.magic != Magic::Normal;
     let keep = link.unresolved_diagnostics.retains_output();
     apply(sections, compact, link.z.flags.common_page_size, keep, link.z.relro, link.z.now);
+    sections.strip_all = common.args.strip_all;
     super::set_address_overrides(sections, &layout.args.section_start, common.args.image_base, &layout.args.control);
 }
 

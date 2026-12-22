@@ -284,14 +284,15 @@ def nops (p : InputPlan) (l : Layout) (b : ByteArray) (r : Fixup) : ResultOf (Li
   need (i == r.width) "truncated relocated ALIGN padding"
   return writes
 
-/-- Bald uses a zero base for an unresolved weak RV64 PLT32 word.
-LLD uses the field address instead. Recognize this form by the
-signed addend alone. Keep ordinary 32_PCREL words strict. -/
+/-- GNU mode can use address zero instead of P for an absent
+weak RV64 PLT entry. Accept only its exact signed displacement,
+leaving ordinary 32_PCREL words and resolved PLT targets unchanged. -/
 def pltRow (j : Job) (l : Layout) (r : Fixup) (raw : Nat) : Fixup :=
+  let delta := r.addend - r.place j l
   if r.code == 59 && RiscV.unresolvedWeak j r &&
-      decide (-2147483648 ≤ r.addend ∧ r.addend < 2147483648) &&
-      raw == (r.addend % 4294967296).toNat
-  then r.withBase (r.place j l) else r
+      decide (-2147483648 ≤ delta ∧ delta < 2147483648) &&
+      raw == (delta % 4294967296).toNat
+  then r.withBase 0 else r
 
 /-- GNU ld can use JALR through x0 for an absent weak function.
 Validate the original AUIPC/JALR first, then reconstruct both complete

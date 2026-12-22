@@ -19,9 +19,9 @@ use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
 use nix::sys::eventfd::{EfdFlags, EventFd};
 use std::fs::{File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
-use std::os::fd::{AsFd, RawFd};
 #[cfg(target_os = "macos")]
-use std::os::fd::{FromRawFd, OwnedFd};
+use std::os::fd::BorrowedFd;
+use std::os::fd::{AsFd, RawFd};
 use std::os::unix::fs::{FileTypeExt, OpenOptionsExt};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
@@ -366,10 +366,9 @@ fn open(auth: &str) -> Option<(File, File, bool)> {
         return None;
     }
     let duplicate = |fd: RawFd| {
-        // SAFETY: F_DUPFD_CLOEXEC returns a new descriptor or -1.
-        let copy = unsafe { libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, 0) };
-        // SAFETY: copy is a fresh descriptor owned here.
-        (copy >= 0).then(|| File::from(unsafe { OwnedFd::from_raw_fd(copy) }))
+        // SAFETY: `pipe_handles` found this descriptor open. Make owns it and
+        // leaves it open for the recipe's lifetime.
+        unsafe { BorrowedFd::borrow_raw(fd) }.try_clone_to_owned().ok().map(File::from)
     };
     Some((duplicate(read)?, duplicate(write)?, true))
 }

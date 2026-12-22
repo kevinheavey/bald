@@ -21,7 +21,7 @@ def records (b : ByteArray) (bias : Nat) (t : Table) :=
     Action.mk (address bias (number b p 8)) (some (address bias (number b (p+16) 8)))
 
 def writes (b : ByteArray) (e : Parsed) (bias initial : Nat) : List Action :=
-  let wire := payload b e.relr
+  let wire := Relr.Elf.payload b e.relr
   let words := readWords 8 false (wire.length / 8) wire
   (walk bias initial words).map (fun p => Action.mk (p % 2^64) none) ++
     (e.other.map (records b bias)).getD []
@@ -33,7 +33,7 @@ theorem schedule {fs : Manifest} {b : ByteArray} {e : Parsed}
   obtain ⟨_,read⟩ := Metadata.parse_sound parsed
   simp only [verifyRelative,parsed,Bool.and_eq_true,beq_iff_eq] at ok
   obtain ⟨width,cert⟩ := ok
-  have wire : readWire 8 false (payload b e.relr) = packedSites fs := by
+  have wire : readWire 8 false (Relr.Elf.payload b e.relr) = packedSites fs := by
     simp only [certify,width,Bool.and_eq_true] at cert
     exact eq_of_beq cert.1.1.1.2
   rw [read.operations,List.map_append,Metadata.relrActions,width,wire]
@@ -147,7 +147,7 @@ theorem linked {opts : Options} {r : Request} {b : ByteArray} (pie : opts.pie)
       manifest j l (LinkPlan.atId l (freshId j)) relax opts.pack = .ok fs ∧
       Relr.Elf.parse b = .ok e ∧ ∀ bias initial, Outcome b e fs bias initial := by
   obtain ⟨x,ready,_⟩ := LinkObjects.bind_read made
-  obtain ⟨j,relax,inputs,mode,produced⟩ := prepared ready
+  obtain ⟨j,relax,inputs,mode,produced⟩ := prepared_pie ready pie
   simp only [produce,pie,ite_true] at produced
   obtain ⟨⟨plan,fs⟩,placed,same⟩ := LinkObjects.bind_read produced
   simp only [pure,Except.pure,Except.ok.injEq] at same
@@ -156,6 +156,6 @@ theorem linked {opts : Options} {r : Request} {b : ByteArray} (pie : opts.pie)
   obtain ⟨_,e,parsed,_⟩ := link_loaded ready made
   have valid := link_correct made
   simp only [Pic.check,ready,Bool.and_eq_true,Output.verified,Option.all_some] at valid
-  exact ⟨j,l,relax,fs,e,inputs,mode,spec,parsed,result valid.2 parsed⟩
+  exact ⟨j,l,relax,fs,e,inputs,mode,spec,parsed,result valid.2.1 parsed⟩
 
 end LinkReference.Pic.Bootstrap

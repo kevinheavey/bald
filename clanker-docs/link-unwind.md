@@ -284,9 +284,19 @@ PC minus its load bias recovers precisely the ranges covering that
 PC after rebasing. No unwind program header is emitted without records.
 
 Build the dynamic front end as in [dynamic ELF output](link-dynamic.md).
-Run both replays on x86-64 Linux with glibc 2.34 or later.
+For the C++ and Rust handler replays below, include both personality
+drivers in the same build. On x86-64 Linux with glibc 2.34 or later,
+the following commands build the tools and run the shared-library
+and libc replays. The full dynamic suite in
+[`scripts/check-relr-proof.sh --dynamic`](../scripts/check-relr-proof.sh)
+also runs the individual tests below.
 
 ```sh
+export LEAN_PATH="$(mktemp -d)"
+cargo build --locked -p bald-elf --no-default-features
+(cd verification && python3 ../scripts/compile-lean.py --deps \
+    --exe LinkReferenceDynamicMain --exe LinkReferenceDynamicCatchReplay \
+    --exe LinkReferenceDynamicRustPersonalityReplay --exe DynTlsLocalReplay DynCheck DynAuditAll)
 python3 verification/link_reference_unwind.py "$LEAN_PATH/LinkReferenceDynamicMain" --shared --bald target/debug/bald-elf
 python3 verification/link_libc.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
 ```
@@ -491,6 +501,7 @@ python3 verification/link_libc_types.py "$LEAN_PATH/LinkReferenceDynamicMain" --
 python3 verification/link_libc_mixed.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
 python3 verification/link_libc_cxx_objects.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
 python3 verification/link_libc_throw.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf --clang clang
+python3 verification/link_libc_builtin.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf --clang clang
 python3 verification/link_libc_exception_ptr.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf --clang clang
 python3 verification/link_libc_inline.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf --clang clang
 python3 verification/link_libc_rtti.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf --clang clang
@@ -520,9 +531,14 @@ a byte offset into local data. The reader checks alignment, bounds and
 the relocation on that specific word. Multiple type pointers can share
 one section.
 
-The external ABI includes scalar RTTI at CXXABI_1.3 and standard
-exceptions such as `std::out_of_range`, `std::length_error`,
-`std::bad_alloc` and `std::exception` at GLIBCXX_3.4. For a direct
+The external ABI includes fundamental types, pointers to those types and
+pointer-to-const forms. The [type table](../verification/LinkReferenceDynamicClassNames.lean)
+uses CXXABI_1.3 for ordinary scalars, CXXABI_1.3.3 for `char16_t` and
+`char32_t`, CXXABI_1.3.4 for decimal floating point, CXXABI_1.3.5 for
+`nullptr_t` and 128-bit integers, CXXABI_1.3.12 for `char8_t`, and
+CXXABI_FLOAT128 for `__float128`. Each pointer form uses its pointee's
+version. Standard exceptions such as `std::out_of_range`, `std::length_error`,
+`std::bad_alloc` and `std::exception` use GLIBCXX_3.4. For a direct
 `throw`, the compiler calls `__cxa_allocate_exception` and passes a
 type pointer to `__cxa_throw`. The [mixed compiler replay](../verification/link_libc_throw.py)
 compiles separate throwers and handlers with GCC and Clang, links all
@@ -539,6 +555,16 @@ The replacement keeps the instruction length, register and frame PCs.
 `Libc.importedAddress` connects the original LEA to the physical MOV,
 its register bytes and its relocated pointer. The replay checks both
 low and high registers and rejects malformed instructions.
+
+[The pointer replay](../verification/link_libc_builtin.py) checks
+throwing an ordinary pointer into a pointer-to-const handler, a null
+pointer conversion and versioned scalar catches across GCC, Clang and
+shared-library boundaries. For a native COPY relocation the
+[ABI check](../verification/LinkReferenceDynamicRuntimeAbiProofs.lean)
+requires 32 bytes for a pointer descriptor, including its qualifier
+and pointee fields, and 16 for a fundamental type. The replay changes
+these extents, ABI versions and symbol indices independently.
+The personality handles C++ qualification and null conversions.
 
 GCC can split a function into hot and cold parts. Each FDE keeps its
 own LSDA and code range. Either partition can have an empty call-site
@@ -648,6 +674,20 @@ their group signatures differ. When the final symbol names only one
 of them, the checker finds the other in the loaded index and verifies
 its code, frame and handler at a separate address.
 
+GCC can put a virtual destructor's aliased complete and base bodies
+(`D1` and `D2`) and a separate deleting body (`D0`) in one `D5`
+COMDAT group. [The reader](../verification/LinkReferenceDynamicCodeGroups.lean)
+checks the class spelling, weak definitions, section sizes and the
+relocations of both code sections. The deleting body can call sized
+delete at CXXABI_1.3.9 or ordinary delete at GLIBCXX_3.4. Clang can
+place the bodies in separate groups.
+[Frame selection](../verification/LinkReferenceDynamicDestructorProofs.lean)
+keeps each original frame in an exclusively owned section exactly when
+its group signature is first. [The replay](../verification/link_libc_displaced.py)
+switches the two GCC definitions, changes names in a losing group and
+checks catches through bases displaced by the vptr. It also links a
+shared thrower and a garbage-collected PIE with packed relocations.
+
 ### Retaining exceptions across threads
 
 The [ABI table](../verification/LinkReferenceDynamicExceptionAbi.lean)
@@ -680,12 +720,16 @@ checks weak class descriptors and their mangled name groups for simple,
 qualified and [template class names](#template-exception-types).
 A class can have no base, one
 public nonvirtual base at offset zero, or a VMI descriptor. Single
-private, protected and virtual bases also use VMI. For each parent the
+private, protected and virtual bases also use VMI. A derived class
+introducing its own vptr can put a single public nonvirtual base at
+a positive offset. That case uses VMI as well. When no fixed base
+occupies offset zero, each fixed base must leave the eight bytes at
+the start available for the vptr. For each parent the
 reader retains the access bit as well as the virtual bit.
 All copies must agree on the ordered bases and their offsets. The first
 complete copy wins, including when the throwing file has no handlers.
 The reader checks every branch of the hierarchy and rejects cycles
-and ambiguous repeated non-virtual bases.
+and overlapping copies of the same base subobject type.
 
 The [physical check](../verification/LinkReferenceDynamicRttiImage.lean)
 requires one definition for each descriptor and name. A class vptr
@@ -695,7 +739,7 @@ the descriptors sit in the protected `.data.rel.ro` pages. The
 [proofs](../verification/LinkReferenceDynamicRttiProofs.lean) cover
 group selection, termination, and agreement between the base pointer
 of a derived type and the address in the handler after relocation.
-They leave the personality routine's type matching to libstdc++.
+The runtime calls libstdc++ to perform the actual conversion.
 
 The [replay](../verification/link_libc_rtti.py) mixes GCC and Clang
 across three levels of inheritance and tests an unrelated scalar catch.
@@ -757,8 +801,18 @@ path. The personality routine chooses the path. Private and protected
 edges contribute to layout. [The path check](../verification/LinkReferenceDynamicVirtualPath.lean)
 decodes the access bit from the loaded descriptor and rejects a
 conversion through any nonpublic edge. Another path to the same
-virtual base can still be public. Ambiguous repeated bases and external
-user-defined RTTI imports remain outside this profile.
+virtual base can still be public. External user-defined RTTI imports
+remain outside this profile.
+
+[Repeated bases](../verification/LinkReferenceDynamicRtti.lean) retain
+their enclosing subobject identities until a virtual edge starts a
+shared identity. The low hierarchy bit records distinct copies of one
+type, including a fixed and a virtual copy. The diamond bit also covers
+a virtual edge inherited through multiple copies of its owner.
+[Fixed paths](../verification/LinkReferenceDynamicRttiProofs.lean) to
+different subobjects of the same type must have different sums of
+offsets, even when the class has no vtable. For classes with vtables the
+same separation check includes the signed virtual adjustments.
 
 The [vtable reader](../verification/LinkReferenceDynamicVtables.lean)
 checks GCC's grouped complete, construction and VTT objects and Clang's
@@ -767,9 +821,10 @@ past an RTTI field. Secondary vptrs use the offset to top to locate the
 enclosing subobject. Construction displacements are checked against
 its position in the complete object, including negative adjustments.
 The [layout proof](../verification/LinkReferenceDynamicVtableProofs.lean)
-shows that every pair of paths to a shared base gives the same byte
-position. Repeated virtual targets require the diamond bit. Clang can
-also mark a repeated ordinary ancestor within that shared base.
+shows that every pair of paths to the same subobject gives the same
+byte position. In a VMI descriptor repeated virtual targets require
+the diamond bit. Clang can also mark a repeated ordinary ancestor
+within that shared base.
 
 For independently placed programs the [table comparison](../verification/LinkReferenceDynamicRuntimeVtables.lean)
 follows GOT loads and direct LEAs to the selected table or descriptor.
@@ -808,6 +863,97 @@ The same cases run with packed relative relocations.
 
 ```sh
 python3 verification/link_libc_vmi.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf --clang clang
+python3 verification/link_libc_displaced.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf --clang clang
+python3 verification/link_libc_repeated.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf --clang clang
+```
+
+### Class handler selection
+
+[The conversion search](../verification/LinkReferenceDynamicCatch.lean)
+starts at the thrown class. It keeps every path to the handler type,
+including private paths. A match requires at least one public path
+and exactly one subobject identity across all paths. In particular,
+a private second copy makes a public copy ambiguous. A private path
+to the same virtual base leaves a public conversion available. An
+unknown thrown type or incomplete traversal produces a separate error.
+
+A compact `__si_class_type_info` stores one public base pointer at
+offset 16. It has no hierarchy flags, even if the base contains
+several copies of an ancestor or a virtual diamond. The validator
+checks each VMI header on the descriptor that owns it.
+[The single-base proof](../verification/LinkReferenceDynamicSingleBase.lean)
+shows that descending a public edge preserves the ancestor selection
+and prepends that edge to a successful path.
+
+[The proofs](../verification/LinkReferenceDynamicCatchProofs.lean)
+show that a successful traversal enumerates exactly the reachable paths.
+[Placement](../verification/LinkReferenceDynamicCatchPlacement.lean)
+of the complete validated graph bounds the search depth by the number
+of retained classes. For a match, the selected base rows lead from
+the thrown descriptor to the handler pointer in an ordinary or
+TLS-importing PIE. Object addresses and virtual offsets come from
+observations of the live object. [Independent images](../verification/LinkReferenceDynamicCatchCompare.lean)
+accepted by `--compare-unwind` agree on the conversion, including
+the row indices of the selected path, after erasing ELF addresses.
+The selected path describes the conversion for one typed catch.
+
+[The replay](../verification/link_libc_catch.py) reads an audited PIE
+and compares conversion results with GCC and Clang handlers. It
+exercises exact types, unrelated types, mixed-access diamonds in both
+orders, a fixed base within a shared base and distinct copies reached
+through private and public edges. It also checks single-base classes
+above each kind of hierarchy and rejects corrupt flags in the
+underlying VMI descriptors. Native controls check the observed value
+and TLS cleanup in the executable and across a DSO boundary.
+
+### Searching a C++ action chain
+
+[The search](../verification/LinkReferenceDynamicSearch.lean) takes a
+thrown type and a PC offset inside the throwing call. It reads the
+call-site interval and follows each signed displacement from the
+second byte of its action record. The first matching positive filter
+selects the handler, its selector and the landing-pad offset. A zero
+filter records a cleanup to run if no catch matches. A call site with
+a pad and no action also runs a cleanup. A site without a pad permits
+propagation. An uncovered PC is a separate result.
+
+For a user-defined class the test uses the conversion above. For
+imported types the model knows the listed standard exception bases,
+exact scalar matches, adding const to a pointer, conversion to a
+suitably qualified void pointer and conversion of a thrown nullptr.
+An unknown thrown type fails the search. These rules assume the
+libstdc++ type hierarchy and the linker's closed user-class graph.
+
+[The proofs](../verification/LinkReferenceDynamicSearchProofs.lean)
+connect the executable traversal to the finite action chain for
+each validated root. They show that every earlier filter was skipped,
+a chosen pad is inside the frame and a null catch-all is terminal.
+Two accepted images give the same decision from their loaded control
+bytes under independent relocation and lazy-binding histories.
+The search models one C++ frame. Stack traversal, tests for foreign
+exceptions and installation of the landing-pad context stay with
+the runtime.
+
+[The replay](../verification/link_libc_search.py) compares an audited
+PIE's selections for thirteen thrown types with native execution.
+Reversing the handlers for `const int*` and `void*` changes the first
+match for both an `int*` and a thrown `nullptr`. The test checks the
+nine distinct selectors, shared pad and cleanup effect with GCC and
+Clang at two optimization levels.
+
+The same replay asks the [Lean driver](../verification/LinkReferenceDynamicCatchReplay.lean)
+for the imported type table with `--imports`. It resolves each name
+and version in libstdc++ with `dlvsym` and reads the definition's size
+with `dladdr1`. It then asks libstdc++'s `type_info::__do_catch` about
+all 9,025 ordered pairs of the 95 descriptors and compares each answer
+with the Lean matcher. This checks the ABI even for descriptors such
+as `void` that cannot appear as thrown values in C++ source.
+
+```sh
+ref="$LEAN_PATH/LinkReferenceDynamicMain"
+replay="$LEAN_PATH/LinkReferenceDynamicCatchReplay"
+python3 verification/link_libc_catch.py "$ref" "$replay" --bald target/debug/bald-elf --clang clang
+python3 verification/link_libc_search.py "$ref" "$replay" --bald target/debug/bald-elf --clang clang
 ```
 
 ## Exceptions in shared libraries
@@ -869,6 +1015,12 @@ protected fixed base, but succeed through a second public arm of a
 diamond. The replay rejects a conflicting access bit in another
 translation unit and a changed access bit in a linked image.
 
+[Repeated-base tests](../verification/link_libc_repeated.py) cover
+multiple nonvirtual copies, virtual and fixed copies of one type,
+shared diamonds, and a class whose primary dynamic base is declared
+after an earlier base. They also reject overlapping object offsets and
+construction tables assigned to the wrong repeated subobject.
+
 ## Rust panics in a PIE
 
 On x86-64 Linux with glibc 2.34 or later, the
@@ -922,6 +1074,40 @@ differs from the order of the frames. The replay also links the same
 body with an explicit C ABI entry point and just the zPLR group.
 It checks register loads and calls against their original input slots,
 and rejects an FDE targeting the other group's valid CIE.
+
+### Rust personality decisions
+
+[The model](../verification/LinkReferenceDynamicRustPersonality.lean)
+uses the pinned Rust 1.100 [DWARF reader](https://github.com/rust-lang/rust/blob/0ef1bc386059596dada8fb65b50425aab2ea637a/library/std/src/sys/personality/dwarf/eh.rs)
+and [phase rules](https://github.com/rust-lang/rust/blob/0ef1bc386059596dada8fb65b50425aab2ea637a/library/std/src/sys/personality/gcc.rs)
+for x86-64 Linux. A gap is fatal. A call site without a pad
+continues unwinding. A pad without an action or with a single
+zero filter runs a cleanup. A single positive filter catches the
+panic. A single negative filter acts like a catch except during
+forced unwinding, which skips it. In Rust 1.100 a record with
+a successor is a catch even if its first filter is zero.
+
+[The proofs](../verification/LinkReferenceDynamicRustPersonalityProofs.lean)
+derive the action from the accepted chain, bound the installed pad
+by the function extent and give the same reply at corresponding PCs
+after relocation in either image. An install reply carries the
+offset from the current function start. The model covers one
+personality invocation after the unwinder adjusts the return PC.
+
+[The replay](../verification/link_rust_personality.py) reads the
+actual PIE tables and calls libstd's `rust_eh_personality` through
+[a test context](../verification/link_rust_personality.c). It tries
+every byte offset with both IP conventions and two load addresses.
+It compares the three phase replies, repeats cleanup with the handler
+flag at a selected frame and checks the installed PC,
+exception pointer and zero selector. Additional small tables exercise
+linked actions, skipped negative filters and gaps. Malformed records
+are rejected before invoking libstd.
+
+```sh
+python3 verification/link_rust_personality.py "$LEAN_PATH/LinkReferenceDynamicMain" \
+    "$LEAN_PATH/LinkReferenceDynamicRustPersonalityReplay" --bald target/debug/bald-elf
+```
 
 ### Rust panics across codegen units
 

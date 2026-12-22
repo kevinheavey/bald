@@ -8,7 +8,7 @@ use bald_par::ParIteratorExt;
 use bald_reloc_scan_ppc64_calls::thunk_slots;
 use bald_veneer_bins::Binned;
 use bald_veneer_calls::{group_bytes, in_range, shares_addresses};
-use bald_veneer_pads::{PAD_SIZE, PAD_TAG, Pads};
+use bald_veneer_pads::{InputOffset, PAD_SIZE, PAD_TAG, Pads};
 use bald_veneer_routes::calls::CallRoutes;
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
@@ -24,7 +24,7 @@ pub struct IslandSection {
     /// veneers load a 64-bit literal at a multiple of 8 into themselves,
     /// as GNU ld aligns its stubs (gold PR 28314); 4 elsewhere.
     pub granule: u64,
-    pub anchors: Vec<Option<(usize, usize, u64)>>,
+    pub anchors: Vec<Option<InputOffset>>,
 }
 impl IslandSection {
     pub fn bytes(&self, position: u64, count: usize, stride: u64) -> u64 {
@@ -48,6 +48,13 @@ impl IslandSection {
     pub fn spans(&self, stride: u64) -> impl Iterator<Item = (u64, u64)> + '_ {
         let groups = self.positions.iter().zip(&self.counts);
         groups.map(move |(&at, &count)| (at, self.bytes(at, count, stride)))
+    }
+    /// The bytes of the islands anchored at `at` that `groups` accepts. One
+    /// position can take several, in group order: an input longer than a
+    /// branch reaches has only its start for its own first calls too.
+    fn anchored_bytes(&self, at: InputOffset, stride: u64, groups: impl Fn(usize) -> bool) -> u64 {
+        let spans = self.spans(stride).zip(&self.anchors).enumerate();
+        spans.filter(|&(i, (_, &anchor))| anchor == Some(at) && groups(i)).map(|(_, ((_, bytes), _))| bytes).sum()
     }
 }
 #[derive(Clone, Default)]
@@ -114,8 +121,13 @@ impl Islands {
                         bin.insert_in_script(output, position, bytes)
                     };
             }
-            for (position, bytes) in pads.iter().flat_map(|pads| pads.groups()) {
-                scripted &= bytes == 0 || bin.insert_before_input(output, position, bytes);
+            for (group, _, bytes) in pads.iter().flat_map(|pads| pads.groups()) {
+                scripted &= bytes == 0
+                    || if let Some(anchor) = group.anchor {
+                        bin.insert_at_input(output, anchor.input, bytes)
+                    } else {
+                        bin.insert_before_input(output, group.position, bytes)
+                    };
             }
             par.iter_mut(&mut bin.placements).for_each(|placements| {
                 for placement in placements.iter_mut() {
@@ -143,21 +155,47 @@ impl Islands {
         (self.sections.iter().find(|section| section.output == output))
             .map_or(0, |section| preceding_shift(section, offset, self.stride))
     }
-    pub fn address(&self, outsecs: &[OutputSection], output: OutputSectionId, offset: u64) -> u64 {
+    fn address(&self, outsecs: &[OutputSection], output: OutputSectionId, offset: u64) -> u64 {
         let pads = self.pads.shift::<true>(output, offset);
         outsecs[output].addr + offset + self.thunk_shift(output, offset) + pads
     }
-    pub fn pad_addresses(&self, outsecs: &[OutputSection]) -> FxHashMap<u64, u64> {
-        let mut addresses = FxHashMap::default();
+    /// Every pad in a concrete layout, as its target's output section and
+    /// island-free offset, the target's address, and the pad's.
+    pub fn pad_addresses(
+        &self,
+        outsecs: &[OutputSection],
+        placements: &[&mut [bald_layout_placement::Placement]],
+    ) -> Vec<(OutputSectionId, u64, u64, u64)> {
+        let mut addresses = Vec::with_capacity(self.pads.count());
         for section in self.pads.sections() {
-            let base = outsecs[section.output].addr;
-            for (position, before, target) in section.pads() {
-                let pad = base + position + self.thunk_shift(section.output, position) + before;
-                addresses.insert(self.address(outsecs, section.output, target), pad);
+            let output = section.output;
+            let base = outsecs[output].addr;
+            let placed = |(file, index, delta): InputOffset| base + placements[file][index].offset + delta;
+            for (group, before, bytes) in section.groups() {
+                let start = match group.anchor {
+                    None => base + group.position + self.thunk_shift(output, group.position) + before,
+                    // Input placement already includes shifts surviving script
+                    // replay: the group ends where the input (or its stubs)
+                    // starts, or follows an island at the last input's end.
+                    Some(anchor) if anchor.input.2 == 0 => placed(anchor.input) - anchor.stubs - bytes,
+                    Some(anchor) => {
+                        let islands = self.sections.iter().find(|islands| islands.output == output);
+                        let bytes = islands.map_or(0, |i| i.anchored_bytes(anchor.input, self.stride, |_| true));
+                        placed(anchor.input) + bytes
+                    }
+                };
+                addresses.extend(group.targets.iter().enumerate().map(|(k, target)| {
+                    let address = match group.anchor {
+                        None => self.address(outsecs, output, target.offset),
+                        Some(_) => placed(target.input),
+                    };
+                    (output, target.offset, address, start + k as u64 * PAD_SIZE)
+                }));
             }
         }
         addresses
     }
+    /// The bytes of `output`'s island anchored at `at`, if any.
     pub fn group_addr(
         &self,
         outsecs: &[OutputSection],
@@ -172,16 +210,17 @@ impl Islands {
             .positions
             .get(island.group)
             .ok_or_else(|| bald_error::internal("aarch64 thunk route names a missing group"))?;
-        if let Some((file, index, delta)) = section.anchors[island.group] {
-            let placement = placements[file][index];
+        if let Some(anchor @ (file, index, delta)) = section.anchors[island.group] {
             // Input placement already includes shifts surviving script replay.
-            // A zero-delta island precedes that input, so undo its own bytes.
-            let before = if delta == 0 {
-                section.bytes(section.positions[island.group], section.counts[island.group], self.stride)
+            // Islands at an input's start precede it and any landing pads
+            // there, so undo their bytes; those at its end follow in turn.
+            let placed = outsecs[section.output].addr + placements[file][index].offset;
+            let start = if delta == 0 {
+                let pads = self.pads.section(section.output).map_or(0, |pads| pads.before_input((file, index)));
+                placed - pads - section.anchored_bytes(anchor, self.stride, |group| group >= island.group)
             } else {
-                0
+                placed + delta + section.anchored_bytes(anchor, self.stride, |group| group < island.group)
             };
-            let start = outsecs[section.output].addr + placement.offset + delta - before;
             return Ok(section.first_slot(start, island.group, self.stride));
         }
         let shift: u64 = section.spans(self.stride).take(island.group).map(|(_, b)| b).sum();
@@ -338,7 +377,8 @@ pub fn finalize(
     if !veneer_route.is_empty() {
         return Err(bald_error::internal("aarch64 veneer redirects were finalized twice"));
     }
-    let pads = islands.pad_addresses(outsecs);
+    let pads = islands.pad_addresses(outsecs, placements);
+    let pads: FxHashMap<u64, u64> = pads.into_iter().map(|(_, _, target, pad)| (target, pad)).collect();
     let groups = par
         .iter(&route.groups)
         .map_par(|par, group| group_routes(par, outsecs, placements, islands, group, range, &pads, route.ppc64))

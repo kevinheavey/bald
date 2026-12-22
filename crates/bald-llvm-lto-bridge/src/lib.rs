@@ -6,8 +6,8 @@ mod inputs;
 use bald_llvm_lto_policy::{native, resolution};
 mod orchestration;
 use anyhow::{Result, ensure};
+use bald_dynamic_library::exports::{RuntimeString, callback_parts};
 use bald_dynamic_library::library::DynamicLibrary;
-use bald_llvm_lto_core::runtime::RuntimeString;
 use bald_llvm_lto_output as outputs;
 use bald_llvm_lto_types::Module;
 use std::{
@@ -18,7 +18,7 @@ use std::{
 };
 
 /// The helper's request ABI (`BALD_LTO_ABI_VERSION` in adapter/abi.h).
-const ABI_VERSION: u32 = 8;
+const ABI_VERSION: u32 = 10;
 
 #[repr(C)]
 struct Bytes {
@@ -111,9 +111,9 @@ impl Compiler {
         }
         // A helper of another request ABI would misread what is asked of it.
         type AbiVersion = unsafe extern "C" fn() -> u32;
-        let abi = library.symbol_cstr(c"bald_lto_abi_version");
+        let abi = bald_dynamic_library::optional_symbol!(library, c"bald_lto_abi_version", AbiVersion);
         // SAFETY: bald_lto_abi_version takes nothing and returns a u32.
-        let abi = (!abi.is_null()).then(|| unsafe { std::mem::transmute::<*mut c_void, AbiVersion>(abi)() });
+        let abi = abi.map(|abi| unsafe { abi() });
         if abi != Some(ABI_VERSION) {
             let found = abi.map_or_else(|| "no request ABI".to_owned(), |abi| format!("request ABI {abi}"));
             return Err(bald_llvm_lto_core::runtime::HelperMismatch(format!(
@@ -177,8 +177,7 @@ struct Output {
 unsafe extern "C" fn emit(context: *mut c_void, kind: u32, data: *const c_char, len: usize) {
     // SAFETY: C++ serializes callbacks, joins its workers before returning,
     // and supplies a unique Output and readable bytes for each call.
-    let output = unsafe { &mut *context.cast::<Output>() };
-    let bytes = if len == 0 { &[] } else { unsafe { std::slice::from_raw_parts(data.cast(), len) } };
+    let (output, bytes) = unsafe { callback_parts::<Output>(context, data, len) };
     match kind {
         0 => output.objects.push(bytes.to_vec()),
         1 => output.error.extend_from_slice(bytes),
@@ -231,11 +230,10 @@ unsafe extern "C" fn emit(context: *mut c_void, kind: u32, data: *const c_char, 
 unsafe extern "C" fn emit_object(context: *mut c_void, task: u32, data: *const c_char, len: usize) {
     // SAFETY: LLVM serializes all callbacks using the same mutex, retains the
     // bytes through this call, and joins workers before returning to Rust.
-    let output = unsafe { &mut *context.cast::<Output>() };
-    if len == 0 {
+    let (output, bytes) = unsafe { callback_parts::<Output>(context, data, len) };
+    if bytes.is_empty() {
         return;
     }
-    let bytes = unsafe { std::slice::from_raw_parts(data.cast(), len) };
     // Tasks may complete out of order; cached and freshly compiled objects use
     // the same task IDs. Preserve LLVM's task order when returning the result.
     output.tasks.insert(bald_llvm_lto_types::TaskId(task), bytes.to_vec());

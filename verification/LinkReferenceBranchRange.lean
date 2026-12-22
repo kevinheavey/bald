@@ -1,20 +1,14 @@
-import LinkReferenceBranchStub
-import LinkReferenceLoongArch
-import LinkReferencePPC64
-import LinkReferenceArchFlow
+import LinkReferenceBranchInterior
 
-/-! Guarded range extensions for fixed-width inputs. Keep the original
-instructions together to preserve their relative offsets. Recheck
-direct transfers after growth, always rebuilding from the original
-coordinates. -/
+/-! Guarded range extensions for fixed-width inputs. Prefer an edge
+that keeps each input together. Try checked interior boundaries if
+neither edge works. Recheck direct transfers after growth, always
+rebuilding from the original coordinates. -/
 namespace LinkReference.Arch.BranchStub
 open LinkObjects LinkPlan Relr.Elf
 
 def control (power : Bool) (r : Fixup) :=
   if power then PPC64.control r.code else LoongArch.control r.code
-
-def branch (power : Bool) (delta : Int) :=
-  if power then PPC64.branch 10 0x48000000 delta else LoongArch.branch 66 0x50000000 delta
 
 def fits (power : Bool) (j : Job) (r : Fixup) :=
   if power then (PPC64.encode j r).isOk else (LoongArch.encode j r).isOk
@@ -22,9 +16,7 @@ def fits (power : Bool) (j : Job) (r : Fixup) :=
 /-- ELFv2 reserves the instruction after a TOC call for restoring r2.
 Change only an unrelocated NOP, preserving adjacent packed bytes. -/
 def restore (p : InputPlan) (part : Part) (off : Nat) : ResultOf Part := do
-  let id := part.block.id
-  need (off+4 ≤ part.size && !RiscV.alternateEntry p.job p.rows id off &&
-    !part.labels.any (fun s => off ≤ s.value && s.value < off+4)) "unsafe PowerPC TOC restore"
+  need (restoreAllowed p part off) "unsafe PowerPC TOC restore"
   let mut seen := 0
   let mut sites := []
   for s in part.block.sites do
@@ -120,7 +112,8 @@ def leading (power : Bool) (p q : InputPlan) : ResultOf InputPlan := do
     let skip ← branch power size
     guards := word id 0 skip :: guards
     sizes := (id,cut,size) :: sizes
-    let keep := q.rows.any fun r => r.owner == id && r.code ≥ localCode && !missed.any (same r)
+    let keep := q.rows.any fun r =>
+      r.owner == id && r.code ≥ localCode && r.addend ≥ ↑cut && !missed.any (same r)
     if keep then parts := a :: parts
     else
       let fields := a.block.sites.filter (·.offset < cut)
@@ -145,6 +138,32 @@ def reachable (power : Bool) (p q : InputPlan) : Option InputPlan := do
   guard front.finish.isOk
   return front
 
+private def middle (power : Bool) (p : InputPlan) (r : Fixup) (forceLong : Bool) : ResultOf InputPlan := do
+  let some part := p.job.parts.find? (·.block.id == r.owner) | throw "missing stub input"
+  let dest ← stub power p.job r (r.offset+4) forceLong
+  let part ← if dest.code == save then restore p part (r.offset+4) else pure part
+  insert power p part r dest
+
+/-- Visit later sites first. Each insertion keeps the original row
+indices, so any remaining edge requests can be retrieved in their
+new coordinates after the interior edits. -/
+def hybrid (power : Bool) (p : InputPlan) (requests : List Fixup) (forceLong : Bool) :
+    Option InputPlan := do
+  let work := p.rows.indexed.filter fun (_,r) => requests.any (same r)
+  let mut q := p
+  let mut pending := []
+  for (i,_) in work.mergeSort (fun a b => a.2.offset ≥ b.2.offset) do
+    let r ← q.rows[i]?
+    if let .ok next := middle power q r forceLong then
+      q := next
+    else pending := i :: pending
+  guard (pending.length < work.length)
+  if pending.isEmpty then
+    guard q.finish.isOk
+    return q
+  let rest ← pending.mapM (fun i => q.rows[i]?)
+  reachable power q (← (place power q rest forceLong).toOption)
+
 def prepare (p : InputPlan) : ResultOf InputPlan := do
   let power := p.arch.machine == 21
   let controls := p.rows.filter (control power)
@@ -159,6 +178,8 @@ def prepare (p : InputPlan) : ResultOf InputPlan := do
     if let some out := reachable power p q then return out
     if let .ok long := place power p requests true then
       if let some out := reachable power p long then return out
+    if let some out := hybrid power p requests false then return out
+    if let some out := hybrid power p requests true then return out
   return q
 
 end LinkReference.Arch.BranchStub

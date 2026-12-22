@@ -85,6 +85,182 @@ fn a34_relax_01_align_padding_under_subalign() {
     }
 }
 
+/// A SUBALIGN of a word or more still places code at less than its own
+/// alignment, so what an `ALIGN` keeps depends on the final address.
+#[test]
+fn align_padding_under_a_wide_subalign_below_the_input_alignment() {
+    let dir = &scratch_dir();
+    for (arch, triple) in [("rv", "riscv64"), ("la", "loongarch64")] {
+        let object = assemble(
+            dir,
+            triple,
+            "+relax",
+            arch,
+            ".section .text.a,\"ax\",@progbits\n.globl _start\n_start: nop\n.p2align 7\n.globl f\nf: nop\n\
+             .p2align 7\n.section .text.b,\"ax\",@progbits\nnop\n.p2align 7\n.globl g\ng: ret\n",
+        );
+        for (start, subalign) in [(0x10140, "64"), (0x101c0, "64"), (0x10010, "16"), (0x10008, "8"), (0x10040, "wide")]
+        {
+            let case = format!("{arch}-{start:x}-{subalign}");
+            let script = dir.join(format!("{case}.ld"));
+            std::fs::write(
+                &script,
+                format!("wide = 64;\nSECTIONS {{ . = {start:#x}; .text : SUBALIGN({subalign}) {{ *(.text.*) }} }}\n"),
+            )
+            .unwrap();
+            for no_relax in [false, true] {
+                let mut args = vec!["-T".to_owned(), script.display().to_string(), object.display().to_string()];
+                args.extend(no_relax.then(|| "--no-relax".to_owned()));
+                let output = dir.join(format!("{case}-{no_relax}"));
+                args.extend(["-o".to_owned(), output.display().to_string()]);
+                linked(dir, "ld.lld", &args.iter().map(String::as_str).collect::<Vec<_>>());
+                let got = (symbol(&output, "f"), symbol(&output, "g"));
+                assert_eq!((got.0 % 128, got.1 % 128), (0, 0), "{case}-{no_relax}: {got:x?}");
+                let result = reference_lld(Flavor::LdLld).args(&args).output().unwrap();
+                assert!(result.status.success(), "{case}: {}", String::from_utf8_lossy(&result.stderr));
+                assert_eq!(got, (symbol(&output, "f"), symbol(&output, "g")), "{case}-{no_relax}: match reference LLD");
+            }
+        }
+    }
+}
+
+/// An `--incremental` slot can keep its place while the code in it shrinks,
+/// so an earlier call target moves away from a later call: the tail call
+/// is short only where it still reaches.
+#[test]
+fn riscv_incremental_slots_hold_back_an_earlier_target_that_moves() {
+    let dir = &scratch_dir();
+    let caller = assemble(
+        dir,
+        "riscv64",
+        "+c,+relax",
+        "caller",
+        ".globl last, back\nlast: tail f\nback: li a7, 93\n li a0, 7\n ecall\n",
+    );
+    for (calls, fill) in [(162, 1370), (163, 1360), (163, 1366), (164, 1350), (10, 1000)] {
+        let callee = assemble(
+            dir,
+            "riscv64",
+            "+c,+relax",
+            &format!("callee-{calls}-{fill}"),
+            &format!(
+                ".globl _start, f\n_start:\n.rept {calls}\n call g\n.endr\n tail last\n.zero {fill}\n\
+                 g: ret\nf: tail back\n"
+            ),
+        );
+        for personality in ["ld", "ld.lld"] {
+            let output = dir.join(format!("{calls}-{fill}-{personality}"));
+            let paths = [&callee, &caller, &output].map(|path| path.to_str().unwrap());
+            linked(dir, personality, &["--incremental", paths[0], paths[1], "-o", paths[2]]);
+            let code = disassemble(&output);
+            let call = code.split("<last>:").nth(1).unwrap().lines().nth(1).unwrap().to_owned();
+            let target = format!("{:#x} <f>", symbol(&output, "f"));
+            assert!(call.contains(&target), "{calls}-{fill} {personality}: {call} is not to {target}");
+        }
+    }
+}
+
+/// The same for a LoongArch `pcaddi`, whose place or target moves back
+/// within a slot that stays.
+#[test]
+fn loongarch_incremental_slots_hold_back_the_end_that_moves() {
+    let dir = &scratch_dir();
+    // Pairs before the far end, that input's size, and code before the
+    // other end in the next input.
+    for (forward, pairs, size, gap) in [(true, 135_000, 2_000_000, 64), (false, 170_000, 2_790_000, 100_000)] {
+        let (first, second) = if forward { (" la.pcrel $a0, far", "") } else { ("", " la.pcrel $a0, near") };
+        let object = |name: &str, source: &str| {
+            assemble(dir, "loongarch64", "+relax", &format!("{name}-{forward}"), source).to_str().unwrap().to_owned()
+        };
+        let fill = size - 8 * pairs;
+        let a = object(
+            "a",
+            &format!(
+                ".globl _start, near\n_start:\n.rept {pairs}\n la.pcrel $t0, _start\n.endr\n{first}\n\
+                 .space {fill}\nnear: ret\n"
+            ),
+        );
+        let b = object("b", &format!(".globl far\n.space {gap}\nfar:\n{second}\n ret\n"));
+        for personality in ["ld", "ld.lld"] {
+            let output = dir.join(format!("{forward}-{personality}"));
+            linked(dir, personality, &["--incremental", &a, &b, "-o", output.to_str().unwrap()]);
+            // The references to `_start` still relax, inside a slot that stays.
+            let near = symbol(&output, "near") - symbol(&output, "_start");
+            assert!(near < size - 3 * pairs, "{personality}: {near:#x}");
+            assert!(symbol(&output, "far") - near > 1 << 20);
+        }
+    }
+}
+
+/// GNU ld adds a `%pcrel_lo`'s own addend, so gp must reach that too before
+/// the pair's `auipc` goes. `x` lies at either end of what gp reaches.
+#[test]
+fn riscv_gp_pairs_hold_back_a_low_addend_out_of_reach() {
+    let dir = &scratch_dir();
+    for (at, addend, relaxed) in [(4088, "+4", true), (4088, "+8", false), (4092, "+4", false), (0, "-4", false)] {
+        // Few and many relocations are paired differently.
+        for more in [0, 8] {
+            let source = format!(
+                ".globl _start, x\n_start:\n.option push\n.option norelax\n la gp, __global_pointer$\n.option pop\n\
+                 .L1: auipc a2, %pcrel_hi(x)\n lw a0, %pcrel_lo(.L1)(a2)\n lw a1, %pcrel_lo(.L1{addend})(a2)\n\
+                 .rept {more}\n call _start\n.endr\n ret\n\
+                 .section .sdata,\"aw\"\n.p2align 4\n.zero {at}\nx: .word 1, 2, 3, 4\n.zero 8096\n"
+            );
+            let object = assemble(dir, "riscv64", "+relax", &format!("low{at}{addend}{more}"), &source);
+            linked(dir, "ld", &[object.to_str().unwrap(), "-o", "low"]);
+            let code = disassemble(&dir.join("low"));
+            let loads: Vec<_> = code.lines().filter(|line| line.contains("lw\t")).collect();
+            assert_eq!(loads.len(), 2, "{code}");
+            assert!(loads.iter().all(|line| line.contains("(gp)") == relaxed), "{at}{addend}: {code}");
+        }
+    }
+}
+
+/// Merging places a section's constants one by one: an offset from the
+/// section's symbol says nothing of how far from gp that constant is.
+#[test]
+fn riscv_gp_leaves_offsets_into_merged_sections_alone() {
+    let dir = &scratch_dir();
+    let constants = |body: &str| format!(".section .srodata.cst8,\"aM\",@progbits,8\n.p2align 3\n{body}");
+    // `b`'s two constants merge with the first and last of `a`'s.
+    let a = constants(".dword -1\n.set i, 0\n.rept 900\n.dword i\n.set i, i + 1\n.endr\n.dword -2\n");
+    let b = format!(
+        ".globl _start\n_start:\n lui a5, %hi(.srodata.cst8)\n ld a0, %lo(.srodata.cst8)(a5)\n\
+         lui a5, %hi(.srodata.cst8+8)\n ld a1, %lo(.srodata.cst8+8)(a5)\n ret\n{}",
+        constants(".dword -1\n.dword -2\n")
+    );
+    let a = assemble(dir, "riscv64", "+relax", "merged-a", &a);
+    let b = assemble(dir, "riscv64", "+relax", "merged-b", &b);
+    std::fs::write(
+        dir.join("merged.ld"),
+        "SECTIONS { . = 0x10000; .text : { *(.text*) } . = 0x20000; \
+         .srodata : { __global_pointer$ = . + 0x800; *(.srodata.*) } }",
+    )
+    .unwrap();
+    for (personality, option) in [("ld", "--relax"), ("ld.lld", "--relax-gp")] {
+        let args = [option, "-T", "merged.ld", a.to_str().unwrap(), b.to_str().unwrap(), "-o", "merged"];
+        linked(dir, personality, &args);
+        let code = disassemble(&dir.join("merged"));
+        assert!(code.contains("lui\ta5"), "{personality}: {code}");
+    }
+}
+
+/// ld.lld's `w@plt - .` of a weak name nothing defines is its addend, a null
+/// a relative pointer's reader can test for, wherever the word lies.
+#[test]
+fn riscv_lld_relative_word_to_an_undefined_weak_function_is_null() {
+    let dir = &scratch_dir();
+    let source = ".globl _start\n.weak w\n_start: ret\n.data\n.word w@plt - .\n.word w@plt - . + 8\n";
+    let object = assemble(dir, "riscv64", "", "weak-word", source);
+    for data in ["0x20000", "0x100001000"] {
+        let text = if data == "0x20000" { "0x10000" } else { "0x100000000" };
+        let args = ["-Ttext", text, "-Tdata", data, object.to_str().unwrap(), "-o", "weak-word"];
+        linked(dir, "ld.lld", &args);
+        let address = u64::from_str_radix(&data[2..], 16).unwrap();
+        assert_eq!(read_at_va(&dir.join("weak-word"), address, 8), [0, 0, 0, 0, 8, 0, 0, 0], "{data}");
+    }
+}
+
 fn disassemble(image: &Path) -> String {
     let out = Command::new("llvm-objdump").args(["-d", "--no-show-raw-insn"]).arg(image).checked_output();
     String::from_utf8(out.stdout).unwrap()

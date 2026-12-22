@@ -143,6 +143,12 @@ fn rewrite<'a>(
             prefix_end = prefix_end.max(end);
         }
     }
+    // A program keeps its contents, so its segments keep their sizes too:
+    // an incremental layout reserves room in them that no section covers.
+    let keeps_contents = !verdicts.contains(&Verdict::NoBits);
+    if keeps_contents {
+        prefix_end = prefix_end.max(image.loaded_end()?);
+    }
     let prefix_end = usize::try_from(prefix_end).map_err(|e| int_context(e, "ELF content prefix exceeds usize"))?;
     if prefix_end > data.len() {
         bail!("allocated ELF content prefix exceeds the image");
@@ -294,12 +300,22 @@ fn rewrite<'a>(
     };
     write_trailing_shdrs(format, &mut out, appended, (shstrtab_name_off, shstrtab_offset, shstrtab.len()))?;
 
-    // Program headers. Offsets and addresses are unchanged — allocated
-    // content did not move — so the only field that can be wrong is the file
-    // size of a segment whose content became NOBITS, which is the debug
-    // file's whole point. What survives in a segment is the headers (if it
+    // Program headers. Allocated content did not move, so all that can be
+    // wrong for it is the file size of a segment whose content became NOBITS,
+    // in a debug file. What survives in a segment is the headers (if it
     // starts at zero) plus the allocated sections still carrying content.
     for (pi, ph) in image.phdrs.iter().enumerate() {
+        // A segment that describes a non-allocated section, such as
+        // PT_RISCV_ATTRIBUTES, follows it.
+        if let Some(&i) =
+            kept.iter().find(|&&i| verdicts[i] == Verdict::Content && ph.describes_unloaded(&image.shdrs[i]))
+        {
+            format.patch_segment(&mut out, image.phoff, pi, new_offset[i], ph.p_filesz)?;
+            continue;
+        }
+        if keeps_contents {
+            continue;
+        }
         let header_end_u64 = u64::try_from(header_end).map_err(|e| int_context(e, "ELF header range exceeds u64"))?;
         let segment_limit =
             ph.p_offset.checked_add(ph.p_filesz).context("ELF program-header file range overflows u64")?;
@@ -323,7 +339,7 @@ fn rewrite<'a>(
             }
         }
         let p_filesz = end.saturating_sub(ph.p_offset);
-        format.patch_filesz(&mut out, image.phoff, pi, p_filesz)?;
+        format.patch_segment(&mut out, image.phoff, pi, ph.p_offset, p_filesz)?;
     }
 
     // Finally the ELF header's own pointers. Only the section header table

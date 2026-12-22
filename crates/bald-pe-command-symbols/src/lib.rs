@@ -54,7 +54,15 @@ impl Renames {
     }
 
     pub fn rewrite(&self, data: &[u8]) -> Option<Vec<u8>> {
-        if self.gnu { rewrite_with_weak::<true>(data, &self.wrapped, &self.weak) } else { rewrite(data, &self.wrapped) }
+        if !self.gnu {
+            return rewrite(data, &self.wrapped);
+        }
+        let renamed = rewrite_with_weak::<true>(data, &self.wrapped, &self.weak);
+        if self.weak.is_empty() {
+            return renamed;
+        }
+        // --defsym also replaces the object's own definition, for its own references too.
+        redirect::redirect_definitions(renamed.as_deref().unwrap_or(data), &self.weak).or(renamed)
     }
 }
 

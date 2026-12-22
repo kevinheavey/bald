@@ -5,6 +5,7 @@ use bald_input_cache_state::CacheRecorder;
 use bald_input_types::FileRef;
 use bald_layout_merge_types::OutputSection;
 use bald_layout_placement::Placement;
+use bald_parallel_write::image::ImageMut;
 use bald_relink_reuse::Session;
 use std::collections::BTreeMap;
 
@@ -25,9 +26,13 @@ pub(crate) fn word(image: &[u8], at: u64) -> Option<u32> {
     let at = usize::try_from(at).ok()?;
     Some(u32::from_le_bytes(image.get(at..at.checked_add(4)?)?.try_into().ok()?))
 }
+fn output_word(image: &ImageMut<'_>, at: u64) -> Option<u32> {
+    let at = usize::try_from(at).ok()?;
+    word(image.get(at..at.checked_add(4)?)?, 0)
+}
 impl Capture {
     pub fn new<'a>(
-        image: &[u8],
+        image: &ImageMut<'_>,
         files: &[FileRef<'a>],
         cache: CacheRecorder<'a>,
         geometry: (&[&mut [Placement]], &[OutputSection], bool),
@@ -105,7 +110,7 @@ impl Capture {
                                 let Some(at) = site.checked_sub(*back).filter(|&at| at >= start) else {
                                     continue;
                                 };
-                                before.push((start, at, word(image, at)?, (at == site).then_some(stub)));
+                                before.push((start, at, output_word(image, at)?, (at == site).then_some(stub)));
                             }
                         }
                     }
@@ -120,10 +125,10 @@ impl Capture {
         before.dedup();
         Some(Self { sections, before })
     }
-    pub fn finish(mut self, image: &[u8], session: &Session) -> Option<()> {
+    pub fn finish(mut self, image: &ImageMut<'_>, session: &Session) -> Option<()> {
         let mut items = Vec::new();
         for (owner, offset, original, stub) in self.before {
-            let applied = word(image, offset)?;
+            let applied = output_word(image, offset)?;
             if applied != original {
                 let stub = stub.filter(|_| applied & 0xfc00_0000 == 0x1400_0000);
                 if let Some(stub) = stub {

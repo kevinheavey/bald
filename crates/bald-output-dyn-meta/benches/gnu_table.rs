@@ -10,6 +10,7 @@ use bald_input_types::DynamicSymbolId;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_types::DynamicSymbolHash;
 use bald_output_dyn_meta::{HashLayout, write_hash_tables};
+use bald_parallel_write::image::ImageMut;
 use std::{hint::black_box, time::Instant};
 
 fn main() {
@@ -98,12 +99,12 @@ fn main() {
         expected[16 + i * word..16 + (i + 1) * word].copy_from_slice(&value.to_le_bytes()[..word]);
     }
     let mut out = vec![0xa5; size];
-    write_hash_tables(&mut out, layout, &symbols).unwrap();
+    write_hash_tables(&mut ImageMut::new(&mut out), layout, &symbols).unwrap();
     assert_eq!(out, expected);
     let fingerprint = out.iter().fold(0u64, |h, &b| h.wrapping_mul(31).wrapping_add(u64::from(b)));
     let start = Instant::now();
     for _ in 0..iterations {
-        write_hash_tables(black_box(&mut out), black_box(layout), black_box(&symbols)).unwrap();
+        write_hash_tables(black_box(&mut ImageMut::new(&mut out)), black_box(layout), black_box(&symbols)).unwrap();
         black_box(&out);
     }
     println!(

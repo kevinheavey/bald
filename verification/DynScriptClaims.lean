@@ -59,7 +59,7 @@ theorem action_left {objs : List ByteArray} {w w' : Work} {a : Action}
     obtain ⟨_,_,ok⟩ := bind_ok.mp ok
     cases ok
     exact (List.filter_eq_self.mpr (fun _ _ => rfl)).symm
-  | bytes n t =>
+  | bytes _ t | fill t =>
     rw [act] at ok
     obtain ⟨_,_,ok⟩ := bind_ok.mp ok
     cases ok
@@ -141,6 +141,7 @@ theorem wellformed {k : Nat} {ts : Words} {cs : List Command}
       obtain ⟨_,_,ok⟩ := bind_ok.mp ok
       split at ok
       · obtain ⟨⟨_,_⟩,_,ok⟩ := bind_ok.mp ok
+        obtain ⟨_,_,ok⟩ := bind_ok.mp ok
         obtain ⟨_,_,ok⟩ := bind_ok.mp ok
         obtain ⟨_,_,ok⟩ := bind_ok.mp ok
         obtain ⟨_,_,ok⟩ := bind_ok.mp ok

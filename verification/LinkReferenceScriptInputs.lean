@@ -9,15 +9,16 @@ open LinkObjects Relr.Dynamic
 /-- A script with no input selectors still constrains custom sections.
 An explicit orphan policy also admits unmatched application inputs so
 it can diagnose, place or discard them after selection and GC. -/
-abbrev Rules := Option (List Script.Action)
+abbrev Rules := Option (List Script.Action × Bool)
 
 def rules (opt : LinkOptions) : Rules :=
   opt.script.map fun src =>
     let rules := ((Script.script src).map (Script.selectors ∘ ScriptWords.commands)).getD []
-    if opt.orphanPolicy.isSome then .select {patterns := [.starts ""]} :: rules else rules
+    let selectors := if opt.orphanPolicy.isSome then .select {patterns := [.starts ""]} :: rules else rules
+    (selectors,opt.noteHeaders)
 
 def named (rs : Rules) (name : String) : Bool :=
-  rs.any (·.any (Script.acceptsName name))
+  rs.any (·.1.any (Script.acceptsName name))
 
 /-- Admission precedes ordered archive extraction. Check only the name
 here and apply file guards once physical slots are assigned. -/

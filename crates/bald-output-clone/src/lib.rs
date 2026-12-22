@@ -496,6 +496,10 @@ mod changed {
             return Some(write_changed(&file, old, new));
         }
         let source = File::open(path).ok()?;
+        // Another writer may be cutting short the very file `old` maps.
+        if !super::hold(&source) {
+            return None;
+        }
         if source.metadata().ok()?.len() != old.len() as u64 {
             return None;
         }

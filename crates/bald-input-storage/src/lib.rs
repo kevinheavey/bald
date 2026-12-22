@@ -357,9 +357,10 @@ enum Prefault<'a> {
 
 fn touch_pages(bytes: &mut [u8]) {
     for page in bytes.chunks_mut(4096) {
-        // SAFETY: chunks are nonempty and exclusive. The volatile store
-        // must fault in a private page even though the bytes start at zero.
-        unsafe { std::ptr::write_volatile(page.as_mut_ptr(), 0) };
+        page[0] = 0;
+        // Keep the store, which faults in a private page, though the byte is
+        // already zero.
+        std::hint::black_box(&mut page[0]);
     }
 }
 

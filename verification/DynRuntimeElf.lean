@@ -232,7 +232,8 @@ def supported (os : List Image) (o : Image) :=
     -- The mixed loader checks static TLS placement before lowering TPOFF records.
     validTags 62 true (o.dir.ts.filter fun t =>
       ![0x6ffffef6,0x6ffffef7,0x70000000,0x70000001,0x70000003].contains t.1) (staticTls := true) &&
-    o.raw.all (fun s => [0,1,2].contains (s.info / 16) && [0,1,2,3,4,6,10].contains (s.info % 16))
+    o.raw.all (fun s => ([0,1,2].contains (s.info / 16) && [0,1,2,3,4,6,10].contains (s.info % 16)) ||
+      (s.info == 0xa1 && !s.name.isEmpty && s.shndx > 0 && s.shndx < 0xff00))
 
 def reservation (c : Cell) := match c.action with
   | .copy _ n _ => n

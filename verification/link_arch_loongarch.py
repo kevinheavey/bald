@@ -114,10 +114,16 @@ skip:
         require(word(image, pc) >> 25 == (42 if short else 15), "wrong call width")
         audit_damage(args.ref, opts, image, [at(image, pc), at(image, pc+4)])
     mixed = obj("mixed", """
-.globl _start
+.globl _start, nearby, last
 _start:
+  .rept 16
   la.global $a1, high
+  .endr
+nearby:
+  .rept 16
   la.global $a0, total
+  .endr
+last:
   ld.w $a0, $a0, 0
   addi.d $a0, $a0, 10
   addi.d $a7, $zero, 93
@@ -125,16 +131,22 @@ _start:
 """)
     high = obj("high", ".globl high\n.set high, 0x100000000")
     if 100 in kinds(mixed):
-        opts = ["--relax", mixed, high, data]
-        image, s = check("mixed", opts, external=False)
-        pc = s["_start"]
-        [got] = named_sections(image, ".got")
-        slot, size = struct.unpack_from("<QQ", image, got + 24)
-        require(size == 8 and struct.unpack_from("<Q", image, slot)[0] == 1 << 32,
-                "retain only the distant GOT entry")
-        require(word(image, pc+4) >> 22 == 163 and word(image, pc+8) >> 25 == 12,
-                "mixed indirect load and PCADDI")
-        audit_damage(args.ref, opts, image, [slot, at(image, pc+4), at(image, pc+8)])
+        dead = obj("dead", ".data\n.globl unused\nunused: .quad 7")
+        for gc in [False, True]:
+            opts = ["--relax", mixed, high, data] + (["--gc-sections", dead] if gc else [])
+            image, s = check(f"mixed-{gc}", opts, external=False)
+            require("unused" not in s, "unused contribution survived section GC")
+            pc = s["_start"]
+            [got] = named_sections(image, ".got")
+            slot, size = struct.unpack_from("<QQ", image, got + 24)
+            require(size == 8 and struct.unpack_from("<Q", image, slot)[0] == 1 << 32,
+                    "retain only the distant GOT entry")
+            require(s["nearby"] == pc+16*8 and s["last"] == s["nearby"]+16*4,
+                    "mixed indirect load and PCADDI widths")
+            for i in range(16):
+                require(word(image, pc+i*8+4) >> 22 == 163 and
+                        word(image, s["nearby"]+i*4) >> 25 == 12, "mixed GOT instructions")
+            audit_damage(args.ref, opts, image, [slot, at(image, pc+4), at(image, s["nearby"])])
     # The high field must round up for a low operand of -2048.
     Path("la.ld").write_text("""
 OUTPUT_ARCH(loongarch)
@@ -205,6 +217,39 @@ entry:
         raw[section(raw)+36] ^= 1
         Path("la-align.o").write_bytes(raw)
         reject(args.ref, "ALIGN NOPs", "la-align.o", data)
+    # GCC names a symbol in ALIGN. The addend then holds log2 of the
+    # alignment and a limit. Past the limit all the padding goes.
+    for power, limit in [(3, 0), (4, 0), (4, 8), (5, 12)]:
+        for before in range(2**power//4):
+            name = f"named-align-{power}-{limit}-{before}"
+            code = obj(name, f"""
+.p2align {power}
+.globl _start, after
+_start:
+  .rept {before}
+  addi.d $a1, $a1, 1
+  .endr
+.Lpad:
+  .reloc ., R_LARCH_ALIGN, .Lpad+{limit*256+power}
+  .rept {2**power//4-1}
+  nop
+  .endr
+after:
+  addi.d $a0, $zero, 42
+  addi.d $a7, $zero, 93
+  syscall 0
+""")
+            pad = -before*4 % 2**power
+            expected = before*4 + (0 if limit and pad > limit else pad)
+            for flag in ["--no-relax", "--relax"]:
+                _, syms = check(name + flag, [flag, code])
+                require(syms["after"] - syms["_start"] == expected, (name, flag, expected))
+    raw = bytearray(Path(code).read_bytes())
+    [rela] = named_sections(raw, ".rela.text")
+    table, = struct.unpack_from("<Q", raw, rela+24)
+    raw[table+16] = 64
+    Path("la-named-align.o").write_bytes(raw)
+    reject(args.ref, "invalid LoongArch ALIGN size", "la-named-align.o")
     absolute = obj("abs", """
 .globl _start, ptr
 _start:

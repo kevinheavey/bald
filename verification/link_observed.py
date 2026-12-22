@@ -12,6 +12,7 @@ from link_discovery import chronology
 from link_moving import moving
 from link_patch_history import windows
 from link_parallel_history import parallel
+from link_mixed_history import mixed
 from link_decision_history import decisions
 from link_relax_history import relaxed
 from link_sections_history import sections
@@ -123,6 +124,7 @@ def main():
         linker = args.linker.resolve(strict=True)
         if args.parallel:
             parallel(root / "parallel", linker, observer)
+            mixed(root / "mixed", linker, observer)
         sampled = Observed(root / "decision", linker, observer, Capture(root / "decision-observed"))
         decisions(root, linker, sampled, compare)
         relaxed(root, linker, observer)

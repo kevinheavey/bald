@@ -1,20 +1,33 @@
 //! Monotonic section-class spilling after a complete provisional address walk.
 #![forbid(clippy::pub_use)]
+use bald_layout_bin_types::Bin;
 use bald_layout_merge_types::{LinkOrderTarget, OutputSection, OutputSectionId};
 use bald_layout_placement::Placement;
+use bald_layout_script_replay::replay_script_section;
 use bald_layout_script_types::{MemoryRegionUsage, ScriptItem, ScriptSecPlan};
-use bald_script_sections::{Command, Sections};
+use bald_script_class_spill_types::{ClassMember, ClassSpill};
+use bald_script_sections::{Command, InputSpecId, Sections};
+
+/// How many walks can spill. Each spill moves an input one output on: a class
+/// list without repeats settles within this.
+pub fn budget(script: &Sections, plans: &[ScriptSecPlan]) -> usize {
+    let members: usize = plans.iter().map(|plan| plan.items.iter().filter(|item| member(item).is_some()).count()).sum();
+    let longest = script.classes.iter().flat_map(|classes| classes.values()).map(|class| class.outputs.len()).max();
+    members.saturating_mul(longest.unwrap_or(0)).saturating_add(1)
+}
 
 /// ld.lld's `spillSections`: each output whose VMA or LMA region overflowed,
 /// last first, moves its class members to their next reference, last
 /// first, until its size no longer overflows either region. The next walk
-/// measures the result; a member still overflowing moves on after it.
+/// measures the result; a member still overflowing moves on after it. Each
+/// move joins `spills`, for `replay`.
 pub fn spill(
     script: &Sections,
     regions: &[MemoryRegionUsage],
     sections: &mut [OutputSection],
     plans: &mut [ScriptSecPlan],
     placements: &mut [&mut [Placement]],
+    spills: &mut Vec<ClassSpill>,
 ) -> bool {
     let Some(classes) = script.classes.as_deref() else {
         return false;
@@ -46,8 +59,11 @@ pub fn spill(
                     let next = class.outputs[at..].iter().find(|output| **output != description.name)?;
                     Some((rank, plan_of(next.as_bytes())?))
                 });
-            } else if let (ScriptItem::Input { advance, .. }, Some((rank, target))) = (item, active) {
-                members.push((index, rank, target, *advance));
+            } else if let Some((rank, target)) = active
+                // Merged contents are one section, which moves whole.
+                && let ScriptItem::Input { advance: size, .. } | ScriptItem::Merged { size, .. } = item
+            {
+                members.push((index, rank, target, *size));
             }
         }
         let mut moved = Vec::new();
@@ -63,26 +79,87 @@ pub fn spill(
         // Descending item indices: each insertion in front of the last keeps
         // the members' order at their next reference.
         for &(index, rank, target) in &moved {
-            let item = plans[source].items.remove(index);
-            if let ScriptItem::Input { section, .. } = &item {
-                placements[section.file().index()][section.section().index()].out_sec = plans[target].out_sec.into();
-            }
-            let at = plans[target]
-                .items
-                .iter()
-                .position(|item| matches!(item, ScriptItem::ClassSlot { rank: slot, end: false } if *slot == rank))
-                .expect("class spill target selector")
-                + 1;
-            plans[target].items.insert(at, item);
-            // Replay computes exact alignment and size on the next address walk.
-            plans[target].order_groups.clear();
+            let member = member(&plans[source].items[index]).expect("class spill member");
+            let outputs = (plans[source].out_sec, plans[target].out_sec);
+            move_member((source, index), (target, rank), sections, plans, placements);
+            spills.push(ClassSpill { member, rank, source: outputs.0, target: outputs.1 });
         }
-        if !moved.is_empty() {
-            plans[source].order_groups.clear();
-            spilled = true;
-        }
+        spilled |= !moved.is_empty();
     }
     spilled
+}
+
+fn member(item: &ScriptItem) -> Option<ClassMember> {
+    if let ScriptItem::Input { section, .. } = *item {
+        Some(ClassMember::Input(section))
+    } else if let ScriptItem::Merged { block, .. } = *item {
+        Some(ClassMember::Merged(block))
+    } else {
+        None
+    }
+}
+
+/// Move the item at `index` of the plan `source` in front of the members the
+/// class reference `rank` of the plan `target` holds.
+fn move_member(
+    (source, index): (usize, usize),
+    (target, rank): (usize, InputSpecId),
+    sections: &mut [OutputSection],
+    plans: &mut [ScriptSecPlan],
+    placements: &mut [&mut [Placement]],
+) {
+    let item = plans[source].items.remove(index);
+    if let ScriptItem::Input { section, .. } = &item {
+        placements[section.file().index()][section.section().index()].out_sec = plans[target].out_sec.into();
+    } else {
+        sections[plans[target].out_sec].inputs.add_merged();
+    }
+    let slot = |item: &ScriptItem| matches!(item, ScriptItem::ClassSlot { rank: slot, end: false } if *slot == rank);
+    let at = plans[target].items.iter().position(slot).expect("class spill target selector") + 1;
+    plans[target].items.insert(at, item);
+    // Replay computes exact alignment and size on the next address walk.
+    plans[target].order_groups.clear();
+    plans[source].order_groups.clear();
+}
+
+/// Make an earlier layout's `spills` in `bin`, another binning of the same
+/// inputs. Thunks and erratum stubs are planned on addresses the spills
+/// settled: a binning must have each input in the same output before it
+/// makes room for them. Spills already made are kept.
+pub fn replay(spills: &[ClassSpill], bin: &mut Bin<'_>) -> anyhow::Result<()> {
+    let spills = &spills[bin.class_spills.made.len()..];
+    if spills.is_empty() {
+        return Ok(());
+    }
+    let made = bald_layout_bin_script::linker_made(&bin.outsecs.secs);
+    let plan_of = |plans: &[ScriptSecPlan], output: OutputSectionId| plans.iter().position(|p| p.out_sec == output);
+    let mut outputs: Vec<_> = spills.iter().flat_map(|spill| [spill.source, spill.target]).collect();
+    outputs.sort_unstable();
+    outputs.dedup();
+    let missing = || bald_error::internal("a repeated class spill names a missing output or member");
+    // Contents that no plan lists stay after the replayed ones.
+    let mut tails = Vec::with_capacity(outputs.len());
+    for output in outputs {
+        let plan = plan_of(&bin.script_plans, output).ok_or_else(missing)?;
+        let listed = replay_script_section(&bin.script_plans[plan], 0, &made, &mut bin.placements, None)?.size;
+        tails.push((plan, bin.outsecs.secs[output].size.saturating_sub(listed)));
+    }
+    for spill in spills {
+        let source = plan_of(&bin.script_plans, spill.source).ok_or_else(missing)?;
+        let target = plan_of(&bin.script_plans, spill.target).ok_or_else(missing)?;
+        let items = &bin.script_plans[source].items;
+        // Spills take the last members first.
+        let index = items.iter().rposition(|item| member(item) == Some(spill.member)).ok_or_else(missing)?;
+        let (sections, plans) = (&mut bin.outsecs.secs, &mut bin.script_plans);
+        move_member((source, index), (target, spill.rank), sections, plans, &mut bin.placements);
+    }
+    for (plan, tail) in tails {
+        let plan = &bin.script_plans[plan];
+        let listed = replay_script_section(plan, 0, &made, &mut bin.placements, None)?.size;
+        bin.outsecs.secs[plan.out_sec].size = listed + tail;
+    }
+    bin.class_spills.made.extend_from_slice(spills);
+    Ok(())
 }
 
 /// After a spill moved linked sections, ld.lld sorts SHF_LINK_ORDER inputs

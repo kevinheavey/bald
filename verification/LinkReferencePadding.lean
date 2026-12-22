@@ -38,8 +38,8 @@ theorem zero_load (ok : Supported j) (image : Executable j b) (m : r ∈ regions
   intro v lo hi
   exact zero_tail ok image m (empty.symm ▸ lo) hi
 
-/-- Exclude both initialized input spans and the instructions filling
-a gap between startup fragments. No output bytes enter this definition. -/
+/-- Exclude initialized inputs, x86 startup instructions and explicit
+script fills. No output bytes enter this definition. -/
 def Gap (j : Job) (a : Nat) : Prop :=
   (∀ s ∈ slots j, s.part.zeroFill = false → a < s.piece.addr ∨ s.piece.stop ≤ a) ∧
   ∀ r ∈ regions j, r.addr ≤ a → a < r.backed →
@@ -80,7 +80,7 @@ private theorem unclaimed (ok : Supported j) (built : build j = some b) (gap : G
   omega
 
 /-- In an emitted file, every resident address in a packed region
-outside initialized inputs and their startup instructions starts at zero. This covers both the
+outside initialized inputs, startup instructions and script fills starts at zero. This covers the
 file-backed padding and the entire virtual tail. -/
 theorem zero_gap (ok : Supported j) (built : build j = some b) (m : r ∈ regions j)
     (lo : r.addr ≤ a) (hi : a < r.stop) (gap : Gap j a) :

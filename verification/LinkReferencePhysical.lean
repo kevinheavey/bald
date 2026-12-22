@@ -51,7 +51,7 @@ theorem encoded_physical {j : Job} {b : ByteArray} {machine flags : Nat}
   refine stored (r := s.region) (List.mem_append_left _
     (List.mem_append_left _ (List.mem_append_right _ (List.mem_map_of_mem reg)))) part ?_
   intro t mt
-  exact fit.2 ⟨s.region,t,s.region.fileStop,rfl⟩
+  exact fit.2.1 ⟨s.region,t,s.region.fileStop,rfl⟩
     (List.mem_flatMap.mpr ⟨_,reg,List.mem_map_of_mem mt⟩)
 
 end LinkReference.Packing

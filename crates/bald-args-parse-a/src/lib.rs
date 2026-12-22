@@ -35,6 +35,12 @@ pub struct State<'state, 'arg> {
     pub pe_gnu: bool,
 }
 
+/// The native driver takes every format's options, but mold and gold, whose
+/// names also select it, link only ELF and refuse Mach-O's.
+fn takes_macho_options(common: &CommonState<'_>, macho: &MachoArgs) -> bool {
+    macho.ld64_syntax || common.cross_driver_options && !common.gold_or_mold
+}
+
 pub fn handle<'arg, I: Iterator<Item = &'arg str>>(
     diagnostics: &bald_args_diagnostics::Diagnostics,
     arg: &str,
@@ -45,7 +51,7 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(
         return Ok(ParseAction::Print(bald_args_state::PrintRequest::DetailedHelp));
     }
     // Parse ld64 options before the generic prefixes that could also claim them.
-    if (state.common.cross_driver_options || state.macho.ld64_syntax)
+    if takes_macho_options(state.common, state.macho)
         && (state.dylib_versions.take_option(arg, argv)
             || bald_args_parse_macho::handle(
                 arg,

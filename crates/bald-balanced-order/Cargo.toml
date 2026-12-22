@@ -12,6 +12,8 @@ rust-version.workspace = true
 bald-layout-placement.workspace = true
 anyhow.workspace = true
 rustc-hash.workspace = true
+bald-par.workspace = true
+rayon.workspace = true
 bald-balanced-partition.workspace = true
 bald-balanced-order-types.workspace = true
 bald-args-diagnostics.workspace = true
@@ -22,6 +24,9 @@ bald-resolve-types.workspace = true
 bald-layout-bin-order.workspace = true
 bald-layout-bin-script.workspace = true
 bald-layout-script-types.workspace = true
+
+[dev-dependencies]
+bald-test-support-par.workspace = true
 
 [lints]
 workspace = true

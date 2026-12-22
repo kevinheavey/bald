@@ -187,7 +187,7 @@ impl<'a> Image<'a> {
         // GNU_PROPERTY_RISCV_FEATURE_1_AND's landing pads and shadow stack.
         let (guard, features) = match machine {
             Some(Machine::Aarch64) => (0xc0000000, 1),
-            Some(Machine::Riscv64) => (0xc0000000, 3),
+            Some(Machine::Riscv64) => (0xc0000000, 7),
             Some(Machine::X86_64) | None => (0xc0000002, 1),
         };
         let ibt = elf

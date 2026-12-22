@@ -27,6 +27,7 @@ bald-lto = { path = "../bald-lto", version = "4.0.0", default-features = false }
 bald-elf-frontend.workspace = true
 bald-native-process.workspace = true
 bald-bumpalloc.workspace = true
+bald-memory-advice.workspace = true
 
 [target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
 bald-input-decompress = { workspace = true, optional = true }

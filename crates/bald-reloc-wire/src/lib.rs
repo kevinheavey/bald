@@ -15,6 +15,8 @@
 //! `widen32` is the one rule for a 32-bit record's 64-bit form, used both
 //! by the transcoder for the tables it still widens and here.
 
+pub mod implicit;
+
 use anyhow::{Result, bail};
 use bald_binary_read::endian::{Be, ByteOrder, Order};
 use bald_elf_abi::Rela;

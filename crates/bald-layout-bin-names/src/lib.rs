@@ -259,7 +259,7 @@ impl OrphanNaming {
             shared: false,
             relocatable: false,
             merge_sections: true,
-            replacing_script: script.is_some_and(|sc| !sc.default_precedes && sc.insert().is_none()),
+            replacing_script: replaces_layout(script),
             scriptless: script.is_none(),
         }
     }
@@ -533,6 +533,10 @@ pub fn name_irrelevant_type(sh_type: u32) -> bool {
             | SHT_SYMTAB_SHNDX
             | SHT_LLVM_ADDRSIG
     )
+}
+/// Whether `script` lays out the whole output, in place of the default layout.
+pub fn replaces_layout(script: Option<&bald_script_sections::Sections>) -> bool {
+    script.is_some_and(|script| !script.default_precedes && script.insert().is_none())
 }
 /// Allocated COMMON retains its owning file and GNU's zero input flags.
 #[inline]

@@ -3,7 +3,7 @@ import LinkReferenceStore
 
 /-! On x86-64 the .init and .fini output sections consist of
 fall-through code fragments. Their alignment gaps have instructions
-of their own. Other output sections retain ordinary zero padding. -/
+of their own. Script fills use a separate set of writes. -/
 namespace LinkReference.Startup
 open LinkObjects
 

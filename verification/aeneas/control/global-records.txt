@@ -1,0 +1,18 @@
+layout-assign-symbols +collect bald_layout_assign_symbols::collect_global_records
+layout-assign-symbols +chunk collect_global_records::*::call @let base = chunk_index * run
+layout-assign-symbols +index collect_global_records::{closure#2}::*::call_mut @move |index|
+layout-assign-symbols +boundary collect_global_records::*::call @i.saturating_mul(run)
+layout-assign-symbols +swept collect_global_records::*::call @|index: usize| swept.get
+layout-assign-symbols +minimum bald_layout_assign_symbols::MINIMUM_RECORD_RUN
+layout-assign-symbols +error collect_global_records::{closure#2}::{closure}::*::call_once @*slot = Some(e)
+layout-assign-symbols +bit collect_global_records::{closure}::*::call_once @word & (1 <<
+layout-assign-symbols ?prepare bald_layout_assign_symbols::prep::prepare_globals
+layout-assign-symbols @prep bald_layout_assign_symbols::prep::GlobalPrep
+layout-assign-symbols @request bald_layout_assign_symbols::prep::GlobalPrepRequest
+layout-assign ?assign bald_layout_assign::assign_addresses
+layout-assign +fast assign_addresses::*::call @resolve_context.resolve_fast::<true>
+layout-assign +general assign_addresses::*::call @let record = resolve_context.resolve_general
+layout-assign +quiet assign_addresses::*::call @None::<()>
+performance-policy +limit bald_performance_policy::symbols::PRODUCTION
+performance-policy +large *::fast_global_records
+performance-policy @policy bald_performance_policy::symbols::SymbolPolicy

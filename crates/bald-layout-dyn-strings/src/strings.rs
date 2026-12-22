@@ -110,11 +110,12 @@ pub fn append_loader_strings(
 pub fn allocate_load_bias(metadata: &mut bald_layout_types::DynamicMetadata) -> anyhow::Result<()> {
     const NAME: &[u8] = b".bald.load_bias";
     crate::base::validate_dynstr_growth(metadata.dynstr.len(), [NAME.len()], "load-bias symbol")?;
-    let name = crate::base::append_string(&mut metadata.dynstr, NAME);
+    let name = crate::base::append_string(std::sync::Arc::make_mut(&mut metadata.dynstr), NAME);
     let index = bald_input_types::DynamicSymbolId::from_usize_unchecked(metadata.dynsym_len());
     metadata.unaligned_base = Some((index, name));
     if !metadata.dynsym_hashes.is_empty() {
-        metadata.dynsym_hashes.push((bald_elf_hash::elf_hash(NAME), bald_elf_hash::gnu_hash(NAME)).into());
+        std::sync::Arc::make_mut(&mut metadata.dynsym_hashes)
+            .push((bald_elf_hash::elf_hash(NAME), bald_elf_hash::gnu_hash(NAME)).into());
     }
     if !metadata.versym.is_empty() {
         metadata.versym.resize(index.index() + 1, 1);

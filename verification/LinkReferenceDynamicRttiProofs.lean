@@ -75,11 +75,13 @@ theorem accepted (ok : validate ds = .ok keep) :
     keep = retained ds ∧
     (∀ x ∈ ds, ∃ y ∈ keep, y.name = x.name ∧ y.parents = x.parents) ∧
     (∀ x ∈ ds, ∃ ns, Tree keep keep.length x.name ns ∧
-      (hierarchy keep ns = some x.flags ∨
-        x.flags = 3 ∧ hierarchy keep ns = some 2 ∧ conservative keep ns = true)) := by
+      (if shape x.parents < 2 then x.flags = 0 else
+        hierarchy keep ns = x.flags ∨
+          x.flags = 3 ∧ hierarchy keep ns = 2 ∧ conservative keep ns = true)) := by
   unfold validate at ok
   obtain ⟨_,check,ok⟩ := bind_read ok
   obtain ⟨_,ends,ok⟩ := bind_read ok
+  obtain ⟨_,_,ok⟩ := bind_read ok
   cases ok
   refine ⟨rfl,?_,?_⟩
   · intro x mem
@@ -96,24 +98,66 @@ theorem accepted (ok : validate ds = .ok keep) :
     have h := List.all_eq_true.mp (checked ends) x mem
     cases he : ancestry (retained ds) (retained ds).length x.name with
     | none => simp [verified,he] at h
-    | some ns => exact ⟨ns,finite he,by simpa [verified,compatible,he,and_assoc] using h⟩
+    | some ns =>
+      refine ⟨ns,finite he,?_⟩
+      by_cases compact : shape x.parents < 2 <;>
+        simpa [verified,compatible,he,compact,and_assoc] using h
 
-/-- The ABI diamond bit exactly records repetition among the virtual
-targets. No direct base may be repeated, even as a virtual target. -/
-theorem diamond {ns flags} (ok : hierarchy ds ns = some flags) :
-    let edges := (ns.filterMap (find ds)).flatMap (·.parents)
-    let (virt,direct) := edges.partition (·.isVirtual)
-    let shared := virt.map Base.name
-    ((direct.map Base.name) ++ shared.eraseDups).Nodup ∧
-    (flags = 2 ↔ ¬shared.Nodup) ∧ (flags = 0 ↔ shared.Nodup) := by
-  unfold hierarchy at ok
-  obtain ⟨_,test,ok⟩ := Option.bind_eq_some_iff.mp ok
-  unfold guard at test
-  split at test
-  · cases ok
-    refine ⟨by assumption,?_⟩
-    split <;> simp_all
-  · contradiction
+/-- Every fixed route in the retained graph leads to its full sum
+of offsets. Multiple routes must retain distinct subobject identities
+unless they crossed a virtual edge. -/
+theorem fixedLayout (ok : validate ds = .ok keep) (mem : d ∈ keep) :
+    ∃ l, Fixed keep ⟨d.name,[]⟩ l := by
+  unfold validate at ok
+  obtain ⟨_,_,ok⟩ := bind_read ok
+  obtain ⟨_,_,ok⟩ := bind_read ok
+  obtain ⟨_,good,ok⟩ := bind_read ok
+  cases ok
+  have row := List.all_eq_true.mp (checked good) _ mem
+  unfold separate at row
+  cases h : fixedRows (retained ds) (retained ds).length ⟨d.name,[]⟩ 0 with
+  | none => simp [h] at row
+  | some l => exact ⟨l,by simpa [h] using row⟩
+
+def distance (xs : List Base) := (xs.map Base.offset).sum
+
+theorem Fixed.route {root l id target path pos} (h : Fixed ds root l)
+    (start : (id,pos) ∈ l) (p : Route ds id path target)
+    (fixed : ∀ a ∈ path, a.isVirtual = false) :
+    (target,pos+distance path) ∈ l := by
+  induction p generalizing pos with
+  | here => simpa [distance] using start
+  | @step id d a rest target source edge tail ih =>
+    obtain ⟨e,found,rows⟩ := (h.2 _ start).2
+    have eq := source.symm.trans found
+    cases eq
+    have next := rows a edge (fixed a (by simp))
+    have mem := ih next (fun x hx => fixed x (List.mem_cons_of_mem _ hx))
+    simpa [distance,Nat.add_assoc] using mem
+
+theorem distinct (ok : validate ds = .ok keep) (mem : d ∈ keep)
+    {left right x y} (a : Route keep ⟨d.name,[]⟩ left x) (b : Route keep ⟨d.name,[]⟩ right y)
+    (fa : ∀ e ∈ left, e.isVirtual = false) (fb : ∀ e ∈ right, e.isVirtual = false)
+    (same : x.name = y.name) (diff : x ≠ y) : distance left ≠ distance right := by
+  obtain ⟨_,h⟩ := fixedLayout ok mem
+  have u := h.route h.1 a fa
+  have v := h.route h.1 b fb
+  exact fun eq => diff ((h.2 _ u).1 _ v same (congrArg (0+·) eq))
+
+/-- The low bit records distinct subobjects of one type. The high
+bit records a diamond, including one induced by a repeated owner
+of a virtual edge. Clang's conservative extra low bit is treated at
+the compatibility check above. -/
+theorem diamond (ds : List Node) (ns : List Name) :
+    let (objects,shared) := names ds ns
+    let flags := hierarchy ds ns
+    flags < 4 ∧ (flags % 2 = 0 ↔ objects.Nodup) ∧
+      (flags / 2 = 1 ↔ ¬shared.Nodup ∨ inherited ds objects = true) := by
+  simp only [hierarchy]
+  generalize names ds ns = pair
+  obtain ⟨objects,shared⟩ := pair
+  cases inherited ds objects <;> by_cases a : objects.Nodup <;>
+    by_cases b : shared.Nodup <;> simp [a,b]
 
 end Rtti
 

@@ -92,26 +92,28 @@ pub fn collect<'link, T: ExtractionInput<'link> + Sync, R: Fn(&[u8]) -> Option<&
             ExtractionView::Summary { lazy: true, .. } => {}
         }
     };
-    let mut eager = if files.len() > 1 && rayon::current_num_threads() > 1 {
-        par.iter(files)
+    if files.len() > 1 && rayon::current_num_threads() > 1 {
+        let mut inputs: Vec<Vec<EagerEvent<'link>>> = par
+            .iter(files)
             .enumerate()
             .map(|input| {
                 let mut events = Vec::new();
                 append(input, &mut events);
                 events
             })
-            .collect::<Vec<_>>()
-            .concat()
+            .collect();
+        // An input's events share its visit: ordering inputs orders events.
+        inputs.retain(|events| !events.is_empty());
+        inputs.sort_by_key(|events| events[0].0);
+        bald_parallel_write::par_flatten(par, inputs)
     } else {
         let mut events = Vec::new();
         for input in files.iter().enumerate() {
             append(input, &mut events);
         }
+        events.sort_by_key(|(visit, _, _)| *visit);
         events
-    };
-    eager.sort_unstable_by_key(|(visit, _, _)| *visit);
-
-    eager
+    }
 }
 
 /// A lone explicit archive group needs rank tracking only for weak-to-COMMON growth.

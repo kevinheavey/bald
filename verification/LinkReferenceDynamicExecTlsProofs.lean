@@ -29,6 +29,19 @@ theorem sharing (m : Map) (hr : Use.indirect r ∈ us) (hs : Use.indirect s ∈ 
     exact (Option.some.inj atR).symm
   · intro same; rw [same]
 
+/-- The executable TLS templates use signed displacements and wide words.
+Every field has a unique extension independent of the expected target. -/
+theorem decode_field {m tp f} (h : f ∈ fields us m tp) (raw : Nat) :
+    f.kind.form.decode (f.kind.form.negative f.expression) raw = f.kind.form.extend raw := by
+  rcases List.mem_append.mp h with use | slot
+  · obtain ⟨u,_,rfl⟩ := List.mem_map.mp use
+    cases u with
+    | direct r => cases w : r.wide <;> simp [Use.field,Direct.field,w,Kind.form]
+    | indirect r => simp [Use.field,Indirect.field,Kind.form]
+    | moduleDescriptor | moduleBase => simp [Use.field,Kind.form]
+  · obtain ⟨a,_,rfl⟩ := List.mem_map.mp slot
+    simp [slotField,Kind.form]
+
 end ExecTls
 
 namespace Libc
@@ -69,7 +82,7 @@ theorem executableLocal (c : Certificate x b) {r : ExecTls.Direct}
   have eq := internal c mem
   unfold LinkLayout.loaded at eq
   dsimp only [Image.physical] at eq
-  rw [zero,Int.add_zero,← preserved c ok calls away] at eq
+  rw [ExecTls.decode_field fam,zero,Int.add_zero,← preserved c ok calls away] at eq
   change f.kind.form.extend raw % modulus = _ at eq
   have target : f.target = r.anchor.address m := rfl
   have addend : f.addend = signed64 (r.addend-threadPointer x.layout) := rfl

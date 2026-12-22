@@ -80,6 +80,17 @@ def chunks (ps : List Piece) : Array Words := Id.run do
   unless pending.isEmpty do out := out.push pending.reverse
   return out
 
+/-- A contiguous output name such as .note.ABI-tag may contain a
+hyphen. Preserve that name in a declaration or a section query,
+even through another tokenization pass. Keep ordinary subtraction. -/
+private def dashed (part : Words) : Option Words := do
+  let dots := part.takeWhile (· != ":")
+  let some first := dots.head? | none
+  guard (first.startsWith "." && first.length > 1 && dots.contains "-")
+  let name := String.join dots
+  guard (name.toList.all fun c => ident c || c == '-')
+  return ("\"" ++ name ++ "\"") :: part.drop dots.length
+
 def layoutTokens (src : String) : Option Words := do
   let ps ← lex src.length src.toList
   let mut out : Array String := #[]
@@ -102,6 +113,12 @@ def layoutTokens (src : String) : Option Words := do
     | _ =>
       if depth == 0 && part.any assignmentToken then
         assignment := true
+      let query := out.back? == some "(" && out[out.size-2]?.any fun fn =>
+        ["ADDR","LOADADDR","SIZEOF","ALIGNOF"].contains fn
+      if (braces == 1 && depth == 0 && !assignment) || query then
+        if let some name := dashed part then
+          out := out ++ name.toArray
+          continue
       if braces ≥ 2 && !assignment && !(depth > 0 && expressionCall) then
         out := out.push (String.join part)
         continue

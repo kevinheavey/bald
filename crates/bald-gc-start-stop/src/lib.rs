@@ -366,10 +366,7 @@ impl<'a> StartStop<'a> {
         }
         markers.sort_unstable_by_key(|&(gi, _)| gi.index());
         let filter = (markers.iter()).fold(0, |bits, (gi, _)| bits | 1u64 << (gi.index() % 64));
-        let mut targets = vec![Vec::new(); names.len()];
-        for (index, section) in selected(par, files, &names, include_link_order) {
-            targets[index].push(section);
-        }
+        let targets = selected_by_name(par, files, &names, include_link_order);
         Self { markers, filter, names, targets }
     }
 
@@ -452,39 +449,56 @@ impl<'a> StartStop<'a> {
         if self.is_empty() {
             return Vec::new();
         }
-        (par.iter(files).enumerate())
-            .flat_map_iter(|(fi, obj)| {
-                // The dense indices the file's edges give its referenced
-                // markers: the rank of their bits in `referenced`.
+        // One object can hold a large share of the link, so split by symbols
+        // and sections rather than by file.
+        const WORDS: usize = 256;
+        const SECTIONS: usize = 1024;
+        let split = |count: usize, size: usize| (0..count.div_ceil(size)).map(move |part| part * size);
+        let words: Vec<(usize, usize)> = (pre.referenced.iter().enumerate())
+            .flat_map(|(fi, words)| split(words.len(), WORDS).map(move |first| (fi, first)))
+            .collect();
+        // The dense indices each file's edges give its referenced markers:
+        // the rank of their bits in `referenced`.
+        let dense: Vec<(usize, u32, u32)> = (par.iter(&words))
+            .flat_map_iter(|&(fi, first)| {
                 let globals = resolution.file_globals.get(fi).map_or(&[][..], |g| &g[..]);
-                let mut dense: Vec<(u32, u32)> = Vec::new();
-                let mut rank = 0u32;
-                for (word_index, &word) in pre.referenced[fi].iter().enumerate() {
+                let first_global = files[fi].first_global;
+                let mut found = Vec::new();
+                for (index, &word) in pre.referenced[fi].iter().enumerate().skip(first).take(WORDS) {
+                    let mut rank = pre.rank[fi][index];
                     let mut bits = word;
                     while bits != 0 {
-                        let symbol = word_index * 64 + bits.trailing_zeros() as usize;
+                        let symbol = index * 64 + bits.trailing_zeros() as usize;
                         bits &= bits - 1;
-                        let name = (symbol.checked_sub(obj.first_global))
+                        let name = (symbol.checked_sub(first_global))
                             .and_then(|local| globals.get(local))
                             .and_then(|&gi| self.marker(gi));
                         if let Some(name) = name {
-                            dense.push((rank, name));
+                            found.push((fi, rank, name));
                         }
                         rank += 1;
                     }
                 }
-                let mut found = Vec::new();
-                if dense.is_empty() {
-                    return found;
-                }
+                found
+            })
+            .collect();
+        let parts: Vec<_> = (dense.chunk_by(|a, b| a.0 == b.0))
+            .flat_map(|dense| {
+                split(pre.per_file[dense[0].0].section_count(), SECTIONS).map(move |first| (dense, first))
+            })
+            .collect();
+        (par.iter(&parts))
+            .flat_map_iter(|&(dense, first)| {
+                let fi = dense[0].0;
                 let graph = &pre.per_file[fi];
                 let offsets = graph.offsets();
-                for si in 0..graph.section_count() {
+                let mut found = Vec::new();
+                for si in first..graph.section_count().min(first + SECTIONS) {
                     let edges = &graph.edges()[offsets[si] as usize..offsets[si + 1] as usize];
                     let section = InputSectionId::from_usize_unchecked(fi, si);
                     for edge in edges {
                         if let GcEdgeTarget::Global(index) = edge.target()
-                            && let Some(&(_, name)) = dense.iter().find(|&&(d, _)| d as usize == index)
+                            && let Some(&(.., name)) = dense.iter().find(|&&(_, d, _)| d as usize == index)
                         {
                             found.push((section, name));
                         }
@@ -551,6 +565,40 @@ fn surviving_names(
         })
         .reduce(|| 0, |left, right| left | right);
     (0..names.len()).map(|name| live & (1u64 << name) != 0).collect()
+}
+
+/// The sections each name selects. XRay instrumentation gives every function
+/// a section of one name, so the lists are joined on the pool.
+fn selected_by_name(
+    par: &bald_par::Par,
+    files: &[FileRef],
+    names: &[&[u8]],
+    link_order: bool,
+) -> Vec<Vec<InputSectionId>> {
+    if names.is_empty() {
+        return Vec::new();
+    }
+    let lengths = name_lengths(names);
+    let run = files.len().div_ceil(rayon::current_num_threads() * 4).max(1);
+    let mut runs: Vec<Vec<Vec<InputSectionId>>> = (par.chunks(files, run).enumerate())
+        .map(|(at, files)| {
+            let mut found = vec![Vec::new(); names.len()];
+            for (index, obj) in files.iter().enumerate() {
+                if names.iter().any(|name| may_select(obj, name, link_order)) {
+                    for (name, section) in selected_file(at * run + index, obj, names, link_order, lengths) {
+                        found[name].push(section);
+                    }
+                }
+            }
+            found
+        })
+        .collect();
+    (0..names.len())
+        .map(|name| {
+            let parts = runs.iter_mut().map(|found| std::mem::take(&mut found[name])).collect();
+            bald_parallel_write::par_flatten(par, parts)
+        })
+        .collect()
 }
 
 fn selected(par: &bald_par::Par, files: &[FileRef], names: &[&[u8]], link_order: bool) -> Vec<(usize, InputSectionId)> {

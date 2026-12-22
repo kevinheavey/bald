@@ -498,11 +498,21 @@ pub fn defer_unneeded<'link, T: ExtractionInput<'link>>(
     });
 }
 
+/// Whose references to release.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Release {
+    /// Before a drain, those of the libraries that a later pass of their
+    /// group is known to keep.
+    KnownPasses,
+    /// After one, those of the libraries that its selection needs.
+    Demanded,
+}
+
 #[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub fn release<'link, 'table, T: ExtractionInput<'link>, R: Fn(&[u8]) -> Option<&'link [u8]>>(
     par: &bald_par::Par,
     (name_hash_keys, files, shadows): (&NameHashKeys, &[T], &DsoShadows),
-    want_why: bool,
+    (want_why, which): (bool, Release),
     held: &mut Vec<HeldReferences<'_, 'link, 'table>>,
     scan: &mut Option<DemandScan>,
     worklist: &mut Worklist<'link, 'table>,
@@ -512,28 +522,53 @@ pub fn release<'link, 'table, T: ExtractionInput<'link>, R: Fn(&[u8]) -> Option<
     let lazy = worklist.lazy;
     let order = lazy.order();
     let commons = commons(name_hash_keys, files, held, worklist);
+    // A later pass of its group reads such a library's references, once the
+    // first has read all of the group's other inputs.
+    let passed: Vec<usize> = (held.iter().map(|library| library.library))
+        .filter(|&library| {
+            files[library].grouped() && chosen.library_passes.get(library).is_some_and(|&pass| pass != Some(0))
+        })
+        .collect();
+    let hidden = |entry: &QueueEntry<'_>, library: usize| {
+        shadows.hides(entry, library, order, false)
+            || passed.contains(&library) && {
+                let end = bald_resolve_extract_types::demand::group_limit(files, library);
+                shadows.defined_by_group(entry, end.max(library + 1) - 1, order)
+            }
+    };
     held.retain(|library| {
-        library
-            .seed
-            .queue()
-            .iter()
-            .any(|entry| keeps(lazy, entry, &commons) && !shadows.hides(entry, library.library, order, false))
+        library.seed.queue().iter().any(|entry| keeps(lazy, entry, &commons) && !hidden(entry, library.library))
     });
     if held.is_empty() {
         return false;
     }
     let libraries: Vec<usize> = held.iter().map(|library| library.library).collect();
-    let demanded = as_needed_libraries_demanded(par, name_hash_keys, files, &libraries, &worklist.live, scan);
+    let demanded = match which {
+        Release::KnownPasses => (libraries.iter())
+            .map(|library| passed.contains(library) && chosen.library_passes[*library].is_some())
+            .collect(),
+        Release::Demanded => {
+            worklist.queue.clear();
+            worklist.causes.clear();
+            as_needed_libraries_demanded(par, name_hash_keys, files, &libraries, &worklist.live, scan)
+        }
+    };
     let mut demanded = demanded.into_iter();
-    worklist.queue.clear();
-    worklist.causes.clear();
     let mut queue =
         bald_resolve_extract_queue::QueueWriter::new(&mut worklist.queue, want_why.then_some(&mut worklist.causes));
     held.retain(|library| {
         if demanded.next() != Some(true) {
             return true;
         }
-        if chosen.group_passes.active()
+        if passed.contains(&library.library)
+            && let Some(visits) = chosen.visits_mut()
+        {
+            let visit = &mut visits[library.library];
+            *visit = visit.with_group_pass(visit.group_pass().1.max(1));
+        }
+        // Known passes seeded the group tracker with their libraries.
+        if which == Release::Demanded
+            && chosen.group_passes.active()
             && let ExtractionView::Dso(dso) = files[library.library].extraction_view()
         {
             let symbols = bald_resolve_group_growing::eager::dso_symbols(dso);
@@ -547,7 +582,7 @@ pub fn release<'link, 'table, T: ExtractionInput<'link>, R: Fn(&[u8]) -> Option<
         let referrer = WhyReferrer::File(FileId::from_usize_unchecked(library.library));
         for (index, entry) in library.seed.queue().iter().enumerate() {
             if keeps(lazy, entry, &commons)
-                && !shadows.hides(entry, library.library, worklist.lazy.order(), false)
+                && !hidden(entry, library.library)
                 && shadows.conditional_for(entry, library.library, order).is_empty()
             {
                 queue.push(*entry, || (library.seed.names().get(index).copied().unwrap_or_default(), referrer));

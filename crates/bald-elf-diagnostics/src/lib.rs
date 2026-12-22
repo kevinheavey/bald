@@ -6,7 +6,7 @@ use bald_args_diagnostics::{Diagnostics, WarningDependency};
 use bald_dynamic::SharedObject;
 use bald_elf_driver_inputs::check_shlib_undefined_with_action;
 use bald_elf_map::{MapLayout, render_map_parts};
-use bald_input_types::FileRef;
+use bald_input_types::{FileRef, GlobalId};
 use bald_layout_dyn_common::needed::{NeededLibraries, closure};
 use bald_layout_merge_types::OutputSection;
 use bald_layout_placement::{Placement, Segment};
@@ -14,6 +14,7 @@ use bald_layout_script_types::MemoryRegionUsage;
 use bald_layout_types::{DynInfo, LinkWarning, SymtabPlan};
 use bald_output_io::OutputTransaction;
 use bald_resolve_types::{Definition, Resolution};
+use rayon::iter::ParallelIterator;
 use std::io::Write as _;
 use std::path::Path;
 /// Flush the effective script's lazy diagnostics before the ELF driver's
@@ -192,7 +193,7 @@ pub fn check<'link>(
         post_layout.shared_objects.wrap,
     );
     print_memory_usage(layout.script_regions, post_layout.print_memory_usage)?;
-    check_exec_stack(files, layout.stack_exec, post_layout.exec_stack, diagnostics)?;
+    check_exec_stack(par, files, layout.stack_exec, post_layout.exec_stack, diagnostics)?;
     // The LOADs the image declares: a script's PHDRS replaces the table.
     let loads: Vec<(u32, u64)> = match layout.script_phdrs {
         Some(phdrs) => (phdrs.iter())
@@ -239,6 +240,7 @@ pub fn check<'link>(
         bald_gnu_link_warnings::report_dso(dsos, resolution, diagnostics);
     }
     check_shared_objects(
+        par,
         diagnostics,
         post_layout.shared_objects,
         (files, dsos, needed),
@@ -376,6 +378,7 @@ fn human_size(bytes: u64) -> String {
 /// This warning depends only on the command, even if the set of input objects changes.
 pub const EXPLICIT_EXECSTACK: &str = "enabling an executable stack because of -z execstack command line option";
 fn check_exec_stack(
+    par: &bald_par::Par,
     files: &[FileRef<'_>],
     executable: bool,
     options: ExecStackOptions<'_>,
@@ -384,8 +387,9 @@ fn check_exec_stack(
     if !executable || !options.warn || (options.requested == Some(true) && !options.explicit) {
         return Ok(());
     }
-    let culprits: Vec<&str> = files
-        .iter()
+    use rayon::prelude::*;
+    let culprits: Vec<&str> = par
+        .iter(files)
         .filter(|obj| {
             obj.sections.iter().any(|section| {
                 section.sh_flags & bald_elf_types::SHF_EXECINSTR != 0 && obj.section_name(section) == b".note.GNU-stack"
@@ -463,12 +467,14 @@ fn warn_unloaded_sections(
 /// warnings and applies the same fatal-warning policy before publication.
 /// GNU's relocatable output retains the executable-stack warning policy.
 pub fn check_partial_stack(
+    par: &bald_par::Par,
     args: &bald_args_elf::LinkArgs<'_, '_>,
     files: &[FileRef<'_>],
     (executable, missing): (Option<bool>, Option<&str>),
     diagnostics: &Diagnostics,
 ) -> Result<()> {
     check_exec_stack(
+        par,
         files,
         executable.unwrap_or(false),
         ExecStackOptions {
@@ -492,7 +498,16 @@ pub fn partial_warnings(
 ) -> Result<()> {
     if !args.elf.linking.ld_lld {
         let entry = if args.common.entry.requested() { args.common.entry.as_bytes() } else { &[] };
-        bald_gnu_link_warnings::report(par, files, warnings, resolution, entry, args.elf.layout.gc_sections, None, diagnostics)?;
+        bald_gnu_link_warnings::report(
+            par,
+            files,
+            warnings,
+            resolution,
+            entry,
+            args.elf.layout.gc_sections,
+            None,
+            diagnostics,
+        )?;
     }
     if bald_args_diagnostics::warnings_block_output(
         args.common.fatal_warnings,
@@ -506,6 +521,7 @@ pub fn partial_warnings(
 }
 
 fn check_shared_objects<'link>(
+    par: &bald_par::Par,
     diagnostics: &Diagnostics,
     options: SharedObjectOptions<'_>,
     (files, dsos, needed): (&[FileRef<'link>], &[SharedObject<'link>], &NeededLibraries<'link>),
@@ -540,6 +556,7 @@ fn check_shared_objects<'link>(
             .collect();
         if let Some(dynamic) = dynamic {
             check_non_exported(
+                par,
                 diagnostics,
                 files,
                 (dsos, &kept),
@@ -570,6 +587,7 @@ fn check_shared_objects<'link>(
         return Ok(());
     }
     check_shlib_undefined_with_action(
+        par,
         diagnostics,
         options.dynamic_linker,
         (dsos, &kept, retained.as_ref(), options.ld_lld),
@@ -584,6 +602,7 @@ fn check_shared_objects<'link>(
 /// bind to a definition the executable keeps out of `.dynsym` (hidden,
 /// internal, `local:` in the version script, or --exclude-libs), wherever defined.
 fn check_non_exported(
+    par: &bald_par::Par,
     diagnostics: &Diagnostics,
     files: &[FileRef<'_>],
     (dsos, checked): (&[SharedObject<'_>], &[&SharedObject<'_>]),
@@ -591,41 +610,48 @@ fn check_non_exported(
     dynamic: &DynInfo,
     warn: bool,
 ) -> Result<()> {
-    let exports: rustc_hash::FxHashSet<_> = dynamic
-        .metadata
-        .exports
-        .iter()
-        .copied()
-        .map(|id| bald_layout_dyn_common::export_versions::exported_spelling(files, resolution, id))
+    use bald_layout_dyn_common::{default_version_alias, export_versions::exported_spelling};
+    let unprovided = |name: &[u8]| {
+        let hash = bald_dso_definitions::name_hash(name);
+        !dsos.iter().any(|other| other.defs.contains_key_hashed(name, hash))
+    };
+    // Few libraries refer to what the executable defines, so look for those
+    // names among the exports rather than index every export.
+    let asked: Vec<(&SharedObject<'_>, (&[u8], GlobalId))> = (checked.iter())
+        .flat_map(|dso| dso.refs.iter().map(move |reference| (*dso, reference)))
+        .filter(|(_, reference)| reference.kind == bald_dynamic::DsoRefKind::Strong && !reference.versioned)
+        .filter_map(|(dso, reference)| Some((dso, (reference.name, resolution.lookup_idx(reference.name)?))))
+        .filter(|&(_, (name, _))| unprovided(name))
         .collect();
+    let spellings = |gidx: GlobalId| {
+        [Some(gidx), Some(exported_spelling(files, resolution, gidx)), default_version_alias(files, resolution, gidx)]
+    };
+    let wanted: rustc_hash::FxHashSet<GlobalId> =
+        asked.iter().flat_map(|&(_, (_, gidx))| spellings(gidx)).flatten().collect();
+    let exports: rustc_hash::FxHashSet<GlobalId> = if wanted.is_empty() {
+        Default::default()
+    } else {
+        (par.iter(&dynamic.metadata.exports))
+            .map(|&id| exported_spelling(files, resolution, id))
+            .filter(|id| wanted.contains(id))
+            .collect()
+    };
     let mut found = Vec::new();
-    for dso in checked {
-        for reference in &dso.refs {
-            if reference.kind != bald_dynamic::DsoRefKind::Strong
-                || reference.versioned
-                || dsos.iter().any(|other| other.defs.contains_key(reference.name))
-            {
-                continue;
-            }
-            let Some(gidx) = resolution.lookup_idx(reference.name) else {
-                continue;
-            };
-            if exports.contains(&bald_layout_dyn_common::export_versions::exported_spelling(files, resolution, gidx)) {
-                continue;
-            }
-            let file = match bald_layout_dyn_common::definition_file(files, resolution, gidx) {
-                Some(file) => file.name,
-                None if matches!(resolution.globals[gidx.index()].def, Definition::LinkerDefined) => "<internal>",
-                None => continue,
-            };
-            // A `.symver` default exports another spelling of the name.
-            if !exports.contains(&gidx)
-                && !bald_layout_dyn_common::default_version_alias(files, resolution, gidx)
-                    .is_some_and(|alias| exports.contains(&alias))
-            {
-                let name = diagnostics.symbol(reference.name);
-                found.push(format!("non-exported symbol '{name}' in '{file}' is referenced by DSO '{}'", dso.name));
-            }
+    for (dso, (reference, gidx)) in asked {
+        if exports.contains(&exported_spelling(files, resolution, gidx)) {
+            continue;
+        }
+        let file = match bald_layout_dyn_common::definition_file(files, resolution, gidx) {
+            Some(file) => file.name,
+            None if matches!(resolution.globals[gidx.index()].def, Definition::LinkerDefined) => "<internal>",
+            None => continue,
+        };
+        // A `.symver` default exports another spelling of the name.
+        if !exports.contains(&gidx)
+            && !default_version_alias(files, resolution, gidx).is_some_and(|alias| exports.contains(&alias))
+        {
+            let name = diagnostics.symbol(reference);
+            found.push(format!("non-exported symbol '{name}' in '{file}' is referenced by DSO '{}'", dso.name));
         }
     }
     if warn || found.is_empty() {

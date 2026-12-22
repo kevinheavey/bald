@@ -123,7 +123,7 @@ theorem collected {p q : Libc.Program} {g : Relr.Dynamic.Gc.Graph}
   obtain ⟨_,_,done⟩ := LinkObjects.bind_read done
   obtain ⟨_,_,done⟩ := LinkObjects.bind_read done
   cases done
-  simp only [List.map_map,Function.comp_def,GcRuntime.keep]
+  simp only [List.map_map,Function.comp_def,GcRuntime.keep,Batch.Common.sweep]
 
 theorem published {j : Job} {m : Map} {b : ByteArray}
     (ok : Protection.Matches j m b) (nonempty : j.properties ≠ []) :

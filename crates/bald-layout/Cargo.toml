@@ -9,6 +9,9 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-script-class-spill-types.workspace = true
+bald-script-class-spill.workspace = true
+bald-layout-script-types.workspace = true
 bald-layout-dyn-weak.workspace = true
 bald-par.workspace = true
 bald-arm-purecode.workspace = true

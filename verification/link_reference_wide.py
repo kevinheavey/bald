@@ -114,10 +114,54 @@ def check_wide_data(ref, loads):
     return 1
 
 
+def check_wide_count(ref, linkers, loads):
+    # Alternate alignments immediately above and at the packing limit.
+    # Every wide input shares its load with the following 64 KiB input.
+    # Multiple aligned NOBITS rows still need only one zero-only load.
+    count = 7
+    code = [".globl _start", "_start:", "mov seed(%rip),%edi"]
+    data = ['.section .data.seed,"aw"', "seed: .long 0"]
+    for i in range(count):
+        for name, width, value in [("wide", 17+i%3, 2), ("limit", 16, 4), ("zero", 18+i%2, 0)]:
+            label = f"{name}{i}"
+            code.append(f"add {label}(%rip),%edi")
+            if name == "zero":
+                data.append(f'.section .bss.{label},"aw",@nobits')
+            elif name == "wide":
+                data.append(f'.section .data.wide,"aw",@progbits,unique,{i+1}')
+            else:
+                data.append(f'.section .data.{label},"aw",@progbits')
+            data.extend([f".p2align {width}", f"{label}: .long {value}"])
+    obj = assemble("wide-count", "\n".join(code + ["mov $60,%eax", "syscall"] + data))
+    for i, tool in enumerate([[ref], *linkers]):
+        out = Path(f"wide-count-{i}")
+        run(*tool, "-o", out, obj)
+        execute(out, 42)
+        run(ref, "--audit", out, obj)
+        raw = out.read_bytes()
+        run(ref, "--audit-stripped", without_sections(raw), obj)
+        if i == 0:
+            writable = [row for row in loads(raw) if row[0] == 6]
+            require(len(writable) == count+2, ("wide LOAD count", writable))
+            require(writable[0][3:] == (4, 4) and writable[-1][3] == 0, "seed and BSS")
+            for _, _, addr, size, mem in writable[1:-1]:
+                require(addr % 131072 == 0 and size == mem == 65536+4, "unexpected wide extent")
+            # Only page rounding can separate two loads in the file.
+            # The zero-only tail leaves the symbol table at that same offset.
+            disk = 0
+            for _, ph, _, size, _ in loads(raw):
+                require(struct.unpack_from("<Q", raw, ph+8)[0] == disk, "unbudgeted file gap")
+                disk += (size + 4095) // 4096 * 4096
+            [sym] = named_sections(raw, ".symtab")
+            require(struct.unpack_from("<Q", raw, sym+24)[0] == disk, "stored NOBITS tail")
+            require(len(raw) < (count+1)*65536, "wide virtual holes stored in file")
+
+
 def check_wide(ref, linkers, loads):
     for same in (True, False):
         for initialized in (True, False):
             many_wide(ref, linkers, loads, same, initialized)
+    check_wide_count(ref, linkers, loads)
     changes = check_wide_data(ref, loads)
     # Interleave two alignment classes with the same name. Keep the
     # ordinary inputs together and skip the hole before the wide load.
@@ -189,7 +233,7 @@ def check_wide(ref, linkers, loads):
         run(ref, "--repair", "wide-damaged", "-o", fixed, obj)
         require(fixed.read_bytes() == raw, ("BSS header repair", off))
         changes += 1
-    return 4*len(linkers) + len(producers), changes
+    return 5*len(linkers) + len(producers), changes
 
 
 def check_zero_offset(ref, obj, raw, wide):

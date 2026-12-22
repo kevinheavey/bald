@@ -99,7 +99,7 @@ theorem slot_offset (valid : Valid image) (included : fields j l got relax ⊆ i
     (live : p ∈ j.parts) (site : a ∈ p.block.sites) (kept : Use.mk a [] ∈ uses j relax p)
     (offset : a.kind = .signed32 ∨ a.kind = .abs64) (bias : Nat) :
     let keys := gotKeys j relax
-    ((bias : Int) + got.address + loaded image (indirect l got keys a)) % modulus =
+    ((bias : Int) + got.address + LinkLayout.loaded image (indirect l got keys a)) % modulus =
       ((bias : Int) + (pointer j l got keys a.key).place + a.addend) % modulus := by
   dsimp only
   rw [loaded_ok valid (included (indirect_mem live site kept))]
@@ -110,7 +110,7 @@ when added to the runtime GOT, including negative offsets and wrap. -/
 theorem from_base {f : Field} {code : Nat} (off : fromGot code)
     (valid : Valid image) (mem : viaBase got code f ∈ image.fields)
     (bias : Nat) :
-    ((bias : Int) + got.address + loaded image (viaBase got code f)) % modulus =
+    ((bias : Int) + got.address + LinkLayout.loaded image (viaBase got code f)) % modulus =
       ((bias : Int) + f.target + f.addend) % modulus := by
   have notpc : gotBaseRef code = false := by
     simp [fromGot] at off
@@ -158,6 +158,6 @@ theorem link_loaded {r : Request} {opts : Options} {plan : Plan} {fs : Manifest}
   refine ⟨(check_iff ..).mp checked.1,?_⟩
   cases parsed : Relr.Elf.parse b with
   | error => simp [verifyRelative,parsed] at checked
-  | ok e => exact ⟨e,rfl,relative_correct checked.2 parsed⟩
+  | ok e => exact ⟨e,rfl,relative_correct checked.2.1 parsed⟩
 
 end LinkReference.Pic

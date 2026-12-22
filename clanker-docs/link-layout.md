@@ -15,13 +15,14 @@ other fields. The new ranges must fit the file and be pairwise disjoint.
 The old cache may contain arbitrary data.
 
 * The field writer implements the little-endian static ELF formulas for
-  PC32, PLT32, PC64, 64, 32 and 32S. It wraps arithmetic at 64 bits
-  before checking the narrow signed or unsigned range. The signed check
-  succeeds exactly when some signed 32-bit integer represents the result
-  modulo 2^64. This includes displacements crossing the wrap boundary.
+  PC8, PC16, PC32, PLT32, PC64, 8, 16, 32, 32S, 64, SIZE32 and SIZE64.
+  It wraps arithmetic at 64 bits before checking the field range.
+  This includes displacements crossing the wrap boundary. SIZE uses the
+  selected symbol size as its operand.
 * Fresh emission and repair accept exactly the same proposed layout.
-  On success the loader recovers S + A modulo 2^64, where S is the
-  chosen target and A the input addend. For direct CALL instructions
+  On success the readback proof recovers S + A modulo 2^64, where S is
+  the selected operand and A the input addend. For absolute bytes and
+  halfwords it takes the sign from the input expression. For direct CALL instructions
   with addend −4 the machine destination is precisely S. A stored
   absolute pointer with zero addend also reads back as S.
 * Comparing different placements removes S from the recovered value.
@@ -29,12 +30,32 @@ The old cache may contain arbitrary data.
   [history proof](../verification/LinkHistory.lean) ties calls and
   pointers to the current definition chosen from the object inputs.
 
+### Short fields and reuse
+
+The fixed linker accepts values within the ranges shared by GNU ld and
+LLD. All limits below are inclusive.
+
+| Relocation | Expression | Minimum | Maximum |
+| --- | --- | ---: | ---: |
+| R_X86_64_8 | S + A | −128 | 255 |
+| R_X86_64_16 | S + A | −32768 | 65535 |
+| R_X86_64_PC8 | S + A − P | −128 | 127 |
+| R_X86_64_PC16 | S + A − P | −32768 | 32767 |
+
+Here P is the address of the field. GNU ld also accepts absolute
+values down to −256 and −65536, and PC16 values from −65536 through
+65535. Lean rejects those additional cases. A static PIE requires
+absolute operands to stay fixed and PC-relative targets to move with
+the image.
+
 [LinkLayoutClosure](../verification/LinkLayoutClosure.lean) characterizes
-which users must be revisited. For a valid previous field at the same
-file location with the same encoding form, reuse is possible exactly
-when the two expressions agree modulo 2^64. A moved target forces
-adoption if the caller's own placement, relocation kind and addend do
-not change. With a trusted cache, rewriting every field absent from
+which users must be revisited. At the same file offset with the same
+encoding form, `reuse_bits` characterizes reuse by equality of the
+encoded bits. For example, −1 and 255 both encode as `ff` in an
+absolute byte. With the same signed interpretation, `reuse_exact`
+lifts this to equality modulo 2^64. Under that condition a moved target
+forces a rewrite when the caller's placement, relocation kind and
+addend stay fixed. With a trusted cache, rewriting every field absent from
 the old resolved list is sufficient. With untrusted data, the Lean
 repair algorithm compares candidate bytes against the old file.
 
@@ -74,9 +95,10 @@ both actual files, generates the next candidate from the previous file,
 and independently emits the fresh placement. Its two-probe manifest
 supplies symbol addresses and PT_LOAD mappings from the Python reader.
 
-The Lean field semantics match the ordinary static cases of Rust
+For shared 32- and 64-bit fields the Lean semantics match the ordinary static cases of Rust
 [apply](../crates/bald-elf-replace-reloc/src/lib.rs) checked by the
 [existing Kani harness](../crates/bald-elf-replace-reloc/tests/ordinary_fields.rs).
+The native replacement writer declines byte and halfword fields.
 Those harnesses and native checks are separate evidence. The minimality
 theorem concerns Lean's writer. Rust may conservatively rewrite more
 fields. This model assumes the caller supplies all live fields and

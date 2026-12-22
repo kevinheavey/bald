@@ -311,13 +311,16 @@ impl<const RV32: bool, const PIC: bool, const IMPORTS: bool> RelocScan for Riscv
             // library's preemptible export (a vague-linkage vtable) needs a
             // GLOB_DAT slot too.
             R_RISCV_GOT_HI20 | R_RISCV_GOT32_PCREL if alloc => {
-                // GNU PIC IFUNC loads use the existing local resolver slot;
-                // the retained interposable flag applies to data words only.
-                if !PIC
-                    || s.cx.common.lld
-                    || bald_reloc_scan::ifunc_target(s.cx.obj, s.cx.global_flags, s.gidx(), s.target()).is_none()
+                // A GNU PIC IFUNC load binds locally; the retained
+                // interposable flag applies to data words only. The merge
+                // drops this demand where the `.igot` slot serves, unless a
+                // PC-relative address made the stub canonical.
+                match (PIC && !s.cx.common.lld)
+                    .then(|| bald_reloc_scan::ifunc_target(s.cx.obj, s.cx.global_flags, s.gidx(), s.target()))
+                    .flatten()
                 {
-                    out.got_address(s);
+                    Some(target) => out.got.push(bald_got_key::GotEntry::Addr(target)),
+                    None => out.got_address(s),
                 }
             }
             // Keyed on interposable_gidx so intra-DSO calls to exported

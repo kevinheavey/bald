@@ -21,6 +21,10 @@ def route : Kind → Direct.basic.Kind
   | .pc32 | .plt32 => .PcRelative32
   | .size32 => .Size32
   | .size64 => .Size64
+  | .abs8 => .Absolute8
+  | .abs16 => .Absolute16
+  | .pc8 => .PcRelative8
+  | .pc16 => .PcRelative16
   | .literal => .Absolute64
 
 private def propagate (v : Response) : Result Response := do

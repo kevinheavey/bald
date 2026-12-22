@@ -26,7 +26,7 @@ def decodeBase (m : File) (d : Entry) (i : Nat) : Option (Bool × Bool × Nat) :
     return (true,false,0)
   let head := peek 8 m (d.address+16)
   let flags := peek 8 m (d.slot i+8)
-  guard ((head % 2^32 == 0 || head % 2^32 == 2 || head % 2^32 == 3) && i < head / 2^32)
+  guard (head % 2^32 < 4 && i < head / 2^32)
   let low := flags % 256
   if low == 0 || low == 2 then
     guard (flags < 2^63)
@@ -96,8 +96,7 @@ theorem Loaded.decodeBase (g : Loaded ds ps m bias) (derived : d ∈ ds) {a : Ba
   have bound : a.offset < 2^55 := row.2.1
   have rem : (d.parents.length*2^32+d.flags) % 2^32 = d.flags := by omega
   have size : (d.parents.length*2^32+d.flags) / 2^32 = d.parents.length := by omega
-  have ok : (d.flags == 0 || d.flags == 2 || d.flags == 3) = true := by simpa [or_assoc] using bits
-  simp only [Rtti.decodeBase,beq_iff_eq,single,↓reduceIte,head,word,rem,size,lt,decide_true,
+  simp only [Rtti.decodeBase,beq_iff_eq,single,↓reduceIte,head,word,rem,size,lt,bits,decide_true,
     Bool.and_true]
   let tag := if a.isPublic then 2 else 0
   have bits : tag = 0 ∨ tag = 2 := by unfold tag; split <;> simp
@@ -108,14 +107,14 @@ theorem Loaded.decodeBase (g : Loaded ds ps m bias) (derived : d ∈ ds) {a : Ba
     have div : (256*a.offset+tag) / 256 = a.offset := by omega
     have eq : a.word = 256*a.offset+tag := by simp [Base.word,virt,tag]
     simp only [eq,lo,div,hi]
-    cases pub : a.isPublic <;> simp [tag,pub,guard,ok]
+    cases pub : a.isPublic <;> simp [tag,pub,guard]
   | true =>
     have ⟨low,aligned⟩ := row.2.2 virt
     have lo : (2^64-256*a.offset+(tag+1)) % 256 = tag+1 := by omega
     have div : 2^56 - (2^64-256*a.offset+(tag+1)) / 256 = a.offset := by omega
     have eq : a.word = 2^64-256*a.offset+(tag+1) := by simp [Base.word,virt,tag]
     simp only [eq,lo,div]
-    cases pub : a.isPublic <;> simp [tag,pub,guard,low,aligned,bound,ok]
+    cases pub : a.isPublic <;> simp [tag,pub,guard,low,aligned,bound]
 
 theorem Loaded.access (g : Loaded ds ps m bias) (derived : d ∈ ds) {a : Base} {i : Nat}
     (edge : (i,a) ∈ d.parents.indexed) :

@@ -46,16 +46,16 @@ fn may_change_type(par: &bald_par::Par, files: &[FileRef<'_>], libraries: &[&Sha
             _ => u16::MAX,
         }
     }
-    let mut native = 0u16;
-    for file in files {
-        for symbol in &file.symbols[file.first_global..] {
-            if !symbol.is_undef() {
+    let native = par
+        .iter(files)
+        .map(|file| {
+            file.symbols[file.first_global..].iter().filter(|symbol| !symbol.is_undef()).fold(0u16, |native, symbol| {
                 let kind =
                     if symbol.is_common() && symbol.sym_type() != STT_TLS { STT_OBJECT } else { symbol.sym_type() };
-                native |= bit(kind);
-            }
-        }
-    }
+                native | bit(kind)
+            })
+        })
+        .reduce(|| 0, |a, b| a | b);
     if native == 0 {
         return false;
     }

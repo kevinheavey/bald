@@ -62,8 +62,17 @@ pub fn assign_addresses<'link>(
     let target = options.sections.target;
     let script_merge = bin.script_merge.clone();
     let icf_folded = bald_folded_sections::FoldedSections::new(folds, files.iter().map(|file| file.sections.len()));
-    let Prepared { mut layout, mut symbols, emit_reloc_secs } =
-        prepare(par, diagnostics, storage, files, resolution, bin, shape, options.sections, (&deletions, &icf_folded))?;
+    let Prepared { mut layout, mut symbols, emit_reloc_secs } = prepare(
+        par,
+        diagnostics,
+        storage,
+        files,
+        resolution,
+        bin,
+        shape,
+        options.sections,
+        (&deletions, &icf_folded, folds),
+    )?;
     if options.sections.lld && options.sections.script.is_some() {
         for section in &layout.sections.outsecs {
             if section.addr % section.align.max(1) != 0 {
@@ -608,11 +617,14 @@ pub fn assign_addresses<'link>(
             ),
             storage.name_classes_current(),
         );
-        bald_layout_assign_records::localize_call_records(
-            &mut global_records,
-            layout.dyn_info.as_mut().and_then(|info| info.metadata.gnu_hidden_calls.as_deref_mut()),
-            options.localize_hidden,
-        );
+        if let Some(info) = layout.dyn_info.as_mut() {
+            info.metadata.gnu_local_calls = bald_layout_assign_records::localize_call_records(
+                par,
+                &mut global_records,
+                info.metadata.gnu_hidden_calls.as_deref(),
+                options.localize_hidden,
+            );
+        }
     }
     if let Some(dynamic) = layout.dyn_info.as_ref() {
         bald_layout_assign_records::imported_version_names(&mut global_records, dynamic, storage);
@@ -836,7 +848,7 @@ pub fn assign_addresses<'link>(
             local_idxs.push(&[]);
         }
     }
-    let debug = bald_layout_debug_unwrap::tables(&file_symbol_context, &values, &symbol_flags);
+    let debug = bald_layout_debug_unwrap::tables(par, &file_symbol_context, &values, &symbol_flags);
     let origins = if prep.record_origins {
         Some(
             bald_layout_types::SymOrigins::new(local_idxs, global_origins, local_chunks.len(), global_syms.len())
@@ -845,25 +857,28 @@ pub fn assign_addresses<'link>(
     } else {
         None
     };
-    finish(FinishInputs {
-        script_syms: &symbols.script_syms,
-        diagnostics,
-        objects: inputs.objects,
-        resolution,
-        options: options.finish,
-        deletions,
-        icf_folded,
-        prepared: layout,
-        local_chunks,
-        global_syms,
-        local_globals,
-        origins,
-        emit_relocs,
-        debug,
-        values,
-        symbol_flags,
-        gp_addr: prep.gp_addr,
-    })
+    finish(
+        par,
+        FinishInputs {
+            script_syms: &symbols.script_syms,
+            diagnostics,
+            objects: inputs.objects,
+            resolution,
+            options: options.finish,
+            deletions,
+            icf_folded,
+            prepared: layout,
+            local_chunks,
+            global_syms,
+            local_globals,
+            origins,
+            emit_relocs,
+            debug,
+            values,
+            symbol_flags,
+            gp_addr: prep.gp_addr,
+        },
+    )
 }
 #[inline(never)]
 fn assign_bulk_copies(layout: &mut PreparedLayout<'_>, resolution: &mut Resolution<'_>, copies: Vec<CopyRelocation>) {

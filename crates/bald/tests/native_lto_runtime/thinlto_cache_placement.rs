@@ -39,7 +39,10 @@ fn incremental_pe_macho_and_wasm_thinlto_links_keep_a_cache() {
         ),
     ] {
         let tmp = tempfile::tempdir().unwrap();
-        let path = |name: &str| tmp.path().join(name);
+        // A relative output's cache is named after the working directory, which
+        // the system reports without the symbolic link in macOS's temporary path.
+        let dir = tmp.path().canonicalize().unwrap();
+        let path = |name: &str| dir.join(name);
         let cache = |name: &str| default_cache_dir(&path(name)).join(format!("{name}.bald-cache.thinlto"));
         let export = if output.ends_with("dll") { "__declspec(dllexport)" } else { "" };
         let mut objects = Vec::new();

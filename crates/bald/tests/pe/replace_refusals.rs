@@ -18,13 +18,18 @@ const X64: &str = "x86_64-pc-windows-msvc";
 
 /// An incremental link of `objects` to `<name>.exe`, re-placing allowed.
 fn link_to(t: &P, name: &str, objects: &[&Path], extra: &[&str]) -> Output {
-    Command::new(bald_executable())
+    link_command(t, name, objects, extra).checked_output()
+}
+
+fn link_command(t: &P, name: &str, objects: &[&Path], extra: &[&str]) -> Command {
+    let mut command = Command::new(bald_executable());
+    command
         .args(["--no-fork", "--stats", "/incremental", "/entry:entry", "/subsystem:console", "/nodefaultlib"])
         .arg(format!("/out:{}", t.path(&format!("{name}.exe")).display()))
         .args(extra)
         .args(objects)
-        .env_remove("BALD_CACHE")
-        .checked_output()
+        .env_remove("BALD_CACHE");
+    command
 }
 
 fn link(t: &P, objects: &[&Path]) -> Output {
@@ -505,6 +510,64 @@ fn gnu_style_strong_references_to_weak_defaults_link_in_full() {
     link("fresh.exe", Some("0"));
     let app = fs::read(t.path("app.exe")).unwrap();
     assert!(app == fs::read(t.path("fresh.exe")).unwrap());
+}
+
+/// GNU `--defsym name=target` redirects references to `name` even where an
+/// object defines it, which a patch reading a changed object would bind to.
+#[test]
+fn gnu_defsym_aliases_an_object_defines_link_in_full() {
+    let Some(t) = P::with_tools_quiet() else { return };
+    let gnu = |out: &str, cache: bool| {
+        let mut command = Command::new(bald_executable());
+        command
+            .args(["--no-fork", "-m", "i386pep", "-e", "entry", "--incremental", "--stats", "--defsym=name=target"])
+            .arg("-o")
+            .arg(t.path(out))
+            .args(["entry.o", "target.o", "other.o"].map(|name| t.path(name)))
+            .env_remove("BALD_CACHE");
+        if !cache {
+            command.env("BALD_CACHE", "0");
+        }
+        command.checked_output()
+    };
+    let entry = |step: u32| {
+        let src = format!(
+            "extern __attribute__((visibility(\"hidden\"))) int name; int *entry(void) {{ return &name + {step}; }}"
+        );
+        compile_mingw(&t, "entry", &src);
+    };
+    compile_mingw(&t, "target", "int target = 0x1111;");
+    for (other, full) in [("int name = 0x2222;", true), ("int unrelated = 0x2222;", false)] {
+        compile_mingw(&t, "other", other);
+        entry(0);
+        gnu("app.exe", true);
+        entry(1);
+        let out = gnu("app.exe", true);
+        gnu("scratch.exe", false);
+        if full {
+            assert_full(&out, other, "--defsym");
+        } else {
+            assert_patched(&out, other);
+        }
+        // Each image's entry returns the address of `target`, one int past it.
+        for image in ["app.exe", "scratch.exe"] {
+            assert_eq!(returned_int(&t.path(image)), 0x1111, "{image}: {other}");
+        }
+    }
+}
+
+/// The int before the address `lea`d into RAX by the entry point.
+fn returned_int(exe: &Path) -> u32 {
+    let mut at = hex(&header_field(exe, "AddressOfEntryPoint"));
+    // A patch leaves a jump where it moved the entry's code from.
+    let mut code = read_at_rva(exe, at, 7);
+    if code[0] == 0xe9 {
+        at = at.wrapping_add(5).wrapping_add_signed(i64::from(Le::get_at::<i32>(&code, 1)));
+        code = read_at_rva(exe, at, 7);
+    }
+    assert_eq!(code[..3], [0x48, 0x8d, 0x05], "{code:x?}");
+    let address = (at + 7).wrapping_add_signed(i64::from(Le::get_at::<i32>(&code, 3)));
+    Le::get_at::<u32>(&read_at_rva(exe, address - 4, 4), 0)
 }
 
 /// A DLL's entry point is optional: an edit of a DLL without one, under
@@ -1362,3 +1425,48 @@ fn edits_may_add_failifmismatch_pairs_the_image_agrees_on() {
     assert_full(&link(&t, &objects), "a key the image lacks", "does not already agree on");
     assert_exit_in_prefix(&t.path("app.exe"), &t.path("wine-mismatch"), 210);
 }
+
+/// An object that kept a shared COMDAT and now defines the name under
+/// another rule needs every copy compared again: a relink accepted what a
+/// full link refuses. Editing a copy whose rule stays is still patched.
+#[test]
+fn a_shared_comdats_changed_rule_takes_a_full_link() {
+    let Some(t) = P::with_tools_quiet() else { return };
+    let copy = |name: &str, rule: &str, body: &str| {
+        let comdat = if rule.is_empty() { String::new() } else { format!(",{rule},v") };
+        let entry = if name == "a" { ".globl entry\nentry: call v\ncall mb\nret\n" } else { "" };
+        cc(
+            &t,
+            &format!("{name}.s"),
+            &format!(
+                ".text\n.globl m{name}\nm{name}: call v\n{body}ret\n{entry}.section .text$x,\"xr\"{comdat}\n.globl v\nv: movl $5, %eax\nret\n"
+            ),
+        )
+    };
+    for (rule, new, error) in [
+        ("discard", "", "duplicate symbol `v`"),
+        ("same_contents", "", "duplicate symbol `v`"),
+        ("same_contents", "discard", "conflicting COMDAT selection for `v`"),
+    ] {
+        let (a, b) = (copy("a", rule, ""), copy("b", rule, ""));
+        link(&t, &[&a, &b]);
+        copy("a", rule, "nop\n");
+        assert_patched(&link(&t, &[&a, &b]), rule);
+        copy("a", new, "nop\n");
+        let out = link_command(&t, "app", &[&a, &b], &[]).output().unwrap();
+        assert!(!out.status.success(), "{rule} to `{new}`: {}", stderr(&out));
+        assert!(stderr(&out).contains(error), "{rule} to `{new}`: {}", stderr(&out));
+    }
+    // A copy selected as ANY beside a LARGEST one is compared by its size,
+    // even the one the image leaves out.
+    let (a, b) = (copy("a", "discard", ""), cc(&t, "b.s", LARGER));
+    link(&t, &[&a, &b]);
+    let grown = fs::read_to_string(t.path("a.s")).unwrap().replace("v: ", &format!("v: {}", "nop\n".repeat(64)));
+    cc(&t, "a.s", &grown);
+    let out = link(&t, &[&a, &b]);
+    assert_full(&out, "grown ANY copy", "changes the COMDAT selection of `v`");
+}
+
+/// `mb`, and a LARGEST copy of `v`.
+const LARGER: &str = ".text\n.globl mb\nmb: call v\nret\n.section .text$x,\"xr\",largest,v\n.globl v\nv: .fill 32, 1, 0x90\n\
+                      movl $5, %eax\nret\n";

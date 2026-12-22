@@ -1,4 +1,4 @@
-import LinkLocalTable
+import LinkLocalCells
 
 /-! Compute a target for a reference to a local definition, using the
 original input symbol number and the generated symbol and value readers.
@@ -18,11 +18,21 @@ def find (j : Job) (l : Layout) (idx : Nat) (b : ByteArray) (f : FileInfo) (i : 
   let obj := source b f
   let n : Std.Usize := scalar i
   let s ← Slice.index_usize obj.symbols n
-  let v ← Locals.value (layoutFor (Native.mapFor j l) l idx f) 0#usize obj n
+  let v ← Locals.value (fileLayout j l idx f) 0#usize obj n
   ok (destination v s.st_size)
 
 variable {r : Request} {j : Job} {out b : ByteArray} {ms : List ByteArray}
   {idx : Nat} {f : FileInfo} {l : Layout} {a : Site}
+
+theorem read_value {i : Std.Usize} {v : Std.U64} {sym}
+    (row : (source b f).symbols.val[i.val]? = some sym)
+    (run : Locals.value (fileLayout j l idx f) 0#usize (source b f) i = ok v) :
+    ∃ t, find j l idx b f i.val = ok t ∧ t.address = v := by
+  have ix : (scalar i.val : Std.Usize) = i := by
+    apply UScalar.eq_of_val_eq
+    exact (BitVec.toNat_ofNat ..).trans (Nat.mod_eq_of_lt i.bv.isLt)
+  refine ⟨destination v sym.st_size,?_,rfl⟩
+  simp [find,ix,Slice.index_usize,row,run]
 
 theorem found (ready : prepare r = .ok j) (image : Implements j l out)
     (archive : r.members = .ok ms) (member : (r.regular ++ ms)[idx]? = some b)
@@ -35,7 +45,7 @@ theorem found (ready : prepare r = .ok j) (image : Implements j l out)
       Addressed t a.kind (place l (oracle j.source.input) a).target := by
   obtain ⟨_,win,assigned⟩ := local_address ready image archive member read slot loc live named weak
   let d := fromSymbol idx n.val sym
-  let ctx := layoutFor (Native.mapFor j l) l idx f
+  let ctx := fileLayout j l idx f
   let obj := source b f
   let i : Std.Usize := scalar n.val
   have ix : i.val = n.val := by
@@ -52,8 +62,18 @@ theorem found (ready : prepare r = .ok j) (image : Implements j l out)
       rw [eq]
       exact absoluteRead same row rfl abs (by decide) (by rw [ix]; exact Nat.le_of_lt_succ n.hmax)
     · change (atId l (sym.sect + LinkIndex.stride * idx)).address + sym.value + sym.size < _ at range
+      have active : Eager.retained j idx sym.sect := by
+        have retained := retains_target ready live named win
+        obtain ⟨_,_,_,_,span⟩ := local_winner ready archive member read slot win
+        rcases span with abs | ⟨sec,atSec,within⟩
+        · unfold inputAbs at abs
+          have limit := rows.2.1
+          omega
+        obtain ⟨_,p,mem,_,id,_⟩ :=
+          section_target ready image archive member read atSec nz within retained
+        exact List.any_eq_true.mpr ⟨p,mem,beq_iff_eq.mpr id⟩
       exact ordinary same row rfl (by rw [ix]; exact field) nz (Nat.lt_trans inside rows.2.1)
-        (placed (Native.valid ready image) inside rows.2.1 (by omega))
+        (active_placement ready image active inside rows.2.1 (by omega))
         (Nat.lt_of_le_of_lt (Nat.le_add_right ..) range)
   obtain ⟨v,run,addr⟩ := result
   have lookup : Slice.index_usize obj.symbols i = ok (symbol s) := by simp [Slice.index_usize,row]

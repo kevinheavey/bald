@@ -1,12 +1,14 @@
 mod features;
+mod numbering;
 pub mod placement;
 
-use anyhow::{Result, ensure};
+use anyhow::Result;
 use bald_balanced_order_types::{BalancedOrder, Compression};
 use bald_elf_types::{SHF_EXECINSTR, STT_SECTION};
 use bald_input_types::{FileRef, InputSectionId, InputSymbolId};
 use bald_layout_merge_types::OutputSection;
 use bald_layout_placement::Placement;
+use bald_par::Par;
 use bald_resolve_types::{Definition, Resolution};
 use rustc_hash::FxHashMap;
 use std::io::Write as _;
@@ -26,6 +28,8 @@ struct Node {
     size: u64,
     utilities: Vec<u32>,
     timestamp: Option<usize>,
+    /// The node this one follows, being nearly the same.
+    twin: Option<usize>,
 }
 
 fn root(name: &[u8]) -> &[u8] {
@@ -48,7 +52,7 @@ fn utility(next: &mut u32) -> Result<u32> {
     Ok(*next)
 }
 
-pub fn order(input: Input<'_, '_>) -> Result<Vec<InputSectionId>> {
+pub fn order(par: &Par, input: Input<'_, '_>) -> Result<Vec<InputSectionId>> {
     let mut nodes = Vec::<Node>::new();
     let mut sections = FxHashMap::default();
     // Input symbol bytes outlive the index; aliases need no owned key copy.
@@ -86,6 +90,7 @@ pub fn order(input: Input<'_, '_>) -> Result<Vec<InputSectionId>> {
                     size: header.sh_size,
                     utilities: Vec::new(),
                     timestamp: None,
+                    twin: None,
                 });
                 index
             });
@@ -145,10 +150,10 @@ pub fn order(input: Input<'_, '_>) -> Result<Vec<InputSectionId>> {
         .filter(|&i| !nodes[i].code && matches!(compression, Compression::Data | Compression::Both))
         .collect();
     if input.options.startup_compression {
-        compression_utilities(input.files, &mut nodes, &startup, &mut next_utility)?;
+        compression_utilities(par, input.files, &mut nodes, &startup, false, &mut next_utility)?;
     }
-    compression_utilities(input.files, &mut nodes, &functions, &mut next_utility)?;
-    compression_utilities(input.files, &mut nodes, &data, &mut next_utility)?;
+    compression_utilities(par, input.files, &mut nodes, &functions, true, &mut next_utility)?;
+    compression_utilities(par, input.files, &mut nodes, &data, true, &mut next_utility)?;
     if input.options.verbose {
         let _ = writeln!(
             std::io::stderr(),
@@ -161,52 +166,44 @@ pub fn order(input: Input<'_, '_>) -> Result<Vec<InputSectionId>> {
     }
     let mut result = Vec::new();
     for group in [&startup, &functions, &data] {
-        let utilities: Vec<_> = group
-            .iter()
-            .map(|&i| {
-                let mut list = std::mem::take(&mut nodes[i].utilities);
-                list.sort_unstable();
-                list.dedup();
-                list
-            })
-            .collect();
-        result.extend(bald_balanced_partition::order(&utilities).into_iter().map(|i| nodes[group[i]].section));
+        let mut followers = FxHashMap::<usize, Vec<usize>>::default();
+        let mut leaders = Vec::with_capacity(group.len());
+        for &node in group {
+            match nodes[node].twin {
+                Some(twin) => followers.entry(twin).or_default().push(node),
+                None => leaders.push(node),
+            }
+        }
+        let utilities = leaders.iter().map(|&node| std::mem::take(&mut nodes[node].utilities)).collect();
+        for leader in bald_balanced_partition::order(par, utilities) {
+            let leader = leaders[leader];
+            result.push(nodes[leader].section);
+            result.extend(followers.get(&leader).into_iter().flatten().map(|&node| nodes[node].section));
+        }
     }
     Ok(result)
 }
 
-fn compression_utilities(files: &[FileRef], nodes: &mut [Node], group: &[usize], next: &mut u32) -> Result<()> {
-    if group.is_empty() {
-        return Ok(());
-    }
-    ensure!(group.len() <= u32::MAX as usize, "too many compression sections");
-    let mut frequencies = FxHashMap::<u32, (usize, Option<u32>)>::default();
-    let mut hashes = Vec::with_capacity(group.len());
-    for &index in group {
-        let id = nodes[index].section;
-        let bytes = files[id.file().index()].section_bytes(id.section().index())?;
-        let values = features::collect(bytes);
-        for &hash in &values {
-            frequencies.entry(hash).or_default().0 += 1;
-        }
-        hashes.push(values);
-    }
-    for (&index, hashes) in group.iter().zip(hashes) {
-        for hash in hashes {
-            let (count, assigned) = frequencies.get_mut(&hash).unwrap();
-            if *count <= 1 || *count > group.len() / 2 {
-                continue;
-            }
-            let id = match *assigned {
-                Some(id) => id,
-                None => {
-                    let id = utility(next)?;
-                    *assigned = Some(id);
-                    id
-                }
-            };
-            nodes[index].utilities.push(id);
-        }
+fn compression_utilities(
+    par: &Par,
+    files: &[FileRef],
+    nodes: &mut [Node],
+    group: &[usize],
+    pair: bool,
+    next: &mut u32,
+) -> Result<()> {
+    let sections = group
+        .iter()
+        .map(|&index| {
+            let id = nodes[index].section;
+            files[id.file().index()].section_bytes(id.section().index())
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let numbered = numbering::utilities(par, &sections, pair, next)?;
+    for ((&index, utilities), twin) in group.iter().zip(numbered.lists).zip(numbered.twins) {
+        // A traced section already has the utilities of its traces.
+        nodes[index].utilities.extend(utilities);
+        nodes[index].twin = twin.map(|twin| group[twin as usize]);
     }
     Ok(())
 }

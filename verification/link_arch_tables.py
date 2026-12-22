@@ -59,7 +59,7 @@ def inspect(args, path, inputs, arm, weak=False, *, place_weak=False):
     if weak:
         for i, addend in enumerate([7, -7, 0], 7):
             expected = base+4*i if arm or place_weak else 0
-            require(pointer(i) == expected+addend, "weak PLT32")
+            require(pointer(i) == expected+addend, ("weak PLT32", path, i, pointer(i), expected+addend))
             changed.append(base+4*i)
         if not arm:
             require(pointer(10) == 7, "ordinary weak 32_PCREL must still use zero")
@@ -73,6 +73,77 @@ def inspect(args, path, inputs, arm, weak=False, *, place_weak=False):
                     run(args.ref, flag, "bad-weak-table", *inputs, failure="uncaught exception")
     audit_damage(args.ref, inputs, data, [at(data, a) for a in changed])
     return changed
+
+
+def zero_base_weak(args, path, inputs):
+    # Check the GNU encoding even without Bald. It is valid in both
+    # audits but differs from the producer's place-relative word.
+    data = bytearray(Path(path).read_bytes())
+    base = symbols(path)["table"][0]
+    offsets = []
+    for i, addend in enumerate([7, -7, 0], 7):
+        pc = base+4*i
+        offsets.append(at(data, pc))
+        struct.pack_into("<i", data, offsets[-1], addend-pc)
+    Path("legacy").write_bytes(data)
+    run(args.ref, "--check", "legacy", *inputs, failure="does not satisfy")
+    run(args.ref, "--audit", "legacy", *inputs)
+    Path("legacy-bare").write_bytes(stripped(data))
+    run(args.ref, "--audit-stripped", "legacy-bare", *inputs)
+    audit_damage(args.ref, inputs, data, offsets)
+
+
+def high_weak(args):
+    # A reader can test a zero displacement at any load address.
+    start = assemble(args.clang, "riscv64", "high", """
+.globl _start,answer
+_start:
+answer:
+    lla t0,table
+    lw t1,0(t0)
+    bnez t1,.Lbad
+    lw t1,4(t0)
+    addi a0,t1,34
+    li a7,93
+    ecall
+.Lbad:
+    ebreak
+""")
+    Path("high.ld").write_text("""
+SECTIONS {
+    .text 0x100000000 : { *(.text) }
+    .rodata 0x100001000 : { *(.rodata.table) }
+}
+""")
+    addends = [0, 8, -7, -(1 << 31), (1 << 31)-1]
+    obj = table(args, "riscv64", [(59, f"absent{n:+d}") for n in addends])
+    inputs = ["-T", "high.ld", start, obj]
+    data, names = reference(args.ref, "weak-high", 243, inputs)
+    base = names["table"]
+    require(base == 0x100001000, "misplaced high table")
+    for name, tool in [("weak-high", args.ref), ("high.bald", args.bald), ("high.lld", args.lld)]:
+        if not tool:
+            continue
+        if tool != args.ref:
+            mode = ["--flavor", "ld.lld"] if tool == args.bald else []
+            run(tool, *mode, "-static", "-o", name, *inputs)
+            run(args.ref, "--audit", name, *inputs)
+        image = Path(name).read_bytes()
+        require([signed(word(image, base+4*i), 32) for i in range(len(addends))] == addends,
+                (name, "high weak PLT32 addends"))
+        Path("high-bare").write_bytes(stripped(image))
+        run(args.ref, "--audit-stripped", "high-bare", *inputs)
+        if qemu := shutil.which("qemu-riscv64"):
+            execute(qemu, name, 42)
+    # Truncation of an out-of-range legacy displacement is never valid.
+    bad = bytearray(data)
+    struct.pack_into("<I", bad, at(data, base), -base % (1 << 32))
+    for flag, image in [("--audit", bad), ("--audit-stripped", stripped(bad))]:
+        Path("wrapped").write_bytes(image)
+        run(args.ref, flag, "wrapped", *inputs, failure="uncaught exception")
+    for kind, expr in [(57, "absent"), (59, "absent+2147483648"), (59, "absent-2147483649")]:
+        table(args, "riscv64", [(kind, expr)])
+        reject(args.ref, "signed PC-relative word out of range", *inputs)
 
 
 def tables(args):
@@ -144,17 +215,21 @@ answer: {answer}
                 if qemu:
                     execute(qemu, "other", 42)
 
-        # Bald uses P for an absent AArch64 function, zero on RV64.
-        # LLD uses P in both cases.
+        # On RV64, Bald's GNU mode uses zero and its LLD mode uses P.
+        # AArch64 uses P in both modes.
         weak = [(plt, "absent"+offset) for offset in ["+7", "-7", ""]]
         if not arm:
             weak.append((57, "absent+7"))
         table(args, target, rows+indirect+weak)
         reference(args.ref, program+"-weak", machine, inputs)
-        inspect(args, program+"-weak", inputs, arm, True)
+        inspect(args, program+"-weak", inputs, arm, True, place_weak=True)
+        if not arm:
+            zero_base_weak(args, program+"-weak", inputs)
         if args.bald:
-            run(args.bald, "-static", "-o", "weak.bald", *inputs)
-            inspect(args, "weak.bald", inputs, arm, True)
+            for flavor in ["ld.bfd", "ld.lld"]:
+                path = "weak.bald." + flavor
+                run(args.bald, "--flavor", flavor, "-static", "-z", "separate-code", "-o", path, *inputs)
+                inspect(args, path, inputs, arm, True, place_weak=flavor == "ld.lld")
         if args.lld:
             run(args.lld, "-static", "-o", "weak.lld", *inputs)
             inspect(args, "weak.lld", inputs, arm, True, place_weak=True)
@@ -176,4 +251,5 @@ answer: {answer}
                 require(signed(word(edge, sym["table"]+12), 32) == delta, "signed GOT edge")
             else:
                 reject(args.ref, "signed PC-relative word out of range", *inputs)
+    high_weak(args)
     print("Static PLT32, GOTPCREL32 and GOT32_PCREL tables, signed edges and weak functions passed")

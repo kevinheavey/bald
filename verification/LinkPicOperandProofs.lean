@@ -23,13 +23,13 @@ def operandOffset (j : Job) (l : Layout) (p : Part) (a : Site) (relax : Bool)
 theorem eliminated (site : a ∈ p.block.sites) (row : p.got.lookup a.offset = some code)
     (slot : needsBase code = false) (direct : keeps (uses j relax p) a = false) :
     relax = true ∧ moving j a.key = true ∧ relaxAt p a code ≠ [] := by
-  have use : Use.mk a (if relax && moving j a.key then relaxAt p a code else []) ∈ uses j relax p := by
+  have use : Use.mk a (if relax && relaxable j a.key then relaxAt p a code else []) ∈ uses j relax p := by
     refine List.mem_filterMap.mpr ⟨a,site,?_⟩
     simp [row,slot,guard]
   split at use
   · rename_i yes
     obtain ⟨r,m⟩ := Bool.and_eq_true _ _ |>.mp yes
-    refine ⟨r,m,?_⟩
+    refine ⟨r,by simp [moving,m],?_⟩
     intro none
     rw [none] at use
     have conflict := (keeps_iff ..).mpr use

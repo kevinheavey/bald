@@ -46,7 +46,7 @@ theorem field (c : Certificate x b) (plan : TlsUse.Schedule x.consumer cs)
   obtain ⟨recorded,safe⟩ := c.installed.2.2.1 f mem
   have holds := LinkLayout.loaded_ok c.installed.2.1 recorded
   have eq := congrArg Relr.value (TlsUse.unchanged c.tls plan calls safe)
-  unfold LinkLayout.loaded at holds
+  rw [LinkLayout.loaded,ExecTls.decode_field mem] at holds
   intro actual
   change (f.kind.form.extend (Relr.value (Relr.Store.read actual f.file f.width)) + f.base) %
     modulus = _

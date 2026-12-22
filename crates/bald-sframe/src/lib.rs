@@ -11,6 +11,7 @@ use bald_elf_types::{Arch, R_AARCH64_PREL32, R_AARCH64_PREL64, R_X86_64_PC32, R_
 use bald_input_types::{FileRef, InputSectionId, SymbolId, SymbolValue};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::{DROPPED, Placement};
+use bald_parallel_write::image::ImageMut;
 use rayon::prelude::*;
 const MAGIC: u16 = 0xdee2;
 const VERSION_2: u8 = 2;
@@ -403,7 +404,7 @@ fn table<const STRIDE: usize>(
 #[expect(clippy::too_many_arguments, reason = "the table's inputs and the Par its sort runs on")]
 pub fn write(
     par: &bald_par::Par,
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     plan: &Plan,
     section: &OutputSection,
     outsecs: &[OutputSection],
@@ -435,7 +436,7 @@ pub fn write(
     }
 }
 fn write_sorted<const STRIDE: usize>(
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     plan: &Plan,
     section: &OutputSection,
     files: &[FileRef],

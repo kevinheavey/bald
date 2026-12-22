@@ -7,7 +7,7 @@ use bald_layout_placement::{Deletions, SectionDels};
 use bald_layout_types::Layout;
 
 pub fn needed(layout: &Layout<'_>) -> bool {
-    layout.sections.outsecs.iter().any(|s| s.flags & SHF_EXECINSTR != 0 && s.script_input_policy.subalign().is_some())
+    layout.sections.outsecs.iter().any(|s| s.flags & SHF_EXECINSTR != 0 && s.script_input_policy.subaligned())
 }
 
 /// Dependencies point forward through input placement. Bound retries by
@@ -50,7 +50,7 @@ fn plan(files: &[FileRef<'_>], layout: &Layout<'_>, fixed: &Deletions) -> Result
         for (section, placement) in layout.sections.placements[file].iter().enumerate() {
             let Some(output) = placement.out_sec.output_section() else { continue };
             let output = &layout.sections.outsecs[output];
-            if output.flags & SHF_EXECINSTR == 0 || output.script_input_policy.subalign().is_none() {
+            if output.flags & SHF_EXECINSTR == 0 || !output.script_input_policy.subaligned() {
                 continue;
             }
             let id = InputSectionId::from_usize_unchecked(file, section);

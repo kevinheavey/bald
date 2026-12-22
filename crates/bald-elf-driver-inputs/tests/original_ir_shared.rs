@@ -40,14 +40,17 @@ fn original_ir_definitions_only_answer_unversioned_shared_uses() {
                                 r.globals[id.index()].set_strong_ref(strong.then_some(StrongReference::Forced));
                             }
                             let names = if name.is_empty() { vec![] } else { vec![name.as_bytes().to_vec()] };
-                            let answer = bald_elf_driver_inputs::check_shlib_undefined(
-                                &diagnostics,
-                                "",
-                                (&dsos, &[&dsos[0]], lld),
-                                &r,
-                                (gc, false, &[], &names),
-                                false,
-                            );
+                            let answer = bald_test_support_par::par(|par| {
+                                bald_elf_driver_inputs::check_shlib_undefined(
+                                    par,
+                                    &diagnostics,
+                                    "",
+                                    (&dsos, &[&dsos[0]], lld),
+                                    &r,
+                                    (gc, false, &[], &names),
+                                    false,
+                                )
+                            });
                             // A weak undefined `cb` (present, not strong) no
                             // longer hides the library's strong use under LLD
                             // either: nothing defines it (gold PR 15153).

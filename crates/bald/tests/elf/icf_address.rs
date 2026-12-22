@@ -385,3 +385,37 @@ fn icf_folds_relro_data_and_keeps_one_relative_relocation() {
         assert_eq!(relative(&exe), relative(&unfolded) - 1, "{mode}");
     }
 }
+
+/// A script's `ALIGN` moves the copy ICF keeps by what depends on the output
+/// section's address. The folded copy's symbol, and a script expression
+/// reading it, kept the address from before that, where there is no code.
+#[test]
+fn icf_symbols_follow_the_kept_copy_through_a_script_body() {
+    skip_unless!(x86_64_host() && have("clang"));
+    let t = TestDir::new();
+    let object = clang(
+        &t,
+        "scripted",
+        &format!(
+            "{START}int f1(void) {{ return 21; }}\nint f2(void) {{ return 21; }}\n\
+             void _start(void){{ exit(f1() + f2()); }}\n"
+        ),
+        &["-ffunction-sections", "-fno-inline", "-fno-ipa-cp"],
+    );
+    let script = t.write(
+        "scripted.ld",
+        "SECTIONS { . = 0x400000; .first : { BYTE(1) . = . + 100; }\n\
+         .text : { *(.text._start) *(.text.exit) . = ALIGN(4096); *(.text.f*) inside = f2; } outside = f2; }",
+    );
+    let exe = link(&t, "scripted", &["-m", "elf_x86_64", "--icf=all", "-T", script.to_str().unwrap()], &[&object]);
+    let symbols = readelf_stdout(&["-sW"], &exe);
+    let address = |name: &str| {
+        let line = symbols.lines().find(|line| line.split_whitespace().last() == Some(name));
+        let line = line.unwrap_or_else(|| panic!("no {name} in\n{symbols}"));
+        u64::from_str_radix(line.split_whitespace().nth(1).unwrap(), 16).unwrap()
+    };
+    for name in ["f1", "f2", "inside", "outside"] {
+        assert_eq!(address(name), 0x401000, "{name}\n{symbols}");
+    }
+    assert_eq!(run(&exe).status.code(), Some(42));
+}

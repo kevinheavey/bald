@@ -16,6 +16,8 @@ pub struct Fallbacks<'a> {
     pub requesters: Vec<(usize, String)>,
     /// Each library's names in lld-link's walk order, kept across rounds.
     pub library_indexes: rustc_hash::FxHashMap<usize, bald_pe_library_index::LibraryIndex>,
+    /// The name table whose IDs `library_indexes` and `checkpoint` hold.
+    pub names: u64,
     /// `/FORCE:MULTIPLE`, under which lld-link accepts duplicates.
     pub force_multiple: bool,
     pub checkpoint: bald_pe_extract_traverse::Checkpoint<'a>,
@@ -125,6 +127,12 @@ pub fn extract_coff_inputs<'a>(
     phase: &mut dyn FnMut(&str),
 ) -> Result<(Vec<ParsedCoff<'a>>, Vec<coff_archive::ShortImport>)> {
     use bald_pe_extract_traverse::Checkpoint;
+    // An extraction reset, as after LTO, numbers the names again: IDs kept
+    // under the old table would stand for other names.
+    if std::mem::replace(&mut fallbacks.names, cache.names.table()) != cache.names.table() {
+        fallbacks.library_indexes.clear();
+        fallbacks.checkpoint = Checkpoint::Empty;
+    }
     let snapshot = match std::mem::take(&mut fallbacks.checkpoint) {
         Checkpoint::Gnu(snapshot) => Some(snapshot),
         other @ (Checkpoint::Empty | Checkpoint::Lld(_)) => {

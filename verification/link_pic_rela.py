@@ -168,6 +168,35 @@ def wrapped(ref, others):
             at_bias(loaded, bias)
 
 
+def inspect_entry(ref, args, data, entry, target, case):
+    """Decode PC-relative operands without using the linker's layout."""
+    start = at(data, entry)
+
+    def destination(field):
+        delta, = struct.unpack_from("<i", data, field)
+        return entry + field - start + 4 + delta
+
+    require(data[start:start+9] == bytes.fromhex("48 8d 05 00 00 00 00 48 b9")
+            and struct.unpack_from("<Q", data, start+9)[0] == entry+7
+            and data[start+17:start+20] == bytes.fromhex("48 29 c8"), "bad bias prologue")
+    flips = [start+2, start+9, start+19]
+    pos = start+20
+    for name, length, branch in [(".relr.dyn", 55, 52), (".rela.dyn", 25, 24)]:
+        if (name == ".relr.dyn" and case == "explicit") or (
+                name == ".rela.dyn" and case == "implicit"):
+            require(not list(named_sections(data, name)), "unneeded relocation loop")
+            continue
+        addr, _, size = section(data, name)
+        require(data[pos:pos+3] == bytes.fromhex("48 8d 35")
+                and data[pos+7:pos+10] == bytes.fromhex("48 8d 3d")
+                and (destination(pos+3), destination(pos+10)) == (addr, addr+size),
+                "wrong table register, start or end")
+        flips.extend((pos+2, pos+3, pos+10, pos+14+branch))
+        pos += 14+length
+    require(data[pos] == 0xe9 and destination(pos+1) == target, "wrong user entry")
+    damage(ref, args, data, *flips, pos, pos+1)
+
+
 def entry_state(ref):
     # Enter the unmodified bootstrap with a nonzero %rdx equal to the
     # original stack pointer and an unusable initial bitmap cursor.
@@ -210,6 +239,7 @@ def entry_state(ref):
         syms = symbols(path)
         entry, = struct.unpack_from("<Q", data, 24)
         require(entry != syms["_start"][0], "missing startup code")
+        inspect_entry(ref, args, data, entry, syms["_start"][0], case)
         # Only the test shim and the ELF entry change. The branch
         # reaches the same first startup instruction at every bias.
         field = syms["branch"][0]

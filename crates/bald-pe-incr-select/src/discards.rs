@@ -16,6 +16,40 @@ pub fn any_comdat(state: &State, key: u128) -> Option<bool> {
     )
 }
 
+/// A name whose COMDAT copies a full link must compare again for this
+/// object: one the image kept from the object's COMDAT (`own`) and that the
+/// object now defines ordinarily, or one it selects as ANY where some copy
+/// is compared by its contents. A full link checks those against every other
+/// object's copy, which the state does not list, and may refuse them.
+pub fn policy_change<'a>(
+    par: &bald_par::Par,
+    state: &State,
+    object: &'a CoffObject<'_>,
+    (roles, symbol_keys): (&[Option<Comdat<'_>>], &[u128]),
+    keep: &[Option<bool>],
+    own: &rustc_hash::FxHashSet<u128>,
+) -> Option<&'a [u8]> {
+    use rayon::prelude::*;
+    let compared = |k: u128| state.content_comdats.binary_search(&k).is_ok();
+    let selected_any = |k: u128| {
+        any_comdat(state, k).unwrap_or_else(|| {
+            state.patch_comdats.contains_key(&k) || state.added.get(k).is_some_and(|binding| binding.is_any_comdat())
+        })
+    };
+    par.iter(&object.symbols).zip(symbol_keys).find_map_first(|(symbol, &k)| {
+        let si = usize::try_from(symbol.section_number).ok()?.checked_sub(1)?;
+        if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL || keep.get(si).copied().flatten().is_none() {
+            return None;
+        }
+        let changed = match roles[si] {
+            None => own.contains(&k) && (selected_any(k) || compared(k)),
+            Some(Comdat::Leader { selection, .. }) => selection.is_any() && compared(k),
+            Some(_) => false,
+        };
+        changed.then(|| object.symbol_name(symbol))
+    })
+}
+
 /// Whether every COMDAT the object discards is one a full link would also
 /// discard, when its discarded copies are not the full link's (an edit
 /// that adds or renames an inline function or a string literal): each is

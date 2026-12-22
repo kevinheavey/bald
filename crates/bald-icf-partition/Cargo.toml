@@ -12,7 +12,7 @@ rust-version.workspace = true
 bald-par.workspace = true
 bald-cache-codec.workspace = true
 bald-relink-reuse.workspace = true
-bald-parallel-write.workspace = true
+bytemuck = { workspace = true, features = ["extern_crate_alloc", "zeroable_atomics"] }
 rayon.workspace = true
 rustc-hash.workspace = true
 

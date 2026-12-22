@@ -1,5 +1,6 @@
 use bald_address_domains::FileOffset;
 use bald_android_relocs::{bound, encode, encoded_len, pack_into};
+use bald_parallel_write::image::ImageMut;
 
 // Decode via a wider signed accumulator, independently of the codec's
 // field reads and ten-byte sign-extension implementation.
@@ -100,7 +101,7 @@ fn in_place_packing_preserves_guards_and_clears_exactly_the_padding() {
                     let original = image.clone();
                     assert!(
                         pack_into(
-                            &mut image,
+                            &mut ImageMut::new(&mut image),
                             FileOffset::new(offset as u64),
                             encoded.len() as u64 - 1,
                             n as u64,
@@ -114,8 +115,15 @@ fn in_place_packing_preserves_guards_and_clears_exactly_the_padding() {
                     expected[offset..offset + reservation as usize].fill(0);
                     expected[offset..offset + encoded.len()].copy_from_slice(&encoded);
                     assert_eq!(
-                        pack_into(&mut image, FileOffset::new(offset as u64), reservation, n as u64, wide, rela)
-                            .unwrap(),
+                        pack_into(
+                            &mut ImageMut::new(&mut image),
+                            FileOffset::new(offset as u64),
+                            reservation,
+                            n as u64,
+                            wide,
+                            rela
+                        )
+                        .unwrap(),
                         encoded.len() as u64
                     );
                     assert_eq!(image, expected);

@@ -1,6 +1,7 @@
 import IndexedList
 import DynScriptAlignment
 import DynScriptAssign
+import DynScriptFill
 import DynScriptDiscard
 import DynScriptSelectors
 
@@ -34,6 +35,9 @@ def items : Nat → Words → Option (List Action)
   | k+1, "ASSERT"::"("::ts => do
     let p ← argument ts
     return .check (← condition p.left) :: (← items k p.right)
+  | k+1, "FILL"::"("::ts => do
+    let p ← argument ts
+    return .fill (← expression p.left) :: (← items k p.right)
   | k+1, name::"("::ts => do
     if let some n := storeWidth name then
       let p ← argument ts
@@ -68,18 +72,20 @@ def commands : Nat → Words → Option (List Command)
       let x := assignmentValue name op (← expression p.left)
       return {name := name,assignment := some x} :: (← commands k p.right)
     let p ← splitOn ts "{"
-    let some (rev,load,minimum) := outputPrefix p.left | none
+    let some (rev,load,minimum,subalign) := outputPrefix p.left | none
     let (nobits,addr) ← outputAddress rev
     let q ← splitOn p.right "}"
     let body ← items (q.left.length+1) q.left
     guard (!nobits || !(body.any fun | .bytes .. => true | _ => false))
     let (bank,rest) := Region.suffixBank q.right
     let (loadBank,rest) := loadSuffix rest
+    let (fill,rest) ← Fill.trailer rest
+    let body := fill ++ body
     guard (if unquote name == "/DISCARD/" then
-        !nobits && addr.isNone && minimum.isNone && bank.isNone && load.isNone && loadBank.isNone &&
+        !nobits && addr.isNone && minimum.isNone && subalign.isNone && bank.isNone && load.isNone && loadBank.isNone &&
           body.all (fun | .select _ => true | _ => false)
       else quoted name || name.toList.all ident)
-    return {name := unquote name,address := addr,body,nobits,bank,load,loadBank,minimum} :: (← commands k rest)
+    return {name := unquote name,address := addr,body,nobits,bank,load,loadBank,minimum,subalign} :: (← commands k rest)
   | _,_ => none
 
 def script (src : String) : Option (List Command) := do
@@ -138,22 +144,25 @@ structure Work where
   env : Env
   left : List Merge.Input
   bytes : List Nat := []
+  pattern : Array Nat := #[]
+  subalign : Option Nat := none
 
 def push (w : Work) (bs : List Nat) : Work :=
   {w with env := {w.env with dot := w.env.dot+bs.length},bytes := w.bytes ++ bs}
 
 def consume (objs : List ByteArray) (w : Work) (x : Merge.Input) : Option Work := do
   let d := w.env.dot
-  let start := Place.Script.Mir.align d x.align
+  let start := Place.Script.Mir.align d (w.subalign.getD x.align)
   guard (d ≤ start && start + x.size < bound)
-  return push w (List.replicate (start-d) 0 ++ (← material objs x))
+  return push w (Fill.bytes w.pattern (start-d) ++ (← material objs x))
 
 def act (objs : List ByteArray) (w : Work) : Action → Option Work
   | .assign n t => do
     let e ← assign w.env n t
     let count := e.dot-w.env.dot
     guard (count ≤ 2^20)
-    return {w with env := e,bytes := w.bytes ++ List.replicate count 0}
+    return {w with env := e,bytes := w.bytes ++ Fill.bytes w.pattern count}
+  | .fill t => do return {w with pattern := ← Fill.pattern w.env t}
   | .bytes n t => do
     let val ← resolve w.env.forData t
     return push w (octets n val.1)
@@ -195,7 +204,7 @@ def execute (objs : List ByteArray) (s : State) (c : Command) : Option State := 
     if dropping c then return {s with left := leftover c.body s.left}
     let members := s.left.filter (claims c)
     let k ← exponent s.env c
-    let al := members.foldl (fun n x => max n x.align) (2^k)
+    let al := members.foldl (fun n x => max n ((c.override s.env.lld).getD x.align)) (2^k)
     let actual := describe s.left c
     let pos ← position s.env actual al k
     guard (s.env.dot ≤ pos && pos < bound &&
@@ -203,7 +212,7 @@ def execute (objs : List ByteArray) (s : State) (c : Command) : Option State := 
     let target ← Load.start s.env actual pos al
     let sec : Section := ⟨pos,target.lma,0,al⟩
     let env := {s.env with dot := pos,body := some c.name,sections := (c.name,sec)::s.env.sections}
-    let w ← c.body.foldlM (act objs) (Work.mk env s.left [])
+    let w ← c.body.foldlM (act objs) ({env,left := s.left,subalign := c.override s.env.lld})
     guard (pos+w.bytes.length == w.env.dot && w.env.dot < bound)
     let sections := (c.name,{sec with size := w.bytes.length}) :: s.env.sections
     if w.bytes.isEmpty then
@@ -220,8 +229,8 @@ def Ordered (before : Nat) (rows : List Row) (stop : Nat) : Prop :=
     rows.Pairwise (fun a b => a.v + a.data.length ≤ b.v) ∧
     ∀ r ∈ rows, 0 < r.align ∧ r.v % r.align = 0
 
-private theorem positive {n : Nat} (pos : 0 < n) (xs : List Merge.Input) :
-    0 < xs.foldl (fun a x => max a x.align) n := by
+private theorem positive {n : Nat} (override : Option Nat) (pos : 0 < n) (xs : List Merge.Input) :
+    0 < xs.foldl (fun a x => max a (override.getD x.align)) n := by
   induction xs generalizing n with
   | nil => exact pos
   | cons x xs ih => exact ih (Nat.lt_of_lt_of_le pos (Nat.le_max_left ..))
@@ -293,7 +302,7 @@ theorem ordered_step {objs : List ByteArray} {s t : State} {c : Command} {b : Na
       rcases List.mem_append.mp hr with old | new
       · exact aligned r old
       obtain rfl := List.mem_singleton.mp new
-      exact ⟨positive (Nat.pow_pos (by decide)) _,start.2.1⟩
+      exact ⟨positive _ (Nat.pow_pos (by decide)) _,start.2.1⟩
 
 def walk (objs : List ByteArray) (s : State) : List Command → Option State
   | [] => some s

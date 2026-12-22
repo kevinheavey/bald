@@ -5,15 +5,17 @@ use bald_layout_script_types::OutSecs;
 fn selector_free_ordinary_descriptions_do_not_end_the_final_orphan_gap() {
     for memory in [false, true] {
         for body in ["mark = .; BYTE(1);", "mark = .;"] {
-            check(memory, ".data", body, true);
+            check(memory, ".data", body, [true, true]);
         }
-        // Keep absent synthetic histories and unmatched selectors conservative.
-        check(memory, ".got", "mark = .; BYTE(1);", false);
-        check(memory, ".renamed", "mark = .; *(.bss)", false);
+        // LLD 23.1.5 puts its own unused `.got` there: writable orphans follow it.
+        check(memory, ".got", "mark = .; BYTE(1);", [false, true]);
+        // LLD 23.1.5's own unused `.bss` ranks its host as writable NOBITS, which
+        // `.dynamic` sorts before; with MEMORY an orphan always follows its anchor.
+        check(memory, ".renamed", "mark = .; *(.bss)", [false, memory]);
     }
 }
 
-fn check(memory: bool, name: &str, body: &str, after_description: bool) {
+fn check(memory: bool, name: &str, body: &str, after_description: [bool; 2]) {
     let regions = if memory { "MEMORY { RAM (rwx) : ORIGIN = 0x1000, LENGTH = 0x1000000 }" } else { "" };
     let script = bald_script_parse::parse_linking_for(
         &format!("{regions} SECTIONS {{ .text 0x400000 : {{ *(.text) }} {name} 0x800000 : {{ {body} }} }}"),
@@ -53,9 +55,20 @@ fn check(memory: bool, name: &str, body: &str, after_description: bool) {
     }
     let mut fed = vec![false; outputs.secs.len()];
     fed[text.index()] = true;
-    let positions =
-        bald_layout_script_orphans::positions(&script, &outputs.secs, &fed, &by_command, true, &[], &[], Arch::X86_64);
-    let anchor = if after_description { description_command } else { text_command } as i64;
-    assert_eq!(positions[dynamic.index()], Some((anchor, u32::from(memory))), "{memory}/{name}/{body}");
-    assert_eq!(positions[dynsym.index()], Some((if memory { anchor } else { -1 }, 0)), "{memory}/{name}/{body}");
+    let positions = bald_layout_script_orphans::positions(
+        &script,
+        &outputs.secs,
+        &fed,
+        &by_command,
+        Some(&bald_script_empty_policy::Retention::default()),
+        &[],
+        &[],
+        Arch::X86_64,
+    );
+    let [dynsym_anchor, dynamic_anchor] =
+        after_description.map(|after| if after { description_command } else { text_command } as i64);
+    let behind_dynsym = memory && dynsym_anchor == dynamic_anchor;
+    let (dynsym, dynamic) = (positions[dynsym.index()], positions[dynamic.index()]);
+    assert_eq!(dynamic, Some((dynamic_anchor, u32::from(behind_dynsym))), "{memory}/{name}/{body}");
+    assert_eq!(dynsym, Some((if memory { dynsym_anchor } else { -1 }, 0)), "{memory}/{name}/{body}");
 }

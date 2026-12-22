@@ -49,6 +49,19 @@ five suites with Bald at `target/debug/bald-elf`. Select a suite with
 python3 scripts/test-subreaper.py python3 verification/link_arch_matrix.py "$LEAN_PATH/LinkReferenceMain"
 ```
 
+To exercise both optional RV64 optimizers on the compiler inputs, run
+
+```sh
+python3 scripts/test-subreaper.py python3 verification/link_arch_matrix.py "$LEAN_PATH/LinkReferenceMain" --suite policies
+```
+
+This separate suite needs Clang, RV64 GCC with its assembler, and
+`qemu-riscv64`. It links 72 weak-call cases, 192 scheduling cases
+and four C++ virtual calls with each of `--relax-fast` and
+`--optimize-layout`. It checks and audits every reference image and
+executes it with its expected exit status. Cases with unwind tables
+also check that each worker's unwind record covers its full code range.
+
 The weak suite compiles the optional RV64 call for RV64IM and RV64GC,
 with PIC, medlow and medany addressing. The schedule suite compares
 eight GCC callers on RV64G and RV64GC, including arithmetic between
@@ -83,6 +96,9 @@ The layout sweep needs only the reference linker, Clang and
 GOT storage independently of Lean. For each of 160 feasible combinations
 of symbol values and branch bounds it checks both orders of the
 relocation groups, including cases where several layouts tie.
+It then enumerates three adjustable tails on opposite sides of a
+cross-input transfer. For all four control fields, in both directions,
+it checks 88 minimum-size links and 24 infeasible placements.
 
 The [branch sweep](../verification/link_arch_large.py) needs Clang
 and QEMU for AArch64 and RV64. It places six AArch64 tests over a
@@ -90,7 +106,9 @@ megabyte from either end of the same contribution, then checks their
 return paths, flags, operands and destinations. A second program
 executes an RV64 call and a backward tail jump across a megabyte of
 instructions. Both programs run with and without relaxation and pass
-through the canonical, named and stripped checks.
+through the canonical, named and stripped checks. A third program
+jumps in both directions to untyped RV64 labels with a live scratch
+register and a fixed branch across an otherwise usable relay site.
 
 The other sweeps compare all four linkers. The ISA sweep mixes Clang
 and GNU assembler inputs from 15 RV64 ISA strings, reads each pair
@@ -248,13 +266,15 @@ GOT and a different order of slots.
 
 AArch64 PREL32 and RV64 32_PCREL share a signed 32-bit field with
 PLT32 on both targets. A defined PLT32 target in a static executable
-is the function itself. For an unresolved weak PLT32, the reference
-follows Bald and uses the address of the field on AArch64 and zero
-on RV64. LLD also uses the field address on RV64. The
-[audit proof](../verification/LinkReferenceArchAuditProofs.lean)
-limits that alternative to an unresolved weak PLT32 word containing the
-exact signed addend. A plain 32_PCREL word still uses zero for a missing
-weak definition. Offsets outside the signed range are rejected.
+is the function itself. For an unresolved weak PLT32, the reference,
+LLD and Bald in LLD mode use the field address on both targets.
+The [signed word](../verification/LinkReferenceArchLoad.lean) then
+contains just the addend, even in a table above 4 GiB. Bald in GNU
+mode uses the field address on AArch64 and zero on RV64. The
+[audit proof](../verification/LinkReferenceArchAuditProofs.lean) limits
+the RV64 alternative to the exact signed displacement of an unresolved
+weak PLT32. A plain 32_PCREL word still uses zero for a missing weak
+definition. Out-of-range offsets fail in either form.
 
 AArch64 GOTPCREL32 and RV64 GOT32_PCREL use the same check with the
 address of the GOT slot.
@@ -434,13 +454,25 @@ word displacements.
 When a dispatch branch would overflow, a [local reservation](../verification/LinkReferenceAArch64Interior.lean)
 can put the island immediately before the original test. It is also
 preferred when it saves space over a two-way dispatch. A guard skips
-the reservation on fallthrough. The test stays within 20 bytes of the
-targeting instruction even hundreds of MiB into the section. The
-[proof](../verification/LinkReferenceInteriorProofs.lean) is independent
-of the section size. Reject cuts across literal PC-relative edges,
-unresolved page-relative operands, frames, packed fields or fixed
-addends. Keep the original dispatch for inputs with crossing edges
+the reservation on fallthrough. With this cut the test stays within
+20 bytes of the target instruction even hundreds of MiB into the section.
+
+A fixed branch, ADR or literal load across the test can block that
+cut. The planner collects the intervals where insertion would separate
+the endpoints. It also accounts for relocation fields, fixed addends
+and frames. It walks these intervals from right to left to find an
+earlier eight-byte boundary in range. Both ends of each fixed reference
+must stay inside the input and on the same side of the cut. Unknown
+ADRP consumers prevent insertion. A cut must keep earlier islands
+together with their callers. The original dispatcher remains available
 when its branches fit.
+
+The [proofs and sparse regressions](../verification/LinkReferenceInteriorProofs.lean)
+cover both local placements. They exercise the planner and encoder
+with 128 MiB through 256 GiB on each side of a TBNZ without materializing
+the unused bytes. A fixed B forces the test to the last reachable
+backward instruction at −32,768 bytes. The checks cover the guard, IP0
+sequence and pointer relocation and reject a further crossing edge.
 
 The [proofs](../verification/LinkReferenceAArch64PrefixProofs.lean)
 cover the retry candidates, preservation of all relocation rows during
@@ -539,13 +571,28 @@ A remaining indirect user or GOT32_PCREL word keeps its slot.
 The linker considers each eligible pair independently. Each choice
 of direct loads gets its own table and its own instruction search.
 At equal total size, it prefers more direct loads. The
-[size bound](../verification/LinkReferenceRiscVLoadBound.lean) assumes
-the entire table disappears. For each field it takes the larger
-possible saving between the original and all-direct forms. The
-[instruction proof](../verification/LinkReferenceRiscVSavingProofs.lean)
+[size bound](../verification/LinkReferenceRiscVLoadBound.lean) reserves
+one slot per key still needed if every undecided load becomes direct.
+Keeping an undecided load cannot reduce that count. For each field
+it takes the larger possible saving between the original and
+all-direct forms. The [instruction proof](../verification/LinkReferenceRiscVSavingProofs.lean)
 bounds the sum even with mixed choices, shortened calls, compressed
 immediates and ALIGN. When a complete plan attains this bound with
 every eligible load converted, no other subset can improve it.
+
+RV64 and LoongArch64 share a [range check](../verification/LinkReferenceGotReach.lean)
+for direct loads. They bound addresses twice, once with a table
+of variable size and once without the table. They drop a bypass
+only when both intervals miss the range of a direct address sequence.
+The [proofs](../verification/LinkReferenceGotReachProofs.lean) include
+the rounding of AUIPC and PCALAU12I. With section GC, the linker
+first checks that the same contributions survive in the same order
+with an empty table and, when possible, with no table at all. Adding
+slot edges can only increase reachability. If either check fails, the
+linker keeps all candidates. Potential gp and x0 loads, nonzero
+addends and size-dependent scripts also go to the full encoder. On
+RV64 the compiler shares the symbol index across each scan for
+matching low relocations and alternate entries.
 
 The [proofs](../verification/LinkReferenceRiscVGotProofs.lean)
 check pair eligibility, solver selection and the original calls
@@ -591,21 +638,56 @@ The [search](../verification/LinkReferenceRelaxSearch.lean) keeps the
 best complete layout and skips branches that cannot beat it. The
 [alignment proof](../verification/LinkReferenceRiscVBound.lean)
 shows that using the shortest remaining instructions gives an upper
-bound on savings even when rounding requires more NOPs. The automatic
-layout starts at 0x400000, so a live section address without an addend
-cannot use x0 or C.LUI. Scripts and possible gp bases still require
-range checks. For a jump inside one contribution the base cancels.
+bound on savings even when rounding requires more NOPs. The checked
+load allocator starts at 0x400000 even for a script without a
+declared file header. A live section address without an addend
+cannot use x0 or C.LUI. Possible gp bases still require range checks.
+For a jump inside one contribution the base cancels.
 The producer bounds movement inside each input by all hinted field
-widths plus ALIGN reservations. For cross-input jumps in automatic
-layouts, it packs the current GOT configuration at both unchanged
+widths plus ALIGN reservations. For cross-input jumps and absolute
+destinations, it packs the current GOT configuration at both unchanged
 sizes and sizes reduced by those bounds. Both placements use the
-same section order and alignments. It shares these bounds across
+same section order and alignments. This applies to automatic layouts
+and to scripts using plain selectors and constant addresses and
+assignments. Both endpoint placements must satisfy the script.
+A computed address that depends on section size can be much closer
+at intermediate widths, so those scripts keep all cross-input
+choices. The linker shares the bounds across
 the relocation scan and drops a short form only when the entire
 displacement interval misses the signed range. The [proofs](../verification/LinkReferenceRiscVFastProofs.lean)
-cover monotonic packing within a group and the signed endpoint
-checks. The [range tests](../verification/link_arch_optimize.py)
-exercise 64 distant transfers in each direction and both endpoints
-of C.J reach. The worst case remains exponential.
+cover monotonic packing within a group, constant assignments to
+the location counter and the signed endpoint checks. The [range tests](../verification/link_arch_optimize.py)
+exercise 64 distant transfers in each direction, fixed and computed
+script addresses, absolute targets and both endpoints of C.J reach.
+
+A BRANCH, JAL, C.BEQZ, C.BNEZ or C.J to another input or an
+absolute address can also constrain edits **before** the transfer.
+The [width search](../verification/LinkReferenceRiscVOptimize.lean)
+bounds the possible instruction offsets after each partial assignment.
+It recomputes ALIGN twice, first with all remaining edits and then
+without them. If neither endpoint nor any offset between them can
+reach the target, the whole subtree is infeasible. This test works
+before the first successful link and in the whole-layout search.
+
+A positive minimum offset also caps the total possible saving in
+the preceding bytes. For example, with the target 4094 bytes ahead
+of a fixed B-type branch, moving the branch back by even two bytes
+would put it out of range. When the remaining choices save only whole
+words and there is no preceding ALIGN, the search rounds the unused
+budget down to a multiple of four. It preserves any halfwords already
+saved. A backward branch can impose a minimum saving. The search
+rejects a subtree if that minimum exceeds the total still possible.
+
+The [proofs](../verification/LinkReferenceRiscVBound.lean) cover both
+offset bounds, rounding and the saving limit, including edits outside
+the constrained prefix. Each success checks the placement estimates
+for the source base and destination. The [encoding proof](../verification/LinkReferenceRiscVWindowProofs.lean)
+derives the permitted offsets from those estimates and the actual
+instruction fields. The tests pin a branch between both signed limits
+after 64 tail calls and distinguish 128 bytes of attainable call
+savings from an impossible 130. They check each control field at its
+last reachable halfword and move the destination itself. The worst
+case remains exponential.
 
 The [tests](../verification/link_arch_global.py) compare the results with
 independent enumeration, including simultaneous edits, mixed GOT
@@ -619,10 +701,17 @@ The default `--relax` retains the exact width and GOT objective above.
 For large RV64 inputs, [`--relax-fast`](../verification/LinkReferenceRiscVFast.lean)
 widens all invalid instructions together. Each retry gives back at
 least one byte of optional savings. The [fixed point proof](../verification/LinkReferenceRiscVFastProofs.lean)
-uses that measure even when ALIGN grows. If a fixed relocation still
-fails, the linker starts at original widths and tries individual edits.
-It tries all GOT bypasses first and, on failure, admits them one at a
-time. Every accepted assignment passes the usual encoder. This bounds
+uses that measure even when ALIGN grows. If a fixed branch still
+fails, the linker uses its displacement bounds to try one joint
+assignment. At each site it chooses the shortest form whose prefix
+can still meet the bounds. This can recover an intermediate layout
+when neither endpoint works. The [proof](../verification/LinkReferenceRiscVFastProofs.lean)
+shows that the assignment uses only eligible widths and respects
+every offset interval. The fallback tries individual edits from the
+original widths and skips assignments outside those intervals.
+
+The linker tries all GOT bypasses first and, on failure, admits them one
+at a time. Every accepted assignment passes the usual encoder. This bounds
 width and GOT search polynomially, but can miss a smaller or even the
 only feasible assignment. Branch extension and script iteration are
 separate. Retry with the default policy when necessary.
@@ -633,14 +722,22 @@ file-backed byte count including internal padding. Equal costs keep
 the first plan. It compares permutations of eligible `.data.*`,
 `.rodata.*` and separately named `.text.*` functions within their
 permission class. It requires explicit function entries and terminal
-transfers and keeps script order fixed. With `--extend-branches` it
-also compares direct, inline and guarded routes. Each candidate
-rebuilds the GOT and searches all eligible widths. The [proof](../verification/LinkReferenceRiscVLayoutProofs.lean)
-covers that inner optimization for a fixed placement and route.
-The outer search is factorial in movable sections and exponential
-in route and relaxation choices. It is incompatible with `--relax-fast`.
+transfers and keeps script order fixed. A raw AUIPC, an undecodable
+instruction stream or an unrelocated branch leaving its contribution
+keeps the original order. Reordering must also preserve adjacent
+fallthrough paths. With `--extend-branches` the search compares direct,
+inline and guarded routes, including register-preserving relays.
+Each candidate rebuilds the GOT and searches all eligible widths.
+The [inner proof](../verification/LinkReferenceRiscVLayoutProofs.lean)
+covers a fixed placement and route. The [outer proof](../verification/LinkReferenceRiscVOrderProofs.lean)
+shows that any eligible section order and generated route that links
+bounds the cost of the selected, checked plan. The search is factorial
+in movable sections and exponential in route and relaxation choices.
+It is incompatible with `--relax-fast`.
 The [placement tests](../verification/link_arch_layout_search.py)
-check elimination of both a padding hole and a branch expansion.
+enumerate 24 orders independently and check a one-page saving, a
+branch expansion avoided by moving the target, and two cases where
+reordering would break an instruction or its fallthrough path.
 
 ### Address relaxation
 
@@ -769,7 +866,40 @@ with the code. It preserves alignment before rerunning relaxation.
 When an unrelocated PC-relative reference could cross the insertion,
 a [guarded island](../verification/LinkReferenceRiscVIsland.lean)
 at a section edge can keep the original instructions together. The
-caller and island offsets follow subsequent width changes.
+caller and island offsets follow subsequent width changes. A trailing
+island needs no additional alignment padding. The planner prefers it
+over a more expensive inline expansion and tries it when even the
+shortest possible branch to an aligned prefix would overflow.
+
+For a JAL too far from an interior label to reach directly, the
+[relay planner](../verification/LinkReferenceRiscVRelay.lean) can
+append a guard and a JAL x0 to each of several intervening live
+executable inputs. It advances to the farthest reachable host in
+the direction of the target, using each host at most once. Only the
+original instruction may write a return address. Host offsets follow
+relaxation independently, and the stripped audit recovers each host
+from the jump and its original landing offset. The
+[tests](../verification/link_arch_rv_relay.py) follow five hops in
+both directions and exercise a compact tail on a 512 KiB-aligned
+input.
+
+When the target lies in the same input, the planner can insert
+a chain of guarded JAL x0 instructions at checked interior cuts.
+It tries several boundaries up to 1 MiB minus 4 KiB away, leaving
+room for other relays. Each [accepted step](../verification/LinkReferenceRiscVRangeProofs.lean)
+reduces the remaining distance by at least 256 KiB after accounting
+for the inserted bytes. The [large-section test](../verification/link_arch_large.py)
+jumps both ways across a MiB with a live t1 and an unrelocated
+branch across the first proposed cut.
+
+An intervening input can start within JAL range but end beyond it.
+The planner also samples interior cuts in the reachable part of an
+executable input. It checks the source jump after growing the host
+and measures progress again at the new addresses. The
+[relay tests](../verification/link_arch_rv_relay.py) place two such
+inputs at consecutive JAL limits in both directions. A fixed jump
+across the first input blocks every interior cut there. A gap without
+usable cuts or hosts can still prevent the link.
 
 If neither end fits, the [interior planner](../verification/LinkReferenceRiscVInterior.lean)
 tries instruction boundaries around the site, implicit branches and
@@ -846,13 +976,24 @@ excess ALIGN NOPs. The [audit](../verification/LinkReferenceLoongArchInfer.lean)
 allows a same-width GOT bypass by another linker in either mode. It
 checks every final instruction and retained slot. With `--extend-branches`,
 a distant B16, B21, B26, CALL30 or CALL36 can reach a guarded stub
-at either end of its input. A B preserves registers within B26 range.
+at either end of its input or beside the branch. A B preserves
+registers within B26 range.
 For longer transfers, a call or a jump to a function entry can
 construct the 64-bit address in t8 and jump without linking.
 The original instruction still decides the condition and writes
 the return address. A stub must be within
 reach of the original instruction. Older stack-machine relocations
 remain unsupported.
+
+An ALIGN relocation without a symbol gives its padding in bytes. GCC 14
+emits the other form, which names a symbol and gives log2 of the
+alignment in the low byte of the addend. The remaining bytes limit the
+padding, and past a nonzero limit none is kept. The
+[bound proof](../verification/LinkReferenceRiscVBound.lean) covers this
+rule because limited padding never ends earlier when it starts later.
+The tests write the relocation directly, so they need no cross GCC. On
+2026-12-22 the padding matched GNU ld 2.42 and Bald in 288 cases, with
+and without relaxation.
 
 The [field proofs](../verification/LinkReferenceLoongArchProofs.lean)
 recover the signed immediates and register operands. The
@@ -885,16 +1026,38 @@ can relay REL14 through a REL24 branch. For longer calls and NOTOC
 calls into TOC code, the stub constructs the global entry in r12,
 sets CTR and jumps with BCTR, leaving LR intact. A REL24 call into
 a function marked as clobbering r2 saves the TOC at 24(r1). The
-return path must supply a reserved NOP for the restoring LD. Unsafe
-tail calls, reserved local entries and ELFv1 descriptors still fail.
+return path must supply a reserved NOP for the restoring LD.
+The [restore check](../verification/LinkReferenceBranchInterior.lean)
+rejects alternate entries into that NOP. It accounts for the ELFv2
+local-entry offset as well as the addend and scans for branches
+resolved by the assembler without a relocation. An alternate path
+could load r2 from an unsaved stack slot. A branch that skips both
+the call and the NOP remains valid. The check declines the rewrite
+when it encounters an absolute branch or an incomplete branch field.
+Unsafe tail calls, reserved local entries and ELFv1 descriptors still fail.
 
 Both backends check the guarded stubs again after layout changes.
 If a caller cannot reach a trailing stub, the planner tries a leading
 reservation aligned to the input. It moves the original instructions
 together and keeps trailing bodies for sites that still need them.
 A guard at each occupied end preserves sequential execution.
+
+If neither end is reachable, the [interior planner](../verification/LinkReferenceBranchInterior.lean)
+can put a guard and transfer just before the branch. It tries later
+sites first and can combine these reservations with edge stubs.
+The [shared scanner](../verification/LinkReferenceInterior.lean) checks
+complete literal instructions. It rejects cuts across fixed branch
+displacements, frame ranges and ELFv2 entry sequences. Unrelocated
+Power prefixes, LoongArch PC-relative upper words and incomplete
+instructions also prevent insertion. For example, two adjacent
+conditional tests in the middle of a 256 KiB LoongArch input can
+each reach a stub 28 bytes behind the test. The original execution
+path skips the reservation before testing the branch condition.
 The [field proofs](../verification/LinkReferenceBranchStubProofs.lean)
-recover all 64 target bits. The [execution tests](../verification/link_arch_branch_stubs.py)
+recover all 64 target bits and check the guard destination. The
+[shared proof](../verification/LinkReferenceInteriorProofs.lean) shows
+that accepted raw branch displacements survive the cut.
+The [execution tests](../verification/link_arch_branch_stubs.py)
 cover both TOC directions, partial-range hops, distant calls and
 damage to the generated fields in named and stripped images.
 
@@ -948,7 +1111,12 @@ PIC, Power10, frame selection, damaged instructions and table entries.
 [Frame selection](../verification/LinkReferenceArchFrames.lean)
 accepts the 20-byte `zR` common information entries (CIEs) emitted by
 Clang, Rust and GCC. GNU and LLVM use different alignment factors,
-and GNU RV64 uses version 3. Each frame description entry (FDE) uses
+and GNU RV64 uses version 3. The RV64 reader distinguishes
+`DW_CFA_def_cfa` with offset zero from the `DW_CFA_def_cfa_register`
+and padding byte emitted by GNU Binutils 2.42. GNU LoongArch CIEs have
+data alignment -4 in Binutils 2.42 and -8 in later versions. The writer
+preserves each encoding and the audit rejects a substitution.
+Each frame description entry (FDE) uses
 a four-byte PC-relative initial address in a local executable section.
 GC first selects code, then keeps only its FDEs. The linker groups them
 under one CIE per format, with new backward references and a final zero

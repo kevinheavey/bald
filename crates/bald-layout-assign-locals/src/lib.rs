@@ -289,113 +289,113 @@ fn visit_local<'a, 'link, const CURSOR: bool, const IFUNCS: bool, const WIDE: bo
     ordinary_section: &mut SectionCursor<'a>,
     anchors: &FxHashSet<usize>,
 ) -> Option<(Sym, &'link [u8])> {
-    if WIDE {
-        // The merge flag below reads this slot back. Undefined and dropped
-        // symbols never write it, so on a fresh arena page that read would
-        // map the shared zero page, and the page's next write would take a
-        // copy-on-write fault and flush every CPU's TLB. Store first.
-        *value_slot = SymbolValue::ZERO;
-    }
-    let placements = &context.layout.sections.placements;
-    let outsecs = &context.layout.sections.outsecs;
-    let merge = &context.layout.sections.merge;
-    let iplt = &context.layout.synthetic.iplt;
     let symbol = &object.symbols[index];
     let symbol_type = symbol.sym_type();
     let undefined = symbol.is_undef();
-    let placed: Option<(bald_input_types::SectionId, &Placement)> =
-        object.sym_real_section(index).and_then(|section_index| {
-            placements[file_index].get(section_index.index()).map(|placement| (section_index, placement))
-        });
-    // A label in a rebuilt `.eh_frame` (crtend's `__FRAME_END__`) keeps its
-    // place there, as GNU ld and lld list it; one in a dropped record goes.
-    let eh_label =
-        placed.filter(|(_, placement)| !undefined && placement.out_sec == EH_FRAME_SEC).and_then(|(section, _)| {
-            let id = InputSectionId::new(FileId::from_usize_unchecked(file_index), section);
-            context.layout.eh_frame_label(id, symbol.st_value)
-        });
-    let dropped = placed.is_some_and(|(_, placement)| {
-        placement.out_sec == DROPPED || placement.out_sec == EH_FRAME_SEC && eh_label.is_none()
-    });
-    if let Some(address) = eh_label {
-        *value_slot = SymbolValue::resolved(address);
-    }
-    // GNU records the resolver; a directly referenced lld IFUNC records its stub.
-    let mut record_value = None;
-    let mut canonical_ifunc = false;
-    if !undefined && !dropped && eh_label.is_none() {
-        let value = if !CURSOR
-            && !context.deletions.moves_symbols()
-            && let Some(address) = ordinary_address(outsecs, placed, symbol.is_abs(), symbol.st_value)
-        {
-            address
-        } else if CURSOR
-            && !symbol.is_abs()
-            && let Some((section, placement)) = placed
-            && placement.out_sec.output_section().is_some()
-        {
-            let base = outsecs[placement.out_sec.output_index()].addr + placement.offset;
-            if symbol.st_value == 0 {
-                base
-            } else if !context.deletions.moves_symbols() {
-                base + symbol.st_value
-            } else {
-                if ordinary_section.as_ref().map(|(id, _)| *id) != Some(section) {
-                    *ordinary_section = Some((
-                        section,
-                        context
-                            .deletions
-                            .section(InputSectionId::new(FileId::from_usize_unchecked(file_index), section))
-                            .map(|deletions| deletions.remapper()),
-                    ));
-                }
-                let (_, remapper) = ordinary_section.as_mut().unwrap();
-                base + remapper.as_mut().map_or(symbol.st_value, |cursor| {
-                    cursor.remap(bald_layout_placement::InputOffset(symbol.st_value)).0
-                })
-            }
-        } else {
-            section_sym_value(
-                object,
-                InputSymbolId::from_usize_unchecked(file_index, index),
-                placed,
-                outsecs,
-                merge,
-                context.deletions,
-            )
-            .unwrap_or(0)
-        };
-        let value = value & value_mask;
-        *value_slot = SymbolValue::resolved(value);
-        if IFUNCS
-            && symbol_type == STT_GNU_IFUNC
-            && let Some(&slot) = iplt
-                .slots
-                .get(&GotTarget::local(FileId::from_usize_unchecked(file_index), SymbolId::from_usize_unchecked(index)))
-        {
-            canonical_ifunc = context.prep.canonical_ifunc(
-                symbol,
-                iplt,
-                GotTarget::local(FileId::from_usize_unchecked(file_index), SymbolId::from_usize_unchecked(index)),
-            );
-            record_value = (!canonical_ifunc).then_some(value);
-            *value_slot = SymbolValue::resolved(context.prep.ifunc_address(
-                slot,
-                context.layout.synthetic.iplt_addr,
-                context.layout.synthetic.igot_addr,
-            ));
+    let merge = &context.layout.sections.merge;
+    let iplt = &context.layout.synthetic.iplt;
+    let (placed, dropped, record_value, canonical_ifunc) = if !CURSOR && !IFUNCS && !context.deletions.moves_symbols() {
+        let (placed, dropped) =
+            eager::visit::<WIDE>(context.local_layout(), file_index, object, index, value_slot, merge_slot);
+        (placed, dropped, None, false)
+    } else {
+        if WIDE {
+            // The merge flag below reads this slot back. Undefined and dropped
+            // symbols never write it, so on a fresh arena page that read would
+            // map the shared zero page, and the page's next write would take a
+            // copy-on-write fault and flush every CPU's TLB. Store first.
+            *value_slot = SymbolValue::ZERO;
         }
-    }
-    debug_assert!(
-        CURSOR
-            || IFUNCS
-            || context.deletions.moves_symbols()
-            || !bald_layout_local_value::eligible(object)
-            || value_slot.resolved_value()
-                == bald_layout_local_value::value(context.local_layout(), file_index, object, index)
-    );
-    *merge_slot =
-        eager::flags::<WIDE>(symbol_type, undefined, placed.map(|(_, placement)| placement.out_sec), value_slot);
+        let placements = &context.layout.sections.placements;
+        let outsecs = &context.layout.sections.outsecs;
+        let placed: Option<(bald_input_types::SectionId, &Placement)> =
+            object.sym_real_section(index).and_then(|section_index| {
+                placements[file_index].get(section_index.index()).map(|placement| (section_index, placement))
+            });
+        // A label in a rebuilt `.eh_frame` (crtend's `__FRAME_END__`) keeps its
+        // place there, as GNU ld and lld list it; one in a dropped record goes.
+        let eh_label =
+            placed.filter(|(_, placement)| !undefined && placement.out_sec == EH_FRAME_SEC).and_then(|(section, _)| {
+                let id = InputSectionId::new(FileId::from_usize_unchecked(file_index), section);
+                context.layout.eh_frame_label(id, symbol.st_value)
+            });
+        let dropped = placed.is_some_and(|(_, placement)| {
+            placement.out_sec == DROPPED || placement.out_sec == EH_FRAME_SEC && eh_label.is_none()
+        });
+        if let Some(address) = eh_label {
+            *value_slot = SymbolValue::resolved(address);
+        }
+        // GNU records the resolver; a directly referenced lld IFUNC records its stub.
+        let mut record_value = None;
+        let mut canonical_ifunc = false;
+        if !undefined && !dropped && eh_label.is_none() {
+            let value = if !CURSOR
+                && !context.deletions.moves_symbols()
+                && let Some(address) = ordinary_address(outsecs, placed, symbol.is_abs(), symbol.st_value)
+            {
+                address
+            } else if CURSOR
+                && !symbol.is_abs()
+                && let Some((section, placement)) = placed
+                && placement.out_sec.output_section().is_some()
+            {
+                let base = outsecs[placement.out_sec.output_index()].addr + placement.offset;
+                if symbol.st_value == 0 {
+                    base
+                } else if !context.deletions.moves_symbols() {
+                    base + symbol.st_value
+                } else {
+                    if ordinary_section.as_ref().map(|(id, _)| *id) != Some(section) {
+                        *ordinary_section = Some((
+                            section,
+                            context
+                                .deletions
+                                .section(InputSectionId::new(FileId::from_usize_unchecked(file_index), section))
+                                .map(|deletions| deletions.remapper()),
+                        ));
+                    }
+                    let (_, remapper) = ordinary_section.as_mut().unwrap();
+                    base + remapper.as_mut().map_or(symbol.st_value, |cursor| {
+                        cursor.remap(bald_layout_placement::InputOffset(symbol.st_value)).0
+                    })
+                }
+            } else {
+                section_sym_value(
+                    object,
+                    InputSymbolId::from_usize_unchecked(file_index, index),
+                    placed,
+                    outsecs,
+                    merge,
+                    context.deletions,
+                )
+                .unwrap_or(0)
+            };
+            let value = value & value_mask;
+            *value_slot = SymbolValue::resolved(value);
+            if IFUNCS
+                && symbol_type == STT_GNU_IFUNC
+                && let Some(&slot) = iplt.slots.get(&GotTarget::local(
+                    FileId::from_usize_unchecked(file_index),
+                    SymbolId::from_usize_unchecked(index),
+                ))
+            {
+                canonical_ifunc = context.prep.canonical_ifunc(
+                    symbol,
+                    iplt,
+                    GotTarget::local(FileId::from_usize_unchecked(file_index), SymbolId::from_usize_unchecked(index)),
+                );
+                record_value = (!canonical_ifunc).then_some(value);
+                *value_slot = SymbolValue::resolved(context.prep.ifunc_address(
+                    slot,
+                    context.layout.synthetic.iplt_addr,
+                    context.layout.synthetic.igot_addr,
+                ));
+            }
+        }
+        *merge_slot =
+            eager::flags::<WIDE>(symbol_type, undefined, placed.map(|(_, placement)| placement.out_sec), value_slot);
+        (placed, dropped, record_value, canonical_ifunc)
+    };
     // A dropped local stays only in a non-alloc section LLD's --strip-debug removed.
     let stripped_debug = |(section, placement): (bald_input_types::SectionId, &Placement)| {
         placement.out_sec == DROPPED

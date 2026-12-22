@@ -6,15 +6,11 @@ use crate::{
 };
 use anyhow::{Context, Result, ensure};
 use bald_dynamic_library::{
+    exports::RuntimeString,
     library::{self, DynamicLibrary},
-    symbol,
 };
 use serde_json::{Value, json};
-use std::{
-    ffi::{CStr, c_char},
-    io::Write,
-    path::Path,
-};
+use std::{io::Write, path::Path};
 
 fn digest(bytes: &[u8]) -> String {
     bald_sha256::sha256(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
@@ -39,14 +35,10 @@ pub fn install(options: &Options, root: &Path, check: impl FnOnce(&Path, &str, &
     let lto = sdk::library(&options.llvm_config)?;
     verify::pair(&built.path, &lto)?;
     let library = DynamicLibrary::open(&lto)?;
-    type Version = unsafe extern "C" fn() -> *const c_char;
-    let version = symbol!(&library, "lto_get_version", Version);
-    // SAFETY: the selected SDK owns the static string until library drops.
-    let version = unsafe { version() };
-    ensure!(!version.is_null(), "libLTO returned a null runtime identity");
-    let image = library::image_path(version.cast())?;
+    let version = RuntimeString::LtoVersion.read(&library)?;
+    let image = library::image_path(version.as_ptr().cast())?;
     let runtime_hash = digest(&std::fs::read(&image)?);
-    let llvm_version = unsafe { CStr::from_ptr(version) }.to_str()?;
+    let llvm_version = version.to_str()?;
     let bytes = std::fs::read(&built.path)?;
     let helper_hash = digest(&bytes);
     let relative = format!("{runtime_hash}/{helper_hash}/{name}");

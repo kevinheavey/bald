@@ -104,15 +104,61 @@ theorem inverse_cb {inst delta w} (enc : cb (invert inst 8192) delta = .ok w) :
   split at op <;> rename_i bit <;> simp [bit] at fields form <;>
     simp only [beq_iff_eq] at bit <;> exact ⟨by omega,by omega,dest⟩
 
-/-- After mandatory ALIGN and optional shortening, a jump to an
-island uses the shifted body and the shifted caller in the same load. -/
-theorem island_delta (j out : Job) (edits : List Edit) (r : Fixup) (l : Layout)
+/-- A guarded jump reaches its body in either direction. Even
+after moving the target or the source, each new tail has at least
+256 KiB less to cover. -/
+theorem relay_progress {pc dest cut size owner : Nat} (step : Relay.advances pc dest cut size) :
+    let move := (Arch.Interior.Gap.mk owner cut size).move owner
+    reachable ((cut + 4 : Nat) - (move pc : Int)) ∧
+      ((move dest : Int) - (cut + 4 : Nat)).natAbs + 2^18 ≤ ((dest : Int) - pc).natAbs := by
+  have := of_decide_eq_true step
+  simp only [Arch.Interior.Gap.move,beq_self_eq_true,Bool.true_and,decide_eq_true_eq,
+    reachable]
+  split <;> split <;> omega
+
+private theorem sample_bounds {left right cut : Nat} {forward : Bool}
+    (bounds : left ≤ right) (mem : cut ∈ Relay.samples left right forward) :
+    left*8 ≤ cut ∧ cut ≤ right*8 ∧ cut % 8 = 0 := by
+  obtain ⟨n,ns,rfl⟩ := List.mem_map.mp mem
+  have small := of_decide_eq_true (List.mem_filter.mp (List.mem_eraseDups.mp ns)).2
+  cases forward <;> simp <;> omega
+
+/-- Each proposed cross-input cut lies inside its host on a packed
+boundary, and leaves room to reach the JAL after the guard. Insertion
+can change either base, so the planner checks that hop again. -/
+theorem relay_cut {pc base size cut : Nat} {forward : Bool}
+    (mem : cut ∈ Relay.cuts pc base size forward) :
+    0 < cut ∧ cut < size ∧ cut % 8 = 0 ∧
+      reachable ((base + cut + 4 : Nat) - (pc : Int)) := by
+  cases forward <;> simp only [Relay.cuts,Bool.false_eq_true,ite_false,ite_true] at mem
+  all_goals
+    split at mem
+    · cases mem
+    rename_i h
+    simp only [Bool.or_eq_true,decide_eq_true_eq,not_or] at h
+    have bounds := sample_bounds (Nat.le_of_not_lt h.2) mem
+    clear mem
+    simp only [reachable,decide_eq_true_eq]
+    omega
+
+/-- A relay uses the host input's remapped offset and its actual
+load address, independently of the caller's own width changes. -/
+theorem relay_target (j out : Job) (edits : List Edit) (r : Fixup) (l : Layout)
     (internal : r.code ≥ localBase) :
+    let next := localTransfer (moveFixup j edits r) l
+    let host := r.islandOwner.getD r.owner
+    branchTarget out next l = ↑(atId l host).address + (shift edits host r.addend.toNat : Int) := by
+  simp [localTransfer,branchTarget,unresolvedWeak,Fixup.destination,Fixup.winner,Fixup.key,
+    moveFixup,internal]
+
+/-- For a local island the base cancels, even if the layout changes. -/
+theorem island_delta (j out : Job) (edits : List Edit) (r : Fixup) (l : Layout)
+    (internal : r.code ≥ localBase) (same : r.islandOwner = none) :
     let next := localTransfer (moveFixup j edits r) l
     branchTarget out next l - next.place out l =
       (↑(shift edits r.owner r.addend.toNat) : Int) - shift edits r.owner r.offset := by
   simp [localTransfer,branchTarget,unresolvedWeak,Fixup.destination,Fixup.winner,Fixup.key,
-    Fixup.place,moveFixup,internal]
+    Fixup.place,moveFixup,internal,same]
   omega
 
 /-- New bytes belong to the original instruction, including any

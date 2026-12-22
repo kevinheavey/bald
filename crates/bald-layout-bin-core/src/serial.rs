@@ -22,6 +22,7 @@ use bald_layout_types::LinkWarning;
 use bald_merge_eligibility::is_mergeable;
 #[inline(always)]
 pub(super) fn bin<'link, const COMMON: bool>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     files: &[FileRef<'link>],
     discarded: &[Option<Vec<bool>>],
@@ -30,12 +31,13 @@ pub(super) fn bin<'link, const COMMON: bool>(
 ) -> Result<BinCore<'link>> {
     // Ordinary serial links have no routing branch in the section loop.
     if opts.fragment.is_some() {
-        bin_impl::<COMMON, true>(storage, files, discarded, opts, deletions)
+        bin_impl::<COMMON, true>(par, storage, files, discarded, opts, deletions)
     } else {
-        bin_impl::<COMMON, false>(storage, files, discarded, opts, deletions)
+        bin_impl::<COMMON, false>(par, storage, files, discarded, opts, deletions)
     }
 }
 fn bin_impl<'link, const COMMON: bool, const ROUTING: bool>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     files: &[FileRef<'link>],
     discarded: &[Option<Vec<bool>>],
@@ -330,6 +332,8 @@ fn bin_impl<'link, const COMMON: bool, const ROUTING: bool>(
                     section: InputSectionId::from_usize_unchecked(file_idx, shndx),
                     align: align.get(),
                     advance,
+                    sh_type: shdr.sh_type,
+                    merge: shdr.sh_flags & bald_elf_types::SHF_MERGE != 0,
                 });
             }
         }
@@ -337,9 +341,10 @@ fn bin_impl<'link, const COMMON: bool, const ROUTING: bool>(
     }
     let script_plans = match script {
         Some(sc) => apply_script_order(
+            par,
             sc,
             &mut outsecs,
-            &contribs,
+            vec![contribs],
             opts.page_size,
             files,
             &link_order_inputs,

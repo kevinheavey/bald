@@ -469,7 +469,6 @@ impl Sleep {
         let mut is_blocked = sleep_state.is_blocked.lock().unwrap();
         if *is_blocked {
             *is_blocked = false;
-            sleep_state.condvar.notify_one();
 
             // When the thread went to sleep, it will have incremented
             // this value. When we wake it, its our job to decrement
@@ -479,8 +478,15 @@ impl Sleep {
             // might mislead people with new work into thinking that
             // there are sleeping threads that they should try to
             // wake, when in fact there is nothing left for them to
-            // do.
+            // do. Decrement before releasing the lock: the worker can
+            // then wake at once, even without the notification, and
+            // leave the inactive count, which must not drop below this.
             self.counters.sub_sleeping_thread();
+
+            // Notified while this held the lock, the worker would wake only
+            // to block on it.
+            drop(is_blocked);
+            sleep_state.condvar.notify_one();
 
             true
         } else {
@@ -558,5 +564,22 @@ mod rearm_tests {
     fn backoff_partial_wake_rearms_sleep_announcement() {
         partial_wake_refreshes_counter::<true>(ROUNDS_UNTIL_SLEEPY);
         partial_wake_refreshes_counter::<true>(WIDE_ROUNDS_UNTIL_SLEEPY);
+    }
+
+    /// A woken worker leaves the inactive count at once. The waker must have
+    /// dropped it from the sleeping count by then, which `Counters` asserts.
+    #[test]
+    fn woken_workers_leave_the_sleeping_count_first() {
+        let pool = crate::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
+        for round in 0..5_000u64 {
+            pool.scope(|scope| {
+                for _ in 0..3 {
+                    scope.spawn(|_| {});
+                }
+            });
+            if round % 4 == 0 {
+                std::thread::sleep(std::time::Duration::from_micros(round % 200));
+            }
+        }
     }
 }

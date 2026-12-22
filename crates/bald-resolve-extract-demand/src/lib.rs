@@ -1,11 +1,11 @@
 //! GNU --as-needed retention with cached first-read facts and DT_NEEDED-aware DSO references.
-use bald_dynamic::{DsoRefKind, SharedObject};
+use bald_dynamic::SharedObject;
 use bald_input_name::NameHashKeys;
 use bald_input_types::{GsymMeta, LazySym, ObjectFile};
 use bald_par::{Par, ParIteratorExt};
 use bald_resolve_demand_preparation as preparation;
 use bald_resolve_demand_state::candidates::{Candidates, Referrers};
-use bald_resolve_demand_state::definers;
+use bald_resolve_demand_state::definers::{self, Settled, lookahead};
 use bald_resolve_demand_state::{FirstSeen, PluginRescan};
 use bald_resolve_extract_demand_interest::Interest;
 use bald_resolve_extract_types::demand::{DemandSlot, Hit, group_limit, settled_shared};
@@ -74,19 +74,17 @@ pub fn at_group_read<'link, T: ExtractionInput<'link>>(
     par: &bald_par::Par,
     keys: &NameHashKeys,
     files: &[T],
-    library: usize,
+    (library, settled): (usize, &mut Settled),
     live: &[bool],
     cache: &mut Option<DemandScan>,
 ) -> bool {
     let mut demand = Demand::new(keys, files, live, cache, files[library].group_event_pass() != 0);
-    // `shared` holds the libraries this pass shows.
-    for &index in &demand.shared {
-        if index != library && files[index].group_input_kept() {
-            demand.known.insert(index, true);
-        }
-    }
+    // `shared` holds the libraries this pass shows: it keeps every other one.
+    demand.others_kept = Some(library);
+    demand.settled = Some(std::mem::take(settled));
     demand.evaluate(par, &[library], cache);
-    demand.known.get(&library).copied().unwrap_or(false)
+    *settled = demand.settled.take().unwrap_or_default();
+    demand.known(library).unwrap_or(false)
 }
 /// Cached --as-needed names and facts; later queries scan only new live inputs.
 #[derive(Clone)]
@@ -107,6 +105,9 @@ pub struct DemandScan {
     /// While queries see only inputs some superset scan saw: per library,
     /// the positions of the definitions that scan found referenced or COMMON.
     focus: Option<Arc<Vec<Vec<u32>>>>,
+    /// For the group queries of one selection: its inputs that are shared
+    /// libraries, shown to a query or not.
+    shared_inputs: Option<Arc<Vec<usize>>>,
 }
 pub struct DemandCatalog {
     scan: DemandScan,
@@ -209,7 +210,9 @@ impl DemandScan {
     pub fn catalog(&self) -> DemandCatalog {
         self.clone().into_catalog()
     }
-    pub fn into_catalog(self) -> DemandCatalog {
+    pub fn into_catalog(mut self) -> DemandCatalog {
+        // Later selections have other inputs.
+        self.shared_inputs = None;
         DemandCatalog { scan: self }
     }
     #[cold]
@@ -233,16 +236,16 @@ impl DemandScan {
         let mut old = Arc::unwrap_or_clone(std::mem::take(&mut scan.libraries)).into_iter().peekable();
         let mut old_slots = Arc::unwrap_or_clone(std::mem::take(&mut scan.slots)).into_iter();
         scan.libraries = Arc::new(libraries.iter().map(|&(library, _)| library).collect());
-        // Hash new libraries' names in parallel; slots still follow library and key order.
+        // Hash and enter new libraries' names in parallel.
         let reused: Vec<bool> = libraries.iter().map(|&(library, _)| old.next_if_eq(&library).is_some()).collect();
         let fresh: Vec<_> = libraries.iter().zip(&reused).filter(|pair| !*pair.1).map(|(pair, _)| pair.1).collect();
-        let mut hashed = preparation::hashes(par, keys, &fresh).into_iter();
+        let mut entered = names.insert_all(par, &preparation::hashes(par, keys, &fresh)).into_iter();
         scan.slots = Arc::new(
             reused
                 .iter()
                 .map(|&reused| match reused {
                     true => old_slots.next().unwrap(),
-                    false => hashed.next().unwrap().into_iter().map(|(hash, len)| names.insert(hash, len)).collect(),
+                    false => entered.next().unwrap(),
                 })
                 .collect(),
         );
@@ -253,6 +256,8 @@ impl DemandScan {
         let mut group = scan.restarted_with(scan.seen.clone());
         group.asked.clone_from(&group.libraries);
         group.plugin_rescan = None;
+        // `track_weak` already covers every input.
+        group.shared_inputs = Some(Arc::new(every_library(files).into_iter().map(|(index, _)| index).collect()));
         Box::new(Some(group))
     }
     /// Until [`Self::unfocus`], queries see only some of `live`: see
@@ -283,19 +288,64 @@ impl DemandScan {
         let shared = referrers.referenced_slots(names.slot_count(), |name| {
             names.find(name_confirm(keys, name), name.len()).map(|slot| slot.0)
         });
-        let (never_at, focus) = bald_resolve_demand_state::focus(&probe.seen, &self.slots, &shared);
+        let (never_at, focus) = bald_resolve_demand_state::focus(par, &probe.seen, &self.slots, &shared);
         for (&library, never_at) in self.libraries.iter().zip(never_at) {
             never[library] = never_at;
         }
         self.focus = Some(Arc::new(focus));
         never
     }
+    /// Before asking about many libraries at their first reads with one
+    /// `live` set: record its inputs' facts, and find in parallel what each
+    /// question needs of its library. [`Self::unfocus`] ends it.
+    pub fn prepare_first_reads<'link, T: ExtractionInput<'link>>(
+        &mut self,
+        par: &bald_par::Par,
+        keys: &NameHashKeys,
+        files: &[T],
+        live: &[bool],
+    ) {
+        if self.plugin_rescan.is_some() || !self.interest.renames.is_empty() {
+            return;
+        }
+        let probe = Some(self.clone());
+        let demand = Demand::new(keys, files, live, &probe, false);
+        drop(probe);
+        self.update(par, &demand);
+        if !self.seen.plugin_references().is_empty() {
+            return;
+        }
+        let libraries = every_library(files);
+        if libraries.iter().any(|(_, dso)| dso.defs.is_edited()) {
+            return;
+        }
+        let referrers = self.referrers.get_or_insert_with(|| Arc::new(Referrers::index(files, &[])));
+        let asked: Vec<_> =
+            libraries.iter().copied().filter(|(index, _)| self.libraries.binary_search(index).is_ok()).collect();
+        referrers.prepare(par, &asked);
+        let (_, focus) = bald_resolve_demand_state::focus(
+            par,
+            &self.seen,
+            &self.slots,
+            &vec![false; self.interest.names.slot_count()],
+        );
+        self.focus = Some(Arc::new(focus));
+    }
+    /// Reuse `other`'s index of the same inputs' shared libraries.
+    pub fn share_referrers(&mut self, other: &Self) {
+        self.referrers.clone_from(&other.referrers);
+    }
     pub fn unfocus(&mut self) {
         self.focus = None;
     }
     pub fn prepare_group_query(&mut self, live: &[bool]) {
         self.kept.clear();
-        if !self.scanned.iter().zip(live).any(|(&scanned, &live)| scanned && !live) {
+        // Every query asks this of every input: compare a run at a time.
+        let limit = self.scanned.len().min(live.len());
+        let lost = (self.scanned[..limit].chunks(64).zip(live[..limit].chunks(64))).any(|(scanned, live)| {
+            scanned.iter().zip(live).fold(false, |lost, (&scanned, &live)| lost | (scanned & !live))
+        });
+        if !lost {
             return;
         }
         Arc::make_mut(&mut self.seen).forget_inputs();
@@ -407,6 +457,7 @@ impl DemandScan {
             referrers: None,
             definers: Arc::default(),
             focus: None,
+            shared_inputs: None,
         }
     }
     fn update<'a, 'link: 'a, T: ExtractionInput<'link>>(&mut self, par: &Par, demand: &Demand<'a, T>) {
@@ -442,6 +493,7 @@ impl DemandScan {
             referrers: self.referrers.clone(),
             definers: self.definers.clone(),
             focus: self.focus.clone(),
+            shared_inputs: self.shared_inputs.clone(),
         }
     }
     pub fn for_candidates<'link, T: ExtractionInput<'link>>(
@@ -456,59 +508,8 @@ impl DemandScan {
         if lazy.order().is_lld() {
             return None;
         }
-        let names = bald_resolve_extract_types::demand::script_names(values);
-        let mut libraries = Vec::new();
-        let mut dsos = Vec::new();
-        let mut candidates = Vec::new();
-        let mut track_weak = plugin_libraries;
-        let mut common = false;
-        for (index, file) in files.iter().enumerate() {
-            if !common
-                && file.is_plugin_input()
-                && matches!(file.extraction_view(), ExtractionView::Summary { meta, .. }
-                    if meta.first().is_some_and(|row| row.flags & GsymMeta::PLUGIN_HAS_COMMON != 0))
-            {
-                common = true;
-                libraries.clear();
-                dsos.clear();
-                candidates.clear();
-                for (prior, file) in files[..index].iter().enumerate() {
-                    if let ExtractionView::Dso(dso) = file.extraction_view()
-                        && dso.as_needed
-                    {
-                        libraries.push(prior);
-                        dsos.push(dso);
-                        candidates.push((prior, dso, true));
-                    }
-                }
-            }
-            if !track_weak {
-                track_weak = file.is_plugin_input();
-            }
-            let ExtractionView::Dso(dso) = file.extraction_view() else {
-                continue;
-            };
-            let candidate = dso.as_needed
-                && (common
-                    || names.iter().any(|name| dso.definition(name).is_some())
-                    || dso.refs.iter().any(|reference| {
-                        !reference.versioned
-                            && (reference.kind == DsoRefKind::Strong
-                                && lazy.entry_by_name(name_hash_keys, reference.name).is_some()
-                                || names.contains(reference.name))
-                    }));
-            if names.is_empty() {
-                if candidate {
-                    libraries.push(index);
-                    dsos.push(dso);
-                }
-            } else if dso.as_needed {
-                candidates.push((index, dso, candidate));
-            }
-        }
-        if !names.is_empty() {
-            (libraries, dsos) = bald_resolve_extract_types::demand::script_predecessors(candidates);
-        }
+        let (libraries, dsos, track_weak) =
+            bald_resolve_extract_demand_interest::candidates(name_hash_keys, files, lazy, plugin_libraries, values);
         let limit = match libraries.last() {
             Some(&last) => group_limit(files, last),
             None if plugin_libraries => 0,
@@ -582,12 +583,28 @@ impl DemandScan {
         self.libraries.binary_search(&library).ok()
     }
 }
+/// Input `index` if it is a shared library, shown to a query or not.
+fn library_at<'a, 'link: 'a, T: ExtractionInput<'link>>(
+    files: &'a [T],
+    index: usize,
+) -> Option<(usize, &'a SharedObject<'link>)> {
+    match files[index].unfiltered_view() {
+        ExtractionView::Dso(dso) => Some((index, dso)),
+        ExtractionView::Object(_) | ExtractionView::Summary { .. } => None,
+    }
+}
+fn every_library<'a, 'link: 'a, T: ExtractionInput<'link>>(files: &'a [T]) -> Vec<(usize, &'a SharedObject<'link>)> {
+    (0..files.len()).filter_map(|index| library_at(files, index)).collect()
+}
 struct Demand<'a, T> {
     name_hash_keys: &'a NameHashKeys,
     files: &'a [T],
     live: &'a [bool],
     plugin_rescan: Option<Arc<PluginRescan>>,
     known: FxHashMap<usize, bool>,
+    /// Every shown library but this one is kept.
+    others_kept: Option<usize>,
+    settled: Option<Settled>,
     prior_kept: Option<(usize, &'a [usize])>,
     shared: Vec<usize>,
     track_weak: bool,
@@ -598,10 +615,14 @@ struct Demand<'a, T> {
 }
 impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
     fn new(keys: &'a NameHashKeys, files: &'a [T], live: &'a [bool], cache: &Option<DemandScan>, rescan: bool) -> Self {
-        let (shared, track_weak) = bald_resolve_extract_types::demand::shared_inputs(
-            files,
-            cache.as_ref().is_some_and(|scan| scan.interest.names.track_weak),
-        );
+        let tracked = cache.as_ref().is_some_and(|scan| scan.interest.names.track_weak);
+        let (shared, track_weak) = match cache.as_ref().and_then(|scan| scan.shared_inputs.as_ref()) {
+            Some(inputs) => {
+                let shown = |&index: &usize| matches!(files[index].extraction_view(), ExtractionView::Dso(_));
+                (inputs.iter().copied().filter(shown).collect(), tracked)
+            }
+            None => bald_resolve_extract_types::demand::shared_inputs(files, tracked),
+        };
         Self {
             name_hash_keys: keys,
             files,
@@ -613,6 +634,8 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
             } else {
                 FxHashMap::default()
             },
+            others_kept: None,
+            settled: None,
             prior_kept: None,
             shared,
             track_weak,
@@ -622,6 +645,12 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
     }
 }
 impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
+    fn known(&self, library: usize) -> Option<bool> {
+        match self.others_kept {
+            Some(asked) if asked != library => Some(true),
+            _ => self.known.get(&library).copied(),
+        }
+    }
     fn boundary(&self, library: usize) -> usize {
         let original = if self.rescan_groups { group_limit(self.files, library) } else { library };
         self.plugin_rescan
@@ -636,13 +665,13 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
         }
     }
     fn kept(&self, index: usize, dso: &SharedObject<'_>) -> bool {
-        !dso.as_needed || self.known.get(&index).copied().unwrap_or(false)
+        !dso.as_needed || self.known(index).unwrap_or(false)
     }
     fn evaluate(&mut self, par: &Par, libraries: &[usize], cache: &mut Option<DemandScan>) {
         let mut asked = Vec::new();
         let mut dsos = Vec::new();
         for &library in libraries {
-            if self.known.contains_key(&library) {
+            if self.known(library).is_some() {
                 continue;
             }
             if self.prior_kept.is_some_and(|(boundary, kept)| library < boundary && kept.contains(&library))
@@ -670,19 +699,7 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
             (cache.as_ref().and_then(|scan| scan.referrers.clone())).filter(|index| index.files == self.files.len());
         let referrers = match previous {
             Some(index) if self.shared.iter().all(|dso| index.indexed.binary_search(dso).is_ok()) => index,
-            _ => {
-                // Index every library, shown at this pass or not, for later passes
-                // to reuse: queries filter referrers by the libraries they see.
-                let mut indexed: Vec<usize> = (self.files.iter().enumerate())
-                    .filter(|(_, file)| matches!(file.unfiltered_view(), ExtractionView::Dso(_)))
-                    .map(|(index, _)| index)
-                    .collect();
-                indexed.extend_from_slice(&self.shared);
-                indexed.sort_unstable();
-                indexed.dedup();
-                let index = bald_resolve_extract_types::demand::strong_referrers(self.files, &indexed);
-                Arc::new(Referrers::new(self.files.len(), indexed, index))
-            }
+            _ => Arc::new(Referrers::index(self.files, &self.shared)),
         };
         match cache {
             Some(scan) if asked.iter().all(|library| scan.asked.binary_search(library).is_ok()) => {
@@ -724,33 +741,43 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
         let plugin_policy = self.plugin_rescan.as_deref();
         let files = self.files;
         let candidates: Vec<Option<Candidates<'link>>> = {
-            (par.iter(&asked).zip(&dsos).zip(&boundaries))
-                .map_par(|par, ((&library, dso), &boundary)| {
-                    let position = scan.position(library)?;
-                    let slots = &scan.slots[position];
-                    let focus = scan.focus.as_ref().map(|focus| &focus[position][..]);
-                    let original = if plugin_policy.is_some() { group_limit(files, library) } else { boundary };
-                    // Only DSOs replayed after the first claimed IR can see later
-                    // DSO demand. Regular and COMMON facts keep original order.
-                    let referrers_until = plugin_policy
-                        .filter(|policy| library >= policy.inputs.start)
-                        .map_or(original, |policy| original.max(policy.boundary));
-                    Some(Candidates::of(
-                        par,
-                        &scan.seen,
-                        (&referrers, &self.shared),
-                        |name| scan.interest.names.find(name_confirm(keys, name), name.len()).map(|slot| slot.0),
-                        (library, boundary, referrers_until, original),
-                        dso,
-                        (slots, focus),
-                    ))
-                })
-                .collect()
+            let of = |par: &Par, ((&library, dso), &boundary): ((&usize, &&'a SharedObject<'link>), &usize)| {
+                let position = scan.position(library)?;
+                let slots = &scan.slots[position];
+                let focus = scan.focus.as_ref().map(|focus| &focus[position][..]);
+                let original = if plugin_policy.is_some() { group_limit(files, library) } else { boundary };
+                // Only DSOs replayed after the first claimed IR can see later
+                // DSO demand. Regular and COMMON facts keep original order.
+                let referrers_until = plugin_policy
+                    .filter(|policy| library >= policy.inputs.start)
+                    .map_or(original, |policy| original.max(policy.boundary));
+                Some(Candidates::of(
+                    par,
+                    &scan.seen,
+                    (&referrers, &self.shared),
+                    |name| scan.interest.names.find(name_confirm(keys, name), name.len()).map(|slot| slot.0),
+                    (library, boundary, referrers_until, original),
+                    dso,
+                    (slots, focus),
+                ))
+            };
+            if asked.len() == 1 {
+                // Not worth waking the pool.
+                vec![of(par, ((&asked[0], &dsos[0]), &boundaries[0]))]
+            } else {
+                (par.iter(&asked).zip(&dsos).zip(&boundaries)).map_par(of).collect()
+            }
         };
+        if asked.len() > 1 {
+            let first: Vec<&[u8]> = (candidates.iter().flatten())
+                .flat_map(|candidates| candidates.guarded.iter().take(8).map(|&(name, ..)| name))
+                .collect();
+            self.prepare_definers(par, scan, &first);
+        }
         loop {
             let mut changed = false;
             for ((&library, dso), candidates) in asked.iter().zip(&dsos).zip(&candidates) {
-                if self.known[&library] {
+                if self.known(library) == Some(true) {
                     continue;
                 }
                 let Some(candidates) = candidates else {
@@ -767,17 +794,29 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
             }
         }
     }
+    fn prepare_definers(&self, par: &Par, scan: &DemandScan, names: &[&[u8]]) {
+        let libraries: Vec<_> = match &scan.shared_inputs {
+            Some(inputs) => inputs.iter().filter_map(|&index| library_at(self.files, index)).collect(),
+            None => every_library(self.files),
+        };
+        if libraries.iter().any(|(_, dso)| dso.defs.is_edited()) {
+            return;
+        }
+        scan.definers.prepare(par, names, self.files.len(), &libraries);
+    }
     fn shared_before(&self, library: usize) -> impl Iterator<Item = (usize, &'a SharedObject<'link>)> {
         bald_resolve_extract_types::demand::preceding_shared(self.files, &self.shared, library)
     }
     fn shared_definition_before(&mut self, par: &Par, scan: &DemandScan, library: usize, name: &[u8]) -> bool {
         let mut unasked = Vec::new();
         let hash = bald_dso_definitions::name_hash(name);
-        let libraries = (self.files.iter().enumerate()).filter_map(|(index, file)| match file.extraction_view() {
-            ExtractionView::Dso(dso) => Some((index, dso)),
-            ExtractionView::Object(_) | ExtractionView::Summary { .. } => None,
-        });
-        let definers = scan.definers.of(name, self.files.len(), libraries);
+        let libraries = || {
+            (self.files.iter().enumerate()).filter_map(|(index, file)| match file.extraction_view() {
+                ExtractionView::Dso(dso) => Some((index, dso)),
+                ExtractionView::Object(_) | ExtractionView::Summary { .. } => None,
+            })
+        };
+        let definers = scan.definers.of(name, self.files.len(), |index| self.dso(index), libraries);
         let edited = match self.first_edited {
             Some(edited) => edited,
             None => {
@@ -788,16 +827,19 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
                 edited
             }
         };
-        // At a library's first read, those before it are the shown ones earlier on the line.
-        let preceding = if self.files[library].group_event_pass() == 0 && definers.0 >= library && edited >= library {
-            definers::vouched(&definers, (&self.shared, library), |at| self.dso(at), name, hash)
+        // Unedited libraries are the recorded ones, at any pass.
+        let first_read = self.files[library].group_event_pass() == 0;
+        let vouched = if first_read { library } else { self.files.len() };
+        let preceding = if definers.0 >= vouched && edited >= vouched {
+            let precedes = bald_resolve_extract_types::demand::precedes(self.files, library);
+            definers::vouched(&definers, |at| precedes(at).then(|| self.dso(at)).flatten(), name, hash)
         } else {
             (self.shared_before(library))
                 .filter(|&(index, dso)| definers::defines(&definers, index, dso, name, hash))
                 .collect()
         };
         for (index, dso) in preceding {
-            if self.known.get(&index) == Some(&false) {
+            if self.known(index) == Some(false) {
                 continue;
             }
             if self.kept(index, dso) {
@@ -806,7 +848,25 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
             unasked.push(index);
         }
         self.evaluate_cached(par, &unasked, scan);
-        unasked.into_iter().any(|index| self.known.get(&index) == Some(&true))
+        unasked.into_iter().any(|index| self.known(index) == Some(true))
+    }
+    /// [`Self::shared_definition_before`], remembering in [`Self::settled`]
+    /// what answers for later visits too.
+    fn settled_before(
+        &mut self,
+        par: &Par,
+        scan: &DemandScan,
+        (library, slot): (usize, DemandSlot),
+        name: &[u8],
+    ) -> bool {
+        if self.settled.as_ref().is_some_and(|settled| settled.contains(&(library, slot.0))) {
+            return true;
+        }
+        let defined = self.shared_definition_before(par, scan, library, name);
+        if defined && let Some(settled) = &mut self.settled {
+            settled.insert((library, slot.0));
+        }
+        defined
     }
     fn demanded(
         &mut self,
@@ -819,7 +879,17 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
         let seen = &scan.seen;
         let boundary = self.boundary(library);
         let common_boundary = if self.plugin_rescan.is_some() { group_limit(self.files, library) } else { boundary };
-        let regular = candidates.guarded.iter().any(|&(name, symbol, slot)| {
+        let regular = candidates.guarded.iter().enumerate().any(|(at, &(name, symbol, slot))| {
+            let ahead = lookahead(at).min(candidates.guarded.len() - at);
+            if ahead > 16 {
+                let settled =
+                    |slot: usize| self.settled.as_ref().is_some_and(|settled| settled.contains(&(library, slot)));
+                let names: Vec<&[u8]> = (candidates.guarded[at..at + ahead].iter())
+                    .filter(|&&(.., slot)| !settled(slot))
+                    .map(|&(name, ..)| name)
+                    .collect();
+                self.prepare_definers(par, scan, &names);
+            }
             let slot = DemandSlot(slot);
             let first_reference = seen.reference_at(slot, name, symbol, library, boundary);
             let reference = first_reference < boundary
@@ -827,7 +897,7 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
                 && (first_reference < library
                     || seen.definition(slot) >= boundary
                     || !self.settled_at_group_end(boundary, name))
-                && !self.shared_definition_before(par, scan, library, name);
+                && !self.settled_before(par, scan, (library, slot), name);
             let common = seen.common(slot) < common_boundary
                 && dso.displaces_common(symbol)
                 && seen.strong_definition(slot) >= if seen.common(slot) < library { library } else { common_boundary }
@@ -870,21 +940,27 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
         candidates: &[usize],
     ) -> bool {
         let soname = dso.soname.as_slice();
+        let boundary = self.boundary(library);
         let referrers: Vec<(usize, &'a SharedObject<'link>)> = (candidates.iter().copied())
             .filter_map(|other| self.dso(other).map(|dso| (other, dso)))
             .filter(|(_, other)| !other.needed.contains(&soname))
             .collect();
         let unasked: Vec<usize> = referrers
             .iter()
-            .filter(|(index, other)| other.as_needed && !self.known.contains_key(index))
+            .filter(|(index, other)| other.as_needed && self.known(*index).is_none())
             .map(|&(index, _)| index)
             .collect();
         self.evaluate_cached(par, &unasked, scan);
         referrers.into_iter().any(|(index, other)| {
             let backward_plugin = self.plugin_rescan.is_some() && index > library;
+            // Only a rescan of the group finds this reference, once it has
+            // read the definitions of all the group's inputs.
+            let rescanned =
+                self.plugin_rescan.is_none() && (index > library || self.files[index].group_event_pass() != 0);
+            let undefined_from = if rescanned { boundary } else { library };
             self.kept(index, other)
                 && other.refs.iter().any(|reference| {
-                    scan.interest.leaves(self.name_hash_keys, &scan.seen, library, dso, reference)
+                    scan.interest.leaves(self.name_hash_keys, &scan.seen, undefined_from, dso, reference)
                         && (!backward_plugin
                             || !(settled_shared(self.files, &self.shared, &scan.kept, reference.name)
                                 || scan.seen.settled_before_plugin(

@@ -26,7 +26,7 @@ theorem selected {ps : Pool} {acts : List Script.Action}
       cases ok
       simpa [inputs,List.filterMap_cons,Event.part,Script.distribution,Script.leftover,
         Script.skipInputs,Script.takeInputs,Script.sortedInputs,Script.accepts,Script.acceptsName,noMatches,allLeft] using ih pass
-    | check t =>
+    | check t | fill t =>
       rw [select] at ok
       obtain ⟨tail,pass,ok⟩ := Script.bind_ok.mp ok
       cases ok
@@ -98,7 +98,7 @@ inductive Execution (ctx : Globals) : Script.Env → List Part → List Script.C
       (out : c.assignment = none) (selected : select ps c.body = some s)
       (parts : inputs s.events = g.parts) (name : g.name = c.name.toList.map Char.toNat)
       (storage : c.nobits → ∀ p ∈ g.parts, p.zeroFill)
-      (minimum : Script.exponent e c = some g.exponent)
+      (minimum : Script.exponent e c = some g.exponent) (override : Subaligned c g.parts)
       (addr : Script.position e (attributes c g) g.align g.exponent = some a) (request : g.requested = some a)
       (source : Script.Load.start e (attributes c g) a g.align ctx.surveying = some target)
       (physical : g.load = target.request)
@@ -106,7 +106,11 @@ inductive Execution (ctx : Globals) : Script.Env → List Part → List Script.C
           dot := a, body := some c.name
           sections := (c.name,⟨a,target.lma,0,g.align⟩)::e.sections} s.events =
         some (place a g.parts g.padding,finish a g.parts g.padding,current))
-      (used : Script.spend e (attributes c g) a (finish a g.parts g.padding) = some mem)
+      (fill : paintBody ctx g.zero {e with
+          dot := a, body := some c.name
+          sections := (c.name,⟨a,target.lma,0,g.align⟩)::e.sections} #[] s.events =
+        some (g.fills.flatMap writes))
+      (used : ctx.spend e (attributes c g) a (finish a g.parts g.padding) = some mem)
       (charged : Script.Load.charge target (finish a g.parts g.padding-a) (g.zero && !e.lld) mem = some banks)
       (stored : Script.Load.store e.loads target (finish a g.parts g.padding-a) g.zero ctx.surveying = some loads)
       (rest : let stop := finish a g.parts g.padding
@@ -159,6 +163,7 @@ private theorem plannedFrom {ctx : Globals} {ps : Pool} {cmds : List Script.Comm
         split at ok <;> try contradiction
         obtain ⟨_,minimum,ok⟩ := Script.bind_ok.mp ok
         obtain ⟨_,storage,ok⟩ := Script.bind_ok.mp ok
+        obtain ⟨_,adjusted,ok⟩ := Script.bind_ok.mp ok
         obtain ⟨addr,position,ok⟩ := Script.bind_ok.mp ok
         obtain ⟨_,valid,ok⟩ := Script.bind_ok.mp ok
         obtain ⟨target,load,ok⟩ := Script.bind_ok.mp ok
@@ -171,7 +176,8 @@ private theorem plannedFrom {ctx : Globals} {ps : Pool} {cmds : List Script.Comm
         cases ok
         obtain ⟨seq,fixed,steps⟩ := ih pass
         refine ⟨by simp only [List.flatMap_cons,List.map_append,seq,picked]; rfl,
-          List.forall_mem_cons.mpr ⟨rfl,fixed⟩,.output absent run picked rfl ?_ minimum position rfl load rfl ?_ used charged stored steps⟩
+          List.forall_mem_cons.mpr ⟨rfl,fixed⟩,.output absent run picked rfl ?_ minimum
+            (of_decide_eq_true (Script.guard_ok adjusted)) position rfl load rfl ?_ (scheduled_fills moves) used charged stored steps⟩
         · intro required q m
           rw [← (Group.attributes m).2.1]
           simpa [required,Group.zero] using Script.guard_ok storage

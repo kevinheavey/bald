@@ -302,6 +302,12 @@ as well as numeric diagnostics and information requests.
 - **Local `NO_STRIP`.** Bald retains local symbols marked `NO_STRIP` under
   garbage collection, including stripped output and partial-to-final links.
   wasm-ld drops them.
+- **Compressed addresses from 2 GiB.** With `--compress-relocations`,
+  wasm-ld 23 writes a wasm32 address of 2 GiB or more as a positive
+  `i32.const`, which is out of range, so the module does not validate. Bald
+  writes the negative constant, as uncompressed code does.
+- **Code offsets in a map file.** wasm-ld 23's map gives code offsets
+  without the code section's header; Bald's are offsets in the file.
 - **Compressed code with retained relocations.** With
   `--compress-relocations --emit-relocs`, both reference linkers emit
   unreadable relocations, in wasm32 and memory64 output alike ("relocations
@@ -320,6 +326,29 @@ as well as numeric diagnostics and information requests.
   (`+`) features into `-r` output, so code that disallows a feature (Clang's
   `-shared-mem` for thread-locals compiled without atomics) links with it
   after a partial link. Bald also writes the `-` features no input uses.
+- **TLS lost by LTO.** Without `--shared-memory`, LTO can leave a thread-local
+  variable in a ThinLTO module or `--lto-partitions` part without functions.
+  LLVM then forgets the `atomics` feature there and emits ordinary data, which
+  other objects still address as TLS. wasm-ld 23 links that into a module that
+  reads the wrong address. Bald then generates the LTO code once more with
+  atomics and bulk memory, as it always does with `--shared-memory`.
+- **Exceptions in LTO code.** Clang's driver does not tell the linker of
+  `-fwasm-exceptions`, and without `-mllvm -wasm-enable-eh` LLVM silently
+  compiles bitcode's `try` blocks into calls that never catch. wasm-ld 23 needs
+  the option. Bald sets it when bitcode names `__gxx_wasm_personality_v0`,
+  unless the option is given.
+- **Used symbols and `--lto-partitions`.** Splitting leaves a module's list of
+  used symbols in one part, which wasm-ld 23 ignores for definitions in the
+  others, so it collects them, such as entries between `__start_` and
+  `__stop_`. Bald keeps them.
+- **Tables in LTO code with assembly.** LLVM leaves out the function table's
+  symbol when a bitcode module has file-scope assembly, and wasm-ld 23 rejects
+  the generated object if it has another table. Bald adds the missing
+  symbol, only for `__indirect_function_table`.
+- **Assembly data in bitcode.** LLVM's symbol table calls data that bitcode's
+  file-scope assembly defines a function. wasm-ld 23 reports "symbol type
+  mismatch" when a native object refers to it before the bitcode; Bald links
+  either order.
 - **PIC TLS without shared memory.** wasm-ld 23 accepts thread-local data in
   `--pie` and `--shared` output without `--shared-memory` but computes wrong
   addresses, so Bald accepts it and differs on purpose. wasm-ld 23 (LLD
@@ -356,9 +385,10 @@ as well as numeric diagnostics and information requests.
   releases with the table32 ABI (Clang 18 here) still index it with an `i32`
   in `call_indirect`, where a table64 takes an `i64`, so that output is not
   valid. Bald keeps a table32
-  for such objects (with the `__table_base32` import in PIC output) and makes
-  a table64 when any input uses the table64 ABI, which is where the two
-  agree.
+  for such code (with the `__table_base32` import in PIC output) and makes
+  a table64 for every other link, which is where the two agree. A table32
+  import alone does not count: newer LLVM still writes one into objects that
+  take function addresses only in data.
 - **`__rodata_start` at address 0.** wasm-ld 23 (LLD 23.1.1) takes a
   `.rodata` segment that starts at address 0 as no start yet, so when the
   output has more than one `.rodata` segment it sets `__rodata_start` to the
@@ -422,7 +452,15 @@ as well as numeric diagnostics and information requests.
   keeps the library's, also over a hidden one (a C++ inline function or
   variable under `-fvisibility=hidden`), whose module-relative address it
   then writes as null. Bald keeps the hidden definition, as both linkers do
-  when the library comes last.
+  when the library comes last, and any weak definition that another object
+  or bitcode file refers to as hidden, or that `-r` output reaches at a
+  module-relative address. That includes thread-local variables, which Clang
+  addresses within the module for all targets but Emscripten; bitcode does
+  not show it, so Bald generates such LTO code again with the definition
+  kept. Without `--shared-memory` it also keeps thread-local definitions that
+  no code refers to, as they could not be imported. A hidden reference that
+  only calls the function leaves no trace in `-r` output, so there both use
+  the library's.
 - **Import attributes of a library's function.** wasm-ld 23 rejects
   references that disagree on an import module or name if it meets both
   before the shared library that defines the function. Bald imports the

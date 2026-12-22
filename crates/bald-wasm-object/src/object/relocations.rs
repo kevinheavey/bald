@@ -73,6 +73,24 @@ impl Relocations {
             Storage::Wide(v) => v.iter().enumerate().filter(|(_, r)| r.kind == 6).for_each(|(i, r)| f(i, r.index)),
         }
     }
+    /// The symbols that code or data reaches at a module-relative address:
+    /// R_WASM_{MEMORY_ADDR,TABLE_INDEX}_REL_SLEB, MEMORY_ADDR_TLS_SLEB and
+    /// their 64-bit forms, and MEMORY_ADDR_LOCREL_I32.
+    pub fn each_module_relative(&self, mut f: impl FnMut(u32)) {
+        let relative = |kind| matches!(kind, 11 | 12 | 17 | 21 | 23 | 24 | 25);
+        match &self.0 {
+            Storage::Compact(v) => v.iter().filter(|r| relative(r.kind)).for_each(|r| f(r.index)),
+            Storage::Wide(v) => v.iter().filter(|r| relative(r.kind)).for_each(|r| f(r.index)),
+        }
+    }
+    /// The symbols that code or data uses as globals, which for a variable is
+    /// its GOT entry: R_WASM_GLOBAL_INDEX_LEB and GLOBAL_INDEX_I32.
+    pub fn each_got(&self, mut f: impl FnMut(u32)) {
+        match &self.0 {
+            Storage::Compact(v) => v.iter().filter(|r| matches!(r.kind, 7 | 13)).for_each(|r| f(r.index)),
+            Storage::Wide(v) => v.iter().filter(|r| matches!(r.kind, 7 | 13)).for_each(|r| f(r.index)),
+        }
+    }
     #[inline]
     pub(crate) fn slice(&self, range: Range<usize>) -> Relocs<'_> {
         match &self.0 {

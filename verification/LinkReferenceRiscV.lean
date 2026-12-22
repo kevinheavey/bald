@@ -72,7 +72,7 @@ def control (align : Nat) (j : Job) (r : Fixup) (l : Layout := layout j) : Resul
 def localTransfer (r : Fixup) (l : Layout) : Fixup :=
   {r with
     code := r.code-localBase, operand := none,
-    addend := (↑(atId l r.owner).address : Int) + r.addend}
+    addend := (↑(atId l (r.islandOwner.getD r.owner)).address : Int) + r.addend}
 
 def encode (align : Nat) (j : Job) (rs : List Fixup) (r : Fixup) (l : Layout := layout j) : ResultOf (List Site) := do
   if r.code == 18 || r.code == 19 then return ← call align j r l
@@ -87,7 +87,12 @@ def encode (align : Nat) (j : Job) (rs : List Fixup) (r : Fixup) (l : Layout := 
   if r.code == 1 then
     need (decide (-2147483648 ≤ dest ∧ dest < 4294967296)) "R_RISCV_32 out of range"
     return [put r.offset (dest % 4294967296).toNat]
-  if r.code == 57 || r.code == 59 then return ← r.relative32 j l
+  if r.code == 57 then return ← r.relative32 j l
+  if r.code == 59 then
+    -- A missing weak PLT target contributes no displacement, even
+    -- when the table itself is more than 2 GiB from address zero.
+    let row := if unresolvedWeak j r then r.withBase pc else r
+    return ← row.relative32 j l
   if r.code == 41 then return ← r.slotRelative j l
   if arithmetic r.code || r.code == 60 || r.code == 61 then return ← data j r l
   need (pc % align == 0) "unaligned RISC-V instruction"
@@ -122,10 +127,11 @@ def solve (align : Nat) (j : Job) (rs : List Fixup) (choices : List Edit) : Resu
   need (decide (Supported out)) "invalid executable entry or load limit"
   Returns.feasible align j rs out
   need (footprint out + saving edits == footprint j) "inconsistent relaxation size"
+  need (checkLocations j rs placed edits) "inconsistent RISC-V placement bounds"
   return ⟨choices,edits,out⟩
 
 def settle (align : Nat) (j : Job) (rs : List Fixup) (choices : List Edit) : ResultOf Job := do
-  return (← optimizeFrom (solve align j rs) rs choices).output
+  return (← optimizeFrom (solve align j rs) rs choices (windows j rs)).output
 
 /-- ELF64 permits all four floating-point ABIs. RVE is ELF32 only.
 RVC is accumulated across selected objects, while float ABI and TSO
@@ -144,7 +150,7 @@ def backend (flags : Nat) (relax : Bool) (gp : Bool := false) : Backend where
   ialign := if flags % 2 == 1 then 2 else 4
   width := width
   compose := compose
-  span code a b start room :=
+  span code _ a b start room :=
     if code == 43 then alignmentWidth a b start room
     else if code == 60 || code == 61 then ulebWidth b start room
     else width code

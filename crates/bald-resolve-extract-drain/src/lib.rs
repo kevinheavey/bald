@@ -264,11 +264,20 @@ where
         let entry = queue[position];
         let (key, archive) = (entry.entry.key(), order.archive_start(entry.target()));
         if entry.upgrade_common && chosen.map_walk.skipped(key, entry.target()) {
-            if order.grouped(entry.target())
-                && chosen.group_passes.active()
-                && entry.definition_state(lazy) == Definition::Common
-            {
-                pending.push((visit.next_group_pass(), 0), entry.target(), position);
+            if entry.definition_state(lazy) == Definition::Common {
+                // Another archive's definition may still come: a later one's,
+                // or on the group's next pass that of any in the group.
+                let again = order.grouped(entry.target()) && chosen.group_passes.active();
+                let same = again.then(|| (visit.next_group_pass(), entry.member));
+                let next = lazy.strong_providers(entry.entry).filter_map(|member| {
+                    let next = order.next_visit(member.index(), visit);
+                    let ahead = next > visit && (again || next.group_pass().1 <= visit.group_pass().1);
+                    ahead.then_some((next, Some(member)))
+                });
+                if let Some((next, member)) = next.chain(same).min_by_key(|&(next, _)| next) {
+                    queue[position].member = member;
+                    pending.push((next, 0), queue[position].target(), position);
+                }
             }
             continue;
         }

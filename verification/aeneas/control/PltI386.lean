@@ -12,8 +12,9 @@ open Control_bald_output_dyn_tables (data_fn_splitWrite fn_splitWrite)
 namespace PltI386
 set_option maxRecDepth 8192
 
-private def opcodes (t : Table) (push jump : Nat) (p j : String) : Option (List Int) := do
-  return [← literal t push p .u8, ← literal t jump j .u8]
+private def opcodes (t : Table) (push jump : Nat) (p j : Nat) : Option (List Int) := do
+  let byte := fun pc ref => byteStore t pc (ElfExpr.reg ref) (ElfExpr.reg (ref+1)) (ElfExpr.reg (ref+2))
+  return [← byte push p, ← byte jump j]
 
 private def entryWords (bytes ops fields : List Int) : Option (List Int) := do
   let [a,b] := bytes | none
@@ -23,11 +24,11 @@ private def entryWords (bytes ops fields : List Int) : Option (List Int) := do
 
 def classic (t template : Table) (pic : Bool) (got i plt : Nat) : Option (List Int) := do
   let bytes ← literals template "_1" .u8
-  let ops ← opcodes t 35 36 "(*_1)[copy _178]" "(*_1)[copy _191]"
+  let ops ← opcodes t 35 37 178 193
   let fields ← wordsAt t [("(*_3).addr",plt),("(*_4).addr",got),("_109",i)]
     [(24,[111,115,114,116,113,117,112,118,110,122,121,123,120,124,119,126,127,128,125]),
-     if pic then (29,[158,157]) else (33,[177,176]),(35,[189,188,190,187,186]),
-     (36,[202,201,205,204,206,203,207,200,199])] [if pic then 157 else 176,186,199]
+     if pic then (29,[158,157]) else (33,[177,176]),(36,[191,190,192,189,188]),
+     (38,[206,205,209,208,210,207,211,204,203])] [if pic then 157 else 176,188,203]
   entryWords bytes ops fields
 
 private def indirect (t : Table) (bb : Nat) (p : String) (e : Observe.Math.Env) :
@@ -37,20 +38,20 @@ private def indirect (t : Table) (bb : Nat) (p : String) (e : Observe.Math.Env) 
 
 def merged (t : Table) (pic : Bool) (got i : Nat) : Option (List Int) := do
   let bytes ← indirect t 35 "_124" (← run t [] [(if pic then 33 else 34,[125])])
-  let ops ← opcodes t 42 43 "(*_1)[copy _153]" "(*_1)[copy _165]"
+  let ops ← opcodes t 42 44 153 167
   let fields ← wordsAt t [("(*_4).addr",got),("_80",i),("_81",16+32*i)]
     [(29,[95,94,96,93,97,92]),if pic then (37,[134,132]) else (38,[136,137,138,135,132]),
-     (42,[163,164,162,161]),(43,[177,178,176,175,179,174,173])] [132,161,173]
+     (43,[165,166,164,163]),(45,[181,182,180,179,183,178,177])] [132,163,177]
   entryWords bytes ops fields
 
 def separate (t : Table) (pic : Bool) (got i plt : Nat) : Option (List Int) := do
   let bytes ← indirect t 65 "_212" (← run t [] [(if pic then 63 else 64,[213])])
-  let ops ← opcodes t 85 89 "(*_1)[copy _271]" "(*_1)[copy _285]"
+  let ops ← opcodes t 85 90 271 287
   let fields ← wordsAt t [("(*_8).addr",plt),("(*_9).addr",got),("_150",i),("_37",4)]
     [(53,[153,152,156,157,155,159,160,158,161,154,169,172,173,171,174,175,170,176,168]),
      if pic then (70,[224,225,223,226,227,216]) else (71,[216]),
-     (73,[234,233]),(85,[281]),(87,[282]),(88,[284,280,279]),(89,[295,297,298,296,294]),
-     (90,[293])] [233,279,293]
+     (73,[234,233]),(86,[283]),(88,[284]),(89,[286,282,281]),(91,[299,301,302,300,298]),
+     (92,[297])] [233,281,297]
   entryWords bytes ops fields
 
 private def edge (t : Table) (entry : Nat) (e : Observe.Math.Env) (i opcode : Nat) :

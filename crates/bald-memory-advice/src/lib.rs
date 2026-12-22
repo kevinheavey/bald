@@ -30,6 +30,14 @@ pub fn keep_thp_off() {
     THP_OFF.store(true, Ordering::Relaxed);
 }
 
+/// Turn transparent huge pages off for this process and keep them so, as
+/// [`keep_thp_off`]: for an entry point that owns its process.
+#[cfg(target_os = "linux")]
+pub fn turn_thp_off() {
+    let _ = nix::sys::prctl::set_thp_disable(true);
+    keep_thp_off();
+}
+
 /// Pass `true` while ELF reads and resolves inputs to let the allocator
 /// use huge pages for dense metadata. Bald's own advice stays off.
 /// Pass `false` to restore the restriction from [`keep_thp_off`].

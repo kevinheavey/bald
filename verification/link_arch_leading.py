@@ -230,6 +230,43 @@ second:
         audit_damage(args.ref, inputs, raw, [at(raw, x) for x in (pc-32, pc, body, body+8)])
     if qemu := shutil.which("qemu-aarch64"):
         execute(qemu, "leading-private", 42)
+    # The ADR crosses the test. Keep it with its target by placing
+    # the guard before the packed word containing the ADR and NOP.
+    for op in ["tbz", "tbnz"]:
+        obj = assemble(args.clang, "aarch64", "leading-cross-" + op, f"""
+    .space 32768
+.globl _start,marker,site
+_start:
+    mov w0,#42
+    mov w8,#93
+marker:
+    nop
+    adr x10,.Lnext
+site:
+    {op} w0,#1,finish
+    nop
+.Lnext:
+    adr x11,.Lnext
+    cmp x10,x11
+    b.ne .Lbad
+    svc #0
+.Lbad:
+    brk #0
+    .space 32768
+""")
+        inputs = [*options, obj, dest]
+        name = "leading-cross-" + op
+        raw, labels = reference(args.ref, name, 183, inputs)
+        mark, pc = labels["marker"], labels["site"]
+        require(mark == labels["_start"]+40 and pc == mark+8 and
+                target(raw, mark-32) == mark and via(raw, pc, 14) == mark-16,
+                "missed earlier AArch64 cut")
+        require(word(raw, mark+4) == 0x1000006a, "changed raw ADR")
+        Path("cross-stripped").write_bytes(stripped(raw))
+        run(args.ref, "--audit-stripped", "cross-stripped", *inputs)
+        audit_damage(args.ref, inputs, raw, [at(raw, a) for a in (mark-32, mark-16, mark+4, pc)])
+        if qemu := shutil.which("qemu-aarch64"):
+            execute(qemu, name, 42)
     print("AArch64 interior tests, conditional returns and long transfers passed")
 
 

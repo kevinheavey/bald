@@ -19,6 +19,24 @@ def absent (ps : List Part) (k : Family) :=
 def prior (ps : List Part) (k : Family) :=
   ((ps.filter fun p => (family p.name).any fun f => f.rank < k.rank).map Part.size).sum
 
+def initial (ps : List Part) :=
+  ps.filter fun p => p.name == LinkReserved.ascii ".init" && startup p.name p.flags
+
+def textParts (ps : List Part) :=
+  ps.filter fun p => p.size != 0 && partPermissions p == 5 &&
+    (p.name == LinkReserved.ascii ".text" || (LinkReserved.ascii ".text.").isPrefixOf p.name)
+
+/-- With a leading .init, Bald in LLD mode can name the first
+byte of .text. Include padding between the startup fragments and
+round their end up to the text alignment. -/
+def textOffset (ps : List Part) :=
+  let align := (textParts ps).foldl (fun n p => max n p.alignment) 1
+  Packing.roundTo align (Packing.finish 0 (initial ps) [])
+
+def offset (ps : List Part) (k : Family) : ArrayAnchor → Nat
+  | .afterInit => textOffset ps
+  | _ => prior ps k
+
 structure Spec where
   family : Family
   stop : Bool
@@ -38,7 +56,7 @@ def candidates (r : Request) (i : Input) (parts : List Part) : List Spec :=
   if r.options.script.isSome then [] else
   let ps := SectionBounds.surviving i parts
   ([Family.preinit,.init,.fini].filter (absent ps)).flatMap fun k =>
-    [false,true].map fun stop => ⟨k,stop,r.arrayAnchor,prior ps k⟩
+    [false,true].map fun stop => ⟨k,stop,r.arrayAnchor,offset ps k r.arrayAnchor⟩
 
 /-- Without a writable load, GNU ld's default script advances to the
 read-only page after text. DATA_SEGMENT_ALIGN can use the next page
@@ -62,6 +80,7 @@ def value (programs : List Program) (z : Spec) : Nat :=
   let base := fun flag => (ls.find? (fun p => p.flags &&& flag != 0)).map (·.segment.vaddr)
   match z.anchor with
   | .code => (base 1).getD 0
+  | .afterInit => (base 1).getD 0 + z.offset
   | .header => ((headerLoad ls).map (·.segment.vaddr)).getD 0
   | .data => (base 2).getD (dataPage ls) + z.offset
 

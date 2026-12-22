@@ -428,6 +428,103 @@ fn dense_branch_batches_split_before_exhausting_thunk_space() {
     }
 }
 
+/// `big` is longer than a branch reaches, so the veneers of the calls before
+/// it and those of the call at its start both go right before it. A linker script's two groups there shared one address, and `_start`
+/// ran `big`'s veneer.
+#[test]
+fn scripted_veneer_groups_before_one_long_input_do_not_overlap() {
+    skip_unless!(tools(), "skipping: tools unavailable");
+    let t = A::new();
+    let o = t.cc(
+        "long.s",
+        r#"
+    .section .text.start,"ax"
+    .globl _start
+_start:
+    bl first
+    bl big
+    mov x8, #93
+    svc #0
+    .section .text.big,"ax"
+big:
+    mov x19, x30
+    bl second
+    ret x19
+    .space 0x8000
+    .section .text.far,"ax"
+first:
+    mov x0, #40
+    ret
+second:
+    add x0, x0, #2
+    ret
+"#,
+    );
+    for (name, body) in [
+        ("plain", "*(.text.start) *(.text.big) *(.text.far)"),
+        ("align", "*(.text.start) . = ALIGN(4096); *(.text.big) *(.text.far)"),
+    ] {
+        let script =
+            write_fixture(t.path(&format!("{name}.ld")), format!("SECTIONS {{ . = 0x400000; .text : {{ {body} }} }}"));
+        let exe = t.path(name);
+        let out = link_with_range(&exe, &[&o, "-T".as_ref(), &script], 0x4000);
+        assert!(out.status.success(), "{name}: {}", String::from_utf8_lossy(&out.stderr));
+        if Command::new("qemu-aarch64").arg("--version").output().is_ok() {
+            assert_eq!(Command::new("qemu-aarch64").arg(&exe).status().unwrap().code(), Some(42), "{name}");
+        }
+    }
+}
+
+/// `_start`'s veneer goes before a full ALIGN, which then takes a whole
+/// further boundary and carries `site` out of reach of `leaf`, by more than
+/// the veneer's own size. bald stopped with an internal error; GNU ld and
+/// lld link this (at the real range, with an `ALIGN(0x200000)`).
+#[test]
+fn script_alignment_past_a_veneer_lengthens_branches() {
+    skip_unless!(tools(), "skipping: tools unavailable");
+    let t = A::new();
+    let o = t.cc(
+        "aligned.s",
+        r#"
+    .section .text.start,"ax"
+    .globl _start
+_start:
+    b go
+leaf:
+    add x0, x0, #20
+    ret
+go: mov x0, #0
+    bl site
+    bl last
+    mov x8, #93
+    svc #0
+    .section .text.fill,"ax"
+    .space 0x1000 - 0x20
+    .section .text.site,"ax"
+site:
+    mov x19, x30
+    bl leaf
+    ret x19
+    .section .text.last,"ax"
+last:
+    add x0, x0, #22
+    ret
+"#,
+    );
+    let script = write_fixture(
+        t.path("aligned.ld"),
+        "SECTIONS { . = 0x400000; .text : { *(.text.start) *(.text.fill) . = ALIGN(0x1000);\n\
+         . += 0x3e800; *(.text.site) . += 0x40000; *(.text.last) } }",
+    );
+    let exe = t.path("aligned");
+    let out = link_with_range(&exe, &[&o, "-T".as_ref(), &script], 0x40000);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(veneers(&exe).values().any(|&target| target == sym_addr(&exe, "leaf")));
+    if Command::new("qemu-aarch64").arg("--version").output().is_ok() {
+        assert_eq!(Command::new("qemu-aarch64").arg(&exe).status().unwrap().code(), Some(42));
+    }
+}
+
 /// Firmware scripts end the text with `. = ALIGN(8); _etext = .;` and copy
 /// what follows from `_etext`: a veneer after the last input section goes
 /// before those trailing assignments, as GNU ld places its stubs, where it

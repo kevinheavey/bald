@@ -141,17 +141,19 @@ theorem exact_rows {inputs p idx b f s}
   constructor
   · intro m
     obtain ⟨t,atTable,j⟩ := List.mem_flatMap.mp m
-    obtain ⟨i,mi,rfl⟩ := List.mem_map.mp j
     have ht := valid t atTable
     simp only [Bool.and_eq_true,beq_iff_eq] at ht
     obtain ⟨⟨⟨kind,width⟩,size⟩,link⟩ := ht
+    simp only [kind,beq_self_eq_true,ite_true] at j
+    obtain ⟨i,mi,rfl⟩ := List.mem_map.mp j
     have table := List.mem_filter.mp atTable
     have raw := extent file table.1 (.inr (.inl kind))
     have inside := List.mem_range.mp mi
-    exact ⟨by omega,t,table.1,kind,by simpa [kind] using table.2,link,width,size,i,inside,rfl⟩
+    exact ⟨by omega,t,table.1,kind,by simpa [Section.relocations,kind] using table.2,link,width,size,i,inside,rfl⟩
   · rintro ⟨_,t,mem,kind,info,_,_,_,i,bound,rfl⟩
-    exact List.mem_flatMap.mpr ⟨t,List.mem_filter.mpr ⟨mem,by simp [kind,info]⟩,
-      List.mem_map.mpr ⟨i,List.mem_range.mpr bound,rfl⟩⟩
+    refine List.mem_flatMap.mpr ⟨t,List.mem_filter.mpr ⟨mem,by simp [Section.relocations,kind,info]⟩,?_⟩
+    simp only [kind,beq_self_eq_true,ite_true]
+    exact List.mem_map.mpr ⟨i,List.mem_range.mpr bound,rfl⟩
 
 theorem Rows.record {idx b f s id rs} (rows : Rows idx b f s id rs)
     {a : Site} (mem : a ∈ rs) :
@@ -171,14 +173,14 @@ inductive Records (b : ByteArray) (f : FileInfo) (sec : Section) (idx id : Nat) 
   | nil : Records b f sec idx id [] []
   | marker {pos ps rs} : Rela b f sec pos → skipRow b sec pos = true →
       Records b f sec idx id ps rs → Records b f sec idx id (pos :: ps) rs
-  | cons {pos a ps rs} : (Rela b f sec pos ∧ Record idx b f id pos a) →
+  | cons {pos a ps rs} : (Rela b f sec pos ∧ RecordAt (LinkLegacy.destination b f sec pos) idx b f id pos a) →
       Records b f sec idx id ps rs → Records b f sec idx id (pos :: ps) (a :: rs)
 
 private theorem records {ps : List Nat} {rs : List Site}
     (physical : ∀ pos ∈ ps, Rela b f sec pos)
     (len : rs.length = (activeRows b sec ps).length)
     (each : ∀ (i pos : Nat), (activeRows b sec ps)[i]? = some pos →
-      ∃ a, rs[i]? = some a ∧ Record idx b f id pos a) :
+      ∃ a, rs[i]? = some a ∧ RecordAt (LinkLegacy.destination b f sec pos) idx b f id pos a) :
     Records b f sec idx id ps rs := by
   induction ps generalizing rs with
   | nil =>
@@ -205,13 +207,11 @@ private theorem records {ps : List Nat} {rs : List Site}
         exact .cons ⟨valid,row⟩ (ih more (Nat.succ.inj len) (fun i p atPos => by
           simpa using each (i+1) p (by simpa using atPos)))
 
-theorem Rows.ordered {rs : List Site} (rows : Rows idx b f sec id rs)
-    (direct : LinkLegacy.reversed b f sec = false) :
+theorem Rows.ordered {rs : List Site} (rows : Rows idx b f sec id rs) :
     Records b f sec idx id (rowOffsets f sec) rs :=
-  records (fun pos m => (rows.1 pos).mp m) rows.2.1 (by
-    simpa only [LinkLegacy.destination,direct,Bool.and_false,Bool.false_eq_true,ite_false] using rows.2.2)
+  records (fun pos m => (rows.1 pos).mp m) rows.2.1 rows.2.2
 
-theorem Record.active {pos a} (row : Record idx b f id pos a) :
+theorem RecordAt.active {dst pos a} (row : RecordAt dst idx b f id pos a) :
     skipRow b sec pos = false := by
   have k : kindOf (number b (pos+8) 4) = .ok a.kind := by
     rcases row with ⟨_,_,_,h,_⟩ | ⟨_,_,_,_,_,h,_⟩ <;> exact h

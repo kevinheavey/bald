@@ -30,6 +30,8 @@ of overlay sizes, `packed` proves the final address is the start plus
 the largest member. `member` and `separated` give common virtual addresses
 and consecutive load ranges in input order. `loadEnd` proves the LLD
 separate load cursor calculation even when an inherited load address differs.
+The [reference linker](link-reference.md#rom-overlays) uses the same
+member locations to construct and audit static ROM overlays.
 
 [DynRegionPhdr](../verification/DynRegionPhdr.lean) resolves membership,
 including repeated declaration names, explicit tags and inherited tags.

@@ -42,8 +42,42 @@ impl Tags {
                     }
                 }
             }
+            tags.drop_disputed(files, resolution)?;
         }
         Ok(tags)
+    }
+    /// An object that mentions a global without recording it was compiled to
+    /// reach it untagged, and would fault were it tagged: tag only the globals
+    /// every object that mentions them records, as LLD does.
+    fn drop_disputed(&mut self, files: &[FileRef<'_>], resolution: &Resolution<'_>) -> Result<()> {
+        if self.is_empty() {
+            return Ok(());
+        }
+        // Per global, the objects that mention it less those that record it.
+        let mut untagged = vec![0u32; resolution.globals.len()];
+        for (file, globals) in files.iter().zip(&resolution.file_globals) {
+            let recorded = if file.name_flags.memtag() { crate::symbol_bits(file)? } else { Vec::new() };
+            let recorded = recorded.get(file.first_global..).unwrap_or_default();
+            for (slot, global) in globals.iter().enumerate() {
+                if let Some(count) = untagged.get_mut(global.index()) {
+                    *count += u32::from(!recorded.get(slot).copied().unwrap_or(false));
+                }
+            }
+        }
+        let before = self.symbols.len();
+        self.symbols.retain(|&id| {
+            let Some(slot) = id.sym.index().checked_sub(files[id.file.index()].first_global) else { return true };
+            untagged[resolution.file_globals[id.file.index()][slot].index()] == 0
+        });
+        if self.symbols.len() < before {
+            self.bits.iter_mut().for_each(Vec::clear);
+            for id in &self.symbols {
+                let bits = &mut self.bits[id.file.index()];
+                bits.resize(files[id.file.index()].symbols.len(), false);
+                bits[id.sym.index()] = true;
+            }
+        }
+        Ok(())
     }
     #[inline]
     fn extend_records<const LIVE: bool>(

@@ -18,8 +18,8 @@ pub fn target_of(gidx: Option<GlobalId>, target: InputSymbolId) -> GotTarget {
         None => GotTarget::local(target.file, target.sym),
     }
 }
-/// GNU PIE calls to hidden definitions record the global, caller and localization flag.
-pub type HiddenCalls = Option<Box<Vec<(GlobalId, InputSymbolId, bool)>>>;
+/// GNU PIE calls to hidden definitions record the global and the caller.
+pub type HiddenCalls = Option<Box<Vec<(GlobalId, InputSymbolId)>>>;
 
 /// Per-file demands discovered while streaming allocated relocations.
 pub struct ScanResult {
@@ -828,7 +828,7 @@ pub fn record_hidden_call(
     {
         let global = &cx.resolution.globals[id.index()];
         if matches!(global.visibility(), 1 | 2) && matches!(global.def, Definition::Section(_)) {
-            calls.get_or_insert_with(Default::default).push((id, target.1, false));
+            calls.get_or_insert_with(Default::default).push((id, target.1));
         }
     }
 }

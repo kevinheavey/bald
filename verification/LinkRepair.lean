@@ -29,6 +29,14 @@ private theorem diff (x y : Int) :
     (x % modulus - y % modulus) % modulus = (x - y) % modulus := by
   exact (Int.sub_emod x y modulus).symm
 
+private theorem trunc8 (x : Int) : (x % modulus) % 256 = x % 256 := by
+  unfold modulus
+  omega
+
+private theorem trunc16 (x : Int) : (x % modulus) % 65536 = x % 65536 := by
+  unfold modulus
+  omega
+
 private theorem trunc (x : Int) : (x % modulus) % 4294967296 = x % 4294967296 := by
   unfold modulus
   omega
@@ -47,7 +55,8 @@ theorem writer (k : Kind) (other : k ≠ .literal) (loc len base offset symbol :
     simp only [Mir.run, Field.expression, Field.write, Field.base, Field.width, Kind.form,
       Form.bits, Form.width, Int.natCast_add, Int.sub_zero, diff, signed, unsigned]
   all_goals simp only [show (256 : Int)^4 = 4294967296 by decide,
-    show (256 : Int)^8 = modulus by decide, trunc, Int.emod_emod, Form.admit]
+    show (256 : Int)^8 = modulus by decide, show (256 : Int)^2 = 65536 by decide,
+    show (256 : Int)^1 = 256 by decide, trunc, trunc8, trunc16, Int.emod_emod, Form.admit, signed_mod]
   all_goals rfl
 
 /-- Use the suffix of the file starting at the field as the writable

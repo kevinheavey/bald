@@ -1,10 +1,11 @@
 use bald_fast_relink_plan::ForeignChanges;
 use bald_input_load::InputContext;
 use bald_macho_incr_state::StateView;
+use bald_macho_input::MachoObject;
 use bald_macho_patch_snapshot::loading::Loading;
 use bald_macho_patch_snapshot::providers::Providers;
 use bald_macho_patch_snapshot::record::{member_name, selection_digest};
-use bald_macho_patch_snapshot::{MemberKind, Snapshot};
+use bald_macho_patch_snapshot::{FileRecord, MemberKind, Snapshot};
 
 mod churn;
 pub mod selection;
@@ -133,6 +134,73 @@ pub fn check_archive_imports(
             if found {
                 return Err("a newly needed name has an archive provider; selection must be replanned".into());
             }
+        }
+    }
+    Ok(())
+}
+
+/// Refuse a new reference to a name another object defines where an archive
+/// before that object has a member the link left out that defines it too: a
+/// full link loads the member as soon as it has read the archive and the
+/// reference, and then finds the object's definition a second one.
+fn check_new_references(
+    state: &StateView<'_>,
+    snapshot: &Snapshot,
+    archives: &[(String, Vec<ArchiveMember>)],
+    changed: &[Changed],
+    parsed: &[MachoObject<'_>],
+) -> Result<(), String> {
+    let unlinked = |kind: &MemberKind| matches!(kind, MemberKind::Unlinked { .. });
+    let lazy = |file: &FileRecord| file.archive && file.members.iter().any(|m| unlinked(&m.kind));
+    let Some(first) = snapshot.files.iter().position(lazy) else { return Ok(()) };
+    let mut wanted: rustc_hash::FxHashMap<u64, (&str, usize)> = rustc_hash::FxHashMap::default();
+    for (changed, object) in changed.iter().zip(parsed) {
+        let known: rustc_hash::FxHashSet<usize> =
+            if changed.index < state.object_count() { state.refs(changed.index).collect() } else { Default::default() };
+        for symbol in object.symbols.iter().filter(|s| !s.is_stab() && s.is_ext() && s.is_undef()) {
+            let Some(global) = state.global_index_bytes(object.sym_name(symbol)).filter(|g| !known.contains(g)) else {
+                continue;
+            };
+            let global = state.global_at(global);
+            let Some(definer) = global.definer.map(bald_id::NonMaxU32::index).filter(|&d| d < state.object_count())
+            else {
+                continue;
+            };
+            wanted.insert(bald_input_fingerprint::probe_hash(global.name.as_bytes()), (global.name, definer));
+        }
+    }
+    if wanted.is_empty() {
+        return Ok(());
+    }
+    // Where the link read the file each object is in.
+    let mut places: rustc_hash::FxHashMap<&str, usize> = rustc_hash::FxHashMap::default();
+    for (at, file) in snapshot.files.iter().enumerate() {
+        places.entry(file.path.as_str()).or_insert(at);
+    }
+    let place = |object: usize| {
+        let name = state.object_name(object);
+        let archive = || name.strip_suffix(')').and_then(|rest| rest.split_once('(')).map(|(archive, _)| archive);
+        places.get(name).or_else(|| places.get(archive()?)).copied().unwrap_or(usize::MAX)
+    };
+    wanted.retain(|_, &mut (_, definer)| place(definer) >= first);
+    if wanted.is_empty() {
+        return Ok(());
+    }
+    for (at, file) in snapshot.files.iter().enumerate().skip(first).filter(|(_, file)| lazy(file)) {
+        let current = archives.iter().find(|(path, _)| *path == file.path).map(|(_, members)| members);
+        let providers: Vec<&Providers> = match current {
+            Some(members) => (members.iter())
+                .filter(|member| member.recorded.is_none_or(|index| unlinked(&file.members[index].kind)))
+                .map(|member| &member.providers)
+                .collect(),
+            None => file.members.iter().filter(|member| unlinked(&member.kind)).map(|m| &m.providers).collect(),
+        };
+        // An archive read after the definition offers nothing for its name.
+        let hit = (providers.iter().flat_map(|p| p.as_slice()))
+            .filter_map(|key| wanted.get(key))
+            .find(|&&(_, definer)| at <= place(definer));
+        if let Some((name, _)) = hit {
+            return Err(format!("a new reference to {name} may select an archive member the link left out"));
         }
     }
     Ok(())

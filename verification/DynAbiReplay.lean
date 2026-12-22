@@ -64,7 +64,9 @@ private def checkFile (b : ByteArray) (probe : List Nat) : Except String Unit :=
     "expected two ordinary relocations"
   let base ← offset b ss (← get ts tag) (2*size)
   let unit := if small then 256 else 2^32
-  let ext : Symbol := ⟨[1],chars "external",0,false,false,0,none,false,false,true,false,false⟩
+  let ext : Symbol :=
+    {owner := [1], name := chars "external", addr := 0, defined := false, weak := false,
+     visibility := 0, versionName := none, hiddenVersion := false, noVersions := true}
   let rows := (List.range 2).map fun i =>
     let p := base+i*size
     let info := u (p+w) w

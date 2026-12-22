@@ -205,9 +205,9 @@ connects both programs to the actual physical fields. The fresh link
 still checks whether the old bytes inside the holes are valid.
 
 [The native test](../verification/link_decision_history.py) checks six
-ordinary cache patches after a cold link. It found 24 comparisons,
+ordinary cache patches after a cold link. It found 30 comparisons,
 including executable data, a suffix-only change, eight selected runs
-and both nine and ten changes. It checked 84 complete live sections
+and both nine and ten changes. It checked 91 complete live sections
 at the Bald and fresh Lean placements. Negative controls change a
 comparison operand, forge a skipped section, drop a verdict, keep
 a ninth change on the bounded path or switch the cache layout flag.
@@ -230,6 +230,102 @@ union or gap vector and untouched tail through Rust's `restore`.
 These statements are about the actual branches on the supplied
 records. They leave fingerprint production, the identity of deferred
 tables and the additional admission checks for resize to the caller.
+
+### Reading the section cache
+
+Three flag bits encode a single comparison mode. A row with multiple
+mode bits could pass the length checks for an ignored section while
+the selection function treated it as hashed. The decoder now rejects
+those rows. [The regression](../crates/bald-input-cache-fingerprint/tests/patch_blob.rs)
+tries all 256 flag bytes between two hashed rows. It also checks the
+sparse offsets before and after every accepted mode.
+
+[The flag proof](../verification/aeneas/LinkBuilderCache.lean)
+computes Rust's result for every byte and for an absent index.
+[The size-word check](../verification/aeneas/LinkBuilderPrevious.lean)
+excludes precisely the conflicting patterns. For supported flags it
+agrees with the sparse size and hash columns. The assembled previous
+record uses the same index for all four fields.
+[The offset proof](../verification/aeneas/LinkBuilderOffsets.lean)
+checks both sparse slot lookups and their missing-index exits,
+including a section with only one hash. Each nonzero slot names the
+eight-byte word at its one-based index. Ordered slots cannot overlap.
+This uses the width of Rust `u64` and assumes that the offsets fit on
+the host. The proofs start from the decoded blob view. They do not
+establish the integrity of the entire cache.
+
+[The file builder](../verification/aeneas/LinkBuilderFile.lean)
+checks the control flow of `build_patch_file` through decoding,
+fingerprinting, the architecture, count, header, string and aggregate
+guards, iterator initialization and the return with no deferred work.
+[Each section](../verification/aeneas/LinkBuilderIteration.lean) takes
+the next window union and the indexed previous record. The proof checks
+the size cursor, both back edges, missing data exits, the mark in the
+patch bitmap and the arguments of the constructed operation. An
+unplaced change refreshes hashes without issuing an output.
+[Ten closures](../verification/aeneas/LinkBuilderCallbacks.lean)
+check both cache policies, the comparison and table arguments, and
+the filters, addresses and values of the hash notes. The two promoted
+comparison modes are checked against their Rust source expressions.
+These control checks use normal returns and standard iterator and
+collection behavior. The copy branch covers equal slots without
+deletions. Deferred work and resize have other branches.
+
+### From changed files to publication
+
+[The candidate proof](../verification/aeneas/LinkCandidateFiles.lean)
+takes the before and after object files, a lookup of predecessor
+blobs, and the decoder, fingerprint and aggregate functions. It
+checks the file guards and enumerates every section of every changed
+object in order. A [row](../verification/aeneas/LinkCandidatePrepare.lean)
+must either justify a skip from the old record and new fingerprint
+alone or supply a placed, unrelaxed ordinary section. In particular a
+matching output comparison still has to read the old mapping.
+
+[The audit](../verification/aeneas/LinkCandidateReplay.lean) checks that
+these inputs reproduce the independent forecast's bodies. This includes
+the exact source bytes, windows, executable bits and hash comparisons.
+Success establishes the input encoding for the translated Rust functions
+and every ordered store. Every permutation of split writes gives the
+forecast file. For a nonempty window-only program,
+[the direct theorem](../verification/aeneas/LinkCandidateDirect.lean)
+also derives acceptance by the validator and the unique publication
+result for each choice of service outcomes. It allows the two sorts
+to differ. The proof assumes the blob and fingerprint services, the
+host capacity bound and successful forecast. It needs no observed
+section decisions, validation result, queue or successor file.
+
+[The projection](../verification/aeneas/LinkCandidateProjection.lean)
+matches the two readers at the level of raw records, before either
+selects a section. The contract covers the bytes, extents, flags,
+fingerprints, windows, table identities, placements and sparse hash
+addresses in file and section order. It assumes the x86-64 case without
+deletions and representable, nonzero stored hash offsets.
+[The alignment theorem](../verification/aeneas/LinkCandidateAligned.lean)
+then derives the builder audit from the standalone cache check.
+
+[The execution proof](../verification/aeneas/LinkCandidateExecute.lean)
+uses those records for both the ordered output writes and the
+[hash notes](../verification/aeneas/LinkCandidateNotes.lean) of a
+successful repair. Hash offsets come from the translated Rust lookup.
+Both an absent field and a matching hash suppress a note. The absolute
+offsets fit the host. [Publication](../verification/aeneas/LinkCandidatePublication.lean)
+adds the window validator, mutation route and agreement with a separate
+fresh link. The raw-record contract specifies the services that the
+native differential tests exercise. It leaves decoding, hashing and
+the system calls outside the theorem.
+
+[The general publication theorem](../verification/aeneas/LinkCandidateCombined.lean)
+covers every decision supported by this forecast, including mixed and
+empty plans. It derives the validator's reply from the cache and object
+files, then [passes the returned operations](../verification/aeneas/LinkValidationPublication.lean)
+to commit. It allows different sorts for validation and worker
+selection. The unique result includes the mapping if written, worker
+decision, ranges forwarded to publication and digests, discard request
+and cache commit decision. On a clean skip the old file is already
+the forecast. In each case the forecast agrees with the independently
+audited fresh Lean link. Service outcomes and allocation success
+remain assumptions. A failure after mutation can still require cleanup.
 
 ### From the Rust comparison to the published fields
 
@@ -326,7 +422,7 @@ conditional on the projections matching. It does not reconstruct the
 native cache.
 
 [The driver](../verification/link_patch_forecast.py) runs before either
-Bald invocation. The ordinary-cache fixture predicts 45 writes over six
+Bald invocation. The ordinary-cache fixture predicts 49 writes over six
 edits. The incremental fixture predicts 35 writes over seven edits,
 including changing both callers and the provider together, then no
 writes on a null hit. For both cache modes the entire file must match
@@ -335,10 +431,37 @@ independent expansion of the validated native plan. Four controls
 supply an incorrect input history, stale relocated or literal bytes,
 or an edit inside a protected operand.
 
-This is a same-size body predictor for the direct static commands in
-the two fixtures. It uses byte equality as the expected cache hit for
-a hashed section. It neither computes the native hash nor predicts
-route selection, general metadata writes or the full cache state.
+The independent forecast uses byte equality as the expected hash hit.
+A [second check](../verification/LinkPatchCached.lean) starts with
+the actual predecessor cache. It runs before either link too.
+[The Rust reader](../verification/link_patch_inputs.rs) uses the
+production patch decoder, fingerprint function with the previous
+window proofs, and aggregate hash. It receives checksum-checked patch
+blobs and the current objects. It has no output file argument and
+never runs a comparison or a patch.
+
+[Lean](../verification/LinkPatchRecords.lean) reads the original cache
+by key and record position. It independently locates each size, hash
+and placement job, checks these against Rust, and checks the shape and
+aggregate guards. It uses the actual old and new hashes to select
+comparisons. The complete list, including unchanged candidates and
+the raw bytes under every relocation, must match the independent
+forecast. [Merging touching intervals](../verification/LinkPatchUnion.lean)
+preserves exactly the protected bytes. Two adjacent quadwords with
+one changed gap therefore exercise the single-window branch.
+
+[The refresh proof](../verification/LinkPatchRefreshProofs.lean)
+connects the selected bodies to fresh agreement and proves the exact
+word updates and frame of the predicted cache template. The driver
+checks every patch blob in the successor by object name, allowing a
+different entry order. This includes the 65-object parallel edit and
+undo. Ten controls in each mode change the lookup, shape, previous
+record, sparse offset, placement, length, policy or hash outcome,
+flag encoding or untouched successor. The proof covers same-size
+ordinary bodies on these direct static commands. It assumes correct
+fingerprinting and cache lookup. General route selection and the
+timestamps, checksums and identity fields outside patch blobs are
+separate obligations.
 
 ### A section that shrinks during relaxation
 
@@ -498,10 +621,60 @@ the number of submitted jobs fits the host because every submitted
 section owns at least one byte and destinations are disjoint.
 [The combined result](../verification/aeneas/LinkWindowDecision.lean)
 connects the translated Rust section decisions to the driver, the
-mutable borrows and the serial file without a supplied plan. It applies
-when validation preserves the selected windows with no slot extension.
-It assumes the normal iterator, destructor, sort and Rayon contracts,
-immutable inputs, available memory and the streaming copy primitive.
+mutable borrows and the serial file without a supplied plan. It assumes
+the normal iterator, destructor, sort and Rayon contracts, immutable
+inputs, available memory and the streaming copy primitive.
+
+[Validation](../verification/LinkPatchValidate.lean) checks both file
+limits, the reserved slot, the order and ends of the protected ranges,
+and overlap after sorting the nonempty destinations. For ordinary
+same-size edits, [the constructor proof](../verification/aeneas/LinkValidationAssembly.lean)
+starts with the result of Rust's section decision and reads the offsets,
+size and borrowed intervals from its actual `OutputPatch`.
+[The validator projection](../verification/aeneas/LinkValidationDriver.lean)
+checks the nested loops, the [Window path](../verification/aeneas/LinkValidationWindow.lean),
+the sort and comparison callbacks, and return of the original operation
+order. This path has no auxiliary writes, loader changes, build ID or
+slot extension. It assumes successful preliminary guards.
+[The direct theorem](../verification/aeneas/LinkValidationPlan.lean)
+derives acceptance, disjointness and the unique commit effect from a
+successful forecast and any grouping and enumeration of its admitted
+Rust inputs. The destination and worker sorts can break ties independently.
+[22 controls](../verification/aeneas/LinkValidationChecks.lean) change
+operands and branches in the extracted program.
+
+[The commit proof](../verification/aeneas/LinkMutationQueue.lean)
+follows the caller of `parallel_windows` inside Rust's
+`PatchImage::commit`. It checks the no-build-ID, equal-slot window
+path. The [control projection](../verification/aeneas/LinkMutationStart.lean)
+checks the empty return, optional spare release, staging failure and
+successful submission of the same mapping and operations.
+[Both loops](../verification/aeneas/LinkMutationIteration.lean)
+distinguish an already handled window from one that still needs its
+serial copy. The refill closure returns immediately at equal endpoints.
+Both branches append the output and slot ranges to the dirty list.
+The second loop skips windows. Closing the mapping precedes the
+timestamp attempt, whose failure returns an error.
+
+[The inner loop for selective copies](../verification/aeneas/LinkMutationGaps.lean)
+checks that each call to `copy_streaming` reads the validated slice
+and writes the corresponding subrange of the same map. The dirty
+vector receives that destination before the next copy. Exhaustion
+returns to the section loop after refill and both enclosing ranges.
+Twelve additional controls cover the iterator, calls, ranges and
+back edges. The byte copy itself, including the large x86 streaming
+implementation, is a primitive of the model.
+
+[For a successful mutation](../verification/aeneas/LinkMutationWrites.lean)
+Lean derives the unique bytes, branch and ordered dirty ranges for
+each permitted enumeration of the forecast. The range vector has
+capacity for twice the number of operations plus one, using a bound of
+twice the file size plus one on host arithmetic. The proof interprets
+the extracted calls and branches, with ordinary drops, successful
+allocation, stage, mapping, prefetch, vectors, iterators and time
+services supplied by their contracts. [Fourteen controls](../verification/aeneas/LinkMutationChecks.lean)
+perturb the actual operands and edges. The completion replay below connects
+these writes to the [transaction protocol](link-transaction.md).
 
 With `--parallel`, [the fixture](../verification/link_parallel_history.py)
 links 65 live objects so the fast path has a worker pool. Each of 32
@@ -512,14 +685,159 @@ the raw inputs, the protected ranges and the preceding publication.
 It compares the complete files of the ordinary and instrumented runs.
 Fresh Lean, cold Bald and both incremental files must contain every
 expected byte at their respective addresses and execute all 32 calls.
-Lean independently predicts the branch from the worker count and
-the validated window program. Controls supply an incorrect branch,
-introduce an overlap, truncate a protected range, change the predecessor
-and then change both copies of the predecessor.
+Before invoking either native linker for each edit or undo,
+[the forecast](../verification/LinkPatchBulk.lean) reads the previous
+executable and the two object lists. It emits the complete candidate
+file and a binary queue of raw contributions and protected intervals.
+[Indexed lookup](../verification/LinkPatchIndexed.lean) avoids a list
+scan per literal byte and provably computes the original field check.
+[The comparison](../verification/LinkPatchQueue.lean) permits different
+enumeration orders and proves preservation of the branch decision and
+the entire file under a matching permutation. In this fixture it
+accounts for 4,194,368 copied bytes and 32 retained addresses per edit.
+
+The probe also checks the actual branch against the worker count and
+operation list. Controls supply an incorrect branch, introduce an
+overlap, truncate a protected range, change the predecessor and then
+change both copies of the predecessor. A sixth control corrupts an
+input byte hidden under a relocation. It passes the publication check
+and fails the queue comparison.
 
 [The cross-language frame history](link-unwind.md#frame-replacement-on-aarch64-and-risc-v)
 uses the same observed stores to check replacements with retired FDEs
 and in-place updates to RISC-V code.
+
+### Validating selective copies
+
+[The gap validator](../verification/LinkPatchGapValidation.lean)
+allows independent source and destination offsets. For an equal-size
+slot it succeeds exactly when the destination fits, the two sequences
+advance without overlap, and each copy fits its file and section.
+This includes empty intervals, a nonzero file offset and adjacent
+copies. For unrelaxed comparisons with the same relative offsets, it
+produces the corresponding slices of the original input file.
+
+[The Rust control check](../verification/aeneas/LinkValidationGap.lean)
+tracks the slot, file and mapping through the selective-copy arm.
+It checks the operand and failure edge of each arithmetic operation,
+both cursors across an arbitrary loop iteration, the absolute output
+coordinates, input slice, vector and operation tag. As for windows,
+the growth branch is outside the equal-slot case.
+[31 controls](../verification/aeneas/LinkValidationGapChecks.lean)
+change these operands, branches and return paths.
+
+[The mixed plan](../verification/LinkPatchMixed.lean) keeps one
+reservation per changed section. A window writes around relocation
+fields. A gap operation uses the selected slices, with the entire
+section retained as a witness of their origin. Its dirty list contains
+each destination followed by the output and slot ranges.
+[Permuting the plan](../verification/LinkPatchMixedProofs.lean)
+preserves the disjoint reservations and the complete file. This also
+holds for arbitrary permutations of the split writes. The eight-copy
+limit gives at most ten dirty intervals per operation.
+
+[The combined proof](../verification/aeneas/LinkValidationMixed.lean)
+uses the [actual vector](../verification/aeneas/LinkDecisionPolicy.lean)
+from the translated comparison. It proves that filtering the intervening
+ranges preserves their order. The [constructor and validator](../verification/aeneas/LinkValidationGapAssembly.lean)
+then agree on every coordinate, even when different source slices
+contain the same bytes. For any grouping of the admitted files and any
+permitted destination sort the proof derives the ordered operations,
+validation success and forecast bytes. It allows unchanged, whole
+window and selective decisions in the same invocation.
+
+[The commit theorem](../verification/aeneas/LinkMutationBatch.lean)
+checks every tag passed to the parallel driver. A single selective
+operation makes it decline the whole batch before writing anything.
+In that case all windows use their serial loop and the selective
+operations copy their explicit slices. A pure window batch keeps
+the original eligibility rule. The proof determines the actual
+writes and dirty vector in both cases. Reserving twice the operation
+count plus one may require further vector growth for selective
+operations. Allocation success remains a service assumption.
+
+[An empty patch](../verification/aeneas/LinkMutationDelivery.lean)
+leaves the previous image intact. It bypasses staging, timestamp
+changes and all workers. Publishing can still fail. A successful
+publication forwards an empty dirty list to the digest service
+when enabled. This case concerns a patch verdict with no remaining
+operations. The distinct null verdict uses a separate cache path.
+
+[The grouped replay](../verification/LinkPatchGroupedReceipt.lean)
+adds one header per operation to the copy queue. The header records
+the operation kind, destination extent and number of copies. The
+checker accepts a permutation of whole operations and preserves copy
+order within each one. [The receipt theorem](../verification/aeneas/LinkCandidateReceipt.lean)
+lifts that permutation through skipped inputs, constructs a validator
+enumeration and relates the recorded ranges and publication to its
+unique effect. The forecast uses the old image, input pair and cache.
+The measured order is only needed to check the resulting receipt.
+
+[The mixed history](../verification/link_mixed_history.py) adds a
+22-byte section with two relocated pointers to the 32 large copies.
+Changing the literals at both ends selects two slices, leaving the
+middle bytes intact. Holding this section fixed on the following edit
+lets the large windows run in parallel. Undo takes the serial route
+again. Each revision calls both pointers and checks the relevant
+mapped bytes against a cold link and a fresh Lean image. The first
+edit also runs the publication and recovery trials at one and four
+workers. [Negative controls](../verification/link_mixed_controls.py)
+change grouping, copy order, dirty ranges, worker selection and counts.
+
+### From a patch offer to the next invocation
+
+[Opening the patch](../verification/aeneas/LinkMutationOpen.lean)
+connects the descriptor, shared map, header reader and validation
+result to the fields of the image that enters commit. Failures here
+return before mutation. [Linux staging](../verification/aeneas/LinkMutationStage.lean)
+checks the lease, metadata eligibility, path reservation and guard.
+A successful rename requires a moved-file check and tracking at the
+working path. If no working path is available or the rename fails,
+the patch tracks the opened file at the visible path.
+
+[The patch verdict](../verification/aeneas/LinkMutationPublish.lean)
+calls publish on success and forwards the dirty vector through both
+Rust result combinators. A patch or publish error requests discard
+and returns control to the full linker. Only success reaches the
+optional digest update and the cache commit. [The proof](../verification/aeneas/LinkMutationRoute.lean)
+distinguishes failure to enter the write loop from failure of the
+timestamp or publication after mutation. [Twenty-one controls](../verification/aeneas/LinkMutationEntryChecks.lean)
+alter operands or edges in these functions.
+
+[The combined theorem](../verification/aeneas/LinkMutationVerified.lean)
+uses a nonempty forecast, its checked encoding, an independently
+placed fresh Lean link, and the [completion replay](../verification/LinkPatchReceipt.lean).
+It gives the same live observations as the fresh link, the selected
+worker branch, every dirty range in native order, the mapped and
+published bytes, and the final name, identity and cache effects.
+The four trials use a single executable and a dependency report.
+
+| Conditions | Visible file after the command | Cache | Next link |
+| --- | --- | --- | --- |
+| Completion succeeds | New bytes on the original inode | Published | Null |
+| Open reader blocks the lease, then the full link fails to write the report | Previous bytes on the original inode | Unchanged | Patch |
+| Published patch, then the report fails | Absent | Both keys withdrawn | Full |
+| Directory permissions prevent both rename and removal, then the report fails | New bytes on the original inode | Both keys withdrawn | Full after reverting the inputs |
+
+[The trials](../verification/link_parallel_commit.py) run each case on
+one and four workers with the ordinary and private linkers. A null link
+follows every recovery. The permissions case runs where an unwritable
+directory actually blocks creation. Eleven controls include changing
+only the second range for a window, inventing a mapped result for a
+lease refusal and corrupting one key after withdrawal.
+
+[Settlement](../verification/LinkPatchSettlement.lean) also accounts for
+a foreign file taking the name, a later sibling or commit failure, and
+independent short writes to each cache key. The observed late failures
+use full key writes. The receipt comparison checks that the native
+queue is a permutation of the prediction. The direct proof above
+derives this for the ordinary validator path. Both depend on the
+extracted normal control paths and the contracts for file identity,
+coherent mappings and successful system calls. The histories check the operating system's actual
+responses on these runs. They assume no concurrent path substitution
+between an identity check and the corresponding system call. They
+make no guarantee about power loss or successful cleanup on every
+error path.
 
 ## Reproduction and trust
 
@@ -538,11 +856,11 @@ TMPDIR=/dev/shm python3 verification/link_observed.py --linker target/debug/bald
 ```
 
 The image suite also runs the parallel history. To include it here,
-build the additional replay and add `--parallel` to the command
+build the forecast and replay and add `--parallel` to the command
 above.
 
 ```sh
-(cd verification && python3 ../scripts/compile-lean.py --deps LinkPatchProofs --exe LinkParallelReplay)
+(cd verification && python3 ../scripts/compile-lean.py --deps LinkPatchProofs --exe LinkParallelReplay --exe LinkPatchBulk --exe LinkPatchReceiptReplay)
 ```
 
 These observations concern this test build. The inserted I/O, extra

@@ -4,6 +4,7 @@ use bald_layout_merge_types::OutputSectionId;
 use bald_layout_records::relr::{EntrySize, RelrPass, ReservedTable, SettledTable, settle};
 use bald_output_dyn_records::context::{RelocationInfo, RelocationLayout};
 use bald_output_dyn_relocs::write_relr;
+use bald_parallel_write::image::ImageMut;
 use bald_test_support_output_section::section;
 
 pub fn write_section(arch: Arch, words: &[u64], offset: u64, len: u64, out: &mut [u8]) -> anyhow::Result<()> {
@@ -69,7 +70,7 @@ pub fn write_settled(
         dynsym_map: &Default::default(),
         loader: true,
     };
-    write_relr(out, layout, info, table)
+    write_relr(&mut ImageMut::new(out), layout, info, table)
 }
 
 #[cfg(not(kani))]

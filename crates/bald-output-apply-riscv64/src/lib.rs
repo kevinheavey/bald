@@ -619,8 +619,13 @@ pub fn apply_section<'link, const BE: bool>(
                     R_RISCV_PLT32 => call_target(rela.sym(), rela.r_addend)?,
                     R_RISCV_GOT32_PCREL => slot_of(rela.sym(), GotEntry::Addr)?,
                     _ => sym_val(rela.sym(), rela.r_addend)?,
+                }
+                .wrapping_add(rela.r_addend);
+                let v = if rtype == R_RISCV_PLT32 {
+                    relative_branch(rela.sym(), rela.r_addend, s, p)?
+                } else {
+                    s.wrapping_sub(p)
                 };
-                let v = s.wrapping_add(rela.r_addend).wrapping_sub(p);
                 if rv64 && i32::try_from(v).is_err() {
                     return Err(err(&format!("is out of range: {v:#x} does not fit a signed 32-bit offset")));
                 }

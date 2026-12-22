@@ -231,10 +231,16 @@ impl From<(u32, u32)> for DynamicSymbolHash {
 
 const _: [(); 8] = [(); std::mem::size_of::<DynamicSymbolHash>()];
 
+/// GNU PIE calls to hidden definitions, a list for each calling file.
+pub type HiddenCalls = Vec<Vec<(GlobalId, bald_input_types::InputSymbolId)>>;
+
 /// Dynamic symbol and loader metadata preceding synthetic output assignment.
 #[derive(Clone)]
 pub struct DynamicMetadata {
-    pub gnu_hidden_calls: Option<Box<Vec<(GlobalId, bald_input_types::InputSymbolId, bool)>>>,
+    /// Shared: a large C++ link makes a million, and layout may keep a copy.
+    pub gnu_hidden_calls: Option<std::sync::Arc<HiddenCalls>>,
+    /// The called definitions that were local whatever calls them, sorted.
+    pub gnu_local_calls: Vec<GlobalId>,
     pub recovered_direct: Option<Box<bald_reloc_recovery_records::DirectSites>>,
     pub no_combreloc: bool,
     /// Queried GNU names and earliest retained provider positions, sorted by name.
@@ -267,7 +273,7 @@ pub struct DynamicMetadata {
     /// symbolic R_X86_64_64 in a shared library).
     pub abs_imports: Vec<GlobalId>,
     /// gidx per dynsym entry (dynsym index = position + 1).
-    pub dynsyms: Vec<GlobalId>,
+    pub dynsyms: std::sync::Arc<Vec<GlobalId>>,
     /// SPARC application-register ABI entries, including nameless scratch reservations.
     pub sparc_registers: Vec<(DynamicSymbolId, Sym)>,
     pub unaligned_base: Option<(DynamicSymbolId, DynStringOffset)>,
@@ -276,12 +282,14 @@ pub struct DynamicMetadata {
     pub dynsym_undef_overrides: FxHashMap<GlobalId, (u16, u64)>,
     /// Optional (SysV ELF hash, GNU hash) cache per non-null dynsym entry, including copy aliases.
     /// Large export tables build it while appending dynstr; ordinary dynamic links leave it empty.
-    pub dynsym_hashes: Vec<DynamicSymbolHash>,
+    pub dynsym_hashes: std::sync::Arc<Vec<DynamicSymbolHash>>,
     /// Dynsym index by global index. Ordinary links retain the sparse map; huge export tables use a
     /// dense vector to avoid building a second six-figure hash table.
     pub dynsym_map: DynsymMap,
-    pub dynstr: Vec<u8>,
-    pub dynsym_name_offs: Vec<DynStringOffset>,
+    /// Shared, like the other tables with a row per dynamic symbol: layout
+    /// may keep a copy of this state to replay, and seldom changes them.
+    pub dynstr: std::sync::Arc<Vec<u8>>,
+    pub dynsym_name_offs: std::sync::Arc<Vec<DynStringOffset>>,
     /// dynstr offsets of DT_NEEDED sonames.
     pub needed_off: Vec<DynStringOffset>,
     /// Extra dynsym entries for DSO-side aliases of copy-relocated symbols
@@ -344,7 +352,7 @@ pub struct DynamicLayout {
     pub gnu_flags_1: u64,
     /// How many R_*_RELATIVE entries lead `.rela.dyn` (DT_RELACOUNT).
     pub relacount: u64,
-    pub address_dependent: bool,
+    pub address_dependent: bald_layout_address_dependence::AddressDependence,
     /// A read-only section's dynamic relocation names an IFUNC.
     pub ifunc_textrel: bool,
     pub android_reloc_count: u64,
@@ -729,6 +737,8 @@ pub struct SectionLayout<'link> {
     pub link_order_targets: Vec<LinkOrderTarget>,
     /// A CLASS spill sorted the links again from the outputs it settled on.
     pub link_order_relinked: bool,
+    /// Every CLASS spill this layout made, in order.
+    pub class_spills: Vec<bald_script_class_spill_types::ClassSpill>,
     /// `.gnu.warning.SYM` records found during classification.
     pub link_warnings: Vec<LinkWarning<'link>>,
     /// (section, start, end): the linker's own contents in an output

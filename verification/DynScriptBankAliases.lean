@@ -49,6 +49,7 @@ def action (s : Banks) : Action → Action
   | .select sel => .select sel
   | .assign n t => .assign n (s.expression t)
   | .bytes n t => .bytes n (s.expression t)
+  | .fill t => .fill (s.expression t)
   | .check t => .check (s.expression t)
 
 def apply (s : Banks) (c : Command) : Command :=
@@ -56,6 +57,7 @@ def apply (s : Banks) (c : Command) : Command :=
   if s.aliases.isEmpty then x
   else {x with
     address := c.address.map s.expression,minimum := c.minimum.map s.expression
+    subalign := c.subalign.map s.expression
     load := c.load.map s.expression,assignment := c.assignment.map s.expression,body := c.body.map s.action}
 
 theorem formed (s : Banks) (c : Command) (h : c.assignment = none ∨ c.body = []) :

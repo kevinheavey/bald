@@ -11,7 +11,7 @@ rust-version.workspace = true
 [dependencies]
 bald-par.workspace = true
 bald-icf-partition.workspace = true
-bald-parallel-write.workspace = true
+bytemuck = { workspace = true, features = ["extern_crate_alloc", "zeroable_atomics"] }
 rayon.workspace = true
 rustc-hash.workspace = true
 

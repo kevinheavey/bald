@@ -7,7 +7,8 @@ use bald_macho_incr_state::StateView;
 use bald_macho_input::MachoObject;
 use rustc_hash::FxHashSet;
 
-/// Preserve the ordinary patch path when no demand disappears. Otherwise,
+/// Refuse new demands an unselected member may meet. Then preserve the
+/// ordinary patch path when no demand disappears. Otherwise,
 /// try a rooted reachability proof before paying for a full replan. With
 /// `candidates`, members an archive gained, that proof may have to wait
 /// for the members the patch links (`Ok(true)`: call [`retained`] then).
@@ -22,6 +23,7 @@ pub fn check(
     required: &[&str],
     candidates: bool,
 ) -> Result<bool, String> {
+    crate::check_new_references(state, inputs.1, archives, changed, parsed)?;
     let result = unchanged(state, changed, parsed, removed, inputs.2.churn.is_some());
     // A new weak definition could make the old winning-copy proof stale.
     let weak = parsed.iter().any(|object| object.symbols.iter().any(|s| s.is_ext() && s.is_weak_def()));

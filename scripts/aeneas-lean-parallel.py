@@ -3,6 +3,7 @@
 
 import argparse
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 import re
 import subprocess
@@ -52,15 +53,27 @@ def main() -> int:
         for dep in mod_deps:
             dependents[dep].append(mod)
 
-    remaining_deps = {m: len(deps[m]) for m in modules}
-    ready = [m for m in modules if remaining_deps[m] == 0]
+    # Traverse the reverse graph so every user has a depth before its imports.
+    # Start the longest chains first and fill idle slots with independent work.
+    depth: dict[str, int] = {}
+    try:
+        for mod in TopologicalSorter(dependents).static_order():
+            depth[mod] = 1 + max((depth[user] for user in dependents[mod]), default=0)
+    except CycleError as error:
+        sys.stderr.write(f"aeneas-lean-parallel: dependency cycle among {error.args[1]}\n")
+        return 1
+
+    graph = TopologicalSorter(deps)
+    graph.prepare()
+    ready = []
     outputs: dict[str, str] = {}
-    completed = 0
     failed = False
 
     with ThreadPoolExecutor(max_workers=jobs) as pool:
         in_flight = {}
-        while ready or in_flight:
+        while graph.is_active():
+            ready.extend(graph.get_ready())
+            ready.sort(key=depth.__getitem__, reverse=True)
             while ready and len(in_flight) < jobs and not failed:
                 mod = ready.pop(0)
                 fut = pool.submit(build_one, args.lean, args.flag, mod)
@@ -72,20 +85,11 @@ def main() -> int:
                 in_flight.pop(fut)
                 mod, rc, out = fut.result()
                 outputs[mod] = out
-                completed += 1
                 if rc != 0:
                     failed = True
                     sys.stderr.write(f"lean failed for {mod}.lean (exit {rc}):\n{out}")
                 else:
-                    for nxt in dependents[mod]:
-                        remaining_deps[nxt] -= 1
-                        if remaining_deps[nxt] == 0:
-                            ready.append(nxt)
-
-    if not failed and completed != len(modules):
-        unresolved = sorted(m for m, count in remaining_deps.items() if count > 0)
-        sys.stderr.write(f"aeneas-lean-parallel: dependency cycle among {unresolved}\n")
-        return 1
+                    graph.done(mod)
 
     log_file = open(args.log, "a", encoding="utf-8") if args.log else None
     try:

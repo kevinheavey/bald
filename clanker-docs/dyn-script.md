@@ -107,7 +107,11 @@ The [replay](../verification/DynScriptReplay.lean) compares success or
 failure, numeric result and symbol owner. It then checks 48 native links
 using four input variants, three sets of selectors, two base offsets and
 both personalities. The matrix covers 240 sections and 768 assignments.
-It rejects 2,792 changes to input names, section addresses, sizes, alignments, bytes, symbol values,
+Twenty-four links combine an output alignment of 64 with an input
+alignment of 8. They test both the default section fill and a later
+`FILL` command. The GNU and LLD modes publish different values for
+`ALIGNOF` here, which a generated two-byte field also records.
+The replay rejects 2,864 changes to input names, section addresses, sizes, alignments, bytes, symbol values,
 owner indices, script text and GC mode. Sixteen links include dead sections
 and KEEP selectors under `--gc-sections`. Changing dead data preserves all
 sixteen accepted images. Eight also use MEMORY banks. Shortening a
@@ -133,6 +137,11 @@ a region with `>name` or use the first matching attribute list.
 placement. Only bank operands in the parsed commands and expressions
 use the aliases, so a symbol with the same spelling keeps its value.
 An output can specify `ALIGN(expr)` after the colon and any `AT(expr)`.
+A following `SUBALIGN(expr)` overrides individual input alignments after
+selection and sorting. Its constant expression can refer to memory
+banks. GNU rounds nonpowers up, while LLD accepts zero or a power of
+two. The [alignment proofs](../verification/DynScriptAlignment.lean)
+characterize the smallest suitable exponent for both attributes.
 The SECTIONS block accepts assignments, explicit
 or implicit output addresses, exact names, general glob patterns, multiple
 patterns within a selector, object and archive-member patterns, EXCLUDE_FILE, KEEP, /DISCARD/,
@@ -150,8 +159,13 @@ alignment and charges the bank for NOBITS. Both check the initialized
 ranges for overlap. The standalone planner uses zero header size.
 The planner uses [Merge.inputs](../verification/DynMergeImage.lean)
 for nonempty allocated PROGBITS and NOBITS inputs with neither SHF_MERGE
-nor SHF_EXCLUDE. It copies raw input bytes, assumes ordinary zero padding,
-and limits each in-body location-counter gap to 1 MiB.
+nor SHF_EXCLUDE. It copies raw input bytes and limits each in-body
+location-counter gap to 1 MiB. Gaps default to zero. A trailer `=expr`
+sets the initial [fill pattern](../verification/DynScriptFill.lean)
+and `FILL(expr)` changes it for later advances and alignment gaps.
+GNU hexadecimal literals retain all written digits, including leading
+zeros and an implicit high zero nibble for an odd length. Arithmetic
+expressions use the low four bytes in big-endian order.
 
 A `/DISCARD/` rule consumes matching inputs left by earlier selectors.
 `discarded_dead` proves that the GC graph cannot reach a discarded

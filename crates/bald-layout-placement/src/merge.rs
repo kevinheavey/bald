@@ -79,9 +79,15 @@ impl<'link> MergeRows<'link> {
         Self { inputs: self.inputs.clone(), maps }
     }
 
-    /// Update only output offsets. Preserve the input, output section, and
+    /// Update only the output section and offsets. Preserve the input and
     /// whole-section alias status, rebuilding the lazy radix on first use.
-    pub fn rebase(&mut self, storage: &'link LinkStorage, index: usize, old: u32, new: u32) -> Option<()> {
+    pub fn rebase(
+        &mut self,
+        storage: &'link LinkStorage,
+        index: usize,
+        output: OutputSectionId,
+        (old, new): (u32, u32),
+    ) -> Option<()> {
         let map = &mut self.maps[index];
         let mut fragments = map.fragments().to_vec();
         for fragment in &mut fragments {
@@ -89,9 +95,9 @@ impl<'link> MergeRows<'link> {
         }
         let fragments = storage.with_arena(|arena| arena.copy_slice(&fragments));
         *map = if map.owns_fragments() {
-            FragMap::new(storage, map.outsec, fragments, false)
+            FragMap::new(storage, output, fragments, false)
         } else {
-            FragMap::alias(storage, map.outsec, fragments, false)
+            FragMap::alias(storage, output, fragments, false)
         };
         Some(())
     }

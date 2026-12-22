@@ -4,6 +4,7 @@ use bald_elf_byteorder::{Class, swap_records};
 use bald_elf_types::Arch;
 use bald_output_plt::put_reloc;
 use bald_par::Par;
+use bald_parallel_write::image::ImageMut;
 
 fn main() {
     let names = [
@@ -48,7 +49,7 @@ fn main() {
                     let mut end = 3;
                     let info = (u64::from(sym) << 32) | u64::from(op);
                     let r = Rela { r_offset: site, r_info: info, r_addend: addend };
-                    let status = match put_reloc(&mut out, a, None, &mut end, r) {
+                    let status = match put_reloc(&mut ImageMut::new(&mut out), a, None, &mut end, r) {
                         Ok(()) => 0,
                         Err(e) if e == Elf32RangeError::new("relocation symbol index") => 1,
                         Err(e) if e == Elf32RangeError::new("relocation type") => 2,

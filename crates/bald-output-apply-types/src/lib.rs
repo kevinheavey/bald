@@ -1,3 +1,4 @@
+use bald_comdat_twins::index::TwinIndex;
 use bald_got_key::{GotEntry, GotTarget};
 use bald_got_types::GotTable;
 pub mod options;
@@ -30,16 +31,13 @@ pub struct OutputRange {
 }
 
 impl OutputRange {
-    /// Construct a range whose ordering and output bounds were proven by an
-    /// earlier phase.
-    ///
-    /// # Safety
-    ///
-    /// `start + len` must not overflow, and the complete range must belong to
-    /// the output image used by every consumer of the returned value.
+    /// The range of `len` bytes at `start`, if it lies in an output of `size` bytes.
     #[inline(always)]
-    pub const unsafe fn new_unchecked(start: usize, len: usize) -> Self {
-        Self { start, len }
+    pub const fn within(start: usize, len: usize, size: usize) -> Option<Self> {
+        match start.checked_add(len) {
+            Some(end) if end <= size => Some(Self { start, len }),
+            _ => None,
+        }
     }
 
     #[inline(always)]
@@ -275,7 +273,7 @@ impl<'a> UnappliedPlaces<'a> {
 }
 
 /// `bald_layout_types`'s public `debug_twins` cell, which this layout borrows.
-type DebugTwins<'link> = bald_par::Once<bald_comdat_twins::index::TwinIndex<'link>>;
+type DebugTwins<'link> = bald_par::Once<TwinIndex<'link>>;
 
 /// Final-layout facts shared by relocation application.
 ///
@@ -350,6 +348,39 @@ pub struct RelocationLayout<'a, 'link> {
 }
 
 impl<'a, 'link> RelocationLayout<'a, 'link> {
+    /// Discarded debug COMDAT members and their kept twins, indexed on this
+    /// thread unless `prepare_twins` expected the question.
+    pub fn kept_twins(&self) -> &'a TwinIndex<'link> {
+        self.debug_twins.get_or_init(|| TwinIndex::new(self.files, self.lld, self.discarded()))
+    }
+
+    fn discarded(&self) -> impl Fn(usize, usize) -> bool + Sync + use<'a, 'link> {
+        let placements = self.placements;
+        move |file, section| placements[file].get(section).is_none_or(|p| p.out_sec == bald_layout_placement::DROPPED)
+    }
+
+    /// Index the kept twins on the pool before the relocation jobs start, if the
+    /// link writes much debug information to ask for them: the jobs would build
+    /// the index on one thread while the others wait. With little, one job builds
+    /// it beside the rest of the write. The output's size decides, since looking
+    /// for the debug sections of every input costs small links more than it can
+    /// save. For lld only a reference to a discarded debug section asks, which is
+    /// rare, so that is left to the jobs.
+    pub fn prepare_twins(&self, par: &bald_par::Par) {
+        const MUCH: u64 = 8 << 20;
+        if !self.lld
+            && self.debug_twins.get().is_none()
+            && self.outsecs.iter().any(|section| {
+                section.flags & bald_elf_types::SHF_ALLOC == 0
+                    && section.size >= MUCH
+                    && section.name.as_ref() == b".debug_info"
+            })
+        {
+            // Nothing else fills the cell before the jobs start.
+            let _ = self.debug_twins.set(TwinIndex::build(par, self.files, self.lld, self.discarded()));
+        }
+    }
+
     /// Snapshot the exact immutable state relocation application consumes.
     pub fn from_layout(layout: &'a Layout<'link>, files: &'a [FileRef<'link>]) -> Self {
         Self {

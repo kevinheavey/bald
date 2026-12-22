@@ -56,7 +56,7 @@ before: ret
 .quad before
 """
     link(ref, "constructor.so", [*DSO, assemble("hook", hook)])
-    compare(ref, app, args, "constructor.so", failure="unsupported startup hooks")
+    compare(ref, app, args, "constructor.so", failure="event 1 (call and startup callback)")
     for tag, code in [
             ("unknown", START.replace("mov $17, %edi", "nop")),
             ("volatile", START.replace("mov %rax, %rdi", "nop", 1)),

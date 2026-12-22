@@ -3,7 +3,6 @@ use bald_resolve_extract_queue::QueueEntry;
 use bald_resolve_scan_order::ScanOrder;
 use rustc_hash::{FxHashMap, FxHashSet};
 pub mod common_names;
-pub mod commons;
 mod native;
 use bald_resolve_lazy_providers::MemberIndex;
 use bald_resolve_lazy_table::{EntryRef, LazyTable};
@@ -180,6 +179,17 @@ impl DsoShadows {
                     })
                     .is_some_and(|&library| precedes(library) && read_first(order, library, entry, file))
             })
+    }
+    /// Whether an input certain to be read by the time `end` is, the last of
+    /// its group, defines `entry`'s name before its member's turn: a library
+    /// that a later pass of the group keeps finds it defined. One not kept
+    /// yet has its next turn only on the following pass, as `hides` tells.
+    pub fn defined_by_group(&self, entry: &QueueEntry<'_>, end: usize, order: &ScanOrder) -> bool {
+        if entry.local {
+            return self.hides_regular(entry, end, order);
+        }
+        !entry.upgrade_common
+            && self.first.get(&entry.entry.key()).is_some_and(|&definer| read_first(order, definer, entry, end))
     }
     /// Compiler-added references read libraries after the generated objects'
     /// insertion point. A passed, unneeded DSO before that point stays dropped.

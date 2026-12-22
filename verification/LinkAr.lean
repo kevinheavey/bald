@@ -130,7 +130,7 @@ def indexAtStart (b : ByteArray) : ResultOf (List Entry × Nat) := do
 def published (mode : ReadMode) (o : Object) : Object :=
   match mode with
   | .certificate => o
-  | .reference | .runtime | .pic => { o with defs := o.defs.filter (fun d => external d.key) }
+  | .reference | .runtime | .pic | .picRuntime => { o with defs := o.defs.filter (fun d => external d.key) }
 
 /-- Archive structure and map validation are independent of the target
 object reader. The certificate and x86 profiles retain their own decoder. -/

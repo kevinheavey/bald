@@ -147,10 +147,11 @@ fn image(par: &Par, mask: u8) -> Vec<u64> {
     }
     let arch = Arch::X86_64;
     assert_eq!(symbols.dynstr.len(), 23);
-    write_symbol_payloads(bytes, arch, None, (520..543, &symbols.dynstr), (552..768, &rows), <[u8]>::copy_from_slice)
+    let out = &mut bald_parallel_write::image::ImageMut::new(bytes);
+    write_symbol_payloads(out, arch, None, (520..543, &symbols.dynstr), (552..768, &rows), <[u8]>::copy_from_slice)
         .unwrap();
     write_version_tables(
-        bytes,
+        out,
         VersionLayout {
             outsecs: &outsecs,
             gnu_version_sec: Some(OutputSectionId::from_u32(0)),
@@ -163,7 +164,7 @@ fn image(par: &Par, mask: u8) -> Vec<u64> {
     )
     .unwrap();
     write_hash_tables(
-        bytes,
+        out,
         HashLayout {
             arch,
             outsecs: &outsecs,

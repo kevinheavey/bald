@@ -1,4 +1,6 @@
 import LinkPicPie
+import LinkPicMachine
+import LinkPicFixed
 
 /-! Front end for GOT and position-independent links. -/
 namespace LinkReference.Pic
@@ -22,7 +24,7 @@ def indexedGot (b : ByteArray) : Bool :=
   | .error _ => false
   | .ok f =>
     let ts := LinkBuckets.build Objects.Section.info
-      (f.sections.toList.filter fun s => s.kind == 4 || s.kind == 9)
+      (f.sections.toList.filter fun s => s.relocations)
     f.sections.any fun s =>
       s.flags &&& 2 != 0 && s.size > 0 &&
         !(gotEntries b (offsetsOf (LinkBuckets.get ts s.index))).isEmpty
@@ -37,7 +39,24 @@ structure Output where
   relative : Option Manifest
 
 def Output.verified (x : Output) (b : ByteArray) : Bool :=
-  x.relative.all fun fs => verifyRelative fs b
+  x.relative.all fun fs => verifyRelative fs b && X86.check b x.plan.userEntry
+
+/-- Share the potentially large list of decoded actions between the
+independent loader and startup checks in native code. -/
+def Output.onePass (x : Output) (b : ByteArray) : Bool :=
+  x.relative.all fun fs =>
+    match Relr.Elf.parse b with
+    | .error _ => false
+    | .ok e => (e.width == 8 && certify b e fs (!(packedSites fs).isEmpty) true) &&
+      decide (X86.Code b e x.plan.userEntry)
+
+@[csimp] theorem Output.verified_once : Output.verified = Output.onePass := by
+  funext x b
+  cases rel : x.relative with
+  | none => simp [Output.verified,Output.onePass,rel]
+  | some fs =>
+    cases parsed : Relr.Elf.parse b <;>
+      simp [Output.verified,Output.onePass,rel,verifyRelative,X86.check,parsed]
 
 def produce (j : Job) (opts : Options) : ResultOf Output := do
   if opts.pie then
@@ -45,26 +64,21 @@ def produce (j : Job) (opts : Options) : ResultOf Output := do
     return ⟨p,some fs⟩
   return ⟨← staticPlan j opts.relax,none⟩
 
-def input (r : Request) : ResultOf Job := do
-  need (r.options.definitions.all fun a => a.value < 2^64) "assignment outside ELF64"
-  let ms ← archiveGroup r.regular.length r.archives .pic
-  let rules := Packing.ScriptLayout.rules r.options
-  Sequence.inspectAll rules r.regular
-  let j ← parseWith r.regular ms r.gc r.options .pic
-  -- A final lazy group retains its physical file slots through selection.
-  Sequence.inspectAll rules (selectedMembers r.regular.length ms j.source.input)
-  return j
+def source (opts : Options) (r : Request) : ResultOf Fixed.Resolution :=
+  if opts.pie then Fixed.direct r else Fixed.resolve r opts.relax .ordinary
 
 def prepare (opts : Options) (r : Request) : ResultOf Output := do
-  need (!opts.pie || r.options.script.isNone) "static PIE with scripts is unsupported"
-  let j ← input r
-  -- A fixed link checks Supported on the job with its GOT in staticPlan.
-  -- Without that section a script can put the next output on the wrong page.
-  need (!opts.pie || decide (Supported j)) "invalid executable entry or load limit"
+  let src ← source opts r
+  let j := src.job
+  -- The script must see the GOT and all synthetic sections before its
+  -- placement is checked. Both final planners check Supported.
+  need (!opts.pie || r.options.script.isSome || decide (Supported j))
+    "invalid executable entry or load limit"
   let result ← produce j opts
   -- A far target may be out of direct reach even with the GOT nearby.
   if opts.relax && !result.plan.fields.all (fun f => f.fits result.plan.dir.size) then
-    return ← produce j { opts with relax := false }
+    let retry := {opts with relax := false}
+    return ← produce (← source retry r).job retry
   return result
 
 def link (opts : Options) (r : Request) : ResultOf ByteArray := do

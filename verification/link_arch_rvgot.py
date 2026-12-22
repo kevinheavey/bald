@@ -136,6 +136,49 @@ SECTIONS {{
         else:
             require(word(raw, labels["body"]+4) & 0xfffff == 0x68693, "aligned direct pair")
 
+    # Both keys have many independent users. The far address needs
+    # exactly one slot. Every near user can still bypass the table.
+    batch = rv_object(args, "many-got", PAIRS + """
+.globl _start, nearby, last, far, close
+_start:
+    .rept 16
+    pair 11,far
+    .endr
+nearby:
+    .rept 16
+    pair 10,close
+    .endr
+last:
+    lw a0,0(a0)
+    li a7,93
+    ecall
+.data
+close: .word 42
+.section .high,"aw",@progbits
+far: .word 7
+""")
+    Path("batch.ld").write_text("""
+SECTIONS {
+    .text 0x401000 : { *(.text) }
+    .got 0x402000 : { *(.got) }
+    .data 0x410000 : { *(.data) }
+    .high 0x90000000 : { *(.high) }
+}
+""")
+    dead = rv_object(args, "dead", ".data\n.globl unused\nunused: .quad 7")
+    for gc in [False, True]:
+        inputs = (["--gc-sections"] if gc else []) + ["-T", "batch.ld", batch, dead]
+        raw, labels = check(f"many-got-{gc}", inputs)
+        require(("unused" in labels) != gc, "unused contribution survived section GC")
+        slot, size = got_section(raw)
+        require(size == 8 and struct.unpack_from("<Q", raw, at(raw, slot))[0] == labels["far"],
+                "missing or duplicate far slot")
+        require(labels["nearby"] == labels["_start"]+16*8 and labels["last"] == labels["nearby"]+16*8,
+                "unexpected GOT pair widths")
+        for i in range(16):
+            require(got_target(raw, 243, labels["_start"]+i*8) == slot and
+                    word(raw, labels["nearby"]+i*8+4) & 0xfffff == 0x50513, "mixed GOT pairs")
+
     # An unhinted use or a GOT32_PCREL table keeps exactly one slot
     # for the same symbol while the first pair uses the symbol directly.
     for via_table in [False, True]:

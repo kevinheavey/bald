@@ -4,6 +4,7 @@ use anyhow::{Context as _, Result};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_types::PltSections;
+use bald_parallel_write::image::ImageMut;
 
 pub(super) fn position(sections: PltSections, symbols: usize) -> (OutputSectionId, u64) {
     sections.lazy.map_or((sections.code, sections.header_size + symbols as u64 * sections.entry_size), |section| {
@@ -12,7 +13,7 @@ pub(super) fn position(sections: PltSections, symbols: usize) -> (OutputSectionI
 }
 
 pub(super) fn write(
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     outsecs: &[OutputSection],
     sections: PltSections,
     symbols: usize,

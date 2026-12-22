@@ -13,6 +13,7 @@ from proof_mir import check
 def probe(tmp):
     names = {
         "bald_output_dyn_tables",
+        "bald_parallel_write",
         "bald_layout_merge_types",
         "bald_layout_types",
         "bald_elf_types",

@@ -70,13 +70,13 @@ theorem handles (k : Kind) (symbol : Std.I64) (routed : Bool) :
 /-- The fast path and fallback agree even on bounds and range failures. -/
 theorem scalar_agrees {k : Kind} {i : Direct.ApplyInput}
     {base off : Std.U64} {t : bald_elf_replace_reloc.Target} {n : Std.U32}
-    (h : Static k i base off t n) (ordinary : k ≠ .literal) (s : Buffer)
+    (h : Static k i base off t n) (ordinary : WordField k) (s : Buffer)
     (small : s.val.length + 8 ≤ Std.Usize.max) :
     scalarOrApply s i = Direct.apply false s i := by
   simp only [scalarOrApply,h.tag,handles,bind_ok,decide_eq_true_eq]
   split
   · rename_i fast
-    obtain ⟨b,checked,width⟩ := returns (Fresh.bounds k ordinary s i.off small)
+    obtain ⟨b,checked,width⟩ := returns (Fresh.bounds k ordinary.1 s i.off small)
     simp only [apply h ordinary s small,project,checked,bind_ok,width,decide_eq_true_eq,
       h.symbol,h.place,scalarChecked s i.off t.address i.addend base off small]
     rcases fast with rfl | ⟨rfl,_⟩ <;>

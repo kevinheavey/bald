@@ -44,7 +44,6 @@ theorem body_member (read : bodyWords j l pack = .ok ds) (live : p ∈ j.parts)
   refine (collected (fun q w => ∃ s ∈ q.block.sites, inserted q s w) ok ?_).2 p live _
     ⟨a,site,ordinary,wide,rfl⟩
   intro q _ before result more
-  obtain ⟨_,_,more⟩ := bind_read more
   obtain ⟨after,inner,last⟩ := bind_read more
   simp only [pure,Except.pure,Except.ok.injEq] at last
   subst result
@@ -93,7 +92,7 @@ theorem link_data {opts : Options} {r : Request} {b : ByteArray} (pie : opts.pie
     ∃ j l e, input r = .ok j ∧ Relr.Elf.parse b = .ok e ∧
       ∀ bias ops, ops.Perm e.ops → DataLoaded j l b e bias ops := by
   obtain ⟨x,ready,_⟩ := bind_read ok
-  obtain ⟨j,relax,inputs,_,made⟩ := prepared ready
+  obtain ⟨j,relax,inputs,_,made⟩ := prepared_pie ready pie
   simp only [produce,pie,ite_true] at made
   obtain ⟨⟨plan,fs⟩,placed,same⟩ := bind_read made
   simp only [pure,Except.pure,Except.ok.injEq] at same

@@ -213,6 +213,11 @@ pub fn apply(
             if context.pie && !target.absolute {
                 return Err("a narrow absolute relocation in a position-independent image".into());
             }
+            // The word is read sign- or zero-extended; a full link refuses
+            // any other value.
+            if i32::try_from(value).is_err() && u32::try_from(value).is_err() {
+                return Err("an absolute word is out of range".into());
+            }
             write32(section, at, value as u32)?;
         }
         R_RISCV_32_PCREL => {

@@ -61,7 +61,7 @@ pub fn settle<'link>(
     let mut hints = SizeHints::NONE;
     for _ in 0..PASSES {
         let absolute = absolute::addresses(&layout);
-        let absolute_fits = absolute == hints.absolute;
+        let absolute_fits = absolute::fits(&layout, &absolute, &hints.absolute);
         let auth = bald_pauth_relr::plan(files, resolution, &layout)?;
         let auth_fits = if let Some(plan) = &auth {
             let state = layout.dynamic.info.as_ref().unwrap().layout.auth_relr.as_ref().unwrap();

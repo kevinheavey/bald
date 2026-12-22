@@ -4,6 +4,7 @@ use bald_elf_types::{Arch, SHF_ALLOC, SHF_EXECINSTR, SHT_PROGBITS};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_types::{DynsymMap, PltSections};
 use bald_output_dyn_tables::plt::{PltLayout, tlsdesc_address, write};
+use bald_parallel_write::image::ImageMut;
 
 fn section(name: &[u8], offset: u64, addr: u64, size: u64) -> OutputSection {
     OutputSection {
@@ -57,7 +58,7 @@ fn descriptor_resolver_preserves_rax_and_reaches_both_loader_words() {
             lld: false,
             thunk_targets: &[],
         };
-        write(&mut output, Arch::X86_64, &outsecs, true, layout).unwrap();
+        write(&mut ImageMut::new(&mut output), Arch::X86_64, &outsecs, true, layout).unwrap();
         let section = &outsecs[entries.lazy.unwrap_or(entries.code)];
         let stub = &output[section.offset.get() as usize + 16..section.offset.get() as usize + 32];
         assert_eq!(&stub[..6], &[0xf3, 0x0f, 0x1e, 0xfa, 0xff, 0x35]);
@@ -73,7 +74,14 @@ fn descriptor_resolver_preserves_rax_and_reaches_both_loader_words() {
             bad[1].addr = got;
             let mut untouched = [0xa5; 512];
             assert!(
-                write(&mut untouched, Arch::X86_64, &bad, true, PltLayout { tlsdesc_got: slot, ..layout }).is_err()
+                write(
+                    &mut ImageMut::new(&mut untouched),
+                    Arch::X86_64,
+                    &bad,
+                    true,
+                    PltLayout { tlsdesc_got: slot, ..layout }
+                )
+                .is_err()
             );
             assert_eq!(untouched, [0xa5; 512]);
         }

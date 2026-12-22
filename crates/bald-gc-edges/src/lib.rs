@@ -42,10 +42,11 @@ impl<'link> GcFileEdges<'link> {
         Some(Self { edges, offsets })
     }
 
-    /// # Safety
-    /// Offsets must partition the edges by input section and every local
-    /// target must identify a section in this file.
-    pub unsafe fn built(edges: &'link [GcEdge], offsets: &'link [u32], section_count: usize) -> Self {
+    /// A graph its builder already proved: offsets partition the edges by
+    /// input section and every local target identifies a section in this
+    /// file. Readers index with bounds checks, so breaking this can panic or
+    /// mark the wrong sections, but cannot access memory out of bounds.
+    pub fn built(edges: &'link [GcEdge], offsets: &'link [u32], section_count: usize) -> Self {
         debug_assert_eq!(offsets.len(), section_count + 1);
         debug_assert_eq!(offsets.first(), Some(&0));
         debug_assert_eq!(offsets.last().copied().map(|n| n as usize), Some(edges.len()));

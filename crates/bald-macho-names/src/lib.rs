@@ -6,6 +6,8 @@ use bald_macho_ids::InputSymbolId;
 use bald_macho_input::SymbolName;
 use bald_name_table::hash_bytes as name_hash;
 
+pub mod shared;
+
 /// Render a Mach-O symbol for a linker diagnostic.
 ///
 /// Mach-O adds a leading underscore to external C/C++ symbols, so an Itanium
@@ -65,6 +67,8 @@ impl SymbolKey {
 #[derive(Default)]
 pub struct NameTable<'n> {
     storage: NameStorage<'n>,
+    /// The names interned from several threads, if any were.
+    shared: Option<shared::Slots>,
     ids: HashTable<NameId>,
 }
 
@@ -218,6 +222,7 @@ impl<'n> NameTable<'n> {
                 hashes: Vec::with_capacity(names),
                 ..NameStorage::default()
             },
+            shared: None,
             ids: HashTable::with_capacity(names),
         }
     }
@@ -226,9 +231,13 @@ impl<'n> NameTable<'n> {
     #[inline]
     pub fn intern_unchecked(&mut self, name: &[u8]) -> NameId {
         let hash = name_hash(name);
-        bald_name_table::intern(&mut self.ids, &mut self.storage, hash, name, |storage, name, next| {
+        if let Some(id) = self.find_shared(hash, name) {
+            return id;
+        }
+        bald_name_table::intern(&mut self.ids, &mut self.storage, hash, name, |storage, name, _| {
+            let id = NameId::from_usize_unchecked(storage.names.len());
             storage.push_copied(name, hash);
-            Some(NameId::from_usize_unchecked(next))
+            Some(id)
         })
         .expect("unchecked interning always supplies an ID")
     }
@@ -237,9 +246,13 @@ impl<'n> NameTable<'n> {
     #[inline]
     pub fn intern_hashed_unchecked(&mut self, symbol: SymbolName<'n>) -> NameId {
         let (name, hash) = (symbol.bytes(), symbol.raw_hash());
-        bald_name_table::intern(&mut self.ids, &mut self.storage, hash, name, |storage, name, next| {
+        if let Some(id) = self.find_shared(hash, name) {
+            return id;
+        }
+        bald_name_table::intern(&mut self.ids, &mut self.storage, hash, name, |storage, name, _| {
+            let id = NameId::from_usize_unchecked(storage.names.len());
             storage.push_borrowed(name, hash);
-            Some(NameId::from_usize_unchecked(next))
+            Some(id)
         })
         .expect("unchecked interning always supplies an ID")
     }
@@ -248,8 +261,11 @@ impl<'n> NameTable<'n> {
     #[inline]
     pub fn try_intern(&mut self, name: &[u8]) -> Option<NameId> {
         let hash = name_hash(name);
-        bald_name_table::intern(&mut self.ids, &mut self.storage, hash, name, |storage, name, next| {
-            let id = NameId(u32::try_from(next).ok()?);
+        if let Some(id) = self.find_shared(hash, name) {
+            return Some(id);
+        }
+        bald_name_table::intern(&mut self.ids, &mut self.storage, hash, name, |storage, name, _| {
+            let id = NameId(u32::try_from(storage.names.len()).ok()?);
             storage.push_copied(name, hash);
             Some(id)
         })
@@ -263,7 +279,14 @@ impl<'n> NameTable<'n> {
 
     #[inline]
     pub fn find(&self, name: &[u8]) -> Option<NameId> {
-        bald_name_table::find(&self.ids, &self.storage, name_hash(name), name)
+        let hash = name_hash(name);
+        self.find_shared(hash, name).or_else(|| bald_name_table::find(&self.ids, &self.storage, hash, name))
+    }
+
+    #[inline]
+    fn find_shared(&self, hash: u64, name: &[u8]) -> Option<NameId> {
+        let id = self.shared.as_ref()?.find(hash, |id| self.storage.get(id) == name)?;
+        Some(NameId::from_usize_unchecked(id))
     }
 
     #[inline]

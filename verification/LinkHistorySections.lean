@@ -51,6 +51,9 @@ def inspect (v : Invocation) (b : ByteArray) : ResultOf Nat := do
   need (decide ((LinkResolve.surviving j.source.input).length ≤ 2^64)) "symbol index overflow"
   need (decide (∀ input ∈ r.regular ++ ms, input.size + 8 ≤ 2^32-1)) "section buffer overflow"
   need ((r.regular ++ ms).all originalOffsets) "section history requires original RELA offsets"
+  -- The translated replacement writer handles only word and doubleword rows.
+  need (decide (∀ a ∈ sites j.source (oracle j.source.input), a.kind ≠ .literal → 4 ≤ a.kind.form.width))
+    "section history requires 32- or 64-bit relocation fields"
   let ref ← Runtime.link r
   let _ ← audit j (r.regular ++ ms) b false
   let _ ← audit j (r.regular ++ ms) ref true
@@ -65,6 +68,7 @@ structure Checked (r : Request) (b ref : ByteArray) where
   fits : ∀ ms, r.members = .ok ms → ∀ input ∈ r.regular ++ ms, input.size + 8 ≤ 2^32-1
   offsets : ∀ ms, r.members = .ok ms → ∀ b ∈ r.regular ++ ms, ∀ f,
     Objects.readInfoAs 8 1 b = .ok f → ∀ s ∈ f.sections.toList, LinkLegacy.reversed b f s = false
+  widths : ∀ a ∈ sites job.source (oracle job.source.input), a.kind ≠ .literal → 4 ≤ a.kind.form.width
   loaded : Implements job native b
   linked : Implements job fresh ref
 
@@ -80,6 +84,7 @@ theorem checked (c : Publication last v r record k p notes cache side file)
   obtain ⟨_,small,rest⟩ := bind_read rest
   obtain ⟨_,fits,rest⟩ := bind_read rest
   obtain ⟨_,offsets,rest⟩ := bind_read rest
+  obtain ⟨_,widths,rest⟩ := bind_read rest
   obtain ⟨ref,built,rest⟩ := bind_read rest
   obtain ⟨l,one,rest⟩ := bind_read rest
   obtain ⟨u,two,done⟩ := bind_read rest
@@ -89,7 +94,7 @@ theorem checked (c : Publication last v r record k p notes cache side file)
   subst ref
   cases done
   refine ⟨⟨j,l,u,ready,of_decide_eq_true (LinkObjects.checked small),?_,?_,
-    (audited one).2,(audited two).2⟩,rfl⟩
+    of_decide_eq_true (LinkObjects.checked widths),(audited one).2,(audited two).2⟩,rfl⟩
   · intro xs hx
     rw [Except.ok.inj (hx.symm.trans members)]
     exact of_decide_eq_true (LinkObjects.checked fits)

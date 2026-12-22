@@ -4,10 +4,8 @@ use std::arch::x86_64::{__m256i, _mm256_aesenc_epi128};
 
 use crate::{DigestPartial, digest_seeds, digest_tail};
 
-/// # Safety
-/// The CPU must support VAES and AVX2, with OS-enabled YMM register state.
 #[target_feature(enable = "vaes,avx2")]
-pub(super) unsafe fn digest_chunk_vaes(ci: usize, chunk: &[u8]) -> DigestPartial {
+pub(super) fn digest_chunk_vaes(ci: usize, chunk: &[u8]) -> DigestPartial {
     let mut states: [__m256i; 4] = bytemuck::cast(digest_seeds(ci));
     let (blocks, remainder) = chunk.as_chunks::<128>();
     for block in blocks {

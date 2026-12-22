@@ -207,6 +207,7 @@ fn record_object(
     digest: Option<[u8; 16]>,
 ) {
     blob(out, object.name.as_bytes());
+    put(out, usize::from(object.lto_summary && !options.gnu_symbols));
     let digest = digest.or_else(|| prepared.debug_plan.as_ref().and_then(|plan| plan.object_digests.get(oi).copied()));
     out.extend_from_slice(&digest.unwrap_or_else(|| coff_content_digest(object)));
     out.extend_from_slice(&report_geometry(object));
@@ -577,16 +578,20 @@ fn prepare_recorded<'a, D: AsRef<[u8]>>(
         || *entry.get_or_init(|| bald_pe_incr_tables::headers::Headers::parse(image)?.entry_file_offset(image));
     // A changed object the last link did not record in detail.
     let mut cold = None;
-    // The leading objects of the command line's directives have no PDB
-    // module: object `oi`'s is the PDB's object module `oi - hidden`.
+    // The leading objects of the command line's directives and bitcode
+    // inputs' have no PDB module: object `oi`'s is the PDB's object module
+    // `oi - hidden`, of the `hidden` before it.
     let mut hidden = 0;
     for oi in 0..count {
         let name = cur.blob().and_then(|b| std::str::from_utf8(b).ok()).ok_or(CORRUPT)?;
         seen.insert(name);
-        if hidden == oi && bald_pe_write_types::pdb_hidden_objects([name]) == 1 {
+        let omitted = cur.num().ok_or(CORRUPT)? != 0;
+        let module = if omitted || hidden == oi && bald_pe_write_types::pdb_hidden_objects([name]) == 1 {
             hidden += 1;
-        }
-        let module = oi.checked_sub(hidden).unwrap_or(usize::MAX);
+            usize::MAX
+        } else {
+            oi - hidden
+        };
         let mut digest = cur.array::<16>().ok_or(CORRUPT)?;
         let mut geometry = cur.array::<16>().ok_or(CORRUPT)?;
         let mut fingerprint = cur.array::<16>().ok_or(CORRUPT)?;
@@ -747,6 +752,7 @@ fn prepare_recorded<'a, D: AsRef<[u8]>>(
         }
         guid.object(name, &digest);
         blob(&mut snapshot, name.as_bytes());
+        put(&mut snapshot, usize::from(omitted));
         snapshot.extend_from_slice(&digest);
         snapshot.extend_from_slice(&geometry);
         snapshot.extend_from_slice(&fingerprint);

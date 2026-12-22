@@ -1,6 +1,7 @@
 use bald_address_domains::FileOffset;
 use bald_par::Par;
 use bald_parallel_write::SharedMut;
+use bald_parallel_write::image::ImageMut;
 use rayon::prelude::*;
 
 use bald_elf_types::{Arch, SHF_ALLOC, SHF_EXECINSTR};
@@ -36,7 +37,13 @@ pub struct CodeFillLayout<'view, 'link> {
 /// Fill the padding between an executable section's contributions with
 /// no-ops, and under `--filler` the gaps between sections with its byte. A
 /// reused output already has the first: its copy jobs rewrite that padding.
-pub fn write_code_fill(par: &Par, out: &mut [u8], files: &[FileRef], layout: CodeFillLayout<'_, '_>, reused: bool) {
+pub fn write_code_fill(
+    par: &Par,
+    out: &mut ImageMut<'_>,
+    files: &[FileRef],
+    layout: CodeFillLayout<'_, '_>,
+    reused: bool,
+) {
     write_gaps(par, prepare(out, &layout), files, layout, reused);
 }
 
@@ -45,11 +52,11 @@ pub fn write_code_fill(par: &Par, out: &mut [u8], files: &[FileRef], layout: Cod
 ///
 /// ```compile_fail
 /// use bald_output_code_fill::{CodeFillLayout, copy_with_code_fill};
-/// use bald_parallel_write::SharedMut;
+/// use bald_parallel_write::{SharedMut, image::ImageMut};
 ///
 /// fn escape<'a>(
 ///     par: &bald_par::Par,
-///     out: &'a mut [u8],
+///     out: &'a mut ImageMut<'_>,
 ///     layout: CodeFillLayout<'_, '_>,
 /// ) -> SharedMut<'a, u8> {
 ///     copy_with_code_fill(par, out, &[], layout, |_, view| view)
@@ -57,7 +64,7 @@ pub fn write_code_fill(par: &Par, out: &mut [u8], files: &[FileRef], layout: Cod
 /// ```
 pub fn copy_with_code_fill<R: Send>(
     par: &Par,
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     files: &[FileRef],
     layout: CodeFillLayout<'_, '_>,
     copy: impl FnOnce(&Par, SharedMut<'_, u8>) -> R + Send,
@@ -66,11 +73,11 @@ pub fn copy_with_code_fill<R: Send>(
     par.join(|par| write_gaps(par, output, files, layout, false), |par| copy(par, output)).1
 }
 
-fn prepare<'a>(out: &'a mut [u8], layout: &CodeFillLayout<'_, '_>) -> SharedMut<'a, u8> {
+fn prepare<'a>(out: &'a mut ImageMut<'_>, layout: &CodeFillLayout<'_, '_>) -> SharedMut<'a, u8> {
     if let Some(byte) = layout.image.filler {
         write_filler(out, layout, byte);
     }
-    SharedMut::new(out)
+    out.shared()
 }
 
 fn write_gaps(par: &Par, output: SharedMut<'_, u8>, files: &[FileRef], layout: CodeFillLayout<'_, '_>, reused: bool) {
@@ -416,7 +423,7 @@ fn serial_gaps(
 /// occupies — the gaps between sections and the padding that aligns them in
 /// the file, which are otherwise zero. Padding inside a section is not a gap
 /// here; it is filled as it always is, as Mold does too.
-fn write_filler(out: &mut [u8], layout: &CodeFillLayout<'_, '_>, byte: u8) {
+fn write_filler(out: &mut ImageMut<'_>, layout: &CodeFillLayout<'_, '_>, byte: u8) {
     let arch = layout.arch;
     let headers_end = ehdr_size(arch) + layout.image.phnum * phdr_size(arch);
     let mut taken: Vec<(u64, u64)> = layout
@@ -435,7 +442,7 @@ fn write_filler(out: &mut [u8], layout: &CodeFillLayout<'_, '_>, byte: u8) {
         }
         at = at.max(end.min(len));
     }
-    out[at as usize..].fill(byte);
+    out[at as usize..len as usize].fill(byte);
 }
 
 /// One file's executable contributions, the gaps between them, and per

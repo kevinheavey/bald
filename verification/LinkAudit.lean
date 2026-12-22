@@ -1,4 +1,7 @@
 import LinkDefinitionIndex
+import LinkStaticLabels
+import LinkLocalAudit
+import LinkEmptyLocal
 import LinkStartupAudit
 import LinkArrayAudit
 import LinkOrderAudit
@@ -117,6 +120,10 @@ private def labelBaseWith (j : Job) (find : Resolve) (rows : NamedRows)
       ((s.binding == 0) == (sym.binding == 0) || localized other s ||
         scriptLocal j other s) && s.sect > 0 && s.sect < out.sections.size)
     if matchesName.isEmpty && temporary p sym then continue
+    -- An output may have two versions with the same bare spelling.
+    -- The collective check below accounts for every such output row.
+    if sym.binding != 0 && matchesName.length > 1 && matchesName.all (·.name != sym.name) then
+      continue
     if sym.binding == 0 && matchesName.length > 1 then
       if p.flags &&& 16 != 0 then continue  -- checked together by mergeLabels
       deferred := (sym,matchesName) :: deferred
@@ -171,7 +178,16 @@ private def locateParts (j sections : Job) (b : ByteArray) (hints : Hints.Addres
     (out : FileInfo) (ps : List Segment) : ResultOf (Part → ResultOf Nat) := do
   let labels := j.forLabels
   let find := winners labels.source.input
-  let rows := byName out
+  let names := byName out
+  let rows := if number b 18 2 == 62 then
+      NamedRows.mk (LinkReference.StaticVersion.candidates find.find names.find)
+    else names
+  let locate := fun (p : Part) (hint : Option Nat) => do
+    match EmptyLocal.base b out ps j.parts rows.find (labelMatchesBy find.find) p with
+    | none => labelBaseWith labels find.find rows p out hint
+    | some a =>
+      need (hint.isNone || hint == some a) "inconsistent empty input placement"
+      return some a
   let mut seeds := []
   let mut complete := true
   let mut frame := 0
@@ -180,7 +196,7 @@ private def locateParts (j sections : Job) (b : ByteArray) (hints : Hints.Addres
     let hint ← if p.block.unwind then some <$> frameBase b out frame
       else pure (marked.lookup p.block.id)
     if p.block.unwind then frame := frame+1
-    match ← labelBaseWith labels find.find rows p out hint with
+    match ← locate p hint with
     | some addr => seeds := (p.block.id,addr) :: seeds
     | none => complete := false
   let ordered := j.parts.any LinkReference.Packing.isOrderedPart
@@ -192,8 +208,9 @@ private def locateParts (j sections : Job) (b : ByteArray) (hints : Hints.Addres
   let all := if ordered then follow ps j.parts.length marked else marked
   let headers := SectionAudit.index b out
   return fun p => do
-    let hint := all.lookup p.block.id <|> SectionAudit.base b headers ps p
-    let some addr ← labelBaseWith labels find.find rows p out hint | throw "no unambiguous section label"
+    let hint := all.lookup p.block.id <|> SectionAudit.base b headers ps p <|>
+      LocalAudit.base b out j.parts all p rows.find
+    let some addr ← locate p hint | throw "no unambiguous section label"
     return addr
 
 /-- Static executables and relocatables share logical section indices.
@@ -297,6 +314,9 @@ def placeParts (j : Job) (b : ByteArray)
       (flags &&& 2 == 2) == (p.flags &&& 1 == 1)) "load permissions"
     layout := Base.mk p.block.id a off :: layout
   mergeLabels j f layout
+  if number b 18 2 == 62 && LinkReference.StaticVersion.present j then
+    let find := (winners j.source.input).find
+    LinkReference.StaticVersion.checkRows j layout f (byName f).find (labelMatchesBy find)
   need (number b 24 8 == target layout j.start) "wrong entry point"
   return layout
 
@@ -306,10 +326,10 @@ def placementsWith (locate : Job → Part → FileInfo → ResultOf Nat) (j : Jo
 /-- Keep the same symbol, note, array and link-order checks when a backend
 follows indirect edges. For a static PIE the caller must also check
 the dynamic directory and relative actions. -/
-def placementsFollowing (j : Job) (b : ByteArray) (pie : Bool)
+def placementsFollowing (j : Job) (provided : List (List Nat)) (b : ByteArray) (pie : Bool)
     (follow : List Segment → Nat → Hints.Addresses → Hints.Addresses)
     (hints : Hints.Addresses := []) :=
-  placeParts j b (locateParts j j b hints follow) [] 62 pie
+  placeParts j b (locateParts j j b hints follow) provided 62 pie
 
 /-- The script and startup layout use the complete section list.
 The runtime can check TLS and frame contributions separately. -/

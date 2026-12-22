@@ -3,6 +3,7 @@ use bald_address_domains::FileOffset;
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_binary_write::write_sleb128 as sleb;
 use bald_elf_abi::layout::Layout;
+use bald_parallel_write::image::ImageMut;
 
 pub const SHT_REL: u32 = 0x6000_0001;
 pub const SHT_RELA: u32 = 0x6000_0002;
@@ -198,7 +199,7 @@ fn set_section_size(image: &mut [u8], shoff: usize, index: usize, wide: bool, bi
 }
 
 pub fn pack_into(
-    image: &mut [u8],
+    image: &mut ImageMut<'_>,
     offset: FileOffset,
     reservation: u64,
     count: u64,

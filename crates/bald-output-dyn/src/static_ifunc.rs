@@ -3,9 +3,15 @@ use bald_binary_read::endian::{ByteOrder, Le};
 use bald_elf_types::{Arch, R_X86_64_64, R_X86_64_IRELATIVE};
 use bald_input_types::{FileId, FileRef, InputSectionId, InputSymbolId, SymbolId};
 use bald_layout_types::Layout;
+use bald_parallel_write::image::ImageMut;
 use bald_resolve_types::Resolution;
 
-pub fn write(out: &mut [u8], files: &[FileRef<'_>], resolution: &Resolution<'_>, layout: &Layout<'_>) -> Result<()> {
+pub fn write(
+    out: &mut ImageMut<'_>,
+    files: &[FileRef<'_>],
+    resolution: &Resolution<'_>,
+    layout: &Layout<'_>,
+) -> Result<()> {
     if layout.target.arch != Arch::X86_64 {
         return Ok(());
     }

@@ -30,8 +30,7 @@ def convertLost : bald_resolve_binding.bald_resolve_types.LostCopy → LostCopy
   | .Unique => .Unique
 
 def project (g : Native) (v : Definition) : Global :=
-  { name_start := ⟨g.name_start.addr.val⟩
-    name_len := g.name_len
+  { «name» := ⟨g.name.addr.val,g.name.len⟩
     strong := g.strong
     «def» := v
     rank := g.rank
@@ -78,8 +77,8 @@ theorem Selected.view {g : Native} (h : Selected (useSymbols r j g) k o v rank)
   | common => exact ⟨_,rfl,.common _ _⟩
 
 structure Chosen (r : Request) (j : Job) (addr : NameAddress) (word : Binding.Bytes) (g : Global) : Prop where
-  pointer : g.name_start.token = (addr word).val
-  length : g.name_len.val = word.val.length
+  pointer : g.name.token = (addr word).val
+  length : g.name.len.val = word.val.length
   winner : View r j (key (spellingOf word)) (lookup j.source.input (key (spellingOf word))) g.def g.rank
 
 theorem chosen (ready : prepare r = .ok j) (sound : Sound j.source.input)
@@ -93,7 +92,7 @@ theorem chosen (ready : prepare r = .ok j) (sound : Sound j.source.input)
   · rw [bySpelling,GlobalValue.undefined_global small,bind_ok,(GlobalValue.initialized_name small).2.1,
       bind_ok,initial_fields,bind_ok,call,bind_ok,no,ite_eq_right (by decide),cast,bind_ok]
   · simp only [project,fields.pointer]; rfl
-  · simp only [project,fields.length]
+  · simp only [project,fields.pointer]
     exact Keys.narrow_val small
   · rw [lookup_oracle]
     exact view

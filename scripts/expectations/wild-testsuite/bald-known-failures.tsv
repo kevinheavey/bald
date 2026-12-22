@@ -112,6 +112,7 @@ elf/x86_64/only-keep-debug/only-keep-debug-prelude-got-syms	noise	--only-keep-de
 elf/x86_64/only-keep-debug/only-keep-debug-shared	noise	--only-keep-debug is Wild's own (GNU ld 2.44 and LLD reject it; objcopy's job); the test is about the option
 elf/x86_64/only-keep-debug/only-keep-debug-static	noise	--only-keep-debug is Wild's own (GNU ld 2.44 and LLD reject it; objcopy's job); the test is about the option
 elf/x86_64/only-keep-debug/retain-symbols-only-keep-debug	noise	--only-keep-debug is Wild's own (GNU ld 2.44 and LLD reject it; objcopy's job); the test is about the option
+elf/x86_64/orphan-handling/no-orphans-warn	noise	the test expects no diagnostic; GNU ld 2.44 reports the .note.gnu.property of the compiler's object as an orphan of its default script (its warning is in the CI evidence), and Bald does the same
 elf/x86_64/orphan-handling/orphan-eh-frame-error	noise	GNU's wording names each input file; Bald reports the same orphan .eh_frame by output name ("orphan section `.eh_frame' is not named by the script") and fails
 elf/x86_64/orphan-handling/orphan-error	noise	GNU's wording names each input file; Bald reports the same orphan .orphan_section by output name and fails
 elf/x86_64/orphan-handling/orphan-warn	noise	GNU's wording names each input file; Bald warns about the same orphan .orphan_section by output name

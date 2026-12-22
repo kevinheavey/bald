@@ -16,6 +16,7 @@ use bald_layout_types::Layout;
 use bald_output_compare::scratch::clear_gap;
 use bald_output_eh_reloc::{EhReloc, Field, RvKind, kind as eh_reloc_kind};
 use bald_par::{Par, ParIteratorExt};
+use bald_parallel_write::image::ImageMut;
 use bald_reloc_records::Relocations;
 use bald_reloc_scan::GF_DYNAMIC;
 use bald_resolve_types::Resolution;
@@ -571,27 +572,19 @@ fn write_run<const BE: bool, const CLEAR_GAPS: bool, const REPLAY: bool, const E
     }
     Ok(written)
 }
-/// Reuse the actual record relocator for address-dependent header planning.
-/// The scratch allocation is bounded by the largest FDE, never the image.
+/// A `row` for each FDE's location and size, in record order. The sizes,
+/// which only GNU validates for overlap, are zero for lld. Reuses the actual
+/// record relocator, for address-dependent header planning. The scratch
+/// allocation is bounded by the largest FDE, never the image.
 #[cold]
-pub fn fde_locations<'link>(
+pub fn fde_rows<'link, T: Send>(
     par: &bald_par::Par,
     files: &[FileRef<'link>],
     layout: EhLayout<'_, 'link>,
-    mut visit: impl FnMut(u64, u64) -> Result<()>,
-) -> Result<()> {
-    fde_ranges(par, files, layout, |pc, record, _| visit(pc, record))
-}
-/// The same relocated replay, retaining GNU ranges for overlap validation.
-#[cold]
-pub fn fde_ranges<'link>(
-    par: &bald_par::Par,
-    files: &[FileRef<'link>],
-    layout: EhLayout<'_, 'link>,
-    mut visit: impl FnMut(u64, u64, u64) -> Result<()>,
-) -> Result<()> {
+    row: impl Fn(u64, u64) -> T + Sync,
+) -> Result<Vec<T>> {
     let Some(FrameSections { frame: section, .. }) = layout.sections else {
-        return Ok(());
+        return Ok(Vec::new());
     };
     let osec = &layout.outsecs[section];
     let context = FragContext { files, layout: &layout, osec, recording: false };
@@ -605,42 +598,36 @@ pub fn fde_ranges<'link>(
     };
     let written = {
         par.into_iter(runs)
-            .map(|frags| -> Result<WrittenRun> {
+            .map(|frags| -> Result<Vec<T>> {
                 let largest = (frags.iter())
                     .filter(|frag| matches!(frag.kind, FragKind::Fde { .. }))
                     .map(|frag| layout.eh.output_len(frag) as usize)
                     .max()
                     .unwrap_or(0);
                 let mut scratch = vec![0; largest];
-                if layout.arch.big_endian() {
+                let run = if layout.arch.big_endian() {
                     write_run::<true, false, true, true>(&context, frags, 0, &mut scratch)
                 } else {
                     write_run::<false, false, true, true>(&context, frags, 0, &mut scratch)
-                }
+                }?;
+                let sizes = run.ranges.into_iter().chain(std::iter::repeat(0));
+                Ok(run.fdes.into_iter().zip(sizes).map(|((pc, _), size)| row(pc, size)).collect())
             })
             .collect::<Result<Vec<_>>>()
     }?;
-    for run in written {
-        for (index, (pc, record)) in run.fdes.into_iter().enumerate() {
-            visit(pc, record, run.ranges.get(index).copied().unwrap_or(0))?;
-        }
-    }
+    let mut rows = bald_parallel_write::par_flatten(par, written);
     let mut current = layout.eh.generated.as_deref();
     while let Some(plan) = current {
-        visit(
-            layout.outsecs[plan.section].addr.wrapping_add(plan.code_offset),
-            osec.addr + layout.eh.base + plan.fde_offset(),
-            plan.span,
-        )?;
+        rows.push(row(layout.outsecs[plan.section].addr.wrapping_add(plan.code_offset), plan.span));
         current = plan.next.as_deref();
     }
-    Ok(())
+    Ok(rows)
 }
 pub fn write_eh_frame<'link>(
     par: &Par,
     cache_session: cache::CacheRecorder<'_>,
     preserve: bool,
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     files: &[FileRef<'link>],
     layout: EhLayout<'_, 'link>,
 ) -> Result<()> {
@@ -866,7 +853,7 @@ enum HeaderFormat {
 // Only unused synthetic rows belong to this writer. Input sections and
 // script data can occupy the rest of the output .eh_frame_hdr section.
 fn clear_header_tail(
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     start: usize,
     rows: usize,
     reserved: usize,
@@ -912,7 +899,7 @@ mod tests {
             let written = 8 + width + 2 * width;
             let reserved = 8 + width + 3 * 2 * width;
             let mut output = vec![0x5a; start + reserved + 64];
-            let end = clear_header_tail(&mut output, start, 1, 3, format).unwrap();
+            let end = clear_header_tail(&mut ImageMut::new(&mut output), start, 1, 3, format).unwrap();
             assert_eq!(end, start + written);
             assert!(output[..end].iter().all(|&byte| byte == 0x5a));
             assert!(output[end..start + reserved].iter().all(|&byte| byte == 0));
@@ -923,9 +910,9 @@ mod tests {
     #[test]
     fn invalid_header_reservations_leave_the_output_untouched() {
         let mut output = [0x5a; 64];
-        assert!(clear_header_tail(&mut output, 0, 3, 1, HeaderFormat::Narrow).is_err());
-        assert!(clear_header_tail(&mut output, usize::MAX, 0, 0, HeaderFormat::Narrow).is_err());
-        assert!(clear_header_tail(&mut output, 0, 0, usize::MAX, HeaderFormat::Wide).is_err());
+        assert!(clear_header_tail(&mut ImageMut::new(&mut output), 0, 3, 1, HeaderFormat::Narrow).is_err());
+        assert!(clear_header_tail(&mut ImageMut::new(&mut output), usize::MAX, 0, 0, HeaderFormat::Narrow).is_err());
+        assert!(clear_header_tail(&mut ImageMut::new(&mut output), 0, 0, usize::MAX, HeaderFormat::Wide).is_err());
         assert_eq!(output, [0x5a; 64]);
     }
 }

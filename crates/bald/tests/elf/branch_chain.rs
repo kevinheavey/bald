@@ -488,3 +488,27 @@ assert checked >= 3, checked
         );
     }
 }
+
+/// An AArch64 branch to a weak symbol nothing defines goes on to the next
+/// instruction: a call to a function opening with one was sent to address 0,
+/// when that was in a branch's reach.
+#[test]
+fn branch_chains_stop_at_undefined_weak_targets() {
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
+    let mut t = TestDir::new();
+    let src = t.write(
+        "weak.s",
+        ".globl _start\n_start:\nbl f\nmov x8, #93\nsvc #0\n\
+         .section .text.f,\"ax\"\n.weak hook\n.hidden hook\n.globl f\n.type f, %function\n\
+         f: b hook\nmov x0, #42\nret\n",
+    );
+    let obj = t.path("weak.o");
+    Command::new("clang").args(["--target=aarch64-linux-gnu", "-c"]).input_output(&src, &obj).checked_output();
+    t.objects.push(obj);
+    let image = t.link_ok(&["--branch-to-branch", "-Ttext=0x100000"]);
+    let disassembly = dump(&image);
+    assert!(first_start_instruction(&disassembly).contains("<f>"), "{disassembly}");
+    if let Some(qemu) = ["qemu-aarch64-static", "qemu-aarch64"].into_iter().find(|name| available(name)) {
+        assert_eq!(Command::new(qemu).arg(&image).status().unwrap().code(), Some(42));
+    }
+}

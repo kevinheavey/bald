@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-parallel-write.workspace = true
 anyhow.workspace = true
 bald-binary-read.workspace = true
 bald-tlsdesc-types.workspace = true

@@ -535,8 +535,21 @@ one for each distinct output label and offset. These words follow the
 symbolic GLOB_DAT slots. The proof shows the two regions are disjoint
 and gives the value in each local word at any bias and relocation order.
 
-The ordinary reader rejects groups, relocations
-into .bss and unsupported allocated sections.
+The [ordinary reader](../verification/LinkReferenceDynamicPack.lean)
+checks SHF_GROUP membership in both directions. Each grouped relocation
+table belongs with its target. COMDAT selection removes later groups with
+the same signature, including associated frame records, before packing.
+[Collection](../verification/LinkReferenceDynamicGcOrdinaryProofs.lean)
+keeps the other members of a live group even without explicit references.
+Ordinary groups with no GRP_COMDAT bit participate only in collection.
+
+GNU C++ inline variables can use STB_GNU_UNIQUE. A defined object with
+this binding is strong after group selection. The writer preserves its
+binding and sets the GNU OS/ABI marker. The [namespace replay](dyn-namespace.md)
+checks the first selected definition across local groups. The
+[tests](../verification/link_dynamic_unique.py) include weak inline
+variables, grouped functions with unwind records, both input orders
+and malformed groups. Relocations into .bss remain unsupported.
 
 By default [import selection](../verification/LinkReferenceDynamicImports.lean)
 retains every direct library as a DT_NEEDED entry in command order.
@@ -547,8 +560,26 @@ input. A bare name selects a default definition. An explicit
 provider, even when it is non-default.
 
 For each spelling, the [regular resolver](../verification/LinkReferenceDynamicWeak.lean)
-prefers a strong definition and otherwise keeps the first weak definition.
-Multiple strong definitions are an error. A mandatory declaration makes a
+prefers an ordinary strong definition, then COMMON storage, then
+the first weak definition. Multiple ordinary strong definitions are an error.
+
+[Tentative definitions](../verification/LinkReferenceDynamicCommon.lean)
+from `-fcommon` inputs share the static resolver's allocation rule.
+Each spelling receives the largest requested size and alignment independently.
+The ordinary dynamic writer accepts power-of-two alignments up to a page.
+A zero-length definition keeps size zero and reserves one addressable byte.
+The linker places these objects after the packed .bss inputs, ahead of COPY
+slots. Each tentative name has its own reserved section id during GC.
+GNU archive search can upgrade tentative data to a strong data definition.
+LLD's default lazy search keeps a satisfied tentative definition.
+
+The [storage proofs](../verification/LinkReferenceDynamicCommonProofs.lean)
+cover both maxima, ordinary overrides, live names, alignment, disjointness
+and the initial zero value of every requested byte across lazy calls.
+The [comparison](../verification/link_dynamic_common.py) exercises
+shared objects, PIEs, libc startup, archive upgrades and repaired output.
+
+A mandatory declaration makes a
 shared import strong. An unversioned weak reference can remain unresolved.
 The [proofs](../verification/LinkReferenceDynamicWeakProofs.lean) connect
 the binding to the decoded dynamic symbol and show that a missing weak
@@ -680,9 +711,23 @@ extract a member before the next library supplies the same symbol.
 [Proofs](../verification/LinkReferenceDynamicArchivesProofs.lean)
 relate the lookup keys to the original index spelling and file slot.
 The [replay](../verification/link_dynamic_archives.py) varies the
-caller, both providers, their order, the linker flavor and retention
-policy. It checks acceptance, dynamic definitions, dependencies and
-the actual call result. Both implementations can be present at runtime.
+caller, both providers, all six input orders, the linker flavor and
+retention policy. It checks acceptance, dynamic definitions, dependencies
+and the actual call result in 432 combinations. Both implementations
+can be present at runtime. The Lean GNU mode follows GNU ld. Bald's
+GNU mode can additionally satisfy a remaining native reference from an
+earlier archive. The replay checks this fallback independently by moving
+the request to the archive and omitting any already discarded library.
+
+For a broader check, pass `--all-definitions`. The archive and the
+library independently provide strong or weak definitions of `answer`,
+`answer@V`, `answer@@V`, `answer@W` or `answer@@W`. The caller asks for
+`answer` or `answer@V`. The replay runs all 4,800 combinations, checks
+each successful Lean link again with `--check` and executes the PIEs.
+
+```sh
+python3 verification/link_dynamic_archives.py "$ref" --bald target/debug/bald-elf --all-definitions
+```
 
 In a freestanding PIE, [export selection](../verification/LinkReferenceDynamicPieExports.lean)
 uses versioned demands from reachable startup libraries. LLD also
@@ -819,11 +864,21 @@ python3 verification/link_dynamic_script.py "$ref" --bald target/debug/bald-elf
 ```
 
 A map accepts one anonymous block or named blocks with previously
-declared parents. Patterns use unquoted symbol names, `?` and at most
-one `*` per pattern. Exact names take priority over wildcards. A bare
-star is a fallback. An explicit alias keeps its version, which must have
-a named node. This subset omits character classes, demangling and
-language blocks. The default GNU mode reverses the parent list on disk
+declared parents. [Patterns](../verification/LinkReferenceDynamicVersionPattern.lean)
+match whole ELF spellings byte by byte. They accept any number of
+`*` and `?` wildcards, bracket sets, ranges, negated sets, escapes and
+explicit `extern "C"` blocks. In GNU mode a quoted spelling is literal.
+LLD mode interprets wildcard syntax inside quotes and rejects unclosed
+classes and reversed ranges. An exact spelling takes priority over
+wildcards and a bare star is a fallback. Explicit aliases keep their
+versions, which must have a named node. C++ demangling and locale-specific
+POSIX character classes remain outside this reader.
+
+The [pattern proof](../verification/LinkReferenceDynamicVersionScriptProofs.lean)
+connects selection to the [glob language](../verification/DynScriptGlob.lean).
+The [tests](../verification/link_dynamic_patterns.py) compare decoded
+exports with GNU ld, LLD and Bald, including spellings containing wildcard
+characters. The default GNU mode reverses the parent list on disk
 and marks unused empty nodes weak. With `--flavor ld.lld` a node can
 have one parent, omitted in the output, and empty nodes remain strong.
 
@@ -1117,7 +1172,7 @@ also checks hash style, binding time, the GNU_RELRO pages and any
 supported input unwind frames. It requires an entry or public definitions
 to locate the text and at least one public label per data contribution.
 Keep the same instruction encodings outside the checked displacements.
-Startup callbacks, TLS, COPY and IFUNC use separate checks. For a
+COPY and IFUNC use the mixed publication checks below. For a
 comparison of calls that execute different instructions see
 [exit status](#exit-status-from-bound-calls).
 
@@ -1131,6 +1186,48 @@ For a provider-first list of Bald commands, the
 also verifies the input archive selections and the translated retention
 loop. Each physical site is traced back to an original SHT_RELA entry
 in a selected object or archive member.
+
+### Joint publication with COPY and IFUNC
+
+The same `--compare-publication FILE` command also accepts mixed x86-64
+images. It links the original inputs afresh, reads each group separately
+and executes all eager resolvers in dependency order. Each lazy IFUNC
+then receives two requests. The [proofs](../verification/LinkReferenceDynamicPublicationPairProofs.lean)
+connect the machine return to the installed word and show that the
+second demand reads the cache without changing the session.
+`--max-steps N` immediately after the filename changes the default limit
+of 4096 instructions per resolver or implementation.
+
+The [input checks](../verification/LinkReferenceDynamicPublicationUses.lean)
+follow actual displacements to PLT entries, GOT slots, local IFUNC stubs
+and COPY destinations. They require the provider's section alignment at
+the source symbol's offset. A page-aligned address in one layout alone
+doesn't impose page alignment in the other. Each COPY name and alias
+must select the right storage in both lookup directions. The entire
+destination equals the relocated source even after lazy demands. The
+[comparison](../verification/LinkReferenceDynamicPublicationPair.lean)
+keeps literal bytes intact and uses logical addresses for complete
+relocated pointer fields, including self-pointers.
+
+The comparison requires section tables consistent with the load mappings,
+corresponding positions within input text and data, matching GNU
+properties, and matching resolver and implementation locations. It
+checks straight-line implementation bytes through RET. A change between
+an implementation address and a canonical PLT address is observable.
+The C entry variant uses the reference startup stub. System ABI imports
+stay external. These checks cover publication and binding, without
+claiming arbitrary application execution or equivalence of private
+resolver side effects.
+
+The [glibc replay](../verification/link_dynamic_mixed_publication.py)
+links the same bodies with Lean, GNU ld, LLD and Bald. It exercises
+eager and lazy calls, versioned storage, reverse alias binding,
+relocated self-pointers, an IFUNC and a COPY in one executable, and
+a replacement library whose implementation changes with no name change.
+
+```sh
+python3 verification/link_dynamic_mixed_publication.py "$ref" --bald target/debug/bald-elf
+```
 
 ### Pointer tables across layouts
 
@@ -1181,7 +1278,8 @@ python3 verification/link_dynamic_exit.py "$ref" --bald target/debug/bald-elf
 ```
 
 The [execution checker](../verification/LinkReferenceDynamicChainRun.lean)
-starts at each ELF entry with unknown registers. Each layout uses its
+runs the loader's startup callbacks and then enters each executable with
+unknown registers. Each layout uses its
 own instructions and call displacements. The [decoder](../verification/LinkReferenceDynamicChain.lean)
 follows the root's input operands and the nested callees' PLT and GOT
 instructions to the winning definitions. A near PLT branch must reach a
@@ -1196,9 +1294,28 @@ private stack alignment space and integer reads and writes through
 GOT pointers to sized objects. [Memory operands](../verification/LinkReferenceDynamicChainOperand.lean)
 can transfer one, two, four or eight bytes and update a field in place.
 An object pointer can pass through a register or a call and pick up a
-nonnegative displacement. The model assumes the loader hands control
-to the entry. It rejects startup hooks, unknown operands, other syscalls
-and unsupported instructions.
+nonnegative displacement. Unknown operands, system calls other than
+exit and exit_group, and unsupported instructions fail the check.
+
+For a freestanding PIE, [startup](../verification/LinkReferenceDynamicChainStartupOrder.lean)
+runs the executable's DT_PREINIT_ARRAY first. It follows glibc's default
+depth-first ordering from the end of the breadth-first scope. Each
+dependency runs DT_INIT followed by DT_INIT_ARRAY in ascending slot
+order. A cycle with library initializers fails the check. The executable's
+own DT_INIT and DT_INIT_ARRAY belong to libc startup and a raw exit
+syscall skips finalizers. The checker requires callbacks to return,
+including after a tail call, and permits a void return.
+
+The [slot proof](../verification/LinkReferenceDynamicChainStartupWords.lean)
+uses the actual relocated word at every preinit and init array index.
+That word survives any earlier lazy calls and approved application
+writes. The [target check](../verification/LinkReferenceDynamicChainStartup.lean)
+locates the executable destination even when a versioned symbol
+selects a different library. Local callbacks need a file-backed code
+section. A sized public function can also use its dynamic symbol.
+Trace events identify the owning slot, provider, visible aliases and
+return to the loader. Hidden callbacks are compared by those observations
+and their execution effects. The check does not require identical code.
 
 The [memory model](../verification/LinkReferenceDynamicChainMemory.lean)
 keeps each read and write inside a mapped object, away from dynamic
@@ -1209,8 +1326,8 @@ lists every public object name, version and offset that covers it.
 Later reads use the last write, even across calls, partial stores and
 overlapping aliases. Unwritten bytes still come from the loaded image.
 
-Each execution has a default limit of 1,024 instructions across the
-whole group. Immediately after the exit status, pass `--max-steps N`
+Each execution has a default limit of 1,024 steps across the whole
+group. Each instruction and each callback dispatch costs one step. Immediately after the exit status, pass `--max-steps N`
 for an explicit limit or `--until-exit` to search without a fixed
 cutoff. The latter doubles the budget only after exhaustion. Use a
 finite budget for a program that may loop forever. The two layouts can
@@ -1246,6 +1363,27 @@ establishes that all earlier events agree. A changed write can differ
 in value or in the aliases that cover its bytes. The comparison makes
 no claim about unobserved initial values.
 Use `--compare-code` for literal equality of the entire selected functions.
+
+The [handoff proof](../verification/LinkReferenceDynamicChainHandoff.lean)
+splits a terminating run at the actual ELF entry. Registers and private
+frames start afresh. The heap retains every constructor store.
+[`startupAgreement`](../verification/LinkReferenceDynamicChainStartupProofs.lean)
+gives equality of the last write to every named byte at that point,
+even if the application overwrites it later. The
+[startup replay](../verification/link_dynamic_startup.py) checks the
+callback schedule against glibc with GNU ld, LLD, Bald and Lean. It
+also swaps two exported no-op callbacks and inserts a dead write.
+Both variants still exit 42 and fail trace agreement.
+
+The [integration replay](../verification/link_dynamic_integration.py)
+links an archive member defining an inline C++ variable and a second
+object with the same COMDAT group. A version script exports the selected
+definition. An initializer reads it and adds the value to COMMON storage.
+Another initializer calls across a DSO boundary to add 27. The replay
+checks first-load refusal under NOOPEN, startup reuse, a versioned lookup
+and publication across GNU, LLD, Bald and Lean layouts. Changing the
+initializer from 15 to 271 preserves the exit byte and passes publication.
+The execution comparison reports the first different load at event 2.
 
 The [leaf](../verification/link_dynamic_exit.py) and
 [nested](../verification/link_dynamic_chain.py) replays run all four

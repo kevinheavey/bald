@@ -248,6 +248,13 @@ pub fn settled_shared<'link, T: crate::ExtractionInput<'link>>(
     })
 }
 
+/// Whether an input precedes `library`'s exact chronological group visit.
+pub fn precedes<'link, T: crate::ExtractionInput<'link>>(files: &[T], library: usize) -> impl Fn(usize) -> bool {
+    let pass = files[library].group_event_pass();
+    let rank = files[library].rank();
+    move |index| index < library || pass != 0 && files[index].rank() == rank && files[index].group_event_pass() < pass
+}
+
 /// Shared providers preceding this input's exact chronological group visit.
 pub fn preceding_shared<'a, 'b, 'link: 'a, T: crate::ExtractionInput<'link>>(
     files: &'a [T],
@@ -258,15 +265,12 @@ where
     'a: 'b,
 {
     let pass = files[library].group_event_pass();
-    let rank = files[library].rank();
+    let precedes = precedes(files, library);
     let end = if pass == 0 { shared.partition_point(|&index| index < library) } else { shared.len() };
-    shared[..end]
-        .iter()
-        .filter(move |&&index| {
-            index < library || pass != 0 && files[index].rank() == rank && files[index].group_event_pass() < pass
-        })
-        .filter_map(move |&index| match files[index].extraction_view() {
+    shared[..end].iter().filter(move |&&index| precedes(index)).filter_map(move |&index| {
+        match files[index].extraction_view() {
             crate::ExtractionView::Dso(dso) => Some((index, dso)),
             crate::ExtractionView::Object(_) | crate::ExtractionView::Summary { .. } => None,
-        })
+        }
+    })
 }

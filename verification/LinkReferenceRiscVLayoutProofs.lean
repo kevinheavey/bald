@@ -1,11 +1,26 @@
 import LinkReferenceRiscVLayout
-import LinkReferenceRelaxSearchProofs
+import LinkReferenceRiscVProgress
 
 /-! For a given section order and extension plan, a successful assignment
 of bypasses and instruction widths bounds the file cost returned by
 the two nested searches. -/
 namespace LinkReference.RiscV.LayoutSearch
 open Arch LinkObjects LinkPlan Relr.Elf RelaxSearch
+
+private theorem window_check (base : Backend) (j : Job) (rs : List Fixup) :
+    (widths base j rs).Necessary := by
+  rintro remaining acc out ⟨es,plan,linked⟩
+  change (solve base.ialign j rs es).toOption.map Solution.output = some out at linked
+  simp only [widths,decide_eq_true_eq]
+  split
+  · rename_i order
+    cases step : solve base.ialign j rs es with
+    | error msg => simp [step,Except.toOption] at linked
+    | ok s =>
+      obtain ⟨_,edits,_,_,fits⟩ := solve_result step
+      rw [edits] at fits
+      exact Window.possible_of_fits order plan fits
+  rfl
 
 theorem minimum {base j rs chosen k fields es s}
     (bypasses : Plan GotRelax.alternatives (GotRelax.sites base j rs) [] chosen)
@@ -21,7 +36,7 @@ theorem minimum {base j rs chosen k fields es s}
   have loadBound : (loads base j rs).Bounded := by
     intro _ _ _ h
     contradiction
-  obtain ⟨mid,found,small⟩ := (Problem.optimal _ widthBound _).2 s.output
+  obtain ⟨mid,found,small⟩ := (Problem.optimal _ widthBound _ (window_check _ _ _)).2 s.output
     ⟨es,choices,by simp [widths,encoded,Except.toOption]⟩
   have success : (loads base j rs).run chosen = some mid := by
     simp only [loads,selected,Except.toOption,Option.bind_eq_bind,Option.bind]

@@ -1,45 +1,12 @@
 import LinkInvocation
+import LinkPatchSlots
 
 /-! Recover an independent static placement from the Rust cache and the
 replacement state for its generation. No output symbol table is used. -/
 namespace LinkObjects.Placement
 open LinkPlan Relr.Elf Relr.Mapping
 
-private def round8 (n : Nat) := ((n+7)/8)*8
-
-structure Copy where
-  sec : Nat
-  size : Nat
-  file : Nat
-  deriving Repr
-
--- Linux CacheEntryRecord and x86-64 PatchBlobHeader. Section flags
--- determine the number of stored sizes, hashes and proof windows.
-private def copies (incremental : Bool) (b : ByteArray) : ResultOf (List Copy) := do
-  let n := number b 0 4
-  let count := number b 4 4
-  need (112+n ≤ b.size && bytes b 24 &&& 1 == incremental.toNat && bytes b 25 == 2)
-    "invalid static placement header"
-  let flags := Relr.Store.read (bytes b) 112 n
-  let sizes := (flags.filter fun f => f &&& 56 == 0 || f &&& 56 == 8).length
-  let hashes := (flags.filter fun f => f &&& 56 == 0).length
-  let windows := (flags.filter fun f => f &&& 4 != 0).length
-  -- Only the incremental layout stores the per-section relocation
-  -- snapshot offsets and lengths. The ordinary cache compares bodies.
-  let snapshots := if incremental then 2*round8 (4*n) else 0
-  let sym := 112 + round8 n + round8 (4*sizes) + 8*(hashes+windows) +
-    snapshots + round8 (4*number b 28 4)
-  let start := sym + 8*(number b 32 4 + number b 44 4) + 16*number b 68 4
-  need (start+16*count ≤ b.size) "truncated placement jobs"
-  let mut jobs := []
-  for i in [:count] do
-    let p := start+16*i
-    let sec := number b p 4
-    let size := number b (p+4) 4
-    let file := number b (p+8) 8
-    need (sec > 0 && sec < n && (size == 0) == (file == 2^64-1)) "invalid copy job"
-    if size != 0 then jobs := Copy.mk sec size file :: jobs
-  return jobs.reverse
+abbrev Copy := LinkPatch.Stored.Job
 
 private def names (v : Invocation) (cmd : LinkConfig.Command) : ResultOf (List String) := do
   let some path := cmd.archive | return cmd.regular
@@ -52,25 +19,15 @@ private def names (v : Invocation) (cmd : LinkConfig.Command) : ResultOf (List S
 
 private def original (b : ByteArray) (cmd : LinkConfig.Command) (keys : List String) (size : Nat) :
     ResultOf (List (Nat × List Copy)) := do
-  let start := 248+1026*8
-  let n := number b 16 8
-  need ((b.extract 0 8).data == "BALDHCF\x00".toUTF8.data && number b 8 4 == 152 &&
-    start+n*152 ≤ b.size && number b 24 8 == b.size && number b 120 8 == size &&
-    number b 216 16 + number b 232 16 == 2^128-1) "invalid placement cache"
+  let es ← LinkPatch.Stored.entries b size
   let mut rows := []
-  for i in [:n] do
-    let p := start+152*i
-    let off := number b p 8
-    let len := number b (p+8) 4
-    let data := number b (p+136) 8
-    let stop := data + number b (p+144) 8
-    need (off+len ≤ b.size && stop ≤ b.size) "invalid placement entry"
-    let some name := String.fromUTF8? (b.extract off (off+len)) | throw "bad cache key"
-    if some name == cmd.archive then
-      need (stop == data+16) "invalid archive placement marker"
+  for e in es do
+    if some e.name == cmd.archive then
+      need (e.blob.size == 16) "invalid archive placement marker"
       continue
-    let some idx := keys.findIdx? (· == name) | throw "unknown placement key"
-    rows := (idx, ← copies cmd.incremental (b.extract data stop)) :: rows
+    let some idx := keys.findIdx? (· == e.name) | throw "unknown placement key"
+    let decoded ← LinkPatch.Stored.decode cmd.incremental e.blob
+    rows := (idx,decoded.jobs.filter (·.size != 0)) :: rows
   return rows.reverse
 
 -- State::encoded is a length-prefixed stream of 64-bit words and names.

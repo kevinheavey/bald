@@ -92,7 +92,7 @@ def windows(root, linker, observed, compare):
     baseline = root / "caller-manifest"
     baseline.write_text("\n".join(ordinary.links) + "\n")
     count = exercise(observed)
-    print(f"Predicted {count} hashed caller and provider writes and one null hit.", flush=True)
+    print(f"Predicted {count} hashed caller and provider writes and one null hit, rejected ten cache controls.", flush=True)
     compare(observed.trace.links, baseline)
     controls(observed.trace.links)
     return observed.trace.links

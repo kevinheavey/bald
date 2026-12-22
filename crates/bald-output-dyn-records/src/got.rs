@@ -6,10 +6,11 @@ use bald_elf_arch_dynamic::r_relative;
 use bald_got_key::GotTarget;
 use bald_input_types::{FileRef, InputSymbolId};
 use bald_layout_types::GlobalSet;
+use bald_parallel_write::image::ImageMut;
 use bald_resolve_types::Resolution;
 
 pub fn write_relative(
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     files: &[FileRef<'_>],
     resolution: &Resolution<'_>,
     layout: RelocationLayout<'_, '_>,

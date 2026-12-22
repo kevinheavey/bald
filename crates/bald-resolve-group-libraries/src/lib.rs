@@ -8,6 +8,7 @@ use bald_resolve_extract_types::group_input::Input;
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
 use bald_resolve_lazy_table::LazyTable;
 use bald_resolve_scan_order::Visit;
+use rayon::iter::{IndexedParallelIterator, ParallelIterator};
 use rustc_hash::FxHashMap;
 /// The last query point, the shown inputs by read, and how far the shown
 /// inputs and the members (by visit) are reached.
@@ -35,7 +36,7 @@ impl Libraries {
         {
             return Self::default();
         }
-        let common = files.iter().zip(live).any(|(file, &live)| {
+        let common = par.iter(files).zip(par.iter(live)).any(|(file, &live)| {
             live && match file.extraction_view() {
                 ExtractionView::Object(obj) => obj.symbols.iter().skip(obj.first_global).any(|s| s.is_common()),
                 ExtractionView::Summary { syms, .. } => syms.iter().any(|s| matches!(s, LazySym::Common(_))),
@@ -48,12 +49,23 @@ impl Libraries {
         };
         let mut kept = Vec::new();
         let mut views = result.inputs(files);
+        if let Some(group) = result.scan.as_deref_mut().and_then(Option::as_mut) {
+            group.prepare_first_reads(par, keys, &views, live);
+            if let Some(scan) = scan {
+                scan.share_referrers(group);
+            }
+        }
         for (input, _) in seeds.iter().enumerate().filter(|(_, seed)| seed.as_needed) {
             views[input].visible = true;
-            let needed = at_read_with_kept(par, keys, &views, input, live, result.scan.as_deref_mut().unwrap(), &kept);
+            let scan = result.scan.as_deref_mut().unwrap();
+            let needed = at_read_with_kept(par, keys, &views, input, live, scan, &kept)
+                && needed_past_archives(par, keys, (&views, input, live), lazy, scan, &kept);
             result.passes[input] = needed.then_some(0);
             kept.extend((needed && !common).then_some(input));
             views[input].visible = needed;
+        }
+        if let Some(group) = result.scan.as_deref_mut().and_then(Option::as_mut) {
+            group.unfocus();
         }
         result
     }
@@ -103,6 +115,7 @@ impl Libraries {
         // The views and `before` of the last query point, and the shown inputs
         // by read; `None` once a library is kept.
         let mut window: Option<Window> = None;
+        let mut settled = bald_resolve_demand_state::definers::Settled::default();
         for pass in 0..=last_pass {
             for (input, file) in files.iter().enumerate() {
                 if self.passes[input].is_some() || !file.grouped() || never.as_ref().is_some_and(|never| never[input]) {
@@ -154,7 +167,7 @@ impl Libraries {
                 views[input].pass = pass;
                 let scan = self.scan.as_deref_mut().unwrap();
                 scan.as_mut().unwrap().prepare_group_query(&before);
-                let kept = at_group_read(par, keys, &views, input, &before, scan);
+                let kept = at_group_read(par, keys, &views, (input, &mut settled), &before, scan);
                 (views[input].visible, views[input].pass) = (false, 0);
                 if kept {
                     self.passes[input] = Some(pass);
@@ -168,6 +181,34 @@ impl Libraries {
         }
         changed
     }
+}
+/// Whether library `input`, needed at its first read as far as the eager
+/// inputs show, is so whatever the archives before it define. If not, only
+/// a selection tells: `update` asks of each.
+fn needed_past_archives<'link, T: ExtractionInput<'link>>(
+    par: &bald_par::Par,
+    keys: &NameHashKeys,
+    (files, input, live): (&[T], usize, &[bool]),
+    lazy: &LazyTable,
+    scan: &Option<DemandScan>,
+    kept: &[usize],
+) -> bool {
+    let ExtractionView::Dso(dso) = files[input].extraction_view() else {
+        return true;
+    };
+    let provided: Vec<(&[u8], usize, bool)> = (dso.defs.keys())
+        .filter(|name| lazy.entry_by_name(keys, name).is_some_and(|entry| entry.as_match(lazy).member.index() < input))
+        .map(|&name| (name, input, true))
+        .collect();
+    if provided.is_empty() {
+        return true;
+    }
+    let mut scan = scan.clone();
+    if let Some(scan) = &mut scan {
+        scan.unfocus();
+        scan.script_events(keys, &provided);
+    }
+    at_read_with_kept(par, keys, files, input, live, &mut scan, kept)
 }
 /// A selection's live inputs, extraction order and recorded triggers.
 type Selected<'s> = (&'s [bool], &'s [usize], Option<&'s [(usize, usize)]>);

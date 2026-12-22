@@ -76,9 +76,12 @@ def Entry.key (e : Entry) := e.serial * 257
 def Entry.defn (e : Entry) : Defn := ⟨e.key,e.id,0,0,0,3,none⟩
 
 def entries (j : Job) : List Entry := Id.run do
-  if j.options.script.isSome || !j.options.hints.isEmpty then return []
+  if j.options.script.isSome then return []
+  -- Named ranges pin their own members, not unrelated strings.
+  let pinned := j.options.hints.map Prod.fst
   let refs := references j
-  let cuts := j.parts.flatMap fun p => (split refs p).map (p.block.id,·)
+  let cuts := (j.parts.flatMap fun p => (split refs p).map (p.block.id,·)).filter fun c =>
+    !pinned.contains c.1
   if cuts.isEmpty then return []
   let os := select j.source.input
   let used := j.absoluteIds ++ discarded j.source.input ++ j.source.blocks.map Block.id ++

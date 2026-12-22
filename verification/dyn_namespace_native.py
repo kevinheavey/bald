@@ -17,6 +17,22 @@ PROCESS.dlopen.argtypes = [c.c_char_p, c.c_int]
 PROCESS.dlopen.restype = c.c_void_p
 PROCESS.dlclose.argtypes = [c.c_void_p]
 PROCESS.dl_iterate_phdr.argtypes = [VISIT, c.c_void_p]
+PROCESS.dlerror.restype = c.c_char_p
+LOOKUP = c.CFUNCTYPE(c.c_void_p, c.c_void_p, c.c_void_p, c.c_char_p, c.c_char_p)
+
+
+def lookup(images, handles, bases, mode, key, generation, symbol, version=None):
+    # Call from the named mapping, including a dependency that has no
+    # direct handle. A call from Python would have a different RTLD_NEXT.
+    caller = LOOKUP(bases[key]+images[key]["syms"]["ns4_query"])
+    handle = handles[key][-1] if mode == "handle" else (-1 if mode == "RTLD_NEXT" else None)
+    func = PROCESS.dlvsym if version is not None else PROCESS.dlsym
+    PROCESS.dlerror()
+    result = caller(func, handle, symbol.encode(), version.encode() if version else None)
+    error = PROCESS.dlerror()
+    if error and (result is not None or b"undefined symbol" not in error):
+        raise ValueError(error)
+    return ("missing" if error else "found"), (result or 0)
 
 
 def mappings(images):
@@ -56,6 +72,8 @@ def main():
                 handles[name].append(h)
             else:
                 event = "failed"
+        elif op in ("dlsym", "dlvsym"):
+            event, result = lookup(images, handles, bases, name, *args)
         elif op == "close":
             if PROCESS.dlclose(handles[name].pop()) != 0:
                 raise ValueError("dlclose failed")

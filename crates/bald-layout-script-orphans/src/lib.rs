@@ -119,12 +119,12 @@ pub fn positions(
     outsecs: &[OutputSection],
     fed: &[bool],
     command_sections: &[Option<OutputSectionId>],
-    lld: bool,
+    lld: Option<&bald_script_empty_policy::Retention>,
     input_types: &[(OutputSectionId, u32)],
     input_writable: &[OutputSectionId],
     arch: bald_elf_types::Arch,
 ) -> Vec<Option<(i64, u32)>> {
-    if lld || sc.commands().iter().any(|c| matches!(c, Command::Output(o) if o.overwrite_orphan)) {
+    if lld.is_some() || sc.commands().iter().any(|c| matches!(c, Command::Output(o) if o.overwrite_orphan)) {
         return overwrite::positions(sc, outsecs, fed, command_sections, lld, arch);
     }
     let commands = &sc.commands();
@@ -215,22 +215,18 @@ pub fn positions(
             && (name == b".interp"
                 || arch.is_x86_family() && matches!(name, b".got" | b".iplt" | b".got.plt" | b".igot.plt"))
         {
-            return Some(Statement {
-                flags: ALLOC
-                    | LOAD
-                    | if name == b".interp" {
-                        CONTENTS | READONLY
-                    } else if name == b".iplt" {
-                        READONLY | CODE
-                    } else {
-                        0
-                    },
-                sh_type: None,
-                inputs: name != b".interp",
-            });
+            // ld has made these GOT and PLT sections by then, and of them only
+            // `.got` already with an ELF type.
+            let (flags, sh_type) = match name {
+                b".interp" => (READONLY, None),
+                b".iplt" => (READONLY | CODE, Some(bald_elf_types::SHT_NULL)),
+                b".got" => (0, Some(bald_elf_types::SHT_PROGBITS)),
+                _ => (0, Some(bald_elf_types::SHT_NULL)),
+            };
+            return Some(Statement { flags: flags | ALLOC | LOAD | CONTENTS, sh_type, inputs: name != b".interp" });
         }
         let named = if name == b".sdata" {
-            CONTENTS | ALLOC | LOAD
+            CONTENTS | ALLOC | LOAD | bald_layout_script_flags::placement::SMALL
         } else {
             CLASSES
                 .iter()
@@ -318,14 +314,7 @@ pub fn positions(
         let ci = CLASSES.iter().position(|c| *c == class).unwrap_or(0);
         let entry = Entry::Orphan(OutputSectionId::from_usize_unchecked(oi));
         let mut after = class_last[ci].or(class_anchor[ci]).or_else(|| {
-            let empty_hold = (class == Class::Bss).then(|| {
-                list.iter().copied().rev().find(|entry| {
-                    let Entry::Command(index) = *entry else { return false; };
-                    matches!(&commands[index], Command::Output(os) if matches!(os.name.as_bytes(), b".rodata" | b".sdata" | b".text" | b".interp"))
-                        && statement_of(*entry).is_some_and(|s| !s.inputs && s.sh_type.is_none() && s.flags != 0)
-                })
-            }).flatten();
-            let found = empty_hold.or_else(|| find_by_flags::<true>(&list, &statement_of, flags, o.sh_type))
+            let found = find_by_flags::<true>(&list, &statement_of, flags, o.sh_type)
                 .or_else(|| find_by_flags::<false>(&list, &statement_of, flags, o.sh_type))?;
             Some(found)
         });

@@ -140,6 +140,35 @@ fn lld_empty_bss_with_a_no_op_align_stays_allocated() {
     }
 }
 
+/// An empty `.bss` after an `ALIGN` in a `PHDRS` LOAD of read-only data
+/// stretched that LOAD's memory past its file bytes. Loaders cannot zero
+/// memory in a read-only segment, so they refused a program LLD's link runs.
+#[test]
+fn lld_empty_bss_does_not_stretch_a_read_only_phdrs_load() {
+    let Some(scratch) = TestDir::requiring(&["clang", "llvm-nm", "llvm-readelf"], "clang/llvm tools missing") else {
+        return;
+    };
+    let dir = scratch.dir.path();
+    let obj = clang(
+        dir,
+        "aarch64-linux-gnu",
+        "ro",
+        "extern const volatile int seven;\nconst volatile int seven = 7;\n\
+         void _start(void) {\n\
+         \x20   register long x0 __asm__(\"x0\") = seven - 7;\n\
+         \x20   register long x8 __asm__(\"x8\") = 93;\n\
+         \x20   __asm__ volatile(\"svc 0\" : : \"r\"(x0), \"r\"(x8));\n\
+         \x20   for (;;) {}\n}\n",
+    );
+    let script = "ENTRY(_start)\nPHDRS { code PT_LOAD; data PT_LOAD; }\nSECTIONS\n{\n  .text 0x300000 : { *(.text .text.*) } :code\n\
+        \x20 .rodata 0x600000 : { *(.rodata .rodata.*) } :data\n  . = ALIGN(0x10000);\n\
+        \x20 .bss : { *(.bss .bss.*) } :data\n}\n";
+    let exe = link(dir, script, &obj, "ro-fw");
+    if available("qemu-aarch64-static") {
+        assert_eq!(run("qemu-aarch64-static", &exe), Some(0), "the read-only LOAD must stay loadable");
+    }
+}
+
 /// Under `-n`/`--nmagic` and `-N`/`--omagic` LLD disables paging and sets both
 /// page sizes to 1 (`getMaxPageSize`/`getCommonPageSize` return 1), so
 /// `CONSTANT(MAXPAGESIZE)` and `CONSTANT(COMMONPAGESIZE)` are 1 in the script.

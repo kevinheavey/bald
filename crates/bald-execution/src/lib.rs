@@ -109,15 +109,16 @@ pub fn raise_lowered_threads() {
 #[cfg(windows)]
 mod lowered {
     use bald_par::Mutex;
+    use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle};
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-    use windows_sys::Win32::Foundation::{CloseHandle, DUPLICATE_SAME_ACCESS, DuplicateHandle, HANDLE};
+    use windows_sys::Win32::Foundation::{DUPLICATE_SAME_ACCESS, DuplicateHandle, HANDLE};
     use windows_sys::Win32::System::Threading::{
         GetCurrentProcess, GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL, THREAD_PRIORITY_NORMAL,
     };
 
     /// The threads below normal priority now: an identity (a handle value
-    /// may be reused once closed) and a handle, as an address.
-    static LOWERED: Mutex<Vec<(u64, usize)>> = Mutex::new(Vec::new());
+    /// may be reused once closed) and a handle.
+    static LOWERED: Mutex<Vec<(u64, OwnedHandle)>> = Mutex::new(Vec::new());
     static NEXT: AtomicU64 = AtomicU64::new(0);
 
     /// Withdraws its thread's entry as the thread exits.
@@ -129,9 +130,7 @@ mod lowered {
             LOWERED.with(|lowered| {
                 // Absent once `raise` closed it.
                 if let Some(index) = lowered.iter().position(|&(entry, _)| entry == id) {
-                    let (_, handle) = lowered.swap_remove(index);
-                    // SAFETY: a handle `lower` duplicated and only this list owns.
-                    unsafe { CloseHandle(handle as HANDLE) };
+                    lowered.swap_remove(index);
                 }
             });
         }
@@ -153,9 +152,9 @@ mod lowered {
         }
         let mut handle: HANDLE = std::ptr::null_mut();
         // SAFETY: duplicates this thread's pseudo-handle into a real one
-        // with the same access, within this process.
-        let duplicated = unsafe {
-            DuplicateHandle(
+        // with the same access, within this process, and owns the result.
+        let handle = unsafe {
+            let duplicated = DuplicateHandle(
                 GetCurrentProcess(),
                 GetCurrentThread(),
                 GetCurrentProcess(),
@@ -163,22 +162,18 @@ mod lowered {
                 0,
                 0,
                 DUPLICATE_SAME_ACCESS,
-            )
-        } != 0;
-        let handle = handle as usize;
+            );
+            (duplicated != 0).then(|| OwnedHandle::from_raw_handle(handle))
+        };
         // Under the lock, so that a concurrent `raise` either sees this
         // thread or runs after its priority was lowered.
         let registered = LOWERED.with(|lowered| {
             if RAISED.load(Ordering::Relaxed) {
-                if duplicated {
-                    // SAFETY: a handle this function just duplicated.
-                    unsafe { CloseHandle(handle as HANDLE) };
-                }
                 return None;
             }
             // SAFETY: the pseudo-handle names this thread.
             unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL) };
-            duplicated.then(|| {
+            handle.map(|handle| {
                 let id = NEXT.fetch_add(1, Ordering::Relaxed);
                 lowered.push((id, handle));
                 id
@@ -193,11 +188,8 @@ mod lowered {
         LOWERED.with(|lowered| {
             RAISED.store(true, Ordering::Relaxed);
             for (_, handle) in lowered.drain(..) {
-                // SAFETY: handles `lower` duplicated, owned by the list until now.
-                unsafe {
-                    SetThreadPriority(handle as HANDLE, THREAD_PRIORITY_NORMAL);
-                    CloseHandle(handle as HANDLE);
-                }
+                // SAFETY: a live thread handle that `lower` duplicated.
+                unsafe { SetThreadPriority(handle.as_raw_handle(), THREAD_PRIORITY_NORMAL) };
             }
         });
     }

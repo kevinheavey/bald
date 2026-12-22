@@ -13,6 +13,7 @@ bald-script-claim.workspace = true
 bald-par.workspace = true
 bald-gnu-section-policy.workspace = true
 bald-input-types.workspace = true
+rayon.workspace = true
 rustc-hash.workspace = true
 bald-input-origin.workspace = true
 bald-layout-script-types.workspace = true

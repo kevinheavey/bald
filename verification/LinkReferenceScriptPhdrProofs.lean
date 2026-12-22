@@ -31,7 +31,7 @@ theorem named_load (ok : Valid s xs) {x : Span} (mem : x ∈ xs) :
       (x.output,tags) ∈ Region.tagged [] (xs.map Span.output) ∧ d.name ∈ tags ∧
       d.kind = 1 ∧ d.flags = x.perm ∧ Covers h x := by
   obtain ⟨⟨i,d,h⟩,index,assigned,cover⟩ := ok.1 x mem
-  obtain ⟨kind,flags,_⟩ := ok.2 (i,d,h) index
+  obtain ⟨kind,flags,_⟩ := ok.2.2 (i,d,h) index
   obtain ⟨tags,selected,member,_⟩ := (Region.membership ..).mp assigned
   obtain ⟨bound,pair⟩ := List.mem_indexed index
   rw [List.getElem_zip] at pair
@@ -99,7 +99,7 @@ theorem physical_address (ok : check s j machine flags b) {i d h}
     ∃ p, (loads b)[i]? = some p ∧ (∀ a ∈ d.addr, p.physical = a) ∧
       p.segment.vaddr = h.v ∧ p.segment.offset = h.f := by
   obtain ⟨_,rows,valid⟩ := implements ok
-  obtain ⟨kind,_,placed⟩ := valid.2 _ member
+  obtain ⟨kind,_,placed⟩ := valid.2.2 _ member
   have typ : h.kind = 1 := kind.symm.trans load
   obtain ⟨bound,pair⟩ := List.mem_indexed member
   rw [List.getElem_zip] at pair

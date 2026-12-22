@@ -8,9 +8,10 @@ use bald_got_key::{GotEntry, GotTarget};
 use bald_got_types::GotTable;
 use bald_input_types::GlobalId;
 use bald_layout_types::DynsymMap;
+use bald_parallel_write::image::ImageMut;
 use bald_resolve_types::Resolution;
 pub fn write(
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     resolution: &Resolution,
     layout: RelocationLayout<'_, '_>,
     dynamic: RelocationInfo<'_>,
@@ -19,7 +20,7 @@ pub fn write(
     write_impl::<false>(out, resolution, layout, dynamic, offset)
 }
 pub fn write_plt(
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     resolution: &Resolution,
     layout: RelocationLayout<'_, '_>,
     dynamic: RelocationInfo<'_>,
@@ -30,7 +31,7 @@ pub fn write_plt(
     write_impl::<true>(out, resolution, layout, dynamic, &mut offset)
 }
 fn write_impl<const PLT: bool>(
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     resolution: &Resolution,
     layout: RelocationLayout<'_, '_>,
     dynamic: RelocationInfo<'_>,
@@ -207,7 +208,7 @@ impl<'a> SymbolicOffsets<'a> {
 /// Check its entire destination once before writing native records; the final
 /// ELF byte-order pass treats these like the generic writer's records.
 fn symbolic_tpoff(
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     got: &GotTable,
     flags: &[u8],
     dynsyms: &DynsymMap,
@@ -238,6 +239,7 @@ mod tests {
     use bald_got_types::GotTable;
     use bald_input_types::{DynamicSymbolId, FileId, GlobalId, SectionRelocationId, SymbolId};
     use bald_layout_types::DynsymMap;
+    use bald_parallel_write::image::ImageMut;
     use bald_reloc_scan::GF_INTERPOSABLE;
 
     fn table() -> (GotTable, DynsymMap) {
@@ -269,7 +271,17 @@ mod tests {
         let (got, map) = table();
         let mut output = [0xa5; 64];
         let mut offset = 8;
-        assert!(symbolic_tpoff(&mut output, &got, &[GF_INTERPOSABLE; 2], &map, (0x4000, 0x38), &mut offset).unwrap());
+        assert!(
+            symbolic_tpoff(
+                &mut ImageMut::new(&mut output),
+                &got,
+                &[GF_INTERPOSABLE; 2],
+                &map,
+                (0x4000, 0x38),
+                &mut offset
+            )
+            .unwrap()
+        );
         assert_eq!(offset, 56);
         assert_eq!(&output[..8], &[0xa5; 8]);
         assert_eq!(&output[56..], &[0xa5; 8]);
@@ -295,16 +307,29 @@ mod tests {
             mixed.entries[1].0 = second;
             let mut output = [0xa5; 64];
             let mut offset = 8;
-            assert!(!symbolic_tpoff(&mut output, &mixed, &[GF_INTERPOSABLE; 2], &map, (0, 0x38), &mut offset).unwrap());
+            assert!(
+                !symbolic_tpoff(
+                    &mut ImageMut::new(&mut output),
+                    &mixed,
+                    &[GF_INTERPOSABLE; 2],
+                    &map,
+                    (0, 0x38),
+                    &mut offset
+                )
+                .unwrap()
+            );
             assert_eq!(output, [0xa5; 64]);
             assert_eq!(offset, 8);
         }
         let mut output = [0xa5; 64];
-        assert!(!symbolic_tpoff(&mut output, &got, &[0; 2], &map, (0, 0x38), &mut 8).unwrap());
+        assert!(!symbolic_tpoff(&mut ImageMut::new(&mut output), &got, &[0; 2], &map, (0, 0x38), &mut 8).unwrap());
         assert_eq!(output, [0xa5; 64]);
         let mut narrow = got.clone();
         narrow.word = 4;
-        assert!(!symbolic_tpoff(&mut output, &narrow, &[GF_INTERPOSABLE; 2], &map, (0, 0x38), &mut 8).unwrap());
+        assert!(
+            !symbolic_tpoff(&mut ImageMut::new(&mut output), &narrow, &[GF_INTERPOSABLE; 2], &map, (0, 0x38), &mut 8)
+                .unwrap()
+        );
         assert_eq!(output, [0xa5; 64]);
     }
 
@@ -314,7 +339,17 @@ mod tests {
         for start in [0, 8, usize::MAX] {
             let mut output = [0xa5; 47];
             let mut offset = start;
-            assert!(symbolic_tpoff(&mut output, &got, &[GF_INTERPOSABLE; 2], &map, (0, 0x38), &mut offset).is_err());
+            assert!(
+                symbolic_tpoff(
+                    &mut ImageMut::new(&mut output),
+                    &got,
+                    &[GF_INTERPOSABLE; 2],
+                    &map,
+                    (0, 0x38),
+                    &mut offset
+                )
+                .is_err()
+            );
             assert_eq!(output, [0xa5; 47]);
             assert_eq!(offset, start);
         }

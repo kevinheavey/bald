@@ -51,7 +51,7 @@ fn only_the_winning_symbol_list_is_opened_and_hashed() {
     let losing = format!("--symbol-ordering-file={absent}");
     let elf = parsed("ld.lld", &[&losing, "--symbol-ordering-file", path, "a.o"]).unwrap();
     assert_eq!(elf.common.aux_files, std::slice::from_ref(&good));
-    assert_eq!(elf.elf.layout.symbol_order, [b"hot".to_vec(), b"cold".to_vec()]);
+    assert!(elf.elf.layout.symbol_order.iter().eq([b"hot".as_slice(), b"cold"]));
     assert!(parsed("ld.lld", &["--symbol-ordering-file", path, &losing, "a.o"]).is_err());
     let macho = |a, b| parsed("ld64.lld", &["-order_file", a, "-order_file", b, "-arch", "x86_64", "a.o"]);
     let selected = macho(absent, path).unwrap();

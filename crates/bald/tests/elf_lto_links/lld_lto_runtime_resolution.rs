@@ -124,7 +124,7 @@ fn exclude_libs_common_case(
     assert_eq!(
         link_and_run(dir, bald, &args, "bald"),
         Ok(bald_want.to_owned()),
-        "bald must bind an exported s0 to libd.so's definition ({what})"
+        "bald binds an exported s0 to libd.so's definition if that is as large ({what})"
     );
 }
 
@@ -136,8 +136,9 @@ fn exclude_libs_common_case(
 /// `libd.so m.o i.o libA.a --exclude-libs=ALL` with equal `long s0[4]` COMMONs
 /// and for `libd.so m.o libA.a i.o` with the member's `long s0[1]` and `i.o`'s
 /// `long s0[2]`, the owner is `i.o`, `s0` is exported and `libd.so` reads the
-/// executable's `0`: `0 0 0`. Bald's ld.lld binds `s0` to the library's
-/// definition instead, as GNU ld does (LLD #73693): `7000 7000 7000`.
+/// executable's `0`: `0 0 0`. So does Bald's ld.lld: it binds a COMMON to a
+/// library's definition (LLD #73693) only if that is as large, as the objects
+/// would overrun a smaller one.
 #[test]
 fn lld_exclude_libs_common_owner_is_the_same_for_mixed_bitcode_and_native_commons() {
     let Some(dir) = ScratchDir::with_tools(&["clang", "llvm-ar"]) else { return };
@@ -161,7 +162,7 @@ fn lld_exclude_libs_common_owner_is_the_same_for_mixed_bitcode_and_native_common
                 (archive_size, member_flags),
                 (object_size, object_flags),
                 archive_first,
-                ("0 0 0\n", "7000 7000 7000\n"),
+                ("0 0 0\n", "0 0 0\n"),
             );
         }
     }

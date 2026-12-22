@@ -3,6 +3,7 @@ use bald_dynamic::SharedObject;
 use bald_elf_types::{STT_NOTYPE, STT_OBJECT};
 use bald_input_types::{DsoId, FileRef, GlobalId};
 use bald_resolve_types::{Definition, DynamicSource, PositionalHistory, RANK_UNDEF, Resolution};
+use rayon::iter::{IndexedParallelIterator, ParallelIterator};
 use rustc_hash::FxHashMap;
 #[derive(Clone, Copy)]
 enum Event {
@@ -17,6 +18,7 @@ enum State {
     Common(u64),
 }
 pub fn grow(
+    par: &bald_par::Par,
     resolution: &mut Resolution<'_>,
     dsos: &[SharedObject<'_>],
     files: &[FileRef<'_>],
@@ -31,7 +33,13 @@ pub fn grow(
         }
     }
     let mut bound = Vec::new();
-    for (index, global) in resolution.globals.iter_mut().enumerate() {
+    // Few of millions of globals are COMMON.
+    let commons: Vec<usize> = (par.iter(&resolution.globals).enumerate().with_min_len(1 << 14))
+        .filter(|(_, global)| matches!(global.def, Definition::Common { .. }))
+        .map(|(index, _)| index)
+        .collect();
+    for index in commons {
+        let global = &mut resolution.globals[index];
         let name = global.name();
         let Definition::Common { size, align } = &mut global.def else {
             continue;
@@ -43,6 +51,7 @@ pub fn grow(
                 *align = (*align).max(dso.copy_alignment(symbol));
             }
         }
+        let common = *size;
         let events = interrupted.get_mut(&GlobalId::from_usize_unchecked(index));
         if let Some(events) = events {
             for (index, dso) in dsos.iter().enumerate() {
@@ -58,11 +67,12 @@ pub fn grow(
             }
             // A shared library's initialized definition is the symbol's
             // storage, as in GNU ld and mold, rather than a COMMON copy
-            // allocated in this output (LLD #73693).
+            // allocated in this output (LLD #73693). Unless it is smaller:
+            // the objects write to all of the COMMON they were compiled for.
             if global.visibility() == 0
                 && let Some((provider, symbol)) = (dsos.iter().enumerate())
                     .find_map(|(provider, dso)| Some((provider, dso.definition(name)?)))
-                    .filter(|(provider, symbol)| dsos[*provider].displaces_common(symbol))
+                    .filter(|(provider, symbol)| symbol.size >= common && dsos[*provider].displaces_common(symbol))
             {
                 let id = GlobalId::from_usize_unchecked(index);
                 global.def = Definition::Dynamic {

@@ -253,6 +253,7 @@ pub fn transitions<'s>(
         return Err("an old indirect function needs a full link".into());
     }
     let mut new = FxHashSet::default();
+    let mut strong = FxHashSet::default();
     let mut visible = FxHashSet::default();
     let mut undefined = FxHashSet::default();
     let mut named = FxHashSet::default();
@@ -261,6 +262,9 @@ pub fn transitions<'s>(
             let name = c.object.symbol_name(i);
             if symbol.in_section() && !c.old.globals.contains_key(name) {
                 new.insert(name.to_vec());
+                if symbol.binding() != STB_WEAK {
+                    strong.insert(name.to_vec());
+                }
                 if matches!(symbol.visibility(), 0 | 3) {
                     visible.insert(name.to_vec());
                 }
@@ -292,11 +296,25 @@ pub fn transitions<'s>(
     bald_elf_replace_weak::copies_still_read(par, image, changed, &|key, name| {
         previously_named(par, shelf, key, name)
     })?;
+    if image.dynsym.is_some() {
+        for c in changed.iter().filter(|c| c.old.present.is_none()) {
+            let global = |(_, s): &(usize, &bald_elf_replace_elf::Symbol)| s.binding() != STB_LOCAL && s.in_section();
+            let defined = c.object.symbols.iter().enumerate().filter(global).map(|(i, _)| c.object.symbol_name(i));
+            if shelf.uncovers_common(par, &c.key, &defined.collect()) {
+                return Err(format!("{} no longer defines a name another object has as a COMMON", c.key));
+            }
+        }
+    }
     let known = if new.is_empty() {
         FxHashMap::default()
     } else {
         image.globals(par, &new.iter().map(Vec::as_slice).collect())
     };
+    // A shared library's variable the image copies takes a definition of
+    // its name, even a weak one, only from a full link.
+    if let Some(name) = image.copied_names(par)?.into_iter().find(|name| known.contains_key(*name)) {
+        return Err(format!("{} is a shared library's, which the image copies", lossy(name)));
+    }
     // Nor is one an object this patch lays out again or drops defined: rustc
     // moved it to another codegen unit, and a hidden name is local to the
     // image's symbol table, which an LLD link writes.
@@ -306,10 +324,12 @@ pub fn transitions<'s>(
         bald_elf_replace_weak::shadowed(par, image, changed, &new)?;
     }
     visible.retain(|name| new.contains(name));
+    strong.retain(|name| new.contains(name));
     if let gc::Collection::Archive(selection) = gc {
+        bald_elf_replace_imports::duplicated(par, &strong, changed, shelf)?;
         selection.check_new_definitions(par, &new, changed)?;
     } else {
-        bald_elf_replace_imports::added(par, &new, changed, shelf, tables)?;
+        bald_elf_replace_imports::added(par, (&new, &strong), changed, shelf, tables)?;
     }
     let bounds: FxHashSet<&[u8]> = [
         b"_edata".as_slice(),

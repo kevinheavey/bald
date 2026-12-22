@@ -78,6 +78,27 @@ pub fn thumb_tail_entry(address: u64, stub: u64) -> Option<[u8; THUMB_TAIL_SIZE]
     Some(bytes)
 }
 
+pub const ARM_TO_THUMB_SIZE: usize = 16;
+
+/// Enter Thumb code from an ARM branch that cannot switch state itself: a
+/// tail jump, or a conditional call, whose LR this leaves alone. IP is free
+/// at a call or a tail jump.
+pub fn arm_to_thumb_entry(address: u64, target: u64) -> [u8; ARM_TO_THUMB_SIZE] {
+    // ADD reads PC two instructions past itself.
+    let disp = (target as u32 | 1).wrapping_sub(address as u32).wrapping_sub(16);
+    let code = [
+        arm_set_mov_imm(0xe300_c000, false, disp as u16), // movw ip, #:lower16:disp
+        arm_set_mov_imm(0xe340_c000, false, (disp >> 16) as u16), // movt ip, #:upper16:disp
+        0xe08f_c00c,                                      // add ip, pc, ip
+        0xe12f_ff1c,                                      // bx ip
+    ];
+    let mut bytes = [0; ARM_TO_THUMB_SIZE];
+    for (slot, word) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(code) {
+        *slot = word.to_le_bytes();
+    }
+    bytes
+}
+
 /// Switch BL/BLX when a call crosses instruction sets. B.W and B cannot
 /// switch state without a veneer, and must never become calls.
 pub fn branch_opcode(raw: u32, thumb: bool, target_thumb: bool) -> Option<u32> {

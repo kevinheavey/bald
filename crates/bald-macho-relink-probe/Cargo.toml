@@ -23,6 +23,7 @@ bald-input-cache-state.workspace = true
 bald-macho-input.workspace = true
 bald-macho-patch-snapshot.workspace = true
 
+bald-output-clone.workspace = true
 bald-output-side.workspace = true
 
 [lints]

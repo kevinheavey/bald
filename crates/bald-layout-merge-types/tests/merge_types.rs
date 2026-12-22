@@ -1,5 +1,7 @@
 use bald_input_storage::LinkStorage;
-use bald_layout_merge_types::{FragMap, LazyFrags, MergeFrag, MergeWrite, MergeWritePlanBuilder, OutputSectionId};
+use bald_layout_merge_types::{
+    FragMap, LazyFrags, MergeFrag, MergeWrite, MergeWritePlan, MergeWritePlanBuilder, OutputSectionId,
+};
 
 static BYTES: [u8; 8] = [0; 8];
 
@@ -158,13 +160,25 @@ fn script_merge_groups_join_and_move_without_overlapping() {
     let mut plan = builder.finish();
     let writes = vec![MergeWrite::new(&BYTES[..2], 8), MergeWrite::new(&BYTES[..2], 12)];
     let group = plan.push_group(section, writes, 32).unwrap();
-    plan.move_group(group, 20, 32).unwrap();
-    let moved: Vec<u32> = plan.groups()[group].writes().iter().map(|w| w.out_off).collect();
-    assert_eq!(moved, [20, 24]);
-    // Onto the first group, or past the section's end, is refused.
-    assert!(plan.move_group(group, 2, 32).is_err());
-    assert!(plan.move_group(group, 30, 32).is_err());
-    assert!(plan.push_group(section, vec![MergeWrite::new(&BYTES[..4], 22)], 32).is_err());
+    plan.move_group(group, section, 20, 32).unwrap();
+    let offsets =
+        |plan: &MergeWritePlan<'_>| -> Vec<u32> { plan.groups()[group].writes().iter().map(|w| w.out_off).collect() };
+    assert_eq!(offsets(&plan), [20, 24]);
+    plan.check_overlaps().unwrap();
+    // Past the section's end is refused.
+    assert!(plan.move_group(group, section, 30, 32).is_err());
+    // So is the first group's place, except in another section or once that one has left it.
+    let other = OutputSectionId::from_u32(1);
+    plan.move_group(group, section, 2, 32).unwrap();
+    assert!(plan.check_overlaps().is_err());
+    plan.move_group(group, other, 2, 32).unwrap();
+    plan.check_overlaps().unwrap();
+    assert_eq!((plan.groups()[group].outsec, offsets(&plan)), (other, vec![2, 6]));
+    plan.move_group(group, section, 2, 32).unwrap();
+    plan.move_group(0, section, 16, 32).unwrap();
+    plan.check_overlaps().unwrap();
+    plan.push_group(section, vec![MergeWrite::new(&BYTES[..4], 5)], 32).unwrap();
+    assert!(plan.check_overlaps().is_err());
 }
 
 #[test]

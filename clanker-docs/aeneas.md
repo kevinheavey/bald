@@ -26,9 +26,13 @@ MIR but no linked code. With an optimized Charon dev build and
 seconds, down from 237 and 219. All 109 ULLBC files matched byte for
 byte. Translating those files with three workers took 15 seconds instead
 of 41. Once their imports were compiled, the 43 independent Lean checks
-took 26 seconds with three workers and 63 seconds with one. Independent
-proof groups and Lean modules compile in parallel (respecting `import`
-edges via `scripts/aeneas-lean-parallel.py`).
+took 26 seconds with three workers and 63 seconds with one.
+
+The reference suite checks independent symbol and archive proofs while
+Aeneas translates the x86-64 dispatcher. Proofs that combine the two
+wait for both groups. [The Lean scheduler](../scripts/aeneas-lean-parallel.py)
+starts the longest chains of local imports first and prints results in
+the order the caller requested.
 
 The generated modules stay out of Git.
 The [Lean pin](../lean-toolchain) is shared by the extracted proofs,

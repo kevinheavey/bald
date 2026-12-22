@@ -1,4 +1,5 @@
 use anyhow::Result;
+use bald_parallel_write::image::ImageMut;
 
 use bald_elf_abi::{Dyn, Dyn32};
 use bald_elf_ppc32::DT_PPC_GOT;
@@ -34,7 +35,7 @@ fn push(entries: &mut Vec<Dyn>, tag: i64, value: u64) {
 }
 
 pub fn write(
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     resolution: &Resolution,
     arch: Arch,
     outsecs: &[OutputSection],

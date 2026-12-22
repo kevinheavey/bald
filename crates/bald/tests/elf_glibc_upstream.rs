@@ -531,10 +531,14 @@ int hidden_call(void) { return from_hidden(); }
     );
     let library = link(&t, "libresolvers.so", &[&resolvers], &["-shared", "-Wl,-soname,libresolvers.so"]);
     let symbols = readelf_stdout(&["--dyn-syms", "-W"], &library);
+    // `protected_pointer` takes the protected IFUNC's address PC-relatively,
+    // which makes its `.iplt` stub the one address every module sees: it is
+    // exported as a FUNC there (GNU ld exports the IFUNC, and the library's
+    // own pointer then differs from the program's).
     assert!(
-        symbols
-            .lines()
-            .any(|line| line.contains("IFUNC") && line.contains("PROTECTED") && line.ends_with(" from_protected")),
+        symbols.lines().any(|line| line.split_whitespace().nth(3) == Some("FUNC")
+            && line.contains("PROTECTED")
+            && line.ends_with(" from_protected")),
         "{symbols}"
     );
     assert!(!symbols.split_whitespace().any(|field| field == "from_hidden"), "{symbols}");
@@ -548,7 +552,7 @@ Func *volatile saved_public = from_public;
 Func *volatile saved_protected = from_protected;
 int main(void) {
     if (from_public() != 41 || from_protected() != 42 || hidden_call() != 43) return 1;
-    if (saved_public != public_pointer()) return 2;
+    if (saved_public != public_pointer() || saved_protected != protected_pointer()) return 2;
     return saved_public() != 41 || saved_protected() != 42
         || protected_pointer()() != 42 || hidden_pointer()() != 43;
 }

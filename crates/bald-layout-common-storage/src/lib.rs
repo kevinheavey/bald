@@ -428,7 +428,9 @@ pub fn constrained_inputs(
     files: &[FileRef],
     live: Option<&Resolution>,
 ) -> Vec<(bool, Vec<u32>)> {
-    if live.is_some_and(|resolution| !resolution.has_common) {
+    // Only an ONLY_IF output can be met, and few scripts have one.
+    let constrained = |command: &Command| matches!(command, Command::Output(output) if output.only_if_write.is_some());
+    if live.is_some_and(|resolution| !resolution.has_common) || !script.commands().iter().any(constrained) {
         return Vec::new();
     }
     let live_files = live.map(|resolution| {
@@ -626,13 +628,12 @@ pub fn allocate_ordered(
     offsets: &mut Vec<(GlobalId, u64)>,
     files: &[FileRef<'_>],
     resolution: &Resolution<'_>,
-    wanted: &[Vec<u8>],
+    wanted: &bald_symbol_list::SymbolList,
     deletions: &bald_layout_placement::Deletions,
 ) -> Result<()> {
     use bald_input_types::InputSectionId;
     let (output, out) = output;
-    let ranks: FxHashMap<&[u8], usize> =
-        wanted.iter().enumerate().rev().map(|(i, name)| (name.as_slice(), i)).collect();
+    let ranks: FxHashMap<&[u8], usize> = wanted.iter().enumerate().rev().map(|(i, name)| (name, i)).collect();
     let mut input_ranks: FxHashMap<InputSectionId, usize> = FxHashMap::default();
     for (fi, file) in files.iter().enumerate() {
         for (si, symbol) in file.symbols.iter().enumerate() {

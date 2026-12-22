@@ -124,3 +124,89 @@ fn hidden_weak_definitions_outlive_an_earlier_library() {
         }
     }
 }
+
+/// So does a default one that hidden code refers to, in native objects,
+/// bitcode or both: the reference is relative to this module.
+#[test]
+fn hidden_references_keep_a_weak_definition_after_a_library() {
+    let Some(t) = Scratch::new(&["clang"], true) else { return };
+    let library = library(&t, "int f(void){return 0;} int d=1;");
+    let weak = "__attribute__((weak,noinline)) int f(void){return 4;} __attribute__((weak)) int d=3;";
+    let uses = "int run(void){int(*volatile p)(void)=f; int*volatile q=&d; return p()*100+*q*10+f();}";
+    let declared = "__attribute__((visibility(\"hidden\"))) extern int f(void),d;";
+    let modes = [&[][..], &["-flto"], &["-flto=thin"]];
+    for (i, weak_mode) in modes.iter().enumerate() {
+        let weak = t.compile(&format!("weak{i}"), weak, &[PIC, weak_mode].concat());
+        for (j, mode) in modes.iter().enumerate() {
+            let user = t.compile(&format!("user{i}{j}"), &format!("{declared}\n{uses}"), &[PIC, mode].concat());
+            for objects in [[&library, &weak, &user], [&library, &user, &weak], [&user, &library, &weak]] {
+                // LLVM's merged symbol forgets that a declaration was hidden.
+                for options in [
+                    &["-Bdynamic"][..],
+                    &["-Bdynamic", "--export-dynamic"],
+                    &["-pie", "--experimental-pic", "--export-dynamic"],
+                    &["-shared", "--experimental-pic", "-Bsymbolic"],
+                ] {
+                    let args = [options, &["--export=run"]].concat();
+                    let out = t.link_with(Linker::Bald, &objects.map(Clone::clone), &args, "user.wasm");
+                    if options.contains(&"-shared") {
+                        continue; // Another module may replace a weak definition.
+                    }
+                    let environment = "{env:{memory:new WebAssembly.Memory({initial:9}),\
+                        __indirect_function_table:new WebAssembly.Table({initial:9,element:'anyfunc'}),\
+                        __memory_base:4096,__table_base:1,\
+                        __stack_pointer:new WebAssembly.Global({value:'i32',mutable:true},4096)}}";
+                    let result = execute(&out, "(e.__wasm_apply_data_relocs?.(),e.run())", environment);
+                    assert_eq!(result, json!(434), "{weak_mode:?} {mode:?} {objects:?} {options:?}");
+                }
+            }
+        }
+    }
+}
+
+/// `-r` output has one symbol for a hidden reference and the default weak
+/// definition it met, but still reaches it at a module-relative address.
+#[test]
+fn partial_links_keep_a_weak_definition_that_hidden_code_addresses() {
+    let Some(t) = Scratch::new(&["clang"], true) else { return };
+    let library = library(&t, "int f(void){return 0;} int d=1;");
+    let weak = "__attribute__((weak,noinline)) int f(void){return 4;} __attribute__((weak)) int d=3;";
+    let weak = t.compile("weak", weak, PIC);
+    let hidden = "__attribute__((visibility(\"hidden\"))) extern int f(void),d;";
+    for (name, body, value) in [("address", "int(*volatile p)(void)=f; return p();", 4), ("data", "return d;", 3)] {
+        let user = t.compile(name, &format!("{hidden} int run(void){{{body}}}"), PIC);
+        for linker in LINKERS {
+            for objects in [[user.clone(), weak.clone()], [weak.clone(), user.clone()]] {
+                let partial = t.link_with(linker, &objects, &["-r"], "partial.o");
+                let objects = [library.clone(), partial];
+                let out = t.link_with(Linker::Bald, &objects, &["-Bdynamic", "--export=run"], "out.wasm");
+                assert_eq!(execute(&out, "e.run()", "{}"), json!(value), "{linker:?} {name}");
+            }
+        }
+    }
+}
+
+/// Clang reaches thread-local variables at a module-relative address, which
+/// only the generated code shows for bitcode. An unused one cannot be imported
+/// without a shared memory. wasm-ld reads the library's as address zero.
+#[test]
+fn thread_locals_keep_a_weak_definition_after_a_library() {
+    let Some(t) = Scratch::new(&["clang"], true) else { return };
+    let threads = ["-matomics", "-mbulk-memory"];
+    let args = [PIC, &threads].concat();
+    let library = t.compile("library", "_Thread_local int t=1,u=1;", &args);
+    let library = t.link_with(Linker::Lld, &[library], &["-shared", "--experimental-pic"], "library.so");
+    let weak = "__attribute__((weak)) _Thread_local int t=3,u=5;";
+    let user = "extern _Thread_local int t; int run(void){return t;}";
+    for modes in [["", ""], ["-flto", "-flto"], ["-flto=thin", "-flto=thin"], ["", "-flto=thin"], ["-flto", ""]] {
+        let object = |name: &str, source: &str, mode: &str| {
+            let mode = (!mode.is_empty()).then_some(mode);
+            t.compile(name, source, &args.iter().copied().chain(mode).collect::<Vec<_>>())
+        };
+        let objects = [library.clone(), object("user", user, modes[0]), object("weak", weak, modes[1])];
+        for flags in [&["-Bdynamic"][..], &["-Bdynamic", "--no-gc-sections"]] {
+            let out = t.link_with(Linker::Bald, &objects, &[flags, &["--export=run"]].concat(), "out.wasm");
+            assert_eq!(execute(&out, "e.run()", "{}"), json!(3), "{modes:?} {flags:?}");
+        }
+    }
+}

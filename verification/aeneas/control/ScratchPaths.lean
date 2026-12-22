@@ -26,9 +26,9 @@ theorem capacities (h s n rel : Nat) (p : Bool) :
 
 def storage (t : Table) (required size : Nat) (backed : Bool) : Option Nat := do
   let e ← Math.run t [("_76",required),("(*_2[copy _98]).size",size)]
-    [(100,["_95"]),(if backed then 101 else 102,["_96"])]
+    [(101,["_95"]),(if backed then 102 else 103,["_96"])]
   let some (.call "core::cmp::impls::{impl core::cmp::Ord for u64}::max" [x,y]) :=
-    at? t 103 "_94" | none
+    at? t 104 "_94" | none
   let some (.u64,a) := Math.arg e x | none
   let some (.u64,b) := Math.arg e y | none
   return max a b
@@ -44,7 +44,7 @@ theorem sources : writes data_fn_scratch [
     (9,"_41",.use (.copy "_3.arch" .other)),
     (9,"_40",.call "bald_elf_types::{bald_elf_types::Arch}::reloc_entry_size" [.move "_41" .other]),
     (10,"_31",.array [.move "_32" .u64,.move "_33" .u64,.move "_38" .u64]),
-    (95,"_72",.not (.move "_73" .bool)), (100,"_97",.use (.copy "_72" .bool))] := by
+    (96,"_72",.not (.move "_73" .bool)), (101,"_97",.use (.copy "_72" .bool))] := by
   decide +kernel
 
 def dispatch : IO Unit := do
@@ -56,8 +56,8 @@ def dispatch : IO Unit := do
     (fun b => Mir.divert (b 0) (b 1))
     [(56,"split_ibt::write",false),(62,"nobits::write",true),(65,"::write_payloads",false)]
     {entry := 53} [53,61]
-  require fn_scratch [(1,"::all"),(91,"::find"),(94,"::is_nobits"),
-    (98,"::max"),(99,"::unwrap_or"),(103,"::max"),(104,"::try_from")]
+  require fn_scratch [(1,"::all"),(92,"::find"),(95,"::is_nobits"),
+    (99,"::max"),(100,"::unwrap_or"),(104,"::max"),(105,"::try_from")]
   require fn_plt [(0,"::eq")]
   require fn_duplicate [(0,"::eq")]
   require fn_restored [(0,"::eq")]
@@ -66,36 +66,36 @@ def dispatch : IO Unit := do
   decisions "PowerPC extension" fn_scratch 1 (fun b => [(6,bit (b 0))])
     (fun b => (Mir.capacities 0 0 0 1 (b 0)).1)
     [(7,"const 32u64",32),(8,"const 0u64",0)] {entry := 6,stop := [9]} [6]
-  decisions "reuse offset" fn_scratch 1 (fun b => [(92,arm (b 0) "Some" "*")])
-    (fun b => Mir.reuse (b 0)) [(93,".offset",true),(94,"::is_nobits",false)]
-    {entry := 91,stop := [14,94]} [92]
-  decisions "backing size" fn_scratch 1 (fun b => [(100,bit (b 0))])
-    (fun b => Mir.space 0 1 (b 0)) [(101,".size",1),(102,"const 0u64",0)]
-    {entry := 100,stop := [103]} [100]
+  decisions "reuse offset" fn_scratch 1 (fun b => [(93,arm (b 0) "Some" "*")])
+    (fun b => Mir.reuse (b 0)) [(94,".offset",true),(95,"::is_nobits",false)]
+    {entry := 92,stop := [14,95]} [93]
+  decisions "backing size" fn_scratch 1 (fun b => [(101,bit (b 0))])
+    (fun b => Mir.space 0 1 (b 0)) [(102,".size",1),(103,"const 0u64",0)]
+    {entry := 101,stop := [104]} [101]
 
 def payloads : IO Unit := do
-  require fn_scratch [(59,"::is_nobits"),(62,"::any"),(23,"::write_payloads"),
-    (35,"::is_nobits"),(38,"::any")]
+  require fn_scratch [(60,"::is_nobits"),(63,"::any"),(24,"::write_payloads"),
+    (36,"::is_nobits"),(39,"::any")]
   sequences "seed payload" fn_scratch 3
-    (fun b => [(60,bit (b 0)),(63,bit (b 1)),(70,residual (b 2))])
+    (fun b => [(61,bit (b 0)),(64,bit (b 1)),(71,residual (b 2))])
     (fun b => if Mir.seed (b 0) (b 1) then ["read",if b 2 then "error" else "copy"] else [])
-    [(66,".offset","read"),(73,"::copy_from_slice","copy"),(75,"::from_residual","error")]
-    {entry := 59,stop := [20,75]} [60,63,70]
-  decisions "payload outcome" fn_scratch 1 (fun b => [(25,residual (b 0))])
-    (fun b => Mir.resume (b 0)) [(30,"::next",true),(47,"::from_residual",false)]
-    {entry := 23,stop := [30,47]} [25]
+    [(67,".offset","read"),(74,"::copy_from_slice","copy"),(76,"::from_residual","error")]
+    {entry := 60,stop := [20,76]} [61,64,71]
+  decisions "payload outcome" fn_scratch 1 (fun b => [(26,residual (b 0))])
+    (fun b => Mir.resume (b 0)) [(31,"::next",true),(48,"::from_residual",false)]
+    {entry := 24,stop := [31,48]} [26]
   sequences "restore payload" fn_scratch 2
-    (fun b => [(36,bit (b 0)),(39,bit (b 1))])
+    (fun b => [(37,bit (b 0)),(40,bit (b 1))])
     (fun b => if Mir.restore (b 0) (b 1) then ["write"] else [])
-    [(45,"::copy_from_slice","write")] {entry := 35,stop := [30]} [36,39]
+    [(46,"::copy_from_slice","write")] {entry := 36,stop := [31]} [37,40]
 
 def splitIbt : IO Unit := do
   require fn_splitWrite [(14,"::is_nobits"),(20,"::is_nobits"),(53,"::is_nobits"),
-    (77,"::is_nobits"),(94,"::is_nobits"),(101,"::is_nobits")]
+    (77,"::is_nobits"),(96,"::is_nobits"),(103,"::is_nobits")]
   for (name,start,body,stop,run) in [
       ("initial",15,17,20,Mir.initial), ("header",21,23,45,Mir.header),
-      ("bound",54,56,77,Mir.bound), ("tail",78,80,94,Mir.tail),
-      ("slot",95,97,101,Mir.slot), ("rel",102,109,111,Mir.rel)] do
+      ("bound",54,56,77,Mir.bound), ("tail",78,80,96,Mir.tail),
+      ("slot",97,99,103,Mir.slot), ("rel",104,111,113,Mir.rel)] do
     sequences ("split IBT " ++ name) fn_splitWrite 1 (fun b => [(start,bit (b 0))])
       (fun b => if run (b 0) then [true] else [])
       [(body,if name == "rel" then "::put_reloc" else ".offset",true)]

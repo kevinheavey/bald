@@ -23,11 +23,15 @@ import LinkBatchPacked
 import LinkBatchPublished
 import LinkReadyState
 import LinkReadyFinish
+import LinkGlobalRetained
 import LinkGlobalUndefined
 import LinkReadyOriginal
 import LinkReadyImage
 import LinkReadyOrder
 import LinkReadyTable
+import LinkArchiveImage
+import LinkWorkerScheduled
+import LinkArchiveProduction
 import LinkDefiningWinner
 import LinkDefiningReplay
 import LinkDefiningSize
@@ -35,13 +39,16 @@ import LinkDefiningImage
 import LinkDefiningLocal
 import LinkDefiningOutputs
 import LinkSlotStatic
+import LinkLocalFlags
 import LinkEagerGlobals
 import LinkEagerInput
 import LinkEagerImage
 import LinkEagerSelect
 import LinkEagerPhysical
 import LinkEagerBound
+import LinkEagerPlaced
 import LinkStorageBlock
+import LinkResolverCommon
 import Lean
 
 /-! Check the full dependency closure, including both Rust writers. -/
@@ -60,8 +67,112 @@ run_cmd do
       ``LinkReference.LocalValue.missingOutput, ``LinkReference.LocalValue.specialAddress,
       ``LinkReference.LocalValue.absoluteAddress,
       ``LinkReference.Binding.SectionField.physical, ``LinkReference.Binding.SectionField.transfer,
+      ``LinkReference.LocalValue.undefined_eval, ``LinkReference.LocalValue.evaluatedAt,
+      ``LinkReference.LocalValue.droppedAt, ``LinkReference.LocalValue.absolute_eval,
+      ``LinkReference.LocalValue.no_target, ``LinkReference.LocalValue.no_cell,
+      ``LinkReference.LocalValue.section_eval, ``LinkReference.LocalValue.evaluate_all,
+      ``LinkReference.LocalValue.flags, ``LinkReference.LocalValue.visit,
       ``LinkReference.LocalValue.sectionAt, ``LinkReference.LocalValue.assignedAt,
-      ``LinkReference.LocalValue.loaded, ``LinkReference.LocalValue.placed, ``LinkReference.LocalValue.found,
+      ``LinkReference.LocalValue.output_at, ``LinkReference.LocalValue.active_cell,
+      ``LinkReference.LocalValue.active_placement, ``LinkReference.LocalValue.ordinary_cell,
+      ``LinkReference.LocalValue.read_value, ``LinkReference.LocalValue.evaluate_file,
+      ``LinkReference.LocalValue.visit_row, ``LinkReference.LocalValue.agrees,
+      ``LinkReference.LocalValue.Input.Agrees.fill,
+      ``local_decision, ``LinkReference.LocalValue.loaded, ``LinkReference.LocalValue.placed, ``LinkReference.LocalValue.found,
+      ``LinkReference.Archive.ordinal, ``LinkReference.Archive.overflow, ``LinkReference.Archive.key,
+      ``LinkReference.Archive.flags, ``LinkReference.Archive.create,
+      ``LinkReference.Archive.bit_lt, ``LinkReference.Archive.slot, ``LinkReference.Archive.marked,
+      ``LinkReference.Archive.may_contain, ``LinkReference.Archive.comparison,
+      ``LinkReference.Archive.scan, ``LinkReference.Archive.partitioned, ``LinkReference.Archive.probe,
+      ``LinkReference.Archive.entry, ``LinkReference.Archive.covers, ``LinkReference.Archive.extracted,
+      ``LinkReference.Archive.bucket, ``LinkReference.Archive.lookup, ``LinkReference.Archive.callback_key,
+      ``LinkReference.Archive.Catalog.width_at, ``LinkReference.Archive.Catalog.Fits.words,
+      ``LinkReference.Archive.Catalog.Fits.limit, ``LinkReference.Archive.Catalog.occupied,
+      ``LinkReference.Archive.Catalog.Fits.step, ``LinkReference.Archive.Catalog.Fits.inside,
+      ``LinkReference.Archive.Catalog.Fits.separate, ``LinkReference.Archive.Catalog.appears,
+      ``LinkReference.Archive.Catalog.built, ``LinkReference.Archive.Catalog.Fits.allocated,
+      ``LinkReference.Archive.Catalog.Fits.range, ``LinkReference.Archive.Catalog.admission,
+      ``LinkReference.Archive.Catalog.registered, ``LinkReference.Archive.Catalog.compare,
+      ``LinkReference.Archive.Catalog.Fits.value, ``LinkReference.Archive.Catalog.Fits.positive,
+      ``LinkReference.Archive.Catalog.Fits.read, ``LinkReference.Archive.Catalog.Fits.callback,
+      ``LinkReference.Archive.Catalog.disabled, ``LinkReference.Archive.Catalog.Fits.row,
+      ``LinkReference.Archive.Catalog.Fits.ranged, ``LinkReference.Archive.Catalog.Fits.unique,
+      ``LinkReference.Archive.Catalog.Fits.fresh, ``LinkReference.Archive.Catalog.Fits.faithful,
+      ``LinkReference.Archive.Catalog.Fits.scanned,
+      ``LinkReference.Archive.Cache.coverage, ``LinkReference.Archive.Cache.shape,
+      ``LinkReference.Archive.Cache.complete, ``LinkReference.Archive.Cache.matching,
+      ``NameInputs.directory, ``NameInputs.selected, ``link_archive,
+      ``LinkReference.Archive.Cache.niche, ``LinkReference.Archive.Cache.resolved, ``LinkReference.Archive.Cache.size,
+      ``LinkReference.Archive.Cache.active, ``LinkReference.Archive.Cache.cached,
+      ``LinkReference.Archive.Cache.region, ``LinkReference.Archive.Cache.located,
+      ``LinkReference.Archive.Cache.registered, ``LinkReference.Archive.Cache.found,
+      ``LinkReference.Archive.Cache.requested, ``LinkReference.Archive.Cache.read_iff,
+      ``LinkReference.Archive.Cache.Publication.stale,
+      ``LinkReference.Archive.Cache.Publication.Valid.hit,
+      ``LinkReference.Archive.Cache.Publication.Valid.available,
+      ``LinkReference.Archive.Cache.Publication.Valid.slot,
+      ``LinkReference.Archive.Cache.Publication.Valid.retains,
+      ``LinkReference.Archive.Cache.length, ``LinkReference.Archive.Cache.total,
+      ``LinkReference.Archive.Cache.boundary_value, ``LinkReference.Archive.Cache.decode,
+      ``LinkReference.Archive.Cache.dispatch,
+      ``NameInputs.disabled, ``NameInputs.dispatched, ``link_dispatched,
+      ``LinkReference.Archive.Named.subset, ``LinkReference.Archive.named,
+      ``LinkReference.Archive.Hashes.physical, ``LinkReference.Archive.used,
+      ``LinkReference.Archive.Catalog.Fits.probe, ``LinkReference.Archive.assigned,
+      ``LinkReference.Archive.Catalog.Fits.slot, ``LinkReference.Archive.Unambiguous.same,
+      ``LinkReference.Archive.provider, ``LinkReference.Archive.start,
+      ``LinkReference.Archive.Mirrors.updateAt, ``LinkReference.Archive.Mirrors.recorded,
+      ``LinkReference.Archive.offered, ``LinkReference.Archive.absent, ``LinkReference.Archive.tested,
+      ``LinkReference.Archive.walking, ``LinkReference.Archive.extracted_files,
+      ``Dispatched.indexed, ``link_indexed,
+      ``LinkReference.Worker.Independent.execute,
+      ``slot_once, ``slot_iff, ``NameParts.visit, ``NameParts.work,
+      ``store_slot, ``NameParts.independent, ``NameParts.publish, ``read_finished,
+      ``TargetTables.slots, ``SlotPlan.vectors,
+      ``GlobalRecords.paired, ``GlobalRecords.clamped, ``GlobalRecords.chunked,
+      ``GlobalRecords.indexed, ``GlobalRecords.saved, ``GlobalRecords.swept,
+      ``GlobalRecords.tested, ``GlobalRecords.widths, ``GlobalRecords.projected,
+      ``LinkReference.Worker.configured, ``LinkReference.Worker.below, ``LinkReference.Worker.enough, ``LinkReference.Worker.clamped,
+      ``LinkReference.Worker.span, ``LinkReference.Worker.coverage, ``LinkReference.Worker.final_boundary,
+      ``LinkReference.Worker.task, ``LinkReference.Worker.lane, ``LinkReference.Worker.local_read,
+      ``LinkReference.Worker.replaced, ``LinkReference.Worker.committed, ``LinkReference.Worker.same_columns,
+      ``LinkReference.Worker.marked_iff, ``LinkReference.Worker.skipped, ``LinkReference.Worker.Serial.independent,
+      ``LinkReference.Worker.Serial.collected, ``LinkReference.Worker.short, ``LinkReference.Worker.collect_all,
+      ``LinkReference.Worker.paired, ``LinkReference.Worker.locations,
+      ``LinkReference.Eager.serial, ``LinkReference.Eager.parallel, ``LinkReference.Eager.parallel_context,
+      ``GlobalRecords.Mode.prepared, ``GlobalRecords.Mode.identified, ``GlobalRecords.Mode.emit_eq, ``GlobalRecords.Mode.origins_eq,
+      ``GlobalRecords.Mode.relax_eq, ``GlobalRecords.Mode.static_eq, ``GlobalRecords.Mode.direct_eq,
+      ``GlobalRecords.Mode.fast_route, ``GlobalRecords.Mode.general_route, ``GlobalRecords.Mode.quiet_route,
+      ``GlobalRecords.Mode.shared, ``GlobalRecords.Mode.widths, ``GlobalRecords.Mode.fast_inputs, ``GlobalRecords.Mode.general_inputs,
+      ``GlobalRecords.Mode.quiet_inputs, ``GlobalRecords.Mode.fast_args, ``GlobalRecords.Mode.general_args, ``GlobalRecords.Mode.quiet_args,
+      ``GlobalRecords.Mode.large_eq, ``GlobalRecords.Mode.projected, ``GlobalRecords.Mode.chosen,
+      ``LinkReference.Worker.selected, ``LinkReference.Worker.launched, ``LinkReference.Worker.oneRun,
+      ``LinkReference.Worker.default_fast,
+      ``LinkReference.Eager.Concurrent.invoked, ``link_scheduled,
+      ``fastPathAt,
+      ``LinkReference.Resolver.View.fast_iff, ``LinkReference.Resolver.View.absolute_slow, ``LinkReference.Resolver.View.resolves, ``LinkReference.Resolver.View.routed,
+      ``LinkReference.Resolver.ordinary, ``LinkReference.Resolver.absent, ``LinkReference.Resolver.absolute, ``LinkReference.Resolver.store_ok,
+      ``LinkReference.Resolver.ordinaryRead, ``LinkReference.Resolver.absoluteRead, ``LinkReference.Resolver.common_read, ``LinkReference.Resolver.script_read,
+      ``LinkReference.Resolver.weak_read, ``LinkReference.Resolver.absolute_read, ``LinkReference.Resolver.deferred_read, ``LinkReference.Resolver.discarded_read,
+      ``LinkReference.Resolver.defined, ``LinkReference.Resolver.winning, ``LinkReference.Resolver.block_read,
+      ``LinkReference.Resolver.agrees, ``LinkReference.Resolver.needed_iff, ``LinkReference.Resolver.uses_resolver,
+      ``LinkReference.Resolver.row, ``LinkReference.Batch.staged, ``LinkReference.Resolver.index_exact, ``LinkReference.Resolver.prepared,
+      ``LinkReference.Resolver.serial, ``LinkReference.Resolver.parallel, ``LinkReference.Resolver.invoked,
+      ``LinkReference.LocalValue.OneRow.atSlot, ``LinkReference.LocalValue.OneRow.same, ``LinkReference.LocalValue.oneRow, ``LinkReference.LocalValue.file_row,
+      ``LinkReference.LocalValue.Input.Agrees.same_assignment, ``LinkReference.LocalValue.project, ``LinkReference.LocalValue.in_directory, ``LinkReference.LocalValue.same_slot,
+      ``LinkReference.LocalValue.shared_visits, ``LinkReference.LocalValue.shared_assignment,
+      ``LinkReference.Eager.Writes.shared,
+      ``LinkReference.Archive.vacant, ``LinkReference.Archive.Distributed.add, ``LinkReference.Archive.Distributed.covers, ``LinkReference.Archive.found,
+      ``LinkReference.Archive.Filling.next_index, ``LinkReference.Archive.Filling.Tracks.next, ``LinkReference.Archive.filled, ``LinkReference.Archive.shard_for, ``LinkReference.Archive.assembled,
+      ``LinkReference.Archive.Catalog.records_le, ``LinkReference.Archive.Catalog.rounded, ``LinkReference.Archive.Catalog.capacity_bounds, ``LinkReference.Archive.Catalog.sufficient,
+      ``LinkReference.Archive.Cache.Publication.same_file, ``LinkReference.Archive.Cache.Publication.publish_valid,
+      ``LinkReference.Archive.Cache.Publication.delivered, ``LinkReference.Archive.Cache.Publication.full_count,
+      ``LinkReference.Batch.link_assembled,
+      ``LinkReference.Archive.Catalog.Fits.read_at, ``LinkReference.Archive.access, ``LinkReference.Archive.extracted_with, ``LinkReference.Archive.shard_count,
+      ``LinkReference.Archive.base_value, ``LinkReference.Archive.single_route, ``LinkReference.Archive.single_query, ``LinkReference.Archive.same_filter, ``LinkReference.Archive.direct_fit, ``LinkReference.Archive.direct_slot,
+      ``LinkReference.Archive.one, ``LinkReference.Archive.DirectTable.read, ``LinkReference.Archive.DirectTable.access, ``LinkReference.Archive.DirectTable.off,
+      ``LinkReference.Archive.DirectTable.row, ``LinkReference.Archive.single_unkeyed, ``LinkReference.Archive.DirectTable.scanned,
+      ``LinkReference.Batch.compact_image, ``LinkReference.Batch.chosen, ``LinkReference.Batch.link_constructed,
       ``KeyNumbers.bald_resolve_types.shard_of_hash, ``LinkReference.Keys.routed,
       ``LinkReference.Keys.candidate_ok, ``LinkReference.Keys.hit_for,
       ``KeyNumbers.shard_offsets, ``LinkReference.Scatter.offsets,
@@ -160,6 +271,10 @@ run_cmd do
       ``selected_eager, ``link_selected, ``audit_selected, ``stripped_selected,
       ``LinkReference.Eager.from_global, ``LinkReference.Eager.by_globals,
       ``LinkReference.Eager.mismatch, ``LinkReference.Eager.reuse, ``EagerImage.bound, ``link_bound,
+      ``LinkReference.Eager.cell_kept, ``LinkReference.Eager.cell_dropped, ``LinkReference.Eager.cell_flag,
+      ``LinkReference.Defining.section_count, ``LinkReference.Eager.Tables.directory,
+      ``LinkReference.Eager.Directory.checked, ``LinkReference.Eager.Directory.weak,
+      ``LinkReference.Eager.Directory.winner, ``BoundImage.placed, ``link_placed,
       ``LinkReference.Keys.shard_count, ``LinkReference.Keys.local_check,
       ``LinkReference.Keys.prepared_counts, ``LinkReference.Keys.guard_counts,
       ``NameData.Faithful.permutation, ``GatheredImage.shard_size, ``GatheredImage.worker_checks,
@@ -227,6 +342,7 @@ run_cmd do
       ``LinkReference.Comdat.routed_ok, ``sharded_agrees,
       ``actual, ``resolvesWith, ``resolvesUsing, ``resolves,
       ``LinkReference.Winning.fileRow, ``LinkReference.GlobalValue.decode,
+      ``LinkReference.GlobalValue.classified, ``LinkReference.GlobalValue.backed,
       ``recovered, ``fixed, ``unmoved, ``general, ``placement_ok, ``sectionValue_ok, ``fast,
       ``fastPath, ``Base.example, ``ordinaryValue, ``assigned, ``boundary, ``route, ``coalesce, ``repeated,
       ``collected, ``Symbols.prepared,
@@ -262,6 +378,8 @@ run_cmd do
       ``stripped_scanned, ``sharded_scanned,
       ``winner_query, ``missing_query, ``same_destination_iff, ``native_numbering, ``native_rows,
       ``Writer.loaded, ``Written.normal, ``Written.supplied,
+      ``LinkReference.Callbacks.inside, ``LinkReference.Callbacks.outside, ``LinkReference.Callbacks.pointer,
+      ``callback_rows, ``decodedFor, ``copied_word, ``callback_coverage, ``callback_complete,
       ``step_ok, ``replay, ``LinkObjects.Rows.ordered, ``all_parts,
       ``link_agrees, ``audit_agrees, ``stripped_agrees] do
     for ax in ← Lean.collectAxioms thm do

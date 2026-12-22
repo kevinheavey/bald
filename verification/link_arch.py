@@ -41,6 +41,7 @@ from link_arch_relax import alignment, cascade, widths
 from link_arch_returns import returns
 from link_arch_riscv import addresses, compiler, control, differences
 from link_arch_rv_range import rv_ranges
+from link_arch_rv_relay import cross_relays, relays
 from link_arch_rv_frame_ranges import rv_frame_ranges
 from link_arch_rv_returns import rv_returns
 from link_arch_rvgot import rv_got_pairs
@@ -367,6 +368,8 @@ CHECKS = (
     weak_calls,
     control,
     rv_ranges,
+    relays,
+    cross_relays,
     rv_frame_ranges,
     rv_returns,
     addresses,

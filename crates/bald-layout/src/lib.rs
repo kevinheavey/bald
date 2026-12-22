@@ -23,6 +23,7 @@ use bald_layout_types::Layout;
 use bald_layout_unwind::attach_eh_frame;
 use bald_layout_veneer as veneer;
 use bald_resolve_types::Resolution;
+use bald_script_class_spill_types::ClassSpill;
 #[derive(Clone, Copy)]
 pub struct LayoutInputs<'a, 'opts, 'link> {
     pub storage: &'link LinkStorage,
@@ -32,6 +33,13 @@ pub struct LayoutInputs<'a, 'opts, 'link> {
     pub discarded: &'a [Option<Vec<bool>>],
     pub options: &'a Options<'opts>,
     pub folds: &'a [SectionFold],
+}
+/// Rounds of planning stubs again because room for them made inputs spill.
+/// Each round moves more of a class's members on, most of them all at once.
+const SPILL_ROUNDS: usize = 64;
+
+fn unsettled_spills() -> anyhow::Error {
+    bald_error::invalid_invocation("section class spills and the stubs they need did not converge")
 }
 type KeptBin<'link> = bald_par::Mutex<Option<std::sync::Arc<Bin<'link>>>>;
 /// Shared by every pass for the same input set and script choices.
@@ -125,11 +133,6 @@ fn compute_impl<'link>(
 }
 
 type Reuse<'link> = Option<(Hints, Prepared<'link>)>;
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum ThunkAttempt {
-    SkipNear,
-    Full,
-}
 #[derive(Clone, Copy)]
 struct Stubs<'a> {
     islands: &'a bald_veneer_islands::Islands,
@@ -234,6 +237,7 @@ impl<'link> LayoutPlan<'_, '_, 'link> {
         let mut retained = Retained {
             prepared: (long || rebin.is_some()).then(|| prepared.duplicate(par, self.inputs.storage)),
             keep: errata.any(),
+            class_spills: Vec::new(),
         };
         let mut options = self.assign_options(long);
         // LoongArch relaxation plans on this layout, valuing only what code reads.
@@ -277,23 +281,37 @@ impl<'link> LayoutPlan<'_, '_, 'link> {
         let mut layout = self.thunk_layout(resolution, (layout, long), &mut retained, &patches, &hints)?;
         let errata = errata::settled(errata, retry.cortex_a8, layout.target.arm_v7a);
         if errata.any() {
-            while patches.scan(par, files, ErrataLayout::of(&layout, resolution), errata)? {
-                let prepared = match retained.take(par, &mut layout, self.inputs.storage) {
+            let mut respilled = false;
+            for spill_rounds in 0.. {
+                if !patches.scan(par, files, ErrataLayout::of(&layout, resolution), errata)? && !respilled {
+                    break;
+                }
+                let mut prepared = match retained.take(par, &mut layout, self.inputs.storage) {
                     Some(prepared) => prepared,
                     None => self.prepare(resolution, &Deletions::default(), None, hints.clone())?,
                 };
+                bald_script_class_spill::replay(&retained.class_spills, &mut prepared.bin)?;
                 let range = errata::stub_range(errata, retry.aarch64_branch_range);
                 let view = ErrataLayout::of(&layout, resolution);
                 patches.plan(par, files, view, &prepared.bin, range)?;
                 let planning = self.island_build(
                     resolution,
-                    Some(prepared),
+                    (Some(prepared), &retained.class_spills),
                     &bald_veneer_islands::Islands::default(),
                     &patches,
                     long,
                     &hints,
                 )?;
-                layout = self.thunk_layout(resolution, (planning, long), &mut retained, &patches, &hints)?;
+                // Stubs planned on inputs that then spilled are planned again.
+                let known = retained.class_spills.len();
+                layout = match retained.respilled(&planning) {
+                    true => planning,
+                    false => self.thunk_layout(resolution, (planning, long), &mut retained, &patches, &hints)?,
+                };
+                respilled = retained.class_spills.len() > known;
+                if respilled && spill_rounds >= SPILL_ROUNDS {
+                    return Err(unsettled_spills());
+                }
             }
             let view = ErrataLayout::of(&layout, resolution);
             layout.relocations.erratum_patches = patches.resolve(files, view, errata.a53_843419_adr)?;
@@ -307,6 +325,9 @@ impl<'link> LayoutPlan<'_, '_, 'link> {
         );
         Ok(layout)
     }
+    /// Give `planning` the thunks it needs. Where room for them makes inputs
+    /// spill that `patches` were planned around, the layout returned is a
+    /// draft, and `retained` holds more spills than before.
     fn thunk_layout(
         &self,
         resolution: &mut Resolution<'link>,
@@ -320,19 +341,21 @@ impl<'link> LayoutPlan<'_, '_, 'link> {
             planning.target.arch.is_arm() && !bald_elf_arm::branch::has_j1j2(planning.target.arm_cpu_arch);
         let ranges = veneer::branch_reach(self.retry.aarch64_branch_range, legacy_thumb);
         let range = ranges.ordinary();
-        let mut attempt = ThunkAttempt::SkipNear;
-        let (veneer_plan, mut islands, mut layout, mut route) = loop {
-            let skip_near = attempt == ThunkAttempt::SkipNear;
+        let mut attempt = veneer::Planning::SkipNear;
+        let mut spill_rounds = 0;
+        retained.respilled(&planning);
+        let (islands, mut layout) = loop {
             let stub_ends = patches.stub_ends(files, &planning.sections.placements);
             let view = bald_layout_veneer_view::of(&planning, resolution);
-            let Some(veneer_plan) = veneer::plan(par, files, view, ranges, skip_near, &stub_ends)? else {
+            let Some(veneer_plan) = veneer::plan(par, files, view, ranges, attempt, (&stub_ends, self.inputs.folds))?
+            else {
                 if !stripped {
                     return Ok(planning);
                 }
                 let prepared = retained.take(par, &mut planning, storage);
                 return self.island_build(
                     resolution,
-                    prepared,
+                    (prepared, &retained.class_spills),
                     &bald_veneer_islands::Islands::default(),
                     patches,
                     false,
@@ -341,36 +364,95 @@ impl<'link> LayoutPlan<'_, '_, 'link> {
             };
             let islands = veneer_plan.islands().clone();
             let prepared = retained.take(par, &mut planning, storage);
-            let layout = self.island_build(resolution, prepared, &islands, patches, false, hints)?;
+            drop(planning);
+            let mut layout =
+                self.island_build(resolution, (prepared, &retained.class_spills), &islands, patches, false, hints)?;
             let view = bald_layout_veneer_view::of(&layout, resolution);
-            if let Some(route) = veneer::route(par, files, view, range, &veneer_plan, &islands)? {
-                break (veneer_plan, islands, layout, route);
-            }
-            attempt = match attempt {
-                ThunkAttempt::SkipNear => ThunkAttempt::Full,
-                ThunkAttempt::Full => {
-                    return Err(bald_error::internal("aarch64 thunks could not route a plan covering every branch"));
+            let next = if retained.respilled(&layout) {
+                // The plan's positions are from before those spills.
+                if !patches.is_empty() {
+                    return Ok(layout);
                 }
+                spill_rounds += 1;
+                if spill_rounds > SPILL_ROUNDS {
+                    return Err(unsettled_spills());
+                }
+                attempt
+            } else if let Some(route) = veneer::route(par, files, view, range, &veneer_plan, &islands)? {
+                let routed = (&veneer_plan, islands, route);
+                match self.settle_islands(resolution, &mut layout, routed, range, retained, patches, hints) {
+                    Ok(islands) => break (islands, layout),
+                    // Only a script moves a veneer out of its branches' reach.
+                    Err(error)
+                        if attempt == veneer::Planning::Roomy || self.options.assign.sections.script.is_none() =>
+                    {
+                        return Err(error);
+                    }
+                    Err(_) => veneer::Planning::Roomy,
+                }
+            } else {
+                attempt.after_route().ok_or_else(|| {
+                    bald_error::internal("aarch64 thunks could not route a plan covering every branch")
+                })?
             };
+            // The globals' values are this layout's now: plan again on them
+            // and the sections of one without islands.
+            attempt = next;
+            let prepared = retained.take(par, &mut layout, storage);
+            let none = bald_veneer_islands::Islands::default();
+            planning =
+                self.island_build(resolution, (prepared, &retained.class_spills), &none, patches, stripped, hints)?;
+            if retained.respilled(&planning) && !patches.is_empty() {
+                return Ok(planning);
+            }
         };
-        drop(planning);
+        if self.options.plt_unwind && !islands.unwind().is_empty() {
+            bald_plt_unwind::ppc64_stubs::bind(&mut layout, islands.unwind().len(), hints.eh_count)?;
+        }
+        Ok(layout)
+    }
+    /// Drop the slots `route` leaves unused, where that keeps every branch
+    /// in reach, and make `layout`'s veneers.
+    #[expect(clippy::too_many_arguments, reason = "the state of one thunk attempt")]
+    fn settle_islands(
+        &self,
+        resolution: &mut Resolution<'link>,
+        layout: &mut Layout<'link>,
+        (veneer_plan, mut islands, mut route): (
+            &veneer::Plan,
+            bald_veneer_islands::Islands,
+            bald_veneer_islands::Route,
+        ),
+        range: i64,
+        retained: &mut Retained<'link>,
+        patches: &errata::Patches,
+        hints: &Hints,
+    ) -> Result<bald_veneer_islands::Islands> {
+        let (par, files, storage) = (self.par, self.inputs.files, self.inputs.storage);
         if let Some(shrunk) = islands.shrink_to(&route)?
             && !islands.slack_is_negligible(&route, &layout.sections.outsecs)
         {
-            let prepared = retained.take(par, &mut layout, storage);
-            layout = self.island_build(resolution, prepared, &shrunk, patches, false, hints)?;
-            let view = bald_layout_veneer_view::of(&layout, resolution);
+            let prepared = retained.take(par, layout, storage);
+            *layout =
+                self.island_build(resolution, (prepared, &retained.class_spills), &shrunk, patches, false, hints)?;
+            let view = bald_layout_veneer_view::of(layout, resolution);
             // A script address that depends on a section's size (`ADDR - SIZEOF`)
             // can move a branch back out of range once its islands shrink:
             // keep the reserved islands then.
             let fits = |route: &bald_veneer_islands::Route| shrunk.shrink_to(route).is_ok();
-            if let Some(shrunk_route) = veneer::route(par, files, view, range, &veneer_plan, &shrunk)?.filter(fits) {
+            // So can an input that spills then.
+            let shrunk_route = match layout.sections.class_spills.len() == retained.class_spills.len() {
+                true => veneer::route(par, files, view, range, veneer_plan, &shrunk)?.filter(fits),
+                false => None,
+            };
+            if let Some(shrunk_route) = shrunk_route {
                 (islands, route) = (shrunk, shrunk_route);
             } else {
-                let prepared = retained.take(par, &mut layout, storage);
-                layout = self.island_build(resolution, prepared, &islands, patches, false, hints)?;
-                let view = bald_layout_veneer_view::of(&layout, resolution);
-                route = veneer::route(par, files, view, range, &veneer_plan, &islands)?
+                let prepared = retained.take(par, layout, storage);
+                *layout =
+                    self.island_build(resolution, (prepared, &retained.class_spills), &islands, patches, false, hints)?;
+                let view = bald_layout_veneer_view::of(layout, resolution);
+                route = veneer::route(par, files, view, range, veneer_plan, &islands)?
                     .ok_or_else(|| bald_error::internal("restoring aarch64 thunks lengthened a branch"))?;
             }
         }
@@ -384,24 +466,22 @@ impl<'link> LayoutPlan<'_, '_, 'link> {
             &route,
             range,
         )?;
-        if self.options.plt_unwind && !islands.unwind().is_empty() {
-            bald_plt_unwind::ppc64_stubs::bind(&mut layout, islands.unwind().len(), hints.eh_count)?;
-        }
-        Ok(layout)
+        Ok(islands)
     }
     fn island_build(
         &self,
         resolution: &mut Resolution<'link>,
-        prepared: Option<Prepared<'link>>,
+        (prepared, class_spills): (Option<Prepared<'link>>, &[ClassSpill]),
         islands: &bald_veneer_islands::Islands,
         patches: &errata::Patches,
         strip: bool,
         hints: &Hints,
     ) -> Result<Layout<'link>> {
-        let prepared = match prepared {
+        let mut prepared = match prepared {
             Some(prepared) => prepared,
             None => self.prepare(resolution, &Deletions::default(), None, hints.clone())?,
         };
+        bald_script_class_spill::replay(class_spills, &mut prepared.bin)?;
         let unwind = self.options.plt_unwind.then_some((hints.plt_unwind, hints.eh_count, self.options.eh_frame_hdr));
         let stubs = Stubs { islands, patches, unwind };
         self.finish(self.assign_options(strip), resolution, prepared, Some(stubs), Deletions::default())
@@ -690,6 +770,9 @@ impl<'link> LayoutPlan<'_, '_, 'link> {
             if let Some(proof) = &mut shape.eh.header_proof {
                 proof.exact = true;
             }
+            let islands = stubs.islands;
+            bin.class_spills.stubs =
+                !(islands.sections.is_empty() && islands.pads.sections().is_empty() && stubs.patches.is_empty());
             stubs.patches.apply(par, inputs.files, &mut bin);
             let mut groups = stubs.islands.groups();
             groups.extend(stubs.patches.stub_starts(inputs.files, &bin.placements));

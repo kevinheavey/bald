@@ -8,7 +8,7 @@ namespace LinkReference
 open LinkObjects LinkPlan LinkLayout Relr Relr.Elf Relr.Mapping
 
 /-- Between the header and the directory a byte outside startup
-alignment instructions and input fields retains the image's initial zero. -/
+instructions, explicit fills and input fields retains its initial zero. -/
 theorem Runtime.Image.unwritten {x : Runtime.Image} {b : ByteArray} {p : Nat}
     (encoded : x.encode = some b)
     (plain : ∀ c ∈ x.dir.fill, c.stop ≤ p ∨ p < c.pos)
@@ -36,7 +36,8 @@ variable {s : Spec} {j : Job} {b : ByteArray} {machine flags a f : Nat}
 def Gap (s : Spec) (j : Job) (a : Nat) :=
   (∀ p ∈ j.parts, p.zeroFill = false →
     let first := (atId (placement s j) p.block.id).address
-    a < first ∨ first + p.size ≤ a) ∧ OutsideStartup s j a
+    a < first ∨ first + p.size ≤ a) ∧ OutsideStartup s j a ∧
+  ∀ o ∈ rows s j, ∀ x ∈ o.placed.group.fills, a < x.addr ∨ x.addr+x.size ≤ a
 
 /-- A relocation or literal that touched this offset would map an
 initialized input byte to the same virtual address as the gap. -/
@@ -78,10 +79,22 @@ theorem padding_byte (scope : Contained j) (ok : link s j machine flags = .ok b)
   refine Runtime.Image.unwritten (encoded ok) ?_ lo hi
     (outside_fields scope (implements (link_checked ok)).1.1 hole off)
   intro c m
-  change c ∈ (if machine == 62 then Startup.padding (placed s j) else []) at m
-  split at m
-  · exact outside_instructions (link_checked ok) hole.2 off m
-  · contradiction
+  rcases ScriptFill.member.mp m with code | fill
+  · exact outside_instructions (link_checked ok) hole.2.1 off code.2
+  obtain ⟨o,row,x,gap,⟨disk,lower,upper⟩,i,lt,rfl⟩ := ScriptFill.source fill
+  have outputMem : output s o ∈ packed s j := List.mem_map_of_mem (f := output s) row
+  have byte := loaded_output (link_checked ok) outputMem (k := x.addr-o.placed.addr+i) (by change _ < o.placed.stop-o.placed.addr; omega)
+  have zero : (output s o).output.nobits = false := disk
+  rw [ite_eq_right (Bool.eq_false_iff.mp zero)] at byte
+  have stored : offsetOf (segments b) (x.addr+i) = some (o.file+(x.addr-o.placed.addr)+i) := by
+    simpa only [output,span,← Nat.add_assoc,Nat.add_sub_of_le lower] using byte.1
+  have outside := hole.2.2 o row x gap
+  simp only [Cell.stop]
+  by_cases same : f = o.file+(x.addr-o.placed.addr)+i
+  · rw [same] at off
+    have := offsetOf_injective (mapped (implements (link_checked ok)).1.1) off stored
+    omega
+  omega
 
 /-- Cover every gap in a declared LOAD, including gaps between output
 sections. A file-backed address must lie in the payload, so the ELF
@@ -168,11 +181,14 @@ theorem zero_prefix (scope : Supported j) (ok : link s j machine flags = .ok b)
     exact Nat.lt_trans (before _ active disk) (payload_bounds active pos (Bool.eq_false_iff.mp disk)).2
   refine Runtime.Image.unwritten (encoded ok) ?_ lo hi ?_
   · intro c m
-    change c ∈ (if machine == 62 then Startup.padding (placed s j) else []) at m
-    split at m
-    · obtain ⟨_,o,part,disk,first,_,_⟩ := instruction_span m
+    rcases ScriptFill.member.mp m with code | fill
+    · obtain ⟨_,o,part,disk,first,_,_⟩ := instruction_span code.2
       exact .inr (Nat.lt_of_lt_of_le (before _ part disk) first)
-    · contradiction
+    · obtain ⟨o,row,x,_,inside,i,_,rfl⟩ := ScriptFill.source fill
+      have := before o row inside.1
+      right
+      dsimp only
+      omega
   intro field live
   obtain ⟨site,used,rfl⟩ := List.mem_map.mp live
   obtain ⟨p,part,id,init,fit⟩ := scope.2.2.2.2.2 site used

@@ -7,6 +7,7 @@ use bald_input_types::DynamicSymbolId;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_types::DynamicSymbolHash;
 use bald_output_dyn_meta::{HashLayout, write_hash_tables};
+use bald_parallel_write::image::ImageMut;
 
 fn hash(name: &[u8]) -> u32 {
     name.iter().fold(5381u32, |h, &b| h.wrapping_mul(33).wrapping_add(u32::from(b)))
@@ -88,20 +89,24 @@ fn gnu_tables_match_independent_bucket_groups_with_reused_output() {
                     gnu_hash_nexports: count,
                 };
                 let mut actual = vec![0xa5; expected.len()];
-                write_hash_tables(&mut actual, layout, &symbols).unwrap();
+                write_hash_tables(&mut ImageMut::new(&mut actual), layout, &symbols).unwrap();
                 assert_eq!(actual, expected, "count={count} word={word} cached={cached}");
                 // Empty buckets and old chain terminators must also be rewritten.
                 actual[13..13 + size].fill(0xff);
-                write_hash_tables(&mut actual, layout, &symbols).unwrap();
+                write_hash_tables(&mut ImageMut::new(&mut actual), layout, &symbols).unwrap();
                 assert_eq!(actual, expected);
                 if count >= 8 {
                     let mut unordered = hashes.clone();
                     unordered[3..3 + count as usize].reverse();
                     assert!(
-                        write_hash_tables(&mut actual, HashLayout { dynsym_hashes: &unordered, ..layout }, &symbols)
-                            .unwrap_err()
-                            .to_string()
-                            .contains("not ordered by bucket")
+                        write_hash_tables(
+                            &mut ImageMut::new(&mut actual),
+                            HashLayout { dynsym_hashes: &unordered, ..layout },
+                            &symbols
+                        )
+                        .unwrap_err()
+                        .to_string()
+                        .contains("not ordered by bucket")
                     );
                 }
             }

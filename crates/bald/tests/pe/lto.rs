@@ -268,6 +268,39 @@ fn lto_discovers_codegen_runtime_bitcode_and_default_libraries() {
     }
 }
 
+/// Code generation renumbers the link's symbol names. A library a member's
+/// directive names was then searched under the old numbers, so native code
+/// lost the definitions only that library has.
+#[test]
+fn a_members_default_library_serves_native_objects_beside_bitcode() {
+    let Some(library) = library() else {
+        return;
+    };
+    let t = P::new();
+    let object = |stem: &str, source: &str, mode: &str| cc(&t, stem, source, "x86_64-pc-windows-msvc", mode);
+    let start = object(
+        "start",
+        "#pragma comment(lib, \"system\")\nint main(void); int entry(void){return main();}",
+        "-fno-lto",
+    );
+    let system = object("system", "int system_call(int a){return a+40;}", "-fno-lto");
+    archive(&t, "startup", &[&start], false);
+    archive(&t, "system", &[&system], false);
+    let native = object("native", "int system_call(int); int native(void){return system_call(2);}", "-fno-lto");
+    for mode in ["-flto", "-flto=thin"] {
+        let main = object("main", "int native(void); int main(void){return native();}", mode);
+        run(Command::new(env!("CARGO_BIN_EXE_bald"))
+            .args(["-flavor", "link", "--no-fork", "/entry:entry", "/subsystem:console", "--lto-library"])
+            .arg(&library)
+            .path_arg("/libpath", t.dir.path())
+            .path_arg("/out", &t.path("app.exe"))
+            .arg(main)
+            .arg(&native)
+            .arg(t.path("startup.lib")));
+        assert_runs_42(&t.path("app.exe"));
+    }
+}
+
 #[test]
 fn lto_deduplicates_paths_and_rejects_wrong_targets_and_missing_libraries() {
     let Some(library) = library() else {
@@ -1032,5 +1065,92 @@ fn fat_object_ir_with_transitive_bitcode_edits_matches_fresh_links() {
                 assert!(pdb == fs::read(t.path("app.pdb")).unwrap(), "{what}: PDB differs from a fresh link");
             }
         }
+    }
+}
+
+/// lld-link's PDB has no module for a bitcode input. A patch counted one, so
+/// an edited native object's symbols replaced the next object's.
+#[test]
+fn native_edits_beside_bitcode_update_their_own_pdb_module() {
+    let Some(library) = library() else { return };
+    let target = "x86_64-pc-windows-msvc";
+    for replace in ["1", "0"] {
+        let t = P::new();
+        let ir = cc(&t, "ir", "int from_ir(void){return 1;}", target, "-flto");
+        let edited = |value| cc(&t, "edited", &format!("int edited(void){{return {value};}}"), target, "-fno-lto");
+        let first = edited(20);
+        let entry = cc(
+            &t,
+            "entry",
+            "int from_ir(void); int edited(void); int entry(void){return from_ir()+edited();}",
+            target,
+            "-fno-lto",
+        );
+        let mut cmd = command(&t, &library, "x64");
+        cmd.args([&ir, &first, &entry])
+            .env("BALD_CACHE", t.path("cache"))
+            .env("BALD_INTERNAL_TEST_PE_REPLACE", replace);
+        run(&mut cmd);
+        edited(41);
+        let log = link_log(&mut cmd);
+        assert!(log.contains("patch-link"), "{replace}: {log}");
+        let symbols = pdbutil(&["dump", "-symbols"], &t.path("app.pdb"));
+        for name in ["`from_ir`", "`edited`", "`entry`"] {
+            let procedures = symbols.lines().filter(|line| line.contains("S_GPROC32") && line.contains(name)).count();
+            assert_eq!(procedures, 1, "{replace} {name}: {symbols}");
+        }
+        assert_runs_42(&t.path("app.exe"));
+    }
+}
+
+/// A DLL exports an inline function a library's bitcode member marks
+/// `dllexport`, though an object's plain copy prevails, as lld-link does. The
+/// extraction that follows LTO no longer took the member, whose ThinLTO
+/// object has no `/EXPORT` for the copy it dropped: the export was lost.
+#[test]
+fn library_bitcode_keeps_the_exports_of_copies_that_do_not_prevail() {
+    let Some(library) = library() else { return };
+    let target = "x86_64-pc-windows-msvc";
+    let t = P::new();
+    let used = "__declspec(noinline) inline int shared(void){return 1;}";
+    let sources = [
+        ("app", format!("{used} int member(void); int entry(void){{return shared()+member();}}")),
+        ("member", format!("__declspec(dllexport) {used} __declspec(noinline) int member(void){{return 41;}}")),
+    ];
+    for mode in ["-flto=thin", "-flto"] {
+        let [app, member] = sources.each_ref().map(|(stem, source)| cc(&t, stem, source, target, mode));
+        let member = archive(&t, "member", &[&member], false);
+        for inputs in [[&app, &member], [&member, &app]] {
+            run(command(&t, &library, "x64").arg("/dll").args(inputs).env("BALD_CACHE", "0"));
+            let exports = readobj(&["--coff-exports"], &t.path("app.exe"));
+            assert!(exports.contains("Name: shared"), "{mode}: {exports}");
+        }
+    }
+}
+
+/// A library's bitcode member loads for a variable the next object also
+/// defines, both in COMDATs: no duplicate, so its other contributions stay,
+/// as in lld-link. Bald took the pair for a duplicate-symbol error and left
+/// the member, and any initializer it registers, out.
+#[test]
+fn library_bitcode_loaded_for_a_duplicated_comdat_stays() {
+    let Some(library) = library() else { return };
+    let target = "x86_64-pc-windows-msvc";
+    let t = P::new();
+    let app = cc(&t, "app", "extern int shared; int entry(void){return shared;}", target, "-fno-lto");
+    let copy = cc(&t, "copy", "__declspec(selectany) int shared = 42;", target, "-fno-lto");
+    for mode in ["-flto=thin", "-flto"] {
+        let member = cc(
+            &t,
+            "member",
+            "__declspec(selectany) int shared = 42;\n\
+             __attribute__((used, section(\".extra\"))) int registered = 7;",
+            target,
+            mode,
+        );
+        let member = archive(&t, "member", &[&member], false);
+        run(command(&t, &library, "x64").args([&member, &app, &copy]).env("BALD_CACHE", "0"));
+        assert_eq!(pe_section_bytes(&t.path("app.exe"), b".extra")[..4], 7u32.to_le_bytes(), "{mode}");
+        assert_runs_42(&t.path("app.exe"));
     }
 }

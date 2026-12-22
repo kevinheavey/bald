@@ -165,8 +165,8 @@ fn unsupported_machines_are_refused_naming_the_supported_ones() {
     let dir = tempfile::tempdir().unwrap();
     let source = write_fixture(dir.path().join("m.s"), "nop\n");
     for (target, expected) in [
-        ("mips64el-linux-gnuabi64", "bald links x86-64, i386, AArch64"),
-        ("mipsel-linux-gnu", "only i386, riscv32"),
+        ("mips64el-linux-gnuabi64", "bald links x86-64, x32, i386, AArch64"),
+        ("mipsel-linux-gnu", "only i386, x32, riscv32"),
         ("mips-linux-gnu", "only m68k, ppc32"),
         ("mips64-linux-gnuabi64", "only s390x, sparc64"),
     ] {

@@ -21,6 +21,7 @@ bald-resolve-types.workspace = true
 anyhow.workspace = true
 bald-error.workspace = true
 bald-args-diagnostics.workspace = true
+bald-dso-definitions.workspace = true
 bald-dynamic.workspace = true
 bald-elf-abi.workspace = true
 bald-elf-types.workspace = true
@@ -35,6 +36,7 @@ bald-output-prepopulate.workspace = true
 bald-elf-cross-refs.workspace = true
 rustc-hash.workspace = true
 bald-par.workspace = true
+rayon.workspace = true
 
 [lints]
 workspace = true

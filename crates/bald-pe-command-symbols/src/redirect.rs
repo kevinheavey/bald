@@ -8,6 +8,9 @@
 //! points each such relocation at a new undefined `__wrap_` symbol and keeps
 //! the definition's name. Debug sections and `.pdata` keep describing the
 //! definition itself.
+//!
+//! GNU ld's `--defsym name=other` replaces any definition of `name`, so an
+//! object with its own copy (a COMDAT, a common) is redirected the same way.
 
 use super::{IMAGE_SYM_CLASS_EXTERNAL, u32_at};
 use bald_binary_read::endian::{ByteOrder, Le};
@@ -26,9 +29,9 @@ pub fn wrapped_definitions(wrap: &[String], i386: bool) -> FxHashMap<Vec<u8>, Ve
         .collect()
 }
 
-/// `data` (an LTO output object) with its references to the defined symbols
-/// `wrapped` names pointed at their `__wrap_` names; `None` when there are
-/// none, or when the object is laid out so a symbol cannot be appended.
+/// `data` with its references to the symbols it defines that `wrapped` names
+/// pointed at their `__wrap_` (or `--defsym` target) names; `None` when there
+/// are none, or when the object is laid out so a symbol cannot be appended.
 pub fn redirect_definitions(data: &[u8], wrapped: &FxHashMap<Vec<u8>, Vec<u8>>) -> Option<Vec<u8>> {
     let bigobj = data.get(..4)? == [0, 0, 0xff, 0xff];
     let (sections, table, count, size, headers) = if bigobj {
@@ -55,7 +58,9 @@ pub fn redirect_definitions(data: &[u8], wrapped: &FxHashMap<Vec<u8>, Vec<u8>>) 
         // LTO turns a definition it must keep replaceable (as the wrapped
         // ones are) into a weak external, which names its definition.
         let class = record[size - 2];
-        if (section > 0 && class == IMAGE_SYM_CLASS_EXTERNAL) || class == IMAGE_SYM_CLASS_WEAK_EXTERNAL {
+        // Section 0 with a value is a common, and -1 an absolute symbol.
+        let defined = section >= -1 && (section != 0 || u32_at(record, 8)? != 0);
+        if (defined && class == IMAGE_SYM_CLASS_EXTERNAL) || class == IMAGE_SYM_CLASS_WEAK_EXTERNAL {
             let name = if record[..4] == [0; 4] {
                 let rest = data.get(strings + u32_at(record, 4)? as usize..strings_end)?;
                 &rest[..rest.iter().position(|&byte| byte == 0)?]

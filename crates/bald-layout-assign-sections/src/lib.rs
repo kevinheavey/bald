@@ -3,7 +3,7 @@ use bald_args_diagnostics::Diagnostics;
 use bald_args_elf::Magic;
 use bald_args_elf::Magic::{NMagic, OMagic};
 use bald_elf_types::{Arch, PT_TLS, SHF_ALLOC, SHF_TLS, SHF_WRITE};
-use bald_input_types::FileRef;
+use bald_input_types::{FileRef, SectionFold};
 use bald_layout_assign_addresses::{AddressInputs, AssignedAddresses, assign_addresses};
 use bald_layout_assign_section_order::{OrderOptions, order_sections};
 use bald_layout_assign_state::{Prepared, PreparedImage, PreparedLayout, PreparedScript, PreparedSymbols};
@@ -26,6 +26,7 @@ use bald_layout_types::{SectionLayout, SyntheticLayout};
 use bald_layout_user_placement as user_placement;
 use bald_resolve_types::Resolution;
 use bald_script_early::with_dso_definitions;
+use bald_script_empty_policy::Retention;
 use bald_script_sections::Sections;
 use rustc_hash::FxHashMap;
 #[derive(Clone, Copy)]
@@ -44,7 +45,7 @@ pub struct SectionOptions<'a> {
     pub now: bool,
 }
 /// What ordering output sections reads of `opts`.
-fn order_options<'a>(opts: &SectionOptions<'a>) -> OrderOptions<'a> {
+fn order_options<'a>(opts: &SectionOptions<'a>, retention: Option<&'a Retention>) -> OrderOptions<'a> {
     OrderOptions {
         script: opts.script,
         control: opts.image.control,
@@ -58,6 +59,8 @@ fn order_options<'a>(opts: &SectionOptions<'a>) -> OrderOptions<'a> {
         headerless: opts.image.headerless,
         execute_only: opts.image.execute_only,
         now: opts.now,
+        retention,
+        commons: None,
     }
 }
 fn ordered_layout(
@@ -123,7 +126,7 @@ pub fn prepare<'link>(
     bin: Bin<'link>,
     shape: DynShape,
     opts: SectionOptions<'_>,
-    (deletions, folded): (&Deletions, &bald_folded_sections::FoldedSections),
+    (deletions, folded, folds): (&Deletions, &bald_folded_sections::FoldedSections, &[SectionFold]),
 ) -> Result<Prepared<'link>> {
     let arch = opts.target.arch;
     let (pie, relro, shared, page_size) = (opts.image.pie, opts.relro, opts.image.shared, opts.target.page_size);
@@ -180,6 +183,7 @@ pub fn prepare<'link>(
         common_sec,
         tls_common_sec,
         mut link_order_targets,
+        mut class_spills,
         mut script_plans,
         script_aux,
         script_data,
@@ -302,12 +306,13 @@ pub fn prepare<'link>(
     let unmatched = opts.script.filter(|sc| sc.insert().is_none()).map_or(0, |sc| {
         bald_layout_orphan_diagnostics::report_unmatched_inputs(diagnostics, sc, files, &placements, handling)
     });
+    let retention = bald_layout_script_imports::lld_retention(opts.script, resolution, opts.early_defined);
     let (mut order, script_anchors, restore_tls_align) = order_sections(
         diagnostics,
         &mut outsecs,
         &placements,
         &merge,
-        &order_options(&opts),
+        &OrderOptions { commons: common_sec, ..order_options(&opts, retention.as_ref()) },
         &input_types,
         &input_writable,
     )?;
@@ -353,7 +358,7 @@ pub fn prepare<'link>(
         && relro_enabled
         && (replacing_script.is_some()
             || bald_layout_builtin_segments::has_relro(&outsecs, &order, opts.now, (opts.lld, opts.script, arch)));
-    let interp_phdr = bald_layout_script_types::interpreter_section(
+    let interp_phdr = bald_layout_script_phdr_members::interpreter_section(
         &outsecs,
         &by_name,
         &script_plans,
@@ -398,6 +403,12 @@ pub fn prepare<'link>(
     }
     for symbol in script_objsyms.values_mut() {
         if let bald_layout_script_state::ObjSym::Sec { input, val, off, .. } = symbol {
+            // The script moves the copy ICF kept, not the folded one.
+            if folded.contains(input)
+                && let Some(fold) = folds.iter().find(|fold| fold.removed() == *input)
+            {
+                *input = fold.representative();
+            }
             let relaxed = deletions.remap(*input, (*val).into()).get();
             *off = off.wrapping_sub(*val).wrapping_add(relaxed);
             *val = relaxed;
@@ -515,6 +526,7 @@ pub fn prepare<'link>(
                 extra_phdrs,
                 arch,
                 (files, opts.target.arm.merge_exidx, deletions),
+                &mut class_spills,
             )?;
             for message in &assigned.warnings {
                 diagnostics.warn(format_args!("{message}"));
@@ -539,6 +551,8 @@ pub fn prepare<'link>(
         Some(ordered_layout(&opts, &order, &mut outsecs, (base, page, extra_phdrs), relro_enabled, dyn_info.is_some())?)
     };
     let gnu_insert = opts.script.filter(|script| !opts.lld && !script.default_precedes && script.insert().is_some());
+    // To LLD only a SECTIONS command replaces the default layout.
+    let scriptless = opts.script.is_none_or(|script| script.default_precedes) || opts.lld && script_plan.is_none();
     let (segments, one_segment) = match ordered {
         Some(_) => (Vec::new(), opts.image.magic != Magic::Normal),
         None => build_load_segments(
@@ -550,7 +564,7 @@ pub fn prepare<'link>(
             page,
             opts.section_start,
             (false, opts.lld, opts.image.control.xosegment),
-            (script_plan.is_some(), gnu_insert, opts.script.is_none_or(|script| script.default_precedes), base),
+            (script_plan.is_some(), gnu_insert, scriptless, base),
         ),
     };
     if relro_phdr
@@ -568,12 +582,7 @@ pub fn prepare<'link>(
                 &segments,
                 &outsecs,
                 &order,
-                (
-                    opts.section_start,
-                    opts.image.control,
-                    opts.image.rosegment,
-                    opts.script.is_none_or(|script| script.default_precedes),
-                ),
+                (opts.section_start, opts.image.control, opts.image.rosegment, scriptless),
                 (arch, opts.image.magic, opts.image.headerless, opts.lld),
                 base,
                 page,
@@ -594,7 +603,7 @@ pub fn prepare<'link>(
     if opts.lld
         && opts.image.image_base.is_none()
         && !pic_base
-        && opts.script.is_none()
+        && script_plan.is_none()
         && !opts.image.headerless
         && opts.image.control.section_order.is_empty()
         && let Some(lowered) =
@@ -669,6 +678,11 @@ pub fn prepare<'link>(
             script_fills,
         )?,
     };
+    // A script's body, replayed at its section's address, places afresh the
+    // inputs it lays out; the ones ICF folded follow the copies kept.
+    if opts.script.is_some() {
+        bald_layout_placement::apply_folds(par, &mut placements, folds);
+    }
     if let Some((first, alignment)) = restore_tls_align {
         outsecs[first].align = alignment;
     }
@@ -849,6 +863,7 @@ pub fn prepare<'link>(
                 many_merge_frags,
                 link_order_targets,
                 link_order_relinked,
+                class_spills: class_spills.made,
                 link_warnings,
                 order,
                 linker_contents: hosted

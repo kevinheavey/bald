@@ -5,6 +5,7 @@ import struct
 import subprocess
 import tempfile
 
+from lean_replay import lean_command
 from link_probe import build_probe
 
 
@@ -87,8 +88,7 @@ def run(linker, root):
     records = target_records(root)
     fixtures(linker, root, records.splitlines())
     (root / "records").write_text(records)
-    subprocess.run(["lean", "-DwarningAsError=true", "--run",
-                    "verification/DynAbiReplay.lean", root], check=True)
+    subprocess.run([*lean_command("DynAbiReplay"), root], check=True)
 
 
 if __name__ == "__main__":

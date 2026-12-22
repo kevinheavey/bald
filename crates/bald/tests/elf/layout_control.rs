@@ -721,6 +721,36 @@ fn text_placed_with_nothing_ahead_maps_the_headers_below_it() {
     }
 }
 
+/// Recent x86 assemblers can add GNU_PROPERTY_X86_ISA_1_USED even for a
+/// single instruction. The note must not strand the headers at 0x400000
+/// when the only code is more than a PC-relative displacement away.
+#[test]
+fn property_note_keeps_the_headers_with_placed_text() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "start.s",
+        ".text\n.globl _start\n_start:\n\
+         leaq __ehdr_start(%rip), %rax\nmovzbl 1(%rax), %edi\n\
+         subl $27, %edi\nmovl $60, %eax\nsyscall\n\
+         .section .note.gnu.property,\"a\",@note\n.p2align 3\n\
+         .long 4,16,5\n.asciz \"GNU\"\n.long 0xc0010002,4,1,0\n\
+         .section .rodata,\"a\"\n.long 1\n.data\n.long 2\n",
+    );
+    for mode in ["separate-code", "noseparate-code"] {
+        let exe = t.link_ok(&["-static", "-Ttext=0x200000000", "-z", mode]);
+        assert_eq!(sym_addr(&exe, "__ehdr_start"), 0x1_ffff_f000, "{mode}");
+        assert_eq!(section(&exe, ".text").addr, 0x2_0000_0000);
+        let note = section(&exe, ".note.gnu.property");
+        assert_eq!(note.size, 32);
+        assert!(section(&exe, ".rodata").addr < note.addr && note.addr < section(&exe, ".data").addr);
+        assert!(readelf_stdout(&["-l", "-W"], &exe).contains("GNU_PROPERTY"));
+        assert_loads_apart(&exe);
+        assert_eq!(run(&exe).status.code(), Some(42), "{mode}");
+    }
+    let exe = t.link_ok(&["-static", "-Ttext=0x500000", "--section-start=.note.gnu.property=0x600000"]);
+    assert_eq!(section(&exe, ".note.gnu.property").addr, 0x60_0000);
+}
+
 /// The headers below such a `-Ttext` follow GNU ld in each mode: under
 /// `-z separate-code` (x86's default) a read-only LOAD of their own on the
 /// page below the code; with `-z noseparate-code`, the code's; under -N/-n

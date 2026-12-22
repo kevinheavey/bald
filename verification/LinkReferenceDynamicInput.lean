@@ -80,6 +80,8 @@ structure Job where
   indirectDependencies : Bool := false
   properties : LinkProperty.Rows := []
   routines : List (Nat × Routine) := []
+  -- Input bytes and the optional C startup prefix, excluding alignment gaps.
+  textRanges : List (Nat × Nat) := []
 
 def Job.ibt (j : Job) := ((j.properties.lookup LinkProperty.feature1).getD 0).testBit 0
 

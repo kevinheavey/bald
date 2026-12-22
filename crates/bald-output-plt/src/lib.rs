@@ -1,4 +1,5 @@
 use bald_binary_read::endian::{Be, ByteOrder, Le};
+use bald_parallel_write::image::ImageMut;
 pub mod reach;
 pub mod thumb;
 use bald_elf_abi::{Elf32RangeError, Rel32, Rela};
@@ -38,7 +39,7 @@ impl PltSymbols<'_> {
 /// that slot — lands back in its own second instruction, which pushes the
 /// relocation index and falls into PLT0.
 pub fn write_plt_i386(
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     symbols: PltSymbols<'_>,
     plt: &OutputSection,
     gp: &OutputSection,
@@ -60,7 +61,13 @@ pub fn write_plt_i386(
     Ok(())
 }
 
-fn write_plt_i386_classic(out: &mut [u8], symbols: PltSymbols<'_>, plt: &OutputSection, gp: &OutputSection, pic: bool) {
+fn write_plt_i386_classic(
+    out: &mut ImageMut<'_>,
+    symbols: PltSymbols<'_>,
+    plt: &OutputSection,
+    gp: &OutputSection,
+    pic: bool,
+) {
     let p0 = plt.offset.get() as usize;
     if pic {
         // ff b3 04 00 00 00   push 4(%ebx)
@@ -108,7 +115,13 @@ fn write_plt_i386_classic(out: &mut [u8], symbols: PltSymbols<'_>, plt: &OutputS
 /// Each IBT entry has separate bound and lazy landing pads. The bound
 /// path is only endbr32+jmp; the lazy path pushes the relocation offset.
 /// Neither path uses an argument register (including regparm's %ecx).
-fn write_plt_i386_ibt(out: &mut [u8], symbols: PltSymbols<'_>, plt: &OutputSection, gp: &OutputSection, pic: bool) {
+fn write_plt_i386_ibt(
+    out: &mut ImageMut<'_>,
+    symbols: PltSymbols<'_>,
+    plt: &OutputSection,
+    gp: &OutputSection,
+    pic: bool,
+) {
     const ENDBR32: [u8; 4] = [0xf3, 0x0f, 0x1e, 0xfb];
     let p0 = plt.offset.get() as usize;
     out[p0..p0 + 2].copy_from_slice(&[0xff, if pic { 0xb3 } else { 0x35 }]);
@@ -144,7 +157,7 @@ fn write_plt_i386_ibt(out: &mut [u8], symbols: PltSymbols<'_>, plt: &OutputSecti
 /// with `autia1716` before the branch. Either makes entries 24 bytes, laid
 /// out as GNU ld and lld do.
 pub fn write_plt_aarch64(
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     symbols: PltSymbols<'_>,
     [plt, gp, rp]: [&OutputSection; 3],
     (header_pads, pads): (bool, bool),
@@ -163,7 +176,7 @@ pub fn write_plt_aarch64(
     // ADD (imm): 12-bit immediate at bits 21:10.
     let add = |rd: u32, rn: u32, off: u64| -> u32 { 0x9100_0000 | rd | (rn << 5) | (((off & 0xfff) as u32) << 10) };
 
-    fn put(out: &mut [u8], at: usize, words: &[u32]) {
+    fn put(out: &mut ImageMut<'_>, at: usize, words: &[u32]) {
         for (k, &word) in words.iter().enumerate() {
             Le::put_at::<u32>(out, at + k * 4, word);
         }
@@ -213,10 +226,15 @@ pub fn write_plt_aarch64(
 /// auipc/ld pair, `lw` on RV32) and jumps; the slot starts pointing at PLT0
 /// so the first call resolves lazily. .got.plt reserves two loader-filled
 /// words ([0] resolver, [1] link_map); entry slots begin at [2].
+///
+/// `pads` selects the psABI's landing pad PLT, which an image with
+/// `GNU_PROPERTY_RISCV_FEATURE_1_CFI_LP_UNLABELED` must have: t2 and t3
+/// trade places, and the entry returns 4 bytes later.
 pub fn write_plt_riscv64(
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     arch: Arch,
     symbols: PltSymbols<'_>,
+    pads: bool,
     plt: &OutputSection,
     gp: &OutputSection,
     rp: &OutputSection,
@@ -226,29 +244,42 @@ pub fn write_plt_riscv64(
     // The XLEN-dependent pieces, as in mold: the loads, and PLT0's scaling of
     // the entry offset (16 bytes per entry) down to a .got.plt byte offset.
     let rv32 = arch.is_32bit();
-    let (ld_t3_t2, srli, ld_t0, ld_t3_t3) = if rv32 {
-        (0x0003_ae03, 0x0023_5313, 0x0042_a283, 0x000e_2e03)
-    } else {
-        (0x0003_be03, 0x0013_5313, 0x0082_b283, 0x000e_3e03)
-    };
+    let (srli, ld_t0) = if rv32 { (0x0023_5313, 0x0042_a283) } else { (0x0013_5313, 0x0082_b283) };
     // PLT0: derive &.got.plt PC-relatively from the first instruction.
-    let p0 = plt.offset.get() as usize;
     let v = gp.addr as i64 - plt.addr as i64;
-    Le::put_at::<u32>(out, p0, hi20(0x0000_0397, v)); // auipc t2, %pcrel_hi(.got.plt)
-    Le::put_at::<u32>(out, p0 + 4, 0x41c3_0333); // sub t1, t1, t3
-    Le::put_at::<u32>(out, p0 + 8, lo12(ld_t3_t2, v)); // ld t3, %pcrel_lo(.got.plt)(t2)
-    Le::put_at::<u32>(out, p0 + 12, 0xfd43_0313); // addi t1, t1, -44
-    Le::put_at::<u32>(out, p0 + 16, lo12(0x0003_8293, v)); // addi t0, t2, %pcrel_lo(.got.plt)
-    Le::put_at::<u32>(out, p0 + 20, srli); // srli t1, t1, 1 (2 on RV32)
-    Le::put_at::<u32>(out, p0 + 24, ld_t0); // ld t0, 8(t0) (lw t0, 4(t0) on RV32)
-    Le::put_at::<u32>(out, p0 + 28, 0x000e_0067); // jr t3
+    let header = if pads {
+        [
+            hi20(0x0000_0e17, v),                                  // auipc t3, %pcrel_hi(.got.plt)
+            0x4073_0333,                                           // sub t1, t1, t2
+            lo12(if rv32 { 0x000e_2383 } else { 0x000e_3383 }, v), // ld t2, %pcrel_lo(.got.plt)(t3)
+            0xfd03_0313,                                           // addi t1, t1, -48
+            lo12(0x000e_0293, v),                                  // addi t0, t3, %pcrel_lo(.got.plt)
+            srli,                                                  // srli t1, t1, 1 (2 on RV32)
+            ld_t0,                                                 // ld t0, 8(t0) (lw t0, 4(t0) on RV32)
+            0x0003_8067,                                           // jr t2
+        ]
+    } else {
+        [
+            hi20(0x0000_0397, v),                                  // auipc t2, %pcrel_hi(.got.plt)
+            0x41c3_0333,                                           // sub t1, t1, t3
+            lo12(if rv32 { 0x0003_ae03 } else { 0x0003_be03 }, v), // ld t3, %pcrel_lo(.got.plt)(t2)
+            0xfd43_0313,                                           // addi t1, t1, -44
+            lo12(0x0003_8293, v),                                  // addi t0, t2, %pcrel_lo(.got.plt)
+            srli,                                                  // srli t1, t1, 1 (2 on RV32)
+            ld_t0,                                                 // ld t0, 8(t0) (lw t0, 4(t0) on RV32)
+            0x000e_0067,                                           // jr t3
+        ]
+    };
+    let p0 = plt.offset.get() as usize;
+    for (i, word) in header.into_iter().enumerate() {
+        Le::put_at::<u32>(out, p0 + i * 4, word);
+    }
 
     write_lazy_entries(out, arch, symbols, [plt, gp, rp], |entry, entry_addr, slot_addr| {
-        let v = slot_addr as i64 - entry_addr as i64;
-        Le::put_at::<u32>(entry, 0, hi20(0x0000_0e17, v)); // auipc t3, %pcrel_hi(slot)
-        Le::put_at::<u32>(entry, 4, lo12(ld_t3_t3, v)); // ld t3, %pcrel_lo(slot)(t3)
-        Le::put_at::<u32>(entry, 8, 0x000e_0367); // jalr t1, t3
-        Le::put_at::<u32>(entry, 12, 0x0000_0013); // nop
+        let words = bald_riscv_encoding::plt_entry(slot_addr as i64 - entry_addr as i64, rv32, pads);
+        for (i, word) in words.into_iter().enumerate() {
+            Le::put_at::<u32>(entry, i * 4, word);
+        }
     })
 }
 
@@ -258,7 +289,7 @@ pub fn write_plt_riscv64(
 /// reach the resolver directly through r12's GOT and their lazy tail.
 /// Words and halfword instructions use the target's byte order.
 pub fn write_plt_sh4(
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     symbols: PltSymbols<'_>,
     sections: [&OutputSection; 3],
     header_size: u64,
@@ -266,12 +297,12 @@ pub fn write_plt_sh4(
     big: bool,
 ) -> Result<(), Elf32RangeError> {
     let [plt, gp, rp] = sections;
-    let insns = |out: &mut [u8], at: usize, code: &[u16]| {
+    let insns = |out: &mut ImageMut<'_>, at: usize, code: &[u16]| {
         for (i, &insn) in code.iter().enumerate() {
             bald_elf_byteorder::write(out, at + i * 2, 2, big, insn.into());
         }
     };
-    let write32 = |out: &mut [u8], at: usize, value: u32| {
+    let write32 = |out: &mut ImageMut<'_>, at: usize, value: u32| {
         bald_elf_byteorder::write(out, at, 4, big, value.into());
     };
     let p0 = plt.offset.get() as usize;
@@ -295,7 +326,7 @@ pub fn write_plt_sh4(
         let lazy = plt.addr + header_size + i as u64 * entry + if pic { 8 } else { 10 };
         write_word(out, Arch::Sh4, (gp.offset + slot_off).get() as usize, lazy);
         let r = symbols.jump_slot(Arch::Sh4, gidx, gp.addr + slot_off, 0);
-        at += bald_elf_abi::put_reloc32(&mut out[at..], &r, true)?;
+        at += bald_elf_abi::put_reloc32(&mut out[at..at + 12], &r, true)?;
     }
     Ok(())
 }
@@ -306,7 +337,7 @@ pub fn write_plt_sh4(
 /// loader-filled words ([0] `_dl_runtime_resolve`, [1] link map) and each
 /// entry's slot starts out pointing at PLT0.
 pub fn write_plt_loongarch(
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     arch: Arch,
     symbols: PltSymbols<'_>,
     plt: &OutputSection,
@@ -337,7 +368,7 @@ pub fn write_plt_loongarch(
 /// `--long-plt`'s entries, four ARM instructions that reach any slot.
 #[allow(clippy::too_many_arguments, reason = "the PLT's sections, byte order and entry form are independent")]
 pub fn write_plt_arm(
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     symbols: PltSymbols<'_>,
     plt: &OutputSection,
     gp: &OutputSection,
@@ -442,7 +473,7 @@ fn arm_plt_split(off: u32) -> Option<[u32; 3]> {
 /// slots glibc expects. Instructions are big-endian; the table swap handles
 /// GOT words and relocation records.
 pub fn write_plt_s390x(
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     symbols: PltSymbols<'_>,
     plt: &OutputSection,
     gp: &OutputSection,
@@ -493,11 +524,11 @@ pub fn write_plt_s390x(
 /// small entries' 1 MiB reach, a large entry jumps through a data word its
 /// `JMP_SLOT` names instead, with minus its `call`'s address as the addend,
 /// so the loader stores the target's distance from that `call`.
-pub fn write_plt_sparc64(out: &mut [u8], symbols: PltSymbols<'_>, plt: &OutputSection, rp: &OutputSection) {
+pub fn write_plt_sparc64(out: &mut ImageMut<'_>, symbols: PltSymbols<'_>, plt: &OutputSection, rp: &OutputSection) {
     use bald_elf_sparc64 as sparc;
     use bald_elf_sparc64_plt as sparc_plt;
     let entries = sparc_plt::entries(symbols.symbols.len());
-    let words = |out: &mut [u8], at: u64, words: &[u32]| {
+    let words = |out: &mut ImageMut<'_>, at: u64, words: &[u32]| {
         let at = (plt.offset + at).get() as usize;
         for (i, word) in words.iter().enumerate() {
             Be::put_at::<u32>(out, at + i * 4, *word);
@@ -538,13 +569,13 @@ pub fn write_plt_sparc64(out: &mut [u8], symbols: PltSymbols<'_>, plt: &OutputSe
 /// reads. The code is written big-endian; the slots and records are the
 /// table swap's.
 pub fn write_plt_m68k(
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     symbols: PltSymbols<'_>,
     plt: &OutputSection,
     gp: &OutputSection,
     rp: &OutputSection,
 ) -> Result<(), Elf32RangeError> {
-    let be32 = |out: &mut [u8], at: usize, v: u64| {
+    let be32 = |out: &mut ImageMut<'_>, at: usize, v: u64| {
         Be::put_at(out, at, v as u32);
     };
     let p0 = plt.offset.get() as usize;
@@ -571,7 +602,7 @@ pub fn write_plt_m68k(
         // Lazy slot: PLT0 until the loader binds it.
         write_word(out, Arch::M68k, (gp.offset + slot_off).get() as usize, plt.addr);
         let r = symbols.jump_slot(Arch::M68k, gidx, gp.addr + slot_off, 0);
-        at += bald_elf_abi::put_reloc32(&mut out[at..], &r, true)?;
+        at += bald_elf_abi::put_reloc32(&mut out[at..at + 12], &r, true)?;
     }
     Ok(())
 }
@@ -581,7 +612,7 @@ pub fn write_plt_m68k(
 /// `.got.plt` opens with `_DYNAMIC` and the loader's two words; `DT_PPC_GOT`
 /// names it, and `DT_PLTGOT` names the first slot, for glibc to rebase.
 pub fn write_plt_ppc32(
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     symbols: PltSymbols<'_>,
     plt: &OutputSection,
     gp: &OutputSection,
@@ -600,7 +631,7 @@ pub fn write_plt_ppc32(
 /// Emit stubs whose GOT slots initially lead to PLT0, followed by their
 /// JUMP_SLOT records. Only the instruction encoding differs by architecture.
 fn write_lazy_entries(
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     arch: Arch,
     symbols: PltSymbols<'_>,
     sections: [&OutputSection; 3],
@@ -645,13 +676,13 @@ pub struct RelAddends(bald_par::Mutex<Vec<(usize, u32)>>);
 
 impl RelAddends {
     /// Store the addends; run after every writer of section contents.
-    pub fn apply(self, out: &mut [u8], arch: Arch) {
+    pub fn apply(self, out: &mut ImageMut<'_>, arch: Arch) {
         self.apply_noting(out, arch, |_| {});
     }
 
     /// [`Self::apply`], telling `stored` the offset of each 4-byte addend
     /// it writes: bytes hashed before then must be hashed again.
-    pub fn apply_noting(self, out: &mut [u8], arch: Arch, mut stored: impl FnMut(usize)) {
+    pub fn apply_noting(self, out: &mut ImageMut<'_>, arch: Arch, mut stored: impl FnMut(usize)) {
         let addends = self.0.into_inner();
         for (at, addend) in addends {
             if at + 4 <= out.len() {
@@ -666,7 +697,7 @@ impl RelAddends {
 /// target — record the addend for its place in `addends`.
 #[inline]
 pub fn put_reloc(
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     arch: Arch,
     addends: Option<(&[OutputSection], &RelAddends)>,
     off: &mut usize,
@@ -676,7 +707,7 @@ pub fn put_reloc(
         out[*off..*off + 24].copy_from_slice(bytemuck::bytes_of(&r));
         *off += 24;
     } else if arch.uses_rela() {
-        *off += bald_elf_abi::put_reloc32(&mut out[*off..], &r, true)?;
+        *off += bald_elf_abi::put_reloc32(&mut out[*off..*off + 12], &r, true)?;
     } else {
         let rel = Rel32::try_from(&r)?;
         out[*off..*off + 8].copy_from_slice(bytemuck::bytes_of(&rel));
@@ -696,7 +727,7 @@ pub fn put_reloc(
 }
 
 /// Store a GOT slot, including the reserved entries in `.got.plt`.
-pub fn write_word(out: &mut [u8], arch: Arch, off: usize, v: u64) {
+pub fn write_word(out: &mut ImageMut<'_>, arch: Arch, off: usize, v: u64) {
     let w = arch.got_entry_size() as usize;
     out[off..off + w].copy_from_slice(&v.to_le_bytes()[..w]);
 }

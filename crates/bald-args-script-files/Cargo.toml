@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-symbol-list.workspace = true
 bald-execution.workspace = true
 bald-pool-topology.workspace = true
 bald-input-script.workspace = true

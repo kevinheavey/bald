@@ -56,10 +56,10 @@ theorem unpad {m : Memo} {j : Job} {l : Layout} {b : ByteArray}
   have perm : ps.Perm j.parts := permutation m j
   have mem (p : Part) (live : p ∈ j.parts) : reserve m ps p ∈ (propose m j).parts :=
     List.mem_map_of_mem (perm.mem_iff.mpr live)
-  -- The physical-address check replays the script on the original
-  -- inputs. Both jobs have no script on the retained path.
+  -- Both physical addresses and fill bytes are checked by replaying the
+  -- script. Neither job has a script on the retained path.
   have original : Header j l b := by
-    simpa [Header,Packing.PhysicalAt,propose,plain] using header
+    simpa [Header,Packing.PhysicalAt,ScriptFill.Matches,propose,plain] using header
   refine ⟨⟨original,⟨absolute,fun p h => placed (reserve m ps p) (mem p h),?_,?_⟩,
     fun h load => unpad_static plain (legal h load),ordered,?_⟩,fields⟩
   · have pair : ps.Pairwise (fun p q => Apart l (reserve m ps p) (reserve m ps q)) :=

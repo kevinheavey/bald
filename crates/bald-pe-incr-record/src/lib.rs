@@ -286,6 +286,7 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
                 digest: inputs.digests[oi],
                 invariants: invariants.digest,
                 private_weak: invariants.private_weak,
+                no_pdb_module: object.lto_summary && !inputs.options.gnu_symbols,
                 discarded_comdats: bald_pe_incr_refs::policy::comdat_selection_digest(
                     par,
                     object,
@@ -332,7 +333,10 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
             inputs.objects,
             &objects,
             p,
-            inputs.options.allow_multiple_definition || inputs.options.force_multiple,
+            bald_pe_incr_absolute::Policy {
+                allow_multiple: inputs.options.allow_multiple_definition || inputs.options.force_multiple,
+                absolute_replaces_common: inputs.options.gnu_ld,
+            },
         );
     }
     let weak = private_weak.then(|| bald_pe_incr_weak_state::record::record(par, inputs, &objects)).flatten();

@@ -57,6 +57,16 @@ pub fn add(
     }
 }
 
+/// Which empty descriptions an LLD-mode script that replaces the layout keeps.
+pub fn lld_retention(
+    script: Option<&Sections>,
+    resolution: &Resolution,
+    facts: Option<&bald_script_early::SortedFacts>,
+) -> Option<bald_script_empty_policy::Retention> {
+    let sc = script.filter(|sc| sc.lld && sc.insert().is_none())?;
+    Some(bald_script_empty_policy::Retention::with_provided(sc, &provided(sc, resolution, facts)))
+}
+
 /// The script's PROVIDE assignments whose symbol nothing else defined, so
 /// the link defines it from the script.
 pub fn provided(

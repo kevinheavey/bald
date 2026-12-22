@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, ensure};
-use bald_dynamic_library::library::DynamicLibrary;
+use bald_dynamic_library::{exports::RuntimeString, library::DynamicLibrary};
 use std::{
     ffi::{CStr, c_char, c_void},
     path::Path,
@@ -45,13 +45,7 @@ pub fn check(path: &Path, expected: &str, _sdk_bin: &Path) -> Result<()> {
     #[cfg(windows)]
     let _search = SearchDirectory::add(_sdk_bin)?;
     let library = DynamicLibrary::open(path)?;
-    // SAFETY: the helper's version entry point uses this exact ABI and returns
-    // a static terminated string owned by the live library.
-    let version: unsafe extern "C" fn() -> *const c_char =
-        unsafe { std::mem::transmute(symbol(&library, c"bald_lto_version")?) };
-    let actual = unsafe { version() };
-    ensure!(!actual.is_null(), "helper returned a null LLVM version");
-    let actual = unsafe { CStr::from_ptr(actual) }.to_str().context("helper version is not UTF-8")?;
+    let actual = RuntimeString::HelperVersion.read(&library)?.to_str().context("helper version is not UTF-8")?;
     ensure!(actual == expected, "LLVM helper version {actual} does not match SDK {expected}");
     for name in [
         c"bald_lto_runtime_identity",
@@ -67,14 +61,15 @@ pub fn check(path: &Path, expected: &str, _sdk_bin: &Path) -> Result<()> {
     ] {
         symbol(&library, name)?;
     }
+    type Lookup = unsafe extern "C" fn(*const c_char, usize) -> u32;
     let exported = symbol(&library, c"bald_llvm_lookup_intrinsic")?;
     // SAFETY: this exported data symbol contains a C ABI function pointer.
-    let address = unsafe { exported.cast::<*const c_void>().read() };
-    ensure!(!address.is_null(), "missing LLVM intrinsic lookup address");
-    let lookup: unsafe extern "C" fn(*const c_char, usize) -> u32 = unsafe { std::mem::transmute(address) };
+    let lookup =
+        unsafe { exported.cast::<Option<Lookup>>().read() }.context("missing LLVM intrinsic lookup address")?;
     // SAFETY: LLVM's lookup function accepts a borrowed byte string and length.
-    ensure!(unsafe { lookup(c"llvm.memcpy".as_ptr(), 11) } != 0, "LLVM intrinsic lookup rejected llvm.memcpy");
-    ensure!(unsafe { lookup(c"not.an.intrinsic".as_ptr(), 15) } == 0, "LLVM intrinsic lookup accepted an invalid name");
+    let lookup = |name: &[u8]| unsafe { lookup(name.as_ptr().cast(), name.len()) };
+    ensure!(lookup(b"llvm.memcpy") != 0, "LLVM intrinsic lookup rejected llvm.memcpy");
+    ensure!(lookup(b"not.an.intrinsic") == 0, "LLVM intrinsic lookup accepted an invalid name");
     Ok(())
 }
 
@@ -82,13 +77,10 @@ pub fn check(path: &Path, expected: &str, _sdk_bin: &Path) -> Result<()> {
 pub fn pair(helper: &Path, library: &Path) -> Result<()> {
     let lto = DynamicLibrary::open(library)?;
     let helper = DynamicLibrary::open(helper)?;
-    type Identity = unsafe extern "C" fn() -> *const c_char;
-    // SAFETY: both entry points return LLVM-owned static strings with this ABI.
-    let lto_version: Identity = unsafe { std::mem::transmute(symbol(&lto, c"lto_get_version")?) };
-    let helper_version: Identity = unsafe { std::mem::transmute(symbol(&helper, c"bald_lto_runtime_identity")?) };
-    let identity = unsafe { lto_version() };
+    // One loaded LLVM returns one string: compare its address, not its text.
+    let identity = RuntimeString::LtoVersion.read(&lto)?;
     ensure!(
-        !identity.is_null() && identity == unsafe { helper_version() },
+        std::ptr::eq(identity.as_ptr(), RuntimeString::HelperIdentity.read(&helper)?.as_ptr()),
         "the helper and libLTO load different LLVM runtimes; use a shared SDK built as one runtime"
     );
     Ok(())

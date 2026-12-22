@@ -13,14 +13,16 @@ structure Slot where
   size : Nat
   transfer : Fixup
 
-def slot (p : InputPlan) (c : Change) : ResultOf Slot := do
-  let r := c.site
+def forTransfer (p : InputPlan) (r : Fixup) (form : Form) : ResultOf Slot := do
   let some part := p.job.parts.find? (·.block.id == r.owner) | throw "missing island input"
-  let form := if c.transfer.code == Far.code then Form.absolute
-    else if c.transfer.code == 18 then Form.pair else Form.jump
   let transfer ← body p.job {r with code := 45} form
   let n := 4 + transfer.width
   return ⟨r,r.offset ≤ part.size-r.offset,n + needed n (max 4 part.alignment),transfer⟩
+
+def slot (p : InputPlan) (c : Change) : ResultOf Slot :=
+  let form := if c.transfer.code == Far.code then Form.absolute
+    else if c.transfer.code == 18 then Form.pair else Form.jump
+  forTransfer p c.site form
 
 def total (slots : List Slot) (owner : Nat) (leading : Bool) :=
   ((slots.filter fun s => s.site.owner == owner && s.first == leading).map Slot.size).sum
@@ -48,8 +50,27 @@ def entry (p : InputPlan) (slots : List Slot) (r : Fixup) : ResultOf (List Fixup
     word r.owner (target+jump.width+n*4) 0x13
   return ([branch,jump],word r.owner pos skip :: fill)
 
+/-- A trailing body leaves every original address in its input alone.
+Only a leading or interior body needs to round its length up to the
+input alignment. Sequential successors are checked after placement. -/
+def edge (p : InputPlan) (c : Change) : ResultOf Slot := do
+  let s ← slot p c
+  if s.first then
+    -- Even moving the caller to the first byte after a leading
+    -- reservation may leave its branch out of range. No subsequent
+    -- relaxation can shorten the reservation itself.
+    let trial := {s.site with offset := s.size, operand := none, addend := 4}
+    let check := if callable trial then call p.arch.ialign p.job trial []
+      else control p.arch.ialign p.job trial []
+    if check.isOk then return s
+  return {s with first := false, size := 4 + s.transfer.width}
+
+def cheaper (p : InputPlan) (cs : List Change) : Bool :=
+  (cs.mapM (edge p)).toOption.any fun slots =>
+    decide ((slots.map Slot.size).sum < (cs.map Change.extra).sum)
+
 def place (p : InputPlan) (cs : List Change) : ResultOf InputPlan := do
-  let slots ← cs.mapM (slot p)
+  let slots ← cs.mapM (edge p)
   let shifted ← extend p.job slots
   let pairs ← p.rows.mapM (entry p slots)
   let job ← install shifted (pairs.flatMap Prod.snd)

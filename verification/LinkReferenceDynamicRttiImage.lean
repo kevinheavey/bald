@@ -41,7 +41,7 @@ def ordinary (o : Dso) : Pointers where
 
 def Entry.Bases (d : Entry) (ds : List Entry) (ps : Pointers) :=
   (2 ≤ d.form → ps.constant (d.address+16) (d.parents.length*2^32 + d.flags) ∧
-    (d.flags = 0 ∨ d.flags = 2 ∨ d.flags = 3)) ∧
+    d.flags < 4) ∧
   ∀ e ∈ d.parents.indexed,
     (∃ base ∈ ds, base.name = e.2.name ∧ ps.relative (d.slot e.1) base.address) ∧
     if d.form == 1 then e.2.offset = 0 ∧ e.2.isVirtual = false ∧ e.2.isPublic = true

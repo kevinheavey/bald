@@ -101,7 +101,7 @@ pub fn build_dyn_info(par: &bald_par::Par, request: DynInfoRequest<'_>) -> Resul
         });
     let mut dynsym_undef_overrides = base::undef_overrides(resolution, &effective_dynamic);
     if !options.lld && !dsos.is_empty() {
-        base::gnu_export_overrides(files, dsos, resolution, &exports, &mut dynsym_undef_overrides);
+        base::gnu_export_overrides(par, files, dsos, resolution, &exports, &mut dynsym_undef_overrides);
     }
     if !options.lld {
         base::gnu_common_overrides(files, resolution, &exports, &mut dynsym_undef_overrides);
@@ -303,6 +303,7 @@ pub fn build_dyn_info(par: &bald_par::Par, request: DynInfoRequest<'_>) -> Resul
     }
     Ok(DynamicMetadata {
         gnu_hidden_calls: None,
+        gnu_local_calls: Vec::new(),
         recovered_direct: direct_sites,
         no_combreloc: options.no_combreloc,
         script_dso_definitions,
@@ -317,14 +318,14 @@ pub fn build_dyn_info(par: &bald_par::Par, request: DynInfoRequest<'_>) -> Resul
         copies: imports.copies,
         exports: definitions.exports,
         abs_imports: imports.abs_imports,
-        dynsyms: symbols.dynsyms,
+        dynsyms: symbols.dynsyms.into(),
         sparc_registers,
         unaligned_base: None,
         dynsym_undef_overrides,
-        dynsym_hashes: symbols.hashes.unwrap_or_default(),
+        dynsym_hashes: symbols.hashes.unwrap_or_default().into(),
         dynsym_map: symbols.map,
-        dynstr: symbols.dynstr,
-        dynsym_name_offs: symbols.name_offsets,
+        dynstr: symbols.dynstr.into(),
+        dynsym_name_offs: symbols.name_offsets.into(),
         needed_off: loader.needed,
         copy_aliases,
         soname_off: loader.soname,

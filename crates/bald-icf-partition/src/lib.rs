@@ -1,6 +1,5 @@
 pub mod folds;
 pub mod retained;
-use bald_parallel_write::SharedMut;
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
@@ -350,8 +349,8 @@ pub fn partition(
         return partition_serial(par, n, hash, equal);
     }
     let batches = hash_shards(par, n, &hash);
-    let mut classes = vec![0u32; n];
-    let writer = SharedMut::new(&mut classes);
+    // Relaxed stores cost the same as plain ones; the join publishes them.
+    let classes = bytemuck::allocation::zeroed_vec::<AtomicU32>(n);
     let count = par
         .into_iter(0..SHARDS)
         .map(|shard| {
@@ -374,14 +373,13 @@ pub fn partition(
                         *head = representatives.len() - 1;
                         node
                     };
-                    // SAFETY: every original node is assigned to exactly one shard.
-                    unsafe { writer.write(node as usize, representative) };
+                    classes[node as usize].store(representative, Ordering::Relaxed);
                 }
             }
             representatives.len()
         })
         .sum();
-    (classes, count)
+    (classes.into_iter().map(AtomicU32::into_inner).collect(), count)
 }
 
 fn partition_serial(

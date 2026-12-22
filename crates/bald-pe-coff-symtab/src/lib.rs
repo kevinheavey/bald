@@ -196,8 +196,8 @@ pub fn append(
     let size = strings.len() as u32;
     Le::put_at::<u32>(&mut strings, 0, size);
     let at = file.len() as u32;
-    Le::put_at::<u32>(file, coff + 8, at);
-    Le::put_at::<u32>(file, coff + 12, count);
+    Le::put_at::<u32>(&mut file[..], coff + 8, at);
+    Le::put_at::<u32>(&mut file[..], coff + 12, count);
     file.extend_from_slice(&records);
     file.extend_from_slice(&strings);
 }
@@ -879,7 +879,7 @@ mod tests {
             let generic = Inputs { retain: inputs.retain.or(Some(&all_names)), ..inputs };
             let run = |inputs: &Inputs<'_>| {
                 let mut image = bald_pe_image_buf::ImageBuf::heap(vec![0; 0x204]);
-                Le::put_at::<u32>(&mut image, 60, 0x80u32);
+                Le::put_at::<u32>(&mut image[..], 60, 0x80u32);
                 let mut warnings = Vec::new();
                 bald_test_support_par::par(|par| append(par, &mut image, inputs, &mut warnings));
                 (image.to_vec(), warnings)
@@ -968,7 +968,7 @@ mod tests {
             retain: None,
         };
         let mut image = bald_pe_image_buf::ImageBuf::heap(vec![0; 0x204]);
-        Le::put_at::<u32>(&mut image, 60, 0x80u32);
+        Le::put_at::<u32>(&mut image[..], 60, 0x80u32);
         image[0xc8..0xcc].copy_from_slice(&4u32.to_le_bytes()); // VirtualSize
         bald_test_support_par::par(|par| append(par, &mut image, &inputs, &mut Vec::new()));
         assert!(image[0xc0..0xc8].starts_with(b"//"));

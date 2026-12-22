@@ -1,4 +1,5 @@
 import LinkReferenceAbsent
+import LinkReferenceWeakDynamic
 
 /-! Determine section bounds from the producer's output groups. A
 different producer may move a whole group, preserving its geometry.
@@ -61,23 +62,28 @@ def fromPiece (h : Packing.OutputSection) (known : Addresses) : Option Nat :=
 
 /-- A live reference to either end reveals every member of the
 group. Members can in turn contain references to other sections. -/
-def discover (j : Job) (b : ByteArray) (known : Addresses) (s : Edge) : Addresses := Id.run do
+def discover (j : Job) (b : ByteArray) (read : Addresses → Edge → Option Nat)
+    (known : Addresses) (s : Edge) : Addresses := Id.run do
   let some h := (region (.audit b true) j s).toOption | return []
-  let some value := recovered j b known s | return []
+  let some value := read known s | return []
   let bias := if s.stop then h.row.size else 0
   if bias > value then return []
   return (s.atBase h (value-bias)).bases.filter fun a => (known.lookup a.1).isNone
 
-def followGroups (j : Job) (b : ByteArray) (es : List Edge) : Nat → Addresses → Addresses
+def followGroups (j : Job) (b : ByteArray) (es : List Edge)
+    (read : Addresses → Edge → Option Nat) (follow : Addresses → Addresses) :
+    Nat → Addresses → Addresses
   | 0, known => known
   | n+1, known =>
-    let next := (es.flatMap (discover j b known)).eraseDups
+    let next := (es.flatMap (discover j b read known)).eraseDups
     if next.isEmpty then known else
-    followGroups j b es n (propagate j b (segments b) j.parts.length (next ++ known))
+    followGroups j b es read follow n (follow (next ++ known))
 
 def evidence (v : View) (j : Job) (es : List Edge) : Addresses :=
   match v with
-  | .audit b true => followGroups j b es es.length (Stripped.known j b)
+  | .audit b true =>
+    followGroups j b es (recovered j b) (propagate j b (segments b) j.parts.length)
+      es.length (Stripped.known j b)
   | _ => []
 
 def baseAt (j : Job) (v : View) (known : Addresses) (s : Edge) (h : Packing.OutputSection) : ResultOf Nat := do
@@ -99,15 +105,17 @@ structure Plan where
   supplied : List Binding
   ignored : List Edge
   absent : List Edge
+  weakDynamic : Bool
   final : Boundaries.Plan
 
 def Plan.omitted (p : Plan) := p.ignored ++ p.absent
 
-/-- Neither a declaration used only in dead code nor an absent weak
-boundary creates a definition in the output directory. -/
+/-- Do not publish a definition for a dead request, an absent weak
+boundary or an absent dynamic table. -/
 def Plan.shown (p : Plan) : Boundaries.Plan :=
   let j := p.final.job
-  let defs := j.options.definitions.filter fun a => !p.omitted.any fun e => e.name.bytes == a.name.bytes
+  let defs := j.options.definitions.filter fun a =>
+    !(p.omitted.any fun e => e.name.bytes == a.name.bytes) && !WeakDynamic.omitted p.weakDynamic a
   { p.final with job := {j with options := {j.options with definitions := defs}} }
 
 def Plan.job (p : Plan) := p.shown.job
@@ -137,17 +145,20 @@ def provide (r : Request) (v : View) : ResultOf (Option Plan) := do
   let .ok (i,ps,_) := decodeWith r.regular ms r.options .reference | return none
   let es := requests r.options i ps
   let absent := Absent.find r.options i ps es
-  if es.isEmpty && absent.isEmpty then return none
+  let dyn := WeakDynamic.missing r.options i
+  if es.isEmpty && absent.isEmpty && !dyn then return none
   let enabled := active r i ps es
   let ignored := es.filter fun s => !enabled.any fun e => e.name.bytes == s.name.bytes
   let omitted := ignored ++ absent
-  let first ← Boundaries.resolveWith (supply r omitted (enabled.map trial)) v.loadMap
+  let base := WeakDynamic.supply r dyn
+  let first ← Boundaries.resolveWith (supply base omitted (enabled.map trial)) v.loadMap
   let xs ← enabled.mapM (binding v first.job (evidence v first.job enabled))
-  let final ← Boundaries.resolveWith (supply r omitted xs) v.loadMap
-  let p := Plan.mk xs ignored absent final
+  let final ← Boundaries.resolveWith (supply base omitted xs) v.loadMap
+  let p := Plan.mk xs ignored absent dyn final
   need (decide ((select p.job.source.input).map Object.fileSlot = (select i).map Object.fileSlot))
     "section bounds changed archive selection"
   need (Absent.check v p.absent) "unexpected definition of an absent section boundary"
+  need (WeakDynamic.check v dyn) "unexpected definition of _DYNAMIC"
   need (decide (Stable p v)) "unstable section bounds"
   return some p
 

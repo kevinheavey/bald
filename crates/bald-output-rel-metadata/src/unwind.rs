@@ -165,6 +165,13 @@ impl<'link> Input<'link> {
     }
 }
 
+/// Whether a table's last bytes are a record, which can grow over padding. A
+/// terminator there ends the whole program's table, and stays as it is; so
+/// does a table that cannot be read.
+pub fn ends_in_record(bytes: &[u8], big: bool) -> bool {
+    last_record_span(bytes, big).is_ok_and(|last| last.is_some_and(|record| record.end() == bytes.len()))
+}
+
 /// Alignment between concatenated inputs must remain inside a valid record;
 /// otherwise four zero padding bytes terminate the partial table early.
 pub struct BridgeSpan<'a> {

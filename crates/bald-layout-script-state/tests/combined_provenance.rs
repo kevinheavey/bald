@@ -77,11 +77,15 @@ fn replay_distinguishes_unblocked_symbols_from_the_last_possible_block() {
         (b"first".to_vec(), merged(Some(0))),
         (b"last".to_vec(), merged(Some(u32::MAX))),
     ]);
-    for step in [20, 40] {
-        bald_layout_script_state::refresh_merged_symbols(&mut symbols, &[(0, step), (u32::MAX, step + 10)]);
-        for (name, expected) in [(b"outside".as_slice(), 8), (b"first", step), (b"last", step + 10)] {
-            let ObjSym::Merged { off, base, .. } = symbols[name] else { unreachable!() };
-            assert_eq!((off, base), (expected + 3, expected));
+    let [here, spilled] = [1, 2].map(OutputSectionId::from_u32);
+    for (output, step) in [(here, 20), (spilled, 40)] {
+        let blocks = [(0, output, step), (u32::MAX, here, step + 10)];
+        bald_layout_script_state::refresh_merged_symbols(&mut symbols, &blocks);
+        for (name, section, expected) in
+            [(b"outside".as_slice(), here, 8), (b"first", output, step), (b"last", here, step + 10)]
+        {
+            let ObjSym::Merged { sec, off, base, .. } = symbols[name] else { unreachable!() };
+            assert_eq!((sec, off, base), (section, expected + 3, expected));
         }
     }
 }

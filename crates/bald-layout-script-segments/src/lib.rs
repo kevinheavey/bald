@@ -228,6 +228,28 @@ fn script_pages(page: u64) -> Result<bald_arithmetic::Pow2Alignment, u64> {
     bald_arithmetic::Pow2Alignment::new(page).ok_or(page)
 }
 
+/// A LOAD starts at its first section's address. Empty sections that lead one
+/// far below its first bytes would have it span whatever another LOAD places
+/// between (`AT>` sorts that one elsewhere), and the loader would then lay
+/// this LOAD's filler or zeros over it. Such empty sections belong to no
+/// LOAD. GNU ld does this for some of these layouts and overlaps the others.
+fn detach_leading_empties(groups: &mut [Vec<(usize, usize)>], outsecs: &[OutputSection], sections: &[(usize, usize)]) {
+    let occupies = |o: &OutputSection| o.size != 0 && !is_tbss(o);
+    for group in groups {
+        let Some(at) = group.iter().position(|&(_, s)| occupies(&outsecs[s])).filter(|&at| at != 0) else {
+            continue;
+        };
+        let (start, end) = (outsecs[group[0].1].addr, outsecs[group[at].1].addr);
+        let covered = |&(_, s): &(usize, usize)| {
+            let o = &outsecs[s];
+            occupies(o) && o.addr < end && start < o.addr.saturating_add(o.size)
+        };
+        if start < end && sections.iter().any(covered) {
+            group.drain(..at);
+        }
+    }
+}
+
 fn layout_retained(
     outsecs: &mut [OutputSection],
     order: &[OutputSectionId],
@@ -374,6 +396,9 @@ fn layout_retained(
         !policy.script.lld && policy.kept_empty.is_some() || group.iter().any(|&(_, s)| outsecs[s].size != 0)
     });
     let declared = !policy.script.phdrs().is_empty();
+    if !policy.script.lld && !declared {
+        detach_leading_empties(&mut groups, outsecs, &sections);
+    }
     let mut group_physical = Vec::new();
     if declared {
         groups = load_groups_at(policy.script, outsecs, order, policy.anchors, policy.physical)?
@@ -582,6 +607,10 @@ fn layout_retained(
             if gnu_omagic && o.flags & SHF_EXECINSTR != 0 {
                 segment.flags |= PF_W;
             }
+            // An empty section's own AT must not stretch LLD's LOAD.
+            if declared && policy.script.lld && o.size == 0 {
+                continue;
+            }
             let section_offset = if declared {
                 // NOBITS does not consume its AT> region, but does consume
                 // space within a declared LOAD before subsequent bytes. TLS NOBITS
@@ -673,6 +702,36 @@ fn layout_retained(
 
 pub type RelroInput = (Option<(u64, u64)>, Option<(u64, u64, u64)>);
 
+/// A reset vector can end at 4 GiB. Keep the wide location counter
+/// for script expressions, then place subsequent aligned sections at
+/// their target addresses before choosing LOADs. A section with its
+/// own address or one that straddles the boundary must still be checked.
+fn elf32_successors(outputs: &mut [OutputSection], order: &[OutputSectionId], script: &Sections) {
+    const LIMIT: u64 = 1 << 32;
+    let mut previous_end = None;
+    for &id in order {
+        let o = &mut outputs[id];
+        if o.flags & SHF_ALLOC == 0 || o.size == 0 || is_tbss(o) {
+            continue;
+        }
+        let address = o.addr;
+        if (LIMIT..2 * LIMIT).contains(&address)
+            && o.lma.get() == address
+            && previous_end.is_some_and(|end: u64| end.checked_next_multiple_of(o.align.max(1)) == Some(address))
+            && !bald_layout_script_output::pass::started(o, script, false)
+            && o.script_index().is_none_or(|i| {
+                script.commands()[i].output().is_some_and(|cmd| {
+                    cmd.addr.is_none() && cmd.at.is_none() && cmd.region.is_none() && cmd.lma_region.is_none()
+                })
+            })
+        {
+            o.addr = address - LIMIT;
+            o.lma = Lma::new(o.addr);
+        }
+        previous_end = address.checked_add(o.size);
+    }
+}
+
 /// Final replay mapping and RELRO calculation share the segment policy.
 pub fn finish(
     inputs: &bald_layout_script_state::PassInputs<'_>,
@@ -691,6 +750,9 @@ pub fn finish(
             image_end: 0,
             relro: None,
         });
+    }
+    if !inputs.lld && arch.is_32bit() {
+        elf32_successors(outsecs, inputs.layout.order, inputs.layout.sections);
     }
     let physical = bald_layout_script_phdr::bases::load_addresses(
         inputs.layout.sections,

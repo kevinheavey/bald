@@ -27,6 +27,11 @@ def DynDir.pie (d : DynDir) := ((d.ts.lookup 0x6ffffffb).getD 0).testBit 27
 def DynDir.noDelete (d : DynDir) := ((d.ts.lookup 0x6ffffffb).getD 0).testBit 3
 def DynDir.noOpen (d : DynDir) := ((d.ts.lookup 0x6ffffffb).getD 0).testBit 6
 
+/-- Both DT_SYMBOLIC and DF_SYMBOLIC put the caller before the global
+scope. Function-only local binding does not set a runtime flag. -/
+def DynDir.symbolic (d : DynDir) :=
+  (d.ts.lookup 16).isSome || ((d.ts.lookup 30).getD 0).testBit 1
+
 structure DynSym where
   name : NameBytes
   info : Nat

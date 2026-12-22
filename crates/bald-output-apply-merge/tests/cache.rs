@@ -61,7 +61,7 @@ fn exercise<const PREPARED: bool>(base: u64, shift: u32) {
     let job = Job {
         section: InputSectionId::new(FileId::from_u32(0), SectionId::from_u32(0)),
         // SAFETY: an empty range is within this test's empty output image.
-        output: unsafe { OutputRange::new_unchecked(0, 0) },
+        output: OutputRange::within(0, 0, 0).unwrap(),
         addr: 0,
     };
     let other_maps = [

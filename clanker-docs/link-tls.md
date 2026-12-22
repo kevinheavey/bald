@@ -93,6 +93,18 @@ words and a sparse zero-only template. Every placement still has to
 satisfy the byte checks.
 As for ordinary code, unreachable anonymous storage can prevent recovery.
 
+[The declared header replay](../verification/link_reference_declared_runtime.py)
+moves a zero-only template from `0x431020` to `0x430020`. The start
+and the rounded end move by the same page, preserving the offset
+from the thread pointer. Both programs exit 42. The named and stripped audits accept the
+earlier image under its own script and reject it under the original
+script. Repair must reproduce the original link byte for byte.
+
+LLD 22.1.8 placed a lone `.tbss` at that earlier address even when
+given the original script. The replay checks such an image against
+both scripts, then sets the location counter explicitly and checks
+the requested placement. LLD 23.1.1 used the requested address directly.
+
 Given a selected site and its TLS winner, the [proofs](../verification/LinkReferenceTlsAuditProofs.lean)
 relate the mapped field to the candidate TP. For a literal or zero-filled
 byte, `Tls.Audit.delivered` reads the original value at the resulting
@@ -1130,6 +1142,34 @@ does the same before the global destructor runs. A separate executable
 checks the single-object path without exception tables. The runtime
 controls the guard, calls to destructors and their execution order.
 
+### Retrying a shared local static
+
+A function-local static shared by all threads can call
+`__cxa_guard_acquire`, `__cxa_guard_abort` and `__cxa_guard_release`
+at CXXABI_1.3. Abort lets another thread retry initialization.
+Release makes the constructed object available to later callers.
+GCC 14 can use `__cxa_call_terminate` at CXXABI_1.3.15 on the
+exceptional exit of a nonthrowing destructor.
+[The call proof](../verification/LinkReferenceDynamicGuardCalls.lean)
+recovers each strong import's name, version and relocation by following
+the instruction through a PLT entry or a GOT operand. Distinct names
+require distinct slots after any two lazy call histories. This matters
+for abort and release, which have the same signature and ABI version.
+
+[The replay](../verification/link_libc_once.py) starts initialization
+on a worker. The constructor throws. Its cleanup uses
+`std::uncaught_exceptions` at GLIBCXX_3.4.22 to record depths one,
+two and one in TLS while throwing and catching a second exception.
+After joining the worker the main thread checks its own untouched
+state and retries successfully. A second worker uses the initialized
+object. The test checks for exactly one destructor call at process
+exit and rejects exchanged guard slots and a changed version.
+The actual guard protocol and the exception counter belong to libstdc++.
+
+```sh
+python3 verification/link_libc_once.py "$ref" --bald target/debug/bald-elf --clang clang
+```
+
 ## TLS across translation units
 
 A [multi-object C PIE](../verification/LinkReferenceDynamicLibcObjects.lean)
@@ -1330,6 +1370,17 @@ requires the same register, the ABI type and its full copy width.
 [The proof](../verification/LinkReferenceDynamicRuntimeAbiProofs.lean)
 relates the loaded instruction to the address supplied by the binder.
 
+Clang can also choose a type with a conditional GOT load. The
+[decoder](../verification/LinkReferenceDynamicCmovProofs.lean) accepts
+64-bit CMOVE and CMOVNE with plain GOTPCREL and a RIP-relative source.
+The comparison preserves the condition and destination register.
+The processor reads the source even when the condition is false.
+In that case the register keeps its previous value. A direct LEA
+would lose this behavior. For adjacent complementary moves into
+the same register the [selection proof](../verification/LinkReferenceDynamicCmovProofs.lean)
+derives the chosen type address from the zero flag, independently
+of the register's prior contents.
+
 The [reader](../verification/LinkReferenceDynamicTlsLanguage.lean)
 checks the exception records, type descriptors and destructor handle
 against the same physical symbol indices and relocation list as the
@@ -1343,6 +1394,15 @@ The caller supplies the ordinary relocation values. These results hold
 through any modeled history of lazy calls in the same memory that
 `TlsUse.Runtime.initialized` uses for the TLS lookup.
 
+[Handler selection](../verification/LinkReferenceDynamicTlsActions.lean)
+uses the FDE's signed displacement to read the action bytes in that
+same memory. For a selected imported C++ type the proof follows the
+selector to the versioned symbol, relocation and installed pointer.
+For a user class it follows the public, unambiguous path through
+the loaded descriptors to the base subobject.
+For Rust it bounds the rebased landing pad by the function extent
+and recovers its call-site entry.
+
 [The replay](../verification/link_libc_tls_unwind.py) links a provider
 with initialized and zero-filled counters. A C++ destructor updates one
 and a Rust `Drop` updates the other through a C helper. The main thread
@@ -1354,6 +1414,14 @@ repeat with GNU ld and Bald and reject a descriptor moved onto a frame,
 an exception table, a personality pointer, a base descriptor or the
 destructor handle.
 
+[The pointer replay](../verification/link_libc_tls_pointer.py) throws
+a pointer to a provider's thread-local `char16_t` and then `nullptr`.
+A pointer-to-const handler checks the cleanup and the thread's
+address through GD, IE and TLSDESC on both threads. The replay
+switches the GCC and Clang translation units and mutates the
+conditional moves, the handler type and the descriptor destination.
+
 ```sh
 python3 verification/link_libc_tls_unwind.py "$ref" --bald target/debug/bald-elf --clang clang
+python3 verification/link_libc_tls_pointer.py "$ref" --bald target/debug/bald-elf --clang clang
 ```

@@ -50,8 +50,10 @@ def dependencies():
     names = {
         "bald_elf_types", "bald_address_domains", "bald_elf_replace_elf", "bald_elf_replace_image",
         "bald_elf_replace_spans", "bald_elf_replace_state", "bald_elf_relr", "bald_par", "rayon",
+        "bald_parallel_write",
     }
-    args = [arg for name in ("bald_elf_replace_tables", "bald_address_domains") for arg in ("-p", name.replace("_", "-"))]
+    packages = ("bald-elf-replace-tables", "bald-address-domains", "bald-parallel-write")
+    args = [arg for name in packages for arg in ("-p", name)]
     events = subprocess.check_output(
         ["cargo", "build", "--lib", "--locked", "--message-format=json-render-diagnostics", *args],
         cwd=ROOT, text=True

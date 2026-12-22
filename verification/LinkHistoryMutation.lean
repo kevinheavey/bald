@@ -25,7 +25,7 @@ def check (a : Scope.Agreement j b libs) (status : Nat) : Except String (Observa
   throw "expected an executed write through overlapping object names"
 
 /-- The same *set* of public names denotes this physical byte, at the
-address chosen by this layout. Its value after the whole run is
+address chosen by this layout. Its value at this point in the run is
 independent of each DSO's earlier binding history. -/
 def Visible (g : Group j b) (t : Cpu g) (e : Edit) (v : Nat) :=
   ∃ p, (∀ k, k ∈ e.names ↔ locate (catalog g) k = some p) ∧
@@ -47,19 +47,44 @@ private theorem last {e : Edit} {k : Label} {xs : List Edit} (mem : e ∈ xs) (n
     obtain ⟨v,found⟩ := ih tail
     exact ⟨v,by simp [hit,found]⟩
 
-theorem visible {t : Cpu g} {e k v} (run : Final g es n t) (mem : e ∈ updates es)
+/-- A prefix can end just before the raw entry, or at process exit. -/
+structure Applied (g : Group j b) (es : List Event) (t : Cpu g) : Prop where
+  valid : ∀ e ∈ updates es, Approved g e
+  value : ∀ k, stored (updates es) k =
+    (locate (catalog g) k).bind (fun p => t.heap.lookup p)
+
+theorem applied {t : Cpu g} (run : Final g es n t) : Applied g es t :=
+  ⟨(effects run.choose_spec.2).1,outcome run⟩
+
+theorem Applied.visible {t : Cpu g} {e k v} (run : Applied g es t) (mem : e ∈ updates es)
     (name : k ∈ e.names) (value : stored (updates es) k = some v) :
     Visible g t e v ∧ ∀ q ∈ e.names, stored (updates es) q = some v := by
-  have done := run.choose_spec.2
-  obtain ⟨p,_,names,_,o,member,owner,safe⟩ := approved ((effects done).1 e mem)
+  obtain ⟨p,_,names,_,o,member,owner,safe⟩ := approved (run.valid e mem)
   have aliases : ∀ q, q ∈ e.names ↔ locate (catalog g) q = some p := by
     intro q
     rw [names,namedByte]
-  have byte := outcome run k
+  have byte := run.value k
   rw [value,(aliases k).mp name,Option.bind_some] at byte
   refine ⟨⟨p,aliases,⟨o,member⟩,owner,safe,fun h => ?_⟩,fun q listed => ?_⟩
   · simp [modified,owner,← byte]
-  · rw [outcome run,(aliases q).mp listed,Option.bind_some,byte]
+  · rw [run.value,(aliases q).mp listed,Option.bind_some,byte]
+
+theorem visible {t : Cpu g} {e k v} (run : Final g es n t) (mem : e ∈ updates es)
+    (name : k ∈ e.names) (value : stored (updates es) k = some v) :
+    Visible g t e v ∧ ∀ q ∈ e.names, stored (updates es) q = some v :=
+  (applied run).visible mem name value
+
+theorem matching {l : Cpu a.left} {r : Cpu a.right}
+    (left : Applied a.left es l) (right : Applied a.right es r) :
+    ∀ e ∈ updates es, ∃ v, (∀ k ∈ e.names, stored (updates es) k = some v) ∧
+      Visible a.left l e v ∧ Visible a.right r e v := by
+  intro e mem
+  obtain ⟨_,pos,_⟩ := approved (left.valid e mem)
+  obtain ⟨k,head,_⟩ := Option.bind_eq_some_iff.mp pos
+  have name : k ∈ e.names := List.mem_of_mem_head? head
+  obtain ⟨v,found⟩ := last mem name
+  have both := left.visible mem name found
+  exact ⟨v,both.2,both.1,(right.visible mem name found).1⟩
 
 def SameState (a : Scope.Agreement j b libs) (es : List Event) (n : Nat) :=
   ∃ l r, Final a.left es n l ∧ Final a.right es n r ∧
@@ -72,14 +97,7 @@ theorem state (h : Read.Observation a n) : SameState a h.trace n := by
   obtain ⟨_,_,first,second⟩ := h.exits
   obtain ⟨l,left⟩ := final first
   obtain ⟨r,right⟩ := final second
-  refine ⟨l,r,left,right,fun k => (outcome left k).symm.trans (outcome right k),?_⟩
-  intro e mem
-  have done := left.choose_spec.2
-  obtain ⟨_,pos,_⟩ := approved ((effects done).1 e mem)
-  obtain ⟨k,head,_⟩ := Option.bind_eq_some_iff.mp pos
-  have name : k ∈ e.names := List.mem_of_mem_head? head
-  obtain ⟨v,found⟩ := last mem name
-  have both := visible left mem name found
-  exact ⟨v,both.2,both.1,(visible right mem name found).1⟩
+  exact ⟨l,r,left,right,fun k => (outcome left k).symm.trans (outcome right k),
+    matching (applied left) (applied right)⟩
 
 end LinkHistoryDynamic.Mutation

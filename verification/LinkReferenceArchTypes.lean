@@ -38,6 +38,9 @@ structure Fixup where
   more : List Term := []
   relativeTo : Option (Term × Bool) := none
   leading : Option Leading := none
+  -- Only private island transfers can name another host. All offsets
+  -- remain contribution-relative until the final placement.
+  islandOwner : Option Nat := none
 
 def Fixup.leadingEnd (r : Fixup) := r.leading.map Leading.stop
 
@@ -106,7 +109,9 @@ structure Backend where
   mayRelax : Bool := false
   mayUseGP : Bool := false
   width : Nat → ResultOf Nat
-  span : Nat → Int → ByteArray → Nat → Nat → ResultOf Nat := fun c _ _ _ _ => width c
+  -- The flag says whether the relocation names a symbol. LoongArch ALIGN
+  -- encodes its addend differently in that case.
+  span : Nat → Bool → Int → ByteArray → Nat → Nat → ResultOf Nat := fun c _ _ _ _ _ => width c
   original : Nat → ByteArray → Nat → Nat → Nat := fun _ => number
   marker : Nat → Bool := (· == 0)
   compose : Nat → Nat → Bool := fun _ _ => false

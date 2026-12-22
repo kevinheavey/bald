@@ -119,20 +119,20 @@ def writers : IO Unit := do
   sequences "dynamic IFUNC" fn_ifunc 3 (fun b => [(1,bit (b 0)),(4,sec (b 1 && b 2))])
     (fun b => if CfgMir.dyn (b 0) (b 1) (b 2) then [1] else [])
     [(5,"::index",1)] { stop := [6] } [1,4]
-  for (ibt,p,pc) in [(false,fn_classic,29),(true,fn_ibt,38)] do
+  for (ibt,p,pc) in [(false,fn_classic,37),(true,fn_ibt,38)] do
     decisions "PLT addend" p 1 (fun b => [(pc,bit (b 0))])
       (fun b => match CfgMir.plt ibt (b 0) 5 1 3 7 with
         | .jumpMarked .. | .ibtMarked .. => true | _ => false)
       [(pc+1,"cast<i64>",true),(pc+2,"const 0i64",false)]
       { entry := pc, stop := [pc+3] } [pc]
   sequences "init and fini tags" fn_emitTags 5
-    (fun b => [(83,sec (b 0)),(88,sec (b 1)),(93,sec (b 2)),(99,sec (b 3)),(105,sec (b 4))])
+    (fun b => [(84,sec (b 0)),(89,sec (b 1)),(94,sec (b 2)),(100,sec (b 3)),(106,sec (b 4))])
     (fun b => CfgMir.hooks ⟨if b 0 then some 1 else none,if b 1 then some 2 else none,
       if b 2 then some (3,4) else none,if b 3 then some (5,6) else none,
       if b 4 then some (7,8) else none⟩)
-    [(86,"::push",12),(91,"::push",13),(95,"::push",32),(97,"::push",33),
-     (101,"::push",25),(103,"::push",27),(107,"::push",26),(109,"::push",28)]
-    { entry := 83, stop := [111] } [83,88,93,99,105]
+    [(87,"::push",12),(92,"::push",13),(96,"::push",32),(98,"::push",33),
+     (102,"::push",25),(104,"::push",27),(108,"::push",26),(110,"::push",28)]
+    { entry := 84, stop := [112] } [84,89,94,100,106]
 
 end WriterFlow
 

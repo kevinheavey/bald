@@ -14,6 +14,7 @@ use rayon::prelude::*;
 use rustc_hash::FxHasher;
 use std::cmp::Ordering;
 use std::hash::{Hash, Hasher};
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 pub struct Entry<'a> {
     pub name: &'a [u8],
@@ -163,33 +164,7 @@ fn sort_hash_records(par: &bald_par::Par, order: &mut [(u32, &Entry<'_>, bool)])
 /// parallel, then each bucket sorted (a comparison sort of millions of
 /// records took Chromium's globals 50 ms, much of it serial).
 fn bucket_sort<'e>(par: &bald_par::Par, order: &[(u32, &'e Entry<'e>, bool)]) -> Vec<(u32, &'e Entry<'e>, bool)> {
-    let chunk = order.len().div_ceil(4 * rayon::current_num_threads()).max(1 << 14);
-    let counts: Vec<Vec<usize>> = (par.chunks(order, chunk))
-        .map(|part| {
-            let mut counts = vec![0; 4096];
-            part.iter().for_each(|&(bucket, _, _)| counts[bucket as usize] += 1);
-            counts
-        })
-        .collect();
-    let mut starts = vec![vec![0; 4096]; counts.len()];
-    let mut total = 0;
-    for bucket in 0..4096 {
-        for (part, counts) in counts.iter().enumerate() {
-            starts[part][bucket] = total;
-            total += counts[bucket];
-        }
-    }
-    let mut sorted = order.to_vec();
-    let shared = SharedMut::new(&mut sorted);
-    par.chunks(order, chunk).zip(starts).for_each(|(part, mut next)| {
-        for &record in part {
-            let at = &mut next[record.0 as usize];
-            // SAFETY: the prefix sums give each part's records of a bucket
-            // their own slots; every slot is written once.
-            unsafe { shared.write(*at, record) };
-            *at += 1;
-        }
-    });
+    let (mut sorted, _) = bald_bucket_sort::distribute_stable(par, order, 4096, |_, record| record.0 as u16);
     par.chunk_by_mut(&mut sorted, |a, b| a.0 == b.0).for_each(|bucket| bucket.sort_unstable_by(compare_hash_records));
     sorted
 }
@@ -334,25 +309,21 @@ pub fn first_occurrences(par: &bald_par::Par, candidates: &[(u64, &[u8])]) -> Ve
             buckets
         })
         .collect();
-    {
-        let mut first = vec![0u32; candidates.len()];
-        let shared = SharedMut::new(&mut first);
-        par.into_iter(0..SHARDS).for_each(|index| {
-            let order = shard_order(&buckets, index);
-            let mut seen = Slots::with_capacity(order.len());
-            for (k, &i) in order.iter().enumerate() {
-                prefetch_ahead(&seen, candidates, &order, k);
-                let (hash, bytes) = candidates[i as usize];
-                let owner = match seen.find(hash, |owned| owned == bytes) {
-                    Some(j) => j,
-                    None => seen.insert(hash, i, bytes),
-                };
-                // SAFETY: every candidate index belongs to exactly one shard.
-                unsafe { shared.write(i as usize, owner) };
-            }
-        });
-        first
-    }
+    let first = bytemuck::allocation::zeroed_vec::<AtomicU32>(candidates.len());
+    par.into_iter(0..SHARDS).for_each(|index| {
+        let order = shard_order(&buckets, index);
+        let mut seen = Slots::with_capacity(order.len());
+        for (k, &i) in order.iter().enumerate() {
+            prefetch_ahead(&seen, candidates, &order, k);
+            let (hash, bytes) = candidates[i as usize];
+            let owner = match seen.find(hash, |owned| owned == bytes) {
+                Some(j) => j,
+                None => seen.insert(hash, i, bytes),
+            };
+            first[i as usize].store(owner, Relaxed);
+        }
+    });
+    first.into_iter().map(AtomicU32::into_inner).collect()
 }
 
 pub fn build(
@@ -452,8 +423,7 @@ pub fn build(
         bases.push(total_size);
         total_size = total_size.checked_add(size?).context("PDB symbols size overflow")?;
     }
-    let mut offsets = vec![0u32; first.len()];
-    let shared_offsets = SharedMut::new(&mut offsets);
+    let offsets = bytemuck::allocation::zeroed_vec::<AtomicU32>(first.len());
     type Laid<'r> = (Vec<(GlobalRecord<'r>, usize, usize)>, Vec<Entry<'r>>, usize);
     let laid: Vec<Result<Laid<'_>>> = (par.into_iter(selected).zip(&candidate_bases).zip(&bases).enumerate())
         .map(|(module, (((selected, scope_free), &base), &start))| {
@@ -465,8 +435,7 @@ pub fn build(
             for entry in scope_free {
                 if is_first(at) {
                     let offset = u32::try_from(total_size)?;
-                    // SAFETY: each candidate index belongs to one module.
-                    unsafe { shared_offsets.write(at, offset) };
+                    offsets[at].store(offset, Relaxed);
                     globals.push(Entry { name: entry.name, offset });
                     let size = entry.record.len();
                     total_size += size;
@@ -489,8 +458,7 @@ pub fn build(
                 };
                 let offset = u32::try_from(total_size)?;
                 if dedup(&&entry) {
-                    // SAFETY: as above.
-                    unsafe { shared_offsets.write(at - 1, offset) };
+                    offsets[at - 1].store(offset, Relaxed);
                 }
                 globals.push(Entry { name: entry.name, offset });
                 total_size += size;
@@ -511,7 +479,7 @@ pub fn build(
     // A file-scope record names its first occurrence, which may be another
     // module's: read once every module has placed its own.
     let module_refs: Vec<Vec<u32>> = (par.iter(&candidate_bases).zip(&scope_free_counts))
-        .map(|(&base, &count)| (base..base + count).map(|at| offsets[first[at] as usize]).collect())
+        .map(|(&base, &count)| (base..base + count).map(|at| offsets[first[at] as usize].load(Relaxed)).collect())
         .collect();
     phase("pe-pdb-global-layout");
     // Offsets are final, so populate one allocation in parallel rather than

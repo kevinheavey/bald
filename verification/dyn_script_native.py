@@ -72,6 +72,11 @@ _start:
                 ]
                 extra = ["", "*(.custom) ", "KEEP(*(.custom .more)) "][group]
                 holds = f"{extra}KEEP(*({choices[2 * i + bump]}))"
+                # Keep the original input alignments for sorting. Override
+                # placement only and check the exact bytes in the new gaps.
+                sub = " SUBALIGN(8)" if bump else ""
+                fill = " =0x00123456" if bump else ""
+                change = "FILL(0x00ab0012)" if bump else ""
                 script = f"{i}-{group}-{bump}.ld"
                 base = 0x400000 + i * 0x10000
                 banked = gc and bump
@@ -110,13 +115,13 @@ _start:
   /DISCARD/ : {{ *(.removed) }}
   outside = ADDR(.text) + 1;
   length = SIZEOF(.text);
-  .rodata ALIGN(64) : ALIGN(1 << 6) {{
+  .rodata ALIGN(64) : ALIGN(1 << 6){sub} {{
     {holds}
     BYTE(0xcd) SHORT(ALIGNOF(.rodata) + 0x236b)
     rpos = ABSOLUTE(.);
-  }}{rom}
+  }}{rom}{fill}
   .data ALIGN({data_at} + (SIZEOF(.text) > 9 ? 7 : 2), 64) : {{
-    KEEP(*(.data))
+    KEEP(*(.data)) {change}
     . += {3+i};
     LONG(0x98abcd) QUAD({value})
     cross = ADDR(.text) + 8;

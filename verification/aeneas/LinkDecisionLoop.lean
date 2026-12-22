@@ -49,6 +49,32 @@ theorem bounds (ok : valid j.size pos ws) : inside j (runs j pos ws) := by
       · contradiction
     · exact ih ok.2 r later
 
+/-- Keeping only the changed gaps preserves increasing endpoints.
+The lower bound may precede the current cursor when a gap was skipped. -/
+theorem ordered (ok : valid j.size pos ws) {prior : Nat} (low : prior ≤ pos) :
+    valid j.size prior (dirty j (runs j pos ws)) := by
+  induction ws generalizing pos prior with
+  | nil =>
+    rw [last]
+    simp only [valid,decide_eq_true_eq] at ok
+    unfold dirty
+    split
+    · rw [List.filter_cons]
+      split <;> simp only [List.filter_nil,valid,Bool.and_eq_true,decide_eq_true_eq] <;> omega
+    · simp only [List.filter_nil,valid,decide_eq_true_eq]
+      omega
+  | cons w ws ih =>
+    rw [cons ok]
+    simp only [valid,Bool.and_eq_true,decide_eq_true_eq] at ok
+    have skipped := ih ok.2 (prior := prior) (by omega)
+    split
+    · simp only [List.cons_append,List.nil_append,dirty,List.filter_cons]
+      split
+      · simp only [valid,Bool.and_eq_true,decide_eq_true_eq]
+        exact ⟨by omega,ih ok.2 (by omega)⟩
+      · exact skipped
+    · exact skipped
+
 theorem writes (ok : valid j.size pos ws) :
     (runs j pos ws).map (write j) = copies j.base (octets j.input) pos ws := by
   induction ws generalizing pos with

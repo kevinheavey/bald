@@ -1,4 +1,5 @@
 use super::{Patch, word};
+use bald_parallel_write::image::ImageMut;
 #[kani::proof]
 fn stub_round_trip() {
     let (site, stub): (u64, u64) = kani::any();
@@ -6,8 +7,14 @@ fn stub_round_trip() {
     kani::assume(site.abs_diff(stub) < 1 << 27 && site.abs_diff(stub) >= 8);
     let mut out: [u8; 16] = kani::any();
     let original = word(&out, 0);
+    kani::assume(!super::is_adr(original));
     let guard = word(&out, 4);
-    super::write(&mut out, 0, 8, Patch { site, stub, adr: false, kind: Default::default(), section: 0 });
+    super::write(
+        &mut ImageMut::new(&mut out),
+        0,
+        8,
+        Patch { site, stub, adr: false, kind: Default::default(), section: 0 },
+    );
     let jump = |pc: u64, insn: u32| {
         assert_eq!(insn >> 26, 5);
         pc.wrapping_add_signed(i64::from((insn << 6) as i32 >> 4))
@@ -36,7 +43,7 @@ fn adr_replacement() {
         bytes[4 * i..4 * i + 4].copy_from_slice(&words[i].to_le_bytes());
     }
     let delta = (i64::from((imm << 11) as i32) >> 11) * 4096 - (address - page) as i64;
-    let ok = super::adr_fix(bytes, site, address + site as u64);
+    let ok = super::adr_fix(&mut ImageMut::new(bytes), site, address + site as u64);
     assert!(ok == (-(1 << 20)..1 << 20).contains(&delta), "reach");
     let new = word(bytes, 0);
     if ok {

@@ -142,10 +142,18 @@ const SCRIPT_INPUT_TYPES: [u32; 15] =
 const OWN_TYPE: u8 = 15;
 
 /// How a script's inputs shape its output section: whether they are
-/// allocated, the section type they record, and a sub-word SUBALIGN.
+/// allocated, the section type they record, and its SUBALIGN.
+///
+/// Mixed radix, as the fields outgrow whole bits: `allocated` (2 states),
+/// the type (none, or 1 + its code) and the SUBALIGN (none, 1, 2, 4, other).
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct ScriptInputPolicy(u8);
+
+const TYPE_STATES: u8 = OWN_TYPE + 2;
+const SUBALIGN_UNIT: u8 = 2 * TYPE_STATES;
+const OTHER_SUBALIGN: u8 = 4;
+const _: () = assert!(SUBALIGN_UNIT as usize * (OTHER_SUBALIGN as usize + 1) <= 256);
 
 impl ScriptInputPolicy {
     pub const NONE: Self = Self(0);
@@ -158,34 +166,45 @@ impl ScriptInputPolicy {
     /// no type yet. SUBALIGN stays.
     #[inline]
     pub fn restart(&mut self, allocated: bool) {
-        self.0 = (self.0 & 0xc0) | u8::from(allocated);
+        self.0 = self.0 - self.0 % SUBALIGN_UNIT + u8::from(allocated);
     }
     #[inline]
     pub fn set_input_type(&mut self, kind: Option<u32>) {
-        let code = kind
-            .and_then(|kind| SCRIPT_INPUT_TYPES.iter().position(|value| *value == kind))
-            .map_or(if kind.is_some() { OWN_TYPE } else { 0 }, |code| code as u8);
-        self.0 = (self.0 & 0xc1) | (code << 1) | (u8::from(kind.is_some()) << 5);
+        let state = kind.map_or(0, |kind| {
+            1 + SCRIPT_INPUT_TYPES.iter().position(|value| *value == kind).map_or(OWN_TYPE, |code| code as u8)
+        });
+        self.restart(self.allocated());
+        self.0 += 2 * state;
     }
     /// The recorded input type; `own` is the output's type, which records
     /// any type the compact table lacks.
     #[inline]
     pub fn input_type(self, own: u32) -> Option<u32> {
-        let code = (self.0 >> 1) & 15;
-        (self.0 & 32 != 0).then(|| SCRIPT_INPUT_TYPES.get(usize::from(code)).copied().unwrap_or(own))
+        let code = (self.0 % SUBALIGN_UNIT / 2).checked_sub(1)?;
+        Some(SCRIPT_INPUT_TYPES.get(usize::from(code)).copied().unwrap_or(own))
     }
-    /// A SUBALIGN below eight bytes caps input alignment; larger ones need
-    /// no cap.
+    /// Record a SUBALIGN, `None` when only layout can evaluate it. The first
+    /// one below eight bytes stays.
     #[inline]
-    pub fn cap_subalign(&mut self, align: u64) {
-        if align < 8 {
-            self.0 |= (align.trailing_zeros() as u8 + 1) << 6;
+    pub fn set_subalign(&mut self, align: Option<u64>) {
+        if self.subalign().is_none() {
+            let state =
+                align.filter(|align| *align < 8).map_or(OTHER_SUBALIGN, |align| align.trailing_zeros() as u8 + 1);
+            self.0 = self.0 % SUBALIGN_UNIT + state * SUBALIGN_UNIT;
         }
     }
+    /// Whether inputs may sit at less than their own alignment, so that no
+    /// padding inside them holds by itself.
+    #[inline]
+    pub const fn subaligned(self) -> bool {
+        self.0 >= SUBALIGN_UNIT
+    }
+    /// A SUBALIGN below eight bytes, which caps the alignment of a word;
+    /// larger ones need no cap.
     #[inline]
     pub const fn subalign(self) -> Option<u64> {
-        match self.0 >> 6 {
-            0 => None,
+        match self.0 / SUBALIGN_UNIT {
+            0 | OTHER_SUBALIGN => None,
             cap => Some(1 << (cap - 1)),
         }
     }

@@ -1,6 +1,6 @@
 import DynNamespaceClose
 
-/-! Each accepted operation has one of five effects. Both a lookup and a
+/-! Each accepted operation has a checked effect. A lookup and a
 release require the mapping generation on which the request was made. -/
 namespace Relr.Dynamic.Namespace
 
@@ -20,6 +20,11 @@ inductive Transition (st : State c) : Op → Event → State c → Prop where
       Transition st (.invoke key gen site)
         (.called (f.image.slots.pending site) (f.dispatch st.globals site s).1)
         (st.update (f.invoke st.globals site s jump))
+
+  | lookup {q f} (mapped : st.get q.key = some f) (current : f.generation = q.generation)
+      (ok : Lookup.allowed st q) :
+      Transition st (.lookup q) (.looked (Lookup.path st f q.mode) (Lookup.answer st f q))
+        (Lookup.commit st q (Lookup.answer st f q))
 
 variable {st t : State c} {op : Op} {e : Event} {key : NameBytes} {gen site : Nat}
 
@@ -49,6 +54,12 @@ theorem transition (ok : advance st op = .ok (e,t)) : Transition st op e t := by
     cases ok
     exact .invoke (checked look).1 (checked look).2 jump
 
+  · obtain ⟨f,look,ok⟩ := Dir.bound ok
+    split at ok <;> try contradiction
+    rename_i allowed
+    cases ok
+    exact .lookup (checked look).1 (checked look).2 (by simpa using allowed)
+
 theorem validated (ok : step st op = .ok (e,t)) : Transition st op e t ∧ Valid t := by
   unfold step at ok
   obtain ⟨⟨e',t'⟩,move,ok⟩ := Dir.bound ok
@@ -57,12 +68,12 @@ theorem validated (ok : step st op = .ok (e,t)) : Transition st op e t ∧ Valid
   exact ⟨transition move,valid⟩
 
 theorem empty (c : Catalog) : Valid ({} : State c) := by
-  refine ⟨by simp [Listed,State.root],⟨[[]],rfl,by simp [State.keys]⟩⟩
+  refine ⟨by simp [Listed,State.root],by simp [Registered],⟨[[]],rfl,by simp [State.keys]⟩⟩
 
 theorem Transition.call (h : Transition st (.invoke key gen site) e t) :
     ∃ f, st.get key = some f ∧ f.generation = gen ∧
     ∃ (s : Symbol) (jump : ⟨site,.jump s⟩ ∈ f.obj.rs),
-      let active := installed f.policy c.config.bindNot f.obj (c.symbols f.initial) f.calls site
+      let active := installed f.policy c.config.bindNot f.obj f.symbols f.calls site
       let symbols := active.getD (c.symbols (f.scope st.globals))
       e = .called (f.image.slots.pending site)
         ((resolveWith f.policy.dynamicWeak symbols s).map (·%2^64)) ∧
@@ -94,7 +105,7 @@ theorem invoked (old : Valid st) {f : Frame c} (mem : f ∈ st.frames)
     (pending : f.image.slots.pending site)
     (win : provider f.policy (c.symbols (f.scope st.globals)) s = some key) :
     st.live key ∧ (key ∈ st.globals ∨
-      ∃ g ∈ f.locals, g.key ∈ st.keys ∧ Reach g.root.node (c.others g.root) key) ∧
+      ∃ g ∈ f.locals, g.key ∈ st.keys ∧ g.Visible key) ∧
       key ∈ (f.invoke st.globals site s jump).image.pins := by
   have visible := (c.providerAt win).1
   exact ⟨old.present mem visible,(old.visible mem _).mp visible,pins.mpr (.inr ⟨pending,win⟩)⟩

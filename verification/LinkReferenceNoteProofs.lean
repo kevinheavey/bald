@@ -30,6 +30,24 @@ theorem records {b stop n p} (ok : complete b stop n p) : Records b stop p := by
       exact step.1.1.2
     · simp [next,align4]
 
+/-- The entire write belongs to a single descriptor reached by
+following records from the beginning of the input section. -/
+inductive Within (b : ByteArray) (stop atPos width : Nat) : Nat → Prop
+  | here {p} : record b p stop → desc b p ≤ atPos →
+      atPos+width ≤ desc b p + number b (p+4) 4 → Within b stop atPos width p
+  | later {p} : record b p stop → Within b stop atPos width (next b p) →
+      Within b stop atPos width p
+
+theorem within {b stop pos width n p} (ok : descriptor b stop pos width n p) :
+    Within b stop pos width p := by
+  induction n generalizing p with
+  | zero => simp [descriptor] at ok
+  | succ n ih =>
+    simp only [descriptor,Bool.and_eq_true,Bool.or_eq_true,decide_eq_true_eq] at ok
+    rcases ok with ⟨h,⟨lo,hi⟩|later⟩
+    · exact .here h lo hi
+    · exact .later h (ih later)
+
 end LinkNote
 
 namespace LinkReference.Notes
@@ -40,9 +58,12 @@ variable {r : Request} {j : Job} {p : Part} {idx : Nat} {b out : ByteArray} {f :
   {s : Section} {inputs : List ByteArray} {slot : Slot}
 
 theorem source (src : Origin inputs p idx b f s) (kind : s.kind = 7) :
-    p.note ∧ LinkNote.Records b (s.start+s.size) s.start ∧ (tablesFor f s).isEmpty := by
+    p.note ∧ LinkNote.Records b (s.start+s.size) s.start ∧
+      ∀ pos ∈ activeRows b s (rowOffsets f s),
+        ∃ k, kindOf (number b (pos+8) 4) = .ok k ∧
+          LinkNote.Within b (s.start+s.size) (s.start+number b pos 8) k.form.width s.start := by
   refine ⟨by simp [(attributes src).note,kind],?_⟩
-  obtain ⟨_,_,read⟩ := src.2.2.2.2.2.2.2.1
+  obtain ⟨_,_,cs,q,read,rfl⟩ := src.2.2.2.2.2.2.2.1
   unfold readPart partFrom at read
   split at read
   · simp [pure,Except.pure] at read
@@ -55,8 +76,16 @@ theorem source (src : Origin inputs p idx b f s) (kind : s.kind = 7) :
   have choice := ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp allowed.1).1).1
   simp [kind,LinkArrays.valid,LinkArrays.isArray,
     show (ReadMode.reference == ReadMode.runtime) = false by rfl,
-    show (ReadMode.reference == ReadMode.pic) = false by rfl] at choice
-  exact ⟨LinkNote.records ((Bool.and_eq_true _ _).mp choice.1.2).2,by simp [choice.2]⟩
+    show (ReadMode.reference == ReadMode.pic) = false by rfl,
+    show (ReadMode.reference == ReadMode.picRuntime) = false by rfl] at choice
+  refine ⟨LinkNote.records ((Bool.and_eq_true _ _).mp choice.1.2).2,?_⟩
+  intro pos m
+  have h := (Bool.and_eq_true _ _).mp (List.all_eq_true.mp choice.2 pos m)
+  cases k : kindOf (number b (pos+8) 4) with
+  | error => simp [k,Except.toOption] at h
+  | ok kind =>
+    refine ⟨kind,rfl,LinkNote.within (n := s.size/12) ?_⟩
+    simpa [k,Except.toOption] using h.2
 
 theorem selected (ok : prepare r = .ok j) {ms} (archive : r.members = .ok ms)
     (file : (r.regular ++ ms)[idx]? = some b) (read : readInfoAs 8 1 b = .ok f)

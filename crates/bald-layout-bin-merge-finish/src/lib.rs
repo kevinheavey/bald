@@ -164,6 +164,7 @@ pub fn finish_merge_dedup<'link, const SHARDS: usize, const OFFSETS: usize>(
     }
     // Preserve the workers' output-ordered streams for consecutive writes.
     let mut merge_writes = MergeWritePlanBuilder::new(noutsec);
+    let mut streams = Vec::new();
     for (sh, shard) in shards.into_iter().enumerate() {
         let Some(by_name) = shard.writes else {
             continue;
@@ -174,9 +175,10 @@ pub fn finish_merge_dedup<'link, const SHARDS: usize, const OFFSETS: usize>(
             }
             let outsec = osec_of[ni];
             let base = shard_base[outsec.index()][sh] as u32;
-            merge_writes.push_rebased(outsec, writes, base, outsecs.secs[outsec].size)?;
+            streams.push((outsec, writes, base, outsecs.secs[outsec].size));
         }
     }
+    merge_writes.push_all_rebased(par, streams)?;
 
     // Rebase each ordinary table's shard-local offsets in place. A giant
     // link's deferred (debug-string) tables are instead expanded from their

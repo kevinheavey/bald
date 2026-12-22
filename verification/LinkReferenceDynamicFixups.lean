@@ -32,6 +32,7 @@ inductive GotOperand where
   | compareImm (byte : Nat)
   | compare (rex modrm : Nat)
   | load (rex modrm : Nat)
+  | conditional (rex modrm : Nat) (whenZero : Bool)
   deriving DecidableEq
 
 def GotOperand.opcode : GotOperand → List Nat
@@ -40,6 +41,7 @@ def GotOperand.opcode : GotOperand → List Nat
   | .compareImm _ => [0x48,0x83,0x3d]
   | .compare rex modrm => [rex,0x3b,modrm]
   | .load rex modrm => [rex,0x8b,modrm]
+  | .conditional rex modrm zero => [rex,0x0f,if zero then 0x44 else 0x45,modrm]
 
 /-- CMPQ has a trailing imm8. Its RIP base and ELF addend must
 include that byte, even though the linker only patches disp32. -/
@@ -75,15 +77,22 @@ def gotOperand (b : ByteArray) (s : Objects.Section) (row : Nat) : Except String
   need (addend == 2^64-4) "invalid GOTPCREL addend"
   if k != 42 && number b (p-2) 2 == 0x15ff then return .call
   if k != 42 && number b (p-2) 2 == 0x25ff then return .jump
-  let rex := bytes b (p-3)
   let modrm := bytes b (p-1)
   let opcode := bytes b (p-2)
+  -- Clang can choose between two type_info addresses using
+  -- CMOVE or CMOVNE. Only the plain GOTPCREL form is nonrelaxable.
+  if k == 9 && off ≥ 4 && bytes b (p-3) == 0x0f && (opcode == 0x44 || opcode == 0x45) then
+    let prefixByte := bytes b (p-4)
+    need ([0x48,0x4c].contains prefixByte && modrm &&& 0xc7 == 5)
+      "invalid conditional GOT load"
+    return .conditional prefixByte modrm (opcode == 0x44)
+  let rex := bytes b (p-3)
   need (k != 41 && off ≥ 3 && [0x48,0x4c].contains rex && [0x8b,0x3b].contains opcode &&
     modrm &&& 0xc7 == 5) "invalid GOTPCREL instruction"
   return if opcode == 0x3b then .compare rex modrm else .load rex modrm
 
 def GotOperand.branch : GotOperand → Bool
-  | .load .. | .compare .. | .compareImm _ => false
+  | .load .. | .conditional .. | .compare .. | .compareImm _ => false
   | .call | .jump => true
 
 structure LocalPointer where

@@ -66,7 +66,7 @@ def planBy (extra : Map → List Rela) (j : Job) : Layout :=
   let prior := step []
   let positioned := if j.output.packRelative then step prior.spots else prior
   let l := step positioned.spots
-  let gnu := !j.resolvers.slots.isEmpty || j.exports.any (·.kind == 10)
+  let gnu := !j.resolvers.slots.isEmpty || j.exports.any (fun s => s.kind == 10 || s.binding == 10)
   {l with
     osabi := if gnu then 3 else 0,
     entry := (j.startup.map fun (x : Name × Nat) => addr l.spots ".text" + x.2).getD 0 }

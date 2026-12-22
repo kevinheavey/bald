@@ -173,9 +173,9 @@ private theorem bits_eq (k : Form) (x y : Int) (eq : x % modulus = y % modulus) 
 
 /-- Compare *operands* rather than scanning bytes. Any combination of
 caller movement, symbol movement and changed addends is permitted. -/
-theorem reuse_exact (valid : Valid old) (mem : f ∈ old.fields) (place : f.file = g.file)
+theorem reuse_bits (valid : Valid old) (mem : f ∈ old.fields) (place : f.file = g.file)
     (form : f.kind.form = g.kind.form) {n : Nat} (fits : g.fits n) :
-    reuse old g = true ↔ f.expression % modulus = g.expression % modulus := by
+    reuse old g = true ↔ f.kind.form.bits f.expression = g.kind.form.bits g.expression := by
   have wide : f.width = g.width := congrArg Form.width form
   have bounds := (of_decide_eq_true ((Bool.and_eq_true _ _).mp (valid.1.1 f mem)).1).1
   rw [reuse, decide_eq_true_eq, ← place, ← wide, and_iff_right bounds]
@@ -186,21 +186,36 @@ theorem reuse_exact (valid : Valid old) (mem : f ∈ old.fields) (place : f.file
     have raw := raw_ok valid mem
     have raw' : Relr.value (read old.bytes g.file g.width) = g.kind.form.bits g.expression :=
       raw_ok (image := ⟨n,[g],old.bytes⟩) okg (List.mem_singleton_self _)
-    rw [place, wide, form, raw'] at raw
-    have inv := f.kind.form.extend_bits _ ((Bool.and_eq_true _ _).mp (valid.1.1 f mem)).2
-    rw [form, ← raw] at inv
-    exact inv.symm.trans (g.kind.form.extend_bits _ ((Bool.and_eq_true _ _).mp fits).2)
+    rw [place, wide, raw'] at raw
+    exact raw.symm
   · intro eq
     have held := valid.2 _ mem
     unfold Holds Field.write at held ⊢
-    rw [place, wide, form, bits_eq _ _ _ eq] at held
+    rw [place, wide, eq] at held
     exact held
+
+/-- On a common interpretation equality lifts to ELF64. Absolute
+byte and halfword fields may share bytes across the sign boundary. -/
+theorem reuse_exact (valid : Valid old) (mem : f ∈ old.fields) (place : f.file = g.file)
+    (form : f.kind.form = g.kind.form) (sign : f.negative = g.negative)
+    {n : Nat} (fits : g.fits n) :
+    reuse old g = true ↔ f.expression % modulus = g.expression % modulus := by
+  rw [reuse_bits valid mem place form fits]
+  constructor
+  · intro raw
+    have inv := f.kind.form.extend_bits _ ((Bool.and_eq_true _ _).mp (valid.1.1 f mem)).2
+    unfold Field.negative at sign
+    rw [sign,raw,form] at inv
+    exact inv.symm.trans (g.kind.form.extend_bits _ ((Bool.and_eq_true _ _).mp fits).2)
+  · intro eq
+    rw [form]
+    exact bits_eq _ _ _ eq
 
 /-- In particular, a moved target of an otherwise unchanged use forces
 the readoption of that use, even if the rest of the caller is unchanged. -/
 theorem moved_target (valid : Valid old) (mem : f ∈ old.fields) (file : f.file = g.file)
     (kind : f.kind = g.kind) (place : f.place = g.place) (addend : f.addend = g.addend)
-    (moved : f.target ≠ g.target) {n : Nat} (fits : g.fits n) :
+    (sign : f.negative = g.negative) (moved : f.target ≠ g.target) {n : Nat} (fits : g.fits n) :
     reuse old g = false := by
   have l := (of_decide_eq_true ((Bool.and_eq_true _ _).mp (valid.1.1 f mem)).1).2.2.1
   have r := (of_decide_eq_true ((Bool.and_eq_true _ _).mp fits).1).2.2.1
@@ -208,7 +223,7 @@ theorem moved_target (valid : Valid old) (mem : f ∈ old.fields) (file : f.file
   cases skip : reuse old g with
   | false => rfl
   | true =>
-    have eq := (reuse_exact valid mem file (congrArg Kind.form kind) fits).mp skip
+    have eq := (reuse_exact valid mem file (congrArg Kind.form kind) sign fits).mp skip
     simp only [Field.expression, addend, base, modulus] at eq
     omega
 

@@ -6,9 +6,10 @@ use bald_binary_read::endian::{ByteOrder, Le};
 use bald_elf_types::Arch;
 use bald_layout_merge_types::OutputSection;
 use bald_output_plt::{PltSymbols, put_reloc, write_word};
+use bald_parallel_write::image::ImageMut;
 
 pub(super) fn write(
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     arch: Arch,
     [bound, lazy, got, rel]: [&OutputSection; 4],
     pic: bool,
@@ -86,7 +87,7 @@ pub(super) fn write(
 /// The ordinary ELF64 streams are fully backed. Encode whole stubs once,
 /// avoiding dynamic-width relocation emission and repeated partial stores.
 fn write_x86_64(
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     [bound, lazy, got, rel]: [&OutputSection; 4],
     layout: PltLayout<'_>,
     dynamic_addr: u64,

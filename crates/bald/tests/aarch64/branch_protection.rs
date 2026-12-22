@@ -711,6 +711,129 @@ fn bti_pads_survive_a_linker_script() {
     }
 }
 
+/// The veneers of `_start`'s calls push `edge` out of its callee's reach, so
+/// every branch is planned again. That plan took global targets' addresses
+/// from the discarded layout with veneers: their landing pads went elsewhere
+/// and the veneers' indirect branches trapped.
+#[test]
+fn replanned_veneers_keep_global_targets_landing_pads() {
+    skip_unless!(tools(), "skipping: tools unavailable");
+    let t = A::new();
+    let calls: String = (0..160).map(|i| format!("    bl far{i}\n    add x19, x19, x0\n")).collect();
+    let callees: String = (0..160)
+        .map(|i| format!("    .globl far{i}\n    .type far{i}, %function\nfar{i}:\n    mov x0, #1\n    ret\n"))
+        .collect();
+    let source = format!(
+        r#"
+    .section .text.start,"ax"
+    .globl _start
+_start:
+    bti c
+    mov x19, #0
+    bl edge
+    mov x19, x0
+{calls}
+    sub x0, x19, #160
+    mov x8, #93
+    svc #0
+edge:
+    mov x20, x30
+    bl near
+    ret x20
+    .section .text.fill,"ax"
+    .space 0x3780
+    .section .text.near,"ax"
+near:
+    mov x0, #42
+    ret
+    .space 0x8000
+    .section .text.far,"ax"
+{callees}
+"#
+    );
+    let object = object(&t, "replan.s", Some(BTI), &source);
+    let exe = t.path("replan");
+    Command::new(bald_test_support_base::bald_bfd_executable())
+        .args(["--no-fork", "-e", "_start", "-o"])
+        .arg(&exe)
+        .arg(&object)
+        .env("BALD_INTERNAL_TEST_AARCH64_BRANCH_RANGE", "16384")
+        .checked_output();
+    let symbols = readelf_stdout(&["-sW"], &exe);
+    for i in 0..160 {
+        let far = sym_addr(&exe, &format!("far{i}"));
+        let pad = symbols.lines().find(|line| line.ends_with(&format!(" __far{i}_bti_veneer")));
+        let pad = pad.unwrap_or_else(|| panic!("no landing pad for far{i}:\n{symbols}"));
+        let pad = u64::from_str_radix(pad.split_whitespace().nth(1).unwrap(), 16).unwrap();
+        assert_eq!(words_at(&exe, pad, 1), [BTI_C]);
+        assert_eq!(branch_target(&exe, pad + 4), far);
+    }
+    if let Some(qemu) = ["qemu-aarch64-static", "qemu-aarch64"].into_iter().find(|qemu| available(qemu)) {
+        let status = Command::new(qemu).args(["-cpu", "max"]).arg(&exe).status().unwrap();
+        assert_eq!(status.code(), Some(42), "{status:?}");
+    }
+}
+
+/// `_start`'s veneers go right before `near`, whose landing pad (for the far
+/// call back to it) goes there too. The veneers were placed over the pad: the
+/// call ran whichever was written last. An empty input there and an ALIGN,
+/// which absorbs the room the islands take, leave each in its own place.
+#[test]
+fn scripted_veneers_and_pads_before_one_input_do_not_overlap() {
+    skip_unless!(tools(), "skipping: tools unavailable");
+    let qemu = ["qemu-aarch64-static", "qemu-aarch64"].into_iter().find(|qemu| available(qemu));
+    let t = A::new();
+    let object = object(
+        &t,
+        "shared_place.s",
+        Some(BTI),
+        r#"
+    .section .text.start,"ax"
+    .globl _start
+    .type _start, %function
+_start:
+    bti c
+    bl far
+    mov x8, #93
+    svc #0
+    .section .text.empty,"ax"
+    .section .text.near,"ax"
+    .type near, %function
+near:
+    mov x0, #40
+    ret
+    .space 0x200004
+    .section .text.far,"ax"
+    .type far, %function
+far:
+    mov x19, x30
+    bl near
+    add x0, x0, #2
+    ret x19
+"#,
+    );
+    for (name, script) in [
+        ("plain", "*(.text.start) *(.text.near) *(.text.far)"),
+        ("empty", "*(.text.start) *(.text.empty) *(.text.near) *(.text.far)"),
+        ("align", "*(.text.start) . = ALIGN(4096); *(.text.near) . = ALIGN(4096); *(.text.far) _etext = .;"),
+    ] {
+        let path = write_fixture(
+            t.path(&format!("{name}.ld")),
+            format!("SECTIONS {{ .text 0x400000 : {{ {script} }} /DISCARD/ : {{ *(.text.empty) }} }}"),
+        );
+        let exe = link_far_with(&t, name, &object, &["-T", path.to_str().unwrap()]);
+        for (site, target) in [(sym_addr(&exe, "_start") + 4, "far"), (sym_addr(&exe, "far") + 4, "near")] {
+            let pad = veneer_target(&exe, branch_target(&exe, site));
+            assert_eq!(words_at(&exe, pad, 1), [BTI_C], "{name}: {target}");
+            assert_eq!(branch_target(&exe, pad + 4), sym_addr(&exe, target), "{name}: {target}");
+        }
+        if let Some(qemu) = qemu {
+            let status = Command::new(qemu).args(["-cpu", "max"]).arg(&exe).status().unwrap();
+            assert_eq!(status.code(), Some(42), "{name}: {status:?}");
+        }
+    }
+}
+
 /// A pad group goes in front of its target's input and must keep that
 /// input's alignment: `far_local` opens a 4096-aligned section and once sat
 /// 16 bytes past the boundary, behind its pad.

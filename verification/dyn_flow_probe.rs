@@ -16,6 +16,7 @@ use bald_output_dyn_records::{
     tls,
 };
 use bald_output_dyn_relocs as writers;
+use bald_parallel_write::image::ImageMut;
 use bald_tlsdesc_types::Layout;
 
 fn exercise(mode: usize, bits: usize) {
@@ -157,7 +158,8 @@ fn exercise(mode: usize, bits: usize) {
         20 => 24 + 2 * 24 - 1,
         _ => 2048,
     };
-    let mut out = vec![0xa5; capacity];
+    let mut bytes = vec![0xa5; capacity];
+    let mut out = ImageMut::new(&mut bytes);
     let mut offset = if mode == 11 || mode == 21 { usize::MAX } else { 24 };
     let mut panic_status = false;
     let result = if mode >= 20 {
@@ -228,7 +230,7 @@ fn exercise(mode: usize, bits: usize) {
         if panic_status { 2 } else { result.is_err() as u8 },
         got.only_indexed_addresses() as u8
     );
-    for b in out {
+    for b in bytes {
         print!("{b:02x}");
     }
     println!();

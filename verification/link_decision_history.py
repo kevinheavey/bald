@@ -11,7 +11,8 @@ from link_history import Elf, History, Trace, assemble, mapped, provider, requir
 # Place eight-byte and uneven gaps on both sides of relocation fields.
 # .text always takes the ordinary window path if any gap differs.
 REGIONS = (("many", "data", [1, 8, 3, 8, 13, 16, 2, 7, 9, 12]),
-           ("pair", "data", [8, 7]), ("code", "text", [6, 8, 9]), ("plain", "data", [21]))
+           ("pair", "data", [8, 7]), ("code", "text", [6, 8, 9]), ("plain", "data", [21]),
+           ("adjacent", "data", [3, 0, 5]))
 
 
 def body(sizes, mask):
@@ -27,7 +28,7 @@ def regions(work, masks):
         flags = "ax" if kind == "text" else "aw"
         lines.append(f'.section .{kind}.{name},"{flags}",@progbits\n.globl {name}\n{name}:')
         runs = body(sizes, mask)
-        lines.append("\n.quad target\n".join(f".fill {len(run)},1,{run[0]}" for run in runs))
+        lines.append("\n.quad target\n".join(f".fill {len(run)},1,{run[0]}" if run else "" for run in runs))
     assemble(work, "regions", "\n".join(lines))
 
 
@@ -46,11 +47,13 @@ def exercise(h, observe=False):
     # current output. --incremental stores section hashes instead.
     h.incremental_layout = False
     provider(h.work, "left", "strong", 19)
-    last = (0, 0, 0, 0)
+    last = (0,) * len(REGIONS)
     # The last changed range is a suffix. A truncated prefix of eight
     # writes would leave it stale on the ninth and tenth changes.
-    changes = [(0, 0, 0, 0), (512, 0, 0, 0), (639, 1, 0, 0),
-               (767, 0, 2, 0), (1023, 2, 5, 1), (0, 0, 7, 0), (0, 3, 0, 0)]
+    # The adjacent quadwords merge into one window. Change just one of
+    # its two gaps. Both must be copied, even when the other still matches.
+    changes = [(0, 0, 0, 0, 0), (512, 0, 0, 0, 1), (639, 1, 0, 0, 0),
+               (767, 0, 2, 0, 0), (1023, 2, 5, 1, 0), (0, 0, 7, 0, 0), (0, 3, 0, 0, 1)]
     counts = []
     for i, edits in enumerate(changes):
         masks = tuple(a ^ b for a, b in zip(last, edits, strict=True))
@@ -105,7 +108,10 @@ def record(snap, previous):
                 changed.append((pos, pos+size, pos))
             pos += size
             if i+1 < len(sizes):
-                protected.append((pos, pos+8))
+                if protected and protected[-1][1] == pos:
+                    protected[-1] = (protected[-1][0], pos+8)
+                else:
+                    protected.append((pos, pos+8))
                 pos += 8
         require(pos == length and list(struct.iter_unpack("<QQ", windows)) == protected,
                 f"invalid protected ranges in {name}")
@@ -113,6 +119,8 @@ def record(snap, previous):
         require(len(copies) == count and copies == (changed if choice == 2 else []),
                 f"invalid copy requests for {name}")
         require(choice <= 2, "invalid comparison tag")
+        if name == "adjacent":
+            require(num == 1 and choice == int(bool(changed)), "split adjacent windows")
         tags.append(executable * 3 + choice)
         counts.append(len(changed))
         program.extend(struct.pack("<QQQ", base, length, num) + source + windows)
@@ -155,7 +163,7 @@ def decisions(root, linker, observed, compare):
     baseline = root / "decision-manifest"
     baseline.write_text("\n".join(ordinary.links) + "\n")
     require(counts == exercise(observed, True) and all(counts), "inconsistent write predictions")
-    print(f"Predicted {sum(counts)} writes before {len(counts)} ordinary edits, rejected four controls.", flush=True)
+    print(f"Predicted {sum(counts)} writes before {len(counts)} ordinary edits, rejected four image and ten cache controls.", flush=True)
     links = observed.trace.links
     compare(links, baseline)
     cases = []

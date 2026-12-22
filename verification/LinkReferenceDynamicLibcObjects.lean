@@ -98,7 +98,7 @@ def needsBatch (b : ByteArray) : Except String Bool := do
   let some strings := f.sections[sectionNames b]? | throw "missing section names"
   need (strings.kind == 3) "expected section name table"
   let mut ordinary := f.symbols.any (fun s => s.kind == 10 || s.binding == 2 || s.other != 0 ||
-    s.name == Batch.Handle.name)
+    LinkIndex.isCommon s.sect || s.name == Batch.Handle.name)
   for s in f.sections do
     if s.flags &&& 2 == 0 || s.size == 0 then continue
     let name ← nameAt b strings (number b (number b 40 8+64*s.index) 4)

@@ -11,6 +11,7 @@ use bald_layout_merge_types::OutputSection;
 use bald_layout_types::DynsymMap;
 use bald_output_plt::*;
 use bald_output_plt_ppc64::{self as ppc, PltSections};
+use bald_parallel_write::image::ImageMut;
 
 fn section(offset: u64, addr: u64) -> OutputSection {
     OutputSection { offset: FileOffset::new(offset), ..support::section(b"", 0, 1, 512, 1, addr) }
@@ -51,7 +52,8 @@ fn main() {
             M68k,
             S390x,
         ] {
-            let mut out = [0; 1536];
+            let mut bytes = [0; 1536];
+            let mut out = ImageMut::new(&mut bytes);
             let v1 = arch == Ppc64V1;
             let header = if v1 { v1_plt_header_size(3) } else { plt_header_size(3) };
             let toc = pc + 0x8000;
@@ -67,7 +69,7 @@ fn main() {
             match arch {
                 X86 => write_plt_i386(&mut out, symbols, &plt, &gp, &rp, true, true).unwrap(),
                 Riscv32 | Riscv32Be | Riscv64 | Riscv64Be => {
-                    write_plt_riscv64(&mut out, arch, symbols, &plt, &gp, &rp).unwrap()
+                    write_plt_riscv64(&mut out, arch, symbols, false, &plt, &gp, &rp).unwrap()
                 }
                 LoongArch32 | LoongArch64 => write_plt_loongarch(&mut out, arch, symbols, &plt, &gp, &rp).unwrap(),
                 Aarch64 | Aarch64Be => {
@@ -87,7 +89,7 @@ fn main() {
             let width = arch.word_size() as usize;
             let stride = arch.reloc_entry_size() as usize;
             for i in 0..3usize {
-                let data = &out[1024 + i * stride..];
+                let data = &bytes[1024 + i * stride..];
                 let little = |start| {
                     let mut bytes = [0u8; 8];
                     bytes[..width].copy_from_slice(&data[start..start + width]);
@@ -110,7 +112,7 @@ fn main() {
                     _ => (32 + 16 * i, 16, 4),
                 };
                 print!("{arch:?} {i} {pc} {got} {toc} {site} {}", pc + start as u64);
-                for chunk in out[start..start + size].chunks_exact(unit) {
+                for chunk in bytes[start..start + size].chunks_exact(unit) {
                     let mut v = 0u64;
                     for (j, &b) in chunk.iter().enumerate() {
                         let k =
@@ -134,7 +136,7 @@ fn main() {
             let rp = section(1024, pc + 4096);
             let mut out = [0; 1536];
             let one = PltSymbols { symbols: &ids[..1], dynsym_map: &map };
-            write_plt_arm(&mut out, one, &plt, &gp, &rp, big, false).unwrap();
+            write_plt_arm(&mut ImageMut::new(&mut out), one, &plt, &gp, &rp, big, false).unwrap();
             let site = u32::from_le_bytes(out[1024..1028].try_into().unwrap());
             assert_eq!(u64::from(site), slot);
             print!("ArmFar 0 {pc} {} 0 {site} {}", gp.addr, pc + 20);

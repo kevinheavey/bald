@@ -88,7 +88,7 @@ def atSite (x : Direct.ApplyInput) (symbols : Values.Table)
 theorem atSite_writes {k : Kind} {buf : Buffer} {i : Std.Usize} {base off : Std.U64}
     {t : bald_elf_replace_reloc.Target} {a : Std.I64} {dst : Buffer}
     {n : Std.U32} (ctx : Prepared n (code k) t.size) (syms : Values.Input n t.address)
-    (ord : k ≠ .literal) (small : buf.val.length + 8 ≤ Std.Usize.max)
+    (ord : WordField k) (small : buf.val.length + 8 ≤ Std.Usize.max)
     (okWrite : Fresh.project k buf i base off t a = ok (some dst)) :
     atSite ctx.input syms.toTable n (code k) buf i base off a = ok (some dst) := by
   have h : Static k (args ctx.input n (code k) i base off t.address a) base off t n :=
@@ -122,7 +122,7 @@ theorem Applied.invoke_at {k : Kind} {buf : Buffer} {i : Std.Usize} {base off : 
 
 theorem applied {k : Kind} {buf : Buffer} {i : Std.Usize} {base off : Std.U64}
     {t : bald_elf_replace_reloc.Target} {a : Std.I64} {dst : Buffer}
-    (ord : k ≠ .literal) (small : buf.val.length + 8 ≤ Std.Usize.max)
+    (ord : WordField k) (small : buf.val.length + 8 ≤ Std.Usize.max)
     (okWrite : Fresh.project k buf i base off t a = ok (some dst)) :
     Applied k buf i base off t a dst := by
   intro _ ctx syms

@@ -58,6 +58,8 @@ layout-bin-classify p10 pack_section::{impl * for *::{closure#3}<*>}::call_once
 layout-bin-core bin serial::bin
 layout-bin-core binImpl serial::bin_impl
 layout-bin-order +place bald_layout_bin_order::lay_out
+layout-bin-order +geometry bald_layout_bin_order::input_geometry
+layout-bin-order +reserved input_geometry::{impl * for *::{closure}<*>}::call_once
 layout-bin-order +advance bald_layout_bin_order::slot_advance
 layout-script-input-order +compare bald_layout_script_input_order::compare_sections
 layout-script-input-order cmp14 compare_sections::{closure#2}::{impl * for *::{closure}<*>}::call_once

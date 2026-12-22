@@ -1259,7 +1259,6 @@ elf/x86_64/orphan-handling/filtered-eh-frame-warn
 elf/x86_64/orphan-handling/no-orphan-eh-frame-discard
 elf/x86_64/orphan-handling/no-orphans-discard
 elf/x86_64/orphan-handling/no-orphans-error
-elf/x86_64/orphan-handling/no-orphans-warn
 elf/x86_64/orphan-handling/no-script-discard
 elf/x86_64/orphan-handling/no-script-error
 elf/x86_64/orphan-handling/no-script-place

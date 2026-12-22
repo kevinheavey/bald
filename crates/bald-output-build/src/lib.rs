@@ -295,14 +295,10 @@ fn build_jobs_in<'link, const RECORD: bool>(
         });
     };
     if in_place_cursors {
-        let starts_view = bald_parallel_write::SharedMut::new(&mut starts);
-        par.iter(&per_file).enumerate().for_each(|(f, (list, _))| {
-            // Reuse the prefix table as this file's mutable cursors rather
-            // than allocate a copy of its row per object.
-            // SAFETY: each file owns one distinct `nsec`-element row.
-            let cur = unsafe { starts_view.range(f * nsec..(f + 1) * nsec) };
-            scatter(f, list, cur);
-        });
+        // Reuse the prefix table as each file's mutable cursors rather
+        // than allocate a copy of its row per object.
+        let rows = par.chunks_mut(&mut starts[..per_file.len() * nsec], nsec.max(1));
+        par.iter(&per_file).zip(rows).enumerate().for_each(|(f, ((list, _), cur))| scatter(f, list, cur));
     } else {
         par.iter(&per_file).enumerate().for_each(|(f, (list, _))| {
             scatter(f, list, &mut starts[f * nsec..(f + 1) * nsec].to_vec());
@@ -412,13 +408,9 @@ impl ValidatedJobInputs {
     #[inline]
     fn output_range(self, start: u64, len: NonZeroU64) -> OutputRange {
         let len = len.get();
-        let end = start + len;
         debug_assert!(usize::try_from(start).is_ok());
-        debug_assert!(usize::try_from(end).is_ok());
-        // SAFETY: every materialized job passed `check_job` (in
-        // `validate_job_inputs` or `build_jobs`' stage 1) before this value
-        // was built, proving its ordered end fits the native address space.
-        unsafe { OutputRange::new_unchecked(start as usize, len as usize) }
+        debug_assert!(usize::try_from(len).is_ok());
+        OutputRange::within(start as usize, len as usize, usize::MAX).expect("a checked job's range overflows")
     }
 }
 

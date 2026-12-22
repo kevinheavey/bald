@@ -69,8 +69,16 @@ impl VeneerLayout<'_, '_> {
     /// Anchor an insertion independently of provisional script offsets.
     /// LLD keeps a thunk with the inputs before it: past the last input
     /// with payload, an empty orphan input there (after a script's
-    /// trailing `_etext = .`) does not take it.
-    pub fn insertion_anchor(&self, output: OutputSectionId, position: u64) -> Option<(usize, usize, u64)> {
+    /// trailing `_etext = .`) does not take it. Of the inputs at one offset
+    /// the anchor is the one `laid_out` accepts (it has contents, and ICF did
+    /// not fold it): the bytes at the offset are its own, and landing pads
+    /// there go before it too.
+    pub fn insertion_anchor(
+        &self,
+        output: OutputSectionId,
+        position: u64,
+        laid_out: impl Fn(usize, usize) -> bool,
+    ) -> Option<(usize, usize, u64)> {
         let inputs = || {
             self.placements.iter().enumerate().flat_map(move |(file, placements)| {
                 (placements.iter().enumerate())
@@ -83,7 +91,7 @@ impl VeneerLayout<'_, '_> {
         let tail = self.lld && at_end && inputs().all(|(offset, ..)| offset <= position);
         let below = |strict: bool| {
             (inputs().filter(|&(offset, ..)| offset < position || !strict && offset == position))
-                .max_by_key(|&(offset, _, _)| offset)
+                .max_by_key(|&(offset, file, index)| (offset, laid_out(file, index)))
                 .map(|(offset, file, index)| (file, index, position - offset))
         };
         tail.then(|| below(true)).flatten().or_else(|| below(false))

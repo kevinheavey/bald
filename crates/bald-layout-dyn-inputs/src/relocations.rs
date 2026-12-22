@@ -2,6 +2,7 @@ use anyhow::Result;
 use bald_elf_types::SHF_WRITE;
 use bald_input_storage::par_collect_ok;
 use bald_input_types::{FileId, FileRef, InputSectionId, InputSymbolId, SectionRelocationId, SymbolId};
+use bald_layout_address_dependence::AddressDependence;
 use bald_layout_merge_types::OutputSection;
 use bald_layout_placement::{Deletions, Placement};
 use bald_layout_types::GlobalSet;
@@ -16,7 +17,7 @@ pub struct DynamicRelocCounts {
     /// [`bald_reloc::relr_packable`]): they stay in `.rela.dyn` under RELR.
     pub relative_unpackable: u64,
     pub symbolic: u64,
-    pub address_dependent: bool,
+    pub address_dependent: AddressDependence,
     /// The first dynamic relocation aimed at a section without SHF_WRITE:
     /// the output needs DT_TEXTREL, or `-z text` rejects it.
     pub first_textrel: Option<(usize, SectionRelocationId)>,
@@ -70,8 +71,8 @@ pub fn count_abs64_dynamic_relocations<const SCRIPTED: bool, const TAGGED: bool>
                         continue;
                     }
                     let output = &placed.0[placement.out_sec.output_index()];
-                    let base = addresses.map_or(output.addr, |bases| bases[placement.out_sec.output_index()])
-                        + placement.offset;
+                    let address = addresses.map_or(output.addr, |bases| bases[placement.out_sec.output_index()]);
+                    let (base, residue) = (address + placement.offset, address % arch.word_size());
                     let dependent = (unaligned_mask != 0
                         && bald_reloc::relr_input_alignment(output, object.sections[section.index()].sh_addralign)
                             < arch.word_size())
@@ -116,7 +117,9 @@ pub fn count_abs64_dynamic_relocations<const SCRIPTED: bool, const TAGGED: bool>
                             (rela.rtype(), rela.r_addend),
                         );
                         let dynamic = if pic && base_relative {
-                            counts.address_dependent |= dependent;
+                            if dependent {
+                                counts.address_dependent.add(placement.out_sec.output_index(), residue);
+                            }
                             let offset = deleted.map_or(rela.r_offset, |map| map.remap(rela.r_offset.into()).get());
                             let address = base + offset;
                             let unaligned = address & unaligned_mask != 0
@@ -191,7 +194,7 @@ pub fn count_abs64_dynamic_relocations<const SCRIPTED: bool, const TAGGED: bool>
         counts.unaligned_relative += file.unaligned_relative;
         counts.relative_unpackable += file.relative_unpackable;
         counts.symbolic += file.symbolic;
-        counts.address_dependent |= file.address_dependent;
+        counts.address_dependent.merge(file.address_dependent);
         if counts.first_textrel.is_none() {
             counts.first_textrel = file.first_textrel;
         }

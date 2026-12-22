@@ -130,7 +130,46 @@ control_shard_guards() {
     "$lean" -DwarningAsError=true --run ShardPaths.lean
 }
 
+# Share the record collector and caller with the fresh assignment proof.
+# A focused reference run has no preceding control extraction.
+global_record_inputs() {
+    if [[ -f GlobalInvocation.olean ]]; then return 0; fi
+    if [[ ! -f Control_bald_layout_assign.olean ]]; then
+        local crate
+        frontend --ullbc --dest "$out" -- --locked --no-default-features --lib \
+            -p bald-layout-assign-symbols -p bald-layout-assign -p bald-performance-policy \
+            -p bald-layout-assign-values
+        for crate in bald-layout-assign-symbols bald-layout-assign bald-performance-policy; do
+            control_program "$aeneas" "$src/control/global-records.txt" "$crate"
+            compile "Control_${crate//-/_}.lean"
+        done
+        control_program "$aeneas" "$src/control/global-values.txt" bald-layout-assign-values
+        compile Control_bald_layout_assign_values.lean
+    fi
+    cp "$src/control/"{Operands,GlobalRecordInputs,GlobalRecordMode,GlobalRecordCalls,GlobalRecordPolicy}.lean .
+    local modules=(Operands GlobalRecordInputs)
+    audit_modules GlobalRecords projected
+    modules=(GlobalRecordMode GlobalRecordCalls GlobalRecordPolicy)
+    audit_modules GlobalRecords.Mode projected chosen
+    cp "$src/control/"{ControlChunks,ControlContract,ControlProjection,ControlProgress}.lean .
+    cp "$src/control/"{GlobalEffects,GlobalGraph,GlobalProof,GlobalProgress}.lean .
+    modules=(ControlChunks ControlContract ControlProjection ControlProgress
+        GlobalEffects GlobalGraph GlobalProof GlobalProgress)
+    audit_modules GlobalEffects verified replay equivalent run
+    cp "$src/control/"{GlobalOperands,GlobalSources,GlobalOverrides,GlobalFallbackInputs}.lean .
+    modules=(GlobalOperands GlobalSources GlobalOverrides GlobalFallbackInputs)
+    audit_modules GlobalEffects.Inputs projected supplied computed forwarded
+    cp "$src/control/"{GlobalBranches,GlobalFallbackGraph,GlobalFallback}.lean .
+    modules=(GlobalBranches GlobalFallbackGraph GlobalFallback)
+    audit_modules GlobalEffects.Fast projected equivalent traced_iff
+    cp "$src/control/"{GlobalSectionRoute,GlobalDynamicRoute,GlobalDefinitionRoutes}.lean .
+    cp "$src/control/"{GlobalStored,GlobalAssigned,GlobalInvocation}.lean .
+    modules=(GlobalSectionRoute GlobalDynamicRoute GlobalDefinitionRoutes GlobalStored GlobalAssigned GlobalInvocation)
+    audit_modules GlobalEffects traced_iff stored onlyWeak Call.routed_iff validated
+}
+
 control_check() {
+    global_record_inputs
     local jobs=${LEAN_NUM_THREADS:-3}
     # Link{Adoption,Comdat,Prefilter,Allocation}Mir were already compiled by
     # movement, selection, and allocation in the main wave.
@@ -140,7 +179,7 @@ control_check() {
     cp "$v"/Dyn{RestartSource,ShardMir,ImportsMir,LayoutMir,EmitMir,FlowMir,PltX86Mir,HeadersRust,ScratchMir}.lean .
     python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs "$jobs" \
         --flag=-DwarningAsError=true \
-        Decision BooleanChanges Operands Scalar ByteCases \
+        Decision BooleanChanges Scalar ByteCases \
         DynImportsMir DynLayoutMir DynEmitMir DynFlowMir DynPltX86Mir \
         ElfExpr PltFields RelaFields DynHeadersRust HeaderOrder DynScratchMir
     local modules=(DemandCache)
@@ -160,6 +199,7 @@ control_check() {
         Tables Imports Writer Layout Hash Emit Plt Tls GotFlow FlowSlots Flow Placement PlacementScript \
         Records Headers Wire WireSwap MergeNames MergeRank MergeLookup MergePacking BackendRoutes AuthPaths \
         ScanPaths ScratchPaths ArchivePaths ArchiveQueue ArchivePublication Occurrences Scatter ShardWorker ShardSlots ShardInit ShardSpelling ShardBinding \
+        GlobalRecords GlobalRecordRoutes GlobalEffectsChecks GlobalSourceChecks GlobalInvocationChecks \
         Provider OrderKey OrderSort PltRisc PltWords PltI386 RestartPaths |
         xargs -P "$jobs" -n 1 bash -ec '"$lean" -DwarningAsError=true --run "$1.lean"' _
 }
@@ -217,10 +257,10 @@ binding() {
         --include 'bald_arithmetic::_::get' \
         --dest-file "$out/select.llbc" -- --locked -p bald-resolve-binding --lib --no-default-features
     extract select -checks
-    # NamePtr is an opaque identity. No read or conversion is modeled.
+    # ShortBytes is an opaque identity. No read or conversion is modeled.
     # The theorem quantifies over that identity and requires its preservation.
-    grep -Fxq 'axiom bald_global_name.NamePtr : Type' Select.lean
-    sed -i 's/^axiom bald_global_name.NamePtr : Type$/structure bald_global_name.NamePtr where\n  addr : Std.Usize/' Select.lean
+    grep -Fxq 'axiom bald_global_name.ShortBytes : Type' Select.lean
+    sed -i 's/^axiom bald_global_name.ShortBytes : Type$/structure bald_global_name.ShortBytes where\n  addr : Std.Usize\n  len : Std.U32/' Select.lean
     refines Select LinkBinding ordinary
 }
 
@@ -331,6 +371,7 @@ target_readers() {
 # Reuse the rustc layout from the full control pass. The focused job
 # only needs the ELF64 struct, with no control-flow functions.
 target_relocations() {
+    global_record_inputs
     if [[ ! -f Control_bald_elf_abi.olean ]]; then
         frontend --ullbc --start-from crate::Rela --dest-file "$out/rela_layout.ullbc" \
             -- --locked -p bald-elf-abi --lib --no-default-features
@@ -424,6 +465,35 @@ source_ids() {
     extract source_id -impl-namespace -checks -namespace SourceId
 }
 
+# Read the lazy archive table, including its Bloom filter and the
+# equality predicate passed to hashbrown. Keep the candidate order open.
+archive_probe() {
+    frontend --start-from '{impl bald_resolve_names::KeyProbe for crate::LazyTable}::key' \
+        --include bald_resolve_names::KeyProbe \
+        --start-from crate::LazyTable::entry --start-from crate::EntryRef::key \
+        --include crate::LazyTable::probe --include crate::LazyTable::may_contain \
+        --start-from crate::LazyEntry::fresh --include crate::LazyEntry::matches \
+        --include crate::LazyTable::bloom_slot --include crate::LazyEntry --include crate::EntryRef::new \
+        --include bald_resolve_types::same_name --include bald_resolve_lazy_buffers::NameOrdinal \
+        --start-from bald_resolve_lazy_buffers::NameOrdinal::new \
+        --start-from bald_resolve_lazy_buffers::NameOrdinal::with_flags \
+        --include bald_resolve_lazy_buffers::_::new --include bald_resolve_lazy_buffers::_::with_flags \
+        --include 'bald_resolve_lazy_buffers::_::key' \
+        --dest-file "$PWD/archive_probe.llbc" -- --locked -p bald-resolve-lazy-table --lib --no-default-features
+    mkdir -p ArchiveProbe
+    "$aeneas" -backend lean -all-computable -sequential -no-progress-bar \
+        -abort-on-error -split-files -impl-namespace -checks -namespace ArchiveProbe -no-name-hints \
+        -max-heartbeats 12000000 -max-recdepth 16384 -dest ArchiveProbe archive_probe.llbc
+    cp "$src"/ArchiveProbe/{TypesExternal,FunsExternal}.lean ArchiveProbe/
+    frontend --start-from crate::matching --start-from crate::use_partition --start-from crate::valid_partition \
+        --dest-file "$PWD/name_keys.llbc" -- --locked -p bald-resolve-name-keys --lib --no-default-features
+    extract name_keys -impl-namespace -checks -no-name-hints -namespace NameKeys
+    frontend --start-from crate::extraction::ExtractionPolicy::lazy_shards \
+        --start-from crate::extraction::PRODUCTION --dest-file "$PWD/archive_policy.llbc" \
+        -- --locked -p bald-performance-policy --lib --no-default-features
+    extract archive_policy -impl-namespace -checks -no-name-hints -namespace ArchivePolicy
+}
+
 key_numbers() {
     frontend --start-from crate::occurrence_key --start-from crate::shard_offsets \
         --start-from bald_resolve_shard_state::LOCAL_MASK --include bald_resolve_shard_state::LOCAL_MASK \
@@ -491,12 +561,18 @@ contribution_placement() {
         --include bald_layout_merge_types::OutputSectionId --include 'bald_layout_merge_types::_::get' \
         --dest-file "$PWD/output_index.llbc" -- --locked --lib --no-default-features -p bald-layout-placement
     extract output_index -impl-namespace -checks -namespace OutputIndex
+    # Legacy constructors and destructors move by pointer width.
+    frontend --start-from 'crate::legacy::Array::offset' --include crate::legacy::Array \
+        --dest-file "$PWD/legacy_offset.llbc" -- --locked --lib --no-default-features -p bald-layout-placement
+    extract legacy_offset -impl-namespace -checks -namespace LegacyOffset
 }
 
 # The planner and serial assignment use the same local values. The
 # absolute case enters section_sym_value before touching deletion maps.
 local_assignment() {
-    frontend --start-from crate::value --start-from crate::ordinary_address --include crate::LocalLayout \
+    frontend --start-from crate::value --start-from crate::eager::visit --include crate::evaluate \
+        --include 'bald_input_types::_::resolved' --include 'bald_elf_abi::_::sym_type' \
+        --start-from crate::ordinary_address --include crate::LocalLayout \
         --start-from crate::eager::assign --start-from crate::eager::flags \
         --start-from crate::eager::single_flags --start-from crate::eager::single_values \
         --include crate::eager::SingleValues --include 'bald_input_types::_::ZERO' \
@@ -578,8 +654,25 @@ global_assignment() {
     cp "$src"/GlobalFast/{TypesExternal,FunsExternal}.lean GlobalFast/
 }
 
-# The target proofs import the freshly checked x86-64 writers, but the
-# independent Rust translations can start before any of those proofs.
+compile_target_modules() {
+    # Keep the staged proof sources and the checked module list in sync.
+    # The translated crates and their adapters are already in place.
+    local m modules=("$@") sources=()
+    for m in "${modules[@]}"; do
+        case "$m" in
+            LinkComdat) sources+=("$v/$m.lean") ;;
+            Link*|MarkHot|MarkMask) sources+=("$src/$m.lean") ;;
+        esac
+    done
+    cp "${sources[@]}" .
+    if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
+        echo "Unexpected declaration in the replacement resolver refinement" >&2
+        exit 1
+    fi
+    python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs "$jobs" \
+        --flag=-DwarningAsError=true "${modules[@]}"
+}
+
 target_extract() (
     cd "$out/fresh"
     slot_assignment
@@ -587,24 +680,22 @@ target_extract() (
     common_selection
     comdat_mask
     key_numbers
+    archive_probe
     source_ids
     occurrence_data
     local_assignment
     global_assignment
-)
 
-target_check() (
-    cd "$out/fresh"
-    export LEAN_PATH="$PWD:$out:$out/reference:$libs"
+    # These imports use only the translations above and the common octet
+    # modules. Check them while the x86-64 dispatcher is still translating.
+    export LEAN_PATH="$PWD:$out:$libs"
     local modules=(GlobalSlot/{TypesExternal,Types,FunsExternal,Funs}
         LocalValue/{TypesExternal,Types,FunsExternal,Funs}
         GlobalFast/{TypesExternal,Types,FunsExternal,Funs}
-        Contribution OutputIndex LinkNativeAlign LinkNativeCursor LinkNativeGroup LinkNativeOutput
-        LinkNativeRun LinkNativeLoads LinkNativeMap LinkNativeSections
-        LinkLocalLookup LinkLocalAbsolute LinkLocalRead LinkLocalPhysical LinkLocalTable LinkLocalFind
-        LinkSlotLookup LinkSlotMask LinkSlotRefines LinkSlotContext LinkSlotBase LinkSlotWrites LinkSlotArrays
-        LinkSlotPrefix LinkSlotVisitor LinkSlotIter LinkSlotLoop LinkSlotRows LinkSlotSingle LinkSlotInput
-        MarkHot MarkMask KeyNumbers LinkKeyRank LinkKeyLookup LinkKeyRebase LinkKeyChoice LinkKeyAccept LinkKeyRows
+        Contribution OutputIndex LegacyOffset SourceId CommonPack ComdatMask LinkComdatMask
+        LinkLocalLookup LinkLocalAbsolute LinkLocalCases LinkGlobalMetadata LinkGlobalFast
+        LinkSlotLookup LinkSlotMask LinkSlotRefines LinkSlotWrites LinkSlotIter LinkSlotLoop
+        MarkHot MarkMask KeyNumbers LinkKeyRank LinkKeyLookup LinkKeyRebase LinkKeyChoice LinkKeyAccept
         KeyBitmap LinkKeyByte LinkKeyWord LinkKeyCount LinkKeyNumbering LinkKeyTable LinkKeyRange
         KeyPrefix LinkKeyPrefix LinkKeyBases
         LinkKeyExtra LinkKeyIntern LinkKeyOrder LinkKeyMapped
@@ -613,26 +704,45 @@ target_check() (
         LinkKeyPlan LinkKeyHome LinkKeyCoverage LinkKeyRanges
         LinkKeyItems LinkKeyLive LinkKeyDirectory LinkKeyGathered LinkKeyRoute
         LinkKeyCensus LinkKeyLimit LinkKeyGuards
+        ArchiveProbe/{TypesExternal,Types,FunsExternal,Funs}
+        LinkArchiveOrdinal LinkArchiveBloom LinkArchiveProbe LinkArchiveKey
         OccData/{TypesExternal,Types,FunsExternal,Funs} LinkOccLength LinkOccCheck LinkOccIdentity LinkOccWord LinkOccStore
         LinkScatterRows LinkScatterOffsets LinkScatterCounts LinkScatterStore LinkScatterWalk LinkScatterRanges
         LinkScatterMask LinkScatterSkip
+        LinkReadyBit LinkReadyWord LinkReadyState
+        LinkReadyRegion LinkReadyWalk LinkReadyFinish
+        LinkArchiveRanges LinkArchiveBuild LinkArchiveQuery LinkArchiveCapacity
+        ArchivePolicy LinkArchiveShards
+        LinkBatchStaged LinkArchiveBuckets LinkArchiveInsert LinkArchiveFill)
+    compile_target_modules "${modules[@]}"
+)
+
+target_check() (
+    cd "$out/fresh"
+    export LEAN_PATH="$PWD:$out:$out/reference:$libs"
+    local modules=(LinkNativeAlign LinkNativeCursor LinkNativeGroup LinkNativeOutput
+        LinkNativeRun LinkNativeLoads LinkNativeMap LinkNativeSections
+        LinkLocalRead LinkLocalPhysical LinkLocalTable LinkLocalCells LinkLocalFind LinkLocalVisit LinkLocalPrefix
+        LinkSlotContext LinkSlotBase LinkSlotArrays LinkSlotPrefix LinkSlotVisitor
+        LinkSlotRows LinkSlotSingle LinkSlotInput LinkKeyRows
         LinkTarget LinkTargetLookup LinkTargetWeak LinkTargetImports LinkTargetSource
         LinkTargetReserved LinkTargetBounds LinkTargetWrite LinkTargetRefines LinkTargetRead LinkTargetInput
         LinkTargetRow LinkTargetExtended LinkTargetPhysical LinkTargetLocal LinkTargetExports
         LinkTargetEligible LinkTargetImage LinkTargetIndexed LinkTargetSearch LinkTargetScan LinkTargetZero
         LinkTargetRela LinkTargetRecord LinkTargetPatch LinkTargetApplied LinkTargetProofs
-        ComdatMask LinkComdatMask LinkComdatRows LinkComdatSelect
+        LinkComdatRows LinkComdatSelect
         LinkComdat LinkComdatOwners LinkComdatShards LinkComdatWriters
         LinkSelectionState LinkSelectionTable LinkSelectionCommon LinkSelectionArchive
         LinkSelectionUpdate LinkSelectionReplay LinkSelectionKinds LinkSelectionRaw LinkBindingStrict LinkSelectionStrict
         LinkBindingCommon LinkCommonFold LinkCommonTarget LinkCommonKinds LinkCommonRefines LinkCommonBatch LinkCommonProofs
-        CommonPack LinkStorageStep LinkStorageLoop LinkStorageValues LinkStorageBlock LinkStorageAddress
+        LinkStorageStep LinkStorageLoop LinkStorageValues LinkStorageBlock LinkStorageAddress
         LinkBatchRead LinkBatchRoutes LinkBatchLookup LinkBatchSymbols LinkBatchWeak LinkBatchNames
         LinkBatchNumbering LinkBatchNative LinkBatchPartition
         LinkBatchOwners LinkBatchShared LinkBatchFields
         LinkBatchSizes LinkBatchStep
-        LinkBatchLoop LinkGlobalRow LinkGlobalAbsolute LinkGlobalGeneral LinkGlobalPlacement LinkGlobalSection
-        LinkGlobalMetadata LinkGlobalFast LinkGlobalTable LinkGlobalAssign LinkBatchRefines LinkBatchShards
+        LinkLegacyOffset LinkLegacyDecode LinkBatchLoop LinkLegacyCopy
+        LinkGlobalRow LinkGlobalRetained LinkGlobalAbsolute LinkGlobalGeneral LinkGlobalPlacement LinkGlobalSection
+        LinkGlobalTable LinkGlobalAssign LinkBatchRefines LinkBatchShards
         LinkBatchInputs LinkBatchRouting LinkBatchPhysical LinkBatchLld LinkBatchHistory
         LinkBatchKindRows LinkBatchDeclarations LinkBatchNormalize LinkBatchKindWriters LinkBatchRetained LinkBatchGuard
         LinkBatchActive LinkBatchUsed LinkBatchMetadata LinkBatchCollected
@@ -643,20 +753,18 @@ target_check() (
         LinkBatchPack LinkBatchRecords LinkBatchPackedFile LinkBatchPackedRanges LinkBatchPacked
         LinkBatchCarry LinkBatchLocal LinkBatchPackedWorkers LinkBatchPackedWalk
         LinkBatchPublish LinkBatchPublication LinkBatchPublished
-        LinkReadyBit LinkReadyWord LinkReadyState
-        LinkReadyRegion LinkReadyWalk LinkReadyFinish
         LinkGlobalUndefined
         LinkReadyBorrow LinkReadySpelling LinkReadyOriginal
         LinkReadySource LinkReadyVisit LinkReadyVisits LinkReadyCover LinkReadyNames LinkReadyImage
         LinkReadyParts LinkReadyJoin LinkReadyGlobal LinkReadyOrder
         LinkReadyQuery LinkReadySeed LinkReadyTarget LinkReadyFields LinkReadyTable
-        SourceId LinkDefiningFiles LinkDefiningId LinkDefiningHeader LinkDefiningRows LinkDefiningWinner
+        LinkDefiningFiles LinkDefiningId LinkDefiningHeader LinkDefiningRows LinkDefiningWinner
         LinkDefiningState LinkDefiningPolicies LinkDefiningReplay
         LinkDefiningSymbol LinkDefiningView LinkDefiningSize
         LinkDefiningGlobals LinkDefiningIds LinkDefiningUse LinkDefiningReader LinkDefiningImage
         LinkDefiningSite LinkDefiningLocal
         LinkDefiningGlobal LinkDefiningSupply LinkDefiningWriters LinkDefiningOutputs
-        LinkSlotInspect LinkSlotStatic
+        LinkSlotInspect LinkSlotStatic LinkLocalFlags
         LinkDefiningPlain LinkEagerFiles LinkEagerDefinition LinkEagerGlobals
         LinkEagerContext LinkEagerLive LinkEagerFile
         LinkEagerRows LinkEagerArrays LinkEagerInput
@@ -664,25 +772,34 @@ target_check() (
         LinkEagerOrigin LinkEagerAssignment LinkEagerSelect
         LinkEagerCorrect LinkEagerPhysical
         LinkEagerValues LinkEagerInstall LinkEagerBound
+        LinkWorkerOrder LinkWorkerSlots LinkWorkerVisits
+        LinkWorkerWrite LinkWorkerFiles LinkWorkerPlan
+        LinkWorkerChunks LinkWorkerSlices LinkWorkerCallback
+        LinkWorkerCollect LinkWorkerEager LinkWorkerContext
+        LinkWorkerPolicy LinkWorkerCaller
+        LinkResolverChoice LinkResolverPlacement LinkResolverRead
+        LinkResolverGlobal LinkResolverWinner LinkResolverCommon
+        LinkResolverLive LinkResolverSetup LinkResolverWorker LinkResolverCaller
+        LinkEagerPlacement LinkEagerDirectory
+        LinkLocalDirectory LinkLocalShared LinkEagerShared
+        LinkEagerDiscard LinkEagerPlaced
+        LinkArchiveNames LinkArchiveImage NameKeys LinkArchivePolicy
+        LinkArchiveCapture LinkArchiveStorage LinkArchiveRetrieve
+        LinkArchiveCount LinkArchiveDispatch LinkArchiveSelected
+        LinkArchiveExternal LinkArchiveInput LinkArchiveState
+        LinkArchiveDemand LinkArchiveExtract LinkArchiveChosen
+        LinkWorkerScheduled
+        LinkArchivePublished LinkArchiveAssembled
+        LinkArchiveSingle LinkArchiveDirect LinkArchiveDirectRows
+        LinkArchiveCompact LinkArchiveProduction
         LinkBatchProofs)
-    # Keep the staged proof sources and the checked module list in sync.
-    # The translated crates and their adapters are already in place.
-    local m sources=()
-    for m in "${modules[@]}"; do
-        case "$m" in
-            LinkComdat) sources+=("$v/$m.lean") ;;
-            Link*|MarkHot|MarkMask) sources+=("$src/$m.lean") ;;
-        esac
-    done
-    cp "${sources[@]}" .
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' \
         "$out"/{SymbolInput,RelaInput}/{Types,FunsExternal,Funs}.lean "$out"/ResolveTarget/{Types,Funs}.lean \
-        "$out"/Eligible/{Types,Funs}.lean "$out/RelrInput.lean" "${modules[@]/%/.lean}"; then
+        "$out"/Eligible/{Types,Funs}.lean "$out/RelrInput.lean"; then
         echo "Unexpected declaration in the replacement resolver refinement" >&2
         exit 1
     fi
-    python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs "$jobs" \
-        --flag=-DwarningAsError=true "${modules[@]}"
+    compile_target_modules "${modules[@]}"
     echo "ELF symbol and RELA readers, image eligibility, replacement targets and whole section writes verified"
 )
 
@@ -692,7 +809,7 @@ reference_model() (
     mkdir "$out/reference"
     cd "$v"
     PATH="$(dirname "$lean"):$PATH" LEAN_PATH="$out/reference" \
-        python3 "$root/scripts/compile-lean.py" --deps LinkReferenceProofs LinkHistoryOperands LinkHistorySections LinkPatchEvidence LinkPatchLaunch LinkRetainedHistory LinkGuardHistory LinkHistoryArchProofs
+        python3 "$root/scripts/compile-lean.py" --deps LinkReferenceProofs LinkHistoryOperands LinkHistorySections LinkPatchEvidence LinkPatchGroupedReceipt LinkPatchGapValidation LinkPatchValidate LinkPatchRefreshProofs LinkRetainedHistory LinkGuardHistory LinkHistoryArchProofs
 )
 
 # Translate the complete validated field operation, including the
@@ -762,10 +879,10 @@ patch_comparisons() (
     local thm
     python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs "$jobs" \
         --flag=-DwarningAsError=true "${modules[@]}" | tee comparisons.log
-    for thm in equal dispatch realize Trace.determined trace publication; do
+    for thm in equal dispatch dispatchExact realize Trace.determined trace publication; do
         grep -Fxq "'LinkPatch.Scan.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" comparisons.log
     done
-    for thm in examine oversize resize placement select stores compileAll produce fresh encodable forecast; do
+    for thm in examine oversize resize placement precise select stores compileAll produce fresh encodable forecast; do
         grep -Fxq "'LinkPatch.Admission.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" comparisons.log
     done
     echo "Extracted Rust comparison decisions agree with publication replay"
@@ -795,6 +912,39 @@ patch_cuts() (
         grep -Fxq "'LinkPatch.Relax.Extracted.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" cuts.log
     done
     echo "Extracted GapCopy fields agree with relaxed publications and loaded bytes"
+)
+
+# Interpret the cached sparse columns in isolation from the ULLBC
+# graph over the full file builder.
+patch_storage() (
+    mkdir "$out/storage"
+    cd "$out/storage"
+    export LEAN_PATH="$PWD:$out/comparisons:$out/fields:$out/reference:$libs"
+    frontend --start-from crate::has_size_word --start-from 'crate::_::check' --start-from 'crate::_::hash_field_offsets' \
+        --start-from 'crate::_::section_sizes_offset' --include bald_input_types::SectionId \
+        --include bald_input_types::SymbolId --include bald_input_types::DynamicSymbolId \
+        --include bald_input_types::SymbolTableId --include bald_input_window_proof::WindowProofs \
+        --include 'bald_input_types::_::index' --dest-file "$PWD/patch_cache.llbc" \
+        -- --locked --no-default-features --lib -p bald-input-cache-fingerprint
+    mkdir PatchCache
+    "$aeneas" -backend lean -no-progress-bar -sequential -abort-on-error -checks -strict-joins \
+        -split-files -impl-namespace -namespace PatchCache -dest PatchCache patch_cache.llbc
+    cp "$src/PatchCache/"*External.lean PatchCache/
+    cp "$src"/LinkBuilder{Cache,Offsets,Previous}.lean .
+    local modules=(PatchCache/{TypesExternal,Types,FunsExternal,Funs}
+        LinkBuilderCache LinkBuilderOffsets LinkBuilderPrevious)
+    if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
+        echo "Unexpected declaration in the patch cache proof" >&2
+        exit 1
+    fi
+    local m thm
+    for m in "${modules[@]}"; do compile "$m.lean"; done | tee storage.log
+    grep -Fxq "'LinkPatch.Builder.Cache.separated' depends on axioms: [propext, Quot.sound]" storage.log
+    grep -Fxq "'LinkPatch.Builder.Cache.hashFor' depends on axioms: [propext]" storage.log
+    for thm in reads fields missing incomplete loaded sizeFor stored accepted; do
+        grep -Fxq "'LinkPatch.Builder.Cache.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" storage.log
+    done
+    echo "Checked Rust cache mode selection, sparse hash offsets and section records"
 )
 
 # The iterator retains a borrow across its loop. Use the fork's typed
@@ -950,12 +1100,127 @@ reference_check() (
     target_check
 )
 
+# Keep the commit projection separate from the generated headers control
+# module, which selects different functions from the same Rust crate.
+patch_mutation() (
+    mkdir "$out/mutation"
+    cd "$out/mutation"
+    export LEAN_PATH="$PWD:$out/windows:$out/fields:$out/comparisons:$out/reference:$libs"
+    local crate thm
+    for crate in bald-output-patch bald-output-io bald-fast-relink; do
+        frontend --ullbc --dest-file "$PWD/${crate//-/_}.ullbc" \
+            -- --locked --no-default-features --lib -p "$crate"
+        control_program "$aeneas" "$src/control/patch-commit.manifest" "$crate"
+    done
+    cp "$src"/LinkMutation*.lean .
+    local modules=(Control_bald_output_patch LinkMutationMachine LinkMutationValues
+        LinkMutationCalls LinkMutationStart LinkMutationIteration LinkMutationGaps LinkMutationFinish
+        LinkMutationChecks LinkMutationWrites LinkMutationQueue
+        Control_bald_output_io Control_bald_fast_relink
+        LinkMutationOpenValues LinkMutationOpen LinkMutationStageValues LinkMutationStage
+        LinkMutationPublishValues LinkMutationPublish LinkMutationEntryChecks
+        LinkMutationRoute LinkMutationForecast LinkMutationVerified
+        LinkMutationBatch LinkMutationDelivery)
+    if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
+        echo "Unexpected declaration in the patch commit proof" >&2
+        exit 1
+    fi
+    python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs "$jobs" \
+        --flag=-DwarningAsError=true "${modules[@]}" | tee mutation.log
+    for thm in Route.grants Route.committed; do
+        grep -Fxq "'LinkPatch.Mutation.$thm' depends on axioms: [propext, Quot.sound]" mutation.log
+    done
+    for thm in Open.decoded Stage.decoded Publish.decoded Commit.decoded execute unique mapped \
+        Route.deterministic Route.predict Route.verified \
+        Batch.execute Batch.effect Batch.quiet Batch.determined; do
+        grep -Fxq "'LinkPatch.Mutation.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" mutation.log
+    done
+    echo "Checked Rust patch entry, staging, writes, early publication and completion replay"
+)
+
+patch_validation() (
+    mkdir "$out/validation"
+    cd "$out/validation"
+    export LEAN_PATH="$PWD:$out/mutation:$out/windows:$out/fields:$out/comparisons:$out/reference:$libs"
+    local crate thm
+    local -a args=()
+    for crate in bald-output-patch-validate bald-input-cache-patch; do
+        if [[ $crate == bald-input-cache-patch ]]; then
+            args=(--include bald_input_cache_fingerprint::PatchBlobView)
+        fi
+        frontend --ullbc "${args[@]}" --dest-file "$PWD/${crate//-/_}.ullbc" \
+            -- --locked --no-default-features --lib -p "$crate"
+        control_program "$aeneas" "$src/control/patch-validation.manifest" "$crate"
+    done
+    cp "$src"/LinkValidation*.lean "$src"/LinkBuilder{Section*,File*,Callback*,Iteration,Checks}.lean .
+    local modules=(Control_bald_output_patch_validate Control_bald_input_cache_patch
+        LinkBuilderFileValues LinkBuilderFile LinkBuilderCallbackValues LinkBuilderCallbacks
+        LinkBuilderSectionValues LinkBuilderSectionCalls LinkBuilderIteration LinkBuilderChecks
+        LinkValidationRangeValues LinkValidationRanges LinkValidationFiles
+        LinkValidationWindowValues LinkValidationWindow
+        LinkValidationGapValues LinkValidationGap LinkValidationGapChecks
+        LinkValidationDriverValues LinkValidationDriver
+        LinkValidationChecks LinkValidationAssembly LinkValidationPlan
+        LinkValidationGapAssembly LinkValidationMixed LinkValidationPublication LinkValidationEnumeration)
+    if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
+        echo "Unexpected declaration in the patch validation proof" >&2
+        exit 1
+    fi
+    # The two large graphs each have about a thousand blocks.
+    # Keep the kernel reductions in separate processes, one at a time.
+    python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs 1 \
+        --flag=-DwarningAsError=true "${modules[@]}" | tee validation.log
+    for thm in Bounds.decoded Files.decoded Window.decoded Gap.decoded Driver.decoded selects assembled planned direct \
+            Combined.coordinates Combined.selects Combined.assembled Combined.planned Combined.direct \
+            Combined.enumerated; do
+        grep -Fxq "'LinkPatch.Validation.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" validation.log
+    done
+    for thm in File.decoded Callbacks.decoded Iteration.decoded; do
+        grep -Fxq "'LinkPatch.Builder.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" validation.log
+    done
+    echo "Checked Rust patch construction, window and gap validation and trace-independent execution"
+)
+
+patch_candidates() (
+    mkdir "$out/candidates"
+    cd "$out/candidates"
+    export LEAN_PATH="$PWD:$out/storage:$out/validation:$out/mutation:$out/windows:$out/fields:$out/comparisons:$out/reference:$libs"
+    cp "$src"/LinkBuilderUnion.lean "$src"/LinkCandidate*.lean .
+    local modules=(LinkBuilderUnion LinkCandidateRow LinkCandidatePrepare LinkCandidateIssue
+        LinkCandidateFiles LinkCandidateReplay LinkCandidateDirect
+        LinkCandidateProjection LinkCandidateOrdinary LinkCandidateAligned
+        LinkCandidateHashes LinkCandidateNotes LinkCandidateExecute LinkCandidatePublication LinkCandidateCombined LinkCandidateReceipt)
+    if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
+        echo "Unexpected declaration in the patch candidate proof" >&2
+        exit 1
+    fi
+    python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs "$jobs" \
+        --flag=-DwarningAsError=true "${modules[@]}" | tee candidates.log
+    local thm
+    for thm in viewed counted Row.skipped Row.admitted Row.chosen Row.selected Row.admittedAll \
+        checked fields windows callbacks decoded certified stores direct \
+        Row.skipping Row.ready_eq Row.placement Row.faithful Row.selection Aligned.prepare_eq fromCache \
+        Row.field Row.bounded Row.updated Row.quietNotes Row.notes Aligned.save_eq produced published \
+        combined publishAll confirmed; do
+        grep -Fxq "'LinkPatch.Builder.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" candidates.log
+    done
+    for thm in enumerated complete Row.Bound.present; do
+        grep -Fxq "'LinkPatch.Builder.$thm' depends on axioms: [propext, Quot.sound]" candidates.log
+    done
+    grep -Fxq "'LinkPatch.Builder.Row.table_eq' depends on axioms: [propext]" candidates.log
+    echo "Checked file candidates, hash updates, ordered writes and the validated mutation route"
+)
+
 # Patch proofs need the standalone model, but no freshly translated writer.
 reference_patches() {
     reference_model
     patch_fields
     patch_comparisons
+    patch_storage
     patch_windows
+    patch_mutation
+    patch_validation
+    patch_candidates
     patch_cuts
 }
 
@@ -1599,7 +1864,7 @@ wire_and_backend() {
 reference_suite() {
     # Start the long dispatcher and symbol translations first. They write
     # disjoint files under fresh/ and share Cargo's locked target directory.
-    # Join all producers before any proof imports their generated modules.
+    # Join both groups before checking the proofs that combine their results.
     mkdir "$out/fresh"
     run_wave fresh_extract target_extract reference_patches repair "$@" \
         binding target_readers target_lookup target_relocations

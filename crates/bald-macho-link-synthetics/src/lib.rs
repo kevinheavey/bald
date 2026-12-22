@@ -141,6 +141,8 @@ pub struct SyntheticRequest<'a> {
     pub local_got_names: &'a [NameId],
     pub commons: &'a FxHashMap<NameId, CommonDefinition>,
     pub thumb_tails: Vec<NameId>,
+    /// Bytes of ARM/Thumb veneers for local branches, after `thumb_tails`.
+    pub interwork_size: usize,
     pub stub_size: usize,
     pub arch: Arch,
     pub got_const: bool,
@@ -235,6 +237,7 @@ pub fn add(request: SyntheticRequest<'_>) -> Result<SyntheticSections> {
         commons,
         stub_size,
         thumb_tails,
+        interwork_size,
         arch,
         got_const,
         unwind: UnwindCounts { entries: cu_entry_count, lsdas: cu_lsda_count },
@@ -266,7 +269,7 @@ pub fn add(request: SyntheticRequest<'_>) -> Result<SyntheticSections> {
                 got_const && (!got_names.is_empty() || !local_got_names.is_empty() || incremental)
             }
             ("__DATA", "__thread_ptrs") => !tlvp_names.is_empty(),
-            ("__TEXT", "__thumb_thunks") => !thumb_tails.is_empty(),
+            ("__TEXT", "__thumb_thunks") => !thumb_tails.is_empty() || interwork_size != 0,
             ("__TEXT", "__stubs") => !stub_names.is_empty() || incremental,
             ("__TEXT", "__unwind_info") => cu_entry_count != 0 && !no_unwind_info,
             _ => false,
@@ -371,13 +374,14 @@ pub fn add(request: SyntheticRequest<'_>) -> Result<SyntheticSections> {
     );
     let tails = add_section_if(
         out_secs,
-        !thumb_tails.is_empty(),
+        !thumb_tails.is_empty() || interwork_size != 0,
         section(
             "__TEXT",
             "__thumb_thunks",
             S_REGULAR | S_ATTR_PURE_INSTRUCTIONS | S_ATTR_SOME_INSTRUCTIONS,
             2,
-            table_size(thumb_tails.len(), bald_macho_arm::THUMB_TAIL_SIZE, "Thumb tail veneers")?,
+            table_size(thumb_tails.len(), bald_macho_arm::THUMB_TAIL_SIZE, "Thumb tail veneers")?
+                + interwork_size as u64,
         ),
     );
     let got_slots =

@@ -52,6 +52,16 @@ pub fn reports_reading_inputs(args: &Args<'_>) -> bool {
         || args.pe.lto_tuning.save_temps.is_some()
 }
 
+/// The automatic driver takes Mach-O options before it knows the format. The
+/// Mach-O driver prints their warnings itself; print them for other formats.
+pub fn warn_macho_options(diagnostics: &Diagnostics, args: &Args<'_>, input_format: InputFormat) {
+    if input_format != InputFormat::Macho {
+        for warning in &args.macho.warnings {
+            diagnostics.warn(format_args!("{warning}"));
+        }
+    }
+}
+
 /// Check switches that only make sense for the detected input format.
 pub fn validate_format_options(args: &Args<'_>, input_format: InputFormat) -> bald_error_core::Result<()> {
     if input_format != InputFormat::Macho

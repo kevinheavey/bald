@@ -1336,8 +1336,11 @@ fn a_unit_a_patch_added_follows_data_that_moves() {
     let inputs = build("aaaaaaa", &[main, ("unita", &first)]);
     expect_route(link(&t, &inputs, false).1, "full");
     // `fc` moves to a unit that is new, which holds g8's address.
-    let c = ("unitc", "#include <stdio.h>\nextern long g8;\nconst long *g25 = &g8;\n\
-                       void fc(void) { printf(\"g25 %ld\\n\", *g25); }\n");
+    let c = (
+        "unitc",
+        "#include <stdio.h>\nextern long g8;\nconst long *g25 = &g8;\n\
+                       void fc(void) { printf(\"g25 %ld\\n\", *g25); }\n",
+    );
     let inputs = build("bbbbbbb", &[main, ("unita", &a("", "")), c]);
     relink_and_compare(&t, &inputs, "replace");
     // g8's section grows, and moves.
@@ -1360,7 +1363,9 @@ fn rlibs_that_change_order_keep_their_initializers_in_link_order() {
         let _ = std::fs::remove_file(t.path("cache"));
         let ctor = |word: &str| {
             if ctors {
-                format!("#include <stdio.h>\n__attribute__((constructor)) static void init(void) {{ puts(\"{word}\"); }}\n")
+                format!(
+                    "#include <stdio.h>\n__attribute__((constructor)) static void init(void) {{ puts(\"{word}\"); }}\n"
+                )
             } else {
                 String::new()
             }
@@ -6146,4 +6151,81 @@ syscall
             }
         }
     }
+}
+
+const PRINTS_WORD: &str =
+    "#include <stdio.h>\nextern long word; int main(void) { printf(\"%ld\\n\", word); return 0; }\n";
+
+/// A constant in data merged with other objects' is in no range of its
+/// object, which looked as if another object defined it: a weak definition
+/// in its place, or none, left its readers with the old value.
+#[test]
+fn a_constant_leaving_merged_data_is_read_where_it_is_now() {
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let merged = "__asm__(\".section .rodata.cst8,\\\"aM\\\",@progbits,8\\n.globl word\\n.type word,@object\\n\
+                  .size word,8\\nword: .quad 7\\n.text\\n\");\nint own(void) { return 1; }\n";
+    let other = "__attribute__((weak)) long word = 8; int other(void) { return 2; }\n";
+    let main = t.pie("main.c", PRINTS_WORD);
+    let inputs = [main, t.pie("a.c", merged), t.pie("b.c", other)];
+    for edit in ["__attribute__((weak)) long word = 9; int own(void) { return 1; }\n", "int own(void) { return 1; }\n"]
+    {
+        t.pie("a.c", merged);
+        link(&t, &inputs, false);
+        assert_eq!(stdout(&t.path("out"), &[]), "7\n");
+        t.pie("a.c", edit);
+        let (out, log) = link(&t, &inputs, false);
+        let (fresh, _) = link(&t, &inputs, true);
+        assert_eq!(stdout(&out, &[]), stdout(&fresh, &[]), "{edit}: {log}");
+        assert_ne!(stdout(&out, &[]), "7\n", "{edit}: {log}");
+    }
+}
+
+/// The image's copy of a shared library's variable gives way to any
+/// definition in the program, even a weak one, and a COMMON to an
+/// initialized one of the library's once no weak definition interrupts it.
+#[test]
+fn a_librarys_variable_is_bound_again_when_weak_definitions_come_and_go() {
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let library = t.pie("lib.c", "long word = 90; long shared = 91;\n");
+    let so = t.path("libword.so");
+    let rpath = format!("-Wl,-rpath,{}", t.path("").display());
+    checked_log(driver(&t, "cc").args(["-shared", "-nostdlib", "-o"]).arg(&so).arg(library));
+    let compile = |t: &mut TestDir, name: &str, source: &str| t.obj(name, source, &["-O0", "-fno-pie", "-fcommon"]);
+    let main = compile(
+        &mut t,
+        "main.c",
+        "#include <stdio.h>\nextern long word, shared; int main(void) { printf(\"%ld %ld\\n\", word, shared); return 0; }\n",
+    );
+    let common = compile(&mut t, "common.c", "long shared; int common(void) { return 1; }\n");
+    let plain = "int edited(void) { return 1; }\n";
+    let weak = "__attribute__((weak)) long word = 5, shared = 6; int edited(void) { return 1; }\n";
+    let edited = compile(&mut t, "edited.c", plain);
+    let inputs = [main, common, edited, so];
+    let flags = ["-no-pie", rpath.as_str()];
+    driver_relink(&t, &flags, "out", "out", &inputs);
+    for source in [weak, plain, weak, plain] {
+        compile(&mut t, "edited.c", source);
+        let log = driver_relink(&t, &flags, "out", "out", &inputs);
+        driver_relink(&t, &flags, "out", "fresh", &inputs);
+        assert_eq!(stdout(&t.path("out"), &[]), stdout(&t.path("fresh"), &[]), "{source}: {log}");
+    }
+}
+
+/// A definition nothing uses leaves no trace in the image once collected,
+/// but a full link still finds a second strong one of its name.
+#[test]
+fn a_second_definition_of_a_collected_name_is_a_duplicate() {
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let main = t.pie("main.c", "int main(void) { return 0; }\n");
+    let source = |weak: &str| format!("{weak} int unused(void) {{ return 2; }}\nint own(void) {{ return 3; }}\n");
+    let inputs =
+        [main, t.pie("a.c", "int unused(void) { return 1; }\n"), t.pie("b.c", &source("__attribute__((weak))"))];
+    link(&t, &inputs, false);
+    t.pie("b.c", &source(""));
+    let out = pie_command(&t, "out", &[], &inputs).env("BALD_INTERNAL_REPLACE_SPACING", "0").output().unwrap();
+    let log = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success() && log.contains("unused"), "{log}");
+    // Moved from one to the other, it is defined once.
+    t.pie("a.c", "int was(void) { return 1; }\n");
+    link(&t, &inputs, false);
 }

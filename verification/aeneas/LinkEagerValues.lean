@@ -54,7 +54,7 @@ theorem by_globals (mode : GlobalValue.Mode) (l : Layout)
   | none => rfl
   | some word =>
     obtain ⟨g,slot,run,chosen⟩ := res.slot i word hit
-    have small : word.val.length < 2^32 := chosen.length ▸ g.name_len.bv.isLt
+    have small : word.val.length < 2^32 := chosen.length ▸ g.name.len.bv.isLt
     rw [slot]
     exact congrArg some (from_global mode l run small)
 

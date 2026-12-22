@@ -70,6 +70,21 @@ theorem Released.survivor (h : Released st key gen alive next)
   have kept := ((discover_sound h.walk).exact _).mpr reach
   exact ⟨h.members.mpr ⟨f,mem,kept,rfl⟩,rfl,rfl,rfl⟩
 
+/-- Losing the first mapping cannot introduce an unrelated list in its
+place. In particular an old caller does not inherit the new first group. -/
+theorem Released.inherited (h : Released st key gen alive next)
+    (mem : f ∈ st.frames) (live : f.key ∈ next.keys) {g : Group c} (external : f.key ∉ g.search) :
+    f.trim alive ∈ next.frames ∧
+      (g ∈ (f.trim alive).locals ↔ g ∈ f.locals ∧ g.key ∈ next.keys) := by
+  have different : g ≠ f.home.replacement := by
+    rintro rfl
+    exact external f.home.replacement.self
+  have named : g.key ≠ [] := (c.compatible _ g.present).2.2
+  refine ⟨(h.survivor mem live).1,?_⟩
+  rw [f.trimmed,h.remaining]
+  simp [different,State.live,named,(discover_sound h.walk).exact]
+  exact fun _ => Iff.rfl
+
 /-- Closing the final handle retains a NODELETE mapping, including
 its generation and every already bound relocation word. -/
 theorem Released.permanent (h : Released st key gen alive next)

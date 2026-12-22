@@ -175,3 +175,175 @@ fn seeded_alias_cycles_keep_gnu_assignment_order_and_unseeded_cycles_fail() {
         assert!(stderr.contains("undefined or cyclic"), "{stderr}");
     }
 }
+
+/// `--defsym heap=end --defsym top=heap+0x1000`, as embedded links set up a
+/// heap. GNU ld evaluates the options in order; ld.lld declares them all first.
+#[test]
+fn a_defsym_expression_reads_an_alias_of_a_linker_made_or_common_symbol() {
+    let t = bald_test_support_host_tools::asm_links::AsmLinks::new();
+    let object = t.obj("o", ".globl _start\n_start: ret\n.comm shared,16,8\n.data\n.quad 1\n.bss\n.zero 8\n");
+    let value = |name: &str| {
+        let symbols = t.readelf("-sW");
+        let line = symbols.lines().find(|line| line.split_whitespace().last() == Some(name)).unwrap();
+        u64::from_str_radix(line.split_whitespace().nth(1).unwrap(), 16).unwrap()
+    };
+    for driver in ["ld.bfd", "ld.lld"] {
+        for target in ["end", "shared", "__bss_start"] {
+            let alias = format!("--defsym=heap={target}");
+            for expression in ["heap+0x1000", "DEFINED(heap) ? heap+0x1000 : 5"] {
+                let top = format!("--defsym=top={expression}");
+                t.link_ok(&t.bald(driver), &[&alias, &top, &object]);
+                assert_eq!(value("top"), value("heap") + 0x1000, "{driver} {target} {expression}");
+                if target == "shared" {
+                    assert_eq!(value("heap"), value("shared"), "{driver}");
+                }
+            }
+            // Read before it is assigned.
+            t.link_ok(&t.bald(driver), &["--defsym=top=DEFINED(heap) ? 7 : 5", &alias, &object]);
+            assert_eq!(value("top"), if driver == "ld.bfd" { 5 } else { 7 }, "{driver} {target}");
+        }
+    }
+}
+
+/// GNU ld drops an empty `.data` with its `-Tdata` address: what follows
+/// neither moves there (a huge file) nor makes the link fail as overlapping.
+#[test]
+fn an_empty_section_does_not_apply_its_address_in_an_unpaged_link() {
+    let t = bald_test_support_host_tools::asm_links::AsmLinks::new();
+    let object =
+        t.obj("o", ".globl _start\n_start: ret\n.data\n.section .extra,\"aw\"\n.globl extra\nextra: .quad 1\n");
+    for magic in ["-n", "-N"] {
+        t.link_ok(&t.bald("ld.bfd"), &[magic, &object]);
+        let unplaced = t.symbol_value("extra");
+        for address in ["-Tdata=0x10000", "-Tdata=0x800000"] {
+            t.link_ok(&t.bald("ld.bfd"), &[magic, address, &object]);
+            assert_eq!(t.symbol_value("extra"), unplaced, "{magic} {address}");
+        }
+    }
+}
+
+/// GNU ld pads inside an output placed at an address its inputs are more
+/// aligned than, also beside an assignment or an INSERT script.
+#[test]
+fn an_unaligned_section_address_keeps_input_alignment_beside_assignments() {
+    let t = bald_test_support_host_tools::asm_links::AsmLinks::new();
+    let source = "_start: ret\n.p2align 6\n.globl _start,code,data,zero\ncode: ret\n.data\n.byte 1\n.p2align 6\n\
+                  data: .quad 1\n.bss\n.zero 1\n.p2align 6\nzero: .zero 8\n";
+    let object = t.obj("o", source);
+    t.write("insert.ld", "SECTIONS { .other : { *(.other) } } INSERT AFTER .data;");
+    let script = t.path("insert.ld");
+    let script = script.to_str().unwrap();
+    for extra in [&["--defsym=top=_start+1"][..], &["--defsym=top=end+1"], &["-T", script], &[]] {
+        for (option, symbol) in [("-Ttext=0x500010", "code"), ("-Tdata=0x500010", "data"), ("-Tbss=0x500010", "zero")] {
+            for magic in ["-znorelro", "-N"] {
+                let args: Vec<_> = extra.iter().copied().chain([option, magic, &object]).collect();
+                t.link_ok(&t.bald("ld.bfd"), &args);
+                assert_eq!(t.symbol_value(symbol), 0x500080, "{extra:?} {option} {magic}");
+            }
+        }
+    }
+}
+
+/// With an address for every segment, the lowest one carries the headers.
+#[test]
+fn a_rodata_segment_address_below_placed_text_carries_the_headers() {
+    let t = bald_test_support_host_tools::asm_links::AsmLinks::new();
+    let object = t.obj("o", ".globl _start,data\n_start: ret\n.data\ndata: .quad 1\n");
+    for (address, base) in [("0x400000", 0x3f_f000), ("0x410000", 0x40_f000), ("0x300000", 0x2f_f000)] {
+        let segment = format!("-Trodata-segment={address}");
+        t.link_ok(&t.bald("ld.bfd"), &["-Ttext=0x500000", &segment, &object]);
+        assert_eq!(t.symbol_value("_start"), 0x500000);
+        assert_eq!(t.symbol_value("data"), base + 0x1000);
+        let headers = t.readelf("-lW");
+        let first = headers.lines().find(|line| line.trim_start().starts_with("LOAD")).unwrap();
+        assert!(first.contains(&format!("0x{base:016x}")), "{headers}");
+    }
+}
+
+/// Merged constants move with the padding before an unaligned address's
+/// inputs, once: a second shift put them off their alignment.
+#[test]
+fn merged_constants_stay_aligned_after_an_unaligned_rodata_address() {
+    let t = bald_test_support_host_tools::asm_links::AsmLinks::new();
+    let object = t.obj(
+        "o",
+        ".globl _start\n_start: movdqa .Lc(%rip),%xmm0\nmovq %xmm0,%rdi\nsub $7,%edi\n\
+         movdqa plain(%rip),%xmm1\nmov $60,%eax\nsyscall\n\
+         .section .rodata,\"a\"\n.balign 32\nplain: .quad 9,10\n\
+         .section .rodata.cst16,\"aM\",@progbits,16\n.balign 16\n.Lc: .quad 7,8\n\
+         .section .rodata.b,\"a\"\n.balign 32\n.quad 5\n.section after,\"a\"\n.quad 1\n",
+    );
+    for address in ["0x700000", "0x700008", "0x700010"] {
+        let start = format!("--section-start=.rodata={address}");
+        for extra in [&[][..], &["--defsym=q=_start+4"]] {
+            let flags: Vec<&str> = extra.iter().copied().chain([start.as_str(), object.as_str()]).collect();
+            t.link_ok(&t.bald("ld.bfd"), &flags);
+            run(&t.path("out"));
+        }
+    }
+}
+
+/// Data placed below the image base keeps its RELRO range and the headers it
+/// leads when a later address moves the segments before it down.
+#[test]
+fn lowering_leading_segments_leaves_relro_and_headers_of_low_data() {
+    let t = bald_test_support_host_tools::asm_links::AsmLinks::new();
+    let object = t.obj(
+        "o",
+        ".globl _start\n_start: .cfi_startproc\nret\n.cfi_endproc\n\
+         .section .note.a,\"a\",@note\n.long 0,0,1\n.section .rodata,\"a\"\n.quad 2\n\
+         .section .data.rel.ro,\"aw\"\n.globl ro\nro: .quad _start\n.data\n.quad __ehdr_start\n",
+    );
+    t.link_ok(
+        &t.bald("ld.bfd"),
+        &[
+            "-pie",
+            "-znow",
+            "-zrelro",
+            "-Ttext-segment=0xa00000",
+            "--section-start=.eh_frame=0x800100",
+            "--section-start=.rodata=0x900000",
+            &object,
+        ],
+    );
+    let headers = t.readelf("-lW");
+    let field = |line: &str, index: usize| {
+        u64::from_str_radix(line.split_whitespace().nth(index).unwrap().trim_start_matches("0x"), 16).unwrap()
+    };
+    let relro = headers.lines().find(|line| line.trim_start().starts_with("GNU_RELRO")).unwrap();
+    let ro = t.symbol_value("ro");
+    assert!((field(relro, 2)..field(relro, 2) + field(relro, 5)).contains(&ro), "{ro:#x}\n{headers}");
+    let first = headers.lines().find(|line| line.trim_start().starts_with("LOAD")).unwrap();
+    assert_eq!((field(first, 1), field(first, 2)), (0, t.symbol_value("__ehdr_start")), "{headers}");
+}
+
+/// LLD only leaves its default layout for a SECTIONS command: a computed
+/// `--defsym` or an assignment script moves no section and no segment.
+#[test]
+fn assignments_do_not_change_lld_segments_of_placed_sections() {
+    let t = bald_test_support_host_tools::asm_links::AsmLinks::new();
+    let object = t.obj(
+        "o",
+        ".globl _start\n_start: ret\n.section .rodata,\"a\"\n.quad 2\n\
+         .section .data.rel.ro,\"aw\"\n.quad _start\n\
+         .section .init_array,\"aw\",@init_array\n.quad _start\n.data\n.quad 3\n",
+    );
+    t.write("assign.ld", "q = _start + 4;\n");
+    let script = t.path("assign.ld").display().to_string();
+    for starts in [
+        &["--section-start=.data.rel.ro=0x480000"][..],
+        &["-Ttext=0x600000"],
+        &["-Tdata=0x300000", "-Ttext=0x700008"],
+        &["--section-start=.rodata=0x100000"],
+        &["-Tdata=0x1000"],
+    ] {
+        let headers = |assignment: &str| {
+            let flags: Vec<&str> = starts.iter().copied().chain([assignment, object.as_str()]).collect();
+            t.link_ok(&t.bald("ld.lld"), &flags);
+            t.readelf("-lW")
+        };
+        let plain = headers("--defsym=q=_start");
+        assert_eq!(headers("--defsym=q=_start+4"), plain, "{starts:?}");
+        assert_eq!(headers(&script), plain, "{starts:?}");
+    }
+}

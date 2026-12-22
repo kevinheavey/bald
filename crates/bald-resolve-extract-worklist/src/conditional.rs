@@ -41,7 +41,7 @@ impl<'link, 'table> References<'link, 'table> {
                 continue;
             };
             for (index, &entry) in seed.queue().iter().enumerate() {
-                if entry.expression {
+                if entry.expression || !keeps_seed(lazy, &entry) {
                     continue;
                 }
                 let providers = shadows.conditional_for(&entry, source, lazy.order());
@@ -71,6 +71,8 @@ impl<'link, 'table> References<'link, 'table> {
             scan.script_events(keys, events);
         }
     }
+    /// Queue the references no kept library answers. Say whether there were
+    /// any, and whether another member than their own had answered some.
     #[inline(never)]
     pub fn release<T: ExtractionInput<'link>>(
         &mut self,
@@ -80,10 +82,9 @@ impl<'link, 'table> References<'link, 'table> {
         want_why: bool,
         worklist: &mut Worklist<'link, 'table>,
         demand_live: Option<&[bool]>,
-    ) -> bool {
-        self.pending.retain(|item| keeps_seed(worklist.lazy, &item.entry));
+    ) -> (bool, bool) {
         if self.pending.is_empty() {
-            return false;
+            return (false, false);
         }
         // Ordinary links first drain newly selected members; a replay already has
         // that proof and releases referrers before later weak archive definitions.
@@ -97,13 +98,18 @@ impl<'link, 'table> References<'link, 'table> {
             &mut self.scan,
         );
         let active = |file| kept[self.libraries.binary_search(&file).unwrap()];
-        let mut released = false;
+        let (mut released, mut missed) = (false, false);
         self.pending.retain(|item| {
             if item.providers.iter().copied().any(active) {
                 return false;
             }
+            let answered = !keeps_seed(worklist.lazy, &item.entry);
             if item.conditional_source && !active(item.source) {
-                return true;
+                return !answered;
+            }
+            if answered {
+                missed |= !worklist.live[item.entry.target()];
+                return false;
             }
             worklist.queue.push(item.entry);
             if want_why {
@@ -112,6 +118,6 @@ impl<'link, 'table> References<'link, 'table> {
             released = true;
             false
         });
-        released
+        (released, missed)
     }
 }

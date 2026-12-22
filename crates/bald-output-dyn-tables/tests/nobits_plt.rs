@@ -5,6 +5,7 @@ use bald_input_types::{DynamicSymbolId, GlobalId};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_types::{DynsymMap, PltSections};
 use bald_output_dyn_tables::plt::{PltLayout, write};
+use bald_parallel_write::image::ImageMut;
 
 fn section(name: &[u8], at: u64, address: u64, size: u64) -> OutputSection {
     OutputSection {
@@ -112,7 +113,7 @@ fn each_omitted_stream_preserves_all_backed_streams_on_every_architecture() {
                 thunk_targets: &[],
             };
             let mut expected = vec![0xa5; 4096];
-            write(&mut expected, arch, &sections, true, layout).unwrap();
+            write(&mut ImageMut::new(&mut expected), arch, &sections, true, layout).unwrap();
             for mask in 1..8 {
                 for discarded in [false, true] {
                     let mut selected = sections.clone();
@@ -126,7 +127,7 @@ fn each_omitted_stream_preserves_all_backed_streams_on_every_architecture() {
                         }
                     }
                     let mut actual = vec![0xa5; 4096];
-                    write(&mut actual, arch, &selected, true, layout).unwrap();
+                    write(&mut ImageMut::new(&mut actual), arch, &selected, true, layout).unwrap();
                     for i in 0..3 {
                         if selected[i].is_nobits() {
                             continue;

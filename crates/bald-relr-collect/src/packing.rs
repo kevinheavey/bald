@@ -11,7 +11,7 @@ fn check(shift: u8, offset: u8, removed: u8, natural: u64, cap: Option<u64>, nar
     let base = 0x1000 + u64::from(shift);
     let mut output = section(b".data", SHF_ALLOC, SHT_PROGBITS, 1024, 8, 0x1000);
     if let Some(align) = cap {
-        output.script_input_policy.cap_subalign(align);
+        output.script_input_policy.set_subalign(Some(align));
     }
     let edits = SectionDels::try_new(vec![(0, u32::from(removed))]).unwrap();
     let mapped = edits.remap(InputOffset(u64::from(offset))).get();

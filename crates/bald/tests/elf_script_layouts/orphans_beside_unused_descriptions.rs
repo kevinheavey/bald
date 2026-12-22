@@ -1,0 +1,123 @@
+//! Where orphans go beside descriptions no input file feeds, and which
+//! `MEMORY` region the default layout's sections enter, against GNU ld 2.44
+//! and LLD 23.1.5.
+#![cfg(target_os = "linux")]
+
+use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_base::elf_tools::readelf_stdout;
+
+const SOURCE: &str = ".globl _start\n.text\n_start: ret\n.section .text.hot,\"ax\"\nnop\n\
+    .section .rodata,\"a\"\n.quad 1\n.section .extra,\"a\"\n.quad 2\n.data\n.quad 3\n\
+    .bss\n.zero 8\n.section .bss.y,\"aw\",@nobits\n.zero 8\n\
+    .section .note.GNU-stack,\"\",@progbits\n";
+
+/// The addresses of the output's allocated sections, in order, then those of
+/// its absolute and defined symbols.
+fn link(flavor: &str, script: &str, options: &[&str]) -> Option<Vec<(String, u64)>> {
+    let mut t = TestDir::x86_64_quiet()?;
+    t.add_source("a.s", SOURCE);
+    let script = t.write("s.ld", script);
+    let mut arguments = vec!["-flavor", flavor, "-T", script.to_str().unwrap()];
+    arguments.extend(options);
+    let (image, output) = t.link(&arguments);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let hex = |field: &str| u64::from_str_radix(field, 16).unwrap();
+    let mut found: Vec<_> = readelf_stdout(&["-SW"], &image)
+        .lines()
+        .filter_map(|line| {
+            let fields: Vec<_> = line.split_once("] ")?.1.split_whitespace().collect();
+            (fields.len() > 7 && fields[6].contains('A')).then(|| (fields[0].to_owned(), hex(fields[2])))
+        })
+        .collect();
+    found.extend(readelf_stdout(&["-sW"], &image).lines().filter_map(|line| {
+        let fields: Vec<_> = line.split_whitespace().collect();
+        (fields.len() == 8 && fields[3] == "NOTYPE").then(|| (fields[7].to_owned(), hex(fields[1])))
+    }));
+    Some(found)
+}
+
+fn at(found: &[(String, u64)], name: &str) -> u64 {
+    found.iter().find(|entry| entry.0 == name).unwrap_or_else(|| panic!("no {name}: {found:x?}")).1
+}
+
+/// LLD removes an empty description that only a `KEEP` or an unreferenced
+/// `PROVIDE` fills, so the symbol behind it still ends the code: startup code
+/// copies `.data` from `_etext`, and an orphan before it shifted every byte.
+#[test]
+fn lld_symbols_after_a_removed_description_stay_before_orphans() {
+    for body in ["KEEP(*(.unused))", "PROVIDE_HIDDEN(first = .); KEEP(*(.unused)) PROVIDE_HIDDEN(last = .);"] {
+        let script = format!(
+            "SECTIONS {{ . = 0x10000; .text : {{ *(.text) }} .unused : {{ {body} }} _etext = .;
+             .data : {{ *(.data) }} }}"
+        );
+        let Some(found) = link("ld.lld", &script, &[]) else { return };
+        assert_eq!(at(&found, "_etext"), at(&found, ".text") + 1, "{body}: {found:x?}");
+        assert_eq!(at(&found, ".text.hot"), at(&found, "_etext"), "{body}: {found:x?}");
+    }
+}
+
+/// LLD makes `.comment` and the symbol and string tables itself, so naming one
+/// last keeps orphans before the assignments ahead of it even when no input
+/// has such a section. `-s` leaves no symbol table to name.
+#[test]
+fn lld_orphans_stay_before_the_padding_ahead_of_a_linker_table() {
+    let cases = [
+        (".comment", &[][..], true),
+        (".symtab", &[], true),
+        (".strtab", &[], true),
+        (".shstrtab", &[], true),
+        (".symtab", &["-s"], false),
+        (".shstrtab", &["-s"], true),
+        (".stab", &[], false),
+    ];
+    for (name, options, before) in cases {
+        let script = format!(
+            "SECTIONS {{ .text : {{ *(.text .text.hot) }} .data : {{ *(.data) }} .bss : {{ *(.bss) }}
+             . = ALIGN(0x10000); _end = .; {name} 0 : {{ *({name}) }} }}"
+        );
+        let Some(found) = link("ld.lld", &script, options) else { return };
+        assert_eq!(at(&found, ".bss.y") < 0x10000, before, "{name} {options:?}: {found:x?}");
+    }
+}
+
+/// GNU ld gives its own unused `.got` the flags of data, so `.data` follows it
+/// rather than sharing the page of code before the alignment. An empty
+/// `.sdata` is small data: no anchor for `.data`, but one for `.bss`.
+#[test]
+fn gnu_writable_orphans_search_the_flags_of_unused_tables() {
+    for (table, data, bss) in [(".got", 0x2000, 0x2008), (".sdata", 0x1012, 0x2000), (".got.plt", 0x1012, 0x2000)] {
+        let script =
+            format!("SECTIONS {{ . = 0x1000; .text : {{ *(.text) }} . = ALIGN(0x1000); {table} : {{ *({table}) }} }}");
+        let Some(found) = link("ld.bfd", &script, &[]) else { return };
+        assert_eq!((at(&found, ".data"), at(&found, ".bss")), (data, bss), "{table}: {found:x?}");
+    }
+}
+
+const REGIONS: &str = "MEMORY { ROM (rx) : ORIGIN = 0x400000, LENGTH = 1M  RAM (rw) : ORIGIN = 0x600000, LENGTH = 1M }";
+
+/// To LLD only SECTIONS replaces the default layout: with `MEMORY` alone a
+/// static glibc program still needs its merged `.init_array` and mapped
+/// headers, and each section enters the region its flags select.
+#[test]
+fn lld_memory_alone_keeps_the_default_layout() {
+    let Some(found) = link("ld.lld", REGIONS, &[]) else { return };
+    assert!(found.iter().all(|entry| entry.0 != ".text.hot" && entry.0 != ".bss.y"), "{found:x?}");
+    assert_eq!(at(&found, ".text") >> 20, 4, "{found:x?}");
+    assert_eq!(at(&found, ".rodata") >> 20, 4, "{found:x?}");
+    assert_eq!(at(&found, ".data"), 0x600000, "{found:x?}");
+    assert_eq!(at(&found, ".bss"), 0x600008, "{found:x?}");
+}
+
+/// Beside INSERT, a default section continues only a region a description
+/// before it names with `>`, not one another section's flags selected.
+#[test]
+fn lld_default_sections_beside_insert_choose_regions_by_flags() {
+    for (region, extra) in [("", 4), (">RAM", 6)] {
+        let script = format!("{REGIONS}\nSECTIONS {{ .ins : {{ *(.extra) }} {region} }} INSERT AFTER .data;");
+        let Some(found) = link("ld.lld", &script, &[]) else { return };
+        assert_eq!(at(&found, ".text") >> 20, 4, "{region}: {found:x?}");
+        assert_eq!(at(&found, ".data"), 0x600000, "{region}: {found:x?}");
+        assert_eq!(at(&found, ".ins") >> 20, extra, "{region}: {found:x?}");
+        assert_eq!(at(&found, ".bss") >> 20, 6, "{region}: {found:x?}");
+    }
+}

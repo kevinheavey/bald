@@ -24,6 +24,7 @@ def exactName (n : String) : Selector := {patterns := [.exact n]}
 inductive Action where
   | assign (name : String) (tree : Tree)
   | bytes (count : Nat) (tree : Tree)
+  | fill (pattern : Tree)
   | select (selector : Selector)
   | check (test : Tree)
   deriving Repr
@@ -40,6 +41,7 @@ structure Command where
   load : Option Tree := none
   loadBank : Option String := none
   minimum : Option Tree := none
+  subalign : Option Tree := none
   banks : List Region.Memory := []
   deriving Repr
 

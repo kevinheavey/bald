@@ -24,11 +24,10 @@ theorem selected (ok : prepare r = .ok j) {ms} (archive : r.members = .ok ms)
   retained_root ok archive slot read selectedFile sec nonempty alloc included
     (by simp [retainedFlag,array]) (.inl (by intro eq; simp [eq,LinkArrays.isArray] at array))
 
-theorem source (src : Origin inputs p idx b f s)
+private theorem raw_source {md} (read : readPart idx b .reference f md s = .ok (some (p,[])))
     (evidence : LinkArrays.isArray s.kind ∨ (LinkArrays.family p.name).isSome) :
     ∃ k, LinkArrays.family p.name = some k ∧ (k.kind = s.kind ∨ s.kind = 1 ∧ (LinkArrays.legacy p.name).isSome) ∧
       p.size % 8 = 0 ∧ p.alignment = 8 ∧ p.flags &&& outputMask = 3 ∧ p.zeroFill = false := by
-  obtain ⟨_,_,read⟩ := src.2.2.2.2.2.2.2.1
   unfold readPart partFrom at read
   split at read
   · simp [pure,Except.pure] at read
@@ -60,10 +59,20 @@ theorem source (src : Origin inputs p idx b f s)
   have file : s.kind ≠ 8 := by omega
   have ok := checked types
   simp [LinkArrays.valid,array,other,file,show (ReadMode.reference == .runtime) = false by rfl,
+    show (ReadMode.reference == .picRuntime) = false by rfl,
     show (ReadMode.reference == .pic) = false by rfl,
     show (ReadMode.reference == .certificate) = false by rfl,Option.any_eq_true] at ok
   simp [file,array]
   grind
+
+theorem source (src : Origin inputs p idx b f s)
+    (evidence : LinkArrays.isArray s.kind ∨ (LinkArrays.family p.name).isSome) :
+    ∃ k, LinkArrays.family p.name = some k ∧ (k.kind = s.kind ∨ s.kind = 1 ∧ (LinkArrays.legacy p.name).isSome) ∧
+      p.size % 8 = 0 ∧ p.alignment = 8 ∧ p.flags &&& outputMask = 3 ∧ p.zeroFill = false := by
+  obtain ⟨_,_,cs,q,read,rfl⟩ := src.2.2.2.2.2.2.2.1
+  obtain ⟨k,family,kind,size,alignment,flags,file⟩ := raw_source read evidence
+  refine ⟨k,family,kind,size,?_,flags,file⟩
+  simp [Part.realign,Part.subAlignment,family,alignment]
 
 private theorem trans (a b c : Part) : byPriority a b → byPriority b c → byPriority a c := by
   simp [byPriority]

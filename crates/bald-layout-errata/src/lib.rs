@@ -141,6 +141,10 @@ pub struct Patches {
 }
 
 impl Patches {
+    pub fn is_empty(&self) -> bool {
+        self.groups.is_empty()
+    }
+
     /// Record the sites of `layout` not yet patched. `false` means `layout`
     /// needs no further stub; otherwise `plan` places the stubs. The scan
     /// needs no binning, so a link without a site never keeps one.

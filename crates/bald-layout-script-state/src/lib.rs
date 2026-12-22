@@ -99,21 +99,24 @@ pub fn refresh_objsyms(objsyms: &mut FxHashMap<Vec<u8>, ObjSym>, placements: &[&
     for sym in objsyms.values_mut() {
         if let ObjSym::Sec { sec, off, input, val } = sym
             && let Some(p) = placements.get(input.file().index()).and_then(|file| file.get(input.section().index()))
-            && p.out_sec.output_section() == Some(*sec)
+            && let Some(output) = p.out_sec.output_section()
         {
+            // A CLASS spill moves inputs between outputs too.
+            *sec = output;
             *off = p.offset + *val;
         }
     }
 }
 /// Script merge offsets follow the preceding pass's replayed block bases.
-pub fn refresh_merged_symbols(symbols: &mut FxHashMap<Vec<u8>, ObjSym>, bases: &[(u32, u64)]) {
+pub fn refresh_merged_symbols(symbols: &mut FxHashMap<Vec<u8>, ObjSym>, bases: &[(u32, OutputSectionId, u64)]) {
     if bases.is_empty() {
         return;
     }
     for symbol in symbols.values_mut() {
-        if let ObjSym::Merged { block: Some(block), base, off, .. } = symbol
-            && let Some((_, next)) = bases.iter().find(|(id, _)| id == block)
+        if let ObjSym::Merged { block: Some(block), base, off, sec } = symbol
+            && let Some((_, output, next)) = bases.iter().find(|(id, ..)| id == block)
         {
+            *sec = *output;
             *off = off.wrapping_sub(*base).wrapping_add(*next);
             *base = *next;
         }
@@ -453,7 +456,10 @@ impl BaseEnv for LayoutEnv<'_> {
             );
         }
         if bald_layout_script_loadaddr::own_body(self.sc.lld, scope, name, &|i| self.outsecs[i].name.as_ref() == name) {
-            return self.prev.get(name).map(|s| s.load_address).or_else(|| self.placed_section(name).map(|o| o.addr));
+            // A description no input matched still has an address in its body.
+            return (self.prev.get(name).map(|s| s.load_address))
+                .or_else(|| self.placed_section(name).map(|o| o.addr))
+                .or_else(|| self.empty.load_addresses.get(name).copied());
         }
         if self.relocatable && self.sc.lld {
             return self.section(name).map(|(address, _)| address);
@@ -891,8 +897,9 @@ impl PassInputs<'_> {
         if (prior.1.is_some() || prior.2.is_some()) && self.empty_backend_orphan(output) {
             prior
         } else if stripped && self.ignored_empty_address(output) {
-            let ignored = ignored.or(Some(before));
-            (current.0, ignored, ignored)
+            // The next section resumes where a removed predecessor began;
+            // assignments still see the counter that one left.
+            (current.0, ignored.or(Some(prior.0)), ignored.or(Some(before)))
         } else {
             current
         }

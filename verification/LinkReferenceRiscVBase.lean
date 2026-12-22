@@ -26,9 +26,23 @@ def baseChoice (allowGP : Bool) (j : Job) (l : Layout) (dest : Int) : Option (Na
   guard (decide (-2048 ≤ delta ∧ delta < 2048))
   return (3,delta)
 
-def anchored (j : Job) (hi lo : Fixup) :=
-  (lo.code == 24 || lo.code == 25) && (lo.winner j).any fun d =>
+private def matchesHigh (find : Nat → Option Defn) (hi lo : Fixup) :=
+  (lo.code == 24 || lo.code == 25) && (lo.key.bind find).any fun d =>
     d.sectionId == hi.owner && d.value == hi.offset
+
+def anchored (j : Job) (hi lo : Fixup) :=
+  matchesHigh (lookup j.source.input) hi lo
+
+/-- Reuse the surviving definition index for a full scan of low
+relocations. The specification still uses ordinary symbol lookup. -/
+def anchoredRows (j : Job) (rs : List Fixup) (hi : Fixup) :=
+  rs.filter (anchored j hi)
+
+private def indexedRows (j : Job) (rs : List Fixup) (hi : Fixup) :=
+  let index := winners j.source.input
+  rs.filter (matchesHigh index.find hi)
+
+@[csimp] theorem anchoredRows_indexed : anchoredRows = indexedRows := rfl
 
 def partner (j : Job) (hi lo : Fixup) :=
   if hi.code == 23 then anchored j hi lo && lo.addend == 0
@@ -47,6 +61,15 @@ def frameAdvance (j : Job) (r : Fixup) :=
 def incoming (j : Job) (rs : List Fixup) :=
   (rs.filter fun r => !frameAdvance j r).flatMap Fixup.terms
 
+def refersTo (j : Job) (ts : List Term) (test : Term → Defn → Bool) :=
+  ts.any fun t => (t.winner j).any (test t)
+
+private def indexedReferences (j : Job) (ts : List Term) (test : Term → Defn → Bool) :=
+  let index := winners j.source.input
+  ts.any fun t => ((t.operand.map Ref.key).bind index.find).any (test t)
+
+@[csimp] theorem refersTo_indexed : refersTo = indexedReferences := rfl
+
 /-- A separate entry into a low instruction can supply a different
 register value. Check the entry, function definitions and all live
 operands, including section symbols with an explicit addend. For a
@@ -56,7 +79,7 @@ def alternateEntry (j : Job) (rs : List Fixup) (owner off : Nat) (width := 4) : 
   inside j.start.sectionId j.start.value ||
     (j.source.input.regular.any fun o => o.defs.any fun d =>
       d.kind == 2 && inside d.sectionId d.value) ||
-    (incoming j rs).any fun t => (t.winner j).any fun d =>
+    refersTo j (incoming j rs) fun t d =>
       inside d.sectionId (↑d.value + if t.code == 41 then 0 else t.addend)
 
 /-- GCC can schedule saves of ra and callee-saved registers after

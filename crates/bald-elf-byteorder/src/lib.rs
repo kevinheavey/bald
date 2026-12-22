@@ -16,6 +16,8 @@
 
 #![forbid(unsafe_code)]
 
+use std::ops::{IndexMut, Range};
+
 /// Field widths of one ELF record, in declaration order. A width of 1 is a
 /// byte (nothing to swap); `e_ident` is sixteen of them.
 pub type Fields = &'static [u8];
@@ -208,7 +210,13 @@ pub fn read(bytes: &[u8], at: usize, width: usize, big: bool) -> Option<u64> {
 
 /// Store the low `width` bytes of `value` in the given order.
 #[inline]
-pub fn write(bytes: &mut [u8], at: usize, width: usize, big: bool, value: u64) {
+pub fn write(
+    bytes: &mut (impl IndexMut<Range<usize>, Output = [u8]> + ?Sized),
+    at: usize,
+    width: usize,
+    big: bool,
+    value: u64,
+) {
     let field = &mut bytes[at..at + width];
     let le = value.to_le_bytes();
     field.copy_from_slice(&le[..width]);

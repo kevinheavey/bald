@@ -81,7 +81,7 @@ pub(super) fn prepare<'i, 'a>(
             Ok(Pending { member, offset, disposition })
         })
         .collect::<Result<Vec<_>>>()?;
-    let names = if certify(index, &pending) {
+    let names = if certify(par, index, &pending) {
         None
     } else {
         anyhow::ensure!(index.validate(par).is_some(), "{path}: malformed GNU archive index");
@@ -89,38 +89,71 @@ pub(super) fn prepare<'i, 'a>(
     };
     Ok(Ready { pending, names })
 }
-fn certify(index: &Index<'_>, pending: &[Pending<'_>]) -> bool {
+/// Name tables from this size are compared on the pool.
+const PARALLEL: usize = 1 << 18;
+
+fn certify(par: &bald_par::Par, index: &Index<'_>, pending: &[Pending<'_>]) -> bool {
+    let pooled = index.bytes().len() >= PARALLEL && rayon::current_num_threads() > 1;
+    certify_on(pooled.then_some(par), index, pending)
+}
+fn certify_on(pool: Option<&bald_par::Par>, index: &Index<'_>, pending: &[Pending<'_>]) -> bool {
     let Some(groups) = index.groups() else {
         return false;
     };
-    let mut bytes = index.bytes();
-    for (offset, rows) in groups {
-        let Ok(at) = pending.binary_search_by_key(offset, |pending| pending.offset.get()) else {
-            return false;
-        };
+    let scanned = |offset: usize| {
+        let at = pending.binary_search_by_key(&offset, |pending| pending.offset.get()).ok()?;
         let record = &pending[at];
-        let Disposition::Scanned(scan) = &record.disposition else {
-            return false;
-        };
-        if scan.is_lto() {
-            return false;
+        match &record.disposition {
+            Disposition::Scanned(scan) if !scan.is_lto() => Some((record, scan)),
+            Disposition::Scanned(_) | Disposition::Excluded | Disposition::Unscanned => None,
         }
-        let Some(rest) = group(record, scan, bytes, rows.len()) else {
-            return false;
-        };
+    };
+    let mut bytes = index.bytes();
+    let Some(par) = pool else {
+        for (offset, rows) in groups {
+            let Some(rest) = scanned(*offset).and_then(|(record, scan)| group(record, scan, bytes, rows.len())) else {
+                return false;
+            };
+            bytes = rest;
+        }
+        // Each declared row consumed exactly one native non-NUL name and its
+        // NUL. Trailing bytes beyond the header count retain GNU's old treatment.
+        return true;
+    };
+    // A member's names are consecutive, so their lengths say where each
+    // member's part of the table starts.
+    let Some(lengths): Option<Vec<usize>> = par
+        .iter(groups)
+        .map(|(offset, _)| {
+            let (_, scan) = scanned(*offset)?;
+            Some(scan.symbols.lazy().iter().filter_map(defined).map(|name| name.len() + 1).sum())
+        })
+        .collect()
+    else {
+        return false;
+    };
+    let mut parts = Vec::with_capacity(groups.len());
+    for ((offset, rows), length) in groups.iter().zip(lengths) {
+        let Some((part, rest)) = bytes.split_at_checked(length) else { return false };
+        parts.push((*offset, rows.len(), part));
         bytes = rest;
     }
-    // Each declared row consumed exactly one native non-NUL name and its
-    // NUL. Trailing bytes beyond the header count retain GNU's old treatment.
-    true
+    par.iter(&parts).all(|&(offset, rows, part)| {
+        scanned(offset).and_then(|(record, scan)| group(record, scan, part, rows)).is_some_and(<[u8]>::is_empty)
+    })
+}
+/// The name an archive index lists for a symbol.
+fn defined<'a>(symbol: &LazySym<'a>) -> Option<&'a [u8]> {
+    match *symbol {
+        LazySym::Def(name) | LazySym::StrongDef(name) | LazySym::Common(name) => Some(name),
+        LazySym::StrongUndef(_) | LazySym::WeakUndef(_) => None,
+    }
 }
 #[inline(always)]
 fn group<'a>(record: &Pending<'_>, scan: &MemberScan<'_>, mut bytes: &'a [u8], expected: usize) -> Option<&'a [u8]> {
     let mut count = 0;
     for symbol in scan.symbols.lazy() {
-        let (LazySym::Def(name) | LazySym::StrongDef(name) | LazySym::Common(name)) = *symbol else {
-            continue;
-        };
+        let Some(name) = defined(symbol) else { continue };
         let (prefix, rest) = bytes.split_at_checked(name.len() + 1)?;
         let data = record.member.data;
         let start = name.as_ptr().addr().checked_sub(data.as_ptr().addr())?;
@@ -162,8 +195,15 @@ fn header() -> bald_input_archive::HeaderOffset {
 }
 
 #[cfg(test)]
+fn certify_alone(index: &Index<'_>, pending: &[Pending<'_>]) -> bool {
+    let serial = certify_on(None, index, pending);
+    assert_eq!(serial, bald_test_support_par::par(|par| certify_on(Some(par), index, pending)));
+    serial
+}
+
+#[cfg(test)]
 mod tests {
-    use super::{Disposition, Pending, certify, equal};
+    use super::{Disposition, Pending, certify_alone, equal};
     use bald_input_archive::Member;
     use bald_input_archive_index::Index;
     use bald_input_scan::MemberScan;
@@ -199,7 +239,7 @@ mod tests {
                 offset: super::header(),
                 disposition: Disposition::Scanned(scan),
             }];
-            assert_eq!(certify(&index, &records), accepted, "{names:?}");
+            assert_eq!(certify_alone(&index, &records), accepted, "{names:?}");
             if accepted {
                 // Even a certified plain name must include its NUL in this member.
                 for truncated in [&data[..11], &data[6..]] {
@@ -208,7 +248,7 @@ mod tests {
                         offset: super::header(),
                         disposition: Disposition::Scanned(scan),
                     };
-                    assert!(!certify(&index, &[pending]));
+                    assert!(!certify_alone(&index, &[pending]));
                 }
             }
             for disposition in [
@@ -218,14 +258,14 @@ mod tests {
             ] {
                 let pending =
                     Pending { member: Member { name: "a(member)", data }, offset: super::header(), disposition };
-                assert!(!certify(&index, &[pending]));
+                assert!(!certify_alone(&index, &[pending]));
             }
         }
         let unproven = [GsymMeta { len: 0, flags: 0, h: 0, c: 0 }; 3];
         let scan = MemberScan { symbols: bald_input_types::MemberSymbols::checked(&symbols, &unproven), ..scan };
         let bytes = [1u32.to_be_bytes().as_slice(), 64u32.to_be_bytes().as_slice(), b"right\0"].concat();
         let index = bald_test_support_par::par(|par| Index::parse(par, &bytes, false)).unwrap();
-        assert!(!certify(
+        assert!(!certify_alone(
             &index,
             &[Pending {
                 member: Member { name: "a(member)", data },
@@ -250,7 +290,7 @@ mod tests {
 
 #[cfg(test)]
 mod native_tests {
-    use super::{Disposition, Pending, certify};
+    use super::{Disposition, Pending, certify_alone};
     use bald_binary_read::endian::{ByteOrder, Le};
     use bald_input_archive::Member;
     use bald_input_archive_index::Index;
@@ -327,7 +367,7 @@ mod native_tests {
                 offset: super::header(),
                 disposition: Disposition::Scanned(scan),
             }];
-            assert!(certify(&index, &records));
+            assert!(certify_alone(&index, &records));
             let row = scan.symbols.metadata()[0];
             assert_eq!((row.len, row.flags, row.h, row.c), before);
             assert!(matches!(scan.symbols.rows()[0], LazySym::Def(_) | LazySym::Common(_)));
@@ -342,7 +382,7 @@ mod native_tests {
             };
             let bytes = [1u32.to_be_bytes().as_slice(), 64u32.to_be_bytes().as_slice(), b"outside\0"].concat();
             let index = bald_test_support_par::par(|par| Index::parse(par, &bytes, false)).unwrap();
-            assert!(!certify(
+            assert!(!certify_alone(
                 &index,
                 &[Pending {
                     member: Member { name: "a(native.o)", data: &data },

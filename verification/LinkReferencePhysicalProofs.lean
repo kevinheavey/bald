@@ -18,7 +18,7 @@ theorem Mapping.physical {j l b machine} (ok : Mapping j l b machine)
         number b (pos+24) 8 + a = v + s.vaddr ∧
         finish a g.parts g.padding ≤ s.vaddr + s.memsz ∧
         if g.zero then s.vaddr + s.filesz ≤ a else finish a g.parts g.padding ≤ s.vaddr + s.filesz := by
-  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,physical⟩ := ok.1
+  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,physical,_⟩ := ok.1
   obtain ⟨h,mem,sound⟩ := physical src script atClause p ran g row a base v addr
   obtain ⟨i,inRange,rfl⟩ := List.mem_map.mp mem
   exact ⟨i,List.mem_range.mp inRange,sound⟩

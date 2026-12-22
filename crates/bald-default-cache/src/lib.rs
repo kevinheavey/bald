@@ -516,7 +516,8 @@ mod tests {
         assert!(recent.exists() && new.exists());
         // Not again within the hour.
         let again = entry("again", &root.join("gone"), 1, 2 * day);
-        sweep(&links, &new, now);
+        // The first sweep wrote its stamp after `now` was read.
+        sweep(&links, &new, now + Duration::from_secs(60));
         assert!(again.exists());
         std::fs::remove_dir_all(root).unwrap();
     }

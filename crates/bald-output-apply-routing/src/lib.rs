@@ -8,7 +8,6 @@ pub mod tls;
 pub mod unapplied;
 use bald_elf_types::Arch;
 use bald_input_types::{GlobalId, InputSectionId, ObjectFile, SymbolId};
-use bald_layout_placement::DROPPED;
 use bald_output_apply_types::{Job, RelocationLayout};
 use bald_reloc_records::Relocations;
 use bald_resolve_types::Resolution;
@@ -228,17 +227,11 @@ pub fn kept_twin(obj: &ObjectFile<'_>, layout: &RelocationLayout<'_, '_>, job: &
     if obj.sec_class.get(section.index()).is_some_and(|class| (layout.lld && class.alloc()) || !class.copied()) {
         return None;
     }
-    let twins = layout.debug_twins.get_or_init(|| {
-        let placements = layout.placements;
-        bald_comdat_twins::index::TwinIndex::new(layout.files, layout.lld, |fi, shndx| {
-            placements[fi].get(shndx).is_none_or(|p| p.out_sec == DROPPED)
-        })
-    });
-    let twin = twins.get(&InputSectionId::new(job.section.file(), section))?;
-    let kept_size = layout.files[twin.file().index()].sections[twin.section().index()].sh_size;
-    if !layout.lld && obj.sections[section.index()].sh_size != kept_size.saturating_sub(layout.deletions.total(*twin)) {
-        // GNU compares the kept section after relaxation: unrelaxed debug
-        // offsets must not spill beyond a shorter elected copy.
+    let twin = layout.kept_twins().get(&InputSectionId::new(job.section.file(), section))?;
+    if !layout.lld && layout.deletions.total(*twin) != 0 {
+        // A twin's input size matches, but GNU compares the kept section
+        // after relaxation: unrelaxed debug offsets must not spill beyond a
+        // shorter elected copy.
         return None;
     }
     let placement = layout.placements[twin.file().index()][twin.section().index()];
@@ -290,7 +283,9 @@ pub fn ifunc_address_slot(
         return Ok(None);
     };
     let canonical = layout.iplt.canonical.contains(&ifunc);
-    if layout.lld && canonical
+    // A PIC image's canonical stub is the IFUNC's only address: its ordinary
+    // GOT slot holds it, not the resolver's answer.
+    if canonical && (layout.lld || layout.pie || layout.shared)
         || !bald_layout_ifunc_aliases::resolver_got_target(
             layout.iplt,
             ifunc,

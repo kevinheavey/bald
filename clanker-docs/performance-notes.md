@@ -4,7 +4,143 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Reading sparse ELF section names in archives (2026-12-21 and 2026-12-22)
+
+Large section-name tables can also hold symbol names. Scanning all
+tables of at least 4 KiB from the Zed debug archives once reads
+1.13 GB for 6.1 million section headers. Looking for both `.gnu` and
+`.llvm` takes two passes. On x86-64 Linux hosts with the hybrid CPU
+sets identified by `bald-pool-topology`, a table averaging at least
+128 bytes per section uses direct prefix reads with prefetches 16
+headers ahead. Other large tables keep both searches.
+An out-of-range hint is skipped. Validation and classification still
+run in header order, including names that share a suffix.
+
+To isolate archive scanning, link an x86-64 Linux `_start` that just
+exits zero with all explicit `.a` and `.rlib` inputs from each capture
+in their original order. Use `-static --gc-sections -e _start --threads=4`.
+No member needs to be selected. The i9-13900HX ran plain releases at
+`fa04d9e051` with fresh ext4 outputs, scorecard layout, cache disabled
+and performance mode on AC. After an exploratory run, the comparison
+used 20 balanced pairs of blocks of 2, 3 and 8 links per build
+respectively. Times are foreground means.
+Changes use paired geometric means. Package energy through descendant
+exit includes background activity.
+
+| Archives | Wall ms | Wall change | Through exit | CPU time | Package energy |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Zed debug | 154.4 → 142.6 | −7.7% | −7.5% | −7.1% | −5.4% |
+| Bevy dylib | 77.0 → 72.9 | −5.4% | −3.8% | −4.3% | −1.9% |
+| rustc-driver | 20.3 → 18.8 | −7.1% | −6.2% | −6.8% | −9.1% |
+
+All except Bevy energy cleared the 1% margin after Holm correction
+at 5% across both directions of these 12 comparisons. The gains are
+specific to scanning. In 12 balanced pairs of full links at automatic
+width the wall changes were −0.1%, +0.3% and −0.3% respectively, all
+inconclusive. The synthetic archive-scan link was also inconclusive.
+All 20 scorecard outputs, the synthetic output and three scan outputs
+were byte-identical at four workers.
+
+### Second CPU and host selection
+
+A Ryzen 9 7950X3D running Linux 6.8 on ext4 gave the opposite result
+for plain releases at `166a9565ae` and `3e2e60254d`. With
+the same input order, four workers and 20 balanced block pairs, the
+direct reads increased foreground time by 11.5% for Zed, 17.6% for
+Bevy and 4.9% for rustc-driver. CPU time rose 13.1%, 12.7% and 4.2%.
+All six increases cleared 1% after Holm correction across both
+directions of 28 comparisons, including full links and the synthetic
+archive scan. Full links at automatic width showed no clear change.
+
+In 18 rounds rotating nine builds, distances of 8 or 32 headers,
+no hint, and cutoffs of 64 or 256 bytes per header all cost more
+CPU time on both Zed and Bevy. The two sequential searches also warm
+shared symbol names. Prefetching those names eight symbols ahead as
+well still cost 3.5% more CPU time on Bevy.
+
+Keep the direct walk on the hybrid host class measured above. The
+Ryzen retains the searches. Repeating the paired comparison against
+`e3e8f45b9a` with that restriction gave the following changes. The
+synthetic link used automatic width. Intervals are individual 95%
+Student intervals on paired log ratios.
+
+| Input | Foreground time | CPU time |
+| --- | ---: | ---: |
+| Zed archives | -6.1% [-13.2%, +1.5%] | +0.1% |
+| Bevy archives | +1.1% [-2.4%, +4.8%] | +0.4% |
+| rustc archives | -0.1% [-0.6%, +0.4%] | -0.3% |
+| Synthetic archive scan | +2.0% [-0.4%, +4.4%] | +1.4% |
+
+In separate 40-pair Zed trials confined to each cache domain, CPU
+time changed by +0.2% on the 96 MiB group and +0.3% on the 32 MiB group.
+Wall time changed by +1.3% and +1.9% respectively. Both intervals
+included zero and still allowed a small slowdown.
+Repeating the synthetic link for 60 pairs of two links per build
+gave +0.04% wall time at automatic width and -0.17% at four workers.
+All 24 four-worker comparisons produced identical bytes and passed
+their execution or load checks.
+
 ## Relocation and output copying
+
+### Preparing fresh ELF outputs on hybrid CPUs with small ext4 pages (2026-12-21)
+
+On the Core i9-13900HX with Linux 6.14, writers faulting a fresh
+shared mapping together spent much of their time in the kernel.
+Start the existing preparation helpers during input processing for
+estimates from 256 MiB to below 1 GiB, with 8–32 link workers, no
+section GC and no stripping. Keep the reservation-only path on
+large-folio ext4 and other filesystems. Existing outputs, the heavy
+head exception and larger estimates retain their previous policies.
+
+In separate diagnostics, write-phase faults went from 48,273 to
+7,218 on a Clang program and 179,217 to 137,016 on Mold debug.
+Preparation moves some faults earlier. In an exploratory build,
+forcing preparation on Mold with four workers added 4.5% elapsed
+time and with one worker added 37%. Shortening idle searches instead
+did not reliably improve elapsed time or package energy.
+
+Plain release builds at `6b02775f1e` with and without the change,
+fresh ext4 outputs on AC in performance mode. The Clang program links
+the installed LLVM 18 static libraries and Clang archives in a group,
+initializes the LLVM targets and compiles a C++ function to LLVM IR.
+Mold uses the scorecard capture. Each row used 12 order-balanced pairs
+of two links per arm after warmup, except one link per arm at four
+workers and 10 pairs for the default layout with a fresh private cache.
+The other rows used the scorecard layout with caching disabled.
+Milliseconds are foreground means. Changes are paired geometric means.
+Package energy through descendant exit includes unrelated activity.
+
+| Input | Wall ms | Wall change | Through exit | Package joules change |
+| --- | ---: | ---: | ---: | ---: |
+| Clang, auto | 81.9 → 73.3 | −10.4% | −10.9% | −9.8% |
+| Mold debug, auto | 176.6 → 167.4 | −5.2% | −4.5% | −3.8% |
+| Mold debug, eight workers | 181.5 → 164.9 | −9.2% | −8.8% | −7.1% |
+| Mold debug, four workers | 217.5 → 214.0 | −1.6% | −1.9% | +1.6% |
+| Mold debug, defaults | 174.2 → 166.5 | −4.4% | −4.1% | −3.7% |
+
+Clang and eight-worker Mold cleared the 1% margin on all three
+metrics after Holm correction at 5% across both directions of the 15
+comparisons. Only package energy cleared it for Mold with defaults.
+Ten separate output comparisons matched byte for byte, including
+stripped and GC links. The laptop was the only eligible host measured.
+
+On 2026-12-22 a Ryzen 9 7950X3D with Linux 6.8 and ext4 provided
+a non-hybrid control. With plain releases at `166a9565ae` and
+`2ce8340524`, no foreground change cleared the 1% margin after
+Holm correction across both directions of 32 comparisons. These
+covered foreground and completion time, CPU time and package energy
+for Clang and Mold at automatic width, four and eight workers and two
+simultaneous automatic links. Each case used 12 balanced pairs.
+
+For diagnosis, bypass just the hybrid-host check in
+`start_layout_prepopulate` in both builds. At automatic width the
+earlier preparation cut single-link Mold time by 9.1%. With two
+simultaneous links, a separate 24-pair repeat cut Mold time by 4.6%
+but increased Clang time by 4.9% (individual 95% interval +3.1% to
++6.6%) and package energy by 5.6%. The Ryzen still uses its own
+worker placement. Check simultaneous links on another hybrid CPU
+with small ext4 pages and on a large-folio ext4 control before
+drawing conclusions about that hardware.
 
 ### Section names in partial links (2026-12-21)
 
@@ -3948,7 +4084,8 @@ The x86-64 `bald` launcher disables transparent huge pages for the heap.
 It temporarily lifts that process restriction while reading and resolving
 ELF inputs (1722ad9a5c). Restoring it before layout also blocked the
 benefit of the writer's existing `MADV_HUGEPAGE`, even though the syscall
-succeeded. Standalone `bald-elf` did not install this policy.
+succeeded. Standalone `bald-elf` did not install this policy (it does since
+2026-12-22).
 
 Lift the restriction for mapping and parallel writes of outputs at least
 2 MiB on large-folio ext4 (Linux 6.16 or later). The process flag must
@@ -8217,6 +8354,353 @@ subprocess lifetimes taken from exec and `exit_group` events.
 - The forked host's `dlopen` takes 2-3 ms longer than an exec'd host's,
   with more samples in symbol lookup; not investigated further.
 
+## GNU-mode links against many shared libraries (i9-14900K, 2026-12-22)
+
+With `--flavor ld.bfd`, links that name many `--as-needed` libraries were far
+slower than in LLD mode: LibreOffice's libmergedlo.so debug 893 ms against
+373, Blender release 383 against 162. Release Clang, Godot and Firefox were
+1.3-1.4 times slower. A `perf` timeline by millisecond showed the difference
+almost entirely in stretches with one busy thread.
+
+| stretch | what it did | now |
+|---|---|---|
+| group pass seeds (24-42 ms a selection, twice) | concatenated and sorted millions of symbol events | an input's events share one visit: order the inputs, concatenate in parallel |
+| `--as-needed` demand in groups (~100 ms) | 2,400 queries, each walking every input for the libraries and asking about 75,000 names a pass | facts, referrers and definers found in parallel ahead; names a kept library defines stay settled at later visits; one-library queries stay off the pool |
+| undefined references of libraries, weak binding, loader scope (8-11 ms each) | every library asked about every name | parallel, hashing a name once |
+| retained-library selection (~10 ms, twice) | as above, per event | answers for a run of events found in parallel |
+
+Medians of 7 rounds, ms, fresh ext4 outputs, default threads, against main
+at 4b8441869f:
+
+| link, GNU mode | before | after | Mold 3.0 |
+|---|---:|---:|---:|
+| libmergedlo.so debug | 849 | 681 | 923 |
+| libmergedlo.so release | 354 | 279 | 251 |
+| Blender release | 381 | 327 | 267 |
+| Blender debug | 1,397 | 1,355 | 1,886 |
+
+Outputs are unchanged on 22 links in LLD mode, GNU mode and GNU mode with
+`--gc-sections`, and on 50,000 random small links of objects, archives,
+groups and `--as-needed` libraries.
+
+Tried and dropped:
+
+- Skipping the replay after a library is activated. A replay costs ~18 ms and
+  usually selects the same members in the same order, but the rule that
+  decides when is subtle. Asking whether each member's drawing reference is
+  still visible (`DsoShadows::hides`), with the library's own references all
+  settled before it is read, was still wrong in 3 of 5,377 random links that
+  skipped one.
+- Recording a name's definers over libraries hidden from the query that asks
+  first. It looks more right, but on the few random links it changes, GNU ld
+  2.44 agrees with the old answer slightly more often (7 to 4).
+
+Still serial: the scan-order drain itself (12-14 ms a selection on Blender,
+three to four selections), and the slowest single input's parse.
+
+## Serial stretches of debug links (i9-14900K, 2026-12-22)
+
+A frame-pointer profile of debug links, sliced by millisecond, found these
+with one to three busy threads:
+
+- The array of merge results was cleared by the allocator on one thread when
+  it was 32 MiB or more, on the assumption that such blocks come from the
+  kernel already zero. mimalloc clears a recycled block itself. With `bald`'s
+  huge pages off for the heap that took 50 ms of Blender's link in 4 KiB
+  faults (4 ms in `bald-elf`, which keeps huge pages). The pool clears it at
+  any size now.
+- Each merge section was scanned by one worker: 60 ms of Clang's link waited
+  for a few scans of 10-16 MB `.debug_str` sections started last. Sections of
+  2 MiB or more are cut between strings into 512 KiB parts
+  (`bald-layout-bin-merge-parts`).
+- 12 ms of Firefox's write came before its first copy: checking that a million
+  jobs ascend and stay in their sections, and cutting them into pieces. The
+  checks run on the pool and the cuts are found by bisection.
+- Rebasing and checking the merged strings' write streams: 4 ms on Firefox.
+- An executable that exports everything (Godot) hashed all its exports twice,
+  to skip repeats and to check that no library refers to a hidden definition:
+  ~14 ms. The first is a flag per global, the second looks for the few names
+  the libraries ask about.
+
+Multi-format `bald`, medians of 10 rounds, ms, fresh ext4 outputs:
+
+| link | before | after |
+|---|---:|---:|
+| Godot debug | 488 | 460 |
+| Blender debug | 976 | 928 |
+| Clang debug | 1,565 | 1,542 |
+| Firefox debug | 974 | 963 |
+
+Release Chrome, ClickHouse, Firefox, Godot and Clang are level.
+
+`bald` beat `bald-elf` by 1-4% on 9 of 14 links here: only `bald` turned huge
+pages off for its heap on x86-64. `bald-elf` does too now (8-12 rounds):
+Clang release 98 -> 94 ms, PyTorch release 124 -> 120, Godot release 89 -> 86,
+Clang debug 1,573 -> 1,551, Firefox debug 979 -> 967, Godot debug 456 -> 449.
+Of 15 larger links only Firefox release was slower beyond its interval
+(+1.8% +-1.4), as it is in `bald`.
+
+### The same on release links
+
+Chrome's `--icf=all` spent about 25 ms on one thread around class refinement:
+9 ms filling the section-to-candidate table (one entry per input section, all
+fresh pages), 4 ms compacting fingerprints, 6 ms marking folded sections.
+ClickHouse links with `--wrap`, whose debug sections read a second copy of the
+value tables of files that refer to a wrapped name: 5 ms of serial copies,
+each made twice. LLD mode also looked at every global for COMMONs (2 ms). All
+run on the pool now. Medians of 14 rounds, ms: Chrome 866 -> 851 (-1.3%
++-1.3), ClickHouse 560 -> 552 (-1.4% +-1.2), Chrome arm64 1,053 -> 1,039
+(-0.7% +-1.1).
+
+Still serial there: the membership lists of ICF refinement (~4 ms), the first
+partition of the link-order sort (~4 ms on ClickHouse), response file
+expansion (4 ms on Chrome).
+
+A trap in reading frame-pointer profiles: a leaf without a frame (`memmove`, a
+page fault inside it) hides its caller, so its time shows at the call site
+one level up.
+
+## Costs of single ELF options (Ryzen 9 7950X3D, 2026-12-22)
+
+A sweep of about 90 options over the README Clang release link (100 ms, about
+117 MB of code), one or two at a time, against Mold 3.0 and LLD 23. Bald won
+every row that all three accept, but some options cost far more than their
+work. The sections below are the ones that were worth fixing.
+
+### Compression ordering (`--bp-compression-sort`)
+
+`--bp-compression-sort=function` took over two minutes on one thread. For
+each node of the left half, every refinement round walked the right half for
+a node whose exact swap would gain, and rounds had no limit, so the cost was
+quadratic in the 165,000 functions. LLD takes 28 s.
+
+The partition now works like LLVM's: a round computes each node's own gain,
+sorts both halves and swaps the best pairs at once. Counts and gains are
+dense arrays, a split passes its final counts to its halves as their totals,
+and utilities that one node or all nodes have leave the lists as the
+recursion goes. Large splits share their rounds between workers, small ones
+run whole on one. Numbering the byte substrings is parallel too. As in LLD,
+functions whose common substrings agree are placed next to each other first,
+and only one of them is partitioned.
+
+| link | order | before | now | LLD 23 | zstd size before | now | LLD |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Clang release | function + data | > 140 s | 3.1 s | 32.3 s | | 47.71 MB | 47.63 MB |
+| Godot release | function | 63.5 s | 1.9 s | 12.2 s | 32.85 MB | 32.92 MB | 32.80 MB |
+
+Sizes are of `.text`; unsorted it is 51.51 MB (Clang) and 35.09 MB (Godot).
+Things tried offline on the dumped Clang functions (seconds, zstd size):
+
+- Rounds per split: 5 gave 1.8 s / 39.93 MB, 8 2.3 / 39.66, 12 2.6 / 39.58,
+  24 3.7 / 39.55, 40 5.0 / 39.53. Twelve it is.
+- Ending a split's rounds when under 0.2-2% of its nodes move: worse than
+  fewer rounds at equal time.
+- Holding back 1/4 to 1/32 of the nodes per round: within 0.2%. Holding back
+  whole pairs is wrong: two halves with the same families in the same order
+  then trade equal nodes forever.
+
+### Linker scripts (`-T`)
+
+With GNU ld's default script, Clang's release link took 181 ms against 101 ms
+without one, 58 ms of it with at most three threads busy, and its debug link
+3.7 s against 2.0 s.
+
+Release links lost their time to serial passes over 190,000 script items.
+Each reread the input's section header through its file. The item now carries
+the section's type and SHF_MERGE, which the parallel per-file pass reads
+anyway. Grouping by input description sorts compact keys and copies each
+contribution once, in parallel (`bald-stable-buckets`). Pattern matching, the
+search for `__start_` names and the merge checks run on the pool, and the
+COMMON search runs only for scripts with an ONLY_IF output.
+
+Debug links lost theirs to merging strings twice. Archive parsing hashed
+every merge section for the default layout's merge, which a script that
+replaces the layout never uses (extract 600 -> 110 ms on debug Clang), and
+the script's own merge then indexed all 7 GB again. In ld.lld mode, byte
+strings of 4 MiB or more now go through the grouped merge. The order of
+strings inside such a section changes, as it already did without a script.
+
+| link with GNU's script | before | after |
+|---|---:|---:|
+| Clang release | 182.5 ms | 159.1 ms |
+| Godot release | 154.3 ms | 135.5 ms |
+| Blender release | 259.5 ms | 235.4 ms |
+| Firefox release | 659.9 ms | 514.6 ms |
+| Clang debug | 3.68 s | 2.76 s |
+| Godot debug | 1.06 s | 0.77 s |
+| Firefox debug | 4.75 s | 3.10 s |
+
+The grouped merge writes 32-byte records, 3.5 GB for debug Clang's 108
+million strings. Deduplicating 128 MB of input at a time into reused vectors
+took layout from 1.38 to 1.29 s and 3 GB off the peak memory, but only once
+the hash tables were sized for the few distinct strings: sized for one
+string in four, batches were slower (1.46 s). The default layout's route for
+giant links still beats this (4-byte results, compact maps, scans beside
+archive parsing); using it here needs merge maps relative to a block a script
+moves, and is worth another 0.3-0.4 s on debug Clang.
+
+With `-z pack-relative-relocs`, every script link laid the image out twice
+(140 of Firefox release's 510 ms). A script's outputs may leave a relative
+word off a word boundary, which changes how it is recorded, so the first
+layout's count was only kept once a second one had seen the first one's
+addresses. The first count already assumes word boundaries: it now stands
+when each output that holds such words got one. The second layout also
+repeated the first one's warnings.
+
+Several passes asked the script where each section goes, only to learn that
+it is not in `/DISCARD/`, not a KEEP root or not in an ONLY_IF output. They
+now test the name's first bytes against those patterns first
+(`bald_script_claim::NameFilter`). That filter's hash used to put nearly
+every section name in three of its 64 bits; it spreads them now, which also
+lets orphans skip the search. And one object with a versioned name made
+the PROVIDE pass search every global's name for `@@` (30 ms on Firefox); it
+reads the names of such objects only.
+
+| link with GNU's script | before | after |
+|---|---:|---:|
+| Clang release, `--gc-sections`, RELR | 236.5 ms | 174.8 ms |
+| Blender release | 235.4 ms | 229.7 ms |
+| Firefox release (RELR) | 513.6 ms | 300.2 ms |
+| Firefox debug (RELR) | 3.10 s | 2.05 s |
+
+What is left on Firefox against 177 ms without a script is mostly matching:
+two full searches per section, on all workers but with a serial tail where
+one file holds many sections.
+
+Still serial, a few ms each: `replay_script_section` (3.6 ms, two walks that
+write every placement) and parts of the string merge.
+
+Left alone: `--verbose` runs on one worker to report file opens in order
+(500 ms); `--trace-symbol` (+80 ms) and `--why-live` replay the link's
+decisions serially for a person to read.
+
+### Symbol order files (`--symbol-ordering-file`)
+
+Even a list of 1,000 names cost Clang's release link 17 ms: every input of
+the outputs it named was hashed, sorted by a cached key and then laid out by
+reading its header, on one thread. The named inputs now go first and the
+others follow in the order they had, gathered per file in parallel and
+seldom needing a sort; the headers are read on the pool too. Compression and
+call-graph orders are placed by the same code.
+
+A list of all 145,000 functions doubled the link. Its names are looked up on
+the pool now, and the list keeps the file's text with ranges into it
+(`bald-symbol-list`): a vector per name took 30 ms to fill, clone with the
+arguments and free. `--call-graph-ordering-file` indexed every symbol of the
+link by name to find its few; it searches for those names instead.
+
+| link | order | before | after |
+|---|---|---:|---:|
+| Clang release (102 ms) | 1,000 names | 119.1 ms | 109.0 ms |
+| Clang release | 145,000 names | 197.3 ms | 136.7 ms |
+| Godot release (90 ms) | 145,000 of Clang's names | 146.7 ms | 112.9 ms |
+| Clang release | 50,000 call-graph edges | 235.9 ms | 206.7 ms |
+
+About 45 ms of the last is the clustering itself (`cdsort`).
+
+### Debug options (`--debug-names`, `--compress-sections`)
+
+A sweep of 30 options over Godot's debug link (575 ms) found two outliers.
+
+`--debug-names` read the whole output back into memory, 1.1 GB, before
+looking for a `.debug_names` section, which DWARF 4 inputs do not make. It
+maps the output now, as splitting off a debug file already did.
+
+`--compress-sections=.debug_str=zstd` expanded the fragment tables of the
+merged strings one after another. A giant link leaves them unexpanded until
+something reads them, normally the parallel write. They are expanded on the
+pool now and the strings still copied by one thread: gathering and sorting
+the 1.3 million fragments to copy them in parallel as well saved another 2%
+here but cost `--compress-debug-sections`, whose other sections keep the
+pool busy meanwhile, 1.2%.
+
+| link | option | before | after |
+|---|---|---:|---:|
+| Godot debug | `--debug-names` | 1056 ms | 576 ms |
+| Clang debug | `--debug-names` | 3.75 s | 2.04 s |
+| Godot debug | `--compress-sections=.debug_str=zstd` | 943 ms | 668 ms |
+| Clang debug | `--compress-sections=.debug_str=zstd` | 3.44 s | 2.38 s |
+
+### GNU mode (`--flavor ld.bfd`)
+
+GNU mode does work that LLD mode does not. Medians before this change, one
+binary, page cache warm (ms):
+
+| Link | LLD mode | GNU mode |
+|---|---:|---:|
+| Clang debug | 1967 | 2399 |
+| ClickHouse release | 662 | 988 |
+| Godot debug | 571 | 684 |
+
+The largest extra cost was the kept twin of a discarded COMDAT section, which
+GNU follows for `.debug_*` references into code and LLD does not. On Clang debug
+it took about 3 s of CPU time and held up the write for 47 ms:
+
+- The first relocation job to ask built the index of kept groups while the
+  others waited. `RelocationLayout::prepare_twins` now builds it on the
+  pool first, when the output has 8 MiB of `.debug_info`. Checking the inputs
+  for debug sections instead cost Firefox 4.7 ms, more than the index does.
+- Each file's twins were a hash map, and the comparison of the two copies'
+  symbols collected and sorted every group member's names. A table by section
+  replaces the map. Most members define one symbol, so its index is kept and
+  the parser's name hashes are compared, without reading the names.
+
+Smaller serial scans now use the pool or read parse-time facts: exports against
+shared libraries (15 ms on Godot debug), the executable-stack check (17 ms on
+ClickHouse), common-symbol warnings and the search for GNU symbol types. The
+copy of the layout kept for a second `.eh_frame_hdr` count shares the dynamic
+symbol tables; Godot debug exports 36 MB of names.
+
+Result against the binary before: Clang debug -5.0%, ClickHouse release -5.4%,
+Godot debug -7.5%; Clang, Godot, Blender and Firefox release unchanged within
+noise or slightly faster. LLD mode is unchanged.
+
+A second pass over what still ran on few threads:
+
+- A PIE's calls to hidden definitions, which GNU makes local, were one list of
+  a million rows on Clang debug: joined, copied and walked twice on one thread.
+  Each file's list is now kept as it is, and a mark for each global replaces the
+  walks. With the FDE ranges read for `.eh_frame_hdr` collected on the pool,
+  layout went from 229 to 203 ms.
+- Comparing an archive's symbol index with its members' own symbols takes the
+  pool for name tables of 256 KiB: ClickHouse's expansion went from 85 to 74 ms.
+- The check for `.stab` sections searched every section-name table, because the
+  parser does not measure the names of relocation sections. It now uses the
+  section classes (ClickHouse layout, -10 ms).
+- Undefined functions named by FDEs, and the sections that markers select
+  (ClickHouse has 800,000 XRay sections under two names), are found on the pool:
+  GC went from 83 to 77 ms.
+
+ClickHouse release gained a further 3.2%, Clang debug and Godot debug 0.8%.
+
+What is left against LLD mode: the `--as-needed` extraction order (ClickHouse,
+about 130 ms), GC (25 ms), layout (Clang debug, about 65 ms) and the twins
+themselves in the write (Clang debug, about 60 ms).
+
+## Many ELF links at once (Ryzen 9 7950X3D, 2026-12-22)
+
+32 Clang release links, all started together or a few at a time (seconds for
+all 32, best of 3):
+
+| at once | Bald | Wild | Mold | LLD 23 |
+|---:|---:|---:|---:|---:|
+| 1 | 4.40 | 5.81 | 8.04 | 12.71 |
+| 4 | 2.84 | 2.96 | 5.36 | 4.67 |
+| 16 | 2.74 | 2.53 | 4.81 | 3.35 |
+| 32 | 2.95 | 2.51 | 5.08 | 3.38 |
+
+From 8 links up the machine is bound by memory: both linkers move about
+42 GB/s through DRAM, and a link that takes 1.3 CPU seconds alone takes 2.4.
+Bald reads and writes 3.9 GB per link, Wild 3.3 GB, for a 224 MB output.
+Bald's extra is spread over layout and resolution; the largest single costs,
+zeroing, copying and hashing the output, are Wild's too.
+
+Not kept: letting the output write use every CPU when other programs are
+busy (`enter_output_placement` narrows it to the large-cache die, so the end
+of a batch leaves the other die idle). It raised use from 27 to 32 CPUs and
+CPU time by 16%, but 32 links ended only 2% sooner and 8 or 16 no sooner.
+Only moving fewer bytes helps here.
+
 ## Static bald-elf (Ryzen 9 7950X3D, 2026-12-18)
 
 Issue #47 asked whether a static bald-elf starts faster. bald-elf built
@@ -8530,3 +9014,216 @@ the serial insertions had looked like the critical path. The loading pool's
 **Benchmark lessons.** `--threads=N` with N at or above the CPU count is an
 automatic link, not one of N workers. Two copies of a binary can differ by
 0.6 ms on a C hello world (8%), which has none of the changed code to run.
+
+## Serial stretches of Mach-O cold links on the Mac (Apple M4, 2026-12-22)
+
+**Interning starts when the objects are loaded.** Interning rust-analyzer's
+932,700 symbol names (468,325 distinct) is serial. It takes 25 ms alone and
+35-38 ms beside the atom split, which it outlasted by 18 ms on one core (4 ms
+on typst and ruff, 3 ms on a release rust-analyzer). The names are final once
+the archive members are chosen, so a thread of its own
+(`bald-macho-names-ahead`) now starts there and runs beside the last object
+checks and the reading of dylibs too. Links under 32,768 symbols, or with one
+worker, intern beside the split as before. Medians of 37-40 rounds, ms:
+
+| cold link | before | after | ratio (95% interval) |
+|---|---:|---:|---:|
+| rust-analyzer debug | 234.8 | 229.0 | 0.975 (0.970-0.984) |
+| typst debug | 136.6 | 133.7 | 0.978 (0.972-0.984) |
+| ruff debug | 92.9 | 89.7 | 0.965 (0.954-0.971) |
+| rust-analyzer release | 69.3 | 67.5 | 0.974 (0.964-0.980) |
+
+**Benchmark lesson.** With another job running `cargo` now and then, the same
+two binaries measured 0.995 with intervals 5% wide over 30 rounds. Waiting
+until no `cargo`, `rustc` or linker runs, and dropping a round in which one
+appeared, gave the table above.
+
+**Three threads intern the largest links.** With its own thread, interning
+still outlasted rust-analyzer's split by 10.6 ms (at most 0.7 ms on clang-21,
+typst, ruff and a release rust-analyzer). From 786,432 symbols, three threads
+now fill one atomic table with each name's first position
+(`bald_macho_names::shared`), and one pass in input order gives the same IDs as
+before. The wait is gone. A quiet run of the prototype took 0.975
+(0.963-0.985) of the old time on rust-analyzer debug; the finished change took
+0.92-0.95 on a busy machine, where the control ranged over 0.97-1.03. Below
+the limit the extra threads take cores from the split: typst was 1.019 (1.010-1.026), clang-21
+1.008. Checking for `section$` names in the numbering pass read every name's
+bytes again and took half of it, so the inserting threads check.
+
+**Swift executables: one alias read every definition.** SwiftPM passes
+`-alias _<module>_main _main` for each executable, and choosing an alias's
+definition first made a map of every definition in every object, serially.
+Now the objects are scanned in parallel for the aliases' names alone, by the
+hashes the parse kept, and the hashes of the stubs' exports are computed in
+parallel too. swift-format debug: 0.915 (0.881-0.958), 24 of 60 rounds kept.
+
+What is left there is `Foundation.tbd` (5.6 MB): its parse takes 5 ms alone
+and 8 ms in the link, about 3 ms after every other stub is done, and
+`libswiftFoundation` then waits for it. Reading its longest list (5 MB, 41,000
+names) from four threads took 3.9 ms alone and gained nothing in the link:
+0.927 with it, 0.915 without. Splitting atoms meanwhile cannot hide this wait:
+archive extraction asks which names the dylibs export, so the objects are not
+final before it ends. It could hide only the later dylib phase, 3 ms here.
+
+A profile with `--no-fork` over an existing output ends with some 40 ms in
+`unlink`, freeing the old file. By default the forked child does that after
+the linker has returned, and the fastest links over an existing output take
+as long as those without one.
+
+**Page faults on mapped inputs.** In a C program over rust-analyzer's 885 MB
+of inputs, touching a page took 0.56 us with one thread and 1.7 us of CPU with
+eight, which contend. `MADV_WILLNEED` takes as long with eight threads as with
+one (26 ms), and `pread` twice that. After other work had evicted the files
+from memory a touch took 10-100 us, so a profile with much time in `memchr`
+or in parsing at one core may be of a link whose inputs were read from disk:
+read the inputs once before profiling.
+
+**Sleeping workers are notified after the unlock.** Rayon notifies while it
+holds the worker's lock, so on macOS the worker woke only to block on it. The
+fork now unlocks first. Up to 100 rounds with a second copy of the old binary
+as control: ruff debug 0.973 (0.965-0.980; control 0.998), a release
+rust-analyzer 0.974 (0.947-1.022), ripgrep debug 0.998 (0.947-1.058).
+
+**Writing the output has a floor.** In a C program on the internal SSD, 256 MB
+in 1 MB `pwrite`s took, ms:
+
+| | write | `close` | total, with a clone |
+|---|---:|---:|---:|
+| in file order | 42 | 1 | 45 |
+| four threads, a quarter each | 17 | 40 | 59 |
+| shared mapping, 1 or 4 threads | 22 | 40 | 66 |
+| `F_NOCACHE` | 55 | 0 | 55 |
+
+Setting the length first did not help the out-of-order writes. So writes must
+be in file order, about 0.165 ms a MB, and a change that shortens `pwrite` may
+only have moved the time into `close`, which no phase timer covers. Leaving
+the file open until the process exits moves it once more, to whoever clones
+the output next: the link alone became 0.96, the link with a clone 1.06. A
+rust-analyzer debug image is 202 MB, 132 of them link-edit data, so about
+33 ms of its cold link is this write.
+
+**Tried on the link's end and not kept.**
+
+- Placing the string table's names without copying them, then copying,
+  hashing and writing it in 1 MB blocks: 1.03 with each worker writing its own
+  block (out of order), 1.00 with one thread writing them in order.
+- The same, with the symbol table placed beside relocation: 1.00, and 1.02
+  with the image and link-edit data as one ordered stream. After relocation
+  the link then waited for the write alone (34-38 ms on rust-analyzer), and
+  relocation, sharing the cores, took longer.
+- Writing the image from another thread while it is relocated: 0.996 over four
+  programs, although the trial did not wait for final bytes, so a correct
+  version cannot gain more.
+
+**Tried on interning and not kept** (both before it had its own thread and
+before the filter below, so within a noise of 2-3%): a name table that
+prefetches its slots, 0.99; the shelved parallel interner, 1.03.
+
+**Tried on archive extraction and not kept.** Extraction takes 15.5 ms on
+rust-analyzer debug. Numbering the members' definitions from many threads and
+skipping the selection's marks for names whose first definer is loaded: 13.6
+ms, but whole links only 0.996, 0.998 and 0.989 (rust-analyzer, typst, ruff).
+Prefetching in the lookups of references saves another 0.7 ms on
+rust-analyzer and nothing on ruff.
+
+**Idle search length.** 12, 32 and 128 rounds before a worker sleeps are level
+on the Mac (0.99-1.00); 4 costs 3% and 512 costs 9%.
+
+**Benchmarking beside other work.** Waiting for a quiet moment fails when the
+other job never stops. Reading the system's CPU ticks around each link
+(`host_statistics`) and dropping runs a fifth above the binary's own floor
+kept a third to two thirds of the runs. With 10-25 runs left the intervals are
+still 2-5% wide, so a gain under 3% needs 100 rounds and a control copy.
+
+## The first run of a new Mach-O image, and the room it keeps (Apple M4, 2026-12-22)
+
+**macOS scans a new image before its first run.** `XprotectService` reads the
+whole file, once per new executable or dylib: about 0.2 s and 5-6 ms per MB.
+The second run takes 2-6 ms. A 468 KB program takes 0.36-0.41 s the first
+time, and so does the first `dlopen` of a tiny dylib (a proc macro is one).
+Apple `ld`'s output pays the same, and the signature's page size and style
+make no difference. Only the file's size does, so a byte of padding costs
+an edit-run cycle about as much as a byte of code.
+
+**Incremental images kept too much room.** Code slots took half again and 48
+bytes, rounded up to a power of two or half way to the next, and each section
+a quarter more at its end: ruff's 18.8 MB of `__text` became 49.0 MB. That
+cost more on the first run (0.19-0.40 s) than the relink saved over a full
+link (0.08-0.22 s). Now code slots take the roomiest level that adds at most
+1 MiB or an eighth of the code, else the tightest (a sixteenth). A section's
+end keeps a quarter up to 1 MiB, or a sixteenth where that is more
+(`incremental_section_room`), and DWARF frames past 4 MiB get no slack of
+their own. Programs with little code keep
+the old slots.
+
+Debug builds, file size and first run (medians of 5, beside other work):
+
+| program | before | after | `--no-incremental` |
+|---|---:|---:|---:|
+| ruff | 92.4 MB, 1154 ms | 66.6 MB, 768 ms | 54.9 MB, 831 ms |
+| typst | 165.8 MB, 1814 ms | 121.7 MB, 1434 ms | 102.6 MB, 1350 ms |
+| rust-analyzer | 254.8 MB, 2495 ms | 229.2 MB, 2348 ms | 201.8 MB, 2130 ms |
+
+(The frames' share came after this table: typst is now 118.9 MB and
+rust-analyzer 227.0 MB.) The fastest runs differ less: 0.22 s on ruff, 0.32 s
+on typst and 0.09 s on rust-analyzer.
+
+Patches still fit. Over 100 ruff commits and twice 60 typst commits
+(`bench-incremental-series.py --baseline`), the old and new layouts both tried
+a patch on 166 links, and each was patched by both or refused by both; no
+refusal was for room. On ruff both patched 83 of 100. On typst the new layout
+patched 24 of 56 each time and the old one 27 and 29. Every difference was at
+a step where one of them rested after refusals, which depends on measured link
+times: two copies of the old binary also differ (27 and 29). A small effect of
+the layout on the resting is not excluded; five lost patches cost far less
+than the first runs save. `macho_relink_fuzz` (3 seeds, 100 steps) passes.
+
+**Executables leave Rust's mangled names out of their exports.** Apple's `ld`
+and lld export every global symbol of an executable, and Bald did: 5.6 MB of
+ruff's debug image and 33 MB of rust-analyzer's, almost all of it strong
+definitions with Rust's mangled names (248,471 of rust-analyzer's 248,474).
+Those hold the compiler's hashes, so no program or plugin looks one up. An
+executable now exports them only with `-export_dynamic` or an export list;
+dylibs and bundles are unchanged, and the symbol table keeps every name.
+`is_rust_name` in `bald-macho-exports` decides, and a patch follows it.
+
+| debug program | size | first run, fastest of 24 | link, first quartile |
+|---|---:|---:|---:|
+| rust-analyzer | 201.8 -> 168.3 MB | 1382 -> 1173 ms | 224 -> 210 ms |
+| typst | 102.6 -> 94.6 MB | 834 -> 786 ms | 137 -> 132 ms |
+| ruff | 54.9 -> 49.3 MB | 569 -> 535 ms | 99 -> 92 ms |
+
+Exporting nothing (`-no_exported_symbols` as the default) saves no more and
+breaks programs, some silently: a C++ program's own `operator new` is no longer
+called by libc++ (dyld coalesces weak definitions through the exports), and
+`dlsym` and plugins no longer find the host's functions. All of those work with
+the rule above. So do panic backtraces, `dladdr`, `lldb` breakpoints, and
+executables linked to Rust dylibs (`-C prefer-dynamic`). `-x` would save more
+(rust-analyzer 71 MB) but loses the program's names and lines in debug
+backtraces.
+
+**What is left in a debug image, and was not cut.**
+
+- Symbol names (80.5 MB of rust-analyzer's 168 MB): each string is stored once,
+  merging shared endings would save nothing, and 78.6 MB are the function names
+  the debug map's `N_FUN` entries need. `-x` is smaller because it drops them.
+- `__eh_frame` (13.5 MB; ruff 3.4 MB): each of the 259,413 entries belongs to a
+  function whose compact entry says to use DWARF, as with Apple's `ld` and lld.
+  rustc asks for unwinding that is exact at every instruction, epilogues too,
+  which compact unwind cannot say. About 94% of the entries follow one frame
+  pointer pattern that a compact entry could describe in the body. Converting
+  them would save about 14 MB (an estimated 80 ms of first run), but a profiler
+  or signal handler that stops in a prologue or epilogue could lose a frame.
+
+**Both changes on rust-analyzer's commits.** Over 50 commits the build before
+them and the build after both patched the same 37 links. Relinks took 10.64 s
+instead of 12.01 s (0.886) and full links 14.86 s instead of 17.04 s (0.872).
+
+**Refused patches are not worth more work (typst).** In the series a refused
+link took about 100 ms longer than the full link beside it. With the inputs of
+four real commits kept and in memory, it is far less: a full link takes 165 ms,
+a resting one 150-190 ms and a refused attempt 180-220 ms. The rest is reading
+files that the compile pushed out of memory: a `--no-incremental` link that runs
+first after a compile also parses in 33-41 ms instead of 20 ms. Compare arms of
+a series at the same place in the order. `--stats` counts a check that ends in
+"link in full" under `parse`.

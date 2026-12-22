@@ -5,7 +5,7 @@ import shutil
 import struct
 
 from link_arch_audit import audit_damage, stripped
-from link_arch_riscv import cj_delta, half, jal_delta, rv_object
+from link_arch_riscv import b_delta, cj_delta, half, jal_delta, rv_object
 from link_arch_tools import distant, execute, reference, reject, word
 from link_reference_tools import at, require, run, symbol_table_header
 
@@ -28,13 +28,150 @@ def reversed_groups(obj):
     return "rv-reverse.o"
 
 
+def restricted(args, operation, last=""):
+    return rv_object(args, "restricted", f"""
+.globl _start, stop, upper, lower
+_start:
+.rept 64
+    {operation} stop
+.endr
+    {last}
+stop:
+    .reloc ., R_RISCV_BRANCH, upper
+    .word 0x1063
+    .reloc ., R_RISCV_BRANCH, lower
+    .word 0x1063
+    li a0,42
+    li a7,93
+    ecall
+""")
+
+
+def fixed_windows(args, program):
+    # Exactly one offset of stop reaches both signed B-type endpoints.
+    # With the middle offset, many subsets of the 64 calls tie.
+    base = 0x401000
+    batch = restricted(args, "tail")
+    Path("restricted.ld").write_text("SECTIONS { .text 0x401000 : { *(.text) } }")
+    # Saving four bytes requires the intermediate JAL form. Saving
+    # 192 requires a joint assignment when neither endpoint works.
+    for saving in [0, 4, 32*6, 64*6]:
+        stop = base + 64*8 - saving
+        for i, obj in enumerate([batch, reversed_groups(batch)]):
+            flags = ["--relax", "--relax-fast"]
+            if saving == 0 and i == 1:
+                flags.append("--optimize-layout")
+            for flag in flags:
+                name = f"rv-restricted-{saving}-{i}{flag}"
+                opts = [flag, "-T", "restricted.ld", obj, f"--defsym=upper={stop+4094}",
+                        f"--defsym=lower={stop+4-4096}"]
+                raw, labels = reference(args.ref, name, 243, opts)
+                Path("restricted-bare").write_bytes(stripped(raw))
+                run(args.ref, "--audit-stripped", "restricted-bare", *opts)
+                require(labels["stop"] == stop and b_delta(word(raw, stop)) == 4094 and
+                        b_delta(word(raw, stop+4)) == -4096, (name, "wrong fixed branch interval"))
+                if qemu := shutil.which("qemu-riscv64"):
+                    execute(qemu, name, 42)
+
+    # A call can save only four bytes. The positive branch permits
+    # 130 bytes, but the best legal total is 128. Move the negative
+    # target back one halfword and no assignment reaches both.
+    # A compressed tail already chosen adds six bytes to all totals.
+    for mixed in [False, True]:
+        batch = restricted(args, "call", "tail stop" if mixed else "")
+        stop = base + 64*8 - 32*4 + (2 if mixed else 0)
+        delta = 4094 if mixed else 4092
+        for i, obj in enumerate([batch, reversed_groups(batch)]):
+            name = f"rv-words-{mixed}-{i}"
+            opts = ["-T", "restricted.ld", obj, f"--defsym=upper={stop+delta}"]
+            inputs = [*opts, f"--defsym=lower={stop+4-4096}"]
+            raw, labels = reference(args.ref, name, 243, inputs)
+            require(labels["stop"] == stop and b_delta(word(raw, stop)) == delta and
+                    b_delta(word(raw, stop+4)) == -4096, (name, "wrong call savings"))
+            Path("restricted-bare").write_bytes(stripped(raw))
+            run(args.ref, "--audit-stripped", "restricted-bare", *inputs)
+            if qemu := shutil.which("qemu-riscv64"):
+                execute(qemu, name, 42)
+            if not mixed:
+                for flag in ["--relax", "--optimize-layout"]:
+                    reject(args.ref, "distant", flag, *opts, f"--defsym=lower={stop+4-4098}")
+
+    # A target in a separate contribution bounds the saving from
+    # above. The smallest legal input puts the branch at its limit.
+    for code, field, span in [("BRANCH", ".word 0x63", 4096),
+                              ("RVC_BRANCH", ".2byte 0xc001", 256),
+                              ("JAL", ".word 0x6f", 1048576),
+                              ("RVC_JUMP", ".2byte 0xa001", 2048)]:
+        obj = rv_object(args, "edge-" + code, f"""
+.globl _start, stop, edge
+_start:
+.rept 64
+    tail stop
+.endr
+stop:
+    .word 0x413
+edge:
+    .reloc ., R_RISCV_{code}, dest
+    {field}
+    ebreak
+""")
+        edge = base + 64*8 - 32*6 + 4
+        _, _, labels = program("rv-edge-" + code, obj, edge+span-2, entry=base)
+        require(labels["edge"] == edge, "missed the last reachable halfword")
+
+    # The destination itself moves. Only shortening its preceding
+    # tail to C.J brings the target inside B-type range. Exercise a
+    # named label and its equivalent section-symbol addend.
+    for i, target in enumerate(["dest", ".finish+8"]):
+        obj = rv_object(args, "shift", f"""
+.globl _start, dest, head
+_start:
+    .reloc ., R_RISCV_BRANCH, {target}
+    .word 0x63
+.section .finish,"ax",@progbits
+head: tail dest
+dest:
+    li a0,42
+    li a7,93
+    ecall
+""")
+        Path("shift.ld").write_text("""
+SECTIONS {
+    .text 0x401000 : { *(.text) }
+    .finish 0x401ffc : { *(.finish) }
+}
+""")
+        name = f"rv-moving-{i}"
+        opts = ["-T", "shift.ld", obj]
+        raw, labels = reference(args.ref, name, 243, opts)
+        require(labels["dest"] == labels["head"]+2 and
+                b_delta(word(raw, labels["_start"])) == 4094, "lost a moving target")
+        Path("shift-bare").write_bytes(stripped(raw))
+        run(args.ref, "--audit-stripped", "shift-bare", *opts)
+        if qemu := shutil.which("qemu-riscv64"):
+            execute(qemu, name, 42)
+
+    # Both endpoint layouts miss. Only an intermediate JAL width
+    # puts the computed target in range of the fixed branch.
+    obj = rv_object(args, "variable-branch", """
+.globl _start, stop
+_start: tail stop
+stop:
+    .reloc ., R_RISCV_BRANCH, dest
+    .word 0x63
+""")
+    _, _, labels = program("rv-variable-branch", obj, base+4+4094, entry=base,
+                           expression="0x401000 + (SIZEOF(.text) == 8 ? 4098 : 8192)")
+    require(labels["stop"] == base+4, "pruned a feasible computed placement")
+
+
 def optimize(args):
-    def program(name, obj, address, *extra, entry=0x401008):
+    def program(name, obj, address, *extra, entry=0x401008, expression=None):
         Path("rv-bound.ld").write_text(f"""
 SECTIONS {{
     . = 0x401000;
     .text : {{ *(.text) }}
-    . = {address};
+    . = {expression or address};
     .finish : {{ *(.finish) }}
 }}
 """)
@@ -82,6 +219,7 @@ dest: li a0,42
     li a7,93
     ecall
 """)
+    fixed_windows(args, program)
     # The cross-section target is beyond both C.J and JAL.
     batch = rv_object(args, "fast", """
 .globl _start, last
@@ -114,10 +252,40 @@ dest: li a0,42
             execute(qemu, direction, 42)
             execute(qemu, fast, 42)
     reject(args.ref, "conflicts", "--optimize-layout", *opts)
-    # The script bypasses the ordinary packing bounds. The fast policy
-    # must widen the entire batch from C.J through JAL to full pairs.
-    _, _, labels = program("rv-fast-script", batch, 1 << 24, "--relax-fast", entry=0x401000)
-    require(labels["last"] - labels["_start"] == 64*8, "scripted batch did not widen")
+    # A fixed placement can rule out every short form in the exact
+    # search. The equivalent computed address must fall back to actual
+    # widening from C.J through JAL to full pairs under the fast policy.
+    _, exact, labels = program("rv-fixed-script", batch, 1 << 24, entry=0x401000)
+    require(labels["last"] - labels["_start"] == 64*8, "shortened a far fixed call")
+    _, fast, _ = program("rv-fast-script", batch, 1 << 24, "--relax-fast", entry=0x401000,
+                         expression="0x1000000 + SIZEOF(.text) - SIZEOF(.text)")
+    require(fast == exact, "scripted widening changed the result")
+    fixed = rv_object(args, "fixed", """
+.globl _start, last
+_start:
+.rept 64
+    tail fixed_address
+.endr
+last: ret
+""")
+    inputs = ["--defsym=fixed_address=0x1000000", fixed, distant(remote, 1 << 24)]
+    _, labels = reference(args.ref, "rv-absolute-batch", 243, inputs)
+    require(labels["dest"] == 1 << 24 and labels["last"] - labels["_start"] == 64*8,
+            "absolute batch destination")
+    if qemu := shutil.which("qemu-riscv64"):
+        execute(qemu, "rv-absolute-batch", 42)
+
+    # Both endpoint layouts put dest two MiB away. Only the layout
+    # with a two-byte jump and two-byte RET puts it within C.J reach.
+    variable = rv_object(args, "variable", """
+.globl _start, last
+_start: tail dest
+last: ret
+""")
+    _, raw, labels = program("rv-computed", variable, 0x401000+2046, entry=0x401000,
+                             expression="0x401000 + (SIZEOF(.text) == 4 ? 2046 : 2097152)")
+    require(labels["last"] == 0x401002 and cj_delta(half(raw, labels["_start"])) == 2046,
+            "a size-dependent script lost a feasible short jump")
 
     # Changing the caller size moves a later section. At the original
     # width the target is out of range. C.J itself brings it into range.

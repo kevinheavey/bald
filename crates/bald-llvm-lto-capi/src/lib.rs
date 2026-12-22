@@ -18,7 +18,7 @@ use bald_dynamic_library::library::DynamicLibrary;
 use bald_dynamic_library::symbol;
 use bald_llvm_lto_core::{
     LTO_SYMBOL_DEFINITION_MASK, LTO_SYMBOL_DEFINITION_UNDEFINED, LTO_SYMBOL_DEFINITION_WEAKUNDEF, Lib, LtoModule,
-    ModuleCreateLocal, ModuleDispose, ModuleGetNumSymbols, ModuleGetSymbolAttribute, ModuleGetSymbolName,
+    Module, ModuleDispose,
 };
 use bald_llvm_lto_types::CompileOptions;
 use std::ffi::{CString, c_char, c_int, c_void};
@@ -28,7 +28,6 @@ type LtoCodeGen = *mut c_void;
 const PIC_MODEL_DYNAMIC: u32 = 1;
 
 type ModuleCreate = unsafe extern "C" fn(*const c_void, usize) -> LtoModule;
-type ModuleIsThin = unsafe extern "C" fn(LtoModule) -> bool;
 type Create = unsafe extern "C" fn() -> LtoCodeGen;
 type Dispose = unsafe extern "C" fn(LtoCodeGen);
 type SetPic = unsafe extern "C" fn(LtoCodeGen, u32) -> bool;
@@ -72,10 +71,10 @@ pub fn compile(
     options: CompileOptions<'_>,
     cache_policy: Option<&str>,
 ) -> Result<Vec<Vec<u8>>> {
-    let _operation = bald_llvm_lto_core::runtime::operation();
+    let operation = bald_llvm_lto_core::runtime::operation();
     let handle = lib.handle();
     set_level(handle, options)?;
-    let inspected = modules.iter().map(|module| inspect(lib, module)).collect::<Result<Vec<_>>>()?;
+    let inspected = modules.iter().map(|module| inspect(lib, module, &operation)).collect::<Result<Vec<_>>>()?;
     // Separate pipelines cannot agree on which of two definitions prevails,
     // so a name both kinds define sends every module through full LTO, which
     // keeps the first in link order, as the native link would.
@@ -165,38 +164,14 @@ struct Inspected {
     undefined: Vec<Vec<u8>>,
 }
 
-fn inspect(lib: &Lib, module: &[u8]) -> Result<Inspected> {
+fn inspect(lib: &Lib, module: &[u8], turn: &bald_par::Turn<'static>) -> Result<Inspected> {
     const SCOPE_MASK: u32 = 0x3800;
     const SCOPE_INTERNAL: u32 = 0x800;
-    let handle = lib.handle();
-    let create = symbol!(handle, "lto_module_create_in_local_context", ModuleCreateLocal);
-    let dispose = symbol!(handle, "lto_module_dispose", ModuleDispose);
-    let is_thin = symbol!(handle, "lto_module_is_thinlto", ModuleIsThin);
-    let count = symbol!(handle, "lto_module_get_num_symbols", ModuleGetNumSymbols);
-    let name = symbol!(handle, "lto_module_get_symbol_name", ModuleGetSymbolName);
-    let attribute = symbol!(handle, "lto_module_get_symbol_attribute", ModuleGetSymbolAttribute);
-    let path = c"bald-lto-input";
-    // SAFETY: the slice is valid for this synchronous parse; the guard below
-    // owns the module and its private context.
-    let raw = unsafe { create(module.as_ptr().cast(), module.len(), path.as_ptr()) };
-    ensure!(!raw.is_null(), "libLTO could not read a bitcode module: {}", lib.err());
-    let module = Owned { raw, dispose };
-    // SAFETY: every query reads the live module owned by `module`.
-    let mut inspected = Inspected {
-        thin: unsafe { is_thin(module.raw) },
-        defined: Vec::new(),
-        strong: Vec::new(),
-        undefined: Vec::new(),
-    };
-    for index in 0..unsafe { count(module.raw) } {
-        // SAFETY: `index` is below the module's symbol count, and the name
-        // is copied before the module is disposed.
-        let (flags, text) = unsafe { (attribute(module.raw, index), name(module.raw, index)) };
-        if text.is_null() {
-            continue;
-        }
-        // SAFETY: libLTO returns a NUL-terminated name owned by the module.
-        let text = unsafe { std::ffi::CStr::from_ptr(text) }.to_bytes().to_vec();
+    let module = Module::parse_metadata_within(lib, module, turn)?;
+    let mut inspected =
+        Inspected { thin: module.is_thin()?, defined: Vec::new(), strong: Vec::new(), undefined: Vec::new() };
+    for (name, flags) in module.symbols() {
+        let text = name.to_vec();
         match flags & LTO_SYMBOL_DEFINITION_MASK {
             LTO_SYMBOL_DEFINITION_UNDEFINED | LTO_SYMBOL_DEFINITION_WEAKUNDEF => inspected.undefined.push(text),
             _ if flags & SCOPE_MASK != SCOPE_INTERNAL => {

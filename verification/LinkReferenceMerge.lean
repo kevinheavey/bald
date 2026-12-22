@@ -41,7 +41,7 @@ open LinkObjects LinkPlan LinkResolve Relr.Elf Sharing
   let hdr := elfHeader t.osabi (target l j.start) (programs c).length t.shoff count
   let ph := (programs c).indexed.flatMap fun (i,d) => programCells (64+i*56) d
   ⟨c.source,l,⟨beginAt c,t.start,t.shoff,count,hdr ++ ph ++ literalCells (noteStart c) c.propertyBytes,t.cells,
-    Startup.padding (slots c)⟩,[]⟩
+    ScriptFill.padding (outputs c) (slots c)⟩,[]⟩
 
 abbrev Occupies (a : Alias) (s : Slot) :=
   s.part.block.id = a.host.block.id ∧ compatible a.part s.part = true ∧
@@ -58,7 +58,7 @@ def Ready (j : Job) (xs : List Alias) : Prop :=
   Preserves j xs l ∧ Housed j l ps ∧ Positioned c l (64 + 56*ps.length) ∧
   (∀ h ∈ ps, Static size h c l (64 + 56*ps.length)) ∧ ps.Pairwise NextLoad ∧
   64 + 56*ps.length ≤ size ∧ 0 < ps.length ∧ 56*ps.length ≤ 65536 ∧
-  size ≤ Relr.Mapping.limit ∧ Packing.PhysicalAt c ps (64 + 56*ps.length) ∧
+  size ≤ Relr.Mapping.limit ∧ (Packing.PhysicalAt c ps (64 + 56*ps.length) ∧ ScriptFit c) ∧
   (tables j xs).encodable = true ∧
   (∀ s ∈ (tables j xs).symbols, 0 ∉ s.name) ∧
   (∀ a ∈ xs, ∃ s ∈ slots c, Occupies a s)

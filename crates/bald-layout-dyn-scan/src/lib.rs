@@ -13,7 +13,6 @@ use bald_reloc_scan::{GF_INTERPOSABLE, GF_NOTEXT_WORD, GF_UNDEFINED_WEAK};
 use bald_reloc_scan::{ScanCommonInputs, ScanContext, ScanInputs, ScanResult, X86ScanOptions};
 use bald_reloc_scan_dispatch::scan_file;
 use bald_resolve_types::{Definition, Global, Resolution};
-use bald_script_claim::Claim;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 pub struct ScanPre {
@@ -148,20 +147,13 @@ pub fn scan_prepare(
         }
     };
     let has_excluded_lto = !excluded_lto_symbols.is_empty();
-    let discarded_script = script.filter(|script| {
-        lld_exports
-            && (script.discards_orphans()
-                || script.commands().iter().any(|command| matches!(command, bald_script_sections::Command::Discard(_))))
-    });
+    let discards = script.filter(|_| lld_exports).and_then(bald_script_claim::Discards::new);
     let discarded = |origin: InputSymbolId| {
         let object = files[origin.file.index()];
-        discarded_script.is_some_and(|script| {
+        discards.is_some_and(|discards| {
             object.sym_real_section(origin.sym.index()).is_some_and(|section| {
                 let header = &object.sections[section.index()];
-                matches!(
-                    script.place(object.origin.source(object.name), object.section_name(header), header.sh_flags),
-                    Some(bald_script_sections::Place::Discard)
-                )
+                discards.contains(object.origin.source(object.name), object.section_name(header), header.sh_flags)
             })
         })
     };
@@ -408,10 +400,14 @@ pub fn scan_prepare(
     }
     let library_exports = exports.len();
     if !shared && !dsos.is_empty() {
-        let mut seen: FxHashSet<GlobalId> = exports.iter().copied().collect();
+        // An executable exporting everything has a hundred thousand of these.
+        let mut seen = vec![false; resolution.globals.len()];
+        for id in &exports {
+            seen[id.index()] = true;
+        }
         let mut consider = |gidx: GlobalId| {
             let gidx = exported_spelling(files, resolution, gidx);
-            if !seen.insert(gidx) {
+            if std::mem::replace(&mut seen[gidx.index()], true) {
                 return;
             }
             let g = &resolution.globals[gidx.index()];

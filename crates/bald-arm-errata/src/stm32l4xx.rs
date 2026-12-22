@@ -4,6 +4,7 @@
 //! is BE32, as in `bald_arm_a8`, and veneers are written little-endian.
 
 use bald_arm_a8::{Branch, encode, halfword, put, thumb32};
+use bald_parallel_write::image::ImageMut;
 
 /// Bytes of the largest veneer: GNU ld's VLDM veneer (an LDM's takes 16).
 pub const VENEER_SIZE: u64 = 24;
@@ -80,13 +81,13 @@ pub fn scan(
 }
 
 /// A veneer being written: Thumb instructions in GNU ld's order.
-struct Veneer<'a> {
-    out: &'a mut [u8],
+struct Veneer<'a, 'b> {
+    out: &'a mut ImageMut<'b>,
     at: usize,
     address: u64,
 }
 
-impl Veneer<'_> {
+impl Veneer<'_, '_> {
     fn wide(&mut self, insn: u32) {
         self.narrow(insn >> 16);
         self.narrow(insn & 0xffff);
@@ -141,7 +142,7 @@ fn spare(list: u32, rn: u32) -> u32 {
 
 /// The instructions replacing `insn` (from `site_address`), or `None` for a
 /// load GNU ld rejects.
-fn split(v: &mut Veneer<'_>, insn: u32, back: u64) -> Option<bool> {
+fn split(v: &mut Veneer<'_, '_>, insn: u32, back: u64) -> Option<bool> {
     let rn = (insn >> 16) & 0xf;
     let wback = insn & 0x20_0000 != 0;
     if is_vldm(insn) {
@@ -182,7 +183,7 @@ fn split(v: &mut Veneer<'_>, insn: u32, back: u64) -> Option<bool> {
         return None;
     }
     let (low, high) = (all & 0x7f, all & 0xdf80);
-    let branch_back = |v: &mut Veneer<'_>| if restore_pc { true } else { v.branch(back) };
+    let branch_back = |v: &mut Veneer<'_, '_>| if restore_pc { true } else { v.branch(back) };
     if !db {
         if wback {
             v.wide(ldm::<true, false>(rn, low));
@@ -249,12 +250,12 @@ fn split(v: &mut Veneer<'_>, insn: u32, back: u64) -> Option<bool> {
 /// pieces and comes back, the rest of it filled with UDF as GNU ld fills
 /// it. Whether it could.
 pub fn write(
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     (site, site_address): (usize, u64),
     (stub, stub_address): (usize, u64),
     big: bool,
 ) -> bool {
-    let insn = thumb32(out, site, big);
+    let insn = thumb32(&out[site..site + 4], 0, big);
     let Some(branch) = encode(Branch::B, site_address, stub_address) else {
         return false;
     };
@@ -280,6 +281,7 @@ pub fn write(
 mod tests {
     use super::{scan, write};
     use bald_binary_read::endian::{ByteOrder, Le};
+    use bald_parallel_write::image::ImageMut;
 
     fn thumb(out: &mut [u8], at: usize, insn: u32) {
         Le::put_at(out, at, (insn >> 16) as u16);
@@ -317,7 +319,7 @@ mod tests {
     fn a_long_ldm_splits_in_two() {
         let mut out = [0u8; 64];
         thumb(&mut out, 0, 0xe890_5ffe); // ldmia r0, {r1-r12, lr}
-        assert!(write(&mut out, (0, 0x8000), (32, 0x8020), false));
+        assert!(write(&mut ImageMut::new(&mut out), (0, 0x8000), (32, 0x8020), false));
         assert_eq!(read(&out, 0), 0xf000_b80e); // b.w 0x8020
         assert_eq!(u16::from_le_bytes([out[32], out[33]]), 0x4607); // mov r7, r0
         assert_eq!(read(&out, 34), 0xe8b7_007e); // ldmia r7!, {r1-r6}
@@ -329,7 +331,7 @@ mod tests {
     fn a_long_vldmdb_loads_its_highest_registers_first() {
         let mut out = [0u8; 64];
         thumb(&mut out, 0, 0xed30_0a10); // vldmdb r0!, {s0-s15}
-        assert!(write(&mut out, (0, 0x8000), (32, 0x8020), false));
+        assert!(write(&mut ImageMut::new(&mut out), (0, 0x8000), (32, 0x8020), false));
         assert_eq!(read(&out, 32), 0xed30_4a08); // vldmdb r0!, {s8-s15}
         assert_eq!(read(&out, 36), 0xed30_0a08); // vldmdb r0!, {s0-s7}
     }
@@ -338,7 +340,7 @@ mod tests {
     fn a_big_endian_site_stays_big_endian_and_its_veneer_little() {
         let mut out = [0u8; 64];
         out[..4].copy_from_slice(&[0xe8, 0x90, 0x5f, 0xfe]); // BE32 ldmia r0, {r1-r12, lr}
-        assert!(write(&mut out, (0, 0x8000), (32, 0x8020), true));
+        assert!(write(&mut ImageMut::new(&mut out), (0, 0x8000), (32, 0x8020), true));
         assert_eq!(out[..4], [0xf0, 0x00, 0xb8, 0x0e]); // b.w 0x8020
         assert_eq!(read(&out, 34), 0xe8b7_007e); // ldmia r7!, {r1-r6}
     }

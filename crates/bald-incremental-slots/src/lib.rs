@@ -104,7 +104,21 @@ fn checked_code_slot(size: u64, level: CodeLevel) -> Option<u64> {
     }
 }
 
-/// The roomiest level at which code of `sizes`, with the reserve a layout
+/// Room a Mach-O incremental image may keep in its code slots, or at the end
+/// of a section, whatever its size. macOS scans every byte of a new image
+/// before its first run, at 5-6 ms per MB: room costs a build more than a
+/// patch saves it once it is a large share of a large image.
+const FREE_ROOM: u64 = 1 << 20;
+
+/// The room kept at the end of a Mach-O section of `size` bytes for atoms a
+/// patch moves or adds: a quarter, or past `FREE_ROOM` a sixteenth, and at
+/// least 16 KiB.
+pub fn incremental_section_room(size: u64) -> u64 {
+    (size / 4).min((size / 16).max(FREE_ROOM)).max(16 << 10)
+}
+
+/// The roomiest level at which code of `sizes` keeps at most `FREE_ROOM` or
+/// an eighth of itself in slots, and, with the reserve a layout
 /// keeps past it (a quarter more, but at least room for the largest slot
 /// to move once, as `incremental_reserve` keeps), stays within a branch's
 /// reach on arm64 (other targets reach further than any image's size
@@ -116,13 +130,27 @@ pub fn incremental_code_level(sizes: &[u64], arm64: bool) -> CodeLevel {
     }
     let budget = if arm64 { INCREMENTAL_ARM64_CODE } else { u64::MAX };
     let fits = |level| {
-        let slots = sizes.iter().try_fold((0u64, 0u64), |(total, largest), &size| {
+        let slots = sizes.iter().try_fold((0u64, 0u64, 0u64), |(total, largest, room), &size| {
             let slot = checked_code_slot(size, level)?;
-            Some((total.checked_add(slot)?, largest.max(slot)))
+            Some((total.checked_add(slot)?, largest.max(slot), room + (slot - size)))
         });
         slots
+            .filter(|&(total, _, room)| room <= FREE_ROOM.max((total - room) / 8))
+            .map(|(total, largest, _)| (total, largest))
             .and_then(|(n, largest)| n.checked_add((n / 4).max(16 << 10).max(largest.checked_add(largest / 8)?)))
             .is_some_and(|n| n <= budget)
     };
     LEVELS[..3].iter().copied().find(|&level| fits(level)).unwrap_or(CodeLevel::Sixteenth)
+}
+
+#[test]
+fn large_images_keep_little_room() {
+    assert_eq!(incremental_section_room(100), 16 << 10);
+    assert_eq!(incremental_section_room(400 << 10), 100 << 10);
+    assert_eq!(incremental_section_room(8 << 20), 1 << 20);
+    assert_eq!(incremental_section_room(64 << 20), 4 << 20);
+    // Small programs keep the ladder's room, large ones an eighth at most.
+    assert_eq!(incremental_code_level(&[300; 1000], true), CodeLevel::Ladder);
+    assert_eq!(incremental_code_level(&[300; 100_000], true), CodeLevel::Sixteenth);
+    assert_eq!(incremental_code_level(&[300; 100_000], false), CodeLevel::Sixteenth);
 }

@@ -1,0 +1,12 @@
+layout-assign-values +general *::resolve_general
+layout-assign-values +fast *::resolve_fast
+layout-assign-values +placed resolve_general::*::call_once @|index|
+layout-assign-values +pair resolve_general::{closure}::*::call_once @|placement| (index, placement)
+layout-assign-values +dropped resolve_general::*::call_once @placement.out_sec == DROPPED
+layout-assign-values +eh resolve_general::{promoted_const#23}
+layout-assign-values +compact resolve_fast::compact
+layout-assign-values +discard resolve_general::{closure#2}::{promoted_const}
+layout-assign-values +x32 resolve_general::{promoted_const}
+layout-assign-values +thumb resolve_general::*::call_once @|aliases| aliases.contains(&id)
+layout-assign-values +stub resolve_general::*::call_once @|&slot|
+layout-assign-values +isCopy resolve_general::*::call_mut @|copy| copy.global == global_id

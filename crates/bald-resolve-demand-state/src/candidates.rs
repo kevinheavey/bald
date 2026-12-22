@@ -2,6 +2,8 @@
 use crate::{DemandSlot, FirstSeen};
 use bald_dso_definitions::DsoSym;
 use bald_dynamic::SharedObject;
+use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
+use rayon::iter::ParallelIterator;
 use rustc_hash::FxHashMap;
 
 /// Each strongly referenced name's id, and each id's referrers.
@@ -32,6 +34,19 @@ impl Referrers {
     pub fn new(files: usize, indexed: Vec<usize>, (ids, lists): ReferrerTables) -> Self {
         Self { files, indexed, ids, lists, by_library: Default::default() }
     }
+    /// Index every library, shown at this pass or not, for later passes to
+    /// reuse: queries filter referrers by the libraries they see.
+    pub fn index<'link, T: ExtractionInput<'link>>(files: &[T], shown: &[usize]) -> Self {
+        let mut indexed: Vec<usize> = (files.iter().enumerate())
+            .filter(|(_, file)| matches!(file.unfiltered_view(), ExtractionView::Dso(_)))
+            .map(|(index, _)| index)
+            .collect();
+        indexed.extend_from_slice(shown);
+        indexed.sort_unstable();
+        indexed.dedup();
+        let tables = bald_resolve_extract_types::demand::strong_referrers(files, &indexed);
+        Self::new(files.len(), indexed, tables)
+    }
     /// Which of `count` catalog slots (`find` gives a name's) some indexed
     /// library strongly references.
     pub fn referenced_slots(&self, count: usize, find: impl Fn(&[u8]) -> Option<usize>) -> Vec<bool> {
@@ -57,6 +72,24 @@ impl Referrers {
         let at = pairs.into_iter().map(|(_, at)| at).collect();
         Definitions { referrers, at }
     }
+    /// Build, in parallel, what [`Self::collect`] keeps for libraries asked
+    /// about again. No library may have edited definitions.
+    pub fn prepare(&self, par: &bald_par::Par, libraries: &[(usize, &SharedObject<'_>)]) {
+        par.iter(libraries).for_each(|&(library, dso)| {
+            let entry = self.entry(library, dso);
+            entry.0.store(true, std::sync::atomic::Ordering::Relaxed);
+            if entry.1.get().is_none() {
+                let _ = entry.1.set(self.definitions(dso));
+            }
+        });
+    }
+    /// Repeats of one library on the command line share its mapping, so the
+    /// names of their unedited key lists: they share an entry.
+    fn entry(&self, library: usize, dso: &SharedObject<'_>) -> Cached {
+        let key = (dso.defs.key_slice().and_then(|keys| keys.first()))
+            .map_or((false, library), |name| (true, name.as_ptr() as usize));
+        self.by_library.with(|by_library| by_library.entry(key).or_default().clone())
+    }
     /// The referrers `accept` takes of `library`'s definitions whose slot
     /// `keep` accepts, ascending and without repeats.
     fn collect(
@@ -66,11 +99,7 @@ impl Referrers {
         keep: impl Fn(usize) -> bool,
         accept: impl Fn(usize) -> bool,
     ) -> Vec<usize> {
-        // Repeats of one library on the command line share its mapping, so
-        // the names of their unedited key lists: they share an entry.
-        let key = (dso.defs.key_slice().and_then(|keys| keys.first()))
-            .map_or((false, library), |name| (true, name.as_ptr() as usize));
-        let entry = self.by_library.with(|by_library| by_library.entry(key).or_default().clone());
+        let entry = self.entry(library, dso);
         let cached = match entry.1.get() {
             Some(definitions) => Some(definitions),
             None if !entry.0.swap(true, std::sync::atomic::Ordering::Relaxed) => None,

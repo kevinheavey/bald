@@ -110,6 +110,7 @@ pub fn finish(par: &bald_par::Par, input: FinishInput<'_>) -> Result<EmitOutput>
             unexported: link.options.symbols.unexported,
             dylib_weak_exports: &dylib_weak_exports,
             mode: config.mode,
+            export_dynamic: link.options.commands.header.export_dynamic,
             base,
         },
     );

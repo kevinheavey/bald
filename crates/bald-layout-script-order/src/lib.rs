@@ -172,13 +172,13 @@ pub fn drop_absorbed(sc: &Sections, outsecs: &[OutputSection], fed: &[bool], ord
 }
 
 /// Sort keys for the output sections under a replacing script. `fed` says
-/// which received input sections.
+/// which received input sections; `lld`, for LLD, which empty ones stay.
 pub fn order_keys(
     arch: Arch,
     sc: &Sections,
     outsecs: &[OutputSection],
     fed: &[bool],
-    lld: bool,
+    lld: Option<&bald_script_empty_policy::Retention>,
     input_types: &[(OutputSectionId, u32)],
     input_writable: &[OutputSectionId],
 ) -> Vec<OrderKey> {
@@ -238,12 +238,12 @@ pub fn order_keys(
                     matches!(command, Command::Output(output)
                     if !output.nonalloc && output.body.iter().any(|item|
                         matches!(item, bald_script_sections::SecCommand::Assign(a)
-                            if a.is_dot() || lld && o.size == 0 && !a.provide)))
+                            if a.is_dot() || lld.is_some() && o.size == 0 && !a.provide)))
                 });
             let nonalloc = nonalloc as u8;
             match o.script_index().filter(|&ci| description(ci).is_some()) {
                 Some(command) => OrderKey::new::<0>(nonalloc, command as i64, 0, oi),
-                None if !lld && sc.insert().is_none() && sc.overrides().section(&o.name).is_some() => {
+                None if lld.is_none() && sc.insert().is_none() && sc.overrides().section(&o.name).is_some() => {
                     OrderKey::new::<1>(nonalloc, sc.commands().len() as i64 - 1, u32::from(o.rank), oi)
                 }
                 None if let Some((anchor, position)) = placed[oi as usize] => {

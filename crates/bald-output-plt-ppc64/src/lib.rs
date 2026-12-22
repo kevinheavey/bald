@@ -23,6 +23,7 @@ use bald_elf_ppc64::{
 use bald_input_types::GlobalId;
 use bald_layout_merge_types::OutputSection;
 use bald_layout_types::{DynsymMap, GlobalSet};
+use bald_parallel_write::image::ImageMut;
 
 pub mod v1;
 
@@ -35,7 +36,7 @@ pub(crate) fn branch(from: u64, to: u64) -> u32 {
 
 /// One 16-byte call stub at `at` loading `slot` (an absolute address)
 /// relative to `toc`, then branching to the shared `mtctr r12; bctr`.
-fn write_stub<A: Abi>(out: &mut [u8], at: usize, stub_addr: u64, slot: u64, toc: u64, tail: u64) {
+fn write_stub<A: Abi>(out: &mut ImageMut<'_>, at: usize, stub_addr: u64, slot: u64, toc: u64, tail: u64) {
     let v = slot.wrapping_sub(toc);
     write32::<A>(out, at, STD_R2_24_R1);
     write32::<A>(out, at + 4, 0x3d82_0000 | u32::from(ha(v))); // addis r12, r2, slot@toc@ha
@@ -46,7 +47,7 @@ fn write_stub<A: Abi>(out: &mut [u8], at: usize, stub_addr: u64, slot: u64, toc:
 /// A Power10 caller's twin of a call stub: `pld r12, slot@pcrel; mtctr r12;
 /// bctr`. 16-byte aligned, so the prefixed load cannot cross a 64-byte
 /// boundary.
-fn write_notoc_stub<A: Abi>(out: &mut [u8], at: usize, stub_addr: u64, slot: u64, legacy_tail: Option<u64>) {
+fn write_notoc_stub<A: Abi>(out: &mut ImageMut<'_>, at: usize, stub_addr: u64, slot: u64, legacy_tail: Option<u64>) {
     if let Some(tail) = legacy_tail {
         write32::<A>(out, at, 0x7c08_02a6);
         write32::<A>(out, at + 4, branch(stub_addr + 4, tail) | 1);
@@ -63,7 +64,7 @@ fn write_notoc_stub<A: Abi>(out: &mut [u8], at: usize, stub_addr: u64, slot: u64
 /// Write `.rela.plt` record `index`: the `JUMP_SLOT` binding `global` at
 /// `slot`.
 pub(crate) fn write_jump_slot(
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     rela_plt: &OutputSection,
     index: u64,
     slot: u64,
@@ -79,7 +80,7 @@ pub(crate) fn write_jump_slot(
     out[at..at + 24].copy_from_slice(bytemuck::bytes_of(&r));
 }
 
-fn write_tail<A: Abi>(out: &mut [u8], at: usize) {
+fn write_tail<A: Abi>(out: &mut ImageMut<'_>, at: usize) {
     write32::<A>(out, at, MTCTR_R12);
     write32::<A>(out, at + 4, BCTR);
 }
@@ -95,7 +96,12 @@ pub struct PltSections<'a> {
 }
 
 /// Write the PLT, its JUMP_SLOT relocations, and nothing into `.got.plt`.
-pub fn write_plt<A: Abi>(out: &mut [u8], symbols: &[GlobalId], dynsym_map: &DynsymMap, sections: PltSections<'_>) {
+pub fn write_plt<A: Abi>(
+    out: &mut ImageMut<'_>,
+    symbols: &[GlobalId],
+    dynsym_map: &DynsymMap,
+    sections: PltSections<'_>,
+) {
     let PltSections { plt, got_plt, rela_plt, header_size, got_addr, power10, canonical_plts } = sections;
     let base = plt.offset.get() as usize;
     let tail = plt.addr + PLT_TAIL;
@@ -152,7 +158,7 @@ pub fn write_plt<A: Abi>(out: &mut [u8], symbols: &[GlobalId], dynsym_map: &Dyns
 /// all loading the `.igot` slot its resolver fills, and with the first
 /// stub the shared tails.
 pub fn write_iplt_stub<A: Abi>(
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     iplt: &OutputSection,
     count: usize,
     index: usize,
@@ -198,7 +204,7 @@ pub fn write_iplt_stub<A: Abi>(
 }
 
 /// PC-relative slot load shared by pre-Power10 PLT and all IFUNC address stubs.
-fn write_address_tail<A: Abi>(out: &mut [u8], at: usize) {
+fn write_address_tail<A: Abi>(out: &mut ImageMut<'_>, at: usize) {
     for (i, insn) in
         [0x7d88_02a6, 0x7c08_03a6, 0xe96c_0000, 0x7d8c_582a, MTCTR_R12, BCTR, TRAP, TRAP].into_iter().enumerate()
     {

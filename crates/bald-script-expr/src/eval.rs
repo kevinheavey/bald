@@ -304,7 +304,9 @@ impl<'a> Evaluator<'a> {
         let env = self.env;
         let address = matches!(query, SectionQuery::Addr | SectionQuery::LoadAddr);
         if !env.section_exists(name) && (address || name != "NEXT_SECTION") {
-            if matches!(query, SectionQuery::SizeOf) && env.lld() {
+            if matches!(query, SectionQuery::SizeOf)
+                && (env.lld() || bald_script_env::empty_backend_table(env, name.as_bytes()))
+            {
                 return Ok(self.number(0));
             }
             return Err(

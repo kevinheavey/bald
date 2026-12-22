@@ -42,7 +42,7 @@ def fixedCode (x : Subject) :=
   x.job.fixups.fixed.filter fun r =>
     (r.anchor.label == ".text" && r.operand.branch) ||
     (match r.operand with
-     | .load .. => r.anchor.label == ".text" || r.anchor.label == ".data.rel.ro" || namedStorage x r.anchor
+     | .load .. | .conditional .. => r.anchor.label == ".text" || r.anchor.label == ".data.rel.ro" || namedStorage x r.anchor
      | .compare .. => pointsToHandle x r.anchor
      | _ => false)
 
@@ -56,12 +56,20 @@ structure TypeUse where
   name : Name
   rex : Nat
   modrm : Nat
+  whenZero : Option Bool
+
+def TypeUse.encoding (u : TypeUse) :=
+  match u.whenZero with
+  | none => (GotOperand.load u.rex u.modrm).opcode
+  | some z => (GotOperand.conditional u.rex u.modrm z).opcode
 
 def typeUses (x : Subject) := x.job.fixups.indirect.filterMap fun r => do
-  let .load rex modrm := r.operand | none
   let a ← x.job.imports[r.sym-1]?
   guard (0 < r.sym && Cxx.imported a.name && a == typeImport a.name)
-  return TypeUse.mk r.offset a.name rex modrm
+  match r.operand with
+  | .load rex modrm => return TypeUse.mk r.offset a.name rex modrm none
+  | .conditional rex modrm z => return TypeUse.mk r.offset a.name rex modrm (some z)
+  | _ => none
 
 /-- The compact startup reader has already applied its PC fields to
 the input code. Keep their coordinates when comparing that code with
@@ -81,7 +89,7 @@ def Subject.movable (x : Subject) :=
     j.fixups.indirect.map (·.offset) ++ fixed.map (·.offset)
   let extra := (compact x).map fun f => (f.file-x.text,f.file-x.text+f.width)
   extra ++ positions.map (fun p => (p,p+4)) ++ (fixedCode x).map extent ++
-    (typeUses x).map (fun u => (u.offset-3,u.offset+4)) ++
+    (typeUses x).map (fun u => (u.offset-u.encoding.length,u.offset+4)) ++
     x.privateSites.map (fun u => if u.gd then (u.start,u.stop) else (u.field,u.field+4)) ++
     x.staticSites.map (fun u => (u.start,u.stop)) ++
     x.tls.map (fun u => (u.start,u.stop)) ++ x.imports.map (fun u => (u.start,u.stop))

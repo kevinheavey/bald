@@ -8,6 +8,7 @@ use bald_error::implementation::{integer_context as int_context, integer_context
 use bald_input_types::DynamicSymbolId;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_types::{DynamicSymbolHash, VerDef, VerNeed};
+use bald_parallel_write::image::ImageMut;
 
 #[derive(Clone, Copy)]
 pub struct HashLayout<'a> {
@@ -21,7 +22,7 @@ pub struct HashLayout<'a> {
     pub gnu_hash_nexports: u32,
 }
 
-pub fn write_hash_tables(out: &mut [u8], layout: HashLayout<'_>, dynsyms: &[Sym]) -> Result<()> {
+pub fn write_hash_tables(out: &mut ImageMut<'_>, layout: HashLayout<'_>, dynsyms: &[Sym]) -> Result<()> {
     let word = usize::try_from(layout.arch.word_size()).map_err(|e| int_context(e, "ELF word size exceeds usize"))?;
     // .hash: nbucket = nsym, standard SysV chains (covers aliases too — the
     // loader must find them to bind DSO-internal writes to the copies).
@@ -43,7 +44,7 @@ pub fn write_hash_tables(out: &mut [u8], layout: HashLayout<'_>, dynsyms: &[Sym]
             .checked_add(nbucket_usize.checked_mul(4).context("ELF hash bucket table overflows usize")?)
             .and_then(|size| dynsyms.len().checked_mul(4).and_then(|n| size.checked_add(n)))
             .context("ELF hash-table size overflows usize")?;
-        let h0 = section_start(out, layout.outsecs, hash_sec, required, ".hash")?;
+        let h0 = section_start(out.len(), layout.outsecs, hash_sec, required, ".hash")?;
         Le::put_at::<u32>(out, h0, nbucket);
         Le::put_at::<u32>(out, h0 + 4, nsym);
         let buckets = h0 + 8;
@@ -57,11 +58,9 @@ pub fn write_hash_tables(out: &mut [u8], layout: HashLayout<'_>, dynsyms: &[Sym]
             let bucket =
                 usize::try_from(elf_h % nbucket).map_err(|e| int_context(e, "ELF hash bucket index exceeds usize"))?;
             let b = buckets + bucket * 4;
-            let mut bucket =
-                bald_output_field::Field::<4>::at(out, b).context("ELF hash bucket is outside its validated table")?;
-            let head = bucket.read_le();
+            let head = Le::get_at::<u32>(&out[b..b + 4], 0);
             let symbol = u32::try_from(i).map_err(|e| int_context(e, "ELF dynamic-symbol index exceeds u32"))?;
-            bucket.write_le(symbol);
+            Le::put_at::<u32>(out, b, symbol);
             Le::put_at::<u32>(out, chains + i * 4, head);
         }
         // Widen the table in place to s390x's eight-byte words, last word
@@ -72,7 +71,8 @@ pub fn write_hash_tables(out: &mut [u8], layout: HashLayout<'_>, dynsyms: &[Sym]
                 bail!(".hash is too small for eight-byte words");
             }
             for i in (0..words).rev() {
-                let value = bald_binary_read::read_u32_le(out, h0 + i * 4).unwrap_or(0);
+                let at = h0 + i * 4;
+                let value = Le::get_at::<u32>(&out[at..at + 4], 0);
                 Le::put_at(out, h0 + i * 8, u64::from(value));
             }
         }
@@ -100,7 +100,7 @@ pub fn write_hash_tables(out: &mut [u8], layout: HashLayout<'_>, dynsyms: &[Sym]
         let nbucket = shape.nbucket as usize;
         let required = usize::try_from(shape.table_size(nexp, word as u64))
             .map_err(|e| int_context(e, "GNU hash-table size overflows usize"))?;
-        let g0 = section_start(out, layout.outsecs, gh_sec, required, ".gnu.hash")?;
+        let g0 = section_start(out.len(), layout.outsecs, gh_sec, required, ".gnu.hash")?;
         Le::put_at::<u32>(out, g0, shape.nbucket);
         Le::put_at::<u32>(out, g0 + 4, symoffset);
         Le::put_at::<u32>(out, g0 + 8, shape.mask_words);
@@ -165,7 +165,7 @@ pub fn write_hash_tables(out: &mut [u8], layout: HashLayout<'_>, dynsyms: &[Sym]
 }
 
 fn section_start(
-    out: &[u8],
+    image_len: usize,
     outsecs: &[OutputSection],
     section: OutputSectionId,
     required: usize,
@@ -183,7 +183,7 @@ fn section_start(
         int_context_message(conversion_error, format!("{name} section offset exceeds usize"))
     })?;
     let end = start.checked_add(required).with_context(|| format!("{name} output range overflows usize"))?;
-    if end > out.len() {
+    if end > image_len {
         bail!("{name} output range exceeds the image");
     }
     Ok(start)
@@ -200,11 +200,11 @@ pub struct VersionLayout<'a> {
     pub verdefs: &'a [VerDef],
 }
 
-pub fn write_version_tables(out: &mut [u8], layout: VersionLayout<'_>) -> Result<()> {
+pub fn write_version_tables(out: &mut ImageMut<'_>, layout: VersionLayout<'_>) -> Result<()> {
     // .gnu.version: one u16 per .dynsym entry (parallel to `dynsyms`).
     if let Some(vs) = layout.gnu_version_sec {
         let required = layout.versym.len().checked_mul(2).context(".gnu.version size overflows usize")?;
-        let off = section_start(out, layout.outsecs, vs, required, ".gnu.version")?;
+        let off = section_start(out.len(), layout.outsecs, vs, required, ".gnu.version")?;
         for (i, &v) in layout.versym.iter().enumerate() {
             Le::put_at::<u16>(out, off + i * 2, v);
         }
@@ -222,7 +222,7 @@ pub fn write_version_tables(out: &mut [u8], layout: VersionLayout<'_>) -> Result
             u32::try_from(record).map_err(|e| int_context(e, "ELF version-need record size exceeds u32"))?;
             total.checked_add(record).context("ELF version-need table size overflows usize")
         })?;
-        let base = section_start(out, layout.outsecs, vr, required, ".gnu.version_r")?;
+        let base = section_start(out.len(), layout.outsecs, vr, required, ".gnu.version_r")?;
         let mut off = base;
         for (vi, vn) in layout.verneeds.iter().enumerate() {
             let last = vi + 1 == layout.verneeds.len();
@@ -264,7 +264,7 @@ pub fn write_version_tables(out: &mut [u8], layout: VersionLayout<'_>) -> Result
                 .checked_add(28 + ver.parent_name_offsets.len() * 8)
                 .context("ELF version-definition table size overflows usize")
         })?;
-        let base = section_start(out, layout.outsecs, vd, required, ".gnu.version_d")?;
+        let base = section_start(out.len(), layout.outsecs, vd, required, ".gnu.version_d")?;
         let mut off = base;
         for (vi, ver) in layout.verdefs.iter().enumerate() {
             let last = vi + 1 == layout.verdefs.len();
@@ -329,7 +329,7 @@ mod tests {
         let symbols = [symbol(0), symbol(1)];
         let mut out = vec![0; 56];
         write_hash_tables(
-            &mut out,
+            &mut ImageMut::new(&mut out),
             HashLayout {
                 arch: Arch::X86_64,
                 outsecs: &sections,
@@ -362,11 +362,11 @@ mod tests {
             gnu_hash_symoffset: DynamicSymbolId::from_u32(0),
             gnu_hash_nexports: 0,
         };
-        assert!(write_hash_tables(&mut out, layout, &symbols).is_err());
+        assert!(write_hash_tables(&mut ImageMut::new(&mut out), layout, &symbols).is_err());
 
         let sections = [section(0, 24)];
         let layout = HashLayout { outsecs: &sections, ..layout };
-        assert!(write_hash_tables(&mut [0; 24], layout, &symbols).is_err());
+        assert!(write_hash_tables(&mut ImageMut::new(&mut [0; 24]), layout, &symbols).is_err());
     }
 
     #[test]
@@ -374,7 +374,7 @@ mod tests {
         let sections = [section(0, 4)];
         let mut out = vec![0; 4];
         write_version_tables(
-            &mut out,
+            &mut ImageMut::new(&mut out),
             VersionLayout {
                 outsecs: &sections,
                 gnu_version_sec: Some(OutputSectionId::from_u32(0)),

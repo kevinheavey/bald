@@ -12,7 +12,7 @@ open LinkObjects LinkPlan LinkResolve Relr.Elf Relr.Elf.Objects
 an image. The writer uses code. Only the external audit tries the
 other placements when a producer emits different empty ranges. -/
 inductive ArrayAnchor where
-  | code | data | header
+  | code | data | header | afterInit
 
 structure Request where
   regular : List ByteArray
@@ -23,7 +23,7 @@ structure Request where
 
 /-- Reject unsupported allocated sections and executable stack requests
 in every regular input and every extracted archive member. -/
-def inspectSections (b : ByteArray) (f : FileInfo) (rs : Packing.ScriptLayout.Rules := some [])
+def inspectSections (b : ByteArray) (f : FileInfo) (rs : Packing.ScriptLayout.Rules := some ([],false))
     (exceptions := false) : ResultOf Unit := do
   need (f.symbols.toList.all fun sym => !isCommon sym.sect || sym.binding == 1)
     "expected global COMMON declaration"
@@ -55,7 +55,7 @@ def inspectSections (b : ByteArray) (f : FileInfo) (rs : Packing.ScriptLayout.Ru
       need (a == 0 || maxAlignment % a == 0) "invalid section alignment"
       if number b 18 2 == 62 && startup name s.flags then
         need (a ≤ page && s.flags &&& outputMask == 6) "unsupported startup fragment layout"
-    if s.kind == 4 || s.kind == 9 then
+    if s.relocations then
       need (s.info > 0 && s.info < f.sections.size) "bad relocation target"
 
   need (f.sections.toList.all fun s => s.flags &&& 0x200 == 0 || members.contains s.index)
@@ -122,7 +122,8 @@ instance (j : Job) : Decidable (Contained j) :=
 /-- A condition on the decoded source, checked before allocating an image. -/
 def ScriptFit (j : Job) :=
   (Packing.proposed j).isSome = true ∧
-  ∀ s ∈ outputs j, ∀ a ∈ s.placed.group.requested, s.placed.addr = a
+  (∀ s ∈ outputs j, ∀ a ∈ s.placed.group.requested, s.placed.addr = a) ∧
+  ScriptFill.Ready j
 
 instance (j : Job) : Decidable (ScriptFit j) := by
   unfold ScriptFit
@@ -160,7 +161,7 @@ def archiveGroup (base : Nat) : List Archive → optParam ReadMode .reference �
 def Request.members (r : Request) : ResultOf (List ByteArray) :=
   archiveGroup r.regular.length r.archives
 
-private def decode (r : Request) : ResultOf Job := do
+def decodedJob (r : Request) : ResultOf Job := do
   need (r.options.definitions.all fun a =>
     a.value < 2^64 && a.index == r.options.assignmentIndex a.defn.key) "invalid assignment"
   let members ← r.members
@@ -171,13 +172,13 @@ private def decode (r : Request) : ResultOf Job := do
   return j
 
 def prepare (r : Request) : ResultOf Job := do
-  let j ← decode r
+  let j ← decodedJob r
   if Supported j then return j
   else throw (if r.options.script.isSome then "unsupported script or invalid executable placement"
               else "invalid executable entry or load limit")
 
 theorem supported {r : Request} {j : Job} (ok : prepare r = .ok j) : Supported j := by
-  cases h : decode r with
+  cases h : decodedJob r with
   | error => simp [prepare,h,Bind.bind,Except.bind] at ok
   | ok job =>
     simp only [prepare,h,Bind.bind,Except.bind,pure,Except.pure] at ok
