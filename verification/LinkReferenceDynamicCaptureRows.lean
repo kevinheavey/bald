@@ -14,7 +14,7 @@ deriving instance DecidableEq for Program.Use
 
 variable {r : Invocation.Request} {prior : Invocation.Files} (p : Plan r prior)
 
-def collected (input : GcOrdinary.Input) (ns : List Name) :=
+def collected (input : GcOrdinary.Input) (ns : List Pie.Demand) :=
   if p.command.base.job.opts.sweep then GcOrdinary.retained input ns else input.files
 
 def startup (fs : List Batch.ObjectFile) : Batch.Startup :=
@@ -35,8 +35,8 @@ def declarations (fs : List Batch.ObjectFile) (gs : List Batch.Group) : Except S
 structure Packed where
   input : GcOrdinary.Input
   read : GcOrdinary.read p.chosen none p.command.script p.command.loader.isSome false = .ok input
-  required : List Name
-  names : GcOrdinary.demands p.command.loader.isSome p.files = .ok required
+  required : List Pie.Demand
+  names : GcOrdinary.demands p.command.order p.command.loader.isSome p.files = .ok required
   groups : List Batch.Group
   layout : sections (collected p input required) = .ok groups
   symbols : Batch.Symbols
@@ -48,7 +48,7 @@ def Packed.files {p : Plan r prior} (w : Packed p) := collected p w.input w.requ
 def pack : Except String (Packed p) := do
   let ⟨input,read⟩ ← Extended.witness
     (GcOrdinary.read p.chosen none p.command.script p.command.loader.isSome false)
-  let ⟨names,required⟩ ← Extended.witness (GcOrdinary.demands p.command.loader.isSome p.files)
+  let ⟨names,required⟩ ← Extended.witness (GcOrdinary.demands p.command.order p.command.loader.isSome p.files)
   let fs := collected p input names
   let ⟨gs,layout⟩ ← Extended.witness (sections fs)
   let ⟨syms,parsed⟩ ← Extended.witness (declarations p fs gs)

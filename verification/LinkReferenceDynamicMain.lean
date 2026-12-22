@@ -354,7 +354,8 @@ def main (args : List String) : IO Unit := do
         extra.isEmpty) "expected unversioned leaf TLS module"
       Tls.prepare (ascii name) (obj::more) now output
     else prepareMany (ascii name) version interp (obj::more) others extra now runpath script binding output
-      (allowHost := interp.isNone && !defs) (exportDynamic := exportDynamic))
+      (allowHost := interp.isNone && !defs) (exportDynamic := exportDynamic)
+      (scope := files.scope order))
   IO.ofExcept (Selection.check files j.needed)
   if tls && mode == "--compare-tls" then
     if !alternatives.isEmpty then throw (IO.userError "leaf TLS modules have no dependencies")

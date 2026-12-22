@@ -656,8 +656,25 @@ orders select different providers. The replay also checks DSO-only
 imports across three libraries, discarded providers, weak imports and
 the difference between a new direct edge and a runtime-only snapshot.
 
+[Archive extraction](../verification/LinkReferenceDynamicArchives.lean)
+validates the raw index before expanding versioned names for lookup.
+GNU tries the exact spelling of a default alias before the base name.
+LLD indexes a lazy default under its base name and keeps earlier
+archives available to later objects. A pending call can therefore
+extract a member before the next library supplies the same symbol.
+[Proofs](../verification/LinkReferenceDynamicArchivesProofs.lean)
+relate the lookup keys to the original index spelling and file slot.
+The [replay](../verification/link_dynamic_archives.py) varies the
+caller, both providers, their order, the linker flavor and retention
+policy. It checks acceptance, dynamic definitions, dependencies and
+the actual call result. Both implementations can be present at runtime.
+
 In a freestanding PIE, [export selection](../verification/LinkReferenceDynamicPieExports.lean)
-uses the reachable startup libraries. A definition can satisfy a strong
+uses versioned demands from reachable startup libraries. LLD also
+records names from command-line libraries dropped by `--as-needed`.
+GNU preserves explicit executable versions and LLD publishes regular
+definitions without version tags. COPY rows keep their provider
+requirements in both modes. A definition can satisfy a strong
 or weak import or override a library definition. The entry point and
 other symbols sharing a live section stay private unless needed.
 `-E` or `--export-dynamic` publishes all visible definitions.
