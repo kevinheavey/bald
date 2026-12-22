@@ -155,6 +155,42 @@ fn overlaps_short_outputs_mixed_programs_and_slack_fills_abstain_without_mutatio
 }
 
 #[test]
+fn threshold_counts_nonempty_ranges_and_only_unprotected_bytes() {
+    let (image, mut plan, _) = fixture();
+    let pool = ThreadPoolBuilder::new().num_threads(3).build().unwrap();
+    // One empty range shares its start with a real contribution.
+    // The other 31 or 32 touch each other, in reverse file order.
+    for (nonempty, hidden, parallel) in [(31, 0, false), (32, 1, false), (32, 0, true)] {
+        let mut expected = image.clone();
+        let mut at = 0x413;
+        let mut left = 4 << 20;
+        plan.files.truncate(33);
+        for (index, file) in plan.files.iter_mut().rev().enumerate() {
+            let size = if index < 33 - nonempty { 0 } else { left / (33 - index) };
+            let skip = if index == 32 { hidden } else { 0 };
+            let data = vec![index as u8; size];
+            expected[at + skip..at + size].copy_from_slice(&data[skip..]);
+            file.data = data.into();
+            file.input_size = size as u64;
+            let output = file.secs[0].output.as_mut().unwrap();
+            output.out_off = Some(at as u64);
+            output.size = size as u64;
+            let windows = if skip == 0 { Vec::new() } else { vec![PatchWindow { start: 0, end: skip }] };
+            output.mode = PatchMode::Window { windows: windows.into(), zero_to: 0 };
+            at += size;
+            left -= size;
+        }
+        assert_eq!(left, 0);
+        let (operations, _) = validate_patch_plan(&image, &plan).unwrap().into_parts();
+        assert_eq!(operations.len(), 33);
+        let mut actual = image.clone();
+        let used = bald_test_support_par::install(&pool, |par| parallel_windows(par, &mut actual, &operations));
+        assert_eq!(used, parallel, "nonempty={nonempty} hidden={hidden}");
+        assert_eq!(&actual, if parallel { &expected } else { &image });
+    }
+}
+
+#[test]
 fn small_unaligned_gaps_match_the_whole_image_oracle_in_serial_and_parallel() {
     let (image, mut plan, _) = fixture();
     let len = plan.files[0].secs[0].output.as_ref().unwrap().size as usize;

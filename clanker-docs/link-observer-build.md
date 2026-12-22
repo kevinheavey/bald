@@ -461,8 +461,17 @@ each uncovered byte comes from the new input, and every byte outside
 the destinations stays unchanged. [The extraction proof](../verification/aeneas/LinkWindowSchedule.lean)
 connects this result to the projected Rust loop and all live fields,
 including forwarding entries. This assumes immutable inputs and that
-the workers perform each specified copy once. It does not verify the
-Rayon scheduler, the slice splitter or the streaming copy primitive.
+the workers perform each specified copy once.
+
+[Aeneas translates the byte accounting and cutoff](../verification/aeneas/LinkWindowBudget.lean)
+directly from Rust, including both saturating operations. The minimum is
+32 nonempty ranges and 4 MiB outside the holes. [The splitter proof](../verification/aeneas/LinkWindowSplit.lean)
+covers both checked subtractions and both mutable slice splits for one
+sorted, in-bounds range. It proves that the worker gets precisely its
+range and later workers get its suffix. Returning any same-length
+updates puts them back in those positions, preserving the gap in front.
+This leaves the outer loop, the Rayon scheduler and the streaming copy
+primitive outside that theorem.
 
 With `--parallel`, [the fixture](../verification/link_parallel_history.py)
 links 65 live objects so the fast path has a worker pool. Each of 32

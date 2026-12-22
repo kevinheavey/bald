@@ -29,11 +29,32 @@ pub fn copy_window(output: &mut [u8], patch: &ValidatedWindowPatch<'_>) {
     }
 }
 
+const MIN_PATCHES: usize = 32;
+
+// Only bytes outside relocation windows contribute to the cutoff.
+#[inline]
+fn copy_total(copied: usize, size: usize, protected: usize) -> usize {
+    copied.saturating_add(size.saturating_sub(protected))
+}
+
+#[inline]
+fn enough_work(count: usize, copied: usize) -> bool {
+    count >= MIN_PATCHES && copied >= 4 << 20
+}
+
+// The sorted, non-overlapping ranges are checked before borrowing any
+// pieces. The remaining slice starts at the end of the previous range.
+#[inline]
+fn split_piece(remaining: &mut [u8], previous: usize, start: usize, end: usize) -> (&mut [u8], &mut [u8]) {
+    let (_, tail) = remaining.split_at_mut(start - previous);
+    tail.split_at_mut(end - start)
+}
+
 /// Finish a large window-only program in the current pool, or abstain without
 /// writing. Call only after full validation and output transaction staging.
 /// Mixed operations and slack fills retain their established execution order.
 pub fn parallel_windows(par: &bald_par::Par, output: &mut [u8], operations: &[ValidatedPatchOperation<'_>]) -> bool {
-    if operations.len() < 32 || rayon::current_thread_index().is_none() || rayon::current_num_threads() < 2 {
+    if operations.len() < MIN_PATCHES || rayon::current_thread_index().is_none() || rayon::current_num_threads() < 2 {
         return false;
     }
     let mut patches = Vec::with_capacity(operations.len());
@@ -50,12 +71,12 @@ pub fn parallel_windows(par: &bald_par::Par, output: &mut [u8], operations: &[Va
             return false;
         }
         let protected = patch.relative_windows().iter().map(|w| w.end - w.start).sum::<usize>();
-        copied = copied.saturating_add(patch.output().len().saturating_sub(protected));
+        copied = copy_total(copied, patch.output().len(), protected);
         if !patch.output().is_empty() {
             patches.push(patch);
         }
     }
-    if patches.len() < 32 || copied < 4 << 20 {
+    if !enough_work(patches.len(), copied) {
         return false;
     }
     patches.sort_unstable_by_key(|p| p.output().as_range().start);
@@ -67,8 +88,7 @@ pub fn parallel_windows(par: &bald_par::Par, output: &mut [u8], operations: &[Va
     let mut previous = 0;
     for patch in patches {
         let range = patch.output().as_range();
-        let (_, tail) = remaining.split_at_mut(range.start - previous);
-        let (piece, tail) = tail.split_at_mut(range.len());
+        let (piece, tail) = split_piece(remaining, previous, range.start, range.end);
         pieces.push((piece, patch));
         remaining = tail;
         previous = range.end;
