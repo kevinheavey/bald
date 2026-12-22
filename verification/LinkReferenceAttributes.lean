@@ -17,7 +17,7 @@ structure Attributes (p : Part) (idx : Nat) (b : ByteArray) (f : FileInfo) (s : 
   flags : flagsOk .reference b f s
   stride : p.stride = s.stride
   unwind : p.block.unwind = isUnwind p.name
-  frame : p.block.unwind → Cfi.valid b f s (rowOffsets f s)
+  frame : p.block.unwind → Cfi.valid b f s (rowOffsets f s) ∨ Cfi.terminator b s (tablesFor f s)
   markers : (markerPositions b f s).mapM (readMarker idx b f) = .ok p.block.markers
 
 theorem attributes {inputs} (src : Origin inputs p idx b f s) : Attributes p idx b f s := by
@@ -38,7 +38,8 @@ theorem attributes {inputs} (src : Origin inputs p idx b f s) : Attributes p idx
   refine ⟨rfl,rfl,rfl,((Bool.and_eq_true _ _).mp first).2,rfl,rfl,?_,markers⟩
   intro frame
   change isUnwind name = true at frame
-  simpa only [rowOffsets,frame,Bool.not_true,Bool.false_or] using last
+  simpa only [rowOffsets,frame,Bool.not_true,Bool.false_or,show (ReadMode.reference == .reference) = true from rfl,
+    Bool.true_or,Bool.true_and,Bool.or_eq_true] using last
 
 /-- No retained part can come from an input section marked SHF_EXCLUDE.
 In particular a GNU retain bit or an array type cannot override it. -/

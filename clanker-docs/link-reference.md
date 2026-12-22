@@ -2045,6 +2045,13 @@ section symbol and a nonnegative offset. The covered range must fit
 in the executable section. The FDE can contain a variable-length
 instruction sequence, including an ordinary GCC frame pointer prologue.
 
+GCC supplies a separate terminator in `crtend.o` and `crtendS.o`.
+The ordinary x86-64 and GOT readers accept a read-only `PROGBITS`
+section containing exactly four zero bytes with no relocation table.
+[The proof](../verification/LinkReferenceCfi.lean) checks each loaded
+byte. [Tests](../verification/link_reference_frame_end.py) link GCC's
+objects and reject truncated, extended, nonzero and relocated markers.
+
 For x86-64 scripts, the [frame adapter](../verification/LinkReferenceScriptFrames.lean)
 reserves the compact stream and index after code GC. This applies to
 GNU PROGBITS and LLVM unwind inputs. Each output must keep its original

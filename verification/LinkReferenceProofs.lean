@@ -392,7 +392,7 @@ run_cmd do
       ``Tls.Audit.alignment, ``Tls.Audit.envelope, ``Tls.Audit.template_byte, ``Tls.Audit.source_byte,
       ``Tls.Audit.local_exec, ``Tls.Audit.delivered,
       ``Frame.chain, ``Frame.Chain.member, ``Frame.entry, ``Frame.points_to,
-      ``Frame.kept_with_code, ``Frame.preserved,
+      ``Frame.kept_with_code, ``Frame.preserved, ``Frame.end_marker,
       ``LinkStringUnits.allZero_iff, ``LinkStringUnits.number_zero_iff, ``LinkStringUnits.terminated_iff,
       ``units_of_load, ``string_bytes,
       ``attributes, ``excluded_absent, ``retained_input, ``startup_kept, ``merge_bytes,

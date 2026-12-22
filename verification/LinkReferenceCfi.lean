@@ -79,6 +79,16 @@ private theorem pc_eq {base size off len : Nat} (limit : base + size < 2^47)
     (↑base + (off : Int)) % modulus = ↑base + (off : Int) := by
   exact Int.emod_eq_of_lt (by omega) (by unfold modulus; omega)
 
+private theorem shape {inputs} (src : Origin inputs part idx b f s) (frame : part.block.unwind) :
+    (s.kind == 1 || s.kind == x86Unwind) ∧
+    ∀ pos ∈ rowOffsets f s, ∃ n sym text len, Entry b f s n pos sym text len := by
+  rcases (attributes src).frame frame with valid | last
+  · simp only [Cfi.valid,Bool.and_eq_true] at valid
+    exact ⟨valid.1.1.1.1,fun _ slot => entry (chain.mp valid.2) slot⟩
+  simp only [Cfi.terminator,Bool.and_eq_true,List.isEmpty_iff] at last
+  obtain ⟨⟨⟨⟨⟨⟨⟨_,kind⟩,_⟩,_⟩,_⟩,_⟩,empty⟩,_⟩ := last
+  simp [kind,rowOffsets,empty,offsetsOf]
+
 /-- The FDE pointer is relative to the PC field.
 The exact section and function offset come from the input RELA slot. -/
 theorem points_to (ok : prepare r = .ok j) (file : Implements j l out)
@@ -90,10 +100,8 @@ theorem points_to (ok : prepare r = .ok j) (file : Implements j l out)
       let base := atId l part.block.id
       mapRange (segments out) out.size (base.address+(n+8)) 4 = some (base.file+(n+8)) ∧
       pc out base (n+8) = (atId l q.block.id).address + (number b (p+16) 8 : Int) := by
-  have valid := (attributes src).frame frame
-  simp only [Cfi.valid,Bool.and_eq_true,beq_iff_eq] at valid
-  obtain ⟨⟨⟨⟨kind,_⟩,_⟩,_⟩,all⟩ := valid
-  obtain ⟨n,sym,text,len,item⟩ := entry (chain.mp all) slot
+  obtain ⟨kind,fields⟩ := shape src frame
+  obtain ⟨n,sym,text,len,item⟩ := fields p slot
   have unpack := item
   obtain ⟨_,_,_,_,_,_,pos,code,nonzero,row,info,value,empty,atText,exec,_,_,_,small,span⟩ := unpack
   have init : part.zeroFill = false := by
@@ -175,9 +183,7 @@ theorem preserved (ok : prepare r = .ok j) (file : Implements j l out)
     (plain : ∀ pos ∈ rowOffsets f s, i < number b pos 8 ∨ number b pos 8 + 4 ≤ i) :
     loadedByte (segments out) (bytes out) ((atId l part.block.id).address+i) =
       some (bytes b (s.start+i)) := by
-  have valid := (attributes src).frame frame
-  simp only [Cfi.valid,Bool.and_eq_true,beq_iff_eq] at valid
-  obtain ⟨⟨⟨⟨kind,_⟩,_⟩,_⟩,all⟩ := valid
+  obtain ⟨kind,fields⟩ := shape src frame
   have init : part.zeroFill = false := by
     have ty := src.2.2.2.2.2.2.1
     cases h : part.zeroFill <;> simp [h] at ty ⊢
@@ -192,7 +198,7 @@ theorem preserved (ok : prepare r = .ok j) (file : Implements j l out)
     intro a m
     obtain ⟨pos,real,raw⟩ := rows.record m
     have included := (rows.1 pos).mpr real
-    obtain ⟨n,sym,text,len,_,_,_,_,_,_,_,code,nonzero,_⟩ := entry (chain.mp all) included
+    obtain ⟨n,sym,text,len,_,_,_,_,_,_,_,code,nonzero,_⟩ := fields pos included
     rcases raw with zero | ⟨_,actual⟩
     · exact False.elim (nonzero zero.1)
     obtain ⟨_,_,_,off,rel,_⟩ := actual
@@ -205,5 +211,23 @@ theorem preserved (ok : prepare r = .ok j) (file : Implements j l out)
   rw [miss] at byte
   change v = _ at byte
   exact byte ▸ read
+
+/-- With no FDE pointers, the sole record is a four-byte end
+marker and all four mapped bytes are zero. -/
+theorem end_marker (ok : prepare r = .ok j) (file : Implements j l out)
+    {inputs} (src : Origin inputs part idx b f s) (frame : part.block.unwind)
+    (mem : part ∈ j.parts) (empty : rowOffsets f s = []) :
+    s.size = 4 ∧ tablesFor f s = [] ∧ ∀ i < 4,
+      loadedByte (segments out) (bytes out) ((atId l part.block.id).address+i) = some 0 := by
+  rcases (attributes src).frame frame with valid | last
+  · simp [Cfi.valid,empty] at valid
+  simp only [Cfi.terminator,Bool.and_eq_true,List.isEmpty_iff,beq_iff_eq] at last
+  obtain ⟨⟨⟨⟨_,size⟩,_⟩,tables⟩,raw⟩ := last
+  refine ⟨size,tables,?_⟩
+  intro i bound
+  rw [preserved ok file src frame mem (by omega) (by simp [empty])]
+  simp only [Relr.Store.read,show List.range 4 = [0,1,2,3] by decide,List.map_cons,List.map_nil,
+    List.cons.injEq,Nat.add_zero] at raw
+  rcases (show i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 by omega) with rfl | rfl | rfl | rfl <;> simp [raw]
 
 end LinkReference.Frame

@@ -621,7 +621,8 @@ def partFrom (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
     (mode != .certificate && LinkArrays.valid name sec.kind sec.flags sec.size sec.stride (number b (off+48) 8))) &&
     (mode == .certificate || (LinkArrays.family name).isNone || LinkArrays.isArray sec.kind ||
       LinkLegacy.valid b sec name offsets labels (number b (off+48) 8)) &&
-    validFlags mode b f sec tables && (!isUnwind name || Cfi.valid b f sec offsets))
+    validFlags mode b f sec tables && (!isUnwind name || Cfi.valid b f sec offsets ||
+      ((mode == .reference || mode == .pic) && Cfi.terminator b sec tables)))
     "unsupported allocated section type, flags or unwind record"
   let id := sec.index + LinkIndex.stride * idx
   let (sites,extra) ← readSites mode idx b f sec id tables offsets
