@@ -283,8 +283,8 @@ pub struct PeOptions {
     pub msvc_weak: bool,
     /// MSVC contributions, with the object index for combined code generation.
     pub msvc_ltcg: Option<bald_coff_types::MsvcCodegen<usize>>,
-    /// Diagnose native LINK conflicts between absolute and section or earlier common definitions.
-    pub strict_msvc_absolutes: bool,
+    /// Diagnose an absolute definition conflicting with a section one or, in MSVC links, an earlier common.
+    pub strict_absolutes: bool,
     /// GNU `-x`: that table without the inputs' local symbols.
     pub discard_local_symbols: bool,
     /// GNU `--retain-symbols-file`: the only names that table lists.

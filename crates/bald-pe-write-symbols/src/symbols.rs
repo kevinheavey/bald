@@ -115,7 +115,8 @@ pub fn plan<'a>(
             script.and_then(bald_script_claim::Claim::common_place),
             stdcall.common_alignment(),
             !gnu_ld,
-            opts.strict_msvc_absolutes,
+            opts.strict_absolutes,
+            &absolute_names,
         )?
     } else {
         Default::default()
@@ -278,7 +279,8 @@ fn allocate_commons<'a>(
     common_place: Option<bald_script_sections::Place<'a>>,
     alignment: CommonAlignment,
     keep_history: bool,
-    strict_msvc_absolutes: bool,
+    strict_absolutes: bool,
+    absolutes: &FxHashSet<&[u8]>,
 ) -> Result<CommonLayout<'a>> {
     if matches!(common_place, Some(bald_script_sections::Place::Discard)) {
         return Ok((FxHashMap::default(), None, Vec::new()));
@@ -288,9 +290,11 @@ fn allocate_commons<'a>(
         _ => b".bss",
     };
     let mut commons = if keep_history {
-        bald_pe_common_chunks::collect(par, objects, &sections.placements, alignment, strict_msvc_absolutes)?
+        bald_pe_common_chunks::collect(par, objects, &sections.placements, alignment, strict_absolutes)?
     } else {
-        bald_pe_common_chunks::gnu(objects, |name| defined.contains_key(name), alignment)
+        // As in GNU ld, an absolute definition replaces a common too.
+        let defined = |name: &[u8]| defined.contains_key(name) || absolutes.contains(name);
+        bald_pe_common_chunks::gnu(objects, defined, alignment)
     };
     if commons.is_empty() {
         return Ok((FxHashMap::default(), None, Vec::new()));

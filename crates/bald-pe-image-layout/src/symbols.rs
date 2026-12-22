@@ -227,7 +227,7 @@ pub fn resolve_with_synthetics<'a>(
                 }
                 Definition::Absolute(name, value, symbol_index) => {
                     if let Some(source) = definitions.get(name).and_then(|def| def.source()) {
-                        if options.strict_msvc_absolutes && !(object_index == 0 && command.is_some()) {
+                        if options.strict_absolutes && !(object_index == 0 && command.is_some()) {
                             return Err(bald_error::resolution(format!(
                                 "duplicate symbol `{}` defined in {} and {}",
                                 String::from_utf8_lossy(name),

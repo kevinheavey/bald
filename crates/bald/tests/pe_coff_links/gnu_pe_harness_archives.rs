@@ -111,6 +111,34 @@ fn gnu_defsym_alias_replaces_an_objects_own_definition() {
     check_exit(&t, &["-e", "start", "--defsym=t=t2", "--defsym=c=c2", "m.o"], 42, "GNU ld applies --defsym everywhere");
 }
 
+/// An absolute definition replaces a common in either input order, and
+/// conflicts with a definition in a section.
+#[test]
+fn gnu_absolute_definitions_replace_commons_and_conflict_with_sections() {
+    let Some(t) = mingw(&["x86_64-w64-mingw32-as"]) else { return };
+    gcc(&t, "c", "__attribute__((common)) int t;\nint start(void) { return (int)(long long)&t; }\n");
+    gcc(&t, "d", "int t = 1;\nint start(void) { return (int)(long long)&t; }\n");
+    write_fixture(t.path("a.s"), ".globl t\n.set t, 42\n");
+    run(command_in("x86_64-w64-mingw32-as", t.path("")).args(["a.s", "-o", "a.o"]));
+    let flags = ["-e", "start", "--image-base=0x10000", "--disable-dynamicbase"];
+    for order in [["c.o", "a.o"], ["a.o", "c.o"]] {
+        check_exit(&t, &[&flags[..], &order[..]].concat(), 42, "the absolute value wins");
+    }
+    let bald = bald_as(&t, "x86_64-w64-mingw32-ld");
+    for linker in reference().into_iter().chain(std::iter::once(bald.as_path())) {
+        for order in [["d.o", "a.o"], ["a.o", "d.o"]] {
+            let output = command_in(linker, t.path(""))
+                .args([&flags[..], &order[..], &["-o", "bad.exe"]].concat())
+                .env("BALD_CACHE", "0")
+                .output()
+                .unwrap();
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(!output.status.success() && stderr.contains("t"), "{order:?}: {stderr}");
+            assert!(stderr.contains("multiple definition") || stderr.contains("duplicate symbol"), "{stderr}");
+        }
+    }
+}
+
 /// A `--defsym` definition is in GNU ld's symbol table before any archive is
 /// searched, so no archive member is extracted for the name it defines and its
 /// expression's symbol is a reference: the image imports `t2` only and the call

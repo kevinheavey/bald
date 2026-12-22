@@ -12,7 +12,7 @@ pub fn collect<'a>(
     objects: &'a [CoffObject<'a>],
     placements: &[Vec<bald_pe_write_plan::Placement>],
     alignment: CommonAlignment,
-    strict_msvc_absolutes: bool,
+    strict_absolutes: bool,
 ) -> anyhow::Result<Vec<Chunk<'a>>> {
     // Only names some object makes COMMON matter: hashing every strong name
     // serially is expensive. Each object's relevant symbols, in order.
@@ -55,7 +55,7 @@ pub fn collect<'a>(
             {
                 strong.insert(name);
                 if let Some(old) = active.remove(name) {
-                    if strict_msvc_absolutes && symbol.section_number == bald_coff_types::IMAGE_SYM_ABSOLUTE {
+                    if strict_absolutes && symbol.section_number == bald_coff_types::IMAGE_SYM_ABSOLUTE {
                         return Err(bald_error::resolution(format!(
                             "duplicate symbol `{}`: absolute definition in {} follows a common definition",
                             String::from_utf8_lossy(name),
