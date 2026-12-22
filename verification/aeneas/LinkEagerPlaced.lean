@@ -1,5 +1,6 @@
 import LinkEagerBound
 import LinkEagerDiscard
+import LinkWorkerPlan
 
 /-! Use the output plan to construct every placement row in the
 eager context of a fresh image. The same resolution supplies the
@@ -17,8 +18,11 @@ def PlacedImage (strict : Bool) (d : NameData) (n : Std.Usize) (ns : Keys.Widths
   let ss := (workers d n ns r j).map Keys.Work.shard
   let choose := Eager.selector strict mode r
   ∃ total ps, TargetTables d n ns flags choose r j l out total ps ∧
+    ∃ t, SlotPlan d n r j flags ss total ps t ∧
     ∀ addr seed base, ∃ fs res,
       Reader strict r j addr ps ss (d.route n) total seed base fs res ∧
+      (∀ schedule, schedule.Perm (slotWrites ps) →
+        runSlots d n r j t schedule = ok res.file_globals.slice) ∧
       StaticFlags res (plainFlags res) ∧
       let place := Eager.forFiles j fs
       ∀ b, ∃ c, Eager.fromResolution mode r j l ps fs res b place = ok c ∧
@@ -33,10 +37,11 @@ theorem BoundImage.placed (ready : prepare r = .ok j) (image : Implements j (lay
     (h : BoundImage strict d n ns flags mode r j (layout j) out) :
     PlacedImage strict d n ns flags mode r j out := by
   obtain ⟨total,ps,targets,read⟩ := h
-  refine ⟨total,ps,targets,?_⟩
+  obtain ⟨t,plan⟩ := targets.slots ready
+  refine ⟨total,ps,targets,t,plan,?_⟩
   intro addr seed base
   obtain ⟨fs,res,reader,static,build⟩ := read addr seed base
-  refine ⟨fs,res,reader,static,?_⟩
+  refine ⟨fs,res,reader,plan.vectors reader.slots,static,?_⟩
   intro _ b
   obtain ⟨c,run,tables,writes⟩ := build b (Eager.forFiles j fs)
   exact ⟨c,run,tables,tables.directory ready image reader.files,writes⟩

@@ -2860,6 +2860,22 @@ placements from the entry and relocation graph alone.
    This replay assumes visibility of the completed worker stores
    across the phase boundary.
 
+   The [completed shard visits](../verification/aeneas/LinkWorkerVisits.lean)
+   address a permutation of the selected file slots. Every
+   [physical suffix position](../verification/aeneas/LinkWorkerSlots.lean)
+   occurs once, including repeated names and rows that no relocation
+   uses. Each [publication](../verification/aeneas/LinkWorkerWrite.lean)
+   reads the current array, computes the index from the occurrence
+   and stores the rebased ID there. It leaves every other word alone.
+   The [array proof](../verification/aeneas/LinkWorkerFiles.lean)
+   permits any completion order for these stores. Selected files
+   have no uninitialized words and unselected files are unchanged.
+   Reading in extraction order produces the exact nested slices
+   in the [fresh resolution](../verification/aeneas/LinkEagerPlaced.lean).
+   The argument concerns the file-slot operations. Each shard still
+   processes its private binding and initialization state in visit
+   order. It assumes disjoint array storage and visibility at join.
+
    Rust's [initialized-slot tracker](../crates/bald-resolve-shard-state/src/lib.rs)
    allocates one word per 64 slots, rounding up for a partial final
    word. The [translated indexing](../verification/aeneas/LinkReadyBit.lean)
@@ -3331,8 +3347,8 @@ symbol. All three addresses are checked in Lean, GNU ld and Bald images.
 The replay uses the reference's group membership, input order, section
 sizes, script requests, padding and permission runs. Parallel chunk
 formation, script evaluation, incremental reservations, physical
-archive table construction, concurrent file slot writes and parallel
-assignment of resolution values remain outside the proof. Each file
+archive table construction and parallel assignment of resolution
+values remain outside the proof. Each file
 length plus eight must fit in the host's `usize`. The earlier catalog
 proofs require at most 2⁶⁴ entries. The physical-ID proof uses the
 bounds of the native tables.

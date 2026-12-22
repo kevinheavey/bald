@@ -726,6 +726,8 @@ target_check() (
         LinkEagerOrigin LinkEagerAssignment LinkEagerSelect
         LinkEagerCorrect LinkEagerPhysical
         LinkEagerValues LinkEagerInstall LinkEagerBound
+        LinkWorkerOrder LinkWorkerSlots LinkWorkerVisits
+        LinkWorkerWrite LinkWorkerFiles LinkWorkerPlan
         LinkEagerPlacement LinkEagerDirectory
         LinkEagerDiscard LinkEagerPlaced
         LinkArchiveNames LinkArchiveImage NameKeys LinkArchivePolicy
