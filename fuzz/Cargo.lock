@@ -1948,7 +1948,7 @@ dependencies = [
 
 [[package]]
 name = "bald-gc-edges"
-version = "14.0.0"
+version = "14.1.0"
 dependencies = [
  "bald-input-types",
  "bytemuck",

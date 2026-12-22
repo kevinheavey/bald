@@ -416,7 +416,7 @@ bald-fast-relink-inspect = { path = "crates/bald-fast-relink-inspect", version =
 bald-fast-relink-plan = { path = "crates/bald-fast-relink-plan", version = "10.1.0" }
 bald-fast-relink-probe = { path = "crates/bald-fast-relink-probe", version = "3.0.0" }
 bald-folded-sections = { path = "crates/bald-folded-sections", version = "15.0.0" }
-bald-gc-edges = { path = "crates/bald-gc-edges", version = "14.0.0" }
+bald-gc-edges = { path = "crates/bald-gc-edges", version = "14.1.0" }
 bald-gc-mark = { path = "crates/bald-gc-mark", version = "3.0.0" }
 bald-gc-pre = { path = "crates/bald-gc-pre", version = "6.0.0" }
 bald-gc-section-scan = { path = "crates/bald-gc-section-scan", version = "15.0.0" }
