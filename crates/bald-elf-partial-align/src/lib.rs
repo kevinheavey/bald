@@ -14,7 +14,8 @@ pub struct Padding {
 
 /// A partial link that puts an aligned input after relaxable code pads it
 /// with an `R_RISCV_ALIGN` (LoongArch: `R_LARCH_ALIGN`) of worst-case NOPs,
-/// so the final link's relaxation keeps it aligned. Both personalities do
+/// so the final link's relaxation keeps it aligned. Relaxable code is what
+/// that link may shorten, by an `ALIGN` of its own as well. Both personalities do
 /// this: GNU ld's plain fill loses the alignment (PR 33236, 34175).
 pub fn prepare(files: &[FileRef], bin: &mut Bin<'_>, arch: Arch) -> Result<Vec<Padding>> {
     if !(arch.is_riscv() || arch.is_loongarch()) {
@@ -79,7 +80,9 @@ pub fn prepare(files: &[FileRef], bin: &mut Bin<'_>, arch: Arch) -> Result<Vec<P
             cursor = offset
                 .checked_add(object.section_geometry(section).0)
                 .context("partial-link section extent overflows u64")?;
-            relaxable |= relas.iter().any(|r| r.rtype() == relax);
+            // An ALIGN alone also shrinks its section: the final link drops
+            // the NOPs its place does not need.
+            relaxable |= relas.iter().any(|r| r.rtype() == relax || r.rtype() == align);
         }
         bin.outsecs.secs[out].size = cursor;
     }

@@ -1544,7 +1544,9 @@ See [AMDGPU validation and performance](amdgpu.md) for reproduction steps.
   (GNU ld's RISC-V backend does, PR 31398).
 - `-r` pads an aligned input placed after relaxable code with an
   `R_RISCV_ALIGN` of NOPs (as ld.lld does, also on LoongArch), so a later
-  relaxing link keeps it aligned (GNU ld PR 34175).
+  relaxing link keeps it aligned (GNU ld PR 34175). Code whose only marker
+  is an `R_RISCV_ALIGN` shrinks too and counts as relaxable (GNU ld and LLD
+  18 skip it, and the final link misaligns the input or fails).
 - A PC-relative address of an IFUNC in a library or PIE is its local stub,
   which data words and the exported symbol share, in both personalities.
   A shared library's preemptible IFUNC is refused there, as in LLD (GNU ld
