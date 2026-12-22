@@ -129,3 +129,16 @@ TagStep	aarch64-memtag	src/lib.rs	/ 16) << 3	/ 16) << 4	some [9]	some [17]	Memta
 ELF4	aarch64-memtag	src/lib.rs	if granules < 8	if granules < 9	some [8, 7]	some [8]	MemtagDescriptor	descriptor
 TagCount	aarch64-memtag	src/lib.rs	uleb(granules - 1, bytes)	uleb(granules, bytes)	some [8, 15]	some [8, 16]	MemtagDescriptor	descriptor
 ELF5	aarch64-memtag	src/lib.rs	size == previous_size &&	size <= previous_size &&	none	some [18, 0]	MemtagRun	encoded
+PoolPlain	validate-pool	src/lib.rs	at >= plain && at.is_multiple_of	at > plain && at.is_multiple_of	some (some 8)	some none	SweepSpan	started
+PoolSecond	validate-pool	src/lib.rs	self.second.max(end)	self.second.min(end)	some (6, 10)	some (4, 10)	SweepSpan	advanced
+PoolSpan	validate-pool	src/lib.rs	next.min(self.furthest)	next.max(self.furthest)	some (6, 10)	some (6, 20)	SweepSpan	advanced
+GapEmpty	output-prepare-ranges	src/nested.rs	if from > start	if from >= start	true	false	RangeCuts	uncovered
+GapTail	output-prepare-ranges	src/nested.rs	if start < end	if start <= end	true	false	RangeCuts	uncovered
+ClearNested	output-prepare-ranges	src/clear.rs	start = start.max(to)	start = to	true	false	RangeCuts	subtracted
+ClearEmpty	output-prepare-ranges	src/clear.rs	if from > start	if from >= start	true	false	RangeCuts	subtracted
+ScalarPlace	elf-incr-endbr-scalar	src/numeric.rs	target.wrapping_sub(place) as i64	target.wrapping_add(place) as i64	some 60	some 140	ScalarWord	encoded
+ScalarDelta	elf-incr-endbr-scalar	src/numeric.rs	i128::from(stored as i32) + delta.0	i128::from(stored as i32) - delta.0	some (20, true)	some (12, true)	ScalarWord	repaired
+ScalarFlag	elf-incr-endbr-scalar	src/numeric.rs	value != stored	value == stored	some (20, true)	some (20, false)	ScalarWord	repaired
+ScalarPlt	elf-incr-endbr-scalar	src/numeric.rs	matches!(old, R_X86_64_PC32 | R_X86_64_PLT32)	matches!(old, R_X86_64_PC32)	some true	some false	ScalarWord	compatible
+ScalarBetween	elf-incr-endbr-scalar	src/numeric.rs	target(new) - target(old)	target(new) + target(old)	some 5	some 25	ScalarWord	between
+ScalarField	elf-incr-endbr-scalar	src/coverage.rs	R_X86_64_64 | R_X86_64_PC64 => 8	R_X86_64_64 | R_X86_64_PC64 => 4	some (16, 24)	some (16, 20)	ScalarWord	owned

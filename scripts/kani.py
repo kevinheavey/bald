@@ -89,7 +89,7 @@ SHARED_RUN = {
     "bald-llvm-lto-types", "bald-macho-chain-encoding", "bald-macho-incr-slots",
     "bald-memory-advice", "bald-pe-gnu-reach",
     "bald-pe-lto-support", "bald-pe-write-types",
-    "bald-resolve-binding", "bald-validate-pool", "bald-validate-slots",
+    "bald-resolve-binding", "bald-validate-slots",
 }
 
 

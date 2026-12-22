@@ -209,3 +209,25 @@ modules = { Straight = [], StubBytes = [], LeFields = [], WeakRecord = ["restore
 roots = ["crate::encode_descriptors", "crate::encode_descriptor", "crate::uleb"]
 cases = "MemtagRunCases"
 modules = { Straight = [], StubBytes = [], MemtagDescriptor = ["uleb_run", "describe_piece", "descriptor"], MemtagRun = ["decoded", "encoded"] }
+
+[validate-pool]
+roots = ["crate::candidate", "crate::Sweep::advance"]
+cases = "SweepSpanCases"
+modules = { Straight = [], StubBytes = [], SweepSpan = ["started", "advanced"] }
+
+[output-prepare-ranges]
+roots = ["crate::clear::subtract_sorted", "crate::nested::NestedRanges::uncovered"]
+cases = "RangeCutsCases"
+modules = { Straight = [], RangeCuts = ["uncovered", "uncovered_bytes", "subtracted", "rest_cover", "rest_ordered"] }
+
+[elf-incr-endbr-scalar]
+roots = [
+    "crate::numeric::Scalar::transition",
+    "crate::numeric::Scalar::width",
+    "crate::numeric::Scalar::encode",
+    "crate::numeric::Scalar::adjust",
+    "crate::numeric::TargetDelta::between",
+    "crate::coverage::field",
+]
+cases = "ScalarWordCases"
+modules = { Straight = [], StubBytes = [], LeFields = [], ScalarWord = ["encoded", "between", "repaired", "compatible", "owned"] }

@@ -58,7 +58,6 @@ bald-bucket-sort = 90
 bald-parallel-write = 65
 # Local estimates for the repair, installation and page-boundary suites.
 bald-output-patch-validate = 130
-bald-elf-incr-endbr-scalar = 65
 # Two concurrent archive rollback and undo log checks.
 bald-macho-patch-saved = 55
 bald-pdb-msf-write = 90
