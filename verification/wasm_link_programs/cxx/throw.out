@@ -1,0 +1,10 @@
+quiet: nothing
+int: int 5
+drop innermost
+drop inner
+derived: base 700
+other file: base 1200
+caught 2000
+rethrown: base 2000
+double: something
+caught there: 3000

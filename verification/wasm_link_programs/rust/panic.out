@@ -1,0 +1,9 @@
+{"apple": 2, "fig": 1, "pear": 1}
+225,1257
+   right|left  |0xbeef|1.414
+local 10
+arguments [] Ok("yes")
+file kept
+parse true -9223372036854775807
+drop early
+trap: unreachable

@@ -114,7 +114,7 @@ jobs:
       - name: Install the Rust targets of the other formats
         if: matrix.suite == 'formats'
         run: |
-          rustup target add wasm32-unknown-unknown wasm32-wasip1 \
+          rustup target add wasm32-unknown-unknown wasm32-wasip1 wasm32-wasip1-threads \
             x86_64-pc-windows-gnu aarch64-apple-darwin x86_64-apple-darwin
       # Freestanding fixtures call the loader's finalizer without linking
       # libc. Ubuntu 24.04's glibc 2.39 asserts in _dl_fini on those images.

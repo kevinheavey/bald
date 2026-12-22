@@ -61,3 +61,47 @@ reads each module, writes it again, and compares both files in Node
 and `obj2yaml`. It also checks that no module cut off within a section
 is accepted, and runs a module that was written from nothing.
 Wasm64 modules only run in Node 24 or later, which CI has.
+
+## Programs
+
+[The corpus](../verification/wasm_link_programs.py) has 62 cases. Clang or rustc runs each link, as it would
+for a user, once with LLD 23 from the pinned Rust toolchain and once
+with Bald. Each program then runs in Node. Its output and exit status
+must match a recorded file, and its imports and exports must have the
+same names with every linker.
+
+| Names | Contents |
+| --- | --- |
+| `c-*` | C without a library: data, tables, archives, weak symbols, host imports, custom sections, `-r`, wasm64, and options that change the layout |
+| `reject-*` | Links that must fail, with the name that the error must give |
+| `wasi-*` | C with wasi-libc, as a command and as a reactor |
+| `cxx-*` | C++ with libc++, and exceptions across files |
+| `rust-*` | `wasm32-wasip1` programs, a panic, `cdylib`, `staticlib` and crates with C code |
+| `threads-*` | Shared memory and thread-locals in C, and `std::thread` on `wasm32-wasip1-threads` |
+| `shared-*` | A main and a side module that use each other's functions and data |
+
+```sh
+apt-get install wasi-libc libc++-18-dev-wasm32 libc++abi-18-dev-wasm32 libclang-rt-18-dev-wasm32
+rustup target add wasm32-unknown-unknown wasm32-wasip1 wasm32-wasip1-threads
+python3 verification/wasm_link_programs.py                          # LLD and Bald
+python3 verification/wasm_link_programs.py --linker lean=PATH --only c-files
+python3 verification/wasm_link_programs.py --only wasi- --keep DIRECTORY
+```
+
+`--linker` adds a linker, which must accept what the drivers pass. `--keep`
+leaves files for the readers and checkers. For each link it has the
+arguments in `CASE/LINKER/link-N/command.json`, beside copies of the
+inputs and output. Running the arguments there again gives the same bytes.
+
+A few facts about the tools shaped the cases:
+
+- rustc puts `-flavor wasm` before the other arguments.
+- Clang 18's wasm64 objects call through 32-bit table indices, and LLD 23
+  always makes a 64-bit table, so the result is invalid. These cases
+  compile Clang's LLVM IR with the pinned Rust's `llc`.
+- Node 22 has no 64-bit tables. The test then links the wasm64 cases without
+  running them, and says so. CI uses Node 24.
+- Ubuntu's libc++abi for WASI has no exceptions. `cxx/throw_runtime.cc`
+  supplies the few functions that throwing and catching need.
+- Clang can run a simple constructor at compile time. The variables that
+  test constructor order are volatile to prevent it.
