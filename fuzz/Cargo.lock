@@ -920,6 +920,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-bucket-sort"
+version = "5.0.0"
+dependencies = [
+ "bald-par",
+ "bald-rayon",
+]
+
+[[package]]
 name = "bald-build-id-ledger"
 version = "3.0.0"
 dependencies = [
@@ -4031,6 +4039,7 @@ version = "7.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
+ "bald-bucket-sort",
  "bald-codeview-types",
  "bald-hash-slots",
  "bald-par",

@@ -186,10 +186,25 @@ pub fn build(par: &bald_par::Par, request: ImageRequest<'_>) -> Result<BuiltImag
     })
 }
 
+/// Each file-backed section with the image from its start to the next one's.
+fn section_regions<'a>(output: &'a mut [u8], out_secs: &'a [OutSec]) -> Vec<(&'a OutSec, &'a mut [u8])> {
+    let mut sections: Vec<&OutSec> = out_secs.iter().filter(|section| !section.zerofill).collect();
+    // An empty section can start where another does: it must come first, so
+    // that the other one gets the bytes.
+    sections.sort_by_key(|section| (section.offset, section.extent.allocated()));
+    let mut rest = output;
+    let mut regions = Vec::with_capacity(sections.len());
+    for section in sections.into_iter().rev() {
+        let (before, region) = rest.split_at_mut(section.offset as usize);
+        regions.push((section, region));
+        rest = before;
+    }
+    regions
+}
+
 fn copy_sections(par: &bald_par::Par, output: &mut [u8], objects: &[MachoObject], out_secs: &[OutSec]) {
     use rayon::prelude::*;
-    let len = output.len();
-    let shared = bald_parallel_write::SharedMut::new(output);
+    let regions = section_regions(output, out_secs);
     let plans = objects.iter().find_map(|object| object.copy_hashes);
     if let Some(plans) = plans {
         let sources =
@@ -205,29 +220,24 @@ fn copy_sections(par: &bald_par::Par, output: &mut [u8], objects: &[MachoObject]
             );
         plans.prepare(sources, true);
     }
-    par.iter(out_secs)
-        .filter(|output_section| !output_section.zerofill)
-        .flat_map_iter(|output_section| (output_section.parts.iter()).map(move |part| (output_section, part)))
-        .for_each(|(output_section, &(atom, offset))| {
+    par.into_iter(regions).for_each(|(output_section, region)| {
+        for &(atom, offset) in &output_section.parts {
             let object = &objects[atom.object().index()];
             let section = &object.sections[atom.section().index()];
             // Relocated sections are copied by their relocation job, keeping
             // the freshly written bytes local to the worker that patches them.
             if !section.relocs.is_empty() {
-                return;
+                continue;
             }
             let bytes = object.section_bytes(section);
-            let output_offset = output_section.offset as usize + offset as usize;
-            let end = output_offset + bytes.len();
-            assert!(end <= len, "Mach-O section copy exceeds image");
-            // SAFETY: layout bounds file-backed parts by the checked
-            // __LINKEDIT offset. Each part owns a disjoint range in the
-            // image, and folded atoms have no part.
-            let destination = unsafe { shared.range(output_offset..end) };
+            let start = offset as usize;
+            let destination = &mut region[start..start + bytes.len()];
+            let output_offset = output_section.offset as usize + start;
             if !plans.is_some_and(|plans| plans.copy_deferred(bytes, destination, output_offset)) {
                 destination.copy_from_slice(bytes);
             }
-        });
+        }
+    });
 }
 
 fn init_address(init_name: Option<&str>, demangle: bool, linked: &LinkView<'_>) -> Result<Option<u64>> {
@@ -529,4 +539,43 @@ fn stubs_prefer_imports_then_weak_local_slots() {
     assert_eq!(stub_slot(&imports, &name).unwrap(), 5);
     imports.got.insert(name, 7);
     assert_eq!(stub_slot(&imports, &name).unwrap(), 7);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{OutSec, section_regions};
+
+    #[test]
+    fn regions_end_at_the_next_section_and_skip_empty_ones() {
+        let section = |offset: u32, size: u64, zerofill| OutSec {
+            segname: "__DATA".into(),
+            sectname: format!("s{offset}_{size}"),
+            flags: 0,
+            align_pow2: 0,
+            extent: size.into(),
+            addr: 0,
+            offset,
+            zerofill,
+            reserved1: 0,
+            reserved2: 0,
+            parts: Vec::new(),
+        };
+        // Out of order, with an empty section on either side of the one
+        // whose offset it shares.
+        let sections = [
+            section(8, 4, false),
+            section(2, 0, false),
+            section(2, 5, false),
+            section(2, 0, false),
+            section(0, 9, true),
+        ];
+        let mut image: Vec<u8> = (0..16).collect();
+        let mut found: Vec<_> = section_regions(&mut image, &sections)
+            .into_iter()
+            .map(|(section, bytes)| (section.offset, section.extent.allocated(), bytes.to_vec()))
+            .collect();
+        found.sort();
+        let bytes = |range: std::ops::Range<u8>| range.collect::<Vec<u8>>();
+        assert_eq!(found, [(2, 0, vec![]), (2, 0, vec![]), (2, 5, bytes(2..8)), (8, 4, bytes(8..16))]);
+    }
 }

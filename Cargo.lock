@@ -1183,7 +1183,6 @@ dependencies = [
  "bald-layout-types",
  "bald-output-plt-ppc64",
  "bald-par",
- "bald-parallel-write",
  "bald-rayon",
  "bald-resolve-types",
 ]
@@ -12586,7 +12585,6 @@ dependencies = [
  "bald-macho-stubs",
  "bald-macho-types",
  "bald-par",
- "bald-parallel-write",
  "bald-rayon",
  "rustc-hash",
 ]
@@ -16150,6 +16148,7 @@ version = "7.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
+ "bald-bucket-sort",
  "bald-codeview-types",
  "bald-hash-slots",
  "bald-par",

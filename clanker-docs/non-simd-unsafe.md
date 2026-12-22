@@ -81,7 +81,10 @@ frequency, risk or number of operations within a block.
 
 ## Changes since the snapshot
 
-The CSV still describes the snapshot. A later pass removed ten more blocks:
+The CSV still describes the snapshot, and is well out of date: a recount in
+December 2026 found about 610 production blocks where it lists 1,144. All 33
+`shared-helper-review` blocks and nearly all with a suggested change are gone.
+Read the current code before planning from a row. A later pass removed ten more blocks:
 
 - **Relaxed atomics for scattered `u32`s** (IDs 251, 253, 468, 490, 930, 931
   and 934). Allocate `zeroed_vec::<AtomicU32>`, store with `Relaxed`, then
@@ -120,3 +123,21 @@ side writes. Doing that over 50 of the end-to-end test targets checked about
 found no overlap. A scripted `.got` that also holds `.got.plt` is the closest
 case: the GOT writer borrows its whole section, which ends where the PLT
 slots begin.
+
+**Shared stable scatter.** `bald_bucket_sort::distribute_stable` is a safe,
+parallel counting scatter that remembers each item's bucket, so a callback
+that changes its answer cannot misplace a write. PDB global records use it in
+place of their own copy. Against that copy, with 2 and 4 threads, one million
+records took 30-40% less time and 100,000 took 18% less to 4% more; the whole
+hash stream took 3-12% less. Do not
+move these two over without a new idea, as both reuse a buffer or a compact
+category table:
+
+- `bald-pe-section-order`'s radix pass: 57-74% slower at a million
+  contributions, and 14-25% slower when written as safe split slices.
+- `bald-output-reloc-order`'s partition: 19-123% slower at a million records.
+
+Mach-O section copies now split the image by output section, and ARM thunk
+naming decodes each winner's rank instead of scattering names. Both are safe
+code with the same parallel units. `bald_layout_placement::apply_folds` stays
+unsafe: splitting by file would run one large LTO object's folds serially.
