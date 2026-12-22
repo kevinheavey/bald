@@ -116,7 +116,7 @@ def Row (o : Image) (r : Record) :=
 def Valid (x : Subject) (o : Image) (rs : List Record) :=
   o.src.elfType = 3 ∧ o.dir.soname = x.job.soname ∧
   (o.dir.needed.filter (!x.system ·)) = (x.job.needed.filter (!x.system ·)) ∧
-  o.dir.needed.Nodup ∧ Relr.Dynamic.validTags 62 true o.dir.ts true = true ∧
+  o.dir.needed.Nodup ∧ TlsStub.Valid o rs (width o) ∧
   ((o.dir.ts.lookup 0x6ffffffb).getD 0).testBit 27 = x.job.startup.isSome ∧
   (∀ r ∈ rs, Row o r) ∧ rs.Pairwise fun r s =>
     r.offset+width o r ≤ s.offset ∨ s.offset+width o s ≤ r.offset

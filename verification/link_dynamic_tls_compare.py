@@ -140,16 +140,20 @@ def main():
                                  ("ie", "gcc", ["-ftls-model=initial-exec"]),
                                  ("desc", "gcc", ["-mtls-dialect=gnu2"])]:
             build(cc, model+".o", [*flags, *extra], SOURCE.replace("MODEL", model))
-        for i, models in enumerate([["gd", "ie", "desc", "ind"], ["gd", "ind", "desc"], ["gd"]]):
+        cases = [["gd", "ie", "desc", "ind"], ["gd", "ind", "desc"], ["gd", "desc"], ["gd"]]
+        for i, models in enumerate(cases):
             objects = [m+".o" for m in models]
             libs = ["one.so", "two.so"] if i != 1 else ["two.so", "one.so"]
-            options = [*FLAGS, *objects, *libs]
+            # GNU ld reserves the descriptor trampoline after the ordinary PLT
+            # slot when both GD calls and TLSDESC use lazy binding.
+            flags = ["-z", "lazy", *FLAGS[2:]] if i == 2 else FLAGS
+            options = [*flags, *objects, *libs]
             for tool in tools:
                 out = Path(f"out-{i}-{Path(tool).name}.so")
                 if tool == ref:
                     link(ref, out, options)
                 else:
-                    run(tool, "-o", out, "--eh-frame-hdr", "--hash-style=gnu", *FLAGS,
+                    run(tool, "-o", out, "--eh-frame-hdr", "--hash-style=gnu", *flags,
                         *reversed(objects), *libs, loader)
                 run(ref, "--compare-tls", out, *options)
                 run(ref, "--compare-unwind", out, *options)

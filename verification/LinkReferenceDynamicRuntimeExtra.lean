@@ -18,7 +18,11 @@ def Plt (f : Frame) (o : Image) (rs : List Record) :=
   let m := initial o
   let p := f.row.span.start
   let js := jumps rs
-  p%16 = 0 ∧ f.row.span.size = 16*(js.length+1) ∧
+  let n := 16*(js.length+1)
+  p%16 = 0 ∧
+  (match o.dir.ts.lookup TlsStub.plt with
+    | none => f.row.span.size = n
+    | some stub => stub = p+n ∧ f.row.span.size = n+16) ∧
   Frames.Cfa.program Compare.Unwind.pltRules = some f.ops ∧
   (∃ g ∈ o.dir.ts.lookup 3, peek 2 m p = 0x35ff ∧ Target o (p+2) (g+8) ∧
     peek 2 m (p+6) = 0x25ff ∧ Target o (p+8) (g+16) ∧
@@ -27,7 +31,10 @@ def Plt (f : Frame) (o : Image) (rs : List Record) :=
     peek 2 m q = 0x25ff ∧ Target o (q+2) e.2.offset ∧
     pushed (q+6) (read m (q+6) 10) = some (e.1,p)
 
-instance (f o rs) : Decidable (Plt f o rs) := by unfold Plt; infer_instance
+instance (f o rs) : Decidable (Plt f o rs) := by
+  unfold Plt
+  dsimp only
+  split <;> infer_instance
 
 def Got (f : Frame) (o : Image) (rs : List Record) :=
   let m := initial o

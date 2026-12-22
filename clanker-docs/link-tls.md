@@ -344,6 +344,26 @@ of their own runs. Ordinary relocations and the descriptor service
 come from the loader. Each compared image must preserve the local
 template layout and the selected TLS definitions.
 
+### GNU descriptor trampoline
+
+With lazy binding, GNU ld can put TLSDESC records in DT_JMPREL and
+advertise one extra PLT entry through DT_TLSDESC_PLT and DT_TLSDESC_GOT.
+The [reader](../verification/LinkReferenceDynamicTlsStub.lean) checks the
+pair when admitting a dependency and when comparing the library itself.
+It checks both displacements, the executable mapping and the reserved
+writable GOT words. These words must start with their ABI values and
+stay clear of relocations, including the second word of a TLS descriptor.
+The generated PLT frame must cover the extra entry after any ordinary
+jump slots, even when their count is zero.
+
+The [instruction proof](../verification/LinkReferenceDynamicRuntimeStubProofs.lean)
+shows that invoking the loaded trampoline at any bias preserves RAX,
+pushes the loader's link-map word and jumps through the advertised slot.
+The loader supplies those word values and may resolve descriptors
+without running the trampoline. The [client replay](../verification/link_dynamic_tls_library.py)
+loads a sectionless GNU or Bald library from a Lean PIE and checks
+rejection of damaged tags, instructions, GOT words and a shortened FDE.
+
 ## Public TLS in a shared library
 
 A shared library can export strong, default-visible, unversioned TLS
