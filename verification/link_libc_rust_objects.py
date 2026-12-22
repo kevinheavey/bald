@@ -122,6 +122,7 @@ def programs(ref, bald, rustc, libdir, runtime, clang):
                 run("gcc", option, "-pie", "-Wl,-rpath,"+str(libdir), "-o", "other",
                     *inputs, runtime, "-lgcc_s")
                 execute(Path("other"))
+                run(ref, "--compare-unwind", "other", *args)
 
 
 def main():

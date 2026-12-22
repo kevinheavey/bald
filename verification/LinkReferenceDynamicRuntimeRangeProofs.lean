@@ -69,4 +69,25 @@ theorem rulesAt (a : Alignment p) (live : m ∈ a.hits) (off : Nat)
   · simp only [Frame.rule,left,Option.bind_some,selected]
   · simp only [Frame.rule,right,Option.bind_some,← ops,← sz,selected]
 
+/-- An extra FDE outside compiler-generated startup and PLT code
+must still supply the original bytes and unwind program after loading.
+It cannot substitute for any live range in the alignment. -/
+theorem retainedHelper (a : Alignment p) {f : Frame} (live : f ∈ a.right.frames)
+    (extra : f ∉ (a.hits.map (·.second)).map Visit.frame)
+    (user : ¬Generated p.right f) (t : Schedule p.right) (history : List Call) (bias off : Nat)
+    (inside : off < f.row.span.size) :
+    ∃ h ∈ helpers x, Retained p.right f h ∧
+      read (t.mem history) f.row.span.start f.row.span.size = h.text ∧
+      search a.right.index.rows (bias+f.row.span.start+off-bias) = some f.row ∧
+      f.rule (t.mem history) off =
+        ((Frames.Cfa.program h.instructions).bind fun ops => Frames.Cfa.lookup ops h.text.length off) := by
+  obtain ⟨_,other⟩ := (a.second.2.2 f live).resolve_left extra
+  obtain ⟨h,mem,ok⟩ := other.resolve_left user
+  have ⟨_,_,_,_,sz,code,ops⟩ := ok
+  have valid := (a.right.entire.2.2.2.2 f live).2.1
+  have loaded := preserved t history valid.2.2.2.2 (Nat.le_refl _) (Nat.le_refl _)
+  obtain ⟨_,_,decoded,_⟩ := loadedProgram a.right t history bias live
+  refine ⟨h,mem,ok,loaded.trans code,(lookup a.right live bias _ (by omega)).mpr (by omega),?_⟩
+  simp only [Frame.rule,decoded,ops,sz]
+
 end LinkReference.Dynamic.RuntimeCompare.Unwind

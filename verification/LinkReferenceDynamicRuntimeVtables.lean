@@ -95,9 +95,6 @@ def Vword.Installed (ds : Classes s) (ref : Bool) (p : Nat) : Vword → Prop
 instance (ds : Classes s) (ref p w) : Decidable (Vword.Installed ds ref p w) := by
   cases w <;> unfold Vword.Installed <;> infer_instance
 
-def anchors (x : Subject) (r : FixedAccess) :=
-  x.labels.filter fun l => l.label == r.anchor.label && l.offset == r.anchor.offset
-
 def classData (l : RuntimeLabel) :=
   l.kind == 1 && l.label == ".data.rel.ro" &&
     (Vtables.signature l.name || (ascii "_ZTI").isPrefixOf l.name)

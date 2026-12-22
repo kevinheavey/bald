@@ -16,6 +16,14 @@ def section(data, name=".text"):
     return struct.unpack_from("<Q", data, header + 24)[0]
 
 
+def worker_source(*, hidden):
+    visibility = '__attribute__((visibility("hidden"))) ' if hidden else ''
+    return visibility + """const volatile int answer = 39;
+extern int add(int);
+int worker(void) { return add(answer) + 1; }
+"""
+
+
 def worker(clang, target, frame, *, pic=False, cpu=None, model=None):
     stem = target + ("-pic" if pic else "") + (cpu or "") + (model or "")
     name = stem + ("-frame.o" if frame else "-worker.o")
@@ -25,15 +33,22 @@ def worker(clang, target, frame, *, pic=False, cpu=None, model=None):
     run(clang, "--target=" + target + "-linux-gnu", "-O2", "-ffreestanding", *processor,
         "-fPIC" if pic else "-fno-pic",
         "-fasynchronous-unwind-tables" if frame else "-fno-asynchronous-unwind-tables",
-        "-x", "c", "-c", "-", "-o", name, source="""
-#ifndef __PIC__
-__attribute__((visibility("hidden")))
-#endif
-const volatile int answer = 39;
-extern int add(int);
-int worker(void) { return add(answer) + 1; }
-""")
+        "-x", "c", "-c", "-", "-o", name, source=worker_source(hidden=not pic))
     return name
+
+
+RUST_WORKER = """
+#![no_std]
+extern "C" { fn add(x: i32) -> i32; }
+
+#[no_mangle]
+pub static answer: i32 = 39;
+
+#[no_mangle]
+pub unsafe extern "C" fn worker() -> i32 {
+    add(core::ptr::read_volatile(&answer)) + 1
+}
+"""
 
 
 def rust_worker(target, start, check):
@@ -45,24 +60,14 @@ def rust_worker(target, start, check):
     path = target + "-rust.o"
     run(rustc, "--target", triple, "--edition=2021", "--crate-type=lib", "--emit=obj",
         "-Copt-level=2", "-Cpanic=abort", "-Cforce-unwind-tables=yes", "-Crelocation-model=pic",
-        "-o", path, "-", source="""
-#![no_std]
-extern "C" { fn add(x: i32) -> i32; }
-
-#[no_mangle]
-pub static answer: i32 = 39;
-
-#[no_mangle]
-pub unsafe extern "C" fn worker() -> i32 {
-    add(core::ptr::read_volatile(&answer)) + 1
-}
-""")
+        "-o", path, "-", source=RUST_WORKER)
     check("rust-frame", ["--gc-sections", start, path], frame=True,
           gnu=shutil.which(target + "-linux-gnu-ld"))
     print(target, "no_std Rust frame, PIC load and external call passed")
 
 
-def program(args, target, machine, name, inputs, *, frame=False, external=True, cpu=None, gnu=None):
+def program(args, target, machine, name, inputs, *, frame=False, external=True, cpu=None, gnu=None,
+            expected=42):
     image, syms = reference(args.ref, name, machine, inputs)
     qemu = shutil.which("qemu-" + target)
     if qemu and cpu:
@@ -83,7 +88,7 @@ def program(args, target, machine, name, inputs, *, frame=False, external=True, 
             run(tool, "-static", *separate, "-o", path, *inputs)
             run(args.ref, "--audit", path, *inputs)
         if qemu:
-            execute(qemu, path, 42, cpu=cpu)
+            execute(qemu, path, expected, cpu=cpu)
         # An unreferenced frame table requires the section directory.
         if not frame:
             Path("bare").write_bytes(stripped(Path(path).read_bytes()))

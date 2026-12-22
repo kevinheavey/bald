@@ -25,8 +25,7 @@ variable {d : NameData} {n : Std.Usize} {ns : Keys.Widths} {r : Request} {j : Jo
     {strict : Bool}
 
 theorem SharedImage.eager (h : SharedImage strict d n ns flags choose r j l out)
-    (ready : prepare r = .ok j) (host : Binding.InMemory r) (direct : Binding.Direct r)
-    (fits : FitsFiles j) :
+    (ready : prepare r = .ok j) (host : Binding.InMemory r) (fits : FitsFiles j) :
     EagerImage strict d n ns flags choose r j l out := by
   obtain ⟨total,ps,targets,read⟩ := h
   refine ⟨total,ps,targets,?_⟩
@@ -36,9 +35,9 @@ theorem SharedImage.eager (h : SharedImage strict d n ns flags choose r j l out)
   refine ⟨fs,res,reader,static,?_⟩
   obtain ⟨eval,len,values⟩ := assigned addr
   intro b place
-  obtain ⟨c,tables⟩ := Eager.tables (res := res) ready host direct fits reader.files reader.bindings
+  obtain ⟨c,tables⟩ := Eager.tables (res := res) ready host fits reader.files reader.bindings
     eval len b place
-  exact ⟨c,tables,tables.writes ready direct fits reader.files values runs⟩
+  exact ⟨c,tables,tables.writes ready fits reader.files values runs⟩
 
 theorem physical_eager (mode : GlobalValue.Mode) (ready : prepare r = .ok j)
     (image : Implements j l out) (host : InCore r) (small : (catalog j).length ≤ 2^64)
@@ -46,7 +45,7 @@ theorem physical_eager (mode : GlobalValue.Mode) (ready : prepare r = .ok j)
     (fits : FitsShards d r j) (files : FitsFiles j) :
     EagerImage false d n ns flags (withMasks mode r (nativeDefinitions r)) r j l out :=
   (physical_sections mode ready image host small data checked fits files).eager
-    ready host.inMemory host.direct files
+    ready host.inMemory files
 
 theorem lld_eager (mode : GlobalValue.Mode) (ready : prepare r = .ok j)
     (image : Implements j l out) (host : InCore r) (small : (catalog j).length ≤ 2^64)
@@ -54,7 +53,7 @@ theorem lld_eager (mode : GlobalValue.Mode) (ready : prepare r = .ok j)
     (fits : FitsShards d r j) (files : FitsFiles j) (plain : ∀ k, OrdinaryName j k) :
     EagerImage true d n ns flags (lld mode r) r j l out :=
   (lld_sections mode ready image host small data checked fits files plain).eager
-    ready host.inMemory host.direct files
+    ready host.inMemory files
 
 theorem link_eager (mode : GlobalValue.Mode) (ok : link r = .ok out) (host : InCore r) :
     ∃ j, prepare r = .ok j ∧ ((catalog j).length ≤ 2^64 → FitsFiles j →

@@ -12,7 +12,7 @@ from link_dynamic_needed import needed
 from link_dynamic_relr import decode
 from link_libc import ARGS
 from link_libc_throw import execute
-from link_reference_tools import rela_entries, require, run
+from link_reference_tools import at, rela_entries, require, run
 
 
 SOURCE = Path(__file__).with_suffix(".rs").resolve()
@@ -61,6 +61,23 @@ def check(ref, path, args, packed):
     run(ref, "--check", "bad", *args, failure="uncaught exception")
 
 
+def compare(ref, path, inputs):
+    args = ["--gc-sections", *ARGS, *inputs]
+    run(ref, "--compare-unwind", path, *args, timeout=240)
+    # Some versions of GNU ld also retain hidden weak definitions
+    # shared with libgcc_s. Keep their symbol and FDE, change the body.
+    for line in run("readelf", "-Ws", path).splitlines():
+        fields = line.split()
+        if (len(fields) == 8 and fields[3:6] == ["FUNC", "WEAK", "HIDDEN"] and
+                fields[7] in {"__udivti3", "__extendhfsf2", "__truncsfhf2"}):
+            bad = bytearray(path.read_bytes())
+            bad[at(bad, int(fields[1], 16))] ^= 1
+            Path("changed").write_bytes(bad)
+            run(ref, "--compare-unwind", "changed", *args,
+                failure="unmatched candidate frame", timeout=240)
+            break
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reference", type=Path)
@@ -83,11 +100,12 @@ def main():
             run("gcc", driver, "-pie", "-pthread", "-Wl,--gc-sections", *inputs,
                 "-ldl", "-lm", "-lgcc_s", "-o", "other")
             execute(Path("other"), [42])
+            compare(ref, Path("other"), inputs)
         for packed in [False, True]:
             flags = ["-z", "pack-relative-relocs"] if packed else []
             check(ref, Path("packed" if packed else "plain"), ["--gc-sections", *flags, *ARGS, *inputs],
                   packed)
-    print("Static Rust std, typed panics, relative personalities and pthread cleanup passed")
+    print("Static Rust std, native unwind comparison, typed panics and pthread cleanup passed")
 
 
 if __name__ == "__main__":

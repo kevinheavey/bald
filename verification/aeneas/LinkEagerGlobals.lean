@@ -24,8 +24,7 @@ variable {r : Request} {j : Job} {fs : Slice InputFile} {base : InputFile}
     {lld : Bool} {addr : NameAddress} {ps : List NamePart}
     {total : Std.U32} {src : Slice InputGlobal}
 
-theorem mapped (ready : prepare r = .ok j) (host : Binding.InMemory r) (direct : Binding.Direct r)
-    (fits : FitsFiles j)
+theorem mapped (ready : prepare r = .ok j) (host : Binding.InMemory r) (fits : FitsFiles j)
     (files : Loaded base r j fs) (resolved : Resolved lld r j addr ps total src)
     (len : (joinedNames ps).length = total.val) :
     ∃ gs, Bindings fs src gs := by
@@ -35,7 +34,7 @@ theorem mapped (ready : prepare r = .ok j) (host : Binding.InMemory r) (direct :
       rw [len,← resolved.count]; exact (List.getElem?_eq_some_iff.mp hit).choose
     obtain ⟨v,atGlobal,_,chosen⟩ := resolved.slot i _ (List.getElem?_eq_getElem inside)
     cases Option.some.inj (atGlobal.symm.trans hit)
-    obtain ⟨d,run,usable⟩ := winner chosen.winner rfl ready host direct fits files
+    obtain ⟨d,run,usable⟩ := winner chosen.winner rfl ready host fits files
     exact copied run usable
   obtain ⟨gs,run,count,slot⟩ := map_slots (xs := src.val) (g := copyGlobal)
     (fun g mem => (valid g mem).imp fun _ h => h.result)

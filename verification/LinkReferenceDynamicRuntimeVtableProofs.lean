@@ -1,3 +1,4 @@
+import LinkReferenceDynamicRuntimeDataProofs
 import LinkReferenceDynamicRuntimeHandlerProofs
 
 /-! Relocations can move a table and its pointees independently. Each
@@ -59,11 +60,6 @@ theorem sameWord (p : Agreement x b) {f : RuntimeLabel} (live : f ∈ tables x)
   subst v
   exact ⟨q,hq,z,hz,w,hw,loadedWord l lc left one,loadedWord r rc right two⟩
 
-def loadAddress (m : File) (bias p rex modrm : Nat) :=
-  let v := rip (bias+(p+4)) (peek 4 m p)
-  if read m (p-3) 3 = [rex,0x8b,modrm] then some (peek 8 m (v-bias))
-  else if read m (p-3) 3 = [rex,0x8d,modrm] then some v else none
-
 theorem loadedAddress (ok : InstalledTables ds ref) (u : Schedule s) (history : List Call)
     (bind : Bindings s (u.mem history) bias resolve)
     {f : Position} (caller : Caller s ref f) {r : FixedAccess} (site : r ∈ fixedCode x)
@@ -73,25 +69,11 @@ theorem loadedAddress (ok : InstalledTables ds ref) (u : Schedule s) (history : 
     ∃ q ∈ tablePosition s ref l, q.label = l ∧ Pointee ds ref q ∧
       loadAddress (u.mem history) bias (f.pc r.offset) rex modrm = some (bias+q.address) := by
   obtain ⟨unique,q,atQ,label,found,valid⟩ := ok.1 r site l mem abi
-  obtain ⟨width,v,live,source,off,z,atZ,_,path⟩ := caller.2.2.1 r site hit
-  have matchLabel : v ∈ anchors x r := List.mem_filter.mpr ⟨live,by simp [source,off]⟩
+  obtain ⟨v,matchLabel,z,atZ,_,_,path⟩ := fixedAddress u history bind caller site op hit
   rw [unique,List.mem_singleton] at matchLabel
   subst v
   have same := Option.some.inj ((Option.mem_def.mp atQ).symm.trans (Option.mem_def.mp atZ))
   subst z
-  refine ⟨q,found,label,valid,?_⟩
-  simp only [extent,op,GotOperand.opcode,List.length_cons,List.length_nil,
-    covers,Bool.and_eq_true,decide_eq_true_eq] at hit width path
-  have stable := caller.1.2.2.2.1.2.2.2.2
-  have code := preserved u history stable (q := f.pc r.offset-3) (k := 3)
-    (by unfold Position.pc; omega) (by unfold Position.pc; omega)
-  have addr {v : Nat} := relative u history bias (q := f.pc r.offset) (v := v) stable
-    (by unfold Position.pc; omega) (by unfold Position.pc; omega)
-  unfold loadAddress
-  rw [code]
-  rcases path with ⟨bytes,target,row⟩ | relaxed
-  · rw [bytes,ite_eq_left rfl,addr target,Nat.add_sub_cancel_left,bind.relative row]
-  · obtain ⟨bytes,target⟩ := relaxed
-    rw [bytes,ite_eq_right (by simp),ite_eq_left rfl,addr target]
+  exact ⟨q,found,label,valid,path⟩
 
 end LinkReference.Dynamic.RuntimeCompare.Unwind

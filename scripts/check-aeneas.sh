@@ -616,7 +616,7 @@ target_check() (
         LinkScatterMask LinkScatterSkip
         LinkTarget LinkTargetLookup LinkTargetWeak LinkTargetImports LinkTargetSource
         LinkTargetReserved LinkTargetBounds LinkTargetWrite LinkTargetRefines LinkTargetRead LinkTargetInput
-        LinkTargetRow LinkTargetPhysical LinkTargetLocal LinkTargetExports
+        LinkTargetRow LinkTargetExtended LinkTargetPhysical LinkTargetLocal LinkTargetExports
         LinkTargetEligible LinkTargetImage LinkTargetIndexed LinkTargetSearch LinkTargetScan LinkTargetZero
         LinkTargetRela LinkTargetRecord LinkTargetPatch LinkTargetApplied LinkTargetProofs
         ComdatMask LinkComdatMask LinkComdatRows LinkComdatSelect
@@ -659,6 +659,9 @@ target_check() (
         LinkEagerContext LinkEagerLive LinkEagerFile
         LinkEagerRows LinkEagerArrays LinkEagerInput
         LinkEagerWriters LinkEagerImage
+        LinkEagerOrigin LinkEagerAssignment LinkEagerSelect
+        LinkEagerCorrect LinkEagerPhysical
+        LinkEagerValues LinkEagerInstall LinkEagerBound
         LinkBatchProofs)
     # Keep the staged proof sources and the checked module list in sync.
     # The translated crates and their adapters are already in place.

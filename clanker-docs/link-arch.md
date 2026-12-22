@@ -36,6 +36,27 @@ rustup target add loongarch64-unknown-linux-gnu powerpc64le-unknown-linux-gnu
 
 The test reports when it uses an assembly callee for a missing target.
 
+### Optional compiler comparisons
+
+The [compiler matrix](../verification/link_arch_matrix.py) compares
+Lean, Bald, LLD and GNU ld. It requires Clang, GNU cross GCC and
+binutils, QEMU and the relevant Rust targets. The default runs all
+three suites with Bald at `target/debug/bald-elf`. Select a suite with
+`--suite weak`, `--suite workers` or `--suite rust`.
+
+```sh
+python3 scripts/test-subreaper.py python3 verification/link_arch_matrix.py "$LEAN_PATH/LinkReferenceMain"
+```
+
+The weak suite compiles the optional RV64 call for RV64IM and RV64GC,
+with PIC, medlow and medany addressing. The other suites exercise
+LoongArch64 and little-endian PowerPC64 with six C optimization levels,
+public and hidden data, and static and PIC Rust with and without GC.
+Each variant runs with and without relaxation. The tests execute all
+four linkers' outputs and audit the named images. When an unwind
+table does not require the section directory, they also test a copy
+without that directory.
+
 ## Shared construction
 
 [Arch](../verification/LinkReferenceArch.lean) uses the ELF reader with
@@ -170,8 +191,11 @@ AArch64 PREL32 and RV64 32_PCREL share a signed 32-bit field with
 PLT32 on both targets. A defined PLT32 target in a static executable
 is the function itself. For an unresolved weak PLT32, the reference
 follows Bald and uses the address of the field on AArch64 and zero
-on RV64. LLD uses the field address on RV64 too, so its weak result
-can fail this audit. Offsets outside the signed range are rejected.
+on RV64. LLD also uses the field address on RV64. The
+[audit proof](../verification/LinkReferenceArchAuditProofs.lean)
+limits that alternative to an unresolved weak PLT32 word containing the
+exact signed addend. A plain 32_PCREL word still uses zero for a missing
+weak definition. Offsets outside the signed range are rejected.
 
 AArch64 GOTPCREL32 and RV64 GOT32_PCREL use the same check with the
 address of the GOT slot.
@@ -424,7 +448,9 @@ with zero symbol and addend. Calls without a hint keep AUIPC/JALR.
 
 For a missing weak function, a call or direct branch uses the place
 plus the addend, as in LLD. A pointer to that function still uses
-zero plus the addend. The [proofs](../verification/LinkReferenceRiscVOutput.lean)
+zero plus the addend. A hinted absolute LUI group can drop the high
+instruction when its matching lows can use x0 and the signed addend.
+The [proofs](../verification/LinkReferenceRiscVOutput.lean)
 separate these two results and show that a definition restores the
 usual symbol address. The audit also checks GNU ld’s absolute jump
 and its AUIPC followed by JALR through x0, including the original
@@ -770,7 +796,9 @@ CFA programs must decode to the same instructions. The
 [proofs](../verification/LinkReferenceArchFrameExtentProofs.lean)
 preserve each code interval and require every location update to fit.
 The [tests](../verification/link_arch_frame_padding.py) distinguish
-trailing NOPs from a zero operand of DW_CFA_def_cfa_offset.
+trailing NOPs from a zero operand of DW_CFA_def_cfa_offset. They
+also move the section name table to index 65,536. Frame and RV64
+attribute checks use the extended index in section zero to locate it.
 
 ### Scripted frame placement
 

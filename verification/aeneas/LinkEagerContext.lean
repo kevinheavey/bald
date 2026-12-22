@@ -57,15 +57,14 @@ variable {r : Request} {j : Job} {l : Layout} {fs : Slice InputFile} {base : Inp
     {lld : Bool} {addr : NameAddress} {ps : List NamePart} {res : NativeTable}
     {total : Std.U32} {choose : SelectorFn}
 
-theorem tables (ready : prepare r = .ok j) (host : Binding.InMemory r) (direct : Binding.Direct r)
-    (fits : FitsFiles j)
+theorem tables (ready : prepare r = .ok j) (host : Binding.InMemory r) (fits : FitsFiles j)
     (files : Loaded base r j fs) (resolved : Resolved lld r j addr ps total res.globals.slice)
     (read : readTargets ps choose r j l addr = ok (nameTargets ps choose r j l addr))
     (len : (nameTargets ps choose r j l addr).length = total.val)
     (b : Slots.Base) (place : Placements) :
     ∃ c, Tables b place fs res ps choose r j l addr c := by
   have size : (joinedNames ps).length = total.val := by simpa [nameTargets] using len
-  obtain ⟨gs,copied⟩ := mapped ready host direct fits files resolved size
+  obtain ⟨gs,copied⟩ := mapped ready host fits files resolved size
   have bound : ((nameTargets ps choose r j l addr).map address).length ≤ Std.Usize.max := by
     rw [List.length_map,len,← resolved.count]
     exact res.globals.slice.property

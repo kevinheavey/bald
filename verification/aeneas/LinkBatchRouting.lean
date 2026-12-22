@@ -22,14 +22,18 @@ structure Registered (route : Router) (ss : List Keys.Shard) (r : Request) (j : 
     x.weak = y.weak ∨ ∃ d, lookup j.source.input (key x.bytes) = some d
 
 variable {route : Router} {ss : List Keys.Shard} {r : Request} {j : Job} {l : Layout}
-    {out : ByteArray} {keep : Selection.Eliminate} {ms : List ByteArray}
+    {run : SelectorFn} {ms : List ByteArray}
     {p : Part} {idx : Nat} {b : ByteArray} {f : FileInfo} {sec : Section}
 
-theorem Registered.agrees (reg : Registered route ss r j)
-    (ready : prepare r = .ok j) (image : Implements j l out)
-    (masked : keep (select j.source.input) = ok (unmasked j.source.input)) (assign : AssignFn)
+/-- Once a name has a winner, all its references share the same
+destination, including those with different weak fallback bits. -/
+def CompatibleQueries (run : SelectorFn) (j : Job) (l : Layout) :=
+  ∀ k u v, (u = v ∨ ∃ d, lookup j.source.input k = some d) →
+    Equivalent run j l (some k,u) (some k,v)
+
+theorem Registered.agrees (reg : Registered route ss r j) (queries : CompatibleQueries run j l)
     {x : Spelling} (mem : x ∈ inputs r j) :
-    Equivalent (usingAssignment keep assign) j l (meaning route r j (route x.bytes)) x.query := by
+    Equivalent run j l (meaning route r j (route x.bytes)) x.query := by
   unfold meaning
   cases h : (inputs r j).find? (fun s => decide (route s.bytes = route x.bytes)) with
   | none => exact False.elim (List.find?_eq_none.mp h x mem (by simp))
@@ -38,7 +42,7 @@ theorem Registered.agrees (reg : Registered route ss r j)
     have eq := reg.separated y hit x mem (by simpa using List.find?_some h)
     intro g
     simp only [Spelling.query,← eq]
-    exact (same_destination_iff ready image masked assign _ _ _ g).mpr (reg.fallback y hit x mem eq)
+    exact queries _ _ _ (reg.fallback y hit x mem eq) g
 
 private theorem actual_slot (host : InCore r) (archive : r.members = .ok ms)
     (mem : p ∈ j.parts) (data : p.zeroFill = false)
@@ -53,18 +57,17 @@ private theorem actual_slot (host : InCore r) (archive : r.members = .ok ms)
     rfl,(name_slot src.2.1 parsed (by omega) row).2⟩
 
 theorem Registered.file (reg : Registered route ss r j)
-    (ready : prepare r = .ok j) (image : Implements j l out) (host : InCore r)
-    (masked : keep (select j.source.input) = ok (unmasked j.source.input)) (assign : AssignFn)
+    (host : InCore r) (queries : CompatibleQueries run j l)
     (archive : r.members = .ok ms) (mem : p ∈ j.parts) (data : p.zeroFill = false)
     (src : Origin (r.regular ++ ms) p idx b f sec) :
-    FileNames ss (labelsFor route r idx) idx f (Equivalent (usingAssignment keep assign) j l) ∧
-    Interprets (meaning route r j) (labelsFor route r idx) idx f (Equivalent (usingAssignment keep assign) j l) := by
+    FileNames ss (labelsFor route r idx) idx f (Equivalent run j l) ∧
+    Interprets (meaning route r j) (labelsFor route r idx) idx f (Equivalent run j l) := by
   have interpretation : Interprets (meaning route r j) (labelsFor route r idx) idx f
-      (Equivalent (usingAssignment keep assign) j l) := by
+      (Equivalent run j l) := by
     intro i q hit
     obtain ⟨x,active,rfl,query⟩ := actual_slot host archive mem data src hit
     rw [query]
-    exact reg.agrees ready image masked assign active
+    exact reg.agrees queries active
   refine ⟨⟨?_,?_,?_⟩,interpretation⟩
   · obtain ⟨_,parsed,_⟩ := src.2.2.2.2.2.2.2.1
     have := host.size ms archive b (List.mem_iff_getElem?.mpr ⟨idx,src.1⟩)

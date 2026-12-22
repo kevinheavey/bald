@@ -46,10 +46,11 @@ theorem operand (t : Load s v) (calls : List Call) (bias : Nat) {op : Operand} {
     simp only [Operand.eval,addr,Nat.add_sub_cancel_left]
     exact supplied t calls word
 
-theorem body (t : Schedule s) (calls : List Call) {p : Position} (c : Caller s ref p) :
+theorem loadedCode (t : Schedule s) (calls : List Call) {p : Position}
+    (valid : p.Valid x s.obj s.rows ref s.syms) (original : Body x p (initial s.obj)) :
     Body x p (t.mem calls) := by
-  obtain ⟨_,_,_,code,_⟩ := c.1
-  obtain ⟨text,found,fit,contents⟩ := c.2.1
+  obtain ⟨_,_,_,code,_⟩ := valid
+  obtain ⟨text,found,fit,contents⟩ := original
   refine ⟨text,found,fit,?_⟩
   intro i hi
   have h := preserved t calls code.2.2.2.2 (Nat.le_refl _) (Nat.le_refl _)
@@ -57,6 +58,9 @@ theorem body (t : Schedule s) (calls : List Call) {p : Position} (c : Caller s r
   simp [Relr.Store.read,List.mem_range.mp hi] at byte
   rw [byte]
   exact contents i hi
+
+theorem body (t : Schedule s) (calls : List Call) {p : Position} (c : Caller s ref p) :
+    Body x p (t.mem calls) := loadedCode t calls c.1 c.2.1
 
 theorem access (c : Locals s v ref) {u : Use} (mem : u ∈ x.tls) :
     ∃ a, (u,a) ∈ c.hits ∧ a.Correct s v ref c.shift u := by

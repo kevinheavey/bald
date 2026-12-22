@@ -41,6 +41,27 @@ instance (f o rs) : Decidable (Got f o rs) := by unfold Got; infer_instance
 
 variable {x : Subject} {b : ByteArray}
 
+def helpers (x : Subject) : List GcHelpers.Helper :=
+  match x.input with
+  | .executable e => e.helpers
+  | .mixed .. => []
+
+/-- This helper has no live counterpart. Its entire body must match the
+discarded input, and the symbol must still be hidden, weak and unique.
+An exported implementation could affect dynamic symbol resolution. -/
+def Retained (s : Scan x b) (f : Frame) (h : GcHelpers.Helper) :=
+  let a := f.row.span
+  f.kind = .regular ∧ Cxx.resume.provider ∈ s.obj.dir.needed ∧
+  (s.obj.raw.all (·.name != h.name)) = true ∧
+  ((s.syms.filter fun y => y.name == h.name && y.info == 0x22 && y.other == 2 &&
+    0 < y.sect && y.sect < 0xff00 && y.size == a.size).map (·.value)) = [a.start] ∧
+  a.size = h.text.length ∧ read (initial s.obj) a.start a.size = h.text ∧
+  Frames.Cfa.program h.instructions = some f.ops
+
+instance (s : Scan x b) (f h) : Decidable (Retained s f h) := by
+  unfold Retained
+  infer_instance
+
 def Generated (s : Scan x b) (f : Frame) :=
   let o := s.obj
   let p := number b 24 8

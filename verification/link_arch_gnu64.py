@@ -5,7 +5,7 @@ import shutil
 import struct
 
 from link_arch_audit import audit_damage, stripped
-from link_arch_cross import program, worker
+from link_arch_cross import program, worker, worker_source
 from link_arch_frames import frame_section
 from link_reference_tools import at, run, symbols
 
@@ -39,13 +39,6 @@ add:
   addi.d $a0, $a0, 2
   jr $ra
 """
-
-WORKER = """
-__attribute__((visibility("hidden"))) const volatile int answer = 39;
-extern int add(int);
-int worker(void) { return add(answer) + 1; }
-"""
-
 
 SLOT = """
 .abiversion 2
@@ -123,7 +116,7 @@ def gnu_cross(args):
             code = stem + ".o"
             run(gcc, "-O2", "-ffreestanding", "-fPIC" if variant == "pic" else "-fno-pic",
                 "-fasynchronous-unwind-tables" if frame else "-fno-asynchronous-unwind-tables",
-                "-c", "-x", "c", "-", "-o", code, source=WORKER)
+                "-c", "-x", "c", "-", "-o", code, source=worker_source(hidden=True))
             for mode in ["--relax", "--no-relax"]:
                 path = stem + mode
                 opts = [mode, start, code]

@@ -35,7 +35,7 @@ table:
     return obj
 
 
-def inspect(args, path, inputs, arm, weak=False):
+def inspect(args, path, inputs, arm, weak=False, *, place_weak=False):
     run(args.ref, "--audit", path, *inputs)
     data = Path(path).read_bytes()
     Path("stripped").write_bytes(stripped(data))
@@ -57,9 +57,20 @@ def inspect(args, path, inputs, arm, weak=False):
         require(struct.unpack_from("<Q", data, at(data, addr))[0] == value, "slot contents")
     changed += [base+12, base+16, base+20, base+24, slot, other]
     if weak:
-        i = 7
-        require(pointer(i) == (base+4*i if arm else 0)+7, "weak PLT32")
-        changed.append(base+4*i)
+        for i, addend in enumerate([7, -7, 0], 7):
+            expected = base+4*i if arm or place_weak else 0
+            require(pointer(i) == expected+addend, "weak PLT32")
+            changed.append(base+4*i)
+        if not arm:
+            require(pointer(10) == 7, "ordinary weak 32_PCREL must still use zero")
+            # Copy the LLD weak PLT convention to a resolved PLT word
+            # or a plain 32_PCREL field. Neither substitution is valid.
+            for index, value in [(1, 1), (10, 7)]:
+                bad = bytearray(data)
+                struct.pack_into("<I", bad, at(data, base+4*index), value)
+                for flag, image in [("--audit", bad), ("--audit-stripped", stripped(bad))]:
+                    Path("bad-weak-table").write_bytes(image)
+                    run(args.ref, flag, "bad-weak-table", *inputs, failure="uncaught exception")
     audit_damage(args.ref, inputs, data, [at(data, a) for a in changed])
     return changed
 
@@ -135,7 +146,10 @@ answer: {answer}
 
         # Bald uses P for an absent AArch64 function, zero on RV64.
         # LLD uses P in both cases.
-        table(args, target, rows+indirect+[(plt, "absent+7")])
+        weak = [(plt, "absent"+offset) for offset in ["+7", "-7", ""]]
+        if not arm:
+            weak.append((57, "absent+7"))
+        table(args, target, rows+indirect+weak)
         reference(args.ref, program+"-weak", machine, inputs)
         inspect(args, program+"-weak", inputs, arm, True)
         if args.bald:
@@ -143,10 +157,7 @@ answer: {answer}
             inspect(args, "weak.bald", inputs, arm, True)
         if args.lld:
             run(args.lld, "-static", "-o", "weak.lld", *inputs)
-            if machine == 183:
-                inspect(args, "weak.lld", inputs, arm, True)
-            else:
-                run(args.ref, "--audit", "weak.lld", *inputs, failure="uncaught exception")
+            inspect(args, "weak.lld", inputs, arm, True, place_weak=True)
 
         base = names["table"] - names["answer"]
         for delta in [-(1 << 31), (1 << 31)-1, -(1 << 31)-1, 1 << 31]:

@@ -58,10 +58,11 @@ int extra(void) { turns += 2; return bonus; }
 """
 
 
-def compare(bald, objects):
+def compare(ref, bald, objects, mode):
     for option in ["-fuse-ld=bfd"] + (["-B./bin/"] if bald else []):
         run("gcc", option, "-o", "other", "-pie", *objects, "-pthread")
         exercise(Path("other"), b"")
+        run(ref, mode, "other", *ARGS, *objects)
 
 
 def programs(ref, bald, cc):
@@ -71,7 +72,7 @@ def programs(ref, bald, cc):
             run(cc, "-fPIE", "-O2", "-ffunction-sections", "-fdata-sections", *flags,
                 "-x", "c", "-c", "-o", stem+".o", "-", source=body)
         objects = ["state.o", "main.o", "extra.o"]
-        compare(bald, objects)
+        compare(ref, bald, objects, "--compare-unwind")
         for i, order in enumerate([objects, objects[::-1]]):
             out = Path(f"{model}-{i}")
             args = ["-z", ["lazy", "now"][i], *ARGS, *order]
@@ -130,11 +131,12 @@ main:
     ret
 .p2align 3
 prev: .quad item@tpoff-4
+.size main,.-main
 """)
     args = [*ARGS, main, data]
     link(ref, "offsets", args)
     exercise(Path("offsets"), b"")
-    compare(bald, [main, data])
+    compare(ref, bald, [main, data], "--compare-tls")
     image = Path("offsets").read_bytes()
     sec = sections(image)
     dyn, length = sec[".dynsym"]

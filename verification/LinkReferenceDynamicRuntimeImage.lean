@@ -151,14 +151,17 @@ def scan (x : Subject) (b : ByteArray) : Except String (Scan x b) := do
   let ⟨v⟩ ← Extended.require (Valid x o rs) "incompatible runtime image, dependencies or writes"
   return ⟨o,rs,ho,hr,hi,v,symbols o,rfl⟩
 
+def frameAddresses (o : Image) (size : Nat) :=
+  (directory o).toOption.toList.flatMap fun h =>
+    (h.rows.filter (·.span.size == size)).map (·.span.start)
+
 def candidates (o : Image) (syms : List Objects.Symbol) (f : RuntimeLabel) :=
   let named := syms.filter fun s => s.name == f.name && s.sect > 0 && s.sect < 0xff00
   if !named.isEmpty || f.kind != 2 then
     ((named.filter fun s => s.kind == f.kind && s.size == f.size).map (·.value)).eraseDups
   else
     -- A private function may have no surviving symbol at all.
-    (directory o).toOption.toList.flatMap fun h =>
-      (h.rows.filter (·.span.size == f.size)).map (·.span.start)
+    frameAddresses o f.size
 
 structure Position where
   label : RuntimeLabel

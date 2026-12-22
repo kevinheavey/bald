@@ -70,23 +70,29 @@ theorem scalar64 {n : Nat} (small : n < 2^64) : (scalar n : Std.U64).val = n :=
 def Addressed (t : Destination) (kind : Kind) (value : Nat) :=
   (t.weak_undefined → t.address.val = 0 ∧ t.size = 0#u64) ∧ t.import = none ∧ (operandValue kind t).val = value
 
-theorem actual (file : Implements j l out) (small : (catalog j).length ≤ 2^64)
+theorem addressed (file : Implements j l out)
     (live : a ∈ sites j.source (oracle j.source.input)) {k : Nat} (named : a.key = some k)
     {d : Defn} (winner : (spec (candidates j.source.input k)).winner = some d) :
-    Addressed (lookupAt l (catalog j) (numberOf (catalog j) d)) a.kind
+    Addressed (translated l d) a.kind
       (place l (oracle j.source.input) a).target := by
-  have m : d ∈ catalog j := (List.mem_filter.mp (selected_member winner)).1
   have ref : oracle j.source.input k = some d := winner
   have room := (of_decide_eq_true ((Bool.and_eq_true _ _).mp
     (file.2.valid.1.1 _ (file.2.field live))).1).2.2.1
   change (place l (oracle j.source.input) a).target < 2^64 at room
-  rw [lookupAt_numberOf small m]
   refine ⟨by simp [translated],rfl,?_⟩
   have targetEq : (place l (oracle j.source.input) a).target = targetFor l a.kind d := by
     simp only [place,named,ref,Option.bind_some,Option.map_some,Option.getD_some]
   rw [targetEq] at room ⊢
   cases h : a.kind.isSize <;> simp only [targetFor,h,ite_false,ite_true,translated,operandValue,
     Bool.false_eq_true] at room ⊢ <;> exact scalar64 room
+
+theorem actual (file : Implements j l out) (small : (catalog j).length ≤ 2^64)
+    (live : a ∈ sites j.source (oracle j.source.input)) {k : Nat} (named : a.key = some k)
+    {d : Defn} (winner : (spec (candidates j.source.input k)).winner = some d) :
+    Addressed (lookupAt l (catalog j) (numberOf (catalog j) d)) a.kind
+      (place l (oracle j.source.input) a).target := by
+  rw [lookupAt_numberOf small (List.mem_filter.mp (selected_member winner)).1]
+  exact addressed file live named winner
 
 /-- A symbol decision is independent of relocation offsets, kinds
 and intermediate output buffers. -/
@@ -156,9 +162,7 @@ theorem resolvesWith {r : Request} {assign : AssignFn} (ready : prepare r = .ok 
         exact assigned live h (by rw [lookup_oracle]; exact winner)
       refine ⟨translated l d,?_,?_⟩
       · simp [Interleaved.expected,clean,winner,run]
-      have value := actual file small live h winner
-      rw [lookupAt_numberOf small mem] at value
-      exact value
+      exact addressed file live h winner
     | none =>
       have miss : oracle j.source.input k = none := winner
       have isWeak := (live_binding file.2 live h).2 miss

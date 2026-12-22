@@ -38,6 +38,9 @@ import LinkSlotStatic
 import LinkEagerGlobals
 import LinkEagerInput
 import LinkEagerImage
+import LinkEagerSelect
+import LinkEagerPhysical
+import LinkEagerBound
 import LinkStorageBlock
 import Lean
 
@@ -130,6 +133,9 @@ run_cmd do
       ``LinkReference.Defining.split_input, ``LinkReference.Defining.Reader.tables,
       ``LinkReference.Defining.Reader.provides, ``LinkReference.Defining.Reader.writes,
       ``SizeImage.shared, ``physical_sections, ``lld_sections, ``link_sections, ``audit_sections, ``stripped_sections,
+      ``LinkReference.Binding.projected, ``LinkReference.Binding.read_projected,
+      ``LinkReference.Binding.SectionField.width, ``LinkReference.Binding.SectionField.cast,
+      ``LinkReference.Binding.SectionField.bound, ``LinkReference.Binding.SectionField.escape,
       ``LinkReference.Slots.section_read, ``LinkReference.Slots.weak_placement,
       ``LinkReference.Slots.Inspect.winner, ``LinkReference.Slots.Inspect.weak,
       ``LinkReference.Slots.StaticDefinition.resolved, ``LinkReference.Slots.StaticDefinition.flags,
@@ -145,6 +151,12 @@ run_cmd do
       ``LinkReference.Eager.Complete.fetched,
       ``normalized_values, ``LinkReference.Eager.Complete.supplies, ``LinkReference.Eager.Tables.writes,
       ``SharedImage.eager, ``physical_eager, ``lld_eager, ``link_eager, ``audit_eager, ``stripped_eager,
+      ``LinkReference.Eager.located_id, ``LinkReference.Eager.from_id, ``LinkReference.Eager.delivered,
+      ``LinkReference.Eager.selects, ``LinkReference.Eager.stable,
+      ``addressed, ``scanned_for, ``LinkReference.Eager.correct, ``LinkReference.Eager.compatible,
+      ``selected_eager, ``link_selected, ``audit_selected, ``stripped_selected,
+      ``LinkReference.Eager.from_global, ``LinkReference.Eager.by_globals,
+      ``LinkReference.Eager.mismatch, ``LinkReference.Eager.reuse, ``EagerImage.bound, ``link_bound,
       ``LinkReference.Keys.shard_count, ``LinkReference.Keys.local_check,
       ``LinkReference.Keys.prepared_counts, ``LinkReference.Keys.guard_counts,
       ``NameData.Faithful.permutation, ``GatheredImage.shard_size, ``GatheredImage.worker_checks,

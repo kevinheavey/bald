@@ -383,13 +383,27 @@ python3 verification/link_libc_unwind_compare.py "$LEAN_PATH/LinkReferenceDynami
 includes [entry and TLS checks](link-tls.md#comparing-tls-in-independently-linked-pies)
 on the same images. With TLS imports, `--against` can supply the
 candidate's direct libraries. It locates each retained input function
-separately, so functions can move relative to one another. It checks
-calls by their local code offset or symbolic relocation and version.
+separately, so functions can move relative to one another. When several
+local definitions have the same name, extent and fixed bytes, incoming
+PC-relative calls from uniquely identified functions can distinguish
+them. Every input frame still requires a separate destination. The
+checker verifies calls by their local code offset or symbolic relocation
+and version.
 The external binder supplies the implementation at a system ABI slot.
 For large static libraries the checker shares one placement and input
 code array across all callers and decodes each symbol table once per
 scan. The [array lookup proof](../verification/LinkReferenceDynamicRuntimePositions.lean)
 relates each checked byte to the original input list.
+
+For GOT loads of sized local data objects, the checker accepts a direct
+LEA to the same definition. It checks the storage permissions, original
+bytes or zero-fill and the destination of each relative pointer to a
+function. A pointer can also lead to a private function table in a
+single input RELRO section. [The proof](../verification/LinkReferenceDynamicRuntimeDataProofs.lean)
+establishes these values after relocation, before application writes.
+[The replay](../verification/link_libc_data_compare.py) changes initial
+bytes, redirects individual table entries and points both a symbol
+and its instruction at the wrong storage.
 
 The [physical walk](../verification/LinkReferenceDynamicRuntimeFrames.lean)
 checks each CIE, backlink, code extent and FDE boundary against the
@@ -397,7 +411,10 @@ loaded GNU index. Every input frame needs a sized function and a
 decodable CFA program. Extra frames require [matching code](../verification/LinkReferenceDynamicRuntimeExtra.lean)
 at the startup entry, the lazy PLT or GOT stubs. A glibc entry can
 mark the return address undefined in its CIE or in its FDE immediately
-after ENDBR64. The latter must advance four bytes and name RIP. The
+after ENDBR64. In that case the FDE must advance four bytes and name
+RIP. A collected Rust
+staticlib can also have [private compiler helpers](#rust-panic-support-from-a-staticlib)
+retained by another linker. The
 [coverage proof](../verification/LinkReferenceDynamicRuntimeRangeProofs.lean)
 selects the same caller rule from loaded bytes at every offset, even
 if the two FDEs have different amounts of NOP padding. The
@@ -592,7 +609,11 @@ index. A normal return, an exception, and an exception escaping a
 `noexcept` destructor exercise the different paths. The last reaches a
 handler registered with `std::set_terminate`. It compares all four
 compiler pairings with GNU ld and Bald and corrupts the losing groups
-and a retained FDE to check rejection.
+and a retained FDE to check rejection. The `--compare-unwind` check
+allows two differently sized destructor bodies with one weak name if
+their group signatures differ. When the final symbol names only one
+of them, the checker finds the other in the loaded index and verifies
+its code, frame and handler at a separate address.
 
 ### Retaining exceptions across threads
 
@@ -912,6 +933,18 @@ listed in `LinkReferenceDynamicLibcInput`.
 panic through a destructor on two pthreads, and checks the caught payload.
 It checks the function, the dynamic dependencies, the frame index
 and the relative addend in explicit and packed relocation formats.
+It also runs `--compare-unwind` on GNU ld and Bald executables using
+the same static library. Both the code and unwind metadata can move.
+
+GNU ld sometimes keeps extra hidden weak functions such as `__udivti3`
+when linking against libgcc_s. During GC [the reader](../verification/LinkReferenceDynamicGcHelpers.lean)
+keeps comparison evidence for a whole function with one plain FDE
+and no code relocations. [The liveness proof](../verification/LinkReferenceDynamicGcRuntimeProofs.lean)
+restricts these records to discarded code in selected objects.
+The candidate must keep the symbol hidden, weak and absent from the
+dynamic symbol table. The [loaded range proof](../verification/LinkReferenceDynamicRuntimeRangeProofs.lean)
+requires the complete original function bytes and decoded CFA program.
+The replay changes an instruction in a retained helper and checks rejection.
 
 ### Unwinding between Rust and C++
 

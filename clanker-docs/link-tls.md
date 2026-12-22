@@ -638,7 +638,16 @@ handle itself. The result covers RELA and RELR at any load bias.
 python3 verification/link_libc_lifetime.py "$ref" --bald target/debug/bald-elf --clang clang
 ```
 
-The replay compares GNU ld, Bald and Lean. The first construction
+For `--compare-unwind` the [registration check](../verification/LinkReferenceDynamicRuntimeRegistration.lean)
+also handles a zero-sized private symbol from the system startup files.
+After stripping, a unique self-relative relocation can identify the
+word. [The loaded address proof](../verification/LinkReferenceDynamicRuntimeRegistrationProofs.lean)
+covers direct arguments, GOT loads and comparisons, relaxed LEAs and
+an explicit copy of the pointer in an input object. Each image can use
+a different load bias.
+
+The replay compares GNU ld, Bald and Lean. It redirects registration
+arguments and changes individual pointer addends. The first construction
 throws and the next access retries. Each of three joined workers
 then destroys its two objects once in reverse order. The main thread
 does the same before the global destructor runs. A separate executable

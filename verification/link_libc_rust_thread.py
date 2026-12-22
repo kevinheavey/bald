@@ -96,6 +96,7 @@ def main():
             run("gcc", option, "-pie", "-Wl,-rpath,"+str(libdir), "-o", "other",
                 "worker.o", runtime, "-lgcc_s")
             execute(Path("other"))
+            run(ref, "--compare-unwind", "other", *options)
     print("Rust thread creation, TLS destruction, panic joins and libstd data imports passed")
 
 

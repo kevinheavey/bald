@@ -193,7 +193,10 @@ python3 verification/link_dynamic_publication_graph.py --commands path/to/comman
 ```
 
 The first replay checks 16 graphs, 80 publications and 296 input uses.
-It runs both sets of images with glibc, including a PIE with two direct
+It cycles through all twelve combinations of hash style, RELRO and
+relative relocation packing. Add `--all-layouts` to check each combination
+on every graph, for 192 graphs, 960 publications and 3,552 input uses.
+Both modes run the images with glibc, including a PIE with two direct
 libraries sharing a versioned provider. A discarded call selects an
 additional library only under GNU retention. A regular member extracts
 a versioned member from an earlier thin archive. The negative controls

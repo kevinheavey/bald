@@ -8,6 +8,23 @@ from link_arch_tools import assemble, reference
 from link_reference_tools import named_sections, require, run
 
 
+def extended_names(image):
+    # Move the section name table beyond the 16-bit escape value.
+    # The entry at 0xffff is a real section, not the string table.
+    directory, = struct.unpack_from("<Q", image, 40)
+    count, names = struct.unpack_from("<HH", image, 60)
+    require(0 < names < count and directory + 64*count == len(image), "unexpected directory")
+    offset = directory+64*names
+    strings = image[offset:offset+64]
+    empty = struct.pack("<II7Q", 0, 1, 0, 0, 0, 0, 0, 1, 0)
+    result = bytearray(image)
+    result[offset:offset+64] = empty
+    result += empty*(0x10000-count) + strings
+    struct.pack_into("<HH", result, 60, 0, 0xffff)
+    struct.pack_into("<QI", result, directory+32, 0x10001, 0x10000)
+    return result
+
+
 def frame_padding(args):
     targets = run(args.clang, "--print-targets")
     for target, name, machine, code, scale, data_scale, ra, sp in [
@@ -45,13 +62,13 @@ _start:
             [row] = named_sections(data, ".eh_frame")
             require(size == 52 and data[pos+43] == end, "unexpected CFA fixture")
 
-            def audit(length, extent, *, bad=False, corrupt=False):
+            def audit(length, extent, *, bad=False, corrupt=False, extended=False):
                 out = bytearray(data)
                 struct.pack_into("<I", out, pos+20, length)
                 struct.pack_into("<Q", out, row+32, extent)
                 if corrupt:
                     out[pos+39] ^= 1
-                Path("repacked-frame").write_bytes(out)
+                Path("repacked-frame").write_bytes(extended_names(out) if extended else out)
                 run(args.ref, "--audit", "repacked-frame", obj,
                     failure="uncaught exception" if bad else None)
 
@@ -60,5 +77,7 @@ _start:
             audit(20, 44, bad=bool(end))         # four fewer, no terminator
             audit(20, 48, bad=bool(end))         # four fewer, plus terminator
             audit(20, 44, bad=True, corrupt=True)
+            if target == "riscv64":
+                audit(20, 44, extended=True, bad=bool(end))
             audit(16, 40, bad=True)             # outside the one-word rule
         print(target, "CFA padding and zero operands distinguished")

@@ -43,15 +43,6 @@ instance CallSite.decideBound (r : CallSite) (x o rs p) : Decidable (r.Bound x o
   unfold CallSite.Bound
   infer_instance
 
-def codeFields (x : Subject) :=
-  let regular := x.job.direct.filter fun r => r.source == ".text" && r.label == ".text"
-  let n := ((x.job.pieces.find? (·.label == ".text")).map (·.content.length)).getD 0
-  let more := (compact x).filterMap fun f =>
-    if f.width == 4 && x.text ≤ f.target && f.target < x.text+n && x.text ≤ f.place then
-      some (Direct.mk ".text" (f.place-x.text) ".text" (f.target-x.text) f.addend (f.kind == .plt32))
-    else none
-  regular ++ more
-
 variable {x : Subject} {b : ByteArray}
 
 /-- The callee may be a sized assembly routine without CFI. Require

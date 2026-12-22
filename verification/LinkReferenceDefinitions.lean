@@ -34,6 +34,9 @@ def Bounds (f : FileInfo) (sym : Symbol) : Prop :=
       sym.sect = inputCommon ∧ sym.binding = 1 ∧ (sym.kind = 1 ∨ sym.kind = 5) ∧
         sym.value > 0 ∧ maxAlignment % sym.value = 0))
 
+private theorem visibility_cases {v : Nat} (h : v ≤ 3) :
+    v = 0 ∨ v = 1 ∨ v = 2 ∨ v = 3 := by omega
+
 private theorem row_exact {file f i sym d}
     (ok : readDeclaration file .reference f (i,sym) = .ok d) :
     declaration file f (i,sym) = d ∧ Bounds f sym := by
@@ -51,7 +54,7 @@ private theorem row_exact {file f i sym d}
         simp [declaration,defines,demands,Bounds,local',sh,beq_iff_eq.mp label,ok.symm]
       · rename_i constant
         obtain ⟨_,check,last⟩ := bind_read ok
-        have other := beq_iff_eq.mp ((Bool.and_eq_true _ _).mp (checked check)).2
+        have other := visibility_cases (of_decide_eq_true ((Bool.and_eq_true _ _).mp (checked check)).2)
         have kind : sym.kind ≤ 3 := by
           have h := checked check
           simp at h
@@ -71,7 +74,7 @@ private theorem row_exact {file f i sym d}
           have fit := checked test
           simp only [Bool.and_eq_true,decide_eq_true_eq] at fit
           simp only [pure,Except.pure,Except.ok.injEq] at last
-          refine ⟨?_,.inl local',fun _ => ⟨.inl (beq_iff_eq.mp fit.2),.inl fit.1.2,.inr (.inl ⟨sec,member,fit.1.1.2⟩)⟩⟩
+          refine ⟨?_,.inl local',fun _ => ⟨visibility_cases fit.2,.inl fit.1.2,.inr (.inl ⟨sec,member,fit.1.1.2⟩)⟩⟩
           simp [declaration,defines,demands,local',nonzero,nonabs,member,alloc,last]
         · rename_i skip
           simp [pure,Except.pure] at ok

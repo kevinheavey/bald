@@ -136,6 +136,7 @@ def replay(ref, bald, name, flags, source, call):
         other = Path(name+"-"+linker)
         run("g++", *extra, "-pie", "-o", other, obj)
         execute(other)
+        run(ref, "--compare-unwind", other, *ARGS, obj)
     return obj
 
 

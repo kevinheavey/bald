@@ -61,7 +61,7 @@ def adjust (p : InputPlan) (b : ByteArray) : ResultOf InputPlan := do
   let id := first.pc.owner
   let some frame := p.job.parts.find? (·.block.id == id) | return p
   let f ← readInfoFor 8 2 p.arch.machine b
-  let some strings := f.sections[number b 62 2]? | return p
+  let some strings := f.sections[sectionNames b]? | return p
   need (strings.kind == 3 && strings.start + strings.size ≤ b.size) "invalid section name table"
   let [sec] := f.sections.toList.filter (fun s =>
     let header := number b 40 8 + s.index*64

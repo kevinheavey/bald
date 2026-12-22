@@ -159,6 +159,7 @@ def replay(ref, bald, rustc, libdir, runtime, report, standard):
         other = path.with_suffix("."+linker)
         run("gcc", *extra, "-pie", "-Wl,-rpath,"+str(libdir), "-o", other, obj, runtime, "-lgcc_s")
         execute(other, report)
+        run(ref, "--compare-unwind", other, *args)
     if not report and not standard:
         invalid(ref, args, obj, runtime)
 

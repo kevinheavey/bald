@@ -107,7 +107,8 @@ def collect (p : Libc.Program) (g : Graph) : Except String Libc.Program := do
   let classes := p.classes.filter fun d => marked.contains d.id
   let live := (files.flatMap GcData.names).eraseDups
   let boot := {p.startup with live := some live, handle := live.contains Batch.Handle.name}
-  return ⟨files,es,classes,boot,table⟩
+  let helpers := if es.any (·.language == .staticRust) then GcHelpers.omitted p.files marked else []
+  return ⟨files,es,classes,boot,table,helpers⟩
 
 /-- A direct DSO can require an executable definition even when none
 of the regular inputs references it. Discarded as-needed files supply

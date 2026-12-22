@@ -107,6 +107,7 @@ def replay(ref, bald, name, second, flags):
         other = Path(name+"-"+linker)
         run("g++", *extra, "-pie", "-o", other, obj)
         exercise(other, bool(second))
+        run(ref, "--compare-unwind", other, *ARGS, obj)
 
 
 def main():

@@ -306,6 +306,17 @@ sections. A local with the same name and a member left in the archive
 have no effect. Private callback boundaries and explicitly hidden script
 assignments stay hidden.
 
+GNU `objcopy --localize-hidden` can leave the original visibility
+on local definitions. Explicitly localizing a protected name can do
+the same. The [reader](../verification/LinkObjects.lean) accepts these
+inputs. A local definition remains private to its object, and the
+writer clears its visibility byte. The full audit also accepts the
+original tag, as preserved by GNU ld. It checks repeated labels on
+merged data and absolute constants with their multiplicities, so two
+coincident slots cannot borrow a single input tag. The
+[localization tests](../verification/link_reference_localized.py) cover
+objects, archives, GC and changes to the output visibility bytes.
+
 The [visibility proof](../verification/LinkReferenceVisibility.lean)
 relates the emitted `st_other` byte to symbol slots in selected files.
 `--audit` accepts an internal or hidden symbol localized by the external
@@ -2628,16 +2639,16 @@ placements from the entry and relocation graph alone.
    and without section headers.
 
    The [eager file view](../verification/aeneas/LinkEagerFiles.lean) copies
-   the physical symbol rows and first-global boundary from the SIZE reader.
-   [Declaration checks](../verification/aeneas/LinkDefiningPlain.lean) rule
-   out section symbols and TLS in the nonlocal suffix. SIZE reads the
-   winning row even when its section index uses the extended table.
-   The eager loop uses the existing bound of fewer than `0xff00` sections
-   per input to exclude `SHN_XINDEX`. It recovers the raw 16-bit field
-   from the same row, including the reserved encodings for absolute and
-   COMMON symbols. At a zero address the loop can inspect the defining
-   section even when no relocation reads that name. The proof assumes a
-   placement slice for each file. The [global projection](../verification/aeneas/LinkEagerGlobals.lean)
+   the physical symbol rows, first-global boundary and extended index
+   table from the SIZE reader. [Declaration checks](../verification/aeneas/LinkDefiningPlain.lean)
+   exclude section symbols and TLS in the nonlocal suffix. At address
+   zero the eager loop can inspect the defining section even if no
+   relocation reads that name. For `SHN_XINDEX`, the [file projection](../verification/aeneas/LinkTargetExtended.lean)
+   reads the 32-bit word in the linked table at the original symbol
+   number. The translated lookup returns that physical section even
+   when its number is `0xfff1` or `0xfff2`. A raw absolute or COMMON
+   tag returns no section. This check assumes a placement slice per file.
+   The [global projection](../verification/aeneas/LinkEagerGlobals.lean)
    preserves order, name pointer, length, rank and the [selected definition](../verification/aeneas/LinkEagerDefinition.lean),
    including both physical indices or both COMMON fields. Dynamic and
    deferred variants fail the projection.
@@ -2666,6 +2677,37 @@ placements from the entry and relocation graph alone.
    The LLD result keeps the static GNU dispatch profile and assumes
    no GNU unique rows. The local visitor and the projection between
    the separately translated Rust type families remain model code.
+
+   The [address lookup](../verification/aeneas/LinkEagerOrigin.lean) can
+   also start from the **same physical ID as SIZE**. Index the selected
+   files with its compact file number, then read its absolute symbol
+   number in the original object. This retrieves the winning row even
+   if another occurrence has identical fields. [Address assignment](../verification/aeneas/LinkEagerAssignment.lean)
+   uses the translated fast or general path for that row and the merged
+   size for COMMON. Linker assignments use the plan. The [selector](../verification/aeneas/LinkEagerSelect.lean)
+   replays binding with a fresh undefined definition and proves the
+   decision independent of the incoming global. Missing weak names
+   resolve to zero. Missing strong names stay unresolved.
+
+   The [physical selector proof](../verification/aeneas/LinkEagerCorrect.lean)
+   covers every live reference and shows when weak and strong uses can
+   share an ID. The [whole-link theorem](../verification/aeneas/LinkEagerPhysical.lean)
+   uses these decisions at every global slot. This removes the separate
+   2⁶⁴ bound on the flattened list of candidate definitions. The file,
+   symbol, name and shard limits of the native tables still apply.
+   The same proof covers ordinary LLD names and the ordinary and stripped
+   output audits.
+
+   [Reusing the resolution](../verification/aeneas/LinkEagerValues.lean)
+   lets the eager loop take the definition directly from the same array
+   that supplies SIZE. Each successful binding call determines the
+   address decision for that ID, including an unresolved result for an
+   unused name. The [constructor](../verification/aeneas/LinkEagerInstall.lean)
+   checks the two lengths before pairing names and globals, so an
+   unused suffix cannot disappear. It installs the identical context
+   without running the binding fold a second time. [`link_bound`](../verification/aeneas/LinkEagerBound.lean)
+   connects this construction to the fresh image. The same argument
+   applies to ordinary and stripped audits through `EagerImage.bound`.
 
    [Whole-link numbering](../verification/aeneas/LinkBatchShards.lean)
    shares this allocation across every initialized contribution in a

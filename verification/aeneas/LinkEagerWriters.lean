@@ -45,8 +45,7 @@ variable {r : Request} {j : Job} {l : Layout} {out : ByteArray} {fs : Slice Inpu
     {ss : List Keys.Shard} {route : Router}
 
 theorem Tables.writes (h : Tables b place fs res ps choose r j l addr c)
-    (ready : prepare r = .ok j) (direct : Binding.Direct r)
-    (fits : FitsFiles j) (loaded : Loaded seed r j fs)
+    (ready : prepare r = .ok j) (fits : FitsFiles j) (loaded : Loaded seed r j fs)
     (values : Supplies ps ss route choose r j l addr)
     (runs : Defining.Writes ss route choose r j l out fs res) :
     Writes choose r j l out seed fs res b c := by
@@ -62,8 +61,7 @@ theorem Tables.writes (h : Tables b place fs res ps choose r j l addr c)
   obtain ⟨_,parsed,_⟩ := src.2.2.2.2.2.2.2.1
   intro g
   obtain ⟨s,same,ids,read,dst,len,bytesEq,repair,fresh⟩ := write g
-  have narrow := direct ms archive bytes (List.mem_iff_getElem?.mpr ⟨idx,src.1⟩) f src.2.1
-  have source := h.source src.2.1 parsed size narrow atFile same ids
+  have source := h.source src.2.1 parsed size atFile same ids
   have full := h.complete source (values _ archive _ mem data _ _ _ _ src _ _ read)
   exact ⟨s,same,ids,source,full,dst,len,bytesEq,repair,
     fun _ static ambient first obj => fresh _ static ambient _ (full.supplies first obj)⟩

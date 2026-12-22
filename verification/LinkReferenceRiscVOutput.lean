@@ -15,6 +15,18 @@ theorem weak_target {j r} (l : Layout) (weak : unresolvedWeak j r = true) :
   simp [branchTarget,weak,Fixup.destination,missing]
   omega
 
+/-- Address materialization can use x0 for a missing weak definition
+even when gp relaxation is enabled. The addend must still fit the
+signed immediate of the low instruction. -/
+theorem weak_base {j r} (l : Layout) (gp : Bool)
+    (weak : unresolvedWeak j r) (fits : -2048 ≤ r.addend ∧ r.addend < 2048) :
+    baseChoice gp j l (r.destination j l) = some (0,r.addend) := by
+  have small : LinkLayout.signed64 r.addend = r.addend := by
+    unfold LinkLayout.signed64 LinkLayout.modulus
+    split <;> omega
+  rw [(weak_target l weak).2]
+  simp [baseChoice,small,fits]
+
 theorem resolved_target {j r d} (l : Layout) (found : Fixup.winner r j = some d) :
     branchTarget j r l = ↑(target l d) + r.addend := by
   simp [branchTarget,unresolvedWeak,Fixup.destination,found]

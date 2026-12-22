@@ -32,7 +32,7 @@ variable {r : Request} {j : Job} {l : Layout} {fs : Slice InputFile} {seed : Inp
 
 theorem Tables.source (h : Tables b place fs res ps choose r j l addr c)
     (read : readInfoAs 8 1 bytes = .ok f) (parsed : metadata idx bytes .reference f = .ok md)
-    (size : bytes.size ≤ Std.Usize.max) (direct : f.sections.size < 0xff00)
+    (size : bytes.size ≤ Std.Usize.max)
     (atFile : fs.val[pos.val]? = some (projectFile seed bytes f))
     (same : SameRows s (collect choose j l g idx bytes f))
     (ids : res.file_globals.val[pos.val]? = some s.row) :
@@ -57,6 +57,6 @@ theorem Tables.source (h : Tables b place fs res ps choose r j l addr c)
   · intro u lo hi
     rw [start] at lo
     rw [countEq] at hi
-    exact h.files.use atFile read decl size direct lo hi
+    exact h.files.use atFile read decl size lo hi
 
 end LinkReference.Eager

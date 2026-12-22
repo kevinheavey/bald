@@ -62,8 +62,7 @@ def Usable (fs : Slice InputFile) (d : Definition) :=
 
 theorem winner (view : View r j k o v rank)
     (win : lookup j.source.input k = o) (ready : prepare r = .ok j)
-    (host : Binding.InMemory r) (direct : Binding.Direct r)
-    (fits : FitsFiles j) (files : Loaded base r j fs) :
+    (host : Binding.InMemory r) (fits : FitsFiles j) (files : Loaded base r j fs) :
     ∃ d, transfer v = ok d ∧ Usable fs d := by
   cases view with
   | missing => exact ⟨_,rfl,fun _ _ _ => .weak⟩
@@ -75,7 +74,7 @@ theorem winner (view : View r j k o v rank)
     obtain ⟨id,obj,made,_,hit,entry⟩ := files.winner ready host fits win physical
     obtain ⟨eq,nz⟩ := physical_symbol ready fits win physical made
     rw [eq,Defining.definition,ite_eq_right nz]
-    exact ⟨_,rfl,fun _ _ h => h.definition hit entry direct⟩
+    exact ⟨_,rfl,fun _ _ h => h.definition hit entry⟩
 
 structure Copied (fs : Slice InputFile) (g : InputGlobal) (out : Global) : Prop where
   result : copyGlobal g = ok out

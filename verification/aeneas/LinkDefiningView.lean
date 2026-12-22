@@ -66,10 +66,14 @@ inductive View (r : Request) (j : Job) (k : Nat) : Option Defn → Definition �
 variable {r : Request} {j : Job} {k : Nat} {word : Binding.Bytes} {addr : NameAddress}
     {o : Option Defn} {v : NativeDef} {rank : Std.U8} {lld : Bool}
 
-theorem Selected.view (h : Selected (useSymbols r j (initialInput addr word)) k o v rank) :
+theorem Selected.view {g : Native} (h : Selected (useSymbols r j g) k o v rank)
+    (init : g.def = .WeakUndef) :
     ∃ t, convert v = ok t ∧ View r j k o t rank := by
   cases h with
-  | missing => exact ⟨_,rfl,.missing⟩
+  | missing =>
+    change ∃ t, convert g.def = ok t ∧ _
+    rw [init]
+    exact ⟨_,rfl,.missing⟩
   | regular d origin => exact ⟨_,rfl,.regular d origin⟩
   | common => exact ⟨_,rfl,.common _ _⟩
 
@@ -84,7 +88,7 @@ theorem chosen (ready : prepare r = .ok j) (sound : Sound j.source.input)
     ∃ g, bySpelling lld r j addr word = ok g ∧ Chosen r j addr word g := by
   obtain ⟨cur,call,no,fields⟩ :=
     replayed ready sound host (useSymbols r j (initialInput addr word)) _ plain
-  obtain ⟨v,cast,view⟩ := fields.selected.view
+  obtain ⟨v,cast,view⟩ := fields.selected.view rfl
   refine ⟨project cur.2.2 v,?_,?_,?_,?_⟩
   · rw [bySpelling,GlobalValue.undefined_global small,bind_ok,(GlobalValue.initialized_name small).2.1,
       bind_ok,initial_fields,bind_ok,call,bind_ok,no,ite_eq_right (by decide),cast,bind_ok]

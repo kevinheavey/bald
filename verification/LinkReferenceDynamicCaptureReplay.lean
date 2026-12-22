@@ -29,4 +29,6 @@ def main (args : List String) : IO Unit := do
       unless (← IO.FS.readBinFile file) == pair.reference do
         throw (IO.userError s!"{pair.name}: standalone reference differs")
   let n := outputs.foldl (fun n a => n+a.uses) 0
-  IO.println s!"Checked {outputs.length} publications and {n} original relocation occurrences"
+  let publications := if outputs.length == 1 then "publication" else "publications"
+  let occurrences := if n == 1 then "occurrence" else "occurrences"
+  IO.println s!"Checked {outputs.length} {publications} and {n} original relocation {occurrences}"

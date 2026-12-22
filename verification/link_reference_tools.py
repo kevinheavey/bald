@@ -10,13 +10,13 @@ def require(ok, reason):
         raise AssertionError(reason)
 
 
-def run(*args, source=None, failure=None):
+def run(*args, source=None, failure=None, timeout=60):
     # Keep shared fixtures reproducible across distribution GCC defaults,
     # including the expected program header counts. Property tests pass
     # explicit protection flags, which take precedence over these defaults.
     if source is not None and args[0] in ("gcc", "g++") and ("-c" in args or "-S" in args):
         args = (args[0], "-fcf-protection=none", "-fno-stack-protector", "-U_FORTIFY_SOURCE", *args[1:])
-    p = subprocess.run(args, input=source, text=True, capture_output=True, timeout=60)
+    p = subprocess.run(args, input=source, text=True, capture_output=True, timeout=timeout)
     if failure is not None:
         require(p.returncode > 0 and failure in p.stderr, (args, p.returncode, p.stdout, p.stderr))
     else:

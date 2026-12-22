@@ -36,6 +36,7 @@ structure Program where
   classes : List Rtti.Node
   startup : Batch.Startup
   table : Option Batch.Group
+  helpers : List GcHelpers.Helper
 
 def program (objects : List ByteArray) (rust : Option RustStd.Library) :
     Except String Program := do
@@ -50,7 +51,7 @@ def program (objects : List ByteArray) (rust : Option RustStd.Library) :
   let boot := {cStartup with
     functions := functions ++ support ++ rust.toList.flatMap RustStd.Library.exports,
     addresses := if cxx then Cxx.types else []}
-  return ⟨files,exceptions,classes,{boot with handle := true},none⟩
+  return ⟨files,exceptions,classes,{boot with handle := true},none,[]⟩
 
 def Program.assemble (p : Program) (name : Name) (version interp : Option Name)
     (libs runtime : List ByteArray) (boot : Batch.Startup) (script : VersionScript := {})
@@ -88,7 +89,7 @@ def ordinary (loader : Name) (objects libs runtime : List ByteArray)
   let fields := j.fields m ++ j.fixups.fields m ++ tls
   let final := if tls.isEmpty then j else {j with pieces := j.pieces.map (ExecTls.patch m tls)}
   let (expected,descriptors) ← p.place x m
-  return ⟨final,fields,addr m ".text"+offset,expected,final.fixups,rust,x.tls,descriptors,x.handle,x.labels⟩
+  return ⟨final,fields,addr m ".text"+offset,expected,final.fixups,rust,x.tls,descriptors,x.handle,x.labels,p.helpers⟩
 
 /-- Use ordinary packing for C++ exception groups and when a C
 object needs GOT operands, zero-fill or dynamic pointers. -/
