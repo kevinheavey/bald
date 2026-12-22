@@ -35,7 +35,7 @@ def main():
     flags = compiler(CRATE, {
         "bald_error", "bald_address_domains", "bald_output_section_bits", "bald_binary_read",
         "anyhow", "bytemuck", "bald_elf_types", "bald_elf_hash", "bald_elf_abi", "bald_input_types",
-        "bald_layout_merge_types", "bald_layout_types", "bald_output_field", "bald_test_support_output_section",
+        "bald_layout_merge_types", "bald_layout_types", "bald_parallel_write", "bald_test_support_output_section",
     }, ["bald-test-support-output-section"])
     probe = (PACKAGE / "tests/version_writer.rs").read_text().replace("#[test]\nfn version_writer()", "fn main()")
     probe = probe.replace("use bald_output_dyn_meta::", "use subject::")

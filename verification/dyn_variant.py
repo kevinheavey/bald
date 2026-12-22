@@ -65,7 +65,7 @@ def probe(tmp):
                                      cwd=ROOT, text=True)
     events = [x for x in map(json.loads, result.splitlines()) if x["reason"] == "compiler-artifact"]
     names = {"bald_output_dyn_tables", "bald_layout_merge_types", "bald_layout_types",
-             "bald_elf_types", "bald_input_types", "bald_address_domains"}
+             "bald_elf_types", "bald_input_types", "bald_address_domains", "bald_parallel_write"}
     libs, deps = artifacts(names, events=events)
     args = [f"-Ldependency={d}" for d in sorted(deps)]
     for name, path in sorted(libs.items()):

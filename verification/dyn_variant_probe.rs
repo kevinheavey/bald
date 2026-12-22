@@ -4,6 +4,7 @@ use bald_input_types::{DynamicSymbolId, GlobalId};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_types::{DynsymMap, PltSections};
 use bald_output_dyn_tables::plt::{PltLayout, write};
+use bald_parallel_write::image::ImageMut;
 use std::io::Write;
 
 fn section(i: u64, mask: u8) -> OutputSection {
@@ -71,11 +72,12 @@ fn main() {
                             thunk_targets: &[],
                         };
                         let mut bytes = (0..608).map(|i| (i * 37 + 71) as u8).collect::<Vec<_>>();
-                        write(&mut bytes, Arch::X86_64, &secs, true, layout).unwrap();
+                        write(&mut ImageMut::new(&mut bytes), Arch::X86_64, &secs, true, layout).unwrap();
                         out.write_all(&bytes).unwrap();
                         if g == 1 && r == 2 && (1..7).contains(&mask) {
                             let mut truncated = [0x9b; 48];
-                            let err = write(&mut truncated, Arch::X86_64, &secs, true, layout).unwrap_err();
+                            let err = write(&mut ImageMut::new(&mut truncated), Arch::X86_64, &secs, true, layout)
+                                .unwrap_err();
                             assert!(err.to_string().contains("synthetic PLT output range is invalid"));
                             assert_eq!(truncated, [0x9b; 48]);
                         }
