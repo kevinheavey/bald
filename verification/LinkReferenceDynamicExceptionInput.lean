@@ -100,7 +100,7 @@ private def readFrames (lang : Language) (b : ByteArray)
         let sym ← pcTarget b f p (off+19)
         need (number b (p+16) 8 == 0) "invalid personality addend"
         let data := if llvm then ascii ".data." ++ lang.reference else lang.data
-        let slot ← readSlot b f u sym lang.reference data lang.personality llvm
+        let slot ← readSlot b f u sym lang.reference data lang.personality
         special := some (off,slot)
         off := off+32
         p := p+24

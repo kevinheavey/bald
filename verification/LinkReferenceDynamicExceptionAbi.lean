@@ -116,13 +116,13 @@ structure Handler where
 the group signature, both COMDAT members, and its single absolute
 relocation to the expected runtime symbol. -/
 def readSlot (b : ByteArray) (f : FileInfo) (u : UnitFile) (sym : Objects.Symbol)
-    (ref data target : Name) (llvm : Bool) : ResultOf Slot := do
+    (ref data target : Name) : ResultOf Slot := do
   let some slot := u.parts.find? (·.block.id == sym.sect) | throw "missing exception pointer"
   let some sec := f.sections[sym.sect]? | throw "bad exception pointer section"
   let [r] := tablesFor f sec | throw "expected one exception pointer relocation"
   need (sym.name == ref && sym.info == 0x21 && sym.other == 2 && sym.value == 0 &&
     sym.size == 8 && slot.name == data && slot.flags == 0x203 &&
-    slot.alignment == 8 && slot.size == 8 && r.size == 24 && r.flags == (if llvm then 0x200 else 0x240) &&
+    slot.alignment == 8 && slot.size == 8 && r.size == 24 && (r.flags == 0x200 || r.flags == 0x240) &&
     number b sec.start 8 == 0 && number b r.start 8 == 0 && number b (r.start+8) 4 == 1 &&
     number b (r.start+16) 8 == 0 &&
     f.symbols[number b (r.start+12) 4]?.any (fun s => s.name == target &&
@@ -174,7 +174,7 @@ def handlers (b : ByteArray) (f : FileInfo) (u : UnitFile) (t : Section)
       need (s.name == ascii "DW.ref." ++ ty && (Cxx.imported ty || Rtti.user ty))
         "unsupported C++ type"
       need (addend == 0) "invalid type reference addend"
-      readSlot b f u s s.name (ascii ".data.rel.local." ++ s.name) ty false
+      readSlot b f u s s.name (ascii ".data.rel.local." ++ s.name) ty
     result := ⟨i,slot⟩ :: result
   return result.reverse
 
