@@ -245,6 +245,8 @@ run_cmd do
     ``LinkReference.Dynamic.Compare.Independent.sameOrder, ``LinkReference.Dynamic.Compare.Code.sameFunction,
     ``LinkReference.Dynamic.Compare.Exit.sameExit, ``LinkReference.Dynamic.Compare.Chain.sameExit,
     ``LinkReference.Dynamic.Compare.Chain.loadedView,
+    ``LinkReference.Dynamic.Compare.Chain.snapshot_eq,
+    ``LinkReference.Dynamic.Compare.Chain.refresh_eq,
     ``LinkReference.Dynamic.Compare.Chain.duration,
     ``LinkReference.Dynamic.Compare.Chain.timing,
     ``LinkReference.Dynamic.Compare.Chain.terminating,

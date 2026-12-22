@@ -1165,6 +1165,12 @@ cutoff. The latter doubles the budget only after exhaustion. Use a
 finite budget for a program that may loop forever. The two layouts can
 take different numbers of steps.
 
+Each run keeps one catalogue of object names and extents, with a proof
+that it matches the loaded files. To keep long loops practical, the
+interpreter periodically tabulates the sixteen register values. The
+`refresh_eq` proof preserves the entire CPU state, including unknown
+inputs, flags, pointers and earlier memory writes.
+
 `duration` and `terminating` in the
 [execution proofs](../verification/LinkReferenceDynamicChainProofs.lean)
 relate the evaluator in both directions to a terminating run with no
@@ -1200,6 +1206,9 @@ The [write replay](../verification/link_dynamic_writes.py) updates an
 array in a callee and reads the result through a different name in
 the caller. It covers zero-filled storage and overlapping stores.
 Moving an alias while preserving every scalar result fails comparison.
+Two loops update a shared word 258 times. Only one exhausts the initial
+budget. Retrying from the initial memory recovers identical effects and
+a full result of 298, which gives exit status 42.
 
 ```sh
 python3 verification/link_dynamic_chain.py "$ref" --bald target/debug/bald-elf

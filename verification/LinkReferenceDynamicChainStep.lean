@@ -31,6 +31,8 @@ structure Cpu (g : Group j b) where
   regs : Registers := Exit.initial
   pointers : List (Nat × Target g) := []
   heap : Heap := []
+  /-- The symbol table and extents are fixed for the whole execution. -/
+  labels : {a : Catalog // a = catalog g} := ⟨catalog g,rfl⟩
 
 /-- Overwriting an address with a scalar loses the address. Unknown
 scalar inputs stay unknown throughout all partial register operations. -/
@@ -51,7 +53,7 @@ def transfer (m : View g) (c : Cpu g) (size : Nat) (tailCall : Bool) :
   let t ← follow m f.area f.pc size 2
   let stack := if tailCall then c.stack else {f with pc := f.pc+size}::c.stack
   return .more [.call t.reference t.provider tailCall]
-    {frame := ⟨t.area,0,0⟩,stack,regs := Exit.arguments c.regs,
+    {frame := ⟨t.area,0,0⟩,stack,regs := Exit.arguments c.regs,labels := c.labels,
      pointers := c.pointers.filter (fun p => [7,6,2,1,8,9].contains p.1)}
 
 def pointer (c : Cpu g) (t : Target g) (dst size : Nat) : Except String (Change g) := do
@@ -78,7 +80,7 @@ def updateField (m : View g) (c : Cpu g) (t : Target g) (op : Operation) (off wi
   let p := t.area.base+off
   need (off+width ≤ t.area.size && decide (Writable o p width))
     "write outside writable object or into loader storage"
-  let bytes := edits (catalog g) o.dir.soname p width v
+  let bytes := edits c.labels.val o.dir.soname p width v
   need (bytes.indexed.all fun (i,byte) => byte.names.contains ⟨t.provider,off+i⟩)
     "ambiguous destination object"
   return .more (events ++ [.store t.reference t.provider off width v bytes]) next
@@ -150,7 +152,7 @@ def execute (m : View g) (c : Cpu g) : Except String (Change g) := do
   | some (.ret v) =>
     let parent::stack := c.stack | throw "return without a caller"
     need (f.reserved == 0) "unbalanced stack at return"
-    return .more [.ret v] {frame := parent,stack,regs := Exit.returned v}
+    return .more [.ret v] {frame := parent,stack,regs := Exit.returned v,labels := c.labels}
   | _ => throw "unsupported or incomplete execution"
 
 def Event.edits : Event → List Edit
@@ -166,8 +168,8 @@ def step (m : View g) (c : Cpu g) : Except String (Change g) := do
   | .halt n => return .halt n
   | .more xs t =>
     let ws := updates xs
-    if ∀ e ∈ ws, Approved g e then
-      return .more xs {t with heap := commit (catalog g) ws c.heap}
+    if ∀ e ∈ ws, ApprovedIn g c.labels.val e then
+      return .more xs {t with heap := commit c.labels.val ws c.heap}
     throw "invalid object byte in execution trace"
 
 end LinkReference.Dynamic.Compare.Chain

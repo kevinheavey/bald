@@ -5,6 +5,7 @@ successful observation records a terminating run. Callers can search
 for a sufficient budget without a fixed instruction limit. -/
 namespace LinkReference.Dynamic.Compare.Chain
 open Relr.Dynamic Relr.Elf
+open Relr.Dynamic.Machine (Registers)
 
 variable {j : Job} {b : ByteArray} {g : Group j b}
 
@@ -23,12 +24,38 @@ def exhausted := "unsupported or incomplete execution (instruction budget exhaus
 def defaultFuel : Nat := 1024
 def budget (attempt : Nat) := defaultFuel * 2^attempt
 
+/-- Each register update adds a closure. Tabulate the x86-64 registers
+to avoid walking the whole history for an unchanged register. Retain
+the original lookup for every other index. -/
+def snapshot (r : Registers) : Registers :=
+  let xs := (Array.range 16).map r.get
+  {r with get := fun i => match xs[i]? with
+    | some v => v
+    | none => r.get i}
+
+theorem snapshot_eq (r : Registers) : snapshot r = r := by
+  cases r
+  dsimp only [snapshot]
+  congr 1
+  funext i
+  by_cases h : i < 16
+  · simp [h]
+  · simp [Nat.le_of_not_gt h]
+
+/-- Refresh periodically to keep register lookups short without
+allocating a new register table at every instruction. -/
+def refresh (fuel : Nat) (c : Cpu g) :=
+  if fuel % 64 == 0 then {c with regs := snapshot c.regs} else c
+
+theorem refresh_eq (fuel : Nat) (c : Cpu g) : refresh fuel c = c := by
+  simp [refresh,snapshot_eq]
+
 /-- Keep the trace in reverse order until exit so long executions
 do not consume one native stack frame per modeled instruction. -/
 def walk (m : View g) : Nat → Cpu g → List Event → Except String Result
   | 0, _, _ => .error exhausted
   | fuel+1, c, rev =>
-    match step m c with
+    match step m (refresh fuel c) with
     | .error e => .error e
     | .ok (.halt n) => .ok (rev.reverse,n)
     | .ok (.more es t) => walk m fuel t (es.reverse ++ rev)

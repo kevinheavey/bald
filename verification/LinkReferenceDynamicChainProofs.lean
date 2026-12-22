@@ -53,7 +53,7 @@ private theorem walkSound {fuel : Nat} {c : Cpu g} {es acc n}
   induction fuel generalizing c acc with
   | zero => contradiction
   | succ fuel ih =>
-    rw [walk] at ok
+    rw [walk,refresh_eq] at ok
     split at ok
     · contradiction
     · rename_i k step
@@ -87,13 +87,13 @@ theorem duration {c : Cpu g} {es n} (h : Run g c es n) :
     have last := step (fun _ => [])
     rw [loadedView] at last
     refine ⟨1,fun fuel rev => ?_⟩
-    cases fuel <;> simp [walk,last]
+    cases fuel <;> simp [walk,refresh_eq,last]
   | next step _ ih =>
     obtain ⟨k,hk⟩ := ih
     have one := step (fun _ => [])
     rw [loadedView] at one
     refine ⟨k+1,fun fuel rev => ?_⟩
-    cases fuel <;> simp [walk,one,hk]
+    cases fuel <;> simp [walk,refresh_eq,one,hk]
 
 theorem timing {es n} (h : Exits g es n) :
     ∃ limit, ∀ fuel, observe g fuel =
