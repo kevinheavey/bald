@@ -14,7 +14,9 @@ variable {r : Request} {j : Job} {p : Part} {idx : Nat} {b : ByteArray} {f : Fil
 theorem physical_slot (src : Origin ms p idx b f sec) :
     p.block.object.fileSlot = some (p.block.id / LinkIndex.stride) := by
   rw [origin_index src]
-  obtain ⟨md,parsed,part⟩ := src.2.2.2.2.2.2.2.1
+  obtain ⟨md,parsed,cs,q,part,rfl⟩ := src.2.2.2.2.2.2.2.1
+  -- SUBALIGN changes the alignment, not the block.
+  change q.block.object.fileSlot = some idx
   unfold readPart partFrom at part
   split at part
   · simp [pure,Except.pure] at part

@@ -8971,3 +8971,55 @@ other job never stops. Reading the system's CPU ticks around each link
 (`host_statistics`) and dropping runs a fifth above the binary's own floor
 kept a third to two thirds of the runs. With 10-25 runs left the intervals are
 still 2-5% wide, so a gain under 3% needs 100 rounds and a control copy.
+
+## The first run of a new Mach-O image, and the room it keeps (Apple M4, 2026-12-22)
+
+**macOS scans a new image before its first run.** `XprotectService` reads the
+whole file, once per new executable or dylib: about 0.2 s and 5-6 ms per MB.
+The second run takes 2-6 ms. A 468 KB program takes 0.36-0.41 s the first
+time, and so does the first `dlopen` of a tiny dylib (a proc macro is one).
+Apple `ld`'s output pays the same, and the signature's page size and style
+make no difference. Only the file's size does, so a byte of padding costs
+an edit-run cycle about as much as a byte of code.
+
+**Incremental images kept too much room.** Code slots took half again and 48
+bytes, rounded up to a power of two or half way to the next, and each section
+a quarter more at its end: ruff's 18.8 MB of `__text` became 49.0 MB. That
+cost more on the first run (0.19-0.40 s) than the relink saved over a full
+link (0.08-0.22 s). Now code slots take the roomiest level that adds at most
+1 MiB or an eighth of the code, else the tightest (a sixteenth). A section's
+end keeps a quarter up to 1 MiB, or a sixteenth where that is more
+(`incremental_section_room`), and DWARF frames past 4 MiB get no slack of
+their own. Programs with little code keep
+the old slots.
+
+Debug builds, file size and first run (medians of 5, beside other work):
+
+| program | before | after | `--no-incremental` |
+|---|---:|---:|---:|
+| ruff | 92.4 MB, 1154 ms | 66.6 MB, 768 ms | 54.9 MB, 831 ms |
+| typst | 165.8 MB, 1814 ms | 121.7 MB, 1434 ms | 102.6 MB, 1350 ms |
+| rust-analyzer | 254.8 MB, 2495 ms | 229.2 MB, 2348 ms | 201.8 MB, 2130 ms |
+
+(The frames' share came after this table: typst is now 118.9 MB and
+rust-analyzer 227.0 MB.) The fastest runs differ less: 0.22 s on ruff, 0.32 s
+on typst and 0.09 s on rust-analyzer.
+
+Patches still fit. Over 100 ruff commits and twice 60 typst commits
+(`bench-incremental-series.py --baseline`), the old and new layouts both tried
+a patch on 166 links, and each was patched by both or refused by both; no
+refusal was for room. On ruff both patched 83 of 100. On typst the new layout
+patched 24 of 56 each time and the old one 27 and 29. Every difference was at
+a step where one of them rested after refusals, which depends on measured link
+times: two copies of the old binary also differ (27 and 29). A small effect of
+the layout on the resting is not excluded; five lost patches cost far less
+than the first runs save. `macho_relink_fuzz` (3 seeds, 100 steps) passes.
+
+**What else is in the file.** An executable exports every global symbol, as
+with Apple's `ld` and lld: 5.6 MB of ruff's debug image and 33 MB of
+rust-analyzer's. `-no_exported_symbols` makes rust-analyzer's cold link 0.90 of
+the default's and its first run 0.86. In a small Cargo project it lost no
+symbols, stabs, panic backtraces or `lldb` breakpoints. It is not the default:
+`dlsym` on the executable, plug-ins and `-bundle_loader` need the exports.
+`-x` saves more (rust-analyzer 71 MB) but loses the program's names and lines
+in debug backtraces.

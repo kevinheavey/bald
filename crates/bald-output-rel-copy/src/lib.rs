@@ -6,6 +6,7 @@ use bald_elf_types::{Arch, SHF_EXECINSTR};
 use bald_input_types::{FileRef, SectionId};
 use bald_layout_bin_types::Bin;
 use bald_layout_placement::{DROPPED, MERGE_SEC};
+use bald_output_rel_metadata::unwind::BridgeSpan;
 use bounds::{add, output_range};
 use image::Image;
 
@@ -127,7 +128,7 @@ pub fn copy(
                 let (size, align) = object.section_geometry(section_index);
                 let size = size - deletions.total(input.id(section));
                 if size != 0 {
-                    unwind.push(bald_output_rel_metadata::unwind::BridgeSpan {
+                    unwind.push(BridgeSpan {
                         section: output_index,
                         start: placement.offset,
                         size,
@@ -194,6 +195,7 @@ pub fn copy(
             }
         }
     }
+    unwind_tails(&mut unwind, bin);
     bald_output_rel_metadata::unwind::bridge(unwind, offsets, out, !bridge_unwind)?;
     // Ordinary partial links end at their final input span. Only script
     // location-counter/data statements can leave an unrepresented tail.
@@ -206,6 +208,29 @@ pub fn copy(
     }
     bald_elf_code_fill::fill_gaps_for(arch, lld, out, code, offsets)
         .context("executable alignment fill exceeds the relocatable output")
+}
+
+/// Follow each table padded to its alignment with an empty contribution, so
+/// that its last record is extended over the padding like any other.
+fn unwind_tails(unwind: &mut Vec<BridgeSpan<'_>>, bin: &Bin<'_>) {
+    let mut last = vec![None; bin.outsecs.secs.len()];
+    for span in &*unwind {
+        let end: &mut Option<&BridgeSpan<'_>> = &mut last[span.section];
+        if end.is_none_or(|end| end.start < span.start) {
+            *end = Some(span);
+        }
+    }
+    let mut tails = Vec::new();
+    for (section, (output, last)) in bin.outsecs.secs.iter().zip(last).enumerate() {
+        if let Some(last) = last
+            && output.size > last.start + last.size
+            && bald_output_rel_metadata::unwind::ends_in_record(&last.data, last.big)
+        {
+            let (align, big) = (output.align.max(1), last.big);
+            tails.push(BridgeSpan { section, start: output.size, size: 0, align, big, data: Default::default() });
+        }
+    }
+    unwind.append(&mut tails);
 }
 
 /// Placement and source validation stay in input order. For disjoint

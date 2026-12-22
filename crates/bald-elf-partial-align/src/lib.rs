@@ -1,8 +1,10 @@
 use anyhow::{Context, Result};
 use bald_elf_types::{Arch, SHF_EXECINSTR};
-use bald_input_types::{FileRef, InputSectionId};
+use bald_input_types::{FileRef, InputSectionId, SectionId};
 use bald_layout_bin_types::Bin;
+use bald_layout_placement::Deletions;
 use bald_layout_script_types::ScriptItem;
+use bald_output_rel_metadata::unwind;
 use rustc_hash::FxHashMap;
 
 #[derive(Clone, Copy)]
@@ -103,6 +105,39 @@ pub fn prepare(files: &[FileRef], bin: &mut Bin<'_>, arch: Arch) -> Result<Vec<P
         plan.items = items;
     }
     Ok(pads)
+}
+
+/// Round an `.eh_frame` that ends in a record up to its alignment; the copy
+/// extends that record over the padding. A dropped FDE can leave the table four
+/// bytes short, and the next linker's zero fill there would end it early
+/// (GNU ld does not edit RISC-V tables, nor LLD those of a `-r` link).
+pub fn unwind_tails(files: &[FileRef<'_>], bin: &mut Bin<'_>, deletions: &Deletions) -> Result<()> {
+    let mut last = vec![None; bin.outsecs.secs.len()];
+    for input in unwind::inputs(files) {
+        let object = input.object();
+        for section in object.eh_frame_sections() {
+            let placement = bin.placements[input.file().index()][section];
+            let Some(out) = placement.out_sec.output_section() else {
+                continue;
+            };
+            let id = SectionId::from_usize_unchecked(section);
+            let size = object.section_geometry(section).0 - deletions.total(input.id(id));
+            // Only the table's end matters: a script can put more after it.
+            let output = &bin.outsecs.secs[out.index()];
+            if size != 0 && !output.is_nobits() && placement.offset + size == output.size {
+                last[out.index()] = Some((input, id));
+            }
+        }
+    }
+    for (output, last) in bin.outsecs.secs.iter_mut().zip(last) {
+        let Some((input, section)) = last else { continue };
+        let size = bald_arithmetic::checked_align_up_pow2(output.size, output.align.max(1))
+            .context("partial-link .eh_frame size overflows u64")?;
+        if size != output.size && unwind::ends_in_record(&input.bytes(section, deletions)?, input.object().big_endian) {
+            output.size = size;
+        }
+    }
+    Ok(())
 }
 
 /// A synthesized ALIGN covers real instructions, not the ordinary zero fill.
