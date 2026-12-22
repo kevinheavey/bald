@@ -719,6 +719,16 @@ GNU mode can additionally satisfy a remaining native reference from an
 earlier archive. The replay checks this fallback independently by moving
 the request to the archive and omitting any already discarded library.
 
+For a broader check, pass `--all-definitions`. The archive and the
+library independently provide strong or weak definitions of `answer`,
+`answer@V`, `answer@@V`, `answer@W` or `answer@@W`. The caller asks for
+`answer` or `answer@V`. The replay runs all 4,800 combinations, checks
+each successful Lean link again with `--check` and executes the PIEs.
+
+```sh
+python3 verification/link_dynamic_archives.py "$ref" --bald target/debug/bald-elf --all-definitions
+```
+
 In a freestanding PIE, [export selection](../verification/LinkReferenceDynamicPieExports.lean)
 uses versioned demands from reachable startup libraries. LLD also
 records names from command-line libraries dropped by `--as-needed`.
