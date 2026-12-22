@@ -46,7 +46,25 @@ Clang and eight-worker Mold cleared the 1% margin on all three
 metrics after Holm correction at 5% across both directions of the 15
 comparisons. Only package energy cleared it for Mold with defaults.
 Ten separate output comparisons matched byte for byte, including
-stripped and GC links. Only this laptop was measured.
+stripped and GC links. The laptop was the only eligible host measured.
+
+On 2026-12-22 a Ryzen 9 7950X3D with Linux 6.8 and ext4 provided
+a non-hybrid control. With plain releases at `166a9565ae` and
+`2ce8340524`, no foreground change cleared the 1% margin after
+Holm correction across both directions of 32 comparisons. These
+covered foreground and completion time, CPU time and package energy
+for Clang and Mold at automatic width, four and eight workers and two
+simultaneous automatic links. Each case used 12 balanced pairs.
+
+For diagnosis, bypass just the hybrid-host check in
+`start_layout_prepopulate` in both builds. At automatic width the
+earlier preparation cut single-link Mold time by 9.1%. With two
+simultaneous links, a separate 24-pair repeat cut Mold time by 4.6%
+but increased Clang time by 4.9% (individual 95% interval +3.1% to
++6.6%) and package energy by 5.6%. The Ryzen still uses its own
+worker placement. Check simultaneous links on another hybrid CPU
+with small ext4 pages and on a large-folio ext4 control before
+drawing conclusions about that hardware.
 
 ### Section names in partial links (2026-12-21)
 
