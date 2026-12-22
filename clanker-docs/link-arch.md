@@ -266,9 +266,10 @@ GOT and a different order of slots.
 
 AArch64 PREL32 and RV64 32_PCREL share a signed 32-bit field with
 PLT32 on both targets. A defined PLT32 target in a static executable
-is the function itself. For an unresolved weak PLT32, the reference
-follows Bald and uses the address of the field on AArch64 and zero
-on RV64. LLD also uses the field address on RV64. The
+is the function itself. For an unresolved weak PLT32 on AArch64,
+the reference and both Bald modes use the address of the field.
+On RV64 the reference and Bald's GNU mode use zero. LLD and Bald's
+LLD mode use the field address, leaving just the addend in the word. The
 [audit proof](../verification/LinkReferenceArchAuditProofs.lean)
 limits that alternative to an unresolved weak PLT32 word containing the
 exact signed addend. A plain 32_PCREL word still uses zero for a missing

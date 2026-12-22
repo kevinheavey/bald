@@ -59,7 +59,7 @@ def inspect(args, path, inputs, arm, weak=False, *, place_weak=False):
     if weak:
         for i, addend in enumerate([7, -7, 0], 7):
             expected = base+4*i if arm or place_weak else 0
-            require(pointer(i) == expected+addend, "weak PLT32")
+            require(pointer(i) == expected+addend, ("weak PLT32", path, i, pointer(i), expected+addend))
             changed.append(base+4*i)
         if not arm:
             require(pointer(10) == 7, "ordinary weak 32_PCREL must still use zero")
@@ -144,8 +144,8 @@ answer: {answer}
                 if qemu:
                     execute(qemu, "other", 42)
 
-        # Bald uses P for an absent AArch64 function, zero on RV64.
-        # LLD uses P in both cases.
+        # On RV64, Bald's GNU mode uses zero and its LLD mode uses P.
+        # AArch64 uses P in both modes.
         weak = [(plt, "absent"+offset) for offset in ["+7", "-7", ""]]
         if not arm:
             weak.append((57, "absent+7"))
@@ -153,8 +153,10 @@ answer: {answer}
         reference(args.ref, program+"-weak", machine, inputs)
         inspect(args, program+"-weak", inputs, arm, True)
         if args.bald:
-            run(args.bald, "-static", "-o", "weak.bald", *inputs)
-            inspect(args, "weak.bald", inputs, arm, True)
+            for flavor in ["ld.bfd", "ld.lld"]:
+                path = "weak.bald." + flavor
+                run(args.bald, "--flavor", flavor, "-static", "-z", "separate-code", "-o", path, *inputs)
+                inspect(args, path, inputs, arm, True, place_weak=flavor == "ld.lld")
         if args.lld:
             run(args.lld, "-static", "-o", "weak.lld", *inputs)
             inspect(args, "weak.lld", inputs, arm, True, place_weak=True)
