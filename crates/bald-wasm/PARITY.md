@@ -326,12 +326,12 @@ as well as numeric diagnostics and information requests.
   (`+`) features into `-r` output, so code that disallows a feature (Clang's
   `-shared-mem` for thread-locals compiled without atomics) links with it
   after a partial link. Bald also writes the `-` features no input uses.
-- **TLS lost by LTO partitions.** Without `--shared-memory`, an
-  `--lto-partitions` split can leave a thread-local variable in a partition
-  without functions. LLVM then forgets the `atomics` feature there and emits
-  ordinary data, which the other partitions still address as TLS. wasm-ld 23
-  links that into a module that reads the wrong address; Bald reports "TLS
-  attribute mismatch", as for native objects that disagree.
+- **TLS lost by LTO.** Without `--shared-memory`, LTO can leave a thread-local
+  variable in a ThinLTO module or `--lto-partitions` part without functions.
+  LLVM then forgets the `atomics` feature there and emits ordinary data, which
+  other objects still address as TLS. wasm-ld 23 links that into a module that
+  reads the wrong address. Bald then generates the LTO code once more with
+  atomics and bulk memory, as it always does with `--shared-memory`.
 - **Assembly data in bitcode.** LLVM's symbol table calls data that bitcode's
   file-scope assembly defines a function. wasm-ld 23 reports "symbol type
   mismatch" when a native object refers to it before the bitcode; Bald links
@@ -440,8 +440,13 @@ as well as numeric diagnostics and information requests.
   then writes as null. Bald keeps the hidden definition, as both linkers do
   when the library comes last, and any weak definition that another object
   or bitcode file refers to as hidden, or that `-r` output reaches at a
-  module-relative address. A hidden reference that only calls the function
-  leaves no trace in `-r` output, so there both use the library's.
+  module-relative address. That includes thread-local variables, which Clang
+  addresses within the module for all targets but Emscripten; bitcode does
+  not show it, so Bald generates such LTO code again with the definition
+  kept. Without `--shared-memory` it also keeps thread-local definitions that
+  no code refers to, as they could not be imported. A hidden reference that
+  only calls the function leaves no trace in `-r` output, so there both use
+  the library's.
 - **Import attributes of a library's function.** wasm-ld 23 rejects
   references that disagree on an import module or name if it meets both
   before the shared library that defines the function. Bald imports the

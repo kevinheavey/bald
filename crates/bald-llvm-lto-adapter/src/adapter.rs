@@ -101,6 +101,8 @@ pub struct Options {
     pub save_temps: bool,
     pub save_macho_objects: bool,
     pub stage_wasm_temps: bool,
+    /// Generate Wasm code with atomics and bulk memory.
+    pub wasm_threads: bool,
     pub save_temps_stages: Option<String>,
     pub cache_policy: Option<String>,
     pub emit_indexes: bool,
@@ -368,6 +370,7 @@ fn compile_request<'a>(
         (opts.force_multiple, request_data::FORCE_MULTIPLE),
         (opts.save_macho_objects, request_data::SAVE_MACHO_OBJECTS),
         (opts.stage_wasm_temps, request_data::STAGE_WASM_TEMPS),
+        (opts.wasm_threads, request_data::WASM_THREADS),
         (native.is_some_and(|s| s.native_prevailing), request_data::NATIVE_PREVAILING),
         (opts.profiles.as_ref().is_some_and(|profile| profile.generate_cs), request_data::CS_PROFILE_GENERATE),
     ] {

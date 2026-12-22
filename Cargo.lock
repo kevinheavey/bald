@@ -25478,7 +25478,6 @@ dependencies = [
  "bald-llvm-lto-types",
  "bald-llvm-wasm-metadata",
  "bald-loader-host",
- "bald-par",
  "bald-wasm-names",
  "bald-wasm-options",
  "bald-wasm-output-kind",

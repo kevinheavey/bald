@@ -99,3 +99,40 @@ assert.equal(instance.exports.bump(),8); assert.equal(instance.exports.bump(),9)
         eprintln!("runtime verification unavailable: node missing; all link controls checked");
     }
 }
+
+/// Without `--shared-memory`, LLVM makes a thread-local variable ordinary data
+/// in a module left without functions, though its users still address it as
+/// thread-local. Bald then compiles once more with atomics; the objects that
+/// `--lto-obj-path` saves are the ones linked, and a cached link repeats it.
+#[test]
+fn lto_keeps_thread_locals_of_modules_without_functions() {
+    let Some(dir) = wasm_setup() else { return };
+    let dir = dir.path();
+    let user = "extern _Thread_local int value; int bump(void) { return ++value; }\n";
+    let threads = ["-matomics", "-mbulk-memory"];
+    for (name, user_mode, mode) in
+        [("thin", Some("-flto=thin"), "-flto=thin"), ("native-thin", None, "-flto=thin"), ("native-full", None, "-flto")]
+    {
+        let user_args: Vec<_> = threads.into_iter().chain(user_mode).collect();
+        let user = wasm_compile_o2(dir, &format!("{name}-user"), user, &user_args);
+        let args = [&threads[..], &[mode]].concat();
+        let value = wasm_compile_o2(dir, &format!("{name}-value"), "_Thread_local int value = 7;\n", &args);
+        let (saved, cache) = (dir.join(format!("{name}-lto.o")), dir.join(format!("{name}-cache")));
+        let saved_arg = format!("--lto-obj-path={}", saved.display());
+        let cache_arg = format!("--thinlto-cache-dir={}", cache.display());
+        let flags = ["--no-entry", "--export=bump", user.to_str().unwrap()];
+        for (round, extra) in [&[][..], &[&*saved_arg], &[&*cache_arg], &[&*cache_arg]].into_iter().enumerate() {
+            let out = dir.join(format!("{name}-{round}.wasm"));
+            let output = wasm_link(None, &[&flags[..], extra].concat(), &value, &out);
+            assert!(output.status.success(), "{name} {extra:?}: {}", String::from_utf8_lossy(&output.stderr));
+            if available("node") {
+                let script = "const m=new WebAssembly.Module(require('fs').readFileSync(process.argv[1]));\
+                    const e=new WebAssembly.Instance(m).exports; require('assert').deepEqual([e.bump(),e.bump()],[8,9]);";
+                Command::new("node").args(["-e", script]).arg(out).checked_output();
+            }
+        }
+        assert!(std::fs::read_dir(dir).unwrap().flatten().any(|entry| {
+            entry.file_name().to_string_lossy().starts_with(&format!("{name}-lto.o"))
+        }));
+    }
+}

@@ -621,7 +621,8 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
     let Some((mut defs, variants, duplicate_warnings, lazy_data)) = resolved else {
         return Ok(None);
     };
-    bald_wasm_archive_lto::shared::resolve(&lto, &mut objects, &mut active, &mut defs)?;
+    bald_wasm_archive_lto::save_generated(par, opts, &lto, &objects)?;
+    bald_wasm_archive_lto::shared::resolve(opts, &lto, &mut objects, &mut active, &mut defs)?;
     reports::archives(opts, &report_order, &lazy, &objects, &lto.named_inputs(), &mut extraction_rows);
     let mut ir_references = HashMap::new();
     // An archive member's bitcode has no command-line position: it is met
