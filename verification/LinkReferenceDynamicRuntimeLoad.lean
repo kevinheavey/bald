@@ -1,4 +1,5 @@
 import LinkReferenceDynamicRuntimeImports
+import LinkReferenceDynamicRuntimeBindings
 import LinkReferenceDynamicTlsCompare
 
 /-! Resolve each physical TLS request in the scope of its own
@@ -52,9 +53,9 @@ structure Comparison (x : Subject) (b : ByteArray) extends LocalPair x b where
   secondImports : Imports second
   keys : List Variable
   named : keys.map (·.name) = TlsUse.names x.imports
-  peers : List Module
+  application : Application.Agreement toPair
   leftRun : Run left block.value keys x.modules TlsCompare.witness
-  rightRun : Run right block.value keys peers TlsCompare.witness
+  rightRun : Run right block.value keys application.other.modules TlsCompare.witness
 
 def compareTls (x : Subject) (b : ByteArray) (libs : List ByteArray := []) :
     Except String (Comparison x b) := do
@@ -65,9 +66,9 @@ def compareTls (x : Subject) (b : ByteArray) (libs : List ByteArray := []) :
   let r ← imports p.second
   let keys ← variables x
   let ⟨named⟩ ← Extended.require (keys.map (·.name) = TlsUse.names x.imports) "missing TLS provider"
-  let ms ← providers x libs
+  let app ← Application.check p.toPair libs
   let first ← run p.left p.block.value keys x.modules TlsCompare.witness (ordinary p.left)
-  let second ← run p.right p.block.value keys ms TlsCompare.witness (ordinary p.right)
-  return ⟨p,ok,l,r,keys,named,ms,first,second⟩
+  let second ← run p.right p.block.value keys app.other.modules TlsCompare.witness (ordinary p.right)
+  return ⟨p,ok,l,r,keys,named,app,first,second⟩
 
 end LinkReference.Dynamic.RuntimeCompare

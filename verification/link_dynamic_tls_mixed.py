@@ -94,7 +94,7 @@ def regular(ref, bald, cc):
                 for tool in ["ld.bfd"] + ([bald] if bald else []):
                     run(tool, "-o", "other.so", "--eh-frame-hdr", "-shared", "-soname", "client.so",
                         "-rpath", "$ORIGIN", *now, *inputs, INTERP)
-                    run(ref, "--compare-tls", "other.so", *options)
+                    run(ref, "--compare-tls", "other.so", *options, "--against", *libs)
                     run(ref, "--compare-unwind", "other.so", *options)
                     run(sys.executable, "-c", LOAD, Path("other.so").resolve())
 
@@ -153,6 +153,7 @@ def chain(ref, bald, cc):
     require(needed(out) == ["libc.so.6", "outer.so", "state.so"], needed(out))
     exercise(out, b"")
     native(ref, bald, opts, files)
+    run(ref, "--compare-unwind", "other", *opts, "--against", "outer.so", "state.so")
     run(ref, "-o", "missing", *ARGS, *files, failure="uncaught exception")
     library(ref, cc, "wrong", "int more(void){return 9;}")
     run(ref, "--check", out, "-rpath", "$ORIGIN", *ARGS, *files, "--runtime", "wrong.so",
@@ -172,6 +173,7 @@ def owner(ref, bald, cc):
     require(needed(out) == ["libc.so.6", "owner.so"], needed(out))
     exercise(out, b"")
     native(ref, bald, opts, files)
+    run(ref, "--compare-unwind", "other", *opts, "--against", "owner.so")
     # A later command-line copy of the DT_NEEDED edge is available
     # for runtime lookup, without becoming a second direct dependency.
     again, _ = reference(ref, "retained", *ARGS, "--as-needed", *files, "inner.so")

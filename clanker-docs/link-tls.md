@@ -442,6 +442,26 @@ missing runtime dependency and a function-only caller. Another client
 retains a TLS provider solely for its array. The DSO and the executable
 must agree on the address and updated value of its last element.
 
+[The comparison](../verification/LinkReferenceDynamicRuntimeBindings.lean)
+rebuilds the dependency graph for each image. Both `--compare-tls` and
+`--compare-unwind` accept an independent set of direct libraries after
+`--against`. Runtime-only files still come from `--runtime`. The same
+name, type, version and SONAME must win the ordinary lookup alongside
+the TLS requests. For COPY the provider must also find the executable
+definition on the reverse lookup. The source section and symbol offset
+determine alignment. A source without section headers uses the
+conservative alignment implied by its address up to one page.
+
+[The binding proofs](../verification/LinkReferenceDynamicRuntimeBindingProofs.lean)
+cover these searches and the initial contents of plain data objects.
+Both providers must have the same size and contents, with no relocation
+writing into the object. A file-backed zero can match a byte of BSS.
+The function implementation and changes made by constructors remain
+external. [The replay](../verification/link_dynamic_tls_scope.py)
+substitutes libraries with the same SONAME and changes one property
+at a time, including which library provides a function with an
+unchanged return value.
+
 ## Local-dynamic access
 
 Local-dynamic code can share a library with imported GD, IE and

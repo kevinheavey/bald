@@ -1,0 +1,148 @@
+"""Check independent mixed providers, competing symbols, GOT and COPY data."""
+
+import argparse
+from contextlib import chdir
+from pathlib import Path
+import shutil
+import struct
+import tempfile
+
+from link_dynamic import sections
+from link_dynamic_tls_indirect import build
+from link_dynamic_tls_mixed import library, reference
+from link_libc import ARGS
+from link_reference_tools import execute, rela_entries, require, run, symbol_name
+
+
+DATA = """
+__attribute__((aligned(16))) int values[] = {1,2,3,4,5};
+__attribute__((aligned(64))) int zero[2048];
+int add(int n) { return n+5; }
+"""
+APP = """
+extern __thread int state;
+extern int add(int n), values[], zero[];
+int main(void) { return add(++state) + values[4] + ++zero[2047]; }
+"""
+MISMATCH = "different application binding"
+
+
+def provider(tool, obj, version="MATH_1"):
+    Path("map").write_text(version+" { global: values; zero; add; local: *; };\n")
+    run(tool, "-shared", "-soname", "math.so", "--version-script=map", obj, "-o", "peer/math.so")
+
+
+def link(driver, obj, peers):
+    run("gcc", driver, "-pie", "-Wl,-rpath,$ORIGIN", "-o", "peer/app", obj, *peers)
+    execute(Path("peer/app"), 42)
+
+
+def application(ref, cc, tool, driver):
+    peers = ["peer/state.so", "peer/math.so"]
+    run(tool, "-shared", "-soname", "state.so", "state.o", "-o", peers[0])
+    for direct in [False, True]:
+        flags = ["-fPIE"] if direct else ["-fPIC", "-fno-plt"]
+        if direct and cc != "gcc":
+            flags.append("-fdirect-access-external-data")
+        build(cc, "app.o", flags, APP)
+        out, opts = reference(ref, f"original-{Path(tool).name}-{direct}", *ARGS, "app.o", "state.so", "math.so")
+        execute(out, 42)
+        provider(tool, "math.o")
+        link(driver, "app.o", peers)
+        for mode in ["--compare-tls", "--compare-unwind"]:
+            run(ref, mode, "peer/app", *opts, "--against", *peers)
+        run(ref, "--compare-unwind", "peer/app", *opts, "--against", *peers[::-1],
+            failure="different runtime dependency order")
+        image = Path("peer/app").read_bytes()
+        sec = sections(image)
+        rows = {symbol_name(image, sec, i, True): (p, site, k, i)
+                for p, site, k, i, _ in rela_entries(image, sec, ".rela.dyn")}
+        require(all(rows[n][2] == (5 if direct else 6) for n in [b"values", b"zero"]), rows)
+        if direct:
+            # Leave room in the final load for the shifted object.
+            # Its COPY row and published address still agree, but
+            # the destination no longer meets the source alignment.
+            p, site, _, i = max((rows[n] for n in [b"values", b"zero"]), key=lambda r: r[1])
+            bad = bytearray(image)
+            first, = struct.unpack_from("<Q", bad, 32)
+            for j in range(struct.unpack_from("<H", bad, 56)[0]):
+                hdr = first+56*j
+                kind, _, _, base, _, _, size = struct.unpack_from("<II5Q", bad, hdr)
+                if kind == 1 and base <= site < base+size:
+                    struct.pack_into("<Q", bad, hdr+40, size+8)
+            for off in [p, sec[".dynsym"][0]+24*i+8]:
+                struct.pack_into("<Q", bad, off, site+8)
+            Path("bad").write_bytes(bad)
+            run(ref, "--compare-unwind", "bad", *opts, "--against", *peers, failure=MISMATCH)
+        if cc == "gcc":
+            # Compare a file-backed zero array to the same BSS value.
+            provider(tool, "filled.o")
+            run(ref, "--compare-unwind", "peer/app", *opts, "--against", *peers)
+            execute(Path("peer/app"), 42)
+            provider(tool, "last.o")
+            run(ref, "--compare-unwind", "peer/app", *opts, "--against", *peers, failure=MISMATCH)
+            execute(Path("peer/app"), 43)
+        for name in ["changed", "short", "type"]:
+            provider(tool, name+".o")
+            run(ref, "--compare-unwind", "peer/app", *opts, "--against", *peers, failure=MISMATCH)
+            if name == "changed":
+                execute(Path("peer/app"), 43)
+        provider(tool, "math.o", "MATH_2")
+        run(ref, "--compare-tls", "peer/app", *opts, "--against", *peers, failure=MISMATCH)
+
+
+def competition(ref, tool, driver):
+    # Both functions return the same value. Taking one definition away
+    # leaves the correct status but changes which DSO wins the lookup.
+    peers = ["peer/first.so", "peer/second.so"]
+    for name in ["first", "second"]:
+        run(tool, "-shared", "-soname", name+".so", name+".o", "-o", "peer/"+name+".so")
+    _, opts = reference(ref, f"pick-{Path(tool).name}", *ARGS, "both.o", "first.so", "second.so")
+    link(driver, "both.o", peers)
+    run(ref, "--compare-unwind", "peer/app", *opts, "--against", *peers)
+    run(tool, "-shared", "-soname", "first.so", "single.o", "-o", peers[0])
+    execute(Path("peer/app"), 42)
+    run(ref, "--compare-unwind", "peer/app", *opts, "--against", *peers, failure=MISMATCH)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("reference", type=Path)
+    parser.add_argument("--bald", type=Path)
+    parser.add_argument("--clang", default=shutil.which("clang-22") or "clang")
+    args = parser.parse_args()
+    ref = args.reference.resolve()
+    bald = args.bald.resolve() if args.bald else None
+    for cc in ["gcc", args.clang]:
+        with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
+            Path("peer").mkdir()
+            tools = [("ld.bfd", "-fuse-ld=bfd")]
+            if bald:
+                Path("bin").mkdir()
+                Path("bin/ld").symlink_to(bald)
+                tools.append((bald, "-B./bin/"))
+            library(ref, cc, "state", "__thread int state=30;")
+            library(ref, cc, "math", DATA, version="MATH_1")
+            build(cc, "changed.o", [], DATA.replace(",5};", ",6};"))
+            build(cc, "short.o", [], DATA.replace(",5};", "};"))
+            build(cc, "type.o", [], DATA.split("int add")[0]+"int add;")
+            if cc == "gcc":
+                build(cc, "filled.o", ["-fno-zero-initialized-in-bss"],
+                      DATA.replace("zero[2048];", "zero[2048] = {0};"))
+                build(cc, "last.o", [], DATA.replace("zero[2048];", "zero[2048] = {[2047] = 1};"))
+            library(ref, cc, "first", "__thread int token=37; int value(void){return 5;}")
+            library(ref, cc, "second", "int value(void){return 5;} int tag(void){return 0;}")
+            build(cc, "single.o", [], "__thread int token=37;")
+            build(cc, "both.o", [], """
+                extern __thread int token;
+                extern int value(void), tag(void);
+                int main(void) {return token + value() + tag();}
+                """)
+            for tool, driver in tools:
+                application(ref, cc, tool, driver)
+                competition(ref, tool, driver)
+    print("Independent mixed scopes passed versioned COPY, GOT, zero-fill and competing provider checks")
+
+
+if __name__ == "__main__":
+    main()

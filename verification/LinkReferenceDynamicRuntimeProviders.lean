@@ -55,12 +55,6 @@ def Modules (x : Subject) (keys : List Variable) (ms : List Module) :=
 
 instance (x keys ms) : Decidable (Modules x keys ms) := by unfold Modules; infer_instance
 
-def providers (x : Subject) (libs : List ByteArray) : Except String (List Module) := do
-  if libs.isEmpty then return x.modules
-  let ds ← TlsUse.inventory x.job.soname libs
-  need (ds.direct == x.job.needed.filter (!x.system ·)) "different runtime dependency order"
-  return ds.modules
-
 def variables (x : Subject) := (TlsUse.names x.imports).mapM (select x.modules)
 
 end LinkReference.Dynamic.RuntimeCompare
