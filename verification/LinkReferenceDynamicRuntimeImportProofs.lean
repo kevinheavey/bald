@@ -46,7 +46,8 @@ theorem delivered (t : Run s v keys ms cfg) (h : a.Valid s ref u)
 
 def Variable.init (k : Variable) := k.data ++ List.replicate (k.blockSize-k.data.length) 0
 
-def Observed (t : Run s v keys ms cfg) (a : ImportSite) (u : Use) (k : Variable) :=
+def ObservedAt (t : Schedule s) (ms : List Module) (cfg : Config)
+    (a : ImportSite) (u : Use) (k : Variable) :=
   ∃ m ∈ ms, m.name = k.owner ∧ m.align = k.align ∧ (describe m k.name).toOption = some k ∧
     lookup ms k.name = some ⟨k.name,m.id,m.delta,k.offset⟩ ∧
     ∀ (calls : List Call) (bias tp : Nat) (bs : List Block),
@@ -57,10 +58,15 @@ def Observed (t : Run s v keys ms cfg) (a : ImportSite) (u : Use) (k : Variable)
       ∀ i, i < k.size → Libc.Isolated bs (m.block tp) (p+i) ∧
         ∀ f : File, k.init[k.offset+i]? = some (initialMemory f bs (p+i))
 
-theorem observe (t : Run s v keys ms cfg) (h : a.Valid s ref u)
-    (hk : k ∈ keys) (name : k.name = u.slot.name) : Observed t a u k := by
-  obtain ⟨m,hm,owner,desc,align,size,len,data,fit,positive,inside,win,_⟩ := t.modules.2.2.2 k hk
-  have small := (t.modules.2.2.1 m hm).2.1
+theorem observeAt (t : Schedule s) (h : Caller s ref a.caller) (won : k.Won ms)
+    (sizes : ∀ m ∈ ms, m.segment.memsz < 2^64)
+    (reach : ∀ {w : Binding}, lookup ms k.name = some w →
+      ∀ (calls : List Call) (bias tp : Nat) (bs : List Block),
+        a.access.execute u (t.mem calls) bias bs tp cfg.descriptor =
+          TlsUse.address (a.access.model u) bs tp cfg.descriptor w) :
+    ObservedAt t ms cfg a u k := by
+  obtain ⟨m,hm,owner,desc,align,size,len,data,fit,positive,inside,win,_⟩ := won
+  have small := sizes m hm
   refine ⟨m,hm,owner,align,desc,win,?_⟩
   intro calls bias tp bs ok live p
   have init : (m.block tp).init = k.init := by
@@ -69,10 +75,10 @@ theorem observe (t : Run s v keys ms cfg) (h : a.Valid s ref u)
   have n : (m.block tp).init.length = k.blockSize := by
     rw [init,Variable.init,List.length_append,List.length_replicate]
     omega
-  have eq := delivered t h hk name win calls bias tp bs
+  have eq := reach win calls bias tp bs
   have addr := TlsCompare.placement (w := ⟨k.name,m.id,m.delta,k.offset⟩)
     ok live rfl rfl (v := k.offset) rfl (by omega) (by omega)
-  refine ⟨body t.toSchedule calls h.1,eq.trans (addr _ _),?_⟩
+  refine ⟨body t calls h,eq.trans (addr _ _),?_⟩
   intro i lt
   have bound : k.offset+i < (m.block tp).init.length := by omega
   unfold p
@@ -81,6 +87,13 @@ theorem observe (t : Run s v keys ms cfg) (h : a.Valid s ref u)
   intro f
   rw [← init,← Relr.Dynamic.Tls.initialized ok live f]
   simp [Relr.Store.read,bound]
+
+abbrev Observed (t : Run s v keys ms cfg) := ObservedAt t.toSchedule ms cfg
+
+theorem observe (t : Run s v keys ms cfg) (h : a.Valid s ref u)
+    (hk : k ∈ keys) (name : k.name = u.slot.name) : Observed t a u k :=
+  observeAt t.toSchedule h.1 (t.modules.2.2.2 k hk)
+    (fun m hm => (t.modules.2.2.1 m hm).2.1) (delivered t h hk name)
 
 theorem sameImport (p : Comparison x b) (h : u ∈ x.imports) :
     ∃ k ∈ p.keys, k.name = u.slot.name ∧

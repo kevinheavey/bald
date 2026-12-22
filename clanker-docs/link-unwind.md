@@ -723,6 +723,8 @@ languages can unwind through the same shared object.
 echo 'extern "C" int answer() { try { throw 42; } catch (int n) { return n; } }' |
     g++ -O2 -fPIC -c -x c++ - -o answer.o
 "$ref" -o answer.so -shared -soname answer.so answer.o
+g++ -shared -Wl,-soname,answer.so -o other.so answer.o
+"$ref" --compare-unwind other.so -shared -soname answer.so answer.o
 echo 'extern int answer(void); int main(void) {return answer();}' |
     gcc -O2 -fPIE -c -x c - -o main.o
 "$ref" -o client -rpath '$ORIGIN' -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 --glibc main.o answer.so
@@ -738,6 +740,14 @@ descriptor graph proof assumes local winners. The [mixed loader](../verification
 checks a dependency's system ABI imports against their names, types,
 versions and providers before delegating them to the interpreter.
 
+Use `--compare-unwind` with the original inputs and SONAME. Both
+libraries must have a zero entry and no interpreter. The
+[comparison](../verification/LinkReferenceDynamicRuntimeHandlers.lean)
+checks the same per-function CFA, handler and interposition facts as
+the PIE path. It also runs the [shared TLS comparison](link-tls.md#comparing-language-libraries)
+on the same two files, including when the only private access serves
+a C++ constructor guard.
+
 [The replay](../verification/link_dynamic_exceptions.py) propagates C++
 exceptions in both directions across the library boundary, checks
 destructor counts and catches a second base subobject. A worker retries
@@ -746,8 +756,10 @@ library with both public and private TLS. A Lean-linked PIE also runs
 Rust and C++ personalities in a PIC library on two threads. Supply the
 same `--rust-std PATH` when linking that client so its checks cover
 the DSO's imports. Only the library needs a direct libstd dependency.
-GNU ld and Bald supply independent clients and control libraries. Input changes exercise
-the reopened dependency, version, CIE, LSDA, personality and RTTI checks.
+GNU ld and Bald supply independent clients and control libraries in
+a separate search directory with the same SONAME. The replay compares
+the loaded libraries and exercises the reopened dependency, version,
+CIE, LSDA, personality and RTTI checks.
 
 ## Rust panics in a PIE
 

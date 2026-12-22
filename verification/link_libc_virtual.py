@@ -189,7 +189,13 @@ def main():
                 # The shared thrower has private TLS, a C++ personality
                 # and weak RTTI and vtable objects in one dependency.
                 lib = out.with_suffix(".so")
-                link(ref, lib, ["-shared", "-soname", lib, inputs[0]])
+                shared = ["-shared", "-soname", lib, inputs[0]]
+                link(ref, lib, shared)
+                if opt == "0":
+                    for driver in ["-fuse-ld=bfd"] + (["-B./bin/"] if bald else []):
+                        run("g++", driver, "-shared", "-Wl,-soname,"+lib.name,
+                            "-o", "native.so", inputs[0])
+                        run(ref, "--compare-unwind", "native.so", *shared)
                 client = out.with_suffix(".client")
                 link(ref, client, ["-rpath", "$ORIGIN", *ARGS, inputs[1], "--as-needed", lib])
                 execute(client, EXPECTED)

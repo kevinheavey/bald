@@ -53,6 +53,7 @@ def Subject.movable (x : Subject) :=
   let extra := (compact x).map fun f => (f.file-x.text,f.file-x.text+f.width)
   extra ++ positions.map (fun p => (p,p+4)) ++ (fixedCode x).map extent ++
     (typeUses x).map (fun u => (u.offset-3,u.offset+4)) ++
+    x.privateSites.map (fun u => (u.field,u.field+4)) ++
     x.tls.map (fun u => (u.start,u.stop)) ++ x.imports.map (fun u => (u.start,u.stop))
 
 def Content (x : Subject) (p : Position) (mem : File) (movable : List (Nat × Nat)) :=

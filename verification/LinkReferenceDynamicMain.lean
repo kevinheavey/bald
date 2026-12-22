@@ -230,7 +230,7 @@ def main (args : List String) : IO Unit := do
       unless libc || interp.isNone do throw (IO.userError usage)
       pure (some (← IO.FS.readBinFile lib),tail)
     | _ => pure (none,files)
-  let optional := (mode == "--compare-tls" && libc) ||
+  let optional := mode == "--compare-tls" ||
     ["--compare-pointers","--compare-unwind","--compare-publication"].contains mode
   let independent := optional || ["--compare-exit","--compare-code","--compare-scope"].contains mode
   let (files,alternatives) ← match files.splitOn "--against" with
@@ -298,6 +298,13 @@ def main (args : List String) : IO Unit := do
       now runpath output rust version script binding live)
     IO.ofExcept (Selection.check files x.consumer.direct)
     match mode with
+    | "--compare-unwind" => return ← compareRuntime mode path (.mixed x true) alternatives
+    | "--compare-tls" =>
+      let c ← IO.ofExcept (RuntimeCompare.Shared.compare (.mixed x true)
+        (← IO.FS.readBinFile path) alternatives)
+      if c.block.value.size == 0 && x.consumer.sites.isEmpty then
+        throw (IO.userError "expected shared TLS storage or an access")
+      return ()
     | "-o" => return ← publish path (← build (.language x)) false
     | "--check" =>
       let _ ← IO.ofExcept (SharedLanguage.audit x (← IO.FS.readBinFile path))
@@ -322,6 +329,7 @@ def main (args : List String) : IO Unit := do
       let _ ← IO.ofExcept (TlsUse.audit x (← IO.FS.readBinFile path))
       return ()
     | "--compare-tls" =>
+      if !alternatives.isEmpty then throw (IO.userError usage)
       let _ ← IO.ofExcept (TlsCompare.compare x (← IO.FS.readBinFile path))
       return ()
     | _ => throw (IO.userError usage)

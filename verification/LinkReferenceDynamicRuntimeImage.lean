@@ -42,6 +42,10 @@ def imports : Subject → List TlsUse.Use
   | .executable _ => []
   | .mixed x _ => x.consumer.sites
 
+def privateSites : Subject → List TlsLocal.Access
+  | .mixed x true => x.consumer.localSites
+  | _ => []
+
 def modules : Subject → List Relr.Dynamic.Tls.Module
   | .executable _ => []
   | .mixed x _ => x.consumer.modules

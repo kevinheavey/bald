@@ -1,5 +1,5 @@
 import LinkReferenceDynamicRuntimeEdges
-import LinkReferenceDynamicRuntimeLoad
+import LinkReferenceDynamicRuntimeShared
 
 /-! For a PIE the unwind comparison includes the startup checks and,
 when present, all executable TLS accesses. Reuse that exact pair of
@@ -10,17 +10,21 @@ open Relr.Elf
 variable {x : Subject} {b : ByteArray}
 
 def Checked (p : Pair x b) :=
-  (x.tls.isEmpty = true ∧ x.imports.isEmpty = true) ∨
-  ∃ c : Comparison x b, c.toPair = p
+  (∃ c : Shared.Comparison x b, c.toPair = p) ∨
+  (x.job.startup.isSome = true ∧
+    ((x.tls.isEmpty = true ∧ x.imports.isEmpty = true) ∨
+      ∃ c : Comparison x b, c.toPair = p))
 
 def prepare (x : Subject) (b : ByteArray) (libs : List ByteArray) :
     Except String {p : Pair x b // Checked p} := do
-  if h : x.tls.isEmpty = true ∧ x.imports.isEmpty = true then
-    need libs.isEmpty "expected TLS imports for independent runtime libraries"
-    return ⟨← pair x b,.inl h⟩
-  need x.job.startup.isSome "expected executable TLS accesses"
-  let c ← compareTls x b libs
-  return ⟨c.toPair,.inr ⟨c,rfl⟩⟩
+  if hso : x.job.startup.isSome = true then
+    if h : x.tls.isEmpty = true ∧ x.imports.isEmpty = true then
+      need libs.isEmpty "expected TLS imports for independent runtime libraries"
+      return ⟨← pair x b,.inr ⟨hso,.inl h⟩⟩
+    let c ← compareTls x b libs
+    return ⟨c.toPair,.inr ⟨hso,.inr ⟨c,rfl⟩⟩⟩
+  let c ← Shared.compare x b libs
+  return ⟨c.toPair,.inl ⟨c,rfl⟩⟩
 
 structure Program (x : Subject) (b : ByteArray) extends Pair x b where
   tls : Checked toPair
