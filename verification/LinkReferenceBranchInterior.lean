@@ -13,6 +13,36 @@ open LinkObjects LinkPlan Relr.Elf
 def branch (power : Bool) (delta : Int) :=
   if power then PPC64.branch 10 0x48000000 delta else LoongArch.branch 66 0x50000000 delta
 
+/-- A local B or BC to the reserved NOP may have no relocation or
+symbol left. That path did not necessarily save r2. Absolute branches
+cannot be checked from input offsets alone. -/
+def avoidsRestore (off pc w : Nat) :=
+  let op := w / 67108864
+  if op == 16 || op == 18 then
+    w%4 ≤ 1 && decide (↑pc + PPC64.branchDelta (if op == 16 then 11 else 10) w ≠ (off : Int))
+  else true
+
+def restoreAllowed (p : InputPlan) (part : Part) (off : Nat) :=
+  let id := part.block.id
+  let inside := fun (x : Int) => decide (↑off ≤ x ∧ x < ↑off+4)
+  -- A relocation can select the global entry or a local entry plus
+  -- an addend. Test the same displacement that the branch will use.
+  let enters := fun (r : Fixup) => (r.winner p.job).any fun d =>
+    let x := (d.value : Int) + r.addend
+    d.sectionId == id && (inside x || (PPC64.control r.code &&
+      (PPC64.skip p.job r).toOption.any (fun n => inside (x+n))))
+  -- TOC setup commonly relocates the low half of ADDIS and ADDI.
+  -- The upper half still determines whether the word can branch.
+  let upper := fun pc hi => hi / 1024 != 16 && hi / 1024 != 18 &&
+    p.rows.any (fun r => r.owner == id && r.offset == pc && r.width == 2)
+  off%4 == 0 && off+4 ≤ part.size &&
+    !(p.job.start.sectionId == id && inside p.job.start.value) &&
+    !p.job.source.input.regular.any (fun o => o.defs.any fun d =>
+      d.kind == 2 && d.sectionId == id && inside d.value) &&
+    !part.labels.any (fun s => inside s.value ||
+      (s.kind == 2 && inside (s.value + PPC64.entryOffset s.other))) &&
+    !p.rows.any enters && Interior.words part (avoidsRestore off) upper
+
 /-- Relative branches carry no relocation when assembled from literal
 words. Neither endpoint may move alone. An unrelocated Power prefix
 or LoongArch PC-relative upper word can have an unknown consumer. -/
