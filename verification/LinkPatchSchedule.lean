@@ -60,14 +60,13 @@ theorem Result.schedule (r : Result old data out ops) {stride : Nat} {order : Li
   rw [r.wrote] at serial
   exact parallel.trans serial.symm
 
-theorem Result.outside (r : Result old data out ops) (p : Nat)
+theorem untouched {n} (safe : prepare n ops) (before : File) (p : Nat)
     (other : ∀ c ∈ ops, p < c.base ∨ c.base+c.input.length ≤ p) :
-    bytes out p = bytes old p := by
-  rw [r.contents]
+    queue before (ops.flatMap Copy.writes) p = before p := by
   apply Store.frame
   intro w mem
   obtain ⟨c,h,k⟩ := List.mem_flatMap.mp mem
-  obtain ⟨lo,hi⟩ := ranges c.base c.input (((checked r.safe).1 c h).2.1) k
+  obtain ⟨lo,hi⟩ := ranges c.base c.input (((checked safe).1 c h).2.1) k
   have := other c h
   unfold stop at hi
   omega
@@ -75,12 +74,12 @@ theorem Result.outside (r : Result old data out ops) (p : Nat)
 /-- Only this contribution can touch this address. In particular the
 old value seen in a relocation window is from the preceding publication,
 regardless of how the workers split up the surrounding copies. -/
-theorem Result.byte (r : Result old data out ops) {c : Copy} (m : c ∈ ops)
+theorem inside {n} (safe : prepare n ops) (before : File) {c : Copy} (m : c ∈ ops)
     (i : Nat) (inside : i < c.input.length) :
-    bytes out (c.base+i) = if protectedAt c.windows i then bytes old (c.base+i)
+    queue before (ops.flatMap Copy.writes) (c.base+i) = if protectedAt c.windows i then before (c.base+i)
       else c.input[i] := by
-  obtain ⟨pass,sep⟩ := checked r.safe
-  have ready : ∀ x ∈ ops, x.ready old.size := fun x h =>
+  obtain ⟨pass,sep⟩ := checked safe
+  have ready : ∀ x ∈ ops, x.ready n := fun x h =>
     (Bool.and_eq_true ..).mpr ⟨decide_eq_true (pass x h).1,(pass x h).2.1⟩
   have member : c ∈ tasks ops := List.mem_filter.mpr ⟨m,by
     have ne : c.input ≠ [] := fun h => by simp [h] at inside
@@ -98,11 +97,22 @@ theorem Result.byte (r : Result old data out ops) {c : Copy} (m : c ∈ ops)
     unfold stop at hi
     omega
   rw [order,List.pairwise_append,List.pairwise_cons] at sep
-  rw [r.contents,← active ops ready,order,List.flatMap_append,List.flatMap_cons,
+  rw [← active ops ready,order,List.flatMap_append,List.flatMap_cons,
     queue_append,queue_append,skip post (fun _ h => by rw [order]; simp [h])
       (fun x h => .inl (sep.2.1.1 x h)),Copy.writes,
     LinkPatch.byte _ _ _ (pass c m).2.1 i inside,skip pre (fun _ h => by rw [order]; simp [h])
       (fun x h => .inr (sep.2.2 x h _ List.mem_cons_self))]
   simp
+
+theorem Result.outside (r : Result old data out ops) (p : Nat)
+    (other : ∀ c ∈ ops, p < c.base ∨ c.base+c.input.length ≤ p) :
+    bytes out p = bytes old p := by
+  rw [r.contents,untouched r.safe _ p other]
+
+theorem Result.byte (r : Result old data out ops) {c : Copy} (m : c ∈ ops)
+    (i : Nat) (inside : i < c.input.length) :
+    bytes out (c.base+i) = if protectedAt c.windows i then bytes old (c.base+i)
+      else c.input[i] := by
+  rw [r.contents,Parallel.inside r.safe _ m i inside]
 
 end LinkPatch.Parallel

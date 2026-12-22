@@ -89,10 +89,11 @@ def prepareMany (soname : Name) (version interp : Option Name) (objects libs : L
     (runtime : List ByteArray := []) (now : Bool := false)
     (runpath : Option Name := none) (script : VersionScript := {})
     (binding : LocalBinding := .ordinary) (output : OutputOptions := {})
-    (allowHost : Bool := false) (exportDynamic : Bool := false) : Except String Job := do
+    (allowHost : Bool := false) (exportDynamic : Bool := false) (scope : Pie.Scope := {}) :
+    Except String Job := do
   checkPath runpath
   let x ← Batch.inputs soname version interp objects libs runtime {allowHost} script binding
-  let j ← Pie.prepare x.job libs runtime exportDynamic
+  let j ← Pie.prepare x.job libs runtime exportDynamic scope
   let j := {j with now,runpath,output}
   FrameIndex.attach plan j (x.files.flatMap Batch.ObjectFile.frames) x.bases
 

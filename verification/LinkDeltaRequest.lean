@@ -43,7 +43,7 @@ def Request.select (r : Request) (files : Files) : Except String Selection.Input
 def Request.job (r : Request) (files : Files) : Except String Job := do
   let x ← r.select files
   let j ← prepareMany r.soname r.version r.interp x.objects x.direct x.runtime r.now r.runpath
-    r.script r.binding r.output
+    r.script r.binding r.output (scope := x.scope r.order)
   Selection.check x j.needed
   return j
 

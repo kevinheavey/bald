@@ -941,17 +941,10 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
             &mut imports,
         )?;
     }
-    let end = imports.len() as u64;
     if imports.len() > 1
-        && (imports.len() != imports_before_weak
-            || opts.module.gc.enabled()
-            || objects.iter().any(|object| !object.symbol_ranks.is_empty()))
-        && let Some(map) = {
-            let imported = |r| values.get(&r).is_some_and(|&value| value < end);
-            use bald_wasm_import_names::function_order::reorder;
-            let fixed = tls_base_functions.len();
-            reorder(opts, objects, active, &import_names, &mut imports, &symbols, fixed, imported)
-        }
+        && (imports.len() != imports_before_weak || objects.iter().any(|object| !object.symbol_ranks.is_empty()))
+        && let Some(map) =
+            bald_wasm_import_names::function_order::reorder(opts, objects, active, &import_names, &mut imports, &symbols)
     {
         for &r in &symbols {
             if objects[r.0].symbols[r.1].kind == 0

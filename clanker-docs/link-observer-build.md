@@ -20,9 +20,9 @@ type so the observer can inspect a constant assignment. No production
 file is edited.
 
 [The insertions](../verification/link_observe.py) require a unique source
-anchor at every observation point. Twenty controls remove or duplicate ten
+anchor at every observation point. Twenty-two controls remove or duplicate eleven
 anchors, including the preparation and completion of the shared driver
-closure and the parallel patch decision. A separate check verifies
+closure, the cached section comparison and the parallel patch decision. A separate check verifies
 that dynamic links select the requested configuration, input and
 selection observers exactly once. The static input observer rejects
 shared libraries. Calls keep their original operands. Result observers
@@ -212,6 +212,25 @@ at the Bald and fresh Lean placements. Negative controls change a
 comparison operand, forge a skipped section, drop a verdict, keep
 a ninth change on the bounded path or switch the cache layout flag.
 
+### Choosing a section repair
+
+[The admission proof](../verification/aeneas/LinkDecisionAdmission.lean)
+uses two functions called by [the cache patcher](../crates/bald-input-cache-patch/src/lib.rs).
+For any prior and current section records, `examine` determines when
+`inspect` calls the output comparison, consults a deferred table,
+skips the section, rejects the patch, selects protected copies or
+requests transplant checks. It also covers callbacks that would
+fail if forced. An unrepresentable new length refuses the patch
+before comparison, even when its low 32 bits equal the cached length.
+A changed size or window fingerprint cannot authorize an ordinary
+output-comparison copy. For a same-size job without deletions,
+`placement` tracks the input offset, output offset, complete window
+union or gap vector and untouched tail through Rust's `restore`.
+
+These statements are about the actual branches on the supplied
+records. They leave fingerprint production, the identity of deferred
+tables and the additional admission checks for resize to the caller.
+
 ### From the Rust comparison to the published fields
 
 The [Aeneas reference job](../scripts/check-aeneas.sh) translates
@@ -247,6 +266,38 @@ The projection assumes the recorded window order, the ordinary
 semantics of iterator, slice and vector operations, and successful
 initial lookups. Relaxation, allocation failure, abnormal exits and
 the choice to enter this comparison path are outside the conclusion.
+
+### Deriving a complete patch without a trace
+
+[The batch theorem](../verification/aeneas/LinkDecisionBatch.lean)
+starts with placed ordinary sections, their actual cache records and
+the preceding file. The inputs can mix output comparison and hashed
+sections. The theorem assumes valid section and window bounds, matching
+sizes and window fingerprints, and the absence of deferred metadata
+or deletions. It uses the translated [decision and constructor](../verification/aeneas/LinkDecisionAssembly.lean)
+to produce an ordered program. The program contains every source byte
+and destination offset, including the ninth-gap fallback. A section
+with an unchanged hash may be skipped only if
+[all its gaps are intact](../verification/LinkPatchSelection.lean).
+
+Before running any writes, [the compatibility check](../verification/LinkPatchPreflight.lean)
+looks up each required reference byte at the proposed layout. An input
+provides its own bytes outside windows. Protected bytes and bytes in
+untouched sections come from the preceding file. This rules out a
+stale relocation even when both supplied fingerprints match.
+The check also requires disjoint destinations, valid input resolution,
+complete placement and representable fields.
+
+For any inputs satisfying those conditions, `produce` proves that
+the generated writes fit, do not interfere and can be executed from
+the given file. `fresh` proves agreement on all live fields and their
+targets with an independently placed fresh link. Any permutation of
+disjoint pieces of those stores gives the same entire repaired file.
+These theorems need no recorded route, comparison result, validated
+program or published image. They cover the ordinary body path. The
+choice of input records and output placement, the outer file loop,
+the host filesystem and actual mapping of the result are separate
+obligations.
 
 ### A section that shrinks during relaxation
 

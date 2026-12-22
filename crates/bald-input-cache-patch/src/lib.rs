@@ -17,7 +17,7 @@ use bald_elf_types::{
 };
 use bald_incremental_slots::checked_incremental_slot;
 use bald_input_cache_fingerprint::{PatchBlobView, decode_patch_blob};
-use bald_input_fingerprint::{Fingerprint, SectionCheck, aggregate_hash, fingerprint_for_patch_reusing};
+use bald_input_fingerprint::{Fingerprint, SecFp, SectionCheck, aggregate_hash, fingerprint_for_patch_reusing};
 use bald_input_patch_bytes::InputBytes;
 use bald_input_patch_compare::{Comparison, compare_output};
 use bald_input_patch_spans::union::WindowUnion;
@@ -361,6 +361,70 @@ pub fn rejects_ordinary_geometry(loaded: &bald_input_cache_format::Loaded<'_>, p
     })
 }
 
+struct Previous {
+    check: SectionCheck,
+    flags: u8,
+    size: u32,
+    sechash: u64,
+    winhash: u64,
+}
+
+enum Table {
+    Relocations,
+    Symbols,
+    Frames,
+}
+
+enum Edit {
+    Skip,
+    Defer(Table),
+    Restore(Comparison),
+    Resize,
+}
+
+// Defer placement lookups until a comparison or repair needs them. A size change
+// rules out both comparison and deferred metadata updates. A zero-copy
+// marker owns layout space but no file bytes.
+#[inline]
+fn inspect(
+    old: Previous,
+    sec: &SecFp,
+    compare: impl FnOnce() -> Comparison,
+    table: impl FnOnce() -> Option<Table>,
+) -> Option<Edit> {
+    // Check the same bound as the cache writer, also on the new input.
+    let same_size = u32::try_from(sec.body.len).ok()? == old.size;
+    if old.flags & 128 != 0 {
+        return if same_size { Some(Edit::Skip) } else { None };
+    }
+    let restore = same_size && sec.winhash == old.winhash;
+    let comparison = match old.check {
+        SectionCheck::Aggregate | SectionCheck::Ignored => return Some(Edit::Skip),
+        SectionCheck::Hashed if same_size && sec.sechash == old.sechash => return Some(Edit::Skip),
+        SectionCheck::Output if restore => match compare() {
+            Comparison::Unchanged => return Some(Edit::Skip),
+            change @ (Comparison::Changed | Comparison::Gaps(_)) => change,
+        },
+        SectionCheck::Hashed | SectionCheck::Output => Comparison::Changed,
+    };
+    if same_size && let Some(kind) = table() {
+        return Some(Edit::Defer(kind));
+    }
+    if old.flags & 1 == 0 {
+        return None;
+    }
+    Some(if restore { Edit::Restore(comparison) } else { Edit::Resize })
+}
+
+// Ordinary same-size copies preserve the slot tail. It may contain a veneer.
+fn restore(sec: &SecFp, out_off: u64, windows: WindowUnion, comparison: Comparison) -> OutputPatch {
+    let mode = match comparison {
+        Comparison::Gaps(copies) => PatchMode::Gaps { copies, zero_to: 0 },
+        Comparison::Unchanged | Comparison::Changed => PatchMode::Window { windows, zero_to: 0 },
+    };
+    OutputPatch { out_off: Some(out_off), size: sec.body.len as u64, src_off: sec.body.offset, mode }
+}
+
 /// Shape-check one changed object against its cached fingerprint and build
 /// its patch instructions. None on any shape drift or missing state — the
 /// caller falls back to a full link.
@@ -420,60 +484,37 @@ pub fn build_patch_file(
         if matches!(check, SectionCheck::Hashed | SectionCheck::Output) {
             next_size_field += 4;
         }
-        let size_drift = sec.body.len as u32 != pb.sizes[i];
-        // A zero-copy marker owns layout space but has no file bytes.
-        if pb.flags[i] & 128 != 0 {
-            if size_drift {
-                return None;
-            }
-            continue;
-        }
-        let mut comparison = Comparison::Changed;
-        let unchanged = match check {
-            // Checked as a whole before this loop, or irrelevant.
-            SectionCheck::Aggregate | SectionCheck::Ignored => true,
-            SectionCheck::Output => {
-                !size_drift && sec.winhash == pb.winhash[i] && {
-                    comparison = compare_output(
-                        windows.view(),
-                        sec,
-                        &data,
-                        pb.jobs.get(&section),
-                        pb.deletions.get(&section),
-                        output,
-                    );
-                    comparison.is_unchanged()
+        let old =
+            Previous { check, flags: pb.flags[i], size: pb.sizes[i], sechash: pb.sechash[i], winhash: pb.winhash[i] };
+        let edit = inspect(
+            old,
+            sec,
+            || compare_output(windows.view(), sec, &data, pb.jobs.get(&section), pb.deletions.get(&section), output),
+            || {
+                if fp.rela_target[i].is_some() {
+                    Some(Table::Relocations)
+                } else if Some(section) == pb.symtab_idx {
+                    Some(Table::Symbols)
+                } else if Some(section) == pb.eh_shndx {
+                    Some(Table::Frames)
+                } else {
+                    None
                 }
-            }
-            SectionCheck::Hashed => sec.sechash == pb.sechash[i] && !size_drift,
-        };
-        if unchanged {
+            },
+        )?;
+        if matches!(edit, Edit::Skip) {
             continue;
         }
         drifted.push(section);
-        // A drifted RELA table is judged by its target's verdict: a
-        // resize validates the rela records pairwise (and stores the new
-        // snapshot); anything else keeps rela drift fatal.
-        if fp.rela_target[i].is_some() && !size_drift {
-            deferred_rela.push(i);
+        // RELA follows its target's verdict. st_size and FDE pc_range
+        // changes need the final set of approved body edits.
+        if let Edit::Defer(kind) = edit {
+            match kind {
+                Table::Relocations => deferred_rela.push(i),
+                Table::Symbols => defer_symtab = true,
+                Table::Frames => defer_eh = true,
+            }
             continue;
-        }
-        // A drifted symtab is judged after the section verdicts: st_size
-        // is the one field a body edit changes, and only for symbols
-        // defined in resized sections.
-        if Some(section) == pb.symtab_idx && !size_drift {
-            defer_symtab = true;
-            continue;
-        }
-        // Likewise the .eh_frame: a body edit changes only its function's
-        // FDE pc_range (the length). Judged after section verdicts.
-        if Some(section) == pb.eh_shndx && !size_drift {
-            defer_eh = true;
-            continue;
-        }
-        // Drift. Only allowed in eligible sections.
-        if pb.flags[i] & 1 == 0 {
-            return None;
         }
         let hash_fields = pb.hash_field_offsets(section)?;
         let sechash_field_off =
@@ -489,7 +530,7 @@ pub fn build_patch_file(
             secs.push(PatchSec::refresh_only(sechash_field_off, sec.sechash, winhash_field_off, sec.winhash));
             continue;
         };
-        if !size_drift && sec.winhash == pb.winhash[i] {
+        if let Edit::Restore(comparison) = edit {
             // Same size AND untouched relocation windows: the stage-2
             // window-restore patch (valid for every relocation type —
             // restored windows carry the relaxation rewrites verbatim).
@@ -522,20 +563,9 @@ pub fn build_patch_file(
             {
                 return None;
             }
-            // Same-size copies leave the tail intact: it may contain a
-            // veneer. A preceding resize already refilled its own tail;
-            // recorded sizes track it, so a shrink takes the resize path.
             patched[i] = true;
             secs.push(PatchSec {
-                output: Some(OutputPatch {
-                    out_off: Some(out_off),
-                    size: sec.body.len as u64,
-                    src_off: sec.body.offset,
-                    mode: match comparison {
-                        Comparison::Gaps(copies) => PatchMode::Gaps { copies, zero_to: 0 },
-                        Comparison::Unchanged | Comparison::Changed => PatchMode::Window { windows, zero_to: 0 },
-                    },
-                }),
+                output: Some(restore(sec, out_off, windows, comparison)),
                 section_hash: sechash_field_off.map(|offset| SectionHash { offset, value: sec.sechash }),
                 window_hash: winhash_field_off.map(|offset| WindowHash { offset, value: sec.winhash }),
             });
@@ -946,4 +976,24 @@ fn refreshes_pair_only_present_hashes_with_their_values() {
             assert_eq!(patch.window_hash.map(|h| (h.offset, h.value)), window.map(|at| (at, 23)));
         }
     }
+}
+
+#[cfg(target_pointer_width = "64")]
+#[test]
+fn compared_size_must_fit_the_cache() {
+    let check = SectionCheck::Output;
+    let old = Previous { check, flags: 1, size: 7, sechash: 0, winhash: 0 };
+    let sec = SecFp {
+        body: bald_input_fingerprint::FileSpan { offset: 0, len: (1 << 32) + 7 },
+        sechash: 0,
+        winhash: 0,
+        eligible: true,
+        pad: false,
+        executable: false,
+        rela: None,
+        alloc: true,
+        relocated: false,
+        check,
+    };
+    assert!(inspect(old, &sec, || panic!("compared truncated length"), || None).is_none());
 }

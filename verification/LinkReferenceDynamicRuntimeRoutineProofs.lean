@@ -47,13 +47,67 @@ theorem normalized {a : Operation} (ok : access l p n i = some a) :
   cases eq
   exact h
 
+private theorem scanned {acc : Prefix} (ok : ∀ t ∈ acc.traps, t.Valid l p n)
+    (fuel pos : Nat) : ∀ t ∈ (scan l p n fuel pos acc).traps, t.Valid l p n := by
+  induction fuel generalizing acc pos with
+  | zero => exact ok
+  | succ k ih =>
+    rw [scan]
+    split
+    · exact ok
+    split <;> dsimp only
+    · split
+      · apply ih
+        exact ok
+      · exact ok
+    · split
+      · rename_i valid
+        apply ih
+        intro t ht
+        rcases List.mem_cons.mp ht with h | h
+        · subst t
+          exact of_decide_eq_true valid
+        · exact ok t h
+      · split
+        · exact ok
+        · exact ih ok _
+
+theorem checkedTrap {t : Trap} (hit : trap l p n i = some t) :
+    t.Valid l p n ∧ t.start+2 ≤ i ∧ i < t.start+6 := by
+  have mem := List.mem_of_find?_eq_some hit
+  have cov := List.find?_some hit
+  have valid := scanned (l := l) (p := p) (n := n) (acc := {}) (by simp) n (Crt.skip l p-p)
+  exact ⟨valid t (List.mem_reverse.mp mem),by simpa only [Bool.and_eq_true,decide_eq_true_eq] using cov⟩
+
+theorem plainByte (same : plain l p n i = plain r q n i) :
+    (trap l p n i = none ∧ trap r q n i = none ∧ initial l.obj (p+i) = initial r.obj (q+i)) ∨
+    ∃ t, trap l p n i = some t ∧ trap r q n i = some t ∧ t.Valid l p n ∧ t.Valid r q n := by
+  cases h : trap l p n i <;> cases k : trap r q n i <;> simp [plain,h,k] at same ⊢
+  · exact same
+  · cases same
+    exact ⟨rfl,(checkedTrap h).1,(checkedTrap k).1⟩
+
 theorem matchedByte (same : body l p n = body r q n) (inside : i < n) :
-    (access l p n i = none ∧ access r q n i = none ∧ initial l.obj (p+i) = initial r.obj (q+i)) ∨
+    (access l p n i = none ∧ access r q n i = none ∧ plain l p n i = plain r q n i) ∨
     ∃ a b, access l p n i = some a ∧ access r q n i = some b ∧ a.key = b.key := by
   have value := congrArg (fun bs => bs[i]?) same
   simp only [body,List.getElem?_map,List.getElem?_range,inside,Option.map_some,
     Option.some.injEq] at value
   cases h : access l p n i <;> cases k : access r q n i <;> simp_all [token]
+
+/-- A checked trap in a matched indexed function keeps its condition
+and still reaches an executable UD2 at the independently read target. -/
+theorem sameTrap {t : Trap} (same : body l p n = body r q n)
+    (free : access l p n i = none) (hit : trap l p n i = some t) :
+    trap r q n i = some t ∧ t.Valid l p n ∧ t.Valid r q n := by
+  have lt := Nat.lt_of_lt_of_le (checkedTrap hit).2.2 (checkedTrap hit).1.1
+  rcases matchedByte same lt with ⟨_,_,eq⟩ | ⟨a,_,h,_⟩
+  · rcases plainByte eq with ⟨empty,_⟩ | ⟨u,h,other,ok⟩
+    · simp [hit] at empty
+    rw [hit] at h
+    cases h
+    exact ⟨other,ok⟩
+  · simp [free] at h
 
 /-- Even where the two linkers choose different encodings, both
 lookups use the same private offset. Each side supplies its own row. -/

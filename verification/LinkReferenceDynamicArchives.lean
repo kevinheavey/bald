@@ -36,20 +36,46 @@ def indexedMembers (a : Archive) (base : Nat) : ResultOf (List Ar.Member) := do
   | .thin b fs => Thin.indexedMembers b fs base false .runtime decode
   | .bsd b => return (← Bsd.indexedMembers b base false .runtime decode).2
 
+/-- Keep the on-disk spelling in the archive index. Decode its base-257
+digits only when constructing the lookup view for extraction. -/
+def spellingOf (k : Nat) (tail : Name := []) : Name :=
+  if k = 0 then tail else
+    spellingOf (k/257) ((k%257-1) :: tail)
+termination_by k
+decreasing_by exact Nat.div_lt_self (by omega) (by decide)
+
+def symbolKey : Selection.Key → Nat
+  | (n,none) => key n
+  | (n,some v) => key (n ++ 64::v)
+
+/-- A default alias answers a bare request in both archive formats.
+GNU tries the exact version first and stops if it was already defined.
+LLD indexes a lazy default only under the bare spelling. -/
+def aliases (order : Selection.Order) (prior : Std.HashSet Nat) (d : Defn) : List Defn :=
+  match (spellingOf d.key).splitOn 64 with
+  | [n,[],v] =>
+    let bare := {d with key := key n}
+    let exactVersion := {d with key := symbolKey (n,some v)}
+    match order with
+    | .lld => [bare]
+    | .gnu => if prior.contains exactVersion.key then [exactVersion] else [exactVersion,bare]
+  | _ => [d]
+
+def lookupView (order : Selection.Order) (prior : Std.HashSet Nat) (o : Object) :=
+  {o with defs := o.defs.flatMap (aliases order prior)}
+
+def indexedView (order : Selection.Order) (prior : Std.HashSet Nat) (m : Ar.Member) :=
+  {m with object := lookupView order prior m.object}
+
 /-- Startup asks for main even when the only input is an archive.
 An explicit --rust-std is already in scope when scanning a staticlib.
 This permits static user code with a shared allocation and panic runtime. -/
-def environment (main : Bool) (abi : List Import) (libs : List Selection.Library) :
-    ResultOf Object := do
-  let mut names := abi.map (·.name)
-  let mut refs := if main then [Ref.mk (key (ascii "main")) false] else []
-  for d in libs do
-    names := (d.provides.filterMap fun (n,v) => if v.isNone then some n else none) ++ names
-    let o ← Relr.Dynamic.Mixed.image ⟨d.file,0,none⟩
-    let uses := o.raw.filter fun s => s.shndx == 0 && s.info/16 == 1
-    refs := uses.map (fun s => Ref.mk (key s.name) false) ++ refs
-  let defs := names.map fun n => Defn.mk (key n) 0 0 1 0 0 none
-  return ⟨[],defs,refs,none,[],[],[],[],{}⟩
+def environment (main : Bool) (abi : List Import) (libs : List Selection.Library) : Object :=
+  let names := libs.reverse.flatMap (·.provides) ++ abi.flatMap (Selection.provided ·)
+  let entry := if main then [Ref.mk (key (ascii "main")) false] else []
+  let refs := (libs.reverse.flatMap (·.demands)).map (fun k => Ref.mk (symbolKey k) false)
+  let defs := names.map fun n => Defn.mk (symbolKey n) 0 0 1 0 0 none
+  ⟨[],defs,refs ++ entry,none,[],[],[],[],{}⟩
 
 def extraction (mode : ArchiveMode) (live : List Object) (pool : List Ar.Member) : LinkResolve.Input :=
   ⟨live,pool.map Ar.Member.object,mode⟩
@@ -97,11 +123,12 @@ def search (order : Selection.Order) (main : Bool) (abi : List Import)
     (files : Files) (pool : List Ar.Member) : ResultOf Files := do
   let inputs := files.filter fun (_,b) => number b 16 2 == 1
   let os ← inputs.indexed.mapM fun (i,(_,b)) => do
-    return declarations i (← readInfoAs 8 1 b)
+    return lookupView order {} (declarations i (← readInfoAs 8 1 b))
   let ds ← Selection.candidates order files none abi
-  let env ← environment main abi (Selection.selected ds)
+  let env := environment main abi (Selection.selected ds)
+  let regular := os ++ [env]
   let mode := match order with | .gnu => ArchiveMode.gnu | .lld => .lazy
-  let chosen ← pull mode (os ++ [env]) pool
+  let chosen ← pull mode regular (pool.map (indexedView order (known regular)))
   return files ++ chosen.map (false,·)
 
 inductive Argument where
@@ -119,7 +146,11 @@ def expand (order : Selection.Order) (main : Bool) (rust : Option ByteArray)
   let mut pool := []
   for arg in args do
     match arg with
-    | .file flag b => live := live ++ [(flag,b)]
+    | .file flag b =>
+      -- In LLD mode the pool remains available to future references,
+      -- but later files cannot supersede a pull already due here.
+      if !pool.isEmpty then live ← search order main abi live pool
+      live := live ++ [(flag,b)]
     | .archive lib =>
       let ms ← indexedMembers lib pool.length
       match order with

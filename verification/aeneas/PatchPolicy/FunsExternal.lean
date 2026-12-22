@@ -19,7 +19,7 @@ class Scans where
 
 set_option linter.concreteInstances false
 
-def matches_output [s : Scans] := s.matchesOutput
-def changed_gaps [s : Scans] := s.changedGaps
+def bald_input_patch_compare.matches_output [s : Scans] := s.matchesOutput
+def bald_input_patch_compare.changed_gaps [s : Scans] := s.changedGaps
 
 end PatchPolicy

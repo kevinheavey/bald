@@ -45,7 +45,7 @@ theorem empty {rs : List Window} {h} :
     Slice.from_val,List.length_map]
   cases rs <;> rfl
 
-def choice (j : Job) : PatchPolicy.Comparison → Decision.Choice
+def choice (j : Job) : PatchPolicy.bald_input_patch_compare.Comparison → Decision.Choice
   | .Unchanged => .unchanged
   | .Changed => .window
   | .Gaps v => .gaps (v.val.map (request j))

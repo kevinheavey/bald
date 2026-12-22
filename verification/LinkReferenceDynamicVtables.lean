@@ -66,7 +66,7 @@ def points (b : ByteArray) (t : Table) (info : Name) : ResultOf (List Point) := 
 
 abbrev Layout := List (Name × Int)
 
-/-- A public virtual edge selects a signed offset from the enclosing
+/-- A virtual edge selects a signed offset from the enclosing
 subobject's own address point. A construction table can refer back
 to a base preceding the subobject under construction. -/
 def child (b : ByteArray) (t : Table) (ps : List Point) (pos : Int) (a : Rtti.Base) :

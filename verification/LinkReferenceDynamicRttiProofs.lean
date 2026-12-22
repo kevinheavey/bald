@@ -160,8 +160,8 @@ its base agree on the very same object after arbitrary relocation. -/
 theorem baseHandler (c : Certificate x b) {e : Exceptions.Expected}
     (has : e ∈ x.exceptions) {r : Exceptions.Placed} (member : r ∈ e.records)
     {t : Exceptions.TypeEntry} (typed : t ∈ r.types) (user : Cxx.imported t.name = false)
-    (derived : d ∈ x.classes) {i offset : Nat} {virt : Bool}
-    (edge : (i,Rtti.Base.mk t.name offset virt) ∈ d.parents.indexed)
+    (derived : d ∈ x.classes) {i offset : Nat} {virt access : Bool}
+    (edge : (i,Rtti.Base.mk t.name offset virt access) ∈ d.parents.indexed)
     (bias : Nat) {scope} (ok : applies scope c.obj.mem c.obj.rs)
     {schedule} (pm : List.Perm schedule (c.obj.rs.map Relr.Dynamic.Request.lower)) :
     let m := relocate scope c.obj.mem c.obj.rs bias schedule

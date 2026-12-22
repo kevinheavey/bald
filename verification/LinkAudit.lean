@@ -92,7 +92,7 @@ private def indexedRows (out : FileInfo) : NamedRows :=
   ⟨fun name => (LinkBuckets.get rows (key name)).filter (fun s => s.name == name)⟩
 
 /-- Keep every occurrence in file order. A bucket hit alone never matches a symbol. -/
-@[csimp] private theorem byName_exact : byName = indexedRows := by
+@[csimp] theorem byName_exact : byName = indexedRows := by
   funext out
   unfold byName indexedRows
   congr 1

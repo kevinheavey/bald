@@ -77,7 +77,7 @@ def Command.prepare (c : Command) (os : List ByteArray) (prior : Invocation.File
       (some c.runpath) c.script .ordinary c.output false false
   let fs ← Selection.prepare c.order xs runtime none [] c.script
   return (fs,← prepareMany c.soname none c.loader fs.objects fs.direct fs.runtime c.now
-    (some c.runpath) c.script .ordinary c.output)
+    (some c.runpath) c.script .ordinary c.output (scope := fs.scope c.order))
 
 /-- An unconditionally retained list bypasses the as-needed pass
 in the linker. Still derive its occurrence identities for the MIR. -/

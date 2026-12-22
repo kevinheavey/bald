@@ -27,6 +27,10 @@ concurrency:
 
 jobs:
   lean:
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [cli, control, reference]
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     container:
@@ -52,12 +56,14 @@ jobs:
         with:
           check-script: scripts/check-aeneas.sh
       - name: Compare ELF CLI decisions with Lean
+        if: matrix.suite == 'cli'
         env:
           RUSTUP_TOOLCHAIN: nightly-2026-11-25
           CARGO_PROFILE_DEV_DEBUG: '0'
         run: |
           python3 verification/cli_replay.py
       - name: Exercise both Aeneas backends on control-flow tests
+        if: matrix.suite == 'control'
         env:
           RUSTUP_TOOLCHAIN: nightly-2026-11-25
         run: |
@@ -66,7 +72,9 @@ jobs:
           export LD_LIBRARY_PATH="$(rustc --print sysroot)/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           tests/lean_control/check.sh
       - name: Check Bald against fresh Aeneas translations
-        run: scripts/check-aeneas.sh "$RUNNER_TEMP/aeneas"
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: scripts/check-aeneas.sh "$RUNNER_TEMP/aeneas" "--$SUITE"
 
   relr:
     runs-on: ubuntu-24.04
