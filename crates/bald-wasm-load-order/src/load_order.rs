@@ -32,19 +32,20 @@ enum Name {
     /// not by a replayed file.
     Provided,
     /// Defined first by this replayed file (an object, or a bitcode file
-    /// after the objects).
-    Defined(u32),
+    /// after the objects), weakly or not; a strong definition replaces a
+    /// weak one.
+    Defined(u32, bool),
 }
 impl Name {
     fn defined(self) -> bool {
         match self {
             Self::Absent | Self::Undefined => false,
-            Self::Provided | Self::Defined(_) => true,
+            Self::Provided | Self::Defined(..) => true,
         }
     }
     /// Defined without a replayed file, unless a file already defined it.
     fn provide(&mut self) {
-        if !matches!(self, Self::Defined(_)) {
+        if !matches!(self, Self::Defined(..)) {
             *self = Self::Provided;
         }
     }
@@ -100,7 +101,7 @@ impl Member {
         }
         match name {
             Name::Undefined => pending,
-            Name::Defined(_) => variants.is_some_and(|undefined| undefined()),
+            Name::Defined(..) => variants.is_some_and(|undefined| undefined()),
             Name::Absent | Name::Provided => false,
         }
     }
@@ -117,8 +118,8 @@ struct Replay<'x, const TRACE: bool> {
     /// Open parses: a file (objects, then bitcode files) and its next symbol.
     stack: Vec<(usize, usize)>,
     progress: Vec<Parse>,
-    /// Names in Order::contested.
-    contested: Vec<bool>,
+    /// The length of Order::contested once it lists the name, or 0.
+    contested: Vec<u32>,
     next_symbol_rank: usize,
     /// wasm-ld's variants of names in Input::variants.
     variants: std::collections::HashMap<usize, Variants>,
@@ -245,18 +246,25 @@ impl<const TRACE: bool> Replay<'_, TRACE> {
                     self.order.shared_weak.push((file, index as usize));
                     continue;
                 }
-                if let Name::Defined(first) = self.state[id] {
+                if let Name::Defined(first, first_weak) = self.state[id] {
                     let first = first as usize;
                     if self.progress.get(first) == Some(&Parse::Open) {
                         self.order.first_definitions.push((id, first));
                     }
                     if (file >= objects || (objects..u32::MAX as usize).contains(&first))
-                        && !std::mem::replace(&mut self.contested[id], true)
+                        && self.contested[id] == 0
                     {
                         self.order.contested.push((id, first));
+                        self.contested[id] = self.order.contested.len() as u32;
+                    }
+                    if first_weak && !weak {
+                        self.state[id] = Name::Defined(file as u32, false);
+                        if let Some(entry) = (self.contested[id] as usize).checked_sub(1) {
+                            self.order.contested[entry].1 = file;
+                        }
                     }
                 } else {
-                    self.state[id] = Name::Defined(file as u32);
+                    self.state[id] = Name::Defined(file as u32, weak);
                 }
             } else if !weak {
                 self.reference(id as usize);
@@ -346,7 +354,7 @@ fn order_impl<const TRACE: bool>(input: &Input<'_>) -> Order {
         members: vec![Member::Waiting; input.positions.len()],
         stack: Vec::new(),
         progress: vec![Parse::Unplaced; objects],
-        contested: vec![false; input.names],
+        contested: vec![0; input.names],
         next_symbol_rank: 0,
         variants: std::collections::HashMap::new(),
         met: std::collections::HashMap::new(),
