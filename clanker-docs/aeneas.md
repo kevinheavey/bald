@@ -98,11 +98,18 @@ The suite replaced thirteen Kani harnesses:
   shortcut agrees with the full small-link test under any policy.
 - [ReachPc32](../verification/aeneas/ReachPc32.lean): the PC32 calculation.
 
-Three crates that looked similar do not translate at the pinned fork.
-`bald-input-rank` hits an internal error on `Renumber::place`.
-`bald-elf-arm-pc` crashes Aeneas without overflow checks, and with them needs
-a model of `i32::unsigned_abs`. `bald-riscv-eflags` needs models of `Peekable`
-and other iterator items. They keep their Kani proofs.
+`bald-input-rank`, `bald-elf-arm-pc` and `bald-riscv-eflags` translate and
+type-check in both builds since the pin moved to `8fbac1b1`, but nobody has
+proved them yet, so they keep their Kani proofs. `scan_ranks` needed two fixes
+in the fork: ending one region no longer re-opens an unrelated sibling region,
+and closures that capture mutable borrows now fit the `FnMut` model. Extract
+`Renumber::place` and `scan_ranks`; `PcField::{read, write, encode}` and
+`group_residual`; and `combine`, which includes `bald_elf_types::Arch`.
+
+Lean models only what the fork declares. If the caller of such a closure reads
+the captured variables afterwards, the generated Lean does not type-check.
+The fork's `PathBuf` model has no operations: it only allows types that contain
+a path. Negation without overflow checks is supported for Lean only.
 
 ### WebAssembly inline operands
 

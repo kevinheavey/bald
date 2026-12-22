@@ -116,7 +116,7 @@ class Mode:
                  "--no-doc-comments", *flags, "--dest-file", cwd / f"{stem}.llbc", "--", "--locked",
                  "-p", f"bald-{name}", "--lib", "--no-default-features")
         self.run(cwd, self.tools["aeneas"], "-backend", "lean", "-all-computable", "-no-progress-bar",
-                 "-sequential", "-abort-on-error", "-strict-joins", "-dest", ".", f"{stem}.llbc")
+                 "-sequential", "-abort-on-error", "-strict-joins", "-filter-trait-methods", "-dest", ".", f"{stem}.llbc")
         module = generated_name(name)
         if FORBIDDEN.search((cwd / f"{module}.lean").read_text()):
             raise ValueError(f"unexpected external definition in {module}")
