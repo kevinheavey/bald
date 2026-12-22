@@ -6,11 +6,6 @@ the PE format alone, so they also apply to files from other linkers. -/
 namespace PeLink
 open CoreLink
 
-/-- Bytes in a pointer. -/
-def Machine.width : Machine → Nat
-  | .i386 => 4
-  | .x64 | .arm64 => 8
-
 /-- Each name with its slot, counting from the first slot. -/
 def slotsAt (w first : Nat) (names : List ImportName) : Array (Nat × ImportName) :=
   ((List.range' first names.length w).zip names).toArray
