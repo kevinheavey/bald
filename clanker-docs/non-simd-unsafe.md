@@ -272,6 +272,25 @@ whose map must stay covariant; and `clonefile` on macOS, where the safe
 `fclonefileat` needs the source opened first. Prefetching becomes safe when
 `core::hint::prefetch_read` is stable.
 
+**Header readers.** Six mappings only served a few tables of a file, and now
+read those ranges through `bald-file-ranges`, whose `Ranges` trait also covers
+bytes in memory: GCC's LTRANS partition headers, the configured plugin's
+`DT_NEEDED`, the output's CTF check, the renamed-input checks (two) and the
+PDB identity check. That leaves 478 blocks. The crate forbids unsafe code.
+
+Medians, mapping against reading: checking a 1 GB executable for CTF 47 and
+10 us, for a FILE symbol 13 and 3 us, and a 16 MB PDB's GUID 14 and 10 us. At
+20,000 functions in sections of their own the two ELF checks were 565 against
+650 us and 505 against 550 us, a 1 GB PDB took 1.0 against 1.1 ms, and the CTF
+check of a 39 KB object took 7 against 16 us. Reading one section header table
+in a single buffer, or each section's first bytes alone, was 2 and 11 times
+slower than mapping at 20,000 functions, so both are read in pieces.
+
+Tried and rejected with them: reading the CTF source list whole, 45% slower
+at 1 MB and 8-10 times slower (35 ms) at 64 MB, and for the same reason the
+output's own CTF section; and, again, comparing a replayed artifact in
+pieces, still slower at 64 MB.
+
 **Looked at and left.** Most remaining raw `libc` calls have no safe wrapper
 in `nix` or `rustix` that keeps their behavior; read the comment beside each
 first. Veneer binning could use `distribute_stable` only by first copying

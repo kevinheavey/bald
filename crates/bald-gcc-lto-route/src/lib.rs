@@ -490,16 +490,9 @@ fn gcc_ltrans_makefile_has_cache_pressure(contents: &str) -> bool {
     let Some(stem) = target.strip_suffix(".ltrans.o") else {
         return false;
     };
-    let Ok(file) = std::fs::File::open(format!("{stem}.o")) else {
-        return false;
-    };
-    // SAFETY: the GCC-owned file remains live until MAKE returns. An mmap
-    // avoids copying or faulting the partition body; the parser below touches
-    // only the ELF header, section headers, and section-name table.
-    let Ok(data) = (unsafe { memmap2::MmapOptions::new().map(&file) }) else {
-        return false;
-    };
-    gcc_ltrans_elf_has_cache_pressure(&data)
+    // Reads only the ELF header, section headers and section-name table.
+    bald_file_ranges::FileRanges::open(format!("{stem}.o").as_ref())
+        .is_ok_and(|object| gcc_ltrans_elf_has_cache_pressure(&object))
 }
 
 // Only the Linux routing and the tests use it.
@@ -519,33 +512,27 @@ fn gcc_ltrans_critical_target(contents: &str) -> Option<&str> {
 #[doc(hidden)]
 // Only the Linux routing and the tests use it.
 #[cfg(any(target_os = "linux", test))]
-pub(crate) fn gcc_ltrans_elf_has_cache_pressure(data: &[u8]) -> bool {
-    fn parse(data: &[u8]) -> Option<bool> {
-        if data.len() < 64 || &data[..4] != b"\x7fELF" || data[4] != 2 || data[5] != 1 {
+pub(crate) fn gcc_ltrans_elf_has_cache_pressure(object: &(impl bald_file_ranges::Ranges + ?Sized)) -> bool {
+    fn parse(object: &(impl bald_file_ranges::Ranges + ?Sized)) -> Option<bool> {
+        let head = object.array::<64>(0)?;
+        if &head[..4] != b"\x7fELF" || head[4] != 2 || head[5] != 1 {
             return None;
         }
-        let read_u16 = |offset: usize| bald_binary_read::read_u16_le(data, offset);
+        let read_u16 = |offset: usize| bald_binary_read::read_u16_le(&head, offset);
         let read_u64 = bald_binary_read::read_u64_le;
-        let shoff = usize::try_from(read_u64(data, 0x28)?).ok()?;
+        let shoff = usize::try_from(read_u64(&head, 0x28)?).ok()?;
         let shentsize = read_u16(0x3a)? as usize;
         let shnum = read_u16(0x3c)? as usize;
         let shstrndx = read_u16(0x3e)? as usize;
         if shentsize != 64 || shnum == 0 || shstrndx >= shnum {
             return None;
         }
-        let sh_bytes = shnum.checked_mul(shentsize).and_then(|bytes| shoff.checked_add(bytes))?;
-        if sh_bytes > data.len() {
-            return None;
-        }
-        let section = |index: usize| {
-            let start = shoff + index * shentsize;
-            &data[start..start + shentsize]
-        };
+        let table = object.range(shoff, shnum * shentsize)?;
+        let section = |index: usize| &table[index * shentsize..(index + 1) * shentsize];
         let string_header = section(shstrndx);
         let string_offset = usize::try_from(read_u64(string_header, 24)?).ok()?;
         let string_size = usize::try_from(read_u64(string_header, 32)?).ok()?;
-        let string_end = string_offset.checked_add(string_size)?;
-        let strings = data.get(string_offset..string_end)?;
+        let strings = object.range(string_offset, string_size)?;
 
         let mut large_payloads = 0usize;
         for index in 1..shnum {
@@ -565,7 +552,7 @@ pub(crate) fn gcc_ltrans_elf_has_cache_pressure(data: &[u8]) -> bool {
         }
         Some(false)
     }
-    parse(data).unwrap_or(false)
+    parse(object).unwrap_or(false)
 }
 
 #[cfg(target_os = "linux")]
@@ -678,8 +665,8 @@ mod tests {
 
     #[test]
     fn isolates_only_co_located_large_lto_payloads() {
-        assert!(gcc_ltrans_elf_has_cache_pressure(&ltrans_shape_elf(true)));
-        assert!(!gcc_ltrans_elf_has_cache_pressure(&ltrans_shape_elf(false)));
+        assert!(gcc_ltrans_elf_has_cache_pressure(&ltrans_shape_elf(true)[..]));
+        assert!(!gcc_ltrans_elf_has_cache_pressure(&ltrans_shape_elf(false)[..]));
     }
 
     #[test]

@@ -160,6 +160,7 @@ bald-codeview-types = { path = "crates/bald-codeview-types", version = "5.0.0" }
 bald-eh-frame-pc-begin = { path = "crates/bald-eh-frame-pc-begin", version = "1.0.0" }
 bald-elf-amdgpu = { path = "crates/bald-elf-amdgpu", version = "1.0.0" }
 bald-elf-string-table = { path = "crates/bald-elf-string-table", version = "1.0.0" }
+bald-file-ranges = { path = "crates/bald-file-ranges", version = "1.0.0" }
 bald-fill-regions = { path = "crates/bald-fill-regions", version = "1.0.0" }
 bald-gc-closure = { path = "crates/bald-gc-closure", version = "1.0.0" }
 bald-got-key = { path = "crates/bald-got-key", version = "4.0.0" }

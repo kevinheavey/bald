@@ -1,3 +1,4 @@
+use bald_file_ranges::{FileRanges, Ranges as _};
 use bald_input_cache_state::{CacheCommit, CacheRead};
 use bald_output_side::{SideOutputs, output_proof, read_bounded, save_bytes};
 use bald_pe_driver_types::LinkRequest;
@@ -11,19 +12,16 @@ fn proof_path(cache: CacheRead<'_>) -> Option<PathBuf> {
 /// are the image's CodeView record's. Each link's GUID hashes its inputs,
 /// so a PDB whose times a build tool set still names the image it was
 /// written with; one from another link does not.
-fn pdb_names_image(image: &Path, pdb: &Path) -> bool {
-    let map = |path: &Path| {
-        let file = std::fs::File::open(path).ok()?;
-        // SAFETY: read-only mappings, dropped before this returns.
-        unsafe { memmap2::Mmap::map(&file) }.ok()
-    };
+#[doc(hidden)]
+pub fn pdb_names_image(image: &Path, pdb: &Path) -> bool {
     let names = || -> Option<bool> {
-        let (image, pdb) = (map(image)?, map(pdb)?);
-        let headers = bald_pe_incr_tables::headers::Headers::parse(&image)?;
-        let record = bald_pe_incr_directories::guid::offset(&image, &headers)?;
-        let guid = bald_pdb_msf::msf::Reader::new(&pdb).ok()?.info_guid_offset()?;
-        let (image_guid, image_age) = (image.get(record..record + 16)?, image.get(record + 16..record + 20)?);
-        let (pdb_guid, pdb_age) = (pdb.get(guid..guid + 16)?, pdb.get(guid.checked_sub(4)?..guid)?);
+        let (image, pdb) = (FileRanges::open(image).ok()?, FileRanges::open(pdb).ok()?);
+        let headers = bald_pe_incr_tables::headers::Headers::read(&image)?;
+        let record = bald_pe_incr_directories::guid::offset_in(&image, &headers)?;
+        let guid = bald_pdb_msf::msf::info_guid_offset(&pdb)?;
+        // The GUID then the age in the image; the age then the GUID in the PDB.
+        let (image_guid, image_age) = (image.array::<16>(record)?, image.array::<4>(record + 16)?);
+        let (pdb_guid, pdb_age) = (pdb.array::<16>(guid)?, pdb.array::<4>(guid.checked_sub(4)?)?);
         Some(image_guid == pdb_guid && image_age == pdb_age)
     };
     names() == Some(true)

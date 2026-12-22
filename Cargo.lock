@@ -3003,6 +3003,7 @@ dependencies = [
  "anyhow",
  "bald-elf-abi",
  "bald-elf-types",
+ "bald-file-ranges",
 ]
 
 [[package]]
@@ -3563,6 +3564,7 @@ dependencies = [
  "bald-fast-relink-cache",
  "bald-fast-relink-plan",
  "bald-fast-relink-probe",
+ "bald-file-ranges",
  "bald-input-cache-fingerprint",
  "bald-input-cache-patch",
  "bald-input-cache-state",
@@ -3578,7 +3580,6 @@ dependencies = [
  "bald-script-claim",
  "bald-script-sections",
  "bald-timing",
- "memmap2",
 ]
 
 [[package]]
@@ -5291,6 +5292,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-file-ranges"
+version = "1.0.0"
+dependencies = [
+ "tempfile",
+]
+
+[[package]]
 name = "bald-fill-regions"
 version = "1.0.0"
 dependencies = [
@@ -5480,9 +5488,9 @@ dependencies = [
  "bald-default-cache",
  "bald-elf-abi",
  "bald-env",
+ "bald-file-ranges",
  "bald-llvm-irsymtab",
  "bald-llvm-locate",
- "memmap2",
  "tempfile",
 ]
 
@@ -5496,9 +5504,9 @@ version = "3.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-env",
+ "bald-file-ranges",
  "bald-gcc-lto-policy",
  "bald-pool-topology",
- "memmap2",
  "nix",
 ]
 
@@ -16267,6 +16275,7 @@ dependencies = [
  "bald-binary-read",
  "bald-codeview-types",
  "bald-error",
+ "bald-file-ranges",
  "bald-fill-regions",
  "bald-par",
  "bald-parallel-reads",
@@ -18041,6 +18050,7 @@ dependencies = [
  "bald-binary-read",
  "bald-coff",
  "bald-coff-types",
+ "bald-file-ranges",
  "bald-par",
  "bald-pe-guid",
  "bald-pe-incr-image",
@@ -18928,6 +18938,7 @@ version = "4.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-coff-types",
+ "bald-file-ranges",
  "bald-par",
  "bald-pe-write-reloc",
  "bald-test-support-par",
@@ -19420,6 +19431,7 @@ dependencies = [
  "bald-args-diagnostics",
  "bald-args-pe",
  "bald-env",
+ "bald-file-ranges",
  "bald-input-cache-format",
  "bald-input-cache-io",
  "bald-input-cache-state",

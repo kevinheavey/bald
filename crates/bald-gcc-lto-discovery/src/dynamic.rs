@@ -1,8 +1,10 @@
 //! ELF dynamic dependencies and search paths used by linker plugins.
 use bald_binary_read::endian::{Endian, Int};
-pub struct Dynamic<'a> {
-    pub needed: Vec<&'a [u8]>,
-    pub runpath: Vec<&'a [u8]>,
+use bald_file_ranges::Ranges;
+
+pub struct Dynamic {
+    pub needed: Vec<Vec<u8>>,
+    pub runpath: Vec<Vec<u8>>,
     /// `runpath` is `DT_RPATH`, which the loader searches before `LD_LIBRARY_PATH`.
     pub rpath: bool,
 }
@@ -38,47 +40,51 @@ impl Reader<'_> {
     }
 }
 
-/// `None` unless `data` is a well-formed ELF shared object.
-pub fn read(data: &[u8]) -> Option<Dynamic<'_>> {
-    if data.get(..4)? != b"\x7fELF" {
+/// `None` unless `object` is a well-formed ELF shared object.
+pub fn read(object: &(impl Ranges + ?Sized)) -> Option<Dynamic> {
+    let head = object.range(0, object.size().min(64))?;
+    if head.get(..4)? != b"\x7fELF" {
         return None;
     }
-    let wide = match data.get(4)? {
+    let wide = match head.get(4)? {
         1 => false,
         2 => true,
         _ => return None,
     };
-    let big = match data.get(5)? {
+    let big = match head.get(5)? {
         1 => false,
         2 => true,
         _ => return None,
     };
-    let r = Reader { data, wide, big };
+    let r = Reader { data: &head, wide, big };
     let (phoff, phentsize, phnum) = if wide {
         (r.u64(32)?, r.u16::<54>()?, r.u16::<56>()?)
     } else {
         (u64::from(r.u32(28)?), r.u16::<42>()?, r.u16::<44>()?)
     };
-    let phoff = usize::try_from(phoff).ok()?;
+    let (phentsize, phnum) = (usize::from(phentsize), usize::from(phnum));
+    if phentsize == 0 {
+        return None;
+    }
+    let table = object.range(usize::try_from(phoff).ok()?, phentsize * phnum)?;
     // (type, offset, vaddr, filesz)
-    let header = |index: usize| -> Option<(u32, u64, u64, u64)> {
-        let at = phoff.checked_add(index.checked_mul(usize::from(phentsize))?)?;
-        let r = Reader { data: data.get(at..)?, wide, big };
+    let header = |row: &[u8]| -> Option<(u32, u64, u64, u64)> {
+        let r = Reader { data: row, wide, big };
         if wide {
             Some((r.u32(0)?, r.u64(8)?, r.u64(16)?, r.u64(32)?))
         } else {
             Some((r.u32(0)?, u64::from(r.u32(4)?), u64::from(r.u32(8)?), u64::from(r.u32(16)?)))
         }
     };
-    let headers = (0..usize::from(phnum)).map(header).collect::<Option<Vec<_>>>()?;
+    let headers = table.chunks_exact(phentsize).map(header).collect::<Option<Vec<_>>>()?;
     let (_, offset, _, size) = *headers.iter().find(|h| h.0 == PT_DYNAMIC)?;
-    let entry = bald_elf_abi::layout::Layout::of(wide).dyn_size as u64;
+    let entry = bald_elf_abi::layout::Layout::of(wide).dyn_size;
+    let entries = object.range(usize::try_from(offset).ok()?, usize::try_from(size).ok()?)?;
     let (mut strtab, mut needed, mut runpath, mut rpath) = (None, Vec::new(), None, None);
-    for index in 0..size / entry {
-        let at = usize::try_from(offset.checked_add(index * entry)?).ok()?;
-        let tag = r.word(at)?;
-        let value = r.word(at.checked_add(usize::try_from(entry / 2).ok()?)?)?;
-        match tag {
+    for row in entries.chunks_exact(entry) {
+        let r = Reader { data: row, wide, big };
+        let value = r.word(entry / 2)?;
+        match r.word(0)? {
             0 => break,
             DT_NEEDED => needed.push(value),
             DT_STRTAB => strtab = Some(value),
@@ -91,18 +97,31 @@ pub fn read(data: &[u8]) -> Option<Dynamic<'_>> {
     let strtab = strtab?;
     let (_, load_offset, vaddr, filesz) =
         *headers.iter().find(|h| h.0 == PT_LOAD && strtab >= h.2 && strtab - h.2 < h.3)?;
-    let table = data.get(usize::try_from(load_offset.checked_add(strtab - vaddr)?).ok()?..)?;
-    let table = &table[..table.len().min(usize::try_from(filesz - (strtab - vaddr)).ok()?)];
-    let string = |at: u64| -> Option<&[u8]> {
-        let rest = table.get(usize::try_from(at).ok()?..)?;
-        Some(&rest[..rest.iter().position(|&b| b == 0)?])
-    };
+    let table = usize::try_from(load_offset.checked_add(strtab - vaddr)?).ok()?;
+    let end = table.checked_add(usize::try_from(filesz - (strtab - vaddr)).ok()?)?.min(object.size());
+    let string = |at: u64| string(object, table.checked_add(usize::try_from(at).ok()?)?, end);
     Some(Dynamic {
         needed: needed.into_iter().map(string).collect::<Option<_>>()?,
         runpath: match runpath.or(rpath) {
-            Some(at) => string(at)?.split(|&b| b == b':').collect(),
+            Some(at) => string(at)?.split(|&b| b == b':').map(<[u8]>::to_vec).collect(),
             None => Vec::new(),
         },
         rpath: runpath.is_none() && rpath.is_some(),
     })
+}
+
+/// The NUL-terminated string at `at`, which ends before `end`.
+fn string(object: &(impl Ranges + ?Sized), at: usize, end: usize) -> Option<Vec<u8>> {
+    let room = end.checked_sub(at)?;
+    let mut length = room.min(256);
+    loop {
+        let bytes = object.range(at, length)?;
+        if let Some(nul) = bytes.iter().position(|&b| b == 0) {
+            return Some(bytes[..nul].to_vec());
+        }
+        if length == room {
+            return None;
+        }
+        length = room.min(length * 2);
+    }
 }

@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-file-ranges.workspace = true
 bald-script-claim.workspace = true
 bald-par.workspace = true
 bald-elf-abi.workspace = true
@@ -23,7 +24,6 @@ bald-chroot.workspace = true
 bald-input-cache-fingerprint.workspace = true
 bald-input-types.workspace = true
 bald-elf-image-headers.workspace = true
-memmap2.workspace = true
 bald-args-diagnostics.workspace = true
 bald-layout-bin-names.workspace = true
 bald-script-sections.workspace = true

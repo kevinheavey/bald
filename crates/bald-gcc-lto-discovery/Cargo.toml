@@ -9,12 +9,12 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-file-ranges.workspace = true
 anyhow.workspace = true
 bald-default-cache.workspace = true
 bald-env.workspace = true
 bald-binary-read.workspace = true
 bald-elf-abi.workspace = true
-memmap2.workspace = true
 bald-llvm-irsymtab.workspace = true
 bald-llvm-locate.workspace = true
 
