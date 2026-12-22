@@ -192,6 +192,7 @@ import LinkReferenceDynamicTlsActions
 import LinkReferenceDynamicTlsRtti
 import LinkReferenceDynamicVirtualPath
 import LinkReferenceDynamicCatchPlacement
+import LinkReferenceDynamicSingleBase
 import LinkReferenceDynamicSearchProofs
 import LinkReferenceDynamicVtableProofs
 import LinkReferenceDynamicSharedLanguageProofs
@@ -603,6 +604,7 @@ run_cmd do
     ``LinkReference.Dynamic.Rtti.Mangled.intern,
     ``LinkReference.Dynamic.Rtti.Mangled.backward, ``LinkReference.Dynamic.Rtti.Mangled.construction,
     ``LinkReference.Dynamic.RuntimeCompare.Unwind.loadedName, ``LinkReference.Dynamic.RuntimeCompare.Unwind.sameType,
+    ``LinkReference.Dynamic.Rtti.singleBase,
     ``LinkReference.Dynamic.Rtti.finite, ``LinkReference.Dynamic.Rtti.accepted,
     ``LinkReference.Dynamic.Libc.classDescriptor, ``LinkReference.Dynamic.Libc.classHandler,
     ``LinkReference.Dynamic.Libc.baseHandler, ``LinkReference.Dynamic.Libc.adjustment,

@@ -219,8 +219,12 @@ def compatible (ds : List Node) (ns : List Name) (flags : Nat) :=
   let bits := hierarchy ds ns
   bits == flags || (flags == 3 && bits == 2 && conservative ds ns)
 
+/-- Only __vmi_class_type_info stores the hierarchy bits. A compact
+single-base descriptor can derive from a class with repeated or
+shared ancestors. Its pointer at offset 16 is the base, not a header. -/
 def verified (ds : List Node) (d : Node) :=
-  (ancestry ds ds.length d.name).any fun ns => compatible ds ns d.flags
+  (ancestry ds ds.length d.name).any fun ns =>
+    if shape d.parents < 2 then d.flags == 0 else compatible ds ns d.flags
 
 def retained (ds : List Node) :=
   ds.filter fun d => find ds d.name == some d

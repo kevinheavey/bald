@@ -284,9 +284,19 @@ PC minus its load bias recovers precisely the ranges covering that
 PC after rebasing. No unwind program header is emitted without records.
 
 Build the dynamic front end as in [dynamic ELF output](link-dynamic.md).
-Run both replays on x86-64 Linux with glibc 2.34 or later.
+For the C++ and Rust handler replays below, include both personality
+drivers in the same build. On x86-64 Linux with glibc 2.34 or later,
+the following commands build the tools and run the shared-library
+and libc replays. The full dynamic suite in
+[`scripts/check-relr-proof.sh --dynamic`](../scripts/check-relr-proof.sh)
+also runs the individual tests below.
 
 ```sh
+export LEAN_PATH="$(mktemp -d)"
+cargo build --locked -p bald-elf --no-default-features
+(cd verification && python3 ../scripts/compile-lean.py --deps \
+    --exe LinkReferenceDynamicMain --exe LinkReferenceDynamicCatchReplay \
+    --exe LinkReferenceDynamicRustPersonalityReplay --exe DynTlsLocalReplay DynCheck DynAuditAll)
 python3 verification/link_reference_unwind.py "$LEAN_PATH/LinkReferenceDynamicMain" --shared --bald target/debug/bald-elf
 python3 verification/link_libc.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
 ```
@@ -491,6 +501,7 @@ python3 verification/link_libc_types.py "$LEAN_PATH/LinkReferenceDynamicMain" --
 python3 verification/link_libc_mixed.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
 python3 verification/link_libc_cxx_objects.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
 python3 verification/link_libc_throw.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf --clang clang
+python3 verification/link_libc_builtin.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf --clang clang
 python3 verification/link_libc_exception_ptr.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf --clang clang
 python3 verification/link_libc_inline.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf --clang clang
 python3 verification/link_libc_rtti.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf --clang clang
@@ -811,8 +822,9 @@ enclosing subobject. Construction displacements are checked against
 its position in the complete object, including negative adjustments.
 The [layout proof](../verification/LinkReferenceDynamicVtableProofs.lean)
 shows that every pair of paths to the same subobject gives the same
-byte position. Repeated virtual targets require the diamond bit. Clang can
-also mark a repeated ordinary ancestor within that shared base.
+byte position. In a VMI descriptor repeated virtual targets require
+the diamond bit. Clang can also mark a repeated ordinary ancestor
+within that shared base.
 
 For independently placed programs the [table comparison](../verification/LinkReferenceDynamicRuntimeVtables.lean)
 follows GOT loads and direct LEAs to the selected table or descriptor.
@@ -851,6 +863,8 @@ The same cases run with packed relative relocations.
 
 ```sh
 python3 verification/link_libc_vmi.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf --clang clang
+python3 verification/link_libc_displaced.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf --clang clang
+python3 verification/link_libc_repeated.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf --clang clang
 ```
 
 ### Class handler selection
@@ -862,6 +876,14 @@ and exactly one subobject identity across all paths. In particular,
 a private second copy makes a public copy ambiguous. A private path
 to the same virtual base leaves a public conversion available. An
 unknown thrown type or incomplete traversal produces a separate error.
+
+A compact `__si_class_type_info` stores one public base pointer at
+offset 16. It has no hierarchy flags, even if the base contains
+several copies of an ancestor or a virtual diamond. The validator
+checks each VMI header on the descriptor that owns it.
+[The single-base proof](../verification/LinkReferenceDynamicSingleBase.lean)
+shows that descending a public edge preserves the ancestor selection
+and prepends that edge to a successful path.
 
 [The proofs](../verification/LinkReferenceDynamicCatchProofs.lean)
 show that a successful traversal enumerates exactly the reachable paths.
@@ -879,8 +901,10 @@ The selected path describes the conversion for one typed catch.
 and compares conversion results with GCC and Clang handlers. It
 exercises exact types, unrelated types, mixed-access diamonds in both
 orders, a fixed base within a shared base and distinct copies reached
-through private and public edges. Native controls check the observed
-value and TLS cleanup in the executable and across a DSO boundary.
+through private and public edges. It also checks single-base classes
+above each kind of hierarchy and rejects corrupt flags in the
+underlying VMI descriptors. Native controls check the observed value
+and TLS cleanup in the executable and across a DSO boundary.
 
 ### Searching a C++ action chain
 
@@ -916,6 +940,13 @@ Reversing the handlers for `const int*` and `void*` changes the first
 match for both an `int*` and a thrown `nullptr`. The test checks the
 nine distinct selectors, shared pad and cleanup effect with GCC and
 Clang at two optimization levels.
+
+```sh
+ref="$LEAN_PATH/LinkReferenceDynamicMain"
+replay="$LEAN_PATH/LinkReferenceDynamicCatchReplay"
+python3 verification/link_libc_catch.py "$ref" "$replay" --bald target/debug/bald-elf --clang clang
+python3 verification/link_libc_search.py "$ref" "$replay" --bald target/debug/bald-elf --clang clang
+```
 
 ## Exceptions in shared libraries
 
@@ -1064,6 +1095,11 @@ flag at a selected frame and checks the installed PC,
 exception pointer and zero selector. Additional small tables exercise
 linked actions, skipped negative filters and gaps. Malformed records
 are rejected before invoking libstd.
+
+```sh
+python3 verification/link_rust_personality.py "$LEAN_PATH/LinkReferenceDynamicMain" \
+    "$LEAN_PATH/LinkReferenceDynamicRustPersonalityReplay" --bald target/debug/bald-elf
+```
 
 ### Rust panics across codegen units
 

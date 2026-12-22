@@ -75,8 +75,9 @@ theorem accepted (ok : validate ds = .ok keep) :
     keep = retained ds ∧
     (∀ x ∈ ds, ∃ y ∈ keep, y.name = x.name ∧ y.parents = x.parents) ∧
     (∀ x ∈ ds, ∃ ns, Tree keep keep.length x.name ns ∧
-      (hierarchy keep ns = x.flags ∨
-        x.flags = 3 ∧ hierarchy keep ns = 2 ∧ conservative keep ns = true)) := by
+      (if shape x.parents < 2 then x.flags = 0 else
+        hierarchy keep ns = x.flags ∨
+          x.flags = 3 ∧ hierarchy keep ns = 2 ∧ conservative keep ns = true)) := by
   unfold validate at ok
   obtain ⟨_,check,ok⟩ := bind_read ok
   obtain ⟨_,ends,ok⟩ := bind_read ok
@@ -97,7 +98,10 @@ theorem accepted (ok : validate ds = .ok keep) :
     have h := List.all_eq_true.mp (checked ends) x mem
     cases he : ancestry (retained ds) (retained ds).length x.name with
     | none => simp [verified,he] at h
-    | some ns => exact ⟨ns,finite he,by simpa [verified,compatible,he,and_assoc] using h⟩
+    | some ns =>
+      refine ⟨ns,finite he,?_⟩
+      by_cases compact : shape x.parents < 2 <;>
+        simpa [verified,compatible,he,compact,and_assoc] using h
 
 /-- Every fixed route in the retained graph leads to its full sum
 of offsets. Multiple routes must retain distinct subobject identities
