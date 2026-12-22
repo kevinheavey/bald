@@ -752,7 +752,7 @@ reference_model() (
     mkdir "$out/reference"
     cd "$v"
     PATH="$(dirname "$lean"):$PATH" LEAN_PATH="$out/reference" \
-        python3 "$root/scripts/compile-lean.py" --deps LinkReferenceProofs LinkHistoryOperands LinkHistorySections LinkPatchEvidence LinkPatchLaunch LinkRetainedHistory LinkGuardHistory LinkHistoryArchProofs
+        python3 "$root/scripts/compile-lean.py" --deps LinkReferenceProofs LinkHistoryOperands LinkHistorySections LinkPatchEvidence LinkPatchQueue LinkRetainedHistory LinkGuardHistory LinkHistoryArchProofs
 )
 
 # Translate the complete validated field operation, including the
@@ -1010,12 +1010,41 @@ reference_check() (
     target_check
 )
 
+# Keep the commit projection separate from the generated headers control
+# module, which selects different functions from the same Rust crate.
+patch_mutation() (
+    mkdir "$out/mutation"
+    cd "$out/mutation"
+    export LEAN_PATH="$PWD:$out/windows:$out/fields:$out/comparisons:$out/reference:$libs"
+    frontend --ullbc --dest-file "$PWD/bald_output_patch.ullbc" \
+        -- --locked -p bald-output-patch --lib --no-default-features
+    "$aeneas" -backend lean -lean-control -dest . \
+        -control-function 'commit={bald_output_patch::PatchImage*}::commit' -control-data commit \
+        -control-function 'fill=commit::{impl * for *::commit::{closure#1}*}::call' -control-data fill \
+        bald_output_patch.ullbc
+    cp "$src"/LinkMutation*.lean .
+    local modules=(Control_bald_output_patch LinkMutationMachine LinkMutationValues
+        LinkMutationCalls LinkMutationStart LinkMutationIteration LinkMutationFinish
+        LinkMutationChecks LinkMutationWrites LinkMutationQueue)
+    if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
+        echo "Unexpected declaration in the patch commit proof" >&2
+        exit 1
+    fi
+    local m thm
+    for m in "${modules[@]}"; do compile "$m.lean"; done | tee mutation.log
+    for thm in Commit.decoded execute unique mapped; do
+        grep -Fxq "'LinkPatch.Mutation.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" mutation.log
+    done
+    echo "Extracted Rust patch commit agrees with the predicted mapping and dirty ranges"
+)
+
 # Patch proofs need the standalone model, but no freshly translated writer.
 reference_patches() {
     reference_model
     patch_fields
     patch_comparisons
     patch_windows
+    patch_mutation
     patch_cuts
 }
 

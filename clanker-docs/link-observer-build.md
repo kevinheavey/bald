@@ -502,6 +502,30 @@ when validation preserves the selected windows with no slot extension.
 It assumes the normal iterator, destructor, sort and Rayon contracts,
 immutable inputs, available memory and the streaming copy primitive.
 
+[The commit proof](../verification/aeneas/LinkMutationQueue.lean)
+follows the caller of `parallel_windows` inside Rust's
+`PatchImage::commit`. It checks the no-build-ID, equal-slot window
+path. The [control projection](../verification/aeneas/LinkMutationStart.lean)
+checks the empty return, optional spare release, staging failure and
+successful submission of the same mapping and operations.
+[Both loops](../verification/aeneas/LinkMutationIteration.lean)
+distinguish an already handled window from one that still needs its
+serial copy. The refill closure returns immediately at equal endpoints.
+Both branches append the output and slot ranges to the dirty list.
+The second loop skips windows. Closing the mapping precedes the
+timestamp attempt, whose failure returns an error.
+
+[For a successful mutation](../verification/aeneas/LinkMutationWrites.lean)
+Lean derives the unique bytes, branch and ordered dirty ranges for
+each permitted enumeration of the forecast. The range vector has
+capacity for twice the number of operations plus one, using a bound of
+twice the file size plus one on host arithmetic. The proof interprets
+the extracted calls and branches, with ordinary drops, successful
+allocation, stage, mapping, prefetch, vectors, iterators and time
+services supplied by their contracts. [Fourteen controls](../verification/aeneas/LinkMutationChecks.lean)
+perturb the actual operands and edges. Publication and recovery after
+the write are separate [transaction questions](link-transaction.md).
+
 With `--parallel`, [the fixture](../verification/link_parallel_history.py)
 links 65 live objects so the fast path has a worker pool. Each of 32
 contributions holds a different unaligned relocated pointer between
