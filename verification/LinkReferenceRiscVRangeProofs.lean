@@ -145,6 +145,34 @@ theorem continuation (c : Change) (cs : List Change)
     List.map_cons,List.sum_cons,Change.extra]
   omega
 
+/-- No inline edit can change the length of a literal frame range.
+A guarded reservation before or after the section translates the two
+endpoints by the same amount, even in a mixed plan. -/
+theorem fixed_range {p : InputPlan} {f : Frame.Record} (cs : List Change)
+    (slots : List Island.Slot) (live : f ∈ p.frames) (order : f.first ≤ f.stop)
+    (literal : f.updates.any (·.offset == 12) = false) :
+    let move := fun x => Island.move slots f.code (shiftBy (inlineRows p cs) f.code x)
+    move f.stop - move f.first = f.stop - f.first := by
+  let before := fun (n : Nat) (c : Change) =>
+    c.site.owner == f.code && decide (c.site.offset + c.site.width ≤ n)
+  have eq : (inlineRows p cs).filter (before f.stop) =
+      (inlineRows p cs).filter (before f.first) := by
+    apply List.filter_congr
+    intro c mem
+    have free := (List.mem_filter.mp (List.mem_filter.mp mem).1).2
+    simp only [movable,Bool.and_eq_true,bne_iff_ne,Bool.not_eq_true',List.any_eq_false] at free
+    have outside := free.2 f live
+    by_cases h : c.site.owner = f.code
+    · simp [Frame.fixed,literal,h] at outside
+      have nz := free.1
+      simp [before,h]
+      omega
+    simp [before,beq_eq_false_iff_ne.mpr h]
+  dsimp only [before] at eq
+  dsimp only [Island.move,shiftBy]
+  rw [eq]
+  omega
+
 theorem implicit_edge {move size start delta} (ok : unchanged move size start delta) :
     (↑(move start) : Int) + delta = ↑(move (↑start + delta).toNat) := by
   exact (of_decide_eq_true ok).2.2.symm

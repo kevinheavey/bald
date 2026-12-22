@@ -119,6 +119,7 @@ run_cmd do
       ``RiscV.exact_search, ``RiscV.complete, ``RiscV.globally_optimal,
       ``RiscV.Far.aligned, ``RiscV.Far.sequence, ``RiscV.Far.emitted,
       ``RiscV.Expand.full_test, ``RiscV.Expand.inverse_branch, ``RiscV.Expand.inverse_cb,
+      ``RiscV.Expand.fixed_range,
       ``RiscV.Expand.continuation, ``RiscV.Expand.implicit_edge, ``RiscV.Expand.island_delta,
       ``RiscV.forecast_widths, ``RiscV.width_search,
       ``OutputTables.abi_names, ``OutputTables.abi_length, ``OutputTables.abi_shoff,

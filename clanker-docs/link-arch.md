@@ -591,10 +591,17 @@ with the code. It preserves alignment before rerunning relaxation.
 When an unrelocated PC-relative reference could cross the insertion,
 a [guarded island](../verification/LinkReferenceRiscVIsland.lean)
 at a section edge can keep the original instructions together. The
-caller and island offsets follow subsequent width changes. The
-[proofs](../verification/LinkReferenceRiscVRangeProofs.lean)
+caller and island offsets follow subsequent width changes.
+
+A transfer inside a fixed unwind range must also use an island. A
+different call in the same contribution can grow in place. The planner
+moves the island request past that growth and checks the final placement.
+The [frame tests](../verification/link_arch_rv_frame_ranges.py) compare
+both kinds of frame with the function symbol and check the CFA advance
+when the return address moves. The [proofs](../verification/LinkReferenceRiscVRangeProofs.lean)
 cover test inversion, registers, continuation offsets, the guarded
-branch displacement and reading the far sequence from the final ELF.
+branch displacement, fixed frame lengths and reading the far sequence
+from the final ELF.
 The [tests](../verification/link_arch_rv_range.py) exercise both
 directions, both outcomes, mixed relaxation, preserved raw branches,
 returning calls and damage to the instructions and pointer.
