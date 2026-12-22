@@ -123,7 +123,6 @@ structure Import where
   optional : Bool
   deriving DecidableEq, Repr, Inhabited
 
-deriving instance Hashable for Origin
 deriving instance Hashable for Import
 
 /-- A library's number in `n` bits. The highest fifteen are special. -/
@@ -245,7 +244,7 @@ def slotOf (f : Format) (imports : Imports) (p : Pointer) : Result Slot :=
 def place (f : Format) (imports : Imports) (s : Region) (p : Pointer) : Result (Nat × Slot) := do
   require (s.address ≤ p.address && p.address+8 ≤ s.address+min s.size s.stored)
     s!"the pointer at {p.address} is not stored in the file"
-  require (!p.delayed) "a chain has no delayed pointers"
+  require (p.stage = .start) "a chain fills in every pointer at the start"
   return (s.offset+(p.address-s.address),← slotOf f imports p)
 
 def unplace (f : Format) (imports : Array Import) (s : Region) : Nat × Slot → Result Pointer
@@ -255,7 +254,7 @@ def unplace (f : Format) (imports : Array Import) (s : Region) : Nat × Slot →
         | some i => .ok (.bind i.origin i.name (slot.addend+i.addend) i.optional)
         | none => .error s!"there is no import {slot.value}"
       else .ok (.rebase (f.origin+slot.value))
-    return ⟨s.address+(p-s.offset),word,slot.auth,slot.high,false⟩
+    return ⟨s.address+(p-s.offset),word,slot.auth,slot.high,.start⟩
 
 /-! Chains -/
 

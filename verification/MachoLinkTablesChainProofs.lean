@@ -126,9 +126,9 @@ theorem importsIn_ok (h : importsIn r = .ok (kind,t)) :
 /-! Pointers -/
 
 theorem unplace_place (h : place f imports s p = .ok x) : unplace f imports.all s x = .ok p := by
-  simp only [place,bind_ok,require_ok,pure_ok,Bool.and_eq_true,decide_eq_true_eq,Bool.not_eq_true'] at h
+  simp only [place,bind_ok,require_ok,pure_ok,Bool.and_eq_true,decide_eq_true_eq] at h
   obtain ⟨_,⟨_,_⟩,_,now,slot,hs,rfl⟩ := h
-  obtain ⟨address,word,auth,high,delayed⟩ := p
+  obtain ⟨address,word,auth,high,stage⟩ := p
   simp only at *
   subst now
   have back : s.address+(s.offset+(address-s.address)-s.offset) = address := by omega

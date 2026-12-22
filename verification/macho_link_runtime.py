@@ -211,32 +211,8 @@ class Image:
         return bytes(self.data)
 
 
-def pointers(path):
-    """What dyld fills in, from llvm-objdump."""
-    image = Image(path.read_bytes())
-    lines = []
-    if 0x80000034 in image.commands:
-        for line in run("llvm-objdump", "--macho", "--dyld-info", path).stdout.splitlines():
-            row = line.split()
-            if len(row) > 6 and row[4] == "bind":
-                lines.append(f"bind {int(row[2], 16)} {int(row[5], 16)} {row[7]}")
-            elif len(row) > 5 and row[4] == "rebase":
-                lines.append(f"rebase {int(row[2], 16)} {int(row[5], 16)}")
-    else:
-        for line in run("llvm-objdump", "--macho", "--rebase", path).stdout.splitlines():
-            row = line.split()
-            if len(row) == 4 and row[3] == "pointer":
-                a = int(row[2], 16)
-                lines.append(f"rebase {a} {image.u64(image.at(a))}")
-        for line in run("llvm-objdump", "--macho", "--bind", path).stdout.splitlines():
-            row = line.split()
-            if len(row) > 6 and row[3] == "pointer":
-                lines.append(f"bind {int(row[2], 16)} {row[4]} {row[6]}")
-    return "\n".join(lines) + "\n"
-
-
-def check(path, dyld, *options):
-    result = run(CHECKER, path, dyld, *options, ok=False)
+def check(path, *options):
+    result = run(CHECKER, path, *options, ok=False)
     if result.returncode:
         return None, result.stderr
     rows = [line.split(" ") for line in result.stdout.splitlines()]
@@ -424,9 +400,7 @@ def main():
 
         def verify(path, arch, inputs):
             """Check an image and compare it. Return how many functions were compared, and the kinds of page."""
-            dyld = path.with_suffix(".pointers")
-            dyld.write_text(pointers(path))
-            report, text = check(path, dyld, *(["--signed"] if arch == "arm64" else []))
+            report, text = check(path, *(["--signed"] if arch == "arm64" else []))
             assert report, text
             kinds = compare_tools(path, report)
             return compare_objects(path, [a for a in inputs if a.suffix == ".o"], report, arch), kinds
@@ -491,7 +465,7 @@ def main():
             image.data[q:q + 16] = b"__unwind_gone".ljust(16, b"\0")
             file = path.with_name("frames-only")
             file.write_bytes(image.sign())
-            report, text = check(file, path.with_suffix(".pointers"))
+            report, text = check(file)
             assert report, text
             rows = {int(r[0]): int(r[1]) - int(r[0]) for r in report["unwind"]}
             assert rows == {a: n for a, (n, _) in frames(path).items()} and len(rows) > 1, f"{path}: {rows}"
@@ -507,27 +481,26 @@ def main():
         images += [f.result() for f in rusts + edits]
 
         def reject(job):
-            path, dyld, name, data, reason = job
+            path, name, data, reason = job
             file = path.parent / f"damaged-{path.name}-{name}".replace(" ", "-").replace("'", "")
             file.write_bytes(data)
-            report, text = check(file, dyld)
+            report, text = check(file)
             file.unlink()
             assert not report, f"{path}: accepted a wrong {name}"
             assert reason in text, f"{path}: {name}: {text}"
         jobs = []
         for path, arch in small:
-            dyld = path.with_suffix(".pointers")
             image = Image(path.read_bytes())
             for name, change, reason in damages(image):
                 broken = Image(image.data)
                 change(broken.data)
-                jobs.append((path, dyld, name, broken.sign(), reason))
+                jobs.append((path, name, broken.sign(), reason))
             if arch == "arm64":
                 for name, p, reason in signature_damages(image):
                     broken = bytearray(image.data)
                     broken[p] ^= 1
-                    jobs.append((path, dyld, name, bytes(broken), reason))
-                jobs.append((path, dyld, "appended byte", bytes(image.data) + b"\0", "data after the signature"))
+                    jobs.append((path, name, bytes(broken), reason))
+                jobs.append((path, "appended byte", bytes(image.data) + b"\0", "data after the signature"))
         list(pool.map(reject, jobs))
     print(f"accepted {len(images)} images and rejected {len(jobs)} damaged ones")
 

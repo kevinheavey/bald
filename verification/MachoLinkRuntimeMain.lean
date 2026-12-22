@@ -1,27 +1,16 @@
+import MachoLinkImageRead
 import MachoLinkRuntime
 
 /-! Check the runtime tables of a Mach-O image and print them.
 
-    MachoLinkRuntimeMain IMAGE POINTERS [--signed]
+    MachoLinkRuntimeMain IMAGE [--signed]
 
-POINTERS lists what dyld fills in, one `rebase ADDRESS TARGET` or
-`bind ADDRESS ADDEND NAME` per line. It stands in for the image checker,
-which is to read them from the image. --signed rejects an image without a
+The image checker's reader says what dyld fills in. --signed rejects an image without a
 signature, as the kernel does for arm64. `--sha256 FILE` prints a hash. -/
 open CoreLink MachoLink MachoLink.Runtime
 
 private def hex (b : ByteArray) : String :=
   String.join (b.toList.map fun c => let s := String.ofList (Nat.toDigits 16 c.toNat); if s.length < 2 then "0" ++ s else s)
-
-private def pointer (line : String) : Result Pointer :=
-  match (line.splitOn " ").filter (· ≠ "") with
-  | ["rebase",a,v] => match a.toNat?, v.toNat? with
-    | some a, some v => .ok ⟨a,.rebase v,none,0,false⟩
-    | _, _ => .error s!"invalid pointer: {line}"
-  | ["bind",a,n,name] => match a.toNat?, n.toInt? with
-    | some a, some n => .ok ⟨a,.bind .flat name n false,none,0,false⟩
-    | _, _ => .error s!"invalid pointer: {line}"
-  | _ => .error s!"invalid pointer: {line}"
 
 private def shown (x : Option Nat) : String := (x.map toString).getD "-"
 
@@ -39,12 +28,12 @@ def main : List String → IO UInt32
   | ["--sha256",path] => do
     IO.println (hex (Sha.sha256 (← IO.FS.readBinFile path)))
     return 0
-  | image :: pointers :: rest => do
+  | image :: rest => do
     let b ← IO.FS.readBinFile image
-    let lines := ((← IO.FS.readFile pointers).splitOn "\n").filter (· ≠ "")
     let result : Result (List String) := do
       require (rest.isEmpty || rest == ["--signed"]) "unknown option"
-      let ⟨c,_⟩ ← check b (← lines.mapM pointer)
+      let v ← Image.read b
+      let ⟨c,_⟩ ← check b (v.pointers.toList.filter (·.stage == .start))
       require (rest.isEmpty || c.signature.isSome) "unsigned image"
       return report c b
     match result with
@@ -55,5 +44,5 @@ def main : List String → IO UInt32
       IO.eprintln s!"{image}: {e}"
       return 1
   | _ => do
-    IO.eprintln "usage: MachoLinkRuntimeMain IMAGE POINTERS [--signed]"
+    IO.eprintln "usage: MachoLinkRuntimeMain IMAGE [--signed]"
     return 2

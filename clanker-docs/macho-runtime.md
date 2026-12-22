@@ -44,9 +44,8 @@ anyway without harm. The check skips them, but rejects one that a symbol names.
   unwind program is the one from the object file. It reports both, and the
   test compares them with the objects.
 - It does not interpret unwind programs or read the contents of exception tables.
-- `MachoLinkRuntimeMain` takes the pointers in a text file. The image checker
-  of [stream 27](lean-linker-roadmap.md#mach-o-streams-26-to-31) should supply
-  them. `Contents.view` fills in this checker's fields of the shared `View`.
+- `MachoLinkRuntimeMain` takes the pointers from the reader of the
+  [image checker](macho-image-check.md). It does not run that check. `Contents.view` fills in this checker's fields of the shared `View`.
 - An unsigned image is accepted unless `--signed` is given. The kernel refuses
   one on arm64.
 - `__unwind_info` rows have no end in `View.unwind`. `Compact.Row` has one.

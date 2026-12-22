@@ -286,7 +286,8 @@ the reference: `lld-link` and `ld.lld` for PE, `wasm-ld` and `ld64.lld`.
 
 **Now:** the [PE reader and table writers](link-pe.md), the
 [PE relocations](pe-relocations.md), the [checker for PE runtime
-tables](pe-runtime.md), the [Mach-O reader](macho-link.md) and the writers of
+tables](pe-runtime.md), the [Mach-O reader](macho-link.md), the [checker for
+Mach-O images](macho-image-check.md) and the writers of
 [WebAssembly](link-wasm.md) and [Mach-O tables](macho-tables.md) are finished. For
 the rest, only shared types exist, in `CoreLink.lean`, `PeLink*.lean`,
 `WasmLink*.lean` and `MachoLink*.lean` under `verification/`. The other input types
@@ -380,7 +381,7 @@ runner, so 31 should prepare tests that run there in one command.
 | Stream | Owns | Work | Done when |
 | --- | --- | --- | --- |
 | 26 Reader | `MachoLinkInput`, `MachoLinkRead*` | Finished: [what it reads](macho-link.md#reading-files) | |
-| 27 Image checker | `MachoLinkView`, `MachoLinkImage*` | Load commands, segments, chained fixups, older dyld opcodes, export trie, symbol table | A proved check accepts LLD and Bald images and rejects damaged ones |
+| 27 Image checker | `MachoLinkView`, `MachoLinkImage*` | **Finished.** [A proved check](macho-image-check.md) of load commands, segments, chained fixups, older dyld opcodes, the export trie and the symbol table | |
 | 28 Runtime checker | `MachoLinkRuntime*` | **Finished.** [A proved check](macho-runtime.md) of compact unwind, `__eh_frame`, thread-locals, function starts and the code signature. It takes dyld's pointers from 27 | A proved check accepts LLD and Bald images and rejects damaged ones, including every page hash |
 | 29 Relocations | `MachoLinkReloc*` | Formula and encoding of each type on arm64 and x86-64, with paired records and GOT relaxation | As 17 |
 | 30 Tables | `MachoLinkTables*` | **Finished.** [Writers and readers](macho-tables.md) of chained fixups, the export trie, stubs, unwind info and an ad-hoc signature. The readers also accept what LLD and Bald write, so 27 can use them | As 24 |
