@@ -7,10 +7,10 @@ same prior file. The resulting operations run in producer order. -/
 namespace LinkPatch.Scan
 open Aeneas Aeneas.Std Result Relr Relr.Elf Relr.Store LinkHistoryNative
 
-def tag (p : Request) (n : Std.Usize) (answer : PatchPolicy.Comparison) :=
+def tag (p : Request) (n : Std.Usize) (answer : PatchPolicy.bald_input_patch_compare.Comparison) :=
   (if p.sec.executable then 3 else 0) + (choice (p.job n) answer).tag
 
-def writesOf (p : Request) (n : Std.Usize) (answer : PatchPolicy.Comparison) :=
+def writesOf (p : Request) (n : Std.Usize) (answer : PatchPolicy.bald_input_patch_compare.Comparison) :=
   (choice (p.job n) answer).writes (p.job n).copy
 
 inductive Trace (old : Block) : List Decision.Source → List Nat → List Write → Prop where

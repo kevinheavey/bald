@@ -20,6 +20,10 @@ structure DynDir where
   needed : List NameBytes
   deriving DecidableEq, Repr
 
+/-- ET_DYN includes both position-independent executables and DSOs.
+DF_1_PIE belongs to the file, independently of its SONAME or path. -/
+def DynDir.pie (d : DynDir) := ((d.ts.lookup 0x6ffffffb).getD 0).testBit 27
+
 structure DynSym where
   name : NameBytes
   info : Nat

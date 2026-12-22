@@ -28,6 +28,7 @@ import LinkReferenceScriptBanks
 import LinkReferencePhysicalProofs
 import LinkReferenceScriptPriority
 import LinkReferenceLoongArchOutput
+import LinkReferenceBranchStubProofs
 import LinkReferencePPC64Proofs
 import LinkReferencePPC64SetupProofs
 import LinkReferencePPC64OmitProofs
@@ -44,6 +45,7 @@ import LinkReferenceScriptDataProofs
 import LinkReferenceAArch64Conditional
 import LinkReferenceAArch64PrefixProofs
 import LinkReferenceAArch64DispatchProofs
+import LinkReferenceInteriorProofs
 import LinkReferenceAArch64PatchProofs
 import LinkReferenceAArch64ReturnProofs
 import LinkReferenceAArch64GotProofs
@@ -146,6 +148,7 @@ run_cmd do
       ``Arch.Infer.PowerShort.observed, ``Arch.Infer.PowerShort.signed_address,
       ``Arch.Infer.PowerSetup.observed, ``Arch.Infer.PowerSetup.unchanged,
       ``PPC64.halves_read, ``PPC64.branch_image, ``PPC64.prefix_image, ``PPC64.entry_byte,
+      ``Arch.BranchStub.power_roundtrip, ``Arch.BranchStub.loong_roundtrip, ``LoongArch.bypass_bound,
       ``LoongArch.branch_read, ``LoongArch.call_read, ``LoongArch.pcaddi_read,
       ``LoongArch.page_read, ``LoongArch.forecasts, ``LoongArch.settled,
       ``LoongArch.transfer_read, ``LoongArch.transfer_image,
@@ -163,6 +166,7 @@ run_cmd do
       ``AArch64.Relax.independent,
       ``AArch64.Prefix.planned, ``AArch64.Prefix.distance,
       ``AArch64.Dispatch.routed, ``AArch64.Dispatch.transfer_read,
+      ``Arch.Interior.Gap.distance, ``AArch64.Interior.nearby, ``AArch64.Interior.sequential,
       ``AArch64.Prefix.ordered, ``AArch64.Prefix.packed,
       ``AArch64.Prefix.contents, ``AArch64.Prefix.guard_image,
       ``AArch64.conditional_image, ``AArch64.Relax.conditional_image,
@@ -311,6 +315,7 @@ run_cmd do
       ``Winning.found, ``symbol_address, ``local_address, ``local_origin, ``local_winner, ``section_target, ``retains_target,
       ``Stripped.audit_iff, ``Stripped.agrees, ``Stripped.addresses, ``Stripped.recovered_base,
       ``Stripped.complete, ``Stripped.link_complete, ``Stripped.path, ``Stripped.necessary, ``Stripped.audit_link_iff,
+      ``LinkObjects.byName_exact, ``LinkObjects.Hints.propagate_indexed,
       ``recovered, ``LinkReference.Hints.Accurate.walk, ``LinkReference.Hints.located,
       ``fieldByte, ``Replays.empty, ``Replays.cons, ``Replays.store, ``Replays.complete,
       ``Selector.append, ``Selector.pending_iff, ``Selector.allocation, ``Selector.storage,

@@ -431,6 +431,17 @@ changes flags or needs a scratch register. The original contribution
 stays contiguous. Both B instructions must fit their signed 26-bit
 word displacements.
 
+When a dispatch branch would overflow, a [local reservation](../verification/LinkReferenceAArch64Interior.lean)
+can put the island immediately before the original test. It is also
+preferred when it saves space over a two-way dispatch. A guard skips
+the reservation on fallthrough. The test stays within 20 bytes of the
+targeting instruction even hundreds of MiB into the section. The
+[proof](../verification/LinkReferenceInteriorProofs.lean) is independent
+of the section size. Reject cuts across literal PC-relative edges,
+unresolved page-relative operands, frames, packed fields or fixed
+addends. Keep the original dispatch for inputs with crossing edges
+when its branches fit.
+
 The [proofs](../verification/LinkReferenceAArch64PrefixProofs.lean)
 cover the retry candidates, preservation of all relocation rows during
 sorting, body extents, original offsets and bytes, and the entry guard
@@ -717,6 +728,13 @@ a [guarded island](../verification/LinkReferenceRiscVIsland.lean)
 at a section edge can keep the original instructions together. The
 caller and island offsets follow subsequent width changes.
 
+If neither end fits, the [interior planner](../verification/LinkReferenceRiscVInterior.lean)
+tries instruction boundaries around the site, implicit branches and
+frame endpoints. It checks the old raw displacements, relocation
+extents, section alignment and fixed references before inserting a
+guarded transfer. Every layout still passes the complete encoder.
+A site with no safe cut or scratch register can still fail.
+
 A transfer inside a fixed unwind range must also use an island. A
 different call in the same contribution can grow in place. The planner
 moves the island request past that growth and checks the final placement.
@@ -775,16 +793,22 @@ pair can become PCADDI, including after bypassing an eligible GOT load.
 Deleting a low instruction requires matching hints on both rows, a
 single register and no interior entry. Optional changes use the
 [shared width search](../verification/LinkReferenceRelaxWidths.lean)
-and recompute ALIGN reservations. The producer tries bypassing all
-eligible GOT pairs and falls back to the indirect layout if needed.
-It does not search partial subsets of LoongArch GOT conversions.
+and recompute ALIGN reservations. The producer maximizes the number
+of hinted GOT bypasses, trying sites in address order. Each subset
+rebuilds the shared slots and runs its own width search. An unreachable
+page can keep its indirect load while nearby addresses use PCADDI.
 
 `--no-relax` keeps the input instruction widths while still removing
 excess ALIGN NOPs. The [audit](../verification/LinkReferenceLoongArchInfer.lean)
 allows a same-width GOT bypass by another linker in either mode. It
-checks every final instruction and retained slot. Out-of-range B16,
-B21 and B26 branches fail. The backend does not generate LoongArch
-range-extension stubs or handle the older stack-machine relocations.
+checks every final instruction and retained slot. With `--extend-branches`, a distant
+B16, B21 or B26 can reach a guarded stub at the end of its input.
+A B preserves registers within B26 range. Beyond that, a call or
+transfer to a function entry can construct the 64-bit address in
+t8 and jump without linking. The original instruction still decides
+the condition and writes the return address. A stub must be within
+reach of the original instruction. Older stack-machine relocations
+remain unsupported.
 
 The [field proofs](../verification/LinkReferenceLoongArchProofs.lean)
 recover the signed immediates and register operands. The
@@ -812,8 +836,19 @@ can skip the callee's TOC setup using the offset encoded in `st_other`.
 The linker checks the offset against the executable input and emits
 the selected function's entry bits alongside its resolved visibility.
 REL24_NOTOC and REL24_P9NOTOC can target functions that need no TOC.
-The backend rejects interworking that needs a stub, out-of-range
-branches, reserved local entries and ELFv1 function descriptors.
+With `--extend-branches`, the [planner](../verification/LinkReferenceBranchRange.lean)
+can relay REL14 through a REL24 branch. For longer calls and NOTOC
+calls into TOC code, the stub constructs the global entry in r12,
+sets CTR and jumps with BCTR, leaving LR intact. A REL24 call into
+a function marked as clobbering r2 saves the TOC at 24(r1). The
+return path must supply a reserved NOP for the restoring LD. Unsafe
+tail calls, reserved local entries and ELFv1 descriptors still fail.
+
+Both backends check the guarded stubs again after layout changes.
+The [field proofs](../verification/LinkReferenceBranchStubProofs.lean)
+recover all 64 target bits. The [execution tests](../verification/link_arch_branch_stubs.py)
+cover both TOC directions, partial-range hops, distant calls and
+damage to the generated fields in named and stripped images.
 
 The first GOT word holds the TOC base, 32 KiB past that word. Place
 input `.toc` words first in the following signed addressing window so
@@ -865,7 +900,11 @@ PIC, Power10, frame selection, damaged instructions and table entries.
 [Frame selection](../verification/LinkReferenceArchFrames.lean)
 accepts the 20-byte `zR` common information entries (CIEs) emitted by
 Clang, Rust and GCC. GNU and LLVM use different alignment factors,
-and GNU RV64 uses version 3. Each frame description entry (FDE) uses
+and GNU RV64 uses version 3. The RV64 reader distinguishes
+`DW_CFA_def_cfa` with offset zero from the `DW_CFA_def_cfa_register`
+and padding byte emitted by GNU Binutils 2.42. The writer preserves
+each encoding and the audit rejects a substitution.
+Each frame description entry (FDE) uses
 a four-byte PC-relative initial address in a local executable section.
 GC first selects code, then keeps only its FDEs. The linker groups them
 under one CIE per format, with new backward references and a final zero

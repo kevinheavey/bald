@@ -190,6 +190,7 @@ import LinkReferenceDynamicGcRuntimeProofs
 import LinkReferenceDynamicPieExportProofs
 import LinkReferenceDynamicGcOrdinaryProofs
 import LinkReferenceDynamicArchivesProofs
+import LinkReferenceDynamicAdmission
 import LinkReferenceDynamicTlsRuntimeProofs
 import LinkReferenceDynamicTlsLibraryProofs
 import LinkReferenceDynamicTlsPublicProofs
@@ -334,12 +335,15 @@ run_cmd do
     ``LinkReference.Dynamic.Compare.sameTarget, ``LinkReference.Dynamic.Compare.sameData,
     ``LinkReference.Dynamic.Batch.Index.lookup_eq, ``LinkReference.Dynamic.Batch.filled_eq,
     ``LinkReference.Dynamic.Fixups.fields_eq, ``LinkReference.Dynamic.dynamicDisplacements_eq,
+    ``LinkReference.Dynamic.sharedLibrary, ``LinkReference.Dynamic.Provider.admitted,
     ``LinkReference.Dynamic.Archives.indexed, ``LinkReference.Dynamic.Archives.physical,
     ``LinkReference.Dynamic.Archives.memberInput, ``LinkReference.Dynamic.Archives.selectedInput,
     ``LinkReference.Dynamic.Archives.drain_eq, ``LinkReference.Dynamic.Archives.extracted,
+    ``LinkReference.Dynamic.Archives.spelling, ``LinkReference.Dynamic.Archives.defaultKeys,
+    ``LinkReference.Dynamic.Archives.liftedSlot, ``LinkReference.Dynamic.Archives.environmentKeys,
     ``LinkReference.Dynamic.GcData.collected,
     ``LinkReference.Dynamic.Pie.reachable, ``LinkReference.Dynamic.Pie.unchanged,
-    ``LinkReference.Dynamic.Pie.kept, ``LinkReference.Dynamic.Pie.copyRows,
+    ``LinkReference.Dynamic.Pie.kept, ``LinkReference.Dynamic.Pie.copyRows, ``LinkReference.Dynamic.Pie.finished,
     ``LinkReference.Dynamic.GcOrdinary.exported, ``LinkReference.Dynamic.GcOrdinary.pin,
     ``LinkReference.Dynamic.GcOrdinary.edge, ``LinkReference.Dynamic.GcOrdinary.collected,
     ``LinkReference.Dynamic.GcOrdinary.strong_iff,
@@ -420,6 +424,7 @@ run_cmd do
     ``LinkReference.Dynamic.RuntimeCompare.Application.PrivateTls.sameByte,
     ``LinkReference.Dynamic.RuntimeCompare.Application.PrivateTls.sameUse,
     ``LinkReference.Dynamic.RuntimeCompare.Application.PrivateTls.changedModel,
+    ``LinkReference.Dynamic.RuntimeCompare.Application.PrivateTls.callbackUse,
     ``LinkReference.Dynamic.RuntimeCompare.Application.sameLookup,
     ``LinkReference.Dynamic.RuntimeCompare.Application.Initializers.sameCallbacks,
     ``LinkReference.Dynamic.RuntimeCompare.Application.Initializers.installed,
@@ -431,6 +436,9 @@ run_cmd do
     ``LinkReference.Dynamic.RuntimeCompare.Application.Routines.privateRow,
     ``LinkReference.Dynamic.RuntimeCompare.Application.Routines.privatePair,
     ``LinkReference.Dynamic.RuntimeCompare.Application.Routines.checkedResolver,
+    ``LinkReference.Dynamic.RuntimeCompare.Application.Routines.checkedTrap,
+    ``LinkReference.Dynamic.RuntimeCompare.Application.Routines.plainByte,
+    ``LinkReference.Dynamic.RuntimeCompare.Application.Routines.sameTrap,
     ``LinkReference.Dynamic.RuntimeCompare.Application.Routines.loadedPair,
     ``LinkReference.Dynamic.RuntimeCompare.Application.sameCopy,
     ``LinkReference.Dynamic.RuntimeCompare.Application.bothGot,
@@ -478,6 +486,7 @@ run_cmd do
     ``LinkReference.Dynamic.SharedLanguage.handler, ``LinkReference.Dynamic.SharedLanguage.loaded,
     ``LinkReference.Dynamic.Rtti.loaded, ``LinkReference.Dynamic.Rtti.Loaded.adjustment,
     ``LinkReference.Dynamic.Rtti.Loaded.basePath, ``LinkReference.Dynamic.Rtti.Loaded.decodeBase,
+    ``LinkReference.Dynamic.Rtti.Loaded.access, ``LinkReference.Dynamic.Rtti.Loaded.inaccessible,
     ``LinkReference.Dynamic.Vtables.closed, ``LinkReference.Dynamic.Vtables.diamond,
     ``LinkReference.Dynamic.Rtti.diamond, ``LinkReference.Dynamic.Rtti.Subobject.advanceAt,
     ``LinkReference.Dynamic.Rtti.Loaded.objectPath, ``LinkReference.Dynamic.Libc.virtualHandler,
@@ -1674,6 +1683,7 @@ run_cmd do
     ``Dynamic.Abi.word_exact,
     ``Dynamic.Abi.table_exact,
     ``Dynamic.relocate_compiled, ``Dynamic.Lazy.start_compiled,
+    ``Dynamic.Program.shared, ``Dynamic.Lazy.Group.shared,
     ``Dynamic.Lazy.group_sound,
     ``Dynamic.Lazy.eager_resolved,
     ``Dynamic.Lazy.invoke_sound,
@@ -1723,6 +1733,7 @@ run_cmd do
     ``Dynamic.Namespace.promoted,
     ``Dynamic.Namespace.reused,
     ``Dynamic.Namespace.loaded,
+    ``Dynamic.Namespace.Added.executable,
     ``Dynamic.Namespace.Added.keys,
     ``Dynamic.Namespace.Added.globalOrder,
     ``Dynamic.Namespace.Added.reference,

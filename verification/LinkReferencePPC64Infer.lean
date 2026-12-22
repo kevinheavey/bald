@@ -20,6 +20,10 @@ def power (v : View) (j : Job) (rs : List Fixup) (r : Fixup) (pc : Nat) : Option
   let w ← v.read pc (min r.width 4)
   if control r.code then
     return ↑pc + branchDelta r.code w - ↑(← (skip j r).toOption)
+  if r.code == BranchStub.body || r.code == BranchStub.save then
+    let a := pc + if r.code == BranchStub.save then 4 else 0
+    return ↑(BranchStub.powerTarget (← v.read a 4) (← v.read (a+4) 4)
+      (← v.read (a+12) 4) (← v.read (a+16) 4))
   if r.code == 1 then return w
   if r.code == 26 then return ↑pc + signed w 4294967296
   if r.code == 38 || r.code == 51 then return ↑(← v.read pc 8)

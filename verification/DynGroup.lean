@@ -61,7 +61,7 @@ structure Program (root : Source) (libs : List Source) (dw : Bool := false) wher
   filesRead : files.map Dso.src = libs
   strict : Bool
   rewrites : Rewrites
-  compatible : files.all (fun f => f.src.machine == main.src.machine && f.src.elfType == 3)
+  compatible : files.all (fun f => f.src.machine == main.src.machine && f.src.library f.dir)
   consistent : (main::files).all (namesAgree rewrites)
   order : List NameBytes
   discovery : discover (selectedNode rewrites main) (files.map (selectedNode rewrites)) = .ok order
@@ -82,7 +82,7 @@ def checkProgram (root : Source) (libs : List Source) (rw : Rewrites) (strict : 
     (dw : Bool := false) : Except String (Program root libs dw) := do
   let ⟨main,hm⟩ ← readObject root
   let ⟨files,hf⟩ ← readAll libs
-  if compatible : files.all (fun f => f.src.machine == main.src.machine && f.src.elfType == 3) then
+  if compatible : files.all (fun f => f.src.machine == main.src.machine && f.src.library f.dir) then
     if consistent : (main::files).all (namesAgree rw) then
       match h : discover (selectedNode rw main) (files.map (selectedNode rw)) with
       | .error e => throw e
@@ -135,8 +135,14 @@ theorem same_machine (p : Program root libs dw) {o : Dso} (ho : o ∈ p.objects)
   rcases List.mem_cons.mp (List.mem_filter.mp inside).1 with eq | mem
   · exact ⟨by rw [eq],.inl eq⟩
   · have valid := List.all_eq_true.mp p.compatible o mem
-    simp at valid
-    exact ⟨valid.1,.inr valid.2⟩
+    simp [Source.library] at valid
+    exact ⟨valid.1,.inr valid.2.1⟩
+
+theorem Program.shared (p : Program root libs dw) {o : Dso} (ho : o ∈ p.files) :
+    o.src.elfType = 3 ∧ o.dir.pie = false := by
+  have valid := List.all_eq_true.mp p.compatible o ho
+  simp [Source.library] at valid
+  exact valid.2
 
 /-- The decoded input and every emitted hash table describe the same
 searchable slots. This includes distinct aliases of a single name. -/

@@ -27,6 +27,10 @@ concurrency:
 
 jobs:
   lean:
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [cli, control, reference]
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     container:
@@ -52,12 +56,14 @@ jobs:
         with:
           check-script: scripts/check-aeneas.sh
       - name: Compare ELF CLI decisions with Lean
+        if: matrix.suite == 'cli'
         env:
           RUSTUP_TOOLCHAIN: nightly-2026-11-25
           CARGO_PROFILE_DEV_DEBUG: '0'
         run: |
           python3 verification/cli_replay.py
       - name: Exercise both Aeneas backends on control-flow tests
+        if: matrix.suite == 'control'
         env:
           RUSTUP_TOOLCHAIN: nightly-2026-11-25
         run: |
@@ -66,7 +72,9 @@ jobs:
           export LD_LIBRARY_PATH="$(rustc --print sysroot)/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           tests/lean_control/check.sh
       - name: Check Bald against fresh Aeneas translations
-        run: scripts/check-aeneas.sh "$RUNNER_TEMP/aeneas"
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: scripts/check-aeneas.sh "$RUNNER_TEMP/aeneas" "--$SUITE"
 
   relr:
     runs-on: ubuntu-24.04
@@ -123,14 +131,10 @@ jobs:
       - uses: ./.github/actions/aeneas
         with:
           check-script: scripts/check-relr-aeneas.sh
-      - name: Verify ELF allocation and TLS reservations in both overflow modes
-        run: scripts/check-spans-aeneas.sh "$RUNNER_TEMP/aeneas"
       - name: Verify WebAssembly sections, memory layout and encoders in both overflow modes
         run: scripts/check-wasm-aeneas.sh "$RUNNER_TEMP/aeneas"
       - name: Verify WebAssembly offsets, memory claims and patch recovery in both overflow modes
         run: scripts/check-wasm-reuse-aeneas.sh "$RUNNER_TEMP/aeneas"
-      - name: Verify WebAssembly signature histories in both overflow modes
-        run: scripts/check-wasm-symbols-aeneas.sh "$RUNNER_TEMP/aeneas"
 
   wasm-inputs:
     runs-on: ubuntu-24.04
@@ -161,8 +165,6 @@ jobs:
         run: scripts/check-wasm-width-aeneas.sh "$RUNNER_TEMP/aeneas"
       - name: Verify WebAssembly memory limits and diagnostic order in both overflow modes
         run: scripts/check-wasm-limits-aeneas.sh "$RUNNER_TEMP/aeneas"
-      - name: Verify WebAssembly build-ID options and section headers in both overflow modes
-        run: scripts/check-wasm-identifier-aeneas.sh "$RUNNER_TEMP/aeneas"
 
   wasm-output:
     runs-on: ubuntu-24.04
@@ -223,6 +225,8 @@ jobs:
           check-script: scripts/check-relr-aeneas.sh
       - name: Check WebAssembly option spelling and joined operands
         run: scripts/check-wasm-spelling-aeneas.sh "$RUNNER_TEMP/aeneas"
+      - name: Verify ELF allocation and TLS reservations in both overflow modes
+        run: scripts/check-spans-aeneas.sh "$RUNNER_TEMP/aeneas"
       - name: Verify dense key intervals and update histories in both overflow modes
         run: scripts/check-dense-aeneas.sh "$RUNNER_TEMP/aeneas"
       - name: Verify WebAssembly worker bitmaps and materialization in both overflow modes
@@ -255,8 +259,12 @@ jobs:
       - uses: ./.github/actions/aeneas
         with:
           check-script: scripts/check-relr-aeneas.sh
+      - name: Verify WebAssembly signature histories in both overflow modes
+        run: scripts/check-wasm-symbols-aeneas.sh "$RUNNER_TEMP/aeneas"
       - name: Verify WebAssembly compression coordinates in both overflow modes
         run: scripts/check-wasm-compress-aeneas.sh "$RUNNER_TEMP/aeneas"
+      - name: Verify WebAssembly build-ID options and section headers in both overflow modes
+        run: scripts/check-wasm-identifier-aeneas.sh "$RUNNER_TEMP/aeneas"
       - name: Verify stable WebAssembly data ordering in both overflow modes
         run: scripts/check-wasm-order-aeneas.sh "$RUNNER_TEMP/aeneas"
       - name: Verify WebAssembly archive wrap resolution in both overflow modes

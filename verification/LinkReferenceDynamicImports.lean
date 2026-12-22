@@ -18,6 +18,7 @@ def Import.requirement (i : Import) := i.version.map (i.provider,·)
 def readLibrary (src : Source) : Except String Dso := do
   need (src.machine == 62 && src.elfType == 3) "expected x86-64 shared library"
   let ⟨o,_⟩ ← readLazyObject src
+  need (!o.dir.pie) "executable dependency"
   return o
 
 def versionNameOk (n : Name) :=

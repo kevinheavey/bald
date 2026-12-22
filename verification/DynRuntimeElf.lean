@@ -302,7 +302,7 @@ private def certifyTest (p : Prop) [Decidable p] (msg : String) :
 
 def check (cfg : Config) (root : Image) (files : List Image) :
     Except String (Group cfg root files) := do
-  need (files.all (fun o => o.src.elfType == 3)) "executable dependency"
+  need (files.all (fun o => o.src.library o.dir)) "executable dependency"
   let ⟨names,hd⟩ ← witness (discover (node root) (files.map node))
   let os := ordered (root::files) names
   let ⟨hdso⟩ ← certifyTest (separate os) "overlapping load images"

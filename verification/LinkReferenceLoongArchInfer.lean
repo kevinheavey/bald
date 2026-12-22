@@ -8,6 +8,8 @@ open LinkObjects LinkPlan Relr.Elf LoongArch
 
 def loong (v : View) (rs : List Fixup) (r : Fixup) (pc : Nat) : Option Int := do
   let w ← v.read pc (min 4 r.width)
+  if r.code == BranchStub.body then
+    return ↑(BranchStub.loongTarget w (← v.read (pc+4) 4) (← v.read (pc+8) 4) (← v.read (pc+12) 4))
   if r.code == 1 then return w
   if r.code == 2 then return ↑(← v.read pc 8)
   if r.code == 99 then return ↑pc + signed w (2^32)

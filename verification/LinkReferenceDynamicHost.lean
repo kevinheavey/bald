@@ -72,7 +72,7 @@ def ready (j : Job) (hosts : List Mixed.Image) (os : List Dso) (d : Dso) :=
   let remaining := if hosts.isEmpty && d.dir.soname == j.soname then
       d.rs.filter (!pending j ·)
     else d.rs
-  d.src.machine == 62 && d.src.elfType == 3 && Lazy.respectsRelro policy d &&
+  d.src.machine == 62 && d.src.library d.dir && Lazy.respectsRelro policy d &&
     Lazy.resolverHeader policy d && needsMet true [] os d && Lazy.apart d.rs &&
     applies scope d.mem remaining && (hosts.isEmpty || Lazy.ready policy scope d)
 

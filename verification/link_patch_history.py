@@ -3,6 +3,7 @@ from pathlib import Path
 import struct
 import subprocess
 
+from link_patch_forecast import step
 from lean_replay import lean_command
 from link_history import Elf, History, Trace, caller, provider, require, section
 
@@ -25,15 +26,26 @@ def exercise(h):
     provider(w, "left", "weak", 7)
     provider(w, "right", None, 9)
     h.step("caller seed", 7, weak=True, routes=("full",))
+    counts = []
     for i in range(2):
         toggle(w, i)
-        h.step(f"edit caller {i}", 7, weak=True, routes=("patch",))
+        counts.append(step(h, f"edit caller {i}", 7, weak=True, routes=("patch",)))
     provider(w, "left", "weak", 11)
-    h.step("change provider", 11, weak=True, routes=("patch",))
+    counts.append(step(h, "change provider", 11, weak=True, routes=("patch",)))
     for i in range(2):
         caller(w, i, "target")
-        h.step(f"restore caller {i}", 11, weak=True, routes=("patch",))
-    h.step("unchanged after restore", 11, weak=True, routes=("null",))
+        counts.append(step(h, f"restore caller {i}", 11, weak=True, routes=("patch",)))
+    for i in range(2):
+        toggle(w, i)
+    provider(w, "left", "weak", 13)
+    counts.append(step(h, "both callers and provider", 13, weak=True, routes=("patch",)))
+    for i in range(2):
+        caller(w, i, "target")
+    provider(w, "left", "weak", 11)
+    counts.append(step(h, "restore all three", 11, weak=True, routes=("patch",)))
+    require(all(counts), "missed a changed caller or provider")
+    require(not step(h, "unchanged after restore", 11, weak=True, routes=("null",)), "missed null hit")
+    return sum(counts)
 
 
 def controls(links):
@@ -79,7 +91,8 @@ def windows(root, linker, observed, compare):
     exercise(History(root / "caller-reference", linker, ordinary))
     baseline = root / "caller-manifest"
     baseline.write_text("\n".join(ordinary.links) + "\n")
-    exercise(observed)
+    count = exercise(observed)
+    print(f"Predicted {count} hashed caller and provider writes and one null hit.", flush=True)
     compare(observed.trace.links, baseline)
     controls(observed.trace.links)
     return observed.trace.links

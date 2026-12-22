@@ -201,6 +201,7 @@ check_dynamic_images() {
     python3 verification/link_dynamic_symbolic.py "$out/LinkReferenceDynamicMain" --bald "$linker"
     python3 verification/link_dynamic_weak.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
     python3 verification/link_dynamic_needed.py "$out/LinkReferenceDynamicMain" --bald "$linker"
+    python3 verification/link_dynamic_archives.py "$out/LinkReferenceDynamicMain" --bald "$linker"
     python3 verification/link_dynamic_gc.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
     python3 verification/link_dynamic_arrays.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
     python3 verification/link_dynamic_versions.py "$out/LinkReferenceDynamicMain" --bald "$linker"
@@ -278,6 +279,7 @@ check_dynamic_images() {
     python3 verification/dyn_abi.py --linker "$linker"
     python3 verification/dyn_lazy.py --linker "$linker"
     python3 verification/dyn_namespace.py "$out/LinkReferenceDynamicMain" --bald "$linker"
+    python3 verification/link_dynamic_admission.py "$out/LinkReferenceDynamicMain" --bald "$linker"
     python3 verification/dyn_lifecycle.py --linker "$linker"
     python3 verification/dyn_tls.py --linker "$linker"
     python3 verification/dyn_tls.py --reference "$out/LinkReferenceDynamicMain"
@@ -379,7 +381,8 @@ fi
         replays=(--exe RelrImages --exe RelrRawCheck --exe LinkInputsReplay
                  --exe LinkClosureReplay --exe LinkDemandReplay --exe LinkReplay --exe LinkObservedReplay
                  --exe LinkRetainedReplay --exe LinkGuardReplay --exe LinkGuardRuntimeReplay
-                 --exe LinkParallelReplay --exe LinkHistoryArchReplay --exe LinkHistoryFrameReplay
+                 --exe LinkParallelReplay --exe LinkPatchForecast
+                 --exe LinkHistoryArchReplay --exe LinkHistoryFrameReplay
                  --exe LinkReferenceMain --exe LinkReferenceExtendedOutput --exe LinkCfaReplay)
     fi
     compile_modules "${replays[@]}" RelrCodec RelrHistory RelrPublished RelrScan RelrRefinement RelrDecisions RelrOrder \

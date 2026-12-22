@@ -2,8 +2,8 @@
 # Generate Lean from the workspace with the fork, then verify the contracts
 # also used by the standalone Lean proofs and native replay probes.
 set -euo pipefail
-if (( $# != 1 )) && [[ $# != 2 || ( ${2-} != --cli && ${2-} != --reference ) ]]; then
-    echo "usage: $0 PATH_TO_BUILT_AENEAS_FORK [--cli|--reference]" >&2
+if (( $# != 1 )) && [[ $# != 2 || ( ${2-} != --cli && ${2-} != --control && ${2-} != --reference ) ]]; then
+    echo "usage: $0 PATH_TO_BUILT_AENEAS_FORK [--cli|--control|--reference]" >&2
     exit 2
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -580,11 +580,10 @@ global_assignment() {
     cp "$src"/GlobalFast/{TypesExternal,FunsExternal}.lean GlobalFast/
 }
 
-# Also run in the focused reference job. The local imports below include
-# both translated x86-64 writers.
-target_check() (
+# The target proofs import the freshly checked x86-64 writers, but the
+# independent Rust translations can start before any of those proofs.
+target_extract() (
     cd "$out/fresh"
-    export LEAN_PATH="$PWD:$out:$out/reference:$libs"
     slot_assignment
     contribution_placement
     common_selection
@@ -594,6 +593,11 @@ target_check() (
     occurrence_data
     local_assignment
     global_assignment
+)
+
+target_check() (
+    cd "$out/fresh"
+    export LEAN_PATH="$PWD:$out:$out/reference:$libs"
     local modules=(GlobalSlot/{TypesExternal,Types,FunsExternal,Funs}
         LocalValue/{TypesExternal,Types,FunsExternal,Funs}
         GlobalFast/{TypesExternal,Types,FunsExternal,Funs}
@@ -690,7 +694,7 @@ reference_model() (
     mkdir "$out/reference"
     cd "$v"
     PATH="$(dirname "$lean"):$PATH" LEAN_PATH="$out/reference" \
-        python3 "$root/scripts/compile-lean.py" --deps LinkReferenceProofs LinkHistoryOperands LinkHistorySections LinkPatchEvidence LinkRetainedHistory LinkGuardHistory LinkHistoryArchProofs
+        python3 "$root/scripts/compile-lean.py" --deps LinkReferenceProofs LinkHistoryOperands LinkHistorySections LinkPatchEvidence LinkPatchPredictBounds LinkRetainedHistory LinkGuardHistory LinkHistoryArchProofs
 )
 
 # Translate the complete validated field operation, including the
@@ -721,17 +725,20 @@ patch_fields() (
     echo "Translated field writes agree with the ordered patch program"
 )
 
-# Translate the dispatcher and equality routine, and check the two
-# borrowed scans with the fork's control and data projections.
+# Translate section admission and patch construction together with the
+# comparison dispatcher. Check both borrowed scans as control and data.
 patch_comparisons() (
     mkdir "$out/comparisons"
     cd "$out/comparisons"
     export LEAN_PATH="$PWD:$out/fields:$out/reference:$libs"
     local cargo=(--locked -p bald-input-patch-compare --lib --no-default-features)
-    frontend --start-from crate::compare_output --opaque crate::matches_output --opaque crate::changed_gaps \
+    frontend --start-from crate::inspect --start-from crate::restore \
+        --start-from 'bald_input_patch_spans::union::_::view' \
+        --start-from bald_input_patch_compare::compare_output \
+        --include 'bald_input_patch_spans::union::_::view' --include 'bald_input_patch_compare::compare_output' \
         --include 'bald_input_patch_spans::union::RegularWindows' \
         --include 'bald_input_patch_spans::union::_::len' --include 'bald_input_patch_spans::union::FOUR_BYTE' \
-        --dest-file "$PWD/patch_policy.llbc" -- "${cargo[@]}"
+        --dest-file "$PWD/patch_policy.llbc" -- --locked -p bald-input-cache-patch --lib --no-default-features
     mkdir PatchPolicy
     (cd PatchPolicy && extract ../patch_policy -split-files -impl-namespace -checks -namespace PatchPolicy \
         -lean-external-class PatchPolicy.Scans)
@@ -748,7 +755,8 @@ patch_comparisons() (
     local modules=(PatchPolicy/{Types,FunsExternal,Funs} GapEqual Control_bald_input_patch_compare
         LinkDecisionOperands LinkDecisionControl LinkDecisionChecks LinkDecisionEqual LinkDecisionSlice
         LinkDecisionLoop LinkDecisionVector LinkDecisionInputs LinkDecisionPolicy LinkDecisionSource
-        LinkDecisionHistory)
+        LinkDecisionHistory LinkDecisionAdmission LinkDecisionAssembly LinkDecisionBatch
+        LinkDecisionEncoding)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
         echo "Unexpected declaration in the comparison proof" >&2
         exit 1
@@ -758,6 +766,9 @@ patch_comparisons() (
         --flag=-DwarningAsError=true "${modules[@]}" | tee comparisons.log
     for thm in equal dispatch realize Trace.determined trace publication; do
         grep -Fxq "'LinkPatch.Scan.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" comparisons.log
+    done
+    for thm in examine oversize resize placement select stores compileAll produce fresh encodable forecast; do
+        grep -Fxq "'LinkPatch.Admission.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" comparisons.log
     done
     echo "Extracted Rust comparison decisions agree with publication replay"
 )
@@ -795,13 +806,17 @@ patch_windows() (
     mkdir "$out/windows"
     cd "$out/windows"
     export LEAN_PATH="$PWD:$out/reference:$libs"
+    frontend --start-from crate::split_piece --start-from crate::copy_total --start-from crate::enough_work \
+        --dest-file "$PWD/patch_split.llbc" -- --locked -p bald-output-patch-windows --lib --no-default-features
+    extract patch_split -impl-namespace -checks -namespace PatchSplit
     frontend --ullbc --dest-file "$PWD/bald_output_patch_windows.ullbc" \
         -- --locked -p bald-output-patch-windows --lib --no-default-features
     "$aeneas" -backend lean -lean-control -dest . \
         -control-function "copy=bald_output_patch_windows::copy_window" -control-data copy \
         bald_output_patch_windows.ullbc
     cp "$src"/LinkWindow*.lean .
-    local modules=(Control_bald_output_patch_windows LinkWindowOperands LinkWindowControl
+    local modules=(PatchSplit LinkWindowBudget LinkWindowSplit
+        Control_bald_output_patch_windows LinkWindowOperands LinkWindowControl
         LinkWindowRefines LinkWindowHistory LinkWindowSchedule LinkWindowChecks)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
         echo "Unexpected declaration in the copy window refinement" >&2
@@ -812,15 +827,16 @@ patch_windows() (
     for thm in decoded byte requests_eq publication interleaving replay parallel_publication; do
         grep -Fxq "'LinkPatch.Extracted.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" windows.log
     done
+    for thm in total cutoff split; do
+        grep -Fxq "'LinkPatch.Workers.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" windows.log
+    done
     echo "Extracted Rust window copies agree with publication replay"
 )
 
 # Extract the full dispatcher as ordinary functions, independently
 # of the TLS control-flow checks for the same crate.
-fresh_check() (
-    mkdir "$out/fresh"
+fresh_extract() (
     cd "$out/fresh"
-    export LEAN_PATH="$PWD:$out:$out/reference:$libs"
     # Keep the ordinary static decisions inside the translation. The
     # closures for dynamic places are unreachable when unapplied is absent.
     frontend --start-from crate::apply --include core::mem --include bald_elf_abi::Rela \
@@ -876,6 +892,11 @@ fresh_check() (
     "$aeneas" -backend lean -all-computable -sequential -no-progress-bar -abort-on-error \
         -split-files -impl-namespace -checks -strict-joins -dest Scalar scalar.llbc
     cp "$src"/Scalar/FunsExternal.lean Scalar/
+)
+
+fresh_check() (
+    cd "$out/fresh"
+    export LEAN_PATH="$PWD:$out:$out/reference:$libs"
     cp "$src"/LinkFastScalar.lean .
     cp "$src"/LinkFresh*.lean "$src"/LinkDispatch*.lean .
     local modules=(FreshStore LinkFreshStore LinkFreshInstall LinkFreshOperation
@@ -917,11 +938,16 @@ reference_check() (
     done
     fresh_check
     target_check
+)
+
+# Patch proofs need the standalone model, but no freshly translated writer.
+reference_patches() {
+    reference_model
     patch_fields
     patch_windows
     patch_comparisons
     patch_cuts
-)
+}
 
 requirements() {
     frontend --start-from crate::imports::Requirements::encode \
@@ -1560,6 +1586,16 @@ wire_and_backend() {
     backend
 }
 
+reference_suite() {
+    # Start the long dispatcher and symbol translations first. They write
+    # disjoint files under fresh/ and share Cargo's locked target directory.
+    # Join all producers before any proof imports their generated modules.
+    mkdir "$out/fresh"
+    run_wave fresh_extract target_extract reference_patches repair "$@" \
+        binding target_readers target_lookup target_relocations
+    reference_check
+}
+
 if [[ ${2-} == --cli ]]; then
     cli
     exit 0
@@ -1567,9 +1603,7 @@ fi
 
 if [[ ${2-} == --reference ]]; then
     octets
-    run_wave repair binding reference_model target_readers target_lookup target_relocations \
-        placement_alignment archive_state comdat_comparator
-    reference_check
+    reference_suite placement_alignment archive_state comdat_comparator
     exit 0
 fi
 
@@ -1578,7 +1612,9 @@ fi
 # The independent Cargo invocations share the workspace MIR cache.
 (
     octets
-    cli
+    if [[ ${2-} != --control ]]; then
+        cli
+    fi
 ) >"$out/wave-setup.log" 2>&1 &
 setup_pid=$!
 # Calling control_extract on the left of || disables errexit throughout
@@ -1596,8 +1632,13 @@ fi
 if (( setup_status != 0 )); then
     exit "$setup_status"
 fi
-run_wave wire_and_backend plt_arch repair requirements placement merge_sections \
-    archive_selection hash_index spans_proofs tls_layout provider_order \
-    retention selection movement binding script_parser reference_model target_readers target_lookup target_relocations
-reference_check
+# The reference suite supplies its own placement, archive and COMDAT prerequisites.
+proofs=(wire_and_backend plt_arch requirements placement merge_sections
+    archive_selection hash_index spans_proofs tls_layout provider_order
+    retention selection movement script_parser)
+if [[ ${2-} == --control ]]; then
+    run_wave "${proofs[@]}"
+else
+    reference_suite "${proofs[@]}"
+fi
 control_check

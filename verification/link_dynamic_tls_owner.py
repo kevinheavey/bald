@@ -13,7 +13,7 @@ from link_dynamic_tls_indirect import build
 from link_libc import INTERP
 from link_libc_throw import execute
 from link_reference_frame_audit import without_sections
-from link_reference_tools import at, rela_entries, require, run
+from link_reference_tools import assemble, at, rela_entries, require, run, symbol_name
 
 
 SOURCE = """
@@ -136,6 +136,76 @@ def compare(ref, tools, model, flags, packed):
             mutate(ref, out, args, lib, original, data, model, packed)
 
 
+def mixed(ref, tools, tag, flags, direct):
+    # Only the callbacks use GD or TLSDESC. Exported reads use IE.
+    # A linker can rewrite both callbacks and remove their extra slots.
+    decl = '__attribute__((visibility("hidden"))) __thread volatile int '
+    hidden = '__attribute__((visibility("hidden")))'
+    first = hidden if direct else "__attribute__((constructor)) static"
+    final = hidden if direct else "__attribute__((destructor)) static"
+    build("gcc", "hooks.o", ["-ffunction-sections", *flags], f"""
+{decl}state = 1, last = 3;
+{first} void add(void) {{ state += 41; }}
+{final} void finish(void) {{ last += 6; }}
+""")
+    build("gcc", "reader.o", IE, "extern "+decl+"state, last;"+
+          "int value(void) {return state;} int other(void) {return last;}")
+    build("gcc", "client.o", ["-fPIE"], CLIENT)
+    objects = ["hooks.o", "reader.o"]
+    inputs = list(objects)
+    if direct:
+        # Supply the prologue and epilogue to the native linkers.
+        # The reference writer emits these around the same call fragments.
+        parts = ""
+        start = ""
+        end = ""
+        for name, fn in [("init", "add"), ("fini", "finish")]:
+            section = f'.section .{name},"ax",@progbits\n'
+            parts += section + f'call {fn}\n'
+            start += section + f'.globl _{name}\n.hidden _{name}\n_{name}:\nendbr64\nsub $8,%rsp\n'
+            end += section + 'add $8,%rsp\nret\n'
+        objects.append(assemble("parts", parts))
+        inputs = [assemble("start", start), *objects, assemble("end", end)]
+    args = [*FLAGS, "client.o"]
+    lib = Path("mixed.so")
+    original = Path("first.so")
+    opts = ["-shared", "-soname", lib]
+    link(ref, original, [*opts, *objects])
+    original.write_bytes(without_sections(original.read_bytes()))
+    out = Path("client")
+    link(ref, out, [*args, original])
+    loader = [] if tag == "desc" else [INTERP]
+    for tool in tools:
+        run(tool, "--eh-frame-hdr", "-o", lib, *opts, *inputs, *loader)
+        data = lib.read_bytes()
+        sec = sections(data)
+        lib.write_bytes(without_sections(data))
+        execute(out, [42])
+        for mode in MODES_WITH_STARTUP:
+            run(ref, mode, out, *args, original, "--against", lib)
+            run(ref, mode, out, *args, lib, "--against", original)
+        if tool != "ld.bfd":
+            continue
+        # Check the actual rewrite and corrupt it independently at
+        # startup and teardown. Keep every exported reader unchanged.
+        rows = [r for tab in (".rela.dyn", ".rela.plt") if tab in sec
+                for r in rela_entries(data, sec, tab) if r[2] in (16, 18, 36)]
+        require([r[2] for r in rows] == [18, 18], rows)
+        syms, length = sec[".symtab"]
+        for fn in [b"add", b"finish"]:
+            [entry] = [struct.unpack_from("<Q", data, syms+24*i+8)[0] for i in range(length//24)
+                       if symbol_name(data, sec, i, False) == fn]
+            pc = at(data, entry)
+            op = b"\x48\x8b\x05" if tag == "desc" else b"\x64\x48\x8b\x04\x25"
+            hit = data.index(op, pc, pc+32)
+            off = hit+(7 if tag == "desc" else 9)
+            bad = without_sections(data)
+            bad[off] ^= 1
+            lib.write_bytes(bad)
+            for mode in MODES:
+                run(ref, mode, out, *args, original, "--against", lib, failure=FAIL)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reference", type=Path)
@@ -144,6 +214,13 @@ def main():
     ref = args.reference.resolve()
     tools = ["ld.bfd"] + ([args.bald.resolve()] if args.bald else [])
     with tempfile.TemporaryDirectory() as root:
+        for tag, flags in [("gd", ["-O0"]), ("got", ["-O0", "-fno-plt"]),
+                           ("desc", ["-mtls-dialect=gnu2"])]:
+            for direct in [False, True]:
+                folder = Path(root)/f"mixed-{tag}-{direct}"
+                folder.mkdir()
+                with chdir(folder):
+                    mixed(ref, tools, tag, flags, direct)
         for model, flags in [("ie", IE), ("gd", ["-O0"]), ("ld", ["-ftls-model=local-dynamic"]),
                              ("desc", ["-mtls-dialect=gnu2"])]:
             for packed in [False, True]:

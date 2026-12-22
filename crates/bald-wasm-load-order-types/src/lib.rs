@@ -109,7 +109,8 @@ pub struct Order {
     pub suspensions: Vec<(usize, usize, usize)>,
     /// Names defined again after a definition in a bitcode file, or in a
     /// bitcode file after another definition: the name and the file that
-    /// defined it first (an object, or the bitcode file after the objects).
+    /// defined it first (an object, or the bitcode file after the objects),
+    /// strongly if any did.
     pub contested: Vec<(usize, usize)>,
     pub shared_weak: Vec<(usize, usize)>,
     pub bitcode_parse: Vec<usize>,

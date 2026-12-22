@@ -24,6 +24,15 @@ struct D : B, C { int d; };
 struct Y { int y; };
 struct E : virtual A, virtual Y { int e; };
 struct F : virtual B, virtual C { int f; };
+struct H : private virtual A {
+    void set(int v) { code = v; }
+    int read() const { return code; }
+};
+struct K : protected X {
+    void set(int v) { code = v; }
+    int read() const { return code; }
+};
+struct W : H, C {};
 struct U { virtual int get() const { return u; } int u; };
 struct V : virtual U { int v; };
 extern "C" int raise_value(int);
@@ -40,6 +49,9 @@ extern "C" int raise_value(int n) {
     if (n == 5) { E e; e.y = 39; throw e; }
     if (n == 6) { F f; f.code = 40; throw f; }
     if (n == 7) { V v; v.u = 20; v.v = 21; throw v; }
+    if (n == 8) { H h; h.set(41); throw h; }
+    if (n == 9) { K k; k.set(42); throw k; }
+    if (n == 10) { W w; w.C::code = 44; throw w; }
     return 13;
 }
 """
@@ -56,6 +68,10 @@ int main(int n, char**) {
         return count() + y.y;
     } catch (const X &x) {
         return count() + x.code;
+    } catch (const H &h) {
+        return count() + h.read() + 1;
+    } catch (const K &k) {
+        return count() + k.read() + 1;
     } catch (const U &u) {
         auto p = dynamic_cast<const V*>(&u);
         return p ? count() + u.get() + p->v : 2;
@@ -64,7 +80,9 @@ int main(int n, char**) {
     }
 }
 """
-EXPECTED = [19, 42, 43, 44, 45, 46, 47]
+# H and K skip the X catch. W has a second, public path to the
+# same A subobject and has to reach X before H.
+EXPECTED = [19, 42, 43, 44, 45, 46, 47, 48, 49, 50]
 
 
 def inspect(ref, out, options, compiler):
@@ -85,6 +103,13 @@ def inspect(ref, out, options, compiler):
             word, = struct.unpack_from("<q", data, pos)
             require(word == off*256+(3 if off < 0 else 2), (name, off, word))
             changed.extend([pos, pos+1, pos+7])
+    for name, flags in [(b"H", 1), (b"K", 0)]:
+        _, address, size = sym(data, sec, b"_ZTI1"+name, True)
+        start = at(data, address)
+        header = struct.unpack_from("<II", data, start+16)
+        require(size == 40 and header == (0, 1) and data[start+32] == flags,
+                ("nonpublic base needs one VMI row", name, size, header))
+        changed.append(start+32)
     _, info, _ = sym(data, sec, b"_ZTI1D", True)
     _, address, size = sym(data, sec, b"_ZTV1D", True)
     start = at(data, address)
@@ -132,6 +157,10 @@ def changed_tables(ref, path, options):
     # A class-layout change is detected independently of the tables.
     refuse(at(data, address(b"_ZTI1B")+32), (1 << 64)-32*256+3,
            "different runtime class descriptor")
+    for name in [b"H", b"K"]:
+        field = at(data, address(b"_ZTI1"+name)+32)
+        word = struct.unpack_from("<Q", data, field)[0]
+        refuse(field, word ^ 2, "different runtime class descriptor")
 
 
 def malformed(ref):
@@ -139,13 +168,16 @@ def malformed(ref):
     sec = sections(data)
     b = sec[".data.rel.ro._ZTI1B"][0]
     d = sec[".data.rel.ro._ZTI1D"][0]
+    h = sec[".data.rel.ro._ZTI1H"][0]
     table = sec[".data.rel.ro._ZTV1D"][0]
     vtt = sec[".rela.data.rel.ro._ZTT1D"][0]
     build = sec[".data.rel.ro._ZTC1D16_1C"][0]
-    # Fixed positive displacement tagged as virtual, private edge, bad
+    # Fixed positive displacement tagged as virtual, reserved bit, bad
     # alignment, slot in the header and slot before the address point.
     changes = [(b+32, 8, off*256+3) for off in [24, -25, -16, -32]]
-    changes += [(b+32, 1, 1), (b+16, 4, 2), (d+16, 4, 0), (d+16, 4, 1),
+    # A public edge in H is well-formed in isolation but conflicts
+    # with the catcher's private definition. Both copies must agree.
+    changes += [(h+32, 1, 3), (b+32, 1, 5), (b+16, 4, 2), (d+16, 4, 0), (d+16, 4, 1),
                 (table+24, 8, 24), (table+32, 8, -8), (vtt+16, 8, 16),
                 (vtt+8, 4, 2), (build, 8, 32)]
     for pos, width, value in changes:
@@ -214,7 +246,7 @@ def main():
                 packed = out.with_suffix(".packed")
                 link(ref, packed, ["--gc-sections", "-z", "pack-relative-relocs", *options])
                 execute(packed, EXPECTED)
-    print("Virtual, secondary, diamond and polymorphic base adjustments passed")
+    print("Public and nonpublic bases, shared diamonds and polymorphic adjustments passed")
 
 
 if __name__ == "__main__":

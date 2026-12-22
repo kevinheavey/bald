@@ -12,7 +12,7 @@ def applicationNode (o : Dso) : Node :=
   ⟨o.dir.soname,o.dir.needed.filter (fun n => !system rust n)⟩
 
 def supported (d : Dso) :=
-  d.src.machine == 62 && d.src.elfType == 3 && !system rust d.dir.soname
+  d.src.machine == 62 && d.src.library d.dir && !system rust d.dir.soname
 
 def usable (os : List Dso) (d : Dso) :=
   Lazy.acceptable policy [] os d && bindNow os d

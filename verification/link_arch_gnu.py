@@ -10,7 +10,7 @@ from link_arch_tools import assemble, execute, reference
 from link_reference_tools import require, run
 
 
-def gnu_function(args, target, func, gcc):
+def gnu_function(args, target, func, gcc, cfa=12):
     obj = f"gnu-{func}.o"
     if gcc:
         run(gcc, "-O2", "-ffreestanding", "-fPIC", "-ffunction-sections", "-funwind-tables",
@@ -25,7 +25,7 @@ def gnu_function(args, target, func, gcc):
         header = "1,0x7a,0x52,0,4,0x78,30,1,0x1b,12,31,0"
     else:
         code, reloc = ".option norvc\naddi a0,a0,2", "R_RISCV_32_PCREL"
-        header = "3,0x7a,0x52,0,1,0x7c,1,1,0x1b,12,2,0"
+        header = f"3,0x7a,0x52,0,1,0x7c,1,1,0x1b,{cfa},2,0"
     return assemble(args.clang, target, "gnu-"+func, f"""
 .globl {func}
 .type {func},%function
@@ -123,4 +123,16 @@ def gnu_frames(args):
                         check_frames(args.ref, path+suffix, machine, inputs)
                         if qemu:
                             execute(qemu, path+suffix, 42)
+        if target == "riscv64":
+            # Binutils 2.42 emits DW_CFA_def_cfa_register and a padding nop.
+            # Replacing the input with DW_CFA_def_cfa must invalidate the audit.
+            obj = gnu_function(args, target, "middle", None, cfa=13)
+            inputs = ["--gc-sections", start, "llvm.o", obj]
+            path = "mixed-frame-register"
+            reference(args.ref, path, machine, inputs)
+            check_frames(args.ref, path, machine, inputs)
+            if qemu:
+                execute(qemu, path, 42)
+            gnu_function(args, target, "middle", None, cfa=12)
+            run(args.ref, "--audit", path, *inputs, failure="uncaught exception")
         print(target, "GCC" if gcc else "GNU assembly fixture", "and Clang mixed CIE checks passed")

@@ -38,9 +38,9 @@ def read (objects : List ByteArray) (version : Option Name) (script : VersionScr
   let defs ← Batch.applyVisibility defs refs version script
   return ⟨files,defs,← exportsOf defs version script,pie,publish⟩
 
-def root (p : Input) (required : List Name) (e : Export) :=
+def root (p : Input) (required : List Pie.Demand) (e : Export) :=
   (p.pie && e.name == ascii "_start") ||
-  (Batch.visible e.toSymbol && (!p.pie || p.publish || required.contains e.name))
+  (Batch.visible e.toSymbol && (!p.pie || p.publish || Pie.requested required e))
 
 def pinned (f : Batch.ObjectFile) (p : Part) :=
   f.info.sections[p.block.id%LinkIndex.stride]?.any fun s =>
@@ -66,13 +66,13 @@ def edges (es : List Export) (index : Batch.Index) (f : Batch.ObjectFile) (p : P
     let s ← f.info.symbols[number f.data (row+12) 4]?
     return (p.block.id,← target es index (p.block.id/LinkIndex.stride) s)
 
-def graph (p : Input) (required : List Name) : Graph :=
+def graph (p : Input) (required : List Pie.Demand) : Graph :=
   let defs := (p.exports.filter (root p required)).map (·.sect)
   let pins := p.files.flatMap fun f => (f.parts.filter (pinned f)).map (·.block.id)
   let index := Batch.Index.lookup p.defs
   ⟨defs ++ pins,p.files.flatMap fun f => f.parts.flatMap (edges p.exports index f)⟩
 
-def retained (p : Input) (required : List Name) :=
+def retained (p : Input) (required : List Pie.Demand) :=
   p.files.map (GcRuntime.keep [] (mark (graph p required)))
 
 def strong (f : Batch.ObjectFile) :=
@@ -82,23 +82,23 @@ def strong (f : Batch.ObjectFile) :=
     let (name,v) ← (spelling s.name).toOption
     return (name,v.map (·.name))
 
-def demands (pie : Bool) (fs : Selection.Inputs) :=
-  if pie then Pie.demands fs.direct fs.runtime else .ok []
+def demands (flavor : Selection.Order) (pie : Bool) (fs : Selection.Inputs) :=
+  if pie then Pie.demands fs.direct fs.runtime (fs.scope flavor) else .ok []
 
 /-- Retained dependencies can introduce new roots in the executable,
 which in turn can add live imports. Accept only a stable selection. -/
-structure Result (pie : Bool) (run : List Name → Except String Selection.Inputs) where
+structure Result (flavor : Selection.Order) (pie : Bool) (run : List Pie.Demand → Except String Selection.Inputs) where
   selected : Selection.Inputs
-  required : List Name
+  required : List Pie.Demand
   picked : run required = .ok selected
-  stable : demands pie selected = .ok required
+  stable : demands flavor pie selected = .ok required
 
-def select (pie : Bool) (run : List Name → Except String Selection.Inputs) (bound : Nat) :
-    Except String (Result pie run) := do
+def select (flavor : Selection.Order) (pie : Bool) (run : List Pie.Demand → Except String Selection.Inputs) (bound : Nat) :
+    Except String (Result flavor pie run) := do
   let mut required := []
   for _ in [:bound+1] do
     let ⟨selected,picked⟩ ← Extended.witness (run required)
-    let ⟨more,ok⟩ ← Extended.witness (demands pie selected)
+    let ⟨more,ok⟩ ← Extended.witness (demands flavor pie selected)
     if h : more = required then return ⟨selected,required,picked,h ▸ ok⟩
     required := more
   throw "unstable ordinary roots"
@@ -113,13 +113,13 @@ def prepare (flavor : Selection.Order) (inputs : List (Bool × ByteArray))
   let p ← read objects version script interp.isSome publish
   let pick := fun names => Selection.prepare flavor inputs extra version [] script
     (some ((retained p names).flatMap strong))
-  let result ← select interp.isSome pick inputs.length
+  let result ← select flavor interp.isSome pick inputs.length
   let fs := result.selected
   let kept := retained p result.required
   let live := kept.map GcData.names
   let boot : Batch.Startup := {allowHost, live := some live.flatten.eraseDups, liveByFile := some live}
   let x ← Batch.assemble soname version interp kept fs.direct fs.runtime boot script binding
-  let j := Pie.select x.job publish result.required
+  let j ← Pie.finish (Pie.select x.job publish result.required) (flavor == .lld)
   let j := {j with now,runpath,output}
   let j ← FrameIndex.attach plan j (kept.flatMap Batch.ObjectFile.frames) x.bases
   return (fs,j)

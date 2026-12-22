@@ -6,7 +6,7 @@ namespace LinkReference.Dynamic.Compare
 open Relr.Elf Relr.Dynamic
 
 def sharedBase (j : Job) (o : Dso) (p : Piece) : Except String Nat := do
-  need (j.startup.isNone && o.src.elfType == 3 && o.dir.soname == j.soname && o.dir.needed == j.needed)
+  need (j.startup.isNone && o.src.library o.dir && o.dir.soname == j.soname && o.dir.needed == j.needed)
     "shared object identity or dependencies differ"
   let defs := j.exports.filter (·.sect == p.sec.index)
   let base::rest ← defs.mapM (address o) | throw "no export to locate contribution"

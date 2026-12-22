@@ -1,4 +1,4 @@
-import LinkReferenceRiscVIsland
+import LinkReferenceRiscVInterior
 import LinkReferenceRiscVReturn
 import LinkReferenceArchDecode
 
@@ -78,7 +78,10 @@ def tryForms (p : InputPlan) : List Fixup → List Change → Option InputPlan
     if let some inner := mixed p cs then
       let q := Returns.protect p inner true
       if q.finish.isOk then return q
-    let islands ← (Island.place p cs).toOption
+    if let .ok outer := Island.place p cs then
+      let q := Returns.protect p outer true
+      if q.finish.isOk then return q
+    let islands ← Interior.place p cs
     let q := Returns.protect p islands true
     guard q.finish.isOk
     return q

@@ -679,8 +679,9 @@ The [Itanium ABI reader](../verification/LinkReferenceDynamicRtti.lean)
 checks weak class descriptors and their mangled name groups for simple,
 qualified and [template class names](#template-exception-types).
 A class can have no base, one
-public base at offset zero, or a VMI descriptor for public bases
-including virtual bases.
+public nonvirtual base at offset zero, or a VMI descriptor. Single
+private, protected and virtual bases also use VMI. For each parent the
+reader retains the access bit as well as the virtual bit.
 All copies must agree on the ordered bases and their offsets. The first
 complete copy wins, including when the throwing file has no handlers.
 The reader checks every branch of the hierarchy and rejects cycles
@@ -752,9 +753,12 @@ reads the installed pointers and offset fields at any load bias and
 after any valid relocation order. For a path ending at the type named
 by a handler, the pointers lead to that handler's type descriptor and
 the adjustment equals the sum of the fixed offsets along an ordinary
-path. The personality routine chooses the path. Nonpublic edges,
-ambiguous repeated bases and external user-defined RTTI imports remain
-outside this profile.
+path. The personality routine chooses the path. Private and protected
+edges contribute to layout. [The path check](../verification/LinkReferenceDynamicVirtualPath.lean)
+decodes the access bit from the loaded descriptor and rejects a
+conversion through any nonpublic edge. Another path to the same
+virtual base can still be public. Ambiguous repeated bases and external
+user-defined RTTI imports remain outside this profile.
 
 The [vtable reader](../verification/LinkReferenceDynamicVtables.lean)
 checks GCC's grouped complete, construction and VTT objects and Clang's
@@ -860,7 +864,10 @@ native library and runs it in all three binding modes. These tests
 cover the reopened dependency, version, startup callback, CIE, LSDA,
 personality and RTTI checks. [Virtual base catches](../verification/link_libc_virtual.py)
 also exercise both sides of the shared library boundary with GCC and
-Clang on opposite sides.
+Clang on opposite sides. Catches skip a private virtual base and a
+protected fixed base, but succeed through a second public arm of a
+diamond. The replay rejects a conflicting access bit in another
+translation unit and a changed access bit in a linked image.
 
 ## Rust panics in a PIE
 

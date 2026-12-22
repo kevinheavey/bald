@@ -669,6 +669,19 @@ pub fn run<'link: 'options, 'options>(
     if !common_exclusions.is_empty() {
         native.common_exclusions = Some(Box::new(common_exclusions.iter().cloned().collect()));
     }
+    if options.symbols.extraction.ld_lld && !options.symbols.wrap.is_empty() {
+        // GCC's plugin has no get_wrap_symbols hook (ld.lld cannot link GCC IR).
+        let gcc = claimed.iter().filter(|file| !file.probed() && plugins[file.id.owner.0].gcc);
+        for (name, definer) in bald_lto_wrap::ir_bypassed_wraps(
+            options.symbols.wrap,
+            gcc.map(|f| (f.name, f.symbols.iter().map(|s| (&s.name[..], s.definition_rank().is_some())))),
+        ) {
+            options.diagnostics.warn(format_args!(
+                "--wrap={name}: {definer} defines {name} in GCC LTO IR, and GCC's plugin cannot exclude wrapped \
+                 symbols from optimization; calls to {name} from other GCC IR objects may bypass __wrap_{name}"
+            ));
+        }
+    }
     let mut resolutions = build_resolutions(
         &claimed,
         &native,
