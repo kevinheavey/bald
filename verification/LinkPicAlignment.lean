@@ -1,4 +1,4 @@
-import LinkPicWriter
+import LinkPicDynamic
 
 /-! Linux aligns the first mapping of an interpreter-free ET_DYN to
 the largest PT_LOAD alignment. The bias is the difference between
@@ -62,7 +62,7 @@ def piePrograms (j : Job) (dyn : Base) (size : Nat) :=
     [Program.linear ⟨0x6474e551,0,0,0,0⟩ 6 16] ++
     (pieProperty j off ++ sectionNotes j ++
       attributePrograms j.options.riscvAttributes (fileEnd j)) ++
-    [Program.linear ⟨2,dyn.file,dyn.address,size,size⟩ 6 8]
+    [dynamicProgram j dyn size]
 
 def pieOutputTables (j : Job) : OutputTables :=
   let off := noteStart j + 56

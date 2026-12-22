@@ -174,8 +174,33 @@ image. GOT accesses to such assignments retain a slot so that calculating
 the assignment cannot change the size of the GOT. A command-line
 constant stays fixed. Data directives such as LONG and QUAD write
 link-time values. Use an input relocation for a pointer that needs the
-load bias. Check scripted PIEs with `--check`. External PIE audits still
-expect an ordinary layout and an unmodified entry.
+load bias.
+
+### Load addresses and audits
+
+For example, `.dynamic 0x450000 : AT(0x550000) { *(.dynamic) }`
+puts the table at a different load address. The [program header proof](../verification/LinkPicPropertyProofs.lean)
+shows that the writable load and `PT_DYNAMIC` describe the same
+file bytes at the same physical address. An external audit replays
+explicit placement with the observed table size. Changing both headers
+together still fails if the new address disagrees with the script.
+
+Use `--check` for the exact reference image. Both `--audit` and
+`--audit-stripped` support a scripted static PIE. The
+[bootstrap audit](../verification/LinkPicScriptAudit.lean) checks
+the generated entry, program table, initialized extents, fill and
+relocation fields. It repeats the assignment and GOT range decisions
+that determined the final tables. The [audit proof](../verification/LinkPicAuditPieProofs.lean)
+identifies the request and relaxation mode used on each path.
+An [external PIE](../verification/LinkPicAuditPie.lean)
+can start at the user entry instead. Its audit checks the script at the
+observed header size, including load addresses and fill bytes.
+
+The [tests](../verification/link_pic_script_pie.py) exercise both
+audits with Bald and LLD. LLD needs `--apply-dynamic-relocs` to
+initialize explicit RELA words. GNU ld can produce an ET_EXEC at fixed
+addresses, so its output serves as a layout comparison. The tests also
+move the reference image to four load biases and repair damaged bytes.
 
 ## Alignment after loading
 

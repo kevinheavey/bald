@@ -8,7 +8,7 @@ import LinkReferenceAArch64Interior
 import LinkReferenceBranchRange
 import LinkPicRuntime
 import LinkPicRepair
-import LinkPicAuditPie
+import LinkPicScriptAudit
 import LinkPicFixedAudit
 import LinkReferenceEmptyAudit
 import LinkReferenceFrameAudit
@@ -310,7 +310,11 @@ private def readRequest (a : Arguments) (src : ScriptSource.State) (roots : Scri
       let (r,chosen) ← IO.ofExcept (Pic.Combined.scripted opt external lower opts)
       if opt.orphanPolicy == some .warn then warnOrphans (← IO.ofExcept (Pic.Combined.input r)).job
       return .inl (r,.combined chosen)
-    let (r,opts) ← IO.ofExcept (Pic.scripted opt external lower opts)
+    let (r,opts) ← IO.ofExcept (show ResultOf (Request × Pic.Options) from do
+      if opts.pie then
+        if let some b := target.file then
+          return (← Pic.Audit.scripted opt lower opts b target.stripped,opts)
+      Pic.scripted opt external lower opts)
     if opt.orphanPolicy == some .warn then warnOrphans (← IO.ofExcept (Pic.input r))
     if a.gc && script.isNone && selected.any (fun fs => fs.any (needsRuntimeObject true true)) &&
         Pic.Combined.needsCompaction r then
@@ -416,11 +420,9 @@ def main (args : List String) : IO Unit := do
     | .inl (_,.combined _) =>
       throw (IO.userError "external runtime PIC audit is unsupported, use --check for the reference image")
     | .inl (r,.pic opts) =>
-      if opts.pie then
-        let j ← IO.ofExcept (Pic.input r)
-        let _ ← IO.ofExcept (Pic.Audit.pie j b opts.relax opts.pack stripped)
-        pure ()
-      else
+      -- PIE audits choose between the bootstrap and an external
+      -- layout while resolving the script in readRequest.
+      unless opts.pie do
         let _ ← IO.ofExcept (Pic.Fixed.audit r b opts.relax stripped)
         pure ()
     | .inl (r,profile) =>

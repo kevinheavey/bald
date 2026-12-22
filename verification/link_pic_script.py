@@ -6,7 +6,8 @@ from pathlib import Path
 import struct
 import tempfile
 
-from link_pic import at_bias, damage, decode_relr, section
+from link_pic import at_bias, damage, decode_relr, section, without_tables
+from link_pic_script_pie import verify
 from link_reference_tools import assemble, at, execute, named_sections, require, run, symbols
 from link_repair_cli import History
 
@@ -77,6 +78,7 @@ def exercise(ref, others):
                 out = h.edit(args)
                 execute(out, 42)
                 data = out.read_bytes()
+                verify(ref, args, out, data, without_tables)
                 syms = symbols(out)
                 got, pos, size = section(data, ".got")
                 ptr = syms["ptr"][0]
@@ -124,6 +126,7 @@ def exercise(ref, others):
     out = h.edit(args)
     execute(out, 42)
     data = out.read_bytes()
+    verify(ref, args, out, data, without_tables)
     syms = symbols(out)
     require(decode_relr(data) == [syms["only"][0]], "missing assignment relocation")
     require(struct.unpack_from("<I", data, at(data, syms["mark"][0])+4)[0]
@@ -166,6 +169,7 @@ def exercise(ref, others):
         out = h.edit(["--relax", "-z", policy, *args], same=True)
         execute(out, 42)
         data = out.read_bytes()
+        verify(ref, ["--relax", "-z", policy, *args], out, data, without_tables)
         got, pos, size = section(data, ".got")
         mark = symbols(out)["mark"][0]
         require(data == fixed and size == 16 and mark == got+size, "stale range retry")
@@ -213,6 +217,7 @@ def exercise(ref, others):
     out = h.edit(args)
     execute(out, 42)
     data = out.read_bytes()
+    verify(ref, args, out, data, without_tables)
     first = symbols(out)["first"][0]
     require(decode_relr(data) == [first, first+8, first+520], "stale bitmap window")
     require(section(data, ".relr.dyn")[2] == 24, "wrong converged table size")

@@ -35,7 +35,8 @@ def Placed (j : Job) (relax pack : Bool) (plan : Plan) (fs : Manifest) (b : Byte
     let l := layout out
     manifest j l (LinkPlan.atId l (freshId j)) relax pack = .ok fs ∧
     fields j l (LinkPlan.atId l (freshId j)) relax ⊆ plan.fields ∧
-    Aligned j l (loads b) ∧ PieScript.Replayed j.options.script out l (64 + 56*(loads b).length)
+    Aligned j l (loads b) ∧ PieScript.Replayed j.options.script out l (64 + 56*(loads b).length) ∧
+    DynamicMapped (loads b)
 
 /-- Read both the alignment and the header dimensions used to replay
 the original SECTIONS expressions from the emitted program headers. -/
@@ -69,6 +70,15 @@ theorem link_placement {opts : Options} {r : Request} {b : ByteArray}
   subst x
   obtain ⟨file,_⟩ := link_loaded ready ok
   exact ⟨j,relax,plan,fs,inputs,mode,ready,file,pie_aligned p file⟩
+
+/-- Both program headers refer to the same file and physical bytes,
+including when a script gives .dynamic a separate load address. -/
+theorem link_dynamic {opts : Options} {r : Request} {b : ByteArray}
+    (ok : link opts r = .ok b) (pie : opts.pie = true) :
+    ∃ d ∈ loads b, ∃ p ∈ loads b, DynamicLoad d p := by
+  obtain ⟨_,_,_,_,_,_,_,_,placed⟩ := link_placement ok pie
+  obtain ⟨_,_,_,_,_,_,mapped⟩ := placed
+  exact mapped
 
 theorem property_written {j : Job} {entry dyn size} {b : ByteArray}
     (file : (pieDirectory j entry dyn size).Present b)

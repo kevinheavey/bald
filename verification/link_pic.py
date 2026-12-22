@@ -13,6 +13,7 @@ from link_reference_layout import loads
 from link_reference_script_symbols import symbol_offset
 from link_reference_tools import assemble, at, execute, require, run, symbols
 from link_pic_strip import check_stripping
+from link_pic_script_pie import check_script_pie
 
 
 def section(data, name):
@@ -517,6 +518,22 @@ def static_pie(ref, others):
     Path("script.ld").write_text("SECTIONS { .text 0x450000 : { *(.text) } }")
     _, labels = link(ref, "script-plain", ["-T", "script.ld", "-static-pie", simple], 42)
     require(labels["_start"][0] == 0x450000, "scripted PIE entry")
+    Path("simple-pie.ld").write_text("""
+      SECTIONS {
+        .text 0x410000 : { *(.text) }
+        .dynstr 0x420000 : { *(.dynstr) }
+        .dynsym : { *(.dynsym) }
+        .hash : { *(.hash) }
+        .dynamic 0x430000 : { *(.dynamic) }
+      }
+    """)
+    args = ["-T", "simple-pie.ld", "-static-pie", simple]
+    plain, names = link(ref, "simple-script", args, 42)
+    require(struct.unpack_from("<Q", plain, 24)[0] == names["_start"][0] == 0x410000 and
+            not list(named_sections(plain, ".pic.start")), "unexpected scripted bootstrap")
+    at_bias(plain, 0x40000000)
+    run(ref, "--audit", "simple-script", *args)
+    no_labels(ref, plain, args, [16, 24])
     for source, reason in [
         (".long value", "absolute 32-bit"),
         (".quad value", "writable pointer"),
@@ -861,6 +878,8 @@ def main():
         lazy_members(ref, others)
         bindings(ref, others)
         static_pie(ref, others)
+        links, edits = check_script_pie(ref, others, at_bias, section, without_tables)
+        print(f"Scripted PIE passed {links} external audits and {edits} damage repairs")
         compiler(ref, others, "gcc")
         if shutil.which("clang"):
             compiler(ref, others, "clang")

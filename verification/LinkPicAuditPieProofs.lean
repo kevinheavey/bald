@@ -1,4 +1,4 @@
-import LinkPicAuditPie
+import LinkPicScriptAudit
 import LinkPicLoadProofs
 
 /-! The same loaded-pointer property as the reference PIE, for each
@@ -7,6 +7,11 @@ namespace LinkReference.Pic.Audit
 open LinkObjects LinkLayout Relr.Elf
 
 variable {j : Job} {b : ByteArray} {x : Placement} {relax pack stripped : Bool}
+
+theorem pie_script (ok : pie j b relax pack stripped = .ok x) : ScriptMapping j b relax := by
+  obtain ⟨_,_,more⟩ := bind_read ok
+  obtain ⟨_,script,_⟩ := bind_read more
+  exact of_decide_eq_true ((Bool.and_eq_true ..).mp (checked script)).2
 
 theorem pie_loaded (ok : pie j b relax pack stripped = .ok x) :
     PieMapping j b x relax ∧
@@ -46,5 +51,31 @@ theorem pie_slot (ok : pie j b relax pack stripped = .ok x) {k : Key}
     exact List.mem_append_right _ (List.mem_map_of_mem member)
   have h := loaded_pointer valid ptr rfl rfl declared (exactLoad bias ops order)
   simpa only [pointer,List.idxOf_nil,Nat.mul_zero,Nat.add_zero] using h
+
+/-- Both audit routes require their own request and relaxation mode.
+The reference route checks the generated entry and relocation code.
+The external route checks the observed placement and relative words. -/
+theorem scripted_checked {opt : LinkOptions} {lower : LinkOptions → ResultOf Request}
+    {opts : Options} {b : ByteArray} {stripped : Bool} {r : Request}
+    (ok : scripted opt lower opts b stripped = .ok r) :
+    (∃ selected, Pic.scripted opt none lower opts = .ok (r,selected) ∧
+      bootstrap selected r b stripped) ∨
+    (∃ selected j x, Pic.scripted opt (some (Packing.ScriptLayout.tableSize b)) lower opts =
+      .ok (r,selected) ∧ input r = .ok j ∧ pie j b selected.relax selected.pack stripped = .ok x) := by
+  unfold scripted at ok
+  split at ok
+  split at ok
+  split at ok
+  · simp only [pure,Except.pure,Except.ok.injEq] at ok
+    subst r
+    left
+    exact ⟨_,by assumption,by assumption⟩
+  all_goals
+    obtain ⟨⟨r',selected⟩,request,rest⟩ := bind_read ok
+    obtain ⟨j,read,rest⟩ := bind_read rest
+    obtain ⟨x,layout,done⟩ := bind_read rest
+    simp only [pure,Except.pure,Except.ok.injEq] at done
+    subst r
+    exact .inr ⟨selected,j,x,request,read,layout⟩
 
 end LinkReference.Pic.Audit

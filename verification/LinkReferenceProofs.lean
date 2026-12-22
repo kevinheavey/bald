@@ -373,6 +373,7 @@ run_cmd do
       ``Pic.agrees, ``Pic.observed_offset,
       ``Pic.keeps_iff, ``Pic.eliminated, ``Pic.operand_offset, ``Pic.operand_agrees,
       ``Pic.Audit.pie_loaded, ``Pic.Audit.pie_slot, ``Pic.loaded_pointer,
+      ``Pic.Audit.pie_script, ``Pic.Audit.resident, ``Pic.Audit.scripted_checked, ``Pic.link_dynamic,
       ``Pic.Audit.offset_read, ``Pic.Audit.pie_offset,
       ``Pic.DirectLoad.decoded, ``Pic.DirectLoad.permitted_target,
       ``Pic.Audit.SharingCheck.audited, ``Pic.Audit.SharingCheck.present,
