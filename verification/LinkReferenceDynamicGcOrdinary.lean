@@ -33,8 +33,7 @@ def read (objects : List ByteArray) (version : Option Name) (script : VersionScr
     (pie publish : Bool) : Except String Input := do
   let files ← objects.indexed.mapM fun (i,b) => Batch.read objects i b
   let files := Batch.selectGroups files
-  let defs ← Batch.regularDefinitions (files.indexed.flatMap fun (i,f) =>
-    ((Batch.globals f).filter (·.sect != 0)).map fun s => {s with sect := s.sect + LinkIndex.stride * i})
+  let defs ← Batch.Common.regular files
   let refs := (files.flatMap Batch.globals).filter (·.sect == 0)
   let defs ← Batch.applyVisibility defs refs version script
   return ⟨files,defs,← exportsOf defs version script,pie,publish⟩
@@ -78,7 +77,8 @@ def graph (p : Input) (required : List Pie.Demand) : Graph :=
   ⟨defs ++ pins,p.files.flatMap fun f => f.parts.flatMap (edges p.exports index f)⟩
 
 def retained (p : Input) (required : List Pie.Demand) :=
-  p.files.map (GcRuntime.keep [] (mark (graph p required)))
+  let marked := mark (graph p required)
+  p.files.map fun f => GcRuntime.keep [] marked (Batch.Common.sweep marked f)
 
 def strong (f : Batch.ObjectFile) :=
   let live := GcData.names f

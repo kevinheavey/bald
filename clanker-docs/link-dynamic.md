@@ -560,8 +560,26 @@ input. A bare name selects a default definition. An explicit
 provider, even when it is non-default.
 
 For each spelling, the [regular resolver](../verification/LinkReferenceDynamicWeak.lean)
-prefers a strong definition and otherwise keeps the first weak definition.
-Multiple strong definitions are an error. A mandatory declaration makes a
+prefers an ordinary strong definition, then COMMON storage, then
+the first weak definition. Multiple ordinary strong definitions are an error.
+
+[Tentative definitions](../verification/LinkReferenceDynamicCommon.lean)
+from `-fcommon` inputs share the static resolver's allocation rule.
+Each spelling receives the largest requested size and alignment independently.
+The ordinary dynamic writer accepts power-of-two alignments up to a page.
+A zero-length definition keeps size zero and reserves one addressable byte.
+The linker places these objects after the packed .bss inputs, ahead of COPY
+slots. Each tentative name has its own reserved section id during GC.
+GNU archive search can upgrade tentative data to a strong data definition.
+LLD's default lazy search keeps a satisfied tentative definition.
+
+The [storage proofs](../verification/LinkReferenceDynamicCommonProofs.lean)
+cover both maxima, ordinary overrides, live names, alignment, disjointness
+and the initial zero value of every requested byte across lazy calls.
+The [comparison](../verification/link_dynamic_common.py) exercises
+shared objects, PIEs, libc startup, archive upgrades and repaired output.
+
+A mandatory declaration makes a
 shared import strong. An unversioned weak reference can remain unresolved.
 The [proofs](../verification/LinkReferenceDynamicWeakProofs.lean) connect
 the binding to the decoded dynamic symbol and show that a missing weak

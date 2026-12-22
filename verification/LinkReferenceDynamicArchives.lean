@@ -12,14 +12,16 @@ open Relr.Elf Relr.Elf.Objects LinkObjects LinkResolve
 def declarations (idx : Nat) (f : FileInfo) : Object :=
   let globals := f.symbols.toList.filter fun s => s.binding != 0
   let defs := (globals.filter (·.sect != 0)).map fun s =>
-    Defn.mk (key s.name) s.sect s.value s.binding s.size s.kind none
+    fromSymbol 0 0 s
   let refs := (globals.filter (·.sect == 0)).map fun s => Ref.mk (key s.name) (s.binding == 2)
   ⟨[],defs,[],some idx,[],[],[],refs,{}⟩
 
 def decode (idx : Nat) (b : ByteArray) (_ : ReadMode) : ResultOf UnitFile := do
   let f ← readInfoAs 8 1 b
   need (f.symbols.all fun s => s.binding == 0 ||
-    ([1,2,10].contains s.binding && !s.name.isEmpty && !isCommon s.sect))
+    ([1,2,10].contains s.binding && !s.name.isEmpty &&
+      (!isCommon s.sect || (s.binding == 1 && [1,5].contains s.kind && s.value > 0 &&
+        maxAlignment % s.value == 0))))
     "unsupported runtime archive symbol"
   return ⟨declarations idx f,[],[]⟩
 

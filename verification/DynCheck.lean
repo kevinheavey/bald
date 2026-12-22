@@ -134,6 +134,7 @@ import LinkReferenceDynamicAgreement
 import LinkReferenceDynamicRelrProofs
 import LinkReferenceDynamicPackProofs
 import LinkReferenceDynamicZeroProofs
+import LinkReferenceDynamicCommonProofs
 import LinkReferenceDynamicTlsPackProofs
 import LinkReferenceDynamicLocalProofs
 import LinkReferenceDynamicGotProofs
@@ -230,6 +231,8 @@ run_cmd do
     ``LinkReference.Dynamic.Batch.symbolOffset,
     ``LinkReference.Dynamic.zeroAfter, ``LinkReference.Dynamic.Batch.packedZero,
     ``LinkReference.Dynamic.Batch.loadedZero,
+    ``LinkReference.Dynamic.Batch.Common.requirements, ``LinkReference.Dynamic.Batch.Common.planned,
+    ``LinkReference.Dynamic.Batch.Common.loaded, ``LinkReference.Dynamic.Batch.Common.swept,
     ``LinkReference.Dynamic.relativePartition, ``LinkReference.Dynamic.packedCapability,
     ``LinkReference.Dynamic.packedStream, ``LinkReference.Dynamic.packedWord,
     ``LinkReference.Dynamic.rebaseApplied, ``LinkReference.Dynamic.rebaseStartup,

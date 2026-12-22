@@ -19,8 +19,7 @@ def requested (inputs : List (Bool × InputFile)) : Except String Bool := do
   return false
 
 def definitions (p : Libc.Program) :=
-  Batch.regularDefinitions (p.files.indexed.flatMap fun (i,f) =>
-    ((Batch.globals f).filter (·.sect != 0)).map fun s => {s with sect := s.sect + LinkIndex.stride * i})
+  Batch.Common.regular p.files
 
 def destination (index : Batch.Index) (i : Nat) (s : Objects.Symbol) : Option Nat :=
   if s.binding == 0 then
@@ -99,7 +98,7 @@ def active (marked : List Nat) (es : List Exceptions.Input) :=
 
 def collect (p : Libc.Program) (g : Graph) : Except String Libc.Program := do
   let marked := mark g
-  let files := p.files.map (keep p.exceptions marked)
+  let files := p.files.map fun f => keep p.exceptions marked (Batch.Common.sweep marked f)
   let tables := (p.files.flatMap Batch.ObjectFile.parts).filter fun t =>
     isExceptionTable t.name && marked.contains t.block.id
   let (table,rs) ← GcTables.compact tables (active marked p.exceptions)
