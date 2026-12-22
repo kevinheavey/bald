@@ -1,5 +1,6 @@
 import Lean
 import LinkPatchEvidence
+import LinkPatchPreflight
 
 open LinkPatch
 
@@ -32,12 +33,27 @@ private def sample (code : Bool) : Decision.Source :=
   .gaps ((List.range 8).map fun i => ⟨2*i+2,[1]⟩)
 #guard Decision.decideFor (fun i => if i = 0 then 1 else 0) (sample true) == .window
 
+-- The mixed cache mode may skip on a hash match only when the gaps
+-- themselves are unchanged. Protected bytes can differ from the object.
+private def old := ByteArray.mk #[1,29,3,4,5]
+private def body (used : Bool) : Selection.Body :=
+  ⟨⟨⟨0,[1,0,3],[⟨1,2⟩]⟩,false⟩,.hashed used⟩
+private def other : Selection.Body := ⟨⟨⟨3,[7,5],[]⟩,true⟩,.output⟩
+
+#guard Selection.ready old [body true,other]
+#guard !(Selection.ready old [{other with policy := .hashed true}])
+#guard (Selection.requests (Relr.Elf.bytes old) [body true,other]).map Relr.Store.Write.offset == [3]
+#guard (Selection.requests (Relr.Elf.bytes old) [body false,other]).map Relr.Store.Write.offset == [0,2,3]
+#guard (List.range 5).map (Selection.projected (Relr.Elf.bytes old)
+  [(body true).copy,other.copy]) == [1,29,3,7,5]
+
 run_cmd do
   for name in [``LinkPatch.requirements, ``LinkPatch.outside, ``LinkPatch.execute,
       ``Parallel.active, ``Parallel.isolation, ``Parallel.events_eq, ``Parallel.complete,
       ``Parallel.total, ``Parallel.sound, ``Parallel.Result.produced, ``Parallel.Result.schedule,
       ``Parallel.Result.outside, ``Parallel.Result.byte,
       ``Decision.unchanged_iff, ``Decision.limited, ``Decision.trimmed, ``Decision.exact_queue,
+      ``Selection.safe, ``Selection.execute, ``Selection.readback, ``Selection.repair, ``Selection.agreement,
       ``Decision.exact, ``Decision.sound, ``Decision.Verified.byte, ``Decision.publication,
       ``LinkObjects.Observed.produced, ``LinkObjects.Observed.Produced.fast] do
     for ax in ← Lean.collectAxioms name do

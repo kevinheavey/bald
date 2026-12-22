@@ -267,6 +267,38 @@ semantics of iterator, slice and vector operations, and successful
 initial lookups. Relaxation, allocation failure, abnormal exits and
 the choice to enter this comparison path are outside the conclusion.
 
+### Deriving a complete patch without a trace
+
+[The batch theorem](../verification/aeneas/LinkDecisionBatch.lean)
+starts with placed ordinary sections, their actual cache records and
+the preceding file. The inputs can mix output comparison and hashed
+sections. The theorem assumes valid section and window bounds, matching
+sizes and window fingerprints, and the absence of deferred metadata
+or deletions. It uses the translated [decision and constructor](../verification/aeneas/LinkDecisionAssembly.lean)
+to produce an ordered program. The program contains every source byte
+and destination offset, including the ninth-gap fallback. A section
+with an unchanged hash may be skipped only if
+[all its gaps are intact](../verification/LinkPatchSelection.lean).
+
+Before running any writes, [the compatibility check](../verification/LinkPatchPreflight.lean)
+looks up each required reference byte at the proposed layout. An input
+provides its own bytes outside windows. Protected bytes and bytes in
+untouched sections come from the preceding file. This rules out a
+stale relocation even when both supplied fingerprints match.
+The check also requires disjoint destinations, valid input resolution,
+complete placement and representable fields.
+
+For any inputs satisfying those conditions, `produce` proves that
+the generated writes fit, do not interfere and can be executed from
+the given file. `fresh` proves agreement on all live fields and their
+targets with an independently placed fresh link. Any permutation of
+disjoint pieces of those stores gives the same entire repaired file.
+These theorems need no recorded route, comparison result, validated
+program or published image. They cover the ordinary body path. The
+choice of input records and output placement, the outer file loop,
+the host filesystem and actual mapping of the result are separate
+obligations.
+
 ### A section that shrinks during relaxation
 
 [The RV64 replay](link-relaxed-history.md) follows the other branch of
