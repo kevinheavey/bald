@@ -451,6 +451,11 @@ as well as numeric diagnostics and information requests.
   function's `R_WASM_TABLE_INDEX_REL_*` relocation, which compilers emit only
   for hidden symbols, wasm-ld writes a null address or reports an error; Bald
   gives the imported function a slot in the module's own table.
+- **Relative table index of a missing function.** In an executable,
+  `__table_base` plus the `R_WASM_TABLE_INDEX_REL_*` field of a hidden weak
+  function that nothing defines is null. wasm-ld 23 writes 0 in the field, and the sum
+  names the first function in the table. Clang reads such an address from a
+  global, so only assembly code is affected.
 - **Hidden weak definitions after a shared library.** When a library on the
   command line defines a name before a weak definition of it, wasm-ld 23
   keeps the library's, also over a hidden one (a C++ inline function or

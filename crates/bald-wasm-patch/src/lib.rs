@@ -449,13 +449,16 @@ impl<'ctx, 'a> Patcher<'ctx, 'a> {
             if matches!(r.kind, 1 | 2 | 12 | 18 | 19 | 24) {
                 // wasm-ld 18 assigns table slots only from code and data
                 // relocations and writes 0 for a function without one.
-                value = match table_ids.for_symbol(target, value) {
-                    Some(&index) if !is_stub(value) => {
-                        index - if matches!(r.kind, 12 | 24) { opts.module.table_base } else { 0 }
-                    }
+                // Code adds __table_base to a relative index, so a null
+                // address is minus that base. wasm-ld writes 0, which then
+                // names the first function in the table.
+                let base = if matches!(r.kind, 12 | 24) { opts.module.table_base } else { 0 };
+                let slot = match table_ids.for_symbol(target, value) {
+                    Some(&index) if !is_stub(value) => index,
                     None if !debug && !is_stub(value) => bail!("missing function table index"),
                     _ => 0,
                 };
+                value = slot.wrapping_sub(base);
             }
             if matches!(r.kind, 3..=5 | 9 | 11 | 14..=17 | 21 | 23 | 25 | 27)
                 && !target.is_some_and(|target| {

@@ -129,6 +129,47 @@ end_function
     }
 }
 
+/// A hidden weak function that nothing defines has a null address, also for
+/// code that adds `__table_base` to its relative index. wasm-ld 23 stores 0,
+/// and the sum then names the first function in the table.
+#[test]
+fn relative_table_index_of_a_missing_function_is_null() {
+    let Some(t) = W::new() else { return };
+    let obj = t.asm(
+        "relative_null",
+        r#"
+.globaltype __table_base, i32, immutable
+.functype present () -> ()
+.functype missing () -> ()
+.weak missing
+.hidden missing
+.section .text.present,"",@
+.type present,@function
+present:
+.functype present () -> ()
+end_function
+.section .text.result,"",@
+.globl result
+.type result,@function
+result:
+.functype result (i32) -> (i32)
+global.get __table_base
+i32.const missing@TBREL
+i32.add
+global.get __table_base
+i32.const present@TBREL
+i32.add
+local.get 0
+i32.select
+end_function
+"#,
+    );
+    for flags in [&["--export=result"][..], &["--export=result", "--table-base=9"]] {
+        let out = t.link(std::slice::from_ref(&obj), flags, Linker::Bald);
+        assert_eq!(execute_with(&out, "[e.result(1),e.result(0)!==0]", "{}"), json!([0, true]));
+    }
+}
+
 /// The containing chunk is second in the object but sorts before `target`,
 /// and its two relocations have different offsets within that chunk.
 #[test]
