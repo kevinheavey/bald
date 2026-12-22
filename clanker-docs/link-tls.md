@@ -462,6 +462,18 @@ substitutes libraries with the same SONAME and changes one property
 at a time, including which library provides a function with an
 unchanged return value.
 
+[The operand decoder](../verification/LinkReferenceDynamicRuntimeOperands.lean)
+ties each ordinary data reference in a checked caller to the same
+symbol index. For GOT operands it includes the register and any
+trailing immediate. For direct COPY references it carries the signed
+input addend to the new address. [The proofs](../verification/LinkReferenceDynamicRuntimeOperandProofs.lean)
+follow both loaded operands and recover the winning GOT word or
+the bytes copied from the relocated provider. The loader witnesses
+use the selected application writes alongside TLS. ABI services and
+unrelated relocations still have externally supplied values. The
+replay redirects a single array access while leaving every dynamic
+symbol and relocation intact.
+
 ## Local-dynamic access
 
 Local-dynamic code can share a library with imported GD, IE and

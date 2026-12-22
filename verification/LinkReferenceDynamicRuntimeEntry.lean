@@ -5,7 +5,7 @@ startup object may call through the GOT while the reference calls a PLT
 entry. Resolve the branch to the versioned request in either case. -/
 namespace LinkReference.Dynamic.RuntimeCompare
 open Relr.Elf
-open Relr.Store (read)
+open Relr.Store (File read)
 open Relr.Dynamic.Mixed (Image)
 open Relr.Dynamic.Runtime (Record)
 open Relr.Dynamic.PltX86 (rip fits disp)
@@ -13,10 +13,17 @@ open TlsCompare (initial)
 
 def dest (o : Image) (p : Nat) := rip (p+4) (peek 4 (initial o) p)
 
-def Target (o : Image) (p v : Nat) :=
-  fits v (p+4) ∧ peek 4 (initial o) p = disp v (p+4)
+/-- Instructions can have an immediate after disp32. Frame records
+use the field address for pcrel and the header base for datarel. -/
+def Relative (m : File) (field base target : Nat) :=
+  fits target base ∧ peek 4 m field = disp target base
 
-instance (o p v) : Decidable (Target o p v) := by unfold Target fits; infer_instance
+instance (m p q v) : Decidable (Relative m p q v) := by unfold Relative fits; infer_instance
+
+def Target (o : Image) (p v : Nat) :=
+  Relative (initial o) p (p+4) v
+
+instance (o p v) : Decidable (Target o p v) := by unfold Target; infer_instance
 
 def Imported (o : Image) (i : Nat) (a : Import) :=
   0 < i ∧ a.provider ∈ o.dir.needed ∧ o.raw[i]? = some ⟨a.name,0x10+a.kind,0,0,0⟩ ∧

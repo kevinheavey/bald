@@ -11,7 +11,7 @@ from link_dynamic import sections
 from link_dynamic_tls_indirect import build
 from link_dynamic_tls_mixed import library, reference
 from link_libc import ARGS
-from link_reference_tools import execute, rela_entries, require, run, symbol_name
+from link_reference_tools import at, execute, rela_entries, require, run, symbol_name
 
 
 DATA = """
@@ -37,6 +37,26 @@ def link(driver, obj, peers):
     execute(Path("peer/app"), 42)
 
 
+def redirect(ref, opts, peers, image, rows, direct):
+    # Keep every dynamic symbol and relocation intact. Redirect just
+    # the values[4] instruction to the other array or its GOT entry.
+    entries = run("nm", "-S", "peer/app").splitlines()
+    [main] = [line.split() for line in entries if line.endswith(" T main")]
+    addr, size = [int(n, 16) for n in main[:2]]
+    start = at(image, addr)
+    shift = 16 if direct else 0
+    [i] = [i for i in range(size-3)
+           if addr+i+4+struct.unpack_from("<i", image, start+i)[0] == rows[b"values"][1]+shift]
+    bad = bytearray(image)
+    struct.pack_into("<i", bad, start+i, rows[b"zero"][1]+shift-(addr+i+4))
+    path = Path("peer/redirect")
+    path.write_bytes(bad)
+    path.chmod(0o755)
+    execute(path, 37)
+    for mode in ["--compare-tls", "--compare-unwind"]:
+        run(ref, mode, path, *opts, "--against", *peers, failure="uncaught exception")
+
+
 def application(ref, cc, tool, driver):
     peers = ["peer/state.so", "peer/math.so"]
     run(tool, "-shared", "-soname", "state.so", "state.o", "-o", peers[0])
@@ -58,6 +78,7 @@ def application(ref, cc, tool, driver):
         rows = {symbol_name(image, sec, i, True): (p, site, k, i)
                 for p, site, k, i, _ in rela_entries(image, sec, ".rela.dyn")}
         require(all(rows[n][2] == (5 if direct else 6) for n in [b"values", b"zero"]), rows)
+        redirect(ref, opts, peers, image, rows, direct)
         if direct:
             # Leave room in the final load for the shifted object.
             # Its COPY row and published address still agree, but

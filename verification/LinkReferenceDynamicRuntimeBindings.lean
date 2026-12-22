@@ -8,20 +8,14 @@ namespace LinkReference.Dynamic.RuntimeCompare.Application
 open Relr.Elf Relr.Dynamic
 open Relr.Dynamic.Mixed (Image)
 open Relr.Dynamic.Runtime (Record)
-open TlsCompare (initial)
 
 structure Request where
   decl : Import
   copy : Option CopySlot
 
 def requests (x : Subject) :=
-  let ordinary := x.job.imports.filter fun a =>
-    a.kind != 6 && !a.provider.isEmpty && !x.system a.provider
-  ordinary.map (fun a => Request.mk a none) ++ x.job.copies.map (fun c => Request.mk c.source (some c))
-
-def index (o : Image) (a : Import) :=
-  o.raw.indexed.findIdx fun (i,d) =>
-    d.name == a.name && o.ver.entries[i]? == some (a.version.map fun v => ⟨v,false,some a.provider⟩)
+  let imps := x.job.imports.filter (ordinary x)
+  imps.map (fun a => Request.mk a none) ++ x.job.copies.map (fun c => Request.mk c.source (some c))
 
 def scope (o : Image) (libs : List Image) (r : Request) :=
   Runtime.entries (if r.copy.isSome then libs else o::libs)
@@ -79,11 +73,42 @@ instance (x o libs r d w) : Decidable (Resolved x o libs r d w) := by
   unfold Resolved
   cases r.copy <;> infer_instance
 
+/-- Check the actual loader action in the independently assigned
+library placements. A lazy JUMP_SLOT must carry the selected plan,
+including when a second linker uses a single eager GOT entry. -/
+def action (o : Image) (libs : List Image) :=
+  Runtime.lowerCell (Extended.config fun _ _ => 0) (o::libs) [] o
+
+def Writes (o : Image) (libs : List Image) (rs : List Record) (r : Request) (d w : Row) :=
+  let target := if r.copy.isSome then d.sym.addr else w.sym.addr
+  ∀ q ∈ rs, q.index = index o r.decl →
+    let loaded := (action o libs q).toOption
+    if q.kind = 5 then
+      r.copy.isSome = true ∧ q.offset = d.sym.addr ∧
+        loaded = some ⟨q.offset,.copy w.sym.addr d.size w.size⟩
+    else
+      ([1,6,7].contains q.kind = true ∧ (q.kind = 7 → r.decl.kind = 2) ∧
+        (loaded = some ⟨q.offset,.data (Runtime.word (target+q.addend))⟩ ∨
+         (q.kind = 7 ∧ loaded = some ⟨q.offset,.jump (peek 8 (TlsCompare.initial o) q.offset)
+           (some ⟨.direct target,0⟩)⟩)))
+
+instance (o libs rs r d w) : Decidable (Writes o libs rs r d w) := by
+  unfold Writes
+  infer_instance
+
 variable {x : Subject} {b : ByteArray}
+
+def Assigned (s : Scan x b) (libs : List Image) (cs : List Runtime.Cell) :=
+  ∀ r ∈ requests x, ∀ q ∈ s.rows, q.index = index s.obj r.decl →
+    ∃ c ∈ cs, (action s.obj libs q).toOption = some c
+
+instance (s : Scan x b) (libs cs) : Decidable (Assigned s libs cs) := by
+  unfold Assigned
+  infer_instance
 
 def Bound (s : Scan x b) (libs : List Image) (r : Request) (w : Row) :=
   ∃ d ∈ (Runtime.atIndex s.obj (index s.obj r.decl)).toList,
-    Declared x s.obj s.rows r d ∧ Resolved x s.obj libs r d w
+    Declared x s.obj s.rows r d ∧ Writes s.obj libs s.rows r d w ∧ Resolved x s.obj libs r d w
 
 instance (s : Scan x b) (libs r w) : Decidable (Bound s libs r w) := by
   unfold Bound

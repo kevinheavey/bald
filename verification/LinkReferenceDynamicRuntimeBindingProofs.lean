@@ -55,11 +55,12 @@ def Chosen (s : Scan x b) (libs : List Image) (r : Request) (w : Row) :=
   let es := scope s.obj libs r
   w ∈ es ∧ Copies.key w = r.decl ∧
   ∃ d, Runtime.atIndex s.obj (index s.obj r.decl) = some d ∧
-    Declared x s.obj s.rows r d ∧ Selected (es.map Runtime.Entry.sym) d.sym w.sym
+    Declared x s.obj s.rows r d ∧ Writes s.obj libs s.rows r d w ∧
+    Selected (es.map Runtime.Entry.sym) d.sym w.sym
 
 theorem chosen (hw : w ∈ scope s.obj libs r) (h : Bound s libs r w) : Chosen s libs r w := by
-  obtain ⟨d,hd,decl,hit,owner,_⟩ := h
-  exact ⟨hw,owner,d,by simpa using hd,decl,(selected_iff ..).mp hit⟩
+  obtain ⟨d,hd,decl,writes,hit,owner,_⟩ := h
+  exact ⟨hw,owner,d,by simpa using hd,decl,writes,(selected_iff ..).mp hit⟩
 
 theorem sameLookup (p : Agreement pair) (h : r ∈ requests x) :
     ∃ l t, Chosen pair.left p.left.libs r l ∧ Chosen pair.right p.right.libs r t ∧
@@ -80,7 +81,7 @@ def Copied (s : Scan x b) (libs : List Image) (c : CopySlot) (w : Row) :=
 theorem copied {c : CopySlot} (hw : w ∈ scope s.obj libs ⟨c.source,some c⟩)
     (h : Bound s libs ⟨c.source,some c⟩ w) : Copied s libs c w := by
   refine ⟨chosen hw h,?_⟩
-  obtain ⟨d,hd,decl,sel⟩ := h
+  obtain ⟨d,hd,decl,_,sel⟩ := h
   obtain ⟨_,_,_,_,_,_,_,_,_,_,_,size,_,_,reserved,record⟩ := decl
   obtain ⟨_,_,_,_,_,extent,_,_,alignment,back,_⟩ := sel
   exact ⟨extent,d,by simpa using hd,size,reserved,record,(selected_iff ..).mp back,alignment⟩
