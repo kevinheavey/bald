@@ -288,7 +288,7 @@ checks them against a specification. A theorem says that every successful
 link passed. The limits at the top of this document apply here too. LLD is
 the reference: `lld-link` and `ld.lld` for PE, `wasm-ld` and `ld64.lld`.
 
-**Now:** only shared types exist, in `CoreLink.lean`, `PeLink*.lean`,
+**Now:** apart from the [PE reader](link-pe.md), only shared types exist, in `CoreLink.lean`, `PeLink*.lean`,
 `WasmLink*.lean` and `MachoLink*.lean` under `verification/`. The input types
 were tried on 2026-12-22 with throwaway readers on Clang 18 objects: PE for
 x64, ARM64 and i386, Mach-O for arm64 and x86-64, and wasm32 and wasm64.
@@ -333,6 +333,7 @@ core, with ELF as its first user.
 
 **Next**, in this order, since other streams wait for the first items
 - Archive files: regular and thin, with GNU, BSD and COFF member names.
+  `PeLinkReadArchive` walks regular ones for PE until the core does.
 - Symbol resolution over `Summary` and `Join`: the global table and the
   archive search loop. Keep ELF visibility, versions and shared libraries
   in ELF modules.
@@ -368,7 +369,7 @@ Own the merges, `scripts/check-lean-formats.py` and the `formats` job in
 
 | Stream | Owns | Work | Done when |
 | --- | --- | --- | --- |
-| 14 Reader | `PeLinkInput`, `PeLinkRead*` | Objects (ordinary and bigobj), short import records, older import library members, `.drectve` text | It reads all of the mingw-w64 import libraries installed on Linux and Clang objects for three machines, agreeing with `llvm-readobj` |
+| 14 Reader | `PeLinkInput`, `PeLinkRead*` | [Objects and import libraries](link-pe.md) | Finished |
 | 15 Image checker | `PeLinkView`, `PeLinkImage*` | Headers, sections, imports, delayed imports, exports, base relocations | A proved check accepts LLD and Bald images and rejects damaged ones |
 | 16 Runtime checker | `PeLinkRuntime*` | Exception directory and unwind records, TLS, load configuration, resources | As 15 |
 | 17 Relocations | `PeLinkReloc*` | Formula, range and encoding of each IMAGE_REL type on x64, ARM64 and i386 | Every type Bald accepts is covered or listed with a reason, and agrees with LLD on examples |
