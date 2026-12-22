@@ -1,5 +1,6 @@
 import LinkPicPie
 import LinkPicMachine
+import LinkPicFixed
 
 /-! Front end for GOT and position-independent links. -/
 namespace LinkReference.Pic
@@ -63,18 +64,12 @@ def produce (j : Job) (opts : Options) : ResultOf Output := do
     return ⟨p,some fs⟩
   return ⟨← staticPlan j opts.relax,none⟩
 
-def input (r : Request) : ResultOf Job := do
-  need (r.options.definitions.all fun a => a.value < 2^64) "assignment outside ELF64"
-  let ms ← archiveGroup r.regular.length r.archives .pic
-  let rules := Packing.ScriptLayout.rules r.options
-  Sequence.inspectAll rules r.regular
-  let j ← parseWith r.regular ms r.gc r.options .pic
-  -- A final lazy group retains its physical file slots through selection.
-  Sequence.inspectAll rules (selectedMembers r.regular.length ms j.source.input)
-  return j
+def source (opts : Options) (r : Request) : ResultOf Fixed.Resolution :=
+  if opts.pie then Fixed.direct r else Fixed.resolve r opts.relax .ordinary
 
 def prepare (opts : Options) (r : Request) : ResultOf Output := do
-  let j ← input r
+  let src ← source opts r
+  let j := src.job
   -- The script must see the GOT and all synthetic sections before its
   -- placement is checked. Both final planners check Supported.
   need (!opts.pie || r.options.script.isSome || decide (Supported j))
@@ -82,7 +77,8 @@ def prepare (opts : Options) (r : Request) : ResultOf Output := do
   let result ← produce j opts
   -- A far target may be out of direct reach even with the GOT nearby.
   if opts.relax && !result.plan.fields.all (fun f => f.fits result.plan.dir.size) then
-    return ← produce j { opts with relax := false }
+    let retry := {opts with relax := false}
+    return ← produce (← source retry r).job retry
   return result
 
 def link (opts : Options) (r : Request) : ResultOf ByteArray := do

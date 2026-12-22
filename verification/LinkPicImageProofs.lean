@@ -1,4 +1,5 @@
 import LinkPicProofs
+import LinkPicFixedProofs
 
 /-! Project the lowered fields back out of a successful link. This
 establishes the field inclusion used by the readback theorems from
@@ -51,19 +52,40 @@ private theorem produced {j : Job} {opts : Options} {x : Output}
     subst x
     exact static_fields static
 
-/-- Both attempts lower the same input. Only the relaxation policy can change. -/
-theorem prepared {opts : Options} {r : Request} {x : Output}
+/-- A retry derives its symbol values from the final slot allocation. -/
+theorem prepared_source {opts : Options} {r : Request} {x : Output}
     (ready : prepare opts r = .ok x) :
-    ∃ j relax, input r = .ok j ∧ (relax = opts.relax ∨ relax = false) ∧
-      produce j { opts with relax } = .ok x := by
-  obtain ⟨j,inputs,more⟩ := bind_read ready
+    ∃ src relax, source {opts with relax} r = .ok src ∧
+      (relax = opts.relax ∨ relax = false) ∧ produce src.job {opts with relax} = .ok x := by
+  obtain ⟨s,inputs,more⟩ := bind_read ready
   obtain ⟨_,_,more⟩ := bind_read more
   obtain ⟨y,first,choice⟩ := bind_read more
   split at choice
-  · exact ⟨j,false,inputs,.inr rfl,choice⟩
+  · obtain ⟨retry,again,made⟩ := bind_read choice
+    exact ⟨retry,false,again,.inr rfl,made⟩
   · simp only [pure,Except.pure,Except.ok.injEq] at choice
     subst y
-    exact ⟨j,opts.relax,inputs,.inl rfl,first⟩
+    exact ⟨s,opts.relax,inputs,.inl rfl,first⟩
+
+/-- Static PIE always uses the original inputs, even if a weak
+_DYNAMIC probe would have been eligible in a fixed executable. -/
+theorem prepared_pie {opts : Options} {r : Request} {x : Output}
+    (ready : prepare opts r = .ok x) (pie : opts.pie) :
+    ∃ j relax, input r = .ok j ∧ (relax = opts.relax ∨ relax = false) ∧
+      produce j {opts with relax} = .ok x := by
+  obtain ⟨src,relax,read,chosen,made⟩ := prepared_source ready
+  simp only [source,pie,ite_true] at read
+  obtain ⟨parsed,no,_⟩ := Fixed.direct_input read
+  exact ⟨src.raw,relax,parsed,chosen,by simpa [Fixed.Resolution.job,no] using made⟩
+
+private theorem effective {opts : Options} {r : Request} {src : Fixed.Resolution}
+    (ok : source opts r = .ok src) :
+    ∃ opt, input {r with options := opt} = .ok src.raw ∧ Fixed.Derived r opts.relax .ordinary src opt := by
+  unfold source at ok
+  split at ok
+  · have h := Fixed.direct_input ok
+    exact ⟨r.options,h.1,.inl ⟨rfl,h.2⟩⟩
+  exact Fixed.resolved ok
 
 /-- Every required object and every chosen physical archive member passed
 the ordinary input checks, even when several occurrences have equal bytes. -/
@@ -85,19 +107,22 @@ theorem inspected_inputs {r : Request} {j : Job} (ok : input r = .ok j) :
   exact Sequence.inspectAll_exact.mp members b (selected_member_slot.mpr ⟨n,atSlot,selected⟩)
 
 theorem link_fields {opts : Options} {r : Request} {b : ByteArray} (ok : link opts r = .ok b) :
-    ∃ ms j l relax x,
+    ∃ ms src opt l relax x,
       archiveGroup r.regular.length r.archives .pic = .ok ms ∧
-      parseWith r.regular ms r.gc r.options .pic = .ok j ∧
+      Fixed.Derived r relax .ordinary src opt ∧
+      parseWith r.regular ms r.gc opt .pic = .ok src.raw ∧
+      source {opts with relax} r = .ok src ∧
       (relax = opts.relax ∨ relax = false) ∧
       prepare opts r = .ok x ∧ x.plan.ValidFile b ∧
-      fields j l (atId l (freshId j)) relax ⊆ (x.plan.image b).fields := by
+      fields src.job l (atId l (freshId src.job)) relax ⊆ (x.plan.image b).fields := by
   have verified := link_correct ok
   obtain ⟨x,ready,_⟩ := bind_read ok
   simp only [check,ready,Bool.and_eq_true] at verified
   have valid := (check_iff ..).mp verified.1
-  obtain ⟨j,relax,inputs,mode,made⟩ := prepared ready
+  obtain ⟨src,relax,read,mode,made⟩ := prepared_source ready
+  obtain ⟨opt,inputs,derived⟩ := effective read
   obtain ⟨ms,archive,parsed,_⟩ := inspected_inputs inputs
   obtain ⟨l,all⟩ := produced made
-  exact ⟨ms,j,l,relax,x,archive,parsed,mode,ready,valid,all⟩
+  exact ⟨ms,src,opt,l,relax,x,archive,derived,parsed,read,mode,ready,valid,all⟩
 
 end LinkReference.Pic

@@ -58,12 +58,12 @@ def RunLoop (b : ByteArray) (file pc : Nat) (loop : List Nat) (table : Option Ta
       0 (bounds b file pc s) loop.length t
 
 private theorem relr {b file pc table} (ok : LoopBytes b file pc 8 relrLoop table) (s : Reg) :
-    let wire := payload b table
+    let wire := Relr.Elf.payload b table
     let ws := readWords 8 false (wire.length / 8) wire
     ∃ t, RunLoop b file pc relrLoop table s t ∧ t.ax = s.ax ∧ t.dx = s.dx ∧ t.sp = s.sp ∧
       t.log = s.log ++ (walk s.ax s.r8 ws).map incWord := by
   cases table with
-  | none => exact ⟨s,rfl,rfl,rfl,rfl,by simp [payload,readWords,walk]⟩
+  | none => exact ⟨s,rfl,rfl,rfl,rfl,by simp [Relr.Elf.payload,readWords,walk]⟩
   | some a =>
     obtain ⟨room,divisible,prefixSI,lo,prefixDI,hi,body⟩ := ok a (by simp)
     let start := bounds b file pc s
@@ -86,7 +86,7 @@ private theorem relr {b file pc table} (ok : LoopBytes b file pc 8 relrLoop tabl
     refine ⟨t,⟨prefixSI,prefixDI,?_⟩,ax,dx,sp,?_⟩
     · rw [body]
       exact path
-    · simp only [payload,Store.read_length]
+    · simp only [Relr.Elf.payload,Store.read_length]
       exact log
 
 private theorem rela {b file pc table} (ok : LoopBytes b file pc 24 relaLoop table) (s : Reg) :
@@ -144,7 +144,7 @@ def Run (b : ByteArray) (e : Parsed) (bias rip : Nat) (s t : Reg) : Prop :=
 private theorem no_writes (b : ByteArray) (e : Parsed) (bias initial : Nat)
     (direct : (e.relr.isNone && e.other.isNone) = true) : writes b e bias initial = [] := by
   obtain ⟨r,a⟩ := Bool.and_eq_true_iff.mp direct
-  simp [writes,Option.isNone_iff_eq_none.mp r,Option.isNone_iff_eq_none.mp a,payload,readWords,walk]
+  simp [writes,Option.isNone_iff_eq_none.mp r,Option.isNone_iff_eq_none.mp a,Relr.Elf.payload,readWords,walk]
 
 /-- No byte of any machine store aliases an instruction or a table
 byte. This includes unaligned RELA sites and wrap in either address. -/
@@ -235,7 +235,7 @@ theorem linked {opts : Options} {r : Request} {b : ByteArray} (pie : opts.pie)
       manifest j l (LinkPlan.atId l (freshId j)) relax opts.pack = .ok fs ∧
       Relr.Elf.parse b = .ok e ∧ Correct b e fs (LinkPlan.target l j.start) := by
   obtain ⟨x,ready,_⟩ := LinkObjects.bind_read made
-  obtain ⟨j,relax,inputs,mode,produced⟩ := prepared ready
+  obtain ⟨j,relax,inputs,mode,produced⟩ := prepared_pie ready pie
   simp only [produce,pie,ite_true] at produced
   obtain ⟨⟨plan,fs⟩,placed,same⟩ := LinkObjects.bind_read produced
   simp only [pure,Except.pure,Except.ok.injEq] at same

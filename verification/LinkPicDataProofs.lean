@@ -92,7 +92,7 @@ theorem link_data {opts : Options} {r : Request} {b : ByteArray} (pie : opts.pie
     ∃ j l e, input r = .ok j ∧ Relr.Elf.parse b = .ok e ∧
       ∀ bias ops, ops.Perm e.ops → DataLoaded j l b e bias ops := by
   obtain ⟨x,ready,_⟩ := bind_read ok
-  obtain ⟨j,relax,inputs,_,made⟩ := prepared ready
+  obtain ⟨j,relax,inputs,_,made⟩ := prepared_pie ready pie
   simp only [produce,pie,ite_true] at made
   obtain ⟨⟨plan,fs⟩,placed,same⟩ := bind_read made
   simp only [pure,Except.pure,Except.ok.injEq] at same

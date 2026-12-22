@@ -147,7 +147,7 @@ theorem linked {opts : Options} {r : Request} {b : ByteArray} (pie : opts.pie)
       manifest j l (LinkPlan.atId l (freshId j)) relax opts.pack = .ok fs ∧
       Relr.Elf.parse b = .ok e ∧ ∀ bias initial, Outcome b e fs bias initial := by
   obtain ⟨x,ready,_⟩ := LinkObjects.bind_read made
-  obtain ⟨j,relax,inputs,mode,produced⟩ := prepared ready
+  obtain ⟨j,relax,inputs,mode,produced⟩ := prepared_pie ready pie
   simp only [produce,pie,ite_true] at produced
   obtain ⟨⟨plan,fs⟩,placed,same⟩ := LinkObjects.bind_read produced
   simp only [pure,Except.pure,Except.ok.injEq] at same

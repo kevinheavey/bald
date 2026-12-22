@@ -306,10 +306,10 @@ def placementsWith (locate : Job → Part → FileInfo → ResultOf Nat) (j : Jo
 /-- Keep the same symbol, note, array and link-order checks when a backend
 follows indirect edges. For a static PIE the caller must also check
 the dynamic directory and relative actions. -/
-def placementsFollowing (j : Job) (b : ByteArray) (pie : Bool)
+def placementsFollowing (j : Job) (provided : List (List Nat)) (b : ByteArray) (pie : Bool)
     (follow : List Segment → Nat → Hints.Addresses → Hints.Addresses)
     (hints : Hints.Addresses := []) :=
-  placeParts j b (locateParts j j b hints follow) [] 62 pie
+  placeParts j b (locateParts j j b hints follow) provided 62 pie
 
 /-- The script and startup layout use the complete section list.
 The runtime can check TLS and frame contributions separately. -/

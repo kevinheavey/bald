@@ -9,6 +9,7 @@ import LinkReferenceBranchRange
 import LinkPicRuntime
 import LinkPicRepair
 import LinkPicAuditPie
+import LinkPicFixedAudit
 import LinkReferenceEmptyAudit
 import LinkReferenceFrameAudit
 import LinkReferenceStripped
@@ -415,12 +416,12 @@ def main (args : List String) : IO Unit := do
     | .inl (_,.combined _) =>
       throw (IO.userError "external runtime PIC audit is unsupported, use --check for the reference image")
     | .inl (r,.pic opts) =>
-      let j ← IO.ofExcept (Pic.input r)
       if opts.pie then
+        let j ← IO.ofExcept (Pic.input r)
         let _ ← IO.ofExcept (Pic.Audit.pie j b opts.relax opts.pack stripped)
         pure ()
       else
-        let _ ← IO.ofExcept (Pic.Audit.audit j b opts.relax stripped)
+        let _ ← IO.ofExcept (Pic.Fixed.audit r b opts.relax stripped)
         pure ()
     | .inl (r,profile) =>
       if let .runtime := profile then

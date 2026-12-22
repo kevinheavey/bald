@@ -353,6 +353,7 @@ run_cmd do
       ``LinkObjects.Sources.request, ``common_origin, ``common_selected, ``common_resolution,
       ``common_unique, ``common_wins, ``common_part, ``common_requirement, ``common_storage,
       ``Mapping.extent, ``Placement.load, ``Placement.aligned,
+      ``Pic.Fixed.resolved, ``Pic.Fixed.missing_dynamic, ``Pic.prepared_source, ``Pic.prepared_pie,
       ``Pic.link_correct, ``Pic.link_fields, ``Pic.write_correct, ``Pic.check_iff, ``Pic.key_iff, ``Pic.slot_iff,
       ``Pic.Combined.link_correct, ``Pic.Combined.equivalent, ``Pic.Combined.header_views, ``Pic.Combined.fields_included,
       ``Pic.Combined.tpoff_field, ``Pic.Combined.local_exec, ``Pic.Combined.tls_fixed, ``Pic.Combined.bootstrap,

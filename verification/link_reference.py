@@ -38,6 +38,7 @@ from link_reference_bindings import check_bindings
 from link_reference_localized import check_localized
 from link_reference_anonymous import check_anonymous, check_section_anchors
 from link_reference_boundaries import check_boundaries
+from link_reference_got_bounds import check_got_bounds
 from link_reference_iplt import check_iplt
 from link_reference_handle import check_handle
 from link_reference_sharing import check_sharing
@@ -1847,6 +1848,7 @@ def main():
             check_localized(ref, producers)
             check_anonymous(ref, producers)
             check_boundaries(ref, producers)
+            check_got_bounds(ref, producers)
             check_iplt(ref, producers)
             check_handle(ref, producers)
             check_sharing(ref, producers)

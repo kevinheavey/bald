@@ -62,7 +62,7 @@ theorem link_placement {opts : Options} {r : Request} {b : ByteArray}
       prepare opts r = .ok ⟨plan,some fs⟩ ∧ plan.ValidFile b ∧
       Placed j relax opts.pack plan fs b := by
   obtain ⟨x,ready,_⟩ := bind_read ok
-  obtain ⟨j,relax,inputs,mode,made⟩ := prepared ready
+  obtain ⟨j,relax,inputs,mode,made⟩ := prepared_pie ready pie
   simp only [produce,pie,ite_true] at made
   obtain ⟨⟨plan,fs⟩,p,done⟩ := bind_read made
   simp only [pure,Except.pure,Except.ok.injEq] at done
@@ -116,7 +116,7 @@ theorem linked_directory {opts : Options} {r : Request} {b : ByteArray}
   have verified := link_correct ok
   simp only [check,ready,Bool.and_eq_true] at verified
   have valid := ((check_iff ..).mp verified.1).1
-  obtain ⟨j,relax,inputs,_,made⟩ := prepared ready
+  obtain ⟨j,relax,inputs,_,made⟩ := prepared_pie ready pie
   simp only [produce,pie,ite_true] at made
   obtain ⟨⟨plan,fs⟩,p,done⟩ := bind_read made
   simp only [pure,Except.pure,Except.ok.injEq] at done

@@ -69,7 +69,7 @@ theorem link_rebased {opts : Options} {r : Request} (pie : opts.pie)
       fields j l (atId l (freshId j)) relax ⊆ (plan.image b).fields ∧
       ∀ bias (ops : List Relr.Mixed.Action), ops.Perm e.ops → Rebased j l (atId l (freshId j)) relax b e bias ops := by
   obtain ⟨x,ready,_⟩ := bind_read ok
-  obtain ⟨j,relax,inputs,mode,made⟩ := prepared ready
+  obtain ⟨j,relax,inputs,mode,made⟩ := prepared_pie ready pie
   simp only [produce,pie,ite_true] at made
   obtain ⟨⟨plan,fs⟩,placed,same⟩ := bind_read made
   simp only [pure,Except.pure,Except.ok.injEq] at same

@@ -814,6 +814,15 @@ value and size. [Tests](../verification/link_reference_weak_dynamic.py)
 use direct and PC-relative fields, corrupt the references and symbol
 rows, and repair links as a real definition appears and disappears.
 
+For a [fixed x86-64 GOT link](../verification/LinkPicFixed.lean), a
+startup object can read the same weak address directly and through
+a slot. The linker computes requested load boundaries and empty
+callback ranges after placing the GOT. It repeats this step if direct
+relaxation fails. [The proof](../verification/LinkPicFixedProofs.lean)
+accounts for the derived assignments and checks that neither the
+selected files nor the boundary values changed. [Tests](../verification/link_reference_got_bounds.py)
+corrupt the displacement, the slot and the published symbol separately.
+
 ### Named section ranges
 
 A freestanding C program can collect entries from several translation
