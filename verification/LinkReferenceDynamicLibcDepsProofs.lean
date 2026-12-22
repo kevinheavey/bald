@@ -25,7 +25,7 @@ def Binding (c : Certificate x b) (imp : Import) (s : Relr.Dynamic.Symbol) :=
       w.versionName = imp.version ∧ Resolved scope s w.addr
 
 theorem applicationImport (c : Certificate x b) {i : Nat} {imp : Import}
-    (row : x.job.imports[i]? = some imp) (app : system x.rust imp.provider = false) :
+    (row : x.job.imports[i]? = some imp) (app : external x.rust imp = false) :
     let ds := c.application.libraries
     (imp.kind = 1 ∨ imp.kind = 2) ∧ imp.provider ∈ c.obj.dir.needed ∧
     (∃ d ∈ ds, ∃ f ∈ offers d, f.toImport = imp) ∧
@@ -37,7 +37,7 @@ theorem applicationImport (c : Certificate x b) {i : Nat} {imp : Import}
   simp only [matchesProvider,app,Bool.false_eq_true,ite_false,
     Bool.and_eq_true,Bool.or_eq_true,Bool.not_eq_true',beq_iff_eq,List.contains_iff_mem,List.any_eq_true,
     Option.any_eq_true,and_assoc] at hit
-  obtain ⟨kind,needed,provider,s,sym,_,_,localRow,vis,name,version,w,hw,owner,ver⟩ := hit
+  obtain ⟨kind,needed,provider,s,sym,_,localRow,vis,name,version,w,hw,owner,ver⟩ := hit
   have sel := (selected_iff ..).mp hw
   exact ⟨kind,(List.mem_filter.mp needed).1,provider,s,sym,name,version,w,sel,owner,ver,
     .inr ⟨localRow,vis,.inl ⟨w,sel,rfl⟩⟩⟩
@@ -45,12 +45,12 @@ theorem applicationImport (c : Certificate x b) {i : Nat} {imp : Import}
 /-- Count both ordinary pointers and language-runtime fixups before
 the first PLT relocation. -/
 theorem applicationSlot (c : Certificate x b) {i k : Nat} {imp : Import}
-    (row : x.job.imports[i]? = some imp) (app : system x.rust imp.provider = false)
+    (row : x.job.imports[i]? = some imp) (app : external x.rust imp = false)
     (jump : x.job.jumps[k]? = some (i+1)) :
-    let extra := x.fixups.requests x.layout.spots c.obj
+    let extra := x.fixups.requests x.layout.spots c.obj x.job.output.packRelative
     let site := slot (bases x.layout.spots) k
     ∃ s, c.obj.symbols[i+1]? = some s ∧
-      c.obj.rs[x.job.pointers.length+extra.length+k]? = some ⟨site,.jump s⟩ ∧
+      c.obj.rs[(x.job.packedRows x.layout.spots).length+(x.job.pointers.length+extra.length+k)]? = some ⟨site,.jump s⟩ ∧
       Binding c imp s := by
   obtain ⟨s,sym,request⟩ := publishedRequest c.published jump
   obtain ⟨_,_,_,t,ht,hit⟩ := applicationImport c row app
@@ -59,7 +59,7 @@ theorem applicationSlot (c : Certificate x b) {i k : Nat} {imp : Import}
   exact ⟨s,sym,request,hit⟩
 
 theorem applicationGot (c : Certificate x b) {i : Nat} {imp : Import}
-    (row : x.job.imports[i]? = some imp) (app : system x.rust imp.provider = false)
+    (row : x.job.imports[i]? = some imp) (app : external x.rust imp = false)
     {r : Access} (use : r ∈ x.fixups.indirect) (index : r.sym = i+1) :
     let site := x.fixups.target x.layout.spots r
     ∃ s, c.obj.symbols[i+1]? = some s ∧ Relr.Dynamic.Request.mk site (.glob s) ∈ c.obj.rs ∧

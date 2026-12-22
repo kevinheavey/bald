@@ -73,9 +73,8 @@ pub fn record_after_link<'link>(
             let _ = std::fs::remove_file(&state_path);
         }
         // The copy the next link restores if the output is deleted, as rustc
-        // deletes it: always for an incremental output, and for a plain
-        // snapshot's (a link with branch thunks has no incremental state)
-        // once rustc was seen deleting it.
+        // deletes it. Keep incremental outputs immediately and plain
+        // snapshots once rustc has been seen deleting the output.
         if let Some(cache) = context.cache_read().cache_path() {
             if saved.is_some() || patchable && bald_relink_strategy::keeps_copy(cache) {
                 bald_output_retain::retain(par, &output, cache);

@@ -1,4 +1,4 @@
-import DynLazy
+import DynRelro
 
 /-! Lazy binding uses the same dynamic symbol tables, breadth-first
 scope, version contracts and hash order as eager binding. -/
@@ -18,8 +18,8 @@ def resolverHeader (policy : Policy) (o : Dso) : Bool :=
       o.rs.all fun r => decide (r.site+8 ≤ got ∨ got+24 ≤ r.site)
 
 def acceptable (policy : Policy) (rw : Rewrites) (os : List Dso) (o : Dso) : Bool :=
-  number o.src.bytes 18 2 == 62 && resolverHeader policy o && needsMet policy.strict rw os o &&
-    ready policy (scopeOf os) o
+  respectsRelro policy o && number o.src.bytes 18 2 == 62 && resolverHeader policy o &&
+    needsMet policy.strict rw os o && ready policy (scopeOf os) o
 
 structure Group (root : Source) (libs : List Source) (policy : Policy) (rw : Rewrites) where
   main : Dso
@@ -47,6 +47,7 @@ def verify (root : Source) (libs : List Source) (policy : Policy) (rw : Rewrites
       if exactOrder : os.map (fun o => o.node.soname) = ord then
         if valid : os.all (acceptable policy rw os) then
           return ⟨main,files,hm,hf,compatible,consistent,ord,h,exactOrder,valid⟩
+        else if !(os.all (respectsRelro policy)) then throw "lazy jump slot overlaps GNU_RELRO"
         else if !(os.all (needsMet policy.strict rw os)) then throw "missing provider version"
         else if os.any (fun o => (initialRows policy o).any fun r =>
           r.expr.ref.any fun s => (resolveWith policy.dynamicWeak (scopeOf os) s).isNone) then
@@ -80,10 +81,22 @@ theorem group_sound (g : Group root libs policy rw) :
   intro o ho
   have ok : acceptable policy rw g.objects o := List.all_eq_true.mp g.valid o ho
   simp only [acceptable,Bool.and_eq_true,beq_iff_eq] at ok
-  refine ⟨indexed o,ok.1.1.1,ok.1.1.2,ok.1.2,?_⟩
+  refine ⟨indexed o,ok.1.1.1.2,ok.1.1.2,ok.1.2,?_⟩
   intro calls
   have valid := history ok.2 calls
   exact ⟨valid,fun _ _ h => target valid h⟩
+
+/-- Every complete GNU_RELRO page in every reachable object keeps
+its post-relocation bytes through all modeled binding histories. -/
+theorem relro_stable (g : Group root libs policy rw) (o : Dso) (ho : o ∈ g.objects)
+    {s : Mapping.Segment} (hs : s ∈ o.dir.ss) (kind : s.kind = 0x6474e552) (calls : List Request) :
+    let (p,n) := protectedPages o.src.bias s
+    Store.read (g.after o calls).mem p n = Store.read (g.after o []).mem p n := by
+  have ok : acceptable policy rw g.objects o := List.all_eq_true.mp g.valid o ho
+  simp only [acceptable,Bool.and_eq_true] at ok
+  have range := List.all_eq_true.mp ok.1.1.1.1 s hs
+  simp [kind] at range
+  exact stableRange (scopeOf g.objects) range calls
 
 theorem eager_resolved (g : Group root libs policy rw) (o : Dso) (ho : o ∈ g.objects)
     (now : eager policy o.dir.ts) (p : Nat) (s : Symbol)

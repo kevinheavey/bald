@@ -587,6 +587,17 @@ pub fn begin() -> Instant {
     })
 }
 
+/// This link was not made in full: nothing had changed, or a patch in place
+/// that no [`Attempt`] made served it. What it took is no measure for the
+/// next patch.
+pub fn stood_in() {
+    LINK.with(|link| {
+        if let Some(link) = link.as_mut() {
+            link.2 = true;
+        }
+    });
+}
+
 /// The link is done. If it ran in full, what that took, less the attempt
 /// at a patch before it, is noted beside `cache` for the next patch to be
 /// measured against.

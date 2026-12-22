@@ -51,6 +51,7 @@ pub fn layout(mut input: BuiltinLayout<'_, '_>) -> anyhow::Result<Option<(u64, u
             next.push(group(&input, start, segment.last));
         }
         if !split {
+            trim_zero_prefix(&mut input);
             return Ok(adjusted);
         }
         anyhow::ensure!(attempt < input.order.len(), "GNU LOAD gap planning did not converge");
@@ -71,6 +72,36 @@ pub fn layout(mut input: BuiltinLayout<'_, '_>) -> anyhow::Result<Option<(u64, u
     }
     unreachable!()
 }
+
+/// An empty .data description can set _edata a few pages before
+/// .bss. Keep that cursor, but start the anonymous LOAD at the first
+/// actual reservation. Otherwise p_offset can exceed the file size
+/// even after choosing its least residue modulo p_align.
+fn trim_zero_prefix(input: &mut BuiltinLayout<'_, '_>) {
+    if !input.section_start.is_empty()
+        || input.control.ldata_segment.is_some()
+        || input.control.rodata_segment.is_some()
+        || input.script_addresses.is_some()
+    {
+        return;
+    }
+    for s in input.segments.iter_mut() {
+        if s.filesz != 0 || s.align <= input.page || s.first > s.last {
+            continue;
+        }
+        let mut sections = input.order[s.first..=s.last].iter().map(|id| &input.outsecs[*id]);
+        let Some(first) = sections.find(|section| section.size != 0) else { continue };
+        if !first.is_nobits() || first.flags & SHF_TLS != 0 || first.align <= input.page || first.addr <= s.vaddr {
+            continue;
+        }
+        let gap = first.addr - s.vaddr;
+        s.memsz -= gap;
+        s.vaddr = first.addr;
+        s.paddr = first.addr;
+        s.offset = first.addr % s.align;
+    }
+}
+
 fn group(input: &BuiltinLayout<'_, '_>, first: usize, last: usize) -> Segment {
     let flags = input.order[first..=last].iter().fold(0, |flags, id| flags | input.outsecs[*id].perm().bits());
     Segment { first, last, flags, vaddr: 0, paddr: 0, offset: 0, filesz: 0, memsz: 0, align: 0 }

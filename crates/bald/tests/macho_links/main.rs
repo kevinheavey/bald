@@ -13,6 +13,7 @@ mod bundle_and_static_outputs;
 mod chained_import_ordinals;
 mod clang_input_regressions;
 mod coalescing_archive_members;
+mod code_atom_alignment;
 mod cold_atom_coalescing;
 mod common_and_initializer_roots;
 mod common_debug_map;

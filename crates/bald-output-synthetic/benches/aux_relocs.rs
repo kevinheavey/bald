@@ -71,7 +71,7 @@ fn main() {
         relocs.push(OutputRelocationSection {
             section: OutputSectionId::from_usize_unchecked(table),
             target: OutputSectionId::from_u32(0),
-            entries,
+            entries: entries.into(),
         });
     }
     let mut out = vec![0xa5; 32 + tables * (count * size + 17)];

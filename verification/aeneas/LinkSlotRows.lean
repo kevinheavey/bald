@@ -37,12 +37,12 @@ iteration. Prefetching is a read-only hint, modeled as returning unit. -/
 theorem fill {wide : Bool} {c : FileSymbolContext} {f : Std.Usize} {o : ObjectFile}
     {row : Slice GlobalId} {want : Nat → Pair} (rows : Rows wide c f o row want)
     (bound : o.first_global.val ≤ o.symbols.val.length)
-    (vs : Slice SymbolValue) (fs : Slice (Option Std.U8))
+    (vs : Slice SymbolValue) (fs : Slice Std.U8)
     (vl : vs.val.length = o.symbols.val.length) (fl : fs.val.length = o.symbols.val.length) :
     ∃ vs' fs', assign_globals wide false (BuiltinFn _ _) c (f,o) o.first_global
       vs fs (fun _ => ok ()) = ok (vs',fs') ∧
       Written vs vs' o.first_global.val (fun i => (want i).1) ∧
-      Written fs fs' o.first_global.val (fun i => some (want i).2) := by
+      Written fs fs' o.first_global.val (fun i => (want i).2) := by
   simp [assign_globals,alloc.vec.Vec.index_usize,rows.file]
   refine fill_suffix ?_ bound vs fs vl fl
   intro off i pos inside

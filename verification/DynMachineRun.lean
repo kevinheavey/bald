@@ -56,7 +56,7 @@ theorem hooks_reserved (ok : Executions d fuel pcs m m') (c : Runtime.Cell)
 
 variable {cfg : Runtime.Config} {root : Image} {files : List Image}
 
-def domain (g : Runtime.Group cfg root files) : Domain := ⟨g.os,g.batches.flatten⟩
+def domain (g : Runtime.Group cfg root files) : Domain := ⟨g.os,g.batches.flatten,[]⟩
 
 def sameArrays (o : Image) (m n : File) :=
   [(32,33),(25,27),(26,28)].all fun (tag,size) =>

@@ -9,7 +9,7 @@ open LinkPlan LinkClosure LinkLayout LinkReaders
 
 abbrev SizeSite := LinkObjects.SizeSite
 
-def SizeSite.fileId (s : SizeSite) := s.sectionId / 65536
+def SizeSite.fileId (s : SizeSite) := s.sectionId / LinkIndex.stride
 def SizeSite.code (s : SizeSite) := if s.wide then 33 else 32
 
 def SizeSite.field (s : SizeSite) (l : Layout) (lld : Bool) (size : Nat) : Field :=

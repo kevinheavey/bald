@@ -32,13 +32,17 @@ pub fn fit_to_file(control: &Control, map: MmapMut) -> MmapMut {
 }
 
 /// The data the file holds in `start..end`, as its file system reports it
-/// (dirty pages of a mapping included); `None` where it cannot say.
+/// (dirty pages included). Return `None` if a query is unavailable or
+/// would force writeback. Callers then check the bytes for zeros.
 #[cfg(target_os = "linux")]
 pub fn stored_extents(file: &std::fs::File, start: usize, end: usize) -> Option<Vec<(usize, usize)>> {
     use nix::{
         errno::Errno,
         unistd::{Whence, lseek},
     };
+    if bald_output_policy::on_zfs(file) {
+        return None;
+    }
     let (first, last) = (libc::off_t::try_from(start).ok()?, libc::off_t::try_from(end).ok()?);
     let position = lseek(file, 0, Whence::SeekCur);
     let mut extents = Vec::new();
@@ -334,9 +338,10 @@ mod tests {
         let mut file = tempfile::tempfile().unwrap();
         file.write_all(&[1; 4096]).unwrap();
         file.seek(SeekFrom::Start(17)).unwrap();
-        assert_eq!(stored_extents(&file, 128, 512).unwrap(), [(128, 512)]);
+        let probe = !bald_output_policy::on_zfs(&file);
+        assert_eq!(stored_extents(&file, 128, 512), probe.then_some(vec![(128, 512)]));
         assert_eq!(file.stream_position().unwrap(), 17);
-        assert!(stored_extents(&file, 4096, 8192).unwrap().is_empty());
+        assert_eq!(stored_extents(&file, 4096, 8192), probe.then(Vec::new));
         assert_eq!(file.stream_position().unwrap(), 17);
     }
 
@@ -354,9 +359,14 @@ mod tests {
         // SAFETY: the test's own file, mapped while nothing else holds it.
         let map = unsafe { MmapMut::map_mut(&file) }.unwrap();
         let (file, map) = start(file, map, Arc::new(Control::new(24 * MIB)), 2, true).join().unwrap();
-        let stored = stored_extents(&file, 0, 24 * MIB).unwrap();
-        assert!(stored.iter().any(|&(start, _)| start == 0) && stored.iter().any(|&(_, end)| end > 20 * MIB));
-        assert!(stored.iter().all(|&(start, end)| end <= 4 * MIB || start >= 16 * MIB), "{stored:?}");
+        // Inspect holes before reading them through the mapping. Even a
+        // read fault can make a filesystem report the page as data.
+        if let Some(stored) = stored_extents(&file, 0, 24 * MIB) {
+            assert!(stored.iter().any(|&(start, _)| start == 0) && stored.iter().any(|&(_, end)| end > 20 * MIB));
+            assert!(stored.iter().all(|&(start, end)| end <= 4 * MIB || start >= 16 * MIB), "{stored:?}");
+        } else {
+            assert!(bald_output_policy::on_zfs(&file));
+        }
         assert_eq!((map[0], map[8 * MIB], map[20 * MIB]), (1, 0, 1));
     }
 

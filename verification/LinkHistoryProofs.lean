@@ -1,5 +1,5 @@
 import Lean
-import LinkHistoryReference
+import LinkHistoryDelta
 
 namespace LinkHistoryReference
 open LinkObjects LinkPlan
@@ -28,10 +28,28 @@ theorem unwind {objects : List ByteArray} {j : Job} {l r : Layout}
 
 end LinkHistoryReference
 
-/-! Check the command-based comparison separately from LinkReferenceRows,
-which uses Record for an input relocation. -/
+namespace LinkDelta
+open LinkReference
+
+-- Moved two-byte field, old nonempty padding, and a retained byte.
+private def input := [1,2,0,0,7,0,9,8].toByteArray
+private def moved := patch input 7 [⟨4,[7]⟩,⟨2,[1,2]⟩]
+
+#guard moved.writes.map Relr.Store.Write.offset == [2,6,1,0]
+#guard (moved.run input).map ByteArray.data == some #[0,0,1,2,7,0,0]
+#guard (patch input 10 [⟨0,[1,2]⟩,⟨4,[7]⟩,⟨6,[9,8]⟩]).writes.isEmpty
+#guard (cells input 2 [⟨0,2,513⟩]).any (·.writes.isEmpty)
+#guard (cells input 4 [⟨0,2,513⟩,⟨1,1,1⟩]).isNone
+#guard (cells input 4 [⟨3,2,0⟩]).isNone
+
+end LinkDelta
+
 run_cmd do
-  for name in [``LinkHistoryReference.rejected, ``LinkHistoryReference.publication,
+  for name in [``LinkDelta.patch_exact, ``LinkDelta.patch_null, ``LinkDelta.cells_exact,
+      ``LinkDelta.Static.published, ``LinkDelta.Static.edits, ``LinkDelta.history, ``LinkDelta.append,
+      ``LinkDelta.success, ``LinkDelta.refusal, ``LinkDelta.failures,
+      ``LinkHistoryReference.commands, ``LinkHistoryReference.retry,
+      ``LinkHistoryReference.rejected, ``LinkHistoryReference.publication,
       ``LinkHistoryReference.reaches, ``LinkHistoryReference.promotion, ``LinkHistoryReference.unwind] do
     for ax in ← Lean.collectAxioms name do
       unless [``propext,``Classical.choice,``Quot.sound].contains ax do

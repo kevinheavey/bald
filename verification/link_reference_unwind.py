@@ -3,10 +3,12 @@
 import argparse
 from contextlib import chdir
 from pathlib import Path
+import shutil
 import struct
 import tempfile
 
 from link_reference import named_sections
+from link_reference_frame_audit import audit
 from link_reference_tools import assemble, at, execute, require, run, symbols
 
 ROOT = Path(__file__).resolve().parent
@@ -108,8 +110,12 @@ def mixed(ref):
 
 
 def libraries(ref, bald):
+    from link_dynamic_unwind import compare, pie
     # No frame registration by the host. Exceptions must cross both DSOs.
-    for tool in [ref, "ld.bfd"] + ([bald] if bald else []):
+    tools = [ref, "ld.bfd"] + ([bald] if bald else [])
+    if shutil.which("ld.lld"):
+        tools.append("ld.lld")
+    for tool in tools:
         root = Path(tool).name
         Path(root).mkdir()
         with chdir(root):
@@ -117,14 +123,19 @@ def libraries(ref, bald):
                 ("librust.so", "rust.o", [], ["rust_step"]),
                 ("libcpp.so", "cpp.o", ["librust.so"], ["cpp_step", "discarded"]),
             ]:
-                args = ["-shared", "-soname", lib, "../"+obj, *deps]
+                inputs = ["-shared", "-soname", lib, "../"+obj]
+                args = [*inputs, *deps]
                 if tool == ref:
                     checked(ref, Path(lib), args, names, True)
                 else:
-                    run(tool, "--eh-frame-hdr", "-o", lib, *args)
+                    run(tool, "--eh-frame-hdr", "--hash-style=both", "-o", lib, *args)
+                providers = [Path("..", ref.name, x) for x in deps]
+                compare(ref, Path(lib), [*inputs, *providers], [Path("bare", x) for x in deps])
             for env in [[], ["LD_BIND_NOW=1"]]:
-                run("env", f"LD_LIBRARY_PATH={Path.cwd()}", *env,
-                    "../host", "--shared", "./libcpp.so")
+                for folder in [Path.cwd(), Path.cwd()/"bare"]:
+                    run("env", f"LD_LIBRARY_PATH={folder}", *env,
+                        "../host", "--shared", folder/"libcpp.so")
+    pie(ref, tools)
 
 
 def languages(ref, bald, shared):
@@ -152,9 +163,13 @@ def languages(ref, bald, shared):
         return libraries(ref, bald)
     args = ["-e", "cpp_step", "--eh-frame-hdr", "--gc-sections", "cpp.o", "rust.o"]
     checked(ref, Path("lean"), args, ["cpp_step", "rust_step"])
+    audit(ref, "lean", args)
     run("./host", "lean")
+    from link_reference_script_frames import check_script_languages
+    check_script_languages(ref, args)
     for linker in ["ld.bfd"] + ([bald] if bald else []):
         run(linker, "-static", "-o", "other", *args)
+        audit(ref, "other", args)
         run("./host", "other")
 
 
@@ -169,6 +184,10 @@ def main():
     with tempfile.TemporaryDirectory() as root, chdir(root):
         if not args.shared:
             mixed(ref)
+            from link_reference_script_frames import check_script_frames
+            check_script_frames(ref, bald)
+            from link_reference_declared_runtime import check_declared_runtime
+            check_declared_runtime(ref, bald)
         languages(ref, bald, args.shared)
     profile = "shared libraries" if args.shared else "static frame GC"
     print(f"Lean {profile}, search tables, C++ exceptions and Rust panics passed")

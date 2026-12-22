@@ -21,27 +21,36 @@ fn empty_fragments_are_not_write_jobs() {
 }
 
 #[test]
+fn adjacent_writes_do_not_join_outside_the_supplied_input() {
+    let data = *b"abcd";
+    for input in [&data[2..], &data[..3], &data[..0]] {
+        let mut writes = vec![MergeWrite::new(&data[..2], 0)];
+        MergeWrite::new(&data[2..], 2).push_coalesced(&mut writes, 0, input);
+        assert_eq!(writes.len(), 2);
+        assert_eq!(writes[0].bytes(), b"ab");
+        assert_eq!(writes[1].bytes(), b"cd");
+    }
+}
+
+#[test]
 fn merge_write_coalescing_preserves_input_boundaries_and_gaps() {
     let data = *b"abcdefgh";
     let mut writes = Vec::new();
-    // SAFETY: all source ranges in this test are slices of `data`.
-    unsafe {
-        MergeWrite::new(&data[..1], 0).push_coalesced(&mut writes, 0);
-        MergeWrite::new(&data[1..2], 1).push_coalesced(&mut writes, 0);
-        assert_eq!(writes.len(), 1);
-        assert_eq!(writes[0].bytes(), b"ab");
+    MergeWrite::new(&data[..1], 0).push_coalesced(&mut writes, 0, &data);
+    MergeWrite::new(&data[1..2], 1).push_coalesced(&mut writes, 0, &data);
+    assert_eq!(writes.len(), 1);
+    assert_eq!(writes[0].bytes(), b"ab");
 
-        // Even adjacent source/output ranges must stay separate when a
-        // new input stream starts: addresses alone cannot prove provenance.
-        let first_write = writes.len();
-        MergeWrite::new(&data[2..3], 2).push_coalesced(&mut writes, first_write);
-        MergeWrite::new(&data[3..4], 3).push_coalesced(&mut writes, first_write);
-        assert_eq!(writes.len(), 2);
-        assert_eq!(writes[1].bytes(), b"cd");
+    // Even adjacent source/output ranges must stay separate when a
+    // new input stream starts: addresses alone cannot prove provenance.
+    let first_write = writes.len();
+    MergeWrite::new(&data[2..3], 2).push_coalesced(&mut writes, first_write, &data);
+    MergeWrite::new(&data[3..4], 3).push_coalesced(&mut writes, first_write, &data);
+    assert_eq!(writes.len(), 2);
+    assert_eq!(writes[1].bytes(), b"cd");
 
-        MergeWrite::new(&data[5..6], 4).push_coalesced(&mut writes, first_write);
-        MergeWrite::new(&data[6..7], 6).push_coalesced(&mut writes, first_write);
-    }
+    MergeWrite::new(&data[5..6], 4).push_coalesced(&mut writes, first_write, &data);
+    MergeWrite::new(&data[6..7], 6).push_coalesced(&mut writes, first_write, &data);
     assert_eq!(writes.len(), 4);
     assert_eq!(writes[2].bytes(), b"f");
     assert_eq!(writes[2].out_off, 4);
@@ -99,7 +108,7 @@ fn parallel_fragment_index_matches_serial() {
     // fragments of varied lengths and some gaps between them.
     let mut frags = Vec::new();
     let mut at = 0u32;
-    for i in 0..120_000u32 {
+    for i in 0..160_000u32 {
         let len = 1 + (i * 7919) % 61;
         frags.push(MergeFrag { in_off: at, out_off: i.wrapping_mul(5), len, owned: true, shard: 0 });
         at += len + if i % 11 == 0 { 9 } else { 0 };

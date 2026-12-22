@@ -1,9 +1,7 @@
 use crate::support::{Ld64Pairs, MACOS13, header_section, section_bytes};
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_macho::image::chained_imports;
 use bald_test_support_macho::lld_pairs::Image;
-use bald_test_support_macho::macho::llvm_tool;
 
 #[test]
 fn created_pieces_append_to_one_output_section() {
@@ -35,24 +33,17 @@ fn created_pieces_append_to_one_output_section() {
         let image = t.link(false, &[&obj], &[&["-dylib", "--incremental"], flags].concat());
         assert_eq!(section_bytes(&image, segment, name), expected, "{flags:?} --incremental");
     }
+    // Bytes created into a zero-fill section would never reach the file:
+    // ld64.lld grows the section and drops them; bald refuses.
     let common = t.asm(".comm _common,4,2\n");
     for (input, name) in [(&obj, "__bss"), (&common, "__common")] {
-        for reference in [false, true] {
-            let out = t.link_as(
-                reference,
-                "arm64",
-                MACOS13,
-                &[input],
-                &["-dylib", "-sectcreate", "__DATA", name, "eight"],
-                true,
-            );
-            let image = Image::read(&out);
-            let section = header_section(&image, "__DATA", name).unwrap();
-            assert_eq!((section.size, section.flags), (12, 1), "{name} reference={reference}");
-            if name == "__bss" {
-                llvm_tool("llvm-readobj").arg("--file-headers").arg(&out).checked_output();
-            }
-        }
+        let flags = ["-dylib", "-sectcreate", "__DATA", name, "eight"];
+        let out = t.link_as(true, "arm64", MACOS13, &[input], &flags, true);
+        let section = header_section(&Image::read(&out), "__DATA", name).unwrap();
+        assert_eq!((section.size, section.flags), (12, 1), "{name}");
+        t.link_as(false, "arm64", MACOS13, &[input], &flags, false);
+        let empty = ["-dylib", "-add_empty_section", "__DATA", name];
+        t.link_as(false, "arm64", MACOS13, &[input], &empty, true);
     }
     let pieces: Vec<String> = (0..16).map(|i| format!("__piece{i}")).collect();
     let mut flags: Vec<&str> = pieces.iter().flat_map(|p| ["-sectcreate", "__DATA", p, "two"]).collect();
@@ -299,5 +290,22 @@ fn segment_bounds_follow_segment_renames() {
         assert!(!segments.iter().any(|s| s.name == "__DATA"), "reference={reference}: {segments:?}");
         let renamed = segments.iter().find(|s| s.name == "__D2").unwrap();
         assert_eq!(bounds(&image), (renamed.vmaddr, renamed.vmaddr + renamed.vmsize), "reference={reference}");
+    }
+}
+
+/// dyld writes fixups only in writable segments, and in `SG_READ_ONLY` ones
+/// it unprotects meanwhile: a pointer in a `__DATA` that `-segprot` maps
+/// read-only, the object's or a linker-made GOT slot, is refused rather than
+/// faulting at load.
+#[test]
+fn fixups_in_a_segment_made_read_only_are_refused() {
+    let Some(t) = Ld64Pairs::with_tools() else { return };
+    let pointer = t.asm(".data\n.globl _p\n.p2align 3\n_p: .quad _p\n");
+    let got = t.asm(".text\n.globl _f\n_f: adrp x0, _ext@GOTPAGE\nldr x0, [x0, _ext@GOTPAGEOFF]\nret\n");
+    for (input, extra) in [(&pointer, &[][..]), (&got, &["-no_data_const", "-undefined", "dynamic_lookup"])] {
+        for (protection, success) in [("rw", true), ("r", false)] {
+            let flags = [&["-dylib", "-segprot", "__DATA", protection, protection][..], extra].concat();
+            t.link_as(false, "arm64", MACOS13, &[input], &flags, success);
+        }
     }
 }

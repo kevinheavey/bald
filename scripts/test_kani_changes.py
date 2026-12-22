@@ -369,6 +369,18 @@ class LoopBounds(unittest.TestCase):
         for incomplete in (complete, "out of memory\n" + pair):
             self.assertNotEqual(self.verify(reports, [incomplete])[0], 0)
 
+    def test_joined_operand_keeps_reach_checks_and_default_byte_bound(self):
+        loop = ("Loop outer.0:\n  file pattern.rs line 1 function <CharSearcher as Searcher>::next_match\n"
+                "Loop word.0:\n  file memchr.rs line 1 function core::slice::memchr::memchr_aligned::runtime\n"
+                "Loop inner.0:\n  file memchr.rs line 2 function core::slice::memchr::memchr_naive\n")
+        joined = "joined_operand_is_returned_once_before_any_following_input"
+        complete = "Complete - 1 successfully verified harnesses, 0 failures, 1 total."
+        status, (bounded, plain) = self.verify([(joined, loop), ("another", loop)], [complete, complete])
+        self.assertEqual(status, 0)
+        self.assertEqual(bounded[-2:], ["--unwindset", "outer.0:2,word.0:2"])
+        self.assertNotIn("--no-assertion-reach-checks", bounded)
+        self.assertNotIn("--unwindset", plain)
+
     def test_bound_would_override_another_binarys_default(self):
         loop = "Loop expand.1:\n  file lib.rs line 1 function memcmp\n"
         other = loop.replace(".1", ".2") + loop.replace("memcmp", "different")

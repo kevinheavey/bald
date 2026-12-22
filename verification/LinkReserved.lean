@@ -23,4 +23,7 @@ def special (xs : List Nat) :=
 
 def ordinary (xs : List Nat) := !(names.contains xs || special xs)
 
+def iplt (n : List Nat) :=
+  n == ascii "__rela_iplt_start" || n == ascii "__rela_iplt_end"
+
 end LinkReserved

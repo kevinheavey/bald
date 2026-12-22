@@ -21,15 +21,17 @@ private theorem retains_use (ok : prepare r = .ok j) {p : Part} (mem : p ∈ j.p
   obtain ⟨ms,_,input⟩ := prepared_inputs ok
   have parts := (parse_origin input).1
   obtain ⟨⟨i,ps,abs⟩,_,rest⟩ := bind_read input
-  dsimp only [selectParts] at rest
+  dsimp only [selectParts,LinkResolve.winners] at rest
   split at rest <;> try contradiction
   obtain ⟨_,_,next⟩ := bind_read rest
-  obtain ⟨_,checkedTargets,h⟩ := bind_read next
+  obtain ⟨_,checkedTargets,extra⟩ := bind_read next
+  obtain ⟨_,_,h⟩ := bind_read extra
   simp only [pure,Except.pure,Except.ok.injEq] at h
   subst j
   dsimp only at parts mem win ⊢
   have test := (Bool.and_eq_true _ _).mp (checked checkedTargets)
-  obtain ⟨markers,fields⟩ := (Bool.and_eq_true _ _).mp (List.all_eq_true.mp test.2 p mem)
+  obtain ⟨before,fields⟩ := (Bool.and_eq_true _ _).mp (List.all_eq_true.mp test.2 p mem)
+  have markers := ((Bool.and_eq_true ..).mp before).2
   rcases used with ⟨a,slot,named⟩ | ⟨m,slot,named⟩
   case' inl =>
     have hit := List.all_eq_true.mp fields a slot
@@ -66,11 +68,11 @@ theorem local_winner (ok : prepare r = .ok j) {ms : List ByteArray} {idx i : Nat
     (read : readInfoAs 8 1 b = .ok f) (slot : f.symbols[i]? = some sym)
     (win : lookup j.source.input (localKey idx i) = some d) :
     d = fromSymbol idx i sym ∧ sym.binding = 0 ∧ defines f sym ∧ sym.kind ≤ 3 ∧
-      (sym.sect = shnAbs ∨ ∃ sec, f.sections[sym.sect]? = some sec ∧ sym.value + sym.size ≤ sec.size) := by
+      (sym.sect = inputAbs ∨ ∃ sec, f.sections[sym.sect]? = some sec ∧ sym.value + sym.size ≤ sec.size) := by
   obtain ⟨other,loaded,_,_,_,_,rows⟩ := input_declarations ok
   rw [archive] at loaded
   cases loaded
-  obtain ⟨_,_,_,sameFile,_,defs⟩ := rows idx b member
+  obtain ⟨_,_,_,sameFile,_,defs,_⟩ := rows idx b member
   rw [read] at sameFile
   cases sameFile
   have small := Nat.lt_of_lt_of_le (Array.getElem?_eq_some_iff.mp slot).choose defs.count
@@ -95,7 +97,7 @@ theorem local_winner (ok : prepare r = .ok j) {ms : List ByteArray} {idx i : Nat
     cases read
     rw [row] at slot
     cases slot
-    refine ⟨rfl,loc,yes,(bounds.2 yes).2.1,span.imp_right ?_⟩
+    refine ⟨rfl,loc,yes,(bounds.2 yes).2.1.resolve_right (by simp [loc]),span.imp_right ?_⟩
     rintro ⟨sec,atRow,_,within⟩
     exact ⟨sec,atRow,within⟩
   · obtain ⟨_,_,_,_,_,_,_,_,short⟩ := table.symbol row
@@ -108,9 +110,9 @@ theorem section_target (ok : prepare r = .ok j) (file : Implements j l out)
     (read : readInfoAs 8 1 b = .ok f)
     (sectionAt : f.sections[sym.sect]? = some sec) (positive : 0 < sym.sect)
     (range : sym.value + sym.size ≤ sec.size)
-    (retained : Retained j (idx * 65536 + sym.sect)) :
-    sym.sect < 0xff00 ∧ ∃ p ∈ j.parts, Origin (r.regular ++ ms) p idx b f sec ∧
-      p.block.id = idx*65536+sym.sect ∧
+    (retained : Retained j (sym.sect + LinkIndex.stride * idx)) :
+    sym.sect < 0x100000000 ∧ ∃ p ∈ j.parts, Origin (r.regular ++ ms) p idx b f sec ∧
+      p.block.id = sym.sect + LinkIndex.stride * idx ∧
       (atId l p.block.id).address + sym.value + sym.size < 2^47 := by
   have raw := tables read
   have limit := Nat.lt_trans (Array.getElem?_eq_some_iff.mp sectionAt).choose raw.2.1
@@ -121,7 +123,7 @@ theorem section_target (ok : prepare r = .ok j) (file : Implements j l out)
     rw [archive] at loaded
     cases loaded
     rcases parts p m with ⟨c,_,rfl⟩ | ⟨n,src,g,s,origin⟩
-    · simp only [commonPart,Common.defn] at id
+    · simp only [commonPart,Common.defn,LinkIndex.stride,inputCommon] at id
       omega
     obtain ⟨si,sectionSlot⟩ := List.mem_iff_getElem?.mp origin.2.2.1
     rw [Array.getElem?_toList] at sectionSlot
@@ -129,8 +131,9 @@ theorem section_target (ok : prepare r = .ok j) (file : Implements j l out)
     have idxEq := (table.2.2.1 _ _ sectionSlot).2.1
     have lt := Nat.lt_trans (Array.getElem?_eq_some_iff.mp sectionSlot).choose table.2.1
     have actual := origin.2.2.2.1
-    have obj : idx = n := by omega
-    have row : sym.sect = si := by omega
+    rw [idxEq] at actual
+    obtain ⟨obj,row⟩ := (LinkIndex.unique (by unfold LinkIndex.stride; omega)
+      (by unfold LinkIndex.stride; omega)).mp (id.symm.trans actual)
     rw [← row] at sectionSlot
     subst n
     rw [origin.1] at member
@@ -140,13 +143,12 @@ theorem section_target (ok : prepare r = .ok j) (file : Implements j l out)
     rw [sectionSlot] at sectionAt
     cases sectionAt
     refine ⟨p,m,origin,id,?_⟩
-    obtain ⟨h,load,kind,_,_,house,_⟩ := file.1.2.2.2.2 p m
-    obtain ⟨_,fileSize,addr,_⟩ := (file.1.2.2.1 h load).2.2.2 kind
+    have addr := file.1.extent m
     have size := origin.2.2.2.2.1
-    split at house <;> omega
+    omega
   · obtain ⟨⟨_,_,n,_,_,_,_,_,_,abs,_,eq⟩,_⟩ := absolute_target ok file m
     rw [eq] at id
-    simp only [fromSymbol,abs,shnAbs] at id
+    simp only [fromSymbol,abs,inputAbs,LinkIndex.stride] at id
     omega
 
 /-- The arithmetic for a physical winning row works for local and nonlocal
@@ -156,12 +158,12 @@ theorem symbol_address (ok : prepare r = .ok j) (file : Implements j l out)
     (archive : r.members = .ok ms) (member : (r.regular ++ ms)[idx]? = some b)
     (read : readInfoAs 8 1 b = .ok f) (row : f.symbols[i]? = some sym)
     (defn : defines f sym) (kind : sym.kind ≤ 3)
-    (allocated : sym.sect = shnAbs ∨ ∃ sec, f.sections[sym.sect]? = some sec ∧ sym.value + sym.size ≤ sec.size)
+    (allocated : sym.sect = inputAbs ∨ ∃ sec, f.sections[sym.sect]? = some sec ∧ sym.value + sym.size ≤ sec.size)
     (live : a ∈ sites j.source (oracle j.source.input))
     (named : a.key = some (fromSymbol idx i sym).key)
     (win : lookup j.source.input (fromSymbol idx i sym).key = some (fromSymbol idx i sym)) :
     let d := fromSymbol idx i sym
-    (sym.sect = shnAbs ∧ target l d = sym.value) ∨
+    (sym.sect = inputAbs ∧ target l d = sym.value) ∨
     (0 < sym.sect ∧ sym.sect < f.sections.size ∧ target l d + sym.size < 2^47) := by
   dsimp only
   rcases allocated with abs | ⟨s,atSec,range⟩
@@ -174,7 +176,7 @@ theorem symbol_address (ok : prepare r = .ok j) (file : Implements j l out)
         win⟩
     exact .inl ⟨abs,(absolute_target ok file m).2.2.1⟩
   · have lim := Nat.lt_trans (Array.getElem?_eq_some_iff.mp atSec).choose (tables read).2.1
-    have ordinary : sym.sect ≠ shnAbs := by unfold shnAbs; omega
+    have ordinary : sym.sect ≠ inputAbs := by unfold inputAbs; omega
     simp only [defines,beq_iff_eq,ite_eq_right ordinary,Bool.and_eq_true,bne_iff_ne] at defn
     have positive := Nat.pos_of_ne_zero defn.1
     obtain ⟨_,t,_,_,eq,lt⟩ := section_target ok file archive member read atSec positive range
@@ -192,7 +194,7 @@ theorem local_address (ok : prepare r = .ok j) (file : Implements j l out)
     (named : a.key = some (localKey idx i)) (flags : a.weakUndef = weakZero sym) :
     let d := fromSymbol idx i sym
     sym.kind ≤ 3 ∧ lookup j.source.input (localKey idx i) = some d ∧
-      ((sym.sect = shnAbs ∧ target l d = sym.value) ∨
+      ((sym.sect = inputAbs ∧ target l d = sym.value) ∨
        (0 < sym.sect ∧ sym.sect < f.sections.size ∧ target l d + sym.size < 2^47)) := by
   dsimp only
   cases win : lookup j.source.input (localKey idx i) with
@@ -219,8 +221,8 @@ theorem local_origin (ok : prepare r = .ok j) (file : Implements j l out)
       k = localKey idx (number b (pos+12) 4) ∧
       let d := fromSymbol idx (number b (pos+12) 4) sym
       lookup j.source.input k = some d ∧
-      ((sym.sect = shnAbs ∧ target l d = sym.value) ∨
-       (0 < sym.sect ∧ sym.sect < 0xff00 ∧ target l d + sym.size < 2^47)) := by
+      ((sym.sect = inputAbs ∧ target l d = sym.value) ∨
+       (0 < sym.sect ∧ sym.sect < f.sections.size ∧ target l d + sym.size < 2^47)) := by
   obtain ⟨ms,p,idx,b,f,sec,pos,archive,mem,src,real,sym,row,owner,_,_,name,add,flags⟩ :=
     site_origin ok live named
   obtain ⟨md,parsed,_⟩ := src.2.2.2.2.2.2.2.1
@@ -239,10 +241,10 @@ theorem local_origin (ok : prepare r = .ok j) (file : Implements j l out)
   obtain ⟨kind,win,assigned⟩ :=
     local_address ok file archive src.1 src.2.1 row loc live named flags
   refine ⟨ms,p,idx,b,f,sec,pos,sym,archive,mem,src,table,real,row,loc,kind,owner,add,rfl,win,?_⟩
-  exact assigned.imp_right fun ⟨nz,inside,fit⟩ => ⟨nz,Nat.lt_trans inside table.2.1,fit⟩
+  exact assigned
 
 private theorem original_slot {inputs p idx b f sec} (origin : Origin inputs p idx b f sec) :
-    sec.index < 0xff00 ∧ f.sections[sec.index]? = some sec := by
+    sec.index < 0x100000000 ∧ f.sections[sec.index]? = some sec := by
   obtain ⟨i,row⟩ := List.mem_iff_getElem?.mp origin.2.2.1
   rw [Array.getElem?_toList] at row
   have raw := tables origin.2.1
@@ -255,7 +257,7 @@ theorem common_unique {c t : Common} (ok : prepare r = .ok j)
     (left : c ∈ allocations (unmasked j.source.input))
     (right : t ∈ allocations (unmasked j.source.input))
     (same : c.defn.sectionId = t.defn.sectionId) : c = t := by
-  have keyEq : c.key = t.key := by simp only [Common.defn] at same; omega
+  have keyEq : c.key = t.key := by simp only [Common.defn,LinkIndex.stride] at same; omega
   obtain ⟨l,sl⟩ := common_name ok left
   obtain ⟨r',sr⟩ := common_name ok right
   have eq := key_unique sl sr (l.trans (keyEq.trans r'.symm))
@@ -263,10 +265,10 @@ theorem common_unique {c t : Common} (ok : prepare r = .ok j)
     (by rw [keyEq,eq];exact (allocation_iff.mp right).2.2.symm)
 
 theorem ordinary_slot {inputs p idx b f sec} (origin : Origin inputs p idx b f sec) :
-    p.block.id % 65536 < 0xff00 := by
+    p.block.id % LinkIndex.stride < 0x100000000 := by
   have bound := (original_slot origin).1
-  rw [origin.2.2.2.1]
-  omega
+  rw [origin.2.2.2.1,(LinkIndex.split (by unfold LinkIndex.stride; omega)).2]
+  exact bound
 
 theorem part_unique (ok : prepare r = .ok j) {p q : Part} (left : p ∈ j.parts)
     (right : q ∈ j.parts) (same : p.block.id = q.block.id) : p = q := by
@@ -275,16 +277,18 @@ theorem part_unique (ok : prepare r = .ok j) {p q : Part} (left : p ∈ j.parts)
     rcases parts _ right with ⟨y,r',rfl⟩ | ⟨n,c,g,t,two⟩
   · rw [common_unique ok l r' same]
   · have := ordinary_slot two
-    simp only [commonPart,Common.defn] at same
+    simp only [commonPart,Common.defn,inputCommon] at same
+    unfold LinkIndex.stride at same this
     omega
   · have := ordinary_slot one
-    simp only [commonPart,Common.defn] at same
+    simp only [commonPart,Common.defn,inputCommon] at same
+    unfold LinkIndex.stride at same this
     omega
   obtain ⟨l,slot⟩ := original_slot one
   obtain ⟨r',slot'⟩ := original_slot two
   rw [one.2.2.2.1,two.2.2.2.1] at same
-  have files : i = n := by omega
-  have index : s.index = t.index := by omega
+  obtain ⟨files,index⟩ := (LinkIndex.unique (by unfold LinkIndex.stride; omega)
+    (by unfold LinkIndex.stride; omega)).mp same
   subst n
   obtain ⟨pos,read,_,_,_,_,_,⟨_,md,parsed⟩,_⟩ := one
   obtain ⟨pos',read',_,_,_,_,_,⟨_,md',parsed'⟩,_⟩ := two

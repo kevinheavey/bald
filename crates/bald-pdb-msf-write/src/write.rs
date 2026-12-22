@@ -241,17 +241,23 @@ pub fn write_msf(
             Le::put_at::<u32>(out, 3 * block_size + i * 4, block);
         }
         if output_size >= 4 * 1024 * 1024 && rayon::current_num_threads() > 1 {
-            // Split large streams too, so one big symbol/type stream does not
-            // leave one worker copying most of the PDB. Allocation above gives
-            // every stream block a unique in-range page and excludes all FPM,
-            // header and directory pages; these parallel writes cannot overlap.
-            let jobs: Vec<_> = streams
-                .iter()
-                .zip(&stream_blocks)
-                .flat_map(|(stream, blocks)| stream.as_ref().chunks(block_size * 128).zip(blocks.chunks(128)))
-                .collect();
-            let shared = bald_parallel_write::SharedMut::new(out);
-            let write = |(stream, blocks): &(&[u8], &[u32])| {
+            // The block allocator advances across streams. Split each job's
+            // whole span from the unused output tail, including any reserved
+            // free-page-map blocks. The copy loop skips those gaps.
+            let mut rest = &mut out[..];
+            let mut offset = 0;
+            let mut jobs = Vec::new();
+            for (stream, blocks) in streams.iter().zip(&stream_blocks) {
+                for (src, pages) in stream.as_ref().chunks(block_size * 128).zip(blocks.chunks(128)) {
+                    let start = pages[0] as usize * block_size;
+                    let end = (*pages.last().unwrap() as usize + 1) * block_size;
+                    let (span, tail) = rest.split_at_mut(end - offset);
+                    jobs.push((src, pages, &mut span[start - offset..]));
+                    rest = tail;
+                    offset = end;
+                }
+            }
+            let write = |(stream, blocks, out): &mut (&[u8], &[u32], &mut [u8])| {
                 let mut first = 0;
                 while first < blocks.len() {
                     let mut end = first + 1;
@@ -259,11 +265,8 @@ pub fn write_msf(
                         end += 1;
                     }
                     let chunk = &stream[first * block_size..(end * block_size).min(stream.len())];
-                    let at = blocks[first] as usize * block_size;
-                    // SAFETY: the checked, unique block allocation above
-                    // assigns this job exclusive ownership of this contiguous
-                    // run. Stop at reserved FPM gaps instead of copying them.
-                    unsafe { shared.range(at..at + chunk.len()) }.copy_from_slice(chunk);
+                    let at = (blocks[first] - blocks[0]) as usize * block_size;
+                    out[at..at + chunk.len()].copy_from_slice(chunk);
                     first = end;
                 }
             };
@@ -279,15 +282,10 @@ pub fn write_msf(
                 // jobs, keep each writer's faults in its own page tables:
                 // interleaved 1 MiB jobs slowed Clang's write by half.
                 let writers = (rayon::current_num_threads() / 2).clamp(4, 8);
-                let grains = balanced_batches(jobs.iter().map(|(stream, _)| stream.len()), writers * 8);
-                let next = std::sync::atomic::AtomicUsize::new(0);
-                par.into_iter(0..writers).for_each(|_| {
-                    while let Some(grain) = grains.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
-                        jobs[grain.clone()].iter().for_each(write);
-                    }
-                });
+                let grains = balanced_batches(jobs.iter().map(|(stream, _, _)| stream.len()), writers * 8);
+                write_batches(par, &mut jobs, grains, writers, write);
             } else {
-                par.iter(&jobs).for_each(write);
+                par.iter_mut(&mut jobs).for_each(write);
             }
         } else {
             for (stream, blocks) in streams.iter().zip(&stream_blocks) {
@@ -346,6 +344,27 @@ fn mark_pages_used(out: &mut [u8], block_count: usize, block_size: usize) {
             }
         }
     }
+}
+
+// Claim disjoint batches in order. Release the lock before faulting in
+// or copying any bytes, so each writer can make progress independently.
+fn write_batches<T: Send>(
+    par: &bald_par::Par,
+    mut jobs: &mut [T],
+    grains: Vec<std::ops::Range<usize>>,
+    writers: usize,
+    write: impl Fn(&mut T) + Sync,
+) {
+    let queue = bald_par::Mutex::new(
+        grains
+            .into_iter()
+            .map(move |grain| jobs.split_off_mut(..grain.len()).expect("batches partition all stream jobs")),
+    );
+    par.into_iter(0..writers).for_each(|_| {
+        while let Some(batch) = queue.with(Iterator::next) {
+            batch.iter_mut().for_each(&write);
+        }
+    });
 }
 
 /// Partition contiguous jobs by payload bytes, rather than job count: module
@@ -446,6 +465,19 @@ mod tests {
                 "BENCH {{\"case\":\"{size}-{count}\",\"iterations\":{iterations},\"ns\":{elapsed},\"block_size\":{size},\"blocks\":{count},\"fingerprint\":{fingerprint}}}"
             );
         }
+    }
+
+    #[test]
+    fn limited_writers_claim_each_job_once() {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
+        bald_test_support_par::install(&pool, |par| {
+            for len in [0, 1, 7, 1025] {
+                let mut jobs = vec![0; len];
+                let grains = balanced_batches((0..len).map(|i| 1 + i % 31), 32);
+                write_batches(par, &mut jobs, grains, 4, |count| *count += 1);
+                assert_eq!(jobs, vec![1; len]);
+            }
+        });
     }
 
     #[test]

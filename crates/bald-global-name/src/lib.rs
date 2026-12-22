@@ -1,9 +1,12 @@
-//! A global symbol's name split into a pointer and a separate 32-bit length,
-//! so the length can share a word with other narrow fields of the symbol.
+//! Borrow a byte string whose 32-bit length shares a word with another
+//! field, as in the global symbol and merge fragment tables.
 use std::marker::PhantomData;
 use std::ptr::NonNull;
 
-/// The first byte of a name borrowed for `'link`; the length lives beside it.
+/// Reuse the symbol name representation for arbitrary borrowed byte strings.
+pub type BytePtr<'link> = NamePtr<'link>;
+
+/// The start of a global symbol's name, with its length stored separately.
 #[derive(Clone, Copy)]
 pub struct NamePtr<'link> {
     start: NonNull<u8>,
@@ -17,16 +20,21 @@ unsafe impl Send for NamePtr<'_> {}
 unsafe impl Sync for NamePtr<'_> {}
 
 impl<'link> NamePtr<'link> {
-    /// Split `name` into its start and a 32-bit length.
+    /// Split a byte slice into a pointer and a 32-bit length.
     #[inline]
-    pub fn new(name: &'link [u8]) -> (Self, u32) {
-        let len = u32::try_from(name.len()).expect("symbol name longer than 4 GiB");
-        (Self { start: NonNull::from(name).cast(), life: PhantomData }, len)
+    pub fn try_new(bytes: &'link [u8]) -> Option<(Self, u32)> {
+        let len = u32::try_from(bytes.len()).ok()?;
+        Some((Self { start: NonNull::from(bytes).cast(), life: PhantomData }, len))
     }
 
-    /// The name, given the length `new` returned with this pointer.
+    #[inline]
+    pub fn new(bytes: &'link [u8]) -> (Self, u32) {
+        Self::try_new(bytes).expect("byte slice longer than 4 GiB")
+    }
+
+    /// Reconstruct the original byte slice.
     /// # Safety
-    /// `len` must be the length returned alongside this pointer.
+    /// `len` must be the length returned alongside this pointer by `new` or `try_new`.
     #[inline]
     pub unsafe fn get(self, len: u32) -> &'link [u8] {
         // SAFETY: `start` and `len` describe one live `&'link [u8]`.

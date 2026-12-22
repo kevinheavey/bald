@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 //! Check the kind and import spelling of unresolved symbols, and function ABIs.
 pub mod function_order;
+pub mod got_order;
 pub mod synthetic;
 pub mod type_import_order;
 use anyhow::{Result, ensure};
@@ -371,6 +372,35 @@ pub fn weak_calls<'a>(
         }
     }
     Ok(())
+}
+
+/// wasm-ld also imports a shared library's live public weak globals and
+/// tags, for the loader to override, while code keeps using their
+/// definitions. Returns whether it added a global.
+pub fn weak_definitions<'a>(
+    opts: &bald_wasm_options::Options,
+    objects: &[Object<'a>],
+    symbols: &[(usize, usize)],
+    type_maps: &[Vec<u32>],
+    globals: &mut Vec<Import<'a>>,
+    tags: &mut Vec<(Import<'a>, u32)>,
+) -> Result<bool> {
+    let before = globals.len();
+    for &(oi, si) in symbols {
+        let (o, s) = (&objects[oi], &objects[oi].symbols[si]);
+        if !matches!(s.kind, 2 | 4) || !s.weak() || s.undefined() || s.local() || s.flags & 4 != 0 {
+            continue;
+        }
+        let (name, index) = (bald_wasm_wrap::wrap::output_name(opts, s.name), s.index as usize);
+        if s.kind == 2 {
+            let ty = bald_wasm_value_types::remap_value(o.global_types[index - o.globals.len()], &type_maps[oi])?;
+            globals.push(Import { module: "env", name, ty });
+        } else {
+            let ty = type_maps[oi][o.tags[index - o.tag_imports.len()] as usize];
+            tags.push((Import { module: "env", name, ty: 0 }, ty));
+        }
+    }
+    Ok(globals.len() != before)
 }
 
 fn preemptible(s: &bald_wasm_object::object::Symbol<'_>) -> bool {

@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 mod debug;
 use bald_gc_edges::parent::ParentWord;
 use bald_gc_pre::GcPre;
@@ -118,13 +120,8 @@ impl Live {
         let s = section.section().get();
         debug_assert!(f + 1 < self.base.len());
         debug_assert!(s < self.base[f + 1] - self.base[f]);
-        // GC nodes come only from parsed section indices or resolved
-        // definitions, both of which are validated against their file. `new`
-        // established the parallel base/bitmap capacity once.
-        unsafe {
-            let index = (*self.base.get_unchecked(f) + s) as usize;
-            (self.bits.get_unchecked(index >> 6), 1u64 << (index & 63))
-        }
+        let index = (self.base[f] + s) as usize;
+        (&self.bits[index >> 6], 1u64 << (index & 63))
     }
 
     #[inline]
@@ -372,14 +369,23 @@ fn relocation_target(
     }
 }
 
-/// Non-allocated link-order records inherit their owner's final discard state.
-/// Resolve chains iteratively: every section is visited at most once.
-pub fn sweep_link_order(par: &bald_par::Par, files: &[FileRef<'_>], discarded: &mut [Option<Vec<bool>>]) {
-    use bald_elf_types::SHF_LINK_ORDER;
-    use rayon::prelude::*;
+/// Link-order records inherit their owner's final discard state. Return the
+/// allocated records that were marked live but lost their owners, so the
+/// driver can check whether any would leave dangling references.
+pub fn sweep_link_order(
+    par: &bald_par::Par,
+    files: &[FileRef<'_>],
+    discarded: &mut [Option<Vec<bool>>],
+    live: &Live,
+) -> Vec<InputSectionId> {
+    use bald_elf_types::{SHF_ALLOC, SHF_LINK_ORDER};
     // Each file's chains stay within that file, and touch only its own mask.
-    par.iter(files).zip(par.iter_mut(discarded)).filter(|(obj, _)| obj.may_have_link_order).for_each(
-        |(obj, discarded)| {
+    par.iter(files)
+        .zip(par.iter_mut(discarded))
+        .enumerate()
+        .filter(|(_, (obj, _))| obj.may_have_link_order)
+        .flat_map_iter(|(fi, (obj, discarded))| {
+            let mut lost = Vec::new();
             let mut state = vec![LinkOrder::Unvisited; obj.sections.len()];
             let mut path = Vec::new();
             for start in 0..obj.sections.len() {
@@ -412,12 +418,46 @@ pub fn sweep_link_order(par: &bald_par::Par, files: &[FileRef<'_>], discarded: &
                 for at in path.drain(..) {
                     state[at] = if dead { LinkOrder::Dead } else { LinkOrder::Live };
                     if dead {
+                        let id = InputSectionId::from_usize_unchecked(fi, at);
+                        if obj.sections[at].sh_flags & SHF_ALLOC != 0 && live.get(id) {
+                            lost.push(id);
+                        }
                         discarded.get_or_insert_with(|| vec![false; obj.sections.len()])[at] = true;
                     }
                 }
             }
-        },
-    );
+            lost
+        })
+        .collect()
+}
+
+/// GNU ld can discard a record marked only by a command-line root. A
+/// relocation from a surviving allocated section still needs an address.
+/// Only scan for such uses if the sweep actually removed a marked record.
+#[cold]
+pub fn referenced_link_order(
+    files: &[FileRef<'_>],
+    resolution: &bald_resolve_types::Resolution<'_>,
+    discarded: &[Option<Vec<bool>>],
+    lost: &mut [InputSectionId],
+) -> Option<InputSectionId> {
+    lost.sort_unstable();
+    for source @ (file, object) in files.iter().enumerate() {
+        let mask = &discarded[file];
+        for (section, header) in object.sections.iter().enumerate() {
+            if header.sh_flags & bald_elf_types::SHF_ALLOC == 0 || mask.as_ref().is_some_and(|m| m[section]) {
+                continue;
+            }
+            for relocation in object.relas.get(section) {
+                if let Some(target) = relocation_target(files, resolution, source, relocation.sym() as usize)
+                    && lost.binary_search(&target).is_ok()
+                {
+                    return Some(target);
+                }
+            }
+        }
+    }
+    None
 }
 
 /// Where a section stands in `sweep_link_order`'s chain walk.

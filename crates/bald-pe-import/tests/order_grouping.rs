@@ -34,6 +34,20 @@ fn grouping_matches_global_provider_order_for_spelling_ties_and_table_bytes() {
                 .collect::<Vec<_>>()
         };
         assert_eq!(firsts(&actual), firsts(&expected));
+        // GNU's plan groups each DLL's entries at its first, keeping their order.
+        let grouped = |rows: &[Needed]| {
+            let mut groups: Vec<(Vec<u8>, Vec<_>)> = Vec::new();
+            for n in rows {
+                let dll = n.dll.to_ascii_lowercase();
+                let row = (n.dll.clone(), n.symbol.clone(), n.hint);
+                match groups.iter_mut().find(|(name, _)| *name == dll) {
+                    Some((_, rows)) => rows.push(row),
+                    None => groups.push((dll, vec![row])),
+                }
+            }
+            groups.into_iter().flat_map(|(_, rows)| rows).collect::<Vec<_>>()
+        };
+        assert_eq!(grouped(&actual), grouped(&expected));
         for selected in [None, Some(false), Some(true)] {
             let keep = |n: &&Needed| selected.is_none_or(|a| n.dll.as_slice().eq_ignore_ascii_case(b"a.dll") == a);
             let actual: Vec<_> = actual.iter().filter(keep).cloned().collect();
@@ -43,8 +57,8 @@ fn grouping_matches_global_provider_order_for_spelling_ties_and_table_bytes() {
                 let b = bald_pe_import::plan(&expected, entry).unwrap();
                 assert_eq!(bald_pe_import::write(&a, 0x1000).unwrap(), bald_pe_import::write(&b, 0x1000).unwrap());
                 assert_eq!(a.slot_off, b.slot_off);
-                let a = bald_pe_import::plan_mixed(&actual, 80, 0x1000, 0x2000, entry).unwrap();
-                let b = bald_pe_import::plan_mixed(&expected, 80, 0x1000, 0x2000, entry).unwrap();
+                let a = bald_pe_import::plan_mixed(&actual, 80, 0x1000, 0x2000, entry, false).unwrap();
+                let b = bald_pe_import::plan_mixed(&expected, 80, 0x1000, 0x2000, entry, false).unwrap();
                 assert_eq!(bald_pe_import::write(&a, 0x1000).unwrap(), bald_pe_import::write(&b, 0x1000).unwrap());
             }
             for (arm64, i386) in [(false, false), (true, false), (false, true)] {

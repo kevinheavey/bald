@@ -18,9 +18,9 @@ SITES = (
     ("let (collectable, swept) = sweep_pre(",
      "gc_graph(1, files, (&pre, &targets, &rings), &fdes, &live);\n"
      "gc_discard(0, files, discarded, &pre);"),
-    ("bald_gc_state::sweep_link_order(par, files, discarded);",
+    ("let mut lost = bald_gc_state::sweep_link_order(par, files, discarded, &live);",
      "gc_discard(1, files, discarded, &pre);"),
-    ("(live.into_parents().map(Box::new), dead)", "gc_discard(2, files, discarded, &pre);"),
+    ("Ok((live.into_parents().map(Box::new), dead))", "gc_discard(2, files, discarded, &pre);"),
 )
 
 
@@ -47,13 +47,8 @@ def instrument(crate, source):
     return source + (HERE / "dyn_gc_observe.rs").read_text()
 
 
-def build(tmp):
-    saved = observer.OBSERVED
-    try:
-        observer.OBSERVED = {"bald-gc-mark", "bald-gc-state"}
-        return observer.build(tmp, instrument)
-    finally:
-        observer.OBSERVED = saved
+def build(tmp, record=instrument):
+    return observer.build(tmp, record, crates=("bald-gc-mark", "bald-gc-state"))
 
 
 FIRST = """

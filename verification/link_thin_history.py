@@ -1,10 +1,12 @@
-"""Follow external thin archive edits with a persistent Bald cache and fresh Lean links."""
+"""Follow GNU thin and BSD archive edits with a persistent Bald cache and fresh Lean links."""
 
 import argparse
 from contextlib import chdir
 from pathlib import Path
 import tempfile
 
+from link_anonymous_history import anonymous
+from link_bsd_history import bsd
 from link_history import FULL, NULL, PATCH, History, assemble, audit
 from link_reference_tools import require, run
 
@@ -78,9 +80,13 @@ def main():
     args = parser.parse_args()
     ref = args.reference.resolve(strict=True)
     with tempfile.TemporaryDirectory() as root:
-        h = History(Path(root).resolve() / "thin", args.linker.resolve(strict=True), None)
+        work = Path(root).resolve()
+        linker = args.linker.resolve(strict=True)
+        h = History(work / "thin", linker, None)
         with chdir(h.work):
             history(h, ref)
+        anonymous(work / "anonymous", linker, ref)
+        bsd(work / "bsd", linker, ref)
 
 
 if __name__ == "__main__":

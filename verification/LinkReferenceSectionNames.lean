@@ -12,7 +12,7 @@ structure Edge where
   stop : Bool
   ids : List Nat
 
-def named (name : Name) := identifier name || (LinkArrays.family name).isSome
+def named (name : Name) := sectionIdentifier name || (LinkArrays.family name).isSome
 
 def spelling (name : Name) (stop : Bool) :=
   match LinkArrays.family name with
@@ -26,8 +26,8 @@ def edge (parts : List Part) (secName : Name) (stop : Bool) : Option Edge :=
     some ⟨secName,⟨xs,ok.1,ok.2.1,ok.2.2⟩,stop,ids⟩
   else none
 
-def requests (i : Input) (parts : List Part) : List Edge :=
-  let ps := surviving i parts
+def requests (opt : LinkOptions) (i : Input) (parts : List Part) : List Edge :=
+  let ps := surviving i parts opt
   let names := ((ps.map (LinkArrays.canonical ∘ Part.name)).filter named).eraseDups
   let possible := names.flatMap fun secName => [false,true].filterMap (edge ps secName)
   let refs := (select i).flatMap Object.refs
@@ -56,7 +56,7 @@ def reached (opt : LinkOptions) (src : Source) (es : List Edge) :=
 
 def active (r : Request) (i : Input) (ps : List Part) (es : List Edge) : List Edge :=
   if !r.gc then es else
-  let s : Source := ⟨i,ps.map Part.block,[],true⟩
+  let s : Source := ⟨i,ps.map Part.block,[],true,r.options.excluded i ps⟩
   let roots := retainedRoots s ++ r.options.scriptRoots s ps
   let ids := reached r.options {s with roots := roots} es
   let live := (selected s).filter fun b => ids.contains b.id
@@ -88,17 +88,17 @@ def supply (r : Request) (ignored : List Edge) (xs : List Binding) : Request :=
 
 inductive View where
   | ordinary
-  | pooled
+  | declared (programs : Job → List Program)
   | audit (b : ByteArray) (stripped : Bool)
 
 def View.physical : View → Job → Job
-  | .pooled, j => Sharing.physical j (Sharing.aliases j)
-  | _, j => j
+  | .ordinary, j => Sharing.physical j (Sharing.aliases j)
+  | .declared _, j | .audit .., j => j
 
 def View.loadMap : View → Job → List Program
+  | .declared programs, j => programs j
   | .audit b _, _ => loads b
-  | .pooled, j => Merge.loadMap j
-  | .ordinary, j => programs j
+  | .ordinary, j => Merge.loadMap j
 
 /-- Use the packed section's actual span, including alignment gaps.
 Reject split, renamed or mixed output sections. In particular no
@@ -107,7 +107,7 @@ def region (v : View) (j : Job) (s : Edge) : ResultOf Packing.OutputSection := d
   let [h] := (outputs (v.physical j)).filter (·.row.name == s.secName)
     | throw "section bounds require one matching output section"
   let ids := h.placed.pieces.map (·.part.block.id)
-  need (ids.isPerm s.ids && h.row.size > 0) "section bounds require all and only the named inputs"
+  need (ids.isPerm s.ids) "section bounds require all and only the named inputs"
   return h
 
 def Edge.atBase (s : Edge) (h : Packing.OutputSection) (base : Nat) : Target :=

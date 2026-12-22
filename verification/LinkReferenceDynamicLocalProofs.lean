@@ -1,3 +1,4 @@
+import LinkReferenceDynamicRelrProofs
 import LinkReferenceDynamicProofs
 
 /-! A direct displacement needs no runtime write. A local pointer needs
@@ -51,9 +52,9 @@ theorem directAfter (c : Certificate j b) {r : Direct} (mem : r ∈ j.direct)
 
 theorem localPointer (c : Certificate j b) {p : LocalPointer} (mem : p ∈ j.fixups.locals)
     (calls : List Request) (bias : Nat) :
-    let site := addr (plan j).spots ".data"+p.offset
+    let site := addr (plan j).spots p.source+p.offset
     let value := p.value (plan j).spots
-    Request.mk site (.relative value) ∈ c.obj.rs ∧
+    rebaseRequest c.obj site value ∈ c.obj.rs ∧
     peek 8 (c.group.after c.obj calls).mem site = value % 2^64 ∧
     ∀ schedule, List.Perm schedule (c.obj.rs.map Request.lower) →
       (schedule.map Op.site).count site = 1 ∧
@@ -65,7 +66,7 @@ theorem localPointer (c : Certificate j b) {p : LocalPointer} (mem : p ∈ j.fix
   have root : c.obj.src.bias = 0 := by unfold Certificate.obj; rw [c.group.rootRead]; rfl
   rw [root] at raw
   have ok := List.all_eq_true.mp c.eager _ (inScope c)
-  refine ⟨req,?_,fun _ pm => (apply_sound ok bias pm).1 _ req⟩
-  simpa [Lazy.startup,Value] using raw
+  refine ⟨req,?_,fun _ pm => rebaseApplied req ok bias pm⟩
+  simpa [rebaseRequest, LocalPointer.site] using rebaseStartup raw
 
 end LinkReference.Dynamic

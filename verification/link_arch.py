@@ -10,17 +10,45 @@ import tempfile
 
 from link_arch_aarch64 import immediates
 from link_arch_archive import archives
+from link_arch_extended import extended
+from link_arch_attributes import attributes
 from link_arch_audit import audits
 from link_arch_base import bases
+from link_arch_continuations import continuations
+from link_arch_empty import empty_loads
+from link_arch_frame_scripts import script_frames
 from link_arch_frames import frames
 from link_arch_gnu import gnu_frames
+from link_arch_frame_padding import frame_padding
+from link_arch_gnu64 import gnu_cross
 from link_arch_got import static_got
+from link_arch_gotoff import got_offsets
 from link_arch_isa import regions
+from link_arch_islands import islands
+from link_arch_literals import literals
+from link_arch_leading import aligned_fallthrough, detours, leading
+from link_arch_loongarch import loongarch64
+from link_arch_metadata import metadata
+from link_arch_offsets import offsets
+from link_arch_global import global_choices
+from link_arch_implicit import implicit_jumps
+from link_arch_optimize import optimize
 from link_arch_pairs import pairs
+from link_arch_patch import patches
+from link_arch_ppc64 import powerpc64le
 from link_arch_relax import alignment, cascade, widths
+from link_arch_returns import returns
 from link_arch_riscv import addresses, compiler, control, differences
+from link_arch_rv_range import rv_ranges
+from link_arch_rv_frame_ranges import rv_frame_ranges
+from link_arch_rv_returns import rv_returns
+from link_arch_rvgot import rv_got_pairs
 from link_arch_tables import tables
 from link_arch_veneers import veneers
+from link_arch_packing import packed_archives
+from link_arch_weak import weak_calls
+from link_arch_script import script_data
+from link_arch_script_relax import resized
 from link_arch_tools import (assemble, compare, damage, distant, execute, reference, reject,
                              signed, word, word_at)
 from link_reference_tools import at, require, run, symbol_table_header
@@ -321,6 +349,61 @@ def cross_clang():
     raise RuntimeError("set CLANG to a Clang with AArch64 and RISC-V support")
 
 
+CHECKS = (
+    aarch64,
+    veneers,
+    returns,
+    continuations,
+    islands,
+    leading,
+    detours,
+    aligned_fallthrough,
+    literals,
+    immediates,
+    loongarch64,
+    powerpc64le,
+    riscv,
+    weak_calls,
+    control,
+    rv_ranges,
+    rv_frame_ranges,
+    rv_returns,
+    addresses,
+    differences,
+    compiler,
+    alignment,
+    offsets,
+    regions,
+    attributes,
+    metadata,
+    widths,
+    bases,
+    cascade,
+    optimize,
+    global_choices,
+    implicit_jumps,
+    freestanding,
+    frames,
+    script_frames,
+    gnu_frames,
+    gnu_cross,
+    frame_padding,
+    archives,
+    extended,
+    static_got,
+    rv_got_pairs,
+    got_offsets,
+    tables,
+    patches,
+    pairs,
+    audits,
+    empty_loads,
+    packed_archives,
+    script_data,
+    resized,
+)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("ref", type=Path)
@@ -332,28 +415,10 @@ def main():
     args.ref = args.ref.resolve()
     if args.bald:
         args.bald = args.bald.resolve()
-    with tempfile.TemporaryDirectory() as directory, chdir(directory):
-        aarch64(args)
-        veneers(args)
-        immediates(args)
-        riscv(args)
-        control(args)
-        addresses(args)
-        differences(args)
-        compiler(args)
-        alignment(args)
-        regions(args)
-        widths(args)
-        bases(args)
-        cascade(args)
-        freestanding(args)
-        frames(args)
-        gnu_frames(args)
-        archives(args)
-        static_got(args)
-        tables(args)
-        pairs(args)
-        audits(args)
+    # Groups reuse short input and output names. The linker refuses to overwrite a file.
+    for check in CHECKS:
+        with tempfile.TemporaryDirectory() as directory, chdir(directory):
+            check(args)
 
 
 if __name__ == "__main__":

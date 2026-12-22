@@ -67,6 +67,7 @@ impl<'a> Tables<'a> {
         type_maps: &[Vec<u32>],
         names: Option<&bald_wasm_import_names::ImportNames<'a>>,
         indirect: Option<(bool, TableType)>,
+        shared: bool,
     ) -> Result<Self> {
         let mut out = Self { imports: vec![], definitions: vec![], values: HashMap::new(), indirect: None };
         if let Some((true, ty)) = &indirect {
@@ -95,7 +96,11 @@ impl<'a> Tables<'a> {
             let ty = output_type(r, s.index)?;
             let key = (import.module, import.name, ty.clone());
             let index = if let Some(&index) = symbols.get(s.name) {
-                ensure!(out.imports[index as usize].1 == ty, "table import type mismatch for {}", s.name);
+                // LLVM gives every table import the function table's minimum, so
+                // limits differ between inputs; wasm-ld takes the first ones.
+                let first = &out.imports[index as usize].1;
+                let same = first.element == ty.element && first.wide == ty.wide;
+                ensure!(same, "table import type mismatch for {}", s.name);
                 index
             } else if let Some(&index) = imports.get(&key) {
                 index
@@ -107,6 +112,14 @@ impl<'a> Tables<'a> {
             };
             symbols.insert(s.name, index);
             out.values.insert(r, index);
+        }
+        // As in wasm-ld, a shared library also imports its public weak
+        // tables, for the loader to override, while code uses its own.
+        for &r in refs.iter().filter(|_| shared) {
+            let s = &objects[r.0].symbols[r.1];
+            if s.kind == 5 && !s.undefined() && s.weak() && !s.local() && s.flags & 4 == 0 && s.name != INDIRECT {
+                out.imports.push((Import { module: "env", name: s.name, ty: 0 }, output_type(r, s.index)?));
+            }
         }
         let mut definitions = HashMap::new();
         for &r in refs {

@@ -1,4 +1,6 @@
 import LinkReferenceDynamicFixups
+import LinkReferenceDynamicProperties
+import LinkReferenceDynamicSymbolic
 
 /-! Dynamic links start at ELF snapshots. Keep the original symbol rows
 and input section offsets until the output addresses are known. -/
@@ -17,11 +19,47 @@ def Direct.field (r : Direct) (m : Map) : LinkLayout.Field :=
   let p := addr m r.source+r.offset
   ⟨if r.branch then .plt32 else .pc32,p,p,addr m r.label+r.value,r.addend⟩
 
+structure CopySlot where
+  source : Import
+  offset : Nat
+  size : Nat
+  align : Nat
+  info : Nat
+  aliases : List Import
+
+/-- A local indirect function is never a plain address fixup. Each
+slot records the code offset of its resolver, even in RELR mode. -/
+structure ResolverSlot where
+  source : String
+  offset : Nat
+  resolver : Nat
+  deriving DecidableEq
+
+def ResolverSlot.site (x : ResolverSlot) (m : Map) := addr m x.source + x.offset
+def ResolverSlot.pc (x : ResolverSlot) (m : Map) := addr m ".text" + x.resolver
+
+structure ResolverAccess where
+  field : Nat
+  operand : GotOperand
+  slot : ResolverSlot
+
+structure Resolvers where
+  slots : List ResolverSlot := []
+  accesses : List ResolverAccess := []
+  calls : List (Nat × Nat) := []
+
+/-- The entry and ordered call displacement fields of a DT_INIT or
+DT_FINI routine. All offsets are relative to the packed text. -/
+structure Routine where
+  entry : Nat
+  fields : List Nat
+
 structure Job where
   soname : Name
   pieces : List Piece
   exports : List Export
   imports : List Import := []
+  weakImports : List Import := []
   pointers : List Reference := []
   calls : List Reference := []
   startup : Option (Name × Nat) := none
@@ -29,16 +67,73 @@ structure Job where
   needed : List Name := []
   ranges : List LinkObjects.Unwind.Span := []
   now : Bool := false
+  output : OutputOptions := {}
+  binding : LocalBinding := .ordinary
+  -- The raw path string for the selected dynamic tag.
   runpath : Option Name := none
   fixups : Fixups := ⟨[],[],[]⟩
   direct : List Direct := []
+  nodes : List VersionNode := []
+  copies : List CopySlot := []
+  privateNames : List Name := []
+  resolvers : Resolvers := {}
+  indirectDependencies : Bool := false
+  properties : LinkProperty.Rows := []
+  routines : List (Nat × Routine) := []
+
+def Job.ibt (j : Job) := ((j.properties.lookup LinkProperty.feature1).getD 0).testBit 0
+
+def Job.extended (j : Job) :=
+  !j.copies.isEmpty || !j.resolvers.slots.isEmpty || j.indirectDependencies || j.exports.any (·.kind == 10)
+
+def Job.indirectRows (j : Job) (m : Map) : List Rela := j.resolvers.slots.map fun x =>
+  ⟨x.source,x.offset,37,0,x.pc m⟩
+
+def Job.copyIndex (j : Job) (i : Nat) :=
+  j.imports.length+1+(j.exports.length-j.copies.length)+i
+
+def Job.regularNames (j : Job) :=
+  let n := j.copies.length + (j.copies.flatMap CopySlot.aliases).length
+  j.privateNames ++ (j.exports.take (j.exports.length-n)).map (·.name)
+
+def Job.copyRows (j : Job) : List Rela := j.copies.indexed.map fun (i,x) =>
+  ⟨".bss",x.offset,5,j.copyIndex i,0⟩
+
+/-- A resolver may read its own interposable data through a GOT
+slot. Place ordinary data and COPY rows before calls into resolvers.
+An imported function can resolve to an IFUNC after interposition. -/
+def Job.mayInvoke (j : Job) (sym : Nat) :=
+  if sym == 0 then false else
+  if sym ≤ j.imports.length then j.indirectDependencies && j.imports[sym-1]?.any (·.kind == 2)
+  else j.exports[sym-j.imports.length-1]?.any (·.kind == 10)
+
+def Job.dynamicRows (j : Job) (m : Map) (extra : List Rela) :=
+  let rows := j.pointers.map (fun r => Rela.mk r.source r.offset 1 r.sym r.addend) ++ extra
+  if !j.extended then rows else
+    let (deferred,ordinary) := rows.partition (fun r => j.mayInvoke r.sym)
+    ordinary ++ j.copyRows ++ deferred ++ j.indirectRows m
+
+def Job.searchTag (j : Job) := if j.output.newDtags then 29 else 15
+def Job.otherTag (j : Job) := if j.output.newDtags then 15 else 29
 
 def Job.jumps (j : Job) := (j.calls.map Reference.sym).eraseDups
 
 def Job.root (j : Job) (b : ByteArray) : Relr.Dynamic.Source :=
   ⟨b,0,j.startup.map fun _ => j.soname⟩
 
-def Job.versions (j : Job) : Versions := ⟨j.imports,j.exports.map Export.version⟩
+def Job.versions (j : Job) : Versions :=
+  let globals := j.exports.indexed.filterMap fun (i,e) =>
+    if e.hiddenGlobal then some (j.imports.length+1+i) else none
+  -- A loader capability has no corresponding undefined dynamic symbol.
+  let libc := ascii "libc.so.6"
+  let bare := if j.output.packRelative && j.needed.contains libc then
+    [(libc,ascii "GLIBC_ABI_DT_RELR")] else []
+  ⟨j.imports,j.exports.map Export.version,j.nodes,globals,
+    bare ++ (j.copies.flatMap fun x => x.source::x.aliases).filterMap Import.requirement⟩
+
+def dataLabel (name : Name) : String :=
+  if name == ascii ".data.rel.ro" || (ascii ".data.rel.ro.").isPrefixOf name then ".data.rel.ro"
+  else ".data"
 
 def sectionLabel (s : Section) := if s.flags == 6 then ".text" else ".data"
 

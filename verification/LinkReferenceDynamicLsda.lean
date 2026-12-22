@@ -1,4 +1,4 @@
-import LinkReferenceDynamicExceptionAbi
+import LinkReferenceDynamicActions
 
 /-! Check the GNU and LLVM LSDA headers, call sites and action records. -/
 namespace LinkReference.Dynamic.Exceptions
@@ -15,23 +15,29 @@ private def uleb (b : ByteArray) (start limit : Nat) : ResultOf (Nat × Nat) := 
       return (n,start+i+1)
   throw "oversize LSDA integer"
 
-/-- A GCC handler chain occupies pairs of one-byte SLEBs. Filter 1
-comes last in memory. Its next displacement, relative to the second
-byte of that pair, is -3. The last handler in source order ends with
-zero. Each indirect type field is zero before relocation. -/
-def chain (b : ByteArray) (stop last action : Nat) : ResultOf Nat := do
-  let n := (action+1)/2
-  need (0 < n && n < 64 && action == 2*n-1 && stop+6*n ≤ last && last ≤ stop+6*n+3)
-    "invalid C++ action table extent"
-  need ((List.range n).all fun i => bytes b (stop+2*i) == n-i &&
-    bytes b (stop+2*i+1) == (if i == 0 then 0 else 0x7d)) "invalid C++ action chain"
-  need (number b (stop+2*n) (last-stop-2*n) == 0) "nonzero input type or padding"
-  return n
+structure CallSite where
+  pc : Nat
+  size : Nat
+  pad : Nat
+  action : Nat
+  deriving DecidableEq
 
-/-- Omitted LPStart denotes the function start. A cleanup has a pad but
-no action. All nonzero GCC actions in a function start one handler chain.
-LLVM also emits a negative filter with a terminated empty exception list. -/
-def lsda (lang : Language) (b : ByteArray) (start limit len : Nat) : ResultOf (List Nat × Nat) := do
+structure Table where
+  sites : List CallSite
+  start : Nat
+  last : Nat
+  endPos : Nat
+  chain : Option Actions
+  deriving DecidableEq
+
+def Table.roots (t : Table) :=
+  (t.sites.filterMap fun c => if c.action == 0 then none else some c.action).reverse
+
+/-- Omitted LPStart denotes the function start. A cleanup can have a
+pad with no action. For C++ retain every nonzero entry point into
+the shared action table. For Rust check LLVM's negative filter with
+a terminated empty exception list. -/
+def readTable (lang : Language) (b : ByteArray) (start limit len : Nat) : ResultOf Table := do
   let encoding := bytes b (start+1)
   need (start+2 ≤ limit && bytes b start == 255 && (encoding == 255 || encoding == 0x9b))
     "unsupported LSDA header"
@@ -40,10 +46,13 @@ def lsda (lang : Language) (b : ByteArray) (start limit len : Nat) : ResultOf (L
   need (p < limit && bytes b p == 1) "expected ULEB128 call sites"
   let (size,first) ← uleb b (p+1) limit
   let stop := first+size
-  need (size > 0 && stop ≤ limit) "invalid call-site table size"
+  -- GCC duplicates the C++ actions and type table into a partition
+  -- even if every throwing call moved out of it. Check these dormant
+  -- records and their relocations below, just like an active table.
+  need ((size > 0 || !lang.rustStd) && stop ≤ limit) "invalid call-site table size"
   let mut prev := 0
   let mut pos := first
-  let mut used := 0
+  let mut sites := []
   for _ in [:size/4+1] do
     if pos == stop then break
     let (pc,a) ← uleb b pos stop
@@ -51,21 +60,28 @@ def lsda (lang : Language) (b : ByteArray) (start limit len : Nat) : ResultOf (L
     let (pad,d) ← uleb b c stop
     let (action,next) ← uleb b d stop
     need (prev ≤ pc && range > 0 && pc+range ≤ len && pad < len &&
-      (action == 0 || (pad > 0 && handler && (if lang.rustStd then
-        action == 1 || action == 3 else used == 0 || used == action))))
+      (action == 0 || (pad > 0 && handler)))
       "invalid exception call site"
     prev := pc+range
     pos := next
-    if action != 0 then used := action
-  need (pos == stop && (used != 0) == handler) "inconsistent exception actions"
+    sites := CallSite.mk pc range pad action :: sites
   let last := if handler then p+dist else stop
-  if handler && lang.rustStd then
-    need (stop+8 ≤ last && last ≤ stop+11 && last < limit &&
-      number b stop 4 == 0x1007f && number b (stop+4) (last-stop-3) == 0)
-      "expected Rust catch and filter actions"
-    return (Relr.Store.read (bytes b) start (last-start+1),0)
+  let t : Table := ⟨sites.reverse,stop,last,last,none⟩
+  need (pos == stop && (!lang.rustStd || (!t.roots.isEmpty) == handler)) "inconsistent exception actions"
   need (last ≤ limit) "exception table overrun"
-  let count ← if handler then chain b stop last used else pure 0
-  return (Relr.Store.read (bytes b) start (last-start),count)
+  if !handler then return t
+  let a ← actions b stop last t.roots lang.rustStd
+  -- The signed Rust filter -1 names an empty exception specification
+  -- whose terminator follows the type array at TType itself.
+  let endPos := last + (if a.negative then 1 else 0)
+  need (endPos ≤ limit) "truncated Rust exception specification"
+  return {t with endPos,chain := some a}
+
+def lsda (lang : Language) (b : ByteArray) (start limit len : Nat) : ResultOf (List Nat × List Bool) := do
+  let t ← readTable lang b start limit len
+  let terminal := match t.chain with
+    | some a => if lang.rustStd then [] else (List.range' 1 a.types).map (a.terminal b t.start)
+    | none => []
+  return (Relr.Store.read (bytes b) start (t.endPos-start),terminal)
 
 end LinkReference.Dynamic.Exceptions

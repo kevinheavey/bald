@@ -5,9 +5,6 @@ public import Aeneas
 /-! Types that the ordinary global slot path only carries through. -/
 namespace Slots
 
-/-- A flag slot is either uninitialized or contains exactly one byte. -/
-abbrev core.mem.maybe_uninit.MaybeUninit (T : Type) := Option T
-
 structure core.sync.atomic.private.Align1 (T : Type) where token : Nat
 structure core.sync.atomic.private.Align8 (T : Type) where token : Nat
 structure core.sync.atomic.Atomic (T : Type) (Clause0_Storage : Type) where token : Nat

@@ -29,6 +29,45 @@ def Writer.load (w : Writer) (s : Symbols) : Loaded :=
     .fresh (s.configure ambient) (Slots.table slots s first file)
   | .repair => .repair s
 
+/-- A fresh layout may use any physical file and resolution tables
+that supply the size required at each live use. Only a SIZE tag
+demands a size entry in the prepared dispatch context. -/
+def Provides (j : Job) (l : Layout) (idx : Nat) (obj : FileInfo) (s : Symbols)
+    (layout : Direct.ApplyInput) :=
+  ∀ {a}, a ∈ sites j.source (oracle j.source.input) → ∀ {x : Action},
+    x.denotes a → x.indexed idx obj → ∀ {t : Destination},
+    s.rows[x.row.sym.val]? = some (some t) →
+    Addressed t a.kind (place l (oracle j.source.input) a).target →
+    ∃ ctx : Dispatch.Prepared x.row.sym (code x.kind) t.size, ctx.input = layout
+
+/-- The address and the flag at an original ELF slot must let the
+translated merge reader fetch the selected destination directly.
+The bits for wide addresses, imports and discards are immaterial. -/
+def SuppliesValues (s : Symbols) (table : Dispatch.Values.Table) :=
+  Slots.Shape s → ∀ {n : Std.U32} {t : Destination}, s.rows[n.val]? = some (some t) →
+    (t.weak_undefined → t.address.val = 0) →
+      ∃ i : Dispatch.Values.Input n t.address, i.toTable = table
+
+theorem normalized_values (s : Symbols) (slots : Slots.Base) (first : Bool)
+    (file : bald_output_apply_merge.bald_input_types.ObjectFile) :
+    SuppliesValues s (Slots.table slots s first file) := by
+  intro shape n t hit weak
+  exact ⟨Slots.input slots first file shape hit weak,rfl⟩
+
+inductive LoadedFor (j : Job) (l : Layout) (idx : Nat) (obj : FileInfo) (s : Symbols) : Loaded → Prop
+  | fresh (ambient table) (provided : Provides j l idx obj s ambient)
+      (values : SuppliesValues s table) : LoadedFor j l idx obj s (.fresh ambient table)
+  | repair : LoadedFor j l idx obj s (.repair s)
+
+theorem Writer.loaded (w : Writer) (j : Job) (l : Layout) (idx : Nat) (obj : FileInfo) (s : Symbols) :
+    LoadedFor j l idx obj s (w.load s) := by
+  cases w with
+  | repair => exact .repair
+  | fresh first file ambient slots =>
+    refine .fresh _ _ ?_ (normalized_values s slots first file)
+    intro a _ x _ _ t hit addressed
+    exact ⟨Symbols.prepared ambient (code x.kind) hit fun h => (addressed.1 h).2,rfl⟩
+
 def step (w : Loaded) (base : Std.U64) (exec : Bool) (buf : Buffer)
     (x : Action) : Result (Option Buffer) := do
   match w with
@@ -88,14 +127,15 @@ theorem step_ok (ready : prepare r = .ok j) (file : Implements j l out)
     {idx : Nat} {obj : FileInfo} (den : x.denotes a) (indexed : x.indexed idx obj)
     {ms : List ByteArray} {b : ByteArray} (archive : r.members = .ok ms)
     (member : (r.regular ++ ms)[idx]? = some b) (read : readInfoAs 8 1 b = .ok obj)
-    (size : b.size ≤ Std.Usize.max) (partition : Partitioned obj) (symbols : obj.symbols.size ≤ 2^32)
+    (size : b.size ≤ Std.Usize.max)
+    (partition : Partitioned obj) (symbols : obj.symbols.size ≤ 2^32)
     {p : Part} (mem : p ∈ j.parts) (owner : a.owner = p.block.id)
     (g : Global) (exec : Bool) (buf : Buffer)
     (len : buf.val.length = p.size) (host : p.size + 8 ≤ Std.Usize.max) :
     let field := place l (oracle j.source.input) a
     a.offset + field.write.bytes.length ≤ p.size ∧
-    ∃ dst : Buffer, (∀ w : Writer,
-      step (w.load (collect selector j l g idx b obj))
+    ∃ dst : Buffer, (∀ s, SameRows s (collect selector j l g idx b obj) → ∀ w,
+      LoadedFor j l idx obj s w → step w
         (scalar (atId l p.block.id).address) exec buf x = ok (some dst)) ∧
       dst.val.map UScalar.val = (buf.val.take a.offset).map UScalar.val ++ field.write.bytes ++
         (buf.val.drop (a.offset + field.write.bytes.length)).map UScalar.val := by
@@ -107,8 +147,11 @@ theorem step_ok (ready : prepare r = .ok j) (file : Implements j l out)
   have within : a.offset + f.write.bytes.length ≤ p.size := by rw [Field.length]; exact fit
   have wordEq : (scalar (atId l p.block.id).address : Std.U64).val = (atId l p.block.id).address :=
     scalar64 (by have bound := base_fits file mem; omega)
-  obtain ⟨t,hit,weak,plain,val⟩ :=
+  obtain ⟨t,hit,addressed⟩ :=
     collected ready file pick archive member read size partition live den indexed g
+  have action := den
+  have validTarget := addressed
+  obtain ⟨weak,plain,val⟩ := addressed
   obtain ⟨kind,ord,tag,offset,add,_,_⟩ := den
   rw [← kind] at val
   have exactField : u.operand.field (operandValue x.kind t).val = f := by
@@ -128,15 +171,23 @@ theorem step_ok (ready : prepare r = .ok j) (file : Implements j l out)
       (by change buf.val.length + 8 ≤ _; omega) enc
   rw [idx,offset] at frame
   refine ⟨within,dst,?_,frame⟩
-  intro w
-  cases w with
-  | fresh first object ambient slots =>
-    rw [Writer.load,step,cast,bind_ok,tag]
-    exact fresh x.row.sym (Symbols.prepared ambient (code x.kind) hit fun h => (weak h).2)
-      (Slots.input slots first object (Slots.shape partition symbols) hit fun h => (weak h).1)
+  intro s same w supplied
+  rw [← same.rows] at hit
+  cases supplied with
+  | fresh ambient table provided values =>
+    obtain ⟨ctx,rfl⟩ := provided live action indexed hit validTarget
+    have shape : Slots.Shape s := by
+      constructor
+      · rw [same.boundary,same.rows]
+        exact (Slots.shape partition symbols).boundary
+      · rw [same.rows]
+        exact (Slots.shape partition symbols).count
+    obtain ⟨input,rfl⟩ := values shape hit fun h => (weak h).1
+    rw [step,cast,bind_ok,tag]
+    exact fresh x.row.sym ctx input
   | repair =>
     change bald_elf_replace_reloc.apply buf (scalar (atId l p.block.id).address) exec
       (code x.kind,x.row.offset,x.row.addend) t staticMode = _ at repair
-    simp only [Writer.load,step,hit,tag,repair,bind_ok]
+    simp only [step,hit,tag,repair,bind_ok]
 
 end LinkReference.Batch

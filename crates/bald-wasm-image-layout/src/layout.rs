@@ -241,8 +241,17 @@ pub fn prepare<'ctx, 'a>(
     let mut wrappers = Vec::new();
     let mut wrapper_ids = HashMap::new();
     if command {
-        for &r in exports.values() {
-            if objects[r.0].symbols[r.1].kind != 0 || wrapper_ids.contains_key(&r) {
+        let mut targets: Vec<Ref> = exports.values().copied().filter(|r| objects[r.0].symbols[r.1].kind == 0).collect();
+        if targets.len() > 1 {
+            // wasm-ld makes the wrappers in its symbol table's order, the
+            // order the export section follows too, not by export name.
+            let order = bald_wasm_image_sections::export_order::ExportOrder::new(opts, objects, active, true);
+            targets.sort_by_cached_key(|r| {
+                order.rank(bald_wasm_wrap::wrap::output_name(opts, objects[r.0].symbols[r.1].name))
+            });
+        }
+        for r in targets {
+            if wrapper_ids.contains_key(&r) {
                 continue;
             }
             let input_ty = function_type_index(objects, r)?;
@@ -305,6 +314,7 @@ pub fn prepare<'ctx, 'a>(
     };
     let mut imported_slots = HashMap::new();
     let mut undefined_slots = HashMap::new();
+    let mut undefined_got = HashMap::new();
     for (i, chunk) in chunks.filter(|(_, chunk)| chunk.needs_table_or_got()) {
         for r in objects[i].relocs(chunk) {
             let got_function = matches!(r.kind, 7 | 13) && objects[i].symbols[r.index()].kind == 0;
@@ -354,8 +364,16 @@ pub fn prepare<'ctx, 'a>(
                         + live_globals.len() as u32
                         + local_got_count;
                     if let Entry::Vacant(entry) = got.entry(r) {
-                        entry.insert(index);
-                        local_got_count += 1;
+                        // Objects that miss the same symbol share its entry.
+                        let s = &objects[r.0].symbols[r.1];
+                        let shared = if s.undefined() {
+                            let value = values.get(&r).copied().filter(|&value| !is_stub(value));
+                            *undefined_got.entry((s.kind, s.name, value)).or_insert(index)
+                        } else {
+                            index
+                        };
+                        entry.insert(shared);
+                        local_got_count += u32::from(shared == index);
                     }
                 }
             }
@@ -416,6 +434,7 @@ pub fn prepare<'ctx, 'a>(
                 maximum: opts.table.maximum(table_size),
             },
         )),
+        opts.shared(),
     )?;
     if tables.indirect.is_some_and(|index| index != 0) {
         for (i, o) in objects.iter().enumerate() {

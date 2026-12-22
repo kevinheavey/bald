@@ -319,15 +319,17 @@ fn plan_inner<const GNU: bool>(needed: &[Needed], entry: u64) -> DiagnosticResul
 /// section. `dir_off` points at descriptor slots reserved immediately before
 /// the common null descriptor, `iat_off` points at slots reserved immediately
 /// after the traditional IAT, and `body_off` is append-only space for the ILTs
-/// and strings.
+/// and strings. `gnu` keeps each DLL's imports in the given (GNU `SORT(*)`)
+/// order rather than sorting them by name.
 pub fn plan_mixed(
     needed: &[Needed],
     dir_off: u64,
     iat_off: u64,
     body_off: u64,
     entry: u64,
+    gnu: bool,
 ) -> bald_error_core::Result<Idata> {
-    plan_mixed_inner(needed, dir_off, iat_off, body_off, entry)
+    plan_mixed_inner(needed, dir_off, iat_off, body_off, entry, gnu)
         .map_err(|diagnostic| bald_error::categorize(ErrorKind::InvalidInput, diagnostic))
 }
 
@@ -337,9 +339,10 @@ fn plan_mixed_inner(
     iat_off: u64,
     body_off: u64,
     entry: u64,
+    gnu: bool,
 ) -> DiagnosticResult<Idata> {
     let width = ThunkWidth::checked(entry)?;
-    let groups = group(needed, false);
+    let groups = group(needed, gnu);
     let dir_size = bytes_for::<1>(groups.len(), 20)?;
     plan_at(&groups, dir_off, dir_size, body_off, iat_off, width)
 }

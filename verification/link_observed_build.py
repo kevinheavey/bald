@@ -8,12 +8,14 @@ import tomllib
 
 from link_probe import artifacts, cargo_artifacts
 import link_stores
+import link_decision_capture
 
 ROOT = Path(__file__).resolve().parents[1]
 MOVES = "bald-elf-replace-moves"
 ROOMS = {"bald-elf-replace-plan", "bald-elf-replace-spans"}
 OBSERVED = {"bald-link-outcome", "bald-native-runtime", "bald-elf-relink", "bald-elf-driver",
-            "bald-resolve-extract-pipeline", "bald-elf-archive-prepare", MOVES, *ROOMS, *link_stores.SITES}
+            "bald-resolve-extract-pipeline", "bald-elf-archive-prepare", "bald-output-patch",
+            link_decision_capture.CRATE, MOVES, *ROOMS, *link_stores.SITES}
 
 
 def graph(events, changed):
@@ -49,12 +51,12 @@ def graph(events, changed):
     return order
 
 
-def build(root, instrument):
+def build(root, instrument, crates=OBSERVED):
     from link_rooms import instrument as rooms
     from link_rounds import instrument as rounds
 
     sources = {}
-    for crate in OBSERVED:
+    for crate in crates:
         src = shutil.copytree(ROOT / "crates" / crate / "src", root / crate)
         sources[crate] = src
         file = src / "lib.rs"

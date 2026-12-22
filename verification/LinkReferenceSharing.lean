@@ -1,4 +1,5 @@
 import LinkReferenceBoundaries
+import Std.Data.HashSet.Lemmas
 
 /-! A physical copy can satisfy several read-only mergeable inputs.
 Keep the original symbol keys, definition offsets and relocation bases.
@@ -17,17 +18,46 @@ def family (p : Part) :=
   if (LinkReserved.ascii ".rodata.").isPrefixOf p.name then LinkReserved.ascii ".rodata"
   else p.name
 
-def compatible (p q : Part) :=
-  eligible p && eligible q && family p == family q && p.flags == q.flags && p.stride == q.stride
+def related (p q : Part) :=
+  eligible p && eligible q && family p == family q && p.stride == q.stride
+
+def compatible (p q : Part) := related p q && p.flags == q.flags
+
+def zeroSite (id i : Nat) : Site := ⟨id,i,.literal,none,0,false⟩
+
+def ZeroEntry (p : Part) : Prop :=
+  p.stride ∈ [1,2,4,8] ∧ p.size = p.stride ∧
+  p.block.sites = (List.range p.size).map (zeroSite p.block.id)
+
+instance (p : Part) : Decidable (ZeroEntry p) := by
+  unfold ZeroEntry
+  infer_instance
+
+/-- Bald can intern an empty string and a zero constant together.
+Allow the SHF_STRINGS bit alone to differ, only for a single whole
+zero unit at exactly the same virtual address and file offset. -/
+def SameZeroAt (p q : Part) (a b : Base) : Prop :=
+  p.flags ^^^ q.flags = 32 ∧ p.size = q.size ∧
+  a.address = b.address ∧ a.file = b.file ∧ ZeroEntry p ∧ ZeroEntry q
+
+instance (p q : Part) (a b : Base) : Decidable (SameZeroAt p q a b) := by
+  unfold SameZeroAt
+  infer_instance
+
+abbrev SameZero (l : Layout) (p q : Part) :=
+  SameZeroAt p q (atId l p.block.id) (atId l q.block.id)
 
 /-- Two smaller inputs can overlap inside a larger host without
 one containing the other. They must overlap at the same entity
 boundary and at the same relative offset in both coordinates. -/
-def shared (l : Layout) (p q : Part) :=
-  let a := atId l p.block.id
-  let b := atId l q.block.id
-  compatible p q && a.address < b.address + q.size && b.address < a.address + p.size &&
+def sharedAt (x y : Part × Base) :=
+  let (p,a) := x
+  let (q,b) := y
+  related p q && (p.flags == q.flags || decide (SameZeroAt p q a b)) &&
+    a.address < b.address + q.size && b.address < a.address + p.size &&
     a.address + b.file == b.address + a.file && a.address % p.stride == b.address % q.stride
+
+def shared (l : Layout) (p q : Part) := sharedAt (withBase l p) (withBase l q)
 
 structure Alias where
   part : Part
@@ -46,14 +76,18 @@ private def search (needle : List Int) (step : Nat) : Nat → Nat → List Int �
     if needle.isPrefixOf data then some pos else search needle step n (pos+step) (data.drop step)
 
 private def candidate (actual : Option Layout) (p q : Part) : Option (Part × Nat) := do
-  guard (p.size ≤ q.size && compatible p q)
+  guard (p.size ≤ q.size)
+  let ok : Bool := match actual with
+    | some l => shared l p q
+    | none => compatible p q
+  guard ok
   let small := p.block.sites.map Site.addend
   let large := q.block.sites.map Site.addend
   let shift ← match actual with
     | some l => do
       let a := atId l p.block.id
       let b := atId l q.block.id
-      guard (shared l p q && b.address ≤ a.address && a.address + p.size ≤ b.address + q.size)
+      guard (b.address ≤ a.address && a.address + p.size ≤ b.address + q.size)
       let offset := a.address - b.address
       guard (small.isPrefixOf (large.drop offset))
       pure offset
@@ -98,15 +132,41 @@ def Preserves (j : Job) (xs : List Alias) (l : Layout) :=
   ∀ f ∈ plan j.source l (oracle j.source.input),
     f ∈ plan (physical j xs).source l (oracle j.source.input)
 
+/-- Index the physical writes once. File offsets select buckets, and
+membership compares the full field including its relocation operands. -/
+def containsFields (required actual : List Field) :=
+  let _ : Hashable Field := ⟨fun f => hash f.file⟩
+  let index := Std.HashSet.ofList actual
+  required.all index.contains
+
+theorem containsFields_iff {required actual : List Field} :
+    containsFields required actual = true ↔ ∀ f ∈ required, f ∈ actual := by
+  simp [containsFields]
+
+theorem placed_sharing (l : Layout) (ps : List Part) :
+    (ps.map (withBase l)).Pairwise (fun p q => ApartAt p q ∨ sharedAt p q = true) ↔
+      ps.Pairwise (fun p q => Apart l p q ∨ shared l p q = true) :=
+  List.pairwise_map
+
 instance (j : Job) (xs : List Alias) (l : Layout) : Decidable (Preserves j xs l) := by
   unfold Preserves
+  rw [← containsFields_iff,show oracle j.source.input = (oracleTable j.source.input).find from rfl]
+  -- Disjoint ranges never need a sharing witness. Use the full test
+  -- only when the sorted interval check finds an actual overlap.
+  by_cases clear : apart l j.parts
+  · have sharedOk := (apart_exact ..).mp clear
+    rw [iff_true_intro (show j.parts.Pairwise (fun p q => Apart l p q ∨ shared l p q = true)
+      from sharedOk.imp (fun h => .inl h))]
+    infer_instance
+  rw [← placed_sharing,← withBases_eq]
   infer_instance
 
 def Housed (j : Job) (l : Layout) (ps : List Program) :=
-  ∀ p ∈ j.parts, ∃ h ∈ ps, Houses p (atId l p.block.id) h
+  ∀ p ∈ j.parts, Placement ps p (atId l p.block.id)
 
 instance (j : Job) (l : Layout) (ps : List Program) : Decidable (Housed j l ps) := by
   unfold Housed
+  rw [← all_placements]
   infer_instance
 
 def Verified (j : Job) (xs : List Alias) (l : Layout) (b : ByteArray) :=

@@ -1,4 +1,5 @@
 import LinkBatchLoop
+import LinkBatchNative
 import LinkGlobalAssign
 import LinkReferenceStrippedProofs
 
@@ -15,8 +16,17 @@ open bald_resolve_binding.bald_input_types bald_resolve_binding.bald_resolve_typ
 
 /-- Leave room for the fresh path's bounds check, even on a host
 whose usize is narrower than the addresses in the input. -/
-def InCore (r : Request) :=
-  ∀ ms, r.members = .ok ms → ∀ b ∈ r.regular ++ ms, b.size + 8 ≤ Std.Usize.max
+structure InCore (r : Request) : Prop where
+  /-- The translated loop applies unmodified r_offset values. Legacy
+  arrays of multiple pointers require a separate reversal pass. -/
+  offsets : ∀ ms, r.members = .ok ms → ∀ b ∈ r.regular ++ ms, ∀ f, readInfoAs 8 1 b = .ok f →
+    ∀ s ∈ f.sections.toList, LinkLegacy.reversed b f s = false
+  size : ∀ ms, r.members = .ok ms → ∀ b ∈ r.regular ++ ms, b.size + 8 ≤ Std.Usize.max
+
+theorem InCore.inMemory {r : Request} (host : InCore r) : InMemory r := by
+  intro ms archive b member
+  have := host.size ms archive b member
+  omega
 
 def Agrees (select : SelectorFn) (r : Request) (j : Job) (l : Layout) (out : ByteArray) :=
   ∃ ms, r.members = .ok ms ∧
@@ -26,6 +36,11 @@ def Agrees (select : SelectorFn) (r : Request) (j : Job) (l : Layout) (out : Byt
         ∃ (size : b.size ≤ Std.Usize.max) (fits : sec.size ≤ Std.Usize.max),
           ∀ g, ∃ dst, (∀ w, run select w j l g p.block.id (sec.flags &&& 4 != 0) idx b f size
               (rowOffsets f sec) (table b sec fits) = ok (some dst)) ∧
+            (∀ t xs total, FileNumbers t xs idx f total (Equivalent select j l) → ∃ s : Symbols,
+              SameRows s (collect select j l g idx b f) ∧ s.owners.val.length = total ∧
+              xs.mapM (Keys.publish t) = ok s.row.val ∧ xs.mapM (Keys.lookup t) = ok (s.row.val.map some) ∧
+              Written j s l p.block.id (sec.flags &&& 4 != 0) idx b f size
+                (rowOffsets f sec) (table b sec fits) dst) ∧
             dst.val.length = p.size ∧
             (contents dst).map some = memory out (atId l p.block.id).address p.size
 
@@ -45,7 +60,7 @@ theorem all_parts {select : SelectorFn} (ready : prepare r = .ok j) (file : Impl
   | false =>
     rw [ite_eq_right (by simp [z])] at part
     obtain ⟨kind,extent,rs,rows,live,read⟩ := part
-    have bound := host ms archive b (List.mem_iff_getElem?.mpr ⟨idx,src.1⟩)
+    have bound := host.size ms archive b (List.mem_iff_getElem?.mpr ⟨idx,src.1⟩)
     have size : b.size ≤ Std.Usize.max := by omega
     have fits : sec.size ≤ Std.Usize.max := by omega
     have len := src.2.2.2.2.1
@@ -56,10 +71,16 @@ theorem all_parts {select : SelectorFn} (ready : prepare r = .ok j) (file : Impl
     intro g
     obtain ⟨md,parsed,_⟩ := src.2.2.2.2.2.2.2.1
     obtain ⟨dst,result,done⟩ := replay (size := size) ready file pick mem
-      archive src.1 src.2.1 (declarations parsed).partition (declarations parsed).count (by omega)
-      g (sec.flags &&& 4 != 0) len rows.ordered live input count
+      archive src.1 src.2.1
+      (declarations parsed).partition (declarations parsed).count (by omega)
+      g (sec.flags &&& 4 != 0) len
+      (rows.ordered (host.offsets ms archive b (List.mem_iff_getElem?.mpr ⟨idx,src.1⟩)
+        f src.2.1 sec src.2.2.1)) live input count
     have length : dst.val.length = p.size := by simpa only [contents,List.length_map,count] using done.1
-    refine ⟨dst,result,length,?_⟩
+    refine ⟨dst,(result _ ⟨rfl,rfl⟩).normal,?_,length,?_⟩
+    · intro t xs total spec
+      obtain ⟨s,same,capacity,ids,byName⟩ := native_rows spec g b
+      exact ⟨s,same,capacity,ids,byName,result s same⟩
     rw [len]
     refine Replays.complete (b := b) bytesIn ?_ ?_ done
     · intro i hi
@@ -73,17 +94,24 @@ theorem all_parts {select : SelectorFn} (ready : prepare r = .ok j) (file : Impl
 
 /-- Choose a translated layout assignment for physical definitions.
 The remaining slot and relocation processing is common to both paths. -/
+def withMasks (mode : GlobalValue.Mode) (r : Request) (keep : Selection.Eliminate) : SelectorFn :=
+  fun j => usingAssignment keep (GlobalValue.assign mode r j) j
+
+theorem resolvesUsing (mode : GlobalValue.Mode) (ready : prepare r = .ok j)
+    (file : Implements j l out) (host : InCore r) (small : (catalog j).length ≤ 2^64)
+    {keep : Selection.Eliminate}
+    (masked : InMemory r → keep (select j.source.input) = ok (unmasked j.source.input)) :
+    correct (withMasks mode r keep) j l := by
+  intro a live
+  exact resolvesWith ready file small (masked host.inMemory)
+    (GlobalValue.assigned mode ready file host.inMemory) live
+
 def resolve (mode : GlobalValue.Mode) (r : Request) : SelectorFn :=
-  fun j => usingAssignment (GlobalValue.assign mode r j) j
+  withMasks mode r (Comdat.surviving r)
 
 theorem resolves (mode : GlobalValue.Mode) (ready : prepare r = .ok j) (file : Implements j l out)
-    (host : InCore r) (small : (catalog j).length ≤ 2^64) : correct (resolve mode r) j l := by
-  have fits : InMemory r := by
-    intro ms archive b member
-    have := host ms archive b member
-    omega
-  intro a live
-  exact resolvesWith file small (GlobalValue.assigned mode ready file fits) live
+    (host : InCore r) (small : (catalog j).length ≤ 2^64) : correct (resolve mode r) j l :=
+  resolvesUsing mode ready file host small (Comdat.surviving_ok ready)
 
 variable (mode : GlobalValue.Mode)
 

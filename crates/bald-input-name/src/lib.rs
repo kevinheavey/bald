@@ -267,14 +267,7 @@ pub fn name_key(keys: &NameHashKeys, name: &[u8]) -> (u32, u64, u64) {
     } else if len <= NH_CHUNK_WORDS * 8 {
         let words = name.as_chunks::<8>().0;
         let mut wi = 0;
-        // Each complete word pairs with the key at the same index. Decode
-        // the input first so that even a bad index fails before the key read.
-        let keyed = |i: usize| {
-            let word = u64::from_le_bytes(words[i]);
-            // SAFETY: the read above checks i < words.len(). This branch
-            // has at most NH_CHUNK_WORDS words and the key has two more.
-            word.wrapping_add(unsafe { *keys.0.get_unchecked(i) })
-        };
+        let keyed = |i: usize| u64::from_le_bytes(words[i]).wrapping_add(keys.0[i]);
         let mut acc = 0u128;
         let mut alternate = 0u128;
         while wi + 4 <= words.len() {

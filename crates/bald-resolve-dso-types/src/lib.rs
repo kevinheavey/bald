@@ -123,7 +123,7 @@ pub fn finish_with_warnings(
     par: &bald_par::Par,
     resolution: &mut Resolution<'_>,
     (files, discarded): (&[FileRef<'_>], &[Option<Vec<bool>>]),
-    libraries: (&[SharedObject<'_>], &[SharedObject<'_>]),
+    (dsos, needed): (&[SharedObject<'_>], &bald_layout_dyn_common::needed::NeededLibraries<'_>),
     positions: (bald_layout_dyn_demand::ranks::InputRanks<'_>, Option<&[u32]>),
     (lld, shared): (bool, bool),
     version_script: Option<&bald_version_script::VersionScript>,
@@ -135,9 +135,14 @@ pub fn finish_with_warnings(
             bald_resolve_dso_commons::bind(
                 par,
                 resolution,
-                libraries.0,
+                dsos,
                 files,
-                &bald_resolve_dso_commons::CommonInputs { common_bindings, ranks: positions.0, discarded },
+                &bald_resolve_dso_commons::CommonInputs {
+                    common_bindings,
+                    ranks: positions.0,
+                    discarded,
+                    needed: Some(needed),
+                },
                 lld,
             )
         }?;
@@ -145,7 +150,8 @@ pub fn finish_with_warnings(
     if lld {
         return Ok(());
     }
-    allocate_shared_commons(par, resolution, libraries.0);
+    let libraries = (dsos, needed.libraries.as_slice());
+    allocate_shared_commons(par, resolution, dsos);
     apply(par, resolution, files, discarded, libraries, positions, shared, warning)?;
     if !shared && let Some(script) = version_script {
         versions::filter(par, resolution, files, libraries, positions, script);

@@ -27,8 +27,7 @@ def Matches (q : Query) (s g : Sym) : Prop :=
 
 theorem from_image {s g : Sym} {q : Query} {spelling : Bytes} {sym row : Objects.Symbol}
     {d : Defn} {l : Layout} (input : SameSymbol s spelling sym)
-    (global : sym.binding ≠ 0) (regular : sym.kind ≤ 2)
-    (sect : sym.sect = shnAbs ∨ sym.sect = shnCommon ∨ sym.sect < 0xff00)
+    (global : sym.binding ≠ 0) (regular : AllowedType sym 2)
     (image : SameSymbol g spelling row) (kind : row.kind ≤ 2)
     (addr : row.value = target l d) (size : row.size = d.size)
     (storage : s.shndx ≠ 65522#u32) (match' : Matches q s g) : Source q s l (some d) := by
@@ -40,11 +39,10 @@ theorem from_image {s g : Sym} {q : Query} {spelling : Bytes} {sym row : Objects
     exact .absolute _ sh ((congrArg UScalar.val match'.1).trans address)
       ((congrArg UScalar.val match'.2).trans length)
   rename_i normal
-  have tagged := sect.resolve_left (fun abs => normal (UScalar.eq_of_val_eq (input.sect.trans abs)))
-  have limit := tagged.resolve_left (fun com => storage (UScalar.eq_of_val_eq (input.sect.trans com)))
-  have ty := input.header.2.1.trans_le regular
+  have ty := input.externalKind regular
   have external' : External s := by
-    refine ⟨ordinary_of_bounds (input.sect.trans_lt limit) (by omega),?_,?_⟩
+    refine ⟨⟨normal,storage,?_⟩,?_,?_⟩
+    · intro h; rw [h] at ty; revert ty; decide
     · intro zero
       exact global (input.header.1.symm.trans (congrArg UScalar.val zero))
     · intro h; rw [h] at ty; revert ty; decide
@@ -78,7 +76,7 @@ theorem global_bytes {r : Request} {j : Job} {out : ByteArray} {a : Site} {k : N
         (u.kind = .size32 → u.context.lld = false) → u.buffer.val.length + 8 ≤ Std.Usize.max →
         Stores out (layout j) a q s u := by
   obtain ⟨ms,p,idx,b,f,sec,pos,sym,i,row,archive,mem,src,table,real,slot,
-    bind,ty,sect,owner,add,nm,atRow,first,spelled,_,kind,addr,size⟩ :=
+    bind,ty,_,owner,add,nm,atRow,first,spelled,_,kind,addr,size⟩ :=
     external_origin ok file live named ext win
   have space := host ms archive b (List.mem_iff_getElem?.mpr ⟨idx,src.1⟩)
   obtain ⟨s,spelling,read,same⟩ := read_row space table slot
@@ -95,6 +93,6 @@ theorem global_bytes {r : Request} {j : Job} {out : ByteArray} {a : Site} {k : N
   refine ⟨ms,p,idx,b,f,sec,pos,s,spelling,i,g,archive,mem,src,real,read,
     by rw [same.spelling,nm],owner,add,first,lookup',image.value.trans addr,image.size.trans size,?_⟩
   intro bindings u q storage match' args fixed mode small
-  exact agree q s u (from_image same bind ty sect image kind addr size storage match') args fixed mode small
+  exact agree q s u (from_image same bind ty image kind addr size storage match') args fixed mode small
 
 end LinkReference.Binding

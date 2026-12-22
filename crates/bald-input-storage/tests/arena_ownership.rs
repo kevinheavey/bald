@@ -36,6 +36,60 @@ fn parallel_allocations_and_owner_switches_keep_live_ranges_disjoint() {
 }
 
 #[test]
+fn prefaulted_slices_are_zeroed_across_page_and_worker_boundaries() {
+    let storage = LinkStorage::new();
+    let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
+    bald_test_support_par::install(&pool, |par| {
+        for len in [0, 1, 511, 512, 513, 1024, 65_537] {
+            storage.with_arena(|a| {
+                let first = a.slice_sparse_prefault::<u64>(len);
+                assert!(first.iter().all(|&word| word == 0));
+                first.fill(u64::MAX);
+                let second = a.slice_parallel_prefault::<u64>(par, len);
+                assert!(second.iter().all(|&word| word == 0));
+                assert!(first.iter().all(|&word| word == u64::MAX));
+            });
+        }
+    });
+}
+
+#[test]
+fn generated_slices_cover_each_index_and_recover_after_unwinding() {
+    let storage = LinkStorage::new();
+    storage.with_arena(|a| {
+        let empty = a.slice_with::<u8>(0, |_| unreachable!());
+        assert!(empty.is_empty());
+        let first = a.slice_with(4, |i| i + 1);
+        assert!(
+            catch_unwind(AssertUnwindSafe(|| a.slice_with(8, |i| {
+                assert_ne!(i, 3);
+                i + 1
+            })))
+            .is_err()
+        );
+        assert_eq!(a.slice_zeroed::<usize>(8), &[0; 8]);
+        assert_eq!(first, &[1, 2, 3, 4]);
+    });
+}
+
+#[test]
+fn arena_allocator_respects_requested_length_and_alignment() {
+    use allocator_api2::alloc::Allocator;
+    use bald_input_storage::ArenaAlloc;
+    use std::alloc::Layout;
+
+    let allocator = ArenaAlloc::new(&LinkStorage::new());
+    for align in [1, 2, 4, 8, 16] {
+        for len in 0..33 {
+            let block = allocator.allocate(Layout::from_size_align(len, align).unwrap()).unwrap();
+            assert_eq!(block.len(), len);
+            assert_eq!(block.as_ptr().addr() % align, 0);
+        }
+    }
+    assert!(allocator.allocate(Layout::from_size_align(8, 32).unwrap()).is_err());
+}
+
+#[test]
 fn zero_sized_and_aligned_values_and_uninitialized_prefixes_are_valid() {
     let storage = LinkStorage::new();
     storage.with_arena(|a| {
@@ -54,6 +108,22 @@ fn zero_sized_and_aligned_values_and_uninitialized_prefixes_are_valid() {
         // SAFETY: only the seven initialized slots are read.
         assert_eq!(unsafe { slots[6].assume_init() }, 6);
     });
+}
+
+#[test]
+fn a_boxed_value_remains_mutable_after_registering_another_destructor() {
+    let first = Arc::new(AtomicUsize::new(0));
+    let second = Arc::new(AtomicUsize::new(0));
+    let storage = LinkStorage::new();
+    storage.with_arena(|a| {
+        let value = a.boxed(Count(first.clone()));
+        let other = a.boxed(Count(first.clone()));
+        value.0 = second.clone();
+        assert!(Arc::ptr_eq(&other.0, &first));
+    });
+    drop(storage);
+    assert_eq!(first.load(Ordering::SeqCst), 1);
+    assert_eq!(second.load(Ordering::SeqCst), 1);
 }
 
 #[test]

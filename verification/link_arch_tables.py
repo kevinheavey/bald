@@ -35,7 +35,7 @@ table:
     return obj
 
 
-def inspect(args, path, inputs, got, weak=False):
+def inspect(args, path, inputs, arm, weak=False, *, place_weak=False):
     run(args.ref, "--audit", path, *inputs)
     data = Path(path).read_bytes()
     Path("stripped").write_bytes(stripped(data))
@@ -49,18 +49,28 @@ def inspect(args, path, inputs, got, weak=False):
 
     require([pointer(i) - answer for i in range(3)] == [0, 1, -1], "PLT32 addends")
     changed = [base, base+4, base+8]
-    if got:
-        slot = pointer(3)-4
-        other = pointer(6)
-        require(slot % 8 == 0 and pointer(4)+4 == pointer(5) == slot, "GOT32_PCREL addends")
-        require(abs(other-slot) == 8, "one slot per key")
-        for addr, value in [(slot, answer), (other, 0)]:
-            require(struct.unpack_from("<Q", data, at(data, addr))[0] == value, "slot contents")
-        changed += [base+12, base+16, base+20, base+24, slot, other]
+    slot = pointer(3)-4
+    other = pointer(6)
+    require(slot % 8 == 0 and pointer(4)+4 == pointer(5) == slot, "PC-relative GOT addends")
+    require(abs(other-slot) == 8, "one slot per key")
+    for addr, value in [(slot, answer), (other, 0)]:
+        require(struct.unpack_from("<Q", data, at(data, addr))[0] == value, "slot contents")
+    changed += [base+12, base+16, base+20, base+24, slot, other]
     if weak:
-        i = 7 if got else 3
-        require(pointer(i) == (0 if got else base+4*i)+7, "weak PLT32")
-        changed.append(base+4*i)
+        for i, addend in enumerate([7, -7, 0], 7):
+            expected = base+4*i if arm or place_weak else 0
+            require(pointer(i) == expected+addend, "weak PLT32")
+            changed.append(base+4*i)
+        if not arm:
+            require(pointer(10) == 7, "ordinary weak 32_PCREL must still use zero")
+            # Copy the LLD weak PLT convention to a resolved PLT word
+            # or a plain 32_PCREL field. Neither substitution is valid.
+            for index, value in [(1, 1), (10, 7)]:
+                bad = bytearray(data)
+                struct.pack_into("<I", bad, at(data, base+4*index), value)
+                for flag, image in [("--audit", bad), ("--audit-stripped", stripped(bad))]:
+                    Path("bad-weak-table").write_bytes(image)
+                    run(args.ref, flag, "bad-weak-table", *inputs, failure="uncaught exception")
     audit_damage(args.ref, inputs, data, [at(data, a) for a in changed])
     return changed
 
@@ -73,9 +83,15 @@ def tables(args):
     ldrsw x10,[x9]
     add x10,x9,x10
     blr x10
+    mov w11,w0
+    ldrsw x10,[x9,#12]
+    add x10,x9,x10
+    ldr x10,[x10,#8]
+    blr x10
+    add w0,w11,w0
     mov x8,#93
     svc #0
-""", "mov w0,#42"),
+""", "mov w0,#21"),
         ("riscv64", 243, 59, """
 .L1: auipc s0,%pcrel_hi(table)
     addi s0,s0,%pcrel_lo(.L1)
@@ -108,39 +124,40 @@ answer: {answer}
     ret
 """)
         rows = [(plt, "answer"), (plt, "answer+1"), (plt, "answer-1")]
-        got = machine == 243
-        indirect = [(41, expr) for expr in ["answer+4", "answer-4", "answer", "absent"]] if got else []
+        arm = machine == 183
+        got = 315 if arm else 41
+        indirect = [(got, expr) for expr in ["answer+4", "answer-4", "answer", "absent"]]
         inputs = ["--gc-sections", start, table(args, target, rows+indirect), fn]
         program = "indirect-" + target
         data, names = reference(args.ref, program, machine, inputs)
-        if got:
+        if not arm:
             # The slot+4 addend does not point into answer's tail call.
             require(names["inner"] - names["answer"] == 4, "GOT addend pinned a code edit")
-        changed = inspect(args, program, inputs, got)
+        changed = inspect(args, program, inputs, arm)
         damage(args.ref, inputs, data, *changed)
         if qemu:
             execute(qemu, program, 42)
         for tool in [args.bald, args.lld]:
             if tool:
                 run(tool, "-static", "-o", "other", *inputs)
-                inspect(args, "other", inputs, got)
+                inspect(args, "other", inputs, arm)
                 if qemu:
                     execute(qemu, "other", 42)
 
         # Bald uses P for an absent AArch64 function, zero on RV64.
         # LLD uses P in both cases.
-        table(args, target, rows+indirect+[(plt, "absent+7")])
+        weak = [(plt, "absent"+offset) for offset in ["+7", "-7", ""]]
+        if not arm:
+            weak.append((57, "absent+7"))
+        table(args, target, rows+indirect+weak)
         reference(args.ref, program+"-weak", machine, inputs)
-        inspect(args, program+"-weak", inputs, got, True)
+        inspect(args, program+"-weak", inputs, arm, True)
         if args.bald:
             run(args.bald, "-static", "-o", "weak.bald", *inputs)
-            inspect(args, "weak.bald", inputs, got, True)
+            inspect(args, "weak.bald", inputs, arm, True)
         if args.lld:
             run(args.lld, "-static", "-o", "weak.lld", *inputs)
-            if machine == 183:
-                inspect(args, "weak.lld", inputs, got, True)
-            else:
-                run(args.ref, "--audit", "weak.lld", *inputs, failure="uncaught exception")
+            inspect(args, "weak.lld", inputs, arm, True, place_weak=True)
 
         base = names["table"] - names["answer"]
         for delta in [-(1 << 31), (1 << 31)-1, -(1 << 31)-1, 1 << 31]:
@@ -150,4 +167,13 @@ answer: {answer}
                 require(signed(word(edge, sym["table"]), 32) == delta, "PLT32 signed boundary")
             else:
                 reject(args.ref, "signed PC-relative word out of range", *inputs)
-    print("Static PLT32 and GOT32_PCREL tables, signed edges and weak functions passed")
+        p = names["table"] + 12
+        slot = p + signed(word(data, p), 32) - 4
+        for delta in [-(1 << 31), (1 << 31)-1, -(1 << 31)-1, 1 << 31]:
+            table(args, target, rows + [(got, f"answer{p-slot+delta:+d}")] + indirect[1:])
+            if -(1 << 31) <= delta < 1 << 31:
+                edge, sym = reference(args.ref, program+"-slot"+str(delta), machine, inputs)
+                require(signed(word(edge, sym["table"]+12), 32) == delta, "signed GOT edge")
+            else:
+                reject(args.ref, "signed PC-relative word out of range", *inputs)
+    print("Static PLT32, GOTPCREL32 and GOT32_PCREL tables, signed edges and weak functions passed")

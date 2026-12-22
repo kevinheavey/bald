@@ -39,13 +39,24 @@ def suffix (xs : List Nat) : Option Nat := do
   guard (n ≤ 65535)
   return n
 
-def classify (name : List Nat) : Option (Family × Nat) := do
+def modern (name : List Nat) : Option (Family × Nat) := do
   -- Avoid scanning the entire names of ordinary sections during grouping.
   guard (name.head? == some '.'.toNat && (ascii "pif").contains (name[1]?.getD 0))
   [Family.preinit,.init,.fini].findSome? fun k => do
     if name == k.name then return (k,65536)
     guard (k != .preinit && (k.name ++ ['.'.toNat]).isPrefixOf name)
     return (k,← suffix (name.drop (k.name.length+1)))
+
+/-- Legacy lists count down from 65535. Preserve the special last
+position of unnumbered lists, after all explicit priorities. -/
+def legacy (name : List Nat) : Option (Family × Nat) := do
+  guard (name.head? == some '.'.toNat && (ascii "cd").contains (name[1]?.getD 0))
+  [(Family.init,ascii ".ctors"),(.fini,ascii ".dtors")].findSome? fun (k,base) => do
+    if name == base then return (k,65536)
+    guard ((base ++ ['.'.toNat]).isPrefixOf name)
+    return (k,65535 - (← suffix (name.drop (base.length+1))))
+
+def classify (name : List Nat) := modern name <|> legacy name
 
 def family (name : List Nat) := (classify name).map Prod.fst
 def rename (name : List Nat) := (family name).map Family.name
@@ -62,12 +73,12 @@ theorem clean (name : List Nat) : ∀ n ∈ rename name, 0 ∉ n := by
   cases k <;> decide
 
 def initialized (kind : Nat) : Prop :=
-  kind = 1 ∨ kind = 14 ∨ kind = 15 ∨ kind = 16
+  kind = 1 ∨ kind = 7 ∨ kind = 14 ∨ kind = 15 ∨ kind = 16
 
 /-- The array must have its own ELF kind and contain whole ELF64
 pointers. ELF producers use either 0 or 8 for sh_entsize. -/
 def valid (name : List Nat) (kind flags size stride alignment : Nat) :=
-  isArray kind && (family name).any (·.kind == kind) && flags &&& 7 == 3 &&
+  isArray kind && (legacy name).isNone && (family name).any (·.kind == kind) && flags &&& 0x10000087 == 3 &&
     size % 8 == 0 && (stride == 0 || stride == 8) && alignment ≤ 8
 
 def code (k : Option Family) := (k.map Family.kind).getD 1

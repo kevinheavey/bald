@@ -1,0 +1,411 @@
+# Static x86-64 GOT and PIE links in Lean
+
+The [reference linker](link-reference.md) detects x86-64 GOT references,
+including archive members. It uses the [PIC front end](../verification/LinkPic.lean)
+for these links and for `-static-pie`. The ordinary static and incremental
+readers still reject relocation codes they cannot lower.
+
+## Try a static PIE
+
+Build `ref` as in the [run instructions](link-reference.md#run-it).
+In a fresh directory on Linux x86-64, run
+
+```sh
+as --64 -o start.o <<'ASM'
+.globl _start
+_start:
+    mov answer@GOTPCREL(%rip),%rax
+    mov answer@GOTPCREL(%rip),%rcx
+    mov (%rax),%edi
+    add (%rcx),%edi
+    mov $60,%eax
+    syscall
+.data
+.globl answer
+answer: .long 21
+ASM
+"$ref" -o pie -static-pie --no-relax start.o
+"$ref" --check pie -static-pie --no-relax start.o
+readelf -lW -dW -rW pie
+./pie
+echo "$?"  # 42
+```
+
+Both loads use one eight-byte slot. Omit `--no-relax` to let the linker
+turn eligible loads into LEAs. If there are no moving pointers left,
+the ELF entry is the requested function and there is no bootstrap or
+relocation table. Omit `-static-pie` for an ordinary fixed-address executable.
+Use the same inputs and options with `--check` to verify the reference
+layout. For a different static layout use the [GOT audit](#audit-a-static-got).
+
+A fixed-address GOT link can use a linker script. Include a selector
+such as `.got : { *(.got) }` for the synthetic table. The same script
+can select custom sections from the input objects. Conditional
+assignments such as `PROVIDE_HIDDEN` see requests from selected
+GOT-bearing members of ordinary and thin archives. A file selector
+such as `*.a:provide.o(.text)` still matches the selected member when
+the script inserts generated data with `LONG` or `QUAD`.
+For a separate load address such as `>RAM AT>ROM`, the instruction
+and the slot use virtual addresses. The physical address in the
+program header matches `LOADADDR(.got)`.
+[Script assignments and data](../verification/LinkPicScript.lean)
+see the size of the live table. If a direct displacement overflows,
+the linker restores the slots and reevaluates the script, including
+the values of generated words. Use `--check` for such layouts. The
+external GOT audit does not recover unlabeled script data.
+
+## What moves
+
+The [planner](../verification/LinkPicGot.lean) retains the symbol edge
+and the raw relocation code through archive selection and section GC.
+It takes the first occurrence of each surviving indirect key. Global
+uses across objects share that key. A local key includes the file and
+symbol table index. A slot contains the winner's address, or zero for
+an unresolved ordinary weak name. The displacement is the slot address
+plus the RELA addend minus the address of the field.
+
+For a lazy archive, only selected members contribute input requirements.
+An unused member can request an executable stack without preventing a
+GOT link. Extracting it with `-u` makes the same request an error.
+[Pic.inspected_inputs](../verification/LinkPicImageProofs.lean) covers
+every regular object and every selected physical slot in the final
+archive group, including repeated occurrences of identical bytes.
+
+A symbol at an empty section or zero-size COMMON definition still
+has an aligned address. Its GOT word moves with the image. The
+[placement check](../verification/LinkReferenceSpec.lean) permits
+the endpoint to lie outside a load. It requires storage for every
+nonempty contribution and every retained slot.
+
+* Plain GOTPCREL (9) always uses a slot. GOTPCRELX (41) and
+  REX_GOTPCRELX (42) allow relaxation. The recognized instructions
+  are RIP-relative indirect calls, jumps and 64-bit MOV loads with
+  REX.W or REX.WR. The replacements preserve instruction size and next RIP.
+  The code bytes must be literals in an executable contribution and
+  the addend must be -4. Other forms keep their slots. A possible
+  extra prefix immediately before the recognized instruction also
+  disables relaxation. For example, FS and GS affect an indirect
+  memory operand but a direct branch ignores the segment base.
+* Relaxation defaults on. The last of `--relax` and `--no-relax` wins.
+  A failed range check retries the whole placement with relaxation
+  disabled. A displacement that still does not fit fails the link.
+* In a [static PIE](../verification/LinkPicPie.lean), GOT slots and
+  absolute 64-bit fields targeting image definitions need the bias.
+  Absolute symbols, command assignments, absent weak values and
+  symbol sizes stay fixed. Direct PC fields can only target moving
+  definitions. Narrow absolute addresses of moving definitions,
+  relative pointers in read-only loads, and
+  alignments above one page are rejected. Static PIE uses the default
+  layout. It rejects linker scripts.
+* The [function pointer arrays](../verification/LinkArrays.lean)
+  for preinitialization, initialization and finalization survive
+  section GC in selected objects. Each moving pointer gets the same
+  relative relocation as a data pointer. The caller supplies its own
+  labels and dispatches the arrays after the bootstrap.
+* PIC links retain ordinary GCC and Clang `.eh_frame` contributions
+  intact, including Clang's SHT_X86_64_UNWIND sections. They do not
+  support explicit PHDRS, constant pooling, local-exec TLS, frame compaction,
+  `--eh-frame-hdr` or synthetic load boundary symbols.
+
+## Relative relocations
+
+By default, even pointer sites use RELR. The low bit of a RELR word
+distinguishes a bitmap from an address. An odd site goes in an
+`R_X86_64_RELATIVE` record in `.rela.dyn` instead. This can happen in
+packed C structs. Pass `-z nopack-relative-relocs` to use explicit
+addends for every moving pointer. The last packing flag wins, so
+`-z pack-relative-relocs` restores the default.
+
+The linker measures both tables on the ordinary packed layout. It adds
+the startup code, read-only tables and writable dynamic directory, then
+encodes the final addresses and checks the sizes. A single writable run
+can move as a unit without changing bitmap distances. The output has
+no interpreter or dependencies. The
+[entry routine](../verification/LinkPicStartup.lean) subtracts a
+link-time RIP from the corresponding runtime RIP, walks direct words
+and 63-bit windows, then installs the explicit addends with the
+same bias. It omits loops for empty tables and jumps to the requested
+entry with the original stack and %rdx.
+
+The dynamic directory links to a read-only `.dynstr` containing just
+the empty string. The `.dynsym` table has only the null symbol, and
+its SysV `.hash` has an empty bucket. Static PIE reserves the `.hash`
+name for this table.
+[Pic.link_tables](../verification/LinkPicTableProofs.lean) reads the
+section headers back from the file. The dynamic directory and symbol
+table link to the allocated strings. The hash table and all RELA
+sections link to the dynamic symbols. These links survive removal of
+the ordinary `.symtab` and `.strtab` sections.
+
+## Large code model
+
+Let `G` denote the address of `_GLOBAL_OFFSET_TABLE_`, `O` the byte
+offset of a symbol's slot, `S` the selected symbol address, `P` the
+field address and `A` the signed RELA addend.
+
+| Input relocation | Value before encoding |
+| --- | --- |
+| GOTPCREL, GOTPCREL64, unrelaxed GOTPCRELX variants | `G + O + A - P` |
+| GOT32, GOT64, GOTPLT64 | `O + A` |
+| GOTPC32, GOTPC64 | `G + A - P` |
+| GOTOFF64, PLTOFF64 | `S + A - G` |
+
+In a closed static link, the selected function supplies the PLT target.
+Both widths and all addressing forms for a symbol use the same slot.
+GOT32 requires a signed 32-bit offset after applying the addend.
+The CODE_4, CODE_5 and CODE_6 GOTPCRELX variants retain the indirection.
+A program that needs the base alone gets an addressable zero word and
+no relative relocation for it. The PIC reader accepts the large-model
+`.ltext`, `.lrodata`, `.ldata` and `.lbss` families marked SHF_X86_64_LARGE.
+In a PIE a fixed target cannot supply a bias-invariant `S - G`.
+
+## Audit a static GOT
+
+For example, with the same `start.o` as above, run
+
+```sh
+ld.bfd -static --no-relax -o external start.o
+"$ref" --audit external --no-relax start.o
+```
+
+The [audit](../verification/LinkPicAudit.lean) uses symbols to locate
+the input contributions in a fixed-address ELF. For each key, a first
+surviving PC-relative use suggests a slot. The checker validates the
+displacement of every use, the slot's alignment and writable mapping,
+the selected definition's address and the remaining input fields.
+The slots can be reordered. They need no special section name.
+[Audit.follows](../verification/LinkPicAuditProofs.lean) connects each
+next-RIP operand to the word read through the actual load map.
+
+The named audit starts with unambiguous labels. It can also locate
+an anonymous contribution through a direct displacement or the word
+in a PC-relative GOT slot. For a [link-order table](../verification/LinkOrderAudit.lean)
+the audit first finds the owners, then checks the section flags,
+`sh_link`, record order and extent. These checks apply to both fixed
+and position-independent files.
+
+The audit needs a supported instruction sequence. `--no-relax`
+keeps the external linker from using other
+rewrites such as an absolute immediate load. For a GOT base or offset use, the audit
+takes `_GLOBAL_OFFSET_TABLE_` as a candidate base and checks that it
+is aligned and mapped in a writable load. It recomputes the GOTPC and
+GOTOFF fields and compares every slot displacement to that same base.
+The GOT can lie below the symbol, as when the symbol names the start of
+`.got.plt`. The audit reads GOT32 as a signed offset and GOT64 modulo
+2^64. [Audit.pie_offset](../verification/LinkPicOffsetProofs.lean)
+follows that offset from the runtime base to the slot and checks its
+loaded value at any bias.
+
+For an executable with no section directory, pass `--audit-stripped`.
+The [placement search](../verification/LinkPicHints.lean) starts with the
+entry point and mapped note records. Direct displacements locate
+definitions. For an indirect
+use, it first recovers a slot, then reads the address in that slot.
+The same load map and field checks apply to every proposed placement.
+An otherwise unreachable contribution or a base-relative GOT use
+requires the named audit. This search
+also works for an external PIE when its entry names the user function.
+
+## Audit an external PIE
+
+The same inputs can produce an interpreter-free PIE that expects a
+runtime to apply the relative relocations before entering `_start`.
+For example, with the `start.o` above, run
+
+```sh
+ld.bfd -static -pie --no-dynamic-linker --no-relax -z pack-relative-relocs -o other-pie start.o
+"$ref" --audit other-pie -static-pie --no-relax start.o
+```
+
+The [PIE audit](../verification/LinkPicAuditPie.lean) checks the entry
+address, permissions, initial fields and loaded values. It obtains the
+slot addresses from the instructions and the actions from PT_DYNAMIC.
+It requires the selected packing policy, the link-time pointer values
+in the file, and a relative-only directory. It accepts a permutation of
+the explicit actions. [Audit.pie_slot](../verification/LinkPicAuditPieProofs.lean)
+gives the same loaded-pointer guarantee as the reference linker at each
+recovered slot, for all biases and action orders.
+[Pic.agrees](../verification/LinkPicAgreement.lean) compares the linked
+PIE and an audited PIE made from the same inputs. For each key retained
+in both GOTs, the loaders agree on the number of writes and the symbol
+offset within the winning contribution. The comparison removes the
+respective section bases and any load biases from the observed pointers.
+
+[Pic.link_data and Pic.data_agrees](../verification/LinkPicDataProofs.lean)
+cover the ordinary R_X86_64_64 sites in every live input contribution.
+After loading, the value is the winner plus the site's signed addend,
+plus a bias only for a moving definition. This includes offsets into
+a symbol and arithmetic that wraps modulo 2^64. The linked and audited
+files can use different relocation formats for the same site.
+
+[Pic.operand_agrees](../verification/LinkPicOperandProofs.lean) compares
+a next-RIP use even if only one file keeps its slot. It reads the signed
+displacement at the original field and follows a slot only on an indirect
+path. A direct use requires a moving definition and a recognized edit.
+After removing the load bias and the winning contribution's base, the
+two observations agree. This result concerns the displacement and GOT
+word. It assumes the usual flat address space and addend of -4.
+
+This is a check of the image after relative loading. It does not show
+that an external file supplies its own loader. The reference PIE's
+startup code, when required, changes the ELF entry. Use `--check` for
+that file. GNU ld can replace a missing weak load with an immediate
+and leave a no-op relocation even with `--no-relax`. These forms are
+outside the audit.
+
+## Allocated ELF notes
+
+ABI and application notes can have no symbols or incoming relocations.
+Both audit modes [locate their records](../verification/LinkReferenceNoteAudit.lean)
+in read-only `PT_NOTE` segments. The named audit checks the corresponding
+`SHT_NOTE` section in the fixed executable or PIE.
+[Pic.link_notes](../verification/LinkPicPropertyProofs.lean) proves that
+the linked PIE's program table contains the note view and the owning
+load for every retained note contribution, including contributions
+combined in one output section.
+
+## GNU property notes
+
+Fixed and PIE links follow the [x86 property merge](link-reference.md#gnu-x86-properties)
+for the selected objects. With a nonempty result, the linker places
+one note just after the program header table. The PIE includes its
+extra `PT_DYNAMIC` header in that calculation.
+[Pic.link_property](../verification/LinkPicPropertyProofs.lean) reads
+the table from the linked PIE. Both `PT_NOTE` and `PT_GNU_PROPERTY`
+describe the same range, and every property byte is the one computed
+from the selected files.
+
+Both audit modes check the note through the program headers and the
+read-only load. The named audit also checks the section header. The
+GCC and Clang tests combine different control-flow protection flags
+through a thin archive and exercise a repair that removes the note.
+
+## Repair a previous image
+
+Pass `--repair PREVIOUS` before `-o NEW` with the current options and
+objects. The [sparse writer](../verification/LinkPicRepair.lean) uses
+the new placement and final instruction edits. It compares directory
+cells, input fields, GOT slots, startup bytes and relocation tables
+with the previous bytes. It also clears nonzero bytes in new padding.
+It never needs to parse the old image. The relative relocation check
+runs on the result before publication.
+
+`Pic.Repair.equivalent` proves that every predecessor gives the same
+bytes or error as a fresh link. `Pic.Repair.edits` extends that result
+to successive edits. A failed link preserves the previous publication.
+`Pic.Repair.no_stores` characterizes a zero-store update. The previous
+bytes must already match after truncation or zero extension.
+
+## Checks and proof boundaries
+
+[Field readback](../verification/LinkPicWriter.lean) covers the ELF
+directory, instruction bytes, slots, table and startup code. The
+[PIC proofs](../verification/LinkPicProofs.lean) relate live uses to
+keys, compare the indirect and direct next-RIP calculations to the
+selected value and show how rebasing affects a signed displacement.
+`Pic.slot_offset` and `Pic.from_base` recover the slot and symbol from
+the rebased GOT, including negative offsets modulo 2^64.
+[Pic.link_fields](../verification/LinkPicImageProofs.lean) recovers
+the selected input job, the actual relaxation mode and the inclusion
+of all lowered fields in the successfully written file.
+For a successful link with a relative manifest, `Pic.link_loaded`
+uses the [independent program-header reader](../verification/RelrElf.lean)
+and [relative loader theorem](relr-proof.md) to establish the expected
+word values and visit counts for every bias and permutation of actions.
+[Pic.link_rebased](../verification/LinkPicLoadProofs.lean) derives the
+manifest from the successful PIE link. Each shared GOT slot holds
+the selected value plus the bias modulo 2^64 for a moving definition,
+or its original value for a fixed definition or absent weak symbol.
+These cases receive one visit and zero visits respectively.
+`Pic.shared_after_load` shows that each retained key occurs exactly
+once in the allocation. At any bias, the signed 32-bit displacements of all
+its next-RIP uses with addend -4 reach the same loaded slot.
+[Bootstrap.addresses](../verification/LinkPicStartupProofs.lean)
+connects the carry, shift and cursor steps of the RELR loop to the
+actual table via the program headers. It allows every initial value
+of the cursor register.
+
+[Bootstrap.linked](../verification/LinkPicBootstrap.lean) models both
+loops in runtime coordinates. It uses the RELR walk and reads the
+offset and addend of each 24-byte RELA record from the mapped table.
+At every bias and for any initial cursor, the stores reach exactly
+the rebased sites and leave the intended words there. The proof uses
+the loader's word-indexed memory and wraps addresses modulo 2^64.
+The kernel and execution of the x86 instruction stream are tested separately.
+For all three table combinations, an assembly test sets %rdx to the
+initial stack pointer and %r8 to an invalid cursor, then jumps to the
+original bootstrap. The user entry checks %rdx, the stack argument count
+and the relocated pointers at both a negative and a positive bias.
+
+From the repository root run
+
+```sh
+python3 verification/link_pic.py "$ref" --bald target/debug/bald-elf
+python3 verification/link_pic_large.py "$ref" --bald target/debug/bald-elf
+python3 verification/link_pic_order.py "$ref" --bald target/debug/bald-elf
+python3 verification/link_pic_notes.py "$ref" --bald target/debug/bald-elf
+python3 verification/link_pic_rela.py "$ref" --bald target/debug/bald-elf
+python3 verification/link_pic_languages.py "$ref" --bald target/debug/bald-elf
+python3 verification/link_pic_arrays.py "$ref" --bald target/debug/bald-elf
+python3 verification/link_pic_repair.py "$ref"
+```
+
+The [fixtures](../verification/link_pic.py) run assembly and PIC code
+from GCC and, when available, Clang. The [large-model cases](../verification/link_pic_large.py)
+exercise `-mcmodel=large` with both PLT policies and audit both fixed
+and PIE outputs, including negative slot offsets. They compare static
+executions with GNU ld and optionally Bald, and corrupt individual
+fields to exercise rejection. They execute
+the PIE directly and also force four placements, including one below
+the link-time base. These tests change only
+the kernel-facing ELF type, entry and segment addresses. The pointer
+contents, bootstrap, user code and relocation table stay unchanged.
+GNU ld and Bald also link the same objects as interpreter-free PIEs.
+For these two controls the fixture independently decodes the RELR
+sites, checks their symbol-relative values and applies the load bias
+before execution. These files rely on a runtime for relocation. The
+Lean-linked PIE performs those writes itself.
+
+The [link-order cases](../verification/link_pic_order.py) use two
+GOT loads to reach the owner of a retained record. Section GC removes
+an unreferenced function with an unresolved GOT use and its associated
+record. Restoring the function must fail the link. Changing just the
+association or the section flags must fail the audit.
+
+The [note cases](../verification/link_pic_notes.py) combine an ABI tag,
+two contributions to a custom note section and a GNU property. Both
+audit modes reject a changed record or segment permission. Only the
+named audit checks a change confined to the section header.
+
+The [mixed-table cases](../verification/link_pic_rela.py) exercise an
+even pointer site two bytes past an eight-byte boundary next to an odd
+site. They also replace the file contents of explicit targets with a
+sentinel before loading.
+The program checks the relocated values and neighboring bytes. This
+catches a bootstrap that adds the bias to the old word at a RELA site.
+Another case puts a negative addend beside two missing weak references.
+It checks the signed RELA record and rejects a change to just its addend.
+The [stripping tests](../verification/link_pic_strip.py) check the
+dynamic tables before and after removing static symbols with GNU and
+LLVM tools. When LLVM objcopy is available, they also remove the
+section directory and execute the result.
+
+The [C++ and Rust fixtures](../verification/link_pic_languages.py)
+use G++ and rustc without a language runtime. The C++ object contains
+a pointer to the address point inside a virtual table. Its first
+method slot points to the implementation in a COMDAT group. The
+Rust `no_std` object reads a function pointer from a static. The
+tests check the initial addresses, the complete RELR site set and
+the observed calls with relaxation both enabled and disabled.
+
+The [array fixtures](../verification/link_pic_arrays.py) place a GCC or
+Clang constructor between two assembly entries. They run preinitializers
+and constructors in forward order and finalizers in reverse order. The
+test checks the exact pointer sequence and relocation sites, including
+the compiler's GOT slot when relaxation is disabled.
+
+The [repair history](../verification/link_pic_repair.py) changes a weak
+winner, switches from fixed to position-independent code, corrupts the
+old image and changes the packing and relaxation policies. It compares
+each update with a fresh link and runs the repaired images at forced
+addresses. It also checks zero-store updates after rejected edits.

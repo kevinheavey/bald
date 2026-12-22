@@ -237,6 +237,13 @@ fn retain_summary_rows<'link>(
     )
 }
 
+/// GCC's process_offload_section looks for this prefix, even without -flto.
+/// The native .gnu.offload_funcs and .gnu.offload_vars tables alone do not trigger it.
+#[inline]
+pub fn gcc_offload_options(name: &[u8]) -> bool {
+    name.starts_with(b".gnu.offload_lto_.opts")
+}
+
 /// Unaligned symbol summary scan of a relocatable object. Only reads the
 /// fields the extraction fixpoint needs; full validation happens later in
 /// ObjectFile::parse for members that actually join the link.
@@ -469,6 +476,7 @@ fn scan_member_impl<'link, const PREFER_LTO_SYMBOLS: bool>(
     // object — a fat LTO member the plugin declines joins the extraction
     // fixpoint like any other member.
     let mut lto = false;
+    let mut offload = false;
     let mut has_deplibs = false;
     let mut has_object_only = false;
     let mut lto_symtabs: Vec<&[u8]> = Vec::new();
@@ -507,6 +515,9 @@ fn scan_member_impl<'link, const PREFER_LTO_SYMBOLS: bool>(
                         {
                             lto_symtabs.push(&data[range]);
                         }
+                    } else if gcc_offload_options(rest) {
+                        offload = true;
+                        storage.note_gcc_offload();
                     }
                 }
             }
@@ -548,11 +559,13 @@ fn scan_member_impl<'link, const PREFER_LTO_SYMBOLS: bool>(
         &view,
         symtab_section,
         extended_indices,
-        plain && !lto && !has_deplibs,
+        plain && !lto && !offload && !has_deplibs,
     )?;
-    let kind = if !lto {
+    // Offload-only objects still define their host symbols natively. Use
+    // those for archive extraction, never the device IR symbol table.
+    let kind = if !lto && !offload {
         Summary::Native
-    } else if PREFER_LTO_SYMBOLS {
+    } else if lto && PREFER_LTO_SYMBOLS {
         Summary::OpaqueLto
     } else {
         Summary::KnownLto

@@ -14,6 +14,10 @@ theorem up_spec (n : Nat) : n ≤ up n ∧ up n < n + page ∧ up n % page = 0 :
   unfold up page
   omega
 
+def isExceptionTable (name : List Nat) :=
+  name == ".gcc_except_table".toList.map Char.toNat ||
+    (".gcc_except_table.".toList.map Char.toNat).isPrefixOf name
+
 def partPermissions (p : Part) : Nat :=
   4 + (if p.flags &&& 4 == 4 then 1 else 0) +
     (if p.flags &&& 1 == 1 then 2 else 0)
@@ -92,7 +96,7 @@ theorem disjoint (n : Nat) (ps : List Part) (ds : List Nat) :
 /-- An output description is nonempty. A script can rename it and
 request an address. No permission union or NOBITS conversion is allowed. -/
 def alike (p q : Part) : Bool :=
-  p.flags &&& 7 == q.flags &&& 7 && p.zeroFill == q.zeroFill
+  p.flags &&& outputMask == q.flags &&& outputMask && (p.zeroFill == q.zeroFill && p.note == q.note)
 
 structure Group where
   first : Part
@@ -102,24 +106,45 @@ structure Group where
   clean : ∀ n ∈ rename, 0 ∉ n := by simp
   requested : Option Nat := none
   padding : List Nat := []
+  load : Option Nat := none
+  exponent : Nat := 0
+
+/-- The translation within a PT_LOAD is constant, including for a
+ROM image below the virtual address of its writable data. -/
+def Group.delta (g : Group) : Int :=
+  match g.requested with
+  | none => 0
+  | some v => (g.load.getD v : Int) - v
+
+def Group.loadAt (g : Group) (a : Nat) :=
+  if g.requested.isSome then g.load.getD a else a
+
+theorem Group.translated {g : Group} {a : Nat} (atAddr : ∀ x ∈ g.requested, a = x) :
+    (g.loadAt a : Int) - a = g.delta := by
+  cases h : g.requested with
+  | none => simp [loadAt,delta,h]
+  | some v =>
+    have eq := atAddr v h
+    simp [loadAt,delta,h,eq]
 
 def Group.parts (g : Group) := g.first :: g.rest
 def Group.name (g : Group) := g.rename.getD g.first.name
 def Group.zero (g : Group) := g.first.zeroFill
 def Group.perm (g : Group) := partPermissions g.first
-def Group.align (g : Group) := g.parts.foldr (fun p a => max p.alignment a) 1
+def Group.natural (g : Group) := g.parts.foldr (fun p a => max p.alignment a) 1
+def Group.align (g : Group) := max (2^g.exponent) g.natural
 
-theorem Group.positive (g : Group) : 0 < g.align := by
-  unfold Group.align
-  induction g.parts with
-  | nil => decide
-  | cons p ps ih => rw [List.foldr_cons]; omega
+theorem Group.minimum (g : Group) : 2^g.exponent ≤ g.align := Nat.le_max_left ..
+
+theorem Group.positive (g : Group) : 0 < g.align :=
+  Nat.lt_of_lt_of_le (Nat.pow_pos (by decide)) g.minimum
 
 theorem Group.alignment {g : Group} {p : Part} (mem : p ∈ g.parts) :
     max 1 p.alignment ≤ g.align := by
   have pos := g.positive
   suffices p.alignment ≤ g.align by omega
-  unfold Group.align
+  apply Nat.le_trans _ (Nat.le_max_right ..)
+  unfold Group.natural
   generalize g.parts = xs at mem ⊢
   induction xs with
   | nil => contradiction
@@ -129,25 +154,36 @@ theorem Group.alignment {g : Group} {p : Part} (mem : p ∈ g.parts) :
     · exact Nat.le_max_left ..
     · exact Nat.le_trans (ih tail) (Nat.le_max_right ..)
 
+theorem Group.note_eq {g : Group} {p : Part} (m : p ∈ g.parts) : g.first.note = p.note := by
+  rcases List.mem_cons.mp m with rfl | tail
+  · rfl
+  have h := g.compatible p tail
+  simp only [alike,Bool.and_eq_true,beq_iff_eq] at h
+  exact h.2.2
+
 theorem Group.attributes {g : Group} {p : Part} (m : p ∈ g.parts) :
-    g.first.flags &&& 7 = p.flags &&& 7 ∧ g.zero = p.zeroFill ∧ g.perm = partPermissions p := by
+    g.first.flags &&& outputMask = p.flags &&& outputMask ∧ g.zero = p.zeroFill ∧ g.perm = partPermissions p := by
   rcases List.mem_cons.mp m with rfl | tail
   · exact ⟨rfl,rfl,rfl⟩
   have h := g.compatible p tail
   simp only [alike,Bool.and_eq_true,beq_iff_eq] at h
-  refine ⟨h.1,h.2,?_⟩
-  have eq (k : Nat) (hk : 7 &&& k = k) : g.first.flags &&& k = p.flags &&& k := by
+  refine ⟨h.1,h.2.1,?_⟩
+  have eq (k : Nat) (hk : outputMask &&& k = k) : g.first.flags &&& k = p.flags &&& k := by
     simpa only [Nat.and_assoc,hk] using congrArg (· &&& k) h.1
   unfold Group.perm partPermissions
   rw [eq 4 (by decide),eq 1 (by decide)]
 
-/-- Frame headers serve as individual audit anchors. Keep very widely
-aligned inputs separate to avoid materializing huge gaps. -/
-def packable (p : Part) := !p.block.unwind && p.alignment ≤ page
+/-- Frame headers serve as individual audit anchors. Wide file-backed
+alignment can require a large hole on disk. NOBITS needs no such hole. -/
+def packable (p : Part) := !p.block.unwind && (p.zeroFill || p.alignment ≤ page)
+
+/-- Leave ordinary siblings together even if a very wide NOBITS
+contribution with the same name occurs between them. -/
+def abovePage (p : Part) := decide (page < p.alignment)
 
 def joins (p q : Part) :=
   alike p q && LinkArrays.canonical p.name == LinkArrays.canonical q.name &&
-    packable p && packable q
+    packable p && (packable q && abovePage p == abovePage q)
 
 def gather : List Part → List Group
   | [] => []
@@ -173,13 +209,51 @@ theorem gathered (ps : List Part) : ((gather ps).flatMap Group.parts).Perm ps :=
 termination_by ps.length
 decreasing_by exact Nat.lt_succ_of_le (List.length_filter_le ..)
 
-def rank (g : Group) := 2*g.perm + g.zero.toNat
+/-- Read-only reservations need anonymous pages. Linux cannot clear a
+partial page after mapping read-only file bytes. A separate load also
+avoids file padding for over-aligned writable reservations. -/
+def Group.separateZero (g : Group) := g.zero && (g.perm == 4 || page < g.align)
+def Group.loadRank (g : Group) := 2*g.perm + g.separateZero.toNat
+def rank (g : Group) := 2*g.loadRank + g.zero.toNat
 
-def ordinary (ps : List Part) := (gather (prioritize ps)).mergeSort (fun a b => rank a ≤ rank b)
+def isOrderedPart (p : Part) := p.flags &&& 0x80 != 0
+
+/-- The associated sections cannot themselves be ordered records.
+Their relative output order is therefore independent of the records. -/
+def plainParts (ps : List Part) := (prioritize ps).filter fun p => !isOrderedPart p
+
+def ownerOrder (ps : List Part) :=
+  let groups := (gather (plainParts ps)).mergeSort fun a b => rank a ≤ rank b
+  (groups.flatMap Group.parts).map fun p => p.block.id
+
+def ownerKey (ids : List Nat) (p : Part) := ids.idxOf (p.block.linkOrder.getD 0)
+
+def linkedParts (ps : List Part) :=
+  let xs := (prioritize ps).filter isOrderedPart
+  if xs.isEmpty then [] else
+    let ids := ownerOrder ps
+    xs.mergeSort (fun a b => ownerKey ids a ≤ ownerKey ids b)
+
+def arrangedInputs (ps : List Part) := plainParts ps ++ linkedParts ps
+
+theorem linked_perm (ps : List Part) : (linkedParts ps).Perm ((prioritize ps).filter isOrderedPart) := by
+  unfold linkedParts
+  dsimp only
+  split
+  · rename_i h
+    rw [List.isEmpty_iff.mp h]
+  exact List.mergeSort_perm _ _
+
+theorem arranged_perm (ps : List Part) : (arrangedInputs ps).Perm ps := by
+  have h := List.filter_append_perm isOrderedPart (prioritize ps)
+  exact ((List.Perm.append_left _ (linked_perm ps)).trans
+    (List.perm_append_comm.trans h)).trans (List.mergeSort_perm _ _)
+
+def ordinary (ps : List Part) := (gather (arrangedInputs ps)).mergeSort (fun a b => rank a ≤ rank b)
 
 theorem ordinary_perm (ps : List Part) : ((ordinary ps).flatMap Group.parts).Perm ps :=
   ((List.mergeSort_perm _ _).flatMap_right Group.parts).trans
-    ((gathered (prioritize ps)).trans (List.mergeSort_perm _ _))
+    ((gathered (arrangedInputs ps)).trans (arranged_perm ps))
 
 end Packing
 end LinkReference

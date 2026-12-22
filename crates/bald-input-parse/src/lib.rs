@@ -192,12 +192,11 @@ fn scan_sections<'link>(
         scan.section_features.observe(shdr, nm);
         scan.name_facts.observe(shdr, nm);
         if nm.get(1) == Some(&b'g') {
-            if nm.starts_with(b".gnu.lto_") {
-                if options.lto == LtoPolicy::Probe {
-                    return Ok(None);
-                }
-                scan.has_lto = true;
+            let gcc_ir = nm.starts_with(b".gnu.lto_");
+            if options.lto == LtoPolicy::Probe && (gcc_ir || bald_input_scan::gcc_offload_options(nm)) {
+                return Ok(None);
             }
+            scan.has_lto |= gcc_ir;
             let warning = nm.starts_with(b".gnu.warning\0") || nm.starts_with(b".gnu.warning.");
             scan.may_have_gnu_warning |= warning;
             scan.section_features = scan.section_features.with_gnu_names(shdr, nm, warning);
@@ -902,7 +901,7 @@ fn object_parse_impl<'link>(
     })))
 }
 /// Parse an object during expansion, where a linker plugin may claim LTO
-/// input: `None` means the file carries `.gnu.lto_*` sections and stays raw
+/// input. A file with GCC host or offload IR returns `None` and stays raw
 /// for the claim pass. One section walk decides both.
 pub fn parse_object_or_lto<'link>(
     par: &bald_par::Par,

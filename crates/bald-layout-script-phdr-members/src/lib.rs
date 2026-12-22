@@ -41,27 +41,16 @@ pub fn load_members_with_anchors(
     load_members::<false>(sc, outsecs, order, anchors)
 }
 
-/// LLD places retained empty inputs at their LOAD's congruent file offset,
-/// even though those inputs alone cannot keep a LOAD in the output table.
+/// LLD places retained empty inputs at their LOAD's congruent file offset.
+/// So does a LOAD of nothing else, which stays in the table (LLD #94668):
+/// loaders check every LOAD's offset against its address.
 pub fn file_members_with_anchors(
     sc: &Sections,
     outsecs: &[OutputSection],
     order: &[OutputSectionId],
     anchors: &[i64],
 ) -> Result<LoadMembership> {
-    let mut membership = load_members::<true>(sc, outsecs, order, anchors)?;
-    for (group, members) in membership.members.iter().enumerate() {
-        if members.first().is_some_and(|&first| outsecs[first].size == 0)
-            && members.iter().all(|&section| outsecs[section].size == 0)
-        {
-            for &section in members {
-                if membership.owners[section] == Some(group) {
-                    membership.owners[section] = None;
-                }
-            }
-        }
-    }
-    Ok(membership)
+    load_members::<true>(sc, outsecs, order, anchors)
 }
 
 fn load_members<const INCLUDE_EMPTY: bool>(
@@ -412,6 +401,36 @@ fn note_orphans(sc: &Sections, outputs: &[OutputSection], order: &[OutputSection
                 }
             }
             members[index].sort_by_key(|&id| outputs[id].addr);
+        }
+    }
+}
+
+/// A loader maps an empty LOAD's whole page when its address is inside one,
+/// over the contents, `.bss` and permissions of a neighbour there. Such a
+/// LOAD goes to the next page boundary instead, where nothing is mapped.
+pub fn move_empty_loads_off_shared_pages(headers: &mut [bald_elf_abi::Phdr], page: u64) {
+    for index in 0..headers.len() {
+        let header = &headers[index];
+        if header.p_type != PT_LOAD
+            || header.p_memsz != 0
+            || header.p_filesz != 0
+            || header.p_vaddr.is_multiple_of(page)
+        {
+            continue;
+        }
+        let start = header.p_vaddr - header.p_vaddr % page;
+        let shared = headers.iter().any(|other| {
+            other.p_type == PT_LOAD
+                && other.p_memsz != 0
+                && other.p_vaddr < start.saturating_add(page)
+                && start < other.p_vaddr.saturating_add(other.p_memsz)
+        });
+        // The top page of either address space has no boundary after it.
+        let Some(next) = start.checked_add(page).filter(|next| next >> 32 == start >> 32) else { continue };
+        if shared {
+            let header = &mut headers[index];
+            header.p_offset += next - header.p_vaddr;
+            header.p_vaddr = next;
         }
     }
 }

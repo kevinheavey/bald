@@ -2,6 +2,7 @@ use anyhow::Result;
 use bald_address_domains::{FileOffset, Lma};
 use bald_elf_types::{PF_R, PF_W, PF_X, SHF_EXECINSTR, SHF_WRITE, SHT_NOBITS};
 use bald_error::InternalErrorExt as _;
+use bald_global_name::BytePtr;
 use bald_input_storage::LinkStorage;
 use bald_merge_radix::{BLOCK_BUCKETS, FRAG_BUCKET_SHIFT, PreparedOffsetMap};
 use bald_output_section_bits::{BackendMetadata, HostedInputs, ScriptInputPolicy};
@@ -246,8 +247,7 @@ const _: [(); 16] = [(); std::mem::size_of::<MergeFrag>()];
 /// mapping, and distinct records own disjoint output ranges.
 #[derive(Clone, Copy)]
 pub struct MergeWrite<'link> {
-    /// The first byte of an input-mapping range retained for `'link`.
-    src: &'link u8,
+    src: BytePtr<'link>,
     pub out_off: u32,
     len: NonZeroU32,
 }
@@ -264,8 +264,8 @@ impl<'link> MergeWrite<'link> {
 
     #[inline]
     pub fn try_new(src: &'link [u8], out_off: u32) -> Option<Self> {
-        let len = NonZeroU32::new(u32::try_from(src.len()).ok()?)?;
-        Some(Self { src: &src[0], out_off, len })
+        let (src, len) = BytePtr::try_new(src)?;
+        Some(Self { src, out_off, len: NonZeroU32::new(len)? })
     }
 
     /// The source length cannot be changed independently of its pointer.
@@ -277,56 +277,28 @@ impl<'link> MergeWrite<'link> {
     /// ```
     #[inline]
     pub fn bytes(&self) -> &[u8] {
-        // SAFETY: `new` accepted the complete source slice and retained its
-        // first-byte reference and exact length together.
-        unsafe { std::slice::from_raw_parts(self.src, self.len.get() as usize) }
+        // SAFETY: `try_new` keeps the pointer and its original length together.
+        unsafe { self.src.get(self.len.get()) }
     }
 
-    /// Append a copy, coalescing only within the current input's write stream.
-    /// `first_write` is the list length before collecting that input's copies.
-    ///
-    /// # Safety
-    ///
-    /// This copy and every record since `first_write` must belong to the same
-    /// input mapping. Earlier records may come from unrelated allocations.
+    /// Combine consecutive copies only inside this input's write stream.
+    /// Reborrow the entire joined range from `data`: two adjacent addresses
+    /// alone do not prove that their bytes belong to the same allocation.
     #[inline]
-    pub unsafe fn push_coalesced(self, writes: &mut Vec<Self>, first_write: usize) {
+    pub fn push_coalesced(self, writes: &mut Vec<Self>, first_write: usize, data: &'link [u8]) {
         debug_assert!(first_write <= writes.len());
-        let coalesced = writes.len() > first_write
-            && writes.last_mut().is_some_and(|last| {
-                // SAFETY: the stream boundary excludes earlier mappings, and
-                // the caller guarantees one mapping for this stream.
-                unsafe { last.try_coalesce(self) }
-            });
-        if !coalesced {
+        if writes.len() > first_write
+            && let Some(last) = writes.last_mut()
+            && last.out_off.checked_add(last.len.get()) == Some(self.out_off)
+            && last.bytes().as_ptr_range().end == self.bytes().as_ptr()
+            && let Some(len) = last.len.checked_add(self.len.get())
+            && let Some(start) = last.bytes().as_ptr().addr().checked_sub(data.as_ptr().addr())
+            && let Some(joined) = data.get(start..).and_then(|tail| tail.get(..len.get() as usize))
+        {
+            *last = Self::new(joined, last.out_off);
+        } else {
             writes.push(self);
         }
-    }
-
-    /// Extend this copy across an immediately adjacent source and output run.
-    /// SHF_MERGE bytes carry no relocations, so the combined memcpy is exactly
-    /// equivalent to the two fragment copies it replaces.
-    ///
-    /// # Safety
-    ///
-    /// Both source ranges must belong to the same input mapping. Address
-    /// adjacency alone cannot establish that allocation provenance.
-    #[inline]
-    unsafe fn try_coalesce(&mut self, next: Self) -> bool {
-        let Some(out_end) = self.out_off.checked_add(self.len.get()) else {
-            return false;
-        };
-        let Some(combined) = self.len.checked_add(next.len.get()) else {
-            return false;
-        };
-        let Some(src_end) = (self.src as *const u8 as usize).checked_add(self.len.get() as usize) else {
-            return false;
-        };
-        if out_end != next.out_off || src_end != next.src as *const u8 as usize {
-            return false;
-        }
-        self.len = combined;
-        true
     }
 }
 

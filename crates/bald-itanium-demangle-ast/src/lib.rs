@@ -74,6 +74,9 @@ pub enum Kind {
     /// `_Float<num>` with an optional `x` suffix (`text`).
     ExtendedBuiltin,
     VendorType,
+    /// `u <source-name> I <type> E`: a vendor type transform such as
+    /// `__remove_cvref(T)`, printed as LLVM prints it.
+    TransformedType,
     FunctionType,
     ArrayType,
     PtrmemType,

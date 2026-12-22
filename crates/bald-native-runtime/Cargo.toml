@@ -21,6 +21,7 @@ bald-cache-path-policy.workspace = true
 bald-input-file-name.workspace = true
 bald-script-types.workspace = true
 bald-link-outcome.workspace = true
+bald-lone-link.workspace = true
 bald-output-superseded.workspace = true
 bald-output-retain.workspace = true
 bald-relink-strategy.workspace = true

@@ -2,8 +2,8 @@ import DynTlsLayoutMir
 import LinkReferenceElf
 
 /-! File offsets are also virtual addresses before rebasing. The metadata,
-code and writable sections occupy disjoint page ranges. A first pass
-assigns addresses, then a second fills fixed-width references. -/
+code and writable sections occupy disjoint page ranges. The planner
+assigns addresses before filling references and sizing RELR bitmaps. -/
 namespace LinkReference.Dynamic
 
 def ascii (s : String) : Name := s.toUTF8.data.toList.map UInt8.toNat
@@ -46,7 +46,7 @@ private def place : Nat → List Chunk → Map
 private def finish (start : Nat) (m : Map) := (m.getLast?.map Spot.stop).getD start
 
 private def segment (kind flags pos size align : Nat) : Program :=
-  ⟨⟨kind,pos,pos,size,size⟩,flags,align⟩
+  Program.linear ⟨kind,pos,pos,size,size⟩ flags align
 
 structure Layout where
   spots : Map
@@ -55,6 +55,7 @@ structure Layout where
   tbssSize : Nat
   bssSize : Nat
   entry : Nat
+  osabi : Nat
 
 /-- The TLS zero tail consumes no file bytes. The next writable
 contribution can start at the same position as .tbss. -/
@@ -64,24 +65,53 @@ def tlsProgram (xs : Map) (tbssSize : Nat) : List Program :=
     Relr.Dynamic.TlsLayout.Mir.Section.mk s.chunk.flags s.pos s.pos s.pos
       (if zero then tbssSize else s.chunk.size) s.chunk.align zero true
   (Relr.Dynamic.TlsLayout.Mir.layout false sections).toList.map fun h =>
-    ⟨⟨7,h.offset,h.vaddr,h.filesz,h.memsz⟩,4,h.align⟩
+    Program.linear ⟨7,h.offset,h.vaddr,h.filesz,h.memsz⟩ 4 h.align
 
 def tlsBase (m : Map) := ((m.find? (·.chunk.flags == 0x403)).map Spot.pos).getD 0
 
-def layout (chunks : List Chunk) (tbssSize bssSize : Nat := 0) : Layout :=
+inductive HashStyle where
+  | sysv | gnu | both
+  deriving DecidableEq
+
+structure OutputOptions where
+  hashStyle : HashStyle := .both
+  newDtags : Bool := true
+  relro : Bool := false
+  packRelative : Bool := false
+
+def Chunk.protect (c : Chunk) (now : Bool) :=
+  c.flags == 0x403 || [".dynamic",".got",".data.rel.ro",".preinit_array",".init_array",
+    ".fini_array"].contains c.label || (now && c.label == ".got.plt")
+
+/-- Put the reserved words of a lazy GOT just before a page boundary.
+The first deferred slot starts on the first page that remains writable.
+When all slots bind at startup the entire GOT precedes the boundary. -/
+private def writable (start : Nat) (cs : List Chunk) (relro now : Bool) : Map × Nat :=
+  if !relro then (place start cs,0) else
+  let (before,after) := cs.partition (·.protect now)
+  let (got,data) := after.partition (·.label == ".got.plt")
+  let fixed := place start before
+  let reserved := if got.isEmpty then 0 else 24
+  let stop := up (finish start fixed + reserved)
+  (fixed ++ place (stop-reserved) (got ++ data),stop-start)
+
+def layout (chunks : List Chunk) (tbssSize bssSize : Nat := 0)
+    (relro now : Bool := false) : Layout :=
   let code := chunks.filter (·.flags == 6)
   let tls := chunks.filter (·.flags == 0x403)
   let pie := chunks.any (·.label == ".interp")
+  let property := chunks.any (·.label == ".note.gnu.property")
   let phnum := (if code.isEmpty then 4 else 5) + (if tls.isEmpty then 0 else 1) +
-    (if pie then 2 else 0) + (if chunks.any (·.label == ".eh_frame_hdr") then 1 else 0)
+    (if pie then 2 else 0) + (if chunks.any (·.label == ".eh_frame_hdr") then 1 else 0) +
+    (if relro then 1 else 0) + (if property then 2 else 0)
   let head := 64 + 56*phnum
   let ro := place head (chunks.filter (·.flags == 2))
   let rxStart := up (finish head ro)
   let rx := place rxStart code
   let rwStart := up (finish rxStart rx)
-  let rw := place rwStart (tls.filter (·.kind == 1) ++ tls.filter (·.kind == 8) ++
-    chunks.filter (fun c => c.flags == 3 && c.kind != 8))
-  let endLoad := finish rwStart rw
+  let (rw,protectedSize) := writable rwStart (tls.filter (·.kind == 1) ++ tls.filter (·.kind == 8) ++
+    chunks.filter (fun c => c.flags == 3 && c.kind != 8)) relro now
+  let endLoad := max (finish rwStart rw) (rwStart+protectedSize)
   -- Ordinary NOBITS occupies the end of the writable mapping. Keep
   -- alignment padding and all its bytes outside the file-backed range.
   let zero := place endLoad (chunks.filter (fun c => c.flags == 3 && c.kind == 8))
@@ -93,13 +123,16 @@ def layout (chunks : List Chunk) (tbssSize bssSize : Nat := 0) : Layout :=
     [segment 6 4 64 (56*phnum) 8,segment 3 4 s.pos s.chunk.size 1]
   let loads := [segment 1 4 0 (finish head ro) page] ++
     (if code.isEmpty then [] else [segment 1 5 rxStart (finish rxStart rx - rxStart) page]) ++
-    [⟨⟨1,rwStart,rwStart,endLoad-rwStart,endMem-rwStart⟩,6,page⟩]
+    [Program.linear ⟨1,rwStart,rwStart,endLoad-rwStart,endMem-rwStart⟩ 6 page]
   let dyn := (rw.find? (·.chunk.label == ".dynamic")).toList.map fun s =>
     segment 2 6 s.pos s.chunk.size 8
   let eh := (ro.find? (·.chunk.label == ".eh_frame_hdr")).toList.map fun s =>
     segment 0x6474e550 4 s.pos s.chunk.size 4
-  ⟨alloc ++ [str],startup ++ loads ++ dyn ++ tlsProgram rw tbssSize ++ eh ++
-    [segment 0x6474e551 6 0 0 16],alignTo str.stop 8,tbssSize,bssSize,0⟩
+  let notes := (ro.find? (·.chunk.label == ".note.gnu.property")).toList.flatMap fun s =>
+    [segment 4 4 s.pos s.chunk.size 8,segment 0x6474e553 4 s.pos s.chunk.size 8]
+  let protection := if relro then [segment 0x6474e552 4 rwStart protectedSize 1] else []
+  ⟨alloc ++ [str],startup ++ loads ++ dyn ++ notes ++ tlsProgram rw tbssSize ++ eh ++ protection ++
+    [segment 0x6474e551 6 0 0 16],alignTo str.stop 8,tbssSize,bssSize,0,0⟩
 
 def Layout.size (l : Layout) := l.shoff + 64*(l.spots.length+1)
 
@@ -112,7 +145,7 @@ def Layout.cells (l : Layout) : List Cell :=
     sectionCells (l.shoff+64*(i+1)) (offset (names.getD i []) names)
       c.kind c.flags (if c.flags == 0 then 0 else s.pos) s.pos size
       (index l.spots c.link) c.info c.align c.stride
-  elfHeader l.entry l.phdrs.length l.shoff (l.spots.length+1) 3 ++ ph ++
+  elfHeader l.osabi l.entry l.phdrs.length l.shoff (l.spots.length+1) 3 ++ ph ++
     l.spots.flatMap Spot.cells ++ sh
 
 def Layout.build (l : Layout) := Cell.pack l.size l.cells

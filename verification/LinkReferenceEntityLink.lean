@@ -59,17 +59,22 @@ def packed (j : Job) := (expand j).getD j
 
 def loadMap (j : Job) := Merge.loadMap (packed j)
 
-/-- Named section ranges have their own GC and layout pass. Their
-members, like script-controlled sections, remain in original order. -/
-def link (r : Request) : ResultOf ByteArray :=
-  match Boundaries.resolveWith r loadMap with
-  | .error _ => SectionBounds.link r true
-  | .ok p => Merge.write (packed p.job)
+/-- Both construction and checking resolve the same physical layout.
+Named ranges keep their members together while unrelated constants
+can still share storage. A script controls all placement itself. -/
+def resolve (r : Request) : ResultOf Job :=
+  SectionBounds.run r .ordinary
+    (do let p ← Boundaries.resolveWith r loadMap
+        return packed p.job)
+    (fun p => pure p.job)
+
+def link (r : Request) : ResultOf ByteArray := do
+  Merge.write (← resolve r)
 
 def check (r : Request) (b : ByteArray) :=
-  match Boundaries.resolveWith r loadMap with
-  | .error _ => SectionBounds.check r true b
-  | .ok p => Merge.validateJob (packed p.job) b
+  match resolve r with
+  | .error _ => false
+  | .ok j => Merge.validateJob j b
 
 /-- Preserve the original diagnostic if there is no alternative
 subdivision. The stripped mode still obtains all addresses from loaded

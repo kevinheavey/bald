@@ -9,7 +9,7 @@ open LinkObjects LinkPlan Relr.Dynamic Relr.Mapping Relr.Elf
 
 def MappedPiece (l : Layout) (b : ByteArray) (x : Piece) : Prop :=
   let base := atId l x.part.block.id
-  base.address = x.addr ∧ (∃ h ∈ loads b, Houses x.part base h) ∧
+  base.address = x.addr ∧ Placement (loads b) x.part base ∧
   ∀ i < x.part.size,
     let pos := x.addr + i
     if x.part.zeroFill then
@@ -26,8 +26,9 @@ private theorem mapped_piece (ok : Mapping j l b machine) {x : Piece} (m : x.par
   intro base
   have houses := ok.2.2.2.2 x.part m
   refine ⟨pos,houses,?_⟩
-  obtain ⟨h,mem,load,_,lo,span,_⟩ := houses
   intro i inside
+  have positive : 0 < x.part.size := by omega
+  obtain ⟨h,mem,load,_,lo,span,_⟩ := houses.load positive
   dsimp only
   rw [← pos]
   split
@@ -35,9 +36,9 @@ private theorem mapped_piece (ok : Mapping j l b machine) {x : Piece} (m : x.par
     rw [ite_eq_left zero] at span
     exact bss (mapped ok) (List.mem_map_of_mem mem) load
       (Nat.le_trans span.1 (Nat.le_add_right ..))
-      (Nat.lt_of_lt_of_le (Nat.add_lt_add_left inside _) span.2) _
+      (Nat.lt_of_lt_of_le (Nat.add_lt_add_left inside _) span.2.1) _
   · rename_i file
-    rw [ite_eq_right file] at span
+    rw [ite_eq_right file,coordinate,ite_eq_right (Nat.ne_of_gt positive)] at span
     apply loaded_range (mapped ok) _ (bytes b) i inside
     exact (certified_iff (mapped ok)).mpr
       ⟨h.segment,List.mem_map_of_mem mem,load,lo,by omega,span.1,span.2.symm⟩
@@ -49,9 +50,11 @@ byte is either backed at its assigned file offset or supplied as zero. -/
 theorem audited_placement (ok : Mapping j l b machine) {src : String}
     (source : j.options.script = some src) :
     ∃ cs, ∃ out : Plan j.parts, Script.script src = some cs ∧
-      replay src j.parts (tableSize b) = some out ∧
-      Execution (initial src (tableSize b)) j.parts (Script.expand false cs (j.parts.map input))
-        out.groups out.symbols ∧
+      replay src j (tableSize b) = some out ∧
+      (let ctx := globals j cs
+       let cmds := placedCommands j cs
+       Execution ctx (checkedEnv ctx (initial ctx src (tableSize b)) j.parts cmds out)
+         (orderedInputs j.parts cmds) cmds out.groups out.symbols) ∧
       ∀ g ∈ out.groups, ∃ a, g.requested = some a ∧
         ∀ x ∈ place a g.parts g.padding, MappedPiece l b x := by
   have atScript := ok.2.1.2.2.2 src source
@@ -59,8 +62,9 @@ theorem audited_placement (ok : Mapping j l b machine) {src : String}
   have positions := atScript.2 out replayed
   have run := replayed
   simp only [replay,Script.bind_ok] at run
-  obtain ⟨cs,parsed,walked⟩ := run
-  obtain ⟨_,fixed,steps⟩ := planned walked
+  obtain ⟨cs,parsed,_,_,_,walked,_,_,eq⟩ := run
+  cases eq
+  obtain ⟨_,fixed,steps⟩ := planned (strict_execution walked)
   refine ⟨cs,out,parsed,replayed,steps,?_⟩
   intro g mem
   obtain ⟨a,req⟩ := Option.isSome_iff_exists.mp (fixed g mem)

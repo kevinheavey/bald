@@ -1,4 +1,5 @@
 import LinkReferenceStripped
+import LinkReferenceNoteAudit
 import LinkReferenceEmpty
 
 /-! Static linker-defined names. Search ordinary inputs first. Only
@@ -10,6 +11,7 @@ open LinkObjects LinkResolve Relr.Elf
 inductive Kind where
   | header | textEnd | dataEnd | bssStart | memoryEnd
   | empty (spec : EmptyArrays.Spec)
+  | iplt (anchor : ArrayAnchor)
 
 structure Symbol where
   name : SymbolName
@@ -20,21 +22,40 @@ private def named (s : String) (kind : Kind)
           xs ≠ [] ∧ 0 ∉ xs ∧ ∀ x ∈ xs, x < 256 := by decide) : Symbol :=
   ⟨⟨LinkReserved.ascii s,ok.1,ok.2.1,ok.2.2⟩,kind⟩
 
-def names := [
+/-- Freestanding C++ can pass the address of this hidden symbol to
+__cxa_atexit without linking crtbegin. Like LLD, use the ELF header
+as the identity of the image when no input supplies the handle. -/
+def dsoHandle := named "__dso_handle" .header
+
+def names := [dsoHandle,
   named "__ehdr_start" .header, named "__executable_start" .header,
   named "etext" .textEnd, named "_etext" .textEnd, named "__etext" .textEnd,
   named "edata" .dataEnd, named "_edata" .dataEnd, named "__bss_start" .bssStart,
   named "end" .memoryEnd, named "_end" .memoryEnd]
 
+/-- Ordinary static inputs cannot provide live IFUNC resolvers. For
+an empty IPLT relocation range, use the ELF header address. GNU ld
+aligns the end of that load, including any preceding notes, to eight. -/
+def ipltSymbol (anchor : ArrayAnchor) (stop : Bool) : Symbol :=
+  if stop then named "__rela_iplt_end" (.iplt anchor)
+  else named "__rela_iplt_start" (.iplt anchor)
+
+def ipltSymbols (r : Request) :=
+  if r.options.script.isSome then [] else [ipltSymbol r.arrayAnchor false, ipltSymbol r.arrayAnchor true]
+
 /-- Use unrounded virtual ends, never the file cursor or the next page.
-NOBITS-only loads do not advance the initialized end. -/
+NOBITS-only loads do not advance the initialized end. A vacant LOAD
+has no resident bytes and contributes to neither memory nor text end. -/
 def value (ps : List Program) (k : Kind) : Nat :=
-  let loads := ps.filter fun p => p.segment.kind == 1
+  let loads := ps.filter fun p => p.segment.kind == 1 && p.segment.memsz != 0
   let initialized := loads.foldl (fun n p => if p.segment.filesz == 0 then n
     else max n (p.segment.vaddr+p.segment.filesz)) 0
   match k with
-  | .header => ((loads.find? (fun p => p.segment.offset == 0 && p.segment.filesz ≥ 64)).map
-      (·.segment.vaddr)).getD 0
+  | .header => ((EmptyArrays.headerLoad ps).map (·.segment.vaddr)).getD 0
+  | .iplt a => ((EmptyArrays.headerLoad ps).map fun p =>
+      match a with
+      | .data => (p.segment.vaddr + p.segment.filesz + 7) / 8 * 8
+      | .code | .header => p.segment.vaddr).getD 0
   | .textEnd => loads.foldl (fun n p => if p.flags &&& 1 == 0 then n
       else max n (p.segment.vaddr+p.segment.memsz)) 0
   | .dataEnd => initialized
@@ -45,18 +66,18 @@ def value (ps : List Program) (k : Kind) : Nat :=
 
 def defined (ps : List Program) (s : Symbol) :=
   match s.kind with
-  | .header => ps.any fun p => p.segment.kind == 1 && p.segment.offset == 0 && p.segment.filesz ≥ 64
+  | .header | .iplt _ | .empty ⟨_,_,.header,_⟩ => (EmptyArrays.headerLoad ps).isSome
   | _ => true
 
 def emptySymbol (z : EmptyArrays.Spec) : Symbol := ⟨z.name,.empty z⟩
 
 def marker? (s : Symbol) : Option SectionMarker :=
   match s.kind with
-  | .empty _ => some ⟨s.name,[]⟩
+  | .empty _ | .iplt _ => some ⟨s.name,[]⟩
   | _ => none
 
 def available (r : Request) (i : Input) (parts : List Part) :=
-  names ++ (EmptyArrays.candidates r i parts).map emptySymbol
+  names ++ (ipltSymbols r ++ (EmptyArrays.candidates r i parts).map emptySymbol)
 
 def missing (r : Request) (i : Input) (parts : List Part) :=
   let refs := (select i).flatMap Object.refs
@@ -69,7 +90,9 @@ def assignment (ps : List Program) (s : Symbol) : Assignment := ⟨s.name,value 
 def supply (r : Request) (xs : List Symbol) (ps : List Program) : Request :=
   { r with options := { r.options with
     definitions := r.options.definitions ++ xs.map (assignment ps)
-    markers := xs.filterMap marker? ++ r.options.markers } }
+    markers := xs.filterMap marker? ++ r.options.markers
+    hidden := if xs.any (fun s => s.name.bytes == dsoHandle.name.bytes) then
+      dsoHandle.name.bytes :: r.options.hidden else r.options.hidden } }
 
 structure Plan where
   job : Job
@@ -83,8 +106,9 @@ def resolveWith (r : Request) (loadMap : Job → List Program) : ResultOf Plan :
   | .ok j => return ⟨j,[]⟩
   | .error reason =>
     let ms ← r.members
-    Sequence.inspectAll (Packing.ScriptLayout.rules r.options) (r.regular ++ ms)
+    Sequence.inspectAll (Packing.ScriptLayout.rules r.options) r.regular
     let (i,parts,_) ← decodeWith r.regular ms r.options .reference
+    Sequence.inspectAll (Packing.ScriptLayout.rules r.options) (selectedMembers r.regular.length ms i)
     let xs := missing r i parts
     if xs.isEmpty then throw reason
     let trial ← prepare (supply r xs [])
@@ -110,13 +134,16 @@ def check (r : Request) (b : ByteArray) :=
   | .ok p => validate p.job b
   | .error _ => false
 
-def locate (p : Plan) (b : ByteArray) (stripped : Bool) : ResultOf LinkPlan.Layout :=
+def locate (p : Plan) (b : ByteArray) (stripped : Bool) : ResultOf LinkPlan.Layout := do
+  PropertyAudit.verify p.job b stripped
+  let notes ← NoteAudit.hints p.job b stripped
   if stripped then
-    match Stripped.anchored p.job b with
+    match Stripped.anchored p.job b notes with
     | some l => pure l
     | none => throw "cannot locate every contribution from the entry point"
-  else placementsProvided p.job b
-    (p.supplied.map (·.name.bytes) ++ p.job.options.markers.map (·.name.bytes)) (Stripped.scripted p.job b)
+  else
+    placementsProvided p.job b
+      (p.supplied.map (·.name.bytes) ++ p.job.options.markers.map (·.name.bytes)) (notes ++ Stripped.scripted p.job b)
 
 /-- Recover addresses before choosing the byte and layout contract.
 Both paths check the program header extent before traversing it. -/

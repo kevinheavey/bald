@@ -45,6 +45,11 @@ const ENVIRONMENT: &[Var] = &[
 
 #[cfg(unix)]
 pub fn record(context: &InputContext<'_>, plugin: &Path, wrapper: Option<&str>) -> Option<()> {
+    // The host toolchain proof does not cover mkoffload, its target
+    // compilers or the environment selecting accelerators.
+    if context.storage().has_gcc_offload() {
+        return None;
+    }
     let cache = context.cache_recorder();
     note_miss(cache, Path::new(&bald_input_cache_notes::environment::snapshot(ENVIRONMENT)));
     let options = match bald_env::get(bald_env::Var::CollectGccOptions) {

@@ -45,9 +45,7 @@ def direct (j : Job) (rs : List Fixup) (use : Fixup → Bool) : ResultOf (Job ×
   if !rs.any (·.code == 311) then return (j,rs)
   let rows := rs.map (convert j rs use)
   let keys ← (rows.filter fun r => usesGot r.code).mapM Fixup.gotKey
-  let parts := j.parts.filter fun p => p.block.id != Got.owner j
-  let kept := if keys.isEmpty then parts else parts ++ [Got.part j keys.eraseDups]
-  let next ← selectParts j.source.gc j.options .reference j.source.input kept j.absolute
+  let next ← Got.rebuild j keys (rows.any fun r => usesBase r.code)
   return (next,rows)
 
 def compact (j : Job) (rs : List Fixup) (l : Layout) (use : Fixup → Bool) (r : Fixup) :
@@ -76,7 +74,7 @@ def allPairs (_ : Fixup) := true
 def attempt (initial : Job) (rs : List Fixup) : ResultOf Job := do
   let (j,rows) ← direct initial rs allPairs
   checkBranches j rows
-  let (placed,vs) ← settle rows j []
+  let (placed,vs) ← extend rows j rows
   let out ← materialize placed rows (encodeAt placed rows (layout placed) vs allPairs) (!vs.isEmpty)
   need (decide (Supported out)) "unsupported relaxed placement"
   return out

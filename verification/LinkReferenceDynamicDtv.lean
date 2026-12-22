@@ -12,7 +12,7 @@ open Relr.Dynamic.PltX86 (rip)
 one symbol in consecutive 16-byte slots. Check both input uses against
 those slots, including the name and access model. -/
 def Located (x : Image) (slot : Slot) (site : Nat) :=
-  ∃ u ∈ x.sites, u.slot = slot ∧ target x.layout.spots x.sites u.slot = site
+  ∃ u ∈ x.sites, u.slot = slot ∧ target x.layout.spots x.sites u.slot (first x.job) = site
 
 def Paired (x : Image) (g : Dtv.Group) :=
   g.addend = 0 ∧ Located x ⟨g.ref.name,.gd⟩ g.site ∧ Located x ⟨g.ref.name,.desc⟩ (g.site+16)
@@ -44,7 +44,7 @@ theorem dynamicAddress (c : Certificate x b)
     (included : (Dtv.RuntimePlan.lower g bias id entry arg gen).cells ⊆ cs)
     (fit : (Dtv.RuntimePlan.lower g bias id entry arg gen).bounded)
     (history : List Runtime.Call) (ok : Dtv.Reachable w)
-    (live : w.live id = some ⟨gen,m.align,Tls.template m.file m.segment⟩)
+    (live : w.live id = some ⟨gen,m.align,Relr.Dynamic.Tls.template m.file m.segment⟩)
     (e : Dtv.RuntimePlan.Demand) (width : e.tp < 2^64)
     (step : (Dtv.RuntimePlan.lower g bias id entry arg gen).service
       (Runtime.loaded f cs history) w e = some v) :
@@ -81,10 +81,10 @@ theorem firstDynamic (c : Certificate x b)
     (included : (Dtv.RuntimePlan.lower g bias id entry arg gen).cells ⊆ cs)
     (fit : (Dtv.RuntimePlan.lower g bias id entry arg gen).bounded)
     (history : List Runtime.Call) (ok : Dtv.Reachable w)
-    (live : w.live id = some ⟨gen,m.align,Tls.template m.file m.segment⟩)
+    (live : w.live id = some ⟨gen,m.align,Relr.Dynamic.Tls.template m.file m.segment⟩)
     (e : Dtv.RuntimePlan.Demand) (width : e.tp < 2^64)
     (miss : Dtv.visible w e.tp id = none)
-    (place : Dtv.fits ⟨gen,m.align,Tls.template m.file m.segment⟩ e.base) :
+    (place : Dtv.fits ⟨gen,m.align,Relr.Dynamic.Tls.template m.file m.segment⟩ e.base) :
     let p := Dtv.RuntimePlan.lower g bias id entry arg gen
     let off := g.sym.value
     Reaches x b bias ⟨g.sym.name,.gd⟩ p.site ∧
@@ -98,11 +98,11 @@ theorem firstDynamic (c : Certificate x b)
   have inside := defs g.sym (Dtv.decoded decoded).1
   have len := Tls.template_size (b := m.file) extent
   have fits : g.sym.value < 2^64 := by
-    have bound : e.base + (Tls.template m.file m.segment).length ≤ 2^64 := place.2.2.2
+    have bound : e.base + (Relr.Dynamic.Tls.template m.file m.segment).length ≤ 2^64 := place.2.2.2
     omega
   have offset : p.offset = g.sym.value := by
     simp [p,Dtv.RuntimePlan.lower,Dtv.Group.off,paired.1,Tls.dtpoff,Nat.mod_eq_of_lt fits]
-  have valid : p.offset < (Tls.template m.file m.segment).length := by rwa [offset,len]
+  have valid : p.offset < (Relr.Dynamic.Tls.template m.file m.segment).length := by rwa [offset,len]
   have empty : p.run (Runtime.loaded f cs history) w [] = some w := rfl
   obtain ⟨v,block,step,_,_,seen,data,gd,desc⟩ := Dtv.RuntimePlan.first_use
     safe included fit history ok live rfl empty e (by simp) miss width valid place

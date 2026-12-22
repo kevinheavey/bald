@@ -72,12 +72,49 @@ impl ShardGlobalId {
     }
 
     #[inline(always)]
-    const fn rebase(self, base: u32) -> GlobalId {
+    pub const fn rebase(self, base: u32) -> GlobalId {
         GlobalId::from_u32(base + self.0)
     }
 }
 
 const _: [(); 4] = [(); std::mem::size_of::<ShardGlobalId>()];
+
+/// One bit per slot in a shard's initially uninitialized global table.
+/// Only the shard's owner reads and updates these bits.
+pub struct InitializedGlobals {
+    words: Vec<u64>,
+    count: usize,
+}
+
+impl InitializedGlobals {
+    pub fn new(slots: usize) -> Self {
+        Self { words: vec![0; slots.div_ceil(64)], count: 0 }
+    }
+
+    #[inline(always)]
+    fn position(id: ShardGlobalId) -> (usize, u64) {
+        (id.index() / 64, 1u64 << (id.index() % 64))
+    }
+
+    #[inline(always)]
+    pub fn missing(&self, id: ShardGlobalId) -> bool {
+        let (word, bit) = Self::position(id);
+        self.words[word] & bit == 0
+    }
+
+    /// Call once, immediately after the first write to this slot.
+    #[inline(always)]
+    pub fn mark(&mut self, id: ShardGlobalId) {
+        let (word, bit) = Self::position(id);
+        self.words[word] |= bit;
+        self.count += 1;
+    }
+
+    #[inline(always)]
+    pub fn count(&self) -> usize {
+        self.count
+    }
+}
 
 /// Concatenated shards awaiting synthetic definitions and undefined binding.
 pub struct MergedResolution<'link> {

@@ -4,7 +4,6 @@ from pathlib import Path
 import shutil
 import struct
 
-from link_reference_pooling import pooled
 from link_reference_sections import stripped
 from link_reference_static import images, symbol_position
 from link_reference_tools import assemble, at, require, run, symbols
@@ -113,8 +112,9 @@ def compiled(ref, producers, cc):
         require("never_needed" not in symbols(path), (path, "extracted dormant member"))
         if tool == ref:
             damaged(ref, inputs, path)
-            merged = pooled(ref, f"arrays-{cc}", inputs)
-            require(merged.read_bytes() == path.read_bytes(), cc)
+
+    from link_reference_script_arrays import compiled_arrays
+    compiled_arrays(ref, producers, cc, inputs)
 
     # The same startup loops must work when some or all families
     # are empty. Their declarations cannot pull a dormant callback.
@@ -137,8 +137,6 @@ def compiled(ref, producers, cc):
                     contents(path, family, 14, ["increment"], tool == ref)
                 else:
                     empty_range(path, names, family, tool == ref)
-            if tool == ref:
-                require(pooled(ref, case, inputs).read_bytes() == path.read_bytes(), case)
 
 
 def empty_range(path, names, family, reference):
@@ -256,4 +254,8 @@ def check_arrays(ref, producers):
             compiled(ref, producers, cc)
     empty_arrays(ref, producers)
     retained(ref, producers)
+    from link_reference_script_arrays import priorities
+    priorities(ref, producers)
+    from link_reference_legacy import check_legacy
+    check_legacy(ref, producers)
     print("Static ELF function pointer arrays, priority order, GC and boundary checks passed")

@@ -22,6 +22,7 @@ def members (a : Archive) (base : Nat) (mode : ReadMode := .reference)
     (decode : Ar.Reader := @unitFile) : ResultOf (List ByteArray) :=
   match a with
   | .regular b => regularMembers b base mode decode
+  | .bsd b => Bsd.members b base true mode decode
   | .thin b fs => Thin.members b fs base true mode decode
 
 inductive Input where

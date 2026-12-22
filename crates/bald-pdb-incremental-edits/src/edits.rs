@@ -102,9 +102,15 @@ pub fn replace_contributions(
     Ok(())
 }
 
-/// A DBI section contribution's sort key: section, offset, module.
-fn contribution_key(e: &[u8; 28]) -> (u16, u32, u16) {
-    (u16::from_le_bytes([e[0], e[1]]), u32::from_le_bytes([e[4], e[5], e[6], e[7]]), u16::from_le_bytes([e[16], e[17]]))
+/// A DBI section contribution's sort key: section, offset, whether it is
+/// sized, module, as `bald_pdb_sections::contributions` sorts them.
+fn contribution_key(e: &[u8; 28]) -> (u16, u32, bool, u16) {
+    (
+        u16::from_le_bytes([e[0], e[1]]),
+        u32::from_le_bytes([e[4], e[5], e[6], e[7]]),
+        e[8..12] != [0; 4],
+        u16::from_le_bytes([e[16], e[17]]),
+    )
 }
 
 /// Write `kept` and `added`, both in key order, into `out`, each added

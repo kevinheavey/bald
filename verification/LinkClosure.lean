@@ -60,8 +60,8 @@ structure Edit where
 
 def liveSites (s : Source) := sites s (oracle s.input)
 
--- LinkObjects.unitFile assigns section ids in blocks of 65536 per file.
-def owner (a : Site) := a.owner / 65536
+-- LinkObjects.unitFile allocates a separate range of section IDs to each file.
+def owner (a : Site) := a.owner / LinkIndex.stride
 
 def address (s : Source) (l : Layout) (k : Nat) :=
   (oracle s.input k).map (target l)
@@ -136,6 +136,20 @@ def omitted (e : Edit) (adopted : List Nat) :=
 
 variable {changed : List Nat}
 
+/-- Once the base is fixed, a named field depends only on the particular
+quantity it uses (address or size). A literal field needs no target. -/
+theorem place_fixed {before after : Layout} {r r' : Resolve}
+    (base : atId before a.owner = atId after a.owner)
+    (same : ∀ k, a.key = some k →
+      (r k).map (targetFor before a.kind) = (r' k).map (targetFor after a.kind)) :
+    place after r' a = place before r a := by
+  unfold place
+  rw [base]
+  cases key : a.key with
+  | none => rfl
+  | some k =>
+    simp only [Option.bind,same k key]
+
 /-- Unselected uses retain their original addresses, bytes and field
 forms, including any literal sites. No assumption about name hashes. -/
 theorem retained (ok : check e os users) (mem : a ∈ liveSites e.next)
@@ -149,24 +163,13 @@ theorem retained (ok : check e os users) (mem : a ∈ liveSites e.next)
     exact List.mem_append_right _ (List.mem_map.mpr
       ⟨a,List.mem_filter.mpr ⟨mem,decide_eq_true diff⟩,rfl⟩)
   simp at fixed
-  refine ⟨fixed.1,?_⟩
-  unfold place
-  rw [fixed.2]
-  cases key : a.key with
-  | none => rfl
-  | some k =>
-    have same : address e.prior e.before k = address e.next e.after k := by
-      apply Classical.byContradiction
-      intro movedAddr
-      exact no (discovered ok mem key (decide_eq_true (Or.inl movedAddr)))
-    have winner : oracle e.prior.input k = oracle e.next.input k := by
-      apply Classical.byContradiction
-      intro changed
-      exact no (discovered ok mem key (decide_eq_true (Or.inr (Or.inl changed))))
-    unfold address at same
-    cases h : a.kind.isSize with
-    | false => simp [targetFor, h, same]
-    | true => simp [targetFor, h, winner]
+  refine ⟨fixed.1,place_fixed fixed.2 ?_⟩
+  intro k key
+  have static : ¬moved e k := fun moved => no (discovered ok mem key moved)
+  simp only [moved,decide_eq_true_eq,not_or,ne_eq,Classical.not_not] at static
+  cases h : a.kind.isSize <;> simp only [targetFor,h,Bool.false_eq_true,ite_false,ite_true]
+  · exact static.1
+  · exact congrArg (Option.map Defn.size) static.2.1
 
 def keep (e : Edit) (changed users : List Nat) (f : Field) : Bool :=
   decide (f ∈ omitted e (adopt e changed users))

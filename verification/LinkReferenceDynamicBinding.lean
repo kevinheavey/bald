@@ -12,7 +12,7 @@ theorem entry (c : Certificate j b) {r : Reference} (hr : r ∈ j.calls) (bias :
     let k := j.jumps.idxOf r.sym
     j.jumps[k]? = some r.sym ∧
     rip (bias+nextPC m r) (number b (addr m ".text"+r.offset) 4) =
-      bias+entryPC (bases m) k false := by
+      bias+entryPC (bases m) k j.ibt := by
   have inside : r.sym ∈ j.jumps := List.mem_eraseDups.mpr (List.mem_map_of_mem hr)
   have lt := List.idxOf_lt_length_iff.mpr inside
   obtain ⟨reach,field⟩ := c.calls.2.2 r hr
@@ -20,9 +20,8 @@ theorem entry (c : Certificate j b) {r : Reference} (hr : r ∈ j.calls) (bias :
     by rw [field]; exact displacement reach bias⟩
 
 private theorem geometry (c : Certificate j b) (row : j.jumps[i]? = some sym) :
-    PltX86.Layout (bases (plan j).spots) j.jumps.length false := by
-  have h := c.calls.1 (by intro h; simp [h] at row)
-  exact ⟨h.1,by simp,h.2.1,h.2.2⟩
+    PltX86.Layout (bases (plan j).spots) j.jumps.length j.ibt := by
+  exact c.calls.1 (by intro h; simp [h] at row)
 
 /-- Decode the instructions and GOT initializer in this file. The cold
 branch supplies the image cookie and relocation ordinal, and the hot
@@ -33,8 +32,8 @@ theorem dispatchAt (c : Certificate j b) (row : j.jumps[i]? = some sym)
     let target := mem (bias+slot v i)
     Relr.Store.read (bytes b) (v.rel+24*i) 24 =
       Relr.serialize 8 false [slot v i,sym*2^32+7,0] ∧
-    dispatch (atFile v (bytes b) i false) bias (bias+entryPC v i false) false mem stack =
-      if target == bias+landing v i false then
+    dispatch (atFile v (bytes b) i j.ibt) bias (bias+entryPC v i j.ibt) j.ibt mem stack =
+      if target == bias+landing v i j.ibt then
         some (mem (bias+v.got+16),mem (bias+v.got+8)::i::stack)
       else some (target,stack) :=
   dispatch_exact (geometry c row) c.calls.2.1 row bias mem stack
@@ -44,13 +43,13 @@ an image with preceding ordinary data relocations. -/
 theorem publishedRequest {o : Dso} {m : Map} {extra : List (Option Request)}
     (pub : PublishesAt j o m extra) (row : j.jumps[i]? = some sym) :
     ∃ s, o.symbols[sym]? = some s ∧
-      o.rs[j.pointers.length+extra.length+i]? = some ⟨slot (bases m) i,.jump s⟩ := by
+      o.rs[(j.packedRows m).length+(j.pointers.length+extra.length+i)]? = some ⟨slot (bases m) i,.jump s⟩ := by
   obtain ⟨_,_,_,_,_,_,rows,_⟩ := pub
   have eq := congrArg (fun xs => xs[j.pointers.length+extra.length+i]?) rows
   rw [← List.append_assoc,List.getElem?_append_right (by simp)] at eq
   simp only [List.length_append,List.length_map,Nat.add_sub_cancel_left,List.getElem?_map,
-    List.indexed,List.getElem?_indexedFrom,row,Option.map_some,Nat.zero_add] at eq
-  change o.rs[j.pointers.length+extra.length+i]?.map some =
+    List.getElem?_drop,List.indexed,List.getElem?_indexedFrom,row,Option.map_some,Nat.zero_add] at eq
+  change o.rs[(j.packedRows m).length+(j.pointers.length+extra.length+i)]?.map some =
     some (jumpRequest m o (i,sym)) at eq
   cases h : o.symbols[sym]? with
   | none => simp [jumpRequest,h] at eq
@@ -58,7 +57,9 @@ theorem publishedRequest {o : Dso} {m : Map} {extra : List (Option Request)}
 
 theorem requestAt (c : Certificate j b) (row : j.jumps[i]? = some sym) :
     ∃ s, c.obj.symbols[sym]? = some s ∧
-      c.obj.rs[j.pointers.length+(j.fixups.requests (plan j).spots c.obj).length+i]? = some ⟨slot (bases (plan j).spots) i,.jump s⟩ :=
+      c.obj.rs[(j.packedRows (plan j).spots).length + (j.pointers.length +
+        (j.fixups.requests (plan j).spots c.obj j.output.packRelative).length+i)]? =
+          some ⟨slot (bases (plan j).spots) i,.jump s⟩ :=
   publishedRequest c.published row
 
 /-- Every JUMP_SLOT in the discovered group can bind immediately.

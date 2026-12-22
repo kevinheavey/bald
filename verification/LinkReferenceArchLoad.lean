@@ -30,6 +30,29 @@ theorem loaded {arch} (ok : Audit.Accepts arch j l b) : Loaded arch j l b := by
     fun _ live => LinkReference.loaded contract scope live,
     fun _ part z _ inside => zero_loaded contract part z inside⟩
 
+/-- A load past EOF without an over-aligned BSS owner must be empty.
+Deleting it cannot affect translation of a field or the byte at any
+virtual address. Mapping.past_bss covers the other case. -/
+theorem empty_tail {arch pre post} {h : Program} (ok : Audit.Accepts arch j l b)
+    (split : loads b = pre ++ h :: post) (load : h.segment.kind = 1)
+    (past : b.size < h.segment.offset + h.segment.filesz) (unowned : ¬ WideBss j l (Packing.ScriptLayout.tableSize b) h) :
+    h.segment.offset = up b.size ∧ h.segment.vaddr % page = 0 ∧
+    h.segment.filesz = 0 ∧ h.segment.memsz = 0 ∧
+    ∀ a n, let rest := (pre ++ post).map Program.segment
+      offsetOf (segments b) a = offsetOf rest a ∧
+      mapRange (segments b) b.size a n = mapRange rest b.size a n ∧
+      loadedByte (segments b) (bytes b) a = loadedByte rest (bytes b) a := by
+  have mem : h ∈ loads b := by rw [split]; simp
+  obtain ⟨extent,_,_,aligned,_⟩ := (ok.2.1.2.2.1 h mem).2.2.2 load
+  obtain ⟨empty,forms,_⟩ := extent.resolve_left (Nat.not_le.mpr past)
+  obtain ⟨absent,off⟩ := forms.resolve_right unowned
+  refine ⟨off,aligned.symm.trans ?_,empty,absent,?_⟩
+  · rw [off]
+    exact (up_spec _).2.2
+  intro a n
+  simp only [segments,split,List.map_append,List.map_cons]
+  exact empty_load empty absent _
+
 /-- A PC-relative word in an accepted image includes its field's
 address in the decoded value. This also applies to frame records. -/
 theorem pc32_read {arch} {r : Fixup} (ok : Audit.Accepts arch j l b)
@@ -65,6 +88,22 @@ theorem relative_read {arch writes} {r : Fixup} (ok : Audit.Accepts arch j l b)
   simp [Form.bits,Form.width,Form.extend]
   split <;> omega
 
+/-- A checked GOTPCREL32 or GOT32_PCREL row recovers the address
+of the selected slot even when its addend points outside that slot. -/
+theorem slot_relative_read {arch writes} {r : Fixup} (ok : Audit.Accepts arch j l b)
+    (enc : r.slotRelative j l = .ok writes)
+    (live : ∀ s ∈ writes, s ∈ sites j.source (oracle j.source.input)) :
+    ∃ slot, r.slot j l = .ok slot ∧
+      let file := (atId l r.owner).file + r.offset
+      mapRange (segments b) b.size (r.place j l) 4 = some file ∧
+      Form.signed.extend (number b file 4) + ↑(r.place j l) - r.addend = slot := by
+  obtain ⟨slot,found,word⟩ := bind_read enc
+  obtain ⟨mapped,value⟩ := relative_read ok word live
+  refine ⟨slot,found,mapped,?_⟩
+  simp [Fixup.withBase,Fixup.destination,Fixup.winner,Fixup.key,Fixup.place] at value
+  unfold Fixup.place
+  omega
+
 theorem audited {stripped} (ok : audit p b stripped = .ok (j,l)) : Loaded p.arch j l b :=
   loaded (Audit.accepted ok).1
 
@@ -74,6 +113,7 @@ theorem finished (ok : p.finish = .ok j) :
   cases p with
   | mk arch initial rows frames =>
     obtain ⟨final,relocated,more⟩ := bind_read ok
+    obtain ⟨_,_,more⟩ := bind_read more
     obtain ⟨_,align,done⟩ := bind_read more
     split at done
     · cases done

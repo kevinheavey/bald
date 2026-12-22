@@ -13,6 +13,33 @@ variable {opt : LinkOptions} {external : Option Nat} {build : LinkOptions → Re
   {observe : α → ResultOf Job} {result : α} {ds : List Declaration} {xs : List Assignment}
   {j : Job} {r : Request} {b : ByteArray} {a : Assignment}
 
+/-- A DEFINED test on a referenced object name sees exactly the
+resolver's selected winners, even before allocating their storage. -/
+theorem declared {cs n} (size : Nat) :
+    n ∈ ((ScriptLayout.globals j cs).start size).declared ↔
+      n ∈ ScriptLayout.imports cs false ∧
+      (lookup j.source.input (key (n.toList.map Char.toNat))).isSome := by
+  constructor
+  · intro m
+    obtain ⟨⟨s,d⟩,win,rfl⟩ := List.mem_map.mp m
+    have w := ScriptLayout.winner win
+    exact ⟨w.1,Option.isSome_iff_exists.mpr ⟨d,w.2⟩⟩
+  · rintro ⟨m,found⟩
+    obtain ⟨d,win⟩ := Option.isSome_iff_exists.mp found
+    exact List.mem_map.mpr ⟨(n,d),List.mem_filterMap.mpr ⟨n,m,by simp [win]⟩,rfl⟩
+
+/-- Installing an input's winning label at emission supplies precisely
+the target address used by the relocation engine. -/
+theorem object_value {cs n d} {s : Slot} (file : Executable j b)
+    (mem : s ∈ slots j) (used : n ∈ ScriptLayout.imports cs false)
+    (win : lookup j.source.input (key (n.toList.map Char.toNat)) = some d)
+    (id : d.sectionId = s.part.block.id) (e : Script.Env) :
+    (n,target (layout j) d,e.body) ∈
+      ((ScriptLayout.globals j cs).insert e s.part s.base.address).symbols := by
+  rw [target,id,address file.2.placed mem]
+  apply ScriptLayout.placed_symbol _ _ _ id
+  exact List.mem_filterMap.mpr ⟨n,used,by simp [win]⟩
+
 /-- Selection uses only the provisional names. The values installed
 before relocation must be exactly those recomputed on the final job. -/
 theorem resolved (ok : resolve opt external build observe = .ok result)
@@ -54,7 +81,7 @@ private theorem read_member {ps} {p : Plan ps} (ok : ds.mapM (read p) = .ok xs) 
 theorem evaluated {first : Job} (same : stable first j ds xs external) (m : a ∈ xs) :
     ∃ p, evaluate j external = some p ∧ ∃ d ∈ ds, ∃ k,
       p.symbols.lookup d.spelling = some (a.value,k) ∧ d.name.bytes = a.name.bytes ∧
-      owner p.groups d k a.value = .ok a.owner := by
+      owner p.groups p.symbols d k a.value = .ok a.owner := by
   have replay := same.2.2
   cases measured : measure j ds external with
   | error => simp [measured,Except.toOption] at replay

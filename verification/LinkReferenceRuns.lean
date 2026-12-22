@@ -6,10 +6,10 @@ large virtual gap without reserving any corresponding file bytes. -/
 namespace LinkReference.Packing
 open LinkObjects
 
-def Before (g h : Group) := g.perm = h.perm ∧ (g.zero → h.zero)
+def Before (g h : Group) := g.perm = h.perm ∧ (g.zero → h.zero) ∧ g.delta = h.delta
 
 theorem Before.trans {a b c : Group} (x : Before a b) (y : Before b c) : Before a c :=
-  ⟨x.1.trans y.1,fun z => y.2 (x.2 z)⟩
+  ⟨x.1.trans y.1,fun z => y.2.1 (x.2.1 z),x.2.2.trans y.2.2⟩
 
 structure Run where
   first : Group
@@ -18,10 +18,14 @@ structure Run where
 
 def Run.groups (r : Run) := r.first :: r.rest
 
-/-- A script can deliberately leave an unmapped page between outputs. -/
+/-- A script can deliberately leave an unmapped page between outputs.
+Keep read-only NOBITS off file-backed pages. Consecutive anonymous
+reservations can still use one load, including over-aligned sections. -/
 def nearby (g h : Group) :=
+  (g.zero || !h.zero || h.perm != 4) &&
   match g.requested, h.requested with
   | some a, some b => decide (b < up (finish a g.parts g.padding) + page)
+  | none, none => decide (h.align ≤ page) || (g.separateZero && h.separateZero)
   | _, _ => decide (h.align ≤ page)
 
 instance (g h : Group) : Decidable (Before g h) := by unfold Before; infer_instance
@@ -129,7 +133,7 @@ theorem limits {n : Nat} {ss : List Placed} (h : Follows n ss) :
       refine ⟨Nat.le_refl _,Nat.le_trans before (Nat.le_trans first last),
         ⟨Nat.le_trans first last,lo⟩,?_⟩
       intro t m
-      rw [ite_eq_left ((order t m).2 z)]
+      rw [ite_eq_left ((order t m).2.1 z)]
       exact ⟨(inside t m).1,all t m⟩
 
 structure Region where
@@ -143,9 +147,13 @@ def addr (r : Region) := (locate r.cursor r.run.first).addr
 def sections (r : Region) := arrange r.cursor r.run.groups
 def stop (r : Region) := limit false r.addr r.sections
 def backed (r : Region) := limit true r.addr r.sections
-def file (r : Region) := r.disk + r.addr % page
+/-- Earliest file offset at or after the disk cursor with the same
+page offset as the virtual address. The cursor itself may be inside a
+page when two file mappings have identical translations. -/
+def file (r : Region) := r.disk + (r.addr + page - r.disk % page) % page
 def fileStop (r : Region) := r.file + (r.backed - r.addr)
 def perm (r : Region) := r.run.first.perm
+def physical (r : Region) := r.run.first.loadAt r.addr
 
 theorem first (r : Region) : locate r.cursor r.run.first ∈ r.sections := List.mem_cons_self
 
@@ -164,6 +172,22 @@ theorem permissions {r : Region} {s : Placed} (m : s ∈ r.sections) :
   rcases inside with eq | tail
   · rw [eq]; rfl
   exact ((List.pairwise_cons.mp r.run.order).1 _ tail).1
+
+theorem translation {r : Region} {s : Placed} (m : s ∈ r.sections)
+    (fits : ∀ t ∈ r.sections, ∀ a ∈ t.group.requested, t.addr = a) :
+    r.physical + s.addr = s.group.loadAt s.addr + r.addr := by
+  have firstPlaced := fits _ r.first
+  have placed := fits s m
+  have eq : r.run.first.delta = s.group.delta := by
+    have member := List.mem_map_of_mem (f := Placed.group) m
+    rw [sections,arranged,Run.groups,List.mem_cons] at member
+    rcases member with same | tail
+    · rw [same]
+    exact ((List.pairwise_cons.mp r.run.order).1 _ tail).2.2
+  change ∀ a ∈ r.run.first.requested, r.addr = a at firstPlaced
+  rw [← Group.translated firstPlaced,← Group.translated placed] at eq
+  unfold physical
+  omega
 
 theorem extents (r : Region) : r.cursor ≤ r.addr ∧ r.addr ≤ r.backed ∧ r.backed ≤ r.stop :=
   ⟨(locate_spec ..).1,(limits r.follows).1,(limits r.follows).2.1⟩

@@ -26,7 +26,7 @@ def Base.example : Base := by
 private def sym (r : Locals.bald_elf_abi.Sym) : Sym :=
   ⟨r.st_name,r.st_info,r.st_other,r.st_shndx,r.st_value,r.st_size⟩
 
-private def piece (p : Locals.bald_layout_placement.Placement) : Placement :=
+private def piece (p : Locals.bald_layout_placement.Placement) : Globals.bald_layout_placement.Placement :=
   ⟨p.out_sec,p.offset⟩
 
 private def output (b : Base) (o : Locals.bald_layout_merge_types.OutputSection) : OutputSection :=
@@ -37,7 +37,7 @@ private def mapSlice {α β} (f : α → β) (s : Slice α) : Slice β :=
 
 private def file (b : Base) (x : Winning.Row) : ObjectFile :=
   let input := LocalValue.source x.bytes x.obj
-  { b.file with elf32 := false, symbols := mapSlice sym input.symbols }
+  { b.file with elf32 := false, shndx_ext := input.shndx_ext, symbols := mapSlice sym input.symbols }
 
 private def one {α} (x : α) : Slice α := ⟨1,.cons x .nil,by scalar_tac⟩
 
@@ -69,16 +69,16 @@ def viaFast (map : Native.SectionMap) (b : Base) (l : Layout) (x : Winning.Row) 
 
 theorem fastPath (b : Base) {x : Winning.Row} {l : Layout} {s : Binding.Sym} {key : Binding.Bytes}
     {map : Native.SectionMap} (valid : map.Valid l)
-    (h : Input x s key) (ord : Ordinary l x s) (len : key.val.length < 2^32) :
+    (h : Input x s key) (ord : Ordinary l x s s.shndx.val)
+    (inside : s.shndx.val < 0xff00) (len : key.val.length < 2^32) :
     ∃ v, viaFast map b l x key = ok (v,s.size) ∧ v.val = base l x s.shndx.val + s.value.val := by
-  obtain ⟨ps,p,out,table,cell,live,placed,total⟩ := location valid h ord
+  obtain ⟨ps,p,out,table,cell,live,placed,total⟩ := location valid ord
   let c := context map b l x
   let g := winning b x key
   let id : InputSymbolId := ⟨0#u32,scalar x.index⟩
   let entry := sym (LocalValue.symbol s)
   have entryAt : (file b x).symbols.val[(uindex id.sym).val]? = some entry := by
     simp [id,uindex,h.index,file,mapSlice,LocalValue.loaded h.read h.valid,entry]
-  have inside := Nat.lt_trans ord.slot h.inside
   have sect : entry.st_shndx.val = s.shndx.val := by simp [entry,sym,LocalValue.symbol]; omega
   have kind : entry.st_info.val &&& 15 ≤ 3 := by
     have eq : s.info.val &&& 15 = s.info.val % 16 := Nat.and_two_pow_sub_one_eq_mod _ 4

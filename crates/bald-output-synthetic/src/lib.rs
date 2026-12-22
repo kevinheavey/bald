@@ -699,7 +699,7 @@ pub fn write_auxiliary_remapped(
         let entries =
             if outsecs[relocations.target].sh_type == 0x7000_0001 && offsets.as_ref().is_some_and(|m| !m.is_empty()) {
                 let offsets = offsets.as_ref().unwrap();
-                remapped = relocations.entries.clone();
+                remapped = relocations.entries.to_vec();
                 for entry in &mut remapped {
                     let old_offset = entry.r_offset;
                     if let Ok(index) = offsets.binary_search_by_key(&old_offset, |e| e.0) {
@@ -712,7 +712,7 @@ pub fn write_auxiliary_remapped(
                 }
                 remapped.as_slice()
             } else {
-                relocations.entries.as_slice()
+                &relocations.entries[..]
             };
         let narrowed: Vec<Rel32>;
         let narrowed_rela: Vec<Rela32>;

@@ -9,6 +9,7 @@ import sys
 import tempfile
 
 from link_dynamic import sections
+from link_dynamic_tls_use import compare_library
 from link_reference_tls import tls_header
 from link_reference_tools import assemble, rela_entries, require, run, symbol_name
 
@@ -152,7 +153,7 @@ def compare(ref, tools, cc):
             args = ["-shared", "-soname", path, obj]
             if name == "data":
                 args = ["-z", "now", "-rpath", "$ORIGIN", *args]
-            run(tool, "-o", path, *args)
+            compare_library(ref, tool, path, args)
             if tool == ref:
                 run(ref, "--check", path, *args)
                 inspect(ref, path, obj, args, name)
@@ -164,7 +165,7 @@ def compare(ref, tools, cc):
 
 
 def signed_offset(ref, tools):
-    obj = assemble("signed", """
+    source = """
 .section .tdata,"awT",@progbits
 .long 42
 .type tail,@tls_object
@@ -174,22 +175,30 @@ tail: .long 17
 .globl before_tail
 .type before_tail,@function
 before_tail:
+    .cfi_startproc
     sub $8,%rsp
+    .cfi_adjust_cfa_offset 8
     lea tail@tlsld(%rip),%rdi
     call __tls_get_addr@PLT
     mov tail@dtpoff-4(%rax),%eax
     add $8,%rsp
+    .cfi_adjust_cfa_offset -8
     ret
-""")
-    for tool in tools:
-        path = Path(f"signed-{Path(tool).name}.so")
-        args = ["-shared", "-soname", path, obj]
-        run(tool, "-o", path, *args)
-        if tool == ref:
-            run(ref, "--check", path, *args)
-        value = run(sys.executable, "-c",
-                    "import ctypes, sys; print(ctypes.CDLL(sys.argv[1]).before_tail())", path.resolve())
-        require(value == "42\n", "signed DTPOFF32 addend did not reach the previous word")
+    .cfi_endproc
+"""
+    for framed in [False, True]:
+        name = "framed" if framed else "signed"
+        code = source if framed else "\n".join(s for s in source.splitlines() if ".cfi_" not in s)
+        obj = assemble(name, code)
+        for tool in tools:
+            path = Path(f"{name}-{Path(tool).name}.so")
+            args = ["-shared", "-soname", path, obj]
+            compare_library(ref, tool, path, args, framed=framed)
+            if tool == ref:
+                run(ref, "--check", path, *args)
+            value = run(sys.executable, "-c",
+                        "import ctypes, sys; print(ctypes.CDLL(sys.argv[1]).before_tail())", path.resolve())
+            require(value == "42\n", "signed DTPOFF32 addend did not reach the previous word")
 
 
 def main():

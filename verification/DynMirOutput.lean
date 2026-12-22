@@ -19,7 +19,7 @@ theorem mapped {ds : List Library} (h : Indexed ds) (xs : List Library)
     rw [List.map_cons,List.mapM_cons,indexed h present,ih incl]
     rfl
 
-private theorem subsequence (ds pre : List Library) :
+theorem subsequence (ds pre : List Library) :
     (ds.foldl keep pre).Sublist (pre ++ ds) := by
   induction ds generalizing pre with
   | nil => simp

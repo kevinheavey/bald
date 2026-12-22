@@ -282,49 +282,8 @@ impl<T> SharedInit<'_, T> {
     }
 }
 
-/// Expose an initialized prefix of a `MaybeUninit` slice.
-///
-/// # Safety
-///
-/// `len` must not exceed `slots.len()`, and every slot below `len` must contain
-/// a valid `T`. No mutable access to those slots may overlap the returned slice.
-#[inline(always)]
-pub unsafe fn assume_init_prefix<T>(slots: &[MaybeUninit<T>], len: usize) -> &[T] {
-    debug_assert!(len <= slots.len());
-    // SAFETY: `MaybeUninit<T>` has `T`'s layout and initialization is the
-    // caller's contract.
-    unsafe { std::slice::from_raw_parts(slots.as_ptr().cast::<T>(), len) }
-}
-
-/// Expose an initialized mutable prefix of a `MaybeUninit` slice.
-///
-/// # Safety
-///
-/// `len` must not exceed `slots.len()`, every slot below it must contain a
-/// valid `T`, and no other access may overlap the returned slice.
-#[inline(always)]
-pub unsafe fn assume_init_prefix_mut<T>(slots: &mut [MaybeUninit<T>], len: usize) -> &mut [T] {
-    debug_assert!(len <= slots.len());
-    // SAFETY: `MaybeUninit<T>` has `T`'s layout and initialization is the
-    // caller's contract.
-    unsafe { std::slice::from_raw_parts_mut(slots.as_mut_ptr().cast::<T>(), len) }
-}
-
-/// Expose a completely initialized mutable `MaybeUninit` slice as `T`.
-///
-/// # Safety
-///
-/// Every slot must contain a valid `T`, and no other access may overlap the
-/// returned slice.
-#[inline(always)]
-pub unsafe fn assume_init_mut<T>(slots: &mut [MaybeUninit<T>]) -> &mut [T] {
-    // SAFETY: the caller guarantees initialization of the whole slice.
-    unsafe { slots.assume_init_mut() }
-}
-
-/// Concatenate `parts` in order, moving each part on its own worker. A
-/// serial flatten of large per-file or per-shard results copies every
-/// element on one thread and repeatedly grows the destination.
+/// Concatenate `parts` in order, reserving the whole output before copying.
+/// Large inputs distribute their copies across the pool.
 pub fn par_flatten<T: Send>(par: &bald_par::Par, parts: Vec<Vec<T>>) -> Vec<T> {
     par_flatten_with_capacity(par, parts, 0)
 }
@@ -332,40 +291,35 @@ pub fn par_flatten<T: Send>(par: &bald_par::Par, parts: Vec<Vec<T>>) -> Vec<T> {
 /// Like [`par_flatten`], leaving room to append up to `capacity` total elements.
 pub fn par_flatten_with_capacity<T: Send>(par: &bald_par::Par, parts: Vec<Vec<T>>, capacity: usize) -> Vec<T> {
     use rayon::prelude::*;
-    let total: usize = parts.iter().map(Vec::len).sum();
-    // ZST lengths can overflow the sum without allocating; retain the old
-    // rejection path for nonempty parts whose wrapped total is zero.
-    if total == 0 && parts.iter().all(Vec::is_empty) {
+    if parts.iter().all(Vec::is_empty) {
         return Vec::with_capacity(capacity);
     }
-    let mut out: Vec<T> = Vec::with_capacity(total.max(capacity));
-    let slots = split_parts(&mut out.spare_capacity_mut()[..total], parts.iter().map(Vec::len));
-    par.into_iter(slots).zip(parts).for_each(|(slot, part)| move_part(slot, part));
-    // SAFETY: the disjoint slots cover exactly `total` elements, and each
-    // slot received one value from the part of the same length.
-    unsafe { out.set_len(total) };
+    let offsets = run_offsets(parts.iter().map(Vec::len));
+    let total = *offsets.last().unwrap();
+    let mut out = Vec::with_capacity(capacity.max(total));
+    // For small batches the dispatch alone costs more than the moves.
+    // A single worker can always use the bulk copy in Vec::append.
+    if total < PARALLEL_APPEND || rayon::current_num_threads() == 1 {
+        for mut part in parts {
+            out.append(&mut part);
+        }
+        return out;
+    }
+    let runs = par.into_iter(parts).map(Vec::into_iter);
+    par.extend(&mut out, runs::ordered(runs, &|i| offsets[i]));
     out
 }
 
-#[inline(always)]
-fn split_parts<T>(
-    mut rest: &mut [MaybeUninit<T>],
-    lengths: impl ExactSizeIterator<Item = usize>,
-) -> Vec<&mut [MaybeUninit<T>]> {
-    let mut slots = Vec::with_capacity(lengths.len());
+fn run_offsets(lengths: impl ExactSizeIterator<Item = usize>) -> Vec<usize> {
+    let mut offsets = Vec::with_capacity(lengths.len() + 1);
+    let mut total = 0usize;
+    offsets.push(total);
     for len in lengths {
-        let (head, tail) = rest.split_at_mut(len);
-        slots.push(head);
-        rest = tail;
+        // Even zero-sized elements must fit the destination length.
+        total = total.checked_add(len).expect("combined run length overflow");
+        offsets.push(total);
     }
-    slots
-}
-
-#[inline(always)]
-fn move_part<T>(slots: &mut [MaybeUninit<T>], part: impl IntoIterator<Item = T>) {
-    for (slot, value) in slots.iter_mut().zip(part) {
-        slot.write(value);
-    }
+    offsets
 }
 
 #[inline(always)]
@@ -576,31 +530,16 @@ pub fn append_runs<'r, T: Copy + Send + Sync + 'r>(
         }
         return;
     }
-    let start = out.len();
-    out.reserve(total);
-    let spare = &mut out.spare_capacity_mut()[..total];
-    let mut pieces = Vec::with_capacity(runs.len());
-    let mut rest = spare;
-    for run in &runs {
-        let (piece, tail) = rest.split_at_mut(run.len());
-        pieces.push((piece, *run));
-        rest = tail;
-    }
+    let offsets = run_offsets(runs.iter().map(|run| run.len()));
     let write = |par: &bald_par::Par| {
         use rayon::prelude::*;
-        par.into_iter(pieces).for_each(|(piece, run)| {
-            for (slot, &value) in piece.iter_mut().zip(run) {
-                slot.write(value);
-            }
-        });
+        let parts = par.into_iter(runs).map(|run| run.iter().copied());
+        par.extend(out, runs::ordered(parts, &|i| offsets[i]));
     };
     match pool {
         Some(pool) => par.install_in(pool, write),
         None => write(par),
     }
-    // SAFETY: the pieces partition the first `total` spare slots, and every
-    // slot of each piece was written from its equally long run.
-    unsafe { out.set_len(start + total) };
 }
 
 #[cfg(test)]

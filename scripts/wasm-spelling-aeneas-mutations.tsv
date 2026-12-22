@@ -1,0 +1,5 @@
+case	before	after	clean	mutant	proof	target
+LongOnly	"--emit-relocs"	"--omit-relocs"	some none	some (some (toStr "--emit-relocs",toStr "x"))	SpellTable	flags
+OneDash	strip_prefix("-e")	strip_prefix("--e")	some (some (toStr "-e",toStr "nd-lib=a=bλ"))	some none	SpellValue	route
+FullSuffix	strip_prefix("-e")	strip_prefix("-")	some (some (toStr "-e",toStr "rror-unresolved-symbols="))	some (some (toStr "-e",toStr "error-unresolved-symbols="))	SpellValue	route
+Ordinary	Some((key, value))	Some((key, arg))	some (some (toStr "--export",toStr "λ"))	some (some (toStr "--export",toStr "--export=λ"))	SpellValue	route

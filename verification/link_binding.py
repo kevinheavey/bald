@@ -26,7 +26,7 @@ def controls(directory):
     )
     outputs = [e for e in map(json.loads, messages.splitlines()) if e["reason"] == "compiler-artifact"]
     libs, deps = artifacts({"bald_resolve_binding", "bald_resolve_types", "bald_resolve_shard_state",
-                            "bald_input_types", "bald_elf_types"}, events=outputs)
+                            "bald_input_types", "bald_elf_types", "bald_arithmetic"}, events=outputs)
     binder = libs.pop("bald_resolve_binding")
     flags = ["rustc", "--edition=2024", *(f"-Ldependency={d}" for d in sorted(deps))]
     for name, path in libs.items():

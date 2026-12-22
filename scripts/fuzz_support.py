@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import os
 import random
+import re
 import shutil
 import subprocess
 import tempfile
@@ -18,10 +19,20 @@ def run_crash_command(command, *, cleanup=(), cwd=None, encoded_signals=True):
     return verdict, stderr
 
 
-def run_classified(command, *, cleanup=(), cwd=None, encoded_signals=True):
-    """run_crash_command's verdict and diagnostic, plus the exit status (None on a hang)."""
+def run_classified(command, *, cleanup=(), cwd=None, encoded_signals=True, memory=None, env=None):
+    """run_crash_command's verdict and diagnostic, plus the exit status (None on a hang).
+
+    `memory` caps the address space (POSIX only), so an allocation a corrupt
+    size drives fails, and aborts, as it would under Windows' commit limit
+    instead of succeeding through overcommit."""
+    limit = None
+    if memory is not None and os.name == "posix":
+        import resource
+
+        def limit():
+            resource.setrlimit(resource.RLIMIT_AS, (memory, memory))
     try:
-        result = subprocess.run(command, capture_output=True, timeout=10, cwd=cwd)
+        result = subprocess.run(command, capture_output=True, timeout=10, cwd=cwd, preexec_fn=limit, env=env)
         return_code, stderr = result.returncode, result.stderr
     except subprocess.TimeoutExpired as exc:
         return "HANG", exc.stderr or b"", None
@@ -91,6 +102,34 @@ def run_mutation(work, seen, command, data, *, suffix=".o", cwd=None, encoded_si
     script.write_text(f"import subprocess\nraise SystemExit(subprocess.call({replay!r}, "
                       f"cwd={str(cwd or os.getcwd())!r}, timeout=10))\n", encoding="utf-8")
     print(f"{verdict}: replay with python {script}\n     {err[:120]!r}")
+    return False
+
+
+def run_directory_case(seen, command, case, crashes, data, *, mode=(), memory=None, env=None, key_bytes=80,
+                       accepted=None):
+    """Run `command` in directory `case`, whose files a driver has prepared
+    (a mutant beside the files it must sit with, under the names the link
+    finds them by). On a new finding, keep a copy of the directory with the
+    diagnostic and a replay script. Returns whether the link succeeded, and
+    with `accepted`, a test of its diagnostics, also used the mutant: a link
+    that warns and drops a bad input proves only its rejection."""
+    verdict, err, status = run_classified(command, cwd=case, memory=memory, env=env)
+    if not verdict:
+        return status == 0 and (accepted is None or accepted(err))
+    digest = record_crash(seen, verdict, err, data=data, key_bytes=key_bytes, mode=tuple(mode), suffix="/")
+    if digest is None:
+        return False
+    kept = Path(crashes, f"{verdict}_{digest}")
+    shutil.copytree(case, kept)
+    (kept / "stderr.txt").write_bytes(err)
+    variables = {name: value for name, value in (env or {}).items() if os.environ.get(name) != value}
+    limit = (f"import resource; resource.setrlimit(resource.RLIMIT_AS, ({memory}, {memory}))\n"
+             if memory is not None and os.name == "posix" else "")
+    (kept / "replay.py").write_text(
+        f"import os, subprocess\n{limit}raise SystemExit(subprocess.call({list(command)!r}, "
+        f"cwd=os.path.dirname(os.path.abspath(__file__)), env={{**os.environ, **{variables!r}}}, timeout=10))\n",
+        encoding="utf-8")
+    print(f"{verdict}: replay with python {kept / 'replay.py'}\n     {err[:120]!r}")
     return False
 
 
@@ -209,7 +248,10 @@ def record_crash(seen, verdict, stderr, *, data=None, directory=None, key_bytes=
     if not verdict:
         return None
     # Timeouts and silent signals have no reliable diagnostic fingerprint.
-    fingerprint = hashlib.sha256(data).digest() if data is not None and (verdict == "HANG" or not stderr) else stderr[:key_bytes]
+    # A thread's id and an allocation's size vary between runs of one fault.
+    stable = re.sub(rb"(thread '[^']*') \(\d+\)", rb"\1", stderr)
+    stable = re.sub(rb"memory allocation of \d+ bytes", b"memory allocation of N bytes", stable)
+    fingerprint = hashlib.sha256(data).digest() if data is not None and (verdict == "HANG" or not stderr) else stable[:key_bytes]
     key = (verdict, mode, suffix, fingerprint)
     if key in seen:
         return None

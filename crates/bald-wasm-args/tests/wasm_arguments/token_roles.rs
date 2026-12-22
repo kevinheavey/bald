@@ -64,7 +64,9 @@ fn wasm_parser_and_early_scans_agree_with_every_declared_operand_role() {
 fn every_named_wasm_handler_and_alias_has_an_operand_contract() {
     let names: BTreeSet<_> = catalog().map(|(name, _)| name).collect();
     let parser = include_str!("../../src/lib.rs").split_once("match key {").unwrap().1;
-    let spelling = include_str!("../../src/spelling.rs").split_once("fn with_value").unwrap().0;
+    // Only scan alias normalization. The inline-value rejection table also
+    // contains spellings without a handler, such as --no-export-memory.
+    let spelling = include_str!("../../src/spelling.rs").split_once("fn flag_only(").unwrap().0;
     let (table, _) = spelling.split_once("];").unwrap();
     for line in parser
         .lines()

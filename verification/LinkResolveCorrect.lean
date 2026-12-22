@@ -56,13 +56,13 @@ theorem losers_exact (seen : List Nat) (gs : List Group) (s : Nat) :
 theorem unmasked_exact (i : Input) (d : Defn) :
     d ∈ unmasked i ↔
     (∃ o ∈ select i, d ∈ o.defs) ∧
-    ¬Masked [] ((select i).flatMap Object.groups) d.sectionId := by
+    ¬Masked [] (competing (select i)) d.sectionId := by
   simp [unmasked, discarded, losers_exact]
 
 theorem candidates_exact (i : Input) (k : Nat) (d : Defn) :
     d ∈ candidates i k ↔
     ((d.common = none ∧ (∃ o ∈ select i, d ∈ o.defs) ∧
-        ¬Masked [] ((select i).flatMap Object.groups) d.sectionId) ∨
+        ¬Masked [] (competing (select i)) d.sectionId) ∨
       ∃ c ∈ allocations (unmasked i), c.defn = d) ∧ d.key = k := by
   simp only [candidates, surviving, normalizeDefs, ordinaryDefs, List.mem_filter, List.mem_append,
     List.mem_map, unmasked_exact, Option.isNone_iff_eq_none, beq_iff_eq]
@@ -129,7 +129,7 @@ theorem lookup_member (i : Input) (k : Nat) (d : Defn) (h : lookup i k = some d)
 
 def Sound (i : Input) : Prop :=
   (∀ k, (strong (candidates i k)).length ≤ 1) ∧
-  (∀ r ∈ (select i).flatMap Object.refs, r.weak = false → candidates i r.key ≠ [])
+  (∀ r ∈ (select i).flatMap Object.required, r.weak = false → candidates i r.key ≠ [])
 
 theorem valid_exact (i : Input) : valid i = true ↔ Sound i := by
   simp only [valid, Bool.and_eq_true, List.all_eq_true, resolve_exact, spec,

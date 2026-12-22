@@ -40,7 +40,7 @@ def mapFor (j : Job) (l : Layout) : SectionMap :=
   else ⟨[],[]⟩
 
 def SectionMap.Valid (t : SectionMap) (l : Layout) : Prop :=
-  t.bases.length < 0xff00 ∧ ∀ e ∈ t.entries, ∃ addr,
+  t.bases.length ≤ 0xfffffffb ∧ ∀ e ∈ t.entries, ∃ addr,
     t.bases[e.output]? = some addr ∧ addr + e.offset = (atId l e.id).address
 
 variable {r : Request} {j : Job} {l : Layout} {out : ByteArray}
@@ -52,9 +52,11 @@ theorem valid (ready : prepare r = .ok j) (image : Implements j l out) :
     have scope := supported ready
     simp only [mapFor,ite_true,built scope,SectionMap.Valid]
     refine ⟨?_,?_⟩
-    · change ((outputs j).map (·.placed.addr)).length < 0xff00
+    · change ((outputs j).map (·.placed.addr)).length ≤ 0xfffffffb
       rw [List.length_map]
-      have := scope.2.1.2.1
+      have count : (outputTables j).count < 2^32 :=
+        of_decide_eq_true ((Bool.and_eq_true ..).mp scope.2.1.2.1).1
+      simp only [OutputTables.count,outputTables,allocatedRows,List.length_append,List.length_map] at count
       omega
     intro e mem
     obtain ⟨s,hit,rfl⟩ := List.mem_map.mp mem

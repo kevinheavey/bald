@@ -5,12 +5,9 @@ use exactly the same program header count for a canonical image. -/
 namespace LinkReference.Packing.ScriptLayout
 open LinkObjects LinkPlan Relr.Dynamic
 
-def tableSize (b : ByteArray) :=
-  Relr.Elf.number b 52 2 + Relr.Elf.number b 54 2 * Relr.Elf.number b 56 2
-
-theorem solved {src : String} {ps : List Part} {cmds : List Script.Command} {out : Plan ps}
-    (ok : solve src ps cmds = some out) :
-    walk (initial src (headerSize (runs out.groups).length)) ps cmds = some out := by
+theorem solved {extra : Nat} {ctx : Globals} {src : String} {ps : List Part} {cmds : List Script.Command} {out : Plan ps}
+    (ok : solve ctx src ps cmds extra = some out) :
+    execute ctx (initial ctx src (headerSize ((runs out.groups).length + extra))) ps cmds = some out := by
   unfold solve at ok
   split at ok
   · rename_i used
@@ -27,7 +24,7 @@ theorem solved {src : String} {ps : List Part} {cmds : List Script.Command} {out
 /-- Recover the exact size used in the script from e_ehsize,
 e_phentsize and e_phnum in the emitted image. -/
 theorem read_header_size {j : Job} {b : ByteArray} {machine flags : Nat} (image : Executable j b machine flags) :
-    headerSize (runs (design j).groups).length =
+    headerSize ((runs (design j).groups).length + j.extraHeaders + noteCount j) =
       Relr.Elf.number b 52 2 + Relr.Elf.number b 54 2 * Relr.Elf.number b 56 2 := by
   have eh : Relr.Elf.number b 52 2 = 64 :=
     headRead (c := ⟨52,2,64⟩) image (by simp [elfHeader])
@@ -35,20 +32,23 @@ theorem read_header_size {j : Job} {b : ByteArray} {machine flags : Nat} (image 
     headRead (c := ⟨54,2,56⟩) image (by simp [elfHeader])
   have ph : Relr.Elf.number b 56 2 = (programs j).length :=
     headRead (c := ⟨56,2,(programs j).length⟩) image (by simp [elfHeader])
-  have count : (programs j).length = (batches j).length + 2 := by simp [programs,region_count]
-  rw [eh,ent,ph,count]
+  rw [eh,ent,ph,program_count]
   rfl
 
 theorem replayed {j : Job} {b : ByteArray} {src : String}
     {machine flags : Nat} (image : Executable j b machine flags) (fit : ScriptFit j) (source : j.options.script = some src) :
-    replay src j.parts (tableSize b) = some (design j) := by
+    replay src j (tableSize b) = some (design j) := by
   obtain ⟨p,pass⟩ := Option.isSome_iff_exists.mp fit.1
   have same : design j = p := by simp [design,pass]
   rw [proposed,source] at pass
   simp only [plan,Script.bind_ok] at pass
-  obtain ⟨_,_,cs,parsed,_,_,run⟩ := pass
-  rw [tableSize,← read_header_size image,same]
-  simpa [replay,parsed] using solved run
+  obtain ⟨_,_,cs,parsed,_,valid,_,run,_,arrays,eq⟩ := pass
+  cases eq
+  have noNotes : noteCount j = 0 := by simp [noteCount,source]
+  rw [tableSize,← read_header_size image,same,noNotes,Nat.add_zero]
+  have walked := solved run
+  simp only [Nat.zero_add] at walked
+  simp [replay,parsed,walked,Script.guard_ok valid,Script.guard_ok arrays,guard]
 
 theorem positions {j : Job} {b : ByteArray} {machine flags : Nat} (image : Executable j b machine flags) (fit : ScriptFit j) :
     ScriptAt j (layout j) (tableSize b) := by

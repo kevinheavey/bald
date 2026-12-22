@@ -384,6 +384,7 @@ fn order_impl<const TRACE: bool>(input: &Input<'_>) -> Order {
             {
                 for &id in names {
                     replay.state[id].provide();
+                    replay.note_symbol(id);
                 }
             }
             let member = (members < input.positions.len() && input.positions[members] <= object).then_some(members);

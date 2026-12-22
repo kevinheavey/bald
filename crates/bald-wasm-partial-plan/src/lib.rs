@@ -1,4 +1,4 @@
-use anyhow::{Result, ensure};
+use anyhow::{Result, bail, ensure};
 use bald_wasm_binary::Ref;
 use bald_wasm_dwarf::dwarf;
 use bald_wasm_got_module::GotModule;
@@ -82,8 +82,29 @@ pub fn plan<'view, 'a>(
     let mut refs = Vec::new();
     let mut seen = HashSet::new();
     let mut extra_flags = HashMap::<Ref, u32>::new();
+    // Reading a legacy object, which uses the indirect table without a table
+    // symbol, creates that symbol after the object's own symbols.
+    let legacy = |object: &Object<'_>| {
+        object.tables.iter().any(|t| t.name == bald_wasm_types::table_type::INDIRECT)
+            && !object.symbols.iter().any(|s| s.kind == 5)
+    };
+    let mut legacy_table_after = None;
+    let mut globals_seen = 0;
     for &(oi, object) in live {
+        if legacy_table_after.is_none() && legacy(object) {
+            legacy_table_after = Some(usize::MAX);
+        }
         for (si, s) in object.symbols.iter().enumerate() {
+            // A reference that became a mismatch stub names its definition
+            // first: in wasm-ld that takes over the reference's slot.
+            if let Some(name) = s.name.strip_prefix("signature_mismatch:").filter(|_| s.kind == 0 && s.local())
+                && let Some(d) = resolution.canonical.get(name).map(|&d| resolve(d))
+                && !objects[d.0].symbols[d.1].local()
+                && seen.insert(d)
+            {
+                refs.push(d);
+                globals_seen += 1;
+            }
             let r = resolve((oi, si));
             let other = &objects[r.0].symbols[r.1];
             if objects[r.0].discarded(other) {
@@ -111,16 +132,20 @@ pub fn plan<'view, 'a>(
                     let ty = &object.table_types[s.index as usize];
                     let selected = &objects[r.0].table_types[other.index as usize];
                     ty.compatible(selected, s.name, &object.type_info, &objects[r.0].type_info)
-                        && (s.name == bald_wasm_types::table_type::INDIRECT
-                            || !s.undefined()
-                            || !other.undefined()
-                            || (ty.minimum == selected.minimum && ty.maximum == selected.maximum))
                 }
                 _ => true,
             };
+            if !compatible && s.kind == 0 {
+                // wasm-ld's wording, as in a final link: the symbol it met
+                // first, then the other.
+                use bald_wasm_resolution::link::{encounter, signature_mismatch};
+                let (a, b) = if encounter(objects, r) < encounter(objects, (oi, si)) { (r, (oi, si)) } else { ((oi, si), r) };
+                bail!("{}", signature_mismatch(objects, s.name, a, b)?);
+            }
             ensure!(compatible, "symbol type mismatch for {}", s.name);
             if seen.insert(r) {
                 refs.push(r);
+                globals_seen += usize::from(!objects[r.0].symbols[r.1].local());
             }
             // Visibility belongs to the selected definition. Hidden losing
             // copies and declarations must not hide a public winner. Explicit
@@ -128,10 +153,14 @@ pub fn plan<'view, 'a>(
             *extra_flags.entry(r).or_default() |= if r == (oi, si) { s.flags & (0x20 | 0x80) } else { 0 }
                 | if other.undefined() { s.flags & 0x40 } else { 0 };
         }
+        if legacy_table_after == Some(usize::MAX) {
+            legacy_table_after = Some(globals_seen);
+        }
     }
     // The symbol table records globals when first named, followed by each
     // input's locals. All symbol-indexed metadata uses the resulting map.
-    if objects.iter().any(|o| !o.symbol_ranks.is_empty()) {
+    let replayed = objects.iter().any(|o| !o.symbol_ranks.is_empty());
+    if replayed {
         // Replay assigns the same insertion rank to every occurrence of a
         // global name, including its selected definition. Lazy archive
         // offers insert that name before the member is extracted.
@@ -154,6 +183,39 @@ pub fn plan<'view, 'a>(
                     .any(|c| c.section == s.index as usize && !c.chunk.discarded && opts.keep_custom(&c.name))
         })
         .collect();
+    // Where the output's symbol table names a table that only legacy inputs
+    // use; partial-emit writes the symbol there.
+    let implicit_table_at = legacy_table_after.map(|after| {
+        if !replayed {
+            return after;
+        }
+        let rank = live
+            .iter()
+            .filter(|(_, object)| legacy(object))
+            .map(|&(oi, object)| object.implicit_table_rank(oi))
+            .min()
+            .unwrap_or_default();
+        refs.iter()
+            .take_while(|r| {
+                let symbol = &objects[r.0].symbols[r.1];
+                !symbol.local() && objects[r.0].symbol_rank(r.0, r.1) < rank
+            })
+            .count()
+    });
+    let is_indirect = |r: &Ref| {
+        let s = &objects[r.0].symbols[r.1];
+        s.kind == 5 && s.name == bald_wasm_types::table_type::INDIRECT
+    };
+    let mut refs = refs;
+    let implicit_table_at = implicit_table_at.filter(|&at| {
+        // A later modern input's table symbol names the one created there.
+        let Some(found) = refs.iter().position(is_indirect) else { return true };
+        if found > at {
+            let r = refs.remove(found);
+            refs.insert(at, r);
+        }
+        false
+    });
     type_order::reorder(opts, active, &refs, &mut numbering);
     let live = numbering.live();
     let type_maps = numbering.view().rows();
@@ -166,6 +228,7 @@ pub fn plan<'view, 'a>(
             true,
             bald_wasm_types::table_type::TableType { element: 0x70, wide: table64.0, minimum: 0, maximum: None },
         )),
+        false,
     )?;
     // When a modern input already supplies the table symbol, preserve
     // the implicit calls of any legacy inputs on that same symbol.
@@ -176,9 +239,10 @@ pub fn plan<'view, 'a>(
     {
         *extra_flags.entry(r).or_default() |= 0x80;
     };
+    let implicit_table_at = implicit_table_at.filter(|_| tables.indirect.is_some());
     let symbol_ids = IndexedValues::from_entries(
         objects.iter().map(|o| o.symbols.len()),
-        refs.iter().enumerate().map(|(i, &r)| (r, i as u32)),
+        refs.iter().enumerate().map(|(i, &r)| (r, (i + usize::from(implicit_table_at.is_some_and(|at| at <= i))) as u32)),
     );
     let mut functions = vec![];
     let mut globals = vec![];
@@ -194,6 +258,13 @@ pub fn plan<'view, 'a>(
     let mut counts = [0u32; 6];
     let mut import_ids = HashMap::new();
     let mut values = IndexedValues::<u32>::new(objects.iter().map(|o| o.symbols.len()));
+    // As in wasm-ld, the indirect function table comes first and other
+    // tables where the symbol table first names them, among the other
+    // imports (`Writer::calculateImports`).
+    let mut table_import_positions = vec![usize::MAX; tables.imports.len()];
+    if let Some(indirect) = tables.indirect.filter(|&index| (index as usize) < tables.imports.len()) {
+        table_import_positions[indirect as usize] = 0;
+    }
     for &r in &refs {
         let object = &objects[r.0];
         let s = &object.symbols[r.1];
@@ -204,6 +275,14 @@ pub fn plan<'view, 'a>(
             0 => (ImportKind::Function, &object.imports),
             2 => (ImportKind::Global, &object.globals),
             4 => (ImportKind::Tag, &object.tag_imports),
+            5 => {
+                if let Some(position) =
+                    tables.values.get(&r).and_then(|&index| table_import_positions.get_mut(index as usize))
+                {
+                    *position = (*position).min(imports.len());
+                }
+                continue;
+            }
             _ => continue,
         };
         let mut import = source[s.index as usize].clone();
@@ -330,6 +409,8 @@ pub fn plan<'view, 'a>(
         globals,
         tags,
         imports,
+        table_import_positions,
+        implicit_table_at,
         counts,
         values,
         got,

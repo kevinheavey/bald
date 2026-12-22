@@ -561,6 +561,13 @@ pub fn stored_member_name(data: &[u8], offset: u64) -> Result<&[u8]> {
         let mut at = ARCHIVE_MAGIC.len();
         while at < offset {
             let prefix = bald_ar::Header::at(data, at).ok().context("invalid archive metadata header")?;
+            // An ARM64EC archive's EC symbol index precedes the long-name table.
+            if prefix.name_field().starts_with(b"/<ECSYMBOLS>/") {
+                at = bald_ar::decimal_field(prefix.size_field())
+                    .and_then(|size| bald_ar::next_member(prefix.body_start(), size))
+                    .context("invalid archive metadata")?;
+                continue;
+            }
             let member = prefix.regular_member(data, &mut long_names).context("invalid archive metadata")?;
             if !long_names.is_empty() {
                 break;

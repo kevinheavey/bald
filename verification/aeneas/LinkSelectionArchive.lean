@@ -1,9 +1,11 @@
 import LinkSelectionTable
+import LinkSelectionCommon
+import LinkComdatSelect
 
 /-! Sequential replay of reference archive probes. The worklist's
 translated test reads a shared table. Only the selected member's
 definitions are published before the next probe, including on rescans. -/
-open Aeneas Aeneas.Std Result LinkResolve
+open Aeneas Aeneas.Std Result LinkResolve LinkObjects
 namespace LinkReference.Selection
 set_option maxHeartbeats 2000000
 
@@ -80,15 +82,20 @@ theorem trace (i : Input) (os : List Object) : load i = ok os ↔ i.extraction o
   rw [load_ok,← select_exact]
   simp
 
+abbrev Eliminate := List Object → Result (List Defn)
+
 /-- Feed exactly the selected object sequence to COMDAT elimination
 and COMMON allocation, retaining the input order for weak ties. -/
-def catalog (i : Input) : Result (List Defn) := do
+def catalog (keep : Eliminate) (i : Input) : Result (List Defn × List Defn) := do
   let os ← load i
-  let mask := losers [] (os.flatMap Object.groups)
-  ok (normalizeDefs ((os.flatMap Object.defs).filter fun d => !(mask.contains d.sectionId)))
+  let raw ← keep os
+  let ds ← normalize raw
+  ok (raw,ds)
 
-theorem catalog_ok (i : Input) : catalog i = ok (surviving i) := by
-  rw [catalog,load_ok,bind_ok]
-  rfl
+theorem catalog_ok {r : Request} {j : Job} (ready : prepare r = .ok j) {keep : Eliminate}
+    (masked : keep (select j.source.input) = ok (unmasked j.source.input)) :
+    catalog keep j.source.input = ok (unmasked j.source.input,surviving j.source.input) := by
+  rw [catalog,load_ok,bind_ok,masked,bind_ok,normalize_ok ready,bind_ok]
+
 
 end LinkReference.Selection

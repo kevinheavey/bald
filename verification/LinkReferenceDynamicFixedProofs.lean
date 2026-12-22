@@ -1,3 +1,4 @@
+import LinkReferenceDynamicRelrProofs
 import LinkReferenceDynamicGotProofs
 
 /-! GOT indirection may survive local binding. Each distinct target
@@ -42,23 +43,22 @@ theorem fixedAccess {j : Job} {b : ByteArray} (c : Certificate j b)
     let p := addr m ".text"+r.offset
     let site := j.fixups.fixedTarget m r
     let v := r.anchor.address m
-    let op := r.operand.opcode
-    Relr.Store.read (bytes b) (p-op.length) op.length = op ∧
-    rip (bias+(p+4)) (number b p 4) = bias+site ∧
-    Request.mk site (.relative v) ∈ c.obj.rs ∧
+    r.operand.Intact b p ∧
+    rip (bias+(p+r.operand.width)) (number b p 4) = bias+site ∧
+    rebaseRequest c.obj site v ∈ c.obj.rs ∧
     peek 8 (c.group.after c.obj history).mem site = v % 2^64 ∧
     ∀ scope, applies scope c.obj.mem c.obj.rs →
       ∀ schedule, List.Perm schedule (c.obj.rs.map Request.lower) →
         peek 8 (relocate scope c.obj.mem c.obj.rs bias schedule) site = (bias+v) % 2^64 := by
-  intro m p site v op
+  intro m p site v
   obtain ⟨code,fit,field,req⟩ := c.installed.2.2 r h
   have valid := (((Lazy.group_sound c.group).2.2 c.obj (inScope c)).2.2.2.2 history).1
   have raw := valid.rows _ req
   have root : c.obj.src.bias = 0 := by unfold Certificate.obj; rw [c.group.rootRead]; rfl
   rw [root] at raw
-  refine ⟨code,?_,req,?_,fun _ ok _ pm => ((apply_sound ok bias pm).1 _ req).2⟩
+  refine ⟨code,?_,req,?_,fun _ ok _ pm => (rebaseApplied req ok bias pm).2⟩
   · rw [show number b p 4 = _ from field]
     exact displacement fit bias
-  · simpa [Lazy.startup,Value] using raw
+  · simpa [rebaseRequest] using rebaseStartup raw
 
 end LinkReference.Dynamic

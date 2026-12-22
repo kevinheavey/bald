@@ -7,18 +7,14 @@ use std::sync::atomic::AtomicBool;
 
 #[derive(Default)]
 pub struct ParsePolicy {
-    /// Each archive's symbol-table names, NUL-terminated, as the address and
-    /// length of their copy in the link storage's arena, then the address and
-    /// count of the non-empty names' `(offset, length)` spans in that copy;
-    /// or, for a GNU index not yet read, its bytes' address and length, its
-    /// width, `usize::MAX - 1`, and the reader to run on first use.
-    pub archive_symbols: bald_par::Once<bald_par::Mutex<std::collections::HashMap<String, [usize; 5]>>>,
     pub gc_names: AtomicBool,
     /// Validate compressed debug headers now, decode stripped payloads only on demand.
     pub defer_debug: AtomicBool,
     /// May overlap large debug streams from expansion with final ELF layout.
     pub overlap_debug: AtomicBool,
     pub dependent_libraries: AtomicBool,
+    /// A GCC input can require device code generation even with native host code.
+    pub gcc_offload: AtomicBool,
     /// Some input defines a global `STT_GNU_IFUNC` symbol.
     pub ifunc_definitions: AtomicBool,
     pub lld: AtomicBool,

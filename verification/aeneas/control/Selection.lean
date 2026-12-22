@@ -22,14 +22,21 @@ private def ownership : IO Unit := do
     [(42, "::push", .lose), (44, "::insert", .insert)]
     { entry := 35, stop := [27] } [35, 37]
   require fn_fresh [(0, "::len"), (1, "::from_elem"), (1, "const " ++ bit initial)]
-  require fn_fill [(23, "get_or_insert_with"), (26, "::next"), (29, "::index"),
-    (30, "::len"), (31, "move _59 >= move _60"), (45, "::index_mut")]
+  require fn_fill [(23, "get_or_insert_with"), (24, "::deref_mut"), (25, ".members"),
+    (25, "::mark_members"), (25, "move _50, move _53")]
+  sequences "COMDAT mask result" fn_fill 1 (fun b => [(26, bit (b 0))])
+    (fun b => if b 0 then [0] else [0,1])
+    [(25, "::mark_members", 0), (33, "Result::Err", 1)]
+    { entry := 23, stop := [18,36] } [26]
+  require fn_mark [(2, "::next"), (4, "_0 = const true"), (5, "::index"),
+    (6, "::len"), (7, "move _13 >= move _14"), (10, "_16 = copy _10")]
   for n in [0, 1, 7] do
     for i in [n-1, n, n+1] do
-      decisions "COMDAT member" fn_fill 0 (fun _ => [(31, bit (decide (i ≥ n)))])
+      decisions "COMDAT member" fn_mark 0 (fun _ => [(7, bit (decide (i ≥ n)))])
         (fun _ => mark i n)
-        [(37, "Result::Err", none), (46, "(*_75) = const true", some true)]
-        { entry := 29, stop := [26] } [31]
+        [(8, "_0 = const false", none), (10, "(*_1)[copy _16] = const true", some true)]
+        { entry := 5, stop := [2,9] } [7]
+
 
 open Control_bald_elf_replace_inputs LinkPrefilter.Mir in
 private def archives : IO Unit := do

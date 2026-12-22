@@ -20,7 +20,17 @@ private theorem inventory {i : Input} {parts : List Part} {s : Boundaries.Symbol
   · have plain : names.all (fun x => !(marker? x).isSome) := by decide
     have no := List.all_eq_true.mp plain s regular
     simp [marker?,eq] at no
-  obtain ⟨t,m,rfl⟩ := List.mem_map.mp extra
+  rcases List.mem_append.mp extra with iplt | arrays
+  · have kind : s.kind = .iplt r.arrayAnchor := by
+      unfold ipltSymbols at iplt
+      split at iplt
+      · simp at iplt
+      rcases List.mem_cons.mp iplt with h | h
+      · rw [h]; rfl
+      · rw [List.mem_singleton.mp h]; rfl
+    rw [kind] at eq
+    cases eq
+  obtain ⟨t,m,rfl⟩ := List.mem_map.mp arrays
   cases show t = z from Boundaries.Kind.empty.inj eq
   unfold candidates at m
   split at m
@@ -65,32 +75,36 @@ theorem hidden (ok : resolveWith r loadMap = .ok p) (m : emptySymbol z ∈ p.sup
   rw [options_eq parsed,LinkOptions.privateMarker,Bool.and_eq_true]
   refine ⟨List.any_eq_true.mpr ⟨⟨z.name,[]⟩,List.mem_append_left _ (List.mem_filterMap.mpr
     ⟨emptySymbol z,m,rfl⟩),beq_iff_eq.mpr rfl⟩,?_⟩
-  change LinkArrays.boundary (z.family.marker z.stop) = true
+  change (LinkArrays.boundary (z.family.marker z.stop) || LinkReserved.iplt (z.family.marker z.stop)) = true
   cases z.family <;> cases z.stop <;> decide
 
 theorem published (ok : resolve r none = .ok p) {b : ByteArray} (file : Executable p.job b)
     (m : emptySymbol z ∈ p.supplied) :
     let t := outputTables p.job
     ∃ i sym, Relr.Elf.Objects.readInfoAs 8 2 b = .ok t.decoded ∧ t.decoded.symbols[i]? = some sym ∧
-      t.firstGlobal ≤ i ∧ sym.name = z.family.marker z.stop ∧ sym.sect = shnAbs ∧
+      t.firstGlobal ≤ i ∧ sym.name = z.family.marker z.stop ∧ sym.sect = inputAbs ∧
       sym.value = value (loads b) z ∧ sym.size = 0 ∧ number b (t.st.start+i*24+5) 1 = 2 := by
   obtain ⟨_,parsed,_⟩ := resolved ok
   obtain ⟨i,sym,read,slot,global,name,sect,addr,size⟩ := Boundaries.published ok file m
   refine ⟨i,sym,read,slot,global,name,sect,addr,size,(visibility_byte parsed file slot global).1.mpr
     (.inr ?_)⟩
   rw [name]
-  exact hidden ok m
+  exact (Bool.or_eq_true ..).mpr (.inl (hidden ok m))
 
 theorem audited {b : ByteArray} {l : Layout} {stripped : Bool} (ok : audit r b stripped = .ok l) :
     Entities.audit r b stripped = .ok l ∨
-    Entities.audit {r with arrayAnchor := .data} b stripped = .ok l := by
+    Entities.audit {r with arrayAnchor := .data} b stripped = .ok l ∨
+    Entities.audit {r with arrayAnchor := .header} b stripped = .ok l := by
   unfold audit at ok
   split at ok
   · cases ok
     exact .inl (by assumption)
   split at ok <;> try contradiction
+  split at ok
+  · cases ok
+    exact .inr (.inl (by assumption))
   split at ok <;> try contradiction
   cases ok
-  exact .inr (by assumption)
+  exact .inr (.inr (by assumption))
 
 end LinkReference.EmptyArrays

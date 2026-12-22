@@ -155,14 +155,14 @@ def segment (lld : Bool) (page word : Nat) (d : Decl) (os : List Output) : Heade
   let p := minField (·.pos.lma) os
   let backed := os.filter (!·.nobits)
   let load := d.kind == 1
+  let av := peak (os.map (·.align))
   let first := if lld && !load then (os.head?.map (·.pos.f)).getD 0
-    else if backed.isEmpty then v % page
+    else if backed.isEmpty then v % (if load then max page av else page)
     else if load && !lld then minField (fun o => o.pos.f - (o.pos.lma-p)) backed
     else minField (·.pos.f) backed
   let last := if lld && !load then
       (os.getLast?.map (fun o => o.pos.f + if o.nobits then 0 else o.size)).getD 0
     else peak (backed.map fun o => o.pos.f + o.size)
-  let av := peak (os.map (·.align))
   let rewind := if d.fileHdr then first else if d.table then first - 64 else 0
   let same := os.all (fun x => some (delta x) == os.head?.map delta)
   let top := peak (os.map fun o =>
@@ -174,15 +174,22 @@ def segment (lld : Bool) (page word : Nat) (d : Decl) (os : List Output) : Heade
 def tableHeader (base count : Nat) (d : Decl) : Header :=
   ⟨d.kind,d.flags,64,base+64,base+64,56*count,56*count,8⟩
 
-def headers (lld : Bool) (initial : List String) (ds : List Decl) (os : List Output) : List Header :=
-  let bundle := ds.indexed.map (fun (i,d) => (d,members lld ds i d initial os))
-  let hs := bundle.map (fun e => segment lld 4096 8 e.1 e.2)
+def bundles (lld : Bool) (initial : List String) (ds : List Decl) (os : List Output) :=
+  ds.indexed.map (fun (i,d) => (d,members lld ds i d initial os))
+
+/-- Resolve PT_PHDR after the writer has placed every LOAD, including
+a load reserved exclusively for the file and program headers. -/
+def withTable (count : Nat) (bundle : List (Decl × List Output)) (hs : List Header) :=
   let base := (hs.find? (fun h => h.kind == 1 && h.f == 0)).map (·.v)
   bundle.zipWith (fun e h => if e.1.kind == 6 && e.1.table && e.2.isEmpty then
-    tableHeader (base.getD 0) ds.length e.1 else h) hs
+    tableHeader (base.getD 0) count e.1 else h) hs
+
+def headers (lld : Bool) (initial : List String) (ds : List Decl) (os : List Output) : List Header :=
+  let bundle := bundles lld initial ds os
+  withTable ds.length bundle (bundle.map fun e => segment lld 4096 8 e.1 e.2)
 
 theorem count_headers (lld : Bool) (initial : List String) (ds : List Decl) (os : List Output) :
-    (headers lld initial ds os).length = ds.length := by simp [headers]
+    (headers lld initial ds os).length = ds.length := by simp [headers,withTable,bundles]
 
 theorem tableRoom (lld : Bool) (initial : List String) (ds : List Decl)
     (os : List Output) (i : Nat) (h : i < ds.length) :

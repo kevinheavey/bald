@@ -10,8 +10,13 @@ def require(ok, reason):
         raise AssertionError(reason)
 
 
-def run(*args, source=None, failure=None):
-    p = subprocess.run(args, input=source, text=True, capture_output=True, timeout=60)
+def run(*args, source=None, failure=None, timeout=60):
+    # Keep shared fixtures reproducible across distribution GCC defaults,
+    # including the expected program header counts. Property tests pass
+    # explicit protection flags, which take precedence over these defaults.
+    if source is not None and args[0] in ("gcc", "g++") and ("-c" in args or "-S" in args):
+        args = (args[0], "-fcf-protection=none", "-fno-stack-protector", "-U_FORTIFY_SOURCE", *args[1:])
+    p = subprocess.run(args, input=source, text=True, capture_output=True, timeout=timeout)
     if failure is not None:
         require(p.returncode > 0 and failure in p.stderr, (args, p.returncode, p.stdout, p.stderr))
     else:
@@ -51,6 +56,17 @@ def at(data, addr):
         if struct.unpack_from("<I", data, p)[0] == 1 and base <= addr < base + unpack(p+32):
             return unpack(p+8) + addr - base
     raise AssertionError(f"address {addr:#x} has no load")
+
+
+def named_sections(data, name):
+    shoff = struct.unpack_from("<Q", data, 40)[0]
+    count, strings = struct.unpack_from("<HH", data, 60)
+    names = struct.unpack_from("<Q", data, shoff+64*strings+24)[0]
+    for i in range(count):
+        header = shoff + 64*i
+        start = names + struct.unpack_from("<I", data, header)[0]
+        if data[start:data.index(0, start)] == name.encode():
+            yield header
 
 
 def rela_entries(image, sec, name):
@@ -97,3 +113,15 @@ def sym64(path):
         out.extend(struct.pack(">Q", offset+delta))
     out.extend(src[68+delta:])
     return out
+
+
+def static_producers(bald):
+    """Compare both native policies and worker counts to GNU ld."""
+    producers = {"gnu": ["ld.bfd"]}
+    if bald:
+        for flavor in ("ld.lld", "ld.bfd"):
+            for workers in (1, 4):
+                producers[f"{flavor}-{workers}"] = [
+                    bald, "--flavor", flavor, "--no-incremental", "--no-fork", f"--threads={workers}",
+                ]
+    return producers

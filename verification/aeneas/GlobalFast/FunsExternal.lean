@@ -11,6 +11,13 @@ def U16.Insts.CoreConvertTryFromU32TryFromIntError.try_from
     (n : Std.U32) :
     Result (core.result.Result Std.U16 core.num.error.TryFromIntError) := core.num.tryFromUScalar .U16 n
 
+/-- Model the checked conversion of the byte count and keep the
+original borrowed slice in place of its live, immutable pointer. -/
+def bald_global_name.NamePtr.impl.new
+    (bytes : Slice Std.U8) : Result (bald_global_name.NamePtr × Std.U32) :=
+  if bytes.val.length < 2^32 then ok (⟨bytes⟩,⟨BitVec.ofNat _ bytes.val.length⟩)
+  else fail .panic
+
 /-- The contract of NamePtr::new followed by get. The pointer
 stands for the borrowed bytes throughout the link. Reject a mismatched
 length. Validity of the underlying unsafe borrow is an input assumption. -/

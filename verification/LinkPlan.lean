@@ -34,6 +34,8 @@ structure Block where
   /-- Symbol-bearing NONE records can keep definitions alive without
   owning a field in the output. -/
   markers : List Ref
+  /-- A SHF_LINK_ORDER record follows the section named by sh_link. -/
+  linkOrder : Option Nat
   deriving DecidableEq
 
 structure Source where
@@ -41,6 +43,9 @@ structure Source where
   blocks : List Block
   roots : List Nat
   gc : Bool
+  /-- Script exclusions are separate from COMDAT losers. All original
+  blocks remain available for accounting. -/
+  excluded : List Nat := []
 
 structure Row where
   key : Nat
@@ -88,23 +93,41 @@ theorem invalidate {i : Input} {k : Nat} {r : Row}
 abbrev Resolve := Nat → Option Defn
 
 def belongs (s : Source) (b : Block) : Bool :=
-  decide (b.object ∈ select s.input ∧ b.id ∉ discarded s.input)
+  decide (b.object ∈ select s.input ∧ b.id ∉ discarded s.input ∧ b.id ∉ s.excluded)
 
 def selected (s : Source) : List Block := s.blocks.filter (belongs s)
+
+/-- A section normally points at the very same object as the input list.
+Avoid comparing all its definitions once per section. Equal copies still match. -/
+private def hasObject (os : List Object) (o : Object) : Bool :=
+  os.any fun x => withPtrEq x o (fun _ => decide (x = o)) (by simp_all)
+
+private theorem hasObject_eq (os : List Object) (o : Object) :
+    hasObject os o = decide (o ∈ os) := by
+  apply Bool.eq_iff_iff.mpr
+  simp [hasObject,withPtrEq]
 
 /-- Hold the archive selection and discarded group IDs outside the
 predicate. Looking them up for each block would rerun extraction. -/
 def selectBy (s : Source) (block : α → Block) (xs : List α) :=
   let os := select s.input
-  let removed := losers [] (os.flatMap Object.groups)
-  xs.filter fun x => decide ((block x).object ∈ os ∧ (block x).id ∉ removed)
+  let removed := losers [] (competing os)
+  xs.filter fun x => hasObject os (block x).object &&
+    decide ((block x).id ∉ removed ∧ (block x).id ∉ s.excluded)
 
 theorem selectBy_eq (s : Source) (block : α → Block) (xs : List α) :
-    selectBy s block xs = xs.filter (belongs s ∘ block) := rfl
+    selectBy s block xs = xs.filter (belongs s ∘ block) := by
+  apply List.filter_congr
+  intro x _
+  apply Bool.eq_iff_iff.mpr
+  rw [Bool.and_eq_true, hasObject_eq, decide_eq_true_eq, decide_eq_true_eq]
+  exact ⟨fun h => decide_eq_true h, fun h => of_decide_eq_true h⟩
 
 def selectedBlocks (s : Source) := selectBy s id s.blocks
 
-@[csimp] theorem selected_shared : selected = selectedBlocks := rfl
+@[csimp] theorem selected_shared : selected = selectedBlocks := by
+  funext s
+  exact (selectBy_eq s id s.blocks).symm
 
 /-- Code keeps its frame description. Merely describing a function
 does not make that function reachable. -/
@@ -121,15 +144,28 @@ def referenceEdges (s : Source) (r : Resolve) : List (Nat × Nat) :=
 any symbol or relocation between the group members. -/
 def groupEdges (s : Source) : List (Nat × Nat) :=
   (selected s).flatMap fun b =>
-    (b.object.groups.filter fun g => g.sections.contains b.id).flatMap fun g =>
+    (b.object.sectionGroups.filter fun g => g.sections.contains b.id).flatMap fun g =>
       g.sections.map fun id => (b.id,id)
 
 def markerEdges (s : Source) (r : Resolve) : List (Nat × Nat) :=
   (selected s).flatMap fun b =>
     b.markers.filterMap fun m => (r m.key).map fun d => (b.id,d.sectionId)
 
+def orderedEdges (s : Source) : List (Nat × Nat) :=
+  (selected s).filterMap fun b => b.linkOrder.map (·,b.id)
+
 def edges (s : Source) (r : Resolve) :=
-  referenceEdges s r ++ (markerEdges s r ++ groupEdges s)
+  referenceEdges s r ++ (markerEdges s r ++ (groupEdges s ++ orderedEdges s))
+
+theorem ordered_edge {s : Source} {x y : Nat} :
+    (x,y) ∈ orderedEdges s ↔ ∃ b ∈ selected s, b.linkOrder = some x ∧ b.id = y := by
+  simp only [orderedEdges,List.mem_filterMap,Option.map_eq_some_iff,Prod.mk.injEq]
+  constructor
+  · rintro ⟨b,mem,_,link,rfl,row⟩
+    exact ⟨b,mem,link,row⟩
+  · rintro ⟨b,mem,link,row⟩
+    exact ⟨b,mem,x,link,rfl,row⟩
+
 
 theorem marker_edge {s : Source} {r : Resolve} {x y : Nat} :
     (x,y) ∈ markerEdges s r ↔
@@ -140,7 +176,7 @@ theorem marker_edge {s : Source} {r : Resolve} {x y : Nat} :
 
 theorem group_edge {s : Source} {x y : Nat} :
     (x,y) ∈ groupEdges s ↔
-      ∃ b ∈ selected s, ∃ g ∈ b.object.groups, b.id ∈ g.sections ∧ b.id = x ∧ y ∈ g.sections := by
+      ∃ b ∈ selected s, ∃ g ∈ b.object.sectionGroups, b.id ∈ g.sections ∧ b.id = x ∧ y ∈ g.sections := by
   simp only [groupEdges,List.mem_flatMap,List.mem_filter,List.contains_iff_mem,List.mem_map,Prod.mk.injEq]
   constructor
   · rintro ⟨b,mem,g,⟨group,source⟩,id,member,eq,rfl⟩
@@ -177,12 +213,20 @@ def keptBlocks (s : Source) (r : Resolve) := keptBy s r id s.blocks
 @[csimp] theorem kept_shared : kept = keptBlocks := rfl
 
 theorem kept_sibling {s : Source} {r : Resolve} {b c : Block} {g : Group}
-    (keptB : b ∈ kept s r) (chosen : c ∈ selected s) (group : g ∈ b.object.groups)
+    (keptB : b ∈ kept s r) (chosen : c ∈ selected s) (group : g ∈ b.object.sectionGroups)
     (member : b.id ∈ g.sections) (sibling : c.id ∈ g.sections) : c ∈ kept s r := by
   simp [kept,reachable,live_exact] at keptB ⊢
   refine ⟨chosen,keptB.2.imp_right fun path => .step path ?_⟩
-  exact List.mem_append_right _ (List.mem_append_right _
-    (group_edge.mpr ⟨b,keptB.1,g,group,member,rfl,sibling⟩))
+  exact List.mem_append_right _ (List.mem_append_right _ (List.mem_append_left _
+    (group_edge.mpr ⟨b,keptB.1,g,group,member,rfl,sibling⟩)))
+
+theorem kept_ordered {s : Source} {r : Resolve} {b c : Block}
+    (keptB : b ∈ kept s r) (chosen : c ∈ selected s) (link : c.linkOrder = some b.id) :
+    c ∈ kept s r := by
+  simp [kept,reachable,live_exact] at keptB ⊢
+  refine ⟨chosen,keptB.2.imp_right fun path => .step path ?_⟩
+  exact List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _
+    (ordered_edge.mpr ⟨c,chosen,link,rfl⟩)))
 
 theorem kept_marker {s : Source} {r : Resolve} {b c : Block} {m : Ref} {d : Defn}
     (keptB : b ∈ kept s r) (chosen : c ∈ selected s)
@@ -196,7 +240,7 @@ theorem kept_marker {s : Source} {r : Resolve} {b c : Block} {m : Ref} {d : Defn
 theorem kept_exact (s : Source) (c : Cache) (b : Block) :
     b ∈ kept s (cached s.input c) ↔
     b ∈ s.blocks ∧ b.object ∈ select s.input ∧ b.id ∉ discarded s.input ∧
-      (s.gc = false ∨ Reach s.roots (edges s (lookup s.input)) b.id) := by
+      b.id ∉ s.excluded ∧ (s.gc = false ∨ Reach s.roots (edges s (lookup s.input)) b.id) := by
   rw [cached_exact]
   simp [kept, selected, belongs, reachable, live_exact, and_assoc, and_left_comm, and_comm]
 

@@ -34,11 +34,11 @@ private theorem vector {ps : List Part} {n : Nat} (aligned : n % 8 = 0)
       obtain ⟨rfl,tail⟩ := List.cons.inj eq
       exact List.mem_cons_of_mem _ (by simpa [Nat.add_assoc] using next.2 xs p ys tail)
 
-private theorem width {g : Packing.Group} (whole : ∀ p ∈ g.parts, Whole p) : g.align = 8 := by
+private theorem width {g : Packing.Group} (whole : ∀ p ∈ g.parts, Whole p) : 8 ∣ g.align := by
   have lower := Group.alignment (g := g) (p := g.first) List.mem_cons_self
   rw [(whole _ List.mem_cons_self).1] at lower
-  have upper : g.align ≤ 8 := by
-    unfold Group.align
+  have upper : g.natural ≤ 8 := by
+    unfold Group.natural
     generalize g.parts = ps at whole ⊢
     induction ps with
     | nil => decide
@@ -47,11 +47,31 @@ private theorem width {g : Packing.Group} (whole : ∀ p ∈ g.parts, Whole p) :
       rw [List.foldr_cons,align]
       have bound := ih rest
       omega
-  omega
+  by_cases big : 3 ≤ g.exponent
+  · rw [Group.align,Nat.max_eq_left (Nat.le_trans upper
+      (show 2^3 ≤ 2^g.exponent from Nat.pow_le_pow_right (by decide) big))]
+    exact Nat.pow_dvd_pow 2 big
+  have lim := Nat.pow_le_pow_right (n := 2) (by decide) (show g.exponent ≤ 3 by omega)
+  have eq : g.align = 8 := by unfold Group.align at *; omega
+  rw [eq]; exact Nat.dvd_refl _
 
 variable {r : Request} {j : Job} {h : OutputSection}
 
-theorem dense (ok : prepare r = .ok j) (plain : j.options.script = none)
+private theorem no_gaps (ps : List Part) (n : Nat) {ds : List Nat} (zero : ds.all (· == 0)) :
+    finish n ps ds = finish n ps [] ∧ Packing.place n ps ds = Packing.place n ps [] := by
+  have step (xs : List Nat) (h : xs.all (· == 0)) :
+      xs.headD 0 = 0 ∧ xs.tail.all (· == 0) := by
+    cases xs with
+    | nil => simp
+    | cons => simpa using h
+  induction ps generalizing n ds with
+  | nil => simp only [finish,Packing.place,(step ds zero).1,List.headD_nil,and_self]
+  | cons p ps ih =>
+    obtain ⟨a,b⟩ := step ds zero
+    simp only [finish,Packing.place,a,List.headD_nil,List.tail_nil,Nat.add_zero]
+    exact ⟨(ih _ b).1,congrArg (_ :: ·) (ih _ b).2⟩
+
+theorem dense (ok : prepare r = .ok j)
     (mem : h ∈ outputs j) (array : h.row.array.isSome) :
     let ps := h.placed.group.parts
     h.row.size = (ps.map Part.size).sum ∧
@@ -60,29 +80,29 @@ theorem dense (ok : prepare r = .ok j) (plain : j.options.script = none)
   have plan : h.placed.group ∈ (design j).groups := by
     rw [← output_groups]
     exact List.mem_map_of_mem mem
-  have ordinaryPlan := plan
-  simp only [design,proposed,plain,ordinary] at ordinaryPlan
-  obtain ⟨padding,first,all⟩ := group ((List.mergeSort_perm _ _).mem_iff.mp ordinaryPlan)
+  obtain ⟨k,family⟩ := Option.isSome_iff_exists.mp array
+  obtain ⟨padding,_,all⟩ := typed ok plan List.mem_cons_self family
   have whole : ∀ p ∈ h.placed.group.parts, Whole p := by
     intro p m
     have live : p ∈ j.parts :=
       (design j).perm.mem_iff.mp (List.mem_flatMap.mpr ⟨_,plan,m⟩)
     have isArray : (LinkArrays.family p.name).isSome := by
-      rw [← canonical,all p m,first,canonical]
-      exact array
+      exact Option.isSome_iff_exists.mpr ⟨k,all p m⟩
     obtain ⟨_,_,_,_,origins⟩ := prepared ok
     rcases origins p live with ⟨_,_,rfl⟩ | ⟨_,_,_,_,origin⟩
-    · contradiction
+    · simp only [commonPart] at isArray
+      split at isArray <;> contradiction
     obtain ⟨_,_,_,size,align,_⟩ := source origin (.inr isArray)
     exact ⟨align,size⟩
   have base := (begins (output_mem mem).2).2
-  rw [width whole] at base
-  obtain ⟨size,pieces⟩ := vector base whole
-  simp only [OutputSection.row,Placed.stop,Placed.pieces,padding,size,Nat.add_sub_cancel_left,true_and]
+  have aligned := Nat.mod_eq_zero_of_dvd (Nat.dvd_trans (width whole) (Nat.dvd_of_mod_eq_zero base))
+  obtain ⟨size,pieces⟩ := vector aligned whole
+  obtain ⟨endEq,piecesEq⟩ := no_gaps h.placed.group.parts h.placed.addr padding
+  simp only [OutputSection.row,Placed.stop,Placed.pieces,endEq,piecesEq,size,Nat.add_sub_cancel_left,true_and]
   exact pieces
 
-theorem callback {p : Part} {inputs idx b f s} {pos : Nat} {l : Layout} {out : ByteArray}
-    (src : Origin inputs p idx b f s) (array : LinkArrays.isArray s.kind)
+theorem callback_at {p : Part} {inputs idx b f s} {pos : Nat} {l : Layout} {out : ByteArray}
+    (src : Origin inputs p idx b f s) (array : LinkArrays.isArray s.kind ∨ (LinkArrays.family p.name).isSome)
     (scope : Supported j) (file : SectionBounds.Loaded j l out)
     (live : p.block ∈ kept j.source (oracle j.source.input))
     (slot : pos ∈ rowOffsets f s) (kind : number b (pos+8) 4 = 1)
@@ -92,9 +112,9 @@ theorem callback {p : Part} {inputs idx b f s} {pos : Nat} {l : Layout} {out : B
       let k := if sym.binding = 0 then localKey idx i else key sym.name
       let addr := ((lookup j.source.input k).map (target l)).getD 0
       let addend := signed64 (number b (pos+16) 8)
-      memory out ((atId l p.block.id).address + number b pos 8) 8 =
+      memory out ((atId l p.block.id).address + LinkLegacy.destination b f s pos) 8 =
         (Relr.octets 8 (Form.wide.bits ((addr : Int) + addend))).map some := by
-  obtain ⟨_,_,_,_,_,_,init⟩ := source src (.inl array)
+  obtain ⟨_,_,_,_,_,_,init⟩ := source src array
   obtain ⟨_,_,rs,complete,rows⟩ := exact_rows src init
   have active : pos ∈ activeRows b s (rowOffsets f s) :=
     List.mem_filter.mpr ⟨slot,by simp [skipRow,kind]⟩
@@ -117,5 +137,22 @@ theorem callback {p : Part} {inputs idx b f s} {pos : Nat} {l : Layout} {out : B
   simpa [LinkPlan.place,ty,owner,offset,operand,addend,targetFor,Kind.isSize,Kind.form,Form.width,
     Field.write,Field.width,Field.expression,Field.base,Relr.FileHistory.word,Relr.order,lookup_oracle]
     using bytes
+
+theorem callback {p : Part} {inputs idx b f s} {pos : Nat} {l : Layout} {out : ByteArray}
+    (src : Origin inputs p idx b f s) (array : LinkArrays.isArray s.kind)
+    (scope : Supported j) (file : SectionBounds.Loaded j l out)
+    (live : p.block ∈ kept j.source (oracle j.source.input))
+    (slot : pos ∈ rowOffsets f s) (kind : number b (pos+8) 4 = 1)
+    (index : number b (pos+12) 4 ≠ 0) :
+    let i := number b (pos+12) 4
+    ∃ sym, f.symbols[i]? = some sym ∧
+      let k := if sym.binding = 0 then localKey idx i else key sym.name
+      let addr := ((lookup j.source.input k).map (target l)).getD 0
+      let addend := signed64 (number b (pos+16) 8)
+      memory out ((atId l p.block.id).address + number b pos 8) 8 =
+        (Relr.octets 8 (Form.wide.bits ((addr : Int) + addend))).map some := by
+  have ne : s.kind ≠ 1 := by intro h; simp [h,LinkArrays.isArray] at array
+  simpa [LinkLegacy.destination,LinkLegacy.reversed,ne] using
+    callback_at src (.inl array) scope file live slot kind index
 
 end LinkReference.Arrays

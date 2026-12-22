@@ -29,7 +29,7 @@ theorem zero_fallback (ok : prepare r = .ok j) (host : InMemory r)
     (host ms archive b (List.mem_iff_getElem?.mpr ⟨idx,src.1⟩)) real zero
   refine ⟨ms,p,idx,b,f,sec,pos,s,spelling,archive,mem,src,atPos,row,by rwa [row.1],same,?_⟩
   intro q u miss
-  have sh : s.shndx = 0#u32 := UScalar.eq_of_val_eq same.sect
+  have sh : s.shndx = 0#u32 := UScalar.eq_of_val_eq (same.sect.zero.mpr rfl)
   have loc : bindOf s = 0#u8 := UScalar.eq_of_val_eq same.header.1
   have tagEq : tag s = 0#u8 := UScalar.eq_of_val_eq same.header.2.1
   have ord : Ordinary s := by unfold Ordinary; rw [sh,tagEq]; decide

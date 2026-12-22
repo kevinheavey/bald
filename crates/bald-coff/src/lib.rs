@@ -230,6 +230,11 @@ impl<'a> ParsedHeaders<'a> {
         let symbol_records = &data[symtab..symbol_end];
         let string_table_off = symbol_end;
         let has_long_section_name = sections.iter().any(|section| section.name[0] == b'/');
+        // The string table follows the symbol table: without one, offset 0
+        // would read the file header as names.
+        if has_long_section_name && symtab == 0 {
+            bail!("{name}: long section name without a COFF symbol and string table");
+        }
         let string_table_end = if nsym != 0 || symtab != 0 || has_long_section_name {
             let size = bald_binary_read::read_u32_le(data, string_table_off)
                 .with_context(|| format!("{name}: missing COFF string-table header"))? as usize;

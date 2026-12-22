@@ -86,7 +86,7 @@ theorem points_to (ok : prepare r = .ok j) (file : Implements j l out)
     (frame : part.block.unwind) (mem : part ∈ j.parts) (slot : p ∈ rowOffsets f s) :
     ∃ n sym text len q, Entry b f s n p sym text len ∧
       q ∈ j.parts ∧ Origin (r.regular ++ ms) q idx b f text ∧
-      q.block.id = idx*65536 + sym.sect ∧ number b (p+16) 8 + len ≤ q.size ∧
+      q.block.id = sym.sect + LinkIndex.stride * idx ∧ number b (p+16) 8 + len ≤ q.size ∧
       let base := atId l part.block.id
       mapRange (segments out) out.size (base.address+(n+8)) 4 = some (base.file+(n+8)) ∧
       pc out base (n+8) = (atId l q.block.id).address + (number b (p+16) 8 : Int) := by
@@ -117,7 +117,7 @@ theorem points_to (ok : prepare r = .ok j) (file : Implements j l out)
   cases found
   have binding : sym.binding = 0 := by simp [Objects.Symbol.binding,info]
   rw [ite_eq_left binding] at named
-  rw [pos] at off
+  simp [LinkLegacy.destination,code,pos] at off
   rw [code] at read
   have rel : a.kind = .pc32 := by simpa [kindOf,pure,Except.pure] using read.symm
   let key := localKey idx (number b (p+12) 4)
@@ -144,10 +144,7 @@ theorem points_to (ok : prepare r = .ok j) (file : Implements j l out)
   constructor
   · simp only [place,owner,off,Field.width,rel] at reach
     exact reach
-  have high : (atId l q.block.id).address + q.size < 2^47 := by
-    obtain ⟨h,load,ty,_,_,house,_⟩ := file.1.2.2.2.2 q m
-    obtain ⟨_,fileSize,addr,_⟩ := (file.1.2.2.1 h load).2.2.2 ty
-    split at house <;> omega
+  have high := file.1.extent m
   have plus : a.addend = (number b (p+16) 8 : Int) := add.trans (offset_eq small)
   rw [lookup_oracle] at win
   change oracle j.source.input (localKey idx (number b (p+12) 4)) = _ at win
@@ -201,6 +198,7 @@ theorem preserved (ok : prepare r = .ok j) (file : Implements j l out)
     obtain ⟨_,_,_,off,rel,_⟩ := actual
     rw [code] at rel
     have pc32 : a.kind = .pc32 := by simpa [kindOf,pure,Except.pure] using rel.symm
+    simp [LinkLegacy.destination,code] at off
     have outside := plain pos included
     simp only [coversByte,off,pc32,Kind.form,Form.width,decide_eq_true_eq]
     omega

@@ -77,6 +77,16 @@ theorem literal_byte (safe : Safe j es) (file : SectionBounds.Loaded (lower j es
   rw [one] at stored
   simpa [memory] using stored
 
+/-- Subdivision cannot separate two entries of a relocation-bearing table. -/
+theorem relocated_whole {idx input f sec id rs} (safe : Safe j es)
+    (rows : Rows idx input f sec id rs) (mem : a ∈ rs)
+    (live : a ∈ sites j.source (oracle j.source.input)) : divided es id = false := by
+  obtain ⟨_,_,record⟩ := rows.record mem
+  apply Bool.eq_false_iff.mpr
+  intro cut
+  rw [← record.owner] at cut
+  exact record.nonliteral (((safe.2.2.2.2.1 a live).1.1 cut).1)
+
 theorem original {r : Request} (preparedJob : prepare r = .ok j)
     (safe : Safe j es) (file : SectionBounds.Loaded (lower j es) l out)
     {inputs p idx b f s} (src : Origin inputs p idx b f s) (mem : p ∈ j.parts)
@@ -86,9 +96,9 @@ theorem original {r : Request} (preparedJob : prepare r = .ok j)
       loadedByte (segments out) (bytes out) ((atId l e.id).address + (i-e.span.start)) =
         some (bytes b (s.start+i)) := by
   have allowed := (attributes src).flags
-  simp only [flagsOk,bne_iff_ne.mpr merge,Bool.not_true,Bool.false_or,Bool.and_eq_true,
-    Bool.or_eq_true,Bool.not_eq_true',beq_iff_eq, List.isEmpty_iff,decide_eq_true_eq] at allowed
-  obtain ⟨_,⟨⟨⟨⟨⟨_,kind⟩,_⟩,_⟩,empty⟩,_⟩⟩ := allowed
+  simp only [flagsOk,validFlags,bne_iff_ne.mpr merge,Bool.true_or,Bool.not_true,Bool.false_or,Bool.and_eq_true,
+    Bool.or_eq_true,Bool.not_eq_true',beq_iff_eq,List.isEmpty_iff,decide_eq_true_eq] at allowed
+  obtain ⟨_,⟨⟨⟨⟨_,kind⟩,_⟩,_⟩,_⟩⟩ := allowed
   have init : p.zeroFill = false := by
     have type := src.2.2.2.2.2.2.1
     cases h : p.zeroFill <;> simp [kind,h] at type ⊢
@@ -96,7 +106,12 @@ theorem original {r : Request} (preparedJob : prepare r = .ok j)
   have live := List.mem_map_of_mem (f := Part.block) mem
   rw [blocks] at live
   obtain ⟨_,extent,rs,fill,rows⟩ := exact_rows src init
-  have no : rs = [] := List.length_eq_zero_iff.mp (by simpa [activeRows,rowOffsets,empty] using rows.2.1)
+  have no : rs = [] := by
+    apply List.eq_nil_iff_forall_not_mem.mpr
+    intro a m
+    have active : a ∈ sites j.source (oracle j.source.input) :=
+      List.mem_flatMap.mpr ⟨p.block,live,by rw [fill]; exact List.mem_append_left _ m⟩
+    exact Bool.false_ne_true ((relocated_whole safe rows m active).symm.trans cut)
   have site : literal b s p.block.id i ∈ sites j.source (oracle j.source.input) := by
     refine List.mem_flatMap.mpr ⟨p.block,live,?_⟩
     rw [fill,no,completeSites]

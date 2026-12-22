@@ -56,22 +56,28 @@ theorem discarded (wide : Bool) (dead : swept c id = true) :
     symbol_flags.DISCARDED,symbol_flags.TLS,zeroMul,SymbolValue.impl.ZERO,SymbolValue.impl.resolved_value,
     smallLimit,mul]
 
-/-- Modes for which no TLS or fragment lookup is needed. A weak
-declaration without a section uses the unbound-import bit. -/
-inductive Static (c : FileSymbolContext) (obj : ObjectFile) (i : Std.Usize) : Definition → Std.U64 → Std.U8 → Prop
-  | placed {d v} : v ≠ 0#u64 → Static c obj i d v 0#u8
-  | absolute (v sz ty flag) : Static c obj i (.Absolute v sz ty flag) 0#u64 0#u8
-  | common (sz align) : Static c obj i (.Common sz align) 0#u64 0#u8
-  | linker : Static c obj i .LinkerDefined 0#u64 0#u8
+/-- Modes for which no TLS or fragment lookup is needed. A zero-valued
+weak import checks the use-site placement. A zero-valued section
+definition checks the winning file instead. -/
+inductive Static (c : FileSymbolContext) (obj : ObjectFile) (f i : Std.Usize) : Definition → Std.U64 → Std.U8 → Prop
+  | placed {d v} : v ≠ 0#u64 → Static c obj f i d v 0#u8
+  | absolute (v sz ty flag) : Static c obj f i (.Absolute v sz ty flag) 0#u64 0#u8
+  | common (sz align) : Static c obj f i (.Common sz align) 0#u64 0#u8
+  | linker : Static c obj f i .LinkerDefined 0#u64 0#u8
   | winner {d : InputSymbolId} {o : ObjectFile} :
       c.files.val[(UScalar.cast .Usize d.file).val]? = some o →
       ObjectFile.impl.sym_real_section o (UScalar.cast .Usize d.sym) = ok none →
-      Static c obj i (.Section d) 0#u64 0#u8
+      Static c obj f i (.Section d) 0#u64 0#u8
   | placedZero {d : InputSymbolId} {dropped : Bool} :
-      discarded_global c obj 0#usize i (.Section d) = ok dropped →
-      Static c obj i (.Section d) 0#u64 (if dropped then 2#u8 else 0#u8)
-  | weak : ObjectFile.impl.sym_real_section obj i = ok none →
-      Static c obj i .WeakUndef 0#u64 64#u8
+      discarded_global c obj f i (.Section d) = ok dropped →
+      Static c obj f i (.Section d) 0#u64 (if dropped then 2#u8 else 0#u8)
+  | weakZero {dropped : Bool} :
+      discarded_global c obj f i .WeakUndef = ok dropped →
+      Static c obj f i .WeakUndef 0#u64 (if dropped then 66#u8 else 64#u8)
+
+theorem Static.weak (no : ObjectFile.impl.sym_real_section obj i = ok none) :
+    Static c obj f i .WeakUndef 0#u64 64#u8 :=
+  .weakZero (dropped := false) (by simp [discarded_global,no])
 
 /-- The x86-64 wide-address bit is possible only for a nonzero
 value. Such an ordinary static symbol has no other flag set. -/
@@ -79,7 +85,7 @@ def wideFlag (wide : Bool) (v : Std.U64) (base : Std.U8) :=
   if wide ∧ 0x7f000000 ≤ v.val then 32#u8 else base
 
 theorem assign (wide : Bool) {flags : Std.U8} (live : Live c id g v) (plain : ty ≠ 6#u8)
-    (normal : Static c obj i g.def v flags) :
+    (normal : Static c obj f i g.def v flags) :
     global_slot wide false c (f,obj) i id (ty,false) = ok (v,wideFlag wide v flags) := by
   obtain ⟨q,div,val⟩ := UScalar.div_spec (index id) (y := 64#usize) (by decide)
   simp only [global_slot,GlobalId.impl.index, show UScalar.cast .Usize id = index id from rfl,
@@ -103,15 +109,11 @@ theorem assign (wide : Bool) {flags : Std.U8} (live : Live c id g v) (plain : ty
     simp at hit
     cases wide <;> simp [discarded_global,FileId.impl.index,SymbolId.impl.index,Slice.index_usize,hit,no,
       zeroMul]
-  | @placedZero d dropped checked =>
-    change discarded_global c obj f i (.Section d) = ok dropped at checked
+  | @placedZero _ dropped checked | @weakZero dropped checked =>
     have mul : (1#u8 * 2#u8 : Result Std.U8) = ok 2#u8 := by
       change UScalar.tryMk .U8 (1 * 2) = _
       rfl
-    cases wide <;> cases dropped <;> simp [checked,zeroMul,mul]
-  | weak no =>
-    cases wide <;> simp [discarded_global,no,
-      symbol_flags.UNBOUND_IMPORT,zeroMul]
+    cases wide <;> cases dropped <;> simp [checked,zeroMul,mul,symbol_flags.UNBOUND_IMPORT] <;> decide
 
 open Slots.bald_layout_placement
 

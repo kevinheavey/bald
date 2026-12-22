@@ -58,6 +58,22 @@ impl TopologySnapshot {
         }
     }
 
+    /// On a quiet hybrid host, place a single link with an explicit limit.
+    /// Require the full online CPU set and room even if every fast core has SMT.
+    #[cfg(target_os = "linux")]
+    pub fn prefer_performance_cores_for_limit(workers: usize) {
+        if !bald_execution::embedded()
+            && bald_cache_domain::quiet(2)
+            && let Ok(list) = std::fs::read_to_string("/sys/devices/system/cpu/online")
+            && let Some(online) = parse_cpu_list(&list)
+            && let Some(current) = CpuMask::current()
+            && full_capacity(&current, &online, cpu_budget()).is_some_and(|n| n.get() == current.count())
+        {
+            bald_exiting::register_linking();
+            Self::prefer_performance_cores_for_pool(workers.saturating_mul(2));
+        }
+    }
+
     /// A one-shot ELF link with a preselected pool skips the normal placement
     /// in the pool builder. Keep every worker runnable when preferring the
     /// performance cores. Large links that asked for both core types keep them.
@@ -65,7 +81,7 @@ impl TopologySnapshot {
     /// They finish sooner sharing the full mask. Discount previous teardowns
     /// when checking for other work, as for cache-domain placement.
     #[cfg(target_os = "linux")]
-    pub fn prefer_performance_cores_for_pool(workers: usize) {
+    pub fn prefer_performance_cores_for_pool(minimum: usize) {
         if !bald_execution::embedded()
             && !EFFICIENCY_CORES_WELCOME.load(std::sync::atomic::Ordering::Relaxed)
             && linux_hybrid_host()
@@ -74,7 +90,7 @@ impl TopologySnapshot {
             && let Some(leaving) = bald_exiting::tearing_down()
             && bald_cache_domain::quiet(current.count() / 4 + leaving)
         {
-            place_performance_cores(current, workers);
+            place_performance_cores(current, minimum);
         }
     }
 
@@ -578,11 +594,11 @@ fn distinct_core_mask(
 /// A machine-wide link count cannot tell which links share a smaller mask.
 #[cfg(target_os = "linux")]
 pub fn unrestricted_performance_cpus() -> Option<NonZeroUsize> {
-    performance_capacity(&CpuMask::current()?, &performance_cpu_mask()?, cpu_budget())
+    full_capacity(&CpuMask::current()?, &performance_cpu_mask()?, cpu_budget())
 }
 
 #[cfg(target_os = "linux")]
-fn performance_capacity(current: &CpuMask, preferred: &CpuMask, quota: NonZeroUsize) -> Option<NonZeroUsize> {
+fn full_capacity(current: &CpuMask, preferred: &CpuMask, quota: NonZeroUsize) -> Option<NonZeroUsize> {
     let cores = preferred.count();
     if cores > quota.get() || !preferred.is_subset_of(current) {
         return None;
@@ -908,10 +924,12 @@ mod tests {
     }
     #[cfg(target_os = "linux")]
     #[test]
-    fn performance_capacity_requires_all_the_performance_cpus() {
+    fn full_capacity_requires_every_cpu_and_enough_quota() {
         let preferred = mask(&[0, 1, 2, 3]);
-        let capacity = |allowed, quota| performance_capacity(&mask(allowed), &preferred, count(quota));
+        let capacity = |allowed, quota| full_capacity(&mask(allowed), &preferred, count(quota));
         assert_eq!(capacity(&[0, 1, 2, 3, 4, 5], 8), Some(count(4)));
+        let host = mask(&[0, 1, 2, 3, 4, 5]);
+        assert_eq!(full_capacity(&host, &host, count(4)), None);
         assert_eq!(capacity(&[0, 1, 2, 3], 4), Some(count(4)));
         assert_eq!(capacity(&[0, 1, 2, 3], 2), None);
         assert_eq!(capacity(&[1, 2, 4, 5], 8), None);

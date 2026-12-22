@@ -1,4 +1,5 @@
 import LinkBindingRepair
+import LinkPlanIndex
 import RelrByteStore
 
 /-!
@@ -13,6 +14,11 @@ open LinkPlan LinkLayout LinkResolve Relr Relr.Elf Relr.Store
 Only the source and the placement decide which fields to observe. -/
 def observed (s : Source) (l : Layout) (b : ByteArray) : Output :=
   ⟨l, b.size, plan s l (oracle s.input), bytes b⟩
+
+private def indexedObservation (s : Source) (l : Layout) (b : ByteArray) : Output :=
+  ⟨l, b.size, plan s l (oracleTable s.input).find, bytes b⟩
+
+@[csimp] theorem observed_indexed : observed = indexedObservation := rfl
 
 def ValidAt (s : Source) (l : Layout) (b : ByteArray) : Prop :=
   Correct s (observed s l b)
@@ -33,7 +39,7 @@ theorem validateAt_iff (s : Source) (l : Layout) (b : ByteArray) :
 constructs the writes. No reads of the new fields or output oracle. -/
 def emit (s : Source) (l : Layout) (base : ByteArray) : Option ByteArray := do
   guard (valid s.input && covered s l)
-  let fs := plan s l (lookup s.input)
+  let fs := plan s l (winners s.input).find
   guard (Allowed base.size fs)
   ByteStore.batch base (fs.map Field.write)
 
@@ -55,7 +61,7 @@ theorem emission :
   by_cases legal : valid s.input && covered s l
   · obtain ⟨v,c⟩ := (Bool.and_eq_true _ _).mp legal
     by_cases fits : Allowed base.size (plan s l (oracle s.input)) <;>
-      simp [emit,lookup_oracle,guard,failure,Feasible,← valid_exact,v,c,fits]
+      simp [emit,winners,lookup_oracle,guard,failure,Feasible,← valid_exact,v,c,fits]
   · rw [Bool.and_eq_true] at legal
     simp only [Feasible,← valid_exact,← and_assoc]
     unfold emit

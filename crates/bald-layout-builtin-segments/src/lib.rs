@@ -917,7 +917,10 @@ fn insert_relro(
     let now = bald_layout_insert_contract::relro_now(arch, now);
     !(section.flags & SHF_TLS != 0 && section.is_nobits())
         && (now || eager_ppc64_plt || !section.inputs.lazy_binding_slots())
-        && bald_layout_insert_contract::relro_position(arch, now, insert_position(script, section, outsecs, arch))
+        && (bald_layout_insert_contract::relro_position(arch, now, insert_position(script, section, outsecs, arch))
+            // GNU's ppc64 `.got : ALIGN(256) { *(.got .toc) }` collects the
+            // TOC ahead of DATA_SEGMENT_RELRO_END, within reach of `.TOC.`.
+            || arch.is_ppc64() && section.name.as_ref() == b".toc" && section.script_index().is_none())
 }
 fn insert_data_base(
     outsecs: &[OutputSection],
