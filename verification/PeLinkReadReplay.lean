@@ -57,7 +57,6 @@ def main (args : List String) : IO UInt32 := do
   let out ← IO.getStdout
   let mut code := 0
   for path in args do
-    match readInput path (← IO.FS.readBinFile path) with
-    | .ok input => print out input
-    | .error e => IO.eprintln e; code := 1
+    try print out (← readInput path (← IO.FS.readBinFile path))
+    catch e => IO.eprintln e; code := 1
   return code

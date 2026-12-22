@@ -1,11 +1,13 @@
 import LinkReferenceReader
 import SystemLink
 import LinkStaticLower
+import CoreLinkArchive
 
 /-! Links with a dynamic loader, and static PIEs. Read a job's settings
 and inputs for the SystemLink stages, which know no file names, options
 or output profiles. -/
 namespace LinkReference.System
+open CoreLink (Disk)
 open Command (Job)
 open SystemLink (Input Options)
 
@@ -78,16 +80,10 @@ def settings [Disk m] (j : Job) : m Options := do
     origin := out.loader.origin}
 
 private def openArchive [Disk m] (path : String) (b : ByteArray) (whole : Bool) : m Input := do
-  let dir := ((System.FilePath.mk path).parent.getD ".").toString
   let mut files := #[]
-  for x in ← Disk.lift (SystemLink.archive path b) do
-    let (name,data) ← match x with
-      | .bytes name data => pure (s!"{path}({name})",data)
-      | .external file =>
-        let full := if file.startsWith "/" then file else s!"{dir}/{file}"
-        pure (full,← Disk.read full)
+  for x in ← CoreLink.Archive.load path b do
     -- Archives can hold files for other tools, such as Rust metadata.
-    if SystemLink.isElf data then files := files.push (← Disk.lift (SystemLink.ObjectFile.read name data))
+    if SystemLink.isElf x.data then files := files.push (← Disk.lift (SystemLink.ObjectFile.read x.path x.data))
   return .archive files whole
 
 mutual
@@ -102,7 +98,7 @@ private def openInput [Disk m] : ScriptSource.Argument → m Input
         let name := if mode.searched then (System.FilePath.mk path).fileName.getD path else path
         return .shared (← Disk.lift (SystemLink.SharedFile.read path (SystemLink.named name) b)) mode.asNeeded
       return .object (← Disk.lift (SystemLink.ObjectFile.read path b))
-    if isArchive b || Thin.magic b then return ← openArchive path b mode.whole
+    if CoreLink.Archive.recognizes b then return ← openArchive path b mode.whole
     Disk.fail s!"{path}: unknown file format"
 private def openInputs [Disk m] : List ScriptSource.Argument → m (List Input)
   | [] => return []
@@ -120,9 +116,9 @@ def suits [Disk m] (j : Job) : m Bool := do
   for (path,_) in ScriptSource.filesOf src.files do
     let b ← Disk.read path
     let objects ←
-      if isArchive b then Disk.lift do
-        return (← SystemLink.archive path b).filterMap fun | .bytes _ data => some data | .external _ => none
-      else pure #[b]
+      if CoreLink.Archive.isRegular b then Disk.lift do
+        return (← CoreLink.Archive.read b).filterMap (·.data)
+      else pure [b]
     if objects.any fun b => SystemLink.isElf b && StaticLower.needed [b] true then return true
   return false
 

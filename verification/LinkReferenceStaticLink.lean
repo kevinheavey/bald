@@ -27,6 +27,7 @@ import LinkReferenceScriptOrigins
 /-! Links without a dynamic loader: static executables on every
 supported machine and static PIEs on x86-64. -/
 namespace LinkReference.StaticLink
+open CoreLink (Disk)
 open LinkObjects Command
 open ScriptSource (Argument)
 

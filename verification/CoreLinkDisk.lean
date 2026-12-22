@@ -1,7 +1,9 @@
+import CoreLink
+
 /-! File access for the read stage. The command runs in IO. A Snapshot
 runs the same code on a fixed set of files, which makes a whole link a
 function that theorems can mention. -/
-namespace LinkReference
+namespace CoreLink
 
 class Disk (m : Type → Type) extends Monad m where
   present : String → m Bool
@@ -12,7 +14,7 @@ class Disk (m : Type → Type) extends Monad m where
 
 namespace Disk
 
-def lift [Disk m] : Except String α → m α
+def lift [Disk m] : Result α → m α
   | .ok x => pure x
   | .error e => fail e
 
@@ -33,7 +35,7 @@ structure Files where
   read : String → Option ByteArray
   canonical : String → String := id
 
-abbrev Snapshot := ReaderT Files (Except String)
+abbrev Snapshot := ReaderT Files Result
 
 instance : Disk Snapshot where
   present path := return ((← MonadReaderOf.read : Files).read path).isSome
@@ -43,4 +45,4 @@ instance : Disk Snapshot where
   canonical path := return (← MonadReaderOf.read : Files).canonical path
   fail e := throw e
 
-end LinkReference
+end CoreLink

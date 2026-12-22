@@ -273,10 +273,12 @@ TEXT, GROUP = 0x60300020, 0x60301020
 MAIN = symbol(b"main", sect=1)
 
 
-def handmade():
+def handmade(work):
     """Files no installed tool writes, with a line that must be printed."""
     plain = coff([(b".text", TEXT, b"\xc3", [])], [MAIN])
+    (work / "thin.o").write_bytes(plain)
     return {
+        "thin": (archive((b"thin.o/", b"")).replace(b"!<arch>", b"!<thin>"), "/thin.o\n"),
         "declared": (coff([], [symbol(b".idata$6", 0xC0000040, 0, 0, 104)]), "S 3221225536 4 0 0 1 - .idata$6"),
         "pair": (coff([(b".text", TEXT, bytes(8), [(4, 0, 14), (4, 0xFFFFFFFE, 15)])], [MAIN]), "R 4 14 0 -2"),
         "base64": (coff([(b"//AAAAAE", TEXT, b"\xc3", [])], strings=b".text$long\0"), ".text$long"),
@@ -310,7 +312,7 @@ def damaged():
         "resource": (bytes([0, 0, 0, 0, 32, 0, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0]) + bytes(16), "resource"),
         "bitcode": (b"BC\xc0\xde" + bytes(20), "bitcode"),
         "gl": (record(b"", version=1) + bytes(60), "/GL"),
-        "thin": (b"!<thin>\n", "thin"),
+        "thin": (archive((b"gone.o/", b"")).replace(b"!<arch>", b"!<thin>"), "gone.o"),
         "sections": (patched(2, b"\xff\xfe"), "truncated section headers"),
         "table": (patched(8, struct.pack("<I", 10 ** 6)), "truncated symbol table"),
         "table in headers": (patched(8, struct.pack("<I", 30)), "overlaps the headers"),
@@ -344,7 +346,7 @@ def damaged():
         "export missing": (record(b"f\0k.dll\0", 16), "without its export name"),
         "import machine": (record(b"f\0k.dll\0", machine=0x1C4), "unsupported machine"),
         "member size": (archive((b"a.o/", plain))[:-20], "truncated data"),
-        "member name": (archive((b"/9", plain)), "no long member name"),
+        "member name": (archive((b"/9", plain)), "missing long archive names"),
         "member": (archive((b"a.o/", coff(text, [symbol(b"f", sect=2)]))), "(a.o)"),
     }
     return cases
@@ -360,7 +362,7 @@ def check_edited(work):
         if ran.returncode != (kind == "bad") or wanted not in text:
             raise AssertionError(f"{kind} {name}: exit {ran.returncode}\n{ran.stdout.decode()}{ran.stderr.decode()}")
 
-    cases = {("bad", k): v for k, v in damaged().items()} | {("good", k): v for k, v in handmade().items()}
+    cases = {("bad", k): v for k, v in damaged().items()} | {("good", k): v for k, v in handmade(work).items()}
     with ThreadPoolExecutor(os.cpu_count()) as pool:
         list(pool.map(check, cases.items()))
     print(f"{len(cases)} files made by hand")

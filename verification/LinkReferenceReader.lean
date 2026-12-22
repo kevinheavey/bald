@@ -4,6 +4,7 @@ import LinkReferenceArchiveIO
 /-! Everything the linker learns from the file system. Later stages
 work on the returned bytes and never reopen a file. -/
 namespace LinkReference.Command
+open CoreLink (Disk)
 open Relr.Elf
 
 /-- Split a response file as GNU ld does: whitespace separates words,

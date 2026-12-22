@@ -5,7 +5,8 @@ This covers reading inputs and, further down, [writing tables](#writing-tables).
 [PeLinkRead](../verification/PeLinkRead.lean) reads one COFF object or short
 import record for x64, ARM64 or i386.
 [PeLinkReadArchive](../verification/PeLinkReadArchive.lean) reads a file named
-on a command line, which may be a library. Both fill in the types of
+on a command line, which may be a library, whose members come from the
+[core](lean-link-core.md#archives). Both fill in the types of
 [PeLinkInput](../verification/PeLinkInput.lean). The linker itself is planned in the
 [roadmap](lean-linker-roadmap.md#pecoff-streams-14-to-19).
 
@@ -23,7 +24,8 @@ object that `readObject` accepts:
   reader renumbers them.
 - Every symbol, section and fallback that the object refers to exists.
 
-An archive gives one input for each member, in order. The proofs take
+An archive gives one input for each member, in order. The core proves that
+members are separate parts of the file. The proofs take
 `sectionAt` and `rowAt` as the meaning of a header and a row. That these, the
 COMDAT groups and import records follow the COFF format is tested, not proved.
 
@@ -46,7 +48,7 @@ COMDAT groups and import records follow the COFF format is tested, not proved.
 - **All `.drectve` sections are returned.** LLD obeys only the last one, while GNU ld
   reads them all. Splitting the text into options is left to the command line reader.
 
-Thin archives, compiled resources (`.res`), DLLs used as inputs and ARM64EC
+Compiled resources (`.res`), DLLs used as inputs and ARM64EC
 objects are rejected. An object holding only GCC's LTO data
 is read as an ordinary object, so the linker has to reject it.
 
