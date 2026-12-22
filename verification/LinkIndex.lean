@@ -10,6 +10,17 @@ abbrev stride : Nat := 0x200000000
 symbol or COMMON allocation from a physical section with the same number. -/
 def inputAbs := 0x10000fff1
 def inputCommon := 0x10000fff2
+def inputLargeCommon := 0x10000ff02
+
+def isCommon (s : Nat) : Bool := s == inputCommon || s == inputLargeCommon
+
+theorem isCommon_iff {s : Nat} : isCommon s ↔ s = inputCommon ∨ s = inputLargeCommon := by
+  simp [isCommon]
+
+theorem physical {s : Nat} (lt : s < 2^32) : ¬isCommon s := by
+  rw [isCommon_iff]
+  unfold inputCommon inputLargeCommon
+  omega
 
 theorem split {i s : Nat} (lt : s < stride) :
     (s + stride * i) / stride = i ∧ (s + stride * i) % stride = s := by

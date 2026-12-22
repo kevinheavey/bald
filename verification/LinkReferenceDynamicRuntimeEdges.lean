@@ -22,7 +22,8 @@ def calls (x : Subject) :=
 
 def Symbol (x : Subject) (o : Image) (sym i : Nat) :=
   0 < sym ∧ 0 < i ∧
-  ((∃ a ∈ x.job.imports[sym-1]?, Requested x o i a) ∨
+  ((∃ a ∈ x.job.imports[sym-1]?, Requested x o i a ∧
+     (Application.ordinary x a = true → i = Application.index o a)) ∨
    (i ∉ o.ver.locals ∧ x.job.imports.length < sym ∧ ∃ e ∈ x.job.exports[sym-x.job.imports.length-1]?,
     e.kind = 2 ∧ e.other = 0 ∧ o.ver.entries[i]? = some e.version ∧
     ∃ d ∈ o.raw[i]?, d.name = e.name ∧ d.info = e.info ∧ d.visibility = 0 ∧

@@ -26,7 +26,7 @@ variable {r : Request} {j : Job} {out b : ByteArray} {ms : List ByteArray}
 
 theorem found (ready : prepare r = .ok j) (image : Implements j l out)
     (archive : r.members = .ok ms) (member : (r.regular ++ ms)[idx]? = some b)
-    (read : readInfoAs 8 1 b = .ok f) (size : b.size ≤ Std.Usize.max) (direct : f.sections.size < 0xff00)
+    (read : readInfoAs 8 1 b = .ok f) (size : b.size ≤ Std.Usize.max)
     {n : Std.U32} {sym : Objects.Symbol} (valid : n.val < Batch.count f)
     (slot : f.symbols[n.val]? = some sym) (loc : sym.binding = 0)
     (live : a ∈ sites j.source (oracle j.source.input))
@@ -42,7 +42,7 @@ theorem found (ready : prepare r = .ok j) (image : Implements j l out)
     have fits := (Nat.lt_min.mp valid).1
     exact (BitVec.toNat_ofNat ..).trans (Nat.mod_eq_of_lt (by scalar_tac))
   have rows := tables read
-  obtain ⟨s,key,decoded,same⟩ := Binding.read_row size rows slot
+  obtain ⟨s,key,decoded,same,field,_⟩ := Binding.read_projected size read slot
   have row : obj.symbols.val[i.val]? = some (symbol s) := by
     rw [ix]
     exact loaded decoded valid
@@ -52,8 +52,8 @@ theorem found (ready : prepare r = .ok j) (image : Implements j l out)
       rw [eq]
       exact absoluteRead same row rfl abs (by decide) (by rw [ix]; exact Nat.le_of_lt_succ n.hmax)
     · change (atId l (sym.sect + LinkIndex.stride * idx)).address + sym.value + sym.size < _ at range
-      exact ordinary same row rfl nz (Nat.lt_trans inside direct)
-        (placed (Native.valid ready image) inside direct (by omega))
+      exact ordinary same row rfl (by rw [ix]; exact field) nz (Nat.lt_trans inside rows.2.1)
+        (placed (Native.valid ready image) inside rows.2.1 (by omega))
         (Nat.lt_of_le_of_lt (Nat.le_add_right ..) range)
   obtain ⟨v,run,addr⟩ := result
   have lookup : Slice.index_usize obj.symbols i = ok (symbol s) := by simp [Slice.index_usize,row]

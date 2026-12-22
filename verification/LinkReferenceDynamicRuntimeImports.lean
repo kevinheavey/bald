@@ -14,9 +14,18 @@ structure ImportSite where
 
 variable {x : Subject} {b : ByteArray} {v : Template} {ref : Bool} {s : Scan x b}
 
+/-- Every decoded prefix, suffix and displacement lies in the same
+sized caller. A relaxed GD instruction uses the original call operand. -/
+def Footprint (f : RuntimeLabel) (u : Use) :=
+  covers f u.start (u.stop-u.start) = true ∧
+  u.start+u.before.length = u.field ∧ u.field+4+u.after.length ≤ u.stop ∧
+  (if u.slot.model = .gd then 4 else 3) ≤ u.field
+
+instance (f u) : Decidable (Footprint f u) := by unfold Footprint; infer_instance
+
 def ImportSite.Valid (p : ImportSite) (s : Scan x b) (ref : Bool) (u : Use) :=
   let a := p.access
-  Caller s ref p.caller ∧ covers p.caller.label u.start (u.stop-u.start) = true ∧
+  Caller s ref p.caller ∧ Footprint p.caller.label u ∧
   a.pc = p.caller.pc u.field ∧ a.Installed s.obj s.rows u true ∧
   Code s.obj s.rows (a.field u) 4 ∧
   (a.model u = .gd →

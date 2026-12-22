@@ -60,7 +60,8 @@ theorem priority_order (xs : List Part) (num : ∀ p ∈ xs, (Script.priority p.
   have natural (p : Part) (mem : p ∈ xs) : p.scriptInput.name = p.name := by
     by_cases common : p.block.id % LinkIndex.stride = inputCommon
     · have impossible := num p mem
-      simp [Part.scriptInput,common,Script.priority,guard,failure] at impossible
+      by_cases large : p.flags &&& 0x10000000 = 0 <;>
+        simp [Part.scriptInput,common,large,Script.priority,guard,failure] at impossible
     · simp [Part.scriptInput,common]
   have same := (natural a (sub.subset (by simp))).trans
     (eq.trans (natural b (sub.subset (by simp))).symm)

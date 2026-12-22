@@ -13,6 +13,7 @@ import LinkReferenceDynamicTlsConsumer
 import LinkReferenceDynamicTlsCompare
 import LinkReferenceDynamicTlsStartup
 import LinkReferenceDynamicRuntimeHandlers
+import LinkReferenceDynamicRuntimeLeaf
 
 /-! Only the command front end accesses files. -/
 open LinkReference.Dynamic
@@ -97,7 +98,12 @@ private def compareRuntime (mode path : String) (x : RuntimeCompare.Subject)
   let b ← IO.FS.readBinFile path
   match mode with
   | "--compare-startup" => discard <| IO.ofExcept (RuntimeCompare.pair x b)
-  | "--compare-tls" => discard <| IO.ofExcept (RuntimeCompare.compareTls x b alternatives)
+  | "--compare-tls" =>
+    if x.job.startup.isSome then discard <| IO.ofExcept (RuntimeCompare.compareTls x b alternatives)
+    else
+      let c ← IO.ofExcept (RuntimeCompare.Shared.compare x b alternatives)
+      if c.block.value.size == 0 && x.imports.isEmpty then
+        throw (IO.userError "expected shared TLS storage or an access")
   | "--compare-unwind" => discard <| IO.ofExcept (RuntimeCompare.Unwind.compare x b alternatives)
   | _ => throw (IO.userError usage)
 
@@ -298,13 +304,7 @@ def main (args : List String) : IO Unit := do
       now runpath output rust version script binding live)
     IO.ofExcept (Selection.check files x.consumer.direct)
     match mode with
-    | "--compare-unwind" => return ← compareRuntime mode path (.mixed x true) alternatives
-    | "--compare-tls" =>
-      let c ← IO.ofExcept (RuntimeCompare.Shared.compare (.mixed x true)
-        (← IO.FS.readBinFile path) alternatives)
-      if c.block.value.size == 0 && x.consumer.sites.isEmpty then
-        throw (IO.userError "expected shared TLS storage or an access")
-      return ()
+    | "--compare-unwind" | "--compare-tls" => return ← compareRuntime mode path (.mixed x true) alternatives
     | "-o" => return ← publish path (← build (.language x)) false
     | "--check" =>
       let _ ← IO.ofExcept (SharedLanguage.audit x (← IO.FS.readBinFile path))
@@ -321,17 +321,21 @@ def main (args : List String) : IO Unit := do
   if consumer then
     if interp.isSome || version.isSome then
       throw (IO.userError "expected an unversioned shared TLS consumer with direct dependencies")
-    let x ← IO.ofExcept (TlsUse.prepare (ascii name) (obj::more) others now runpath output extra)
+    let (x,source) ← IO.ofExcept (TlsUse.assemble (ascii name) (obj::more) others now runpath output extra)
     IO.ofExcept (Selection.check files x.direct)
     match mode with
     | "-o" => return ← publish path (← build (.consumer x)) false
     | "--check" =>
       let _ ← IO.ofExcept (TlsUse.audit x (← IO.FS.readBinFile path))
       return ()
-    | "--compare-tls" =>
-      if !alternatives.isEmpty then throw (IO.userError usage)
-      let _ ← IO.ofExcept (TlsCompare.compare x (← IO.FS.readBinFile path))
-      return ()
+    | "--compare-tls" | "--compare-unwind" =>
+      -- Preserve the stricter eager consumer comparison, including
+      -- its check that every non-TLS relocation binds the resolver.
+      if mode == "--compare-tls" && TlsCompare.dedicated x then
+        discard <| IO.ofExcept (TlsCompare.compare x (← IO.FS.readBinFile path))
+        if alternatives.isEmpty then return ()
+      let lib : TlsStartup.Image := ⟨x,0,[],[],[],none,source.labels⟩
+      return ← compareRuntime mode path (.mixed lib true) alternatives
     | _ => throw (IO.userError usage)
   let j ← IO.ofExcept (if let some j := ordinary then pure j else if tls then do
       Relr.Elf.need (interp.isNone && version.isNone && runpath.isNone && others.isEmpty &&
@@ -340,6 +344,10 @@ def main (args : List String) : IO Unit := do
     else prepareMany (ascii name) version interp (obj::more) others extra now runpath script binding output
       (allowHost := interp.isNone && !defs) (exportDynamic := exportDynamic))
   IO.ofExcept (Selection.check files j.needed)
+  if tls && mode == "--compare-tls" then
+    if !alternatives.isEmpty then throw (IO.userError "leaf TLS modules have no dependencies")
+    discard <| IO.ofExcept (RuntimeCompare.Leaf.compare j (← IO.FS.readBinFile path))
+    return ()
   if host.isSome || Host.requested j then return ← withPlugin run prior host mode path j
   if j.extended || mode == "--check-resolvers" then return ← withExtended run prior mode path j none
   match mode with

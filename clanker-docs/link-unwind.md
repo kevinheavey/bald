@@ -771,7 +771,7 @@ Use `--compare-unwind` with the original inputs and SONAME. Both
 libraries must have a zero entry and no interpreter. The
 [comparison](../verification/LinkReferenceDynamicRuntimeHandlers.lean)
 checks the same per-function CFA, handler and interposition facts as
-the PIE path. It also runs the [shared TLS comparison](link-tls.md#comparing-language-libraries)
+the PIE path. It also runs the [shared TLS comparison](link-tls.md#comparing-shared-libraries-with-code-and-tls)
 on the same two files, including when the only private access serves
 a C++ constructor guard.
 

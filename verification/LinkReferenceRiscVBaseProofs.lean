@@ -6,10 +6,10 @@ the live __global_pointer$ definition. -/
 namespace LinkReference.RiscV
 open LinkObjects LinkPlan LinkLayout Arch Relr.Elf
 
-/-- No operand of a live relocation resolves into the four bytes of
+/-- No incoming address operand resolves into the four bytes of
 a rebased low. This includes later users in a multi-instruction group. -/
 theorem no_incoming {j rs hi lows off t d} (ok : consumers j rs hi = some lows)
-    (low : off ∈ lows) (mem : t ∈ rs.flatMap Fixup.terms) (resolved : t.winner j = some d)
+    (low : off ∈ lows) (mem : t ∈ incoming j rs) (resolved : t.winner j = some d)
     (same : d.sectionId = hi.owner) :
     let x : Int := ↑d.value + if t.code == 41 then 0 else t.addend
     x < ↑off ∨ ↑off + 4 ≤ x := by
@@ -19,6 +19,41 @@ theorem no_incoming {j rs hi lows off t d} (ok : consumers j rs hi = some lows)
   have operand := List.any_eq_false.mp excluded.2 t mem
   by_cases got : t.code = 41 <;> simp [resolved,same,got] at operand ⊢
   all_goals omega
+
+/-- Every relocation operand denoting a byte of a rebased low is
+accounted for by a CFA advance in the retained frame contribution. -/
+theorem incoming_advance {j rs hi lows off r t d} (ok : consumers j rs hi = some lows)
+    (low : off ∈ lows) (row : r ∈ rs) (term : t ∈ r.terms) (resolved : t.winner j = some d)
+    (same : d.sectionId = hi.owner)
+    (inside : let x : Int := ↑d.value + if t.code == 41 then 0 else t.addend
+              ↑off ≤ x ∧ x < ↑off + 4) : frameAdvance j r := by
+  apply Classical.byContradiction
+  intro h
+  have mem : t ∈ incoming j rs :=
+    List.mem_flatMap.mpr ⟨r, List.mem_filter.mpr ⟨row, by simp [h]⟩, term⟩
+  have sep := no_incoming ok low mem resolved same
+  dsimp only at inside sep
+  omega
+
+/-- Changing only the upper instruction's destination cannot change
+either register read by an accepted store. The decoded base is sp
+in both the ordinary and compressed encodings. -/
+theorem stack_operands {j rs hi off inst} (ok : independent j rs hi off inst)
+    (before after : Nat → Nat)
+    (same : ∀ r, r ≠ hi.original / 128 % 32 → before r = after r) :
+    alternateEntry j rs hi.owner off = false ∧ before 2 = after 2 ∧
+      ((inst % 128 = 0x23 ∧ inst / 32768 % 32 = 2 ∧
+         (inst / 4096 % 8 = 2 ∨ inst / 4096 % 8 = 3) ∧
+         before (inst / 1048576 % 32) = after (inst / 1048576 % 32)) ∨
+       (hi.flags % 2 = 1 ∧ inst % 4 = 2 ∧ (inst / 8192 % 8 = 6 ∨ inst / 8192 % 8 = 7) ∧
+         before (inst / 4 % 32) = after (inst / 4 % 32))) := by
+  simp only [independent,stackSave,Bool.and_eq_true,Bool.or_eq_true,
+    Bool.not_eq_true',beq_iff_eq,bne_iff_ne] at ok
+  obtain ⟨⟨sp,fields⟩,entry⟩ := ok
+  refine ⟨entry,same 2 (Ne.symm sp),?_⟩
+  rcases fields with ⟨⟨⟨op,base⟩,size⟩,src⟩|⟨⟨⟨flag,op⟩,size⟩,src⟩
+  · exact .inl ⟨op,base,size,same _ src⟩
+  exact .inr ⟨flag,op,size,same _ src⟩
 
 def signed12 (x : Nat) : Int := if x < 2048 then ↑x else ↑x - 4096
 

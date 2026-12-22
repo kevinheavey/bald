@@ -74,16 +74,28 @@ def attempt (base : Backend) (j : Job) (rs chosen : List Fixup) : ResultOf Job :
   let (selected,changed) ← select j rs chosen
   base.relocate selected changed
 
+/-- Optimistically remove every padding byte and shorten each
+instruction as far as its opcode and registers permit. -/
+def capacity (r : Fixup) :=
+  maxEdit r + if r.code == 43 then r.width else 0
+
+/-- Each row has either its original form or its all-direct form,
+independently of which other loads change. Use the larger capacity
+per row and assume the entire table can disappear. -/
+def allowance (j : Job) (rs : List Fixup) (r : Fixup) :=
+  max (capacity r) (capacity (convert j rs (fun _ => true) false r))
+
+def minimumSize (j : Job) (rs : List Fixup) :=
+  outsideTable j - (rs.map (allowance j rs)).sum
+
 /-- Include the space for any remaining GOT entries. Prefer more direct
 loads at equal size, even if a shared slot cannot be removed. -/
 def loads (base : Backend) (j : Job) (rs : List Fixup) : Problem Fixup (List Fixup × Job) :=
-  let fixed := rs.all fixedWidth && (rows j rs (fun _ => true)).all fixedWidth
+  let floor := minimumSize j rs
   { options := alternatives
     run := fun chosen => (attempt base j rs chosen).toOption.map (chosen,·)
     score := fun result => (-(footprint result.2 : Int), result.1.length)
-    limit := fun remaining acc =>
-      if fixed then some (-(outsideTable j : Int), remaining.length + acc.length)
-      else none }
+    limit := fun remaining acc => some (-(floor : Int), remaining.length + acc.length) }
 
 def best (base : Backend) (j : Job) (rs : List Fixup) : ResultOf Job :=
   match (loads base j rs).maximize (sites base j rs) with

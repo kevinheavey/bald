@@ -277,15 +277,16 @@ def main():
     parser.add_argument("--bald", type=Path)
     args = parser.parse_args()
     ref = args.reference.resolve()
+    bald = args.bald.resolve() if args.bald else None
     with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
-        unversioned(ref, args.bald.resolve() if args.bald else None)
+        unversioned(ref, bald)
         for driver in ("ld.bfd", "ld.lld"):
             for now, style in [("lazy", "both"), ("now", "gnu")]:
                 stem = driver+"-"+now
                 baseline = Path("lean-"+stem).resolve()
                 tree(baseline, ref, ref, driver, now, style, baseline)
-                if args.bald:
-                    tree(Path("bald-"+stem), args.bald.resolve(), ref, driver, now, style, baseline)
+                if bald:
+                    tree(Path("bald-"+stem), bald, ref, driver, now, style, baseline)
                 tree(Path(stem), driver, ref, driver, now, style, baseline)
     print("Joint dynamic publication matched input calls, pointers, tables and transitive bindings")
 

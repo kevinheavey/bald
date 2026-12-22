@@ -161,8 +161,21 @@ to every initialized and zero-filled byte. The [packing proofs](../verification/
 trace each byte and symbol back to its file and input section, including
 the padding before an aligned contribution.
 
+To compare a storage-only DSO directly, use `--compare-tls` with the
+same inputs. [The reader](../verification/LinkReferenceDynamicRuntimeLeaf.lean)
+allows a different segment address, file offset and symbol order.
+It checks the complete template and each exported name, size and
+module-relative offset using the dynamic index, including when the
+file has no section headers. [The proof](../verification/LinkReferenceDynamicRuntimeLeafProofs.lean)
+allows the two loaders to choose different IDs and TP distances.
+It gives the initial byte and isolation from writes in other blocks
+for every byte of every published object.
+
 ```sh
 (cd verification && python3 ../scripts/compile-lean.py --deps --exe LinkReferenceDynamicMain LinkReferenceDynamicProofs)
+echo '__thread int x = 42;' | gcc -O2 -fPIC -x c -c -o vars.o -
+ld.bfd -shared -soname vars.so -o other.so vars.o
+"$LEAN_PATH/LinkReferenceDynamicMain" --compare-tls other.so -shared -soname vars.so vars.o
 python3 verification/link_dynamic_tls.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
 ```
 
@@ -283,10 +296,11 @@ and TLSDESC rewritten to an IE load and a two-byte NOP. It also accepts
 descriptors in either DT_RELA or DT_JMPREL, and direct calls to a short
 `.plt.got` stub or an ordinary PLT entry.
 
-The [comparison](../verification/LinkReferenceDynamicTlsCompare.lean)
-requires eager binding, the same SONAME and ordered dependencies, and
-only unversioned imported TLS and the versioned resolver as relocation
-targets. Both images use the same direct TLS providers. The
+[The dedicated check](../verification/LinkReferenceDynamicTlsCompare.lean)
+applies to eagerly bound callers whose only ordinary slots bind the
+versioned resolver. It requires the same SONAME and ordered dependencies
+and allows only unversioned TLS imports alongside that resolver.
+By default both images use the same direct TLS providers. The
 [equivalence theorem](../verification/LinkReferenceDynamicTlsCompareProofs.lean)
 gives each input access the same provider byte in every valid thread
 layout shared by the two runs. It reads the installed words in each
@@ -298,17 +312,28 @@ runs all three linkers' outputs in three threads, changes provider
 order, and rejects damaged code, wrong symbol bindings, version changes
 and overlapping writes.
 
-### Comparing language libraries
+### Comparing shared libraries with code and TLS
 
-For [C++ and Rust shared libraries](link-unwind.md#exceptions-in-shared-libraries),
+For C callers and [C++ and Rust libraries](link-unwind.md#exceptions-in-shared-libraries),
 `--compare-tls` checks the template, public TLS symbols and all physical
-TLS requests. `--compare-unwind` includes these checks. Supply the same
-SONAME and binding options for the independent file. To use different
-direct libraries, list their paths after `--against`.
+TLS requests. `--compare-unwind` includes these checks and checks the
+indexed frames. Use `--eh-frame-hdr` in the independent link for the
+latter. Supply the same SONAME and binding options. To use different
+direct libraries, list their paths in dependency order after `--against`.
+This example reuses `read.o` and links a second copy of `vars.so`.
+
+```sh
+mkdir -p other-libs
+ld.bfd -shared -soname vars.so -o other-libs/vars.so vars.o
+ld.bfd --eh-frame-hdr -o other.so -z now -shared -soname read.so read.o other-libs/vars.so /lib64/ld-linux-x86-64.so.2
+"$ref" --compare-unwind other.so -z now -shared -soname read.so read.o vars.so --against other-libs/vars.so
+```
 
 [The shared reader](../verification/LinkReferenceDynamicRuntimeSharedSites.lean)
 checks named GD, IE and descriptor operands and the versioned resolver.
-It also follows private GD and local-dynamic accesses to module-only
+An IE rewrite in a DSO requires DF_STATIC_TLS. The checked caller
+contains the entire access, including the bytes that replace the call.
+The reader also follows private GD and local-dynamic accesses to module-only
 tuples. The [named access proof](../verification/LinkReferenceDynamicRuntimeSharedProofs.lean)
 covers the selected definition's size, offset, module and initial bytes,
 including an earlier definition in the search order. The
@@ -429,6 +454,38 @@ competing providers and checks versioned symbols, 20-byte copies, a
 missing runtime dependency and a function-only caller. Another client
 retains a TLS provider solely for its array. The DSO and the executable
 must agree on the address and updated value of its last element.
+
+[The comparison](../verification/LinkReferenceDynamicRuntimeBindings.lean)
+rebuilds the dependency graph for each image. Both `--compare-tls` and
+`--compare-unwind` accept an independent set of direct libraries after
+`--against`. Runtime-only files still come from `--runtime`. The same
+name, type, version and SONAME must win the ordinary lookup alongside
+the TLS requests. For COPY the provider must also find the executable
+definition on the reverse lookup. The source section and symbol offset
+determine alignment. A source without section headers uses the
+conservative alignment implied by its address up to one page.
+
+[The binding proofs](../verification/LinkReferenceDynamicRuntimeBindingProofs.lean)
+cover these searches and the initial contents of plain data objects.
+Both providers must have the same size and contents, with no relocation
+writing into the object. A file-backed zero can match a byte of BSS.
+The function implementation and changes made by constructors remain
+external. [The replay](../verification/link_dynamic_tls_scope.py)
+substitutes libraries with the same SONAME and changes one property
+at a time, including which library provides a function with an
+unchanged return value.
+
+[The operand decoder](../verification/LinkReferenceDynamicRuntimeOperands.lean)
+ties each ordinary data reference in a checked caller to the same
+symbol index. For GOT operands it includes the register and any
+trailing immediate. For direct COPY references it carries the signed
+input addend to the new address. [The proofs](../verification/LinkReferenceDynamicRuntimeOperandProofs.lean)
+follow both loaded operands and recover the winning GOT word or
+the bytes copied from the relocated provider. The loader witnesses
+use the selected application writes alongside TLS. ABI services and
+unrelated relocations still have externally supplied values. The
+replay redirects a single array access while leaving every dynamic
+symbol and relocation intact.
 
 ## Local-dynamic access
 

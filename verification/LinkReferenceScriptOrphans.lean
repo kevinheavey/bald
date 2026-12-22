@@ -1,13 +1,13 @@
 import LinkObjects
 
 /-! A matching output name absorbs otherwise unclaimed inputs at the
-end of its body, after the user's symbols and data. COMMON uses .bss as
-its default output while keeping its distinct input spelling. -/
+end of its body, after the user's symbols and data. Tentative definitions keep their input spelling
+while defaulting to .bss or .lbss. -/
 namespace LinkReference.Packing.ScriptOrphans
 open LinkObjects Relr.Dynamic
 
 def destination (x : Merge.Input) :=
-  if x.index == Script.commonIndex then ".bss" else Script.spelling x
+  Script.defaultName x
 
 def unclaimed (cs : List Script.Command) (xs : List Merge.Input) :=
   let index := Script.Index.rules (cs.flatMap Script.Command.body)
@@ -30,16 +30,18 @@ def extend (cs : List Script.Command) (xs : List Merge.Input) :=
     let extras := rest[c.name]?.getD []
     if c.assignment.isSome || extras.isEmpty then c else
     let scope := Script.Scope.residual (extras.map Script.Insert.slot)
-    let names := if c.name == ".bss" then [".bss","COMMON"] else [c.name]
+    let names := if c.name == ".bss" then [".bss","COMMON"]
+      else if c.name == ".lbss" then [".lbss","LARGE_COMMON"] else [c.name]
     let sel : Script.Selector := {patterns := names.map Script.Pattern.exact, scope := some scope}
     {c with body := c.body ++ [.select sel]}
 
 theorem common (opt : LinkOptions) (c : LinkResolve.Common) :
     let x := (commonPart opt c).scriptInput
-    x.file = c.key ∧ x.index = Script.commonIndex ∧ Script.spelling x = "COMMON" ∧
-      x.align = max 1 c.alignment ∧ x.size = c.size ∧ x.kind = 8 ∧ destination x = ".bss" := by
+    x.file = c.key ∧ x.index = Script.commonIndex ∧ Script.spelling x = (if c.large then "LARGE_COMMON" else "COMMON") ∧
+      x.align = max 1 c.alignment ∧ x.size = c.size ∧ x.kind = 8 ∧ destination x = (if c.large then ".lbss" else ".bss") := by
   have ⟨hi,lo⟩ := LinkIndex.split (i := c.key) (show inputCommon < LinkIndex.stride by decide)
-  simp only [commonPart,LinkResolve.Common.defn,Part.scriptInput,hi,lo]
-  repeat first | constructor | rfl
+  cases large : c.large <;>
+    simp [commonPart,LinkResolve.Common.defn,Part.scriptInput,hi,lo,large,Script.commonIndex,
+      destination,Script.defaultName,Script.spelling]
 
 end LinkReference.Packing.ScriptOrphans

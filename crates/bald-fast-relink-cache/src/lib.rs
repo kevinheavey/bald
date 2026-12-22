@@ -10,7 +10,7 @@ use retry::ReplaceRetry;
 mod manifest;
 mod stat_sweep;
 
-use bald_fast_relink_plan::input::{FileCheck, InputManifest};
+use bald_fast_relink_plan::input::{CandidateKind, FileCheck, InputManifest};
 use bald_fast_relink_plan::{
     CacheUpdatePlan, ChangedInput, FastPatchPlan, FastRelinkMiss, FastVerdict, ForeignChanges, ForeignVerdict,
     NullUpdatePlan,
@@ -358,6 +358,11 @@ fn prove_inputs<'data: 'r, 'link: 'r, 'r, P: Send>(
         (reads.requires_patch_entry && !loaded.incremental).then_some(loaded),
     )
     .ok_or(FastRelinkMiss::InputProofFailed)?;
+    if let Some(proof) = reads.fixed_macho_inputs
+        && candidates.iter().any(|candidate| candidate.kind == CandidateKind::SizeChanged)
+    {
+        proof.resized();
+    }
     let file_count = manifest.files.len();
     let inspected = { inspect::inspect(par, loaded, &candidates, file_count, manifest.rename.is_some(), reads, build) };
     let inspection = match inspected {

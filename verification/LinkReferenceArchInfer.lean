@@ -88,9 +88,14 @@ def rv (v : View) (j : Job) (rs : List Fixup) (r : Fixup) (pc : Nat) : Option In
   if r.code == RiscV.Far.code then return ↑(← v.read (pc + RiscV.Far.slot pc) 8)
   guard ([1,2,16,17,18,19,20,23,26,41,44,45,57,59].contains r.code)
   if r.width == 0 then
-    let head ← v.read pc 2
+    -- Skip the stack saves that can now occupy the old upper's PC.
+    -- The rebased lows are marked in the edited coordinates.
+    let first ← ((rs.filter fun lo => lo.owner == r.owner && lo.offset ≥ r.offset &&
+      lo.relativeTo.isSome).map Fixup.offset).min?
+    let site := pc + (first - r.offset)
+    let head ← v.read site 2
     if head &&& 0xe003 == 0x4001 then return RiscV.liValue head
-    let low ← v.read pc 4
+    let low ← v.read site 4
     let source := low/32768%32
     let base ← if source == 0 then pure 0 else do
       guard (source == 3)

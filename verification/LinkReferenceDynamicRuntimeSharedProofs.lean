@@ -21,6 +21,19 @@ theorem site (c : Sites s v ref) (h : u ∈ x.imports) :
   obtain ⟨⟨_,p⟩,hit,rfl⟩ := List.mem_map.mp h
   exact ⟨p,hit,c.valid _ hit⟩
 
+theorem installed (t : Schedule s) (calls : List Call) (h : Named s v ref u a) :
+    if a.access.relaxed then
+      ref = false ∧ TlsCompare.Rewrite u (t.mem calls) a.access.pc ∧
+      a.access.model u = .ie ∧ ((s.obj.dir.ts.lookup 30).getD 0).testBit 4 = true
+    else TlsCompare.original u (t.mem calls) a.access.pc := by
+  obtain ⟨caller,inside,pc,strict,op,_,_,_,_,flags,_⟩ := h
+  have loaded := encoding t calls caller inside pc op
+  split at loaded <;> rename_i relax <;> simp only [relax,↓reduceIte]
+  · have ie : a.access.model u = .ie := by simp [TlsCompare.Access.model,relax]
+    exact ⟨by cases ref <;> simp_all only,
+      loaded,ie,flags ie⟩
+  · exact loaded
+
 theorem service (t : Schedule s) (calls : List Call) (bias : Nat)
     (h : Named s v ref u a) (gd : a.access.model u = .gd) :
     let z := a.access

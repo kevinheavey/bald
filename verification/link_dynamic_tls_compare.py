@@ -149,8 +149,10 @@ def main():
                 if tool == ref:
                     link(ref, out, options)
                 else:
-                    run(tool, "-o", out, "--hash-style=gnu", *FLAGS, *reversed(objects), *libs, loader)
+                    run(tool, "-o", out, "--eh-frame-hdr", "--hash-style=gnu", *FLAGS,
+                        *reversed(objects), *libs, loader)
                 run(ref, "--compare-tls", out, *options)
+                run(ref, "--compare-unwind", out, *options)
                 run("env", f"LD_LIBRARY_PATH={root}", f"LD_PRELOAD={out.resolve()}",
                     sys.executable, "-c", PROBE, out.resolve(), "73" if i == 1 else "42", *models)
                 if i == 0:

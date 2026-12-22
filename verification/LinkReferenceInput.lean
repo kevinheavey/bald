@@ -23,7 +23,7 @@ structure Request where
 in every regular input and every extracted archive member. -/
 def inspectSections (b : ByteArray) (f : FileInfo) (rs : Packing.ScriptLayout.Rules := some [])
     (exceptions := false) : ResultOf Unit := do
-  need (f.symbols.toList.all fun sym => sym.sect != inputCommon || sym.binding == 1)
+  need (f.symbols.toList.all fun sym => !isCommon sym.sect || sym.binding == 1)
     "expected global COMMON declaration"
   let some strings := f.sections[sectionNames b]? | throw "no section names"
   need (strings.kind == 3 && strings.start + strings.size ≤ b.size) "bad section names"

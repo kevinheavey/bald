@@ -143,4 +143,36 @@ target: .word 42
         require(word(image, labels["_start"] + off + 4) & 0xfffff == 0x50513, "expected ADDI")
     if qemu := shutil.which("qemu-riscv64"):
         execute(qemu, "many-loads", 42)
+    # A fixed-width GOT bound alone cannot prune this search. Each
+    # direct load can lose its AUIPC, its low word can become C.LI,
+    # and the guarded CALL can become JAL without losing its link.
+    body = "".join(f"""
+.weak optional{i}
+    pair 10,optional{i}
+    .reloc ., R_RISCV_RVC_BRANCH, 1f
+    .2byte 0xc101
+    call optional{i}
+1:
+""" for i in range(12))
+    obj = rv_object(args, "many-guards", PAIRS + """
+.option rvc
+.option relax
+.globl _start,stop
+_start:
+""" + body + """
+stop:
+    li a0,42
+    li a7,93
+    ecall
+""", "-march=rv64imac", "-mabi=lp64")
+    image, labels = reference(args.ref, "many-guards", 243, [obj])
+    require(labels["stop"] == labels["_start"] + 12*8 and b".got" not in section_names(image),
+            "missed simultaneous GOT, low instruction or call savings")
+    for pc in range(labels["_start"], labels["stop"], 8):
+        require(word(image, pc) & 0xffff == 0x4501 and word(image, pc+4) == 0xef,
+                "guard lost the zero address or the call link")
+    Path("guards-stripped").write_bytes(stripped(image))
+    run(args.ref, "--audit-stripped", "guards-stripped", obj)
+    if qemu:
+        execute(qemu, "many-guards", 42)
     print("RV64 simultaneous width changes, exhaustive boundary search and GOT subsets passed")

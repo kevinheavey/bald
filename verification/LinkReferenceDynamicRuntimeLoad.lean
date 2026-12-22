@@ -1,4 +1,5 @@
 import LinkReferenceDynamicRuntimeImports
+import LinkReferenceDynamicRuntimeBindings
 import LinkReferenceDynamicTlsCompare
 
 /-! Resolve each physical TLS request in the scope of its own
@@ -39,12 +40,16 @@ def run (s : Scan x b) (v : Template) (keys : List Variable) (ms : List Module)
       Relr.Dynamic.Runtime.Cell.mk r.offset (.data (word (encoded v d.value))) ∈ cells) "different local TPOFF64 value"
   return ⟨⟨⟨cells,List.Perm.of_eq widths⟩,safe,installed⟩,modules,other,compiled,regular,bound⟩
 
-/-- A width witness for unrelated requests. A caller can supply
-the actual COPY sources, jump bindings and ordinary data instead. -/
-def ordinary (s : Scan x b) (r : Record) : Action :=
-  if r.padding then .data []
-  else if r.kind == 5 then .copy 0 (s.obj.size r.index) (s.obj.size r.index)
-  else .data (word 0)
+/-- Install the actual application bindings. The interpreter, language
+ABI and other unrelated requests retain width witnesses. -/
+def ordinary (s : Scan x b) (libs : List Relr.Dynamic.Mixed.Image) : Record → Action :=
+  let indices := (Application.requests x).map (Application.index s.obj ·.decl)
+  fun r =>
+    if r.padding then .data []
+    else if indices.contains r.index then
+      ((Application.action s.obj libs r).toOption.map (·.action)).getD (.data [])
+    else if r.kind == 5 then .copy 0 (s.obj.size r.index) (s.obj.size r.index)
+    else .data (word 0)
 
 structure Comparison (x : Subject) (b : ByteArray) extends LocalPair x b where
   used : x.tls.isEmpty = false ∨ x.imports.isEmpty = false
@@ -52,22 +57,27 @@ structure Comparison (x : Subject) (b : ByteArray) extends LocalPair x b where
   secondImports : Imports second
   keys : List Variable
   named : keys.map (·.name) = TlsUse.names x.imports
-  peers : List Module
+  application : Application.Agreement toPair
   leftRun : Run left block.value keys x.modules TlsCompare.witness
-  rightRun : Run right block.value keys peers TlsCompare.witness
+  rightRun : Run right block.value keys application.other.modules TlsCompare.witness
+  installed : Application.Assigned left application.left.libs leftRun.cells ∧
+    Application.Assigned right application.right.libs rightRun.cells
 
 def compareTls (x : Subject) (b : ByteArray) (libs : List ByteArray := []) :
     Except String (Comparison x b) := do
   let ⟨ok⟩ ← Extended.require (x.tls.isEmpty = false ∨ x.imports.isEmpty = false)
     "expected local executable TLS accesses or imports"
   let p ← localPair x b
+  let app ← Application.check p.toPair libs
   let l ← imports p.first
   let r ← imports p.second
   let keys ← variables x
   let ⟨named⟩ ← Extended.require (keys.map (·.name) = TlsUse.names x.imports) "missing TLS provider"
-  let ms ← providers x libs
-  let first ← run p.left p.block.value keys x.modules TlsCompare.witness (ordinary p.left)
-  let second ← run p.right p.block.value keys ms TlsCompare.witness (ordinary p.right)
-  return ⟨p,ok,l,r,keys,named,ms,first,second⟩
+  let first ← run p.left p.block.value keys x.modules TlsCompare.witness (ordinary p.left app.left.libs)
+  let second ← run p.right p.block.value keys app.other.modules TlsCompare.witness
+    (ordinary p.right app.right.libs)
+  let ⟨assigned⟩ ← Extended.require (Application.Assigned p.left app.left.libs first.cells ∧
+    Application.Assigned p.right app.right.libs second.cells) "missing application write"
+  return ⟨p,ok,l,r,keys,named,app,first,second,assigned⟩
 
 end LinkReference.Dynamic.RuntimeCompare

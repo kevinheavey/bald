@@ -23,7 +23,7 @@ theorem common_selected (ok : prepare r = .ok j) (tentative : d.common ≠ none)
     obtain ⟨_,_,rfl⟩ := List.mem_map.mp m
     exact False.elim (tentative rfl)
   obtain ⟨i,sym,_,_,rfl⟩ := (table.definition d).mp m
-  have tag : sym.sect = inputCommon := by
+  have tag : isCommon sym.sect := by
     apply Classical.byContradiction
     intro ne
     simp [fromSymbol,ne] at tentative
@@ -31,8 +31,9 @@ theorem common_selected (ok : prepare r = .ok j) (tentative : d.common ≠ none)
   simp only [Bool.not_eq_true',← Bool.not_eq_true,List.contains_iff_mem]
   intro masked
   have range := (discarded_group ok masked).2.1
-  simp only [fromSymbol,tag,inputCommon] at range
-  unfold LinkIndex.stride at *
+  simp only [fromSymbol] at range
+  rw [LinkIndex.isCommon_iff] at tag
+  unfold LinkIndex.stride inputCommon inputLargeCommon at *
   omega
 
 /-- A real strong definition wins if available. Otherwise the
@@ -112,7 +113,7 @@ theorem common_storage {l : Layout} {out : ByteArray} (ok : prepare r = .ok j)
   have data : target l c.defn = (atId l (commonPart j.options c).block.id).address := rfl
   rw [data]
   have p : partPermissions (commonPart j.options c) = 6 := by
-    simp [partPermissions,commonPart]
+    cases h : c.large <;> simp [partPermissions,commonPart,h]
   refine ⟨common_wins ok live,?_,?_⟩
   · intro positive
     obtain ⟨h,mem,kind,perm,low,span,_⟩ := placement.load positive

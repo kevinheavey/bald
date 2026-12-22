@@ -9,6 +9,16 @@ open Relr.Dynamic.Mixed (Image)
 open Relr.Dynamic.Runtime (Record records Config Action Call word valid)
 open TlsUse (Use)
 
+/-- Eager consumers whose only ordinary PLT or GOT entries are
+for the resolver have a more restrictive relocation vocabulary. -/
+def dedicated (x : TlsUse.Image) :=
+  let j := x.job
+  let service := fun i => 0 < i && j.imports[i-1]? == some TlsUse.service
+  j.now && !x.sites.isEmpty && x.localSites.isEmpty && !j.exports.any (·.kind == 6) &&
+    j.pointers.isEmpty && j.fixups.pointers.isEmpty &&
+    j.imports.all (fun a => a.kind == 6 || a == TlsUse.service) &&
+    j.jumps.all service && j.fixups.slots.all service
+
 def Allowed (x : TlsUse.Image) (o : Image) (r : Record) :=
   r.addend = 0 ∧
   (if r.kind == 6 || r.kind == 7 then

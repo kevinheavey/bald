@@ -34,6 +34,15 @@ theorem requests_iff {k : Nat} {d : Defn} :
     d ∈ requests ds k ↔ d ∈ ds ∧ d.common ≠ none ∧ d.key = k := by
   cases h : d.common <;> simp [requests,h]
 
+/-- Any ordinary request forces the merged allocation into the small
+data area, irrespective of order or which request supplies either maximum. -/
+theorem large_iff (m : c ∈ allocations ds) :
+    c.large ↔ ∀ d ∈ requests ds c.key,
+      d.sectionId % LinkIndex.stride = LinkIndex.inputLargeCommon := by
+  obtain ⟨_,_,eq⟩ := allocation_iff.mp m
+  rw [eq]
+  simp [aggregate]
+
 private theorem upper (xs : List Nat) (a : Nat) :
     (xs.foldl max a ∈ xs ∨ xs.foldl max a = a) ∧ a ≤ xs.foldl max a ∧
     ∀ n ∈ xs, n ≤ xs.foldl max a := by

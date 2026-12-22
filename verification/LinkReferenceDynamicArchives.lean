@@ -19,7 +19,7 @@ def declarations (idx : Nat) (f : FileInfo) : Object :=
 def decode (idx : Nat) (b : ByteArray) (_ : ReadMode) : ResultOf UnitFile := do
   let f ← readInfoAs 8 1 b
   need (f.symbols.all fun s => s.binding == 0 ||
-    ([1,2,10].contains s.binding && !s.name.isEmpty && s.sect != inputCommon))
+    ([1,2,10].contains s.binding && !s.name.isEmpty && !isCommon s.sect))
     "unsupported runtime archive symbol"
   return ⟨declarations idx f,[],[]⟩
 

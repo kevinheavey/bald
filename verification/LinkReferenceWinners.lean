@@ -95,7 +95,7 @@ def OriginDef (inputs : List ByteArray) (d : Defn) : Prop :=
 def CommonRow (inputs : List ByteArray) (d : Defn) (name : List Nat) : Prop :=
   ∃ (idx : Nat) (b : ByteArray) (f : FileInfo) (i : Nat) (sym : Symbol),
     inputs[idx]? = some b ∧ readInfoAs 8 1 b = .ok f ∧ Tables b f ∧
-    f.symbols[i]? = some sym ∧ sym.sect = inputCommon ∧ sym.binding = 1 ∧ (sym.kind = 1 ∨ sym.kind = 5) ∧
+    f.symbols[i]? = some sym ∧ isCommon sym.sect ∧ sym.binding = 1 ∧ (sym.kind = 1 ∨ sym.kind = 5) ∧
     sym.value > 0 ∧ maxAlignment % sym.value = 0 ∧
     d = fromSymbol idx i sym ∧ sym.name = name
 
@@ -124,12 +124,11 @@ theorem Sources.raw {reg arc opt i d} (h : Sources reg arc opt i)
 theorem regular_section {b f} {sym : Symbol} (raw : Tables b f)
     (span : sym.sect = inputAbs ∨ ∃ sec, f.sections[sym.sect]? = some sec ∧
        SectionRow b sym.sect sec ∧ sym.value + sym.size ≤ sec.size) :
-    sym.sect ≠ inputCommon := by
+    ¬isCommon sym.sect := by
   rcases span with abs | ⟨sec,pos,_⟩
   · rw [abs]; decide
   have limit := Nat.lt_trans (Array.getElem?_eq_some_iff.mp pos).choose raw.2.1
-  unfold inputCommon
-  omega
+  exact LinkIndex.physical limit
 
 theorem OriginDef.regular {inputs d} (h : OriginDef inputs d) : d.common = none := by
   obtain ⟨_,_,_,_,sym,_,_,raw,_,_,_,_,span,rfl⟩ := h
@@ -236,7 +235,7 @@ theorem size_origin {r : Request} {j : Job} {b : ByteArray} {l : Layout}
         f.sections[f.table]? = some st ∧ st.kind = 2 ∧ st.start+st.size ≤ src.size ∧
         f.sections[st.link]? = some strings ∧ strings.kind = 3 ∧ f.symbols[i]? = some sym ∧
         SymbolRow src st strings i sym ∧ d.size = sym.size ∧
-        (d = fromSymbol idx i sym ∨ (sym.sect = inputCommon ∧ d.key = key sym.name)) ∧
+        (d = fromSymbol idx i sym ∨ (isCommon sym.sect ∧ d.key = key sym.name)) ∧
         reads (number src (st.start + i*24 + 16) 8)) := by
   intro reads
   have content := size_bytes file (supported ok) live named kind

@@ -38,8 +38,10 @@ instance (x o v) : Decidable (Public x o v) := by unfold Public; infer_instance
 
 def Named (s : Scan x b) (v : Template) (ref : Bool) (u : Use) (p : ImportSite) :=
   let a := p.access
-  Caller s ref p.caller ∧ covers p.caller.label u.start (u.stop-u.start) = true ∧
-  a.pc = p.caller.pc u.field ∧ a.relaxed = false ∧ TlsCompare.original u (initial s.obj) a.pc ∧
+  Caller s ref p.caller ∧ Footprint p.caller.label u ∧
+  a.pc = p.caller.pc u.field ∧ (ref = true → a.relaxed = false) ∧
+  (if a.relaxed then TlsCompare.Rewrite u (initial s.obj) a.pc
+   else TlsCompare.original u (initial s.obj) a.pc) ∧
   Code s.obj s.rows (a.field u) 4 ∧ Target s.obj (a.field u) a.slot ∧
   (∃ d ∈ s.obj.raw[a.sym]?, d.name = u.slot.name ∧ Symbol x s.obj v a.sym d) ∧
   TlsUse.RowsAt (a.model u) a.slot a.sym a.plt s.rows ∧
@@ -48,7 +50,7 @@ def Named (s : Scan x b) (v : Template) (ref : Bool) (u : Use) (p : ImportSite) 
     Branch s.obj s.rows (a.pc+8) (viaGot u.callKind) a.cell a.helper)
 
 instance (s : Scan x b) (v ref u p) : Decidable (Named s v ref u p) := by
-  dsimp only [Named]
+  dsimp only [Named,TlsCompare.Rewrite]
   infer_instance
 
 def offset (x : Subject) (u : TlsLocal.Access) := u.offset x.layout.spots

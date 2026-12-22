@@ -29,7 +29,7 @@ theorem correct (mode : GlobalValue.Mode) (ready : prepare r = .ok j)
       exact ⟨weakTarget,by simp [expected,missing,weak],
         by simp [Addressed,operandValue,weakTarget,place,named,win]⟩
     | some d =>
-      have assigned := GlobalValue.assigned mode ready image host.inMemory host.direct live named win
+      have assigned := GlobalValue.assigned mode ready image host.inMemory live named win
       rw [lookup_oracle] at win
       exact ⟨translated l d,by simp [expected,resolved,assigned],addressed image live named win⟩
 

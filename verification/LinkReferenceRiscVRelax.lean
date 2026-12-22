@@ -76,20 +76,28 @@ def immediateLow (j : Job) (rs : List Fixup) (r : Fixup) : Bool := Id.run do
   return fitsLi (LinkLayout.signed64 (hi.destination j)) &&
     (consumers j rs hi).any (·.contains r.offset)
 
-private def propose (j : Job) (rs : List Fixup) (gp : Bool) (r : Fixup) : Option Edit := do
-  guard r.relax
-  guard (j.parts.any fun p => p.block.id == r.owner && partPermissions p == 5)
-  guard (!pinned j rs r)
-  if let some lows := consumers j rs r then
-    return ⟨r,0,lows,gp⟩
+/-- Smallest width allowed by the relocation and register fields
+alone. Reaching this width can still require a compatible group of
+consumers, placement, or a particular value of the target. -/
+def minimumWidth (r : Fixup) :=
   let c := r.flags % 2 == 1
-  let size ← match r.code with
-    | 18 | 19 => some (if c && r.original / 2^39 % 32 == 0 then 2 else 4)
-    | 17 => if c && r.original / 128 % 32 == 0 then some 2 else none
-    | 24 => if immediateLow j rs r then some 2 else none
-    | 26 => if compressible r then some 2 else none
-    | _ => none
-  return {site := r, kept := size}
+  match r.code with
+  | 18 | 19 => if c && r.original / 2^39 % 32 == 0 then 2 else 4
+  | 17 => if c && r.original / 128 % 32 == 0 then 2 else r.width
+  | 24 => if c then 2 else r.width
+  | 23 | 26 => 0
+  | _ => r.width
+
+private def propose (j : Job) (rs : List Fixup) (gp : Bool) (r : Fixup) : Option Edit :=
+  let n := minimumWidth r
+  if !r.relax || n ≥ r.width ||
+      !j.parts.any (fun p => p.block.id == r.owner && partPermissions p == 5) ||
+      pinned j rs r then none
+  else if n == 0 then
+    if let some lows := consumers j rs r then some ⟨r,0,lows,gp⟩
+    else if compressible r then some {site := r, kept := 2} else none
+  else if r.code == 24 && !immediateLow j rs r then none
+  else some {site := r, kept := n}
 
 /-- In the automatic executable layout a live input starts at or
 above 0x400000 and ends below 2^47. With no addend and no gp it
@@ -111,6 +119,31 @@ def opportunity (j : Job) (rs : List Fixup) (gp : Bool) (r : Fixup) : Option Edi
 def candidate (j : Job) (rs : List Fixup) (gp : Bool) (r : Fixup) : Option Edit :=
   if fixedWidth r || ((r.code == 23 || r.code == 26) && ordinaryAddress j r) then none
   else opportunity j rs gp r
+
+def maxEdit (r : Fixup) := if fixedWidth r then 0 else r.width - minimumWidth r
+
+theorem candidate_saving {j rs gp r e} (ok : candidate j rs gp r = some e) :
+    e.saving ≤ maxEdit r := by
+  unfold candidate at ok
+  split at ok <;> try contradiction
+  rename_i eligible
+  have free : fixedWidth r = false := by
+    by_cases h : fixedWidth r <;> simp_all
+  rw [maxEdit, free, ite_eq_right (by decide)]
+  have picked := (Option.filter_eq_some_iff.mp ok).1
+  simp only [propose] at picked
+  split at picked <;> try contradiction
+  split at picked
+  · rename_i zero
+    rw [beq_iff_eq.mp zero]
+    split at picked
+    · cases picked; simp [Edit.saving]
+    split at picked <;> try contradiction
+    cases picked
+    simp [Edit.saving]
+  split at picked <;> try contradiction
+  cases picked
+  exact Nat.le_refl _
 
 def needed (address align : Nat) := (align - address % align) % align
 

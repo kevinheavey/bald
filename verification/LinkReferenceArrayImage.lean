@@ -90,7 +90,8 @@ theorem dense (ok : prepare r = .ok j)
       exact Option.isSome_iff_exists.mpr ⟨k,all p m⟩
     obtain ⟨_,_,_,_,origins⟩ := prepared ok
     rcases origins p live with ⟨_,_,rfl⟩ | ⟨_,_,_,_,origin⟩
-    · contradiction
+    · simp only [commonPart] at isArray
+      split at isArray <;> contradiction
     obtain ⟨_,_,_,size,align,_⟩ := source origin (.inr isArray)
     exact ⟨align,size⟩
   have base := (begins (output_mem mem).2).2

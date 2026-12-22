@@ -56,7 +56,7 @@ theorem published_label (ok : prepare r = .ok j) (file : Executable j out)
         have idx := ((tables read).2.2.1 _ _ pos).2.1
         have matchedSection := (List.mem_filter.mp atSym).2
         simp at matchedSection
-        exact ⟨info.1.1,info.2.ordinary (by unfold inputCommon; omega)⟩
+        exact ⟨info.1.1,info.2.ordinary (by apply LinkIndex.physical; omega)⟩
       simp only [labelMatches,beq_iff_eq,ite_eq_right global,Option.any_eq_true,
         Bool.and_eq_true] at matched
       obtain ⟨d,win,⟨⟨⟨id,value⟩,size⟩,binding⟩,kind⟩ := matched
@@ -82,7 +82,7 @@ theorem published_label (ok : prepare r = .ok j) (file : Executable j out)
       rw [nm] at win
       exact win
     · rw [defn]; rfl
-    · rw [defn]; simp [fromSymbol,abs,inputAbs,inputCommon]; rfl
+    · rw [defn]; simp [fromSymbol,abs,isCommon,inputAbs,inputCommon,inputLargeCommon]; rfl
     · rw [Job.absoluteIds,List.mem_eraseDups]
       exact List.mem_append_right _ (List.mem_map_of_mem mem)
     · have nz : c.defn.sectionId ≠ 0 := by

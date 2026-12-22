@@ -96,7 +96,7 @@ def batch (x : TlsUse.Image) (root : Object) (libs : List Object) (o : Object) :
 
 def dest (x : TlsUse.Image) (s : CopySlot) := addr x.layout.spots ".bss" + s.offset
 
-structure Scope (x : TlsUse.Image) (root : Object) where
+structure Graph (x : TlsUse.Image) (root : Object) where
   files : List Object
   snapshots : (sources x).mapM Mixed.image = .ok files
   inputs : Correct x files
@@ -107,6 +107,8 @@ structure Scope (x : TlsUse.Image) (root : Object) where
   exactOrder : (root::libs).map (·.dir.soname) = order
   compatible : libs.all (supported x (root::libs))
   separate : Runtime.separate (root::libs)
+
+structure Scope (x : TlsUse.Image) (root : Object) extends Graph x root where
   bound : ∀ p ∈ x.job.imports.indexed, Bound x root libs p.1 p.2
   batches : List (List Runtime.Cell)
   lowered : (root::libs).mapM (batch x root libs) = .ok batches
@@ -115,7 +117,7 @@ structure Scope (x : TlsUse.Image) (root : Object) where
   copies : ∀ p ∈ x.job.copies.indexed,
     Copies.Actual x.job root libs batches.flatten p.1 p.2 (dest x p.2)
 
-def check (x : TlsUse.Image) (root : Object) : Except String (Scope x root) := do
+def graph (x : TlsUse.Image) (root : Object) : Except String (Graph x root) := do
   let ⟨files,read⟩ ← Extended.witness ((sources x).mapM Mixed.image)
   let ⟨inputs⟩ ← Extended.require (Correct x files) "incorrect TLS provider order or template"
   let ⟨order,queue⟩ ← Extended.witness
@@ -127,6 +129,12 @@ def check (x : TlsUse.Image) (root : Object) : Except String (Scope x root) := d
     (libs.all (supported x os))
     "incompatible ordinary TLS dependency"
   let ⟨separate⟩ ← Extended.require (Runtime.separate os) "overlapping dependency loads"
+  return ⟨files,read,inputs,order,queue,libs,rfl,actual,compatible,separate⟩
+
+def check (x : TlsUse.Image) (root : Object) : Except String (Scope x root) := do
+  let g ← graph x root
+  let libs := g.libs
+  let os := root::libs
   let ⟨bound⟩ ← Extended.require (∀ p ∈ x.job.imports.indexed, Bound x root libs p.1 p.2)
     "invalid mixed application import"
   let ⟨batches,lowered⟩ ← Extended.witness (os.mapM (batch x root libs))
@@ -135,7 +143,6 @@ def check (x : TlsUse.Image) (root : Object) : Except String (Scope x root) := d
   let ⟨copies⟩ ← Extended.require (∀ p ∈ x.job.copies.indexed,
     Copies.Actual x.job root libs batches.flatten p.1 p.2 (dest x p.2))
     "invalid mixed COPY source or destination"
-  return ⟨files,read,inputs,order,queue,libs,rfl,actual,compatible,separate,bound,batches,lowered,
-    safe,reserved,copies⟩
+  return ⟨g,bound,batches,lowered,safe,reserved,copies⟩
 
 end LinkReference.Dynamic.TlsUse.Dependencies

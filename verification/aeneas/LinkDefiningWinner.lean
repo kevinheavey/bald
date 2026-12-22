@@ -71,9 +71,7 @@ theorem Loaded.winner (h : Loaded seed r j fs) (ready : prepare r = .ok j)
   obtain ⟨ms,idx,b,f,i,t,archive,slot,read,hit,row,small,same,kind,_,_⟩ :=
     Winning.fileRow ready win raw
   have limit := host ms archive b (List.mem_iff_getElem?.mpr ⟨idx,slot⟩)
-  obtain ⟨sym,key,decoded,fields,field,valid⟩ := Binding.read_projected limit read row
-  have input : GlobalValue.Input ⟨idx,b,f,i⟩ sym key :=
-    ⟨valid,small,limit,decoded,by rw [fields.info]; exact kind⟩
+  obtain ⟨sym,_,input,fields,field⟩ := GlobalValue.decode idx limit read row small kind
   have atFile : idx = d.sectionId / LinkIndex.stride := (located hit).1
   have selected : idx ∈ files j := by rw [atFile]; exact winner_file ready win raw
   obtain ⟨make,_,pos,_⟩ := identify fits selected small

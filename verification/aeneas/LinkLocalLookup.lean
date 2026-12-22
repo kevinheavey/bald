@@ -55,6 +55,24 @@ theorem specialAddress (os : Slice OutputSection) (s : SectionId) (v : Std.U64)
 theorem absoluteAddress (os : Slice OutputSection) (cell : Option (SectionId × Placement)) (v : Std.U64) :
     ordinary_address os cell true v = ok none := by rfl
 
+theorem assignedAt {sec : SectionId} (row : obj.symbols.val[index.val]? = some sym)
+    (nonzero : sym.st_shndx.val ≠ 0) (notAbs : sym.st_shndx.val ≠ 65521)
+    (read : ObjectFile.impl.sym_real_section obj index = ok (some sec))
+    (wide : obj.elf32 = false) (table : l.placements.val[file.val]? = some r)
+    (cell : r.val[sec.val]? = some p)
+    (live : 2 < p.out_sec.val)
+    (placed : l.outsecs.val[(~~~ p.out_sec).val]? = some out) :
+    value l file obj index = ok (core.num.U64.wrapping_add
+        (core.num.U64.wrapping_add out.addr p.offset) sym.st_value) := by
+  have drop : p.out_sec.val ≠ 0 := by omega
+  have eh : p.out_sec.val ≠ 1 := by omega
+  simp [value, read, Slice.index_usize, row, table,
+    Sym.impl.is_undef, SHN_UNDEF, nonzero, Sym.impl.is_abs, SHN_ABS, notAbs,
+    SectionId.impl.index, core.slice.Slice.get, cell, core.option.Option.is_some_and,
+    value.closure.Insts.CoreOpsFunctionFnOnceTuplePairSectionIdShared4PlacementBool.call_once,
+    PlacementTarget.Insts.CoreCmpPartialEqPlacementTarget.eq, DROPPED, PlacementTarget.impl.DROPPED,
+    EH_FRAME_SEC, PlacementTarget.impl.EH_FRAME, eh, drop, liveAddress _ _ live placed, wide]
+
 theorem assigned (row : obj.symbols.val[index.val]? = some sym)
     (nonzero : sym.st_shndx.val ≠ 0) (ordinary : sym.st_shndx.val < 0xff00)
     (wide : obj.elf32 = false) (table : l.placements.val[file.val]? = some r)
@@ -63,15 +81,8 @@ theorem assigned (row : obj.symbols.val[index.val]? = some sym)
     (placed : l.outsecs.val[(~~~ p.out_sec).val]? = some out) :
     value l file obj index = ok (core.num.U64.wrapping_add
         (core.num.U64.wrapping_add out.addr p.offset) sym.st_value) := by
-  have notAbs : sym.st_shndx.val ≠ 65521 := by omega
-  have drop : p.out_sec.val ≠ 0 := by omega
-  have eh : p.out_sec.val ≠ 1 := by omega
-  simp [value, realSection row nonzero ordinary, Slice.index_usize, row, table,
-    Sym.impl.is_undef, SHN_UNDEF, nonzero, Sym.impl.is_abs, SHN_ABS, notAbs,
-    SectionId.impl.index, core.slice.Slice.get, cell, core.option.Option.is_some_and,
-    value.closure.Insts.CoreOpsFunctionFnOnceTuplePairSectionIdShared4PlacementBool.call_once,
-    PlacementTarget.Insts.CoreCmpPartialEqPlacementTarget.eq, DROPPED, PlacementTarget.impl.DROPPED,
-    EH_FRAME_SEC, PlacementTarget.impl.EH_FRAME, eh, drop, liveAddress _ _ live placed, wide]
+  apply assignedAt row nonzero (by omega) (realSection row nonzero ordinary) wide table _ live placed
+  simpa only [U16.cast_U32_val_eq] using cell
 
 theorem missingFile (row : obj.symbols.val[index.val]? = some sym)
     (nonzero : sym.st_shndx.val ≠ 0) (ordinary : sym.st_shndx.val < 0xff00)

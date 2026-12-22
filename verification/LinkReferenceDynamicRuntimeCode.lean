@@ -1,4 +1,4 @@
-import LinkReferenceDynamicRuntimeAbi
+import LinkReferenceDynamicRuntimeOperands
 
 /-! A placed caller must preserve the fixed instruction bytes, local
 function references and external RTTI operands around its TLS uses. -/
@@ -9,7 +9,8 @@ def Caller {x : Subject} {b : ByteArray} (s : Scan x b) (ref : Bool) (p : Positi
   p.Valid x s.obj s.rows ref s.syms ∧ Body x p (initial s.obj) ∧
   (∀ r ∈ fixedCode x, covers p.label (extent r).1 ((extent r).2-(extent r).1) = true →
     Fixed x s.obj s.rows ref p r s.syms) ∧
-  ∀ u ∈ typeUses x, covers p.label (u.offset-3) 7 = true → u.Installed s.obj s.rows p
+  (∀ u ∈ typeUses x, covers p.label (u.offset-3) 7 = true → u.Installed s.obj s.rows p) ∧
+  Application.Operands x s.obj s.rows p
 
 instance {x : Subject} {b : ByteArray} (s : Scan x b) (ref p) : Decidable (Caller s ref p) := by
   unfold Caller

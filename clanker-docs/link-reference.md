@@ -208,23 +208,6 @@ freestanding check linked `getpid` from the system glibc `libc.a` and used
 `--eh-frame-hdr` to audit the resulting frame records with and without
 symbols. That example supplies its own entry point and exit syscall.
 
-The [archive scan](../verification/LinkReferenceSequence.lean) uses
-declarations to decide which files participate in GOT, TLS and unwind detection.
-A dormant member containing TLS, a GNU IFUNC definition or an executable
-stack request cannot change the profile of the executable. Its symbols
-still have to match the archive index. A selected TLS file activates
-the existing runtime reader. A selected resolver or executable stack
-request still fails the static checks.
-
-[`indexed_selection`](../verification/LinkReferenceLoading.lean) relates
-the preliminary declaration list to the selected files.
-[`inspected_inputs`](../verification/LinkReferenceInput.lean) covers every
-regular object and selected member. [The tests](../verification/link_reference_catalogue.py)
-exercise mixed archives in both ordinary and thin form. A separate
-freestanding check linked `getpid` from the system glibc `libc.a` and used
-`--eh-frame-hdr` to audit the resulting frame records with and without
-symbols. That example supplies its own entry point and exit syscall.
-
 A freestanding Rust `.rlib` can contain ELF metadata objects alongside
 the compiled code. The metadata objects occupy physical slots even when
 they export no symbols. [The Rust cases](../verification/link_reference_rust_archive.py)
@@ -238,21 +221,26 @@ execute bit set on `PT_GNU_STACK`.
 
 ## BSD archives
 
-The [reader](../verification/LinkReferenceBsd.lean) recognizes the
-`#1/` extended names emitted by `llvm-ar --format=bsd` and
-`--format=darwin`. Each member's size includes its inline name and any
-name padding. The reader accepts little-endian `__.SYMDEF` and
-`__.SYMDEF_64` maps in member order. It checks the symbol string
-offsets, byte counts, padding and every member offset against the
-physical archive, including unused members. A whole archive can omit
-the map. Short BSD headers and sorted maps are outside this profile.
+The [reader](../verification/LinkReferenceBsd.lean) accepts 16-byte
+header names with trailing spaces and the `#1/` names that LLVM writes
+inline in BSD and Darwin archives. The member size includes the inline
+name and any name padding. A whole archive can omit the map.
 
-[The proofs](../verification/LinkReferenceBsdProofs.lean) follow the
-headers to the end of the archive, recover ranlib pairs from the raw
-map and locate each selected object after its name. [Tests](../verification/link_reference_bsd.py)
-exercise both index widths, names containing spaces, whole archives,
-group rescans and corrupt inputs. GNU ld expects a GNU symbol index
-for ELF inputs, so the BSD comparisons use Bald in LLD mode.
+Little-endian `__.SYMDEF` and `__.SYMDEF_64` indexes list symbols in
+member order. Their `SORTED` variants list them in bytewise name order.
+The [sorted reader](../verification/LinkReferenceBsdOrder.lean) checks
+the string offsets independently because the names can still be stored
+in member order. Both formats check every provider against the physical
+member headers, even for members left in the archive.
+
+[The header proofs](../verification/LinkReferenceBsdProofs.lean) follow
+the chain of members through the end of the file and locate each ELF
+payload. [The order proofs](../verification/LinkReferenceBsdOrderProofs.lean)
+recover the ranlib records and show that matching a sorted index preserves
+the first eligible provider of each name. [Tests](../verification/link_reference_bsd.py)
+cover both widths, repeated weak definitions, whole archives, group
+rescans and corrupt maps. GNU ld expects a GNU symbol index for ELF
+inputs, so the BSD comparisons use Bald in LLD mode.
 
 [The edit history](../verification/link_bsd_history.py) keeps two
 definitions of the same helper in one archive. It changes the winner
@@ -493,6 +481,22 @@ accepts an allocated `STT_COMMON` row, as emitted by LLD and Bald when
 the first request uses that type. The [COMMON cases](../verification/link_reference_common_types.py)
 check coalescing in both orders, archive extraction, strong overrides
 and type corruption.
+
+On x86-64, `SHN_X86_64_LCOMMON` (`0xff02`) requests large storage.
+[The allocation rule](../verification/LinkResolveCommon.lean) keeps
+the size and alignment maxima independent of the code model. If every
+selected request for the name is large, place the allocation in
+`.lbss` with `SHF_X86_64_LARGE`. Any ordinary request keeps the shared
+object in `.bss`, even if the large request supplies both maxima.
+A strong definition still supersedes the allocation. The processor
+tag is distinct from physical section `0xff02` read through `SHN_XINDEX`.
+
+[The large COMMON tests](../verification/link_reference_large_common.py)
+run GCC `-mcmodel=medium -fcommon` code directly and from an archive.
+They check mixed declarations in both orders, GNU assembler's
+`STT_COMMON` variant, script placement and stripped output with GNU ld
+and Bald. LLVM LLD 22.1.8 reports the GCC symbol as absolute at its
+alignment value, so these comparisons use GNU ld for the external result.
 
 A size of zero still defines an address. The reader keeps empty
 PROGBITS and NOBITS contributions addressed by a named symbol, a section
@@ -1439,7 +1443,8 @@ supersede tentative storage before this step.
 
 [Unclaimed inputs](../verification/LinkReferenceScriptOrphans.lean)
 join an existing output of the same name after its body assignments.
-The default destination for COMMON is `.bss`. The
+The default destination for `COMMON` is `.bss`. An all-large x86-64
+allocation matches `*(LARGE_COMMON)` and defaults to `.lbss`. The
 [comparisons](../verification/link_reference_common_rules.py) swap
 equal-sized owners, match archive members and exclude files, check
 GC, section sizes, alignment and body labels, and replay stripped images.
@@ -2088,14 +2093,17 @@ placements from the entry and relocation graph alone.
    and runs the translated ELF reader. A missing slot or a failed
    assignment aborts the replay. Both modes read absolute values through
    [section_sym_value](../verification/aeneas/LinkGlobalAbsolute.lean).
-   For an ordinary definition, the general mode calls that same routine,
-   including [deletion handling](../verification/aeneas/LinkGlobalGeneral.lean)
+   For an ordinary definition, the [general lookup](../verification/aeneas/LinkGlobalPlacement.lean)
+   calls the translated `sym_real_section` before indexing the file's
+   placement slice. It passes the resolved 32-bit number and placement
+   to the same value routine, including [deletion handling](../verification/aeneas/LinkGlobalGeneral.lean)
    with no symbol movement. The [placement proof](../verification/aeneas/LinkGlobalSection.lean)
    gives the exact address and rules out wraparound.
 
    The fast mode uses [resolve_fast](../crates/bald-layout-assign-values/src/lib.rs)
-   on ordinary definitions whose name lengths fit in 32 bits. Other
-   cases use the general mode above. [The fast proof](../verification/aeneas/LinkGlobalFast.lean)
+   on ordinary definitions with direct section indices and name lengths
+   that fit in 32 bits. For extended indices the replay models Rust's
+   fallback with the general lookup above. [The fast proof](../verification/aeneas/LinkGlobalFast.lean)
    covers arbitrary valid file and symbol indices, output addresses
    and placement offsets. It checks the mutated value and the value,
    size and name returned in the symbol record. The [whole-section
@@ -2156,7 +2164,11 @@ placements from the entry and relocation graph alone.
    output row and leaves absolute symbols and special placements to
    the fallback.
    [The proof](../verification/aeneas/LinkLocalRead.lean) rules out
-   wraparound. For an absolute symbol the translated fallback reads
+   wraparound. It uses the translated `sym_real_section` to recover
+   the placement index from either the direct field or the linked
+   32-bit word at the same symbol number. This includes real sections
+   numbered `0xfff1`, `0xfff2` and `0xffff`. For an absolute symbol the
+   translated fallback reads
    the same slot again and returns its value before any deletion lookup.
    Size relocations take the size of that slot. The null symbol remains
    a separate anonymous target.
@@ -2164,8 +2176,9 @@ placements from the entry and relocation graph alone.
    [The file view](../verification/aeneas/LinkLocalTable.lean) places
    the current object at index zero. On a fresh reference layout the
    local lookup and both global modes share the packed output section
-   numbers and contribution offsets. On a different audited layout each
-   input section gets a private entry at its observed address. The
+   numbers and contribution offsets. On a different audited layout the
+   placements share one zero base, with each observed section address
+   stored as its offset. The
    [physical lookup](../verification/aeneas/LinkLocalPhysical.lean)
    also works for arbitrary file numbers and placement offsets.
    These are static ELF64 lookups without relaxation deletions, IFUNC
@@ -2646,8 +2659,9 @@ placements from the entry and relocation graph alone.
    relocation reads that name. For `SHN_XINDEX`, the [file projection](../verification/aeneas/LinkTargetExtended.lean)
    reads the 32-bit word in the linked table at the original symbol
    number. The translated lookup returns that physical section even
-   when its number is `0xfff1` or `0xfff2`. A raw absolute or COMMON
-   tag returns no section. This check assumes a placement slice per file.
+   when its number is `0xff02`, `0xfff1` or `0xfff2`. A raw AMD64
+   large COMMON, absolute or ordinary COMMON tag returns no section.
+   This check assumes a placement slice per file.
    The [global projection](../verification/aeneas/LinkEagerGlobals.lean)
    preserves order, name pointer, length, rank and the [selected definition](../verification/aeneas/LinkEagerDefinition.lean),
    including both physical indices or both COMMON fields. Dynamic and
@@ -2888,11 +2902,14 @@ the audit, including on GNU and Bald images.
 [The table proof](../verification/aeneas/LinkNativeMap.lean)
 recovers the reference section number and offset for every selected
 input. [The placement entry](../verification/aeneas/LinkNativeSections.lean)
-encodes the number through Rust's `From<OutputSectionId>`, proves it
-cannot equal a sentinel, and decodes it in the two readers. A private
-entry remains available for inputs absent from the plan. The proof
-excludes this fallback for every selected contribution on the reference
-layout.
+encodes the number through Rust's `From<OutputSectionId>` and
+decodes it in the two readers. Exactly the last three 32-bit output
+indices map to the MERGE, EH_FRAME and DROPPED sentinels. The output
+table contains the packed bases and one zero base for inputs absent
+from the plan. Its length is independent of the input section count,
+so even a 32-bit input section number can use a small output index.
+Every selected contribution in the reference layout uses its packed
+entry.
 
 The [packed-symbols fixture](../verification/link_reference_slots.py)
 puts three inputs in `.data` and two in `.bss`. Its middle contribution
@@ -2903,16 +2920,18 @@ The replay uses the reference's group membership, input order, section
 sizes, script requests, padding and permission runs. Parallel chunk
 formation, script evaluation, incremental reservations, the mapping
 from spellings to archive keys, concurrent file slot writes and parallel
-assignment of resolution values remain outside the proof. The catalog can contain at most
-2^64 entries and each file length plus eight must fit in the host's
-`usize`.
+assignment of resolution values remain outside the proof. Each file
+length plus eight must fit in the host's `usize`. The earlier catalog
+proofs require at most 2⁶⁴ entries. The physical-ID proof uses the
+bounds of the native tables.
+
 [The translated symbol reader](../verification/aeneas/LinkTargetRow.lean)
 decodes the raw field. The declaration replay resolves `SHN_XINDEX`
-with the linked table using the same row number. The downstream proofs
-for physical local and global assignment still use the 16-bit section
-field directly. [Their bound](../verification/aeneas/LinkTargetPhysical.lean)
-requires fewer than `0xff00` sections per parsed input. The executable
-has no such input restriction.
+with the linked table using the same row number. The fresh local and
+global assignments, SIZE and eager discard checks handle this encoding.
+The separate [replacement lookup](../verification/aeneas/LinkTargetLocal.lean)
+still uses the [direct-index bound](../verification/aeneas/LinkTargetPhysical.lean)
+of fewer than `0xff00` sections per parsed input.
 
 ### Selecting archive members
 

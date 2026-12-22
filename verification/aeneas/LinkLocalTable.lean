@@ -29,31 +29,32 @@ private def read (b : ByteArray) (f : FileInfo) (i : Nat) : bald_elf_abi.Sym :=
 def source (b : ByteArray) (f : FileInfo) : ObjectFile :=
   { empty.object with
     elf32 := false
+    shndx_ext := Binding.extra b f
     symbols := .from ((List.range (Batch.count f)).map (read b f)) (by simp [Batch.count]) }
 
-private def count (f : FileInfo) := min 0xff00 f.sections.size
+private def count (f : FileInfo) := min 0xffffffff f.sections.size
 
 private def tabulate {α} (f : FileInfo) (g : Nat → α) : Slice α :=
   .from ((List.range (count f)).map g) (by
     simp only [List.length_map,List.length_range]
     exact Nat.le_trans (Nat.min_le_left ..) (by scalar_tac))
 
-private def placement (t : Native.SectionMap) (idx i : Nat) : Locals.bald_layout_placement.Placement :=
-  let e := t.entry idx i
+private def placement (t : Native.SectionMap) (l : Layout) (idx i : Nat) : Locals.bald_layout_placement.Placement :=
+  let e := t.entry l idx i
   ⟨Native.encode e.output,scalar e.offset⟩
 
 private def output (addr : Nat) : OutputSection :=
   { empty.output with addr := scalar addr }
 
-private def sections (t : Native.SectionMap) (l : Layout) (idx : Nat) (f : FileInfo) : Slice OutputSection :=
-  .from ((t.addresses l idx (count f)).map output) (by
+private def sections (t : Native.SectionMap) : Slice OutputSection :=
+  .from (t.addresses.map output) (by
     rw [List.length_map]
-    exact (Native.width t l idx (Nat.min_le_left ..)).trans (by scalar_tac))
+    exact (Native.width t).trans (by scalar_tac))
 
 def layoutFor (t : Native.SectionMap) (l : Layout) (idx : Nat) (f : FileInfo) : LocalLayout :=
   { empty.layout with
-    placements := ⟨1,.cons (tabulate f (placement t idx)) .nil,by scalar_tac⟩
-    outsecs := sections t l idx f }
+    placements := ⟨1,.cons (tabulate f (placement t l idx)) .nil,by scalar_tac⟩
+    outsecs := sections t }
 
 variable {idx i : Nat} {f : FileInfo} {b : ByteArray} {l : Layout}
 
@@ -67,18 +68,19 @@ private theorem atPos {α} (g : Nat → α) (valid : i < count f) :
   simp [tabulate, valid]
 
 theorem placed {t : Native.SectionMap} (map : t.Valid l)
-    (inside : i < f.sections.size) (lim : f.sections.size < 0xff00)
+    (inside : i < f.sections.size) (lim : f.sections.size < 2^32)
     (small : (atId l (i + LinkIndex.stride * idx)).address < 2^64) :
     Placed (layoutFor t l idx f) 0#usize i (atId l (i + LinkIndex.stride * idx)).address := by
-  have valid : i < count f := Nat.lt_min.mpr ⟨Nat.lt_trans inside lim,inside⟩
-  obtain ⟨addr,read,total⟩ := Native.lookup map idx valid
+  have valid : i < count f := by unfold count; omega
+  obtain ⟨addr,read,total⟩ := Native.lookup map idx i
   have bound := (List.getElem?_eq_some_iff.mp read).choose
-  obtain ⟨live,decoded⟩ := Native.encode_ok (Nat.lt_of_lt_of_le bound (Native.width _ _ _ (Nat.min_le_left ..)))
-  refine ⟨_,placement t idx i,output addr,rfl,atPos (placement t idx) valid,live,?_,?_⟩
-  · change (sections t l idx f).val[(~~~ (Native.encode (t.entry idx i).output)).val]? = _
+  have limit := Native.width t
+  obtain ⟨live,decoded⟩ := Native.encode_ok (Nat.lt_trans bound (show t.addresses.length < 0xfffffffd by omega))
+  refine ⟨_,placement t l idx i,output addr,rfl,atPos (placement t l idx) valid,live,?_,?_⟩
+  · change (sections t).val[(~~~ (Native.encode (t.entry l idx i).output)).val]? = _
     rw [decoded]
     simp [sections,read]
-  · have fit : (t.entry idx i).offset < 2^64 := by omega
+  · have fit : (t.entry l idx i).offset < 2^64 := by omega
     simp [output,placement,Batch.scalar64 fit,Batch.scalar64 (show addr < 2^64 by omega),total]
 
 end LinkReference.LocalValue

@@ -15,6 +15,9 @@ from link_libc_throw import execute
 from link_reference_tools import at, rela_entries, require, run
 
 
+# These commands link the whole Rust staticlib. A packed link can take
+# over a minute even on an otherwise idle core.
+STD_TIMEOUT = 240
 SOURCE = Path(__file__).with_suffix(".rs").resolve()
 CLIENT = """
 #include <pthread.h>
@@ -31,7 +34,7 @@ int main(void) {
 
 
 def check(ref, path, args, packed):
-    run(ref, "-o", path, *args)
+    run(ref, "-o", path, *args, timeout=STD_TIMEOUT)
     data = path.read_bytes()
     sec = sections(data)
     require(set(needed(path)) == {"libc.so.6", "libgcc_s.so.1"}, needed(path))
@@ -58,12 +61,12 @@ def check(ref, path, args, packed):
     changed = bytearray(data)
     struct.pack_into("<Q", changed, position, target+1)
     Path("bad").write_bytes(changed)
-    run(ref, "--check", "bad", *args, failure="uncaught exception")
+    run(ref, "--check", "bad", *args, failure="uncaught exception", timeout=STD_TIMEOUT)
 
 
 def compare(ref, path, inputs):
     args = ["--gc-sections", *ARGS, *inputs]
-    run(ref, "--compare-unwind", path, *args, timeout=240)
+    run(ref, "--compare-unwind", path, *args, timeout=STD_TIMEOUT)
     # Some versions of GNU ld also retain hidden weak definitions
     # shared with libgcc_s. Keep their symbol and FDE, change the body.
     for line in run("readelf", "-Ws", path).splitlines():
@@ -74,7 +77,7 @@ def compare(ref, path, inputs):
             bad[at(bad, int(fields[1], 16))] ^= 1
             Path("changed").write_bytes(bad)
             run(ref, "--compare-unwind", "changed", *args,
-                failure="unmatched candidate frame", timeout=240)
+                failure="unmatched candidate frame", timeout=STD_TIMEOUT)
             break
 
 

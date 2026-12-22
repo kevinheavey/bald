@@ -4541,6 +4541,30 @@ against 706; every input mapped with `MAP_POPULATE` 884; populate above
 lock costs far more than the copy's faults. The copy stays; expand already
 matches Wild's input opening (~150 ms) on this host.
 
+## File reads when ELF starts the expansion pool late (i9-14900K, 2026-12-22)
+
+The input context sometimes had no initial worker count and still copied
+files up to 256 KiB in an eventual pool of 16 workers or fewer. On Linux
+x86-64 the actual expansion pool can lower that cutoff to the usual 16 KiB.
+A link already limited by its size keeps the lower limit.
+
+Changing the cutoff alone regressed cold links. For a 300-member C++ thin
+archive with one worker, a speculative read followed by a mapping added
+300 voluntary context switches and 300 major faults. With the file data
+evicted, 84 ms became 102 ms. Linux already checks the opened file's
+metadata to share mappings. When a regular file matches a size hint above
+the cutoff, skip the speculative read. Stale hints and streams still take
+the fallback. With both changes, two lazy archive links were 7.9% and
+8.6% faster on cold data with automatic workers (48 pairs each).
+
+Paired release builds at de5446b696 replayed 497 Firedancer links on ext4
+under GNU Make. Wall time fell 2.9% at eight jobs and 3.8% at 32 (20 pairs).
+A second replay replaced 2,700 lazy object groups with 23 LLVM thin
+archives in the same member order. On this input, wall time fell 27.7%
+and 27.2% (14 pairs). All 497 outputs matched across both forms at fixed
+paths. Two local GCC 13 startup objects differed from the recorded
+checksums and stayed the same across comparisons.
+
 ## Fully cold inputs
 
 `bench-cold-inputs.py` evicts file data, but dentries and inodes stay cached.
@@ -8392,6 +8416,28 @@ a lock on `bald-link.lock` in the user's temporary directory starts wide
 (`bald-lone-link`); the rest keep 4. With the lock: 2 at a time 0.997, 4 at
 a time 1.022, 10 at a time 1.006, within noise. Links of fewer than 48
 inputs keep 4 workers: a Rust hello world was 10% slower with 8.
+
+**A one-byte edit waited for a read it did not need.** 49109e2c09 had the
+system read the whole incremental state (119 MB on rust-analyzer) while the
+inputs were proved, for the general patch. A patch of plain bytes reads only
+names there, and its own reads (old output pages, faulted in under a
+`memcmp`) then waited for the disk: `patch-plain` 34 ms at 0.3 CPUs. Now the
+first 8 MB are read then, and the rest once the stat sweep finds an input
+of another size, which a plain patch always refuses (its structure hash
+covers the length). Medians of 12 rotated rounds, ms, one byte of the largest object:
+
+| | before | after |
+|---|---:|---:|
+| rust-analyzer debug | 41.7 | 13.1 |
+| typst debug | 23.5 | 13.1 |
+| ruff debug | 16.0 | 10.4 |
+| ripgrep debug | 8.7 | 8.7 |
+
+An edit that resizes the object: 0.99, 1.03, 1.00, 1.01, within noise.
+With none of the state read before the sweep it lost 1-2 ms (1.01-1.07).
+An edit of the same size that still needs the general patch (a changed load
+command) now reads the rest late: 1.00-1.02 in the 8 MB prototype. Reading
+the plain patch's output pages ahead gained nothing more.
 
 **Tried and not kept.** Building extraction's name index in 64 hash shards,
 with a definition's global position as its ID: 0-1% on large links, where

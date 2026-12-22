@@ -20,7 +20,7 @@ structure Inspect (c : FileSymbolContext) (obj : ObjectFile) (f i : Std.Usize) :
   file : f.val < c.layout.sections.placements.val.length
 
 /-- The reference keeps the absolute and COMMON tags above all
-physical section numbers. A 32-bit index equal to either raw tag
+physical section numbers. A 32-bit index equal to any of these tags
 still selects a real placement. -/
 def sectionId (sec : Nat) : Option SectionId :=
   if sec = 0 ∨ 2^32 ≤ sec then none else some (scalar sec)
@@ -48,6 +48,9 @@ theorem section_read {obj : ObjectFile} (hit : obj.symbols.val[i.val]? = some s)
     rw [eq]; rfl
   | common =>
     have eq : s.st_shndx = 65522#u16 := UScalar.eq_of_val_eq raw
+    rw [eq]; rfl
+  | largeCommon =>
+    have eq : s.st_shndx = 65282#u16 := UScalar.eq_of_val_eq raw
     rw [eq]; rfl
   | extended sec hi fit slot =>
     have eq : s.st_shndx = 65535#u16 := UScalar.eq_of_val_eq raw

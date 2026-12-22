@@ -8,18 +8,11 @@ namespace LinkReference.Dynamic.RuntimeCompare.Unwind
 open Relr.Elf
 open Relr.Dynamic.Mixed (Image)
 open Relr.Dynamic.Runtime (Record)
-open Relr.Dynamic.PltX86 (rip fits disp)
+open Relr.Dynamic.PltX86 (rip disp)
 open Relr.Store (File read)
 open TlsCompare (initial)
 
 def point (m : File) (field : Nat) := rip field (peek 4 m field)
-
-/-- Unlike an instruction's next RIP, the base is the field itself
-for pcrel or the beginning of the header for datarel. -/
-def Relative (m : File) (field base target : Nat) :=
-  fits target base ∧ peek 4 m field = disp target base
-
-instance (m p q v) : Decidable (Relative m p q v) := by unfold Relative fits; infer_instance
 
 inductive Kind where
   | regular

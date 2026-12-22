@@ -46,7 +46,7 @@ structure Part where
   note : Bool
 
 def shnAbs := 0xfff1
-export LinkIndex (inputAbs inputCommon)
+export LinkIndex (inputAbs inputCommon inputLargeCommon isCommon)
 
 /-- Largest power of two with a positive multiple below the reference
 linker's exclusive virtual address bound. -/
@@ -55,9 +55,9 @@ abbrev maxAlignment : Nat := 2^46
 def fromSymbol (file i : Nat) (sym : Symbol) : Defn :=
   let k := if sym.binding = 0 then localKey file i else key sym.name
   ⟨k,sym.sect + LinkIndex.stride * file,sym.value,sym.binding,sym.size,
-    -- STT_OBJECT and STT_COMMON both request object storage at SHN_COMMON.
-    if sym.sect == inputCommon then 1 else sym.kind,
-    if sym.sect == inputCommon then some sym.name else none⟩
+    -- STT_OBJECT and STT_COMMON both request object storage for either COMMON index.
+    if isCommon sym.sect then 1 else sym.kind,
+    if isCommon sym.sect then some sym.name else none⟩
 
 /-- A non-file SHN_ABS symbol retains a file-qualified identity for
 winner selection and a zero base for address arithmetic. -/
@@ -308,13 +308,13 @@ def readDeclaration (idx : Nat) (mode : ReadMode) (f : FileInfo) (row : Nat × S
   need (externalBinding mode sym && !sym.name.isEmpty &&
     (sym.other == 0 || (mode == .reference && (sym.other == 1 || (sym.other == 2 || sym.other == 3)))) &&
     (sym.kind ≤ 2 || (mode == .reference && sym.kind == 5 &&
-      (sym.sect == inputCommon && sym.binding == 1))))
+      (isCommon sym.sect && sym.binding == 1))))
     "unsupported external symbol or visibility"
   let k := key sym.name
   let weak := sym.binding == 2
   if sym.sect == 0 then return (none,some ⟨k,weak⟩)
   if mode == .reference && sym.sect == inputAbs then return (some defn,none)
-  if mode == .reference && sym.sect == inputCommon then
+  if mode == .reference && isCommon sym.sect then
     need (sym.binding == 1 && (sym.kind == 1 || sym.kind == 5) &&
       sym.value > 0 && maxAlignment % sym.value == 0) "unsupported COMMON declaration"
     return (some defn,none)
@@ -404,7 +404,7 @@ def resolverDeclaration (idx : Nat) (f : FileInfo) (next : Nat × Symbol → Res
 in unrelated files. Their declarations participate in index validation
 and extraction. Loading the file still requires the appropriate linker. -/
 def ordinaryKind (s : Symbol) :=
-  s.sect == inputAbs || s.sect == inputCommon || (s.kind != 6 && s.kind != 10)
+  s.sect == inputAbs || isCommon s.sect || (s.kind != 6 && s.kind != 10)
 
 def indexDeclaration (idx : Nat) (f : FileInfo) (row : Nat × Symbol) :
     ResultOf Declaration := do
@@ -684,8 +684,9 @@ storage for each winning tentative definition. The reserved section
 index keeps these IDs distinct from input sections and absolute bases. -/
 def commonPart (opt : LinkOptions) (c : Common) : Part :=
   let label : Symbol := ⟨c.name,inputCommon,17,0,0,c.size⟩
-  ⟨⟨opt.command,c.defn.sectionId,[],false,false,[],none⟩,c.size,3,true,
-    ".bss".toList.map Char.toNat,c.alignment,[label],0,[],false⟩
+  ⟨⟨opt.command,c.defn.sectionId,[],false,false,[],none⟩,c.size,
+    if c.large then 0x10000003 else 3,true,
+    (if c.large then ".lbss" else ".bss").toList.map Char.toNat,c.alignment,[label],0,[],false⟩
 
 structure Job where
   source : Source
@@ -766,7 +767,9 @@ def LinkOptions.roots (opt : LinkOptions) (i : Input) (d : Defn) :=
 
 def Part.scriptInput (p : Part) : Relr.Dynamic.Merge.Input :=
   let index := p.block.id % LinkIndex.stride
-  let name := if index == inputCommon then "COMMON".toList.map Char.toNat else p.name
+  let name := if index == inputCommon then
+      (if p.flags &&& 0x10000000 != 0 then "LARGE_COMMON" else "COMMON").toList.map Char.toNat
+    else p.name
   {file := p.block.id / LinkIndex.stride, index, name,
    flags := p.flags, kind := if p.zeroFill then 8 else 1, align := max 1 p.alignment, size := p.size}
 
