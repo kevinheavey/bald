@@ -13091,6 +13091,7 @@ dependencies = [
  "bald-macho-patch-snapshot",
  "bald-macho-patch-snapshot-ahead",
  "bald-macho-types",
+ "bald-output-clone",
  "bald-output-side",
  "bald-par",
  "bald-performance-policy",
