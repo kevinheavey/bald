@@ -10,6 +10,7 @@ use bald_macho_names::{NameId, ObjectNames, SymbolKey};
 use bald_macho_reloc::{RelocContext, apply_relocs_arm64, apply_relocs_x86_64};
 use bald_macho_types::{S_THREAD_LOCAL_REGULAR, S_THREAD_LOCAL_VARIABLES, S_THREAD_LOCAL_ZEROFILL, SECTION_TYPE};
 use bald_macho_unwind::Fde;
+use bald_parallel_write::image::ImageMut;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 pub struct RelocateInput<'a> {
@@ -59,7 +60,6 @@ pub fn relocate(par: &bald_par::Par, input: RelocateInput<'_>) -> Result<()> {
     {
         use rayon::prelude::*;
         let view = bald_parallel_write::SharedMut::new(&mut *output);
-        let view = &view;
         let jobs: Vec<(ObjectId, InputSectionId, Placement)> = par
             .iter(objects)
             .enumerate()
@@ -113,17 +113,24 @@ pub fn relocate(par: &bald_par::Par, input: RelocateInput<'_>) -> Result<()> {
         // Jobs are in input order. A later error may stop work to its
         // right, but must not cancel an earlier job still being relocated.
         let error = par.into_iter(jobs).find_map_first(|(object_index, section_index, placement)| {
-            // SAFETY: every job owns its placement's non-overlapping range.
-            let output = unsafe { view.as_mut_slice() };
             let object = &objects[object_index.index()];
             let bytes = object.section_bytes(&object.sections[section_index.index()]);
-            let destination = sections[placement.out_sec.index()].offset as usize + placement.offset as usize;
-            let range = destination..destination + bytes.len();
+            let start = sections[placement.out_sec.index()].offset as usize + placement.offset as usize;
+            let range = start..start + bytes.len();
+            assert!(range.start <= range.end && range.end <= view.len(), "section placed outside the image");
+            // SAFETY: the range is in bounds, and folded atoms were left
+            // out, so every job's placement is its own.
+            let output = unsafe { view.range(range) };
             // Applying an atom's relocations costs less than proving and
             // replaying a retained result.
-            output[range].copy_from_slice(bytes);
+            output.copy_from_slice(bytes);
             match arch {
-                Arch::Arm64 => apply_relocs_arm64(output, &context, object_index, section_index, placement),
+                Arch::Arm64 => {
+                    // SAFETY: only branch thunks go through this handle.
+                    // They lie between placements and each has one writer.
+                    let mut image = unsafe { ImageMut::from_shared(view) };
+                    apply_relocs_arm64(output, &mut image, &context, object_index, section_index, placement)
+                }
                 Arch::X86_64 => apply_relocs_x86_64(output, &context, object_index, section_index, placement),
                 Arch::Arm => bald_macho_reloc::arm::apply(output, &context, object_index, section_index, placement),
             }

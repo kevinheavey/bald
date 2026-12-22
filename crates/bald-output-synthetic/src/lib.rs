@@ -11,6 +11,7 @@ use bald_layout_types::OutputRelocationSection;
 use bald_layout_types::{IfuncSections, Layout};
 use bald_output_build::DebugBlob;
 use bald_output_bytes::copy_bytes;
+use bald_parallel_write::image::ImageMut;
 use bald_x86_retpoline::{write_i386_iplt_stub, write_x86_64_iplt_stub};
 
 #[derive(Clone, Copy)]
@@ -222,7 +223,7 @@ pub fn offset_in(outsecs: &[OutputSection], section: u32, addr: u64) -> Option<u
 #[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub fn write(
     par: &bald_par::Par,
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     debug_blobs: &[DebugBlob],
     outsecs: &[OutputSection],
     iplt: Option<IpltLayout<'_>>,
@@ -261,7 +262,12 @@ pub fn write(
     Ok(())
 }
 
-fn write_debug_blobs(par: &bald_par::Par, out: &mut [u8], outsecs: &[OutputSection], debug_blobs: &[DebugBlob]) {
+fn write_debug_blobs(
+    par: &bald_par::Par,
+    out: &mut ImageMut<'_>,
+    outsecs: &[OutputSection],
+    debug_blobs: &[DebugBlob],
+) {
     // No copy jobs target compressed sections. Join the header and
     // compressed shards directly in the output, in stream order.
     for blob in debug_blobs {
@@ -286,7 +292,7 @@ fn copy_parts(par: &bald_par::Par, mut dst: &mut [u8], parts: &[Vec<u8>]) {
 }
 
 #[expect(clippy::wildcard_enum_match_arm)]
-fn write_iplt(par: &bald_par::Par, out: &mut [u8], layout: IpltLayout<'_>) -> Result<(), Elf32RangeError> {
+fn write_iplt(par: &bald_par::Par, out: &mut ImageMut<'_>, layout: IpltLayout<'_>) -> Result<(), Elf32RangeError> {
     // IFUNC machinery: .iplt stubs (jmp through .igot) and .igot initial
     // contents. The IRELATIVE records go in .rela.iplt for a static link
     // (crt processes them) or .rela.dyn for a dynamic/PIE link (ld.so does);
@@ -419,7 +425,7 @@ fn write_iplt(par: &bald_par::Par, out: &mut [u8], layout: IpltLayout<'_>) -> Re
         } else if sections.retpoline {
             // `-z retpolineplt`: through the thunk past the stubs.
             let thunk = iplt.addr + layout.resolvers.len() as u64 * 16;
-            let (code, ibt) = (&mut out[stub..], layout.ibt);
+            let (code, ibt) = (&mut out[stub..stub + 16], layout.ibt);
             if layout.arch == Arch::X86 {
                 let slot = if layout.pic { slot_addr.wrapping_sub(layout.got_base) } else { slot_addr };
                 write_i386_iplt_stub(code, ibt, layout.pic, [stub_addr, slot, thunk]);
@@ -456,8 +462,7 @@ fn write_iplt(par: &bald_par::Par, out: &mut [u8], layout: IpltLayout<'_>) -> Re
         }
         // The slot starts as the resolver's address (the first word of an
         // ELFv1 descriptor): harmless before startup processing, and where a
-        // REL record's addend lives. In the target's order directly: on ARM
-        // the dynamic writer puts the same value here concurrently.
+        // REL record's addend lives. In the target's order directly.
         let slot_off = (igot.offset + i as u64 * word).get() as usize;
         let word = word.min(layout.arch.got_entry_size());
         let big = layout.arch.big_endian();
@@ -472,7 +477,11 @@ fn write_iplt(par: &bald_par::Par, out: &mut [u8], layout: IpltLayout<'_>) -> Re
                 // slot above, which is where the startup code
                 // reads it from. RV32 says it in its RELA addend.
                 let off = (rela.offset + i as u64 * layout.arch.reloc_entry_size()).get() as usize;
-                let len = bald_elf_abi::put_reloc32(&mut out[off..], &r, layout.arch.uses_rela())?;
+                let len = bald_elf_abi::put_reloc32(
+                    &mut out[off..off + layout.arch.reloc_entry_size() as usize],
+                    &r,
+                    layout.arch.uses_rela(),
+                )?;
                 if big {
                     swap_records(par, &mut out[off..off + len], reloc_fields(layout.arch));
                 }
@@ -486,13 +495,14 @@ fn write_iplt(par: &bald_par::Par, out: &mut [u8], layout: IpltLayout<'_>) -> Re
         }
     }
     if sections.retpoline {
-        let thunk = iplt.offset + layout.resolvers.len() as u64 * 16;
-        bald_x86_retpoline::write_iplt_thunk(&mut out[thunk.get() as usize..], layout.arch.is_x86_64());
+        let thunk = (iplt.offset + layout.resolvers.len() as u64 * 16).get() as usize;
+        let thunk = thunk..thunk + bald_x86_retpoline::IPLT_THUNK_SIZE as usize;
+        bald_x86_retpoline::write_iplt_thunk(&mut out[thunk], layout.arch.is_x86_64());
     }
     Ok(())
 }
 
-fn write_veneers(out: &mut [u8], layout: VeneerLayout<'_>) -> anyhow::Result<()> {
+fn write_veneers(out: &mut ImageMut<'_>, layout: VeneerLayout<'_>) -> anyhow::Result<()> {
     // AArch64 range-extension veneers: adrp x16, target; add x16, x16,
     // #:lo12:target; br x16. Reached from an out-of-range CALL26/JUMP26 that
     // the applier redirected here; the stub bridges the remaining distance
@@ -522,16 +532,10 @@ fn write_veneers(out: &mut [u8], layout: VeneerLayout<'_>) -> anyhow::Result<()>
                 power10: layout.ppc64_power10_stubs,
                 save_restore: layout.ppc64_save_restore,
             };
-            if bald_output_plt_ppc64::write_copied_helper(
-                &mut out[o..],
-                to,
-                kind,
-                policy,
-                layout.arch.big_endian(),
-                layout.arch == Arch::Ppc64V1,
-            )
-            .is_some()
-            {
+            if let Some(len) = bald_output_plt_ppc64::copied_helper_len(to, kind, policy) {
+                let big = layout.arch.big_endian();
+                let v1 = layout.arch == Arch::Ppc64V1;
+                bald_output_plt_ppc64::write_copied_helper(&mut out[o..o + len], to, kind, policy, big, v1);
                 continue;
             }
             if !bald_output_plt_ppc64::thunk_reaches_with_policy(addr, to, kind, policy) {
@@ -833,7 +837,7 @@ mod tests {
             DebugBlob { section: OutputSectionId::from_u32(1), parts: vec![vec![1, 2, 3]] },
         ];
         let mut bytes = vec![0xa5; stream.len() + 16];
-        bald_test_support_par::par(|par| write_debug_blobs(par, &mut bytes, &sections, &blobs));
+        bald_test_support_par::par(|par| write_debug_blobs(par, &mut ImageMut::new(&mut bytes), &sections, &blobs));
         assert_eq!(bytes[..3], [1, 2, 3]);
         assert_eq!(bytes[3..8], [0xa5; 5]);
         assert!(bytes[8..8 + stream.len()] == stream);
@@ -855,7 +859,7 @@ mod tests {
         ];
         let mut bytes = vec![0xa5; 320];
         write_veneers(
-            &mut bytes,
+            &mut ImageMut::new(&mut bytes),
             VeneerLayout {
                 pic: false,
                 aarch64_absolute: false,
@@ -911,7 +915,7 @@ mod tests {
             let extent = [0xa5, 0x5a].map(|fill| {
                 let mut bytes = vec![fill; 256];
                 bytes[..site.len()].copy_from_slice(site);
-                write_veneers(&mut bytes, layout).unwrap();
+                write_veneers(&mut ImageMut::new(&mut bytes), layout).unwrap();
                 bytes[64..].iter().rposition(|&b| b != fill).map_or(0, |at| at + 1)
             });
             let len = veneers

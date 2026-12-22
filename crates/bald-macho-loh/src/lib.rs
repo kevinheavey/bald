@@ -2,7 +2,7 @@ use anyhow::{Context, Result};
 use bald_binary_read::endian::{ByteOrder, Le};
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use bald_macho_core::{MachoPlacements, OutSec, read_field};
+use bald_macho_core::{MachoPlacements, OutSec};
 use bald_macho_ids::{AtomId, DylibOrdinal, InputSectionId, ObjectId, SymbolId};
 use bald_macho_input::MachoObject;
 use bald_macho_names::NameId;
@@ -11,6 +11,7 @@ use bald_macho_types::{
     LOH_ARM64_ADRP_LDR, LOH_ARM64_ADRP_LDR_GOT, LOH_ARM64_ADRP_LDR_GOT_LDR, LOH_ARM64_ADRP_LDR_GOT_STR, RelocationInfo,
 };
 use bald_output_field::{Field, LeField};
+use bald_parallel_write::image::ImageMut;
 
 pub fn relocation_field<'a>(
     out: &'a mut [u8],
@@ -163,9 +164,13 @@ fn adrp_add_target(adrp: u32, adrp_pc: u64, add: u32) -> Option<(u32, u64)> {
     Some((register, target))
 }
 
-fn relax_adrp_add(out: &mut [u8], adrp_field: usize, adrp_pc: u64, add_field: usize) -> bool {
-    let adrp = Le::get_at::<u32>(out, adrp_field);
-    let add = Le::get_at::<u32>(out, add_field);
+fn word(out: &ImageMut<'_>, at: usize) -> u32 {
+    Le::get_at(&out[at..at + 4], 0)
+}
+
+fn relax_adrp_add(out: &mut ImageMut<'_>, adrp_field: usize, adrp_pc: u64, add_field: usize) -> bool {
+    let adrp = word(out, adrp_field);
+    let add = word(out, add_field);
     let Some((register, target)) = adrp_add_target(adrp, adrp_pc, add) else {
         return false;
     };
@@ -177,12 +182,18 @@ fn relax_adrp_add(out: &mut [u8], adrp_field: usize, adrp_pc: u64, add_field: us
     true
 }
 
-fn relax_adrp_adrp(out: &mut [u8], first_field: usize, first_pc: u64, second_field: usize, second_pc: u64) -> bool {
+fn relax_adrp_adrp(
+    out: &mut ImageMut<'_>,
+    first_field: usize,
+    first_pc: u64,
+    second_field: usize,
+    second_pc: u64,
+) -> bool {
     if second_field <= first_field {
         return false;
     }
-    let first = Le::get_at::<u32>(out, first_field);
-    let second = Le::get_at::<u32>(out, second_field);
+    let first = word(out, first_field);
+    let second = word(out, second_field);
     if first & 31 == 31 || first & 31 != second & 31 {
         return false;
     }
@@ -251,9 +262,9 @@ fn fold_pageoff_into_memory(instruction: u32, target: u64, is_load: bool) -> Opt
     Some((instruction & !(0xfff << 10)) | ((offset as u32 >> scale) << 10))
 }
 
-fn relax_adrp_ldr(out: &mut [u8], adrp_field: usize, adrp_pc: u64, load_field: usize, load_pc: u64) -> bool {
-    let adrp = Le::get_at::<u32>(out, adrp_field);
-    let load = Le::get_at::<u32>(out, load_field);
+fn relax_adrp_ldr(out: &mut ImageMut<'_>, adrp_field: usize, adrp_pc: u64, load_field: usize, load_pc: u64) -> bool {
+    let adrp = word(out, adrp_field);
+    let load = word(out, load_field);
     if adrp & 31 == 31 || (load >> 5) & 31 != adrp & 31 {
         return false;
     }
@@ -269,7 +280,7 @@ fn relax_adrp_ldr(out: &mut [u8], adrp_field: usize, adrp_pc: u64, load_field: u
 }
 
 fn relax_adrp_add_memory(
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     adrp_field: usize,
     adrp_pc: u64,
     add_field: usize,
@@ -277,12 +288,12 @@ fn relax_adrp_add_memory(
     memory_pc: u64,
     is_load: bool,
 ) -> bool {
-    let adrp = Le::get_at::<u32>(out, adrp_field);
-    let add = Le::get_at::<u32>(out, add_field);
+    let adrp = word(out, adrp_field);
+    let add = word(out, add_field);
     let Some((target_register, target)) = adrp_add_target(adrp, adrp_pc, add) else {
         return false;
     };
-    let memory = Le::get_at::<u32>(out, memory_field);
+    let memory = word(out, memory_field);
     if (memory >> 5) & 31 != target_register {
         return false;
     }
@@ -301,7 +312,7 @@ fn relax_adrp_add_memory(
 }
 
 fn got_target(
-    out: &[u8],
+    out: &ImageMut<'_>,
     out_secs: &[OutSec],
     rebased_slots: &FxHashSet<u64>,
     adrp: u32,
@@ -327,12 +338,12 @@ fn got_target(
     if !section.is_section(bald_macho_types::SectionKind::Got) {
         return None;
     }
-    let target = read_field(out, got_field, FieldWidth::EIGHT);
+    let target = Le::get_at::<u64>(&out[got_field..got_field + 8], 0);
     (target != 0).then_some((target_register, target))
 }
 
 fn relax_adrp_ldr_got(
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     out_secs: &[OutSec],
     rebased_slots: &FxHashSet<u64>,
     adrp_field: usize,
@@ -340,8 +351,8 @@ fn relax_adrp_ldr_got(
     got_load_field: usize,
     tail: Option<GotTail>,
 ) -> bool {
-    let adrp = Le::get_at::<u32>(out, adrp_field);
-    let got_load = Le::get_at::<u32>(out, got_load_field);
+    let adrp = word(out, adrp_field);
+    let got_load = word(out, got_load_field);
     // A load already relaxed to `add` (no slot) names its target directly.
     let found = match adrp_add_target(adrp, adrp_pc, got_load) {
         Some(direct) => Some(direct),
@@ -352,7 +363,7 @@ fn relax_adrp_ldr_got(
     };
 
     if let Some(tail) = tail {
-        let tail_instruction = Le::get_at::<u32>(out, tail.field);
+        let tail_instruction = word(out, tail.field);
         if tail_instruction & 0x3a00_0000 != 0x3800_0000 || (tail_instruction >> 5) & 31 != target_register {
             return false;
         }
@@ -407,18 +418,19 @@ pub fn apply_optimization_hints_arm64(
     use rayon::prelude::*;
     let inputs = HintInputs { out_secs, placements, rebased_slots };
     let view = bald_parallel_write::SharedMut::new(out);
-    let view = &view;
     let (applied, deferred): (Vec<usize>, Vec<Option<Deferred>>) = par
         .iter(objects)
         .enumerate()
         .map(|(oi, object)| {
-            // SAFETY: each object's hints here write only instructions
-            // inside its own placed code atoms that share no bytes.
-            let out = unsafe { view.as_mut_slice() };
-            apply_object(out, &inputs, ObjectId::from_usize_unchecked(oi), object, shared)
+            // SAFETY: each object's hints here access only instructions
+            // inside its own placed code atoms that share no bytes, and
+            // GOT slots, which no hint writes.
+            let mut out = unsafe { ImageMut::from_shared(view) };
+            apply_object(&mut out, &inputs, ObjectId::from_usize_unchecked(oi), object, shared)
         })
         .unzip();
     let mut applied = applied.into_iter().sum();
+    let out = &mut ImageMut::new(out);
     for (oi, deferred) in deferred.into_iter().enumerate() {
         let Some(Deferred { code, hints }) = deferred else { continue };
         let (oi, object) = (ObjectId::from_usize_unchecked(oi), &objects[oi]);
@@ -449,7 +461,7 @@ struct Deferred {
 /// Apply an object's hints in atoms no other atom shares bytes with, and
 /// return how many changed code and the rest, which `shared` atoms hold.
 fn apply_object(
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     inputs: &HintInputs,
     oi: ObjectId,
     object: &MachoObject,
@@ -484,7 +496,7 @@ fn apply_object(
 /// Apply one hint whose first instruction is at `first`; true if it
 /// changed code.
 fn apply_hint(
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     inputs: &HintInputs,
     code: &[(u64, u64, usize)],
     oi: ObjectId,

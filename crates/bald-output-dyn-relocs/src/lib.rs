@@ -12,10 +12,11 @@ use bald_layout_placement::{MERGE_SEC, legacy};
 use bald_layout_types::GlobalSet;
 use bald_output_dyn_records::context::{RelocationInfo, RelocationLayout};
 use bald_par::Par;
+use bald_parallel_write::image::ImageMut;
 use bald_resolve_types::Resolution;
 use rayon::prelude::*;
 
-pub fn write_iplt(out: &mut [u8], layout: RelocationLayout<'_, '_>, dynamic: RelocationInfo<'_>) -> Result<()> {
+pub fn write_iplt(out: &mut ImageMut<'_>, layout: RelocationLayout<'_, '_>, dynamic: RelocationInfo<'_>) -> Result<()> {
     // IRELATIVE follows JUMP_SLOT so resolvers can call the PLT.
     let Some(rela_plt_sec) = dynamic.rela_plt_sec else {
         return Ok(());
@@ -53,7 +54,7 @@ pub fn write_iplt(out: &mut [u8], layout: RelocationLayout<'_, '_>, dynamic: Rel
 
 pub fn write_dynamic<'link>(
     par: &bald_par::Par,
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     files: &[FileRef<'link>],
     resolution: &Resolution<'link>,
     layout: RelocationLayout<'_, 'link>,
@@ -67,7 +68,7 @@ pub fn write_dynamic<'link>(
 #[cold]
 pub fn write_dynamic_inputs<'link>(
     par: &bald_par::Par,
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     files: &[FileRef<'link>],
     resolution: &Resolution<'link>,
     layout: RelocationLayout<'_, 'link>,
@@ -78,7 +79,7 @@ pub fn write_dynamic_inputs<'link>(
 
 fn write_dynamic_impl<'link, const INPUT_ONLY: bool>(
     par: &Par,
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     files: &[FileRef<'link>],
     resolution: &Resolution<'link>,
     layout: RelocationLayout<'_, 'link>,
@@ -198,7 +199,7 @@ fn write_dynamic_impl<'link, const INPUT_ONLY: bool>(
 }
 
 fn write_imports_and_ifuncs(
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     resolution: &Resolution,
     layout: RelocationLayout<'_, '_>,
     dynamic: RelocationInfo<'_>,
@@ -256,7 +257,7 @@ fn write_imports_and_ifuncs(
 
 #[expect(clippy::wildcard_enum_match_arm)]
 fn write_ifunc_records(
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     files: &[FileRef],
     layout: RelocationLayout<'_, '_>,
     imports: &[GlobalId],
@@ -609,7 +610,7 @@ fn pie_file_relocations<C: Capture, const TAGGED: bool>(
 /// keep the serial writer.
 fn put_relocation_runs<C: Capture>(
     par: &bald_par::Par,
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     layout: RelocationLayout<'_, '_>,
     runs: &[FileRelocations<C>],
     offset: &mut usize,
@@ -621,22 +622,20 @@ fn put_relocation_runs<C: Capture>(
         return Ok(());
     }
     const _: () = assert!(core::mem::size_of::<Rela>() == RelaRun::STRIDE);
-    *offset = {
-        bald_output_record_copy::write_runs(
-            par,
-            out,
-            *offset,
-            runs.iter().map(|run| run.relative.as_slice()),
-            layout.compare_reused && !layout.arch.big_endian(),
-        )
-    }
-    .internal_context("internal error: relative relocations overrun .rela.dyn")?;
+    let count: usize = runs.iter().map(|run| run.relative.len()).sum();
+    let end = *offset + count * RelaRun::STRIDE;
+    let records = runs.iter().map(|run| run.relative.as_slice());
+    let compare = layout.compare_reused && !layout.arch.big_endian();
+    out.get_mut(*offset..end)
+        .and_then(|table| bald_output_record_copy::write_runs(par, table, 0, records, compare))
+        .internal_context("internal error: relative relocations overrun .rela.dyn")?;
+    *offset = end;
     Ok(())
 }
 
 fn write_pie_relative<C: Capture, const INPUT_ONLY: bool>(
     par: &Par,
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     files: &[FileRef],
     resolution: &Resolution,
     layout: RelocationLayout<'_, '_>,
@@ -820,7 +819,7 @@ fn collect_non_pie_symbolic(
 
 /// Copy layout's `.relr.dyn` entries into place.
 pub fn write_relr(
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     layout: RelocationLayout<'_, '_>,
     dynamic: RelocationInfo<'_>,
     words: Option<bald_layout_records::relr::SettledTable<&[u64]>>,
@@ -864,7 +863,7 @@ impl RelrSlots {
         Some(Self { offset, size, count, slots })
     }
 
-    fn write(&self, out: &mut [u8], word: impl Fn(usize) -> u64) {
+    fn write(&self, out: &mut ImageMut<'_>, word: impl Fn(usize) -> u64) {
         let slots = self.slots;
         let mut next = 0;
         while next < slots {
@@ -891,7 +890,7 @@ impl RelrSlots {
 /// Authentication records are outside the ordinary RELACOUNT prefix.
 #[cold]
 fn write_auth_data<'link, const IFUNCS: bool>(
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     files: &[FileRef<'link>],
     resolution: &Resolution<'link>,
     layout: RelocationLayout<'_, 'link>,

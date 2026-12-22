@@ -9,6 +9,7 @@ use bald_layout_merge_types::OutputSectionId;
 use bald_layout_types::{DynStringOffset, DynamicSymbolHash, DynsymMap};
 use bald_output_dyn_meta::{HashLayout, VersionLayout, write_hash_tables, write_version_tables};
 use bald_output_dyn_symbols::write_symbol_payloads;
+use bald_parallel_write::image::ImageMut;
 use bald_test_support_output_section::section;
 
 // Input rows supply the spelling, binding and version. Carry the original
@@ -102,7 +103,7 @@ fn check<const N: usize>(par: &Par, names: &[u8; N], mask: u8, cached: bool, elf
     };
     let mut storage = [u64::MAX; 10];
     let bytes = &mut bytemuck::cast_slice_mut(&mut storage)[..size as usize];
-    assert!(write_hash_tables(bytes, layout, &symbols).is_ok());
+    assert!(write_hash_tables(&mut ImageMut::new(bytes), layout, &symbols).is_ok());
     #[cfg(kani)]
     let bytes = checked_table(bytes, elf32);
     let mut image = [u64::MAX; 34];
@@ -141,7 +142,7 @@ fn round_trip<'a>(
     sections[0].offset = FileOffset::new(versym.start as u64);
     assert!(
         write_symbol_payloads(
-            image,
+            &mut ImageMut::new(image),
             arch,
             None,
             (dynstr.clone(), strings),
@@ -159,7 +160,7 @@ fn round_trip<'a>(
         verneeds: &[],
         verdefs: &[],
     };
-    assert!(write_version_tables(image, version_layout).is_ok());
+    assert!(write_version_tables(&mut ImageMut::new(image), version_layout).is_ok());
 
     let names = &image[dynstr];
     for i in 0..strings.len() {

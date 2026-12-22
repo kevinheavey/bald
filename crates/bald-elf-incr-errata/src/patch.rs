@@ -5,6 +5,7 @@ use bald_fast_relink_plan::FastPatchPlan;
 use bald_input_cache_patch::{FieldWrite, PatchMode};
 use bald_input_cache_state::CacheRead;
 use bald_output_patch::preview::Preview;
+use bald_parallel_write::image::ImageMut;
 use bald_relink_state_map::Tree;
 
 #[derive(Clone, Copy)]
@@ -394,7 +395,7 @@ pub fn prepare(
                     let start = site.checked_sub(12)?;
                     let mut code = read(&preview, &repairs, start, 16)?;
                     let before = code.clone();
-                    if bald_aarch64_errata::adr_fix(&mut code, 12, address) {
+                    if bald_aarch64_errata::adr_fix(&mut ImageMut::new(&mut code), 12, address) {
                         for (index, (old, new)) in
                             before.as_chunks::<4>().0.iter().zip(code.as_chunks::<4>().0).enumerate()
                         {

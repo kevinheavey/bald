@@ -7,6 +7,7 @@ use bald_got_types::GotTable;
 use bald_layout_merge_types::OutputSection;
 use bald_layout_script_types::OutSecs;
 use bald_layout_types::PltSections;
+use bald_parallel_write::image::ImageMut;
 use bald_tlsdesc_types::{Layout, Lazy};
 
 pub fn count(got: &GotTable, arch: Arch, lld: bool, shared: bool) -> u64 {
@@ -83,7 +84,7 @@ pub fn rebase(got: &mut GotTable, plan: &Layout, outsecs: &[OutputSection], got_
 
 #[cold]
 pub fn write_code(
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     plan: &Layout,
     sections: &[OutputSection],
     arch: Arch,

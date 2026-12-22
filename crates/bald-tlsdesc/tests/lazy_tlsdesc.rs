@@ -4,6 +4,7 @@ use bald_got_types::GotTable;
 use bald_input_types::GlobalId;
 use bald_layout_script_types::OutSecs;
 use bald_layout_types::PltSections;
+use bald_parallel_write::image::ImageMut;
 
 #[test]
 fn lazy_descriptors_move_without_holes_or_changing_other_got_lookups() {
@@ -80,6 +81,6 @@ fn only_nonempty_lazy_plans_require_plt_sections() {
     assert_eq!(plan.count, 1);
     assert!(plan.lazy.is_none());
     let mut bytes = [7u8; 16];
-    bald_tlsdesc::write_code(&mut bytes, &plan, &sections.secs, Arch::X86_64, 0).unwrap();
+    bald_tlsdesc::write_code(&mut ImageMut::new(&mut bytes), &plan, &sections.secs, Arch::X86_64, 0).unwrap();
     assert_eq!(bytes, [7; 16]);
 }

@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-parallel-write.workspace = true
 bald-arm-a8.workspace = true
 
 [dev-dependencies]

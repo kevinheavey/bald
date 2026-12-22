@@ -17,14 +17,15 @@ use bald_elf_ppc64::{
 use bald_input_types::GlobalId;
 use bald_layout_merge_types::OutputSection;
 use bald_layout_types::DynsymMap;
+use bald_parallel_write::image::ImageMut;
 
 use crate::{PltSections, TRAP, branch, write_jump_slot};
 
-fn put(out: &mut [u8], at: usize, insn: u32) {
+fn put(out: &mut ImageMut<'_>, at: usize, insn: u32) {
     Be::put_at::<u32>(out, at, insn);
 }
 
-fn put_all(out: &mut [u8], at: usize, code: &[u32]) {
+fn put_all(out: &mut ImageMut<'_>, at: usize, code: &[u32]) {
     for (i, &insn) in code.iter().enumerate() {
         put(out, at + 4 * i, insn);
     }
@@ -37,7 +38,7 @@ const TAIL: [u32; 4] = [0xe98b_0000, 0xe84b_0008, MTCTR_R12, BCTR];
 /// A call stub at `stub_addr` for the descriptor at `slot`, relative to
 /// `toc`: `std r2, 40(r1); addis r11, r2, slot@toc@ha; addi r11, r11,
 /// slot@toc@l; b tail`.
-fn write_stub(out: &mut [u8], at: usize, stub_addr: u64, slot: u64, toc: u64, tail: u64) {
+fn write_stub(out: &mut ImageMut<'_>, at: usize, stub_addr: u64, slot: u64, toc: u64, tail: u64) {
     let v = slot.wrapping_sub(toc);
     put_all(
         out,
@@ -48,7 +49,7 @@ fn write_stub(out: &mut [u8], at: usize, stub_addr: u64, slot: u64, toc: u64, ta
 
 /// Write the ELFv1 PLT and its JUMP_SLOT relocations; `.got.plt` is the
 /// loader's to fill.
-pub fn write_plt(out: &mut [u8], symbols: &[GlobalId], dynsym_map: &DynsymMap, sections: PltSections<'_>) {
+pub fn write_plt(out: &mut ImageMut<'_>, symbols: &[GlobalId], dynsym_map: &DynsymMap, sections: PltSections<'_>) {
     let PltSections { canonical_plts: _, plt, got_plt, rela_plt, header_size, got_addr, .. } = sections;
     let base = plt.offset.get() as usize;
     let tail = plt.addr + PLT_TAIL;
@@ -102,7 +103,14 @@ pub fn write_plt(out: &mut [u8], symbols: &[GlobalId], dynsym_map: &DynsymMap, s
 
 /// Write IFUNC `index`'s call stub, loading the `.igot` descriptor its
 /// resolver's result is copied into, and with the first one the tail.
-pub fn write_iplt_stub(out: &mut [u8], iplt: &OutputSection, count: usize, index: usize, slot: u64, got_addr: u64) {
+pub fn write_iplt_stub(
+    out: &mut ImageMut<'_>,
+    iplt: &OutputSection,
+    count: usize,
+    index: usize,
+    slot: u64,
+    got_addr: u64,
+) {
     let base = iplt.offset.get() as usize;
     let tail = 16 * count as u64;
     let at = 16 * index as u64;

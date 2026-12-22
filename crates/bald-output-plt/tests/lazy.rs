@@ -6,6 +6,7 @@ use bald_input_types::{DynamicSymbolId, GlobalId};
 use bald_layout_merge_types::OutputSection;
 use bald_layout_types::DynsymMap;
 use bald_output_plt::{PltSymbols, write_plt_loongarch, write_plt_ppc32, write_plt_riscv64};
+use bald_parallel_write::image::ImageMut;
 
 const ARCHES: [Arch; 5] = [Arch::Riscv32, Arch::Riscv64, Arch::LoongArch32, Arch::LoongArch64, Arch::Ppc32];
 
@@ -30,12 +31,12 @@ fn write(arch: Arch, base: u64, count: usize) -> Result<Vec<u8>, Elf32RangeError
     let mut out = vec![0xa5; 352];
     match arch {
         Arch::Riscv32 | Arch::Riscv64 => {
-            write_plt_riscv64(&mut out, arch, symbols, &plt, &got, &rela)?;
+            write_plt_riscv64(&mut ImageMut::new(&mut out), arch, symbols, &plt, &got, &rela)?;
         }
         Arch::LoongArch32 | Arch::LoongArch64 => {
-            write_plt_loongarch(&mut out, arch, symbols, &plt, &got, &rela)?;
+            write_plt_loongarch(&mut ImageMut::new(&mut out), arch, symbols, &plt, &got, &rela)?;
         }
-        Arch::Ppc32 => write_plt_ppc32(&mut out, symbols, &plt, &got, &rela, 0x1234)?,
+        Arch::Ppc32 => write_plt_ppc32(&mut ImageMut::new(&mut out), symbols, &plt, &got, &rela, 0x1234)?,
         _ => unreachable!(),
     }
     Ok(out)
@@ -105,7 +106,7 @@ fn i386_ibt_bound_and_lazy_paths_preserve_argument_registers() {
     for pic in [false, true] {
         let mut bytes = vec![0; 352];
         bald_output_plt::write_plt_i386(
-            &mut bytes,
+            &mut ImageMut::new(&mut bytes),
             PltSymbols { symbols: &globals, dynsym_map: &map },
             &plt,
             &got,

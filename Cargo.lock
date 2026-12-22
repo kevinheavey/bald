@@ -141,6 +141,7 @@ dependencies = [
  "bald-aarch64-encoding",
  "bald-aarch64-errata-types",
  "bald-binary-read",
+ "bald-parallel-write",
  "memchr",
 ]
 
@@ -194,6 +195,7 @@ dependencies = [
  "bald-layout-merge-types",
  "bald-layout-placement",
  "bald-layout-types",
+ "bald-parallel-write",
  "bald-pauth-data",
  "bald-reloc",
  "bald-reloc-scan",
@@ -224,6 +226,7 @@ dependencies = [
  "bald-binary-write",
  "bald-elf-abi",
  "bald-layout-merge-types",
+ "bald-parallel-write",
 ]
 
 [[package]]
@@ -1046,6 +1049,9 @@ version = "2.0.0"
 [[package]]
 name = "bald-arm-a8"
 version = "1.0.0"
+dependencies = [
+ "bald-parallel-write",
+]
 
 [[package]]
 name = "bald-arm-attributes"
@@ -1097,6 +1103,7 @@ version = "1.0.0"
 dependencies = [
  "bald-arm-a8",
  "bald-binary-read",
+ "bald-parallel-write",
 ]
 
 [[package]]
@@ -3079,6 +3086,7 @@ dependencies = [
  "bald-layout-merge-types",
  "bald-layout-placement",
  "bald-output-patch",
+ "bald-parallel-write",
  "bald-relink-reuse",
  "bald-relink-state-map",
  "memmap2",
@@ -8365,6 +8373,7 @@ dependencies = [
  "bald-output-dyn-records",
  "bald-output-dyn-relocs",
  "bald-par",
+ "bald-parallel-write",
  "bald-pauth-data",
  "bald-resolve-types",
  "bald-script-claim",
@@ -13130,6 +13139,7 @@ dependencies = [
  "bald-macho-reloc-target",
  "bald-macho-thunks",
  "bald-macho-types",
+ "bald-parallel-write",
  "rustc-hash",
 ]
 
@@ -13310,6 +13320,7 @@ dependencies = [
  "bald-macho-read",
  "bald-macho-types",
  "bald-par",
+ "bald-parallel-write",
  "bald-rayon",
  "rustc-hash",
 ]
@@ -13950,6 +13961,7 @@ dependencies = [
  "bald-output-compare",
  "bald-output-eh-reloc",
  "bald-par",
+ "bald-parallel-write",
  "bald-plt-unwind",
  "bald-rayon",
  "bald-reloc",
@@ -14639,6 +14651,7 @@ dependencies = [
  "bald-output-plt",
  "bald-output-reloc-order",
  "bald-par",
+ "bald-parallel-write",
  "bald-relink-reuse",
  "bald-reloc",
  "bald-resolve-types",
@@ -14659,8 +14672,8 @@ dependencies = [
  "bald-input-types",
  "bald-layout-merge-types",
  "bald-layout-types",
- "bald-output-field",
  "bald-output-section-bits",
+ "bald-parallel-write",
  "bald-test-support-output-section",
  "bytemuck",
 ]
@@ -14686,6 +14699,7 @@ dependencies = [
  "bald-layout-script-types",
  "bald-layout-types",
  "bald-output-plt",
+ "bald-parallel-write",
  "bald-relink-reuse",
  "bald-reloc",
  "bald-reloc-scan",
@@ -14754,6 +14768,7 @@ dependencies = [
  "bald-layout-symbol-range",
  "bald-layout-types",
  "bald-par",
+ "bald-parallel-write",
  "bald-rayon",
  "bald-resolve-types",
  "bald-script-rejected",
@@ -14784,6 +14799,7 @@ dependencies = [
  "bald-layout-types",
  "bald-output-plt",
  "bald-output-plt-ppc64",
+ "bald-parallel-write",
  "bald-resolve-types",
  "bald-riscv-encoding",
  "bald-test-support-output-section",
@@ -15093,6 +15109,7 @@ dependencies = [
  "bald-elf-types",
  "bald-layout-merge-types",
  "bald-layout-records",
+ "bald-parallel-write",
 ]
 
 [[package]]
@@ -15217,6 +15234,7 @@ dependencies = [
  "bald-layout-types",
  "bald-output-section-bits",
  "bald-par",
+ "bald-parallel-write",
  "bald-riscv-encoding",
  "bald-test-support-output-section",
  "bytemuck",
@@ -15232,6 +15250,7 @@ dependencies = [
  "bald-input-types",
  "bald-layout-merge-types",
  "bald-layout-types",
+ "bald-parallel-write",
  "bald-ppc64-save-restore",
  "bytemuck",
 ]
@@ -15788,6 +15807,7 @@ dependencies = [
  "bald-output-plt-ppc64",
  "bald-output-section-bits",
  "bald-par",
+ "bald-parallel-write",
  "bald-reloc-scan-ppc32",
  "bald-riscv-encoding",
  "bald-test-support-output-section",
@@ -20167,6 +20187,7 @@ dependencies = [
  "bald-layout-types",
  "bald-output-plt-ppc64",
  "bald-output-section-bits",
+ "bald-parallel-write",
  "bald-plt-unwind-types",
  "bald-test-support-output-section",
  "bald-test-support-par",
@@ -20902,6 +20923,7 @@ dependencies = [
  "bald-layout-placement",
  "bald-layout-types",
  "bald-par",
+ "bald-parallel-write",
  "bald-reloc-records",
  "bald-reloc-scan",
  "bald-reloc-scan-loop",
@@ -22926,6 +22948,7 @@ dependencies = [
  "bald-layout-merge-types",
  "bald-layout-placement",
  "bald-par",
+ "bald-parallel-write",
  "bald-rayon",
 ]
 
@@ -23623,6 +23646,7 @@ dependencies = [
  "bald-layout-merge-types",
  "bald-layout-script-types",
  "bald-layout-types",
+ "bald-parallel-write",
  "bald-tlsdesc-types",
 ]
 

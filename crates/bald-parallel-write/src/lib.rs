@@ -3,6 +3,7 @@
 //! storage may become `T` only after every exposed slot has been written
 //! exactly once. Call sites document the domain facts that prove this.
 
+pub mod image;
 pub mod runs;
 
 use std::marker::PhantomData;
@@ -85,19 +86,6 @@ impl<'a, T> SharedMut<'a, T> {
     #[inline(always)]
     pub fn as_mut_ptr(self) -> *mut T {
         self.ptr
-    }
-
-    /// Borrow the complete allocation for one writer.
-    ///
-    /// # Safety
-    ///
-    /// For the returned borrow's duration, no other access through this or a
-    /// copied `SharedMut` may overlap it.
-    #[inline(always)]
-    pub unsafe fn as_mut_slice(self) -> &'a mut [T] {
-        // SAFETY: construction retains the original mutable borrow; the caller
-        // supplies the non-overlap guarantee required to materialize another.
-        unsafe { std::slice::from_raw_parts_mut(self.ptr, self.len) }
     }
 
     /// Borrow one in-bounds range owned by the current writer.

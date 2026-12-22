@@ -4,9 +4,10 @@ use crate::{PltSymbols, put_reloc};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_elf_types::Arch;
 use bald_layout_merge_types::OutputSection;
+use bald_parallel_write::image::ImageMut;
 
 /// The 16-byte Thumb stub keeps the GOT address in ip for lazy binding.
-pub fn write_entry(out: &mut [u8], offset: usize, address: u64, slot: u64) {
+pub fn write_entry(out: &mut ImageMut<'_>, offset: usize, address: u64, slot: u64) {
     let delta = slot.wrapping_sub(address + 12) as u32;
     for (at, opcode, value) in [(0, 0x0c00_f240, delta & 0xffff), (4, 0x0c00_f2c0, delta >> 16)] {
         let word = bald_elf_arm::encode::write(bald_elf_arm::Field::ThumbMov, opcode, value);
@@ -16,7 +17,7 @@ pub fn write_entry(out: &mut [u8], offset: usize, address: u64, slot: u64) {
 }
 
 pub fn write(
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     symbols: PltSymbols<'_>,
     [plt, gp, rp]: [&OutputSection; 3],
     big: bool,

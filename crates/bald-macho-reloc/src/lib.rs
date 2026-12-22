@@ -1,6 +1,7 @@
 pub mod arm;
 
 use anyhow::{Context, Result, bail};
+use bald_parallel_write::image::ImageMut;
 use rustc_hash::FxHashMap;
 
 use bald_macho_core::{Arch, Def, Imports, MachoPlacements, OutSec, Placement, is_tlvp_reloc};
@@ -203,8 +204,11 @@ impl<'a> RelocContext<'a> {
     }
 }
 
+/// Relocate section `si`, whose output bytes are `out`. `image` stores the
+/// branch thunks this section owns, which lie outside it.
 pub fn apply_relocs_arm64(
     out: &mut [u8],
+    image: &mut ImageMut<'_>,
     context: &RelocContext<'_>,
     oi: ObjectId,
     si: InputSectionId,
@@ -216,7 +220,6 @@ pub fn apply_relocs_arm64(
     let target_context = context.target_context();
     let obj = &objects[oi.index()];
     let sec = &obj.sections[si.index()];
-    let out_base = out_secs[pl.out_sec.index()].offset as u64 + pl.offset;
     let out_addr = out_secs[pl.out_sec.index()].addr + pl.offset;
 
     // Process in FILE order: a pair's pseudo-entry (ADDEND, SUBTRACTOR)
@@ -233,17 +236,14 @@ pub fn apply_relocs_arm64(
             Pairing::Minuend => continue,
         };
 
-        if r.is_extern()
-            && is_dtrace_reference(obj, r)
-            && dtrace::<true>(out, (out_base as i64 + r.r_address as i64) as usize, obj, r)?
-        {
+        if r.is_extern() && is_dtrace_reference(obj, r) && dtrace::<true>(out, r.r_address as usize, obj, r)? {
             continue;
         }
         // ARM64_RELOC_SUBTRACTOR is a pair: (SUBTRACTOR from, UNSIGNED to).
         if let Some(minuend) = minuend {
             let r2 = minuend.context("ARM64_RELOC_SUBTRACTOR without its paired relocation")?;
             let span = subtractor_span(&target_context, oi, sec, r, r2)?;
-            let field = (out_base as i64 + r.r_address as i64) as usize;
+            let field = r.r_address as usize;
             // The pair's addend lives IN the field. An FDE's pc_begin, for
             // one, is `func - .` against the section-start label, the field
             // holding -(offset of the field within the section).
@@ -326,7 +326,7 @@ pub fn apply_relocs_arm64(
             None => reloc_target(&target_context, oi, r)?,
         };
         let addend = pending_addend;
-        let field = (out_base as i64 + r.r_address as i64) as usize;
+        let field = r.r_address as usize;
         let p = out_addr + r.r_address as u64; // address of the field being patched
         // `symbol + addend` is resolved through the atom that actually holds
         // the target, not by offsetting the symbol's own address: with
@@ -386,7 +386,7 @@ pub fn apply_relocs_arm64(
             }
             ARM64_RELOC_BRANCH26 => {
                 let atom = bald_macho_ids::AtomId::new(oi, si);
-                let s = bald_macho_thunks::route(out, out_secs, context.thunks, (atom, idx), p, s)?;
+                let s = bald_macho_thunks::route(image, out_secs, context.thunks, (atom, idx), p, s)?;
                 let disp = difference(s, p);
                 if !(-(1 << 27)..(1 << 27)).contains(&disp) || disp & 3 != 0 {
                     bail!("{}: BRANCH26 out of range", obj.name);
@@ -460,6 +460,7 @@ pub fn apply_relocs_arm64(
     Ok(())
 }
 
+/// Relocate section `si`, whose output bytes are `out`.
 pub fn apply_relocs_x86_64(
     out: &mut [u8],
     context: &RelocContext<'_>,
@@ -473,13 +474,12 @@ pub fn apply_relocs_x86_64(
     let target_context = context.target_context();
     let obj = &objects[oi.index()];
     let sec = &obj.sections[si.index()];
-    let out_base = out_secs[pl.out_sec.index()].offset as u64 + pl.offset;
     let out_addr = out_secs[pl.out_sec.index()].addr + pl.offset;
     // File order, for the pairing reason documented in apply_relocs_arm64.
     for paired in paired_relocations(&sec.relocs, obj.cputype) {
         let r = paired.reloc;
         let rtype = r.r_type();
-        let field = (out_base as i64 + r.r_address as i64) as usize;
+        let field = r.r_address as usize;
         let minuend = match paired.pairing {
             Pairing::Single => None,
             Pairing::Subtrahend(minuend) => Some(minuend),

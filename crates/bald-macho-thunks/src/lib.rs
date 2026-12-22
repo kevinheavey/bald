@@ -7,6 +7,7 @@
 //! thunk, which reaches anywhere within +-4 GiB through x16.
 
 use anyhow::{Context, Result, bail};
+use bald_parallel_write::image::ImageMut;
 use rustc_hash::FxHashMap;
 
 use bald_macho_core::{Def, MachoPlacements, OutSec, Placement, SectionExtent};
@@ -511,7 +512,7 @@ fn signed_reach_has_asymmetric_endpoints() {
 /// to `target` goes to: the target when in reach, else its thunk. The
 /// branch that writes a thunk writes it even when it reaches the target.
 pub fn route(
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     out_secs: &[OutSec],
     thunks: &BranchThunks,
     (atom, relocation): (AtomId, usize),
@@ -576,9 +577,12 @@ mod tests {
         assert_eq!(dependencies[0], (0, section, 8, true));
         assert_eq!(dependencies[1], (2, section, 8, false));
         let mut output = [0u8; 52];
-        route(&mut output, &sections, &thunks, (atom, 0), 0x1000, 0x2000).unwrap();
+        route(&mut ImageMut::new(&mut output), &sections, &thunks, (atom, 0), 0x1000, 0x2000).unwrap();
         assert_eq!(&output[40..52], &code(0x1008, 0x2000).unwrap());
-        assert_eq!(route(&mut output, &sections, &thunks, (atom, 2), 0x1000, 0x2000_0000).unwrap(), 0x1008);
+        assert_eq!(
+            route(&mut ImageMut::new(&mut output), &sections, &thunks, (atom, 2), 0x1000, 0x2000_0000).unwrap(),
+            0x1008
+        );
         assert_eq!(&output[40..52], &code(0x1008, 0x2000).unwrap());
     }
 
@@ -616,7 +620,7 @@ mod tests {
                 .collect(),
         };
         let mut output = [0; 12];
-        route(&mut output, &[section], &thunks, (atom, 0), at - 4, target)?;
+        route(&mut ImageMut::new(&mut output), &[section], &thunks, (atom, 0), at - 4, target)?;
         Ok(output)
     }
 

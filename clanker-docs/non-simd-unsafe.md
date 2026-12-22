@@ -103,8 +103,20 @@ records took about 7% longer with 4,096-record parts and 4% with 512.
 `MaybeUninit::write_filled` would replace a few fill-then-assume blocks once
 it is stable.
 
-Two Mach-O call sites deserve a soundness review: parallel relocation
-(`bald-macho-finish-relocate`) and optimization hints (`bald-macho-loh`) give
-each worker `&mut` to the whole image. Their writes are disjoint but the
-references overlap, which breaks `SharedMut::as_mut_slice`'s contract. The
-concurrent writers in `bald-output` do the same.
+**Fixed: overlapping `&mut` to the output image.** The concurrent writers in
+`bald-output`, Mach-O relocation and Mach-O optimization hints used to give
+each worker `&mut [u8]` over the whole image. Their writes were disjoint, but
+the references overlapped, which is undefined behavior. Workers now hold a
+`bald_parallel_write::image::ImageMut`, which is indexed by file offset and
+borrows only the range each access names. `SharedMut::as_mut_slice` is gone;
+do not bring it back. `ImageMut` has no open-ended indexing, because
+`image[at..]` would borrow bytes that belong to other workers.
+
+The type does not check that workers stay apart, so that remains the caller's
+claim in each `SAFETY` comment. To test it, record every range taken through
+`ImageMut` and `SharedMut` per worker, then look for overlaps where either
+side writes. Doing that over 50 of the end-to-end test targets checked about
+19,500 parallel write passes (ELF, Mach-O relocation and Mach-O hints) and
+found no overlap. A scripted `.got` that also holds `.got.plt` is the closest
+case: the GOT writer borrows its whole section, which ends where the PLT
+slots begin.

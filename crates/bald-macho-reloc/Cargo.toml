@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-parallel-write.workspace = true
 bald-macho-arm.workspace = true
 bald-macho-read.workspace = true
 bald-binary-read.workspace = true

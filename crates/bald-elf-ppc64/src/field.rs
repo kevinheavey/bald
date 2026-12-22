@@ -16,7 +16,11 @@ pub fn read32<A: Abi>(b: &[u8], o: usize) -> u32 {
     A::get32(&b[o..o + 4])
 }
 #[inline(always)]
-pub fn write32<A: Abi>(b: &mut [u8], o: usize, v: u32) {
+pub fn write32<A: Abi>(
+    b: &mut (impl core::ops::IndexMut<core::ops::Range<usize>, Output = [u8]> + ?Sized),
+    o: usize,
+    v: u32,
+) {
     A::put32(&mut b[o..o + 4], v);
 }
 #[inline(always)]

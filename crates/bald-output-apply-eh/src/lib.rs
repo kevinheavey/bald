@@ -16,6 +16,7 @@ use bald_layout_types::Layout;
 use bald_output_compare::scratch::clear_gap;
 use bald_output_eh_reloc::{EhReloc, Field, RvKind, kind as eh_reloc_kind};
 use bald_par::{Par, ParIteratorExt};
+use bald_parallel_write::image::ImageMut;
 use bald_reloc_records::Relocations;
 use bald_reloc_scan::GF_DYNAMIC;
 use bald_resolve_types::Resolution;
@@ -640,7 +641,7 @@ pub fn write_eh_frame<'link>(
     par: &Par,
     cache_session: cache::CacheRecorder<'_>,
     preserve: bool,
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     files: &[FileRef<'link>],
     layout: EhLayout<'_, 'link>,
 ) -> Result<()> {
@@ -866,7 +867,7 @@ enum HeaderFormat {
 // Only unused synthetic rows belong to this writer. Input sections and
 // script data can occupy the rest of the output .eh_frame_hdr section.
 fn clear_header_tail(
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     start: usize,
     rows: usize,
     reserved: usize,
@@ -912,7 +913,7 @@ mod tests {
             let written = 8 + width + 2 * width;
             let reserved = 8 + width + 3 * 2 * width;
             let mut output = vec![0x5a; start + reserved + 64];
-            let end = clear_header_tail(&mut output, start, 1, 3, format).unwrap();
+            let end = clear_header_tail(&mut ImageMut::new(&mut output), start, 1, 3, format).unwrap();
             assert_eq!(end, start + written);
             assert!(output[..end].iter().all(|&byte| byte == 0x5a));
             assert!(output[end..start + reserved].iter().all(|&byte| byte == 0));
@@ -923,9 +924,9 @@ mod tests {
     #[test]
     fn invalid_header_reservations_leave_the_output_untouched() {
         let mut output = [0x5a; 64];
-        assert!(clear_header_tail(&mut output, 0, 3, 1, HeaderFormat::Narrow).is_err());
-        assert!(clear_header_tail(&mut output, usize::MAX, 0, 0, HeaderFormat::Narrow).is_err());
-        assert!(clear_header_tail(&mut output, 0, 0, usize::MAX, HeaderFormat::Wide).is_err());
+        assert!(clear_header_tail(&mut ImageMut::new(&mut output), 0, 3, 1, HeaderFormat::Narrow).is_err());
+        assert!(clear_header_tail(&mut ImageMut::new(&mut output), usize::MAX, 0, 0, HeaderFormat::Narrow).is_err());
+        assert!(clear_header_tail(&mut ImageMut::new(&mut output), 0, 0, usize::MAX, HeaderFormat::Wide).is_err());
         assert_eq!(output, [0x5a; 64]);
     }
 }

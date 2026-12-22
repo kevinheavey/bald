@@ -6,6 +6,7 @@
 //! `bald_arm_a8`, and veneers are written little-endian.
 
 use bald_arm_a8::{arm_reaches, put_word, word};
+use bald_parallel_write::image::ImageMut;
 
 /// Bytes of a veneer: the moved instruction and `b` back.
 pub const VENEER_SIZE: u64 = 8;
@@ -178,7 +179,7 @@ pub fn scan(bytes: &[u8], (start, end): (usize, usize), vector: bool, big: bool,
 /// instruction's condition, and the veneer runs it and branches back.
 /// Whether both branches reach.
 pub fn write(
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     (site, site_address): (usize, u64),
     (stub, stub_address): (usize, u64),
     big: bool,
@@ -189,7 +190,7 @@ pub fn write(
     else {
         return false;
     };
-    let insn = word(out, site, big);
+    let insn = word(&out[site..site + 4], 0, big);
     put_word(out, stub, insn, false);
     put_word(out, stub + 4, 0xea00_0000 | back, false);
     put_word(out, site, (insn & 0xf000_0000) | 0x0a00_0000 | there, big);
@@ -200,6 +201,7 @@ pub fn write(
 mod tests {
     use super::{scan, write};
     use bald_binary_read::endian::{ByteOrder, Le};
+    use bald_parallel_write::image::ImageMut;
 
     fn code(words: &[u32]) -> [u8; 16] {
         let mut bytes = [0; 16];
@@ -234,7 +236,7 @@ mod tests {
     fn veneer_branches_both_ways() {
         let mut out = [0u8; 32];
         Le::put_at::<u32>(&mut out, 0, 0x0e20_0a81u32);
-        assert!(write(&mut out, (0, 0x1000), (16, 0x1010), false));
+        assert!(write(&mut ImageMut::new(&mut out), (0, 0x1000), (16, 0x1010), false));
         assert_eq!(Le::get_at::<u32>(&out, 0), 0x0a00_0002);
         assert_eq!(Le::get_at::<u32>(&out, 16), 0x0e20_0a81);
         assert_eq!(Le::get_at::<u32>(&out, 20), 0xeaff_fffa);

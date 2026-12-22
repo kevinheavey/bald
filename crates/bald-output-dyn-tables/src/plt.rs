@@ -1,4 +1,5 @@
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_parallel_write::image::ImageMut;
 mod nobits;
 mod split_ibt;
 mod tlsdesc;
@@ -41,7 +42,13 @@ struct Emission<'a> {
     dynamic_addr: u64,
 }
 
-pub fn write(out: &mut [u8], arch: Arch, outsecs: &[OutputSection], pic: bool, layout: PltLayout<'_>) -> Result<()> {
+pub fn write(
+    out: &mut ImageMut<'_>,
+    arch: Arch,
+    outsecs: &[OutputSection],
+    pic: bool,
+    layout: PltLayout<'_>,
+) -> Result<()> {
     if let Some(id) = layout.reserved_got_plt {
         let got = &outsecs[id];
         if got.sh_type != bald_elf_types::SHT_NOBITS {
@@ -133,7 +140,7 @@ fn ppc64_plt_reach(got_plt: &OutputSection, got_addr: u64) -> Result<()> {
 
 #[inline]
 fn write_payloads(
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     streams @ [plt, got_plt, rela_plt]: [&OutputSection; 3],
     emission: Emission<'_>,
 ) -> Result<()> {
@@ -258,7 +265,7 @@ fn write_payloads(
 /// %ebx in a PIC image. Each slot's `JUMP_SLOT` record follows, as in the
 /// ordinary forms.
 fn write_retpoline(
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     arch: Arch,
     symbols: PltSymbols<'_>,
     [plt, got_plt, rela_plt]: [&OutputSection; 3],
@@ -272,7 +279,8 @@ fn write_retpoline(
     let x86_64 = arch.is_x86_64();
     let now = x86_64 && entry_size == 16;
     let header = plt_geometry(x86_64, now).0;
-    let code = &mut out[plt.offset.get() as usize..];
+    let start = plt.offset.get() as usize;
+    let code = &mut out[start..start + header as usize];
     if x86_64 {
         write_x86_64_header(code, plt.addr, got_plt.addr, now);
     } else {
@@ -284,7 +292,8 @@ fn write_retpoline(
         let index = index as u64;
         let offset = header + index * entry_size;
         let (entry, slot) = (plt.addr + offset, got_plt.addr + (3 + index) * word);
-        let code = &mut out[(plt.offset + offset).get() as usize..];
+        let start = (plt.offset + offset).get() as usize;
+        let code = &mut out[start..start + entry_size as usize];
         let lazy = if x86_64 {
             write_x86_64_entry(code, [plt.addr, entry, slot], index, now);
             x86_64_lazy_slot(entry, now)
@@ -302,7 +311,7 @@ fn write_retpoline(
 }
 
 fn write_x86_64<const X32: bool>(
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     symbols: PltSymbols<'_>,
     [plt, got_plt, rela_plt]: [&OutputSection; 3],
     dynamic_addr: u64,
@@ -351,7 +360,7 @@ fn write_x86_64<const X32: bool>(
 /// points at PLT0, which pushes %r11 and then the link map for the resolver.
 /// Entries stay 16 bytes; PLT0 grows to 32.
 fn write_x86_64_ibt<const X32: bool>(
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     symbols: PltSymbols<'_>,
     plt: &OutputSection,
     got_plt: &OutputSection,

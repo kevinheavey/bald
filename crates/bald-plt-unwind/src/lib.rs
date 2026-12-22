@@ -1,4 +1,5 @@
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_parallel_write::image::ImageMut;
 mod ppc32;
 mod ppc64;
 pub mod ppc64_stubs;
@@ -236,7 +237,7 @@ fn attach_one(
 /// Copy and relocate the synthetic FDE, then join the ordinary header entries.
 #[cold]
 pub fn write(
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     eh: &EhFrames,
     section: &OutputSection,
     sections: &[OutputSection],
@@ -251,7 +252,7 @@ pub fn write(
 }
 
 fn write_plan(
-    out: &mut [u8],
+    out: &mut ImageMut<'_>,
     eh: &EhFrames,
     section: &OutputSection,
     sections: &[OutputSection],

@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-parallel-write.workspace = true
 bald-error.workspace = true
 bald-address-domains.workspace = true
 bald-output-section-bits.workspace = true
@@ -21,7 +22,6 @@ bald-elf-abi.workspace = true
 bald-input-types.workspace = true
 bald-layout-merge-types.workspace = true
 bald-layout-types.workspace = true
-bald-output-field.workspace = true
 
 [lints]
 workspace = true

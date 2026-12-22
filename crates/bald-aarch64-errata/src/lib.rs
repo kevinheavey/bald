@@ -17,6 +17,7 @@
 use bald_aarch64_encoding::{adr_immediate, patch_adr, patch_field};
 use bald_aarch64_errata_types::Patch;
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_parallel_write::image::ImageMut;
 
 /// Bytes of one stub: the moved instruction and the branch back.
 pub const STUB_SIZE: u64 = 8;
@@ -34,11 +35,15 @@ fn word(bytes: &[u8], at: usize) -> u32 {
     Le::get_at::<u32>(bytes, at)
 }
 
+fn output_word(out: &ImageMut<'_>, at: usize) -> u32 {
+    word(&out[at..at + 4], 0)
+}
+
 /// Rewrite relocated output: `site` and `stub` are the file offsets of
 /// `patch.site` and `patch.stub`. A site relaxed to an ADR needs no stub,
 /// and would compute another address from one: its stub is zeroed instead.
-pub fn write(out: &mut [u8], site: usize, stub: usize, patch: Patch) {
-    let moved = word(out, site);
+pub fn write(out: &mut ImageMut<'_>, site: usize, stub: usize, patch: Patch) {
+    let moved = output_word(out, site);
     if is_adr(moved) {
         out[stub..stub + STUB_SIZE as usize].fill(0);
         return;
@@ -54,14 +59,14 @@ pub fn write(out: &mut [u8], site: usize, stub: usize, patch: Patch) {
 /// (file offset; `address` in memory) ends a sequence whose ADRP's page is
 /// within an ADR's reach, the ADRP becomes that ADR — the same address in
 /// the register, and no ADRP left to trip the erratum. Whether it did.
-pub fn adr_fix(out: &mut [u8], site: usize, address: u64) -> bool {
+pub fn adr_fix(out: &mut ImageMut<'_>, site: usize, address: u64) -> bool {
     for back in [8, 12] {
         let (Some(at), Some(adrp_address)) = (site.checked_sub(back), address.checked_sub(back as u64)) else {
             continue;
         };
-        let adrp = word(out, at);
+        let adrp = output_word(out, at);
         if !matches!(adrp_address & 0xfff, 0xff8 | 0xffc)
-            || !is_843419_sequence(adrp, word(out, at + 4), word(out, site))
+            || !is_843419_sequence(adrp, output_word(out, at + 4), output_word(out, site))
         {
             continue;
         }
@@ -481,7 +486,7 @@ mod tests {
         let mut out = [0u8; 32];
         Le::put_at::<u32>(&mut out, 4, LDR_X2_X0);
         write(
-            &mut out,
+            &mut ImageMut::new(&mut out),
             4,
             16,
             Patch {

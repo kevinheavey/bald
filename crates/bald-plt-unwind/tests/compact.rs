@@ -1,4 +1,5 @@
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_parallel_write::image::ImageMut;
 mod support;
 
 use bald_elf_types::Arch;
@@ -73,7 +74,7 @@ fn compact_near_reuses_the_actual_standard_cie_and_baseline_program() {
     let output = section(b".eh_frame", 0x2000, eh.size);
     let mut image = vec![0; eh.size as usize];
     let mut rows = Vec::new();
-    bald_plt_unwind::write(&mut image, &eh, &output, &sections, &mut rows).unwrap();
+    bald_plt_unwind::write(&mut ImageMut::new(&mut image), &eh, &output, &sections, &mut rows).unwrap();
     assert_eq!(rows, [(0x1000, 0x2030)]);
     assert_eq!(Le::get_at::<u32>(&image, 52), 52);
     assert_eq!(Le::get_at::<i32>(&image, 56) as i64, -0x1038);
@@ -100,7 +101,7 @@ fn far_or_large_ranges_promote_once_without_reusing_a_narrow_cie() {
         let output = section(b".eh_frame", eh_addr, wide.size);
         let mut image = vec![0; wide.size as usize];
         let mut rows = Vec::new();
-        bald_plt_unwind::write(&mut image, &wide, &output, &sections, &mut rows).unwrap();
+        bald_plt_unwind::write(&mut ImageMut::new(&mut image), &wide, &output, &sections, &mut rows).unwrap();
         let at = (plan.offset as usize) + plan.pc_offset();
         assert_eq!(Le::get_at::<u64>(&image, at), pc.wrapping_sub(eh_addr + at as u64));
         assert_eq!(Le::get_at::<u64>(&image, at + 8), span);
@@ -126,7 +127,7 @@ fn biased_plt_keeps_the_correct_expression_even_if_later_layout_aligns_it() {
     let output = section(b".eh_frame", 0x2000, biased.size);
     let mut image = vec![0; biased.size as usize];
     let mut rows = Vec::new();
-    bald_plt_unwind::write(&mut image, &biased, &output, &sections, &mut rows).unwrap();
+    bald_plt_unwind::write(&mut ImageMut::new(&mut image), &biased, &output, &sections, &mut rows).unwrap();
     assert_eq!(image[plan.offset as usize + usize::from(plan.bias.unwrap().index)], 0x3f);
 }
 
@@ -148,7 +149,7 @@ fn split_ibt_covers_both_bound_and_lazy_streams() {
     let frame = section(b".eh_frame", 0x2000, eh.size);
     let mut image = vec![0; eh.size as usize];
     let mut rows = Vec::new();
-    bald_plt_unwind::write(&mut image, &eh, &frame, &sections, &mut rows).unwrap();
+    bald_plt_unwind::write(&mut ImageMut::new(&mut image), &eh, &frame, &sections, &mut rows).unwrap();
     assert_eq!(rows.len(), 2);
     assert_eq!(rows.iter().map(|row| row.0).collect::<Vec<_>>(), [0x1000, 0x1100]);
 }
@@ -169,7 +170,7 @@ fn ppc64_glink_tracks_the_saved_link_register_in_both_byte_orders() {
         let frame = section(b".eh_frame", 0x2000, eh.size);
         let mut image = vec![0; eh.size as usize];
         let mut rows = Vec::new();
-        bald_plt_unwind::write(&mut image, &eh, &frame, &sections, &mut rows).unwrap();
+        bald_plt_unwind::write(&mut ImageMut::new(&mut image), &eh, &frame, &sections, &mut rows).unwrap();
         let read = |at: usize| {
             let bytes = image[at..at + 4].try_into().unwrap();
             if arch.big_endian() { u32::from_be_bytes(bytes) } else { u32::from_le_bytes(bytes) }
@@ -225,7 +226,7 @@ fn ppc32_glink_fdes_cover_each_self_locating_stub_and_share_one_cie() {
     let frame = section(b".eh_frame", 0x2000, eh.size);
     let mut image = vec![0; eh.size as usize];
     let mut rows = Vec::new();
-    bald_plt_unwind::write(&mut image, &eh, &frame, &sections, &mut rows).unwrap();
+    bald_plt_unwind::write(&mut ImageMut::new(&mut image), &eh, &frame, &sections, &mut rows).unwrap();
     assert_eq!(rows.iter().map(|row| row.0).collect::<Vec<_>>(), [0x1064, 0x1040, 0x1000]);
 }
 
@@ -254,7 +255,7 @@ fn ppc64_local_notoc_cfi_saves_lr_at_four_and_restores_at_sixteen() {
         let frame = section(b".eh_frame", 0x2000, eh.size);
         let mut image = vec![0; eh.size as usize];
         let mut rows = Vec::new();
-        bald_plt_unwind::write(&mut image, &eh, &frame, &sections, &mut rows).unwrap();
+        bald_plt_unwind::write(&mut ImageMut::new(&mut image), &eh, &frame, &sections, &mut rows).unwrap();
         assert_eq!(rows, [(0x1020, 0x2018)]);
     }
 }

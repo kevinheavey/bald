@@ -10,7 +10,7 @@ use bald_output_content_tables::{digest, got, merge};
 use bald_output_notes::{NoteLayout, SectionValue};
 use bald_output_synthetic::{IpltLayout, VeneerLayout, write as write_synthetic};
 use bald_par::Par;
-use bald_parallel_write::SharedMut;
+use bald_parallel_write::image::ImageMut;
 use bald_resolve_types::Resolution;
 pub struct ContentRequest<'a, 'link> {
     pub copy: CopyRequest<'a, 'link>,
@@ -194,7 +194,7 @@ pub struct CopyMode {
 /// names the type.
 type CopyError = bald_output_compare::ErrorSlot;
 
-pub fn write_content(par: &Par, request: ContentRequest<'_, '_>, output: &mut [u8]) -> Result<()> {
+pub fn write_content(par: &Par, request: ContentRequest<'_, '_>, output: &mut ImageMut<'_>) -> Result<()> {
     let ContentRequest { copy, debug_blobs } = request;
     let copy_error = CopyError::default();
     // Copy jobs refill reused gaps too. Relaxed fall-through padding must
@@ -213,7 +213,7 @@ pub fn write_content(par: &Par, request: ContentRequest<'_, '_>, output: &mut [u
         if !defer_fill {
             bald_output_code_fill::write_code_fill(par, output, files, fill, copy.mode.reused);
         }
-        let view = SharedMut::new(output);
+        let view = output.shared();
         let gate = gated_digest.map(|(digest, chunks)| {
             let gate = ChunkGate::new(chunks, digest, fill.outsecs, view);
             gate.fill_done(par);
@@ -230,19 +230,13 @@ pub fn write_content(par: &Par, request: ContentRequest<'_, '_>, output: &mut [u
     let layout = &copy.inputs.layout;
     got::write(output, copy.inputs.resolution, &layout.relocation, layout.got_sec)?;
     if layout.merge_writes.is_empty() {
-        merge::write_discovered(
-            par,
-            SharedMut::new(output),
-            copy.inputs.files,
-            layout.merge,
-            layout.relocation.outsecs,
-        )?;
+        merge::write_discovered(par, output.shared(), copy.inputs.files, layout.merge, layout.relocation.outsecs)?;
     } else if !copy_run.overlapped_merge() {
         copy::write_retained_merge(
             par,
             layout.merge_writes.groups(),
             layout.relocation.outsecs,
-            SharedMut::new(output),
+            output.shared(),
             copy.early_digest.zip(chunks.as_ref()),
             copy_run,
         );

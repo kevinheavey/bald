@@ -25,6 +25,7 @@ use bald_output_prepare::{
 };
 use bald_output_prepopulate::LayoutPrepopulate;
 use bald_output_unmap::digest_mapped_prefix;
+use bald_parallel_write::image::ImageMut;
 use bald_resolve_types::Resolution;
 use rayon::prelude::*;
 use std::path::Path;
@@ -231,7 +232,7 @@ fn write_parallel(par: &bald_par::Par, request: ParallelWriteRequest<'_, '_>) ->
     let early_partials: Vec<EarlyPartial> =
         if early_digest { (0..boundary_chunk).map(|_| EarlyPartial::new(None)).collect() } else { Vec::new() };
 
-    let dyn_side = |par: &bald_par::Par, out: &mut [u8]| {
+    let dyn_side = |par: &bald_par::Par, out: &mut ImageMut<'_>| {
         let mut thunk_targets = Vec::new();
         if layout.target.arch.is_aarch64()
             && layout
@@ -261,10 +262,10 @@ fn write_parallel(par: &bald_par::Par, request: ParallelWriteRequest<'_, '_>) ->
             interp_path,
         )
     };
-    let eh_side = |par: &bald_par::Par, out: &mut [u8]| {
+    let eh_side = |par: &bald_par::Par, out: &mut ImageMut<'_>| {
         write_eh_frame(par, cache, mode.preserved_unwind, out, files, EhLayout::new(layout, resolution))
     };
-    let content_side = |par: &bald_par::Par, out: &mut [u8]| {
+    let content_side = |par: &bald_par::Par, out: &mut ImageMut<'_>| {
         bald_output_content::write_content(
             par,
             bald_output_content::ContentRequest {
@@ -311,11 +312,11 @@ fn write_parallel(par: &bald_par::Par, request: ParallelWriteRequest<'_, '_>) ->
             || layout.synthetic.interp_phdr.is_some();
         let unwind = layout.synthetic.eh_sec.is_some();
         if !dynamic && !unwind {
-            return (content_side(par, content), Ok(Default::default()));
+            return (content_side(par, &mut ImageMut::new(content)), Ok(Default::default()));
         }
         let (copied, (addends, eh)) = if serial {
             bald_join::serial_with(
-                content,
+                &mut ImageMut::new(content),
                 |out| content_side(par, out),
                 |out| bald_join::serial_with(out, |out| dyn_side(par, out), |out| eh_side(par, out)),
             )
@@ -324,18 +325,20 @@ fn write_parallel(par: &bald_par::Par, request: ParallelWriteRequest<'_, '_>) ->
             // with nothing beside them if written afterwards).
             let view = bald_parallel_write::SharedMut::new(content);
             let write_dynamic = |par: &bald_par::Par| {
-                // SAFETY: this arm writes only synthetic dynamic sections.
+                // SAFETY: this arm accesses only synthetic dynamic sections.
                 // REL addends that may land in .eh_frame wait for the join.
-                dyn_side(par, unsafe { view.as_mut_slice() })
+                dyn_side(par, &mut unsafe { ImageMut::from_shared(view) })
             };
             let write_unwind = |par: &bald_par::Par| {
-                // SAFETY: this arm writes only .eh_frame and .eh_frame_hdr.
-                eh_side(par, unsafe { view.as_mut_slice() })
+                // SAFETY: this arm accesses only its .eh_frame records and
+                // .eh_frame_hdr rows.
+                eh_side(par, &mut unsafe { ImageMut::from_shared(view) })
             };
             par.join(
                 |par| {
-                    // SAFETY: this arm owns input content and its padding ranges.
-                    content_side(par, unsafe { view.as_mut_slice() })
+                    // SAFETY: this arm accesses input content, its padding
+                    // and the synthetic sections the other arms leave to it.
+                    content_side(par, &mut unsafe { ImageMut::from_shared(view) })
                 },
                 |par| {
                     if !dynamic {
@@ -408,7 +411,7 @@ fn write_parallel(par: &bald_par::Par, request: ParallelWriteRequest<'_, '_>) ->
                 // REL addends go in places the copy and GOT writers also fill:
                 // store them now, after both, so one write lands last.
                 let dyn_eh_res = dyn_eh_res.map(|addends| {
-                    addends.apply_noting(content, layout.target.arch, |at| {
+                    addends.apply_noting(&mut ImageMut::new(content), layout.target.arch, |at| {
                         for chunk in at / DIGEST_CHUNK..=(at + 3) / DIGEST_CHUNK {
                             if let Some(partial) = early_partials.get(chunk) {
                                 partial.with(|partial| *partial = None);

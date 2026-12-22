@@ -4,6 +4,7 @@ use bald_binary_read::endian::{Be, ByteOrder};
 use bald_dynamic::SharedObject;
 use bald_elf_ppc32::{R_PPC_ADDR16_HA, R_PPC_ADDR16_LO};
 use bald_elf_types::STT_OBJECT;
+use bald_parallel_write::image::ImageMut;
 use bald_reloc_records::Relocations;
 use bald_reloc_scan::{GF_DYNAMIC, GF_RELAXABLE};
 use bald_resolve_types::{Definition, Resolution};
@@ -114,7 +115,7 @@ pub fn sites(
 }
 
 /// Write a load-and-return stub while preserving the lis destination.
-pub fn write_stub(output: &mut [u8], site: (usize, u64), stub: (usize, u64), got: u32) -> anyhow::Result<()> {
+pub fn write_stub(output: &mut ImageMut<'_>, site: (usize, u64), stub: (usize, u64), got: u32) -> anyhow::Result<()> {
     let register = u32::from_be_bytes(output[site.0..site.0 + 4].try_into().unwrap()) >> 21 & 31;
     let branch = |from: u64, to: u64| -> anyhow::Result<u32> {
         let distance = to.wrapping_sub(from) as i64;

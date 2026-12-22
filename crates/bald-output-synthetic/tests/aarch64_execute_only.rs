@@ -7,6 +7,7 @@ use bald_layout_records::Veneer;
 use bald_layout_script_types::ScriptWrite;
 use bald_output_notes::NoteLayout;
 use bald_output_synthetic::{VeneerLayout, write, write_auxiliary_remapped};
+use bald_parallel_write::image::ImageMut;
 
 fn section(address: u64, offset: u64, size: u64, pure: bool) -> OutputSection {
     OutputSection {
@@ -40,7 +41,7 @@ fn emit(bytes: &mut [u8], sections: &[OutputSection], stubs: VeneerLayout<'_>) {
     bald_test_support_par::par(|par| {
         write(
             par,
-            bytes,
+            &mut ImageMut::new(bytes),
             &[],
             sections,
             None,

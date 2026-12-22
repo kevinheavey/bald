@@ -8,6 +8,7 @@ version = "7.0.0"
 edition.workspace = true
 rust-version.workspace = true
 [dependencies]
+bald-parallel-write.workspace = true
 bald-iplt-table.workspace = true
 bald-aarch64-memtag.workspace = true
 bald-aarch64-pauth.workspace = true

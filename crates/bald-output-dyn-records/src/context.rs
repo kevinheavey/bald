@@ -9,6 +9,7 @@ use bald_layout_merge_types::{FragMap, OutputSection, OutputSectionId};
 use bald_layout_placement::{Deletions, Placement};
 use bald_layout_types::{CopyAlias, CopyRelocation, DynsymMap, GlobalSet, IfuncSections};
 use bald_output_plt::{RelAddends, put_reloc};
+use bald_parallel_write::image::ImageMut;
 #[derive(Clone, Copy)]
 pub struct RelocationLayout<'view, 'link> {
     pub compare_reused: bool,
@@ -37,7 +38,7 @@ pub struct RelocationLayout<'view, 'link> {
 }
 impl RelocationLayout<'_, '_> {
     #[inline(always)]
-    pub fn put(&self, out: &mut [u8], offset: &mut usize, relocation: Rela) -> Result<()> {
+    pub fn put(&self, out: &mut ImageMut<'_>, offset: &mut usize, relocation: Rela) -> Result<()> {
         if !self.arch.is_32bit() {
             out[*offset..*offset + 24].copy_from_slice(bytemuck::bytes_of(&relocation));
             *offset += 24;

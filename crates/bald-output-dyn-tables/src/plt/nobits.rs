@@ -4,12 +4,13 @@ use anyhow::{Context as _, Result};
 use bald_address_domains::FileOffset;
 use bald_error::implementation::integer_context as int_context;
 use bald_layout_merge_types::OutputSection;
+use bald_parallel_write::image::ImageMut;
 
 /// Keep addresses for relocation evaluation while redirecting omitted streams
 /// into compact scratch. Ordinary links never allocate or copy through here.
 #[cold]
 #[inline(never)]
-pub(super) fn write(out: &mut [u8], streams: [&OutputSection; 3], emission: Emission<'_>) -> Result<()> {
+pub(super) fn write(out: &mut ImageMut<'_>, streams: [&OutputSection; 3], emission: Emission<'_>) -> Result<()> {
     if streams.iter().all(|section| section.is_nobits()) {
         return Ok(());
     }
@@ -54,7 +55,7 @@ pub(super) fn write(out: &mut [u8], streams: [&OutputSection; 3], emission: Emis
         let bytes = out.get(begin..begin + len).context("synthetic PLT output range is invalid")?;
         scratch[spans[i].0..spans[i].0 + len].copy_from_slice(bytes);
     }
-    write_payloads(&mut scratch, [&copies[0], &copies[1], &copies[2]], emission)?;
+    write_payloads(&mut ImageMut::new(&mut scratch), [&copies[0], &copies[1], &copies[2]], emission)?;
     for i in 0..streams.len() {
         let section = streams[i];
         if section.is_nobits() || (0..i).any(|j| std::ptr::eq(section, streams[j])) {

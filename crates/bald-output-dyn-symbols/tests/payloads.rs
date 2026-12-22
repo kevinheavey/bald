@@ -1,6 +1,7 @@
 use bald_elf_abi::Sym;
 use bald_elf_types::Arch;
 use bald_output_dyn_symbols::write_symbol_payloads;
+use bald_parallel_write::image::ImageMut;
 use bytemuck::Zeroable;
 
 #[test]
@@ -11,7 +12,7 @@ fn narrowing_and_table_size_errors_precede_all_writes() {
     for (last, end) in [(wide, 40), (Sym::zeroed(), 24)] {
         let mut image = [0xa5; 40];
         let result = write_symbol_payloads(
-            &mut image,
+            &mut ImageMut::new(&mut image),
             Arch::X86,
             Some((0..3, "/ld")),
             (4..7, b"\0A\0"),
@@ -27,7 +28,7 @@ fn narrowing_and_table_size_errors_precede_all_writes() {
 fn empty_table_ranges_leave_only_interpreter_bytes() {
     let mut image = [0; 8];
     write_symbol_payloads(
-        &mut image,
+        &mut ImageMut::new(&mut image),
         Arch::X86_64,
         Some((1..4, "/ld")),
         (0..0, b"\0A\0"),

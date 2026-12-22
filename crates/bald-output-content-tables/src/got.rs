@@ -7,6 +7,7 @@ use bald_input_types::{FileId, InputSymbolId};
 use bald_layout_merge_types::OutputSectionId;
 use bald_layout_types::GlobalSet;
 use bald_output_apply_types::RelocationLayout;
+use bald_parallel_write::image::ImageMut;
 use bald_resolve_types::{Definition, Resolution};
 
 /// True for GLOB_DAT, or an unapplied base-relative slot not packed in RELR.
@@ -29,7 +30,7 @@ fn loader_fills(layout: &RelocationLayout<'_, '_>, imports: &GlobalSet, target: 
 }
 
 pub fn write(
-    output: &mut [u8],
+    output: &mut ImageMut<'_>,
     resolution: &Resolution,
     layout: &RelocationLayout<'_, '_>,
     got_sec: Option<OutputSectionId>,
@@ -108,10 +109,10 @@ pub fn write(
     {
         return Ok(());
     }
-    // Straight in the target's order: on a REL target the dynamic writer
-    // puts addends in these slots concurrently, in that order too.
+    // Straight in the target's order. A REL target's addends are stored here
+    // after this writer finishes (`bald_output_plt::RelAddends`).
     let big = layout.arch.big_endian();
-    let put = |output: &mut [u8], offset: usize, value: u64| {
+    let put = |output: &mut ImageMut<'_>, offset: usize, value: u64| {
         bald_elf_byteorder::write(output, offset, word, big, value);
     };
     // The s390x psABI reserves GOT[0..3] and has GOT[0] hold the link-time

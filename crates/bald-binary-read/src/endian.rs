@@ -5,6 +5,8 @@
 //! branches only on the constant [`ByteOrder::ENDIAN`], so a little-endian
 //! instantiation is exactly a native load or store.
 
+use core::ops::{IndexMut, Range};
+
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub enum Endian {
     #[default]
@@ -124,7 +126,7 @@ pub trait ByteOrder: Copy + 'static {
 
     /// Store `v` at `at`; panics when it does not fit, like indexing.
     #[inline(always)]
-    fn put_at<T: Int>(b: &mut [u8], at: usize, v: T) {
+    fn put_at<T: Int>(b: &mut (impl IndexMut<Range<usize>, Output = [u8]> + ?Sized), at: usize, v: T) {
         b[at..at + T::SIZE].copy_from_slice(v.to_bytes(Self::ENDIAN).as_ref());
     }
 

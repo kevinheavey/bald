@@ -8,6 +8,7 @@ use bald_elf_types::{
 };
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_records::GnuProperty;
+use bald_parallel_write::image::ImageMut;
 
 #[derive(Clone, Copy)]
 pub struct SectionValue<T> {
@@ -46,10 +47,10 @@ pub fn note_offset(outsecs: &[OutputSection], own: &[(OutputSectionId, u64, u64)
     (outsecs[section].offset + relative).get() as usize
 }
 
-pub fn write_notes(out: &mut [u8], layout: NoteLayout<'_>, own: &[(OutputSectionId, u64, u64)]) {
+pub fn write_notes(out: &mut ImageMut<'_>, layout: NoteLayout<'_>, own: &[(OutputSectionId, u64, u64)]) {
     // Every word of a note is in the target's byte order.
     let big = layout.arch.big_endian();
-    let write32 = |out: &mut [u8], at: usize, value: u32| {
+    let write32 = |out: &mut ImageMut<'_>, at: usize, value: u32| {
         Le::put_at::<u32>(out, at, if big { value.swap_bytes() } else { value });
     };
     // Merged .note.gnu.property contents.

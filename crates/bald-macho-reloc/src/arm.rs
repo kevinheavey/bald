@@ -12,6 +12,7 @@ use bald_macho_arm::{
     import_entry,
 };
 
+/// Relocate `section`, whose output bytes are `output`.
 pub fn apply(
     output: &mut [u8],
     ctx: &RelocContext<'_>,
@@ -23,7 +24,6 @@ pub fn apply(
     let sec = &obj.sections[section.index()];
     let out = &ctx.out_secs[placement.out_sec.index()];
     let base = out.addr + placement.offset;
-    let offset = out.offset as usize + placement.offset as usize;
     let target_ctx = ctx.target_context();
     let lookup = |value: u32| ctx.sections.addr_in_object(ctx.out_secs, ctx.placements, object, u64::from(value));
     let resolve = |value: u32| {
@@ -41,7 +41,7 @@ pub fn apply(
         let site = r.r_address as u64;
         let p = (base + site) as i64;
         let input_p = (sec.addr + site) as i64;
-        let at = offset + site as usize;
+        let at = site as usize;
         let symbol = r.is_extern().then(|| SymbolId::from_raw(r.symbolnum()));
         let name = symbol.map(|id| ctx.symbol_name(object, id));
         let scattered = !r.is_extern() && r.symbolnum() & bald_macho_types::ARM_NORMALIZED_SCATTERED != 0;
