@@ -27,11 +27,28 @@ private theorem rounded {x y k : Nat} (le : x ≤ y) (pos : 0 < k) :
   have := Nat.le_of_dvd (by omega) dvd
   omega
 
+/-- Limited padding also ends no earlier when it starts later. Past the
+limit it ends where it starts. Any later start before the boundary needs
+less padding, so it is within the limit too. -/
+private theorem reserved_mono (r : Fixup) {x y : Nat} (width : Nat) (le : x ≤ y) :
+    x + reserved r x width ≤ y + reserved r y width := by
+  have pos : 0 < boundary width := by unfold boundary; exact Nat.pow_pos (by decide)
+  have next := rounded le pos
+  have back : y ≤ x + needed x (boundary width) →
+      y + needed y (boundary width) ≤ x + needed x (boundary width) := by
+    intro within
+    have h := rounded within pos
+    have zero : needed (x + needed x (boundary width)) (boundary width) = 0 := by
+      have exact := (needed_exact x (boundary width) pos).2
+      rw [needed,exact,Nat.sub_zero,Nat.mod_self]
+    omega
+  simp only [reserved,Bool.and_eq_true,bne_iff_ne,decide_eq_true_eq]
+  split <;> split <;> omega
+
 private theorem pad_mono (r : Fixup) {x y : Nat} (le : x ≤ y) :
-    x + (r.width - needed (r.offset - x) (boundary r.width)) ≤
-    y + (r.width - needed (r.offset - y) (boundary r.width)) := by
-  have := rounded (show r.offset - y ≤ r.offset - x by omega)
-    (show 0 < boundary r.width by unfold boundary; exact Nat.pow_pos (by decide))
+    x + (r.width - reserved r (r.offset - x) r.width) ≤
+    y + (r.width - reserved r (r.offset - y) r.width) := by
+  have := reserved_mono r r.width (show r.offset - y ≤ r.offset - x by omega)
   omega
 
 private def earlier (r t : Fixup) :=
@@ -85,8 +102,8 @@ private theorem advance {previous xs ys} (le : Ahead previous xs ys) (r : Fixup)
     rw [ite_eq_left h,ite_eq_left h,parts xs all,parts ys all]
     have beforeLe := pad_mono r (le _ pre)
     have restLe := le _ rest
-    change r.width - needed (r.offset - weight (earlier r) xs) (boundary r.width) + _ ≤
-      r.width - needed (r.offset - weight (earlier r) ys) (boundary r.width) + _
+    change r.width - reserved r (r.offset - weight (earlier r) xs) r.width + _ ≤
+      r.width - reserved r (r.offset - weight (earlier r) ys) r.width + _
     omega
   simp only [ite_eq_right h,Nat.zero_add]
   exact le keep old

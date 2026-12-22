@@ -985,6 +985,16 @@ the return address. A stub must be within
 reach of the original instruction. Older stack-machine relocations
 remain unsupported.
 
+An ALIGN relocation without a symbol gives its padding in bytes. GCC 14
+emits the other form, which names a symbol and gives log2 of the
+alignment in the low byte of the addend. The remaining bytes limit the
+padding, and past a nonzero limit none is kept. The
+[bound proof](../verification/LinkReferenceRiscVBound.lean) covers this
+rule because limited padding never ends earlier when it starts later.
+The tests write the relocation directly, so they need no cross GCC. On
+2026-12-22 the padding matched GNU ld 2.42 and Bald in 288 cases, with
+and without relaxation.
+
 The [field proofs](../verification/LinkReferenceLoongArchProofs.lean)
 recover the signed immediates and register operands. The
 [transfer theorem](../verification/LinkReferenceLoongArchOutput.lean)
@@ -1103,8 +1113,9 @@ accepts the 20-byte `zR` common information entries (CIEs) emitted by
 Clang, Rust and GCC. GNU and LLVM use different alignment factors,
 and GNU RV64 uses version 3. The RV64 reader distinguishes
 `DW_CFA_def_cfa` with offset zero from the `DW_CFA_def_cfa_register`
-and padding byte emitted by GNU Binutils 2.42. The writer preserves
-each encoding and the audit rejects a substitution.
+and padding byte emitted by GNU Binutils 2.42. GNU LoongArch CIEs have
+data alignment -4 in Binutils 2.42 and -8 in later versions. The writer
+preserves each encoding and the audit rejects a substitution.
 Each frame description entry (FDE) uses
 a four-byte PC-relative initial address in a local executable section.
 GC first selects code, then keeps only its FDEs. The linker groups them

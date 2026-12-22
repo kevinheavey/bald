@@ -150,7 +150,7 @@ def backend (flags : Nat) (relax : Bool) (gp : Bool := false) : Backend where
   ialign := if flags % 2 == 1 then 2 else 4
   width := width
   compose := compose
-  span code a b start room :=
+  span code _ a b start room :=
     if code == 43 then alignmentWidth a b start room
     else if code == 60 || code == 61 then ulebWidth b start room
     else width code
