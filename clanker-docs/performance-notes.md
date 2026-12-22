@@ -8788,6 +8788,28 @@ the limit the extra threads take cores from the split: typst was 1.019 (1.010-1.
 1.008. Checking for `section$` names in the numbering pass read every name's
 bytes again and took half of it, so the inserting threads check.
 
+**Swift executables: one alias read every definition.** SwiftPM passes
+`-alias _<module>_main _main` for each executable, and choosing an alias's
+definition first made a map of every definition in every object, serially.
+Now the objects are scanned in parallel for the aliases' names alone, by the
+hashes the parse kept, and the hashes of the stubs' exports are computed in
+parallel too. swift-format debug: 0.915 (0.881-0.958), 24 of 60 rounds kept.
+
+What is left there is `Foundation.tbd` (5.6 MB): its parse takes 5 ms alone
+and 8 ms in the link, about 3 ms after every other stub is done, and
+`libswiftFoundation` then waits for it. Reading its longest list (5 MB, 41,000
+names) from four threads took 3.9 ms alone and gained nothing in the link:
+0.927 with it, 0.915 without. Not tried: splitting atoms while the stubs are
+read, which needs `prepare` to start before the dylibs are known.
+
+**Page faults on mapped inputs.** In a C program over rust-analyzer's 885 MB
+of inputs, touching a page took 0.56 us with one thread and 1.7 us of CPU with
+eight, which contend. `MADV_WILLNEED` takes as long with eight threads as with
+one (26 ms), and `pread` twice that. After other work had evicted the files
+from memory a touch took 10-100 us, so a profile with much time in `memchr`
+or in parsing at one core may be of a link whose inputs were read from disk:
+read the inputs once before profiling.
+
 **Sleeping workers are notified after the unlock.** Rayon notifies while it
 holds the worker's lock, so on macOS the worker woke only to block on it. The
 fork now unlocks first. Up to 100 rounds with a second copy of the old binary

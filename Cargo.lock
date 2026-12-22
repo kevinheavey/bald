@@ -11363,7 +11363,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-driver-dylibs"
-version = "4.0.0"
+version = "4.0.1"
 dependencies = [
  "anyhow",
  "bald-cache-codec",
@@ -12531,7 +12531,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-link"
-version = "3.0.0"
+version = "3.0.1"
 dependencies = [
  "anyhow",
  "bald-args-macho",
@@ -12561,6 +12561,7 @@ dependencies = [
  "bald-macho-unwind-compressed",
  "bald-par",
  "bald-process-lifetime",
+ "bald-rayon",
  "bald-symbol-pattern",
  "rustc-hash",
 ]

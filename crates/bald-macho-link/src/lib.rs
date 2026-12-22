@@ -44,6 +44,42 @@ pub struct LinkedImage<'link> {
     pub patch: Option<PatchSource<'link>>,
 }
 
+/// The definitions of the names in `aliases`, the only ones selecting an
+/// alias asks for: whether each is weak, and its object's position from 1. A
+/// strong definition replaces a weak one; otherwise the first is kept.
+fn alias_definitions<'link>(
+    par: &bald_par::Par,
+    aliases: &[(String, String)],
+    objects: &[MachoObject<'link>],
+) -> rustc_hash::FxHashMap<&'link [u8], (bool, usize)> {
+    use rayon::prelude::*;
+    let named: rustc_hash::FxHashSet<u64> = (aliases.iter())
+        .flat_map(|(real, alias)| [real, alias])
+        .map(|name| bald_macho_input::SymbolName::new(name.as_bytes()).raw_hash())
+        .collect();
+    let found: Vec<Vec<(&[u8], bool)>> = (par.iter(objects))
+        .map(|object| {
+            (object.symbols.iter().enumerate())
+                .filter(|(_, symbol)| {
+                    !symbol.is_stab() && symbol.is_ext() && (symbol.is_defined_sect() || symbol.is_absolute())
+                })
+                .filter(|&(index, _)| named.contains(&object.symbol_hash(index)))
+                .map(|(_, symbol)| (object.sym_name(symbol), symbol.is_weak_def()))
+                .collect()
+        })
+        .collect();
+    let mut definitions = rustc_hash::FxHashMap::default();
+    for (position, names) in found.into_iter().enumerate() {
+        for (name, weak) in names {
+            let entry = definitions.entry(name).or_insert((weak, position + 1));
+            if entry.0 && !weak {
+                *entry = (weak, position + 1);
+            }
+        }
+    }
+    definitions
+}
+
 pub fn link<'link>(
     par: &bald_par::Par,
     output: &Path,
@@ -82,18 +118,7 @@ pub fn link<'link>(
     let input_aliases = aliases.len() != opts.aliases.len();
     let mut effective = *opts;
     if !aliases.is_empty() {
-        let mut definitions: rustc_hash::FxHashMap<&[u8], (bool, usize)> = Default::default();
-        for (position, object) in objects.iter().enumerate() {
-            for symbol in &object.symbols {
-                if !symbol.is_stab() && symbol.is_ext() && (symbol.is_defined_sect() || symbol.is_absolute()) {
-                    let weak = symbol.is_weak_def();
-                    let entry = definitions.entry(object.sym_name(symbol)).or_insert((weak, position + 1));
-                    if entry.0 && !weak {
-                        *entry = (weak, position + 1);
-                    }
-                }
-            }
-        }
+        let definitions = alias_definitions(par, &aliases, &objects);
         let selected = bald_macho_aliases::strength::select(
             &aliases,
             &alias_positions,
