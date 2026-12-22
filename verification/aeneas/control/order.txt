@@ -94,6 +94,7 @@ bucket-sort stableSortSliceByKey1Once stable_sort_slice_by_key::{impl * for *::{
 bucket-sort stableSortSliceByKey0Once stable_sort_slice_by_key::{impl * for *::{closure}<*>}::call_once
 bucket-sort stableSortSliceByKey2Once stable_sort_slice_by_key::{impl * for *::{closure#2}<*>}::call_once
 output-dyn-relocs +runs bald_output_dyn_relocs::put_relocation_runs
+output-dyn-relocs +copyRuns put_relocation_runs::{impl * for *::{closure#3}<*>}::call_once
 output-dyn-relocs assertWidth put_relocation_runs::_
 output-dyn-relocs putRelocationRuns1Mut put_relocation_runs::{impl * for *::{closure#1}<*>}::call_mut
 output-dyn-relocs putRelocationRuns0Mut put_relocation_runs::{impl * for *::{closure}<*>}::call_mut
