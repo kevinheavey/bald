@@ -8,7 +8,7 @@ if (( $# != 1 )) && [[ $# != 2 || ( ${2-} != --cli && ${2-} != --control && ${2-
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=718d5aa8b2a0cff1b5c5a6bc928990a5aadba788
+pin=c2d9e9320592007b68eedce16499d3605b06e13f
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -304,10 +304,8 @@ selection() {
 allocation() {
     translate elf_replace_spans elf-replace-spans --start-from crate::Room::place \
         --start-from crate::Room::new --start-from crate::cursor::Cursor::take --include bald_arithmetic
-    # The cursor proof covers Err and the preserved state. It erases the
-    # diagnostic text after the checked subtraction in Cursor::full.
-    grep -Fxq 'axiom alloc.fmt.format : core.fmt.Arguments → Result String' ElfReplaceSpans.lean
-    sed -i 's/^axiom alloc.fmt.format : core.fmt.Arguments → Result String$/def alloc.fmt.format (_ : core.fmt.Arguments) : Result String := ok ""/' ElfReplaceSpans.lean
+    # The cursor proof covers Err and the preserved state. The text of
+    # the diagnostic after the checked subtraction in Cursor::full is opaque.
     cp "$src/OverflowMode.lean" .
     compile OverflowMode.lean
     refines ElfReplaceSpans LinkAllocation create place append
@@ -931,9 +929,8 @@ patch_storage() (
     mkdir PatchCache
     "$aeneas" -backend lean -no-progress-bar -sequential -abort-on-error -checks -strict-joins \
         -split-files -impl-namespace -namespace PatchCache -dest PatchCache patch_cache.llbc
-    cp "$src/PatchCache/"*External.lean PatchCache/
     cp "$src"/LinkBuilder{Cache,Offsets,Previous}.lean .
-    local modules=(PatchCache/{TypesExternal,Types,FunsExternal,Funs}
+    local modules=(PatchCache/{Types,Funs}
         LinkBuilderCache LinkBuilderOffsets LinkBuilderPrevious)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
         echo "Unexpected declaration in the patch cache proof" >&2
@@ -1024,7 +1021,7 @@ fresh_extract() (
     mkdir ApplyX86
     OCAMLRUNPARAM=o=25 "$aeneas" -backend lean -all-computable -sequential -no-progress-bar \
         -abort-on-error -split-files -impl-namespace -namespace Direct -no-name-hints \
-        -lean-external-class Direct.Calls -max-heartbeats 14000000 -max-recdepth 16384 \
+        -max-heartbeats 14000000 -max-recdepth 16384 \
         -dest ApplyX86 apply_x86.llbc
     cp "$src"/ApplyX86/{TypesExternal,FunsExternal}.lean ApplyX86/
 

@@ -1,0 +1,137 @@
+import WasmLinkMeaning
+
+/-! Find the number of each thing in a finished module by following it from
+its exports. Nothing depends on this being right, because `check` decides
+whether the numbers it finds are consistent. It leaves errors to `check` too. -/
+namespace WasmLink.Meaning
+open CoreLink
+
+def Claim.thing? : Claim → Option Thing
+  | .thing t _ | .pointer t _ => some t
+  | _ => none
+
+/-- The number of the thing that a claim is about, if the claim holds. -/
+def Claim.solve (out : Module) (bits value : Nat) : Claim → Option (Thing × Nat)
+  | .thing t offset => some (t, (((value : Int)-offset) % 2^bits).toNat)
+  | .pointer t offset => do
+    let g ← defined? out isGlobal out.globals value
+    return (t, (← constant? g.init)-offset)
+  | _ => none
+
+/-- The things that a symbol's fields lead to, without looking at the output. -/
+def Link.leads (l : Link) (t : Thing) : List Thing :=
+  let through (f : Nat) (fixups : List Fixup) := fixups.filterMap fun fx =>
+    (l.claim {} f 0 fx).toOption.bind Claim.thing?
+  match t with
+  | .func f i => ((l.files[f]?.bind fun o => defined? o.module isFunc o.code i).map
+      fun x => through f x.toList).getD []
+  | .data f s _ => ((l.segment? f s).map fun (_, _, x) => through f x).getD []
+  | .slot t | .command t => [t]
+  | .made name =>
+    if name.startsWith "__start_" ∨ name.startsWith "__stop_" then
+      let section_ := (name.drop (if name.startsWith "__start_" then 8 else 7)).toString
+      (l.section_ section_).map fun (f, s) => .data f s 0
+    else []
+  | _ => []
+
+def Link.constructor? (l : Link) (r : Row) : Option Thing :=
+  match l.callee r.1 r.2 with
+  | .ok (.thing t _) => some t
+  | _ => none
+
+/-- The files whose constructors run: those that the link was told to
+include, and those with something that the exports and these constructors reach. -/
+partial def Link.reach (l : Link) (roots : List Thing) : List Nat :=
+  let constructors := l.constructors.filterMap fun r => (l.constructor? r).map (r.1, ·)
+  let run (f : Nat) := constructors.filterMap fun (g, t) => if g = f then some t else none
+  let rec go (seen : Std.HashSet Thing) (live : List Nat) : List Thing → List Nat
+    | [] => live
+    | t :: rest =>
+      if seen.contains t then go seen live rest else
+        let (live, more) := match t.file? with
+          | some f => if live.contains f then (live, []) else
+              (f :: live, run f)
+          | none => (live, [])
+        go (seen.insert t) live (more ++ l.leads t ++ rest)
+  go {} l.direct (l.destructors.toList ++ l.direct.flatMap run ++ roots)
+
+/-- Give numbers to the things that `t` leads to, knowing its own. -/
+def Link.expand (l : Link) (out : Module) (im : Image) (t : Thing) (n : Nat) : List (Thing × Nat) :=
+  let through (code : Bool) (f here : Nat) (input : Bytes) (fixups : List Fixup) (output : Bytes) :=
+    match same code 0 input fixups output with
+    | .error _ => []
+    | .ok values => values.filterMap fun (fx, v) =>
+      match field? fx.kind, l.claim im f here fx with
+      | some (format, _), .ok c => c.solve out format.bits v
+      | _, _ => none
+  let calls := ((functionAt out n).bind fun (_, body) => ops? body).getD [] |>.filterMap fun
+    | .call i => some i
+    | _ => none
+  let walk (a : Nat) (section_ : String) : List (Thing × Nat) × Nat :=
+    (l.section_ section_).foldl (fun (found, a) (f, s) => match l.segment? f s with
+      | some (info, bytes, _) =>
+        let a := (a+2^info.align-1)/2^info.align*2^info.align
+        ((.data f s 0, a) :: found, a+bytes.size)
+      | none => (found, a)) ([], a)
+  match t with
+  | .func f i => (do
+      let o ← l.files[f]?
+      let g ← defined? o.module isFunc o.module.functions i
+      let fixups ← defined? o.module isFunc o.code i
+      let (_, body) ← functionAt out n
+      return through true f 0 g.body.toList fixups.toList body).getD []
+  | .data f s p => (do
+      let (info, bytes, fixups) ← l.segment? f s
+      if Segment.strings info then none
+      return through false f n (bytes.toList.drop p) fixups
+        ((List.range (bytes.size-p)).map fun i => byteAt out (n+i))).getD []
+  | .slot t => ((entryAt out im.table n).map fun i => (t, i)).toList
+  | .command t =>
+    -- A call of the constructors comes first, if there is one.
+    let ends := t :: l.destructors.toList
+    if calls.length > ends.length then (.made "__wasm_call_ctors" :: ends).zip calls else ends.zip calls
+  | .made "__wasm_call_ctors" =>
+    ((l.running im.live).filterMap l.constructor?).zip calls
+  | .made name =>
+    if name.startsWith "__start_" then
+      let section_ := (name.drop 8).toString
+      let (found, stop) := walk n section_
+      (.made ("__stop_" ++ section_), stop) :: found
+    else if name.startsWith "__stop_" then
+      let section_ := (name.drop 7).toString
+      let size := (walk 0 section_).2
+      -- Padding depends on the start, so try the few that are possible.
+      ((List.range 4096).findSome? fun i =>
+        let start := n-size+i
+        if (walk start section_).2 = n then some [(.made ("__start_" ++ section_), start)] else none).getD []
+    else []
+  | _ => []
+
+partial def Link.follow (l : Link) (out : Module) (im : Image) : List (Thing × Nat) → Image
+  | [] => im
+  | (t, n) :: rest =>
+    if im.place.contains t then l.follow out im rest else
+      l.follow out {im with place := im.place.insert t n} (l.expand out im t n ++ rest)
+
+def Link.find (l : Link) (out : Module) : Image := Id.run do
+  let all := List.range l.files.size
+  let roots (live : List Nat) := out.exports.toList.filterMap fun e =>
+    (l.exportClaims live e).findSome? fun c => c.solve out 32 e.index
+  let live := if l.options.gc then l.reach ((roots all).map (·.1)) else all
+  let mut im : Image := {live}
+  -- Bases are found on the way, so follow everything again after a change.
+  for _ in [0:4] do
+    let found := l.follow out {im with place := {}} (roots live)
+    let base (name : String) := (found.at (.made name)).bind fun n =>
+      (defined? out isGlobal out.globals n).bind fun g => constant? g.init
+    let next := {found with
+      table := (found.at (.made tableName)).getD 0
+      tableBase := (base "__table_base").getD 0
+      threadBase := (base "__tls_base").getD 0
+      stackTop := base "__stack_pointer"}
+    let done := next.table = im.table ∧ next.tableBase = im.tableBase ∧ next.threadBase = im.threadBase
+    im := next
+    if done then break
+  return im
+
+end WasmLink.Meaning

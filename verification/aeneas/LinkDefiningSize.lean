@@ -22,14 +22,12 @@ variable {r : Request} {j : Job} {k : Nat}
 theorem View.size (h : View r j k o v rank) (win : lookup j.source.input k = o)
     (ready : prepare r = .ok j)
     (host : Binding.InMemory r) (fits : FitsFiles j) (table : Loaded seed r j fs)
-    (empty : res.discarded_dynamic_sizes.size = 0) :
-    @Winner queries fs res gi v (selectedSize o) := by
-  let _ := queries
+    (empty : res.discarded_dynamic_sizes.entries = []) :
+    Winner fs res gi v (selectedSize o) := by
   cases h with
   | missing =>
     apply Winner.weak
-    change (if res.discarded_dynamic_sizes.size = 0 then ok none else fail .panic) = _
-    rw [ite_eq_left empty]
+    simp [empty]
   | common => exact .common _ _
   | regular d source =>
     rcases source with ⟨synthetic,zero⟩ | physical
@@ -49,13 +47,12 @@ theorem Chosen.size (h : Chosen r j addr word g)
     (ready : prepare r = .ok j)
     (host : Binding.InMemory r) (fits : FitsFiles j) (table : Loaded seed r j fs)
     (spelling : key (Batch.spellingOf word) = k)
-    (input : Row obj res id gi g) (empty : res.discarded_dynamic_sizes.size = 0)
-    (aliases : res.defsym_aliases.val = []) (kept : ds.map.size = 0) :
-    @Direct.bald_reloc.symbol_size queries fs obj res id (some ds) =
+    (input : Row obj res id gi g) (empty : res.discarded_dynamic_sizes.entries = [])
+    (aliases : res.defsym_aliases.val = []) (kept : ds.map.entries = []) :
+    Direct.bald_reloc.symbol_size fs obj res id (some ds) =
       ok (selectedSize (lookup j.source.input k)) := by
   have view := h.winner
   rw [spelling] at view
-  let _ := queries
   exact globalSize input (view.size rfl ready host fits table empty) kept aliases
 
 end LinkReference.Defining

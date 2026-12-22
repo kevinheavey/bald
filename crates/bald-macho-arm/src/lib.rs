@@ -136,6 +136,3 @@ pub fn branch_bias(thumb: bool) -> i64 {
 pub fn branch_pc(biased: i64, thumb: bool, target_thumb: bool) -> i64 {
     if thumb && !target_thumb { biased & !3 } else { biased }
 }
-
-#[cfg(kani)]
-mod proofs;

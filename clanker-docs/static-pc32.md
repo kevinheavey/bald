@@ -1,9 +1,8 @@
 # Static ELF PC32 verification
 
 Run `python3 scripts/verify-static-pc32.py` on x86-64 Linux with the repository
-Rust toolchain, Kani 0.68.0 (`cargo kani setup`), GNU `as` and an executable
-temporary filesystem. The command checks the production PC32 calculation,
-builds the standalone ELF linker without LTO, and checks every link below.
+Rust toolchain, GNU `as` and an executable temporary filesystem. The command
+builds the standalone ELF linker without LTO and checks every link below.
 `--linker PATH` runs just the end-to-end check against a specified binary.
 
 ## End-to-end claim
@@ -42,12 +41,12 @@ error, and leave no output image in the fresh directory.
 
 ## Arithmetic proof and limits
 
-Kani calls the production `pc32_value` used by the ELF relocation writer.
+Run `scripts/check-crates-aeneas.py PATH_TO_FORK output-apply-util` for
+[the proof](../verification/aeneas/ReachPc32.lean) of the production
+`pc32_value` used by the ELF relocation writer, on a fresh Aeneas translation.
 Symbol address, addend and place vary independently across all 64-bit patterns.
-The oracle evaluates the expression in 128 bits, reduces it to the ELF64 address
-space, and tests whether sign-extending the low 32 bits reproduces that value.
-It checks agreement on acceptance, the encoded word, and reconstruction of the
-target from the place and signed displacement.
+An accepted field, sign-extended and added to the place, reaches `S + A` in the
+ELF64 address space. A rejected calculation has no 32-bit field that does.
 
 The universal proof covers the relocation calculation. Resolution, layout,
 serialization and Linux loading are checked by exhaustive execution of the
@@ -62,6 +61,6 @@ schedules are outside the end-to-end claim.
 During verification, advancing the place passed by the production relocation
 loop by four bytes made the executable checker reject the first default-layout
 link. The checker expected a displacement of 3965 for that case. Independently,
-subtracting four inside the PC32 calculation made Kani reject both its range
+subtracting four inside the PC32 calculation made the earlier Kani proof reject both its range
 and field-value assertions. Changing just the published address of `beta`, or
 removing execute permission from the text load, also failed image validation.

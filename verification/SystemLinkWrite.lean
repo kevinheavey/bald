@@ -4,14 +4,10 @@ import SystemLinkHash
 /-! Write the file described by an image. -/
 namespace SystemLink
 open Std
+open CoreLink.Patch (put)
 
 namespace Image
 variable (x : Image)
-
-/-- One byte range of the output, by address. -/
-structure Patch where
-  addr : Nat
-  data : ByteArray
 
 /-- Displacement from the end of a four-byte operand. -/
 private def next (target field : Nat) : ByteArray :=
@@ -154,7 +150,7 @@ def unloaded : Result (Array Unloaded) := do
           | _ => false
         let v := if gone then 0 else x.symbol k + q.addend
         require (rule.fit.holds rule.width v) s!"relocation in {c.name} is out of range"
-        data := (le rule.width (rule.word v)).copySlice 0 data q.offset rule.width
+        data ← put data q.offset (le rule.width (rule.word v))
       let n := (at_[c.name]?).getD out.size
       if n == out.size then
         at_ := at_.insert c.name n
@@ -212,9 +208,6 @@ private def fileHeader (sections others : Nat) : ByteArray :=
     le 2 (if x.plan.options.kind == .exec then 2 else 3),le 2 62,le 4 1,le 8 x.entryPoint,le 8 64,le 8 sections,
     le 4 0,le 2 64,le 2 56,le 2 x.layout.segments.size,le 2 64,le 2 n,le 2 (n-1)]
 
-private def put (b : ByteArray) (pos : Nat) (data : ByteArray) : ByteArray :=
-  data.copySlice 0 b pos data.size
-
 /-- Lay out the copied input bytes, then apply every relocation. -/
 private def body : Result ByteArray := do
   let l := x.layout
@@ -223,20 +216,20 @@ private def body : Result ByteArray := do
     if s.zero then continue
     if let some data := x.syntheticData s.name then
       require (data.size == s.size) s!"wrong size of {s.name}"
-      b := put b (s.addr-l.base) data
+      b ← put b (s.addr-l.base) data
     if s.flags &&& 4 != 0 && !s.pieces.isEmpty then
       -- Execution can run through a gap, as between parts of .init.
-      b := put b (s.addr-l.base) ⟨Array.replicate s.size 0x90⟩
+      b ← put b (s.addr-l.base) ⟨Array.replicate s.size 0x90⟩
     for (a,off) in s.pieces do
       let c := x.plan.atoms[a]!.data
       let data := if c.zero then ⟨Array.replicate c.size 0⟩ else c.data
-      b := put b (s.addr-l.base+off) data
+      b ← put b (s.addr-l.base+off) data
   for f in x.fields do
     require (f.rule.fit.holds f.rule.width f.value) <|
       let a := x.plan.atoms[f.atom]!
       s!"{x.plan.link.source.files[a.file]!.path}: relocation type {f.reloc.code} against " ++
         s!"{x.plan.label (x.plan.link.key a.file f.reloc.symbol)} is out of range"
-    b := put b (f.addr-l.base) (le f.rule.width (f.rule.word f.value))
+    b ← put b (f.addr-l.base) (le f.rule.width (f.rule.word f.value))
   return b
 
 /-- The search table is sorted by code address. Offsets are relative to
@@ -250,7 +243,7 @@ def frameHeader (b : ByteArray) : Result ByteArray := do
   let rows := rows.toList.mergeSort fun a b =>
     decide (a.code < b.code || a.code == b.code && (a.size == 0 || b.size != 0))
   let rel := fun (a base : Nat) => le 4 (((a : Int)-base) % 2^32).toNat
-  require (rows.all fun r => Fit.signed.holds 4 ((r.code : Int)-start)) "code is too far from .eh_frame_hdr"
+  require (rows.all fun r => CoreLink.Patch.Fit.signed.holds 4 ((r.code : Int)-start)) "code is too far from .eh_frame_hdr"
   return join ([⟨#[1,0x1b,0x03,0x3b]⟩,rel s.addr (start+4),le 4 rows.length] ++
     rows.map fun r => rel r.code start ++ rel r.record start)
 
@@ -261,13 +254,13 @@ def write : Result ByteArray := do
   if let some s := l.find? ".eh_frame_hdr" then
     let data ← x.frameHeader b
     require (data.size == s.size) "wrong size of .eh_frame_hdr"
-    b := put b (s.addr-l.base) data
+    b ← put b (s.addr-l.base) data
   let others ← x.unloaded
   let (tail,at_) := x.directory others
-  b := put b 0 (x.fileHeader at_ others.size ++ x.segmentTable)
+  b ← put b 0 (x.fileHeader at_ others.size ++ x.segmentTable)
   b := b ++ tail
   if let some s := l.find? ".note.gnu.build-id" then
-    b := put b (s.addr-l.base+16) (Sha1.digest b)
+    b ← put b (s.addr-l.base+16) (Sha1.digest b)
   return b
 
 end Image

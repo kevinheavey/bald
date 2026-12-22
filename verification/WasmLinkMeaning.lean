@@ -1,0 +1,660 @@
+import WasmLinkMeaningField
+import WasmLinkMeaningResolve
+
+/-! What a finished module must preserve of the files it was linked from.
+
+A link puts each `Thing` it uses at some number: an index, or an address in
+memory. `Image` lists those choices. `Preserves` says that they are
+consistent: every function placed at an index has the input's body
+except in relocated fields, and each of those fields holds the number of the
+thing that its symbol means. The same goes for data, tables and exports.
+So wherever an engine goes from an export, it finds the input program.
+
+Nothing here depends on names in the module or on the order of its contents,
+and things that the exports never reach may be missing or present. -/
+namespace WasmLink.Meaning
+open CoreLink
+
+deriving instance Hashable for ValType, FuncType, Limits, TableType, GlobalType
+
+/-- What an import supplies, with function types spelled out. -/
+inductive Shape where
+  | func (type : FuncType)
+  | table (type : TableType)
+  | memory (limits : Limits)
+  | global (type : GlobalType)
+  | tag (type : FuncType)
+  deriving DecidableEq, Hashable, Repr, Inhabited
+
+/-- Something that a relocated field can lead to. -/
+inductive Thing where
+  /-- Defined by an input. Indices count that file's imports. -/
+  | func (file index : Nat)
+  | global (file index : Nat)
+  | table (file index : Nat)
+  | tag (file index : Nat)
+  /-- A data segment. One made of strings is placed string by string, and
+  `start` is where the string begins. -/
+  | data (file segment start : Nat)
+  /-- Left for the engine to supply. -/
+  | outside (module name : String) (shape : Shape)
+  /-- The table entry that is a function's address. -/
+  | slot (callee : Thing)
+  /-- Defined by the linker. -/
+  | made (name : String)
+  /-- An exported function that runs constructors, then the original function,
+  then destructors. -/
+  | command (callee : Thing)
+  deriving DecidableEq, Hashable, Repr, Inhabited
+
+/-- The numbers that a link gave to things. -/
+structure Image where
+  place : Std.HashMap Thing Nat := {}
+  /-- Files whose constructors run. -/
+  live : List Nat := []
+  /-- The number of the table that holds function addresses. -/
+  table : Nat := 0
+  tableBase : Nat := 0
+  threadBase : Nat := 0
+  /-- Where the stack starts, growing down. -/
+  stackTop : Option Nat := none
+  deriving Inhabited
+
+def Image.at (im : Image) (t : Thing) : Option Nat := im.place[t]?
+
+/-! ## The finished module -/
+
+def isFunc : External → Bool | .func _ => true | _ => false
+def isTable : External → Bool | .table _ => true | _ => false
+def isMemory : External → Bool | .memory _ => true | _ => false
+def isGlobal : External → Bool | .global _ => true | _ => false
+def isTag : External → Bool | .tag _ => true | _ => false
+
+def importsOf (m : Module) (test : External → Bool) : Array Import := m.imports.filter (test ·.item)
+
+/-- Item `i` of an index space whose first items are imports. -/
+def defined? (m : Module) (test : External → Bool) (items : Array α) (i : Nat) : Option α :=
+  let n := (importsOf m test).size
+  if i < n then none else items[i-n]?
+
+/-- A function type. One that mentions other types by number would mean
+something else in another module, so it is not supported. -/
+def typeAt (m : Module) (i : Nat) : Option FuncType :=
+  m.types[i]?.filter fun t => (t.params ++ t.results).all fun
+    | .ref _ heap => heap < 0
+    | _ => true
+
+def shape? (m : Module) : External → Option Shape
+  | .func t => (typeAt m t).map .func
+  | .table t => some (.table t)
+  | .memory l => some (.memory l)
+  | .global g => some (.global g)
+  | .tag t => (typeAt m t).map .tag
+
+/-- The value of an `i32.const` or `i64.const` expression. -/
+def constant? (e : Expr) : Option Nat :=
+  match e.toList with
+  | 0x41 :: rest => match (Format.mk .sleb 32).read rest with
+    | some (v, [0x0b]) => some v
+    | _ => none
+  | 0x42 :: rest => match (Format.mk .sleb 64).read rest with
+    | some (v, [0x0b]) => some v
+    | _ => none
+  | _ => none
+
+/-- The function that a `ref.func` expression names. -/
+def funcRef? (e : Expr) : Option Nat :=
+  match e.toList with
+  | 0xd2 :: rest => match uleb 5 rest with
+    | some (v, [0x0b]) => some v
+    | _ => none
+  | _ => none
+
+/-- The byte at an address when the module starts. A later segment
+overwrites an earlier one, and the rest of memory is zero. -/
+def byteAt (m : Module) (a : Nat) : UInt8 :=
+  (m.data.toList.reverse.findSome? fun d =>
+    match d.placement with
+    | .active 0 e => (constant? e).bind fun p => if p ≤ a then d.bytes[a-p]? else none
+    | _ => none).getD 0
+
+/-- The function in entry `i` of a table when the module starts. -/
+def entryAt (m : Module) (table i : Nat) : Option Nat :=
+  m.elements.toList.reverse.findSome? fun s =>
+    match s.placement with
+    | .active t e => if t = table then
+        (constant? e).bind fun p => if p ≤ i then s.items[i-p]?.bind funcRef? else none
+      else none
+    | _ => none
+
+def memory? (m : Module) : Option Limits :=
+  match (m.imports.toList.filterMap fun i => match i.item with
+      | .memory l => some l
+      | _ => none) ++ m.memories.toList with
+  | [l] => some l
+  | _ => none
+
+/-- Bytes of memory that exist when the module starts. -/
+def memorySize (m : Module) : Nat :=
+  match memory? m with
+  | some l => l.min*2^(l.page.getD 16)
+  | none => 0
+
+/-- The few instructions that linkers use in functions of their own. -/
+inductive Op where
+  | call (index : Nat)
+  | localGet (index : Nat)
+  | drop | unreachable
+  deriving DecidableEq, Repr
+
+/-- The code of a function without locals. -/
+def ops? (body : Bytes) : Option (List Op) :=
+  match body with
+  | 0 :: code => go code.length code
+  | _ => none
+where
+  go : Nat → Bytes → Option (List Op)
+    | _, [0x0b] => some []
+    | n+1, 0x01 :: rest => go n rest
+    | n+1, 0x00 :: rest => (go n rest).map (.unreachable :: ·)
+    | n+1, 0x1a :: rest => (go n rest).map (.drop :: ·)
+    | n+1, 0x10 :: rest => (uleb 5 rest).bind fun (i, rest) => (go n rest).map (.call i :: ·)
+    | n+1, 0x20 :: rest => (uleb 5 rest).bind fun (i, rest) => (go n rest).map (.localGet i :: ·)
+    | _, _ => none
+
+/-- Function `i` as the type and code that an engine runs. -/
+def functionAt (m : Module) (i : Nat) : Option (FuncType × Bytes) := do
+  let f ← defined? m isFunc m.functions i
+  let t ← typeAt m f.type
+  return (t, f.body.toList)
+
+/-! ## What symbols mean -/
+
+/-- Whether a segment's contents are strings, which may share storage. -/
+def Segment.strings (s : Segment) : Bool := s.flags &&& 1 ≠ 0
+
+def pieceStart (strings : Bool) (b : ByteArray) (offset : Nat) : Nat :=
+  if !strings then 0 else
+    (((List.range (min offset (b.size-1))).reverse.find? fun i => b.get! i == 0).map (·+1)).getD 0
+
+/-- The length of a piece, with the NUL of a string. -/
+def pieceSize (strings : Bool) (b : ByteArray) (start : Nat) : Nat :=
+  if !strings then b.size-start else
+    (((List.range (b.size-start)).find? fun i => b.get! (start+i) == 0).map (·+1)).getD (b.size-start)
+
+/-- A data segment that a file keeps, with its facts and fields. -/
+def Link.segment? (l : Link) (f s : Nat) : Option (Segment × ByteArray × List Fixup) := do
+  let o ← l.files[f]?
+  if l.keeps f (.data s) then
+    return (← o.segments[s]?, (← o.module.data[s]?).bytes, (← o.data[s]?).toList)
+  else none
+
+/-- What a symbol refers to. -/
+inductive Referent where
+  | thing (t : Thing) (offset : Nat)
+  /-- A fixed address. -/
+  | number (n : Nat)
+  /-- A weak symbol that nothing defines. -/
+  | null
+  /-- A function that only traps. It stands for a weak function that is
+  missing, or one that a file declares with the wrong type. -/
+  | trap (type : FuncType)
+  deriving DecidableEq, Repr
+
+def madeFunctions : List String := ["__wasm_call_ctors"]
+def madeGlobals : List String := ["__stack_pointer", "__memory_base", "__table_base", "__tls_base"]
+def madeData : List String :=
+  ["__data_end", "__heap_base", "__heap_end", "__global_base", "__dso_handle",
+   "__stack_low", "__stack_high", "__wasm_first_page_end", "__rodata_start", "__rodata_end"]
+def tableName : String := "__indirect_function_table"
+
+/-- Names that the linker defines if no input does. -/
+def isMade : SymbolKind → String → Bool
+  | .func, n => madeFunctions.contains n
+  | .global, n => madeGlobals.contains n
+  | .data, n => madeData.contains n || n.startsWith "__start_" || n.startsWith "__stop_"
+  | .table, n => n == tableName
+  | _, _ => false
+
+/-- The meaning of a definition in file `f`. -/
+def Link.definition (l : Link) (f : Nat) (s : Symbol) : Result Referent :=
+  match s.kind, s.definition with
+  | .func, .index n => .ok (.thing (.func f n) 0)
+  | .global, .index n => .ok (.thing (.global f n) 0)
+  | .table, .index n => .ok (.thing (.table f n) 0)
+  | .tag, .index n => .ok (.thing (.tag f n) 0)
+  | .data, .absolute a _ => .ok (.number a)
+  | .data, .data seg offset _ => do
+    let (info, bytes, _) ← must (l.segment? f seg) s!"{s.name} is in a discarded segment"
+    let start := pieceStart (Segment.strings info) bytes offset
+    .ok (.thing (.data f seg start) (offset-start))
+  | _, _ => .error s!"{s.name} has no usable definition"
+
+/-- The meaning of symbol `i` in file `f`. -/
+def Link.referent (l : Link) (f i : Nat) : Result Referent := do
+  let o ← must l.files[f]? "no such file"
+  let s ← must o.symbols[i]? s!"{o.path}: no symbol {i}"
+  let name := l.options.means s.name
+  let missing : Result Referent :=
+    if isMade s.kind name then .ok (.thing (.made name) 0)
+    else if Symbol.weak s then .ok .null
+    else match s.import_.bind (o.module.imports[·]?) with
+      | some imp =>
+        if Symbol.explicit s ∨ l.options.allowUndefined then do
+          let shape ← must (shape? o.module imp.item) s!"unsupported type of {s.name}"
+          .ok (.thing (.outside imp.module imp.name shape) 0)
+        else .error s!"undefined symbol {s.name} in {o.path}"
+      | none => if l.options.allowUndefined ∧ s.kind = .data then .ok .null
+        else .error s!"undefined symbol {s.name} in {o.path}"
+  if Symbol.isLocal s then
+    require (l.defines (f, i)) s!"{o.path}: symbol {i} is in a discarded group"
+    l.definition f s
+  else match l.chosen[name]? with
+    | some r => do
+      let d ← must (l.symbol? r) "no such definition"
+      require (d.kind = s.kind) s!"{s.name} has two kinds"
+      l.definition r.1 d
+    | none => missing
+
+/-- The type with which file `f` uses function symbol `i`. -/
+def Link.declared (l : Link) (f i : Nat) : Option FuncType := do
+  let o ← l.files[f]?
+  let s ← o.symbols[i]?
+  match s.definition, s.import_ with
+  | .index n, _ => typeAt o.module (← defined? o.module isFunc o.module.functions n).type
+  | .undefined, some n => match (← o.module.imports[n]?).item with
+    | .func t => typeAt o.module t
+    | _ => none
+  | _, _ => none
+
+/-- The type of a function that a symbol can refer to. -/
+def Link.typeOf (l : Link) : Thing → Option FuncType
+  | .func f n => do
+    let o ← l.files[f]?
+    typeAt o.module (← defined? o.module isFunc o.module.functions n).type
+  | .outside _ _ (.func t) => some t
+  | .made _ => some ⟨[], []⟩
+  | _ => none
+
+/-- The function that file `f` calls through a symbol. A missing weak
+function traps, and so does one whose type is not the declared one. -/
+def Link.callee (l : Link) (f i : Nat) : Result Referent := do
+  let type ← must (l.declared f i) s!"symbol {i} of file {f} has no supported function type"
+  match ← l.referent f i with
+  | .thing t _ => .ok (if l.typeOf t = some type then .thing t 0 else .trap type)
+  | _ => .ok (.trap type)
+
+/-- What the field of a fixup must hold. -/
+inductive Claim where
+  /-- The number of a thing, plus an offset less a base. -/
+  | thing (t : Thing) (offset : Int)
+  | number (n : Int)
+  /-- The number of an equal type. -/
+  | type (t : FuncType)
+  /-- The number of a constant global that holds an address. -/
+  | pointer (t : Thing) (offset : Nat)
+  | fixedPointer (n : Nat)
+  /-- The number of a function that only traps. -/
+  | trap (type : FuncType)
+  /-- The address of one, less a base. -/
+  | trapAddress (type : FuncType) (base : Nat)
+  deriving DecidableEq, Repr
+
+/-- Whether file `f` has a direct call through symbol `i`. -/
+def Link.calls (l : Link) (f i : Nat) : Bool :=
+  (l.files[f]?).any fun o => o.code.any fun fixups => fixups.any fun fx =>
+    fx.target = .symbol i && (field? fx.kind).any (·.2 = .func)
+
+/-- What a symbol's address is. A file that only takes the address of a
+function need not know its type, and Clang then declares it as `void()`. So
+the type matters only if the file calls the function too. -/
+def Link.address (l : Link) (f i : Nat) : Result Referent := do
+  let s ← must (l.symbol? (f, i)) "no such symbol"
+  if s.kind = .func then
+    match ← l.referent f i with
+    | .thing t _ => match ← l.callee f i with
+      | .trap type => .ok (if l.calls f i then .trap type else .thing (.slot t) 0)
+      | _ => .ok (.thing (.slot t) 0)
+    | r => .ok r
+  else
+    require (s.kind = .data) s!"{s.name} has no address"
+    l.referent f i
+
+/-- The claim that a relocation record in file `f` makes about a field
+at address `here`. An absent weak symbol has address zero whatever the addend. -/
+def Link.claim (l : Link) (im : Image) (f here : Nat) (fx : Fixup) : Result Claim := do
+  let (_, role) ← must (field? fx.kind) s!"unsupported relocation type {fx.kind}"
+  match role, fx.target with
+  | .type, .type n =>
+    let o ← must l.files[f]? "no such file"
+    .ok (.type (← must (typeAt o.module n) s!"unsupported type {n}"))
+  | .type, .symbol _ => .error "type relocation with a symbol"
+  | _, .type _ => .error "relocation without a symbol"
+  | .func, .symbol i => match ← l.callee f i with
+    | .thing t _ => .ok (.thing t 0)
+    | .trap type => .ok (.trap type)
+    | _ => .error "call of an address"
+  | .global, .symbol i =>
+    let s ← must (l.symbol? (f, i)) "no such symbol"
+    if s.kind = .global then named i .global else match ← l.address f i with
+      | .thing t offset => .ok (.pointer t offset)
+      | .number a => .ok (.fixedPointer a)
+      | .null => .ok (.fixedPointer 0)
+      | .trap _ => .error "address of a function with two types"
+  | .table, .symbol i => named i .table
+  | .tag, .symbol i => named i .tag
+  | .slot, .symbol i => pointer i .func 0
+  | .slotFromBase, .symbol i => pointer i .func im.tableBase
+  -- This is for modules at a fixed address, where `__memory_base` is zero.
+  | .address, .symbol i | .fromBase, .symbol i => pointer i .data 0
+  | .fromThread, .symbol i => pointer i .data im.threadBase
+  | .fromHere, .symbol i => pointer i .data (here+fx.offset)
+where
+  named (i : Nat) (kind : SymbolKind) : Result Claim := do
+    let s ← must (l.symbol? (f, i)) "no such symbol"
+    require (s.kind = kind) s!"{s.name} has the wrong kind for its relocation"
+    match ← l.referent f i with
+    | .thing t _ => .ok (.thing t 0)
+    | _ => .error s!"{s.name} is missing"
+  pointer (i : Nat) (kind : SymbolKind) (base : Nat) : Result Claim := do
+    let s ← must (l.symbol? (f, i)) "no such symbol"
+    require (s.kind = kind) s!"{s.name} has the wrong kind for its relocation"
+    match ← l.address f i with
+    | .thing t offset => .ok (.thing t (offset+fx.addend-base))
+    | .number a => .ok (.number (a+fx.addend-base))
+    | .trap type => .ok (.trapAddress type base)
+    | .null =>
+      -- Code adds `__table_base` to a relative slot, and must then find null.
+      require (base = 0 ∨ kind = .func) s!"relative address of missing {s.name}"
+      .ok (.number (-base))
+
+/-- Global `n` starts with the given value. -/
+def StartsAt (out : Module) (n value : Nat) (mutable : Bool) : Prop :=
+  ∃ g, defined? out isGlobal out.globals n = some g ∧
+    g.type.mutable = mutable ∧ constant? g.init = some value
+
+/-- Function `n` only traps. -/
+def Traps (out : Module) (n : Nat) (type : FuncType) : Prop :=
+  ∃ body, functionAt out n = some (type, body) ∧ ops? body = some [.unreachable]
+
+/-- Whether a value of `bits` bits is what a claim says. -/
+def Claim.Holds (out : Module) (im : Image) (bits value : Nat) : Claim → Prop
+  | .thing t offset => ∃ n, im.at t = some n ∧ (value : Int) = ((n : Int)+offset) % 2^bits
+  | .number n => (value : Int) = n % 2^bits
+  | .type t => typeAt out value = some t
+  | .pointer t offset => ∃ n, im.at t = some n ∧ StartsAt out value (n+offset) false
+  | .fixedPointer n => StartsAt out value n false
+  | .trap t => Traps out value t
+  | .trapAddress t base => ∃ i, 0 < value+base ∧ entryAt out im.table (value+base) = some i ∧
+      Traps out i t
+
+/-- `output` is the contents that `input` stands for in file `f`. -/
+def Link.Contents (l : Link) (out : Module) (im : Image) (code : Bool) (f here : Nat)
+    (input : Bytes) (fixups : List Fixup) (output : Bytes) : Prop :=
+  ∃ values, Same code 0 input fixups output values ∧
+    ∀ p ∈ values, ∃ c format role, field? p.1.kind = some (format, role) ∧
+      l.claim im f here p.1 = .ok c ∧ c.Holds out im format.bits p.2
+
+/-! ## Constructors and exports -/
+
+/-- Constructors in the order that they run: by priority, then file by file.
+Each is a file and a symbol. -/
+def Link.constructors (l : Link) : List Row :=
+  let all := l.listed.flatMap fun f =>
+    ((l.files[f]?.map (·.inits)).getD []).filterMap fun (priority, s) =>
+      -- A constructor in a discarded group runs from the file that keeps it.
+      if l.defines (f, s) then some (priority, f, s) else none
+  (all.mergeSort fun a b => a.1 ≤ b.1).map (·.2)
+
+/-- The constructors that run, given the live files. -/
+def Link.running (l : Link) (live : List Nat) : List Row :=
+  l.constructors.filter fun r => live.contains r.1
+
+/-- Call one constructor, dropping any results. -/
+def Link.construct (l : Link) (im : Image) (r : Row) : Option (List Op) :=
+  match l.callee r.1 r.2 with
+  | .ok (.thing t _) => do
+    let type ← l.typeOf t
+    if type.params = [] then return .call (← im.at t) :: type.results.map fun _ => .drop else none
+  | _ => none
+
+/-- Call the constructors of live files. -/
+def Link.construction (l : Link) (im : Image) : Option (List Op) :=
+  ((l.running im.live).mapM (l.construct im)).map (·.flatten)
+
+/-- The destructors to run after a command, if libc has any. -/
+def Link.destructors (l : Link) : Option Thing :=
+  l.chosen["__wasm_call_dtors"]?.bind fun r => (l.symbol? r).bind fun s =>
+    match l.definition r.1 s with
+    | .ok (.thing t _) => some t
+    | _ => none
+
+/-- Whether an input or option arranges to run the constructors itself. -/
+def Link.callsConstructors (l : Link) : Bool :=
+  (l.options.exports.contains "__wasm_call_ctors") ||
+  l.files.any fun o => o.symbols.any fun s => s.name == "__wasm_call_ctors"
+
+/-- Whether exported functions have to run constructors and destructors. -/
+def Link.wrapsCommands (l : Link) (live : List Nat) : Bool :=
+  !l.callsConstructors && (!(l.running live).isEmpty || l.destructors.isSome)
+
+/-- What an exported name can stand for. An `export_name` attribute gives a
+function another name, which its file lists as an export. -/
+def Link.exported (l : Link) (name : String) : List Referent :=
+  let renamed := (List.range l.files.size).flatMap fun f =>
+    ((l.files[f]?.map (·.module.exports.toList)).getD []).filterMap fun e =>
+      if e.name = name ∧ e.space = .func ∧ l.keeps f (.func e.index) then
+        some (.thing (.func f e.index) 0) else none
+  let defined := (l.chosen[name]?.bind fun r => (l.symbol? r).bind fun s =>
+    (l.definition r.1 s).toOption).toList
+  let made := if l.chosen.contains name then [] else
+    [SymbolKind.func, .global, .data, .table].filterMap fun k =>
+      if isMade k name then some (.thing (.made name) 0) else none
+  renamed ++ defined ++ made
+
+/-- What the index of an export must be, given what its name refers to. -/
+def Link.exportClaim (l : Link) (live : List Nat) (space : Space) : Referent → Option Claim
+  | .thing t offset => match space, t with
+    | .func, .func .. => some (.thing (if l.wrapsCommands live then .command t else t) 0)
+    | .func, .made n => if isMade .func n then some (.thing t 0) else none
+    | .global, .global .. => some (.thing t 0)
+    | .global, .made n =>
+      if isMade .global n then some (.thing t 0) else if isMade .data n then some (.pointer t 0) else none
+    | .global, .data .. => some (.pointer t offset)
+    | .table, .table .. => some (.thing t 0)
+    | .table, .made n => if isMade .table n then some (.thing t 0) else none
+    | .tag, .tag .. => some (.thing t 0)
+    | _, _ => none
+  | .number a => if space = .global then some (.fixedPointer a) else none
+  | _ => none
+
+def Link.exportClaims (l : Link) (live : List Nat) (e : Export) : List Claim :=
+  (l.exported e.name).filterMap (l.exportClaim live e.space)
+
+/-- Whether files only refer to a name weakly. Nothing is exported by it then. -/
+def Link.absent (l : Link) (name : String) : Bool :=
+  !l.chosen.contains name && l.files.any fun o => o.symbols.any fun s =>
+    s.name == name && s.definition == .undefined && Symbol.weak s
+
+/-- Names that must be exported. -/
+def Link.required (l : Link) : List String :=
+  l.options.memoryNames ++ l.options.entry.toList ++
+  l.options.exports.filter (!l.absent ·) ++
+  l.options.exportsIfDefined.filter l.chosen.contains ++
+  l.rows.flatMap fun r => match l.symbol? r with
+    | none => []
+    | some s =>
+      let own := l.defines r && (Symbol.isLocal s || l.chosen[s.name]? == some r)
+      if !own ∨ s.kind = .section_ then []
+      else if Symbol.exported s then
+        let o := l.files[r.1]!
+        match o.module.exports.toList.filter fun e =>
+            s.kind = .func ∧ e.space = .func ∧ s.definition = .index e.index with
+        | [] => [s.name]
+        | es => es.map (·.name)
+      else if !Symbol.isLocal s ∧ (l.options.exportAll ∨ l.options.exportDynamic ∧ !Symbol.hidden s) then
+        [s.name]
+      else []
+
+/-! ## Placed things -/
+
+/-- A range of memory. Only strings may overlap, and only each other. -/
+structure Span where
+  thing : Option Thing
+  start : Nat
+  size : Nat
+  shared : Bool
+  deriving DecidableEq
+
+/-- The memory that a thing takes. -/
+def Link.span? (l : Link) (t : Thing) (n : Nat) : Option Span :=
+  match t with
+  | .data f s p => (l.segment? f s).map fun (info, bytes, _) =>
+      ⟨some t, n, pieceSize (Segment.strings info) bytes p, Segment.strings info⟩
+  | _ => none
+
+def Link.readOnly (l : Link) : Thing → Bool
+  | .data f s _ => (l.segment? f s).any fun (info, _, _) => info.name.startsWith ".rodata"
+  | _ => false
+
+def Link.stack (l : Link) (im : Image) : Option Span :=
+  im.stackTop.map fun top => ⟨none, top-l.options.stackSize, l.options.stackSize, false⟩
+
+/-- Segments with a given name, in the order that programs walk them. -/
+def Link.section_ (l : Link) (name : String) : List (Nat × Nat) :=
+  l.listed.flatMap fun f => ((l.files[f]?.map (·.segments.toList)).getD []).zipIdx.filterMap
+    fun (s, i) => if s.name = name ∧ l.keeps f (.data i) then some (f, i) else none
+
+/-- `Walk` places segments one after another from `a`, padded only as their
+alignment needs, and ends at `b`. -/
+inductive Walk (l : Link) (im : Image) : Nat → List (Nat × Nat) → Nat → Prop where
+  | done : Walk l im a [] a
+  | next {a n b : Nat} : l.segment? f s = some (info, bytes, fixups) →
+      im.at (.data f s 0) = some n → n = (a+2^info.align-1)/2^info.align*2^info.align →
+      Walk l im (n+bytes.size) rest b → Walk l im a ((f, s) :: rest) b
+
+/-- A symbol of the linker's own holds what programs rely on. -/
+def Link.Made (l : Link) (out : Module) (im : Image) (n : Nat) (name : String) : Prop :=
+  match name with
+  | "__wasm_call_ctors" => ∃ body code, functionAt out n = some (⟨[], []⟩, body) ∧
+      ops? body = some code ∧ l.construction im = some code
+  | "__stack_pointer" => ∃ top, im.stackTop = some top ∧ StartsAt out n top true ∧
+      top%16 = 0 ∧ l.options.stackSize ≤ top ∧ top ≤ memorySize out
+  | "__memory_base" => StartsAt out n 0 false
+  | "__table_base" => StartsAt out n im.tableBase false
+  | "__tls_base" => StartsAt out n im.threadBase false ∨ StartsAt out n im.threadBase true
+  | "__indirect_function_table" => n = im.table
+  -- Allocators use the memory from here on, or up to here.
+  | "__heap_base" => n ≤ memorySize out ∧ (∀ top, im.stackTop = some top → top ≤ n) ∧
+      ∀ t a s, im.at t = some a → l.span? t a = some s → s.start+s.size ≤ n
+  | "__heap_end" => n = memorySize out
+  | "__data_end" => ∀ t a s, im.at t = some a → l.span? t a = some s → s.start+s.size ≤ n
+  | "__global_base" => ∀ t a s, im.at t = some a → l.span? t a = some s → n ≤ s.start
+  | "__rodata_start" => ∀ t a s, im.at t = some a → l.readOnly t = true →
+      l.span? t a = some s → n ≤ s.start
+  | "__rodata_end" => ∀ t a s, im.at t = some a → l.readOnly t = true →
+      l.span? t a = some s → s.start+s.size ≤ n
+  | "__stack_high" => im.stackTop = some n
+  | "__stack_low" => im.stackTop = some (n+l.options.stackSize)
+  | "__dso_handle" => n ≤ memorySize out
+  | "__wasm_first_page_end" => some n = (memory? out).map fun l => 2^(l.page.getD 16)
+  | _ =>
+    if name.startsWith "__start_" then
+      ∃ stop, im.at (.made ("__stop_" ++ name.drop 8)) = some stop ∧
+        Walk l im n (l.section_ (name.drop 8).toString) stop
+    else if name.startsWith "__stop_" then
+      ∃ start, im.at (.made ("__start_" ++ name.drop 7)) = some start ∧
+        Walk l im start (l.section_ (name.drop 7).toString) n
+    else False
+
+/-- The code of an exported command. -/
+def Link.IsCommand (l : Link) (im : Image) (t : Thing) (type : FuncType) (code : List Op) : Prop :=
+  let arguments := (List.range type.params.length).map Op.localGet
+  ∃ before run after, code = before ++ arguments ++ [run] ++ after ∧
+    (l.running im.live = [] ∧ before = [] ∨
+      ∃ n, im.at (.made "__wasm_call_ctors") = some n ∧ before = [.call n]) ∧
+    (∃ n, im.at t = some n ∧ run = .call n) ∧
+    match l.destructors with
+    | some d => ∃ n, im.at d = some n ∧ after = [.call n]
+    | none => after = []
+
+/-- What the finished module has at the number `n` given to a thing. -/
+def Link.Placed (l : Link) (out : Module) (im : Image) (n : Nat) : Thing → Prop
+  | .func f i => ∃ o g type fixups body, l.files[f]? = some o ∧ l.keeps f (.func i) = true ∧
+      defined? o.module isFunc o.module.functions i = some g ∧
+      defined? o.module isFunc o.code i = some fixups ∧
+      typeAt o.module g.type = some type ∧ functionAt out n = some (type, body) ∧
+      l.Contents out im true f 0 g.body.toList fixups.toList body
+  | .data f s p => ∃ info bytes fixups, l.segment? f s = some (info, bytes, fixups) ∧
+      let size := pieceSize (Segment.strings info) bytes p
+      0 < n ∧ n+size ≤ memorySize out ∧ (p = 0 → n%2^info.align = 0) ∧
+      (Segment.strings info = true → fixups = []) ∧
+      l.Contents out im false f n (bytes.toList.drop p |>.take size) fixups
+        ((List.range size).map fun i => byteAt out (n+i))
+  | .global f i => ∃ o g h, l.files[f]? = some o ∧
+      defined? o.module isGlobal o.module.globals i = some g ∧
+      defined? out isGlobal out.globals n = some h ∧ h.type = g.type ∧
+      (constant? g.init).isSome = true ∧ constant? h.init = constant? g.init
+  | .table f i => ∃ o t, l.files[f]? = some o ∧
+      defined? o.module isTable o.module.tables i = some t ∧
+      defined? out isTable out.tables n = some t
+  | .tag f i => ∃ o t u type, l.files[f]? = some o ∧
+      defined? o.module isTag o.module.tags i = some t ∧ typeAt o.module t = some type ∧
+      defined? out isTag out.tags n = some u ∧ typeAt out u = some type
+  | .outside module name shape =>
+      let test := match shape with
+        | .func _ => isFunc | .table _ => isTable | .memory _ => isMemory
+        | .global _ => isGlobal | .tag _ => isTag
+      ∃ i, (importsOf out test)[n]? = some i ∧ i.module = module ∧ i.name = name ∧
+        shape? out i.item = some shape
+  | .slot t => 0 < n ∧ ∃ i, im.at t = some i ∧ entryAt out im.table n = some i
+  | .command t => ∃ type body code, l.typeOf t = some type ∧
+      functionAt out n = some (type, body) ∧ ops? body = some code ∧ l.IsCommand im t type code
+  | .made name => l.Made out im n name
+
+/-- Things whose identity programs can observe, so that two of them must
+not share a number. Function bodies may be shared, but not addresses. -/
+def Thing.space? : Thing → Option Space
+  | .global .. => some .global
+  | .table .. => some .table
+  | .tag .. => some .tag
+  | .slot _ => some .func
+  | _ => none
+
+def Thing.file? : Thing → Option Nat
+  | .func f _ | .global f _ | .table f _ | .tag f _ | .data f _ _ => some f
+  | _ => none
+
+def Apart (a b : Span) : Prop :=
+  a.start+a.size ≤ b.start ∨ b.start+b.size ≤ a.start ∨ a.size = 0 ∨ b.size = 0 ∨
+    a.shared = true ∧ b.shared = true
+
+/-- A finished module does what the loaded files say. -/
+structure Preserves (l : Link) (out : Module) (im : Image) : Prop where
+  chosen : Chosen l
+  /-- Every thing that has a number is there, and all that it refers to
+  has a number too. -/
+  placed : ∀ t n, im.at t = some n → l.Placed out im n t
+  distinct : ∀ t u n s, im.at t = some n → im.at u = some n →
+    t.space? = some s → u.space? = some s → t = u
+  /-- Data does not overlap other data. -/
+  apart : ∀ t u a b x y, im.at t = some a → im.at u = some b → t ≠ u →
+    l.span? t a = some x → l.span? u b = some y → Apart x y
+  /-- Nor does it overlap the stack. -/
+  stack : ∀ t a x s, im.at t = some a → l.span? t a = some x → l.stack im = some s → Apart x s
+  /-- The constructors of a file run if the link was told to include it, or
+  if anything in it is used. -/
+  direct : ∀ f ∈ l.direct, f ∈ im.live
+  live : ∀ t n f, im.at t = some n → t.file? = some f → f ∈ im.live
+  /-- Each export is what the inputs mean by that name. -/
+  exports : ∀ e ∈ out.exports,
+    (e.space = .memory ∧ e.index = 0 ∧ e.name ∈ l.options.memoryNames) ∨
+      ∃ c ∈ l.exportClaims im.live e, c.Holds out im 32 e.index
+  required : ∀ name ∈ l.required, ∃ e ∈ out.exports, e.name = name
+  /-- Code without a relocation for them uses memory 0 and table 0. -/
+  memory : (memory? out).isSome = true
+  table : ∀ o ∈ l.files, o.symbols.all (·.kind != .table) = true → im.table = 0
+  /-- Nothing runs before the exports. -/
+  start : out.start = none
+
+end WasmLink.Meaning

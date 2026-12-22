@@ -821,6 +821,3 @@ mod tests {
         assert_eq!(workers(2, 1, true, 1), 1);
     }
 }
-
-#[cfg(kani)]
-mod proofs;

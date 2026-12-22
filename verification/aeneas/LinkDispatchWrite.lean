@@ -9,7 +9,7 @@ set_option maxRecDepth 16384
 set_option maxHeartbeats 4000000
 set_option linter.concreteInstances false
 
-theorem writer [Direct.Calls] {k : Kind} {i : Direct.ApplyInput} {base off : Std.U64}
+theorem writer {k : Kind} {i : Direct.ApplyInput} {base off : Std.U64}
     {t : bald_elf_replace_reloc.Target} {n : Std.U32}
     (h : Static k i base off t n) (ordinary : WordField k)
     (s : Buffer) (loc : Nat) (offset : i.off.val = off.val)

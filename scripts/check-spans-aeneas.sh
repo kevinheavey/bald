@@ -58,10 +58,8 @@ translate() {
         --extern bald_arithmetic="$out/$mode/libbald_arithmetic.rmeta" lib.rs
     "$fork/bin/aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
         -strict-joins -dest . elf_replace_spans.llbc
-    # Only the diagnostic renderer is outside the proof. The subtraction
+    # The text of the diagnostic is opaque in the library. The subtraction
     # of the used prefix, the Err return and the two borrows are retained.
-    grep -Fxq 'axiom alloc.fmt.format : core.fmt.Arguments → Result String' ElfReplaceSpans.lean
-    sed -i 's/^axiom alloc.fmt.format : core.fmt.Arguments → Result String$/def alloc.fmt.format (_ : core.fmt.Arguments) : Result String := ok ""/' ElfReplaceSpans.lean
     cp "$src"/{LinkAllocationRefines,SpanFront,SpanRooms,SpanSuffix,SpanRoute,SpanTemplate,SpanFaults}.lean .
     compile ElfReplaceSpans
 }

@@ -66,6 +66,3 @@ pub fn survivors(records: &[u8]) -> Option<Vec<u8>> {
     }
     Some(result)
 }
-
-#[cfg(kani)]
-mod proofs;

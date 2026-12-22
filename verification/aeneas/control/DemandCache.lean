@@ -24,13 +24,20 @@ def header : Option (Nat × Rhs × Rhs) := do
   guard (writes data_fn_prefixSize [
     (28,"_100",.use (.copy "_1.size_relocations" .bool)),
     (28,"_101",.use (.read addr .usize))])
+  -- A whole cache is read as its own prefix.
+  guard (writes data_fn_loadWhole [
+    (0,"_2",.other "&(*_1) with_metadata(read _1.metadata)"),
+    (0,"_4",.other "&(*_1) with_metadata(read _1.metadata)"),
+    (0,"_3",.call "core::slice::{[T]}::len" [.move "_4" .other]),
+    (1,"_0",.call "bald_input_cache_format::{bald_input_cache_format::CacheHeader}::decode_prefix"
+      [.move "_2" .other,.move "_3" .usize])])
   guard (writes data_fn_loadSize [
-    (126,"_267",.use (.read addr .usize)),
-    (126,"_266",.use (.copy "(*_1)[copy _267]" .u8))])
-  let args ← fieldArgs data_fn_loadSize 126 "_70" "bald_input_cache_format::CacheHeader"
+    (125,"_267",.use (.read addr .usize)),
+    (125,"_266",.use (.copy "(*_1)[copy _267]" .u8))])
+  let args ← fieldArgs data_fn_loadSize 125 "_70" "bald_input_cache_format::CacheHeader"
   let idx := layout_Header.fields.findIdx (fun f => f.1 == "size_relocations")
   guard (args[idx]? == some (.move "_265" .bool))
-  return (offset,← at? data_fn_prefixSize 28 "(*_3)[copy _101]",← at? data_fn_loadSize 126 "_265")
+  return (offset,← at? data_fn_prefixSize 28 "(*_3)[copy _101]",← at? data_fn_loadSize 125 "_265")
 
 def access (flag : Bool) (byte : Nat) : Option (Nat × Nat × Bool) := do
   let (offset,store,load) ← header

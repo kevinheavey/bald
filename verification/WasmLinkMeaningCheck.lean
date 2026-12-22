@@ -1,0 +1,594 @@
+import WasmLinkMeaning
+
+/-! Decide `Preserves` for given numbers. `check_sound` says that a module
+which passes does preserve its inputs. -/
+namespace WasmLink.Meaning
+open CoreLink
+
+def checkAll (test : α → Result Unit) : List α → Result Unit
+  | [] => .ok ()
+  | a :: rest => test a >>= fun _ => checkAll test rest
+
+theorem checkAll_sound {test : α → Result Unit} {l : List α} (h : checkAll test l = .ok ()) :
+    ∀ a ∈ l, test a = .ok () := by
+  induction l with
+  | nil => simp
+  | cons b rest ih =>
+    obtain ⟨_, hb, hr⟩ := bind_ok.mp h
+    intro a ha
+    rcases List.mem_cons.mp ha with rfl | ha
+    · exact hb
+    · exact ih hr a ha
+
+theorem require_iff {p : Prop} {_ : Decidable p} {reason u} (h : require (decide p) reason = .ok u) : p := by
+  simpa using require_ok.mp h
+
+theorem mem_place {im : Image} {t n} (h : im.at t = some n) : (t, n) ∈ im.place.toList :=
+  Std.HashMap.mem_toList_iff_getElem?_eq_some.mpr h
+
+def checkGlobal (out : Module) (n value : Nat) (mutable : Bool) : Result Unit := do
+  let g ← must (defined? out isGlobal out.globals n) s!"no global {n}"
+  require (g.type.mutable = mutable ∧ constant? g.init = some value) s!"global {n} does not start at {value}"
+
+theorem checkGlobal_sound {out n value mutable} (h : checkGlobal out n value mutable = .ok ()) :
+    StartsAt out n value mutable := by
+  obtain ⟨g, hg, h⟩ := bind_ok.mp h
+  exact ⟨g, must_ok hg, require_iff h⟩
+
+def checkTrap (out : Module) (n : Nat) (type : FuncType) : Result Unit := do
+  let (found, body) ← must (functionAt out n) s!"no function {n}"
+  require (found = type) s!"function {n} should trap but has the wrong type"
+  require (ops? body = some [.unreachable]) s!"function {n} should trap"
+
+theorem checkTrap_sound {out n type} (h : checkTrap out n type = .ok ()) : Traps out n type := by
+  obtain ⟨⟨found, body⟩, hb, h⟩ := bind_ok.mp h
+  obtain ⟨_, hf, h⟩ := bind_ok.mp h
+  have hf : found = type := require_iff hf
+  exact ⟨body, hf ▸ must_ok hb, require_iff h⟩
+
+/-! ## Contents -/
+
+def Claim.check (out : Module) (im : Image) (bits value : Nat) : Claim → Result Unit
+  | .thing t offset => do
+    let n ← must (im.at t) s!"{repr t} has no number"
+    require ((value : Int) = ((n : Int)+offset) % 2^bits)
+      s!"holds {value} instead of {n}+{offset}, for {repr t}"
+  | .number n => require ((value : Int) = n % 2^bits) s!"holds {value} instead of {n}"
+  | .type t => require (typeAt out value = some t) s!"type {value} is not {repr t}"
+  | .pointer t offset => do
+    let n ← must (im.at t) s!"{repr t} has no number"
+    checkGlobal out value (n+offset) false
+  | .fixedPointer n => checkGlobal out value n false
+  | .trap t => checkTrap out value t
+  | .trapAddress t base => do
+    require (0 < value+base) "null address"
+    let i ← must (entryAt out im.table (value+base)) s!"table entry {value+base} is empty"
+    checkTrap out i t
+
+theorem Claim.check_sound {out im bits value} {c : Claim} (h : c.check out im bits value = .ok ()) :
+    c.Holds out im bits value := by
+  cases c with
+  | thing t offset =>
+    obtain ⟨n, hn, h⟩ := bind_ok.mp h
+    exact ⟨n, must_ok hn, require_iff h⟩
+  | number n => exact require_iff h
+  | type t => exact require_iff h
+  | pointer t offset =>
+    obtain ⟨n, hn, h⟩ := bind_ok.mp h
+    exact ⟨n, must_ok hn, checkGlobal_sound h⟩
+  | fixedPointer n => exact checkGlobal_sound h
+  | trap t => exact checkTrap_sound h
+  | trapAddress t base =>
+    obtain ⟨_, h1, h⟩ := bind_ok.mp h
+    obtain ⟨i, hi, h⟩ := bind_ok.mp h
+    exact ⟨i, require_iff h1, must_ok hi, checkTrap_sound h⟩
+
+def Link.checkField (l : Link) (out : Module) (im : Image) (f here : Nat) (p : Fixup × Nat) : Result Unit :=
+  label s!"field at {p.1.offset}" do
+    let (format, _) ← must (field? p.1.kind) "unknown relocation"
+    let c ← l.claim im f here p.1
+    c.check out im format.bits p.2
+
+def Link.checkContents (l : Link) (out : Module) (im : Image) (code : Bool) (f here : Nat)
+    (input : Bytes) (fixups : List Fixup) (output : Bytes) : Result Unit := do
+  let values ← same code 0 input fixups output
+  checkAll (l.checkField out im f here) values
+
+theorem label_ok {path : String} {r : Result α} {a} (h : label path r = .ok a) : r = .ok a := by
+  cases r with
+  | error e => cases h
+  | ok b => exact h
+
+theorem Link.checkContents_sound {l : Link} {out im code f here input fixups output}
+    (h : l.checkContents out im code f here input fixups output = .ok ()) :
+    l.Contents out im code f here input fixups output := by
+  obtain ⟨values, hv, h⟩ := bind_ok.mp h
+  refine ⟨values, same_sound hv, fun p hp => ?_⟩
+  obtain ⟨⟨format, role⟩, hf, h⟩ := bind_ok.mp (label_ok (checkAll_sound h p hp))
+  obtain ⟨c, hc, h⟩ := bind_ok.mp h
+  exact ⟨c, format, role, must_ok hf, hc, Claim.check_sound h⟩
+
+/-! ## Placed things -/
+
+/-- The memory of read-only data. -/
+def Link.readOnlySpans (l : Link) (im : Image) : List Span :=
+  im.place.toList.filterMap fun (t, n) => if l.readOnly t then l.span? t n else none
+
+theorem Link.mem_readOnlySpans {l : Link} {im : Image} {t a x} (h : im.at t = some a)
+    (hr : l.readOnly t = true) (hs : l.span? t a = some x) : x ∈ l.readOnlySpans im :=
+  List.mem_filterMap.mpr ⟨(t, a), mem_place h, by simp [hr, hs]⟩
+
+/-- The memory of everything placed. -/
+def Link.spans (l : Link) (im : Image) : List Span :=
+  im.place.toList.filterMap fun (t, n) => l.span? t n
+
+theorem Link.mem_spans {l : Link} {im : Image} {t a x} (h : im.at t = some a) (hs : l.span? t a = some x) :
+    x ∈ l.spans im :=
+  List.mem_filterMap.mpr ⟨(t, a), mem_place h, hs⟩
+
+def Link.checkWalk (l : Link) (im : Image) : Nat → List (Nat × Nat) → Nat → Result Unit
+  | a, [], b => require (a = b) s!"ends at {a} instead of {b}"
+  | a, (f, s) :: rest, b => do
+    let (info, bytes, _) ← must (l.segment? f s) "missing segment"
+    let n ← must (im.at (.data f s 0)) s!"segment {s} of file {f} has no address"
+    require (n = (a+2^info.align-1)/2^info.align*2^info.align) s!"a gap at {n} after {a}"
+    l.checkWalk im (n+bytes.size) rest b
+
+theorem Link.checkWalk_sound {l : Link} {im a segments b}
+    (h : l.checkWalk im a segments b = .ok ()) : Walk l im a segments b := by
+  induction segments generalizing a with
+  | nil =>
+    have : a = b := require_iff h
+    exact this ▸ .done
+  | cons p rest ih =>
+    obtain ⟨f, s⟩ := p
+    obtain ⟨⟨info, bytes, fixups⟩, hs, h⟩ := bind_ok.mp h
+    obtain ⟨n, hn, h⟩ := bind_ok.mp h
+    obtain ⟨_, ha, h⟩ := bind_ok.mp h
+    exact .next (must_ok hs) (must_ok hn) (require_iff ha) (ih h)
+
+def Link.checkMade (l : Link) (out : Module) (im : Image) (n : Nat) (name : String) : Result Unit :=
+  match name with
+  | "__wasm_call_ctors" => do
+    let (type, body) ← must (functionAt out n) s!"no function {n}"
+    require (type = ⟨[], []⟩) "wrong type"
+    let code ← must (ops? body) "unexpected code"
+    require (l.construction im = some code) s!"constructors {repr (l.construction im)} are not {repr code}"
+  | "__stack_pointer" => do
+    let top ← must im.stackTop "no stack"
+    checkGlobal out n top true
+    require (top%16 = 0 ∧ l.options.stackSize ≤ top ∧ top ≤ memorySize out) s!"no room for a stack below {top}"
+  | "__memory_base" => checkGlobal out n 0 false
+  | "__table_base" => checkGlobal out n im.tableBase false
+  | "__tls_base" => match checkGlobal out n im.threadBase false with
+    | .ok () => .ok ()
+    | .error _ => checkGlobal out n im.threadBase true
+  | "__indirect_function_table" => require (n = im.table) s!"table {n} is not {im.table}"
+  | "__heap_base" => do
+    require (n ≤ memorySize out) "outside memory"
+    require (im.stackTop.all (· ≤ n)) "inside the stack"
+    require ((l.spans im).all fun s => s.start+s.size ≤ n) "inside data"
+  | "__heap_end" => require (n = memorySize out) s!"{n} is not the end of memory"
+  | "__data_end" => require ((l.spans im).all fun s => s.start+s.size ≤ n) "inside data"
+  | "__global_base" => require ((l.spans im).all fun s => n ≤ s.start) "after data"
+  | "__rodata_start" => require ((l.readOnlySpans im).all fun s => n ≤ s.start) "after read-only data"
+  | "__rodata_end" => require ((l.readOnlySpans im).all fun s => s.start+s.size ≤ n) "inside read-only data"
+  | "__stack_high" => require (im.stackTop = some n) "not the start of the stack"
+  | "__stack_low" => require (im.stackTop = some (n+l.options.stackSize)) "not the end of the stack"
+  | "__dso_handle" => require (n ≤ memorySize out) "outside memory"
+  | "__wasm_first_page_end" =>
+    require (some n = (memory? out).map fun l => 2^(l.page.getD 16)) "not the page size"
+  | _ =>
+    if name.startsWith "__start_" then do
+      let stop ← must (im.at (.made ("__stop_" ++ name.drop 8))) "the section has no end"
+      l.checkWalk im n (l.section_ (name.drop 8).toString) stop
+    else if name.startsWith "__stop_" then do
+      let start ← must (im.at (.made ("__start_" ++ name.drop 7))) "the section has no start"
+      l.checkWalk im start (l.section_ (name.drop 7).toString) n
+    else .error s!"unknown symbol {name}"
+
+theorem Link.checkMade_sound {l : Link} {out im n name}
+    (h : l.checkMade out im n name = .ok ()) : l.Made out im n name := by
+  unfold Link.checkMade at h
+  unfold Link.Made
+  split at h
+  · obtain ⟨⟨type, body⟩, hb, h⟩ := bind_ok.mp h
+    obtain ⟨_, ht, h⟩ := bind_ok.mp h
+    obtain ⟨code, hc, h⟩ := bind_ok.mp h
+    have ht : type = ⟨[], []⟩ := require_iff ht
+    exact ⟨body, code, ht ▸ must_ok hb, must_ok hc, require_iff h⟩
+  · obtain ⟨top, ht, h⟩ := bind_ok.mp h
+    obtain ⟨_, hg, h⟩ := bind_ok.mp h
+    exact ⟨top, must_ok ht, checkGlobal_sound hg, require_iff h⟩
+  · exact checkGlobal_sound h
+  · exact checkGlobal_sound h
+  · split at h
+    · rename_i hc; exact .inl (checkGlobal_sound hc)
+    · exact .inr (checkGlobal_sound h)
+  · exact require_iff h
+  · obtain ⟨_, h1, h⟩ := bind_ok.mp h
+    obtain ⟨_, h2, h⟩ := bind_ok.mp h
+    refine ⟨require_iff h1, fun top ht => ?_, fun t a s ha hs => ?_⟩
+    · simpa [ht] using require_ok.mp h2
+    · simpa using List.all_eq_true.mp (require_ok.mp h) s (Link.mem_spans ha hs)
+  · exact require_iff h
+  · refine fun t a s ha hs => ?_
+    simpa using List.all_eq_true.mp (require_ok.mp h) s (Link.mem_spans ha hs)
+  · refine fun t a s ha hs => ?_
+    simpa using List.all_eq_true.mp (require_ok.mp h) s (Link.mem_spans ha hs)
+  · refine fun t a s ha hr hs => ?_
+    simpa using List.all_eq_true.mp (require_ok.mp h) s (Link.mem_readOnlySpans ha hr hs)
+  · refine fun t a s ha hr hs => ?_
+    simpa using List.all_eq_true.mp (require_ok.mp h) s (Link.mem_readOnlySpans ha hr hs)
+  · exact require_iff h
+  · exact require_iff h
+  · exact require_iff h
+  · exact require_iff h
+  · split at h
+    · rename_i hs
+      obtain ⟨stop, h1, h⟩ := bind_ok.mp h
+      simp only [hs, ite_true]
+      exact ⟨stop, must_ok h1, Link.checkWalk_sound h⟩
+    · rename_i hs
+      split at h
+      · rename_i hp
+        obtain ⟨start, h1, h⟩ := bind_ok.mp h
+        simp only [hs, hp, ite_true]
+        exact ⟨start, must_ok h1, Link.checkWalk_sound h⟩
+      · cases h
+
+def Link.before (im : Image) : Bool → Option (List Op)
+  | true => (im.at (.made "__wasm_call_ctors")).map fun n => [Op.call n]
+  | false => some []
+
+def Link.after (l : Link) (im : Image) : Option (List Op) :=
+  match l.destructors with
+  | some d => (im.at d).map fun n => [Op.call n]
+  | none => some []
+
+/-- The code that an exported command should have. -/
+def Link.commandCode (l : Link) (im : Image) (t : Thing) (type : FuncType) (constructs : Bool) :
+    Option (List Op) :=
+  match Link.before im constructs, im.at t, l.after im with
+  | some before, some run, some after =>
+    some (before ++ (List.range type.params.length).map Op.localGet ++ [.call run] ++ after)
+  | _, _, _ => none
+
+theorem Link.commandCode_sound {l : Link} {im t type constructs code}
+    (h : l.commandCode im t type constructs = some code)
+    (hc : constructs = true ∨ l.running im.live = []) : l.IsCommand im t type code := by
+  unfold Link.commandCode at h
+  split at h
+  case h_2 => cases h
+  rename_i before run after hb hr ha
+  cases h
+  refine ⟨before, .call run, after, rfl, ?_, ⟨run, hr, rfl⟩, ?_⟩
+  · cases constructs with
+    | true =>
+      simp only [Link.before, Option.map_eq_some_iff] at hb
+      obtain ⟨n, hn, hb⟩ := hb
+      exact .inr ⟨n, hn, hb.symm⟩
+    | false => exact .inl ⟨by simpa using hc, by simpa [Link.before] using hb.symm⟩
+  · unfold Link.after at ha
+    revert ha
+    cases l.destructors with
+    | none => intro ha; simpa using ha.symm
+    | some d =>
+      intro ha
+      obtain ⟨n, hn, ha⟩ := Option.map_eq_some_iff.mp ha
+      exact ⟨n, hn, ha.symm⟩
+
+def Link.checkPlaced (l : Link) (out : Module) (im : Image) (t : Thing) (n : Nat) : Result Unit :=
+  match t with
+  | .func f i => do
+    let o ← must l.files[f]? "no such file"
+    label s!"function {i} of {o.path}, at {n}" do
+      require (l.keeps f (.func i)) "in a discarded group"
+      let g ← must (defined? o.module isFunc o.module.functions i) "not defined"
+      let fixups ← must (defined? o.module isFunc o.code i) "no fixups"
+      let type ← must (typeAt o.module g.type) "unsupported type"
+      let (found, body) ← must (functionAt out n) "missing"
+      require (found = type) "wrong type"
+      l.checkContents out im true f 0 g.body.toList fixups.toList body
+  | .data f s p => do
+    let (info, bytes, fixups) ← must (l.segment? f s) "discarded segment"
+    label s!"{info.name}+{p} of file {f}, at {n}" do
+      let size := pieceSize (Segment.strings info) bytes p
+      require (0 < n) "at the null address"
+      require (n+size ≤ memorySize out) "outside memory"
+      require (p = 0 → n%2^info.align = 0) "misaligned"
+      require (Segment.strings info = true → fixups = []) "string with relocations"
+      l.checkContents out im false f n (bytes.toList.drop p |>.take size) fixups
+        ((List.range size).map fun i => byteAt out (n+i))
+  | .global f i => do
+    let o ← must l.files[f]? "no such file"
+    let g ← must (defined? o.module isGlobal o.module.globals i) "not defined"
+    let h ← must (defined? out isGlobal out.globals n) s!"no global {n}"
+    require (h.type = g.type) "wrong type"
+    require (constant? g.init).isSome "initial value is not constant"
+    require (constant? h.init = constant? g.init) "wrong initial value"
+  | .table f i => do
+    let o ← must l.files[f]? "no such file"
+    let t ← must (defined? o.module isTable o.module.tables i) "not defined"
+    require (defined? out isTable out.tables n = some t) s!"wrong table {n}"
+  | .tag f i => do
+    let o ← must l.files[f]? "no such file"
+    let t ← must (defined? o.module isTag o.module.tags i) "not defined"
+    let type ← must (typeAt o.module t) "unsupported type"
+    let u ← must (defined? out isTag out.tags n) s!"no tag {n}"
+    require (typeAt out u = some type) "wrong type"
+  | .outside module name shape =>
+    let test := match shape with
+      | .func _ => isFunc | .table _ => isTable | .memory _ => isMemory
+      | .global _ => isGlobal | .tag _ => isTag
+    label s!"import {module}.{name}, at {n}" do
+      let i ← must (importsOf out test)[n]? "missing"
+      require (i.module = module ∧ i.name = name) s!"found {i.module}.{i.name}"
+      require (shape? out i.item = some shape) "wrong type"
+  | .slot t => do
+    require (0 < n) s!"{repr t} has the null address"
+    let i ← must (im.at t) s!"{repr t} has no number"
+    require (entryAt out im.table n = some i)
+      s!"table entry {n} is {repr (entryAt out im.table n)} instead of {repr t} at {i}"
+  | .command t => label s!"command {repr t} at {n}" do
+    let type ← must (l.typeOf t) "no type"
+    let (found, body) ← must (functionAt out n) "missing"
+    require (found = type) "wrong type"
+    let code ← must (ops? body) "unexpected code"
+    require (l.commandCode im t type true = some code ∨
+      l.running im.live = [] ∧ l.commandCode im t type false = some code) s!"wrong code {repr code}"
+  | .made name => label s!"{name} at {n}" (l.checkMade out im n name)
+
+theorem Link.checkPlaced_sound {l : Link} {out im t n}
+    (h : l.checkPlaced out im t n = .ok ()) : l.Placed out im n t := by
+  cases t with
+  | func f i =>
+    obtain ⟨o, ho, h⟩ := bind_ok.mp h
+    obtain ⟨_, hk, h⟩ := bind_ok.mp (label_ok h)
+    obtain ⟨g, hg, h⟩ := bind_ok.mp h
+    obtain ⟨fixups, hx, h⟩ := bind_ok.mp h
+    obtain ⟨type, ht, h⟩ := bind_ok.mp h
+    obtain ⟨⟨found, body⟩, hb, h⟩ := bind_ok.mp h
+    obtain ⟨_, hf, h⟩ := bind_ok.mp h
+    have hf : found = type := require_iff hf
+    exact ⟨o, g, type, fixups, body, must_ok ho, require_ok.mp hk, must_ok hg, must_ok hx,
+      must_ok ht, hf ▸ must_ok hb, Link.checkContents_sound h⟩
+  | data f s p =>
+    obtain ⟨⟨info, bytes, fixups⟩, hs, h⟩ := bind_ok.mp h
+    obtain ⟨_, h1, h⟩ := bind_ok.mp (label_ok h)
+    obtain ⟨_, h2, h⟩ := bind_ok.mp h
+    obtain ⟨_, h3, h⟩ := bind_ok.mp h
+    obtain ⟨_, h4, h⟩ := bind_ok.mp h
+    exact ⟨info, bytes, fixups, must_ok hs, require_iff h1, require_iff h2, require_iff h3,
+      require_iff h4, Link.checkContents_sound h⟩
+  | global f i =>
+    obtain ⟨o, ho, h⟩ := bind_ok.mp h
+    obtain ⟨g, hg, h⟩ := bind_ok.mp h
+    obtain ⟨k, hk, h⟩ := bind_ok.mp h
+    obtain ⟨_, h1, h⟩ := bind_ok.mp h
+    obtain ⟨_, h2, h⟩ := bind_ok.mp h
+    exact ⟨o, g, k, must_ok ho, must_ok hg, must_ok hk, require_iff h1, require_ok.mp h2, require_iff h⟩
+  | table f i =>
+    obtain ⟨o, ho, h⟩ := bind_ok.mp h
+    obtain ⟨t, ht, h⟩ := bind_ok.mp h
+    exact ⟨o, t, must_ok ho, must_ok ht, require_iff h⟩
+  | tag f i =>
+    obtain ⟨o, ho, h⟩ := bind_ok.mp h
+    obtain ⟨t, ht, h⟩ := bind_ok.mp h
+    obtain ⟨type, hy, h⟩ := bind_ok.mp h
+    obtain ⟨u, hu, h⟩ := bind_ok.mp h
+    exact ⟨o, t, u, type, must_ok ho, must_ok ht, must_ok hy, must_ok hu, require_iff h⟩
+  | outside module name shape =>
+    obtain ⟨i, hi, h⟩ := bind_ok.mp (label_ok h)
+    obtain ⟨_, h1, h⟩ := bind_ok.mp h
+    have h1 := require_iff h1
+    exact ⟨i, must_ok hi, h1.1, h1.2, require_iff h⟩
+  | slot t =>
+    obtain ⟨_, h1, h⟩ := bind_ok.mp h
+    obtain ⟨i, hi, h⟩ := bind_ok.mp h
+    exact ⟨require_iff h1, i, must_ok hi, require_iff h⟩
+  | command t =>
+    obtain ⟨type, ht, h⟩ := bind_ok.mp (label_ok h)
+    obtain ⟨⟨found, body⟩, hb, h⟩ := bind_ok.mp h
+    obtain ⟨_, hf, h⟩ := bind_ok.mp h
+    obtain ⟨code, hc, h⟩ := bind_ok.mp h
+    have hf : found = type := require_iff hf
+    refine ⟨type, body, code, must_ok ht, hf ▸ must_ok hb, must_ok hc, ?_⟩
+    rcases require_iff h with h | ⟨h1, h⟩
+    · exact Link.commandCode_sound h (.inl rfl)
+    · exact Link.commandCode_sound h (.inr h1)
+  | made name => exact Link.checkMade_sound (label_ok h)
+
+/-! ## Memory and identity -/
+
+/-- Compare each range with the end of the ones before it. `hard` is where
+ordinary data has reached and `soft` where strings have. -/
+def sweep : Nat → Nat → List Span → Bool
+  | _, _, [] => true
+  | hard, soft, s :: rest =>
+    if s.size = 0 then sweep hard soft rest
+    else if hard ≤ s.start then
+      if s.shared then sweep hard (max soft (s.start+s.size)) rest
+      else soft ≤ s.start && sweep (max hard (s.start+s.size)) soft rest
+    else false
+
+theorem sweep_after {hard soft spans} (h : sweep hard soft spans = true) :
+    ∀ s ∈ spans, s.size ≠ 0 → hard ≤ s.start ∧ (s.shared = true ∨ soft ≤ s.start) := by
+  induction spans generalizing hard soft with
+  | nil => simp
+  | cons a rest ih =>
+    intro s hs hz
+    simp only [sweep] at h
+    rcases List.mem_cons.mp hs with rfl | hs
+    · simp only [hz, ite_false] at h
+      split at h
+      · rename_i hh
+        cases hb : s.shared with
+        | true => exact ⟨hh, .inl rfl⟩
+        | false => simp only [hb, Bool.false_eq_true, ite_false, Bool.and_eq_true, decide_eq_true_eq] at h
+                   exact ⟨hh, .inr h.1⟩
+      · cases h
+    · split at h
+      · exact ih h s hs hz
+      split at h
+      · split at h
+        · have := ih h s hs hz
+          exact ⟨this.1, this.2.imp id fun h => by omega⟩
+        · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+          have := ih h.2 s hs hz
+          exact ⟨by omega, this.2⟩
+      · cases h
+
+theorem Apart.symm {a b} (h : Apart a b) : Apart b a := by
+  rcases h with h | h | h | h | ⟨h, k⟩
+  · exact .inr (.inl h)
+  · exact .inl h
+  · exact .inr (.inr (.inr (.inl h)))
+  · exact .inr (.inr (.inl h))
+  · exact .inr (.inr (.inr (.inr ⟨k, h⟩)))
+
+theorem sweep_apart {hard soft spans} (h : sweep hard soft spans = true) :
+    spans.Pairwise Apart := by
+  induction spans generalizing hard soft with
+  | nil => exact .nil
+  | cons a rest ih =>
+    simp only [sweep] at h
+    split at h
+    · rename_i hz
+      exact .cons (fun b _ => by unfold Apart; omega) (ih h)
+    split at h
+    · split at h
+      · rename_i hs
+        refine .cons (fun b hb => ?_) (ih h)
+        by_cases hz : b.size = 0
+        · unfold Apart; omega
+        rcases (sweep_after h b hb hz).2 with hb | hb
+        · exact .inr (.inr (.inr (.inr ⟨hs, hb⟩)))
+        · exact .inl (by omega)
+      · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+        refine .cons (fun b hb => ?_) (ih h.2)
+        by_cases hz : b.size = 0
+        · unfold Apart; omega
+        have := (sweep_after h.2 b hb hz).1
+        unfold Apart; omega
+    · cases h
+
+theorem pairwise_of_mem {spans : List Span} (h : spans.Pairwise Apart) {a b}
+    (ha : a ∈ spans) (hb : b ∈ spans) (hab : a ≠ b) : Apart a b := by
+  induction h with
+  | nil => cases ha
+  | cons h1 _ ih =>
+    rcases List.mem_cons.mp ha with rfl | ha' <;> rcases List.mem_cons.mp hb with rfl | hb'
+    · exact absurd rfl hab
+    · exact h1 b hb'
+    · exact (h1 a ha').symm
+    · exact ih ha' hb'
+
+def Link.checkApart (l : Link) (im : Image) : Result Unit :=
+  let spans := (l.spans im ++ (l.stack im).toList).mergeSort fun a b => a.start ≤ b.start
+  require (sweep 0 0 spans) "data overlaps other data or the stack"
+
+theorem Link.checkApart_sound {l : Link} {im} (h : l.checkApart im = .ok ()) {a b}
+    (ha : a ∈ l.spans im ++ (l.stack im).toList) (hb : b ∈ l.spans im ++ (l.stack im).toList)
+    (hab : a ≠ b) : Apart a b :=
+  pairwise_of_mem (sweep_apart (require_ok.mp h)) (List.mem_mergeSort.mpr ha) (List.mem_mergeSort.mpr hb) hab
+
+theorem Link.span_thing {l : Link} {t n x} (h : l.span? t n = some x) : x.thing = some t := by
+  cases t <;> simp only [Link.span?, reduceCtorEq] at h
+  obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp h
+  rfl
+
+deriving instance Hashable for Space
+
+def checkDistinct (im : Image) : Result Unit :=
+  let inverse : Std.HashMap (Space × Nat) Thing := im.place.fold (fun m t n =>
+    match t.space? with
+    | some s => m.insert (s, n) t
+    | none => m) {}
+  checkAll (fun (t, n) => match t.space? with
+    | some s => require (inverse[(s, n)]? = some t) s!"{repr t} shares number {n} with another"
+    | none => .ok ()) im.place.toList
+
+theorem checkDistinct_sound {im} (h : checkDistinct im = .ok ()) {t u n s}
+    (ht : im.at t = some n) (hu : im.at u = some n) (hts : t.space? = some s) (hus : u.space? = some s) :
+    t = u := by
+  have h1 := checkAll_sound h _ (mem_place ht)
+  have h2 := checkAll_sound h _ (mem_place hu)
+  simp only [hts] at h1
+  simp only [hus] at h2
+  have h1 := require_iff h1
+  rw [require_iff h2] at h1
+  exact (Option.some.inj h1).symm
+
+/-! ## The whole module -/
+
+/-- The first claim that holds is enough. -/
+def Link.checkExport (l : Link) (out : Module) (im : Image) (e : Export) : Result Unit :=
+  require ((e.space = .memory ∧ e.index = 0 ∧ e.name ∈ l.options.memoryNames) ∨
+      (l.exportClaims im.live e).any fun c => (c.check out im 32 e.index).isOk)
+    s!"export {e.name} is not what the inputs define"
+
+def check (l : Link) (out : Module) (im : Image) : Result Unit := do
+  require l.chosenOk "wrong choice of definitions"
+  require (out.start = none) "unexpected start function"
+  require (memory? out).isSome "not one memory"
+  checkAll (fun (t, n) => l.checkPlaced out im t n) im.place.toList
+  checkDistinct im
+  l.checkApart im
+  require (l.direct.all im.live.contains) "a file's constructors do not run"
+  checkAll (fun (t, _) => require (t.file?.all im.live.contains) s!"{repr t} is in a file without constructors")
+    im.place.toList
+  checkAll (l.checkExport out im) out.exports.toList
+  checkAll (fun name => require (out.exports.toList.any (·.name = name)) s!"{name} is not exported") l.required
+  checkAll (fun o => require (o.symbols.all (·.kind != .table) → im.table = 0)
+    s!"{o.path} needs function addresses in table 0") l.files.toList
+
+/-- A module that passes preserves the program in its inputs. -/
+theorem check_sound {l : Link} {out im} (h : check l out im = .ok ()) : Preserves l out im := by
+  obtain ⟨_, h1, h⟩ := bind_ok.mp h
+  obtain ⟨_, h2, h⟩ := bind_ok.mp h
+  obtain ⟨_, h3, h⟩ := bind_ok.mp h
+  obtain ⟨_, h4, h⟩ := bind_ok.mp h
+  obtain ⟨_, h5, h⟩ := bind_ok.mp h
+  obtain ⟨_, h6, h⟩ := bind_ok.mp h
+  obtain ⟨_, h0, h⟩ := bind_ok.mp h
+  obtain ⟨_, h7, h⟩ := bind_ok.mp h
+  obtain ⟨_, h8, h⟩ := bind_ok.mp h
+  obtain ⟨_, h9, h⟩ := bind_ok.mp h
+  constructor
+  · exact Link.chosen_sound (require_ok.mp h1)
+  · exact fun t n ht => Link.checkPlaced_sound (checkAll_sound h4 _ (mem_place ht))
+  · exact fun t u n s ht hu hts hus => checkDistinct_sound h5 ht hu hts hus
+  · intro t u a b x y ht hu htu hx hy
+    refine Link.checkApart_sound h6 (List.mem_append_left _ (Link.mem_spans ht hx))
+      (List.mem_append_left _ (Link.mem_spans hu hy)) fun hxy => htu ?_
+    have := Link.span_thing hx
+    rw [hxy, Link.span_thing hy] at this
+    exact (Option.some.inj this).symm
+  · intro t a x s ht hx hs
+    refine Link.checkApart_sound h6 (List.mem_append_left _ (Link.mem_spans ht hx))
+      (List.mem_append_right _ (by simp [hs])) fun hxs => ?_
+    have h1 := Link.span_thing hx
+    obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp hs
+    rw [hxs] at h1
+    cases h1
+  · exact fun f hf => by simpa using List.all_eq_true.mp (require_ok.mp h0) f hf
+  · intro t n f ht hf
+    have := require_ok.mp (checkAll_sound h7 _ (mem_place ht))
+    simpa [hf] using this
+  · intro e he
+    rcases require_iff (checkAll_sound h8 e (Array.mem_toList_iff.mpr he)) with h | h
+    · exact .inl h
+    · obtain ⟨c, hc, h⟩ := List.any_eq_true.mp h
+      refine .inr ⟨c, hc, Claim.check_sound ?_⟩
+      cases hk : c.check out im 32 e.index with
+      | ok u => rfl
+      | error _ => simp [hk, Except.isOk, Except.toBool] at h
+  · intro name hn
+    obtain ⟨e, he, h⟩ := List.any_eq_true.mp (require_ok.mp (checkAll_sound h9 name hn))
+    exact ⟨e, Array.mem_toList_iff.mp he, of_decide_eq_true h⟩
+  · exact require_ok.mp h3
+  · exact fun o ho => require_iff (checkAll_sound h o (Array.mem_toList_iff.mpr ho))
+  · exact require_iff h2
+
+end WasmLink.Meaning

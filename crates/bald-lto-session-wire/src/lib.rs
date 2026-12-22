@@ -95,9 +95,6 @@ fn drain_batch<T, E>(
     result
 }
 
-#[cfg(kani)]
-mod proofs;
-
 pub fn ready(out: &mut impl Write) -> Result<()> {
     number(out, 0)?;
     out.flush()?;

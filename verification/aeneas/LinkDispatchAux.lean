@@ -37,7 +37,7 @@ theorem noUnapplied (i : ApplyInput) (none : i.layout.unapplied = Option.none) :
   simp [bald_output_apply_types.RelocationLayout.impl.applied_symbolic_word,none,
     core.option.Option.is_some_and]
 
-theorem size [Calls] (i : ApplyInput) (n : Std.U32)
+theorem size (i : ApplyInput) (n : Std.U32)
     (ix : i.sym_idx = UScalar.cast .Usize n) :
     basic.size i = bald_output_apply_types.RelocationLayout.impl.size_in_place
       i.layout i.obj i.resolution i.job.section.section

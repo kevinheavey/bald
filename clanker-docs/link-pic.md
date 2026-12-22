@@ -139,9 +139,10 @@ chosen layout, including GOT retries and the load address of `.dynamic`.
 PT_DYNAMIC must name the same file, virtual and physical bytes as the
 covering PT_LOAD. The [audit](../verification/LinkPicScriptAudit.lean)
 reads the unwind index through PT_GNU_EH_FRAME and checks the retained
-PC ranges even after the section table is removed. Combined images with
-other layouts still require `--check` or `--repair`. The runtime audit
-accepts the reference layout only.
+PC ranges even after the section table is removed. With `-T` this audit
+accepts the reference layout only. Without a script, use the
+[external audit](#audit-external-tls-and-unwind-tables) for a file from
+another linker.
 
 ## Relaxed TLS access
 
@@ -482,6 +483,51 @@ startup code, when required, changes the ELF entry. Use `--check` for
 that file. GNU ld can replace a missing weak load with an immediate
 and leave a no-op relocation even with `--no-relax`. These forms are
 outside the audit.
+
+## Audit external TLS and unwind tables
+
+`--audit` and `--audit-stripped` also accept a fixed executable or static PIE
+from another linker that combines GOT references with a TLS template or
+compact unwind tables:
+
+```sh
+ld.bfd -static -pie --no-dynamic-linker --eh-frame-hdr --gc-sections -z pack-relative-relocs -o other start.o code.o
+"$ref" --audit other -static-pie --eh-frame-hdr --gc-sections -z pack-relative-relocs start.o code.o
+```
+
+The [audit](../verification/LinkPicRuntimeAudit.lean) reads the template,
+the unwind index and the relative relocations through the program headers.
+It lowers each TLS reference against that template, then checks every
+input field, slot, live FDE and relative action. It allows these differences
+from the reference output:
+
+- Bald computes the module base for local-dynamic code by subtracting a
+  distance from the thread pointer. The distance is the size of the block
+  in its LLD flavor and zero for the large model in its GNU flavor.
+  `TlsLower.sub_result` executes these sequences.
+- GNU ld can keep the slot and relocation of a `__tls_get_addr` call that it
+  relaxed. A relative action that no input explains must be on file-backed
+  bytes of a writable load, outside every contribution and used slot. A PLT
+  relocation table may only hold R_X86_64_NONE rows.
+- GNU ld turns GOT loads of a fixed executable into direct ones, as in the
+  [static audit](#audit-a-static-got).
+
+[External.loaded](../verification/LinkPicRuntimeAuditProofs.lean) gives the
+value of every relocated word for all biases and action orders, and
+`slot_declared` shows that these words include each used slot.
+Like the plain audit, it does not show that the file has working startup code.
+
+Some images still need `--check`, or fail:
+
+- A file linked with a different `-T` layout, or with ordinary notes.
+- A stripped file with large-model GOT offsets, which need the symbol of
+  the GOT base.
+- An LLD PIE with RELA relocations, unless it was linked with
+  `--apply-dynamic-relocs`. LLD otherwise leaves the relocated words at zero.
+
+The [tests](../verification/link_pic_audit.py) audit each GCC and Clang TLS
+model and a mix of GOT, TLS and frames from GNU ld, LLD and Bald. They run
+the images at two biases and reject changed code, slots, templates and tables.
 
 ## Allocated ELF notes
 

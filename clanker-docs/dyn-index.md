@@ -22,7 +22,8 @@ Aeneas translates the production `bald-elf-hash` code. The
 [entry point](../verification/aeneas/DynHashRefines.lean) proofs establish
 `gnu_hash` and `gnu_hash_cstr` for arbitrary byte slices on the pinned
 little-endian target. They cover both iterators, the first 16 bytes,
-early exits and the packed NUL test. They also prove the table dimensions
+early exits and the packed NUL test, so the block loop has no Kani harness.
+They also prove the table dimensions
 for a positive word width and the table size for words of at most eight
 bytes. The proof discharges the overflow bound for `next_power_of_two`.
 

@@ -10,24 +10,21 @@ namespace LinkReference.GlobalValue
 set_option maxRecDepth 16384
 set_option maxHeartbeats 10000000
 
-theorem unmoved {del : Deletions} (tails : del.map.size.val = del.tails.keys.length)
+/-- Every deleted range has a tail, and Rust can count them. -/
+structure Tails (del : Deletions) : Prop where
+  same : del.map.entries.length = del.tails.keys.length
+  fits : del.tails.keys.length ≤ Std.Usize.max
+
+theorem unmoved {del : Deletions} (tails : Tails del)
     (id : InputSectionId) (off : InputOffset) : Deletions.impl.remap_symbol del id off = ok off := by
-  have le : del.tails.keys.length ≤ Std.Usize.max := by rw [← tails]; scalar_tac
-  have cast : (⟨BitVec.ofNat _ del.tails.keys.length⟩ : Std.Usize) = del.map.size := by
-    apply UScalar.eq_of_val_eq
-    rw [← tails]
-    exact (BitVec.toNat_ofNat ..).trans (Nat.mod_eq_of_lt (by scalar_tac))
-  have exactSize : Locals.std.collections.hash.set.HashSet.impl.len del.tails = ok del.map.size := by
-    unfold Locals.std.collections.hash.set.HashSet.impl.len
-    rw [ite_eq_left le,cast]
   simp [Deletions.impl.remap_symbol,Deletions.impl.moves_symbols,
-    Locals.std.collections.hash.map.HashMap.impl.len,exactSize]
+    std.collections.hash.map.HashMap.len,std.collections.hash.set.HashSet.len,tails.same,tails.fits]
 
 theorem general {obj : ObjectFile} {sym : Sym} {id : InputSymbolId} {del : Deletions}
     {p : Locals.bald_layout_placement.Placement} {out : OutputSection} {os : Slice OutputSection}
     (elf64 : obj.elf32 = false) (row : obj.symbols.val[id.sym.val]? = some sym)
     (abs : sym.st_shndx.val ≠ 65521) (live : 2 < p.out_sec.val)
-    (placed : os.val[(~~~ p.out_sec).val]? = some out) (tails : del.map.size.val = del.tails.keys.length)
+    (placed : os.val[(~~~ p.out_sec).val]? = some out) (tails : Tails del)
     (sec : SectionId) (merge : Slice FragMap) :
     bald_layout_assign_symbols.section_sym_value obj id (some (sec,p)) os merge del =
       ok (.Ok (core.num.U64.wrapping_add (core.num.U64.wrapping_add out.addr p.offset) sym.st_value)) := by

@@ -155,6 +155,3 @@ impl Policy {
         Some(Some((next, candidate)))
     }
 }
-
-#[cfg(kani)]
-mod proofs;

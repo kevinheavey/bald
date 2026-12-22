@@ -64,24 +64,21 @@ The following recipes supplement the [mutation catalog](../scripts/kani-mutation
 and [composition catalog](../scripts/kani-compositions.tsv). Each edit is
 independent. Use `cargo kani -Z stubbing -p PACKAGE --harness NAME` on a
 clean copy of the frozen revision and again with that change. Select
-`--tests` for the stub encoders, automatic image base, X17 and X19. The catalog
+`--tests` for the automatic image base, X17 and X19. The catalog
 runner selects the appropriate target for its own cases.
 
-The current [Mach-O stub harnesses](../crates/bald-macho-stubs/src/proofs.rs)
-exercise the encoder directly. Arm64 and x86-64 check both rejection of
-out-of-range slots and decoding of representable displacements. The public
-wrapper formats diagnostics and has native tests for both outcomes. On
-four local CPUs, checking through the diagnostic path was still running
-after two minutes. All four encoder harnesses completed in 16 seconds
-with the reachability decision separated from formatting.
+The [Mach-O stub proof](../verification/aeneas/MachoStubReach.lean) covers
+the encoder directly. For arm64 and x86-64 it states exactly which slots are
+refused. The public wrapper formats diagnostics and has native tests for both
+outcomes.
 
 | Fix | Harness or catalog entry | Fault restored |
 | --- | --- | --- |
-| 9aae0f2051 | `objc_stub_reaches_its_selector_and_dispatcher_from_any_address` | Add eight to the dispatcher PC without wrapping |
-| fae925fcf2 | `ALT3.drain` | Stop reading at the first failed claim |
-| 50faaf81b1 | `arm64_stub_reaches_its_slot_from_any_address`, `x86_64_stub_reaches_its_slot_from_any_address` and the ObjC harness above | Cast page addresses to signed integers before subtraction, or compute the signed x86-64 delta with plain addition and subtraction |
+| 9aae0f2051 | `StubDispatcher` in the [Lean mutations](../scripts/crates-aeneas-mutations.tsv) | Add eight to the dispatcher PC without wrapping |
+| fae925fcf2 | `DrainStop` in the [Lean mutations](../scripts/crates-aeneas-mutations.tsv) | Stop reading at the first failed claim |
+| 50faaf81b1 | `StubPages` and `StubDelta` in the [Lean mutations](../scripts/crates-aeneas-mutations.tsv) | Convert addresses to signed integers before subtracting them |
 | 9680acd6bd | `automatic_bases_fit_their_field_for_any_start` | Remove the low 32-bit mask on i386 |
-| 2564c840a7 | `archive_group_transition` | Allocate an ordinal for GNU `StartLib` inside an existing group |
+| 2564c840a7 | `BracketInnerLib` in the [Lean mutations](../scripts/crates-aeneas-mutations.tsv) | Allocate an ordinal for GNU `StartLib` inside an existing group |
 | 3cfb355188 | `X17` | Consider only the current edits when deciding whether a name is still wanted |
 | 260df97560 | `backward_branch_survives_group_insertion` | Return after the first scan regardless of the group's own bytes exceeding slack. This differs from the separate X19 mutation |
 | 0d301371cf | `PE2.direct` | Suppress direct routing when a thunk is reserved |

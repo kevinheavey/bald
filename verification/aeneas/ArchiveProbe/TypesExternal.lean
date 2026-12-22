@@ -8,7 +8,6 @@ open Aeneas
 namespace ArchiveProbe
 
 structure core.ptr.non_null.NonNull (T : Type) where token : Nat
-structure std.collections.hash.map.HashMap (K V S A : Type) where token : Nat
 structure bald_resolve_lazy_buffers.Slots (T : Type) where token : Nat
 structure bald_resolve_lazy_providers.MemberIndex where token : Nat
 structure bald_resolve_queries.NameQueries where token : Nat

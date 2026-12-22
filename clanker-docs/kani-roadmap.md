@@ -66,6 +66,9 @@ WAS1, WAS4 and WAS7 use
 Their [faults](../scripts/wasm-reuse-aeneas-mutations.tsv) include all
 five edits previously replayed by Kani. Each replay checks a wrong
 observable result and the failure of the relevant theorem.
+ELF3, ELF9, LAY7, OPT6 and DRV6 use
+[`scripts/check-crates-aeneas.py PATH_TO_FORK`](aeneas.md#small-crates-from-one-catalog)
+with their [original faults](../scripts/crates-aeneas-mutations.tsv).
 
 - **S** covers silent output errors, invalid ownership, incomplete
   initialization and publication of stale state. **A** covers important
@@ -1120,6 +1123,9 @@ diagnostic byte failed the corresponding assertions in separate runs.
   sizes and partial overlap. The fixture uses a sorting network and
   checked preallocated storage. Off-by-one granule counts and a stale
   restart cursor both fail. Allocator growth and library sort are external.
+  Both now have Lean proofs for any number of entries, which take the
+  library sort's contract as a hypothesis. The Lean fault catalog has no
+  fault in the restart, since that sort has no model to run.
 
 - Based on `41417eda97`, Kani 0.68.0. DRV5 covers every cut of a six-byte DWARF32 record payload followed
   by a DWARF64 header, up to two payload bytes and a zero terminator
@@ -1195,10 +1201,9 @@ diagnostic byte failed the corresponding assertions in separate runs.
   Check both signed routes and decode the emitted instructions for aligned
   i32 addends and u32 destinations. Omitting addend compensation changes
   the branch destination. Reservation planning and diagnostics are external.
-  ELF6 covers a five-halfword stream in either endian mode and every aligned
-  page residue with every byte truncation. Stepping through a
-  wide instruction as two halfwords changes the hit list. Target decoding
-  is outside this check.
+  ELF6 now has a [Lean proof](../verification/aeneas/PageScan.lean) for code
+  of any length. Stepping through a wide instruction as two halfwords
+  changes the hit list. Target decoding is outside this check.
 
 - Based on `7ed225bd0f`, Kani 0.68.0. INIT23 checks every import filter slot on enable and re-enable using distinct
   36-bit keys, then observes the published import demands through a disabled
@@ -1349,7 +1354,7 @@ the fraction of all bugs ruled out.
 | MEM6 | S | Sufficient | [binary-read::read_uleb128](../crates/bald-binary-read/src/leb128.rs#L44) | [wide_digits_determine_value_error_and_consumption](../crates/bald-binary-read/src/leb128/proofs.rs#L34) · [short_reader_preserves_the_fallback_cursor](../crates/bald-binary-read/src/leb128/proofs.rs#L72) | For signed and unsigned 64-bit decoders split by terminator position through byte ten. Use an i128 or u128 oracle. Check value, error class and exact consumed prefix for padded, truncated and overflowing encodings, including the optimized short reader. |
 | MEM7 | A | Open | [input-archive-index::bsd_endian](../crates/bald-input-archive-index/src/insertion.rs#L70) | — | For six ranlib entries sharing a short string table compare emitted names in both byte orders with independent NUL scans. Exercise the switch to the NUL index. Include truncated count fields, out-of-range names and missing terminators. Respect the reader's actual fallback policy. |
 | MEM8 | A | Open | [input-name::load_partial_word](../crates/bald-input-name/src/lib.rs#L167) | — | Check every valid short tail against a byte-at-a-time load with the same padding. Probe total buffer lengths on both sides of eight and positions at the slice end. Keep target-specific SIMD checks in native tests. |
-| MEM9 | A | Sufficient | [icf-partition::partition_serial](../crates/bald-icf-partition/src/lib.rs#L385) | [collisions_preserve_earliest_class](../crates/bald-icf-partition/src/proofs.rs#L3) | Four keys, forced hash collisions and the earliest equal class. This closes the bounded serial class assignment only. Candidate equality is a separate obligation. |
+| MEM9 | A | Lean | [icf-partition::partition_serial](../crates/bald-icf-partition/src/lib.rs#L385) | [partitioned](../verification/aeneas/IcfClasses.lean#L228) | Any number of items below `u32::MAX`, any hash collisions and the earliest equal class. The proof offers items to `representative` in order, with a function for the bucket map. Candidate equality is a separate obligation. |
 | MEM10 | A | Lean | [ragged-table::with_bounds](../crates/bald-ragged-table/src/dense.rs#L11) | [isolation](../verification/aeneas/DenseHistory.lean#L75) · [bounds](../verification/aeneas/DenseInit.lean#L23) | On a 64-bit host, every u64 interval and slot budget, including the top address and full-span overflow. For arbitrary histories of in-range insertions and unrestricted reads and removals, prove each reply and the final contents at every key. Assume successful allocation. |
 
 ## Resolution and liveness
@@ -1376,17 +1381,17 @@ the fraction of all bugs ruled out.
 | LAY4 | A | Open | [script-expr::binary](../crates/bald-script-expr/src/eval.rs#L222) | — | For addition and subtraction across number, location and section-relative operands, check the resulting base, numeric value or diagnostic against a table derived from both dialects. Include different sections, same-section cancellation and one wrap boundary. |
 | LAY5 | A | Sufficient | [script-number::scan_for](../crates/bald-script-number/src/lib.rs#L16) | [decimal_scales](../crates/bald-script-number/src/proofs.rs#L25) · [lld_literal_boundaries](../crates/bald-script-number/src/proofs.rs#L6) · [gnu_longest_token_and_value](../crates/bald-script-number/src/proofs.rs#L88) | LLD spellings leave GNU longest-match decisions open. Enumerate short ambiguous prefixes with a radix suffix, dollar symbol continuation and a multiplier. Compare value and exact consumed length with an independent token-choice table. |
 | LAY6 | A | Open | [script-file-match::matches_for](../crates/bald-script-file-match/src/lib.rs#L173) | — | An archive member, its containing file and a stand-alone file can share a basename. Compare selection with a table of explicit selectors and exclusions in both dialects. Include an unbound registration and a second matching pattern. |
-| LAY7 | A | Sufficient | [input-rank::place](../crates/bald-input-rank/src/lib.rs#L67) | [least_monotone_shift](../crates/bald-input-rank/src/proofs.rs#L3) | For three arbitrary u32 rank and last-position pairs, a wider cursor checks minimal shifts, repeated ranks and exhaustion. No claim about arbitrary script length. |
+| LAY7 | A | Lean | [input-rank::place](../crates/bald-input-rank/src/lib.rs#L67) | [place_least](../verification/aeneas/InputRanks.lean#L175) | From any state, for any rank and last position, the shift is the least that keeps the order. It is refused exactly when no rank is left, and a repeated rank keeps its shift. Covers scripts of any length. |
 | ELF1 | S | Lean | [elf-relr::encode_words](../crates/bald-elf-relr/src/lib.rs#L109) | [ordinaryLoader](../verification/aeneas/RelrLoader.lean#L30) · [elf64Pair](../verification/aeneas/RelrShape.lean#L48) · [elf64Windows](../verification/aeneas/RelrShape.lean#L79) | For either ELF class, decode arbitrary even, in-width inputs to exactly the sorted distinct sites. Check the first literal, word width, no empty bitmap and the output length bound. Check exact ELF64 pairs and two consecutive windows. |
 | ELF2 | S | Lean | [elf-relr::encode_auth](../crates/bald-elf-relr/src/lib.rs#L43) | [authLoader](../verification/aeneas/RelrLoader.lean#L42) | Decode authenticated RELR for arbitrary even u64 addresses, including duplicate, unsorted and mixed-residue inputs. Check the first literal, nonempty bitmaps, output length bound and checked cursor overflow. |
-| ELF3 | S | Sufficient | [riscv-encoding::set_branch](../crates/bald-riscv-encoding/src/lib.rs#L93) | [encode_every_reachable_displacement](../crates/bald-riscv-encoding/tests/stub_reach_proof.rs#L39) · [branch_fields_and_reach_match_the_isa](../crates/bald-riscv-encoding/src/proofs.rs#L22) | Stub displacement evidence leaves branch fields open. Decode the production branch, JAL and compressed forms for every representable even displacement. Check opcode and register bits, and compare reach guards with signed limits including adjacent failures. |
-| ELF4 | S | Sufficient | [aarch64-memtag::encode_descriptor](../crates/bald-aarch64-memtag/src/lib.rs#L138) | [descriptor_fields_round_trip](../crates/bald-aarch64-memtag/src/proofs.rs#L3) · [all_descriptor_widths_match_wide_endpoints](../crates/bald-aarch64-memtag/src/proofs.rs#L120) | Remove the byte-sized gap and length restriction. Split by ULEB width with aligned u64 cursors. A wide decoder must recover valid ranges and reject impossible ends. Include a multibyte gap, an extended size and a failed update with unchanged cursor. |
-| ELF5 | S | Sufficient | [aarch64-memtag::encode_descriptors](../crates/bald-aarch64-memtag/src/lib.rs#L106) | [restart_discards_partial_fast_path](../crates/bald-aarch64-memtag/src/proofs.rs#L66) · [late_restart_with_extended_fields_matches_fresh_bytes](../crates/bald-aarch64-memtag/src/proofs.rs#L173) | The restart harness substitutes a one-byte encoder. Repeat a late restart using actual multibyte descriptors, one duplicate and a distinct overlap. Compare bytes with a fresh sorted stream and reject overlaps. |
-| ELF6 | A | Sufficient | [arm-a8::scan](../crates/bald-arm-a8/src/lib.rs#L93) | [only_real_page_edge_branches](../crates/bald-arm-a8/src/proofs.rs#L37) · [page_edge_hits_follow_instruction_boundaries](../crates/bald-arm-a8/src/proofs.rs#L71) | Vary page residue and the width of the preceding instruction. A halfword at a page edge may be the tail of a wide instruction. Compare hits with a width-aware walk for both endian modes and a truncated final halfword. |
+| ELF3 | S | Lean | [riscv-encoding::set_branch](../crates/bald-riscv-encoding/src/lib.rs#L93) | [fits_branch_iff](../verification/aeneas/RiscvBranch.lean#L78) · [set_branch_field](../verification/aeneas/RiscvBranch.lean#L142) · [set_jal_field](../verification/aeneas/RiscvBranch.lean#L152) · [set_rvc_branch_field](../verification/aeneas/RiscvBranch.lean#L162) · [set_rvc_jump_field](../verification/aeneas/RiscvBranch.lean#L172) · [pair_reaches](../verification/aeneas/RiscvBranch.lean#L215) | Stub displacement evidence leaves branch fields open. Decode the production branch, JAL and compressed forms for every representable even displacement. Check opcode and register bits, and compare reach guards with signed limits including adjacent failures. |
+| ELF4 | S | Lean | [aarch64-memtag::encode_descriptor](../crates/bald-aarch64-memtag/src/lib.rs#L137) | [descriptor](../verification/aeneas/MemtagDescriptor.lean#L143) · [describe_piece](../verification/aeneas/MemtagDescriptor.lean#L124) | For every address, size and end of the last range, refuse exactly the entries which the format cannot describe, and leave the cursor alone. Read the header and the extended count back with an independent reader. |
+| ELF5 | S | Lean | [aarch64-memtag::encode_descriptors](../crates/bald-aarch64-memtag/src/lib.rs#L105) | [encoded](../verification/aeneas/MemtagRun.lean#L360) · [decoded](../verification/aeneas/MemtagRun.lean#L41) | For any number of entries in any order, with aliases, the bytes are those of the sorted, distinct run, which reads back. An overlap is refused. Assumes that `sort_unstable` returns a sorted permutation. |
+| ELF6 | A | Lean | [arm-a8::scan](../crates/bald-arm-a8/src/lib.rs#L93) | [scanned](../verification/aeneas/PageScan.lean#L308) | For Thumb code of any length and address in either byte order, compare the hits and their order with a walk over whole instructions. A halfword at a page edge may be the tail of a wide instruction. Includes a truncated final instruction. |
 | ELF7 | A | Open | [veneer-bins::between](../crates/bald-veneer-bins/src/lib.rs#L289) | — | With two bin boundaries and three calls, compare with a linear filter on overlapping bins for nonempty queries. Include equal offsets and the upper boundary. Allow extra calls from the boundary bins but never omit a call inside the requested interval. |
 | ELF8 | A | Lean | [aarch64-auth-relr::next_hints](../crates/bald-aarch64-auth-relr/src/lib.rs#L26) | [reservationRebound](../verification/aeneas/RelrAuthRetry.lean#L55) | Two successive arbitrary-width reservation decisions. Shrinking the packed count forces permanent fallback and zero reservation. Check exact settlement and a rebound. |
-| ELF9 | A | Sufficient | [elf-loongarch::merge_eflags](../crates/bald-elf-loongarch/src/lib.rs#L159) | [flags_require_consensus](../crates/bald-elf-loongarch/src/proofs.rs#L18) | For three arbitrary words in both orders check unknown bits and pairwise ABI agreement. Valid inputs preserve the union of version and modifier bits. |
-| ELF10 | A | Sufficient | [arm-a8::encode](../crates/bald-arm-a8/src/lib.rs#L139) | [thumb_branch_roundtrip](../crates/bald-arm-a8/src/proofs.rs#L3) | Round trip the selected Thumb branch forms for legal conditions and aligned addresses in both byte orders. Require exact signed reach including the BLX PC rule. |
+| ELF9 | A | Lean | [elf-loongarch::merge_eflags](../crates/bald-elf-loongarch/src/lib.rs#L159) | [merge_eflags_consensus](../verification/aeneas/LoongPage.lean#L339) | For any number of arbitrary words in any order check unknown bits and pairwise ABI agreement. Valid inputs preserve the union of version and modifier bits. |
+| ELF10 | A | Lean | [arm-a8::encode](../crates/bald-arm-a8/src/lib.rs#L139) | [encoded](../verification/aeneas/PageBranch.lean#L196) · [decoded](../verification/aeneas/PageBranch.lean#L369) · [word_run](../verification/aeneas/PageScan.lean#L55) | Compare every bit of the four Thumb branch forms with the architecture's formats, for any legal condition. A branch is refused exactly when its target is out of signed reach, with the BLX PC rule. Decoding returns the same kind and target. Words are read in both byte orders. |
 
 ## PE, COFF and PDB
 
@@ -1401,7 +1406,7 @@ the fraction of all bugs ruled out.
 | PE7 | A | Sufficient | [pe-write-plan::section_at_rva](../crates/bald-pe-write-plan/src/lib.rs#L834) | [earliest_numbered_section](../crates/bald-pe-write-plan/src/proofs.rs#L3) | Among three sections with arbitrary u64 geometry and ordinal, check the lowest containing base and first tie, ignoring unnumbered sections. The comparison uses widened half-open endpoints. |
 | PE8 | S | Sufficient | [pe-gnu-reach::apply_relative](../crates/bald-pe-gnu-reach/src/lib.rs#L42) | [relative_write_is_exact_or_unchanged](../crates/bald-pe-gnu-reach/src/proofs.rs#L3) | In an eight-byte image, arbitrary site, target, field offset and kind. Check the exact signed value for all six GNU fast-path forms and every byte unchanged on refusal. |
 | PDB1 | S | Sufficient | [pdb-msf-write::allocate_blocks](../crates/bald-pdb-msf-write/src/write.rs#L58) | [runs_agree_with_scalar_pages](../crates/bald-pdb-msf-write/src/write/proofs.rs#L3) · [sixteen_pages_follow_free_ordinals](../crates/bald-pdb-msf-write/src/write/proofs.rs#L138) · [seventeen_pages_follow_free_ordinals](../crates/bald-pdb-msf-write/src/write/proofs.rs#L145) | Compare the actual 16 and 17 page dispatch with a widened free-page oracle at every starting u32 cursor and each supported MSF block size. Check reserved slots, returned order, next cursor and overflow. Use a symbolic page probe instead of comparing vectors. |
-| PDB2 | S | Open | [pdb-msf::unaliased](../crates/bald-pdb-msf/src/msf.rs#L474) | — | A page union loses multiplicity. With two streams and two directory pages require rejection of repeated ownership within or across streams and metadata. Check map slots and out-of-file references against an independent multiset. |
+| PDB2 | S | Open | [pdb-msf::unaliased](../crates/bald-pdb-msf/src/msf.rs#L495) | — | A page union loses multiplicity. With two streams and two directory pages require rejection of repeated ownership within or across streams and metadata. Check map slots and out-of-file references against an independent multiset. |
 | PDB3 | A | Open | [pdb-dbi::build_file_info](../crates/bald-pdb-dbi/src/lib.rs#L286) | — | The proof supplies a header and first-owner indices. Derive counts and offsets for three modules including an empty one and repeated names. Decode independently and check unique bytes, relative offsets and padding. Keep the real empty-module regression. |
 | PDB4 | A | Open | [pdb-index::first_occurrences](../crates/bald-pdb-index/src/index.rs#L299) | — | Bridge the shard visitor to the production equality decisions. Use colliding hashes with different full byte strings, one late duplicate and two chunks. Every row must name its first equal string independently of partition. |
 | PDB5 | A | Open | [pdb-dbi::checksum_offsets](../crates/bald-pdb-dbi/src/lib.rs#L231) | — | Two modules with independently padded names, three records and two orders. Both end-relative checksum pointers must land at the emitted fields. Only the first input for each module owns the extra pointer. |
@@ -1413,7 +1418,7 @@ the fraction of all bugs ruled out.
 | MAC1 | S | Sufficient | [macho-linkedit::append_parallel](../crates/bald-macho-linkedit/src/lib.rs#L301) | [three_pieces_tile_the_suffix_or_decline](../crates/bald-macho-linkedit/src/proofs.rs#L7) | Check the actual plan for three pieces, an existing prefix and a final gap. Every newly exposed byte must have exactly one source or zero fill. Vary the file base, empty pieces and an overlap. An ineligible plan must decline before changing the image. |
 | MAC2 | S | Open | [macho-strtab::commit_pending](../crates/bald-macho-strtab/src/lib.rs#L199) | — | For three pending strings split at two worker boundaries, check each byte and NUL at its recorded offset against serial append. Track initialization before exposing length and preservation of the existing prefix. |
 | MAC3 | S | Open | [macho-thunks::route](../crates/bald-macho-thunks/src/lib.rs#L514) | — | The encoder recovers a target. Now check two branches sharing an island when the writer can branch directly and the other cannot. Require one initialized thunk and decode both final paths to the same target. |
-| MAC4 | A | Sufficient | [macho-incr-exports::lookup](../crates/bald-macho-incr-exports/src/lib.rs#L349) | [lookup_agrees_with_enumeration_through_a_terminal_prefix](../crates/bald-macho-incr-exports/src/proofs.rs#L7) · [terminal_prefix_lookup_follows_only_the_requested_offsets](../crates/bald-macho-incr-exports/src/proofs.rs#L26) | Build a terminal prefix with two siblings and vary each traversed child offset and ULEB length. Compare valid lookups with independent enumeration. Distinguish missing names from malformed traversed nodes without requiring validation of unused branches. |
+| MAC4 | A | Sufficient | [macho-incr-exports::lookup](../crates/bald-macho-incr-exports/src/lib.rs#L351) | [lookup_agrees_with_enumeration_through_a_terminal_prefix](../crates/bald-macho-incr-exports/src/proofs.rs#L7) · [terminal_prefix_lookup_follows_only_the_requested_offsets](../crates/bald-macho-incr-exports/src/proofs.rs#L26) | Build a terminal prefix with two siblings and vary each traversed child offset and ULEB length. Compare valid lookups with independent enumeration. Distinguish missing names from malformed traversed nodes without requiring validation of unused branches. |
 | MAC5 | A | Open | [macho-incr-image::write_inner](../crates/bald-macho-incr-image/src/overlay.rs#L77) | — | Carry two overlapping writes through page lookup and readback. Force a write equal to backing bytes after a dirty write. Compare the complete visible image with serial updates and check unchanged state after an overrun. |
 | MAC6 | A | Sufficient | [macho-unwind::read_encoded](../crates/bald-macho-unwind/src/lib.rs#L394) | [encoded_pointer_width_and_application](../crates/bald-macho-unwind/src/proofs.rs#L2) | For the pointer formats and relative bases enumerated by the harness, check width and reconstructed address. The claim ends at decoding one pointer. |
 | WAS1 | S | Lean | [wasm-incr-reframe::large_section](../crates/bald-wasm-incr-reframe/src/lib.rs#L100) | [resolve](../verification/aeneas/ReframeRoute.lean#L28) · [search](../verification/aeneas/ReframeSearch.lean#L26) · [cutover](../verification/aeneas/ReframeCutover.lean#L42) · [priority](../verification/aeneas/ReframeFixture.lean#L39) | Prove first-containing-section lookup on any ordered disjoint spans, including gaps and empty ranges. Follow headers, payloads, fields and body predecessors through the production caller. Recover the two-section oracle and the independent stride formula on both sides of the 32-section cutoff. |
@@ -1433,7 +1438,7 @@ the fraction of all bugs ruled out.
 | DRV3 | A | Open | [response::expand_cli](../crates/bald-response/src/lib.rs#L234) | — | Check two-level expansion for five fixed Unix ld.lld commands with fixture reads. Connect CLI dispatch, file expansion, tokenization and the shared traversal using checked storage and verified transitions. Compare every output token, including escaped markers, missing files and an empty child. |
 | DRV4 | A | Sufficient | [eh-frame-rewrite::locations](../crates/bald-eh-frame-rewrite/src/cfi.rs#L19) | [skip_expression](../crates/bald-eh-frame-rewrite/src/cfi/proofs.rs#L31) · [skip_leb](../crates/bald-eh-frame-rewrite/src/cfi/proofs.rs#L36) · [mixed_operands_preserve_set_location_offsets](../crates/bald-eh-frame-rewrite/src/cfi/proofs.rs#L45) | An expression or LEB skip can change which later bytes are rewritten. Compose two mixed CFI instructions and a set-location operand. Compare recorded offsets to an independent walk and reject each truncated operand. |
 | DRV5 | A | Sufficient | [eh-frame-read::next](../crates/bald-eh-frame-read/src/lib.rs#L186) | [dwarf32](../crates/bald-eh-frame-read/src/proofs.rs#L57) · [dwarf64](../crates/bald-eh-frame-read/src/proofs.rs#L62) · [mixed_formats_advance_to_the_terminator_or_fail_once](../crates/bald-eh-frame-read/src/proofs.rs#L68) | Feed one short and one extended record in sequence followed by a terminator. Check the second cursor, ID width and termination on every cut. Reject lengths that cannot be represented without wrapping. |
-| DRV6 | A | Sufficient | [bumpalloc-classes::class_of](../crates/bald-bumpalloc-classes/src/lib.rs#L17) | [least_sufficient_bucket](../crates/bald-bumpalloc-classes/src/proofs.rs#L2) | Every positive request through the magazine limit selects the least sufficient class. Reclassifying the resulting capacity preserves the class. |
+| DRV6 | A | Lean | [bumpalloc-classes::class_of](../crates/bald-bumpalloc-classes/src/lib.rs#L17) | [least_sufficient_bucket](../verification/aeneas/ClassBucket.lean#L188) | Every positive request through the magazine limit selects the least sufficient class, for any power-of-two limit from 2 KiB to 512 MiB. Reclassifying the resulting capacity preserves the class. |
 | DRV7 | A | Open | [call-graph-sort::new](../crates/bald-call-graph-sort/src/cdsort.rs#L84) | — | For all f64 score bits and tie-break tuples compare cached key ordering with the total order of negated scores. Includes signed zero and NaN representations. |
 
 ## Optional refinements
@@ -1456,11 +1461,11 @@ four-character proof, which reasons about scalars at the formatter boundary.
 | ID | Tier | State | Production code | Kani evidence | Claim and completion test |
 | --- | --- | --- | --- | --- | --- |
 | OPT1 | B | Open | [call-graph-sort::remove_at](../crates/bald-call-graph-sort/src/cdsort/queue.rs#L73) | — | Remove any member of a valid six-edge heap, replace it under the same ID and pop the minimum. Compare survivors, reverse indices and heap order after each step against a flat list with IDs assigned by initial position. |
-| OPT2 | B | Sufficient | [input-cache-merge-scan::encode_into](../crates/bald-input-cache-merge-scan/src/lib.rs#L54) | [two_section_layout](../crates/bald-input-cache-merge-scan/src/proofs.rs#L4) | For 17 offsets, encode an empty section and a one-fragment section in either order. Check all bytes, decode both IDs against the same wire layout and reject a 33-offset reader. |
+| OPT2 | B | Sufficient | [input-cache-merge-scan::encode_into](../crates/bald-input-cache-merge-scan/src/lib.rs#L58) | [two_section_layout](../crates/bald-input-cache-merge-scan/src/proofs.rs#L4) | For 17 offsets, encode an empty section and a one-fragment section in either order. Check all bytes, decode both IDs against the same wire layout and reject a 33-offset reader. |
 | OPT3 | B | Open | [pool-topology::distinct_core_mask](../crates/bald-pool-topology/src/lib.rs#L562) | — | For two sibling classes across a machine-word boundary, compare every selected bit to the capped list of lowest allowed members. Retain the six-CPU checks including malformed groups. |
 | OPT4 | B | Open | [pdb-index::compare](../crates/bald-pdb-index/src/index.rs#L73) | — | Check length precedence at the folded comparator's public caller and the first differing byte after a shared word prefix. Include unequal tails with one full word and retain the nine-byte case. |
 | OPT5 | B | Sufficient | [timing::json_escape](../crates/bald-timing/src/lib.rs#L335) | [trace_name_round_trips](../crates/bald-timing/src/proofs.rs#L53) | For four characters including a control character and a multibyte scalar, check trace string round-trip with an independent reader. Prefer the regular parser test unless trace validity becomes a release criterion. |
-| OPT6 | B | Sufficient | [input-rank::scan_ranks](../crates/bald-input-rank/src/lib.rs#L17) | [one_step_per_group_run](../crates/bald-input-rank/src/proofs.rs#L27) | Five arbitrary group bytes and a base with room for five steps. Check prefix ranks including consecutive ungrouped inputs and a returning group. |
+| OPT6 | B | Lean | [input-rank::scan_ranks](../crates/bald-input-rank/src/lib.rs#L17) | [scan_ranks_count](../verification/aeneas/InputRanks.lean#L137) | For any number of inputs with any groups and a base with room for one step each, every rank counts the ungrouped inputs and group starts so far. |
 
 ## Use other evidence
 
@@ -1518,9 +1523,9 @@ preparation paths matched the previous implementations.
 | --- | --- | --- | --- | --- | --- |
 | ALT1 | C | Unsuitable | [atomic-write::replace_impl](../crates/bald-atomic-write/src/lib.rs#L26) | [ordinary_publication_preserves_the_previous_generation_on_error](../crates/bald-atomic-write/src/proofs.rs#L146) · [exchange_or_fallback_publishes_once_and_cleans_up](../crates/bald-atomic-write/src/proofs.rs#L151) | Kani checks publication order, errors and cleanup assuming atomic filesystem operations. Fault injection, child exits and concurrent readers check visibility on a live filesystem. Durability across power loss depends on filesystem persistence semantics. |
 | ALT2 | C | Unsuitable | [jobserver-unix::run](../crates/bald-jobserver-unix/src/lib.rs#L173) | [cancellation_returns_the_exact_bytes](../crates/bald-jobserver-tokens/src/proofs.rs#L9) · [transient_errors_retry_only_the_unsent_byte](../crates/bald-jobserver-tokens/src/proofs.rs#L60) | Kani checks byte accounting and retries. Loom checks shutdown interleavings. Progress still depends on real pipe scheduling and wakeups, exercised by the timed two-process FIFO test. |
-| ALT3 | C | Unsuitable | [lto-index::claim_many](../crates/bald-lto-index/src/host.rs#L57) | [drain_after_first_claim_error](../crates/bald-lto-session-wire/src/proofs.rs#L5) | Kani checks callback order and draining after an error. Native tests compare the real plugin hosts, generated code and process failures. The pure resolution ordering rule is tracked in DRV1. |
-| ALT4 | C | Unsuitable | [debug-compress::zstd](../crates/bald-debug-compress/src/lib.rs#L81) | [references_and_literals_restore_exact_bytes](../crates/bald-debug-compress/src/proofs.rs#L5) · [combine_matches_one_adler_step](../crates/bald-debug-compress/src/proofs.rs#L35) | Kani checks cache reconstruction and checksum composition. Independent Zstandard and zlib decoders exercise real streams and damaged inputs. |
-| ALT5 | C | Unsuitable | [pool-policy::automatic_route](../crates/bald-pool-policy/src/lib.rs#L321) | [automatic_expansion_respects_capacity_and_volume](../crates/bald-pool-policy/src/proofs.rs#L18) · [fallback_and_explicit_widths_stay_within_budget](../crates/bald-pool-policy/src/proofs.rs#L59) | Kani checks deterministic worker budgets and route thresholds. Measure actual latency with matched release sweeps under verified residency. Wider hosts and the Mold captures are needed to tune the policy. |
+| ALT3 | C | Unsuitable | [lto-index::claim_many](../crates/bald-lto-index/src/host.rs#L57) | [rejected](../verification/aeneas/SessionDrain.lean#L34) · [drained](../verification/aeneas/SessionDrain.lean#L50) | Lean checks callback order and draining after an error, for a batch of any length. Native tests compare the real plugin hosts, generated code and process failures. The pure resolution ordering rule is tracked in DRV1. |
+| ALT4 | C | Unsuitable | [debug-compress::zstd](../crates/bald-debug-compress/src/lib.rs#L81) | [unpacked](../verification/aeneas/RunRestore.lean#L339) · [combined](../verification/aeneas/AdlerJoin.lean#L74) | Lean checks cache reconstruction and checksum composition. Independent Zstandard and zlib decoders exercise real streams and damaged inputs. |
+| ALT5 | C | Unsuitable | [pool-policy::automatic_route](../crates/bald-pool-policy/src/lib.rs#L321) | [automatic](../verification/aeneas/PoolRoutes.lean#L108) · [single](../verification/aeneas/PoolRoutes.lean#L231) · [refinement](../verification/aeneas/PoolRoutes.lean#L303) · [explicit](../verification/aeneas/PoolRoutes.lean#L337) | Lean proves the worker budgets and route thresholds. Measure actual latency with matched release sweeps under verified residency. Wider hosts and the Mold captures are needed to tune the policy. |
 | ALT6 | C | Unsuitable | [output-populate::wait_for_progress](../crates/bald-output-populate/src/control.rs#L225) | — | Loom checks bounded interleavings for start, progress, file growth and cancellation. Native tests exercise the real condition variable. Scheduler fairness and arbitrary worker counts remain outside both checks. |
 
 ### ALT1 publication and cleanup
@@ -1631,13 +1636,11 @@ looks up the flag by the original input position even in public index order.
 A failed first claim followed by a 2 MiB request also reproduced a broken
 pipe in place of the plugin diagnostic. The [worker](../crates/bald-lto-session-wire/src/lib.rs#L63)
 now consumes the remaining frames without calling the plugin again.
-For up to four complete frames Kani 0.68.0 checked ordered delivery of
-indices and use flags through the first failure, full consumption and
-preservation of that error. A separate step starts with an arbitrary
-prior result and checks polling, callbacks and error precedence for a
-frame, a transport failure or EOF. All eight coverage goals were reached.
-Stopping early, continuing callbacks and swallowing the error each failed
-the expected assertion. Native wire tests check frame boundaries, every
+The [Lean proof](../verification/aeneas/SessionDrain.lean) covers a batch of
+any length. Frames are claimed in order up to the first refusal, every later
+frame is still read, and the result is the first refusal unless reading fails.
+Stopping early and continuing to claim each break it.
+Native wire tests check frame boundaries, every
 truncated prefix of a three-input batch and an invalid use flag.
 
 The [host comparison](../crates/bald-lto-index/tests/plugin_hosts.rs)
@@ -1656,28 +1659,26 @@ passed 30 consecutive runs on Linux x86-64 with LLVM 18.1.8.
 
 Separate mutations of the single and batched use flags, symbol size,
 COMDAT keys, library list and cleanup each failed the native comparison.
-Kani assumes a complete stream of decoded frames. Plugin execution,
+The proof starts from decoded frames. Plugin execution,
 process lifetime and transport errors still require integration tests.
 The C probe needs `cc`. The LLVM portion also needs `llvm-config`,
 `llvm-as` and `LLVMgold.so`. Reproduce with
 
 ```sh
-python3 scripts/kani.py --parallel bald-lto-session-wire
-python3 scripts/kani-mutations.py ALT3
+scripts/check-crates-aeneas.py /path/to/aeneas lto-session-wire
 cargo test --locked -p bald-lto-index -p bald-lto-session-wire -p bald-link-lto-generated
 ```
 
 ### ALT4 compressed debug streams
 
-Both codecs use the same cache record decoder. Kani checks that two
-two-byte references around a literal reconstruct exactly five bytes
-from a four-byte source, for arbitrary source bytes, literal, byte-sized
-offsets and every truncation of that record. References can overlap,
-repeat or appear in reverse order. A second proof checks combining an
-arbitrary reduced Adler-32 state with one byte against the RFC 1950
-recurrence. All seven coverage goals were reached. Mutations that
-accepted a short result, changed a literal or shifted the Adler sum
-each failed the intended assertion.
+Both codecs use the same cache record decoder. Lean proves that it never
+panics and returns some bytes exactly if the input is a record of them, for
+any number of runs over any source shorter than half the address space.
+References can overlap, repeat or appear in reverse order. A second theorem
+shows that combining the Adler-32 checksums of two byte strings gives the
+checksum of both together, by the RFC 1950 recurrence, for any lengths.
+Seven mutations are rejected, including one that accepts a short result
+and one that shifts the Adler sum.
 
 The [decoder tests](../crates/bald-debug-compress/tests/levels.rs#L65)
 check byte-identical compression with one and four workers for 12 edge
@@ -1691,26 +1692,23 @@ failed at 262,145 input bytes. Flipping the final Adler-32 sum failed
 the independent zlib check.
 
 These tests require both tools for full coverage and skip the respective
-decoder if absent. The proofs cover the record shape and checksum step
-above. Codec interoperability and longer inputs rely on testing.
+decoder if absent. Codec interoperability relies on testing.
 
 ```sh
-python3 scripts/kani.py --parallel bald-debug-compress
-python3 scripts/kani-mutations.py ALT4
+scripts/check-crates-aeneas.py /path/to/aeneas debug-compress
 cargo test --locked -p bald-debug-compress -- --nocapture
 ```
 
 ### ALT5 worker selection
 
-Kani checks production routing for 1 to 4,096 available or explicitly
-requested workers, slice-sized input counts, optional byte estimates,
-and arbitrary expanded unit and byte counts. The automatic proof checks
-admission, initial and post-expansion widths and the late 16-worker
-decision. The second checks that the SMT cap, single-pool fallback,
-refinement and explicit wide routes stay within budget. All 12 coverage
-goals were reached. The tests caught four mutations at the intended
-assertions, covering the minimum capacity, late expansion boundary,
-refinement budget and explicit transition boundary.
+[Lean](aeneas.md#small-crates-from-one-catalog) proves the shipped routing policy
+for any capacity, input count below `usize::MAX`, optional byte estimate
+and expanded work. `automatic` gives admission, both widths and the late
+16-worker decision. `single`, `refinement` and `explicit` keep the SMT
+cap, the single-pool fallback, refinement and explicit wide routes within
+budget. Five mutations are rejected, covering the minimum capacity, the
+late expansion boundary, the refinement budget, the explicit transition
+and the two-file lane.
 
 The [release measurements](BENCHMARKS.md#automatic-workers-with-warm-and-evicted-inputs)
 compare automatic selection with five explicit limits at two CPU
@@ -1719,8 +1717,7 @@ fallback. Explicit oversubscription cannot establish the performance of
 a 12- or 16-worker route on a larger host. The policy is unchanged.
 
 ```sh
-python3 scripts/kani.py --parallel bald-pool-policy
-python3 scripts/kani-mutations.py ALT5
+scripts/check-crates-aeneas.py /path/to/aeneas pool-policy
 cargo test --locked -p bald-pool-policy
 cargo test --locked -p bald-test-support-python --test tooling cold_inputs -- --ignored --test-threads=1
 ```
@@ -1778,14 +1775,14 @@ still exercise the platform primitives.
 | INIT8 | S | Partial | [elf-replace-symtab::rewrite](../crates/bald-elf-replace-symtab/src/lib.rs#L111) | [live_owners_publish_the_winning_body_and_pin](../crates/bald-elf-replace-symtab/src/definition/proofs.rs#L9) | For three shares with deletions and a winner change, compare every retained symbol position with serial filtering. Verify there is no gap or double write when a share becomes empty. |
 | INIT9 | S | Sufficient | [input-cache-io::read_candidate_bytes](../crates/bald-input-cache-io/src/read_candidate.rs#L3) | [only_a_complete_candidate_read_is_published](../crates/bald-input-cache-io/src/read_proofs.rs#L3) | For up to three short reads, model rustix appending exactly the bytes returned to the vector. Check length changes, retryable errors, early EOF and failure. Only a complete read may return the expected byte vector. Retain OS integration tests. |
 | INIT10 | S | Open | [layout-assign-symbols::collect_global_records](../crates/bald-layout-assign-symbols/src/lib.rs#L34) | — | Check an optional record for each of four globals in two chunks. Include discarded symbols and a worker reporting an error. Each run must yield one option per global, including on error, and a worker error must prevent publication. |
-| INIT11 | S | Open | [layout-bin-merge-dedup::dedup_frags](../crates/bald-layout-bin-merge-dedup/src/lib.rs#L644) | — | Use two representative scans, one alias and two shards. Track writes to representative results before expansion and compare the expanded offsets to serial deduplication. Include a collision with distinct strings. |
+| INIT11 | S | Open | [layout-bin-merge-dedup::dedup_frags](../crates/bald-layout-bin-merge-dedup/src/lib.rs#L614) | — | Use two representative scans, one alias and two shards. Track writes to representative results before expansion and compare the expanded offsets to serial deduplication. Include a collision with distinct strings. |
 | INIT12 | S | Open | [layout-bin-merge-grouped::scan](../crates/bald-layout-bin-merge-grouped/src/lib.rs#L110) | — | Check both scan and dedup for three groups and two shards. Each source fragment must have exactly one metadata row, then exactly one result from its assigned shard. Require a skipped or empty group to preserve the next group's base. |
 | INIT13 | S | Open | [layout-dyn-info::build_large](../crates/bald-layout-dyn-info/src/dynsym.rs#L134) | — | Four names including an empty and repeated string. Reduce the large-table threshold. Every hash row and appended string byte must have one writer. Compare offsets, terminators and hash identities to a serial builder. |
-| INIT14 | S | Open | [layout-merge-types::build_bucket](../crates/bald-layout-merge-types/src/lib.rs#L774) | — | Exercise both bucket representations with scaled strides. Compare every lookup bound with a sorted list of four fragments, including an empty bucket, a long gap and the final partial bucket. Track fine and coarse initialization separately. |
+| INIT14 | S | Open | [layout-merge-types::build_bucket](../crates/bald-layout-merge-types/src/lib.rs#L817) | — | Exercise both bucket representations with scaled strides. Compare every lookup bound with a sorted list of four fragments, including an empty bucket, a long gap and the final partial bucket. Track fine and coarse initialization separately. |
 | INIT15 | S | Open | [output-apply-merge::install](../crates/bald-output-apply-merge/src/lib.rs#L248) | — | Drive the prepared, ordinary and lazy callback paths across two sections, including a repeated key, collision and return. Check lazy initialization, the installed section and release of the callback borrow. A read of the prepared cache must follow installation for that section. Check cache hits and misses against direct resolution. |
 | INIT16 | S | Sufficient | [output-build::build_jobs_in](../crates/bald-output-build/src/lib.rs#L126) | [spans_order_nonempty_sections_by_file_offset](../crates/bald-output-build/src/proofs.rs#L29) · [dense_schedule_matches_serial_section_and_file_order](../crates/bald-output-build/src/proofs.rs#L58) | Two files and two output sections with one skipped job. Compare the prefix plan with emitted jobs. Every slot must be written once and file and section order must agree with a serial walk. Include a zero-job file. |
 | INIT17 | S | Open | [output-reloc-order::partition](../crates/bald-output-reloc-order/src/lib.rs#L140) | — | Check the count-to-scatter handoff with two chunks and different categories, including an empty category. Require initialized output before conversion and stable input order within each category. Include a short last chunk and the already-sorted bypass. |
-| INIT18 | S | Open | [pdb-msf::stream_reserving](../crates/bald-pdb-msf/src/msf.rs#L532) | — | Two short page runs, a partial last page and nonzero reserve. Compare both copy paths against concatenation clipped to the declared size. Require complete writes to the exposed prefix and no reads of spare bytes. |
+| INIT18 | S | Open | [pdb-msf::stream_reserving](../crates/bald-pdb-msf/src/msf.rs#L553) | — | Two short page runs, a partial last page and nonzero reserve. Compare both copy paths against concatenation clipped to the declared size. Require complete writes to the exposed prefix and no reads of spare bytes. |
 | INIT19 | S | Open | [pdb-type-giant::parse](../crates/bald-pdb-type-giant/src/lib.rs#L15) | — | Use two scaled chunks containing three records of different lengths. Check count, split and fill against a serial walk. Include PCH diversion and malformed framing. Only complete chunks may become typed records. |
 | INIT20 | S | Open | [pdb-type-parallel::parse](../crates/bald-pdb-type-parallel/src/lib.rs#L454) | — | Two source buffers and a server reference. Force successful, fallback and failing parse outcomes under either completion order. Collect every outcome in source order. The first error must take precedence over fallback. |
 | INIT21 | S | Open | [pe-icf-candidates::build_reusing](../crates/bald-pe-icf-candidates/src/lib.rs#L19) | — | Use two objects with retained and excluded sections. Compare candidate indices and node ownership with a fresh serial construction, including reuse of an existing session and an empty object. |

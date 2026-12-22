@@ -398,6 +398,3 @@ mod tests {
         assert!(merge_eflags([0x43, 0x41]).is_err());
     }
 }
-
-#[cfg(kani)]
-mod proofs;

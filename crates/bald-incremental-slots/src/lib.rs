@@ -154,6 +154,3 @@ fn large_images_keep_little_room() {
     assert_eq!(incremental_code_level(&[300; 100_000], true), CodeLevel::Sixteenth);
     assert_eq!(incremental_code_level(&[300; 100_000], false), CodeLevel::Sixteenth);
 }
-
-#[cfg(kani)]
-mod proofs;

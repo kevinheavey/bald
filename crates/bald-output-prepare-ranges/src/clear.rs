@@ -26,6 +26,3 @@ pub fn subtract_sorted(
         }
     }
 }
-
-#[cfg(kani)]
-mod proofs;

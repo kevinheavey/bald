@@ -3,32 +3,16 @@ public import ApplyX86.Types
 public import FreshStore
 @[expose] public section
 
-/-! Operations outside the ordinary static writer. Map emptiness uses cardinality.
-Lookup of a discarded dynamic size is a parameter. Unsupported handlers fail
-if reached. -/
+/-! Operations outside the ordinary static writer. Unsupported handlers
+fail if reached. -/
 open Aeneas Aeneas.Std Result
 
 namespace Direct
-open std.collections.hash.map bald_layout_placement bald_output_apply_types bald_input_types bald_resolve_types
+open bald_layout_placement bald_output_apply_types bald_input_types bald_resolve_types
 set_option linter.concreteInstances false
-
-class Calls where
-  lookup : {K V S A Q : Type} → HashMap K V S A → Q → Result (Option V)
-
-def std.collections.hash.map.HashMap.impl.is_empty {K V S A : Type}
-    (m : HashMap K V S A) : Result Bool := ok (m.size == 0)
-
-def std.collections.hash.map.HashMap.impl.get [ops : Calls] {K V S A Q H : Type}
-    (_ : core.cmp.Eq K) (_ : core.hash.Hash K) (_ : core.hash.BuildHasher S H)
-    (_ : core.borrow.Borrow K Q) (_ : core.hash.Hash Q) (_ : core.cmp.Eq Q)
-    (m : HashMap K V S A) (q : Q) : Result (Option V) :=
-  ops.lookup m q
 
 def U32.Insts.CoreHashHash.hash {H : Type} (_ : core.hash.Hasher H) (_ : Std.U32) (_ : H) :
     Result H := fail .panic
-
-def core.slice.Slice.impl.binary_search {T : Type} (_ : core.cmp.Ord T) (_ : Slice T) (_ : T) :
-    Result (core.result.Result Std.Usize Std.Usize) := fail .panic
 
 def bald_input_types.ObjectFile.impl.sym_real_section (_ : ObjectFile) (_ : Std.Usize) :
     Result (Option SectionId) := fail .panic
@@ -134,10 +118,6 @@ def bald_output_apply_util.x86_branch_field (_ : Slice Std.U8) (_ : Std.Usize) :
     Result Bool := fail .panic
 
 /- Byte and halfword relocation handlers lie outside the shared profile. -/
-def core.ops.range.Range.impl.contains {Idx U : Type} (_ : core.cmp.PartialOrd Idx Idx)
-    (_ : core.cmp.PartialOrd Idx U) (_ : core.cmp.PartialOrd U Idx)
-    (_ : core.ops.range.Range Idx) (_ : U) : Result Bool := fail .panic
-
 open bald_binary_read.endian
 
 namespace I16.Insts.Bald_binary_readEndianIntArrayU82TryFromSliceError

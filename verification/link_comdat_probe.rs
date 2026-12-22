@@ -108,7 +108,7 @@ fn probe(par: &Par, storage: &LinkStorage, code: usize, reverse: bool) -> u32 {
         }
         obj
     });
-    let Ok(result) = dedup_comdats(par, storage, &[&files[0], &files[1]], true) else {
+    let (Ok(result), ()) = dedup_comdats(par, storage, &[&files[0], &files[1]], true, |_| ()) else {
         return 256;
     };
     let mut bits = 0;

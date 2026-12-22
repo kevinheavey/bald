@@ -14,7 +14,6 @@ inductive anyhow.Error where
   | range
   | unsupported
 
-structure std.collections.hash.map.HashMap (K : Type) (V : Type) (S : Type) (A : Type) where size : Nat
 structure alloc.rcs.arc.Arc (T : Type) where token : Nat
 structure bald_aarch64_memtag.relocations.Tags where token : Nat
 structure bald_address_domains.Lma where token : Nat

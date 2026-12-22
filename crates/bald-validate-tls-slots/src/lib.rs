@@ -39,26 +39,6 @@ pub fn resolver_stub(b: &[u8], address: u64, header: u64, got: u64) -> bool {
         && rip(&b[12..], address + 12) == Some(got)
 }
 
-#[cfg(kani)]
-#[kani::proof]
-fn descriptor_resolver_reaches_the_link_map_and_exact_resolver_word() {
-    let (address, header, got, push, jump): (u64, u64, u64, i32, i32) = kani::any();
-    let mut stub = [0xf3, 0x0f, 0x1e, 0xfa, 0xff, 0x35, 0, 0, 0, 0, 0xff, 0x25, 0, 0, 0, 0];
-    stub[6..10].copy_from_slice(&push.to_le_bytes());
-    stub[12..].copy_from_slice(&jump.to_le_bytes());
-    let valid = resolver_stub(&stub, address, header, got);
-    let at = i128::from(address);
-    let word = i128::from(header) + 8;
-    assert_eq!(
-        valid,
-        at + 16 <= i128::from(u64::MAX)
-            && word <= i128::from(u64::MAX)
-            && at + 10 + i128::from(push) == word
-            && at + 16 + i128::from(jump) == i128::from(got)
-    );
-    kani::cover!(valid && push < 0 && jump > 0, "backward push and forward resolver");
-}
-
 /// LLD may intersperse module pairs with ordinary GLOB_DAT slots.
 /// Imported GD pairs use the same dynamic symbol for both writes.
 /// Symbol zero uses the module's own ID and a literal second word,

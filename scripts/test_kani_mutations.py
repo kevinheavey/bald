@@ -61,7 +61,7 @@ class Mutations(unittest.TestCase):
     def test_compositions_cover_distinct_harnesses_and_share_base(self):
         cases = runner["catalog"](runner["ROOT"])
         composed = [case for name, case in cases.items() if name.startswith("X")]
-        self.assertEqual(len({(c.proof, c.harness) for c in composed}), 41)
+        self.assertEqual(len({(c.proof, c.harness) for c in composed}), 39)
         planner = runpy.run_path(str(Path(__file__).with_name("kani-changes.py")))
         selected = {"crates": planner["crates_with_proofs"](), "mutations": sorted(cases)}
         jobs = planner["matrix"](selected, cases)["include"]
@@ -408,19 +408,23 @@ class Mutations(unittest.TestCase):
 
     def test_lean_roadmap_requires_audited_theorems_and_mutations(self):
         roadmap = runpy.run_path(str(Path(__file__).with_name("check-kani-roadmap.py")))
-        root = roadmap["ROOT"]
         replays = roadmap["lean_replays"]()
         self.assertEqual(replays, {
             "ELF1": "relr", "ELF2": "relr", "ELF8": "relr",
+            "DRV6": "crates", "ELF3": "crates", "ELF4": "crates", "ELF5": "crates", "ELF6": "crates", "ELF9": "crates", "ELF10": "crates",
+            "LAY7": "crates", "MEM9": "crates",
+            "OPT6": "crates",
             "MEM10": "dense",
             "WAS1": "wasm-reuse", "WAS4": "wasm-reuse", "WAS6": "wasm", "WAS7": "wasm-reuse",
         })
         for key, theorem in (
             ("ELF1", "ordinaryLoader"), ("ELF2", "authLoader"), ("ELF8", "reservationRebound"),
+            ("DRV6", "least_sufficient_bucket"), ("ELF3", "fits_branch_iff"), ("ELF9", "merge_eflags_consensus"),
+            ("LAY7", "place_least"), ("MEM9", "partitioned"), ("OPT6", "scan_ranks_count"),
             ("MEM10", "isolation"),
             ("WAS1", "resolve"), ("WAS4", "fresh"), ("WAS6", "ranges"), ("WAS7", "roundTrip"),
         ):
-            runner_words = set((root / f"scripts/check-{replays[key]}-aeneas.sh").read_text().split())
+            runner_words = roadmap["audited_names"](replays[key])
             row = next(line for line in roadmap["DOC"].read_text().splitlines() if line.startswith(f"| {key} |"))
             self.assertIn("| Lean |", row)
             link = row.split("|")[5].strip().split(" · ")[0]

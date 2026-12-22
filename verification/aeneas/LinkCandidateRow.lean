@@ -19,8 +19,12 @@ structure Row where
 
 namespace Row
 
-def job (r : Row) : Region := r.blob.jobs.get r.id
-def cuts (r : Row) : Removed := r.blob.deletions.get r.id
+/-- The entry of a key, which is the only one in a map built by Rust. -/
+def entry {V : Type} (m : std.collections.hash.map.HashMap Std.U32 V) (k : Std.U32) : Option V :=
+  (m.entries.find? fun e => decide (k = e.1)).map Prod.snd
+
+def job (r : Row) : Region := entry r.blob.jobs r.id
+def cuts (r : Row) : Removed := entry r.blob.deletions r.id
 
 def table (r : Row) : Option Table :=
   if r.target.isSome then some .Relocations

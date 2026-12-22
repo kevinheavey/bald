@@ -56,7 +56,7 @@ theorem Reader.global_entry (h : Reader lld r j addr ps ss route total seed base
     (data : p.zeroFill = false) (src : Origin (r.regular ++ ms) p idx b f sec)
     (den : x.denotes a) (indexed : x.indexed idx f) (gl : firstNonlocal f ≤ x.row.sym.val) :
     ∃ gi g, Row (projectFile seed b f) res ⟨fileId j idx,x.row.sym⟩ gi g ∧
-      @Winner queries fs res gi g.def (sizeAt j a) := by
+      Winner fs res gi g.def (sizeAt j a) := by
   obtain ⟨y,active,file,symbol,named⟩ := global_action ready host archive mem data src den indexed gl
   obtain ⟨id,obj,word,g,used,_⟩ := h.use y active
   have atId := Result.ok_injective (used.read.symm.trans symbol)

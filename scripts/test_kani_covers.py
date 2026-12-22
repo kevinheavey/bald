@@ -181,23 +181,20 @@ class RequiredCovers(unittest.TestCase):
 
     def test_memory_heavy_proofs_and_mutations_use_the_same_solver(self):
         replay = runpy.run_path(str(Path(__file__).with_name("kani-mutations.py")))
-        cases = replay["catalog"](kani.ROOT)
-        for name in ("X213", "ELF5"):
-            case = cases[name]
-            crate = case.proof.parts[1]
-            with patch.object(sys, "argv", ["kani.py", "--parallel", crate]), \
-                    patch.object(kani, "crates_with_proofs", return_value=[crate]), \
-                    patch.object(kani, "installed_version", return_value=kani.KANI_VERSION), \
-                    patch.object(kani, "verify", return_value=0) as proof, redirect_stdout(StringIO()):
-                self.assertEqual(kani.main(), 0)
-            with patch("subprocess.run") as mutation:
-                replay["verify"](kani.ROOT, {}, ["cargo", "kani"], case)
-            options = list(kani.MINISAT)
-            for command in (proof.call_args.args[0], mutation.call_args.args[0]):
-                self.assertEqual(command[command.index("--solver"):], options)
-            command = proof.call_args.args[0]
-            workers = {"X213": "3"}
-            self.assertEqual(command[command.index("--jobs") + 1], workers.get(name, "2"))
+        case = replay["catalog"](kani.ROOT)["X213"]
+        crate = case.proof.parts[1]
+        with patch.object(sys, "argv", ["kani.py", "--parallel", crate]), \
+                patch.object(kani, "crates_with_proofs", return_value=[crate]), \
+                patch.object(kani, "installed_version", return_value=kani.KANI_VERSION), \
+                patch.object(kani, "verify", return_value=0) as proof, redirect_stdout(StringIO()):
+            self.assertEqual(kani.main(), 0)
+        with patch("subprocess.run") as mutation:
+            replay["verify"](kani.ROOT, {}, ["cargo", "kani"], case)
+        options = list(kani.MINISAT)
+        for command in (proof.call_args.args[0], mutation.call_args.args[0]):
+            self.assertEqual(command[command.index("--solver"):], options)
+        command = proof.call_args.args[0]
+        self.assertEqual(command[command.index("--jobs") + 1], "3")
 
     def test_every_composition_uses_its_mutation_baseline(self):
         mutations = runpy.run_path(str(Path(__file__).with_name("kani-mutations.py")))

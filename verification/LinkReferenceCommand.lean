@@ -1,3 +1,4 @@
+import CoreLinkCommand
 import LinkReferenceStaticLink
 import LinkReferenceSystem
 
@@ -47,7 +48,7 @@ def Job.prepare [Disk m] (j : Job) : m (Image × List String) := do
   | .dynamic | .staticPie | .pie | .shared => return (.system (← System.plan j),[])
 
 def interpret [Disk m] (args : List String) : m State := do
-  Disk.lift (parse defaults (← expandResponses 16 args) >>= State.finish)
+  Disk.lift (parse defaults (← CoreLink.Command.expand .gnu 16 args) >>= State.finish)
 
 /-- The complete link: read, select, collect, place, relocate, write. -/
 def link [Disk m] (args : List String) : m ByteArray := do

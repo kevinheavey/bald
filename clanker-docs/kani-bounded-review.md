@@ -37,7 +37,7 @@ still rely on the enclosing code supplying the events in order.
 
 | Case | State or domain checked | Fault to reproduce |
 | --- | --- | --- |
-| [ALT3.drain](../crates/bald-lto-session-wire/src/proofs.rs) | Start with success or any first claim error. Check one more frame, transport failure or EOF through the real drain loop. A separate run checks up to four complete frames. | Continue past a transport error. |
+| ALT3.drain, now the [SessionDrain](../verification/aeneas/SessionDrain.lean) proof | Start with success or any first claim error. Check one more frame, transport failure or EOF through the real drain loop. A separate run checks up to four complete frames. | Continue past a transport error. |
 | X97 | Start with no prior ARM unwind description or any saved description. Check which row survives and the new state, including external references. The writer still has three boundaries and a terminal. | Coalesce adjacent external references when merging is enabled. |
 | X98–X99 | The SFrame filter is stateless. Check one section at any 32-bit index and its header reads. Order beyond four entries relies on enumeration and collection. | Narrow the section index to 16 bits. |
 | X140 | A prior stack maximum and the current request determine the next maximum under the selected policy. A neighboring memory seal must survive. | Overwrite the maximum with the latest request. |
@@ -157,7 +157,7 @@ cargo kani --lib -Z stubbing -p bald-eh-frame-read --harness signed_data_alignme
 cargo kani --lib -Z stubbing -p bald-eh-frame-rewrite --harness conversion_preserves_signed_data_alignment
 cargo kani --lib -Z stubbing -p bald-pe-write-plan --harness automatic_base_matches_every_final_hash
 cargo kani --tests -Z stubbing -p bald-pe-write-plan --harness automatic_bases_fit_their_field_for_any_start
-python3 scripts/kani-mutations.py --exact ALT3.drain PE2.direct X92 X93 X97 X98 X99
+python3 scripts/kani-mutations.py --exact PE2.direct X92 X93 X97 X98 X99
 python3 scripts/kani-mutations.py --exact X124
 scripts/check-wasm-width-aeneas.sh /path/to/aeneas
 python3 scripts/kani-mutations.py --exact X140 X142 X143 X146 X147 X148 X152 X153 X154 X156 X157 X158 X159 X160 X161

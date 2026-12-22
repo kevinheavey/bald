@@ -144,20 +144,20 @@ def deferredSite (t : Table) := writes t [
   (20,"_31",.call "alloc::vec::{alloc::vec::Vec<T>}::push" [.move "_32" .other,.move "_35" .other])]
 
 def nonallocInputs (t : Table) := writes t [
-  (351,"_704",.use (.copy "_7.prepare.gc_sections" .bool)),
-  (364,"_728",.use (.copy "_721" .bool)),
-  (365,"_730",.other "&_711"),
-  (365,"_729",.call "alloc::vec::{alloc::vec::Vec<T>}::is_empty" [.move "_730" .other]),
-  (368,"_739",.other "&_711"),
-  (369,"_741",.use (.copy "_56" .bool)),
-  (369,"_740",.not (.move "_741" .bool)),
-  (369,"_731",.call "bald_layout_dyn_inputs::nonalloc::referenced"
-    [.move "_732" .other,.move "_733" .other,.move "_734" .other,.move "_735" .other,
-     .move "_736" .other,.move "_740" .bool]),
-  (370,"_743",.other "&two-phase-mut _634"),
-  (370,"_744",.use (.move "_731" .other)),
-  (370,"_742",.call "alloc::vec::{impl core::iter::traits::collect::Extend<T> for alloc::vec::Vec<T>}::extend"
-    [.move "_743" .other,.move "_744" .other])]
+  (351,"_705",.use (.copy "_7.prepare.gc_sections" .bool)),
+  (364,"_729",.use (.copy "_722" .bool)),
+  (365,"_731",.other "&_712"),
+  (365,"_730",.call "alloc::vec::{alloc::vec::Vec<T>}::is_empty" [.move "_731" .other]),
+  (368,"_740",.other "&_712"),
+  (369,"_742",.use (.copy "_56" .bool)),
+  (369,"_741",.not (.move "_742" .bool)),
+  (369,"_732",.call "bald_layout_dyn_inputs::nonalloc::referenced"
+    [.move "_733" .other,.move "_734" .other,.move "_735" .other,.move "_736" .other,
+     .move "_737" .other,.move "_741" .bool]),
+  (370,"_744",.other "&two-phase-mut _635"),
+  (370,"_745",.use (.move "_732" .other)),
+  (370,"_743",.call "alloc::vec::{impl core::iter::traits::collect::Extend<T> for alloc::vec::Vec<T>}::extend"
+    [.move "_744" .other,.move "_745" .other])]
 
 def sections : IO Unit := do
   require fn_dropped [(0,"::DROPPED")]
@@ -225,7 +225,7 @@ def sections : IO Unit := do
     [(369,"::nonalloc::referenced","find"),(370,"::extend","extend")]
     {entry := 351,stop := [384]} [351,364,366]
   rejectChanges data_fn_gather nonallocInputs [
-    (351,"_704",.use (.bool true)),(369,"_740",.use (.move "_741" .bool))]
+    (351,"_705",.use (.bool true)),(369,"_741",.use (.move "_742" .bool))]
 
 def collect : IO Unit := do
   require fn_relocs [(38,"const IFUNCS"),(39,"::collect_ifunc"),(45,"EM_PPC64"),(46,"const 2u32"),

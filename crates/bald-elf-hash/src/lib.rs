@@ -171,6 +171,3 @@ mod hash_tests {
         assert_eq!(super::gnu_hash_cstr(b"printf\0junk"), 0x156b_2bb8);
     }
 }
-
-#[cfg(kani)]
-mod proofs;

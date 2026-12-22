@@ -73,6 +73,3 @@ fn combine(arch: Arch, flags: impl IntoIterator<Item = u32>) -> Result<u32, &'st
     }
     Ok(merged)
 }
-
-#[cfg(kani)]
-mod proofs;

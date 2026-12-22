@@ -72,6 +72,163 @@ table bytes and follow every link through the final coverage check in the
 two-symbol fixture. Both overflow modes require the theorem audits,
 clean evaluations and all [fifteen mutation checks](../scripts/validator-aeneas-mutations.tsv).
 
+### Small crates from one catalog
+
+Run `scripts/check-crates-aeneas.py /path/to/aeneas [CRATE...]` for crates
+whose functions translate without a wrapper. Charon reads the shipped crate
+through Cargo, once with overflow checks and debug assertions and once with
+neither. To add a crate, list its roots and theorems in
+[crates-aeneas.toml](../scripts/crates-aeneas.toml) and at least one edit in
+[crates-aeneas-mutations.tsv](../scripts/crates-aeneas-mutations.tsv). An edit
+must change the named observation to the predicted value and leave the named
+theorem resting on `sorryAx`, which is how Lean records a step that failed, or
+on a lemma that Lean gave up on, which its axiom report lists by name.
+[Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
+to one bitvector expression in either overflow mode.
+
+The suite replaced 73 Kani harnesses:
+
+- [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
+  size classes, for any power-of-two limit from 2 KiB to 512 MiB.
+- [SlotRung](../verification/aeneas/SlotRung.lean): the incremental slot is
+  the smallest fitting rung, and the tighter code levels match exact arithmetic.
+- [AdrField](../verification/aeneas/AdrField.lean): AArch64 ADR patching, and
+  the target an execute-only thunk loads.
+- [LoongPage](../verification/aeneas/LoongPage.lean): the LoongArch page
+  high part, and flag merging for any number of inputs (Kani checked three).
+- [RiscvBranch](../verification/aeneas/RiscvBranch.lean): RISC-V branch reach
+  for every field width, the scattered fields, and PLT stub reach for any
+  table that fits in the address space.
+- [EstimateSmall](../verification/aeneas/EstimateSmall.lean): the input-count
+  shortcut agrees with the full small-link test under any policy.
+- [ReachPc32](../verification/aeneas/ReachPc32.lean): the PC32 calculation.
+- [ArmFields](../verification/aeneas/ArmFields.lean): ARM and Thumb PC-relative
+  fields round trip for every value they hold and keep the other bits, including
+  a negative zero from a group relocation.
+  [ArmGroups](../verification/aeneas/ArmGroups.lean): group relocations split any
+  magnitude into at most four disjoint bytes at even positions.
+- [RiscvFlags](../verification/aeneas/RiscvFlags.lean): RISC-V flag merging
+  accepts exactly the inputs with one ABI and unites their capabilities, for any
+  number of inputs (Kani checked three).
+- [InputRanks](../verification/aeneas/InputRanks.lean): archive scan ranks of
+  any number of inputs (Kani checked five), and the least shift past a script's
+  entries from any state (Kani checked three in a row).
+- [SignedLeb](../verification/aeneas/SignedLeb.lean): signed LEB128 appends the
+  shortest encoding that decodes to the value.
+  [UlebField](../verification/aeneas/UlebField.lean): a padded unsigned field of
+  any length holds the value's low bits, and the result says whether any were
+  lost (Kani checked fields up to ten bytes).
+- [ArchiveBrackets](../verification/aeneas/ArchiveBrackets.lean): one archive
+  bracket from any state, in GNU and LLD order, with its group number, laziness
+  and first error. `bald-args-brackets` keeps `src/arbitrary.rs` because the
+  Kani proofs of `bald-args-state` start from arbitrary groups.
+- [LazyBudget](../verification/aeneas/LazyBudget.lean): the patch budget picks
+  the limit of the full driver scan, and runs that scan only when it matters.
+  Even a scan that would fail changes nothing otherwise.
+- [VeneerOwner](../verification/aeneas/VeneerOwner.lean): a call target has a
+  known offset exactly when its source section is the only allocated one there,
+  for any number of nested or overlapping sections (Kani checked three). The
+  proof starts from sorted endpoints. Sorting them in `AllocatedRanges::new` is
+  not covered, because the fork gives tuple sorting no behaviour.
+- [PoolRoutes](../verification/aeneas/PoolRoutes.lean): the worker-routing
+  policy for any workload and any capacity (Kani stopped at 4,096).
+- [DispatchStub](../verification/aeneas/DispatchStub.lean),
+  [IpltStub](../verification/aeneas/IpltStub.lean) and
+  [ResolverStub](../verification/aeneas/ResolverStub.lean): the output validator
+  accepts a lazy PLT entry, an IRELATIVE stub or the TLS descriptor resolver
+  exactly when its opcodes match and its displacements reach their words, for
+  any bytes. [StubBytes](../verification/aeneas/StubBytes.lean) reads the fields.
+- [MergeSpan](../verification/aeneas/MergeSpan.lean): a merged span is live,
+  inactive or corrupt for sections of any length (Kani stopped at eight bytes).
+- [BindingChoice](../verification/aeneas/BindingChoice.lean): the only strong
+  definition wins, otherwise the first weak one, for any number of definitions
+  (Kani checked three).
+- [ReplacementBase](../verification/aeneas/ReplacementBase.lean): a recovered
+  section base is the unique unwrapped solution of the relocation expression.
+- [VersionChoice](../verification/aeneas/VersionChoice.lean): an unversioned
+  lookup over any list of candidates (Kani checked two).
+- [IcfClasses](../verification/aeneas/IcfClasses.lean): every item joins the
+  earliest equal item, whatever the hash, for any number of items (Kani checked
+  four).
+- [RangeTree](../verification/aeneas/RangeTree.lean): a query of the range index
+  returns the ID of every overlapping entry once, in increasing order, for any
+  number of entries (Kani checked three). The proof starts from sorted entries.
+  It trusts Rust to sort integers and to compare neighbours in `Vec::dedup`.
+- [RetpolineEntry](../verification/aeneas/RetpolineEntry.lean): every byte of an
+  x86-64 retpoline PLT entry, and the target of each of its displacements.
+- [UnwindMerge](../verification/aeneas/UnwindMerge.lean): kept and added compact
+  unwind entries merge in the order of a stable sort, for any number of entries
+  (Kani checked one kept and two added). The first entry at each address is a
+  function if there is one.
+- [IcfCounters](../verification/aeneas/IcfCounters.lean): the duplicate filter
+  keeps a hash exactly when both of its counters are shared, so a repeated hash
+  always stays, for any table size and any number of hashes (Kani checked four).
+- [DriftPadding](../verification/aeneas/DriftPadding.lean): alignment padding
+  keeps the bytes it needs and erases every later live byte, for any sorted
+  deletions (Kani checked two within eight bytes).
+- [MachoStubReach](../verification/aeneas/MachoStubReach.lean): Mach-O import and
+  selector stubs reach their slots from any address, at any offset of the output,
+  and change no other byte. [LeFields](../verification/aeneas/LeFields.lean) reads
+  back the words they write.
+- [MachoBranch](../verification/aeneas/MachoBranch.lean): an ARM or Thumb branch
+  keeps its link bit and condition when it is redirected, for any displacement,
+  and changes instruction set only as a call.
+- [SessionDrain](../verification/aeneas/SessionDrain.lean): an isolated LTO worker
+  reads a whole batch of any length (Kani checked four frames), and claims nothing
+  after its first refusal.
+- [DirectoryAlias](../verification/aeneas/DirectoryAlias.lean): a merged PE
+  directory section keeps the raw bytes that the directory has for it.
+- [RadixSlots](../verification/aeneas/RadixSlots.lean): the wide and the compact
+  index name the last fragment which starts by each window, for any number of
+  fragments.
+- [PageBranch](../verification/aeneas/PageBranch.lean): each Thumb branch form
+  round trips, and encoding refuses exactly the targets out of reach.
+  [PageScan](../verification/aeneas/PageScan.lean): the Cortex-A8 scan steps
+  over whole instructions in code of any length, in either byte order.
+- [TailOrder](../verification/aeneas/TailOrder.lean): long COFF names of any
+  length sort by their reversed bytes, whether by the word kept with them or by
+  the rest. [TailPack](../verification/aeneas/TailPack.lean): every name of any
+  number reads back at its offset, and in sorted order the table holds exactly
+  the names which no earlier name ends with. It does not show that equal names
+  get equal offsets, which Kani checked for three names.
+- [WeakRecord](../verification/aeneas/WeakRecord.lean): a stored weak PE
+  candidate reads back unchanged. [WeakChoice](../verification/aeneas/WeakChoice.lean):
+  the incremental index elects the same definition as a fresh link, for any
+  number of candidates in any order, and an edit leaves the index a fresh one.
+- [MemtagDescriptor](../verification/aeneas/MemtagDescriptor.lean): a tagged
+  global's descriptor reads back, and is refused exactly when the format cannot
+  hold it. [MemtagRun](../verification/aeneas/MemtagRun.lean): the section
+  describes the sorted, distinct globals for any number of them in any order
+  (Kani checked four). It trusts Rust to sort the pairs, which the fork cannot
+  run, so no fault covers the restart after an unsorted global.
+- [SweepSpan](../verification/aeneas/SweepSpan.lean): one step of the merged-string
+  sweep yields the bytes that one interval covers alone, and an atom start is the
+  exact difference if it is aligned and past the plain bytes.
+- [RangeCuts](../verification/aeneas/RangeCuts.lean): the clearing passes call their
+  callback once for each gap between owned ranges, in order, for any number of
+  ranges and any callback (Kani checked three). Coalescing the ranges stays on
+  Kani, because the fork has no model of `Vec::dedup_by`.
+- [ScalarWord](../verification/aeneas/ScalarWord.lean): an x86-64 field repaired in
+  place holds what a fresh link would write there, for any targets, and a record
+  covers the bytes of its relocation type.
+- [RunRestore](../verification/aeneas/RunRestore.lean): a cached compressed debug
+  section unpacks exactly if its bytes are a record, to the bytes which its
+  literals and source references describe, for any number of runs.
+- [AdlerJoin](../verification/aeneas/AdlerJoin.lean): combining two Adler-32
+  checksums gives the checksum of the joined bytes, for any lengths.
+
+Lean models only what the fork declares. If the caller of such a closure reads
+the captured variables afterwards, the generated Lean does not type-check.
+`bald-input-rank` needs `types = ["std.path.PathBuf"]` in the catalog,
+which makes the path type an arbitrary parameter. Do not model `PathBuf` in the
+fork: the CLI proofs define it themselves. Negation without overflow checks is
+supported for Lean only.
+
+A crate that uses `try_fold` needs `exclude = ["core::ops::try_trait::Residual"]`
+in the catalog. That breaks the recursion between `Try` and `Residual`. Aeneas
+ignores destructors, so proofs about `Drop`, as in `bald-atomic-write`, stay on
+Kani.
+
 ### WebAssembly inline operands
 
 `scripts/check-wasm-spelling-aeneas.sh` extracts `flag_only` and `with_value`

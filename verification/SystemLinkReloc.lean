@@ -1,4 +1,5 @@
 import SystemLinkOptions
+import CoreLinkPatch
 
 /-! What each x86-64 relocation means. The psABI letters are
 S the symbol, A the addend, P the field, L the PLT entry, G a GOT slot
@@ -47,9 +48,7 @@ inductive Value where
   | threadOffset
   deriving DecidableEq, Repr
 
-inductive Fit where
-  | wrap | signed | unsigned | either
-  deriving DecidableEq, Repr
+export CoreLink.Patch (Fit)
 
 structure Rule where
   value : Value
@@ -124,39 +123,7 @@ def Value.compute (m : Meaning) (addend : Int) (field : Nat) : Value → Int
   | .templateOffset => m.symbol + addend - m.template
   | .threadOffset => m.symbol + addend - m.thread
 
-def Fit.holds (f : Fit) (width : Nat) (v : Int) : Bool :=
-  let n : Int := 2^(8*width)
-  match f with
-  | .wrap => true
-  | .signed => decide (-n ≤ 2*v ∧ 2*v < n)
-  | .unsigned => decide (0 ≤ v ∧ v < n)
-  | .either => decide (-n ≤ 2*v ∧ v < n)
-
 /-- The unsigned contents of a field. -/
-def Rule.word (r : Rule) (v : Int) : Nat := (v % ((2^(8*r.width) : Nat) : Int)).toNat
-
-/-- Sign extending the stored word gives back the value that the
-instruction needs, whenever the range check passed. -/
-theorem Rule.signed_exact {r : Rule} {v : Int} (kind : r.fit = .signed)
-    (fits : r.fit.holds r.width v = true) :
-    (if 2 * (r.word v : Int) < (2^(8*r.width) : Nat) then (r.word v : Int)
-      else (r.word v : Int) - (2^(8*r.width) : Nat)) = v := by
-  rw [kind] at fits
-  simp only [Fit.holds,decide_eq_true_eq] at fits
-  unfold Rule.word
-  have cast : ((2:Int)^(8*r.width)) = ((2^(8*r.width) : Nat) : Int) := by simp
-  rw [cast] at fits
-  have pos : (0:Int) < ((2^(8*r.width) : Nat) : Int) :=
-    Int.natCast_pos.mpr (Nat.pow_pos (by decide))
-  generalize ((2^(8*r.width) : Nat) : Int) = n at *
-  rw [Int.toNat_of_nonneg (Int.emod_nonneg _ (by omega))]
-  by_cases h : 0 ≤ v
-  · rw [Int.emod_eq_of_lt h (by omega)]
-    split <;> omega
-  · have e : v % n = v+n := by
-      rw [← Int.add_emod_right]
-      exact Int.emod_eq_of_lt (by omega) (by omega)
-    rw [e]
-    split <;> omega
+def Rule.word (r : Rule) (v : Int) : Nat := CoreLink.Patch.word r.width v
 
 end SystemLink

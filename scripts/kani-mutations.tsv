@@ -2,20 +2,12 @@ case	source	harness	before	after	expected assertion
 DRV2	driver-options-trie	lookup_matches_each_grammar_independently	short & !node.2	short	(short & bit != 0) == (joined && !exact && !longer)
 DRV4	eh-frame-rewrite/cfi.rs	mixed_operands_preserve_set_location_offsets	emit(at);	emit(at - 1);	field == (n >= 11).then_some(11)
 DRV5	eh-frame-read	mixed_formats_advance_to_the_terminator_or_fail_once	self.offset = end;	self.offset = total;	b.format() == Format::Dwarf64 && b.offset() == 10 && b.end() == end as usize && it.offset == end as usize
-DRV6	bumpalloc-classes	least_sufficient_bucket	(size + 15) >> 4	(size + 16) >> 4	super::bucket_size(class - 1) < n && n <= size && size <= super::MAGAZINE_LIMIT
-ELF10	arm-a8	thumb_branch_roundtrip	j1 << 13 | j2 << 11	j2 << 13 | j1 << 11	super::decode(word, at) == Some((kind, target))
-ELF3	riscv-encoding	branch_fields_and_reach_match_the_isa	(b11 << 7)	(b11 << 8)	decoded == value
-ELF4	aarch64-memtag	all_descriptor_widths_match_wide_endpoints	uleb(granules - 1, bytes);	uleb(granules, bytes);	granules * 16 == u128::from(size)
-ELF5	aarch64-memtag	late_restart_with_extended_fields_matches_fresh_bytes	            last = 0;	            last = 16;	bytes[at] == 128 + (number % 128) as u8
-ELF6	arm-a8	page_edge_hits_follow_instruction_boundaries	at += if wide { 4 } else { 2 };	at += 2;	actual == expected
-ELF9	elf-loongarch	flags_require_consensus	objabi.max(f & EF_LOONGARCH_OBJABI_MASK)	objabi.min(f & EF_LOONGARCH_OBJABI_MASK)	merged == Ok(bits)
 INIT16	output-build	dense_schedule_matches_serial_section_and_file_order	*slot += 1;	*slot += 0;	at < total && slots[at].is_none()
 INIT16.chunk	output-build	dense_schedule_matches_serial_section_and_file_order	add_counts(base, chunk);	add_counts(base, &chunk[..0]);	base[0] == local[0] && base[1] == local[1]
 INIT16.section	output-build	spans_order_nonempty_sections_by_file_offset	base[section.index()] = cursor;	base[section.index()] = 0;	base[0] == expected[0]
 INIT9	input-cache-io/read_candidate.rs	only_a_complete_candidate_read_is_published	Ok(0) => return None	Ok(0) => return Some(data)	result.is_some() == (delivered >= expected)
 LAY2	layout-dyn-gnu-order	both_scatter_passes_preserve_stable_ranks	(start + offset) as u32	(start + (offset & !1)) as u32	output[rank] == i as u32
 LAY5	script-number	gnu_longest_token_and_value	(2..=run).rev().find	(2..=run).find	got == expected
-LAY7	input-rank	least_monotone_shift	self.next = last.checked_add(2)?;	self.next = last.checked_add(1)?;	result.is_none()
 MAC1	macho-linkedit	three_pieces_tile_the_suffix_or_decline	record(at - base, None, file_end - at);	record(at - base, None, file_end - at - 1);	bounded && hits == 1
 MAC4	macho-incr-exports	terminal_prefix_lookup_follows_only_the_requested_offsets	if next.is_none() && !label.is_empty() && rest.starts_with(label) {	if next.is_none() && !label.is_empty() {	result == expected
 MAC6	macho-unwind	encoded_pointer_width_and_application	sec_addr.wrapping_add(u64::try_from(at).ok()?).wrapping_add_signed(raw)	sec_addr.wrapping_add_signed(raw)	super::read_encoded(&bytes[..n], 1, enc, base) == expected
@@ -23,9 +15,7 @@ MEM2	layout-assign-symbols	optional_records_preserve_order_and_origin	(c * N..((
 MEM6	binary-read/leb128.rs	wide_digits_determine_value_error_and_consumption	shift == 63 && payload > 1	shift == 63 && payload > 2	(unsigned, u - 1) == reference(&bytes[1..], false)
 MEM6.cursor	binary-read/leb128.rs	short_reader_preserves_the_fallback_cursor	fallback(reader)	*position += 1; fallback(reader)	r.pos == 1
 MEM6.signed	binary-read/leb128.rs	wide_digits_determine_value_error_and_consumption	shift == 63 && payload != 0 && payload != 0x7f	shift == 63 && payload > 1 && payload != 0x7f	(signed, s - 1) == reference(&bytes[1..], true)
-MEM9	icf-partition	collisions_preserve_earliest_class	next[i] = *head;	next[i] = u32::MAX;	id as usize == first
 OPT2.width	input-cache-merge-scan	two_section_layout	section.offsets.len() != offsets_len	section.offsets.len() < offsets_len	super::MergeScanEncodePlan::new(&secs).is_none()
-OPT6	input-rank	one_step_per_group_run	input.group == 0 || input.group != group	input.group != group	ranks[i] == base + 1024 * ((i + 1 - joins) as u32)
 PDB1	pdb-msf-write/write.rs	seventeen_pages_follow_free_ordinals	block_size.get() - residue + 1	block_size.get() - residue + 2	u64::from(next) == expected.min(u64::from(u32::MAX))
 PDB1.small	pdb-msf-write/write.rs	sixteen_pages_follow_free_ordinals	blocks.page(*next);	blocks.page(next.saturating_add(1));	p == page(i)
 PE3	pe-pseudo-reloc	only_reserved_ordinals_authorize_wrapping_fields	binary_search_by_key(&site, |entry| entry.input)	binary_search_by_key(&site, |entry| (entry.input.0, entry.input.1, entry.offset as usize))	result == accepted
@@ -53,13 +43,3 @@ ALT1.rename	atomic-write	ordinary_publication_preserves_the_previous_generation_
 ALT1.cleanup	atomic-write	ordinary_publication_preserves_the_previous_generation_on_error	self.disarm();	if false { self.disarm(); }	scratch.get() == if moved { Entry::Reused } else { Entry::Missing }
 ALT1.regular	atomic-write	exchange_or_fallback_publishes_once_and_cleans_up	matches!(regular(), Ok(true))	regular().is_ok()	exchanged == eligible
 ALT1.fallback	atomic-write	exchange_or_fallback_publishes_once_and_cleans_up	exchange(&file).is_ok()	{ exchange(&file)?; true }	renamed == (ready && !swapped)
-ALT3.drain	lto-session-wire	drain_after_first_claim_error	let frame = frame?;	if result.is_err() { break; } let frame = frame?;	read == len
-ALT3.callbacks	lto-session-wire	drain_after_first_claim_error	if result.is_ok() {	if result.is_ok() || result.is_err() {	called == first.map_or(len, |i| i + 1)
-ALT3.error	lto-session-wire	drain_after_first_claim_error	result = claim(frame);	result = claim(frame).or(Ok(()));	result.err() == first
-ALT4.length	debug-compress/store.rs	references_and_literals_restore_exact_bytes	(out.len() == len).then_some(out)	(out.len() <= len).then_some(out)	decoded.is_some() == valid
-ALT4.literal	debug-compress/store.rs	references_and_literals_restore_exact_bytes	out.extend_from_slice(part);	out.extend_from_slice(part); if kind == 0 { *out.last_mut().unwrap() ^= 1; }	bytes[2] == literal
-ALT4.adler	debug-compress	combine_matches_one_adler_step	u64::from(second & 0xffff) + BASE - 1	u64::from(second & 0xffff) + BASE	combined == (low | high << 16)
-ALT5.capacity	pool-policy	automatic_expansion_respects_capacity_and_volume	if capacity < self.widths.wide {	if capacity <= self.widths.wide {	route.is_some() == (cap >= 12 && admitted)
-ALT5.late	pool-policy	automatic_expansion_respects_capacity_and_volume	expanded_units >= self.min_expanded_units	expanded_units > self.min_expanded_units	widen == (units >= 1024 && bytes >= threshold)
-ALT5.budget	pool-policy	fallback_and_explicit_widths_stay_within_budget	(workers > current_workers).then_some(workers)	(workers > current_workers).then_some(workers + 1)	workers <= 4 && workers < wider && wider <= cap
-ALT5.explicit	pool-policy	fallback_and_explicit_widths_stay_within_budget	if requested_workers <= transition_floor {	if requested_workers < transition_floor {	explicit.is_some() == (n >= 64 && cap > if n < 512 { 64 } else { 32 })

@@ -1,5 +1,6 @@
 import SystemLinkResolve
 import SystemLinkFrames
+import CoreLinkLive
 
 /-! The sections that reach the output, in input order. Without
 section collection these are all selected sections. -/
@@ -126,82 +127,93 @@ def implicit (c : Contribution) : Bool :=
     c.name.startsWith ".ctors." || c.name.startsWith ".dtors." ||
     c.name.startsWith ".init_array" || c.name.startsWith ".fini_array"
 
-private abbrev Id' := Nat × Nat
-
+/-- What each section needs, with the sections of all files numbered in
+one sequence. -/
 private structure Graph where
   link : Linkage
-  frames : Array (Array (Nat × Array Frames.Record))
+  /-- The number of the first section of each file. -/
+  bases : Array Nat
+  /-- The file and index of each section. -/
+  origin : Array (Nat × Nat)
   /-- Sections whose name has automatic boundary symbols. -/
-  bounded : HashMap String (List Id')
-  groups : HashMap Id' (List Nat)
-  ordered : HashMap Id' (List Id')
+  bounded : HashMap String (List Nat)
+  /-- Section groups live as a unit, and SHF_LINK_ORDER sections with the
+  one they describe. -/
+  partners : HashMap Nat (List Nat)
+  /-- Exception tables and personality routines that live code needs, as
+  relocations of its unwind records. -/
+  frames : HashMap Nat (List (Nat × Reloc))
 
-private def Graph.targets (g : Graph) (file : Nat) (r : Reloc) : List Id' :=
+private def Graph.targets (g : Graph) (file : Nat) (r : Reloc) : List Nat :=
   let k := g.link.key file r.symbol
   match g.link.place k with
-  | .inside f n _ => [(f,n)]
+  | .inside f n _ => [g.bases[f]!+n]
   | .layout =>
     let name := g.link.name k
     let part := (name.dropPrefix? "__start_").or (name.dropPrefix? "__stop_")
     (part.bind fun s => g.bounded[s.toString]?).getD []
   | _ => []
 
-private partial def mark (g : Graph) (seen : HashSet Id') : List Id' → HashSet Id'
-  | [] => seen
-  | x::rest =>
-    if seen.contains x then mark g seen rest else
-      let c := g.link.source.files[x.1]!.sections[x.2]!
-      let next := c.relocs.toList.flatMap (g.targets x.1)
-      let group := ((g.groups[x]?).getD []).map fun n => (x.1,n)
-      mark g (seen.insert x) (next ++ group ++ (g.ordered[x]?).getD [] ++ rest)
+private def Graph.next (g : Graph) (x : Nat) : List Nat :=
+  let (f,n) := g.origin[x]!
+  let c := g.link.source.files[f]!.sections[n]!
+  c.relocs.toList.flatMap (g.targets f) ++ g.partners.getD x [] ++
+    (g.frames.getD x []).flatMap fun (f,r) => g.targets f r
 
-/-- Live code needs its exception tables and personality routine. -/
-private partial def close (g : Graph) (seen : HashSet Id') (work : List Id') : HashSet Id' := Id.run do
-  let seen := mark g seen work
-  let mut more := []
-  for f in [:g.frames.size] do
-    for (_,rs) in g.frames[f]! do
+/-- Attach the relocations of each frame description and its CIE to the
+code that it describes. -/
+private def Graph.describe (g : Graph) (rows : Array (Array (Nat × Array Frames.Record))) : Graph := Id.run do
+  let mut frames := g.frames
+  for f in [:rows.size] do
+    for (_,rs) in rows[f]! do
       for r in rs do
         let some at_ := r.cie | continue
         let some pc := r.relocs.find? (·.offset == r.start+8) | continue
-        if !(g.targets f pc).any seen.contains then continue
-        let extra := r.relocs ++ ((rs.find? (·.start == at_)).map (·.relocs)).getD #[]
-        more := (extra.toList.flatMap (g.targets f)).filter (!seen.contains ·) ++ more
-  return if more.isEmpty then seen else close g seen more
+        let all := (r.relocs ++ ((rs.find? (·.start == at_)).map (·.relocs)).getD #[]).toList.map (f,·)
+        for x in g.targets f pc do frames := frames.insert x (all ++ frames.getD x [])
+  return {g with frames}
 
 /-- `kept` names globals which must survive collection. -/
 def select (l : Linkage) (gc : Bool) (kept : List Key) : Result (Array Atom) := do
   let r := l.source
   let candidate := fun (f : Nat) (c : Contribution) =>
     c.alloc && !consumed c && !r.dropped[f]!.contains c.index
+  let mut bases := #[]
+  let mut origin := #[]
+  for f in [:r.files.size] do
+    bases := bases.push origin.size
+    for n in [:r.files[f]!.sections.size] do origin := origin.push (f,n)
   let mut frames := #[]
   let mut roots := kept.filterMap fun k =>
     match l.place k with
-    | .inside f n _ => some (f,n)
+    | .inside f n _ => some (bases[f]!+n)
     | _ => none
-  let mut bounded : HashMap String (List Id') := {}
-  let mut groups : HashMap Id' (List Nat) := {}
-  let mut ordered : HashMap Id' (List Id') := {}
+  let mut bounded : HashMap String (List Nat) := {}
+  let mut partners : HashMap Nat (List Nat) := {}
   for f in [:r.files.size] do
     let file := r.files[f]!
+    let base := bases[f]!
     let mut rows := #[]
     for c in file.sections do
       if !candidate f c then continue
       if Frames.named c then
         rows := rows.push (c.index,← (Frames.records c).mapError fun e => s!"{file.path}: {e}")
       else
-        if implicit c then roots := (f,c.index) :: roots
-        if Resolved.identifier c.name then
-          bounded := bounded.insert c.name ((f,c.index) :: bounded.getD c.name [])
+        let x := base+c.index
+        if implicit c then roots := x :: roots
+        if Resolved.identifier c.name then bounded := bounded.insert c.name (x :: bounded.getD c.name [])
         if c.flags &&& 0x80 != 0 then
-          ordered := ordered.insert (f,c.link) ((f,c.index) :: ordered.getD (f,c.link) [])
+          partners := partners.insert (base+c.link) (x :: partners.getD (base+c.link) [])
     frames := frames.push rows
     for g in file.groups do
-      for n in g do groups := groups.insert (f,n) g
-  let graph : Graph := ⟨l,frames,bounded,groups,ordered⟩
-  let live := if gc then close graph {} roots else {}
+      let g := g.map (base+·)
+      for x in g do partners := partners.insert x (g ++ partners.getD x [])
+  let live := if gc then
+      let graph := Graph.describe ⟨l,bases,origin,bounded,partners,{}⟩ frames
+      (CoreLink.Live.needed origin.size graph.next roots).toArray
+    else Array.replicate origin.size true
   let present := fun (f : Nat) (n : Nat) =>
-    candidate f r.files[f]!.sections[n]! && (!gc || live.contains (f,n))
+    candidate f r.files[f]!.sections[n]! && live[bases[f]!+n]!
   let mut out := #[]
   for f in [:r.files.size] do
     let file := r.files[f]!

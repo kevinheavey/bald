@@ -14,7 +14,8 @@ elf-replace applyX86 apply::apply::{promoted_const}
 elf-replace-image +eligible bald_elf_replace_image::eligible
 elf-replace-image +globals Image*}::globals
 elf-replace-image +ambiguous globals::{impl * for *::{closure*}<*>}::call_once @*seen = None
-input-cache-format +loadSize CacheHeader}::decode
+input-cache-format +loadWhole CacheHeader}::decode
+input-cache-format +loadSize CacheHeader}::decode_prefix
 input-cache-format +saveSize CacheHeader}::encode_into
 input-cache-format +prefixSize CacheHeader}::encode_prefix
 input-cache-format +sizeByte HEADER_SIZE_RELOCATIONS

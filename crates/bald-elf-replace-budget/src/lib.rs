@@ -49,17 +49,3 @@ pub fn sooner(bytes: usize, size: usize, rustc: impl FnOnce() -> bool) -> Result
         None => Ok(()),
     }
 }
-
-#[cfg(kani)]
-#[kani::proof]
-fn lazy_budget_keeps_the_same_limit_and_skips_irrelevant_driver_scans() {
-    let (amount, native, rust, is_rust): (u64, u64, u64, bool) = kani::any();
-    let mut scanned = false;
-    let found = exceeded(amount, native, rust, || {
-        scanned = true;
-        is_rust
-    });
-    let limit = if is_rust { rust } else { native };
-    assert!(found == (amount > limit).then_some(limit));
-    assert!(!scanned || native != rust && (amount > native || amount > rust));
-}

@@ -16,7 +16,7 @@ structure Site (l : RelocationLayout) (o : ObjectFile) (sec : SectionId) : Prop 
   shared : l.shared = false
   lld : l.lld = false
   dynamic : l.dynamic = none
-  empty : l.deletions.map.size = 0
+  empty : l.deletions.map.entries = []
   header : ∃ h, o.sections.val[(index sec).val]? = some h
 
 private theorem allocated : bald_elf_types.SHF_ALLOC = ok 2#u64 := by
@@ -36,8 +36,6 @@ theorem below {a b : Std.Usize} (lt : a < b) : Usize.checked_sub a b = none := b
     simp at lt
     omega
 
-variable [op : Calls]
-
 theorem noLoader {ds : Deletions} {fs : Slice ObjectFile} (alloc : Bool)
     (read : bald_reloc.symbol_size fs o r id (some ds) = ok z) :
     bald_reloc.size_in_place fs o r none ds alloc id = ok (some z) := by
@@ -55,17 +53,14 @@ theorem localSite (s : Site l o sec) (hit : Entry o id z) (lt : index id.sym < o
     found,allocated,s.arch,family,SymbolId.impl.index,sub,s.dynamic,
     core.option.Option.as_ref,core.option.Option.map,lift,noLoader _ read]
 
-omit op in
 private theorem dynamicFlag : bald_reloc_scan.GF_DYNAMIC = ok 8#u8 := by
   unfold bald_reloc_scan.GF_DYNAMIC
   rfl
 
-omit op in
 private theorem baseFlag : bald_reloc_scan.GF_BASE_REL = ok 4#u8 := by
   unfold bald_reloc_scan.GF_BASE_REL
   rfl
 
-omit op in
 private theorem staticFlag : bald_reloc_scan.GF_STATIC_SIZE = ok 64#u8 := by
   unfold bald_reloc_scan.GF_STATIC_SIZE
   rfl
@@ -98,10 +93,10 @@ theorem globalSite {gi : GlobalId} {g : Global}
 /-- The data used by SIZE relocations. The evidence is about table
 entries and their IDs. It does not assume the result of either Rust
 size function. -/
-inductive Tables [ops : Calls] (l : RelocationLayout) (o : ObjectFile) (r : Resolution)
+inductive Tables (l : RelocationLayout) (o : ObjectFile) (r : Resolution)
     (id : InputSymbolId) (z : Std.U64) : Prop
   | fromLocal : index id.sym < o.first_global → Entry o id z → Tables l o r id z
-  | fromGlobal {gi g} : Row o r id gi g → @Winner ops l.files r gi g.def z →
+  | fromGlobal {gi g} : Row o r id gi g → Winner l.files r gi g.def z →
       r.defsym_aliases.val = [] → Ordinary l gi → Tables l o r id z
 
 theorem selected (s : Site l o sec) (tables : Tables l o r id z) :

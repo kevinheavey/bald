@@ -41,7 +41,7 @@ This is the only roadmap for the Lean linker. To start a session, say
 
 Push small, tested commits directly to `main` unless your session was told
 to use a branch. If `main` moves, rebase, rerun the checks and push
-normally. Never force-push. Streams 12 and up [use branches](#rules-for-these-streams).
+normally. Never force-push. Streams 12 and up [have more rules](#rules-for-these-streams).
 
 ## Streams at a glance
 
@@ -52,7 +52,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | **Finish the linker** | | |
 | [1](#stream-1-one-linker) | One command and one pipeline that compiler drivers can call | Now |
 | [2](#stream-2-static-elf) | Static glibc programs | Finished |
-| [3](#stream-3-x86-64-pic) | Every x86-64 relocation, static PIE with libc | Now |
+| [3](#stream-3-x86-64-pic) | Every x86-64 relocation, static PIE with libc | Finished |
 | [4](#stream-4-dynamic-linking) | Dynamic programs against real shared libraries | Finished |
 | [5](#stream-5-tls-and-language-runtimes) | Ordinary C++ and Rust programs | Finished |
 | [6](#stream-6-output-options) | Debug info, symbol tables, `-r` and common options | Now |
@@ -63,7 +63,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [10](#stream-10-rust-equivalence) | Fresh Bald links match the reference | After 1 to 3 settle |
 | [11](#stream-11-incremental-equivalence) | Incremental Bald links match the reference | After 10 |
 | **Other formats** | | |
-| [12](#stream-12-shared-core) | Code that every format imports | Now |
+| [12](#stream-12-shared-core) | Code that every format imports | Finished |
 | [13](#stream-13-integration) | Merge the format streams and keep CI passing | Now |
 | [14 to 19](#pecoff-streams-14-to-19) | Parts of the PE/COFF linker | Now, all at once. 19 is finished |
 | [20 to 25](#webassembly-streams-20-to-25) | Parts of the WebAssembly linker | Now, all at once |
@@ -121,16 +121,12 @@ takes the files, libraries and search paths that `gcc -static` or
 
 Own [x86-64 GOT addressing](link-pic.md), relaxation and TLS code sequences.
 
-**Now:** shared GOT slots, relaxation, RELR and freestanding static PIE.
-Every TLS access model relaxes to local-exec. [System links](system-link.md#static-pie)
-take the `gcc -static-pie` command, and CI runs C and C++ programs linked that way.
-
-**Next**
-- Audit independently linked static PIEs with TLS or unwind tables. Only
-  `--check` works for them today.
-
-**Done when** a `gcc -static-pie` program runs, and every x86-64 relocation
-Bald accepts is either supported or [listed with a reason](link-pic.md#relocation-codes).
+**Finished.** Every x86-64 relocation Bald accepts is supported or
+[listed with a reason](link-pic.md#relocation-codes), and every TLS access model
+relaxes to local-exec. [System links](system-link.md#static-pie) take the
+`gcc -static-pie` command, and CI runs C and C++ programs linked that way.
+`--audit` accepts [static PIEs with TLS and unwind tables](link-pic.md#audit-external-tls-and-unwind-tables)
+from GNU ld, LLD and Bald.
 
 ## Stream 4: Dynamic linking
 
@@ -296,9 +292,8 @@ the rest, only shared types exist, in `CoreLink.lean`, `PeLink*.lean`,
 `WasmLink*.lean` and `MachoLink*.lean` under `verification/`. The other input types
 were tried on 2026-12-22 with throwaway readers on Clang 18 objects: PE for
 x64, ARM64 and i386, Mach-O for arm64 and x86-64, and wasm32 and wasm64.
-Counts of sections, symbols and relocations matched LLVM's tools. The
-output types (`*View.lean`) and the resolution types in `CoreLink.lean` have
-only been compiled. Expect to correct them.
+Counts of sections, symbols and relocations matched LLVM's tools. Some
+output types (`*View.lean`) have only been compiled. Expect to correct them.
 
 ### Rules for these streams
 
@@ -314,10 +309,10 @@ only been compiled. Expect to correct them.
 - **Types have one owner.** The first stream listed with a type changes it.
   Others use a local workaround and describe the change they need in
   their commit message. Adding a field is cheap now, so ask early.
-- **Use branches.** Push to the branch your session was given, or to
-  `lean/stream-N`. End each commit message with a line `Stream: N`. Every pushed commit
-  must pass `scripts/check-lean-formats.py --format F` and be ready to merge.
-  Only stream 13 pushes this work to `main`. Merge `main` into your branch often.
+- **Mark your commits.** End each commit message with a line `Stream: N`. Push to `main`
+  if your session was told to, otherwise to its own branch or `lean/stream-N`, which
+  stream 13 merges. Every pushed commit must pass
+  `scripts/check-lean-formats.py --format F` on top of the latest `main`.
 - **Use the check's linkers.** It gives each test `LLD_DIR` and `BALD_DIR`,
   with both linkers under the same names. Its opening comment explains how. The `formats`
   job in `.github/workflows/kani.yml` lists the packages and Rust targets that CI has.
@@ -331,37 +326,25 @@ only been compiled. Expect to correct them.
 Own `CoreLink*`. Move general code out of the ELF system linker into the
 core, with ELF as its first user.
 
-**Now:** [the core](lean-link-core.md) has byte readers, names, file access,
-archives and a few types. Archive members are selected by both `LinkResolve`
-and `SystemLinkResolve`.
-
-**Next**, in this order, since other streams wait for the first items
-- Symbol resolution over `Summary` and `Join`: the global table and the
-  archive search loop. Keep ELF visibility, versions and shared libraries
-  in ELF modules.
-- Live code: a worklist over any numbering of pieces and references.
-- Fixups and layout: patch fields into contents, align, and check that
-  ranges are apart, with proofs that other bytes are copied unchanged.
-- Response files and command line splitting.
-
-Streams 1 to 6 edit the same ELF files. Read their recent commits first and move one
-piece per commit. The ELF tests and proofs must pass after each one.
-
-**Done when** the ELF system linker and one other format use every core
-module, and no core module mentions a format.
+**Finished.** [The core](lean-link-core.md) has names, file access, archives, the
+table of global names, the archive search loop, live code, layout, patching and
+response files. The ELF system linker uses all of it, and so does
+[a small PE link](link-pe.md#choosing-definitions-and-live-sections) that is
+compared with LLD and run. Reopen this stream when stream 13 finds the same code
+in two formats.
 
 ### Stream 13: Integration
 
 Own the merges, `scripts/check-lean-formats.py` and the `formats` job in
 `.github/workflows/kani.yml`. Write no linker features.
 
-- Look for new commits on the streams' branches, whatever they are called:
-  fetch all branches, then `git log --remotes --not origin/main --grep='^Stream: '`.
-  Merge each into `main`
+- Run the full check on what streams push to `main`. For commits on branches, fetch all
+  of them, then `git log --remotes --not origin/main --grep='^Stream: '`. Merge each
   after the full check passes on the result. Return a broken one to its
   stream with the error, and fix only small conflicts.
+- Run the check with CI's version of Node and all of its packages, since some tests do less without them.
 - Add the packages that tests ask for to the CI job. It has Clang, the pinned LLD,
-  MinGW, Wine, WASI libraries, Node and Rust targets, but no macOS runner.
+  MinGW, Wine, WASI libraries, Node and Rust targets. `macho-programs.yml` runs Mach-O programs on a Mac.
 - Look for the same code in two formats and send it to stream 12.
 - Settle type changes that affect several streams.
 
@@ -384,7 +367,7 @@ Own the merges, `scripts/check-lean-formats.py` and the `formats` job in
 | --- | --- | --- | --- |
 | 20 Reader | `WasmLinkModule`, `WasmLinkInput`, `WasmLinkRead*` | **Finished.** [Reads](link-wasm.md#reading-files) object files, shared modules and finished modules | All of wasi-libc and Rust's wasm32 libraries read as `llvm-readobj` reads them |
 | 21 Validity | `WasmLinkValid*` | **Finished.** [A checker](link-wasm.md#checking-validity) proved to accept exactly the valid modules, for all but garbage collection | A proved check agrees with Node on LLD and Bald modules and on damaged ones |
-| 22 Meaning | `WasmLinkMeaning*` | State what a link must preserve: each body equals its input except at relocated fields, which refer to the chosen definition | It accepts LLD and Bald links given their inputs, and rejects a call of the right type to the wrong function |
+| 22 Meaning | `WasmLinkMeaning*` | [What a link preserves](wasm-link-meaning.md), with a proved checker that takes the arguments of `wasm-ld` | **Finished.** It accepts LLD and Bald links given their inputs, and rejects a call of the right type to the wrong function |
 | 23 Relocations | `WasmLinkReloc*` | [Formula, range and encoding](link-wasm-reloc.md) of all 28 R_WASM types | Finished |
 | 24 Tables | `WasmLinkTables*` | **Finished.** [Writers and readers](link-wasm.md#writing-tables) of every module section, `name` and `dylink.0`, and merging of types. Its `decode` also reads modules from other linkers, so 20 to 22 can use it | Decoding each written table is proved to give back its contents |
 | 25 Programs | `wasm_link_programs*` | **Finished.** [The corpus](link-wasm.md#programs) records `clang` and `rustc` commands, links with LLD and Bald, and runs in Node | A corpus from freestanding C to WASI, C++, Rust and threads, with output compared |
@@ -409,7 +392,8 @@ One session per format joins the finished parts: 32 is PE for x64, 33 is
 wasm32 and 34 is Mach-O for arm64. Each owns `PeLink*`, `WasmLink*` or
 `MachoLink*` names that no other stream lists. Start with PE, which will show where
 the core still assumes ELF. Do resolution, live code, layout and writing
-in that order. State the meaning of a successful link and prove that the linker's
+in that order. For PE, `PeLinkResolve` and `PeLinkLive` already do the first two. State
+the meaning of a successful link and prove that the linker's
 own check implies it.
 
 **Done when** the C programs of the format's corpus link from the exact driver

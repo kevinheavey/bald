@@ -34,7 +34,7 @@ def symbols(path):
     result = {}
     for row in run("nm", "-n", path).splitlines():
         columns = row.split()
-        if len(columns) == 2 and columns[0] in {"v", "w"}:
+        if len(columns) == 2 and columns[0] in {"U", "v", "w"}:
             continue
         value, kind, name = columns
         result[name] = (int(value, 16), kind)

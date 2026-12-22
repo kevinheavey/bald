@@ -555,27 +555,3 @@ impl<'a> Bindings<'a> {
         Ok(())
     }
 }
-
-#[cfg(kani)]
-#[kani::proof]
-fn first_weak_or_unique_strong() {
-    let (a, b, c): (bool, bool, bool) = kani::any();
-    let def = |file, strong| Definition { file, row: file + 1, strong };
-    let first = select(None, def(0, a)).unwrap();
-    let result = select(Some(first), def(1, b)).and_then(|d| select(Some(d), def(2, c)));
-    let count = u8::from(a) + u8::from(b) + u8::from(c);
-    assert!(result.is_none() == (count > 1));
-    if let Some(d) = result {
-        let winner = if c {
-            2
-        } else if b {
-            1
-        } else {
-            0
-        };
-        assert!(d.file == winner && d.row == winner + 1 && d.strong == (count == 1));
-        kani::cover!(count == 0, "three weak definitions use the first");
-        kani::cover!(c, "last strong overrides weak");
-    }
-    kani::cover!(result.is_none(), "multiple strong definitions rejected");
-}

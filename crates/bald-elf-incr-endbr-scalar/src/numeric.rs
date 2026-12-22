@@ -78,8 +78,6 @@ impl TargetDelta {
     }
 }
 
-#[cfg(kani)]
-mod proofs;
 #[test]
 fn wide_delta_uses_both_addends_before_narrowing() {
     let old = super::BoundTarget { address: 0, addend: i64::MIN };

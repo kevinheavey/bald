@@ -54,7 +54,7 @@ theorem scalarChecked (s : Buffer) (i : Std.Usize) (symbol : Std.U64) (a : Std.I
 /-- This is the dispatch at a scalar-eligible site. The outer Rust loop
 decides eligibility for the section. Both the kind test and the write
 are generated from its Rust helpers. -/
-def scalarOrApply [Direct.Calls] (s : Buffer) (i : Direct.ApplyInput) : Result Response := do
+def scalarOrApply (s : Buffer) (i : Direct.ApplyInput) : Result Response := do
   let fast ← bald_output_apply.scalar.handles i.rtype i.symbol i.branch_routes.isSome
   if fast then scalarWrite s i.off i.symbol i.addend i.place
   else Direct.apply false s i
@@ -68,7 +68,7 @@ theorem handles (k : Kind) (symbol : Std.I64) (routed : Bool) :
   split <;> simp_all
 
 /-- The fast path and fallback agree even on bounds and range failures. -/
-theorem scalar_agrees [Direct.Calls] {k : Kind} {i : Direct.ApplyInput}
+theorem scalar_agrees {k : Kind} {i : Direct.ApplyInput}
     {base off : Std.U64} {t : bald_elf_replace_reloc.Target} {n : Std.U32}
     (h : Static k i base off t n) (ordinary : WordField k) (s : Buffer)
     (small : s.val.length + 8 ≤ Std.Usize.max) :
