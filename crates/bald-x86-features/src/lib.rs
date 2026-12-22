@@ -16,7 +16,8 @@ fn leaf_one_ecx() -> u32 {
     static FEATURES: bald_par::Once<u32> = bald_par::Once::new();
     // Older GNU SDKs lack the public cache API. CPUID leaf 1 and OS-managed
     // XMM state are baseline x86-64 facilities; only query this leaf once.
-    *FEATURES.get_or_init(|| std::arch::x86_64::__cpuid(1).ecx)
+    // Miri has no CPUID, so it runs the portable code.
+    *FEATURES.get_or_init(|| if cfg!(miri) { 0 } else { std::arch::x86_64::__cpuid(1).ecx })
 }
 
 /// AES needs baseline XMM state, rather than AVX extended OS register state.
