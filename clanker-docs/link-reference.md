@@ -2958,8 +2958,14 @@ placements from the entry and relocation graph alone.
    with any placement slice per selected file. At zero the Rust
    [global loop](../verification/aeneas/LinkEagerRows.lean) can set
    the import and discard bits independently. The [array proof](../verification/aeneas/LinkEagerArrays.lean)
-   starts with the same local prefix as before and loads the physical
-   file by its compact ID. It checks every address and flag byte,
+   starts with zeroed slots and runs [the local loop](../verification/aeneas/LinkLocalPrefix.lean).
+   It reads the parsed object and a one-file view of its
+   [placements](../verification/aeneas/LinkLocalCells.lean), with
+   dropped cells for discarded sections on a fresh link. Each
+   [Rust visitor call](../verification/aeneas/LinkLocalVisit.lean)
+   supplies the local address, including the null symbol. The global
+   loop then loads the physical file by its compact ID. The proof
+   checks every address and flag byte,
    including unused slots. The [translated merge reader](../verification/aeneas/LinkEagerInput.lean)
    can fetch each completed value directly.
 
@@ -2972,8 +2978,8 @@ placements from the entry and relocation graph alone.
    storage check. [The result](../verification/aeneas/LinkEagerImage.lean)
    covers a fresh link and successful ordinary and stripped audits.
    The LLD result keeps the static GNU dispatch profile and assumes
-   no GNU unique rows. The local visitor and the projection between
-   the separately translated Rust type families remain model code.
+   no GNU unique rows. The projection between the separately
+   translated Rust type families remains model code.
 
    For a [legacy callback list](../verification/aeneas/LinkLegacyCopy.lean),
    copying reverses whole words. The [translated Rust offset](../verification/aeneas/LinkLegacyOffset.lean)

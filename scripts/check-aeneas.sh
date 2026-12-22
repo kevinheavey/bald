@@ -609,7 +609,8 @@ target_check() (
         GlobalFast/{TypesExternal,Types,FunsExternal,Funs}
         Contribution OutputIndex LinkNativeAlign LinkNativeCursor LinkNativeGroup LinkNativeOutput
         LinkNativeRun LinkNativeLoads LinkNativeMap LinkNativeSections
-        LinkLocalLookup LinkLocalAbsolute LinkLocalCases LinkLocalRead LinkLocalPhysical LinkLocalTable LinkLocalFind
+        LinkLocalLookup LinkLocalAbsolute LinkLocalCases LinkLocalRead LinkLocalPhysical LinkLocalTable
+        LinkLocalCells LinkLocalFind LinkLocalVisit LinkLocalPrefix
         LinkSlotLookup LinkSlotMask LinkSlotRefines LinkSlotContext LinkSlotBase LinkSlotWrites LinkSlotArrays
         LinkSlotPrefix LinkSlotVisitor LinkSlotIter LinkSlotLoop LinkSlotRows LinkSlotSingle LinkSlotInput
         MarkHot MarkMask KeyNumbers LinkKeyRank LinkKeyLookup LinkKeyRebase LinkKeyChoice LinkKeyAccept LinkKeyRows
