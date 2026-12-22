@@ -54,7 +54,7 @@ theorem delivered (mode : GlobalValue.Mode) (l : Layout) (weak : Bool)
     obtain ⟨id,fields,run⟩ := from_id mode l ready fits win physical
     rw [fields,deliver,run,expected]
   | common size align =>
-    let d := Common.defn ⟨k,[],size,align⟩
+    let d := Common.defn ⟨k,[],size,align,false⟩
     have sec : d.sectionId % LinkIndex.stride = inputCommon :=
       (LinkIndex.split (i := k) (s := inputCommon) (by decide)).2
     have raw : Winning.physical d = false := by simp [Winning.physical,sec]
