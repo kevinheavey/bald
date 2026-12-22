@@ -16,7 +16,7 @@ set_option maxHeartbeats 4000000
 -- Check that the selected callback and promoted constant belong together,
 -- even if adding another closure in prepare changes both paths.
 def linked (caller callback : Table) : Bool := Id.run do
-  let some (.construct ty none _) := at? caller 349 "_578" | return false
+  let some (.construct ty none _) := at? caller 349 "_579" | return false
   let some (.use (.read name .other)) := at? callback 3 "_9" | return false
   let stem := String.ofList (ty.toList.takeWhile (· != '<'))
   let promoted := stem ++ "::{promoted_const}"
@@ -24,17 +24,17 @@ def linked (caller callback : Table) : Bool := Id.run do
   return names.contains promoted && (promoted ++ "<").toList.isPrefixOf name.toList &&
     names.any (Observe.callsOnce stem) &&
     Observe.writes caller [
-      (349,"_579",.other "&(*_7.image)"),(349,"_580",.other "&_7.lld"),
-      (349,"_578",.construct ty none [.move "_579" .other,.move "_580" .other]),
-      (349,"_562",.call "core::option::{core::option::Option<T>}::filter"
-        [.move "_563" .other,.move "_578" .other]),
-      (350,"_583",.other "&_562"),
-      (350,"_582",.call "core::option::{core::option::Option<T>}::is_some" [.move "_583" .other]),
-      (351,"_584",.use (.copy "_7.lld" .bool)),
-      (351,"_585",.use (.copy "(*_7.image).magic" .other)),
-      (351,"_586",.use (.copy "(*_7.image).headerless" .bool)),
-      (351,"_581",.call "bald_layout_segments::has_phdr_header"
-        [.move "_582" .bool,.move "_584" .bool,.move "_585" .other,.move "_586" .bool])] &&
+      (349,"_580",.other "&(*_7.image)"),(349,"_581",.other "&_7.lld"),
+      (349,"_579",.construct ty none [.move "_580" .other,.move "_581" .other]),
+      (349,"_563",.call "core::option::{core::option::Option<T>}::filter"
+        [.move "_564" .other,.move "_579" .other]),
+      (350,"_584",.other "&_563"),
+      (350,"_583",.call "core::option::{core::option::Option<T>}::is_some" [.move "_584" .other]),
+      (351,"_585",.use (.copy "_7.lld" .bool)),
+      (351,"_586",.use (.copy "(*_7.image).magic" .other)),
+      (351,"_587",.use (.copy "(*_7.image).headerless" .bool)),
+      (351,"_582",.call "bald_layout_segments::has_phdr_header"
+        [.move "_583" .bool,.move "_585" .bool,.move "_586" .other,.move "_587" .bool])] &&
     Observe.writes callback [
       (3,"_7",.other "&(*_1._0).magic"),(3,"_8",.other "&(*_9)"),
       (3,"_5",.call "bald_args_elf::{impl core::cmp::PartialEq<bald_args_elf::Magic> for bald_args_elf::Magic}::eq"
