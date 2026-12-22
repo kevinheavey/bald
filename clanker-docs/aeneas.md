@@ -99,7 +99,7 @@ The suite replaced thirteen Kani harnesses:
 - [ReachPc32](../verification/aeneas/ReachPc32.lean): the PC32 calculation.
 
 `bald-input-rank`, `bald-elf-arm-pc` and `bald-riscv-eflags` translate and
-type-check in both builds since the pin moved to `8fbac1b1`, but nobody has
+type-check in both builds since the pin moved to `d3e159ba`, but nobody has
 proved them yet, so they keep their Kani proofs. `scan_ranks` needed two fixes
 in the fork: ending one region no longer re-opens an unrelated sibling region,
 and closures that capture mutable borrows now fit the `FnMut` model. Extract
@@ -108,8 +108,10 @@ and closures that capture mutable borrows now fit the `FnMut` model. Extract
 
 Lean models only what the fork declares. If the caller of such a closure reads
 the captured variables afterwards, the generated Lean does not type-check.
-The fork's `PathBuf` model has no operations: it only allows types that contain
-a path. Negation without overflow checks is supported for Lean only.
+`bald-input-rank` also needs `types = ["std.path.PathBuf"]` in the catalog,
+which makes the path type an arbitrary parameter. Do not model `PathBuf` in the
+fork: the CLI proofs define it themselves. Negation without overflow checks is
+supported for Lean only.
 
 ### WebAssembly inline operands
 

@@ -42,7 +42,7 @@ def catalog():
     if reader.fieldnames != FIELDS or len({row["case"] for row in rows}) != len(rows):
         raise ValueError(f"unexpected columns or duplicate cases in {MUTATIONS.name}")
     for name, crate in crates.items():
-        if set(crate) - {"include"} != {"roots", "cases", "modules"}:
+        if set(crate) - {"include", "types"} != {"roots", "cases", "modules"}:
             raise ValueError(f"unexpected keys for {name}")
         if not any(row["crate"] == name for row in rows):
             raise ValueError(f"no mutation for {name}")
@@ -74,6 +74,26 @@ def dependencies(target, modules):
                 needed.add(name)
                 todo.append(name)
     return [name for name in modules if name in needed]
+
+
+def bind_types(path, types):
+    """Make undeclared foreign types arbitrary parameters of the translation."""
+    if not types:
+        return
+    text = path.read_text()
+    fields = []
+    for i, name in enumerate(types):
+        axiom = f"\naxiom {name} : Type\n"
+        if text.count(axiom) != 1:
+            raise ValueError(f"expected one undeclared type {name} in {path.name}")
+        text = text.replace(axiom, f"\nabbrev {name} := Foreign.type{i}\n")
+        fields.append(f"  type{i} : Type\n")
+    parameters = ("class Foreign (model : outParam Type) where\n" + "".join(fields)
+                  + "variable {σ : Type} [Foreign σ]\n")
+    text, count = re.subn(r"^namespace .*\n", lambda match: match[0] + parameters, text, count=1, flags=re.M)
+    if count != 1:
+        raise ValueError(f"no namespace in {path.name}")
+    path.write_text(text)
 
 
 class Mode:
@@ -118,6 +138,7 @@ class Mode:
         self.run(cwd, self.tools["aeneas"], "-backend", "lean", "-all-computable", "-no-progress-bar",
                  "-sequential", "-abort-on-error", "-strict-joins", "-filter-trait-methods", "-dest", ".", f"{stem}.llbc")
         module = generated_name(name)
+        bind_types(cwd / f"{module}.lean", crate.get("types", []))
         if FORBIDDEN.search((cwd / f"{module}.lean").read_text()):
             raise ValueError(f"unexpected external definition in {module}")
         self.lean(cwd, module)
