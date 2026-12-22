@@ -124,6 +124,42 @@ fn align_padding_under_a_wide_subalign_below_the_input_alignment() {
     }
 }
 
+/// An `--incremental` slot can keep its place while the code in it shrinks,
+/// so an earlier call target moves away from a later call: the tail call
+/// is short only where it still reaches.
+#[test]
+fn riscv_incremental_slots_hold_back_an_earlier_target_that_moves() {
+    let dir = &scratch_dir();
+    let caller = assemble(
+        dir,
+        "riscv64",
+        "+c,+relax",
+        "caller",
+        ".globl last, back\nlast: tail f\nback: li a7, 93\n li a0, 7\n ecall\n",
+    );
+    for (calls, fill) in [(162, 1370), (163, 1360), (163, 1366), (164, 1350), (10, 1000)] {
+        let callee = assemble(
+            dir,
+            "riscv64",
+            "+c,+relax",
+            &format!("callee-{calls}-{fill}"),
+            &format!(
+                ".globl _start, f\n_start:\n.rept {calls}\n call g\n.endr\n tail last\n.zero {fill}\n\
+                 g: ret\nf: tail back\n"
+            ),
+        );
+        for personality in ["ld", "ld.lld"] {
+            let output = dir.join(format!("{calls}-{fill}-{personality}"));
+            let paths = [&callee, &caller, &output].map(|path| path.to_str().unwrap());
+            linked(dir, personality, &["--incremental", paths[0], paths[1], "-o", paths[2]]);
+            let code = disassemble(&output);
+            let call = code.split("<last>:").nth(1).unwrap().lines().nth(1).unwrap().to_owned();
+            let target = format!("{:#x} <f>", symbol(&output, "f"));
+            assert!(call.contains(&target), "{calls}-{fill} {personality}: {call} is not to {target}");
+        }
+    }
+}
+
 fn disassemble(image: &Path) -> String {
     let out = Command::new("llvm-objdump").args(["-d", "--no-show-raw-insn"]).arg(image).checked_output();
     String::from_utf8(out.stdout).unwrap()
