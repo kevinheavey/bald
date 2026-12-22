@@ -2686,6 +2686,15 @@ enter the reconstruction proof.
    decision independent of the incoming global. Missing weak names
    resolve to zero. Missing strong names stay unresolved.
 
+   The [physical selector proof](../verification/aeneas/LinkEagerCorrect.lean)
+   covers every live reference and shows when weak and strong uses can
+   share an ID. The [whole-link theorem](../verification/aeneas/LinkEagerPhysical.lean)
+   uses these decisions at every global slot. This removes the separate
+   2⁶⁴ bound on the flattened list of candidate definitions. The file,
+   symbol, name and shard limits of the native tables still apply.
+   The same proof covers ordinary LLD names and the ordinary and stripped
+   output audits.
+
    [Whole-link numbering](../verification/aeneas/LinkBatchShards.lean)
    shares this allocation across every initialized contribution in a
    fresh link. [The input proof](../verification/aeneas/LinkBatchInputs.lean)

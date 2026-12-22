@@ -26,6 +26,21 @@ structure ScannedImage (ws : List Keys.Work) (old : Keys.Bases) (route : Router)
 variable {r : Request} {j : Job} {l : Layout} {out : ByteArray}
     {ws : List Keys.Work} {old : Keys.Bases} {route : Router}
 
+theorem scanned_for (ready : prepare r = .ok j)
+    (image : Implements j l out) (host : InCore r)
+    (partition : Partition ws old) (reg : Registered route (ws.map Keys.Work.shard) r j)
+    {run : SelectorFn} (pick : correct run j l) (queries : CompatibleQueries run j l) :
+    ScannedImage ws old route run r j l out := by
+  constructor
+  · apply (all_parts ready image host pick).numbered partition
+    intro ms archive p mem data idx b f sec src
+    exact (reg.file host queries archive mem data src).1
+  · intro ms archive p mem data idx b f sec src
+    refine ⟨scan_labels host archive src route,?_⟩
+    intro g s read id hit
+    apply read.fields _ hit
+    exact (reg.file host queries archive mem data src).2
+
 theorem scanned_with (mode : GlobalValue.Mode) (ready : prepare r = .ok j)
     (image : Implements j l out) (host : InCore r) (small : (catalog j).length ≤ 2^64)
     (partition : Partition ws old) (reg : Registered route (ws.map Keys.Work.shard) r j)
@@ -43,17 +58,10 @@ theorem scanned_with (mode : GlobalValue.Mode) (ready : prepare r = .ok j)
     unfold Equivalent decision
     rw [same]
     rfl
-  constructor
-  · apply (all_parts ready image host pick).numbered partition
-    intro ms archive p mem data idx b f sec src
-    rw [eq]
-    exact (reg.file ready image host (masked host.inMemory) assign archive mem data src).1
-  · intro ms archive p mem data idx b f sec src
-    refine ⟨scan_labels host archive src route,?_⟩
-    intro g s read id hit
-    apply read.fields _ hit
-    rw [eq]
-    exact (reg.file ready image host (masked host.inMemory) assign archive mem data src).2
+  apply scanned_for ready image host partition reg pick
+  intro k u v allowed
+  rw [eq]
+  exact fun g => (same_destination_iff ready image (masked host.inMemory) assign k u v g).mpr allowed
 
 theorem scanned (mode : GlobalValue.Mode) (ready : prepare r = .ok j)
     (image : Implements j l out) (host : InCore r) (small : (catalog j).length ≤ 2^64)
