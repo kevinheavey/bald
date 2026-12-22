@@ -246,9 +246,34 @@ pub fn prune_eh_frame(
         }
         out.extend_from_slice(&bytes[tail..]);
 
-        // A SUBTRACTOR field (`func - .` against the section-start label)
-        // stores -(its offset within the section), so moving the entry must
-        // move that addend with it.
+        // Where a label in this section goes: along with its entry, or to the
+        // one that follows a dropped entry. The section's start stays put.
+        let (old_size, new_size) = (bytes.len() as u64, out.len() as u64);
+        let relocated = |value: u64| -> Option<u64> {
+            let offset = value.checked_sub(eh_addr).filter(|&offset| offset != 0 && offset <= old_size)?;
+            let k = entries.partition_point(|&(_, end, _)| end as u64 <= offset);
+            Some(
+                eh_addr
+                    + entries.get(k).map_or(new_size, |&(start, _, _)| {
+                        moved[k] as u64 + if keep[k] { offset - start as u64 } else { 0 }
+                    }),
+            )
+        };
+        // A SUBTRACTOR field (`func - .` against a label in this section,
+        // the start of the section as assembled or of the entry in `-r`
+        // output) stores the label's distance from the field, so the field
+        // takes up whatever the two do not move by alike.
+        let mut labelled = false;
+        let mut label_delta = |r: &RelocationInfo| -> i64 {
+            let index = r.symbolnum() as usize;
+            let here = r.is_extern() && obj.sym_sect.get(index).is_some_and(|home| home.index() == si);
+            let label = obj.symbols.get(index).filter(|symbol| here && symbol.is_defined_sect());
+            let Some((old, new)) = label.and_then(|label| Some((label.n_value, relocated(label.n_value)?))) else {
+                return 0;
+            };
+            labelled = true;
+            new.wrapping_sub(old) as i64
+        };
         let mut adjustments: Vec<_> = relocs
             .iter()
             .zip(&reloc_entries)
@@ -264,7 +289,7 @@ pub fn prune_eh_frame(
         for (Subtractor(r), &k) in adjustments {
             let (start, _, _) = entries[k];
             let new_start = moved[k];
-            let delta = new_start as i64 - start as i64;
+            let delta = new_start as i64 - start as i64 - label_delta(r);
             if delta == 0 {
                 continue;
             }
@@ -280,6 +305,15 @@ pub fn prune_eh_frame(
                     Le::put_at(&mut out, at, (v as i64 - delta) as i32);
                 }
                 _ => {}
+            }
+        }
+
+        // Only `-r` output labels its entries, so other inputs skip the walk.
+        if labelled {
+            for (symbol, home) in obj.symbols.iter_mut().zip(&obj.sym_sect) {
+                if home.index() == si && symbol.is_defined_sect() {
+                    symbol.n_value = relocated(symbol.n_value).unwrap_or(symbol.n_value);
+                }
             }
         }
 

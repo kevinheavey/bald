@@ -860,3 +860,46 @@ fn r_of_one_object_does_not_need_readable_dwarf() {
     let out = t.link_to_ok("zeroed-r.o", &[&input], &platform);
     assert_eq!(section(&std::fs::read(&out).unwrap(), "__debug_info").unwrap().size, 64);
 }
+
+/// `-r` names each x86_64 FDE by a label. Merged again with an object whose
+/// copy of an inline function wins, the losing copy's FDE goes, and the labels
+/// after it must follow their FDEs.
+#[test]
+fn r_merges_its_own_output_after_pruning_frames() {
+    let Some(t) = Md::with_tools() else { return };
+    let function = |name: &str, weak: bool, size: u32| {
+        format!(
+            ".globl {name}\n{}{name}:\n.cfi_startproc\npushq %rbx\n.cfi_def_cfa_offset 16\n\
+             .cfi_offset %rbx, -16\n.cfi_escape 0x2e, {size}\npopq %rbx\nretq\n.cfi_endproc\n",
+            if weak { format!(".weak_definition {name}\n") } else { String::new() }
+        )
+    };
+    let object = |name: &str, functions: &[String]| {
+        t.compile(
+            &["clang", "-target", "x86_64-apple-macos12"],
+            name,
+            &format!(
+                ".section __TEXT,__text,regular,pure_instructions\n{}.subsections_via_symbols\n",
+                functions.concat()
+            ),
+            &[],
+        )
+    };
+    let a = object("na.s", &[function("_w", true, 0x10), function("_a", false, 0x20)]);
+    let b = object("nb.s", &[function("_w", true, 0x30), function("_b", false, 0x40), function("_c", false, 0x50)]);
+    let relocatable = ["-r", "-arch", "x86_64"];
+    let inner = t.link_to_ok("inner.o", &[&b], &relocatable);
+    let nested = t.link_to_ok("nested.o", &[&a, &inner], &relocatable);
+    let platform = ["-arch", "x86_64", "-platform_version", "macos", "12.0", "12.0", "-dylib"];
+    let frames = |image: &Path| {
+        let dump = llvm_tool("llvm-dwarfdump").arg("--eh-frame").arg(image).output().unwrap();
+        String::from_utf8_lossy(&dump.stdout)
+            .lines()
+            .filter(|l| l.contains("FDE") || l.contains("args_size"))
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let direct = frames(&t.link_to_ok("nd.dylib", &[&a, &b], &platform));
+    assert_eq!(direct.iter().filter(|l| l.contains("FDE")).count(), 4, "{direct:?}");
+    assert_eq!(frames(&t.link_to_ok("nr.dylib", &[&nested], &platform)), direct);
+}
