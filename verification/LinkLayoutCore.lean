@@ -83,7 +83,7 @@ def Form.extend (k : Form) (x : Nat) : Int :=
   else if k = .rel16 ∧ x ≥ 32768 then (x : Int) - 65536
   else x
 
-/-- The absolute byte and halfword encodings admit both signed and
+/-- The absolute byte and halfword encodings permit both signed and
 unsigned operands. The input determines the interpretation. For example,
 255 and -1 both encode as ff. A PC-relative field is always signed. -/
 def Form.mixed : Form → Bool

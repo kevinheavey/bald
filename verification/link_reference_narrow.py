@@ -42,8 +42,8 @@ def signed_limits(ref, producers):
         .global finish
         finish: mov $42,%edi; mov $60,%eax; syscall
     """)
-    run("ar", "rcs", "short.a", finish)
-    args = ["--gc-sections", entry, values, "short.a"]
+    run("ar", "rcs", "short-branch.a", finish)
+    args = ["--gc-sections", entry, values, "short-branch.a"]
     copies = images(ref, producers, "narrow", args, 42)
     for _, path in copies:
         names = symbols(path)
@@ -85,7 +85,7 @@ def signed_limits(ref, producers):
     for n, error in ((16, "unrepresentable"), (18, "out-of-section relocation")):
         struct.pack_into("<Q", obj, offset+length-24, n)
         Path("short-invalid.o").write_bytes(obj)
-        run(ref, "-o", "wrong-span", "short-invalid.o", values, "short.a", failure=error)
+        run(ref, "-o", "wrong-span", "short-invalid.o", values, "short-branch.a", failure=error)
 
 
 def repair_signs(ref):

@@ -150,6 +150,6 @@ def qualified_group(ref, producers):
         .symver go,begin@@FOO_1
     """)
     run("ar", "rcs", "entry-version.a", entry)
-    run(ref, "-o", "default-entry", "-e", "begin", "entry-version.a")
-    execute(Path("default-entry"), 42)
-    run(ref, "--check", "default-entry", "-e", "begin", "entry-version.a")
+    run(ref, "-o", "versioned-entry", "-e", "begin", "entry-version.a")
+    execute(Path("versioned-entry"), 42)
+    run(ref, "--check", "versioned-entry", "-e", "begin", "entry-version.a")
