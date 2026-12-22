@@ -110,12 +110,13 @@ theorem ldr (r : Std.U32) (base : BitVec 32) (target : Std.U64) (aligned : targe
 theorem put_at (out : Slice Std.U8) (k : Std.Usize) (v : Std.U32) (room : k.val + 4 ≤ out.val.length) :
     ∃ r, bald_binary_read.endian.ByteOrder.put_at.default
         (bald_binary_read.endian.Order.Insts.Bald_binary_readEndianByteOrder false)
-        U32.Insts.Bald_binary_readEndianIntArrayU84TryFromSliceError out k v = ok r ∧ r.val = set out.val k.val v := by
+        U32.Insts.Bald_binary_readEndianIntArrayU84TryFromSliceError
+        (core.ops.index.IndexMutSlice (core.slice.index.SliceIndexRangeUsizeSlice Std.U8)) out k v = ok r ∧ r.val = set out.val k.val v := by
   obtain ⟨n,a,back,r,add,wadd,cut,copy,put,is⟩ := LeFields.put out k v room
   refine ⟨r,?_,is⟩
   rw [← put]
   simp only [bald_binary_read.endian.ByteOrder.put_at.default,
-    U32.Insts.Bald_binary_readEndianIntArrayU84TryFromSliceError.SIZE,add,wadd,lift,bind_ok,cut,uncurry,
+    U32.Insts.Bald_binary_readEndianIntArrayU84TryFromSliceError.SIZE,core.ops.index.IndexMutSlice,add,wadd,lift,bind_ok,cut,uncurry,
     U32.Insts.Bald_binary_readEndianIntArrayU84TryFromSliceError.to_bytes,
     bald_binary_read.endian.Order.Insts.Bald_binary_readEndianByteOrder.ENDIAN,Bool.false_eq_true,ite_false,
     Array.Insts.CoreConvertAsRefSlice.as_ref]
@@ -305,7 +306,8 @@ private theorem call_adrp (out : Slice Std.U8) (k : Std.Usize) (reg : Std.U32) (
     (patch : bald_aarch64_encoding.patch_adr base (distance pc target) = ok w)
     (write : bald_binary_read.endian.ByteOrder.put_at.default
       (bald_binary_read.endian.Order.Insts.Bald_binary_readEndianByteOrder false)
-      U32.Insts.Bald_binary_readEndianIntArrayU84TryFromSliceError out k w = ok r) :
+      U32.Insts.Bald_binary_readEndianIntArrayU84TryFromSliceError
+        (core.ops.index.IndexMutSlice (core.slice.index.SliceIndexRangeUsizeSlice Std.U8)) out k w = ok r) :
     write_objc_stub.closure.Insts.CoreOpsFunctionFnTupleMut1SliceU8UsizeU32U64PcTuple.call ()
       (out,k,reg,target,pc) = ok r := by
   unfold write_objc_stub.closure.Insts.CoreOpsFunctionFnTupleMut1SliceU8UsizeU32U64PcTuple.call
@@ -377,7 +379,8 @@ theorem objc (out : Slice Std.U8) (field : Std.Usize) (stub selector slot : Std.
   have put : ∀ (o : Slice Std.U8) (k : Std.Usize) (v : Std.U32), o.val.length = out.val.length →
       k.val ≤ field.val + 28 → ∃ r, bald_binary_read.endian.ByteOrder.put_at.default
         (bald_binary_read.endian.Order.Insts.Bald_binary_readEndianByteOrder false)
-        U32.Insts.Bald_binary_readEndianIntArrayU84TryFromSliceError o k v = ok r ∧ r.val = set o.val k.val v ∧
+        U32.Insts.Bald_binary_readEndianIntArrayU84TryFromSliceError
+        (core.ops.index.IndexMutSlice (core.slice.index.SliceIndexRangeUsizeSlice Std.U8)) o k v = ok r ∧ r.val = set o.val k.val v ∧
           r.val.length = out.val.length := by
     intro o k v len near
     obtain ⟨r,run,is⟩ := put_at o k v (by omega)
