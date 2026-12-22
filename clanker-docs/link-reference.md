@@ -2625,13 +2625,16 @@ enter the reconstruction proof.
    and without section headers.
 
    The [eager file view](../verification/aeneas/LinkEagerFiles.lean) copies
-   the physical symbol rows and first-global boundary from the SIZE reader.
-   [Declaration checks](../verification/aeneas/LinkDefiningPlain.lean) rule
-   out extended section indices, section symbols and TLS in the nonlocal
-   suffix of this profile. At a zero address the eager loop can inspect
-   the defining section even if no relocation reads that name. The proof
-   recovers its short section index from the same row as its size and
-   assumes a placement slice for each file. The [global projection](../verification/aeneas/LinkEagerGlobals.lean)
+   the physical symbol rows, first-global boundary and extended index
+   table from the SIZE reader. [Declaration checks](../verification/aeneas/LinkDefiningPlain.lean)
+   exclude section symbols and TLS in the nonlocal suffix. At address
+   zero the eager loop can inspect the defining section even if no
+   relocation reads that name. For `SHN_XINDEX`, the [file projection](../verification/aeneas/LinkTargetExtended.lean)
+   reads the 32-bit word in the linked table at the original symbol
+   number. The translated lookup returns that physical section even
+   when its number is `0xfff1` or `0xfff2`. A raw absolute or COMMON
+   tag returns no section. This check assumes a placement slice per file.
+   The [global projection](../verification/aeneas/LinkEagerGlobals.lean)
    preserves order, name pointer, length, rank and the [selected definition](../verification/aeneas/LinkEagerDefinition.lean),
    including both physical indices or both COMMON fields. Dynamic and
    deferred variants fail the projection.

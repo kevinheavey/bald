@@ -616,7 +616,7 @@ target_check() (
         LinkScatterMask LinkScatterSkip
         LinkTarget LinkTargetLookup LinkTargetWeak LinkTargetImports LinkTargetSource
         LinkTargetReserved LinkTargetBounds LinkTargetWrite LinkTargetRefines LinkTargetRead LinkTargetInput
-        LinkTargetRow LinkTargetPhysical LinkTargetLocal LinkTargetExports
+        LinkTargetRow LinkTargetExtended LinkTargetPhysical LinkTargetLocal LinkTargetExports
         LinkTargetEligible LinkTargetImage LinkTargetIndexed LinkTargetSearch LinkTargetScan LinkTargetZero
         LinkTargetRela LinkTargetRecord LinkTargetPatch LinkTargetApplied LinkTargetProofs
         ComdatMask LinkComdatMask LinkComdatRows LinkComdatSelect

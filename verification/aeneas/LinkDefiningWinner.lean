@@ -39,23 +39,26 @@ theorem located (hit : Winning.locate r d = some x) :
 
 /-- Keep the physical section number as well as the SIZE field.
 The address loop may inspect the defining section when the value
-is zero. These ELF64 inputs need no extended-index table. -/
+is zero. An escaped index uses the defining file’s own table. -/
 def FileEntry (obj : ObjectFile) (id : InputSymbolId) (size : Std.U64) (sec : Nat) :=
   ∃ s, obj.symbols.val[(index id.sym).val]? = some s ∧ s.st_size = size ∧
-    s.st_shndx.val = sec ∧ sec < 65535
+    Binding.SectionField obj.shndx_ext (index id.sym).val s.st_shndx.val sec
 
 theorem FileEntry.size {obj : ObjectFile} {id : InputSymbolId} {z : Std.U64} {n : Nat}
     (h : FileEntry obj id z n) : Entry obj id z := by
   obtain ⟨s,atRow,size,_⟩ := h
   exact ⟨s,atRow,size⟩
 
-theorem size_entry {sym : Binding.Sym} {word : Binding.Bytes}
-    (input : GlobalValue.Input x sym word) (short : sym.shndx.val < 65535) (file : Std.U32) :
-    FileEntry (projectFile seed x.bytes x.obj) ⟨file,Keys.narrow x.index⟩ sym.size sym.shndx.val := by
-  refine ⟨toSymbol (LocalValue.symbol sym),?_,rfl,?_,short⟩
+theorem size_entry {sym : Binding.Sym} {word : Binding.Bytes} {sec : Nat}
+    (input : GlobalValue.Input x sym word)
+    (field : Binding.SectionField (Binding.extra x.bytes x.obj) x.index sym.shndx.val sec)
+    (file : Std.U32) :
+    FileEntry (projectFile seed x.bytes x.obj) ⟨file,Keys.narrow x.index⟩ sym.size sec := by
+  refine ⟨toSymbol (LocalValue.symbol sym),?_,rfl,?_⟩
   · simp only [projectFile,Slice.from_val,index,Keys.wide,Keys.narrow_val input.narrow,
       List.getElem?_map,LocalValue.loaded input.read input.valid,Option.map_some]
-  · simp [toSymbol,LocalValue.symbol]; omega
+  · simp only [index,Keys.wide,Keys.narrow_val input.narrow]
+    exact field.cast
 
 /-- The eager walk may inspect a definition that is never relocated.
 Its file and symbol must still be in bounds. -/
@@ -65,10 +68,12 @@ theorem Loaded.winner (h : Loaded seed r j fs) (ready : prepare r = .ok j)
     ∃ id file, originId r j d = ok id ∧ (files j)[id.file.val]? = some (d.sectionId / LinkIndex.stride) ∧
       fs.val[id.file.val]? = some file ∧
       FileEntry file (direct id) (scalar d.size) (d.sectionId % LinkIndex.stride) := by
-  obtain ⟨ms,idx,b,f,i,t,archive,slot,read,hit,row,small,same,kind,_,allocated⟩ :=
+  obtain ⟨ms,idx,b,f,i,t,archive,slot,read,hit,row,small,same,kind,_,_⟩ :=
     Winning.fileRow ready win raw
   have limit := host ms archive b (List.mem_iff_getElem?.mpr ⟨idx,slot⟩)
-  obtain ⟨sym,_,input,fields⟩ := GlobalValue.decode idx limit read row small kind
+  obtain ⟨sym,key,decoded,fields,field,valid⟩ := Binding.read_projected limit read row
+  have input : GlobalValue.Input ⟨idx,b,f,i⟩ sym key :=
+    ⟨valid,small,limit,decoded,by rw [fields.info]; exact kind⟩
   have atFile : idx = d.sectionId / LinkIndex.stride := (located hit).1
   have selected : idx ∈ files j := by rw [atFile]; exact winner_file ready win raw
   obtain ⟨make,_,pos,_⟩ := identify fits selected small
@@ -79,14 +84,9 @@ theorem Loaded.winner (h : Loaded seed r j fs) (ready : prepare r = .ok j)
     have eq : (scalar d.size : Std.U64) = sym.size := by
       apply UScalar.eq_of_val_eq
       rw [← size]; exact Batch.scalar64 sym.size.bv.isLt
-    have inside : t.sect < 65535 := by
-      rcases allocated with abs | ⟨_,pos,_⟩
-      · rw [abs]; decide
-      · have := Nat.lt_trans (Array.getElem?_eq_some_iff.mp pos).choose (tables read).2.1
-        omega
-    have sec : d.sectionId % LinkIndex.stride = sym.shndx.val := by
-      rw [← same,fields.sect]; simp only [fromSymbol,LinkIndex.stride]; omega
+    have sec : d.sectionId % LinkIndex.stride = t.sect := by
+      rw [← same]; exact (LinkIndex.split field.bound).2
     rw [eq,sec]
-    exact size_entry input (fields.sect ▸ inside) _
+    exact size_entry input field _
 
 end LinkReference.Defining
