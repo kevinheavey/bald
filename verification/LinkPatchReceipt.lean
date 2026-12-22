@@ -32,12 +32,22 @@ theorem states (old new : α) :
 
 def status (b : Bool) := if b then "ok" else "err"
 
-def events (t : Trial) (id : String) (threads : Nat) (xs : List Copy) : List String :=
+structure Details where
+  copies : Nat
+  operations : Nat
+  uniform : Bool
+  parallel : Bool
+  intervals : List (Nat × Nat)
+
+def windows (threads : Nat) (xs : List Copy) : Details :=
+  ⟨xs.length,xs.length,true,Partition.eligible true threads true xs,dirty xs⟩
+
+def eventsFor (t : Trial) (id : String) (d : Details) : List String :=
   let c := t.run
   let fast := c.reuse
   let loc := if t.loc == .working then "working" else "direct"
   let backend := if fast then
-      [s!"MUTATION {loc}",s!"WINDOWS {Partition.eligible true threads true xs} true {xs.length}",
+      [s!"MUTATION {loc}",s!"WINDOWS {d.parallel} {d.uniform} {d.operations}",
        "MUTATION mapped","MUTATION stamped",s!"MUTATION installed {id}",
        "OBS mode ok","OBS fast ok","OBS link ok","OBS cached"]
     else ["MUTATION refused","OBS mode none","OBS fast none",
@@ -49,7 +59,10 @@ def events (t : Trial) (id : String) (threads : Nat) (xs : List Copy) : List Str
       let error := (t.endState () ()).failed
       ["OBS complete err",s!"OBS rollback {status (!error)}",
        if fast then "OBS abandon fast" else "OBS abandon cold"]
-  ["OBS plan patch",s!"PATCH {xs.length}"] ++ backend ++ report ++ finish
+  ["OBS plan patch",s!"PATCH {d.copies}"] ++ backend ++ report ++ finish
+
+def events (t : Trial) (id : String) (threads : Nat) (xs : List Copy) :=
+  eventsFor t id (windows threads xs)
 
 structure Record where
   rows : List String
@@ -89,11 +102,11 @@ theorem cache_exact {t start final} (ok : checkCache t start final) :
   · rw [high]; simp [read,lt,out]
   · simp [read,lt,out]
 
-def check (t : Trial) (id : String) (threads : Nat) (old new prior : ByteArray)
-    (xs : List Copy) (r : Record) : Except String Unit := do
-  need (r.rows == events t id threads xs) "wrong patch completion path"
+def checkFor (t : Trial) (id : String) (old new prior : ByteArray)
+    (d : Details) (r : Record) : Except String Unit := do
+  need (r.rows == eventsFor t id d) "wrong patch completion path"
   need (r.mapped == guardValue t.reuse new) "wrong mapped bytes"
-  need (r.ranges == guardValue t.reuse (dirty xs)) "wrong dirty intervals"
+  need (r.ranges == guardValue t.reuse d.intervals) "wrong dirty intervals"
   need (r.published == guardValue t.reuse new) "wrong early publication"
   need (r.visible == (t.endState (id,old) (id,new)).visible) "wrong surviving executable"
   need (r.opened.isSome == t.reuse) "missing or unexpected cache publication"
@@ -101,20 +114,20 @@ def check (t : Trial) (id : String) (threads : Nat) (old new prior : ByteArray)
 where
   guardValue {α : Type} (b : Bool) (x : α) := if b then some x else none
 
-structure Exact (t : Trial) (id : String) (threads : Nat) (old new prior : ByteArray)
-    (xs : List Copy) (r : Record) : Prop where
-  path : r.rows = events t id threads xs
+structure Agrees (t : Trial) (id : String) (old new prior : ByteArray)
+    (d : Details) (r : Record) : Prop where
+  path : r.rows = eventsFor t id d
   mapped : r.mapped = if t.reuse then some new else none
-  recorded : r.ranges = if t.reuse then some (dirty xs) else none
+  recorded : r.ranges = if t.reuse then some d.intervals else none
   published : r.published = if t.reuse then some new else none
   visible : r.visible = (t.endState (id,old) (id,new)).visible
   opened : r.opened.isSome = t.reuse
   size : (r.opened.getD prior).size = r.finalCache.size
   keys : read r.finalCache = cache t (r.opened.getD prior)
 
-theorem exact {t id threads old new prior xs r}
-    (ok : check t id threads old new prior xs r = .ok ()) :
-    Exact t id threads old new prior xs r := by
+theorem agreed {t id old new prior details r}
+    (ok : checkFor t id old new prior details r = .ok ()) :
+    Agrees t id old new prior details r := by
   obtain ⟨_,a,ok⟩ := bind_read ok
   obtain ⟨_,b,ok⟩ := bind_read ok
   obtain ⟨_,c,ok⟩ := bind_read ok
@@ -124,6 +137,18 @@ theorem exact {t id threads old new prior xs r}
   obtain ⟨_,size,keys⟩ := cache_exact (checked ok)
   exact ⟨eq_of_beq (checked a),eq_of_beq (checked b),eq_of_beq (checked c),
     eq_of_beq (checked d),eq_of_beq (checked e),eq_of_beq (checked f),size,keys⟩
+
+def check (t : Trial) (id : String) (threads : Nat) (old new prior : ByteArray)
+    (xs : List Copy) (r : Record) :=
+  checkFor t id old new prior (windows threads xs) r
+
+abbrev Exact (t : Trial) (id : String) (threads : Nat) (old new prior : ByteArray)
+    (xs : List Copy) (r : Record) :=
+  Agrees t id old new prior (windows threads xs) r
+
+theorem exact {t id threads old new prior xs r}
+    (ok : check t id threads old new prior xs r = .ok ()) :
+    Exact t id threads old new prior xs r := agreed ok
 
 def replay (t : Trial) (id : String) (threads : Nat) (old new prior forecast data : ByteArray)
     (r : Record) : Except String Unit := do
