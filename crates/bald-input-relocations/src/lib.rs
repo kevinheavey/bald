@@ -1,5 +1,4 @@
 mod decoded;
-mod implicit;
 pub mod lazy;
 use anyhow::{Context, Result};
 use bald_elf_abi::{Rela, Shdr};

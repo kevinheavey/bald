@@ -75,16 +75,12 @@ pub(crate) fn addends<'a>(
         rows.is_empty() || target.sh_flags & bald_elf_types::SHF_COMPRESSED == 0,
         "implicit addends in compressed section"
     );
-    let contents = if target.sh_type == bald_elf_types::SHT_NOBITS {
-        &[][..]
-    } else {
-        bald_binary_read::slice_u64(data, target.sh_offset, target.sh_size)
-            .ok_or_else(|| anyhow::anyhow!("REL target outside file"))?
-    };
+    // Only a row with a field needs the target's bytes.
+    let contents = bald_binary_read::slice_u64(data, target.sh_offset, target.sh_size);
     let mut maximum = 0;
     for row in &mut rows {
         maximum = maximum.max(row.sym());
-        let (width, skip) = crate::implicit::field(machine, row.rtype())?;
+        let (width, skip) = bald_reloc_wire::implicit::field(machine, row.rtype())?;
         anyhow::ensure!(
             row.r_offset <= target.sh_size && width + skip <= target.sh_size - row.r_offset,
             "REL field outside target section"
@@ -92,6 +88,7 @@ pub(crate) fn addends<'a>(
         if width != 0 && target.sh_type != bald_elf_types::SHT_NOBITS {
             let start = usize::try_from(row.r_offset + skip)?;
             let field = contents
+                .ok_or_else(|| anyhow::anyhow!("REL target outside file"))?
                 .get(start..start + width as usize)
                 .ok_or_else(|| anyhow::anyhow!("REL field outside section"))?;
             let mut value = [0; 8];
@@ -105,7 +102,7 @@ pub(crate) fn addends<'a>(
                 u64::from_le_bytes(value)
             };
             row.r_addend = if machine == 183 {
-                crate::implicit::aarch64(row.rtype(), raw)
+                bald_reloc_wire::implicit::aarch64(row.rtype(), raw)
             } else {
                 let value = ((raw << (64 - width * 8)) as i64) >> (64 - width * 8);
                 if machine == 22 && matches!(row.rtype(), 17 | 19) { value << 1 } else { value }
