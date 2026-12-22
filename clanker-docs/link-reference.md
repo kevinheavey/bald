@@ -3109,6 +3109,27 @@ placements from the entry and relocation graph alone.
    the planner value and sets the discard, TLS and wide bits according
    to the physical row and address. No merge lookup is needed.
 
+   The [paired runs](../verification/aeneas/LinkWorkerChunks.lean)
+   use the minimum width and bitmap width recovered from the compiled
+   collector. They cover exactly the global IDs, even for empty inputs
+   or a short last run. The final boundary is the global count even
+   when the preceding multiplication saturates. A [local write](../verification/aeneas/LinkWorkerSlices.lean)
+   to either slice reaches the same ID as the record position.
+   [Swept entries](../verification/aeneas/LinkWorkerCallback.lean)
+   keep their global and value, with no output record. For successful
+   callbacks every completion order gives the serial arrays.
+
+   In the [fresh eager case](../verification/aeneas/LinkWorkerEager.lean)
+   the bitmap is empty. Each worker takes its resolved global and
+   looks up the borrowed name by ID. Its observation is the optional
+   destination, including the address and SIZE. The proof permits
+   any initial values covering the globals. Short storage fails before
+   assignment. The [resulting context](../verification/aeneas/LinkWorkerContext.lean)
+   agrees with serial assignment for all the initialized writers.
+   This models the address and destination projection. Rayon iterator
+   semantics, memory visibility, prefetch behavior and the complete
+   emitted symbol records remain separate.
+
    The [shared eager context](../verification/aeneas/LinkEagerContext.lean)
    evaluates the selected addresses in global ID order, copies the
    SIZE reader's file-global vectors and uses an empty GC bitmap.
@@ -3393,11 +3414,10 @@ contains pointers to a local, a global in the next input and a zero-fill
 symbol. All three addresses are checked in Lean, GNU ld and Bald images.
 
 The replay uses the reference's group membership, input order, section
-sizes, script requests, padding and permission runs. Parallel chunk
-formation, script evaluation, incremental reservations, physical
-archive table construction and parallel assignment of resolution
-values remain outside the proof. Each file
-length plus eight must fit in the host's `usize`. The earlier catalog
+sizes, script requests, padding and permission runs. Parallel placement
+chunk formation, script evaluation, incremental reservations and
+physical archive table construction remain outside the proof.
+Each file length plus eight must fit in the host's `usize`. The earlier catalog
 proofs require at most 2⁶⁴ entries. The physical-ID proof uses the
 bounds of the native tables.
 

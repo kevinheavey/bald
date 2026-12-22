@@ -745,6 +745,8 @@ target_check() (
         LinkEagerValues LinkEagerInstall LinkEagerBound
         LinkWorkerOrder LinkWorkerSlots LinkWorkerVisits
         LinkWorkerWrite LinkWorkerFiles LinkWorkerPlan
+        LinkWorkerChunks LinkWorkerSlices LinkWorkerCallback
+        LinkWorkerCollect LinkWorkerEager LinkWorkerContext
         LinkEagerPlacement LinkEagerDirectory
         LinkEagerDiscard LinkEagerPlaced
         LinkArchiveNames LinkArchiveImage NameKeys LinkArchivePolicy

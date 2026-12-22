@@ -3,6 +3,52 @@ use bald_layout_assign_symbols::collect_global_records;
 use bald_resolve_types::Global;
 
 #[test]
+fn paired_slices_use_local_offsets_and_publish_in_global_order() {
+    // 1025 cuts a run one symbol into a bitmap word. The last partial
+    // run extends past the end of the bitmap, into live globals.
+    let skipped = [0, 63, 64, 1023, 1024, 1026, 2047];
+    let mut swept = [0u64; 32];
+    for i in skipped {
+        swept[i / 64] |= 1 << (i % 64);
+    }
+    for threads in [1, 4] {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
+        for (count, run) in [(0, 1), (1024, 0), (2049, 1), (2051, 1025), (2051, usize::MAX)] {
+            let names: Vec<_> = (0..count).map(usize::to_le_bytes).collect();
+            let mut globals: Vec<_> = names.iter().map(|name| Global::undefined(name)).collect();
+            let mut values: Vec<_> = (0..count + 3).map(|i| SymbolValue::resolved(i as u64 + 1)).collect();
+            let records = bald_test_support_par::install(&pool, |par| {
+                collect_global_records(
+                    par,
+                    (&mut globals, &mut values),
+                    &swept,
+                    run,
+                    |i, (global, value)| {
+                        assert_eq!(global.name(), i.to_le_bytes());
+                        assert!(!global.variant_cc);
+                        assert_eq!(value.resolved_value(), i as u64 + 1);
+                        global.variant_cc = true;
+                        *value = SymbolValue::resolved(!(i as u64));
+                        Ok(Some(i))
+                    },
+                    |_, _| {},
+                )
+            })
+            .unwrap();
+            assert_eq!(records.len(), count);
+            for (i, value) in values.iter().enumerate() {
+                let written = i < count && !skipped.contains(&i);
+                assert_eq!(value.resolved_value(), if written { !(i as u64) } else { i as u64 + 1 });
+                if i < count {
+                    assert_eq!(globals[i].variant_cc, written);
+                    assert_eq!(records[i], written.then_some(i));
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn sweep_and_worker_failure_do_not_skip_the_next_record() {
     bald_test_support_par::par(|par| {
         let mut swept = [0u64; 32];
