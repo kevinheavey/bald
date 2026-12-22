@@ -163,9 +163,10 @@ def dynamic : List (Nat × Nat) :=
   let when := fun (b : Bool) (ts : List (Nat × Nat)) => if b then ts else []
   let has := fun name => (l.find? name).isSome
   let hook := fun (tag : Nat) (name : String) =>
-    match r.index[name]? with
-    | some k => when (x.plan.moves k || (!x.plan.dynamic k && x.plan.place k != .missing)) [(tag,x.symbol k)]
-    | none => []
+    -- The file's own function, even if another module can replace the name.
+    (r.index[name]?).elim [] fun k => match x.plan.place k with
+      | .missing | .shared .. => []
+      | _ => [(tag,x.defined k)]
   let array := fun (tag sizeTag : Nat) (name : String) => when (has name) [(tag,l.addr name),(sizeTag,l.size name)]
   let flags := (if o.now then 8 else 0) + (if x.plan.shared && x.plan.staticThread then 16 else 0) +
     (if o.symbolic == .all && x.plan.shared then 2 else 0) + (if o.origin then 1 else 0)

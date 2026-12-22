@@ -38,7 +38,7 @@ def settings [Disk m] (j : Job) : m Options := do
   let bit := fun (b : Bool) (n : Nat) => if b then n else 0
   let (versions,dynamicList) ← scripts l
   let out := l.output
-  let name := fun (s : LinkObjects.SymbolName) => SystemLink.spell s.bytes
+  let name := fun (s : LinkObjects.SymbolName) => SystemLink.ofLetters s.bytes
   return {
     output := j.output
     kind := match j.kind with
@@ -48,11 +48,11 @@ def settings [Disk m] (j : Job) : m Options := do
     interp := match j.kind with
       | .dynamic | .pie => l.interpreter
       | _ => none
-    soname := l.soname
+    soname := l.soname.map SystemLink.named
     entry := if j.explicitEntry then some (name j.options.start) else none
-    init := l.init, fini := l.fini
+    init := SystemLink.named l.init, fini := SystemLink.named l.fini
     undefined := j.options.forced.map name
-    runpaths := l.rpaths.eraseDups
+    runpaths := l.rpaths.eraseDups.map SystemLink.named
     newTags := out.newDtags
     now := l.now
     relro := out.relro
@@ -100,7 +100,7 @@ private def openInput [Disk m] : ScriptSource.Argument → m Input
       if Relr.Elf.number b 16 2 == 3 then
         if mode.static then Disk.fail s!"{path}: shared library in a static part of the link"
         let name := if mode.searched then (System.FilePath.mk path).fileName.getD path else path
-        return .shared (← Disk.lift (SystemLink.SharedFile.read path name b)) mode.asNeeded
+        return .shared (← Disk.lift (SystemLink.SharedFile.read path (SystemLink.named name) b)) mode.asNeeded
       return .object (← Disk.lift (SystemLink.ObjectFile.read path b))
     if isArchive b || Thin.magic b then return ← openArchive path b mode.whole
     Disk.fail s!"{path}: unknown file format"

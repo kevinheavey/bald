@@ -327,13 +327,11 @@ only been compiled. Expect to correct them.
 Own `CoreLink*`. Move general code out of the ELF system linker into the
 core, with ELF as its first user.
 
-**Now:** the core has byte readers and a few types. `SystemLinkOptions`
-defines its own `Result` and `require`. Archive files are read by both
+**Now:** the core has byte readers, names and a few types. Archive files are read by both
 `LinkAr` and `SystemLinkInput`, and archive members are selected by both
 `LinkResolve` and `SystemLinkResolve`.
 
 **Next**, in this order, since other streams wait for the first items
-- Make the ELF system linker use the core's `Result`, `require` and names.
 - Archive files: regular and thin, with GNU, BSD and COFF member names.
 - Symbol resolution over `Summary` and `Join`: the global table and the
   archive search loop. Keep ELF visibility, versions and shared libraries

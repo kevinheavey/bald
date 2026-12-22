@@ -40,19 +40,7 @@ def ownVersion (p : Plan) (k : Key) : Option (String × Bool) := do
   | [_,"",v] => return (v,false)
   | _ =>
     let rule ← p.options.versions.select (letters s.name) none
-    if rule.version.isEmpty then none else return (spell rule.version,false)
-
-/-- Little-endian bytes. -/
-def le (width value : Nat) : ByteArray := Id.run do
-  let mut out := ByteArray.emptyWithCapacity width
-  let mut v := value
-  for _ in [:width] do
-    out := out.push v.toUInt8
-    v := v/256
-  return out
-
-def join (parts : List ByteArray) : ByteArray := parts.foldl (· ++ ·) .empty
-def plain (s : String) : ByteArray := ⟨(letters s).toArray.map Nat.toUInt8⟩
+    if rule.version.isEmpty then none else return (ofLetters rule.version,false)
 
 structure Tables where
   rows : Array Row
@@ -131,7 +119,7 @@ private def requirements (p : Plan) (rows : Array Row) : List (Nat × List (Stri
 The first names the file itself. An executable can define a version
 without a script. -/
 private def definitions (p : Plan) (rows : Array Row) : Result (List (String × List String × Nat)) := do
-  let listed := p.options.versions.nodes.map fun n => (spell n.name,n.parents.map spell,if n.weak then 2 else 0)
+  let listed := p.options.versions.nodes.map fun n => (ofLetters n.name,n.parents.map ofLetters,if n.weak then 2 else 0)
   let mut extra := []
   for r in rows do
     if let some (v,_) := r.tag then
@@ -139,7 +127,7 @@ private def definitions (p : Plan) (rows : Array Row) : Result (List (String × 
         require (!p.shared) s!"version {v} of {r.name} is not in a version script"
         extra := extra ++ [(v,[],0)]
   if (listed ++ extra).isEmpty then return []
-  let file := p.options.soname.getD (((p.options.output.splitOn "/").getLast?).getD "")
+  let file := p.options.soname.getD (named (((p.options.output.splitOn "/").getLast?).getD ""))
   return (file,[],1) :: listed ++ extra
 
 def tables (p : Plan) : Result Tables := do

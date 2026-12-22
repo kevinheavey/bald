@@ -277,8 +277,8 @@ def localize (r : Resolved) (o : Options) : Result Resolved := do
         if s.binding != 0 && s.location != .undefined then set.insert (splitVersion s.name).1 else set
     for rule in script.rules do
       if let .literal name := rule.pattern then
-        require (rule.hidden || defined.contains (spell name))
-          s!"version script names {spell name}, which is not defined"
+        require (rule.hidden || defined.contains (ofLetters name))
+          s!"version script names {ofLetters name}, which is not defined"
   return {r with globals := r.globals.map fun g =>
     if !Global.own g then g else
       let written := match g.owner with

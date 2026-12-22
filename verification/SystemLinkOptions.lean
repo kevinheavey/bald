@@ -1,13 +1,11 @@
+import CoreLink
 import LinkReferenceDynamicVersionScript
 
 /-! The settings of a link that involves a dynamic loader or a program
 which relocates itself. LinkReferenceSystem reads them from a job. -/
 namespace SystemLink
 
-abbrev Result := Except String
-
-def require (test : Bool) (reason : String) : Result Unit :=
-  if test then .ok () else .error reason
+export CoreLink (Result require label named ofLetters letters spell plain le join)
 
 inductive Output where
   | exec | pie | shared

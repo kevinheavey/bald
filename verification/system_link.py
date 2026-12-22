@@ -383,6 +383,24 @@ def bsd(bench, where):
         require(observe(out)[1] == b"5\n", width)
 
 
+def names(bench, where):
+    """Names on the command line and in objects are the same bytes."""
+    lib = compile_all("gcc", ["int na\u00efve(void) { return 5; }"], ["-fPIC"], where)
+    here = where/"client"
+    here.mkdir()
+    client = compile_all("gcc", ["int na\u00efve(void); int main(void) { return na\u00efve(); }"], [], here)
+    soname = "lib\u00e9t\u00e9.so"
+
+    def make(who, out):
+        d = where/f"{who}-\u00fc"
+        d.mkdir()
+        bench.link(who, d/soname, "gcc", "-shared", f"-Wl,-soname,{soname}", "-Wl,-init,na\u00efve", *lib)
+        bench.link(who, out, "gcc", *client, str(d/soname), f"-Wl,-rpath,{d}")
+        require("(INIT)" in run("readelf", "-dW", str(d/soname)), who)
+
+    require(observe(compare(bench, where, make))[0] == 5, "wrong status")
+
+
 def refusals(bench, where):
     out = where/"out"
     good = compile_all("gcc", [USES, "int live(void){return 1;}"], [], where)
@@ -445,7 +463,7 @@ def main():
     parser.add_argument("--jobs", type=int, default=min(4, os.cpu_count() or 1))
     options = parser.parse_args()
     bench = Bench(options.reference.resolve(), options.bald.resolve())
-    cases = {f.__name__: f for f in (libraries, plugins, searches, bsd, refusals)}
+    cases = {f.__name__: f for f in (libraries, plugins, searches, bsd, names, refusals)}
     for name, cc, sources, flags, ld, envs in programs(options.clang):
         def program(bench, where, cc=cc, sources=sources, flags=flags, ld=ld, envs=envs):
             objects = compile_all(cc, sources, flags, where)
