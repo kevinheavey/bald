@@ -852,8 +852,16 @@ room for other relays. Each [accepted step](../verification/LinkReferenceRiscVRa
 reduces the remaining distance by at least 256 KiB after accounting
 for the inserted bytes. The [large-section test](../verification/link_arch_large.py)
 jumps both ways across a MiB with a live t1 and an unrelocated
-branch across the first proposed cut. A gap without usable cuts
-or hosts can still require a scratch register or prevent the link.
+branch across the first proposed cut.
+
+An intervening input can start within JAL range but end beyond it.
+The planner also samples interior cuts in the reachable part of an
+executable input. It checks the source jump after growing the host
+and measures progress again at the new addresses. The
+[relay tests](../verification/link_arch_rv_relay.py) place two such
+inputs at consecutive JAL limits in both directions. A fixed jump
+across the first input blocks every interior cut there. A gap without
+usable cuts or hosts can still prevent the link.
 
 If neither end fits, the [interior planner](../verification/LinkReferenceRiscVInterior.lean)
 tries instruction boundaries around the site, implicit branches and

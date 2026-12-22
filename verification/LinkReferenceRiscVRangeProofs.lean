@@ -116,6 +116,31 @@ theorem relay_progress {pc dest cut size owner : Nat} (step : Relay.advances pc 
     reachable]
   split <;> split <;> omega
 
+private theorem sample_bounds {left right cut : Nat} {forward : Bool}
+    (bounds : left ≤ right) (mem : cut ∈ Relay.samples left right forward) :
+    left*8 ≤ cut ∧ cut ≤ right*8 ∧ cut % 8 = 0 := by
+  obtain ⟨n,ns,rfl⟩ := List.mem_map.mp mem
+  have small := of_decide_eq_true (List.mem_filter.mp (List.mem_eraseDups.mp ns)).2
+  cases forward <;> simp <;> omega
+
+/-- Each proposed cross-input cut lies inside its host on a packed
+boundary, and leaves room to reach the JAL after the guard. Insertion
+can change either base, so the planner checks that hop again. -/
+theorem relay_cut {pc base size cut : Nat} {forward : Bool}
+    (mem : cut ∈ Relay.cuts pc base size forward) :
+    0 < cut ∧ cut < size ∧ cut % 8 = 0 ∧
+      reachable ((base + cut + 4 : Nat) - (pc : Int)) := by
+  cases forward <;> simp only [Relay.cuts,Bool.false_eq_true,ite_false,ite_true] at mem
+  all_goals
+    split at mem
+    · cases mem
+    rename_i h
+    simp only [Bool.or_eq_true,decide_eq_true_eq,not_or] at h
+    have bounds := sample_bounds (Nat.le_of_not_lt h.2) mem
+    clear mem
+    simp only [reachable,decide_eq_true_eq]
+    omega
+
 /-- A relay uses the host input's remapped offset and its actual
 load address, independently of the caller's own width changes. -/
 theorem relay_target (j out : Job) (edits : List Edit) (r : Fixup) (l : Layout)

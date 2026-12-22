@@ -84,6 +84,72 @@ def within (p : InputPlan) (first : Fixup) : Option InputPlan := do
     r ← q.rows.getLast?
   none
 
+/-- Sample offsets in units of one packed literal. -/
+def samples (left right : Nat) (forward : Bool) :=
+  let span := right-left
+  let steps := [0,1,2,512,span/2,span].filter (· ≤ span)
+  steps.eraseDups.map fun n => (if forward then right-n else left+n)*8
+
+/-- A host can straddle the signed JAL boundary. Sample packed
+boundaries from the reachable interval, including its two extremes.
+A guard precedes each target, so a forward cut must leave four bytes
+for the guard and two bytes to the exclusive upper endpoint. -/
+def cuts (pc base size : Nat) (forward : Bool) : List Nat :=
+  let low := max (base+1) (if forward then pc + 2^18 else pc - 2^20)
+  let high := min (base+size-1) (if forward then pc + 2^20 - 6 else pc - 2^18)
+  let left := (low-base+7)/8
+  let right := (high-base)/8
+  if high < low || right < left then [] else samples left right forward
+
+def remaining (p : InputPlan) (r : Fixup) :=
+  let l := layout p.job
+  (branchTarget p.job r l - r.place p.job l).natAbs
+
+structure Step (distance : Nat) where
+  plan : InputPlan
+  tail : Fixup
+  closer : remaining plan tail + 2^18 ≤ distance
+
+/-- A cut in another input can move either endpoint through arbitrary
+alignment. Measure progress on the rebuilt layout, before relaxation. -/
+def across (p : InputPlan) (r : Fixup) : Option (Step (remaining p r)) := do
+  let l := layout p.job
+  let pc := r.place p.job l
+  let dest := branchTarget p.job r l
+  let forward := decide (↑pc < dest)
+  let base := fun a : Part => (atId l a.block.id).address
+  let parts := p.job.parts.mergeSort fun a b =>
+    if forward then base a ≥ base b else base a ≤ base b
+  parts.findSome? fun a => do
+    guard (partPermissions a == 5 && !a.zeroFill)
+    let sites := (cuts pc (base a) a.size forward).filter fun cut =>
+      let entry : Int := (base a + cut + 4 : Nat)
+      decide (if forward then entry < dest else dest < entry)
+    guard (!sites.isEmpty)
+    let slot ← (Island.forTransfer p {r with owner := a.block.id} .jump).toOption
+    guard (slot.size < 2^20)
+    let edges ← Implicit.read a p.rows
+    sites.findSome? fun cut => do
+      let q ← Interior.insert p a edges {slot with site := r} cut
+      let tail ← q.rows.getLast?
+      if closer : remaining q tail + 2^18 ≤ (dest-pc).natAbs then
+        return ⟨q,tail,closer⟩
+      none
+
+/-- Alternate interior cuts with ordinary edge relays. Each new cut
+reduces the remaining distance by at least a quarter of a MiB. -/
+def crossing (p : InputPlan) (r : Fixup) : Option InputPlan :=
+  match across p r with
+  | none => none
+  | some s =>
+    match chain s.plan s.tail with
+    | some out => some out
+    | none => crossing s.plan s.tail
+termination_by remaining p r / 2^18
+decreasing_by
+  have := s.closer
+  omega
+
 /-- Try the farthest reachable input first. Growth and width changes
 can still invalidate an edge. The caller checks the complete plan. -/
 def place (p : InputPlan) : Option InputPlan := do
@@ -95,7 +161,7 @@ def place (p : InputPlan) : Option InputPlan := do
     if original.code != 17 then continue
     let r ← if changed then q.rows[i]? else some original
     if (r.winner q.job).isNone || (control p.arch.ialign q.job r).isOk then continue
-    q ← chain q r <|> within q r
+    q ← chain q r <|> within q r <|> crossing q r
     changed := true
   guard changed
   return q
