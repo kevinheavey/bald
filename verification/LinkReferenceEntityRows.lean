@@ -77,6 +77,7 @@ theorem label_row (distinct : (j.parts.map (·.block.id)).Nodup) (part : p ∈ j
     exact List.mem_map.mpr ⟨s.part,slot_part slot,lookup_base (b := s.base) ids (List.mem_map_of_mem slot)⟩
   let row := label j sym.name sym.info (s.index+1) addr sym.size
   have present : row ∈ rows j xs := by
+    change labelMatchesBy (winners j.source.input).find p sym at chosen
     refine List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.mpr ⟨s,slot,?_⟩))
     apply List.mem_append_left
     rw [eq]
@@ -112,7 +113,7 @@ theorem local_row (safe : Safe j es)
   have kept : row ∈ (e.part p fields).labels :=
     List.mem_map_of_mem (List.mem_filter.mpr ⟨member,inside⟩)
   have binding : row.binding = 0 := localBinding
-  have chosen : labelMatches q (e.part p fields) row := by simp [labelMatches,binding]
+  have chosen : labelMatches q (e.part p fields) row := by simp [labelMatches,labelMatchesBy,binding]
   have distinct : (q.parts.map (·.block.id)).Nodup := (List.nodup_append.mp safe.2.1).1
   have g : q.other row.name row.info = 0 := ite_eq_left binding
   obtain ⟨s,slot,i,read⟩ := label_row distinct chunk ready file kept chosen

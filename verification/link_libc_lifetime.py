@@ -141,11 +141,11 @@ def compare(ref, args, clang):
     pointers = [p for p, _, target in rows if target == handle]
     require(len(pointers) >= 2, "missing self-pointer or registration")
 
-    def reject(p):
+    def reject(p, message="uncaught exception"):
         bad = bytearray(data)
         bad[p] ^= 8
         Path("changed").write_bytes(bad)
-        run(ref, "--compare-unwind", "changed", *args, failure="uncaught exception")
+        run(ref, "--compare-unwind", "changed", *args, failure=message)
 
     # The handle, registration variable and any remaining GOT copy.
     for p in pointers:
@@ -158,8 +158,11 @@ def compare(ref, args, clang):
     require(any(reg == 0x15 for _, reg in sites), "missing registration argument")
     if clang:
         require(any(reg == 5 for _, reg in sites), "missing relaxed handle load")
-    for p, _ in sites:
-        reject(p)
+    for p, reg in sites:
+        if reg == 0x15:
+            reject(p, "different runtime destructor handle")
+        else:
+            reject(p)
 
 
 def main():
@@ -210,10 +213,12 @@ def main():
                 [slot] = [p+16 for p, site, kind, _, addend in
                           rela_entries(image, sections(image), ".rela.dyn")
                           if kind == 8 and site == addend]
+                # The CRT finalizer reads this self-pointer before the
+                # comparison reaches the application's registration sites.
                 bad[slot] ^= 8
                 Path("stripped").write_bytes(bad)
                 run(ref, "--compare-unwind", "stripped", *ARGS, "only.o",
-                    failure="different runtime destructor handle")
+                    failure="different startup callbacks")
         compile_c("gcc", "conflict.o", "void *__dso_handle;")
         run(ref, "-o", "bad", *options, "conflict.o", failure="invalid __dso_handle declaration")
     print("C++ TLS retry, pthread and process destruction order, RELA and RELR handles passed")

@@ -1,4 +1,5 @@
 import LinkBuckets
+import LinkOnce
 import IndexedList
 import DynScriptInsert
 import LinkScriptKeep
@@ -448,7 +449,8 @@ def declarationTable (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo
   let properties ← LinkProperty.read b f strings
   let refs := rows.filterMap Prod.snd
   let obj : Object := ⟨groups,rows.filterMap Prod.fst,if mode == .certificate then refs else [],
-    some idx,visibilityRequests f,properties,ordinary,if mode == .certificate then [] else refs⟩
+    some idx,visibilityRequests f,properties,ordinary,if mode == .certificate then [] else refs,
+    if mode == .certificate then {} else LinkOnce.read key idx b f strings groups⟩
   return ⟨obj,strings⟩
 
 def runtimeKind (s : Symbol) := s.kind != 10 && (s.kind != 6 || tlsBinding s)
@@ -517,8 +519,8 @@ def validFlags (mode : ReadMode) (b : ByteArray) (f : FileInfo) (sec : Section) 
     orderedOk b f sec && (sec.flags &&& inputMask mode b sec) == sec.flags &&
       (!strings || merge) &&
       (!merge || (sec.flags &&& 7 == 2 && sec.kind == 1 && sec.stride > 0 &&
-        sec.size % sec.stride == 0 && tables.isEmpty &&
-        (!strings || ([1,2,4,8].contains sec.stride &&
+        sec.size % sec.stride == 0 &&
+        (!strings || (tables.isEmpty && [1,2,4,8].contains sec.stride &&
           number b (sec.start+sec.size-sec.stride) sec.stride == 0))))
 
 /-- Only ASCII C identifiers admit automatic section bounds. -/
@@ -711,13 +713,13 @@ The history checker has its own fixed input profile and file numbering. -/
 def LinkOptions.command (opt : LinkOptions) : Object :=
   let defs := opt.definitions.map Assignment.defn
   let refs := (opt.start :: opt.forced).map fun n => Ref.mk (key n.bytes) false
-  ⟨[],defs,refs,none,[],[],[],[]⟩
+  ⟨[],defs,refs,none,[],[],[],[],{}⟩
 
 def LinkOptions.extra (opt : LinkOptions) (mode : ReadMode) : List Object :=
   let defs := opt.definitions.map Assignment.defn
   match mode with
   | .reference | .runtime | .pic => [opt.command]
-  | .certificate => if defs.isEmpty then [] else [⟨[],defs,[],none,[],[],[],[]⟩]
+  | .certificate => if defs.isEmpty then [] else [⟨[],defs,[],none,[],[],[],[],{}⟩]
 
 /-- The synthetic file containing the command roots owns separate BSS
 storage for each winning tentative definition. The reserved section

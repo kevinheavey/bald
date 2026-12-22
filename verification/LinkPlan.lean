@@ -97,19 +97,37 @@ def belongs (s : Source) (b : Block) : Bool :=
 
 def selected (s : Source) : List Block := s.blocks.filter (belongs s)
 
+/-- A section normally points at the very same object as the input list.
+Avoid comparing all its definitions once per section. Equal copies still match. -/
+private def hasObject (os : List Object) (o : Object) : Bool :=
+  os.any fun x => withPtrEq x o (fun _ => decide (x = o)) (by simp_all)
+
+private theorem hasObject_eq (os : List Object) (o : Object) :
+    hasObject os o = decide (o ∈ os) := by
+  apply Bool.eq_iff_iff.mpr
+  simp [hasObject,withPtrEq]
+
 /-- Hold the archive selection and discarded group IDs outside the
 predicate. Looking them up for each block would rerun extraction. -/
 def selectBy (s : Source) (block : α → Block) (xs : List α) :=
   let os := select s.input
-  let removed := losers [] (os.flatMap Object.groups)
-  xs.filter fun x => decide ((block x).object ∈ os ∧ (block x).id ∉ removed ∧ (block x).id ∉ s.excluded)
+  let removed := losers [] (competing os)
+  xs.filter fun x => hasObject os (block x).object &&
+    decide ((block x).id ∉ removed ∧ (block x).id ∉ s.excluded)
 
 theorem selectBy_eq (s : Source) (block : α → Block) (xs : List α) :
-    selectBy s block xs = xs.filter (belongs s ∘ block) := rfl
+    selectBy s block xs = xs.filter (belongs s ∘ block) := by
+  apply List.filter_congr
+  intro x _
+  apply Bool.eq_iff_iff.mpr
+  rw [Bool.and_eq_true, hasObject_eq, decide_eq_true_eq, decide_eq_true_eq]
+  exact ⟨fun h => decide_eq_true h, fun h => of_decide_eq_true h⟩
 
 def selectedBlocks (s : Source) := selectBy s id s.blocks
 
-@[csimp] theorem selected_shared : selected = selectedBlocks := rfl
+@[csimp] theorem selected_shared : selected = selectedBlocks := by
+  funext s
+  exact (selectBy_eq s id s.blocks).symm
 
 /-- Code keeps its frame description. Merely describing a function
 does not make that function reachable. -/

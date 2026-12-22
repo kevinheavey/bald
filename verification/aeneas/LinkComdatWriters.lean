@@ -13,7 +13,7 @@ def sharded (mode : GlobalValue.Mode) (r : Request) (p : Comdat.Routing) : Selec
 
 theorem sharded_agrees (mode : GlobalValue.Mode) (ready : prepare r = .ok j)
     (file : Implements j l out) (host : InCore r) (small : (catalog j).length ≤ 2^64)
-    {p : Comdat.Routing} (route : Comdat.Compatible p ((select j.source.input).flatMap Object.groups)) :
+    {p : Comdat.Routing} (route : Comdat.Compatible p (competing (select j.source.input))) :
     Agrees (sharded mode r p) r j l out := by
   apply all_parts ready file host
   exact resolvesUsing mode ready file host small (fun fits => Comdat.routed_ok ready fits route)

@@ -11,7 +11,7 @@ the computed set of live sections as an input.
 -/
 
 def Survives (s : Source) (os : List Object) (b : Block) : Prop :=
-  b ∈ s.blocks ∧ b.object ∈ os ∧ ¬Masked [] (os.flatMap Object.groups) b.id ∧ b.id ∉ s.excluded
+  b ∈ s.blocks ∧ b.object ∈ os ∧ ¬Masked [] (competing os) b.id ∧ b.id ∉ s.excluded
 
 inductive Path (s : Source) (os : List Object) : Nat → Prop
   | root {x} : x ∈ s.roots → Path s os x

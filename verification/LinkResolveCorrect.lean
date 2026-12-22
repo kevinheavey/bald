@@ -56,13 +56,13 @@ theorem losers_exact (seen : List Nat) (gs : List Group) (s : Nat) :
 theorem unmasked_exact (i : Input) (d : Defn) :
     d ∈ unmasked i ↔
     (∃ o ∈ select i, d ∈ o.defs) ∧
-    ¬Masked [] ((select i).flatMap Object.groups) d.sectionId := by
+    ¬Masked [] (competing (select i)) d.sectionId := by
   simp [unmasked, discarded, losers_exact]
 
 theorem candidates_exact (i : Input) (k : Nat) (d : Defn) :
     d ∈ candidates i k ↔
     ((d.common = none ∧ (∃ o ∈ select i, d ∈ o.defs) ∧
-        ¬Masked [] ((select i).flatMap Object.groups) d.sectionId) ∨
+        ¬Masked [] (competing (select i)) d.sectionId) ∨
       ∃ c ∈ allocations (unmasked i), c.defn = d) ∧ d.key = k := by
   simp only [candidates, surviving, normalizeDefs, ordinaryDefs, List.mem_filter, List.mem_append,
     List.mem_map, unmasked_exact, Option.isNone_iff_eq_none, beq_iff_eq]

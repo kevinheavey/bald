@@ -34,7 +34,7 @@ theorem collected {r : Request} {t : Masks} (sized : Sized r t)
       exact ih sized _ tail
 
 def surviving (r : Request) (os : List Object) : Result (List Defn) := do
-  let t ← collect r [] (os.flatMap Object.groups) (fun _ => none)
+  let t ← collect r [] (competing os) (fun _ => none)
   ok ((os.flatMap Object.defs).filter fun d => !(lost t d.sectionId))
 
 theorem surviving_ok {r : Request} {j : Job} (ready : prepare r = .ok j) (host : Binding.InMemory r) :

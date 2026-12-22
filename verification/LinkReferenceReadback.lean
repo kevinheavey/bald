@@ -22,7 +22,7 @@ variable {r : Request} {j : Job} {b : ByteArray}
 
 theorem output_labels (j : Job) {s : Symbol} :
     s ∈ (outputTables j).symbols.tail ↔ s ∈ labels j := by
-  simp only [outputTables,List.tail_cons,localRows,globalRows,List.mem_append,
+  simp only [outputTables,List.tail_cons,localRows,globalRows,uniqueGlobals,List.mem_append,
     List.mem_eraseDups,List.mem_filter,decide_eq_true_eq]
   constructor
   · rintro (⟨m,_⟩ | ⟨m,_⟩) <;> exact m

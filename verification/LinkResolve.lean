@@ -34,6 +34,29 @@ structure Group where
   sections : List Nat
   deriving Repr, DecidableEq
 
+/-- GNU compares a legacy section against a single-member COMDAT by
+suffix, section type and the multiset of non-section symbols. -/
+structure LinkOnceShape where
+  signature : Nat
+  kind : Nat
+  symbols : List (List Nat × Nat × Nat)
+  deriving Repr, DecidableEq
+
+def LinkOnceShape.matches (x y : LinkOnceShape) :=
+  x.signature == y.signature && x.kind == y.kind && !x.symbols.isEmpty &&
+    x.symbols.isPerm y.symbols
+
+structure LinkOnceEntry where
+  name : Nat
+  members : List Nat
+  shape : LinkOnceShape
+  deriving Repr, DecidableEq
+
+structure LinkOnce where
+  entries : List LinkOnceEntry := []
+  singles : List LinkOnceShape := []
+  deriving Repr, DecidableEq
+
 structure Object where
   /-- COMDAT groups participate in signature-based selection. -/
   groups : List Group
@@ -54,6 +77,7 @@ structure Object where
   /-- Undefined ELF declarations drive archive extraction. Only live
   relocation targets need a final address. -/
   undefined : List Ref
+  linkonce : LinkOnce
   deriving Repr, DecidableEq
 
 def Object.refs (o : Object) := o.required ++ o.undefined
@@ -151,8 +175,32 @@ def losers : List Nat → List Group → List Nat
     if g.signature ∈ seen then g.sections ++ losers seen rest
     else losers (g.signature :: seen) rest
 
+/-- A losing copy cannot claim another key. Compare the first legacy
+section of this name with the first group signed by the suffix. In
+particular a second, better matching group cannot replace its winner. -/
+def LinkOnceEntry.shared (os : List Object) (x : LinkOnceEntry) : Bool :=
+  let sections := os.flatMap (fun o => o.linkonce.entries)
+  let first := sections.find? fun y => y.name == x.name
+  let group := fun g : Group => g.signature == x.shape.signature
+  let owner := os.find? fun o => o.groups.any group
+  first == some x && owner.any fun o =>
+    (o.groups.find? group).any (fun g => g.sections.length == 1) &&
+      (o.linkonce.singles.find? fun y => y.signature == x.shape.signature).any (x.shape.matches ·)
+
+/-- Keep the physical SHT_GROUP rows separate from the deduplication
+keys. A companion read-only table can be discarded with a legacy
+function without forming a group for garbage collection. -/
+def LinkOnceEntry.claims (os : List Object) (x : LinkOnceEntry) : List Group :=
+  let full : Group := ⟨x.name,x.members⟩
+  if x.shared os then
+    [full,⟨x.shape.signature,x.members⟩]
+  else [full]
+
+def competing (os : List Object) :=
+  os.flatMap fun o => o.groups ++ o.linkonce.entries.flatMap (LinkOnceEntry.claims os)
+
 def discarded (i : Input) : List Nat :=
-  losers [] ((select i).flatMap Object.groups)
+  losers [] (competing (select i))
 
 def unmasked (i : Input) : List Defn :=
   let mask := discarded i

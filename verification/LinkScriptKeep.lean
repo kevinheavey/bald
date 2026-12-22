@@ -8,7 +8,7 @@ open LinkResolve
 
 def watched (s : Source) (matches' : List Block) :=
   let os := select s.input
-  let removed := losers [] (os.flatMap Object.groups)
+  let removed := losers [] (competing os)
   matches'.flatMap fun b =>
     if removed.contains b.id && os.contains b.object then
       (b.object.groups.filter fun g => g.sections.contains b.id).flatMap Group.sections

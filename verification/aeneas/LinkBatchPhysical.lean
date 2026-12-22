@@ -94,7 +94,7 @@ theorem stripped_scanned (mode : GlobalValue.Mode) (ready : prepare r = .ok j)
 theorem sharded_scanned (mode : GlobalValue.Mode) (ready : prepare r = .ok j)
     (image : Implements j l out) (host : InCore r) (small : (catalog j).length ≤ 2^64)
     (partition : Partition ws old) (reg : Registered route (ws.map Keys.Work.shard) r j)
-    {p : Comdat.Routing} (groups : Comdat.Compatible p ((select j.source.input).flatMap Object.groups)) :
+    {p : Comdat.Routing} (groups : Comdat.Compatible p (competing (select j.source.input))) :
     ScannedImage ws old route (sharded mode r p) r j l out :=
   scanned mode ready image host small partition reg (fun fits => Comdat.routed_ok ready fits groups)
 

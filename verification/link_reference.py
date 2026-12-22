@@ -28,6 +28,7 @@ from link_reference_rust_archive import check_rust_archive
 from link_reference_lazy import check_lazy
 from link_reference_excluded import check_excluded
 from link_reference_groups import check_groups
+from link_reference_linkonce import check_linkonce
 from link_reference_mixed import check_mixed
 from link_reference_properties import check_properties
 from link_reference_empty_symbols import check_empty_symbols
@@ -39,6 +40,7 @@ from link_reference_anonymous import check_anonymous, check_section_anchors
 from link_reference_boundaries import check_boundaries
 from link_reference_sharing import check_sharing
 from link_reference_pooling import check_pooling
+from link_reference_relocated_constants import check_relocated_constants
 from link_reference_subranges import check_subranges
 from link_reference_sections import check_sections
 from link_reference_entities import check_entities
@@ -1823,6 +1825,7 @@ def main():
             check_lazy(ref, producers)
             check_excluded(ref, producers)
             check_groups(ref, producers)
+            check_linkonce(ref, producers)
             check_mixed(ref, producers)
             check_properties(ref, producers)
             check_empty_symbols(ref, producers)
@@ -1834,6 +1837,7 @@ def main():
             check_boundaries(ref, producers)
             check_sharing(ref, producers)
             check_pooling(ref)
+            check_relocated_constants(ref, producers)
             check_subranges(ref, producers)
             check_sections(ref, producers)
             check_entities(ref, producers)

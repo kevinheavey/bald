@@ -188,7 +188,7 @@ theorem mask_exact (key : Nat → Mir.Key) (gs : List Group)
 -- replay. scan_exact permits any non-aliasing actual key assignment.
 def intern (k : Nat) : Mir.Key := ⟨k % 16,k,0⟩
 
-def discardedMir (i : Input) := scan intern [] ((select i).flatMap Object.groups)
+def discardedMir (i : Input) := scan intern [] (competing (select i))
 
 theorem discarded_eq (i : Input) : discardedMir i = discarded i := by
   exact scan_exact intern [] _ (fun _ _ _ _ h => congrArg Mir.Key.confirm h)
@@ -196,12 +196,12 @@ theorem discarded_eq (i : Input) : discardedMir i = discarded i := by
 /-- The executable's discard predicate agrees with the sharded Rust
 mask under the routing, sort and index contracts. -/
 theorem discarded_mask (i : Input) (key : Nat → Mir.Key)
-    (distinct : Distinct key (((select i).flatMap Object.groups).map Group.signature))
-    (count : Nat) (route : ∀ g ∈ (select i).flatMap Object.groups, (key g.signature).shard < count)
-    (sizes : Nat → Nat) (bounds : ∀ m, Masked [] ((select i).flatMap Object.groups) m →
+    (distinct : Distinct key ((competing (select i)).map Group.signature))
+    (count : Nat) (route : ∀ g ∈ competing (select i), (key g.signature).shard < count)
+    (sizes : Nat → Nat) (bounds : ∀ m, Masked [] (competing (select i)) m →
       m % LinkIndex.stride < sizes (m / LinkIndex.stride))
     (shards : Nat → List Nat)
-    (order : ∀ sh, (shards sh).Perm (losing key ((select i).flatMap Object.groups) sh)) (s : Nat) :
+    (order : ∀ sh, (shards sh).Perm (losing key (competing (select i)) sh)) (s : Nat) :
     fileMask count sizes shards s = some ((discardedMir i).contains s) := by
   rw [mask_exact key _ distinct count route sizes bounds shards order, discarded_eq]
   simp [discarded]

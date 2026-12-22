@@ -29,6 +29,22 @@ theorem overlap (ok : Preserves j xs l) :
   exact ⟨left.1.1.1.1.1.1.1,right.1.1.1.1.1.1.1,flags.imp_right of_decide_eq_true,stride,name,
     left.1.1.1.1.1.2,right.1.1.1.1.1.2,delta,offset⟩
 
+/-- Equality of bytes before relocation cannot justify pooling. -/
+theorem relocated_apart (ok : Preserves j xs l) :
+    j.parts.Pairwise fun p q =>
+      (∃ a ∈ p.block.sites, a.kind ≠ .literal) ∨ (∃ a ∈ q.block.sites, a.kind ≠ .literal) →
+        Apart l p q := by
+  have literals {p : Part} (h : eligible p) : ¬∃ a ∈ p.block.sites, a.kind ≠ .literal := by
+    rintro ⟨a,m,diff⟩
+    exact diff (beq_iff_eq.mp ((Bool.and_eq_true ..).mp
+      (List.all_eq_true.mp ((Bool.and_eq_true ..).mp h).2 a m)).1)
+  apply List.Pairwise.imp _ ok.2.1
+  intro p q disj has
+  refine disj.resolve_right fun overlap => ?_
+  simp only [shared,sharedAt,withBase,related,Bool.and_eq_true] at overlap
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨left,right⟩,_⟩,_⟩,_⟩,_⟩,_⟩,_⟩,_⟩ := overlap
+  exact has.elim (literals left) (literals right)
+
 theorem physical_field (ok : Preserves j xs l)
     {a : Site} (m : a ∈ sites j.source (oracle j.source.input)) :
     place l (oracle j.source.input) a ∈ (observed (physical j xs).source l b).image.fields :=
@@ -59,10 +75,7 @@ theorem zero_bytes (ok : Verified j xs l b) (scope : Supported j)
 theorem merged_bytes {r : Request} (ok : prepare r = .ok j) (file : Verified j xs l b)
     {inputs p idx input f s} (src : Origin inputs p idx input f s) (mem : p ∈ j.parts)
     (merge : s.flags &&& 16 ≠ 0) :
-    0 < s.stride ∧ s.size % s.stride = 0 ∧
-    (s.flags &&& 32 ≠ 0 → number input (s.start+s.size-s.stride) s.stride = 0) ∧
-    ∀ i < s.size, loadedByte (segments b) (bytes b) ((atId l p.block.id).address+i) =
-      some (bytes input (s.start+i)) :=
+    MergePayload j l b p idx input f s :=
   merge_bytes_of_load ok (fun _ m => (loaded file (supported ok) m).2) src mem merge
 
 /-- Compare the expanded list in original input order. An executable

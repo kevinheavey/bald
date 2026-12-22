@@ -98,7 +98,7 @@ dead: .word 0
     far_relay = distant(relay, 1 << 28)
     cases = [
         ("forward", ["--gc-sections", start, relay, answer, data], None),
-        ("aarch64-backward", [data, answer, relay, start], None),
+        ("backward", [data, answer, relay, start], None),
         ("far-call", [start, far_relay, answer, data], "_start"),
         ("far-jump", [data, answer, far_relay, start], "relay"),
     ]

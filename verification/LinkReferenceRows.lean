@@ -37,6 +37,17 @@ abbrev Record (idx : Nat) (b : ByteArray) (f : FileInfo) (id pos : Nat) :=
 theorem RecordAt.owner {dst idx b f id pos a} (row : RecordAt dst idx b f id pos a) : a.owner = id := by
   rcases row with ⟨_,eq,_⟩ | ⟨_,_,_,eq,_⟩ <;> exact eq
 
+/-- A relocation against STN_UNDEF can lack a key, but it still
+writes a computed field. It cannot be treated as a literal byte. -/
+theorem RecordAt.nonliteral {dst idx b f id pos a} (row : RecordAt dst idx b f id pos a) :
+    a.kind ≠ .literal := by
+  have code : kindOf (number b (pos+8) 4) = .ok a.kind := by
+    rcases row with ⟨_,_,_,h,_⟩ | ⟨_,_,_,_,_,h,_⟩ <;> exact h
+  intro h
+  rw [h] at code
+  unfold kindOf at code
+  split at code <;> cases code
+
 def Rows (idx : Nat) (b : ByteArray) (f : FileInfo) (s : Section) (id : Nat) (rs : List Site) :=
   let ps := activeRows b s (rowOffsets f s)
   (∀ pos, pos ∈ rowOffsets f s ↔ Rela b f s pos) ∧

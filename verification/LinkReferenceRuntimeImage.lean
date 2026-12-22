@@ -41,11 +41,12 @@ def checkTypes (files : List ByteArray) (i : Input) : ResultOf Unit := do
 
 def tables (j : Job) (ts : List Tls.Slot) (os : List Packing.OutputSection)
     (xs : List Slot) (base symoff : Nat) : OutputTables :=
-  let tls := ts.indexed.flatMap fun (i,s) => partLabels j s.part i s.base.address
+  let index := winners j.source.input
+  let tls := ts.indexed.flatMap fun (i,s) => partLabelsWith j index.find s.part i s.base.address
   let syms := tls.map (Tls.publish base) ++ sectionLabels j xs ++
     absolutes j ++ j.options.definitions.map (assignedLabel j)
   let locals := syms.filter fun s => s.info < 16
-  let globals := (syms.filter fun s => s.info ≥ 16).eraseDups
+  let globals := uniqueGlobals (syms.filter fun s => s.info ≥ 16)
   ⟨ts.map Tls.Slot.row ++ os.map (Packing.linkedRow os ts.length),
     ⟨[],0,0,0,0,0⟩ :: (locals ++ globals),locals.length+1,symoff,[]⟩
 

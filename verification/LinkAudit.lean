@@ -1,3 +1,4 @@
+import LinkDefinitionIndex
 import LinkSectionAudit
 import LinkArrayAudit
 import LinkOrderAudit
@@ -5,13 +6,15 @@ import LinkOrderAudit
 namespace LinkObjects
 open LinkPlan LinkResolve LinkLayout Relr.Elf Relr.Elf.Objects Relr.Mapping
 
-def labelMatches (j : Job) (p : Part) (sym : Symbol) : Bool :=
+def labelMatchesBy (find : Resolve) (p : Part) (sym : Symbol) : Bool :=
   if sym.binding == 0 then true else
   -- Two weak definitions can share a spelling and an input section.
   -- Only publish a row describing the value selected for relocations.
-  (lookup j.source.input (key sym.name)).any fun d =>
+  (find (key sym.name)).any fun d =>
     d.sectionId == p.block.id && d.value == sym.value && d.size == sym.size &&
     d.binding == sym.binding && d.kind == sym.kind
+
+def labelMatches (j : Job) := labelMatchesBy (lookup j.source.input)
 
 /-- GNU ld can retain internal and hidden globals. LLD can
 localize them. Only explicit script localization can clear a global's st_other. -/
@@ -63,18 +66,40 @@ private def mergeLabels (j : Job) (out : FileInfo) (l : Layout) : ResultOf Unit 
       else none
     need (localRows expected actual) "missing or misplaced mergeable local symbol"
 
-def labelBase (j : Job) (p : Part) (out : FileInfo) (hint : Option Nat) :
+private structure NamedRows where
+  find : List Nat → List Symbol
+
+private def byName (out : FileInfo) : NamedRows :=
+  ⟨fun name => out.symbols.toList.filter (fun s => s.name == name)⟩
+
+private def indexedRows (out : FileInfo) : NamedRows :=
+  let rows := LinkBuckets.build (fun s => key s.name) out.symbols.toList
+  ⟨fun name => (LinkBuckets.get rows (key name)).filter (fun s => s.name == name)⟩
+
+/-- Keep every occurrence in file order. A bucket hit alone never matches a symbol. -/
+@[csimp] private theorem byName_exact : byName = indexedRows := by
+  funext out
+  unfold byName indexedRows
+  congr 1
+  funext name
+  rw [LinkBuckets.exact_rows,List.filter_filter]
+  apply List.filter_congr
+  intro s _
+  by_cases same : s.name = name <;> simp [same]
+
+private def labelBaseWith (j : Job) (find : Resolve) (rows : NamedRows)
+    (p : Part) (out : FileInfo) (hint : Option Nat) :
     ResultOf (Option Nat) := do
   let mut addr := hint
   -- Local names may repeat in other files. Recover the base from
   -- unambiguous labels first, then check the remaining rows.
   let mut deferred : List (Symbol × List Symbol) := []
   for sym in p.labels do
-    if !labelMatches j p sym then continue
+    if !labelMatchesBy find p sym then continue
     -- Only ELFv2 permits nonzero local-entry bits on these labels.
     let other := j.other sym.name sym.info + sym.other/32*32
-    let matchesName := out.symbols.toList.filter (fun s =>
-      s.name == sym.name && ((s.binding == 0) == (sym.binding == 0) || localized other s ||
+    let matchesName := (rows.find sym.name).filter (fun s =>
+      ((s.binding == 0) == (sym.binding == 0) || localized other s ||
         scriptLocal j other s) && s.sect > 0 && s.sect < out.sections.size)
     if matchesName.isEmpty && temporary p sym then continue
     if sym.binding == 0 && matchesName.length > 1 then
@@ -99,6 +124,10 @@ def labelBase (j : Job) (p : Part) (out : FileInfo) (hint : Option Nat) :
       localTag sym s && s.value == a + sym.value && s.size == sym.size).length == 1)
       "ambiguous or misplaced local symbol"
   return some a
+
+def labelBase (j : Job) (p : Part) (out : FileInfo) (hint : Option Nat) :=
+  labelBaseWith j (lookup j.source.input) ⟨fun n =>
+    out.symbols.toList.filter (fun s => s.name == n)⟩ p out hint
 
 def baseOf (j : Job) (p : Part) (out : FileInfo) : ResultOf Nat := do
   let some a ← labelBase j p out none | throw "no unambiguous section label"
@@ -125,6 +154,8 @@ recovered address. -/
 private def locateParts (j : Job) (b : ByteArray) (hints : Hints.Addresses)
     (follow : List Segment → Nat → Hints.Addresses → Hints.Addresses)
     (out : FileInfo) (ps : List Segment) : ResultOf (Part → ResultOf Nat) := do
+  let find := winners j.source.input
+  let rows := byName out
   let mut seeds := []
   let mut complete := true
   let mut frame := 0
@@ -133,7 +164,7 @@ private def locateParts (j : Job) (b : ByteArray) (hints : Hints.Addresses)
     let hint ← if p.block.unwind then some <$> frameBase b out frame
       else pure (marked.lookup p.block.id)
     if p.block.unwind then frame := frame+1
-    match ← labelBase j p out hint with
+    match ← labelBaseWith j find.find rows p out hint with
     | some addr => seeds := (p.block.id,addr) :: seeds
     | none => complete := false
   let ordered := j.parts.any LinkReference.Packing.isOrderedPart
@@ -146,7 +177,7 @@ private def locateParts (j : Job) (b : ByteArray) (hints : Hints.Addresses)
   let headers := SectionAudit.index b out
   return fun p => do
     let hint := all.lookup p.block.id <|> SectionAudit.base b headers ps p
-    let some addr ← labelBase j p out hint | throw "no unambiguous section label"
+    let some addr ← labelBaseWith j find.find rows p out hint | throw "no unambiguous section label"
     return addr
 
 /-- Static executables and relocatables share logical section indices.

@@ -14,7 +14,7 @@ def declarations (idx : Nat) (f : FileInfo) : Object :=
   let defs := (globals.filter (·.sect != 0)).map fun s =>
     Defn.mk (key s.name) s.sect s.value s.binding s.size s.kind none
   let refs := (globals.filter (·.sect == 0)).map fun s => Ref.mk (key s.name) (s.binding == 2)
-  ⟨[],defs,[],some idx,[],[],[],refs⟩
+  ⟨[],defs,[],some idx,[],[],[],refs,{}⟩
 
 def decode (idx : Nat) (b : ByteArray) (_ : ReadMode) : ResultOf UnitFile := do
   let f ← readInfoAs 8 1 b
@@ -41,7 +41,7 @@ def environment (main : Bool) (abi : List Import) (libs : List Selection.Library
     let uses := o.raw.filter fun s => s.shndx == 0 && s.info/16 == 1
     refs := uses.map (fun s => Ref.mk (key s.name) false) ++ refs
   let defs := names.map fun n => Defn.mk (key n) 0 0 1 0 0 none
-  return ⟨[],defs,refs,none,[],[],[],[]⟩
+  return ⟨[],defs,refs,none,[],[],[],[],{}⟩
 
 def extraction (mode : ArchiveMode) (live : List Object) (pool : List Ar.Member) : LinkResolve.Input :=
   ⟨live,pool.map Ar.Member.object,mode⟩

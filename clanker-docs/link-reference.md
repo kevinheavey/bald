@@ -387,6 +387,32 @@ out-of-file members, duplicate membership and missing `SHF_GROUP` bits
 are errors. [Tests](../verification/link_reference_groups.py) exercise
 both orders, GNU and thin archives, GC and a relocation from a sibling.
 
+### GNU linkonce sections
+
+[The reader](../verification/LinkOnce.lean) recognizes older x86-64
+`.gnu.linkonce.*` sections without `SHF_GROUP`. The first selected
+copy of an exact name wins. Text, read-only data, initialized data
+and BSS with the same suffix have independent names. If a copy of
+`.gnu.linkonce.t.X` loses, its `.gnu.linkonce.r.X` table is discarded
+with it. That association only affects duplicate selection.
+When the winner is a single-member COMDAT, the reference and Bald
+also drop the orphaned table. GNU ld can retain it and report an
+unresolved symbol used solely by the table.
+
+A single-member COMDAT with signature `X` can represent the same
+definition. The GNU comparison uses the first copy of each kind.
+The section types must match, as must the nonempty multiset of
+non-section symbols, including name, binding, type and visibility.
+A later discarded copy cannot supply a different matching symbol set.
+[The proofs](../verification/LinkOnceFacts.lean) trace these extra
+keys back to the original input rows and check where each discarded
+section came from.
+
+[Tests](../verification/link_reference_linkonce.py) compare GNU ld
+and Bald in GNU mode in both orders, with GC, thin archives and
+incompatible definitions. LLD and Bald in LLD mode diagnose duplicate
+strong definitions in the mixed and legacy-only cases.
+
 ## Extended section indices
 
 The [ELF64 reader](../verification/RelrObjects.lean) accepts extended
@@ -544,6 +570,15 @@ A complete contribution can also fit inside a longer one. For example,
 and entry sizes. The shared address must respect both the entry width
 and the input's alignment. Differently named `.rodata.*` inputs can
 share storage. The reference uses the host section's name.
+
+Fixed-width constants can contain static relocations. Two pointer
+tables can have identical input bytes and refer to different symbols.
+[The entry pass](../verification/LinkReferenceEntityProofs.lean) keeps
+a contribution with such fields intact. The [sharing proof](../verification/LinkReferenceSharingProofs.lean)
+requires separate storage for it. Both audits check the relocated
+values and the surrounding literal bytes. [Tests](../verification/link_reference_relocated_constants.py)
+cover direct inputs and archive extraction under GC, including an
+image in which one pointer was copied over another.
 
 A placement script controls the position of each contribution.
 Scripted links and runtime images, including TLS and compacted unwind
@@ -904,6 +939,15 @@ consume each group at its first occurrence. The map's iteration order
 cannot affect the file. The
 `compiled` theorem proves equality with the filter-based planner and
 enables the compiler to substitute the indexed implementation.
+
+The [definition index](../verification/LinkDefinitionIndex.lean)
+groups candidates by name after selection, group removal and COMMON
+allocation. Each lookup sees the original order of definitions.
+[Output labels](../verification/LinkReferenceElf.lean) keep every
+local row. For equal global rows the [deduplication proof](../verification/LinkUnique.lean)
+shows that a set used for membership preserves the first occurrence.
+The [audit](../verification/LinkAudit.lean) indexes candidate labels
+by name while retaining every row for the ambiguity and offset checks.
 
 [Runs](../verification/LinkReferenceRuns.lean) group sections by load
 permissions, putting initialized data before NOBITS. A load ends its file
@@ -1963,17 +2007,19 @@ exception data.
   puts two weak definitions of the same name at different offsets in
   one section and a same-named local in another file.
 * [discarded_group](../verification/LinkReferenceGroups.lean) accounts
-  for the COMDAT groups in each input in section order. Each discarded
-  section has a bounded member index and an earlier group with identical
-  signature bytes in extraction order. A group can never discard a
+  for COMDAT groups and [legacy linkonce claims](#gnu-linkonce-sections).
+  Each discarded section has a bounded member index and an earlier
+  matching key in extraction order. A group can never discard a
   command-line assignment or absolute definition.
 * [retained_input](../verification/LinkReferenceAttributes.lean) proves
   that a nonempty allocated section marked `SHF_GNU_RETAIN` and free
   of `SHF_EXCLUDE` survives GC
   exactly when its object is selected and its group survives. Marking a
   section does not extract a dormant archive member. In the same module,
-  `merge_bytes` proves that every byte of a live mergeable contribution
-  appears at the corresponding offset in memory.
+  `merge_bytes` traces each byte of a live mergeable contribution in
+  memory to its input byte or the corresponding relocation field.
+  `MergePayload.literal` recovers byte equality for tables with no
+  relocations.
 * [published_global](../verification/LinkReferencePublished.lean) proves
   the converse for the output table. Every global row identifies a
   selected definition with the same value, size, type and binding.
@@ -3346,7 +3392,7 @@ local and section-symbol references,
 default, internal, hidden and protected global and weak symbols, GNU unique
 object definitions, absolute definitions,
 global `STT_OBJECT` and `STT_COMMON` tentative definitions,
-[ordinary and COMDAT groups](#elf-section-groups), GNU section retention,
+[ordinary and COMDAT groups](#elf-section-groups), [GNU linkonce](#gnu-linkonce-sections), GNU section retention,
 [excluded sections](#excluded-sections), [link-order metadata](#link-order-metadata),
 [allocated notes](#allocated-elf-notes), [GNU x86 properties](#gnu-x86-properties),
 optional section GC, the frame records
@@ -3363,8 +3409,9 @@ power-of-two alignments up to 2^46, an end address below
 2^47 and an ELF program table fitting in 65536 bytes. A zero section
 alignment is equivalent to one. COMMON requires a positive alignment.
 For mergeable read-only constants, the reference accepts whole
-fixed-width units without relocations.
-String sequences must end in a zero code unit of width 1, 2, 4 or 8.
+fixed-width units with or without static relocations.
+String sequences must be free of relocation tables and end in a zero
+code unit of width 1, 2, 4 or 8.
 The producer and audits allow [shared storage](#mergeable-strings-and-constants)
 for whole contributions and for [individually referenced entries](#independent-merge-entries).
 Every nonempty lazy archive needs a [GNU index](../verification/LinkAr.lean)

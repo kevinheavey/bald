@@ -19,7 +19,8 @@ def ordinarySection (rs : Packing.ScriptLayout.Rules) (n : List Nat) (flags kind
   let riscv := machine == 243
   let name := String.ofList (n.map Char.ofNat)
   let family := fun (base : String) => name == base || name.startsWith (base ++ ".")
-  let custom := (machine == 62 && (sectionIdentifier n || (rs.isNone && application name))) ||
+  let custom := (machine == 62 && (sectionIdentifier n || LinkResolve.LinkOnce.ordinary n flags kind ||
+      (rs.isNone && application name))) ||
     (!n.isEmpty && Packing.ScriptLayout.named rs name)
   match flags &&& 0x407, kind with
   | 0x403, 1 => family ".tdata"

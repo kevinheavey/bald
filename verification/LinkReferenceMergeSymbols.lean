@@ -15,7 +15,7 @@ theorem symbol_row (ready : Ready j xs) (file : (image j xs).dir.Present b)
       number b (t.symoff+i*24+5) 1 = s.other := by
   intro t
   have tail : s ∈ t.symbols.tail := by
-    simp only [t,tables,List.tail_cons,List.mem_append,List.mem_filter,
+    simp only [t,tables,uniqueGlobals,List.tail_cons,List.mem_append,List.mem_filter,
       List.mem_eraseDups,decide_eq_true_eq]
     exact (Nat.lt_or_ge s.info 16).imp (fun h => ⟨mem,h⟩) (fun h => ⟨mem,h⟩)
   have m := List.mem_of_mem_tail tail
@@ -81,6 +81,7 @@ theorem alias_row (ready : Ready j xs) (file : (image j xs).dir.Present b)
   have id := inside.1
   let row := label j sym.name sym.info (s.index+1) addr sym.size
   have present : row ∈ rows j xs := by
+    change labelMatchesBy (LinkResolve.winners j.source.input).find a.part sym at chosen
     refine List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.mpr ⟨s,slot,?_⟩))
     refine List.mem_append_right _ (List.mem_flatMap.mpr
       ⟨a,List.mem_filter.mpr ⟨shared,beq_iff_eq.mpr id.symm⟩,?_⟩)
