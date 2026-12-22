@@ -182,6 +182,7 @@ def main():
             for option in ["-fuse-ld=bfd"] + (["-B./bin/"] if bald else []):
                 run("g++", "-pie", option, "-o", "other", *files)
                 execute(Path("other"))
+                run(ref, "--compare-unwind", "other", *options)
             if i < 2:
                 malformed(ref, files)
     print("C++ inline functions, grouped frame elimination, destructor cleanup and termination passed")

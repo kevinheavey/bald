@@ -1,4 +1,4 @@
-import LinkReferenceDynamicRuntimeEdges
+import LinkReferenceDynamicRuntimeRegistration
 import LinkReferenceDynamicRuntimeShared
 
 /-! For a PIE the unwind comparison includes the startup checks and,
@@ -31,6 +31,8 @@ structure Program (x : Subject) (b : ByteArray) extends Pair x b where
   ranges : Alignment toPair
   first : Edges left true (ranges.hits.map (·.first))
   second : Edges right false (ranges.hits.map (·.second))
+  firstHandle : Registered left true (ranges.hits.map (·.first))
+  secondHandle : Registered right false (ranges.hits.map (·.second))
 
 def program (x : Subject) (b : ByteArray) (libs : List ByteArray) :
     Except String (Program x b) := do
@@ -38,6 +40,10 @@ def program (x : Subject) (b : ByteArray) (libs : List ByteArray) :
   let a ← align p
   let ⟨l⟩ ← Extended.require (Edges p.left true (a.hits.map (·.first))) "invalid reference control transfer"
   let ⟨r⟩ ← Extended.require (Edges p.right false (a.hits.map (·.second))) "changed runtime control transfer"
-  return ⟨p,tls,a,l,r⟩
+  let ⟨lh⟩ ← Extended.require (Registered p.left true (a.hits.map (·.first)))
+    "invalid reference destructor handle"
+  let ⟨rh⟩ ← Extended.require (Registered p.right false (a.hits.map (·.second)))
+    "different runtime destructor handle"
+  return ⟨p,tls,a,l,r,lh,rh⟩
 
 end LinkReference.Dynamic.RuntimeCompare.Unwind

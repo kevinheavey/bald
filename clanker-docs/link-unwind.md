@@ -606,7 +606,11 @@ index. A normal return, an exception, and an exception escaping a
 `noexcept` destructor exercise the different paths. The last reaches a
 handler registered with `std::set_terminate`. It compares all four
 compiler pairings with GNU ld and Bald and corrupts the losing groups
-and a retained FDE to check rejection.
+and a retained FDE to check rejection. The `--compare-unwind` check
+allows two differently sized destructor bodies with one weak name if
+their group signatures differ. When the final symbol names only one
+of them, the checker finds the other in the loaded index and verifies
+its code, frame and handler at a separate address.
 
 ### Retaining exceptions across threads
 

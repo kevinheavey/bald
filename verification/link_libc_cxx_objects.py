@@ -132,6 +132,7 @@ def programs(ref, bald):
         for option in ["-fuse-ld=bfd"] + (["-B./bin/"] if bald else []):
             run("g++", "-pie", option, "-o", "other", *objects)
             exercise(Path("other"), True)
+            run(ref, "--compare-unwind", "other", *ARGS, *objects)
 
 
 def main():

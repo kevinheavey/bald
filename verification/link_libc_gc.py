@@ -94,6 +94,7 @@ def regular(ref, cc, drivers):
         run("gcc", driver, "-pie", "-Wl,--gc-sections", "-o", "native", *inputs)
         execute(Path("native"), [42])
         tls(Path("native"), False)
+        run(ref, "--compare-unwind", "native", *GC, *ARGS, *inputs)
 
 
 def library(cc, body):
@@ -141,8 +142,10 @@ def exceptions(ref, cc, drivers):
     for driver in drivers:
         run("g++", driver, "-Wl,--gc-sections", "-o", "control", "entry.o", "library.o")
         execute(Path("control"), [1, 42])
+        run(ref, "--compare-unwind", "control", *GC, *ARGS, "entry.o", "library.o")
         run("g++", driver, "-Wl,-rpath,$ORIGIN", "-o", "external", "entry.o", lib)
         execute(Path("external"), [1, 42])
+        run(ref, "--compare-unwind", "external", *GC, *ARGS, "entry.o", lib)
 
 
 def callbacks(ref, cc):

@@ -10,6 +10,30 @@ open Relr.Dynamic.Mixed (Image)
 open Relr.Dynamic.Runtime (Record)
 open TlsCompare (initial)
 
+def Subject.handle (x : Subject) :=
+  match x.input with
+  | .executable y => y.handle
+  | .mixed y _ => y.handle
+
+def handleLabel (n : Nat) : RuntimeLabel :=
+  ⟨Batch.Handle.name,1,Batch.Handle.label,n,8⟩
+
+def pointsToHandle (x : Subject) (a : Anchor) :=
+  a.label == Batch.Handle.label && x.handle == some a.offset
+
+/-- The system startup file often gives __dso_handle size zero. Its
+definition must be private. When stripped, recover it only from an
+unambiguous relocation of a word to its own address. -/
+def handleCandidates (o : Image) (syms : List Objects.Symbol) :=
+  let ds := syms.filter (·.name == Batch.Handle.name)
+  if ds.isEmpty then
+    (Relr.Dynamic.Runtime.records o).toOption.toList.flatMap fun rows =>
+      rows.filterMap fun r =>
+        if r == Record.mk r.offset 8 0 r.offset false then some r.offset else none
+  else
+    (ds.filter fun d => d.kind == 1 && 0 < d.sect && d.sect < 0xff00 &&
+      (d.size == 0 || d.size == 8) && (d.binding == 0 || d.other == 2)).map (·.value)
+
 def namedStorage (x : Subject) (a : Anchor) :=
   [".data",".bss",".rodata"].contains a.label && x.labels.any fun l =>
     l.kind == 1 && l.label == a.label && l.offset == a.offset
@@ -19,6 +43,7 @@ def fixedCode (x : Subject) :=
     (r.anchor.label == ".text" && r.operand.branch) ||
     (match r.operand with
      | .load .. => r.anchor.label == ".text" || r.anchor.label == ".data.rel.ro" || namedStorage x r.anchor
+     | .compare .. => pointsToHandle x r.anchor
      | _ => false)
 
 def extent (r : FixedAccess) := (r.offset-r.operand.opcode.length,r.offset+4)
@@ -113,7 +138,14 @@ def incoming (x : Subject) (o : Image) (syms : List Objects.Symbol) (f : Runtime
     return Relr.Dynamic.PltX86.rip (p+4) (peek 4 (initial o) p)
 
 def matching (x : Subject) (o : Image) (syms : List Objects.Symbol) (f : RuntimeLabel) :=
-  let vs := candidates o syms f
+  let vs := if f.name == Batch.Handle.name && x.handle == some f.offset then
+      handleCandidates o syms else candidates o syms f
+  -- GCC and Clang can put the same weak destructor name in groups
+  -- with distinct signatures. Both bodies survive, but the static
+  -- symbol can name only the winning definition.
+  let vs := if vs.isEmpty && f.kind == 2 && x.labels.any (fun g =>
+      g.kind == 2 && g.name == f.name && g.size != f.size && !(candidates o syms g).isEmpty)
+    then frameAddresses o f.size else vs
   if f.kind == 2 && vs.length > 1 then
     let movable := x.movable
     let equal := vs.filter fun v => decide (Content x ⟨f,v⟩ (initial o) movable)
