@@ -14,14 +14,11 @@ namespace LocalBinding
 def includes (mode : LocalBinding) (kind : Nat) :=
   mode == .all || (mode == .functions && [2,10].contains kind)
 
-def flag (d : Relr.Dynamic.DynDir) :=
-  (d.ts.lookup 16).isSome || ((d.ts.lookup 30).getD 0).testBit 1
-
 /-- Read the effective policy from the dynamic tags. For every defined
 symbol in the selected class, rule out all remaining symbol-based
 relocations, including GOT, PLT and absolute pointers. -/
 def Matches (mode : LocalBinding) (o : Relr.Dynamic.Dso) :=
-  flag o.dir = (mode == .all) ∧
+  o.dir.symbolic = (mode == .all) ∧
   ∀ t ∈ o.raw.indexed, t.2.shndx ≠ 0 → mode.includes (t.2.info%16) →
     ∀ s ∈ o.symbols[t.1]?.toList, ∀ r ∈ o.rs, r.expr.ref ≠ some s
 

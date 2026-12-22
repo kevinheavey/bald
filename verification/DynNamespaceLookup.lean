@@ -1,4 +1,4 @@
-import DynNamespaceResident
+import DynNamespaceParent
 
 /-! Explicit ELF lookups. A request names the calling mapping for
 RTLD_DEFAULT and RTLD_NEXT, or the mapping represented by a direct
@@ -21,16 +21,11 @@ structure Query where
 
 variable {c : Catalog}
 
-/-- The first local list belongs to the group that brought in the
-caller. A startup group grows as later global loads are published. -/
-def loader (st : State c) (f : Frame c) :=
-  match f.locals.head? with
-  | none => []
-  | some g => if st.startup == some g.key then st.globals else g.order
-
 def path (st : State c) (f : Frame c) : Mode → Names
   | .handle => f.home.order
-  | .defaultScope => f.scope st.globals
+  | .defaultScope =>
+    let scope := f.scope st.globals
+    if f.obj.dir.symbolic then f.key :: scope.erase f.key else scope
   | .next => ((loader st f).dropWhile (· != f.key)).tail
 
 def allowed (st : State c) (q : Query) :=

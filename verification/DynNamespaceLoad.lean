@@ -10,7 +10,8 @@ variable {c : Catalog} {st next : State c} {f : Frame c} {g : Group c}
 def New (st : State c) (g : Group c) (now : Bool) (f : Frame c) :=
   f.generation = st.serial+1 ∧ f.initial = (st.globals ++ g.order).eraseDups ∧
   f.now = now ∧ f.locals = [g] ∧ f.calls = [] ∧
-  f.unique = st.register g now ∧ f.image = launch (c.config.policy now) f.symbols f.obj
+  f.unique = st.register g now ∧ f.image = launch (c.config.policy now) f.symbols f.obj ∧
+  f.origin = g
 
 theorem prepared (ok : st.prepare g now key = .ok f) : f.key = key ∧ New st g now f := by
   unfold State.prepare at ok
@@ -20,7 +21,7 @@ theorem prepared (ok : st.prepare g now key = .ok f) : f.key = key ∧ New st g 
   split at ok
   · split at ok <;> try contradiction
     cases ok
-    exact ⟨named,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩
+    exact ⟨named,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩
   · split at ok <;> try contradiction
     split at ok <;> try contradiction
     split at ok <;> contradiction

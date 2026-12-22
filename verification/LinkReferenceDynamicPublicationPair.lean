@@ -36,8 +36,8 @@ def observe (j : Job) (main : Option Nat) (os : List Image) (m : Relr.Store.File
     Except String Object := do
   let d := o.dir
   let ts := d.ts
-  let flags := [d.pie,d.noOpen,d.noDelete,Lazy.eager policy ts,(ts.lookup 16).isSome ||
-    ((ts.lookup 30).getD 0).testBit 1,((ts.lookup 30).getD 0).testBit 0,
+  let flags := [d.pie,d.noOpen,d.noDelete,Lazy.eager policy ts,d.symbolic,
+    ((ts.lookup 30).getD 0).testBit 0,
     ((ts.lookup 0x6ffffffb).getD 0).testBit 7]
   need (validTags 62 true (ts.filter fun t =>
     ![0x6ffffef6,0x6ffffef7,0x70000000,0x70000001,0x70000003].contains t.1))

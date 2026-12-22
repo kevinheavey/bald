@@ -32,10 +32,10 @@ DEFAULT = "RTLD_DEFAULT"
 NEXT = "RTLD_NEXT"
 
 
-def images(tool):
+def images(tool, ref=None):
     files = {}
 
-    def link(tag, body, deps=(), version=None, extra=()):
+    def link(tag, body, deps=(), version=None, extra=(), flags=(), runtime=()):
         name = tag+".so"
         args = ["--hash-style=both", "-z", "relro", "-z", "lazy", "-rpath", "$ORIGIN",
                 "--no-as-needed", "-shared", "-soname", name]
@@ -43,7 +43,10 @@ def images(tool):
             path = Path(tag+".map")
             path.write_text(version)
             args += ["--version-script", path]
-        run(tool, "-o", name, *args, assemble(tag, WRAPPER+body), *extra, *(x+".so" for x in deps))
+        inputs = [assemble(tag, WRAPPER+body), *extra, *(x+".so" for x in deps)]
+        if runtime and tool == ref:
+            inputs += ["--runtime", *(x+".so" for x in runtime)]
+        run(tool, "-o", name, *flags, *args, *inputs)
         files[name] = inspect(name)
 
     for tag in ("red", "blue", "weak"):
@@ -51,7 +54,16 @@ def images(tool):
     link("variants", PROVIDER.replace(",op@", ",ns4_op@").replace(",offset@", ",ns4_offset@"),
          version="API_1 {}; API_2 {} API_1;")
     link("hub", CALLS, ("red", "blue", "variants"))
+    if ref is not None:
+        link("pair", "", ("red", "blue"))
+        link("wrap", "", ("pair",), runtime=("red", "blue"))
+        link("mix", "", ("red", "pair", "blue"))
+        link("hood", "", ("hub", "pair"), runtime=("red", "blue", "variants"))
     link("caller", "")
+    for tag, flags in [("bound", ["-Bsymbolic"]), ("partial", ["-Bsymbolic-functions"])]:
+        link(tag, functions(80, False)+data("ns4_word", 80), ("red",),
+             "LOCAL { global: ns4_alpha; ns4_beta; ns4_word; };", flags=flags)
+    link("boundweak", functions(90, True), ("red",), flags=["-Bsymbolic"])
     for tag, n in (("first", 91), ("second", 92)):
         link(tag, "", extra=[unique(tag+"-data", n, reference=False)])
     return files
@@ -86,6 +98,22 @@ def exercise(files):
                 miss["event"] == "missing", (new, old, explicit, miss))
     require(trace[-2]["owner"] == "red.so", trace[-2])
 
+    # A surviving child keeps its original loader while that mapping
+    # lives. Reopening an ancestor by name cannot restore a broken edge.
+    for root, later, remaining in [
+            ("hub", ["pair", "red"], []), ("hub", ["pair"], []),
+            ("wrap", ["pair"], ["blue"]), ("wrap", ["pair", "red"], ["blue"]),
+            ("wrap", ["red", "pair"], ["blue"]), ("wrap", ["red"], []),
+            ("mix", ["pair"], []), ("hood", ["hub", "pair"], ["blue", "variants"])]:
+        ask = query(NEXT, "red", 1)
+        ops = [load(root), *map(load, later), ask, close(root, 1), ask, load(root), ask]
+        trace = compare(files, ops, [], [])
+        require(trace[-5]["owner"] == "blue.so", trace[-5])
+        for snap in trace[-3::2]:
+            red, = [f for f in snap["frames"] if f["name"] == "red.so"]
+            require(red["origin"] == root+".so" and red["generation"] == 1, red)
+            require(snap["search"] == [name+".so" for name in remaining], snap)
+
     # DEFAULT adds a relocation dependency. Ordinary handle lookup
     # does not retain the library after the last direct close.
     ops = [load("caller"), load("red", "global"), query(DEFAULT, "caller", 1),
@@ -96,6 +124,23 @@ def exercise(files):
 
     for policy, owner in [([], "weak.so"), (["dynamic-weak"], "blue.so")]:
         ops = [load("weak", "global"), load("blue", "global"), query(DEFAULT, "blue", 2)]
+        trace = compare(files, ops, policy, [])
+        require(trace[-1]["owner"] == owner, trace)
+
+    # Only full symbolic binding changes RTLD_DEFAULT. The direct handle
+    # still starts at its own root, and NEXT starts after the caller.
+    for tag, owner in [("bound", "bound.so"), ("partial", "blue.so")]:
+        ops = [load("blue", "global"), load(tag), query(DEFAULT, tag, 2),
+               query(DEFAULT, tag, 2, "ns4_word"), query(DEFAULT, tag, 2, API[0], "LOCAL"),
+               query("handle", tag, 2), query(NEXT, tag, 2), close("blue", 1), close(tag, 2)]
+        trace = compare(files, ops, [], [])
+        require([x["owner"] for x in trace[2:7]] == [owner, owner, owner, tag+".so", "red.so"], trace)
+        require(trace[2]["search"][0] == owner and len(trace[2]["search"]) == 3, trace[2])
+        retained = {frame["name"] for frame in trace[-2]["frames"]}
+        require(("blue.so" in retained) == (owner == "blue.so") and not trace[-1]["frames"], trace)
+
+    for policy, owner in [([], "boundweak.so"), (["dynamic-weak"], "blue.so")]:
+        ops = [load("blue", "global"), load("boundweak"), query(DEFAULT, "boundweak", 2)]
         trace = compare(files, ops, policy, [])
         require(trace[-1]["owner"] == owner, trace)
 
@@ -118,7 +163,7 @@ def main():
     args = parser.parse_args()
     for tool in (args.reference.resolve(), "ld.bfd", "ld.lld", args.bald.resolve()):
         with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
-            exercise(images(tool))
+            exercise(images(tool, args.reference.resolve()))
     print("Matched handle, RTLD_DEFAULT and RTLD_NEXT addresses, dlvsym versions and provider lifetime")
 
 

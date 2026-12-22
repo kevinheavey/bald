@@ -74,7 +74,7 @@ private def view {c : Catalog} (st : Namespace.State c) (f : Frame c) : Json :=
       ("pending",toJson (jump && f.image.slots.pending r.site)),
       ("word",toJson (Relr.Elf.peek 8 f.image.slots.mem r.site))]
   Json.mkObj [("name",toJson (label f.key)),("generation",toJson f.generation),
-    ("base",toJson f.obj.src.bias),("initial",toJson (f.initial.map label)),
+    ("base",toJson f.obj.src.bias),("origin",toJson (label f.origin.key)),("initial",toJson (f.initial.map label)),
     ("groups",toJson (f.locals.map (label ·.key))),("scope",toJson ((f.scope st.globals).map label)),
     ("pins",toJson (f.image.pins.map label)),("lookups",toJson (f.lookups.map label)),("slots",toJson slots)]
 

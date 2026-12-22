@@ -82,7 +82,7 @@ def interpret (src : Source) (d : DynDir) (v : Versions) (i : Nat) (s : DynSym) 
   let addr := if s.shndx == 0xfff1 then s.value else src.bias + s.value
   ⟨d.soname,s.name,addr,s.shndx != 0,s.info / 16 == 2,s.visibility,
     ver.map Version.name,(ver.any Version.hidden || v.hiddenGlobals.contains i),v.legacy.contains i,(d.ts.lookup 0x6ffffff0).isNone,
-    (d.ts.lookup 16).isSome || ((d.ts.lookup 30).getD 0).testBit 1,
+    d.symbolic,
     s.info / 16 == 0 || (s.shndx != 0 && v.locals.contains i), s.info / 16 == 10⟩
 
 def validRow (src : Source) (d : DynDir) (v : Versions) (i : Nat) (s : DynSym) : Bool :=

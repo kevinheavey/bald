@@ -74,10 +74,18 @@ these operations use the direct handle and then the caller's scopes.
 * `handle` requires an open direct handle and searches the named
   object and its breadth-first dependency group.
 * `RTLD_DEFAULT` searches the calling mapping's global and local
-  lists. A selection outside the usual dependencies adds a lifetime
-  edge, shown in the frame's `lookups` field.
-* `RTLD_NEXT` starts just after the caller in the original loading
-  group's list. A dependency can act as caller without its own handle.
+  lists. A caller with DT_SYMBOLIC or DF_SYMBOLIC searches itself first.
+  With `-Bsymbolic-functions` alone, the ordinary list still applies.
+  A selection outside the usual dependencies adds a lifetime edge,
+  shown in the frame's `lookups` field.
+* `RTLD_NEXT` starts just after the caller in the scope of its highest
+  surviving [loader ancestor](../verification/DynNamespaceParent.lean).
+  The first requester in the original group's breadth-first order
+  establishes each parent. The frame's `origin` records that group's
+  name. Reopening the caller or joining a later group leaves the chain
+  intact. Closing an ancestor breaks the chain at that edge, even if a
+  new mapping later reuses its name. A dependency can act as caller
+  without its own handle.
 
 The result reports `found` or `missing`, the search order, owner, version
 and address. Missing names leave the state unchanged. An invalid handle

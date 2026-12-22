@@ -16,6 +16,23 @@ private theorem suffix {keys : Names} {caller k : NameBytes}
     obtain ⟨pre,post,eq,ne,inside⟩ := ih (by simpa [h] using mem)
     exact ⟨a::pre,post,by simp [eq],by simp [Ne.symm h,ne],inside⟩
 
+/-- Once the first requester is gone, a surviving mapping is its
+own loader root even if that SONAME has been mapped again. -/
+theorem detached (past : Across st t) (before : f ∈ st.frames) (later : g ∈ t.frames)
+    (name : f.key = g.key) (gen : f.generation = g.generation) {key : NameBytes}
+    (first : opener f.origin f.key = some key)
+    (gone : ∀ p ∈ t.frames, p.key = key → p.generation ≠ f.generation) :
+    top t g.origin g = g := by
+  have keep := (past.survives before later name gen).1
+  rw [keep.origin,name] at first
+  rw [top]
+  split
+  · rfl
+  · rename_i p found
+    obtain ⟨opened,hit,same⟩ := parent_iff.mp found
+    exact False.elim (gone p (List.mem_of_find?_eq_some hit)
+      (Option.some.inj (opened.symm.trans first)) (same.trans gen.symm))
+
 theorem nextScope (move : Transition st (.lookup q) (.looked xs result) t)
     (next : q.mode = .next) {k : NameBytes} (mem : k ∈ xs) :
     ∃ f before after, st.get q.key = some f ∧
@@ -26,6 +43,25 @@ theorem nextScope (move : Transition st (.lookup q) (.looked xs result) t)
   obtain ⟨pre,post,h⟩ := suffix mem
   exact ⟨f,pre,post,hit,by rw [← key]; exact h⟩
 
+/-- DT_SYMBOLIC/DF_SYMBOLIC changes priority, never membership. A
+resident caller already occurs in at least one local search list. -/
+theorem defaultScope (valid : Valid st) (mem : f ∈ st.frames) :
+    let scope := f.scope st.globals
+    let order := path st f .defaultScope
+    order.Perm scope ∧ (if f.obj.dir.symbolic then order = f.key :: scope.erase f.key
+                        else order = scope) := by
+  have coherent := valid.listed.2.2.2 _ mem
+  obtain ⟨_,_,_,_,groups,all⟩ := coherent
+  have self : f.key ∈ f.scope st.globals := by
+    apply (f.scope_exact _ _).mpr
+    cases h : f.locals with
+    | nil => simp [h] at groups
+    | cons g gs => exact .inr ⟨g,by simp,(all g (by simp [h])).2.1⟩
+  dsimp only [path]
+  split
+  · exact ⟨(List.perm_cons_erase self).symm,rfl⟩
+  exact ⟨.refl _,rfl⟩
+
 theorem liveScope (valid : Valid st) (mem : f ∈ st.frames) (mode : Mode) :
     path st f mode ⊆ st.keys := by
   have globals (k) (hk : k ∈ st.globals) := valid.listed.2.2.1 k (List.mem_append_left _ hk)
@@ -34,19 +70,19 @@ theorem liveScope (valid : Valid st) (mem : f ∈ st.frames) (mode : Mode) :
   cases mode with
   | handle => exact valid.groupLive (g := f.home) (List.mem_map_of_mem (f := Frame.key) mem) hk
   | defaultScope =>
-    rcases (f.scope_exact _ _).mp hk with global|⟨group,member,inside⟩
+    have visible := (defaultScope valid mem).1.mem_iff.mp hk
+    rcases (f.scope_exact _ _).mp visible with global|⟨group,member,inside⟩
     · exact globals k global
     exact (localGroups group member).2.2 k inside
   | next =>
     obtain ⟨pre,post,eq,_,inside⟩ := suffix hk
     have belongs : k ∈ loader st f := by rw [eq]; simp [inside]
-    unfold loader at belongs
+    have root := (top_live (origin := f.origin) mem).1
+    simp only [loader] at belongs
     split at belongs
-    · contradiction
-    · rename_i group found
-      split at belongs
-      · exact globals k belongs
-      exact (localGroups _ (List.mem_of_mem_head? (by simp [found]))).2.2 _ belongs
+    · exact globals k belongs
+    exact valid.groupLive (g := (top st f.origin f).home)
+      (List.mem_map_of_mem (f := Frame.key) root) belongs
 
 theorem found (valid : Valid st) (move : Transition st (.lookup q) (.looked xs (some s)) t) :
     s.owner ∈ st.keys ∧ s.name = q.name ∧

@@ -10,6 +10,7 @@ variable {c : Catalog} {st t : State c} {f g x : Frame c} {op : Op} {e : Event}
 
 structure Carries (f g : Frame c) : Prop where
   home : f.home = g.home
+  origin : f.origin = g.origin
   generation : f.generation = g.generation
   initial : f.symbols = g.symbols
   policy : f.now = g.now
@@ -20,10 +21,10 @@ structure Carries (f g : Frame c) : Prop where
 theorem Carries.key (h : Carries f g) : f.key = g.key := congrArg Group.key h.home
 
 theorem Carries.refl (f : Frame c) : Carries f f :=
-  ⟨rfl,rfl,rfl,rfl,by simp,List.Subset.refl _,List.Subset.refl _⟩
+  ⟨rfl,rfl,rfl,rfl,rfl,by simp,List.Subset.refl _,List.Subset.refl _⟩
 
 theorem Carries.trans (h : Carries f g) (k : Carries g x) : Carries f x :=
-  ⟨h.home.trans k.home,h.generation.trans k.generation,h.initial.trans k.initial,
+  ⟨h.home.trans k.home,h.origin.trans k.origin,h.generation.trans k.generation,h.initial.trans k.initial,
     h.policy.trans k.policy,h.calls.trans k.calls,h.dependencies.trans k.dependencies,h.lookups.trans k.lookups⟩
 
 theorem Carries.needed (h : Carries f g) : f.node.needed ⊆ g.node.needed := by
@@ -78,12 +79,12 @@ theorem Carries.cached (h : Carries f g) {a : Nat} {s : Symbol}
 theorem Frame.follows (f : Frame c) (group : Group c) : Carries f (f.attach group) := by
   unfold Frame.attach
   split
-  · exact ⟨rfl,rfl,rfl,rfl,by simp,List.Subset.refl _,List.Subset.refl _⟩
+  · exact ⟨rfl,rfl,rfl,rfl,rfl,by simp,List.Subset.refl _,List.Subset.refl _⟩
   · exact .refl _
 
 theorem Frame.advanced (f : Frame c) (globals : Names) {a : Nat} {s : Symbol}
     (jump : ⟨a,.jump s⟩ ∈ f.obj.rs) : Carries f (f.invoke globals a s jump) :=
-  ⟨rfl,rfl,rfl,rfl,List.prefix_append _ _,(fun _ pin => pins.mpr (.inl pin)),List.Subset.refl _⟩
+  ⟨rfl,rfl,rfl,rfl,rfl,List.prefix_append _ _,(fun _ pin => pins.mpr (.inl pin)),List.Subset.refl _⟩
 
 theorem Transition.clock (h : Transition st op e t) : st.serial ≤ t.serial := by
   cases h with
@@ -102,10 +103,10 @@ theorem Transition.forward (h : Transition st op e t) (valid : Valid st)
   | failed => exact ⟨_,mem,.refl _⟩
   | @lookup q y _ _ _ =>
     refine ⟨Lookup.retain q (Lookup.answer st y q) f,List.mem_map_of_mem mem,
-      rfl,rfl,rfl,rfl,by simp [Lookup.retain],List.Subset.refl _,?_⟩
+      rfl,rfl,rfl,rfl,rfl,by simp [Lookup.retain],List.Subset.refl _,?_⟩
     exact fun _ pin => List.mem_append_left _ pin
   | close a =>
-    exact ⟨_,(a.survivor mem survives).1,rfl,rfl,rfl,rfl,show f.calls <+: f.calls by simp,List.Subset.refl _,List.Subset.refl _⟩
+    exact ⟨_,(a.survivor mem survives).1,rfl,rfl,rfl,rfl,rfl,show f.calls <+: f.calls by simp,List.Subset.refl _,List.Subset.refl _⟩
   | @invoke k _ _ y _ known _ jump =>
     let z := y.invoke st.globals _ _ jump
     have changed : z.key = k := (valid.lookup.mp known).2

@@ -9,6 +9,7 @@ open Elf Store
 
 structure Frame (c : Catalog) where
   home : Group c
+  origin : Group c
   generation : Nat
   locals : List (Group c)
   initial : Names
@@ -63,7 +64,7 @@ def Frame.start (home root : Group c) (generation : Nat) (globals : Names) (now 
   if ok : Lazy.acceptable p [] os home.root then
     let syms := Unique.scope unique (scopeOf os)
     if checked : Unique.Agrees p unique (scopeOf os) home.root ∧ Lazy.ready p syms home.root then
-      return ⟨home,generation,[root],initial,now,ok,unique,checked.1,launch p syms home.root,[],[],.start checked.2⟩
+      return ⟨home,root,generation,[root],initial,now,ok,unique,checked.1,launch p syms home.root,[],[],.start checked.2⟩
     throw "inconsistent GNU unique binding"
   if !needsMet p.strict [] os home.root then throw "missing provider version"
   if !Lazy.respectsRelro p home.root then throw "lazy slot overlaps GNU_RELRO"
