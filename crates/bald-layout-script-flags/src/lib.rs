@@ -151,6 +151,34 @@ pub fn script_only_flags(description: &bald_script_sections::OutputSection, name
     SHF_ALLOC | name_flags | if data { 0 } else { SHF_WRITE }
 }
 
+/// The flags of an output section whose linker-made inputs this link does not
+/// need. LLD drops those inputs and lets the output inherit the write
+/// permission of the section before it; only its GOTs, made for every link,
+/// bring their own.
+pub fn unused_backend_flags(
+    script: &Sections,
+    description: &bald_script_sections::OutputSection,
+    outsecs: &[OutputSection],
+    output: OutputSectionId,
+) -> u64 {
+    let output = &outsecs[output];
+    // A class typed its outputs, for the members that may still spill there.
+    if script.holds_class(output.inputs.boundary(), output.script_index()) {
+        return output.flags;
+    }
+    let own = bald_gnu_section_policy::name_flags(&output.name, script.lld, false);
+    let flags = script_only_flags(description, own);
+    if !script.lld || own != 0 {
+        return flags;
+    }
+    let index = output.script_index();
+    let previous = (outsecs.iter())
+        .filter(|section| section.flags & SHF_ALLOC != 0 && section.script_index() < index)
+        .filter(|section| section.script_index().is_some())
+        .max_by_key(|section| section.script_index());
+    if previous.is_some_and(|section| section.flags & SHF_WRITE != 0) { flags } else { flags & !SHF_WRITE }
+}
+
 #[cold]
 pub fn addressed_outputs(script: &Sections) -> Vec<&[u8]> {
     let mut names = Vec::new();

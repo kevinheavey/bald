@@ -269,18 +269,36 @@ pub enum Place<'a> {
 }
 impl Sections {
     /// Does LLD mode write out the space `output` only reserves? A fill gives
-    /// it contents, and read-only space behind other sections needs file bytes
-    /// because loaders cannot zero the end of a read-only segment. A `PHDRS`
-    /// script chose its segments: its reserved space stays out of the file.
-    pub fn stores_space(&self, output: &OutputSection, index: Option<usize>, writable: bool) -> bool {
-        let before = || self.commands.iter().take(index.unwrap_or(0));
+    /// it contents, and read-only space needs file bytes because loaders cannot
+    /// zero the end of a read-only segment. Firmware's reserved space stays out
+    /// of the file: a `PHDRS` script that loads no ELF headers, or a first
+    /// section left at address 0, where no headers fit in front.
+    pub fn stores_space(&self, output: &OutputSection, writable: bool) -> bool {
+        let firmware = || {
+            if !self.phdrs.is_empty() {
+                return !self.phdrs.iter().any(|header| header.filehdr || header.phdrs);
+            }
+            let placed = |command: &Command| match command {
+                Command::Assign(assignment) => assignment.is_dot(),
+                Command::Output(_) => true,
+                Command::Discard(_) | Command::Assert(..) => false,
+            };
+            matches!(self.commands.iter().find(|command| placed(command)),
+                Some(Command::Output(first)) if std::ptr::eq(&**first, output)
+                    && first.addr.is_none() && first.region.is_none() && self.regions.is_empty())
+        };
         self.lld
             && (output.fill.is_some()
                 || output.body.iter().any(|item| matches!(item, SecCommand::Fill(_)))
-                || !writable
-                    && !output.noload
-                    && self.phdrs.is_empty()
-                    && before().any(|command| command.output().is_some()))
+                || !writable && !output.noload && !firmware())
+    }
+    /// Whether LLD keeps output command `index`, with its class's flags, because
+    /// a class it refers to matched something (its `boundary` bit), even while
+    /// every member is in another output.
+    pub fn holds_class(&self, boundary: bool, index: Option<usize>) -> bool {
+        boundary
+            && self.lld
+            && index.and_then(|index| self.commands.get(index)?.output()).is_some_and(|o| o.class_reference)
     }
     /// GNU ld accepts an implicit assignment-only script with no location counter edits, MEMORY or PHDRS.
     pub fn only_assignments(&self) -> Option<Vec<&Assign>> {

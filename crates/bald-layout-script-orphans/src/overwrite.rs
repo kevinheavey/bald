@@ -15,6 +15,17 @@ const ALWAYS_MADE: [(&[u8], u32, u64); 5] = [
     (b".got.plt", SHT_PROGBITS, SHF_ALLOC | SHF_WRITE),
     (b".bss.rel.ro", SHT_NOBITS, SHF_ALLOC | SHF_WRITE),
 ];
+/// Also made for every link, but dropped when unused: a retained host with no
+/// other input keeps their SHF_ALLOC and SHF_WRITE.
+const DROPPED: [(&[u8], u32, u64); 4] = [
+    (b".plt", SHT_PROGBITS, SHF_ALLOC),
+    (b".iplt", SHT_PROGBITS, SHF_ALLOC),
+    (b".eh_frame", SHT_PROGBITS, SHF_ALLOC),
+    (b".bss", SHT_NOBITS, SHF_ALLOC | SHF_WRITE),
+];
+/// Made for every link (some for one target only) without ranking their host here.
+const UNRANKED: [&[u8]; 8] =
+    [b".comment", b".symtab", b".strtab", b".shstrtab", b".ARM.exidx", b".branch_lt", b".glink", b".got2"];
 #[derive(Clone, Copy)]
 enum Entry {
     Command(usize),
@@ -146,37 +157,62 @@ fn plan(
         retention.is_some_and(|retention| retention.keeps(sc, ci))
             || output.body.iter().any(|c| c.input().is_none() && c.assign().is_none_or(|a| a.is_dot()))
     };
-    let mut generated = vec![None; sc.commands().len()];
-    let made = outsecs.iter().filter(|s| s.backend_metadata.produced() && s.size != 0);
-    let made = made.map(|s| (s.name.as_ref(), s.sh_type, s.flags, false));
-    let always = ALWAYS_MADE.iter().filter(|_| lld).map(|&(name, sh_type, flags)| (name, sh_type, flags, true));
-    for (name, sh_type, flags, unused) in made.chain(always) {
+    let claimant = |name: &[u8], flags: u64| {
         let spec = sc.claim_linker_made(name).or_else(|| sc.place(sc.linker_file(), name, flags));
-        for (ci, command) in sc.commands().iter().enumerate() {
-            let Command::Output(output) = command else {
-                continue;
-            };
-            let claimed = match spec {
+        sc.commands().iter().enumerate().position(|(ci, command)| {
+            command.output().is_some_and(|output| match spec {
                 Some(bald_script_sections::Place::Into { rank: spec, .. }) => {
                     output.body.iter().any(|c| matches!(c, SecCommand::Input(i) if i.rank == spec))
                 }
                 Some(bald_script_sections::Place::Discard) => false,
                 None => output.name.as_bytes() == name && !sc.dropped(ci),
-            };
-            if claimed && (!unused || kept(ci, output)) {
-                let mut flags = flags | by_command[ci].map_or(0, |oi| outsecs[oi].flags);
-                if output.nonalloc {
-                    flags &= !SHF_ALLOC;
-                }
-                if output.readonly {
-                    flags &= !SHF_WRITE;
-                }
-                // LLD knows the GOT's host, but tells RELRO zero data by the host's name.
-                let ranked = if name == b".bss.rel.ro" { output.name.as_bytes() } else { name };
-                // Its last place among equal orphans does not matter to an anchor.
-                let value = rank(ranked, sh_type, arch, sc, false, flags) & !GOT_PLT;
-                generated[ci] = Some(generated[ci].map_or(value, |old: u32| old.min(value)));
-                break;
+            })
+        })
+    };
+    let mut generated = vec![None; sc.commands().len()];
+    let made = outsecs.iter().filter(|s| s.backend_metadata.produced() && s.size != 0);
+    let made = made.map(|s| (s.name.as_ref(), s.sh_type, s.flags, false));
+    let always = ALWAYS_MADE.iter().filter(|_| lld).map(|&(name, sh_type, flags)| (name, sh_type, flags, true));
+    for (name, sh_type, flags, unused) in made.chain(always) {
+        let Some(ci) = claimant(name, flags) else {
+            continue;
+        };
+        let Some(output) = sc.commands()[ci].output().filter(|output| !unused || kept(ci, output)) else {
+            continue;
+        };
+        let mut flags = flags | by_command[ci].map_or(0, |oi| outsecs[oi].flags);
+        if output.nonalloc {
+            flags &= !SHF_ALLOC;
+        }
+        if output.readonly {
+            flags &= !SHF_WRITE;
+        }
+        // LLD knows the GOT's host, but tells other RELRO data by the host's name.
+        let ranked = if matches!(name, b".bss.rel.ro" | b".dynamic") { output.name.as_bytes() } else { name };
+        // Its last place among equal orphans does not matter to an anchor.
+        let value = rank(ranked, sh_type, arch, sc, false, flags) & !GOT_PLT;
+        generated[ci] = Some(generated[ci].map_or(value, |old: u32| old.min(value)));
+    }
+    let mut unranked = vec![false; sc.commands().len()];
+    if lld {
+        let holds = |oi: OutputSectionId| {
+            fed.get(oi.index()).copied().unwrap_or(false)
+                || outsecs[oi].backend_metadata.produced()
+                || outsecs[oi].inputs.merged()
+        };
+        for (name, sh_type, flags) in DROPPED {
+            if let Some(ci) = claimant(name, flags)
+                && let Some(output) = sc.commands()[ci].output().filter(|output| kept(ci, output))
+                && generated[ci].is_none()
+                && !by_command[ci].is_some_and(holds)
+            {
+                let flags = if output.nonalloc { flags & !SHF_ALLOC } else { flags };
+                generated[ci] = Some(rank(output.name.as_bytes(), sh_type, arch, sc, false, flags));
+            }
+        }
+        for name in UNRANKED.into_iter().filter(|name| bald_layout_insert_contract::lld_synthetic(arch, name)) {
+            if let Some(ci) = claimant(name, 0) {
+                unranked[ci] = true;
             }
         }
     }
@@ -238,7 +274,8 @@ fn plan(
         }
         Entry::Command(_) | Entry::Empty(_, _) => None,
     };
-    let common = sc.common_place().and_then(|place| match place {
+    // LLD's caller marks the output that did receive commons as fed.
+    let common = sc.common_place().filter(|_| !lld).and_then(|place| match place {
         bald_script_sections::Place::Into { name, .. } => Some(name),
         bald_script_sections::Place::Discard => None,
     });
@@ -255,8 +292,8 @@ fn plan(
             || common == Some(output.name.as_ref()))
         .then(|| section_rank(output))
     };
-    // Retained descriptions can remember absent synthetic inputs or selectors.
-    // Ordinary symbol/byte-only descriptions never hosted an input.
+    // LLD remembers that a retained description hosted a synthetic input it
+    // then dropped. Patterns that matched nothing never made it a host.
     let live_description = |entry: Entry| {
         anchor_rank(entry).is_some()
             || retention.is_some_and(|retention| {
@@ -264,7 +301,8 @@ fn plan(
                 && sc.commands()[ci].output().is_some_and(|output| {
                     (retention.has_statements(output) || retention.keeps(sc, ci)
                         || by_command[ci].is_some_and(|oi| outsecs[oi].inputs.any()))
-                        && (output.body.iter().any(|item| matches!(item, SecCommand::Input(_)))
+                        && (unranked[ci]
+                            || by_command[ci].is_some_and(|oi| outsecs[oi].inputs.any())
                             || bald_layout_insert_contract::lld_synthetic(arch, output.name.as_bytes()))
                 }))
             })

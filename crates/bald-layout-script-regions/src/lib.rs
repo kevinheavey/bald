@@ -277,6 +277,7 @@ pub fn needs_region(
     let script = inputs.layout.sections;
     // An unused PROVIDE keeps no LLD description; an activated one is retained.
     let kept = output.size != 0
+        || script.holds_class(output.inputs.boundary(), output.script_index())
         || output.script_index().is_some_and(|ci| inputs.lld && inputs.empty_retention.keeps(script, ci))
         || bald_layout_script_types::output_description(script, output).is_some_and(|d| {
             (d.body.iter())
@@ -509,7 +510,8 @@ pub fn orphan_in(
     }
     let script = inputs.layout.sections;
     // LLD's orphan continues the region of the last section it kept: an
-    // empty description of input patterns alone is discarded (`isDiscardable`).
+    // empty description of input patterns alone is discarded (`isDiscardable`),
+    // but not one a section class can still spill into.
     let live = |command: usize| {
         !script.lld
             || outputs.is_empty()
@@ -520,9 +522,29 @@ pub fn orphan_in(
                         && !item.assign().is_some_and(|assignment| assignment.provide)
                 })
             })
-            || outputs.iter().any(|o| o.script_index() == Some(command) && (o.inputs.any() || o.size != 0))
+            || outputs.iter().any(|o| {
+                o.script_index() == Some(command)
+                    && (o.inputs.any() || o.size != 0 || script.holds_class(o.inputs.boundary(), o.script_index()))
+            })
     };
     orphan_region(script, regions, live, inputs.anchors.get(section).copied(), (current, implicit))
+}
+
+/// The region a description names. An orphan, also one that only
+/// `OVERWRITE_SECTIONS` describes, continues an earlier region.
+pub fn region_in(
+    inputs: &bald_layout_script_state::PassInputs<'_>,
+    (regions, outputs, current): (&[Region], &[bald_layout_merge_types::OutputSection], Option<usize>),
+    section: bald_layout_merge_types::OutputSectionId,
+    output: Option<&bald_script_sections::OutputSection>,
+) -> Result<Option<usize>> {
+    if let Some(output) = output {
+        let declared = declared_in(inputs, regions, output)?;
+        if declared.is_some() || !output.overwrite_orphan || regions.is_empty() {
+            return Ok(declared);
+        }
+    }
+    orphan_in(inputs, (regions, outputs), (section.index(), current, None))
 }
 
 /// The region of an orphan `--section-start` places: none for GNU; LLD's

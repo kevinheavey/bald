@@ -12,7 +12,7 @@ use bald_layout_script_order::events::{events, section_events};
 use bald_layout_script_output::{is_tbss, pass, place_absorbed};
 use bald_layout_script_phdr::LldLoadLmas as Lmas;
 use bald_layout_script_regions::{
-    RegionChecks, bind_value, declared_in, insert_dot, insert_entry, needs_region, orphan_in, replay, started_orphan_in,
+    RegionChecks, bind_value, insert_dot, insert_entry, needs_region, orphan_in, region_in, replay, started_orphan_in,
 };
 use bald_layout_script_state::{Event, PassInputs, PassResult, Replayed};
 use bald_layout_script_types::{ReplayOut, ScriptSecPlan, region_slot};
@@ -497,7 +497,8 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
                 && bald_layout_script_regions::gnu_default(inputs, &self.regions, output, &self.outsecs[section])
                 && self.plan(section).is_some_and(ScriptSecPlan::flagless);
             let fixed_address = output.addr.is_some() || start.is_some();
-            let explicit_region = declared_in(inputs, &self.regions, output)?;
+            let explicit_region =
+                region_in(inputs, (&self.regions, self.outsecs, self.current_region), section, Some(output))?;
             let implicit_region = if !default_region && explicit_region.is_none() && (!fixed_address || inputs.lld) {
                 self.implicit_region(section)?
             } else {
@@ -786,10 +787,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
             .and_then(|o| o.at.as_ref())
             .map(|e| self.eval(e, if inputs.lld { address } else { 0 }))
             .transpose()?;
-        let declared = match output {
-            Some(output) => declared_in(inputs, &self.regions, output)?,
-            None => orphan_in(inputs, (&self.regions, self.outsecs), (section.index(), self.current_region, None))?,
-        };
+        let declared = region_in(inputs, (&self.regions, self.outsecs, self.current_region), section, output)?;
         let stated = inputs.lld || output.is_some() || inputs.anchors.get(section.index()).is_some();
         let (tracking_region, lma_region) = bald_layout_script_regions::load_region(
             output.filter(|_| !inputs.relocatable || !inputs.lld),

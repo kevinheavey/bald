@@ -60,6 +60,7 @@ fn order_options<'a>(opts: &SectionOptions<'a>, retention: Option<&'a Retention>
         execute_only: opts.image.execute_only,
         now: opts.now,
         retention,
+        commons: None,
     }
 }
 fn ordered_layout(
@@ -310,7 +311,7 @@ pub fn prepare<'link>(
         &mut outsecs,
         &placements,
         &merge,
-        &order_options(&opts, retention.as_ref()),
+        &OrderOptions { commons: common_sec, ..order_options(&opts, retention.as_ref()) },
         &input_types,
         &input_writable,
     )?;

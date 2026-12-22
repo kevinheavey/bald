@@ -100,6 +100,7 @@ mod script_symbol_values;
 mod script_walker_repair_sweep;
 mod scripts_with_dynamic_outputs;
 mod sdk_bootloader_kernel_scripts;
+mod section_classes;
 mod section_start_regions_and_entry_fallback;
 mod self_insert_anchors;
 mod separated_tls_output_sections;

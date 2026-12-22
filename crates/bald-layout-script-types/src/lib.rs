@@ -775,7 +775,9 @@ pub fn update_output_size(
     };
     // A no-op dot assignment does not discard an empty input's header in LLD.
     // In particular, the synthetic copy-relocation BSS still allocates storage.
-    if script.lld && size == 0 && output.inputs.any() && !description.nonalloc {
+    if script.lld && size == 0 && output.inputs.any() && !description.nonalloc
+        || script.holds_class(output.inputs.boundary(), output.script_index())
+    {
         return;
     }
     if !description.body.iter().any(|item| matches!(item, bald_script_sections::SecCommand::Assign(a) if a.is_dot())) {
@@ -818,10 +820,7 @@ pub fn update_output_size(
     }
     output.sh_type = if (relocatable || size == 0) && output.name.starts_with(b".note") {
         bald_elf_types::SHT_NOTE
-    } else if size == 0
-        || description.nonalloc
-        || script.stores_space(description, output.script_index(), output.flags & SHF_WRITE != 0)
-    {
+    } else if size == 0 || description.nonalloc || script.stores_space(description, output.flags & SHF_WRITE != 0) {
         bald_elf_types::SHT_PROGBITS
     } else {
         bald_elf_types::SHT_NOBITS
@@ -917,6 +916,7 @@ pub fn lld_empty_header(
     if reserved_only
         || output.inputs.any()
         || output.backend_metadata.produced()
+        || script.holds_class(output.inputs.boundary(), output.script_index())
         || plan
             .items
             .iter()
