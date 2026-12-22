@@ -40,6 +40,7 @@ import LinkEagerInput
 import LinkEagerImage
 import LinkEagerSelect
 import LinkEagerPhysical
+import LinkEagerBound
 import LinkStorageBlock
 import Lean
 
@@ -154,6 +155,8 @@ run_cmd do
       ``LinkReference.Eager.selects, ``LinkReference.Eager.stable,
       ``addressed, ``scanned_for, ``LinkReference.Eager.correct, ``LinkReference.Eager.compatible,
       ``selected_eager, ``link_selected, ``audit_selected, ``stripped_selected,
+      ``LinkReference.Eager.from_global, ``LinkReference.Eager.by_globals,
+      ``LinkReference.Eager.mismatch, ``LinkReference.Eager.reuse, ``EagerImage.bound, ``link_bound,
       ``LinkReference.Keys.shard_count, ``LinkReference.Keys.local_check,
       ``LinkReference.Keys.prepared_counts, ``LinkReference.Keys.guard_counts,
       ``NameData.Faithful.permutation, ``GatheredImage.shard_size, ``GatheredImage.worker_checks,

@@ -2695,6 +2695,17 @@ enter the reconstruction proof.
    The same proof covers ordinary LLD names and the ordinary and stripped
    output audits.
 
+   [Reusing the resolution](../verification/aeneas/LinkEagerValues.lean)
+   lets the eager loop take the definition directly from the same array
+   that supplies SIZE. Each successful binding call determines the
+   address decision for that ID, including an unresolved result for an
+   unused name. The [constructor](../verification/aeneas/LinkEagerInstall.lean)
+   checks the two lengths before pairing names and globals, so an
+   unused suffix cannot disappear. It installs the identical context
+   without running the binding fold a second time. [`link_bound`](../verification/aeneas/LinkEagerBound.lean)
+   connects this construction to the fresh image. The same argument
+   applies to ordinary and stripped audits through `EagerImage.bound`.
+
    [Whole-link numbering](../verification/aeneas/LinkBatchShards.lean)
    shares this allocation across every initialized contribution in a
    fresh link. [The input proof](../verification/aeneas/LinkBatchInputs.lean)
