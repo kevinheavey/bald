@@ -1,0 +1,15 @@
+#include <windows.h>
+1 VERSIONINFO
+FILEVERSION 1,2,3,4
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904E4"
+        BEGIN
+            VALUE "ProductName", "corpus"
+        END
+    END
+END
+7 RCDATA { "seven", 0x3231 }
+named RCDATA { "by name" }
+STRINGTABLE { 33 "a string" }

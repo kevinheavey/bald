@@ -65,7 +65,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | **Other formats** | | |
 | [12](#stream-12-shared-core) | Code that every format imports | Now |
 | [13](#stream-13-integration) | Merge the format streams and keep CI passing | Now |
-| [14 to 19](#pecoff-streams-14-to-19) | Parts of the PE/COFF linker | Now, all at once |
+| [14 to 19](#pecoff-streams-14-to-19) | Parts of the PE/COFF linker | Now, all at once. 19 is finished |
 | [20 to 25](#webassembly-streams-20-to-25) | Parts of the WebAssembly linker | Now, all at once |
 | [26 to 31](#mach-o-streams-26-to-31) | Parts of the Mach-O linker | Now, all at once |
 | [32 to 34](#streams-32-to-34-basic-linkers) | A basic linker for each format | After 12 and the format's own parts |
@@ -375,7 +375,7 @@ Own the merges, `scripts/check-lean-formats.py` and the `formats` job in
 | 16 Runtime checker | `PeLinkRuntime*` | [Unwind records, TLS, load configuration and resources](pe-runtime.md) | Finished |
 | 17 Relocations | `PeLinkReloc*` | Formula, range and encoding of each IMAGE_REL type on x64, ARM64 and i386 | Every type Bald accepts is covered or listed with a reason, and agrees with LLD on examples |
 | 18 Tables | `PeLinkTables*` | Write import, export, base relocation and exception tables, and import thunks | Decoding each written table is proved to give back its contents |
-| 19 Programs | `pe_link_programs*` | Capture `clang` and MinGW `gcc` link commands. Link with LLD and Bald, then run under Wine | A corpus from a C program without a CRT to C++ exceptions and DLLs, with output compared |
+| 19 Programs | `pe_link_programs*` | [The corpus](pe-link-programs.md): 38 programs linked from the commands of `clang` and MinGW `gcc`, then run under Wine. Streams 32 and 35 to 39 add to it | Finished. CI compares LLD, GNU ld and Bald |
 
 ### WebAssembly: streams 20 to 25
 

@@ -1,0 +1,66 @@
+# Windows programs for testing linkers
+
+[This test](../verification/pe_link_programs.py) builds
+[small C and C++ programs](../verification/pe_link_programs/) for Windows.
+It links them with LLD, GNU ld and Bald, and compares their output and exit
+status under Wine. It is stream 19 of the [Lean linker roadmap](lean-linker-roadmap.md),
+and gives the [PE/COFF streams](lean-linker-roadmap.md#pecoff-streams-14-to-19)
+commands to accept and images to check.
+
+```sh
+python3 verification/pe_link_programs.py                      # builds bald-pe
+python3 verification/pe_link_programs.py --only dll --keep /tmp/corpus
+python3 verification/pe_link_programs.py --lean PATH --only bare
+```
+
+It takes about 20 seconds after the build, and CI runs it in the `formats`
+job. It needs Clang, the LLVM tools, MinGW-w64 with both thread models, and Wine
+with its 32-bit side. A missing tool is an error.
+
+## How a program is linked
+
+The driver prints its link command with `-###`, and every linker gets those
+exact words. For a command from `clang -fuse-ld=lld`, Bald and the Lean linker
+run as `ld.lld` or `lld-link`. For one from `gcc` they run as `ld`, since that is
+the program `gcc` would call. LLD is the pinned toolchain's.
+
+Bald links each program twice, with its plain and its incremental layout.
+
+`--keep DIR` leaves the objects in `DIR/CASE` and each linker's files in
+`DIR/CASE/LINKER`. `links.json` there holds the commands. Run them from that
+directory with a linker in place of the first word. Checkers can read
+every `.exe` and `.dll` below `DIR`.
+
+## What the programs cover
+
+| Cases | Contents |
+| --- | --- |
+| `bare*` | No C runtime: import slots and thunks, base relocations, COMDATs, `$` section order, weak symbols. Also in MSVC style, with short import records, `/alternatename` and a DLL |
+| `hello*` | The C runtime on x64 and i386: startup, constructors, `--gc-sections`, `-s`, debug information, a fixed base |
+| `wide*` | `-municode` and `-mwindows` |
+| `archives*` | Groups, common and weak symbols, a member that must not be loaded |
+| `dll*` | Exported code and data, automatic imports and exports, `.def` files with ordinals and forwarders, delayed loading, two DLLs with the same base |
+| `threads` | The thread-local directory and its callbacks |
+| `structured` | `__try`, `__except` and `__finally`, with unwinding |
+| `resources` | Numbered and named resources and strings |
+| `cxx*` | Streams, containers, destructor order, exceptions within a program and across a DLL, `std::thread` and `std::async` |
+
+Each case also lists lines its output must contain, so that linkers which
+agree on a wrong answer still fail.
+
+## Limits
+
+- Running a program does not check every table. Clearing an image's
+  directory entry for exports, exceptions, base relocations or TLS makes programs fail.
+  Clearing the one for delayed imports does not, because the helper
+  finds its data without it. Streams 15 and 16 check the tables themselves.
+- Wine 9 aligns thread-local blocks to 16 bytes at most, so the test
+  asks for no more.
+- LLD rejects `cxx-i386`. Every object that includes `<iostream>` names
+  `_ZSt21ios_base_library_initv`, which GCC's i386 library spells with another
+  underscore. No relocation uses it, so GNU ld ignores it. Bald does as well when
+  called `ld`, and reports it as LLD does when called `ld.lld`.
+- MinGW GCC turns an undefined weak symbol into an ordinary undefined one, so
+  only Clang's `archives` case has one.
+- ARM64 programs cannot run here, and Rust programs are not included yet.
+  Streams 37 and 38 add them.

@@ -1,0 +1,7 @@
+LIBRARY names.dll
+EXPORTS
+    external = internal @5
+    decorated
+    nameless @9 NONAME
+    value DATA
+    forwarded = kernel32.GetCurrentProcessId
