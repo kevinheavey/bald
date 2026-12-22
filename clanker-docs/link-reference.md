@@ -2548,6 +2548,30 @@ placements from the entry and relocation graph alone.
    calculations inside calls and the contents of optional records
    to separate proofs.
 
+   The [placement operands](../verification/aeneas/control/GlobalOperands.lean)
+   follow the winning file and symbol IDs through the real section
+   lookup, the placement slice and the comparisons against
+   `DROPPED` and `EH_FRAME_SEC`. The
+   [value operands](../verification/aeneas/control/GlobalSources.lean)
+   check the inputs to both section calls, the IFUNC replacement,
+   COMMON, absolute and zero values and the recursive weak redirect.
+   [Override checks](../verification/aeneas/control/GlobalOverrides.lean)
+   include Thumb aliases, the IPLT, the raw X32 value, the PowerPC64
+   PLT adjustment and the matching copy address. The
+   [mutation tests](../verification/aeneas/control/GlobalSourceChecks.lean)
+   remove 225 individual typed definitions and substitute 27 incorrect
+   operands.
+
+   The [fast dispatch proof](../verification/aeneas/control/GlobalFallback.lean)
+   checks the direct path and fallback on all definitions. Even a
+   failing TLS offset computation follows the direct value write.
+   A fallback passes the same mutable pair and global index to the
+   general resolver, propagates errors and compacts only successes.
+   The [operand checks](../verification/aeneas/control/GlobalFallbackInputs.lean)
+   include the section-index bounds and the two fields copied into
+   a compact record. The tests cover all 2,048 combinations of
+   definition and flags, 69 deletions and 14 substitutions.
+
 3. [Collect](../verification/aeneas/LinkBatchSymbols.lean) runs that
    lookup once per physical symbol slot, including the null entry
    of a present table. [A symbol-free input](../verification/aeneas/LinkBatchLoop.lean)

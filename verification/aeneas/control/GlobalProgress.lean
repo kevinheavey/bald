@@ -36,7 +36,7 @@ def question : Test → Prompt
     .branch "bald_resolve_types::StrongReference::File" "*"
   | .variant "(*_421).metadata.arch" | .variant "(*(*_1).prep).1" => .ppc64
   | .variant name =>
-    if ["_42","_53","_101","_140","_176","_623"].contains name then
+    if ["_42","_53","_101","_140","_176","_623","_93","_113"].contains name then
       .branch "core::ops::control_flow::ControlFlow::Continue" "core::ops::control_flow::ControlFlow::Break"
     else .branch "core::option::Option::Some" "*"
 
