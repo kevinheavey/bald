@@ -397,7 +397,7 @@ runner, so 31 should prepare tests that run there in one command.
 | --- | --- | --- | --- |
 | 26 Reader | `MachoLinkInput`, `MachoLinkRead*` | Objects, atoms, dylibs, `.tbd` files and universal files | It reads Clang and Rust objects and hand-written `.tbd` files, agreeing with `llvm-readobj` |
 | 27 Image checker | `MachoLinkView`, `MachoLinkImage*` | Load commands, segments, chained fixups, older dyld opcodes, export trie, symbol table | As 15 |
-| 28 Runtime checker | `MachoLinkRuntime*` | Compact unwind, `__eh_frame`, thread-locals, function starts, code signature | As 15, including every page hash |
+| 28 Runtime checker | `MachoLinkRuntime*` | **Finished.** [A proved check](macho-runtime.md) of compact unwind, `__eh_frame`, thread-locals, function starts and the code signature. It takes dyld's pointers from 27 | As 15, including every page hash |
 | 29 Relocations | `MachoLinkReloc*` | Formula and encoding of each type on arm64 and x86-64, with paired records and GOT relaxation | As 17 |
 | 30 Tables | `MachoLinkTables*` | Write chained fixups, the export trie, stubs, unwind info and an ad-hoc signature | As 18 |
 | 31 Programs | `macho_link_programs*` | Capture `clang` and `rustc` commands. Link with `ld64.lld` and Bald, and run on a Mac | A corpus from C to C++ exceptions, Objective-C and dylibs, with output compared |
