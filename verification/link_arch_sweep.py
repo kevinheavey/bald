@@ -2,19 +2,78 @@
 
 import argparse
 from contextlib import chdir
+from itertools import product
 import os
 from pathlib import Path
 import re
 import shutil
 from tempfile import TemporaryDirectory
 
+from link_arch_audit import stripped
 from link_arch_cross import program
 from link_arch_global import shared_slots
 from link_arch_large import branches
 from link_arch_matrix import tool
 from link_arch_objects import objects
-from link_arch_tools import assemble
+from link_arch_tools import assemble, execute, reference, reject
 from link_reference_tools import require, run
+
+
+def moving_targets(args):
+    """Both source and target move when any of three tails shortens."""
+    qemu = tool("qemu-riscv64")
+    base = 0x601000
+    linked = rejected = 0
+    for code, field, span in [("BRANCH", ".word 0x63", 4096),
+                              ("RVC_BRANCH", ".2byte 0xc001", 256),
+                              ("JAL", ".word 0x6f", 1048576),
+                              ("RVC_JUMP", ".2byte 0xa001", 2048)]:
+        obj = assemble(args.clang, "riscv64", "moving-" + code, f"""
+.option relax
+.globl _start, stop, fixed, head, dest
+_start:
+    tail stop
+    tail stop
+stop:
+    .word 0x413
+fixed:
+    .reloc ., R_RISCV_{code}, dest
+    {field}
+    ebreak
+.section .finish,"ax",@progbits
+head: tail dest
+dest:
+    li a0,42
+    li a7,93
+    ecall
+""", "-march=rv64gc")
+        for side, margin in product([-1, 1], [-20, -14, -10, -6, -4, -2, 0, 2, 4, 6, 10, 12, 14, 16]):
+            start = base + 4 + side*span + margin
+            text = f".text {base} : {{ *(.text) }}"
+            finish = f".finish {start} : {{ *(.finish) }}"
+            parts = [text, finish] if side > 0 else [finish, text]
+            Path("moving.ld").write_text("SECTIONS { " + " ".join(parts) + " }")
+            opts = ["--gc-sections", "-T", "moving.ld", obj]
+            # The word clearing s0 precedes the transfer in every layout.
+            legal = [(a+b+c, a+b, c) for a, b, c in product([2, 4, 8], repeat=3)
+                     if -span <= start+c-(base+4+a+b) < span]
+            if not legal:
+                reject(args.ref, "distant", *opts)
+                rejected += 1
+                continue
+            name = f"moving-{code}-{side}-{margin}"
+            raw, labels = reference(args.ref, name, 243, opts)
+            left = labels["stop"] - labels["_start"]
+            right = labels["dest"] - labels["head"]
+            require(labels["_start"] == base and labels["head"] == start and
+                    (left+right, left, right) in legal and left+right == min(legal)[0],
+                    (name, labels, min(legal)))
+            Path("moving-bare").write_bytes(stripped(raw))
+            run(args.ref, "--audit-stripped", "moving-bare", *opts)
+            execute(qemu, name, 42)
+            linked += 1
+    require((linked, rejected) == (88, 24), (linked, rejected))
+    print(linked, "minimum-size moving targets and", rejected, "infeasible placements passed", flush=True)
 
 
 def layouts(args):
@@ -25,6 +84,7 @@ def layouts(args):
         checks += shared_slots(args, first, second, sweep=True)
         print(checks, "RV64 minimum-size links passed", flush=True)
     require(checks == 320, checks)
+    moving_targets(args)
 
 
 def extensions(file):

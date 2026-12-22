@@ -15,7 +15,7 @@ from link_reference_tools import at, require, run, symbols
 
 
 def image(args, arch, mode, *files):
-    path = arch + mode
+    path = f"{arch}{mode}-{Path(files[-1]).stem}"
     inputs = ["--extend-branches", "--gc-sections", mode, *files]
     run(args.ref, "-o", path, *inputs, timeout=240)
     raw = Path(path).read_bytes()
