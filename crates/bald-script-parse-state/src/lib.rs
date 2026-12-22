@@ -141,7 +141,7 @@ impl Acc {
         }
         let seed_unchanged = self.overwrite.is_empty();
         let command_count = self.commands.len();
-        self.apply_overwrite(&mut st.spec_flags, st.lld)?;
+        self.apply_overwrite(&mut st.spec_flags, st.lld, !st.classes.is_empty())?;
         self.keep_secure_plt_descriptions(&mut st.spec_flags);
         let seed_unchanged = seed_unchanged && command_count == self.commands.len();
         // INSERT address constraints depend on the actual output allocation
@@ -239,7 +239,12 @@ impl Acc {
     /// Put `OVERWRITE_SECTIONS` descriptions in place: each replaces the
     /// SECTIONS description of its name, where that one stood, or — with no
     /// SECTIONS command — joins the built-in layout as its own description.
-    fn apply_overwrite(&mut self, spec_flags: &mut Vec<(bool, SortKind, FileSort)>, lld: bool) -> Result<()> {
+    fn apply_overwrite(
+        &mut self,
+        spec_flags: &mut Vec<(bool, SortKind, FileSort)>,
+        lld: bool,
+        classes: bool,
+    ) -> Result<()> {
         if self.overwrite.is_empty() {
             return Ok(());
         }
@@ -248,8 +253,11 @@ impl Acc {
         }
         bald_script_overwrite::apply(&mut self.commands, std::mem::take(&mut self.overwrite), self.sections.any());
         // The replaced descriptions' specs are gone and the new ones were
-        // numbered after everything: number them again in document order.
-        self.renumber_specs(spec_flags);
+        // numbered after everything: number them again in document order. A
+        // class's patterns keep the one number all its references share.
+        if !classes {
+            self.renumber_specs(spec_flags);
+        }
         Ok(())
     }
 

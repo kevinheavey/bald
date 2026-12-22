@@ -346,6 +346,20 @@ impl Command {
     pub fn input_specs(&self) -> impl Iterator<Item = &InputSpec> {
         self.indexed_specs().map(|(_, spec)| spec)
     }
+    /// Move the ranks of its input descriptions behind `by` other ones.
+    pub fn shift_ranks(&mut self, by: usize) {
+        let (specs, body): (&mut [InputSpec], &mut [SecCommand]) = match self {
+            Command::Discard(specs) => (specs, &mut []),
+            Command::Output(output) => (&mut [], &mut output.body),
+            Command::Assign(_) | Command::Assert(..) => (&mut [], &mut []),
+        };
+        let body =
+            body.iter_mut().filter_map(|item| if let SecCommand::Input(spec) = item { Some(spec) } else { None });
+        specs
+            .iter_mut()
+            .chain(body)
+            .for_each(|spec| spec.rank = InputSpecId::from_usize_unchecked(by + spec.rank.index()));
+    }
     /// Each input spec with its position among the command's specs or body items.
     pub fn indexed_specs(&self) -> impl Iterator<Item = (usize, &InputSpec)> {
         let (specs, body): (&[InputSpec], &[SecCommand]) = match self {
@@ -548,6 +562,10 @@ impl Sections {
     }
     pub fn replace_commands(&mut self, commands: Vec<Command>) {
         self.edit_commands(|current| *current = commands);
+    }
+    /// KEEP and the sort orders of each input pattern, by rank.
+    pub fn spec_flags(&self) -> &[(bool, SortKind, FileSort)] {
+        &self.spec_flags
     }
     pub fn replace_spec_flags(&mut self, flags: Vec<(bool, SortKind, FileSort)>) {
         self.spec_flags = flags;
