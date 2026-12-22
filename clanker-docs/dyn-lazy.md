@@ -58,6 +58,9 @@ address result, with no guarantee that it can be called.
 
 ## Changing lookup scopes
 
+The [namespace replay](dyn-namespace.md) derives these scopes from
+loads, promotions and closes and compares them with glibc.
+
 The [per-object history](../verification/DynNamespaceBinding.lean)
 lets each call supply the scope in effect at that instant. The initial
 scope determines all ordinary and immediate relocations. A failed
