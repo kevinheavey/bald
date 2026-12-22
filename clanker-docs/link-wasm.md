@@ -2,7 +2,8 @@
 
 This linker is being built by the [WebAssembly streams](lean-linker-roadmap.md#webassembly-streams-20-to-25).
 So far it can read every kind of input, write and read every table of a
-finished module, and it knows what [each relocation type](link-wasm-reloc.md) means.
+finished module, and check that a module is valid. It also knows what
+[each relocation type](link-wasm-reloc.md) means.
 
 ```sh
 scripts/check-lean-formats.py --format wasm
@@ -47,7 +48,7 @@ that against LLVM.
 The reader checks the form of a file and how its linking data fits together.
 The module itself may still be invalid. Types and indices in it can be out of
 range, names need not be UTF-8, and function bodies stay as bytes. That is for
-the validity check in stream 21. `Module` does not say whether there was
+the [validity check](#checking-validity). `Module` does not say whether there was
 a data count section, which `memory.init` needs. `readLayout` lists the sections.
 
 LLVM bitcode, unknown flags and relocation types, and relocations for anything but
@@ -169,3 +170,58 @@ A few facts about the tools shaped the cases:
   supplies the few functions that throwing and catching need.
 - Clang can run a simple constructor at compile time. The variables that
   test constructor order are volatile to prevent it.
+
+## Checking validity
+
+An engine refuses a module that breaks the validation rules of WebAssembly.
+`validate` decides those rules, and `WasmLinkValidMain FILE...` applies it to files.
+
+| Module | Work |
+| --- | --- |
+| `WasmLinkValidCode` | Instructions as a tree, and the decoder for function bodies |
+| `WasmLinkValidSpec` | The rules: types, instructions, and `Valid` for a whole module |
+| `WasmLinkValid` | The checker |
+| `WasmLinkValidSteps`, `WasmLinkValidProofs` | The proof that the checker follows the rules |
+
+`validate_exact` states that `validate m` succeeds exactly when `Valid m`
+holds, so the checker neither accepts a bad module nor rejects a good one. A
+linker that runs it on its own output can put `Valid` in its theorem.
+`checkFile_exact` says the same of a file, using `decode`.
+
+The rules follow the [specification](https://webassembly.github.io/spec/core/valid/index.html)
+rather than its algorithm. `Typed` relates whole stacks before and after
+some code. In code that cannot be reached it may choose any operands, whereas the checker
+only records that they are unknown.
+
+Trust these parts by reading and testing them: the rules themselves, the
+decoder of instructions with its table of operand types, and `decode`
+where it reads what our writer would not write.
+
+### What it covers
+
+All of WebAssembly 3.0 except garbage collection, plus threads, relaxed SIMD and the
+older `try` and `catch` that LLVM still emits. That includes 64-bit and multiple
+memories, tail calls, typed function references and `try_table`.
+
+- Structures, arrays, casts, wide arithmetic, custom page sizes and tables
+  with an initial value are rejected. `Module` has no place for some of them. Bald's
+  [garbage collection extension](../crates/bald-wasm/README.md#gc-and-typed-reference-objects)
+  is therefore out of reach.
+- `Module` does not record whether there is a data count section, so
+  `validate` takes that as an argument. Code may name data segments only if there is one.
+- Engines also limit sizes. The checker knows only the limit of 50,000
+  locals. V8 refuses tables of more than 10,000,000 entries, for example.
+
+### Tests
+
+[The test](../verification/wasm_link_valid.py) compares every verdict
+with Node 24. It fails on any difference, apart from modules that need garbage collection.
+
+- C, C++ and Rust programs from LLD and Bald: plain, SIMD, wasm64, shared, PIE, threads,
+  exceptions and WASI. Then about 36,000 damaged copies of them.
+- Modules from [a generator](../verification/wasm_link_valid.mjs): every opcode with
+  every operand type, each section with good and bad entries, and random
+  code that grows by one instruction at a time while Node accepts it.
+
+V8 is more lenient than the specification in a few places, mostly in unreachable code. The
+generator lists them and avoids them.
