@@ -71,6 +71,19 @@ theorem offset (h : Row o r id gi g) :
   apply LinkRepair.Extracted.returns
   step*
 
+/-- Rust compares the borrowed global with each key in the map. -/
+theorem absent {V : Type} {m : std.collections.hash.map.HashMap GlobalId V}
+    (missing : ∀ e ∈ m.entries, e.1 ≠ gi) :
+    m.get (core.borrow.Borrow.Blanket GlobalId) GlobalId.Insts.CoreCmpEq gi = ok none := by
+  obtain ⟨entries⟩ := m
+  simp only [std.collections.hash.map.HashMap.get] at *
+  induction entries with
+  | nil => rfl
+  | cons e entries ih =>
+    simp only [List.forall_mem_cons] at missing
+    simp [std.collections.hash.map.search,core.borrow.Borrow.Blanket,core.borrow.Borrow.Blanket.borrow,
+      GlobalId.Insts.CoreCmpPartialEqGlobalId.eq,Ne.symm missing.1,ih missing.2]
+
 theorem globalSize (hit : Row o r id gi g) (winner : Winner fs r gi g.def z)
     (empty : ds.map.entries = []) (aliases : r.defsym_aliases.val = []) :
     bald_reloc.symbol_size fs o r id (some ds) = ok z := by

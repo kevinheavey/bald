@@ -8,7 +8,6 @@ namespace Slots
 structure core.sync.atomic.private.Align1 (T : Type) where token : Nat
 structure core.sync.atomic.private.Align8 (T : Type) where token : Nat
 structure core.sync.atomic.Atomic (T : Type) (Clause0_Storage : Type) where token : Nat
-structure std.collections.hash.map.HashMap (K : Type) (V : Type) (S : Type) (A : Type) where token : Nat
 structure alloc.rcs.arc.Arc (T : Type) where token : Nat
 structure bald_layout_merge_types.OutputSectionId where token : Nat
 structure bald_aarch64_memtag.relocations.Tags where token : Nat
