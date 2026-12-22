@@ -41,7 +41,7 @@ fn preserves_module_order_flags_and_borrowed_names() {
         metadata.symbols,
         vec![
             (Cow::Borrowed(b"a".as_slice()), 0x1900 | crate::wasm_metadata::DATA),
-            (Cow::Borrowed(b"c".as_slice()), 0x500 | crate::wasm_metadata::DATA),
+            (Cow::Borrowed(b"c".as_slice()), 0x1500 | crate::wasm_metadata::DATA),
             (Cow::Borrowed(b"d".as_slice()), 0x2200 | crate::wasm_metadata::DATA)
         ]
     );

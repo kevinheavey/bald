@@ -432,7 +432,8 @@ as well as numeric diagnostics and information requests.
   keeps the library's, also over a hidden one (a C++ inline function or
   variable under `-fvisibility=hidden`), whose module-relative address it
   then writes as null. Bald keeps the hidden definition, as both linkers do
-  when the library comes last.
+  when the library comes last, and any weak definition that another object
+  or bitcode file refers to as hidden.
 - **Import attributes of a library's function.** wasm-ld 23 rejects
   references that disagree on an import module or name if it meets both
   before the shared library that defines the function. Bald imports the

@@ -124,3 +124,26 @@ fn hidden_weak_definitions_outlive_an_earlier_library() {
         }
     }
 }
+
+/// So does a default one that hidden code refers to, in native objects,
+/// bitcode or both: the reference is relative to this module.
+#[test]
+fn hidden_references_keep_a_weak_definition_after_a_library() {
+    let Some(t) = Scratch::new(&["clang"], true) else { return };
+    let library = library(&t, "int f(void){return 0;} int d=1;");
+    let weak = "__attribute__((weak,noinline)) int f(void){return 4;} __attribute__((weak)) int d=3;";
+    let uses = "int run(void){int(*volatile p)(void)=f; int*volatile q=&d; return p()*100+*q*10+f();}";
+    let declared = "__attribute__((visibility(\"hidden\"))) extern int f(void),d;";
+    let modes = [&[][..], &["-flto"], &["-flto=thin"]];
+    for (i, weak_mode) in modes.iter().enumerate() {
+        let weak = t.compile(&format!("weak{i}"), weak, &[PIC, weak_mode].concat());
+        for (j, mode) in modes.iter().enumerate() {
+            let user = t.compile(&format!("user{i}{j}"), &format!("{declared}\n{uses}"), &[PIC, mode].concat());
+            for objects in [[&library, &weak, &user], [&library, &user, &weak], [&user, &library, &weak]] {
+                let args = ["-Bdynamic", "--export=run"];
+                let out = t.link_with(Linker::Bald, &objects.map(Clone::clone), &args, "user.wasm");
+                assert_eq!(execute(&out, "e.run()", "{}"), json!(434), "{weak_mode:?} {mode:?} {objects:?}");
+            }
+        }
+    }
+}
