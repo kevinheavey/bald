@@ -173,12 +173,16 @@ theorem Group.attributes {g : Group} {p : Part} (m : p ∈ g.parts) :
   unfold Group.perm partPermissions
   rw [eq 4 (by decide),eq 1 (by decide)]
 
-/-- Frame headers serve as individual audit anchors. Wide file-backed
-alignment can require a large hole on disk. NOBITS needs no such hole. -/
-def packable (p : Part) := !p.block.unwind && (p.zeroFill || p.alignment ≤ page)
+/-- Cap each implicit file alignment gap at less than 64 KiB. Beyond
+this, a fresh LOAD can advance memory without writing the hole. -/
+def fileAlignment := 16 * page
 
-/-- Leave ordinary siblings together even if a very wide NOBITS
-contribution with the same name occurs between them. -/
+/-- Frame headers serve as individual audit anchors. NOBITS alignment
+never consumes file space. -/
+def packable (p : Part) := !p.block.unwind && (p.zeroFill || p.alignment ≤ fileAlignment)
+
+/-- Leave ordinary siblings together even if a wide contribution with
+the same name occurs between them. -/
 def abovePage (p : Part) := decide (page < p.alignment)
 
 def joins (p q : Part) :=

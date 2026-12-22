@@ -9,7 +9,7 @@ open Relr.Dynamic LinkObjects.Unwind
 open Frames (Live)
 
 variable {j : Job} {b : ByteArray} {g : Group j b}
-  {fs : List Live} {base : Nat} {libs : List ByteArray} {f : Live}
+  {fs : List Live} {base : Nat} {libs : List InputFile} {f : Live}
 
 /-- No eager relocation or lazy dispatch writes either unwind table. -/
 theorem Scan.unchanged (a : Scan g fs base)

@@ -1,4 +1,4 @@
-import DynNamespaceGroup
+import DynNamespaceUnique
 
 /-! A frame lasts for one mapping generation. Opening another group can
 append a local search list to a shared dependency. When a group vanishes,
@@ -14,11 +14,15 @@ structure Frame (c : Catalog) where
   initial : Names
   now : Bool
   admitted : Lazy.acceptable (c.config.policy now) [] (c.objects initial) home.root
+  unique : Unique.Table
+  redirected : Unique.Agrees (c.config.policy now) unique (c.symbols initial) home.root
   image : Binding
   calls : List Call
-  trace : Trace (c.config.policy now) c.config.bindNot home.root (c.symbols initial) calls image
+  trace : Trace (c.config.policy now) c.config.bindNot home.root (Unique.scope unique (c.symbols initial)) calls image
 
 variable {c : Catalog}
+
+def Frame.symbols (f : Frame c) := Unique.scope f.unique (c.symbols f.initial)
 
 def Frame.key (f : Frame c) := f.home.key
 def Frame.obj (f : Frame c) := f.home.root
@@ -49,14 +53,17 @@ def replace (alive : Names) (own : Group c) : List (Group c) → List (Group c)
 def Frame.trim (f : Frame c) (alive : Names) : Frame c :=
   {f with locals := if f.shares f.key then survivors alive f.locals else replace alive f.home f.locals}
 
-def Frame.start (home root : Group c) (generation : Nat) (globals : Names) (now : Bool) :
+def Frame.start (home root : Group c) (generation : Nat) (globals : Names) (now : Bool)
+    (unique : Unique.Table) :
     Except String (Frame c) := do
   let initial := (globals ++ root.order).eraseDups
   let p := c.config.policy now
   let os := c.objects initial
   if ok : Lazy.acceptable p [] os home.root then
-    let ready : Lazy.ready p (scopeOf os) home.root := (Bool.and_eq_true _ _ |>.mp ok).2
-    return ⟨home,generation,[root],initial,now,ok,launch p (scopeOf os) home.root,[],.start ready⟩
+    let syms := Unique.scope unique (scopeOf os)
+    if checked : Unique.Agrees p unique (scopeOf os) home.root ∧ Lazy.ready p syms home.root then
+      return ⟨home,generation,[root],initial,now,ok,unique,checked.1,launch p syms home.root,[],.start checked.2⟩
+    throw "inconsistent GNU unique binding"
   if !needsMet p.strict [] os home.root then throw "missing provider version"
   if !Lazy.respectsRelro p home.root then throw "lazy slot overlaps GNU_RELRO"
   if !Lazy.resolverHeader p home.root then throw "invalid PLT header"
@@ -122,7 +129,7 @@ theorem Frame.trimmed (f : Frame c) (alive : Names) (g : Group c) :
 theorem Frame.protected (f : Frame c) {s : Mapping.Segment} (mem : s ∈ f.obj.dir.ss)
     (relro : s.kind = 0x6474e552) :
     let (a,n) := Lazy.protectedPages f.obj.src.bias s
-    read f.image.slots.mem a n = read (launch f.policy (c.symbols f.initial) f.obj).slots.mem a n := by
+    read f.image.slots.mem a n = read (launch f.policy f.symbols f.obj).slots.mem a n := by
   have ok := f.admitted
   simp only [Lazy.acceptable,Bool.and_eq_true] at ok
   have live := List.all_eq_true.mp ok.1.1.1.1 _ mem

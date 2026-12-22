@@ -594,12 +594,55 @@ shows that using the shortest remaining instructions gives an upper
 bound on savings even when rounding requires more NOPs. The automatic
 layout starts at 0x400000, so a live section address without an addend
 cannot use x0 or C.LUI. Scripts and possible gp bases still require
-range checks. The worst case remains exponential. The
-[tests](../verification/link_arch_global.py) compare the results with
+range checks. For a jump inside one contribution the base cancels.
+The producer bounds movement inside each input by all hinted field
+widths plus ALIGN reservations. For cross-input jumps in automatic
+layouts, it packs the current GOT configuration at both unchanged
+sizes and sizes reduced by those bounds. Both placements use the
+same section order and alignments. It shares these bounds across
+the relocation scan and drops a short form only when the entire
+displacement interval misses the signed range. The [proofs](../verification/LinkReferenceRiscVFastProofs.lean)
+cover monotonic packing within a group and the signed endpoint
+checks. The [range tests](../verification/link_arch_optimize.py)
+exercise 64 distant transfers in each direction and both endpoints
+of C.J reach. The worst case remains exponential.
+
+The [tests](../verification/link_arch_global.py) compare the results with
 independent enumeration, including simultaneous edits, mixed GOT
 references, fixed branches and reversed relocation groups. In one
 case 22 bytes of instructions need an eight-byte slot. A 24-byte
 sequence removes the slot and wins by six bytes.
+
+### Choosing a search policy
+
+The default `--relax` retains the exact width and GOT objective above.
+For large RV64 inputs, [`--relax-fast`](../verification/LinkReferenceRiscVFast.lean)
+widens all invalid instructions together. Each retry gives back at
+least one byte of optional savings. The [fixed point proof](../verification/LinkReferenceRiscVFastProofs.lean)
+uses that measure even when ALIGN grows. If a fixed relocation still
+fails, the linker starts at original widths and tries individual edits.
+It tries all GOT bypasses first and, on failure, admits them one at a
+time. Every accepted assignment passes the usual encoder. This bounds
+width and GOT search polynomially, but can miss a smaller or even the
+only feasible assignment. Branch extension and script iteration are
+separate. Retry with the default policy when necessary.
+
+For small RV64 links, [`--optimize-layout`](../verification/LinkReferenceRiscVLayout.lean)
+minimizes the page-rounded file extent of the loads, then their
+file-backed byte count including internal padding. Equal costs keep
+the first plan. It compares permutations of eligible `.data.*`,
+`.rodata.*` and separately named `.text.*` functions within their
+permission class. It requires explicit function entries and terminal
+transfers and keeps script order fixed. With `--extend-branches` it
+also compares direct, inline and guarded routes. Each candidate
+rebuilds the GOT and searches all eligible widths. The [proof](../verification/LinkReferenceRiscVLayoutProofs.lean)
+covers that inner optimization for a fixed placement and route.
+The outer search is factorial in movable sections and exponential
+in route and relaxation choices. It is incompatible with `--relax-fast`.
+The [placement tests](../verification/link_arch_layout_search.py)
+check elimination of both a padding hole and a branch expansion.
+
+### Address relaxation
 
 [Base relaxation](../verification/LinkReferenceRiscVBase.lean)
 can remove a hinted LUI or AUIPC when all its low users can use x0 and
@@ -801,12 +844,13 @@ page can keep its indirect load while nearby addresses use PCADDI.
 `--no-relax` keeps the input instruction widths while still removing
 excess ALIGN NOPs. The [audit](../verification/LinkReferenceLoongArchInfer.lean)
 allows a same-width GOT bypass by another linker in either mode. It
-checks every final instruction and retained slot. With `--extend-branches`, a distant
-B16, B21 or B26 can reach a guarded stub at the end of its input.
-A B preserves registers within B26 range. Beyond that, a call or
-transfer to a function entry can construct the 64-bit address in
-t8 and jump without linking. The original instruction still decides
-the condition and writes the return address. A stub must be within
+checks every final instruction and retained slot. With `--extend-branches`,
+a distant B16, B21, B26, CALL30 or CALL36 can reach a guarded stub
+at either end of its input. A B preserves registers within B26 range.
+For longer transfers, a call or a jump to a function entry can
+construct the 64-bit address in t8 and jump without linking.
+The original instruction still decides the condition and writes
+the return address. A stub must be within
 reach of the original instruction. Older stack-machine relocations
 remain unsupported.
 
@@ -845,6 +889,10 @@ return path must supply a reserved NOP for the restoring LD. Unsafe
 tail calls, reserved local entries and ELFv1 descriptors still fail.
 
 Both backends check the guarded stubs again after layout changes.
+If a caller cannot reach a trailing stub, the planner tries a leading
+reservation aligned to the input. It moves the original instructions
+together and keeps trailing bodies for sites that still need them.
+A guard at each occupied end preserves sequential execution.
 The [field proofs](../verification/LinkReferenceBranchStubProofs.lean)
 recover all 64 target bits. The [execution tests](../verification/link_arch_branch_stubs.py)
 cover both TOC directions, partial-range hops, distant calls and

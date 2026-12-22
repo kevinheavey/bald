@@ -23,6 +23,7 @@ import LinkReferenceTlsAuditProofs
 import LinkReferenceScriptFrameProofs
 import LinkReferencePadding
 import LinkReferenceCoalescing
+import LinkReferenceFileBound
 import LinkReferenceScriptLoads
 import LinkReferenceScriptBanks
 import LinkReferencePhysicalProofs
@@ -58,6 +59,8 @@ import LinkReferenceArchScriptProofs
 import LinkReferenceRiscVMetadataProofs
 import LinkReferenceRiscVControlProofs
 import LinkReferenceRiscVRangeProofs
+import LinkReferenceRiscVFastProofs
+import LinkReferenceRiscVLayoutProofs
 import LinkReferenceArchLiteralProofs
 import LinkReferenceRiscVFlowProofs
 import LinkReferenceRiscVReturnProofs
@@ -130,6 +133,8 @@ run_cmd do
       ``RiscV.GotRelax.subset, ``RiscV.GotRelax.selects, ``RiscV.GotRelax.global_minimum,
       ``RiscV.GotRelax.retained, ``RiscV.control_read, ``RiscV.control_image,
       ``RiscV.GotRelax.call_image, ``RiscV.Isa.effective,
+      ``RiscV.Fast.settled, ``RiscV.packed_bound, ``RiscV.widthFloor_valid,
+      ``RiscV.displacement_interval, ``RiscV.LayoutSearch.minimum,
       ``RiscV.initial_savings, ``RiscV.widening, ``RiscV.progress, ``RiscV.fixed_point,
       ``RelaxSearch.Problem.optimal, ``RiscV.forecast_bound, ``RiscV.widths_bounded,
       ``RiscV.exact_search, ``RiscV.complete, ``RiscV.globally_optimal,
@@ -189,11 +194,11 @@ run_cmd do
       ``Iplt.no_resolver, ``Iplt.hidden, ``Iplt.published, ``Iplt.empty_range,
       ``EmptyArrays.supplied, ``EmptyArrays.equal, ``EmptyArrays.hidden, ``EmptyArrays.published, ``EmptyArrays.audited,
       ``Arrays.selected, ``Arrays.source, ``Arrays.ordered, ``Arrays.typed, ``Arrays.header, ``Arrays.dense, ``Arrays.callback,
-      ``Arrays.callback_at, ``Arrays.legacy_entries, ``Arrays.legacy_callback,
+      ``Arrays.callback_at, ``Arrays.legacy_format, ``Arrays.legacy_entries, ``Arrays.legacy_callback,
       ``LinkOrder.source, ``LinkOrder.owner, ``LinkOrder.ordered, ``LinkOrder.header,
       ``Packing.coalesced, ``Packing.maximal, ``Packing.ascending,
       ``Packing.runs_bound, ``Packing.program_bound,
-      ``Packing.load_order, ``Packing.zero_program_bound,
+      ``Packing.load_order, ``Packing.zero_program_bound, ``Packing.file_bound,
       ``Packing.ordinary_perm, ``Packing.grouped, ``Packing.limits, ``Packing.Region.spans,
       ``Packing.Region.Separated.trans, ``Packing.Region.step,
       ``Packing.congruent, ``Packing.separate, ``Packing.Region.outputs_ordered,

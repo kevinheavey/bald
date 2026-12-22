@@ -95,7 +95,7 @@ private theorem covers (left : g.objects.all (bindNow g.objects))
 /-- Equality is bidirectional on actual sites, allowing duplicate
 lookups to share a word in the other layout. Each direction ranges
 over all objects, including transitive dependencies. -/
-theorem equivalent {libs : List ByteArray} (a : Agreement j b libs) :
+theorem equivalent {libs : List InputFile} (a : Agreement j b libs) :
     Covers a.left a.right ∧ Covers a.right a.left :=
   ⟨covers a.ready.1 a.ready.2 a.same.1,covers a.ready.2 a.ready.1 a.same.2⟩
 

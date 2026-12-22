@@ -1,8 +1,8 @@
 //! Serial value and flag assignment for the local prefix of an ELF symbol table.
 use bald_elf_types::{STT_SECTION, STT_TLS};
-use bald_input_types::SymbolValue;
 use bald_input_types::symbol_flags::{DISCARDED, MERGE, SMALL_ADDRESS_LIMIT, TLS, WIDE_ADDRESS};
-use bald_layout_placement::{DROPPED, MERGE_SEC, PlacementTarget};
+use bald_input_types::{ObjectFile, SectionId, SymbolValue};
+use bald_layout_placement::{DROPPED, MERGE_SEC, Placement, PlacementTarget};
 
 /// Let the visitor write the two slots in place. A dropped local can
 /// leave its zero-filled value untouched. Each flag starts at zero.
@@ -41,6 +41,25 @@ pub fn flags<const WIDE: bool>(
         | (u8::from(dropped) * DISCARDED)
         | (u8::from(symbol_type == STT_TLS && !undefined) * TLS)
         | (u8::from(WIDE && value.resolved_value() >= SMALL_ADDRESS_LIMIT) * WIDE_ADDRESS)
+}
+
+/// Assign the two relocation slots without IFUNCs or relaxation.
+/// The record writer also needs the placement and frame liveness.
+#[inline(always)]
+pub fn visit<'a, const WIDE: bool>(
+    layout: super::LocalLayout<'a, '_>,
+    file_index: usize,
+    object: &ObjectFile<'_>,
+    index: usize,
+    value: &mut SymbolValue,
+    flag: &mut u8,
+) -> (Option<(SectionId, &'a Placement)>, bool) {
+    let (address, placed, dropped) = super::evaluate(layout, file_index, object, index);
+    *value = SymbolValue::resolved(address);
+    let symbol = &object.symbols[index];
+    let target = placed.map(|(_, p)| p.out_sec);
+    *flag = flags::<WIDE>(symbol.sym_type(), symbol.is_undef(), target, value);
+    (placed, dropped)
 }
 
 /// Tiny tables have a fixed shape even when the FILE record is stripped.

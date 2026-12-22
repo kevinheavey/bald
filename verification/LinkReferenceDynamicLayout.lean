@@ -1,5 +1,6 @@
 import DynTlsLayoutMir
 import LinkReferenceElf
+import LinkReferenceDynamicFlags
 
 /-! File offsets are also virtual addresses before rebasing. The metadata,
 code and writable sections occupy disjoint page ranges. The planner
@@ -78,6 +79,7 @@ structure OutputOptions where
   newDtags : Bool := true
   relro : Bool := false
   packRelative : Bool := false
+  loader : LoaderFlags := {}
 
 def Chunk.protect (c : Chunk) (now : Bool) :=
   c.flags == 0x403 || [".dynamic",".got",".data.rel.ro",".preinit_array",".init_array",

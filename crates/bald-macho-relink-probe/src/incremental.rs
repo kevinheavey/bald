@@ -33,8 +33,13 @@ pub(crate) fn permits(
     let Ok(file) = bald_input_cache_io::open_regular::<false>(&bald_macho_incr_state::path_beside(path)) else {
         return true;
     };
-    // SAFETY: state files are replaced by rename, preserving this read-only
-    // mapping. This filter can only decline; it never authorizes publication.
+    if !bald_output_clone::hold(&file) {
+        return true;
+    }
+    // SAFETY: a state file is replaced by rename, preserving this read-only
+    // mapping, or written in place only once no one holds it, as `file` does
+    // until this returns. This filter can only decline; it never authorizes
+    // publication.
     let Ok(bytes) = (unsafe { memmap2::Mmap::map(&file) }) else {
         return true;
     };

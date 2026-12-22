@@ -25,12 +25,12 @@ def startup (fs : List Batch.ObjectFile) : Batch.Startup :=
 
 def sections (fs : List Batch.ObjectFile) :=
   let parts := LinkObjects.prioritize (fs.flatMap Batch.ObjectFile.parts)
-  (Batch.packAll fs parts 0).map Prod.fst
+  (Batch.packAll fs parts 0).bind fun (gs,_) => Batch.Common.install fs gs
 
-def declarations (fs : List Batch.ObjectFile) (gs : List Batch.Group) : Except String Batch.Symbols := do
-  let files ← (snapshots p.files.direct []).mapM Provider.read
+def declarations (fs : List Batch.ObjectFile) (gs : List Batch.Group) (commons : List Objects.Symbol) : Except String Batch.Symbols := do
+  let files ← (InputFile.place p.files.direct []).mapM Provider.read
   let scope := files.flatMap (fun f => Provider.offersOf f.file)
-  Batch.symbols fs gs none scope (startup p fs) p.command.script
+  Batch.symbols fs gs none scope (startup p fs) p.command.script commons
 
 structure Packed where
   input : GcOrdinary.Input
@@ -38,9 +38,10 @@ structure Packed where
   required : List Pie.Demand
   names : GcOrdinary.demands p.command.order p.command.loader.isSome p.files = .ok required
   groups : List Batch.Group
-  layout : sections (collected p input required) = .ok groups
+  commons : List Objects.Symbol
+  layout : sections (collected p input required) = .ok (groups,commons)
   symbols : Batch.Symbols
-  parsed : declarations p (collected p input required) groups = .ok symbols
+  parsed : declarations p (collected p input required) groups commons = .ok symbols
   imports : symbols.imports = p.job.imports
 
 def Packed.files {p : Plan r prior} (w : Packed p) := collected p w.input w.required
@@ -50,9 +51,9 @@ def pack : Except String (Packed p) := do
     (GcOrdinary.read p.chosen none p.command.script p.command.loader.isSome false)
   let ⟨names,required⟩ ← Extended.witness (GcOrdinary.demands p.command.order p.command.loader.isSome p.files)
   let fs := collected p input names
-  let ⟨gs,layout⟩ ← Extended.witness (sections fs)
-  let ⟨syms,parsed⟩ ← Extended.witness (declarations p fs gs)
-  if h : syms.imports = p.job.imports then return ⟨input,read,names,required,gs,layout,syms,parsed,h⟩
+  let ⟨(gs,cs),layout⟩ ← Extended.witness (sections fs)
+  let ⟨syms,parsed⟩ ← Extended.witness (declarations p fs gs cs)
+  if h : syms.imports = p.job.imports then return ⟨input,read,names,required,gs,cs,layout,syms,parsed,h⟩
   throw "inconsistent symbol selection"
 
 def lower : Batch.Action → Option Use

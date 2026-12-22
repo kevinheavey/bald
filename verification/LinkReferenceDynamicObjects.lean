@@ -1,5 +1,5 @@
 import LinkReferenceDynamicRoutines
-import LinkReferenceDynamicWeak
+import LinkReferenceDynamicCommon
 import LinkReferenceDynamicCopyInput
 import LinkReferenceDynamicTlsRelax
 
@@ -61,9 +61,6 @@ def applyVisibility (defs refs : List Objects.Symbol) (version : Option Name) (s
   let (publicDefs,privateDefs) := result.toList.partition visible
   return publicDefs ++ privateDefs
 
-def globals (f : ObjectFile) :=
-  f.info.symbols.toList.filter fun s => s.binding != 0 && !f.discarded.contains s.sect
-
 def symbols (files : List ObjectFile) (gs : List Group) (version : Option Name)
     (scope : List Offer) (startup : Startup) (script : VersionScript)
     (synthetic : List Objects.Symbol := []) : Except String Symbols := do
@@ -74,8 +71,9 @@ def symbols (files : List ObjectFile) (gs : List Group) (version : Option Name)
     need (rows.all (·.other ≤ 3)) "unsupported dynamic visibility"
     need (decide (rows.map Objects.Symbol.name).Nodup) "duplicate input name"
     let (refs,defs) := rows.partition (·.sect == 0)
-    need (defs.all fun d => [1,2].contains d.binding) "unsupported regular binding"
-    definitions := (← defs.mapM (rebase gs i)) :: definitions
+    need (defs.all fun d => LinkObjects.externalBinding .reference d) "unsupported regular binding"
+    let ordinary := defs.filter (!LinkIndex.isCommon ·.sect)
+    definitions := (← ordinary.mapM (rebase gs i)) :: definitions
     let (anchor,other) := refs.partition (·.name == ascii "_GLOBAL_OFFSET_TABLE_")
     need (anchor.all fun s => s.info == 16 && s.other == 0 && s.value == 0 && s.size == 0)
       "invalid GOT declaration"
@@ -85,6 +83,7 @@ def symbols (files : List ObjectFile) (gs : List Group) (version : Option Name)
     let live := startup.liveByFile.bind (·[i]?)
     requests := other.filter (fun s => live.all (·.contains s.name)) :: requests
   let regular ← regularDefinitions (definitions.reverse.flatten ++ synthetic)
+  let regular := regular.map (Common.visibility (Common.requests files))
   let defs := if startup.space == 0 then regular else
     let (main,rest) := regular.partition (·.name == ascii startup.name)
     main ++ rest
@@ -189,7 +188,7 @@ def references (syms : Symbols) (gs : List Group) (pie : Bool) (binding : LocalB
             (s.value : Int) + LinkLayout.signed64 addend + 4 < sec.size))
           "expected startup function"
       return ← localAction b target x t p
-    need ([1,2].contains s.binding) "expected global relocation"
+    need (LinkObjects.externalBinding .reference s) "expected global relocation"
     let some sym := syms.indices.lookup s.name | throw "missing dynamic symbol"
     if routine && sym ≤ syms.imports.length then
       need (syms.kind sym == some 2 && !(syms.imports[sym-1]?).any syms.weak.contains)
@@ -249,7 +248,7 @@ structure Input where
 def Input.bases (x : Input) (m : Map) := x.groups.flatMap (Group.bases m)
 
 def assemble (soname : Name) (version interp : Option Name) (files : List ObjectFile)
-    (libs runtime : List ByteArray)
+    (libs runtime : List InputFile)
     (boot : Startup := {}) (script : VersionScript := {}) (binding : LocalBinding := .ordinary) :
     Except String Input := do
   need (!boot.allowHost || interp.isNone) "host imports require a shared object"
@@ -262,13 +261,14 @@ def assemble (soname : Name) (version interp : Option Name) (files : List Object
   need (interp.isSome || !parts.any (fun p => LinkArrays.family p.name == some .preinit))
     "shared objects cannot have a preinit array"
   let (gs,routines) ← packAll files parts boot.space
+  let (gs,commons) ← Common.install files gs
   let (gs,storage) ← Handle.install gs files boot.handle
-  let sources := snapshots libs runtime
+  let sources := InputFile.place libs runtime
   let ds ← sources.mapM Provider.read
   let providers := (ds.take libs.length).map Provider.Library.file
   let scope := boot.functions.map (fun i => Offer.mk i false) ++
     boot.offers.getD (providers.flatMap Provider.offersOf)
-  let syms ← symbols files gs version scope boot script (storage.toList.map Handle.definition)
+  let syms ← symbols files gs version scope boot script (commons ++ storage.toList.map Handle.definition)
   let startup ← entry interp syms gs boot.name
   let privateNames := (syms.defs.filter fun d => !visible d || (boot.tls && d.kind == 6)).map
     fun d => d.name.takeWhile (· != 64)
@@ -309,10 +309,10 @@ def assemble (soname : Name) (version interp : Option Name) (files : List Object
      needed := providers.map (·.dir.soname)}
   return ⟨j,files,gs,tls,imported,sites.filterMap Action.localUse,sites.filterMap Action.staticUse,storage.map Handle.offset⟩
 
-def inputs (soname : Name) (version interp : Option Name) (objects libs runtime : List ByteArray)
+def inputs (soname : Name) (version interp : Option Name) (objects : List ByteArray) (libs runtime : List InputFile)
     (boot : Startup := {}) (script : VersionScript := {}) (binding : LocalBinding := .ordinary) :
     Except String Input := do
   let files ← objects.indexed.mapM (fun (i,b) => read objects i b boot.tls)
-  assemble soname version interp files libs runtime boot script binding
+  assemble soname version interp (selectGroups files) libs runtime boot script binding
 
 end LinkReference.Dynamic.Batch

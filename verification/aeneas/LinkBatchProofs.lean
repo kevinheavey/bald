@@ -28,6 +28,8 @@ import LinkReadyOriginal
 import LinkReadyImage
 import LinkReadyOrder
 import LinkReadyTable
+import LinkArchiveImage
+import LinkArchivePolicy
 import LinkDefiningWinner
 import LinkDefiningReplay
 import LinkDefiningSize
@@ -35,12 +37,14 @@ import LinkDefiningImage
 import LinkDefiningLocal
 import LinkDefiningOutputs
 import LinkSlotStatic
+import LinkLocalFlags
 import LinkEagerGlobals
 import LinkEagerInput
 import LinkEagerImage
 import LinkEagerSelect
 import LinkEagerPhysical
 import LinkEagerBound
+import LinkEagerPlaced
 import LinkStorageBlock
 import Lean
 
@@ -60,8 +64,41 @@ run_cmd do
       ``LinkReference.LocalValue.missingOutput, ``LinkReference.LocalValue.specialAddress,
       ``LinkReference.LocalValue.absoluteAddress,
       ``LinkReference.Binding.SectionField.physical, ``LinkReference.Binding.SectionField.transfer,
+      ``LinkReference.LocalValue.undefined_eval, ``LinkReference.LocalValue.evaluatedAt,
+      ``LinkReference.LocalValue.droppedAt, ``LinkReference.LocalValue.absolute_eval,
+      ``LinkReference.LocalValue.no_target, ``LinkReference.LocalValue.no_cell,
+      ``LinkReference.LocalValue.section_eval, ``LinkReference.LocalValue.evaluate_all,
+      ``LinkReference.LocalValue.flags, ``LinkReference.LocalValue.visit,
       ``LinkReference.LocalValue.sectionAt, ``LinkReference.LocalValue.assignedAt,
-      ``LinkReference.LocalValue.loaded, ``LinkReference.LocalValue.placed, ``LinkReference.LocalValue.found,
+      ``LinkReference.LocalValue.output_at, ``LinkReference.LocalValue.active_cell,
+      ``LinkReference.LocalValue.active_placement, ``LinkReference.LocalValue.ordinary_cell,
+      ``LinkReference.LocalValue.read_value, ``LinkReference.LocalValue.evaluate_file,
+      ``LinkReference.LocalValue.visit_row, ``LinkReference.LocalValue.agrees,
+      ``LinkReference.LocalValue.Input.Agrees.fill,
+      ``local_decision, ``LinkReference.LocalValue.loaded, ``LinkReference.LocalValue.placed, ``LinkReference.LocalValue.found,
+      ``LinkReference.Archive.ordinal, ``LinkReference.Archive.overflow, ``LinkReference.Archive.key,
+      ``LinkReference.Archive.flags, ``LinkReference.Archive.create,
+      ``LinkReference.Archive.bit_lt, ``LinkReference.Archive.slot, ``LinkReference.Archive.marked,
+      ``LinkReference.Archive.may_contain, ``LinkReference.Archive.comparison,
+      ``LinkReference.Archive.scan, ``LinkReference.Archive.partitioned, ``LinkReference.Archive.probe,
+      ``LinkReference.Archive.entry, ``LinkReference.Archive.covers, ``LinkReference.Archive.extracted,
+      ``LinkReference.Archive.bucket, ``LinkReference.Archive.lookup, ``LinkReference.Archive.callback_key,
+      ``LinkReference.Archive.Catalog.width_at, ``LinkReference.Archive.Catalog.Fits.words,
+      ``LinkReference.Archive.Catalog.Fits.limit, ``LinkReference.Archive.Catalog.occupied,
+      ``LinkReference.Archive.Catalog.Fits.step, ``LinkReference.Archive.Catalog.Fits.inside,
+      ``LinkReference.Archive.Catalog.Fits.separate, ``LinkReference.Archive.Catalog.appears,
+      ``LinkReference.Archive.Catalog.built, ``LinkReference.Archive.Catalog.Fits.allocated,
+      ``LinkReference.Archive.Catalog.Fits.range, ``LinkReference.Archive.Catalog.admission,
+      ``LinkReference.Archive.Catalog.registered, ``LinkReference.Archive.Catalog.compare,
+      ``LinkReference.Archive.Catalog.Fits.value, ``LinkReference.Archive.Catalog.Fits.positive,
+      ``LinkReference.Archive.Catalog.Fits.read, ``LinkReference.Archive.Catalog.Fits.callback,
+      ``LinkReference.Archive.Catalog.disabled, ``LinkReference.Archive.Catalog.Fits.row,
+      ``LinkReference.Archive.Catalog.Fits.ranged, ``LinkReference.Archive.Catalog.Fits.unique,
+      ``LinkReference.Archive.Catalog.Fits.fresh, ``LinkReference.Archive.Catalog.Fits.faithful,
+      ``LinkReference.Archive.Catalog.Fits.scanned,
+      ``LinkReference.Archive.Cache.coverage, ``LinkReference.Archive.Cache.shape,
+      ``LinkReference.Archive.Cache.complete, ``LinkReference.Archive.Cache.matching,
+      ``NameInputs.directory, ``NameInputs.selected, ``link_archive,
       ``KeyNumbers.bald_resolve_types.shard_of_hash, ``LinkReference.Keys.routed,
       ``LinkReference.Keys.candidate_ok, ``LinkReference.Keys.hit_for,
       ``KeyNumbers.shard_offsets, ``LinkReference.Scatter.offsets,
@@ -160,6 +197,10 @@ run_cmd do
       ``selected_eager, ``link_selected, ``audit_selected, ``stripped_selected,
       ``LinkReference.Eager.from_global, ``LinkReference.Eager.by_globals,
       ``LinkReference.Eager.mismatch, ``LinkReference.Eager.reuse, ``EagerImage.bound, ``link_bound,
+      ``LinkReference.Eager.cell_kept, ``LinkReference.Eager.cell_dropped, ``LinkReference.Eager.cell_flag,
+      ``LinkReference.Defining.section_count, ``LinkReference.Eager.Tables.directory,
+      ``LinkReference.Eager.Directory.checked, ``LinkReference.Eager.Directory.weak,
+      ``LinkReference.Eager.Directory.winner, ``BoundImage.placed, ``link_placed,
       ``LinkReference.Keys.shard_count, ``LinkReference.Keys.local_check,
       ``LinkReference.Keys.prepared_counts, ``LinkReference.Keys.guard_counts,
       ``NameData.Faithful.permutation, ``GatheredImage.shard_size, ``GatheredImage.worker_checks,
@@ -262,6 +303,8 @@ run_cmd do
       ``stripped_scanned, ``sharded_scanned,
       ``winner_query, ``missing_query, ``same_destination_iff, ``native_numbering, ``native_rows,
       ``Writer.loaded, ``Written.normal, ``Written.supplied,
+      ``LinkReference.Callbacks.inside, ``LinkReference.Callbacks.outside, ``LinkReference.Callbacks.pointer,
+      ``callback_rows, ``decodedFor, ``copied_word, ``callback_coverage, ``callback_complete,
       ``step_ok, ``replay, ``LinkObjects.Rows.ordered, ``all_parts,
       ``link_agrees, ``audit_agrees, ``stripped_agrees] do
     for ax in ← Lean.collectAxioms thm do

@@ -17,9 +17,9 @@ def readLibraryAt (files : Files) (path : Nat) : Except String ByteArray :=
   | some b => .ok b
   | none => .error "missing library"
 
-def Input.read (files : Files) : Input → Except String (Bool × ByteArray)
-  | .object b => .ok (false,b)
-  | .library path asNeeded => do return (asNeeded,← readLibraryAt files path)
+def Input.read (files : Files) : Input → Except String (Bool × InputFile)
+  | .object b => .ok (false,InputFile.raw b)
+  | .library path asNeeded => do return (asNeeded,InputFile.raw (← readLibraryAt files path))
 
 structure Request where
   dst : Nat
@@ -38,7 +38,7 @@ structure Request where
 def Request.select (r : Request) (files : Files) : Except String Selection.Inputs := do
   let inputs ← r.inputs.mapM (Input.read files)
   let runtime ← r.runtime.mapM (readLibraryAt files)
-  Selection.prepare r.order inputs runtime r.version [] r.script
+  Selection.prepare r.order inputs (runtime.map InputFile.raw) r.version [] r.script
 
 def Request.job (r : Request) (files : Files) : Except String Job := do
   let x ← r.select files

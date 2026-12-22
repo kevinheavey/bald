@@ -3,14 +3,15 @@ import LinkReferenceLoongArch
 import LinkReferencePPC64
 import LinkReferenceArchFlow
 
-/-! Guarded range extensions for fixed-width inputs. Keep every original
-instruction at its input offset. Recheck the set of direct transfers
-after growth, always rebuilding from the original coordinates. -/
+/-! Guarded range extensions for fixed-width inputs. Keep the original
+instructions together to preserve their relative offsets. Recheck
+direct transfers after growth, always rebuilding from the original
+coordinates. -/
 namespace LinkReference.Arch.BranchStub
 open LinkObjects LinkPlan Relr.Elf
 
 def control (power : Bool) (r : Fixup) :=
-  if power then PPC64.control r.code else 64 ≤ r.code && r.code ≤ 66
+  if power then PPC64.control r.code else LoongArch.control r.code
 
 def branch (power : Bool) (delta : Int) :=
   if power then PPC64.branch 10 0x48000000 delta else LoongArch.branch 66 0x50000000 delta
@@ -46,12 +47,14 @@ def stub (power : Bool) (j : Job) (r : Fixup) (off : Nat) (forceLong : Bool) :
     ResultOf Fixup := do
   let some d := r.winner j | throw "missing branch stub target"
   let short := {r with
-    offset := off, code := if power then 10 else 66,
+    offset := off, width := 4, code := if power then 10 else 66,
     original := if power then 0x48000000 else 0x50000000, relax := false}
   if !forceLong && (!power || (PPC64.skip j r).isOk) && fits power j short then return short
   -- The indirect sequences clobber ABI scratch registers. A branch
   -- to an interior label must use a register-preserving direct hop.
-  let call := if power then r.original%2 == 1 else r.code == 66 && r.original/2^26 == 21
+  let call := if power then r.original%2 == 1
+    else if LoongArch.isCall r.code then r.original/2^32%32 == 1
+    else r.code == 66 && r.original/2^26 == 21
   need (r.addend == 0 && (call || d.kind == 2)) "long branch requires a function entry"
   let preserve ← if power then do
     pure (!PPC64.noToc r.code && (← PPC64.other j d)/32 == 1)
@@ -95,6 +98,53 @@ def place (power : Bool) (p : InputPlan) (requests : List Fixup) (forceLong : Bo
   let original := p.rows.filter fun r => !requests.any (same r)
   return {p with job := j, rows := original ++ rows.reverse}
 
+/-- A short branch near the start of a large input can miss every
+trailing stub. Move its body to the front, retaining a guarded tail
+when other callers in the same input still need it. Shift
+all its original bytes together, including any TOC restore already
+installed, by a multiple of its alignment. -/
+def leading (power : Bool) (p q : InputPlan) : ResultOf InputPlan := do
+  let missed := q.rows.filter fun r => r.code ≥ localCode && !fits power q.job r
+  need (!missed.isEmpty) "no unreachable branch stub"
+  let mut sizes := []
+  let mut parts := []
+  let mut guards := []
+  for a in q.job.parts do
+    let id := a.block.id
+    if !missed.any (·.owner == id) then
+      parts := a :: parts
+      continue
+    let some original := p.job.parts.find? (·.block.id == id) | throw "lost branch input"
+    let cut := original.size
+    let size := Packing.roundTo (max 4 a.alignment) (a.size-cut)
+    let skip ← branch power size
+    guards := word id 0 skip :: guards
+    sizes := (id,cut,size) :: sizes
+    let keep := q.rows.any fun r => r.owner == id && r.code ≥ localCode && !missed.any (same r)
+    if keep then parts := a :: parts
+    else
+      let fields := a.block.sites.filter (·.offset < cut)
+      parts := {a with size := cut, block.sites := fields} :: parts
+  let move := fun id x => x + ((sizes.lookup id).map Prod.snd).getD 0
+  let job ← RiscV.remap move {q.job with parts := parts.reverse}
+  let job ← install job guards
+  let rows := q.rows.map fun r => Id.run do
+    let some (cut,size) := sizes.lookup r.owner | return r
+    if cut ≤ r.offset && missed.any (fun m => m.owner == r.owner && m.addend == ↑r.offset) then
+      return {r with offset := r.offset-cut}
+    let addend : Int := if r.code < localCode then r.addend
+      else if missed.any (same r) then r.addend-↑cut else r.addend+↑size
+    return {r with offset := r.offset+size, addend}
+  let frames := q.frames.map fun f =>
+    {f with first := move f.code f.first, stop := move f.code f.stop}
+  return {q with job,rows,frames}
+
+def reachable (power : Bool) (p q : InputPlan) : Option InputPlan := do
+  if q.finish.isOk then return q
+  let front ← (leading power p q).toOption
+  guard front.finish.isOk
+  return front
+
 def prepare (p : InputPlan) : ResultOf InputPlan := do
   let power := p.arch.machine == 21
   let controls := p.rows.filter (control power)
@@ -106,9 +156,9 @@ def prepare (p : InputPlan) : ResultOf InputPlan := do
     if missed.isEmpty then break
     requests := requests ++ missed
     q ← place power p requests false
-    if q.finish.isOk then return q
+    if let some out := reachable power p q then return out
     if let .ok long := place power p requests true then
-      if long.finish.isOk then return long
+      if let some out := reachable power p long then return out
   return q
 
 end LinkReference.Arch.BranchStub

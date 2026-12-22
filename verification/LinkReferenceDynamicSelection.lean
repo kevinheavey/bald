@@ -41,7 +41,7 @@ inductive Order where
   deriving DecidableEq
 
 structure Library where
-  file : ByteArray
+  input : InputFile
   soname : Name
   provides : List Key
   prior : Regular
@@ -82,29 +82,30 @@ def tlsKeys (m : Relr.Dynamic.Tls.Module) : List Key :=
   m.defs.map fun s => (s.name,none)
 
 /-- TLS values are module-relative offsets bounded by PT_TLS. -/
-def candidate (prior : Regular) (b : ByteArray) (asNeeded : Bool) :
+def candidate (prior : Regular) (input : InputFile) (asNeeded : Bool) :
     Except String Library := do
-  match Provider.read ⟨b,0,none⟩ with
+  let b := input.bytes
+  match Provider.read input.source with
   | .ok lib =>
     let o := lib.file
     let exports := (Provider.offersOf o).flatMap fun d => provided d.toImport d.hidden
-    return {file := b, soname := o.dir.soname, provides := exports, prior, asNeeded,
+    return {input, soname := o.dir.soname, provides := exports, prior, asNeeded,
             demands := strongKeys o, needed := o.dir.needed}
   | .error e =>
     let .ok [lib] := TlsUse.providers [b] | throw e
     let keys := tlsKeys lib.mod ++ lib.ordinary.flatMap (provided ·)
-    return {file := b, soname := lib.mod.name, provides := keys, prior, asNeeded, tlsProvider := true,
+    return {input, soname := lib.mod.name, provides := keys, prior, asNeeded, tlsProvider := true,
             demands := lib.image.toList.flatMap strongKeys,
             needed := lib.image.toList.flatMap (·.dir.needed)}
 
-def candidates (order : Order) (inputs : List (Bool × ByteArray)) (fallback : Option Name)
+def candidates (order : Order) (inputs : List (Bool × InputFile)) (fallback : Option Name)
     (abi : List Import) (script : VersionScript := {}) :
     Except String (List Library) := do
   let mut prior : Regular := { definitions := abi.flatMap fun i => provided i }
   let mut ds := []
   for (asNeeded,b) in inputs do
-    if number b 16 2 == 1 then
-      prior ← prior.add b fallback script
+    if number b.bytes 16 2 == 1 then
+      prior ← prior.add b.bytes fallback script
     else
       ds := (← candidate prior b asNeeded) :: ds
   return match order with
@@ -113,17 +114,17 @@ def candidates (order : Order) (inputs : List (Bool × ByteArray)) (fallback : O
 
 structure Inputs where
   objects : List ByteArray
-  direct : List ByteArray
-  runtime : List ByteArray
+  direct : List InputFile
+  runtime : List InputFile
   selection : Option (List Library)
 
 /-- Retained files alone may satisfy a direct import. A discarded file
 can still supply a snapshot for another library's DT_NEEDED edge. -/
-def prepare (order : Order) (inputs : List (Bool × ByteArray)) (runtime : List ByteArray)
+def prepare (order : Order) (inputs : List (Bool × InputFile)) (runtime : List InputFile)
     (fallback : Option Name) (abi : List Import) (script : VersionScript := {})
     (live : Option (List Key) := none) : Except String Inputs := do
-  let (regular,libs) := inputs.partition fun (_,b) => number b 16 2 == 1
-  let objects := regular.map Prod.snd
+  let (regular,libs) := inputs.partition fun (_,b) => number b.bytes 16 2 == 1
+  let objects := regular.map (·.2.bytes)
   if !libs.any Prod.fst then return ⟨objects,libs.map Prod.snd,runtime,none⟩
   let ds ← candidates order inputs fallback abi script
   -- GNU evaluates as-needed before collection. LLD retains a library
@@ -137,10 +138,10 @@ def prepare (order : Order) (inputs : List (Bool × ByteArray)) (runtime : List 
   let mut extra := []
   for d in ds do
     -- A discarded TLS provider cannot satisfy an ordinary indirect edge.
-    if !d.tlsProvider && !names.contains d.soname && !runtime.contains d.file &&
+    if !d.tlsProvider && !names.contains d.soname && !runtime.contains d.input &&
         !extra.any (fun p : Library => p.soname == d.soname) then
       extra := d :: extra
-  return ⟨objects,active.map Library.file,runtime ++ extra.reverse.map Library.file,some ds⟩
+  return ⟨objects,active.map Library.input,runtime ++ extra.reverse.map Library.input,some ds⟩
 
 def Inputs.scope (fs : Inputs) (flavor : Order) : Pie.Scope :=
   match flavor with

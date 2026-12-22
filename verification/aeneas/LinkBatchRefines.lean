@@ -1,4 +1,4 @@
-import LinkBatchLoop
+import LinkLegacyCopy
 import LinkBatchNative
 import LinkGlobalAssign
 import LinkReferenceStrippedProofs
@@ -17,10 +17,6 @@ open bald_resolve_binding.bald_input_types bald_resolve_binding.bald_resolve_typ
 /-- Leave room for the fresh path's bounds check, even on a host
 whose usize is narrower than the addresses in the input. -/
 structure InCore (r : Request) : Prop where
-  /-- The translated loop applies unmodified r_offset values. Legacy
-  arrays of multiple pointers require a separate reversal pass. -/
-  offsets : ∀ ms, r.members = .ok ms → ∀ b ∈ r.regular ++ ms, ∀ f, readInfoAs 8 1 b = .ok f →
-    ∀ s ∈ f.sections.toList, LinkLegacy.reversed b f s = false
   size : ∀ ms, r.members = .ok ms → ∀ b ∈ r.regular ++ ms, b.size + 8 ≤ Std.Usize.max
 
 theorem InCore.inMemory {r : Request} (host : InCore r) : InMemory r := by
@@ -34,13 +30,13 @@ def Agrees (select : SelectorFn) (r : Request) (j : Job) (l : Layout) (out : Byt
       ∃ idx b f sec, Origin (r.regular ++ ms) p idx b f sec ∧
         p.zeroFill = false ∧ LinkArrays.initialized sec.kind ∧
         ∃ (size : b.size ≤ Std.Usize.max) (fits : sec.size ≤ Std.Usize.max),
-          ∀ g, ∃ dst, (∀ w, run select w j l g p.block.id (sec.flags &&& 4 != 0) idx b f size
-              (rowOffsets f sec) (table b sec fits) = ok (some dst)) ∧
+          ∀ g, ∃ dst, (∀ w, run select w j l g p.block.id sec idx b f size
+              (rowOffsets f sec) (copied b f sec fits) = ok (some dst)) ∧
             (∀ t xs total, FileNumbers t xs idx f total (Equivalent select j l) → ∃ s : Symbols,
               SameRows s (collect select j l g idx b f) ∧ s.owners.val.length = total ∧
               xs.mapM (Keys.publish t) = ok s.row.val ∧ xs.mapM (Keys.lookup t) = ok (s.row.val.map some) ∧
-              Written j s l p.block.id (sec.flags &&& 4 != 0) idx b f size
-                (rowOffsets f sec) (table b sec fits) dst) ∧
+              Written j s l p.block.id sec idx b f size
+                (rowOffsets f sec) (copied b f sec fits) dst) ∧
             dst.val.length = p.size ∧
             (contents dst).map some = memory out (atId l p.block.id).address p.size
 
@@ -64,28 +60,30 @@ theorem all_parts {select : SelectorFn} (ready : prepare r = .ok j) (file : Impl
     have size : b.size ≤ Std.Usize.max := by omega
     have fits : sec.size ≤ Std.Usize.max := by omega
     have len := src.2.2.2.2.1
-    let input := table b sec fits
-    have bytesIn : (contents input).length = sec.size := by simp [contents,input,table_length]
-    have count : input.val.length = p.size := table_length.trans len.symm
+    let input := copied b f sec fits
+    have bytesIn : (contents input).length = sec.size := by simp [contents,input,copied_length]
+    have count : input.val.length = p.size := copied_length.trans len.symm
     refine .inr ⟨idx,b,f,sec,src,rfl,kind,size,fits,?_⟩
     intro g
     obtain ⟨md,parsed,_⟩ := src.2.2.2.2.2.2.2.1
     obtain ⟨dst,result,done⟩ := replay (size := size) ready file pick mem
       archive src.1 src.2.1
       (declarations parsed).partition (declarations parsed).count (by omega)
-      g (sec.flags &&& 4 != 0) len
-      (rows.ordered (host.offsets ms archive b (List.mem_iff_getElem?.mpr ⟨idx,src.1⟩)
-        f src.2.1 sec src.2.2.1)) live input count
+      g (callback_rows src rows) len rows.ordered live input count
     have length : dst.val.length = p.size := by simpa only [contents,List.length_map,count] using done.1
     refine ⟨dst,(result _ ⟨rfl,rfl⟩).normal,?_,length,?_⟩
     · intro t xs total spec
       obtain ⟨s,same,capacity,ids,byName⟩ := native_rows spec g b
       exact ⟨s,same,capacity,ids,byName,result s same⟩
     rw [len]
+    by_cases rev : LinkLegacy.reversed b f sec
+    · exact callback_complete src rows rev bytesIn done
     refine Replays.complete (b := b) bytesIn ?_ ?_ done
     · intro i hi
       have hit : i < input.val.length := by rw [count,len]; exact hi
-      rw [contents,List.getElem?_map,List.getElem?_eq_getElem hit,Option.map_some,table_byte hit]
+      have original : input = table b sec fits := by simp [input,copied,rev]
+      rw [original] at hit
+      rw [original,contents,List.getElem?_map,List.getElem?_eq_getElem hit,Option.map_some,table_byte hit]
     · intro i hi miss
       obtain ⟨v,mapped,correctByte⟩ := read i (by rwa [len])
       rw [miss] at correctByte

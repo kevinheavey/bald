@@ -733,8 +733,9 @@ fn validate_payload_range(
 fn exports_ifunc_resolver(layout: &Layout<'_>, lld: bool, visibility: u8, canonical: bool) -> bool {
     let arch = layout.target.arch;
     let pic = layout.dynamic.shared || layout.image.pie;
-    // A RISC-V library's PC-relative IFUNC address is its stub (PR 34256).
-    if pic && canonical && arch.is_riscv() {
+    // A RISC-V library's PC-relative IFUNC address is its stub (PR 34256),
+    // and so is a GNU-mode x86-64 PIC image's: export what its words hold.
+    if pic && canonical && (arch.is_riscv() || !lld && arch.is_x86_64()) {
         return false;
     }
     arch == Arch::X86_64 && !canonical

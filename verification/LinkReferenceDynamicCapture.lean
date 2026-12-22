@@ -63,14 +63,16 @@ def parse (r : Invocation.Request) (prior : Invocation.Files) : Except String Co
   need (r.files.all fun f => number f.2 0 4 != 0x464c457f || number f.2 16 2 != 3) "DSOs must come from the command graph"
   need (base.job.libraries.all fun b => prior.any (·.2 == b)) "expected earlier DSO commands"
   let base := {base with job.opts.sweep := gc == "--gc-sections"}
-  return ⟨base,script,interp,ascii path,time == "now",⟨style,true,protect == "relro",packed⟩⟩
+  return ⟨base,script,interp,ascii path,time == "now",⟨style,true,protect == "relro",packed,{}⟩⟩
 
 def Command.inputs (c : Command) (os : List ByteArray) :=
-  os.map (false,·) ++ c.base.job.libraries.map (c.base.job.opts.asNeeded,·)
+  os.map (fun b => (false,InputFile.raw b)) ++
+    c.base.job.libraries.map (fun b => (c.base.job.opts.asNeeded,InputFile.raw b))
 
 def Command.prepare (c : Command) (os : List ByteArray) (prior : Invocation.Files) :
     Except String (Selection.Inputs × Job) := do
-  let runtime := (prior.map Prod.snd).filter fun b => !c.base.job.libraries.contains b
+  let runtime := (prior.filter fun (_,b) => !c.base.job.libraries.contains b).map fun (n,b) =>
+    InputFile.mk b (some (ascii n))
   let xs := c.inputs os
   if c.base.job.opts.sweep then
     return ← GcOrdinary.prepare c.order xs runtime c.soname none c.loader c.now

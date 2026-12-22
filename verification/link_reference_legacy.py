@@ -59,6 +59,24 @@ def compiled(ref, producers):
                 damaged(ref, inputs, path)
 
 
+def damaged_order(ref, path, inputs):
+    # A writer which uses raw offsets, or advances by row number,
+    # still produces three valid code pointers in the wrong order.
+    data = path.read_bytes()
+    section, = named_sections(data, ".fini_array")
+    start, size = struct.unpack_from("<QQ", data, section+24)
+    require(size == 24, (path, size))
+    a, b, c = struct.unpack_from("<3Q", data, start)
+    for words in [(c, b, a), (b, c, a), (a, 0x8f8e8d8c8b8a8988, c)]:
+        changed = bytearray(data)
+        struct.pack_into("<3Q", changed, start, *words)
+        require(changed != data, words)
+        bad = Path("legacy-damaged")
+        bad.write_bytes(changed)
+        run(ref, "--audit", bad, *inputs, failure="observed bytes")
+        stripped(ref, bad, inputs, failure="observed bytes")
+
+
 def check_legacy(ref, producers):
     compiled(ref, producers)
     # Both modern and inverted priorities occur. Reverse pointers within
@@ -96,6 +114,12 @@ def check_legacy(ref, producers):
     off, size = struct.unpack_from("<QQ", data, header+24)
     require(size == 72, "expected three destructor relocations")
     data[off:off+72] = data[off+24:off+72] + data[off:off+24]
+    # RELA carries the addends. Every byte in the word-reversed copy
+    # must be replaced, including the unshifted middle destructor.
+    for name in (".ctors", ".ctors.65434", ".dtors"):
+        section, = named_sections(data, name)
+        start, count = struct.unpack_from("<QQ", data, section+24)
+        data[start:start+count] = bytes(range(0x80, 0x80+count))
     Path("shuffled.o").write_bytes(data)
     for source in [obj, "shuffled.o"]:
         inputs = ["--gc-sections", source]
@@ -103,6 +127,8 @@ def check_legacy(ref, producers):
             contents(path, "init", 14, list("edcfba"), tool == ref)
             contents(path, "fini", 15, list("cba"), tool == ref)
             stripped(ref, path, inputs)
+            if source == "shuffled.o" and tool == ref:
+                damaged_order(ref, path, inputs)
     data[off:off+8] = data[off+24:off+32]
     Path("duplicate.o").write_bytes(data)
     run(ref, "-o", "bad-offset", "duplicate.o", failure="unsupported allocated section")

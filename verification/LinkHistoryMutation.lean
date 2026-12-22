@@ -8,7 +8,7 @@ namespace LinkHistoryDynamic.Mutation
 open LinkReference.Dynamic LinkReference.Dynamic.Compare
 open Chain
 
-variable {j : Job} {b : ByteArray} {libs : List ByteArray} {a : Scope.Agreement j b libs}
+variable {j : Job} {b : ByteArray} {libs : List InputFile} {a : Scope.Agreement j b libs}
   {g : Group j b} {es : List Event} {n : Nat}
 
 def Aliased (es : List Event) : Prop :=

@@ -535,8 +535,21 @@ one for each distinct output label and offset. These words follow the
 symbolic GLOB_DAT slots. The proof shows the two regions are disjoint
 and gives the value in each local word at any bias and relocation order.
 
-The ordinary reader rejects groups, relocations
-into .bss and unsupported allocated sections.
+The [ordinary reader](../verification/LinkReferenceDynamicPack.lean)
+checks SHF_GROUP membership in both directions. Each grouped relocation
+table belongs with its target. COMDAT selection removes later groups with
+the same signature, including associated frame records, before packing.
+[Collection](../verification/LinkReferenceDynamicGcOrdinaryProofs.lean)
+keeps the other members of a live group even without explicit references.
+Ordinary groups with no GRP_COMDAT bit participate only in collection.
+
+GNU C++ inline variables can use STB_GNU_UNIQUE. A defined object with
+this binding is strong after group selection. The writer preserves its
+binding and sets the GNU OS/ABI marker. The [namespace replay](dyn-namespace.md)
+checks the first selected definition across local groups. The
+[tests](../verification/link_dynamic_unique.py) include weak inline
+variables, grouped functions with unwind records, both input orders
+and malformed groups. Relocations into .bss remain unsupported.
 
 By default [import selection](../verification/LinkReferenceDynamicImports.lean)
 retains every direct library as a DT_NEEDED entry in command order.
@@ -547,8 +560,26 @@ input. A bare name selects a default definition. An explicit
 provider, even when it is non-default.
 
 For each spelling, the [regular resolver](../verification/LinkReferenceDynamicWeak.lean)
-prefers a strong definition and otherwise keeps the first weak definition.
-Multiple strong definitions are an error. A mandatory declaration makes a
+prefers an ordinary strong definition, then COMMON storage, then
+the first weak definition. Multiple ordinary strong definitions are an error.
+
+[Tentative definitions](../verification/LinkReferenceDynamicCommon.lean)
+from `-fcommon` inputs share the static resolver's allocation rule.
+Each spelling receives the largest requested size and alignment independently.
+The ordinary dynamic writer accepts power-of-two alignments up to a page.
+A zero-length definition keeps size zero and reserves one addressable byte.
+The linker places these objects after the packed .bss inputs, ahead of COPY
+slots. Each tentative name has its own reserved section id during GC.
+GNU archive search can upgrade tentative data to a strong data definition.
+LLD's default lazy search keeps a satisfied tentative definition.
+
+The [storage proofs](../verification/LinkReferenceDynamicCommonProofs.lean)
+cover both maxima, ordinary overrides, live names, alignment, disjointness
+and the initial zero value of every requested byte across lazy calls.
+The [comparison](../verification/link_dynamic_common.py) exercises
+shared objects, PIEs, libc startup, archive upgrades and repaired output.
+
+A mandatory declaration makes a
 shared import strong. An unversioned weak reference can remain unresolved.
 The [proofs](../verification/LinkReferenceDynamicWeakProofs.lean) connect
 the binding to the decoded dynamic symbol and show that a missing weak
@@ -633,6 +664,15 @@ The writer distinguishes base names, explicit versions and non-default
 exports. A weak reference can bind to a retained library without causing
 its retention. A discarded file may still supply a runtime snapshot
 for a transitive dependency.
+
+For ordinary shared links and PIEs, an input without DT_SONAME supplies
+the exact command-line path as its dependency name. This includes a
+leading `./`, relative subdirectories and absolute paths. The
+[reader](../verification/LinkReferenceDynamicAdmission.lean) associates
+each occurrence with its bytes and path before selection, including
+runtime-only and comparison inputs. A physical SONAME takes precedence.
+The [replay](../verification/link_dynamic_soname.py) checks the names
+and executes the result, including a repair after moving a provider.
 
 `--flavor ld.bfd` (the default) considers regular inputs before each
 library and strong imports of previously retained DSOs. A DSO import
@@ -810,11 +850,21 @@ python3 verification/link_dynamic_script.py "$ref" --bald target/debug/bald-elf
 ```
 
 A map accepts one anonymous block or named blocks with previously
-declared parents. Patterns use unquoted symbol names, `?` and at most
-one `*` per pattern. Exact names take priority over wildcards. A bare
-star is a fallback. An explicit alias keeps its version, which must have
-a named node. This subset omits character classes, demangling and
-language blocks. The default GNU mode reverses the parent list on disk
+declared parents. [Patterns](../verification/LinkReferenceDynamicVersionPattern.lean)
+match whole ELF spellings byte by byte. They accept any number of
+`*` and `?` wildcards, bracket sets, ranges, negated sets, escapes and
+explicit `extern "C"` blocks. In GNU mode a quoted spelling is literal.
+LLD mode interprets wildcard syntax inside quotes and rejects unclosed
+classes and reversed ranges. An exact spelling takes priority over
+wildcards and a bare star is a fallback. Explicit aliases keep their
+versions, which must have a named node. C++ demangling and locale-specific
+POSIX character classes remain outside this reader.
+
+The [pattern proof](../verification/LinkReferenceDynamicVersionScriptProofs.lean)
+connects selection to the [glob language](../verification/DynScriptGlob.lean).
+The [tests](../verification/link_dynamic_patterns.py) compare decoded
+exports with GNU ld, LLD and Bald, including spellings containing wildcard
+characters. The default GNU mode reverses the parent list on disk
 and marks unused empty nodes weak. With `--flavor ld.lld` a node can
 have one parent, omitted in the output, and empty nodes remain strong.
 
@@ -907,6 +957,17 @@ executables. The default, `-z lazy`, leaves those two binding flags
 clear. Glibc can still force eager resolution with `LD_BIND_NOW`.
 The reader checks the requested mode in `--check`. The PLT comparison
 allows different modes when the target addresses agree.
+
+The [loader flags](../verification/LinkReferenceDynamicFlags.lean)
+also support `-z origin` (DF_ORIGIN and DF_1_ORIGIN), `-z nodelete`
+(DF_1_NODELETE) and `-z nodlopen` (DF_1_NOOPEN). The GNU flavor
+omits NODELETE and NOOPEN on PIEs. LLD preserves them. The bit proofs
+cover combinations with binding time, DF_SYMBOLIC, static TLS and PIE.
+Publication comparison checks both ORIGIN bits independently. The
+[namespace replay](dyn-namespace.md) models the restrictions on loading
+and unloading. With `--host`, a new NOOPEN plugin or dependency fails
+the load check even when the host supplies all referenced symbols.
+Path expansion and environment policy stay with the system loader.
 
 The ordinary closed-group replay uses a zero root bias and library
 biases spaced 4 GiB apart. Actual load addresses are chosen by glibc.

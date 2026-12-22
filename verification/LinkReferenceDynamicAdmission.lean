@@ -1,4 +1,5 @@
-import LinkReferenceDynamicProvider
+import LinkReferenceDynamicTlsLibraryProofs
+import LinkReferenceTables
 import LinkReferenceOrigin
 
 /-! Both the ordinary and the resolver-aware provider decoders must
@@ -18,14 +19,14 @@ theorem sharedLibrary {src : Source} {o : Dso} (ok : readLibrary src = .ok o) :
 
 theorem Provider.admitted {src : Source} {lib : Provider.Library}
     (ok : Provider.read src = .ok lib) :
-    src.machine = 62 ∧ src.elfType = 3 ∧ lib.file.dir.pie = false := by
+    lib.file.src = src ∧ src.machine = 62 ∧ src.elfType = 3 ∧ lib.file.dir.pie = false := by
   unfold Provider.read at ok
   split at ok
   · rename_i d read
     cases ok
-    exact (sharedLibrary read).2
+    exact sharedLibrary read
   · obtain ⟨_,arch,ok⟩ := Dir.bound ok
-    obtain ⟨o,_,ok⟩ := Dir.bound ok
+    obtain ⟨o,opened,ok⟩ := Dir.bound ok
     obtain ⟨_,role,ok⟩ := Dir.bound ok
     obtain ⟨_,_,ok⟩ := Dir.bound ok
     obtain ⟨_,_,ok⟩ := Dir.bound ok
@@ -33,6 +34,27 @@ theorem Provider.admitted {src : Source} {lib : Provider.Library}
     obtain ⟨_,_,ok⟩ := Dir.bound ok
     obtain ⟨_,_,ok⟩ := Dir.bound ok
     cases ok
+    refine ⟨TlsUse.imageSource opened,?_⟩
     simpa [and_assoc] using And.intro (checked arch) (checked role)
+
+/-- The physical occurrence fixes both the bytes and fallback identity
+even when identical bytes occur at multiple command-line paths. -/
+theorem InputFile.placed {ds rt : List InputFile} {i : Nat} {x : InputFile}
+    (row : (ds ++ rt)[i]? = some x) :
+    (place ds rt)[i]? = some (x.source ((i+1)*2^32)) := by
+  simp [place,List.indexed,List.getElem?_indexedFrom,row]
+
+theorem InputFile.identity {ds rt : List InputFile} {i : Nat} {x : InputFile}
+    {libs : List Provider.Library} (read : (place ds rt).mapM Provider.read = .ok libs)
+    (row : (ds ++ rt)[i]? = some x) :
+    ∃ lib, libs[i]? = some lib ∧ lib.file.src.bytes = x.bytes ∧
+      ((∃ idx, lib.file.dir.ts.lookup 14 = some idx ∧
+        Dir.StringAt x.bytes lib.file.dir.strs idx lib.file.dir.soname) ∨
+       (lib.file.dir.ts.lookup 14 = none ∧ x.path = some lib.file.dir.soname)) := by
+  obtain ⟨lib,atSlot,ok⟩ := (read_slots read).2 i _ (placed row)
+  have src := (Provider.admitted ok).1
+  have name := (header_sound lib.file.directory).soname.2
+  rw [src] at name
+  exact ⟨lib,atSlot,by rw [src]; rfl,name⟩
 
 end LinkReference.Dynamic

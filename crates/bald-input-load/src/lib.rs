@@ -1,5 +1,5 @@
 use anyhow::Result;
-use std::io::Write as _;
+use std::io::{Error, ErrorKind, Write as _};
 pub mod shared;
 use bald_cache_path_policy::opened::Inputs as OpenedInputs;
 use bald_elf_types::Arch;
@@ -70,6 +70,8 @@ pub struct InputContext<'a> {
     read_medium_windows_inputs: AtomicBool,
     /// Known-length inputs up to this size are read instead of mapped.
     read_cutoff: AtomicUsize,
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    member_reads: bald_input_io::member::ReadAhead,
     racy_hash_limit: AtomicUsize,
     /// Best-effort jobs are discarded on failure before input storage drops.
     deferred: Mutex<Vec<(bool, DeferredJob<'a>)>>,
@@ -123,6 +125,8 @@ impl<'a> InputContext<'a> {
             shared_mappings: std::array::from_fn(|_| Mutex::new(FxHashMap::default())),
             read_medium_windows_inputs: AtomicBool::new(false),
             read_cutoff: AtomicUsize::new(INPUT_POLICY.read_cutoff(None, None)),
+            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            member_reads: Default::default(),
             racy_hash_limit: AtomicUsize::new(usize::MAX),
             deferred: Mutex::new(Vec::new()),
         }
@@ -257,6 +261,13 @@ impl<'a> InputContext<'a> {
     pub fn limit_reads_to_pool(&self, _par: &bald_par::Par) {
         let workers = Some(rayon::current_num_threads());
         self.read_cutoff.fetch_min(INPUT_POLICY.read_cutoff(None, workers), Ordering::Relaxed);
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        self.member_reads.enable();
+    }
+    /// Whether a cold sample enabled read-ahead for this link.
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    pub fn reading_ahead(&self) -> bool {
+        self.member_reads.active()
     }
     /// Skip racy digests above the consumer's budget; it must reject their untrusted proofs.
     pub fn set_racy_hash_limit(&self, bytes: u64) {
@@ -560,7 +571,7 @@ pub fn mmap_input_meta<'link>(
     context: &InputContext<'link>,
     path: &Path,
 ) -> Result<(&'link [u8], InputTime)> {
-    mmap_input_meta_impl::<true>(par, context, path, false, None, false, 0)
+    mmap_input_meta_impl::<true, false>(par, context, path, false, None, false, 0)
 }
 /// `named`: the command line names `path`, which must not be the existing output file (see `bald_special_output::OutputFile`); `len`: its length if a stat of `path` found it a regular file.
 pub fn mmap_input_meta_mode<'link>(
@@ -571,7 +582,7 @@ pub fn mmap_input_meta_mode<'link>(
     named: bool,
     position: usize,
 ) -> Result<(&'link [u8], InputTime)> {
-    mmap_input_meta_impl::<true>(par, context, path, prefer_known_len, len, named, position)
+    mmap_input_meta_impl::<true, false>(par, context, path, prefer_known_len, len, named, position)
 }
 /// Load an input whose GNU statement name was already remapped before search.
 pub fn mmap_resolved_input<'link>(
@@ -582,7 +593,7 @@ pub fn mmap_resolved_input<'link>(
     named: bool,
     position: usize,
 ) -> Result<(&'link [u8], InputTime)> {
-    mmap_input_meta_impl::<false>(par, context, path, prefer_known_len, len, named, position)
+    mmap_input_meta_impl::<false, false>(par, context, path, prefer_known_len, len, named, position)
 }
 /// Archive members retain their archive-owned paths under both GNU and LLVM remap rules.
 pub fn mmap_archive_member<'link>(
@@ -592,9 +603,9 @@ pub fn mmap_archive_member<'link>(
     size: Option<usize>,
     position: usize,
 ) -> Result<(&'link [u8], InputTime)> {
-    mmap_input_meta_impl::<false>(par, context, path, false, size, false, position)
+    mmap_input_meta_impl::<false, true>(par, context, path, false, size, false, position)
 }
-fn mmap_input_meta_impl<'link, const REMAP: bool>(
+fn mmap_input_meta_impl<'link, const REMAP: bool, const MEMBER: bool>(
     par: &bald_par::Par,
     context: &InputContext<'link>,
     path: &Path,
@@ -665,13 +676,17 @@ fn mmap_input_meta_impl<'link, const REMAP: bool>(
         Some(metadata) if context.cache_recorder().captures_inputs() => file_note_racy(&file, metadata),
         _ => (NoteTime { mtime_ns: 0, stamp: 0 }, false),
     };
-    // Linux already stats mapped inputs for sharing. Skip the probe read only if
-    // the opened file confirms a large hint. Leave cache and dependency notes alone.
+    // Reuse Linux mapping metadata to verify large hints before skipping the probe read.
+    let cutoff = context.read_cutoff.load(Ordering::Relaxed);
     let verified = size_hint
-        .filter(|&n| cfg!(target_os = "linux") && meta.is_none() && n > context.read_cutoff.load(Ordering::Relaxed))
+        .filter(|&n| cfg!(target_os = "linux") && meta.is_none() && n > cutoff)
         .and_then(|n| file.metadata().ok().filter(|m| m.is_file() && m.len() == n as u64));
     let opened = meta.as_ref().or(verified.as_ref());
     let known_len = opened.filter(|m| m.is_file()).and_then(|m| usize::try_from(m.len()).ok());
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    if let Some(len) = known_len.filter(|&n| MEMBER && size_hint == Some(n)) {
+        context.member_reads.advise(&file, len, cutoff);
+    }
     let (data, content_hash, stable) = mmap_opened_hinted(par, context, path, &file, known_len, opened, size_hint)?;
     let source_size = meta.as_ref().filter(|m| m.is_file()).map_or(data.len() as u64, |m| m.len());
     let content_hash = content_hash.or_else(|| {
@@ -827,10 +842,7 @@ fn mmap_opened_hinted<'link>(
         Some(len) if len <= cutoff => context.storage().with_arena(|arena| {
             let buf = arena.read_buffer(file, len, None)?;
             if buf.len() != len {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::UnexpectedEof,
-                    "input changed size while being read",
-                ));
+                return Err(Error::new(ErrorKind::UnexpectedEof, "input changed size while being read"));
             }
             Ok(Some(transcode_staged(par, context.storage(), context.cache_recorder().is_enabled(), buf)))
         }),
@@ -849,7 +861,7 @@ fn mmap_opened_hinted<'link>(
     match staged {
         Ok(Some(staged)) => return Ok((staged.0, staged.1, true)),
         Ok(None) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotSeekable => {
+        Err(error) if error.kind() == ErrorKind::NotSeekable => {
             cache::veto_null(context.cache_recorder());
             let bytes = bald_input_io::read_stream(file)
                 .map_err(|error| io_msg(error, format!("cannot read {}", path.display())))?;
@@ -859,13 +871,7 @@ fn mmap_opened_hinted<'link>(
     }
     shared::map::<{ 64 << 10 }>(context, path, file, known_len, _metadata).map(|bytes| (bytes, None, false))
 }
-fn map_large<'link>(
-    context: &InputContext<'link>,
-    path: &Path,
-    file: &File,
-    known_len: Option<usize>,
-) -> Result<&'link [u8]> {
-    // mmap_lock contention is overlapped by the pool; gating measured slower.
+fn map_large<'a>(context: &InputContext<'a>, path: &Path, file: &File, known_len: Option<usize>) -> Result<&'a [u8]> {
     let mut options = memmap2::MmapOptions::new();
     if let Some(len) = known_len {
         options.len(len);
@@ -874,12 +880,8 @@ fn map_large<'link>(
     // read-only file mapping, so dropping its translations is harmless.
     let mmap =
         unsafe { options.map(file) }.map_err(|error| io_msg(error, format!("cannot mmap {}", path.display())))?;
-    // No per-file advice. WILLNEED/POPULATE was measured slower, and
-    // MADV_RANDOM more so: each call takes mmap_lock for write, and with
-    // uncached inputs it turns every fault into a synchronous 4 KiB read.
-    // Demand paging plus the kernel's normal readahead wins.
-    // Publish presence before retaining or sharing any mapping, including
-    // forced small maps. Once true, loaders only read this shared cache line.
+    // Both gating maps and per-map madvise calls lost time to mmap_lock contention.
+    // Publish even small mappings before sharing and avoid further stores once present.
     #[cfg(target_os = "linux")]
     if !context.has_mapped_inputs.load(Ordering::Acquire) {
         context.has_mapped_inputs.store(true, Ordering::Release);

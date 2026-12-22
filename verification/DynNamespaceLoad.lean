@@ -10,7 +10,7 @@ variable {c : Catalog} {st next : State c} {f : Frame c} {g : Group c}
 def New (st : State c) (g : Group c) (now : Bool) (f : Frame c) :=
   f.generation = st.serial+1 ∧ f.initial = (st.globals ++ g.order).eraseDups ∧
   f.now = now ∧ f.locals = [g] ∧ f.calls = [] ∧
-  f.image = launch (c.config.policy now) (c.symbols f.initial) f.obj
+  f.unique = st.register g now ∧ f.image = launch (c.config.policy now) f.symbols f.obj
 
 theorem prepared (ok : st.prepare g now key = .ok f) : f.key = key ∧ New st g now f := by
   unfold State.prepare at ok
@@ -18,8 +18,9 @@ theorem prepared (ok : st.prepare g now key = .ok f) : f.key = key ∧ New st g 
   unfold Frame.start at ok
   dsimp only at ok
   split at ok
-  · cases ok
-    exact ⟨named,rfl,rfl,rfl,rfl,rfl,rfl⟩
+  · split at ok <;> try contradiction
+    cases ok
+    exact ⟨named,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩
   · split at ok <;> try contradiction
     split at ok <;> try contradiction
     split at ok <;> contradiction
@@ -64,6 +65,7 @@ structure Added (st : State c) (g : Group c) (fs : List (Frame c)) (flags : Flag
   born : ∀ x ∈ fs, New st g flags.now x
   noLoad : flags.noLoad → g.key ∈ st.keys
   admitted : st.admits g boot
+  openable : st.openable g boot
 
 theorem loaded (ok : st.load key flags boot = .ok next) :
     ∃ g : Group c, g.key = key ∧ ∃ fs, Added st g fs flags boot next := by
@@ -74,10 +76,13 @@ theorem loaded (ok : st.load key flags boot = .ok next) :
   dsimp only at ok
   split at ok <;> try contradiction
   rename_i allowed
+  split at ok <;> try contradiction
+  rename_i loadable
   obtain ⟨fs,read,ok⟩ := Dir.bound ok
   cases ok
   obtain ⟨eq,all⟩ := mapped read
-  exact ⟨g,named,fs,rfl,eq,all,by simpa [named] using yes,by simpa using allowed⟩
+  exact ⟨g,named,fs,rfl,eq,all,by simpa [named] using yes,by simpa using allowed,
+    by simpa using loadable⟩
 
 theorem Added.executable (h : Added st g added flags boot next)
     {o : Dso} (present : o ∈ c.files) (fresh : o.node.soname ∉ st.keys)
@@ -88,6 +93,18 @@ theorem Added.executable (h : Added st g added flags boot next)
   have valid := List.all_eq_true.mp h.admitted o mem
   simp [pie] at valid
   exact ⟨valid.1,Catalog.uniqueObject present g.present valid.2⟩
+
+theorem Added.noOpen (h : Added st g added flags boot next)
+    {o : Dso} (present : o ∈ c.files) (linked : Reach g.root.node (c.others g.root) o.node.soname)
+    (protectedFile : o.dir.noOpen) : boot = true ∨ o.node.soname ∈ st.keys := by
+  by_cases fresh : o.node.soname ∈ st.keys
+  · exact .inr fresh
+  have mem : o ∈ c.objects (st.fresh g) :=
+    c.inScope.mpr ⟨present,by simp [State.fresh,g.exact.exact,linked,fresh]⟩
+  rcases Bool.or_eq_true_iff.mp h.openable with started|others
+  · exact .inl started
+  have valid := List.all_eq_true.mp others o mem
+  simp [protectedFile] at valid
 
 theorem Added.keys (h : Added st g added flags boot next) :
     next.keys = promote st.keys g.order := by
@@ -109,11 +126,28 @@ theorem Added.globalOrder (h : Added st g added flags boot next) :
 theorem Added.reference (h : Added st g added flags boot next) :
     next.handles = (if boot then st.handles else g.key::st.handles) ∧
     ∀ k, k ∈ next.permanent ↔ k ∈ st.permanent ∨
-      (boot ∨ flags.noDelete) ∧ k = g.key := by
+      ((boot ∨ flags.noDelete) ∧ k = g.key) ∨
+      (∃ y ∈ added, y.obj.dir.noDelete ∧ y.key = k) ∨ k ∈ next.unique.map Symbol.owner := by
   rw [h.result]
   refine ⟨rfl,fun k => ?_⟩
-  cases boot <;> cases b : flags.noDelete <;>
-    simp [State.add,b,(promoted st.permanent [g.key]).2]
+  simp only [State.add]
+  rw [(promoted _ _).2]
+  cases boot <;> cases flags.noDelete <;>
+    simp [(promoted st.permanent [g.key]).2,fileRoots,or_assoc,and_assoc]
+
+theorem Added.noDelete (h : Added st g added flags boot next)
+    (mapped : f ∈ added) (sticky : f.obj.dir.noDelete) : f.key ∈ next.permanent :=
+  (h.reference.2 f.key).mpr (.inr (.inr (.inl ⟨f,mapped,sticky,rfl⟩)))
+
+theorem Added.unique (h : Added st g added flags boot next) (name : NameBytes) :
+    Unique.find next.unique name = (Unique.find st.unique name).or
+      (Unique.find (st.newTargets g flags.now) name) := by
+  rw [h.result]
+  exact Unique.extend_find _ _ _
+
+theorem Added.pinned (h : Added st g added flags boot next) {name : NameBytes} {s : Symbol}
+    (hit : Unique.find next.unique name = some s) : s.owner ∈ next.permanent :=
+  (h.reference.2 _).mpr (.inr (.inr (.inr (List.mem_map_of_mem (List.mem_of_find?_eq_some hit)))))
 
 theorem Added.noRebind (h : Added st g added flags boot next)
     (resident : f ∈ st.frames) :

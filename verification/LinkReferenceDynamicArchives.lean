@@ -12,14 +12,16 @@ open Relr.Elf Relr.Elf.Objects LinkObjects LinkResolve
 def declarations (idx : Nat) (f : FileInfo) : Object :=
   let globals := f.symbols.toList.filter fun s => s.binding != 0
   let defs := (globals.filter (·.sect != 0)).map fun s =>
-    Defn.mk (key s.name) s.sect s.value s.binding s.size s.kind none
+    fromSymbol 0 0 s
   let refs := (globals.filter (·.sect == 0)).map fun s => Ref.mk (key s.name) (s.binding == 2)
   ⟨[],defs,[],some idx,[],[],[],refs,{}⟩
 
 def decode (idx : Nat) (b : ByteArray) (_ : ReadMode) : ResultOf UnitFile := do
   let f ← readInfoAs 8 1 b
   need (f.symbols.all fun s => s.binding == 0 ||
-    ([1,2,10].contains s.binding && !s.name.isEmpty && !isCommon s.sect))
+    ([1,2,10].contains s.binding && !s.name.isEmpty &&
+      (!isCommon s.sect || (s.binding == 1 && [1,5].contains s.kind && s.value > 0 &&
+        maxAlignment % s.value == 0))))
     "unsupported runtime archive symbol"
   return ⟨declarations idx f,[],[]⟩
 
@@ -117,22 +119,22 @@ def pull (mode : ArchiveMode) (live : List Object) (ms : List Ar.Member) :
     ResultOf (List ByteArray) :=
   ((drain mode ms.length live (ms.map Ar.Member.object)).drop live.length).mapM (materialize ms)
 
-abbrev Files := List (Bool × ByteArray)
+abbrev Files := List (Bool × InputFile)
 
 def search (order : Selection.Order) (main : Bool) (abi : List Import)
     (files : Files) (pool : List Ar.Member) : ResultOf Files := do
-  let inputs := files.filter fun (_,b) => number b 16 2 == 1
+  let inputs := files.filter fun (_,b) => number b.bytes 16 2 == 1
   let os ← inputs.indexed.mapM fun (i,(_,b)) => do
-    return lookupView order {} (declarations i (← readInfoAs 8 1 b))
+    return lookupView order {} (declarations i (← readInfoAs 8 1 b.bytes))
   let ds ← Selection.candidates order files none abi
   let env := environment main abi (Selection.selected ds)
   let regular := os ++ [env]
   let mode := match order with | .gnu => ArchiveMode.gnu | .lld => .lazy
   let chosen ← pull mode regular (pool.map (indexedView order (known regular)))
-  return files ++ chosen.map (false,·)
+  return files ++ chosen.map (fun b => (false,InputFile.raw b))
 
 inductive Argument where
-  | file (asNeeded : Bool) (data : ByteArray)
+  | file (asNeeded : Bool) (data : InputFile)
   | archive (lib : Archive)
 
 def expand (order : Selection.Order) (main : Bool) (rust : Option ByteArray)

@@ -129,7 +129,7 @@ def inspect (g : Group j b) (fs : List Live) (base : Nat) :
         let ⟨t,read⟩ ← Frames.Stream.readWithProof b (fs.length+1)
         finish t [f] (by simpa [Generated,marked]) read
 
-structure Agreement (j : Job) (b : ByteArray) (libs : List ByteArray)
+structure Agreement (j : Job) (b : ByteArray) (libs : List InputFile)
     extends Independent j b libs where
   a : Nat
   z : Nat
@@ -144,7 +144,7 @@ structure Agreement (j : Job) (b : ByteArray) (libs : List ByteArray)
   lean : Scan left frames a
   other : Scan right frames z
 
-def compare (j : Job) (b : ByteArray) (libs : List ByteArray) :
+def compare (j : Job) (b : ByteArray) (libs : List InputFile) :
     Except String (Agreement j b libs) := do
   let pair ← independent j b libs
   match ha : locate pair.left, hz : locate pair.right,

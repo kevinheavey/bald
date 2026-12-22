@@ -11,7 +11,7 @@ variable {c : Catalog} {st t : State c} {f g x : Frame c} {op : Op} {e : Event}
 structure Carries (f g : Frame c) : Prop where
   home : f.home = g.home
   generation : f.generation = g.generation
-  initial : f.initial = g.initial
+  initial : f.symbols = g.symbols
   policy : f.now = g.now
   calls : f.calls <+: g.calls
   dependencies : f.image.pins ⊆ g.image.pins
@@ -48,7 +48,8 @@ theorem Carries.cached (h : Carries f g) {a : Nat} {s : Symbol}
     g.image.slots.pending a = false ∧
     peek 8 g.image.slots.mem a = peek 8 f.image.slots.mem a := by
   have left := f.trace.slot jump
-  cases eq : installed (c.config.policy f.now) c.config.bindNot f.home.root (c.symbols f.initial) f.calls a with
+  change Holds _ _ _ _ _ (installed _ _ _ f.symbols _ _) at left
+  cases eq : installed (c.config.policy f.now) c.config.bindNot f.home.root f.symbols f.calls a with
   | none =>
     rw [eq] at left
     exact False.elim (Bool.noConfusion (left.1.symm.trans done))
@@ -59,6 +60,7 @@ theorem Carries.cached (h : Carries f g) {a : Nat} {s : Symbol}
     have same : f.obj = g.obj := congrArg Group.root h.home
     rw [same] at jump
     have right := g.trace.slot jump
+    change Holds _ _ _ _ _ (installed _ _ _ g.symbols _ _) at right
     rw [still] at right
     obtain ⟨_,v,bound,word⟩ := left
     obtain ⟨kept,w,other,read⟩ := right

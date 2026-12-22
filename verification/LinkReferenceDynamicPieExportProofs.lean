@@ -7,9 +7,9 @@ variable {j : Job} {interp : Name × Nat} {ns : List Demand}
 
 /-- Beyond command-line obligations, exactly the active images
 contribute public and undefined names. -/
-theorem reachable {ds rt : List ByteArray} {scope : Scope}
+theorem reachable {ds rt : List InputFile} {scope : Scope}
     (ok : demands ds rt scope = .ok ns) :
-    ∃ os, (ds++rt).mapM (fun b => Mixed.image ⟨b,0,none⟩) = .ok os ∧
+    ∃ os, (ds++rt).mapM (fun b => Mixed.image b.source) = .ok os ∧
       ∀ n, n ∈ ns ↔ (∃ d ∈ os, Reach (root ds.length os) (nodes os) d.dir.soname ∧
         ∃ s ∈ symbolsOf d.src d.dir d.ver d.raw,
           s.bindLocal = false ∧ (s.defined = false ∨ publicRow s) ∧ n ∈ mentions scope.lld s) ∨

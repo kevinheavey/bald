@@ -5,8 +5,8 @@ import shutil
 import struct
 
 from link_arch_audit import audit_damage, stripped
-from link_arch_riscv import cj_delta, half, rv_object
-from link_arch_tools import execute, reference, word
+from link_arch_riscv import cj_delta, half, jal_delta, rv_object
+from link_arch_tools import distant, execute, reference, reject, word
 from link_reference_tools import at, require, run, symbol_table_header
 
 
@@ -29,7 +29,7 @@ def reversed_groups(obj):
 
 
 def optimize(args):
-    def program(name, obj, address, *extra):
+    def program(name, obj, address, *extra, entry=0x401008):
         Path("rv-bound.ld").write_text(f"""
 SECTIONS {{
     . = 0x401000;
@@ -45,8 +45,35 @@ SECTIONS {{
         run(args.ref, "--audit-stripped", bare, *inputs)
         if qemu := shutil.which("qemu-riscv64"):
             execute(qemu, name, 42)
-        require(labels["dest"] == address and labels["_start"] == 0x401008, "boundary placement")
+        require(labels["dest"] == address and labels["_start"] == entry, "boundary placement")
         return inputs, image, labels
+
+    # Every optimistic C.J misses, even if all other pairs disappear.
+    # Trying each Cartesian product before the first JAL-only solution
+    # would require more than 3**30 complete links.
+    many = rv_object(args, "many-far", """
+.globl _start, after_calls, far_local
+_start:
+.rept 32
+    tail far_local
+.endr
+after_calls:
+    .space 4096
+far_local:
+    li a0,42
+    li a7,93
+    ecall
+""")
+    for i, obj in enumerate([many, reversed_groups(many)]):
+        name = f"rv-many-{i}"
+        raw, labels = reference(args.ref, name, 243, [obj])
+        pc = labels["_start"]
+        require(labels["after_calls"] == pc + 32*4, "expected 32 JALs")
+        for off in range(pc, pc+128, 4):
+            require(word(raw, off) & 4095 == 0x6f and
+                    off + jal_delta(word(raw, off)) == labels["far_local"], "distant tail")
+        if qemu := shutil.which("qemu-riscv64"):
+            execute(qemu, name, 42)
 
     finish = rv_object(args, "finish", """
 .section .finish,"ax",@progbits
@@ -55,6 +82,71 @@ dest: li a0,42
     li a7,93
     ecall
 """)
+    # The cross-section target is beyond both C.J and JAL.
+    batch = rv_object(args, "fast", """
+.globl _start, last
+_start:
+.rept 64
+    tail dest
+.endr
+last: ret
+""")
+    remote = rv_object(args, "fast-target", """
+.globl dest
+dest: li a0,42
+    li a7,93
+    ecall
+""")
+    for direction, pair in [
+            ("forward", [batch, distant(remote, 1 << 24)]),
+            ("backward", [remote, distant(batch, 1 << 24)])]:
+        # Exact selection must also rule out both shorter forms for
+        # the whole batch, including a gap that comes from rounding.
+        exact, labels = reference(args.ref, direction, 243, pair)
+        require(labels["last"] - labels["_start"] == 64*8, "lost full-width tails")
+        opts = ["--relax-fast", *pair]
+        fast = "rv-fast-" + direction
+        raw, _ = reference(args.ref, fast, 243, opts)
+        require(raw == exact, "exact and fast distant calls differ")
+        Path("rv-fast-bare").write_bytes(stripped(raw))
+        run(args.ref, "--audit-stripped", "rv-fast-bare", *opts)
+        if qemu := shutil.which("qemu-riscv64"):
+            execute(qemu, direction, 42)
+            execute(qemu, fast, 42)
+    reject(args.ref, "conflicts", "--optimize-layout", *opts)
+    # The script bypasses the ordinary packing bounds. The fast policy
+    # must widen the entire batch from C.J through JAL to full pairs.
+    _, _, labels = program("rv-fast-script", batch, 1 << 24, "--relax-fast", entry=0x401000)
+    require(labels["last"] - labels["_start"] == 64*8, "scripted batch did not widen")
+
+    # Changing the caller size moves a later section. At the original
+    # width the target is out of range. C.J itself brings it into range.
+    prefix = rv_object(args, "prefix", """
+.globl _start
+    nop
+_start: tail dest
+    .space 2044
+""")
+    before = rv_object(args, "before", """
+.globl dest
+dest: li a0,42
+    li a7,93
+    ecall
+    .space 2048 - (. - dest)
+""")
+    after = rv_object(args, "after", """
+.globl _start
+_start: tail dest
+""")
+    for delta, pair in [(2046, [prefix, remote]), (-2048, [before, after])]:
+        name = f"rv-cross-{delta}"
+        raw, labels = reference(args.ref, name, 243, pair)
+        pc = labels["_start"]
+        require(labels["dest"] == pc + delta and cj_delta(half(raw, pc)) == delta,
+                "pruned a feasible cross-section C.J")
+        if qemu := shutil.which("qemu-riscv64"):
+            execute(qemu, name, 42)
+
     tails = rv_object(args, "revisit", """
 .globl _start, end
     tail far

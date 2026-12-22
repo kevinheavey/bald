@@ -32,23 +32,40 @@ def promote (old more : Names) := old ++ more.filter (!old.contains ·)
 def State.fresh (st : State c) (g : Group c) :=
   g.order.filter (!st.keys.contains ·)
 
+/-- A failed load discards all tentative unique bindings. The
+registration order follows dependency relocation, before constructors. -/
+def State.newTargets (st : State c) (g : Group c) (now : Bool) :=
+  let symbols := c.symbols (st.globals ++ g.order).eraseDups
+  if !symbols.any (·.unique) then [] else
+  (c.objects (st.fresh g)).reverse.flatMap (Unique.targets (c.config.policy now) symbols)
+
+def State.register (st : State c) (g : Group c) (now : Bool) :=
+  Unique.extend st.unique (st.newTargets g now)
+
 def State.prepare (st : State c) (g : Group c) (now : Bool) (key : NameBytes) :
     Except String (Frame c) := do
   let ⟨home,_⟩ ← group c key
-  Frame.start home g (st.serial+1) st.globals now
+  Frame.start home g (st.serial+1) st.globals now (st.register g now)
 
 def State.reused (st : State c) (g : Group c) :=
   if st.frames.any (fun f => f.key == g.key && f.shares g.key) then st.frames
   else st.frames.map (·.attach g)
 
-/-- Only newly mapped objects receive relocations. Promotion is visible
-to subsequent calls. It does not reset eagerly bound or cached slots. -/
+/-- A dependency can be permanent even when the handle that brought
+it into the namespace is ordinary. -/
+def fileRoots (added : List (Frame c)) :=
+  (added.filter fun f => f.obj.dir.noDelete).map Frame.key
+
 def State.add (st : State c) (g : Group c) (flags : Flags) (boot : Bool)
     (added : List (Frame c)) : State c :=
+  let unique := st.register g flags.now
   {serial := st.serial+1
+   unique
    globals := if flags.publish then promote st.globals g.order else st.globals
    handles := if boot then st.handles else g.key::st.handles
-   permanent := if boot || flags.noDelete then promote st.permanent [g.key] else st.permanent
+   permanent := promote
+     (if boot || flags.noDelete then promote st.permanent [g.key] else st.permanent)
+     ((fileRoots added ++ unique.map Symbol.owner).eraseDups)
    frames := st.reused g ++ added}
 
 /-- Check the role of each new mapping, before relocating any of
@@ -57,11 +74,17 @@ def State.admits (st : State c) (g : Group c) (boot : Bool) :=
   (c.objects (st.fresh g)).all fun o =>
     !o.dir.pie || (boot && o.node.soname == g.key)
 
+/-- NOOPEN is checked on first mapping via dlopen, even for indirect
+dependencies. Startup and reuse of an existing mapping are allowed. -/
+def State.openable (st : State c) (g : Group c) (boot : Bool) :=
+  boot || (c.objects (st.fresh g)).all fun o => !o.dir.noOpen
+
 def State.load (st : State c) (key : NameBytes) (flags : Flags) (boot := false) :
     Except String (State c) := do
   if flags.noLoad && !st.keys.contains key then throw "not resident"
   let ⟨g,_⟩ ← group c key
   if !st.admits g boot then throw "cannot dynamically load position-independent executable"
+  if !st.openable g boot then throw "shared object cannot be dlopen()ed"
   let added ← (st.fresh g).mapM (st.prepare g flags.now)
   return st.add g flags boot added
 

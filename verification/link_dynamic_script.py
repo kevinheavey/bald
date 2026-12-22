@@ -152,7 +152,7 @@ def rejected(ref):
         ("V {}; W {} V V;", "impl.o", "unknown or duplicate version parent"),
         ("{}; W {};", "impl.o", "mixed anonymous"),
         ("V { global: base other; };", "impl.o", "expected a semicolon"),
-        ("V { global: api[*]; };", "impl.o", "unsupported version script"),
+        ("V { global: \"api*; };", "impl.o", "unterminated quoted version pattern"),
         ("V {}; /* comment", "impl.o", "unterminated version script comment"),
         ("API_1 {};", "aliases.o", "undeclared version"),
     ]:

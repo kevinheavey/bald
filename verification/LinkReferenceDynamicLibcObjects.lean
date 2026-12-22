@@ -54,7 +54,7 @@ def program (objects : List ByteArray) (rust : Option RustStd.Library) :
   return ⟨files,exceptions,classes,{boot with handle := true},none,[]⟩
 
 def Program.assemble (p : Program) (name : Name) (version interp : Option Name)
-    (libs runtime : List ByteArray) (boot : Batch.Startup) (script : VersionScript := {})
+    (libs runtime : List InputFile) (boot : Batch.Startup) (script : VersionScript := {})
     (binding : LocalBinding := .ordinary) : Except String Batch.Input := do
   let x ← Batch.assemble name version interp p.files libs runtime boot script binding
   GcTables.install x p.table p.exceptions
@@ -73,7 +73,7 @@ def Program.place (p : Program) (x : Batch.Input) (m : Map) :
   let descriptors ← p.classes.mapM (Rtti.place (x.bases m))
   return (expected,descriptors)
 
-def ordinary (loader : Name) (objects libs runtime : List ByteArray)
+def ordinary (loader : Name) (objects : List ByteArray) (libs runtime : List InputFile)
     (now : Bool) (runpath : Option Name) (output : OutputOptions := {})
     (rust : Option RustStd.Library := none) (live : Option Program := none) : Except String Image := do
   checkPath runpath
@@ -98,7 +98,7 @@ def needsBatch (b : ByteArray) : Except String Bool := do
   let some strings := f.sections[sectionNames b]? | throw "missing section names"
   need (strings.kind == 3) "expected section name table"
   let mut ordinary := f.symbols.any (fun s => s.kind == 10 || s.binding == 2 || s.other != 0 ||
-    s.name == Batch.Handle.name)
+    LinkIndex.isCommon s.sect || s.name == Batch.Handle.name)
   for s in f.sections do
     if s.flags &&& 2 == 0 || s.size == 0 then continue
     let name ← nameAt b strings (number b (number b 40 8+64*s.index) 4)
@@ -113,12 +113,14 @@ def needsBatch (b : ByteArray) : Except String Bool := do
   return ordinary
 
 def prepareMany (loader : Name) (b : ByteArray) (more : List ByteArray) (now : Bool)
-    (rust : Option ByteArray) (runpath : Option Name) (libs runtime : List ByteArray)
+    (rust : Option ByteArray) (runpath : Option Name) (libs runtime : List InputFile)
     (output : OutputOptions := {}) : Except String Image := do
+  let plain := libs.map InputFile.bytes
+  let extra := runtime.map InputFile.bytes
   if rust.isSome || !more.isEmpty || (← needsBatch b) ||
-      (snapshots libs runtime).any (fun s => (readLibrary s).toOption.isNone) then
+      (snapshots plain extra).any (fun s => (readLibrary s).toOption.isNone) then
     return ← ordinary loader (b::more) libs runtime now runpath output (← rust.mapM RustStd.read)
-  prepare loader b now rust runpath libs runtime output
+  prepare loader b now rust runpath plain extra output
 
 end Libc
 end LinkReference.Dynamic

@@ -9,8 +9,13 @@ memory read at the exact site reached by each input, in both layouts. -/
 namespace LinkReference.Dynamic.Publication.Program
 open Relr.Dynamic Relr.Elf Compare
 
-variable {j k : Job} {b d : ByteArray} {libs : List ByteArray} {o : Dso}
+variable {j k : Job} {b d : ByteArray} {libs : List InputFile} {o : Dso}
   {g : Group k d} {u : Use} {r : Relr.Dynamic.Request} {i : Nat}
+
+theorem loaderFlags (a : Certificate j b libs) :
+    j.output.loader.Matches a.left.main.dir j.startup.isSome ∧
+    j.output.loader.Matches a.right.main.dir j.startup.isSome :=
+  ⟨a.lean.options.2.1,a.native.options.2.1⟩
 
 theorem routed (a : Publication j o) (row : (uses j)[i]? = some u) :
     ∃ r, a.rows[i]? = some r ∧ route j o (fetch o o.mem) u = .ok r :=

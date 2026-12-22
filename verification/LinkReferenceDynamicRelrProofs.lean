@@ -43,7 +43,7 @@ theorem packedStream (pub : PublishesAt j o m extra) :
     else
       o.dir.ts.lookup 36 = some a ∧ o.dir.ts.lookup 35 = some n ∧ o.dir.ts.lookup 37 = some 8 ∧
       Mapping.mapRange o.dir.ss o.src.bytes.size a n = some a) := by
-  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,_,_,cfg⟩ := pub
+  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,cfg⟩ := pub
   obtain ⟨_,ordered,bounds,_,ok,wire,tags⟩ := cfg
   have fit : ∀ p ∈ j.packedSites m, p < 256^8 := fun p hp => (bounds p hp).2
   have even : ∀ p ∈ j.packedSites m, p % 2 = 0 := fun p hp => (bounds p hp).1
@@ -63,7 +63,7 @@ theorem packedWord (pub : PublishesAt j o m extra) {p : LocalPointer}
       List.Perm schedule (o.rs.map Request.lower) →
       (schedule.map Op.site).count site = 1 ∧
       peek 8 (relocate scope o.mem o.rs bias schedule) site = (bias+value) % 2^64 := by
-  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,_,_,rows,_,_,initial,_⟩ := pub
+  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,rows,_,_,initial,_⟩ := pub
   have req : Request.mk (p.site m) (.relr (p.value m)) ∈ o.rs := by
     apply List.mem_of_mem_take (i := (j.packedRows m).length)
     rw [rows]

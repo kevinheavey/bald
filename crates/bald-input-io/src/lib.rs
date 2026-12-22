@@ -1,5 +1,7 @@
 #[cfg(target_os = "linux")]
 pub mod dir_open;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub mod member;
 
 /// Open an input for reading: on Linux from its directory, as the input
 /// before it was (see [`dir_open`]).

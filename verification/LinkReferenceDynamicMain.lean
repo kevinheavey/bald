@@ -20,7 +20,7 @@ import LinkReferenceDynamicRuntimeLeaf
 open LinkReference.Dynamic
 
 private def usage := "usage: link-dynamic [--flavor ld.bfd|ld.lld] ([--repair PREVIOUS] -o|--check|--compare-plt|--compare-got|--compare-tls|--compare-startup|--compare-unwind|--compare-data|--compare-pointers|--compare-code|--compare-scope|--compare-publication) FILE | --compare-exit FILE STATUS [--max-steps N|--until-exit] | --check-resolvers FILE STEPS [--bind-not] [--bind-site SITE ...] " ++
-  "[--gc-sections] [-z defs|-z undefs|--no-undefined] [--host EXE] [--export-dynamic] [-z lazy|-z now] [-z relro|-z norelro] [-z pack-relative-relocs|-z nopack-relative-relocs] " ++
+  "[--gc-sections] [-z defs|-z undefs|--no-undefined] [--host EXE] [--export-dynamic] [-z lazy|-z now] [-z origin] [-z nodelete] [-z nodlopen] [-z relro|-z norelro] [-z pack-relative-relocs|-z nopack-relative-relocs] " ++
   "[--pack-dyn-relocs=relr|none] [--hash-style=sysv|gnu|both] [--enable-new-dtags|--disable-new-dtags] [-rpath DIRS] [-Bsymbolic|-Bsymbolic-functions] [--as-needed] (-shared -soname NAME [--version NAME | --version-script FILE] [--rust-std LIBSTD] | " ++
   "-pie --dynamic-linker PATH [--glibc [--rust-std LIBSTD]]) INPUT [OBJECT | ARCHIVE | LIBRARY | --as-needed | --no-as-needed ...] [--runtime LIBRARY ...] [--against LIBRARY ...]"
 
@@ -55,6 +55,9 @@ private def flags : List String → Flags → Except String (Flags × List Strin
   | ["--host"], _ => throw usage
   | "-E"::xs, f | "--export-dynamic"::xs, f => flags xs {f with exportDynamic := true}
   | "--no-export-dynamic"::xs, f => flags xs {f with exportDynamic := false}
+  | "-z"::"origin"::xs, f => flags xs {f with output.loader.origin := true}
+  | "-z"::"nodelete"::xs, f => flags xs {f with output.loader.noDelete := true}
+  | "-z"::"nodlopen"::xs, f => flags xs {f with output.loader.noOpen := true}
   | "-z"::"now"::xs, f => flags xs {f with now := true}
   | "-z"::"lazy"::xs, f => flags xs {f with now := false}
   | "-z"::"relro"::xs, f => flags xs {f with output.relro := true}
@@ -147,7 +150,7 @@ private def withPlugin (run : Resolver.Execution.Options) (prior host : Option S
     Resolver.Execution.observe run c.group
   | _ => throw (IO.userError "expected -o, --check or --check-resolvers for a plugin")
 
-private def compareExit (j : Job) (other : ByteArray) (libs : List ByteArray)
+private def compareExit (j : Job) (other : ByteArray) (libs : List InputFile)
     (status : Nat) (limit : Option Nat) : IO Unit := do
   let pair ← IO.ofExcept (Compare.Scope.compare j other libs)
   let mut attempt := 0
@@ -159,6 +162,9 @@ private def compareExit (j : Job) (other : ByteArray) (libs : List ByteArray)
       if limit.isSome || e != Compare.Chain.exhausted then throw (IO.userError e)
       attempt := attempt+1
 
+private def readInput (file : String) : IO InputFile := do
+  return ⟨← IO.FS.readBinFile file,some (ascii file)⟩
+
 private def readInputs (initial : Bool) (args : List String) : IO (List Archives.Argument) := do
   let mut asNeeded := initial
   let mut inputs := []
@@ -167,11 +173,12 @@ private def readInputs (initial : Bool) (args : List String) : IO (List Archives
     | "--as-needed" => asNeeded := true
     | "--no-as-needed" => asNeeded := false
     | file =>
-      let b ← IO.FS.readBinFile file
+      let input ← readInput file
+      let b := input.bytes
       if LinkReference.isArchive b || LinkReference.Thin.magic b then
         inputs := .archive (← LinkReference.Archive.snapshot file b false) :: inputs
       else
-        inputs := .file asNeeded b :: inputs
+        inputs := .file asNeeded input :: inputs
   return inputs.reverse
 
 def main (args : List String) : IO Unit := do
@@ -217,6 +224,10 @@ def main (args : List String) : IO Unit := do
     | _ => throw (IO.userError usage)
   if host.isSome && (interp.isSome || defs || !["-o","--check","--check-resolvers"].contains mode) then
     throw (IO.userError "expected --host with an open shared link")
+  -- GNU ld emits NOOPEN and NODELETE only for a shared output.
+  let output := if interp.isSome && order == .gnu then
+      {output with loader.noDelete := false, loader.noOpen := false}
+    else output
   let (script,files) := match files with
     | "--version-script"::file::rest => (some file,rest)
     | opt::rest =>
@@ -248,10 +259,10 @@ def main (args : List String) : IO Unit := do
   let optional := mode == "--compare-tls" || mode == "--compare-startup" ||
     ["--compare-pointers","--compare-unwind","--compare-publication"].contains mode
   let independent := optional || ["--compare-exit","--compare-code","--compare-scope"].contains mode
-  let (files,alternatives) ← match files.splitOn "--against" with
+  let (files,against) ← match files.splitOn "--against" with
     | [fs,lib::libs] => do
       unless independent do throw (IO.userError usage)
-      pure (fs,← (lib::libs).mapM (fun (p : String) => IO.FS.readBinFile p))
+      pure (fs,← (lib::libs).mapM readInput)
     | [fs] => do
       if independent && !optional then throw (IO.userError usage)
       pure (fs,[])
@@ -261,7 +272,8 @@ def main (args : List String) : IO Unit := do
     | [ds,r::rs] => pure (ds,r::rs)
     | _ => throw (IO.userError usage)
   let inputs ← IO.ofExcept (Archives.expand order libc rust (← readInputs asNeeded direct))
-  let runtime ← runtime.mapM fun (path : String) => IO.FS.readBinFile path
+  let alternatives := against.map InputFile.bytes
+  let runtime ← runtime.mapM readInput
   let gcRuntime ← if gc && !libc && interp.isNone && rust.isNone then
       IO.ofExcept (GcOrdinary.runtime inputs runtime)
     else pure (gc && (libc || rust.isSome))
@@ -279,8 +291,8 @@ def main (args : List String) : IO Unit := do
     else do
       pure (← IO.ofExcept (Selection.prepare order inputs runtime version abi script),none,none)
   let obj::more := files.objects | throw (IO.userError usage)
-  let others := files.direct
-  let extra := files.runtime
+  let others := files.direct.map InputFile.bytes
+  let extra := files.runtime.map InputFile.bytes
   let tlsLibrary := others.any TlsUse.hasTemplate
   let languageDep := (others ++ extra).any TlsStartup.languageDependency
   if libc then
@@ -291,8 +303,8 @@ def main (args : List String) : IO Unit := do
       return ← withStartup prior mode path x alternatives
     -- The compact C startup path only publishes main.
     let x ← IO.ofExcept (if gcRuntime || (exportDynamic && rust.isNone) then do
-        Libc.ordinary loader files.objects others extra now runpath output (← rust.mapM RustStd.read) live
-      else Libc.prepareMany loader obj more now rust runpath others extra output)
+        Libc.ordinary loader files.objects files.direct files.runtime now runpath output (← rust.mapM RustStd.read) live
+      else Libc.prepareMany loader obj more now rust runpath files.direct files.runtime output)
     IO.ofExcept (Selection.check files (x.job.needed.filter fun n => !Libc.system x.rust n))
     if ["--compare-startup","--compare-tls","--compare-unwind"].contains mode && !x.job.extended then
       return ← compareRuntime mode path (.executable x) alternatives
@@ -353,7 +365,7 @@ def main (args : List String) : IO Unit := do
       Relr.Elf.need (interp.isNone && version.isNone && runpath.isNone && others.isEmpty &&
         extra.isEmpty) "expected unversioned leaf TLS module"
       Tls.prepare (ascii name) (obj::more) now output
-    else prepareMany (ascii name) version interp (obj::more) others extra now runpath script binding output
+    else prepareMany (ascii name) version interp (obj::more) files.direct files.runtime now runpath script binding output
       (allowHost := interp.isNone && !defs) (exportDynamic := exportDynamic)
       (scope := files.scope order))
   IO.ofExcept (Selection.check files j.needed)
@@ -368,11 +380,11 @@ def main (args : List String) : IO Unit := do
     let b ← build (if tls then .provider j else .ordinary j)
     publish path b interp.isSome
   | "--compare-publication" =>
-    let libs := if alternatives.isEmpty then j.libraries.map (·.bytes) else alternatives
+    let libs := if against.isEmpty then j.libraries.map InputFile.ofSource else against
     let _ ← IO.ofExcept (Publication.Program.check j (← IO.FS.readBinFile path) libs)
     pure ()
   | "--compare-unwind" =>
-    let libs := if alternatives.isEmpty then j.libraries.map (·.bytes) else alternatives
+    let libs := if against.isEmpty then j.libraries.map InputFile.ofSource else against
     let _ ← IO.ofExcept (Compare.Unwind.compare j (← IO.FS.readBinFile path) libs)
     pure ()
   | "--compare-plt" =>
@@ -382,15 +394,15 @@ def main (args : List String) : IO Unit := do
     let _ ← IO.ofExcept (Compare.compareWith j (← IO.FS.readBinFile path) Compare.observeGot)
     pure ()
   | "--compare-pointers" =>
-    let _ ← IO.ofExcept (Compare.Pointers.compare j (← IO.FS.readBinFile path) alternatives)
+    let _ ← IO.ofExcept (Compare.Pointers.compare j (← IO.FS.readBinFile path) against)
     pure ()
   | "--compare-scope" =>
-    let _ ← IO.ofExcept (Compare.Scope.compare j (← IO.FS.readBinFile path) alternatives)
+    let _ ← IO.ofExcept (Compare.Scope.compare j (← IO.FS.readBinFile path) against)
     pure ()
   | "--compare-exit" =>
-    compareExit j (← IO.FS.readBinFile path) alternatives status limit
+    compareExit j (← IO.FS.readBinFile path) against status limit
   | "--compare-code" =>
-    let _ ← IO.ofExcept (Compare.Code.compare j (← IO.FS.readBinFile path) alternatives)
+    let _ ← IO.ofExcept (Compare.Code.compare j (← IO.FS.readBinFile path) against)
     pure ()
   | "--compare-data" =>
     let _ ← IO.ofExcept (Compare.compareWith j (← IO.FS.readBinFile path) Compare.observeData)

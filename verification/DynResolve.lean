@@ -20,6 +20,7 @@ structure Symbol where
   noVersions : Bool := false
   symbolic : Bool := false
   bindLocal : Bool := false
+  unique : Bool := false
   deriving DecidableEq, Repr
 
 /-- glibc's resolve_map treats a zero version hash as no request.

@@ -1,5 +1,6 @@
 import LinkReferenceArchiveIO
-import LinkReferenceRiscVRange
+import LinkReferenceRiscVLayout
+import LinkReferenceRiscVFast
 import LinkReferenceArchArchive
 import LinkDeltaFrontendIO
 import LinkReferenceArchAudit
@@ -27,7 +28,7 @@ open LinkReference.ScriptSource (Argument Item)
 
 private def usage :=
   "usage: link-reference ([--repair PREVIOUS] -o|--check|--audit|--audit-stripped) FILE [-e NAME] [-u NAME] " ++
-  "[-T SCRIPT] [-L DIR] [-l LIBRARY] [--relax|--no-relax] [--relax-gp|--no-relax-gp] [--extend-branches] " ++
+  "[-T SCRIPT] [-L DIR] [-l LIBRARY] [--relax|--relax-fast|--no-relax] [--relax-gp|--no-relax-gp] [--extend-branches] [--optimize-layout] " ++
   "[--runtime|--eh-frame-hdr|-static-pie] [--gc-sections] [--defsym=NAME=VALUE] " ++
   "[-z pack-relative-relocs|nopack-relative-relocs] " ++
   "[--orphan-handling=place|warn|error|discard] " ++
@@ -64,6 +65,8 @@ private structure Arguments where
   runtime : Bool := false
   relax : Option Bool := none
   extend : Bool := false
+  optimizeLayout : Bool := false
+  fast : Bool := false
   pie : Bool := false
   pack : Bool := true
   gp : Option Bool := none
@@ -128,11 +131,13 @@ private def parse (a : Arguments) : List String → ResultOf Arguments
     | "--archive-mode=gnu" => parse { a with options.archiveMode := .gnu } rest
     | "-static-pie" | "--static-pie" => parse { a with pie := true } rest
     | "--runtime" | "--eh-frame-hdr" => parse { a with runtime := true } rest
+    | "--optimize-layout" => parse { a with optimizeLayout := true } rest
     | "--extend-branches" => parse { a with extend := true } rest
     | "--relax-gp" => parse { a with gp := some true } rest
     | "--no-relax-gp" => parse { a with gp := some false } rest
-    | "--relax" => parse { a with relax := some true } rest
-    | "--no-relax" => parse { a with relax := some false } rest
+    | "--relax-fast" => parse { a with relax := some true, fast := true } rest
+    | "--relax" => parse { a with relax := some true, fast := false } rest
+    | "--no-relax" => parse { a with relax := some false, fast := false } rest
     | "--gc-sections" => parse { a with gc := true } rest
     | "--no-gc-sections" => parse { a with gc := false } rest
     | _ =>
@@ -240,6 +245,12 @@ private def readRequest (a : Arguments) (src : ScriptSource.State) (roots : Scri
       | 21 => some PPC64.backend
       | 258 => some LoongArch.decoder
       | _ => none
+    if a.fast && a.optimizeLayout then
+      throw (IO.userError "--relax-fast conflicts with --optimize-layout")
+    if a.fast && !arch.any (·.machine == 243) then
+      throw (IO.userError "--relax-fast requires RISC-V")
+    if a.optimizeLayout && !arch.any (·.machine == 243) then
+      throw (IO.userError "--optimize-layout requires RISC-V")
     if let some arch := arch then
       let arch := if a.extend && arch.machine == 183 then {arch with extend := AArch64.control} else arch
       if a.pie then throw (IO.userError "-static-pie requires x86-64")
@@ -252,10 +263,12 @@ private def readRequest (a : Arguments) (src : ScriptSource.State) (roots : Scri
         else if a.gp.isSome then throw "gp relaxation requires RISC-V"
         else if arch.machine == 258 then LoongArch.choose objects (a.relax.getD true)
         else pure arch
+        let arch := if a.fast then RiscV.Fast.wrap arch else arch
         let prepare := fun files => do
           let plan ← Arch.prepare arch files a.gc opt trial
           if arch.machine == 243 then
-            if a.extend then RiscV.Expand.prepare plan else pure (RiscV.Returns.protect plan plan false)
+            if a.optimizeLayout then RiscV.LayoutSearch.prepare plan a.extend
+            else if a.extend then RiscV.Expand.prepare plan else pure (RiscV.Returns.protect plan plan false)
           else if !a.extend then pure plan
           else if arch.machine == 183 then AArch64.Interior.prepare plan
           else Arch.BranchStub.prepare plan

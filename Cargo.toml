@@ -480,9 +480,9 @@ bald-input-fingerprint = { path = "crates/bald-input-fingerprint", version = "16
 bald-input-fingerprint-branches = { path = "crates/bald-input-fingerprint-branches", version = "4.0.0" }
 bald-input-format = { path = "crates/bald-input-format", version = "4.0.0" }
 bald-input-groups = { path = "crates/bald-input-groups", version = "15.0.0" }
-bald-input-io = { path = "crates/bald-input-io", version = "3.0.0" }
+bald-input-io = { path = "crates/bald-input-io", version = "3.1.0" }
 bald-input-libsearch = { path = "crates/bald-input-libsearch", version = "11.0.0" }
-bald-input-load = { path = "crates/bald-input-load", version = "13.1.0" }
+bald-input-load = { path = "crates/bald-input-load", version = "13.2.0" }
 bald-input-materialize = { path = "crates/bald-input-materialize", version = "4.0.0" }
 bald-input-member-hashes = { path = "crates/bald-input-member-hashes", version = "3.0.0" }
 bald-input-generation-note = { path = "crates/bald-input-generation-note", version = "3.0.0" }
@@ -736,7 +736,7 @@ bald-macho-parent-umbrella = { path = "crates/bald-macho-parent-umbrella", versi
 bald-macho-driver-archive = { path = "crates/bald-macho-driver-archive", version = "5.0.0" }
 bald-macho-driver-dylibs = { path = "crates/bald-macho-driver-dylibs", version = "4.0.0" }
 bald-macho-driver-ld64 = { path = "crates/bald-macho-driver-ld64", version = "7.0.0" }
-bald-macho-driver-load = { path = "crates/bald-macho-driver-load", version = "3.0.0" }
+bald-macho-driver-load = { path = "crates/bald-macho-driver-load", version = "4.0.0" }
 bald-macho-driver-lto = { path = "crates/bald-macho-driver-lto", version = "5.0.0" }
 bald-macho-driver-paths = { path = "crates/bald-macho-driver-paths", version = "5.0.0" }
 bald-macho-driver-selection = { path = "crates/bald-macho-driver-selection", version = "2.0.0" }
@@ -805,7 +805,7 @@ bald-macho-init-offsets = { path = "crates/bald-macho-init-offsets", version = "
 bald-macho-indirect-slots = { path = "crates/bald-macho-indirect-slots", version = "2.0.0" }
 bald-macho-input = { path = "crates/bald-macho-input", version = "9.0.0" }
 bald-macho-layout = { path = "crates/bald-macho-layout", version = "6.0.0" }
-bald-macho-link = { path = "crates/bald-macho-link", version = "2.0.0" }
+bald-macho-link = { path = "crates/bald-macho-link", version = "3.0.0" }
 bald-macho-link-image = { path = "crates/bald-macho-link-image", version = "5.0.0" }
 bald-macho-link-synthetics = { path = "crates/bald-macho-link-synthetics", version = "6.0.0" }
 bald-macho-link-util = { path = "crates/bald-macho-link-util", version = "6.0.0" }
@@ -818,6 +818,7 @@ bald-macho-lto-weak = { path = "crates/bald-macho-lto-weak", version = "3.0.0" }
 bald-macho-load-types = { path = "crates/bald-macho-load-types", version = "7.0.0" }
 bald-macho-loh = { path = "crates/bald-macho-loh", version = "7.0.0" }
 bald-macho-map = { path = "crates/bald-macho-map", version = "6.0.0" }
+bald-macho-names-ahead = { path = "crates/bald-macho-names-ahead", version = "1.0.0" }
 bald-macho-names = { path = "crates/bald-macho-names", version = "9.0.0" }
 bald-macho-order-file = { path = "crates/bald-macho-order-file", version = "7.0.0" }
 bald-macho-partial-reuse = { path = "crates/bald-macho-partial-reuse", version = "10.0.0" }
@@ -827,7 +828,7 @@ bald-macho-patch-saved = { path = "crates/bald-macho-patch-saved", version = "5.
 bald-macho-patch-snapshot = { path = "crates/bald-macho-patch-snapshot", version = "6.0.0" }
 bald-macho-patch-snapshot-ahead = { path = "crates/bald-macho-patch-snapshot-ahead", version = "3.0.0" }
 bald-macho-call-graph-order = { path = "crates/bald-macho-call-graph-order", version = "5.0.0" }
-bald-macho-prepare = { path = "crates/bald-macho-prepare", version = "2.0.0" }
+bald-macho-prepare = { path = "crates/bald-macho-prepare", version = "3.0.0" }
 bald-macho-profile-chain = { path = "crates/bald-macho-profile-chain", version = "7.0.0" }
 bald-macho-read = { path = "crates/bald-macho-read", version = "5.0.0" }
 bald-macho-reexport-memo = { path = "crates/bald-macho-reexport-memo", version = "10.0.0" }

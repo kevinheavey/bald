@@ -42,7 +42,7 @@ def prepare (loader : Name) (objects libs : List ByteArray)
   let boot := {p.startup with
     functions := p.startup.functions ++ [TlsUse.service], offers := some ds.offers,
     copySources := some ds.copyScope}
-  let x ← p.assemble name none (some loader) ds.ordinary runtime boot
+  let x ← p.assemble name none (some loader) (ds.ordinary.map InputFile.raw) (runtime.map InputFile.raw) boot
   need (!x.job.indirectDependencies && x.job.resolvers.slots.isEmpty &&
     !x.job.exports.any (·.kind == 10)) "unsupported indirect TLS dependency"
   let us := x.imported

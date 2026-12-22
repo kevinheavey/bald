@@ -60,7 +60,7 @@ theorem enters {values : List Function} {i : Nat}
 /-- Compare every PLT and GOT operand. Equality includes the selected
 SONAME, name, version, visibility, binding and complete function bytes.
 No equality of file offsets, symbol indices or addresses is needed. -/
-theorem sameFunction {libs : List ByteArray} (a : Agreement j b libs)
+theorem sameFunction {libs : List InputFile} (a : Agreement j b libs)
     {i : Nat} (row : (operands j)[i]? = some op) :
     ∃ f, Enters a.left op f ∧ Enters a.right op f := by
   have ok := a.lean

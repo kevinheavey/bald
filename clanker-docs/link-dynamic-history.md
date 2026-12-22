@@ -157,6 +157,62 @@ export LEAN_PATH=$(mktemp -d)
     LinkDeltaDynamicProofs LinkHistoryDynamicProofs LinkHistoryTlsProofs)
 ```
 
+## Clients that stay installed
+
+[Client histories](../verification/LinkHistoryClients.lean) keep the last
+successful recipe at every path in two independent directories. A recipe
+can read only its named direct and runtime libraries. A proposed edit
+first builds the native candidate from its own predecessor, then repairs
+the reference file with the sparse writer. It checks the new file and
+every installed consumer that names the changed path, including clients
+that received no link command. A failed build or comparison leaves both
+directories and every recipe intact.
+
+[The proof](../verification/LinkHistoryClientsProofs.lean) compares that
+algorithm at every prefix with rebuilding the requested file from scratch
+and revisiting **all** installed recipes. Even the first error agrees.
+Starting empty, each installed path has exactly one current recipe. An
+edit to another path preserves both files of an existing client, and
+those files still pass the comparison in the new directories. The
+reference client's bytes must match a fresh link on its current inputs.
+If an ABI change requires a new caller, this guard rejects a provider-only
+update. This is a publication policy for the replay. Bald itself does
+not keep this client registry.
+
+### Glibc clients and independent libraries
+
+[The ELF policy](../verification/LinkHistoryClientsElf.lean) prepares
+an ordinary leaf, TLS library, language library or glibc PIE using
+the current reference providers. It requires the native and reference
+runtime graphs to use all the supplied files from their own trees.
+The split between direct and runtime-only inputs is checked, as are
+the SONAME order, the full multiset of direct provider bytes and the
+ordered bytes of the runtime-only suffix. Both sides may rearrange
+code, loader slots and symbol tables.
+
+[For every surviving client](../verification/LinkHistoryClientsRuntime.lean)
+the proof recovers the two current dependency lists by path. It applies
+the [runtime comparison](link-tls.md#independent-runtime-dependencies)
+to the actual files. It preserves application bindings, the symbols
+used by callbacks, and private TLS accesses and initial bytes in both
+directions. For a replaced DSO each relative initialization or
+finalization slot has a corresponding target in the other image.
+The loader writes the two addresses at their own biases. The proof
+covers any legal subsequent lazy calls.
+
+[The driver record](../verification/LinkHistoryClientsDriver.lean)
+checks the command, startup file positions, system library snapshots,
+versioned TLS resolver, order of the application objects and providers,
+and the events for the selected route. The glibc startup code comes
+from the host toolchain and is checked through the startup and unwind
+comparison. [The publication theorem](../verification/LinkHistoryClientsPublication.lean)
+applies to any later sequence of proposals at other paths. A native
+refusal needs an independent reference failure and the preceding bytes.
+A proposal that works alone but fails with installed users has
+[a specific broken consumer](../verification/LinkHistoryClientsFailure.lean)
+that still works in the preserved directories. No step replaces a
+mapping in a running process or proves arbitrary callback machine code.
+
 ## Recovering a mixed project
 
 [The dynamic guard](../verification/LinkGuardDynamic.lean) answers a

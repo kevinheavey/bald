@@ -22,10 +22,10 @@ def target (r : Request) (role : Role) (extra : List String) (files : Files) :
     Selection.check f j.needed
     return .provider j
   | .consumer =>
-    let x ← TlsUse.prepare r.soname f.objects f.direct r.now r.runpath r.output
+    let x ← TlsUse.prepare r.soname f.objects (f.direct.map InputFile.bytes) r.now r.runpath r.output
     Selection.check f (x.modules.map (·.name))
     need (x.job.needed.contains TlsUse.loader == !extra.isEmpty) "different glibc dependencies"
-    need (x.modules.map (·.file.data) == f.direct.map ByteArray.data) "changed module order"
+    need (x.modules.map (·.file.data) == f.direct.map (·.bytes.data)) "changed module order"
     return .consumer x
   | _ => throw "unknown TLS history role"
 

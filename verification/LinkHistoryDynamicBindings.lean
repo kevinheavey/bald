@@ -24,7 +24,7 @@ inductive Role where
   | provider
   deriving DecidableEq
 
-variable {j : Job} {b : ByteArray} {libs : List ByteArray}
+variable {j : Job} {b : ByteArray} {libs : List InputFile}
 
 structure Calls (a : Scope.Agreement j b libs) where
   values : List Code.Function
@@ -92,13 +92,13 @@ instance (j o) : Decidable (Settings j o) := by
   unfold Settings
   infer_instance
 
-structure Agreement (j : Job) (b : ByteArray) (libs : List ByteArray) (role : Role)
+structure Agreement (j : Job) (b : ByteArray) (libs : List InputFile) (role : Role)
     extends Scope.Agreement j b libs where
   settings : Settings j left.main ∧ Settings j right.main ∧
     (left.main.dir.ts.lookup 36).isSome = (right.main.dir.ts.lookup 36).isSome
   extra : Extra toAgreement role
 
-def compare (j : Job) (b : ByteArray) (libs : List ByteArray) (role : Role) :
+def compare (j : Job) (b : ByteArray) (libs : List InputFile) (role : Role) :
     Except String (Agreement j b libs role) := do
   let a ← Scope.compare j b libs
   let extra ← (match role with

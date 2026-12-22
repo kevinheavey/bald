@@ -33,7 +33,8 @@ theorem occurrence (p : Plan r prior) (h : p.chosen[i]? = some b) :
   exact Option.map_eq_some_iff.mp hx
 
 theorem inputFiles (w : Packed p) :
-    p.chosen.indexed.mapM (fun (k,b) => Batch.read p.chosen k b) = .ok w.input.files := by
+    ∃ fs, p.chosen.indexed.mapM (fun (k,b) => Batch.read p.chosen k b) = .ok fs ∧
+      w.input.files = Batch.selectGroups fs := by
   have h := w.read
   unfold GcOrdinary.read at h
   obtain ⟨fs,read,h⟩ := Dir.bound h
@@ -41,7 +42,7 @@ theorem inputFiles (w : Packed p) :
   obtain ⟨_,_,h⟩ := Dir.bound h
   obtain ⟨_,_,h⟩ := Dir.bound h
   rw [← Except.ok.inj h]
-  exact read
+  exact ⟨fs,read,rfl⟩
 
 theorem live {f : Batch.ObjectFile} (selected : p.chosen[i]? = some b)
     (found : w.files[i]? = some f) :
@@ -49,21 +50,28 @@ theorem live {f : Batch.ObjectFile} (selected : p.chosen[i]? = some b)
       ∀ id ∈ f.parts.map (·.block.id), id ∈ original.parts.map (·.block.id) ∧
         (p.command.base.job.opts.sweep →
           Gc.Reach (GcOrdinary.graph w.input w.required) id) := by
-  obtain ⟨orig,hi,read⟩ := (ProofInput.point (inputFiles w)).2 i (i,b)
+  obtain ⟨fs,source,selectedFiles⟩ := inputFiles w
+  obtain ⟨orig,hi,read⟩ := (ProofInput.point source).2 i (i,b)
     (by simp [List.indexed,List.getElem?_indexedFrom,selected])
+  let chosen := Batch.dropGroups (LinkResolve.losers [] (Batch.competingGroups fs)) orig
+  have atI : w.input.files[i]? = some chosen := by
+    simp [selectedFiles,Batch.selectGroups,hi,chosen]
+  have retained : ∀ t ∈ chosen.parts, t ∈ orig.parts := fun _ h => (List.mem_filter.mp h).1
   refine ⟨orig,read,?_⟩
   unfold Packed.files collected at found
   split at found
-  · obtain ⟨_,eq,members,_⟩ := GcOrdinary.collected hi found
+  · obtain ⟨_,eq,members,_⟩ := GcOrdinary.collected atI found
     refine ⟨eq,?_⟩
     intro id mem
     obtain ⟨part,hp,rfl⟩ := List.mem_map.mp mem
     obtain ⟨inside,reach,_⟩ := (members part).mp hp
-    exact ⟨List.mem_map_of_mem inside,fun _ => reach⟩
+    exact ⟨List.mem_map_of_mem (retained _ inside),fun _ => reach⟩
   · rename_i no
-    rw [hi] at found
-    cases found
-    exact ⟨rfl,fun _ h => ⟨h,fun y => False.elim (no y)⟩⟩
+    rw [atI] at found
+    rw [← Option.some.inj found]
+    refine ⟨rfl,fun _ h => ⟨?_,fun y => False.elim (no y)⟩⟩
+    obtain ⟨a,ha,rfl⟩ := List.mem_map.mp h
+    exact List.mem_map_of_mem (retained a ha)
 
 theorem ordinal (p : Plan r prior) {f : Archive.File} {a : ProofInput.Occurrence}
     (selected : f ∈ (Link.extract p.command.base.job.opts.cmd p.input).chosen)

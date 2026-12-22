@@ -6,7 +6,7 @@ addresses and loads on each side for arbitrary lazy-binding histories. -/
 namespace LinkHistoryDynamic.Relay
 open LinkReference.Dynamic LinkReference.Dynamic.Compare Relr.Dynamic
 
-variable {j : Job} {b : ByteArray} {libs : List ByteArray} {g : Group j b}
+variable {j : Job} {b : ByteArray} {libs : List InputFile} {g : Group j b}
   {status : Nat} {trace : List Route} {r : Route}
 
 def Nested (trace : List Route) := ∃ t ∈ trace, t.via ≠ []

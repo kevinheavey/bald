@@ -96,8 +96,54 @@ def minimumWidth (r : Fixup) :=
   | 23 | 26 => 0
   | _ => r.width
 
-private def propose (j : Job) (rs : List Fixup) (gp : Bool) (r : Fixup) : Option Edit :=
-  let n := minimumWidth r
+/-- Both bounds are inclusive. The negative endpoint of each signed
+range is encodable, the positive endpoint is excluded. -/
+def widthFloor (lo hi : Int) : Nat :=
+  if lo ≥ 1048576 || hi < -1048576 then 8
+  else if lo ≥ 2048 || hi < -2048 then 4
+  else 0
+
+def room (rs : List Fixup) (id : Nat) : Nat :=
+  ((rs.filter fun r => r.owner == id && (r.relax || r.code == 43)).map Fixup.width).sum
+
+structure Limits where
+  raw : List Implicit.Bounds
+  early : Layout
+  late : Layout
+
+def jumpHint (r : Fixup) :=
+  r.relax && (r.code == 17 || r.code == 18 || r.code == 19)
+
+/-- For a fixed set of GOT bypasses, ordinary packing only adds sizes
+and rounds up to fixed alignments. Group order and load boundaries
+depend on permissions, names and alignment, never on edited sizes.
+Packing after removing even the mandatory bytes of all hinted fields
+gives a lower bound on each base. Scripts can compute addresses from
+sizes, so leave those cross-input choices to the complete encoder. -/
+def limits (j : Job) (rs : List Fixup) : Limits := Id.run do
+  let raw := Implicit.bounds j rs
+  if j.options.script.isSome || !rs.any jumpHint then return ⟨raw,[],[]⟩
+  let early := layout {j with parts := j.parts.map fun p =>
+    {p with size := p.size - room rs p.block.id}}
+  return ⟨raw,early,layout j⟩
+
+def transferFloor (j : Job) (rs : List Fixup) (lim : Limits) (r : Fixup) : Nat := Id.run do
+  if !jumpHint r then return 0
+  let some d := r.winner j | return 0
+  let delta := (↑d.value : Int) + r.addend - ↑r.offset
+  let src := room rs r.owner
+  -- Within an input the base cancels, even for a scripted placement.
+  if d.sectionId == r.owner then return widthFloor (delta - src) (delta + src)
+  if j.options.script.isSome || !j.parts.any (·.block.id == d.sectionId) then return 0
+  let dst := room rs d.sectionId
+  -- A section-relative addend names a moving coordinate. A regular
+  -- symbol retains its numeric addend. Both move by at most dst.
+  let lo := delta + (atId lim.early d.sectionId).address - dst - (atId lim.late r.owner).address
+  let hi := delta + (atId lim.late d.sectionId).address + src - (atId lim.early r.owner).address
+  return widthFloor lo hi
+
+private def propose (floor : Nat) (j : Job) (rs : List Fixup) (gp : Bool) (r : Fixup) : Option Edit :=
+  let n := max floor (minimumWidth r)
   if !r.relax || n ≥ r.width ||
       !j.parts.any (fun p => p.block.id == r.owner && partPermissions p == 5) ||
       pinned j rs r then none
@@ -121,21 +167,29 @@ def fixedWidth (r : Fixup) : Bool :=
   r.code != 43 && (!r.relax || r.code == 20 || (r.code == 24 && r.original % 128 == 3))
 
 def opportunity (j : Job) (rs : List Fixup) (gp : Bool) (r : Fixup) : Option Edit :=
-  (propose j rs gp r).filter fun e => 0 < e.saving
+  (propose 0 j rs gp r).filter fun e => 0 < e.saving
 
 /-- Only shortening edits enter the optional worklist. -/
-def candidate (j : Job) (rs : List Fixup) (gp : Bool) : Fixup → Option Edit :=
-  let bs := Implicit.bounds j rs
-  fun r =>
-    if fixedWidth r || ((r.code == 23 || r.code == 26) && ordinaryAddress j r) ||
-        Implicit.blocked bs r then none
-    else opportunity j rs gp r
+def eligible (j : Job) (rs : List Fixup) (gp : Bool) (lim : Limits) (r : Fixup) : Option Edit :=
+  if fixedWidth r || ((r.code == 23 || r.code == 26) && ordinaryAddress j r) ||
+      Implicit.blocked lim.raw r then none
+  else (propose (transferFloor j rs lim r) j rs gp r).filter fun e => 0 < e.saving
+
+def candidate (j : Job) (rs : List Fixup) (gp : Bool) := eligible j rs gp (limits j rs)
+
+/-- Share the instruction scan and both bounding layouts across every
+candidate in this GOT configuration. -/
+def candidates (j : Job) (rs : List Fixup) (gp : Bool) :=
+  let lim := limits j rs
+  rs.filterMap (eligible j rs gp lim)
+
+theorem candidates_eq (j rs gp) : candidates j rs gp = rs.filterMap (candidate j rs gp) := rfl
 
 def maxEdit (r : Fixup) := if fixedWidth r then 0 else r.width - minimumWidth r
 
 theorem candidate_saving {j rs gp r e} (ok : candidate j rs gp r = some e) :
     e.saving ≤ maxEdit r := by
-  unfold candidate at ok
+  unfold candidate eligible at ok
   split at ok <;> try contradiction
   rename_i eligible
   have free : fixedWidth r = false := by
@@ -146,7 +200,10 @@ theorem candidate_saving {j rs gp r e} (ok : candidate j rs gp r = some e) :
   split at picked <;> try contradiction
   split at picked
   · rename_i zero
-    rw [beq_iff_eq.mp zero]
+    have minZero : minimumWidth r = 0 := by
+      have h := beq_iff_eq.mp zero
+      omega
+    rw [minZero]
     split at picked
     · cases picked; simp [Edit.saving]
     split at picked <;> try contradiction
@@ -154,7 +211,8 @@ theorem candidate_saving {j rs gp r e} (ok : candidate j rs gp r = some e) :
     simp [Edit.saving]
   split at picked <;> try contradiction
   cases picked
-  exact Nat.le_refl _
+  simp only [Edit.saving]
+  omega
 
 def needed (address align : Nat) := (align - address % align) % align
 

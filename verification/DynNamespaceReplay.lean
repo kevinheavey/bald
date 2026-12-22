@@ -59,7 +59,9 @@ private def view {c : Catalog} (st : Namespace.State c) (f : Frame c) : Json :=
 
 private def snapshot {c : Catalog} (r : Event × Namespace.State c) :=
   let st := r.2
-  Json.mkObj (outcome r.1 ++ [("globals",toJson (st.globals.map label)),
+  let unique := st.unique.map fun s => Json.mkObj [("name",toJson (label s.name)),
+    ("owner",toJson (label s.owner)),("address",toJson s.addr)]
+  Json.mkObj (outcome r.1 ++ [("unique",toJson unique),("globals",toJson (st.globals.map label)),
     ("handles",toJson (st.handles.map label)),("permanent",toJson (st.permanent.map label)),
     ("frames",toJson (st.frames.map (view st)))])
 
@@ -73,7 +75,7 @@ def main (args : List String) : IO Unit := do
   let sources ← input.images.indexed.mapM fun (i,file) => do
     let p := base / file
     let b ← IO.FS.readBinFile p
-    pure (Source.mk b ((i+1)*2^32) (p.fileName.map bytes))
+    pure (Source.mk b ((i+1)*2^32) (some (bytes file)))
   let ⟨c,_⟩ ← IO.ofExcept (catalog sources cfg)
   unless c.files.length < 2^32 && c.files.all (fun f =>
       f.dir.ss.all (fun s => s.kind != 1 || s.vaddr+s.memsz ≤ 2^32)) do

@@ -57,12 +57,12 @@ theorem validated (ok : step st op = .ok (e,t)) : Transition st op e t ∧ Valid
   exact ⟨transition move,valid⟩
 
 theorem empty (c : Catalog) : Valid ({} : State c) := by
-  refine ⟨by simp [Listed,State.root],⟨[[]],rfl,by simp [State.keys]⟩⟩
+  refine ⟨by simp [Listed,State.root],by simp [Registered],⟨[[]],rfl,by simp [State.keys]⟩⟩
 
 theorem Transition.call (h : Transition st (.invoke key gen site) e t) :
     ∃ f, st.get key = some f ∧ f.generation = gen ∧
     ∃ (s : Symbol) (jump : ⟨site,.jump s⟩ ∈ f.obj.rs),
-      let active := installed f.policy c.config.bindNot f.obj (c.symbols f.initial) f.calls site
+      let active := installed f.policy c.config.bindNot f.obj f.symbols f.calls site
       let symbols := active.getD (c.symbols (f.scope st.globals))
       e = .called (f.image.slots.pending site)
         ((resolveWith f.policy.dynamicWeak symbols s).map (·%2^64)) ∧

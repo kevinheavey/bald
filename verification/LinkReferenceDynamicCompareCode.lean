@@ -70,13 +70,13 @@ def observe (g : Group j b) : Except String (List Function) := do
   let base ← callerAt j g.main (fetch g.main g.main.mem) (fields j)
   (operands j).mapM (check g base)
 
-structure Agreement (j : Job) (b : ByteArray) (libs : List ByteArray)
+structure Agreement (j : Job) (b : ByteArray) (libs : List InputFile)
     extends Independent j b libs where
   values : List Function
   lean : observe left = .ok values
   alternate : observe right = .ok values
 
-def compare (j : Job) (other : ByteArray) (libs : List ByteArray) :
+def compare (j : Job) (other : ByteArray) (libs : List InputFile) :
     Except String (Agreement j other libs) := do
   let pair ← independent j other libs
   match l : observe pair.left, r : observe pair.right with

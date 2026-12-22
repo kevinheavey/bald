@@ -78,7 +78,7 @@ theorem alignment_power {a n : Nat} (divides : a ∣ 2^n) : ∃ m : Nat, a = 2^m
     rw [Nat.mul_comm 2 x,← Nat.mul_assoc] at eq
     exact ih ⟨x,Nat.mul_right_cancel (by decide) eq⟩
 
-private theorem alignment_divides {a b : Nat} (small : a ∣ maxAlignment) (big : b ∣ maxAlignment) (le : a ≤ b) :
+theorem alignment_divides {a b : Nat} (small : a ∣ maxAlignment) (big : b ∣ maxAlignment) (le : a ≤ b) :
     a ∣ b := by
   obtain ⟨i,rfl⟩ := alignment_power (n := 46) small
   obtain ⟨n,rfl⟩ := alignment_power (n := 46) big

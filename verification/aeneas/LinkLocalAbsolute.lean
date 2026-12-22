@@ -24,15 +24,22 @@ theorem fixed (row : obj.symbols.val[index.val]? = some sym)
   simp [bald_layout_assign_symbols.section_sym_value, SymbolId.impl.index, Slice.index_usize,
     narrow small, row, Sym.impl.is_abs, absolute, SHN_ABS]
 
+theorem absolute_eval (row : obj.symbols.val[index.val]? = some sym)
+    (abs : sym.st_shndx = 65521#u16) (wide : obj.elf32 = false)
+    (fits : file.val ≤ Std.U32.rMax) (small : index.val ≤ Std.U32.rMax) :
+    evaluate l file obj index = ok (sym.st_value,none,false) := by
+  simp [evaluate, Slice.index_usize, row, abs, Sym.impl.is_undef, SHN_UNDEF,
+    ObjectFile.impl.sym_real_section, bald_elf_types.SHN_UNDEF, bald_elf_types.SHN_XINDEX,
+    bald_elf_types.SHN_LORESERVE, core.option.Option.is_some, core.option.Option.is_some_and, Sym.impl.is_abs, SHN_ABS, absoluteAddress,
+    InputSymbolId.impl.from_usize_unchecked, FileId.impl.from_usize_unchecked,
+    SymbolId.impl.from_usize_unchecked, InputSymbolId.impl.new, fits, small, lift,
+    Deletions.Insts.CoreDefaultDefault.default, fixed row abs small, core.result.Result.unwrap_or, wide]
+
 theorem absolute (row : obj.symbols.val[index.val]? = some sym)
     (abs : sym.st_shndx = 65521#u16) (wide : obj.elf32 = false)
     (fits : file.val ≤ Std.U32.rMax) (small : index.val ≤ Std.U32.rMax) :
     value l file obj index = ok sym.st_value := by
-  simp [value, Slice.index_usize, row, abs, Sym.impl.is_undef, SHN_UNDEF,
-    ObjectFile.impl.sym_real_section, bald_elf_types.SHN_UNDEF, bald_elf_types.SHN_XINDEX,
-    bald_elf_types.SHN_LORESERVE, core.option.Option.is_some_and, Sym.impl.is_abs, SHN_ABS, absoluteAddress,
-    InputSymbolId.impl.from_usize_unchecked, FileId.impl.from_usize_unchecked,
-    SymbolId.impl.from_usize_unchecked, InputSymbolId.impl.new, fits, small, lift,
-    Deletions.Insts.CoreDefaultDefault.default, fixed row abs small, core.result.Result.unwrap_or, wide]
+  simp only [value,absolute_eval row abs wide fits small,bind_ok]
+  rfl
 
 end LinkReference.LocalValue

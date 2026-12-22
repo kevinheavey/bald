@@ -9,8 +9,9 @@ open Relr.Elf Relr.Elf.Objects
 open LinkObjects
 open Relr.Dynamic.Gc (Graph mark)
 
-def requested (inputs : List (Bool × ByteArray)) : Except String Bool := do
-  for (_,b) in inputs do
+def requested (inputs : List (Bool × InputFile)) : Except String Bool := do
+  for (_,f) in inputs do
+    let b := f.bytes
     if number b 16 2 != 1 then continue
     let f ← readInfoAs 8 1 b
     if f.sections.any (fun s => s.size > 0 && s.flags &&& 2 != 0 &&
@@ -18,8 +19,7 @@ def requested (inputs : List (Bool × ByteArray)) : Except String Bool := do
   return false
 
 def definitions (p : Libc.Program) :=
-  Batch.regularDefinitions (p.files.indexed.flatMap fun (i,f) =>
-    ((Batch.globals f).filter (·.sect != 0)).map fun s => {s with sect := s.sect + LinkIndex.stride * i})
+  Batch.Common.regular p.files
 
 def destination (index : Batch.Index) (i : Nat) (s : Objects.Symbol) : Option Nat :=
   if s.binding == 0 then
@@ -98,7 +98,7 @@ def active (marked : List Nat) (es : List Exceptions.Input) :=
 
 def collect (p : Libc.Program) (g : Graph) : Except String Libc.Program := do
   let marked := mark g
-  let files := p.files.map (keep p.exceptions marked)
+  let files := p.files.map fun f => keep p.exceptions marked (Batch.Common.sweep marked f)
   let tables := (p.files.flatMap Batch.ObjectFile.parts).filter fun t =>
     isExceptionTable t.name && marked.contains t.block.id
   let (table,rs) ← GcTables.compact tables (active marked p.exceptions)
@@ -114,7 +114,7 @@ def collect (p : Libc.Program) (g : Graph) : Except String Libc.Program := do
 of the regular inputs references it. Discarded as-needed files supply
 no roots. LLD uses the live undefined names when retaining libraries. -/
 def demands (files : Selection.Inputs) : Except String (List Name) := do
-  let ds ← (files.direct ++ files.runtime).mapM fun lib => Relr.Dynamic.Mixed.image ⟨lib,0,none⟩
+  let ds ← (files.direct ++ files.runtime).mapM fun lib => Relr.Dynamic.Mixed.image lib.source
   let mut live := (ds.take files.direct.length).map (·.dir.soname)
   for _ in [:ds.length] do
     let more := (ds.filter (fun d => live.contains d.dir.soname)).flatMap (·.dir.needed)
@@ -129,10 +129,10 @@ def keys (p : Libc.Program) : Except String (List Selection.Key) :=
     let (n,v) ← spelling raw
     return (n,v.map (·.name))
 
-def prepare (flavor : Selection.Order) (inputs : List (Bool × ByteArray))
-    (runtime : List ByteArray) (abi : List Import) (pie exports : Bool)
+def prepare (flavor : Selection.Order) (inputs : List (Bool × InputFile))
+    (runtime : List InputFile) (abi : List Import) (pie exports : Bool)
     (rust : Option ByteArray) : Except String (Selection.Inputs × Libc.Program) := do
-  let objects := (inputs.filter fun (_,b) => number b 16 2 == 1).map Prod.snd
+  let objects := (inputs.filter fun (_,b) => number b.bytes 16 2 == 1).map (·.2.bytes)
   let p ← Libc.program objects (← rust.mapM RustStd.read)
   let initial ← collect p (← graph p pie exports [])
   let mut current := initial

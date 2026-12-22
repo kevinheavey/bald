@@ -5841,6 +5841,7 @@ dependencies = [
  "bald-rayon",
  "bald-script-text",
  "bald-test-support-par",
+ "tempfile",
 ]
 
 [[package]]
@@ -6416,13 +6417,14 @@ dependencies = [
 
 [[package]]
 name = "bald-input-io"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "bald-chroot",
  "bald-par",
  "bald-rayon",
  "libc",
  "nix",
+ "rustix",
 ]
 
 [[package]]
@@ -6465,7 +6467,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-load"
-version = "13.1.0"
+version = "13.2.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -6807,6 +6809,8 @@ dependencies = [
  "bald-input-types",
  "bald-llvm-irsymtab",
  "bald-par",
+ "bald-parallel-write",
+ "bald-pool-topology",
  "bald-test-support-par",
  "bytemuck",
  "memchr",
@@ -11263,6 +11267,7 @@ dependencies = [
  "bald-macho-link",
  "bald-macho-load-types",
  "bald-macho-map",
+ "bald-macho-names-ahead",
  "bald-macho-order-file",
  "bald-macho-parent-umbrella",
  "bald-macho-patch",
@@ -11367,7 +11372,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-driver-load"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "anyhow",
  "bald-ar",
@@ -12482,7 +12487,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-link"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-args-macho",
@@ -12501,6 +12506,7 @@ dependencies = [
  "bald-macho-link-image",
  "bald-macho-link-synthetics",
  "bald-macho-names",
+ "bald-macho-names-ahead",
  "bald-macho-patch-snapshot",
  "bald-macho-prepare",
  "bald-macho-reloc-target",
@@ -12726,6 +12732,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-macho-names-ahead"
+version = "1.0.0"
+dependencies = [
+ "bald-execution",
+ "bald-macho-ids",
+ "bald-macho-input",
+ "bald-macho-names",
+ "bald-par",
+ "bald-rayon",
+]
+
+[[package]]
 name = "bald-macho-order-file"
 version = "7.0.0"
 dependencies = [
@@ -12881,7 +12899,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-prepare"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-args-macho",
@@ -12903,6 +12921,7 @@ dependencies = [
  "bald-macho-live",
  "bald-macho-live-state",
  "bald-macho-names",
+ "bald-macho-names-ahead",
  "bald-macho-order-file",
  "bald-macho-profile-chain",
  "bald-macho-section-renames",
@@ -13076,6 +13095,7 @@ dependencies = [
  "bald-macho-patch-snapshot",
  "bald-macho-patch-snapshot-ahead",
  "bald-macho-types",
+ "bald-output-clone",
  "bald-output-side",
  "bald-par",
  "bald-performance-policy",

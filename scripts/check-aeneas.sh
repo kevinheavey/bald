@@ -426,6 +426,30 @@ source_ids() {
     extract source_id -impl-namespace -checks -namespace SourceId
 }
 
+# Read the lazy archive table, including its Bloom filter and the
+# equality predicate passed to hashbrown. Keep the candidate order open.
+archive_probe() {
+    frontend --start-from '{impl bald_resolve_names::KeyProbe for crate::LazyTable}::key' \
+        --include bald_resolve_names::KeyProbe \
+        --start-from crate::LazyTable::entry --start-from crate::EntryRef::key \
+        --include crate::LazyTable::probe --include crate::LazyTable::may_contain \
+        --include crate::LazyTable::bloom_slot --include crate::LazyEntry --include crate::EntryRef::new \
+        --include bald_resolve_types::same_name --include bald_resolve_lazy_buffers::NameOrdinal \
+        --start-from bald_resolve_lazy_buffers::NameOrdinal::new \
+        --start-from bald_resolve_lazy_buffers::NameOrdinal::with_flags \
+        --include bald_resolve_lazy_buffers::_::new --include bald_resolve_lazy_buffers::_::with_flags \
+        --include 'bald_resolve_lazy_buffers::_::key' \
+        --dest-file "$PWD/archive_probe.llbc" -- --locked -p bald-resolve-lazy-table --lib --no-default-features
+    mkdir -p ArchiveProbe
+    "$aeneas" -backend lean -all-computable -sequential -no-progress-bar \
+        -abort-on-error -split-files -impl-namespace -checks -namespace ArchiveProbe -no-name-hints \
+        -max-heartbeats 12000000 -max-recdepth 16384 -dest ArchiveProbe archive_probe.llbc
+    cp "$src"/ArchiveProbe/{TypesExternal,FunsExternal}.lean ArchiveProbe/
+    frontend --start-from crate::matching --start-from crate::use_partition --start-from crate::valid_partition \
+        --dest-file "$PWD/name_keys.llbc" -- --locked -p bald-resolve-name-keys --lib --no-default-features
+    extract name_keys -impl-namespace -checks -no-name-hints -namespace NameKeys
+}
+
 key_numbers() {
     frontend --start-from crate::occurrence_key --start-from crate::shard_offsets \
         --start-from bald_resolve_shard_state::LOCAL_MASK --include bald_resolve_shard_state::LOCAL_MASK \
@@ -493,12 +517,18 @@ contribution_placement() {
         --include bald_layout_merge_types::OutputSectionId --include 'bald_layout_merge_types::_::get' \
         --dest-file "$PWD/output_index.llbc" -- --locked --lib --no-default-features -p bald-layout-placement
     extract output_index -impl-namespace -checks -namespace OutputIndex
+    # Legacy constructors and destructors move by pointer width.
+    frontend --start-from 'crate::legacy::Array::offset' --include crate::legacy::Array \
+        --dest-file "$PWD/legacy_offset.llbc" -- --locked --lib --no-default-features -p bald-layout-placement
+    extract legacy_offset -impl-namespace -checks -namespace LegacyOffset
 }
 
 # The planner and serial assignment use the same local values. The
 # absolute case enters section_sym_value before touching deletion maps.
 local_assignment() {
-    frontend --start-from crate::value --start-from crate::ordinary_address --include crate::LocalLayout \
+    frontend --start-from crate::value --start-from crate::eager::visit --include crate::evaluate \
+        --include 'bald_input_types::_::resolved' --include 'bald_elf_abi::_::sym_type' \
+        --start-from crate::ordinary_address --include crate::LocalLayout \
         --start-from crate::eager::assign --start-from crate::eager::flags \
         --start-from crate::eager::single_flags --start-from crate::eager::single_values \
         --include crate::eager::SingleValues --include 'bald_input_types::_::ZERO' \
@@ -589,6 +619,7 @@ target_extract() (
     common_selection
     comdat_mask
     key_numbers
+    archive_probe
     source_ids
     occurrence_data
     local_assignment
@@ -603,7 +634,8 @@ target_check() (
         GlobalFast/{TypesExternal,Types,FunsExternal,Funs}
         Contribution OutputIndex LinkNativeAlign LinkNativeCursor LinkNativeGroup LinkNativeOutput
         LinkNativeRun LinkNativeLoads LinkNativeMap LinkNativeSections
-        LinkLocalLookup LinkLocalAbsolute LinkLocalRead LinkLocalPhysical LinkLocalTable LinkLocalFind
+        LinkLocalLookup LinkLocalAbsolute LinkLocalCases LinkLocalRead LinkLocalPhysical LinkLocalTable
+        LinkLocalCells LinkLocalFind LinkLocalVisit LinkLocalPrefix
         LinkSlotLookup LinkSlotMask LinkSlotRefines LinkSlotContext LinkSlotBase LinkSlotWrites LinkSlotArrays
         LinkSlotPrefix LinkSlotVisitor LinkSlotIter LinkSlotLoop LinkSlotRows LinkSlotSingle LinkSlotInput
         MarkHot MarkMask KeyNumbers LinkKeyRank LinkKeyLookup LinkKeyRebase LinkKeyChoice LinkKeyAccept LinkKeyRows
@@ -615,6 +647,8 @@ target_check() (
         LinkKeyPlan LinkKeyHome LinkKeyCoverage LinkKeyRanges
         LinkKeyItems LinkKeyLive LinkKeyDirectory LinkKeyGathered LinkKeyRoute
         LinkKeyCensus LinkKeyLimit LinkKeyGuards
+        ArchiveProbe/{TypesExternal,Types,FunsExternal,Funs}
+        LinkArchiveOrdinal LinkArchiveBloom LinkArchiveProbe LinkArchiveKey
         OccData/{TypesExternal,Types,FunsExternal,Funs} LinkOccLength LinkOccCheck LinkOccIdentity LinkOccWord LinkOccStore
         LinkScatterRows LinkScatterOffsets LinkScatterCounts LinkScatterStore LinkScatterWalk LinkScatterRanges
         LinkScatterMask LinkScatterSkip
@@ -633,7 +667,8 @@ target_check() (
         LinkBatchNumbering LinkBatchNative LinkBatchPartition
         LinkBatchOwners LinkBatchShared LinkBatchFields
         LinkBatchSizes LinkBatchStep
-        LinkBatchLoop LinkGlobalRow LinkGlobalAbsolute LinkGlobalGeneral LinkGlobalPlacement LinkGlobalSection
+        LegacyOffset LinkLegacyOffset LinkLegacyDecode LinkBatchLoop LinkLegacyCopy
+        LinkGlobalRow LinkGlobalAbsolute LinkGlobalGeneral LinkGlobalPlacement LinkGlobalSection
         LinkGlobalMetadata LinkGlobalFast LinkGlobalTable LinkGlobalAssign LinkBatchRefines LinkBatchShards
         LinkBatchInputs LinkBatchRouting LinkBatchPhysical LinkBatchLld LinkBatchHistory
         LinkBatchKindRows LinkBatchDeclarations LinkBatchNormalize LinkBatchKindWriters LinkBatchRetained LinkBatchGuard
@@ -658,7 +693,7 @@ target_check() (
         LinkDefiningGlobals LinkDefiningIds LinkDefiningUse LinkDefiningReader LinkDefiningImage
         LinkDefiningSite LinkDefiningLocal
         LinkDefiningGlobal LinkDefiningSupply LinkDefiningWriters LinkDefiningOutputs
-        LinkSlotInspect LinkSlotStatic
+        LinkSlotInspect LinkSlotStatic LinkLocalFlags
         LinkDefiningPlain LinkEagerFiles LinkEagerDefinition LinkEagerGlobals
         LinkEagerContext LinkEagerLive LinkEagerFile
         LinkEagerRows LinkEagerArrays LinkEagerInput
@@ -666,6 +701,10 @@ target_check() (
         LinkEagerOrigin LinkEagerAssignment LinkEagerSelect
         LinkEagerCorrect LinkEagerPhysical
         LinkEagerValues LinkEagerInstall LinkEagerBound
+        LinkEagerPlacement LinkEagerDirectory
+        LinkEagerDiscard LinkEagerPlaced
+        LinkArchiveRanges LinkArchiveBuild LinkArchiveQuery
+        LinkArchiveNames LinkArchiveImage NameKeys LinkArchivePolicy
         LinkBatchProofs)
     # Keep the staged proof sources and the checked module list in sync.
     # The translated crates and their adapters are already in place.
@@ -694,7 +733,7 @@ reference_model() (
     mkdir "$out/reference"
     cd "$v"
     PATH="$(dirname "$lean"):$PATH" LEAN_PATH="$out/reference" \
-        python3 "$root/scripts/compile-lean.py" --deps LinkReferenceProofs LinkHistoryOperands LinkHistorySections LinkPatchEvidence LinkPatchPredictBounds LinkRetainedHistory LinkGuardHistory LinkHistoryArchProofs
+        python3 "$root/scripts/compile-lean.py" --deps LinkReferenceProofs LinkHistoryOperands LinkHistorySections LinkPatchEvidence LinkPatchLaunch LinkRetainedHistory LinkGuardHistory LinkHistoryArchProofs
 )
 
 # Translate the complete validated field operation, including the
@@ -805,19 +844,27 @@ patch_cuts() (
 patch_windows() (
     mkdir "$out/windows"
     cd "$out/windows"
-    export LEAN_PATH="$PWD:$out/reference:$libs"
+    export LEAN_PATH="$PWD:$out/fields:$out/comparisons:$out/reference:$libs"
     frontend --start-from crate::split_piece --start-from crate::copy_total --start-from crate::enough_work \
         --dest-file "$PWD/patch_split.llbc" -- --locked -p bald-output-patch-windows --lib --no-default-features
     extract patch_split -impl-namespace -checks -namespace PatchSplit
     frontend --ullbc --dest-file "$PWD/bald_output_patch_windows.ullbc" \
         -- --locked -p bald-output-patch-windows --lib --no-default-features
     "$aeneas" -backend lean -lean-control -dest . \
-        -control-function "copy=bald_output_patch_windows::copy_window" -control-data copy \
+        -control-function 'copy=bald_output_patch_windows::copy_window' -control-data copy \
+        -control-function 'parallel=bald_output_patch_windows::parallel_windows' -control-data parallel \
+        -control-function 'size=parallel_windows::{impl * for *::{closure}<*>}::call_mut' -control-data size \
+        -control-function 'key=parallel_windows::{impl * for *::{closure#1}<*>}::call_mut' -control-data key \
+        -control-function 'overlap=parallel_windows::{impl * for *::{closure#2}<*>}::call_mut' -control-data overlap \
+        -control-function 'launch=parallel_windows::{impl * for *::{closure#3}<*>}::call' -control-data launch \
         bald_output_patch_windows.ullbc
     cp "$src"/LinkWindow*.lean .
     local modules=(PatchSplit LinkWindowBudget LinkWindowSplit
         Control_bald_output_patch_windows LinkWindowOperands LinkWindowControl
-        LinkWindowRefines LinkWindowHistory LinkWindowSchedule LinkWindowChecks)
+        LinkWindowRefines LinkWindowHistory LinkWindowSchedule LinkWindowChecks
+        LinkWindowVolume LinkWindowLocal LinkWindowAssembly LinkWindowExecution
+        LinkWindowDriverArgs LinkWindowDriverState LinkWindowDriverControl
+        LinkWindowDriverApply LinkWindowDriverChecks LinkWindowDecision)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
         echo "Unexpected declaration in the copy window refinement" >&2
         exit 1
@@ -827,9 +874,13 @@ patch_windows() (
     for thm in decoded byte requests_eq publication interleaving replay parallel_publication; do
         grep -Fxq "'LinkPatch.Extracted.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" windows.log
     done
-    for thm in total cutoff split; do
+    for thm in total cutoff split counted copy assemble applied dispatch complete; do
         grep -Fxq "'LinkPatch.Workers.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" windows.log
     done
+    for thm in exactInputs refuse overlap parallel; do
+        grep -Fxq "'LinkPatch.Driver.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" windows.log
+    done
+    grep -Fxq "'LinkPatch.Launch.execute' depends on axioms: [propext, Classical.choice, Quot.sound]" windows.log
     echo "Extracted Rust window copies agree with publication replay"
 )
 
@@ -944,8 +995,8 @@ reference_check() (
 reference_patches() {
     reference_model
     patch_fields
-    patch_windows
     patch_comparisons
+    patch_windows
     patch_cuts
 }
 

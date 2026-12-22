@@ -157,7 +157,15 @@ SECTIONS {
     struct.pack_into("<I", raw, section(raw, ".rela.text")+8, 127)
     Path("la-call30.o").write_bytes(raw)
     check("call30", ["--no-relax", "la-call30.o", far], external=False)
-    reject(args.ref, "distant LoongArch call pair", call, distant(entry, 1 << 38))
+    extreme = distant(entry, 1 << 38)
+    reject(args.ref, "distant LoongArch call pair", call, extreme)
+    for code, objfile in [(110, call), (127, "la-call30.o")]:
+        opts = ["--extend-branches", objfile, extreme]
+        image, s = check(f"extreme-{code}", opts, external=False)
+        pc = s["_start"]
+        require(word(image, pc) >> 25 == (15 if code == 110 else 14) and
+                word(image, pc+4) & 1023 == 33, "lost call-pair registers")
+        audit_damage(args.ref, opts, image, [at(image, pc+i) for i in (0, 4, 16, 20, 36)])
     raw[section(raw)+4] ^= 32
     Path("la-mismatch.o").write_bytes(raw)
     reject(args.ref, "matched JIRL", "la-mismatch.o", entry)
