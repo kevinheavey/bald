@@ -31,7 +31,7 @@ fn write(arch: Arch, base: u64, count: usize) -> Result<Vec<u8>, Elf32RangeError
     let mut out = vec![0xa5; 352];
     match arch {
         Arch::Riscv32 | Arch::Riscv64 => {
-            write_plt_riscv64(&mut ImageMut::new(&mut out), arch, symbols, &plt, &got, &rela)?;
+            write_plt_riscv64(&mut ImageMut::new(&mut out), arch, symbols, false, &plt, &got, &rela)?;
         }
         Arch::LoongArch32 | Arch::LoongArch64 => {
             write_plt_loongarch(&mut ImageMut::new(&mut out), arch, symbols, &plt, &got, &rela)?;

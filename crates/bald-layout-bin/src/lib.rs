@@ -553,6 +553,10 @@ pub fn bin_finish<'link>(
         ))
     } else if opts.arch.is_x86_family() {
         Some((bald_elf_types::GNU_PROPERTY_X86_FEATURE_1_AND, bald_elf_types::GNU_PROPERTY_X86_FEATURE_1_IBT))
+    } else if opts.arch.is_riscv() {
+        // Zicfilp's pads, unlabeled or by function signature: the PLT's
+        // `lpad 0` accepts any label.
+        Some((0xc000_0000, 1 | 4))
     } else {
         None
     };

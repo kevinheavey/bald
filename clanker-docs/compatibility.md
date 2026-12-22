@@ -1572,6 +1572,11 @@ See [AMDGPU validation and performance](amdgpu.md) for reproduction steps.
 - In a position-dependent GNU-mode executable, an undefined weak whose
   address code takes is zero in its GOT slot too, with no dynamic
   relocation (GNU ld PR 32983).
+- An output that keeps a Zicfilp landing-pad property has the psABI's landing
+  pad PLT and IFUNC stubs, as in LLD and newer GNU ld. LLD and GNU ld write it
+  for the unlabeled scheme only; bald does for function signatures too (its
+  `lpad 0` accepts any label). Like them, bald leaves lazy binding, which the
+  psABI rules out with this PLT, to `-z now` and the loader.
 - RELA dynamic relocation places are left zero, as GNU ld and mold do;
   `--apply-dynamic-relocs` writes link-time values.
 - Static images carry module ID 1 in a GD `tls_index` instead of `DTPMOD`.

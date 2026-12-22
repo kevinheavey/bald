@@ -115,6 +115,126 @@ fn feature_note(value: u32) -> String {
     )
 }
 
+/// The instruction words `source` assembles to.
+fn words(dir: &Path, name: &str, source: &str) -> Vec<u32> {
+    code(&assemble(dir, name, &format!(".option norvc\n{source}")), ".text")
+}
+
+/// The words of a section, from `readelf -x`'s file bytes.
+fn code(image: &Path, name: &str) -> Vec<u32> {
+    let file = image.with_extension("bin");
+    let dump = format!("--dump-section={name}={}", file.display());
+    let out = std::process::Command::new("llvm-objcopy").arg(dump).arg(image).arg("/dev/null").output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    std::fs::read(file).unwrap().as_chunks().0.iter().map(|&word| u32::from_le_bytes(word)).collect()
+}
+
+/// An image that promises Zicfilp's landing pads has the psABI's landing pad
+/// PLT, as LLD 23 and GNU ld write, and IFUNC stubs that open with a pad: the
+/// default ones fault where the pads are enforced. An image without the
+/// promise keeps the default PLT.
+#[test]
+fn landing_pad_property_selects_the_landing_pad_plt() {
+    let Some(ref dir) = setup() else { return };
+    if !available("llvm-objcopy") {
+        return;
+    }
+    assemble(dir, "lib", ".globl g, h\n.type g,@function\n.type h,@function\ng: ret\nh: ret\n");
+    let low = |word: u32| i64::from(word as i32 >> 20);
+    let high = |word: u32| i64::from((word & 0xffff_f000) as i32);
+    for ld in ["ld", "ld.lld"] {
+        linked(dir, ld, &["-shared", "lib.o", "-o", "lib.so"]);
+        for (bits, pads) in [(1, true), (3, true), (4, true), (2, false)] {
+            let source = format!("{}.text\n.globl _start\n_start: call g@plt\n call h@plt\n", feature_note(bits));
+            assemble(dir, "a", &source);
+            linked(dir, ld, &["-shared", "a.o", "lib.so", "-o", "out"]);
+            let image = dir.join("out");
+            let plt = code(&image, ".plt");
+            let (address, _) = section(&image, ".plt");
+            let (slots, _) = section(&image, ".got.plt");
+            let (upper, load) =
+                ((slots.wrapping_sub(address) as i64 + 0x800) >> 12, slots.wrapping_sub(address) & 0xfff);
+            let low12 = ((load as i64) << 52) >> 52;
+            let header = if pads {
+                format!(
+                    "auipc t3, {upper}\nsub t1, t1, t2\nld t2, {low12}(t3)\naddi t1, t1, -48\n\
+                     addi t0, t3, {low12}\nsrli t1, t1, 1\nld t0, 8(t0)\njr t2\n"
+                )
+            } else {
+                format!(
+                    "auipc t2, {upper}\nsub t1, t1, t3\nld t3, {low12}(t2)\naddi t1, t1, -44\n\
+                     addi t0, t2, {low12}\nsrli t1, t1, 1\nld t0, 8(t0)\njr t3\n"
+                )
+            };
+            assert_eq!(plt[..8], words(dir, "header", &header), "{ld} {bits}: PLT0");
+            let shape = if pads {
+                "auipc zero, 0\nauipc t2, 0\nld t2, 0(t2)\njalr t1, t2\n"
+            } else {
+                "auipc t3, 0\nld t3, 0(t3)\njalr t1, t3\nnop\n"
+            };
+            let shape = words(dir, "entry", shape);
+            assert_eq!(plt.len(), 16);
+            for (i, entry) in plt[8..].as_chunks::<4>().0.iter().enumerate() {
+                let at = usize::from(pads);
+                let mut masked = *entry;
+                masked[at] &= 0xfff;
+                masked[at + 1] &= 0xf_ffff;
+                assert_eq!(masked[..], shape, "{ld} {bits}: entry {i}");
+                let pc = address + 32 + 16 * i as u64 + 4 * at as u64;
+                let slot = pc.wrapping_add_signed(high(entry[at]) + low(entry[at + 1]));
+                assert_eq!(slot, slots + 16 + 8 * i as u64, "{ld} {bits}: entry {i}'s slot");
+            }
+            // The static image's IFUNC stub.
+            let source = format!(
+                "{}.text\n.globl _start, f\n.type f,@gnu_indirect_function\nf: ret\n_start: call f\n",
+                feature_note(bits)
+            );
+            assemble(dir, "s", &source);
+            linked(dir, ld, &["-static", "s.o", "-o", "static"]);
+            let image = dir.join("static");
+            let sections = tool("llvm-readelf", &["-S", "-W"], &image);
+            let name = if sections.contains(" .iplt ") { ".iplt" } else { ".plt" };
+            let stub = code(&image, name);
+            let stub = &stub[stub.len() - 4..];
+            assert_eq!(stub[0] == 0x17, pads, "{ld} {bits}: {stub:x?}");
+            assert_eq!(stub[3], shape[3], "{ld} {bits}: {stub:x?}");
+        }
+    }
+}
+
+/// The landing pad PLT binds lazily through its own PLT0 arithmetic: glibc
+/// finds each function by the offset PLT0 derives from the entry's return
+/// address. (A CPU without Zicfilp runs `lpad` as a no-op.)
+#[test]
+fn landing_pad_plt_binds_lazily() {
+    let Some(ref dir) = setup() else { return };
+    let libc = "/usr/riscv64-linux-gnu/lib/libc.so.6";
+    let Some(qemu) = ["qemu-riscv64-static", "qemu-riscv64"].into_iter().find(|qemu| available(qemu)) else { return };
+    if !Path::new(libc).exists() || !available("llvm-objcopy") {
+        return;
+    }
+    // Third in the PLT, `strlen` gives the length `write` and `_exit` use.
+    let source = format!(
+        "{}.text\n.globl _start\n_start:\n call getpid@plt\n call getuid@plt\n lla a0, text\n call strlen@plt\n\
+         mv s0, a0\n mv a2, a0\n li a0, 1\n lla a1, text\n call write@plt\n mv a0, s0\n call _exit@plt\n\
+         .section .rodata\ntext: .asciz \"bound\"\n",
+        feature_note(1)
+    );
+    llvm_mc_file(dir, "riscv64-linux-gnu", &["-mattr=+c,+d,-relax", "-target-abi=lp64d"], "a", &source);
+    for ld in ["ld", "ld.lld"] {
+        let interpreter = "/lib/ld-linux-riscv64-lp64d.so.1";
+        linked(dir, ld, &["-pie", "-z", "lazy", "-dynamic-linker", interpreter, "a.o", libc, "-o", "out"]);
+        assert_eq!(code(&dir.join("out"), ".plt")[8], 0x17, "{ld}: not the landing pad PLT");
+        let out = std::process::Command::new(qemu)
+            .args(["-L", "/usr/riscv64-linux-gnu"])
+            .arg(dir.join("out"))
+            .env_remove("LD_BIND_NOW")
+            .output()
+            .unwrap();
+        assert_eq!((out.status.code(), &out.stdout[..]), (Some(5), &b"bound"[..]), "{ld}: {out:?}");
+    }
+}
+
 /// `-z zicfiss=always` (LLD 23 sets `GNU_PROPERTY_RISCV_FEATURE_1_CFI_SS` in
 /// the merged `GNU_PROPERTY_RISCV_FEATURE_1_AND`, 1 -> 3) and `-z
 /// zicfiss-report=error` / `-z zicfilp-unlabeled-report=error` (LLD 23 fails:

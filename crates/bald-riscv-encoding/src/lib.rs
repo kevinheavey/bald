@@ -117,6 +117,33 @@ pub const fn patch_lo12_s(insn: u32, v: i64) -> u32 {
     (insn & 0x01ff_f07f) | (imm11_5 << 25) | (imm4_0 << 7)
 }
 
+/// A PLT entry `distance` bytes before the slot it loads. `pads` selects the
+/// psABI's landing pad style, for an image that promises Zicfilp's pads: the
+/// entry opens with one, and jumps through t2, which needs none at the
+/// target. An IPLT stub is the same code.
+#[inline]
+pub const fn plt_entry(distance: i64, rv32: bool, pads: bool) -> [u32; 4] {
+    if pads {
+        let distance = distance.wrapping_sub(PAD_SIZE as i64);
+        [
+            0x0000_0017,                                                          // lpad 0
+            patch_hi20(0x0000_0397, distance),                                    // auipc t2, %pcrel_hi(slot)
+            patch_lo12_i(if rv32 { 0x0003_a383 } else { 0x0003_b383 }, distance), // l[w|d] t2, %pcrel_lo(slot)(t2)
+            0x0003_8367,                                                          // jalr t1, t2
+        ]
+    } else {
+        [
+            patch_hi20(0x0000_0e17, distance), // auipc t3, %pcrel_hi(slot)
+            patch_lo12_i(if rv32 { 0x000e_2e03 } else { 0x000e_3e03 }, distance), // l[w|d] t3, %pcrel_lo(slot)(t3)
+            0x000e_0367,                       // jalr t1, t3
+            0x0000_0013,                       // nop
+        ]
+    }
+}
+
+/// The bytes of the `lpad` ahead of the `auipc` in a landing pad PLT entry.
+pub const PAD_SIZE: u64 = 4;
+
 /// Whether `count` 16-byte RV64 stubs reach their 8-byte slots with an
 /// `auipc` pair (±2 GiB). The displacement decreases by 8 per stub, so the
 /// two ends bound it. A single stub only has to reach the first slot.
