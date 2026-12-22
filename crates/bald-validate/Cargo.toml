@@ -10,6 +10,10 @@ rust-version.workspace = true
 [lints]
 workspace = true
 
+[features]
+default = ["native-zstd"]
+native-zstd = ["bald-validate-compression/native-zstd"]
+
 [dependencies]
 bald-validate-compression = { path = "../bald-validate-compression" }
 bald-validate-evidence = { path = "../bald-validate-evidence" }

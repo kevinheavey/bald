@@ -34,10 +34,13 @@ pub fn target_section(
         return Ok((None, absolute_section_number(prepared.order.len(), rtype)));
     };
     let out = prepared.canonical(out);
-    let offset = target
-        .rva
-        .checked_sub(prepared.outsecs[out.index()].rva)
-        .context("relocation target precedes its PE section")?;
+    let start = prepared.outsecs[out.index()].rva;
+    // A script can name an address before the first section it places, such as
+    // that of a section dropped as empty.
+    if target.rva < start && !prepared.script_outputs.is_empty() {
+        return Ok((None, absolute_section_number(prepared.order.len(), rtype)));
+    }
+    let offset = target.rva.checked_sub(start).context("relocation target precedes its PE section")?;
     let number = prepared.outsecs[out.index()].number();
     Ok((Some(offset), (number != 0).then_some(number)))
 }

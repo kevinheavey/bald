@@ -20,6 +20,9 @@ pub struct IncrState {
     /// A classic patch must refresh coalescing metadata when exports change.
     pub has_weak_exports: bool,
     pub has_weak_dylib_exports: bool,
+    /// One of those names is Rust's: an executable exports a strong
+    /// definition of it, but of no other mangled Rust name.
+    pub has_weak_rust_dylib_exports: bool,
     pub sections: Vec<SectionState>,
     pub globals: Vec<GlobalState>,
     pub imports: Vec<ImportState>,
@@ -153,7 +156,7 @@ pub struct AtomState {
     pub shared: bool,
 }
 
-const MAGIC: &[u8; 8] = b"BMOINCS2";
+const MAGIC: &[u8; 8] = b"BMOINCS3";
 /// A reference only dead-stripped atoms make, in an object's global refs.
 const DEAD_REF: u32 = 1 << 31;
 /// The XXH3-128 of everything before it ends the file.
@@ -390,7 +393,8 @@ impl IncrState {
             &(u64::from(has_weak_import_refs)
                 | (u64::from(self.has_weak_dylib_exports) << 1)
                 | (u64::from(self.has_weak_exports) << 2)
-                | (u64::from(has_lto_definitions) << 3))
+                | (u64::from(has_lto_definitions) << 3)
+                | (u64::from(self.has_weak_rust_dylib_exports) << 4))
                 .to_le_bytes(),
         );
         let mut at = HEADER as u64;
@@ -451,6 +455,7 @@ pub struct StateView<'a> {
     pub has_weak_import_refs: bool,
     pub has_weak_exports: bool,
     pub has_weak_dylib_exports: bool,
+    pub has_weak_rust_dylib_exports: bool,
     has_dead_import_refs: bool,
     bytes: &'a [u8],
     tables: [(&'a [u8], usize); TABLES - 1],
@@ -568,6 +573,7 @@ impl<'a> StateView<'a> {
             has_weak_import_refs: u64_at(bytes, 40) & 1 != 0,
             has_weak_exports: u64_at(bytes, 40) & 4 != 0,
             has_weak_dylib_exports: u64_at(bytes, 40) & 2 != 0,
+            has_weak_rust_dylib_exports: u64_at(bytes, 40) & 16 != 0,
             has_dead_import_refs: false,
             tables,
             selectors: selector_refs::Runs::parse(selectors)?,

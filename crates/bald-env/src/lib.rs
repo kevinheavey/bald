@@ -365,29 +365,29 @@ fn count(
     }
 }
 
-/// Windows: `BALD_LARGE_PAGES=0` disables large pages. Read without
+/// Windows: whether the variable `name` is exactly `0`. Read without
 /// allocating, since the allocator asks; [`check`] refuses any other value but `1`.
 #[cfg(windows)]
-pub fn large_pages_disabled() -> bool {
+fn is_zero(name: &str) -> bool {
     use windows_sys::Win32::System::Environment::GetEnvironmentVariableW;
+    let mut wide = [0u16; 32];
+    wide[..31].iter_mut().zip(name.bytes()).for_each(|(unit, byte)| *unit = byte.into());
     let mut setting = [0u16; 2];
-    // SAFETY: the name is a static NUL-terminated wide string and the buffer
-    // holds the two units passed.
-    let length = unsafe { GetEnvironmentVariableW(windows_sys::core::w!("BALD_LARGE_PAGES"), setting.as_mut_ptr(), 2) };
+    // SAFETY: `wide` ends in a zero, and the buffer holds the two units passed.
+    let length = unsafe { GetEnvironmentVariableW(wide.as_ptr(), setting.as_mut_ptr(), 2) };
     length == 1 && setting[0] == u16::from(b'0')
 }
 
-/// Windows: `BALD_INTERNAL_PREFAULT=0` stops the allocator faulting fresh memory
-/// in ahead of use. Read without allocating, as [`large_pages_disabled`].
+/// Windows: `BALD_LARGE_PAGES=0` disables large pages.
+#[cfg(windows)]
+pub fn large_pages_disabled() -> bool {
+    is_zero("BALD_LARGE_PAGES")
+}
+
+/// Windows: `BALD_INTERNAL_PREFAULT=0` stops the allocator faulting fresh memory in early.
 #[cfg(windows)]
 pub fn prefault_disabled() -> bool {
-    use windows_sys::Win32::System::Environment::GetEnvironmentVariableW;
-    let mut setting = [0u16; 2];
-    // SAFETY: the name is a static NUL-terminated wide string and the buffer
-    // holds the two units passed.
-    let length =
-        unsafe { GetEnvironmentVariableW(windows_sys::core::w!("BALD_INTERNAL_PREFAULT"), setting.as_mut_ptr(), 2) };
-    length == 1 && setting[0] == u16::from(b'0')
+    is_zero("BALD_INTERNAL_PREFAULT")
 }
 
 #[derive(Debug, Eq, PartialEq)]

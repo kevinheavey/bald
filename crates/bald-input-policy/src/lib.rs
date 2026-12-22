@@ -33,6 +33,36 @@ pub struct ParsePolicy {
     /// The archive-name table keys extraction resolved for each lazy
     /// member's global rows (see `bald_resolve_name_keys`).
     pub name_keys: bald_par::Mutex<NameKeys>,
+    /// The archive-name tables themselves: resolution probes the latest for
+    /// names no row key covers.
+    pub name_tables: Published,
+}
+
+/// Values of one type kept until this is dropped, the latest current.
+#[derive(Default)]
+pub struct Published {
+    value: bald_par::Once<Box<dyn std::any::Any + Send + Sync>>,
+    newer: bald_par::Once<Box<Published>>,
+}
+
+impl Published {
+    pub fn publish<T: Send + Sync + 'static>(&self, value: T) -> &T {
+        let mut slot = self;
+        let mut value: Box<dyn std::any::Any + Send + Sync> = Box::new(value);
+        while let Err(refused) = slot.value.set(value) {
+            value = refused;
+            slot = slot.newer.get_or_init(Box::default);
+        }
+        slot.value.get().and_then(|value| value.downcast_ref()).expect("the slot was just set")
+    }
+
+    pub fn latest<T: 'static>(&self) -> Option<&T> {
+        let mut slot = self;
+        while let Some(newer) = slot.newer.get().filter(|newer| newer.value.get().is_some()) {
+            slot = newer;
+        }
+        slot.value.get()?.downcast_ref()
+    }
 }
 
 /// Archive-name table keys by member: each member's global metadata
@@ -41,9 +71,6 @@ pub struct ParsePolicy {
 /// one table whose keys stay below `key_bound`.
 #[derive(Default)]
 pub struct NameKeys {
-    /// The address of the archive-name table itself, retained in link
-    /// storage, or zero: resolution probes it for names no row key covers.
-    pub table: usize,
     pub key_bound: usize,
     pub members: std::collections::HashMap<usize, (usize, usize)>,
 }

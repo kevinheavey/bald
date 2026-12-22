@@ -30,8 +30,7 @@ fn override_sections<'link>(
     for (index, edit) in edits {
         contents.insert(index as u32, edit);
     }
-    // SAFETY: dropping the map does not read its borrowed section contents.
-    object.decompressed = Some(unsafe { storage.retain_borrowed(contents) });
+    object.decompressed = Some(contents.retain(storage));
 }
 
 /// Discard allocated COMMON after GC has selected the live references. The

@@ -12,6 +12,7 @@ fn recorded(referenced: bool) -> Vec<u8> {
             object_bytes: 0,
             has_weak_exports: false,
             has_weak_dylib_exports: false,
+            has_weak_rust_dylib_exports: false,
             sections: Vec::new(),
             globals: vec![GlobalState { name: "_ir".into(), addr: 0, definer: None, flags: GlobalState::LTO }],
             imports: Vec::new(),

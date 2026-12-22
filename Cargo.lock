@@ -15751,7 +15751,6 @@ dependencies = [
  "bald-retained-build-id",
  "bald-test-support-par",
  "libc",
- "memmap2",
  "tempfile",
 ]
 
@@ -24020,6 +24019,7 @@ dependencies = [
  "memchr",
  "miniz_oxide",
  "ruzstd",
+ "zstd-safe",
 ]
 
 [[package]]

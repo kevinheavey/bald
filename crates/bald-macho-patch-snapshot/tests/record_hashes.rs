@@ -54,6 +54,7 @@ fn snapshots_hash_derived_and_folded_bytes_and_retain_incremental_member_digests
                         optional_dylibs: Vec::new(),
                         has_weak_exports: false,
                         has_weak_dylib_exports: false,
+                        has_weak_rust_dylib_exports: false,
                         names: Default::default(),
                         object_names: {
                             let mut names = bald_macho_names::ObjectNamesBuilder::with_capacity(1, 0);

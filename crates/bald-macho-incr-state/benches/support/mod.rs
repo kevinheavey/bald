@@ -117,6 +117,7 @@ fn fixture(count: usize, width: usize, mode: &str) -> IncrState {
         object_bytes: count as u64 * 4096,
         has_weak_exports: false,
         has_weak_dylib_exports: true,
+        has_weak_rust_dylib_exports: true,
         sections: vec![SectionState {
             segname: "__TEXT".into(),
             sectname: "__text".into(),

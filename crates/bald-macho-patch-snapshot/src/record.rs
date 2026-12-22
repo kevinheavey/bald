@@ -19,12 +19,11 @@ pub struct PatchSource<'link> {
     pub folds: Folds,
     /// Each output section's file offset, by output section index.
     pub section_offsets: Vec<u64>,
-    /// What an `--incremental` image's state also reads.
     pub unsigned_hashes: Vec<[u8; 32]>,
     pub incremental: Option<IncrementalSource<'link>>,
 }
 
-/// Additional layout and symbol state for an incremental link.
+/// What an `--incremental` image's state also reads of the link.
 pub struct IncrementalSource<'link> {
     pub island_growth: FxHashMap<AtomId, u64>,
     pub lto_facts: bald_macho_core::LtoFacts,
@@ -33,6 +32,7 @@ pub struct IncrementalSource<'link> {
     pub dead_strip: bool,
     pub optional_dylibs: Vec<u32>,
     pub has_weak_dylib_exports: bool,
+    pub has_weak_rust_dylib_exports: bool,
     pub names: bald_macho_names::NameTable<'link>,
     pub object_names: bald_macho_names::ObjectNames,
     pub globals: FxHashMap<bald_macho_names::NameId, bald_macho_core::Def>,

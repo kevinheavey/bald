@@ -151,23 +151,30 @@ pub fn lld_version<const GNU_COMPATIBLE: bool>() -> String {
 
 /// Replace only the first percent, preserving native paths on every platform.
 pub fn map_path(path: &Path, output: &Path) -> PathBuf {
-    let bytes = path.as_os_str().as_encoded_bytes();
-    let Some(at) = bytes.iter().position(|&b| b == b'%') else {
-        return path.to_path_buf();
-    };
     #[cfg(unix)]
-    let (prefix, suffix) = {
+    let (mut name, suffix) = {
         use std::os::unix::ffi::OsStrExt;
-        (OsStr::from_bytes(&bytes[..at]), OsStr::from_bytes(&bytes[at + 1..]))
+        let bytes = path.as_os_str().as_bytes();
+        let Some(at) = bytes.iter().position(|&b| b == b'%') else {
+            return path.to_path_buf();
+        };
+        (OsStr::from_bytes(&bytes[..at]).to_os_string(), OsStr::from_bytes(&bytes[at + 1..]))
     };
-    #[cfg(not(unix))]
-    // SAFETY: the two halves of the native path meet an ASCII delimiter.
-    let (prefix, suffix) = unsafe {
-        (OsStr::from_encoded_bytes_unchecked(&bytes[..at]), OsStr::from_encoded_bytes_unchecked(&bytes[at + 1..]))
+    #[cfg(windows)]
+    let (mut name, suffix) = {
+        use std::os::windows::ffi::{OsStrExt, OsStringExt};
+        let units: Vec<u16> = path.as_os_str().encode_wide().collect();
+        let Some(at) = units.iter().position(|&unit| unit == u16::from(b'%')) else {
+            return path.to_path_buf();
+        };
+        (std::ffi::OsString::from_wide(&units[..at]), std::ffi::OsString::from_wide(&units[at + 1..]))
     };
-    let mut name = prefix.to_os_string();
     name.push(output.as_os_str());
-    name.push(if suffix.is_empty() { OsStr::new(".map") } else { suffix });
+    if suffix.is_empty() {
+        name.push(".map");
+    } else {
+        name.push(suffix);
+    }
     name.into()
 }
 

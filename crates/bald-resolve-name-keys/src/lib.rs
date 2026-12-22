@@ -9,17 +9,14 @@ use bald_resolve_lazy_table::{EntryRef, LazyTable};
 const _: [(); std::mem::size_of::<usize>()] = [(); std::mem::size_of::<Option<EntryRef<'_>>>()];
 const _: [(); std::mem::align_of::<usize>()] = [(); std::mem::align_of::<Option<EntryRef<'_>>>()];
 
-/// Publish the final selection's table, which `storage` retains, in place
+/// Publish the final selection's table, which `storage` keeps, in place
 /// of anything published before.
 pub fn publish_table(storage: &LinkStorage, table: LazyTable) -> &LazyTable {
-    let table = storage.retain(table);
-    let address = std::ptr::from_ref(table) as usize;
     storage.with_name_keys(|keys| {
         keys.members.clear();
         keys.key_bound = 0;
-        keys.table = address;
     });
-    table
+    storage.name_tables().publish(table)
 }
 
 /// An extraction's table: the link's once published, else its own.
@@ -45,10 +42,7 @@ pub fn keep(storage: &LinkStorage, table: LazyTable, publish: bool) -> Kept<'_> 
 
 /// The published table, if any.
 pub fn table(storage: &LinkStorage) -> Option<&LazyTable> {
-    let address = storage.with_name_keys(|keys| keys.table);
-    // SAFETY: `publish_table` stored the address of a table `storage`
-    // retains for as long as it lives.
-    (address != 0).then(|| unsafe { &*(address as *const LazyTable) })
+    storage.name_tables().latest()
 }
 
 /// Keep one table's resolved member rows for the link and publish each

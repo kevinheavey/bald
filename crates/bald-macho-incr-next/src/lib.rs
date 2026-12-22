@@ -190,6 +190,7 @@ pub fn next_state(
         optional_dylibs: state.optional_dylibs().collect(),
         has_weak_exports: state.has_weak_exports,
         has_weak_dylib_exports: state.has_weak_dylib_exports,
+        has_weak_rust_dylib_exports: state.has_weak_rust_dylib_exports,
         uuid,
         strings_used,
         object_bytes: state.object_bytes,

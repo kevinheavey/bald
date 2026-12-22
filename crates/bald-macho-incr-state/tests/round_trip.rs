@@ -13,6 +13,7 @@ fn states_round_trip_and_reject_truncation() {
         object_bytes: 0,
         has_weak_exports: true,
         has_weak_dylib_exports: true,
+        has_weak_rust_dylib_exports: true,
         sections: vec![SectionState {
             segname: "__TEXT".into(),
             sectname: "__text".into(),

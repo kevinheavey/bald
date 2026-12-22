@@ -802,6 +802,34 @@ fn patches_do_not_export_rust_names() {
     assert!(defined_externals(&out).iter().any(|(name, _)| name.contains("helper")));
 }
 
+/// A strong definition with a mangled Rust name is exported where a dylib
+/// exports a weak one, for dyld to call it from the dylib too. Patches left
+/// one out that an edit made public.
+#[test]
+fn patches_export_rust_names_that_override_a_dylibs() {
+    let Some(p) = Project::new() else { return };
+    let declaration = "int shared(void) __asm__(\"__RNvCs1_4unit6shared\"); int provided(void);\n\
+        int keep(void) { return provided(); }";
+    let provider = p.object(
+        "provider.c",
+        "__attribute__((weak)) int shared(void) __asm__(\"__RNvCs1_4unit6shared\");\n\
+         int shared(void) { return 0; }\nint provided(void) { return shared(); }",
+    );
+    let lib = p.t.dylib_ok("libprovider.dylib", &[&provider]);
+    let main = p.object("main.c", MAIN);
+    let offset_o = p.object("offset.c", &offset(2));
+    let unit = |add: u32, extra: &str| p.object("scale.c", &format!("{declaration}\n{extra}\n{}", scale(add)));
+    let hidden = "__attribute__((visibility(\"hidden\"))) int shared(void) { return 1; }";
+    link_incremental(&p, &[&main, &unit(1, hidden), &offset_o, &lib], true);
+    p.settle();
+    let public = "int shared(void) { return 1; }\n\
+        int other(void) __asm__(\"__RNvCs1_4unit5other\");\nint other(void) { return 3; }";
+    let out = p.expect_patch(&[&main, &unit(5, public), &offset_o, &lib], true);
+    let names: Vec<String> = exports(&out).into_iter().map(|(name, _)| name).collect();
+    assert!(names.iter().any(|name| name.contains("6shared")), "{names:?}");
+    assert!(!names.iter().any(|name| name.contains("5other")), "{names:?}");
+}
+
 /// A patch that rewrites an atom in place with its pointers elsewhere must
 /// still chain the unchanged pointers on its page: walking the chain over the
 /// new bytes once lost them, and dyld never fixed them. The tables are
@@ -1592,6 +1620,25 @@ fn incremental_patches_select_archive_members_as_a_full_link() {
     let x3 = p.rebuild("x3.c", "int f3(int x) { return x + 3; }\nint f1(int x) { return x + 333; }\n");
     let lib = p.archive("libx.a", &[&x3, &x1(2), &unneeded]);
     p.expect_no_patch(&[&main, &lib], true);
+}
+
+/// A member loaded for its tentative definition stays out once nothing
+/// refers to that: the state records no definer for one, and a patch once
+/// kept the member and exported its names.
+#[test]
+fn a_patch_does_not_keep_a_member_loaded_for_a_lost_common() {
+    let Some(p) = Project::new() else { return };
+    let member = p.t.cc("common.s", ".text\n.globl _extra\n_extra: ret\n.comm _shared,4,2\n.subsections_via_symbols\n");
+    let lib = p.archive("libcommon.a", &[&member]);
+    let main = |body: &str| p.object("main.c", &format!("extern int shared;\nint main(void) {{ {body} }}\n"));
+    link_incremental(&p, &[&main("return shared;"), &lib], true);
+    p.settle();
+    let out = p.expect_patch(&[&main("return shared + 1;"), &lib], true);
+    assert!(exports(&out).iter().any(|(name, _)| name == "_extra"));
+    p.settle();
+    let out = p.expect_no_patch(&[&main("return 1;"), &lib], true);
+    let names = exports(&out);
+    assert!(!names.iter().any(|(name, _)| name == "_extra" || name == "_shared"), "{names:?}");
 }
 
 /// An absolute symbol whose value changes: other objects hold the old value
@@ -2586,14 +2633,16 @@ fn binds_weakly(path: &Path) -> bool {
 #[test]
 fn incremental_first_reference_to_exported_weak_definition_coalesces() {
     let Some(p) = Project::new() else { return };
-    let anchor = p.object("weak-anchor.c", "int anchor=1;");
-    let defs = "__attribute__((weak)) int value=7; __attribute__((weak)) int target(void){return 7;}";
+    let anchor = p.object("weak-anchor.c", "int anchor=1; void _tlv_bootstrap(void){}");
+    let defs = "__attribute__((weak)) int value=7; __attribute__((weak)) int target(void){return 7;} \
+        __attribute__((weak)) __thread int local=7;";
     for chained in [false, true] {
         for separate in [false, true] {
             for (label, body) in [
                 ("got", "int get(void){return value;}"),
                 ("call", "int get(void){return target();}"),
                 ("pointer", "int *pointer=&value; int get(void){return *pointer;}"),
+                ("tlv", "int get(void){return local;}"),
             ] {
                 let key = format!("first-weak-{chained}-{separate}-{label}");
                 let definition = p.object(&format!("{key}-def.c"), defs);
@@ -2614,7 +2663,7 @@ fn incremental_first_reference_to_exported_weak_definition_coalesces() {
                 let source = |body: &str| {
                     format!(
                         "extern int anchor; {} {body}",
-                        if separate { "extern int value; int target(void);" } else { defs }
+                        if separate { "extern int value; int target(void); extern __thread int local;" } else { defs }
                     )
                 };
                 let object = p.object(&format!("{key}.c"), &source("int get(void){return anchor;}"));
@@ -2634,7 +2683,7 @@ fn incremental_first_reference_to_exported_weak_definition_coalesces() {
                 };
                 let initial_fixups = fixups(&initial);
                 assert!(
-                    !initial_fixups.contains("_value") && !initial_fixups.contains("_target"),
+                    !["_value", "_target", "_local"].iter().any(|name| initial_fixups.contains(name)),
                     "fixture already binds weakly: {initial_fixups}"
                 );
                 let object = p.rebuild(&format!("{key}.c"), &source(body));
@@ -2646,7 +2695,11 @@ fn incremental_first_reference_to_exported_weak_definition_coalesces() {
                     binds_weakly(&fresh),
                     "{key}: cached link misses first weak binding:\n{stats}"
                 );
-                let symbol = if label == "call" { "_target" } else { "_value" };
+                let symbol = match label {
+                    "call" => "_target",
+                    "tlv" => "_local",
+                    _ => "_value",
+                };
                 let fresh_fixups = fixups(&fresh);
                 let cached_fixups = fixups(&cached);
                 assert!(fresh_fixups.contains(symbol), "fresh link must bind {symbol}: {fresh_fixups}");
@@ -2655,6 +2708,14 @@ fn incremental_first_reference_to_exported_weak_definition_coalesces() {
                     fresh_fixups.matches(symbol).count(),
                     "{key}: cached binding differs: {cached_fixups}"
                 );
+                // A later edit must not read past the slot dyld now binds.
+                if label == "tlv" {
+                    let object = p.rebuild(&format!("{key}.c"), &source("int get(void){return local+1;}"));
+                    let (cached, _) = link(&object, true);
+                    let (fresh, _) = link(&object, false);
+                    let loads = |image: &Path| objdump(&["-d", "--no-show-raw-insn"], image).matches("ldr").count();
+                    assert_eq!(loads(&cached), loads(&fresh), "{key}: the edit skips the bound slot");
+                }
                 if separate && label == "got" {
                     let object = p.rebuild(&format!("{key}.c"), &source("int get(void){return value+1;}"));
                     let (_, stats) = link(&object, true);

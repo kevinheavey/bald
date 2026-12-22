@@ -324,15 +324,13 @@ fn once<'d, D: AsRef<[u8]>>(
     // would have selected that member. Parsing every archive again to find
     // so read gigabytes of Debug libraries' member headers.
     if !selection_proven && (pull::needed(par, &state, &objects, &given_up) || !new_references.is_empty()) {
-        maps.extend(state.archives.iter().map(|(path, _)| {
-            if changed.contains_key(path) {
-                return None;
-            }
-            let file = std::fs::File::open(path).ok()?;
-            // SAFETY: a read-only map of an input the relink cache proved
-            // unchanged; the patch only reads it.
-            unsafe { memmap2::Mmap::map(&file) }.ok()
-        }));
+        maps.extend(
+            state.archives.iter().map(
+                |(path, _)| {
+                    if changed.contains_key(path) { None } else { pull::provide::map(path) }
+                },
+            ),
+        );
         // Their own paths: `pull_all` adds to `state`.
         let paths: Vec<(String, [u8; 16])> = state.archives.clone();
         let reads: Vec<(&str, &[u8])> = (paths.iter().zip(&maps))

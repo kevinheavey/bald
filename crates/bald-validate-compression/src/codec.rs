@@ -72,22 +72,20 @@ impl Codec {
     }
 
     /// Only the keep-or-shrink decision depends on encoder size. Count
-    /// independent 256 KiB blocks without constructing a second ELF image.
+    /// frames without constructing a second ELF image.
     pub(super) fn shrinks(self, data: &[u8]) -> Result<bool, ReadError> {
         use miniz_oxide::deflate::core::{
             CompressorOxide, TDEFLFlush, TDEFLStatus, compress_to_output, create_comp_flags_from_zip_params,
         };
         let mut bytes = 24 + if matches!(self, Self::Zlib) { 6 } else { 0 };
-        let mut blocks = data.chunks(256 << 10);
+        let single = matches!(self, Self::Zstd) && data.len() <= 2 << 20;
+        let mut blocks = data.chunks(if single { 2 << 20 } else { 256 << 10 });
         while let Some(block) = blocks.next() {
             if bytes >= data.len() {
                 return Ok(false);
             }
             match self {
-                Self::Zstd => {
-                    bytes +=
-                        ruzstd::encoding::compress_to_vec(block, ruzstd::encoding::CompressionLevel::Fastest).len();
-                }
+                Self::Zstd => bytes += zstd_size(block, single)?,
                 Self::Zlib => {
                     let mut state = CompressorOxide::new(create_comp_flags_from_zip_params(1, -15, 0));
                     let end = if blocks.len() == 0 { TDEFLFlush::Finish } else { TDEFLFlush::Sync };
@@ -103,6 +101,29 @@ impl Codec {
         }
         Ok(bytes < data.len())
     }
+}
+
+// Measure only raw sections. The Rust reader below checks all compressed output.
+fn zstd_size(block: &[u8], single: bool) -> Result<usize, ReadError> {
+    #[cfg(all(feature = "native-zstd", target_os = "linux", target_env = "gnu"))]
+    if single || block.len() >= 131_072 {
+        use zstd_safe::CParameter::{ChecksumFlag, CompressionLevel, ContentSizeFlag, WindowLog};
+        let window = WindowLog(if single { 21 } else { 17 });
+        let unsupported = || ReadError::Unsupported("cannot measure native zstd".into());
+        let mut encoder = zstd_safe::CCtx::try_create().ok_or_else(unsupported)?;
+        for param in [CompressionLevel(1), ContentSizeFlag(single), window, ChecksumFlag(true)] {
+            encoder.set_parameter(param).map_err(|_| unsupported())?;
+        }
+        let mut buffer = Vec::with_capacity(zstd_safe::compress_bound(block.len()));
+        return encoder.compress2(&mut buffer, block).map_err(|_| unsupported());
+    }
+    // The Rust encoder's one-byte window is replaced by a 1, 2 or 4 byte size.
+    let extra = match (single, block.len()) {
+        (false, _) | (true, ..=255) => 0,
+        (true, ..=65_791) => 1,
+        _ => 3,
+    };
+    Ok(ruzstd::encoding::compress_to_vec(block, ruzstd::encoding::CompressionLevel::Fastest).len() + extra)
 }
 
 fn zstd(mut stream: &[u8], mut data: &mut [u8]) -> bool {

@@ -21,6 +21,7 @@ pub fn state(uuid: [u8; 16]) -> IncrState {
         object_bytes: 0,
         has_weak_exports: false,
         has_weak_dylib_exports: false,
+        has_weak_rust_dylib_exports: false,
         sections: Vec::new(),
         imports: Vec::new(),
         local_got: Vec::new(),

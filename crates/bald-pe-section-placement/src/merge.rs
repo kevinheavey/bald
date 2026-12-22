@@ -2,7 +2,10 @@ use anyhow::{Context, Result, ensure};
 use bald_coff::CoffObject;
 use bald_coff_directive_option::DirectiveOption;
 use bald_coff_types::{IMAGE_SCN_CNT_CODE, IMAGE_SCN_CNT_INITIALIZED_DATA, IMAGE_SCN_CNT_UNINITIALIZED_DATA};
-use bald_pe_section_plan::{DefaultMerges, SectionPlan, attributes::Overrides};
+use bald_pe_section_plan::{
+    DefaultMerges, SectionPlan,
+    attributes::{Overrides, standard_characteristics},
+};
 use bald_pe_write_plan::OutSec;
 use bald_pe_write_types::OutputSectionId;
 use rayon::prelude::*;
@@ -94,7 +97,9 @@ pub(super) fn apply<'a>(
         // These standard outputs have canonical permissions even if their
         // only contents arrive through a default merge. Follow user chains
         // before reserving them, so /merge:.rdata=X carries the tables too.
-        for (name, chars) in [(b".rdata".as_slice(), 0x4000_0040), (b".data", 0xc000_0040)] {
+        // `.data` goes first, as in lld-link, so a new section that both
+        // merge into is writable.
+        for (name, chars) in [(b".data".as_slice(), 0xc000_0040), (b".rdata", 0x4000_0040)] {
             let mut target = name;
             let mut steps = 0;
             while let Some(&next) = rules.get(target) {
@@ -107,6 +112,7 @@ pub(super) fn apply<'a>(
             }
             if !plan.out_index.contains_key(target) {
                 let id = OutputSectionId::from_usize_unchecked(plan.outsecs.len());
+                let chars = standard_characteristics(target).unwrap_or(chars);
                 plan.outsecs.push(OutSec::unplaced(target, chars, 1, 0, false));
                 plan.out_index.insert(target, id);
             }

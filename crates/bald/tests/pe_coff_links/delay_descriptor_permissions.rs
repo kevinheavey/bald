@@ -156,3 +156,41 @@ fn delay_handle_and_iat_permissions_follow_the_last_writable_contributor() {
         }
     }
 }
+
+/// `/merge:.data=.ro /merge:.rdata=.ro` makes one new section of both, which
+/// has to stay writable; `/merge:.data=.rdata` keeps `.rdata` read-only.
+#[test]
+fn data_and_rdata_merged_into_a_new_section_stay_writable() {
+    let Some(t) = P::with_tools_quiet() else { return };
+    let object = t.cc_target(
+        "x86_64-windows-msvc",
+        "entry.c",
+        "extern const int constant[2]; const int constant[2]={3,4};\nint variable=5;\n\
+         int entry(void){variable+=constant[1];return variable;}\n",
+    );
+    for (merges, expected) in [
+        (&["/merge:.data=.ro", "/merge:.rdata=.ro"][..], &[(&b".ro"[..], true)][..]),
+        (&["/merge:.rdata=.ro", "/merge:.data=.ro"], &[(&b".ro"[..], true)]),
+        (&["/merge:.rdata=.ro"], &[(&b".data"[..], true), (&b".ro"[..], false)]),
+        (&["/merge:.data=.rdata"], &[(&b".rdata"[..], false)]),
+        (&["/merge:.rdata=.data"], &[(&b".data"[..], true)]),
+    ] {
+        for reference in [true, false] {
+            let image = t.path("out.exe");
+            let mut command = if reference { reference_lld(Flavor::LldLink) } else { t.as_lld_link() };
+            command
+                .args(["/nodefaultlib", "/entry:entry", "/subsystem:console", "/opt:noref"])
+                .args(merges)
+                .arg(&object)
+                .path_arg("/out", &image);
+            run(&mut command);
+            let image = Image::read(&image);
+            let mut found: Vec<_> = (image.sections.iter())
+                .map(|s| (s.name.as_slice(), s.characteristics & 0x8000_0000 != 0))
+                .filter(|(name, _)| matches!(*name, b".ro" | b".data" | b".rdata"))
+                .collect();
+            found.sort_unstable();
+            assert_eq!(found, expected, "{merges:?} reference={reference}");
+        }
+    }
+}

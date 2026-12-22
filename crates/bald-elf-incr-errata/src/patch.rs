@@ -117,12 +117,7 @@ pub fn prepare(
         {
             return None;
         }
-        let file = bald_input_cache_io::open_regular::<false>(cache.output_path()?).ok()?;
-        // SAFETY: the native proof established the output generation; this view is read-only.
-        let image = unsafe { memmap2::Mmap::map(&file) }.ok()?;
-        if !matches!(image.get(18..20)?, [183, 0] | [0, 183]) {
-            return None;
-        }
+        let image = crate::view::output(cache)?;
         let mut works = Vec::new();
         for file in &plan.output.files {
             if file.secs.is_empty() {

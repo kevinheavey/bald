@@ -186,6 +186,8 @@ pub fn link<'link>(
         .chain(opts.loader_weak_exports.iter().map(Vec::as_slice))
         .collect();
     let has_weak_dylib_exports = !dylib_weak_exports.is_empty();
+    let has_weak_rust_dylib_exports =
+        opts.header.incremental && dylib_weak_exports.iter().any(|name| bald_macho_exports::is_rust_name(name));
     let weak_inputs = WeakDefinitionInputs {
         objects: &objects,
         globals: &globals,
@@ -743,6 +745,7 @@ pub fn link<'link>(
             dead_strip: args.dead_strip,
             optional_dylibs,
             has_weak_dylib_exports,
+            has_weak_rust_dylib_exports,
             names: std::mem::take(&mut names),
             object_names,
             globals: std::mem::take(&mut globals),

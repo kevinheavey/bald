@@ -161,7 +161,10 @@ pub fn run<'a, const STRICT: bool>(
                     let Some(id) = p.script_outputs[command_index] else {
                         continue;
                     };
-                    if !live[id.index()] {
+                    // A section the image drops as empty that assigns
+                    // something still moves dot to its address, as in GNU ld.
+                    let dropped = !live[id.index()];
+                    if dropped && !output.body.iter().any(|body| matches!(body, SecCommand::Assign(_))) {
                         continue;
                     }
                     let section = &p.outsecs[id.index()];
@@ -172,17 +175,18 @@ pub fn run<'a, const STRICT: bool>(
                         .as_ref()
                         .map(|e| bald_script_expr::eval(e, &env))
                         .transpose()?
-                        .unwrap_or(section.align);
+                        .unwrap_or(if dropped { 1 } else { section.align });
                     ensure!(alignment.is_power_of_two(), "invalid PE script alignment");
                     let value = output.addr.as_ref().map(|e| bald_script_expr::eval(e, &env)).transpose()?;
+                    let minimum = if dropped { 1 } else { p.sect_align };
                     let address = if repeated {
                         opts.image.base + section.rva
                     } else if let Some(value) = value {
-                        bald_pe_script_plan::environment::align(value, p.sect_align)?
+                        bald_pe_script_plan::environment::align(value, minimum.max(alignment))?
                     } else {
                         bald_pe_script_plan::environment::align(
                             if script.default_precedes { dot.max(image_dot) } else { dot },
-                            p.sect_align.max(alignment),
+                            minimum.max(alignment),
                         )?
                     };
                     if !repeated {
@@ -365,7 +369,15 @@ pub fn run<'a, const STRICT: bool>(
                     if p.common_out == Some(id) {
                         size = size.max(p.common_spans.iter().map(|(o, s)| o + s).max().unwrap_or(0));
                     }
-                    program.sizes.insert(id, (size, alignment));
+                    if dropped {
+                        ensure!(
+                            size == 0,
+                            "PE script section {} is empty only until symbols move",
+                            String::from_utf8_lossy(&section.name)
+                        );
+                    } else {
+                        program.sizes.insert(id, (size, alignment));
+                    }
                     cursors.insert(id, cursor);
                     dot = if repeated { dot.max(address + size) } else { address + size };
                     current = Some(id);
@@ -443,8 +455,20 @@ fn assign<'a>(
             None
         }
     };
-    program.assignments.push(Assignment { name: a.name.as_bytes(), value, out, provide: a.provide });
+    let placed = out.and_then(|out| in_image(env, out, value));
+    program.assignments.push(Assignment { name: a.name.as_bytes(), value, out: placed, provide: a.provide });
     Ok(Some(Value { value, out }))
+}
+/// `out`, or if the image drops it as empty, the section before `value`, else
+/// the first one after it.
+fn in_image(env: &Environment<'_, '_>, out: OutputSectionId, value: u64) -> Option<OutputSectionId> {
+    let order = &env.prepared.order;
+    if order.contains(&out) {
+        return Some(out);
+    }
+    let start = |id: &&OutputSectionId| env.base + env.prepared.outsecs[id.index()].rva;
+    let before = order.iter().filter(|id| start(id) <= value).max_by_key(start);
+    before.or_else(|| order.iter().min_by_key(start)).copied()
 }
 fn padding(program: &mut Program<'_>, out: OutputSectionId, start: u64, end: u64, fill: &[u8]) {
     if end > start && !fill.is_empty() {

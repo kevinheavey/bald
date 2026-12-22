@@ -216,7 +216,8 @@ fn find(
     })
 }
 
-fn map(path: &str) -> Option<memmap2::Mmap> {
+/// A read-only map of an input the relink cache proved unchanged.
+pub fn map(path: &str) -> Option<memmap2::Mmap> {
     let file = std::fs::File::open(path).ok()?;
     // SAFETY: a read-only map of an input the relink cache proved
     // unchanged; the patch only reads it.
