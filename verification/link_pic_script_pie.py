@@ -81,6 +81,66 @@ def dynamic_views(raw, requested):
     raise AssertionError("unmapped .dynamic")
 
 
+def permuted_slots(ref, command, common, image, without_tables, section):
+    # The two load displacements end at offsets 7 and 14. Exchange
+    # both slots and adjust the uses. RELR describes the same addresses,
+    # and the script constrains the range without fixing the key order.
+    obj = assemble("pie-two-slots", SOURCE.replace("mov ptr(%rip),%rax",
+                   "mov ptr@GOTPCREL(%rip),%rdx\n        mov (%rdx),%rax"))
+    flags = [*common[:-1], obj]
+    args = ["-static-pie", *flags]
+    run(*command, "--hash-style=both", "-o", image, *flags)
+    raw = image.read_bytes()
+    verify(ref, args, image, raw, without_tables)
+    base, pos, size = section(raw, ".got")
+    start = symbols(image)["_start"][0]
+    require(size == 16, "expected two GOT slots")
+    moved = bytearray(raw)
+    first, second = struct.unpack_from("<QQ", raw, pos)
+    require(first != second, "shared distinct targets")
+    struct.pack_into("<QQ", moved, pos, second, first)
+    for end in (7, 14):
+        use = at(raw, start+end-4)
+        delta, = struct.unpack_from("<i", raw, use)
+        slot = start+end+delta
+        require(slot in (base, base+8), "GOT use out of range")
+        struct.pack_into("<i", moved, use, delta + (8 if slot == base else -8))
+    image.write_bytes(moved)
+    verify(ref, args, image, moved, without_tables)
+    moved[pos:pos+8] = raw[pos:pos+8]
+    image.write_bytes(moved)
+    verify(ref, args, image, moved, without_tables, reject=True)
+
+
+def verify_generated(ref, args, image, raw, without_tables, script, layout, split):
+    # Leave every input and dynamic field intact and change a single
+    # script request. Both audits must notice even after stripping.
+    reloc = ".rela.dyn" if split else ".relr.dyn"
+    for name, edit in [
+        (".dynstr 0x420000 :", ".dynstr 0x421000 :"),
+        (".dynstr 0x420000 :", ".dynstr 0x420000 : AT(0x520000)"),
+        (".dynsym :", ".dynsym 0x421000 :"),
+        (".hash :", ".hash 0x422000 :"),
+        (".gnu.hash :", ".gnu.hash 0x423000 :"),
+        (reloc + " :", reloc + " 0x424000 :"),
+        (".got 0x440000 :", ".got 0x441000 :"),
+        (".got 0x440000 :", ".got 0x440000 : AT(0x540000)"),
+        (".got.plt :", ".got.plt 0x442000 :"),
+    ]:
+        require(layout.count("  " + name) == 1, ("missing generated selector", name))
+        script.write_text(layout.replace("  " + name, "  " + edit))
+        verify(ref, args, image, raw, without_tables, reject=True)
+    script.write_text(layout)
+    [plt] = named_sections(raw, ".got.plt")
+    off, = struct.unpack_from("<Q", raw, plt+24)
+    for pos in (off, off+8, off+16):
+        bad = bytearray(raw)
+        bad[pos] ^= 1
+        image.write_bytes(bad)
+        verify(ref, args, image, bad, without_tables, reject=True)
+    image.write_bytes(raw)
+
+
 def check_script_pie(ref, others, at_bias, section, without_tables):
     obj = assemble("pie-script", SOURCE)
     script = Path("script-pie.ld")
@@ -100,8 +160,9 @@ def check_script_pie(ref, others, at_bias, section, without_tables):
             # The PIC audit checks the initial word as well as the
             # relocation. Ask LLD to materialize explicit addends too.
             flags = ["--apply-dynamic-relocs"] if tool == lld else []
-            run(tool, *flags, "-static", "-pie", "--no-dynamic-linker", "--build-id=none", "-e", "_start",
-                "-z", "norelro", "-o", image, *common)
+            command = [tool, *flags, "-static", "-pie", "--no-dynamic-linker", "--build-id=none",
+                       "-e", "_start", "-z", "norelro"]
+            run(*command, "--hash-style=both", "-o", image, *common)
             raw = image.read_bytes()
             require(symbols(image)["item"][0] == 0x430000, "scripted external data")
             view, load, _ = dynamic_views(raw, rom)
@@ -110,6 +171,7 @@ def check_script_pie(ref, others, at_bias, section, without_tables):
             # GNU ld can produce ET_EXEC at a fixed virtual address.
             if struct.unpack_from("<H", raw, 16)[0] == 3:
                 verify(ref, opts, image, raw, without_tables)
+                verify_generated(ref, opts, image, raw, without_tables, script, layout, split)
                 for pos in (gap, view+24, load+24):
                     bad = bytearray(raw)
                     bad[pos] ^= 1
@@ -128,6 +190,21 @@ def check_script_pie(ref, others, at_bias, section, without_tables):
                         verify(ref, opts, image, raw, without_tables, reject=True)
                     script.write_text(layout)
                 external += 1
+                if not split:
+                    permuted_slots(ref, command, common, Path(f"external-pie-slots-{i}"),
+                                   without_tables, section)
+                    external += 1
+                    # LLD can retain an empty .got while Bald omits it.
+                    # Check the adjacent tables with each hash format.
+                    relaxed = ["--relax", *common[1:]]
+                    for style in ("gnu", "sysv"):
+                        other = Path(f"external-pie-empty-{i}-{style}")
+                        run(*command, "--hash-style="+style, "-o", other, *relaxed)
+                        data = other.read_bytes()
+                        require(all(struct.unpack_from("<Q", data, sh+32)[0] == 0
+                                    for sh in named_sections(data, ".got")), "unrelaxed GOT")
+                        verify(ref, ["-static-pie", *relaxed], other, data, without_tables)
+                        external += 1
         for flag in ("--no-relax", "--relax"):
             src = layout.replace("\n}", REPORT + "\n}")
             script.write_text(src)

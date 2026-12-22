@@ -8,11 +8,6 @@ open LinkObjects LinkLayout Relr.Elf
 
 variable {j : Job} {b : ByteArray} {x : Placement} {relax pack stripped : Bool}
 
-theorem pie_script (ok : pie j b relax pack stripped = .ok x) : ScriptMapping j b relax := by
-  obtain ⟨_,_,more⟩ := bind_read ok
-  obtain ⟨_,script,_⟩ := bind_read more
-  exact of_decide_eq_true ((Bool.and_eq_true ..).mp (checked script)).2
-
 theorem pie_loaded (ok : pie j b relax pack stripped = .ok x) :
     PieMapping j b x relax ∧
       ∃ fs e, relativeWords j x relax pack = .ok fs ∧ Relr.Elf.parse b = .ok e ∧
@@ -32,6 +27,23 @@ theorem pie_loaded (ok : pie j b relax pack stripped = .ok x) :
   cases parsed : Relr.Elf.parse b with
   | error => simp [verifyRelative,parsed] at valid
   | ok e => exact ⟨fs,e,spec,rfl,relative_correct valid parsed⟩
+
+theorem pie_script (ok : pie j b relax pack stripped = .ok x) : ScriptMapping j b x relax :=
+  (pie_loaded ok).1.2.2.2.1.2
+
+/-- A scripted external audit must recover a complete placement for
+the tables selected by the script. Section headers are optional. -/
+theorem pie_tables {src : String} (script : j.options.script = some src)
+    (ok : pie j b relax pack stripped = .ok x) :
+    ∃ empty rows, Tables.read j b x relax src empty = .ok rows ∧ Tables.Placed j b x rows := by
+  have h := pie_script ok
+  unfold ScriptMapping at h
+  rw [script] at h
+  obtain ⟨empty,_,rows,read,done⟩ := h
+  refine ⟨empty,rows,?_,done⟩
+  cases e : Tables.read j b x relax src empty with
+  | error _ => simp [e,Except.toOption] at read
+  | ok _ => simpa [e,Except.toOption] using read
 
 theorem pie_slot (ok : pie j b relax pack stripped = .ok x) {k : Key}
     (member : k ∈ gotKeys j relax) {e : Parsed} (parsed : Relr.Elf.parse b = .ok e)

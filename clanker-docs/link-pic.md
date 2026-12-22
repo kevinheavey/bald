@@ -196,6 +196,21 @@ An [external PIE](../verification/LinkPicAuditPie.lean)
 can start at the user entry instead. Its audit checks the script at the
 observed header size, including load addresses and fill bytes.
 
+The [external table reader](../verification/LinkPicScriptTables.lean)
+reconstructs each selected table from the dynamic tags, hash table
+dimensions and observed GOT uses. A GOT can order keys differently,
+but it must cover the dense range of recovered slots. A selected
+`.got.plt` must contain the address of the dynamic directory and two
+zero words. Relaxing the last GOT access can leave an empty `.got`
+in LLD or remove it entirely in Bald. Either choice must reproduce
+the actual addresses of the other tables. Both audits use the same
+placement, load and fill checks on those tables and the original
+contributions. Moving just the `.dynstr`, `.got` or relocation table
+in the script invalidates an old image even after stripping.
+The tests exchange two slots in a packed PIE and update both
+PC-relative displacements. The same RELR sites still work. Restoring
+just one of the slot values causes both audits to reject the image.
+
 The [tests](../verification/link_pic_script_pie.py) exercise both
 audits with Bald and LLD. LLD needs `--apply-dynamic-relocs` to
 initialize explicit RELA words. GNU ld can produce an ET_EXEC at fixed
