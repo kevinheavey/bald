@@ -1,0 +1,259 @@
+import MachoLinkReadCommands
+import MachoLinkReadYaml
+import Std.Data.HashSet.Basic
+
+/-! Text stubs, which stand for dylibs when linking. Versions 1 to 4 are
+YAML and version 5 is JSON. All are read into a `Stub`, and the names for
+one target are then chosen in one place. -/
+namespace MachoLink
+open CoreLink Read Yaml
+
+/-- What a library is needed for. -/
+structure Wanted where
+  arch : Arch
+  /-- PLATFORM_*. -/
+  platform : Nat
+  deriving DecidableEq, Repr, Inhabited
+
+namespace Read
+
+/-- An architecture as spelled in a stub, and a platform. -/
+abbrev Slice := String × Nat
+
+/-- Something in a stub that holds for some targets, or for all. -/
+structure For (α : Type) where
+  targets : Option (List Slice)
+  items : List α
+
+/-- The description of one library, for every target. -/
+structure Stub where
+  installName : String
+  current : Nat
+  compatibility : Nat
+  /-- With the oldest system version, if the stub has one. -/
+  targets : List (Slice × Nat)
+  exports : List (For LibraryExport) := []
+  reexports : List (For String) := []
+  runpaths : List (For String) := []
+  clients : List (For String) := []
+  umbrella : List (For String) := []
+
+def platformNames := [
+  ("macos",1),("macosx",1),("ios",2),("tvos",3),("watchos",4),("bridgeos",5),("maccatalyst",6),("iosmac",6),
+  ("ios-simulator",7),("tvos-simulator",8),("watchos-simulator",9),("driverkit",10),("xros",11),("visionos",11),
+  ("xros-simulator",12),("visionos-simulator",12)]
+
+/-- A target such as `arm64-ios-simulator`. Unknown platforms are kept as
+zero, which nothing asks for. -/
+def readTarget (s : String) : Result Slice := do
+  let arch :: rest := s.splitOn "-" | throw "missing target"
+  require (!arch.isEmpty && !rest.isEmpty) s!"invalid target {s}"
+  let platform := String.intercalate "-" rest
+  let number := (platform.toList.drop 1).dropLast
+  if platform == "<"++String.ofList number++">" then return (arch,(String.ofList number).toNat?.getD 0)
+  return (arch,(platformNames.lookup platform).getD 0)
+
+/-- A version such as 1.2.3, packed as in LC_ID_DYLIB. -/
+def readVersion (s : String) : Result Nat := do
+  let some parts := (s.splitOn ".").mapM (·.toNat?) | throw s!"invalid version {s}"
+  let part := (parts[·]?.getD 0)
+  require (parts.length ≤ 3 && part 0 < 2^16 && part 1 < 2^8 && part 2 < 2^8) s!"invalid version {s}"
+  return part 0*2^16+part 1*2^8+part 2
+
+def version (n : Node) (key : String) : Result Nat :=
+  match n.get? key with
+  | none => return 0x10000
+  | some v => do readVersion (← v.string key)
+
+/-- Every name that a set of symbols defines. The runtime names of
+Objective-C classes and variables are built from what the source calls them. -/
+def names (n : Node) (weak : String) (objc : String → String) : Result (List LibraryExport) := do
+  let plain ← (["symbols","global"].mapM n.strings)
+  let threads ← (["thread-local-symbols","thread_local"].mapM n.strings)
+  let classes ← (["objc-classes","objc_class"].mapM n.strings)
+  let types ← (["objc-eh-types","objc_eh_type"].mapM n.strings)
+  let variables ← (["objc-ivars","objc_ivar"].mapM n.strings)
+  let build := fun prefix_ (found : List (List String)) => found.flatten.map fun s => prefix_++objc s
+  return (plain.flatten++build "_OBJC_CLASS_$_" classes++build "_OBJC_METACLASS_$_" classes++
+      build "_OBJC_EHTYPE_$_" types++build "_OBJC_IVAR_$_" variables).map (⟨·,false,false⟩)++
+    (← n.strings weak).map (⟨·,true,false⟩)++threads.flatten.map (⟨·,false,true⟩)
+
+/-- An unknown key could change what the stub means. -/
+def known (n : Node) (allowed : List String) : Result Unit := do
+  for key in ← n.keys do require (allowed.contains key) s!"unknown key {key}"
+
+/-- Versions 1 to 3 list architectures, and one platform for the whole file. -/
+def readOld (v : Nat) (n : Node) : Result Stub := do
+  known n (["archs","platform","install-name","current-version","compatibility-version","exports","objc-constraint"]++
+    (if v ≥ 2 then ["uuids","flags","parent-umbrella","undefineds"] else [])++
+    (if v ≤ 2 then ["swift-version"] else ["swift-abi-version"]))
+  let some platform := n.get? "platform" | throw "missing platform"
+  let platform ← platform.string "platform"
+  let platforms ← match platform with
+    | "zippered" => pure [1,6]
+    | _ => match platformNames.lookup platform with
+      | some id => pure [id]
+      | none => throw s!"unknown platform {platform}"
+  let targets := fun (n : Node) => do
+    let archs ← n.strings "archs"
+    return archs.flatMap fun arch => platforms.map fun p =>
+      -- These versions never name simulators, which only these architectures used.
+      (arch,if ["i386","x86_64"].contains arch && 2 ≤ p && p ≤ 4 then p+5 else p)
+  -- The first versions put the underscore of C names before Objective-C names.
+  let objc := fun (s : String) => if v ≤ 2 && s.startsWith "_" then String.ofList (s.toList.drop 1) else s
+  let clients := if v == 1 then "allowed-clients" else "allowable-clients"
+  let mut exports := []
+  let mut reexports := []
+  let mut allowed := []
+  for e in ← n.items "exports" do
+    known e (["archs","re-exports",clients,"symbols","objc-classes","objc-ivars","weak-def-symbols",
+      "thread-local-symbols"]++(if v == 3 then ["objc-eh-types"] else []))
+    let slices ← targets e
+    exports := ⟨some slices,← names e "weak-def-symbols" objc⟩ :: exports
+    reexports := ⟨some slices,← e.strings "re-exports"⟩ :: reexports
+    allowed := ⟨some slices,← e.strings clients⟩ :: allowed
+  let some install := n.get? "install-name" | throw "missing install-name"
+  let umbrella ← match n.get? "parent-umbrella" with
+    | some u => pure [⟨none,[← u.string "parent-umbrella"]⟩]
+    | none => pure []
+  return {
+    installName := ← install.string "install-name", current := ← version n "current-version"
+    compatibility := ← version n "compatibility-version", targets := (← targets n).map (·,0)
+    exports := exports.reverse, reexports := reexports.reverse, clients := allowed.reverse, umbrella }
+
+def readTargets (n : Node) : Result (Option (List Slice)) := do
+  if (n.get? "targets").isNone then return none
+  return some (← (← n.strings "targets").mapM readTarget)
+
+/-- The entries of one list, each with the targets it is for. -/
+def entries (n : Node) (key items : String) (allowed : List String) : Result (List (For String)) := do
+  (← n.items key).mapM fun e => do
+    unless allowed.isEmpty do known e allowed
+    return ⟨← readTargets e,← e.strings items⟩
+
+/-- Version 4 gives each entry its targets. -/
+def readFour (n : Node) : Result Stub := do
+  known n ["tbd-version","targets","uuids","flags","install-name","current-version","compatibility-version",
+    "swift-abi-version","parent-umbrella","allowable-clients","reexported-libraries","exports","reexports","undefineds"]
+  let exports ← (← ["exports","reexports"].mapM n.items).flatten.mapM fun e => do
+    known e ["targets","symbols","objc-classes","objc-eh-types","objc-ivars","weak-symbols","thread-local-symbols"]
+    return ⟨← readTargets e,← names e "weak-symbols" id⟩
+  let some install := n.get? "install-name" | throw "missing install-name"
+  let some targets ← readTargets n | throw "missing targets"
+  let umbrella ← (← n.items "parent-umbrella").mapM fun e => do
+    known e ["targets","umbrella"]
+    let some u := e.get? "umbrella" | throw "missing umbrella"
+    return ⟨← readTargets e,[← u.string "umbrella"]⟩
+  return {
+    installName := ← install.string "install-name", current := ← version n "current-version"
+    compatibility := ← version n "compatibility-version", targets := targets.map (·,0), exports, umbrella
+    reexports := ← entries n "reexported-libraries" "libraries" ["targets","libraries"]
+    clients := ← entries n "allowable-clients" "clients" ["targets","clients"] }
+
+/-- Version 5 allows keys that are not known, and says what holds for every
+target by leaving the targets out. -/
+def readFive (n : Node) : Result Stub := do
+  let first := fun key item => do
+    let some e := (← n.items key).head? | return none
+    let some v := e.get? item | return none
+    return some (← v.string item)
+  let version := fun key => do
+    match ← first key "version" with
+    | some v => readVersion v
+    | none => return 0x10000
+  let some installName ← first "install_names" "name" | throw "missing install name"
+  let targets ← (← n.items "target_info").mapM fun e => do
+    let some t := e.get? "target" | throw "missing target"
+    let minimum ← match e.get? "min_deployment" with
+      | some v => readVersion (← v.string "min_deployment")
+      | none => pure 0
+    return (← readTarget (← t.string "target"),minimum)
+  let exports ← (← ["exported_symbols","reexported_symbols"].mapM n.items).flatten.mapM fun e => do
+    let sets := ["data","text"].filterMap e.get?
+    return ⟨← readTargets e,(← sets.mapM (names · "weak" id)).flatten⟩
+  let umbrella ← (← n.items "parent_umbrellas").mapM fun e => do
+    let some u := e.get? "umbrella" | throw "missing umbrella"
+    return ⟨← readTargets e,[← u.string "umbrella"]⟩
+  return {
+    installName, current := ← version "current_versions", compatibility := ← version "compatibility_versions"
+    targets, exports, umbrella, reexports := ← entries n "reexported_libraries" "names" []
+    runpaths := ← entries n "rpaths" "paths" [], clients := ← entries n "allowable_clients" "clients" [] }
+
+/-- These libraries serve programs for platforms that they do not list. -/
+def anyPlatform : List String := [
+  "/usr/lib/system/libsystem_kernel.dylib","/usr/lib/system/libsystem_platform.dylib",
+  "/usr/lib/system/libsystem_pthread.dylib"]
+
+/-- The architectures whose names a program can use. LLD lets those of one
+family stand in for each other, name by name. -/
+def family : Arch → List String
+  | .x64 => ["x86_64","x86_64h"]
+  | .arm64 | .arm64e => ["arm64","arm64e","arm64e.x1"]
+
+/-- Everything that holds for a slice that `wanted` accepts. -/
+def pick (wanted : Slice → Bool) (xs : List (For α)) : List α :=
+  (xs.filter fun x => x.targets.all (·.any wanted)).flatMap (·.items)
+
+/-- The items without repeats, which entries for several architectures cause. -/
+def distinct [BEq α] [Hashable α] (xs : List α) : List α := Id.run do
+  let mut seen : Std.HashSet α := {}
+  let mut out := []
+  for x in xs do
+    if !seen.contains x then
+      seen := seen.insert x
+      out := x :: out
+  return out.reverse
+
+/-- What a stub says about one target, if it has it. -/
+def Stub.choose (path : String) (want : Wanted) (s : Stub) : Option Library :=
+  let runs := fun (t : Slice) =>
+    (family want.arch).contains t.1 && (t.2 == want.platform || anyPlatform.contains s.installName)
+  let mine := s.targets.filter (runs ·.1)
+  if mine.isEmpty then none
+  else
+    let versions := (s.targets.filter ((family want.arch).contains ·.1.1)).map fun t => (t.1.2,t.2)
+    some {
+      path, installName := s.installName, current := s.current, compatibility := s.compatibility
+      platforms := (distinct versions).map fun (id,minimum) => ⟨id,minimum,0⟩
+      exports := (distinct (pick runs s.exports)).toArray, reexports := distinct (pick runs s.reexports)
+      runpaths := distinct (pick runs s.runpaths), clients := distinct (pick runs s.clients)
+      umbrella := (pick runs s.umbrella).head?, deadStrippable := false }
+
+def readStubs (b : ByteArray) : Result (List Stub) := do
+  if ascii b (stopSpace b) == '{' then
+    let root ← readJson b
+    let some (.text "5") := root.get? "tapi_tbd_version" | throw "expected version 5 of a JSON stub"
+    let some main := root.get? "main_library" | throw "missing main_library"
+    (main :: (← root.items "libraries")).mapM readFive
+  else
+    (← readDocuments b).mapM fun (tag,n) => do
+      match tag with
+      | "" | "!tapi-tbd-v1" => readOld 1 n
+      | "!tapi-tbd-v2" => readOld 2 n
+      | "!tapi-tbd-v3" => readOld 3 n
+      | "!tapi-tbd" =>
+        let some (.text "4") := n.get? "tbd-version" | throw "expected version 4 of a stub"
+        readFour n
+      | _ => throw s!"unknown kind of stub {tag}"
+where
+  stopSpace (b : ByteArray) : Nat := Id.run do
+    for i in [:b.size] do
+      if !(ascii b i).isWhitespace then return i
+    return b.size
+
+/-- Whether a file looks like a stub: JSON, a comment or a YAML document. -/
+def isStub (b : ByteArray) : Bool :=
+  let c := ascii b (readStubs.stopSpace b)
+  c == '{' || c == '#' || spell (b.extract 0 3) == "---"
+
+end Read
+
+/-- The library that a `.tbd` file describes, followed by the libraries
+that later documents describe for the same target. -/
+def Library.readStub (path : String) (want : Wanted) (b : ByteArray) : Result (Array Library) := label path do
+  let main :: others ← readStubs b | throw "empty stub"
+  let some main := main.choose path want
+    | throw s!"{main.installName} is not for {archName want.arch} on platform {want.platform}"
+  return #[main]++(others.filterMap (·.choose path want)).toArray
+
+end MachoLink

@@ -288,9 +288,10 @@ checks them against a specification. A theorem says that every successful
 link passed. The limits at the top of this document apply here too. LLD is
 the reference: `lld-link` and `ld.lld` for PE, `wasm-ld` and `ld64.lld`.
 
-**Now:** apart from the [PE reader](link-pe.md) and the [checker for PE runtime
-tables](pe-runtime.md), only shared types exist, in `CoreLink.lean`, `PeLink*.lean`,
-`WasmLink*.lean` and `MachoLink*.lean` under `verification/`. The input types
+**Now:** the [PE reader](link-pe.md), the [checker for PE runtime
+tables](pe-runtime.md) and the [Mach-O reader](macho-link.md) are finished. For
+the rest, only shared types exist, in `CoreLink.lean`, `PeLink*.lean`,
+`WasmLink*.lean` and `MachoLink*.lean` under `verification/`. The other input types
 were tried on 2026-12-22 with throwaway readers on Clang 18 objects: PE for
 x64, ARM64 and i386, Mach-O for arm64 and x86-64, and wasm32 and wasm64.
 Counts of sections, symbols and relocations matched LLVM's tools. The
@@ -395,7 +396,7 @@ runner, so 31 should prepare tests that run there in one command.
 
 | Stream | Owns | Work | Done when |
 | --- | --- | --- | --- |
-| 26 Reader | `MachoLinkInput`, `MachoLinkRead*` | Objects, atoms, dylibs, `.tbd` files and universal files | It reads Clang and Rust objects and hand-written `.tbd` files, agreeing with `llvm-readobj` |
+| 26 Reader | `MachoLinkInput`, `MachoLinkRead*` | Finished: [what it reads](macho-link.md#reading-files) | |
 | 27 Image checker | `MachoLinkView`, `MachoLinkImage*` | Load commands, segments, chained fixups, older dyld opcodes, export trie, symbol table | As 15 |
 | 28 Runtime checker | `MachoLinkRuntime*` | **Finished.** [A proved check](macho-runtime.md) of compact unwind, `__eh_frame`, thread-locals, function starts and the code signature. It takes dyld's pointers from 27 | As 15, including every page hash |
 | 29 Relocations | `MachoLinkReloc*` | Formula and encoding of each type on arm64 and x86-64, with paired records and GOT relaxation | As 17 |
