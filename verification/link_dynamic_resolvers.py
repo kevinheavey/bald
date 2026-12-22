@@ -65,8 +65,10 @@ use_beta: jmp beta@PLT
 """
 
 
-def trace(ref, path, args, *, sites=(), fuel=32, failure=None):
+def trace(ref, path, args, *, sites=(), fuel=32, cache=True, failure=None):
     flags = [v for p in sites for v in ("--bind-site", str(p))]
+    if not cache:
+        flags.insert(0, "--bind-not")
     text = run(ref, "--check-resolvers", path, str(fuel), *flags, *args, failure=failure)
     if failure:
         require(not text, "unexpected partial history")
@@ -90,11 +92,12 @@ def observe(directory, sequence):
     client = ct.CDLL(str(path), mode=os.RTLD_LAZY)
     table = slots(path)
     count = ct.c_uint64.in_dll(provider, "counter")
-    for name in sequence:
-        require(getattr(client, "use_"+name)() in (41, 42), name)
-    result = {str(p): ct.c_uint64.from_address(bias(client)+p).value-bias(provider)
-              for p in table.values()}
-    print(json.dumps([count.value, result]))
+    actual = [getattr(client, "use_"+name)() for name in sequence]
+    caller, owner = bias(client), bias(provider)
+    # With LD_BIND_NOT the delayed words keep pointing into the caller.
+    # Keep the raw addresses for independent comparison on the test side.
+    words = {str(p): ct.c_uint64.from_address(caller+p).value for p in table.values()}
+    print(json.dumps([count.value, actual, caller, owner, words]))
 
 
 def resolver_rows(ref, tools):
@@ -122,28 +125,46 @@ def resolver_rows(ref, tools):
             pointer = table[1, "alpha"]
             for order in (["beta", "alpha", "alpha", "beta"], ["alpha", "beta", "alpha"]):
                 requests = [table[7, x] for x in order] if mode == "lazy" else []
-                rows = trace(ref, path, args, sites=requests)
-                count, words = json.loads(run(sys.executable, __file__, directory.resolve(), *order))
-                require(count == len(table) and len(rows) == (1+len(order) if requests else count), rows)
-                seen = set()
-                for kind, site, pc, v, published in rows:
-                    expected = "eager" if site == pointer or not requests else "cached" if site in seen else "lazy"
-                    require((kind, pc, published) == (expected, resolver, words[str(site)]+origin), (rows, words))
-                    require(v in (origin+syms["even"], origin+syms["odd"]), rows)
-                    require(v+(7 if site == pointer else 0) == published, rows)
-                    seen.add(site)
-                require(seen == set(table.values()), rows)
-                if requests:
-                    require([r[1] for r in rows[1:]] == requests, rows)
+                for cache in (True, False):
+                    rows = trace(ref, path, args, sites=requests, cache=cache)
+                    policy = [] if cache else ["LD_BIND_NOT=1"]
+                    observed = run("env", "-u", "LD_BIND_NOW", "-u", "LD_BIND_NOT", *policy,
+                                   sys.executable, __file__, directory.resolve(), *order)
+                    count, actual, client, owner, words = json.loads(observed)
+                    expected_count = 1+len(order) if requests and not cache else len(table)
+                    require(count == expected_count and len(rows) == (1+len(order) if requests else count),
+                            (rows, count))
+                    seen = set()
+                    for kind, site, pc, v, published in rows:
+                        if site == pointer or not requests:
+                            expected = "eager"
+                        elif not cache:
+                            expected = "uncached"
+                        else:
+                            expected = "cached" if site in seen else "lazy"
+                        require((kind, pc) == (expected, resolver), rows)
+                        require(v in (origin+syms["even"], origin+syms["odd"]), rows)
+                        if expected == "uncached":
+                            require(published == words[str(site)]-client, (rows, words))
+                        else:
+                            require(published == words[str(site)]-owner+origin, (rows, words))
+                            require(v+(7 if site == pointer else 0) == published, rows)
+                        seen.add(site)
+                    require(seen == set(table.values()), rows)
+                    if requests:
+                        require([r[1] for r in rows[1:]] == requests, rows)
+                        expected = [41 if r[3] == origin+syms["odd"] else 42 for r in rows[1:]]
+                        require(actual == expected, (rows, actual))
             # Prepending one more DSO changes both the requesting sites
             # and provider addresses. Demand the same group transitively.
             outer = directory/("outer-"+mode+".so")
             obj2 = assemble("outer", ".text\n.globl outer\nouter: jmp use_alpha@PLT")
             opts = ["-shared", "-soname", outer.name, obj2, path, "--runtime", provider]
             link(ref, outer, opts)
-            expected = [(k, s+origin, a+origin, v+origin, w+origin)
-                        for k, s, a, v, w in trace(ref, path, args)]
-            require(trace(ref, outer, opts) == expected, "transitive resolver history changed")
+            for cache in (True, False):
+                expected = [(k, s+origin, a+origin, v+origin, w+origin)
+                            for k, s, a, v, w in trace(ref, path, args, cache=cache)]
+                require(trace(ref, outer, opts, cache=cache) == expected, "transitive resolver history changed")
             trace(ref, path, args, sites=[pointer], failure="expected a delayed IFUNC site")
             trace(ref, path, args, fuel=1, failure="incomplete eager resolver execution")
             path.unlink()
@@ -181,7 +202,8 @@ chosen:
             trace(ref, out, args, failure=error)
     trace(ref, out, args, fuel=0, failure="incomplete lazy resolver execution")
     trace(ref, out, args, sites=["bad"], failure="expected a decimal IFUNC site")
-    trace(ref, out, args, sites=[0], failure="expected a delayed IFUNC site")
+    for cache in (True, False):
+        trace(ref, out, args, sites=[0], cache=cache, failure="expected a delayed IFUNC site")
     trace(ref, lib, ["-shared", "-soname", lib.name, "bad-resolver.o"], failure="expected a resolver invocation")
 
 
