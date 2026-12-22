@@ -694,7 +694,7 @@ reference_model() (
     mkdir "$out/reference"
     cd "$v"
     PATH="$(dirname "$lean"):$PATH" LEAN_PATH="$out/reference" \
-        python3 "$root/scripts/compile-lean.py" --deps LinkReferenceProofs LinkHistoryOperands LinkHistorySections LinkPatchEvidence LinkPatchPredictBounds LinkRetainedHistory LinkGuardHistory LinkHistoryArchProofs
+        python3 "$root/scripts/compile-lean.py" --deps LinkReferenceProofs LinkHistoryOperands LinkHistorySections LinkPatchEvidence LinkPatchPredictBounds LinkPatchPartition LinkRetainedHistory LinkGuardHistory LinkHistoryArchProofs
 )
 
 # Translate the complete validated field operation, including the
@@ -805,7 +805,7 @@ patch_cuts() (
 patch_windows() (
     mkdir "$out/windows"
     cd "$out/windows"
-    export LEAN_PATH="$PWD:$out/reference:$libs"
+    export LEAN_PATH="$PWD:$out/fields:$out/reference:$libs"
     frontend --start-from crate::split_piece --start-from crate::copy_total --start-from crate::enough_work \
         --dest-file "$PWD/patch_split.llbc" -- --locked -p bald-output-patch-windows --lib --no-default-features
     extract patch_split -impl-namespace -checks -namespace PatchSplit
@@ -817,7 +817,8 @@ patch_windows() (
     cp "$src"/LinkWindow*.lean .
     local modules=(PatchSplit LinkWindowBudget LinkWindowSplit
         Control_bald_output_patch_windows LinkWindowOperands LinkWindowControl
-        LinkWindowRefines LinkWindowHistory LinkWindowSchedule LinkWindowChecks)
+        LinkWindowRefines LinkWindowHistory LinkWindowSchedule LinkWindowChecks
+        LinkWindowVolume LinkWindowLocal LinkWindowAssembly LinkWindowExecution)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
         echo "Unexpected declaration in the copy window refinement" >&2
         exit 1
@@ -827,7 +828,7 @@ patch_windows() (
     for thm in decoded byte requests_eq publication interleaving replay parallel_publication; do
         grep -Fxq "'LinkPatch.Extracted.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" windows.log
     done
-    for thm in total cutoff split; do
+    for thm in total cutoff split counted copy assemble applied dispatch complete; do
         grep -Fxq "'LinkPatch.Workers.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" windows.log
     done
     echo "Extracted Rust window copies agree with publication replay"

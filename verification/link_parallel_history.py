@@ -127,9 +127,9 @@ def inspect(work, before, revision):
     return plan
 
 
-def replay(work, plan, failure=None):
+def replay(work, plan, failure=None, *, branch=()):
     result = subprocess.run([*lean_command("LinkParallelReplay"), work / "previous",
-                             work / "obs-patch-before", plan, work / "out"],
+                             work / "obs-patch-before", plan, work / "out", *branch],
                             capture_output=True, text=True, timeout=120)
     if failure is None:
         require(result.returncode == 0, result.stderr)
@@ -139,6 +139,7 @@ def replay(work, plan, failure=None):
 
 def controls(work, plan, previous):
     damaged = work / "damaged"
+    replay(work, work / "obs-patch-plan", "different parallel decision", branch=("4", "false"))
     overlap = bytearray(plan)
     # Two destination slices now alias, even though each fits the file.
     struct.pack_into("<Q", overlap, 16 + 24 + LENGTH + 16, struct.unpack_from("<Q", plan, 16)[0])
@@ -190,7 +191,7 @@ def step(root, threads, linker, observer, revision, expected, first):
     require(records == ([] if first else [want]), f"unexpected window branch: {records}")
     if not first:
         plan = inspect(observed, previous, revision)
-        replay(observed, observed / "obs-patch-plan")
+        replay(observed, observed / "obs-patch-plan", branch=(str(threads), records[0].split()[1]))
         if threads > 1 and revision == 1:
             controls(observed, plan, previous)
 
@@ -206,4 +207,4 @@ def parallel(root, linker, observer):
                        cwd=root, check=True)
         audit(path, revision, expected)
     print(f"Replayed serial and parallel edits and undo across {COUNT} copies, "
-          f"{2*SIDE*COUNT} copied bytes per edit, four rejected controls", flush=True)
+          f"{2*SIDE*COUNT} copied bytes per edit, five rejected controls", flush=True)

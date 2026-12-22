@@ -470,8 +470,23 @@ covers both checked subtractions and both mutable slice splits for one
 sorted, in-bounds range. It proves that the worker gets precisely its
 range and later workers get its suffix. Returning any same-length
 updates puts them back in those positions, preserving the gap in front.
-This leaves the outer loop, the Rayon scheduler and the streaming copy
-primitive outside that theorem.
+[The full partition](../verification/LinkPatchPartition.lean) removes
+empty contributions. For any permutation sorted by start, checking
+adjacent ends suffices for pairwise separation. The counter used for
+admission [measures the volume](../verification/aeneas/LinkWindowVolume.lean)
+of the emitted stores, even if the total saturates. Each worker
+[runs the projected copy](../verification/aeneas/LinkWindowLocal.lean)
+against only its own borrow. [Successive splits and write-backs](../verification/aeneas/LinkWindowAssembly.lean)
+preserve all gaps between contributions and the whole suffix.
+
+[The execution theorem](../verification/aeneas/LinkWindowExecution.lean)
+derives the complete output for any such ordering of a validated plan.
+At the parallel branch a declined job returns the original buffer.
+A qualifying job returns the serial file, also obtained by any
+permutation of disjoint store pieces. This models the outer loop given
+the pool state and the check for window-only operations without slack.
+It assumes the iterator, sort and Rayon contracts, immutable sources and
+the streaming copy primitive.
 
 With `--parallel`, [the fixture](../verification/link_parallel_history.py)
 links 65 live objects so the fast path has a worker pool. Each of 32
@@ -482,8 +497,10 @@ the raw inputs, the protected ranges and the preceding publication.
 It compares the complete files of the ordinary and instrumented runs.
 Fresh Lean, cold Bald and both incremental files must contain every
 expected byte at their respective addresses and execute all 32 calls.
-The controls introduce an overlap, truncate a protected range, change
-the predecessor and then change both copies of the predecessor.
+Lean independently predicts the branch from the worker count and
+the validated window program. Controls supply an incorrect branch,
+introduce an overlap, truncate a protected range, change the predecessor
+and then change both copies of the predecessor.
 
 [The cross-language frame history](link-unwind.md#frame-replacement-on-aarch64-and-risc-v)
 uses the same observed stores to check replacements with retired FDEs

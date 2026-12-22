@@ -1,6 +1,7 @@
 import Lean
 import LinkPatchEvidence
 import LinkPatchPredictBounds
+import LinkPatchPartition
 
 open LinkPatch
 
@@ -22,6 +23,10 @@ open LinkPatch
 #guard !Parallel.prepare 4 [⟨3,[1,2],[]⟩]
 #guard !Parallel.prepare 4 [⟨0,[256],[]⟩]
 #guard !Parallel.prepare 4 [⟨0,[5,6],[⟨1,3⟩]⟩]
+
+#guard Partition.work [⟨0,[1,2,3,4,5],[⟨1,3⟩,⟨3,4⟩]⟩] == 2
+#guard Partition.neighbors [⟨0,[1,2],[]⟩,⟨2,[3],[]⟩]
+#guard !Partition.neighbors [⟨1,[1,2],[]⟩,⟨2,[3],[]⟩]
 
 -- Nine one-byte writes, with the last after the final window.
 private def sample (code : Bool) : Decision.Source :=
@@ -49,6 +54,7 @@ private def other : Selection.Body := ⟨⟨⟨3,[7,5],[]⟩,true⟩,.output⟩
 
 run_cmd do
   for name in [``LinkPatch.requirements, ``LinkPatch.outside, ``LinkPatch.execute,
+      ``Partition.measure, ``Partition.workload, ``Partition.sorted, ``Partition.arranged, ``Partition.threshold,
       ``Parallel.active, ``Parallel.isolation, ``Parallel.events_eq, ``Parallel.complete,
       ``Parallel.total, ``Parallel.sound, ``Parallel.Result.produced, ``Parallel.Result.schedule,
       ``Parallel.Result.outside, ``Parallel.Result.byte,
