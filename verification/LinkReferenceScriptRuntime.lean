@@ -76,7 +76,7 @@ instance (j : Job) (os : List OutputSection) : Decidable (ValidAt j os) := by
   infer_instance
 
 def Valid (j : Job) (p : Plan j.parts) : Prop :=
-  disk j p % page = 0 ∧ ValidAt j (outputs j p)
+  (disk j p % page = 0 ∧ ∀ r ∈ regions j p, r.program.SafeTail) ∧ ValidAt j (outputs j p)
 
 instance (j : Job) (p : Plan j.parts) : Decidable (Valid j p) := by
   unfold Valid

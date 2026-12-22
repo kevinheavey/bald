@@ -20,6 +20,14 @@ structure Program where
   align : Nat
   physical : Nat
 
+/-- A final non-writable file page cannot rely on the kernel to clear
+bytes after p_filesz. A zero-only load maps anonymous pages directly. -/
+def Program.SafeTail (h : Program) : Prop :=
+  h.flags = 6 ∨ h.segment.filesz = 0 ∨ h.segment.filesz = h.segment.memsz ∨
+    (h.segment.vaddr + h.segment.filesz) % page = 0
+
+instance (h : Program) : Decidable h.SafeTail := by unfold Program.SafeTail; infer_instance
+
 /-- A non-scripted row has equal virtual and physical addresses. -/
 @[simp] def Program.linear (s : Segment) (flags align : Nat) : Program := ⟨s,flags,align,s.vaddr⟩
 

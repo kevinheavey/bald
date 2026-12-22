@@ -179,7 +179,7 @@ theorem zero_loaded {machine : Nat} (ok : Implements j l b machine) {p : LinkObj
   simp only [zero,ite_true] at span
   exact bss (mapped ok.1) (List.mem_map_of_mem mem) load
     (Nat.le_trans span.1 (Nat.le_add_right ..))
-    (Nat.lt_of_lt_of_le (Nat.add_lt_add_left inside _) span.2) _
+    (Nat.lt_of_lt_of_le (Nat.add_lt_add_left inside _) span.2.1) _
 
 theorem link_loaded {r : Request} (built : link r = .ok b) :
     ∃ job, prepare r = .ok job ∧

@@ -124,9 +124,14 @@ instance (j : Job) : Decidable (ScriptFit j) := by
   unfold ScriptFit
   infer_instance
 
+def ProgramFit (j : Job) :=
+  56 * phCount j ≤ 65536 ∧ ∀ r ∈ regions j, r.program.SafeTail
+
+instance (j : Job) : Decidable (ProgramFit j) := by unfold ProgramFit; infer_instance
+
 def Supported (j : Job) : Prop :=
   endAt j < 2^47 ∧
-  (56 * phCount j ≤ 65536 ∧ (outputTables j).encodable = true ∧ ScriptFit j) ∧
+  (ProgramFit j ∧ (outputTables j).encodable = true ∧ ScriptFit j) ∧
   (∃ p ∈ j.parts, p.block.id = j.start.sectionId ∧
     partPermissions p = 5 ∧ p.zeroFill = false ∧ j.start.value < p.size) ∧
   (∀ p ∈ j.parts, (partPermissions p = 4 ∨ partPermissions p = 5 ∨ partPermissions p = 6) ∧

@@ -42,7 +42,7 @@ def Covers (h : Region.Header) (x : Span) : Prop :=
   h.kind = 1 ∧ h.flags = x.perm ∧ h.p + h.mem ≤ 2^64 ∧ h.v ≤ o.pos.v ∧
     o.pos.v + o.size ≤ h.v + h.mem ∧
     (∀ a ∈ x.requested, h.p + o.pos.v = a + h.v) ∧
-    if o.nobits then h.v + h.bytes ≤ o.pos.v
+    if o.nobits then h.v + h.bytes ≤ o.pos.v ∧ (program h).ZeroAt o.pos.v o.size
     else o.pos.v + o.size ≤ h.v + h.bytes ∧ o.pos.f = h.f + (o.pos.v - h.v)
 
 instance (h : Region.Header) (x : Span) : Decidable (Covers h x) := by

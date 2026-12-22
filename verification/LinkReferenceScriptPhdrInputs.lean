@@ -63,7 +63,13 @@ theorem Within.houses {p : Part} {base : Base} {x : Span} {h : Region.Header}
   split
   · rename_i zero
     rw [ite_eq_left zero] at file
-    exact ⟨Nat.le_trans file member.lo,Nat.le_trans member.hi hi⟩
+    refine ⟨Nat.le_trans file.1 member.lo,Nat.le_trans member.hi hi,?_⟩
+    have safe := file.2
+    rw [prog] at safe
+    have left := member.lo
+    have right := member.hi
+    unfold Program.ZeroAt at safe ⊢
+    omega
   · rename_i backed
     rw [ite_eq_right backed] at file
     refine ⟨Nat.le_trans member.hi file.1,?_⟩

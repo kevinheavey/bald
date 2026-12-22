@@ -97,7 +97,7 @@ private theorem member (mem : s ∈ slots j p) :
 
 /-- LOAD permissions, address, alignment and file extent apply also to
 ordinary contributions sharing a region with the TLS template. -/
-theorem resident (encoded : (image j p frames).encode = some b) (mem : s ∈ slots j p) :
+theorem resident (ok : Valid j p) (encoded : (image j p frames).encode = some b) (mem : s ∈ slots j p) :
     ∃ h ∈ loads b, Houses s.part (atId (layout j p) s.part.block.id) h := by
   obtain ⟨row,inside,part⟩ := member mem
   have loc : s.output.region ∈ regions j p ∧ s.output.placed ∈ s.output.region.sections := by
@@ -118,7 +118,11 @@ theorem resident (encoded : (image j p frames).encode = some b) (mem : s ∈ slo
   simp only [Packing.Region.program,Region.load,Nat.add_sub_of_le left,Nat.add_sub_of_le (Nat.le_trans left right)]
   cases h : s.part.zeroFill <;> simp only [h,Bool.false_eq_true,ite_true,ite_false] at span ⊢
   · exact ⟨Nat.le_trans z span,by simp [Slot.file,OutputSection.offset,h,Slot.base,r]⟩
-  · exact ⟨Nat.le_trans span a,Nat.le_trans z hi⟩
+  · have safe : r.program.SafeTail := ok.1.2 r loc.1
+    refine ⟨Nat.le_trans span a,Nat.le_trans z hi,safe.zeroAt ?_ ?_⟩ <;>
+      simp only [Packing.Region.program,Region.load,Nat.add_sub_of_le left,Nat.add_sub_of_le (Nat.le_trans left right)]
+    · exact Nat.le_trans span a
+    · exact Nat.le_trans z hi
 
 /-- At every byte of a selected TLS input the module offsets from
 PT_TLS either point at the same file byte as the LOAD, or are beyond

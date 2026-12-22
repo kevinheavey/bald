@@ -209,11 +209,11 @@ theorem gathered (ps : List Part) : ((gather ps).flatMap Group.parts).Perm ps :=
 termination_by ps.length
 decreasing_by exact Nat.lt_succ_of_le (List.length_filter_le ..)
 
-/-- Keep one sparse boundary before the over-aligned zero tail of
-each permission class. Both sorts use this order, including the one
-that determines owner order for SHF_LINK_ORDER. -/
-def Group.wideZero (g : Group) := g.zero && decide (page < g.align)
-def Group.loadRank (g : Group) := 2*g.perm + g.wideZero.toNat
+/-- Read-only reservations need anonymous pages. Linux cannot clear a
+partial page after mapping read-only file bytes. A separate load also
+avoids file padding for over-aligned writable reservations. -/
+def Group.separateZero (g : Group) := g.zero && (g.perm == 4 || page < g.align)
+def Group.loadRank (g : Group) := 2*g.perm + g.separateZero.toNat
 def rank (g : Group) := 2*g.loadRank + g.zero.toNat
 
 def isOrderedPart (p : Part) := p.flags &&& 0x80 != 0

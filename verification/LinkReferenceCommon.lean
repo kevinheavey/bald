@@ -119,7 +119,7 @@ theorem common_storage {l : Layout} {out : ByteArray} (ok : prepare r = .ok j)
     obtain ⟨h,mem,kind,perm,low,span,_⟩ := placement.load positive
     rw [p] at perm
     change _ ∧ _ at span
-    exact ⟨h,mem,kind,perm,low,span.2⟩
+    exact ⟨h,mem,kind,perm,low,span.2.1⟩
   obtain ⟨⟨_,sizes⟩,⟨⟨x,witness,eq⟩,alignments⟩⟩ := maxima live
   obtain ⟨positive,divides⟩ := common_requirement ok witness
   rw [eq] at positive divides
