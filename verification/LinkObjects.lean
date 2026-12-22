@@ -805,6 +805,9 @@ structure LinkOptions where
   origins : Relr.Dynamic.Script.Origins := #[]
   inserts : List Relr.Dynamic.Script.Insert.Move := []
   orphanPolicy : Option Relr.Dynamic.Script.OrphanPolicy := none
+  /-- An audited file computes the TLS module base by subtracting this
+  distance from the thread pointer. Never set for a new link. -/
+  moduleGap : Option Nat := none
 
 def LinkOptions.assignmentIndex (opt : LinkOptions) (k : Nat) :=
   ((opt.definitions.find? fun a => a.defn.key == k).map Assignment.index).getD inputAbs

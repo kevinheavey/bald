@@ -48,7 +48,7 @@ def project (opt : LinkOptions) (paths : List String) (stages : List Sequence.St
     "conflicting default versions for the same symbol"
   let inputs ← inputs.mapM fun (b,f) => do
     let (b,f) ← StaticRelocations.expand b f
-    TlsLower.lower b f
+    TlsLower.lower b f opt.moduleGap
   let vs := vs.foldr (fun v rest => if rest.any (·.base == v.base) then rest else v :: rest) []
   let wanted := if opt.flavor.isSome || vs.isEmpty then [] else
     ((opt.start :: opt.forced).map SymbolName.bytes ++ inputs.flatMap fun (b,f) => requests b f).filter

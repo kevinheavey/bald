@@ -22,7 +22,13 @@ pointer itself. Operand size and segment prefixes are padding on the
 two instructions that follow them here. -/
 def exec (tp : Nat) (s : Regs) : List Nat → Option (Regs × List Nat)
   | 0x64::0x48::0x8b::0x04::0x25::0::0::0::0::rest => some (set s 0 tp,rest)
+  -- With RAX clear, this reads the same word.
+  | 0x64::0x48::0x8b::0::rest => if s 0 = 0 then some (set s 0 tp,rest) else none
+  | 0x31::0xc0::rest => some (set s 0 0,rest)
+  | 0x48::0x31::0xc0::rest => some (set s 0 0,rest)
+  | 0x48::0x2d::a::b::c::d::rest => some (set s 0 (s 0 + 2^64 - operand a b c d),rest)
   | 0x90::rest => some (s,rest)
+  | 0x0f::0x1f::0x80::_::_::_::_::rest => some (s,rest)
   | 0x0f::0x1f::0x44::_::_::rest => some (s,rest)
   | 0x0f::0x1f::0x84::_::_::_::_::_::rest => some (s,rest)
   | rex::op::m::a::b::c::d::rest => do
@@ -88,6 +94,58 @@ theorem ld_result {before after : List Nat} {f : Form} {c : Callee}
   · cases found; rfl
   split at found
   · cases found; rfl
+  · contradiction
+
+private theorem digits {gap : Nat} (small : gap < 2^31) :
+    operand (gap % 256) (gap / 256 % 256) (gap / 65536 % 256) (gap / 16777216 % 256) = gap := by
+  unfold operand
+  have : gap % 256 + 256*(gap / 256 % 256) + 65536*(gap / 65536 % 256) +
+      16777216*(gap / 16777216 % 256) = gap := by omega
+  simp only [this]
+  rw [ite_eq_left small]
+
+/-- Bald's sequences leave the thread pointer minus the gap in RAX. The
+large form of its GNU flavor subtracts zero. -/
+theorem sub_result {gap : Nat} {before after : List Nat} {f : Form} {c : Callee}
+    (found : subForm gap before after = some (f,c)) (tp : Nat) (s : Regs) :
+    run tp 4 s (f.install []) = some (set s 0 (tp % 2^64 + 2^64 - gap)) := by
+  unfold subForm at found
+  dsimp only at found
+  split at found
+  · contradiction
+  rename_i ok
+  have small : gap < 2^31 := by
+    simp only [Bool.or_eq_true,decide_eq_true_eq,not_or,Nat.not_le] at ok
+    omega
+  have ds := digits small
+  split at found
+  · cases found
+    simp [run,strip,exec,Form.install,loadTP,List.range,List.range.loop,ds,set_same,set_read]
+  split at found
+  · rename_i zero
+    have : gap = 0 := by simpa using zero
+    subst this
+    have h := ld_result found tp s
+    have more : ∀ (n : Nat) (s t : Regs) (xs : List Nat), run tp n s xs = some t → run tp (n+1) s xs = some t := by
+      intro n
+      induction n with
+      | zero => intro s t xs h; cases xs <;> simp_all [run]
+      | succ n ih =>
+        intro s t xs h
+        cases xs with
+        | nil => simpa [run] using h
+        | cons x xs =>
+          simp only [run,Option.bind_eq_some_iff] at h ⊢
+          obtain ⟨u,step,rest⟩ := h
+          exact ⟨u,step,ih _ _ _ rest⟩
+    rw [more _ _ _ _ h]
+    exact congrArg some (funext fun i => by unfold set; split <;> first | omega | rfl)
+  split at found
+  · cases found
+    simp [run,strip,exec,Form.install,List.range,List.range.loop,ds,set_same,set_read]
+  split at found
+  · cases found
+    simp [run,strip,exec,Form.install,List.range,List.range.loop,ds,set_same,set_read]
   · contradiction
 
 private theorem rip {m r : Nat} (small : m < 256) (h : ripReg m = some r) :
@@ -191,6 +249,14 @@ theorem ld_length {before after : List Nat} {f : Form} {c : Callee}
   repeat' split at found
   all_goals first | contradiction | (cases found; rfl)
 
+theorem sub_length {gap : Nat} {before after : List Nat} {f : Form} {c : Callee}
+    (found : subForm gap before after = some (f,c)) :
+    f.code.length = f.back + c.delta + (if c = largeCallee then 13 else 4) := by
+  unfold subForm at found
+  dsimp only at found
+  repeat' split at found
+  all_goals first | contradiction | exact ld_length found | (cases found; simp [loadTP,largeCallee])
+
 private theorem untouched (ws : List Relr.Store.Write) (m : Relr.Store.File) (p : Nat)
     (apart : ∀ w ∈ ws, p < w.offset ∨ w.offset+w.bytes.length ≤ p) :
     Relr.Store.queue m ws p = m p := by
@@ -202,9 +268,9 @@ private theorem untouched (ws : List Relr.Store.Write) (m : Relr.Store.File) (p 
 
 /-- Every byte outside the planned replacements survives, including the
 section directory and all other relocation rows. -/
-theorem lowered {b out : ByteArray} {f g : Objects.FileInfo}
-    (ok : lower b f = .ok (out,g)) :
-    out.size = b.size ∧ ∀ p, (∀ w ∈ writes b f, p < w.offset ∨ w.offset+w.bytes.length ≤ p) →
+theorem lowered {b out : ByteArray} {f g : Objects.FileInfo} {gap : Option Nat}
+    (ok : lower b f gap = .ok (out,g)) :
+    out.size = b.size ∧ ∀ p, (∀ w ∈ writes b f gap, p < w.offset ∨ w.offset+w.bytes.length ≤ p) →
       bytes out p = bytes b p := by
   unfold lower at ok
   split at ok

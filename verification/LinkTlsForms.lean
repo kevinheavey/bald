@@ -56,6 +56,23 @@ def ldForm (before after : List Nat) : Option (Form × Callee) :=
     some (⟨3,[0x66,0x66,0x66,0x66,0x2e,0x0f,0x1f,0x84,0,0,0,0,0] ++ loadTP,none⟩,largeCallee)
   else none
 
+/-- Bald computes the module base by subtraction. Its GNU flavor does
+so for the large model alone and subtracts zero, which leaves the thread
+pointer. Its LLD flavor subtracts the distance `gap` to the start of the
+block, and later offsets stay relative to that start. Only an audit of
+an existing file asks for these forms. -/
+def subForm (gap : Nat) (before after : List Nat) : Option (Form × Callee) :=
+  let sub := [0x48,0x2d] ++ (List.range 4).map fun i => gap / 256^i % 256
+  if before != [0x48,0x8d,0x3d] || gap ≥ 2^31 then none
+  else if largeCall after then
+    some (⟨3,loadTP ++ sub ++ [0x0f,0x1f,0x80,0,0,0,0],none⟩,largeCallee)
+  else if gap == 0 then ldForm before after
+  else if after.take 1 == [0xe8] then
+    some (⟨3,[0x31,0xc0,0x64,0x48,0x8b,0] ++ sub,none⟩,⟨5,[2,4],2^64-4⟩)
+  else if after.take 2 == [0xff,0x15] then
+    some (⟨3,[0x48,0x31,0xc0,0x64,0x48,0x8b,0] ++ sub,none⟩,⟨6,[9,41],2^64-4⟩)
+  else none
+
 /-- A RIP-relative ModRM byte has mod 00 and rm 101. -/
 def ripReg (m : Nat) : Option Nat := if m &&& 0xc7 == 5 then some (m >>> 3) else none
 

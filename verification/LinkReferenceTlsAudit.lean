@@ -68,12 +68,15 @@ def code (j : Job) (h : Template) := withParts j j.parts h
 
 /-- STT_TLS values in the output symbol table are module-relative.
 Restore the virtual coordinate only after checking the symbol's
-section, type, extent and template offset. -/
-private def symbols (b : ByteArray) (h : Template) : ResultOf Objects.FileInfo := do
-  let f ← Objects.readInfoAs 8 2 b
+section, type, extent and template offset. A producer can keep the name
+of a resolved helper as an undefined row. The module base names no
+storage, and each linker gives its row a different value. -/
+def symbols (b : ByteArray) (h : Template) (kind : Nat := 2) : ResultOf Objects.FileInfo := do
+  let f ← Objects.readInfoAs 8 kind b
   let mut tls := #[]
   for s in f.symbols do
-    if s.kind != 6 then continue
+    if s.kind != 6 || (s.sect == 0 && s.value == 0 && s.size == 0) ||
+      (s.name == LinkReserved.ascii "_TLS_MODULE_BASE_" && s.size == 0) then continue
     let some sec := f.sections[s.sect]? | throw "missing output TLS section"
     let some hdr := h | throw "STT_TLS without PT_TLS"
     let base := number b (number b 40 8+64*sec.index+16) 8

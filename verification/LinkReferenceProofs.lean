@@ -14,6 +14,7 @@ import LinkPicOperandProofs
 import LinkPicScriptAuditProofs
 import LinkPicOffsetProofs
 import LinkPicRuntimeProofs
+import LinkPicRuntimeAuditProofs
 import LinkPicBootstrap
 import LinkPicSharingProofs
 import LinkPicDirectLoadProofs
@@ -385,6 +386,9 @@ run_cmd do
       ``Pic.keeps_iff, ``Pic.eliminated, ``Pic.operand_offset, ``Pic.operand_agrees,
       ``Pic.Audit.pie_loaded, ``Pic.Audit.pie_slot, ``Pic.loaded_pointer,
       ``Pic.Audit.pie_script, ``Pic.Audit.pie_tables, ``Pic.Audit.resident, ``Pic.Audit.scripted_checked,
+      ``Pic.Audit.External.loaded, ``Pic.Audit.External.declared, ``Pic.Audit.External.slot_declared,
+      ``Pic.Audit.External.slot_field, ``Pic.Audit.External.spare_apart, ``Pic.Audit.External.pie_reads,
+      ``TlsLower.sub_result, ``TlsLower.sub_length,
       ``Pic.Audit.bootstrap_placed, ``Pic.Audit.runtime_checked, ``Pic.Audit.runtime_placed,
       ``Pic.link_dynamic,
       ``Pic.Audit.offset_read, ``Pic.Audit.pie_offset,

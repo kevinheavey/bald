@@ -52,7 +52,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | **Finish the linker** | | |
 | [1](#stream-1-one-linker) | One command and one pipeline that compiler drivers can call | Now |
 | [2](#stream-2-static-elf) | Static glibc programs | Finished |
-| [3](#stream-3-x86-64-pic) | Every x86-64 relocation, static PIE with libc | Now |
+| [3](#stream-3-x86-64-pic) | Every x86-64 relocation, static PIE with libc | Finished |
 | [4](#stream-4-dynamic-linking) | Dynamic programs against real shared libraries | Finished |
 | [5](#stream-5-tls-and-language-runtimes) | Ordinary C++ and Rust programs | Finished |
 | [6](#stream-6-output-options) | Debug info, symbol tables, `-r` and common options | Now |
@@ -121,16 +121,12 @@ takes the files, libraries and search paths that `gcc -static` or
 
 Own [x86-64 GOT addressing](link-pic.md), relaxation and TLS code sequences.
 
-**Now:** shared GOT slots, relaxation, RELR and freestanding static PIE.
-Every TLS access model relaxes to local-exec. [System links](system-link.md#static-pie)
-take the `gcc -static-pie` command, and CI runs C and C++ programs linked that way.
-
-**Next**
-- Audit independently linked static PIEs with TLS or unwind tables. Only
-  `--check` works for them today.
-
-**Done when** a `gcc -static-pie` program runs, and every x86-64 relocation
-Bald accepts is either supported or [listed with a reason](link-pic.md#relocation-codes).
+**Finished.** Every x86-64 relocation Bald accepts is supported or
+[listed with a reason](link-pic.md#relocation-codes), and every TLS access model
+relaxes to local-exec. [System links](system-link.md#static-pie) take the
+`gcc -static-pie` command, and CI runs C and C++ programs linked that way.
+`--audit` accepts [static PIEs with TLS and unwind tables](link-pic.md#audit-external-tls-and-unwind-tables)
+from GNU ld, LLD and Bald.
 
 ## Stream 4: Dynamic linking
 

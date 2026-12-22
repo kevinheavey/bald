@@ -47,13 +47,13 @@ def minusFour := 2^64-4
 
 /-- The resolver call must be the next row of the table. Reuse that row
 for the TPOFF32 field, which lies inside the rewritten call. -/
-def pair (v : View) (x y : Row) : Option Change := do
+def pair (gap : Option Nat) (v : View) (x y : Row) : Option Change := do
   let a := x.record
   guard (a.addend == minusFour)
   let after := v.after a.offset 15
   let (f,c) ← match a.code with
     | 19 => (gdForm (v.before a.offset 4) after).or (gdForm (v.before a.offset 3) after)
-    | 20 => ldForm (v.before a.offset 3) after
+    | 20 => (gap.elim ldForm subForm) (v.before a.offset 3) after
     | _ => none
   let b := y.record
   guard (b.offset == a.offset+c.delta && c.codes.contains b.code && b.addend == c.addend &&
@@ -64,18 +64,26 @@ def pair (v : View) (x y : Row) : Option Change := do
     | none => [erase x,erase y]⟩
 
 /-- DTPOFF fields in code follow a rewritten module base, which is now
-the thread pointer. Data keeps its offset from the start of the block. -/
-def single (v : View) (x : Row) : Option Change := do
+the thread pointer. Data keeps its offset from the start of the block.
+So does code if the module base stays there, at a nonzero `gap`. -/
+def single (gap : Option Nat) (v : View) (x : Row) : Option Change := do
   let a := x.record
   let convert := fun f : Form =>
     let start := a.offset-f.back
-    let row := match f.imm with
-      | some i => if v.symbol a moduleBase then erase x else local32 x (start+i) a.symbol
-      | none => erase x
-    Change.mk start f.code [row]
+    match f.imm with
+    | some i =>
+      if v.symbol a moduleBase then
+        let low := (List.range 4).map fun k => (2^32 - gap.getD 0) / 256^k % 256
+        ⟨start,f.code.take i ++ low ++ f.code.drop (i+4),[erase x]⟩
+      else Change.mk start f.code [local32 x (start+i) a.symbol]
+    | none => ⟨start,f.code,[erase x]⟩
   match a.code with
-  | 21 => return ⟨a.offset,[],[{x with record := {a with code := 23}}]⟩
-  | 17 => return ⟨a.offset,[],[{x with record := {a with code := 18}}]⟩
+  | 21 =>
+    guard (gap.getD 0 == 0)
+    return ⟨a.offset,[],[{x with record := {a with code := 23}}]⟩
+  | 17 =>
+    guard (gap.getD 0 == 0)
+    return ⟨a.offset,[],[{x with record := {a with code := 18}}]⟩
   | 35 =>
     guard (v.read a.offset 2 == [0xff,0x10])
     return ⟨a.offset,[0x66,0x90],[erase x]⟩
@@ -89,11 +97,11 @@ def single (v : View) (x : Row) : Option Change := do
       | 50 => evexForm (v.before a.offset 6)
       | _ => none
 
-def changes (v : View) : List Row → List Change
-  | x::y::rest => match pair v x y with
-    | some c => c :: changes v rest
-    | none => (single v x).toList ++ changes v (y::rest)
-  | [x] => (single v x).toList
+def changes (gap : Option Nat) (v : View) : List Row → List Change
+  | x::y::rest => match pair gap v x y with
+    | some c => c :: changes gap v rest
+    | none => (single gap v x).toList ++ changes gap v (y::rest)
+  | [x] => (single gap v x).toList
   | [] => []
 
 def tlsCode (c : Nat) := [17,19,20,21,22,34,35,44,45,50].contains c
@@ -120,8 +128,8 @@ def Row.write (r : Row) : Relr.Store.Write :=
 def Change.writes (c : Change) (text : Section) : List Relr.Store.Write :=
   ⟨text.start+c.start,c.code⟩ :: c.rows.map Row.write
 
-def writes (b : ByteArray) (f : FileInfo) : List Relr.Store.Write :=
-  (tables b f).flatMap fun (v,rs) => (changes v rs).flatMap (·.writes v.text)
+def writes (b : ByteArray) (f : FileInfo) (gap : Option Nat := none) : List Relr.Store.Write :=
+  (tables b f).flatMap fun (v,rs) => (changes gap v rs).flatMap (·.writes v.text)
 
 /-- Rewriting must leave the section directory and the symbols alone,
 even if a malformed input makes its tables overlap. -/
@@ -131,10 +139,10 @@ def same (f g : FileInfo) : Bool :=
   g.table == f.table && g.sections.toList.map section_ == f.sections.toList.map section_ &&
     g.symbols.toList.map symbol == f.symbols.toList.map symbol
 
-def lower (b : ByteArray) (f : FileInfo) : ResultOf (ByteArray × FileInfo) := do
+def lower (b : ByteArray) (f : FileInfo) (gap : Option Nat := none) : ResultOf (ByteArray × FileInfo) := do
   if !needed b f then return (b,f)
   need (StaticBytes.directory b f) "relocation directory overlaps section data"
-  let some out := Relr.ByteStore.batch b (writes b f) | throw "invalid TLS relocation row"
+  let some out := Relr.ByteStore.batch b (writes b f gap) | throw "invalid TLS relocation row"
   let g ← readInfoAs 8 1 out
   need (same f g) "changed symbols while relaxing TLS"
   return (out,g)

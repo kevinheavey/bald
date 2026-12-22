@@ -2,6 +2,7 @@ import LinkReferenceCommand
 import LinkReferenceArchScriptAudit
 import LinkPicFixedAudit
 import LinkPicScriptAudit
+import LinkPicRuntimeAudit
 import LinkReferenceOverlayAudit
 import LinkReferenceScriptPhdrRuntimeAudit
 import LinkReferenceEmptyAudit
@@ -59,19 +60,36 @@ private def imageView (b : ByteArray) (stripped : Bool) : View where
   runtime := Frames.Audit.Script.observe b
   pie opt lower opts := do return (← Pic.Audit.scripted opt lower opts b stripped,opts)
 
+/-- Bald computes the TLS module base in two other ways. Plan the link
+again with each one if the usual instructions do not match. -/
+private def recognize (job : Command.Job) (b : ByteArray) (stripped : Bool) (first : ResultOf Unit) :
+    IO Unit := do
+  let .error reason := first | return ()
+  for gap in [0,Pic.Audit.External.blockSize b] do
+    let p ← plan {job with options.moduleGap := some gap} (imageView b stripped)
+    if let .inl (r,.combined opts) := p.input then
+      if (Pic.Audit.External.audit opts r b stripped).isOk then return ()
+  throw (IO.userError reason)
+
 def audit (job : Command.Job) (name : String) (stripped : Bool) : IO Unit := do
   let b ← IO.FS.readBinFile name
   let p ← plan job (imageView b stripped)
   Command.warn p.warnings
+  if p.overlays.isEmpty && p.draft.isNone then
+    match p.input with
+    | .inl (r,.combined opts) =>
+      if !(opts.pie && r.options.script.isSome) then
+        return ← recognize job b stripped (Pic.Audit.External.audit opts r b stripped)
+    | .inl (r,.runtime) =>
+      return ← recognize job b stripped (do let _ ← Frames.Audit.audit r b stripped)
+    | _ => pure ()
   IO.ofExcept do
     if !p.overlays.isEmpty then return ← Overlay.audit p.overlays (← overlay p.input) b stripped
     if let some d := p.draft then return ← declared d p.input b stripped
     match p.input with
     | .inl (_,.fixed _) =>
       throw "external static audit is unsupported with library startup files, use --check for the reference image"
-    | .inl (r,.combined opts) =>
-      if opts.pie && r.options.script.isSome then Pic.Audit.runtimePie opts r b stripped
-      else throw "external runtime PIC audit is unsupported, use --check for the reference image"
+    | .inl (r,.combined opts) => Pic.Audit.runtimePie opts r b stripped
     | .inl (r,.pic opts) =>
       -- PIE audits choose between the bootstrap and an external
       -- layout while the plan resolves the script.
